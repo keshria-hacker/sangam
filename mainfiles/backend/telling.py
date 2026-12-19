@@ -555,18 +555,21 @@ async def mark_spoken(db: Any, *, user_id: str, event_ids: list[str]) -> int:
     # FIX8-PERF: one IN lookup for the batch (was a db.get per id on
     # the voice path); duplicate ids still count once, owner scope
     # unchanged.
-    ids = list(dict.fromkeys(str(event_id) for event_id in event_ids[:50]))
-    if not ids:
-        return 0
-    rows = (await db.execute(select(TellingEvent).where(
-        TellingEvent.id.in_(ids),
-        TellingEvent.user_id == user_id,
-    ))).scalars().all()
+    # FIX20-BACKEND: the old silent [:50] cap left every spoken
+    # telling past the fiftieth unmarked, so Sangam said the
+    # same batch again on the next poll. Mark them all, in
+    # bounded IN chunks.
+    ids = list(dict.fromkeys(str(event_id) for event_id in event_ids))
     count = 0
-    for event in rows:
-        if not event.spoken:
-            event.spoken = True
-            count += 1
+    for start in range(0, len(ids), 200):
+        rows = (await db.execute(select(TellingEvent).where(
+            TellingEvent.id.in_(ids[start:start + 200]),
+            TellingEvent.user_id == user_id,
+        ))).scalars().all()
+        for event in rows:
+            if not event.spoken:
+                event.spoken = True
+                count += 1
     await db.flush()
     return count
 

@@ -1977,13 +1977,22 @@ def _append_evidence_json(value):
     import json as _json
 
     try:
-        return _json.dumps([item for item in value if isinstance(item, dict)][:100])
-    except (TypeError, ValueError):
+        encoded = _json.dumps(
+            [item for item in value if isinstance(item, dict)][:100])
+    except (TypeError, ValueError, RecursionError):
         return None
+    # FIX20-BACKEND: 100 items could still be megabytes of nested
+    # evidence stored on one message row (and re-read on every
+    # chat open). Oversized evidence degrades to NULL like a
+    # non-list value; the message text itself always saves.
+    return encoded if len(encoded) <= 500_000 else None
 
 
 class AppendMessagesIn(BaseModel):
-    messages: list[dict]  # [{role, content, tool_calls?, citations?, artifacts?}]
+    # FIX20-BACKEND: same bounds as the stream surface (200
+    # messages); per-message shape is validated in the handler
+    # with plain words instead of a 500 or a silent drop.
+    messages: list[dict] = Field(min_length=1, max_length=200)
     expected_history_revision: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
 
 
@@ -1995,6 +2004,31 @@ async def append_messages(chat_id: str, payload: AppendMessagesIn,
     chat = await db.scalar(select(Chat).where(*_chat_scope(chat_id, current_user.id)))
     if not chat:
         raise HTTPException(status_code=404, detail="Chat not found")
+    # FIX20-BACKEND: validate every message BEFORE advancing
+    # history. A non-text content used to 500 mid-append; an
+    # unknown role or blank content was silently dropped while
+    # the answer still said ok, so Agent mode believed a turn
+    # was saved that never landed. Nothing is saved on a 422.
+    cleaned = []
+    for m in payload.messages:
+        role = m.get("role", "user")
+        content = m.get("content")
+        if role not in ("user", "assistant"):
+            raise HTTPException(
+                status_code=422,
+                detail="Each saved message must be from the user "
+                       "or the assistant. Nothing was saved.")
+        if not isinstance(content, str) or not content.strip():
+            raise HTTPException(
+                status_code=422,
+                detail="Each saved message needs text. "
+                       "Nothing was saved.")
+        if len(content) > 100_000:
+            raise HTTPException(
+                status_code=422,
+                detail="A saved message is at most 100,000 "
+                       "characters. Nothing was saved.")
+        cleaned.append((role, content.strip(), m))
     previous_revision = await read_chat_history_revision(db, chat_id)
     if "expected_history_revision" in payload.model_fields_set and payload.expected_history_revision != previous_revision:
         raise HTTPException(status_code=409, detail=str(ChatHistoryConflict()))
@@ -2003,11 +2037,7 @@ async def append_messages(chat_id: str, payload: AppendMessagesIn,
     except ChatHistoryConflict as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     saved = []
-    for m in payload.messages:
-        role = m.get("role", "user")
-        content = (m.get("content") or "").strip()
-        if role not in ("user", "assistant") or not content:
-            continue
+    for role, content, m in cleaned:
         msg = Message(chat_id=chat_id, role=role, content=content,
                       tool_calls_json=_append_evidence_json(m.get("tool_calls")),
                       citations_json=_append_evidence_json(m.get("citations")),
