@@ -194,6 +194,11 @@ _CHIP_ASSISTANT_Q_RE = re.compile(
     r"^(do you want|would you like|shall i|should i|want me to|"
     r"how can i help|is there anything|let me know|feel free)",
     re.IGNORECASE)
+_GENERIC_HEADINGS = frozenset({
+    "conclusion", "summary", "introduction", "overview", "details",
+    "answer", "result", "results", "notes", "note", "example",
+    "examples", "steps", "step by step", "final thoughts",
+    "key points", "main points", "in short", "bottom line"})
 _GREETING_RE = re.compile(
     r"^(hi|hello|hey|namaste|good (?:morning|afternoon|evening)|"
     r"thanks|thank you|ok|okay|bye)[!. ]*$", re.IGNORECASE)
@@ -302,8 +307,16 @@ def heuristic_followups(last_user: str, last_assistant: str) -> list[str]:
     for line in reply.splitlines():
         stripped = line.strip()
         if stripped.startswith("#"):
-            heading = stripped.lstrip("#").strip().strip("*")
-            if 3 <= len(heading) <= 40 and "?" not in heading:
+            # FIX42-A: "Tell me more about Conclusion" / "about
+            # 1. Costs" confused more than it helped. Strip the
+            # numbering and markdown a heading carries, and skip
+            # section names that name the document, not a topic.
+            heading = stripped.lstrip("#").strip().strip("*_`")
+            heading = re.sub(r"^\d+[.)]\s*", "", heading)
+            heading = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", heading)
+            heading = " ".join(heading.split()).strip(" :.-")
+            if (3 <= len(heading) <= 40 and "?" not in heading
+                    and heading.lower() not in _GENERIC_HEADINGS):
                 chips.append(f"Tell me more about {heading}")
             if len(chips) >= 2:
                 break
@@ -340,11 +353,11 @@ def parse_followups(text: str) -> list[str]:
                  "summarize this in 3 bullet points",
                  "what should i do next?", "tell me more", "go deeper",
                  "explain more"}
-        if (chip and chip.lower() not in seen
+        if (chip and chip.lower().strip(" ?. ") not in seen
                 and chip.lower() not in vague and len(chip) <= 90
                 and len(chip.split()) <= 12
                 and plain_followup_chip(chip)):
-            seen.add(chip.lower())
+            seen.add(chip.lower().strip(" ?. "))
             out.append(chip)
     return out[:MAX_FOLLOWUPS]
 

@@ -6627,7 +6627,7 @@ input[type="range"]{accent-color:var(--accent);}
   .composer-meta{order:7;margin-left:auto;}
   .composer-controls .send-btn,
   .composer-controls :is(#stopBtn,.chat-stop-btn){order:8;}
-  .composer-controls .pill-control{border-color:transparent;background:transparent;}
+  .composer-controls > .pill-control{border-color:transparent;background:transparent;}
 }
 /* FIX30-A: 401-480px fits one row, so Format landed right of
    Send; end with Send like 481px+ (<=400px phone untouched). */
@@ -7837,4 +7837,118 @@ input[type="range"]{accent-color:var(--accent);}
   .chat-tools-menu .chat-tool-btn,.chat-followup-chip,
   .msg-truncated-notice .continue-reply-btn{min-height:44px;}
   .code-more-btn{min-width:44px;}
+}
+
+/* FIX42-A: deeper transparent/premium chat (owner round-40 verdict,
+   round 41 made the reply itself transparent; measured before in
+   docs/planning/fix42/FIX42-A.md, probe_fix42_a.py 1440/1024/390/320).
+   The reply was plain, but boxes still lived inside it: blockquote
+   fill, tool-call box-in-box, citation pills, clarification card,
+   warning-filled length notice, zebra/uppercase table. Reference
+   pattern (Claude/ChatGPT-class): text on the background, hairlines
+   organise, one slim code header, quiet meta/actions. Composer
+   geometry untouched (788x100 desktop, 374x134 phone). */
+/* 1. Inner surfaces transparent: quote/table/tool/source/clarify. */
+.assistant-response blockquote{background:transparent;border-radius:0;
+  border-left:2px solid var(--border-strong);font-style:normal;
+  padding:var(--space-2) 0 var(--space-2) var(--space-7);}
+.assistant-response blockquote blockquote{margin:var(--space-4) 0;
+  padding-left:var(--space-7);}
+.assistant-response blockquote blockquote::before{display:none;}
+.assistant-response .table-scroll{border:none;border-radius:0;}
+.assistant-response thead th{background:transparent;
+  text-transform:none;letter-spacing:normal;
+  font-size:var(--text-sm);color:var(--text-primary);}
+.assistant-response tbody tr:nth-child(even),
+.assistant-response tbody tr:hover{background:transparent;}
+.assistant-response code:not(pre code){border:none;
+  padding:0 var(--space-2);}
+/* Fake heading anchor (not a link, clipped at -24px) and the random
+   external-link glyph leave; links read as links by underline. */
+.assistant-response :is(h1,h2,h3,h4,h5,h6)::before{content:none;}
+.assistant-response a{text-decoration:underline;
+  text-underline-offset:3px;
+  text-decoration-color:color-mix(in srgb,var(--accent) 45%,transparent);}
+.assistant-response a:hover{border-bottom-color:transparent;
+  text-decoration-color:var(--accent);}
+.assistant-response a[href^="http"]:not([href*="localhost"]):not([href*="127.0.0.1"]):after{content:none;}
+.msg-tool-calls{border-top:none;margin-top:var(--space-4);
+  padding-top:0;gap:var(--space-2);}
+.tool-call{background:transparent;border:none;border-radius:0;
+  overflow:visible;}
+.tool-call summary{background:transparent;border-bottom:none;
+  padding:var(--space-3) 0;min-height:36px;}
+.tool-call-args,.tool-call-result{background:transparent;
+  border-top:none;padding:var(--space-2) 0 var(--space-2) var(--space-8);}
+.tool-call-args code,.tool-call-result code{background:transparent;
+  padding:0;border-radius:0;}
+.citation-item{background:transparent;border-radius:0;
+  padding:var(--space-3) 0;margin-bottom:0;
+  border-bottom:1px solid var(--border-soft);}
+.citation-item:hover{background:transparent;}
+.citation-badge{background:transparent;padding:0;}
+.citation-item::after,.citation-item::before{display:none;}
+.clarification-card{background:transparent;border:none;
+  border-left:2px solid var(--accent);border-radius:0;
+  padding:var(--space-2) 0 var(--space-2) var(--space-7);}
+/* Length/code notices: plain words on the background, Continue
+   still the one obvious accent action. */
+.msg-truncated-notice{background:transparent;border:none;
+  border-radius:0;padding:0;}
+.msg-code-incomplete-notice{margin-top:var(--space-6);
+  font-size:var(--text-sm);}
+.msg-code-incomplete-notice .msg-stopped{color:var(--text-primary);
+  font-style:normal;}
+.chat-suggestion-btn{border-color:transparent;
+  color:var(--text-secondary);}
+.chat-suggestion-btn:hover{color:var(--text-primary);}
+/* 2. Code header: language left, actions right, one slim strip. */
+.code-block-controls{justify-content:flex-end;
+  border-bottom:1px solid var(--code-block-header-border);}
+.code-lang{margin-inline-end:auto;font-family:var(--font-mono);
+  font-size:var(--text-meta);font-weight:600;
+  color:var(--text-tertiary);text-transform:lowercase;
+  padding-inline-start:var(--space-3);user-select:none;}
+/* 3. Thinking: settled generic panel is hidden by JS; the toggle
+   that remains keeps the touch floor; reasoning is upright text. */
+.msg-thinking[hidden]{display:none;}
+.msg-reasoning-content{font-style:normal;}
+/* 4. Meta one quiet line (was 370x44 two rows on phones: model +
+   invisible time + response time wrapping); actions one row. */
+.msg-meta{flex-wrap:nowrap;min-width:0;}
+.msg-author{min-width:0;overflow:hidden;text-overflow:ellipsis;
+  white-space:nowrap;}
+.msg-provider-tag,.msg-time,.msg-response-time{flex:0 0 auto;
+  white-space:nowrap;}
+.msg.user .msg-meta{justify-content:flex-end;}
+.msg-actions{flex-wrap:nowrap;}
+@media (max-width:640px){
+  /* Response time duplicates the thinking line; the provider tag
+     duplicates the model name. Both step aside on phones. */
+  .msg-response-time,.msg-provider-tag{display:none;}
+}
+@media (max-width:400px){
+  /* 320px: four word-buttons wrapped the action row to 92px.
+     Icons with title/aria-label keep one deliberate 44px row;
+     words return where they fit. */
+  .msg-actions > .msg-action-btn .msg-action-label{display:none;}
+  .msg-actions > .msg-action-btn{padding-inline:var(--space-5);}
+}
+/* 5. Composer pills match their neighbours: More/Format were the
+   only boxed controls in a row of quiet ones. Geometry unchanged. */
+.composer-controls > .pill-control{border-color:transparent;
+  background:transparent;}
+.composer-controls > .pill-control:hover{background:var(--bg-hover);
+  border-color:transparent;}
+/* 6. Welcome suggestions: quiet rows, no filled card/icon square. */
+.suggestion-card{background:transparent;
+  border-color:var(--border-soft);box-shadow:none;}
+.suggestion-card i{background:transparent;width:18px;height:auto;flex:0 0 18px;}
+.suggestion-card:hover{background:var(--bg-hover);box-shadow:none;
+  transform:none;}
+.suggestion-card:hover i{background:transparent;}
+@media (pointer:coarse){
+  .msg-thinking summary.msg-phase-status{min-height:44px;}
+  .tool-call summary{min-height:44px;}
+  .citation-item a{min-height:44px;}
 }
