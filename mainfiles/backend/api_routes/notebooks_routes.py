@@ -969,11 +969,30 @@ async def list_notebook_sources(
     nb_id: str, db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
 ):
     notebook = await _get_notebook(db, user.id, nb_id)
+    # FIX34-D: light list — the notebook screen shows kind/ref/
+    # context mode and never reads summary_text; hauling every
+    # source's summary whole (200 x 5 KB = 1.0 MB payload in the
+    # bench) was pure waste. summary_text is omitted, not
+    # emptied; create/context responses still return it.
     rows = (await db.execute(
-        select(NotebookSource).where(NotebookSource.notebook_id == notebook.id)
+        select(NotebookSource.id, NotebookSource.notebook_id,
+               NotebookSource.kind, NotebookSource.ref,
+               NotebookSource.context_mode, NotebookSource.file_id,
+               NotebookSource.ingest_status,
+               func.substr(NotebookSource.ingest_error, 1, 1000)
+               .label("ingest_error"),
+               NotebookSource.created_at)
+        .where(NotebookSource.notebook_id == notebook.id)
         .order_by(NotebookSource.created_at, NotebookSource.id)
-    )).scalars().all()
-    return {"sources": [_source_out(r) for r in rows]}
+    )).all()
+    return {"sources": [{
+        "id": r.id, "notebook_id": r.notebook_id, "kind": r.kind,
+        "ref": r.ref, "context_mode": r.context_mode,
+        "file_id": r.file_id,
+        "ingest_status": r.ingest_status or "pending",
+        "ingest_error": r.ingest_error or "",
+        "created_at": r.created_at.isoformat() if r.created_at else None,
+    } for r in rows]}
 
 
 class SourceContextIn(BaseModel):
@@ -1172,11 +1191,30 @@ async def list_notebook_insights(
     nb_id: str, db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
 ):
     notebook = await _get_notebook(db, user.id, nb_id)
+    # FIX34-D: light list — content preview capped in SQL (the
+    # full insight text was hauled for every row; 200 x 5 KB =
+    # 1.0 MB payload in the bench). content_truncated says when
+    # the preview is not the whole insight.
     rows = (await db.execute(
-        select(NotebookInsight).where(NotebookInsight.notebook_id == notebook.id)
+        select(NotebookInsight.id, NotebookInsight.notebook_id,
+               NotebookInsight.source_id,
+               NotebookInsight.transform_name,
+               func.substr(NotebookInsight.content, 1, 500)
+               .label("content"),
+               (func.length(func.coalesce(NotebookInsight.content, ""))
+                > 500).label("content_truncated"),
+               NotebookInsight.created_at)
+        .where(NotebookInsight.notebook_id == notebook.id)
         .order_by(desc(NotebookInsight.created_at), desc(NotebookInsight.id))
-    )).scalars().all()
-    return {"insights": [_insight_out(r) for r in rows]}
+    )).all()
+    return {"insights": [{
+        "id": r.id, "notebook_id": r.notebook_id,
+        "source_id": r.source_id,
+        "transform_name": r.transform_name,
+        "content": r.content or "",
+        "content_truncated": bool(r.content_truncated),
+        "created_at": r.created_at.isoformat() if r.created_at else None,
+    } for r in rows]}
 
 
 @router.post("/notebooks/{nb_id}/insights/{insight_id}/save-as-note", status_code=201)
@@ -1263,11 +1301,35 @@ async def list_notebook_notes(
     nb_id: str, db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
 ):
     notebook = await _get_notebook(db, user.id, nb_id)
+    # FIX34-D: light list — the notebook screen shows title +
+    # content[:120] and loads the full note (with outgoing
+    # links) from the detail route on View. Hauling every note
+    # whole and regex-parsing its links per list load (200 x
+    # 5 KB = 1.0 MB payload in the bench) was pure waste.
+    # content is the 120-char preview, content_truncated says
+    # when it is not the whole note; outgoing_links stays on
+    # the detail response.
     rows = (await db.execute(
-        select(NotebookNote).where(NotebookNote.notebook_id == notebook.id)
+        select(NotebookNote.id, NotebookNote.notebook_id,
+               NotebookNote.title,
+               func.substr(NotebookNote.content, 1, 120)
+               .label("content"),
+               (func.length(func.coalesce(NotebookNote.content, ""))
+                > 120).label("content_truncated"),
+               NotebookNote.source_chat_id,
+               NotebookNote.source_message_id,
+               NotebookNote.created_at)
+        .where(NotebookNote.notebook_id == notebook.id)
         .order_by(NotebookNote.created_at, NotebookNote.id)
-    )).scalars().all()
-    return {"notes": [_note_out(r, with_links=True) for r in rows]}
+    )).all()
+    return {"notes": [{
+        "id": r.id, "notebook_id": r.notebook_id, "title": r.title,
+        "content": r.content or "",
+        "content_truncated": bool(r.content_truncated),
+        "source_chat_id": r.source_chat_id,
+        "source_message_id": r.source_message_id,
+        "created_at": r.created_at.isoformat() if r.created_at else None,
+    } for r in rows]}
 
 
 @router.get("/notebooks/{nb_id}/notes/{note_id}")
@@ -1992,11 +2054,29 @@ async def list_notebook_transforms(
     nb_id: str, db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
 ):
     notebook = await _get_notebook(db, user.id, nb_id)
+    # FIX34-D: light list — the notebook screen shows name +
+    # output[:200] and never reads prompt/source_ids; hauling
+    # every transform whole (200 rows = 1.4 MB payload in the
+    # bench) was pure waste. prompt/source_ids are omitted, not
+    # emptied; output is the 200-char preview with
+    # output_truncated saying when it is not the whole output.
     rows = (await db.execute(
-        select(NotebookTransform).where(NotebookTransform.notebook_id == notebook.id)
+        select(NotebookTransform.id, NotebookTransform.notebook_id,
+               NotebookTransform.name,
+               func.substr(NotebookTransform.output, 1, 200)
+               .label("output"),
+               (func.length(func.coalesce(NotebookTransform.output, ""))
+                > 200).label("output_truncated"),
+               NotebookTransform.created_at)
+        .where(NotebookTransform.notebook_id == notebook.id)
         .order_by(desc(NotebookTransform.created_at), desc(NotebookTransform.id))
-    )).scalars().all()
-    return {"transforms": [_transform_out(r) for r in rows]}
+    )).all()
+    return {"transforms": [{
+        "id": r.id, "notebook_id": r.notebook_id, "name": r.name,
+        "output": r.output or "",
+        "output_truncated": bool(r.output_truncated),
+        "created_at": r.created_at.isoformat() if r.created_at else None,
+    } for r in rows]}
 
 
 # ------------------------------------------------- built-in transform library

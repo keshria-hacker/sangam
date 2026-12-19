@@ -390,11 +390,21 @@ class CassetteTransport(httpx.AsyncBaseTransport):
             return _response_from_cassette(request, cas)
         # record
         response = await self.upstream.handle_async_request(request)
-        body = await response.aread()
-        if len(body) > MAX_BODY_BYTES:
-            raise RuntimeError(
-                f"cassette record aborted: body {len(body)} bytes over budget "
-                f"{MAX_BODY_BYTES} (over-budget capture aborts, never truncates)")
+        # FIX34-D: cap mid-stream — aread() loaded the whole body
+        # before the budget check, so a huge upstream response was
+        # held whole in memory to be refused (32 MB body held
+        # whole in the bench). Abort as soon as the budget is
+        # crossed; the capture still never truncates.
+        chunks = bytearray()
+        async for chunk in response.aiter_bytes():
+            chunks += chunk
+            if len(chunks) > MAX_BODY_BYTES:
+                await response.aclose()
+                raise RuntimeError(
+                    f"cassette record aborted: body over budget "
+                    f"{MAX_BODY_BYTES} bytes (over-budget capture "
+                    f"aborts, never truncates)")
+        body = bytes(chunks)
         body_text = body.decode("utf-8", errors="replace")
         if not self.allow_secrets and _SECRET_BODY_KEYS.search(body_text):
             raise RuntimeError(
