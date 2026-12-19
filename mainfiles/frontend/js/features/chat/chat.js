@@ -48,6 +48,24 @@ import { createAutoscroll } from './autoscroll.js';
 import { orderedProjectSources, SOURCE_PRIORITY } from '../knowledge/project_sources.js';
 
 const PREVIEW_BYTES = 4096;
+// FIX47-A: auto chat titles are plain words, never raw markdown —
+// "## Plan Text with `code` and a [link](…)" in the sidebar reads as
+// a defect. Renames are untouched; only creation titles pass here.
+export function plainChatTitle(content) {
+  const plain = String(content || '')
+    .replace(/```[\w-]*\n?/g, ' ')
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/^[ \t]{0,3}#{1,6}[ \t]+/gm, '')
+    .replace(/^[ \t]*>[ \t]?/gm, '')
+    .replace(/^[ \t]*(?:[-*+]|\d+[.)])[ \t]+/gm, '')
+    .replace(/[`*_~]/g, '')
+    .replace(/\|/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return plain.slice(0, 60).trim() || 'New chat';
+}
+
 const TEXT_PREVIEW_TYPES = new Set(['txt', 'md', 'csv', 'json', 'html', 'xml', 'py', 'java', 'js', 'c', 'cpp', 'cs', 'go', 'rs', 'php', 'sql', 'r']);
 const CHAT_IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'webp', 'gif']);
 const CHAT_AUDIO_EXTENSIONS = new Set(['wav', 'mp3', 'webm', 'ogg', 'm4a']);
@@ -3734,7 +3752,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           // P49-PERF: one intent key — a lost response retried by
           // the send path replays this chat, never duplicates it.
           idempotency_key: globalThis.crypto?.randomUUID?.() || `k-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-          title: userMsg.content.slice(0, 60) || 'New chat', model: originModelId,
+          title: plainChatTitle(userMsg.content), model: originModelId,
           ...(getSetting('newChatUsesSavedMemory') === false ? { disable_saved_memory: true } : {}),
         })).json();
         chatId = created.id;
@@ -4326,7 +4344,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     setSendButtonState(true);
     const workspaceId = isPinned ? null : findRoot().closest('.tool-tab-body')?.id;
     const jobId = workspaceId ? startJob({
-      kind: 'chat', title: content.slice(0, 60), model: model.id, workspaceId,
+      kind: 'chat', title: plainChatTitle(content), model: model.id, workspaceId,
       abort: () => controller.abort(),
     }) : null;
     // Clear streaming markdown cache for new generation

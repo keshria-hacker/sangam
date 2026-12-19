@@ -265,7 +265,8 @@ export function initFormatToolbar(textarea, signal) {
   toggle.setAttribute('aria-expanded', 'false');
   toggle.setAttribute('aria-controls', bar.id);
   toggle.title = 'Format — bold, lists, code and links for your message';
-  toggle.innerHTML = '<i class="fa-solid fa-font" aria-hidden="true"></i><span>Format</span>';
+  toggle.setAttribute('aria-label', 'Format message'); // FIX47-A: label hides on phones, name must not
+  toggle.innerHTML = '<i class="fa-solid fa-font" aria-hidden="true"></i><span class="pill-label">Format</span>';
   const controls = composer.querySelector('.composer-controls');
   // FIX45-A: Format then More then Send — one deliberate right
   // cluster, same order phone and desktop (was More/Format on
