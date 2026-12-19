@@ -130,27 +130,40 @@ def git_head_ref(root: Path) -> str:
     """``branch@shortsha`` (or detached sha) read from .git files —
     no subprocess, no fetch. Empty string when unreadable."""
     git = Path(root) / ".git"
+
+    def _capped(path: Path) -> str:
+        # FIX36-D: pointer/HEAD/ref files are one short line; a
+        # corrupt or hostile watched folder must not make Sangam
+        # read an arbitrarily large file whole to learn it.
+        with path.open(encoding="utf-8", errors="replace") as handle:
+            return handle.read(4096).strip()
+
     try:
         if git.is_file():  # worktree/submodule gitdir pointer
-            text = git.read_text(encoding="utf-8", errors="replace").strip()
+            text = _capped(git)
             if text.startswith("gitdir:"):
                 git = (Path(root) / text.split(":", 1)[1].strip()).resolve()
-        head = (git / "HEAD").read_text(encoding="utf-8", errors="replace").strip()
+        head = _capped(git / "HEAD")
         if head.startswith("ref:"):
             ref = head.split(":", 1)[1].strip()
             branch = ref.rsplit("/", 1)[-1]
             sha = ""
             ref_file = git / ref
             if ref_file.is_file():
-                sha = ref_file.read_text(encoding="utf-8", errors="replace").strip()
+                sha = _capped(ref_file)
             if not sha:
                 packed = git / "packed-refs"
                 if packed.is_file():
-                    for line in packed.read_text(
-                            encoding="utf-8", errors="replace").splitlines():
-                        if line.endswith(" " + ref):
-                            sha = line.split(" ", 1)[0].strip()
-                            break
+                    # FIX36-D: stream line by line — packed-refs
+                    # grows with every ref (12.7 MB / 200k refs in
+                    # the bench: 35 MB peak read+splitlines whole).
+                    with packed.open(
+                            encoding="utf-8", errors="replace") as handle:
+                        for raw_line in handle:
+                            line = raw_line.rstrip("\r\n")
+                            if line.endswith(" " + ref):
+                                sha = line.split(" ", 1)[0].strip()
+                                break
             return f"{branch}@{sha[:12]}" if sha else branch
         return head[:12]
     except OSError:

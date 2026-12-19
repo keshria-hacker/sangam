@@ -32,7 +32,7 @@ from backend.conditional_json import conditional_json
 from fastapi import Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import case, func, select, text
+from sqlalchemy import case, func, literal, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.background import BackgroundTask
 
@@ -620,12 +620,36 @@ async def detach_knowledge_source(agent_id: str, source_id: str,
 @router.get("/agents")
 async def list_agents(db: AsyncSession = Depends(get_db),
                       current_user=Depends(get_current_user)):
-    """List the caller's custom agents."""
-    res = await db.execute(
-        select(CustomAgent).where(CustomAgent.user_id == current_user.id)
+    """List the caller's custom agents.
+
+    FIX36-D: light list — the hub cards and delegate picker read
+    name/description/tools/skills/tags/prompts and load the chosen
+    agent whole from the detail route to edit it, but every row
+    hauled and shipped system_prompt (unbounded Text; 100 agents
+    in the bench: 1.05 MB payload). ``system_prompt`` is omitted,
+    not emptied; the detail route still returns it.
+    """
+    rows = (await db.execute(
+        select(
+            CustomAgent.id, CustomAgent.name, CustomAgent.description,
+            literal(None).label("system_prompt"), CustomAgent.model_id,
+            CustomAgent.tool_names, CustomAgent.max_steps,
+            CustomAgent.approval_policy, CustomAgent.cost_budget,
+            CustomAgent.mcp_enabled, CustomAgent.skill_names,
+            CustomAgent.tags, CustomAgent.suggested_prompts,
+            CustomAgent.config_version, CustomAgent.avatar_initials,
+            CustomAgent.avatar_color, CustomAgent.background,
+            CustomAgent.voice_id, CustomAgent.share_visibility,
+            CustomAgent.created_at, CustomAgent.updated_at)
+        .where(CustomAgent.user_id == current_user.id)
         .order_by(CustomAgent.updated_at.desc())
-    )
-    return [agent_to_dict(a) for a in res.scalars().all()]
+    )).all()
+    out = []
+    for row in rows:
+        item = agent_to_dict(row)
+        item.pop("system_prompt", None)
+        out.append(item)
+    return out
 
 
 @router.post("/agents")

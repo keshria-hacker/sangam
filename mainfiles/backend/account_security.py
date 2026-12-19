@@ -437,6 +437,25 @@ _PAT_BLOCKED_MUTATION_PATTERNS = (
     re.compile(r"^/routing/quota/refresh$"),
     re.compile(r"^/knowledge/(seed|reindex)$"),
     re.compile(r"^/memory/consolidate$"),
+    # FIX36-D: still-open fetch/heavy doors of the same kinds. An
+    # admin-lite PAT could make Sangam fetch an arbitrary HF repo
+    # listing with the stored HF token (hf/inspect — the
+    # ingest-url/models-refresh precedent; downloading was already
+    # session-only), copy + hash-verify a whole backup folder
+    # (backups/{id}/verify — the backups/run twin), rescan and
+    # reload every skill definition from disk
+    # (registry-freshness/refresh — skill install/run/update are
+    # session-only; reloading picks up on-disk definitions), and
+    # walk/rebuild the whole workspace code graph
+    # (knowledge/code-map/refresh — bulk local ingest/compute,
+    # the reindex precedent). Shape-guarded in their handlers:
+    # GET /models force-refresh header and ?warm= preload (a read
+    # PAT could bypass the catalogue cache / load a local model).
+    # Reads and ordinary admin-lite writes unchanged.
+    re.compile(r"^/models/hf/inspect$"),
+    re.compile(r"^/backups/[^/]+/verify$"),
+    re.compile(r"^/agents/registry-freshness/refresh$"),
+    re.compile(r"^/knowledge/code-map/refresh$"),
 )
 
 # Extra writes the "chat" scope allows on top of read.

@@ -477,30 +477,75 @@ async def run_automation_now(automation_id: str,
 async def list_automation_runs(automation_id: str,
                                db: AsyncSession = Depends(get_db),
                                user=Depends(get_current_user)):
-    """Run history with state diffs (P7-10), newest first, capped."""
+    """Run history with state diffs (P7-10), newest first, capped.
+
+    FIX36-D: light columns capped at the write-time bounds — the
+    history screen shows status/model/detail and diff[:600], but
+    every row hauled and parsed state_before/after whole plus the
+    full diff/detail (50 legacy rows in the bench: 1.26 MB).
+    State keeps its known keys (hash/excerpt[:500]/condition/
+    checked_at, exactly what _state_for writes; corrupt or
+    non-object state degrades to {} as before), diff/detail are
+    substr-capped in SQL at their 2000/1000 write caps, so
+    ordinary rows render byte-identically.
+    """
     auto = await db.get(Automation, automation_id)
     if not auto or auto.user_id != user.id:
         raise HTTPException(status_code=404, detail="Automation not found")
+
+    def _state_field(col, path, cap=None):
+        value = func.json_extract(col, path)
+        if cap is not None:
+            value = func.substr(value, 1, cap)
+        return case(
+            (func.json_valid(col) == 1,
+             case((func.json_type(col) == "object", value),
+                  else_=None)),
+            else_=None)
+
+    def _state_cols(col, prefix):
+        return [
+            _state_field(col, "$.hash").label(f"{prefix}_hash"),
+            _state_field(col, "$.excerpt", 500).label(f"{prefix}_excerpt"),
+            _state_field(col, "$.condition").label(f"{prefix}_condition"),
+            _state_field(col, "$.checked_at").label(f"{prefix}_checked_at"),
+            case((func.json_valid(col) == 1,
+                  case((func.json_type(col) == "object", 1), else_=0)),
+                 else_=0).label(f"{prefix}_is_object"),
+        ]
+
     rows = (await db.execute(
-        select(AutomationRun).where(
+        select(
+            AutomationRun.id, AutomationRun.status,
+            AutomationRun.changed, AutomationRun.model_invoked,
+            *_state_cols(AutomationRun.state_before_json, "before"),
+            *_state_cols(AutomationRun.state_after_json, "after"),
+            func.substr(AutomationRun.diff_text, 1, 2000).label("diff"),
+            func.substr(AutomationRun.detail, 1, 1000).label("detail"),
+            AutomationRun.created_at)
+        .where(
             AutomationRun.automation_id == automation_id,
             AutomationRun.user_id == user.id)
         .order_by(desc(AutomationRun.created_at)).limit(50)
-    )).scalars().all()
+    )).all()
 
-    def _state(raw: str) -> dict:
-        try:
-            parsed = json.loads(raw or "{}")
-        except (ValueError, TypeError):
+    def _state(row, prefix: str) -> dict:
+        if not getattr(row, f"{prefix}_is_object"):
             return {}
-        return parsed if isinstance(parsed, dict) else {}
+        state = {}
+        for key in ("hash", "excerpt", "condition", "checked_at"):
+            value = getattr(row, f"{prefix}_{key}")
+            if value is not None:
+                # json_extract returns SQLite 0/1 for JSON booleans.
+                state[key] = bool(value) if key == "condition" else value
+        return state
 
     return {"runs": [
         {"id": r.id, "status": r.status, "changed": r.changed,
          "model_invoked": r.model_invoked,
-         "state_before": _state(r.state_before_json),
-         "state_after": _state(r.state_after_json),
-         "diff": r.diff_text, "detail": r.detail,
+         "state_before": _state(r, "before"),
+         "state_after": _state(r, "after"),
+         "diff": r.diff, "detail": r.detail,
          "created_at": r.created_at.isoformat() if r.created_at else None}
         for r in rows
     ]}

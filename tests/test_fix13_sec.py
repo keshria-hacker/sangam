@@ -168,11 +168,10 @@ def test_pat_blocked_from_execution_send_publish_mint():
         ("POST", "/api/automations"),
         ("POST", "/api/run-triggers"),
         ("POST", "/api/chats"),
-        ("POST", "/api/knowledge/watched-folders/wf1/sync"),
-        ("POST", "/api/calendar/subscriptions/s1/sync"),
+        # FIX26-SEC/FIX36-D: sync/verify/inspect are session-only
+        # now (server fetch / whole-backup copy+hash / stored-token
+        # fetch), so they left this allowed list.
         ("GET", "/api/backups"),
-        ("POST", "/api/backups/b1/verify"),
-        ("POST", "/api/models/hf/inspect"),
     ]
     for method, path in allowed:
         assert pat_allows(["admin-lite"], method, path), path
