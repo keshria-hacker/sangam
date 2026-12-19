@@ -124,7 +124,7 @@ def ollama_num_ctx(model_name: str, messages: list[dict],
 
     chars = sum(_chars(m) for m in messages or []
                 if isinstance(m, dict))
-    needed = chars // 3 + 256 + (max_tokens or 512)
+    needed = chars // 3 + 256 + (max_tokens or 2048)
     size = ollama_model_size_b(model_name)
     cap = 8192 if size is not None and size <= 2.0 else 32768
     # Floor 4096 = Ollama's own default and the preload tier, so
@@ -636,10 +636,14 @@ class OllamaProvider(BaseProvider):
         if max_tokens is not None:
             options["num_predict"] = max_tokens
         elif (ollama_model_size_b(model_name) or 99) <= 2.0:
-            # Tiny models ramble: an uncapped reply at ~15 tok/s on a
-            # weak laptop runs for a minute. 512 tokens is plenty for
-            # a chat reply; an explicit Tune limit still wins above.
-            options["num_predict"] = 512
+            # FIX41-F (owner: replies "stop at the length limit",
+            # e.g. a Python snake game cut mid-code): the old 512
+            # cap silently truncated ordinary code/long answers.
+            # 2048 lets a complete small program finish; a model
+            # that stops on its own is unaffected, an explicit Tune
+            # limit still wins above, and a reply that still hits
+            # the cap is flagged truncated with Continue offered.
+            options["num_predict"] = 2048
         sampling = kwargs.get("sampling") or {}
         options.update({field: sampling[field] for field in OLLAMA_SAMPLING_PARAMETERS if field in sampling})
         if options:

@@ -34,6 +34,7 @@ from ..chat_depth import (
     cancel_turn_task,
     context_breakdown,
     extractive_summary,
+    clean_followups,
     heuristic_followups,
     parse_followups,
     reconcile_background_turns,
@@ -502,14 +503,26 @@ async def follow_up_suggestions(chat_id: str, payload: FollowUpsIn,
             generation = parsed
     except (ValueError, RecursionError):
         generation = {}
+    last_user = next((m.content for m in reversed(messages)
+                      if m.role == "user"), "")
+    # FIX41-F: a length-truncated reply gets ONE clear next step,
+    # never confusing suggestions about an unfinished answer; and
+    # cached chips from before the plain-words gate are re-cleaned
+    # instead of replaying the confusing ones forever.
+    if generation.get("truncated") is True:
+        return {"suggestions": ["Continue this reply"],
+                "source": "truncated",
+                "message_id": last_assistant.id, "cached": False}
     cached = generation.get("followups")
     if not payload.refresh and isinstance(cached, dict) \
             and isinstance(cached.get("suggestions"), list) and cached["suggestions"]:
-        return {"suggestions": cached["suggestions"],
-                "source": cached.get("source", "model"),
-                "message_id": last_assistant.id, "cached": True}
-    last_user = next((m.content for m in reversed(messages)
-                      if m.role == "user"), "")
+        cleaned = clean_followups(
+            cached["suggestions"], last_user,
+            last_assistant.content or "")
+        if cleaned:
+            return {"suggestions": cleaned,
+                    "source": cached.get("source", "model"),
+                    "message_id": last_assistant.id, "cached": True}
     # P8-PREF-1: honour the follow-up toggle, system model, and the
     # user's follow-up wording template.
     _blob: dict = {}
@@ -530,19 +543,25 @@ async def follow_up_suggestions(chat_id: str, payload: FollowUpsIn,
     if model_id and llm._resolve_model(model_id):
         _template = str(_blob.get("followUpPrompt") or "").strip()
         prompt = (_template + "\n\n" if _template else "") + (
-            "Suggest 4 short follow-up messages the user might send next "
-            "in this conversation. Each under 12 words, specific to the "
-            "reply, varied (deeper, example, trade-offs, next step). "
-            "Reply with ONLY a JSON list of strings.\n\n"
+            "Suggest 3 short follow-up messages the user might send "
+            "next, in plain simple words, each under 10 words and "
+            "clearly about this reply (for example a simple example, "
+            "a simpler explanation, or the next step). Do not ask "
+            "the user a question. Reply with ONLY a JSON list of "
+            "strings.\n\n"
             f"User asked: {last_user[:1000]}\n\n"
             f"Assistant replied: {(last_assistant.content or '')[:4000]}")
         try:
             text = await _collect_completion(
                 model_id, [{"role": "user", "content": prompt}], db,
                 current_user.id)
-            suggestions = parse_followups(text)
-            if suggestions:
+            suggestions = clean_followups(
+                parse_followups(text), last_user,
+                last_assistant.content or "")
+            if len(suggestions) >= 2:
                 source = "model"
+            else:
+                suggestions = []
         except Exception:  # noqa: BLE001 — heuristic fallback below
             suggestions = []
     if not suggestions:
