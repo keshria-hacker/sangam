@@ -353,12 +353,17 @@ async def get_current_user(
             pat_expires = pat_expires.replace(tzinfo=UTC)
         if pat_expires is not None and pat_expires <= datetime.now(UTC):
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="token_expired")
+        # FIX25-SEC: an unreadable scopes blob fails closed. It
+        # used to degrade to ["read"], granting a token whose
+        # recorded scopes could not be parsed read access to the
+        # whole API; a corrupt record must grant nothing (the
+        # owner can revoke and re-issue from a session).
         try:
-            scopes = _json.loads(pat.scopes_json or '["read"]')
+            scopes = _json.loads(pat.scopes_json or "[]")
         except (ValueError, TypeError, RecursionError):  # P29-PERF: deep-nested blob degrades like unparseable
-            scopes = ["read"]
+            scopes = []
         if not isinstance(scopes, list):
-            scopes = ["read"]
+            scopes = []
         if not pat_allows(scopes, request.method, request.url.path):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,

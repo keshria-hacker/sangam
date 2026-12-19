@@ -83,14 +83,17 @@ def _iso(dt: datetime | None) -> str | None:
 
 def _token_out(row: PersonalApiToken) -> dict:
     # Never the token, never its hash — prefix only (D-P72-2).
-    # P29-PERF: a corrupt/deep-nested stored blob degrades to the
-    # read-only default instead of 500ing the token list.
+    # P29-PERF: a corrupt/deep-nested stored blob degrades instead
+    # of 500ing the token list. FIX25-SEC: it degrades to no
+    # scopes, matching enforcement in auth.py — showing "read"
+    # for a token that is enforced as scopeless would mislead
+    # the owner about what the token can do.
     try:
-        scopes = json.loads(row.scopes_json or '["read"]')
+        scopes = json.loads(row.scopes_json or "[]")
     except (ValueError, TypeError, RecursionError):
-        scopes = ["read"]
+        scopes = []
     if not isinstance(scopes, list):
-        scopes = ["read"]
+        scopes = []
     return {
         "id": row.id,
         "name": row.name,
