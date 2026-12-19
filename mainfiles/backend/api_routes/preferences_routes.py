@@ -324,7 +324,11 @@ async def put_personalization(payload: PersonalizationIn, request: Request,
                 # FIX28-SEC: voice output is voiceAutoSpeak's
                 # twin (Jarvis speaks aloud); input was already
                 # session-only here, output was not.
-                "browser_voice_output")):
+                "browser_voice_output",
+                # FIX29-SEC: label overrides rename Send/Settings
+                # in the owner's UI — the settings-blob guard's
+                # twin; this was the route's only unguarded field.
+                "label_overrides")):
         raise HTTPException(
             status_code=403,
             detail="An API token cannot change custom CSS, "

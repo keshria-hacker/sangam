@@ -191,6 +191,17 @@ _PAT_SENSITIVE_SETTINGS = frozenset({
     # flip all four in the blob.
     "pixelRagEnabled", "voiceAutoSpeak", "voiceAutoSend",
     "browserVoiceOutput",
+    # FIX29-SEC: customQuickActions are prompt templates the
+    # owner clicks into the composer (the prompt-shaped
+    # precedent), announcementBanner(+Type) plants plain text at
+    # the top of Sangam (a phishing surface), labelOverrides
+    # renames Send/Settings in the owner's UI, and
+    # customShortcuts rebinds regenerate/export/web-search keys
+    # onto keys the owner presses for something else. A PAT
+    # could plant all five in the blob.
+    "customQuickActions", "announcementBanner",
+    "announcementBannerType", "labelOverrides",
+    "customShortcuts",
 })
 
 

@@ -95,6 +95,9 @@ _SECRET_KEY_SEGMENTS = frozenset({
     # FIX28-SEC: mfa/puk/pem/seed and identity-document segments
     # rode through (totp/mnemonic/passport were known).
     "mfa", "puk", "pem", "seed", "ifsc", "dob",
+    # FIX29-SEC: psk/tpin are credential segments with no other
+    # secret word in the name.
+    "psk", "tpin",
 })
 _SECRET_KEY_JOINED = ("apikey", "privatekey", "accesstoken",
                       "refreshtoken", "clientsecret", "signingkey",
@@ -135,7 +138,21 @@ _SECRET_KEY_JOINED = ("apikey", "privatekey", "accesstoken",
                       "recoveryphrase", "backupphrase",
                       "drivinglicense", "drivinglicence",
                       "voterid", "dateofbirth", "birthdate",
-                      "securityquestion", "maidenname")
+                      "securityquestion", "maidenname",
+                      # FIX29-SEC: deploy/wifi/wpa/network/
+                      # wireless/preshared key, invite/gift-card/
+                      # voucher/coupon code, snmp community and
+                      # safe/locker/vault/keypad code compounds
+                      # whose text labels the scrub lists know —
+                      # the tray key list had not learned them.
+                      "deploykey", "wifikey", "wpakey",
+                      "networkkey", "wirelesskey", "presharedkey",
+                      "invitecode", "giftcardcode", "vouchercode",
+                      "couponcode", "snmpcommunity",
+                      "communitystring", "safecode", "lockercode",
+                      "combinationcode", "safecombination",
+                      "vaultcode", "keypadcode", "intercomcode",
+                      "buildingcode")
 # Secrets also hide inside plain strings: a command line
 # (--token=… / --password …), a URL query (?api_key=…), a header
 # line (Authorization: …, Cookie: …), URL userinfo.

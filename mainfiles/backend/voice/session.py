@@ -156,6 +156,11 @@ _SENSITIVE_TOKENS = frozenset({
     # add_totp, generate_ssh, trust_device, make_owner were not).
     "2fa", "totp", "mfa", "ssh", "gpg",
     "trust", "enroll", "enrol", "owner",
+    # FIX29-SEC: money-movement nouns were voice-approvable —
+    # add_beneficiary/add_payee, make_voucher/issue_coupon, and
+    # an mpin change. Bare "pin" stays voice-approvable
+    # (pin_note); the pin compounds below are the credential.
+    "beneficiary", "payee", "voucher", "coupon", "mpin",
 })
 
 # FIX13-CHAT: inflected forms (deletes, deleting, deletion,
@@ -242,7 +247,12 @@ def is_sensitive_tool(tool: str | None) -> bool:
             "addkey", "newkey", "backupkey", "recoverykey",
             "securitykey", "sshkey", "gpgkey", "encryptionkey",
             "masterkey", "signingkey", "licensekey",
-            "activationkey", "productkey", "sessionkey")):
+            "activationkey", "productkey", "sessionkey",
+            # FIX29-SEC: change/set/update/upi pin, gift-card
+            # redemption, recovery-code regeneration and
+            # logout-everywhere tokenise to no sensitive token.
+            "changepin", "setpin", "updatepin", "upipin",
+            "giftcard", "regeneraterecovery", "logoutall")):
         return True
     if joined in ("cancel_delegation", "cancel_night_item") or \
             joined.endswith(("_cancel_delegation",

@@ -392,6 +392,28 @@ _SECRET_PATTERNS = [
     re.compile(r"(?i)(\bsession cookie\s+(?:is\s+)?)(?=[^\s]*\d)[^\s,'\";\\]{4,}"),
     re.compile(r"(?i)(?<![A-Za-z0-9_])((?:recovery|security|license|licence|activation|product|serial)[_\- ]key\s*(?:is\s*)?[:=]\s*['\"]?)[^\s,'\";\\]{4,}"),
     re.compile(r"(/(?:magic|reset|verify|auth)/)[A-Za-z0-9_\-]{16,}"),
+    # FIX29-SEC: shapes that still rode through both lists — an
+    # ssh/gpg/deploy key label (secret/private/access key were
+    # known), a single-token seed-phrase/mnemonic value (only the
+    # 12-word phrase was known), a backup/invite/gift-card/
+    # voucher/coupon code in is/colon form, a pin code (pin alone
+    # was known; the two-word label broke it), confirm/activate/
+    # login/unsubscribe link path tokens (magic/reset/verify/auth
+    # were known), a bare Authorization: value (only the Bearer/
+    # Token-prefixed forms were known), and a mother's maiden
+    # name. Digit-bearing / numeric values only (maiden name
+    # excepted: the label is explicit, common non-values are
+    # excluded), so "ssh key is required", "seed phrase is
+    # stored safely", "invite code is required", "pin code is
+    # required" and "authorization: required" survive. Mirrored
+    # in the other scrub list.
+    re.compile(r"(?i)(?<![A-Za-z0-9_])((?:ssh|gpg|pgp|deploy)[_\- ]key\s*(?:is\s*)?[:=]?\s*['\"]?)(?=[^\s]*\d)[^\s,'\";\\]{4,}"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])((?:seed|mnemonic)(?:[_\- ]?phrase)?\s*(?:is\s+|[:=]\s*))(?=[^\s]*\d)[^\s]{4,}"),
+    re.compile(r"(?i)(\b(?:backup|invite|gift[_\- ]?card|voucher|coupon) code\s*(?:is\s*)?[:=]?\s*)(?=[^\s]*\d)[^\s]{4,}"),
+    re.compile(r"(?i)(\bpin code\s*(?:is\s*)?[:=]?\s*)\d{3,8}\b"),
+    re.compile(r"(/(?:confirm|activate|login|unsubscribe)/)[A-Za-z0-9_\-]{16,}"),
+    re.compile(r"(?i)(authorization\s*:\s*)(?=[^\s]*\d)[^\s]{8,}"),
+    re.compile(r"(?i)(\b(?:mother'?s\s+)?maiden name\s*(?:is\s*)?[:=]?\s*)(?!(?:required|stored|unknown|invalid)\b)[^\s]{3,}"),
 ]
 
 
