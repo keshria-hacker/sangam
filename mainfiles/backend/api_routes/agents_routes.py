@@ -407,19 +407,18 @@ async def agent_knowledge_context(db: AsyncSession, agent: CustomAgent,
                     pfiles[row[0]] = row[1:]
             # Preserve the old scan order of the files query: parts
             # follow pfiles insertion order within each project.
-            by_project: dict[str, list[str]] = {}
+            # FIX26-B: one pass over pfiles (was projects x files).
+            projects_by_file: dict[str, list[str]] = {}
             for pid, fid in links:
-                by_project.setdefault(pid, []).append(fid)
-            for pid, fids in by_project.items():
-                wanted = set(fids)
-                parts = []
-                for fid, (filename, text, text_len) in pfiles.items():
-                    if fid not in wanted or not text:
-                        continue
+                projects_by_file.setdefault(fid, []).append(pid)
+                project_parts.setdefault(pid, [])
+            for fid, (filename, text, text_len) in pfiles.items():
+                if not text:
+                    continue
+                for pid in projects_by_file.get(fid, ()):
                     if text_len and text_len > fetch:
                         project_truncated.add(pid)
-                    parts.append(f"{filename}:\n{text}")
-                project_parts[pid] = parts
+                    project_parts[pid].append(f"{filename}:\n{text}")
 
     notebooks: dict[str, str] = {}
     notebook_parts: dict[str, list] = {}
@@ -797,7 +796,9 @@ async def agent_skill_graph(db: AsyncSession = Depends(get_db),
     from ..skills.packs import list_packs
     from ..skills.registry import get_registry
 
-    registry = get_registry()
+    # FIX26-B: first registry load + pack manifest reads are disk
+    # work; keep them off the event loop.
+    registry = await asyncio.to_thread(get_registry)
     skills = [{"id": s.id, "name": s.name,
                "dependencies": list(getattr(s, "dependencies", []) or [])}
               for s in registry.skills.values()]
@@ -818,7 +819,7 @@ async def agent_skill_graph(db: AsyncSession = Depends(get_db),
                          "skill_names": parse_json_list(b.skill_names)}
                         for b in bindings],
         packs=[{"name": p.name, "skills": p.skills, "enabled": p.enabled}
-               for p in list_packs()])
+               for p in await asyncio.to_thread(list_packs)])
 
 
 @router.get("/agents/registry-freshness")
@@ -829,7 +830,7 @@ async def registry_freshness(db: AsyncSession = Depends(get_db),
     from ..skills.packs import list_packs
     from ..skills.registry import get_registry
 
-    registry = get_registry()
+    registry = await asyncio.to_thread(get_registry)
     # FIX20-SPEED: skill_names only (was full agents + bindings).
     agents = (await db.execute(select(CustomAgent.skill_names).where(
         CustomAgent.user_id == current_user.id))).all()
@@ -840,7 +841,7 @@ async def registry_freshness(db: AsyncSession = Depends(get_db),
     bound += [sid for b in bindings
               for sid in parse_json_list(b.skill_names)]
     return freshness_report(
-        packs=[p.to_dict() for p in list_packs()],
+        packs=[p.to_dict() for p in await asyncio.to_thread(list_packs)],
         skill_count=len(registry.skills), bound_skill_ids=bound,
         installed_skill_ids=set(registry.skills))
 
@@ -852,7 +853,9 @@ async def registry_freshness_refresh(db: AsyncSession = Depends(get_db),
     Still local only — refreshing never fetches or installs."""
     from ..skills.registry import reload_registry
 
-    reload_registry()
+    # FIX26-B: full disk rescan + YAML parse of every skill ran
+    # inline on the event loop.
+    await asyncio.to_thread(reload_registry)
     return await registry_freshness(db, current_user)
 
 

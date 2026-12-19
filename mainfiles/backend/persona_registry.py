@@ -31,7 +31,9 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import dataclass, field
+import threading
+from collections import OrderedDict
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import yaml
@@ -110,18 +112,60 @@ def _parse_persona(path: Path) -> Persona | None:
     )
 
 
+# FIX26-B: load_personas re-read + YAML-parsed every persona file on
+# every call — personas list/suggest, debate create + runner — sync
+# on the event loop (~83 ms median for the bundled 13 here). Cache
+# keyed by a (path, mtime_ns, size) fingerprint of the persona files:
+# any edit/add/remove changes the fingerprint and reloads, so the
+# roster is never stale past the next call. Callers get copies, so
+# mutating a returned Persona cannot poison the cache. Bounded to a
+# few roots (tests use tmp roots); validate_roster still parses
+# fresh — validation must see the disk exactly as it is.
+_PERSONA_CACHE: OrderedDict[str, tuple[tuple, dict[str, Persona]]] = OrderedDict()
+_PERSONA_CACHE_LOCK = threading.Lock()
+_PERSONA_CACHE_MAX_ROOTS = 4
+
+
+def _persona_fingerprint(files: list[Path]) -> tuple:
+    stamp = []
+    for md in files:
+        try:
+            stat = md.stat()
+        except OSError:
+            stamp.append((str(md), None, None))
+        else:
+            stamp.append((str(md), stat.st_mtime_ns, stat.st_size))
+    return tuple(stamp)
+
+
+def _persona_copies(personas: dict[str, Persona]) -> dict[str, Persona]:
+    return {pid: replace(p, tags=list(p.tags), triggers=list(p.triggers))
+            for pid, p in personas.items()}
+
+
 def load_personas(root: Path = PERSONAS_ROOT) -> dict[str, Persona]:
     """Load every teams/personas/<division>/<slug>.md file."""
-    personas: dict[str, Persona] = {}
     if not root.exists():
-        return personas
-    for md in sorted(root.rglob("*.md")):
-        if md.name == "README.md":
-            continue
-        persona = _parse_persona(md)
-        if persona is not None:
-            personas.setdefault(persona.id, persona)
-    return personas
+        return {}
+    files = [md for md in sorted(root.rglob("*.md"))
+             if md.name != "README.md"]
+    fingerprint = _persona_fingerprint(files)
+    key = str(root)
+    with _PERSONA_CACHE_LOCK:
+        cached = _PERSONA_CACHE.get(key)
+        if cached is not None and cached[0] == fingerprint:
+            _PERSONA_CACHE.move_to_end(key)
+            return _persona_copies(cached[1])
+        personas: dict[str, Persona] = {}
+        for md in files:
+            persona = _parse_persona(md)
+            if persona is not None:
+                personas.setdefault(persona.id, persona)
+        _PERSONA_CACHE[key] = (fingerprint, personas)
+        _PERSONA_CACHE.move_to_end(key)
+        while len(_PERSONA_CACHE) > _PERSONA_CACHE_MAX_ROOTS:
+            _PERSONA_CACHE.popitem(last=False)
+        return _persona_copies(personas)
 
 
 def validate_roster(root: Path = PERSONAS_ROOT) -> dict:

@@ -1906,7 +1906,11 @@ async def _run_node(
         # content. Rewriting every definition on file delete would
         # mutate user-authored JSON for no user-visible gain.
         visible_ids = await rag_visible_file_ids(db, user_id, file_ids)
-        chunks = retrieve_hybrid_chunks(query, visible_ids, top_k=int(config.get("top_k", 5))) if visible_ids else []
+        # FIX26-B: hybrid retrieval inline froze chat streaming for
+        # the whole embedding/Chroma/tokenize pass.
+        chunks = await asyncio.to_thread(
+            retrieve_hybrid_chunks, query, visible_ids,
+            top_k=int(config.get("top_k", 5))) if visible_ids else []
         return [c.get("citation", {}) for c in chunks]
     if ntype == "memory_save":
         from .memory import MemoryKind, save_memory
@@ -2676,7 +2680,8 @@ async def _run_node(
             from .rag_visibility import rag_visible_file_ids
 
             visible = await rag_visible_file_ids(db, user_id, config["file_ids"])
-            chunks = (retrieve_hybrid_chunks(
+            chunks = (await asyncio.to_thread(
+                retrieve_hybrid_chunks,
                 query, visible, top_k=int(config.get("top_k", 5)))
                 if visible else [])
             return [c.get("citation", {}) for c in chunks]

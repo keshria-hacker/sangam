@@ -21,8 +21,12 @@ import { initOfflineBanner } from './shared/offline.js';
 import { initPopovers } from './features/composer/popovers.js';
 // P26-PERF: the Inspector panel module is lazy-loaded on first use
 // (Ctrl+Shift+I here; inspect actions and the palette already
-// dynamic-import it). Only the global LAN banner stays eager.
-import { showGlobalHttpBanner } from './features/settings/http-banner.js';
+// dynamic-import it).
+// FIX26-B: the LAN http banner module is lazy too — it can only
+// ever show on a non-loopback http: origin, so loopback/https
+// first loads (the owner's laptop + phone-over-https paths) no
+// longer ship it. The guard below is a superset of the module's
+// own shouldShowHttpBanner() check, which still decides exactly.
 import { initElements as initSidebarElements, initSidebar, openMobileSidebar, closeMobileSidebar, loadChatList as sidebarLoadChatList, renderChatHistory as sidebarRenderChatHistory, openChat as sidebarOpenChat, deleteChat as sidebarDeleteChat } from './features/sidebar/sidebar.js';
 import { showToast, initToasts } from './shared/toast.js';
 import { getApiBaseUrl } from './shared/http.js';
@@ -720,7 +724,12 @@ async function init() {
   initTabs();
   initNavHandlers();
   initPopovers();
-  showGlobalHttpBanner();
+  if (window.location.protocol === 'http:'
+      && !/^(localhost|[^.]+\.localhost|127\.\d{1,3}\.\d{1,3}\.\d{1,3}|::1)$/.test(window.location.hostname)) {
+    import('./features/settings/http-banner.js')
+      .then((m) => m.showGlobalHttpBanner())
+      .catch(() => { /* banner is advisory; shell works without it */ });
+  }
   document.addEventListener('keydown', (e) => {
     if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'i') {
       e.preventDefault();

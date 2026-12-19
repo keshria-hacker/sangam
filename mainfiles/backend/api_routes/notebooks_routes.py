@@ -279,7 +279,10 @@ async def _full_source_text(
         if q:
             try:
                 from ..rag import retrieve_relevant_chunks
-                chunks = retrieve_relevant_chunks(q, [row.id], top_k=10)
+                # FIX26-B: embedding + Chroma inline froze the loop
+                # per file source; same call in a worker thread.
+                chunks = await asyncio.to_thread(
+                    retrieve_relevant_chunks, q, [row.id], top_k=10)
                 texts = [c.get("text", "") for c in chunks if c.get("text")]
                 if texts:
                     return "\n\n".join(texts), None

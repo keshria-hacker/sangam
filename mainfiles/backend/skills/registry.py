@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import threading
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
@@ -9,6 +10,9 @@ from typing import Any
 import yaml
 
 SKILLS_ROOT = Path(__file__).resolve().parents[2] / "config" / "skills"
+# FIX26-B: same per-file cap the skill importer enforces
+# (skills/importer.py MAX_SKILL_FILE_BYTES).
+MAX_SKILL_FILE_BYTES = 5 * 1024 * 1024
 
 
 def _slugify(value: str) -> str:
@@ -411,6 +415,12 @@ def _parse_skill_file(skill_file: Path) -> SkillDefinition | None:
     registry silently skips such files; discovery reports them instead.
     """
     try:
+        # FIX26-B: the body is retained as prompt_template for the
+        # process life; an unbounded SKILL.md (hand-dropped in the
+        # skills root, past the importer's cap) was read whole and
+        # kept forever.
+        if skill_file.stat().st_size > MAX_SKILL_FILE_BYTES:
+            return None
         content = skill_file.read_text(encoding="utf-8")
         if not content.startswith("---"):
             return None
@@ -475,22 +485,34 @@ def _parse_skill_file(skill_file: Path) -> SkillDefinition | None:
 
 
 _registry: SkillRegistry | None = None
+# FIX26-B: first use now happens from worker threads too (retrieval
+# and registry refresh moved off the event loop); two racing first
+# uses built two registries and one silently won, and concurrent
+# reloads interleaved extra_roots/skills swaps. One lock for
+# construction + reload; readers keep the lock-free fast path and
+# the build-beside-and-swap in _load_all.
+_registry_lock = threading.Lock()
 
 
 def get_registry() -> SkillRegistry:
     global _registry
     if _registry is None:
-        # Enabled skill packs contribute their skill directories.
-        try:
-            from .packs import enabled_pack_skill_roots
+        with _registry_lock:
+            if _registry is None:
+                # Enabled skill packs contribute their skill directories.
+                try:
+                    from .packs import enabled_pack_skill_roots
 
-            extra_roots = enabled_pack_skill_roots()
-        except Exception:  # noqa: BLE001 — packs are optional
-            extra_roots = []
-        _registry = SkillRegistry(extra_roots=extra_roots)
+                    extra_roots = enabled_pack_skill_roots()
+                except Exception:  # noqa: BLE001 — packs are optional
+                    extra_roots = []
+                _registry = SkillRegistry(extra_roots=extra_roots)
     return _registry
 
 
 def reload_registry() -> SkillRegistry:
     """Force a fresh reload of all skills from disk and return the registry."""
-    return get_registry().reload() or get_registry()
+    registry = get_registry()
+    with _registry_lock:
+        registry.reload()
+    return registry
