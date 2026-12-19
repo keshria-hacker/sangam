@@ -898,12 +898,12 @@ export async function renderProviderStatusList() {
     let healthBadge = '';
     if (cs) {
       if (cs.circuit === 'open') {
-        healthBadge = `<span class="provider-health provider-health-open" title="Circuit open — cooling down">cooldown</span>`;
+        healthBadge = `<span class="provider-health provider-health-open" title="Paused after errors — cooling down before Sangam tries it again">Cooling down</span>`;
       } else if (cs.circuit === 'half_open') {
-        healthBadge = `<span class="provider-health provider-health-half" title="Testing recovery">recovering</span>`;
+        healthBadge = `<span class="provider-health provider-health-half" title="Testing whether it works again">Checking again</span>`;
       }
       if (cs.quota && cs.quota.remaining === 0) {
-        healthBadge += ` <span class="provider-health provider-health-quota" title="Hourly quota exhausted">quota</span>`;
+        healthBadge += ` <span class="provider-health provider-health-quota" title="Hourly limit reached">Hourly limit used</span>`;
       }
     }
     return `

@@ -444,7 +444,7 @@ async function openTriggerForm(bodyEl, trigger) {
     const data = Object.fromEntries(new FormData(form).entries());
     const fail = (title, field) => { showToast({ type: 'error', title }); markInvalid(field); };
     if (!(data.name || '').trim()) return fail('Give the trigger a name', form.elements.name);
-    if (data.kind === 'cron' && !(data.cron_expr || '').trim()) return fail('Write the cron expression, or pick another kind', form.elements.cron_expr);
+    if (data.kind === 'cron' && !(data.cron_expr || '').trim()) return fail('Write the schedule code (for example 0 9 * * * means 9am every day), or pick another kind', form.elements.cron_expr);
     if (data.target_kind === 'agent_task' && !(data.task || '').trim()) return fail('Write the agent task', form.elements.task);
     if (data.target_kind === 'automation' && !autosLoaded && !(editId && data.target_id)) {
       showToast({ type: 'error', title: 'Automations could not be loaded — try loading them again before saving' });
@@ -482,7 +482,7 @@ async function openTriggerForm(bodyEl, trigger) {
       if (result.id) editId = result.id;
       const changed = form.isConnected && formFingerprint(form) !== submitted;
       showToast({ type: 'success', title: wasEdit ? 'Trigger saved' : 'Trigger created',
-        message: [result.deduplicated ? 'This trigger already exists — its webhook token was shown once and is not shown again.' : '', result.webhook_token ? `Webhook token (shown once — copy it now): ${result.webhook_token}` : '',
+        message: [result.deduplicated ? 'This trigger already exists — its secret webhook code was shown once and is not shown again.' : '', result.webhook_token ? `Secret webhook code (shown once — copy it now): ${result.webhook_token}` : '',
           changed ? 'Words changed while saving are still unsaved.' : ''].filter(Boolean).join(' ') });
       await loadTriggers(bodyEl);
       if (!form.isConnected) return;

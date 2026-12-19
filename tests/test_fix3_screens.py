@@ -38,7 +38,10 @@ def test_scrollers_reserve_scrollbar_gutter():
 
 
 def test_card_walls_skip_offscreen_layout():
-    assert ".lib-card,.sg-card{content-visibility:auto;contain-intrinsic-size:auto 11rem;}" in CSS
+    # FIX29-C: intrinsic estimate 11rem -> 15rem (measured card
+    # medians 179-478px across widths; 176px under-reserved and
+    # jumped on scroll).
+    assert ".lib-card,.sg-card{content-visibility:auto;contain-intrinsic-size:auto 15rem;}" in CSS
 
 
 def test_cls_reserves_are_loading_state_only():

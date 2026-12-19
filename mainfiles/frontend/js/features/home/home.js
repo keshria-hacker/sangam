@@ -459,7 +459,7 @@ export async function renderDoctor(bodyEl, { focusRecheck = false } = {}) {
         <button type="button" class="btn-secondary" data-doctor-recheck>
           <i class="fa-solid fa-rotate-right" aria-hidden="true"></i> Check again
         </button>
-        <button type="button" class="btn-secondary" id="docReviewDiag" aria-haspopup="dialog" aria-expanded="false" disabled title="Available once the checks finish">
+        <button type="button" class="btn-secondary" id="docReviewDiag" aria-haspopup="dialog" aria-expanded="false" aria-controls="docDiagDialog" disabled title="Available once the checks finish">
           <i class="fa-solid fa-clipboard" aria-hidden="true"></i> Review diagnostics
         </button>
         </div>
@@ -596,6 +596,7 @@ export async function renderDoctor(bodyEl, { focusRecheck = false } = {}) {
 function showDiagnostics(trigger, report) {
   const dialog = document.createElement('dialog');
   dialog.className = 'file-preview-dialog diagnostics-dialog';
+  dialog.id = 'docDiagDialog';
   dialog.setAttribute('aria-label', 'Diagnostics preview');
   dialog.innerHTML = `
     <h2>Diagnostics preview</h2>

@@ -136,10 +136,16 @@
   .sp-setting-row{transition:none;}
 }
 @media (max-width:760px){
-  .sp-page{flex-direction:column;}
-  .sp-sidebar{width:100%; border-right:none; padding-right:0; border-bottom:1px solid var(--border-soft); padding-bottom:var(--space-6);}
-  .sp-cats{flex-direction:row; flex-wrap:wrap;}
-  .sp-main{padding-left:0; padding-top:var(--space-8);}
+  /* FIX29-C: height:100% + flex min-height:auto let the stacked
+     category column (945px at 720px wide) overflow the page box and
+     paint over the settings content below it (measured overlap
+     53-138px wide). Narrow settings scroll as one page in the tool
+     body instead: nav, then content, nothing overlapping. */
+  .sp-page{flex-direction:column; height:auto; min-height:100%;}
+  .sp-sidebar{width:100%; flex:none; border-right:none; padding-right:0; border-bottom:1px solid var(--border-soft); padding-bottom:var(--space-6);}
+  .sp-cats{flex-direction:row; flex-wrap:wrap; overflow:visible;}
+  .sp-main{flex:none; padding-left:0; padding-top:var(--space-8);}
+  .sp-list{overflow:visible;}
   .settings-search-test{align-items:stretch; flex-direction:column;}
 }
 
@@ -1316,3 +1322,27 @@ details.sg-panel-collapse > summary,
 .tool-tab-body .hub-card .settings-hint,.sg-card-text{
   display:block;-webkit-line-clamp:unset;line-clamp:unset;
   overflow:visible;}
+/* FIX29-C: full text with no bound made one Reference/Extensions
+   card 12,951px tall (a 20,925-char tool description) and stretched
+   its row mates into empty 12,951px cards; Skills pack cards hit
+   957px on member lists. Long card text now rests at 6 lines with
+   a real Show more/less button (surface.js fixLongCardText);
+   short cards keep their full text, screen readers always get the
+   full text, and nothing is hover-only. */
+.tool-tab-body .lib-card p.sg-clamped,.tool-tab-body .hub-card p.sg-clamped,
+.tool-tab-body .sg-card-text.sg-clamped,
+.tool-tab-body .lib-card .settings-hint.sg-clamped,
+.tool-tab-body .hub-card .settings-hint.sg-clamped{
+  display:-webkit-box;-webkit-line-clamp:6;line-clamp:6;
+  -webkit-box-orient:vertical;overflow:hidden;}
+.tool-tab-body .lib-card p.sg-clamped.sg-open,
+.tool-tab-body .hub-card p.sg-clamped.sg-open,
+.tool-tab-body .sg-card-text.sg-clamped.sg-open,
+.tool-tab-body .lib-card .settings-hint.sg-clamped.sg-open,
+.tool-tab-body .hub-card .settings-hint.sg-clamped.sg-open{
+  display:block;-webkit-line-clamp:unset;line-clamp:unset;overflow:visible;}
+.sg-more-btn{align-self:flex-start;min-height:40px;padding:var(--space-2) var(--space-4);
+  margin-top:calc(-1 * var(--space-2));border:none;background:transparent;
+  color:var(--accent);font-size:var(--text-sm);font-weight:600;cursor:pointer;
+  border-radius:var(--radius-sm);text-align:start;}
+.sg-more-btn:hover{background:var(--bg-hover);}
