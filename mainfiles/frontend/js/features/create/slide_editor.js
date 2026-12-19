@@ -253,7 +253,7 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
       <div class="slide-workspace">
         <ol class="slide-list" aria-label="Slides — drag to reorder"></ol>
         <div class="slide-stage">
-          <div class="slide-canvas" aria-label="Slide canvas. Drag blocks to move them, or Tab to a block: arrow keys move it, Enter edits its words."></div>
+          <div class="slide-canvas" role="group" aria-label="Slide canvas. Drag blocks to move them, or Tab to a block: arrow keys move it, Enter edits its words."></div>
           <p class="settings-hint slide-count" role="status"></p>
           <label class="slide-notes-label">Speaker notes
             <textarea class="slide-notes" rows="3" placeholder="Notes only you see while presenting…" ${readOnly ? 'readonly' : ''}></textarea>

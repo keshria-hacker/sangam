@@ -427,7 +427,7 @@ function renderSkills(wrap, state) {
         <label>Description <input class="provider-key-input" id="libScaffoldDesc" placeholder="What this skill does and when to use it" aria-label="New skill description"></label>
         <button class="btn-primary btn-sm" id="libScaffoldBtn" type="button">Create skill draft</button>
         <p class="settings-hint" role="status" id="libScaffoldStatus"></p>
-        <pre class="lib-skill-md hidden" id="libScaffoldPreview"></pre>
+        <pre class="lib-skill-md hidden" id="libScaffoldPreview" tabindex="0" role="region" aria-label="Skill draft preview"></pre>
       </div>
     </details>
     <div class="lib-section" id="libSkillProposals">
@@ -658,7 +658,7 @@ function wireSkillCardActions(card, skillId) {
         <div class="lib-preview">
           ${skillMetadata(data)}
           <h4>SKILL.md</h4>
-          <pre class="lib-skill-md">${escapeHtml(skillMd.slice(0, 3000))}${skillMd.length > 3000 ? '\n…(truncated)' : ''}</pre>
+          <pre class="lib-skill-md" tabindex="0" role="region" aria-label="SKILL.md preview">${escapeHtml(skillMd.slice(0, 3000))}${skillMd.length > 3000 ? '\n…(truncated)' : ''}</pre>
           <h4>Risk scan (client-side, kept as-is)</h4>
           ${risks.length ? `
             <ul class="lib-risks">

@@ -1074,7 +1074,7 @@ export function renderEverydaySection(container) {
               aria-label="Tick ${escapeHtml(habit.title)} for today">
               ${habit.checked_today ? 'Done today ✓' : 'Tick today'}</button>
             ${escapeHtml(habit.title)} · ${habit.streak} day streak
-            · <span aria-label="Last 7 days: ${habit.last7.filter(Boolean).length} of 7 done">last 7 days <span aria-hidden="true">${habit.last7.map((d) => (d ? '●' : '○')).join(' ')}</span></span>
+            · <span role="img" aria-label="Last 7 days: ${habit.last7.filter(Boolean).length} of 7 done">last 7 days <span aria-hidden="true">${habit.last7.map((d) => (d ? '●' : '○')).join(' ')}</span></span>
             <button type="button" class="btn-secondary btn-sm"
               data-ev-habit-del="${escapeHtml(habit.id)}"
               aria-label="Delete habit ${escapeHtml(habit.title)}">Delete</button>

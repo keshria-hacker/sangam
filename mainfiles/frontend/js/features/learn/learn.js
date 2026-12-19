@@ -99,7 +99,7 @@ export function renderLearnTab(bodyEl) {
         </div>
       </div>
       <div class="learn-roundtable hidden" id="learnRoundtable"></div>
-      <div class="learn-deck hidden" id="learnSlides" tabindex="-1" aria-label="Slide deck"></div>
+      <div class="learn-deck hidden" id="learnSlides" tabindex="-1" role="group" aria-label="Slide deck"></div>
       <div class="learn-pbl hidden" id="learnPbl"></div>
       <div class="learn-scenario hidden" id="learnScenario"></div>
       <div class="learn-scenes hidden" id="learnScenes"></div>

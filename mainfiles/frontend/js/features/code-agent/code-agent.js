@@ -56,7 +56,7 @@ async function renderCodeAgentView(bodyEl) {
         </div>
         <textarea id="caHumanCode" rows="10" spellcheck="false" autocapitalize="none" autocorrect="off" aria-label="Your code" placeholder="print('Hello from Sangam')"></textarea>
         <p class="settings-hint" id="caHumanStatus" role="status"></p>
-        <pre class="ca-file-preview hidden" id="caHumanOut" tabindex="0" aria-label="Program output"></pre>
+        <pre role="region" class="ca-file-preview hidden" id="caHumanOut" tabindex="0" aria-label="Program output"></pre>
       </section>
       <h3>Or ask the code agent</h3>
       <div class="ca-input-row">
@@ -152,8 +152,8 @@ async function renderCodeAgentView(bodyEl) {
           <div id="caWsTree"></div>
           <div>
             <button class="btn-secondary btn-sm hidden" id="caWsEdit" type="button">Edit this file above</button>
-            <pre class="ca-file-preview hidden" id="caWsPreview" tabindex="0" aria-label="Workspace file preview"></pre>
-            <pre class="ca-file-preview hidden" id="caWsDiff" tabindex="0" aria-label="Workspace file diff"></pre>
+            <pre role="region" class="ca-file-preview hidden" id="caWsPreview" tabindex="0" aria-label="Workspace file preview"></pre>
+            <pre role="region" class="ca-file-preview hidden" id="caWsDiff" tabindex="0" aria-label="Workspace file diff"></pre>
           </div>
         </div>
         <div id="caGitOut"></div>
@@ -168,7 +168,7 @@ async function renderCodeAgentView(bodyEl) {
             <button class="btn-secondary btn-sm" id="caNextEdit" type="button">Next edit</button>
           </div>
           <p class="settings-hint" id="caLspStatus" role="status"></p>
-          <pre class="ca-file-preview hidden" id="caLspOut" tabindex="0" aria-label="Code help result"></pre>
+          <pre role="region" class="ca-file-preview hidden" id="caLspOut" tabindex="0" aria-label="Code help result"></pre>
         </details>
       </section>
       <section class="ca-files" aria-label="Workspace files">
@@ -181,7 +181,7 @@ async function renderCodeAgentView(bodyEl) {
         <p class="settings-hint" id="caFilesStatus" role="status"></p>
         <div class="ca-explorer-grid">
           <div id="caFileTree"></div>
-          <pre class="ca-file-preview hidden" id="caFilePreview" tabindex="0" aria-label="File preview"></pre>
+          <pre role="region" class="ca-file-preview hidden" id="caFilePreview" tabindex="0" aria-label="File preview"></pre>
         </div>
       </section>
       <details class="ca-explore">
@@ -196,7 +196,7 @@ async function renderCodeAgentView(bodyEl) {
           <button class="btn-secondary btn-sm" id="caMapGo" type="submit">Ask</button>
         </form>
         <p id="caMapStatus" class="settings-hint" role="status"></p>
-        <pre class="ca-map-out hidden" id="caMapOut" tabindex="0" aria-label="Code lookup result"></pre>
+        <pre role="region" class="ca-map-out hidden" id="caMapOut" tabindex="0" aria-label="Code lookup result"></pre>
       </details>
     </div>`;
 
@@ -1270,6 +1270,7 @@ function renderSpecWizard(container) {
     heading.textContent = prepareTask ? 'Code Agent task' : 'Spec';
     const preview = document.createElement('pre');
     preview.className = 'lib-skill-md';
+    preview.setAttribute('role', 'region');
     preview.setAttribute('aria-label', heading.textContent);
     preview.tabIndex = 0;
     preview.textContent = content;

@@ -610,7 +610,7 @@ function showDiagnostics(trigger, report) {
   dialog.innerHTML = `
     <h2>Diagnostics preview</h2>
     <p class="settings-hint">This report contains version numbers, check results and provider counts.</p>
-    <pre tabindex="0" aria-label="Diagnostics report text"></pre>
+    <pre role="region" tabindex="0" aria-label="Diagnostics report text"></pre>
     <p role="status" class="settings-hint"></p>
     <div class="confirm-actions">
       <button type="button" class="btn-secondary" data-close autofocus>Close</button>

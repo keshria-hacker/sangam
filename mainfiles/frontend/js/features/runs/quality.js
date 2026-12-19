@@ -221,7 +221,7 @@ export async function renderQualityPanel(container) {
         <input type="text" name="capability" class="provider-key-input" maxlength="64" required placeholder="code-agent" list="quality-capability-list" aria-label="Capability">
         <datalist id="quality-capability-list">${capabilityOptions}</datalist>
       </label>
-      <div data-criteria-group aria-label="Criteria">${criterionRowHtml()}</div>
+      <div data-criteria-group role="group" aria-label="Criteria">${criterionRowHtml()}</div>
       <!-- P4-A4 (F-P2-28): the current version's criteria load here when a
            capability is picked — the form is no longer add-only. -->
       <p class="settings-hint" data-quality-criteria-status role="status"></p>
@@ -263,10 +263,10 @@ export async function renderQualityPanel(container) {
         <input type="text" name="label" class="provider-key-input" maxlength="200" required placeholder="prompt change, before → after">
       </label>
       <label>Before criteria</label>
-      <div data-before-criteria-group aria-label="Before criteria">${criterionRowHtml()}</div>
+      <div data-before-criteria-group role="group" aria-label="Before criteria">${criterionRowHtml()}</div>
       <button type="button" class="btn-secondary" data-quality-add-criterion data-quality-criteria-target="before" >Add before criterion</button>
       <label>After criteria</label>
-      <div data-after-criteria-group aria-label="After criteria">${criterionRowHtml()}</div>
+      <div data-after-criteria-group role="group" aria-label="After criteria">${criterionRowHtml()}</div>
       <button type="button" class="btn-secondary" data-quality-add-criterion data-quality-criteria-target="after" >Add after criterion</button>
       <button type="submit" class="btn-secondary">Record measurement</button>
       <p class="settings-hint" data-quality-form-error role="alert"></p>
