@@ -267,11 +267,12 @@ export function initFormatToolbar(textarea, signal) {
   toggle.title = 'Format — bold, lists, code and links for your message';
   toggle.innerHTML = '<i class="fa-solid fa-font" aria-hidden="true"></i><span>Format</span>';
   const controls = composer.querySelector('.composer-controls');
-  // FIX11-CHATBOX: Format sits with the other message options, before
-  // the quiet meta line and Send in the bottom-right corner — never
-  // appended after Send where it stole the corner.
-  const meta = controls?.querySelector('.composer-meta');
-  if (controls && meta) controls.insertBefore(toggle, meta);
+  // FIX45-A: Format then More then Send — one deliberate right
+  // cluster, same order phone and desktop (was More/Format on
+  // desktop, Format/More on phone, 300px of empty middle).
+  const anchor = controls?.querySelector('.composer-more-btn')
+    || controls?.querySelector('.composer-meta');
+  if (controls && anchor) controls.insertBefore(toggle, anchor);
   else controls?.appendChild(toggle);
 
   function setOpen(open) {

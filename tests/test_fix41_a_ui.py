@@ -48,7 +48,8 @@ def test_code_toolbar_overflow_keeps_every_action():
         assert label in VIEW
     # Secondary actions go into the menu; Run stays visible.
     assert "moreMenu.append(wrap, numbers" in MD
-    assert "controls.append(expand, moreWrap)" in MD
+    # FIX45-A: Expand joined the secondary menu.
+    assert "moreMenu.append(wrap, numbers, expand," in MD
     assert "controls.insertBefore(run, moreWrap)" in VIEW
     assert "querySelector('.code-more-menu')" in VIEW
     # Keyboard/touch: Esc closes + focus returns, 44px coarse floor.

@@ -3169,6 +3169,8 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     // or while generating — hidden beats irrelevant.
     if (!last || last.role !== 'assistant' || getIsGenerating()
         || last.interrupted || last.generation?.truncated === true
+        // FIX45-A: unfinished code gets Continue, not chips.
+        || ((last.content || '').match(/^\s*(```|~~~)/gm) || []).length % 2 === 1
         || (last.content || '').trim().length < 80) {
       box.hidden = true;
       return;
@@ -4356,10 +4358,17 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     typingNode.setAttribute('role', 'article');
     typingNode.setAttribute('aria-label', `Response from ${escapeHtml(model.name)}, generating`);
     typingNode.style.setProperty('--provider-color', info.color);
+    // FIX45-A: same-model repeat, no meta live or final (no jump).
+    const prevReply = getMessages().findLast((m) => m.role === 'assistant'
+      && m !== previousReply);
+    const repeatMeta = Boolean(prevReply
+      && (getModels().find((m) => m.id === prevReply.model)?.name
+        || prevReply.model) === model.name
+      && getSetting('showMessageTimes') !== true);
     typingNode.innerHTML = `
       <div class="msg-avatar" style="color:color-mix(in srgb, ${info.color} 50%, var(--text-primary))" aria-hidden="true"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i></div>
       <div class="msg-body">
-        <div class="msg-meta"><span class="msg-author">${escapeHtml(model.name)}</span>${model.name.toLowerCase().includes(info.label.toLowerCase()) ? '' : `<span class="msg-provider-tag" style="color:color-mix(in srgb, ${info.color} 50%, var(--text-primary))">${escapeHtml(info.label)}</span>`}</div>
+        ${repeatMeta ? '' : `<div class="msg-meta"><span class="msg-author">${escapeHtml(model.name)}</span>${model.name.toLowerCase().includes(info.label.toLowerCase()) ? '' : `<span class="msg-provider-tag" style="color:color-mix(in srgb, ${info.color} 50%, var(--text-primary))">${escapeHtml(info.label)}</span>`}</div>`}
         <article class="assistant-response" data-test-id="assistant-response" aria-busy="true"></article>
       </div>`;
     messagesEl?.appendChild(typingNode);

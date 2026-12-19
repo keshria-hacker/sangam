@@ -1645,54 +1645,6 @@ server auto-selected for the Code path or the artifact workspace. */
   letter-spacing: -.015em;
 }
 
-/* Anchor links on headings - visible on hover/focus */
-.assistant-response h1::before,
-.assistant-response h2::before,
-.assistant-response h3::before,
-.assistant-response h4::before,
-.assistant-response h5::before,
-.assistant-response h6::before {
-  content: '#';
-  position: absolute;
-  left: -24px;
-  top: 0;
-  opacity: 0;
-  font-size: 0.85em;
-  font-weight: 400;
-  color: var(--text-tertiary);
-  transition: opacity var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
-  text-decoration: none;
-}
-.assistant-response h1:hover::before,
-.assistant-response h2:hover::before,
-.assistant-response h3:hover::before,
-.assistant-response h4:hover::before,
-.assistant-response h5:hover::before,
-.assistant-response h6:hover::before,
-.assistant-response h1:focus-within::before,
-.assistant-response h2:focus-within::before,
-.assistant-response h3:focus-within::before,
-.assistant-response h4:focus-within::before,
-.assistant-response h5:focus-within::before,
-.assistant-response h6:focus-within::before {
-  opacity: 0.6;
-}
-.assistant-response h1:hover::before:hover,
-.assistant-response h2:hover::before:hover,
-.assistant-response h3:hover::before:hover,
-.assistant-response h4:hover::before:hover,
-.assistant-response h5:hover::before:hover,
-.assistant-response h6:hover::before:hover,
-.assistant-response h1:focus-within::before:focus,
-.assistant-response h2:focus-within::before:focus,
-.assistant-response h3:focus-within::before:focus,
-.assistant-response h4:focus-within::before:focus,
-.assistant-response h5:focus-within::before:focus,
-.assistant-response h6:focus-within::before:focus {
-  opacity: 1;
-  color: var(--accent);
-}
-
 .assistant-response h1 { font-size: var(--text-prose-h1); padding-bottom: var(--space-4); border-bottom: 1px solid var(--border); font-weight: 700; }
 .assistant-response h2 { font-size: var(--text-prose-h2); font-weight: 700; }
 .assistant-response h3 { font-size: var(--text-prose-h3); }
@@ -2093,31 +2045,6 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
   transition:border-color var(--dur-fast) var(--ease);
 }
 .code-block:hover{border-color:var(--code-block-border-hover);}
-.code-block-header{
-  display:flex; align-items:center; justify-content:space-between; padding:var(--space-3) var(--space-6);
-  background:var(--code-block-header-bg);
-  border-bottom:1px solid var(--code-block-header-border);
-  font-family:var(--font-mono); font-size:var(--text-xs); font-weight:600; color:var(--text-tertiary);
-  text-transform:uppercase; letter-spacing:.04em;
-}
-.code-block-header span{display:flex;align-items:center;gap:var(--space-3);}
-.code-block-header span::before{content:'</>';font-size:var(--text-label);opacity:.6;}
-
-/* Filename display in code block header */
-.code-filename {
-  font-family: var(--font-body);
-  font-size: var(--text-meta);
-  font-weight: 500;
-  color: var(--text-secondary);
-  background: var(--bg-surface);
-  padding: var(--space-1) var(--space-4);
-  border-radius:var(--radius-xs);
-  border: 1px solid var(--border-soft);
-  text-transform: none;
-  letter-spacing: 0;
-}
-.code-filename::before { content: ''; }
-
 .copy-code-btn{
   display:inline-flex; align-items:center; gap:var(--space-2);
   background:transparent; border:1px solid var(--border); border-radius:var(--radius-xs);
@@ -6840,7 +6767,6 @@ input[type="range"]{accent-color:var(--accent);}
 .msg-action-btn{min-height:32px;padding:var(--space-2) var(--space-5);}
 .msg-actions{gap:var(--space-2);}
 .code-block{border-radius:var(--radius-12);}
-.code-block-header{padding:var(--space-1) var(--space-6);}
 .code-block-controls{padding:var(--space-1) var(--space-3);}
 .assistant-response .table-scroll{border-radius:var(--radius-12);}
 
@@ -8019,4 +7945,32 @@ body[data-pref-show-message-times="true"] .msg.user .msg-meta{display:flex;}
   border-radius:0; padding-inline:0;}
 @media (pointer:coarse){
   .suggestion-card{min-height:44px;}
+}
+
+/* FIX45-A: touch actions visible; quiet code/table header; composer order. */
+@media (pointer:coarse),(hover:none){
+  .messages[data-message-actions] > .msg:not(:last-child) .msg-actions,
+  .messages[data-message-actions] > .msg .msg-actions{opacity:1;}
+}
+.code-block-controls > .copy-code-btn:not(.run-code-btn),
+.code-more-btn{width:32px;min-width:32px;padding:0;justify-content:center;
+  border-color:transparent;}
+.code-block-controls .run-code-btn{min-width:48px;justify-content:center;
+  border-color:transparent;}
+.code-block-controls .copy-code-btn:hover{border-color:transparent;
+  background:var(--bg-hover);}
+.table-controls{border-bottom:none;padding:0 0 var(--space-2);}
+.assistant-response .table-scroll,.msg-reasoning-content .table-scroll{
+  margin-top:0;}
+@media (pointer:coarse){
+  .code-block-controls > .copy-code-btn:not(.run-code-btn),
+  .code-more-btn{width:44px;min-width:44px;}
+  .code-block-controls .run-code-btn{min-width:56px;}
+}
+@media (min-width:401px) and (max-width:640px){
+  .composer-controls .composer-meta{order:6;margin-left:auto;}
+  .composer-controls>[data-format-toggle]{order:7;}
+  .composer-controls .composer-more-btn{order:8;}
+  .composer-controls .send-btn,
+  .composer-controls :is(#stopBtn,.chat-stop-btn){order:9;}
 }

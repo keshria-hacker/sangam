@@ -396,6 +396,10 @@ export function addThinkingStatus(node, text) {
   const line = String(text || '').trim();
   if (!line) return;
   const section = ensureThinkingPanel(node);
+  // FIX45-A: a real step after the Writing hide brings the panel back.
+  if (section.hidden && !/^(Preparing your message|Asking |Still waiting|Still working after|Over a minute)/.test(line)) {
+    section.hidden = false;
+  }
   const list = section.querySelector('.msg-thinking-steps');
   if (!list || list.lastElementChild?.textContent === line) return;
   const item = document.createElement('li');
@@ -452,13 +456,17 @@ export function setThinkingPhase(node, phase, elapsedSec = null, opts = {}) {
       || section.querySelector('.msg-reasoning-content:not([hidden])'))
       ? `Thought for ${took}` : `Done — ${took}`;
   }
+  // FIX45-A: wait notes settle like preparing (no forever Done line).
+  const plainStep = (step) => step.startsWith('Preparing your message')
+    || step.startsWith('Asking ') || step.startsWith('Still waiting')
+    || step.startsWith('Still working after')
+    || step.startsWith('Over a minute');
   // FIX44-A: plain "Writing…" leaves at writing, not Done (shift).
   if (phase === 'writing' && !section.dataset.userToggled
       && section.dataset.thinkingDisplay !== 'expand'
       && !section.pendingReasoning
       && [...section.querySelectorAll('.msg-thinking-steps li')]
-        .every((li) => li.textContent.startsWith('Preparing your message')
-          || li.textContent.startsWith('Asking '))) {
+        .every((li) => plainStep(li.textContent))) {
     section.hidden = true;
   }
   if (label) label.textContent = text;
@@ -492,9 +500,7 @@ export function setThinkingPhase(node, phase, elapsedSec = null, opts = {}) {
         || section.querySelector('.msg-reasoning-content:not([hidden])')?.textContent?.trim());
       const steps = [...section.querySelectorAll('.msg-thinking-steps li')]
         .map((li) => li.textContent.trim()).filter(Boolean);
-      const onlyPreparing = steps.every((step) =>
-        step.startsWith('Preparing your message')
-        || step.startsWith('Asking '));
+      const onlyPreparing = steps.every(plainStep);
       if (!hasReasoning && onlyPreparing) section.hidden = true;
     }
   }
@@ -533,6 +539,7 @@ export function showReasoningInNode(node, text, opts = {}) {
     elapsedEl.textContent = secs > 0 ? `· ${secs}s` : '';
   }
   section.pendingReasoning = text || '';
+  if (text && displayPref !== 'hide') section.hidden = false; // FIX45-A
   section.dataset.thinkingDisplay = displayPref; // FIX5: live pref
   if (displayPref === 'hide') {
     const el = section.querySelector('.msg-reasoning-content');
@@ -2307,14 +2314,26 @@ function buildMessageNode(msg, {
       ? `<div class="msg-code-incomplete-notice" role="status"><span class="msg-stopped" data-test-id="msg-code-incomplete"><strong>This code looks incomplete</strong> — it may not run. Continue reply carries on from here, or ask the model to rewrite the whole file${smallModel ? '; a small local model may still make mistakes — a bigger model writes code more reliably' : ''}.</span>${msg.content.length <= 100_000 ? '<button type="button" class="continue-reply-btn" data-test-id="continue-reply-btn">Continue reply</button>' : ''}</div>`
       : '');
 
-  node.innerHTML = `
-    <div class="msg-body">
-      <div class="msg-meta">
+  // FIX45-A: model named once (first reply / model change), not per reply.
+  const allMsgs = getMessages?.() || [];
+  const atMsg = allMsgs.indexOf(msg);
+  const prevReply = (atMsg < 0 ? allMsgs : allMsgs.slice(0, atMsg))
+    .findLast((m) => m.role === 'assistant');
+  const prevName = prevReply
+    ? (resolveMessageModel?.(prevReply.model)?.name || prevReply.model || '') : '';
+  const repeatMeta = Boolean(prevName
+    && prevName === (model?.name || msg.model || ''));
+  const metaHtml = repeatMeta && getSetting('showMessageTimes') !== true ? ''
+    : `<div class="msg-meta">${repeatMeta ? '' : `
         <span class="msg-author" data-test-id="msg-author">${escapeHtml(model?.name || msg.model || "Assistant")}</span>
-        ${(model?.name || msg.model || '').toLowerCase().includes(info.label.toLowerCase()) ? '' : `<span class="msg-provider-tag" style="color:color-mix(in srgb, ${info.color} 50%, var(--text-primary))">${escapeHtml(info.label)}</span>`}
+        ${(model?.name || msg.model || '').toLowerCase().includes(info.label.toLowerCase()) ? '' : `<span class="msg-provider-tag" style="color:color-mix(in srgb, ${info.color} 50%, var(--text-primary))">${escapeHtml(info.label)}</span>`}`}
         <span class="msg-time">${formatTime(msg.created_at)}</span>
         ${Number.isFinite(msg.response_time) ? `<span class="msg-response-time">${msg.response_time.toFixed(1)}s</span>` : ""}
-      </div>
+      </div>`;
+
+  node.innerHTML = `
+    <div class="msg-body">
+      ${metaHtml}
       ${stateStripHtml}
       <article class="assistant-response" data-test-id="assistant-response">${msg.content ? (getSetting('renderAssistantMarkdown') === false ? escapeHtml(msg.content) : renderMarkdown(msg.content)) : ""}</article>
       ${toolCallsHtml}

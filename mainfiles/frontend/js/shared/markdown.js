@@ -1111,17 +1111,25 @@ export function enhanceCodeBlocks(container) {
         checkExpandedHeight();
       });
       wrap.setAttribute('aria-pressed', 'false');
-      const expand = makeButton('Expand', () => {
+      // FIX45-A: Expand in More, only when a full line is hidden;
+      // near-fit blocks expand silently (no 9px scrollbar).
+      const expand = makeButton('Expand code', () => {
         const expanded = codeBlock.classList.toggle('code-expanded');
-        expand.textContent = expanded ? 'Collapse' : 'Expand';
+        expand.textContent = expanded ? 'Collapse code' : 'Expand code';
         expand.setAttribute('aria-expanded', String(expanded));
         checkExpandedHeight();
       });
       expand.setAttribute('aria-expanded', 'false');
-      expand.hidden = lineCount < 15;
+      expand.hidden = true;
       function checkExpandedHeight() {
         if (!pre.clientHeight || codeBlock.classList.contains('code-expanded')) return;
-        expand.hidden = pre.scrollHeight <= pre.clientHeight + 1;
+        const overflow = pre.scrollHeight - pre.clientHeight;
+        if (overflow > 0 && overflow <= 28) {
+          codeBlock.classList.add('code-expanded');
+          expand.hidden = true;
+          return;
+        }
+        expand.hidden = overflow <= 28;
       }
       const original = document.createDocumentFragment();
       const numbered = document.createDocumentFragment();
@@ -1140,8 +1148,13 @@ export function enhanceCodeBlocks(container) {
       const language = block.className.match(/(?:^|\s)language-([a-zA-Z0-9-]+)(?:\s|$)/)?.[1]?.toLowerCase();
       const extension = ({ javascript: 'js', python: 'py', typescript: 'ts', bash: 'sh',
         js: 'js', ts: 'ts', py: 'py', sh: 'sh', json: 'json', css: 'css', sql: 'sql', yaml: 'yaml' })[language] || 'txt';
-      moreMenu.append(wrap, numbers, makeButton('Download code', () => { void import('./downloads.js').then(({ downloadText }) => downloadText(source, `code.${extension}`)); }));
-      controls.append(expand, moreWrap);
+      moreMenu.append(wrap, numbers, expand, makeButton('Download code', () => { void import('./downloads.js').then(({ downloadText }) => downloadText(source, `code.${extension}`)); }));
+      controls.append(moreWrap);
+      // Measure once laid out (the node may not be inserted yet).
+      requestAnimationFrame(() => {
+        checkExpandedHeight();
+        if (!pre.clientHeight) setTimeout(checkExpandedHeight, 350);
+      });
       // FIX42-A: the block never said what language it was — a
       // right-aligned icon row over anonymous code. One slim
       // header: language on the left, actions on the right.
@@ -1254,20 +1267,23 @@ function enhanceTables(container) {
     scroller.setAttribute('aria-label', table.caption?.textContent.trim() || 'Scrollable response table');
     const controls = document.createElement('div');
     controls.className = 'code-block-controls table-controls';
-    // FIX43-A: same slim header as code — what it is on the left,
-    const tableLabel = document.createElement('span');
-    tableLabel.className = 'code-lang';
-    tableLabel.textContent = 'Table';
-    controls.append(tableLabel);
+    // FIX45-A: quiet icon actions, no Table word-strip.
     const rows = () => Array.from(table.rows, (row) => Array.from(row.cells, (cell) => cell.textContent.trim()));
-    controls.append(makeButton('Copy table', async () => {
+    const iconButton = (label, icon, onClick) => {
+      const button = makeButton('', onClick);
+      button.innerHTML = `<i class="fa-solid ${icon}" aria-hidden="true"></i>`;
+      button.setAttribute('aria-label', label);
+      button.title = label;
+      return button;
+    };
+    controls.append(iconButton('Copy table', 'fa-copy', async () => {
       try {
         await copyTextToClipboard(rows().map((cells) => cells.join('\t')).join('\n'));
         showToast({ type: 'success', title: 'Table copied' });
       } catch {
         showToast({ type: 'error', title: 'Could not copy the table' });
       }
-    }), makeButton('Download CSV', () => { void import('./downloads.js').then(({ downloadCsv }) => downloadCsv(rows(), 'table.csv')); }));
+    }), iconButton('Download CSV', 'fa-download', () => { void import('./downloads.js').then(({ downloadCsv }) => downloadCsv(rows(), 'table.csv')); }));
     table.before(wrapper);
     wrapper.append(controls, scroller);
     scroller.append(table);
