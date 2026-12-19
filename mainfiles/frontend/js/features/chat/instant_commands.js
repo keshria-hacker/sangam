@@ -112,6 +112,12 @@ const CANDIDATE_RE = new RegExp(
   + '|(?:set (?:an? )?alarm|alarm|wake me(?: up)? at) .+'
   + '|(?:add|create|make|set)(?: a)? goal(?: to)?[:\\s]+.+'
   + '|(?:show|list|tell me|what are)(?: me)?(?: my)? (?:tasks|reminders|goals|notes)'
+  // FIX26-E2E: add/create note (no "a"), what-day-is-it-today,
+  // bare power-of, percent-off/tip, split-among were never sent.
+  + '|(?:add|create|make) note[:\\s]+.+|what day is it (?:today|tomorrow)'
+  + '|.+ (?:to the power(?: of)?|raised to(?: the power of)?) .+'
+  + '|.+\\s*(?:%|percent)\\s+(?:off|discount on|tip on) .+'
+  + '|split .+ (?:among|between) .+|.+ split (?:among|between) .+'
   + ')(?:\\s+(?:please|now))*[.!?]?\\s*$', 'i');
 
 /** True when the text could be an instant command (open-surface

@@ -318,6 +318,44 @@ def _parse_spoken_arithmetic(low: str) -> dict[str, Any] | None:
             return {"command": "calculate",
                     "expression": f"({hi})-({lo_v})"}
         return None
+    # FIX26-E2E: bare "2 to the power of 10" (only the what-is
+    # form worked), money forms "20% off 500" / "10 percent tip
+    # on 1000" and "split 900 among 3 people" fell through to the
+    # model — plain everyday sums a no-model user lost. Strict
+    # whole-message, numbers only; look-alikes fall through.
+    # Bare only: the calculate/what-is form already worked and
+    # keeps its expression shape (FIX12 pin).
+    power = re.fullmatch(
+        r"(.+?)\s+(?:to the power(?: of)?|raised to"
+        r"(?: the power of)?)\s+(.+)", low)
+    if power:
+        a = _number_value(power.group(1))
+        b = _number_value(power.group(2))
+        if a is not None and b is not None:
+            return {"command": "calculate",
+                    "expression": f"({a})**({b})"}
+    money = re.fullmatch(
+        r"(?:(?:calculate|compute|what is|what's)\s+)?(.+?)\s*"
+        r"(?:%|percent)\s+(off|discount on|tip on)\s+(.+)", low)
+    if money:
+        a = _number_value(money.group(1))
+        b = _number_value(money.group(3))
+        if a is not None and b is not None:
+            expr = (f"({a}/100)*({b})" if money.group(2) == "tip on"
+                    else f"({b})-(({a}/100)*({b}))")
+            return {"command": "calculate", "expression": expr}
+    split = re.fullmatch(
+        r"(?:(?:calculate|compute|what is|what's)\s+)?"
+        r"(?:split\s+(.+?)\s+(?:among|between)\s+(.+?)"
+        r"|(.+?)\s+split\s+(?:among|between)\s+(.+?))"
+        r"(?:\s+(?:people|persons|friends))?", low)
+    if split:
+        total = _number_value(split.group(1) or split.group(3))
+        count = _number_value(split.group(2) or split.group(4))
+        if total is not None and count is not None \
+                and float(count) > 0:
+            return {"command": "calculate",
+                    "expression": f"({total})/({count})"}
     bare = re.fullmatch(
         r"(.+?)\s+(divided by|multiplied by|times|plus|minus)\s+(.+)",
         low)
@@ -891,6 +929,9 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
             "what's the date today", "can you tell me the date",
             # FIX12-E2E: the spoken forms a customer actually uses.
             "date", "what day is today", "which day is today",
+            # FIX26-E2E: "what day is it today" fell through.
+            "what day is it today", "which day is it today",
+            "tell me what day it is",
             "what is today", "tell me the date",
             # FIX16-E2E: Hindi spoken date/day, same defect class.
             "aaj ki tareekh kya hai", "aaj ki tarikh kya hai",
@@ -904,6 +945,7 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     if low in ("what date is tomorrow", "what is tomorrow's date",
                "what is the date tomorrow", "what's the date tomorrow",
                "tomorrow's date", "date tomorrow", "what day is tomorrow",
+               "what day is it tomorrow",
                "which day is tomorrow", "tomorrow is which day",
                "kal ki tareekh kya hai", "kal ki tarikh kya hai",
                "kal kaun sa din hai", "kal konsa din hai",
@@ -988,7 +1030,10 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     match = re.match(
         # FIX23-E2E: "add a note buy milk" fell through.
         r"(note|make a note|take a note|take note|create a note|"
-        r"save a note|save note|add a note|note that|remember that)"
+        # FIX26-E2E: "add note …" / "create note …" (no "a") fell
+        # through while "add task"/"add goal" worked bare.
+        r"save a note|save note|add a note|add note|create note|"
+        r"make note|note that|remember that)"
         r"(?:\s+saying|\s+that)?([:\s]+)(.+)$",
         raw, flags=re.IGNORECASE)
     if match and match.group(3).strip(" ."):
@@ -1199,6 +1244,38 @@ def _parse_reminder(rest: str) -> dict[str, Any] | None:
                         "hour": hour, "minute": minute}
         return {"command": "reminder", "title": rest_title[:200],
                 "due": due_next}
+    # FIX26-E2E: "remind me on friday to pay rent" / "pay rent on
+    # friday" fell through (only "next friday" worked, FIX24).
+    # On <weekday> is the coming occurrence — today itself when
+    # the stated time is still ahead; the reply states the date.
+    lead_on = re.match(
+        r"on\s+(monday|tuesday|wednesday|thursday|friday|"
+        r"saturday|sunday)(?:\s+at\s+(\d{1,2})(?::(\d{2}))?"
+        r"\s*(am|pm)?)?\s+to\s+(.+)$",
+        title, flags=re.IGNORECASE)
+    trail_on = None
+    if not lead_on:
+        trail_on = re.search(
+            r"\s+on\s+(monday|tuesday|wednesday|thursday|friday|"
+            r"saturday|sunday)(?:\s+at\s+(\d{1,2})(?::(\d{2}))?"
+            r"\s*(am|pm)?)?$",
+            title, flags=re.IGNORECASE)
+    on_day = lead_on or trail_on
+    if on_day:
+        rest_title = (lead_on.group(5) if lead_on
+                      else title[:trail_on.start()]).strip()
+        hour = int(on_day.group(2)) if on_day.group(2) else 9
+        minute = int(on_day.group(3) or 0)
+        hour = _hour24(hour, on_day.group(4))
+        if hour is None or minute >= 60 or not rest_title:
+            return None
+        if _SECOND_TIME_RE.search(rest_title):
+            return None
+        return {"command": "reminder", "title": rest_title[:200],
+                "due": {"kind": "weekday_at",
+                        "weekday": _WEEKDAY[on_day.group(1).lower()],
+                        "hour": hour, "minute": minute,
+                        "allow_today": True}}
     lead = re.match(
         r"in\s+(half\s+an|an|a)\s+(hour|minute|day)\s+to\s+(.+)$",
         title, flags=re.IGNORECASE)
@@ -1586,9 +1663,15 @@ def _due_at(due: dict[str, Any],
                                   minute=int(due["minute"]),
                                   second=0, microsecond=0)
         ahead = (int(due["weekday"]) - now_local.weekday()) % 7
-        local += timedelta(days=ahead or 7)
-        if local <= now_local:
-            local += timedelta(days=7)
+        # FIX26-E2E: "on friday" said on Friday before the time
+        # means today; "next friday" stays strictly future.
+        if ahead == 0 and due.get("allow_today") \
+                and local > now_local:
+            pass
+        else:
+            local += timedelta(days=ahead or 7)
+            if local <= now_local:
+                local += timedelta(days=7)
     elif kind == "in_days_at":
         local = (now_local + timedelta(days=int(due["days"]))).replace(
             hour=int(due["hour"]), minute=int(due["minute"]),
