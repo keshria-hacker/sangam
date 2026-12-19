@@ -58,12 +58,16 @@ async def _file_resolver(db: AsyncSession, user_id: str, design: dict):
               and layer["source"]["kind"] == "file"]
     file_ids = list(dict.fromkeys(
         layer["source"]["file_id"] for layer in layers))
-    records: dict[str, UploadedFile] = {}
+    # FIX29-B: only id/filename/stored_path/extension are read —
+    # full entities hauled each file's extracted_text too.
+    records: dict = {}
     if file_ids:
-        rows = (await db.execute(select(UploadedFile).where(
+        rows = (await db.execute(select(
+            UploadedFile.id, UploadedFile.filename,
+            UploadedFile.stored_path, UploadedFile.extension).where(
             UploadedFile.id.in_(file_ids),
             UploadedFile.visible_to(user_id),
-        ))).scalars().all()
+        ))).all()
         records = {row.id: row for row in rows}
 
     def read_capped(path):
@@ -73,23 +77,25 @@ async def _file_resolver(db: AsyncSession, user_id: str, design: dict):
             data = fh.read(20 * 1024 * 1024 + 1)
         return data if len(data) <= 20 * 1024 * 1024 else None
 
+    # FIX29-B: _original_path resolve/stat per file also joins the
+    # threadpool pass (it ran on the loop, up to 100 layers).
     paths: dict[str, object] = {}
-    for file_id in file_ids:
-        record = records.get(file_id)
-        paths[file_id] = _original_path(record) if record else None
-    readable = {fid: path for fid, path in paths.items() if path}
     contents: dict[str, bytes | None] = {}
-    if readable:
+    if file_ids:
         def read_all():
-            out = {}
-            for fid, path in readable.items():
-                try:
-                    out[fid] = read_capped(path)
-                except OSError:
-                    pass  # vanished mid-read: the 404 below names it
-            return out
+            found_paths, out = {}, {}
+            for fid in file_ids:
+                record = records.get(fid)
+                path = _original_path(record) if record else None
+                found_paths[fid] = path
+                if path:
+                    try:
+                        out[fid] = read_capped(path)
+                    except OSError:
+                        pass  # vanished mid-read: the 404 below names it
+            return found_paths, out
 
-        contents = await run_in_threadpool(read_all)
+        paths, contents = await run_in_threadpool(read_all)
 
     resolved: dict[str, tuple[bytes, str]] = {}
     seen: set[str] = set()

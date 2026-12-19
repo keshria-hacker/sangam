@@ -114,6 +114,17 @@ def _image_part(raw: bytes) -> dict:
     return {"mime": mime, "data_b64": base64.b64encode(raw).decode()}
 
 
+async def _image_parts_async(reference: bytes, target: bytes) -> list[dict]:
+    """FIX29-B: the decode hops threads for large payloads
+    (_decode_b64_async) but the re-encode for the provider payload
+    ran on the loop — 2 x 10 MB measured ~83 ms here (the
+    /image/describe FIX17 shape, missed here). Same threshold."""
+    if len(reference) + len(target) > 262_144:
+        return await run_in_threadpool(
+            lambda: [_image_part(reference), _image_part(target)])
+    return [_image_part(reference), _image_part(target)]
+
+
 async def _resolve_engine(payload_engine: str, db: AsyncSession,
                           user: Any) -> tuple[Any, str]:
     """Build the requested engine, or 422/503 with the honest reason.
@@ -300,7 +311,7 @@ async def photo_vs_record(payload: PhotoVsRecordIn,
                 question_type="choice",
                 allowed_answers=["match", "mismatch"],
                 evidence=evidence,
-                images=[_image_part(reference), _image_part(target)],
+                images=await _image_parts_async(reference, target),
                 threshold=payload.threshold, engine=engine,
                 engine_name=engine_name)
         except LocalEngineNotEvaluated as exc:

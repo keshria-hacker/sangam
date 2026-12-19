@@ -1505,9 +1505,9 @@ class GetCurrentUserTests(unittest.TestCase):
         mock_session = MagicMock(user_id=1, token_hash=_hash_token("valid_token"), expires_at=datetime.now(UTC) + timedelta(hours=1))
 
         mock_db = AsyncMock()
-        mock_result = MagicMock()
-        mock_result.first.return_value = (mock_session, mock_user)
-        mock_db.execute = AsyncMock(return_value=mock_result)
+        # FIX29-B: session lookup selects the User only (db.scalar);
+        # the AuthSession entity is no longer hydrated per request.
+        mock_db.scalar = AsyncMock(return_value=mock_user)
 
         async def test():
             user = await get_current_user(mock_request, authorization=None, db=mock_db)
@@ -1528,9 +1528,9 @@ class GetCurrentUserTests(unittest.TestCase):
         mock_session = MagicMock(user_id=1, token_hash=_hash_token("header_token"), expires_at=datetime.now(UTC) + timedelta(hours=1))
 
         mock_db = AsyncMock()
-        mock_result = MagicMock()
-        mock_result.first.return_value = (mock_session, mock_user)
-        mock_db.execute = AsyncMock(return_value=mock_result)
+        # FIX29-B: session lookup selects the User only (db.scalar);
+        # the AuthSession entity is no longer hydrated per request.
+        mock_db.scalar = AsyncMock(return_value=mock_user)
 
         async def test():
             user = await get_current_user(mock_request, authorization="Bearer header_token", db=mock_db)

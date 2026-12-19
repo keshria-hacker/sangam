@@ -25,6 +25,7 @@ from backend import learnings as lib
 from backend.api_routes.common import router
 from backend.auth import get_current_user
 from fastapi import Depends, HTTPException
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
 
@@ -67,6 +68,10 @@ class OverrideIn(BaseModel):
     reason: str = Field(min_length=1, max_length=2000)
 
 
+# FIX29-B: every lib call below is synchronous file IO (list/context/
+# check read and parse every learning file; 300 files ~12-22 ms here)
+# and ran on the event loop, stalling chat/polls. All hop threads;
+# arguments and answers are unchanged.
 def _owner(user) -> str:
     return str(getattr(user, "id", "") or "")
 
@@ -77,8 +82,9 @@ async def list_learnings_endpoint(scope: str | None = None,
                                   kind: str | None = None,
                                   include_superseded: bool = False,
                                   user=Depends(get_current_user)):
-    return {"learnings": lib.list_learnings(
-        user_id=_owner(user), scope=scope, scope_id=scope_id, kind=kind,
+    return {"learnings": await run_in_threadpool(
+        lib.list_learnings, user_id=_owner(user), scope=scope,
+        scope_id=scope_id, kind=kind,
         include_superseded=include_superseded)}
 
 
@@ -94,9 +100,9 @@ async def create_learning(payload: LearningIn, user=Depends(get_current_user)):
             status_code=422,
             detail="a personal learning belongs to its author")
     try:
-        out = lib.save_learning(
-            payload.title, payload.content, kind=payload.kind,
-            scope=payload.scope,
+        out = await run_in_threadpool(
+            lib.save_learning, payload.title, payload.content,
+            kind=payload.kind, scope=payload.scope,
             scope_id=payload.scope_id or _owner(user),
             decided_by=_owner(user),
             applies_to=payload.applies_to,
@@ -111,30 +117,33 @@ async def create_learning(payload: LearningIn, user=Depends(get_current_user)):
 async def learnings_context_endpoint(project_id: str | None = None,
                                      team_id: str | None = None,
                                      user=Depends(get_current_user)):
-    return {"context": lib.learnings_context(
-        user_id=_owner(user), project_id=project_id, team_id=team_id)}
+    return {"context": await run_in_threadpool(
+        lib.learnings_context, user_id=_owner(user),
+        project_id=project_id, team_id=team_id)}
 
 
 @router.post("/learnings/check")
 async def check_learning_endpoint(payload: CheckIn, user=Depends(get_current_user)):
-    return lib.check_change(
-        payload.files, payload.summary, user_id=_owner(user),
-        project_id=payload.project_id, team_id=payload.team_id,
-        run_id=payload.run_id)
+    return await run_in_threadpool(
+        lib.check_change, payload.files, payload.summary,
+        user_id=_owner(user), project_id=payload.project_id,
+        team_id=payload.team_id, run_id=payload.run_id)
 
 
 @router.get("/learnings/overrides")
 async def list_overrides_endpoint(run_id: str | None = None,
                                   user=Depends(get_current_user)):
-    return {"overrides": lib.list_overrides(run_id=run_id, user_id=_owner(user))}
+    return {"overrides": await run_in_threadpool(
+        lib.list_overrides, run_id=run_id, user_id=_owner(user))}
 
 
 @router.post("/learnings/overrides", status_code=201)
 async def record_override_endpoint(payload: OverrideIn, user=Depends(get_current_user)):
     try:
-        out = lib.record_override(
-            payload.learning_id, payload.run_id, payload.change_summary,
-            payload.reason, user_id=_owner(user))
+        out = await run_in_threadpool(
+            lib.record_override, payload.learning_id, payload.run_id,
+            payload.change_summary, payload.reason,
+            user_id=_owner(user))
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return out
@@ -142,7 +151,7 @@ async def record_override_endpoint(payload: OverrideIn, user=Depends(get_current
 
 @router.get("/learnings/{learning_id}")
 async def get_learning(learning_id: str, user=Depends(get_current_user)):
-    row = lib.read_learning(learning_id)
+    row = await run_in_threadpool(lib.read_learning, learning_id)
     if row is None:
         raise HTTPException(status_code=404, detail="Learning not found")
     if row["scope"] == "personal" and row["scope_id"] \
@@ -154,16 +163,16 @@ async def get_learning(learning_id: str, user=Depends(get_current_user)):
 @router.post("/learnings/{learning_id}/supersede", status_code=201)
 async def supersede_learning_endpoint(learning_id: str, payload: SupersedeIn,
                                       user=Depends(get_current_user)):
-    old = lib.read_learning(learning_id)
+    old = await run_in_threadpool(lib.read_learning, learning_id)
     if old is None:
         raise HTTPException(status_code=404, detail="Learning not found")
     if old["scope"] == "personal" and old["scope_id"] \
             and old["scope_id"] != _owner(user):
         raise HTTPException(status_code=404, detail="Learning not found")
     try:
-        out = lib.supersede_learning(
-            learning_id, payload.title, payload.content,
-            decided_by=_owner(user),
+        out = await run_in_threadpool(
+            lib.supersede_learning, learning_id, payload.title,
+            payload.content, decided_by=_owner(user),
             kind=payload.kind, scope=payload.scope,
             scope_id=payload.scope_id,
             applies_to=payload.applies_to,

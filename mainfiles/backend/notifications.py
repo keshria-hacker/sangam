@@ -32,7 +32,7 @@ import logging
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import exists, func, literal, select
 from sqlalchemy.exc import IntegrityError
 
 from .models import Automation, Notification, WorkflowRun
@@ -296,32 +296,33 @@ async def reconcile_scheduled_notifications(db: Any, user_id: str) -> dict[str, 
     """
     backfilled = 0
     skipped = 0
-    # FIX7-SPEED: this scans the caller's whole run history, so it
-    # must not pay per-row queries or drag node_results_json into
-    # Python. Narrow columns + batched IN lookups (chunked under
-    # SQLite's variable limit); counts and backfills identical.
-    runs = (await db.execute(
+    # FIX7-SPEED: narrow columns, no node_results_json.
+    # FIX29-B: the anti-join itself now runs in SQL. The old shape
+    # hauled every terminal run (error text included) plus every
+    # dedup key into Python to find the few missing — a no-op
+    # reconcile over 3,000 runs cost ~109 ms here and grew with
+    # history. NOT EXISTS on the unique dedup_key index returns
+    # only missing runs (error capped at the 500 chars the body
+    # uses); one count query keeps ``skipped`` exact.
+    terminal = (
+        WorkflowRun.user_id == user_id,
+        WorkflowRun.status.in_(
+            ("succeeded", "succeeded_with_errors", "failed",
+             "cancelled", "interrupted",
+             "paused", "awaiting_input")),
+    )
+    total_runs = await db.scalar(
+        select(func.count()).select_from(WorkflowRun).where(*terminal))
+    missing = (await db.execute(
         select(WorkflowRun.id, WorkflowRun.workflow_id,
                WorkflowRun.user_id, WorkflowRun.status,
-               WorkflowRun.error).where(
-            WorkflowRun.user_id == user_id,
-            WorkflowRun.status.in_(
-                ("succeeded", "succeeded_with_errors", "failed",
-                 "cancelled", "interrupted",
-                 "paused", "awaiting_input")),
-        )
+               func.substr(WorkflowRun.error, 1, 500).label("error"))
+        .where(*terminal, ~exists(select(1).where(
+            Notification.dedup_key == (
+                literal("workflow:") + WorkflowRun.workflow_id
+                + literal(":") + WorkflowRun.id))))
     )).all()
-    run_keys = [dedup_key_for_workflow_run(r.workflow_id, r.id)
-                for r in runs]
-    existing_keys: set[str] = set()
-    for start in range(0, len(run_keys), 500):
-        existing_keys.update((await db.scalars(
-            select(Notification.dedup_key).where(
-                Notification.dedup_key.in_(run_keys[start:start + 500]))
-        )).all())
-    missing = [run for run, key in zip(runs, run_keys, strict=True)
-               if key not in existing_keys]
-    skipped += len(runs) - len(missing)
+    skipped += (total_runs or 0) - len(missing)
     workflow_names: dict[str, str] = {}
     if missing:
         from .models import Workflow
@@ -345,36 +346,32 @@ async def reconcile_scheduled_notifications(db: Any, user_id: str) -> dict[str, 
             backfilled += 1
         else:  # pragma: no cover — record_* returns None only on error
             skipped += 1
-    autos = (await db.execute(
-        select(Automation.id, Automation.name, Automation.last_run)
-        .where(Automation.user_id == user_id)
-    )).all()
-    due_autos = [a for a in autos if a.last_run]
-    skipped += len(autos) - len(due_autos)
-    noted_ids: set[str] = set()
-    run_ids: set[str] = set()
-    if due_autos:
-        from .models import AutomationRun
+    # FIX29-B: same anti-join for automations — only autos with a
+    # last run, no notification and no recorded run come back;
+    # the count keeps ``skipped`` exact (was: every automation +
+    # two distinct-id scans hauled into Python).
+    from .models import AutomationRun
 
-        auto_ids = [a.id for a in due_autos]
-        for start in range(0, len(auto_ids), 500):
-            chunk = auto_ids[start:start + 500]
-            noted_ids.update((await db.scalars(
-                select(Notification.source_id).distinct().where(
-                    Notification.source_type == "automation",
-                    Notification.source_id.in_(chunk))
-            )).all())
+    total_autos = await db.scalar(
+        select(func.count()).select_from(Automation).where(
+            Automation.user_id == user_id))
+    due_autos = (await db.execute(
+        select(Automation.id, Automation.name, Automation.last_run)
+        .where(
+            Automation.user_id == user_id,
+            Automation.last_run.is_not(None),
+            ~exists(select(1).where(
+                Notification.source_type == "automation",
+                Notification.source_id == Automation.id)),
             # P7-10: an automation whose runs are all recorded in
             # the run history (e.g. unchanged checks, which
             # deliberately notify nobody) is not missing one.
-            run_ids.update((await db.scalars(
-                select(AutomationRun.automation_id).distinct().where(
-                    AutomationRun.automation_id.in_(chunk))
-            )).all())
+            ~exists(select(1).where(
+                AutomationRun.automation_id == Automation.id)),
+        )
+    )).all()
+    skipped += (total_autos or 0) - len(due_autos)
     for auto in due_autos:
-        if auto.id in noted_ids or auto.id in run_ids:
-            skipped += 1
-            continue
         await record_notification(
             db, user_id=user_id,
             dedup_key=dedup_key_for_automation_backfill(auto.id, auto.last_run),

@@ -791,7 +791,12 @@ async def voice_ask(  # noqa: PLR0913, PLR0917 — request + db added in P3-9 so
                     synthesize, answer)
         except VoiceError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
-        audio_b64 = base64.b64encode(audio).decode("ascii")
+        # FIX29-B: encode off the loop for large audio (synthesis
+        # already threadpools; the encode did not).
+        audio_b64 = await run_in_threadpool(
+            lambda: base64.b64encode(audio).decode("ascii")) \
+            if len(audio) > 262_144 else \
+            base64.b64encode(audio).decode("ascii")
     return {
         "transcript": transcript,
         "tool": tool,

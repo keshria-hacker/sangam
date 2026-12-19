@@ -159,7 +159,17 @@ def _read_all() -> list[dict]:
         fields, body = _frontmatter(text)
         if fields.get("type") not in ("learning", "override"):
             continue
-        rows.append(_learning_out(path, fields, body))
+        row = _learning_out(path, fields, body)
+        if fields.get("type") == "override":
+            # FIX29-B: carry the override's own frontmatter fields
+            # from this read — list_overrides used to re-read every
+            # override file a second time to recover them. Private
+            # key: list_overrides pops it into the public fields,
+            # learning rows never carry it.
+            row["_override"] = (fields.get("learning", ""),
+                                fields.get("run_id", ""),
+                                fields.get("change_summary", ""))
+        rows.append(row)
     superseded_by = {r["supersedes"] for r in rows
                      if r["type"] == "learning" and r.get("supersedes")}
     for row in rows:
@@ -369,18 +379,10 @@ def list_overrides(run_id: str | None = None,
                    user_id: str = "") -> list[dict]:
     """Override files, newest first, optionally for one run."""
     rows = [r for r in _read_all() if r["type"] == "override"]
-    # _learning_out does not carry the override's own fields; re-read
-    # them from frontmatter so callers can join to the learning.
     out = []
     for row in rows:
-        try:
-            text = (learnings_dir() / row["filename"]).read_text(encoding="utf-8")
-        except OSError:
-            continue
-        fields, _ = _frontmatter(text)
-        row["learning_id"] = fields.get("learning", "")
-        row["run_id"] = fields.get("run_id", "")
-        row["change_summary"] = fields.get("change_summary", "")
+        (row["learning_id"], row["run_id"],
+         row["change_summary"]) = row.pop("_override", ("", "", ""))
         if run_id and row["run_id"] != run_id:
             continue
         if user_id and row["decided_by"] not in ("", user_id):

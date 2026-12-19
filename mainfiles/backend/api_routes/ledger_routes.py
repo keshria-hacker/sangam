@@ -372,9 +372,20 @@ async def list_proposals(limit: int = 100, db: AsyncSession = Depends(get_db),
 @router.post("/ledgers/improvement/mine", status_code=201)
 async def mine(db: AsyncSession = Depends(get_db),
                user=Depends(get_current_user)):
-    decisions = [decision_out(r) for r in (await db.scalars(
-        select(AbstentionDecision).where(
-            AbstentionDecision.user_id == user.id))).all()]
+    # FIX29-B: mining reads the same four fields calibration does
+    # (gate/confidence/acted/outcome) — decision_out over full
+    # entities hauled + JSON-parsed every detail_json and reason
+    # ever recorded (3,000 decisions: ~277 ms here). Light columns,
+    # proposals identical.
+    decisions = [
+        {"gate": gate, "confidence": confidence, "acted": acted,
+         "outcome": outcome}
+        for gate, confidence, acted, outcome in (await db.execute(
+            select(AbstentionDecision.gate,
+                   AbstentionDecision.confidence,
+                   AbstentionDecision.acted,
+                   AbstentionDecision.outcome).where(
+                AbstentionDecision.user_id == user.id))).all()]
     _thresholds = await gate_thresholds(db, user.id, ("rag", "memory_write"))
     current = {"rag_threshold": _thresholds["rag"],
                "memory_write_threshold": _thresholds["memory_write"]}

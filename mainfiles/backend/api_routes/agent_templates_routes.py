@@ -134,10 +134,14 @@ async def export_team_roster(
     """Export the caller's agents (the named ids, or all of them) as a
     portable JSON roster. A template slug is recovered when the agent's
     name matches a template exactly; otherwise the entry is name-only."""
-    query = select(CustomAgent).where(CustomAgent.user_id == current_user.id)
+    # FIX29-B: the roster carries id + name only; full entities
+    # hauled every agent's system_prompt (200 agents x 50 KB here:
+    # ~33 ms) to build it. Light columns, roster identical.
+    query = select(CustomAgent.id, CustomAgent.name).where(
+        CustomAgent.user_id == current_user.id)
     if payload.agent_ids:
         query = query.where(CustomAgent.id.in_(payload.agent_ids))
-    agents = (await db.execute(query.order_by(CustomAgent.name))).scalars().all()
+    agents = (await db.execute(query.order_by(CustomAgent.name))).all()
     if payload.agent_ids and len(agents) != len(set(payload.agent_ids)):
         raise HTTPException(status_code=404, detail="One or more agents not found")
     entries = []
