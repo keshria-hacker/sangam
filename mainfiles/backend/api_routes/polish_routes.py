@@ -551,10 +551,24 @@ async def create_podcast(payload: PodcastIn, db: AsyncSession = Depends(get_db),
 @router.get("/podcasts")
 async def list_podcasts(db: AsyncSession = Depends(get_db),
                         user=Depends(get_current_user)):
+    # FIX32-C: light list — the picker reads id/title and loads the
+    # chosen episode whole from the detail route, but every listed
+    # row hauled/parsed/shipped source_text + profile/speakers/
+    # script JSON (50 episodes in the bench: 10.0 MB payload).
+    # Those fields are omitted here; detail still returns them.
     rows = (await db.execute(
-        select(PodcastEpisode).where(PodcastEpisode.user_id == user.id)
-        .order_by(desc(PodcastEpisode.updated_at)).limit(50))).scalars().all()
-    return {"episodes": [episode_out(ep) for ep in rows]}
+        select(PodcastEpisode.id, PodcastEpisode.title,
+               PodcastEpisode.topic, PodcastEpisode.script_source,
+               PodcastEpisode.status, PodcastEpisode.created_at,
+               PodcastEpisode.updated_at)
+        .where(PodcastEpisode.user_id == user.id)
+        .order_by(desc(PodcastEpisode.updated_at)).limit(50))).all()
+    return {"episodes": [{
+        "id": ep.id, "title": ep.title, "topic": ep.topic,
+        "script_source": ep.script_source, "status": ep.status,
+        "created_at": ep.created_at.isoformat() if ep.created_at else None,
+        "updated_at": ep.updated_at.isoformat() if ep.updated_at else None,
+    } for ep in rows]}
 
 
 @router.get("/podcasts/{episode_id}")

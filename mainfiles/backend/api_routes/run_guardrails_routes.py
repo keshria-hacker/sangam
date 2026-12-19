@@ -26,7 +26,7 @@ from backend.run_board import EDITED_PREFIX
 from backend.run_events import publish_run_event
 from fastapi import Depends, HTTPException, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import desc, select, update
+from sqlalchemy import desc, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
@@ -464,10 +464,15 @@ async def list_pending_approvals(request: Request,
     """
     # FIX18-SPEED: light columns + one JOIN — the old shape loaded
     # full AgentRun entities (steps_json/error Text) for id+title.
+    # FIX32-C: args_summary capped at 301 chars in SQL — the inbox
+    # renders slice(0, 300) plus an ellipsis when longer (runs.js
+    # cutArgs), so 301 chars render byte-identically while whole
+    # tool args (file bodies, diffs) stay in SQLite.
     rows = (await db.execute(
         select(
             AgentApproval.id, AgentApproval.run_id, AgentApproval.tool,
-            AgentApproval.args_json, AgentApproval.status,
+            func.substr(AgentApproval.args_json, 1, 301)
+            .label("args_json"), AgentApproval.status,
             AgentApproval.created_at,
             AgentRun.title.label("run_title"),
         )

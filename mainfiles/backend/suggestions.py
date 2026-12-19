@@ -37,8 +37,13 @@ async def compute_suggestions(db: Any, user_id: str,
         return []
     items: list[dict] = []
 
+    # FIX32-C: light columns — whole WorkflowRun/EvalTask/Task
+    # entities hauled input/output/node-results JSON, eval prompts
+    # and task descriptions for the handful of fields below.
     runs = (await db.execute(
-        select(WorkflowRun, Workflow.name)
+        select(WorkflowRun.id, WorkflowRun.status, WorkflowRun.error,
+               WorkflowRun.workflow_id, WorkflowRun.started_at,
+               Workflow.name)
         .join(Workflow, Workflow.id == WorkflowRun.workflow_id)
         .where(WorkflowRun.user_id == user_id,
                WorkflowRun.status.in_(WORKFLOW_ATTENTION_STATUSES))
@@ -46,7 +51,8 @@ async def compute_suggestions(db: Any, user_id: str,
                   WorkflowRun.id.desc())
         .limit(limit)
     )).all()
-    for run, name in runs:
+    for run in runs:
+        name = run.name
         items.append({
             "id": f"workflow_attention:{run.id}:{run.status}",
             "kind": "workflow_attention",
@@ -58,11 +64,12 @@ async def compute_suggestions(db: Any, user_id: str,
         })
 
     eval_tasks = (await db.execute(
-        select(EvalTask).where(EvalTask.user_id == user_id,
-                               EvalTask.approved.is_(False))
+        select(EvalTask.id, EvalTask.name, EvalTask.created_at)
+        .where(EvalTask.user_id == user_id,
+               EvalTask.approved.is_(False))
         .order_by(EvalTask.created_at.desc(), EvalTask.id.desc())
         .limit(limit)
-    )).scalars().all()
+    )).all()
     for task in eval_tasks:
         items.append({
             "id": f"eval_awaiting_approval:{task.id}",
@@ -74,11 +81,13 @@ async def compute_suggestions(db: Any, user_id: str,
         })
 
     tasks = (await db.execute(
-        select(Task).where(Task.user_id == user_id,
-                           Task.status.in_(OPEN_TASK_STATUSES))
+        select(Task.id, Task.title, Task.status, Task.priority,
+               Task.goal_id, Task.updated_at)
+        .where(Task.user_id == user_id,
+               Task.status.in_(OPEN_TASK_STATUSES))
         .order_by(Task.updated_at.desc(), Task.id.desc())
         .limit(limit)
-    )).scalars().all()
+    )).all()
     for task in tasks:
         items.append({
             "id": f"task_open:{task.id}:{task.status}",

@@ -465,7 +465,14 @@ async def list_research_jobs(q: str = "", limit: int = 50, offset: int = 0,
     if len(needle) > 200:
         raise HTTPException(status_code=422,
                             detail="Search text is too long (200 max)")
-    query = select(ResearchJob).where(ResearchJob.user_id == _uid(user))
+    # FIX32-C: light columns — the list shows id/question/status,
+    # but the full entity hauled report_md + plan/queries/sources/
+    # learnings/citations/evidence JSON for every listed job (and
+    # the count subquery selected them all again for every match).
+    # Search predicates still read those columns inside SQLite.
+    query = select(ResearchJob.id, ResearchJob.question,
+                   ResearchJob.status).where(
+        ResearchJob.user_id == _uid(user))
     if needle:
         query = query.where(or_(
             ResearchJob.question.icontains(needle, autoescape=True),
@@ -476,8 +483,8 @@ async def list_research_jobs(q: str = "", limit: int = 50, offset: int = 0,
     from sqlalchemy import func
 
     total = (await db.execute(
-        select(func.count()).select_from(query.subquery()))).scalar() or 0
-    rows = (await db.scalars(query.order_by(
+        query.with_only_columns(func.count()))).scalar() or 0
+    rows = (await db.execute(query.order_by(
         ResearchJob.updated_at.desc(), ResearchJob.id)
         .limit(limit).offset(offset))).all()
     return {"jobs": [{"id": job.id, "question": job.question,

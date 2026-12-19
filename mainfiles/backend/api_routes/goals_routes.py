@@ -158,7 +158,7 @@ async def list_goals(
             Goal.title.icontains(needle, autoescape=True),
             Goal.description.icontains(needle, autoescape=True)))
     total = await db.scalar(
-        select(func.count()).select_from(stmt.subquery())) or 0
+        stmt.with_only_columns(func.count())) or 0
     goals = (await db.execute(
         stmt.order_by(desc(Goal.created_at), desc(Goal.id))
         .limit(limit).offset(offset)
@@ -276,7 +276,7 @@ async def list_goal_tasks(
     stmt = select(Task).where(Task.user_id == user.id,
                               Task.goal_id == goal.id)
     total = await db.scalar(
-        select(func.count()).select_from(stmt.subquery())) or 0
+        stmt.with_only_columns(func.count())) or 0
     rows = (await db.execute(
         stmt.order_by(Task.created_at, Task.id)
         .limit(limit).offset(offset)
@@ -319,7 +319,7 @@ async def list_tasks(
             Task.title.icontains(needle, autoescape=True),
             Task.description.icontains(needle, autoescape=True)))
     total = await db.scalar(
-        select(func.count()).select_from(stmt.subquery())) or 0
+        stmt.with_only_columns(func.count())) or 0
     rows = (await db.execute(
         stmt.order_by(desc(Task.created_at), desc(Task.id))
         .limit(limit).offset(offset))).scalars().all()

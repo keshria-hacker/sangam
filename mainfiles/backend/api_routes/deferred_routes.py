@@ -95,7 +95,7 @@ async def list_notes(q: str = "", limit: int = 50, offset: int = 0,
             QuickNote.title.icontains(needle, autoescape=True),
             QuickNote.body.icontains(needle, autoescape=True)))
     total = await db.scalar(
-        select(func.count()).select_from(stmt.subquery())) or 0
+        stmt.with_only_columns(func.count())) or 0
     limit = max(1, min(limit, 200))
     rows = (await db.execute(stmt.order_by(
         QuickNote.pinned.desc(), QuickNote.updated_at.desc(),
