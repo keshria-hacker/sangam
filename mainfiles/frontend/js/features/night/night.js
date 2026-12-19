@@ -70,7 +70,7 @@ export async function renderNightWork(bodyEl) {
     <div class="agent-hub night-work">
       <div class="hub-header">
         <h3><i class="fa-solid fa-moon" aria-hidden="true"></i> Night work</h3>
-        <p class="settings-hint">Queue work for while you sleep, inside budget caps you set. Sangam suggests ideas from your own unfinished work — a suggestion queues nothing and spends nothing until you confirm it and type its cap yourself. Nothing is published, sent or turned on at night; a step that needs you waits for your approval in the morning report.</p>
+        <p class="settings-hint">Inside the budget caps you set, Sangam suggests ideas from your own unfinished work — a suggestion queues nothing and spends nothing until you confirm it and type its cap yourself. Nothing is published, sent or turned on at night; a step that needs you waits for your approval in the morning report.</p>
         <p class="settings-hint" data-night-scheduler role="status"></p>
       </div>
       <div class="lib-section">

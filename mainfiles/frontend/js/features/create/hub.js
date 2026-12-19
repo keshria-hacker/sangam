@@ -6,7 +6,7 @@
  */
 import { apiFetch, apiGet, apiPost, apiPut, apiDelete, plainApiMessage } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
-import { escapeHtml, formatTime, debounce } from '../../shared/utils.js';
+import { escapeHtml, formatTime, debounce, syncRovingTabStops } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { finalizeMarkdownRender, renderMarkdown } from '../../shared/markdown.js';
 import { wireSectionTabs, wireMoreGroup } from '../../shared/section_tabs.js';
@@ -517,6 +517,9 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
         await createArtifact(t.type, t.title, t.content);
       });
     });
+    // FIX27-C: 20 template cards were 20 Tab stops; a repeated card
+    // wall is one stop with arrow/Home/End movement (DESIGN.md).
+    syncRovingTabStops(wrap, '[data-tpl]');
   }
 
   // FIN-5 (M-P31): a template click previews before it creates — type,

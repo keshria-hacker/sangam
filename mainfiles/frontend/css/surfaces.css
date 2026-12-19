@@ -1255,3 +1255,42 @@ details.sg-panel-collapse > summary,
 .files-workspace > details > summary:focus-visible{
   outline:2px solid var(--focus-ring);outline-offset:2px;
   border-radius:var(--radius-sm);}
+
+/* FIX27-C non-chat screens (measured at 1440, all 30 tools):
+   1. Desktop sub-40 outliers the earlier sweeps missed because
+      they live outside .tool-tab-body or set their own size:
+      poster swatches/layer buttons 36, calendar day numbers 36,
+      calendar prev/next 36 wide, reference "All" segment 39 wide,
+      notifications panel small buttons 36. The control system is
+      40 desktop / 44 coarse (tool-body coarse floor already
+      covers poster/calendar; notifications needs its own). */
+.poster-swatch{width:40px;height:40px;}
+.poster-layer-btn{width:40px;height:40px;min-width:40px;min-height:40px;}
+.poster-layer-pick{min-height:40px;}
+.calendar-daynum{min-width:40px;min-height:40px;}
+[data-cal="prev"],[data-cal="next"]{min-width:40px;}
+.sg-segment{min-width:40px;}
+.notifications-panel .btn-sm{min-height:40px;}
+@media (pointer:coarse){
+  .notifications-panel .btn-sm{min-height:44px;}
+  .poster-swatch{width:44px;height:44px;}
+}
+/* 2. Saved outputs: the delete-old row sat unseparated under the
+   empty state in a plain button. Destructive work gets its own
+   labelled, separated group and the danger button. */
+.runs-prune{margin-top:var(--space-8);padding-top:var(--space-6);
+  border-top:1px solid var(--border);}
+.runs-prune h4{margin:0 0 var(--space-3);}
+.runs-prune-row{display:flex;align-items:center;flex-wrap:wrap;
+  gap:var(--space-4);}
+.runs-prune .btn-danger{min-height:40px;}
+.calendar-chip,.calendar-more{min-height:40px;}
+/* FIX27-C phone: sidebar search + empty-state link stayed 40 on
+   coarse pointers (drawer), poster zoom/Fit 41-42 wide, segment
+   "All" 39 wide. 44 floor is width too, not only height. */
+@media (pointer:coarse){
+  .sidebar-search input{min-height:44px;}
+  .sidebar-empty-hint-link{min-height:44px;}
+  [data-poster-zoom-out],[data-poster-zoom-in],[data-poster-zoom-fit]{min-width:44px;}
+  .sg-segment{min-width:44px;}
+}

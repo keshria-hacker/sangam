@@ -14,7 +14,7 @@
  */
 import { apiGet, apiPost, apiPut } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
-import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
+import { escapeHtml, setWorkspaceDraftStatus, syncRovingTabStops } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { renderMermaidSvg, mermaidDiagramText } from '../../shared/markdown.js';
 
@@ -138,7 +138,7 @@ export async function renderDiagramsSection(bodyEl) {
       <div class="diag-canvas">
         <div class="diag-controls">
           <p class="diag-start-label">Make a diagram yourself — no AI needed. Pick a type, add boxes and arrows below, or edit the text. The preview updates as you type.</p>
-          <div class="diagrams-picker" data-diag-picker><p class="settings-hint" role="status">Loading diagram types…</p></div>
+          <div class="diagrams-picker" data-diag-picker role="group" aria-label="Diagram types"><p class="settings-hint" role="status">Loading diagram types…</p></div>
           <div class="diagrams-type-row">
             <label>Diagram type
               <select class="provider-key-input" data-diag-type-chooser aria-label="Diagram type">
@@ -243,6 +243,20 @@ export async function renderDiagramsSection(bodyEl) {
 
   const picker = bodyEl.querySelector('[data-diag-picker]');
   const editor = bodyEl.querySelector('[data-diag-editor]');
+  // FIX27-C: the type chips and the type select are two doors to the
+  // same choice; they disagreed (neither showed the current type,
+  // and the 26 chips were 26 Tab stops). One truth marks both.
+  let currentChipId = '';
+  const markCurrentType = (chipId, selectValue) => {
+    currentChipId = chipId || '';
+    picker.querySelectorAll('[data-diag-type]').forEach((b) =>
+      b.setAttribute('aria-pressed', String(b.dataset.diagType === currentChipId)));
+    const sel = bodyEl.querySelector('[data-diag-type-chooser]');
+    if (sel && selectValue !== undefined
+        && [...sel.options].some((o) => o.value === selectValue)) {
+      sel.value = selectValue;
+    }
+  };
   const preview = bodyEl.querySelector('[data-diag-preview]');
   const lintOut = bodyEl.querySelector('[data-diag-lint-out]');
   const importOut = bodyEl.querySelector('[data-diag-import-out]');
@@ -564,11 +578,15 @@ export async function renderDiagramsSection(bodyEl) {
       const cats = await loadCatalogue();
       if (!bodyEl.isConnected) return;
       picker.innerHTML = cats.map((c) =>
-        `<button class="btn-secondary btn-sm" type="button" data-diag-type="${escapeHtml(c.id)}" title="${escapeHtml(c.use)}">${escapeHtml(c.name)}</button>`).join('');
+        `<button class="btn-secondary btn-sm" type="button" data-diag-type="${escapeHtml(c.id)}" aria-pressed="${c.id === currentChipId}" title="${escapeHtml(c.use)}">${escapeHtml(c.name)}</button>`).join('');
+      syncRovingTabStops(picker, '[data-diag-type]');
       picker.querySelectorAll('[data-diag-type]').forEach((btn) => {
         btn.addEventListener('click', async () => {
           const entry = cats.find((c) => c.id === btn.dataset.diagType);
-          if (entry && await confirmReplace()) replaceSource(entry.template);
+          if (entry && await confirmReplace()) {
+            replaceSource(entry.template);
+            markCurrentType(entry.id, entry.id);
+          }
         });
       });
       // D-P4-A3 (F-P2-18): the editor starts with a starter diagram
@@ -581,6 +599,7 @@ export async function renderDiagramsSection(bodyEl) {
         if (starter) {
           editor.value = starter.template;
           savedSource = editor.value;
+          markCurrentType(starter.id, starter.id);
           sourceChanged();
         }
       }
@@ -612,13 +631,19 @@ export async function renderDiagramsSection(bodyEl) {
       if (!bodyEl.isConnected) return;
       sel.innerHTML = '<option value="">Choose a type…</option>' + types.map((t) =>
         `<option value="${escapeHtml(t.id)}" title="${escapeHtml(t.use)}">${escapeHtml(t.name)}</option>`).join('');
+      if (currentChipId) markCurrentType(currentChipId, currentChipId);
       sel.addEventListener('change', async () => {
         const entry = types.find((t) => t.id === sel.value);
         useEl.textContent = entry ? entry.use : '';
         if (!entry) return;
         const cats = await loadCatalogue();
         const template = cats.find((c) => c.id === entry.template_id);
-        if (template && await confirmReplace()) replaceSource(template.template);
+        if (template && await confirmReplace()) {
+          replaceSource(template.template);
+          markCurrentType(template.id, entry.id);
+        } else if (template) {
+          sel.value = currentChipId;
+        }
       });
     } catch {
       if (!bodyEl.isConnected) return;
