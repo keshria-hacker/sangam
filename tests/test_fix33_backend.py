@@ -1,0 +1,110 @@
+"""FIX33-BACKEND: backend/chat/voice/Jarvis correctness regressions.
+
+Group 1 (secret scrub): credential-link / key-compound labels and
+multi-segment secret-suffix labels rode through the canonical text
+scrubbers while the approval tray already knew some of them; the
+workflow bundle/history key check and the undo journal disagreed
+with the tray (seed/signed_url/service_account_key, a secret used
+as a dict key, benign token counts over-redacted).
+"""
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+
+os.environ["TEST_MODE"] = "1"
+_ROOT = Path(__file__).resolve().parents[1]
+if str(_ROOT / "mainfiles") not in sys.path:
+    sys.path.insert(0, str(_ROOT / "mainfiles"))
+
+SECRET = "Zx9Qw8Er7Ty6Ui5Op4"
+
+
+def test_fix33_credential_link_and_key_labels_scrubbed_in_text():
+    from backend.contracts import redact_error_message
+    from backend.response_events import redact_secrets
+
+    labels = [
+        "signed_url", "presigned_url", "share_url", "download_url",
+        "reset_url", "verify_url", "invite_url", "magic_link",
+        "reset_link", "login_link", "auth_link", "private_url",
+        "secret_url", "connection_uri", "mongodb_uri", "smtp_url",
+        "ftp_url", "amqp_url", "db_pass", "user_pass",
+        "service_account_key", "storage_account_key",
+        "azure_storage_key", "auth_key", "merchant_key",
+        "paytm_merchant_key", "salt_key", "phonepe_salt_key",
+        "checksum_key", "root_key", "stripe_key", "sendgrid_key",
+        "aws_access_key_id", "keypair", "solana_keypair", "key_pair",
+        "passkey", "kubeconfig", "pepper", "pattern_lock", "sim_puk",
+        "recovery_seed", "backup_seed", "master_seed", "seed",
+        # Multi-segment prefix hiding the secret suffix.
+        "twilio_auth_token", "access_token_secret",
+        "consumer_key_secret", "webhook_signing_secret",
+        "service_account_token", "fb_access_token",
+        "google_refresh_token", "apple_id_password",
+        "razorpay_key_secret", "2fa_secret", "encryption_salt",
+        "password_salt", "face_id_key",
+    ]
+    for label in labels:
+        for form in (f"{label}={SECRET}", f'"{label}": "{SECRET}"'):
+            assert SECRET not in redact_secrets(form), form
+            assert SECRET not in redact_error_message(form), form
+
+
+def test_fix33_ordinary_labels_stay_readable_in_text():
+    from backend.response_events import redact_secrets
+
+    for label in ("sort_key", "cache_key", "primary_key",
+                  "foreign_key", "account_id", "client_id",
+                  "credential_id", "customer_id", "merchant_id",
+                  "monkey", "keyboard", "author", "pass_rate",
+                  "exam_pass_rate", "token_count", "status_code",
+                  "seed"):
+        assert redact_secrets(f"{label}=42") == f"{label}=42", label
+
+
+def test_fix33_key_name_parity_across_scrubbers():
+    from backend.agent_runtime.approval import _is_secret_key
+    from backend.undo_journal import scrub_payload
+    from backend.workflows import _SECRET_KEY_RE, _redact_for_history
+
+    labels = [
+        "signed_url", "presigned_url", "share_url", "download_url",
+        "reset_url", "verify_url", "invite_url", "magic_link",
+        "login_link", "private_url", "connection_uri", "mongodb_uri",
+        "smtp_url", "ftp_url", "amqp_url", "ssh_url", "db_pass",
+        "user_pass", "service_account_key", "storage_account_key",
+        "auth_key", "merchant_key", "salt_key", "checksum_key",
+        "root_key", "stripe_key", "keypair", "key_pair", "passkey",
+        "kubeconfig", "pepper", "pattern_lock", "sim_puk", "seed",
+        "recovery_seed", "webauthn_key", "authenticator_key",
+        "yubikey",
+    ]
+    for label in labels:
+        assert _is_secret_key(label), label
+        assert _SECRET_KEY_RE.search(label), label
+        assert scrub_payload({label: SECRET})[label] != SECRET, label
+        assert _redact_for_history({label: SECRET})[label] != SECRET, label
+    for label in ("sort_key", "cache_key", "primary_key",
+                  "account_id", "client_id"):
+        assert not _is_secret_key(label), label
+        assert not _SECRET_KEY_RE.search(label), label
+    # Segment matching keeps these readable in the tray (the
+    # workflow substring regex matching "auth" in "author" is
+    # pre-existing bundle behaviour, not pinned here).
+    for label in ("author", "monkey", "keyboard"):
+        assert not _is_secret_key(label), label
+
+
+def test_fix33_undo_journal_scrubs_secret_dict_key_and_keeps_counts():
+    from backend.undo_journal import scrub_payload
+
+    out = scrub_payload({f"api_key={SECRET}": "value", "nested": {
+        f"token={SECRET}": 1}})
+    assert SECRET not in str(out)
+    # Benign numeric bookkeeping is not a credential.
+    assert scrub_payload({"token_count": 5}) == {"token_count": 5}
+    assert scrub_payload({"max_tokens": 100}) == {"max_tokens": 100}
+    # A real numeric secret still goes.
+    assert scrub_payload({"pin": 1234})["pin"] != 1234

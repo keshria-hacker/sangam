@@ -643,6 +643,32 @@ _SECRET_PATTERNS = [
     re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:security|secret)[_-]answer[\"']?\s*[:=]\s*[\"']?)[^\s,'\";\\]{3,}([\"']?)"),
     re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:mother[_-])?maiden[_-]name[\"']?\s*[:=]\s*[\"']?)(?!(?:required|stored|unknown|invalid)\b)[^\s,'\";\\]{3,}([\"']?)"),
     re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?credentials?[\"']?\s*[:=]\s*[\"']?)[^\s,'\";\\]{4,}([\"']?)"),
+    # FIX33-BACKEND: credential-link / key-compound labels rode
+    # through both lists — signed_url=/magic_link=/reset_url=
+    # (the approval tray key list knew signed/magic/reset; the
+    # text lists did not), db_pass=/user_pass= (only the bare
+    # pass= form was known), service_account_key=/auth_key=/
+    # merchant_key=/salt_key=/root_key= and vendor *_key labels,
+    # keypair/passkey/kubeconfig/pepper/pattern_lock/sim_puk, a
+    # bare seed= with a credential-shaped value, and smtp/ftp/
+    # amqp URLs (database_url twins). Identifiers (account_id,
+    # client_id, credential_id) and ordinary *_key bookkeeping
+    # (sort_key, cache_key, primary_key) stay readable.
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:[a-z][a-z0-9]{0,20}[_-])?(?:signed|presigned|share|download|reset|verify|verification|invite|login|auth|magic|private|secret|temporary|temp)[_-]?(?:url|link|uri)[\"']?\s*[:=]\s*[\"']?)[^\s,'\";\\]{4,}([\"']?)"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?[a-z][a-z0-9]{0,30}[_-]pass[\"']?\s*[:=]\s*[\"']?)[^\s,'\";\\]{4,}([\"']?)"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:[a-z][a-z0-9]{0,20}[_-])?(?:service[_-]?account|storage[_-]?account|storage|auth|merchant|salt|checksum|root|biometric|fingerprint|hardware|fido|webauthn|authenticator|stripe|sendgrid|cosmos|gcp|azure|twilio|razorpay|paytm|id)[_-]?key[\"']?\s*[:=]\s*[\"']?)[^\s,'\";\\]{4,}([\"']?)"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:[a-z][a-z0-9]{0,20}[_-])?access[_-]?key[_-]?id[\"']?\s*[:=]\s*[\"']?)[^\s,'\";\\]{4,}([\"']?)"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:[a-z][a-z0-9]{0,20}[_-])?(?:key[_-]?pair|passkey|kubeconfig|pepper|pattern[_-]?lock|sim[_-]?puk|connection[_-]?uri|mongodb[_-]?uri|(?:smtp|ftp|amqp)[_-]?url)[\"']?\s*[:=]\s*[\"']?)[^\s,'\";\\]{4,}([\"']?)"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:recovery|backup|master|wallet)[_-]?seed[\"']?\s*[:=]\s*[\"']?)[^\s,'\";\\]{4,}([\"']?)"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?seed[\"']?\s*[:=]\s*[\"']?)(?=[^\s,'\";\\]*\d)(?=[^\s,'\";\\]*[A-Za-z])[^\s,'\";\\]{12,}([\"']?)"),
+    # FIX33-BACKEND: a multi-segment prefix hid the secret
+    # suffix — twilio_auth_token=/access_token_secret=/
+    # service_account_token=/apple_id_password=/2fa_secret=
+    # rode through (the generic label allows one prefix
+    # segment, the camelCase form no separator). The suffix
+    # must end the label, so token_count=/secretary= survive.
+    # A *_salt label is the same shape (encryption_salt=).
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?[a-z0-9][a-z0-9_-]{0,40}?[_-](?:password|passwd|passphrase|secret|token|credential|salt)[\"']?\s*[:=]\s*[\"']?)[^\s,'\";\\]{4,}([\"']?)"),
 ]
 
 
