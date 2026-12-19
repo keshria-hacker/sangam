@@ -342,6 +342,33 @@ const CANDIDATE_RE = new RegExp(
   + '|bmi weight [0-9]+(?:\\.[0-9]+)?(?:\\s*kg)?(?: and)? '
   + 'height .+'
   + '|fibonacci [0-9]{1,2} (?:terms|numbers)'
+  // FIX40-E2E: discount/profit inverse, attendance, next
+  // weekday, CGPA, even/odd up to, split bill, electricity.
+  + '|(?:discount (?:percent|percentage)|how much discount) mrp .+'
+  + '|discount (?:selling )?price .+ mrp .+'
+  + '|(?:profit|loss)(?: percent| percentage)? (?:if )?cost .+'
+  + '|(?:selling|cost) price (?:cost|selling) .+'
+  + '|(?:percentage|percent) (?:increase|decrease) from .+'
+  + '|[0-9,]+(?:\\.[0-9]+)? (?:increased|decreased) by .+'
+  + '|attendance [0-9,]+(?:\\.[0-9]+)? out of .+'
+  + '|[0-9,]+(?:\\.[0-9]+)? present out of .+ attendance .+'
+  + '|(?:next|last) (?:monday|tuesday|wednesday|thursday|friday'
+  + '|saturday|sunday)(?: date)?'
+  + '|date of (?:next|last) (?:monday|tuesday|wednesday'
+  + '|thursday|friday|saturday|sunday)'
+  + '|today plus [0-9]{1,4} days?'
+  + '|add [0-9]{1,4} days? to today'
+  + '|date [0-9]{1,4} days? later'
+  + '|days (?:left|remaining) in (?:this year|[0-9]{4})'
+  + '|(?:even|odd) numbers up to [0-9]{1,5}'
+  + '|factorial [0-9]{1,2}'
+  + '|split bill .+ among [0-9]{1,6}(?: people)?'
+  + '|electricity (?:bill|cost) units .+'
+  + '|[0-9]{1,4} hours? [0-9]{1,3} minutes? in (?:minutes|hours)'
+  + '|[0-9]+(?:\\.[0-9]+)? (?:thousand|lakh|crore) in numbers'
+  + '|(?:character count|count characters in'
+  + '|how many characters in)[:\\s]+.+'
+  + '|cgpa to percentage .+|percentage to cgpa .+'
   + ')(?:\\s+(?:please|now))*[.!?]?\\s*$', 'i');
 
 /** True when the text could be an instant command (open-surface

@@ -2236,6 +2236,199 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
         if 1 <= count <= 50:
             return {"command": "fibonacci", "count": count}
         return None
+
+    # FIX40-E2E: next demo-day inverse/labelled asks fell
+    # through to the model — discount percent from MRP/price,
+    # short-label profit/loss, selling/cost price from a
+    # profit/loss percent, percentage increase/decrease from
+    # X to Y, amount increased/decreased by a percent,
+    # attendance percent, next/last weekday date, today-plus
+    # days, days left in the year, even/odd numbers up to N,
+    # bare "factorial N", split bill, electricity units x
+    # rate, compound duration in minutes/hours, lakh/crore in
+    # numbers, character count, CGPA <-> percentage (x9.5,
+    # stated in the answer). Strict whole-message grammar;
+    # look-alikes ("discount in my shop story", "next monday
+    # meeting plan") still fall through.
+    discount_pct = None
+    for _pat, _rev in (
+            (r"(?:discount (?:percent|percentage)|how much "
+             r"discount) mrp " + _amt + r" (?:selling )?price "
+             + _amt, False),
+            (r"discount (?:selling )?price " + _amt
+             + r" mrp " + _amt, True)):
+        discount_pct = re.fullmatch(_pat, low)
+        if discount_pct:
+            _vals = [float(x.replace(",", ""))
+                     for x in discount_pct.groups()]
+            mrp_v, price_v = _vals[::-1] if _rev else _vals
+            if 0 < mrp_v <= 10**9 and 0 <= price_v <= 10**9:
+                return {"command": "discount_calc",
+                        "mrp": mrp_v, "price": price_v}
+            return None
+    profit_short = re.fullmatch(
+        r"(profit|loss)(?: percent| percentage)? (?:if )?cost "
+        + _amt + r" selling " + _amt, low)
+    if profit_short:
+        cost_v = float(profit_short.group(2).replace(",", ""))
+        selling_v = float(profit_short.group(3).replace(",", ""))
+        if 0 < cost_v <= 10**9 and 0 <= selling_v <= 10**9:
+            return {"command": "profit_calc",
+                    "kind": profit_short.group(1),
+                    "cost": cost_v, "selling": selling_v}
+        return None
+    price_inv = re.fullmatch(
+        r"(selling|cost) price (?:cost|selling) " + _amt
+        + r" (profit|loss) " + _num + r"\s*(?:%|percent)", low)
+    if price_inv:
+        base_v = float(price_inv.group(2).replace(",", ""))
+        pct_v = float(price_inv.group(4))
+        if 0 < base_v <= 10**9 and 0 <= pct_v <= 1000 and not (
+                price_inv.group(1) == "cost"
+                and price_inv.group(3) == "loss"
+                and pct_v >= 100):
+            return {"command": "price_inverse",
+                    "want": price_inv.group(1), "base": base_v,
+                    "kind": price_inv.group(3), "pct": pct_v}
+        return None
+    pct_dir = re.fullmatch(
+        r"(?:percentage|percent) (?:increase|decrease) from "
+        + _amt + r" to " + _amt, low)
+    if pct_dir:
+        start_v = float(pct_dir.group(1).replace(",", ""))
+        end_v = float(pct_dir.group(2).replace(",", ""))
+        if start_v != 0:
+            return {"command": "pct_change", "start": start_v,
+                    "end": end_v}
+        return None
+    pct_by = re.fullmatch(
+        _amt + r" (increased|decreased) by " + _num
+        + r"\s*(?:%|percent)", low)
+    if pct_by:
+        amount_v = float(pct_by.group(1).replace(",", ""))
+        pct_v = float(pct_by.group(3))
+        if 0 <= amount_v <= 10**9 and 0 <= pct_v <= 1000:
+            return {"command": "pct_by", "amount": amount_v,
+                    "kind": pct_by.group(2), "pct": pct_v}
+        return None
+    attendance = re.fullmatch(
+        r"(?:attendance " + _amt + r" out of " + _amt
+        + r"(?: percentage| percent)?|" + _amt
+        + r" present out of " + _amt
+        + r" attendance (?:percent|percentage))", low)
+    if attendance:
+        _vals = [float(x.replace(",", ""))
+                 for x in attendance.groups() if x is not None]
+        if 0 <= _vals[0] <= 10**6 and 0 < _vals[1] <= 10**6:
+            return {"command": "attendance_pct",
+                    "present": _vals[0], "total": _vals[1]}
+        return None
+    _weekdays = ("monday", "tuesday", "wednesday", "thursday",
+                 "friday", "saturday", "sunday")
+    weekday_rel = re.fullmatch(
+        r"(?:(next|last) (" + "|".join(_weekdays)
+        + r")(?: date)?|date of (next|last) ("
+        + "|".join(_weekdays) + r"))", low)
+    if weekday_rel:
+        direction = weekday_rel.group(1) or weekday_rel.group(3)
+        day_name = weekday_rel.group(2) or weekday_rel.group(4)
+        return {"command": "weekday_relative",
+                "direction": direction,
+                "weekday": _weekdays.index(day_name)}
+    today_plus = re.fullmatch(
+        r"(?:today plus (\d{1,4}) days?|add (\d{1,4}) days? "
+        r"to today|date (\d{1,4}) days? later)", low)
+    if today_plus:
+        count_v = int(next(g for g in today_plus.groups()
+                           if g is not None))
+        if 1 <= count_v <= 3660:
+            return {"command": "relative_date", "days": count_v}
+        return None
+    days_left = re.fullmatch(
+        r"days (?:left|remaining) in (?:this year|(\d{4}))",
+        low)
+    if days_left:
+        return {"command": "days_left_year",
+                "year": (int(days_left.group(1))
+                         if days_left.group(1) else None)}
+    parity_upto = re.fullmatch(
+        r"(even|odd) numbers up to (\d{1,5})", low)
+    if parity_upto:
+        hi_v = int(parity_upto.group(2))
+        if 1 <= hi_v <= 10000:
+            return {"command": "parity_between",
+                    "kind": parity_upto.group(1),
+                    "lo": 1, "hi": hi_v, "upto": True}
+        return None
+    factorial_bare = re.fullmatch(r"factorial (\d{1,2})", low)
+    if factorial_bare:
+        n_v = int(factorial_bare.group(1))
+        if 0 <= n_v <= 20:
+            expr = "*".join(f"({i})" for i in range(1, n_v + 1))
+            return {"command": "calculate",
+                    "expression": expr or "(1)"}
+        return None
+    split_bill = re.fullmatch(
+        r"split bill " + _amt + r" among (\d{1,6})"
+        r"(?: people)?", low)
+    if split_bill:
+        amount_v = float(split_bill.group(1).replace(",", ""))
+        people_v = int(split_bill.group(2))
+        if 0 <= amount_v <= 10**9 and people_v > 0:
+            return {"command": "divided_among",
+                    "amount": amount_v, "people": people_v}
+        return None
+    electricity = re.fullmatch(
+        r"electricity (?:bill|cost) units " + _amt
+        + r" rate " + _amt + r"(?: per unit)?", low)
+    if electricity:
+        units_v = float(electricity.group(1).replace(",", ""))
+        rate_v = float(electricity.group(2).replace(",", ""))
+        if 0 <= units_v <= 10**7 and 0 <= rate_v <= 10**5:
+            return {"command": "electricity_calc",
+                    "units": units_v, "rate": rate_v}
+        return None
+    duration = re.fullmatch(
+        r"(\d{1,4}) hours? (\d{1,3}) minutes? in "
+        r"(minutes|hours)", low)
+    if duration:
+        hours_v, mins_v = (int(duration.group(1)),
+                           int(duration.group(2)))
+        if mins_v < 60:
+            return {"command": "duration_calc",
+                    "hours": hours_v, "minutes": mins_v,
+                    "target": duration.group(3)}
+        return None
+    indian_scale = re.fullmatch(
+        _num + r" (thousand|lakh|crore) in numbers", low)
+    if indian_scale:
+        scale_v = {"thousand": 10**3, "lakh": 10**5,
+                   "crore": 10**7}[indian_scale.group(2)]
+        value_v = float(indian_scale.group(1))
+        if 0 <= value_v <= 10**6:
+            return {"command": "indian_scale",
+                    "value": value_v,
+                    "word": indian_scale.group(2),
+                    "scale": scale_v}
+        return None
+    char_count = re.fullmatch(
+        r"(?:character count|count characters in|how many "
+        r"characters in)[:\s]+(.{1,300})", raw,
+        flags=re.IGNORECASE)
+    if char_count:
+        return {"command": "char_count",
+                "text": char_count.group(1).strip()}
+    cgpa = re.fullmatch(
+        r"(?:cgpa to percentage " + _num
+        + r"|percentage to cgpa " + _num + r")", low)
+    if cgpa:
+        to_pct = cgpa.group(1) is not None
+        value_v = float(cgpa.group(1) or cgpa.group(2))
+        if (0 <= value_v <= 10 if to_pct
+                else 0 <= value_v <= 100):
+            return {"command": "cgpa_calc", "value": value_v,
+                    "to_percent": to_pct}
+        return None
     if low in ("what needs me", "what needs my attention",
                "anything need me", "does anything need me",
                "what happened", "status digest",
@@ -4384,7 +4577,13 @@ async def run_instant_command(  # noqa: PLR0911, PLR0912, PLR0915 — one branch
                    "age_born", "relative_date",
                    # FIX39-E2E execution for the tools above.
                    "marks_percent", "ratio_calc", "salary_calc",
-                   "fuel_calc", "time_diff", "divided_among"):
+                   "fuel_calc", "time_diff", "divided_among",
+                   # FIX40-E2E execution for the tools above.
+                   "discount_calc", "price_inverse", "pct_by",
+                   "attendance_pct", "weekday_relative",
+                   "days_left_year", "electricity_calc",
+                   "duration_calc", "indian_scale", "char_count",
+                   "cgpa_calc"):
         def _money(v):
             return (str(int(v)) if v == int(v)
                     else f"{v:.2f}".rstrip("0").rstrip("."))
@@ -4442,6 +4641,12 @@ async def run_instant_command(  # noqa: PLR0911, PLR0912, PLR0915 — one branch
             found = [str(n) for n in
                      range(plan["lo"], plan["hi"] + 1)
                      if n % 2 == want]
+            if plan.get("upto"):
+                return _result(
+                    command,
+                    f"{plan['kind'].title()} numbers up to "
+                    f"{plan['hi']}: "
+                    f"{', '.join(found) if found else 'none'}.")
             return _result(
                 command,
                 f"{plan['kind'].title()} numbers between "
@@ -4567,6 +4772,124 @@ async def run_instant_command(  # noqa: PLR0911, PLR0912, PLR0915 — one branch
                 command,
                 f"{_money(plan['amount'])} divided among "
                 f"{plan['people']} is {_money(share)} each.")
+        if command == "discount_calc":
+            diff = plan["mrp"] - plan["price"]
+            if diff < 0:
+                return _result(
+                    command,
+                    f"Price {_money(plan['price'])} is above "
+                    f"MRP {_money(plan['mrp'])}, so there is "
+                    "no discount.")
+            pct = diff / plan["mrp"] * 100
+            return _result(
+                command,
+                f"Discount is {_money(diff)} ({_money(pct)} "
+                f"percent off MRP {_money(plan['mrp'])}; you "
+                f"pay {_money(plan['price'])}).")
+        if command == "price_inverse":
+            factor = 1 + (plan["pct"] / 100
+                          if plan["kind"] == "profit"
+                          else -plan["pct"] / 100)
+            if plan["want"] == "selling":
+                result_v = plan["base"] * factor
+                return _result(
+                    command,
+                    f"Selling price at {_money(plan['pct'])} "
+                    f"percent {plan['kind']} on cost price "
+                    f"{_money(plan['base'])} is "
+                    f"{_money(result_v)}.")
+            result_v = plan["base"] / factor
+            return _result(
+                command,
+                f"Cost price for selling price "
+                f"{_money(plan['base'])} at "
+                f"{_money(plan['pct'])} percent "
+                f"{plan['kind']} is {_money(result_v)}.")
+        if command == "pct_by":
+            factor = 1 + (plan["pct"] / 100
+                          if plan["kind"] == "increased"
+                          else -plan["pct"] / 100)
+            return _result(
+                command,
+                f"{_money(plan['amount'])} {plan['kind']} by "
+                f"{_money(plan['pct'])} percent is "
+                f"{_money(plan['amount'] * factor)}.")
+        if command == "attendance_pct":
+            pct = plan["present"] / plan["total"] * 100
+            return _result(
+                command,
+                f"Attendance {_money(plan['present'])} out "
+                f"of {_money(plan['total'])} is "
+                f"{_money(pct)} percent.")
+        if command == "weekday_relative":
+            today = moment.date()
+            if plan["direction"] == "next":
+                delta = (plan["weekday"] - today.weekday()) % 7
+                delta = delta or 7
+            else:
+                delta = -((today.weekday()
+                           - plan["weekday"]) % 7 or 7)
+            shifted = today + timedelta(days=delta)
+            return _result(
+                command,
+                f"{plan['direction'].title()} "
+                f"{shifted.strftime('%A')} is "
+                f"{shifted.strftime('%d %B %Y')}.")
+        if command == "days_left_year":
+            from datetime import date as _date  # noqa: PLC0415
+
+            today = moment.date()
+            year_v = plan["year"] or today.year
+            left = (_date(year_v, 12, 31) - today).days
+            if left < 0:
+                return _result(
+                    command, f"{year_v} has already ended.")
+            return _result(
+                command,
+                f"There are {left} days left in {year_v} "
+                f"after today ({today.strftime('%d %B %Y')}).")
+        if command == "electricity_calc":
+            return _result(
+                command,
+                f"{_money(plan['units'])} units at "
+                f"{_money(plan['rate'])} per unit is "
+                f"{_money(plan['units'] * plan['rate'])} "
+                "(before any fixed charges or taxes).")
+        if command == "duration_calc":
+            total_mins = plan["hours"] * 60 + plan["minutes"]
+            if plan["target"] == "minutes":
+                return _result(
+                    command,
+                    f"{plan['hours']} hours {plan['minutes']} "
+                    f"minutes is {total_mins} minutes.")
+            return _result(
+                command,
+                f"{plan['hours']} hours {plan['minutes']} "
+                f"minutes is {_money(total_mins / 60)} hours.")
+        if command == "indian_scale":
+            return _result(
+                command,
+                f"{_money(plan['value'])} {plan['word']} in "
+                f"numbers is "
+                f"{_money(plan['value'] * plan['scale'])}.")
+        if command == "char_count":
+            count_v = len(plan["text"])
+            return _result(
+                command,
+                f"That is {count_v} character"
+                f"{'s' if count_v != 1 else ''}.")
+        if command == "cgpa_calc":
+            if plan["to_percent"]:
+                return _result(
+                    command,
+                    f"CGPA {_money(plan['value'])} is about "
+                    f"{_money(plan['value'] * 9.5)} percent "
+                    "(using the common x9.5 conversion).")
+            return _result(
+                command,
+                f"{_money(plan['value'])} percent is about "
+                f"CGPA {_money(plan['value'] / 9.5)} "
+                "(using the common x9.5 conversion).")
         shifted = moment.date() + timedelta(days=plan["days"])
         if plan["days"] == 1:
             word = "Tomorrow"
