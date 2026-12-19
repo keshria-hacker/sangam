@@ -166,6 +166,11 @@ _UNIT_ALIASES = {
 
 
 def convert_unit(value: float, from_unit: str, to_unit: str) -> float:
+    # FIX22-BACKEND: Infinity/NaN in (or an overflowing result
+    # like 1e308 km -> mm) reached JSON rendering and 500'd;
+    # -500 C converted to a negative Kelvin. Plain refusals.
+    if isinstance(value, bool) or not math.isfinite(value):
+        raise ValueError("enter a number to convert")
     src = _UNIT_ALIASES.get(from_unit.strip().lower(),
                             from_unit.strip().lower())
     dst = _UNIT_ALIASES.get(to_unit.strip().lower(),
@@ -175,10 +180,18 @@ def convert_unit(value: float, from_unit: str, to_unit: str) -> float:
             raise ValueError("temperature only converts to temperature")
         celsius = {"c": value, "f": (value - 32) * 5 / 9,
                    "k": value - 273.15}[src]
-        return {"c": celsius, "f": celsius * 9 / 5 + 32,
-                "k": celsius + 273.15}[dst]
-    if src not in _UNITS or dst not in _UNITS:
-        raise ValueError(f"unknown unit; known: {', '.join(sorted(_UNITS))}, c, f, k")
-    if _UNITS[src][0] != _UNITS[dst][0]:
-        raise ValueError(f"cannot convert {_UNITS[src][0]} to {_UNITS[dst][0]}")
-    return value * _UNITS[src][1] / _UNITS[dst][1]
+        if celsius < -273.15:
+            raise ValueError(
+                "that is below absolute zero (-273.15 C) — "
+                "check the temperature")
+        result = {"c": celsius, "f": celsius * 9 / 5 + 32,
+                  "k": celsius + 273.15}[dst]
+    else:
+        if src not in _UNITS or dst not in _UNITS:
+            raise ValueError(f"unknown unit; known: {', '.join(sorted(_UNITS))}, c, f, k")
+        if _UNITS[src][0] != _UNITS[dst][0]:
+            raise ValueError(f"cannot convert {_UNITS[src][0]} to {_UNITS[dst][0]}")
+        result = value * _UNITS[src][1] / _UNITS[dst][1]
+    if not math.isfinite(result):
+        raise ValueError("that conversion is too large to show")
+    return result

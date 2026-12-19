@@ -612,6 +612,15 @@ async def get_websearch(
     user's provider choice (Personalization) wins when configured."""
     if not q or not q.strip():
         raise HTTPException(status_code=422, detail="Query (q) is required")
+    # FIX22-BACKEND: a 5,000-char query went straight upstream
+    # (and into the in-flight cache key); refuse plainly first.
+    if len(q.strip()) > 500:
+        raise HTTPException(
+            status_code=422,
+            detail="Search text is too long (500 max)")
+    if not 1 <= max_results <= 20:
+        raise HTTPException(
+            status_code=422, detail="max_results must be 1-20")
     choice = await _websearch_choice(db, current_user)
     provider, provider_note = websearch.resolve_provider(choice)
     if expected_search_provider is not None and expected_search_provider != provider:
