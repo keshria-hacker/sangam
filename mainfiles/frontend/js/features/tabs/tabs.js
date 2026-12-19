@@ -575,7 +575,10 @@ function openTabPicker(fromEnd = false) {
   const choose = (event, open) => {
     closeTabPicker();
     const id = open();
-    if (event.detail === 0 && id) document.getElementById(`tab-${id}`)?.focus({ preventScroll: true });
+    // FIX33-A: only keyboard picks (detail 0) landed focus; a mouse
+    // pick removed the focused picker row and dropped focus to
+    // <body>. Land on the new tab either way.
+    if (id) document.getElementById(`tab-${id}`)?.focus({ preventScroll: true });
   };
   picker.querySelector('[data-new-chat-workspace]').addEventListener('click', (event) => {
     choose(event, () => openChatWorkspace());

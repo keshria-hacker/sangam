@@ -3012,6 +3012,10 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           const queueing = getIsGenerating()
             && getSetting('insertFollowUpToInput') !== true;
           if (!queueing && draftBlocksReplacement(text)) return;
+          // FIX33-A: disabling + hiding the focused chip dropped
+          // focus to <body>; hand it to the composer (fine pointer
+          // only, so a phone tap does not summon the keyboard).
+          const chipHadFocus = box.contains(document.activeElement);
           box.querySelectorAll('button').forEach((b) => { b.disabled = true; });
           chip.disabled = true;
           if (getSetting('keepFollowUpPrompts') !== true) box.hidden = true;
@@ -3020,6 +3024,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
             autoResizeTextarea();
             elements.messageInput.focus();
             return;
+          }
+          if (chipHadFocus && window.matchMedia('(pointer: fine)').matches) {
+            elements.messageInput.focus({ preventScroll: true });
           }
           if (getIsGenerating()) { queueFollowUp(text, { clearComposer: false }); return; }
           elements.messageInput.value = text;
@@ -3209,6 +3216,10 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
             // user typed more meanwhile; only clear untouched words.
             showFailedTurn(null);
             hideFollowupChips();
+            // FIX33-A: an instant exchange is a real conversation —
+            // the welcome greeting/suggestions must leave, exactly as
+            // on a model send (they stayed above the messages).
+            elements.welcomeScreen?.classList.add('hidden');
             elements.errorState?.classList.add('hidden');
             if (elements.messageInput?.value === draft) {
               elements.messageInput.value = '';
@@ -6151,6 +6162,12 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         }
         elements.messageInput.value = card.dataset.prompt;
         autoResizeTextarea();
+        // FIX33-A: sending hides the welcome (and this card), which
+        // dropped focus to <body>; land in the composer instead
+        // (fine pointer only — no keyboard summon on phones).
+        if (window.matchMedia('(pointer: fine)').matches) {
+          elements.messageInput?.focus({ preventScroll: true });
+        }
         handleSend();
       }, { signal });
     });
