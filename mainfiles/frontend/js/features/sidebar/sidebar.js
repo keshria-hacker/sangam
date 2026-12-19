@@ -230,10 +230,15 @@ function initSidebarLayout() {
   // No lostpointercapture finish: document pointerup/cancel ends the
   // drag even when capture is dropped mid-drag.
   handle.addEventListener('keydown', (event) => {
-    const widths = { ArrowLeft: sidebarWidth - 12, ArrowRight: sidebarWidth + 12, Home: sidebarMin, End: sidebarMax };
+    // FIX40-C: Enter resets to the default width (double-click twin below).
+    const widths = { ArrowLeft: sidebarWidth - 12, ArrowRight: sidebarWidth + 12, Home: sidebarMin, End: sidebarMax, Enter: 280 };
     if (!Object.hasOwn(widths, event.key)) return;
     event.preventDefault();
     updateSidebarWidth(widths[event.key]);
+    saveSidebarLayout();
+  });
+  handle.addEventListener('dblclick', () => {
+    updateSidebarWidth(280);
     saveSidebarLayout();
   });
 }

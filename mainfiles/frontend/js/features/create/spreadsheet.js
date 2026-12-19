@@ -1451,7 +1451,8 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
     tabsEl.innerHTML = wb.sheets.map((s, i) => `
       <button type="button" role="tab" class="sheet-tab${i === sheetIdx ? ' active' : ''}"
         aria-selected="${i === sheetIdx}" data-sheet-tab="${i}"
-        title="${s.hidden ? 'Hidden in the file it came from; double-click to rename' : 'Double-click to rename'}">${escapeHtml(s.name)}${s.hidden ? ' (hidden)' : ''}</button>`).join('')
+        aria-label="${escapeHtml(s.name)}${s.hidden ? ' (hidden)' : ''}${readOnly ? '' : ' — press F2 or double-click to rename'}"
+        title="${s.hidden ? 'Hidden in the file it came from; ' : ''}${readOnly ? 'Sheet' : 'Press F2 or double-click to rename'}">${escapeHtml(s.name)}${s.hidden ? ' (hidden)' : ''}</button>`).join('')
       + (wb.sheets.length > 1 && !readOnly
         ? '<button type="button" class="btn-secondary btn-sm" data-sheet-act="delete-sheet">Delete sheet</button>' : '');
   }
@@ -2445,8 +2446,10 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
     () => syncValidForm(validEl('operator').value));
   syncValidForm();
 
-  tabsEl.addEventListener('dblclick', (event) => {
-    const tab = event.target.closest('[data-sheet-tab]');
+  // FIX40-C: rename was double-click only (title-only hint) — no
+  // keyboard or touch path, and focus fell to <body> after saving.
+  // F2 on the focused tab renames; focus returns to the tab.
+  const renameSheetTab = (tab) => {
     if (!tab || readOnly) return;
     const idx = Number(tab.dataset.sheetTab);
     const input = document.createElement('input');
@@ -2456,19 +2459,33 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
     tab.replaceChildren(input);
     input.focus();
     input.select();
-    const done = (save) => {
+    let finished = false;
+    const done = (save, refocus = false) => {
+      if (finished) return;
+      finished = true;
       if (save && input.value.trim()) {
         const next = JSON.parse(serializeWorkbook(wb));
         next.sheets[idx].name = input.value.trim().slice(0, 31);
         commit(next);
       } else render();
+      if (refocus) tabsEl.querySelector(`[data-sheet-tab="${idx}"]`)?.focus();
     };
     input.addEventListener('keydown', (e) => {
       e.stopPropagation();
-      if (e.key === 'Enter') done(true);
-      if (e.key === 'Escape') done(false);
+      if (e.key === 'Enter') done(true, true);
+      if (e.key === 'Escape') done(false, true);
     });
     input.addEventListener('blur', () => done(true));
+  };
+  tabsEl.addEventListener('dblclick', (event) => {
+    renameSheetTab(event.target.closest('[data-sheet-tab]'));
+  });
+  tabsEl.addEventListener('keydown', (event) => {
+    if (event.key !== 'F2') return;
+    const tab = event.target.closest('[data-sheet-tab]');
+    if (!tab) return;
+    event.preventDefault();
+    renameSheetTab(tab);
   });
 
   container.querySelector('.sheet-import').addEventListener('change', async (event) => {

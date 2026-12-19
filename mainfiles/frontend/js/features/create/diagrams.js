@@ -117,6 +117,9 @@ async function renderPreview(root) {
     const svg = await renderMermaidSvg(code, { flowchart: mermaidFlowchartOverrides(diagramTweaks || {}) });
     if (!root.isConnected || previewIds.get(root) !== seq || editor.value !== code) return;
     preview.innerHTML = svg;
+    // FIX40-C: the region label + text view carry the meaning; the
+    // raw SVG would otherwise be traversed as unlabelled shapes.
+    preview.querySelector('svg')?.setAttribute('aria-hidden', 'true');
     previewSources.set(root, code);
   } catch (err) {
     if (!root.isConnected || previewIds.get(root) !== seq || editor.value !== code) return;
@@ -200,7 +203,7 @@ export async function renderDiagramsSection(bodyEl) {
         </div>
         <div class="diag-stage">
           <div class="diagrams-preview-row">
-            <div class="diagrams-preview" data-diag-preview tabindex="0" role="img" aria-label="Diagram preview. The words beside it list every box and arrow."><p class="settings-hint">Live preview appears here.</p></div>
+            <div class="diagrams-preview" data-diag-preview tabindex="0" role="region" aria-label="Diagram preview. The words beside it list every box and arrow."><p class="settings-hint">Live preview appears here.</p></div>
             <div data-diag-tweaks></div>
           </div>
           <div class="diagrams-editor-actions">

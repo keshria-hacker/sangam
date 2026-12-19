@@ -239,7 +239,7 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
           <button type="button" class="btn-secondary btn-sm" data-bact="add-column">Add column</button>
           <button type="button" class="btn-secondary btn-sm" data-bact="remove-row">Remove row</button>
           <button type="button" class="btn-secondary btn-sm" data-bact="remove-column">Remove column</button>
-          <span class="settings-hint">Double-click the table to type in it — one row per line, cells separated by |</span>
+          <span class="settings-hint">Double-click the table, or Tab to it and press Enter, to type in it — one row per line, cells separated by |</span>
         </span>
         <span data-crop-tools hidden>
           <span class="settings-hint">Crop picture:</span>
@@ -307,8 +307,8 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
         <span class="slide-thumb-num">${i + 1}</span>
         <span class="slide-thumb-stage" style="background:${theme().bg}">${slideHtml(s, theme())}</span>
         <span class="slide-thumb-move">
-          <button type="button" data-move="-1" aria-label="Move slide ${i + 1} up" ${readOnly || i === 0 ? 'disabled' : ''}><i class="fa-solid fa-arrow-up" aria-hidden="true"></i></button>
-          <button type="button" data-move="1" aria-label="Move slide ${i + 1} down" ${readOnly || i === deck.slides.length - 1 ? 'disabled' : ''}><i class="fa-solid fa-arrow-down" aria-hidden="true"></i></button>
+          <button type="button" data-move="-1" aria-label="Move slide ${i + 1} up" ${readOnly || i === 0 ? `disabled title="${readOnly ? 'This deck is read-only' : 'Already the first slide'}"` : ''}><i class="fa-solid fa-arrow-up" aria-hidden="true"></i></button>
+          <button type="button" data-move="1" aria-label="Move slide ${i + 1} down" ${readOnly || i === deck.slides.length - 1 ? `disabled title="${readOnly ? 'This deck is read-only' : 'Already the last slide'}"` : ''}><i class="fa-solid fa-arrow-down" aria-hidden="true"></i></button>
         </span>
       </li>`).join('');
     listEl.querySelectorAll('.slide-thumb').forEach((el) => {

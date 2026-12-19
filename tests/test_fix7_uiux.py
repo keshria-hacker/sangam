@@ -61,7 +61,9 @@ def test_landmarks_named_and_welcome_has_h1():
 
 def test_diagram_preview_named_for_screen_readers():
     js = (ROOT / "mainfiles/frontend/js/features/create/diagrams.js").read_text(encoding="utf-8")
-    assert 'role="img" aria-label="Diagram preview.' in js
+    # FIX40-C: region, not img — role=img swallowed the error and
+    # import-findings text rendered inside the preview.
+    assert 'role="region" aria-label="Diagram preview.' in js
 
 
 def test_voice_plain_words_and_rebind_label_in_name():
