@@ -167,6 +167,30 @@ _SENSITIVE_TOKENS = frozenset({
     # creates/reads (create_note, write_file) stay approvable.
     "void", "wire", "donate", "recharge", "shred", "empty",
     "deprovision", "expunge",
+    # FIX32-BACKEND: external (MCP) verbs still voice-approvable
+    # — impersonate/escalate/elevate (authority), exfiltrate/
+    # leak/disclose/dump (egress), payout/cashout/deposit/lend/
+    # borrow/stake/bet/gamble/redeem/topup/refill/
+    # remit/liquidate (money), broadcast/announce/
+    # advertise/mail/text/call/sms (send), rollback/revert/undo
+    # (restore twin), delegate (delegate_to_agent twin), swap/
+    # exchange, downgrade/ship/launch (deploy twins),
+    # authenticate, mount,
+    # partition/demolish/nuke, provision/onboard/offboard,
+    # expire/reissue, bypass, dispatch/deliver, seize/
+    # confiscate, blacklist. Ordinary creates/reads/writes and
+    # start/stop stay voice-approvable.
+    "impersonate", "escalate", "elevate", "exfiltrate", "leak",
+    "disclose", "dump", "payout", "cashout", "deposit", "lend",
+    "borrow", "stake", "bet", "gamble", "wager", "redeem",
+    "topup", "refill", "remit", "liquidate",
+    "broadcast", "announce", "advertise", "sms",
+    "rollback", "revert", "undo",
+    "delegate", "swap", "exchange", "downgrade", "ship",
+    "launch", "authenticate",
+    "mount", "partition", "demolish", "nuke", "provision",
+    "onboard", "offboard", "expire", "reissue", "bypass",
+    "dispatch", "deliver", "seize", "confiscate", "blacklist",
 })
 
 # FIX13-CHAT: inflected forms (deletes, deleting, deletion,
@@ -215,7 +239,12 @@ def _token_is_sensitive(token: str) -> bool:
                                "shell", "bash", "exec", "push",
                                "clear", "reply", "move", "sign",
                                "sell", "mint", "block", "close",
-                               "trade", "renew"))
+                               "trade", "renew",
+                               # FIX32-BACKEND: membership/amount/
+                               # mistake must not read as ship/
+                               # mount/stake.
+                               "ship", "mount", "stake", "leak",
+                               "dump", "swap", "lend"))
 
 
 def is_sensitive_tool(tool: str | None) -> bool:

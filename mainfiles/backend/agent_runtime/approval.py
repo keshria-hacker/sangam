@@ -123,7 +123,7 @@ _SECRET_KEY_JOINED = ("apikey", "privatekey", "accesstoken",
                       "recoverywords", "walletseed",
                       "creditcard", "debitcard", "bankaccount",
                       "passportnumber", "pannumber",
-                      "securityanswer", "socialsecurity",
+                      "securityanswer", "socialsecurity", "maidenname",
                       # FIX28-SEC: key/code/phrase compounds whose
                       # text labels FIX27/FIX28 scrub — the tray
                       # key list had not learned them (access_key,

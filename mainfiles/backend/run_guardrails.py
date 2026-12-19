@@ -75,8 +75,12 @@ _EXTRA_BLOCK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
     (
         "shell-guard/pipe-to-shell",
         # FIX9-JARVIS: curl … | sudo bash was only ask-tier.
-        re.compile(r"\b(curl|wget)\b[^;&|]*\|\s*"
-                   r"(?:sudo\s+|env\s+\S+\s+)?(sh|bash|zsh)\b"),
+        # FIX32-BACKEND: base64 -d | sh and curl | python3 are
+        # the same unreviewed-code pipe (decode-then-run /
+        # download-then-interpret); only curl|sh was known.
+        re.compile(r"\b(curl|wget|base64|xxd|openssl)\b[^;&|]*\|\s*"
+                   r"(?:sudo\s+|env\s+\S+\s+)?"
+                   r"(sh|bash|zsh|python3?|perl|ruby|node)\b"),
         "Piping a download straight into a shell runs unreviewed code. "
         "Download the file first, read it, then run it deliberately.",
     ),
@@ -191,9 +195,50 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
             r"|\b(?:userdel|groupdel)\b"
             r"|\biptables\b[^;&|]*\s-F\b"
             r"|\bufw\b[^;&|]*\bdisable\b"
-            r"|\b(?:mount|umount)\s+\S"),
+            r"|\b(?:mount|umount)\s+\S"
+            # FIX32-BACKEND: account/firewall/service/kernel
+            # admin verbs were allow-tier — useradd/usermod/
+            # passwd/chpasswd/visudo (a new uid-0 account or a
+            # reset root password), nft flush / firewall-cmd,
+            # systemctl stop / service stop, modprobe/insmod/
+            # rmmod and swapoff.
+            # Command position only: cat /etc/passwd is a read.
+            r"|(?:^|[;&|]\s*)(?:sudo\s+)?"
+            r"(?:useradd|usermod|groupadd|passwd|chpasswd|"
+            r"visudo|modprobe|insmod|rmmod|swapoff)\b"
+            r"|\bnft\b[^;&|]*\bflush\b"
+            r"|\bfirewall-cmd\b"
+            r"|\bsystemctl\b[^;&|]*\bstop\b"
+            r"|\bservice\b[^;&|]*\bstop\b"),
         "Changing persistence, users, firewall or mounts can "
         "break or expose the host — confirm first.",
+    ),
+    (
+        # FIX32-BACKEND: a privileged container or the host root
+        # mounted into one is host access spelled as docker run;
+        # git branch -D deletes a branch outright; package
+        # publish (npm/twine/cargo/gem) is a publish, and package
+        # remove/purge (apt/dpkg/dnf/pacman/snap/flatpak/brew)
+        # uninstalls host software — all were allow-tier.
+        "shell-guard/host-escape-publish-remove",
+        re.compile(
+            r"\bdocker\b[^;&|]*\brun\b[^;&|]*"
+            r"(?:--privileged\b|(?:-v|--volume)(?:=|\s+)['\"]?/\s*:)"
+            r"|\bgit\b[^;&|]*\bbranch\b[^;&|]*\s-D\b"
+            r"|\b(?:npm|yarn|pnpm)\b[^;&|]*\bpublish\b"
+            r"|\btwine\b[^;&|]*\bupload\b"
+            r"|\bcargo\b[^;&|]*\bpublish\b"
+            r"|\bgem\b[^;&|]*\bpush\b"
+            r"|\bapt(?:-get)?\b[^;&|]*\b(?:remove|purge)\b"
+            r"|\bdpkg\b[^;&|]*(?:--purge|\s-r\b)"
+            r"|\b(?:dnf|yum)\b[^;&|]*\bremove\b"
+            r"|\bpacman\b[^;&|]*\s-R"
+            r"|\bsnap\b[^;&|]*\bremove\b"
+            r"|\bflatpak\b[^;&|]*\buninstall\b"
+            r"|\bbrew\b[^;&|]*\buninstall\b"),
+        "Host-escape containers, branch deletion, package "
+        "publishing and package removal are hard to undo — "
+        "confirm first.",
     ),
 ]
 

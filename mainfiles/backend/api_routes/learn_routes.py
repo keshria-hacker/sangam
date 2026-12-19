@@ -966,10 +966,14 @@ async def review_pbl_milestone(
 class ProgressIn(BaseModel):
     kind: str = Field(default="lesson", max_length=30)
     topic: str = Field(min_length=1, max_length=500)
-    position: float = Field(default=0.0, ge=0)
+    # FIX32-BACKEND: inf (1e999) passed ge=0, stored as REAL
+    # infinity and rode back out as invalid JSON.
+    position: float = Field(default=0.0, ge=0, le=1e12,
+                            allow_inf_nan=False)
     position_label: str = Field(default="", max_length=200)
     completed: bool = False
-    score: float | None = Field(default=None, ge=0, le=1)
+    score: float | None = Field(default=None, ge=0, le=1,
+                                allow_inf_nan=False)
 
 
 @router.post("/learn/progress")

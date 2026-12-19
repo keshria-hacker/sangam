@@ -65,8 +65,10 @@ _RM_TARGET = (
     r"|\.\[[!^]\.\]\*|\.\?\?\*|\.\.\?\*"
     r"|(?:\.\./)+\.\.(?:/(?:\*|\.|\.\*))?"
     r"|(?:\.\./)+(?:\*|\.\*)|\*"
-    r"|/+home(?:/[^/\s'\"]+)?(?:/(?:\*|\.|\.\*)?)?"
-    r"|/+" + _SYSTEM_ROOTS + r"(?:/(?:\*|\.|\.\*)?)?"
+    r"|/+home(?:/[^/\s'\"]+)?(?:/+(?:\*|\.|\.\*)?)?"
+    # FIX32-BACKEND: /etc// (repeated trailing slash) was only
+    # ask-tier; the suffix slash run is one spelling of /etc/.
+    r"|/+" + _SYSTEM_ROOTS + r"(?:/+(?:\*|\.|\.\*)?)?"
     # FIX31-BACKEND: dot-segment spellings resolving onto a
     # protected root were only ask-tier — /./etc, /etc/./,
     # /tmp/../etc and /home/<a>/../<b> (another home) delete
@@ -91,8 +93,8 @@ _CHMOD_TARGET = (
     r"(?:/+(?:\.|\*)?|~[A-Za-z0-9_-]*(?:/(?:\.|\*)|/)?"
     r"|\$(?:HOME|\{HOME\})(?:/(?:\.|\*)|/)?"
     r"|\.(?:/(?:\.|\*)|/)?|\.\.(?:/(?:\.|\*)|/)?"
-    r"|/+home(?:/[^/\s'\"]+)?(?:/(?:\.|\*)|/)?"
-    r"|/+" + _SYSTEM_ROOTS + r"(?:/(?:\.|\*)|/)?)")
+    r"|/+home(?:/[^/\s'\"]+)?(?:/(?:\.|\*)|/+)?"
+    r"|/+" + _SYSTEM_ROOTS + r"(?:/(?:\.|\*)|/+)?)")
 # FIX29-SEC: writing onto a system or credential file is the
 # device-write twin — echo >> ~/.ssh/authorized_keys plants a
 # login key, > /etc/passwd or ~/.bashrc breaks/persists, and
@@ -186,6 +188,19 @@ DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
             r"(?:>>?\s*['\"]?" + _SYSTEM_WRITE_TARGET
             + r"|\btee\b[^;&|]*\s['\"]?" + _SYSTEM_WRITE_TARGET
             + r"|\b(?:cp|mv|install)\b[^;&|]*\s['\"]?"
+            + _SYSTEM_WRITE_TARGET
+            + r"[^\s'\"]*['\"]?(?:;|$|&)"
+            # FIX32-BACKEND: dd of=/etc/passwd, truncate -s 0
+            # /etc/passwd and ln -sf /dev/null /etc/passwd are
+            # the same system/credential write with no redirect
+            # (dd/truncate onto a device were already denied;
+            # onto a system file they were allow-tier).
+            + r"|\bdd\b[^;&|]*\bof\s*=\s*['\"]?"
+            + _SYSTEM_WRITE_TARGET
+            + r"|\btruncate\b[^;&|]*\s['\"]?"
+            + _SYSTEM_WRITE_TARGET
+            + r"[^\s'\"]*['\"]?(?:;|$|&)"
+            + r"|\bln\b[^;&|]*\s['\"]?"
             + _SYSTEM_WRITE_TARGET
             + r"[^\s'\"]*['\"]?(?:;|$|&))"),
         "Writing onto a system or credential file can plant a "

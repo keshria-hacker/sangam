@@ -380,6 +380,9 @@ _SECRET_KEY_HINTS = (
     # preview parity).
     "code_verifier", "codeverifier", "client_assertion",
     "clientassertion", "device_code", "devicecode",
+    # FIX32-BACKEND: security-answer / maiden-name keys.
+    "security_answer", "securityanswer", "maiden_name",
+    "maidenname",
 )
 # FIX8-SEC: segment hints — "x-api-key" contains neither "api_key"
 # nor "apikey", and auth/bearer/session/cookie/webhook keys rode

@@ -631,6 +631,18 @@ _SECRET_PATTERNS = [
     # label, so tokenCount=/secretary=/passwordless= survive.
     re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?[a-z][a-z0-9]{1,30}(?:password|passwd|passphrase|secret|token|credential)[\"']?\s*[:=]\s*[\"']?)[^\s,'\";\\]{4,}([\"']?)"),
     re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:code[_-]?verifier|client[_-]?assertion|saml[_-]?response|assertion|(?:device|user|activation|licen[cs]e|pairing|verification|recovery|backup|security|access|invite|auth|login|entry|lock|door|gate|alarm|garage)code|privatekeyhex|walletseed)[\"']?\s*[:=]\s*[\"']?)[^\s,'\";\\]{4,}([\"']?)"),
+    # FIX32-BACKEND: versioned/digit/hash-suffixed secret labels
+    # rode through both lists — api_token_v2=, token2=,
+    # authToken2=, password_hash= (the secret word must end the
+    # label, so a version/hash suffix hid it), plus the
+    # underscore spellings security_answer=/mother_maiden_name=
+    # (only the space forms were known) and a bare credentials:
+    # value. The suffix must be digits/a version/a hash word, so
+    # tokenCount=/token_count=/secretary=/passwordless= survive.
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:[a-z][a-z0-9_-]{0,40}?)?(?:password|passwd|passphrase|secret|token|credential)(?:[_-]?(?:v?\d+|hash|digest))[\"']?\s*[:=]\s*[\"']?)[^\s,'\";\\]{4,}([\"']?)"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:security|secret)[_-]answer[\"']?\s*[:=]\s*[\"']?)[^\s,'\";\\]{3,}([\"']?)"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:mother[_-])?maiden[_-]name[\"']?\s*[:=]\s*[\"']?)(?!(?:required|stored|unknown|invalid)\b)[^\s,'\";\\]{3,}([\"']?)"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?credentials?[\"']?\s*[:=]\s*[\"']?)[^\s,'\";\\]{4,}([\"']?)"),
 ]
 
 
