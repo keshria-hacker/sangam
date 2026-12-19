@@ -1866,6 +1866,59 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
             return {"command": "stats_list",
                     "kind": stats_list.group(1), "values": values}
         return None
+    # FIX42-B (owner: "analyze not working"): "analyze sales
+    # 100 200 300" / "analyze this data: jan 100 feb 150" fell
+    # through to a tiny model (invented arithmetic) or, with no
+    # model, to nothing. Numbers are deterministic — analyze
+    # them instantly, in the same plain sections Analyze mode
+    # promises. Strict whole-message grammar: any stray word
+    # ("analyze my life story", "analyze sales report essay")
+    # still falls through to the model.
+    analyze_nums = re.fullmatch(
+        r"(?:analyze|analyse)(?:\s+this)?"
+        r"(?:\s+(?:data|numbers|values|sales|marks|scores|"
+        r"results))?\s*[:\-]?\s+(.+)", low)
+    if analyze_nums:
+        rest = analyze_nums.group(1).replace(" and ", " ")
+        tokens = re.findall(
+            r"-?\d[\d,]*(?:\.\d+)?|[a-z]+", rest)
+        # Every character must be a token/separator — a stray
+        # symbol or word the tokenizer skipped means not ours.
+        if re.sub(r"-?\d[\d,]*(?:\.\d+)?|[a-z]+|[\s,;]+", "",
+                  rest):
+            tokens = []
+        pairs: list[tuple[str | None, float]] = []
+        topic = None
+        index = 0
+        valid = bool(tokens)
+        while valid and index < len(tokens):
+            token = tokens[index]
+            if re.fullmatch(r"-?\d[\d,]*(?:\.\d+)?", token):
+                pairs.append((None, float(
+                    token.replace(",", ""))))
+                index += 1
+            elif index + 1 < len(tokens) and re.fullmatch(
+                    r"-?\d[\d,]*(?:\.\d+)?", tokens[index + 1]):
+                # A lone leading word before a plain number list
+                # is the topic ("analyze profit 100 200"); a word
+                # before each number is its label (jan/feb/…).
+                rest_are_numbers = all(
+                    re.fullmatch(r"-?\d[\d,]*(?:\.\d+)?", t)
+                    for t in tokens[index + 1:])
+                if not pairs and topic is None \
+                        and rest_are_numbers \
+                        and len(tokens) - index > 2:
+                    topic = token
+                    index += 1
+                else:
+                    pairs.append((token, float(
+                        tokens[index + 1].replace(",", ""))))
+                    index += 2
+            else:
+                valid = False
+        if valid and 2 <= len(pairs) <= 50:
+            return {"command": "analyze_numbers",
+                    "topic": topic, "pairs": pairs}
     interest_calc = re.fullmatch(
         r"(simple|compound) interest (?:on )?(?:principal )?"
         r"([\d,]+(?:\.\d+)?)(?: rupees)?"
@@ -4749,6 +4802,59 @@ async def run_instant_command(  # noqa: PLR0911, PLR0912, PLR0915 — one branch
             command,
             f"The {noun} of {listed} is {shown} "
             f"(appears {best} times).")
+    if command == "analyze_numbers":
+        # FIX42-B: deterministic Analyze — shown calculation,
+        # plain meaning, honest missing/unsure. No model used.
+        pairs = plan["pairs"]
+        values = [value for _label, value in pairs]
+        ordered = sorted(values)
+        total = sum(values)
+        average = total / len(values)
+        mid = len(ordered) // 2
+        median = ordered[mid] if len(ordered) % 2 else \
+            (ordered[mid - 1] + ordered[mid]) / 2
+        low_pair = min(pairs, key=lambda pair: pair[1])
+        high_pair = max(pairs, key=lambda pair: pair[1])
+
+        def _shown(value: float) -> str:
+            return str(int(value)) if value == int(value) \
+                else f"{value:.2f}".rstrip("0").rstrip(".")
+
+        def _named(pair: tuple) -> str:
+            return (f"{pair[0]} ({_shown(pair[1])})"
+                    if pair[0] else _shown(pair[1]))
+
+        listed = ", ".join(_named(pair) for pair in pairs)
+        topic = f" for {plan['topic']}" if plan.get("topic") \
+            else ""
+        first, last = pairs[0], pairs[-1]
+        change = last[1] - first[1]
+        if change > 0:
+            meaning = (f"It went up from {_named(first)} to "
+                       f"{_named(last)} (+{_shown(change)}"
+                       + (f", +{_shown(change / first[1] * 100)}%"
+                          if first[1] > 0 else "") + ").")
+        elif change < 0:
+            meaning = (f"It went down from {_named(first)} to "
+                       f"{_named(last)} ({_shown(change)}"
+                       + (f", {_shown(change / first[1] * 100)}%"
+                          if first[1] > 0 else "") + ").")
+        else:
+            meaning = (f"It starts and ends at the same value "
+                       f"({_shown(first[1])}).")
+        return _result(
+            command,
+            f"What we know{topic}: {len(values)} numbers — "
+            f"{listed}.\n"
+            f"Calculation: total = {_shown(total)}; average = "
+            f"{_shown(total)} / {len(values)} = "
+            f"{_shown(average)}; middle (median) = "
+            f"{_shown(median)}; smallest = {_named(low_pair)}; "
+            f"largest = {_named(high_pair)}; range = "
+            f"{_shown(high_pair[1] - low_pair[1])}.\n"
+            f"What it means: {meaning}\n"
+            "Missing or unsure: nothing missing for these "
+            "numbers. What caused the change is not given.")
     if command == "interest_calc":
         principal, rate, years = (plan["principal"],
                                   plan["rate"], plan["years"])

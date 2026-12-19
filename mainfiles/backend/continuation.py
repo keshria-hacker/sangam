@@ -91,7 +91,33 @@ def join_continuation(prefix: str, continuation: str) -> str:
         # Glue exactly where it stopped: a blank line here splits
         # the cut line (range(\n\n10)) into a syntax error.
         return prefix + text
-    return f"{prefix}\n\n{continuation.lstrip(chr(10))}"
+    # FIX42-B: prose was always joined with a blank line, so a
+    # reply cut mid-word/mid-sentence was SAVED as "Hello wor\n\nld"
+    # / "The answer is\n\n42" while the screen showed the glued
+    # text — display and history disagreed and the saved reply was
+    # corrupted. Glue where it stopped; only a clean sentence end
+    # followed by a fresh sentence/heading/list keeps the
+    # paragraph break.
+    text = _drop_repeated_tail(prefix, continuation)
+    if not text:
+        return prefix
+    if prefix.endswith(("\n\n", "\n")) or text.startswith("\n"):
+        return prefix.rstrip("\n") + "\n\n" + text.lstrip("\n") \
+            if prefix.rstrip().endswith((".", "!", "?", "।")) \
+            else prefix + text.lstrip("\n") \
+            if prefix.endswith("\n") else prefix + text
+    tail = prefix.rstrip()
+    head = text.lstrip()
+    if tail.endswith((".", "!", "?", "।", ":", ";")) and head[:1] \
+            and (head[0].isupper() or head[0] in "#>-*0123456789"):
+        # A colon/semicolon list or a new sentence after a full
+        # stop: paragraph break only after a sentence terminator,
+        # a single space after ':'/';' mid-thought.
+        if tail.endswith((".", "!", "?", "।")):
+            return f"{prefix}\n\n{head}"
+        return f"{prefix} {head}" if not text[:1].isspace() \
+            else prefix + text
+    return prefix + text
 
 
 __all__ = ["continuation_instruction", "join_continuation",

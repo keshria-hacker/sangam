@@ -61,8 +61,12 @@ def _require_engine():
     engine = get_engine()
     if engine is None:
         raise UnsupportedOp(
-            "No image engine available. Set IMAGE_OPENAI_API_KEY or run a "
-            "local OpenAI-compatible image server."
+            "No image engine available — image making is not set up "
+            "on this Sangam yet, so nothing was made. It needs "
+            "an image model: an OpenAI image key "
+            "(IMAGE_OPENAI_API_KEY in the server settings), a "
+            "local image server, or local diffusion. Set one "
+            "up, then try again."
         )
     return engine
 
