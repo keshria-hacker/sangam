@@ -302,9 +302,19 @@ def _parse_hhmm(value: str) -> time:
 
 def quiet_window(prefs: dict, now: datetime | None = None) -> tuple[bool, datetime | None]:
     """(in quiet hours now, naive-UTC instant quiet ends or None)."""
-    start, end = prefs.get("quiet_start"), prefs.get("quiet_end")
-    if not start or not end or start == end:
+    # FIX35-BACKEND: a corrupt quiet time ("junk", 2200,
+    # "22:00:00") crashed the scheduler tick with ValueError/
+    # AttributeError instead of reading as no quiet hours (the
+    # equal-times legacy rule); stored prefs are validated, but
+    # a direct caller must not take the night runner down.
+    if not isinstance(prefs, dict):
         return False, None
+    start, end = prefs.get("quiet_start"), prefs.get("quiet_end")
+    if not (isinstance(start, str) and isinstance(end, str)
+            and _TIME_RE.match(start.strip())
+            and _TIME_RE.match(end.strip())) or start == end:
+        return False, None
+    start, end = start.strip(), end.strip()
     zone = _zone(prefs.get("timezone"))
     local = _naive_utc(now).replace(tzinfo=UTC).astimezone(zone)
     start_t, end_t = _parse_hhmm(start), _parse_hhmm(end)
@@ -321,7 +331,21 @@ def quiet_window(prefs: dict, now: datetime | None = None) -> tuple[bool, dateti
             end_local += timedelta(days=1)
     if not inside:
         return False, None
-    return True, end_local.astimezone(UTC).replace(tzinfo=None)
+    end_utc = end_local.astimezone(UTC)
+    # FIX35-BACKEND: a quiet end inside the spring-forward gap
+    # (02:30 on the night clocks jump 02:00->03:00) does not
+    # exist; the naive conversion held tellings until 03:30
+    # local, half an hour past the jump that already passed
+    # the end. Quiet ends at the jump instant itself.
+    if end_utc.astimezone(zone).replace(tzinfo=None) != \
+            end_local.replace(tzinfo=None):
+        for _ in range(300):
+            earlier = end_utc - timedelta(minutes=1)
+            if earlier.astimezone(zone).replace(tzinfo=None) < \
+                    end_local.replace(tzinfo=None):
+                break
+            end_utc = earlier
+    return True, end_utc.replace(tzinfo=None)
 
 
 def in_quiet_hours(prefs: dict, now: datetime | None = None) -> bool:

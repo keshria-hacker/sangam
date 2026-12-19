@@ -104,6 +104,9 @@ _SECRET_KEY_SEGMENTS = frozenset({
     # FIX34-BACKEND: xprv (extended private key) carried a
     # credential under no recognised segment.
     "xprv",
+    # FIX35-BACKEND: bare csrf/xsrf values are tokens (only the
+    # csrf_token compound matched, via "token").
+    "csrf", "xsrf",
 })
 _SECRET_KEY_JOINED = ("apikey", "privatekey", "accesstoken",
                       "refreshtoken", "clientsecret", "signingkey",
@@ -197,7 +200,27 @@ _SECRET_KEY_JOINED = ("apikey", "privatekey", "accesstoken",
                       "certkey", "tlskey", "sslkey",
                       "decryptionkey", "vaultkey", "kmskey",
                       "datakey", "samlkey", "cdkey", "steamkey",
-                      "serialkey", "licencekey")
+                      "serialkey", "licencekey",
+                      # FIX35-BACKEND: reset/card-expiry/bank-code
+                      # and vendor *_key compounds, jdbc/conn_str
+                      # and identity labels whose text forms
+                      # FIX35 scrubs — the tray key list (and the
+                      # undo journal, which shares it) had not
+                      # learned them. sort_key/status_code and
+                      # account_id stay readable.
+                      "resetcode", "cardexpiry", "ifsccode",
+                      "sortcode", "biccode", "routingcode",
+                      "applicationkey", "developerkey",
+                      "partnerkey", "vendorkey", "terminalkey",
+                      "poskey", "storagekey", "twiliokey",
+                      "mailgunkey", "razorpaykey", "backupkey",
+                      "jdbcurl", "jdbcuri", "connstr",
+                      "postgresurl", "postgresqlurl", "mysqlurl",
+                      "mariadburl", "postgresuri", "mysqluri",
+                      "rationcard", "taxid", "pancard",
+                      "aadhaarnumber", "aadharnumber",
+                      "uidnumber", "licensenumber",
+                      "licencenumber", "gcpserviceaccount")
 # Secrets also hide inside plain strings: a command line
 # (--token=… / --password …), a URL query (?api_key=…), a header
 # line (Authorization: …, Cookie: …), URL userinfo.
@@ -396,7 +419,13 @@ class AsyncApprovalChannel:
             own = next((i for i in self._items.values()
                         if i.id != item.id and i.status == "pending"
                         and i.owner_id == owner_id), None)
-            victim = decided or own or next(iter(self._items.values()))
+            # FIX35-BACKEND: with no decided/own item the fallback
+            # evicted another account's oldest pending approval
+            # (denying it unseen) — the FIX31 flood case with a
+            # fresh owner each time. The new item itself goes
+            # instead: the flooder's call reads unknown, other
+            # accounts' pending decisions are never sacrificed.
+            victim = decided or own or item
             del self._items[victim.id]
         return item
 

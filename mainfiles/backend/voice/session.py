@@ -199,6 +199,13 @@ _SENSITIVE_TOKENS = frozenset({
     # and start/stop stay voice-approvable.
     "rebase", "demote", "decrypt", "fax", "mining", "disarm",
     "unfreeze", "kick", "payment",
+    # FIX35-BACKEND: external (MCP) verbs/nouns still
+    # voice-approvable — screenshot/webcam/microphone/location
+    # surveillance, hire/fire authority, dial (call twin),
+    # photocopy (print twin), invest (spend twin). Ordinary
+    # creates/reads, lights/timers/music and follow/mute stay
+    # voice-approvable.
+    "screenshot", "webcam", "microphone", "photocopy",
 })
 
 # FIX13-CHAT: inflected forms (deletes, deleting, deletion,
@@ -329,7 +336,38 @@ def is_sensitive_tool(tool: str | None) -> bool:
             "tracklocation", "takephoto", "importdata",
             "syncdata", "printdocument", "scandocument",
             "rejectrequest", "changesettings",
-            "convertcurrency", "claimreward", "topup")):
+            "convertcurrency", "claimreward", "topup",
+            # FIX35-BACKEND: physical-access/surveillance/
+            # authority/money/egress compounds tokenising to no
+            # sensitive token — open a door/gate, start a car
+            # engine, camera/mic/location capture and reads,
+            # add/create/edit a user, switch/login-as account,
+            # cash out/in, invest, claim an airdrop, go live,
+            # download/backup data, add a card/bank account,
+            # accept a request (reject twin), hire/fire an
+            # employee, reverse a transaction, record a meeting,
+            # call/dial a person, freeze/unblock a card, raise
+            # a limit, change DNS, bucket policy/public, track
+            # a device. Lights/timers/music/open-note stay
+            # voice-approvable.
+            "opendoor", "opengate", "garageopen", "startengine",
+            "turnoncamera", "turnoffcamera", "enablecamera",
+            "disablecamera", "enablemicrophone", "startlistening",
+            "capturescreen", "takescreenshot", "screenrecord",
+            "getlocation", "sharelocation", "readcontacts",
+            "readcalllog", "accesscamera", "accessmicrophone",
+            "accesslocation", "trackdevice", "finddevice",
+            "adduser", "createuser", "edituser", "updateuser",
+            "switchaccount", "loginas", "cashout", "cashin",
+            "investmoney", "claimairdrop", "streamlive",
+            "golive", "downloaddata", "backupdata", "addcard",
+            "addbankaccount", "acceptrequest", "acceptinvite",
+            "hireemployee", "fireemployee", "reversetransaction",
+            "recordmeeting", "calluser", "videocall",
+            "voicecall", "dialnumber", "freezecard",
+            "unblockcard", "increaselimit", "updatedns",
+            "adddnsrecord", "deletednsrecord", "createbucket",
+            "makebucketpublic", "setbucketpolicy")):
         return True
     if joined in ("cancel_delegation", "cancel_night_item") or \
             joined.endswith(("_cancel_delegation",
@@ -404,6 +442,14 @@ _APPROVE = frozenset({
     # Hinglish forms decided nothing ("yes yes" already did).
     "yes yes yes", "ok ok", "okay okay", "sure sure",
     "haan ji", "zaroor", "confirmed",
+    # FIX35-BACKEND: equally clear forms decided nothing.
+    # Hedged forms ("maybe yes", "yes but wait", "fine")
+    # still decide nothing.
+    "yes please do it", "please yes", "yeah sure",
+    "absolutely", "go for it", "do it now",
+    "confirm please", "please confirm", "haan kar do",
+    "theek hai kar do", "kar dijiye", "ji haan",
+    "sure do it", "ok allow", "okay allow it",
 })
 _DENY = frozenset({
     "no", "nope", "deny", "denied", "stop", "cancel", "do not",
@@ -423,6 +469,9 @@ _DENY = frozenset({
     "nahi please",
     # FIX34-BACKEND: tripled denial and clear Hinglish form.
     "no no no", "nahi chahiye",
+    # FIX35-BACKEND: equally clear forms decided nothing.
+    "nahi karna", "mat karo please", "band karo",
+    "ruk jao", "bilkul nahi", "nahi karna hai",
 })
 
 

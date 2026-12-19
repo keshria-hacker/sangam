@@ -515,6 +515,26 @@ _SECRET_PATTERNS = [
     re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?key[_-]?material[\"']?\s*[:=]\s*[\"']?)[^\s,'\";\\]{4,}([\"']?)"),
     re.compile(r"(?i)(\bpass[_\- ]phrase\s*(?:is\s*)?[:=]?\s*['\"]?)(?=[^\s]*\d)[^\s,'\";\\]{4,}"),
     re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:[a-z][a-z0-9]{0,20}[_-])?(?:conn[_-]?str|connection[_-]?string)[\"']?\s*[:=]\s*[\"']?)[^\s'\"]{4,}([\"']?)"),
+    # FIX35-BACKEND: parity gaps in the FIX34 class — reset_code/
+    # cvv2/cvc2, card_expiry/bank_account/ifsc/sort/bic/routing
+    # codes, quoted wifi/account/service/consumer/client/app/
+    # vendor *_key labels (the older consumer/app pattern had no
+    # quoted-label form, so JSON hid them), database/redis/jdbc/
+    # mongodb/postgres/mysql URLs (smtp/ftp/amqp twins; tray and
+    # workflows knew them, text did not), bare csrf/xsrf
+    # (workflows knew), identity labels (voter/driving-licence/
+    # ration/tax/gstin/pan-card/aadhaar-number/dob), framework
+    # session cookies (django/laravel/jsessionid), and a bare
+    # Authorization: Digest value (response= twin). Ordinary
+    # sort_key/cache_key/status_code/account_id/public_key stay
+    # readable. Mirrored in the other scrub list.
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:reset[_-]?code|cvv2|cvc2|card[_-]?expiry|bank[_-]?account|ifsc[_-]?code|sort[_-]?code|bic[_-]?code|routing[_-]?code)[\"']?\s*[:=]\s*[\"']?)[^\s,'\";\\]{3,}([\"']?)"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:[a-z][a-z0-9]{0,20}[_-])?(?:wifi|account|service|consumer|client|app|application|developer|partner|vendor|terminal|pos|storage|twilio|mailgun|razorpay|backup|recovery)[_-]?key[\"']?\s*[:=]\s*[\"']?)[^\s,'\";\\]{4,}([\"']?)"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:[a-z][a-z0-9]{0,20}[_-])?(?:database|redis|jdbc|mongodb|postgres|postgresql|mysql|mariadb)[_-]?(?:url|uri)[\"']?\s*[:=]\s*[\"']?)[^\s'\"]{4,}([\"']?)"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:csrf|xsrf)[\"']?\s*[:=]\s*[\"']?)[^\s,'\";\\]{4,}([\"']?)"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:voter[_-]?id|driving[_-]?licen[cs]e|licen[cs]e[_-]?number|ration[_-]?card|tax[_-]?id|gstin|pan[_-]?card|aadha+r[_-]?number|uid[_-]?number|date[_-]?of[_-]?birth|dob)[\"']?\s*[:=]\s*[\"']?)[^\s,'\";\\]{3,}([\"']?)"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])((?:(?:django|laravel|rails|express)[_-]session|jsessionid|asp\.net[_-]?sessionid)\s*=)[^\s;,]+"),
+    re.compile(r"(?i)(authorization\s*:\s*digest\s+)(?=[^\s]*\d)[^\s]{8,}"),
 ]
 
 

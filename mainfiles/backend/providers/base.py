@@ -212,9 +212,29 @@ async def iter_json_sse(response: httpx.Response) -> AsyncIterator[dict]:
         # end of a good reply; an indented data: line was dropped
         # the same way. Both are the same frame boundary/field.
         stripped = line.strip()
-        if stripped.startswith("data:"):
-            payload = stripped[5:].lstrip(" ")
-            size += len(payload) + 1
+        # FIX35-BACKEND: a capitalised "Data:" field (some
+        # proxies) dropped every frame silently — the reply
+        # arrived empty with no error. And strip() ate payload
+        # spaces the SSE spec keeps (exactly one leading space
+        # after the colon is the separator, the rest is data),
+        # corrupting a frame split across data: lines.
+        field = line.lstrip(" \t")
+        if field[:5].lower() == "data:":
+            payload = field[5:]
+            if payload.startswith(" "):
+                payload = payload[1:]
+            # FIX35-BACKEND: "[DONE]" with no blank line after it,
+            # followed by another data: line, merged into one
+            # malformed-JSON error at the end of a good reply.
+            # The terminator ends the stream; a pending frame
+            # before it is still delivered first.
+            if payload.strip() == "[DONE]":
+                if data:
+                    frame = take()
+                    if frame is not None:
+                        yield frame
+                return
+            size += len(payload.encode("utf-8", "replace")) + 1
             if size > SSE_FRAME_MAX_BYTES:
                 raise RuntimeError(
                     "The provider stream frame exceeded the size limit")

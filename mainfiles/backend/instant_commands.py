@@ -1207,6 +1207,10 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
             "what day is today", "which day is today",
             # FIX26-E2E: "what day is it today" fell through.
             "what day is it today", "which day is it today",
+            # FIX35-BACKEND: "what date is it today" fell through
+            # while "what day is it today" worked.
+            "what date is it today", "what date is it",
+            "which date is it today",
             "tell me what day it is",
             "what is today", "tell me the date",
             # FIX32-E2E: apostrophe-less / polite date asks.
@@ -1814,6 +1818,16 @@ def _parse_reminder(rest: str) -> dict[str, Any] | None:
     # guards below also see spelled-out times ("every five
     # minutes" must still refuse as recurring).
     rest = _normalise_reminder_word_numbers(rest)
+    # FIX35-BACKEND: "at 5p.m. to call" saved a due-less reminder
+    # titled with the whole phrase — the dotted meridiem the
+    # alarm grammar already takes. Digit-anchored, so a title
+    # mentioning "p.m." as words is untouched.
+    rest = re.sub(r"(\d)\s*([ap])\.m\.", r"\1\2m", rest,
+                  flags=re.IGNORECASE)
+    # FIX35-BACKEND: "at 5.30pm" (dot clock, ordinary spoken
+    # form) fell through while "at 5:30pm" worked.
+    rest = re.sub(r"\b(\d{1,2})\.(\d{2})\s*([ap]m)\b",
+                  r"\1:\2\3", rest, flags=re.IGNORECASE)
     # FIX33-BACKEND: "remind me why the sky is blue" / "what time
     # the meeting is" / "how to cook rice" is a question for the
     # model, not a reminder to create — it saved a due-less
@@ -2068,6 +2082,38 @@ def _parse_reminder(rest: str) -> dict[str, Any] | None:
                 "due": {"kind": "next_at", "hour": hour,
                         "minute": minute}}
 
+    # FIX35-BACKEND: compound spans ("in 1 hour 30 minutes",
+    # "in an hour and a half", "in one and a half hours" — the
+    # last saved due-less with the span in the title) and an
+    # unambiguous 24-hour clock ("at 17:30"; "at 5:30" stays
+    # refused as ambiguous, "tomorrow at 17:30" already worked)
+    # fell through to the model.
+    lead = re.match(
+        r"in\s+(?:(\d+)\s*hours?\s+(?:and\s+)?(\d+)\s*minutes?"
+        r"|an\s+hour\s+and\s+a\s+half"
+        r"|one\s+and\s+a\s+half\s+hours?)\s+to\s+(.+)$",
+        title, flags=re.IGNORECASE)
+    if lead:
+        minutes = (int(lead.group(1)) * 60 + int(lead.group(2))
+                   if lead.group(1) else 90)
+        task = lead.group(3).strip()
+        if not 1 <= minutes <= 60 * 24 * 366 \
+                or _SECOND_TIME_RE.search(task):
+            return None
+        return {"command": "reminder", "title": task[:200],
+                "due": {"kind": "in_minutes", "minutes": minutes}}
+    lead = re.match(
+        r"at\s+(1[3-9]|2[0-3]|0\d):([0-5]\d)\s+to\s+(.+)$",
+        title, flags=re.IGNORECASE)
+    if lead:
+        if _SECOND_TIME_RE.search(lead.group(3)):
+            return None
+        return {"command": "reminder",
+                "title": lead.group(3).strip()[:200],
+                "due": {"kind": "next_at",
+                        "hour": int(lead.group(1)),
+                        "minute": int(lead.group(2))}}
+
     # FIX6-JARVIS: leading time phrases ("remind me in 2 hours to
     # call", "remind me tomorrow to call") saved a no-time
     # reminder titled with the whole phrase. Same grammar, front.
@@ -2209,6 +2255,30 @@ def _parse_reminder(rest: str) -> dict[str, Any] | None:
             else:
                 return None  # stated time is invalid (FIX6-JARVIS)
     if due["kind"] == "none":
+        # FIX35-BACKEND trailing twins of the compound-span and
+        # 24-hour leading forms above.
+        match = re.search(
+            r"\s+in\s+(?:(\d+)\s*hours?\s+(?:and\s+)?(\d+)\s*minutes?"
+            r"|an\s+hour\s+and\s+a\s+half"
+            r"|one\s+and\s+a\s+half\s+hours?)$",
+            title, flags=re.IGNORECASE)
+        if match:
+            minutes = (int(match.group(1)) * 60
+                       + int(match.group(2))
+                       if match.group(1) else 90)
+            if not 1 <= minutes <= 60 * 24 * 366:
+                return None
+            due = {"kind": "in_minutes", "minutes": minutes}
+            title = title[:match.start()].strip()
+    if due["kind"] == "none":
+        match = re.search(
+            r"\s+at\s+(1[3-9]|2[0-3]|0\d):([0-5]\d)$",
+            title, flags=re.IGNORECASE)
+        if match:
+            due = {"kind": "next_at", "hour": int(match.group(1)),
+                   "minute": int(match.group(2))}
+            title = title[:match.start()].strip()
+    if due["kind"] == "none":
         # FIX23-E2E trailing twins of the leading forms above.
         match = re.search(
             r"\s+in\s+(half\s+an|an|a)\s+(hour|minute|day)$",
@@ -2338,6 +2408,13 @@ _RECURRING_RE = re.compile(
     r"month|weekday|monday|tuesday|wednesday|thursday|friday|"
     r"saturday|sunday)\b|\b(?:daily|weekly|monthly)\s*$"
     r"|\b(?:daily|weekly|monthly)\s+at\b"
+    # FIX35-BACKEND: a leading recurrence ("weekly to call",
+    # "monthly to pay rent", "yearly to renew") saved a one-shot
+    # due-less reminder titled with the recurrence; yearly/
+    # annually trailing was not known at all. A task noun
+    # ("send weekly report") is untouched: leading only.
+    r"|^\s*(?:daily|weekly|monthly|yearly|annually)\b"
+    r"|\b(?:yearly|annually)(?:\s*$|\s+at\b)"
     # FIX11-CHAT: each/every-N/twice-a-day recurrences saved a
     # one-shot no-time reminder, losing the recurrence silently.
     r"|\beach\s+(?:day|morning|afternoon|evening|night|week|month)\b"
@@ -2429,7 +2506,13 @@ _UNSUPPORTED_TIME_RE = re.compile(
     r"four|five|six|seven|eight|nine|ten|eleven|twelve)\b"
     r"(?!\s*(?:am|pm)\b)"
     r"|\b(?:tomorrow|today)\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)\b"
-    r"|\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\s+(?:tomorrow|today)\b)",
+    r"|\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\s+(?:tomorrow|today)\b"
+    # FIX35-BACKEND: "at 5 o'clock" / "call at five o'clock"
+    # saved a due-less reminder titled with the stated time —
+    # no am/pm, so ambiguous like bare "at 5": refuse whole.
+    r"|\b(?:at\s+)?(?:\d{1,2}|one|two|three|four|five|six|"
+    r"seven|eight|nine|ten|eleven|twelve)\s+o'clock\b"
+    r"(?!\s*(?:am|pm)\b))",
     re.IGNORECASE)
 
 
