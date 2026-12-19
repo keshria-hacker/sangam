@@ -210,8 +210,8 @@ export async function renderCalendarPage(bodyEl) {
       const inMonth = state.view !== 'month' || day.getMonth() === state.anchor.getMonth();
       const dayEvents = eventsOn(day);
       cells.push(`<div class="calendar-cell${inMonth ? '' : ' calendar-cell-dim'}${sameDay(day, today) ? ' calendar-cell-today' : ''}">
-        <button type="button" class="calendar-daynum" data-cal-day="${day.toISOString()}"
-          aria-label="New event on ${escapeHtml(fmtDay(day))}">${day.getDate()}</button>
+        <button type="button" class="calendar-daynum" data-cal-day="${day.toISOString()}"${sameDay(day, today) ? ' aria-current="date"' : ''}
+          aria-label="New event on ${escapeHtml(fmtDay(day))}${sameDay(day, today) ? ' (today)' : ''}">${day.getDate()}</button>
         ${dayEvents.slice(0, state.view === 'month' ? 3 : 8).map(eventChip).join('')}
         ${dayEvents.length > (state.view === 'month' ? 3 : 8)
           ? `<button type="button" class="calendar-more" data-cal-more="${day.toISOString()}"
@@ -247,8 +247,11 @@ export async function renderCalendarPage(bodyEl) {
     if (!current) return;
     const days = [...body.querySelectorAll('.calendar-daynum')];
     const index = days.indexOf(current);
-    const target = e.key === 'ArrowRight' ? days[index + 1]
-      : e.key === 'ArrowLeft' ? days[index - 1]
+    // RTL: the grid mirrors, so ArrowRight moves to the day on the
+    // right (the previous day), matching section_tabs.
+    const rtl = getComputedStyle(body).direction === 'rtl' ? -1 : 1;
+    const target = e.key === 'ArrowRight' ? days[index + rtl]
+      : e.key === 'ArrowLeft' ? days[index - rtl]
       : e.key === 'ArrowDown' ? days[index + 7]
       : e.key === 'ArrowUp' ? days[index - 7]
       : e.key === 'Home' ? days[0]

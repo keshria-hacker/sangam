@@ -1757,3 +1757,21 @@ body[data-reduce-motion] .icon-btn.recording{animation:none;}
   .doc-fix{margin-inline-start:auto;}
   .design-control .sg-segment{flex:1 1 auto;padding-inline:var(--space-3);}
 }
+
+/* FIX50-C screens (measured, probe_fix50_screens.py): Email toolbar
+   was nowrap from 761px, squeezing Compose to a 44px box with 73px
+   of text at 768px; Design example buttons are nowrap, so under
+   WCAG text-spacing the coffee example ran to x=327 in a 320px
+   screen; calendar "today" differed only by border colour, which
+   forced-colors strips to the same CanvasText as every other cell;
+   the event chip's accent edge stayed physical-left in RTL. */
+@media (max-width:1023px){
+  .email-toolbar,.email-nav{flex-wrap:wrap;}
+}
+.ds-examples .btn-sm{white-space:normal;max-width:100%;
+  text-align:start;height:auto;}
+.calendar-cell-today{border-width:2px;}
+.calendar-chip{border-inline-start:3px solid var(--accent);}
+@media (forced-colors:active){
+  .calendar-cell-today{outline:2px solid Highlight;outline-offset:-2px;}
+}
