@@ -10,7 +10,7 @@
  */
 import { apiFetch, apiPost } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
-import { escapeHtml } from '../../shared/utils.js';
+import { escapeHtml, plural } from '../../shared/utils.js';
 
 
 async function jsonOrThrow(res) {
@@ -141,7 +141,7 @@ export async function renderEvalSuites(container) {
       </label>
       <button type="submit" class="btn-secondary">Create suite</button>
     </form>
-    ${suites.length ? `<ul>${suites.map((s) => `<li><strong>${escapeHtml(String(s.name))}</strong> · v${Number(s.version) || 0} · ${Number(s.case_count) || 0} case(s) · ${s.approved ? 'approved for runs' : 'not approved'} · mode ${escapeHtml(String(s.improvement_mode))} <button type="button" class="btn-secondary" data-eval-open="${escapeHtml(s.id)}" aria-label="Open test suite ${escapeHtml(String(s.name))}">Open</button></li>`).join('')}</ul>`
+    ${suites.length ? `<ul>${suites.map((s) => `<li><strong>${escapeHtml(String(s.name))}</strong> · v${Number(s.version) || 0} · ${plural(Number(s.case_count) || 0, 'case')} · ${s.approved ? 'approved for runs' : 'not approved'} · improvement ${escapeHtml(({off:'off',lite:'lite (drafts only)',full:'full',ultra:'ultra (strictest)'}[s.improvement_mode]) || String(s.improvement_mode))} <button type="button" class="btn-secondary" data-eval-open="${escapeHtml(s.id)}" aria-label="Open test suite ${escapeHtml(String(s.name))}">Open</button></li>`).join('')}</ul>`
       : '<p class="settings-hint">No suites yet. Import a preset above or create your own.</p>'}
     <div data-eval-detail role="region" aria-label="Suite detail"></div>
     <div data-eval-depth role="region" aria-label="Calibration, imports, templates and trained models"></div>`;
@@ -232,7 +232,7 @@ async function renderSuiteDetail(detail, suiteId, rerender) {
     <p class="settings-hint" data-eval-gate-status role="status"></p>
     <h6>Judge calibration</h6>
     <p class="settings-hint">${calibration && calibration.labelled
-      ? `${Number(calibration.labelled)} labelled result(s) · agreement ${pct(calibration.agreement)} · kappa ${calibration.kappa ?? 'n/a'}`
+      ? `${plural(Number(calibration.labelled), 'labelled result')} · agreement ${pct(calibration.agreement)} · kappa ${calibration.kappa ?? 'n/a'}`
       : 'No human labels yet — label results through the API to measure how well the checks agree with you.'}</p>
     <p><button type="button" class="btn-secondary" data-eval-tempfit>Fit temperature from labelled results</button>
     <span class="settings-hint" data-eval-tempfit-status role="status"></span></p>
@@ -334,7 +334,7 @@ async function renderSuiteDetail(detail, suiteId, rerender) {
     const status = detail.querySelector('[data-eval-tempfit-status]');
     try {
       const fit = await jsonOrThrow(await apiPost(`/eval-suites/${suiteId}/temperature-fit`, {}));
-      status.textContent = `Temperature ${fit.temperature} from ${fit.samples} labelled result(s); error (ECE) ${fit.before.ece} → ${fit.after.ece}.`;
+      status.textContent = `Temperature ${fit.temperature} from ${plural(fit.samples, 'labelled result')}; error (ECE) ${fit.before.ece} → ${fit.after.ece}.`;
     } catch (err) { status.textContent = err.message; }
   }));
   detail.querySelectorAll('[data-eval-baseline]').forEach((btn) => {
@@ -350,7 +350,7 @@ async function renderSuiteDetail(detail, suiteId, rerender) {
           { candidate_run_id: btn.dataset.evalGate }));
         status.textContent = `Regression check: ${gate.verdict.toUpperCase()}`
           + (gate.reasons?.length ? ` — ${gate.reasons.join(' ')}` : ' — no drop beyond tolerance.')
-          + (gate.regressions?.length ? ` ${gate.regressions.length} case(s) regressed.` : '');
+          + (gate.regressions?.length ? ` ${plural(gate.regressions.length, 'case')} regressed.` : '');
       } catch (err) {
         status.textContent = err.message;
       }
@@ -518,7 +518,7 @@ async function renderEvalDepth(el, suites) {
         format: form.elements.format.value, name: form.elements.name.value.trim(),
         content: form.elements.content.value,
       }));
-      status('[data-depth-corpus-status]', `Imported ${out.imported} case(s), skipped ${out.skipped}. Suite is unapproved.`);
+      status('[data-depth-corpus-status]', `Imported ${plural(out.imported, 'case')}, skipped ${out.skipped}. Suite is unapproved.`);
     } catch (err) { status('[data-depth-corpus-status]', err.message); }
     finally { done(); }
   });

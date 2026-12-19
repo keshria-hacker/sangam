@@ -49,11 +49,11 @@ export async function renderPromptIdeTab(bodyEl) {
         <p class="settings-hint" id="piVersionNote" role="status"></p>
         <div class="cmp-model-row">
           <div id="piModels" class="cmp-models"></div>
-          <button class="btn-secondary btn-sm" id="piAddModel" type="button" disabled>+ Add model</button>
+          <button class="btn-secondary btn-sm" id="piAddModel" type="button" disabled aria-describedby="piCatalogStatus">+ Add model</button>
         </div>
         <p class="settings-hint" id="piCatalogStatus" role="status"></p>
         <div class="cmp-actions">
-          <button class="btn-primary" id="piRun" type="button" disabled>Run against models</button>
+          <button class="btn-primary" id="piRun" type="button" disabled aria-describedby="piCatalogStatus">Run against models</button>
         </div>
       </div>
       <p id="piStatus" class="settings-hint" role="status"></p>

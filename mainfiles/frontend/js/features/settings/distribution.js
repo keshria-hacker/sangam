@@ -142,26 +142,27 @@ export async function renderDistributionSection(container) {
     <p><button class="btn-secondary btn-sm" data-revoke-all>Revoke everything (all pages + widgets)</button></p>
 
     <h4>Embed chat on your site</h4>
-    <p class="settings-hint">Bound to a chat-scoped API token (revoke the token and the widget stops), only from origins you list, with daily message/spend caps. No tools, files or memory are reachable from the widget.</p>
+    <p class="settings-hint">Uses a chat-only key from Security (delete the key and the widget stops), works only on websites you list, and has daily message and spend limits. The widget cannot reach your tools, files or memory.</p>
     <div class="sp-row">
       <input data-emb-name placeholder="Widget name" aria-label="Widget name" maxlength="100">
       <select data-emb-token aria-label="API token">${chatTokens.map((t) =>
         `<option value="${escapeHtml(t.id)}">${escapeHtml(t.name)} (${escapeHtml(t.prefix)}…)</option>`).join('')
-        || '<option value="">Create a chat-scoped token in Security first</option>'}</select>
+        || '<option value="">Create a chat-only key in Security first</option>'}</select>
       <select data-emb-agent aria-label="Agent (optional)"><option value="">Plain chat (default model)</option>
         ${agents.map((a) => `<option value="${escapeHtml(a.id)}">${escapeHtml(a.name)}</option>`).join('')}</select>
     </div>
     <div class="sp-row">
-      <input data-emb-origins placeholder="Allowed origins, comma-separated — https://example.com" aria-label="Allowed origins" style="flex:1">
+      <input data-emb-origins placeholder="Websites allowed, comma-separated — https://example.com" aria-label="Websites allowed" style="flex:1">
       <input data-emb-limit type="number" value="100" min="1" aria-label="Daily message limit" title="Daily message limit">
       <input data-emb-cap type="number" value="1" min="0" step="0.1" aria-label="Daily spend cap in USD" title="Daily spend cap (USD, worst-case)">
-      <button class="btn-secondary btn-sm" data-emb-create ${chatTokens.length ? '' : 'disabled'}>Create widget</button>
+      <button class="btn-secondary btn-sm" data-emb-create ${chatTokens.length ? '' : 'disabled aria-describedby="embCreateHint"'}>Create widget</button>
     </div>
+    ${chatTokens.length ? '' : '<p class="settings-hint" id="embCreateHint">Create widget turns on after you make a chat-only key in Security.</p>'}
     <div data-emb-result></div>
     <div data-emb-list>${widgets.map((w) => `
       <div class="provider-status-row">
         <span class="provider-label">${escapeHtml(w.name)}</span>
-        <span class="provider-state">${w.revoked ? 'revoked' : `${w.enabled ? 'on' : 'off'} · ${escapeHtml(w.origins.join(', '))} · today ${w.today.messages}/${w.daily_message_limit} msgs`}</span>
+        <span class="provider-state">${w.revoked ? 'revoked' : `${w.enabled ? 'on' : 'off'} · ${escapeHtml(w.origins.join(', '))} · today ${w.today.messages}/${w.daily_message_limit} messages`}</span>
         ${w.revoked ? '' : `<button class="btn-secondary btn-sm" data-dist-action data-emb-usage="${escapeHtml(w.id)}" aria-label="Last 7 days for widget ${escapeHtml(w.name)}">Last 7 days</button>
         <button class="btn-secondary btn-sm" data-dist-action data-emb-toggle="${escapeHtml(w.id)}" data-enabled="${w.enabled}" aria-label="Turn ${w.enabled ? 'off' : 'on'} widget ${escapeHtml(w.name)}">${w.enabled ? 'Turn off' : 'Turn on'}</button>
         <button class="btn-secondary btn-sm" data-dist-action data-emb-revoke="${escapeHtml(w.id)}" aria-label="Revoke widget ${escapeHtml(w.name)}">Revoke</button>`}

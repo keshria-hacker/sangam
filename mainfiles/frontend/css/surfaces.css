@@ -1431,3 +1431,25 @@ details.sg-panel-collapse > summary,
 .poster-top-actions{min-width:0;max-width:100%;}
 .poster-top-actions > *{min-width:0;}
 .poster-field select{width:100%;}
+
+/* FIX32-D: Agents inner views spilled on phones (measured 390px:
+   Teams monitor table R699, Compare/Prompt-studio model pickers
+   R467; also 320px). The model select was sized by its longest
+   option ("Mock (smoke test) (Mock) Auto (Auto routing)") because
+   the flex picker could not shrink and the generic select cap
+   overrode its 220px cap. Pickers now shrink/wrap; the monitor
+   table keeps Agent/State/Model/Action on phones and drops the
+   secondary Tokens/Context columns instead of pushing the model
+   picker and Switch button off-screen. */
+.cmp-models{max-width:100%;}
+.cmp-model-picker{min-width:0;max-width:100%;}
+.cmp-model-picker select{min-width:0;flex:1 1 auto;width:100%;max-width:min(220px,100%);}
+.tm-monitor{min-width:0;}
+.tm-monitor-table{table-layout:fixed;}
+.tm-monitor-table td,.tm-monitor-table th{overflow-wrap:anywhere;}
+.tm-monitor-table select{width:100%;min-width:0;max-width:100%;}
+.tm-monitor-table button{white-space:normal;}
+@media (max-width:760px){
+  .tm-monitor-table th:nth-child(3),.tm-monitor-table td:nth-child(3),
+  .tm-monitor-table th:nth-child(4),.tm-monitor-table td:nth-child(4){display:none;}
+}

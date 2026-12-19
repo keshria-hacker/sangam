@@ -1967,9 +1967,9 @@ async function renderTasksView(container) {
         <label>Project
           <select class="provider-key-input" data-task-project aria-label="Project for the new task"></select>
         </label>
-        <button type="submit" class="btn-secondary btn-sm">Add task</button>
+        <button type="submit" class="btn-secondary btn-sm" aria-describedby="hubTaskStatus">Add task</button>
       </form>
-      <p class="settings-hint" data-task-status role="status">Loading tasks…</p>
+      <p class="settings-hint" id="hubTaskStatus" data-task-status role="status">Loading tasks…</p>
       <ul data-task-list></ul>
       <button type="button" class="btn-secondary btn-sm" data-task-more hidden>Show more tasks</button>
     </div>`;

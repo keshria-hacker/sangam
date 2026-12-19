@@ -109,9 +109,9 @@ export async function renderTeamsTab(bodyEl) {
         </label>
         <div class="lib-prompt-controls">
           <button class="btn-secondary btn-sm" id="teamRosterDryRun" type="button">Preview import</button>
-          <button class="btn-primary btn-sm" id="teamRosterImport" type="button" disabled>Import roster</button>
+          <button class="btn-primary btn-sm" id="teamRosterImport" type="button" disabled aria-describedby="teamRosterPreview">Import roster</button>
         </div>
-        <div id="teamRosterPreview"><p class="settings-hint">No import previewed yet. Paste a roster above and preview it to see what would be created, what already exists, and what is unknown.</p></div>
+        <div id="teamRosterPreview"><p class="settings-hint">No import previewed yet. Paste a roster above and preview it — Import turns on after that, once you can see what would be created, what already exists, and what is unknown.</p></div>
       </section>
       <section class="teams-debate" aria-label="Debate">
         <h3>Debate</h3>
