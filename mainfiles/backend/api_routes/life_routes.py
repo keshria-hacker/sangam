@@ -8,6 +8,7 @@ connected accounts, no live feeds, no purchases.
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from types import SimpleNamespace
 
 from fastapi import Depends, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -83,6 +84,7 @@ async def list_life_entries(  # noqa: PLR0913, PLR0917 — FastAPI route: query 
                             detail=f"sort must be one of {', '.join(_LIFE_SORTS)}")
     if offset < 0:
         raise HTTPException(status_code=422, detail="offset must not be negative")
+    offset = min(offset, 100_000_000)  # FIX30-BACKEND: SQLite overflow
     needle = q.strip()
     if len(needle) > 200:
         raise HTTPException(status_code=422,
@@ -98,7 +100,7 @@ async def list_life_entries(  # noqa: PLR0913, PLR0917 — FastAPI route: query 
             LifeEntry.note.icontains(needle, autoescape=True),
             LifeEntry.category.icontains(needle, autoescape=True)))
     total = await db.scalar(
-        select(func.count()).select_from(query.subquery())) or 0
+        query.with_only_columns(func.count())) or 0
     order = {
         "newest": (desc(LifeEntry.created_at), desc(LifeEntry.id)),
         "oldest": (asc(LifeEntry.created_at), asc(LifeEntry.id)),
@@ -189,9 +191,29 @@ async def life_summary(db: AsyncSession = Depends(get_db),
     # month's money must stay exact however long the lists get
     # (single-person rows are small; the shown lists stay capped
     # inside summarise, with exact totals beside them).
-    rows = (await db.execute(select(LifeEntry).where(
-        LifeEntry.user_id == user.id))).scalars().all()
-    return summarise(list(rows))
+    # FIX20-SPEED: light columns — summarise reads every field
+    # except note, and notes (up to 2,000 chars each) are only
+    # shown for the capped lists; fetch those notes in one IN
+    # query after summarising (5,000 seeded: ~1.1 s median here).
+    rows = (await db.execute(select(
+        LifeEntry.id, LifeEntry.kind, LifeEntry.title,
+        LifeEntry.category, LifeEntry.amount, LifeEntry.currency,
+        LifeEntry.due_at, LifeEntry.done, LifeEntry.created_at,
+        LifeEntry.updated_at).where(
+        LifeEntry.user_id == user.id))).all()
+    entries = [SimpleNamespace(note="", **row._mapping) for row in rows]
+    summary = summarise(entries)
+    shown = [item for key in ("overdue_reminders",
+                              "due_soon_reminders", "open_shopping")
+             for item in summary[key]]
+    if shown:
+        notes = dict((await db.execute(select(
+            LifeEntry.id, LifeEntry.note).where(
+            LifeEntry.user_id == user.id,
+            LifeEntry.id.in_([item["id"] for item in shown])))).all())
+        for item in shown:
+            item["note"] = notes.get(item["id"], "")
+    return summary
 
 
 @router.get("/life/export")

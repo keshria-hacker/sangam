@@ -29,7 +29,7 @@ from datetime import UTC, datetime, timedelta
 from fastapi import Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import desc, select, update
+from sqlalchemy import and_, delete as sa_delete, desc, func, literal_column, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..account_security import PersonalApiToken
@@ -217,9 +217,21 @@ async def publish_page(payload: PublishIn, request: Request,
 @router.get("/distribution/pages")
 async def list_pages(db: AsyncSession = Depends(get_db),
                      user=Depends(get_current_user)):
+    # FIX20-SPEED: light columns — the list never returns content;
+    # _page_out only reads its first 20,000 chars for the text
+    # direction, so substr in SQL instead of hauling every full
+    # snapshot (200 pages x 50 KB seeded: ~2.8 s median here).
     rows = (await db.execute(
-        select(PublishedPage).where(PublishedPage.user_id == user.id)
-        .order_by(desc(PublishedPage.created_at)).limit(200))).scalars().all()
+        select(PublishedPage.id, PublishedPage.kind,
+               PublishedPage.source_id, PublishedPage.title,
+               PublishedPage.description, PublishedPage.content_type,
+               func.substr(PublishedPage.content, 1, 20000)
+               .label("content"),
+               PublishedPage.expires_at, PublishedPage.revoked_at,
+               PublishedPage.view_count, PublishedPage.created_at,
+               PublishedPage.updated_at)
+        .where(PublishedPage.user_id == user.id)
+        .order_by(desc(PublishedPage.created_at)).limit(200))).all()
     return {"pages": [_page_out(p) for p in rows]}
 
 
@@ -927,26 +939,78 @@ def _prompt_item(prompt: SavedPrompt) -> dict:
             "tags": [t for t in tags if isinstance(t, str)]}
 
 
-async def _notebook_item(db: AsyncSession, notebook: Notebook) -> dict:
-    notes = (await db.execute(select(NotebookNote).where(
-        NotebookNote.notebook_id == notebook.id,
-        NotebookNote.user_id == notebook.user_id)
-        .limit(200))).scalars().all()
-    sources = (await db.execute(select(NotebookSource).where(
-        NotebookSource.notebook_id == notebook.id,
-        NotebookSource.user_id == notebook.user_id)
-        .limit(200))).scalars().all()
-    # Only URL sources travel: file/chat sources point at rows in the
-    # owner's account, and no ids or file bytes leave in a package.
-    url_sources = [{"kind": "url", "ref": src.ref,
-                    "context_mode": src.context_mode or "full"}
-                   for src in sources if src.kind == "url"]
-    return {"kind": "notebook", "name": notebook.name,
+async def _capped_by_notebook(db: AsyncSession, model, notebooks):
+    """Rows for many notebooks in ONE query, capped at 200 per
+    notebook (FIX9-SPEED: was two queries per notebook, so an
+    export-all of 100 notebooks cost 200 queries). The window
+    orders by rowid — the same scan order the old unordered
+    ``LIMIT 200`` returned — so which 200 travel is unchanged."""
+    owners = {nb.id: nb.user_id for nb in notebooks}
+    if not owners:
+        return {}
+    ranked = select(
+        model,
+        func.row_number().over(
+            partition_by=model.notebook_id,
+            order_by=literal_column("rowid")).label("rn"),
+    ).where(or_(*[and_(model.notebook_id == nb_id,
+                       model.user_id == owner)
+                  for nb_id, owner in owners.items()])).subquery()
+    rows = (await db.execute(
+        select(ranked).where(ranked.c.rn <= 200)
+        .order_by(ranked.c.notebook_id, ranked.c.rn))).mappings().all()
+    out: dict[str, list] = {nb_id: [] for nb_id in owners}
+    for row in rows:
+        out[row["notebook_id"]].append(row)
+    return out
+
+
+async def _notebook_items(db: AsyncSession,
+                          notebooks: list[Notebook]) -> list[dict]:
+    unique = list({nb.id: nb for nb in notebooks}.values())
+    notes_by = await _capped_by_notebook(db, NotebookNote, unique)
+    sources_by = await _capped_by_notebook(db, NotebookSource, unique)
+    items = {}
+    for notebook in unique:
+        notes = notes_by.get(notebook.id, [])
+        sources = sources_by.get(notebook.id, [])
+        # Only URL sources travel: file/chat sources point at rows in
+        # the owner's account, and no ids or file bytes leave.
+        url_sources = [{"kind": "url", "ref": src["ref"],
+                        "context_mode": src["context_mode"] or "full"}
+                       for src in sources if src["kind"] == "url"]
+        items[notebook.id] = {
+            "kind": "notebook", "name": notebook.name,
             "description": notebook.description or "",
-            "notes": [{"title": n.title, "content": n.content or ""}
-                      for n in notes],
+            "notes": [{"title": n["title"],
+                       "content": n["content"] or ""} for n in notes],
             "sources": url_sources,
             "omitted_sources": len(sources) - len(url_sources)}
+    return [items[nb.id] for nb in notebooks]
+
+
+async def _notebook_item(db: AsyncSession, notebook: Notebook) -> dict:
+    return (await _notebook_items(db, [notebook]))[0]
+
+
+async def _owned_in_order(db: AsyncSession, model, ids, user_id, label):
+    """Batched id lookup preserving caller order and duplicates
+    (FIX9-SPEED: was one db.get per id, up to 400). A missing or
+    foreign id is the same uniform 404 as before."""
+    if not ids:
+        return []
+    rows = (await db.execute(select(model).where(
+        model.id.in_(list(dict.fromkeys(ids))),
+        model.user_id == user_id))).scalars().all()
+    by_id = {row.id: row for row in rows}
+    out = []
+    for row_id in ids:
+        row = by_id.get(row_id)
+        if row is None:
+            raise HTTPException(status_code=404,
+                                detail=f"{label} not found.")
+        out.append(row)
+    return out
 
 
 def _note_item(note: NotebookNote) -> dict:
@@ -968,28 +1032,20 @@ async def export_package(payload: PackageExportIn,
             Notebook.user_id == user.id).limit(100))).scalars().all()
         items = ([_agent_item(a) for a in agents]
                  + [_prompt_item(p) for p in prompts]
-                 + [await _notebook_item(db, n) for n in notebooks])
+                 + await _notebook_items(db, list(notebooks)))
     else:
-        for agent_id in payload.agent_ids:
-            agent = await db.get(CustomAgent, agent_id)
-            if agent is None or agent.user_id != user.id:
-                raise HTTPException(status_code=404, detail="Agent not found.")
-            items.append(_agent_item(agent))
-        for prompt_id in payload.prompt_ids:
-            prompt = await db.get(SavedPrompt, prompt_id)
-            if prompt is None or prompt.user_id != user.id:
-                raise HTTPException(status_code=404, detail="Prompt not found.")
-            items.append(_prompt_item(prompt))
-        for notebook_id in payload.notebook_ids:
-            notebook = await db.get(Notebook, notebook_id)
-            if notebook is None or notebook.user_id != user.id:
-                raise HTTPException(status_code=404, detail="Notebook not found.")
-            items.append(await _notebook_item(db, notebook))
-        for note_id in payload.note_ids:
-            note = await db.get(NotebookNote, note_id)
-            if note is None or note.user_id != user.id:
-                raise HTTPException(status_code=404, detail="Note not found.")
-            items.append(_note_item(note))
+        agents = await _owned_in_order(
+            db, CustomAgent, payload.agent_ids, user.id, "Agent")
+        prompts = await _owned_in_order(
+            db, SavedPrompt, payload.prompt_ids, user.id, "Prompt")
+        notebooks = await _owned_in_order(
+            db, Notebook, payload.notebook_ids, user.id, "Notebook")
+        notes = await _owned_in_order(
+            db, NotebookNote, payload.note_ids, user.id, "Note")
+        items = ([_agent_item(a) for a in agents]
+                 + [_prompt_item(p) for p in prompts]
+                 + await _notebook_items(db, notebooks)
+                 + [_note_item(n) for n in notes])
     if not items:
         raise HTTPException(status_code=422, detail="Choose at least one agent, prompt, notebook or note to export.")
     if len(items) > 100:
@@ -1283,6 +1339,88 @@ async def _preceding_user_prompt(db: AsyncSession, message: Message) -> str | No
     return None
 
 
+async def _preceding_user_prompts(
+        db: AsyncSession, messages: list[Message]) -> dict[str, str | None]:
+    """Batched ``_preceding_user_prompt`` for dataset build (FIX10).
+
+    The per-message version cost one query per rated reply — at
+    the 500-case limit, up to 1,000 feedback messages plus 1,000
+    annotations meant ~2,000 prompt queries (plus 2-3 ownership
+    queries per annotation). One window-function query per
+    200-target chunk now returns each target's five newest user
+    messages, and the same first-non-empty rule picks the prompt,
+    so results are identical including the five-row window.
+    """
+    from sqlalchemy.orm import aliased
+
+    prompts: dict[str, str | None] = {m.id: None for m in messages}
+    if not messages:
+        return prompts
+    target = aliased(Message)
+    ids = list(prompts)
+    for start in range(0, len(ids), 200):
+        chunk = ids[start:start + 200]
+        ranked = select(
+            target.id.label("target_id"),
+            Message.id.label("candidate_id"),
+            Message.content.label("content"),
+            func.row_number().over(
+                partition_by=target.id,
+                order_by=(desc(Message.created_at),
+                          desc(Message.id))).label("rn"),
+        ).join(target, and_(
+            Message.chat_id == target.chat_id,
+            Message.role == "user",
+            Message.created_at <= target.created_at,
+        )).where(target.id.in_(chunk)).subquery()
+        rows = (await db.execute(
+            select(ranked.c.target_id, ranked.c.candidate_id,
+                   ranked.c.content)
+            .where(ranked.c.rn <= 5)
+            .order_by(ranked.c.target_id, ranked.c.rn))).all()
+        for target_id, candidate_id, content in rows:
+            if prompts[target_id] is None \
+                    and candidate_id != target_id \
+                    and (content or "").strip():
+                prompts[target_id] = content
+    return prompts
+
+
+async def _owned_assistant_messages(
+        db: AsyncSession, message_ids: list[str],
+        user_id: str) -> dict[str, Message]:
+    """Batched ``_owned_assistant_message`` (FIX10): the owned
+    subset of ``message_ids``, in at most two queries instead of
+    2-3 per id. Ownership rule unchanged: chat owner, or a
+    project chat in a project the caller owns."""
+    wanted = list(dict.fromkeys(message_ids))
+    if not wanted:
+        return {}
+    rows = (await db.execute(
+        select(Message, Chat.owner_id, Chat.project_id)
+        .outerjoin(Chat, Chat.id == Message.chat_id)
+        .where(Message.id.in_(wanted),
+               Message.role == "assistant"))).all()
+    owned: dict[str, Message] = {}
+    project_candidates: dict[str, tuple[Message, str]] = {}
+    for message, owner_id, project_id in rows:
+        if owner_id == user_id:
+            owned[message.id] = message
+        elif project_id:
+            project_candidates[message.id] = (message, project_id)
+    if project_candidates:
+        owned_projects = set((await db.execute(
+            select(Project.id).where(
+                Project.id.in_({pid for _m, pid
+                                in project_candidates.values()}),
+                Project.user_id == user_id))).scalars())
+        for message_id, (message, project_id) in \
+                project_candidates.items():
+            if project_id in owned_projects:
+                owned[message_id] = message
+    return owned
+
+
 @router.post("/distribution/eval-loop/datasets", status_code=201)
 async def build_dataset(payload: DatasetBuildIn,  # noqa: PLR0912 — three annotation sources merged in one pass
                         db: AsyncSession = Depends(get_db),
@@ -1304,8 +1442,11 @@ async def build_dataset(payload: DatasetBuildIn,  # noqa: PLR0912 — three anno
             .where(Message.role == "assistant", Message.feedback.in_(feedback_values),
                    Chat.owner_id == user.id)
             .order_by(desc(Message.created_at)).limit(payload.limit * 2))).scalars().all()
+        # FIX10-PERF: prompts for every candidate in a few batched
+        # queries, not one query per rated reply.
+        prompts = await _preceding_user_prompts(db, list(messages))
         for message in messages:
-            prompt = await _preceding_user_prompt(db, message)
+            prompt = prompts.get(message.id)
             if not prompt:
                 skipped_no_prompt += 1
                 continue
@@ -1321,6 +1462,27 @@ async def build_dataset(payload: DatasetBuildIn,  # noqa: PLR0912 — three anno
             select(RunAnnotation).where(RunAnnotation.user_id == user.id,
                                         RunAnnotation.rating.in_(list(wanted)))
             .order_by(desc(RunAnnotation.updated_at)).limit(payload.limit * 2))).scalars().all()
+        # FIX10-PERF: batch the per-annotation lookups (owned
+        # message, its prompt, workbench run) instead of 3-4
+        # queries per annotation. Case insertion order and the
+        # dedupe/correction rules below are unchanged.
+        owned_messages = await _owned_assistant_messages(
+            db,
+            [ann.target_id for ann in annotations
+             if ann.target_type == "chat_turn"
+             and ("chat_message", ann.target_id) not in cases],
+            user.id)
+        prompts.update(await _preceding_user_prompts(
+            db, [m for mid, m in owned_messages.items()
+                 if mid not in prompts]))
+        runs = {}
+        run_ids = [ann.target_id for ann in annotations
+                   if ann.target_type == "workbench_run"]
+        if run_ids:
+            runs = {run.id: run for run in (await db.execute(
+                select(WorkbenchRun).where(
+                    WorkbenchRun.id.in_(list(dict.fromkeys(run_ids))),
+                    WorkbenchRun.user_id == user.id))).scalars()}
         for ann in annotations:
             if ann.target_type == "chat_turn":
                 key = ("chat_message", ann.target_id)
@@ -1328,11 +1490,10 @@ async def build_dataset(payload: DatasetBuildIn,  # noqa: PLR0912 — three anno
                     if ann.note and not cases[key]["correction"]:
                         cases[key]["correction"] = ann.note[:4000]
                     continue
-                try:
-                    message = await _owned_assistant_message(db, ann.target_id, user.id)
-                except HTTPException:
+                message = owned_messages.get(ann.target_id)
+                if message is None:
                     continue
-                prompt = await _preceding_user_prompt(db, message)
+                prompt = prompts.get(message.id)
                 if not prompt:
                     skipped_no_prompt += 1
                     continue
@@ -1342,8 +1503,8 @@ async def build_dataset(payload: DatasetBuildIn,  # noqa: PLR0912 — three anno
                     "rating": int(ann.rating), "source_kind": "chat_message",
                     "source_id": message.id}
             elif ann.target_type == "workbench_run":
-                run = await db.get(WorkbenchRun, ann.target_id)
-                if run is None or run.user_id != user.id:
+                run = runs.get(ann.target_id)
+                if run is None:
                     continue
                 try:
                     legs = json.loads(run.results_json or "[]")
@@ -1467,11 +1628,11 @@ async def approve_dataset(dataset_id: str, db: AsyncSession = Depends(get_db),
 async def delete_dataset(dataset_id: str, db: AsyncSession = Depends(get_db),
                          user=Depends(get_current_user)):
     dataset = await _owned_dataset(db, dataset_id, user.id)
+    # FIX12-PERF: bulk deletes (was full-row load + ORM delete per
+    # case/result row).
     for model in (EvalCaseResult, EvalCase):
-        rows = (await db.execute(select(model).where(
-            model.dataset_id == dataset.id))).scalars().all()
-        for row in rows:
-            await db.delete(row)
+        await db.execute(sa_delete(model).where(
+            model.dataset_id == dataset.id))
     await db.delete(dataset)
     await db.commit()
     return {"ok": True}
@@ -1578,10 +1739,17 @@ def _summarize(results: list[dict]) -> list[dict]:
 async def dataset_results(dataset_id: str, db: AsyncSession = Depends(get_db),
                           user=Depends(get_current_user)):
     dataset = await _owned_dataset(db, dataset_id, user.id)
+    # FIX15-SPEED: excerpt-only reply via substr (500 full replies
+    # hauled to show 1,000 chars each before).
     rows = (await db.execute(
-        select(EvalCaseResult).where(EvalCaseResult.dataset_id == dataset.id,
-                                     EvalCaseResult.user_id == user.id)
-        .order_by(desc(EvalCaseResult.created_at)).limit(500))).scalars().all()
+        select(EvalCaseResult.id, EvalCaseResult.case_id,
+               EvalCaseResult.model, EvalCaseResult.score,
+               EvalCaseResult.passed, EvalCaseResult.checks_json,
+               func.substr(EvalCaseResult.reply, 1, 1000).label("reply"),
+               EvalCaseResult.created_at)
+        .where(EvalCaseResult.dataset_id == dataset.id,
+               EvalCaseResult.user_id == user.id)
+        .order_by(desc(EvalCaseResult.created_at)).limit(500))).all()
     results = []
     for row in rows:
         try:
@@ -1638,21 +1806,25 @@ async def revoke_all_distribution(payload: RevokeAllIn,
                                   user=Depends(get_current_user)):
     """Kill switch: revoke every live page and/or embed at once."""
     counts = {"pages_revoked": 0, "embeds_revoked": 0}
+    # FIX20-SPEED: one conditional UPDATE each — the old shape
+    # loaded every live page/widget whole (snapshot content
+    # included, unbounded) to set two fields.
     if payload.pages:
-        rows = (await db.execute(select(PublishedPage).where(
-            PublishedPage.user_id == user.id,
-            PublishedPage.revoked_at.is_(None)))).scalars().all()
-        for page in rows:
-            page.revoked_at = _now()
-        counts["pages_revoked"] = len(rows)
+        result = await db.execute(
+            update(PublishedPage).where(
+                PublishedPage.user_id == user.id,
+                PublishedPage.revoked_at.is_(None))
+            .values(revoked_at=_now())
+            .execution_options(synchronize_session=False))
+        counts["pages_revoked"] = result.rowcount or 0
     if payload.embeds:
-        rows = (await db.execute(select(EmbedWidget).where(
-            EmbedWidget.user_id == user.id,
-            EmbedWidget.revoked_at.is_(None)))).scalars().all()
-        for widget in rows:
-            widget.revoked_at = _now()
-            widget.enabled = False
-        counts["embeds_revoked"] = len(rows)
+        result = await db.execute(
+            update(EmbedWidget).where(
+                EmbedWidget.user_id == user.id,
+                EmbedWidget.revoked_at.is_(None))
+            .values(revoked_at=_now(), enabled=False)
+            .execution_options(synchronize_session=False))
+        counts["embeds_revoked"] = result.rowcount or 0
     await db.commit()
     return {"ok": True, **counts}
 

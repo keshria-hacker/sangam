@@ -361,14 +361,21 @@ async def create_voice_note(
         raise HTTPException(
             status_code=422,
             detail="Voice notes must be webm, wav, mp3, ogg or m4a audio")
+    # FIX15-BACKEND: validate the language hint exactly like STT,
+    # and BEFORE saving — an invalid hint used to save the note
+    # anyway and pass the junk value to the engine.
+    hint = (language or "").strip().lower()
+    if hint in ("", "auto"):
+        hint = None
+    elif not (2 <= len(hint) <= 5 and hint.replace("-", "").isalpha()):
+        raise HTTPException(
+            status_code=422,
+            detail="language must be an ISO code like 'en' or 'auto'")
     data = await _read_audio_upload(file)
     from .media_routes import save_media_file
 
     attachment = save_media_file(data, filename, mime_by_ext[ext],
                                  owner_id=user.id)
-    hint = (language or "").strip().lower() or None
-    if hint == "auto":
-        hint = None
     transcript, note = None, None
     try:
         async with _local_engine_scope(request, db):
@@ -488,6 +495,7 @@ class InstantCommandIn(BaseModel):
 @router.post("/voice/instant-command")
 async def instant_command(
     payload: InstantCommandIn,
+    request: Request,
     db: AsyncSession = Depends(get_db),
     user=Depends(get_current_user),
 ):
@@ -511,6 +519,18 @@ async def instant_command(
     # the stored replay is secret-scrubbed. No model is called,
     # so no budget reservation applies.
     plan = parse_instant_command(payload.text)
+    # FIX27-SEC: "undo" here deletes/restores through the undo
+    # journal — the /undo surface is session-only for a PAT, and
+    # this no-model door must not be the way around it. Ordinary
+    # instant creates/reads stay admin-lite.
+    if plan and plan["command"] == "undo":
+        from ..account_security import request_is_pat
+
+        if request_is_pat(request):
+            raise HTTPException(
+                status_code=403,
+                detail="An API token cannot undo — the owner "
+                       "must undo in a signed-in session.")
     if payload.idempotency_key and plan \
             and plan["command"] in ("note", "reminder"):
         from backend.single_call_once import (  # noqa: PLC0415
@@ -764,10 +784,19 @@ async def voice_ask(  # noqa: PLR0913, PLR0917 — request + db added in P3-9 so
     if speak:
         try:
             async with _local_engine_scope(request, db):
-                audio, audio_mime = synthesize(answer)
+                # FIX14-SPEED: synthesis is synchronous engine work
+                # (the /voice/tts lane already threadpools it);
+                # inline it stalled the loop for the whole answer.
+                audio, audio_mime = await run_in_threadpool(
+                    synthesize, answer)
         except VoiceError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
-        audio_b64 = base64.b64encode(audio).decode("ascii")
+        # FIX29-B: encode off the loop for large audio (synthesis
+        # already threadpools; the encode did not).
+        audio_b64 = await run_in_threadpool(
+            lambda: base64.b64encode(audio).decode("ascii")) \
+            if len(audio) > 262_144 else \
+            base64.b64encode(audio).decode("ascii")
     return {
         "transcript": transcript,
         "tool": tool,

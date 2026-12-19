@@ -30,6 +30,8 @@ destructive-command guard, not duplicated here (D-P37-5).
 """
 from __future__ import annotations
 
+import asyncio
+
 from backend.api_routes.common import router
 from backend.auth import get_current_user
 from backend.security_poc import get_taxonomy, run_poc_review
@@ -62,7 +64,11 @@ async def scan_code_review(payload: ScanIn, user=Depends(get_current_user)):
         raise HTTPException(status_code=422, detail=f"unknown language: {payload.language!r}")
     if language == "auto":
         language = None
-    return scan_code(payload.code, language=language, filename=payload.filename)
+    # FIX12-PERF: 200k-char regex scan / PoC subprocesses /
+    # routing benchmark ran on the event loop.
+    return await asyncio.to_thread(
+        scan_code, payload.code, language=language,
+        filename=payload.filename)
 
 
 @router.post("/security-review/poc-run")
@@ -80,8 +86,9 @@ async def run_poc_validated_review(payload: ScanIn,
         raise HTTPException(status_code=422, detail=f"unknown language: {payload.language!r}")
     if language == "auto":
         language = None
-    return run_poc_review(payload.code, language=language,
-                          filename=payload.filename)
+    return await asyncio.to_thread(
+        run_poc_review, payload.code, language=language,
+        filename=payload.filename)
 
 
 @router.get("/security-review/taxonomy")
@@ -95,7 +102,7 @@ async def get_security_taxonomy(user=Depends(get_current_user)):
 @router.get("/security-review/routing-benchmark")
 async def get_routing_benchmark(user=Depends(get_current_user)):
     """Run the skill-routing regression benchmark and return the result."""
-    return run_routing_benchmark()
+    return await asyncio.to_thread(run_routing_benchmark)
 
 
 # ------------------------------------------- P8-RESEARCH-1 (C16 depth)

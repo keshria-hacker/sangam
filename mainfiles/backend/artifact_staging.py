@@ -40,6 +40,21 @@ REPLY_DOCUMENT_SLOT = -1
 
 class ArtifactIn(BaseModel):
     title: str
+
+    @field_validator("title", mode="after")
+    @classmethod
+    def _bound_title(cls, value: str) -> str:
+        # FIX21-BACKEND: whitespace-only titles saved blank rows in
+        # every artifact list; keep the work, name it plainly.
+        value = value.strip() or "Untitled"
+        # FIX9-E2E: title is a String(200) column persisted whole
+        # (SQLite ignores the width) but was unbounded at the schema,
+        # unlike type/language below — a 5,000-char title stored whole
+        # and broke list/export surfaces. Truncate rather than reject:
+        # agent/chart-generated titles can legitimately run long and
+        # the customer must never lose the work over its title.
+        return value[:200]
+
     # P32-PERF/STRESS: type/language are String(16)/String(32)
     # columns persisted whole (SQLite ignores the width); bound
     # them at the schema like ArtifactUpdate already bounds

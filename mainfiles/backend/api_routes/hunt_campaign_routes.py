@@ -70,6 +70,7 @@ the campaign never calls them).
 """
 from __future__ import annotations
 
+import asyncio
 import json
 from datetime import UTC, datetime
 
@@ -104,7 +105,7 @@ from backend.security_poc import run_poc_review
 from backend.security_scan import scan_code
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .common import router
@@ -433,6 +434,91 @@ async def _upsert_finding(db: AsyncSession, campaign: HuntCampaign,
     return row, True
 
 
+async def _upsert_brain_many(db: AsyncSession, campaign: HuntCampaign,
+                             items: list[tuple[str, str, str]]) -> int:
+    """FIX15-SPEED: batch form of _upsert_brain.
+
+    The sync/brain-init stage used to run one SELECT + one COMMIT
+    (an fsync) per endpoint — 100 endpoints measured 200 SQL. One
+    light-column preload of existing identities, dedupe in memory
+    (first detail wins, as before), one commit for the new rows.
+    Returns how many rows were created."""
+    if not items:
+        return 0
+    kinds = {brain_identity(kind, identifier)[0]
+             for kind, identifier, _detail in items}
+    existing = {
+        (kind, identifier) for kind, identifier in (await db.execute(
+            select(HuntBrainEndpoint.kind, HuntBrainEndpoint.identifier)
+            .where(HuntBrainEndpoint.campaign_id == campaign.id,
+                   HuntBrainEndpoint.kind.in_(kinds)))).all()
+    }
+    added = 0
+    for kind, identifier, detail in items:
+        norm_kind, norm_ident = brain_identity(kind, identifier)
+        if (norm_kind, norm_ident) in existing:
+            continue
+        existing.add((norm_kind, norm_ident))
+        db.add(HuntBrainEndpoint(
+            id=_new_id("hbe"), campaign_id=campaign.id,
+            user_id=campaign.user_id, kind=norm_kind,
+            identifier=norm_ident, detail=detail))
+        added += 1
+    if added:
+        await db.commit()
+    return added
+
+
+async def _upsert_findings_many(
+        db: AsyncSession, campaign: HuntCampaign,
+        datas: list[dict]) -> list[tuple[HuntCampaignFinding, bool]]:
+    """FIX15-SPEED: batch form of _upsert_finding (same dedupe key
+    (rule, file, line); empty-rule findings always create, as
+    before). One preload for the rules present + one commit,
+    instead of a SELECT + COMMIT per finding."""
+    rules = {str(d.get("rule") or "") for d in datas} - {""}
+    by_key: dict[tuple[str, str, int], HuntCampaignFinding] = {}
+    if rules:
+        for row in (await db.execute(
+                select(HuntCampaignFinding).where(
+                    HuntCampaignFinding.campaign_id == campaign.id,
+                    HuntCampaignFinding.rule.in_(rules)))).scalars().all():
+            by_key.setdefault((row.rule, row.file, row.line), row)
+    out: list[tuple[HuntCampaignFinding, bool]] = []
+    created_any = False
+    for data in datas:
+        rule = str(data.get("rule") or "")
+        file = str(data.get("file") or "")
+        line = int(data.get("line") or 0)
+        existing = by_key.get((rule, file, line)) if rule else None
+        if existing is not None:
+            out.append((existing, False))
+            continue
+        row = HuntCampaignFinding(
+            id=_new_id("hcf"), campaign_id=campaign.id,
+            user_id=campaign.user_id,
+            title=str(data.get("title") or data.get("rule")
+                      or "finding")[:512],
+            rule=rule, file=file, line=line,
+            severity=str(data.get("severity") or "unknown"),
+            evidence=str(data.get("evidence") or ""),
+            recommendation=str(data.get("recommendation") or ""),
+            validation_status=str(
+                data.get("validation_status") or "candidate"),
+            gate_evidence_json=json.dumps(data.get("gate_evidence") or {}),
+            cvss_score=data.get("cvss_score"),
+            owasp_category=str(data.get("owasp_category") or ""),
+        )
+        db.add(row)
+        if rule:
+            by_key[(rule, file, line)] = row
+        out.append((row, True))
+        created_any = True
+    if created_any:
+        await db.commit()
+    return out
+
+
 def _scan_code_or_422(payload: dict) -> dict:
     code = payload.get("code")
     if not isinstance(code, str) or not code.strip():
@@ -530,11 +616,15 @@ async def create_campaign(payload: CampaignIn,
 @router.get("/hunt-campaigns")
 async def list_campaigns(db: AsyncSession = Depends(get_db),
                          user=Depends(get_current_user)):
+    # FIX28-B: light columns — the list never shows report_json,
+    # but the full entity hauled it (Text) for every campaign.
     rows = (await db.execute(
-        select(HuntCampaign)
+        select(HuntCampaign.id, HuntCampaign.name,
+               HuntCampaign.scope_json, HuntCampaign.status,
+               HuntCampaign.current_stage, HuntCampaign.run_id)
         .where(HuntCampaign.user_id == user.id)
         .order_by(HuntCampaign.created_at.desc())
-    )).scalars().all()
+    )).all()
     return {"campaigns": [
         {"id": row.id, "name": row.name, "scope": _scope_of(row),
          "status": row.status, "current_stage": row.current_stage,
@@ -648,25 +738,35 @@ async def _advance_claimed(db, campaign, payload, user):  # noqa: PLR0912, PLR09
                 detail=f"at most {_MAX_ENDPOINTS_PER_ADVANCE} endpoints "
                        "per advance; split the sync")
         scope = _scope_of(campaign)
-        added = 0
-        for endpoint in endpoints:
-            if not isinstance(endpoint, dict):
-                raise HTTPException(
-                    status_code=422,
-                    detail="each endpoint must be an object")
-            kind = str(endpoint.get("kind") or "")[:64]
-            identifier = str(endpoint.get("identifier") or "")[:500]
-            if not scope_allows_endpoint(scope, kind, identifier):
-                raise HTTPException(
-                    status_code=422,
-                    detail=f"endpoint {identifier!r} is outside the "
-                           "campaign scope and was not added")
-            _, created = await _upsert_brain(
-                db, campaign, kind, identifier,
-                str(endpoint.get("detail") or "")[:2000])
-            added += int(created)
+        # FIX15-SPEED: validate in order, then one batched upsert.
+        # On a refusal the endpoints already validated are still
+        # saved first — exactly the partial-save the per-endpoint
+        # commits produced before.
+        items: list[tuple[str, str, str]] = []
+        try:
+            for endpoint in endpoints:
+                if not isinstance(endpoint, dict):
+                    raise HTTPException(  # noqa: TRY301 — refusal re-raised after partial save
+                        status_code=422,
+                        detail="each endpoint must be an object")
+                kind = str(endpoint.get("kind") or "")[:64]
+                identifier = str(endpoint.get("identifier") or "")[:500]
+                if not scope_allows_endpoint(scope, kind, identifier):
+                    raise HTTPException(  # noqa: TRY301 — as above
+                        status_code=422,
+                        detail=f"endpoint {identifier!r} is outside the "
+                               "campaign scope and was not added")
+                items.append((kind, identifier,
+                              str(endpoint.get("detail") or "")[:2000]))
+        except HTTPException:
+            await _upsert_brain_many(db, campaign, items)
+            raise
+        added = await _upsert_brain_many(db, campaign, items)
+        brain_count = await db.scalar(
+            select(func.count()).select_from(HuntBrainEndpoint).where(
+                HuntBrainEndpoint.campaign_id == campaign.id))
         detail = (f"{target}: brain holds "
-                  f"{len((await db.execute(select(HuntBrainEndpoint).where(HuntBrainEndpoint.campaign_id == campaign.id))).scalars().all())} "
+                  f"{brain_count or 0} "
                   f"endpoint(s); {added} added this stage.")
         await _record_stage(db, campaign, target, detail)
         return await _campaign_detail(db, campaign)
@@ -679,18 +779,20 @@ async def _advance_claimed(db, campaign, payload, user):  # noqa: PLR0912, PLR09
 
     if target in ("surface", "hunt"):
         scanned = _scan_code_or_422(data)
-        result = scan_code(scanned["code"], language=scanned["language"],
-                           filename=scanned["filename"])
-        added = 0
-        for finding in result["findings"]:
-            _, created = await _upsert_finding(db, campaign, {
-                "title": f"{finding['rule']} in {finding['file']}",
-                "rule": finding["rule"], "file": finding["file"],
-                "line": finding["line"], "severity": finding["severity"],
-                "evidence": finding["evidence"],
-                "recommendation": finding["recommendation"],
-            })
-            added += int(created)
+        # FIX15-SPEED: the scanner is pure CPU over up to 200k
+        # chars (~306 ms measured) — never on the event loop; the
+        # findings land in one batched upsert, not a commit each.
+        result = await asyncio.to_thread(
+            scan_code, scanned["code"], language=scanned["language"],
+            filename=scanned["filename"])
+        added = sum(int(created) for _row, created in
+                    await _upsert_findings_many(db, campaign, [{
+                        "title": f"{f['rule']} in {f['file']}",
+                        "rule": f["rule"], "file": f["file"],
+                        "line": f["line"], "severity": f["severity"],
+                        "evidence": f["evidence"],
+                        "recommendation": f["recommendation"],
+                    } for f in result["findings"]]))
         await _record_stage(
             db, campaign, target,
             f"{target}: static scan found {len(result['findings'])} "
@@ -699,11 +801,14 @@ async def _advance_claimed(db, campaign, payload, user):  # noqa: PLR0912, PLR09
 
     if target == "validate":
         scanned = _scan_code_or_422(data)
-        review = run_poc_review(scanned["code"],
-                                language=scanned["language"],
-                                filename=scanned["filename"])
-        for finding in review["validated"] + review["unvalidated"]:
-            row, created = await _upsert_finding(db, campaign, {
+        # FIX15-SPEED: PoC review off-loop (pure CPU, ~200 ms at
+        # the 200k cap); findings batched, re-band updates in one
+        # commit instead of one per finding.
+        review = await asyncio.to_thread(
+            run_poc_review, scanned["code"],
+            language=scanned["language"], filename=scanned["filename"])
+        findings = review["validated"] + review["unvalidated"]
+        upserted = await _upsert_findings_many(db, campaign, [{
                 "title": f"{finding['rule']} in {finding['file']}",
                 "rule": finding["rule"], "file": finding["file"],
                 "line": finding["line"],
@@ -718,14 +823,18 @@ async def _advance_claimed(db, campaign, payload, user):  # noqa: PLR0912, PLR09
                 "validation_status": finding["status"],
                 "cvss_score": (finding.get("cvss") or {}).get("score"),
                 "owasp_category": (finding.get("owasp") or {}).get("id", ""),
-            })
+            } for finding in findings])
+        dirty = False
+        for finding, (row, created) in zip(findings, upserted, strict=True):
             if not created:
                 row.validation_status = finding["status"]
                 row.severity = (finding.get("cvss") or {}).get(
                     "severity") or row.severity
                 row.cvss_score = (finding.get("cvss") or {}).get("score")
                 row.owasp_category = (finding.get("owasp") or {}).get("id", "")
-                await db.commit()
+                dirty = True
+        if dirty:
+            await db.commit()
         await _record_stage(
             db, campaign, target,
             f"validate: PoC review validated "

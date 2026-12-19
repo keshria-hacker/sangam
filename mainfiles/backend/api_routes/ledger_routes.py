@@ -40,6 +40,7 @@ from backend.ledgers import (
     egress_out,
     evaluate_proposal,
     gate_threshold,
+    gate_thresholds,
     memory_write_gate,
     mine_proposals,
     preflight_egress,
@@ -49,8 +50,8 @@ from backend.ledgers import (
 from backend.models import AgentRun, Chat, Message
 from fastapi import Depends, HTTPException
 from fastapi.responses import PlainTextResponse, Response
-from pydantic import BaseModel
-from sqlalchemy import desc, select, update
+from pydantic import BaseModel, Field
+from sqlalchemy import case, desc, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .common import router
@@ -189,13 +190,18 @@ async def egress_summary(db: AsyncSession = Depends(get_db),
         "events": int(count), "bytes_approx": int(total or 0)}
         for label, locality, count, total in grouped]
     categories: dict[str, int] = {}
-    for (categories_json,) in (await db.execute(
-            select(EgressEvent.categories_json)
-            .where(EgressEvent.user_id == user.id))).all():
+    # FIX13-PERF: group identical category blobs in SQL and parse
+    # each distinct blob once, multiplied by its row count — the
+    # old scan loaded + JSON-parsed one row per egress event ever
+    # (the fastest-growing table) to produce a handful of counts.
+    for categories_json, rows in (await db.execute(
+            select(EgressEvent.categories_json, func.count())
+            .where(EgressEvent.user_id == user.id)
+            .group_by(EgressEvent.categories_json))).all():
         for name, cat in _loads(categories_json, {}).items():
             if isinstance(cat, dict):
                 categories[name] = categories.get(name, 0) \
-                    + int(cat.get("count") or 0)
+                    + int(cat.get("count") or 0) * int(rows)
     return {
         "events": sum(e["events"] for e in by_destination),
         "leaving_machine_events": sum(
@@ -256,8 +262,7 @@ async def abstention_calibration(db: AsyncSession = Depends(get_db),
         AbstentionDecision.gate, AbstentionDecision.confidence,
         AbstentionDecision.acted, AbstentionDecision.outcome).where(
         AbstentionDecision.user_id == user.id))).all()
-    thresholds = {gate: await gate_threshold(db, user.id, gate)
-                  for gate in GATES}
+    thresholds = await gate_thresholds(db, user.id, GATES)
     return {**calibration_report([
         {"gate": gate, "confidence": confidence, "acted": acted,
          "outcome": outcome}
@@ -357,23 +362,62 @@ async def _transition_proposal(db, row, from_statuses, to_status,
 @router.get("/ledgers/improvement/proposals")
 async def list_proposals(limit: int = 100, db: AsyncSession = Depends(get_db),
                          user=Depends(get_current_user)):
-    rows = (await db.scalars(select(ImprovementProposal).where(
-        ImprovementProposal.user_id == user.id)
+    # FIX38-D: light list — no screen lists proposals, but every
+    # row hauled, parsed and shipped eval_cases whole (100
+    # proposals in the bench: 5.4 MB). eval_cases is omitted,
+    # not emptied, with its count from SQL (corrupt/non-array
+    # degrades to 0, as proposal_out's parse did); change and
+    # eval_result stay, and create/mine/approve/apply responses
+    # still return the whole record.
+    cases = ImprovementProposal.eval_cases_json
+    case_count = case(
+        (func.json_valid(cases) == 1,
+         case((func.json_type(cases) == "array",
+               func.json_array_length(cases)), else_=0)),
+        else_=0)
+    rows = (await db.execute(
+        select(ImprovementProposal.id, ImprovementProposal.title,
+               ImprovementProposal.source,
+               ImprovementProposal.change_json,
+               case_count.label("eval_case_count"),
+               ImprovementProposal.eval_result_json,
+               ImprovementProposal.status,
+               ImprovementProposal.created_at,
+               ImprovementProposal.updated_at)
+        .where(ImprovementProposal.user_id == user.id)
         .order_by(desc(ImprovementProposal.created_at))
         .limit(max(1, min(limit, 500))))).all()
-    return {"proposals": [proposal_out(r) for r in rows]}
+    return {"proposals": [{
+        "id": r.id, "title": r.title, "source": r.source,
+        "change": _loads(r.change_json, {}),
+        "eval_case_count": int(r.eval_case_count or 0),
+        "eval_result": _loads(r.eval_result_json, {}),
+        "status": r.status,
+        "created_at": r.created_at.isoformat() if r.created_at else None,
+        "updated_at": r.updated_at.isoformat() if r.updated_at else None,
+    } for r in rows]}
 
 
 @router.post("/ledgers/improvement/mine", status_code=201)
 async def mine(db: AsyncSession = Depends(get_db),
                user=Depends(get_current_user)):
-    decisions = [decision_out(r) for r in (await db.scalars(
-        select(AbstentionDecision).where(
-            AbstentionDecision.user_id == user.id))).all()]
-    current = {}
-    for gate, key in (("rag", "rag_threshold"),
-                      ("memory_write", "memory_write_threshold")):
-        current[key] = await gate_threshold(db, user.id, gate)
+    # FIX29-B: mining reads the same four fields calibration does
+    # (gate/confidence/acted/outcome) — decision_out over full
+    # entities hauled + JSON-parsed every detail_json and reason
+    # ever recorded (3,000 decisions: ~277 ms here). Light columns,
+    # proposals identical.
+    decisions = [
+        {"gate": gate, "confidence": confidence, "acted": acted,
+         "outcome": outcome}
+        for gate, confidence, acted, outcome in (await db.execute(
+            select(AbstentionDecision.gate,
+                   AbstentionDecision.confidence,
+                   AbstentionDecision.acted,
+                   AbstentionDecision.outcome).where(
+                AbstentionDecision.user_id == user.id))).all()]
+    _thresholds = await gate_thresholds(db, user.id, ("rag", "memory_write"))
+    current = {"rag_threshold": _thresholds["rag"],
+               "memory_write_threshold": _thresholds["memory_write"]}
     created = []
     for proposal in mine_proposals(decisions, current):
         row = ImprovementProposal(
@@ -393,17 +437,25 @@ async def mine(db: AsyncSession = Depends(get_db),
 
 
 class ProposalIn(BaseModel):
-    title: str
-    key: str
+    title: str = Field(max_length=200)
+    key: str = Field(max_length=64)
     to: float | None = None
-    to_text: str | None = None  # P8-GAP-2 prompt/skill text proposals
-    eval_cases: list[dict] = []
+    # P8-GAP-2 prompt/skill text proposals (stored capped at
+    # MAX_PROPOSAL_TEXT; FIX38-D bounds the wire shape too).
+    to_text: str | None = Field(default=None, max_length=10_000)
+    eval_cases: list[dict] = Field(default_factory=list,
+                                   max_length=200)
 
 
 @router.post("/ledgers/improvement/proposals", status_code=201)
 async def create_proposal(payload: ProposalIn,
                           db: AsyncSession = Depends(get_db),
                           user=Depends(get_current_user)):
+    # FIX38-D: eval_cases was unbounded in count and size; the
+    # list no longer ships it, but it is stored and re-scored.
+    if len(json.dumps(payload.eval_cases)) > 100_000:
+        raise HTTPException(status_code=422,
+                            detail="eval_cases is too large")
     if payload.key in IMPROVABLE_TEXT_KEYS:
         text = (payload.to_text or "").strip()[:MAX_PROPOSAL_TEXT]
         if not text:

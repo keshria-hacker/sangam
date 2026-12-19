@@ -29,17 +29,39 @@ from ..auth import get_current_user
 from ..database import get_db
 from ..goal_models import (
     GOAL_STATUSES,
+    TASK_PRIORITIES,
     TASK_STATUSES,
     WORK_REF_TYPES,
     Goal,
     Task,
+    TASK_LIST_COLUMNS,
     goal_out,
     goal_tree,
     set_goal_status,
     set_task_status,
+    task_list_out,
     task_out,
 )
 from .common import router
+
+
+def _clean_title(value: str, label: str) -> str:
+    # FIX16: min_length=1 let a whitespace-only title save as a
+    # blank goal/task row (project/chat titles already refuse).
+    title = value.strip()
+    if not title:
+        raise HTTPException(status_code=422,
+                            detail=f"Enter a {label} title.")
+    return title
+
+
+def _clean_priority(value: str | None) -> str:
+    priority = (value or "medium").strip().lower()
+    if priority not in TASK_PRIORITIES:
+        raise HTTPException(
+            status_code=422,
+            detail="Task priority must be low, medium or high.")
+    return priority
 
 __all__ = [
     "create_goal", "list_goals", "get_goal", "update_goal",
@@ -73,16 +95,23 @@ async def _get_task(db: AsyncSession, user_id: str, task_id: str) -> Task:
     return row
 
 
+# FIX21-BACKEND: description was unbounded — a 2 MB goal
+# description saved whole and rode every goals-list response
+# (200 rows). Generous cap, plain refusal, nothing half-saved.
+MAX_DESCRIPTION = 10_000
+
+
 class GoalIn(BaseModel):
     title: str = Field(min_length=1, max_length=200)
-    description: str = ""
+    description: str = Field(default="", max_length=MAX_DESCRIPTION)
     parent_id: str | None = None
 
 
 class GoalUpdateIn(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=200)
-    description: str | None = None
-    status: str | None = None
+    description: str | None = Field(default=None,
+                                    max_length=MAX_DESCRIPTION)
+    status: str | None = Field(default=None, max_length=32)
 
 
 @router.post("/goals", status_code=201)
@@ -92,7 +121,8 @@ async def create_goal(
 ):
     if payload.parent_id is not None:
         await _get_goal(db, user.id, payload.parent_id)
-    row = Goal(id=_new_goal_id(), user_id=user.id, title=payload.title,
+    row = Goal(id=_new_goal_id(), user_id=user.id,
+               title=_clean_title(payload.title, "goal"),
                description=payload.description or "",
                parent_id=payload.parent_id)
     db.add(row)
@@ -101,12 +131,15 @@ async def create_goal(
     return goal_out(row)
 
 
-def _page(limit: int, offset: int) -> int:
-    """P19-EVERYDAY paging guard shared by goals/tasks lists."""
+def _page(limit: int, offset: int) -> tuple[int, int]:
+    """P19-EVERYDAY paging guard shared by goals/tasks lists.
+
+    FIX30-BACKEND: also clamps a huge offset (SQLite INTEGER
+    overflow 500'd the list; PaginationParams clamps at 100M)."""
     if offset < 0:
         raise HTTPException(status_code=422,
                             detail="offset must not be negative")
-    return max(1, min(limit, 200))
+    return max(1, min(limit, 200)), min(offset, 100_000_000)
 
 
 @router.get("/goals")
@@ -120,14 +153,14 @@ async def list_goals(
     # P19-EVERYDAY: limit/offset paging with an exact total (the list
     # was unbounded), and task counts come from one grouped query for
     # the page instead of one query per goal (weak-laptop friendly).
-    limit = _page(limit, offset)
+    limit, offset = _page(limit, offset)
     stmt = select(Goal).where(Goal.user_id == user.id)
     if needle := q.strip():
         stmt = stmt.where(or_(
             Goal.title.icontains(needle, autoescape=True),
             Goal.description.icontains(needle, autoescape=True)))
     total = await db.scalar(
-        select(func.count()).select_from(stmt.subquery())) or 0
+        stmt.with_only_columns(func.count())) or 0
     goals = (await db.execute(
         stmt.order_by(desc(Goal.created_at), desc(Goal.id))
         .limit(limit).offset(offset)
@@ -170,7 +203,7 @@ async def update_goal(
 ):
     row = await _get_goal(db, user.id, goal_id)
     if payload.title is not None:
-        row.title = payload.title
+        row.title = _clean_title(payload.title, "goal")
     if payload.description is not None:
         row.description = payload.description
     if payload.status is not None:
@@ -184,22 +217,23 @@ async def update_goal(
 
 class TaskIn(BaseModel):
     title: str = Field(min_length=1, max_length=200)
-    description: str = ""
+    description: str = Field(default="", max_length=MAX_DESCRIPTION)
     parent_id: str | None = None
-    priority: str = "medium"
-    assignee_team: str | None = None
-    work_ref_type: str | None = None
-    work_ref_id: str | None = None
+    priority: str = Field(default="medium", max_length=32)
+    assignee_team: str | None = Field(default=None, max_length=120)
+    work_ref_type: str | None = Field(default=None, max_length=64)
+    work_ref_id: str | None = Field(default=None, max_length=200)
 
 
 class TaskUpdateIn(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=200)
-    description: str | None = None
-    status: str | None = None
-    priority: str | None = None
-    assignee_team: str | None = None
-    work_ref_type: str | None = None
-    work_ref_id: str | None = None
+    description: str | None = Field(default=None,
+                                    max_length=MAX_DESCRIPTION)
+    status: str | None = Field(default=None, max_length=32)
+    priority: str | None = Field(default=None, max_length=32)
+    assignee_team: str | None = Field(default=None, max_length=120)
+    work_ref_type: str | None = Field(default=None, max_length=64)
+    work_ref_id: str | None = Field(default=None, max_length=200)
 
 
 def _check_work_ref(payload_work_ref_type: str | None) -> None:
@@ -220,8 +254,10 @@ async def create_task(
         if parent.goal_id != goal.id:
             raise HTTPException(status_code=422, detail="Subtask parent belongs to another goal")
     row = Task(id=_new_task_id(), user_id=user.id, goal_id=goal.id,
-               parent_id=payload.parent_id, title=payload.title,
-               description=payload.description or "", priority=payload.priority,
+               parent_id=payload.parent_id,
+               title=_clean_title(payload.title, "task"),
+               description=payload.description or "",
+               priority=_clean_priority(payload.priority),
                assignee_team=payload.assignee_team,
                work_ref_type=payload.work_ref_type, work_ref_id=payload.work_ref_id)
     db.add(row)
@@ -237,17 +273,19 @@ async def list_goal_tasks(
     user=Depends(get_current_user),
 ):
     # P19-EVERYDAY: paged with an exact total, like every other list.
-    limit = _page(limit, offset)
+    limit, offset = _page(limit, offset)
     goal = await _get_goal(db, user.id, goal_id)
-    stmt = select(Task).where(Task.user_id == user.id,
-                              Task.goal_id == goal.id)
+    # FIX39-D: light columns (see goal_models.task_list_out).
+    stmt = select(*TASK_LIST_COLUMNS).where(
+        Task.user_id == user.id, Task.goal_id == goal.id)
     total = await db.scalar(
-        select(func.count()).select_from(stmt.subquery())) or 0
+        stmt.with_only_columns(func.count())) or 0
     rows = (await db.execute(
         stmt.order_by(Task.created_at, Task.id)
         .limit(limit).offset(offset)
-    )).scalars().all()
-    return {"goal_id": goal.id, "tasks": [task_out(r) for r in rows],
+    )).all()
+    return {"goal_id": goal.id,
+            "tasks": [task_list_out(r) for r in rows],
             "total": total, "has_more": offset + len(rows) < total,
             "limit": limit, "offset": offset}
 
@@ -267,11 +305,13 @@ async def list_tasks(
     # filter (the view filtered client-side over the whole list), and
     # limit/offset paging with an exact total. ``status`` composes
     # with ``open_only``: done + open-only is honestly empty.
-    limit = _page(limit, offset)
+    limit, offset = _page(limit, offset)
     if status is not None and status not in TASK_STATUSES:
         raise HTTPException(status_code=422,
                             detail=f"Unknown task status: {status}")
-    stmt = select(Task).where(Task.user_id == user.id)
+    # FIX39-D: light columns (see goal_models.task_list_out);
+    # the q search below still matches description in SQL.
+    stmt = select(*TASK_LIST_COLUMNS).where(Task.user_id == user.id)
     if open_only:
         stmt = stmt.where(Task.status.notin_(("done", "cancelled")))
     if status is not None:
@@ -285,11 +325,11 @@ async def list_tasks(
             Task.title.icontains(needle, autoescape=True),
             Task.description.icontains(needle, autoescape=True)))
     total = await db.scalar(
-        select(func.count()).select_from(stmt.subquery())) or 0
+        stmt.with_only_columns(func.count())) or 0
     rows = (await db.execute(
         stmt.order_by(desc(Task.created_at), desc(Task.id))
-        .limit(limit).offset(offset))).scalars().all()
-    return {"tasks": [task_out(r) for r in rows], "total": total,
+        .limit(limit).offset(offset))).all()
+    return {"tasks": [task_list_out(r) for r in rows], "total": total,
             "has_more": offset + len(rows) < total,
             "limit": limit, "offset": offset}
 
@@ -310,7 +350,7 @@ async def update_task(
     row = await _get_task(db, user.id, task_id)
     _check_work_ref(payload.work_ref_type)
     if payload.title is not None:
-        row.title = payload.title
+        row.title = _clean_title(payload.title, "task")
     if payload.description is not None:
         row.description = payload.description
     if payload.status is not None:
@@ -318,7 +358,7 @@ async def update_task(
             raise HTTPException(status_code=422, detail=f"Unknown task status: {payload.status}")
         set_task_status(row, payload.status)
     if payload.priority is not None:
-        row.priority = payload.priority
+        row.priority = _clean_priority(payload.priority)
     if payload.assignee_team is not None:
         row.assignee_team = payload.assignee_team
     if payload.work_ref_type is not None:
@@ -346,6 +386,17 @@ async def delete_goal(
     )).scalars().all()
     for task in tasks:
         task.goal_id = None
+    # FIX16: subgoals kept parent_id pointing at the deleted goal,
+    # so the FK refused the delete with a misleading generic 409
+    # ("already exists… nothing new was saved") and the goal could
+    # never be removed. Detach subgoals like tasks; undo relinks
+    # exactly the ones detached here and still unlinked.
+    subgoals = (await db.execute(
+        select(Goal).where(Goal.user_id == user.id,
+                           Goal.parent_id == goal_id)
+    )).scalars().all()
+    for subgoal in subgoals:
+        subgoal.parent_id = None
     # P49-UNDO: snapshot + the exact tasks this delete unlinked,
     # so undo brings the goal back and relinks them (only ones
     # still unlinked).
@@ -355,11 +406,13 @@ async def delete_goal(
         label=f"Deleted goal '{row.title}'",
         inverse_kind="goal_restore",
         payload={"goal": goal_snapshot(row),
-                 "relink_task_ids": [t.id for t in tasks]},
+                 "relink_task_ids": [t.id for t in tasks],
+                 "relink_subgoal_ids": [s.id for s in subgoals]},
         actor="user")
     await db.delete(row)
     await db.commit()
-    out = {"ok": True, "detached_tasks": len(tasks)}
+    out = {"ok": True, "detached_tasks": len(tasks),
+           "detached_subgoals": len(subgoals)}
     if entry is not None:
         out["undo_journal_id"] = entry.id
     return out
@@ -371,16 +424,28 @@ async def delete_task(
     user=Depends(get_current_user),
 ):
     row = await _get_task(db, user.id, task_id)
+    # FIX16: subtasks kept parent_id pointing at the deleted task,
+    # so the FK refused the delete with a misleading generic 409
+    # and a parent task could never be removed. Detach subtasks
+    # (they survive as top-level tasks); undo relinks exactly the
+    # ones detached here and still unlinked.
+    subtasks = (await db.execute(
+        select(Task).where(Task.user_id == user.id,
+                           Task.parent_id == task_id)
+    )).scalars().all()
+    for subtask in subtasks:
+        subtask.parent_id = None
     from ..undo_journal import journal_add, task_snapshot
     entry = await journal_add(
         db, user.id, action="delete_task", surface="home",
         label=f"Deleted task '{row.title}'",
         inverse_kind="task_restore",
-        payload={"mode": "recreate", "task": task_snapshot(row)},
+        payload={"mode": "recreate", "task": task_snapshot(row),
+                 "relink_subtask_ids": [s.id for s in subtasks]},
         actor="user")
     await db.delete(row)
     await db.commit()
-    out = {"ok": True}
+    out = {"ok": True, "detached_subtasks": len(subtasks)}
     if entry is not None:
         out["undo_journal_id"] = entry.id
     return out

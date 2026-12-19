@@ -4,6 +4,7 @@ and per-message feedback endpoints.
 """
 from collections.abc import Iterable
 from datetime import UTC, date, datetime, time, timedelta
+import asyncio
 import json
 from hashlib import sha256
 import re
@@ -49,7 +50,14 @@ from backend.artifact_staging import (
     stage_reply_document, visible_reply_family,
 )
 from .chat_media import prune_generated_media
-from .common import chat_text_matches, get_user_preference, json_body, router, visible_chat_scope
+from .common import (
+    chat_text_matches,
+    content_disposition,
+    get_user_preference,
+    json_body,
+    router,
+    visible_chat_scope,
+)
 from backend.file_preview import read_file_preview  # P33-PERF: light helper, files routes are lazy
 from ..media_store import media_attachment_url, media_file_response, read_media_items
 from ..project_access import MAX_PROJECT_SNAPSHOT_BYTES, _owned_project, lock_owned_project, project_context_revision
@@ -253,6 +261,10 @@ async def create_chat(request: Request, db: AsyncSession = Depends(get_db), curr
         title = body.get("title", "New chat")
         if not isinstance(title, str):
             raise PreEffectRefusal(422,"Title must be text.")
+        # FIX21-BACKEND: a whitespace-only title saved a blank row
+        # in the sidebar (rename already refuses blank). Creation
+        # keeps the never-lose-work rule: fall back to the default.
+        title = title.strip() or "New chat"
         model_id = body.get("model")
         project_id = body.get("project_id")
         project = None
@@ -598,6 +610,25 @@ async def _existing_import_fingerprints(db: AsyncSession, user_id: str, fingerpr
     return set(rows)
 
 
+def _sangam_transcript_fingerprint(transcript) -> str:
+    """Content identity for a Sangam transcript (FIX11-E2E).
+
+    Foreign imports already dedupe by fingerprint; a Sangam export
+    re-imported twice duplicated the conversation in history. Same
+    recipe as foreign_chat_import (title + ordered role/content), so
+    an edited transcript is a different fingerprint and imports as a
+    new chat, while the same file never duplicates.
+    """
+    digest = sha256()
+    digest.update((transcript.conversation.title or "").strip().encode("utf-8"))
+    for message in transcript.messages:
+        digest.update(b"\0")
+        digest.update(message.role.encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(message.content.encode("utf-8"))
+    return digest.hexdigest()
+
+
 @router.post("/chats/import/preview")
 async def preview_chat_import(
     request: Request, db: AsyncSession = Depends(get_db), current_user=Depends(get_current_user),
@@ -605,10 +636,14 @@ async def preview_chat_import(
     """Count what an import file holds, without writing anything (P7-1)."""
     kind, parsed = _parse_import_file(await _read_import_body(request))
     if kind == "sangam":
+        fingerprint = _sangam_transcript_fingerprint(parsed)
+        existing = await _existing_import_fingerprints(
+            db, current_user.id, [fingerprint])
         return {
             "format": "sangam", "label": "Sangam conversation",
             "conversation_count": 1, "message_count": len(parsed.messages),
-            "duplicate_count": 0, "skipped_empty": 0,
+            "duplicate_count": 1 if fingerprint in existing else 0,
+            "skipped_empty": 0,
             "titles": [parsed.conversation.title or "Imported conversation"],
         }
     fingerprints = [c.fingerprint for c in parsed.conversations]
@@ -757,6 +792,22 @@ async def _import_foreign(db, request, current_user, parsed) -> dict:
     }
 
 
+async def _sangam_import_identity(db, user_id, transcript, legacy):
+    """(fingerprint, duplicate-response-or-None) for a Sangam import."""
+    fingerprint = _sangam_transcript_fingerprint(transcript)
+    if legacy:
+        return fingerprint, None
+    existing = await db.scalar(select(Chat).where(
+        Chat.owner_id == user_id,
+        Chat.import_fingerprint == fingerprint))
+    if existing is None:
+        return fingerprint, None
+    return fingerprint, {"id": existing.id, "title": existing.title,
+                         "model": existing.model,
+                         "message_count": len(transcript.messages),
+                         "deduplicated": True, "duplicate_count": 1}
+
+
 @router.post("/chats/import", status_code=201)
 async def import_chat_transcript(
     request: Request, db: AsyncSession = Depends(get_db), current_user=Depends(get_current_user),
@@ -824,9 +875,16 @@ async def import_chat_transcript(
         # and is never treated as cross-install identity). An old export
         # with no provenance imports importer-owned, exactly as before.
         legacy = provenance_is_legacy(source.provenance)
+        # FIX11-E2E: re-importing the same Sangam export must not
+        # duplicate history (foreign imports already dedupe).
+        fingerprint, duplicate = await _sangam_import_identity(
+            db, current_user.id, transcript, legacy)
+        if duplicate is not None:
+            return duplicate
         chat = Chat(title=source.title.strip() or "Imported conversation",
                     owner_id=None if legacy else current_user.id,
                     model=source.model, created_at=created_at, updated_at=now,
+                    import_source="sangam", import_fingerprint=fingerprint,
                     use_saved_memory=await new_chat_uses_saved_memory(db, current_user.id, request))
         db.add(chat)
         await db.flush()
@@ -974,7 +1032,11 @@ async def export_chat(
                  if msg.role in ("user", "assistant")]
         created_iso = chat.created_at.isoformat() if chat.created_at else ""
         if format == "pdf":
-            return Response(render_chat_pdf(chat.title, chat.model, created_iso, pairs),
+            # FIX15-SPEED: PDF layout of a long chat is pure CPU
+            # (~164 ms for 200 pairs measured) — off the loop.
+            pdf = await asyncio.to_thread(
+                render_chat_pdf, chat.title, chat.model, created_iso, pairs)
+            return Response(pdf,
                             media_type="application/pdf", headers=headers)
         return PlainTextResponse(
             render_chat_text(chat.title, chat.model, created_iso, pairs),
@@ -1471,10 +1533,19 @@ async def get_chat_attachment(
         recorded = await get_generated_media_owner(db, attachment_id)
         if recorded is not None and recorded != current_user.id:
             raise HTTPException(status_code=404, detail="Attachment not found in this message")
-        return Response(source.generated_content, media_type=source.generated_mime, headers={
+        # FIX17-BACKEND: filename/mime are sanitised at generation
+        # today, but a legacy/corrupt row must still serve: the
+        # raw interpolation raised UnicodeEncodeError on a Hindi
+        # name (misleading 422) and let CR/LF corrupt the header.
+        mime = source.generated_mime or ""
+        if not re.fullmatch(r"[A-Za-z0-9!#$&^_.+-]+/[A-Za-z0-9!#$&^_.+-]+",
+                            mime):
+            mime = "application/octet-stream"
+        return Response(source.generated_content, media_type=mime, headers={
             "Cache-Control": "no-store",
             "X-Content-Type-Options": "nosniff",
-            "Content-Disposition": f'inline; filename="{source.generated_filename}"',
+            "Content-Disposition": content_disposition(
+                source.generated_filename, "inline"),
         })
     if attachment_id in (source.file_ids or "").split(",") and re.fullmatch(r"[a-f0-9]{12}", attachment_id):
         preview = await read_file_preview(attachment_id, db, current_user.id)
@@ -1778,6 +1849,20 @@ async def delete_chat(chat_id: str, db: AsyncSession = Depends(get_db), current_
     media_ids = (await db.scalars(select(ChatMediaReference.media_id)
         .join(Message, Message.id == ChatMediaReference.message_id)
         .where(Message.chat_id == chat_id).distinct())).all()
+    # FIX23-E2E: journal the delete (chat + messages) like every
+    # other delete — before this, undo after deleting a chat
+    # found nothing (or undid an older action) and the
+    # conversation stayed gone. Over-cap chats are honestly not
+    # journaled (journal_add returns None); the confirm wording
+    # says so.
+    from ..undo_journal import chat_snapshot, journal_add
+    await journal_add(
+        db, current_user.id, action="delete_chat",
+        surface="chat", label=f"Deleted chat '{title}'",
+        inverse_kind="chat_restore",
+        payload={"mode": "recreate", "chat_id": chat.id,
+                 "chat": chat_snapshot(chat)},
+        actor="user")
     await db.delete(chat)
     await db.flush()
     # NotebookSource kind="chat" detach (SG-0094/SG-0147): a chat
@@ -1910,13 +1995,22 @@ def _append_evidence_json(value):
     import json as _json
 
     try:
-        return _json.dumps([item for item in value if isinstance(item, dict)][:100])
-    except (TypeError, ValueError):
+        encoded = _json.dumps(
+            [item for item in value if isinstance(item, dict)][:100])
+    except (TypeError, ValueError, RecursionError):
         return None
+    # FIX20-BACKEND: 100 items could still be megabytes of nested
+    # evidence stored on one message row (and re-read on every
+    # chat open). Oversized evidence degrades to NULL like a
+    # non-list value; the message text itself always saves.
+    return encoded if len(encoded) <= 500_000 else None
 
 
 class AppendMessagesIn(BaseModel):
-    messages: list[dict]  # [{role, content, tool_calls?, citations?, artifacts?}]
+    # FIX20-BACKEND: same bounds as the stream surface (200
+    # messages); per-message shape is validated in the handler
+    # with plain words instead of a 500 or a silent drop.
+    messages: list[dict] = Field(min_length=1, max_length=200)
     expected_history_revision: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
 
 
@@ -1928,6 +2022,31 @@ async def append_messages(chat_id: str, payload: AppendMessagesIn,
     chat = await db.scalar(select(Chat).where(*_chat_scope(chat_id, current_user.id)))
     if not chat:
         raise HTTPException(status_code=404, detail="Chat not found")
+    # FIX20-BACKEND: validate every message BEFORE advancing
+    # history. A non-text content used to 500 mid-append; an
+    # unknown role or blank content was silently dropped while
+    # the answer still said ok, so Agent mode believed a turn
+    # was saved that never landed. Nothing is saved on a 422.
+    cleaned = []
+    for m in payload.messages:
+        role = m.get("role", "user")
+        content = m.get("content")
+        if role not in ("user", "assistant"):
+            raise HTTPException(
+                status_code=422,
+                detail="Each saved message must be from the user "
+                       "or the assistant. Nothing was saved.")
+        if not isinstance(content, str) or not content.strip():
+            raise HTTPException(
+                status_code=422,
+                detail="Each saved message needs text. "
+                       "Nothing was saved.")
+        if len(content) > 100_000:
+            raise HTTPException(
+                status_code=422,
+                detail="A saved message is at most 100,000 "
+                       "characters. Nothing was saved.")
+        cleaned.append((role, content.strip(), m))
     previous_revision = await read_chat_history_revision(db, chat_id)
     if "expected_history_revision" in payload.model_fields_set and payload.expected_history_revision != previous_revision:
         raise HTTPException(status_code=409, detail=str(ChatHistoryConflict()))
@@ -1936,11 +2055,7 @@ async def append_messages(chat_id: str, payload: AppendMessagesIn,
     except ChatHistoryConflict as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     saved = []
-    for m in payload.messages:
-        role = m.get("role", "user")
-        content = (m.get("content") or "").strip()
-        if role not in ("user", "assistant") or not content:
-            continue
+    for role, content, m in cleaned:
         msg = Message(chat_id=chat_id, role=role, content=content,
                       tool_calls_json=_append_evidence_json(m.get("tool_calls")),
                       citations_json=_append_evidence_json(m.get("citations")),

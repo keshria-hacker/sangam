@@ -853,10 +853,23 @@ class HiveMessageIn(BaseModel):
     broadcast: bool = False
 
 
+def _hive_visible_agent(hive: Any, agent_id: str, user: Any) -> Any:
+    """FIX19-BACKEND: a stamped hive agent is its owner's alone —
+    another account gets the same 404 as an unknown agent, for
+    archive and both mailboxes. Legacy (unstamped) agents stay
+    visible, the single-owner-legacy rule. An id with mailbox
+    files but no registry record is unknown, not readable."""
+    record = hive.get_agent(agent_id)
+    if record is None or not record.visible_to(user.id):
+        raise HTTPException(404, f"unknown agent: {agent_id}")
+    return record
+
+
 @router.get("/teams/hive/agents")
 async def hive_agents(user: Any = Depends(get_current_user)):
     hive = _hive()
-    return {"agents": [_dump(a) for a in hive.load_registry().values()]}
+    return {"agents": [_dump(a) for a in hive.load_registry().values()
+                       if a.visible_to(user.id)]}
 
 
 @router.post("/teams/hive/agents", status_code=201)
@@ -864,7 +877,8 @@ async def hive_create_agent(payload: HiveAgentIn, user: Any = Depends(get_curren
     hive = _hive()
     try:
         return _dump(hive.create_agent(payload.agent_id, payload.role, cwd=payload.cwd,
-                                       session=payload.session, identity=payload.identity))
+                                       session=payload.session, identity=payload.identity,
+                                       owner_id=user.id))
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
 
@@ -872,6 +886,7 @@ async def hive_create_agent(payload: HiveAgentIn, user: Any = Depends(get_curren
 @router.post("/teams/hive/agents/{agent_id}/archive")
 async def hive_archive_agent(agent_id: str, user: Any = Depends(get_current_user)):
     hive = _hive()
+    _hive_visible_agent(hive, agent_id, user)
     try:
         return _dump(hive.archive_agent(agent_id))
     except (ValueError, KeyError) as exc:
@@ -881,6 +896,13 @@ async def hive_archive_agent(agent_id: str, user: Any = Depends(get_current_user
 @router.post("/teams/hive/messages", status_code=201)
 async def hive_send_message(payload: HiveMessageIn, user: Any = Depends(get_current_user)):
     hive = _hive()
+    # FIX19-BACKEND: no writing into another account's agent
+    # outbox, and no injecting mail into its inbox. Unknown/legacy
+    # senders keep the recorded-and-bounced behaviour.
+    for agent_id in (payload.sender, payload.recipient):
+        record = hive.get_agent(agent_id)
+        if record is not None and not record.visible_to(user.id):
+            raise HTTPException(404, f"unknown agent: {agent_id}")
     try:
         return _dump(hive.send_message(payload.sender, payload.recipient, payload.subject, payload.body,
                                        reply_expected=payload.reply_expected, broadcast=payload.broadcast))
@@ -891,6 +913,7 @@ async def hive_send_message(payload: HiveMessageIn, user: Any = Depends(get_curr
 @router.get("/teams/hive/agents/{agent_id}/inbox")
 async def hive_inbox(agent_id: str, user: Any = Depends(get_current_user)):
     hive = _hive()
+    _hive_visible_agent(hive, agent_id, user)
     try:
         return {"messages": [_dump(m) for m in hive.inbox_messages(agent_id)]}
     except ValueError as exc:
@@ -900,6 +923,7 @@ async def hive_inbox(agent_id: str, user: Any = Depends(get_current_user)):
 @router.get("/teams/hive/agents/{agent_id}/outbox")
 async def hive_outbox(agent_id: str, user: Any = Depends(get_current_user)):
     hive = _hive()
+    _hive_visible_agent(hive, agent_id, user)
     try:
         return {"messages": [_dump(m) for m in hive.outbox_messages(agent_id)]}
     except ValueError as exc:
@@ -908,17 +932,17 @@ async def hive_outbox(agent_id: str, user: Any = Depends(get_current_user)):
 
 @router.post("/teams/hive/route")
 async def hive_route(user: Any = Depends(get_current_user)):
-    return _hive().route_messages()
+    return _hive().route_messages(owner_id=user.id)
 
 
 @router.post("/teams/hive/closing")
 async def hive_closing(user: Any = Depends(get_current_user)):
-    return _dump(_hive().closing_time_broadcast())
+    return _dump(_hive().closing_time_broadcast(owner_id=user.id))
 
 
 @router.get("/teams/hive/closing/acks")
 async def hive_acks(user: Any = Depends(get_current_user)):
-    return _hive().collect_acks()
+    return _hive().collect_acks(owner_id=user.id)
 
 
 class BreakerBeatIn(BaseModel):
@@ -1109,9 +1133,12 @@ async def creator_draft(payload: CreatorDraftIn, user: Any = Depends(get_current
                                   payload.cli_help)
     if not body.strip():
         raise HTTPException(422, "Give the skill a body, or paste a program's help text.")
-    path = draft_skill(_draft_dir(payload.name), payload.name, payload.description, body,
-                       category=payload.category, invocation=payload.invocation,
-                       model_invocation=payload.model_invocation, tags=payload.tags, triggers=payload.triggers)
+    path = await asyncio.to_thread(
+        draft_skill, _draft_dir(payload.name), payload.name,
+        payload.description, body, category=payload.category,
+        invocation=payload.invocation,
+        model_invocation=payload.model_invocation, tags=payload.tags,
+        triggers=payload.triggers)
     return {"name": payload.name, "dir": str(path)}
 
 
@@ -1125,7 +1152,8 @@ async def creator_evaluate(payload: CreatorEvaluateIn, user: Any = Depends(get_c
     from ..skills.creator import evaluate_skill
 
     try:
-        return evaluate_skill(_draft_dir(payload.name), payload.test_prompts)
+        return await asyncio.to_thread(
+            evaluate_skill, _draft_dir(payload.name), payload.test_prompts)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
 
@@ -1140,7 +1168,8 @@ async def creator_publish(payload: CreatorPublishIn, user: Any = Depends(get_cur
     from ..skills.creator import publish_skill
 
     try:
-        return publish_skill(_draft_dir(payload.name), payload.eval_report)
+        return await asyncio.to_thread(
+            publish_skill, _draft_dir(payload.name), payload.eval_report)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
 
@@ -1157,7 +1186,9 @@ async def import_preview(payload: ImportPreviewIn, user: Any = Depends(get_curre
     from ..skills.importer import preview_curated_import
 
     try:
-        return preview_curated_import(payload.owner, payload.repo, payload.skill, payload.ref)
+        return await asyncio.to_thread(
+            preview_curated_import, payload.owner, payload.repo,
+            payload.skill, payload.ref)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     except Exception as exc:
@@ -1173,7 +1204,7 @@ async def import_install(payload: ImportInstallIn, user: Any = Depends(get_curre
     from ..skills.importer import install_curated
 
     try:
-        return install_curated(payload.preview)
+        return await asyncio.to_thread(install_curated, payload.preview)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     except Exception as exc:
@@ -1231,6 +1262,9 @@ class _LessonPlayerEntry:
 
 _LESSON_PLAYERS: dict[str, _LessonPlayerEntry] = {}
 _TRANSIENT_PLAYER_TTL = 15 * 60
+# FIX14-SPEED: non-transient players never expire; without a cap
+# every create held its scenes for the process lifetime.
+_MAX_LESSON_PLAYERS = 256
 
 logger = logging.getLogger(__name__)
 
@@ -1286,14 +1320,19 @@ async def lesson_player_create(payload: LessonPlayerCreateIn, user: Any = Depend
     except (ValueError, KeyError, TypeError) as exc:
         raise HTTPException(422, str(exc)) from exc
     expires_at = None
+    now = monotonic()
+    # FIX14-SPEED: sweep expired transient players on every create
+    # (was only when the new player itself was transient), then cap
+    # the registry oldest-first.
+    expired = [key for key, entry in _LESSON_PLAYERS.items()
+               if entry.expires_at is not None and entry.expires_at <= now]
+    for key in expired:
+        del _LESSON_PLAYERS[key]
     if payload.transient:
-        now = monotonic()
-        expired = [key for key, entry in _LESSON_PLAYERS.items()
-                   if entry.expires_at is not None and entry.expires_at <= now]
-        for key in expired:
-            del _LESSON_PLAYERS[key]
         expires_at = now + _TRANSIENT_PLAYER_TTL
     _LESSON_PLAYERS[pid] = _LessonPlayerEntry(owner_id, player, expires_at)
+    while len(_LESSON_PLAYERS) > _MAX_LESSON_PLAYERS:
+        _LESSON_PLAYERS.pop(next(iter(_LESSON_PLAYERS)))
     return {"player_id": pid, "snapshot": player.snapshot()}
 
 

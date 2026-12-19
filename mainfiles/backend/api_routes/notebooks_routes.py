@@ -45,16 +45,17 @@ Honest limits:
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 import uuid
 from datetime import UTC, datetime
 from typing import Literal
 
-from fastapi import Depends, HTTPException, Query
+from fastapi import Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import desc, select, update
+from sqlalchemy import delete as sa_delete, desc, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
@@ -84,6 +85,7 @@ from ..note_graph import (
     extract_section,
     find_unrewritten_references,
     index_note_rows,
+    lower_title_index,
     rename_note_propagate,
     structural_expand_labelled,
 )
@@ -143,18 +145,43 @@ async def _rebuild_note_index_locked(db: AsyncSession, notebook_id: str) -> None
     Best-effort: index failure never blocks the note write itself.
     """
     try:
-        rows = (await db.execute(
-            select(NotebookNote).where(NotebookNote.notebook_id == notebook_id)
-        )).scalars().all()
-        notes_by_title = {r.title: r.id for r in rows}
+        # FIX33-D: titles for every note (light), content only
+        # for notes that can contain a link ([[wiki]] or
+        # [text](target) — the parser's two shapes), and the
+        # parse/resolve pass off the event loop with the
+        # case-insensitive title index built once. The old shape
+        # hauled every note whole and regex-parsed all of it on
+        # the loop on every note write.
+        title_rows = (await db.execute(
+            select(NotebookNote.id, NotebookNote.title).where(
+                NotebookNote.notebook_id == notebook_id)
+        )).all()
+        notes_by_title = {title: nid for nid, title in title_rows}
+        content_rows = (await db.execute(
+            select(NotebookNote.id, NotebookNote.content).where(
+                NotebookNote.notebook_id == notebook_id,
+                or_(NotebookNote.content.contains("[[", autoescape=True),
+                    NotebookNote.content.contains("](", autoescape=True)))
+        )).all()
+
+        def _link_rows() -> list[dict]:
+            lower_index = lower_title_index(notes_by_title)
+            out: list[dict] = []
+            for nid, content in content_rows:
+                out.extend(index_note_rows(
+                    {"id": nid, "notebook_id": notebook_id,
+                     "content": content or ""},
+                    notes_by_title, lower_index))
+            return out
+
+        link_rows = await asyncio.to_thread(_link_rows)
         await db.execute(
             NoteLinkIndex.__table__.delete().where(
                 NoteLinkIndex.notebook_id == notebook_id))
-        for r in rows:
-            for link_row in index_note_rows(
-                    {"id": r.id, "notebook_id": notebook_id,
-                     "content": r.content or ""}, notes_by_title):
-                db.add(NoteLinkIndex(**link_row))
+        for start in range(0, len(link_rows), 500):
+            await db.execute(
+                NoteLinkIndex.__table__.insert(),
+                link_rows[start:start + 500])
         await db.commit()
     except Exception:  # noqa: BLE001 — index is derived data, never fatal
         await db.rollback()
@@ -262,43 +289,100 @@ async def _get_note(db: AsyncSession, user_id: str, nb_id: str, note_id: str) ->
 # ------------------------------------------------------------ source texts
 
 async def _full_source_text(
-    db: AsyncSession, source: NotebookSource, q: str
+    db: AsyncSession, source: NotebookSource, q: str,
+    prefix_chars: int | None = None,
 ) -> tuple[str | None, str | None]:
     """(full text, note). Text None means 'no retrievable text' — the
-    caller lists the ref with the note instead of inventing content."""
+    caller lists the ref with the note instead of inventing content.
+
+    FIX28-B: ``prefix_chars`` returns the exact prefix of that text
+    (availability semantics unchanged) without hauling the whole
+    extracted text / chat transcript / note into Python when the
+    caller's token budget or 500-char summary fallback can only use
+    the head of it."""
     if source.kind == "file" or (source.kind == "url" and source.file_id):
         file_id = source.ref if source.kind == "file" else source.file_id
         unavailable = ("No retrievable text for this file source." if source.kind == "file"
                        else "URL source was ingested but its document is unavailable.")
-        row = await db.scalar(select(UploadedFile).where(
-            UploadedFile.id == file_id, rag_visible_to(source.user_id),
-        ))
-        if row is None:
-            return None, unavailable
+        if prefix_chars is None:
+            row = await db.scalar(select(UploadedFile).where(
+                UploadedFile.id == file_id, rag_visible_to(source.user_id),
+            ))
+            if row is None:
+                return None, unavailable
+            row_id, extracted = row.id, row.extracted_text
+        else:
+            found = (await db.execute(select(
+                UploadedFile.id,
+                func.substr(UploadedFile.extracted_text, 1, prefix_chars),
+                func.length(func.coalesce(UploadedFile.extracted_text, "")),
+            ).where(
+                UploadedFile.id == file_id, rag_visible_to(source.user_id),
+            ))).first()
+            if found is None:
+                return None, unavailable
+            row_id, extracted = found[0], (found[1] if found[2] else None)
         if q:
             try:
                 from ..rag import retrieve_relevant_chunks
-                chunks = retrieve_relevant_chunks(q, [row.id], top_k=10)
+                # FIX26-B: embedding + Chroma inline froze the loop
+                # per file source; same call in a worker thread.
+                chunks = await asyncio.to_thread(
+                    retrieve_relevant_chunks, q, [row_id], top_k=10)
                 texts = [c.get("text", "") for c in chunks if c.get("text")]
                 if texts:
-                    return "\n\n".join(texts), None
+                    joined = "\n\n".join(texts)
+                    return (joined[:prefix_chars]
+                            if prefix_chars is not None else joined), None
             except Exception:  # noqa: BLE001 — fall back to stored text
                 pass
-        if row.extracted_text:
-            return row.extracted_text, None
+        if extracted:
+            return extracted, None
         return None, unavailable
     if source.kind == "chat":
-        chat = await db.scalar(select(Chat).where(Chat.id == source.ref, visible_chat_scope(source.user_id)))
-        if chat is None:
+        chat_id = await db.scalar(select(Chat.id).where(
+            Chat.id == source.ref, visible_chat_scope(source.user_id)))
+        if chat_id is None:
             return None, "Chat not found; its messages are unavailable."
-        rows = (await db.execute(
-            select(Message).where(Message.chat_id == chat.id)
+        if prefix_chars is None:
+            rows = (await db.execute(
+                select(Message.role, Message.content)
+                .where(Message.chat_id == chat_id)
+                .order_by(Message.created_at, Message.id)
+            )).all()
+            if not rows:
+                return None, "Chat has no messages."
+            return "\n".join(f"{role}: {content}" for role, content in rows), None
+        parts: list[str] = []
+        total = 0
+        stream = await db.stream(
+            select(Message.role,
+                   func.substr(Message.content, 1, prefix_chars))
+            .where(Message.chat_id == chat_id)
             .order_by(Message.created_at, Message.id)
-        )).scalars().all()
-        if not rows:
+            .execution_options(yield_per=50))
+        try:
+            async for role, content in stream:
+                piece = f"{role}: {content}"
+                parts.append(piece)
+                total += len(piece) + 1
+                if total > prefix_chars:
+                    break
+        finally:
+            await stream.close()
+        if not parts:
             return None, "Chat has no messages."
-        return "\n".join(f"{m.role}: {m.content}" for m in rows), None
+        return "\n".join(parts)[:prefix_chars], None
     if source.kind == "note":
+        if prefix_chars is not None:
+            # FIX4-SEC owner check in the WHERE (see below).
+            found = (await db.execute(select(
+                func.substr(NotebookNote.content, 1, prefix_chars),
+            ).where(NotebookNote.id == source.ref,
+                    NotebookNote.user_id == source.user_id))).first()
+            if found is None:
+                return None, "Note not found."
+            return found[0] or "", None
         row = await db.get(NotebookNote, source.ref)
         # FIX4-SEC: owner check on dereference, like the file/chat
         # branches above — a source row pointing at another
@@ -333,15 +417,17 @@ async def _ingest_url_for_source(
     from ..rag import index_document
 
     target = normalize_url(url)
+    # FIX15-SPEED: light columns only — dedupe needs ref+file_id,
+    # not every source row whole.
     rows = (await db.execute(
-        select(NotebookSource).where(
+        select(NotebookSource.ref, NotebookSource.file_id).where(
             NotebookSource.user_id == user_id,
             NotebookSource.kind == "url",
             NotebookSource.file_id.is_not(None))
-    )).scalars().all()
-    for row in rows:
-        if normalize_url(row.ref) == target and row.file_id:
-            return row.file_id, "ingested", ""
+    )).all()
+    for ref, file_id in rows:
+        if normalize_url(ref) == target and file_id:
+            return file_id, "ingested", ""
     try:
         text, _content_type = await fetch_page_text(url)
     except Exception as exc:  # noqa: BLE001 — best-effort ingest
@@ -357,7 +443,9 @@ async def _ingest_url_for_source(
     db.add(record)
     await db.flush()
     try:
-        index_document(record.id, text, record.filename)
+        # FIX15-SPEED: embedding/indexing off the event loop.
+        await asyncio.to_thread(
+            index_document, record.id, text, record.filename)
     except Exception:  # noqa: BLE001 — stored text still retrievable
         pass
     return record.id, "ingested", ""
@@ -385,7 +473,9 @@ async def _run_default_transforms(
     )).scalars().all()
     if not defaults:
         return []
-    full_text, _note = await _full_source_text(db, source, q="")
+    # FIX28-B: only the first 12,000 chars are ever used below.
+    full_text, _note = await _full_source_text(
+        db, source, q="", prefix_chars=12000)
     if not full_text:
         return []
     from backend.llm import default_model_id  # noqa: PLC0415
@@ -461,12 +551,18 @@ async def _context_entries(
     used = 0
 
     def _fit(text: str, mode: str) -> tuple[str | None, str | None]:
-        """Truncate ``text`` to the remaining budget. Returns
-        (fitted text or None, note or None)."""
+        return _fit_known(text, len(text))
+
+    def _fit_known(text: str, total_len: int) -> tuple[str | None, str | None]:
+        """Truncate to the remaining budget. ``text`` may be a prefix
+        of a ``total_len``-char original (FIX28-B): a fitting text is
+        always fetched whole (its length is < 4x the remaining
+        budget + 4), and a truncated one only needs its head, so the
+        result is identical to fitting the whole text."""
         nonlocal used
         if budget <= 0:
             return None, "omitted: token budget exhausted"
-        est = _estimate_tokens(text)
+        est = max(1, total_len // 4)
         if used + est <= budget:
             used += est
             return text, None
@@ -487,12 +583,36 @@ async def _context_entries(
         .order_by(NotebookSource.created_at, NotebookSource.id)
     )).scalars().all()
     entries: list[dict] = []
+    wanted = set(source_ids) if source_ids is not None else None
     for source in sources:
-        if source_ids is not None and source.id not in source_ids:
+        if wanted is not None and source.id not in wanted:
             continue
         if source.context_mode == "excluded":
             continue
-        full_text, unavailable = await _full_source_text(db, source, q)
+        # FIX28-B: fetch only what the entry can use. A summary
+        # source with stored summary_text never needs its full text
+        # (the old path hauled it — and ran RAG chunk retrieval for
+        # file sources — then threw it away); the extractive
+        # fallback needs 500 chars; a full source needs at most the
+        # remaining budget's worth of chars (+4 so a fitting text is
+        # provably whole). Availability notes are unchanged.
+        full_total = 0
+        if source.context_mode == "summary" and source.summary_text:
+            full_text, unavailable = None, None
+        elif source.context_mode == "summary":
+            full_text, unavailable = await _full_source_text(
+                db, source, q, prefix_chars=500)
+        else:
+            remaining = budget - used
+            cap = remaining * 4 + 4 if remaining > 0 else 4
+            full_text, unavailable = await _full_source_text(
+                db, source, q, prefix_chars=cap)
+            if full_text is not None:
+                # len == cap means the total is at least cap, so it
+                # cannot fit the remaining budget; _fit_known
+                # truncates from the head exactly as fitting the
+                # whole text did. len < cap means it is whole.
+                full_total = len(full_text)
         if source.context_mode == "summary":
             if source.summary_text:
                 fitted, note = _fit(source.summary_text, "summary")
@@ -523,7 +643,7 @@ async def _context_entries(
                                 "origin": "direct", "note": unavailable})
         else:  # full
             if full_text is not None:
-                fitted, note = _fit(full_text, "full")
+                fitted, note = _fit_known(full_text, full_total)
                 entry = {"source_id": source.id, "kind": source.kind,
                          "ref": source.ref, "mode": "full",
                          "origin": "direct"}
@@ -536,15 +656,40 @@ async def _context_entries(
                 entries.append({"source_id": source.id, "kind": source.kind,
                                 "ref": source.ref, "mode": "full",
                                 "origin": "direct", "note": unavailable})
+    # FIX28-B: lengths first, content only for notes that can still
+    # contribute text. The old path hauled every note whole (50
+    # notes x 100 KB in the bench) although the default 8,000-token
+    # budget keeps ~32 KB total and later notes are listed omitted.
+    # The simulation mirrors _fit_known's used/budget evolution, so
+    # the needed set and every entry are identical.
     notes = (await db.execute(
-        select(NotebookNote).where(
-            NotebookNote.user_id == user_id,
-            NotebookNote.notebook_id == notebook.id)
+        select(NotebookNote.id, NotebookNote.title,
+               func.length(func.coalesce(NotebookNote.content, "")))
+        .where(NotebookNote.user_id == user_id,
+               NotebookNote.notebook_id == notebook.id)
         .order_by(NotebookNote.created_at, NotebookNote.id)
-    )).scalars().all()
-    for note in notes:
-        fitted, note_text = _fit(note.content or "", "full")
-        entry = {"note_id": note.id, "kind": "note", "ref": note.title,
+    )).all()
+    cap = (budget - used) * 4 + 4 if budget > used else 4
+    needed: list[str] = []
+    simulated = used
+    for note_id, _title, length in notes:
+        if budget <= 0 or simulated >= budget:
+            break
+        needed.append(note_id)
+        est = max(1, length // 4)
+        simulated = simulated + est if simulated + est <= budget else budget
+    contents: dict[str, str] = {}
+    for start in range(0, len(needed), 500):
+        contents.update((await db.execute(
+            select(NotebookNote.id,
+                   func.substr(NotebookNote.content, 1, cap))
+            .where(NotebookNote.id.in_(needed[start:start + 500])))).all())
+    for note_id, title, length in notes:
+        if note_id in contents:
+            fitted, note_text = _fit_known(contents[note_id] or "", length)
+        else:
+            fitted, note_text = None, "omitted: token budget exhausted"
+        entry = {"note_id": note_id, "kind": "note", "ref": title,
                  "mode": "full", "origin": "direct"}
         if fitted is not None:
             entry["text"] = fitted
@@ -556,14 +701,25 @@ async def _context_entries(
 
 # ---------------------------------------------------------------- notebooks
 
+# FIX39-D: description was unbounded on write and rode every
+# notebooks-list row whole (100 x 20 KB = 2.01 MB bench) for a
+# list showing name + description as a hint line. Capped at
+# 2,000 on write (the project instructions/memory bound) and
+# substr-capped in SQL on the list for legacy rows; the detail
+# route stays whole.
+MAX_NOTEBOOK_DESCRIPTION = 2_000
+
+
 class NotebookIn(KeyedIn):
     name: str = Field(min_length=1, max_length=200)
-    description: str = ""
+    description: str = Field(default="",
+                             max_length=MAX_NOTEBOOK_DESCRIPTION)
 
 
 class NotebookUpdateIn(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=200)
-    description: str | None = None
+    description: str | None = Field(
+        default=None, max_length=MAX_NOTEBOOK_DESCRIPTION)
     # P50-AUTO CAS: when given, the save only lands if the row
     # still carries this updated_at; a concurrent save wins and
     # this one answers a plain 409 instead of overwriting it.
@@ -579,11 +735,15 @@ async def create_notebook(
     double-click or lost response used to duplicate the notebook.
     Exact name/description ride shown_once; the stored replay is
     secret-scrubbed. No model spend, so no budget reservation."""
+    # FIX16: whitespace-only name saved as a blank notebook row.
+    if not payload.name.strip():
+        raise HTTPException(status_code=422,
+                            detail="Enter a notebook name.")
     shown_once: dict = {}
 
     async def _produce():
         row = Notebook(id=_new_id("nb"), user_id=user.id,
-                       name=payload.name,
+                       name=payload.name.strip(),
                        description=payload.description or "")
         db.add(row)
         await db.commit()
@@ -602,10 +762,17 @@ async def create_notebook(
 async def list_notebooks(
     db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
 ):
+    # FIX39-D: light columns — description substr-capped at the
+    # write bound in SQL (legacy rows), user_id never shipped.
     rows = (await db.execute(
-        select(Notebook).where(Notebook.user_id == user.id)
+        select(Notebook.id, Notebook.name,
+               func.substr(Notebook.description, 1,
+                           MAX_NOTEBOOK_DESCRIPTION)
+               .label("description"),
+               Notebook.created_at, Notebook.updated_at)
+        .where(Notebook.user_id == user.id)
         .order_by(desc(Notebook.created_at), desc(Notebook.id))
-    )).scalars().all()
+    )).all()
     return {"notebooks": [_nb_out(r) for r in rows]}
 
 
@@ -624,7 +791,10 @@ async def update_notebook(
     row = await _get_notebook(db, user.id, nb_id)
     values = {"updated_at": _now()}
     if payload.name is not None:
-        values["name"] = payload.name
+        if not payload.name.strip():
+            raise HTTPException(status_code=422,
+                                detail="Enter a notebook name.")
+        values["name"] = payload.name.strip()
     if payload.description is not None:
         values["description"] = payload.description
     stmt = update(Notebook).where(
@@ -662,16 +832,29 @@ async def delete_notebook(
     nb_id: str, db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
 ):
     row = await _get_notebook(db, user.id, nb_id)
+    # FIX24-E2E: notebook delete had no undo at all.
+    from ..undo_journal import journal_add, notebook_snapshot
+    entry = await journal_add(
+        db, user.id, action="delete_notebook",
+        surface="work.notebooks",
+        label=f"Deleted notebook '{row.name}'",
+        inverse_kind="notebook_restore",
+        payload={"mode": "recreate",
+                 "notebook": notebook_snapshot(row)},
+        actor="user")
+    # FIX12-PERF: bulk deletes — the old path loaded every child
+    # row whole (note/insight/transform text included) and ORM-
+    # deleted one by one. Five statements now, same order.
     for table in (NotebookSource, NotebookNote, NotebookTransform,
                   NotebookSavedTransform, NotebookInsight):
-        rows = (await db.execute(
-            select(table).where(table.notebook_id == row.id)
-        )).scalars().all()
-        for child in rows:
-            await db.delete(child)
+        await db.execute(sa_delete(table).where(
+            table.notebook_id == row.id))
     await db.delete(row)
     await db.commit()
-    return {"deleted": nb_id}
+    out = {"deleted": nb_id}
+    if entry is not None:
+        out["undo_journal_id"] = entry.id
+    return out
 
 
 # ------------------------------------------------------------------ sources
@@ -685,7 +868,7 @@ class SourceIn(KeyedIn):
 
 @router.post("/notebooks/{nb_id}/sources", status_code=201)
 async def add_notebook_source(
-    nb_id: str, payload: SourceIn,
+    nb_id: str, payload: SourceIn, request: Request,
     db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
 ):
     """P45-AUTO-AGENT: one claimed intent per add — a retry used
@@ -697,6 +880,18 @@ async def add_notebook_source(
     default-transform spend itself is budget-reserved in
     _run_default_transforms (a refusal skips the spend, never
     the source)."""
+    # FIX33-D: a URL source fetches the page into the owner's
+    # store on add (the knowledge ingest-url precedent) — a PAT
+    # may add file/chat/note sources, not aim Sangam's fetcher.
+    if payload.kind == "url" and payload.context_mode != "excluded":
+        from ..account_security import request_is_pat
+
+        if request_is_pat(request):
+            raise HTTPException(
+                status_code=403,
+                detail="An API token cannot add a URL source — "
+                       "the owner adds web pages in a signed-in "
+                       "session.")
     notebook = await _get_notebook(db, user.id, nb_id)
     # kind=file: ref must be an existing knowledge file_id.
     if payload.kind == "file" and await db.scalar(select(UploadedFile.id).where(
@@ -792,11 +987,30 @@ async def list_notebook_sources(
     nb_id: str, db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
 ):
     notebook = await _get_notebook(db, user.id, nb_id)
+    # FIX34-D: light list — the notebook screen shows kind/ref/
+    # context mode and never reads summary_text; hauling every
+    # source's summary whole (200 x 5 KB = 1.0 MB payload in the
+    # bench) was pure waste. summary_text is omitted, not
+    # emptied; create/context responses still return it.
     rows = (await db.execute(
-        select(NotebookSource).where(NotebookSource.notebook_id == notebook.id)
+        select(NotebookSource.id, NotebookSource.notebook_id,
+               NotebookSource.kind, NotebookSource.ref,
+               NotebookSource.context_mode, NotebookSource.file_id,
+               NotebookSource.ingest_status,
+               func.substr(NotebookSource.ingest_error, 1, 1000)
+               .label("ingest_error"),
+               NotebookSource.created_at)
+        .where(NotebookSource.notebook_id == notebook.id)
         .order_by(NotebookSource.created_at, NotebookSource.id)
-    )).scalars().all()
-    return {"sources": [_source_out(r) for r in rows]}
+    )).all()
+    return {"sources": [{
+        "id": r.id, "notebook_id": r.notebook_id, "kind": r.kind,
+        "ref": r.ref, "context_mode": r.context_mode,
+        "file_id": r.file_id,
+        "ingest_status": r.ingest_status or "pending",
+        "ingest_error": r.ingest_error or "",
+        "created_at": r.created_at.isoformat() if r.created_at else None,
+    } for r in rows]}
 
 
 class SourceContextIn(BaseModel):
@@ -940,7 +1154,11 @@ async def _structural_entries(
 
 class SavedTransformIn(KeyedIn):
     name: str = Field(min_length=1, max_length=200)
-    prompt: str = Field(min_length=1)
+    # FIX37-D: the prompt was unbounded on write (the saved-prompt
+    # body cap is 100,000; a transform prompt is the same kind of
+    # text and rides into a model call on every source add when
+    # apply_default is on).
+    prompt: str = Field(min_length=1, max_length=100_000)
     apply_default: bool = False
 
 
@@ -982,12 +1200,25 @@ async def list_saved_transforms(
     nb_id: str, db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
 ):
     notebook = await _get_notebook(db, user.id, nb_id)
+    # FIX37-D: light list. The notebook screen maps name -> id to
+    # offer Run; it never reads the prompt from the list, but
+    # every row hauled and shipped it whole (100 transforms x
+    # 20 KB = 2.0 MB in the bench). ``prompt`` is omitted, not
+    # emptied; create still returns it and run loads it server-side.
     rows = (await db.execute(
-        select(NotebookSavedTransform).where(
-            NotebookSavedTransform.notebook_id == notebook.id)
+        select(NotebookSavedTransform.id,
+               NotebookSavedTransform.notebook_id,
+               NotebookSavedTransform.name,
+               NotebookSavedTransform.apply_default,
+               NotebookSavedTransform.created_at)
+        .where(NotebookSavedTransform.notebook_id == notebook.id)
         .order_by(NotebookSavedTransform.created_at, NotebookSavedTransform.id)
-    )).scalars().all()
-    return {"saved_transforms": [_saved_transform_out(r) for r in rows]}
+    )).all()
+    return {"saved_transforms": [{
+        "id": r.id, "notebook_id": r.notebook_id, "name": r.name,
+        "apply_default": bool(r.apply_default),
+        "created_at": r.created_at.isoformat() if r.created_at else None,
+    } for r in rows]}
 
 
 @router.get("/notebooks/{nb_id}/insights")
@@ -995,11 +1226,30 @@ async def list_notebook_insights(
     nb_id: str, db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
 ):
     notebook = await _get_notebook(db, user.id, nb_id)
+    # FIX34-D: light list — content preview capped in SQL (the
+    # full insight text was hauled for every row; 200 x 5 KB =
+    # 1.0 MB payload in the bench). content_truncated says when
+    # the preview is not the whole insight.
     rows = (await db.execute(
-        select(NotebookInsight).where(NotebookInsight.notebook_id == notebook.id)
+        select(NotebookInsight.id, NotebookInsight.notebook_id,
+               NotebookInsight.source_id,
+               NotebookInsight.transform_name,
+               func.substr(NotebookInsight.content, 1, 500)
+               .label("content"),
+               (func.length(func.coalesce(NotebookInsight.content, ""))
+                > 500).label("content_truncated"),
+               NotebookInsight.created_at)
+        .where(NotebookInsight.notebook_id == notebook.id)
         .order_by(desc(NotebookInsight.created_at), desc(NotebookInsight.id))
-    )).scalars().all()
-    return {"insights": [_insight_out(r) for r in rows]}
+    )).all()
+    return {"insights": [{
+        "id": r.id, "notebook_id": r.notebook_id,
+        "source_id": r.source_id,
+        "transform_name": r.transform_name,
+        "content": r.content or "",
+        "content_truncated": bool(r.content_truncated),
+        "created_at": r.created_at.isoformat() if r.created_at else None,
+    } for r in rows]}
 
 
 @router.post("/notebooks/{nb_id}/insights/{insight_id}/save-as-note", status_code=201)
@@ -1056,11 +1306,16 @@ async def create_notebook_note(
     """P45-AUTO-AGENT: one claimed intent per note create; the
     exact title/content ride shown_once, replay scrubbed."""
     notebook = await _get_notebook(db, user.id, nb_id)
+    # FIX21-BACKEND: whitespace-only title saved a blank note row
+    # (notebook create already refuses blank names, FIX16).
+    if not payload.title.strip():
+        raise HTTPException(status_code=422,
+                            detail="Enter a note title.")
     shown_once: dict = {}
 
     async def _produce():
         row = NotebookNote(id=_new_id("nbn"), notebook_id=notebook.id,
-                           user_id=user.id, title=payload.title,
+                           user_id=user.id, title=payload.title.strip(),
                            content=payload.content or "")
         db.add(row)
         await db.commit()
@@ -1081,11 +1336,35 @@ async def list_notebook_notes(
     nb_id: str, db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
 ):
     notebook = await _get_notebook(db, user.id, nb_id)
+    # FIX34-D: light list — the notebook screen shows title +
+    # content[:120] and loads the full note (with outgoing
+    # links) from the detail route on View. Hauling every note
+    # whole and regex-parsing its links per list load (200 x
+    # 5 KB = 1.0 MB payload in the bench) was pure waste.
+    # content is the 120-char preview, content_truncated says
+    # when it is not the whole note; outgoing_links stays on
+    # the detail response.
     rows = (await db.execute(
-        select(NotebookNote).where(NotebookNote.notebook_id == notebook.id)
+        select(NotebookNote.id, NotebookNote.notebook_id,
+               NotebookNote.title,
+               func.substr(NotebookNote.content, 1, 120)
+               .label("content"),
+               (func.length(func.coalesce(NotebookNote.content, ""))
+                > 120).label("content_truncated"),
+               NotebookNote.source_chat_id,
+               NotebookNote.source_message_id,
+               NotebookNote.created_at)
+        .where(NotebookNote.notebook_id == notebook.id)
         .order_by(NotebookNote.created_at, NotebookNote.id)
-    )).scalars().all()
-    return {"notes": [_note_out(r, with_links=True) for r in rows]}
+    )).all()
+    return {"notes": [{
+        "id": r.id, "notebook_id": r.notebook_id, "title": r.title,
+        "content": r.content or "",
+        "content_truncated": bool(r.content_truncated),
+        "source_chat_id": r.source_chat_id,
+        "source_message_id": r.source_message_id,
+        "created_at": r.created_at.isoformat() if r.created_at else None,
+    } for r in rows]}
 
 
 @router.get("/notebooks/{nb_id}/notes/{note_id}")
@@ -1114,7 +1393,17 @@ async def list_all_notes(
     every note) and ``offset`` + ``total``/``has_more`` page past
     the first page instead of older notes being unreachable.
     """
-    stmt = (select(NotebookNote, Notebook.name)
+    offset = min(offset, 100_000_000)  # FIX30-BACKEND: SQLite overflow
+    # FIX32-C: preview capped in SQL — the full note content was
+    # hauled for every listed note just to slice [:240] in Python
+    # (and the count subquery selected it again for every match).
+    # substr on TEXT counts characters, identical to the slice.
+    stmt = (select(NotebookNote.id, NotebookNote.notebook_id,
+                   Notebook.name.label("notebook_name"),
+                   NotebookNote.title,
+                   func.substr(NotebookNote.content, 1, 240)
+                   .label("preview"),
+                   NotebookNote.created_at)
             .join(Notebook, Notebook.id == NotebookNote.notebook_id)
             .where(NotebookNote.user_id == user.id))
     if q and q.strip():
@@ -1123,18 +1412,17 @@ async def list_all_notes(
         stmt = stmt.where(or_(
             NotebookNote.title.icontains(needle, autoescape=True),
             NotebookNote.content.icontains(needle, autoescape=True)))
-    from sqlalchemy import func
     total = (await db.execute(
-        select(func.count()).select_from(stmt.subquery()))).scalar() or 0
+        stmt.with_only_columns(func.count()))).scalar() or 0
     rows = (await db.execute(stmt.order_by(
         desc(NotebookNote.created_at), desc(NotebookNote.id))
         .limit(limit).offset(offset))).all()
     return {"notes": [
         {"id": note.id, "notebook_id": note.notebook_id,
-         "notebook_name": nb_name, "title": note.title,
-         "preview": (note.content or "")[:240],
+         "notebook_name": note.notebook_name, "title": note.title,
+         "preview": note.preview or "",
          "created_at": note.created_at.isoformat() if note.created_at else None}
-        for note, nb_name in rows],
+        for note in rows],
         "total": total, "has_more": offset + len(rows) < total}
 
 
@@ -1362,8 +1650,14 @@ async def get_note_backlinks(
     )).scalars().all()
     if idx_rows:
         ids = {r.source_note_id for r in idx_rows}
+        # FIX21-SEC: scope to this notebook and owner — fetching by
+        # id alone would surface another notebook's note if an index
+        # row ever pointed outside it.
         rows = (await db.execute(
-            select(NotebookNote).where(NotebookNote.id.in_(ids))
+            select(NotebookNote).where(
+                NotebookNote.id.in_(ids),
+                NotebookNote.notebook_id == notebook.id,
+                NotebookNote.user_id == user.id)
             .order_by(NotebookNote.created_at, NotebookNote.id)
         )).scalars().all()
         return {"note_id": target.id, "title": target.title,
@@ -1479,6 +1773,11 @@ async def update_notebook_note(  # noqa: PLR0913 — FastAPI route: path + body 
     # snapshot, so the expected-title/content check and the
     # write (incl. rename propagation) are one critical section
     # — 4 concurrent same-expected saves land exactly one.
+    # FIX21-BACKEND: a blank rename also rewrote every [[link]]
+    # to the blank title. Refuse before touching anything.
+    if payload.title is not None and not payload.title.strip():
+        raise HTTPException(status_code=422,
+                            detail="Enter a note title.")
     user_id = user.id
     async with _NOTEBOOK_MUTATION_LOCK:
         await db.rollback()
@@ -1790,11 +2089,29 @@ async def list_notebook_transforms(
     nb_id: str, db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
 ):
     notebook = await _get_notebook(db, user.id, nb_id)
+    # FIX34-D: light list — the notebook screen shows name +
+    # output[:200] and never reads prompt/source_ids; hauling
+    # every transform whole (200 rows = 1.4 MB payload in the
+    # bench) was pure waste. prompt/source_ids are omitted, not
+    # emptied; output is the 200-char preview with
+    # output_truncated saying when it is not the whole output.
     rows = (await db.execute(
-        select(NotebookTransform).where(NotebookTransform.notebook_id == notebook.id)
+        select(NotebookTransform.id, NotebookTransform.notebook_id,
+               NotebookTransform.name,
+               func.substr(NotebookTransform.output, 1, 200)
+               .label("output"),
+               (func.length(func.coalesce(NotebookTransform.output, ""))
+                > 200).label("output_truncated"),
+               NotebookTransform.created_at)
+        .where(NotebookTransform.notebook_id == notebook.id)
         .order_by(desc(NotebookTransform.created_at), desc(NotebookTransform.id))
-    )).scalars().all()
-    return {"transforms": [_transform_out(r) for r in rows]}
+    )).all()
+    return {"transforms": [{
+        "id": r.id, "notebook_id": r.notebook_id, "name": r.name,
+        "output": r.output or "",
+        "output_truncated": bool(r.output_truncated),
+        "created_at": r.created_at.isoformat() if r.created_at else None,
+    } for r in rows]}
 
 
 # ------------------------------------------------- built-in transform library

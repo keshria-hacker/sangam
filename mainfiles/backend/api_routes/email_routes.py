@@ -6,9 +6,11 @@ there is no auto-send path and no model send tool.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 from datetime import datetime
+from types import SimpleNamespace
 
 from fastapi import Depends, HTTPException, Request
 from fastapi.responses import Response
@@ -39,11 +41,31 @@ from ..email_inbox import (
     test_account,
     triage_message,
 )
-from .common import email_text_matches, json_body, router
+from .common import content_disposition, email_text_matches, json_body, router
 
 
 def _bad(exc: EmailError):
     raise HTTPException(status_code=422, detail=str(exc)) from None
+
+
+def _limit_or_422(payload: dict) -> int:
+    """Raw-body ``limit`` as an int, or the plain 422.
+
+    FIX30-BACKEND: the inline int() conversions caught only
+    ValueError, so a list/dict limit (TypeError) or 1e999
+    (OverflowError) 500'd. Bool is not a limit either. Range
+    clamping stays with sync/search_account."""
+    raw = payload.get("limit")
+    if isinstance(raw, bool):
+        raise HTTPException(status_code=422,
+                            detail="limit must be an integer")
+    if not raw:
+        return 100
+    try:
+        return int(raw)
+    except (TypeError, ValueError, OverflowError):
+        raise HTTPException(status_code=422,
+                            detail="limit must be an integer") from None
 
 
 async def _own_account(db, user, account_id: str) -> EmailAccount:
@@ -93,7 +115,8 @@ async def create_email_account(request: Request,
             status_code=422,
             detail="An app password is required. " + APP_PASSWORD_GUIDANCE)
     try:
-        values = normalise_account_payload(payload)
+        # FIX33-D: host validation resolves DNS — off-loop.
+        values = await asyncio.to_thread(normalise_account_payload, payload)
     except EmailError as exc:
         _bad(exc)
     acct = EmailAccount(user_id=user.id, **values)
@@ -117,7 +140,15 @@ async def update_email_account(account_id: str, request: Request,
     acct = await _own_account(db, user, account_id)
     payload = await json_body(request)
     try:
-        values = normalise_account_payload(payload, existing=acct)
+        # FIX33-D: host validation resolves DNS — off-loop, on a
+        # plain snapshot (ORM rows are not thread-safe to lazy-load).
+        snapshot = SimpleNamespace(**{
+            f: getattr(acct, f) for f in (
+                "email_address", "imap_host", "imap_port", "smtp_host",
+                "smtp_port", "label", "username", "imap_security",
+                "smtp_security", "smtp_username", "from_name", "enabled")})
+        values = await asyncio.to_thread(
+            normalise_account_payload, payload, existing=snapshot)
     except EmailError as exc:
         _bad(exc)
     for key, value in values.items():
@@ -160,22 +191,36 @@ async def sync_email_account(account_id: str, request: Request,
     payload = {}
     try:
         payload = await json_body(request)
+    except HTTPException:
+        raise  # FIX18: json_body's plain 422 was swallowed; action ran with defaults
     except Exception:  # noqa: BLE001 — empty body is fine
         payload = {}
     try:
         result = await sync_account(
-            db, acct, limit=int(payload.get("limit") or 100))
+            db, acct, limit=_limit_or_422(payload))
     except (EmailError, ValueError) as exc:
         _bad(exc if isinstance(exc, EmailError)
              else EmailError("limit must be an integer"))
     # Rules triage for anything new/untriaged, so the inbox is useful
     # immediately; model triage stays an explicit per-message action.
-    untriaged = (await db.execute(select(EmailMessageRow).where(
-        EmailMessageRow.account_id == acct.id,
-        EmailMessageRow.triage_source == ""))).scalars().all()
-    for msg in untriaged:
-        await triage_message(db, msg, use_model=False)
-    result["triaged"] = len(untriaged)
+    # FIX19-SPEED: chunked by id with one commit per chunk. The old
+    # path loaded EVERY untriaged row for the account (bodies and
+    # headers included, unbounded) and committed per message.
+    triaged = 0
+    while True:
+        chunk = (await db.execute(select(EmailMessageRow).where(
+            EmailMessageRow.account_id == acct.id,
+            EmailMessageRow.triage_source == "")
+            .order_by(EmailMessageRow.id).limit(200))).scalars().all()
+        if not chunk:
+            break
+        for msg in chunk:
+            await triage_message(db, msg, use_model=False, commit=False)
+        await db.commit()
+        triaged += len(chunk)
+        if len(chunk) < 200:
+            break
+    result["triaged"] = triaged
     return result
 
 
@@ -191,13 +236,15 @@ async def search_email_account(account_id: str, request: Request,
         raise HTTPException(status_code=422, detail="Account is disabled")
     try:
         payload = await json_body(request)
+    except HTTPException:
+        raise  # FIX18: json_body's plain 422 was swallowed; action ran with defaults
     except Exception:  # noqa: BLE001
         payload = {}
     try:
         return await search_account(
             db, acct, str(payload.get("query") or ""),
             folder=str(payload.get("folder") or "INBOX"),
-            limit=int(payload.get("limit") or 100))
+            limit=_limit_or_422(payload))
     except (EmailError, ValueError) as exc:
         _bad(exc if isinstance(exc, EmailError)
              else EmailError("limit must be an integer"))
@@ -240,7 +287,8 @@ async def list_email_messages(  # noqa: PLR0913, PLR0917 — query filters
                               db: AsyncSession = Depends(get_db),
                               user=Depends(get_current_user)):
     limit = max(1, min(limit, 200))
-    offset = max(0, offset)
+    # FIX30-BACKEND: huge offset overflowed SQLite INTEGER (500).
+    offset = max(0, min(offset, 100_000_000))
     stmt = select(EmailMessageRow).where(
         EmailMessageRow.user_id == user.id)
     if account_id:
@@ -294,13 +342,15 @@ async def list_email_messages(  # noqa: PLR0913, PLR0917 — query filters
         if bare:
             needle = " ".join(bare)
             stmt = stmt.where(email_text_matches(needle, "bare"))
-    total = await db.scalar(select(func.count()).select_from(
-        stmt.subquery()))
+    # FIX32-C: count on the same FROM/WHERE with only count(*) —
+    # the old count-from-subquery selected every column (body_text
+    # + headers_json included) for every matching row just to count
+    # them. Same total; the heavy columns never leave SQLite.
+    total = await db.scalar(stmt.with_only_columns(func.count()))
     # P15-PERF: the list shape never reads body/headers
     # (message_out full=False; triage_summary IS read, so it stays);
     # deferring them keeps up to
-    # 200 x 100 KB bodies out of a list page. The count above keeps
-    # the un-deferred statement, so totals are unchanged.
+    # 200 x 100 KB bodies out of a list page.
     from sqlalchemy.orm import defer
 
     rows = (await db.execute(stmt.options(
@@ -354,11 +404,16 @@ async def download_email_attachment(message_id: str, attachment_id: str,
             status_code=422,
             detail="Attachment was too large to store locally; "
                    "open it in your mail provider")
-    safe_name = att.filename.replace('"', "").replace("\n", "")[:200] \
-        or "attachment"
-    return Response(content=att.content, media_type=att.content_type,
+    # FIX10-SEC: sender-chosen filename/content-type — safe
+    # disposition (unicode/CRLF) and never serve a sender's
+    # text/html or image/svg+xml inline-able type as-is; the
+    # attachment disposition plus nosniff keeps it a download.
+    return Response(content=att.content,
+                    media_type="application/octet-stream",
                     headers={"Content-Disposition":
-                             f'attachment; filename="{safe_name}"'})
+                             content_disposition(att.filename),
+                             "X-Content-Type-Options": "nosniff",
+                             "Cache-Control": "private, no-store"})
 
 
 @router.post("/email/messages/{message_id}/triage")
@@ -369,6 +424,8 @@ async def triage_email_message(message_id: str, request: Request,
     payload = {}
     try:
         payload = await json_body(request)
+    except HTTPException:
+        raise  # FIX18: json_body's plain 422 was swallowed; action ran with defaults
     except Exception:  # noqa: BLE001
         payload = {}
     return {"id": msg.id, "triage": await triage_message(
@@ -384,6 +441,8 @@ async def triage_email_bulk(request: Request,
     payload = {}
     try:
         payload = await json_body(request)
+    except HTTPException:
+        raise  # FIX18: json_body's plain 422 was swallowed; action ran with defaults
     except Exception:  # noqa: BLE001
         payload = {}
     stmt = select(EmailMessageRow).where(
@@ -401,8 +460,10 @@ async def triage_email_bulk(request: Request,
     if not payload.get("all"):
         stmt = stmt.where(EmailMessageRow.triage_source == "")
     rows = (await db.execute(stmt.limit(500))).scalars().all()
+    # FIX19-SPEED: one commit for the batch (was one per message).
     for msg in rows:
-        await triage_message(db, msg, use_model=False)
+        await triage_message(db, msg, use_model=False, commit=False)
+    await db.commit()
     return {"triaged": len(rows)}
 
 
@@ -442,6 +503,7 @@ async def list_email_drafts(q: str = "", limit: int = 50, offset: int = 0,
     if offset < 0:
         raise HTTPException(status_code=422,
                             detail="offset must not be negative")
+    offset = min(offset, 100_000_000)  # FIX30-BACKEND: SQLite overflow
     stmt = select(EmailDraft).where(EmailDraft.user_id == user.id)
     if needle:
         stmt = stmt.where(or_(
@@ -451,7 +513,7 @@ async def list_email_drafts(q: str = "", limit: int = 50, offset: int = 0,
             EmailDraft.cc_json.icontains(needle, autoescape=True),
         ))
     total = await db.scalar(
-        select(func.count()).select_from(stmt.subquery())) or 0
+        stmt.with_only_columns(func.count())) or 0
     limit = max(1, min(limit, 100))
     rows = (await db.execute(stmt.order_by(
         EmailDraft.updated_at.desc(), EmailDraft.id.desc())
@@ -562,6 +624,8 @@ async def create_reply_draft(message_id: str, request: Request,
     payload = {}
     try:
         payload = await json_body(request)
+    except HTTPException:
+        raise  # FIX18: json_body's plain 422 was swallowed; action ran with defaults
     except Exception:  # noqa: BLE001
         payload = {}
     note = None
@@ -591,6 +655,8 @@ async def send_email_draft(draft_id: str, request: Request,
     payload = {}
     try:
         payload = await json_body(request)
+    except HTTPException:
+        raise  # FIX18: json_body's plain 422 was swallowed; action ran with defaults
     except Exception:  # noqa: BLE001
         payload = {}
     if payload.get("confirm") is not True:

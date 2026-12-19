@@ -38,7 +38,7 @@ from backend.quality_loop import (
 )
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import desc, select
+from sqlalchemy import case, desc, func, literal_column, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..jsonutil import loads_or  # P30-PERF: corrupt-blob-safe stored JSON
@@ -100,7 +100,19 @@ class MeasurementIn(BaseModel):
 # ---------------------------------------------------------------------------
 
 
-def _run_trace(row: AgentRun) -> dict:
+# FIX19-SPEED: the trace reads these columns only; loading the full
+# AgentRun entity hauled the error Text (up to 50 KB+ per run) for up
+# to 500 runs on every capabilities/collect call (seeded probe:
+# ~105 ms -> ~7.6 ms median). Row attribute names match the entity's,
+# so _run_trace is unchanged in behaviour.
+_RUN_TRACE_COLUMNS = (
+    AgentRun.id, AgentRun.kind, AgentRun.model, AgentRun.status,
+    AgentRun.tokens, AgentRun.cost_usd, AgentRun.steps_json,
+    AgentRun.title, AgentRun.created_at,
+)
+
+
+def _run_trace(row) -> dict:
     try:
         steps = json.loads(row.steps_json or "[]")
     except (ValueError, TypeError, RecursionError):
@@ -228,14 +240,14 @@ async def list_capabilities(
     graph is scoped by owner (and optionally run kind), not project.
     """
     query = (
-        select(AgentRun)
+        select(*_RUN_TRACE_COLUMNS)
         .where(AgentRun.user_id == user.id)
         .order_by(desc(AgentRun.created_at))
         .limit(_MAX_RUNS_SCORED)
     )
     if kind:
         query = query.where(AgentRun.kind == kind)
-    rows = (await db.execute(query)).scalars().all()
+    rows = (await db.execute(query)).all()
     return derive_capability_graph([_run_trace(r) for r in rows])
 
 
@@ -349,24 +361,46 @@ async def list_datasets(
     db: AsyncSession = Depends(get_db),
     user=Depends(get_current_user),
 ):
-    """Latest version of each of the user's datasets."""
-    rows = (
-        (
-            await db.execute(
-                select(QualityDataset)
-                .where(QualityDataset.user_id == user.id)
-                .order_by(desc(QualityDataset.created_at))
-                .limit(200)
-            )
-        )
-        .scalars()
-        .all()
-    )
-    latest: dict[str, QualityDataset] = {}
+    """Latest version of each of the user's datasets.
+
+    FIX31-C: light list — the Quality panel shows name/version/
+    entry_count/created_from and loads entries from the pinned
+    version route, but every one of the 200 version rows hauled and
+    parsed entries_json whole just to count it (and shipped the
+    latest entries in the payload). entry_count is computed in SQL
+    (array length; object key count and text length keep the old
+    len(loads_or(...)) semantics, corrupt degrades to 0) and
+    ``entries`` is omitted, not emptied. Selection (200 newest rows,
+    latest version per name, first-seen order) is unchanged.
+    """
+    entry_count = literal_column(
+        "CASE WHEN json_valid(quality_datasets.entries_json) = 1 THEN "
+        "CASE json_type(quality_datasets.entries_json) "
+        "WHEN 'array' THEN "
+        "json_array_length(quality_datasets.entries_json) "
+        "WHEN 'object' THEN (SELECT count(*) FROM "
+        "json_each(quality_datasets.entries_json)) "
+        "WHEN 'text' THEN "
+        "length(json_extract(quality_datasets.entries_json, '$')) "
+        "ELSE 0 END ELSE 0 END")
+    rows = (await db.execute(
+        select(QualityDataset.id, QualityDataset.name,
+               QualityDataset.version, entry_count.label("entry_count"),
+               QualityDataset.created_from, QualityDataset.created_at)
+        .where(QualityDataset.user_id == user.id)
+        .order_by(desc(QualityDataset.created_at))
+        .limit(200)
+    )).all()
+    latest: dict[str, object] = {}
     for row in rows:
         if row.name not in latest or row.version > latest[row.name].version:
             latest[row.name] = row
-    return {"datasets": [_dataset_out(r) for r in latest.values()]}
+    return {"datasets": [{
+        "id": r.id, "name": r.name, "version": r.version,
+        "entry_count": int(r.entry_count or 0),
+        "created_from": r.created_from,
+        "created_at": r.created_at.isoformat() if r.created_at else None,
+    } for r in latest.values()]}
 
 
 @router.post("/quality-loop/datasets/{name}/collect")
@@ -387,24 +421,34 @@ async def collect_into_dataset(
     entries = loads_or(latest.entries_json, [])
     seen = {e.get("trace_ref") for e in entries}
     query = (
-        select(AgentRun)
+        select(*_RUN_TRACE_COLUMNS)
         .where(AgentRun.user_id == user.id, AgentRun.status != "running")
         .order_by(desc(AgentRun.created_at))
         .limit(_MAX_RUNS_SCORED)
     )
     if payload.capability:
         query = query.where(AgentRun.kind == payload.capability)
-    rows = (await db.execute(query)).scalars().all()
+    rows = (await db.execute(query)).all()
     added: list[dict] = []
+    # FIX19-SPEED: criteria are per-kind, but this loop re-queried the
+    # latest criteria for every one of up to 500 runs (N+1; kinds
+    # repeat). Cache per kind for the request — same rows, same
+    # scoring, at most one query per distinct kind.
+    criteria_by_kind: dict[str, tuple[list, int] | None] = {}
     for row in rows:
         if row.id in seen or len(entries) + len(added) >= _MAX_DATASET_ENTRIES:
             continue
         trace = _run_trace(row)
-        criteria_row = await _latest_criteria(db, user.id, row.kind)
-        if criteria_row is None:
+        if row.kind not in criteria_by_kind:
+            criteria_row = await _latest_criteria(db, user.id, row.kind)
+            criteria_by_kind[row.kind] = None if criteria_row is None else (
+                loads_or(criteria_row.criteria_json, []),
+                criteria_row.version)
+        cached = criteria_by_kind[row.kind]
+        if cached is None:
             continue
-        criteria = loads_or(criteria_row.criteria_json, [])
-        scored = score_trace(trace, criteria, row.kind, criteria_row.version)
+        criteria, criteria_version = cached
+        scored = score_trace(trace, criteria, row.kind, criteria_version)
         # A trace qualifies when it is low-scoring (any check failed
         # or the run itself failed); max_score only narrows further
         # (default 1.0 = no narrowing beyond low-scoring).
@@ -540,20 +584,47 @@ async def list_measurements(
     user=Depends(get_current_user),
 ):
     """All recorded before/after measurements, newest first — each
-    with the dataset version it was measured against."""
-    rows = (
-        (
-            await db.execute(
-                select(QualityMeasurement)
-                .where(QualityMeasurement.user_id == user.id)
-                .order_by(desc(QualityMeasurement.created_at))
-                .limit(200)
-            )
-        )
-        .scalars()
-        .all()
-    )
-    return {"measurements": [_measurement_out(r) for r in rows]}
+    with the dataset version it was measured against.
+
+    FIX40-D: light list — the Quality panel reads label/dataset/
+    before.mean_score/after.mean_score/delta, but every row
+    hauled, parsed and shipped both score blobs whole including
+    per_entry (50 measurements x 200 entries = 23.8 MB in the
+    bench). Aggregates are extracted in SQL (json_valid guards
+    a corrupt blob to the old loads_or {} answer, as zeros);
+    per_entry is omitted, not emptied. The record response
+    still returns both blobs whole.
+    """
+    def _agg(col, key):
+        return case((func.json_valid(col) == 1,
+                     func.json_extract(col, f"$.{key}")), else_=None)
+
+    cols = [QualityMeasurement.id, QualityMeasurement.dataset_name,
+            QualityMeasurement.dataset_version, QualityMeasurement.label,
+            QualityMeasurement.delta, QualityMeasurement.created_at]
+    for col in (QualityMeasurement.before_json,
+                QualityMeasurement.after_json):
+        cols += [_agg(col, k) for k in
+                 ("scored", "mean_score", "passed", "pass_rate")]
+    rows = (await db.execute(
+        select(*cols)
+        .where(QualityMeasurement.user_id == user.id)
+        .order_by(desc(QualityMeasurement.created_at))
+        .limit(200))).all()
+
+    def _side(vals):
+        scored, mean, passed, rate = vals
+        return {"scored": int(scored or 0),
+                "mean_score": float(mean or 0.0),
+                "passed": int(passed or 0),
+                "pass_rate": float(rate or 0.0)}
+
+    return {"measurements": [{
+        "id": r[0], "dataset_name": r[1], "dataset_version": r[2],
+        "label": r[3], "before": _side(r[6:10]),
+        "after": _side(r[10:14]), "delta": r[4],
+        "created_at": r[5].isoformat() if r[5] else None,
+    } for r in rows]}
 
 
 # ---------------------------------------------------------------------------

@@ -26,7 +26,7 @@ from backend.run_board import EDITED_PREFIX
 from backend.run_events import publish_run_event
 from fastapi import Depends, HTTPException, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import desc, select, update
+from sqlalchemy import desc, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
@@ -261,8 +261,24 @@ def _trigger_out(row: RunTrigger) -> dict:
     }
 
 
+def _pat_trigger_guard(request: Request, payload: TriggerIn) -> None:
+    """FIX13-SEC: a PAT may draft a disabled trigger; enabling one
+    is scheduled execution outliving the token, and a webhook
+    trigger mints a shown-once credential that fires it."""
+    from ..account_security import request_is_pat
+
+    if request_is_pat(request) and (payload.enabled
+                                    or payload.kind == "webhook"):
+        raise HTTPException(
+            status_code=403,
+            detail="An API token cannot enable a trigger or create "
+                   "a webhook trigger — save a disabled draft for "
+                   "the owner to review and switch on.")
+
+
 @router.post("/run-triggers", status_code=201)
-async def create_trigger(payload: TriggerIn, db: AsyncSession = Depends(get_db),
+async def create_trigger(payload: TriggerIn, request: Request,
+                         db: AsyncSession = Depends(get_db),
                          user=Depends(get_current_user)):
     """P41-AUTO-AGENT: one trigger per intent — a double-click or
     lost response used to create a second (possibly enabled)
@@ -275,6 +291,7 @@ async def create_trigger(payload: TriggerIn, db: AsyncSession = Depends(get_db),
                            payload.catchup_policy)
     if err:
         raise HTTPException(status_code=422, detail=err)
+    _pat_trigger_guard(request, payload)
     shown_once: dict = {}
 
     async def _produce():
@@ -340,6 +357,7 @@ async def get_trigger(trigger_id: str, db: AsyncSession = Depends(get_db),
 
 @router.put("/run-triggers/{trigger_id}")
 async def update_trigger(trigger_id: str, payload: TriggerIn,
+                         request: Request,
                          db: AsyncSession = Depends(get_db),
                          user=Depends(get_current_user)):
     row = await db.get(RunTrigger, trigger_id)
@@ -354,6 +372,7 @@ async def update_trigger(trigger_id: str, payload: TriggerIn,
                            payload.catchup_policy)
     if err:
         raise HTTPException(status_code=422, detail=err)
+    _pat_trigger_guard(request, payload)
     next_fire = (next_cron_fire(payload.cron_expr, datetime.now(UTC))
                  if payload.kind == "cron" else None)
     result = await db.execute(
@@ -443,28 +462,33 @@ async def list_pending_approvals(request: Request,
     restart; ownership comes from the run they belong to, so rows
     with no run link are never listed (they cannot be attributed).
     """
+    # FIX18-SPEED: light columns + one JOIN — the old shape loaded
+    # full AgentRun entities (steps_json/error Text) for id+title.
+    # FIX32-C: args_summary capped at 301 chars in SQL — the inbox
+    # renders slice(0, 300) plus an ellipsis when longer (runs.js
+    # cutArgs), so 301 chars render byte-identically while whole
+    # tool args (file bodies, diffs) stay in SQLite.
     rows = (await db.execute(
-        select(AgentApproval).where(
+        select(
+            AgentApproval.id, AgentApproval.run_id, AgentApproval.tool,
+            func.substr(AgentApproval.args_json, 1, 301)
+            .label("args_json"), AgentApproval.status,
+            AgentApproval.created_at,
+            AgentRun.title.label("run_title"),
+        )
+        .join(AgentRun, AgentRun.id == AgentApproval.run_id)
+        .where(
             AgentApproval.status == "pending",
-            AgentApproval.run_id.is_not(None),
-            AgentApproval.run_id.in_(
-                select(AgentRun.id).where(AgentRun.user_id == user.id)),
+            AgentRun.user_id == user.id,
         ).order_by(desc(AgentApproval.created_at))
-    )).scalars().all()
-    titles: dict[str, str] = {}
-    if rows:
-        runs = (await db.execute(
-            select(AgentRun).where(AgentRun.id.in_(
-                {r.run_id for r in rows if r.run_id}))
-        )).scalars().all()
-        titles = {r.id: r.title for r in runs}
+    )).all()
     # P51-PERF-MOBILE: the Runs "Needs you" inbox refreshes on every
     # live event; an unchanged pending set (args summaries can be
     # large) now revalidates by ETag and answers 304/0 B. Payload
     # shape unchanged; any change is a different ETag + full body.
     return conditional_json(request, {"approvals": [
         {"id": r.id, "run_id": r.run_id,
-         "run_title": titles.get(r.run_id or "", ""),
+         "run_title": r.run_title or "",
          "tool": r.tool, "args_summary": r.args_json,
          "status": r.status,
          "created_at": r.created_at.isoformat() if r.created_at else None}
@@ -481,11 +505,14 @@ class PlanAnnotationIn(BaseModel):
 
 class DecideIn(BaseModel):
     approved: bool
-    reason: str = ""
+    # FIX30-BACKEND: bounded — the reason is stored verbatim on the
+    # durable row and the edited instruction rides to the waiting
+    # stage as direction; both were unbounded (body-cap sized).
+    reason: str = Field(default="", max_length=2000)
     # P3-11: reviewer direction supplied with an approval
     # (edit-and-continue). Only honoured on approval and only
     # consumed by a waiting stage gate; a denial wins over any edit.
-    edited_instruction: str = ""
+    edited_instruction: str = Field(default="", max_length=12000)
     # P18-PLAN: per-step plan annotations for a build-stage gate
     # that carries plan steps. Applied against the recorded steps;
     # the annotated plan becomes the reviewer direction.
@@ -551,7 +578,7 @@ async def decide_approval(approval_id: str, payload: DecideIn,
     recorded durably and a resumed run sees it. A second decision
     is refused (409) — decisions apply once.
     """
-    from ..code_agent import resolve_approval
+    from ..code_agent import approval_gate_owner, resolve_approval
 
     row = await db.get(AgentApproval, approval_id)
     if not row:
@@ -561,6 +588,15 @@ async def decide_approval(approval_id: str, payload: DecideIn,
         run = await db.get(AgentRun, row.run_id)
         if not run or run.user_id != user.id:
             raise HTTPException(status_code=404, detail="Approval not found")
+    elif approval_gate_owner(approval_id) != user.id:
+        # FIX30-BACKEND: a row with no run link cannot be attributed
+        # to an account from the row alone — the pending list never
+        # shows it and the always/answer doors 404 it, but decide
+        # let ANY signed-in account transition it (and a resumed
+        # run would then see that stranger's decision). It stays
+        # decidable only while its live gate belongs to the caller,
+        # which is the chat flow that created it.
+        raise HTTPException(status_code=404, detail="Approval not found")
     if row.status != "pending":
         raise HTTPException(status_code=409,
                             detail=f"Approval already {row.status}; decisions apply once")

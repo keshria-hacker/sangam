@@ -7,6 +7,7 @@ egress ledger. Secrets are write-only.
 """
 from __future__ import annotations
 
+import asyncio
 import html as html_lib
 from datetime import UTC, datetime
 
@@ -84,6 +85,7 @@ async def list_notes(q: str = "", limit: int = 50, offset: int = 0,
     if offset < 0:
         raise HTTPException(status_code=422,
                             detail="offset must not be negative")
+    offset = min(offset, 100_000_000)  # FIX30-BACKEND: SQLite overflow
     needle = q.strip()
     if len(needle) > 200:
         raise HTTPException(status_code=422,
@@ -94,7 +96,7 @@ async def list_notes(q: str = "", limit: int = 50, offset: int = 0,
             QuickNote.title.icontains(needle, autoescape=True),
             QuickNote.body.icontains(needle, autoescape=True)))
     total = await db.scalar(
-        select(func.count()).select_from(stmt.subquery())) or 0
+        stmt.with_only_columns(func.count())) or 0
     limit = max(1, min(limit, 200))
     rows = (await db.execute(stmt.order_by(
         QuickNote.pinned.desc(), QuickNote.updated_at.desc(),
@@ -361,7 +363,8 @@ async def list_caldav(db: AsyncSession = Depends(get_db),
 async def create_caldav(payload: CalDavIn, db: AsyncSession = Depends(get_db),
                         user=Depends(get_current_user)):
     try:
-        url = validate_collection_url(payload.collection_url)
+        # FIX33-D: save-time validation resolves DNS — off-loop.
+        url = await asyncio.to_thread(validate_collection_url, payload.collection_url)
     except CalDavError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
     if not payload.username.strip() or not payload.password:
@@ -431,7 +434,7 @@ async def put_telemetry(payload: TelemetryIn,
     endpoint = ""
     if payload.endpoint.strip():
         try:
-            endpoint = validate_endpoint(payload.endpoint)
+            endpoint = await asyncio.to_thread(validate_endpoint, payload.endpoint)
         except TelemetryError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from None
     if payload.enabled and not endpoint:

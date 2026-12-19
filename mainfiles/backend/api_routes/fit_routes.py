@@ -253,7 +253,8 @@ class RouteIn(BaseModel):
     candidates: list[str] | None = None
     costs: dict[str, float] | None = None
     billable: list[str] | None = None
-    session_id: str | None = None
+    # FIX23-SPEED: session ids key the pin registry; cap the key.
+    session_id: str | None = Field(default=None, max_length=200)
     pin: bool = False
 
 

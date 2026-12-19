@@ -20,10 +20,10 @@ import time
 import uuid
 from typing import Annotated, Any
 
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, StringConstraints, field_validator
-from sqlalchemy import desc, func, select, update
+from sqlalchemy import delete as sa_delete, desc, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
@@ -246,11 +246,21 @@ async def _owned_run(db: AsyncSession, run_id: str, user_id: str) -> EvalSuiteRu
     return run
 
 
-async def _run_results(db: AsyncSession, run_id: str) -> list[EvalSuiteResult]:
+async def _run_results(db: AsyncSession, run_id: str) -> list:
+    # FIX15-SPEED: only the 1,000-char reply excerpt is ever
+    # shown — substr in SQL instead of 1,000 full replies.
     return list((await db.execute(
-        select(EvalSuiteResult).where(EvalSuiteResult.run_id == run_id)
+        select(EvalSuiteResult.id, EvalSuiteResult.run_id,
+               EvalSuiteResult.case_id,
+               func.substr(EvalSuiteResult.reply, 1, 1000).label("reply"),
+               EvalSuiteResult.model, EvalSuiteResult.passed,
+               EvalSuiteResult.score, EvalSuiteResult.checks_json,
+               EvalSuiteResult.tags_json, EvalSuiteResult.latency_ms,
+               EvalSuiteResult.error, EvalSuiteResult.human_label,
+               EvalSuiteResult.created_at)
+        .where(EvalSuiteResult.run_id == run_id)
         .order_by(EvalSuiteResult.created_at, EvalSuiteResult.id)
-        .limit(1000))).scalars().all())
+        .limit(1000))).all())
 
 
 def _result_dict(r: EvalSuiteResult) -> dict:
@@ -536,14 +546,22 @@ async def create_suite(payload: SuiteIn, db: AsyncSession = Depends(get_db),
 @router.get("/eval-suites")
 async def list_suites(db: AsyncSession = Depends(get_db),
                       user=Depends(get_current_user)):
+    # FIX31-C: light columns, and case counts scoped to the listed
+    # page — the GROUP BY scanned every case the user ever recorded
+    # to count 100 suites (eval-tasks precedent above).
     rows = list((await db.execute(
-        select(EvalSuite).where(EvalSuite.user_id == user.id)
-        .order_by(desc(EvalSuite.created_at)).limit(100))).scalars().all())
+        select(EvalSuite.id, EvalSuite.name, EvalSuite.description,
+               EvalSuite.persona, EvalSuite.version, EvalSuite.approved,
+               EvalSuite.improvement_mode, EvalSuite.baseline_run_id,
+               EvalSuite.created_at)
+        .where(EvalSuite.user_id == user.id)
+        .order_by(desc(EvalSuite.created_at)).limit(100))).all())
     counts = {}
     if rows:
         counted = (await db.execute(
             select(EvalSuiteCase.suite_id, func.count())
-            .where(EvalSuiteCase.user_id == user.id)
+            .where(EvalSuiteCase.user_id == user.id,
+                   EvalSuiteCase.suite_id.in_([r.id for r in rows]))
             .group_by(EvalSuiteCase.suite_id))).all()
         counts = dict(counted)
     return {"suites": [_suite_out(s, counts.get(s.id, 0)) for s in rows]}
@@ -594,12 +612,12 @@ async def approve_suite(suite_id: str, db: AsyncSession = Depends(get_db),
 async def delete_suite(suite_id: str, db: AsyncSession = Depends(get_db),
                        user=Depends(get_current_user)):
     suite = await _owned_suite(db, suite_id, user.id)
+    # FIX12-PERF: bulk deletes (was full-row load + ORM delete per
+    # result/run/case/gate/proposal row).
     for model in (EvalSuiteResult, EvalSuiteRun, EvalSuiteCase,
                   EvalSuiteGate, EvalSuiteProposal):
-        rows = list((await db.execute(
-            select(model).where(model.suite_id == suite.id))).scalars().all())
-        for row in rows:
-            await db.delete(row)
+        await db.execute(sa_delete(model).where(
+            model.suite_id == suite.id))
     await db.delete(suite)
     await db.commit()
     return {"deleted": suite_id}
@@ -731,8 +749,24 @@ async def case_from_feedback(suite_id: str, payload: FeedbackCaseIn,
 
 # ------------------------------------------------------------------------ runs
 
+def _pat_egress_guard(request, what: str) -> None:
+    """FIX24-SEC: judge/model-draft egress rides a self-supplied
+    confirm flag (the email-send precedent) — a PAT could send
+    every prompt, reply and rubric to a judge model it chose, or
+    override a failed regression gate with its own reason. The
+    egress/override decision is the owner's, in a session;
+    ordinary suite runs on an approved suite stay admin-lite."""
+    from ..account_security import request_is_pat
+
+    if request_is_pat(request):
+        raise HTTPException(
+            status_code=403,
+            detail=f"An API token cannot {what} — the owner must "
+                   "confirm that in a signed-in session.")
+
+
 @router.post("/eval-suites/{suite_id}/run", status_code=201)
-async def run_suite(suite_id: str, payload: RunIn,
+async def run_suite(suite_id: str, payload: RunIn, request: Request,
                     db: AsyncSession = Depends(get_db),
                     user=Depends(get_current_user)):
     suite = await _owned_suite(db, suite_id, user.id)
@@ -744,6 +778,8 @@ async def run_suite(suite_id: str, payload: RunIn,
     if any(not m for m in models) or len(set(models)) != len(models):
         raise HTTPException(status_code=422, detail="Choose distinct model IDs.")
     judge_model = payload.judge_model.strip()
+    if judge_model:
+        _pat_egress_guard(request, "send eval material to a judge model")
     if judge_model and not payload.confirm_judge_egress:
         raise HTTPException(
             status_code=422,
@@ -979,11 +1015,13 @@ async def label_result(suite_id: str, result_id: str, payload: LabelIn,
 async def calibration(suite_id: str, db: AsyncSession = Depends(get_db),
                       user=Depends(get_current_user)):
     suite = await _owned_suite(db, suite_id, user.id)
+    # FIX15-SPEED: calibration reads label/passed/checks only.
     rows = list((await db.execute(
-        select(EvalSuiteResult).where(
+        select(EvalSuiteResult.human_label, EvalSuiteResult.passed,
+               EvalSuiteResult.checks_json).where(
             EvalSuiteResult.suite_id == suite.id,
             EvalSuiteResult.human_label.is_not(None))
-        .limit(1000))).scalars().all())
+        .limit(1000))).all())
     labelled = [{
         "human": r.human_label, "auto_passed": bool(r.passed),
         "scorer_types": [c.get("type") for c in _loads(r.checks_json, [])],
@@ -1032,6 +1070,7 @@ async def create_proposal(suite_id: str, payload: ProposalIn,
 @router.post("/eval-suites/{suite_id}/proposals/draft-from-failures",
              status_code=201)
 async def draft_proposal(suite_id: str, payload: DraftIn,
+                         request: Request,
                          db: AsyncSession = Depends(get_db),
                          user=Depends(get_current_user)):
     suite = await _owned_suite(db, suite_id, user.id)
@@ -1050,6 +1089,7 @@ async def draft_proposal(suite_id: str, payload: DraftIn,
     model = payload.model.strip()
     notes = ""
     if model:
+        _pat_egress_guard(request, "send eval material to a drafting model")
         if not payload.confirm_egress:
             raise HTTPException(
                 status_code=422,
@@ -1128,7 +1168,7 @@ async def draft_proposal(suite_id: str, payload: DraftIn,
 
 @router.post("/eval-suites/{suite_id}/proposals/{proposal_id}/evaluate")
 async def evaluate_proposal(suite_id: str, proposal_id: str,  # noqa: PLR0915 — claim + mutex + A/B in one route
-                            payload: EvaluateIn,
+                            payload: EvaluateIn, request: Request,
                             db: AsyncSession = Depends(get_db),
                             user=Depends(get_current_user)):
     """A/B oracle: current prompt vs candidate as system prompt, same
@@ -1145,6 +1185,8 @@ async def evaluate_proposal(suite_id: str, proposal_id: str,  # noqa: PLR0915 �
         raise HTTPException(status_code=409,
                             detail="Approve this suite before model calls.")
     judge_model = payload.judge_model.strip()
+    if judge_model:
+        _pat_egress_guard(request, "send eval material to a judge model")
     if judge_model and not payload.confirm_judge_egress:
         raise HTTPException(status_code=422,
                             detail="Confirm judge egress to use a judge model.")
@@ -1332,6 +1374,7 @@ async def reject_proposal(suite_id: str, proposal_id: str,
 
 @router.post("/eval-suites/{suite_id}/proposals/{proposal_id}/apply")
 async def apply_proposal(suite_id: str, proposal_id: str, payload: ApplyIn,
+                         request: Request,
                          db: AsyncSession = Depends(get_db),
                          user=Depends(get_current_user)):
     suite = await _owned_suite(db, suite_id, user.id)
@@ -1345,6 +1388,7 @@ async def apply_proposal(suite_id: str, proposal_id: str, payload: ApplyIn,
             raise HTTPException(status_code=409,
                                 detail="Mode is ultra: the gate must pass; "
                                        "no override is allowed.")
+        _pat_egress_guard(request, "override a failed regression gate")
         if not payload.override_reason.strip():
             raise HTTPException(
                 status_code=409,

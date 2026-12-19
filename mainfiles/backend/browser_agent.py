@@ -77,6 +77,34 @@ DRIVER_TIMEOUT_SECONDS = 120.0
 _BROWSER_LIVE: dict[str, dict[str, str]] = {}
 _BROWSER_LIVE_LOCK = threading.Lock()
 
+# FIX16-SPEED: every browser registry below is keyed by run id and
+# was unbounded — an abandoned pause/review/cancel (or a flood of
+# distinct run ids) kept its entry, and for paused sessions its
+# secret vault entry, for the process life. All stores now cap at
+# 512, evicting oldest first; evicting a paused session also drops
+# its secrets (and vice versa) so no secret outlives its session.
+_BROWSER_REGISTRY_MAX = 512
+
+
+def _bounded_browser_put(store: dict, key: str, value,
+                         paired: dict | None = None) -> None:
+    """Insert under _BROWSER_LIVE_LOCK (caller holds it), bounded."""
+    store.pop(key, None)
+    while len(store) >= _BROWSER_REGISTRY_MAX:
+        evicted = next(iter(store))
+        store.pop(evicted, None)
+        if paired is not None:
+            paired.pop(evicted, None)
+    store[key] = value
+
+
+def _bounded_browser_add(store: set, key: str) -> None:
+    """Add under _BROWSER_LIVE_LOCK (caller holds it), bounded."""
+    if key not in store:
+        while len(store) >= _BROWSER_REGISTRY_MAX:
+            store.discard(next(iter(store)))
+    store.add(key)
+
 # SG-0655: cancel registry, kept next to _BROWSER_LIVE under the same
 # lock so the route / live endpoint see cancel_requested atomically
 # with the in-flight flag. Same limits as the live registry:
@@ -93,7 +121,7 @@ CANCEL_MARKER_NAME = "cancel.requested"
 def request_browser_cancel(run_id: str) -> None:
     """Record a cancel request for an in-flight browser run (SG-0655)."""
     with _BROWSER_LIVE_LOCK:
-        _BROWSER_CANCEL.add(run_id)
+        _bounded_browser_add(_BROWSER_CANCEL, run_id)
 
 
 def is_browser_cancel_requested(run_id: str) -> bool:
@@ -123,7 +151,7 @@ PAUSE_MARKER_NAME = "pause.requested"
 def request_browser_pause(run_id: str) -> None:
     """Record a pause request for an in-flight browser run (SG-0655)."""
     with _BROWSER_LIVE_LOCK:
-        _BROWSER_PAUSE.add(run_id)
+        _bounded_browser_add(_BROWSER_PAUSE, run_id)
 
 
 def is_browser_pause_requested(run_id: str) -> bool:
@@ -206,7 +234,8 @@ def store_browser_paused(run_id: str, session: dict) -> None:
         # a missing mode to "selector").
         if "execution_mode" in session:
             stored["execution_mode"] = session.get("execution_mode")
-        _BROWSER_PAUSED[run_id] = stored
+        _bounded_browser_put(_BROWSER_PAUSED, run_id, stored,
+                             paired=_BROWSER_SECRETS)
 
 
 def get_browser_paused(run_id: str) -> dict | None:
@@ -241,9 +270,10 @@ def store_browser_secrets(run_id: str, secrets: list[dict]) -> None:
     if not secrets:
         return
     with _BROWSER_LIVE_LOCK:
-        _BROWSER_SECRETS[run_id] = {
+        _bounded_browser_put(_BROWSER_SECRETS, run_id, {
             str(s["name"]): str(s["value"]) for s in secrets
-            if isinstance(s, dict) and s.get("name") and s.get("value")}
+            if isinstance(s, dict) and s.get("name") and s.get("value")},
+            paired=_BROWSER_PAUSED)
 
 
 def get_browser_secrets(run_id: str) -> dict[str, str]:
@@ -432,10 +462,10 @@ def clear_cancel_marker(profile_dir: str | Path) -> None:
 def set_browser_live(run_id: str, mode: str) -> None:
     """Mark a browser run in flight (SG-0654)."""
     with _BROWSER_LIVE_LOCK:
-        _BROWSER_LIVE[run_id] = {
+        _bounded_browser_put(_BROWSER_LIVE, run_id, {
             "mode": mode,
             "started_at": datetime.now(UTC).isoformat(),
-        }
+        })
 
 
 def clear_browser_live(run_id: str) -> None:
@@ -620,14 +650,27 @@ def build_fill_plan(actions: list[dict]) -> dict:
             "navigates": navigates, "clicks": clicks}
 
 
+def _review_expired(entry: dict, now: datetime) -> bool:
+    try:
+        return now >= datetime.fromisoformat(entry["expires_at"])
+    except (KeyError, ValueError, TypeError):
+        return True
+
+
 def store_browser_review(run_id: str, review_id: str, plan_hash: str) -> None:
     """Store a review for a run (hash only, never filled values)."""
     expires = (datetime.now(UTC).timestamp() + REVIEW_TTL_SECONDS)
     with _BROWSER_LIVE_LOCK:
-        _BROWSER_REVIEWS[run_id] = {
+        # Prune expired reviews on store too (was read-only: an
+        # abandoned review stayed forever if never re-read).
+        now = datetime.now(UTC)
+        for stale in [k for k, v in _BROWSER_REVIEWS.items()
+                      if _review_expired(v, now)]:
+            _BROWSER_REVIEWS.pop(stale, None)
+        _bounded_browser_put(_BROWSER_REVIEWS, run_id, {
             "review_id": review_id, "plan_hash": plan_hash,
             "expires_at": datetime.fromtimestamp(expires, UTC).isoformat(),
-        }
+        })
 
 
 def get_browser_review(run_id: str) -> dict[str, str] | None:

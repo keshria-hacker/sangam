@@ -15,12 +15,14 @@ All owner-scoped: another account's chat/turn is a plain 404.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 from datetime import UTC, datetime
 
 from fastapi import Depends, HTTPException, Query, Request
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import llm
@@ -39,9 +41,9 @@ from ..chat_depth import (
     search_tools,
     turn_out,
 )
-from ..conditional_json import conditional_json
+from ..conditional_json import conditional_json, presented_etags
 from ..database import get_db
-from ..models import BackgroundTurn, Chat, Message
+from ..models import BackgroundTurn, Chat, Message, User
 from .common import router, visible_chat_scope
 
 
@@ -68,6 +70,7 @@ class BackgroundTurnIn(BaseModel):
 
 @router.post("/chats/{chat_id}/background-turns", status_code=202)
 async def create_background_turn(chat_id: str, payload: BackgroundTurnIn,
+                                 request: Request,
                                  db: AsyncSession = Depends(get_db),
                                  current_user=Depends(get_current_user)):
     """Start (or queue behind the running turn) a detached reply.
@@ -75,16 +78,37 @@ async def create_background_turn(chat_id: str, payload: BackgroundTurnIn,
     The reply runs server-side even if the browser closes; it lands
     in the chat and a notification announces it. Queueing a second
     turn while one runs is the queued-follow-up path."""
+    # FIX23-SEC: a detached turn with tools on is tool-using agent
+    # execution with nobody watching — session-only for a PAT, like
+    # every other execution start. An ordinary detached chat turn
+    # (no tools) stays an admin-lite write.
+    if payload.use_tools:
+        from ..account_security import request_is_pat
+
+        if request_is_pat(request):
+            raise HTTPException(
+                status_code=403,
+                detail="This API token cannot start a background "
+                       "turn with tools. Sign in to do that.")
     chat = await _visible_chat(db, chat_id, current_user.id)
     if not payload.content.strip():
         raise HTTPException(status_code=422, detail="Message is empty.")
     if not llm._resolve_model(payload.model):
         raise HTTPException(status_code=400, detail="Select an available model.")
     await reconcile_background_turns(db, current_user.id)
+    # FIX15-BACKEND: cap check + insert serialised on the owner's
+    # row write lock (night-queue precedent). Check-then-insert
+    # let concurrent creates all read "under cap" and all queue,
+    # bypassing MAX_QUEUED_PER_CHAT (spend + pump backlog).
+    await db.execute(
+        update(User).where(User.id == current_user.id)
+        .values(username=User.username)
+        .execution_options(synchronize_session=False))
     active = list(await db.scalars(select(BackgroundTurn.id).where(
         BackgroundTurn.chat_id == chat.id,
         BackgroundTurn.status.in_(("queued", "running")))))
     if len(active) >= MAX_QUEUED_PER_CHAT:
+        await db.rollback()
         raise HTTPException(
             status_code=429,
             detail=f"Too many background turns queued for this chat (max {MAX_QUEUED_PER_CHAT}).")
@@ -101,18 +125,54 @@ async def create_background_turn(chat_id: str, payload: BackgroundTurnIn,
 async def list_background_turns(chat_id: str, db: AsyncSession = Depends(get_db),
                                 current_user=Depends(get_current_user),
                                 request: Request = None):
-    chat = await _visible_chat(db, chat_id, current_user.id)
+    # FIX21-SPEED: the 3 s poll first fingerprints the page from
+    # light columns. Turn content (up to 100k chars each, 50
+    # turns) is immutable after create, so id + every mutable
+    # field + content length decides the payload; an unchanged
+    # poll answers 304 without hauling or serialising any content
+    # (before, the full body was built and hashed to earn the
+    # 304). A changed poll loads the full rows as before, under
+    # the fingerprint validator. Chat existence is a light id
+    # check for the same reason.
+    chat_id_owned = await db.scalar(select(Chat.id).where(
+        Chat.id == chat_id, visible_chat_scope(current_user.id)))
+    if chat_id_owned is None:
+        raise HTTPException(status_code=404, detail="Chat not found")
     await reconcile_background_turns(db, current_user.id)
+    etag = None
+    if request is not None:
+        light = (await db.execute(select(
+            BackgroundTurn.id, BackgroundTurn.model,
+            func.length(BackgroundTurn.content),
+            BackgroundTurn.use_tools, BackgroundTurn.status,
+            BackgroundTurn.steer_json,
+            BackgroundTurn.result_message_id, BackgroundTurn.error,
+            BackgroundTurn.created_at, BackgroundTurn.started_at,
+            BackgroundTurn.finished_at).where(
+            BackgroundTurn.chat_id == chat_id_owned,
+            BackgroundTurn.user_id == current_user.id)
+            .order_by(BackgroundTurn.created_at.desc(),
+                      BackgroundTurn.id.desc())
+            .limit(50))).all()
+        fingerprint = json.dumps(
+            [[value.isoformat() if hasattr(value, "isoformat")
+              else value for value in row] for row in light],
+            ensure_ascii=False, separators=(",", ":"), default=str)
+        etag = '"' + hashlib.sha256(
+            fingerprint.encode()).hexdigest()[:32] + '"'
+        presented = presented_etags(request)
+        if etag in presented or "*" in presented:
+            return Response(status_code=304, headers={
+                "ETag": etag, "Cache-Control": "private, no-cache"})
     rows = list(await db.scalars(
         select(BackgroundTurn).where(
-            BackgroundTurn.chat_id == chat.id,
+            BackgroundTurn.chat_id == chat_id_owned,
             BackgroundTurn.user_id == current_user.id)
         .order_by(BackgroundTurn.created_at.desc(), BackgroundTurn.id.desc())
         .limit(50)))
-    # P40-PERF: the 3 s background-turn poll revalidates by ETag —
-    # turn content/steer text no longer re-ships while unchanged.
     return conditional_json(
-        request, {"turns": [turn_out(t) for t in reversed(rows)]})
+        request, {"turns": [turn_out(t) for t in reversed(rows)]},
+        etag=etag)
 
 
 async def _own_turn(db: AsyncSession, turn_id: str, user_id: str) -> BackgroundTurn:
@@ -138,6 +198,9 @@ class SteerIn(BaseModel):
 async def steer_background_turn(turn_id: str, payload: SteerIn,
                                 db: AsyncSession = Depends(get_db),
                                 current_user=Depends(get_current_user)):
+    if not payload.message.strip():
+        raise HTTPException(status_code=422,
+                            detail="Steering message is empty.")
     # P38-STRESS: append is conditional on the exact queue read,
     # with a bounded re-read retry — two concurrent steers (or a
     # steer racing the drain) no longer lose one message to a
@@ -219,7 +282,7 @@ async def cancel_background_turn(turn_id: str, db: AsyncSession = Depends(get_db
 
 
 # ------------------------------------------------------------- fork tree
-def _chat_node(chat: Chat, depth: int, current_id: str) -> dict:
+def _chat_node(chat, depth: int, current_id: str) -> dict:
     return {
         "id": chat.id,
         "title": chat.title,
@@ -232,6 +295,40 @@ def _chat_node(chat: Chat, depth: int, current_id: str) -> dict:
     }
 
 
+# FIX10-PERF: the fork tree walked ancestors one query per level
+# (up to 50) and descendants one query per depth (up to 50 more),
+# loading full Chat rows (summary/instructions text included) for
+# a seven-column answer. Two recursive CTEs now fetch exactly the
+# node columns: ancestors in one query, descendants in one.
+# Semantics preserved: visibility ends the ancestor walk, cycles
+# stop both walks (path guard), 50-ancestor / 50-depth caps, and
+# the 500-node cap is applied level-by-level exactly as the old
+# breadth-first loop applied it (a level that crosses 500 is
+# included whole; the next level is not fetched into the answer).
+_TREE_COLUMNS = ("id, title, model, parent_chat_id, "
+                 "forked_from_message_id, created_at, updated_at")
+_TREE_VISIBLE = (
+    "((c.project_id IS NULL AND (c.owner_id IS NULL "
+    "OR c.owner_id = :uid)) OR (c.project_id IS NOT NULL AND EXISTS "
+    "(SELECT 1 FROM projects p WHERE p.id = c.project_id "
+    "AND p.user_id = :uid)))")
+
+
+def _tree_row(row):
+    from types import SimpleNamespace
+
+    from ..tolerant_types import parse_stored_datetime
+
+    return SimpleNamespace(
+        id=row[0], title=row[1], model=row[2], parent_chat_id=row[3],
+        forked_from_message_id=row[4],
+        created_at=parse_stored_datetime(row[5])
+        if row[5] is not None else None,
+        updated_at=parse_stored_datetime(row[6])
+        if row[6] is not None else None,
+        depth=row[7])
+
+
 @router.get("/chats/{chat_id}/tree")
 async def chat_tree(chat_id: str, db: AsyncSession = Depends(get_db),
                     current_user=Depends(get_current_user)):
@@ -239,44 +336,66 @@ async def chat_tree(chat_id: str, db: AsyncSession = Depends(get_db),
     every visible descendant. Cycle-safe, depth-capped, and only
     chats the caller can see appear (a parent they cannot see ends
     the ancestor walk honestly)."""
+    from sqlalchemy import text
+
     chat = await _visible_chat(db, chat_id, current_user.id)
-    ancestors: list[Chat] = []
-    seen = {chat.id}
-    cursor = chat
-    while cursor.parent_chat_id and cursor.parent_chat_id not in seen \
-            and len(ancestors) < 50:
-        parent = await db.scalar(select(Chat).where(
-            Chat.id == cursor.parent_chat_id,
-            visible_chat_scope(current_user.id)))
-        if parent is None:
-            break
-        ancestors.append(parent)
-        seen.add(parent.id)
-        cursor = parent
-    root = ancestors[-1] if ancestors else chat
-    # Descendants of the root (breadth-first over visible chats).
-    nodes: dict[str, tuple[Chat, int]] = {root.id: (root, 0)}
-    frontier = [root.id]
-    for depth in range(1, 51):
-        if not frontier or len(nodes) >= 500:
-            break
-        children = list(await db.scalars(select(Chat).where(
-            Chat.parent_chat_id.in_(frontier),
-            visible_chat_scope(current_user.id))
-            .order_by(Chat.created_at, Chat.id)))
-        frontier = []
-        for child in children:
-            if child.id not in nodes:
-                nodes[child.id] = (child, depth)
-                frontier.append(child.id)
-    ordered = sorted(nodes.values(),
-                     key=lambda item: (item[1], item[0].created_at or datetime.min,
-                                       item[0].id))
+    params = {"uid": current_user.id, "start": chat.id}
+    ancestor_rows = (await db.execute(text(
+        f"WITH RECURSIVE anc({_TREE_COLUMNS}, depth, path) AS ("
+        f" SELECT {_TREE_COLUMNS}, 0, ',' || id || ',' FROM chats"
+        "  WHERE id = :start"
+        " UNION ALL"
+        f" SELECT c.id, c.title, c.model, c.parent_chat_id,"
+        "  c.forked_from_message_id, c.created_at, c.updated_at,"
+        "  anc.depth + 1, anc.path || c.id || ','"
+        "  FROM chats c JOIN anc ON c.id = anc.parent_chat_id"
+        "  WHERE anc.depth < 50"
+        "   AND instr(anc.path, ',' || c.id || ',') = 0"
+        f"   AND {_TREE_VISIBLE})"
+        f" SELECT {_TREE_COLUMNS}, depth FROM anc"
+        " WHERE depth > 0 ORDER BY depth"), params)).all()
+    ancestors = [_tree_row(row) for row in ancestor_rows]
+    root_id = ancestors[-1].id if ancestors else chat.id
+    descendant_rows = (await db.execute(text(
+        f"WITH RECURSIVE des({_TREE_COLUMNS}, depth, path) AS ("
+        f" SELECT {_TREE_COLUMNS}, 0, ',' || id || ',' FROM chats"
+        "  WHERE id = :start"
+        " UNION ALL"
+        " SELECT c.id, c.title, c.model, c.parent_chat_id,"
+        "  c.forked_from_message_id, c.created_at, c.updated_at,"
+        "  des.depth + 1, des.path || c.id || ','"
+        "  FROM chats c JOIN des ON c.parent_chat_id = des.id"
+        "  WHERE des.depth < 50"
+        "   AND instr(des.path, ',' || c.id || ',') = 0"
+        f"   AND {_TREE_VISIBLE})"
+        f" SELECT {_TREE_COLUMNS}, depth FROM des ORDER BY depth"),
+        {"uid": current_user.id, "start": root_id})).all()
+    # Level-by-level 500-node cap, as the old BFS applied it.
+    nodes: list = []
+    level: list = []
+    level_depth = 0
+    for row in descendant_rows:
+        node = _tree_row(row)
+        if node.depth != level_depth:
+            if len(nodes) >= 500:
+                level = []
+                break
+            nodes.extend(level)
+            level = []
+            level_depth = node.depth
+        level.append(node)
+    else:
+        if len(nodes) < 500 or level_depth == 0:
+            nodes.extend(level)
+    ordered = sorted(
+        nodes,
+        key=lambda n: (n.depth, n.created_at or datetime.min, n.id))
     return {
-        "root_id": root.id,
+        "root_id": root_id,
         "current_id": chat.id,
-        "ancestors": [_chat_node(c, 0, chat.id) for c in reversed(ancestors)],
-        "nodes": [_chat_node(c, depth, chat.id) for c, depth in ordered],
+        "ancestors": [_chat_node(c, 0, chat.id)
+                      for c in reversed(ancestors)],
+        "nodes": [_chat_node(c, c.depth, chat.id) for c in ordered],
     }
 
 

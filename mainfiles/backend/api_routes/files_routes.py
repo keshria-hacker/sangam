@@ -28,6 +28,7 @@ from ..rag import chunk_text, delete_document_chunks, get_indexed_chunk, index_d
 from ..schemas import FileUploadOut
 from .common import (
     ALLOWED_MIME_TYPES,
+    content_disposition,
     file_text_matches,
     router,
     validate_upload_file,
@@ -102,6 +103,8 @@ async def list_files(
     oldest, name (A-Z), name_desc (Z-A, P14-CAPABILITY), largest or smallest
     (offset paging; ties break by name then id so pages are stable).
     """
+    # FIX30-BACKEND: huge offset overflowed SQLite INTEGER (500).
+    offset = min(offset, 100_000_000)
     if (cursor_created_at is None) != (cursor_id is None) or (offset and cursor_id is not None):
         raise HTTPException(status_code=422, detail="Use an offset or both file cursor fields.")
     if kind is not None and kind not in FILE_KINDS:
@@ -210,7 +213,7 @@ async def file_passage(  # noqa: PLR0913, PLR0917 — FastAPI handler parameters
     if chunk_index is None and not element_id:
         raise HTTPException(
             status_code=422,
-            detail="Give a chunk_index or element_id to open a passage.")
+            detail="Choose which part of the document to open first.")
     record = await _load_visible_upload(db, file_id, user.id)
     indexed = await run_in_threadpool(
         get_indexed_chunk, record.id, chunk_index, element_id)
@@ -321,13 +324,16 @@ async def _serve_original_upload(record: UploadedFile, *, inline: bool) -> FileR
         # No `filename=` argument: Starlette would turn that into
         # `Content-Disposition: attachment`. The header below keeps the
         # inline disposition so the browser renders instead of downloading.
-        # The filename is sanitised to [a-zA-Z0-9._-] at upload/rename, so
-        # it is safe to quote here.
+        # FIX17-BACKEND: through the shared safe helper — upload/
+        # rename sanitise today, but a legacy/corrupt row with a
+        # Hindi or quote/CRLF filename made the view 422/500 on
+        # header encoding instead of serving the file.
         return FileResponse(
             path, media_type=media_type,
             headers={
                 "Cache-Control": "private, no-store",
-                "Content-Disposition": f'inline; filename="{record.filename}"',
+                "Content-Disposition": content_disposition(
+                    record.filename, "inline"),
                 "X-Content-Type-Options": "nosniff",
             },
         )
@@ -572,11 +578,21 @@ async def delete_owned_upload(
             func.instr(literal(",") + Message.file_ids + literal(","),
                        literal(",") + file_id + literal(",")) > 0,
         ))).all()
+        # FIX13-PERF: group messages by their resulting file_ids and
+        # update each group in chunked IN statements (a file attached
+        # to 500 messages was 500 single-row UPDATEs; usually every
+        # message lands in one or two groups).
+        grouped: dict[str | None, list[str]] = {}
         for message_id, file_ids in rows:
             kept = [part for part in (file_ids or "").split(",")
                     if part and part != file_id]
-            await db.execute(update(Message).where(Message.id == message_id).values(
-                file_ids=",".join(kept) or None))
+            grouped.setdefault(",".join(kept) or None, []).append(message_id)
+        for new_file_ids, message_ids in grouped.items():
+            for start in range(0, len(message_ids), 500):
+                await db.execute(update(Message).where(
+                    Message.id.in_(message_ids[start:start + 500])).values(
+                    file_ids=new_file_ids)
+                    .execution_options(synchronize_session=False))
         # Stale-pointers batch (SG-0094/SG-0147): clear this file's id
         # from CrawlPage.file_id, in the same commit as the file-row
         # delete below. A crawl page's file_id is a live pointer to

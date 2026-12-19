@@ -11,13 +11,12 @@ from typing import Any
 
 from fastapi import Depends, HTTPException, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import desc, select
+from sqlalchemy import case, desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..artifact_kv import artifact_kv_write_lock
 from ..auth import get_current_user
 from ..database import get_db
-from ..jsonutil import loads_or
 from ..local_language import lookup, tag_text, type_entity
 from ..models import (
     Artifact,
@@ -167,6 +166,79 @@ async def seed_urls(payload: SeedIn, user=Depends(get_current_user)):
 
 # ---------------------------------------------------------------- media history
 
+def _media_title_columns():
+    """FIX32-C: title fields extracted in SQL. The history list
+    shows kind/status/title only (media.js), but every row hauled
+    and parsed input_json + result_json whole and shipped the
+    result back (100 jobs in the bench: 5.0 MB payload). Text
+    prompts are capped at the 160 chars the title keeps; corrupt
+    or non-object input degrades to no prompt/text exactly as
+    loads_or did, and non-scalar prompt/text values still render
+    through str() as before."""
+    col = MediaJob.input_json
+
+    def _field(path):
+        value = case(
+            (func.json_type(col, path) == "text",
+             func.substr(func.json_extract(col, path), 1, 160)),
+            else_=func.json_extract(col, path))
+        return case(
+            (func.json_valid(col) == 1,
+             case((func.json_type(col) == "object", value),
+                  else_=None)),
+            else_=None)
+
+    def _field_type(path):
+        return case(
+            (func.json_valid(col) == 1,
+             case((func.json_type(col) == "object",
+                   func.json_type(col, path)), else_=None)),
+            else_=None)
+
+    return (
+        _field("$.prompt").label("prompt"),
+        _field_type("$.prompt").label("prompt_type"),
+        _field("$.text").label("text"),
+        _field_type("$.text").label("text_type"),
+    )
+
+
+def _media_job_item(job) -> dict:
+    def _value(raw, raw_type):
+        if raw_type == "true":
+            return True
+        if raw_type == "false":
+            return False
+        if raw_type in ("object", "array") and isinstance(raw, str):
+            try:
+                return json.loads(raw)
+            except ValueError:
+                return None
+        return raw
+
+    prompt = _value(job.prompt, job.prompt_type)
+    text = _value(job.text, job.text_type)
+    title = str(prompt or text or job.kind)[:160]
+    return {
+        "id": job.id, "source": "job", "kind": job.kind,
+        "status": job.status, "title": title,
+        "error": job.error,
+        "created_at": job.created_at.isoformat() if job.created_at else None,
+        # FIX32-C: result omitted ({} like owned items); the whole
+        # record stays on GET /media-jobs/{id}.
+        "result": {},
+    }
+
+
+def _owned_media_item(row) -> dict:
+    return {
+        "id": row.media_id, "source": "generated", "kind": "image",
+        "status": "succeeded", "title": "Generated image", "error": None,
+        "created_at": row.claimed_at.isoformat() if row.claimed_at else None,
+        "result": {},
+    }
+
+
 @router.get("/media-history")
 async def media_history(  # noqa: PLR0913,PLR0917 — filter params + deps
         kind: str = "", status: str = "", q: str = "",
@@ -175,33 +247,63 @@ async def media_history(  # noqa: PLR0913,PLR0917 — filter params + deps
                         user=Depends(get_current_user)):
     """One owner-scoped history: media jobs + owned generated media."""
 
+    needle = q.strip().lower()
+    if not needle and limit >= 1:
+        # FIX28-B: without a text needle, kind/status are plain
+        # column filters and the merged top-`limit` can draw at most
+        # `limit` rows from either source (each source is newest-
+        # first and the merge sort is stable), so fetch/parse only
+        # those instead of 500 + 500 rows with their input/result
+        # JSON. `count` keeps its exact old meaning — filtered rows
+        # capped at 500 per source — via capped count subqueries.
+        # A needle still needs every title, so it keeps the old path.
+        job_where = [MediaJob.user_id == user.id]
+        if kind:
+            job_where.append(MediaJob.kind == kind)
+        if status:
+            job_where.append(MediaJob.status == status)
+        fetch = min(limit, 500)
+        rows = (await db.execute(
+            select(MediaJob.id, MediaJob.kind, MediaJob.status,
+                   *_media_title_columns(),
+                   MediaJob.error, MediaJob.created_at)
+            .where(*job_where)
+            .order_by(desc(MediaJob.created_at)).limit(fetch))).all()
+        items = [_media_job_item(job) for job in rows]
+        count = await db.scalar(select(func.count()).select_from(
+            select(MediaJob.id).where(*job_where).limit(500).subquery()))
+        if (not kind or kind == "image") \
+                and (not status or status == "succeeded"):
+            owned = (await db.execute(
+                select(ChatGeneratedMediaOwnership.media_id,
+                       ChatGeneratedMediaOwnership.claimed_at)
+                .where(ChatGeneratedMediaOwnership.owner_id == user.id)
+                .order_by(desc(ChatGeneratedMediaOwnership.claimed_at))
+                .limit(fetch))).all()
+            items.extend(_owned_media_item(row) for row in owned)
+            count += await db.scalar(select(func.count()).select_from(
+                select(ChatGeneratedMediaOwnership.media_id)
+                .where(ChatGeneratedMediaOwnership.owner_id == user.id)
+                .limit(500).subquery()))
+        items.sort(key=lambda i: i["created_at"] or "", reverse=True)
+        return {"items": items[:limit], "count": count}
+
+    # FIX15-SPEED: light columns (updated_at/user_id never read).
+    # FIX32-C: title fields only (see _media_title_columns).
     rows = (await db.execute(
-        select(MediaJob).where(MediaJob.user_id == user.id)
-        .order_by(desc(MediaJob.created_at)).limit(500))).scalars().all()
-    items: list[dict] = []
-    for job in rows:
-        inp, result = loads_or(job.input_json, {}), loads_or(job.result_json, {})
-        title = str(inp.get("prompt") or inp.get("text") or job.kind)[:160]
-        items.append({
-            "id": job.id, "source": "job", "kind": job.kind,
-            "status": job.status, "title": title,
-            "error": job.error,
-            "created_at": job.created_at.isoformat() if job.created_at else None,
-            "result": result if isinstance(result, dict) else {},
-        })
+        select(MediaJob.id, MediaJob.kind, MediaJob.status,
+               *_media_title_columns(),
+               MediaJob.error, MediaJob.created_at)
+        .where(MediaJob.user_id == user.id)
+        .order_by(desc(MediaJob.created_at)).limit(500))).all()
+    items: list[dict] = [_media_job_item(job) for job in rows]
     owned = (await db.execute(
-        select(ChatGeneratedMediaOwnership)
+        select(ChatGeneratedMediaOwnership.media_id,
+               ChatGeneratedMediaOwnership.claimed_at)
         .where(ChatGeneratedMediaOwnership.owner_id == user.id)
         .order_by(desc(ChatGeneratedMediaOwnership.claimed_at))
-        .limit(500))).scalars().all()
-    for row in owned:
-        items.append({
-            "id": row.media_id, "source": "generated", "kind": "image",
-            "status": "succeeded", "title": "Generated image", "error": None,
-            "created_at": row.claimed_at.isoformat() if row.claimed_at else None,
-            "result": {},
-        })
-    needle = q.strip().lower()
+        .limit(500))).all()
+    items.extend(_owned_media_item(row) for row in owned)
     items = [i for i in items
              if (not kind or i["kind"] == kind)
              and (not status or i["status"] == status)

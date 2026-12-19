@@ -41,7 +41,6 @@ from backend.ambient_ops import (
     plan_usage,
     validate_answers,
     validate_questions,
-    weekly_recap,
 )
 from backend.api_routes.common import router
 from backend.auth import get_current_user
@@ -55,7 +54,7 @@ from backend.permission_policy import PERMISSION_MATRIX
 from backend.run_events import publish_run_event
 from fastapi import Depends, HTTPException, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import desc, func, select
+from sqlalchemy import case, desc, func, literal_column, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 
@@ -65,19 +64,31 @@ def _voice_sensitive(tool: str) -> bool:
     return is_sensitive_tool(tool)
 
 
-def _approval_out(row: AgentApproval, run_title: str = "") -> dict:
-    try:
-        summary = json.loads(row.args_json or "{}")
-    except (ValueError, TypeError, RecursionError):
-        summary = {}
-    if not isinstance(summary, dict):
-        summary = {}
+def _approval_out(row, run_title: str = "") -> dict:
+    # FIX31-C: summary carries only the fields the strip renders
+    # (reason/stage, plus questions for the question tool), extracted
+    # in SQL by _owned_pending — the whole args_json (tool arguments,
+    # 200 x 50 KB in the bench: 10.1 MB per poll) was hauled, parsed
+    # and shipped on every 15 s poll. Missing keys stay missing;
+    # corrupt/non-object args degrade to {} as the parse did.
+    summary = {}
+    for name in ("reason", "stage"):
+        if getattr(row, f"{name}_type") is not None:
+            summary[name] = getattr(row, name)
+    questions = None
+    if row.tool == QUESTION_TOOL and row.questions_type is not None:
+        questions = row.questions
+        if row.questions_type in ("object", "array") \
+                and isinstance(questions, str):
+            try:
+                questions = json.loads(questions)
+            except ValueError:
+                questions = None
     return {
         "id": row.id, "run_id": row.run_id, "run_title": run_title,
         "tool": row.tool, "status": row.status, "source": "inbox",
         "summary": summary,
-        "questions": summary.get("questions") if row.tool == QUESTION_TOOL
-        else None,
+        "questions": questions,
         "can_always": row.tool in PERMISSION_MATRIX,
         # P47-VOICE: sensitive approvals need an on-screen tap;
         # voice alone cannot decide them (single source of truth).
@@ -86,15 +97,49 @@ def _approval_out(row: AgentApproval, run_title: str = "") -> dict:
     }
 
 
-async def _owned_pending(db: AsyncSession, user_id: str) -> list[AgentApproval]:
-    return list((await db.execute(
-        select(AgentApproval).where(
+async def _owned_pending(db: AsyncSession, user_id: str):
+    """Pending approvals + run titles, light columns only (FIX18-SPEED).
+
+    The strip poll used to load full AgentRun entities — steps_json
+    and error Text included — just to read id+title, in a second
+    query. Seeded 200 pending approvals on runs with 50 KB steps +
+    50 KB error: ~193 ms median per poll here; this one light JOIN
+    is ~2 ms and returns byte-identical items.
+
+    FIX31-C: args_json itself is no longer hauled either — only
+    reason/stage/questions are extracted in SQL (see _approval_out).
+    """
+    args = AgentApproval.args_json
+
+    def _field(path, expr=None):
+        value = expr if expr is not None else func.json_extract(args, path)
+        return case(
+            (func.json_valid(args) == 1,
+             case((func.json_type(args) == "object", value),
+                  else_=None)),
+            else_=None)
+
+    return (await db.execute(
+        select(
+            AgentApproval.id, AgentApproval.run_id, AgentApproval.tool,
+            AgentApproval.status, AgentApproval.created_at,
+            _field("$.reason", func.json_type(args, "$.reason"))
+            .label("reason_type"),
+            _field("$.reason").label("reason"),
+            _field("$.stage", func.json_type(args, "$.stage"))
+            .label("stage_type"),
+            _field("$.stage").label("stage"),
+            _field("$.questions", func.json_type(args, "$.questions"))
+            .label("questions_type"),
+            _field("$.questions").label("questions"),
+            AgentRun.title.label("run_title"),
+        )
+        .join(AgentRun, AgentRun.id == AgentApproval.run_id)
+        .where(
             AgentApproval.status == "pending",
-            AgentApproval.run_id.is_not(None),
-            AgentApproval.run_id.in_(
-                select(AgentRun.id).where(AgentRun.user_id == user_id)),
+            AgentRun.user_id == user_id,
         ).order_by(desc(AgentApproval.created_at))
-    )).scalars().all())
+    )).all()
 
 
 def _publish_approvals_changed(user_id: str, approval_id: str,
@@ -120,14 +165,7 @@ async def approval_strip(db: AsyncSession = Depends(get_db),
     refreshes on push; the 5s poll remains as fallback.
     """
     rows = await _owned_pending(db, user.id)
-    titles: dict[str, str] = {}
-    if rows:
-        runs = (await db.execute(
-            select(AgentRun).where(AgentRun.id.in_(
-                {r.run_id for r in rows if r.run_id}))
-        )).scalars().all()
-        titles = {r.id: r.title for r in runs}
-    items = [_approval_out(r, titles.get(r.run_id or "", "")) for r in rows]
+    items = [_approval_out(r, r.run_title or "") for r in rows]
     for tray_item in CHANNEL.pending(owner_id=user.id, filter_owner=True):
         entry = tray_item.to_dict()
         entry.update({"source": "tray", "run_title": "", "summary": {},
@@ -354,12 +392,29 @@ async def repeated_tasks(db: AsyncSession = Depends(get_db),
     Proposals only: turning one into a skill still goes through the
     existing draft/review path; nothing is auto-created.
     """
-    messages = (await db.execute(
-        select(Message.content)
+    # FIX21-SPEED: the miner reads only the first 200 collapsed
+    # chars of each ask, so haul a 4,000-char prefix (500 full
+    # messages could be 500 pasted documents). A prefix that
+    # already collapses to 200+ chars decides the card exactly;
+    # the rare almost-all-whitespace message is fetched whole.
+    rows = (await db.execute(
+        select(Message.id,
+               func.substr(Message.content, 1, 4000).label("prefix"),
+               func.length(Message.content).label("content_len"))
         .join(Chat, Message.chat_id == Chat.id)
         .where(Message.role == "user", Chat.owner_id == user.id)
         .order_by(desc(Message.created_at)).limit(500)
-    )).scalars().all()
+    )).all()
+    messages = [row.prefix or "" for row in rows]
+    need_full = [row.id for row in rows
+                 if (row.content_len or 0) > 4000
+                 and len(" ".join((row.prefix or "").split())) < 200]
+    if need_full:
+        full = dict((await db.execute(select(
+            Message.id, Message.content).where(
+            Message.id.in_(need_full)))).all())
+        messages = [full.get(row.id, text_)
+                    for row, text_ in zip(rows, messages, strict=True)]
     titles = (await db.execute(
         select(AgentRun.title).where(AgentRun.user_id == user.id)
         .order_by(desc(AgentRun.created_at)).limit(200)
@@ -396,31 +451,79 @@ async def memory_effectiveness_route(db: AsyncSession = Depends(get_db),
 @router.get("/insights/weekly-recap")
 async def weekly_recap_route(db: AsyncSession = Depends(get_db),
                              user=Depends(get_current_user)):
-    """Read-only aggregation over the caller's last 7 days."""
+    """Read-only aggregation over the caller's last 7 days.
+
+    FIX22-SPEED: grouped SQL aggregates instead of hauling every
+    run/approval row of the week into Python dicts for the pure
+    weekly_recap fold (which stays for direct callers). Payload
+    shape and values match that fold over the same rows: empty
+    status/kind read "unknown", tokens/cost clamp at 0, busiest
+    day / top model / longest run break ties by first-seen.
+    """
     since = datetime.now(UTC) - timedelta(days=7)
-    runs = (await db.execute(
-        select(AgentRun).where(AgentRun.user_id == user.id,
-                               AgentRun.created_at >= since)
-    )).scalars().all()
-    run_rows = []
-    for run in runs:
-        try:
-            steps = json.loads(run.steps_json or "[]")
-        except (ValueError, TypeError, RecursionError):
-            steps = []
-        run_rows.append({
-            "status": run.status, "kind": run.kind, "model": run.model,
-            "title": run.title, "tokens": run.tokens,
-            "cost_usd": run.cost_usd,
-            "steps": len(steps) if isinstance(steps, list) else 0,
-            "created_at": run.created_at,
-        })
-    approvals = (await db.execute(
-        select(AgentApproval).where(
-            AgentApproval.run_id.in_(
-                select(AgentRun.id).where(AgentRun.user_id == user.id)),
-            AgentApproval.created_at >= since)
-    )).scalars().all()
+    run_scope = (AgentRun.user_id == user.id,
+                 AgentRun.created_at >= since)
+    day = func.date(AgentRun.created_at).label("day")
+    group_rows = (await db.execute(
+        select(
+            AgentRun.status, AgentRun.kind, AgentRun.model, day,
+            func.count(),
+            func.coalesce(func.sum(case(
+                (AgentRun.tokens > 0, AgentRun.tokens), else_=0)), 0),
+            func.coalesce(func.sum(case(
+                (AgentRun.cost_usd > 0, AgentRun.cost_usd), else_=0)), 0),
+            func.min(AgentRun.created_at),
+            func.min(literal_column("agent_runs.rowid")),
+        ).where(*run_scope)
+        .group_by(AgentRun.status, AgentRun.kind, AgentRun.model, day)
+    )).all()
+    runs = tokens = 0
+    cost = 0.0
+    by_status: dict[str, int] = {}
+    by_kind: dict[str, int] = {}
+    by_day: dict[str, list] = {}
+    models: dict[str, list] = {}
+    for status, kind, model, day_value, raw_count, tok, cst, first_at, first_rid in group_rows:
+        count = int(raw_count)
+        runs += count
+        tokens += int(tok or 0)
+        cost += float(cst or 0.0)
+        by_status[str(status or "unknown")] = (
+            by_status.get(str(status or "unknown"), 0) + count)
+        by_kind[str(kind or "unknown")] = (
+            by_kind.get(str(kind or "unknown"), 0) + count)
+        if day_value:
+            slot = by_day.setdefault(str(day_value), [0, first_at, first_rid])
+            slot[0] += count
+            slot[1] = min(slot[1], first_at)
+            slot[2] = min(slot[2], first_rid)
+        if model:
+            slot = models.setdefault(str(model), [0, first_at, first_rid])
+            slot[0] += count
+            slot[1] = min(slot[1], first_at)
+            slot[2] = min(slot[2], first_rid)
+    # FIX18-SPEED steps count in SQL (json_valid/json_type guard
+    # keeps corrupt/non-list steps_json at 0); only the longest
+    # run's title is fetched, not every run's.
+    steps_count = case(
+        (text("json_valid(agent_runs.steps_json) "
+              "AND json_type(agent_runs.steps_json) = 'array'"),
+         func.json_array_length(AgentRun.steps_json)),
+        else_=0,
+    ).label("steps_count")
+    longest = (await db.execute(
+        select(AgentRun.title, steps_count).where(*run_scope)
+        .order_by(steps_count.desc(), AgentRun.created_at,
+                  literal_column("agent_runs.rowid"))
+        .limit(1))).first()
+    approval_rows = (await db.execute(
+        select(AgentApproval.status, func.count())
+        .join(AgentRun, AgentRun.id == AgentApproval.run_id)
+        .where(AgentRun.user_id == user.id,
+               AgentApproval.created_at >= since)
+        .group_by(AgentApproval.status))).all()
+    approval_counts = {status: int(count)
+                       for status, count in approval_rows}
     chats = await db.scalar(
         select(func.count()).select_from(Chat).where(
             Chat.owner_id == user.id, Chat.created_at >= since)) or 0
@@ -429,11 +532,35 @@ async def weekly_recap_route(db: AsyncSession = Depends(get_db),
         .join(Chat, Message.chat_id == Chat.id).where(
             Chat.owner_id == user.id,
             Message.created_at >= since)) or 0
-    return weekly_recap(
-        runs=run_rows,
-        approvals=[{"status": a.status, "created_at": a.created_at}
-                   for a in approvals],
-        chats=int(chats), messages=int(messages))
+    busiest = min(by_day.items(),
+                  key=lambda item: (-item[1][0], item[1][1], item[1][2]),
+                  default=None)
+    top_model = min(models.items(),
+                    key=lambda item: (-item[1][0], item[1][1], item[1][2]),
+                    default=None)
+    return {
+        "window_days": 7,
+        "since": since.isoformat(),
+        "runs": runs,
+        "runs_by_status": by_status,
+        "runs_by_kind": by_kind,
+        "tokens": tokens,
+        "cost_usd": round(cost, 4),
+        "approvals_decided": (approval_counts.get("approved", 0)
+                              + approval_counts.get("denied", 0)),
+        "approvals_pending": approval_counts.get("pending", 0),
+        "chats": max(0, int(chats or 0)),
+        "messages": max(0, int(messages or 0)),
+        "busiest_day": ({"date": busiest[0], "runs": busiest[1][0]}
+                        if busiest else None),
+        "top_model": ({"model": top_model[0], "runs": top_model[1][0]}
+                      if top_model else None),
+        "longest_run": ({"title": str(longest[0] or "")[:200],
+                         "steps": int(longest[1] or 0),
+                         "basis": "recorded step count (no wall-clock "
+                                  "duration is stored)"}
+                        if longest else None),
+    }
 
 
 # ------------------------------------------------------- lead report

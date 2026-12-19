@@ -64,7 +64,13 @@ MAX_ERROR_CHARS = 500
 # its credential, and httpx errors embed the request URL. Strip any
 # URL from anything stored or logged about a post attempt.
 _URL_RE = re.compile(r"https?://\S+")
-_GITHUB_TARGET_RE = re.compile(r"^[\w.\-]+/[\w.\-]+$")
+# FIX21-SEC: the old [\w.-]+/[\w.-]+ shape accepted "../.." — the
+# fixed-host URL repos/{target}/issues then normalised out of
+# /repos/ entirely, POSTing with the stored token to another
+# GitHub API path. Owner follows GitHub's own rule (no dots);
+# repo may be ".github" but never "." or "..".
+_GITHUB_TARGET_RE = re.compile(
+    r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/(?![.]{1,2}$)[A-Za-z0-9._-]{1,100}$")
 
 
 # ---------------------------------------------------------------------------
@@ -200,6 +206,9 @@ async def _send_to_integration(integration: AutomationIntegration,
         if not secret:
             raise RuntimeError("GitHub integration has no token set.")
         owner_repo = (integration.target or "").strip()
+        if not _GITHUB_TARGET_RE.match(owner_repo):
+            raise RuntimeError(
+                "GitHub target must be owner/repo, e.g. acme/sangam.")
         body = (
             f"Run {payload.get('run_id') or 'test'} finished with "
             f"status {payload.get('status')}.\n"

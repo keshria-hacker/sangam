@@ -27,13 +27,14 @@ over this module; the UI reads the stored record from
 """
 from __future__ import annotations
 
+import copy
 import os
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from .config import BASE_DIR
-from .json_store import atomic_update, read_json
+from .json_store import atomic_update, read_json_cached
 from .render_browser import BrowserRenderSession
 from .render_finish_gate import finish_generated_html
 
@@ -106,14 +107,18 @@ def save_render_check(artifact_id: str, version: int, outcome: dict) -> dict:
 
 def load_render_check(artifact_id: str) -> dict | None:
     """Load the latest check record for one artifact, or ``None``."""
-    store = read_json(store_path(), _empty_store())
+    # FIX23-SPEED: stat-validated parsed cache (see json_store).
+    store = read_json_cached(store_path(), _empty_store())
     if not isinstance(store, dict):
         return None
     artifacts = store.get("artifacts")
     if not isinstance(artifacts, dict):
         return None
     record = artifacts.get(artifact_id)
-    return record if isinstance(record, dict) else None
+    if not isinstance(record, dict):
+        return None
+    # The cached store is shared; hand out a copy of the one record.
+    return copy.deepcopy(record)
 
 
 def delete_render_check(artifact_id: str) -> None:
@@ -126,6 +131,27 @@ def delete_render_check(artifact_id: str) -> None:
             else _empty_store()
         )
         store["artifacts"].pop(artifact_id, None)
+        return store, None
+
+    atomic_update(store_path(), _mutate, default=_empty_store())
+
+
+def delete_render_checks(artifact_ids) -> None:
+    """Drop many entries in ONE store rewrite (FIX12-PERF: the
+    retention prune used to leave these behind entirely, and a
+    per-id loop would rewrite the whole store per artifact)."""
+    ids = {str(i) for i in artifact_ids}
+    if not ids:
+        return
+
+    def _mutate(current):
+        store = (
+            current
+            if isinstance(current, dict) and isinstance(current.get("artifacts"), dict)
+            else _empty_store()
+        )
+        for artifact_id in ids:
+            store["artifacts"].pop(artifact_id, None)
         return store, None
 
     atomic_update(store_path(), _mutate, default=_empty_store())

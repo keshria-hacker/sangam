@@ -13,6 +13,7 @@ from datetime import UTC, date, datetime, timedelta
 from fastapi import Depends, File, Form, HTTPException, Response, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
@@ -189,14 +190,28 @@ async def check_habit(habit_id: str, payload: CheckIn,
                 detail="You can only tick today or a day in the past year.")
     else:
         day = today
-    existing = (await db.execute(select(HabitCheckin).where(
-        HabitCheckin.habit_id == habit.id,
-        HabitCheckin.day == day))).scalars().first()
-    if existing is not None:
-        await db.delete(existing)  # tapping again un-ticks (mistake-safe)
-    else:
-        db.add(HabitCheckin(habit_id=habit.id, user_id=user.id, day=day))
-    await db.commit()
+    # FIX17-BACKEND: toggle is read-check-write; two concurrent
+    # taps could both see "none" and both insert, and the loser
+    # died on the (habit_id, day) unique constraint as a 500.
+    # Retry the toggle once against the winner's row instead.
+    for attempt in range(2):
+        existing = (await db.execute(select(HabitCheckin).where(
+            HabitCheckin.habit_id == habit.id,
+            HabitCheckin.day == day))).scalars().first()
+        if existing is not None:
+            await db.delete(existing)  # tapping again un-ticks (mistake-safe)
+        else:
+            db.add(HabitCheckin(habit_id=habit.id, user_id=user.id, day=day))
+        try:
+            await db.commit()
+            break
+        except IntegrityError:
+            await db.rollback()
+            if attempt == 1:
+                raise HTTPException(
+                    status_code=409,
+                    detail="That habit changed while you were tapping "
+                           "it. Try again.") from None
     days = (await _habit_days(db, [habit.id]))[habit.id]
     return {"habit": habit_out(habit, days, today)}
 

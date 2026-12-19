@@ -260,8 +260,18 @@ async def _load_knowledge_graph(  # noqa: PLR0913 — same 6-arg shape as get_kn
     true right now are shown. ``include_structure`` (P3-25) adds
     per-document section + element nodes with ``belongs_to`` edges,
     recomputed from each document's stored text."""
-    # Documents (uploaded files)
-    files = (await db.execute(select(UserFile).where(UserFile.visible_to(user.id)).limit(100))).scalars().all()
+    # Documents (uploaded files). FIX16-SPEED: light columns — the
+    # full rows hauled every file's extracted_text (and every
+    # chat's summary/memory columns) into Python for four display
+    # fields; extracted_text is fetched only when structures were
+    # actually asked for.
+    file_columns = [UserFile.id, UserFile.filename, UserFile.extension,
+                    UserFile.size_bytes]
+    if include_structure:
+        file_columns.append(UserFile.extracted_text)
+    files = (await db.execute(
+        select(*file_columns).where(UserFile.visible_to(user.id))
+        .limit(100))).all()
     documents = [
         {"id": f.id, "filename": f.filename, "mime_type": f.extension, "size": f.size_bytes}
         for f in files
@@ -269,8 +279,10 @@ async def _load_knowledge_graph(  # noqa: PLR0913 — same 6-arg shape as get_kn
 
     # Chats visible to the same account in History.
     chats = (await db.execute(
-        select(Chat).where(visible_chat_scope(user.id)).order_by(Chat.updated_at.desc()).limit(50)
-    )).scalars().all()
+        select(Chat.id, Chat.title, Chat.model)
+        .where(visible_chat_scope(user.id))
+        .order_by(Chat.updated_at.desc()).limit(50)
+    )).all()
     chat_dicts = [{"id": c.id, "title": c.title, "model": c.model} for c in chats]
 
     memories = [
@@ -327,10 +339,12 @@ async def _load_knowledge_graph(  # noqa: PLR0913 — same 6-arg shape as get_kn
     if include_structure:
         from ..multimodal_rag import structure_out
 
-        structures = [
+        # FIX16-SPEED: structure extraction is pure CPU over each
+        # file's full stored text (100 files); off the event loop.
+        structures = await asyncio.to_thread(lambda: [
             structure_out(f.id, f.filename, f.extracted_text or "")
             for f in files
-        ]
+        ])
 
     return build_knowledge_graph(
         memories=memories, documents=documents,
@@ -511,17 +525,22 @@ async def retrieve_knowledge(
     # P3-25 (#88 RAG-Anything): multimodal retrieval — hybrid results
     # enriched with belongs_to chains + interpretations, modality-aware
     # reranked, section-coherent. Same grade / fallback contract.
+    # FIX26-B: retrieval (embedding + Chroma + tokenize/rerank) is
+    # synchronous CPU/IO in every mode; inline it froze chat/phone
+    # polls for the whole search, twice on a weak-grade retry.
     if not ids:
         results = []
     elif mode == "keyword":
         from ..rag import retrieve_keyword_chunks
 
-        results = retrieve_keyword_chunks(q, ids, top_k=top_k)
+        results = await asyncio.to_thread(
+            retrieve_keyword_chunks, q, ids, top_k=top_k)
     elif mode == "vector":
         from ..hybrid_retrieval import make_citation
         from ..rag import retrieve_relevant_chunks
 
-        results = retrieve_relevant_chunks(q, ids, top_k=top_k)
+        results = await asyncio.to_thread(
+            retrieve_relevant_chunks, q, ids, top_k=top_k)
         for r in results:
             dist = r.get("score")
             r["score"] = round(1.0 / (1.0 + dist), 4) \
@@ -529,7 +548,8 @@ async def retrieve_knowledge(
             r["source"] = "vector"
             r["citation"] = make_citation(r, query=q)
     else:
-        results = retrieve_multimodal_chunks(q, ids, top_k=top_k)
+        results = await asyncio.to_thread(
+            retrieve_multimodal_chunks, q, ids, top_k=top_k)
     grade, top_score = grade_results(results, threshold=grade_threshold, query=q)
     if llm_grade and results:
         try:
@@ -546,7 +566,8 @@ async def retrieve_knowledge(
     if grade == "weak" and ids and mode == "hybrid":
         rewritten = rewrite_query(q)
         if rewritten != q:
-            retried = retrieve_multimodal_chunks(rewritten, ids, top_k=top_k)
+            retried = await asyncio.to_thread(
+                retrieve_multimodal_chunks, rewritten, ids, top_k=top_k)
             if retried:
                 results = retried
                 used_query = rewritten
@@ -627,7 +648,6 @@ async def ingest_url(
         IngestUrlError,
         html_to_text,
         slug_from_url,
-        validate_url,
     )
     from ..rag import index_document
 
@@ -648,10 +668,10 @@ async def ingest_url(
             "deduped": True,
             "note": "URL already ingested; existing document returned.",
         }
-    try:
-        validate_url(url)
-    except IngestUrlError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    # FIX33-D: no separate validate_url pass — get_capped
+    # resolves+pins once (off-loop) and raises the same
+    # IngestUrlError mapped to 422 below; the old shape paid
+    # two blocking DNS resolutions per ingest.
     # P9-BACKEND: shared streaming capped fetch (was a duplicated
     # download-then-slice copy of ingest_url.fetch_page_text).
     from ..ingest_url import BodyTooLarge, get_capped
@@ -661,13 +681,13 @@ async def ingest_url(
             url, max_bytes=MAX_BODY_BYTES,
             headers={"User-Agent": "Sangam/1.0 (+local-first)"})
     except BodyTooLarge:
-        raise HTTPException(status_code=413, detail="Page exceeds 2 MB ingestion limit") from None
+        raise HTTPException(status_code=413, detail="That page is over 2 MB, too large to save into Knowledge.") from None
     except IngestUrlError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except httpx.HTTPError:
         raise HTTPException(status_code=502, detail="Could not fetch URL") from None
     if status in (301, 302, 303, 307, 308):
-        raise HTTPException(status_code=422, detail="Redirects are not followed for ingestion")
+        raise HTTPException(status_code=422, detail="That address sends Sangam somewhere else, so the page was not saved. Open the final page address and add that one.")
     if status != 200:
         raise HTTPException(status_code=502, detail=f"URL returned HTTP {status}")
     content_type = (headers.get("content-type") or "").lower()
@@ -691,7 +711,10 @@ async def ingest_url(
     db.add(record)
     await db.commit()
     await db.refresh(record)
-    chunks = index_document(record.id, text, filename) if text else 0
+    # FIX15-SPEED: chunk+embed+vector-store is seconds of CPU/IO
+    # on a weak laptop — off the event loop (reindex already was).
+    chunks = await asyncio.to_thread(
+        index_document, record.id, text, filename) if text else 0
     # P21-EXTRACT: index_document returns -1 on failure; reporting
     # that as chunks_indexed with a success note hid a document
     # that search/RAG cannot find. Say so plainly.
@@ -794,7 +817,8 @@ async def _extract_and_save(  # noqa: PLR0913, PLR0917 — route context, all na
     db.add(record)
     await db.commit()
     await db.refresh(record)
-    chunks = index_document(record.id, stored, filename)
+    chunks = await asyncio.to_thread(
+        index_document, record.id, stored, filename)
     # P21-EXTRACT: -1 from index_document is a failure, not a count;
     # and a truncated extraction must say so in the save note too.
     note = "Saved to your knowledge."
@@ -863,7 +887,8 @@ async def create_watched_folder(
         elif raw_kind in ("web", "feed"):
             # P8-EXT-1 watched web page / P8-CONN-1 feed: path stores
             # the URL and the SSRF guard validates it now and per sync.
-            kind = validate_source_kind(raw_kind, raw_path)
+            # FIX33-D: web/feed validation resolves DNS — off-loop.
+            kind = await asyncio.to_thread(validate_source_kind, raw_kind, raw_path)
             stored_path = raw_path
             default_name = raw_path
         else:
@@ -1090,7 +1115,7 @@ async def start_crawl(
     """
     import uuid as _uuid
 
-    from ..ingest_url import IngestUrlError, validate_url
+    from ..ingest_url import IngestUrlError, validate_url_async
 
     seed_url = (payload or {}).get("seed_url")
     seed_url = seed_url.strip() if isinstance(seed_url, str) else ""
@@ -1114,7 +1139,7 @@ async def start_crawl(
     allow_local = bool(payload.get("allow_local", False))
     if not allow_local and seed_url:
         try:
-            validate_url(seed_url)
+            await validate_url_async(seed_url)
         except IngestUrlError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
     try:
@@ -1293,6 +1318,12 @@ async def _run_claimed_crawl(db, user, job, *, seed_url, max_depth,  # noqa: PLR
 
     cancelled = bool(summary.get("cancelled"))
     response_pages = []
+    # FIX15-SPEED: ids are pre-assigned (same 12-hex shape the
+    # column default mints) so every page row lands in ONE flush
+    # instead of a flush per page, and each page's chunk+embed
+    # indexing runs in a worker thread instead of freezing chat
+    # and polls for the whole crawl persist.
+    to_index: list[tuple[str, str, str]] = []
     for page in summary["pages"]:
         # P3-8 resume: pages already persisted by the interrupted
         # run are not re-persisted (their text is not in the resumed
@@ -1302,6 +1333,7 @@ async def _run_claimed_crawl(db, user, job, *, seed_url, max_depth,  # noqa: PLR
             continue
         text = page.get("text", "")
         record = UserFile(
+            id=_uuid.uuid4().hex[:12],
             filename=slug_from_url(page["url"]),
             owner_id=user.id,
             stored_path="",
@@ -1310,11 +1342,7 @@ async def _run_claimed_crawl(db, user, job, *, seed_url, max_depth,  # noqa: PLR
             extracted_text=text,
         )
         db.add(record)
-        await db.flush()
-        try:
-            index_document(record.id, text, record.filename)
-        except Exception:  # noqa: BLE001 — stored text still retrievable
-            pass
+        to_index.append((record.id, text, record.filename))
         db.add(
             CrawlPage(
                 id=f"cpg-{_uuid.uuid4().hex[:12]}",
@@ -1328,6 +1356,14 @@ async def _run_claimed_crawl(db, user, job, *, seed_url, max_depth,  # noqa: PLR
         )
         response_pages.append({k: v for k, v in page.items() if k != "text"})
         response_pages[-1]["file_id"] = record.id
+    if to_index:
+        await db.flush()
+        for file_id, text, filename in to_index:
+            try:
+                await asyncio.to_thread(
+                    index_document, file_id, text, filename)
+            except Exception:  # noqa: BLE001 — stored text still retrievable
+                pass
     # A cancelled crawl keeps the pages it already fetched (D-R4).
     # Conditional on still-running: a terminal state written by
     # anyone else is never clobbered back.
@@ -1563,7 +1599,7 @@ async def search_knowledge(
 
         notes = await asyncio.to_thread(
             search_memory_notes, q, limit, fuzzy=fuzzy,
-            note_type=note_type, tag=tag, score=score)
+            note_type=note_type, tag=tag, score=score, owner_id=user.id)
     # FIN-5 ranking preserved: stable sort by score over round-robin.
     results = [item for group in zip_longest(
         memories, documents, conversations, notes) for item in group if item]
@@ -1603,11 +1639,6 @@ async def kb_status(db: AsyncSession = Depends(get_db),
 
     from ..rag import CHUNKER_VERSION, chunk_index_summary  # noqa: PLC0415, TID252 — lazy rag import (file convention)
 
-    own = (await db.execute(select(
-        UserFile.id, UserFile.filename,
-        func.length(func.coalesce(UserFile.extracted_text, ""))).where(
-        UserFile.owner_id == user.id,
-        UserFile.deletion_pending.is_(False)))).all()
     # P16-STRESS: the chunk scan pages the whole vector index —
     # synchronous Chroma work must not block the event loop (a large
     # library froze every other request), and an unreachable store
@@ -1620,23 +1651,49 @@ async def kb_status(db: AsyncSession = Depends(get_db),
                    "your files are unchanged. Try again in a moment.")
     counts = summary["counts"]
     outdated_ids = summary["outdated"]
-    files = [{"file_id": fid, "filename": name,
-              "chunks": counts.get(fid, 0),
-              "has_text": bool(text_len)}
-             for fid, name, text_len in own]
-    outdated = [f for f in files if f["file_id"] in outdated_ids]
-    return {
-        "files": len(files),
-        "indexed_files": sum(1 for f in files if f["chunks"] > 0),
+    # FIX22-SPEED: fold the light rows in one pass — the old
+    # shape materialised every own file as a dict, then walked
+    # that list five more times to count, although only counts
+    # and the first 50 of each list are ever returned. (Streaming
+    # the rows measured slower than .all() here, so it stays.)
+    files = indexed = unindexed_count = outdated_count = 0
+    total_chunks = 0
+    unindexed_files: list[dict] = []
+    outdated: list[dict] = []
+    own = (await db.execute(select(
+        UserFile.id, UserFile.filename,
+        func.length(func.coalesce(UserFile.extracted_text, ""))).where(
+        UserFile.owner_id == user.id,
+        UserFile.deletion_pending.is_(False)))).all()
+    for fid, name, text_len in own:
+        files += 1
+        chunks = counts.get(fid, 0)
+        total_chunks += chunks
+        if chunks > 0:
+            indexed += 1
+        entry = None
         # A file with no extracted text is not "waiting to index".
-        "unindexed_files": [f for f in files
-                            if f["chunks"] == 0 and f["has_text"]][:50],
-        "unindexed_count": sum(1 for f in files
-                               if f["chunks"] == 0 and f["has_text"]),
-        "outdated_files": len(outdated),
-        "outdated": outdated[:50],
+        if chunks == 0 and text_len:
+            unindexed_count += 1
+            if len(unindexed_files) < 50:
+                entry = {"file_id": fid, "filename": name,
+                         "chunks": chunks, "has_text": True}
+                unindexed_files.append(entry)
+        if fid in outdated_ids:
+            outdated_count += 1
+            if len(outdated) < 50:
+                outdated.append(entry or {
+                    "file_id": fid, "filename": name,
+                    "chunks": chunks, "has_text": bool(text_len)})
+    return {
+        "files": files,
+        "indexed_files": indexed,
+        "unindexed_files": unindexed_files,
+        "unindexed_count": unindexed_count,
+        "outdated_files": outdated_count,
+        "outdated": outdated,
         "chunker_version": CHUNKER_VERSION,
-        "total_chunks": sum(f["chunks"] for f in files),
+        "total_chunks": total_chunks,
     }
 
 

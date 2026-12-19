@@ -9,6 +9,8 @@ no Alembic revision).
 """
 from __future__ import annotations
 
+import asyncio
+
 from backend.auth import get_current_user
 from backend.motion_explainer import MOTION_TEMPLATES, detect_engines
 from fastapi import Depends
@@ -26,7 +28,9 @@ async def motion_engines(user=Depends(get_current_user)):
     user writes a scene, so an unavailable engine is visible up front
     instead of failing a render.
     """
-    return detect_engines()
+    # FIX12-PERF: interpreter probes are subprocess work; never
+    # on the event loop (60 s cache inside detect_engines).
+    return await asyncio.to_thread(detect_engines)
 
 
 @router.get("/motion/templates")

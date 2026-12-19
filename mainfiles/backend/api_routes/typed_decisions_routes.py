@@ -19,6 +19,8 @@ api_routes/typed_decisions_routes.py — typed decisions API (P3-68).
 """
 
 import base64
+
+from starlette.concurrency import run_in_threadpool
 from typing import Any
 
 from backend import llm
@@ -42,7 +44,7 @@ from backend.typed_decisions import (
 )
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel
-from sqlalchemy import desc, select
+from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .common import router
@@ -93,6 +95,14 @@ def _decode_b64(value: str | None, field: str) -> bytes:
     return raw
 
 
+async def _decode_b64_async(value: str | None, field: str) -> bytes:
+    """FIX14-SPEED: large base64 decodes off the event loop (see
+    image_routes._decode_b64_async)."""
+    if value and len(value) > 262_144:
+        return await run_in_threadpool(_decode_b64, value, field)
+    return _decode_b64(value, field)
+
+
 def _image_part(raw: bytes) -> dict:
     """One image_url part: mime sniffed from magic bytes, never guessed."""
     if raw[:8] == b"\x89PNG\r\n\x1a\n":
@@ -102,6 +112,17 @@ def _image_part(raw: bytes) -> dict:
     else:
         mime = "image/png"
     return {"mime": mime, "data_b64": base64.b64encode(raw).decode()}
+
+
+async def _image_parts_async(reference: bytes, target: bytes) -> list[dict]:
+    """FIX29-B: the decode hops threads for large payloads
+    (_decode_b64_async) but the re-encode for the provider payload
+    ran on the loop — 2 x 10 MB measured ~83 ms here (the
+    /image/describe FIX17 shape, missed here). Same threshold."""
+    if len(reference) + len(target) > 262_144:
+        return await run_in_threadpool(
+            lambda: [_image_part(reference), _image_part(target)])
+    return [_image_part(reference), _image_part(target)]
 
 
 async def _resolve_engine(payload_engine: str, db: AsyncSession,
@@ -265,9 +286,9 @@ async def photo_vs_record(payload: PhotoVsRecordIn,
             validate_threshold(payload.threshold)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
-    reference = _decode_b64(payload.reference_image_b64,
+    reference = await _decode_b64_async(payload.reference_image_b64,
                             "reference_image_b64")
-    target = _decode_b64(payload.target_image_b64, "target_image_b64")
+    target = await _decode_b64_async(payload.target_image_b64, "target_image_b64")
     model_id = await _reserve_model(payload.engine, db, user)
     evidence: dict[str, Any] = {
         "check": "photo-vs-record",
@@ -290,7 +311,7 @@ async def photo_vs_record(payload: PhotoVsRecordIn,
                 question_type="choice",
                 allowed_answers=["match", "mismatch"],
                 evidence=evidence,
-                images=[_image_part(reference), _image_part(target)],
+                images=await _image_parts_async(reference, target),
                 threshold=payload.threshold, engine=engine,
                 engine_name=engine_name)
         except LocalEngineNotEvaluated as exc:
@@ -334,7 +355,22 @@ async def get_calibration(db: AsyncSession = Depends(get_db),
     Accuracy appears only over user-confirmed outcomes; with none
     known the report says so and claims no accuracy.
     """
-    rows = (await db.execute(
-        select(DecisionRecord).where(DecisionRecord.user_id == user.id)
-    )).scalars().all()
-    return calibration_summary(list(rows))
+    # FIX20-SPEED: grouped counts in SQL — the summary reads only
+    # engine/outcome/abstained/user_verdict, but the old shape
+    # loaded every record whole (question + three JSON blobs) and
+    # parsed all of it (5,000 seeded: ~1.3 s median here). The
+    # grouped rows carry _count weights into the same summary.
+    grouped = (await db.execute(
+        select(DecisionRecord.engine, DecisionRecord.outcome,
+               DecisionRecord.abstained, DecisionRecord.user_verdict,
+               func.count())
+        .where(DecisionRecord.user_id == user.id)
+        .group_by(DecisionRecord.engine, DecisionRecord.outcome,
+                  DecisionRecord.abstained,
+                  DecisionRecord.user_verdict))).all()
+    records = [
+        {"engine": engine, "outcome": outcome,
+         "abstained": bool(abstained), "user_verdict": verdict,
+         "_count": count}
+        for engine, outcome, abstained, verdict, count in grouped]
+    return calibration_summary(records)

@@ -16,6 +16,7 @@ POST /diagrams/export-png       (P3-10) IR doc -> PNG at 2x (Pillow)
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 
 from backend.diagram_import import (
@@ -250,8 +251,11 @@ async def export_diagram_png_endpoint(payload: DiagramExportIrIn, user=Depends(g
     diagram must validate first."""
     diagram = _validated_export_diagram(payload)
     try:
-        png = render_png_2x(diagram, payload.nodes,
-                            accent=payload.accent or ACCENT_DEFAULT)
+        # FIX15-SPEED: Pillow raster at 2x off the event loop
+        # (poster export already threadpools its render).
+        png = await asyncio.to_thread(
+            render_png_2x, diagram, payload.nodes,
+            accent=payload.accent or ACCENT_DEFAULT)
     except ValueError as exc:  # P12-STRESS: oversized diagram/canvas
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return Response(

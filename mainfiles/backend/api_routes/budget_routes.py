@@ -145,12 +145,23 @@ async def budget_usage_csv(
     """The caller's own ledger rows as CSV (bounded, newest last)."""
     days = max(1, min(int(days), 365))
     since = datetime.now(UTC) - timedelta(days=days)
+    # FIX21-SPEED: only the exported columns (10,000 rows max).
     rows = (await db.execute(
-        select(UsageLedgerEntry).where(
+        select(
+            UsageLedgerEntry.created_at, UsageLedgerEntry.modality,
+            UsageLedgerEntry.provider, UsageLedgerEntry.model,
+            UsageLedgerEntry.status, UsageLedgerEntry.input_tokens,
+            UsageLedgerEntry.output_tokens,
+            UsageLedgerEntry.cached_input_tokens,
+            UsageLedgerEntry.estimated_cost_usd,
+            UsageLedgerEntry.worst_case_cost_usd,
+            UsageLedgerEntry.latency_ms,
+            UsageLedgerEntry.error_category,
+        ).where(
             UsageLedgerEntry.user_id == current_user.id,
             UsageLedgerEntry.created_at >= since,
         ).order_by(UsageLedgerEntry.created_at).limit(10_000)
-    )).scalars().all()
+    )).all()
     buffer = io.StringIO()
     writer = csv.writer(buffer)
     writer.writerow([

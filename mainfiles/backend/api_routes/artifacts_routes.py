@@ -10,13 +10,14 @@ from pathlib import Path
 from fastapi import Depends, File, HTTPException, Query, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, PlainTextResponse
-from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import and_, func, or_, select, desc, update
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+from sqlalchemy import and_, delete as sa_delete, func, or_, select, desc, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.artifact_reproduce import (
     build_manifest,
     delete_manifest,
+    delete_manifests,
     load_manifest,
     reproduce_artifact,
     save_manifest,
@@ -24,6 +25,7 @@ from backend.artifact_reproduce import (
 from ..artifact_capability import chart_from_rows, regenerate_content, validate_react_source
 from backend.artifact_render_check import (
     delete_render_check,
+    delete_render_checks,
     load_render_check,
     run_artifact_render_check,
     save_render_check,
@@ -46,7 +48,7 @@ from ..document_capability import DocumentCapabilityError
 # 0.015 s patience-bounded; small inputs delegate to difflib
 # exactly, so ordinary version diffs are byte-identical.
 from backend.line_diff import unified_diff
-from ..models import Artifact, ArtifactVersion, UploadedFile
+from ..models import Artifact, ArtifactKVEntry, ArtifactVersion, UploadedFile
 from ..rag import index_document
 from backend.artifact_staging import (  # noqa: F401 — re-exported for existing importers
     _VERSION_ORDER,
@@ -91,9 +93,90 @@ _DIFF_OUTPUT_LIMIT = 64_000
 
 class ArtifactUpdate(KeyedIn):
     title: str | None = None
+
+    @field_validator("title", mode="after")
+    @classmethod
+    def _bound_title(cls, value: str | None) -> str | None:
+        # FIX9-E2E: same String(200) bound as ArtifactIn (truncate,
+        # never reject a save over a long title).
+        return value[:200] if value is not None else None
+
     content: str | None = None
     language: str | None = Field(default=None, max_length=32)
     expected_version: int | None = Field(default=None, ge=1)
+
+
+
+def _validate_artifact_content(art_type: str, content: str,
+                               *, creating: bool) -> str:
+    """Type validation for artifact content (pure CPU).
+
+    Returns the content to store (poster designs canonicalised).
+    Raises HTTPException(422) with the same detail as before.
+    """
+    if creating and art_type == "react":
+        try:
+            validate_react_source(content)
+        except DocumentCapabilityError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if art_type == "slides":
+        # P10-SLIDES: a drag-editor deck is validated before it is
+        # stored; old markdown slides content is untouched by this
+        # check. Only slides artifacts: a doc quoting deck JSON is
+        # just text (P10-STRESS).
+        from ..slide_deck import SlideDeckError, validate_deck_content
+
+        try:
+            validate_deck_content(content)
+        except SlideDeckError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if creating and art_type == "figure":
+        # P3-23 (#89 anatomy, SVG-only): a figure artifact is its
+        # model, so creation re-runs the geometric self-audit — an
+        # intersecting figure, a readout that disagrees with the
+        # model, or a WebGL/shader payload cannot be saved.
+        from ..isometric_figures import validate_figure_content
+
+        try:
+            validate_figure_content(content)
+        except DocumentCapabilityError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if art_type == "sheet" and content.strip():
+        from ..spreadsheet import SpreadsheetError, is_workbook_content, parse_workbook
+        if is_workbook_content(content):
+            try:
+                parse_workbook(content)
+            except SpreadsheetError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if art_type == "poster":
+        # P10-DESIGN: a poster artifact is its design JSON — validate
+        # and store the canonical form, so a broken design cannot be
+        # saved and later fail at export time.
+        from ..poster_design import PosterDesignError, canonical_poster_content
+
+        try:
+            content = canonical_poster_content(content)
+        except PosterDesignError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return content
+
+
+async def _validate_artifact_content_async(
+        art_type: str, content: str, *, creating: bool) -> str:
+    """FIX16-SPEED: large artifact validation off the event loop.
+
+    A 15,000-cell workbook parse measured ~38 ms CPU here (deck /
+    poster / figure validation scale with content too, and content
+    rides the 40 MiB large body tier); inline it stalled chat and
+    phone polls on every big save. Small content stays inline — a
+    thread hop would cost more than the check.
+    """
+    if len(content) > 65_536:
+        return await run_in_threadpool(
+            _validate_artifact_content, art_type, content,
+            creating=creating)
+    return _validate_artifact_content(art_type, content,
+                                      creating=creating)
 
 
 @router.post("/artifacts", status_code=201)
@@ -103,50 +186,8 @@ async def create_artifact(payload: ArtifactIn, db: AsyncSession = Depends(get_db
 
     if payload.type not in ARTIFACT_TYPES:
         raise HTTPException(status_code=422, detail=f"Unknown artifact type: {payload.type!r}.")
-    if payload.type == "react":
-        try:
-            validate_react_source(payload.content)
-        except DocumentCapabilityError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
-    # P10-SLIDES: a drag-editor deck is validated before it is stored;
-    # old markdown slides content is untouched by this check. Only
-    # slides artifacts: a doc quoting deck JSON is just text
-    # (P10-STRESS).
-    if payload.type == "slides":
-        from ..slide_deck import SlideDeckError, validate_deck_content
-
-        try:
-            validate_deck_content(payload.content)
-        except SlideDeckError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
-    if payload.type == "figure":
-        # P3-23 (#89 anatomy, SVG-only): a figure artifact is its model,
-        # so creation re-runs the geometric self-audit — an intersecting
-        # figure, a readout that disagrees with the model, or a
-        # WebGL/shader payload cannot be saved.
-        from ..isometric_figures import validate_figure_content
-
-        try:
-            validate_figure_content(payload.content)
-        except DocumentCapabilityError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
-    if payload.type == "sheet" and payload.content.strip():
-        from ..spreadsheet import SpreadsheetError, is_workbook_content, parse_workbook
-        if is_workbook_content(payload.content):
-            try:
-                parse_workbook(payload.content)
-            except SpreadsheetError as exc:
-                raise HTTPException(status_code=422, detail=str(exc)) from exc
-    if payload.type == "poster":
-        # P10-DESIGN: a poster artifact is its design JSON — validate
-        # and store the canonical form, so a broken design cannot be
-        # saved and later fail at export time.
-        from ..poster_design import PosterDesignError, canonical_poster_content
-
-        try:
-            payload.content = canonical_poster_content(payload.content)
-        except PosterDesignError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
+    payload.content = await _validate_artifact_content_async(
+        payload.type, payload.content, creating=True)
     # P49-PERF: exactly-once sibling — validation above is pure and
     # runs before the claim (a refusal burns no intent); staging +
     # commit + manifest are the claimed effect. A double-tap or a
@@ -158,7 +199,8 @@ async def create_artifact(payload: ArtifactIn, db: AsyncSession = Depends(get_db
         await db.commit()
         # P3-48: persist the reproduce manifest only after commit.
         if payload.reproduce is not None:
-            save_manifest(art.id, payload.reproduce)
+            # FIX23-SPEED: whole-store rewrite off the event loop.
+            await run_in_threadpool(save_manifest, art.id, payload.reproduce)
         return {"id": art.id, "version": ver.version}
 
     return await run_create_once(
@@ -265,7 +307,7 @@ async def create_chart_artifact_from_data(payload: ArtifactFromDataIn,
         # reproduce manifest is populated at generation time —
         # the rows are the recipe, and Reproduce rebuilds the
         # identical chart.
-        save_manifest(art.id, build_manifest(
+        await run_in_threadpool(save_manifest, art.id, build_manifest(
             kind="chart",
             params={"kind": payload.kind, "title": payload.title},
             source_text=_json.dumps(chart, ensure_ascii=False),
@@ -513,33 +555,46 @@ async def list_artifacts(db: AsyncSession = Depends(get_db),
     from sqlalchemy import func
 
     params = PaginationParams(limit=limit, offset=offset)
-    base = select(Artifact).where(Artifact.user_id == user.id)
+    conditions = [Artifact.user_id == user.id]
     if type:
-        base = base.where(Artifact.type == type)
+        conditions.append(Artifact.type == type)
     if term := q.strip():
         title_matches = Artifact.title.icontains(term, autoescape=True)
-        base = base.where(
+        conditions.append(
             or_(title_matches, current_artifact_text().icontains(term, autoescape=True))
             if search_content else title_matches
         )
     total = (await db.execute(
-        select(func.count()).select_from(base.subquery()))).scalar() or 0
+        select(func.count()).select_from(Artifact).where(
+            *conditions))).scalar() or 0
     # D-P4-A3-6 (F-P2-03): rows carry date + size. The size is the length
     # of the current version's content, computed in SQL over the existing
-    # current-version subquery — no schema change, no extra round trip.
-    size_expr = func.coalesce(func.length(current_artifact_text()), 0)
-    stmt = (
-        base.add_columns(size_expr.label("size_bytes"))
+    # current-version subquery — no schema change.
+    # FIX23-SPEED: page first, sizes second. With the size expression
+    # in the page query SQLite evaluated length(content) for every
+    # matching artifact before LIMIT (2,000 x 50 KB measured ~244 ms
+    # for a 50-row page); the same expression restricted to the
+    # page ids measures ~8 ms. Light columns too — the list never
+    # returns user_id/created_at.
+    rows = (await db.execute(
+        select(Artifact.id, Artifact.title, Artifact.type,
+               Artifact.language, Artifact.updated_at)
+        .where(*conditions)
         .order_by(desc(Artifact.updated_at), Artifact.id)
         .limit(params.limit)
-        .offset(params.offset)
-    )
-    rows = (await db.execute(stmt)).all()
+        .offset(params.offset))).all()
+    sizes: dict[str, int] = {}
+    if rows:
+        size_expr = func.coalesce(func.length(current_artifact_text()), 0)
+        sizes = dict((await db.execute(
+            select(Artifact.id, size_expr).where(
+                Artifact.id.in_([row[0] for row in rows])))).all())
     items = [
-        {"id": a.id, "title": a.title, "type": a.type, "language": a.language,
-         "updated_at": a.updated_at.isoformat() if a.updated_at else None,
-         "size_bytes": size_bytes}
-        for a, size_bytes in rows
+        {"id": row[0], "title": row[1], "type": row[2],
+         "language": row[3],
+         "updated_at": row[4].isoformat() if row[4] else None,
+         "size_bytes": sizes.get(row[0], 0)}
+        for row in rows
     ]
     return {"artifacts": items, "pagination": paginate(items, total, params)["pagination"]}
 
@@ -567,12 +622,14 @@ async def get_artifact(artifact_id: str, db: AsyncSession = Depends(get_db),
     art, ver = row
     if not ver and (version or revision_id is not None):
         raise HTTPException(status_code=404, detail="Version not found")
-    manifest = load_manifest(art.id)
+    # FIX23-SPEED: store reads off the event loop (cached parse,
+    # but a cold store is a whole-file parse).
+    manifest = await run_in_threadpool(load_manifest, art.id)
     # P3-55: surface the latest render-check verdict only when it was
     # run against this version — a stale verdict is never presented as
     # the current gate state.
     render_check = None
-    stored_check = load_render_check(art.id)
+    stored_check = await run_in_threadpool(load_render_check, art.id)
     if stored_check and stored_check.get("version") == (ver.version if ver else 1):
         render_check = stored_check
     return {"id": art.id, "title": art.title, "type": art.type,
@@ -615,7 +672,8 @@ async def render_check_artifact(artifact_id: str, db: AsyncSession = Depends(get
             label=f"artifact {artifact_id}")
     except BrowserUnavailableError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
-    record = save_render_check(artifact_id, latest.version, outcome)
+    record = await run_in_threadpool(
+        save_render_check, artifact_id, latest.version, outcome)
     return {"id": artifact_id, "version": latest.version,
             "revision_id": latest.id, "done": outcome["done"],
             "verdict": outcome["verdict"], "rounds": outcome["rounds"],
@@ -639,12 +697,13 @@ async def reproduce_artifact_endpoint(artifact_id: str, db: AsyncSession = Depen
     latest = (await db.execute(_artifact_versions(artifact_id).limit(1))).scalar_one_or_none()
     if latest is None:
         raise HTTPException(status_code=404, detail="Artifact has no saved version")
-    manifest = load_manifest(artifact_id)
+    manifest = await run_in_threadpool(load_manifest, artifact_id)
     if manifest is None:
         raise HTTPException(
             status_code=422,
             detail="No reproduce manifest is stored for this artifact.")
-    outcome = reproduce_artifact(art.type, latest.content or "", manifest)
+    outcome = await run_in_threadpool(
+        reproduce_artifact, art.type, latest.content or "", manifest)
     return {"id": artifact_id, "version": latest.version,
             "revision_id": latest.id, **outcome}
 
@@ -654,44 +713,18 @@ async def update_artifact(artifact_id: str, payload: ArtifactUpdate,
                           db: AsyncSession = Depends(get_db),
                           user=Depends(get_current_user)):
     if payload.content is not None:
-        art_type = await db.scalar(select(Artifact.type).where(
-            Artifact.id == artifact_id, Artifact.user_id == user.id))
-        if art_type == "sheet":
-            from ..spreadsheet import SpreadsheetError, is_workbook_content, parse_workbook
-            if is_workbook_content(payload.content):
-                try:
-                    parse_workbook(payload.content)
-                except SpreadsheetError as exc:
-                    raise HTTPException(status_code=422, detail=str(exc)) from exc
-    # P10-DESIGN: poster content is validated (and canonicalised)
-    # before the write lock; the type never changes, so this pre-read
-    # cannot race the update below. Another account's artifact is the
-    # same 404 as a missing one.
-    if payload.content is not None:
+        # FIX16-SPEED: one type read (was the same scalar query
+        # twice, once for sheet and once for poster/slides), and
+        # validation off the event loop for large content. The
+        # type never changes, so this pre-read cannot race the
+        # update below; another account's artifact is the same 404
+        # as a missing one.
         art_type = await db.scalar(select(Artifact.type).where(
             Artifact.id == artifact_id, Artifact.user_id == user.id))
         if art_type is None:
             raise HTTPException(status_code=404, detail="Artifact not found")
-        if art_type == "poster":
-            from ..poster_design import (
-                PosterDesignError,
-                canonical_poster_content,
-            )
-
-            try:
-                payload.content = canonical_poster_content(payload.content)
-            except PosterDesignError as exc:
-                raise HTTPException(status_code=422, detail=str(exc)) from exc
-        elif art_type == "slides":
-            # P10-SLIDES: refuse a broken deck before touching the
-            # saved version (slides artifacts only).
-            from ..slide_deck import SlideDeckError, validate_deck_content
-
-            try:
-                validate_deck_content(payload.content)
-            except SlideDeckError as exc:
-                raise HTTPException(status_code=422,
-                                    detail=str(exc)) from exc
+        payload.content = await _validate_artifact_content_async(
+            art_type, payload.content, creating=False)
     # P51-AUTO-AGENT: one intent per save — a lost response used
     # to append another version per retry. The exact row read is
     # claimed conditionally when expected_version guards the save
@@ -708,8 +741,12 @@ async def update_artifact(artifact_id: str, payload: ArtifactUpdate,
     async def _produce():
         now = datetime.now(UTC)
         changes: dict[str, datetime | str] = {"updated_at": now}
-        if payload.title:
-            changes["title"] = payload.title[:200]
+        if payload.title is not None:
+            # FIX21-BACKEND: "   " is truthy, so a blank rename
+            # saved a blank title. Refuse it plainly, save nothing.
+            if not payload.title.strip():
+                raise PreEffectRefusal(422, "Enter an artifact title.")
+            changes["title"] = payload.title.strip()[:200]
         if payload.language is not None:
             changes["language"] = payload.language
         stmt = update(Artifact).where(
@@ -817,22 +854,28 @@ async def compare_artifact_revisions(
     if original.version == target.version and original.id != target.id:
         source_name += f" ({original.id})"
         target_name += f" ({target.id})"
-    changes = unified_diff(old_lines, new_lines, fromfile=source_name, tofile=target_name)
-    remaining = _DIFF_OUTPUT_LIMIT
-    output = []
-    truncated = False
-    for line in changes:
-        if not line.endswith(("\n", "\r")):
-            line += "\n\\ No newline at end of file\n"
-        output.append(line[:remaining])
-        if len(line) > remaining:
-            truncated = True
-            break
-        remaining -= len(line)
+
+    def _diff() -> tuple[str, bool]:
+        # FIX27-B: diff compute off the event loop (1,500-line cap).
+        remaining = _DIFF_OUTPUT_LIMIT
+        output = []
+        truncated = False
+        for line in unified_diff(old_lines, new_lines,
+                                 fromfile=source_name, tofile=target_name):
+            if not line.endswith(("\n", "\r")):
+                line += "\n\\ No newline at end of file\n"
+            output.append(line[:remaining])
+            if len(line) > remaining:
+                truncated = True
+                break
+            remaining -= len(line)
+        return "".join(output), truncated
+
+    diff_text, truncated = await run_in_threadpool(_diff)
     return JSONResponse({
         "from_revision_id": original.id, "from_version": original.version,
         "to_revision_id": target.id, "to_version": target.version,
-        "diff": "".join(output), "truncated": truncated,
+        "diff": diff_text, "truncated": truncated,
     }, headers={"Cache-Control": "no-store"})
 
 
@@ -877,8 +920,9 @@ async def review_artifact_changes(
     original, target = await _review_pair(
         db, user, artifact_id, from_revision_id, to_revision_id)
     try:
-        result = review_changes(original.content or "",
-                                target.content or "")
+        # FIX27-B: review compute off the event loop.
+        result = await run_in_threadpool(
+            review_changes, original.content or "", target.content or "")
     except TrackChangesError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return JSONResponse({
@@ -908,8 +952,9 @@ async def apply_artifact_change_decisions(
         db, user, artifact_id, payload.from_revision_id,
         payload.to_revision_id)
     try:
-        content, kept, undone = apply_decisions(
-            original.content or "", target.content or "", payload.decisions)
+        content, kept, undone = await run_in_threadpool(
+            apply_decisions, original.content or "",
+            target.content or "", payload.decisions)
     except TrackChangesError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return {
@@ -924,11 +969,35 @@ async def delete_artifact(artifact_id: str, db: AsyncSession = Depends(get_db),
     art = await db.get(Artifact, artifact_id)
     if not art or art.user_id != user.id:
         raise HTTPException(status_code=404, detail="Artifact not found")
+    # FIX24-E2E: the clicked delete was unjournaled (only the
+    # agent-tool delete was) — undo undid an older action and the
+    # document stayed gone. Same snapshot shape as the tool.
+    versions = (await db.execute(
+        select(ArtifactVersion)
+        .where(ArtifactVersion.artifact_id == art.id)
+        .order_by(ArtifactVersion.version))).scalars().all()
+    from ..undo_journal import journal_add
+    entry = await journal_add(
+        db, user.id, action="delete_artifact",
+        surface="work.artifacts",
+        label=f"Deleted document '{art.title}'",
+        inverse_kind="artifact_restore",
+        payload={"mode": "recreate",
+                 "artifact": {"id": art.id, "title": art.title,
+                              "type": art.type,
+                              "language": art.language},
+                 "versions": [
+                     {"id": v.id, "version": v.version,
+                      "content": v.content} for v in versions]},
+        actor="user")
     await db.delete(art)
     await db.commit()
-    delete_manifest(artifact_id)
-    delete_render_check(artifact_id)
-    return {"ok": True}
+    await run_in_threadpool(delete_manifest, artifact_id)
+    await run_in_threadpool(delete_render_check, artifact_id)
+    out = {"ok": True}
+    if entry is not None:
+        out["undo_journal_id"] = entry.id
+    return out
 
 
 # ------------------------------------------------- Phase 1 lifecycle
@@ -1165,13 +1234,29 @@ async def prune_artifacts(payload: RetentionPruneIn,
     Returns how many were removed."""
     from datetime import timedelta
 
-    if payload.days < 1:
-        raise HTTPException(status_code=422, detail="days must be >= 1")
+    if payload.days < 1 or payload.days > 36500:
+        # FIX18: huge days overflowed timedelta into a bare 500.
+        raise HTTPException(status_code=422,
+                            detail="days must be between 1 and 36500")
     cutoff = datetime.now(UTC) - timedelta(days=payload.days)
-    stmt = select(Artifact).where(
+    # FIX12-PERF/REL: id-only select + chunked bulk deletes (the
+    # old path ORM-deleted row by row), and the reproduce-manifest
+    # / render-check entries the single-delete route drops were
+    # left behind here forever. Cleanup is one store rewrite each,
+    # off the event loop.
+    ids = list((await db.execute(select(Artifact.id).where(
         Artifact.user_id == user.id, Artifact.updated_at < cutoff)
-    arts = (await db.execute(stmt)).scalars().all()
-    for art in arts:
-        await db.delete(art)
+    )).scalars().all())
+    for offset in range(0, len(ids), 500):
+        chunk = ids[offset:offset + 500]
+        await db.execute(sa_delete(ArtifactVersion).where(
+            ArtifactVersion.artifact_id.in_(chunk)))
+        await db.execute(sa_delete(ArtifactKVEntry).where(
+            ArtifactKVEntry.artifact_id.in_(chunk)))
+        await db.execute(sa_delete(Artifact).where(
+            Artifact.id.in_(chunk), Artifact.user_id == user.id))
     await db.commit()
-    return {"deleted": len(arts), "days": payload.days}
+    if ids:
+        await run_in_threadpool(delete_manifests, ids)
+        await run_in_threadpool(delete_render_checks, ids)
+    return {"deleted": len(ids), "days": payload.days}

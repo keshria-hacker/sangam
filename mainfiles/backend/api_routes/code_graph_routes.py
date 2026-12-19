@@ -29,8 +29,10 @@ Explain-change is deterministic (no spend): bounded, never claimed
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import time
+from collections import OrderedDict
 from pathlib import Path
 
 from backend.architecture_diagnosis import diagnose_architecture
@@ -158,6 +160,80 @@ async def _conditional(request, payload):
     return conditional_body(request, body)
 
 
+# FIX9-SPEED: deterministic graph payloads (domains/export/
+# orphans/diagnosis) are cached as canonical bytes keyed by the
+# graph fingerprint — FIX8's 304 saved the wire but still paid
+# the full compute + serialise (~200-380 ms) on every request,
+# and a repeat 200 paid it too. The fingerprint carries a
+# content hash per file, so a changed tree is a different key
+# and never serves stale bytes; review is NOT cached (it
+# reports live drift against the tree). Bounded LRU: 8 entries
+# / 32 MiB. Single-flight per key so concurrent first requests
+# compute once.
+_payload_cache: OrderedDict[tuple, bytes] = OrderedDict()
+_payload_cache_bytes = 0
+_payload_locks: dict[tuple, asyncio.Lock] = {}
+_PAYLOAD_CACHE_MAX_ENTRIES = 8
+_PAYLOAD_CACHE_MAX_BYTES = 32 * 1024 * 1024
+
+
+def _graph_cache_key(kind, root, graph, warning, *params):
+    identity = json.dumps(
+        [graph.get("fingerprint") or {}, graph.get("schema_version"),
+         graph.get("extractor_version"), graph.get("stats") or {}],
+        sort_keys=True, ensure_ascii=False, default=str).encode()
+    return (kind, root or "", hashlib.sha256(identity).hexdigest(),
+            warning or "", params)
+
+
+async def _cached_conditional(request, key, produce):
+    """Cached canonical body for a deterministic payload.
+    ``produce`` is an async callable returning the payload dict.
+    Direct callers (request=None) keep the plain dict."""
+    global _payload_cache_bytes  # noqa: PLW0603 — bounded module cache
+    if request is None:
+        return await produce()
+    body = _payload_cache.get(key)
+    if body is not None:
+        _payload_cache.move_to_end(key)
+        return conditional_body(request, body)
+    lock = _payload_locks.setdefault(key, asyncio.Lock())
+    if len(_payload_locks) > 64:
+        # FIX30-BACKEND: never evict a lock with queued waiters
+        # (artifact-kv/settings precedent). A holder releasing
+        # wakes the waiter but locked() reads False until it runs,
+        # so eviction in that window minted a second lock for the
+        # same key and two computes ran concurrently.
+        for stale in [k for k, v in _payload_locks.items()
+                      if k != key and not v.locked()
+                      and not getattr(v, "_waiters", None)]:
+            del _payload_locks[stale]
+    async with lock:
+        body = _payload_cache.get(key)
+        if body is None:
+            payload = await produce()
+            body = await run_in_threadpool(
+                lambda: json.dumps(payload, sort_keys=True,
+                                   ensure_ascii=False, allow_nan=False,
+                                   separators=(",", ":")).encode())
+            if len(body) <= _PAYLOAD_CACHE_MAX_BYTES:
+                # FIX30-BACKEND: subtract any entry being replaced —
+                # a concurrent compute landing the same key first
+                # otherwise double-counts bytes and the cache
+                # permanently under-fills.
+                replaced = _payload_cache.get(key)
+                if replaced is not None:
+                    _payload_cache_bytes -= len(replaced)
+                _payload_cache[key] = body
+                _payload_cache_bytes += len(body)
+                while (len(_payload_cache) > _PAYLOAD_CACHE_MAX_ENTRIES
+                       or _payload_cache_bytes
+                       > _PAYLOAD_CACHE_MAX_BYTES):
+                    _old_key, old_body = _payload_cache.popitem(last=False)
+                    _payload_cache_bytes -= len(old_body)
+    return conditional_body(request, body)
+
+
 @router.get("/knowledge/graph/check")
 async def graph_check(root: str | None = Query(default=None),
                       user=Depends(get_current_user)):
@@ -243,9 +319,15 @@ async def graph_export(format: str = Query(default="json"),
     if format == "html":
         return HTMLResponse(
             content=await run_in_threadpool(export_graph_html, graph))
-    out = await run_in_threadpool(export_graph_json, graph)
-    out["warning"] = warning
-    return await _conditional(request, out)
+
+    async def _produce():
+        out = await run_in_threadpool(export_graph_json, graph)
+        out["warning"] = warning
+        return out
+
+    return await _cached_conditional(
+        request, _graph_cache_key("export", root, graph, warning),
+        _produce)
 
 
 @router.get("/code-graph/find-code")
@@ -359,9 +441,15 @@ async def graph_orphans(root: str | None = Query(default=None),
     """Dead-code candidates: symbols with no caller, not exported,
     not a main entry point. Candidates only — nothing is deleted."""
     graph, warning = await _graph_or_error(root)
-    out = await run_in_threadpool(find_orphans, graph)
-    out["warning"] = warning
-    return await _conditional(request, out)
+
+    async def _produce():
+        out = await run_in_threadpool(find_orphans, graph)
+        out["warning"] = warning
+        return out
+
+    return await _cached_conditional(
+        request, _graph_cache_key("orphans", root, graph, warning),
+        _produce)
 
 
 class ExplainChangeIn(BaseModel):
@@ -716,7 +804,11 @@ async def graph_domains(  # noqa: PLR0913, PLR0917 — query params + deps
         return await run_in_threadpool(_compute)
 
     if not (with_labels and resolved_model and candidates):
-        return await _conditional(request, await _produce())
+        return await _cached_conditional(
+            request,
+            _graph_cache_key("domains", root, graph, warning,
+                             bool(with_labels)),
+            _produce)
     return await _conditional(request, await run_single_call_once(
         user.id, scope="code-graph-domain-labels",
         label="domain labels", kind="code-graph",
@@ -772,10 +864,18 @@ async def graph_diagnosis(root: str | None = Query(default=None),
     graph, warning = await _graph_or_error(root)
     layer_list = [part.strip() for part in layers.split(",") if part.strip()] \
         if layers else None
-    out = await run_in_threadpool(
-        diagnose_architecture, graph, layers=layer_list, top_n=top_n)
-    out["warning"] = warning
-    return await _conditional(request, out)
+
+    async def _produce():
+        out = await run_in_threadpool(
+            diagnose_architecture, graph, layers=layer_list, top_n=top_n)
+        out["warning"] = warning
+        return out
+
+    return await _cached_conditional(
+        request,
+        _graph_cache_key("diagnosis", root, graph, warning,
+                         tuple(layer_list or ()), top_n),
+        _produce)
 
 
 class WalkthroughIn(BaseModel):

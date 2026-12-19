@@ -71,6 +71,7 @@ from ..workflows import (
     NoModelAvailable,
     WorkflowError,
     ai_assist,
+    pat_dangerous_nodes,
     test_single_node,
     validate_workflow_trigger,
     _existing_idempotent_run,
@@ -197,7 +198,8 @@ def _wf_out(wf: Workflow) -> dict:
     }
 
 
-def _run_out(run: WorkflowRun, definition: dict | None = None) -> dict:
+def _run_out(run: WorkflowRun, definition: dict | None = None,
+             *, light: bool = False) -> dict:
     # D-STAB6-3: corrupt run JSON degrades to {} — the run stays
     # listed/pollable with its other fields intact.
     node_results = loads_or(run.node_results_json, {})
@@ -227,11 +229,20 @@ def _run_out(run: WorkflowRun, definition: dict | None = None) -> dict:
         "finished_at": (node_results.get(nid) or {}).get("finished_at"),
         "pinned": bool((node_results.get(nid) or {}).get("pinned")),
     } for nid in ordered]
-    return {
-        "id": run.id, "workflow_id": run.workflow_id, "status": run.status,
+    # FIX36-D: the run-history list renders steps/summary/blocked
+    # only, but every listed run also shipped input + output +
+    # node_results — the same step inputs/outputs a second and
+    # third time (100 runs in the bench: 3.07 MB). Light list rows
+    # omit those three, not emptied; detail/run responses keep
+    # the whole record.
+    heavy = {} if light else {
         "input": loads_or(run.input_json, {}),
         "output": loads_or(run.output_json, {}),
         "node_results": node_results,
+    }
+    return {
+        "id": run.id, "workflow_id": run.workflow_id, "status": run.status,
+        **heavy,
         "steps": steps,
         # D-WF-8 (SG-0645): derived final summary — completed/failed/
         # skipped/awaiting_input/pending counts + the blocked node.
@@ -765,8 +776,40 @@ async def external_job(prompt_id: str, db: AsyncSession = Depends(get_db),
             detail=f"Could not reach your graph server ({type(exc).__name__})") from exc
 
 
+def _pat_workflow_guard(request: Request, definition: dict,
+                        trigger: str, enabled: bool) -> bool:
+    """FIX13-SEC: a PAT may draft a benign manual workflow for the
+    owner to review. It may not plant send/skill/agent/file-write/
+    external-notify/sub-workflow/saved-secret steps, nor enable a
+    scheduled/event trigger (persistence that outlives the token).
+    Returns True when the caller is a PAT (create then withholds
+    the webhook credential, so the token cannot run its own draft
+    through the public webhook either)."""
+    from ..account_security import request_is_pat
+
+    if not request_is_pat(request):
+        return False
+    if enabled and trigger != "manual":
+        raise HTTPException(
+            status_code=403,
+            detail="An API token cannot enable a scheduled or event "
+                   "workflow — save it disabled for the owner to "
+                   "review and switch on.")
+    dangerous = pat_dangerous_nodes(definition)
+    if dangerous:
+        raise HTTPException(
+            status_code=403,
+            detail="An API token cannot save a workflow with "
+                   "send/skill/agent/file-write/external-notify/"
+                   "sub-workflow/saved-secret steps "
+                   f"({', '.join(dangerous[:5])}) — the owner must "
+                   "add those in a signed-in session.")
+    return True
+
+
 @router.post("/workflows", status_code=201)
-async def create_workflow(payload: WorkflowCreateIn, db: AsyncSession = Depends(get_db),
+async def create_workflow(payload: WorkflowCreateIn, request: Request,
+                          db: AsyncSession = Depends(get_db),
                           user=Depends(get_current_user)):
     try:
         validate_definition(payload.definition)
@@ -775,11 +818,18 @@ async def create_workflow(payload: WorkflowCreateIn, db: AsyncSession = Depends(
     err = validate_workflow_trigger(payload.trigger)
     if err:
         raise HTTPException(status_code=422, detail=err)
+    via_pat = _pat_workflow_guard(
+        request, payload.definition, payload.trigger, payload.enabled)
     shown_once: dict = {}
 
     async def _produce():
         raw_token, token_hash = _new_webhook_token()
-        raw_secret, stored_secret = _new_webhook_secret()
+        if via_pat:
+            # Minted but never shown: the token that drafted this
+            # workflow must not hold a credential that runs it.
+            raw_secret, stored_secret = None, _mint_unshown_webhook_secret()
+        else:
+            raw_secret, stored_secret = _new_webhook_secret()
         wf = Workflow(
             id=f"wf-{uuid.uuid4().hex[:12]}",
             user_id=user.id,
@@ -797,9 +847,11 @@ async def create_workflow(payload: WorkflowCreateIn, db: AsyncSession = Depends(
         await db.commit()
         await db.refresh(wf)
         out = _wf_out(wf)
-        shown_once["webhook_token"] = raw_token
-        shown_once["webhook_secret"] = raw_secret
-        shown_once["webhook_url"] = f"/api/workflows/{wf.id}/webhook?token={raw_token}"
+        if not via_pat:
+            shown_once["webhook_token"] = raw_token
+            shown_once["webhook_secret"] = raw_secret
+            shown_once["webhook_url"] = (
+                f"/api/workflows/{wf.id}/webhook?token={raw_token}")
         return out
 
     return await run_create_once(
@@ -810,10 +862,32 @@ async def create_workflow(payload: WorkflowCreateIn, db: AsyncSession = Depends(
 
 @router.get("/workflows")
 async def list_workflows(db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
+    # FIX28-B: light columns — _wf_out shows only whether a webhook
+    # token is set, but the full entity hauled the token and the
+    # webhook secret for every workflow on every list load.
+    # FIX35-D: definition_json joined the haul — the list screen
+    # shows name/trigger and the canvas loads the chosen workflow
+    # whole from the detail route, but every listed row shipped
+    # and parsed its full definition (100 workflows in the bench:
+    # 1.10 MB payload). ``definition`` is omitted here, not
+    # emptied; the detail route still returns it.
     rows = (await db.execute(
-        select(Workflow).where(Workflow.user_id == user.id).order_by(desc(Workflow.created_at))
-    )).scalars().all()
-    return {"workflows": [_wf_out(w) for w in rows]}
+        select(Workflow.id, Workflow.name,
+               Workflow.version, Workflow.trigger, Workflow.enabled,
+               (Workflow.webhook_token.is_not(None)
+                & (Workflow.webhook_token != "")).label("webhook_token_set"),
+               Workflow.next_run, Workflow.created_at)
+        .where(Workflow.user_id == user.id)
+        .order_by(desc(Workflow.created_at))
+    )).all()
+    return {"workflows": [{
+        "id": row.id, "name": row.name,
+        "version": row.version, "trigger": row.trigger,
+        "enabled": row.enabled,
+        "webhook_token_set": bool(row.webhook_token_set),
+        "next_run": row.next_run.isoformat() if row.next_run else None,
+        "created_at": row.created_at.isoformat() if row.created_at else None,
+    } for row in rows]}
 
 
 @router.get("/workflows/{workflow_id}")
@@ -824,7 +898,8 @@ async def get_workflow(workflow_id: str, db: AsyncSession = Depends(get_db),
 
 
 @router.put("/workflows/{workflow_id}")
-async def update_workflow(workflow_id: str, payload: WorkflowIn, db: AsyncSession = Depends(get_db),
+async def update_workflow(workflow_id: str, payload: WorkflowIn, request: Request,
+                          db: AsyncSession = Depends(get_db),
                           user=Depends(get_current_user)):
     """Update a workflow; a changed definition bumps the version, so
     runs stay attributable to the definition that produced them."""
@@ -845,6 +920,8 @@ async def update_workflow(workflow_id: str, payload: WorkflowIn, db: AsyncSessio
     err = validate_workflow_trigger(payload.trigger)
     if err:
         raise HTTPException(status_code=422, detail=err)
+    _pat_workflow_guard(
+        request, payload.definition, payload.trigger, payload.enabled)
     changed = loads_or(seen[1], {}) != payload.definition
     if changed:
         await _snapshot_version(db, wf)
@@ -881,9 +958,27 @@ async def update_workflow(workflow_id: str, payload: WorkflowIn, db: AsyncSessio
 async def delete_workflow(workflow_id: str, db: AsyncSession = Depends(get_db),
                           user=Depends(get_current_user)):
     wf = await _get_owned_workflow(db, user, workflow_id)
+    # FIX24-E2E: clicked delete unjournaled (tool delete already
+    # was); undo restores it turned OFF, webhook secrets excluded.
+    from ..undo_journal import journal_add
+    entry = await journal_add(
+        db, user.id, action="delete_workflow",
+        surface="work.workflows",
+        label=f"Deleted workflow '{wf.name}'",
+        inverse_kind="workflow_restore",
+        payload={"mode": "recreate",
+                 "workflow": {"id": wf.id, "name": wf.name,
+                              "definition_json": wf.definition_json,
+                              "version": wf.version or 1,
+                              "trigger": wf.trigger,
+                              "enabled": bool(wf.enabled)}},
+        actor="user")
     await db.delete(wf)
     await db.commit()
-    return {"ok": True}
+    out = {"ok": True}
+    if entry is not None:
+        out["undo_journal_id"] = entry.id
+    return out
 
 
 @router.post("/workflows/{workflow_id}/run", status_code=202)
@@ -932,12 +1027,18 @@ async def list_runs(workflow_id: str, limit: int = 100,
     wf = await _get_owned_workflow(db, user, workflow_id)
     definition = _definition_of(wf)
     # P9-BACKEND: bounded (newest first) — runs accumulate per execution.
+    # FIX36-D: light columns too — input/output JSON never leaves
+    # SQLite for the list (see _run_out light).
     rows = (await db.execute(
-        select(WorkflowRun).where(WorkflowRun.workflow_id == workflow_id)
+        select(WorkflowRun.id, WorkflowRun.workflow_id,
+               WorkflowRun.status, WorkflowRun.node_results_json,
+               WorkflowRun.error, WorkflowRun.replay_of,
+               WorkflowRun.started_at, WorkflowRun.finished_at)
+        .where(WorkflowRun.workflow_id == workflow_id)
         .order_by(desc(WorkflowRun.started_at))
         .limit(max(1, min(limit, 500)))
-    )).scalars().all()
-    return {"runs": [_run_out(r, definition) for r in rows]}
+    )).all()
+    return {"runs": [_run_out(r, definition, light=True) for r in rows]}
 
 
 @router.get("/workflows/{workflow_id}/runs/{run_id}")
@@ -962,10 +1063,20 @@ async def list_recent_workflow_runs(db: AsyncSession = Depends(get_db),
     params = PaginationParams(limit=limit)
     if status is not None and status not in RUN_STATUSES:
         raise HTTPException(status_code=422, detail=f"Unknown run status: {status}")
+    # FIX30-C: summaries need node ids + per-node status/prompt
+    # only. The old query hauled every run's node_results_json
+    # (outputs included) plus its workflow's whole definition —
+    # duplicated per run — and JSON-parsed both on the loop
+    # (50 runs x 300 KB definition + 200 KB results in the bench),
+    # for a response that carries neither. SQL extracts the small
+    # pieces; subgraph definitions (rare) fall back to the full
+    # definition + expansion, and corrupt shapes degrade to an
+    # empty summary instead of crashing the Activity feed.
+    from sqlalchemy import text as _text  # noqa: PLC0415
+
     query = (
-        select(WorkflowRun.id, Workflow.name, WorkflowRun.status,
-               WorkflowRun.started_at, WorkflowRun.node_results_json,
-               Workflow.definition_json)
+        select(WorkflowRun.id, WorkflowRun.workflow_id, Workflow.name,
+               WorkflowRun.status, WorkflowRun.started_at)
         .join(Workflow, Workflow.id == WorkflowRun.workflow_id)
         .where(WorkflowRun.user_id == user.id, Workflow.user_id == user.id)
         .order_by(WorkflowRun.started_at.desc().nulls_last(), WorkflowRun.id.desc())
@@ -973,13 +1084,109 @@ async def list_recent_workflow_runs(db: AsyncSession = Depends(get_db),
     )
     if status is not None:
         query = query.where(WorkflowRun.status == status)
-    rows = await db.execute(query)
+    rows = (await db.execute(query)).all()
+    if not rows:
+        return {"runs": []}
+    run_ids = [r[0] for r in rows]
+    workflow_ids = list(dict.fromkeys(r[1] for r in rows))
+
+    def _placeholders(prefix, values):
+        return ", ".join(f":{prefix}{i}" for i in range(len(values)))
+
+    def _params(prefix, values):
+        return {f"{prefix}{i}": v for i, v in enumerate(values)}
+
+    # Node ids/types per workflow, in definition order.
+    node_ids: dict[str, list[str]] = {wid: [] for wid in workflow_ids}
+    subgraph_workflows: set[str] = set()
+    node_rows = (await db.execute(_text(
+        "SELECT w.id, node.key, "
+        "CASE WHEN node.type = 'object' THEN "
+        "json_extract(node.value, '$.id', '$.type') END "
+        "FROM workflows AS w, json_each("
+        "CASE WHEN json_valid(w.definition_json) = 1 THEN "
+        "CASE WHEN json_type(w.definition_json, '$.nodes') = 'array' "
+        "THEN w.definition_json ELSE '{\"nodes\":[]}' END "
+        "ELSE '{\"nodes\":[]}' END, '$.nodes') AS node "
+        f"WHERE w.id IN ({_placeholders('w', workflow_ids)}) "
+        "ORDER BY w.id, node.key"),
+        _params("w", workflow_ids))).all()
+    for wid, _key, raw in node_rows:
+        if not raw:
+            continue
+        nid, ntype = loads_or(raw, [None, None])
+        if ntype == "subgraph":
+            subgraph_workflows.add(wid)
+        if isinstance(nid, str):
+            node_ids[wid].append(nid)
+    if subgraph_workflows:
+        full = (await db.execute(select(
+            Workflow.id, Workflow.definition_json).where(
+            Workflow.id.in_(list(subgraph_workflows))))).all()
+        for wid, definition_json in full:
+            definition = loads_or(definition_json, {})
+            if not isinstance(definition, dict):
+                node_ids[wid] = []
+                continue
+            try:
+                expanded = _expanded(definition)
+            except WorkflowError:
+                expanded = definition
+            node_ids[wid] = [
+                n["id"] for n in (expanded or {}).get("nodes") or []
+                if isinstance(n, dict) and isinstance(n.get("id"), str)]
+
+    # Per-node status (+ prompt for the blocked node) per run.
+    statuses: dict[str, dict[str, tuple]] = {rid: {} for rid in run_ids}
+    status_rows = (await db.execute(_text(
+        "SELECT r.id, entry.key, "
+        "CASE WHEN entry.type = 'object' THEN "
+        "json_extract(entry.value, '$.status', '$.prompt') END "
+        "FROM workflow_runs AS r, json_each("
+        "CASE WHEN json_valid(r.node_results_json) = 1 THEN "
+        "CASE WHEN json_type(r.node_results_json) = 'object' "
+        "THEN r.node_results_json ELSE '{}' END "
+        "ELSE '{}' END) AS entry "
+        f"WHERE r.id IN ({_placeholders('r', run_ids)})"),
+        _params("r", run_ids))).all()
+    for rid, nid, raw in status_rows:
+        if not raw:
+            statuses[rid][nid] = (None, "")
+            continue
+        node_status, prompt = loads_or(raw, [None, ""])
+        if not isinstance(node_status, str):
+            node_status = None
+        if prompt is None:
+            prompt = ""
+        statuses[rid][nid] = (node_status, prompt)
+
+    def _summary(wid, rid):
+        counts = {"completed": 0, "failed": 0, "skipped": 0,
+                  "awaiting_input": 0, "pending": 0}
+        blocked = None
+        ids = node_ids.get(wid, [])
+        for nid in ids:
+            node_status, prompt = statuses.get(rid, {}).get(
+                nid, (None, ""))
+            if node_status == "succeeded":
+                counts["completed"] += 1
+            elif node_status in ("failed", "failed_continued",
+                                 "failed_branched"):
+                counts["failed"] += 1
+            elif node_status == "skipped":
+                counts["skipped"] += 1
+            elif node_status == "awaiting_input":
+                counts["awaiting_input"] += 1
+                blocked = {"node_id": nid, "prompt": prompt}
+            else:
+                counts["pending"] += 1
+        return {"total": len(ids), **counts, "blocked": blocked}
+
     return {"runs": [
         {"id": run_id, "workflow_name": name, "status": run_status,
          "started_at": started_at.isoformat() if started_at else None,
-         "summary": run_summary(loads_or(definition_json, {}),
-                                loads_or(node_results_json, {}))}
-        for run_id, name, run_status, started_at, node_results_json, definition_json in rows
+         "summary": _summary(workflow_id, run_id)}
+        for run_id, workflow_id, name, run_status, started_at in rows
     ]}
 
 
@@ -1560,11 +1767,18 @@ async def _snapshot_version(db: AsyncSession, wf: Workflow) -> None:
     db.add(WorkflowVersion(
         workflow_id=wf.id, user_id=wf.user_id, version=wf.version or 1,
         name=wf.name, definition_json=wf.definition_json))
-    rows = (await db.execute(select(WorkflowVersion).where(
+    # FIX30-C: prune by id only — every save hauled all 50 stored
+    # definitions whole to delete the tail one by one.
+    stale_ids = (await db.execute(select(WorkflowVersion.id).where(
         WorkflowVersion.workflow_id == wf.id)
-        .order_by(desc(WorkflowVersion.created_at)))).scalars().all()
-    for old in rows[49:]:
-        await db.delete(old)
+        .order_by(desc(WorkflowVersion.created_at))
+        .offset(49))).scalars().all()
+    if stale_ids:
+        from sqlalchemy import delete as _sa_delete  # noqa: PLC0415
+
+        await db.execute(_sa_delete(WorkflowVersion).where(
+            WorkflowVersion.id.in_(stale_ids))
+            .execution_options(synchronize_session=False))
 
 
 @router.get("/workflows/{workflow_id}/versions")
@@ -1584,6 +1798,7 @@ async def list_workflow_versions(workflow_id: str, db: AsyncSession = Depends(ge
 
 @router.post("/workflows/{workflow_id}/versions/{version_id}/restore")
 async def restore_workflow_version(workflow_id: str, version_id: str,
+                                   request: Request,
                                    db: AsyncSession = Depends(get_db),
                                    user=Depends(get_current_user)):
     wf = await _get_owned_workflow(db, user, workflow_id)
@@ -1595,6 +1810,9 @@ async def restore_workflow_version(workflow_id: str, version_id: str,
         validate_definition(definition)
     except WorkflowError as exc:
         raise HTTPException(status_code=422, detail=redact_error_message(str(exc))) from exc
+    # FIX13-SEC: restoring a dangerous definition into a live
+    # workflow is the same plant as saving it directly.
+    _pat_workflow_guard(request, definition, wf.trigger, wf.enabled)
     await _snapshot_version(db, wf)  # restoring is itself undoable
     wf.name = row.name or wf.name
     wf.definition_json = json.dumps(definition)
@@ -1619,12 +1837,18 @@ class BundleImportIn(KeyedIn):
 
 @router.post("/workflows/import-bundle", status_code=201)
 async def import_workflow_bundle(payload: BundleImportIn,
+                                 request: Request,
                                  db: AsyncSession = Depends(get_db),
                                  user=Depends(get_current_user)):
     try:
         name, definition = parse_workflow_bundle(payload.bundle)
     except WorkflowError as exc:
         raise HTTPException(status_code=422, detail=redact_error_message(str(exc))) from exc
+    # FIX19-BACKEND: importing is paused/manual, but a PAT could
+    # still plant send/skill/agent/file-write steps the create and
+    # restore guards refuse — the owner enabling the import later
+    # would run steps the token was never allowed to save.
+    _pat_workflow_guard(request, definition, "manual", False)
     async def _produce():
         wf = Workflow(
             id=f"wf-{uuid.uuid4().hex[:12]}", user_id=user.id,

@@ -24,9 +24,9 @@ import zipfile
 from datetime import UTC, datetime, timedelta
 
 from fastapi import Depends, File, HTTPException, Query, UploadFile
-from fastapi.responses import Response
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, literal_column, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import llm
@@ -39,9 +39,9 @@ from ..chat_perfection import (
 )
 from ..config import settings
 from ..json_store import atomic_write_bytes
-from ..database import get_db
+from ..database import AsyncSessionLocal, get_db
 from ..models import Chat, Message, UserPreference
-from .common import router, visible_chat_scope
+from .common import content_disposition, router, visible_chat_scope
 
 
 async def _visible_chat(db: AsyncSession, chat_id: str, user_id: str) -> Chat:
@@ -74,6 +74,77 @@ def _message_out(message: Message) -> dict:
             "versions": message_versions(generation)}
 
 
+async def _collect_own_session(model_id: str, messages: list[dict],
+                               user_id: str) -> str:
+    """One completion on its OWN session (FIX15-BACKEND).
+
+    Multi-ask/drafts run legs in parallel with asyncio.gather;
+    sharing the request session across legs is concurrent use of
+    one AsyncSession, which SQLAlchemy forbids — legs failed
+    intermittently with session-state errors instead of answers.
+    The compare route already gives each leg its own session."""
+    async with AsyncSessionLocal() as leg_db:
+        return await _collect_completion(
+            model_id, messages, leg_db, user_id)
+
+
+def _plain_model_error(exc: Exception) -> str:
+    """Provider error text, secret-scrubbed (FIX15-BACKEND: the
+    side/multi/draft/rewrite paths returned raw provider text,
+    credentialed URLs included; compare already sanitised)."""
+    raw = llm.sanitize_error(str(exc))[:500]
+    # FIX20-BACKEND: circuit-breaker jargon reached the person
+    # verbatim on side/multi/draft/rewrite failures.
+    if "circuit breaker" in raw.lower():
+        return ("That model kept failing, so Sangam is pausing "
+                "it for a short while. Wait a moment, or pick "
+                "another model and try again.")
+    return raw
+
+
+async def _write_message(db: AsyncSession, chat: Chat, message: Message,
+                         *, content: str | None, generation: dict,
+                         model: str | None = None) -> None:
+    """Conditional message write (FIX15-BACKEND).
+
+    Edit/restore/rewrite/favourite read the row, then wrote it
+    back unconditionally: a concurrent change in between (an
+    edit landing while a rewrite was generating) was overwritten
+    and its version lost. The write now only lands on the exact
+    content+generation read; the loser gets a plain 409 and
+    nothing is clobbered."""
+    old_content, old_generation = message.content, message.generation_json
+    values: dict = {"generation_json": json.dumps(generation)}
+    if content is not None:
+        values["content"] = content
+    if model is not None:
+        values["model"] = model
+    result = await db.execute(
+        update(Message)
+        .where(Message.id == message.id,
+               Message.chat_id == chat.id,
+               Message.content.is_(None) if old_content is None
+               else Message.content == old_content,
+               Message.generation_json.is_(None)
+               if old_generation is None
+               else Message.generation_json == old_generation)
+        .values(**values)
+        .execution_options(synchronize_session=False))
+    if result.rowcount != 1:
+        await db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="This reply changed while you were working on "
+                   "it. Reload the chat and try again.")
+    if content is not None:
+        message.content = content
+    message.generation_json = values["generation_json"]
+    if model is not None:
+        message.model = model
+    chat.updated_at = datetime.now(UTC)
+    await db.commit()
+
+
 # ------------------------------------------------- edit / restore versions
 class EditMessageIn(BaseModel):
     content: str | None = Field(default=None, min_length=1, max_length=100_000)
@@ -99,6 +170,11 @@ async def edit_assistant_message(chat_id: str, message_id: str,
         if new_content is None:
             raise HTTPException(status_code=422, detail="That code block no longer exists. Reload the chat.")
     elif payload.content is not None:
+        # FIX20-BACKEND: whitespace-only edit blanked the reply.
+        if not payload.content.strip():
+            raise HTTPException(
+                status_code=422,
+                detail="The edited reply cannot be blank.")
         new_content = payload.content
     else:
         raise HTTPException(status_code=422, detail="Provide content, or code_block_index + code.")
@@ -108,10 +184,8 @@ async def edit_assistant_message(chat_id: str, message_id: str,
                               content=message.content or "",
                               model=message.model, reason="edited")
     generation["edited_at"] = datetime.now(UTC).isoformat()
-    message.content = new_content
-    message.generation_json = json.dumps(generation)
-    chat.updated_at = datetime.now(UTC)
-    await db.commit()
+    await _write_message(db, chat, message, content=new_content,
+                         generation=generation)
     return _message_out(message)
 
 
@@ -137,12 +211,9 @@ async def restore_message_version(chat_id: str, message_id: str,
     generation = push_version(generation, content=message.content or "",
                               model=message.model, reason="restored")
     generation.pop("edited_at", None)
-    message.content = chosen["content"]
-    if chosen.get("model"):
-        message.model = chosen["model"]
-    message.generation_json = json.dumps(generation)
-    chat.updated_at = datetime.now(UTC)
-    await db.commit()
+    await _write_message(db, chat, message, content=chosen["content"],
+                         generation=generation,
+                         model=chosen.get("model") or None)
     return _message_out(message)
 
 
@@ -184,6 +255,11 @@ async def side_ask(chat_id: str, payload: SideAskIn,
                    current_user=Depends(get_current_user)):
     """Ask a side question about this chat. The exchange is NOT saved;
     keep it explicitly via append-exchange."""
+    # FIX20-BACKEND: a blank side question spent a model call
+    # answering nothing.
+    if not payload.question.strip():
+        raise HTTPException(status_code=422,
+                            detail="Type a question first.")
     chat = await _visible_chat(db, chat_id, current_user.id)
     model_id = _resolve(payload.model, chat)
     context = await _recent_context(db, chat, payload.message_id)
@@ -197,8 +273,10 @@ async def side_ask(chat_id: str, payload: SideAskIn,
     try:
         answer = await _collect_completion(model_id, messages, db, current_user.id)
     except Exception as exc:  # noqa: BLE001 — surface a plain failure
-        raise HTTPException(status_code=502,
-                            detail=f"The model did not answer: {exc}") from exc
+        raise HTTPException(
+            status_code=502,
+            detail=f"The model did not answer: "
+                   f"{_plain_model_error(exc)}") from exc
     if not answer:
         raise HTTPException(status_code=502, detail="The model returned an empty answer.")
     return {"answer": answer, "model": model_id, "saved": False}
@@ -216,6 +294,9 @@ async def multi_ask(chat_id: str, payload: MultiAskIn,
     """Ask the same prompt of 2-4 models in parallel; tabbed answers,
     none saved until one is kept. A failing model is reported in its
     tab, never sinks the others."""
+    if not payload.content.strip():
+        raise HTTPException(status_code=422,
+                            detail="Type a question first.")
     chat = await _visible_chat(db, chat_id, current_user.id)
     model_ids = list(dict.fromkeys(m.strip() for m in payload.models if m.strip()))
     if len(model_ids) < 2:
@@ -226,13 +307,15 @@ async def multi_ask(chat_id: str, payload: MultiAskIn,
 
     async def ask(model_id: str) -> dict:
         try:
-            answer = await _collect_completion(
-                model_id, [*context, {"role": "user", "content": payload.content}],
-                db, current_user.id)
+            answer = await _collect_own_session(
+                model_id,
+                [*context, {"role": "user", "content": payload.content}],
+                current_user.id)
             return {"model": model_id, "answer": answer,
                     "error": None if answer else "The model returned an empty answer."}
         except Exception as exc:  # noqa: BLE001 — per-tab failure
-            return {"model": model_id, "answer": "", "error": str(exc)}
+            return {"model": model_id, "answer": "",
+                    "error": _plain_model_error(exc)}
 
     results = await asyncio.gather(*(ask(m) for m in model_ids))
     return {"results": results, "saved": False}
@@ -250,6 +333,13 @@ async def append_exchange(chat_id: str, payload: AppendExchangeIn,
                           current_user=Depends(get_current_user)):
     """Keep a side/multi exchange in the chat as a normal user+assistant
     pair, marked in generation_json as kept from a side panel."""
+    # FIX20-BACKEND: blank pairs were saved into history, where
+    # they later ride into model context as empty turns.
+    if not payload.question.strip() or not payload.answer.strip():
+        raise HTTPException(
+            status_code=422,
+            detail="Both the question and the answer need text "
+                   "to keep them in this chat.")
     chat = await _visible_chat(db, chat_id, current_user.id)
     _require_unlocked(chat)
     now = datetime.now(UTC)
@@ -344,46 +434,57 @@ async def run_code_block(payload: CodeRunIn,
 
 
 # ------------------------------------------------------------ folder export
+def _folder_zip(chats, by_chat) -> bytes:
+    """Render + deflate the folder archive (CPU work, threadpool)."""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        for chat_id, title, model, created_at in chats:
+            pairs = by_chat.get(chat_id, [])
+            safe = "".join(c if c.isalnum() or c in "-_" else "-"
+                           for c in (title or "chat"))[:60].strip("-_") or "chat"
+            stem = f"{safe}-{chat_id}"
+            created = created_at.isoformat() if created_at else ""
+            archive.writestr(f"{stem}.txt",
+                             render_chat_text(title, model, created, pairs))
+            md = [f"# {title or 'Chat'}", ""]
+            for role, content in pairs:
+                md += [f"## {'**You**' if role == 'user' else '**Assistant**'}",
+                       "", content, ""]
+            archive.writestr(f"{stem}.md", "\n".join(md).rstrip() + "\n")
+    return buffer.getvalue()
+
+
 @router.get("/chat/export-folder")
 async def export_folder(group_name: str = Query(min_length=1, max_length=80),
                         db: AsyncSession = Depends(get_db),
                         current_user=Depends(get_current_user)):
     """Export every visible chat in a folder (group) as a zip of
     Markdown + plain-text transcripts."""
-    chats = list(await db.scalars(select(Chat).where(
+    # FIX9-SPEED: narrow columns (was full Chat/Message entities,
+    # every message column for up to 500 chats) and the render +
+    # deflate runs in a threadpool (was on the event loop, stalling
+    # chat and phone polls for the whole archive build).
+    chats = (await db.execute(select(
+        Chat.id, Chat.title, Chat.model, Chat.created_at).where(
         Chat.group_name == group_name, visible_chat_scope(current_user.id))
-        .order_by(Chat.updated_at.desc()).limit(500)))
+        .order_by(Chat.updated_at.desc()).limit(500))).all()
     if not chats:
         raise HTTPException(status_code=404, detail="No chats in that folder.")
     # P9-BACKEND: one messages query for the whole folder (was one
     # per chat, up to 500).
     by_chat: dict[str, list] = {}
-    for message in await db.scalars(
-            select(Message).where(
-                Message.chat_id.in_([c.id for c in chats]))
-            .order_by(Message.created_at, Message.id)):
-        by_chat.setdefault(message.chat_id, []).append(message)
-    buffer = io.BytesIO()
-    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
-        for chat in chats:
-            messages = by_chat.get(chat.id, [])
-            pairs = [(m.role, m.content or "") for m in messages
-                     if m.role in ("user", "assistant")]
-            safe = "".join(c if c.isalnum() or c in "-_" else "-"
-                           for c in (chat.title or "chat"))[:60].strip("-_") or "chat"
-            stem = f"{safe}-{chat.id}"
-            created = chat.created_at.isoformat() if chat.created_at else ""
-            archive.writestr(f"{stem}.txt",
-                             render_chat_text(chat.title, chat.model, created, pairs))
-            md = [f"# {chat.title or 'Chat'}", ""]
-            for role, content in pairs:
-                md += [f"## {'**You**' if role == 'user' else '**Assistant**'}",
-                       "", content, ""]
-            archive.writestr(f"{stem}.md", "\n".join(md).rstrip() + "\n")
+    for chat_id, role, content in (await db.execute(
+            select(Message.chat_id, Message.role, Message.content).where(
+                Message.chat_id.in_([c[0] for c in chats]),
+                Message.role.in_(("user", "assistant")))
+            .order_by(Message.created_at, Message.id))).all():
+        by_chat.setdefault(chat_id, []).append((role, content or ""))
+    body = await asyncio.to_thread(
+        _folder_zip, [tuple(c) for c in chats], by_chat)
     safe_folder = "".join(c if c.isalnum() or c in "-_" else "-"
                           for c in group_name)[:60].strip("-_") or "folder"
-    return Response(buffer.getvalue(), media_type="application/zip", headers={
-        "Content-Disposition": f'attachment; filename="sangam-{safe_folder}.zip"',
+    return Response(body, media_type="application/zip", headers={
+        "Content-Disposition": content_disposition(f"sangam-{safe_folder}.zip"),
         "Cache-Control": "no-store"})
 
 
@@ -440,7 +541,8 @@ async def upload_avatar(file: UploadFile = File(...),
     # existing photo before writing, so a disk-full left no avatar.
     existing = _avatar_file(current_user.id)
     target = _avatar_dir() / f"{current_user.id}.{ext}"
-    atomic_write_bytes(target, data)
+    # FIX10-PERF: fsync'd write off the event loop.
+    await asyncio.to_thread(atomic_write_bytes, target, data)
     if existing is not None and existing != target:
         existing.unlink(missing_ok=True)
     await _set_avatar_marker(db, current_user.id, "photo")
@@ -454,9 +556,12 @@ async def get_avatar(current_user=Depends(get_current_user)):
         raise HTTPException(status_code=404, detail="No avatar photo.")
     media = {"png": "image/png", "jpg": "image/jpeg",
              "gif": "image/gif", "webp": "image/webp"}[path.suffix[1:]]
-    return Response(path.read_bytes(), media_type=media,
-                    headers={"Cache-Control": "private, no-store",
-                             "X-Content-Type-Options": "nosniff"})
+    # FIX10-PERF: FileResponse streams from a threadpool; the old
+    # read_bytes loaded up to 2 MB on the event loop on every
+    # profile render (no-store, so it is fetched often).
+    return FileResponse(path, media_type=media,
+                        headers={"Cache-Control": "private, no-store",
+                                 "X-Content-Type-Options": "nosniff"})
 
 
 @router.delete("/user/profile/avatar")
@@ -475,34 +580,122 @@ async def chat_overview(chat_id: str, db: AsyncSession = Depends(get_db),
                         current_user=Depends(get_current_user)):
     """Conversation overview map: one card per message plus branch
     parent/children so the user can jump or switch branches."""
-    from ..chat_remainder import overview_card
+    from ..chat_remainder import excerpt
 
-    chat = await _visible_chat(db, chat_id, current_user.id)
-    messages = list(await db.scalars(
-        select(Message).where(Message.chat_id == chat.id)
-        .order_by(Message.created_at, Message.id)))
-    children = list(await db.scalars(select(Chat).where(
+    # FIX21-SPEED: light columns + SQL JSON counts. Before, every
+    # message row was hydrated whole (content, generation versions
+    # with full old replies, citations/tool/artifacts blobs) and
+    # each blob JSON-parsed in Python for a count and two flags —
+    # 500 long messages cost seconds on the event loop. The
+    # excerpt reads a 4,000-char prefix: if that already collapses
+    # past 160 chars the card is exact; the rare message that is
+    # almost all whitespace past the prefix is fetched whole.
+    chat = (await db.execute(select(
+        Chat.id, Chat.title, Chat.model, Chat.locked, Chat.summary,
+        Chat.key_topics, Chat.parent_chat_id,
+        Chat.forked_from_message_id).where(
+        Chat.id == chat_id,
+        visible_chat_scope(current_user.id)))).first()
+    if chat is None:
+        raise HTTPException(status_code=404, detail="Chat not found")
+
+    def _list_count(column: str):
+        # Nested CASE: AND/OR do not guarantee short-circuit, and
+        # json_type() raises on malformed JSON.
+        return literal_column(
+            f"CASE WHEN json_valid(messages.{column}) THEN "
+            f"CASE WHEN json_type(messages.{column}) = 'array' "
+            f"THEN json_array_length(messages.{column}) ELSE 0 END "
+            "ELSE 0 END")
+
+    generation = "messages.generation_json"
+    favourite = literal_column(
+        f"CASE WHEN coalesce(json_valid({generation}), 0) = 0 THEN 0 "
+        f"WHEN json_type({generation}) <> 'object' THEN 0 "
+        f"WHEN json_type({generation}, '$.favourite') IS NULL "
+        f"OR json_type({generation}, '$.favourite') "
+        "IN ('false', 'null') THEN 0 "
+        f"WHEN json_type({generation}, '$.favourite') "
+        "IN ('array', 'object') THEN CASE WHEN (SELECT count(*) "
+        f"FROM json_each({generation}, '$.favourite')) > 0 "
+        "THEN 1 ELSE 0 END "
+        f"WHEN json_type({generation}, '$.favourite') = 'text' "
+        f"THEN CASE WHEN length(json_extract({generation}, "
+        "'$.favourite')) > 0 THEN 1 ELSE 0 END "
+        f"ELSE CASE WHEN json_extract({generation}, "
+        "'$.favourite') != 0 THEN 1 ELSE 0 END END")
+    versions = literal_column(
+        f"CASE WHEN coalesce(json_valid({generation}), 0) = 0 THEN 0 "
+        f"WHEN json_type({generation}) <> 'object' THEN 0 "
+        f"WHEN json_type({generation}, '$.versions') "
+        "IN ('array', 'object') THEN (SELECT count(*) "
+        f"FROM json_each({generation}, '$.versions')) "
+        f"WHEN json_type({generation}, '$.versions') = 'text' "
+        f"THEN length(json_extract({generation}, '$.versions')) "
+        "ELSE 0 END")
+    rows = (await db.execute(
+        select(
+            Message.id, Message.role,
+            func.substr(Message.content, 1, 4000).label("prefix"),
+            func.length(Message.content).label("content_len"),
+            Message.model, Message.feedback,
+            favourite.label("favourite"), versions.label("versions"),
+            _list_count("citations_json").label("citations"),
+            _list_count("tool_calls_json").label("tool_calls"),
+            _list_count("artifacts_json").label("artifacts"),
+            literal_column("messages.media_json IS NOT NULL "
+                 "AND messages.media_json <> ''").label("has_media"),
+            Message.created_at,
+        ).where(Message.chat_id == chat.id)
+        .order_by(Message.created_at, Message.id))).all()
+    excerpts = [excerpt(row.prefix or "") for row in rows]
+    need_full = [row.id for row, card in zip(rows, excerpts, strict=True)
+                 if (row.content_len or 0) > 4000
+                 and not card.endswith("…")]
+    if need_full:
+        full = dict((await db.execute(select(
+            Message.id, Message.content).where(
+            Message.id.in_(need_full)))).all())
+        excerpts = [
+            excerpt(full[row.id]) if row.id in full else card
+            for row, card in zip(rows, excerpts, strict=True)]
+    children = (await db.execute(select(
+        Chat.id, Chat.title, Chat.forked_from_message_id).where(
         Chat.parent_chat_id == chat.id,
         visible_chat_scope(current_user.id))
-        .order_by(Chat.created_at).limit(50)))
+        .order_by(Chat.created_at).limit(50))).all()
     parent = None
     if chat.parent_chat_id:
-        prow = await db.scalar(select(Chat).where(
+        prow = (await db.execute(select(Chat.id, Chat.title).where(
             Chat.id == chat.parent_chat_id,
-            visible_chat_scope(current_user.id)))
+            visible_chat_scope(current_user.id)))).first()
         if prow is not None:
             parent = {"id": prow.id, "title": prow.title}
     return {
         "chat_id": chat.id, "title": chat.title, "model": chat.model,
-        "locked": bool(getattr(chat, "locked", False)),
+        "locked": bool(chat.locked),
         "summary": chat.summary, "key_topics": chat.key_topics,
         "parent": parent,
         "forked_from_message_id": chat.forked_from_message_id,
         "branches": [{"id": c.id, "title": c.title,
                       "forked_from_message_id": c.forked_from_message_id}
                      for c in children],
-        "cards": [overview_card(i, m, parse_generation(m.generation_json))
-                  for i, m in enumerate(messages)],
+        "cards": [{
+            "index": i,
+            "message_id": row.id,
+            "role": row.role,
+            "excerpt": card,
+            "model": row.model,
+            "favourite": bool(row.favourite),
+            "feedback": row.feedback,
+            "versions": int(row.versions or 0),
+            "citations": int(row.citations or 0),
+            "tool_calls": int(row.tool_calls or 0),
+            "artifacts": int(row.artifacts or 0),
+            "has_media": bool(row.has_media),
+            "created_at": row.created_at.isoformat()
+            if row.created_at else None,
+        } for i, (row, card) in enumerate(zip(rows, excerpts, strict=True))],
     }
 
 
@@ -537,8 +730,8 @@ async def set_message_favourite(chat_id: str, message_id: str,
         raise HTTPException(status_code=404, detail="Message not found")
     generation = parse_generation(message.generation_json)
     generation["favourite"] = payload.favourite
-    message.generation_json = json.dumps(generation)
-    await db.commit()
+    await _write_message(db, chat, message, content=None,
+                         generation=generation)
     return {"message_id": message.id, "favourite": payload.favourite}
 
 
@@ -573,8 +766,10 @@ async def rewrite_message(chat_id: str, message_id: str, payload: RewriteIn,
              f"{instruction}\n\n---\n{message.content or ''}"},
         ], db, current_user.id)
     except Exception as exc:  # noqa: BLE001
-        raise HTTPException(status_code=502,
-                            detail=f"The model did not answer: {exc}") from exc
+        raise HTTPException(
+            status_code=502,
+            detail=f"The model did not answer: "
+                   f"{_plain_model_error(exc)}") from exc
     if not answer:
         raise HTTPException(status_code=502,
                             detail="The model returned an empty rewrite.")
@@ -582,11 +777,8 @@ async def rewrite_message(chat_id: str, message_id: str, payload: RewriteIn,
                               content=message.content or "",
                               model=message.model,
                               reason=f"rewrite:{payload.style}")
-    message.content = answer
-    message.model = model_id
-    message.generation_json = json.dumps(generation)
-    chat.updated_at = datetime.now(UTC)
-    await db.commit()
+    await _write_message(db, chat, message, content=answer,
+                         generation=generation, model=model_id)
     return _message_out(message)
 
 
@@ -604,9 +796,14 @@ async def message_drafts(chat_id: str, message_id: str, payload: DraftsIn,
     chat = await _visible_chat(db, chat_id, current_user.id)
     message = await _assistant_message(db, chat, message_id)
     model_id = _resolve(payload.model, chat)
+    # FIX20-BACKEND: only the newest 13 rows can matter (12 of
+    # context + the target); loading the whole chat made drafts
+    # slower and heavier the longer the chat grew.
     messages = list(await db.scalars(
         select(Message).where(Message.chat_id == chat.id)
-        .order_by(Message.created_at, Message.id)))
+        .order_by(Message.created_at.desc(), Message.id.desc())
+        .limit(13)))
+    messages.reverse()
     prior = [m for m in messages if m.id != message.id]
     context = [{"role": m.role, "content": (m.content or "")[:4000]}
                for m in prior[-12:] if m.role in ("user", "assistant")]
@@ -616,15 +813,15 @@ async def message_drafts(chat_id: str, message_id: str, payload: DraftsIn,
 
     async def draft(n: int) -> dict:
         try:
-            answer = await _collect_completion(model_id, [
+            answer = await _collect_own_session(model_id, [
                 {"role": "system", "content":
                  f"Write draft {n + 1} of the reply: a genuinely "
                  "different take, same facts. Return only the reply."},
-                *context], db, current_user.id)
+                *context], current_user.id)
             return {"draft": answer,
                     "error": None if answer else "Empty draft."}
         except Exception as exc:  # noqa: BLE001 — per-draft failure
-            return {"draft": "", "error": str(exc)}
+            return {"draft": "", "error": _plain_model_error(exc)}
 
     results = await asyncio.gather(
         *(draft(i) for i in range(payload.count)))
@@ -642,6 +839,11 @@ async def add_message_pair(chat_id: str, payload: MessagePairIn,
                            current_user=Depends(get_current_user)):
     """Generate message pair: a manual placeholder exchange, labelled
     model="manual" so it never masquerades as a model reply."""
+    if not payload.user_content.strip() \
+            or not payload.assistant_content.strip():
+        raise HTTPException(
+            status_code=422,
+            detail="Both messages need text.")
     chat = await _visible_chat(db, chat_id, current_user.id)
     _require_unlocked(chat)
     now = datetime.now(UTC)

@@ -51,6 +51,51 @@ class MemoryIn(BaseModel):
     valid_until: str = Field(default="", max_length=40)
 
 
+def _parse_validity(value: str, label: str):
+    # FIX16: junk/reversed validity bounds saved happily and were
+    # then silently ignored (junk) or hid the memory forever
+    # (reversed window) at recall time.
+    from datetime import UTC, datetime
+
+    text = (value or "").strip()
+    if not text:
+        return None
+    try:
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        raise HTTPException(
+            status_code=422,
+            detail=f"{label} must be an ISO date or datetime.") from None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+
+
+def _validate_memory_write(content: str, room: str, drawer: str,
+                           valid_from: str, valid_until: str,
+                           *, check_room_chars: bool = True):
+    """FIX16: plain refusals before any save. A whitespace-only
+    memory used to reach save_memory, return None and surface as
+    a 500 "Could not save memory" (the edit path already refused
+    blank text plainly); blank room/drawer saved as blank rooms
+    in the rooms list. Returns cleaned (room, drawer)."""
+    if not (content or "").strip():
+        raise HTTPException(
+            status_code=422,
+            detail="Memory text must not be empty.")
+    room = (room or "").strip() or "default"
+    drawer = (drawer or "").strip() or "general"
+    if check_room_chars and ("/" in room or "/" in drawer):
+        raise HTTPException(
+            status_code=422,
+            detail="Room and drawer names cannot contain '/'.")
+    start = _parse_validity(valid_from, "valid_from")
+    end = _parse_validity(valid_until, "valid_until")
+    if start is not None and end is not None and end < start:
+        raise HTTPException(
+            status_code=422,
+            detail="valid_until must not be before valid_from.")
+    return room, drawer
+
+
 class MemoryOut(BaseModel):
     id: str
     content: str
@@ -120,6 +165,8 @@ async def search_memories(
     if offset < 0:
         raise HTTPException(status_code=422,
                             detail="offset must not be negative")
+    # FIX30-BACKEND: huge offset overflowed SQLite / recall top_k.
+    offset = min(offset, 100_000_000)
     limit = min(max(1, limit), 100)
     kinds = [MemoryKind(kind)] if kind else None
     scope = await visible_memory_filters(db, user.id)
@@ -190,6 +237,9 @@ async def create_memory(payload: MemoryIn, db: AsyncSession = Depends(get_db),
     """
     from ..memory.defense import scan_text
 
+    room, drawer = _validate_memory_write(
+        payload.content, payload.room, payload.drawer,
+        payload.valid_from, payload.valid_until)
     scan = scan_text(payload.content)
     if scan["action"] == "block":
         raise HTTPException(status_code=422, detail={
@@ -214,8 +264,8 @@ async def create_memory(payload: MemoryIn, db: AsyncSession = Depends(get_db),
         user_id=user.id,
         kind=MemoryKind(payload.kind),
         importance=payload.importance if payload.importance is not None else 0.9,
-        room=payload.room,
-        drawer=payload.drawer,
+        room=room,
+        drawer=drawer,
         scope=payload.scope,
         project_id=payload.project_id,
         chat_id=payload.chat_id,
@@ -351,28 +401,51 @@ async def import_memories(payload: list[MemoryImportRow],
 
     if len(payload) > 1000:
         raise HTTPException(status_code=413, detail="Memory import supports up to 1000 rows.")
+    # FIX16: validate every row before saving any — a blank,
+    # secret-shaped or bad-window row mid-list used to 500 after
+    # the earlier rows were already imported (partial import
+    # reported as total failure; a retry then duplicated them).
+    from ..memory.defense import scan_text as _scan_text
+
+    for row in payload:
+        _validate_memory_write(
+            row.content, row.room, row.drawer,
+            row.valid_from, row.valid_until,
+            check_room_chars=False)
+        if _scan_text(row.content)["action"] == "block":
+            raise HTTPException(
+                status_code=422,
+                detail="An imported memory looks like a secret, "
+                       "so nothing was imported.")
     foreign = [row for row in payload if row.user_id not in ("", user.id)]
     if foreign:
         raise HTTPException(
             status_code=422,
             detail="Imported memories owned by another account cannot be restored here.",
         )
+    # FIX9-SPEED: project ownership for the whole import in one
+    # query (was one query per project-scoped row, up to 1,000).
+    owned_projects: set[str] = set()
+    project_ids = list(dict.fromkeys(
+        row.project_id for row in payload
+        if row.scope == "project" and row.project_id))
+    if project_ids:
+        from sqlalchemy import select as _select
+
+        from ..models import Project
+
+        owned_projects = set((await db.scalars(_select(Project.id).where(
+            Project.id.in_(project_ids),
+            Project.user_id == user.id))).all())
     imported: list[str] = []
     legacy_count = 0
     for row in payload:
         # Project scope only restores into a project the importer
         # owns; otherwise it honestly lands as personal.
         restore_scope, restore_project = row.scope, row.project_id
-        if restore_scope == "project":
-            from sqlalchemy import select as _select
-
-            from ..models import Project
-
-            owned = await db.scalar(_select(Project.id).where(
-                Project.id == restore_project,
-                Project.user_id == user.id)) if restore_project else None
-            if not owned:
-                restore_scope, restore_project = "personal", ""
+        if restore_scope == "project" \
+                and restore_project not in owned_projects:
+            restore_scope, restore_project = "personal", ""
         if restore_scope == "chat":
             restore_scope = "personal"  # chat ids never re-link on import
         record = await save_memory(
@@ -467,6 +540,12 @@ async def forget_memories(payload: MemoryForgetIn, db: AsyncSession = Depends(ge
         raise HTTPException(status_code=422, detail="confirm must be true to bulk-forget memories")
     if payload.kind is None and payload.room is None and payload.older_than_days is None:
         raise HTTPException(status_code=422, detail="At least one filter (kind, room, older_than_days) is required")
+    if payload.older_than_days is not None \
+            and payload.older_than_days > 36500:
+        # FIX18: huge values overflowed timedelta into a bare 500.
+        raise HTTPException(
+            status_code=422,
+            detail="older_than_days must be at most 36500")
     cutoff = None
     if payload.older_than_days is not None:
         cutoff = datetime.now(timezone.utc) - timedelta(days=payload.older_than_days)
@@ -564,8 +643,10 @@ async def get_drawer_memories(room: str, drawer: str, limit: int = 50,
 async def move_memory(memory_id: str, payload: MemoryMoveIn,
                       db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
     """Move a memory to a different room/drawer."""
+    room, drawer = _validate_memory_write(
+        "x", payload.room, payload.drawer, "", "")
     await require_visible_memory(db, user.id, memory_id)
-    updated = await update_memory(memory_id, room=payload.room, drawer=payload.drawer)
+    updated = await update_memory(memory_id, room=room, drawer=drawer)
     if not updated:
         raise HTTPException(status_code=500, detail="Could not move memory")
     return MemoryOut.from_record(updated)

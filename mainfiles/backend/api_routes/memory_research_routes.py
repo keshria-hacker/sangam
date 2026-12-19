@@ -289,7 +289,7 @@ async def apply_memory_ops(payload: OpsApplyIn,
 
 @router.get("/memory/notes")
 async def list_note_rows(user=Depends(get_current_user)):
-    notes = list_memory_notes()
+    notes = list_memory_notes(owner_id=user.id)
     if not notes:
         return {"notes": [], "empty_state": (
             "No memory notes yet. Save a memory and it appears here "
@@ -299,7 +299,7 @@ async def list_note_rows(user=Depends(get_current_user)):
 
 @router.get("/memory/notes/{filename}")
 async def get_note_row(filename: str, user=Depends(get_current_user)):
-    note = read_memory_note(filename)
+    note = read_memory_note(filename, owner_id=user.id)
     if note is None:
         raise HTTPException(status_code=404, detail="Note not found")
     return note
@@ -316,14 +316,14 @@ class NoteIn(BaseModel):
 async def create_note_row(payload: NoteIn, user=Depends(get_current_user)):
     try:
         return write_memory_note(payload.type, payload.title, payload.body,
-                                 source=payload.source)
+                                 source=payload.source, owner_id=user.id)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.post("/memory/notes/normalize")
 async def normalize_note_rows(user=Depends(get_current_user)):
-    return normalize_memory_notes()
+    return normalize_memory_notes(owner_id=user.id)
 
 
 # ------------------------------------------------------------ research jobs
@@ -460,11 +460,19 @@ async def list_research_jobs(q: str = "", limit: int = 50, offset: int = 0,
         raise HTTPException(
             status_code=422,
             detail="limit must be 1-50 and offset must not be negative")
+    offset = min(offset, 100_000_000)  # FIX30-BACKEND: SQLite overflow
     needle = q.strip()
     if len(needle) > 200:
         raise HTTPException(status_code=422,
                             detail="Search text is too long (200 max)")
-    query = select(ResearchJob).where(ResearchJob.user_id == _uid(user))
+    # FIX32-C: light columns — the list shows id/question/status,
+    # but the full entity hauled report_md + plan/queries/sources/
+    # learnings/citations/evidence JSON for every listed job (and
+    # the count subquery selected them all again for every match).
+    # Search predicates still read those columns inside SQLite.
+    query = select(ResearchJob.id, ResearchJob.question,
+                   ResearchJob.status).where(
+        ResearchJob.user_id == _uid(user))
     if needle:
         query = query.where(or_(
             ResearchJob.question.icontains(needle, autoescape=True),
@@ -475,8 +483,8 @@ async def list_research_jobs(q: str = "", limit: int = 50, offset: int = 0,
     from sqlalchemy import func
 
     total = (await db.execute(
-        select(func.count()).select_from(query.subquery()))).scalar() or 0
-    rows = (await db.scalars(query.order_by(
+        query.with_only_columns(func.count()))).scalar() or 0
+    rows = (await db.execute(query.order_by(
         ResearchJob.updated_at.desc(), ResearchJob.id)
         .limit(limit).offset(offset))).all()
     return {"jobs": [{"id": job.id, "question": job.question,
@@ -955,14 +963,19 @@ async def create_pack(payload: PackIn, user=Depends(get_current_user)):
         target = root / target
     try:
         resolved = target.resolve()
-    except OSError as exc:
+    except (OSError, ValueError) as exc:  # ValueError: NUL byte (FIX18)
         raise HTTPException(status_code=422, detail=f"unresolvable path: {exc}") from exc
     if not _is_path_allowed(resolved):
         raise HTTPException(
             status_code=403,
             detail="Pack path must stay inside the workspace root.")
     try:
-        return pack_mod.pack_directory(resolved, max_tokens=payload.max_tokens)
+        # FIX35-D: the walk + per-file defense scan is sync CPU/IO
+        # and ran on the event loop, stalling every chat stream
+        # for the whole pack (the code-map refresh precedent).
+        return await asyncio.to_thread(
+            pack_mod.pack_directory, resolved,
+            max_tokens=payload.max_tokens)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
@@ -979,7 +992,7 @@ async def refresh_code_map(payload: CodeMapIn, user=Depends(get_current_user)):
     target = Path(payload.path) if payload.path else root
     if not target.is_absolute():
         target = root / target
-    if not _is_path_allowed(target.resolve()):
+    if not _is_path_allowed(target):  # FIX18: helper resolves; NUL-safe
         raise HTTPException(status_code=403, detail="Path must stay inside the workspace root.")
     # OPT-1 (D-OPT1-1): a manual refresh keeps its synchronous-refresh
     # semantics (the caller waits for the fresh graph) but the build
@@ -1001,7 +1014,7 @@ async def code_change_impact(payload: ChangeImpactIn, user=Depends(get_current_u
     target = Path(payload.path) if payload.path else root
     if not target.is_absolute():
         target = root / target
-    if not _is_path_allowed(target.resolve()):
+    if not _is_path_allowed(target):  # FIX18: helper resolves; NUL-safe
         raise HTTPException(status_code=403, detail="Path must stay inside the workspace root.")
     # OPT-1 (D-OPT1-1): the build never runs on the event loop — a
     # stale graph is served at once while the rebuild runs behind it.
@@ -1020,7 +1033,7 @@ async def code_map_analysis(payload: CodeMapIn, user=Depends(get_current_user)):
     target = Path(payload.path) if payload.path else root
     if not target.is_absolute():
         target = root / target
-    if not _is_path_allowed(target.resolve()):
+    if not _is_path_allowed(target):  # FIX18: helper resolves; NUL-safe
         raise HTTPException(status_code=403, detail="Path must stay inside the workspace root.")
     # OPT-1 (D-OPT1-1): off the event loop, stale served meanwhile.
     graph, _warning = await code_graph.ensure_fresh_graph_async(target)

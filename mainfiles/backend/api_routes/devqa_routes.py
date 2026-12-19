@@ -183,10 +183,14 @@ async def crawl_filter(payload: AnyIn, user=Depends(get_current_user)):
 async def crawl_chunk(payload: AnyIn, user=Depends(get_current_user)):
     d = payload.data()
     try:
-        return {"chunks": devqa.chunk_markdown(d.get("markdown") or "",
-                                               d.get("strategy") or "paragraph",
-                                               int(d.get("max_chars") or 1000),
-                                               int(d.get("overlap") or 100))}
+        # FIX17-BACKEND: pass raw values — the core _need_int
+        # refuses wrong shapes plainly; int() here crashed on a
+        # list/dict (500) and silently truncated floats/bools.
+        return {"chunks": devqa.chunk_markdown(
+            d.get("markdown") or "",
+            d.get("strategy") or "paragraph",
+            1000 if d.get("max_chars") is None else d.get("max_chars"),
+            100 if d.get("overlap") is None else d.get("overlap"))}
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
@@ -244,10 +248,11 @@ async def findings_cvss_guard(payload: AnyIn, user=Depends(get_current_user)):
 async def security_coverage(payload: AnyIn, user=Depends(get_current_user)):
     d = payload.data()
     try:
-        return devqa.coverage(int(d.get("discovered") or 0), int(d.get("probed") or 0))
-    except (ValueError, TypeError) as exc:
-        raise HTTPException(status_code=422,
-                            detail="discovered and probed must be whole numbers") from exc
+        return devqa.coverage(
+            0 if d.get("discovered") is None else d.get("discovered"),
+            0 if d.get("probed") is None else d.get("probed"))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.post("/devqa/security/gates")

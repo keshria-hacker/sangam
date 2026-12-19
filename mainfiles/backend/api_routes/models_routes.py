@@ -131,10 +131,12 @@ async def _catalog_fingerprint(db, user_id: str) -> str | None:
     try:
         from ..models import UserPreference
         from ..providers.inaccessible import _inaccessible_models
-        from ..providers.key_resolver import get_db_keys, get_static_env_key
+        from ..providers.key_resolver import chosen_key_ciphertexts, get_static_env_key
         from ..providers.mock_provider import mock_enabled
 
-        db_keys = await get_db_keys(db, user_id=user_id)
+        # FIX22-SPEED: fingerprint the chosen ciphertexts — no
+        # Fernet decrypt per provider to earn a cache hit.
+        db_keys = await chosen_key_ciphertexts(db, user_id=user_id)
         env_keys = {
             pid: get_static_env_key(pid)
             for pid in ("openai", "anthropic", "nvidia", "together", "groq",
@@ -225,7 +227,15 @@ async def get_models(
     GET /models/catalogue, whose numbers are estimates, not live
     measurements.
     """
-    models, incomplete, stale = await _cached_catalog(db, user.id, force=bool(request and request.headers.get('x-sangam-refresh') == '1'))
+    # FIX36-D: the force-refresh header bypasses the catalogue
+    # cache and probes every provider with the stored keys (the
+    # models/refresh session-only precedent) — a PAT read still
+    # gets the cached catalogue, it just cannot force the probe.
+    from ..account_security import request_is_pat
+
+    force = bool(request and request.headers.get('x-sangam-refresh') == '1'
+                 and not request_is_pat(request))
+    models, incomplete, stale = await _cached_catalog(db, user.id, force=force)
     return _models_response(models, incomplete, request, response, stale=stale)
 
 
@@ -294,6 +304,7 @@ async def _fetch_catalog(db, user_id: str):
 async def get_provider_models(
     provider: str,
     warm: str | None = None,
+    request: Request = None,
     db: AsyncSession = Depends(get_db),
     user=Depends(get_current_user),
 ):
@@ -316,7 +327,14 @@ async def get_provider_models(
         entries = [_to_model_info(m) for m in await fetch_ollama_models()]
     else:
         entries = [_to_model_info(m) for m in await llm.list_models(db, user_id=user.id)]
-    if provider == "ollama" and warm:
+    # FIX36-D: ?warm= loads a local model into memory — a read
+    # PAT listing models must not trigger that load (the
+    # models/{engine}/serve session-only precedent). The list
+    # itself is unchanged for a PAT.
+    from ..account_security import request_is_pat
+
+    if provider == "ollama" and warm and not (
+            request is not None and request_is_pat(request)):
         installed = {
             m.litellm_id.removeprefix("ollama/")
             for m in entries if m.provider == "ollama"

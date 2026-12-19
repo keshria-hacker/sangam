@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import json
 
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -297,9 +297,44 @@ class PersonalizationIn(BaseModel):
 
 
 @router.put("/user/personalization")
-async def put_personalization(payload: PersonalizationIn,
+async def put_personalization(payload: PersonalizationIn, request: Request,
                               db: AsyncSession = Depends(get_db),
                               current_user=Depends(get_current_user)):
+    # FIX13-SEC: custom CSS executes in the owner's browser; a PAT
+    # must not plant or enable it (the settings-blob guard's twin).
+    # FIX24-SEC: the same twin covers the prompt-shaped fields
+    # (persistent instruction injection), geolocation/home
+    # location, voice input and the web-search provider — all
+    # session-only in the settings blob, so this route must not
+    # be the side door.
+    from ..account_security import request_is_pat
+
+    if request_is_pat(request) and any(
+            getattr(payload, field) is not None for field in (
+                "custom_css", "custom_css_enabled",
+                "follow_up_prompt", "autocomplete_prompt",
+                "web_search_provider", "browser_voice_input",
+                "geolocation_enabled", "home_location",
+                # FIX27-SEC: variables/folder defaults are
+                # substituted into the owner's prompts and the
+                # default image model is spend routing — the
+                # settings-blob guard's twin for these fields.
+                "variables", "folder_defaults",
+                "default_image_model",
+                # FIX28-SEC: voice output is voiceAutoSpeak's
+                # twin (Jarvis speaks aloud); input was already
+                # session-only here, output was not.
+                "browser_voice_output",
+                # FIX29-SEC: label overrides rename Send/Settings
+                # in the owner's UI — the settings-blob guard's
+                # twin; this was the route's only unguarded field.
+                "label_overrides")):
+        raise HTTPException(
+            status_code=403,
+            detail="An API token cannot change custom CSS, "
+                   "prompts, location or search/voice settings — "
+                   "the owner must change them in a signed-in "
+                   "session.")
     from ..settings_blob import settings_write_lock
 
     async with settings_write_lock(current_user.id):

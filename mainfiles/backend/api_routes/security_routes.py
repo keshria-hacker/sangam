@@ -66,7 +66,7 @@ from backend.browser_replay import (
     stop_marker,
     validate_recording_name,
 )
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, select, update
@@ -217,6 +217,37 @@ class BrowserIn(BaseModel):
     record_fallbacks: dict[str, dict] = Field(default_factory=dict)
 
 
+def _merge_heal_screenshots(heal_profile: Path, profile_dir: Path):
+    """Copy heal-pass screenshots into the run dir; drop the scratch
+    profile. Returns ``(mapping, error, completed)``: mapping is
+    heal-shot path -> run-shot path for every copy that landed (a
+    mid-loop failure keeps the copies already made, as the inline
+    version did), error is the OSError text or None, completed says
+    the whole merge finished (only then are screenshot_paths
+    remapped). FIX14-SPEED: runs in a thread — copying screenshots
+    and rmtree-ing a Chromium profile stalled the event loop."""
+    import shutil as _shutil
+
+    mapping: dict[str, str] = {}
+    try:
+        heal_shots = heal_profile / "screenshots"
+        main_shots = profile_dir / "screenshots"
+        if not heal_shots.is_dir():
+            return mapping, None, False
+        main_shots.mkdir(parents=True, exist_ok=True)
+        for shot in heal_shots.iterdir():
+            if not shot.is_file():
+                continue
+            target = main_shots / shot.name
+            _shutil.copyfile(shot, target)
+            mapping[str(shot)] = str(target)
+        return mapping, None, True
+    except OSError as exc:
+        return mapping, str(exc), False
+    finally:
+        _shutil.rmtree(heal_profile, ignore_errors=True)
+
+
 def _consequential_target(consequential: dict) -> str:
     """Display form of a consequential action's target for audit
     summaries: the selector, or role/name for an ultrafast (P3-17)
@@ -322,8 +353,8 @@ def _allowlist_out(row: SecurityAllowlistTarget) -> dict:
             "created_at": row.created_at.isoformat() if row.created_at else None}
 
 
-def _run_out(row: SecurityRun) -> dict:
-    return {
+def _run_out(row: SecurityRun, *, include_result: bool = True) -> dict:
+    out = {
         "id": row.id, "target": row.target, "scope": row.scope,
         "tool_class": row.tool_class, "status": row.status, "phase": row.phase,
         "isolation": row.isolation, "isolation_warning": row.isolation_warning,
@@ -331,12 +362,14 @@ def _run_out(row: SecurityRun) -> dict:
         "browser_automation_approved": row.browser_automation_approved,
         "browser_security_approved": row.browser_security_approved,
         "browser_cancelled": row.browser_cancelled,
-        # D-STAB6-3: corrupt result degrades to {} — the run
-        # stays listed with its other fields intact.
-        "result": loads_or(row.result_json, {}),
         "created_at": row.created_at.isoformat() if row.created_at else None,
         "updated_at": row.updated_at.isoformat() if row.updated_at else None,
     }
+    if include_result:
+        # D-STAB6-3: corrupt result degrades to {} — the run
+        # stays listed with its other fields intact.
+        out["result"] = loads_or(row.result_json, {})
+    return out
 
 
 def _finding_out(row: SecurityFinding) -> dict:
@@ -544,8 +577,25 @@ async def set_catalog_enabled(name: str, payload: CatalogEnableIn,
 # -------------------------------------------------------------------- runs
 
 @router.post("/security/runs", status_code=201)
-async def create_run(payload: RunIn, db: AsyncSession = Depends(get_db),
+async def create_run(payload: RunIn, request: Request,
+                     db: AsyncSession = Depends(get_db),
                      user=Depends(get_current_user)):
+    # FIX32-BACKEND: the browser approval flags are the owner's
+    # human gate for later browser execution (session-only);
+    # an admin-lite PAT creating the run could pre-approve both
+    # itself, so the gate was already open when the owner ran
+    # it. A PAT may create a pending run; approvals stay unset.
+    if payload.browser_automation_approved \
+            or payload.browser_security_approved:
+        from ..account_security import request_is_pat
+
+        if request_is_pat(request):
+            raise HTTPException(
+                status_code=403,
+                detail="An API token cannot approve browser "
+                       "automation/security testing — create the "
+                       "run without approvals for the owner to "
+                       "approve in a signed-in session.")
     if payload.tool_class not in TOOL_CLASSES:
         raise HTTPException(status_code=422, detail=f"Unknown tool_class: {payload.tool_class}")
     if not extract_host(payload.target):
@@ -572,11 +622,25 @@ async def create_run(payload: RunIn, db: AsyncSession = Depends(get_db),
 
 @router.get("/security/runs")
 async def list_runs(db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
+    # FIX31-C: light list — the Security screen shows target/status/
+    # phase/tool/isolation and loads findings/barrier/judge/audit per
+    # run; it never reads ``result``. Hauling and parsing every run's
+    # result_json whole (200 x 50 KB in the bench: 10.1 MB payload)
+    # was pure waste. ``result`` is omitted, not emptied; the detail
+    # route still returns it.
     rows = (await db.execute(
-        select(SecurityRun).where(SecurityRun.user_id == user.id)
+        select(SecurityRun.id, SecurityRun.target, SecurityRun.scope,
+               SecurityRun.tool_class, SecurityRun.status,
+               SecurityRun.phase, SecurityRun.isolation,
+               SecurityRun.isolation_warning, SecurityRun.image_used,
+               SecurityRun.browser_automation_approved,
+               SecurityRun.browser_security_approved,
+               SecurityRun.browser_cancelled, SecurityRun.created_at,
+               SecurityRun.updated_at)
+        .where(SecurityRun.user_id == user.id)
         .order_by(desc(SecurityRun.created_at))
-    )).scalars().all()
-    return {"runs": [_run_out(r) for r in rows]}
+    )).all()
+    return {"runs": [_run_out(r, include_result=False) for r in rows]}
 
 
 @router.get("/security/runs/{run_id}")
@@ -1367,36 +1431,28 @@ async def run_browser(run_id: str, payload: BrowserIn, db: AsyncSession = Depend
                     # screenshots dir (same basenames overwrite the
                     # pass-1 shots — the healed run is the one that
                     # stands) and drop the scratch profile.
-                    import shutil as _shutil
-
-                    try:
-                        heal_shots = heal_profile / "screenshots"
+                    mapping, merge_error, merge_done = \
+                        await asyncio.to_thread(
+                            _merge_heal_screenshots,
+                            heal_profile, profile_dir)
+                    for result in pass2.results:
+                        if isinstance(result, dict) \
+                                and result.get("screenshot") in mapping:
+                            result["screenshot"] = mapping[
+                                result["screenshot"]]
+                    if merge_done:
                         main_shots = profile_dir / "screenshots"
-                        if heal_shots.is_dir():
-                            main_shots.mkdir(parents=True, exist_ok=True)
-                            for shot in heal_shots.iterdir():
-                                if not shot.is_file():
-                                    continue
-                                target = main_shots / shot.name
-                                _shutil.copyfile(shot, target)
-                                for result in pass2.results:
-                                    if isinstance(result, dict) \
-                                            and result.get("screenshot") \
-                                            == str(shot):
-                                        result["screenshot"] = str(target)
-                            pass2.screenshot_paths = [
-                                str(main_shots / Path(p).name)
-                                for p in pass2.screenshot_paths]
-                    except OSError as exc:
+                        pass2.screenshot_paths = [
+                            str(main_shots / Path(p).name)
+                            for p in pass2.screenshot_paths]
+                    if merge_error is not None:
                         # P4-B2 (P2-11): replay results may reference
                         # screenshots that were never copied — log it
                         # so a missing-screenshot replay is diagnosable.
                         import logging as _logging
 
                         _logging.getLogger(__name__).warning(
-                            "Heal screenshot copy failed: %s", exc)
-                    finally:
-                        _shutil.rmtree(heal_profile, ignore_errors=True)
+                            "Heal screenshot copy failed: %s", merge_error)
                     replay_pass2_results = [
                         dict(r) if isinstance(r, dict) else r
                         for r in pass2.results]
@@ -1980,13 +2036,31 @@ async def list_run_downloads(run_id: str, db: AsyncSession = Depends(get_db),
     """
     run = await _get_run(db, user.id, run_id)
     downloads_dir = _downloads_dir(run.id)
-    entries: list[dict] = []
-    if downloads_dir.is_dir():
-        for path in sorted(downloads_dir.iterdir(), key=lambda p: p.name):
-            if path.is_file() and not path.is_symlink():
-                entries.append({"filename": path.name,
-                                "size_bytes": path.stat().st_size})
-    return {"run_id": run.id, "downloads": entries}
+
+    # FIX13-PERF: directory scan + stat per download off the loop,
+    # one scandir pass (was iterdir + is_file/is_symlink/stat each).
+    def _list() -> list[dict]:
+        import os as _os
+
+        entries: list[dict] = []
+        try:
+            with _os.scandir(downloads_dir) as scanned:
+                for entry in scanned:
+                    try:
+                        if entry.is_file(follow_symlinks=False):
+                            entries.append({
+                                "filename": entry.name,
+                                "size_bytes": entry.stat(
+                                    follow_symlinks=False).st_size})
+                    except OSError:
+                        continue
+        except OSError:
+            return []
+        entries.sort(key=lambda e: e["filename"])
+        return entries
+
+    return {"run_id": run.id,
+            "downloads": await asyncio.to_thread(_list)}
 
 
 @router.get("/security/runs/{run_id}/downloads/{filename}", response_class=FileResponse)
@@ -2275,12 +2349,31 @@ async def add_finding(run_id: str, payload: FindingIn, db: AsyncSession = Depend
 @router.get("/security/runs/{run_id}/findings")
 async def list_findings(run_id: str, db: AsyncSession = Depends(get_db),
                         user=Depends(get_current_user)):
+    # FIX37-D: light list. The Security screen fetches findings
+    # for EVERY listed run and shows title/severity/status/
+    # verdict, but every row hauled and shipped evidence +
+    # patch_diff + validation_notes whole (100 findings = 2.2 MB
+    # in the bench, times every run on the page). Those three
+    # are omitted, not emptied; add/validate/report responses
+    # still return them whole.
     run = await _get_run(db, user.id, run_id)
     rows = (await db.execute(
-        select(SecurityFinding).where(SecurityFinding.run_id == run.id)
+        select(SecurityFinding.id, SecurityFinding.run_id,
+               SecurityFinding.title, SecurityFinding.severity,
+               SecurityFinding.cvss_score,
+               SecurityFinding.owasp_category, SecurityFinding.status,
+               SecurityFinding.validation_verdict,
+               SecurityFinding.created_at)
+        .where(SecurityFinding.run_id == run.id)
         .order_by(SecurityFinding.created_at)
-    )).scalars().all()
-    return {"findings": [_finding_out(r) for r in rows]}
+    )).all()
+    return {"findings": [{
+        "id": r.id, "run_id": r.run_id, "title": r.title,
+        "severity": r.severity, "cvss_score": r.cvss_score,
+        "owasp_category": r.owasp_category, "status": r.status,
+        "validation_verdict": r.validation_verdict,
+        "created_at": r.created_at.isoformat() if r.created_at else None,
+    } for r in rows]}
 
 
 @router.post("/security/findings/{finding_id}/validate")

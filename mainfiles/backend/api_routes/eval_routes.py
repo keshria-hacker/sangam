@@ -27,7 +27,7 @@ from typing import Annotated
 from fastapi import Depends, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, StringConstraints, field_validator
-from sqlalchemy import desc, select
+from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
@@ -81,16 +81,18 @@ class EvalRunIn(BaseModel):
         return models
 
 
-def _task_out(task: EvalTask, result_count: int = 0) -> dict:
-    return {
+def _task_out(task, result_count: int = 0, *, light: bool = False) -> dict:
+    out = {
         "id": task.id,
         "name": task.name,
-        "prompt": task.prompt,
-        "expected_contains": task.expected_contains,
         "approved": bool(task.approved),
         "result_count": result_count,
         "created_at": task.created_at.isoformat() if task.created_at else None,
     }
+    if not light:
+        out["prompt"] = task.prompt
+        out["expected_contains"] = task.expected_contains
+    return out
 
 
 async def _get_owned_task(db: AsyncSession, task_id: str, user_id: str) -> EvalTask:
@@ -126,27 +128,32 @@ async def list_eval_tasks(
     user=Depends(get_current_user),
 ):
     """List the signed-in user's evaluation tasks (newest first)."""
-    rows = (
-        await db.execute(
-            select(EvalTask)
-            .where(EvalTask.user_id == user.id)
-            .order_by(desc(EvalTask.created_at))
-            .limit(200)
-        )
-    ).scalars().all()
+    # FIX40-D: light list — the screen shows name/approved/run
+    # count and never the prompt (8,000 chars) or expected text,
+    # but every row hauled and shipped both whole (200 tasks =
+    # 1.73 MB in the bench). Omitted, not emptied; create/approve
+    # responses still return them whole.
+    # FIX31-C: light columns, and the result counts are scoped to
+    # the listed page — the GROUP BY scanned every result the user
+    # ever recorded (20,000 rows in the bench) to count 200 tasks.
+    rows = (await db.execute(
+        select(EvalTask.id, EvalTask.name, EvalTask.approved,
+               EvalTask.created_at)
+        .where(EvalTask.user_id == user.id)
+        .order_by(desc(EvalTask.created_at))
+        .limit(200)
+    )).all()
     counts = {}
     if rows:
-        from sqlalchemy import func
-
-        counted = (
-            await db.execute(
-                select(EvalResult.task_id, func.count())
-                .where(EvalResult.user_id == user.id)
-                .group_by(EvalResult.task_id)
-            )
-        ).all()
+        counted = (await db.execute(
+            select(EvalResult.task_id, func.count())
+            .where(EvalResult.user_id == user.id,
+                   EvalResult.task_id.in_([r.id for r in rows]))
+            .group_by(EvalResult.task_id)
+        )).all()
         counts = dict(counted)
-    return {"tasks": [_task_out(t, counts.get(t.id, 0)) for t in rows]}
+    return {"tasks": [_task_out(t, counts.get(t.id, 0), light=True)
+                      for t in rows]}
 
 
 @router.post("/evals/tasks/{task_id}/approve")
@@ -310,14 +317,20 @@ async def task_eval_results(
 ):
     """Scored runs for one task (newest first)."""
     task = await _get_owned_task(db, task_id, user.id)
+    # FIX15-SPEED: only the 1,000-char excerpt is ever shown —
+    # substr in SQL instead of hauling every full reply (200 rows).
     rows = (
         await db.execute(
-            select(EvalResult)
+            select(EvalResult.id, EvalResult.task_id, EvalResult.model,
+                   EvalResult.score, EvalResult.passed,
+                   EvalResult.checks_json,
+                   func.substr(EvalResult.reply, 1, 1000).label("reply"),
+                   EvalResult.created_at)
             .where(EvalResult.task_id == task.id, EvalResult.user_id == user.id)
             .order_by(desc(EvalResult.created_at))
             .limit(200)
         )
-    ).scalars().all()
+    ).all()
     return {"task_id": task.id, "results": [_result_out(r) for r in rows]}
 
 
@@ -346,12 +359,16 @@ async def eval_results_summary(
     """Per-model pass rate / average score over all the user's eval runs."""
     rows = (
         await db.execute(
-            select(EvalResult)
+            select(EvalResult.id, EvalResult.task_id, EvalResult.model,
+                   EvalResult.score, EvalResult.passed,
+                   EvalResult.checks_json,
+                   func.substr(EvalResult.reply, 1, 1000).label("reply"),
+                   EvalResult.created_at)
             .where(EvalResult.user_id == user.id)
             .order_by(desc(EvalResult.created_at))
             .limit(500)
         )
-    ).scalars().all()
+    ).all()
     per_model: dict[str, dict] = {}
     for row in rows:
         agg = per_model.setdefault(row.model, {"runs": 0, "passes": 0, "score_sum": 0.0})

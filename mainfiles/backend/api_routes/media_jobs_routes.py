@@ -26,15 +26,17 @@ key or a fresh create — stated in the UI).
 Voice cloning and FaceSwap are deliberately NOT kinds here (flagged
 for the user, never silently built).
 """
+import asyncio
 import json
 import logging
 import math
 import uuid
+from collections import OrderedDict
 from datetime import datetime, UTC
 
 from fastapi import BackgroundTasks, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import desc, select, update
+from sqlalchemy import case, desc, func, literal_column, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
@@ -66,13 +68,21 @@ JOB_KINDS = {"transcribe", "tts", "dub", "image", "audiobook",
 #: is cleared when the executor observes it; a flag that arrives in
 #: the microsecond window after the executor's last check lingers,
 #: but the job is terminal by then and can never re-run (approve
-#: requires ``awaiting_approval``), so a stale entry is harmless.
-_CANCELLED_MEDIA_JOBS: set[str] = set()
+#: requires ``awaiting_approval``), so a stale entry is harmless —
+#: but harmless entries still accumulated for the process life
+#: (FIX17-SPEED). Bounded LRU now; the cap is far above any
+#: plausible concurrent-job count, so eviction only ever drops
+#: long-stale flags for terminal jobs.
+_CANCELLED_MEDIA_JOBS: OrderedDict[str, None] = OrderedDict()
+_CANCELLED_MEDIA_JOBS_MAX = 4096
 
 
 def request_media_job_cancel(job_id: str) -> None:
     """Flag a running media job for cooperative stop (SG-0429)."""
-    _CANCELLED_MEDIA_JOBS.add(job_id)
+    _CANCELLED_MEDIA_JOBS[job_id] = None
+    _CANCELLED_MEDIA_JOBS.move_to_end(job_id)
+    while len(_CANCELLED_MEDIA_JOBS) > _CANCELLED_MEDIA_JOBS_MAX:
+        _CANCELLED_MEDIA_JOBS.popitem(last=False)
 
 
 def is_media_job_cancelled(job_id: str) -> bool:
@@ -80,7 +90,7 @@ def is_media_job_cancelled(job_id: str) -> bool:
 
 
 def _clear_media_job_cancel(job_id: str) -> None:
-    _CANCELLED_MEDIA_JOBS.discard(job_id)
+    _CANCELLED_MEDIA_JOBS.pop(job_id, None)
 
 
 async def _settle_media_job(db: AsyncSession, job: MediaJob, status: str,
@@ -328,7 +338,7 @@ def _video_frame_inventory(video_path, user_id: str,
     from pathlib import Path
 
     from ..vision.video import extract_frames, probe_video
-    from .media_routes import save_media_file
+    from .media_routes import save_media_file_from_path
 
     probe = probe_video(video_path)
     frames: list[dict] = []
@@ -337,8 +347,8 @@ def _video_frame_inventory(video_path, user_id: str,
                                    out_dir=tmp)
         for frame in extracted:
             png = Path(frame["file"])
-            att = save_media_file(
-                png.read_bytes(), f"video-frame-{frame['timestamp_s']:.3f}.png",
+            att = save_media_file_from_path(
+                png, f"video-frame-{frame['timestamp_s']:.3f}.png",
                 "image/png", owner_id=user_id)
             analysis = frame["analysis"]
             frames.append({
@@ -394,12 +404,17 @@ async def _run_generation_job(db, job, inp, user_id, *, api_key, result):
 
     reference = None
     if kind == "video" and inp.get("media_id"):
-        att = load_media_attachment(inp["media_id"], user_id=user_id,
-                                    require_owner=False)
-        path = _stored_media_file(att) if att and att.kind == "image" else None
-        if path is None:
-            raise RuntimeError("Reference image not found")
-        reference = path.read_bytes()
+        # FIX11-PERF: sidecar read + whole reference image off-loop.
+        def _load_reference():
+            att = load_media_attachment(inp["media_id"], user_id=user_id,
+                                        require_owner=False)
+            path = _stored_media_file(att) \
+                if att and att.kind == "image" else None
+            if path is None:
+                raise RuntimeError("Reference image not found")
+            return path.read_bytes()
+
+        reference = await asyncio.to_thread(_load_reference)
 
     def _create():
         if kind == "video":
@@ -418,9 +433,10 @@ async def _run_generation_job(db, job, inp, user_id, *, api_key, result):
             raise RuntimeError(
                 "The music provider returned bytes that are not "
                 "recognisable audio; nothing was saved.")
-        att = save_media_file(data, "generated-music.mp3"
-                              if "mpeg" in mime else "generated-music.wav",
-                              mime, owner_id=user_id)
+        att = await asyncio.to_thread(
+            save_media_file, data, "generated-music.mp3"
+            if "mpeg" in mime else "generated-music.wav",
+            mime, owner_id=user_id)
         return {**result, "media_id": att.id, "url": att.url,
                 "mime_type": att.mime_type, "provider_status": "completed"}
 
@@ -438,8 +454,9 @@ async def _run_generation_job(db, job, inp, user_id, *, api_key, result):
             ext = {"video/mp4": "mp4", "audio/mpeg": "mp3",
                    "audio/wav": "wav", "audio/ogg": "ogg",
                    "audio/mp4": "m4a"}.get(mime, "bin")
-            att = save_media_file(data, f"generated-{kind}.{ext}", mime,
-                                  owner_id=user_id)
+            att = await asyncio.to_thread(
+                save_media_file, data, f"generated-{kind}.{ext}", mime,
+                owner_id=user_id)
             return {**result, "media_id": att.id, "url": att.url,
                     "mime_type": att.mime_type}
         if provider_job.status in media_gen.FAILED_STATUSES:
@@ -615,7 +632,10 @@ async def _execute_media_job(job_id: str, user_id: str,
                         return
                     stage = stages[idx]
                     stage_states[idx]["status"] = "running"
-                    stage_out = _run_pipeline_stage(stage, inp, user_id)
+                    # FIX11-PERF: stages are sync engine work
+                    # (image/TTS/transcribe) — never on the loop.
+                    stage_out = await asyncio.to_thread(
+                        _run_pipeline_stage, stage, inp, user_id)
                     stage_results[stage.get("name")] = stage_out
                     # SG-0139 (D-SN-14): aggregate the stage recipient
                     # (engine-backed stages only), deduped.
@@ -657,82 +677,117 @@ async def _execute_media_job(job_id: str, user_id: str,
                             await _finish_cancelled(
                                 db, job, record, {**result, "plan": plan, "rendered": rendered})
                             return
-                        out = synthesize_chunked(span["text"], inp.get("voice"))
-                        att = save_media_file(out["audio"], "audiobook-span.wav",
-                                              out["mime"], owner_id=user_id)
+                        def _render_span(span=span):
+                            out = synthesize_chunked(
+                                span["text"], inp.get("voice"))
+                            return save_media_file(
+                                out["audio"], "audiobook-span.wav",
+                                out["mime"], owner_id=user_id)
+
+                        att = await asyncio.to_thread(_render_span)
                         rendered.append({"chapter": chapter["title"],
                                          "media_id": att.id, "url": att.url})
                 result = {"plan": plan, "rendered": rendered}
             elif job.kind == "transcribe":
                 if not is_enabled("voice"):
                     raise RuntimeError("Voice is not enabled")
-                result = _transcribe_job_audio(inp.get("media_id", ""), user_id)
+                result = await asyncio.to_thread(
+                    _transcribe_job_audio, inp.get("media_id", ""), user_id)
             elif job.kind in ("tts", "dub"):
                 if not is_enabled("voice"):
                     raise RuntimeError("Voice is not enabled")
                 from ..api_routes.media_routes import save_media_file
                 from ..voice import synthesize
 
-                audio, mime = synthesize(inp.get("text", ""), inp.get("voice"))
-                att = save_media_file(audio, f"media-job-{job.id}.wav", mime, owner_id=user_id)
+                def _synth_and_save():
+                    audio, mime = synthesize(
+                        inp.get("text", ""), inp.get("voice"))
+                    return save_media_file(
+                        audio, f"media-job-{job.id}.wav", mime,
+                        owner_id=user_id)
+
+                att = await asyncio.to_thread(_synth_and_save)
                 result = {"media_id": att.id, "url": att.url, "mime_type": att.mime_type}
             elif job.kind == "image":
                 if not is_enabled("image_gen"):
                     raise RuntimeError("Image generation is not enabled")
                 from ..image_gen import generate_images
 
-                attachments = generate_images(
+                attachments = await asyncio.to_thread(
+                    generate_images,
                     inp.get("prompt", ""), style=inp.get("style"),
-                    size=inp.get("size"), n=int(inp.get("n", 1)), owner_id=user_id,
-                    source_run_id=job.id,
-                )
+                    size=inp.get("size"), n=int(inp.get("n", 1)),
+                    owner_id=user_id, source_run_id=job.id)
                 result = {"images": [a.model_dump(mode="json") for a in attachments]}
             elif job.kind == "video_frames":
                 # D-VIS-6: probe + timestamped frame inventory. No engine
                 # is involved (local ffmpeg work); semantic frame content
                 # stays provider-dependent and is not claimed here.
-                video_path = _load_video_media(inp.get("media_id", ""), user_id)
-                probe, frames = _video_frame_inventory(video_path, user_id)
+                def _frames():
+                    video_path = _load_video_media(
+                        inp.get("media_id", ""), user_id)
+                    return _video_frame_inventory(video_path, user_id)
+
+                probe, frames = await asyncio.to_thread(_frames)
                 result = {"probe": probe, "frames": frames,
                           "frame_count": len(frames)}
             elif job.kind == "video_summary":
-                # D-VIS-7: timestamp-aware summary. The frame inventory is
-                # merged into the result BEFORE transcription, so a
-                # no-engine failure still preserves the frames in the
-                # failed result (the existing failed-result pattern).
-                from ..document_capability import summarize
-                from ..vision.video import extract_audio_wav
-                from ..voice import transcribe
+                # FIX11-PERF: ffmpeg probe/frames, audio extraction,
+                # transcription and summarise are all synchronous —
+                # run the whole branch in a worker thread.
+                _summary_partial: dict = {}
 
-                video_path = _load_video_media(inp.get("media_id", ""), user_id)
-                probe, frames = _video_frame_inventory(video_path, user_id)
-                result = {"probe": probe, "frames": frames,
-                          "frame_count": len(frames),
-                          "transcript": None, "summary": None}
-                if probe.get("has_audio"):
-                    import tempfile
+                def _video_summary():
+                    # D-VIS-7: timestamp-aware summary. The frame inventory is
+                    # merged into the result BEFORE transcription, so a
+                    # no-engine failure still preserves the frames in the
+                    # failed result (the existing failed-result pattern).
+                    from ..document_capability import summarize
+                    from ..vision.video import extract_audio_wav
+                    from ..voice import transcribe
 
-                    with tempfile.TemporaryDirectory(prefix="sangam-video-audio-") as tmp:
-                        wav_path = extract_audio_wav(video_path, f"{tmp}/audio.wav")
-                        transcript = transcribe(wav_path.read_bytes(), "video-audio.wav")
-                    summary = summarize(transcript, style="medium", format="paragraph")
-                    result["transcript"] = transcript
-                    result["summary"] = summary["summary"]
-                    result["summary_sentences"] = summary["sentences"]
-                else:
-                    result["audio_note"] = ("This video has no audio track, "
-                                            "so there is no transcript to summarize.")
+                    video_path = _load_video_media(inp.get("media_id", ""), user_id)
+                    probe, frames = _video_frame_inventory(video_path, user_id)
+                    result = {"probe": probe, "frames": frames,
+                              "frame_count": len(frames),
+                              "transcript": None, "summary": None}
+                    # A later failure still preserves the frames in
+                    # the failed result (the pre-existing pattern).
+                    _summary_partial.update(result)
+                    if probe.get("has_audio"):
+                        import tempfile
+
+                        with tempfile.TemporaryDirectory(prefix="sangam-video-audio-") as tmp:
+                            wav_path = extract_audio_wav(video_path, f"{tmp}/audio.wav")
+                            transcript = transcribe(wav_path.read_bytes(), "video-audio.wav")
+                        summary = summarize(transcript, style="medium", format="paragraph")
+                        result["transcript"] = transcript
+                        result["summary"] = summary["summary"]
+                        result["summary_sentences"] = summary["sentences"]
+                    else:
+                        result["audio_note"] = ("This video has no audio track, "
+                                                "so there is no transcript to summarize.")
+                    return result
+
+                try:
+                    result = await asyncio.to_thread(_video_summary)
+                except Exception:
+                    if _summary_partial:
+                        result = {**result, **_summary_partial}
+                    raise
             elif job.kind == "fetch_url":
                 # P16-REF2: external downloader on this computer;
                 # no engine recipient (the link host is the source,
                 # recorded plainly in the result).
-                result = _run_fetch_url(inp, user_id)
+                result = await asyncio.to_thread(_run_fetch_url, inp, user_id)
             elif job.kind == "storyboard_video":
-                result = _run_storyboard(inp, user_id)
+                result = await asyncio.to_thread(
+                    _run_storyboard, inp, user_id)
             elif job.kind == "local_edit":
                 # P16-CAPABILITY: ffmpeg on this computer; no engine
                 # recipient exists and none is recorded.
-                result = _run_local_edit(inp, user_id)
+                result = await asyncio.to_thread(
+                    _run_local_edit, inp, user_id)
             elif job.kind == "motion":
                 # P3-41 motion explainer studio: Manim-style scene ->
                 # MP4 + per-step storyboard frames (the manimgx inspect
@@ -749,9 +804,9 @@ async def _execute_media_job(job_id: str, user_id: str,
                     inp.get("scene_code", ""), inp.get("steps"),
                     quality=inp.get("quality") or "medium",
                     engine=inp.get("engine") or "auto")
-                result = persist_motion_result(
-                    rendered, user_id, job_id=job.id,
-                    title=inp.get("title"))
+                result = await asyncio.to_thread(
+                    persist_motion_result, rendered, user_id,
+                    job_id=job.id, title=inp.get("title"))
             elif job.kind in ("video", "music"):
                 result = await _run_generation_job(
                     db, job, inp, user_id, api_key=api_key, result=result)
@@ -851,19 +906,22 @@ def _load_edit_inputs(media_ids: list[str], operation: str, user_id: str):
     return paths
 
 
+# FIX40-D: local-edit/fetch/storyboard persist streamed — each
+# read the whole rendered/downloaded video into RAM beside the
+# stored copy (the FIX39-D motion precedent, same helper).
 def _run_local_edit(inp: dict, user_id: str) -> dict:
     import tempfile
     from pathlib import Path
 
     from ..local_media_edit import OPERATIONS, run_operation
-    from .media_routes import save_media_file
+    from .media_routes import save_media_file_from_path
 
     operation = inp.get("operation") or ""
     media_ids = inp.get("media_ids") or ([inp["media_id"]] if inp.get("media_id") else [])
     paths = _load_edit_inputs(list(media_ids), operation, user_id)
     with tempfile.TemporaryDirectory(prefix="sangam-local-edit-") as tmp:
         done = run_operation(operation, paths, Path(tmp), inp.get("edit_options"))
-        att = save_media_file(Path(done["path"]).read_bytes(),
+        att = save_media_file_from_path(done["path"],
                               done["filename"], done["mime_type"],
                               owner_id=user_id)
     return {"media_id": att.id, "url": att.url, "mime_type": att.mime_type,
@@ -880,13 +938,13 @@ def _run_fetch_url(inp: dict, user_id: str) -> dict:
     from urllib.parse import urlparse
 
     from ..media_fetch import fetch_url
-    from .media_routes import save_media_file
+    from .media_routes import save_media_file_from_path
 
     with tempfile.TemporaryDirectory(prefix="sangam-fetch-") as tmp:
         done = fetch_url(inp.get("url") or "", Path(tmp),
                          mode=inp.get("fetch_mode") or "video",
                          max_height=inp.get("max_height") or 720)
-        att = save_media_file(Path(done["path"]).read_bytes(),
+        att = save_media_file_from_path(done["path"],
                               done["filename"], done["mime_type"],
                               owner_id=user_id)
     return {"media_id": att.id, "url": att.url, "mime_type": att.mime_type,
@@ -902,12 +960,12 @@ def _run_storyboard(inp: dict, user_id: str) -> dict:
     from pathlib import Path
 
     from ..storyboard_video import render_storyboard
-    from .media_routes import save_media_file
+    from .media_routes import save_media_file_from_path
 
     with tempfile.TemporaryDirectory(prefix="sangam-storyboard-") as tmp:
         done = render_storyboard(inp.get("scenes") or [], Path(tmp),
                                  title=inp.get("title") or "")
-        att = save_media_file(Path(done["path"]).read_bytes(),
+        att = save_media_file_from_path(done["path"],
                               done["filename"], done["mime_type"],
                               owner_id=user_id)
     return {"media_id": att.id, "url": att.url, "mime_type": att.mime_type,
@@ -1033,8 +1091,22 @@ def _validate_motion_payload(payload: MediaJobIn) -> None:
 
 @router.post("/media-jobs", status_code=202)
 async def create_media_job(payload: MediaJobIn, background_tasks: BackgroundTasks,
+                           request: Request,
                            db: AsyncSession = Depends(get_db),
                            user=Depends(get_current_user)):
+    # FIX33-D: fetch_url runs the downloader subprocess against
+    # an arbitrary URL into the owner's media (the knowledge
+    # crawl precedent) — session-only for a PAT; other media
+    # kinds stay ordinary admin-lite.
+    if payload.kind == "fetch_url":
+        from ..account_security import request_is_pat
+
+        if request_is_pat(request):
+            raise HTTPException(
+                status_code=403,
+                detail="An API token cannot save media from a "
+                       "link — the owner does that in a signed-in "
+                       "session.")
     _validate_job_bounds(payload)
     if payload.kind not in JOB_KINDS:
         raise HTTPException(status_code=422, detail=f"Unknown media job kind: {payload.kind}")
@@ -1083,7 +1155,7 @@ async def create_media_job(payload: MediaJobIn, background_tasks: BackgroundTask
             raise HTTPException(status_code=422, detail=_fcaps()["note"])
         try:
             validate_fetch(payload.fetch_mode, payload.max_height)
-            validate_fetch_url(payload.url)
+            await asyncio.to_thread(validate_fetch_url, payload.url)
         except FetchError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
     if payload.kind == "storyboard_video":
@@ -1162,12 +1234,94 @@ async def media_edit_capabilities_route(user=Depends(get_current_user)):
 @router.get("/media-jobs")
 async def list_media_jobs(limit: int = 100, db: AsyncSession = Depends(get_db),
                           user=Depends(get_current_user)):
+    # FIX31-C: light list. The three list consumers (media, studio,
+    # motion) read id/kind/status/error, input.pipeline (presence
+    # only, to spot pipeline jobs), and result text (sliced to 300
+    # chars) / url / mime_type / operation_label / note / images[].url
+    # / pipeline_state — but every row hauled and parsed input_json
+    # and result_json whole (prompts, transcripts, blobs; 100 jobs
+    # in the bench: 15.2 MB payload). Those fields are extracted in
+    # SQL; corrupt or non-object input/result degrade to {} exactly
+    # as loads_or did, missing keys stay missing (the json_type
+    # companion distinguishes missing from explicit null), and the
+    # detail route still returns the whole record.
+    def _field(col, path, expr=None):
+        value = expr if expr is not None else func.json_extract(col, path)
+        return case(
+            (func.json_valid(col) == 1,
+             case((func.json_type(col) == "object", value),
+                  else_=None)),
+            else_=None)
+
+    def _field_type(col, path):
+        return _field(col, path, func.json_type(col, path))
+
+    inp, res = MediaJob.input_json, MediaJob.result_json
+    images = literal_column(
+        "CASE WHEN json_valid(media_jobs.result_json) = 1 "
+        "AND json_type(media_jobs.result_json, '$.images') = 'array' "
+        "THEN (SELECT json_group_array(json_object('url', "
+        "CASE WHEN im.type = 'object' "
+        "THEN json_extract(im.value, '$.url') END)) "
+        "FROM json_each(media_jobs.result_json, '$.images') im) "
+        "ELSE NULL END")
+    result_fields = ("url", "mime_type", "operation_label", "note",
+                     "pipeline_state")
     rows = (await db.execute(
-        select(MediaJob).where(MediaJob.user_id == user.id)
+        select(
+            MediaJob.id, MediaJob.kind, MediaJob.status, MediaJob.error,
+            MediaJob.created_at, MediaJob.updated_at,
+            _field_type(inp, "$.pipeline").label("pipeline_type"),
+            _field(inp, "$.pipeline").label("pipeline"),
+            _field_type(res, "$.text").label("text_type"),
+            _field(res, "$.text",
+                   func.substr(func.json_extract(res, "$.text"), 1, 301)
+                   ).label("text_head"),
+            _field_type(res, "$.images").label("images_type"),
+            images.label("images"),
+            *[_field_type(res, f"$.{name}").label(f"{name}_type")
+              for name in result_fields],
+            *[_field(res, f"$.{name}").label(name)
+              for name in result_fields],
+        )
+        .where(MediaJob.user_id == user.id)
         .order_by(desc(MediaJob.created_at))
         .limit(max(1, min(limit, 500)))
-    )).scalars().all()
-    return {"jobs": [_job_out(r) for r in rows]}
+    )).all()
+
+    def _value(raw, raw_type):
+        if raw_type in ("object", "array") and isinstance(raw, str):
+            try:
+                return json.loads(raw)
+            except ValueError:
+                return None
+        return raw
+
+    jobs = []
+    for row in rows:
+        job_input = {}
+        if row.pipeline_type is not None:
+            job_input["pipeline"] = _value(row.pipeline,
+                                           row.pipeline_type)
+        result = {}
+        if row.text_type is not None:
+            result["text"] = row.text_head
+        for name in result_fields:
+            raw_type = getattr(row, f"{name}_type")
+            if raw_type is not None:
+                result[name] = _value(getattr(row, name), raw_type)
+        if row.images_type is not None:
+            result["images"] = _value(row.images, "array") \
+                if row.images_type == "array" else None
+        jobs.append({
+            "id": row.id, "kind": row.kind, "status": row.status,
+            "input": job_input, "result": result, "error": row.error,
+            "created_at": row.created_at.isoformat()
+            if row.created_at else None,
+            "updated_at": row.updated_at.isoformat()
+            if row.updated_at else None,
+        })
+    return {"jobs": jobs}
 
 
 @router.get("/media-jobs/{job_id}")
@@ -1310,9 +1464,21 @@ async def cancel_media_job(job_id: str, db: AsyncSession = Depends(get_db),
     if not job or job.user_id != user.id:
         raise HTTPException(status_code=404, detail="Media job not found")
     if job.status in ("succeeded", "failed", "cancelled"):
+        # FIX11-PERF: a flag that raced the settle must not linger
+        # in the registry forever.
+        _clear_media_job_cancel(job.id)
         raise HTTPException(status_code=409, detail=f"Job is {job.status}, cannot cancel")
     if job.status == "running":
         request_media_job_cancel(job.id)
+        # Re-read: if the executor settled between our read and the
+        # flag, its settle already cleared flags — ours would leak
+        # and answer "cancel requested" for a finished job.
+        await db.refresh(job)
+        if job.status in ("succeeded", "failed", "cancelled"):
+            _clear_media_job_cancel(job.id)
+            raise HTTPException(
+                status_code=409,
+                detail=f"Job is {job.status}, cannot cancel")
         return {**_job_out(job), "cancel_requested": True}
     # P36-STRESS: conditional transition, the approve sibling. The
     # old check-then-write let a concurrent approve win (running +
@@ -1365,6 +1531,7 @@ async def cancel_media_job(job_id: str, db: AsyncSession = Depends(get_db),
 
 @router.post("/media-jobs/{job_id}/retry", status_code=202)
 async def retry_media_job(job_id: str, background_tasks: BackgroundTasks,
+                          request: Request = None,
                           db: AsyncSession = Depends(get_db),
                           user=Depends(get_current_user)):
     """Start a fresh attempt of a failed or cancelled media job (SG-0379, D-CR-11).
@@ -1379,6 +1546,19 @@ async def retry_media_job(job_id: str, background_tasks: BackgroundTasks,
         raise HTTPException(status_code=404, detail="Media job not found")
     if job.status not in ("failed", "cancelled"):
         raise HTTPException(status_code=409, detail=f"Job is {job.status}, cannot retry")
+    # FIX35-D: the create guard (FIX33-D) made fetch_url
+    # session-only for a PAT, but retry re-ran the same
+    # downloader subprocess with the stored URL — the same door
+    # under another name. Other kinds stay ordinary admin-lite.
+    if job.kind == "fetch_url" and request is not None:
+        from ..account_security import request_is_pat
+
+        if request_is_pat(request):
+            raise HTTPException(
+                status_code=403,
+                detail="An API token cannot save media from a "
+                       "link — the owner does that in a signed-in "
+                       "session.")
     retry = MediaJob(
         id=f"mj-{uuid.uuid4().hex[:12]}",
         user_id=user.id,

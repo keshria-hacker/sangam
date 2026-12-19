@@ -18,9 +18,9 @@ from backend.run_guardrails import (
     release_run_idempotency,
 )
 from backend.single_call_once import KeyedIn, run_create_once
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import desc, select, update
+from sqlalchemy import case, desc, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
@@ -48,6 +48,38 @@ class AutomationIn(KeyedIn):
 
 def _validate(payload: AutomationIn) -> datetime | None:
     """Shared create/update validation; returns parsed expiry."""
+    # FIX16: a whitespace-only name saved as a blank row, and a
+    # chat/agent automation with no message/task text saved
+    # enabled, then failed on schedule ("no message to deliver")
+    # — briefing/backup/check configs were already refused at
+    # save time; these two were not. A chat automation with a
+    # check block may legitimately carry no message (the change
+    # diff is the delivery), so only the no-check shape refuses.
+    if not payload.name.strip():
+        raise HTTPException(status_code=422,
+                            detail="Enter an automation name.")
+    if payload.action == "agent":
+        task = payload.config.get("task") \
+            if isinstance(payload.config, dict) else None
+        if not isinstance(task, str) or not task.strip():
+            raise HTTPException(
+                status_code=422,
+                detail="Enter what the agent should do — this "
+                       "automation has no task text to run.")
+    if payload.action == "chat" and not (
+            isinstance(payload.config, dict)
+            and payload.config.get("check")):
+        message = None
+        if isinstance(payload.config, dict):
+            for key in ("message", "task"):
+                if isinstance(payload.config.get(key), str):
+                    message = payload.config[key]
+                    break
+        if message is None or not message.strip():
+            raise HTTPException(
+                status_code=422,
+                detail="Enter the message this automation "
+                       "should deliver.")
     err = validate_automation(payload.trigger, payload.action)
     if err:
         raise HTTPException(status_code=422, detail=err)
@@ -104,20 +136,36 @@ def _serialize(a: Automation) -> dict:
     }
 
 
+def _pat_automation_guard(request: Request, payload: AutomationIn) -> None:
+    """FIX13-SEC: a PAT may draft a disabled automation for the
+    owner to review; enabling one is scheduled execution that
+    outlives the token (agent actions run with tools)."""
+    from ..account_security import request_is_pat
+
+    if request_is_pat(request) and payload.enabled:
+        raise HTTPException(
+            status_code=403,
+            detail="An API token cannot enable an automation — "
+                   "save it disabled for the owner to review and "
+                   "switch on.")
+
+
 @router.post("/automations", status_code=201)
-async def create_automation(payload: AutomationIn, db: AsyncSession = Depends(get_db),
+async def create_automation(payload: AutomationIn, request: Request,
+                            db: AsyncSession = Depends(get_db),
                             user=Depends(get_current_user)):
     # P40-AUTO-AGENT: validation first (a refusal burns no intent),
     # then one claim per create intent — a double-click or lost
     # response used to create a second enabled automation that
     # fired (and spent) on the same schedule.
     expires_at = _validate(payload)
+    _pat_automation_guard(request, payload)
 
     async def _produce():
         auto = Automation(
             id=f"auto-{uuid.uuid4().hex[:12]}",
             user_id=user.id,
-            name=payload.name[:200],
+            name=payload.name.strip()[:200],
             trigger=payload.trigger,
             action=payload.action,
             config_json=json.dumps(payload.config),
@@ -138,14 +186,69 @@ async def create_automation(payload: AutomationIn, db: AsyncSession = Depends(ge
         produce=_produce)
 
 
+def _json_field(column, path):
+    """One JSON field, corrupt/non-object JSON degrading to None
+    (the _serialize loads_or-{} semantics, in SQL)."""
+    return case(
+        (func.json_valid(column) == 1,
+         case((func.json_type(column) == "object",
+               func.json_extract(column, path)), else_=None)),
+        else_=None)
+
+
 @router.get("/automations")
 async def list_automations(db: AsyncSession = Depends(get_db),
                            user=Depends(get_current_user)):
-    autos = (await db.execute(
-        select(Automation).where(Automation.user_id == user.id)
+    # FIX35-D: light list — the screen shows name/trigger/action,
+    # a check-kind badge and an 80-char last-check excerpt, and
+    # edit/toggle load the chosen automation whole from the
+    # detail route; but every listed row hauled, parsed and
+    # shipped its full config + check_state (100 automations in
+    # the bench: 1.59 MB payload, task text and check headers
+    # included). Only the shown slices ride the list, extracted
+    # in SQL; detail/create/update responses are unchanged.
+    rows = (await db.execute(
+        select(Automation.id, Automation.name, Automation.trigger,
+               Automation.action, Automation.enabled,
+               Automation.last_run, Automation.next_run,
+               Automation.expires_at, Automation.total_runs,
+               Automation.model_runs,
+               _json_field(Automation.config_json,
+                           "$.check.kind").label("check_kind"),
+               case(
+                   (func.json_valid(Automation.config_json) == 1,
+                    func.json_type(Automation.config_json, "$.check")),
+                   else_=None).label("check_type"),
+               func.substr(_json_field(Automation.check_state_json,
+                                       "$.excerpt"), 1, 80)
+               .label("check_excerpt"))
+        .where(Automation.user_id == user.id)
         .order_by(desc(Automation.created_at))
-    )).scalars().all()
-    return {"automations": [_serialize(a) for a in autos]}
+    )).all()
+    out = []
+    for row in rows:
+        expires_at = row.expires_at
+        if expires_at is not None and expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=UTC)
+        config = ({"check": {"kind": row.check_kind}}
+                  if row.check_type == "object" else {})
+        excerpt = row.check_excerpt
+        check_state = ({"excerpt": excerpt}
+                       if excerpt not in (None, "") else {})
+        out.append({
+            "id": row.id, "name": row.name, "trigger": row.trigger,
+            "action": row.action, "enabled": row.enabled,
+            "config": config,
+            "last_run": row.last_run.isoformat() if row.last_run else None,
+            "next_run": row.next_run.isoformat() if row.next_run else None,
+            "expires_at": expires_at.isoformat() if expires_at else None,
+            "expired": bool(expires_at
+                            and expires_at <= datetime.now(UTC)),
+            "check_state": check_state,
+            "total_runs": row.total_runs or 0,
+            "model_runs": row.model_runs or 0,
+        })
+    return {"automations": out}
 
 
 @router.get("/automations/{automation_id}")
@@ -159,6 +262,7 @@ async def get_automation(automation_id: str, db: AsyncSession = Depends(get_db),
 
 @router.put("/automations/{automation_id}")
 async def update_automation(automation_id: str, payload: AutomationIn,
+                            request: Request,
                             db: AsyncSession = Depends(get_db),
                             user=Depends(get_current_user)):
     auto = await db.get(Automation, automation_id)
@@ -170,6 +274,7 @@ async def update_automation(automation_id: str, payload: AutomationIn,
     seen = (auto.name, auto.trigger, auto.action, auto.config_json,
             auto.enabled, auto.expires_at)
     expires_at = _validate(payload)
+    _pat_automation_guard(request, payload)
     result = await db.execute(
         update(Automation).where(
             Automation.id == automation_id,
@@ -180,7 +285,8 @@ async def update_automation(automation_id: str, payload: AutomationIn,
             Automation.enabled == seen[4],
             Automation.expires_at == seen[5])
         .values(
-            name=payload.name[:200], trigger=payload.trigger,
+            name=payload.name.strip()[:200],
+            trigger=payload.trigger,
             action=payload.action,
             config_json=json.dumps(payload.config),
             enabled=payload.enabled, expires_at=expires_at,
@@ -225,16 +331,29 @@ async def list_briefings(automation_id: str, limit: int = 50,
                          db: AsyncSession = Depends(get_db),
                          user=Depends(get_current_user)):
     """List the delivered briefings for the caller's automation (SG-0724)."""
-    auto = await db.get(Automation, automation_id)
-    if not auto or auto.user_id != user.id:
+    # FIX38-D: light list — the deliveries screen shows
+    # content[:200] and links the chat, but every row shipped
+    # the whole digest (50 x 20 KB in the bench: 1.0 MB) and the
+    # ownership check hauled the full automation entity.
+    # substr 201 keeps the ellipsis decision exact; the full
+    # briefing lives in its chat.
+    owned = await db.scalar(select(Automation.id).where(
+        Automation.id == automation_id,
+        Automation.user_id == user.id))
+    if owned is None:
         raise HTTPException(status_code=404, detail="Automation not found")
     rows = (await db.execute(
-        select(BriefingDelivery).where(
+        select(BriefingDelivery.id, BriefingDelivery.automation_id,
+               BriefingDelivery.title,
+               func.substr(BriefingDelivery.content, 1, 201)
+               .label("content"),
+               BriefingDelivery.chat_id, BriefingDelivery.created_at)
+        .where(
             BriefingDelivery.automation_id == automation_id,
             BriefingDelivery.user_id == user.id)
         .order_by(desc(BriefingDelivery.created_at))
         .limit(max(1, min(limit, 200)))
-    )).scalars().all()
+    )).all()
     return {"briefings": [
         {"id": b.id, "automation_id": b.automation_id, "title": b.title,
          "content": b.content, "chat_id": b.chat_id,
@@ -371,30 +490,75 @@ async def run_automation_now(automation_id: str,
 async def list_automation_runs(automation_id: str,
                                db: AsyncSession = Depends(get_db),
                                user=Depends(get_current_user)):
-    """Run history with state diffs (P7-10), newest first, capped."""
+    """Run history with state diffs (P7-10), newest first, capped.
+
+    FIX36-D: light columns capped at the write-time bounds — the
+    history screen shows status/model/detail and diff[:600], but
+    every row hauled and parsed state_before/after whole plus the
+    full diff/detail (50 legacy rows in the bench: 1.26 MB).
+    State keeps its known keys (hash/excerpt[:500]/condition/
+    checked_at, exactly what _state_for writes; corrupt or
+    non-object state degrades to {} as before), diff/detail are
+    substr-capped in SQL at their 2000/1000 write caps, so
+    ordinary rows render byte-identically.
+    """
     auto = await db.get(Automation, automation_id)
     if not auto or auto.user_id != user.id:
         raise HTTPException(status_code=404, detail="Automation not found")
+
+    def _state_field(col, path, cap=None):
+        value = func.json_extract(col, path)
+        if cap is not None:
+            value = func.substr(value, 1, cap)
+        return case(
+            (func.json_valid(col) == 1,
+             case((func.json_type(col) == "object", value),
+                  else_=None)),
+            else_=None)
+
+    def _state_cols(col, prefix):
+        return [
+            _state_field(col, "$.hash").label(f"{prefix}_hash"),
+            _state_field(col, "$.excerpt", 500).label(f"{prefix}_excerpt"),
+            _state_field(col, "$.condition").label(f"{prefix}_condition"),
+            _state_field(col, "$.checked_at").label(f"{prefix}_checked_at"),
+            case((func.json_valid(col) == 1,
+                  case((func.json_type(col) == "object", 1), else_=0)),
+                 else_=0).label(f"{prefix}_is_object"),
+        ]
+
     rows = (await db.execute(
-        select(AutomationRun).where(
+        select(
+            AutomationRun.id, AutomationRun.status,
+            AutomationRun.changed, AutomationRun.model_invoked,
+            *_state_cols(AutomationRun.state_before_json, "before"),
+            *_state_cols(AutomationRun.state_after_json, "after"),
+            func.substr(AutomationRun.diff_text, 1, 2000).label("diff"),
+            func.substr(AutomationRun.detail, 1, 1000).label("detail"),
+            AutomationRun.created_at)
+        .where(
             AutomationRun.automation_id == automation_id,
             AutomationRun.user_id == user.id)
         .order_by(desc(AutomationRun.created_at)).limit(50)
-    )).scalars().all()
+    )).all()
 
-    def _state(raw: str) -> dict:
-        try:
-            parsed = json.loads(raw or "{}")
-        except (ValueError, TypeError):
+    def _state(row, prefix: str) -> dict:
+        if not getattr(row, f"{prefix}_is_object"):
             return {}
-        return parsed if isinstance(parsed, dict) else {}
+        state = {}
+        for key in ("hash", "excerpt", "condition", "checked_at"):
+            value = getattr(row, f"{prefix}_{key}")
+            if value is not None:
+                # json_extract returns SQLite 0/1 for JSON booleans.
+                state[key] = bool(value) if key == "condition" else value
+        return state
 
     return {"runs": [
         {"id": r.id, "status": r.status, "changed": r.changed,
          "model_invoked": r.model_invoked,
-         "state_before": _state(r.state_before_json),
-         "state_after": _state(r.state_after_json),
-         "diff": r.diff_text, "detail": r.detail,
+         "state_before": _state(r, "before"),
+         "state_after": _state(r, "after"),
+         "diff": r.diff, "detail": r.detail,
          "created_at": r.created_at.isoformat() if r.created_at else None}
         for r in rows
     ]}

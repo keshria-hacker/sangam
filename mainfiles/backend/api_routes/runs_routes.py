@@ -124,15 +124,26 @@ async def list_runs(db: AsyncSession = Depends(get_db),
     from sqlalchemy import func
 
     params = PaginationParams(limit=limit, offset=offset)
-    base = select(AgentRun).where(AgentRun.user_id == user.id)
+    # FIX18-SPEED: light columns — steps_json (unbounded Text) was
+    # loaded for every listed run although the list never returns it.
+    base = select(
+        AgentRun.id, AgentRun.kind, AgentRun.title, AgentRun.model,
+        AgentRun.status, AgentRun.tokens, AgentRun.cost_usd,
+        AgentRun.error, AgentRun.created_at,
+    ).where(AgentRun.user_id == user.id)
     if kind:
         base = base.where(AgentRun.kind == kind)
     if q:
-        base = base.where(AgentRun.title.ilike(f"%{q}%"))
+        # FIX24-SEC: escape LIKE wildcards — a search for "%" or
+        # "_" matched every run instead of the literal text.
+        needle = q.replace("\\", "\\\\").replace("%", "\\%") \
+            .replace("_", "\\_")
+        base = base.where(
+            AgentRun.title.ilike(f"%{needle}%", escape="\\"))
     total = (await db.execute(
-        select(func.count()).select_from(base.subquery()))).scalar() or 0
+        base.with_only_columns(func.count()))).scalar() or 0
     stmt = base.order_by(desc(AgentRun.created_at)).limit(params.limit).offset(params.offset)
-    runs = (await db.execute(stmt)).scalars().all()
+    runs = (await db.execute(stmt)).all()
     items = [
         {"id": r.id, "kind": r.kind, "title": r.title, "model": r.model,
          "status": r.status, "tokens": r.tokens, "cost_usd": r.cost_usd,
@@ -140,6 +151,38 @@ async def list_runs(db: AsyncSession = Depends(get_db),
         for r in runs
     ]
     return {"runs": items, "pagination": paginate(items, total, params)["pagination"]}
+
+
+def _live_browser_disk_state(profile_dir) -> tuple:
+    """(latest screenshot name, progress, cancel marker) from disk.
+
+    FIX13-PERF: the 5 s Runs poll did iterdir + is_file/is_symlink/
+    stat per screenshot plus a progress-file read and marker stat
+    per live run, all on the event loop. One scandir pass (DirEntry
+    answers type + mtime from the directory read) in a worker
+    thread now; the values returned are identical.
+    """
+    import os as _os
+
+    latest: str | None = None
+    latest_mtime = -1.0
+    try:
+        with _os.scandir(profile_dir / "screenshots") as entries:
+            for entry in entries:
+                if not entry.name.lower().endswith(".png"):
+                    continue
+                try:
+                    if not entry.is_file(follow_symlinks=False):
+                        continue
+                    mtime = entry.stat(follow_symlinks=False).st_mtime
+                except OSError:
+                    continue
+                if mtime > latest_mtime:
+                    latest, latest_mtime = entry.name, mtime
+    except OSError:
+        latest = None
+    return (latest, read_browser_progress(profile_dir),
+            cancel_marker_exists(profile_dir))
 
 
 @router.get("/runs/live")
@@ -176,10 +219,19 @@ async def list_live_runs(request: Request = None, user=Depends(get_current_user)
          or get_browser_paused(record.run_id) is not None),
         key=lambda record: record.updated_at, reverse=True,
     )
+    page = records[:params.limit]
+    live_by_id = {r.run_id: get_browser_live(r.run_id) for r in page}
+    disk_states = await asyncio.gather(*(
+        asyncio.to_thread(
+            _live_browser_disk_state, _browser_profile_dir(r.run_id))
+        for r in page if live_by_id[r.run_id] is not None))
+    disk_by_id = {r.run_id: state for r, state in zip(
+        (r for r in page if live_by_id[r.run_id] is not None),
+        disk_states, strict=True)}
     items = []
-    for record in records[:params.limit]:
+    for record in page:
         item = record.to_dict()
-        live = get_browser_live(record.run_id)
+        live = live_by_id[record.run_id]
         paused_session = get_browser_paused(record.run_id)
         if paused_session is not None:
             item["browser_paused"] = True
@@ -187,14 +239,7 @@ async def list_live_runs(request: Request = None, user=Depends(get_current_user)
                 paused_session.get("remaining_actions") or [])
             item["browser_mode"] = paused_session.get("mode") or None
         if live is not None:
-            latest: str | None = None
-            shots_dir = _browser_profile_dir(record.run_id) / "screenshots"
-            if shots_dir.is_dir():
-                pngs = [p for p in shots_dir.iterdir()
-                        if p.is_file() and not p.is_symlink()
-                        and p.suffix.lower() == ".png"]
-                if pngs:
-                    latest = max(pngs, key=lambda p: p.stat().st_mtime).name
+            latest, progress, marker = disk_by_id[record.run_id]
             item["browser_running"] = True
             item["browser_mode"] = live["mode"]
             item["browser_started_at"] = live["started_at"]
@@ -203,15 +248,12 @@ async def list_live_runs(request: Request = None, user=Depends(get_current_user)
             # on-disk file (current action/URL + completed/total),
             # whitelisted by read_browser_progress — never typed or
             # extracted text. Absent until the driver writes it.
-            progress = read_browser_progress(
-                _browser_profile_dir(record.run_id))
             if progress is not None:
                 item["browser_progress"] = progress
             # SG-0655: True once a cancel has been requested for this
             # in-flight run (in-process flag or on-disk marker).
             item["browser_cancel_requested"] = (
-                is_browser_cancel_requested(record.run_id)
-                or cancel_marker_exists(_browser_profile_dir(record.run_id)))
+                is_browser_cancel_requested(record.run_id) or marker)
         items.append(item)
     # P41-PERF: 5 s Runs-tab poll revalidates by ETag (P40 pattern);
     # an unchanged live list answers 304/0 B on the phone.
@@ -819,6 +861,20 @@ async def _ws_first_message_user(websocket: WebSocket):
     return None
 
 
+async def _ws_close_quietly(websocket: WebSocket, code: int) -> None:
+    """Close a refused socket without ever raising.
+
+    FIX9-E2E: when the client had already disconnected (browser
+    context closed / session revoked while the first-message auth
+    wait timed out), ``websocket.close()`` raised inside uvicorn's
+    websockets protocol (AttributeError: transfer_data_task) and
+    the server log carried an ASGI Traceback for a routine refused
+    socket. Refusing a dead socket is not an error worth a traceback.
+    """
+    with suppress(Exception):
+        await websocket.close(code=code)
+
+
 # On public_router: the protected router's bind_tool_owner dependency
 # needs an HTTP Request; this socket does its own session auth below.
 @public_router.websocket("/runs/events/ws")
@@ -861,7 +917,7 @@ async def run_events_ws(websocket: WebSocket):
         if not origin_host or (
             origin_host != host and origin.rstrip("/").lower() not in allowed
         ):
-            await websocket.close(code=4403)
+            await _ws_close_quietly(websocket, 4403)
             return
     token = websocket.cookies.get(AUTH_COOKIE_NAME)
     if not token:
@@ -873,7 +929,7 @@ async def run_events_ws(websocket: WebSocket):
     if user is None:
         user = await _ws_first_message_user(websocket)
         if user is None:
-            await websocket.close(code=4401)
+            await _ws_close_quietly(websocket, 4401)
             return
     queue = run_event_hub.subscribe(user.id)
     try:

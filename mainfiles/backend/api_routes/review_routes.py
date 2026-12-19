@@ -42,30 +42,80 @@ def _data(payload: AnyIn) -> dict[str, Any]:
     return payload.model_dump()
 
 
+# FIX17-BACKEND: AnyIn bodies are free-form, so field shapes are
+# checked here (and again in the cores) instead of str()/list()/
+# int() coercions that either crashed as a bare 500 (list(123),
+# int("bogus"), "x".get) or silently mangled input (a dict query
+# became the text "{'bad': 1}", a dict of chunks became its keys).
+def _text(d: dict, field: str, default: str = "") -> str:
+    value = d.get(field)
+    if value is None:
+        return default
+    if not isinstance(value, str):
+        raise HTTPException(422, f"{field} must be text")
+    return value
+
+
+def _dicts(d: dict, field: str) -> list[dict]:
+    value = d.get(field)
+    if value is None:
+        return []
+    if not isinstance(value, list) or not all(
+            isinstance(row, dict) for row in value):
+        raise HTTPException(422, f"{field} must be a list of objects")
+    return value
+
+
+def _int(d: dict, field: str, default: int) -> int:
+    value = d.get(field)
+    if value is None:
+        return default
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise HTTPException(422, f"{field} must be a whole number")
+    return value
+
+
+def _obj(d: dict, field: str) -> dict | None:
+    value = d.get(field)
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        raise HTTPException(422, f"{field} must be an object")
+    return value
+
+
+def _core(fn, *args, **kwargs):
+    """Core ValueError (plain shape refusal) -> 422, never 500."""
+    try:
+        return fn(*args, **kwargs)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
 @router.post("/review/rag-diagnosis")
 async def post_rag_diagnosis(payload: AnyIn,
                              user=Depends(get_current_user)) -> dict:
     d = _data(payload)
-    return rag_diagnosis(query=str(d.get("query") or ""),
-                         chunks=list(d.get("chunks") or []),
-                         answer=str(d.get("answer") or ""),
-                         expected_source=str(d.get("expected_source") or ""))
+    return _core(rag_diagnosis, query=_text(d, "query"),
+                 chunks=_dicts(d, "chunks"),
+                 answer=_text(d, "answer"),
+                 expected_source=_text(d, "expected_source"))
 
 
 @router.post("/review/citations/validate")
 async def post_citations(payload: AnyIn,
                          user=Depends(get_current_user)) -> dict:
     d = _data(payload)
-    return validate_citations(list(d.get("citations") or []),
-                              list(d.get("chunks") or []))
+    return _core(validate_citations, _dicts(d, "citations"),
+                 _dicts(d, "chunks"))
 
 
 @router.post("/review/panel/regroup")
 async def post_panel(payload: AnyIn, user=Depends(get_current_user)) -> dict:
     d = _data(payload)
-    reviews = anonymize_reviews(list(d.get("reviews") or []),
-                                seed=int(d.get("seed") or 0))
-    result = regroup_panel(reviews, list(d.get("rebuttals") or []))
+    reviews = _core(anonymize_reviews, _dicts(d, "reviews"),
+                    seed=_int(d, "seed", 0))
+    result = _core(regroup_panel, reviews, _dicts(d, "rebuttals"))
     result["anonymized"] = [{"label": r["label"]} for r in reviews]
     return result
 
@@ -73,31 +123,31 @@ async def post_panel(payload: AnyIn, user=Depends(get_current_user)) -> dict:
 @router.post("/review/release-brief")
 async def post_release_brief(payload: AnyIn,
                              user=Depends(get_current_user)) -> dict:
-    return release_brief(list(_data(payload).get("releases") or []))
+    return _core(release_brief, _dicts(_data(payload), "releases"))
 
 
 @router.post("/review/audit-chain")
 async def post_audit_chain(payload: AnyIn,
                            user=Depends(get_current_user)) -> dict:
     d = _data(payload)
-    chain = list(d.get("chain") or [])
-    if d.get("append"):
-        a = d["append"]
-        entry = chain_append(chain, actor=str(a.get("actor") or user.id),
-                             action=str(a.get("action") or ""),
-                             detail=str(a.get("detail") or ""),
-                             at=str(a.get("at") or ""))
+    chain = _dicts(d, "chain")
+    append = _obj(d, "append")
+    if append:
+        entry = _core(chain_append, chain,
+                      actor=_text(append, "actor", user.id) or user.id,
+                      action=_text(append, "action"),
+                      detail=_text(append, "detail"),
+                      at=_text(append, "at"))
         chain = [*chain, entry]
-    return {"chain": chain, "verification": chain_verify(chain)}
+    return {"chain": chain, "verification": _core(chain_verify, chain)}
 
 
 @router.post("/review/skill-proposal")
 async def post_skill_proposal(payload: AnyIn,
                               user=Depends(get_current_user)) -> dict:
     d = _data(payload)
-    return skill_proposal(str(d.get("current") or ""),
-                          str(d.get("proposed") or ""),
-                          list(d.get("criteria") or []))
+    return _core(skill_proposal, _text(d, "current"),
+                 _text(d, "proposed"), _dicts(d, "criteria"))
 
 
 @router.post("/review/skill-proposal/apply")
@@ -113,10 +163,10 @@ async def post_skill_apply(payload: AnyIn,
     from backend.skills.verify import find_skill_dir  # noqa: PLC0415 — lazy: keeps module light / avoids cycle
     from backend.skills.versioning import save_skill_md  # noqa: PLC0415 — lazy: keeps module light / avoids cycle
 
-    skill_dir = find_skill_dir(str(d.get("skill") or ""))
+    skill_dir = find_skill_dir(_text(d, "skill"))
     if skill_dir is None:
         raise HTTPException(404, "skill not found")
-    record = save_skill_md(skill_dir, str(d.get("proposed") or ""),
+    record = save_skill_md(skill_dir, _text(d, "proposed"),
                            note="approved skill-improvement proposal (P3-75)")
     return {"applied": True, "version_record": record}
 
@@ -125,19 +175,15 @@ async def post_skill_apply(payload: AnyIn,
 async def post_scope_creep(payload: AnyIn,
                            user=Depends(get_current_user)) -> dict:
     d = _data(payload)
-    return scope_creep(str(d.get("diff") or ""), str(d.get("intent") or ""))
+    return _core(scope_creep, _text(d, "diff"), _text(d, "intent"))
 
 
 @router.post("/review/commit-history")
 async def post_commit_history(payload: AnyIn,
                               user=Depends(get_current_user)) -> dict:
     d = _data(payload)
-    try:
-        return commit_history(str(d.get("repo") or ""),
-                              str(d.get("file") or ""),
-                              limit=min(100, int(d.get("limit") or 50)))
-    except (ValueError, TypeError) as exc:
-        raise HTTPException(422, str(exc)) from exc
+    return _core(commit_history, _text(d, "repo"), _text(d, "file"),
+                 limit=min(100, _int(d, "limit", 50)))
 
 
 @router.post("/review/dependency-check")
@@ -145,15 +191,19 @@ async def post_dependency(payload: AnyIn,
                           user=Depends(get_current_user)) -> dict:
     d = _data(payload)
     try:
-        result = dependency_check(str(d.get("manifest") or ""),
-                                  str(d.get("kind") or "requirements"))
+        result = dependency_check(_text(d, "manifest"),
+                                  _text(d, "kind", "requirements")
+                                  or "requirements")
+    except HTTPException:
+        raise
     except Exception as exc:  # noqa: BLE001 — malformed manifest is a 422
         raise HTTPException(422, f"manifest parse failed: {exc}") from exc
-    if d.get("upgrade"):
-        u = d["upgrade"]
-        result["upgrade"] = upgrade_verdict(
-            str(u.get("dependency") or ""), str(u.get("current") or ""),
-            str(u.get("target") or ""), str(u.get("notes") or ""))
+    upgrade = _obj(d, "upgrade")
+    if upgrade:
+        result["upgrade"] = _core(
+            upgrade_verdict, _text(upgrade, "dependency"),
+            _text(upgrade, "current"), _text(upgrade, "target"),
+            _text(upgrade, "notes"))
     return result
 
 
@@ -161,16 +211,15 @@ async def post_dependency(payload: AnyIn,
 async def post_stalled(payload: AnyIn,
                        user=Depends(get_current_user)) -> dict:
     d = _data(payload)
-    return stalled_audit(list(d.get("projects") or []),
-                         stall_days=int(d.get("stall_days") or 45))
+    return _core(stalled_audit, _dicts(d, "projects"),
+                 stall_days=_int(d, "stall_days", 45))
 
 
 @router.post("/writing/first-reader")
 async def post_first_reader(payload: AnyIn,
                             user=Depends(get_current_user)) -> dict:
     d = _data(payload)
-    return reader_pass(str(d.get("text") or ""),
-                       str(d.get("audience") or ""))
+    return _core(reader_pass, _text(d, "text"), _text(d, "audience"))
 
 
 @router.post("/review/token-report")
@@ -186,8 +235,9 @@ async def post_dashboard(payload: AnyIn,
     system — no second canvas)."""
     d = _data(payload)
     try:
-        spec = dashboard_spec(str(d.get("title") or ""),
-                              list(d.get("panels") or []))
+        spec = dashboard_spec(_text(d, "title"), _dicts(d, "panels"))
+    except HTTPException:
+        raise
     except Exception as exc:  # noqa: BLE001 — invalid spec is a 422
         raise HTTPException(422, str(exc)) from exc
     html_body = render_dashboard_html(spec)

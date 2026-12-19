@@ -339,8 +339,16 @@ async def _learn_once(user, *, scope: str, label: str,  # noqa: PLR0912, PLR0913
         raise HTTPException(status_code=400, detail=error) from exc
     except Exception as exc:  # noqa: BLE001 — recorded, then plain
         from ..contracts import redact_error_message
+        from ..llm import InvalidModelIdError
 
         status, error = "error", redact_error_message(str(exc))
+        # FIX17-BACKEND: an unusable model id is client input, not
+        # a provider outage — plain 422, not 502.
+        if isinstance(exc, InvalidModelIdError):
+            raise HTTPException(
+                status_code=422,
+                detail=(f"That model is not available ({model_id}). "
+                        "Pick a model in Settings and try again.")) from exc
         raise HTTPException(status_code=502, detail=error) from exc
     finally:
         if release_guard is not None:
@@ -598,14 +606,20 @@ async def list_learn_scopes(
     """Mentionable knowledge scopes for lessons: the caller's watched
     folders (``folder:<id>``) and Library files (``file:<id>``)."""
     _require_learn()
+    # FIX19-SPEED: light columns — the scope list shows names only;
+    # the full UploadedFile entity hauled extracted_text (Text) for
+    # 50 files per call (seeded probe ~5.0 -> ~1.1 ms median).
     folders = (await db.execute(
-        select(WatchedFolder).where(WatchedFolder.user_id == user.id)
+        select(WatchedFolder.id, WatchedFolder.name, WatchedFolder.path)
+        .where(WatchedFolder.user_id == user.id)
         .order_by(WatchedFolder.created_at, WatchedFolder.id).limit(50)
-    )).scalars().all()
+    )).all()
     files = (await db.execute(
-        select(UploadedFile).where(UploadedFile.owner_id == user.id)
+        select(UploadedFile.id, UploadedFile.filename,
+               UploadedFile.extension)
+        .where(UploadedFile.owner_id == user.id)
         .order_by(UploadedFile.created_at, UploadedFile.id).limit(50)
-    )).scalars().all()
+    )).all()
     return {
         "scopes": [
             {"kind": "folder", "scope": f"folder:{f.id}", "label": f"@{f.id}",
@@ -952,10 +966,14 @@ async def review_pbl_milestone(
 class ProgressIn(BaseModel):
     kind: str = Field(default="lesson", max_length=30)
     topic: str = Field(min_length=1, max_length=500)
-    position: float = Field(default=0.0, ge=0)
+    # FIX32-BACKEND: inf (1e999) passed ge=0, stored as REAL
+    # infinity and rode back out as invalid JSON.
+    position: float = Field(default=0.0, ge=0, le=1e12,
+                            allow_inf_nan=False)
     position_label: str = Field(default="", max_length=200)
     completed: bool = False
-    score: float | None = Field(default=None, ge=0, le=1)
+    score: float | None = Field(default=None, ge=0, le=1,
+                                allow_inf_nan=False)
 
 
 @router.post("/learn/progress")

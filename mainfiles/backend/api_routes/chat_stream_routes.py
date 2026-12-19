@@ -23,7 +23,7 @@ from ..auth import get_current_user
 from ..capability_orchestration import derive_interpretations, should_clarify
 from ..config import settings
 from ..context_manager import DEFAULT_CONTEXT_SAFETY_MARGIN, create_context_manager
-from ..database import AsyncSessionLocal, get_db
+from ..database import get_db, shielded_session
 from ..jsonutil import loads_or
 from ..graph_provenance import AnswerProvenance
 from ..memory import (
@@ -1081,7 +1081,14 @@ async def chat_stream(  # noqa: PLR0912
                 except Exception:  # noqa: BLE001 — tuning must never break chat
                     pass
                 try:
-                    _corrective = retrieve_corrective_chunks(
+                    # FIX26-B: embedding + Chroma + BM25 tokenize is
+                    # synchronous CPU/IO; inline it froze every other
+                    # chat/phone poll for the whole retrieval (and
+                    # twice on a weak-grade retry). Same call, worker
+                    # thread — the module-global name stays the patch
+                    # point tests use.
+                    _corrective = await asyncio.to_thread(
+                        retrieve_corrective_chunks,
                         last_user_msg, [file.id for file in files],
                         top_k=_tuning_top_k,
                         explicit_file_ids=explicit_file_ids
@@ -1393,7 +1400,7 @@ async def chat_stream(  # noqa: PLR0912
             options = derive_interpretations(
                 payload.messages[-1].content, guidance,
                 history=payload.messages[:-1])
-            async with AsyncSessionLocal() as clarify_db:
+            async with shielded_session() as clarify_db:
                 committed = False
                 try:
                     yield sse_event(chat.id, event="chat_id")
@@ -1625,12 +1632,20 @@ async def chat_stream(  # noqa: PLR0912
                 try:
                     from backend import learnings as _learnings_lib  # noqa: PLC0415 — lazy import keeps the chat path light
 
-                    _decisions = _learnings_lib.list_learnings(
-                        str(current_user.id), scope="project",
-                        scope_id=project.id, kind="decision")
-                    if not _decisions:
-                        _decisions = _learnings_lib.list_learnings(
-                            str(current_user.id), scope="personal", kind="decision")
+                    # FIX29-B: one scan, off the loop. This read and
+                    # parsed every learning file twice, synchronously,
+                    # in the chat path (~22 ms for 300 files here);
+                    # project-first/personal-fallback order is kept
+                    # by filtering the single newest-first list.
+                    _all_decisions = await asyncio.to_thread(
+                        _learnings_lib.list_learnings,
+                        str(current_user.id), kind="decision")
+                    _decisions = [
+                        row for row in _all_decisions
+                        if row.get("scope") == "project"
+                        and row.get("scope_id") == project.id] or [
+                        row for row in _all_decisions
+                        if row.get("scope") == "personal"]
                     if _decisions:
                         _last_decision = _decisions[0].get("title") or None
                 except Exception as exc:  # noqa: BLE001 — a missing learning never breaks chat
@@ -1822,7 +1837,7 @@ async def chat_stream(  # noqa: PLR0912
     async def event_generator():  # noqa: PLR0912
         # Use a dedicated session so the outer request-scoped `db` is free for
         # concurrent requests — prevents race conditions with connection pool.
-        async with AsyncSessionLocal() as stream_db:
+        async with shielded_session() as stream_db:
             collected = ""
             committed = False
             # SG-0303 (D-RV-5): citation-grounding verdict for this turn
@@ -2248,7 +2263,7 @@ async def chat_stream(  # noqa: PLR0912
                         return
                     if first_text_ms is None and event.type == ResponseEventType.TEXT_DELTA and (event.content or "").strip():
                         first_text_ms = round((time.monotonic() - stream_started_at) * 1000)
-                    yield sse_response_event(media.observe(event))
+                    yield sse_response_event(await media.observe_async(event))
                     if event.type == ResponseEventType.MESSAGE_END:
                         provider_completed = True
                         finish_reason = event.finish_reason
@@ -3035,6 +3050,15 @@ async def temporary_chat_stream(
     messages = payload.messages
     if messages[-1].role != "user":
         raise HTTPException(status_code=422, detail="The final chat message must be from the user")
+    # FIX11-CHAT: attachment parts were silently dropped from the
+    # wire, so the model answered about an image it never saw.
+    # Temporary chat is text-only by design — say so plainly.
+    if any(m.parts or m.saved_image_message_id for m in messages):
+        raise HTTPException(
+            status_code=422,
+            detail="Temporary chat is text-only, so attachments "
+                   "cannot be sent here. Turn Temporary off to "
+                   "send them in a saved chat.")
     # P7-6: auto/combo/alias resolves inside stream_completion.
     from ..auto_routing import is_virtual_model as _is_virtual
 
@@ -3086,6 +3110,12 @@ async def temporary_chat_stream(
                 plain = "The model took too long to respond. Try again, or pick a smaller model."
             elif "not found" in low or "does not exist" in low:
                 plain = "That model is not available. Pick another model and send again."
+            elif "circuit breaker" in low:
+                # FIX20-BACKEND: breaker jargon is not plain words.
+                plain = ("That model kept failing, so Sangam is "
+                         "pausing it for a short while. Wait a "
+                         "moment, or pick another model and "
+                         "send again.")
             elif "rate limit" in low or "429" in low:
                 plain = "The model provider is limiting requests. Wait a moment and send again."
             else:
