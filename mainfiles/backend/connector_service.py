@@ -339,14 +339,29 @@ async def connector_search_all(db: Any, user_id: str,
     results: list[dict[str, Any]] = []
     errors: list[dict[str, str]] = []
     searched: list[str] = []
+    # FIX34-D: one light query for the caller's own oauth rows up
+    # front — _load_connection per registry definition paid a query
+    # for every connector ever registered, connected or not, and
+    # for connectors that cannot search at all (12 queries measured
+    # at 12 registered). Only a connected, search-capable
+    # connector still loads its connection (token refresh and the
+    # granted-permission check keep their exact semantics).
+    from .models import ProviderKey
+
+    connected = set((await db.execute(
+        select(ProviderKey.provider_id).where(
+            ProviderKey.user_id == user_id,
+            ProviderKey.provider_id.like("oauth:%")))).scalars())
     for definition in get_registry().values():
         name = definition.name
+        if "search" not in (definition.capabilities or []):
+            continue
+        if f"oauth:{name}" not in connected:
+            continue  # not connected: contributes nothing, silently
         try:
             _def, granted, _token, _row = await _load_connection(db, user_id, name)
         except ConnectorError:
             continue  # not connected: contributes nothing, silently
-        if "search" not in (definition.capabilities or []):
-            continue
         if "read" not in granted:
             continue  # read revoked: permission-aware exclusion
         try:

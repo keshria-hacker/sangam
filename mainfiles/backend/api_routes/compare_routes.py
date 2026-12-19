@@ -1136,25 +1136,29 @@ async def arena_leaderboard(
     preference signal, visible but kept apart from the open board
     (D-P335-7).
     """
+    # FIX34-D: two columns — the board counts winner/loser only;
+    # hydrating 1,000 vote rows whole dragged each prompt and
+    # models_compared list along for nothing.
     if blind:
         results = (
             await db.execute(
-                select(BlindPreference)
+                select(BlindPreference.winner_model,
+                       BlindPreference.loser_model)
                 .where(BlindPreference.user_id == user.id)
                 .order_by(desc(BlindPreference.created_at))
                 .limit(1000)
             )
-        ).scalars().all()
+        ).all()
         board = _leaderboard_from(results)
         board["blind"] = True
         return board
 
     results = (
         await db.execute(
-            select(ArenaResult)
+            select(ArenaResult.winner_model, ArenaResult.loser_model)
             .where(ArenaResult.user_id == user.id)
             .order_by(desc(ArenaResult.created_at))
             .limit(1000)
         )
-    ).scalars().all()
+    ).all()
     return _leaderboard_from(results)

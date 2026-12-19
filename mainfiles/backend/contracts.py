@@ -495,6 +495,26 @@ _SECRET_PATTERNS = [
     re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:[a-z][a-z0-9]{0,20}[_-])?psk[\"']?\s*[:=]\s*[\"']?)[^\s,'\";\\]{4,}([\"']?)"),
     re.compile(r"(?i)(\bToken\s+)(?=[^\s]*\d)[^\s]{8,}"),
     re.compile(r"(?i)(\bDigest\b[^\n]*?\bresponse\s*=\s*\"?)[0-9a-f]{16,}"),
+    # FIX34-D: shapes that still rode through both lists —
+    # credential *_key prefixes the vendor list did not name
+    # (session_key=/cookie_key=/jwt_key=/hmac_key=/aes_key=/
+    # vault_key=/kms_key=/backup_key=/device_key=/admin_key=/
+    # deployment_key=/unlock_key=/tenant_key=/database_key=),
+    # text/data/string/material-suffixed secret labels
+    # (password_text=/secret_data=/token_string=/
+    # secret_material=/key_material= — the base/id/value/hex
+    # suffix precedent), a pass phrase in is/colon form (only
+    # the one-word passphrase was known), and conn_str /
+    # connection_string values (the connection_uri precedent;
+    # the whole value is credential-bearing). Ordinary *_key
+    # bookkeeping (sort_key/cache_key/primary_key/public_key)
+    # and "pass phrase is required" survive. Mirrored in the
+    # other scrub list.
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:[a-z][a-z0-9]{0,20}[_-])?(?:session|cookie|jwt|hmac|aes|rsa|vault|kms|backup|device|admin|deployment|unlock|tenant|database)[_-]?key[\"']?\s*[:=]\s*[\"']?)[^\s,'\";\\]{4,}([\"']?)"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:[a-z][a-z0-9_-]{0,40}?)?(?:(?:secret|api|access|private|signing|encryption|master)[_-]?key|password|passwd|passphrase|secret|token|credential)[_-](?:text|data|string|material|content)[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{4,}([\"']?)"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?key[_-]?material[\"']?\s*[:=]\s*[\"']?)[^\s,'\";\\]{4,}([\"']?)"),
+    re.compile(r"(?i)(\bpass[_\- ]phrase\s*(?:is\s*)?[:=]?\s*['\"]?)(?=[^\s]*\d)[^\s,'\";\\]{4,}"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:[a-z][a-z0-9]{0,20}[_-])?(?:conn[_-]?str|connection[_-]?string)[\"']?\s*[:=]\s*[\"']?)[^\s'\"]{4,}([\"']?)"),
 ]
 
 

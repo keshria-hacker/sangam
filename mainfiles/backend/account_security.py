@@ -410,6 +410,19 @@ _PAT_BLOCKED_MUTATION_PATTERNS = (
     re.compile(r"^/artifacts/import-external$"),
     re.compile(r"^/research/pixel-read$"),
     re.compile(r"^/security-review/poc-run$"),
+    # FIX34-D: still-open fetch/execution doors of the same kinds.
+    # An admin-lite PAT could run a research job (web fetch into
+    # the owner's store — the knowledge-crawl/ingest-url
+    # precedent), execute an artifact's HTML/JS in headless
+    # Chromium (render-check — the pixel-read browser
+    # precedent), and re-execute a saved tool call with its
+    # stored arguments (tool-call retry — the agent tool
+    # execution precedent; read-only tools only, but they fetch
+    # and read). Reads, job creation/cancel, and ordinary
+    # admin-lite writes unchanged.
+    re.compile(r"^/research/jobs/[^/]+/run$"),
+    re.compile(r"^/artifacts/[^/]+/render-check$"),
+    re.compile(r"^/chats/[^/]+/messages/[^/]+/tool-calls/[^/]+/retry$"),
 )
 
 # Extra writes the "chat" scope allows on top of read.

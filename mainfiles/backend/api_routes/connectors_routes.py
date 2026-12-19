@@ -92,17 +92,25 @@ def _connector_out(d, granted: list[str] | None, connected: bool) -> dict:
 
 @router.get("/connectors")
 async def list_connectors(db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
-    from ..provider_keys import get_owned_provider_key_row, list_provider_key_rows
+    from ..provider_keys import list_provider_key_rows, primary_order
 
     rows = await list_provider_key_rows(db, user.id)
     # Own oauth rows only: another account's connected service, and a
     # legacy (ownerless) oauth row, are not the caller's connection.
-    connected = {r.provider_id for r in rows if r.user_id == user.id}
+    # FIX34-D: the primary row per connector comes from the rows
+    # already loaded (same primary_order get_owned_provider_key_row
+    # applies) — re-querying it per connected connector was 1 + N
+    # queries for one list load (13 measured at 12 connected).
+    own: dict[str, list] = {}
+    for r in rows:
+        if r.user_id == user.id:
+            own.setdefault(r.provider_id, []).append(r)
+    connected = set(own)
     out = []
     for d in get_registry().values():
         granted: list[str] | None = None
         if f"oauth:{d.name}" in connected:
-            row = await get_owned_provider_key_row(db, f"oauth:{d.name}", user.id)
+            row = primary_order(own[f"oauth:{d.name}"])[0]
             if row is not None:
                 try:
                     token = json.loads(row.api_key or "{}")
