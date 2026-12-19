@@ -36,6 +36,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from fastapi import HTTPException
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
 from ..agent_runtime.approval import CHANNEL
@@ -79,7 +80,10 @@ def _steering_for(run_id: str) -> SteeringQueue:
 
 
 class PlanIn(BaseModel):
-    tool_calls: list[dict] = Field(default_factory=list)
+    # FIX31-BACKEND: bounded like every other list input — an
+    # unbounded plan/flow/compact/hive list was body-cap sized
+    # work on the event loop.
+    tool_calls: list[dict] = Field(default_factory=list, max_length=500)
 
 
 @router.post("/agent/runtime/plan")
@@ -94,9 +98,9 @@ async def runtime_plan(payload: PlanIn):
 
 
 class ContractIn(BaseModel):
-    required: list[str] = Field(default_factory=list)
-    offered: list[str] = Field(default_factory=list)
-    executable: list[str] = Field(default_factory=list)
+    required: list[str] = Field(default_factory=list, max_length=500)
+    offered: list[str] = Field(default_factory=list, max_length=500)
+    executable: list[str] = Field(default_factory=list, max_length=500)
 
 
 @router.post("/agent/runtime/contract")
@@ -128,9 +132,9 @@ async def runtime_contract_check(payload: ContractCheckIn):
 
 
 class CompactIn(BaseModel):
-    messages: list[dict] = Field(default_factory=list)
-    read_files: list[str] = Field(default_factory=list)
-    modified_files: list[str] = Field(default_factory=list)
+    messages: list[dict] = Field(default_factory=list, max_length=2000)
+    read_files: list[str] = Field(default_factory=list, max_length=1000)
+    modified_files: list[str] = Field(default_factory=list, max_length=1000)
 
 
 @router.post("/agent/runtime/compact")
@@ -148,9 +152,9 @@ async def runtime_branches():
 
 
 class ResumeIn(BaseModel):
-    messages: list[dict] = Field(default_factory=list)
-    read_files: list[str] = Field(default_factory=list)
-    modified_files: list[str] = Field(default_factory=list)
+    messages: list[dict] = Field(default_factory=list, max_length=2000)
+    read_files: list[str] = Field(default_factory=list, max_length=1000)
+    modified_files: list[str] = Field(default_factory=list, max_length=1000)
 
 
 @router.post("/agent/runtime/branches/{branch_id}/resume")
@@ -167,7 +171,8 @@ async def runtime_resume(branch_id: str, payload: ResumeIn):
 
 
 class SteerIn(BaseModel):
-    message: str
+    # FIX30-BACKEND: bounded like the queue itself (8000).
+    message: str = Field(max_length=8000)
 
 
 @router.post("/agent/runtime/runs/{run_id}/steer")
@@ -180,7 +185,7 @@ async def runtime_steer(run_id: str, payload: SteerIn):
 
 
 class AbortIn(BaseModel):
-    reason: str = ""
+    reason: str = Field(default="", max_length=500)
 
 
 @router.post("/agent/runtime/runs/{run_id}/abort")
@@ -197,10 +202,10 @@ async def runtime_steering(run_id: str):
 
 
 class DeferIn(BaseModel):
-    run_id: str = ""
-    tool: str
+    run_id: str = Field(default="", max_length=200)
+    tool: str = Field(max_length=200)
     args: dict = Field(default_factory=dict)
-    call_id: str = ""
+    call_id: str = Field(default="", max_length=200)
 
 
 @router.post("/agent/runtime/approvals/defer")
@@ -219,8 +224,8 @@ async def runtime_tray():
 
 class DecideIn(BaseModel):
     approved: bool
-    source: str = "chat"
-    reason: str = ""
+    source: str = Field(default="chat", max_length=50)
+    reason: str = Field(default="", max_length=2000)
 
 
 @router.post("/agent/runtime/approvals/{approval_id}/decide")
@@ -245,14 +250,20 @@ async def runtime_sandbox(payload: SandboxIn):
     ws = Path(payload.workspace)
     if not ws.is_dir():
         raise HTTPException(422, f"workspace is not a directory: {payload.workspace}")
+    # FIX25-BE: git subprocess / worktree creation ran inline on
+    # the event loop — every other request (chat streaming, phone)
+    # stalled behind it. Off-loop, same result.
     if not payload.confirm:
         from ..agent_runtime.sandbox import _is_git_repo
         return {"mode": "preview", "executed": False,
-                "would_create_worktree": _is_git_repo(ws),
+                "would_create_worktree": await run_in_threadpool(
+                    _is_git_repo, ws),
                 "workspace": str(ws),
                 "detail": "Preview only: pass confirm=true to create the "
                           "per-run worktree (or fall back with a warning)."}
-    return default_execution_context(ws, payload.run_id).to_dict()
+    context = await run_in_threadpool(
+        default_execution_context, ws, payload.run_id)
+    return context.to_dict()
 
 
 class VerifyIn(BaseModel):
@@ -266,18 +277,22 @@ async def runtime_verify(payload: VerifyIn):
     ws = Path(payload.workspace)
     if not ws.is_dir():
         raise HTTPException(422, f"workspace is not a directory: {payload.workspace}")
-    detected = detect_test_command(ws)
+    detected = await run_in_threadpool(detect_test_command, ws)
     if not payload.confirm:
         return {"mode": "preview", "executed": False,
                 "command": payload.command or detected["command"],
                 "source": "caller-supplied" if payload.command else detected["source"],
                 "detail": "Preview only: pass confirm=true to run the "
                           "project's own test command under the sandbox."}
-    return run_verify_gate(ws, command=payload.command)
+    # FIX25-BE: the verify gate runs a subprocess with a 300 s
+    # timeout; inline on the event loop it froze the whole app
+    # (chat, phone, health) for the duration of the test run.
+    return await run_in_threadpool(
+        run_verify_gate, ws, command=payload.command)
 
 
 class FlowIn(BaseModel):
-    tasks: list[dict] = Field(default_factory=list)
+    tasks: list[dict] = Field(default_factory=list, max_length=2000)
 
 
 @router.post("/agent/runtime/flow")
@@ -291,7 +306,7 @@ async def runtime_flow(payload: FlowIn):
 
 
 class HiveIn(BaseModel):
-    inbox: list[dict] = Field(default_factory=list)
+    inbox: list[dict] = Field(default_factory=list, max_length=1000)
 
 
 @router.post("/agent/runtime/hive/drain")

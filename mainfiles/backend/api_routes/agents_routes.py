@@ -32,7 +32,7 @@ from backend.conditional_json import conditional_json
 from fastapi import Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import select
+from sqlalchemy import case, func, literal, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.background import BackgroundTask
 
@@ -49,7 +49,6 @@ from ..agent_depth import (
     export_bundle,
     parse_json_list,
     route_agents,
-    run_stats,
     skill_context,
     validate_bundle,
 )
@@ -100,6 +99,36 @@ APPROVAL_POLICIES = DEPTH_POLICIES  # + read_only (P8-AGENT-1)
 # busy guard (single-process desktop shape); same-intent twins are
 # claimed durably by run_create_once before produce.
 _AGENT_MUTATION_LOCK = CrossLoopLock()
+
+async def _allocate_agent_name(db, user_id: str, base: str,
+                               style: str) -> str:
+    """First free agent name for ``base`` (FIX16-SPEED).
+
+    The old allocation queried one FULL CustomAgent row (system
+    prompt included) per suffix tried — importing/duplicating when
+    50 copies already existed cost 51 queries — and a 100-char base
+    truncated the suffix away entirely, so the loop re-queried the
+    same taken name forever. One light name-only query now, and the
+    base is truncated to fit the suffix instead of the other way
+    round. Names for bases under the cap are byte-identical to
+    before ("Name", "Name (2)" / "Name copy", "Name copy 2").
+    """
+    base = base[:100]
+    prefix = base[:80].replace("\\", "\\\\").replace(
+        "%", "\\%").replace("_", "\\_")
+    taken = set((await db.scalars(select(CustomAgent.name).where(
+        CustomAgent.user_id == user_id,
+        CustomAgent.name.like(prefix + "%", escape="\\")))).all())
+    if base not in taken:
+        return base
+    suffix = 2
+    while True:
+        tail = f" ({suffix})" if style == "paren" else f" {suffix}"
+        candidate = base[:100 - len(tail)] + tail
+        if candidate not in taken:
+            return candidate
+        suffix += 1
+
 
 
 class AgentIn(KeyedIn):
@@ -187,7 +216,17 @@ def _agent_tool_names(agent) -> list[str]:
         raise ValueError(
             "This agent's tool list is damaged, so the task was "
             "not started. Fix it in the agent settings.")
-    return [t for t in parsed if t in ALL_TOOLS] or list(CHAT_AGENT_TOOLS)
+    known = [t for t in parsed if t in ALL_TOOLS]
+    if parsed and not known:
+        # FIX32-BACKEND: a non-empty list naming only unknown
+        # tools (renamed/removed in an upgrade, a typo'd import)
+        # fell back to the FULL default set — the fail-open twin
+        # of the corrupt-list case above. Empty stays default
+        # (creation semantics); unknown-only refuses plainly.
+        raise ValueError(
+            "This agent's tool list names no known tools, so the "
+            "task was not started. Fix it in the agent settings.")
+    return known or list(CHAT_AGENT_TOOLS)
 
 
 async def _snapshot_version(db: AsyncSession, agent: CustomAgent) -> None:
@@ -207,6 +246,11 @@ def _apply_payload(agent: CustomAgent, payload: AgentIn) -> None:
     if policy not in APPROVAL_POLICIES:
         raise HTTPException(status_code=422,
                             detail=f"approval_policy must be one of {sorted(APPROVAL_POLICIES)}")
+    # FIX16: whitespace-only name trimmed to "" and saved — a
+    # nameless agent in every list/picker. Refuse plainly.
+    if not payload.name.strip():
+        raise HTTPException(status_code=422,
+                            detail="Enter an agent name.")
     agent.name = payload.name.strip()
     agent.description = (payload.description or "").strip() or None
     agent.system_prompt = (payload.system_prompt or "").strip() or None
@@ -225,6 +269,34 @@ def _apply_payload(agent: CustomAgent, payload: AgentIn) -> None:
             agent.name, payload.avatar_initials, payload.avatar_color,
             payload.background, payload.voice_id).items():
         setattr(agent, key, value)
+
+
+def _pat_agent_guard(request, *, mcp_enabled=False,
+                     approval_policy="default") -> None:
+    """FIX24-SEC: a PAT may draft an ordinary agent for the owner
+    to review, but it may not expose one as an MCP server (the
+    endpoint executes the agent's tools for whoever holds a
+    credential) nor set the approval policy to automatic (no tool
+    ever asks — self-granted execution authority, the
+    requireApproval-settings precedent). Session-only shapes;
+    create/update/import/duplicate/restore all pass here."""
+    from ..account_security import request_is_pat
+
+    if not request_is_pat(request):
+        return
+    if mcp_enabled:
+        raise HTTPException(
+            status_code=403,
+            detail="An API token cannot expose an agent as an MCP "
+                   "server — the owner must switch that on in a "
+                   "signed-in session.")
+    if (approval_policy or "default").strip().lower() in (
+            "automatic", "auto", "never"):
+        raise HTTPException(
+            status_code=403,
+            detail="An API token cannot set an agent to run tools "
+                   "without asking — the owner must choose that "
+                   "in a signed-in session.")
 
 
 class KnowledgeSourceIn(BaseModel):
@@ -282,6 +354,14 @@ async def agent_knowledge_context(db: AsyncSession, agent: CustomAgent,
     after attach never leaks into a run. Returns a list of
     {kind, ref, title, text} in attach order, capped per source and in
     total. Pure read — no model call.
+
+    FIX9-SPEED: sources resolve in a handful of batched queries
+    (was one per file source, three per project/notebook) and text
+    columns are substr-capped in SQL (was the full extracted text
+    of every file for a 2,000-char excerpt). The cap is generous
+    (8,192) and a whitespace-heavy text whose stripped excerpt
+    could reach past it falls back to the full read for that one
+    source, so excerpts stay byte-identical.
     """
     rows = (await db.execute(
         select(CustomAgentKnowledgeSource)
@@ -289,63 +369,174 @@ async def agent_knowledge_context(db: AsyncSession, agent: CustomAgent,
                CustomAgentKnowledgeSource.user_id == user_id)
         .order_by(CustomAgentKnowledgeSource.created_at, CustomAgentKnowledgeSource.id)
     )).scalars().all()
+    if not rows or budget <= 0:
+        return []
     from ..models import Notebook, NotebookNote, NotebookSource
+
+    fetch = AGENT_KNOWLEDGE_SOURCE_CHARS * 4 + 192
+
+    def capped(column):
+        return func.substr(column, 1, fetch), func.length(column)
+
+    file_refs = [r.ref for r in rows if r.kind == "file"]
+    project_refs = [r.ref for r in rows if r.kind == "project"]
+    notebook_refs = [r.ref for r in rows if r.kind == "notebook"]
+
+    files: dict[str, tuple] = {}
+    if file_refs:
+        text, text_len = capped(UploadedFile.extracted_text)
+        for row in (await db.execute(select(
+                UploadedFile.id, UploadedFile.filename, text, text_len)
+                .where(UploadedFile.id.in_(file_refs),
+                       UploadedFile.owner_id == user_id,
+                       UploadedFile.deletion_pending.is_(False)))).all():
+            files[row[0]] = row[1:]
+
+    projects: dict[str, str] = {}
+    project_parts: dict[str, list] = {}
+    project_truncated: set[str] = set()
+    if project_refs:
+        for pid, name in (await db.execute(select(Project.id, Project.name)
+                .where(Project.id.in_(project_refs),
+                       Project.user_id == user_id))).all():
+            projects[pid] = name
+        if projects:
+            links = (await db.execute(select(
+                ProjectFile.project_id, ProjectFile.file_id).where(
+                ProjectFile.project_id.in_(list(projects))))).all()
+            file_ids = list({fid for _pid, fid in links})
+            pfiles: dict[str, tuple] = {}
+            if file_ids:
+                text, text_len = capped(UploadedFile.extracted_text)
+                for row in (await db.execute(select(
+                        UploadedFile.id, UploadedFile.filename,
+                        text, text_len).where(
+                        UploadedFile.id.in_(file_ids),
+                        UploadedFile.owner_id == user_id,
+                        UploadedFile.deletion_pending.is_(False)))).all():
+                    pfiles[row[0]] = row[1:]
+            # Preserve the old scan order of the files query: parts
+            # follow pfiles insertion order within each project.
+            # FIX26-B: one pass over pfiles (was projects x files).
+            projects_by_file: dict[str, list[str]] = {}
+            for pid, fid in links:
+                projects_by_file.setdefault(fid, []).append(pid)
+                project_parts.setdefault(pid, [])
+            for fid, (filename, text, text_len) in pfiles.items():
+                if not text:
+                    continue
+                for pid in projects_by_file.get(fid, ()):
+                    if text_len and text_len > fetch:
+                        project_truncated.add(pid)
+                    project_parts[pid].append(f"{filename}:\n{text}")
+
+    notebooks: dict[str, str] = {}
+    notebook_parts: dict[str, list] = {}
+    notebook_truncated: set[str] = set()
+    if notebook_refs:
+        for nid, name in (await db.execute(select(Notebook.id, Notebook.name)
+                .where(Notebook.id.in_(notebook_refs),
+                       Notebook.user_id == user_id))).all():
+            notebooks[nid] = name
+        if notebooks:
+            text, text_len = capped(NotebookNote.content)
+            notes_by: dict[str, list] = {}
+            for row in (await db.execute(select(
+                    NotebookNote.notebook_id, NotebookNote.title,
+                    text, text_len).where(
+                    NotebookNote.notebook_id.in_(list(notebooks)),
+                    NotebookNote.user_id == user_id))).all():
+                if row[2]:
+                    if row[3] and row[3] > fetch:
+                        notebook_truncated.add(row[0])
+                    notes_by.setdefault(row[0], []).append(
+                        f"{row[1]}:\n{row[2]}")
+            text, text_len = capped(NotebookSource.summary_text)
+            sources_by: dict[str, list] = {}
+            for row in (await db.execute(select(
+                    NotebookSource.notebook_id, text, text_len).where(
+                    NotebookSource.notebook_id.in_(list(notebooks)),
+                    NotebookSource.user_id == user_id))).all():
+                if row[1]:
+                    if row[2] and row[2] > fetch:
+                        notebook_truncated.add(row[0])
+                    sources_by.setdefault(row[0], []).append(row[1])
+            for nid in notebooks:
+                notebook_parts[nid] = (notes_by.get(nid, [])
+                                       + sources_by.get(nid, []))
+
+    async def full_text(source) -> str | None:
+        """Rare fallback: the exact pre-FIX9 full read, only when a
+        capped fetch cannot prove the stripped excerpt."""
+        if source.kind == "file":
+            row = await db.scalar(select(UploadedFile).where(
+                UploadedFile.id == source.ref,
+                UploadedFile.owner_id == user_id,
+                UploadedFile.deletion_pending.is_(False)))
+            return None if row is None else (row.extracted_text or "")
+        if source.kind == "project":
+            file_ids = (await db.scalars(select(ProjectFile.file_id).where(
+                ProjectFile.project_id == source.ref))).all()
+            parts = []
+            if file_ids:
+                full = (await db.execute(select(UploadedFile).where(
+                    UploadedFile.id.in_(file_ids),
+                    UploadedFile.owner_id == user_id,
+                    UploadedFile.deletion_pending.is_(False)))).scalars().all()
+                parts = [f"{f.filename}:\n{f.extracted_text}"
+                         for f in full if f.extracted_text]
+            return "\n\n".join(parts)
+        notes = (await db.execute(select(NotebookNote).where(
+            NotebookNote.notebook_id == source.ref,
+            NotebookNote.user_id == user_id))).scalars().all()
+        sources = (await db.execute(select(NotebookSource).where(
+            NotebookSource.notebook_id == source.ref,
+            NotebookSource.user_id == user_id))).scalars().all()
+        parts = [f"{n.title}:\n{n.content}" for n in notes if n.content]
+        parts += [s.summary_text for s in sources if s.summary_text]
+        return "\n\n".join(parts)
+
     out: list[dict] = []
     remaining = budget
     for source in rows:
         if remaining <= 0:
             break
-        text = ""
-        title = source.ref
+        truncated = False
         if source.kind == "file":
-            row = await db.scalar(select(UploadedFile).where(
-                UploadedFile.id == source.ref, UploadedFile.owner_id == user_id,
-                UploadedFile.deletion_pending.is_(False)))
-            if row is None:
+            found = files.get(source.ref)
+            if found is None:
                 continue
-            title = row.filename
-            text = row.extracted_text or ""
+            title, text, text_len = found
+            text = text or ""
+            truncated = bool(text_len and text_len > fetch)
         elif source.kind == "project":
-            project = await db.scalar(select(Project).where(
-                Project.id == source.ref, Project.user_id == user_id))
-            if project is None:
+            if source.ref not in projects:
                 continue
-            title = project.name
-            file_ids = (await db.scalars(select(ProjectFile.file_id).where(
-                ProjectFile.project_id == project.id))).all()
-            parts = []
-            if file_ids:
-                files = (await db.execute(select(UploadedFile).where(
-                    UploadedFile.id.in_(file_ids), UploadedFile.owner_id == user_id,
-                    UploadedFile.deletion_pending.is_(False)))).scalars().all()
-                for f in files:
-                    if f.extracted_text:
-                        parts.append(f"{f.filename}:\n{f.extracted_text}")
-            text = "\n\n".join(parts)
+            title = projects[source.ref]
+            text = "\n\n".join(project_parts.get(source.ref, []))
+            truncated = source.ref in project_truncated
         elif source.kind == "notebook":
-            notebook = await db.scalar(select(Notebook).where(
-                Notebook.id == source.ref, Notebook.user_id == user_id))
-            if notebook is None:
+            if source.ref not in notebooks:
                 continue
-            title = notebook.name
-            notes = (await db.execute(select(NotebookNote).where(
-                NotebookNote.notebook_id == notebook.id,
-                NotebookNote.user_id == user_id))).scalars().all()
-            sources = (await db.execute(select(NotebookSource).where(
-                NotebookSource.notebook_id == notebook.id,
-                NotebookSource.user_id == user_id))).scalars().all()
-            parts = [f"{n.title}:\n{n.content}" for n in notes if n.content]
-            parts += [s.summary_text for s in sources if s.summary_text]
-            text = "\n\n".join(parts)
+            title = notebooks[source.ref]
+            text = "\n\n".join(notebook_parts.get(source.ref, []))
+            truncated = source.ref in notebook_truncated
         else:
             continue
-        text = (text or "").strip()
-        if not text:
-            continue
         cap = min(AGENT_KNOWLEDGE_SOURCE_CHARS, remaining)
+        stripped = text.strip()
+        if truncated and len(stripped) < cap:
+            # Whitespace ate the capped fetch; the true excerpt may
+            # sit past it. Exact full read for this source only.
+            exact = await full_text(source)
+            if exact is None:
+                continue
+            stripped = exact.strip()
+        if not stripped:
+            continue
         out.append({"kind": source.kind, "ref": source.ref, "title": title,
-                    "text": text[:cap]})
-        remaining -= min(len(text), cap)
+                    "text": stripped[:cap]})
+        remaining -= min(len(stripped), cap)
     return out
 
 
@@ -429,16 +620,41 @@ async def detach_knowledge_source(agent_id: str, source_id: str,
 @router.get("/agents")
 async def list_agents(db: AsyncSession = Depends(get_db),
                       current_user=Depends(get_current_user)):
-    """List the caller's custom agents."""
-    res = await db.execute(
-        select(CustomAgent).where(CustomAgent.user_id == current_user.id)
+    """List the caller's custom agents.
+
+    FIX36-D: light list — the hub cards and delegate picker read
+    name/description/tools/skills/tags/prompts and load the chosen
+    agent whole from the detail route to edit it, but every row
+    hauled and shipped system_prompt (unbounded Text; 100 agents
+    in the bench: 1.05 MB payload). ``system_prompt`` is omitted,
+    not emptied; the detail route still returns it.
+    """
+    rows = (await db.execute(
+        select(
+            CustomAgent.id, CustomAgent.name, CustomAgent.description,
+            literal(None).label("system_prompt"), CustomAgent.model_id,
+            CustomAgent.tool_names, CustomAgent.max_steps,
+            CustomAgent.approval_policy, CustomAgent.cost_budget,
+            CustomAgent.mcp_enabled, CustomAgent.skill_names,
+            CustomAgent.tags, CustomAgent.suggested_prompts,
+            CustomAgent.config_version, CustomAgent.avatar_initials,
+            CustomAgent.avatar_color, CustomAgent.background,
+            CustomAgent.voice_id, CustomAgent.share_visibility,
+            CustomAgent.created_at, CustomAgent.updated_at)
+        .where(CustomAgent.user_id == current_user.id)
         .order_by(CustomAgent.updated_at.desc())
-    )
-    return [agent_to_dict(a) for a in res.scalars().all()]
+    )).all()
+    out = []
+    for row in rows:
+        item = agent_to_dict(row)
+        item.pop("system_prompt", None)
+        out.append(item)
+    return out
 
 
 @router.post("/agents")
-async def create_agent(payload: AgentIn, db: AsyncSession = Depends(get_db),
+async def create_agent(payload: AgentIn, request: Request,
+                       db: AsyncSession = Depends(get_db),
                        current_user=Depends(get_current_user)):
     """Create a custom agent.
 
@@ -448,11 +664,16 @@ async def create_agent(payload: AgentIn, db: AsyncSession = Depends(get_db),
     burns no intent; the exact prompt rides shown_once and the
     stored replay is secret-scrubbed. No model spend, so no budget
     reservation (nothing to gate)."""
+    if not payload.name.strip():
+        raise HTTPException(status_code=422,
+                            detail="Enter an agent name.")
     if (payload.approval_policy or "default").strip().lower() \
             not in APPROVAL_POLICIES:
         raise HTTPException(
             status_code=422,
             detail=f"approval_policy must be one of {sorted(APPROVAL_POLICIES)}")
+    _pat_agent_guard(request, mcp_enabled=payload.mcp_enabled,
+                     approval_policy=payload.approval_policy)
     shown_once: dict = {}
 
     async def _produce():
@@ -482,12 +703,15 @@ async def skill_usage(db: AsyncSession = Depends(get_db),
     (skill not installed/enabled). Usage = bindings, honestly labelled."""
     from ..agent_depth import skill_refs
 
-    rows = (await db.scalars(select(CustomAgent).where(
+    # FIX13-PERF: two columns — hydrating every agent whole dragged
+    # each system prompt/config along to count skill bindings.
+    rows = (await db.execute(select(
+        CustomAgent.name, CustomAgent.skill_names).where(
         CustomAgent.user_id == current_user.id))).all()
     counts: dict[str, list[str]] = {}
-    for a in rows:
-        for sid in parse_json_list(a.skill_names):
-            counts.setdefault(sid, []).append(a.name)
+    for name, skill_names in rows:
+        for sid in parse_json_list(skill_names):
+            counts.setdefault(sid, []).append(name)
     refs = {r["id"]: r for r in skill_refs(sorted(counts))}
     return {"skills": [
         {"id": sid, "bound_agents": names, "bindings": len(names),
@@ -606,13 +830,19 @@ async def agent_skill_graph(db: AsyncSession = Depends(get_db),
     from ..skills.packs import list_packs
     from ..skills.registry import get_registry
 
-    registry = get_registry()
+    # FIX26-B: first registry load + pack manifest reads are disk
+    # work; keep them off the event loop.
+    registry = await asyncio.to_thread(get_registry)
     skills = [{"id": s.id, "name": s.name,
                "dependencies": list(getattr(s, "dependencies", []) or [])}
               for s in registry.skills.values()]
-    agents = (await db.scalars(select(CustomAgent).where(
+    # FIX20-SPEED: light columns — the graph reads id/name/
+    # skill_names only; full rows hauled every system prompt.
+    agents = (await db.execute(select(
+        CustomAgent.id, CustomAgent.name, CustomAgent.skill_names).where(
         CustomAgent.user_id == current_user.id))).all()
-    bindings = (await db.scalars(select(ModelSkillBinding).where(
+    bindings = (await db.execute(select(
+        ModelSkillBinding.model_id, ModelSkillBinding.skill_names).where(
         ModelSkillBinding.user_id == current_user.id))).all()
     return skill_graph(
         skills=skills,
@@ -623,7 +853,7 @@ async def agent_skill_graph(db: AsyncSession = Depends(get_db),
                          "skill_names": parse_json_list(b.skill_names)}
                         for b in bindings],
         packs=[{"name": p.name, "skills": p.skills, "enabled": p.enabled}
-               for p in list_packs()])
+               for p in await asyncio.to_thread(list_packs)])
 
 
 @router.get("/agents/registry-freshness")
@@ -634,16 +864,18 @@ async def registry_freshness(db: AsyncSession = Depends(get_db),
     from ..skills.packs import list_packs
     from ..skills.registry import get_registry
 
-    registry = get_registry()
-    agents = (await db.scalars(select(CustomAgent).where(
+    registry = await asyncio.to_thread(get_registry)
+    # FIX20-SPEED: skill_names only (was full agents + bindings).
+    agents = (await db.execute(select(CustomAgent.skill_names).where(
         CustomAgent.user_id == current_user.id))).all()
-    bindings = (await db.scalars(select(ModelSkillBinding).where(
-        ModelSkillBinding.user_id == current_user.id))).all()
+    bindings = (await db.execute(
+        select(ModelSkillBinding.skill_names).where(
+            ModelSkillBinding.user_id == current_user.id))).all()
     bound = [sid for a in agents for sid in parse_json_list(a.skill_names)]
     bound += [sid for b in bindings
               for sid in parse_json_list(b.skill_names)]
     return freshness_report(
-        packs=[p.to_dict() for p in list_packs()],
+        packs=[p.to_dict() for p in await asyncio.to_thread(list_packs)],
         skill_count=len(registry.skills), bound_skill_ids=bound,
         installed_skill_ids=set(registry.skills))
 
@@ -655,7 +887,9 @@ async def registry_freshness_refresh(db: AsyncSession = Depends(get_db),
     Still local only — refreshing never fetches or installs."""
     from ..skills.registry import reload_registry
 
-    reload_registry()
+    # FIX26-B: full disk rescan + YAML parse of every skill ran
+    # inline on the event loop.
+    await asyncio.to_thread(reload_registry)
     return await registry_freshness(db, current_user)
 
 
@@ -708,6 +942,32 @@ async def delete_model_skills(model_id: str,
     return {"ok": True}
 
 
+async def _route_candidates(db: AsyncSession, user_id: str) -> list[dict]:
+    """FIX28-B: routing scores name/description/tags/skills/prompts
+    only, but both route endpoints hydrated every agent whole and
+    ran agent_to_dict over it — system_prompt (Text) and the tool
+    list hauled+parsed per agent to rank five suggestions. Light
+    columns + agent_to_dict's exact list parsing for the three
+    scored list fields; suggestions are identical."""
+    def _lst(raw):
+        try:
+            value = json.loads(raw) if raw else []
+        except (ValueError, TypeError):
+            value = []
+        return value if isinstance(value, list) else []
+
+    rows = (await db.execute(select(
+        CustomAgent.id, CustomAgent.name, CustomAgent.description,
+        CustomAgent.tags, CustomAgent.skill_names,
+        CustomAgent.suggested_prompts).where(
+        CustomAgent.user_id == user_id))).all()
+    return [{"id": row.id, "name": row.name,
+             "description": row.description, "tags": _lst(row.tags),
+             "skill_names": _lst(row.skill_names),
+             "suggested_prompts": _lst(row.suggested_prompts)}
+            for row in rows]
+
+
 class DryRouteIn(BaseModel):
     task: str = Field(min_length=1, max_length=2000)
 
@@ -718,13 +978,21 @@ async def route_dry_run(payload: DryRouteIn,
                         current_user=Depends(get_current_user)):
     """Dry-route preview: who would run this, with what model, tools,
     skills and budget — without running anything."""
-    rows = (await db.scalars(select(CustomAgent).where(
-        CustomAgent.user_id == current_user.id))).all()
-    suggestions = route_agents(payload.task,
-                               [agent_to_dict(a) for a in rows])
+    suggestions = route_agents(
+        payload.task, await _route_candidates(db, current_user.id))
     preview = None
+    agent = None
     if suggestions:
-        agent = next(a for a in rows if a.id == suggestions[0]["agent_id"])
+        # Only the chosen agent's preview fields are fetched (light
+        # columns; system_prompt/share token stay in the DB).
+        agent = (await db.execute(select(
+            CustomAgent.id, CustomAgent.name, CustomAgent.model_id,
+            CustomAgent.tool_names, CustomAgent.skill_names,
+            CustomAgent.approval_policy, CustomAgent.max_steps,
+            CustomAgent.cost_budget).where(
+            CustomAgent.id == suggestions[0]["agent_id"],
+            CustomAgent.user_id == current_user.id))).first()
+    if suggestions and agent is not None:
         model_id = agent.model_id or await llm.default_model_id(
             db, user_id=current_user.id)
         try:
@@ -776,12 +1044,18 @@ async def code_review_two_axis(payload: TwoAxisIn,
             raise PreEffectRefusal(422, "No model configured")
 
         async def complete(messages: list[dict]) -> str:
+            # FIX15-BACKEND: both axes run in parallel; sharing the
+            # request session across legs is concurrent AsyncSession
+            # use (compare/multi-ask precedent: one session per leg).
+            from ..database import AsyncSessionLocal
+
             parts: list[str] = []
-            async for chunk in llm.stream_completion(
-                    model_id, messages, db, temperature=0.3,
-                    user_id=current_user.id):
-                parts.append(chunk if isinstance(chunk, str)
-                             else (getattr(chunk, "text", None) or ""))
+            async with AsyncSessionLocal() as leg_db:
+                async for chunk in llm.stream_completion(
+                        model_id, messages, leg_db, temperature=0.3,
+                        user_id=current_user.id):
+                    parts.append(chunk if isinstance(chunk, str)
+                                 else (getattr(chunk, "text", None) or ""))
             return "".join(parts)
 
         result = await two_axis_review(
@@ -931,12 +1205,15 @@ async def get_agent(agent_id: str, db: AsyncSession = Depends(get_db),
 
 
 @router.put("/agents/{agent_id}")
-async def update_agent(agent_id: str, payload: AgentIn, db: AsyncSession = Depends(get_db),
+async def update_agent(agent_id: str, payload: AgentIn, request: Request,
+                       db: AsyncSession = Depends(get_db),
                        current_user=Depends(get_current_user)):
     # P44-AUTO-AGENT: read-bump-snapshot is one critical section —
     # concurrent updates used to land on the same config_version
     # and lose a snapshot. The read is inside the lock so each
     # writer bumps the version the previous writer committed.
+    _pat_agent_guard(request, mcp_enabled=payload.mcp_enabled,
+                     approval_policy=payload.approval_policy)
     async with _AGENT_MUTATION_LOCK:
         agent = await _get_owned(agent_id, current_user.id, db)
         _apply_payload(agent, payload)
@@ -952,9 +1229,24 @@ async def update_agent(agent_id: str, payload: AgentIn, db: AsyncSession = Depen
 async def delete_agent(agent_id: str, db: AsyncSession = Depends(get_db),
                        current_user=Depends(get_current_user)):
     agent = await _get_owned(agent_id, current_user.id, db)
+    # FIX23-E2E: journal the delete like automation/document/
+    # note deletes — before this, undo after deleting an agent
+    # undid an older action and the agent stayed gone.
+    from ..undo_journal import agent_snapshot, journal_add
+    entry = await journal_add(
+        db, current_user.id, action="delete_agent",
+        surface="work.agents",
+        label=f"Deleted agent '{agent.name}'",
+        inverse_kind="agent_restore",
+        payload={"mode": "recreate", "agent_id": agent.id,
+                 "agent": agent_snapshot(agent)},
+        actor="user")
     await db.delete(agent)
     await db.commit()
-    return {"ok": True}
+    out = {"ok": True}
+    if entry is not None:
+        out["undo_journal_id"] = entry.id
+    return out
 
 
 
@@ -976,10 +1268,8 @@ class RouteIn(BaseModel):
 async def route_task(payload: RouteIn, db: AsyncSession = Depends(get_db),
                      current_user=Depends(get_current_user)):
     """Which of my agents fits this task? Suggest-only, with reasons."""
-    rows = (await db.scalars(select(CustomAgent).where(
-        CustomAgent.user_id == current_user.id))).all()
     return {"suggestions": route_agents(
-        payload.task, [agent_to_dict(a) for a in rows])}
+        payload.task, await _route_candidates(db, current_user.id))}
 
 
 @router.post("/agents/import/dry-run")
@@ -1002,7 +1292,8 @@ async def import_agent_dry_run(payload: ImportIn,
 
 
 @router.post("/agents/import", status_code=201)
-async def import_agent(payload: ImportIn, db: AsyncSession = Depends(get_db),
+async def import_agent(payload: ImportIn, request: Request,
+                       db: AsyncSession = Depends(get_db),
                        current_user=Depends(get_current_user)):
     # P44-AUTO-AGENT: bundle validation is pre-effect (a refusal
     # burns no intent), then one claimed intent per import — a
@@ -1013,17 +1304,14 @@ async def import_agent(payload: ImportIn, db: AsyncSession = Depends(get_db),
     if clean is None:
         raise HTTPException(status_code=422,
                             detail="; ".join(report["errors"]) or "Invalid bundle")
+    _pat_agent_guard(request, approval_policy=clean["approval_policy"])
     shown_once: dict = {}
 
     async def _produce():
         async with _AGENT_MUTATION_LOCK:
-            name = (payload.name or clean["name"]).strip()[:100]
-            base, suffix = name, 2
-            while await db.scalar(select(CustomAgent).where(
-                    CustomAgent.user_id == current_user.id,
-                    CustomAgent.name == name)) is not None:
-                name = f"{base} ({suffix})"[:100]
-                suffix += 1
+            name = await _allocate_agent_name(
+                db, current_user.id,
+                (payload.name or clean["name"]).strip()[:100], "paren")
             agent = CustomAgent(
                 user_id=current_user.id, name=name, config_version=1,
                 description=clean["description"],
@@ -1057,7 +1345,7 @@ async def import_agent(payload: ImportIn, db: AsyncSession = Depends(get_db),
 
 
 @router.post("/agents/{agent_id}/duplicate", status_code=201)
-async def duplicate_agent(agent_id: str,
+async def duplicate_agent(agent_id: str, request: Request,
                           payload: KeyedIn | None = None,
                           db: AsyncSession = Depends(get_db),
                           current_user=Depends(get_current_user)):
@@ -1066,6 +1354,7 @@ async def duplicate_agent(agent_id: str,
     # import so concurrent copies get distinct names. A copy still
     # never inherits MCP exposure or a share link.
     src = await _get_owned(agent_id, current_user.id, db)
+    _pat_agent_guard(request, approval_policy=src.approval_policy)
     shown_once: dict = {}
 
     async def _produce():
@@ -1075,13 +1364,8 @@ async def duplicate_agent(agent_id: str,
             except HTTPException as exc:
                 raise PreEffectRefusal(
                     exc.status_code, str(exc.detail)) from exc
-            base = f"{fresh.name} copy"[:100]
-            name, suffix = base, 2
-            while await db.scalar(select(CustomAgent).where(
-                    CustomAgent.user_id == current_user.id,
-                    CustomAgent.name == name)) is not None:
-                name = f"{base} {suffix}"[:100]
-                suffix += 1
+            name = await _allocate_agent_name(
+                db, current_user.id, f"{fresh.name} copy"[:100], "space")
             agent = CustomAgent(
                 user_id=current_user.id, name=name, config_version=1,
                 description=fresh.description,
@@ -1135,40 +1419,78 @@ async def export_agent(agent_id: str, db: AsyncSession = Depends(get_db),
 async def list_agent_versions(agent_id: str, limit: int = 100,
                               db: AsyncSession = Depends(get_db),
                               current_user=Depends(get_current_user)):
-    agent = await _get_owned(agent_id, current_user.id, db)
-    rows = (await db.scalars(select(CustomAgentVersion).where(
-        CustomAgentVersion.agent_id == agent.id,
+    # FIX30-C: config_version only for the agent, and the three
+    # shown snapshot fields extracted in SQL — the list hauled and
+    # JSON-parsed every snapshot whole (system prompt included,
+    # 200 x 60 KB in the bench) for name/policy/skills. Corrupt or
+    # non-object snapshots degrade exactly as the parse did.
+    config_version = await db.scalar(select(
+        CustomAgent.config_version).where(
+        CustomAgent.id == agent_id,
+        CustomAgent.user_id == current_user.id))
+    if config_version is None and await db.scalar(select(
+            CustomAgent.id).where(
+            CustomAgent.id == agent_id,
+            CustomAgent.user_id == current_user.id)) is None:
+        raise HTTPException(status_code=404, detail="Agent not found")
+    snap = CustomAgentVersion.snapshot_json
+    # One multi-path extract (types preserved in the JSON array)
+    # plus the skill_names type, which alone distinguishes a
+    # missing key (default []) from an explicit null.
+    fields = case(
+        (func.json_valid(snap) == 1,
+         case((func.json_type(snap) == "object",
+               func.json_extract(snap, "$.name", "$.approval_policy",
+                                 "$.skill_names")), else_=None)),
+        else_=None)
+    skills_type = case(
+        (func.json_valid(snap) == 1,
+         case((func.json_type(snap) == "object",
+               func.json_type(snap, "$.skill_names")), else_=None)),
+        else_=None)
+    rows = (await db.execute(select(
+        CustomAgentVersion.version, CustomAgentVersion.created_at,
+        fields, skills_type).where(
+        CustomAgentVersion.agent_id == agent_id,
         CustomAgentVersion.user_id == current_user.id)
         .order_by(CustomAgentVersion.version.desc())
         .limit(max(1, min(limit, 500))))).all()
+    current = int(config_version or 1)
     out = []
-    for r in rows:
-        try:
-            snap = json.loads(r.snapshot_json)
-        except (ValueError, TypeError, RecursionError):
-            snap = {}
-        if not isinstance(snap, dict):
-            snap = {}
-        out.append({"version": r.version, "name": snap.get("name"),
-                    "approval_policy": snap.get("approval_policy"),
-                    "skill_names": snap.get("skill_names", []),
-                    "created_at": r.created_at.isoformat() if r.created_at else None,
-                    "current": r.version == int(agent.config_version or 1)})
-    return {"versions": out, "current_version": int(agent.config_version or 1)}
+    for version, created_at, raw_fields, raw_skills_type in rows:
+        name = policy = None
+        skills = []
+        if raw_fields:
+            try:
+                name, policy, skills = json.loads(raw_fields)
+            except (ValueError, TypeError):
+                name = policy = None
+                skills = []
+            if raw_skills_type is None:
+                skills = []
+        out.append({
+            "version": version, "name": name,
+            "approval_policy": policy, "skill_names": skills,
+            "created_at": created_at.isoformat() if created_at else None,
+            "current": version == current,
+        })
+    return {"versions": out, "current_version": current}
 
 
 @router.post("/agents/{agent_id}/versions/{version}/restore")
 async def restore_agent_version(agent_id: str, version: int,
+                                request: Request,
                                 db: AsyncSession = Depends(get_db),
                                 current_user=Depends(get_current_user)):
     # P44-AUTO-AGENT: restore bumps config_version like update;
     # same critical section, read inside the lock.
     async with _AGENT_MUTATION_LOCK:
         return await _restore_agent_version_locked(
-            agent_id, version, db, current_user)
+            agent_id, version, db, current_user, request)
 
 
-async def _restore_agent_version_locked(agent_id, version, db, current_user):
+async def _restore_agent_version_locked(agent_id, version, db, current_user,
+                                        request=None):
     agent = await _get_owned(agent_id, current_user.id, db)
     row = await db.scalar(select(CustomAgentVersion).where(
         CustomAgentVersion.agent_id == agent.id,
@@ -1183,6 +1505,9 @@ async def _restore_agent_version_locked(agent_id, version, db, current_user):
     clean, _report = validate_bundle({"agent": snap}, set(ALL_TOOLS))
     if clean is None:
         raise HTTPException(status_code=422, detail="Version snapshot is invalid")
+    if request is not None:
+        _pat_agent_guard(request,
+                         approval_policy=clean["approval_policy"])
     agent.description = clean["description"]
     agent.system_prompt = clean["system_prompt"]
     agent.model_id = clean["model_id"]
@@ -1210,12 +1535,78 @@ async def _restore_agent_version_locked(agent_id, version, db, current_user):
 @router.get("/agents/{agent_id}/stats")
 async def agent_stats(agent_id: str, db: AsyncSession = Depends(get_db),
                       current_user=Depends(get_current_user)):
-    agent = await _get_owned(agent_id, current_user.id, db)
-    rows = (await db.scalars(select(AgentRun).where(
-        AgentRun.user_id == current_user.id,
-        AgentRun.agent_id == agent.id)
-        .order_by(AgentRun.created_at.desc()).limit(500))).all()
-    return {"agent_id": agent.id, **run_stats(list(rows))}
+    # FIX21-SPEED: existence/ownership needs the id only (the full
+    # agent row hauls its system prompt), and the rollup is SQL
+    # aggregates over the latest 500 runs — before, every run's
+    # steps_json was hauled and JSON-parsed in Python just to count
+    # step kinds (500 runs x ~15 KB of steps). The json_valid /
+    # json_type guard keeps corrupt or non-list steps at zero,
+    # exactly as run_stats' parse-and-isinstance check did; a
+    # non-object step counts nowhere (step.type guard:
+    # json_extract on a scalar step value is malformed JSON).
+    owned = await db.scalar(select(CustomAgent.id).where(
+        CustomAgent.id == agent_id,
+        CustomAgent.user_id == current_user.id))
+    if owned is None:
+        raise HTTPException(status_code=404, detail="Agent not found")
+    latest = (
+        select(AgentRun.id, AgentRun.status, AgentRun.tokens,
+               AgentRun.cost_usd, AgentRun.created_at)
+        .where(AgentRun.user_id == current_user.id,
+               AgentRun.agent_id == agent_id)
+        .order_by(AgentRun.created_at.desc()).limit(500)
+        .subquery())
+    agg = (await db.execute(select(
+        func.count(),
+        func.coalesce(func.sum(case(
+            (latest.c.status == "done", 1), else_=0)), 0),
+        func.coalesce(func.sum(case(
+            (latest.c.status.in_(("error", "interrupted")), 1),
+            else_=0)), 0),
+        func.coalesce(func.sum(case(
+            (latest.c.status.in_(("cancelled", "denied")), 1),
+            else_=0)), 0),
+        func.coalesce(func.sum(case(
+            (latest.c.status == "running", 1), else_=0)), 0),
+        func.coalesce(func.sum(latest.c.tokens), 0),
+        func.coalesce(func.sum(latest.c.cost_usd), 0.0),
+        func.max(latest.c.created_at),
+    ).select_from(latest))).one()
+    kind_rows = (await db.execute(text(
+        # IN-subquery, not a JOIN: SQLite flattening a join
+        # evaluates json_each on corrupt steps_json rows before
+        # the CASE guard can exclude them (malformed JSON error).
+        "SELECT CASE WHEN step.type = 'object' "
+        "THEN json_extract(step.value, '$.kind') END, count(*) "
+        "FROM agent_runs, "
+        "json_each(CASE WHEN json_valid(agent_runs.steps_json) "
+        "THEN CASE WHEN json_type(agent_runs.steps_json) = 'array' "
+        "THEN agent_runs.steps_json ELSE '[]' END "
+        "ELSE '[]' END) AS step "
+        "WHERE agent_runs.id IN ("
+        "  SELECT id FROM agent_runs "
+        "  WHERE user_id = :user_id AND agent_id = :agent_id "
+        "  ORDER BY created_at DESC LIMIT 500) "
+        "GROUP BY 1"),
+        {"user_id": current_user.id, "agent_id": agent_id})).all()
+    kinds = {kind: int(count) for kind, count in kind_rows}
+    (total, done, errors, cancelled, running, tokens, cost,
+     last) = agg
+    finished = int(done) + int(errors) + int(cancelled)
+    return {
+        "agent_id": agent_id,
+        "runs": int(total), "done": int(done),
+        "errors": int(errors), "cancelled": int(cancelled),
+        "running": int(running),
+        "success_rate": round(int(done) / finished, 3)
+        if finished else None,
+        "tokens": int(tokens or 0),
+        "cost_usd": round(float(cost or 0.0), 4),
+        "tool_calls": kinds.get("tool_call", 0),
+        "approvals_asked": kinds.get("approval_needed", 0),
+        "error_steps": kinds.get("error", 0),
+        "last_run_at": last.isoformat() if last else None,
+    }
 
 
 @router.post("/agents/{agent_id}/run")
@@ -1914,7 +2305,13 @@ async def list_delegated_runs(request: Request,
                               current_user=Depends(get_current_user)):
     from ..models import AgentRun
 
-    rows = (await db.scalars(select(AgentRun).where(
+    # FIX19-SPEED: light columns — this 5 s poll never returns
+    # steps_json, but the full entity hauled it (Text) for 20 runs
+    # on every tick. error stays: it is part of the payload.
+    rows = (await db.execute(select(
+        AgentRun.id, AgentRun.title, AgentRun.status, AgentRun.model,
+        AgentRun.tokens, AgentRun.cost_usd, AgentRun.error,
+        AgentRun.created_at).where(
         AgentRun.user_id == current_user.id,
         AgentRun.kind == "delegated").order_by(
         AgentRun.created_at.desc()).limit(20))).all()

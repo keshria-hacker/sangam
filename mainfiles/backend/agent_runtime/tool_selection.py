@@ -61,10 +61,43 @@ _NAME_TOKEN_WEIGHT = 0.10
 _DESC_VECTOR_CACHE: dict[str, Any] = {}
 
 
+_IRREGULAR = {
+    "sent": "send", "wrote": "write", "made": "make", "built": "build",
+    "ran": "run", "took": "take", "bought": "buy", "brought": "bring",
+    "taught": "teach", "caught": "catch", "paid": "pay", "sold": "sell",
+    "told": "tell", "found": "find", "left": "leave", "kept": "keep",
+    "held": "hold", "met": "meet", "won": "win", "lost": "lose",
+    # FIX13-CHAT: more irregular pasts / plural nouns never
+    # matched the tool-name verb/noun.
+    "chose": "choose", "drew": "draw", "drove": "drive",
+    "gave": "give", "got": "get", "knew": "know", "saw": "see",
+    "spoke": "speak", "broke": "break", "forgot": "forget",
+    "began": "begin", "ate": "eat", "fell": "fall", "grew": "grow",
+    "hid": "hide", "led": "lead", "lent": "lend", "meant": "mean",
+    "rode": "ride", "rose": "rise", "sang": "sing", "sat": "sit",
+    "slept": "sleep", "spent": "spend", "stole": "steal",
+    "threw": "throw", "understood": "understand", "woke": "wake",
+    "wore": "wear", "became": "become", "came": "come",
+    "did": "do", "went": "go", "children": "child",
+    "people": "person", "men": "man", "women": "woman",
+    "feet": "foot", "teeth": "tooth", "mice": "mouse",
+    "indices": "index", "analyses": "analysis",
+}
+
+
 def _stem(token: str) -> str:
     """Light stemming for name-token matching: reads/files -> read/file."""
     token = token.lower()
-    if len(token) > 3 and token.endswith("s"):
+    if len(token) > 4 and token.endswith("ies"):
+        return token[:-3] + "y"  # FIX11-CHAT: studies -> study
+    # FIX13-CHAT: -es plurals stemmed to watche/fixe/classe, never
+    # the tool-name word; ss/us/is endings are not plurals
+    # (status/analysis/class kept whole on both sides).
+    if len(token) > 4 and token.endswith(
+            ("ches", "shes", "xes", "zes", "sses", "uses")):
+        return token[:-2]
+    if len(token) > 3 and token.endswith("s") \
+            and not token.endswith(("ss", "us", "is")):
         token = token[:-1]
     return token
 
@@ -82,14 +115,26 @@ def _name_token_bonus(query: str, name: str) -> float:
     query_tokens = set()
     for token in re.findall(r"[a-z0-9]+", query.lower()):
         query_tokens.add(_stem(token))
-        if len(token) > 5 and token.endswith("ing"):
+        # FIX11-CHAT: copied/using/used and irregular past tenses
+        # (sent/wrote/made/built/ran) never matched the tool verb,
+        # so narrowing could drop the asked tool.
+        if token in _IRREGULAR:
+            query_tokens.add(_IRREGULAR[token])
+        if len(token) > 4 and token.endswith("ied"):
+            query_tokens.add(token[:-3] + "y")
+        if len(token) > 4 and token.endswith("ing"):
             query_tokens.add(token[:-3])
             query_tokens.add(token[:-3] + "e")
             if len(token) > 6 and token[-4] == token[-5]:
                 query_tokens.add(token[:-4])
-        if len(token) > 4 and token.endswith("ed"):
+        if len(token) > 3 and token.endswith("ed"):
             query_tokens.add(token[:-2])
             query_tokens.add(token[:-1])
+            # FIX10-CHAT: doubled-letter past tense ('stopped',
+            # 'cancelled') stemmed to stopp/cancell, never the
+            # tool-name verb — the -ing branch already dedoubled.
+            if len(token) > 5 and token[-3] == token[-4]:
+                query_tokens.add(token[:-3])
     matched = sum(1 for t in name_tokens if t in query_tokens)
     return _NAME_TOKEN_WEIGHT * matched / len(name_tokens)
 
@@ -153,8 +198,26 @@ def select_tools(
     module docstring); when the embedding raises, the whole offered
     set is returned with ``fallback=True``.
     """
-    offered = [str(c.get("name", "")) for c in candidates if c.get("name")]
-    cap = max(1, int(max_tools))
+    # FIX9-JARVIS: duplicate names were offered/selected repeatedly
+    # (one tool ate the whole cap) and a nameless candidate shifted
+    # every description vector one place, so tools were ranked by
+    # another tool's description. First occurrence wins; the
+    # description list is built from the same deduped rows.
+    rows: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for c in candidates or []:
+        if not isinstance(c, dict):
+            continue
+        name = str(c.get("name", "") or "")
+        if not name or name in seen:
+            continue
+        seen.add(name)
+        rows.append(c)
+    offered = [str(c.get("name", "")) for c in rows]
+    try:
+        cap = max(1, int(max_tools))
+    except (TypeError, ValueError, OverflowError):
+        cap = DEFAULT_MAX_TOOLS_PER_TURN  # FIX9: nan/inf/str crashed
     if len(offered) <= cap:
         return {"selected": list(offered), "scores": {}, "narrowed": False,
                 "fallback": False, "offered": offered}
@@ -173,7 +236,7 @@ def select_tools(
         desc_texts = [
             _description_text(str(c.get("name", "")),
                               str(c.get("description", "") or ""))
-            for c in candidates
+            for c in rows
         ]
         missing = [text for text in desc_texts
                    if not cacheable or text not in _DESC_VECTOR_CACHE]

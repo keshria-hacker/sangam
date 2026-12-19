@@ -136,7 +136,22 @@ def mine_repeated_tasks(texts: list[str], *, min_count: int = 3,
     """
     clusters: list[dict] = []
     for text in texts or []:
-        clean = " ".join(str(text or "").split())[:200]
+        # FIX21-SPEED: only the first 200 collapsed chars are used;
+        # walk words lazily instead of splitting the whole ask (a
+        # pasted 50 KB message split into ~10k words per scan).
+        # ``\S+`` matches ``str.split`` whitespace exactly, so
+        # ``clean`` is byte-identical (pinned in test_fix21_speed).
+        parts: list[str] = []
+        length = 0
+        for match in re.finditer(r"\S+", str(text or "")):
+            word = match.group()
+            if parts:
+                length += 1
+            parts.append(word)
+            length += len(word)
+            if length >= 200:
+                break
+        clean = " ".join(parts)[:200]
         sig = set(task_signature(clean))
         if not sig:
             continue

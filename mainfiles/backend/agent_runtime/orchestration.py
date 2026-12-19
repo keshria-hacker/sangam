@@ -66,9 +66,27 @@ class TaskGraph:
     def __init__(self, tasks: list[dict | FlowTask]) -> None:
         self.tasks: dict[str, FlowTask] = {}
         for raw in tasks or []:
-            task = raw if isinstance(raw, FlowTask) else FlowTask(
-                id=str(raw.get("id", "")), title=str(raw.get("title", "")),
-                depends_on=[str(d) for d in (raw.get("depends_on") or [])])
+            if isinstance(raw, FlowTask):
+                task = raw
+            elif isinstance(raw, dict):
+                # FIX25-BE: depends_on as one string is one
+                # dependency, not one per character; other shapes
+                # refuse plainly instead of iterating dict keys.
+                raw_deps = raw.get("depends_on")
+                if raw_deps is None:
+                    deps: list[str] = []
+                elif isinstance(raw_deps, str):
+                    deps = [raw_deps]
+                elif isinstance(raw_deps, (list, tuple)):
+                    deps = [str(d) for d in raw_deps]
+                else:
+                    raise ValueError(
+                        "flow task depends_on must be a list of task ids")
+                task = FlowTask(
+                    id=str(raw.get("id", "")),
+                    title=str(raw.get("title", "")), depends_on=deps)
+            else:
+                raise ValueError("flow tasks must be objects with an id")
             if not task.id:
                 raise ValueError("flow task without an id")
             if task.id in self.tasks:
@@ -84,22 +102,34 @@ class TaskGraph:
         self._check_cycles()
 
     def _check_cycles(self) -> None:
-        visiting: set[str] = set()
+        # FIX25-BE: iterative DFS — the recursive version hit
+        # RecursionError on a long dependency chain (a few thousand
+        # tasks, well inside the request body cap), and the route
+        # only translates ValueError, so it surfaced as a 500-class
+        # failure instead of an order or a plain refusal.
         done: set[str] = set()
-
-        def visit(task_id: str) -> None:
-            if task_id in done:
-                return
-            if task_id in visiting:
-                raise ValueError(f"ticket-graph cycle involving {task_id!r}")
-            visiting.add(task_id)
-            for dep in self.tasks[task_id].depends_on:
-                visit(dep)
-            visiting.discard(task_id)
-            done.add(task_id)
-
-        for task_id in self.tasks:
-            visit(task_id)
+        for root in self.tasks:
+            if root in done:
+                continue
+            visiting = {root}
+            stack: list[tuple[str, int]] = [(root, 0)]
+            while stack:
+                task_id, index = stack[-1]
+                deps = self.tasks[task_id].depends_on
+                if index >= len(deps):
+                    stack.pop()
+                    visiting.discard(task_id)
+                    done.add(task_id)
+                    continue
+                stack[-1] = (task_id, index + 1)
+                dep = deps[index]
+                if dep in done:
+                    continue
+                if dep in visiting:
+                    raise ValueError(
+                        f"ticket-graph cycle involving {dep!r}")
+                visiting.add(dep)
+                stack.append((dep, 0))
 
     def frontier(self) -> list[FlowTask]:
         """Ready frontier: pending tasks whose blockers are all done."""
@@ -108,20 +138,33 @@ class TaskGraph:
                 and all(self.tasks[d].status == "done" for d in t.depends_on)]
 
     def execution_order(self) -> list[str]:
-        """Deterministic topological order (frontier order, stable)."""
+        """Deterministic topological order (frontier order, stable).
+
+        FIX25-BE: Kahn level-by-level, O(tasks + edges). The old
+        loop rescanned every pending task per level — quadratic on
+        a long chain (20k tasks ≈ 400M checks on the event loop).
+        Same output: each level sorted, a task joins the first
+        level after all its dependencies.
+        """
+        indegree = {tid: len(t.depends_on)
+                    for tid, t in self.tasks.items()}
+        dependents: dict[str, list[str]] = {tid: [] for tid in self.tasks}
+        for tid, task in self.tasks.items():
+            for dep in task.depends_on:
+                dependents[dep].append(tid)
         order: list[str] = []
-        statuses = {tid: t.status for tid, t in self.tasks.items()}
-        pending = set(self.tasks)
-        while pending:
-            ready = sorted(tid for tid in pending
-                           if all(statuses[d] == "done" for d in
-                                  self.tasks[tid].depends_on))
-            if not ready:
-                raise ValueError("ticket-graph cycle: no ready task remains")
-            for tid in ready:
-                order.append(tid)
-                statuses[tid] = "done"
-                pending.discard(tid)
+        level = sorted(tid for tid, deg in indegree.items() if deg == 0)
+        while level:
+            order.extend(level)
+            nxt: list[str] = []
+            for tid in level:
+                for child in dependents[tid]:
+                    indegree[child] -= 1
+                    if indegree[child] == 0:
+                        nxt.append(child)
+            level = sorted(nxt)
+        if len(order) != len(self.tasks):
+            raise ValueError("ticket-graph cycle: no ready task remains")
         return order
 
     def mark(self, task_id: str, status: str) -> FlowTask:
@@ -282,13 +325,30 @@ def propose_from_eval(eval_before: dict, eval_after: dict,
     act (Settings), never this function's side effect.
     """
     def _score(e: dict) -> float:
-        try:
-            return float(e.get("score"))
-        except (TypeError, ValueError):
-            passed, cases = e.get("passed"), e.get("cases")
-            if isinstance(passed, (int, float)) and cases:
-                return float(passed) / float(cases)
-            return 0.0
+        # FIX31-BACKEND: a string cases count 500'd (float()
+        # outside the try), and inf/nan scores produced a
+        # nan delta that serialises as invalid JSON. Junk reads
+        # as no score, like a missing one.
+        import math
+
+        def _finite(value: object) -> float | None:
+            if isinstance(value, bool) or not isinstance(
+                    value, (int, float, str)):
+                return None
+            try:
+                number = float(value)
+            except ValueError:
+                return None
+            return number if math.isfinite(number) else None
+
+        score = _finite(e.get("score"))
+        if score is not None:
+            return score
+        passed = _finite(e.get("passed"))
+        cases = _finite(e.get("cases"))
+        if passed is not None and cases:
+            return passed / cases
+        return 0.0
 
     before, after = _score(eval_before or {}), _score(eval_after or {})
     return {"applied": False,

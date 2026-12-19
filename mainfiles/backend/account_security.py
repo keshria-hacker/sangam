@@ -16,8 +16,13 @@ Decisions (D-P72-1…D-P72-6):
   list its models). ``admin-lite`` = the rest of the API *except* account-security
   management: a PAT can never mint/revoke tokens, touch TOTP, set or
   test provider keys, manage paired devices, or call /auth/* (except
-  GET /auth/me). A leaked token therefore cannot make itself permanent
-  or widen its own reach.
+  GET /auth/me). FIX9-SEC: the same session-only rule covers every
+  credential-bearing configuration surface (gateway endpoint/key,
+  mailbox accounts, notify channels, telemetry, automation
+  integrations, CalDAV accounts) — changing only the destination
+  while the stored secret is preserved would send the owner's
+  secret to an attacker-chosen server on test/sync. A leaked token
+  therefore cannot make itself permanent or widen its own reach.
 * D-P72-2 PATs are shown exactly once at creation and stored only as a
   SHA-256 hash (the session/device-token pattern); a short prefix is
   kept so the owner can tell tokens apart in the list. Revocation and
@@ -91,6 +96,32 @@ _PAT_ALWAYS_BLOCKED_PREFIXES = (
     "/security/api-tokens",
     "/security/totp",
 )
+# FIX11-SEC: "safe method" is not "safe". These GETs disclose or
+# mint credential material, so they are session-only for every
+# scope, read included — the mutation list below never saw them:
+# - /devices/*: GET /devices/pairing returns the LIVE pairing
+#   code (host-only by comment, but any PAT could read it, present
+#   it, and claim a full device token once the owner approved the
+#   request it looked like); discovery also starts mDNS.
+# - /connectors/{name}/authorize|callback: GETs that mint OAuth
+#   state and store the exchanged token — a read PAT could connect
+#   its own account over the owner's connector.
+# - /chats/{id}/share: GET returns the live share-link token.
+# - /settings/providers/{id}/models/refresh: a GET that fetches
+#   with the stored provider key and writes the model cache.
+_PAT_ALWAYS_BLOCKED_PATTERNS = (
+    # FIX24-SEC: the per-agent MCP endpoint lives outside /api, so
+    # no /api pattern ever saw it — an admin-lite PAT could call
+    # tools/call on any MCP-enabled agent with arbitrary arguments
+    # (direct tool execution, the artifact-MCP precedent of
+    # FIX23). Session-only for every scope; the read-only
+    # analytics MCP server is handled in pat_allows itself.
+    re.compile(r"^/mcp/agents(/|$)"),
+    re.compile(r"^/devices(/|$)"),
+    re.compile(r"^/connectors/[^/]+/(authorize|callback)$"),
+    re.compile(r"^/chats/[^/]+/share$"),
+    re.compile(r"^/settings/providers/[^/]+/models/refresh$"),
+)
 # Provider-key mutation/test and device management are session-only.
 _PAT_BLOCKED_MUTATION_PATTERNS = (
     # Legacy single key, its test, and the P7-5 key pool (add/replace/
@@ -105,6 +136,383 @@ _PAT_BLOCKED_MUTATION_PATTERNS = (
     # P8-EXT-1: declarative actions/filters are account configuration;
     # a chat-scoped key must not weaken the owner's redact filters.
     re.compile(r"^/ext(/|$)"),
+    # FIX9-SEC: credential-bearing configuration is session-only.
+    # Each of these pairs a destination with a stored secret that is
+    # preserved when only the destination changes, so a leaked
+    # admin-lite token could repoint the destination at its own
+    # server and harvest the secret on the next test/sync/status.
+    # Gateway config also sets the provider key outright.
+    re.compile(r"^/gateway/(config|sync)$"),
+    re.compile(r"^/email/accounts(/|$)"),
+    re.compile(r"^/notifications/(channels|gotify)(/|$)"),
+    re.compile(r"^/telemetry/(config|export)$"),
+    re.compile(r"^/automation-integrations(/|$)"),
+    re.compile(r"^/caldav/accounts(/|$)"),
+    # FIX10-SEC: connector install/permissions/actions are
+    # credential-bearing configuration too — a custom manifest
+    # names the env vars whose values are POSTed to its
+    # token_url on callback, so an admin-lite token could
+    # register a connector pointing at its own server and
+    # harvest an OAuth client secret (or act with a stored
+    # OAuth token). Session-only like the surfaces above.
+    re.compile(r"^/connectors(/|$)"),
+    # FIX12-SEC: execution-authority surfaces are session-only.
+    # /tools was blocked (P7-12) but an admin-lite PAT could still
+    # register an MCP server with an arbitrary stdio command and
+    # approve its own exact-command confirmation (the confirm text
+    # is the command the PAT itself set), install/update/remove or
+    # run a skill, decide the human approval gates its own agent
+    # raised (approve/decide/always/answer), and rewrite tool
+    # permissions — each defeats the human gate the same way a
+    # programmatic code run would. A PAT may still read these
+    # surfaces and do ordinary admin-lite writes; it cannot grant
+    # itself execution authority or approve anything.
+    re.compile(r"^/mcp-servers(/|$)"),
+    re.compile(r"^/permissions(/|$)"),
+    re.compile(r"^/agent/approve/[^/]+$"),
+    re.compile(r"^/agent/runtime/approvals(/|$)"),
+    re.compile(r"^/approvals/[^/]+/(decide|always|answer)$"),
+    re.compile(r"^/voice/approval-decision$"),
+    re.compile(r"^/skills/(install|stack-install|import/install|"
+               r"creator/publish)(/|$)"),
+    re.compile(r"^/skills/packs/[^/]+/pin$"),
+    re.compile(r"^/skills/[^/]+/(run|bootstrap|update)$"),
+    # Every human approval gate, whatever surface raised it
+    # (media-job, security-run, eval/dataset/proposal approve...).
+    re.compile(r"^/[^?]+/(approve|decide)$"),
+    # FIX13-SEC: the same execution / persistence / send / publish /
+    # credential-mint authority reached through other doors. An
+    # admin-lite PAT could still run a code block (sandbox or the
+    # owner's full-privilege Jupyter), write+run a workspace file,
+    # run/resume/replay a workflow (email-send, skill, file-write
+    # and saved-integration-secret steps included), step a single
+    # node in the playground, fire an automation/trigger, queue
+    # night work, send an email draft by supplying confirm=true
+    # itself, mint share links / signed download URLs / embed keys,
+    # publish pages, download a model file, run a backup, point a
+    # watched folder or calendar subscription at a new source,
+    # set a notification webhook, flip global feature presets,
+    # import a whole settings blob, or claim legacy files/designs.
+    # Each is session-only now. Ordinary admin-lite writes (chats,
+    # notes, tasks, calendar events, benign manual workflow and
+    # disabled automation drafts the owner reviews) are unchanged;
+    # route-level guards in the workflow/automation/trigger/
+    # settings handlers refuse the dangerous shapes of those
+    # drafts (enabled schedules, secret/send/skill steps, LAN and
+    # custom-CSS settings) that a path pattern cannot see.
+    re.compile(r"^/chat/code-run$"),
+    re.compile(r"^/code-agent/(run|workspace/file|workspace/run|"
+               r"git/commit)$"),
+    re.compile(r"^/(designs|files)/[^/]+/claim$"),
+    re.compile(r"^/workflows/(playground/step|test-node|"
+               r"external/(config|test|submit))$"),
+    re.compile(r"^/workflows/[^/]+/(run|app/run|bulk-run)$"),
+    re.compile(r"^/workflows/[^/]+/runs/[^/]+/"
+               r"(rerun-changed|rerun-from-step|resume|redirect|replay)$"),
+    re.compile(r"^/automations/[^/]+/run$"),
+    re.compile(r"^/run-triggers/[^/]+/fire$"),
+    re.compile(r"^/night/(queue|run-due|settings)(/|$)"),
+    re.compile(r"^/email/drafts/[^/]+/send$"),
+    re.compile(r"^/(chats|agents|quick-notes)/[^/]+/share$"),
+    re.compile(r"^/devqa/chat/presets/share$"),
+    re.compile(r"^/artifacts/[^/]+/signed-url$"),
+    re.compile(r"^/distribution/(pages|embeds|revoke-all)(/|$)"),
+    re.compile(r"^/models/hf/download$"),
+    re.compile(r"^/backups/run$"),
+    re.compile(r"^/knowledge/watched-folders(/[^/]+)?$"),
+    re.compile(r"^/calendar/subscriptions(/[^/]+)?$"),
+    re.compile(r"^/devqa/platform/(notifications/webhook|services)"
+               r"(/|$)"),
+    re.compile(r"^/presets/[^/]+/(apply|undo)$"),
+    re.compile(r"^/user/data-import$"),
+    re.compile(r"^/hunt-campaigns/[^/]+/dry-run-plans/[^/]+/execute$"),
+    re.compile(r"^/security/runs/[^/]+/browser(/resume)?$"),
+    # FIX15-BACKEND: still-open doors of the same kinds. An
+    # admin-lite PAT could mint a phone-approval token and consume
+    # it to decide an approval itself; rewrite the budget and
+    # run-budget caps that bound its own spend; edit the security
+    # allowlist/catalog; flip feature flags (mcp/web_search/…) and
+    # extension toggles; pull/delete/copy/create/serve local
+    # models (download, disk, process spawn); push a PR by
+    # self-supplying confirm=true; run shell commands through the
+    # worktree runner, a chat background command, or the sandbox
+    # verify gate; steer/resume agent runs; spend subscription
+    # quota through a signed-in CLI; undo journal entries
+    # (delete/restore); claim legacy chats/media/memory (the
+    # designs/files claim precedent); queue/retry durable agent
+    # tasks (persisted execution, the night-queue precedent);
+    # prune artifacts in bulk; and probe arbitrary local
+    # voice-engine URLs. Cancels/aborts, reads, the budget
+    # preflight dry-run and ordinary admin-lite writes unchanged.
+    re.compile(r"^/teams/hooks/phone/(issue|consume)$"),
+    re.compile(r"^/budgets$"),
+    re.compile(r"^/run-budgets(/|$)"),
+    re.compile(r"^/security/(allowlist|catalog)(/|$)"),
+    re.compile(r"^/features/[^/]+$"),
+    re.compile(r"^/extensions/[^/]+/(enable|disable)$"),
+    re.compile(r"^/models/(ollama/(pull|copy|create)|[^/]+/serve|"
+               r"llama-cpp/(start|stop))$"),
+    re.compile(r"^/models/ollama/[^/]+$"),  # DELETE model (mutation-only list)
+    re.compile(r"^/code-agent/git/pr$"),
+    re.compile(r"^/teams/worktrees(/|$)"),
+    re.compile(r"^/chats/[^/]+/background-command$"),
+    re.compile(r"^/agent/runtime/(sandbox|branches/[^/]+/resume|"
+               r"runs/[^/]+/steer)(/|$)"),
+    re.compile(r"^/system/subscription-clis/[^/]+/ask$"),
+    re.compile(r"^/undo(/|$)"),
+    re.compile(r"^/(chats|chat-generated-media|media|memory)/"
+               r"[^/]+/claim$"),
+    re.compile(r"^/durable-tasks$"),
+    re.compile(r"^/durable-tasks/[^/]+/retry$"),
+    re.compile(r"^/artifacts/retention/prune$"),
+    re.compile(r"^/voice/engine/test$"),
+    # FIX18-BACKEND: still-open doors of the same kinds. An
+    # admin-lite PAT could start tool-using agent execution
+    # (chat agent incl. execute_code, custom-agent, team and crew
+    # runs — crew spawns worktree workers; every other execution
+    # start was already session-only), resume a workflow through
+    # the devqa alias of the blocked workflows resume, and rewind
+    # a run's files / delete its checkpoint through runs/restore
+    # (the undo-journal precedent). Cancels/aborts/reads and
+    # ordinary admin-lite writes unchanged.
+    re.compile(r"^/agent/run$"),
+    re.compile(r"^/agents/[^/]+/run$"),
+    re.compile(r"^/teams/run(/stream)?$"),
+    re.compile(r"^/crew/runs$"),
+    re.compile(r"^/devqa/workflows/[^/]+/runs/[^/]+/resume$"),
+    re.compile(r"^/runs/[^/]+/restore$"),
+    # FIX19-BACKEND: still-open doors of the same kinds. Skill
+    # install/run/update/bootstrap were session-only, but an
+    # admin-lite PAT could still execute/chain a skill with the
+    # full tool universe, enable/disable a skill pack, pin a skill
+    # version, and self-approve a skill-proposal apply that
+    # overwrites SKILL.md on disk. It could restart a crew/team
+    # worker (execution restart; the crew-run start was blocked in
+    # FIX18), run an engineering chain task / bug fix / review fix
+    # (agent run plus an arbitrary-argv test_command subprocess),
+    # and self-approve a selfbuild helper apply/undo (the user's
+    # explicit approval gate). Cancels/aborts/reads, skill drafts
+    # and ordinary admin-lite writes unchanged.
+    re.compile(r"^/skills/(execute|chain)$"),
+    re.compile(r"^/skills/packs/[^/]+/(enable|disable)$"),
+    re.compile(r"^/skills/[^/]+/pin$"),
+    re.compile(r"^/review/skill-proposal/apply$"),
+    re.compile(r"^/crew/runs/[^/]+/monitor/[^/]+/restart$"),
+    re.compile(r"^/teams/[^/]+/monitor/[^/]+/restart$"),
+    re.compile(r"^/engineering/[^/]+/chain/"
+               r"(tasks/[^/]+/run|bugs/[^/]+/fix|review/[^/]+/fix)$"),
+    re.compile(r"^/selfbuild/helpers/[^/]+/(apply|undo)$"),
+    # FIX23-SEC: still-open doors of the same kinds. An admin-lite
+    # PAT could bind any connected MCP tool to an artifact it made
+    # (the binding is the consent record) and then call that tool
+    # with arbitrary arguments — direct tool execution with
+    # self-supplied consent, the /mcp-servers precedent. It could
+    # delegate a background run to a saved agent (the
+    # /agents/{id}/run start under another name), steer a detached
+    # background turn (the agent-run steer precedent), retry a
+    # team specialist (execution restart), and grant another
+    # account access to a project (an authority grant, like
+    # minting a share link). Route-level guards refuse the
+    # shapes a path cannot see: a background turn with tools on,
+    # and an engineering advance into the subagent stage.
+    # Cancels/aborts/reads, ordinary detached chat turns and
+    # non-subagent pipeline stages unchanged.
+    re.compile(r"^/artifacts/[^/]+/mcp/(bindings|call)$"),
+    re.compile(r"^/agents/[^/]+/delegate$"),
+    re.compile(r"^/background-turns/[^/]+/steer$"),
+    re.compile(r"^/teams/retry-agent$"),
+    re.compile(r"^/projects/[^/]+/members(/[^/]+)?$"),
+    # FIX24-SEC: bulk memory deletion/ops ride a self-supplied
+    # confirm=true (the email-send precedent) — a leaked token
+    # could wipe filtered memory in one call. Single-memory
+    # writes stay ordinary admin-lite.
+    re.compile(r"^/memory/(forget|ops/apply)$"),
+    # FIX25-SEC: the owner's own verdict on a decision is a human
+    # confirmation (the approve/decide precedent) — a PAT could
+    # confirm/correct typed decisions and record abstention
+    # outcomes, falsifying the calibration record that is supposed
+    # to measure the model against the user's judgement. Asking a
+    # decision and reading calibration stay ordinary.
+    re.compile(r"^/decisions/[^/]+/confirm$"),
+    re.compile(r"^/ledgers/abstention/[^/]+/verdict$"),
+    # FIX26-SEC: still-open doors of the same kinds. An admin-lite
+    # PAT could silence/rewrite the telling rules (the night
+    # settings precedent — quiet hours, per-source toggles,
+    # spoken-urgent), acknowledge tellings unseen (single, bulk,
+    # or mark them spoken), approve a quarantined memory into
+    # recall, reject or roll back a proposal the owner approved
+    # (apply already needed that approval; veto/undo did not),
+    # trigger a calendar/watched-folder sync (server fetch /
+    # local ingest plus stale-mirror deletion — creating the
+    # source was already session-only, syncing it was not), and
+    # mint the browser form-review id a consequential submit
+    # needs (executing it was already session-only). Reads,
+    # telling collect, and ordinary admin-lite writes unchanged.
+    re.compile(r"^/telling/(settings|ack-all|spoken)$"),
+    re.compile(r"^/telling/[^/]+/ack$"),
+    re.compile(r"^/memory/[^/]+/review$"),
+    re.compile(r"^/(ledgers/improvement|eval-suites/[^/]+)"
+               r"/proposals/[^/]+/(reject|rollback)$"),
+    re.compile(r"^/calendar/subscriptions/[^/]+/sync$"),
+    re.compile(r"^/knowledge/watched-folders/[^/]+/(sync|check)$"),
+    re.compile(r"^/security/runs/[^/]+/browser/review$"),
+    # FIX27-SEC: still-open doors of the same kinds. An
+    # admin-lite PAT could park a fake multi-choice question on
+    # the owner's run (the approval-defer precedent — creating
+    # the human gate is as much the owner's surface as deciding
+    # it), fire due calendar reminders early (notification/push
+    # fan-out — a send), and activate/roll back a trained model
+    # version (serving-state authority; the PATCH twin that sets
+    # status/serving_model_id is guarded in its handler). The
+    # instant-command "undo" door is guarded in its handler,
+    # where the command is known. Reads and ordinary admin-lite
+    # writes unchanged.
+    re.compile(r"^/approvals/questions$"),
+    re.compile(r"^/calendar/reminders/run$"),
+    re.compile(r"^/eval-depth/trained-models/[^/]+/activate$"),
+    # FIX28-SEC: life-reminder notify-due is the calendar
+    # reminders/run twin — firing the owner's reminder
+    # notifications is a send, not an ordinary write.
+    re.compile(r"^/life/reminders/notify-due$"),
+    # FIX31-BACKEND: still-open doors of the same kinds. An
+    # admin-lite PAT could run the staged team pipeline
+    # (plan -> spec -> execute -> verify -> fix, the /teams/run
+    # execution start under another name, with lookout_confirmed
+    # self-supplied past the block gate), and start a knowledge
+    # crawl by self-supplying approved=true — including
+    # allow_local=true, which bypasses the public-address SSRF
+    # check and fetches localhost/LAN pages into the owner's
+    # knowledge store. Reads, crawl cancel, pipeline goals and
+    # ordinary admin-lite writes unchanged.
+    re.compile(r"^/teams/pipeline$"),
+    re.compile(r"^/knowledge/crawl$"),
+    # FIX32-BACKEND: provider auto-assign fetches with the stored
+    # provider key (the models/refresh GET is session-only for
+    # exactly that) and writes the default language model — a
+    # leaked admin-lite token could probe the key and repoint
+    # default spend. Role-default reads stay ordinary.
+    re.compile(r"^/settings/providers/[^/]+/auto-assign$"),
+    # FIX33-D: still-open fetch/execution doors of the same kinds.
+    # An admin-lite PAT could make Sangam fetch an arbitrary
+    # public URL into the owner's knowledge store (ingest-url),
+    # download an arbitrary binary into uploads
+    # (artifacts/import-external), render an arbitrary URL in
+    # the headless browser and spend a vision model on it
+    # (research/pixel-read), and run the PoC subprocess sandbox
+    # (security-review/poc-run) — the knowledge-crawl /
+    # calendar-sync / watched-folder-sync / security-browser
+    # precedents. Shape-guarded in their handlers: a notebook
+    # URL source (fetch-on-add) and a media fetch_url job
+    # (downloader subprocess). Reads and ordinary admin-lite
+    # writes (notebook file/chat/note sources, other media
+    # kinds) unchanged.
+    re.compile(r"^/knowledge/ingest-url$"),
+    re.compile(r"^/artifacts/import-external$"),
+    re.compile(r"^/research/pixel-read$"),
+    re.compile(r"^/security-review/poc-run$"),
+    # FIX34-D: still-open fetch/execution doors of the same kinds.
+    # An admin-lite PAT could run a research job (web fetch into
+    # the owner's store — the knowledge-crawl/ingest-url
+    # precedent), execute an artifact's HTML/JS in headless
+    # Chromium (render-check — the pixel-read browser
+    # precedent), and re-execute a saved tool call with its
+    # stored arguments (tool-call retry — the agent tool
+    # execution precedent; read-only tools only, but they fetch
+    # and read). Reads, job creation/cancel, and ordinary
+    # admin-lite writes unchanged.
+    re.compile(r"^/research/jobs/[^/]+/run$"),
+    re.compile(r"^/artifacts/[^/]+/render-check$"),
+    re.compile(r"^/chats/[^/]+/messages/[^/]+/tool-calls/[^/]+/retry$"),
+    # FIX35-D: still-open fetch/bulk doors of the same kinds. An
+    # admin-lite PAT could refresh provider quota with the stored
+    # provider key (the models/refresh precedent), make Sangam
+    # fetch an arbitrary sitemap/Common-Crawl seed (the
+    # ingest-url precedent), bulk-prune decayed memories with no
+    # confirm (the memory forget/ops precedent), and bulk
+    # re-chunk/re-embed every owned file, clearing stale chunks
+    # (bulk rewrite + embedding compute). Shape-guarded in its
+    # handler: retrying a fetch_url media job (the create guard
+    # did not cover the retry twin). Reads and ordinary
+    # admin-lite writes unchanged.
+    re.compile(r"^/routing/quota/refresh$"),
+    re.compile(r"^/knowledge/(seed|reindex)$"),
+    re.compile(r"^/memory/consolidate$"),
+    # FIX36-D: still-open fetch/heavy doors of the same kinds. An
+    # admin-lite PAT could make Sangam fetch an arbitrary HF repo
+    # listing with the stored HF token (hf/inspect — the
+    # ingest-url/models-refresh precedent; downloading was already
+    # session-only), copy + hash-verify a whole backup folder
+    # (backups/{id}/verify — the backups/run twin), rescan and
+    # reload every skill definition from disk
+    # (registry-freshness/refresh — skill install/run/update are
+    # session-only; reloading picks up on-disk definitions), and
+    # walk/rebuild the whole workspace code graph
+    # (knowledge/code-map/refresh — bulk local ingest/compute,
+    # the reindex precedent). Shape-guarded in their handlers:
+    # GET /models force-refresh header and ?warm= preload (a read
+    # PAT could bypass the catalogue cache / load a local model).
+    # Reads and ordinary admin-lite writes unchanged.
+    re.compile(r"^/models/hf/inspect$"),
+    re.compile(r"^/backups/[^/]+/verify$"),
+    re.compile(r"^/agents/registry-freshness/refresh$"),
+    re.compile(r"^/knowledge/code-map/refresh$"),
+    # FIX37-D: still-open execution/attestation doors of the same
+    # kinds. An admin-lite PAT could start a multi-persona debate
+    # (personas x rounds + synthesis model spend with no approval
+    # gate — the /teams/run execution start under another name),
+    # and record a re-embed pass as completed, clearing the
+    # embedding model-change block without re-embedding anything
+    # (an operator attestation, like approving a suite). Debate
+    # estimate/stop, embedding-consistency reads and ordinary
+    # admin-lite writes unchanged.
+    re.compile(r"^/teams/debate/run$"),
+    re.compile(r"^/memory/embedding-reembed$"),
+    # FIX38-D: still-open spend/compute doors of the same kinds.
+    # An admin-lite PAT could run an approved eval suite / task /
+    # dataset (cases x models model spend; approval itself is
+    # session-only, re-running the approved thing was not — the
+    # debate precedent), benchmark a model or batch-infer up to
+    # 50 prompts with allow_remote=true self-supplied past the
+    # local-only gate, and start/rerun a data-analysis run with
+    # confirmed=true self-supplied past the large-dataset gate
+    # (bulk local compute over the owner's CSV). Creating eval
+    # suites/tasks/datasets, reading results, and ordinary
+    # admin-lite writes unchanged.
+    re.compile(r"^/eval-suites/[^/]+/run$"),
+    re.compile(r"^/evals/tasks/[^/]+/run$"),
+    re.compile(r"^/distribution/eval-loop/datasets/[^/]+/run$"),
+    re.compile(r"^/models/(benchmark|batch-inference)$"),
+    re.compile(r"^/data-analysis/runs(/[^/]+/rerun)?$"),
+    # FIX39-D: still-open multi-model spend doors of the same
+    # kinds. An admin-lite PAT could run a council deliberation
+    # (3 calls per lens + chairman — the debate precedent under
+    # another name), compare 2-4 models at up to 128k output
+    # tokens each (the batch-inference precedent), run a learn
+    # roundtable (3 classmates x rounds + teacher summary), and
+    # fire a group-chat turn (up to 6 speakers x 4096 tokens).
+    # Council dry-route/lenses, compare analyze/synthesize/
+    # review (single call or none), arena vote, group redo
+    # (one speaker), reads and ordinary admin-lite writes
+    # unchanged.
+    re.compile(r"^/teams/council/deliberate$"),
+    re.compile(r"^/compare(/stream)?$"),
+    re.compile(r"^/learn/roundtable$"),
+    re.compile(r"^/group-chats/[^/]+/turn$"),
+    # FIX40-D: still-open multi-model/engine spend doors of the
+    # same kinds. An admin-lite PAT could ask 2-4 models in
+    # parallel (chats/{id}/multi-ask — the compare precedent
+    # under another name), run the prompt workbench through the
+    # same compare seam at up to 128k tokens a leg
+    # (prompt-ide/runs), run the two-axis code review (two
+    # parallel model passes), and execute a media node graph
+    # with no node cap (media/graph/run — every image_generate/
+    # tts node spends its engine). Side-ask/append-exchange,
+    # prompt-ide annotations/versions, graph validate, reads
+    # and ordinary admin-lite writes unchanged.
+    re.compile(r"^/chats/[^/]+/multi-ask$"),
+    re.compile(r"^/prompt-ide/runs$"),
+    re.compile(r"^/agents/code-review/two-axis$"),
+    re.compile(r"^/media/graph/run$"),
 )
 
 # Extra writes the "chat" scope allows on top of read.
@@ -129,7 +537,15 @@ def is_pat(token: str) -> bool:
 
 
 def api_relative_path(path: str) -> str:
-    """Strip the API mount prefix (``/api`` or ``/api/v1``)."""
+    """Strip the API mount prefix (``/api`` or ``/api/v1``).
+
+    FIX11-SEC: decide on the canonical spelling (dot segments /
+    duplicate slashes resolved) so ``/api/./devices/pairing``
+    cannot slip past a pattern written for ``/devices``.
+    """
+    from .http_path import normalize_http_path
+
+    path = normalize_http_path(path)
     for prefix in ("/api/v1", "/api"):
         if path == prefix:
             return "/"
@@ -143,35 +559,64 @@ def pat_allows(scopes: list[str], method: str, path: str) -> bool:
     request path; the API mount prefix is stripped here."""
     rel = api_relative_path(path)
     method = method.upper()
+    # FIX25-SEC: read is a grant, not a default. The notify scope
+    # is documented (and labelled in Settings) as "post
+    # notifications into your Sangam inbox; nothing else", yet the
+    # safe-method fall-through below handed a notify-only token
+    # read access to every GET in the API — chats, files, memory,
+    # settings. Unknown/empty scope lists got the same. Only
+    # read/chat/admin-lite bear read; a notify token combined
+    # with one of those keeps that scope's read.
+    scope_set = {s for s in scopes if isinstance(s, str)}
+    read_bearing = bool({"read", "chat", "admin-lite"} & scope_set)
 
     # Account-security management is session-only, for every scope.
     if rel.startswith(_PAT_ALWAYS_BLOCKED_PREFIXES):
         return False
+    if any(pattern.match(rel)
+           for pattern in _PAT_ALWAYS_BLOCKED_PATTERNS):
+        return False
     if rel.startswith("/auth/"):
-        return method == "GET" and rel == "/auth/me"
+        return read_bearing and method == "GET" and rel == "/auth/me"
+    # FIX24-SEC: the analytics MCP server is read-only by
+    # construction and its route documents read-scope access, but
+    # its POST shape fell through to admin-lite-only. Any
+    # read-bearing scope may call it; a notify-only token may not
+    # (it holds no read grant).
+    if rel == "/mcp/analytics":
+        return read_bearing
     if method not in _SAFE_METHODS and any(
         pattern.match(rel) for pattern in _PAT_BLOCKED_MUTATION_PATTERNS
     ):
         return False
+    # FIX12-SEC: removing an installed skill is execution-config
+    # mutation; the single-segment skill POSTs (recommend, verify,
+    # scaffold) are not, so this one is method-aware.
+    if method == "DELETE" and re.match(r"^/skills/[^/]+$", rel):
+        return False
 
     # P7-4 ONE SANGAM KEY gateway (/v1 at the app root, not /api):
-    # deliberate scope rules — any scope may list models, but spending
-    # (chat completions, embeddings) needs "chat" or "admin-lite"; a
-    # read-only token can never spend the account's provider keys.
+    # deliberate scope rules — a read-bearing scope may list models,
+    # but spending (chat completions, embeddings) needs "chat" or
+    # "admin-lite"; a read-only token can never spend the account's
+    # provider keys, and a notify-only token may not even list.
     if rel == "/v1" or rel.startswith("/v1/") \
             or rel == "/v1beta" or rel.startswith("/v1beta/"):
         if method in _SAFE_METHODS:
-            return True
+            return read_bearing
         return "chat" in scopes or "admin-lite" in scopes
     # P8-CONN-1 Ollama inbound (exact full paths at the app root, not
     # the /api/v1 Sangam API): same spend rule as /v1.
-    if path in ("/api/tags", "/api/version", "/api/chat", "/api/generate"):
+    from .http_path import normalize_http_path
+
+    if normalize_http_path(path) in (
+            "/api/tags", "/api/version", "/api/chat", "/api/generate"):
         if method in _SAFE_METHODS:
-            return True
+            return read_bearing
         return "chat" in scopes or "admin-lite" in scopes
 
     if method in _SAFE_METHODS:
-        return True  # every scope includes read
+        return read_bearing
     # P7-17: the notify scope may ONLY post into the owner's inbox
     # (native notification ingress) — nothing else writes.
     if rel == "/notify" and method == "POST":
@@ -183,6 +628,23 @@ def pat_allows(scopes: list[str], method: str, path: str) -> bool:
         and method == "POST"
         and any(pattern.match(rel) for pattern in _CHAT_SCOPE_WRITES)
     )
+
+
+def request_is_pat(request) -> bool:
+    """True when this request authenticated with a PAT.
+
+    Route-level guards for shapes a path pattern cannot see
+    (FIX13-SEC) use this: ``get_current_user`` gives a PAT in the
+    Authorization header priority over any session cookie and
+    refuses an invalid/revoked PAT outright, so a handler that is
+    running at all with a ``sg_pat_`` bearer present is running
+    under that token's scopes, never the cookie session's.
+    """
+    authorization = ""
+    headers = getattr(request, "headers", None)
+    if headers is not None:
+        authorization = headers.get("authorization") or ""
+    return authorization.lower().startswith("bearer " + PAT_PREFIX)
 
 
 # ---------------------------------------------------------------------------
@@ -311,18 +773,24 @@ async def verify_totp_or_recovery(
     """
     candidate = (code or "").strip()
     if looks_like_recovery_code(candidate):
-        row = await db.scalar(
-            select(TotpRecoveryCode).where(
+        # FIX13-SEC: claim atomically. The read-check-write let two
+        # concurrent logins presenting the same recovery code both
+        # read used_at=None and both succeed — a single-use code
+        # used twice. One conditional UPDATE arbitrates: only the
+        # request that flips used_at from NULL wins.
+        from sqlalchemy import update as _update
+
+        result = await db.execute(
+            _update(TotpRecoveryCode)
+            .where(
                 TotpRecoveryCode.user_id == credential.user_id,
                 TotpRecoveryCode.code_hash == recovery_code_hash(candidate),
                 TotpRecoveryCode.used_at.is_(None),
             )
-        )
-        if row is None:
-            return False
-        row.used_at = datetime.now(UTC)
+            .values(used_at=datetime.now(UTC))
+            .execution_options(synchronize_session=False))
         await db.commit()
-        return True
+        return bool(result.rowcount)
     try:
         secret = decrypt_secret(credential.secret_encrypted)
     except Exception:
@@ -332,9 +800,26 @@ async def verify_totp_or_recovery(
     )
     if counter is None:
         return False
-    credential.last_counter = counter
+    # FIX13-SEC: same claim for the TOTP counter — two concurrent
+    # logins with the same 30-second code both passed the replay
+    # check against the stale last_counter. The UPDATE applies
+    # only while the stored counter is still behind this one.
+    from sqlalchemy import or_ as _or
+    from sqlalchemy import update as _update
+
+    result = await db.execute(
+        _update(TotpCredential)
+        .where(
+            TotpCredential.user_id == credential.user_id,
+            _or(TotpCredential.last_counter.is_(None),
+                TotpCredential.last_counter < counter),
+        )
+        .values(last_counter=counter)
+        .execution_options(synchronize_session=False))
     await db.commit()
-    return True
+    if result.rowcount:
+        credential.last_counter = counter
+    return bool(result.rowcount)
 
 
 async def clear_totp(db: AsyncSession, user_id: str) -> None:

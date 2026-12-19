@@ -38,6 +38,7 @@ the registry skill lives in ``skills/packs/engineering/skills/ponytail/``.
 
 from __future__ import annotations
 
+import os
 import re
 from contextlib import suppress
 from pathlib import Path
@@ -265,6 +266,29 @@ def task_keywords(task: str) -> list[str]:
     return found
 
 
+def _scan_files(root: Path) -> list[Path]:
+    """Candidate scan files in the old sorted-rglob order.
+
+    FIX26-B: ``sorted(root.rglob("*"))`` materialised every path in
+    the tree — including .venv/node_modules/.git, which were only
+    skipped AFTER enumeration — and each candidate was then read
+    whole. Prune skip-dirs during the walk, collect only scan
+    suffixes, sort those (identical candidate set and order), and
+    let callers stream lines instead of holding whole files.
+    """
+    if _SKIP_DIRS.intersection(root.parts):
+        return []
+    found: list[Path] = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if d not in _SKIP_DIRS]
+        for name in filenames:
+            path = Path(dirpath) / name
+            if path.suffix in _SCAN_SUFFIXES and path.is_file():
+                found.append(path)
+    found.sort()
+    return found
+
+
 def find_codebase_reuse(root: str | Path, keywords: list[str] | None) -> list[dict]:
     """Grep the workspace for the keywords; each hit is rung-2 evidence.
 
@@ -277,32 +301,34 @@ def find_codebase_reuse(root: str | Path, keywords: list[str] | None) -> list[di
     if not keywords or not root.is_dir():
         return hits
     patterns = [(kw, re.compile(r"\b" + re.escape(kw) + r"\b")) for kw in keywords]
-    for path in sorted(root.rglob("*")):
+    for path in _scan_files(root):
         if len(hits) >= 20:
             break
-        if not path.is_file() or path.suffix not in _SCAN_SUFFIXES:
-            continue
-        if _SKIP_DIRS.intersection(path.parts):
-            continue
         try:
-            lines = path.read_text(encoding="utf-8", errors="ignore").splitlines()
+            handle = path.open(encoding="utf-8", errors="ignore")
         except OSError:
             continue
-        for lineno, line in enumerate(lines, start=1):
-            for kw, pattern in patterns:
-                if pattern.search(line):
-                    hits.append(
-                        {
-                            "file": str(path.relative_to(root)),
-                            "line": lineno,
-                            "symbol": kw,
-                            "text": line.strip()[:160],
-                        }
-                    )
-                    if len(hits) >= 20:
-                        break
-            if len(hits) >= 20:
-                break
+        with handle:
+            lines = enumerate(handle, start=1)
+            for lineno, raw_line in lines:
+                line = raw_line.rstrip("\r\n")
+                for kw, pattern in patterns:
+                    # Word-boundary hit implies the literal keyword
+                    # is present; the substring gate skips most
+                    # regex searches on most lines.
+                    if kw in line and pattern.search(line):
+                        hits.append(
+                            {
+                                "file": str(path.relative_to(root)),
+                                "line": lineno,
+                                "symbol": kw,
+                                "text": line.strip()[:160],
+                            }
+                        )
+                        if len(hits) >= 20:
+                            break
+                if len(hits) >= 20:
+                    break
     return hits
 
 
@@ -568,29 +594,29 @@ def harvest_debt(workspace_root: str | Path) -> dict:
     found: list[dict] = []
     if not root.is_dir():
         return {"items": [], "count": 0, "rot_count": 0}
-    for path in sorted(root.rglob("*")):
-        if not path.is_file() or path.suffix not in _SCAN_SUFFIXES:
-            continue
-        if _SKIP_DIRS.intersection(path.parts):
-            continue
+    for path in _scan_files(root):
         try:
-            lines = path.read_text(encoding="utf-8", errors="ignore").splitlines()
+            handle = path.open(encoding="utf-8", errors="ignore")
         except OSError:
             continue
-        for lineno, line in enumerate(lines, start=1):
-            match = _SHORTCUT_RE.search(line)
-            if not match:
-                continue
-            trigger = match.group("trigger").strip()
-            item = {
-                "file": str(path.relative_to(root)),
-                "line": lineno,
-                "ceiling": match.group("ceiling").strip(),
-                "trigger": trigger,
-                "rot": (not trigger) or trigger.lower() == "no-trigger",
-            }
-            item["resolve_task"] = debt_resolve_task(item)
-            found.append(item)
+        with handle:
+            for lineno, raw_line in enumerate(handle, start=1):
+                line = raw_line.rstrip("\r\n")
+                if "shortcut:" not in line:
+                    continue
+                match = _SHORTCUT_RE.search(line)
+                if not match:
+                    continue
+                trigger = match.group("trigger").strip()
+                item = {
+                    "file": str(path.relative_to(root)),
+                    "line": lineno,
+                    "ceiling": match.group("ceiling").strip(),
+                    "trigger": trigger,
+                    "rot": (not trigger) or trigger.lower() == "no-trigger",
+                }
+                item["resolve_task"] = debt_resolve_task(item)
+                found.append(item)
     ranked = rank_debt(found)
     return {
         "items": ranked,
