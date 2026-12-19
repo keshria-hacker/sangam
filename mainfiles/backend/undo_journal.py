@@ -152,7 +152,7 @@ class UndoError(Exception):
     """Plain-words undo refusal (the API/tool shows it as-is)."""
 
 
-def scrub_payload(value: Any, _key: str = "") -> Any:
+def scrub_payload(value: Any, _key: str = "", _depth: int = 0) -> Any:
     """Drop secret values from an inverse payload, recursively.
 
     Any mapping key naming a secret loses its value entirely (the
@@ -161,6 +161,12 @@ def scrub_payload(value: Any, _key: str = "") -> Any:
     are themselves credential-shaped (``sk-...``, ``Bearer ...``)
     are redacted wherever they sit outside user-content fields.
     """
+    # FIX35-BACKEND: a cyclic or very deep payload crashed the
+    # journal with RecursionError (the approval preview already
+    # depth-caps). Past the cap the value is withheld whole,
+    # like a secret — a restore sees the marker, never a crash.
+    if _depth > 64:
+        return "[redacted — never journaled]"
     if isinstance(value, dict):
         out: dict[str, Any] = {}
         for key, item in value.items():
@@ -205,12 +211,12 @@ def scrub_payload(value: Any, _key: str = "") -> Any:
                 # non-credential word.
                 out[name] = "[redacted — never journaled]"
             else:
-                out[name] = scrub_payload(item, name)
+                out[name] = scrub_payload(item, name, _depth + 1)
         return out
     if isinstance(value, (list, tuple, set, frozenset)):
         # FIX9-JARVIS: a set fell through to json default=str at
         # journal time, repr and all secrets included.
-        return [scrub_payload(item, _key) for item in value]
+        return [scrub_payload(item, _key, _depth + 1) for item in value]
     if isinstance(value, (bytes, bytearray)):
         return f"[{len(value)} bytes]"  # FIX9-JARVIS: repr leaked
     if isinstance(value, str) and _key not in _CONTENT_KEYS:

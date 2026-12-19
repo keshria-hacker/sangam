@@ -43,6 +43,7 @@ import json
 import logging
 import math
 import os
+import re
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -271,6 +272,14 @@ def default_run_after(telling_prefs: dict, now: datetime) -> datetime:
     start_raw = telling_prefs.get("quiet_start") or "23:00"
     if telling_prefs.get("quiet_start") == telling_prefs.get("quiet_end"):
         start_raw = "23:00"  # legacy equal times = no quiet hours
+    # FIX35-BACKEND: a corrupt quiet_start crashed here with
+    # ValueError/AttributeError (telling.quiet_window twin);
+    # fall back to the 23:00 default like quiet-off.
+    if not (isinstance(start_raw, str)
+            and re.fullmatch(r"([01]\d|2[0-3]):([0-5]\d)",
+                             start_raw.strip())):
+        start_raw = "23:00"
+    start_raw = start_raw.strip()
     hour, minute = (int(part) for part in start_raw.split(":"))
     local = now.replace(tzinfo=UTC).astimezone(zone)
     start_local = local.replace(hour=hour, minute=minute, second=0,

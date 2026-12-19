@@ -5558,6 +5558,25 @@ _SECRET_KEY_RE = re.compile(
     r"(?:firebase|supabase|restricted|wep|vpn|wireguard|"
     r"openvpn|cert|tls|ssl|decryption|vault|kms|data|saml|cd|"
     r"steam)[_-]?key|"
+    # FIX35-BACKEND: reset_code/cvv2/card_expiry/bank_account/
+    # ifsc/bic/routing codes, wifi/account/service/consumer/
+    # client/app/vendor *_key, jdbc/mariadb URLs, conn_str and
+    # identity labels the tray/text scrubbers know rode through
+    # the bundle/history key check. sort_key/status_code and
+    # account_id stay readable.
+    r"reset[_-]?code|(?<![A-Za-z])(?:cvv2|cvc2)(?![A-Za-z])|"
+    r"card[_-]?expiry|bank[_-]?account|"
+    r"(?:ifsc|bic|routing)[_-]?code|"
+    r"(?:wifi|account|service|consumer|client|app|application|"
+    r"developer|partner|vendor|terminal|pos|storage|twilio|"
+    r"mailgun|razorpay|backup|recovery)[_-]?key|"
+    r"(?:jdbc|mariadb|postgresql)[_-]?(?:url|uri)|"
+    r"conn[_-]?str|gcp[_-]?service[_-]?account|"
+    r"voter[_-]?id|driving[_-]?licen[cs]e|"
+    r"licen[cs]e[_-]?number|ration[_-]?card|tax[_-]?id|"
+    r"(?<![A-Za-z])gstin(?![A-Za-z])|pan[_-]?card|"
+    r"aadha+r[_-]?number|uid[_-]?number|"
+    r"date[_-]?of[_-]?birth|(?<![A-Za-z])dob(?![A-Za-z])|"
     r"(?<![A-Za-z])(?:pin|otp)(?![A-Za-z]))",
     re.IGNORECASE)
 # P24-AUTO-AGENT: a numeric value under a secret name is still a
@@ -5694,7 +5713,13 @@ def _scrub_secret_text(text: str) -> tuple[str, bool]:
     return text, scrubbed_any
 
 
-def _scrub_secrets(value: Any, path: str, scrubbed: list[str]) -> Any:
+def _scrub_secrets(value: Any, path: str, scrubbed: list[str],
+                   _depth: int = 0) -> Any:
+    # FIX35-BACKEND: cyclic/deep bundle values crashed export
+    # with RecursionError (history twin above).
+    if _depth > 64:
+        scrubbed.append(path)
+        return ""
     if isinstance(value, dict):
         out = {}
         for key, item in value.items():
@@ -5724,13 +5749,15 @@ def _scrub_secrets(value: Any, path: str, scrubbed: list[str]) -> Any:
                 out[clean_key] = {} if isinstance(item, dict) else []
                 scrubbed.append(child)
             else:
-                out[clean_key] = _scrub_secrets(item, child, scrubbed)
+                out[clean_key] = _scrub_secrets(item, child, scrubbed,
+                                                _depth + 1)
         return out
     if isinstance(value, (list, tuple, set, frozenset)):
         # P26-AUTO-AGENT: tuple/set values fell through unscrubbed
         # (history learned this in P24; the bundle had not). They
         # become lists, which is also what JSON would make of them.
-        return [_scrub_secrets(item, f"{path}[{i}]", scrubbed)
+        return [_scrub_secrets(item, f"{path}[{i}]", scrubbed,
+                               _depth + 1)
                 for i, item in enumerate(value)]
     if isinstance(value, (bytes, bytearray)):
         # Raw bytes are never readable bundle material.
@@ -5745,7 +5772,7 @@ def _scrub_secrets(value: Any, path: str, scrubbed: list[str]) -> Any:
     return value
 
 
-def _redact_for_history(value: Any) -> Any:
+def _redact_for_history(value: Any, _depth: int = 0) -> Any:
     """Copy of a value safe to persist in run history (P11-AUTO-AGENT).
 
     Secret-named keys (any depth) become "[redacted]"; secret-bearing
@@ -5753,6 +5780,11 @@ def _redact_for_history(value: Any) -> Any:
     Ordinary values pass through unchanged so history stays useful.
     Execution never sees this copy.
     """
+    # FIX35-BACKEND: a cyclic or very deep run value crashed
+    # history/export with RecursionError (the approval preview
+    # already depth-caps). Past the cap, withhold whole.
+    if _depth > 64:
+        return "[redacted]"
     if isinstance(value, dict):
         out = {}
         for key, item in value.items():
@@ -5769,10 +5801,10 @@ def _redact_for_history(value: Any) -> Any:
                     or (isinstance(item, (dict, list, tuple, set, frozenset)) and item)):
                 out[clean_key] = "[redacted]"
             else:
-                out[clean_key] = _redact_for_history(item)
+                out[clean_key] = _redact_for_history(item, _depth + 1)
         return out
     if isinstance(value, (list, tuple, set, frozenset)):
-        return [_redact_for_history(item) for item in value]
+        return [_redact_for_history(item, _depth + 1) for item in value]
     if isinstance(value, (bytes, bytearray)):
         return f"[{len(value)} bytes]"
     if isinstance(value, str) and value.strip():
