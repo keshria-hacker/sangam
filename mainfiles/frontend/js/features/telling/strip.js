@@ -27,6 +27,11 @@ let refreshInFlight = false;
 let tellingEtag = null; // P48-UI41: conditional 60 s poll (P40 pattern)
 
 const spokenThisSession = new Set();
+// FIX46-D: bounded — one id per telling spoken this session,
+// kept for the page life. The server marks spoken tellings, so
+// only the recent ids can ever be re-offered; past the cap the
+// oldest simply rely on that server mark again.
+const SPOKEN_CAP = 512;
 async function speakOnce(speak) {
   if (!speak?.text || !speak.event_ids?.length) return;
   // FIX2-CHAT: if marking spoken failed after speaking, the next
@@ -35,6 +40,9 @@ async function speakOnce(speak) {
   const fresh = speak.event_ids.filter((id) => !spokenThisSession.has(id));
   if (!fresh.length) return;
   fresh.forEach((id) => spokenThisSession.add(id));
+  while (spokenThisSession.size > SPOKEN_CAP) {
+    spokenThisSession.delete(spokenThisSession.values().next().value);
+  }
   try {
     const { speak: speakText } = await import('../voice/controller.js');
     await speakText(speak.text);

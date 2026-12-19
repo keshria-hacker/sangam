@@ -65,10 +65,6 @@ function setCatalogState(state) {
   window.dispatchEvent(new Event('sangam:model-catalog-state'));
 }
 
-/** REF-3: current model-catalog load state ('loading' | 'ready' | 'partial' | 'stale' | 'error'). */
-export function getModelCatalogState() {
-  return catalogState;
-}
 
 /** P4-G1 (G-17): provider reachability probe state
  * ('loading' | 'ready' | 'unreachable' | 'error'). The composer's

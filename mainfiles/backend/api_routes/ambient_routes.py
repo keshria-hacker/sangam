@@ -22,6 +22,7 @@ import uuid
 from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 
+from backend.agent_approval_models import pending_approvals_etag
 from backend.agent_runtime.approval import CHANNEL
 from backend.agent_templates import (
     get_repo_template,
@@ -45,7 +46,11 @@ from backend.ambient_ops import (
 from backend.api_routes.common import router
 from backend.auth import get_current_user
 from backend.automations import parse_schedule
-from backend.conditional_json import conditional_json
+from backend.conditional_json import (
+    conditional_json,
+    light_fingerprint_etag,
+    not_modified,
+)
 from backend.database import get_db
 from backend.hooks import AgentApproval, transition_approval_row
 from backend.jsonutil import dumps_bounded_value
@@ -164,18 +169,33 @@ async def approval_strip(db: AsyncSession = Depends(get_db),
     The frontend subscribes to the live event stream (P3-76) and
     refreshes on push; the 5s poll remains as fallback.
     """
+    # P40-PERF: 15 s fallback poll + live-event refreshes revalidate
+    # by ETag; unchanged pending set answers 304, no body.
+    # FIX46-D: fingerprint light columns + the in-memory tray
+    # first — building the payload to earn the 304 ran SQL
+    # json_extract over every pending args_json per tick.
+    tray = CHANNEL.pending(owner_id=user.id, filter_owner=True)
+    etag = None
+    if request is not None:
+        etag = light_fingerprint_etag([
+            await pending_approvals_etag(db, user.id),
+            *[value for item in tray
+              for value in item.to_dict().values()],
+        ])
+        unchanged = not_modified(request, etag)
+        if unchanged is not None:
+            return unchanged
     rows = await _owned_pending(db, user.id)
     items = [_approval_out(r, r.run_title or "") for r in rows]
-    for tray_item in CHANNEL.pending(owner_id=user.id, filter_owner=True):
+    for tray_item in tray:
         entry = tray_item.to_dict()
         entry.update({"source": "tray", "run_title": "", "summary": {},
                       "questions": None,
                       "can_always": tray_item.tool in PERMISSION_MATRIX,
                       "voice_sensitive": _voice_sensitive(tray_item.tool)})
         items.append(entry)
-    # P40-PERF: 15 s fallback poll + live-event refreshes revalidate
-    # by ETag; unchanged pending set answers 304, no body.
-    return conditional_json(request, {"pending": items, "count": len(items)})
+    return conditional_json(
+        request, {"pending": items, "count": len(items)}, etag=etag)
 
 
 async def _owned_approval(db: AsyncSession, approval_id: str,

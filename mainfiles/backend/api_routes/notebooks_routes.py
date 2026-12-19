@@ -55,7 +55,7 @@ from typing import Literal
 from fastapi import Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import delete as sa_delete, desc, func, or_, select, update
+from sqlalchemy import case, delete as sa_delete, desc, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
@@ -576,19 +576,41 @@ async def _context_entries(
         used = budget
         return fitted, notice
 
+    # FIX46-D: light columns — every source entity hauled its
+    # summary_text + ingest_error whole (200 sources x 20 KB
+    # summaries in the bench: ~5.3 MB peak), including excluded
+    # and unwanted rows the loop then skipped. Excluded/wanted
+    # filtering is in SQL now; a summary row carries only its
+    # total length, and its head is fetched on demand below
+    # only while budget remains to keep any of it (the notes
+    # precedent), so _fit_known answers identically;
+    # ingest_error rides only for a failed ingest, the one
+    # branch that shows it.
+    sources_query = select(
+        NotebookSource.id, NotebookSource.user_id,
+        NotebookSource.kind, NotebookSource.ref,
+        NotebookSource.context_mode, NotebookSource.file_id,
+        NotebookSource.ingest_status,
+        case((NotebookSource.ingest_status == "failed",
+              NotebookSource.ingest_error), else_="")
+        .label("ingest_error"),
+        case((NotebookSource.context_mode == "summary",
+              func.length(func.coalesce(
+                  NotebookSource.summary_text, ""))), else_=0)
+        .label("summary_len"),
+    ).where(
+        NotebookSource.user_id == user_id,
+        NotebookSource.notebook_id == notebook.id,
+        or_(NotebookSource.context_mode.is_(None),
+            NotebookSource.context_mode != "excluded"))
+    if source_ids is not None:
+        sources_query = sources_query.where(
+            NotebookSource.id.in_(source_ids))
     sources = (await db.execute(
-        select(NotebookSource).where(
-            NotebookSource.user_id == user_id,
-            NotebookSource.notebook_id == notebook.id)
-        .order_by(NotebookSource.created_at, NotebookSource.id)
-    )).scalars().all()
+        sources_query.order_by(
+            NotebookSource.created_at, NotebookSource.id))).all()
     entries: list[dict] = []
-    wanted = set(source_ids) if source_ids is not None else None
     for source in sources:
-        if wanted is not None and source.id not in wanted:
-            continue
-        if source.context_mode == "excluded":
-            continue
         # FIX28-B: fetch only what the entry can use. A summary
         # source with stored summary_text never needs its full text
         # (the old path hauled it — and ran RAG chunk retrieval for
@@ -597,7 +619,7 @@ async def _context_entries(
         # remaining budget's worth of chars (+4 so a fitting text is
         # provably whole). Availability notes are unchanged.
         full_total = 0
-        if source.context_mode == "summary" and source.summary_text:
+        if source.context_mode == "summary" and source.summary_len:
             full_text, unavailable = None, None
         elif source.context_mode == "summary":
             full_text, unavailable = await _full_source_text(
@@ -614,8 +636,14 @@ async def _context_entries(
                 # whole text did. len < cap means it is whole.
                 full_total = len(full_text)
         if source.context_mode == "summary":
-            if source.summary_text:
-                fitted, note = _fit(source.summary_text, "summary")
+            if source.summary_len:
+                head = ""
+                if budget > used:
+                    head = await db.scalar(select(func.substr(
+                        NotebookSource.summary_text, 1,
+                        (budget - used) * 4 + 4)).where(
+                        NotebookSource.id == source.id)) or ""
+                fitted, note = _fit_known(head, source.summary_len)
                 entry = {"source_id": source.id, "kind": source.kind,
                          "ref": source.ref, "mode": "summary",
                          "origin": "direct"}
