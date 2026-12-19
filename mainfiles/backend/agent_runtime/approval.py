@@ -237,7 +237,25 @@ _SECRET_KEY_JOINED = ("apikey", "privatekey", "accesstoken",
                       "gstnumber", "nationalid", "paypalkey",
                       "mailchimpkey", "geminikey", "grokkey",
                       "deepseekkey", "provisioningkey",
-                      "enrollmentkey", "certificatekey", "keyfile")
+                      "enrollmentkey", "certificatekey", "keyfile",
+                      # FIX37-BACKEND: authenticator/grant codes,
+                      # hint/recovery answers, bank-account-number/
+                      # acct/passport-no/voter-card, telegram/signal
+                      # codes, conn_string/db_url and wrapping/
+                      # emergency/registration/vendor *_key compounds
+                      # whose text forms FIX37 scrubs — the tray key
+                      # list (and undo journal sharing it) had not
+                      # learned them. 2fa/two-factor codes too
+                      # (digit-led segment broke the code compounds).
+                      "authenticatorcode", "authorizationcode",
+                      "grantcode", "hintanswer", "recoveryanswer",
+                      "acctnumber", "passportno", "votercard",
+                      "telegramcode", "signalcode", "connstring",
+                      "dburl", "dburi", "wrappingkey",
+                      "emergencykey", "registrationkey",
+                      "cloudflarekey", "herokukey", "renderkey",
+                      "keymaterial", "paperkey", "2facode",
+                      "twofactorcode")
 # Secrets also hide inside plain strings: a command line
 # (--token=… / --password …), a URL query (?api_key=…), a header
 # line (Authorization: …, Cookie: …), URL userinfo.
@@ -381,7 +399,11 @@ def _redact_preview(value, key: str = "", depth: int = 0,
     if isinstance(value, dict):
         # P23-AUTO-AGENT: dict keys are preview text too — a secret
         # used as a key leaked verbatim.
-        return {_scrub_preview_text(str(k))[:200]:
+        # FIX37-BACKEND: a megabyte string/key was scrubbed
+        # whole (100+ patterns, seconds) for a preview capped
+        # at 500/200 chars; scrub a bounded head that still
+        # covers everything the preview can show.
+        return {_scrub_preview_text(str(k)[:1000])[:200]:
                 _redact_preview(v, str(k), depth + 1, _budget)
                 for k, v in list(value.items())[:50]}
     if isinstance(value, (list, tuple, set, frozenset)):
@@ -394,7 +416,7 @@ def _redact_preview(value, key: str = "", depth: int = 0,
         # material; name the size instead of leaking the content.
         return f"[{len(value)} bytes]"
     if isinstance(value, str):
-        return _scrub_preview_text(value)[:500]
+        return _scrub_preview_text(value[:2000])[:500]
     return value
 
 

@@ -186,6 +186,7 @@ async def iter_json_sse(response: httpx.Response) -> AsyncIterator[dict]:
     """
     data: list[str] = []
     size = 0
+    event_name = ""
 
     def take() -> dict | None:
         message = "\n".join(data)
@@ -196,9 +197,14 @@ async def iter_json_sse(response: httpx.Response) -> AsyncIterator[dict]:
         # and a bare ping/keepalive/heartbeat frame (some
         # providers/proxies) raised malformed-JSON and killed a
         # good reply; they are stream plumbing, not frames.
+        # FIX37-BACKEND: a bare "DONE" terminator (no brackets,
+        # some providers) and a "[done] <trailing words>" frame
+        # raised malformed-JSON and killed a good reply, like
+        # the bracketed/lower-case forms before them.
         if message.strip().lower() in (
-                "[done]", "ping", "keepalive", "heartbeat") \
-                or not message.strip():
+                "[done]", "done", "ping", "keepalive",
+                "heartbeat") or not message.strip() \
+                or message.strip().lower().startswith("[done] "):
             return None
         try:
             frame = json.loads(message)
@@ -234,7 +240,9 @@ async def iter_json_sse(response: httpx.Response) -> AsyncIterator[dict]:
             # malformed-JSON error at the end of a good reply.
             # The terminator ends the stream; a pending frame
             # before it is still delivered first.
-            if payload.strip().lower() == "[done]":
+            if payload.strip().lower() in ("[done]", "done") \
+                    or payload.strip().lower().startswith(
+                        "[done] "):
                 if data:
                     frame = take()
                     if frame is not None:
@@ -246,14 +254,27 @@ async def iter_json_sse(response: httpx.Response) -> AsyncIterator[dict]:
             if payload.strip().lower() in (
                     "ping", "keepalive", "heartbeat"):
                 continue
+            # FIX37-BACKEND: an "event: ping" frame carrying an
+            # empty-object payload yielded {} as a reply frame
+            # (the bare ping payload was already plumbing); the
+            # event name says what the frame is.
+            if event_name in ("ping", "keepalive", "heartbeat") \
+                    and payload.strip() in ("", "{}"):
+                continue
             size += len(payload.encode("utf-8", "replace")) + 1
             if size > SSE_FRAME_MAX_BYTES:
                 raise RuntimeError(
                     "The provider stream frame exceeded the size limit")
             data.append(payload)
-        elif not stripped and data:
+        elif field[:6].lower() == "event:":
+            event_name = field[6:].strip().lower()
+        elif not stripped:
+            event_name = ""
+            if not data:
+                continue
             size = 0
-            if "\n".join(data).strip().lower() == "[done]":
+            if "\n".join(data).strip().lower() in (
+                    "[done]", "done"):
                 return
             frame = take()
             if frame is not None:

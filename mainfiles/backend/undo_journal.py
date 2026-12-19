@@ -125,6 +125,19 @@ _SECRET_KEY_RE = re.compile(
     # learned them too; named here so the journal stands alone).
     r"gift[_-]?card|gst[_-]?number|national[_-]?id|"
     r"(?:mongo|ldap)[_-]?(?:url|uri)|"
+    # FIX37-BACKEND: authenticator/grant/device/user codes,
+    # hint/recovery answers, acct/passport-no/voter-card,
+    # telegram/signal codes, conn_string/db_url and wrapping/
+    # emergency/registration/vendor *_key rode through
+    # journaling (the tray list learned them too; named here
+    # so the journal stands alone).
+    r"authenticator[_-]?code|authorization[_-]?code|"
+    r"grant[_-]?code|device[_-]?code|user[_-]?code|"
+    r"hint[_-]?answer|recovery[_-]?answer|acct[_-]?number|"
+    r"passport[_-]?no|voter[_-]?card|telegram[_-]?code|"
+    r"signal[_-]?code|conn[_-]?string|db[_-]?(?:url|uri)|"
+    r"(?:wrapping|emergency|registration|cloudflare|heroku|"
+    r"render)[_-]?key|key[_-]?material|paper[_-]?key|"
     r"social[_-]?security[_-]?number)", re.IGNORECASE)
 # FIX3-CHAT: a bare "key"/"auth" field is secret only when its value
 # is credential-shaped — setting_restore payloads legitimately carry
@@ -157,7 +170,8 @@ class UndoError(Exception):
     """Plain-words undo refusal (the API/tool shows it as-is)."""
 
 
-def scrub_payload(value: Any, _key: str = "", _depth: int = 0) -> Any:
+def scrub_payload(value: Any, _key: str = "", _depth: int = 0,
+                  _memo: dict | None = None) -> Any:
     """Drop secret values from an inverse payload, recursively.
 
     Any mapping key naming a secret loses its value entirely (the
@@ -172,6 +186,19 @@ def scrub_payload(value: Any, _key: str = "", _depth: int = 0) -> Any:
     # like a secret — a restore sees the marker, never a crash.
     if _depth > 64:
         return "[redacted — never journaled]"
+    # FIX37-BACKEND: a shared sub-structure referenced 20x per
+    # level was re-scrubbed exponentially (the approval
+    # preview budget twin; journaling hung for a minute+ on a
+    # small in-memory DAG). Memoise completed containers by
+    # identity+key+depth — a cyclic container only completes
+    # past the depth cap, at a depth no shallower visit reuses.
+    if _memo is None:
+        _memo = {}
+    _memo_key = None
+    if isinstance(value, (dict, list, tuple, set, frozenset)):
+        _memo_key = (id(value), _key, _depth)
+        if _memo_key in _memo:
+            return _memo[_memo_key]
     if isinstance(value, dict):
         out: dict[str, Any] = {}
         for key, item in value.items():
@@ -216,12 +243,18 @@ def scrub_payload(value: Any, _key: str = "", _depth: int = 0) -> Any:
                 # non-credential word.
                 out[name] = "[redacted — never journaled]"
             else:
-                out[name] = scrub_payload(item, name, _depth + 1)
+                out[name] = scrub_payload(item, name, _depth + 1, _memo)
+        if _memo_key is not None:
+            _memo[_memo_key] = out
         return out
     if isinstance(value, (list, tuple, set, frozenset)):
         # FIX9-JARVIS: a set fell through to json default=str at
         # journal time, repr and all secrets included.
-        return [scrub_payload(item, _key, _depth + 1) for item in value]
+        out_list = [scrub_payload(item, _key, _depth + 1, _memo)
+                    for item in value]
+        if _memo_key is not None:
+            _memo[_memo_key] = out_list
+        return out_list
     if isinstance(value, (bytes, bytearray)):
         return f"[{len(value)} bytes]"  # FIX9-JARVIS: repr leaked
     if isinstance(value, str) and _key not in _CONTENT_KEYS:

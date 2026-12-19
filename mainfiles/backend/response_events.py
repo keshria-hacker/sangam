@@ -781,7 +781,7 @@ _SECRET_PATTERNS = [
     re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:backup|recovery)[_-]?codes[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{3,}([\"']?)"),
     re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:[a-z][a-z0-9]{0,20}[_-])?(?:mongo|ldap)[_-]?(?:url|uri)[\"']?\s*[:=]\s*[\"']?)[^\s'\"]{4,}([\"']?)"),
     re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?mnemonic[_-]?phrase[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{4,}([\"']?)"),
-    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:ssn[_-]?number|social[_-]?security(?:[_-]?number)?|aadha+r[_-]?card|iban[_-]?number|card[_-]?cvv|national[_-]?id|gst[_-]?number|bank[_-]?ifsc|ifsc|security[_-]?answer|(?:mother[_-]?)?maiden[_-]?name)[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{3,}([\"']?)"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:ssn[_-]?number|social[_-]?security(?:[_-]?number)?|aadha+r[_-]?card|iban[_-]?number|card[_-]?cvv|national[_-]?id|gst[_-]?number|bank[_-]?ifsc|ifsc|security[_-]?answer|(?:mother[_-]?)?maiden[_-]?name)[\"']?\s*[:=]\s*[\"']?)(?!(?:required|stored|unknown|invalid)\b)[^\s,'\"\\]{3,}([\"']?)"),
     re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:credentials?[_-]?file|aws[_-]?credentials|keystore|gift[_-]?card|serial[_-]?key|pass[_-]?code|certificate[_-]?key|key[_-]?file|security[_-]?question|salt[_-]?value)[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{3,}([\"']?)"),
     re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b"),
     # FIX36-D: shapes that still rode through both lists — AI
@@ -797,6 +797,33 @@ _SECRET_PATTERNS = [
     # survives. Mirrored in the other scrub list.
     re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:[a-z][a-z0-9]{0,20}[_-])?(?:gemini|groq|mistral|cohere|deepseek|perplexity|xai|openrouter|huggingface|replicate|elevenlabs|bitlocker|filevault|luks|volume|tacacs|hotspot)[_-]?key[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{4,}([\"']?)"),
     re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:puk|wifi|wi-fi|hotspot)[_-]?code[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{3,}([\"']?)"),
+    # FIX37-BACKEND: parity gaps in the FIX36 class —
+    # mnemonic_words and *_seed/seed_backup (mnemonic_phrase/
+    # seed_phrase were known), otp_value/authenticator_code and
+    # puk2/pin2 (otp_code/puk_code were known), safe_combination/
+    # combination_code, oauth/authorization/grant/device/user
+    # codes and sms/whatsapp/telegram/signal codes (login_code
+    # was known), api_credentials, secret_question/hint_answer/
+    # recovery_answer (security_answer was known),
+    # bank_account_number/acct_number/passport_no/voter_card/
+    # birth_date (bank_account/passport_number were known),
+    # conn_string/db_url (connection_string/database_url were
+    # known) and wrapping/emergency/registration/cloudflare/
+    # heroku/render *_key plus key_material/paper_key. Ordinary
+    # sort_key/cache_key/status_code/account_id/public_key/
+    # promo_code stay readable; maiden_name=required
+    # survives again (the FIX36 identity pattern dropped the
+    # required/stored guard the earlier pattern had).
+    # Mirrored in the other scrub list.
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:mnemonic[_-]?words|(?:signing|encryption|ledger|trezor|bip39|wallet|master|private|recovery|backup)[_-]?seed|seed[_-]?backup)[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{3,}([\"']?)"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:otp[_-]?value|authenticator[_-]?code|puk2|pin2)[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{3,}([\"']?)"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:safe[_-]?combination|combination[_-]?code)[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{3,}([\"']?)"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:oauth|authorization|grant|device|user|sms|whatsapp|telegram|signal)[_-]?code[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{3,}([\"']?)"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:api[_-]?credentials|secret[_-]?question|hint[_-]?answer|recovery[_-]?answer)[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{3,}([\"']?)"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:bank[_-]?account[_-]?number|acct[_-]?number|passport[_-]?no|voter[_-]?card|birth[_-]?date)[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{3,}([\"']?)"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:conn[_-]?string|db[_-]?(?:url|uri))[\"']?\s*[:=]\s*[\"']?)[^\s'\"]{4,}([\"']?)"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:[a-z][a-z0-9]{0,20}[_-])?(?:wrapping|emergency|registration|cloudflare|heroku|render)[_-]?key[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{4,}([\"']?)"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:key[_-]?material|paper[_-]?key)[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{3,}([\"']?)"),
 ]
 
 
