@@ -66,7 +66,8 @@ def test_model_chips_filtered_for_relevance_and_plain_words():
 def test_tiny_ollama_reply_cap_allows_complete_code():
     src = (ROOT / "mainfiles/backend/providers/ollama.py").read_text(
         encoding="utf-8")
-    assert 'options["num_predict"] = 2048' in src
+    # Seam union with FIX41-B: code-aware budget constant = 2048.
+    assert 'TINY_CODE_REPLY_TOKENS = 2048' in src
     assert 'options["num_predict"] = 512' not in src
 
 
@@ -79,10 +80,11 @@ def test_analyze_and_code_guidance_wired():
         assert marker in src
 
 
-def test_truncated_reply_gets_only_continue_chip():
+def test_truncated_reply_gets_no_duplicate_chip():
     src = (ROOT / "mainfiles/backend/api_routes"
            / "chat_depth_routes.py").read_text(encoding="utf-8")
-    assert '"suggestions": ["Continue this reply"]' in src
+    # Seam union with FIX41-A: notice carries Continue button; no duplicate chip.
+    assert '"suggestions": [], "source": "truncated"' in src
     assert "clean_followups(" in src
 
 

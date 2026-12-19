@@ -74,7 +74,10 @@ def test_chips_relevant_plain_or_hidden():
 
     # Generic filler is gone: a plain reply earns no chips.
     assert heuristic_followups("hi", "Hello! How can I help?") == []
-    assert heuristic_followups("show code", "```python\nprint(1)\n```") == []
+    # Seam union with FIX41-F: code replies get plain run/explain steps.
+    assert heuristic_followups("show code", "```python\nprint(1)\n```") == [
+        "Explain this code simply", "How do I run this code?",
+        "Give a small example to test it"]
     chips = heuristic_followups(
         "budgets", "## Costs\nBudgets cap spend. Want an example?")
     assert chips and len(chips) <= 3
@@ -95,7 +98,7 @@ def test_chips_relevant_plain_or_hidden():
 def test_length_limit_notice_plain_continue_obvious():
     assert "msg-truncated-notice" in VIEW
     assert "Stopped at the length limit." in VIEW
-    assert "This reply may be incomplete." in VIEW
+    assert "This reply is incomplete" in VIEW
     assert 'class="continue-reply-btn"' in VIEW
     assert ".msg-truncated-notice .continue-reply-btn" in BLOCK
     assert "background:var(--accent)" in BLOCK

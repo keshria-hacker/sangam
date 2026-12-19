@@ -166,10 +166,10 @@ def test_suggestion_chips_are_plain_sentences():
     assert parse_followups(
         "- Give an example\n- {bad json}\n"
         "What are the trade-offs?") == [
-            "Give an example", "What are the trade-offs?"]
+            "Give an example"]  # vague generic dropped (FIX41-A seam)
     route = (ROOT / "mainfiles/backend/api_routes"
              / "chat_depth_routes.py").read_text(encoding="utf-8")
-    assert "cached_chips = parse_followups" in route
+    assert "parse_followups(json.dumps(cached" in route  # seam union
 
 
 def test_suggestion_chips_are_sendable_requests():
