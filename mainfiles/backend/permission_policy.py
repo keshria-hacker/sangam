@@ -48,23 +48,32 @@ _SYSTEM_ROOTS = (r"(?:etc|usr|var|bin|sbin|boot|root|opt|lib|lib64|"
 _RM_TARGET = (
     # FIX9-JARVIS: //, /./, ~user/.* and any */.. final component
     # (rm -rf sub/.. deletes the parent) were only ask-tier.
-    r"(?:/+(?:\./?|\*)?|~[A-Za-z0-9_-]*(?:/(?:\*|\.|\.\*)?)?"
+    # FIX27-SEC: /.. (the root's parent is the root), ///etc
+    # (extra slashes before a system root), and the dotfile
+    # globs .[!.]* / .[^.]* / .??* / ..?* (every dotfile in the
+    # directory) were only ask-tier too.
+    r"(?:/+(?:\.\.?/?|\*)?|~[A-Za-z0-9_-]*(?:/(?:\*|\.|\.\*)?)?"
     r"|[^/\s'\"]+/\.\.(?:/(?:\*|\.))?"
     r"|\$(?:HOME|\{HOME\})(?:/(?:\*|\.)?)?"
     r"|\.\./?|\.(?:/(?:\*|\.)?)?|\.\*(?:/\*)?"
+    r"|\.\[[!^]\.\]\*|\.\?\?\*|\.\.\?\*"
     r"|(?:\.\./)+\.\.(?:/(?:\*|\.)?)?"
     r"|(?:\.\./)+\*|\*"
-    r"|/home(?:/[^/\s'\"]+)?(?:/(?:\*|\.)?)?"
-    r"|/" + _SYSTEM_ROOTS + r"(?:/(?:\*|\.)?)?)")
+    r"|/+home(?:/[^/\s'\"]+)?(?:/(?:\*|\.)?)?"
+    r"|/+" + _SYSTEM_ROOTS + r"(?:/(?:\*|\.)?)?)")
 _RM_FLAG = r"(?:-[a-zA-Z]*[rf][a-zA-Z]*\b|--recursive\b|--force\b)"
 _CHMOD_TARGET = (
-    r"(?:/|~[A-Za-z0-9_-]*/?|\$(?:HOME|\{HOME\})/?"
+    r"(?:/+|~[A-Za-z0-9_-]*/?|\$(?:HOME|\{HOME\})/?"
     r"|\./?|\.\./?"
-    r"|/home(?:/[^/\s'\"]+)?/?"
-    r"|/" + _SYSTEM_ROOTS + r"/?)")
+    r"|/+home(?:/[^/\s'\"]+)?/?"
+    r"|/+" + _SYSTEM_ROOTS + r"/?)")
 _GIT_FORCE = (r"(?:--force(?!-with-lease)\b"
               r"|(?<![-\w])-[a-zA-Z]*f[a-zA-Z]*\b)")
-_GIT_DEFAULT = r"(?<![\w/-])(?:main|master)(?![\w/-])"
+# FIX27-SEC: HEAD:refs/heads/main is the default branch spelled
+# in full — the slash lookbehind that keeps main-feature safe
+# also hid it.
+_GIT_DEFAULT = (r"(?<![\w/-])(?:refs/heads/)?"
+                r"(?:main|master)(?![\w/-])")
 
 DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
     (
@@ -138,8 +147,12 @@ DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         # the classifier and absent here, so the chat executor hook
         # path never blocked it either.
         "destructive-bash/find-delete-root",
+        # FIX27-SEC: find . -delete / find .. -delete wipe the
+        # current/parent directory and were only ask-tier; a
+        # scoped find ./build -delete stays allowed.
         re.compile(r"\bfind\b\s+(?:/+|~[A-Za-z0-9_-]*/?|\$\{?HOME\}?/?"
-                   r"|/(?:etc|usr|var|home|root|opt|boot)\b[^;&|]*?)"
+                   r"|\.\.?/?(?=\s)"
+                   r"|/+(?:etc|usr|var|home|root|opt|boot)\b[^;&|]*?)"
                    r"[^;&|]*\s-delete\b"),
         "Deleting everything under a root/home/system directory is "
         "irreversible. Scope the delete to a workspace path.",

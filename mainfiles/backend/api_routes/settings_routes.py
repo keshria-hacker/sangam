@@ -166,6 +166,23 @@ _PAT_SENSITIVE_SETTINGS = frozenset({
     "webSearchProvider", "browserVoiceInput",
     "agentMaxSteps", "defaultMaxTokens",
     "filesFastSearch", "emailFastSearch",
+    # FIX27-SEC: the backend-owned internal keys ride this same
+    # blob and migrate_settings carries them verbatim, so a PAT
+    # PUT could rewrite telling prefs (silence Jarvis — the
+    # FIX26 session-only route), night caps (raise its own
+    # overnight spend — the /night/settings precedent), and the
+    # declarative inletFilters/messageActions (/ext is
+    # session-only for exactly this), plus the wordlist and
+    # teaching profile. Internal keys are never the client's to
+    # write here; a change is refused and an omission carries
+    # the stored value, like every key above. Model choice is
+    # spend routing (modelAliases precedent) and userVariables/
+    # folderDefaults are substituted into the owner's prompts
+    # (prompt-shaped precedent).
+    "telling", "night", "inletFilters", "messageActions",
+    "userWordlist", "teaching_profile",
+    "defaultModel", "systemModel", "defaultImageModel",
+    "userVariables", "folderDefaults",
 })
 
 

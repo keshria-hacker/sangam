@@ -362,6 +362,20 @@ _SECRET_PATTERNS = [
     re.compile(r"(?i)(\b(?:otp|one[- ]time code) for (?:login|sign[- ]in|verification)\s+is\s*[:=]?\s*)\d{4,8}\b"),
     re.compile(r"(?i)(?<![A-Za-z0-9_])((?:seed|recovery) words\s*(?:is\s+|[:=]\s*))[a-z]+(?: [a-z]+){11,23}"),
     re.compile(r"(?i)(\b(?:mpin|screen[- ]lock pin|unlock code|windows hello pin|phone pin)\s*(?:is\s*)?[:=]?\s*)\d{4,8}\b"),
+    # FIX27-SEC: shapes that still rode through both lists — a
+    # sign-in/signin/entry/ATM code and a UPI pin (the login/
+    # device-code siblings), seed_words/mnemonic words in
+    # underscore or mnemonic spelling (only "seed words" with a
+    # space was known), invite/share link path tokens (the
+    # /shared/ precedent), and a consumer/app/client/server/
+    # service/account key label. Numeric-code values only, so
+    # "sign-in code is required" and "entry code is required"
+    # survive. Mirrored in the other scrub list.
+    re.compile(r"(?i)(\b(?:sign[- ]?in|entry|atm) code\s*(?:is\s*)?[:=]?\s*)\d{4,8}\b"),
+    re.compile(r"(?i)(\bupi pin\s*(?:is\s*)?[:=]?\s*)\d{4,8}\b"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])((?:seed|recovery|mnemonic)[_\- ]words\s*(?:is\s+|[:=]\s*))[a-z]+(?: [a-z]+){11,23}"),
+    re.compile(r"(/(?:invite|share)/)[A-Za-z0-9_\-]{16,}"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])((?:consumer|app|client|server|service|account)[_\-]?key\s*[:=]\s*['\"]?)[^\s,'\";\\]{4,}"),
 ]
 
 

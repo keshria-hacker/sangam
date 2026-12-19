@@ -356,6 +356,20 @@ _PAT_BLOCKED_MUTATION_PATTERNS = (
     re.compile(r"^/calendar/subscriptions/[^/]+/sync$"),
     re.compile(r"^/knowledge/watched-folders/[^/]+/(sync|check)$"),
     re.compile(r"^/security/runs/[^/]+/browser/review$"),
+    # FIX27-SEC: still-open doors of the same kinds. An
+    # admin-lite PAT could park a fake multi-choice question on
+    # the owner's run (the approval-defer precedent — creating
+    # the human gate is as much the owner's surface as deciding
+    # it), fire due calendar reminders early (notification/push
+    # fan-out — a send), and activate/roll back a trained model
+    # version (serving-state authority; the PATCH twin that sets
+    # status/serving_model_id is guarded in its handler). The
+    # instant-command "undo" door is guarded in its handler,
+    # where the command is known. Reads and ordinary admin-lite
+    # writes unchanged.
+    re.compile(r"^/approvals/questions$"),
+    re.compile(r"^/calendar/reminders/run$"),
+    re.compile(r"^/eval-depth/trained-models/[^/]+/activate$"),
 )
 
 # Extra writes the "chat" scope allows on top of read.

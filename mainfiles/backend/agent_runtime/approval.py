@@ -84,6 +84,14 @@ _SECRET_KEY_SEGMENTS = frozenset({
     # Identifiers that are not secrets (client_id, public_key,
     # key_id) stay readable for judgement.
     "iban", "ssn",
+    # FIX27-SEC: passcode/mpin and the code/link/seed/identity
+    # key names below rode through the tray preview, the hook
+    # redactor and the undo journal (all share this list) —
+    # login_code, invite_link and seed_words are credentials,
+    # credit_card/passport/aadhaar are identity material.
+    # Ordinary names (author, monkey, keyboard, client_id)
+    # stay readable: segment/joined matching only.
+    "passcode", "mpin", "aadhaar", "passport", "gstin",
 })
 _SECRET_KEY_JOINED = ("apikey", "privatekey", "accesstoken",
                       "refreshtoken", "clientsecret", "signingkey",
@@ -101,7 +109,15 @@ _SECRET_KEY_JOINED = ("apikey", "privatekey", "accesstoken",
                       "resetlink", "mongodburi", "connectionuri",
                       "serviceaccountkey", "accesskeyid",
                       "accountnumber", "routingnumber",
-                      "socialsecuritynumber")
+                      "socialsecuritynumber",
+                      # FIX27-SEC code/link/seed/identity compounds.
+                      "logincode", "confirmationcode",
+                      "pairingcode", "accesscode", "entrycode",
+                      "invitelink", "sharelink", "seedwords",
+                      "recoverywords", "walletseed",
+                      "creditcard", "debitcard", "bankaccount",
+                      "passportnumber", "pannumber",
+                      "securityanswer", "socialsecurity")
 # Secrets also hide inside plain strings: a command line
 # (--token=… / --password …), a URL query (?api_key=…), a header
 # line (Authorization: …, Cookie: …), URL userinfo.

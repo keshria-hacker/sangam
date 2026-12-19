@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -292,8 +292,23 @@ async def _owned_model(db: AsyncSession, model_id: str,
 
 @router.patch("/eval-depth/trained-models/{model_id}")
 async def patch_trained_model(model_id: str, payload: TrainedModelPatchIn,
+                              request: Request,
                               db: AsyncSession = Depends(get_db),
                               user=Depends(get_current_user)):
+    # FIX27-SEC: activating a version or repointing its serving
+    # model is serving-state authority (the activate route is
+    # session-only for a PAT); notes/benchmark edits stay
+    # ordinary admin-lite.
+    if payload.status == "active" \
+            or payload.serving_model_id is not None:
+        from ..account_security import request_is_pat
+
+        if request_is_pat(request):
+            raise HTTPException(
+                status_code=403,
+                detail="An API token cannot activate a trained "
+                       "model or change its serving model — the "
+                       "owner must do that in a signed-in session.")
     row = await _owned_model(db, model_id, user.id)
     if payload.status is not None:
         if payload.status not in ADAPTER_STATUSES:

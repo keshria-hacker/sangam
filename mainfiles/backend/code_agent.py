@@ -645,6 +645,23 @@ async def await_approval_gate(gate: dict, approval_id: str, *,
     """
     try:
         await asyncio.wait_for(gate["event"].wait(), timeout=timeout)
+    except asyncio.CancelledError:
+        # FIX27-SEC: a cancelled run left the durable row pending
+        # in the inbox/strip/telling — decidable later for work
+        # nobody waited for (the chat tray learned this in
+        # FIX26; the main tool gate and stage gate already close
+        # their rows, the wait_timer/diary_write/ask_user sites
+        # did not). Close it here, shielded and bounded, so
+        # every caller inherits it; the exactly-once transition
+        # means a decision that already landed still stands.
+        if db is not None:
+            from anyio import move_on_after
+
+            with move_on_after(1, shield=True):
+                await transition_approval_row(
+                    db, approval_id, "cancelled",
+                    "The run stopped during review.")
+        raise
     except TimeoutError:
         if gate.get("decision") is not None:
             return {"decision": bool(gate["decision"]),
