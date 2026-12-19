@@ -2556,8 +2556,8 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                     direct_key.press('Enter')
                 expect(settings.get_by_role('region', name='Provider API keys', exact=True)).to_be_focused()
                 settings_search.fill('gateway server address')
-                settings.get_by_role('button', name='Smart gateway endpoint', exact=True).press('Enter')
-                endpoint = settings.get_by_label('Smart gateway endpoint', exact=True)
+                settings.get_by_role('button', name='Smart gateway server address', exact=True).press('Enter')
+                endpoint = settings.get_by_label('Smart gateway server address', exact=True)
                 expect(endpoint).to_be_focused()
                 # FIN-6 (D-FIN-6-5): continue EVERY held catalog request,
                 # not just the first — one navigation can issue two (two

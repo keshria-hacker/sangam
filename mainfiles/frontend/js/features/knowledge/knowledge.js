@@ -920,7 +920,7 @@ async function runGraphReview(bodyEl) {
         ${f.node ? `<p><code>${escapeHtml(f.node)}</code></p>` : ''}
       </li>`).join('');
     const gaps = (report.gaps || []).map((g) => `<li><strong>${escapeHtml(g.type)}</strong><p>${escapeHtml(g.detail || '')}</p></li>`).join('');
-    panel.innerHTML = `<h4>Graph review — ${report.clean ? 'clean' : `${escapeHtml(String(report.counts?.findings ?? 0))} finding(s)`}</h4>
+    panel.innerHTML = `<h4>Graph review — ${report.clean ? 'clean' : `${plural(report.counts?.findings ?? 0, 'finding')}`}</h4>
       <p class="settings-hint">${escapeHtml(report.absence_note || '')}</p>
       ${findings ? `<ul class="kn-review">${findings}</ul>` : '<p>No findings — the graph is internally consistent.</p>'}
       ${gaps ? `<h5>Gaps (checked, not proven)</h5><ul>${gaps}</ul>` : ''}`;
@@ -954,13 +954,13 @@ async function runArchitectureDiagnosis(bodyEl) {
       </li>`).join('');
     const hotspots = (report.hotspots?.symbols || []).slice(0, 8).map((h) => `<li>
         <strong>Hotspot</strong> <code>${escapeHtml(h.symbol)}</code>
-        <p class="settings-hint">${escapeHtml(String(h.callers))} caller(s) · ${escapeHtml(String(h.callees))} callee(s) · <code>${escapeHtml(h.file)}:${escapeHtml(String(h.line ?? ''))}</code></p>
+        <p class="settings-hint">${plural(h.callers, 'caller')} · ${plural(h.callees, 'callee')} · <code>${escapeHtml(h.file)}:${escapeHtml(String(h.line ?? ''))}</code></p>
       </li>`).join('');
     const pairs = (report.coupling?.pairs || []).slice(0, 8).map((pr) => `<li>
         <strong>Coupled pair</strong> <code>${escapeHtml(pr.from_file)}</code> → <code>${escapeHtml(pr.to_file)}</code>
-        <p class="settings-hint">weight ${escapeHtml(String(pr.weight))} (${escapeHtml(String(pr.imports))} import(s), ${escapeHtml(String(pr.calls))} call(s))</p>
+        <p class="settings-hint">weight ${escapeHtml(String(pr.weight))} (${plural(pr.imports, 'import')}, ${plural(pr.calls, 'call')})</p>
       </li>`).join('');
-    panel.innerHTML = `<h4>Architecture diagnosis — ${escapeHtml(String(sum.cycles ?? 0))} cycle(s), ${escapeHtml(String(sum.layer_breaks ?? 0))} layer break(s)</h4>
+    panel.innerHTML = `<h4>Architecture diagnosis — ${plural(sum.cycles ?? 0, 'cycle')}, ${plural(sum.layer_breaks ?? 0, 'layer break')}</h4>
       <p><strong>Conclusion:</strong> ${escapeHtml(report.explainer?.conclusion || '')}</p>
       <p class="settings-hint">${escapeHtml(String(sum.files ?? 0))} files · ${escapeHtml(String(sum.symbols ?? 0))} symbols · layers ${escapeHtml((report.layer_breaks?.layers || []).join(' > '))} · ${escapeHtml(report.limitations?.note || '')}</p>
       <ul class="kn-review">${cycles}${breaks}${hotspots}${pairs || '<li>No coupling found in the resolved graph.</li>'}</ul>
@@ -998,7 +998,7 @@ function showPrWalkthrough(bodyEl) {
       const marks = (walk.marks || []).map((m) => `<li><strong>Marked component</strong> <code>${escapeHtml(m.label || m.component_id)}</code> <small>${escapeHtml((m.files || []).join(', '))}</small></li>`).join('');
       const steps = (walk.steps || []).map((st) => `<li>
           <strong>${escapeHtml(String(st.step))}. <code>${escapeHtml(st.file)}</code></strong>
-          <small>component ${escapeHtml(st.component_label || '—')} · up to ${escapeHtml(String(st.max_caller_count))} transitive caller(s)</small>
+          <small>component ${escapeHtml(st.component_label || '—')} · up to ${plural(st.max_caller_count, 'transitive caller')}</small>
           ${(st.mentioned_symbols || []).map((sym) => `<p><code>${escapeHtml(sym)}</code></p>`).join('')}
           ${(st.risk_notes || []).map((n) => `<p class="settings-hint">${escapeHtml(n)}</p>`).join('')}
           ${st.note ? `<p class="settings-hint">${escapeHtml(st.note)}</p>` : ''}

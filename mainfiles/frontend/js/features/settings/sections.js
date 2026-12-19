@@ -552,7 +552,7 @@ export function renderGatewaySection(container) {
         <button class="btn-secondary btn-sm" type="button" data-endpoint="https://api.openai.com/v1">OpenAI</button>
       </div>
       <div class="flex-row-gap-wrap">
-        <input class="provider-key-input gateway-endpoint-input" data-or-endpoint placeholder="Gateway endpoint (https://…/v1)" aria-label="Smart gateway endpoint">
+        <input class="provider-key-input gateway-endpoint-input" data-or-endpoint placeholder="Gateway server address (https://…/v1)" aria-label="Smart gateway server address">
         <input class="provider-key-input gateway-key-input" data-or-key type="password" autocomplete="off" placeholder="API key" aria-label="Smart gateway API key">
       </div>
       <div class="gateway-actions">
@@ -822,7 +822,7 @@ export function renderDoctorSection(container) {
   return import('../home/home.js').then((m) => {
     const body = wrap.querySelector('[data-doctor-body]');
     body.innerHTML = '';
-    if (m.renderDoctor) return m.renderDoctor(body);
+    if (m.renderDoctor) return m.renderDoctor(body, { embedded: true });
     else body.innerHTML = '<p class="settings-hint">Doctor unavailable.</p>';
   }).catch(() => {
     wrap.querySelector('[data-doctor-body]').innerHTML =

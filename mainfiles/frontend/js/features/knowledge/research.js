@@ -1,6 +1,6 @@
 import { apiDelete, apiGet, apiPost } from '../../shared/http.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
-import { setWorkspaceDraftStatus, webLink } from '../../shared/utils.js';
+import { plural, setWorkspaceDraftStatus, webLink } from '../../shared/utils.js';
 
 // P25-UI18: validation marks and focuses the blamed field (the
 // toast/status words stay); typing or picking clears it.
@@ -323,7 +323,7 @@ export async function renderResearchWorkspace(body) {
         if (source.pixel?.attempted) {
           const pixel = document.createElement('p');
           pixel.textContent = source.pixel.status === 'ok'
-            ? `Pixel read: ${source.pixel.tiles} tile(s), vision model ${source.pixel.vision_model || 'unknown'}.`
+            ? `Pixel read: ${plural(source.pixel.tiles, 'tile')}, vision model ${source.pixel.vision_model || 'unknown'}.`
             : `Pixel read ${String(source.pixel.status).replaceAll('_', ' ')} — fell back to extracted text.`;
           item.append(pixel);
         }

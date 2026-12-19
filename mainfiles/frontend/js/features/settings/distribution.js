@@ -121,7 +121,7 @@ export async function renderDistributionSection(container) {
         <option value="720">Expires in 30 days</option>
         <option value="0">Never expires</option>
       </select>
-      <button class="btn-secondary btn-sm" data-pub-create ${sourceOptions ? '' : 'disabled'}>Publish</button>
+      <button class="btn-secondary btn-sm" data-pub-create ${sourceOptions ? '' : 'disabled title="Create an artifact or note first"'}>Publish</button>
     </div>
     ${(artifacts.length >= 100 || notes.length >= 100)
       ? '<p class="settings-hint">Showing the first 100 artifacts and notes to publish.</p>' : ''}

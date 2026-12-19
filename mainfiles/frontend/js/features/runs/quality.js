@@ -93,7 +93,7 @@ function capabilityRows(graph) {
   const caps = Array.isArray(graph?.capabilities) ? graph.capabilities : [];
   if (!caps.length) return '<p class="settings-hint">No capabilities yet — capabilities are derived from finished runs, so none appear until a run is recorded.</p>';
   return `<ul>${caps.map((cap) => `<li><strong>${escapeHtml(String(cap.kind || cap.id))}</strong>`
-    + ` · ${Number(cap.run_count) || 0} run(s)`
+    + ` · ${plural(cap.run_count, 'run')}`
     + (Array.isArray(cap.tools) && cap.tools.length ? ` · tools: ${cap.tools.map((t) => escapeHtml(String(t))).join(', ')}` : ' · no tools recorded')
     + (Array.isArray(cap.models) && cap.models.length ? ` · models: ${cap.models.map((m) => escapeHtml(String(m))).join(', ')}` : '')
     + ` · traces: ${escapeHtml(String((cap.trace_refs || []).length))}</li>`).join('')}</ul>`;
@@ -296,7 +296,7 @@ export async function renderQualityPanel(container) {
     try {
       await jsonOrThrow(await apiPost('/quality-loop/datasets', { name, created_from: 'manual' }));
       const collected = await jsonOrThrow(await apiPost(`/quality-loop/datasets/${encodeURIComponent(name)}/collect`, {}));
-      showToast({ type: 'success', title: `Dataset ${name} v${collected?.version || 1}`, message: `${collected?.added || 0} low-scoring trace(s) collected` });
+      showToast({ type: 'success', title: `Dataset ${name} v${collected?.version || 1}`, message: `${plural(collected?.added || 0, 'low-scoring trace')} collected` });
       await renderQualityPanel(container);
     } catch (err) {
       showToast({ type: 'error', title: 'Dataset collect failed', message: err?.message || String(err) });
@@ -493,9 +493,9 @@ export async function renderQualityPanel(container) {
       const rows = Array.isArray(data.per_model) ? data.per_model : [];
       if (resultEl) {
         resultEl.innerHTML = rows.length
-          ? `<ul>${rows.map((r) => `<li><strong>${escapeHtml(String(r.model))}</strong> · ${Number(r.calls) || 0} call(s) · mean ${Math.round(Number(r.mean_score || 0) * 100)}% · pass rate ${Math.round(Number(r.pass_rate || 0) * 100)}%</li>`).join('')}</ul>`
-            + `<p class="settings-hint">${Number(data.unlabelled) || 0} unlabelled call(s) excluded (of ${Number(data.total) || 0} total).</p>`
-          : `<p class="settings-hint">No labelled calls in ${escapeHtml(dataset)} v${version} — ${Number(data.unlabelled) || 0} unlabelled call(s) counted, none compared.</p>`;
+          ? `<ul>${rows.map((r) => `<li><strong>${escapeHtml(String(r.model))}</strong> · ${plural(r.calls, 'call')} · mean ${Math.round(Number(r.mean_score || 0) * 100)}% · pass rate ${Math.round(Number(r.pass_rate || 0) * 100)}%</li>`).join('')}</ul>`
+            + `<p class="settings-hint">${plural(data.unlabelled, 'unlabelled call')} excluded (of ${Number(data.total) || 0} total).</p>`
+          : `<p class="settings-hint">No labelled calls in ${escapeHtml(dataset)} v${version} — ${plural(data.unlabelled, 'unlabelled call')} counted, none compared.</p>`;
       }
     } catch (err) {
       if (resultEl) resultEl.innerHTML = `<p class="settings-hint">Compare failed: ${escapeHtml(err?.message || String(err))}</p>`;
