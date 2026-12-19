@@ -33,7 +33,8 @@ chip leg dropped under shared-model contention. Run 2
 **19/21** (K02/K04/K20 fixed; K21 still old probe; K18 chip
 again dropped — "could not reach a model", draft kept +
 Retry shown, correct behaviour, chip click itself unproven).
-Run 3: K01–K17 + K21 PASS; K18 result in the commit report.
+Run 3 **20/21**: everything PASS except K18 chip
+(dropped a third time under contention).
 
 ## Defects fixed (4 groups, all instant no-model floor)
 
