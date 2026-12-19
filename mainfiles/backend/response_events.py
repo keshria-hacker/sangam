@@ -837,12 +837,69 @@ _SECRET_PATTERNS = [
     re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:[a-z][a-z0-9_-]{0,40}?)?(?:service[_-]?role|mac|registration)[_-]?key[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{4,}([\"']?)"),
     re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?[a-z][a-z0-9_-]{0,40}?[_-]pat[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{4,}([\"']?)"),
     re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:(?:totp|otp|mfa|2fa|authenticator|wallet|metamask|recovery|master)[_-]?seed|dsn(?:[_-]?(?:url|uri))?)[\"']?\s*[:=]\s*[\"']?)[^\s'\"]{4,}([\"']?)"),
+    # FIX38-BACKEND: parity gaps in the FIX37 class —
+    # passphrase_hint (secret_question/hint_answer were known),
+    # drivers/driver licence and dl/vat/ein/tax-id numbers
+    # (passport_no/gst_number were known), cvv_number and mpin
+    # (card_cvv/pin2 were known), session/cookie/auth/bearer/
+    # totp/auth-code *_value (otp_value was known), card-number
+    # *_value and credit/debit_card_no (card_number was known),
+    # biometric/fingerprint/face templates, voice_print and
+    # retina_scan, dob_value (birth_date was known),
+    # license_key_value (license_key was known), kerberos_keytab
+    # (keystore was known) and private_value. Ordinary
+    # sort_key/cache_key/status_code/account_id/public_key/
+    # promo_code/author_value stay readable.
+    # Mirrored in the other scrub list.
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:passphrase[_-]?hint|drivers?[_-]?licen[cs]e|dl[_-]?number|vat[_-]?number|ein[_-]?number|tax[_-]?id[_-]?number|cvv[_-]?number|mpin|(?:session|cookie|auth|bearer|totp|private)[_-]?value|auth[_-]?code[_-]?value|card[_-]?number[_-]?value|(?:credit|debit)[_-]?card[_-]?no|(?:biometric|fingerprint|face)[_-]?template|voice[_-]?print|retina[_-]?scan|dob[_-]?value|license[_-]?key[_-]?value|kerberos[_-]?keytab)[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{3,}([\"']?)"),
 ]
 
 
 
+
+# FIX38-BACKEND: scrubbing a megabyte of plain prose ran all
+# 260+ patterns (10-20 s) in undo journaling / workflow
+# history, though no pattern can match text that is only
+# lowercase words and spaces, names no secret label, and holds
+# no long word (a bare hex/base secret shape). Any digit,
+# punctuation, capital, label word or long word takes the
+# full scrub exactly as before.
+_PLAIN_SCRUB_TRIGGER_RE = re.compile(
+    r"secret|password|passwd|passphrase|token|credential|auth|"
+    r"cookie|session|bearer|basic|private|seed|mnemonic|otp|"
+    r"pin|cvv|cvc|card|iban|ssn|passport|aadha|maiden|"
+    r"signature|webhook|key|code|licen|activation|serial|"
+    r"certificate|ssh|pgp|gpg|jwt|salt|hash|digest|api|"
+    r"access|master|encrypt|signing|recovery|backup|"
+    r"verification|magic|link|url|uri|dsn|connection|account|"
+    r"bank|routing|social|security|credit|debit|gift|voter|"
+    r"national|driving|hint|answer|question|safe|combination|"
+    r"material|paper|authenticator|factor|birth|conn|mpin|"
+    r"puk|totp|mfa|csrf|xsrf|pem|keystore|pepper|passkey|"
+    r"kubeconfig|xprv|pat|oauth|grant|biometric|fingerprint|"
+    r"kerberos|keytab|voice|retina|template|[a-z]{24,}")
+_PLAIN_TEXT_RE = re.compile(r"[a-z ]*")
+_PLAIN_IDENT_RE = re.compile(r"[a-z][a-z0-9_.-]{0,63}")
+
+
+def _plain_text_needs_no_scrub(text: str) -> bool:
+    return bool(_PLAIN_TEXT_RE.fullmatch(text)) and not \
+        _PLAIN_SCRUB_TRIGGER_RE.search(text)
+
+
+def _plain_ident_needs_no_scrub(text: str) -> bool:
+    # FIX38-BACKEND: a 50k-key payload paid the full scrub per
+    # plain key name (13 s in undo/history). A short plain
+    # identifier naming no secret label and holding no long
+    # run cannot match a labelled or bare-shape pattern.
+    return bool(_PLAIN_IDENT_RE.fullmatch(text)) and not \
+        _PLAIN_SCRUB_TRIGGER_RE.search(text) and not \
+        re.search(r"[a-z0-9]{24,}", text)
+
 def redact_secrets(text: str) -> str:
     out = text or ""
+    if _plain_text_needs_no_scrub(out):
+        return out
     for pattern in _SECRET_PATTERNS:
         out = pattern.sub(
             lambda m: ((m.group(1) + "***REDACTED***") if m.lastindex else "***REDACTED***")

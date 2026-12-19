@@ -202,7 +202,8 @@ async def iter_json_sse(response: httpx.Response) -> AsyncIterator[dict]:
         # raised malformed-JSON and killed a good reply, like
         # the bracketed/lower-case forms before them.
         if message.strip().lower() in (
-                "[done]", "done", "ping", "keepalive",
+                "[done]", "done", "[end]", "end", "ping",
+                "keepalive", "keep-alive", "keep_alive",
                 "heartbeat") or not message.strip() \
                 or message.strip().lower().startswith("[done] "):
             return None
@@ -212,6 +213,14 @@ async def iter_json_sse(response: httpx.Response) -> AsyncIterator[dict]:
             raise RuntimeError(
                 "The provider returned a malformed JSON stream frame"
             ) from exc
+        # FIX38-BACKEND: a {"type": "ping"} heartbeat frame
+        # (Anthropic-style plumbing) yielded as a reply frame;
+        # the bare ping payload was already plumbing.
+        if isinstance(frame, dict) and set(frame) == {"type"} \
+                and str(frame["type"]).lower() in (
+                    "ping", "heartbeat", "keepalive",
+                    "keep-alive", "keep_alive"):
+            return None
         return frame if isinstance(frame, dict) else None
 
     async for raw_line in iter_bounded_lines(response, SSE_FRAME_MAX_BYTES):
@@ -240,7 +249,8 @@ async def iter_json_sse(response: httpx.Response) -> AsyncIterator[dict]:
             # malformed-JSON error at the end of a good reply.
             # The terminator ends the stream; a pending frame
             # before it is still delivered first.
-            if payload.strip().lower() in ("[done]", "done") \
+            if payload.strip().lower() in (
+                    "[done]", "done", "[end]", "end") \
                     or payload.strip().lower().startswith(
                         "[done] "):
                 if data:
@@ -252,13 +262,16 @@ async def iter_json_sse(response: httpx.Response) -> AsyncIterator[dict]:
             # blank line after it merged into the next frame the
             # same way; skip it where it stands.
             if payload.strip().lower() in (
-                    "ping", "keepalive", "heartbeat"):
+                    "ping", "keepalive", "keep-alive",
+                    "keep_alive", "heartbeat"):
                 continue
             # FIX37-BACKEND: an "event: ping" frame carrying an
             # empty-object payload yielded {} as a reply frame
             # (the bare ping payload was already plumbing); the
             # event name says what the frame is.
-            if event_name in ("ping", "keepalive", "heartbeat") \
+            if event_name in (
+                    "ping", "keepalive", "keep-alive",
+                    "keep_alive", "heartbeat") \
                     and payload.strip() in ("", "{}"):
                 continue
             size += len(payload.encode("utf-8", "replace")) + 1
@@ -269,12 +282,20 @@ async def iter_json_sse(response: httpx.Response) -> AsyncIterator[dict]:
         elif field[:6].lower() == "event:":
             event_name = field[6:].strip().lower()
         elif not stripped:
-            event_name = ""
+            frame_event, event_name = event_name, ""
             if not data:
                 continue
             size = 0
             if "\n".join(data).strip().lower() in (
-                    "[done]", "done"):
+                    "[done]", "done", "[end]", "end"):
+                return
+            # FIX38-BACKEND: an "event: done/complete/end" frame
+            # with an empty payload yielded {} and let frames
+            # after the terminator into the reply (the bare
+            # DONE terminator already ended the stream).
+            if frame_event in ("done", "complete", "completed",
+                              "end", "finished") and \
+                    "\n".join(data).strip() in ("", "{}"):
                 return
             frame = take()
             if frame is not None:

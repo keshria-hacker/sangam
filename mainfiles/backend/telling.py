@@ -125,6 +125,43 @@ DEFAULT_PREFS: dict[str, Any] = {
 # corrupt while "7:05" worked — the minute twin of the
 # single-digit hour above; stored zero-padded the same way.
 _TIME_RE = re.compile(r"^([0-9]|[01]\d|2[0-3]):([0-5]\d|[0-9])$")
+# FIX38-BACKEND: the spellings a person actually types —
+# "10pm" / "9:30 pm" / "9.30pm" (the 22:00 twin), "22.00"
+# (dot clock), a bare hour "22" and "2200" — were refused by
+# validate_prefs and read as corrupt (no quiet hours, tellings
+# at night) by quiet_window/night, while "7:5" worked. One
+# parser for all three, stored zero-padded "HH:MM" as before.
+# "22:00:00" stays corrupt (FIX35 pin), as do 24:00 / 23:60.
+_TIME_ALT_RE = re.compile(
+    r"^(?:(?P<h1>[0-9]|[01]\d|2[0-3])[:.](?P<m1>[0-5]\d|[0-9])"
+    r"|(?P<h2>[0-9]|[01]\d|2[0-3])"
+    r"|(?P<h3>[01]\d|2[0-3])(?P<m3>[0-5]\d)"
+    r"|(?P<h4>1[0-2]|[1-9])(?:[:.](?P<m4>[0-5]\d|[0-9]))?"
+    r"\s*(?P<meridiem>[ap]m))$",
+    re.IGNORECASE)
+
+
+def parse_quiet_time(value: Any) -> time | None:
+    """A quiet-hours time in any accepted spelling, or None."""
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    match = _TIME_RE.match(text) or _TIME_ALT_RE.match(text)
+    if not match:
+        return None
+    groups = match.groupdict() if match.re is _TIME_ALT_RE else {}
+    if groups.get("meridiem"):
+        hour = int(groups["h4"]) % 12
+        if groups["meridiem"].lower() == "pm":
+            hour += 12
+        return time(hour, int(groups["m4"] or 0))
+    if groups.get("h1") is not None:
+        return time(int(groups["h1"]), int(groups["m1"]))
+    if groups.get("h2") is not None:
+        return time(int(groups["h2"]), 0)
+    if groups.get("h3") is not None:
+        return time(int(groups["h3"]), int(groups["m3"]))
+    return time(int(match.group(1)), int(match.group(2)))
 
 
 def _naive_utc(now: datetime | None) -> datetime:
@@ -168,13 +205,13 @@ def validate_prefs(payload: Any) -> dict[str, Any]:
     for key in ("quiet_start", "quiet_end"):
         if key in payload:
             value = payload[key]
-            if value is not None and not (isinstance(value, str) and _TIME_RE.match(value.strip())):
+            parsed = parse_quiet_time(value)
+            if value is not None and parsed is None:
                 raise ValueError(f"{key} must be a time like 22:00, or null for no quiet hours.")
             # FIX36-BACKEND: normalise " 7:00 " to "07:00" so
             # equality/storage never depend on spelling.
-            prefs[key] = (None if value is None else
-                          f"{int(value.strip().split(':')[0]):02d}:"
-                          f"{int(value.strip().split(':')[1]):02d}")
+            prefs[key] = (None if parsed is None else
+                          f"{parsed.hour:02d}:{parsed.minute:02d}")
     if (prefs["quiet_start"] is None) != (prefs["quiet_end"] is None):
         raise ValueError("Set both quiet-hours times, or neither.")
     if prefs["quiet_start"] is not None \
@@ -307,8 +344,9 @@ async def save_prefs(db: Any, user_id: str, payload: Any) -> dict[str, Any]:
 
 
 def _parse_hhmm(value: str) -> time:
-    hour, minute = value.split(":")
-    return time(int(hour), int(minute))
+    parsed = parse_quiet_time(value)
+    assert parsed is not None  # callers check the spelling first
+    return parsed
 
 
 def quiet_window(prefs: dict, now: datetime | None = None) -> tuple[bool, datetime | None]:
@@ -321,9 +359,8 @@ def quiet_window(prefs: dict, now: datetime | None = None) -> tuple[bool, dateti
     if not isinstance(prefs, dict):
         return False, None
     start, end = prefs.get("quiet_start"), prefs.get("quiet_end")
-    if not (isinstance(start, str) and isinstance(end, str)
-            and _TIME_RE.match(start.strip())
-            and _TIME_RE.match(end.strip())):
+    if parse_quiet_time(start) is None \
+            or parse_quiet_time(end) is None:
         return False, None
     start, end = start.strip(), end.strip()
     # FIX36-BACKEND: equal times spelled with padding spaces
