@@ -383,7 +383,7 @@ a{color:var(--accent);}
 [data-accent-derived]{display:flex; flex-wrap:wrap; gap:var(--space-3);}
 .derived-chip{display:inline-flex; align-items:center; gap:var(--space-2); background:var(--bg-elevated); border:1px solid var(--border-soft); border-radius:var(--radius-pill); padding:var(--space-1) var(--space-4); font-size:var(--text-meta); color:var(--text-secondary);}
 .derived-chip code{font-family:var(--font-mono); color:var(--text-primary);}
-.studio-preview-btn{display:inline-flex; align-items:center;}
+.studio-preview .studio-preview-btn{display:inline-flex; align-items:center; cursor:default;} /* FIX42-D: preview, not a button — no pointer */
 .studio-preview-badge{background:var(--accent); color:var(--on-accent); border-radius:var(--radius-pill); padding:var(--space-2) var(--space-4); font-size:var(--text-sm); font-weight:600;}
 .studio-warning{color:var(--warning); font-weight:600;}
 /* FIN-3 (D-FIN-3-1/2): the Accent section — free picker + hex/rgb field
@@ -3230,6 +3230,14 @@ label.settings-hint > select, label.settings-hint > textarea{max-width:100%;}
 .segmented button:hover{background:var(--bg-hover);}
 .segmented button.active{background:var(--bg-elevated-2); color:var(--text-primary); font-weight:600;}
 
+/* FIX42-D: .switch-row was a dead class (no rule anywhere) — the four
+   Context-efficiency toggles rendered as inline text with the switch
+   trailing the words at a 17px-tall label target, unlike every other
+   settings switch row. One deliberate row: words left, switch right,
+   44px target. */
+.switch-row{display:flex; align-items:center; justify-content:space-between;
+  gap:var(--space-6); min-height:44px; padding:var(--space-2) 0; cursor:pointer;}
+.switch-row .switch{flex:none;}
 .switch{display:inline-flex; cursor:pointer; position:relative;}
 /* Visually hidden but keyboard-focusable (display:none would drop it from tab order) */
 .switch input{position:absolute; opacity:0; width:1px; height:1px; margin:0; pointer-events:none;}
@@ -3591,6 +3599,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .analytics-body{padding:var(--space-8); display:flex; flex-direction:column; gap:var(--space-7); max-height:70vh; overflow-y:auto;}
 .analytics-controls{display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-5);}
 .analytics-note{font-size:var(--text-meta); color:var(--text-tertiary);}
+.budget-actions{display:flex; flex-wrap:wrap; gap:var(--space-4);}
 .analytics-usage{display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr)); gap:var(--space-4); margin-block:var(--space-5);}
 .analytics-usage div{border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-4);}
 .analytics-usage dd{margin-inline-start:0; font-weight:600;}
@@ -4120,6 +4129,10 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .lib-skill-detail{margin-top:var(--space-6); border-top:1px solid var(--border-soft); padding-top:var(--space-6);}
 .lib-skill-detail.hidden{display:none;}
 .lib-preview h4{font-size:var(--text-xs); text-transform:uppercase; letter-spacing:.05em; color:var(--text-tertiary); margin:var(--space-6) 0 var(--space-3);}
+/* FIX42-D: an empty preview/log was a random 18-24px strip and a dead
+   Tab stop (Terminal output, Handoff preview measured at 390px).
+   Nothing to show = nothing on screen; filling it shows it again. */
+.lib-skill-md:empty,.term-log:empty{display:none;}
 .lib-skill-md{background:var(--bg-elevated); border-radius:var(--radius-xs); padding:var(--space-6); font-size:var(--text-meta); font-family:var(--font-mono); white-space:pre-wrap; max-height:300px; overflow-y:auto; margin:0;}
 .lib-risks{list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:var(--space-3);}
 .lib-risks li{font-size:var(--text-meta); display:flex; gap:var(--space-4); align-items:center;}
@@ -5204,12 +5217,19 @@ body[data-pref-show-message-avatars="false"] .msg-avatar{display:none;}
   .tool-tab-body .sp-custom-section,.tool-tab-body .routes-section,
   .tool-tab-body .diagrams-section,.tool-tab-body .motion-section,
   .tool-tab-body .email-panel{padding:var(--space-7);}
+  /* FIX42-D: no scroll-snap on the section strip. Snap fought the
+     active-tab reveal (section_tabs.js): reveal set scrollLeft to
+     show Prompts/Extensions/Calendar on a 390px phone, then snap
+     pulled the strip back to the nearest tab start and clipped the
+     active tab again (measured Prompts x300..405 in a 40..350
+     strip, Extensions scrollLeft stuck at 0). Free scroll + reveal
+     keeps where-you-are visible. */
   .tool-tab-body .library-tabs{
     flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none;
-    scroll-snap-type:x proximity; -webkit-overflow-scrolling:touch;
+    -webkit-overflow-scrolling:touch;
   }
   .tool-tab-body .library-tabs::-webkit-scrollbar{display:none;}
-  .tool-tab-body .library-tab{flex:0 0 auto; white-space:nowrap; scroll-snap-align:start;}
+  .tool-tab-body .library-tab{flex:0 0 auto; white-space:nowrap;}
   .tool-tab-body .sp-setting-row{flex-direction:column; gap:var(--space-4);}
   .tool-tab-body .sp-setting-right{width:100%;}
   .tool-tab-body .sp-setting-right select,
@@ -5453,7 +5473,7 @@ html[data-script="nastaliq"] button,html[data-script="nastaliq"] input{line-heig
   padding:var(--space-2); background:var(--bg-elevated);}
 .poster-layer-row.is-selected{border-color:var(--accent);}
 .poster-layer-pick{flex:1 1 auto; display:flex; align-items:center; gap:var(--space-3);
-  background:none; border:none; color:var(--text-primary); font-size:var(--text-sm);
+  background:none; border:none; border-radius:var(--radius-xs); color:var(--text-primary); font-size:var(--text-sm);
   text-align:start; cursor:pointer; min-width:0; min-height:36px; padding:var(--space-2) var(--space-3);}
 .poster-layer-pick span{overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
 .poster-layer-btn{width:36px; height:36px; min-width:36px; min-height:36px; flex:none;}

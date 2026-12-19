@@ -406,8 +406,8 @@ TEMPLATES: list[dict] = [
                {"channel": "inbox", "title": "Reminder",
                 "message": "Your daily reminder from Sangam."}, 300, 20)],
          "edges": [{"from": "start", "to": "tell"}]}},
-    {"id": "webhook-to-notify", "name": "Webhook tells me",
-     "description": "Something posts to your webhook URL; you get a notification.",
+    {"id": "webhook-to-notify", "name": "Another app tells me (webhook)",
+     "description": "Another app sends a message to your special Sangam web address; you get a notification.",
      "definition": {"nodes": [
          _node("start", "trigger", {"kind": "webhook"}, 20, 20),
          _node("shape", "set_data",

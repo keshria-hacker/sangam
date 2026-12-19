@@ -236,7 +236,7 @@ export function renderModelFitSection(container) {
           <input class="provider-key-input" type="text" data-fit-ollama-model placeholder="llama3.1" maxlength="200">
         </label>
         <button class="btn-secondary btn-sm" type="button" data-fit-pull>Pull model</button>
-        <button class="btn-secondary btn-sm" type="button" data-fit-delete>Delete model</button>
+        <button class="btn-secondary btn-sm hub-danger" type="button" data-fit-delete>Delete model</button>
       </div>
       <details>
         <summary>Copy or customise a local model</summary>

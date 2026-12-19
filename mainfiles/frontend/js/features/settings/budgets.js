@@ -143,14 +143,14 @@ export async function renderBudgetsSection(host, notice = '') {
         <textarea id="budgetPerModel" class="provider-key-input" rows="3"
           spellcheck="false">${escapeHtml(JSON.stringify(policy.per_model || {}, null, 2))}</textarea></label>
     </details>
-    <p><button type="button" class="btn-primary" id="budgetSave">Save budgets</button>
+    <p class="budget-actions"><button type="button" class="btn-primary" id="budgetSave">Save budgets</button>
        <button type="button" class="btn-secondary" id="budgetCsv">Download usage CSV (30 days)</button></p>
     <p data-budget-status role="status"></p>
     ${usage ? `<h4>Usage ledger — last 30 days, all modalities</h4>
     <dl class="analytics-usage">
       <div><dt>Calls</dt><dd>${count(totals.calls)}</dd></div>
       <div><dt>Estimated cost</dt><dd>${money(totals.cost_usd)}${totals.unknown_cost_calls ? ` + ${count(totals.unknown_cost_calls)} unknown` : ''}</dd></div>
-      <div><dt>Latency p50 / p95 / p99</dt><dd>${latency.samples
+      <div><dt>Reply speed — typical / slow / slowest (latency p50 / p95 / p99)</dt><dd>${latency.samples
         ? `${count(Math.round(latency.p50))} / ${count(Math.round(latency.p95))} / ${count(Math.round(latency.p99))} ms (${count(latency.samples)} calls)`
         : 'Unavailable'}</dd></div>
       <div><dt>Error rate</dt><dd>${usage.error_rate == null ? 'Unavailable' : `${(usage.error_rate * 100).toFixed(1)}%`}</dd></div>

@@ -178,8 +178,9 @@ export function renderDevQaPage(bodyEl) {
       </section>
       <section>
         <h3>Webhook notifications</h3>
-        <p class="settings-hint">Notifications sent to Sangam by your services via webhook —
-        not the notification inbox (command palette: Open notifications).</p>
+        <p class="settings-hint">Messages your other apps or services send to Sangam
+        at a special web address (called a webhook) — not the notification
+        inbox (command palette: Open notifications).</p>
         <div id="dqNotifOut" class="kn-mem-list">${EMPTY('Loading webhook notifications…')}</div>
         <button type="button" class="btn-secondary btn-sm" id="dqNotifRetry" hidden>Retry loading notifications</button>
       </section>
@@ -930,7 +931,7 @@ export function renderDevQaPage(bodyEl) {
       show('#dqNotifOut', (list.length ? list.slice(0, 50).map((n) => `
       <div class="kn-mem-row"><strong>${escapeHtml(n.title)}</strong>
       <p class="settings-hint">${escapeHtml(n.body || '')} — ${escapeHtml(n.source)}${n.read ? ' (read)' : ''}</p></div>`).join('')
-      : EMPTY('No webhook notifications yet. Webhook notifications need a secret configured on the server first.'))
+      : EMPTY('No messages from your other apps yet. They need a secret code set up on the server first, so only your apps can send them.'))
       + capNote(Math.min(50, list.length), list.length, 'notifications'));
     },
   });
