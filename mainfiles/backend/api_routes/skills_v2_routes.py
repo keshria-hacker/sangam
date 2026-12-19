@@ -126,7 +126,16 @@ def _remember_pending(store: dict, approval_id: str, entry: dict) -> None:
             _drop_pending(store, stale_id)
     store[approval_id] = entry
     while len(store) > _PENDING_MAX:
-        _drop_pending(store, next(iter(store)))
+        # FIX31-BACKEND: evict the flooding owner's own oldest
+        # pending first — one account minting approvals must not
+        # evict (deny) another account's reviewed run.
+        owner = entry["gate"].get("owner_id")
+        victim = next(
+            (pid for pid, pending in store.items()
+             if pid != approval_id
+             and pending["gate"].get("owner_id") == owner),
+            next(iter(store)))
+        _drop_pending(store, victim)
 
 
 def _get_pending(store: dict, approval_id: str) -> dict | None:
@@ -426,18 +435,24 @@ async def run_skill_script(name: str, payload: RunIn, db: AsyncSession = Depends
         changed_args = "args" in payload.model_fields_set and payload.args != args
         if changed_script or changed_args:
             raise HTTPException(409, "Script or arguments changed. Review a new request.")
-        if await asyncio.to_thread(_reviewed_script_hash, script) \
-                != pending["script_hash"]:
-            _pending_skill_runs.pop(payload.approval_id, None)
-            resolve_approval(payload.approval_id, False, owner_id=user.id)
-            raise HTTPException(409, "The script changed after review. Review a new request.")
         gate = pending["gate"]
         if gate["decision"] is None:
             return JSONResponse(status_code=202, content={
                 "status": "approval_needed", "approval_id": payload.approval_id})
-        _pending_skill_runs.pop(payload.approval_id, None)
+        # FIX31-BACKEND: claim the pending approval synchronously,
+        # before the hash re-check await — two concurrent resumes
+        # both passed the pending check, both awaited the hash,
+        # and both ran the script on one approval. Only the
+        # claim winner proceeds; the loser reads as unknown.
+        if _pending_skill_runs.pop(payload.approval_id, None) \
+                is not pending:
+            raise HTTPException(404, "Approval not found or expired")
         if gate["decision"] is not True:
             raise HTTPException(403, "Script run denied by user")
+        if await asyncio.to_thread(_reviewed_script_hash, script) \
+                != pending["script_hash"]:
+            resolve_approval(payload.approval_id, False, owner_id=user.id)
+            raise HTTPException(409, "The script changed after review. Review a new request.")
     else:
         import uuid as _uuid
 
@@ -915,7 +930,10 @@ async def bootstrap_skill_endpoint(name: str, payload: BootstrapIn, user=Depends
         raise HTTPException(409, "Bootstrap command changed. Review a new request.")
     if pending["gate"]["decision"] is None:
         return {"status": "approval_needed", "approval_id": payload.approval_id, "command": pending["command"]}
-    _pending_bootstrap.pop(payload.approval_id)
+    # FIX31-BACKEND: claim-by-identity, the skill-run precedent —
+    # a second resume of one approval must not run it again.
+    if _pending_bootstrap.pop(payload.approval_id, None) is not pending:
+        raise HTTPException(404, "bootstrap approval not found or expired")
     # FIX9-SPEED: the bootstrap command is a subprocess with a
     # 30 s timeout — it ran on the event loop, freezing chat and
     # every poll for its whole runtime.

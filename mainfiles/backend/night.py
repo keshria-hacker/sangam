@@ -759,8 +759,10 @@ async def _run_one_locked(db: Any, item: NightItem, now: datetime,
                         finished_at=_naive_utc(None),
                         updated_at=_naive_utc(None)))
             await db.commit()
+        # FIX31-BACKEND: returned detail scrubbed like stored.
         return {"id": item_id, "title": title, "status": "failed",
-                "detail": f"It did not finish: {str(exc)[:400]}",
+                "detail": _scrub_detail(
+                    f"It did not finish: {str(exc)[:400]}"),
                 "night_date": night_date}
     finally:
         _ACTIVE_RUNS.discard(item_id)
@@ -815,12 +817,17 @@ async def _execute_claimed(db: Any, item_id: str, user_id: str,
         detail = (f"{detail} It stopped at a step that needs your "
                   f"approval ({tools}) — nothing was approved for you; "
                   "decide in the approval strip.").strip()
+    # FIX31-BACKEND: scrub once, before both the stored write
+    # and the returned result — the stored detail was scrubbed
+    # but the run-due response carried the automation's raw
+    # detail/error (provider errors can embed keys) verbatim.
+    detail = _scrub_detail(detail)
     # Terminal write only if the claim is still ours.
     await db.execute(
         update(NightItem)
         .where(NightItem.id == item_id, NightItem.status == "running",
                NightItem.claim_token == token)
-        .values(status=status, detail=_scrub_detail(detail),
+        .values(status=status, detail=detail,
                 model_invoked=model_invoked, finished_at=_naive_utc(None),
                 updated_at=_naive_utc(None)))
     await db.commit()

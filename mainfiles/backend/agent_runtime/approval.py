@@ -152,7 +152,13 @@ _SECRET_KEY_JOINED = ("apikey", "privatekey", "accesstoken",
                       "communitystring", "safecode", "lockercode",
                       "combinationcode", "safecombination",
                       "vaultcode", "keypadcode", "intercomcode",
-                      "buildingcode")
+                      "buildingcode",
+                      # FIX31-BACKEND: PKCE/OAuth/device-code
+                      # credential names with no secret segment.
+                      "codeverifier", "clientassertion",
+                      "samlresponse", "devicecode", "usercode",
+                      "activationcode", "licensecode",
+                      "licencecode")
 # Secrets also hide inside plain strings: a command line
 # (--token=… / --password …), a URL query (?api_key=…), a header
 # line (Authorization: …, Cookie: …), URL userinfo.
@@ -343,7 +349,15 @@ class AsyncApprovalChannel:
         while len(self._items) > self.MAX_ITEMS:
             decided = next((i for i in self._items.values()
                             if i.status != "pending"), None)
-            victim = decided or next(iter(self._items.values()))
+            # FIX31-BACKEND: one account flooding the tray evicted
+            # another account's oldest pending approval (denying
+            # it unseen). The flooding owner's own oldest pending
+            # goes first; decided items still evict before any
+            # pending one.
+            own = next((i for i in self._items.values()
+                        if i.id != item.id and i.status == "pending"
+                        and i.owner_id == owner_id), None)
+            victim = decided or own or next(iter(self._items.values()))
             del self._items[victim.id]
         return item
 

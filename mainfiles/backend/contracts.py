@@ -414,6 +414,16 @@ _SECRET_PATTERNS = [
     re.compile(r"(/(?:confirm|activate|login|unsubscribe)/)[A-Za-z0-9_\-]{16,}"),
     re.compile(r"(?i)(authorization\s*:\s*)(?=[^\s]*\d)[^\s]{8,}"),
     re.compile(r"(?i)(\b(?:mother'?s\s+)?maiden name\s*(?:is\s*)?[:=]?\s*)(?!(?:required|stored|unknown|invalid)\b)[^\s]{3,}"),
+    # FIX31-BACKEND: camelCase compound labels rode through both
+    # lists — refreshToken=/dbPassword=/apiSecret=/otpSecret=
+    # (the generic label wants a [_-] separator before the
+    # secret word, and the space-form compounds want a space),
+    # plus PKCE code_verifier / OAuth client_assertion /
+    # device/user/activation code labels, which are credentials
+    # under no recognised secret word. The suffix must end the
+    # label, so tokenCount=/secretary=/passwordless= survive.
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?[a-z][a-z0-9]{1,30}(?:password|passwd|passphrase|secret|token|credential)[\"']?\s*[:=]\s*[\"']?)[^\s,'\";\\]{4,}([\"']?)"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:code[_-]?verifier|client[_-]?assertion|saml[_-]?response|assertion|(?:device|user|activation|licen[cs]e|pairing|verification|recovery|backup|security|access|invite|auth|login|entry|lock|door|gate|alarm|garage)code|privatekeyhex|walletseed)[\"']?\s*[:=]\s*[\"']?)[^\s,'\";\\]{4,}([\"']?)"),
 ]
 
 
