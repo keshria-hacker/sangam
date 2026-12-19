@@ -845,7 +845,8 @@ async function loadRoutineTemplates(bodyEl) {
         <p>${escapeHtml(t.description || '')}</p>
         <div class="settings-hint">${escapeHtml(t.note || '')}</div>
         <div class="hub-actions">
-          <button class="btn-secondary btn-sm" data-routine-instantiate aria-label="Add routine (disabled): ${escapeHtml(t.name)} — starts disabled"><i class="fa-solid fa-plus" aria-hidden="true"></i> Add routine (disabled)</button>
+          <button class="btn-secondary btn-sm" data-routine-instantiate aria-label="Add routine: ${escapeHtml(t.name)} (starts disabled)"><i class="fa-solid fa-plus" aria-hidden="true"></i> Add routine</button>
+          <span class="settings-hint">Starts switched off — you turn it on.</span>
         </div>
       </div>`).join('');
     syncRovingTabStops(wrap, '[data-routine-instantiate]');

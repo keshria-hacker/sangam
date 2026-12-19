@@ -65,7 +65,7 @@ export const FEATURES = [
   { id: 'library.templates',   dest: 'library', title: 'Prompts',     icon: 'fa-file-lines',        desc: 'Starter templates for documents and prompts.', load: () => loadLibrarySection('templates') },
   // D-TAB-4: Reference catalogue moved here from Knowledge — reference
   // entries for MCP servers and AI app patterns.
-  { id: 'library.reference',   dest: 'library', title: 'Reference',   icon: 'fa-book-open',         desc: 'Reference entries for MCP servers and AI app patterns.', load: () => loadLibrarySection('reference') },
+  { id: 'library.reference',   dest: 'library', title: 'Reference',   icon: 'fa-book-open',         desc: 'Reference entries for tool servers and AI patterns.', load: () => loadLibrarySection('reference') },
 ];
 
 async function loadLibrarySection(section) {

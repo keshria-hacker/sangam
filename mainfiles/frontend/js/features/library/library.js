@@ -309,7 +309,9 @@ function syncSwitchTabStops(el, preferred) {
  * search still matches it.
  */
 function plainExtensionName(name) {
-  const bare = String(name || '').replace(/^[a-z_]+:/, '').replace(/[_-]+/g, ' ').trim();
+  const bare = String(name || '')
+    .replace(/^(?:[a-z][a-z_-]*|skill[-_ ]pack|tool[-_ ]pack)\s*:\s*/i, '')
+    .replace(/[_-]+/g, ' ').trim();
   return bare ? bare[0].toUpperCase() + bare.slice(1) : String(name || '');
 }
 
@@ -399,6 +401,7 @@ function wireVersionEditor(edit, { key, saved, submit, label, allowEmpty = true 
 function renderSkills(wrap, state) {
   // P7-UI-1: catalogue first; creation collapses below the list.
   wrap.innerHTML = `
+    <h3 class="sr-only">Skills</h3>
     <p class="settings-hint">Reusable instructions agents can follow. Enable a pack to load its skills.</p>
     <div class="lib-toolbar">
       <label>Search skills <input type="search" class="provider-key-input" data-search-skills placeholder="Search skills…" aria-label="Search skills"></label>
@@ -430,7 +433,7 @@ function renderSkills(wrap, state) {
       <div id="libRecommend" class="lib-section"><p class="settings-hint" role="status">Loading recommendations…</p></div>
       <div id="libStackSuggest" class="lib-section">
         <h4>Suggested skills for this workspace</h4>
-        <p class="settings-hint">Suggest-only — nothing installs until you click Install.</p>
+        <p class="settings-hint">Suggest-only — nothing installs until you choose Install.</p>
         <button class="btn-secondary btn-sm" id="libStackDetectBtn" type="button">Check my tools</button>
         <div id="libStackResult" role="status"></div>
       </div>
@@ -1866,8 +1869,8 @@ function renderReference(wrap, state) {
         placeholder="Search the catalogue…" aria-label="Catalogue search">
       <span class="sg-segmented" role="group" aria-label="Catalogue kind">
         <button type="button" class="sg-segment" data-ref-kind="all" aria-pressed="true">All</button>
-        <button type="button" class="sg-segment" data-ref-kind="mcp_server" aria-pressed="false">MCP servers</button>
-        <button type="button" class="sg-segment" data-ref-kind="llm_pattern" aria-pressed="false">Patterns</button>
+        <button type="button" class="sg-segment" data-ref-kind="mcp_server" aria-pressed="false">Tool servers</button>
+        <button type="button" class="sg-segment" data-ref-kind="llm_pattern" aria-pressed="false">AI patterns</button>
         <button type="button" class="sg-segment" data-ref-kind="reference_note" aria-pressed="false">Notes</button>
       </span>
     </div>
