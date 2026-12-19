@@ -1422,8 +1422,9 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     # 2028", "roman numeral for 42", morse code, BMI. All are
     # plain deterministic tools (Epic 15 no-AI); strict
     # whole-message grammar, look-alikes fall through.
+    # FIX43-E2E: "multiplication table 9" (no "of") fell through.
     table = re.fullmatch(
-        r"(?:multiplication )?table of (\d{1,3})"
+        r"(?:multiplication )?table (?:of )?(\d{1,3})"
         r"|(\d{1,3}) times table", low)
     if table:
         return {"command": "times_table",
@@ -1735,6 +1736,9 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
                       + r"(?: and)? " + _num, low), "hypotenuse"),
         (re.fullmatch(r"pythagoras hypotenuse " + _num
                       + r"(?: and)? " + _num, low), "hypotenuse"),
+        # FIX43-E2E: bare "pythagoras 3 4" / "hypotenuse 3 4".
+        (re.fullmatch(r"(?:pythagoras|hypotenuse) " + _num
+                      + r"(?: and)? " + _num, low), "hypotenuse"),
     )
     for match_s, kind_s in solid2:
         if match_s and all(
@@ -1786,8 +1790,12 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
             return {"command": "calculate",
                     "expression": f"({count})*({first}+{last})/2"}
         return None
+    # FIX43-E2E: "highest/maximum/minimum of ..." and
+    # "lowest number of ..." fell through though largest/
+    # smallest worked; numeric compare did too.
     extreme = re.fullmatch(
-        r"(largest|biggest|greatest|smallest|lowest) of "
+        r"(largest|biggest|greatest|highest|maximum|smallest|"
+        r"lowest|minimum)(?: number)? of "
         r"(-?\d+(?:\.\d+)?(?:[ ,]+(?:and )?-?\d+(?:\.\d+)?)+)",
         low)
     if extreme:
@@ -1797,6 +1805,23 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
             return {"command": "extreme",
                     "kind": extreme.group(1), "values": values}
         return None
+    compare_nums = re.fullmatch(
+        r"(?:compare (-?\d+(?:\.\d+)?) (?:and|with|to) "
+        r"(-?\d+(?:\.\d+)?)|which is (bigger|larger|greater|"
+        r"smaller|less) (-?\d+(?:\.\d+)?) or "
+        r"(-?\d+(?:\.\d+)?))", low)
+    if compare_nums:
+        if compare_nums.group(1) is not None:
+            kind_c = "largest"
+            pair_c = [float(compare_nums.group(1)),
+                      float(compare_nums.group(2))]
+        else:
+            kind_c = ("largest" if compare_nums.group(3) in (
+                "bigger", "larger", "greater") else "smallest")
+            pair_c = [float(compare_nums.group(4)),
+                      float(compare_nums.group(5))]
+        return {"command": "extreme", "kind": kind_c,
+                "values": pair_c}
     vowels = re.fullmatch(
         r"(?:count vowels in|how many vowels in|vowels in)"
         r"[:\s]+([A-Za-z][A-Za-z'\-]{0,60})", raw, flags=re.IGNORECASE)
@@ -1874,10 +1899,16 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     # promises. Strict whole-message grammar: any stray word
     # ("analyze my life story", "analyze sales report essay")
     # still falls through to the model.
+    # FIX43-E2E: "analyze the numbers ...", "analyze my
+    # expenses ...", "data analysis [of] ..." and a topic word
+    # before labelled pairs ("analyze expenses rent 10000
+    # food 5000") still fell through — owner: analyze not
+    # working. Same strict whole-message grammar.
     analyze_nums = re.fullmatch(
-        r"(?:analyze|analyse)(?:\s+this)?"
+        r"(?:(?:analyze|analyse)(?:\s+(?:this|the|my))?"
         r"(?:\s+(?:data|numbers|values|sales|marks|scores|"
-        r"results))?\s*[:\-]?\s+(.+)", low)
+        r"results|expenses))?|data\s+analysis(?:\s+of)?)"
+        r"\s*[:\-]?\s+(.+)", low)
     if analyze_nums:
         rest = analyze_nums.group(1).replace(" and ", " ")
         tokens = re.findall(
@@ -1887,43 +1918,55 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
         if re.sub(r"-?\d[\d,]*(?:\.\d+)?|[a-z]+|[\s,;]+", "",
                   rest):
             tokens = []
-        pairs: list[tuple[str | None, float]] = []
-        topic = None
-        index = 0
-        valid = bool(tokens)
-        while valid and index < len(tokens):
-            token = tokens[index]
-            if re.fullmatch(r"-?\d[\d,]*(?:\.\d+)?", token):
-                pairs.append((None, float(
-                    token.replace(",", ""))))
-                index += 1
-            elif index + 1 < len(tokens) and re.fullmatch(
-                    r"-?\d[\d,]*(?:\.\d+)?", tokens[index + 1]):
-                # A lone leading word before a plain number list
-                # is the topic ("analyze profit 100 200"); a word
-                # before each number is its label (jan/feb/…).
-                rest_are_numbers = all(
-                    re.fullmatch(r"-?\d[\d,]*(?:\.\d+)?", t)
-                    for t in tokens[index + 1:])
-                if not pairs and topic is None \
-                        and rest_are_numbers \
-                        and len(tokens) - index > 2:
-                    topic = token
+        def _parse_pairs(toks):
+            pairs: list[tuple[str | None, float]] = []
+            topic = None
+            index = 0
+            valid = bool(toks)
+            while valid and index < len(toks):
+                token = toks[index]
+                if re.fullmatch(r"-?\d[\d,]*(?:\.\d+)?", token):
+                    pairs.append((None, float(
+                        token.replace(",", ""))))
                     index += 1
+                elif index + 1 < len(toks) and re.fullmatch(
+                        r"-?\d[\d,]*(?:\.\d+)?", toks[index + 1]):
+                    # A lone leading word before a plain number list
+                    # is the topic ("analyze profit 100 200"); a word
+                    # before each number is its label (jan/feb/…).
+                    rest_are_numbers = all(
+                        re.fullmatch(r"-?\d[\d,]*(?:\.\d+)?", t)
+                        for t in toks[index + 1:])
+                    if not pairs and topic is None \
+                            and rest_are_numbers \
+                            and len(toks) - index > 2:
+                        topic = token
+                        index += 1
+                    else:
+                        pairs.append((token, float(
+                            toks[index + 1].replace(",", ""))))
+                        index += 2
                 else:
-                    pairs.append((token, float(
-                        tokens[index + 1].replace(",", ""))))
-                    index += 2
-            else:
-                valid = False
-        if valid and 2 <= len(pairs) <= 50:
+                    valid = False
+            if valid and 2 <= len(pairs) <= 50:
+                return topic, pairs
+            return None
+        parsed = _parse_pairs(tokens)
+        if parsed is None and len(tokens) > 2 and not re.fullmatch(
+                r"-?\d[\d,]*(?:\.\d+)?", tokens[0]):
+            # Leading topic before labelled pairs:
+            # "analyze expenses rent 10000 food 5000".
+            retry = _parse_pairs(tokens[1:])
+            if retry is not None and retry[0] is None:
+                parsed = (tokens[0], retry[1])
+        if parsed is not None:
             return {"command": "analyze_numbers",
-                    "topic": topic, "pairs": pairs}
+                    "topic": parsed[0], "pairs": parsed[1]}
     interest_calc = re.fullmatch(
         r"(simple|compound) interest (?:on )?(?:principal )?"
         r"([\d,]+(?:\.\d+)?)(?: rupees)?"
         r"(?: at| rate) " + _num + r"\s*(?:%|percent)?"
-        r"(?: for| time) " + _num + r"(?: years?)?", low)
+        r"(?: for| time)? " + _num + r"(?: years?)?", low)
     if interest_calc:
         principal = float(interest_calc.group(2).replace(",", ""))
         rate = float(interest_calc.group(3))
@@ -2345,8 +2388,9 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
                     "kind": price_inv.group(3), "pct": pct_v}
         return None
     pct_dir = re.fullmatch(
-        r"(?:percentage|percent) (?:increase|decrease) from "
-        + _amt + r" to " + _amt, low)
+        r"(?:(?:percentage|percent) (?:increase|decrease)|"
+        r"growth) from " + _amt + r" to " + _amt
+        + r"(?: percent)?", low)
     if pct_dir:
         start_v = float(pct_dir.group(1).replace(",", ""))
         end_v = float(pct_dir.group(2).replace(",", ""))
@@ -2421,8 +2465,9 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
             return {"command": "calculate",
                     "expression": expr or "(1)"}
         return None
+    # FIX43-E2E: "split bill 1200 for 3" fell through.
     split_bill = re.fullmatch(
-        r"split bill " + _amt + r" among (\d{1,6})"
+        r"split bill " + _amt + r" (?:among|for) (\d{1,6})"
         r"(?: people)?", low)
     if split_bill:
         amount_v = float(split_bill.group(1).replace(",", ""))
@@ -4733,7 +4778,8 @@ async def run_instant_command(  # noqa: PLR0911, PLR0912, PLR0915 — one branch
     if command == "extreme":
         values = plan["values"]
         pick = (max(values) if plan["kind"] in (
-            "largest", "biggest", "greatest") else min(values))
+            "largest", "biggest", "greatest", "highest",
+            "maximum") else min(values))
         shown = str(int(pick)) if pick == int(pick) else f"{pick:g}"
         listed = ", ".join(
             str(int(v)) if v == int(v) else f"{v:g}"
