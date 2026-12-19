@@ -456,6 +456,17 @@ _PAT_BLOCKED_MUTATION_PATTERNS = (
     re.compile(r"^/backups/[^/]+/verify$"),
     re.compile(r"^/agents/registry-freshness/refresh$"),
     re.compile(r"^/knowledge/code-map/refresh$"),
+    # FIX37-D: still-open execution/attestation doors of the same
+    # kinds. An admin-lite PAT could start a multi-persona debate
+    # (personas x rounds + synthesis model spend with no approval
+    # gate — the /teams/run execution start under another name),
+    # and record a re-embed pass as completed, clearing the
+    # embedding model-change block without re-embedding anything
+    # (an operator attestation, like approving a suite). Debate
+    # estimate/stop, embedding-consistency reads and ordinary
+    # admin-lite writes unchanged.
+    re.compile(r"^/teams/debate/run$"),
+    re.compile(r"^/memory/embedding-reembed$"),
 )
 
 # Extra writes the "chat" scope allows on top of read.

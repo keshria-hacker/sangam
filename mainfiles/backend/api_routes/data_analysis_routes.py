@@ -303,16 +303,37 @@ async def list_runs(limit: int = 100, db: AsyncSession = Depends(get_db),
     # runs accumulate per execution and each row's steps/method/
     # result JSON was hauled and parsed for the whole history
     # (500 runs x 20 KB result in the bench). ?limit= up to 500.
+    # FIX37-D: light list. No screen lists runs (the workspace
+    # polls the detail route), but every listed run hauled,
+    # parsed and shipped steps (each step's result), method and
+    # the full result — the same output three times (100 runs =
+    # 4.5 MB in the bench). Steps keep only their status (the
+    # progress a history list shows); method/result are omitted,
+    # not emptied. Detail/create/rerun responses stay whole.
     rows = (await db.execute(
         select(DataAnalysisRun.id, DataAnalysisRun.dataset_id,
                DataAnalysisRun.status, DataAnalysisRun.steps_json,
-               DataAnalysisRun.method_json, DataAnalysisRun.result_json,
                DataAnalysisRun.result_sha256, DataAnalysisRun.error,
                DataAnalysisRun.created_at)
         .where(DataAnalysisRun.user_id == user.id)
         .order_by(desc(DataAnalysisRun.created_at))
         .limit(max(1, min(limit, 500))))).all()
-    return {"runs": [_run_out(row) for row in rows]}
+    runs = []
+    for row in rows:
+        steps = loads_or(row.steps_json, {})
+        if not isinstance(steps, dict):
+            steps = {}
+        runs.append({
+            "id": row.id, "dataset_id": row.dataset_id,
+            "status": row.status,
+            "steps": {name: {"status": step.get("status")}
+                      for name, step in steps.items()
+                      if isinstance(step, dict)},
+            "result_sha256": row.result_sha256, "error": row.error,
+            "created_at": (row.created_at.isoformat()
+                           if row.created_at else None),
+        })
+    return {"runs": runs}
 
 
 @router.get("/data-analysis/runs/{run_id}")

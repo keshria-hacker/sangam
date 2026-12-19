@@ -590,6 +590,19 @@ _SECRET_PATTERNS = [
     # survives. Mirrored in the other scrub list.
     re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:[a-z][a-z0-9]{0,20}[_-])?(?:gemini|groq|mistral|cohere|deepseek|perplexity|xai|openrouter|huggingface|replicate|elevenlabs|bitlocker|filevault|luks|volume|tacacs|hotspot)[_-]?key[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{4,}([\"']?)"),
     re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:puk|wifi|wi-fi|hotspot)[_-]?code[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{3,}([\"']?)"),
+    # FIX37-D: shapes that still rode through both lists — a
+    # service_role_key (supabase_service_role_key=), a *_pat
+    # whose prefix is multi-segment (azure_devops_pat=; the
+    # one-segment github_pat was known), totp/otp seed labels
+    # (the seed_phrase/private_seed twins), a dsn/dsn_url
+    # (connection_string was known), mac/registration *_key,
+    # and a *_seed wallet label (metamask_seed=). Ordinary
+    # bookkeeping (sort_key/cache_key/primary_key/public_key/
+    # status_code/token_count/promo_code/seed_count) survives.
+    # Mirrored in the other scrub list.
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:[a-z][a-z0-9_-]{0,40}?)?(?:service[_-]?role|mac|registration)[_-]?key[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{4,}([\"']?)"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?[a-z][a-z0-9_-]{0,40}?[_-]pat[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{4,}([\"']?)"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:(?:totp|otp|mfa|2fa|authenticator|wallet|metamask|recovery|master)[_-]?seed|dsn(?:[_-]?(?:url|uri))?)[\"']?\s*[:=]\s*[\"']?)[^\s'\"]{4,}([\"']?)"),
 ]
 
 
