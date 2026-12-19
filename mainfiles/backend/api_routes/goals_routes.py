@@ -129,12 +129,15 @@ async def create_goal(
     return goal_out(row)
 
 
-def _page(limit: int, offset: int) -> int:
-    """P19-EVERYDAY paging guard shared by goals/tasks lists."""
+def _page(limit: int, offset: int) -> tuple[int, int]:
+    """P19-EVERYDAY paging guard shared by goals/tasks lists.
+
+    FIX30-BACKEND: also clamps a huge offset (SQLite INTEGER
+    overflow 500'd the list; PaginationParams clamps at 100M)."""
     if offset < 0:
         raise HTTPException(status_code=422,
                             detail="offset must not be negative")
-    return max(1, min(limit, 200))
+    return max(1, min(limit, 200)), min(offset, 100_000_000)
 
 
 @router.get("/goals")
@@ -148,7 +151,7 @@ async def list_goals(
     # P19-EVERYDAY: limit/offset paging with an exact total (the list
     # was unbounded), and task counts come from one grouped query for
     # the page instead of one query per goal (weak-laptop friendly).
-    limit = _page(limit, offset)
+    limit, offset = _page(limit, offset)
     stmt = select(Goal).where(Goal.user_id == user.id)
     if needle := q.strip():
         stmt = stmt.where(or_(
@@ -268,7 +271,7 @@ async def list_goal_tasks(
     user=Depends(get_current_user),
 ):
     # P19-EVERYDAY: paged with an exact total, like every other list.
-    limit = _page(limit, offset)
+    limit, offset = _page(limit, offset)
     goal = await _get_goal(db, user.id, goal_id)
     stmt = select(Task).where(Task.user_id == user.id,
                               Task.goal_id == goal.id)
@@ -298,7 +301,7 @@ async def list_tasks(
     # filter (the view filtered client-side over the whole list), and
     # limit/offset paging with an exact total. ``status`` composes
     # with ``open_only``: done + open-only is honestly empty.
-    limit = _page(limit, offset)
+    limit, offset = _page(limit, offset)
     if status is not None and status not in TASK_STATUSES:
         raise HTTPException(status_code=422,
                             detail=f"Unknown task status: {status}")

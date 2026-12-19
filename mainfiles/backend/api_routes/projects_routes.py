@@ -777,6 +777,7 @@ async def list_project_tasks(project_id: str, limit: int = 100, offset: int = 0,
     if offset < 0:
         raise HTTPException(status_code=422,
                             detail="offset must not be negative")
+    offset = min(offset, 100_000_000)  # FIX30-BACKEND: SQLite overflow
     limit = max(1, min(limit, 200))
     project, role = await _readable_project(db, project_id, user.id)
     stmt = select(Task).where(

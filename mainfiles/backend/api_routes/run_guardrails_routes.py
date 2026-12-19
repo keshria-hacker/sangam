@@ -500,11 +500,14 @@ class PlanAnnotationIn(BaseModel):
 
 class DecideIn(BaseModel):
     approved: bool
-    reason: str = ""
+    # FIX30-BACKEND: bounded — the reason is stored verbatim on the
+    # durable row and the edited instruction rides to the waiting
+    # stage as direction; both were unbounded (body-cap sized).
+    reason: str = Field(default="", max_length=2000)
     # P3-11: reviewer direction supplied with an approval
     # (edit-and-continue). Only honoured on approval and only
     # consumed by a waiting stage gate; a denial wins over any edit.
-    edited_instruction: str = ""
+    edited_instruction: str = Field(default="", max_length=12000)
     # P18-PLAN: per-step plan annotations for a build-stage gate
     # that carries plan steps. Applied against the recorded steps;
     # the annotated plan becomes the reviewer direction.
@@ -570,7 +573,7 @@ async def decide_approval(approval_id: str, payload: DecideIn,
     recorded durably and a resumed run sees it. A second decision
     is refused (409) — decisions apply once.
     """
-    from ..code_agent import resolve_approval
+    from ..code_agent import approval_gate_owner, resolve_approval
 
     row = await db.get(AgentApproval, approval_id)
     if not row:
@@ -580,6 +583,15 @@ async def decide_approval(approval_id: str, payload: DecideIn,
         run = await db.get(AgentRun, row.run_id)
         if not run or run.user_id != user.id:
             raise HTTPException(status_code=404, detail="Approval not found")
+    elif approval_gate_owner(approval_id) != user.id:
+        # FIX30-BACKEND: a row with no run link cannot be attributed
+        # to an account from the row alone — the pending list never
+        # shows it and the always/answer doors 404 it, but decide
+        # let ANY signed-in account transition it (and a resumed
+        # run would then see that stranger's decision). It stays
+        # decidable only while its live gate belongs to the caller,
+        # which is the chat flow that created it.
+        raise HTTPException(status_code=404, detail="Approval not found")
     if row.status != "pending":
         raise HTTPException(status_code=409,
                             detail=f"Approval already {row.status}; decisions apply once")

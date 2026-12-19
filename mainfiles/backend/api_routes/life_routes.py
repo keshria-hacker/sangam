@@ -84,6 +84,7 @@ async def list_life_entries(  # noqa: PLR0913, PLR0917 — FastAPI route: query 
                             detail=f"sort must be one of {', '.join(_LIFE_SORTS)}")
     if offset < 0:
         raise HTTPException(status_code=422, detail="offset must not be negative")
+    offset = min(offset, 100_000_000)  # FIX30-BACKEND: SQLite overflow
     needle = q.strip()
     if len(needle) > 200:
         raise HTTPException(status_code=422,

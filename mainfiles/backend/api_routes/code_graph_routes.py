@@ -199,8 +199,14 @@ async def _cached_conditional(request, key, produce):
         return conditional_body(request, body)
     lock = _payload_locks.setdefault(key, asyncio.Lock())
     if len(_payload_locks) > 64:
+        # FIX30-BACKEND: never evict a lock with queued waiters
+        # (artifact-kv/settings precedent). A holder releasing
+        # wakes the waiter but locked() reads False until it runs,
+        # so eviction in that window minted a second lock for the
+        # same key and two computes ran concurrently.
         for stale in [k for k, v in _payload_locks.items()
-                      if k != key and not v.locked()]:
+                      if k != key and not v.locked()
+                      and not getattr(v, "_waiters", None)]:
             del _payload_locks[stale]
     async with lock:
         body = _payload_cache.get(key)
@@ -211,6 +217,13 @@ async def _cached_conditional(request, key, produce):
                                    ensure_ascii=False, allow_nan=False,
                                    separators=(",", ":")).encode())
             if len(body) <= _PAYLOAD_CACHE_MAX_BYTES:
+                # FIX30-BACKEND: subtract any entry being replaced —
+                # a concurrent compute landing the same key first
+                # otherwise double-counts bytes and the cache
+                # permanently under-fills.
+                replaced = _payload_cache.get(key)
+                if replaced is not None:
+                    _payload_cache_bytes -= len(replaced)
                 _payload_cache[key] = body
                 _payload_cache_bytes += len(body)
                 while (len(_payload_cache) > _PAYLOAD_CACHE_MAX_ENTRIES

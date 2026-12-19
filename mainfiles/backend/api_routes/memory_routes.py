@@ -165,6 +165,8 @@ async def search_memories(
     if offset < 0:
         raise HTTPException(status_code=422,
                             detail="offset must not be negative")
+    # FIX30-BACKEND: huge offset overflowed SQLite / recall top_k.
+    offset = min(offset, 100_000_000)
     limit = min(max(1, limit), 100)
     kinds = [MemoryKind(kind)] if kind else None
     scope = await visible_memory_filters(db, user.id)

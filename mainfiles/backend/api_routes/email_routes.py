@@ -46,6 +46,26 @@ def _bad(exc: EmailError):
     raise HTTPException(status_code=422, detail=str(exc)) from None
 
 
+def _limit_or_422(payload: dict) -> int:
+    """Raw-body ``limit`` as an int, or the plain 422.
+
+    FIX30-BACKEND: the inline int() conversions caught only
+    ValueError, so a list/dict limit (TypeError) or 1e999
+    (OverflowError) 500'd. Bool is not a limit either. Range
+    clamping stays with sync/search_account."""
+    raw = payload.get("limit")
+    if isinstance(raw, bool):
+        raise HTTPException(status_code=422,
+                            detail="limit must be an integer")
+    if not raw:
+        return 100
+    try:
+        return int(raw)
+    except (TypeError, ValueError, OverflowError):
+        raise HTTPException(status_code=422,
+                            detail="limit must be an integer") from None
+
+
 async def _own_account(db, user, account_id: str) -> EmailAccount:
     acct = await db.get(EmailAccount, account_id)
     if acct is None or acct.user_id != user.id:
@@ -166,7 +186,7 @@ async def sync_email_account(account_id: str, request: Request,
         payload = {}
     try:
         result = await sync_account(
-            db, acct, limit=int(payload.get("limit") or 100))
+            db, acct, limit=_limit_or_422(payload))
     except (EmailError, ValueError) as exc:
         _bad(exc if isinstance(exc, EmailError)
              else EmailError("limit must be an integer"))
@@ -213,7 +233,7 @@ async def search_email_account(account_id: str, request: Request,
         return await search_account(
             db, acct, str(payload.get("query") or ""),
             folder=str(payload.get("folder") or "INBOX"),
-            limit=int(payload.get("limit") or 100))
+            limit=_limit_or_422(payload))
     except (EmailError, ValueError) as exc:
         _bad(exc if isinstance(exc, EmailError)
              else EmailError("limit must be an integer"))
@@ -256,7 +276,8 @@ async def list_email_messages(  # noqa: PLR0913, PLR0917 — query filters
                               db: AsyncSession = Depends(get_db),
                               user=Depends(get_current_user)):
     limit = max(1, min(limit, 200))
-    offset = max(0, offset)
+    # FIX30-BACKEND: huge offset overflowed SQLite INTEGER (500).
+    offset = max(0, min(offset, 100_000_000))
     stmt = select(EmailMessageRow).where(
         EmailMessageRow.user_id == user.id)
     if account_id:
@@ -469,6 +490,7 @@ async def list_email_drafts(q: str = "", limit: int = 50, offset: int = 0,
     if offset < 0:
         raise HTTPException(status_code=422,
                             detail="offset must not be negative")
+    offset = min(offset, 100_000_000)  # FIX30-BACKEND: SQLite overflow
     stmt = select(EmailDraft).where(EmailDraft.user_id == user.id)
     if needle:
         stmt = stmt.where(or_(

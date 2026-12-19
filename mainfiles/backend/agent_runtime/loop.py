@@ -48,11 +48,19 @@ class SteeringQueue:
         self._aborted = False
         self._abort_reason = ""
 
+    # FIX30-BACKEND: size bound, not only count — 100 queued
+    # messages of body-cap size retained ~800 MiB per queue.
+    MAX_MESSAGE_CHARS = 8000
+
     def steer(self, message: str) -> dict:
         """Inject a user message into a running run. Returns its position."""
         text = (message or "").strip()
         if not text:
             raise ValueError("steering message must not be empty")
+        if len(text) > self.MAX_MESSAGE_CHARS:
+            raise ValueError(
+                f"steering message is too long "
+                f"({self.MAX_MESSAGE_CHARS} characters max)")
         with self._lock:
             if len(self._messages) >= 100:  # P5-C: bounded queue
                 raise ValueError("steering queue is full (100 messages)")
@@ -73,7 +81,8 @@ class SteeringQueue:
     def abort(self, reason: str = "") -> None:
         with self._lock:
             self._aborted = True
-            self._abort_reason = reason or "aborted by user"
+            # FIX30-BACKEND: retained + echoed; cap like other reasons.
+            self._abort_reason = (reason or "aborted by user")[:500]
 
     @property
     def aborted(self) -> bool:
@@ -378,7 +387,7 @@ def compact(messages: list[dict], read_files: list[str] | None = None,
     counts — it never invents outcomes. File lists are deduplicated,
     sorted, and capped at 200 entries each.
     """
-    msgs = list(messages or [])
+    msgs = [m for m in (messages or []) if isinstance(m, dict)]
     user_msgs = [str(m.get("content", "")) for m in msgs if m.get("role") == "user"]
     asst_msgs = [str(m.get("content", "")) for m in msgs
                  if m.get("role") == "assistant" and str(m.get("content", "")).strip()]
@@ -392,12 +401,17 @@ def compact(messages: list[dict], read_files: list[str] | None = None,
         f"Files read: {len(read_files or [])}; files modified: {len(modified_files or [])}\n"
         f"Latest conclusion: {conclusion}"
     )[:max_chars]
+    # FIX30-BACKEND: cap each retained name too — 200 entries of
+    # unbounded length x 256 branches was body-cap sized memory.
+    def _names(values) -> list[str]:
+        return sorted({str(v)[:512] for v in (values or [])})[:200]
+
     return CompactionSummary(
         branch_id=f"br-{uuid.uuid4().hex[:12]}",
         parent_branch_id=parent_branch_id,
         summary=summary,
-        read_files=sorted(set(read_files or []))[:200],
-        modified_files=sorted(set(modified_files or []))[:200],
+        read_files=_names(read_files),
+        modified_files=_names(modified_files),
         message_count=len(msgs))
 
 
@@ -415,6 +429,10 @@ class BranchStore:
     def __init__(self) -> None:
         self._branches: dict[str, CompactionSummary] = {}
         self._owners: dict[str, str | None] = {}
+        # FIX30-BACKEND: save/resume/list can run on different
+        # threads (route + worker); eviction racing a list/resume
+        # could KeyError or resurrect an evicted owner row.
+        self._lock = threading.Lock()
 
     def _evict(self) -> None:
         while len(self._branches) > self.MAX_BRANCHES:
@@ -424,21 +442,24 @@ class BranchStore:
 
     def save(self, summary: CompactionSummary,
              owner_id: str | None = None) -> CompactionSummary:
-        self._branches[summary.branch_id] = summary
-        self._owners[summary.branch_id] = owner_id
-        self._evict()
+        with self._lock:
+            self._branches[summary.branch_id] = summary
+            self._owners[summary.branch_id] = owner_id
+            self._evict()
         return summary
 
     def get(self, branch_id: str) -> CompactionSummary | None:
-        return self._branches.get(branch_id)
+        with self._lock:
+            return self._branches.get(branch_id)
 
     def list_branches(self, owner_id: str | None = None,
                       *, filter_owner: bool = False) -> list[dict]:
         """Branches, optionally only ``owner_id``'s (P5-C: the API
         always filters, so one account never lists another's
         compaction summaries)."""
-        return [b.to_dict() for bid, b in self._branches.items()
-                if not filter_owner or self._owners.get(bid) == owner_id]
+        with self._lock:
+            return [b.to_dict() for bid, b in self._branches.items()
+                    if not filter_owner or self._owners.get(bid) == owner_id]
 
     def resume(self, branch_id: str, new_messages: list[dict] | None = None,  # noqa: PLR0913
                read_files: list[str] | None = None,
@@ -447,17 +468,25 @@ class BranchStore:
                *, filter_owner: bool = False) -> CompactionSummary:
         """Resume a branch: compact new messages as its child branch.
         With ``filter_owner``, another account's branch is unknown."""
-        parent = self._branches.get(branch_id)
-        if parent is None or (filter_owner
-                              and self._owners.get(branch_id) != owner_id):
+        with self._lock:
+            parent = self._branches.get(branch_id)
+            parent_owner = self._owners.get(branch_id)
+        if parent is None or (filter_owner and parent_owner != owner_id):
             raise ValueError(f"unknown branch: {branch_id!r}")
         merged_read = list(parent.read_files) + list(read_files or [])
         merged_mod = list(parent.modified_files) + list(modified_files or [])
         child = compact(new_messages or [], read_files=merged_read,
                         modified_files=merged_mod, parent_branch_id=branch_id)
+        # FIX30-BACKEND: the parent summary was prepended whole, so
+        # each resume grew the summary by ~2k without bound (and
+        # every list/response carried it). Keep a bounded parent
+        # excerpt; the child's own summary stays whole.
+        parent_excerpt = parent.summary[:1500]
         child.summary = (f"Resumed from branch {branch_id}.\n"
-                         f"Parent summary:\n{parent.summary}\n---\n{child.summary}")
-        self._branches[child.branch_id] = child
-        self._owners[child.branch_id] = self._owners.get(branch_id)
-        self._evict()
+                         f"Parent summary:\n{parent_excerpt}\n---\n"
+                         f"{child.summary}")[:4000]
+        with self._lock:
+            self._branches[child.branch_id] = child
+            self._owners[child.branch_id] = parent_owner
+            self._evict()
         return child

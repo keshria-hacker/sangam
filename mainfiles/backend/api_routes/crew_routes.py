@@ -405,7 +405,9 @@ async def list_crew_runs(db: AsyncSession = Depends(get_db),
     rows = (await db.execute(
         select(CrewRun).where(CrewRun.user_id == user.id)
         .order_by(desc(CrewRun.created_at))
-        .limit(max(1, min(100, limit))).offset(max(0, offset))
+        .limit(max(1, min(100, limit)))
+        # FIX30-BACKEND: huge offset overflowed SQLite INTEGER.
+        .offset(max(0, min(offset, 100_000_000)))
     )).scalars().all()
     return {"crews": [row.to_dict() for row in rows]}
 
