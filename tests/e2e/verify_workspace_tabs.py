@@ -11752,7 +11752,7 @@ def verify_studio_pipeline_job_close(page, url):
         # D-POL-5 (R-20): the pipeline form sits above the jobs list now —
         # no longer hidden in a collapsed <details>.
         expect(body.get_by_role('button', name='Start creating')).to_be_visible()
-        body.get_by_role('textbox', name='Pipeline script or prompt').fill('Hello pipeline')
+        body.get_by_role('textbox', name='Words to turn into voice, image or audiobook').fill('Hello pipeline')
         with page.expect_request(lambda req: req.method == 'POST' and req.url.endswith('/media-jobs')):
             body.get_by_role('button', name='Start creating').click()
         expect(section).to_have_attribute('data-workspace-pending-action', '')
@@ -16807,7 +16807,7 @@ def main():
                 create.locator('[data-createsub="media"]').click()
                 create.locator('[data-media-mode="pipeline"]').click()
                 studio = create.locator('[data-media-host="pipeline"]')
-                script = studio.get_by_role('textbox', name='Pipeline script or prompt')
+                script = studio.get_by_role('textbox', name='Words to turn into voice, image or audiobook')
                 script.fill('A benign audiobook story')
                 studio.locator('#studioKind').select_option('audiobook')
                 studio.get_by_role('checkbox', name='Pause for approval between steps').check()

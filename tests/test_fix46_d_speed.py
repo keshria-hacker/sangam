@@ -61,7 +61,7 @@ def _request(etag=None):
 def test_first_load_headroom_restored_dead_code_gone():
     total, _names = _first_load()
     assert total <= 455_000, total  # budget unchanged, never raised
-    assert total == 454_398, total  # FIX49-D dead eager trim measured (budget 455,000)
+    assert total == 454_056, total  # FIX49-D dead eager trim measured (budget 455,000)
     assert total < 455_000
     css = (_FE / "css/style.css").read_text(encoding="utf-8")
     for dead in (".skills-detail", ".settings-tab", ".temp-popover",

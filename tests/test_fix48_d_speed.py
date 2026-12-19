@@ -59,7 +59,7 @@ from test_fix43_speed import _first_load  # noqa: E402
 def test_first_load_dead_css_trimmed():
     total, _names = _first_load()
     assert total <= 455_000, total  # budget unchanged, never raised
-    assert total == 454_398, total  # FIX49-D dead eager trim measured (budget 455,000)
+    assert total == 454_056, total  # FIX49-D dead eager trim measured (budget 455,000)
     assert total < 454_889  # strictly below round start
     css = (_FE / "css/style.css").read_text(encoding="utf-8")
     for dead in (".studio-preview-card", ".studio-preview-muted",

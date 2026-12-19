@@ -67,7 +67,7 @@ from test_fix43_speed import _first_load  # noqa: E402
 def test_first_load_dead_eager_trimmed():
     total, _names = _first_load()
     assert total <= 455_000, total  # budget unchanged, never raised
-    assert total == 454_398, total
+    assert total == 454_056, total
     assert total < 454_449  # strictly below round start
     constants = (_FE / "js/shared/constants.js").read_text(encoding="utf-8")
     state = (_FE / "js/core/state.js").read_text(encoding="utf-8")
