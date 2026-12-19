@@ -1559,3 +1559,38 @@ input:disabled,select:disabled,textarea:disabled{opacity:.55;cursor:not-allowed;
   input,select,textarea,.abar-fill{transition:none;}
   .btn-primary:active,.btn-secondary:active{transform:none;}
 }
+/* FIX46-I reference mechanisms (Design Skills Part 07, record in
+   docs/planning/fix46/REFERENCES-DESIGN-SKILLS-07.md). Lazy sheet:
+   first load untouched. No external icon/font/animation service is
+   called; Sangam's one vendored icon family and self-hosted fonts
+   stay the only sources. */
+/* One icon family, one optical box (icon-catalogue lesson: mixed
+   glyph advance widths make icon rows jitter). Icon-only controls
+   centre every glyph in the same 1em box; colour/size still inherit
+   from the control (DESIGN.md Icons). */
+.icon-btn .fa-solid,.icon-btn .fa-regular,.icon-btn .fa-brands{
+  width:1em;text-align:center;flex:none;}
+/* Honest type (font-direction lesson): each self-hosted family ships
+   one real weight file, so the browser must never fake-bold or
+   fake-italic it into a smeared second weight; optical sizing lets
+   variable/system faces pick their true cut. */
+body{font-synthesis:none;font-optical-sizing:auto;}
+/* Calm motion (animation-catalogue lesson): looping marks exist
+   only as loading indicators (DESIGN.md Motion); when the user asks
+   for reduced motion they stop outright, not merely shorten. The
+   global rule in style.css already collapses durations — this
+   removes the loop itself for the named loading marks. */
+@media (prefers-reduced-motion:reduce){
+  .spinner-ring,.spinner-ring::before,.spinner-dot,
+  .sg-inline-loader::before,.sg-inline-loader::after,
+  .welcome-flame,.stream-cursor,.icon-btn.recording{
+    animation:none;}
+}
+body[data-reduce-motion] .spinner-ring,
+body[data-reduce-motion] .spinner-ring::before,
+body[data-reduce-motion] .spinner-dot,
+body[data-reduce-motion] .sg-inline-loader::before,
+body[data-reduce-motion] .sg-inline-loader::after,
+body[data-reduce-motion] .welcome-flame,
+body[data-reduce-motion] .stream-cursor,
+body[data-reduce-motion] .icon-btn.recording{animation:none;}
