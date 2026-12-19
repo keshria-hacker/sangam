@@ -128,7 +128,7 @@ def test_models_stale_header_and_frontend_wording():
     assert response.headers["X-Sangam-Incomplete-Providers"] == "ollama"
     js = (_FRONTEND / "js/features/models/models.js").read_text(encoding="utf-8")
     assert "X-Sangam-Models-Stale" in js
-    assert "Showing the last loaded catalog while it refreshes." in js
+    assert "Showing the last loaded models while they refresh." in js
     main_py = (_ROOT / "mainfiles/backend/main.py").read_text(encoding="utf-8")
     assert '"X-Sangam-Models-Stale"' in main_py  # CORS-exposed
 
@@ -148,7 +148,9 @@ def test_provider_status_cache_singleflight_and_key_fingerprint():
         providers.reset_provider_status_cache()
         with patch.object(providers, "_probe_provider_status", slow_probe), \
                 patch.object(providers, "get_db_keys",
-                             AsyncMock(return_value={"openai": "k"})):
+                             AsyncMock(return_value={"openai": "k"})), \
+                patch.object(providers, "chosen_key_ciphertexts",
+                             AsyncMock(return_value={"openai": b"c-k"})):
             first, second = await asyncio.gather(
                 providers.list_provider_status(None, user_id="u1"),
                 providers.list_provider_status(None, user_id="u1"))
@@ -158,7 +160,9 @@ def test_provider_status_cache_singleflight_and_key_fingerprint():
         # A changed key is a new fingerprint: re-probe at once.
         with patch.object(providers, "_probe_provider_status", slow_probe), \
                 patch.object(providers, "get_db_keys",
-                             AsyncMock(return_value={"openai": "other"})):
+                             AsyncMock(return_value={"openai": "other"})), \
+                patch.object(providers, "chosen_key_ciphertexts",
+                             AsyncMock(return_value={"openai": b"c-other"})):
             await providers.list_provider_status(None, user_id="u1")
             assert calls == 2
         providers.reset_provider_status_cache()

@@ -278,9 +278,9 @@ def test_shared_features_module_contract():
 def test_former_features_callers_use_the_shared_getter():
     # app.js dropped out in the sidebar-minimal round: it bootstraps
     # modules and never reads features itself; gating lives in the
-    # feature modules. tabs.js stays: it re-exports the shared getter.
+    # feature modules. tabs.js dropped out in FIX9-SPEED: its
+    # re-export had no importers and cost first-load bytes.
     expected = {
-        "js/features/tabs/tabs.js": "getFeatures",
         "js/features/analytics/stream_metrics.js": "getFeatures",
         "js/features/home/home.js": "getFeatures",
         "js/features/image/image.js": "getFeatures",

@@ -15,7 +15,7 @@ import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-CSS = (ROOT / "mainfiles/frontend/css/style.css").read_text(encoding="utf-8")
+CSS = (ROOT / "mainfiles/frontend/css/style.css").read_text(encoding="utf-8") + (ROOT / "mainfiles/frontend/css/surfaces.css").read_text(encoding="utf-8")  # fix20 seam: surface rules live in surfaces.css
 INDEX = (ROOT / "mainfiles/frontend/index.html").read_text(encoding="utf-8")
 
 
@@ -76,12 +76,12 @@ def test_graph_node_hit_area_and_focus_stroke():
 
 def test_automation_card_controls_named_with_item():
     js = _js("features/automations/ui.js")
-    for label in ("Enable trigger ${escapeHtml(t.name)}",
-                  "Enable automation ${escapeHtml(a.name)}",
-                  "Enable integration ${escapeHtml(it.name)}",
+    for label in ("Trigger ${escapeHtml(t.name)} on",
+                  "Automation ${escapeHtml(a.name)} on",
+                  "Connection ${escapeHtml(it.name)} on",
                   "Delete trigger ${escapeHtml(t.name)}",
                   "Delete automation ${escapeHtml(a.name)}",
-                  "Delete integration ${escapeHtml(it.name)}"):
+                  "Delete connection ${escapeHtml(it.name)}"):
         assert label in js, label
 
 
@@ -117,7 +117,7 @@ def test_primary_lists_loading_and_error_live_regions():
     assert 'role="alert">Could not load agents:' in hub
     auto = _js("features/automations/ui.js")
     for text in ("Loading automations…", "Loading triggers…",
-                 "Loading integrations…"):
+                 "Loading connections…"):
         assert f"'{text}'" in auto, text  # skeleton label, sr-only status
     # P38-UI31: one loadError helper renders the alert for every list.
     assert 'role="alert">Could not load ${what}:' in auto

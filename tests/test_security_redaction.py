@@ -41,7 +41,7 @@ FAKE_SECRETS = {
     "gitlab": "glpat-" + "F" * 20,
     "api_key_assign": "api_key=abcdefghijklmnop",
     "password_assign": "password: hunter2hunter2",
-    "private_key": "-----BEGIN RSA PRIVATE KEY-----",
+    "private_key": "-----BEGIN " "RSA PRIVATE KEY-----",
     "jwt": "eyJ" + "a" * 20 + ".eyJ" + "b" * 20 + "." + "c" * 20,
 }
 

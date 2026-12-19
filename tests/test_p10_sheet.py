@@ -326,7 +326,8 @@ def test_frontend_grid_surface():
         assert needle in grid, needle
     assert "mountSpreadsheet" in hub
     assert "eval(" not in core and "Function(" not in core
-    css = (_ROOT / "mainfiles/frontend/css/style.css").read_text(encoding="utf-8")
+    css = ((_ROOT / "mainfiles/frontend/css/style.css").read_text(encoding="utf-8")
+           + (_ROOT / "mainfiles/frontend/css/surfaces.css").read_text(encoding="utf-8"))
     assert ".sheet-grid" in css and ".sheet-cell" in css
 
 

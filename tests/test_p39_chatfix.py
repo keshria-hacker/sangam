@@ -316,7 +316,9 @@ def test_composer_progressive_disclosure_more():
     assert 'id="composerMoreBtn"' in HTML
     assert 'id="composerMore"' in HTML
     # Secondary controls live inside the More group, primary stay out.
-    more = HTML[HTML.index('id="composerMore"'):HTML.index('id="tokenCounter"')]
+    # FIX11-CHATBOX: meta/token now sit before Send, ahead of the
+    # (absolutely positioned) More menu in DOM order.
+    more = HTML[HTML.index('id="composerMore"'):HTML.index('id="chatProjectSource"')]
     for marker in ("chatAnswerQuery", "chatBackgroundBtn",
                    "chatTemporaryBtn", "runsBtn"):
         assert marker in more, marker

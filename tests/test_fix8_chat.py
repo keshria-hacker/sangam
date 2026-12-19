@@ -55,11 +55,10 @@ def test_reminder_stated_times_fall_through_not_no_time():
         "remind me at 5 to call mom",
         "remind me to call mom at noon",
         "remind me to call mom tomorrow at midnight",
-        "remind me to call mom next Monday",
         "remind me to call mom this evening",
         "remind me to pay rent every day at 9 am",
         "remind me to take medicine daily",
-        "remind me to call mom in half an hour",
+        # FIX23-E2E: "in half an hour" is now honoured exactly.
         "remind me to call mom in a few minutes",
         "remind me to submit the form by Friday",
         "remind me to call mom on 25 December",
@@ -77,6 +76,9 @@ def test_reminder_stated_times_fall_through_not_no_time():
     assert parse("remind me to call mom at 5 pm")["due"]["kind"] == "next_at"
     assert parse("remind me to call mom in 2 hours")["due"]["kind"] == (
         "in_minutes")
+    # FIX26-E2E: next-<weekday> honoured since FIX24; pin updated.
+    assert parse("remind me to call mom next Monday")["due"] == {
+        "kind": "weekday_at", "weekday": 0, "hour": 9, "minute": 0}
 
 
 def test_instant_natural_please_now_and_can_you():
@@ -134,6 +136,11 @@ def test_timer_label_plain_hours():
 
         async def flush(self):
             pass
+
+        async def execute(self, _stmt):
+            # FIX22-E2E: instant creates journal since FIX19;
+            # the prune DELETE needs execute on the fake.
+            return None
 
     # 90-minute timer: label must not read "5400 seconds".
     msg = asyncio.run(run_instant_command(

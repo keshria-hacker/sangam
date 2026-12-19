@@ -49,7 +49,7 @@ def test_approval_poll_is_fallback_not_heartbeat():
 
 
 def test_mobile_touch_and_form_floor():
-    css = _read("css/style.css")
+    css = _read("css/style.css") + _read("css/surfaces.css")  # shipped CSS (FIX13 seam)
     assert "@media (pointer:coarse){" in css
     assert ".icon-btn,.tab-add,.toast-close,.sidebar-drawer-close,.sidebar-search-filter{min-width:44px;min-height:44px;}" in css
     assert ".tab{min-height:44px;}" in css

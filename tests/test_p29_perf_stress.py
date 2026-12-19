@@ -339,12 +339,14 @@ def test_deeply_nested_scopes_blob_degrades():
         id="t1", name="n", prefix="sgm_", scopes_json=deep,
         created_at=None, expires_at=None, last_used_at=None,
         revoked_at=None)
-    assert _token_out(row)["scopes"] == ["read"]
+    # FIX25-SEC: a corrupt blob fails closed to no scopes, in
+    # the list display exactly as in enforcement (was ["read"]).
+    assert _token_out(row)["scopes"] == []
     assert _pat_scopes(SimpleNamespace(scopes_json=deep)) == []
-    # Ordinary and merely-corrupt blobs keep their old behaviour.
+    # Ordinary blobs keep their behaviour.
     row.scopes_json = '["read", "chat"]'
     assert _token_out(row)["scopes"] == ["read", "chat"]
     row.scopes_json = "not json"
-    assert _token_out(row)["scopes"] == ["read"]
+    assert _token_out(row)["scopes"] == []
     assert _pat_scopes(
         SimpleNamespace(scopes_json='["chat", 3]')) == ["chat"]

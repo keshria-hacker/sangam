@@ -129,7 +129,8 @@ def test_plain_copy_no_jargon_first():
     knowledge = _read("js/features/knowledge/knowledge.js")
     assert "Ask your documents" in knowledge
     assert "Ingest a public web page" not in knowledge
-    assert "Refresh catalogue" in _read("js/features/models/catalog.js")
+    # FIX36-C: plain-first — "Refresh models", not "Refresh catalogue".
+    assert "Refresh models" in _read("js/features/models/catalog.js")
     automations = _read("js/features/automations/ui.js")
     assert 'class="btn-secondary btn-sm" id="trgNew"' in automations
     assert 'class="btn-secondary btn-sm" id="intgNew"' in automations

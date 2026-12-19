@@ -148,7 +148,8 @@ def test_tab_text_contrast_aa_on_transparent_and_tint():
     css = _read("css/style.css")
     themes = {
         "light": _tokens(css, '[data-theme="light"]'),
-        "dark": _tokens(css, '[data-theme="dark"]'),
+        # FIX13-UITABS: dark tokens now share the oled selector list.
+        "dark": _tokens(css, '[data-theme="dark"],[data-theme="oled"]'),
         "contrast": _tokens(css, ":root[data-high-contrast]"),
     }
     # High-contrast overrides sit on the dark token set.

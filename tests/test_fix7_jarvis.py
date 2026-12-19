@@ -74,13 +74,11 @@ def test_instant_reminder_stated_time_never_saved_no_time():
 
     # A stated time the grammar cannot honour must fall through to
     # the model, not save a no-time reminder that never announces.
+    # FIX23-E2E: tonight / in an hour / tomorrow morning are now
+    # honoured exactly (see test_fix23_e2e), not refusals.
     for text in ("remind me to pay rent on Friday",
-                 "remind me to call tonight",
                  "remind me to call in 2 weeks",
-                 "remind me to call in an hour",
                  "remind me to call at 17:00",
-                 "remind me tomorrow morning to call",
-                 "remind me to call tomorrow morning",
                  "remind me to"):
         assert parse(text) is None, text
     got = parse("remind me to call in 30 minutes please")
