@@ -690,19 +690,24 @@ def _fmt_num(value: float) -> str:
 
 # FIX29-E: number in words in the Indian system (lakh/crore) —
 # how a cheque or form is filled here, not million/billion.
-_ONES = ("zero", "one", "two", "three", "four", "five", "six",
+# FIX32-E2E: these tuples shadowed the _ONES/_TENS dicts above,
+# so every word-number parse (spoken sums, "timer for five
+# minutes", "remind me in five minutes/at five pm") crashed
+# with TypeError since FIX29 — the endpoint 500'd and chat fell
+# to the model. Distinct names; both tables live.
+_ONES_WORDS = ("zero", "one", "two", "three", "four", "five", "six",
          "seven", "eight", "nine", "ten", "eleven", "twelve",
          "thirteen", "fourteen", "fifteen", "sixteen",
          "seventeen", "eighteen", "nineteen")
-_TENS = ("", "", "twenty", "thirty", "forty", "fifty", "sixty",
+_TENS_WORDS = ("", "", "twenty", "thirty", "forty", "fifty", "sixty",
          "seventy", "eighty", "ninety")
 
 
 def _under_hundred_words(value: int) -> str:
     if value < 20:
-        return _ONES[value]
+        return _ONES_WORDS[value]
     tens, ones = divmod(value, 10)
-    return _TENS[tens] + (f"-{_ONES[ones]}" if ones else "")
+    return _TENS_WORDS[tens] + (f"-{_ONES_WORDS[ones]}" if ones else "")
 
 
 def _indian_number_words(value: int) -> str:
@@ -1061,6 +1066,37 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
                "what works without a model",
                "commands without a model"):
         return {"command": "help"}
+    # FIX32-E2E: the very first words a customer tries — "hi",
+    # "who are you", "thank you", "bye" — fell through to the
+    # model, so a no-model user got silence for a greeting.
+    # Whole-message only; "hello world program" still chats.
+    if low in ("hi", "hello", "hey", "hi there", "hello there",
+               "namaste", "good morning", "good afternoon",
+               "good evening"):
+        return {"command": "greeting", "kind": "hello"}
+    if low in ("who are you", "what is your name",
+               "what's your name", "tum kaun ho",
+               "tumhara naam kya hai", "mera naam kya hai"):
+        return {"command": "greeting", "kind": "identity"}
+    if low in ("how are you", "are you there", "are you online",
+               "are you working"):
+        return {"command": "greeting", "kind": "status"}
+    if low in ("thank you", "thanks", "thank you so much",
+               "dhanyavaad", "dhanyavad", "shukriya"):
+        return {"command": "greeting", "kind": "thanks"}
+    if low in ("bye", "goodbye", "good bye", "see you",
+               "see you later"):
+        return {"command": "greeting", "kind": "bye"}
+    # FIX32-E2E: "dark mode" / "turn on dark mode" fell through
+    # though the theme setting is one switch (paper/ink).
+    if low in ("dark mode", "turn on dark mode",
+               "switch to dark mode", "enable dark mode",
+               "make it dark"):
+        return {"command": "theme", "value": "dark"}
+    if low in ("light mode", "turn on light mode",
+               "switch to light mode", "enable light mode",
+               "make it light", "turn off dark mode"):
+        return {"command": "theme", "value": "light"}
     if low in ("stop", "stop talking", "stop speaking",
                "be quiet", "quiet"):
         return {"command": "stop"}
@@ -1136,7 +1172,8 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
             r"( is it| now)?", low) or low in (
             "what time is it", "tell me the time",
             "can you tell me the time", "could you tell me the time",
-            "can you tell me what time it is",
+            "can you tell me what time it is", "show me the time",
+            "show the time",
             # FIX16-E2E: Hindi spoken time (Roman + Devanagari)
             # fell through to the model — FIX15 honest remainder.
             "samay kya hai", "kya samay hai", "samay batao",
@@ -1156,6 +1193,11 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
             "what day is it today", "which day is it today",
             "tell me what day it is",
             "what is today", "tell me the date",
+            # FIX32-E2E: apostrophe-less / polite date asks.
+            "tell me today's date", "tell me todays date",
+            "whats todays date", "what's todays date",
+            "day today", "which day", "what month is it",
+            "what year is it", "current year", "current month",
             # FIX16-E2E: Hindi spoken date/day, same defect class.
             "aaj ki tareekh kya hai", "aaj ki tarikh kya hai",
             "tareekh batao", "aaj kaun sa din hai",
@@ -1273,9 +1315,9 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
         return {"command": "reciprocal",
                 "value": float(reciprocal.group(1))}
     unit_span = re.fullmatch(
-        r"how many (seconds?|minutes?|hours?|days?) "
+        r"how many (seconds?|minutes?|hours?|days?|weeks?|months?) "
         r"(?:are )?(?:in|are in) an? "
-        r"(minute|hour|day|week|year)", low)
+        r"(minute|hour|day|week|month|year)", low)
     if unit_span:
         return {"command": "unit_span",
                 "small": unit_span.group(1).rstrip("s"),
@@ -1307,7 +1349,13 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
                # FIX31-E2E: "anything urgent" / "any updates" are
                # the same two-way telling ask.
                "anything urgent", "any updates", "updates",
-               "anything new"):
+               "anything new",
+               # FIX32-E2E: pending/overdue/today's-work asks are
+               # the same two-way telling question.
+               "what is pending", "pending tasks", "what is overdue",
+               "overdue tasks", "today's tasks", "todays tasks",
+               "tasks today", "reminders today",
+               "my reminders today", "what do i have today"):
         return {"command": "what_needs_me"}
     if re.fullmatch(
             r"(turn (the )?volume (up|down)|volume (up|down)|"
@@ -1350,6 +1398,20 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
                             expression)
         return {"command": "calculate", "expression": expression}
 
+    # FIX32-E2E: a bare sum typed alone ("2+2", "17 * 6",
+    # "(2+3)*4") fell through to the model — the most basic
+    # calculator ask there is. Digits/operators only, a real
+    # operator required, ISO dates excluded whole.
+    if re.fullmatch(r"-?\(?[0-9][0-9,.+*/() %x×\-]*", low) \
+            and re.search(r"[+*/%x×]", low) or (
+            re.fullmatch(r"-?[0-9][0-9,. ()]*-[0-9][0-9,. ()]*", low)
+            and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", low)):
+        expression = re.sub(r"(?<=[0-9]),(?=[0-9])", "",
+                            low.strip().rstrip("="))
+        expression = re.sub(r"(?<=[0-9])\s*[x×]\s*(?=[0-9])", "*",
+                            expression)
+        return {"command": "calculate", "expression": expression}
+
     # Note: keep the user's own words/case for the saved text.
     match = re.match(
         # FIX23-E2E: "add a note buy milk" fell through.
@@ -1358,7 +1420,7 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
         # through while "add task"/"add goal" worked bare.
         r"save a note|save note|add a note|add note|create note|"
         r"new note|"
-        r"make note|note that|remember that)"
+        r"make note|note that|remember that|remember(?=\s+(?:my|i)\s))"
         r"(?:\s+saying|\s+that)?([:\s]+)(.+)$",
         raw, flags=re.IGNORECASE)
     if match and match.group(3).strip(" ."):
@@ -1456,6 +1518,25 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     # "my calendar" / "what's on my calendar today" fell through
     # while "show my calendar" opened it and bare "my tasks"
     # worked (FIX30). Look-alikes still fall through.
+    # FIX32-E2E: "my schedule" / "events today" / "my documents"
+    # / "my workflows" / "my chats" fell through while "my
+    # calendar"/"my tasks" worked — same possessive ask.
+    if low in ("my schedule", "schedule today",
+               "what is my schedule today",
+               "what's my schedule today", "events today",
+               "my events", "show my events", "calendar today",
+               "what events today", "what events are today"):
+        return {"command": "open_surface",
+                "surface_id": "work.calendar"}
+    _my_surface = re.fullmatch(
+        r"(?:(?:show|list|open)(?: me)?(?: my)?|my)\s+"
+        r"(documents|workflows|automations|chats)", low)
+    if _my_surface:
+        return {"command": "open_surface", "surface_id": {
+            "documents": "create.documents",
+            "workflows": "work.workflows",
+            "automations": "work.automations",
+            "chats": "chat"}[_my_surface.group(1)]}
     if low in ("my calendar", "what's on my calendar",
                "what is on my calendar",
                "what's on my calendar today",
@@ -1464,7 +1545,7 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
         return {"command": "open_surface",
                 "surface_id": "work.calendar"}
     match = re.fullmatch(
-        r"(?:(?:show|list|tell me|what are|open)(?: me)?(?: my)?|my)"
+        r"(?:(?:could you |can you )?(?:show|list|tell me|what are|open)(?: me)?(?: my)?|my)"
         r"\s+(tasks|reminders|goals|notes)", low)
     if match:
         return {"command": "list_mine", "kind": match.group(1)}
@@ -1487,6 +1568,23 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
         if rest.strip(" ."):
             return _parse_reminder(rest)
         return None
+
+    # FIX32-E2E: "reminder: call home" / "reminder call home at
+    # 5 pm" / "reminder at 5 pm call home" fell through while
+    # "set a reminder…" worked — the bare noun form tasks/goals
+    # already had (FIX31). Plural/chat forms still fall through.
+    match = re.match(r"reminder[:\s]+(.+)$", raw,
+                     flags=re.IGNORECASE)
+    if match and match.group(1).strip(" ."):
+        rest = match.group(1).strip()
+        if rest.lower().split()[0] in ("app", "is", "are", "was"):
+            return None
+        clock = re.match(
+            r"at\s+(\d{1,2}(?::\d{2})?\s*(?:am|pm))\s+(.+)$",
+            rest, flags=re.IGNORECASE)
+        if clock and not clock.group(2).lower().startswith("to "):
+            rest = f"at {clock.group(1)} to {clock.group(2)}"
+        return _parse_reminder(rest)
 
     match = re.match(r"remind me (?:to\s+)?(.+)$", raw,
                      flags=re.IGNORECASE)
@@ -2104,6 +2202,34 @@ async def run_instant_command(  # noqa: PLR0911, PLR0912, PLR0915 — one branch
 
     if command == "help":
         return _result(command, _HELP)
+    if command == "greeting":
+        return _result(command, {
+            "hello": "Namaste! I am Sangam, your all-in-one "
+                     "workspace. Ask me anything, or say "
+                     "\u201chelp\u201d to see what works "
+                     "instantly, even without a model.",
+            "identity": "I am Sangam — your all-in-one "
+                        "workspace for chat, documents, tasks, "
+                        "calendar, automations and more, on "
+                        "this computer.",
+            "status": "I am here and working. Say \u201chelp\u201d "
+                      "for instant commands, or just ask.",
+            "thanks": "You are welcome. I am here whenever "
+                      "you need me.",
+            "bye": "Goodbye for now. Your work stays saved "
+                   "here in Sangam.",
+        }[plan["kind"]])
+    if command == "theme":
+        value = plan["value"]
+        return _result(
+            command,
+            "Dark mode is on (Ink theme)." if value == "dark"
+            else "Light mode is on (Paper theme).",
+            visible_action={"kind": "setting_changed",
+                            "key": "theme", "value": value},
+            undo_action={"kind": "setting", "key": "theme",
+                         "value": "light" if value == "dark"
+                         else "dark"})
     if command == "stop":
         return _result(
             command, "Stopped speaking.",
@@ -2316,9 +2442,23 @@ async def run_instant_command(  # noqa: PLR0911, PLR0912, PLR0915 — one branch
             command,
             f"The reciprocal of {value:g} is {1 / value:.6g}.")
     if command == "unit_span":
+        small, big = plan["small"], plan["big"]
+        # FIX32-E2E: months/weeks are calendar units, not fixed
+        # seconds — answer plainly instead of fake precision.
+        if (small, big) in (("month", "year"), ("week", "year"),
+                            ("week", "month"), ("day", "month")):
+            answer = {("month", "year"): "There are 12 months "
+                      "in a year.",
+                      ("week", "year"): "There are about 52 "
+                      "weeks in a year (52 weeks and 1 day).",
+                      ("week", "month"): "A month has about "
+                      "4 weeks — 4 weeks and a few days, "
+                      "depending on the month.",
+                      ("day", "month"): "A month has 28 to 31 "
+                      "days, depending on the month."}[(small, big)]
+            return _result(command, answer)
         seconds = {"second": 1, "minute": 60, "hour": 3600,
                    "day": 86400, "week": 604800, "year": 31536000}
-        small, big = plan["small"], plan["big"]
         count = seconds[big] / seconds[small]
         shown = f"{count:,.0f}" if count == int(count) else f"{count:g}"
         note = " (365 days)" if big == "year" else ""
