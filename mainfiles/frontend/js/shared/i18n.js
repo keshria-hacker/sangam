@@ -86,17 +86,14 @@ const BY_CODE = Object.fromEntries(Object.entries(LANGUAGE_META)
   .map(([code, [script, dir, locale]]) => [code, { code, script, dir, locale }]));
 const RTL_LANGS = new Set(Object.entries(LANGUAGE_META)
   .filter(([, [, dir]]) => dir === 'rtl').map(([code]) => code));
-export const LANGUAGE_CODES = Object.keys(LANGUAGE_META);
 export const LOCAL_LANG_KEY = 'sangam:language';
 
 let lang = 'en';
 let labelOverrides = {};
-const listeners = new Set();
 
 export function getLanguageMeta(code = lang) { return BY_CODE[code] || BY_CODE.en; }
 export function getLang() { return lang; }
 export function isRtl(code = lang) { return RTL_LANGS.has(code); }
-export function onLangChange(fn) { listeners.add(fn); return () => listeners.delete(fn); }
 
 /** Pre-login / device choice. The account setting wins once loaded;
  * this local copy is what the welcome screen can set before sign-in. */
@@ -135,7 +132,6 @@ export function setLang(code) {
     void ensureLang(code).then((ok) => {
       if (!ok || lang !== code) return;
       applyI18n();
-      for (const fn of listeners) { try { fn(code); } catch { /* listener's problem */ } }
       if (typeof document !== 'undefined' && document.dispatchEvent) {
         document.dispatchEvent(new CustomEvent('sangam:language-changed', { detail: { language: code } }));
       }
@@ -152,7 +148,6 @@ export function setLang(code) {
   }
   try { localStorage.setItem(LOCAL_LANG_KEY, code); } catch { /* private mode */ }
   applyI18n();
-  for (const fn of listeners) { try { fn(code); } catch { /* listener's problem */ } }
   if (typeof document !== 'undefined' && document.dispatchEvent) {
     document.dispatchEvent(new CustomEvent('sangam:language-changed', { detail: { language: code } }));
   }

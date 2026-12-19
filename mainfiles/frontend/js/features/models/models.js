@@ -3,9 +3,9 @@
  */
 
 import { getSetting } from '../../shared/settings_store.js';
-import { ApiError, getApiBaseUrl, apiFetch, streamChatCompletion } from '../../shared/http.js';
+import { ApiError, apiFetch } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
-import { escapeHtml, bucketFor } from '../../shared/utils.js';
+import { escapeHtml } from '../../shared/utils.js';
 import {
   getProviders, setProviders, subscribeProviders, getModels, setModels, getSelectedModel, setSelectedModel,
   getActiveProviderFilter, setActiveProviderFilter

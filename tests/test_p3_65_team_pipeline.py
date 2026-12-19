@@ -548,7 +548,10 @@ def test_skill_proposals_listed_and_approved_as_draft_only(tmp_path, monkeypatch
     assert len(listed["proposals"]) == 1
     proposal = listed["proposals"][0]
     assert proposal["status"] == "proposed"
-    assert proposal["skill_draft"] is None
+    # FIX45-D: light list omits pattern/skill_draft; approve
+    # below still returns the draft whole.
+    assert "skill_draft" not in proposal
+    assert "pattern" not in proposal
 
     approved = client.post(
         f"/api/teams/pipeline/skill-proposals/{proposal['id']}/approve", json={}, headers=headers

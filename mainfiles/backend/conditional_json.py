@@ -41,10 +41,48 @@ from fastapi import Request
 from fastapi.responses import Response
 
 
-def _canonical_body(payload: dict | list) -> bytes:
+def canonical_json_body(payload: dict | list) -> bytes:
+    """The exact wire bytes ``conditional_json`` serves (FIX45-D:
+    public so a caller caching a serialised catalogue serves
+    byte-identical bodies through ``conditional_body``)."""
     return json.dumps(
         payload, sort_keys=True, ensure_ascii=False, allow_nan=False,
         separators=(",", ":")).encode()
+
+
+_canonical_body = canonical_json_body
+
+
+def light_fingerprint_etag(values) -> str:
+    """ETag from light columns only (FIX45-D).
+
+    Detail polls whose payload carries a large JSON/text column
+    (media-job result, crew workers/diffs, data-analysis steps)
+    used to haul, parse, re-serialise and hash the whole body on
+    every tick just to earn their 304. Callers fingerprint the
+    row from light columns instead — every mutable scalar, the
+    ``updated_at`` every writer bumps, and length + head/tail of
+    each heavy column — and pass this validator to
+    ``conditional_json``; an unchanged poll answers 304 without
+    the heavy columns ever leaving SQLite. Validator values
+    differ from the old body hash; clients hold them opaquely,
+    so the only cost is one full body after upgrade."""
+    fingerprint = json.dumps(
+        [value.isoformat() if hasattr(value, "isoformat") else value
+         for value in values],
+        ensure_ascii=False, separators=(",", ":"), default=str)
+    return '"' + hashlib.sha256(
+        fingerprint.encode()).hexdigest()[:32] + '"'
+
+
+def not_modified(request: Request, etag: str) -> Response | None:
+    """The 304 answer when the client's validator matches, else
+    None (the caller then builds and serves the full body)."""
+    presented = presented_etags(request)
+    if etag in presented or "*" in presented:
+        return Response(status_code=304, headers={
+            "ETag": etag, "Cache-Control": "private, no-cache"})
+    return None
 
 
 def presented_etags(request: Request) -> set[str]:

@@ -10,8 +10,6 @@ export function webLink(value) {
 }
 
 
-import { FILE_ICON_MAP, SUPPORTED_FILE_EXTENSIONS, NON_CHAT_MARKERS } from './constants.js';
-
 /**
  * Shorthand for document.querySelector
  */

@@ -3,7 +3,7 @@
  * Provides consistent, dismissible notifications with deduplication.
  */
 
-import { $, createEl, show, hide, addClass, removeClass, escapeHtml } from './utils.js';
+import { $, createEl, addClass, removeClass, escapeHtml } from './utils.js';
 import { TOAST_TYPES, TOAST_ICONS } from './constants.js';
 
 const TOAST_CONTAINER_ID = 'toastContainer';

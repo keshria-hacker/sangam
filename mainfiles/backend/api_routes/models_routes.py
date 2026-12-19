@@ -41,7 +41,11 @@ from ..providers.ollama import (
     read_model_details,
     schedule_ollama_preload,
 )
-from backend.conditional_json import conditional_json
+from backend.conditional_json import (
+    canonical_json_body,
+    conditional_body,
+    conditional_json,
+)
 from ..response_events import ModelCapabilities
 from ..schemas import ModelInfo, ProviderModelEntry
 from .common import router
@@ -113,12 +117,19 @@ _CATALOG_STALE_SECONDS = 120.0
 _CATALOG_CACHE_MAX = 8
 _catalog_cache: dict[str, tuple[float, list, frozenset]] = {}
 _catalog_inflight: dict[str, asyncio.Task] = {}
+# FIX45-D: serialised wire body per catalogue version, keyed by
+# the same fingerprint and stamped with the entry's fetched_at
+# (a refresh replaces fetched_at, so a stale body can never be
+# served for a newer catalogue). Bounded with the catalogue
+# cache; bodies are ~100 KB at 400 models.
+_catalog_body_cache: dict[str, tuple[float, bytes]] = {}
 
 
 def reset_model_catalog_cache() -> None:
     """Forget cached catalogues (tests; provider-key changes are
     already fingerprint-visible, this is the hard reset)."""
     _catalog_cache.clear()
+    _catalog_body_cache.clear()
 
 
 async def _catalog_fingerprint(db, user_id: str) -> str | None:
@@ -183,30 +194,41 @@ def _schedule_catalog_refresh(key: str, user_id: str) -> asyncio.Task:
     return task
 
 
-async def _cached_catalog(db, user_id: str, force: bool = False):
-    """(models, incomplete, stale) — copies the caller may mutate."""
+async def _cached_catalog_entry(db, user_id: str, force: bool = False):
+    """(key, fetched_at, models, incomplete, stale) — the cached
+    entry itself; callers must not mutate ``models``. ``key`` /
+    ``fetched_at`` are None on the uncacheable live-probe path."""
     key = await _catalog_fingerprint(db, user_id)
     if key is None:
         models, incomplete = await _fetch_catalog(db, user_id)
-        return models, incomplete, False
+        return None, None, models, incomplete, False
     cached = None if force else _catalog_cache.get(key)
     if cached is not None:
         fetched_at, models, incomplete = cached
         age = time.monotonic() - fetched_at
         if age < _CATALOG_FRESH_SECONDS and not incomplete:
-            return [m.model_copy(deep=True) for m in models], set(incomplete), False
+            return key, fetched_at, models, set(incomplete), False
         if incomplete and age < _CATALOG_FRESH_SECONDS + _CATALOG_STALE_SECONDS:
             # A partial catalogue revalidates at once (labelled
             # stale) instead of sitting "fresh" while a provider
             # recovers or a key gets rejected.
             _schedule_catalog_refresh(key, user_id)
-            return [m.model_copy(deep=True) for m in models], set(incomplete), True
+            return key, fetched_at, models, set(incomplete), True
         if age < _CATALOG_FRESH_SECONDS + _CATALOG_STALE_SECONDS:
             _schedule_catalog_refresh(key, user_id)
-            return [m.model_copy(deep=True) for m in models], set(incomplete), True
+            return key, fetched_at, models, set(incomplete), True
     models, incomplete = await asyncio.shield(
         _schedule_catalog_refresh(key, user_id))
-    return [m.model_copy(deep=True) for m in models], set(incomplete), False
+    entry = _catalog_cache.get(key)
+    fetched_at = entry[0] if entry is not None else None
+    return key, fetched_at, models, set(incomplete), False
+
+
+async def _cached_catalog(db, user_id: str, force: bool = False):
+    """(models, incomplete, stale) — copies the caller may mutate."""
+    _key, _fetched_at, models, incomplete, stale = \
+        await _cached_catalog_entry(db, user_id, force=force)
+    return [m.model_copy(deep=True) for m in models], incomplete, stale
 
 @router.get("/models", response_model=list[ModelInfo])
 async def get_models(
@@ -235,8 +257,41 @@ async def get_models(
 
     force = bool(request and request.headers.get('x-sangam-refresh') == '1'
                  and not request_is_pat(request))
-    models, incomplete, stale = await _cached_catalog(db, user.id, force=force)
-    return _models_response(models, incomplete, request, response, stale=stale)
+    if request is None:
+        models, incomplete, stale = await _cached_catalog(
+            db, user.id, force=force)
+        return _models_response(
+            models, incomplete, request, response, stale=stale)
+    # FIX45-D: serve the catalogue's cached wire body. The old
+    # path deep-copied every ModelInfo, model_dumped each copy,
+    # canonicalised and hashed the whole list on every boot /
+    # picker open — and again to earn a 304 (400 models in the
+    # bench: ~48 ms of copy+dump+hash for a 106 KB body, peak
+    # ~0.65 MB). The body is serialised once per catalogue
+    # version (stamped by fetched_at); bytes, ETag and the
+    # stale/incomplete headers are exactly as before.
+    key, fetched_at, models, incomplete, stale = \
+        await _cached_catalog_entry(db, user.id, force=force)
+    extra = {}
+    if incomplete:
+        extra["X-Sangam-Incomplete-Providers"] = ",".join(
+            sorted(incomplete))
+    if stale:
+        extra["X-Sangam-Models-Stale"] = "1"
+    body = None
+    if key is not None and fetched_at is not None:
+        cached_body = _catalog_body_cache.get(key)
+        if cached_body is not None and cached_body[0] == fetched_at:
+            body = cached_body[1]
+    if body is None:
+        body = canonical_json_body(
+            [m.model_dump(mode="json") for m in models])
+        if key is not None and fetched_at is not None:
+            if (len(_catalog_body_cache) >= _CATALOG_CACHE_MAX
+                    and key not in _catalog_body_cache):
+                _catalog_body_cache.clear()
+            _catalog_body_cache[key] = (fetched_at, body)
+    return conditional_body(request, body, extra_headers=extra or None)
 
 
 async def _fetch_catalog(db, user_id: str):

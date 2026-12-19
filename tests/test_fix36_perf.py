@@ -109,9 +109,11 @@ def test_models_force_refresh_and_warm_ignored_for_pat(monkeypatch):
 
     async def fake_catalog(db, user_id, force=False):
         seen["force"] = force
-        return [], set(), False
+        # FIX45-D: get_models serves the cached entry's wire body.
+        return None, None, [], set(), False
 
-    monkeypatch.setattr(models_routes, "_cached_catalog", fake_catalog)
+    monkeypatch.setattr(
+        models_routes, "_cached_catalog_entry", fake_catalog)
     pat = SimpleNamespace(headers={
         "authorization": "Bearer sg_pat_test123",
         "x-sangam-refresh": "1"})

@@ -57,13 +57,46 @@ from backend.team_pipeline import (
 )
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import desc, select
+from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 
 def _require_teams() -> None:
     if not is_enabled("multi_agent"):
         raise HTTPException(status_code=404, detail="Multi-agent teams are not enabled")
+
+
+def _proposal_list_stmt():
+    """FIX45-D: light proposal list columns. The library screen
+    shows name + scope[:200] + trigger[:200] + run_ref, but every
+    listed row hauled and shipped pattern and skill_draft whole
+    (unbounded Text; 50 proposals in the bench: 1.46 MB). Those
+    two are omitted, not emptied; scope/trigger ride as 201-char
+    previews with truncated flags (the screen's 200-char slice
+    renders identically); approve still returns the draft whole."""
+    return select(
+        TeamSkillProposal.id, TeamSkillProposal.run_ref,
+        TeamSkillProposal.name,
+        func.substr(TeamSkillProposal.scope, 1, 201).label("scope"),
+        (func.length(func.coalesce(TeamSkillProposal.scope, "")) > 200)
+        .label("scope_truncated"),
+        func.substr(TeamSkillProposal.trigger, 1, 201).label("trigger"),
+        (func.length(func.coalesce(TeamSkillProposal.trigger, "")) > 200)
+        .label("trigger_truncated"),
+        TeamSkillProposal.status, TeamSkillProposal.created_at)
+
+
+def _proposal_list_out(row) -> dict:
+    return {
+        "id": row.id, "run_ref": row.run_ref, "name": row.name,
+        "scope": row.scope or "",
+        "scope_truncated": bool(row.scope_truncated),
+        "trigger": row.trigger or "",
+        "trigger_truncated": bool(row.trigger_truncated),
+        "status": row.status,
+        "created_at": row.created_at.isoformat()
+        if row.created_at else None,
+    }
 
 
 class LookoutIn(BaseModel):
@@ -292,15 +325,13 @@ async def list_skill_proposals(
 ):
     """List the caller's skill-extraction proposals (proposed first)."""
     _require_teams()
-    stmt = select(TeamSkillProposal).where(TeamSkillProposal.user_id == user.id)
+    stmt = _proposal_list_stmt().where(
+        TeamSkillProposal.user_id == user.id)
     if status:
         stmt = stmt.where(TeamSkillProposal.status == status)
-    rows = (
-        (await db.execute(stmt.order_by(desc(TeamSkillProposal.created_at)).limit(50)))
-        .scalars()
-        .all()
-    )
-    return {"proposals": [skill_proposal_to_dict(r) for r in rows]}
+    rows = (await db.execute(
+        stmt.order_by(desc(TeamSkillProposal.created_at)).limit(50))).all()
+    return {"proposals": [_proposal_list_out(r) for r in rows]}
 
 
 @router.post("/teams/pipeline/skill-proposals/{proposal_id}/approve")
@@ -461,15 +492,10 @@ async def get_run_skill_proposals(
 ):
     """Skill-extraction proposals from one pipeline run."""
     _require_teams()
-    rows = (
-        (
-            await db.execute(
-                select(TeamSkillProposal)
-                .where(TeamSkillProposal.user_id == user.id, TeamSkillProposal.run_ref == run_id)
-                .order_by(TeamSkillProposal.created_at)
-            )
-        )
-        .scalars()
-        .all()
-    )
-    return {"run_id": run_id, "proposals": [skill_proposal_to_dict(r) for r in rows]}
+    rows = (await db.execute(
+        _proposal_list_stmt()
+        .where(TeamSkillProposal.user_id == user.id,
+               TeamSkillProposal.run_ref == run_id)
+        .order_by(TeamSkillProposal.created_at))).all()
+    return {"run_id": run_id,
+            "proposals": [_proposal_list_out(r) for r in rows]}

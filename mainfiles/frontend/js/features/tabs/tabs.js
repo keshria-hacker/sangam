@@ -14,7 +14,7 @@
  *   palette actions, composer pills and specs keep working.
  * - The "+" picker lists features grouped by destination, plus pages.
  */
-import { apiFetch, getApiBaseUrl } from '../../shared/http.js';
+import { getApiBaseUrl } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { getSetting, setSetting } from '../../shared/settings_store.js';

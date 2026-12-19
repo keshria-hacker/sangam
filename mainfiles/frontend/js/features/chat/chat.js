@@ -2,10 +2,10 @@
  * Chat feature - Message handling, streaming, and chat management.
  */
 
-import { getApiBaseUrl, apiFetch, apiPost, streamChatCompletion, parseSSE, ApiError, plainApiMessage } from '../../shared/http.js';
+import { apiFetch, apiPost, streamChatCompletion, parseSSE, ApiError, plainApiMessage } from '../../shared/http.js';
 import { showToast, showError } from '../../shared/toast.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
-import { copyTextToClipboard, debounce, escapeHtml, formatTime, nowTime, formatBytes, extOf, replaceTextareaRange, setWorkspaceDraftStatus } from '../../shared/utils.js';
+import { copyTextToClipboard, debounce, escapeHtml, nowTime, formatBytes, extOf, replaceTextareaRange, setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { ensureKnownWorkspaceFiles, renderMarkdown, updateStreamMarkdown, clearStreamCache } from '../../shared/markdown.js';
 import { createResponseController } from './response_controller.js';
 import { clearPendingSubmittedDraft, clearPendingSubmittedDraftsForChat, getDraftRecoveryPreference,
@@ -15,7 +15,7 @@ import { clearPendingSubmittedDraft, clearPendingSubmittedDraftsForChat, getDraf
 import {
   createChatWorkspaceState, pinnedChatWorkspaceState, getSelectedModel, selectModel, getModels, subscribeModels, getProviders, subscribeProviders,
   subscribeSelectedModel, getMaxTokens, subscribeMaxTokens, getReasoningEffort, subscribeReasoningEffort, getTemperature, getThinkingDisplay,
-  getChats, setChats,
+  getChats,
 } from '../../core/state.js';
 import { startJob, finishJob } from '../../core/jobs.js';
 import { FILE_ICON_MAP } from '../../shared/constants.js';
@@ -27,7 +27,7 @@ import {
   samplingForModel, setMode, setModelToolSelection, setToolEnabled, syncPinnedToolControl, wireWorkspaceTune,
 } from '../composer/popovers.js';
 import { readModelToolSelection, wireModelToolSelection } from '../composer/model_tool_selection.js';
-import { getProviderInfo as getProviderDisplayInfo, getModelReasoningEfforts, getModelCatalogState,
+import { getProviderInfo as getProviderDisplayInfo, getModelReasoningEfforts,
   getProviderReachabilityState,
   closeModelDropdown, modelSupportsChatTools, selectModel as chooseChatModel, warmLocalModel, wireWorkspaceModelPicker } from '../models/models.js';
 import { getActiveTabId, openToolTab, switchTab } from '../tabs/tabs.js';

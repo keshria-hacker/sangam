@@ -14,12 +14,16 @@ import asyncio
 import json
 from datetime import UTC, datetime
 
-from backend.conditional_json import conditional_json
+from backend.conditional_json import (
+    conditional_json,
+    light_fingerprint_etag,
+    not_modified,
+)
 from fastapi import BackgroundTasks, Depends, HTTPException, Request
 from fastapi.responses import PlainTextResponse
 from pydantic import (BaseModel, ConfigDict, Field,
                       StrictBool, field_validator)
-from sqlalchemy import desc, select
+from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
@@ -385,8 +389,39 @@ async def get_run(run_id: str, request: Request = None,
     # P42-PERF: the workspace polls this every second while a run
     # executes and the payload carries steps + result/chart; an
     # unchanged run revalidates by ETag (304, no body), P40 pattern.
+    # FIX45-D: fingerprint from light columns first — the old path
+    # hauled steps/method/result whole, parsed all three,
+    # re-serialised and hashed on every 1 s tick to earn the 304
+    # (1.2 MB payload in the bench: ~41 ms, 3.6 MB peak, per
+    # unchanged poll). Every writer bumps updated_at; length +
+    # head/tail of each heavy column ride along. A changed poll
+    # serves _run_out whole, byte-identical.
+    etag = None
+    if request is not None:
+        heavy = (DataAnalysisRun.steps_json,
+                 DataAnalysisRun.method_json,
+                 DataAnalysisRun.result_json)
+        light = (await db.execute(select(
+            DataAnalysisRun.id, DataAnalysisRun.dataset_id,
+            DataAnalysisRun.status, DataAnalysisRun.result_sha256,
+            DataAnalysisRun.error, DataAnalysisRun.created_at,
+            DataAnalysisRun.updated_at,
+            *[expr for col in heavy for expr in (
+                func.length(func.coalesce(col, "")),
+                func.substr(col, 1, 128),
+                func.substr(col, -128))]).where(
+            DataAnalysisRun.id == run_id,
+            DataAnalysisRun.user_id == user.id))).one_or_none()
+        if light is None:
+            raise HTTPException(
+                status_code=404, detail="Analysis run not found")
+        etag = light_fingerprint_etag(light)
+        unchanged = not_modified(request, etag)
+        if unchanged is not None:
+            return unchanged
     return conditional_json(
-        request, _run_out(await _get_owned_run(db, run_id, user.id)))
+        request, _run_out(await _get_owned_run(db, run_id, user.id)),
+        etag=etag)
 
 
 @router.post("/data-analysis/runs/{run_id}/rerun", status_code=202)
