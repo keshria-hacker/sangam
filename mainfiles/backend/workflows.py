@@ -5692,6 +5692,17 @@ _SECRET_KEY_RE = re.compile(
     # FIX42-C: cert_pem/private_pem rode through the bundle
     # key check (the tray/undo pem segment knew them).
     r"(?<![A-Za-z])pem(?![A-Za-z])|"
+    # FIX43-B: provisioning_uri, service_role/server *_key,
+    # *_pat, scratch/activation codes, (client_)assertion,
+    # saml_response, recovery_words and database_pass rode
+    # through the bundle/history key check.
+    r"provisioning[_-]?uri|(?:service[_-]?role|server|consumer|"
+    r"client|storage|merchant|decryption|vault)[_-]?key|"
+    r"[A-Za-z][A-Za-z0-9]{0,20}[_-]pat|scratch[_-]?codes?|"
+    r"activation[_-]?code|(?:client[_-]?)?assertion|"
+    r"saml[_-]?response|recovery[_-]?words|"
+    r"(?:database|db|user|admin|login|account|wifi)[_-]?pass|"
+    r"entry[_-]?code|atm[_-]?code|(?<![A-Za-z])(?:tpin|epin)(?![A-Za-z])|code[_-]?verifier|serial[_-]?number|(?<![A-Za-z])iccid(?![A-Za-z])|claim[_-]?number|(?:patient|medical)[_-]?id|(?:face|touch|biometric)[_-]?id|screen[_-]?lock|"
     r"(?<![A-Za-z])(?:pin|otp)(?![A-Za-z]))",
     re.IGNORECASE)
 # P24-AUTO-AGENT: a numeric value under a secret name is still a

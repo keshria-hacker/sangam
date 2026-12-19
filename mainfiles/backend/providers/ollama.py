@@ -233,13 +233,22 @@ _CODE_ASK_RE = re.compile(
     r"algorithm|implement(?:ation)?|leetcode|python|javascript|"
     r"typescript|java|c\+\+|c#|html|css|sql|pygame|tkinter|"
     r"turtle|single[ -]file|debug)\b"
+    # FIX43-B: "create a login page" / "build a landing page" /
+    # "make a portfolio" / "make an api" / "react component
+    # banao" / "game kaise banaye" kept the 512 cap and got no
+    # complete-code guidance, so the file still stopped midway.
     r"|\b(?:write|make|create|build|give|generate|develop|want|"
     r"need|banao|likho|chahiye)\b[^.?!]{0,40}"
     r"\b(?:game|app|calculator|website|webpage|snake|tetris|"
-    r"pong|todo|chatbot)\b"
+    r"pong|todo|chatbot|login\s+page|landing\s+page|"
+    r"portfolio|api|component|dashboard|form|"
+    r"sign[ -]?up\s+page|home\s?page|web\s+app)\b"
     r"|\b(?:snake|tetris|pong)\s+game\b"
-    r"|\b(?:game|app|website|webpage|calculator|todo\s+app)\s+"
-    r"(?:please|banao|likho|chahiye|do|de)\b",
+    r"|\b(?:game|app|website|webpage|calculator|todo\s+app|"
+    r"login\s+page|landing\s+page|portfolio|api|component)\s+"
+    r"(?:please|banao|likho|chahiye|do|de)\b"
+    r"|\b(?:game|app|website|code|program)\s+kaise\s+"
+    r"(?:banaye|banayein|banau|banta)\b",
     re.IGNORECASE)
 # Long-form asks (analyze/research/essay/report/…) also die at
 # 512 on a tiny model, then auto-continue stitches prose legs
@@ -249,7 +258,15 @@ _LONG_FORM_RE = re.compile(
     r"summarize|summarise|summary|in\s+detail|detailed|"
     r"step\s+by\s+step|full\s+(?:story|letter|explanation)|"
     r"long\s+(?:story|essay|letter|answer|explanation))\b"
-    r"|\bwrite\b[^.?!]{0,30}\b(?:story|letter|poem|essay)\b",
+    r"|\bwrite\b[^.?!]{0,30}\b(?:story|letter|poem|essay)\b"
+    # FIX43-B: Hinglish long-form ("detail me batao", "poem
+    # likho", "story likho", "lamba jawab do") died at 512
+    # while the English twin got room.
+    r"|\bdetail\s+me(?:in)?\s+(?:batao|samjhao|likho)\b"
+    r"|\b(?:story|poem|essay|letter|kahani|kavita)\s+"
+    r"(?:likho|likh\s+do|banao)\b"
+    r"|\b(?:lamba|bada)\s+(?:jawab|answer)\b"
+    r"|\bstep\s+by\s+step\s+(?:samjhao|batao)\b",
     re.IGNORECASE)
 
 

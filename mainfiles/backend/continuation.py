@@ -22,14 +22,23 @@ def unclosed_fence_language(text: str) -> str | None:
     language. Returns "" for an unclosed fence with no language.
     """
     open_lang: str | None = None
+    open_fence = ""
     for line in (text or "").splitlines():
         match = _FENCE_LINE.match(line)
         if not match:
             continue
+        fence, lang = match.group(1), match.group(2) or ""
         if open_lang is None:
-            open_lang = match.group(2) or ""
-        else:
-            open_lang = None
+            open_lang, open_fence = lang, fence
+        elif (fence[0] == open_fence[0]
+                and len(fence) >= len(open_fence) and not lang):
+            # FIX43-B: a fence only closes on the same character
+            # at least as long, with no language tag — a ```
+            # line inside a ```` block, a ~~~ line inside a
+            # ``` block, or a ```python line inside a block is
+            # content, and toggling on it made Continue treat
+            # still-open code as prose (blank-line glue).
+            open_lang, open_fence = None, ""
     return open_lang
 
 
@@ -108,11 +117,25 @@ def join_continuation(prefix: str, continuation: str) -> str:
             if prefix.endswith("\n") else prefix + text
     tail = prefix.rstrip()
     head = text.lstrip()
+    if tail.endswith((".", "!", "?", "।", ":", ";", ",")) \
+            and head[:1] and head[0].isalnum() \
+            and not text[:1].isspace() \
+            and not (len(tail) >= 2 and tail[-2].isdigit()
+                     and head[0].isdigit()):
+        # A new sentence after a full stop keeps the paragraph
+        # break; FIX43-B: a lowercase continuation after a
+        # terminator/colon/comma was glued with no space at
+        # all ("First sentence.second…", "Note:this") — one
+        # space, like the colon mid-thought form. A digit cut
+        # ("3." + "14") still glues.
+        if tail.endswith((".", "!", "?", "।")) and (
+                head[0].isupper() or head[0] in "#>-*0123456789"):
+            return f"{prefix}\n\n{head}"
+        return f"{prefix} {head}"
     if tail.endswith((".", "!", "?", "।", ":", ";")) and head[:1] \
-            and (head[0].isupper() or head[0] in "#>-*0123456789"):
-        # A colon/semicolon list or a new sentence after a full
-        # stop: paragraph break only after a sentence terminator,
-        # a single space after ':'/';' mid-thought.
+            and (head[0].isupper() or head[0] in "#>-*0123456789") \
+            and not (len(tail) >= 2 and tail[-2].isdigit()
+                     and head[0].isdigit()):
         if tail.endswith((".", "!", "?", "।")):
             return f"{prefix}\n\n{head}"
         return f"{prefix} {head}" if not text[:1].isspace() \

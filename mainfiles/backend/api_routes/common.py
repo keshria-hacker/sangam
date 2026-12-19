@@ -329,28 +329,24 @@ def sse_event(data: str, event: str | None = None) -> str:
     Returns:
         Formatted SSE string
     """
-    if event:
-        lines = [f"event: {event}"]
-    else:
-        lines = []
+    # FIX43-B: an event name carrying CR/LF injected whole
+    # extra SSE frames; strip them (callers use fixed names,
+    # the helper must not trust that forever).
+    event = "".join((event or "").splitlines()).strip() or None
+    lines = [f"event: {event}"] if event else []
 
-
-    # Handle multiline data by splitting into multiple data: lines
-    # But preserve SSE comment lines (starting with :) as-is
-    if "\n" in data or "\r" in data:
-        # Normalize line endings and split
-        lines_data = data.replace("\r\n", "\n").replace("\r", "\n").split("\n")
-        for line in lines_data:
-            if line.startswith(":"):
-                # SSE comment line - preserve as-is
-                lines.append(line)
-            else:
-                lines.append(f"data: {line}")
-    elif data.startswith(":"):
-        # SSE comment line - preserve as-is
+    # A bare ": keep-alive" with no event stays an SSE comment.
+    # FIX43-B: with an event name (error/token/…), or inside
+    # multiline data, a line starting ":" is DATA — emitting
+    # it raw turned it into a comment and the client silently
+    # lost that line of the error/reply.
+    if not event and data.startswith(":") \
+            and "\n" not in data and "\r" not in data:
         lines.append(data)
     else:
-        lines.append(f"data: {data}")
+        for line in data.replace("\r\n", "\n") \
+                .replace("\r", "\n").split("\n"):
+            lines.append(f"data: {line}")
 
     lines.append("")  # Empty line to end the event
     return "\n".join(lines) + "\n"

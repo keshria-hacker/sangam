@@ -761,6 +761,27 @@ _SECRET_PATTERNS = [
     re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:otp|totp|mfa|auth|token|pin|passcode|client|credential|secret|recovery|verification)[_-]?hash(?:[_-]value)?[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{3,}([\"']?)"),
     re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:session[_-]?cookie|csrf|xsrf|jwt|signature|pin[_-]?code)[_-]?value[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{3,}([\"']?)"),
     re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:aadha+r[_-]?card[_-]?number|pan[_-]?card[_-]?number|voter[_-]?card[_-]?number|green[_-]?card[_-]?number|social[_-]?security[_-]?card|national[_-]?insurance[_-]?number|insurance[_-]?policy[_-]?number|card[_-]?expiry[_-]?date|bank[_-]?ifsc[_-]?code|passport[_-]?expiry|passport[_-]?number[_-]?value|account[_-]?number[_-]?value|licen[cs]e[_-]?number[_-]?value|date[_-]?of[_-]?birth[_-]?value|driving[_-]?licen[cs]e[_-]?number[_-]?value|(?:cert|private|key|tls|ssl)[_-]?pem|pem)[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{3,}([\"']?)"),
+    # FIX43-B: credential/identity labels every dict scrubber
+    # knew (or plainly names a secret) rode through both text
+    # lists — bare salt=, entry/atm/tpin/epin codes, seed/
+    # mnemonic *_value, keystore file/alias, kms_key_id,
+    # auth_id, provisioning_uri, service_role/server/consumer/
+    # client/storage/merchant/subscription/wrapping/emergency/
+    # registration/decryption/vault *_key, *_pat compounds,
+    # scratch_codes, (client_)assertion, activation_code,
+    # code_verifier, saml_response, recovery_words, database/
+    # db/user/admin/login/account/wifi *_pass, and identity/
+    # biometric compounds (aadhaar_uid, passport_id, health/
+    # insurance card numbers, ifsc/sort code values,
+    # serial_number, iccid, imsi_code, sim_serial, esim_id,
+    # claim_number, patient/medical id,
+    # face/touch/biometric id, fingerprint/retina/voice/iris
+    # data, screen_lock). Ordinary sort_key/cache_key/
+    # public_key/monkey, status/promo codes, order/tracking
+    # numbers, customer_id/account_id, content_hash stay
+    # readable. Mirrored exactly.
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:salt|entry[_-]?code|atm[_-]?code|tpin|epin|phone[_-]?pin[_-]?code|(?:seed|mnemonic|totp[_-]?seed)[_-]?value|keystore[_-]?(?:file|alias)|kms[_-]?key[_-]?id|auth[_-]?id|provisioning[_-]?uri|(?:service[_-]?role|server|consumer|client|storage|merchant|subscription|wrapping|emergency|registration|decryption|vault|cloudflare|heroku|render)[_-]?key|[a-z][a-z0-9]{0,20}[_-]pat|scratch[_-]?codes?|(?:client[_-]?)?assertion|activation[_-]?code|code[_-]?verifier|saml[_-]?response|recovery[_-]?words|(?:database|db|user|admin|login|account|wifi|wi[_-]?fi)[_-]?pass)[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{3,}([\"']?)"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:aadha+r[_-]?uid|passport[_-]?id|(?:health|insurance)[_-]?card[_-]?number|(?:ifsc|sort)[_-]?code[_-]?value|serial[_-]?number|iccid|imsi[_-]?code|sim[_-]?serial|esim[_-]?id|claim[_-]?number|(?:patient|medical)[_-]?id(?:[_-]?value)?|(?:face|touch|biometric)[_-]?id|(?:fingerprint|retina|voice|iris)[_-]?data|screen[_-]?lock)[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{3,}([\"']?)"),
 ]
 
 
@@ -786,7 +807,10 @@ _PLAIN_SCRUB_TRIGGER_RE = re.compile(
     r"material|paper|authenticator|factor|birth|conn|mpin|"
     r"puk|totp|mfa|csrf|xsrf|pem|keystore|pepper|passkey|"
     r"kubeconfig|xprv|pat|oauth|grant|biometric|fingerprint|"
-    r"kerberos|keytab|voice|retina|template|imei|imsi|mac|vin|plate|chassis|[a-z]{24,}")
+    r"kerberos|keytab|voice|retina|template|imei|imsi|mac|vin|plate|chassis|"
+    r"entry|atm|tpin|epin|kms|uid|health|insurance|ifsc|provisioning|"
+    r"assertion|scratch|verifier|saml|iccid|esim|claim|patient|medical|"
+    r"face|touch|screen|lock|member|policy|[a-z]{24,}")
 _PLAIN_TEXT_RE = re.compile(r"[a-z ]*")
 _PLAIN_IDENT_RE = re.compile(r"[a-z][a-z0-9_.-]{0,63}")
 

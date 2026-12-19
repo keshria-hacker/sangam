@@ -498,7 +498,38 @@ def is_sensitive_tool(tool: str | None) -> bool:
             "setbudget", "changelimit", "raiselimit",
             "lowerlimit", "updatephone", "verifyphone",
             "makemoderator", "reportcontent", "hidecontent",
-            "syncfiles", "synccalendar", "importcalendar")):
+            "syncfiles", "synccalendar", "importcalendar",
+            # FIX43-B: media-engine spend twins of generate/
+            # render_video (generate_audio/music, create/edit
+            # video, image variation/upscale/inpaint/outpaint,
+            # synthesize speech, dub video), clone_face /
+            # generate_avatar (clone_voice twin), train/
+            # fine-tune/download a model, update dependencies
+            # (install twin), locate/track a phone, pause/
+            # resume a subscription (cancel twin), add a team
+            # member, make a file public, accept/decline an
+            # invitation or offer, hire a candidate, start a
+            # stream / stream a camera, call a contact and
+            # dispute a transaction / download a statement /
+            # embed a dashboard tokenised to no sensitive
+            # token. Read/compute (analyze/describe image,
+            # transcribe, translate) and ordinary create/edit
+            # note/file stay voice-approvable.
+            "generateaudio", "renderaudio", "generatemusic",
+            "createvideo", "makevideo", "editvideo",
+            "generateimagevariation", "upscaleimage",
+            "editimage", "inpaintimage", "outpaintimage",
+            "synthesizespeech", "dubvideo", "cloneface",
+            "generateavatar", "trainmodel", "finetunemodel",
+            "downloadmodel", "updatedependencies",
+            "locatephone", "trackphone", "pausesubscription",
+            "resumesubscription", "addteammember",
+            "makefilepublic", "acceptinvitation",
+            "declineinvitation", "declineoffer",
+            "hirecandidate", "startstream", "streamcamera",
+            "callcontact", "disputetransaction",
+            "downloadstatement", "embeddashboard",
+            "createembed")):
         return True
     if joined in ("cancel_delegation", "cancel_night_item") or \
             joined.endswith(("_cancel_delegation",
