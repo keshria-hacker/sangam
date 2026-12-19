@@ -92,7 +92,7 @@ async function openSearchOverlay(query, focus) {
       <div class="search-overlay-row">
         <input class="provider-key-input" data-search-q value="${escapeHtml(query)}"
                aria-label="Search query" aria-describedby="searchOverlayStatus">
-        <button class="btn-primary btn-sm" type="button" data-search-go>Search</button>
+        <button class="btn-primary btn-sm" type="button" data-search-go aria-label="Search again">Search</button>
         <button class="btn-secondary btn-sm" type="button" data-search-close>Close</button>
       </div>
       <div data-search-foci role="group" aria-label="Focus preset" class="search-overlay-foci">

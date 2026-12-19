@@ -352,11 +352,11 @@ export async function renderImageTab(bodyEl) {
       <div class="image-studio-form">
         <textarea id="studioPrompt" rows="3" maxlength="2000" placeholder="Describe the image…" aria-label="Image prompt"></textarea>
         <div class="image-gen-row image-gen-controls">
-        <select id="studioEngine" class="provider-key-input" aria-label="Where the image is made" disabled>
+        <select id="studioEngine" class="provider-key-input" aria-label="Where the image is made" disabled aria-describedby="studioAvailability" title="Checking if image making is ready…">
           <option value="configured">Sangam's image maker</option>
           <option value="openrouter">OpenRouter</option>
         </select>
-          <select id="studioStyle" class="provider-key-input" aria-label="Style" disabled aria-busy="true"><option value="none">Loading styles…</option></select>
+          <select id="studioStyle" class="provider-key-input" aria-label="Style" disabled aria-busy="true" title="Loading styles…"><option value="none">Loading styles…</option></select>
           <select id="studioSize" class="provider-key-input" aria-label="Size">
             <option value="1024x1024">Square 1024</option>
             <option value="1792x1024">Wide 1792×1024</option>
@@ -409,12 +409,12 @@ export async function renderImageTab(bodyEl) {
           </select>
         </div>
         <div class="image-gen-row">
-          <button class="btn-secondary btn-sm" type="button" id="opsVary">Vary</button>
-          <button class="btn-secondary btn-sm" type="button" id="opsUpscale">Upscale</button>
-          <button class="btn-secondary btn-sm" type="button" id="opsInpaint">Inpaint</button>
-          <button class="btn-secondary btn-sm" type="button" id="opsOutpaint">Outpaint</button>
-          <button class="btn-secondary btn-sm" type="button" id="opsImagePrompt">Image prompt</button>
-          <button class="btn-secondary btn-sm" type="button" id="opsDescribe">Describe</button>
+          <button class="btn-secondary btn-sm" type="button" id="opsVary" aria-label="Vary — make a similar version of this photo">Vary</button>
+          <button class="btn-secondary btn-sm" type="button" id="opsUpscale" aria-label="Upscale — make this photo bigger">Upscale</button>
+          <button class="btn-secondary btn-sm" type="button" id="opsInpaint" aria-label="Inpaint — repaint the masked area">Inpaint</button>
+          <button class="btn-secondary btn-sm" type="button" id="opsOutpaint" aria-label="Outpaint — extend the photo edges">Outpaint</button>
+          <button class="btn-secondary btn-sm" type="button" id="opsImagePrompt" aria-label="Image prompt — write a prompt from this photo">Image prompt</button>
+          <button class="btn-secondary btn-sm" type="button" id="opsDescribe" aria-label="Describe this photo">Describe</button>
           <button class="btn-secondary btn-sm" type="button" id="opsRemoveBg">Remove background</button>
           <button class="btn-secondary btn-sm" type="button" id="opsCompare">Compare two photos</button>
         </div>
@@ -530,6 +530,7 @@ export async function renderImageTab(bodyEl) {
     styleEl.hidden = sizeEl.hidden = availability.hidden = hosted;
     retryStatus.hidden = hosted || available || checkingStatus;
     engineEl.disabled = !studioEnabled;
+    engineEl.title = studioEnabled ? '' : 'Image making is not ready yet — see the note below';
     loadModelsBtn.disabled = !studioEnabled || !safeBase || !keyEl.value.trim() || Boolean(catalogRequest);
     loadModelsBtn.textContent = catalogBase === safeBase && catalogKey ? 'Refresh models' : 'Load models';
     keyEl.disabled = !safeBase;
@@ -630,6 +631,7 @@ export async function renderImageTab(bodyEl) {
         : [new Option('No style', 'none')]));
       styleEl.disabled = false;
       styleEl.removeAttribute('aria-busy');
+      styleEl.title = '';
       if (Array.from(styleEl.options).some((choice) => choice.value === previousStyle)) styleEl.value = previousStyle;
       if (previousStyle === savedGeneration[1]) savedGeneration[1] = styleEl.value;
       updateDraft();
@@ -639,6 +641,7 @@ export async function renderImageTab(bodyEl) {
       styleEl.replaceChildren(new Option('No style', 'none'));
       styleEl.disabled = false;
       styleEl.removeAttribute('aria-busy');
+      styleEl.title = '';
       if (previousStyle === savedGeneration[1]) savedGeneration[1] = styleEl.value;
       updateDraft();
       availability.textContent = error instanceof ApiError && error.status === 404

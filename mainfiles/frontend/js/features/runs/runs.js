@@ -100,7 +100,7 @@ export async function renderArtifactsTab(bodyEl) {
           </select>
         </label>
         <label><input type="checkbox" name="content"> Include saved content</label>
-        <button type="submit" class="btn-secondary">Search</button>
+        <button type="submit" class="btn-secondary" aria-label="Search saved outputs">Search</button>
         <button type="reset" class="btn-secondary">Clear filters</button>
         <button type="button" class="btn-secondary" data-refresh>Refresh list</button>
       </form>
