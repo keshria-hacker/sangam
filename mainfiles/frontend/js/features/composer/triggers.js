@@ -128,6 +128,8 @@ export function initComposerTriggers(textarea, signal, {
       </button>`).join('')
       + '<div class="slash-hint">↑↓ navigate · Enter or Tab select · Esc close</div>';
     menu.classList.remove('hidden');
+    menu.style.maxHeight = `${Math.max(120, Math.min(320,
+      composer.getBoundingClientRect().top - 16))}px`;
     menu.querySelector('.slash-item.active')?.scrollIntoView({ block: 'nearest' });
     syncFade();
     textarea.setAttribute('aria-controls', menu.id);

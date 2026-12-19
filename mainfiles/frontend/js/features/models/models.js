@@ -778,6 +778,19 @@ function updateProviderLabels() {
   }
 }
 
+// FIX31-A: cap above the anchor (dvh cap: y=-40 at 1440x500).
+function fitModelDropdown() {
+  const d = elements.modelDropdown, host = elements.modelSelector;
+  if (!d || !host?.classList.contains('open')) return;
+  const composer = d.closest('.composer');
+  d.style.bottom = window.innerWidth >= 641 && composer
+    ? `${host.getBoundingClientRect().top
+        - composer.getBoundingClientRect().top + host.offsetHeight + 8}px`
+    : '';
+  d.style.maxHeight = `${Math.max(160, Math.min(440,
+    d.getBoundingClientRect().bottom - 14))}px`;
+}
+
 /**
  * Open model dropdown.
  */
@@ -791,16 +804,7 @@ export function openModelDropdown() {
   // warmLocalModel, single-flighted on the backend).
   warmLocalModel(getSelectedModel());
   elements.modelSelector.classList.add('open');
-  if (elements.modelDropdown) {
-    const composer = elements.modelDropdown.closest('.composer');
-    const host = elements.modelSelector;
-    elements.modelDropdown.style.bottom =
-      window.innerWidth >= 641 && composer
-        ? `${host.getBoundingClientRect().top
-            - composer.getBoundingClientRect().top
-            + host.offsetHeight + 8}px`
-        : '';
-  }
+  fitModelDropdown();
   elements.modelSelectorBtn.setAttribute('aria-expanded', 'true');
   elements.modelSearch.value = '';
   elements.modelSearchClear?.classList.add('hidden');
@@ -928,6 +932,7 @@ export function initModelSelector() {
 
   elements.modelList?.addEventListener('scroll',
     () => syncListFade(elements.modelList), { passive: true });
+  window.addEventListener('resize', fitModelDropdown);
   elements.modelSelectorBtn?.addEventListener('keydown', (e) => {
     if (!['ArrowDown', 'ArrowUp'].includes(e.key)) return;
     e.preventDefault();
