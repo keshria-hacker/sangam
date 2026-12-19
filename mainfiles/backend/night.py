@@ -270,14 +270,25 @@ def default_run_after(telling_prefs: dict, now: datetime) -> datetime:
         return now
     zone = _zone(telling_prefs.get("timezone"))
     start_raw = telling_prefs.get("quiet_start") or "23:00"
-    if telling_prefs.get("quiet_start") == telling_prefs.get("quiet_end"):
+    # FIX36-BACKEND: equal times spelled differently ("22:00 "
+    # vs "22:00", "7:00" vs "07:00") skipped the legacy
+    # equal-times rule (telling.quiet_window twin).
+    def _hhmm(value: object) -> tuple[int, int] | None:
+        if isinstance(value, str):
+            match = re.fullmatch(r"([0-9]|[01]\d|2[0-3]):([0-5]\d)",
+                                 value.strip())
+            if match:
+                return int(match.group(1)), int(match.group(2))
+        return None
+
+    if _hhmm(telling_prefs.get("quiet_start")) is not None \
+            and _hhmm(telling_prefs.get("quiet_start")) \
+            == _hhmm(telling_prefs.get("quiet_end")):
         start_raw = "23:00"  # legacy equal times = no quiet hours
     # FIX35-BACKEND: a corrupt quiet_start crashed here with
     # ValueError/AttributeError (telling.quiet_window twin);
     # fall back to the 23:00 default like quiet-off.
-    if not (isinstance(start_raw, str)
-            and re.fullmatch(r"([01]\d|2[0-3]):([0-5]\d)",
-                             start_raw.strip())):
+    if _hhmm(start_raw) is None:
         start_raw = "23:00"
     start_raw = start_raw.strip()
     hour, minute = (int(part) for part in start_raw.split(":"))

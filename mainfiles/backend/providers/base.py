@@ -192,7 +192,13 @@ async def iter_json_sse(response: httpx.Response) -> AsyncIterator[dict]:
         data.clear()
         # FIX9-CHAT: "[DONE] " (trailing space) is still done, not
         # a malformed-JSON error at the end of a good reply.
-        if message.strip() == "[DONE]" or not message.strip():
+        # FIX36-BACKEND: a lower/mixed-case "[done]" terminator
+        # and a bare ping/keepalive/heartbeat frame (some
+        # providers/proxies) raised malformed-JSON and killed a
+        # good reply; they are stream plumbing, not frames.
+        if message.strip().lower() in (
+                "[done]", "ping", "keepalive", "heartbeat") \
+                or not message.strip():
             return None
         try:
             frame = json.loads(message)
@@ -228,12 +234,18 @@ async def iter_json_sse(response: httpx.Response) -> AsyncIterator[dict]:
             # malformed-JSON error at the end of a good reply.
             # The terminator ends the stream; a pending frame
             # before it is still delivered first.
-            if payload.strip() == "[DONE]":
+            if payload.strip().lower() == "[done]":
                 if data:
                     frame = take()
                     if frame is not None:
                         yield frame
                 return
+            # FIX36-BACKEND: a bare ping/keepalive line with no
+            # blank line after it merged into the next frame the
+            # same way; skip it where it stands.
+            if payload.strip().lower() in (
+                    "ping", "keepalive", "heartbeat"):
+                continue
             size += len(payload.encode("utf-8", "replace")) + 1
             if size > SSE_FRAME_MAX_BYTES:
                 raise RuntimeError(
@@ -241,7 +253,7 @@ async def iter_json_sse(response: httpx.Response) -> AsyncIterator[dict]:
             data.append(payload)
         elif not stripped and data:
             size = 0
-            if "\n".join(data).strip() == "[DONE]":
+            if "\n".join(data).strip().lower() == "[done]":
                 return
             frame = take()
             if frame is not None:

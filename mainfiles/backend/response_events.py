@@ -764,6 +764,26 @@ _SECRET_PATTERNS = [
     re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:[a-z][a-z0-9]{0,20}[_-])?(?:pat|snmp[_-]?community|kerberos[_-]?keytab)[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{4,}([\"']?)"),
     re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:[a-z][a-z0-9]{0,20}[_-])?webhook[\"']?\s*[:=]\s*[\"']?)[^\s'\"]{4,}([\"']?)"),
     re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:license|licence|activation|product|serial|gift[_-]?card|voucher|coupon)[_-]?code[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{4,}([\"']?)"),
+    # FIX36-BACKEND: parity gaps in the FIX35 class — ssh/gpg/pgp
+    # and paypal/mailchimp/gemini/grok/deepseek/provisioning/
+    # enrollment *_key (dict scrubbers knew ssh/gpg/pgp, text did
+    # not), puk/confirmation/invite/login/signin/one-time codes
+    # and plural backup/recovery codes, mongo/ldap URLs,
+    # mnemonic_phrase, identity labels (ssn/social-security/
+    # aadhaar-card/iban-number/card_cvv/national_id/gst_number/
+    # bare ifsc/security_answer/maiden_name), credential-file/
+    # aws_credentials/keystore/gift_card/serial_key/pass_code,
+    # and a bare three-part JWT (eyJ...). Ordinary sort_key/
+    # cache_key/status_code/account_id/public_key stay readable.
+    # Mirrored in the other scrub list.
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:[a-z][a-z0-9]{0,20}[_-])?(?:ssh|gpg|pgp|paypal|mailchimp|gemini|grok|deepseek|provisioning|enrollment)[_-]?key[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{4,}([\"']?)"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:puk|confirmation|invite|login|signin|sign[_-]?in|one[_-]?time)[_-]?code[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{3,}([\"']?)"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:backup|recovery)[_-]?codes[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{3,}([\"']?)"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:[a-z][a-z0-9]{0,20}[_-])?(?:mongo|ldap)[_-]?(?:url|uri)[\"']?\s*[:=]\s*[\"']?)[^\s'\"]{4,}([\"']?)"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?mnemonic[_-]?phrase[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{4,}([\"']?)"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:ssn[_-]?number|social[_-]?security(?:[_-]?number)?|aadha+r[_-]?card|iban[_-]?number|card[_-]?cvv|national[_-]?id|gst[_-]?number|bank[_-]?ifsc|ifsc|security[_-]?answer|(?:mother[_-]?)?maiden[_-]?name)[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{3,}([\"']?)"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:credentials?[_-]?file|aws[_-]?credentials|keystore|gift[_-]?card|serial[_-]?key|pass[_-]?code|certificate[_-]?key|key[_-]?file|security[_-]?question|salt[_-]?value)[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{3,}([\"']?)"),
+    re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b"),
 ]
 
 

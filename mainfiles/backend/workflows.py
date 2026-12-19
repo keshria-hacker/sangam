@@ -5577,6 +5577,24 @@ _SECRET_KEY_RE = re.compile(
     r"(?<![A-Za-z])gstin(?![A-Za-z])|pan[_-]?card|"
     r"aadha+r[_-]?number|uid[_-]?number|"
     r"date[_-]?of[_-]?birth|(?<![A-Za-z])dob(?![A-Za-z])|"
+    # FIX36-BACKEND: vendor *_key, puk/confirmation/invite/
+    # login/signin/one-time codes, plural backup/recovery
+    # codes, mongo/ldap URLs, mnemonic phrase and identity
+    # labels the tray/text scrubbers know rode through the
+    # bundle/history key check. sort_key/status_code stay
+    # readable.
+    r"(?:paypal|mailchimp|gemini|grok|deepseek|provisioning|"
+    r"enrollment)[_-]?key|"
+    r"(?:puk|confirmation|invite|login|signin|one[_-]?time)"
+    r"[_-]?code|(?:backup|recovery)[_-]?codes|"
+    r"(?:mongo|ldap)[_-]?(?:url|uri)|mnemonic[_-]?phrase|"
+    r"ssn[_-]?number|social[_-]?security(?:[_-]?number)?|"
+    r"aadha+r[_-]?card|iban[_-]?number|card[_-]?cvv|"
+    r"national[_-]?id|gst[_-]?number|bank[_-]?ifsc|"
+    r"(?<![A-Za-z])ifsc(?![A-Za-z])|security[_-]?answer|"
+    r"(?:mother[_-]?)?maiden[_-]?name|credentials?[_-]?file|"
+    r"aws[_-]?credentials|gift[_-]?card|serial[_-]?key|"
+    r"certificate[_-]?key|key[_-]?file|security[_-]?question|"
     r"(?<![A-Za-z])(?:pin|otp)(?![A-Za-z]))",
     re.IGNORECASE)
 # P24-AUTO-AGENT: a numeric value under a secret name is still a

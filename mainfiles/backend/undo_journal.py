@@ -120,6 +120,11 @@ _SECRET_KEY_RE = re.compile(
     # FIX31-BACKEND: PKCE/OAuth credential names.
     r"code[_-]?verifier|client[_-]?assertion|"
     r"security[_-]?answer|maiden[_-]?name|"
+    # FIX36-BACKEND: gift_card/gst_number/national_id and
+    # mongo/ldap URLs rode through journaling (the tray list
+    # learned them too; named here so the journal stands alone).
+    r"gift[_-]?card|gst[_-]?number|national[_-]?id|"
+    r"(?:mongo|ldap)[_-]?(?:url|uri)|"
     r"social[_-]?security[_-]?number)", re.IGNORECASE)
 # FIX3-CHAT: a bare "key"/"auth" field is secret only when its value
 # is credential-shaped — setting_restore payloads legitimately carry
