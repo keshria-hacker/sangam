@@ -286,12 +286,34 @@ async def run_workbench(prompt_in: WorkbenchRunIn,
 @router.get("/prompt-ide/runs")
 async def list_workbench_runs(db: AsyncSession = Depends(get_db),
                               current_user=Depends(get_current_user)):
-    """List the caller's saved workbench runs, newest first."""
+    """List the caller's saved workbench runs, newest first.
+
+    FIX30-C: history rows carry id/prompt-head/models/date only —
+    the list hauled and parsed every run's full results (50 x
+    100 KB, a 5 MB payload in the bench) although the history UI
+    shows an 80-char prompt head and reopens a run through the
+    detail route for its results. 81 chars keeps the head +
+    ellipsis decision exact; ``results`` is omitted, not emptied.
+    """
     rows = (await db.execute(
-        select(WorkbenchRun).where(WorkbenchRun.user_id == current_user.id)
+        select(WorkbenchRun.id, WorkbenchRun.prompt_id,
+               func.substr(WorkbenchRun.prompt_text, 1, 81),
+               WorkbenchRun.models_json, WorkbenchRun.created_at)
+        .where(WorkbenchRun.user_id == current_user.id)
         .order_by(desc(WorkbenchRun.created_at), desc(WorkbenchRun.id)).limit(50)
-    )).scalars().all()
-    return {"runs": [_run_out(r) for r in rows]}
+    )).all()
+    runs = []
+    for run_id, prompt_id, prompt, models_json, created_at in rows:
+        try:
+            models = json.loads(models_json) if models_json else []
+        except (ValueError, TypeError, RecursionError):
+            models = []
+        runs.append({
+            "id": run_id, "prompt_id": prompt_id, "prompt": prompt,
+            "models": models, "tokens_est_note": TOKENS_EST_NOTE,
+            "created_at": created_at.isoformat() if created_at else None,
+        })
+    return {"runs": runs}
 
 
 @router.get("/prompt-ide/runs/{run_id}")
