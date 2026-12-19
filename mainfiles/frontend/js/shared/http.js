@@ -85,7 +85,35 @@ export class ApiError extends Error {
 // streaming path either, which used to bypass this. A specific
 // authored 4xx detail still wins; the raw detail stays on
 // error.detail for developer depth.
-export function plainApiMessage(status, detail, statusText) {
+// FIX49-E: a 422's per-field errors say exactly what to fix
+// ("title: at most 200 characters"); the generic "Check the
+// fields" left the customer guessing which field and why.
+// Map the first field error to plain words; never echo the
+// submitted value (the server strips it already).
+function plainFieldMessage(errors) {
+  const first = Array.isArray(errors) ? errors[0] : null;
+  if (!first || typeof first.msg !== 'string') return null;
+  const loc = Array.isArray(first.loc) ? first.loc : [];
+  const field = String(loc[loc.length - 1] || '')
+    .replace(/_/g, ' ').trim();
+  const label = field && field !== 'body'
+    ? field[0].toUpperCase() + field.slice(1) : 'That';
+  const tooLong = first.msg.match(/at most (\d+) characters/);
+  if (tooLong) {
+    return `${label} is too long — use at most ${tooLong[1]} characters.`;
+  }
+  const tooShort = first.msg.match(/at least (\d+) characters?/);
+  if (tooShort) {
+    return `${label} is too short — use at least ${tooShort[1]} character${tooShort[1] === '1' ? '' : 's'}.`;
+  }
+  if (/field required/i.test(first.msg)) return `${label} is required.`;
+  if (/valid (integer|number)/i.test(first.msg)) {
+    return `${label} must be a number.`;
+  }
+  return null;
+}
+
+export function plainApiMessage(status, detail, statusText, errors) {
   const GENERIC = {
     400: 'That request could not be understood. Check it and try again.',
     401: 'Your sign-in has ended. Sign in again, then retry — your message is kept.',
@@ -105,9 +133,9 @@ export function plainApiMessage(status, detail, statusText) {
     || ['Request validation failed', 'Internal Server Error',
       'Internal server error', 'Not found', 'Not Found',
       'Method Not Allowed', statusText].includes(raw.trim());
-  return generic
-    ? (GENERIC[status] || 'Something went wrong in Sangam. Try again.')
-    : raw;
+  if (!generic) return raw;
+  return (status === 422 && plainFieldMessage(errors))
+    || GENERIC[status] || 'Something went wrong in Sangam. Try again.';
 }
 
 /**
@@ -119,9 +147,11 @@ async function handleResponse(response, authorization, signal) {
   if (response.status === 304) return response;
   if (!response.ok) {
     let detail = response.statusText;
+    let fieldErrors = null;
     try {
       const body = await response.json();
       detail = body.detail || detail;
+      fieldErrors = body.error?.details?.errors || null;
     } catch {
       // Non-JSON error body
     }
@@ -130,7 +160,7 @@ async function handleResponse(response, authorization, signal) {
         && authorization === `Bearer ${activeToken}`) {
       localStorage.removeItem(STORAGE_KEYS.ACCESS_TOKEN);
     }
-    const message = plainApiMessage(response.status, detail, response.statusText);
+    const message = plainApiMessage(response.status, detail, response.statusText, fieldErrors);
     if (response.status === 401 && ['device_revoked', 'device_expired', 'lan_disabled'].includes(detail)) {
       window.dispatchEvent(new CustomEvent('sangam:device-auth', { detail }));
     }

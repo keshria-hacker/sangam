@@ -29,7 +29,7 @@ import {
 import { readModelToolSelection, wireModelToolSelection } from '../composer/model_tool_selection.js';
 import { getProviderInfo as getProviderDisplayInfo, getModelReasoningEfforts,
   getProviderReachabilityState,
-  closeModelDropdown, modelSupportsChatTools, selectModel as chooseChatModel, warmLocalModel, wireWorkspaceModelPicker } from '../models/models.js';
+  closeModelDropdown, getModelCatalogState, modelSupportsChatTools, selectModel as chooseChatModel, warmLocalModel, wireWorkspaceModelPicker } from '../models/models.js';
 import { getActiveTabId, openToolTab, switchTab } from '../tabs/tabs.js';
 import {
   createMessageRenderer,
@@ -3437,7 +3437,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
   }
 
   async function handleSendInner() {
-    const history = getChatHistoryLoad();
+    let history = getChatHistoryLoad();
     if (history.status !== 'ready' || needsLatestHistory()) {
       // FIX17-E2E: clicking Send while chats were still loading
       // silently did nothing — the customer could not tell whether
@@ -3618,13 +3618,54 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       showToast({ type: 'info', title: 'Temporary chat is text-only', message: 'Remove attachments to send, or turn Temporary off.' });
       return;
     }
-    const agentMode = !temporaryMode && getAgentModeEnabled();
-    const councilMode = !temporaryMode && isPinned && getMode() === 'council';
+    let agentMode = !temporaryMode && getAgentModeEnabled();
+    let councilMode = !temporaryMode && isPinned && getMode() === 'council';
     if ((agentMode || councilMode) && (files.length || source)) {
       showToast({ type: 'info', title: source ? 'Switch to Chat to use the project source' : 'Switch to Chat to use attachments' });
       return;
     }
-    const initialModel = getWorkspaceModel();
+    let initialModel = getWorkspaceModel();
+    if (!initialModel && getModelCatalogState() === 'loading') {
+      // FIX49-E: a first send while the model list is still
+      // loading was refused with "Connect a model first" even
+      // though Ollama was connected — the customer had to
+      // notice the transient toast and send again by hand.
+      // Wait for the catalogue (Escape cancels, editing the
+      // draft cancels), then send the same words.
+      showToast({ type: 'info', title: 'Loading your model',
+        message: 'Your message will send as soon as the model is ready.' });
+      const modelDeadline = Date.now() + 120000;
+      const modelAttempt = sendAttempt;
+      // Wait for the model AND the chat list: either finishing
+      // during the wait replaces its snapshot, and
+      // isCurrentSend() would then silently cancel this send.
+      while (Date.now() < modelDeadline
+          && (!initialModel
+            || getChatHistoryLoad().status !== 'ready')
+          && (getModelCatalogState() === 'loading'
+            || getChatHistoryLoad().status !== 'ready')) {
+        await new Promise((resolve) => setTimeout(resolve, 250));
+        if (modelAttempt !== sendAttempt || draftSuffix() === null
+            || getIsGenerating()) {
+          showToast({ type: 'info',
+            message: 'Queued send cancelled — your draft is kept.' });
+          return;
+        }
+        initialModel = getWorkspaceModel();
+      }
+      initialModel = initialModel || getWorkspaceModel();
+      if (getChatHistoryLoad().status === 'ready') {
+        history = getChatHistoryLoad();
+      }
+      agentMode = !temporaryMode && getAgentModeEnabled();
+      councilMode = !temporaryMode && isPinned
+        && getMode() === 'council';
+    }
+    if (!initialModel && getModelCatalogState() === 'loading') {
+      showToast({ type: 'info', title: 'Still loading your model',
+        message: 'Your draft is kept — send it again in a moment.' });
+      return;
+    }
     if (!initialModel) {
       showToast({ type: 'info', title: 'Connect a model first', message: isPinned
         ? 'Your draft is saved. Connect a provider or start Ollama, then send — notes, documents and automations already work without AI.'
@@ -3693,10 +3734,21 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       }
     }
     let expectedModel = initialModel;
+    const sendChatId = getActiveChatId();
     const isCurrentSend = () => {
       const model = getWorkspaceModel();
-      return attempt === sendAttempt && getChatHistoryLoad() === history && !getIsGenerating()
-        && draftSuffix() !== null && getAttachedFiles() === files && projectSource === source
+      // FIX49-E: startup loads replace the history object (and
+      // the empty attachments array) while a first send waits
+      // for the model catalogue; identity checks then silently
+      // cancelled the send. Same chat + history ready is the
+      // same send; switching chats still cancels.
+      const historyCurrent = getChatHistoryLoad() === history
+        || (getChatHistoryLoad().status === 'ready'
+          && getActiveChatId() === sendChatId);
+      const filesCurrent = getAttachedFiles() === files
+        || (files.length === 0 && getAttachedFiles().length === 0);
+      return attempt === sendAttempt && historyCurrent && !getIsGenerating()
+        && draftSuffix() !== null && filesCurrent && projectSource === source
         && getAgentModeEnabled() === agentMode && (isPinned ? getMode() : effectiveTaskMode) === initialMode
         && model?.id === expectedModel.id && model?.provider === expectedModel.provider
         && readWebSearch() === webSearch && skipModelToolsForDraft() === skipTools && toolNamesForDraft() === toolNames

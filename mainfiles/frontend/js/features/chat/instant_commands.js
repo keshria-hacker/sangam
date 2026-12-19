@@ -643,6 +643,11 @@ const CANDIDATE_RE = new RegExp(
   + '|kitne din bache hain .+ me(?:in)?|new year tak kitne din.*'
   + '|(?:numbers|data|marks|sales|scores|results|expenses) (?:analysis|analyze|analyse|analize) (?:karo|kar do|kar)[:\\s]+[0-9].+'
   + '|(?:analysis|analyze|analyse|analize) (?:karo|kar do|kar)[:\\s]+[0-9].+'
+  // FIX49-E: count/currency/scale forms the backend now handles.
+  + '|(?:words count|count the words(?: in)?|how many words are in)[:\\s]+.+'
+  + '|letters count[:\\s]+.+|(?:count characters|characters in)[:\\s]+.+'
+  + '|[0-9,]+(?:\\.[0-9]+)? (?:thousand|lakh|crore) (?:kitna(?: hota hai| hai| hoga)?|means how much)'
+  + '|[0-9,]+(?:\\.[0-9]+)? (?:usd|dollars?|eur|euros?|gbp|pounds?|inr|rupees?|aed|dirhams?) (?:to|in|into) (?:usd|dollars?|eur|euros?|gbp|pounds?|inr|rupees?|aed|dirhams?)'
   + ')(?:\\s+(?:please|now))*[.!?]?\\s*$', 'i');
 
 /** True when the text could be an instant command (open-surface
