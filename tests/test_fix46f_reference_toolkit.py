@@ -1,7 +1,7 @@
 """FIX46-F pins: Design Skills Part 08 reference toolkit.
 
 Mechanism-only adaptations in lazy surfaces.css (first-load pin
-454,874/455,000 B gz untouched); record in docs/planning/fix46/.
+453,226/455,000 B gz untouched); record in docs/planning/fix46/.
 No upstream code, names or branding inside Sangam UI; no React.
 """
 import gzip

@@ -1558,3 +1558,29 @@ input:disabled,select:disabled,textarea:disabled{opacity:.55;cursor:not-allowed;
   input,select,textarea,.abar-fill{transition:none;}
   .btn-primary:active,.btn-secondary:active{transform:none;}
 }
+/* FIX46-G reference toolkit 2 (docs/planning/fix46/FIX46-G.md):
+   mechanism-only, Sangam tokens, no upstream code/branding, lazy
+   sheet so first-load pin 453,226/455,000 B gz is untouched.
+   Animated backgrounds/glow/shader heroes from the kits are
+   REJECTED (DESIGN.md: calm paper, no glow/AI slop); only quiet
+   state feedback is adapted. Accordion: opened detail fades in
+   (opacity only, no travel). */
+@keyframes sg46g-fade{from{opacity:0;}to{opacity:1;}}
+.tool-tab-body details[open]>:not(summary){
+  animation:sg46g-fade var(--dur-fast) var(--ease);}
+/* Native controls in tool surfaces take the marigold accent instead
+   of the browser blue (form-state polish). */
+.tool-tab-body :is(input[type="checkbox"],input[type="radio"],
+  input[type="range"],progress){accent-color:var(--accent);}
+/* Card focus: spotlight-style kits reduced to a calm focus ring so
+   keyboard users see where they are (lib-card already had one). */
+.hub-card:focus-within,.wf-template-card:focus-within{
+  border-color:var(--border-strong);
+  box-shadow:0 0 0 3px rgba(var(--accent-rgb),.18);}
+/* Accordion headers answer hover like every other row. */
+.kn-room>summary:hover,.kn-drawer>summary:hover,
+.tweaks-summary:hover{background:var(--bg-hover);
+  border-radius:var(--radius-sm);}
+@media (prefers-reduced-motion:reduce){
+  .tool-tab-body details[open]>:not(summary){animation:none;}
+}
