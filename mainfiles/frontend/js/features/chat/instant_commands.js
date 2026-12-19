@@ -213,6 +213,19 @@ const CANDIDATE_RE = new RegExp(
   + '|morse code for [a-z0-9 ]{1,100}'
   + '|bmi (?:for )?[0-9]+(?:\\.[0-9]+)?\\s*kg (?:and )?'
   + '[0-9]+(?:\\.[0-9]+)?\\s*(?:cm|m|metres?|meters?)'
+  // FIX34-E2E: leap-year under 1000, sqrt-of, sum-of-range,
+  // discount, named dates, number-in-words prefix, dark-mode
+  // on/off and pi were never sent.
+  + '|(?:is )?[0-9]{1,4} (?:a )?leap year|leap year [0-9]{1,4}'
+  + '|(?:sqrt|square root)(?: of)? .+'
+  + '|sum of (?:numbers )?(?:from )?-?[0-9]+ to -?[0-9]+'
+  + '|discount of [0-9]+(?:\\.[0-9]+)?\\s*(?:%|percent) on .+'
+  + '|[0-9]+(?:\\.[0-9]+)?\\s*(?:%|percent) discount on .+'
+  + '|(?:how many )?days between .+ and .+'
+  + '|weekday of .+|(?:what|which) day is [0-9]{1,2} .+'
+  + '|(?:number|amount) in words [0-9,]+(?: rupees)?'
+  + '|(?:dark|light) (?:mode|theme) (?:on|off)'
+  + '|what is pi|value of pi|pi value'
   + ')(?:\\s+(?:please|now))*[.!?]?\\s*$', 'i');
 
 /** True when the text could be an instant command (open-surface
