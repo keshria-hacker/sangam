@@ -92,6 +92,9 @@ _SECRET_KEY_SEGMENTS = frozenset({
     # Ordinary names (author, monkey, keyboard, client_id)
     # stay readable: segment/joined matching only.
     "passcode", "mpin", "aadhaar", "passport", "gstin",
+    # FIX28-SEC: mfa/puk/pem/seed and identity-document segments
+    # rode through (totp/mnemonic/passport were known).
+    "mfa", "puk", "pem", "seed", "ifsc", "dob",
 })
 _SECRET_KEY_JOINED = ("apikey", "privatekey", "accesstoken",
                       "refreshtoken", "clientsecret", "signingkey",
@@ -117,7 +120,22 @@ _SECRET_KEY_JOINED = ("apikey", "privatekey", "accesstoken",
                       "recoverywords", "walletseed",
                       "creditcard", "debitcard", "bankaccount",
                       "passportnumber", "pannumber",
-                      "securityanswer", "socialsecurity")
+                      "securityanswer", "socialsecurity",
+                      # FIX28-SEC: key/code/phrase compounds whose
+                      # text labels FIX27/FIX28 scrub — the tray
+                      # key list had not learned them (access_key,
+                      # recovery_key, mfa_code, lock_code, …).
+                      "accesskey", "consumerkey", "appkey",
+                      "clientkey", "serverkey", "servicekey",
+                      "accountkey", "recoverykey", "securitykey",
+                      "serialkey", "mfacode",
+                      "smscode", "emailcode", "whatsappcode",
+                      "authenticationcode", "lockcode", "doorcode",
+                      "gatecode", "alarmcode", "garagecode",
+                      "recoveryphrase", "backupphrase",
+                      "drivinglicense", "drivinglicence",
+                      "voterid", "dateofbirth", "birthdate",
+                      "securityquestion", "maidenname")
 # Secrets also hide inside plain strings: a command line
 # (--token=… / --password …), a URL query (?api_key=…), a header
 # line (Authorization: …, Cookie: …), URL userinfo.
