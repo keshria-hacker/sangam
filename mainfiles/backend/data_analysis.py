@@ -55,7 +55,10 @@ MAX_CHART_VALUE = 1e12
 CLEAN_OPS = ("trim", "dedup", "drop_empty", "fill_missing", "normalize_numbers")
 STAT_OPS = ("mean", "median", "min", "max", "sum", "count")
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-_NUMBER_CLEAN_RE = re.compile(r"^[$€£¥\s,]*([-+]?[0-9][0-9,]*(?:\.[0-9]*)?(?:[eE][-+]?[0-9]+)?)\s*(%?)$")
+# FIX24-BACKEND: ₹ was missing from the currency symbols, so
+# rupee amounts — the common case for this user — never
+# normalised while $/€/£/¥ amounts did.
+_NUMBER_CLEAN_RE = re.compile(r"^[$€£¥₹\s,]*([-+]?[0-9][0-9,]*(?:\.[0-9]*)?(?:[eE][-+]?[0-9]+)?)\s*(%?)$")
 
 
 class DataAnalysisError(ValueError):
@@ -101,11 +104,26 @@ class Dataset:
 
 
 def _parse_number(raw: str) -> float | None:
+    # FIX24-BACKEND: float() accepts Python-literal underscores
+    # ("1_000" -> 1000); a CSV cell is not Python source.
+    if isinstance(raw, str) and "_" in raw:
+        return None
     try:
         value = float(raw)
     except (TypeError, ValueError):
         return None
     return value if math.isfinite(value) else None
+
+
+_ID_LIKE_RE = re.compile(r"^[+-]?0\d+$|^[+-]?\d{16,}$")
+
+
+def _looks_like_id(raw: str) -> bool:
+    """Leading-zero codes and long digit strings are identifiers,
+    not quantities: typing them numeric turned "007" into 7.0
+    and collapsed distinct 20-digit IDs to one float (the XLSX
+    lesson, FIX23) in stats and in the exported CSV."""
+    return bool(_ID_LIKE_RE.match(raw.strip()))
 
 
 def parse_csv(csv_text: str) -> Dataset:
@@ -119,14 +137,26 @@ def parse_csv(csv_text: str) -> Dataset:
         raise DataAnalysisError("CSV text is empty.")
     if len(csv_text.encode("utf-8")) > MAX_CSV_BYTES:
         raise DataAnalysisError(f"CSV exceeds the {MAX_CSV_BYTES // 1_000_000} MB limit.")
+    # FIX24-BACKEND: Excel's UTF-8 BOM became part of the first
+    # column name, so every later reference to it missed.
+    csv_text = csv_text.lstrip("\ufeff")
     try:
         raw_rows = list(csv.reader(io.StringIO(csv_text), strict=True))
     except csv.Error as exc:
         raise DataAnalysisError(f"CSV could not be parsed: {exc}") from exc
-    raw_rows = [row for row in raw_rows if any(cell.strip() for cell in row)]
+    # Blank lines are skipped, but a row of empty cells with the
+    # header's width (",,") is a real all-missing record —
+    # FIX24-BACKEND: it used to vanish from the row count.
+    raw_rows = [row for row in raw_rows if row]
+    while raw_rows and not any(cell.strip() for cell in raw_rows[0]):
+        raw_rows.pop(0)
     if not raw_rows:
         raise DataAnalysisError("CSV text is empty.")
     header = [cell.strip() for cell in raw_rows[0]]
+    raw_rows = [raw_rows[0]] + [
+        row for row in raw_rows[1:]
+        if any(cell.strip() for cell in row)
+        or len(row) == len(header)]
     if not header or any(not name for name in header):
         raise DataAnalysisError("The first row must be a header with a name for every column.")
     if len(set(header)) != len(header):
@@ -152,7 +182,8 @@ def parse_csv(csv_text: str) -> Dataset:
     assumptions = ["First row treated as the header."]
     for name in header:
         values = [row[name] for row in parsed if row[name] is not None]
-        numeric = all(isinstance(v, str) and _parse_number(v) is not None for v in values)
+        numeric = all(isinstance(v, str) and _parse_number(v) is not None
+                      and not _looks_like_id(v) for v in values)
         if numeric and values:
             for row in parsed:
                 if row[name] is not None:
@@ -254,8 +285,16 @@ def _check_expression_tree(tree: ast.AST, columns: set[str]) -> None:
                     "Only abs, min, max and round may be called in expressions.")
             if node.keywords or not 1 <= len(node.args) <= 2:
                 raise DataAnalysisError("Expression calls take one or two positional arguments.")
-            if node.func.id == "round" and len(node.args) == 2:
-                raise DataAnalysisError("round() takes one argument in expressions.")
+            # FIX24-BACKEND: min(a)/abs(a, 2) passed the shape
+            # check then raised a bare TypeError at evaluation.
+            if node.func.id in ("abs", "round") \
+                    and len(node.args) != 1:
+                raise DataAnalysisError(
+                    f"{node.func.id}() takes one argument in expressions.")
+            if node.func.id in ("min", "max") \
+                    and len(node.args) != 2:
+                raise DataAnalysisError(
+                    f"{node.func.id}() takes two arguments in expressions.")
 
 
 def _eval_node(node: ast.AST, env: dict[str, float]) -> float:
@@ -265,7 +304,13 @@ def _eval_node(node: ast.AST, env: dict[str, float]) -> float:
         # FIX23-BACKEND: a bare 1e999 literal evaluated to inf and
         # was stored as a derived value (only BinOp results were
         # finite-checked).
-        value = float(node.value)
+        try:
+            value = float(node.value)
+        except OverflowError as exc:
+            # FIX24-BACKEND: a several-hundred-digit integer
+            # literal overflowed float() as a bare OverflowError.
+            raise DataAnalysisError(
+                "Expression result is not a finite number in range.") from exc
         if not math.isfinite(value):
             raise DataAnalysisError(
                 "Expression result is not a finite number in range.")
@@ -326,10 +371,16 @@ def _eval_node(node: ast.AST, env: dict[str, float]) -> float:
             return 0.0 if value else 1.0
         raise DataAnalysisError("Unsupported operator in expression.")  # pragma: no cover
     if isinstance(node, ast.BoolOp):
-        values = [_eval_node(child, env) for child in node.values]
-        if isinstance(node.op, ast.And):
-            return 1.0 if all(values) else 0.0
-        return 1.0 if any(values) else 0.0
+        # FIX24-BACKEND: short-circuit like the language the
+        # expression is written in — "a and 1/0" with a=0 and
+        # "1 or 1/0" used to evaluate the dead side and fail.
+        for child in node.values:
+            value = _eval_node(child, env)
+            if isinstance(node.op, ast.And) and not value:
+                return 0.0
+            if isinstance(node.op, ast.Or) and value:
+                return 1.0
+        return 1.0 if isinstance(node.op, ast.And) else 0.0
     if isinstance(node, ast.Compare):
         left = _eval_node(node.left, env)
         for op, comparator in zip(node.ops, node.comparators):
@@ -373,7 +424,9 @@ def validate_expression(expression: str, columns: set[str]) -> ast.Expression:
         raise DataAnalysisError("Expression is empty.")
     try:
         tree = ast.parse(expression, mode="eval")
-    except SyntaxError as exc:
+    except (SyntaxError, ValueError, RecursionError) as exc:
+        # FIX24-BACKEND: a 5,000-digit literal hits Python's
+        # int-conversion limit (ValueError), not SyntaxError.
         raise DataAnalysisError(f"Expression could not be parsed: {exc}") from exc
     _check_expression_tree(tree, columns)
     return tree
@@ -398,7 +451,14 @@ def evaluate_expression(expression: str, row: dict[str, float | str | None],
         else:
             raise DataAnalysisError(
                 f"Column {name!r} holds text, so it cannot be used in an expression.")
-    return _eval_node(tree, env)
+    result = _eval_node(tree, env)
+    # FIX24-BACKEND: the range cap lived only on BinOp, so a
+    # bare column copy / unary / abs() stored 1e308 derived
+    # values the next stats step then refused as too large.
+    if not math.isfinite(result) or abs(result) > MAX_CHART_VALUE:
+        raise DataAnalysisError(
+            "Expression result is not a finite number in range.")
+    return result
 
 
 # ---------------------------------------------------------------------------
@@ -458,6 +518,18 @@ def _fill_value(dataset: Dataset, column: str, method: str,
     if method == "constant":
         if constant is None:
             raise DataAnalysisError("fill_missing with method 'constant' needs a value.")
+        # FIX24-BACKEND: True / ["x"] / {"x": 1} constants were
+        # stored verbatim (CSV wrote "['x']", "True"), and a
+        # NaN/Infinity constant crashed statistics with a bare
+        # AttributeError. A constant is a number or text.
+        if isinstance(constant, bool) \
+                or not isinstance(constant, (int, float, str)):
+            raise DataAnalysisError(
+                "fill_missing constant must be a number or text.")
+        if isinstance(constant, float) \
+                and not math.isfinite(constant):
+            raise DataAnalysisError(
+                "fill_missing constant must be a finite number.")
         return constant
     if not values:
         raise DataAnalysisError(
@@ -487,6 +559,23 @@ def _apply_fill_missing(dataset: Dataset, params: dict) -> tuple[Dataset, dict]:
     if method not in ("mean", "median", "mode", "constant"):
         raise DataAnalysisError(f"fill_missing needs a known method, got {method!r}.")
     fill = _fill_value(dataset, column, method, params.get("value"))
+    if method == "constant":
+        # FIX24-BACKEND: a text constant in a numeric column was
+        # silently excluded from every statistic (the column
+        # still claimed numeric), and a numeric constant in a
+        # text column mixed types in preview/export. Match the
+        # column kind, or refuse plainly.
+        kind = dataset.column_kind(column)
+        if kind == "numeric" and isinstance(fill, str):
+            parsed = _parse_number(fill.strip())
+            if parsed is None:
+                raise DataAnalysisError(
+                    f"Column {column!r} is numeric, so the fill "
+                    "value must be a number.")
+            fill = parsed
+        elif kind == "text" and isinstance(fill, (int, float)):
+            fill = str(int(fill)) if float(fill).is_integer() \
+                else repr(fill)
     filled = 0
     rows = []
     for row in dataset.rows:
@@ -525,8 +614,14 @@ def _apply_normalize_numbers(dataset: Dataset) -> tuple[Dataset, dict]:
             new_row[name] = number
             changed += 1
         rows.append(new_row)
-    new_dataset = Dataset(columns=list(dataset.columns), rows=rows,
-                          assumptions=list(dataset.assumptions))
+    # FIX24-BACKEND: copy the ColumnInfo objects — re-typing a
+    # column below mutated the caller's dataset too (shared
+    # objects), so the original claimed numeric while its rows
+    # still held "$5" text and its stats emptied.
+    from dataclasses import replace as _replace  # noqa: PLC0415
+    new_dataset = Dataset(
+        columns=[_replace(column) for column in dataset.columns],
+        rows=rows, assumptions=list(dataset.assumptions))
     if changed:
         new_dataset.assumptions.append(
             "normalize_numbers: currency symbols, thousands separators and '%' "
