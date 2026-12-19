@@ -1259,7 +1259,16 @@ async def list_all_notes(
     the first page instead of older notes being unreachable.
     """
     offset = min(offset, 100_000_000)  # FIX30-BACKEND: SQLite overflow
-    stmt = (select(NotebookNote, Notebook.name)
+    # FIX32-C: preview capped in SQL — the full note content was
+    # hauled for every listed note just to slice [:240] in Python
+    # (and the count subquery selected it again for every match).
+    # substr on TEXT counts characters, identical to the slice.
+    stmt = (select(NotebookNote.id, NotebookNote.notebook_id,
+                   Notebook.name.label("notebook_name"),
+                   NotebookNote.title,
+                   func.substr(NotebookNote.content, 1, 240)
+                   .label("preview"),
+                   NotebookNote.created_at)
             .join(Notebook, Notebook.id == NotebookNote.notebook_id)
             .where(NotebookNote.user_id == user.id))
     if q and q.strip():
@@ -1268,18 +1277,17 @@ async def list_all_notes(
         stmt = stmt.where(or_(
             NotebookNote.title.icontains(needle, autoescape=True),
             NotebookNote.content.icontains(needle, autoescape=True)))
-    from sqlalchemy import func
     total = (await db.execute(
-        select(func.count()).select_from(stmt.subquery()))).scalar() or 0
+        stmt.with_only_columns(func.count()))).scalar() or 0
     rows = (await db.execute(stmt.order_by(
         desc(NotebookNote.created_at), desc(NotebookNote.id))
         .limit(limit).offset(offset))).all()
     return {"notes": [
         {"id": note.id, "notebook_id": note.notebook_id,
-         "notebook_name": nb_name, "title": note.title,
-         "preview": (note.content or "")[:240],
+         "notebook_name": note.notebook_name, "title": note.title,
+         "preview": note.preview or "",
          "created_at": note.created_at.isoformat() if note.created_at else None}
-        for note, nb_name in rows],
+        for note in rows],
         "total": total, "has_more": offset + len(rows) < total}
 
 

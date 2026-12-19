@@ -331,13 +331,15 @@ async def list_email_messages(  # noqa: PLR0913, PLR0917 — query filters
         if bare:
             needle = " ".join(bare)
             stmt = stmt.where(email_text_matches(needle, "bare"))
-    total = await db.scalar(select(func.count()).select_from(
-        stmt.subquery()))
+    # FIX32-C: count on the same FROM/WHERE with only count(*) —
+    # the old count-from-subquery selected every column (body_text
+    # + headers_json included) for every matching row just to count
+    # them. Same total; the heavy columns never leave SQLite.
+    total = await db.scalar(stmt.with_only_columns(func.count()))
     # P15-PERF: the list shape never reads body/headers
     # (message_out full=False; triage_summary IS read, so it stays);
     # deferring them keeps up to
-    # 200 x 100 KB bodies out of a list page. The count above keeps
-    # the un-deferred statement, so totals are unchanged.
+    # 200 x 100 KB bodies out of a list page.
     from sqlalchemy.orm import defer
 
     rows = (await db.execute(stmt.options(
@@ -500,7 +502,7 @@ async def list_email_drafts(q: str = "", limit: int = 50, offset: int = 0,
             EmailDraft.cc_json.icontains(needle, autoescape=True),
         ))
     total = await db.scalar(
-        select(func.count()).select_from(stmt.subquery())) or 0
+        stmt.with_only_columns(func.count())) or 0
     limit = max(1, min(limit, 100))
     rows = (await db.execute(stmt.order_by(
         EmailDraft.updated_at.desc(), EmailDraft.id.desc())

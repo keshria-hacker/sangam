@@ -100,7 +100,7 @@ async def list_life_entries(  # noqa: PLR0913, PLR0917 — FastAPI route: query 
             LifeEntry.note.icontains(needle, autoescape=True),
             LifeEntry.category.icontains(needle, autoescape=True)))
     total = await db.scalar(
-        select(func.count()).select_from(query.subquery())) or 0
+        query.with_only_columns(func.count())) or 0
     order = {
         "newest": (desc(LifeEntry.created_at), desc(LifeEntry.id)),
         "oldest": (asc(LifeEntry.created_at), asc(LifeEntry.id)),

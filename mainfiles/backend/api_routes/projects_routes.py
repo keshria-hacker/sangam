@@ -783,7 +783,7 @@ async def list_project_tasks(project_id: str, limit: int = 100, offset: int = 0,
     stmt = select(Task).where(
         Task.project_id == project.id, Task.user_id == project.user_id)
     total = await db.scalar(
-        select(func.count()).select_from(stmt.subquery())) or 0
+        stmt.with_only_columns(func.count())) or 0
     rows = (await db.execute(stmt.order_by(Task.created_at, Task.id)
                              .limit(limit).offset(offset))).scalars().all()
     return {"project_id": project.id, "role": role,

@@ -141,7 +141,7 @@ async def list_runs(db: AsyncSession = Depends(get_db),
         base = base.where(
             AgentRun.title.ilike(f"%{needle}%", escape="\\"))
     total = (await db.execute(
-        select(func.count()).select_from(base.subquery()))).scalar() or 0
+        base.with_only_columns(func.count()))).scalar() or 0
     stmt = base.order_by(desc(AgentRun.created_at)).limit(params.limit).offset(params.offset)
     runs = (await db.execute(stmt)).all()
     items = [
