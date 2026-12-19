@@ -68,6 +68,9 @@ _SENSITIVE_EXPLICIT = frozenset({
     # spoken yes alone must never decide them.
     "update_automation", "run_automation_now",
     "undo_action",  # P48 seam: undo deletes/restores — tap-only
+    # FIX22-SEC: switching model can move spend to a paid model;
+    # the settings/model write pair was only half tap-only.
+    "switch_model",
 })
 _SENSITIVE_PREFIXES = ("delete_", "publish_", "send_")
 
@@ -120,6 +123,19 @@ _SENSITIVE_TOKENS = frozenset({
     # forward are execute/spend/destructive/egress siblings.
     "run", "book", "order", "format", "restart", "reboot",
     "lock", "unlock", "post", "reply", "forward",
+    # FIX22-SEC: external (MCP) destructive/spend/egress verbs
+    # still voice-approvable — cancel/close/archive a thing,
+    # move/rename/replace/modify over it, withdraw/refund/
+    # checkout/subscribe/renew/upgrade/sell/trade/mint money,
+    # approve/authorise/sign/submit on the owner's behalf, or
+    # ban/suspend/block a person. Sangam's own cancel_delegation
+    # / cancel_night_item stay voice-approvable ("stop it"
+    # spoken) via the exact-name exception in is_sensitive_tool.
+    "cancel", "close", "archive", "move", "rename", "replace",
+    "modify", "withdraw", "refund", "checkout", "subscribe",
+    "unsubscribe", "renew", "upgrade", "sell", "trade", "mint",
+    "approve", "authorize", "authorise", "sign", "submit",
+    "ban", "suspend", "block",
 })
 
 # FIX13-CHAT: inflected forms (deletes, deleting, deletion,
@@ -166,7 +182,9 @@ def _token_is_sensitive(token: str) -> bool:
                                "kill", "drop", "send", "email",
                                "message", "charge", "spend",
                                "shell", "bash", "exec", "push",
-                               "clear", "reply"))
+                               "clear", "reply", "move", "sign",
+                               "sell", "mint", "block", "close",
+                               "trade", "renew"))
 
 
 def is_sensitive_tool(tool: str | None) -> bool:
@@ -190,6 +208,14 @@ def is_sensitive_tool(tool: str | None) -> bool:
     tokens = [t for t in re.split(r"[^a-z0-9]+", spaced.lower()) if t]
     if "_".join(tokens) in _SENSITIVE_EXPLICIT:
         return True
+    # FIX22-SEC: "cancel" is sensitive (cancel_subscription), but
+    # Sangam's own stop-work tools stay voice-approvable — a
+    # spoken "stop it" must still stop spend.
+    joined = "_".join(tokens)
+    if joined in ("cancel_delegation", "cancel_night_item") or \
+            joined.endswith(("_cancel_delegation",
+                             "_cancel_night_item")):
+        return False
     return any(_token_is_sensitive(token) for token in tokens)
 
 
