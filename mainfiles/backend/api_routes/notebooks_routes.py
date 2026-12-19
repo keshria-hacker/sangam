@@ -1258,6 +1258,7 @@ async def list_all_notes(
     every note) and ``offset`` + ``total``/``has_more`` page past
     the first page instead of older notes being unreachable.
     """
+    offset = min(offset, 100_000_000)  # FIX30-BACKEND: SQLite overflow
     stmt = (select(NotebookNote, Notebook.name)
             .join(Notebook, Notebook.id == NotebookNote.notebook_id)
             .where(NotebookNote.user_id == user.id))

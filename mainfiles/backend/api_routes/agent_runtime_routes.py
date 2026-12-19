@@ -168,7 +168,8 @@ async def runtime_resume(branch_id: str, payload: ResumeIn):
 
 
 class SteerIn(BaseModel):
-    message: str
+    # FIX30-BACKEND: bounded like the queue itself (8000).
+    message: str = Field(max_length=8000)
 
 
 @router.post("/agent/runtime/runs/{run_id}/steer")
@@ -181,7 +182,7 @@ async def runtime_steer(run_id: str, payload: SteerIn):
 
 
 class AbortIn(BaseModel):
-    reason: str = ""
+    reason: str = Field(default="", max_length=500)
 
 
 @router.post("/agent/runtime/runs/{run_id}/abort")
@@ -198,10 +199,10 @@ async def runtime_steering(run_id: str):
 
 
 class DeferIn(BaseModel):
-    run_id: str = ""
-    tool: str
+    run_id: str = Field(default="", max_length=200)
+    tool: str = Field(max_length=200)
     args: dict = Field(default_factory=dict)
-    call_id: str = ""
+    call_id: str = Field(default="", max_length=200)
 
 
 @router.post("/agent/runtime/approvals/defer")
@@ -220,8 +221,8 @@ async def runtime_tray():
 
 class DecideIn(BaseModel):
     approved: bool
-    source: str = "chat"
-    reason: str = ""
+    source: str = Field(default="chat", max_length=50)
+    reason: str = Field(default="", max_length=2000)
 
 
 @router.post("/agent/runtime/approvals/{approval_id}/decide")

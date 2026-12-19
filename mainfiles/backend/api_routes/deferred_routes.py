@@ -84,6 +84,7 @@ async def list_notes(q: str = "", limit: int = 50, offset: int = 0,
     if offset < 0:
         raise HTTPException(status_code=422,
                             detail="offset must not be negative")
+    offset = min(offset, 100_000_000)  # FIX30-BACKEND: SQLite overflow
     needle = q.strip()
     if len(needle) > 200:
         raise HTTPException(status_code=422,

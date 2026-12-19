@@ -570,6 +570,17 @@ def create_approval_gate(approval_id: str, *, owner_id: str | None = None) -> di
     return gate
 
 
+def approval_gate_owner(approval_id: str) -> str | None:
+    """Owner of the live gate for ``approval_id``, or None.
+
+    Peek only — never consumes the gate. The decide endpoint uses
+    it to attribute a durable approval row that carries no run_id:
+    such a row is decidable only while its live gate is owned by
+    the caller (FIX30-BACKEND)."""
+    gate = _approval_gates.get(approval_id)
+    return gate["owner_id"] if gate is not None else None
+
+
 def resolve_approval(approval_id: str, approved: bool,
                      reason: str | None = None, *, owner_id: str | None = None,
                      edited_instruction: str | None = None) -> bool:

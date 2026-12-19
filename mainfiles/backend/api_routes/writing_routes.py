@@ -91,16 +91,18 @@ class PolishIn(BaseModel):
 
 
 class PolishDecision(BaseModel):
-    rule: str = ""
-    offset: int = 0
-    length: int = 0
-    quote: str = ""
-    replacement: str = ""
+    # FIX30-BACKEND: bounded fields (span must fit the text cap).
+    rule: str = Field(default="", max_length=100)
+    offset: int = Field(default=0, le=_MAX_TEXT)
+    length: int = Field(default=0, le=_MAX_TEXT)
+    quote: str = Field(default="", max_length=_MAX_TEXT)
+    replacement: str = Field(default="", max_length=_MAX_TEXT)
 
 
 class PolishApplyIn(BaseModel):
     text: str = Field(default="", max_length=_MAX_TEXT)
-    accepted: list[PolishDecision] = Field(default_factory=list)
+    accepted: list[PolishDecision] = Field(
+        default_factory=list, max_length=100_000)
 
 
 @router.post("/writing/purge-invisible")

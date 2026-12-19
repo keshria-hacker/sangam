@@ -460,6 +460,7 @@ async def list_research_jobs(q: str = "", limit: int = 50, offset: int = 0,
         raise HTTPException(
             status_code=422,
             detail="limit must be 1-50 and offset must not be negative")
+    offset = min(offset, 100_000_000)  # FIX30-BACKEND: SQLite overflow
     needle = q.strip()
     if len(needle) > 200:
         raise HTTPException(status_code=422,

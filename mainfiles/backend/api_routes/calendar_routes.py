@@ -87,6 +87,7 @@ async def list_calendar_events(start: str | None = None, end: str | None = None,
             raise HTTPException(
                 status_code=422,
                 detail="limit must be 1-50 and offset must not be negative")
+        offset = min(offset, 100_000_000)  # FIX30-BACKEND: clamp
         # P16-LEFTOVERS: the tail past 1,000 matching series used to
         # be unreachable (fetch capped at 1,000 while total counted
         # every match). Ordering is by resolved occurrence, so every

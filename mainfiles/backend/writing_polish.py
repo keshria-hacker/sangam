@@ -30,6 +30,7 @@ caller asks), English only, stateless — nothing is stored.
 """
 from __future__ import annotations
 
+import bisect
 import re
 
 from .qa.devqa import _COMMON_TYPOS
@@ -279,13 +280,21 @@ def apply_polish_fixes(
     ops: list[tuple[int, int, str, str]] = []
     skipped: list[dict] = []
     for decision in accepted or []:
+        if not isinstance(decision, dict):
+            skipped.append({
+                "rule": None, "offset": None,
+                "reason": "malformed decision: offset/length/quote/replacement "
+                "missing or the wrong type",
+            })
+            continue
         rule = decision.get("rule")
         offset = decision.get("offset")
         length = decision.get("length")
         quote = decision.get("quote")
         replacement = decision.get("replacement")
         if (
-            not isinstance(offset, int)
+            isinstance(offset, bool) or isinstance(length, bool)
+            or not isinstance(offset, int)
             or not isinstance(length, int)
             or not isinstance(quote, str)
             or not isinstance(replacement, str)
@@ -310,20 +319,56 @@ def apply_polish_fixes(
             })
             continue
         ops.append((offset, length, replacement, rule))
-    # Apply from the end backwards so earlier offsets stay valid.
+    # FIX30-BACKEND: selection is the old backwards greedy (later
+    # offset wins) but O(n log n), not O(n^2) overlap scans plus
+    # O(n x text) rebuilds on an unbounded accepted list. Kept
+    # positive spans are non-overlapping and all start at or after
+    # the current offset, so only the nearest kept start can
+    # overlap; a zero-length insertion strictly inside a span
+    # blocks it (bisect over insertion points), while insertions
+    # themselves are never blocked. The result is then built in
+    # one forward pass — which also fixes the old corruption when
+    # an insertion shared a replacement's offset: applied in
+    # accepted order, the insertion was eaten and the span tail
+    # left behind; now the insertion lands before the replacement
+    # whichever order they were accepted in.
+    zero_points = sorted(op[0] for op in ops if op[1] == 0)
     ops.sort(key=lambda op: op[0], reverse=True)
-    out = text
     applied: list[dict] = []
-    taken: list[tuple[int, int]] = []
-    for offset, length, replacement, rule in ops:
-        if any(offset < end and offset + length > start for start, end in taken):
-            skipped.append({
-                "rule": rule, "offset": offset,
-                "reason": "overlaps another accepted fix",
-            })
-            continue
-        out = out[:offset] + replacement + out[offset + length:]
-        taken.append((offset, offset + length))
+    kept: list[tuple[int, int, str, str, int]] = []
+    nearest_kept_start: int | None = None
+    for seq, (offset, length, replacement, rule) in enumerate(ops):
+        if length > 0:
+            blocked = (
+                nearest_kept_start is not None
+                and offset + length > nearest_kept_start)
+            if not blocked:
+                idx = bisect.bisect_right(zero_points, offset)
+                blocked = (idx < len(zero_points)
+                           and zero_points[idx] < offset + length)
+            if blocked:
+                skipped.append({
+                    "rule": rule, "offset": offset,
+                    "reason": "overlaps another accepted fix",
+                })
+                continue
+            nearest_kept_start = offset
+        kept.append((offset, length, replacement, rule, seq))
         applied.append({"rule": rule, "offset": offset})
+    # One forward build. At one offset, insertions come before a
+    # replacement; insertions among themselves keep the old
+    # backwards-apply order (reverse accepted order), which the
+    # reverse-sorted kept list already carries.
+    kept.sort(key=lambda op: (op[0], op[1] > 0,
+                              -op[4] if op[1] == 0 else op[4]))
+    parts: list[str] = []
+    cursor = 0
+    for offset, length, replacement, _rule, _seq in kept:
+        if offset > cursor:
+            parts.append(text[cursor:offset])
+            cursor = offset
+        parts.append(replacement)
+        cursor = max(cursor, offset + length)
+    parts.append(text[cursor:])
     applied.sort(key=lambda a: a["offset"])
-    return out, applied, skipped
+    return "".join(parts), applied, skipped

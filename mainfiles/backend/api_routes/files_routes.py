@@ -103,6 +103,8 @@ async def list_files(
     oldest, name (A-Z), name_desc (Z-A, P14-CAPABILITY), largest or smallest
     (offset paging; ties break by name then id so pages are stable).
     """
+    # FIX30-BACKEND: huge offset overflowed SQLite INTEGER (500).
+    offset = min(offset, 100_000_000)
     if (cursor_created_at is None) != (cursor_id is None) or (offset and cursor_id is not None):
         raise HTTPException(status_code=422, detail="Use an offset or both file cursor fields.")
     if kind is not None and kind not in FILE_KINDS:
