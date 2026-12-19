@@ -1068,11 +1068,16 @@ async def create_notebook_note(
     """P45-AUTO-AGENT: one claimed intent per note create; the
     exact title/content ride shown_once, replay scrubbed."""
     notebook = await _get_notebook(db, user.id, nb_id)
+    # FIX21-BACKEND: whitespace-only title saved a blank note row
+    # (notebook create already refuses blank names, FIX16).
+    if not payload.title.strip():
+        raise HTTPException(status_code=422,
+                            detail="Enter a note title.")
     shown_once: dict = {}
 
     async def _produce():
         row = NotebookNote(id=_new_id("nbn"), notebook_id=notebook.id,
-                           user_id=user.id, title=payload.title,
+                           user_id=user.id, title=payload.title.strip(),
                            content=payload.content or "")
         db.add(row)
         await db.commit()
@@ -1491,6 +1496,11 @@ async def update_notebook_note(  # noqa: PLR0913 — FastAPI route: path + body 
     # snapshot, so the expected-title/content check and the
     # write (incl. rename propagation) are one critical section
     # — 4 concurrent same-expected saves land exactly one.
+    # FIX21-BACKEND: a blank rename also rewrote every [[link]]
+    # to the blank title. Refuse before touching anything.
+    if payload.title is not None and not payload.title.strip():
+        raise HTTPException(status_code=422,
+                            detail="Enter a note title.")
     user_id = user.id
     async with _NOTEBOOK_MUTATION_LOCK:
         await db.rollback()

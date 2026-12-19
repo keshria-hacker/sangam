@@ -67,6 +67,19 @@ def _clean_tags(tags: list[str] | None) -> list[str]:
     return cleaned
 
 
+def _clean_prompt(payload: PromptIn) -> tuple[str, str]:
+    """FIX21-BACKEND: whitespace-only title/body saved a blank,
+    unusable prompt (min_length counts spaces). Refuse plainly."""
+    title = payload.title.strip()
+    if not title:
+        raise HTTPException(status_code=422,
+                            detail="Enter a prompt title.")
+    if not payload.body.strip():
+        raise HTTPException(status_code=422,
+                            detail="Write the prompt text first.")
+    return title, payload.body
+
+
 async def _get_owned(prompt_id: str, user_id: str, db: AsyncSession) -> SavedPrompt:
     prompt = await db.get(SavedPrompt, prompt_id)
     if not prompt or prompt.user_id != user_id:
@@ -104,10 +117,11 @@ async def list_prompts(q: str | None = Query(default=None, max_length=200),
 async def create_prompt(payload: PromptIn, db: AsyncSession = Depends(get_db),
                         current_user=Depends(get_current_user)):
     """Save a prompt to the caller's library."""
+    title, body = _clean_prompt(payload)
     prompt = SavedPrompt(
         user_id=current_user.id,
-        title=payload.title.strip(),
-        body=payload.body,
+        title=title,
+        body=body,
         category=(payload.category or "general").strip() or "general",
         tags=json.dumps(_clean_tags(payload.tags)),
     )
@@ -128,8 +142,7 @@ async def update_prompt(prompt_id: str, payload: PromptIn,
                         db: AsyncSession = Depends(get_db),
                         current_user=Depends(get_current_user)):
     prompt = await _get_owned(prompt_id, current_user.id, db)
-    prompt.title = payload.title.strip()
-    prompt.body = payload.body
+    prompt.title, prompt.body = _clean_prompt(payload)
     prompt.category = (payload.category or "general").strip() or "general"
     prompt.tags = json.dumps(_clean_tags(payload.tags))
     await db.commit()
@@ -187,7 +200,16 @@ async def use_prompt(prompt_id: str, payload: PromptUseIn | None = None,
         raise HTTPException(
             status_code=422,
             detail="Fill in the prompt variables first: " + ", ".join(missing))
-    prompt.use_count = int(prompt.use_count or 0) + 1
+    # FIX21-BACKEND: read-modify-write lost concurrent uses (two
+    # taps both read N, both wrote N+1). One atomic increment.
+    from sqlalchemy import func, update
+
+    await db.execute(
+        update(SavedPrompt)
+        .where(SavedPrompt.id == prompt.id,
+               SavedPrompt.user_id == current_user.id)
+        .values(use_count=func.coalesce(SavedPrompt.use_count, 0) + 1)
+        .execution_options(synchronize_session=False))
     await db.commit()
     await db.refresh(prompt)
     return {"id": prompt.id, "title": prompt.title, "body": rendered,

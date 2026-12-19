@@ -44,6 +44,9 @@ class ArtifactIn(BaseModel):
     @field_validator("title", mode="after")
     @classmethod
     def _bound_title(cls, value: str) -> str:
+        # FIX21-BACKEND: whitespace-only titles saved blank rows in
+        # every artifact list; keep the work, name it plainly.
+        value = value.strip() or "Untitled"
         # FIX9-E2E: title is a String(200) column persisted whole
         # (SQLite ignores the width) but was unbounded at the schema,
         # unlike type/language below — a 5,000-char title stored whole
