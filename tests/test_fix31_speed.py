@@ -122,7 +122,7 @@ def test_first_load_trimmed_mermaid_text_lazy():
     assert not any(p.name == "mermaid_text.js" for p in eager)
     source_gz = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                     for p in eager)
-    assert source_gz == 442_754, source_gz  # FIX31-C measured
+    assert source_gz == 442_939, source_gz  # FIX31 seam merged measured (A/D/E +185)
     assert source_gz <= 455_000             # budget unchanged
     markdown = (_FE / "js/shared/markdown.js").read_text(encoding="utf-8")
     assert "import('./mermaid_text.js')" in markdown
