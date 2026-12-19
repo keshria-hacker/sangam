@@ -2355,6 +2355,19 @@ _ACRONYM_EXPANSIONS = (
 )
 
 
+# FIX24-SPEED: _prepare runs on every tokenize (twice per tokenize via
+# _raw_terms + _space_compounds, and per sentence in best_quote). It
+# re-sorted these 507 entries and re-split every expansion's first word
+# on every call. Sort once at import, longest phrase first (the P43
+# order, stable for ties exactly as the per-call sort was), with the
+# first word precomputed. Same entries, same order, same gates.
+_ACRONYM_EXPANSIONS_SORTED = tuple(
+    (abbr, words, phrase, words.split()[0])
+    for abbr, words, phrase in sorted(
+        _ACRONYM_EXPANSIONS,
+        key=lambda entry: len(entry[2]), reverse=True))
+
+
 # P36-EXTRACT-RAG: a number glued to its unit (500ml, 50kgs,
 # 1.5kg) is the spaced spelling written tight. Only known unit
 # suffixes split — a model number (iphone15) and single-letter
@@ -2389,13 +2402,11 @@ def _prepare(text: str) -> str:  # noqa: PLR0912, PLR0915 — one branch per spe
     # services tax" (GST) inside the GSTIN phrase appended
     # "gst" mid-phrase and broke the longer match, so a
     # GSTIN document never stated gstin.
-    for abbr, words, phrase in sorted(
-            _ACRONYM_EXPANSIONS,
-            key=lambda entry: len(entry[2]), reverse=True):
+    for abbr, words, phrase, first_word in _ACRONYM_EXPANSIONS_SORTED:
         if abbr in lowered:
             prepared = re.sub(
                 rf"(?i)\b{abbr}\b", f"{abbr} {words}", prepared)
-        if words.split()[0] in lowered:
+        if first_word in lowered:
             prepared = re.sub(
                 rf"(?i)\b{phrase}\b",
                 lambda m, a=abbr: f"{m.group(0)} {a}", prepared)
@@ -2641,11 +2652,18 @@ def _prepare(text: str) -> str:  # noqa: PLR0912, PLR0915 — one branch per spe
     return prepared
 
 
-def _raw_terms(text: str) -> list[tuple[str, str]]:
-    """(raw, folded) content terms of *text*, stopwords removed."""
+def _raw_terms(text: str,
+               prepared: str | None = None) -> list[tuple[str, str]]:
+    """(raw, folded) content terms of *text*, stopwords removed.
+
+    FIX24-SPEED: ``prepared`` lets a caller that already ran
+    ``_prepare(text)`` share it (tokenize/coverage prepared the same
+    text three-plus times); the gate still reads the original text.
+    """
     if not text:
         return []
-    prepared = _prepare(text)
+    if prepared is None:
+        prepared = _prepare(text)
     terms = []
     for raw in _TOKEN_RE.findall(prepared):
         folded = _fold_token(raw)
@@ -2708,7 +2726,8 @@ _COMPOUND_RE = re.compile(
     re.UNICODE)
 
 
-def _compounds(text: str) -> list[tuple[str, list[str]]]:
+def _compounds(text: str,
+               prepared: str | None = None) -> list[tuple[str, list[str]]]:
     """(joined, folded non-stopword parts) per compound in *text*."""
     if not text or not any(sep in text for sep in "-._/'\u2019"
                            "\u02bc\u2010\u2011\u2012\u2013\u2014"
@@ -2716,7 +2735,8 @@ def _compounds(text: str) -> list[tuple[str, list[str]]]:
                            "\uff0f\uff3f"):
         return []
     out: list[tuple[str, list[str]]] = []
-    for match in _COMPOUND_RE.finditer(_prepare(text)):
+    for match in _COMPOUND_RE.finditer(
+            _prepare(text) if prepared is None else prepared):
         raw_parts = re.split(_COMPOUND_SEP, match.group(0))
         if not 2 <= len(raw_parts) <= 5:
             continue
@@ -4231,8 +4251,17 @@ def _inflected_forms(term: str) -> list[str]:
     return forms
 
 
-def _variant_group(raw: str, term: str) -> set[str]:  # noqa: PLR0912 — one branch per variant family
-    """Alternative spellings of one term, for tokenize/coverage."""
+@lru_cache(maxsize=8192)
+def _variant_group(raw: str, term: str) -> frozenset[str]:  # noqa: PLR0912 — one branch per variant family
+    """Alternative spellings of one term, for tokenize/coverage.
+
+    FIX24-SPEED: pure in (raw, term) and called for every token
+    occurrence — the same vocabulary repeats across every chunk in
+    a retrieval pool, and the British/stem rule tables were walked
+    per occurrence. Bounded LRU (the _fold_token precedent);
+    frozenset because callers only iterate/union/intersect it, and
+    a shared mutable set could be poisoned by one caller.
+    """
     group = {term}
     lowered = raw.casefold()
     if any(ch in _DIGRAPH for ch in lowered):
@@ -4292,14 +4321,17 @@ def _variant_group(raw: str, term: str) -> set[str]:  # noqa: PLR0912 — one br
     return {v for v in group if v and v not in _STOPWORDS}
 
 
-def _space_compounds(text: str) -> list[tuple[str, list[str]]]:
+def _space_compounds(
+        text: str,
+        prepared: str | None = None) -> list[tuple[str, list[str]]]:
     """(joined, parts) per known space compound in *text*.
 
     Only a whitespace gap joins — "the web. Site owners" is
     two sentences, not a website (P32-EXTRACT-RAG)."""
     if not text or " " not in text:
         return []
-    prepared = _prepare(text)
+    if prepared is None:
+        prepared = _prepare(text)
     matches = list(_TOKEN_RE.finditer(prepared))
     out: list[tuple[str, list[str]]] = []
     for first, second in zip(matches, matches[1:], strict=False):
@@ -5227,8 +5259,19 @@ def tokenize(text: str) -> list[str]:  # noqa: PLR0912 — one branch per token 
     camelCase identifiers also emit their parts (whole kept),
     and separator compounds emit their joined form (parts kept,
     P29-EXTRACT-RAG)."""
+    return _tokenize(text, _prepare(text) if text else "")
+
+
+def _tokenize(text: str, prepared: str) -> list[str]:  # noqa: PLR0912 — one branch per token family
+    """tokenize with ``_prepare(text)`` already computed (FIX24).
+
+    The raw-terms, compounds and space-compounds passes each
+    prepared the identical text; they now share one preparation.
+    Gates and the hyphen/phrase passes still read the original
+    text, exactly as before.
+    """
     tokens: list[str] = []
-    for raw, term in _raw_terms(text):
+    for raw, term in _raw_terms(text, prepared):
         tokens.extend(_expand_token(term))
         for variant in _variant_group(raw, term):
             if variant != term:
@@ -5237,12 +5280,12 @@ def tokenize(text: str) -> list[str]:  # noqa: PLR0912 — one branch per token 
             for part in _camel_parts(raw):
                 if part != term:
                     tokens.append(part)
-    for joined, _parts in _compounds(text):
+    for joined, _parts in _compounds(text, prepared):
         tokens.append(joined)
     # P32-EXTRACT-RAG: known space compounds emit their joined
     # form beside the parts (web site -> website), so either
     # spelling meets either document spelling.
-    for joined, _parts in _space_compounds(text):
+    for joined, _parts in _space_compounds(text, prepared):
         tokens.append(joined)
     # P31-EXTRACT-RAG: a word broken across lines by PDF/print
     # hyphenation (exam-\nple) is one word; the fragments above
@@ -5362,6 +5405,101 @@ def split_sentences(text: str) -> list[str]:
     return [s for s in sentences if s]
 
 
+def _coverage_query(query: str) -> dict[str, Any]:
+    """The query side of coverage, computed once (FIX24-SPEED).
+
+    ``best_quote`` scores every sentence of a chunk against one query;
+    the old shape re-tokenized the query and rebuilt its compounds,
+    variant groups and phrase canonicals for every sentence (seven
+    ``_prepare`` passes per sentence). Every field here is exactly
+    what ``query_term_coverage`` computed inline; the per-text half
+    below consumes them unchanged.
+    """
+    prepared = _prepare(query) if query else ""
+    query_tokens = list(dict.fromkeys(_tokenize(query, prepared)))
+    # P29-EXTRACT-RAG: a compound and its parts are one piece of
+    # evidence, not three terms — "well-known" against a
+    # "wellknown" chunk (or the reverse) is fully covered, while
+    # counting parts+joined graded it 1/3.
+    compounds = _compounds(query, prepared)
+    # P32-EXTRACT-RAG: space compounds are the same evidence
+    # shape (well known against a wellknown chunk).
+    compounds = compounds + [
+        (joined, [p for p in parts if p not in _STOPWORDS])
+        for joined, parts in _space_compounds(query, prepared)]
+    # P30/P31-EXTRACT-RAG: variant spellings (digraph, inflection,
+    # ordinal) are one piece of evidence, not extra terms —
+    # "mueller report" against a "Müller report" chunk is fully
+    # covered, and "purple widgets" against a teal-widgets chunk
+    # is still only half covered (the widget variant must not
+    # inflate either side of the fraction).
+    raw_terms = _raw_terms(query, prepared)
+    groups = [_variant_group(raw, term) for raw, term in raw_terms]
+    # P33-EXTRACT-RAG: an amount/clock-time phrase is one piece
+    # of evidence — its canonical in the text covers the phrase
+    # terms, and the canonical itself is not an extra term.
+    canonicals = _phrase_canonicals(query)
+    return {
+        "query_tokens": query_tokens,
+        "terms": set(query_tokens),
+        "compounds": compounds,
+        "joined_forms": {joined for joined, parts in compounds if parts},
+        "raw_terms": raw_terms,
+        "groups": groups,
+        "variant_only": (set().union(*groups) - {
+            term for _raw, term in raw_terms} if groups else set()),
+        "canonicals": canonicals,
+        "canonical_tokens": {canonical for canonical, _s in canonicals},
+    }
+
+
+def _coverage_of(prepared: dict[str, Any], text: str) -> float:
+    """Coverage of one *text* against a ``_coverage_query`` prep."""
+    terms = prepared["terms"]
+    if not terms:
+        return 1.0
+    if not text:
+        return 0.0
+    present = set(tokenize(text))
+    covered = terms & present
+    compounds = prepared["compounds"]
+    joined_forms = prepared["joined_forms"]
+    for joined, parts in compounds:
+        if joined in present:
+            covered.update(part for part in parts if part in terms)
+    raw_terms = prepared["raw_terms"]
+    groups = prepared["groups"]
+    for (_raw, term), group in zip(raw_terms, groups, strict=True):
+        if group & present:
+            covered.add(term)
+    covered_source: set[str] = set()
+    for canonical, source in prepared["canonicals"]:
+        if canonical in present:
+            covered_source.update(source)
+    covered.update(covered_source & terms)
+    effective = (terms - joined_forms - prepared["variant_only"]
+                 - prepared["canonical_tokens"])
+    if not effective:
+        effective = terms - prepared["variant_only"] or terms
+    if len(effective) > 1 and "".join(
+            t for t in prepared["query_tokens"]
+            if t in effective) in present:
+        covered.update(effective)
+    score = len(covered & effective) / len(effective)
+    if groups and any(len(group) > 1 for group in groups):
+        group_score = sum(
+            1 for (_raw, term), group in zip(
+                raw_terms, groups, strict=True)
+            if group & present or term in covered_source) / len(groups)
+        # The group fraction is the honest one when variants are
+        # in play; the compound score above can still win for a
+        # joined-compound match the groups cannot see.
+        score = max(min(score, group_score)
+                    if not joined_forms & present else score,
+                    group_score)
+    return score
+
+
 def query_term_coverage(query: str, text: str) -> float:
     """Fraction of the query's distinct content terms present in *text*.
 
@@ -5378,70 +5516,7 @@ def query_term_coverage(query: str, text: str) -> float:
     caller grades it by score alone (the floor is skipped, not
     failed). An empty text covers 0.0.
     """
-    query_tokens = list(dict.fromkeys(tokenize(query)))
-    terms = set(query_tokens)
-    if not terms:
-        return 1.0
-    if not text:
-        return 0.0
-    present = set(tokenize(text))
-    covered = terms & present
-    # P29-EXTRACT-RAG: a compound and its parts are one piece of
-    # evidence, not three terms — "well-known" against a
-    # "wellknown" chunk (or the reverse) is fully covered, while
-    # counting parts+joined graded it 1/3.
-    compounds = _compounds(query)
-    # P32-EXTRACT-RAG: space compounds are the same evidence
-    # shape (well known against a wellknown chunk).
-    compounds = compounds + [
-        (joined, [p for p in parts if p not in _STOPWORDS])
-        for joined, parts in _space_compounds(query)]
-    joined_forms = {joined for joined, parts in compounds if parts}
-    for joined, parts in compounds:
-        if joined in present:
-            covered.update(part for part in parts if part in terms)
-    # P30/P31-EXTRACT-RAG: variant spellings (digraph, inflection,
-    # ordinal) are one piece of evidence, not extra terms —
-    # "mueller report" against a "Müller report" chunk is fully
-    # covered, and "purple widgets" against a teal-widgets chunk
-    # is still only half covered (the widget variant must not
-    # inflate either side of the fraction).
-    raw_terms = _raw_terms(query)
-    groups = [_variant_group(raw, term) for raw, term in raw_terms]
-    variant_only = set().union(*groups) - {
-        term for _raw, term in raw_terms} if groups else set()
-    for (_raw, term), group in zip(raw_terms, groups, strict=True):
-        if group & present:
-            covered.add(term)
-    # P33-EXTRACT-RAG: an amount/clock-time phrase is one piece
-    # of evidence — its canonical in the text covers the phrase
-    # terms, and the canonical itself is not an extra term.
-    canonicals = _phrase_canonicals(query)
-    canonical_tokens = {canonical for canonical, _s in canonicals}
-    covered_source: set[str] = set()
-    for canonical, source in canonicals:
-        if canonical in present:
-            covered_source.update(source)
-    covered.update(covered_source & terms)
-    effective = terms - joined_forms - variant_only - canonical_tokens
-    if not effective:
-        effective = terms - variant_only or terms
-    if len(effective) > 1 and "".join(
-            t for t in query_tokens if t in effective) in present:
-        covered.update(effective)
-    score = len(covered & effective) / len(effective)
-    if groups and any(len(group) > 1 for group in groups):
-        group_score = sum(
-            1 for (_raw, term), group in zip(
-                raw_terms, groups, strict=True)
-            if group & present or term in covered_source) / len(groups)
-        # The group fraction is the honest one when variants are
-        # in play; the compound score above can still win for a
-        # joined-compound match the groups cannot see.
-        score = max(min(score, group_score)
-                    if not joined_forms & present else score,
-                    group_score)
-    return score
+    return _coverage_of(_coverage_query(query), text)
 
 
 # OPT-4 (D-OPT4-5): "strong" requires the top evidence to cover a
@@ -5554,6 +5629,7 @@ def rerank(
     candidates: list[dict[str, Any]],
     tokenized: list[list[str] | None] | None = None,
     citations: bool = True,
+    citation_limit: int | None = None,
 ) -> list[dict[str, Any]]:
     """Rerank fused candidates by a vector + BM25 blend.
 
@@ -5595,13 +5671,23 @@ def rerank(
         merged["score"] = (
             RERANK_VECTOR_WEIGHT * vec_norm + RERANK_KEYWORD_WEIGHT * kw_norm
         )
-        # P4-G3: memory recall reads only the blend score; building a
-        # citation dict (excerpt slice) for every fused candidate is
-        # wasted work there. RAG keeps citations (the default).
-        if citations:
-            merged["citation"] = make_citation(merged, query=query)
         out.append(merged)
     out.sort(key=lambda c: c["score"], reverse=True)
+    # P4-G3: memory recall reads only the blend score; building a
+    # citation dict (excerpt slice) for every fused candidate is
+    # wasted work there. RAG keeps citations (the default).
+    # FIX24-SPEED: citations are built after the sort, and only for
+    # the first ``citation_limit`` rows when the caller will slice
+    # to top_k anyway (hybrid_rank) — best_quote per candidate was
+    # the dominant cost of a 100-candidate rerank whose caller kept
+    # five. Score/order are untouched (citation never fed either);
+    # rows past the limit simply carry no citation, and direct
+    # rerank callers (no limit) get citations on every row as before.
+    if citations:
+        limit = len(out) if citation_limit is None else max(
+            0, citation_limit)
+        for merged in out[:limit]:
+            merged["citation"] = make_citation(merged, query=query)
     return out
 
 
@@ -5644,10 +5730,17 @@ def best_quote(query: str, text: str) -> str:
     if not sentences:
         return (text or "")[:200]
     best, best_cov = sentences[0], -1.0
+    # FIX24-SPEED: prepare the query once for all sentences (the
+    # per-sentence query_term_coverage rebuilt it every time), and
+    # stop at full coverage — ties keep the first sentence, and no
+    # later sentence can beat 1.0, so the winner is already final.
+    prepared = _coverage_query(query) if query else None
     for sentence in sentences:
-        cov = query_term_coverage(query, sentence) if query else 0.0
+        cov = _coverage_of(prepared, sentence) if prepared else 0.0
         if cov > best_cov:
             best, best_cov = sentence, cov
+            if best_cov >= 1.0:
+                break
     if len(best) <= 500:
         return best
     hits = _folded_term_hits(query, best)
@@ -5733,10 +5826,29 @@ def hybrid_rank(  # noqa: PLR0913, PLR0917 — pipeline signature; new args are 
         return []
     # Keyword side: rank by BM25, keeping only candidates with a
     # non-zero score, so zero-match chunks do not dilute the fusion.
-    kw_tokenized = (
-        [tokenized_by_key.get(_candidate_key(c)) for c in keyword_candidates]
-        if tokenized_by_key is not None else None
-    )
+    # FIX24-SPEED: when the caller did not supply tokenizations,
+    # tokenize the keyword pool once here and share it with the
+    # rerank pass — bm25_scores tokenized every keyword chunk, then
+    # rerank tokenized the fused chunks (the same texts) again.
+    # Reuse is keyed by candidate key AND verified against the
+    # fused row's exact text, so a duplicate key carrying different
+    # text can never borrow another chunk's tokens; vector-only
+    # rows get None and tokenize in rerank exactly as before.
+    shared: dict[str, tuple[Any, list[str]]] = {}
+    if not tokenize(query):
+        # Stopwords-only query: both BM25 passes early-return zero
+        # scores without tokenizing a single chunk — keep it that
+        # way instead of tokenizing the pool for nothing.
+        kw_tokenized = [None] * len(keyword_candidates)
+    elif tokenized_by_key is not None:
+        kw_tokenized = [tokenized_by_key.get(_candidate_key(c))
+                        for c in keyword_candidates]
+    else:
+        kw_tokenized = []
+        for cand in keyword_candidates:
+            toks = tokenize(cand.get("text", ""))
+            kw_tokenized.append(toks)
+            shared[_candidate_key(cand)] = (cand.get("text", ""), toks)
     kw_scores = bm25_scores(
         query, [c.get("text", "") for c in keyword_candidates],
         tokenized=kw_tokenized)
@@ -5746,9 +5858,19 @@ def hybrid_rank(  # noqa: PLR0913, PLR0917 — pipeline signature; new args are 
         ) if s > 0
     ]
     fused = rrf_fuse(vector_candidates, kw_ranked)
-    fused_tokenized = (
-        [tokenized_by_key.get(_candidate_key(c)) for c in fused]
-        if tokenized_by_key is not None else None
-    )
+    if not shared and tokenized_by_key is None:
+        fused_tokenized = [None] * len(fused)
+    elif tokenized_by_key is not None:
+        fused_tokenized = [tokenized_by_key.get(_candidate_key(c))
+                           for c in fused]
+    else:
+        fused_tokenized = [
+            shared[_candidate_key(c)][1]
+            if _candidate_key(c) in shared
+            and shared[_candidate_key(c)][0] == c.get("text", "")
+            else None
+            for c in fused
+        ]
     return rerank(
-        query, fused, tokenized=fused_tokenized, citations=citations)[:top_k]
+        query, fused, tokenized=fused_tokenized, citations=citations,
+        citation_limit=top_k)[:top_k]

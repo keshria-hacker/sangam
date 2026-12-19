@@ -619,15 +619,41 @@ def _rewrite(value: Any, prefix: str, params: dict) -> Any:
             return (inner.group(1) + bare.group(3)) if inner else param
         if bare and bare.group(1) == "nodes":
             return f"nodes.{prefix}__{bare.group(2)}{bare.group(3)}"
-        def sub(match: re.Match) -> str:
-            inner = match.group(0)
+        def sub(inner: str) -> str:
             key = inner[len("{{"):].strip() if inner.startswith("{{") else ""
             if key.startswith("input."):
                 name = key[len("input."):].split(".")[0].strip()
                 if name in params:
                     return str(params[name])
             return _NODE_REF_RE.sub(lambda m: f"nodes.{prefix}__{m.group(1)}", inner)
-        return re.sub(r"\{\{[^}]*\}\}", sub, value)
+        # FIX24-SPEED: linear scan for the same {{[^}]*}} tokens the
+        # regex matched. The regex backtracked quadratically on
+        # unclosed placeholders ("{{" x 8,000 = 16 KB took ~390 ms,
+        # x 16,000 ~1.4 s) inside a workflow definition a user can
+        # paste. A token is "{{", then no "}" until the closing
+        # "}}": if the first "}" after "{{" is single, no token
+        # starting at or before it can close (its body would have
+        # to cross that "}"), so scanning resumes after it — every
+        # character is visited once. Match spans are identical.
+        out: list[str] = []
+        pos = 0
+        while True:
+            start = value.find("{{", pos)
+            if start == -1:
+                out.append(value[pos:])
+                break
+            close = value.find("}", start + 2)
+            if close == -1:
+                out.append(value[pos:])
+                break
+            if close + 1 < len(value) and value[close + 1] == "}":
+                out.append(value[pos:start])
+                out.append(sub(value[start:close + 2]))
+                pos = close + 2
+            else:
+                out.append(value[pos:close + 1])
+                pos = close + 1
+        return "".join(out)
     if isinstance(value, dict):
         return {k: _rewrite(v, prefix, params) for k, v in value.items()}
     if isinstance(value, list):
