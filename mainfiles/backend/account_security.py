@@ -327,6 +327,14 @@ _PAT_BLOCKED_MUTATION_PATTERNS = (
     # could wipe filtered memory in one call. Single-memory
     # writes stay ordinary admin-lite.
     re.compile(r"^/memory/(forget|ops/apply)$"),
+    # FIX25-SEC: the owner's own verdict on a decision is a human
+    # confirmation (the approve/decide precedent) — a PAT could
+    # confirm/correct typed decisions and record abstention
+    # outcomes, falsifying the calibration record that is supposed
+    # to measure the model against the user's judgement. Asking a
+    # decision and reading calibration stay ordinary.
+    re.compile(r"^/decisions/[^/]+/confirm$"),
+    re.compile(r"^/ledgers/abstention/[^/]+/verdict$"),
 )
 
 # Extra writes the "chat" scope allows on top of read.
@@ -373,6 +381,16 @@ def pat_allows(scopes: list[str], method: str, path: str) -> bool:
     request path; the API mount prefix is stripped here."""
     rel = api_relative_path(path)
     method = method.upper()
+    # FIX25-SEC: read is a grant, not a default. The notify scope
+    # is documented (and labelled in Settings) as "post
+    # notifications into your Sangam inbox; nothing else", yet the
+    # safe-method fall-through below handed a notify-only token
+    # read access to every GET in the API — chats, files, memory,
+    # settings. Unknown/empty scope lists got the same. Only
+    # read/chat/admin-lite bear read; a notify token combined
+    # with one of those keeps that scope's read.
+    scope_set = {s for s in scopes if isinstance(s, str)}
+    read_bearing = bool({"read", "chat", "admin-lite"} & scope_set)
 
     # Account-security management is session-only, for every scope.
     if rel.startswith(_PAT_ALWAYS_BLOCKED_PREFIXES):
@@ -381,14 +399,14 @@ def pat_allows(scopes: list[str], method: str, path: str) -> bool:
            for pattern in _PAT_ALWAYS_BLOCKED_PATTERNS):
         return False
     if rel.startswith("/auth/"):
-        return method == "GET" and rel == "/auth/me"
+        return read_bearing and method == "GET" and rel == "/auth/me"
     # FIX24-SEC: the analytics MCP server is read-only by
     # construction and its route documents read-scope access, but
     # its POST shape fell through to admin-lite-only. Any
     # read-bearing scope may call it; a notify-only token may not
     # (it holds no read grant).
     if rel == "/mcp/analytics":
-        return bool({"read", "chat", "admin-lite"} & set(scopes))
+        return read_bearing
     if method not in _SAFE_METHODS and any(
         pattern.match(rel) for pattern in _PAT_BLOCKED_MUTATION_PATTERNS
     ):
@@ -400,13 +418,14 @@ def pat_allows(scopes: list[str], method: str, path: str) -> bool:
         return False
 
     # P7-4 ONE SANGAM KEY gateway (/v1 at the app root, not /api):
-    # deliberate scope rules — any scope may list models, but spending
-    # (chat completions, embeddings) needs "chat" or "admin-lite"; a
-    # read-only token can never spend the account's provider keys.
+    # deliberate scope rules — a read-bearing scope may list models,
+    # but spending (chat completions, embeddings) needs "chat" or
+    # "admin-lite"; a read-only token can never spend the account's
+    # provider keys, and a notify-only token may not even list.
     if rel == "/v1" or rel.startswith("/v1/") \
             or rel == "/v1beta" or rel.startswith("/v1beta/"):
         if method in _SAFE_METHODS:
-            return True
+            return read_bearing
         return "chat" in scopes or "admin-lite" in scopes
     # P8-CONN-1 Ollama inbound (exact full paths at the app root, not
     # the /api/v1 Sangam API): same spend rule as /v1.
@@ -415,11 +434,11 @@ def pat_allows(scopes: list[str], method: str, path: str) -> bool:
     if normalize_http_path(path) in (
             "/api/tags", "/api/version", "/api/chat", "/api/generate"):
         if method in _SAFE_METHODS:
-            return True
+            return read_bearing
         return "chat" in scopes or "admin-lite" in scopes
 
     if method in _SAFE_METHODS:
-        return True  # every scope includes read
+        return read_bearing
     # P7-17: the notify scope may ONLY post into the owner's inbox
     # (native notification ingress) — nothing else writes.
     if rel == "/notify" and method == "POST":

@@ -101,12 +101,17 @@ async def list_prompts(q: str | None = Query(default=None, max_length=200),
     if category:
         stmt = stmt.where(SavedPrompt.category == category.strip())
     if q:
-        needle = f"%{q.strip().lower()}%"
+        # FIX25-SEC: escape LIKE wildcards — a search for "%" or
+        # "_" matched every saved prompt instead of the literal
+        # text (the runs-search precedent, FIX24-SEC).
+        escaped = (q.strip().lower().replace("\\", "\\\\")
+                   .replace("%", "\\%").replace("_", "\\_"))
+        needle = f"%{escaped}%"
         from sqlalchemy import func
         stmt = stmt.where(or_(
-            func.lower(SavedPrompt.title).like(needle),
-            func.lower(SavedPrompt.body).like(needle),
-            func.lower(SavedPrompt.tags).like(needle),
+            func.lower(SavedPrompt.title).like(needle, escape="\\"),
+            func.lower(SavedPrompt.body).like(needle, escape="\\"),
+            func.lower(SavedPrompt.tags).like(needle, escape="\\"),
         ))
     rows = (await db.execute(stmt.order_by(
         SavedPrompt.updated_at.desc(), SavedPrompt.id.desc()))).scalars().all()

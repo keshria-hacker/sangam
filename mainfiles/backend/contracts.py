@@ -323,6 +323,29 @@ _SECRET_PATTERNS = [
     re.compile(r"(?i)(\b(?:alarm|door|garage|gate|safe|locker)(?:[-_ ]?(?:code|combination))?\s*(?:is\s*)?[:=]\s*)\d[\d\-]{2,11}\b"),
     re.compile(r"(?i)(\b(?:alarm|door|garage|gate) code\s+is\s+)\d{3,8}\b"),
     re.compile(r"(?i)(\b(?:safe|locker) combination\s+(?:is\s+)?)\d[\d\-]{2,11}\b"),
+    # FIX25-SEC: shapes that still rode through both lists — a
+    # Wi-Fi/network/WPA/PSK key in is/colon/space form (only the
+    # "wifi password" spelling was known), a bare OTP/2FA/
+    # authenticator/ATM-pin code with no "is"/colon, pwd/passcode
+    # in space form, a secret/security answer, plural backup/
+    # recovery code lists, a space-spelled key label with no
+    # colon/is ("private key 0x…"), and Bitbucket ATCTT, Meta
+    # EAAG and Kaggle KGAT_ token prefixes. Values must still
+    # look secret-shaped (a digit, or a numeric code) so "network
+    # key is required", "otp is required" and "private key file"
+    # survive. Mirrored in the other scrub list.
+    re.compile(r"(?i)(\b(?:wi-?fi|wireless|network|wpa[23]?|preshared|pre-shared)[-_ ]?(?:key|passphrase|password)?\s*(?:is\s*)?[:=]\s*['\"]?)(?=[^\s]*\d)[^\s,'\";\\]{4,}"),
+    re.compile(r"(?i)(\b(?:wi-?fi|wireless|network|wpa[23]?|preshared|pre-shared) key\s+(?:is\s+)?)(?=[^\s]*\d)[^\s]{4,}"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])((?:psk)\s*[:=]\s*['\"]?)(?=[^\s]*\d)[^\s,'\";\\]{4,}"),
+    re.compile(r"(?i)(\b(?:otp|totp|2fa|authenticator code|atm pin)\s*(?:is\s*)?[:=]?\s*)\d{4,8}\b"),
+    re.compile(r"(?i)(\b(?:pwd|passcode)\s+)(?=[^\s]*\d)[^\s]{4,}"),
+    re.compile(r"(?i)(\b(?:secret|security) answer\s*[:=]\s*)[^\s]{3,}"),
+    re.compile(r"(?i)(\b(?:secret|security) answer\s+(?:is\s+)?)(?=[^\s]*\d)[^\s]{3,}"),
+    re.compile(r"(?i)(\b(?:backup|recovery) codes\s*(?:are\s*)?[:=]?\s*)(?:(?=[^\s,]*\d)[A-Za-z0-9][A-Za-z0-9\-]{3,})(?:[ ,]+(?=[^\s,]*\d)[A-Za-z0-9][A-Za-z0-9\-]{3,})*"),
+    re.compile(r"(?i)(\b(?:secret|private|access|master|encryption|signing) key\s+)(?=[^\s]*\d)[^\s]{4,}"),
+    re.compile(r"\bATCTT3xFfGN0[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"\bEAAG[A-Za-z0-9]{20,}"),
+    re.compile(r"\bKGAT_[A-Za-z0-9]{20,}"),
 ]
 
 
