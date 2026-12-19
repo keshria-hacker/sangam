@@ -64,19 +64,31 @@ def _voice_sensitive(tool: str) -> bool:
     return is_sensitive_tool(tool)
 
 
-def _approval_out(row: AgentApproval, run_title: str = "") -> dict:
-    try:
-        summary = json.loads(row.args_json or "{}")
-    except (ValueError, TypeError, RecursionError):
-        summary = {}
-    if not isinstance(summary, dict):
-        summary = {}
+def _approval_out(row, run_title: str = "") -> dict:
+    # FIX31-C: summary carries only the fields the strip renders
+    # (reason/stage, plus questions for the question tool), extracted
+    # in SQL by _owned_pending — the whole args_json (tool arguments,
+    # 200 x 50 KB in the bench: 10.1 MB per poll) was hauled, parsed
+    # and shipped on every 15 s poll. Missing keys stay missing;
+    # corrupt/non-object args degrade to {} as the parse did.
+    summary = {}
+    for name in ("reason", "stage"):
+        if getattr(row, f"{name}_type") is not None:
+            summary[name] = getattr(row, name)
+    questions = None
+    if row.tool == QUESTION_TOOL and row.questions_type is not None:
+        questions = row.questions
+        if row.questions_type in ("object", "array") \
+                and isinstance(questions, str):
+            try:
+                questions = json.loads(questions)
+            except ValueError:
+                questions = None
     return {
         "id": row.id, "run_id": row.run_id, "run_title": run_title,
         "tool": row.tool, "status": row.status, "source": "inbox",
         "summary": summary,
-        "questions": summary.get("questions") if row.tool == QUESTION_TOOL
-        else None,
+        "questions": questions,
         "can_always": row.tool in PERMISSION_MATRIX,
         # P47-VOICE: sensitive approvals need an on-screen tap;
         # voice alone cannot decide them (single source of truth).
@@ -93,12 +105,33 @@ async def _owned_pending(db: AsyncSession, user_id: str):
     query. Seeded 200 pending approvals on runs with 50 KB steps +
     50 KB error: ~193 ms median per poll here; this one light JOIN
     is ~2 ms and returns byte-identical items.
+
+    FIX31-C: args_json itself is no longer hauled either — only
+    reason/stage/questions are extracted in SQL (see _approval_out).
     """
+    args = AgentApproval.args_json
+
+    def _field(path, expr=None):
+        value = expr if expr is not None else func.json_extract(args, path)
+        return case(
+            (func.json_valid(args) == 1,
+             case((func.json_type(args) == "object", value),
+                  else_=None)),
+            else_=None)
+
     return (await db.execute(
         select(
             AgentApproval.id, AgentApproval.run_id, AgentApproval.tool,
-            AgentApproval.args_json, AgentApproval.status,
-            AgentApproval.created_at,
+            AgentApproval.status, AgentApproval.created_at,
+            _field("$.reason", func.json_type(args, "$.reason"))
+            .label("reason_type"),
+            _field("$.reason").label("reason"),
+            _field("$.stage", func.json_type(args, "$.stage"))
+            .label("stage_type"),
+            _field("$.stage").label("stage"),
+            _field("$.questions", func.json_type(args, "$.questions"))
+            .label("questions_type"),
+            _field("$.questions").label("questions"),
             AgentRun.title.label("run_title"),
         )
         .join(AgentRun, AgentRun.id == AgentApproval.run_id)

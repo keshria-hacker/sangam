@@ -126,25 +126,25 @@ async def list_eval_tasks(
     user=Depends(get_current_user),
 ):
     """List the signed-in user's evaluation tasks (newest first)."""
-    rows = (
-        await db.execute(
-            select(EvalTask)
-            .where(EvalTask.user_id == user.id)
-            .order_by(desc(EvalTask.created_at))
-            .limit(200)
-        )
-    ).scalars().all()
+    # FIX31-C: light columns, and the result counts are scoped to
+    # the listed page — the GROUP BY scanned every result the user
+    # ever recorded (20,000 rows in the bench) to count 200 tasks.
+    rows = (await db.execute(
+        select(EvalTask.id, EvalTask.name, EvalTask.prompt,
+               EvalTask.expected_contains, EvalTask.approved,
+               EvalTask.created_at)
+        .where(EvalTask.user_id == user.id)
+        .order_by(desc(EvalTask.created_at))
+        .limit(200)
+    )).all()
     counts = {}
     if rows:
-        from sqlalchemy import func
-
-        counted = (
-            await db.execute(
-                select(EvalResult.task_id, func.count())
-                .where(EvalResult.user_id == user.id)
-                .group_by(EvalResult.task_id)
-            )
-        ).all()
+        counted = (await db.execute(
+            select(EvalResult.task_id, func.count())
+            .where(EvalResult.user_id == user.id,
+                   EvalResult.task_id.in_([r.id for r in rows]))
+            .group_by(EvalResult.task_id)
+        )).all()
         counts = dict(counted)
     return {"tasks": [_task_out(t, counts.get(t.id, 0)) for t in rows]}
 

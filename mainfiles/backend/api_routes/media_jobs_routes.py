@@ -36,7 +36,7 @@ from datetime import datetime, UTC
 
 from fastapi import BackgroundTasks, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import desc, select, update
+from sqlalchemy import case, desc, func, literal_column, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
@@ -1217,12 +1217,94 @@ async def media_edit_capabilities_route(user=Depends(get_current_user)):
 @router.get("/media-jobs")
 async def list_media_jobs(limit: int = 100, db: AsyncSession = Depends(get_db),
                           user=Depends(get_current_user)):
+    # FIX31-C: light list. The three list consumers (media, studio,
+    # motion) read id/kind/status/error, input.pipeline (presence
+    # only, to spot pipeline jobs), and result text (sliced to 300
+    # chars) / url / mime_type / operation_label / note / images[].url
+    # / pipeline_state — but every row hauled and parsed input_json
+    # and result_json whole (prompts, transcripts, blobs; 100 jobs
+    # in the bench: 15.2 MB payload). Those fields are extracted in
+    # SQL; corrupt or non-object input/result degrade to {} exactly
+    # as loads_or did, missing keys stay missing (the json_type
+    # companion distinguishes missing from explicit null), and the
+    # detail route still returns the whole record.
+    def _field(col, path, expr=None):
+        value = expr if expr is not None else func.json_extract(col, path)
+        return case(
+            (func.json_valid(col) == 1,
+             case((func.json_type(col) == "object", value),
+                  else_=None)),
+            else_=None)
+
+    def _field_type(col, path):
+        return _field(col, path, func.json_type(col, path))
+
+    inp, res = MediaJob.input_json, MediaJob.result_json
+    images = literal_column(
+        "CASE WHEN json_valid(media_jobs.result_json) = 1 "
+        "AND json_type(media_jobs.result_json, '$.images') = 'array' "
+        "THEN (SELECT json_group_array(json_object('url', "
+        "CASE WHEN im.type = 'object' "
+        "THEN json_extract(im.value, '$.url') END)) "
+        "FROM json_each(media_jobs.result_json, '$.images') im) "
+        "ELSE NULL END")
+    result_fields = ("url", "mime_type", "operation_label", "note",
+                     "pipeline_state")
     rows = (await db.execute(
-        select(MediaJob).where(MediaJob.user_id == user.id)
+        select(
+            MediaJob.id, MediaJob.kind, MediaJob.status, MediaJob.error,
+            MediaJob.created_at, MediaJob.updated_at,
+            _field_type(inp, "$.pipeline").label("pipeline_type"),
+            _field(inp, "$.pipeline").label("pipeline"),
+            _field_type(res, "$.text").label("text_type"),
+            _field(res, "$.text",
+                   func.substr(func.json_extract(res, "$.text"), 1, 301)
+                   ).label("text_head"),
+            _field_type(res, "$.images").label("images_type"),
+            images.label("images"),
+            *[_field_type(res, f"$.{name}").label(f"{name}_type")
+              for name in result_fields],
+            *[_field(res, f"$.{name}").label(name)
+              for name in result_fields],
+        )
+        .where(MediaJob.user_id == user.id)
         .order_by(desc(MediaJob.created_at))
         .limit(max(1, min(limit, 500)))
-    )).scalars().all()
-    return {"jobs": [_job_out(r) for r in rows]}
+    )).all()
+
+    def _value(raw, raw_type):
+        if raw_type in ("object", "array") and isinstance(raw, str):
+            try:
+                return json.loads(raw)
+            except ValueError:
+                return None
+        return raw
+
+    jobs = []
+    for row in rows:
+        job_input = {}
+        if row.pipeline_type is not None:
+            job_input["pipeline"] = _value(row.pipeline,
+                                           row.pipeline_type)
+        result = {}
+        if row.text_type is not None:
+            result["text"] = row.text_head
+        for name in result_fields:
+            raw_type = getattr(row, f"{name}_type")
+            if raw_type is not None:
+                result[name] = _value(getattr(row, name), raw_type)
+        if row.images_type is not None:
+            result["images"] = _value(row.images, "array") \
+                if row.images_type == "array" else None
+        jobs.append({
+            "id": row.id, "kind": row.kind, "status": row.status,
+            "input": job_input, "result": result, "error": row.error,
+            "created_at": row.created_at.isoformat()
+            if row.created_at else None,
+            "updated_at": row.updated_at.isoformat()
+            if row.updated_at else None,
+        })
+    return {"jobs": jobs}
 
 
 @router.get("/media-jobs/{job_id}")

@@ -1973,7 +1973,7 @@ def verify_rich_chat_replies(page, url):
     expect(read_mermaid).to_be_focused()
     print('PASS: A Mermaid flowchart discloses nodes, decisions and labeled connections by keyboard, matching the flow diagram text view')
     assert page.evaluate('''async () => {
-      const {mermaidDiagramText} = await import('/js/shared/markdown.js');
+      const {mermaidDiagramText} = await import('/js/shared/mermaid_text.js');
       const check = (name, src, wants) => {
         const out = mermaidDiagramText(src);
         for (const want of wants) {

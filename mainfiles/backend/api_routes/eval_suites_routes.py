@@ -546,14 +546,22 @@ async def create_suite(payload: SuiteIn, db: AsyncSession = Depends(get_db),
 @router.get("/eval-suites")
 async def list_suites(db: AsyncSession = Depends(get_db),
                       user=Depends(get_current_user)):
+    # FIX31-C: light columns, and case counts scoped to the listed
+    # page — the GROUP BY scanned every case the user ever recorded
+    # to count 100 suites (eval-tasks precedent above).
     rows = list((await db.execute(
-        select(EvalSuite).where(EvalSuite.user_id == user.id)
-        .order_by(desc(EvalSuite.created_at)).limit(100))).scalars().all())
+        select(EvalSuite.id, EvalSuite.name, EvalSuite.description,
+               EvalSuite.persona, EvalSuite.version, EvalSuite.approved,
+               EvalSuite.improvement_mode, EvalSuite.baseline_run_id,
+               EvalSuite.created_at)
+        .where(EvalSuite.user_id == user.id)
+        .order_by(desc(EvalSuite.created_at)).limit(100))).all())
     counts = {}
     if rows:
         counted = (await db.execute(
             select(EvalSuiteCase.suite_id, func.count())
-            .where(EvalSuiteCase.user_id == user.id)
+            .where(EvalSuiteCase.user_id == user.id,
+                   EvalSuiteCase.suite_id.in_([r.id for r in rows]))
             .group_by(EvalSuiteCase.suite_id))).all()
         counts = dict(counted)
     return {"suites": [_suite_out(s, counts.get(s.id, 0)) for s in rows]}
