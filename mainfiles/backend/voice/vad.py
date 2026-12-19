@@ -98,14 +98,26 @@ def detect_voice_activity(
     in seconds. Pure silence yields ``segments: []``.
     """
     import numpy as np
-    if not isinstance(frame_ms, int) or frame_ms <= 0:
+    if not isinstance(frame_ms, int) or isinstance(frame_ms, bool) \
+            or not 1 <= frame_ms <= 10_000:
         raise ValueError("Frame length must be a positive number of "
                          "milliseconds.")
-    if min_speech_ms < 0 or min_silence_ms < 0:
-        raise ValueError("Speech and silence lengths cannot be negative.")
+    for _value in (min_speech_ms, min_silence_ms):
+        if isinstance(_value, bool) \
+                or not isinstance(_value, (int, float)) \
+                or not 0 <= _value <= 3_600_000:
+            raise ValueError(
+                "Speech and silence lengths cannot be negative.")
     samples, rate = decode_pcm_wav(data)
-    if rate <= 0:
-        raise ValueError("This WAV file has no readable sample rate.")
+    # FIX15-BACKEND: the frame length derives from the header's
+    # sample rate and the pad allocation from the frame length, so
+    # a 244-byte WAV claiming 200 MHz made VAD pad-allocate
+    # millions of samples. Real audio rates top out at 384 kHz;
+    # anything beyond is a crafted/corrupt header, refused plain.
+    if not 1000 <= rate <= 384_000:
+        raise ValueError(
+            "This WAV file has an unreadable sample rate "
+            f"({rate} Hz), so it cannot be segmented.")
     duration_s = len(samples) / rate
     frame_len = max(1, int(rate * frame_ms / 1000))
     n_frames = int(np.ceil(len(samples) / frame_len))

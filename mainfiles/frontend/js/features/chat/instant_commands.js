@@ -10,46 +10,365 @@
  * transcribed into the same chat send. Works with no model
  * connected: chat.js runs this before the model check.
  *
- * Undo here is real but narrow: the last instant note, reminder
- * or spoken-replies change from this session. Anything else gets
- * the backend's honest answer — no general undo is claimed.
+ * Undo here is real: instant note/reminder creates are journaled
+ * server-side (FIX19-E2E), so undo works after a reload too; the
+ * session handle below is the fast path, the backend journal is
+ * the durable one.
  */
 import { apiDelete, apiPost } from '../../shared/http.js';
 import { getSetting } from '../../shared/settings_store.js';
 
 const CANDIDATE_RE = new RegExp(
-  '^(?:hey\\s+)?(?:sangam[,!\\s]+)?(?:please\\s+)?(?:'
+  '^(?:please\\s+)?(?:hey\\s+)?(?:sangam[,!\\s]+)?(?:please\\s+)?(?:'
   + 'instant (?:help|commands)|what can you do without a model'
   + '|what works without a model|commands without a model'
   + '|stop(?: talking| speaking)?|be quiet|quiet'
-  + '|undo(?: that| it)?'
+  + '|undo(?: that| it| last| the last one| last action)?'
   + '|(?:turn on |enable |start |use |set up )?(?:the )?wake[ -]?word(?: status)?'
   + '|hey sangam|wake up sangam|wake word status'
   + '|are you listening|can you hear me|are you always listening'
   + '|mic status|microphone status|is the microphone on|is the mic on'
-  + '|(?:set (?:a )?timer|timer) for [0-9]{1,4}\\s*(?:seconds?|secs?|minutes?|mins?|hours?|hrs?)'
+  // FIX22-E2E: word-number timers ("five minutes") and the
+  // backend's briefing/tomorrow/Hindi/convert shapes were never
+  // sent by the candidate check, so chat fell to the model (or
+  // nothing offline) even though the backend handles them.
+  + '|(?:set (?:a )?timer|timer)(?: for)? (?:[0-9]{1,4}|[a-z]+(?:[ -][a-z]+){0,3})'
+  + '\\s*(?:seconds?|secs?|minutes?|mins?|hours?|hrs?)'
   + '|(?:speak|read) (?:replies|responses|answers) aloud(?: by default)?'
   + '|speak replies|turn on spoken replies|spoken replies on'
+  // FIX30-E2E: "voice replies" toggle forms were never sent.
+  + '|turn on voice replies|voice replies on|enable (?:voice|spoken) replies'
+  + '|speak your replies'
   + '|(?:stop|don\'t|do not) (?:speak|speaking|read|reading)'
   + ' (?:replies|responses|answers)(?: aloud)?'
   + '|turn off spoken replies|spoken replies off|mute replies'
+  + '|turn off voice replies|voice replies off|disable (?:voice|spoken) replies'
   + '|what(?:\'s| is) the time|what time is it|tell me the time'
   + '|can you tell me the time|could you tell me the time'
   + '|can you tell me what time it is|can you tell me the date'
-  + '|time|current time'
+  + '|time(?: is it)?|current time(?: is it)?|today(?: is it)?'
   + '|what(?:\'s| is) (?:today\'?s date|the date|today)'
-  + '|what day is it|what is the date today|today\'?s date|the date'
-  + '|what needs me|what needs my attention|anything need me'
+  + '|what day is it|what is the date today|today\'?s date|the date(?: is it)?'
+  // FIX13-CHAT: FIX12 backend date forms the candidate never sent.
+  + '|date|what day is today|which day is today|tell me the date'
+  + '|what(?:\'s| is) (?:the date )?(?:tomorrow|day after tomorrow)'
+  + '|(?:which|what) day is (?:tomorrow|day after tomorrow)'
+  + '|tomorrow\'?s date|date (?:tomorrow|day after tomorrow)'
+  + '|day after tomorrow\'?s date|tomorrow is which day'
+  + '|day after tomorrow is which day'
+  + '|samay kya hai|kya samay hai|samay batao|samay kya hua hai'
+  + '|kitne baje (?:hain|hai)|aaj ki tareekh kya hai|aaj ki tarikh kya hai'
+  + '|tareekh batao|aaj kaun sa din hai|aaj konsa din hai'
+  + '|aaj kaunsi tareekh hai|kal ki tareekh kya hai|kal ki tarikh kya hai'
+  + '|kal kaun sa din hai|kal konsa din hai|kal kaunsi tareekh hai'
+  + '|समय क्या है|क्या समय है|समय बताओ|कितने बजे हैं|कितने बजे है'
+  + '|आज की तारीख क्या है|तारीख बताओ|आज कौन सा दिन है|आज कौनसा दिन है'
+  + '|कल की तारीख क्या है|कल कौन सा दिन है'
+  + '|what needs me(?: today| now)?|what needs my attention(?: today)?'
+  + '|anything need me(?: today)?'
   + '|does anything need me|what happened|status digest'
+  + '|briefing|morning briefing|give me (?:my |a )?briefing'
+  // FIX30-E2E: "brief me" / "today's briefing" never sent.
+  + '|brief me(?: please)?|today\'?s briefing|today briefing'
+  + '|daily briefing|daily brief|anything for me'
+  + '|what(?:\'s| is) due today|mujhe briefing do|briefing do'
+  + '|aaj (?:ki|ka) briefing(?: do)?|aaj kya karna hai'
+  + '|आज की ब्रीफिंग दो|आज क्या करना है'
+  + '|convert .+|(?:square|cube) root of .+'
+  + '|(?:what is |what\'s )?(?:half|double|triple) of .+'
   + '|turn (?:the )?volume (?:up|down)|volume (?:up|down)'
   + '|mute(?: the)? (?:volume|sound|computer)'
   + '|(?:play|pause|stop) (?:the )?(?:music|media|song)'
   + '|next (?:song|track)|lock (?:the )?(?:computer|screen|pc)'
   + '|(?:raise|lower|set) (?:the )?brightness.*'
-  + '|(?:calculate|compute|what is|what\'s) -?[0-9][0-9.+*/() %x×\\-]*'
-  + '|(?:note|make a note|take a note|take note|create a note|save a note'
+  + '|(?:calculate|compute|what is|what\'s) -?(?:[0-9]|\\()[0-9,.+*/() %x×\\-]*'
+  // FIX13-CHAT: FIX12 spoken arithmetic (percent/times/divided
+  // by…) the candidate never sent; backend grammar decides.
+  + '|(?:calculate|compute|what is|what\'s) -?[0-9][0-9,]*(?:\\.[0-9]+)?'
+  + '\\s*(?:%|percent)\\s+of\\s+-?[0-9][0-9,]*(?:\\.[0-9]+)?'
+  + '|(?:calculate|compute|what is|what\'s) -?[0-9][0-9,.+*/() %\\-]*'
+  + '(?:plus|minus|times|divided by|multiplied by|to the power(?: of)?)'
+  + '[0-9,.+*/() %\\-]*'
+  // FIX22-E2E: word-number spoken sums the candidate never sent.
+  + '|(?:calculate|compute|what is|what\'s) (?:[a-z]+[ -]){0,7}'
+  + '(?:plus|minus|times|divided by|multiplied by|percent of)'
+  + '(?:[ -][a-z]+){0,7}'
+  // FIX23-E2E: add-a-note / yesterday / bare spoken sums /
+  // double-without-of were never sent by the candidate check.
+  + '|(?:note|make a note|take a note|take note|create a note|save a note|add a note'
   + '|note that|remember that)[:\\s]+.+'
+  + '|what day was yesterday|which day was yesterday'
+  + '|what was (?:yesterday\'s date|the date yesterday)'
+  + '|yesterday\'s date|date yesterday'
+  + '|(?:[a-z]+[ -]){0,7}(?:plus|minus|times|divided by|multiplied by)'
+  + '(?:[ -][a-z]+){0,7}'
+  + '|(?:half|double|triple|quarter)(?: of)? .+'
   + '|remind me .+'
+  // FIX24-E2E: verb arithmetic / spaced average / save-note /
+  // add-task / tomorrow-date were never sent by the candidate.
+  + '|(?:divide|multiply|subtract|add) .+ (?:by|from|and|to) .+'
+  + '|(?:the )?(?:average|mean|sum|total) of .+'
+  + '|save note[:\\s]+.+|(?:add|create|make)(?: a)? task(?: to)?[:\\s]+.+'
+  + '|what date is tomorrow|what is tomorrow\'?s date'
+  // FIX25-E2E: squared/cubed, cube-of, bare divided-by, product/
+  // difference, alarm/wake, add-goal, show-my-work were never
+  // sent by the candidate check.
+  + '|(?:the )?(?:square|cube) of .+|.+ (?:squared|cubed)'
+  + '|(?:the )?(?:product of|difference between) .+'
+  + '|.+ (?:divided by|multiplied by|times|plus|minus) .+'
+  + '|(?:set (?:an? )?alarm|alarm|wake me(?: up)? at) .+'
+  + '|(?:add|create|make|set)(?: a)? goal(?: to)?[:\\s]+.+'
+  + '|(?:show|list|tell me|what are)(?: me)?(?: my)? (?:tasks|reminders|goals|notes)'
+  // FIX30-E2E: bare "my tasks" / "my reminders" never sent.
+  + '|my (?:tasks|reminders|goals|notes)'
+  // FIX26-E2E: add/create note (no "a"), what-day-is-it-today,
+  // bare power-of, percent-off/tip, split-among were never sent.
+  + '|(?:add|create|make) note[:\\s]+.+|what day is it (?:today|tomorrow)'
+  + '|.+ (?:to the power(?: of)?|raised to(?: the power of)?) .+'
+  + '|.+\\s*(?:%|percent)\\s+(?:off|discount on|tip on) .+'
+  + '|split .+ (?:among|between) .+|.+ split (?:among|between) .+'
+  // FIX27-E: sqrt, NxM, fraction sums, remainder/mod, GST,
+  // simple/compound interest, how-many-units, days-between and
+  // coin/dice were never sent by the candidate check.
+  + '|(?:sqrt|square root) .+|[0-9][0-9,.]*\\s*[x×]\\s*[0-9][0-9,.]*'
+  + '|[0-9]+\\s*/\\s*[0-9]+\\s*[+\\-*/]\\s*[0-9]+\\s*/\\s*[0-9]+'
+  + '|(?:the )?remainder .+|.+ (?:mod|modulo) .+'
+  + '|.+\\s*(?:%|percent)\\s+gst on .+|gst on .+'
+  + '|(?:simple|compound) interest on .+'
+  + '|how many [a-z ]+ (?:in|are in) .+'
+  + '|(?:how many )?days between [0-9-]+ and [0-9-]+'
+  + '|flip a coin|toss a coin|coin flip|heads or tails'
+  + '|roll a dice|roll a die|roll dice|throw a dice'
+  // FIX28-E: verb-first percent change/discount/tip, factorial,
+  // gcd/lcm/prime, leap-year, days-until, roman/binary were never
+  // sent by the candidate check.
+  + '|(?:increase|decrease|raise|lower|reduce) .+ by .+\\s*(?:%|percent)'
+  + '|(?:discount|tip) .+\\s*(?:%|percent) on .+'
+  + '|.+\\s*(?:%|percent)\\s+(?:more|less) than .+'
+  + '|factorial of .+|.+ factorial'
+  + '|(?:the )?(?:gcd|hcf|lcm) of .+ and .+'
+  + '|(?:is )?.+ (?:a )?prime(?: number)?'
+  + '|(?:is )?[0-9]{4} (?:a )?leap year'
+  + '|(?:how many )?days (?:until|till|to) [0-9-]+'
+  + '|.+ in roman(?: numerals?)?|roman(?: numerals?)? (?:of )?.+'
+  + '|.+ in (?:binary|hex(?:adecimal)?)'
+  + '|(?:binary|hex(?:adecimal)?) (?:of )?.+'
+  // FIX29-E: weekday-of-date, EMI, number-in-words, rupees-first
+  // split, random-in-range, round/absolute/reciprocal and
+  // seconds-in-a-day were never sent by the candidate check.
+  + '|(?:what|which) (?:day|weekday) (?:is|was|will be) [0-9-]+'
+  + '|day of (?:the )?week (?:is |for )?[0-9-]+'
+  + '|(?:monthly )?emi (?:for|on) .+'
+  + '|(?:spell )?[0-9,]+(?: rupees)? in words'
+  + '|[0-9,]+ rupees split (?:among|between) .+'
+  + '|random number between .+ and .+'
+  + '|round .+ to [0-9]+ decimal places?'
+  + '|(?:absolute value|abs|reciprocal) of .+'
+  // FIX31-E2E: help, my calendar, open-my, new/task:, reminder.
+  + '|help|what can you do|date today|anything urgent|any updates'
+  + '|updates|anything new|my calendar|what(?:\'s| is) on today'
+  + '|what(?:\'s| is) on my calendar(?: today)?'
+  + '|open(?: my)? (?:tasks|reminders|goals|notes)'
+  + '|(?:new (?:task|goal|note)|task:|goal:)[:\\s]+.+'
+  + '|(?:set|create|add|make)(?: a)? reminder(?: for)?[:\\s]+.+'
+  // FIX32-E2E: greeting/identity/thanks/bye, theme, bare sum,
+  // schedule/my-surfaces, pending, bare reminder, remember-my.
+  + '|hi|hello|hey|hi there|hello there|namaste'
+  + '|good (?:morning|afternoon|evening)|who are you'
+  + '|what(?:\'s| is) your name|tum kaun ho|how are you'
+  + '|are you (?:there|online|working)|thank you(?: so much)?'
+  + '|thanks|dhanyavaad|shukriya|bye|goodbye|see you(?: later)?'
+  + '|(?:turn on |switch to |enable )?(?:dark|light) mode'
+  + '|make it (?:dark|light)|turn off dark mode'
+  + '|-?\\(?[0-9][0-9,.+*/() %x×-]*[+*/x×][0-9,.+*/() %x×-]*'
+  + '|my schedule|schedule today|events today|my events'
+  + '|show my events|calendar today|what events(?: are)? today'
+  + '|what(?:\'s| is) my schedule today'
+  + '|(?:(?:show|list|open)(?: me)?(?: my)?|my)'
+  + ' (?:documents|workflows|automations|chats)'
+  + '|what is (?:pending|overdue)|(?:pending|overdue) tasks'
+  + '|today\'?s tasks|tasks today|(?:my )?reminders today'
+  + '|what do i have today|reminder[:\\s]+.+'
+  + '|(?:could you |can you )(?:show|list|tell me|what are|open)'
+  + '(?: me)?(?: my)? (?:tasks|reminders|goals|notes)'
+  + '|show (?:me )?the time|tell me today\'?s date|day today'
+  + '|which day|what (?:month|year) is it|current (?:year|month)'
+  + '|remember (?:my|i) .+'
+  // FIX33-E2E: good night/thanks-a-lot/dark-theme and the
+  // everyday text/number tools were never sent.
+  + '|good ?night|shubh ratri|thanks a lot|thanks so much'
+  + '|(?:turn on |switch to |enable )?(?:dark|light) theme'
+  + '|turn off dark theme'
+  + '|(?:multiplication )?table of [0-9]{1,3}'
+  + '|[0-9]{1,3} times table'
+  + '|prime numbers (?:up to|till|until|below) [0-9]{1,4}'
+  + '|(?:how do you )?spell [a-z][a-z\'-]{0,40}'
+  + '|reverse[:\\s]+\\S{1,100}|reverse:\\s*.{1,200}'
+  + '|(?:uppercase|lowercase)[:\\s]+.{1,300}'
+  + '|(?:count words in|how many words in)[:\\s]+.{1,500}'
+  + '|(?:how many )?days in (?:january|february|march|april|may'
+  + '|june|july|august|september|october|november|december)'
+  + '(?: [0-9]{4})?'
+  + '|leap year [0-9]{4}|roman numerals? for [0-9]{1,4}'
+  + '|morse code for [a-z0-9 ]{1,100}'
+  + '|bmi (?:for )?[0-9]+(?:\\.[0-9]+)?\\s*kg (?:and )?'
+  + '[0-9]+(?:\\.[0-9]+)?\\s*(?:cm|m|metres?|meters?)'
+  // FIX34-E2E: leap-year under 1000, sqrt-of, sum-of-range,
+  // discount, named dates, number-in-words prefix, dark-mode
+  // on/off and pi were never sent.
+  + '|(?:is )?[0-9]{1,4} (?:a )?leap year|leap year [0-9]{1,4}'
+  + '|(?:sqrt|square root)(?: of)? .+'
+  + '|sum of (?:numbers )?(?:from )?-?[0-9]+ to -?[0-9]+'
+  + '|discount of [0-9]+(?:\\.[0-9]+)?\\s*(?:%|percent) on .+'
+  + '|[0-9]+(?:\\.[0-9]+)?\\s*(?:%|percent) discount on .+'
+  + '|(?:how many )?days between .+ and .+'
+  + '|weekday of .+|(?:what|which) day is [0-9]{1,2} .+'
+  + '|(?:number|amount) in words [0-9,]+(?: rupees)?'
+  + '|(?:dark|light) (?:mode|theme) (?:on|off)'
+  + '|what is pi|value of pi|pi value'
+  // FIX35-E2E: demo geometry/percentage/even-odd/palindrome/
+  // word-count/BMI-height-first/remainder/multiples/fibonacci/
+  // dozen/profit/interest/trig were never sent.
+  + '|(?:area|perimeter|circumference) of (?:a )?'
+  + '(?:circle|square|rectangle|triangle) .+'
+  + '|(?:percentage|percent) [0-9]+(?:\\.[0-9]+)? out of .+'
+  + '|(?:is )?-?[0-9]+ (?:even or odd|odd or even)'
+  + '|(?:even or odd|odd or even) -?[0-9]+|is -?[0-9]+ (?:even|odd)'
+  + '|is [a-z0-9][a-z0-9 ]{0,60}? a palindrome'
+  + '|palindrome check[:\\s]+.+|word count[:\\s]+.{1,500}'
+  + '|bmi (?:for )?height [0-9]+(?:\\.[0-9]+)?\\s*'
+  + '(?:cm|m|metres?|meters?)(?: and)? weight .+'
+  + '|remainder (?:when|of) -?[0-9]+ divided by -?[0-9]+'
+  + '|multiples of [0-9]{1,4} (?:up to|till|until) [0-9]{1,6}'
+  + '|(?:first )?[0-9]{1,2} fibonacci numbers?'
+  + '|fibonacci (?:numbers )?(?:up to|till) [0-9]{1,2}'
+  + '|[0-9]+(?:\\.[0-9]+)? dozen(?: eggs)? is how many'
+  + '|how many (?:are )?in [0-9]+(?:\\.[0-9]+)? dozen'
+  + '|(?:profit|loss) if cost price .+ selling price .+'
+  + '|interest [0-9]+(?:\\.[0-9]+)?\\s*(?:%|percent) of .+'
+  + '|(?:sin|cos|tan) -?[0-9]+(?:\\.[0-9]+)?(?: degrees?)?'
+  // FIX36-E2E: factors/volume/surface/hypotenuse/speed/sum/
+  // largest/vowels/letters/marks/discount-price/next-prime/
+  // reverse-the-word/capitalise were never sent.
+  + '|factors of [0-9]{1,9}'
+  + '|(?:volume|surface area) of (?:a )?'
+  + '(?:cube|sphere|cylinder|cuboid) .+'
+  + '|hypotenuse of (?:a )?(?:right )?triangle .+'
+  + '|pythagoras hypotenuse .+'
+  + '|(?:speed|distance|time) if .+'
+  + '|sum of first [0-9]{1,7} (?:natural )?numbers?'
+  + '|sum -?[0-9]+ to -?[0-9]+'
+  + '|(?:largest|biggest|greatest|smallest|lowest) of .+'
+  + '|(?:count vowels in|how many vowels in|vowels in)[:\\s]+.+'
+  + '|(?:count letters in|how many letters in|letters in)[:\\s]+.+'
+  + '|marks [0-9]+(?:\\.[0-9]+)? out of .+'
+  + '|[0-9]+(?:\\.[0-9]+)? out of [0-9]+(?:\\.[0-9]+)? '
+  + '(?:in )?(?:percentage|percent)'
+  + '|price after [0-9]+(?:\\.[0-9]+)?\\s*(?:%|percent) '
+  + 'discount on .+'
+  + '|next prime (?:number )?(?:after|above) [0-9]{1,9}'
+  + '|reverse the word[:\\s]+\\S{1,100}'
+  + '|(?:capitalise|capitalize|title case)[:\\s]+.{1,300}'
+  + '|how many (?:months?|years?|days?|weeks?) (?:in|are in) '
+  + '[0-9]+(?:\\.[0-9]+)? (?:months?|years?|days?|weeks?)'
+  // FIX37-E2E: median/mode/range, interest, prime-between,
+  // sort, simplify, consonants, first/last letter, remove
+  // spaces, fraction-of, date-days, BMI weight-first.
+  + '|(?:median|mode|range) of .+'
+  + '|(?:simple|compound) interest .+'
+  + '|prime numbers between [0-9]{1,5} and [0-9]{1,5}'
+  + '|sort (?:numbers )?.+'
+  + '|simplify (?:fraction|ratio) -?[0-9]{1,9}[/:]-?[0-9]{1,9}'
+  + '|(?:count consonants in|how many consonants in|'
+  + 'consonants in)[:\\s]+.+'
+  + '|(?:first|last) letter of .+'
+  + '|remove spaces from[:\\s]+.{1,300}'
+  + '|(?:one|two|three|four) (?:half|halves|third|thirds|'
+  + 'quarter|quarters|fourth|fourths|fifth|fifths|tenth|'
+  + 'tenths) of [0-9,]+(?:\\.[0-9]+)?'
+  + '|(?:add|subtract) [0-9]{1,4} days? (?:to|from) '
+  + '[0-9]{4}-[0-9]{2}-[0-9]{2}'
+  + '|[0-9]{1,4} days? (?:after|before) '
+  + '[0-9]{4}-[0-9]{2}-[0-9]{2}'
+  + '|bmi weight [0-9]+(?:\\.[0-9]+)?\\s*kg(?: and)? height .+'
+  // FIX38-E2E: GST, EMI, profit/loss, percentage change,
+  // even/odd between, speed-distance-time, hypotenuse,
+  // variance/std-dev, choose, age/weekday/relative date.
+  + '|(?:gst .+|add [0-9]+(?:\\.[0-9]+)?\\s*(?:%|percent) gst to .+'
+  + '|[0-9]+(?:\\.[0-9]+)?\\s*(?:%|percent) gst on .+)'
+  + '|(?:monthly )?emi .+'
+  + '|(?:profit|loss)(?: percent| percentage)? .+'
+  + '|(?:percentage|percent) change from .+'
+  + '|what (?:percent|percentage) is .+'
+  + '|[0-9,]+(?:\\.[0-9]+)? is what (?:percent|percentage) of .+'
+  + '|(?:even|odd) numbers between [0-9]{1,5} and [0-9]{1,5}'
+  + '|(?:speed distance|distance speed|time distance) .+'
+  + '|(?:hypotenuse .+|diagonal of rectangle .+)'
+  + '|(?:standard deviation|variance) of .+'
+  + '|(?:[0-9]{1,3} choose [0-9]{1,3}'
+  + '|combinations? [0-9]{1,3} choose [0-9]{1,3}'
+  + '|permutations? of [0-9]{1,3} taken [0-9]{1,3})'
+  + '|(?:age of (?:a )?person born on|how old is .+ born on'
+  + '|age born on) [0-9]{4}-[0-9]{2}-[0-9]{2}'
+  + '|weekday of [0-9]{4}-[0-9]{2}-[0-9]{2}'
+  + '|(?:tomorrow|yesterday) date|date (?:tomorrow|yesterday)'
+  + '|word count of .+'
+  // FIX39-E2E: marks percent, date offset, ratio, salary,
+  // fuel cost, time difference, divided-among, BMI metres,
+  // fibonacci terms.
+  + '|(?:percentage|percent) of marks .+'
+  + '|[0-9,]+(?:\\.[0-9]+)? out of [0-9,]+(?:\\.[0-9]+)? '
+  + 'is what (?:percent|percentage)'
+  + '|what (?:percentage|percent) is [0-9,]+(?:\\.[0-9]+)? '
+  + 'out of .+'
+  + '|date after [0-9]{1,4} (?:days?|weeks?)'
+  + '|[0-9]{1,4} (?:days?|weeks?) from (?:today|now)'
+  + '|what date is [0-9]{1,4} (?:days?|weeks?) from '
+  + '(?:today|now)'
+  + '|date [0-9]{1,4} (?:days?|weeks?) ago'
+  + '|[0-9]{1,4} (?:days?|weeks?) ago date'
+  + '|date [0-9]{1,4} (?:days?|weeks?) before today'
+  + '|ratio of [0-9]{1,9} and [0-9]{1,9}'
+  + '|(?:simplify )?ratio [0-9]{1,9} to [0-9]{1,9}'
+  + '|monthly salary from annual .+'
+  + '|annual salary from monthly .+'
+  + '|salary [0-9,]+(?:\\.[0-9]+)? per year monthly'
+  + '|salary [0-9,]+(?:\\.[0-9]+)? per month (?:yearly|annual)'
+  + '|(?:fuel|petrol|diesel) cost .+'
+  + '|time difference between [0-9]{1,2}:[0-9]{2} and '
+  + '[0-9]{1,2}:[0-9]{2}'
+  + '|[0-9,]+(?:\\.[0-9]+)? divided among [0-9]{1,6}'
+  + '(?: people)?'
+  + '|bmi weight [0-9]+(?:\\.[0-9]+)?(?:\\s*kg)?(?: and)? '
+  + 'height .+'
+  + '|fibonacci [0-9]{1,2} (?:terms|numbers)'
+  // FIX40-E2E: discount/profit inverse, attendance, next
+  // weekday, CGPA, even/odd up to, split bill, electricity.
+  + '|(?:discount (?:percent|percentage)|how much discount) mrp .+'
+  + '|discount (?:selling )?price .+ mrp .+'
+  + '|(?:profit|loss)(?: percent| percentage)? (?:if )?cost .+'
+  + '|(?:selling|cost) price (?:cost|selling) .+'
+  + '|(?:percentage|percent) (?:increase|decrease) from .+'
+  + '|[0-9,]+(?:\\.[0-9]+)? (?:increased|decreased) by .+'
+  + '|attendance [0-9,]+(?:\\.[0-9]+)? out of .+'
+  + '|[0-9,]+(?:\\.[0-9]+)? present out of .+ attendance .+'
+  + '|(?:next|last) (?:monday|tuesday|wednesday|thursday|friday'
+  + '|saturday|sunday)(?: date)?'
+  + '|date of (?:next|last) (?:monday|tuesday|wednesday'
+  + '|thursday|friday|saturday|sunday)'
+  + '|today plus [0-9]{1,4} days?'
+  + '|add [0-9]{1,4} days? to today'
+  + '|date [0-9]{1,4} days? later'
+  + '|days (?:left|remaining) in (?:this year|[0-9]{4})'
+  + '|(?:even|odd) numbers up to [0-9]{1,5}'
+  + '|factorial [0-9]{1,2}'
+  + '|split bill .+ among [0-9]{1,6}(?: people)?'
+  + '|electricity (?:bill|cost) units .+'
+  + '|[0-9]{1,4} hours? [0-9]{1,3} minutes? in (?:minutes|hours)'
+  + '|[0-9]+(?:\\.[0-9]+)? (?:thousand|lakh|crore) in numbers'
+  + '|(?:character count|count characters in'
+  + '|how many characters in)[:\\s]+.+'
+  + '|cgpa to percentage .+|percentage to cgpa .+'
   + ')(?:\\s+(?:please|now))*[.!?]?\\s*$', 'i');
 
 /** True when the text could be an instant command (open-surface
@@ -66,6 +385,9 @@ let lastUndo = null; // {kind, id?, key?, value?, label}
 const instantIntentKeys = new Map();
 function instantIntentKey(text) {
   if (!instantIntentKeys.has(text)) {
+    if (instantIntentKeys.size >= 64) {
+      instantIntentKeys.delete(instantIntentKeys.keys().next().value);
+    }
     instantIntentKeys.set(text, globalThis.crypto?.randomUUID?.()
       || `k-${Date.now()}-${Math.random().toString(36).slice(2)}`);
   }
@@ -80,8 +402,8 @@ function instantIntentKey(text) {
  */
 export async function tryInstantCommand(text) {
   const trimmed = String(text || '').trim();
-  if (/^undo( that| it)?[.!?]?$/i.test(
-    trimmed.replace(/^(?:hey\s+)?sangam[,!\s]+/i, '')) && lastUndo) {
+  if (/^(?:please\s+)?undo( that| it| last| the last one| last action)?(?:\s+(?:please|now))*[.!?]?$/i.test(
+    trimmed.replace(/^(?:please\s+)?(?:hey\s+)?sangam[,!\s]+(?:please\s+)?/i, '')) && lastUndo) {
     return runInstantUndo();
   }
   let result;
@@ -114,11 +436,14 @@ export async function tryInstantCommand(text) {
     if (action.kind === 'setting_changed'
         && result.undo_action?.kind === 'setting') {
       lastUndo = { ...result.undo_action, value: previous,
-        label: 'spoken replies setting' };
+        label: action.key === 'theme' ? 'theme setting'
+          : 'spoken replies setting' };
       return { message: result.message, command: result.command };
     }
   }
   if (result.undo_action?.kind === 'instant_note'
+      || result.undo_action?.kind === 'instant_task'
+      || result.undo_action?.kind === 'instant_goal'
       || result.undo_action?.kind === 'instant_reminder') {
     lastUndo = result.undo_action;
   }
@@ -129,6 +454,19 @@ async function runInstantUndo() {
   const undo = lastUndo;
   lastUndo = null;
   try {
+    // FIX19-E2E: instant creates are journaled server-side; undo
+    // through the journal so the entry is consumed exactly once
+    // (a direct delete left a stale pending entry behind).
+    if (undo.journal_id) {
+      const res = await apiPost(
+        `/undo/${encodeURIComponent(undo.journal_id)}`, {}, false);
+      if (!res.ok) throw new Error('undo refused');
+      const noun = undo.kind === 'instant_note' ? 'note'
+        : undo.kind === 'instant_task' ? 'task'
+        : undo.kind === 'instant_goal' ? 'goal' : 'reminder';
+      return { message: `Undone — removed the ${noun} “${undo.label}”.`,
+        command: 'undo' };
+    }
     if (undo.kind === 'instant_note') {
       await apiDelete(`/quick-notes/${encodeURIComponent(undo.id)}`);
       return { message: `Undone — removed the note “${undo.label}”.`,
@@ -143,7 +481,7 @@ async function runInstantUndo() {
       const surfaceActions = await import('./surface_actions.js');
       await surfaceActions.executeVisibleAction({
         kind: 'setting_changed', key: undo.key, value: undo.value });
-      return { message: 'Undone — spoken replies setting restored.',
+      return { message: `Undone — ${undo.label || 'setting'} restored.`,
         command: 'undo' };
     }
   } catch {

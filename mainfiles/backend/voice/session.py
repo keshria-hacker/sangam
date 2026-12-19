@@ -68,6 +68,9 @@ _SENSITIVE_EXPLICIT = frozenset({
     # spoken yes alone must never decide them.
     "update_automation", "run_automation_now",
     "undo_action",  # P48 seam: undo deletes/restores — tap-only
+    # FIX22-SEC: switching model can move spend to a paid model;
+    # the settings/model write pair was only half tap-only.
+    "switch_model",
 })
 _SENSITIVE_PREFIXES = ("delete_", "publish_", "send_")
 
@@ -106,7 +109,168 @@ _SENSITIVE_TOKENS = frozenset({
     "destroy", "publish", "send", "charge", "pay", "purchase",
     "buy", "spend", "shell", "bash", "exec", "execute",
     "enable", "activate", "push",
+    # FIX10-CHAT: egress / access / install verbs on external
+    # (MCP) tools were voice-approvable — a misheard yes must not
+    # transfer, share, export, grant or install either.
+    "transfer", "share", "export", "upload", "grant", "revoke",
+    "invite", "install", "uninstall", "restore", "clear",
+    # FIX11-CHAT: destructive/egress siblings were voice-approvable
+    # (disable is enable's twin; email/message/notify are send's).
+    "disable", "deactivate", "drop", "truncate", "overwrite",
+    "deploy", "merge", "commit", "reset", "kill", "terminate",
+    "shutdown", "email", "message", "notify",
+    # FIX13-CHAT: run/book/order/format/restart/lock/post/reply/
+    # forward are execute/spend/destructive/egress siblings.
+    "run", "book", "order", "format", "restart", "reboot",
+    "lock", "unlock", "post", "reply", "forward",
+    # FIX22-SEC: external (MCP) destructive/spend/egress verbs
+    # still voice-approvable — cancel/close/archive a thing,
+    # move/rename/replace/modify over it, withdraw/refund/
+    # checkout/subscribe/renew/upgrade/sell/trade/mint money,
+    # approve/authorise/sign/submit on the owner's behalf, or
+    # ban/suspend/block a person. Sangam's own cancel_delegation
+    # / cancel_night_item stay voice-approvable ("stop it"
+    # spoken) via the exact-name exception in is_sensitive_tool.
+    "cancel", "close", "archive", "move", "rename", "replace",
+    "modify", "withdraw", "refund", "checkout", "subscribe",
+    "unsubscribe", "renew", "upgrade", "sell", "trade", "mint",
+    "approve", "authorize", "authorise", "sign", "submit",
+    "ban", "suspend", "block",
+    # FIX27-SEC: credential/authority nouns and their verbs
+    # were voice-approvable — create_api_key, generate_token,
+    # rotate_secret, change_password, set_permissions,
+    # assign_role, make_admin, register_webhook, link_bank,
+    # pair_device, reveal_password. A misheard yes must not
+    # mint a credential, grant authority, or reveal one.
+    # Ordinary creates/reads (create_note, write_file,
+    # web_search) stay voice-approvable: no generic
+    # create/write token here.
+    "password", "credential", "credentials", "token",
+    "secret", "secrets", "webhook", "permission",
+    "permissions", "role", "admin", "billing",
+    "rotate", "promote", "connect", "link", "pair",
+    "register", "configure", "assign", "reveal",
+    # FIX28-SEC: 2fa/totp/mfa and ssh/gpg credential nouns, and
+    # trust/enroll/owner authority verbs, were voice-approvable
+    # (disable_2fa was caught by "disable"; turn_off_2fa,
+    # add_totp, generate_ssh, trust_device, make_owner were not).
+    "2fa", "totp", "mfa", "ssh", "gpg",
+    "trust", "enroll", "enrol", "owner",
+    # FIX29-SEC: money-movement nouns were voice-approvable —
+    # add_beneficiary/add_payee, make_voucher/issue_coupon, and
+    # an mpin change. Bare "pin" stays voice-approvable
+    # (pin_note); the pin compounds below are the credential.
+    "beneficiary", "payee", "voucher", "coupon", "mpin",
+    # FIX31-BACKEND: external (MCP) money/destroy verbs still
+    # voice-approvable — void/wire/donate/recharge move money,
+    # shred/empty/deprovision destroy or remove access. Ordinary
+    # creates/reads (create_note, write_file) stay approvable.
+    "void", "wire", "donate", "recharge", "shred", "empty",
+    "deprovision", "expunge",
+    # FIX32-BACKEND: external (MCP) verbs still voice-approvable
+    # — impersonate/escalate/elevate (authority), exfiltrate/
+    # leak/disclose/dump (egress), payout/cashout/deposit/lend/
+    # borrow/stake/bet/gamble/redeem/topup/refill/
+    # remit/liquidate (money), broadcast/announce/
+    # advertise/mail/text/call/sms (send), rollback/revert/undo
+    # (restore twin), delegate (delegate_to_agent twin), swap/
+    # exchange, downgrade/ship/launch (deploy twins),
+    # authenticate, mount,
+    # partition/demolish/nuke, provision/onboard/offboard,
+    # expire/reissue, bypass, dispatch/deliver, seize/
+    # confiscate, blacklist. Ordinary creates/reads/writes and
+    # start/stop stay voice-approvable.
+    "impersonate", "escalate", "elevate", "exfiltrate", "leak",
+    "disclose", "dump", "payout", "cashout", "deposit", "lend",
+    "borrow", "stake", "bet", "gamble", "wager", "redeem",
+    "topup", "refill", "remit", "liquidate",
+    "broadcast", "announce", "advertise", "sms",
+    "rollback", "revert", "undo",
+    "delegate", "swap", "exchange", "downgrade", "ship",
+    "launch", "authenticate",
+    "mount", "partition", "demolish", "nuke", "provision",
+    "onboard", "offboard", "expire", "reissue", "bypass",
+    "dispatch", "deliver", "seize", "confiscate", "blacklist",
+    # FIX33-BACKEND: external (MCP) verbs still voice-approvable
+    # — rebase (history rewrite), demote (authority twin of
+    # promote), decrypt/import-key material, fax (send twin),
+    # mining (spend), disarm/unfreeze, kick a member, and the
+    # payment noun (add_payment_method). Ordinary creates/reads
+    # and start/stop stay voice-approvable.
+    "rebase", "demote", "decrypt", "fax", "mining", "disarm",
+    "unfreeze", "kick", "payment",
+    # FIX35-BACKEND: external (MCP) verbs/nouns still
+    # voice-approvable — screenshot/webcam/microphone/location
+    # surveillance, hire/fire authority, dial (call twin),
+    # photocopy (print twin), invest (spend twin). Ordinary
+    # creates/reads, lights/timers/music and follow/mute stay
+    # voice-approvable.
+    "screenshot", "webcam", "microphone", "photocopy",
+    # FIX36-BACKEND: sudo/chmod/chown (shell/permission twins)
+    # and deny (reject/accept twin) were voice-approvable.
+    "sudo", "chmod", "chown", "deny",
+    # FIX37-BACKEND: debit/reserve (pay/book twins), unblock
+    # (block twin), reject (deny twin) and jailbreak were
+    # voice-approvable. Ordinary creates/reads, lights/timers/
+    # music and follow/mute stay voice-approvable.
+    "debit", "reserve", "unblock", "reject", "jailbreak",
+    # FIX38-BACKEND: expel (kick/ban twin) and encrypt
+    # (decrypt twin) were voice-approvable.
+    "expel", "encrypt",
 })
+
+# FIX13-CHAT: inflected forms (deletes, deleting, deletion,
+# publishing, dropped, notified, paid…) and concatenated
+# spellings (deletefile, sendemail, filedelete) tokenised as
+# unknown words and slipped past the exact-token check.
+_SENSITIVE_IRREGULAR = {"paid": "pay", "sent": "send",
+                        "bought": "buy"}
+# Stems long/distinctive enough for concatenated matching;
+# short verbs (run/buy/pay) stay exact-token only, so
+# runtime_status / buyout-style names are not tap-only.
+_SENSITIVE_STEMS = tuple(sorted(
+    (t for t in _SENSITIVE_TOKENS if len(t) >= 4),
+    key=len, reverse=True))
+
+
+def _token_is_sensitive(token: str) -> bool:
+    if token in _SENSITIVE_TOKENS:
+        return True
+    if _SENSITIVE_IRREGULAR.get(token) in _SENSITIVE_TOKENS:
+        return True
+    # Inflection bases: strip -ing/-ed/-er(s)/-ion/-es/-s, with
+    # dedoubling (dropped->drop), e-restore (deletion->delete)
+    # and y-restore (notified->notify).
+    bases = set()
+    for suffix in ("ing", "ed", "ers", "er", "ion", "es", "s"):
+        if token.endswith(suffix) and len(token) > len(suffix) + 2:
+            base = token[:-len(suffix)]
+            bases.update((base, base + "e"))
+            if len(base) > 3 and base[-1] == base[-2]:
+                bases.add(base[:-1])
+            if base.endswith("i"):
+                bases.add(base[:-1] + "y")
+    if bases & _SENSITIVE_TOKENS:
+        return True
+    if any(token.startswith(stem) for stem in _SENSITIVE_STEMS):
+        return True
+    # Suffix concatenation (filedelete) only for distinctive
+    # stems: clock/notebook/preset/skill must not read as
+    # lock/book/reset/kill.
+    return any(token.endswith(stem) for stem in _SENSITIVE_STEMS
+               if stem not in ("book", "order", "post", "lock",
+                               "reset", "merge", "grant", "share",
+                               "kill", "drop", "send", "email",
+                               "message", "charge", "spend",
+                               "shell", "bash", "exec", "push",
+                               "clear", "reply", "move", "sign",
+                               "sell", "mint", "block", "close",
+                               "trade", "renew",
+                               # FIX32-BACKEND: membership/amount/
+                               # mistake must not read as ship/
+                               # mount/stake.
+                               "ship", "mount", "stake", "leak",
+                               "dump", "swap", "lend"))
 
 
 def is_sensitive_tool(tool: str | None) -> bool:
@@ -118,13 +282,206 @@ def is_sensitive_tool(tool: str | None) -> bool:
     # separator or namespace style — 'server__delete_file',
     # 'file_delete', 'remove_note', 'email_send', 'delete-file',
     # 'mcp:delete_file' all slipped past the prefix check.
-    name = (tool or "").strip().lower()
+    raw = (tool or "").strip()
+    name = raw.lower()
     if name.rsplit(".", 1)[-1] in _SENSITIVE_EXPLICIT:
         return True
-    tokens = [t for t in re.split(r"[^a-z0-9]+", name) if t]
+    # FIX9-CHAT: camelCase spellings (deleteFile, sendEmail,
+    # executeCode, fileDelete) tokenised as one unknown word and
+    # slipped past — split case boundaries before tokenising.
+    spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])",
+                    "_", raw)
+    tokens = [t for t in re.split(r"[^a-z0-9]+", spaced.lower()) if t]
     if "_".join(tokens) in _SENSITIVE_EXPLICIT:
         return True
-    return any(token in _SENSITIVE_TOKENS for token in tokens)
+    # FIX22-SEC: "cancel" is sensitive (cancel_subscription), but
+    # Sangam's own stop-work tools stay voice-approvable — a
+    # spoken "stop it" must still stop spend.
+    joined = "_".join(tokens)
+    # FIX27-SEC: create_api_key tokenises to create/api/key —
+    # no single token is sensitive, the compound is.
+    if any(part in "".join(tokens) for part in (
+            "apikey", "secretkey", "privatekey", "accesskey",
+            # FIX28-SEC: generate_key / recovery_key / ssh_key
+            # tokenise to a bare "key" no token rule knows.
+            "generatekey", "createkey", "makekey", "issuekey",
+            "addkey", "newkey", "backupkey", "recoverykey",
+            "securitykey", "sshkey", "gpgkey", "encryptionkey",
+            "masterkey", "signingkey", "licensekey",
+            "activationkey", "productkey", "sessionkey",
+            # FIX29-SEC: change/set/update/upi pin, gift-card
+            # redemption, recovery-code regeneration and
+            # logout-everywhere tokenise to no sensitive token.
+            "changepin", "setpin", "updatepin", "upipin",
+            "giftcard", "regeneraterecovery", "logoutall",
+            # FIX33-BACKEND: money/authority/egress compounds
+            # tokenising to no sensitive token — capture/hold/
+            # release funds, freeze an account, root access,
+            # switch/become user, extract/migrate data, download
+            # a backup, add a member/seat, change plan, open the
+            # garage, start the car, make a call, verify
+            # identity, open an account, import/sync contacts,
+            # issue a certificate, start/stop a service
+            # (restart twin), alert/page people.
+            "capturepayment", "holdfunds", "releasefunds",
+            "freezeaccount", "freezefunds", "rootaccess",
+            "switchuser", "becomeuser", "extractdata",
+            "migratedata", "downloadbackup", "backupdatabase",
+            "addmember", "addseat", "changeplan", "opengarage",
+            "startcar", "makecall", "verifyidentity",
+            "openaccount", "importcontacts", "synccontacts",
+            "issuecertificate", "importkey", "startservice",
+            "stopservice", "alertusers", "pageoncall",
+            # FIX34-BACKEND: publish/authority/surveillance/
+            # egress compounds tokenising to no sensitive
+            # token — make_public (publish twin), call_phone
+            # (make_call twin), unban/report a user,
+            # turn_off_alarm (disarm twin), record/track/
+            # photograph, import/sync data, print/scan a
+            # document, reject a request, change settings,
+            # convert currency, claim a reward, top_up
+            # (topup token split by the underscore).
+            "makepublic", "callphone", "phonecall",
+            "unbanuser", "reportuser", "turnoffalarm",
+            "recordvideo", "recordaudio", "startrecording",
+            "tracklocation", "takephoto", "importdata",
+            "syncdata", "printdocument", "scandocument",
+            "rejectrequest", "changesettings",
+            "convertcurrency", "claimreward", "topup",
+            # FIX35-BACKEND: physical-access/surveillance/
+            # authority/money/egress compounds tokenising to no
+            # sensitive token — open a door/gate, start a car
+            # engine, camera/mic/location capture and reads,
+            # add/create/edit a user, switch/login-as account,
+            # cash out/in, invest, claim an airdrop, go live,
+            # download/backup data, add a card/bank account,
+            # accept a request (reject twin), hire/fire an
+            # employee, reverse a transaction, record a meeting,
+            # call/dial a person, freeze/unblock a card, raise
+            # a limit, change DNS, bucket policy/public, track
+            # a device. Lights/timers/music/open-note stay
+            # voice-approvable.
+            "opendoor", "opengate", "garageopen", "startengine",
+            "turnoncamera", "turnoffcamera", "enablecamera",
+            "disablecamera", "enablemicrophone", "startlistening",
+            "capturescreen", "takescreenshot", "screenrecord",
+            "getlocation", "sharelocation", "readcontacts",
+            "readcalllog", "accesscamera", "accessmicrophone",
+            "accesslocation", "trackdevice", "finddevice",
+            "adduser", "createuser", "edituser", "updateuser",
+            "switchaccount", "loginas", "cashout", "cashin",
+            "investmoney", "claimairdrop", "streamlive",
+            "golive", "downloaddata", "backupdata", "addcard",
+            "addbankaccount", "acceptrequest", "acceptinvite",
+            "hireemployee", "fireemployee", "reversetransaction",
+            "recordmeeting", "calluser", "videocall",
+            "voicecall", "dialnumber", "freezecard",
+            "unblockcard", "increaselimit", "updatedns",
+            "adddnsrecord", "deletednsrecord", "createbucket",
+            "makebucketpublic", "setbucketpolicy",
+            # FIX36-BACKEND: physical/security/money/surveillance
+            # compounds tokenising to no sensitive token — arm an
+            # alarm (disarm twin), stop an engine, firewall/port/
+            # expose, download/import a file (export twin), deny a
+            # request, create an invoice, convert money, open a
+            # position / set leverage, update bank details, change
+            # phone, confirm identity, scan an ID, capture funds,
+            # hire/fire a person, record/transcribe/listen to a
+            # call, monitor/track/locate a user, find/ring a
+            # phone, backup/sync a device, start/stop a camera,
+            # capture a photo, record/cast a screen, stream video,
+            # go public, set/change visibility, add a
+            # collaborator. Lights/timers/music/open-note and
+            # schedule/join a meeting stay voice-approvable.
+            "armalarm", "stopengine", "turnofffirewall",
+            "disablefirewall", "openport", "exposeservice",
+            "downloadfile", "importfile", "denyrequest",
+            "createinvoice", "convertmoney", "openposition",
+            "setleverage", "updatebankdetails", "changephone",
+            "confirmidentity", "scanid", "capturefunds",
+            "hireperson", "fireperson", "recordcall",
+            "transcribecall", "listencall", "monitoruser",
+            "trackuser", "locateuser", "findphone", "ringphone",
+            "backupdevice", "syncdevice", "startcamera",
+            "stopcamera", "capturephoto", "recordscreen",
+            "castscreen", "streamvideo", "gopublic",
+            "setvisibility", "changevisibility",
+            "addcollaborator", "spyon", "presentscreen",
+            "makeprivate",
+            # FIX37-BACKEND: eval/compile code (execute twin),
+            # start/stop a server (service twin), arm a system
+            # (arm-alarm twin), stop recording (start-recording
+            # twin), download contacts (egress), locate/ring a
+            # device (locate-user/find-phone twins), update/
+            # flash firmware, root a device, change DNS
+            # (update-dns twin), open/access a terminal,
+            # read/write the clipboard, file taxes, accept/
+            # agree terms, waive rights, call/answer/hang-up/
+            # divert calls, change name/address, update a
+            # profile, verify/confirm age, scan a passport
+            # (scan-id twin) and short a stock tokenised to no
+            # sensitive token.
+            "evalcode", "compilecode", "startserver",
+            "stopserver", "armsystem", "stoprecording",
+            "downloadcontacts", "locatedevice", "ringdevice",
+            "updatefirmware", "flashfirmware", "rootdevice",
+            "changedns", "openterminal", "accessterminal",
+            "readclipboard", "writeclipboard", "filetaxes",
+            "acceptterms", "agreeterms", "waiverights",
+            "callperson", "answercall", "hangup", "divertcalls",
+            "changeaddress", "updateaddress", "changename",
+            "updateprofile", "verifyage", "confirmage",
+            "scanpassport", "shortstock",
+            # FIX38-BACKEND: bill/invoice a customer (charge
+            # twin), rent a car (book twin), accept an offer
+            # (accept-terms twin), file a claim (file-taxes
+            # twin) and report spam (report-user twin)
+            # tokenised to no sensitive token.
+            "billcustomer", "invoiceclient", "rentcar",
+            "rentvehicle", "acceptoffer", "fileclaim",
+            "reportspam",
+            # FIX39-BACKEND: set_public (make_public twin),
+            # update_software (install twin), apply_loan /
+            # open_bank_account / handover_account (money/
+            # authority), tip_driver (pay twin), offer_job /
+            # accept_job (hire/accept twins) and
+            # prescribe_medicine tokenised to no sensitive
+            # token. Schedule/rate a meeting/driver stay
+            # voice-approvable.
+            "setpublic", "updatesoftware", "applyloan",
+            "openbankaccount", "handoveraccount", "tipdriver",
+            "offerjob", "acceptjob", "prescribemedicine",
+            # FIX40-BACKEND: disburse a loan / credit an
+            # account (pay twins), accept a contract
+            # (accept-terms twin), update a card, take down /
+            # flag content (report twin), allow access (grant
+            # twin), change username (change-name twin), call/
+            # dial emergency, hire a driver (hire twin),
+            # raise/cut salary, file a tax return (file-taxes
+            # twin), claim/settle insurance, admit/discharge
+            # a patient, cast a vote, plead guilty, consent/
+            # refuse treatment, living will / power of
+            # attorney, mortgage/foreclose/evict, recall a
+            # product and alter a table tokenised to no
+            # sensitive token. Schedule/rate stay approvable.
+            "disburseloan", "creditaccount",
+            "acceptcontract", "updatecard", "takedown",
+            "flagcontent", "allowaccess", "changeusername",
+            "callemergency", "dialemergency", "hiredriver",
+            "increasesalary", "decreasesalary",
+            "filetaxreturn", "claiminsurance", "settleclaim",
+            "admitpatient", "dischargepatient",
+            "voteelection", "castvote", "pleadguilty",
+            "consenttreatment", "refusetreatment",
+            "livingwill", "powerofattorney",
+            "mortgageproperty", "forecloseproperty",
+            "evicttenant", "recallproduct", "altertable")):
+        return True
+    if joined in ("cancel_delegation", "cancel_night_item") or \
+            joined.endswith(("_cancel_delegation",
+                             "_cancel_night_item")):
+        return False
+    return any(_token_is_sensitive(token) for token in tokens)
 
 
 def voice_tool_manifest(enabled_tool_names) -> dict:
@@ -168,6 +525,93 @@ _APPROVE = frozenset({
     # FIX8-CHAT: equally clear spoken forms.
     "please approve", "approve please", "please allow",
     "allow please", "yes do it", "okay yes", "go ahead please",
+    # FIX9-CHAT: equally clear forms STT actually produces.
+    "yeah please", "yep please", "ok go ahead", "okay go ahead",
+    "approve that", "allow that", "yes go ahead",
+    # FIX10-CHAT: 'approve it please' decided nothing while
+    # 'approve please'/'approve it' both did; 'yes thanks' too
+    # ('no thanks' already denied).
+    "approve it please", "allow it please", "yes thanks",
+    # FIX11-CHAT: equally clear forms decided nothing.
+    "yes thank you", "do it please", "ok thanks", "okay thanks",
+    "allow it thanks", "confirm", "confirm it", "proceed",
+    "sure", "sure please",
+    # FIX13-CHAT: equally clear forms decided nothing.
+    "yup", "okay do it", "please do it", "yes go ahead please",
+    "sure go ahead", "yes approve it", "ok approve",
+    "yes please thank you",
+    # FIX33-BACKEND: equally clear forms decided nothing —
+    # doubled/paired affirmatives and the Hindi forms a spoken
+    # turn in Hinglish actually produces.
+    "yes yes", "okay sure", "sure okay", "yeah okay",
+    "affirmative", "haan", "haan please", "theek hai",
+    "bilkul", "kar do", "kar do please",
+    # FIX34-BACKEND: tripled/doubled affirmatives and clear
+    # Hinglish forms decided nothing ("yes yes" already did).
+    "yes yes yes", "ok ok", "okay okay", "sure sure",
+    "haan ji", "zaroor", "confirmed",
+    # FIX35-BACKEND: equally clear forms decided nothing.
+    # Hedged forms ("maybe yes", "yes but wait", "fine")
+    # still decide nothing.
+    "yes please do it", "please yes", "yeah sure",
+    "absolutely", "go for it", "do it now",
+    "confirm please", "please confirm", "haan kar do",
+    "theek hai kar do", "kar dijiye", "ji haan",
+    "sure do it", "ok allow", "okay allow it",
+    # FIX36-BACKEND: equally clear forms decided nothing.
+    # Hedged forms ("maybe yes", "yes but wait", "fine",
+    # "alright") still decide nothing.
+    "please proceed", "proceed please", "yes proceed",
+    "okay proceed", "ok proceed", "approve please thanks",
+    "allow please thanks", "yes approved", "i approve",
+    "permit it", "yes permit", "confirm that",
+    "yes confirmed", "sure thing", "of course", "yep do it",
+    "yeah do it", "ok do that", "okay do that", "do that",
+    "yes do that", "please do that", "haan ji kar do",
+    "theek hai please", "bilkul kar do", "zaroor kar do",
+    "okay sure do it", "absolutely yes", "definitely",
+    "definitely yes", "certainly", "yes certainly",
+    "go ahead and do it",
+    # FIX37-BACKEND: equally clear forms decided nothing.
+    # Hedged forms ("maybe yes", "yes but wait", "fine",
+    # "alright", "not sure", "hold on") still decide nothing.
+    "yes please do it thanks", "ok do it please",
+    "please go ahead", "approved thanks",
+    "yes thank you proceed", "haan kar do please",
+    "okay kar do", "ji bilkul", "sahi hai kar do",
+    "proceed with it", "yes do it now", "confirmed please",
+    "i confirm", "i agree", "agree please", "yes i agree",
+    "accept it", "yes accept", "permit please",
+    "authorize it", "i authorize", "yes authorized",
+    # FIX38-BACKEND: equally clear forms decided nothing.
+    # Hedged forms ("maybe yes", "yes but wait", "sounds
+    # good", "fine") still decide nothing.
+    "yes go for it", "yes sure", "yes absolutely",
+    "of course yes", "yes of course", "sounds good do it",
+    "go ahead please thanks", "yes please proceed thanks",
+    "haan bilkul kar do", "thik hai karo", "karo please",
+    "yes karo", "ok karo", "proceed please thanks",
+    "yes allow it", "grant permission", "permission granted",
+    "approved go ahead", "yes approved proceed",
+    # FIX39-BACKEND: equally clear forms decided nothing.
+    # Hedged forms ("maybe yes", "yes but wait", "fine",
+    # "alright", "sounds good") still decide nothing.
+    "do that please", "yes please do that", "go for it please",
+    "approved please", "i approve it", "yes i approve",
+    "yes confirm", "confirmed go ahead", "bilkul karo",
+    "haan bilkul", "ji karo", "chalo karo", "chalo kar do",
+    "manzoor hai", "yes manzoor",
+    # FIX40-BACKEND: equally clear forms decided nothing.
+    # Hedged forms ("maybe yes", "yes but wait", "fine",
+    # "alright", "sounds good", "accha" alone) still decide
+    # nothing.
+    "yes do it please", "do it now please", "i confirm it",
+    "confirm it please", "ok do it", "haan karo",
+    "theek hai karo", "accha karo", "achha karo",
+    "please karo", "zaroor karo", "pakka karo",
+    "sahi hai karo", "permission hai",
+    "meri permission hai", "ijazat hai", "haan ijazat hai",
+    "manzoori hai", "haan manzoor hai", "thik hai", "pakka",
 })
 _DENY = frozenset({
     "no", "nope", "deny", "denied", "stop", "cancel", "do not",
@@ -175,19 +619,79 @@ _DENY = frozenset({
     "no cancel", "no deny",
     "no don't", "don't do it", "never mind", "no please",
     "please cancel", "cancel please",
+    "reject", "reject it", "reject that", "no way", "deny that",
+    "cancel that",  # FIX10-CHAT: 'cancel it' denied, this did not
+    "no thank you", "deny it please", "cancel it please",
+    "reject it please", "don't approve", "do not approve", "stop it",
+    # FIX13-CHAT: equally clear forms decided nothing.
+    "do not do it", "no don't do it", "please don't", "stop please",
+    "deny please", "reject please", "no stop", "never",
+    # FIX33-BACKEND: equally clear forms decided nothing.
+    "no no", "nah", "negative", "nahi", "nahin", "mat karo",
+    "nahi please",
+    # FIX34-BACKEND: tripled denial and clear Hinglish form.
+    "no no no", "nahi chahiye",
+    # FIX35-BACKEND: equally clear forms decided nothing.
+    "nahi karna", "mat karo please", "band karo",
+    "ruk jao", "bilkul nahi", "nahi karna hai",
+    # FIX36-BACKEND: equally clear forms decided nothing.
+    "absolutely not", "definitely not", "no do not",
+    "please do not", "do not do that", "don't do that",
+    "cancel please thanks", "no cancel it", "stop doing it",
+    "reject please thanks", "deny please thanks",
+    "not allowed", "no not allowed", "never do it",
+    "mat karna", "nahi mat karo", "ruk jao please",
+    "band kar do", "nahi band karo", "no stop it",
+    "please stop", "halt", "abort", "abort it",
+    "cancel everything", "please do not do that",
+    # FIX37-BACKEND: equally clear forms decided nothing.
+    "no please dont", "dont do it please", "nahi karo",
+    "ruko please", "cancel kar do",
+    "rehne do", "no thanks cancel", "yes reject",
+    "disallow", "do not allow", "never allow",
+    "stop please now", "halt please", "abort please",
+    "cancel now", "no never", "kabhi nahi",
+    "nahi bilkul nahi",
+    # FIX38-BACKEND: equally clear forms decided nothing.
+    "no stop please", "please stop it", "stop it please",
+    "band karo please", "please cancel it", "please reject",
+    "please deny", "do not proceed", "dont proceed",
+    "never proceed", "of course not", "nahi chahiye please",
+    # FIX39-BACKEND: equally clear forms decided nothing.
+    "dont do that", "no dont", "cancel please now",
+    "reject please now", "deny please now", "no reject it",
+    "i reject", "i deny", "not approved", "band karo abhi",
+    "reject kar do", "nahi manzoor", "permission nahi",
+    "no permission",
+    # FIX40-BACKEND: equally clear forms decided nothing.
+    # Deferrals ("not now", "wait please", "hold please")
+    # still decide nothing.
+    "no reject", "dont do it", "no proceed", "roko",
+    "nahi manzoori", "ijazat nahi", "permission nahi hai",
+    "manzoor nahi hai", "cancel kar do please",
+    "reject kar do please",
 })
 
 
 def parse_spoken_decision(transcript: str | None) -> bool | None:
     """True = approve, False = deny, None = not a clear decision."""
-    text = re.sub(r"[^a-z' ]+", " ", (transcript or "").lower())
+    # FIX9-CHAT: STT writes a curly apostrophe ("don’t") — it was
+    # stripped to "don t" and decided nothing.
+    text = re.sub(r"[^a-z' ]+", " ",
+                  (transcript or "").lower().replace("’", "'"))
     text = re.sub(r"\s+", " ", text).strip()
-    if not text or len(text.split()) > 4:
+    if not text:
         return None
+    # FIX36-BACKEND: an exact clear phrase ("go ahead and do
+    # it", five words) decided nothing under the word cap; the
+    # cap only guards unknown long utterances, exact forms in
+    # the sets are already vetted whole.
     if text in _APPROVE:
         return True
     if text in _DENY:
         return False
+    if len(text.split()) > 4:
+        return None
     return None
 
 

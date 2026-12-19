@@ -34,9 +34,20 @@ _SPOKEN: list[tuple[str, str]] = [
 ]
 
 # FIX8-CHAT: 'uh-huh' / 'um-hmm' are answers, not fillers.
+# FIX9-CHAT: STT usually writes them unhyphenated ('uh huh',
+# 'mm hmm') — the first half was still eaten as a filler.
+# FIX33-BACKEND: the mm/uh/um lookbehinds protecting the hmm of
+# an answer also protected every repeated filler after the
+# first ("um um um hello" kept two). Only hmm needs the
+# lookbehind; um/uh/erm repeats are fillers again.
 _FILLERS = re.compile(
-    r"(?<![A-Za-z]-)\b(?:um+|uh+|erm+|hmm+)\b"
-    r"(?![-](?:huh|hmm)\b)[,\s]*", re.IGNORECASE)
+    r"(?<![A-Za-z]-)"
+    r"\b(?:um+|uh+|erm+)\b"
+    r"(?![-\s](?:huh|hmm)\b)[,\s]*", re.IGNORECASE)
+_FILLER_HMM = re.compile(
+    r"(?<![A-Za-z]-)(?<!mm )(?<!uh )(?<!um )"
+    r"\bhmm+\b"
+    r"(?![-\s]huh\b)[,\s]*", re.IGNORECASE)
 
 
 def parse_custom_words(raw: str | dict | None) -> dict[str, str]:
@@ -50,7 +61,10 @@ def parse_custom_words(raw: str | dict | None) -> dict[str, str]:
     if isinstance(raw, str):
         try:
             data = json.loads(raw)
-        except json.JSONDecodeError as exc:
+        except (json.JSONDecodeError, RecursionError) as exc:
+            # FIX15-BACKEND: deep-nested JSON raised RecursionError
+            # past the route's ValueError mapping — a 500 for a
+            # plain bad your-words map.
             raise ValueError("your words must be a JSON object") from exc
     if not isinstance(data, dict):
         raise ValueError("your words must be a JSON object")  # noqa: TRY004 — route maps ValueError to 422
@@ -63,6 +77,12 @@ def parse_custom_words(raw: str | dict | None) -> dict[str, str]:
                 or len(heard) > _MAX_WORD_CHARS \
                 or len(written) > _MAX_WORD_CHARS:
             raise ValueError("each of your words needs a short heard and written form")
+        # FIX10-CHAT: 'AI' and 'ai' (or padded spellings) are one
+        # heard form — keeping both let dict order silently pick
+        # the written form. Refuse plainly like other bad maps.
+        if heard.strip().lower() in {k.lower() for k in out}:
+            raise ValueError(
+                "each of your words needs a unique heard form")
         out[heard.strip()] = written.strip()
     return out
 
@@ -74,6 +94,13 @@ def clean_dictation(text: str, *, custom_words: dict | None = None) -> dict:
     if not cleaned:
         return {"text": "", "raw_text": raw, "changed": False}
     cleaned = _FILLERS.sub("", cleaned)
+    # Repeated hmm: each pass removes the first unprotected one
+    # ("hmm hmm hello"); an answer's hmm ("mm hmm") is stable.
+    while True:
+        stripped = _FILLER_HMM.sub("", cleaned)
+        if stripped == cleaned:
+            break
+        cleaned = stripped
     for pattern, replacement in _SPOKEN:
         cleaned = re.sub(pattern, replacement, cleaned, flags=re.IGNORECASE)
     # Your words win over everything, longest heard form first.
@@ -104,7 +131,9 @@ def clean_dictation(text: str, *, custom_words: dict | None = None) -> dict:
     # '“ sangam ”'); the pronoun I is capitalised like writing.
     cleaned = re.sub(r"“\s+", "“", cleaned)
     cleaned = re.sub(r"\s+”", "”", cleaned)
-    cleaned = re.sub(r"\bi(?='|\s|$|[.,!?;:])", "I", cleaned)
+    # FIX11-CHAT: "i.e." mid-sentence became "I.e." — the i of an
+    # abbreviation is not the pronoun.
+    cleaned = re.sub(r"\bi(?='|\s|$|[.,!?;:](?![A-Za-z]))", "I", cleaned)
     # Capitalise sentence starts (never inside your-words output at
     # position 0 if the user chose lowercase — first letter only when
     # the word is not a custom replacement is unknowable; plain rule).
@@ -116,10 +145,16 @@ def clean_dictation(text: str, *, custom_words: dict | None = None) -> dict:
     def _capitalise(match: re.Match) -> str:
         before = cleaned[:match.start()].rstrip()
         word = re.search(r"([A-Za-z]+(?:\.[A-Za-z]+)*)$", before)
-        if word and word.group(1).lower() in abbreviations:
+        if word and (word.group(1).lower() in abbreviations
+                     # FIX9-CHAT: a dotted acronym (U.S.A.) mid-
+                     # sentence is not a sentence end either.
+                     or re.fullmatch(r"(?:[A-Za-z]\.)*[A-Za-z]",
+                                     word.group(1)) and "." in word.group(1)):
             return match.group(0)
         return match.group(1) + match.group(2).upper()
 
-    cleaned = re.sub(r"(^|[.!?]\s+|\n)([a-z])", _capitalise, cleaned)
+    # FIX9-CHAT: a quoted sentence start capitalises too.
+    cleaned = re.sub(r"(^|[.!?]\s+“|[.!?]\s+|\n|^“)([a-z])",
+                     _capitalise, cleaned)
     return {"text": cleaned, "raw_text": raw,
             "changed": cleaned != raw.strip()}

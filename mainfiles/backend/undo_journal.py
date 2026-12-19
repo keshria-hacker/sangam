@@ -36,6 +36,7 @@ Rules that never bend:
 """
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import re
@@ -44,7 +45,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import desc, select, update
+from sqlalchemy import delete, desc, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .undo_journal_models import UndoJournalEntry
@@ -71,6 +72,19 @@ INVERSE_KINDS = frozenset({
     "project_delete",
     # P50-JARVIS: telling preferences + cancelled night task.
     "telling_restore", "night_requeue",
+    # FIX23-E2E: deleting a custom agent was the one delete with
+    # no journal entry — undo then undid something older instead
+    # and the agent stayed gone.
+    "agent_restore",
+    # FIX23-E2E: deleting a chat was likewise unjournaled — the
+    # conversation (the heart of Sangam) was the one thing undo
+    # could not bring back.
+    "chat_restore",
+    # FIX24-E2E: the REST deletes a customer clicks (document,
+    # project, workflow, notebook, saved prompt) were unjournaled
+    # even where the agent-tool delete already was — undo then
+    # undid an older action and the thing stayed gone.
+    "notebook_restore", "prompt_restore", "project_restore",
 })
 
 #: Plain-words retention, surfaced in the API/tool/UI so pruning is
@@ -103,7 +117,80 @@ _SECRET_KEY_RE = re.compile(
     r"connection[_-]?uri|service[_-]?account[_-]?key|"
     r"access[_-]?key[_-]?id|(?<![a-z])(?:iban|ssn)(?![a-z])|"
     r"account[_-]?number|routing[_-]?number|"
-    r"social[_-]?security[_-]?number)", re.IGNORECASE)
+    # FIX31-BACKEND: PKCE/OAuth credential names.
+    r"code[_-]?verifier|client[_-]?assertion|"
+    r"security[_-]?answer|maiden[_-]?name|"
+    # FIX36-BACKEND: gift_card/gst_number/national_id and
+    # mongo/ldap URLs rode through journaling (the tray list
+    # learned them too; named here so the journal stands alone).
+    r"gift[_-]?card|gst[_-]?number|national[_-]?id|"
+    r"(?:mongo|ldap)[_-]?(?:url|uri)|"
+    # FIX37-BACKEND: authenticator/grant/device/user codes,
+    # hint/recovery answers, acct/passport-no/voter-card,
+    # telegram/signal codes, conn_string/db_url and wrapping/
+    # emergency/registration/vendor *_key rode through
+    # journaling (the tray list learned them too; named here
+    # so the journal stands alone).
+    r"authenticator[_-]?code|authorization[_-]?code|"
+    r"grant[_-]?code|device[_-]?code|user[_-]?code|"
+    r"hint[_-]?answer|recovery[_-]?answer|acct[_-]?number|"
+    r"passport[_-]?no|voter[_-]?card|telegram[_-]?code|"
+    r"signal[_-]?code|conn[_-]?string|db[_-]?(?:url|uri)|"
+    r"(?:wrapping|emergency|registration|cloudflare|heroku|"
+    r"render)[_-]?key|key[_-]?material|paper[_-]?key|"
+    # FIX38-BACKEND: passphrase_hint, drivers-licence/dl/vat/
+    # ein/tax-id numbers, cvv_number/mpin, biometric/
+    # fingerprint/face templates, voice_print, retina_scan and
+    # kerberos_keytab rode through journaling (the tray list
+    # learned them too; named here so the journal stands alone).
+    r"passphrase[_-]?hint|drivers?[_-]?licen[cs]e|"
+    r"dl[_-]?number|vat[_-]?number|ein[_-]?number|"
+    r"tax[_-]?id[_-]?number|cvv[_-]?number|mpin|"
+    r"(?:biometric|fingerprint|face)[_-]?template|"
+    r"voice[_-]?print|retina[_-]?scan|kerberos[_-]?keytab|"
+    r"social[_-]?security[_-]?number|"
+    # FIX39-BACKEND: *_no numbers, cvv/cvc codes, biometric
+    # identifiers, medical/insurance/policy/imei/sim numbers
+    # and subscription_key rode through journaling (the tray
+    # list learned them too; named here so the journal stands
+    # alone). account_id/policy_id stay readable.
+    r"aadha+r[_-]?no|pan[_-]?no|ssn[_-]?no|"
+    r"social[_-]?security[_-]?no|bank[_-]?account[_-]?no|"
+    r"account[_-]?no|routing[_-]?no|iban[_-]?no|"
+    r"ration[_-]?card[_-]?no|driving[_-]?licen[cs]e[_-]?no|"
+    r"medical[_-]?record[_-]?no|insurance[_-]?no|"
+    r"policy[_-]?no|imei[_-]?no|sim[_-]?no|"
+    r"cvv[_-]?code|cvc[_-]?code|"
+    r"secret[_-]?question[_-]?answer|cookie[_-]?id|"
+    r"fingerprint[_-]?id|face[_-]?id[_-]?data|"
+    r"iris[_-]?scan|palm[_-]?print|biometric[_-]?data|"
+    r"health[_-]?id|subscription[_-]?key|"
+    # FIX40-BACKEND: *_number identity/financial compounds,
+    # gift/redeem codes, backup/challenge answers, biometric
+    # hash/embedding/data, health/insurance cards, workspace/
+    # project/team/user/customer/seller/buyer/admin/tenant
+    # keys, coin seeds and beneficiary/wallet addresses rode
+    # through journaling (the tray list learned them too;
+    # named here so the journal stands alone).
+    r"ration[_-]?card[_-]?number|"
+    r"driving[_-]?licen[cs]e[_-]?number|"
+    r"medical[_-]?record[_-]?number|insurance[_-]?number|"
+    r"policy[_-]?number|imei[_-]?number|sim[_-]?number|"
+    r"(?:credit|debit)[_-]?card[_-]?number|"
+    r"voter(?:[_-]?id)?[_-]?number|"
+    r"(?:epf|uan|pf|esi|tan|cin|din|transit|aba|cheque|"
+    r"check|loan|mortgage|pension|atm|pin|otp|mpin|cvc|gstin|totp)"
+    r"[_-]?number|(?:beneficiary|sender|receiver)[_-]?account|"
+    r"(?:wallet|bitcoin|ethereum)[_-]?address|"
+    r"(?:gift|redeem|redemption)[_-]?code|"
+    r"(?:backup|challenge)[_-]?answer|"
+    r"fingerprint[_-]?hash|(?:face|voice)[_-]?embedding|"
+    r"(?:iris|palm|gait|dna|genome)[_-]?data|"
+    r"(?:health|insurance)[_-]?card|"
+    r"(?:workspace|project|organization|organisation|team|"
+    r"user|customer|seller|buyer|admin|tenant)[_-]?key|"
+    r"(?:bitcoin|ethereum|solana)[_-]?seed|psk[_-]?value|"
+    r"(?<![a-z])(?:passport|psk)(?![a-z]))", re.IGNORECASE)
 # FIX3-CHAT: a bare "key"/"auth" field is secret only when its value
 # is credential-shaped — setting_restore payloads legitimately carry
 # {"key": "theme"} and must survive journaling.
@@ -135,7 +222,8 @@ class UndoError(Exception):
     """Plain-words undo refusal (the API/tool shows it as-is)."""
 
 
-def scrub_payload(value: Any, _key: str = "") -> Any:
+def scrub_payload(value: Any, _key: str = "", _depth: int = 0,
+                  _memo: dict | None = None) -> Any:
     """Drop secret values from an inverse payload, recursively.
 
     Any mapping key naming a secret loses its value entirely (the
@@ -144,15 +232,55 @@ def scrub_payload(value: Any, _key: str = "") -> Any:
     are themselves credential-shaped (``sk-...``, ``Bearer ...``)
     are redacted wherever they sit outside user-content fields.
     """
+    # FIX35-BACKEND: a cyclic or very deep payload crashed the
+    # journal with RecursionError (the approval preview already
+    # depth-caps). Past the cap the value is withheld whole,
+    # like a secret — a restore sees the marker, never a crash.
+    if _depth > 64:
+        return "[redacted — never journaled]"
+    # FIX37-BACKEND: a shared sub-structure referenced 20x per
+    # level was re-scrubbed exponentially (the approval
+    # preview budget twin; journaling hung for a minute+ on a
+    # small in-memory DAG). Memoise completed containers by
+    # identity+key+depth — a cyclic container only completes
+    # past the depth cap, at a depth no shallower visit reuses.
+    if _memo is None:
+        _memo = {}
+    _memo_key = None
+    if isinstance(value, (dict, list, tuple, set, frozenset)):
+        _memo_key = (id(value), _key, _depth)
+        if _memo_key in _memo:
+            return _memo[_memo_key]
     if isinstance(value, dict):
         out: dict[str, Any] = {}
         for key, item in value.items():
             name = str(key)
             # Segment check (approval-preview precedent) catches
             # pinCode/myPin without touching pinned/shipping.
-            from .agent_runtime.approval import _is_secret_key
+            from .agent_runtime.approval import (
+                _is_secret_key,
+                _scrub_preview_text,
+            )
 
-            if ((_SECRET_KEY_RE.search(name) or _is_secret_key(name))
+            # FIX33-BACKEND: a secret used as a dict KEY was
+            # journaled verbatim (the approval tray and workflow
+            # history learned this in P23/P24; the journal had
+            # not). Scrub the key text like any other string.
+            clean_name = _scrub_preview_text(name)
+            if clean_name != name:
+                name = clean_name
+            # FIX33-BACKEND: a numeric count that merely mentions
+            # tokens (token_count, max_tokens) is bookkeeping,
+            # not a credential (workflows precedent) — redacting
+            # it made undo restore a marker over a plain number.
+            if isinstance(item, (int, float)) \
+                    and not isinstance(item, bool) \
+                    and re.search(
+                        r"(?i)(?:^|[_-])(?:count|counts|limit|limits|"
+                        r"usage|max|min|length|size|ttl|tokens|budget|"
+                        r"total)$", name):
+                out[name] = item
+            elif ((_SECRET_KEY_RE.search(name) or _is_secret_key(name))
                     and name not in _CONTENT_KEYS):
                 out[name] = "[redacted — never journaled]"
             elif _BARE_SECRET_KEY_RE.match(name) and (
@@ -167,10 +295,20 @@ def scrub_payload(value: Any, _key: str = "") -> Any:
                 # non-credential word.
                 out[name] = "[redacted — never journaled]"
             else:
-                out[name] = scrub_payload(item, name)
+                out[name] = scrub_payload(item, name, _depth + 1, _memo)
+        if _memo_key is not None:
+            _memo[_memo_key] = out
         return out
-    if isinstance(value, (list, tuple)):
-        return [scrub_payload(item, _key) for item in value]
+    if isinstance(value, (list, tuple, set, frozenset)):
+        # FIX9-JARVIS: a set fell through to json default=str at
+        # journal time, repr and all secrets included.
+        out_list = [scrub_payload(item, _key, _depth + 1, _memo)
+                    for item in value]
+        if _memo_key is not None:
+            _memo[_memo_key] = out_list
+        return out_list
+    if isinstance(value, (bytes, bytearray)):
+        return f"[{len(value)} bytes]"  # FIX9-JARVIS: repr leaked
     if isinstance(value, str) and _key not in _CONTENT_KEYS:
         if re.match(r"^(sk-[A-Za-z0-9_-]{16,}|Bearer\s+\S{16,}|"
                     r"gh[pousr]_[A-Za-z0-9]{20,})$", value.strip()):
@@ -178,9 +316,13 @@ def scrub_payload(value: Any, _key: str = "") -> Any:
         # FIX3-REL: embedded labelled/quoted credentials inside a
         # longer string (a header blob, a JSON config) were journaled
         # verbatim; the canonical scrub knows those shapes now.
-        from .response_events import redact_secrets  # noqa: PLC0415
+        # FIX9-JARVIS: journal strings used only the canonical
+        # set, so password1=/password-is/Digest/card forms the
+        # approval preview knew were journaled (and handed to the
+        # model by get_workflow) verbatim. One scrubber.
+        from .agent_runtime.approval import _scrub_preview_text
 
-        scrubbed = redact_secrets(value)
+        scrubbed = _scrub_preview_text(value)
         # FIX6-JARVIS: JSON-quoted "Authorization": "Token …" —
         # the canonical header pattern needs the bare colon form,
         # so a workflow definition_json journaled it verbatim.
@@ -230,7 +372,10 @@ def _parse_dt(value: Any) -> datetime | None:
         parsed = datetime.fromisoformat(str(value))
     except ValueError:
         return None
-    return parsed.replace(tzinfo=None) if parsed.tzinfo else parsed
+    # FIX10-CHAT: an offset-aware stamp must convert to naive
+    # UTC, not just drop its offset (a 5:30 shift on restore).
+    return (parsed.astimezone(UTC).replace(tzinfo=None)
+            if parsed.tzinfo else parsed)
 
 
 # Snapshot builders (P49-UNDO). One place decides what is kept, so
@@ -316,10 +461,92 @@ def goal_snapshot(goal: Any) -> dict[str, Any]:
     }
 
 
+def agent_snapshot(agent: Any) -> dict[str, Any]:
+    """FIX23-E2E: config only. The share token is never journaled
+    (restore comes back private, old link dead) and MCP exposure
+    is not restored either — undo must not silently re-expose an
+    agent, same rule as automation restore forcing OFF."""
+    return {
+        "id": agent.id, "name": agent.name or "",
+        "description": agent.description,
+        "system_prompt": agent.system_prompt,
+        "model_id": agent.model_id,
+        "tool_names": agent.tool_names,
+        "max_steps": int(agent.max_steps or 8),
+        "approval_policy": agent.approval_policy or "default",
+        "cost_budget": float(agent.cost_budget or 0.0),
+        "skill_names": agent.skill_names, "tags": agent.tags,
+        "suggested_prompts": agent.suggested_prompts,
+        "config_version": int(agent.config_version or 1),
+        "avatar_initials": agent.avatar_initials,
+        "avatar_color": agent.avatar_color,
+        "background": agent.background,
+        "voice_id": agent.voice_id,
+    }
+
+
+def chat_snapshot(chat: Any) -> dict[str, Any]:
+    """FIX23-E2E: chat + messages, same ids on restore. Share
+    rows/tokens are not journaled (old share links stay dead);
+    generated-media blobs pruned at delete are not recreated —
+    the words come back, a pruned picture may not."""
+    fields = ("title", "model", "instructions", "use_saved_memory",
+              "archive_retention_days", "locked", "group_name",
+              "project_id", "owner_id", "import_source",
+              "import_fingerprint", "summary", "key_topics",
+              "parent_chat_id", "forked_from_message_id",
+              "compacted_through_message_id")
+    snap = {"id": chat.id,
+            "archived_at": _iso(chat.archived_at),
+            "summarized_at": _iso(chat.summarized_at),
+            "created_at": _iso(chat.created_at)}
+    for field in fields:
+        snap[field] = getattr(chat, field, None)
+    msg_fields = ("id", "role", "content", "model", "file_ids",
+                  "response_time", "feedback", "feedback_note",
+                  "media_json", "tool_calls_json", "citations_json",
+                  "artifacts_json", "generation_json", "labels_json")
+    snap["messages"] = [
+        {**{f: getattr(m, f, None) for f in msg_fields},
+         "created_at": _iso(m.created_at)}
+        for m in (chat.messages or [])]
+    return snap
+
+
 def project_fields(project: Any) -> dict[str, Any]:
     return {"id": project.id, "name": project.name,
             "instructions": project.instructions or "",
             "archived": project.archived_at is not None}
+
+
+def notebook_snapshot(notebook: Any) -> dict[str, Any]:
+    """FIX24-E2E: shell only — sources/notes/insights cascade-
+    deleted with the notebook are not journaled (agent precedent)."""
+    return {"id": notebook.id, "name": notebook.name or "",
+            "description": notebook.description or ""}
+
+
+def prompt_snapshot(prompt: Any) -> dict[str, Any]:
+    return {"id": prompt.id, "title": prompt.title or "",
+            "body": prompt.body or "",
+            "category": prompt.category or "general",
+            "tags": prompt.tags,
+            "use_count": int(prompt.use_count or 0)}
+
+
+def project_snapshot(project: Any) -> dict[str, Any]:
+    """FIX24-E2E: the project row only — chats/tasks were detached
+    (kept, unscoped) at delete and stay that way on restore; file/
+    document links cascade-deleted are not recreated."""
+    return {"id": project.id, "name": project.name or "",
+            "instructions": project.instructions,
+            "archive_retention_days": project.archive_retention_days,
+            "default_model": project.default_model,
+            "allow_model_tools": bool(project.allow_model_tools),
+            "memory": project.memory,
+            "use_conversation_memory":
+                bool(project.use_conversation_memory),
+            "archived_at": _iso(project.archived_at)}
 
 
 async def journal_add(db: AsyncSession, user_id: str, *, action: str,
@@ -360,24 +587,25 @@ async def journal_add(db: AsyncSession, user_id: str, *, action: str,
     db.add(entry)
     await db.flush()
     # Retention, in the same transaction: keep the newest entries.
-    stale = (await db.execute(
-        select(UndoJournalEntry.id)
-        .where(UndoJournalEntry.user_id == user_id)
-        .order_by(desc(UndoJournalEntry.created_at),
-                  desc(UndoJournalEntry.id))
-        .offset(MAX_ENTRIES_PER_USER))).scalars().all()
-    for stale_id in stale:
-        if stale_id == entry.id:
-            # FIX4-JARVIS: same-timestamp ties order by random id, so
-            # the entry just added could prune itself and the caller
-            # would offer an Undo id that no longer exists.
-            continue
-        row = await db.get(UndoJournalEntry, stale_id)
-        # P49-UNDO: never prune an entry whose undo is in flight —
-        # deleting it mid-restore would orphan the exactly-once
-        # claim. The cap may be exceeded by in-flight entries only.
-        if row is not None and row.status != "undoing":
-            await db.delete(row)
+    # FIX9-SPEED: one bulk DELETE over a subquery (was a db.get —
+    # full payload_json — plus a delete per stale row, so a journal
+    # far past the cap cost hundreds of queries on every add).
+    # FIX4-JARVIS: the entry just added is excluded (same-timestamp
+    # ties order by random id, so it could otherwise prune itself
+    # and the caller would offer an Undo id that no longer exists).
+    # P49-UNDO: never prune an entry whose undo is in flight —
+    # deleting it mid-restore would orphan the exactly-once claim.
+    # The cap may be exceeded by in-flight entries only.
+    stale = (select(UndoJournalEntry.id)
+             .where(UndoJournalEntry.user_id == user_id)
+             .order_by(desc(UndoJournalEntry.created_at),
+                       desc(UndoJournalEntry.id))
+             .offset(MAX_ENTRIES_PER_USER))
+    await db.execute(
+        delete(UndoJournalEntry).where(
+            UndoJournalEntry.id.in_(stale),
+            UndoJournalEntry.id != entry.id,
+            UndoJournalEntry.status != "undoing"))
     return entry
 
 
@@ -402,15 +630,19 @@ async def journal_record(user_id: str, **kwargs: Any) -> str | None:
 
 def entry_out(entry: UndoJournalEntry) -> dict[str, Any]:
     """Public shape: no payload (snapshots are not list output)."""
+    # FIX9-JARVIS: legacy label/error rows predate scrubbing; an
+    # undo failure reason can carry the provider error verbatim.
+    from .agent_runtime.approval import _scrub_preview_text
+
     return {
         "id": entry.id,
         "action": entry.action,
         "surface": entry.surface,
-        "label": entry.label,
+        "label": _scrub_preview_text(entry.label or ""),
         "inverse_kind": entry.inverse_kind,
         "status": entry.status,
         "actor": entry.actor,
-        "error": entry.error or "",
+        "error": _scrub_preview_text(entry.error or ""),
         "created_at": entry.created_at.isoformat()
         if entry.created_at else None,
         "undone_at": entry.undone_at.isoformat()
@@ -451,13 +683,18 @@ async def list_entries(db: AsyncSession, user_id: str, *,
         limit = max(1, min(int(limit or 50), 200))
     except (TypeError, ValueError, OverflowError):
         limit = 50
-    stmt = select(UndoJournalEntry).where(
-        UndoJournalEntry.user_id == user_id)
+    # FIX29-B: entry_out shows no payload, but full entities hauled
+    # every payload_json snapshot (a deleted chat's messages ride
+    # there) for a 50-row list. Light columns only; output identical.
+    entry = UndoJournalEntry
+    stmt = select(entry.id, entry.action, entry.surface, entry.label,
+                  entry.inverse_kind, entry.status, entry.actor,
+                  entry.error, entry.created_at, entry.undone_at).where(
+        entry.user_id == user_id)
     if pending_only:
-        stmt = stmt.where(UndoJournalEntry.status == "pending")
+        stmt = stmt.where(entry.status == "pending")
     rows = (await db.execute(stmt.order_by(
-        desc(UndoJournalEntry.created_at),
-        desc(UndoJournalEntry.id)).limit(limit))).scalars().all()
+        desc(entry.created_at), desc(entry.id)).limit(limit))).all()
     return [entry_out(row) for row in rows]
 
 
@@ -1170,8 +1407,25 @@ async def _restore_task(db: AsyncSession, user_id: str,
         created_at=_now(), updated_at=_now())
     db.add(task)
     await db.flush()
+    # FIX16: relink subtasks the delete detached (still unlinked,
+    # still yours) — the goal-restore relink precedent.
+    relink_ids = list(dict.fromkeys(
+        str(t) for t in payload.get("relink_subtask_ids") or []))
+    relinked = 0
+    for start in range(0, len(relink_ids), 500):
+        result = await db.execute(
+            update(Task)
+            .where(Task.id.in_(relink_ids[start:start + 500]),
+                   Task.user_id == user_id,
+                   Task.parent_id.is_(None))
+            .values(parent_id=task_id)
+            .execution_options(synchronize_session=False))
+        relinked += result.rowcount or 0
+    await db.flush()
     note = (f" Its link to the deleted {', '.join(dropped)} "
             "could not be restored." if dropped else "")
+    if relinked:
+        note += f" {relinked} subtask(s) linked back to it."
     return f"Task '{task.title}' is back as it was.{note}"
 
 
@@ -1232,16 +1486,41 @@ async def _restore_goal(db: AsyncSession, user_id: str,
     await db.flush()
     # Deleting a goal unlinks its tasks; undo relinks exactly the
     # ones that delete unlinked and that are still unlinked yours.
+    # FIX14-SPEED: one conditional UPDATE per 500-id chunk instead of
+    # a db.get per task (200 tasks was 402 queries). The WHERE clause
+    # is the old per-row check verbatim (yours + still unlinked), so
+    # another owner's / already-linked / missing ids simply do not
+    # match, and deduped ids count once as they did before.
+    relink_ids = list(dict.fromkeys(
+        str(t) for t in payload.get("relink_task_ids") or []))
     relinked = 0
-    for task_id in payload.get("relink_task_ids") or []:
-        task = await db.get(Task, str(task_id))
-        if task is not None and task.user_id == user_id \
-                and task.goal_id is None:
-            task.goal_id = goal_id
-            relinked += 1
+    for start in range(0, len(relink_ids), 500):
+        result = await db.execute(
+            update(Task)
+            .where(Task.id.in_(relink_ids[start:start + 500]),
+                   Task.user_id == user_id,
+                   Task.goal_id.is_(None))
+            .values(goal_id=goal_id)
+            .execution_options(synchronize_session=False))
+        relinked += result.rowcount or 0
+    # FIX16: same for subgoals the delete detached.
+    subgoal_ids = list(dict.fromkeys(
+        str(s) for s in payload.get("relink_subgoal_ids") or []))
+    subgoals_relinked = 0
+    for start in range(0, len(subgoal_ids), 500):
+        result = await db.execute(
+            update(Goal)
+            .where(Goal.id.in_(subgoal_ids[start:start + 500]),
+                   Goal.user_id == user_id,
+                   Goal.parent_id.is_(None))
+            .values(parent_id=goal_id)
+            .execution_options(synchronize_session=False))
+        subgoals_relinked += result.rowcount or 0
     await db.flush()
     note = (f" {relinked} task(s) linked back to it."
             if relinked else "")
+    if subgoals_relinked:
+        note += f" {subgoals_relinked} subgoal(s) linked back to it."
     return f"Goal '{goal.title}' is back as it was.{note}"
 
 
@@ -1299,8 +1578,17 @@ def file_snapshot_payload(target: Path, root: Path, *,
     }
 
 
-async def _restore_file(db: AsyncSession, user_id: str,
-                        payload: dict[str, Any]) -> str:
+def _restore_file_sync(payload: dict[str, Any]) -> str:
+    """Sync body of _restore_file (FIX11-PERF: runs in a thread).
+
+    The conflict guard hashes the current file by streaming it in
+    chunks — before, the whole file was read into memory on the
+    event loop however large it had grown since the journaled
+    write, then re-encoded to hash. A non-UTF-8 current file still
+    refuses exactly as before (the decode is validated while
+    streaming, the text itself is never kept)."""
+    import codecs
+
     target = Path(str(payload.get("path") or ""))
     root = Path(str(payload.get("root") or ""))
     # FIX4-JARVIS: the snapshot-time secret exclusion is re-checked
@@ -1325,14 +1613,36 @@ async def _restore_file(db: AsyncSession, user_id: str,
     # write, restoring would silently destroy newer work.
     after_sha = str(payload.get("after_sha256") or "")
     if target.is_file():
+        digest = hashlib.sha256()
+        decoder = codecs.getincrementaldecoder("utf-8")()
+        # Hash the newline-normalised text, exactly what the old
+        # read_text + encode hashed (a CRLF-converted file still
+        # matches its journaled write), without keeping the text.
+        pending_cr = False
+
+        def _feed(text: str) -> None:
+            nonlocal pending_cr
+            if pending_cr:
+                text = "\r" + text
+                pending_cr = False
+            if text.endswith("\r"):
+                pending_cr = True
+                text = text[:-1]
+            digest.update(text.replace("\r\n", "\n")
+                          .replace("\r", "\n").encode("utf-8"))
+
         try:
-            current = target.read_text(encoding="utf-8")
+            with target.open("rb") as fh:
+                while chunk := fh.read(1024 * 1024):
+                    _feed(decoder.decode(chunk))
+            _feed(decoder.decode(b"", final=True))
+            if pending_cr:
+                digest.update(b"\n")
         except (OSError, UnicodeDecodeError) as exc:
             raise UndoError(
                 f"I could not read {target.name} to undo safely: "
                 f"{exc}") from exc
-        if after_sha and hashlib.sha256(
-                current.encode("utf-8")).hexdigest() != after_sha:
+        if after_sha and digest.hexdigest() != after_sha:
             raise UndoError(
                 f"{target.name} has changed since that write, so "
                 "undo would overwrite newer work. Nothing was "
@@ -1359,6 +1669,10 @@ async def _restore_file(db: AsyncSession, user_id: str,
                         f"{exc}") from exc
     return f"{target.name} is back to its previous text."
 
+
+async def _restore_file(db: AsyncSession, user_id: str,
+                        payload: dict[str, Any]) -> str:
+    return await asyncio.to_thread(_restore_file_sync, payload)
 
 
 async def _restore_telling(db: AsyncSession, user_id: str,
@@ -1455,6 +1769,211 @@ async def _requeue_night(db: AsyncSession, user_id: str,
     return f"{item.title!r} is queued for the night again."
 
 
+async def _restore_agent(db: AsyncSession, user_id: str,
+                         payload: dict[str, Any]) -> str:
+    """FIX23-E2E: undoing an agent delete. Same id, config back,
+    private and MCP-off whatever it was before (see snapshot)."""
+    from .models import CustomAgent
+
+    snap = payload.get("agent") or {}
+    agent_id = str(snap.get("id") or "")
+    if not agent_id:
+        raise UndoError("That journal entry has no agent to restore.")
+    existing = await db.get(CustomAgent, agent_id)
+    if existing is not None:
+        raise UndoError(
+            "An agent with that identity exists again, so undo "
+            "will not overwrite it. Nothing was changed.")
+    agent = CustomAgent(
+        id=agent_id, user_id=user_id,
+        name=str(snap.get("name") or "Untitled agent")[:100],
+        description=snap.get("description"),
+        system_prompt=snap.get("system_prompt"),
+        model_id=snap.get("model_id"),
+        tool_names=snap.get("tool_names"),
+        max_steps=max(1, min(25, int(snap.get("max_steps") or 8))),
+        approval_policy=str(snap.get("approval_policy")
+                            or "default")[:20],
+        cost_budget=float(snap.get("cost_budget") or 0.0),
+        mcp_enabled=False,
+        skill_names=snap.get("skill_names"),
+        tags=snap.get("tags"),
+        suggested_prompts=snap.get("suggested_prompts"),
+        config_version=int(snap.get("config_version") or 1),
+        avatar_initials=snap.get("avatar_initials"),
+        avatar_color=snap.get("avatar_color"),
+        background=snap.get("background"),
+        voice_id=snap.get("voice_id"),
+        share_visibility="private", share_token=None)
+    db.add(agent)
+    await db.flush()
+    return (f"Agent '{agent.name}' is back, private with MCP off. "
+            "Review it, then share or expose it again if wanted.")
+
+
+async def _restore_chat(db: AsyncSession, user_id: str,
+                        payload: dict[str, Any]) -> str:
+    """FIX23-E2E: undoing a chat delete (see chat_snapshot)."""
+    from .models import Chat, Message, Project
+
+    snap = payload.get("chat") or {}
+    chat_id = str(snap.get("id") or "")
+    if not chat_id:
+        raise UndoError("That journal entry has no chat to restore.")
+    if await db.get(Chat, chat_id) is not None:
+        raise UndoError(
+            "A chat with that identity exists again, so undo "
+            "will not overwrite it. Nothing was changed.")
+    project_id = snap.get("project_id")
+    owner_id = snap.get("owner_id")
+    if project_id and await db.get(Project, project_id) is None:
+        # The project went away meanwhile: the chat comes back
+        # as the deleter's own, not dangling.
+        project_id, owner_id = None, owner_id or user_id
+    parent_id = snap.get("parent_chat_id")
+    if parent_id and await db.get(Chat, parent_id) is None:
+        parent_id = None
+    chat = Chat(
+        id=chat_id, title=str(snap.get("title") or "New chat")[:255],
+        model=str(snap.get("model") or "")[:64],
+        instructions=snap.get("instructions"),
+        use_saved_memory=bool(snap.get("use_saved_memory", True)),
+        archive_retention_days=snap.get("archive_retention_days"),
+        archived_at=_parse_dt(snap.get("archived_at")),
+        locked=bool(snap.get("locked")),
+        group_name=snap.get("group_name"),
+        project_id=project_id, owner_id=owner_id,
+        import_source=snap.get("import_source"),
+        import_fingerprint=snap.get("import_fingerprint"),
+        summary=snap.get("summary"),
+        key_topics=snap.get("key_topics"),
+        summarized_at=_parse_dt(snap.get("summarized_at")),
+        parent_chat_id=parent_id,
+        forked_from_message_id=snap.get("forked_from_message_id"),
+        compacted_through_message_id=snap.get(
+            "compacted_through_message_id"),
+        created_at=_parse_dt(snap.get("created_at")) or _now(),
+        updated_at=_now())
+    db.add(chat)
+    await db.flush()
+    # FIX27-B: a db.get per message plus a per-row ORM insert made
+    # restoring a 2,000-message chat 3,992 queries. One id-only IN
+    # lookup per 500 and a bulk insert per 500 (the chat-import
+    # precedent); existing/duplicate ids are still skipped, and a
+    # missing timestamp keeps snapshot order via a microsecond
+    # offset from one base instant.
+    messages = [msg for msg in snap.get("messages") or []
+                if isinstance(msg, dict) and msg.get("id")]
+    wanted = list(dict.fromkeys(str(msg["id"]) for msg in messages))
+    existing: set[str] = set()
+    for start in range(0, len(wanted), 500):
+        existing.update(await db.scalars(select(Message.id).where(
+            Message.id.in_(wanted[start:start + 500]))))
+    base_now = _now()
+    rows: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for index, msg in enumerate(messages):
+        message_id = str(msg["id"])
+        if message_id in existing or message_id in seen:
+            continue
+        seen.add(message_id)
+        rows.append({
+            "id": message_id, "chat_id": chat_id,
+            "role": str(msg.get("role") or "user")[:16],
+            "content": str(msg.get("content") or ""),
+            "model": msg.get("model"), "file_ids": msg.get("file_ids"),
+            "response_time": msg.get("response_time"),
+            "feedback": msg.get("feedback"),
+            "feedback_note": msg.get("feedback_note"),
+            "media_json": msg.get("media_json"),
+            "tool_calls_json": msg.get("tool_calls_json"),
+            "citations_json": msg.get("citations_json"),
+            "artifacts_json": msg.get("artifacts_json"),
+            "generation_json": msg.get("generation_json"),
+            "labels_json": msg.get("labels_json"),
+            "created_at": _parse_dt(msg.get("created_at"))
+            or base_now + timedelta(microseconds=index)})
+    for start in range(0, len(rows), 500):
+        await db.execute(
+            Message.__table__.insert(), rows[start:start + 500])
+    await db.flush()
+    return f"Chat '{chat.title}' is back with its messages."
+
+
+async def _restore_notebook(db: AsyncSession, user_id: str,
+                            payload: dict[str, Any]) -> str:
+    from .models import Notebook
+
+    snap = payload.get("notebook") or {}
+    nb_id = str(snap.get("id") or "")
+    if not nb_id:
+        raise UndoError("That journal entry has no notebook to restore.")
+    if await db.get(Notebook, nb_id) is not None:
+        raise UndoError(
+            "A notebook with that identity exists again, so undo "
+            "will not overwrite it. Nothing was changed.")
+    row = Notebook(id=nb_id, user_id=user_id,
+                   name=str(snap.get("name") or "Untitled notebook")[:200],
+                   description=str(snap.get("description") or ""))
+    db.add(row)
+    await db.flush()
+    return (f"Notebook '{row.name}' is back. Its sources and notes "
+            "were deleted with it and are not restored.")
+
+
+async def _restore_prompt(db: AsyncSession, user_id: str,
+                          payload: dict[str, Any]) -> str:
+    from .models import SavedPrompt
+
+    snap = payload.get("prompt") or {}
+    prompt_id = str(snap.get("id") or "")
+    if not prompt_id:
+        raise UndoError("That journal entry has no saved prompt.")
+    if await db.get(SavedPrompt, prompt_id) is not None:
+        raise UndoError(
+            "A saved prompt with that identity exists again, so "
+            "undo will not overwrite it. Nothing was changed.")
+    row = SavedPrompt(
+        id=prompt_id, user_id=user_id,
+        title=str(snap.get("title") or "Untitled prompt")[:200],
+        body=str(snap.get("body") or ""),
+        category=str(snap.get("category") or "general")[:64],
+        tags=snap.get("tags"),
+        use_count=int(snap.get("use_count") or 0))
+    db.add(row)
+    await db.flush()
+    return f"Saved prompt '{row.title}' is back."
+
+
+async def _restore_project(db: AsyncSession, user_id: str,
+                           payload: dict[str, Any]) -> str:
+    from .models import Project
+
+    snap = payload.get("project") or {}
+    project_id = str(snap.get("id") or "")
+    if not project_id:
+        raise UndoError("That journal entry has no project to restore.")
+    if await db.get(Project, project_id) is not None:
+        raise UndoError(
+            "A project with that identity exists again, so undo "
+            "will not overwrite it. Nothing was changed.")
+    row = Project(
+        id=project_id, user_id=user_id,
+        name=str(snap.get("name") or "Untitled project")[:80],
+        instructions=snap.get("instructions"),
+        archive_retention_days=snap.get("archive_retention_days"),
+        default_model=snap.get("default_model"),
+        allow_model_tools=bool(snap.get("allow_model_tools", True)),
+        memory=snap.get("memory"),
+        use_conversation_memory=bool(
+            snap.get("use_conversation_memory")),
+        archived_at=_parse_dt(snap.get("archived_at")))
+    db.add(row)
+    await db.flush()
+    return (f"Project '{row.name}' is back. Its chats and tasks "
+            "were kept unscoped at delete and are not re-linked.")
+
+
 _RESTORERS = {
     "setting_restore": _restore_setting,
     "note_delete": _delete_note,
@@ -1477,6 +1996,11 @@ _RESTORERS = {
     "project_delete": _delete_project,
     "telling_restore": _restore_telling,  # P50-JARVIS
     "night_requeue": _requeue_night,  # P50-JARVIS
+    "agent_restore": _restore_agent,  # FIX23-E2E
+    "chat_restore": _restore_chat,  # FIX23-E2E
+    "notebook_restore": _restore_notebook,  # FIX24-E2E
+    "prompt_restore": _restore_prompt,  # FIX24-E2E
+    "project_restore": _restore_project,  # FIX24-E2E
 }
 
 
@@ -1529,7 +2053,14 @@ async def undo_entry(db: AsyncSession, user_id: str,
                         "so nothing changed.")
     await db.commit()
     try:
-        payload = json.loads(payload_json or "{}")
+        try:
+            payload = json.loads(payload_json or "{}")
+        except (ValueError, RecursionError):
+            # FIX20-BACKEND: a damaged journal row surfaced the
+            # raw JSON parser message to the person.
+            raise UndoError(
+                "That undo entry is damaged, so Sangam cannot "
+                "undo it. Nothing changed.") from None
         if not isinstance(payload, dict):
             payload = {}
         restorer = _RESTORERS.get(inverse_kind)
@@ -1551,7 +2082,9 @@ async def undo_entry(db: AsyncSession, user_id: str,
         if fresh is not None and fresh.status == "undoing":
             fresh.status = "pending"
             fresh.updated_at = _now()
-            fresh.error = str(exc)
+            from .agent_runtime.approval import _scrub_preview_text
+
+            fresh.error = _scrub_preview_text(str(exc))[:500]
             await db.commit()
         raise
     except Exception as exc:  # noqa: BLE001 — plain words, retryable
@@ -1560,10 +2093,18 @@ async def undo_entry(db: AsyncSession, user_id: str,
         if fresh is not None and fresh.status == "undoing":
             fresh.status = "pending"
             fresh.updated_at = _now()
-            fresh.error = f"Undo failed: {exc}"
+            from .agent_runtime.approval import _scrub_preview_text
+
+            # FIX20-BACKEND: raw exception text (paths, SQL,
+            # provider detail) reached the person and the stored
+            # error. Keep the scrubbed detail out of both; the
+            # entry stays pending for a retry either way.
+            fresh.error = _scrub_preview_text(
+                "Undo failed inside Sangam.")[:500]
             await db.commit()
-        raise UndoError(f"Undo failed: {exc}. Nothing was marked "
-                        "undone; you can try again.") from exc
+        raise UndoError(
+            "Undo failed inside Sangam. Nothing was marked "
+            "undone; you can try again.") from exc
     result = {"ok": True, "id": entry_id, "label": label,
               "action": action, "message": message}
     if inverse_kind == "setting_restore":

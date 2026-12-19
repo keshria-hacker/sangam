@@ -79,7 +79,7 @@ const outputStyleOptions = OUTPUT_STYLE_OPTIONS.map(({ v, l }) => `<option value
 
 function focusFirstControl(panel) {
   const control = Array.from(panel.querySelectorAll('input:enabled, select:enabled, button:enabled, summary'))
-    .find((element) => element.getClientRects().length > 0);
+    .find((element) => !element.classList.contains('popover-back') && element.getClientRects().length > 0);
   control?.focus();
 }
 
@@ -400,7 +400,12 @@ function wireTunePresets(popover, { read, applyValues }) {
   const status = panel.querySelector('[role="status"]');
   const apply = panel.querySelector('[data-preset-apply]');
   const remove = panel.querySelector('[data-preset-remove]');
-  const updateActions = () => { apply.disabled = remove.disabled = !picker.value; };
+  const updateActions = () => {
+    apply.disabled = remove.disabled = !picker.value;
+    // FIX39-C: disabled Apply/Remove said nothing about why.
+    const why = picker.value ? '' : 'Choose a saved preset first';
+    apply.title = why; remove.title = why;
+  };
   const refresh = (selected = picker.value) => {
     picker.replaceChildren(new Option('Choose a preset', ''));
     for (const key of Object.keys(localStorage).filter((entry) => entry.startsWith(prefix)).sort()) {
@@ -736,6 +741,19 @@ function renderToolsButton() {
   }
 }
 
+// FIX21-CHAT: Mode/Tools/Tune open as a drill-in sheet over the
+// More menu (desktop), so each carries a Back row to the menu list;
+// Escape already did this for keyboards. Hidden on phones, where
+// the sub-popovers still expand in flow (owner: mobile okay).
+const popoverBackRow = (btnId, label) => `
+        <button type="button" class="popover-back" data-popover-back="${btnId}"
+          aria-label="Back to More options">
+          <i class="fa-solid fa-arrow-left" aria-hidden="true"></i><span>${label}</span>
+        </button>`;
+
+const syncFade = (pop) => pop?.classList.toggle('menu-more-below',
+  pop.scrollHeight - pop.scrollTop - pop.clientHeight > 4);
+
 function closeAllPopovers() {
   document.querySelectorAll('#modePopover, #toolsPopover, #tunePopover').forEach((p) => p.classList.add('hidden'));
   document.getElementById('modeBtn')?.setAttribute('aria-expanded', 'false');
@@ -799,7 +817,7 @@ export function initPopovers() {
     const wasHidden = modePop.classList.contains('hidden');
     closeAllPopovers();
     if (wasHidden) {
-      modePop.innerHTML = MODES.map((m) => {
+      modePop.innerHTML = popoverBackRow('modeBtn', 'Mode') + MODES.map((m) => {
         const unavailable = modeUnavailableReason(m.id);
         return `
         <button type="button" class="popover-option${m.id === currentMode ? ' selected' : ''}" data-mode="${m.id}" aria-pressed="${m.id === currentMode}" aria-disabled="${Boolean(unavailable)}">
@@ -817,6 +835,7 @@ export function initPopovers() {
         setAgentPlanFirst(event.target.checked);
       });
       modePop.classList.remove('hidden');
+      syncFade(modePop);
       modeBtn.setAttribute('aria-expanded', 'true');
       if (e.detail === 0) {
         const selected = modePop.querySelector('.selected[aria-disabled="false"]');
@@ -839,6 +858,9 @@ export function initPopovers() {
   // P6-B: arrows move between mode options, like the model dropdown
   // and the chat-item menu. Focus only — Enter/Space still activates
   // (the options are aria-pressed toggle buttons, Tab also works).
+  for (const pop of [modePop, document.getElementById('tunePopover')]) {
+    pop?.addEventListener('scroll', () => syncFade(pop), { passive: true });
+  }
   modePop?.addEventListener('keydown', (e) => {
     if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
     const options = [...modePop.querySelectorAll('.popover-option')];
@@ -863,7 +885,7 @@ export function initPopovers() {
       const description = allowed ? 'One-shot: searches the web for the next Chat reply only, then turns off.'
         : getSetting('webSearchEnabled') === false ? 'Enable web search in Research settings.'
           : 'This mode uses its own tools.';
-      toolsPop.innerHTML = `
+      toolsPop.innerHTML = popoverBackRow('toolsBtn', 'Tools') + `
         <label class="popover-check">
           <input type="checkbox" data-tool="web_search" aria-label="Web search" aria-describedby="webSearchHint"${isToolEnabled('web_search') ? ' checked' : ''}${allowed ? '' : ' disabled'}>
           <i class="fa-solid fa-globe" aria-hidden="true"></i>
@@ -954,7 +976,7 @@ export function initPopovers() {
       const outsideChatHint = getMode() === 'council'
         ? 'Council is a one-off multi-model discussion, not a team. It uses fixed settings: classic panel (Skeptic, Builder, Pragmatist), temperature 0.7 for all lenses, Round 1 up to 400 words, final up to 100 words, 2/3 consensus bar, no chairman.'
         : `Agent mode uses provider-default temperature and reply limit. Fixed: up to ${agentSteps} tool steps; tools web search, read/list files, run code, code map.`;
-      tunePop.innerHTML = `
+      tunePop.innerHTML = popoverBackRow('tuneBtn', 'Tune') + `
         ${runsOutsideChat ? `<p class="settings-hint">${outsideChatHint}</p>` : ''}
         <div class="tune-row"><label for="tuneEffort">Thinking depth (reasoning effort)</label>
           <select id="tuneEffort"></select></div>
@@ -979,6 +1001,7 @@ export function initPopovers() {
         ${!runsOutsideChat ? `<p class="settings-hint" data-tune-divergence role="status" hidden></p>` + tuneResetButton + tunePresetsMarkup(true) : ''}`;
       attachTuneHelp(tunePop);
       tunePop.classList.remove('hidden');
+      syncFade(tunePop);
       tuneBtn.setAttribute('aria-expanded', 'true');
       const tokenSelect = tunePop.querySelector('#tuneTokens');
       syncPinnedSampling = wireSampling(tunePop, {
@@ -1061,10 +1084,32 @@ export function initPopovers() {
   });
 
   document.addEventListener('click', (e) => {
+    const back = e.target.closest?.('[data-popover-back]');
+    if (!back) return;
+    closeAllPopovers();
+    document.getElementById(back.dataset.popoverBack)?.focus();
+  });
+  document.addEventListener('click', (e) => {
     if (!e.target.closest('.composer-popover') && !e.target.closest('#modeBtn,#toolsBtn,#tuneBtn')) {
       closeAllPopovers();
     }
   });
+  // FIX29-A: Mode/Tools/Tune are drill-in rows inside More, but
+  // ArrowRight (the submenu key) was dead — only Enter opened them,
+  for (const [btn, pop] of [[modeBtn, modePop], [toolsBtn, toolsPop], [tuneBtn, tunePop]]) {
+    btn?.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowRight') return;
+      e.preventDefault();
+      if (pop.classList.contains('hidden')) btn.click();
+      else focusFirstControl(pop);
+    });
+    pop?.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowLeft' || e.target.tagName !== 'BUTTON') return;
+      e.preventDefault();
+      closeAllPopovers();
+      btn.focus();
+    });
+  }
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
     const restoreTuneFocus = tunePop?.contains(document.activeElement);

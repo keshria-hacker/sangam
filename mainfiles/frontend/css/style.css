@@ -1,4 +1,4 @@
-/* ==================================================================   sangam — Universal AI Chat Platform
+/* ==================================================================   Sangam — all-in-one AI workspace
    Paper / Ink design system
    -------------------------------------------------------------------------
    PAPER (light, default): warm chalk-paper · ink-brown text · soft borders
@@ -98,6 +98,10 @@ html{transition:background var(--dur-med) var(--ease);}
   --text-prose-h4:clamp(1.1rem, 1.05rem + 0.5vw, 1.25rem);
   --text-prose-h5:clamp(1rem, 0.98rem + 0.25vw, 1.1rem);
   --text-prose-h6:clamp(0.95rem, 0.93rem + 0.1vw, 1rem);
+  /* Chat message headings (FIX12 measured 26/22/18/16/15/14px; calmer
+     than document prose, tokenised in the FIX13 seam). */
+  --text-chat-h1:1.625rem; --text-chat-h2:1.375rem; --text-chat-h3:1.125rem;
+  --text-chat-h4:1rem; --text-chat-h5:.9375rem; --text-chat-h6:.875rem;
   /* Spacing scale (SG-0031, D-P0X-2) — 2px grid: --space-N = N×2px.
      --space-px is the hairline exception for border-adjacent 1px values.
      Odd literals round half-up to the nearest even step (±1px). */
@@ -140,6 +144,7 @@ html{transition:background var(--dur-med) var(--ease);}
 
 /* ---------- PAPER — light theme ---------- */
 [data-theme="light"]{
+  color-scheme:light;
   /* Warm amber is reserved for actions and selected states. */
   --accent:#8A4B12; /* marigold-deep, from the artwork */
   --logo-filter:brightness(0);
@@ -155,6 +160,7 @@ html{transition:background var(--dur-med) var(--ease);}
   --bg-hover:#EFE7D6;
   --bg-active:#E9DFCB;
   --border:#DFD3BC; /* soft pencil line */
+  --border-control:#7D6E52; /* field boundary, >=3:1 on every paper ground (FIX11-UI) */
   --border-strong:#C4B28F;
   --border-soft:#EAE0CC;
   --text-primary:#262019;     /* ink brown */
@@ -179,37 +185,40 @@ html{transition:background var(--dur-med) var(--ease);}
   --code-block-btn-hover-bg:rgba(0,0,0,.06);
 
   /* Semantic color — WCAG AA compliant */
-  --success:#1C752A; /* AA on chalk paper (was 4.47:1) */
+  --success:#176324; /* AA on chalk paper (was 4.47:1) */
   --success-soft:rgba(28,117,42,.13);
-  --warning:#965F19;
+  --warning:#7F4F12;
   --warning-soft:rgba(150,95,25,.14);
-  --danger:#B23333;
-  --danger-rgb:178,51,51;
+  --danger:#A02C2C;
+  --danger-rgb:160,44,44;
   --danger-soft:rgba(178,51,51,.11);
   --danger-strong:#A63636;
   --on-danger:#FFF9F8;
-  --info:#2D6AAB; /* AA on chalk paper (was 4.45:1) */
+  --info:#235A90; /* AA on chalk paper (was 4.45:1) */
   --info-soft:rgba(45,106,171,.13);
-  --reasoning:#7752CE;
+  --reasoning:#6240B0;
   --reasoning-soft:rgba(119,82,206,.12);
 
   /* Syntax highlighting (github-light palette) */
   --hljs-color:#24292e;
-  --hljs-keyword:#d73a49;
+  --hljs-keyword:#B4233A;
   --hljs-string:#032f62;
   --hljs-number:#005cc5;
-  --hljs-comment:#6a737d;
+  --hljs-comment:#57606A;
   --hljs-title:#6f42c1;
   --hljs-type:#005cc5;
   --hljs-attr:#005cc5;
-  --hljs-variable:#e36209;
+  --hljs-variable:#9A4A08;
   --hljs-built_in:#005cc5;
-  --hljs-meta:#6a737d;
-  --hljs-doctag:#d73a49;
+  --hljs-meta:#57606A;
+  --hljs-doctag:#B4233A;
 }
 
 /* ---------- INK — dark theme ---------- */
-[data-theme="dark"]{
+[data-theme="dark"],[data-theme="oled"]{
+  /* FIX34-C: native pickers/scrollbars/checkboxes follow the theme
+     (measured color-scheme:normal in dark — light date pickers). */
+  color-scheme:dark;
   /* The same amber signal is softened for the charcoal theme. */
   --accent:#DFA66B; /* chalk marigold on ink paper */
   --logo-filter:brightness(0) invert(1);
@@ -225,6 +234,7 @@ html{transition:background var(--dur-med) var(--ease);}
   --bg-hover:#302B23;
   --bg-active:#353027;
   --border:#3D382E;
+  --border-control:#978A72; /* field boundary, >=3:1 on every ink ground (FIX11-UI) */
   --border-strong:#554E3E;
   --border-soft:#2E2A22;
   --text-primary:#EFE7D8; /* warm chalk white */
@@ -366,7 +376,7 @@ a{color:var(--accent);}
 .sp-section-subtitle{font-size:var(--text-sm); font-weight:700; color:var(--text-primary); margin:var(--space-4) 0;}
 .studio-preview{display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-4); padding:var(--space-6); background:var(--bg-surface); border:1px solid var(--border-soft); border-radius:var(--radius-md); margin-bottom:var(--space-6);}
 .studio-preview-card{background:var(--bg-elevated); color:var(--text-primary); border:1px solid var(--border-soft); border-radius:var(--radius-lg); padding:var(--space-4) var(--space-6);}
-.studio-preview-muted{color:var(--text-disabled);}
+.studio-preview-muted{color:var(--text-tertiary);} /* FIX25: disabled token measured 4.03:1 as preview text; tertiary is the muted-text role */
 .studio-preview-bubble{background:var(--bg-elevated-2); color:var(--text-primary); border-radius:var(--radius-md); padding:var(--space-4) var(--space-6);}
 .studio-preview-code{background:var(--code-block-bg); color:var(--text-secondary); border-radius:var(--radius-sm); padding:var(--space-4) var(--space-6); font-family:var(--font-mono); font-size:var(--text-sm); margin:0;}
 /* D-POL-2 (R-46): Theme Studio derived values read as chips. */
@@ -446,6 +456,9 @@ a{color:var(--accent);}
   white-space: nowrap;
   border: 0;
 }
+/* FIX18-CONTENT: import labels wrap a focusable sr-only file input
+   (hidden inputs were keyboard-unreachable); show its focus. */
+label:has(>input.sr-only[type="file"]):focus-within{outline:3px solid var(--focus-ring); outline-offset:2px;}
 
 /* Reduced motion support — one block (was two media blocks: the later
    block's .001ms values already won in the cascade, so the merged block
@@ -473,13 +486,16 @@ a{color:var(--accent);}
 }
 
 /* High contrast mode support */
-@media (prefers-contrast: high) {
+@media (prefers-contrast: more) {
   :root {
     --border: currentColor;
     --border-strong: currentColor;
     --border-soft: currentColor;
     --focus-ring: currentColor;
   }
+  [data-theme="light"]{ --text-secondary:#3D362A; --text-tertiary:#3D362A; }
+  [data-theme="dark"],[data-theme="oled"]{
+    --text-secondary:#E4DAC6; --text-tertiary:#E4DAC6; }
 }
 
 /* Keyboard focus styles for message elements */
@@ -519,7 +535,16 @@ a{color:var(--accent);}
 }
 .btn:hover{background:var(--bg-hover); border-color:var(--border-strong);}
 .btn:active{background:var(--bg-active);}
-.btn:disabled{opacity:.55; cursor:not-allowed;}
+/* FIX37-C: disabled buttons measured 3.13-3.40:1 (opacity .55
+   blended) at 13px — exempt from WCAG, but a beginner must still
+   read "Generate image" / "Delete chosen research" to learn what
+   is unavailable. .75/.8 (primary/danger need the extra step
+   over their saturated ground) measures ~4.8-6.0:1, still dimmed
+   beside the enabled button, with not-allowed cursor. */
+.btn:disabled{opacity:.75; cursor:not-allowed;}
+/* FIX19-CONTENT: busy aria-disabled buttons looked enabled and
+   silently ignored clicks; dim them like :disabled. */
+button[aria-disabled="true"]:not(.popover-option):not(.slash-item){opacity:.75; cursor:wait;}
 .btn-secondary{
   background:var(--bg-elevated-2); border:1px solid var(--border); color:var(--text-primary);
   padding:var(--space-4) var(--space-9); border-radius:var(--radius-sm); font-size:var(--text-sm); font-weight:500; flex:0 0 auto;
@@ -527,7 +552,7 @@ a{color:var(--accent);}
 }
 .btn-secondary:hover{background:var(--bg-hover); border-color:var(--border-strong);}
 .btn-secondary:active{background:var(--bg-active);}
-.btn-secondary:disabled{opacity:.55; cursor:not-allowed;}
+.btn-secondary:disabled{opacity:.75; cursor:not-allowed;}
 .btn-primary{
   background:var(--accent); color:var(--on-accent); border:none; padding:var(--space-4) var(--space-9);
   border-radius:var(--radius-sm); font-size:var(--text-sm); font-weight:600; cursor:pointer;
@@ -535,7 +560,7 @@ a{color:var(--accent);}
 }
 .btn-primary:hover{filter:brightness(1.1);}
 .btn-primary:active{filter:brightness(.95);}
-.btn-primary:disabled{opacity:.55; cursor:not-allowed;}
+.btn-primary:disabled{opacity:.8; cursor:not-allowed;}
 
 /* ---------- smart gateway section ---------- */
 .gateway-endpoint-row{display:flex; flex-direction:column; gap:var(--space-4); align-items:stretch;}
@@ -810,7 +835,7 @@ a{color:var(--accent);}
 }
 .btn-danger:hover{background:var(--danger-strong);}
 .btn-danger:active{transform:scale(.97);}
-.btn-danger:disabled{opacity:.55; cursor:not-allowed;}
+.btn-danger:disabled{opacity:.8; cursor:not-allowed;}
 .btn-danger:focus-visible{outline:3px solid var(--focus-ring); outline-offset:2px;}
 
 /* Icon button */
@@ -923,12 +948,13 @@ body[data-pref-sidebar-border="clear"] .app-shell .sidebar{border-right-color:va
    the accent look and the compact-sidebar sizing previously overrode this
    rule from two later blocks; both are merged here, same computed result). */
 .new-chat-btn{
-  display:flex; align-items:center; gap:var(--space-4); width:100%; padding:var(--space-4) var(--space-6);
-  min-height:38px;
+  display:flex; align-items:center; gap:var(--space-4); width:100%;
+  padding-block:var(--space-4); padding-inline:var(--space-5);
+  min-height:40px;
   background:var(--accent); color:var(--on-accent); border:none; border-radius:var(--radius-10);
-  font-weight:600; font-size:var(--text-sm); margin-bottom:var(--space-4);
+  font-weight:600; font-size:var(--text-body); margin-bottom:var(--space-4);
   transition:opacity var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease), filter var(--dur-fast) var(--ease);
-  box-shadow:0 4px 14px rgba(var(--accent-rgb),.18);
+  box-shadow:0 1px 2px rgba(var(--accent-rgb),.28);
 }
 .new-chat-btn:hover{opacity:1; filter:brightness(1.06);}
 .new-chat-btn:active{transform:scale(.98);}
@@ -938,7 +964,7 @@ body[data-pref-sidebar-border="clear"] .app-shell .sidebar{border-right-color:va
   border:1px solid var(--border-soft); border-radius:var(--radius-md); padding:var(--space-5) var(--space-6); margin-bottom:var(--space-6);
   transition:border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
 }
-.sidebar-search:focus-within{border-color:var(--accent); box-shadow:0 0 0 2px rgba(var(--accent-rgb),.1);}
+.sidebar-search:focus-within{border-color:var(--accent); box-shadow:inset 0 0 0 2px var(--focus-ring);} /* FIX20-E2E: was a 0.1-alpha halo, far fainter than every sibling search row's FIX18 inset ring; keyboard focus in Search chats was nearly invisible. Ring only, no geometry change. */
 .sidebar-search i{color:var(--text-tertiary); font-size:var(--text-sm);}
 .sidebar-search input{background:transparent; border:none; outline:none; flex:1; min-width:0; min-height:24px; font-size:var(--text-body); color:var(--text-primary);}
 .sidebar-search input::placeholder{color:var(--text-tertiary);}
@@ -948,7 +974,7 @@ body[data-pref-sidebar-border="clear"] .app-shell .sidebar{border-right-color:va
 .sidebar-search-filter{
   flex:0 0 auto; display:inline-flex; align-items:center; justify-content:center; gap:var(--space-2);
   min-width:var(--space-14); height:var(--space-14); padding:0 var(--space-2);
-  border:1px solid var(--border-soft); border-radius:var(--radius-sm);
+  border:1px solid transparent; border-radius:var(--radius-sm);
   background:transparent; color:var(--text-tertiary); cursor:pointer;
   transition:background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
 }
@@ -970,7 +996,8 @@ body[data-pref-sidebar-border="clear"] .app-shell .sidebar{border-right-color:va
    unreachable by mouse (only fill/select worked, via focus). The
    :not([hidden]) here outranks it, so the filter fields stack
    vertically as intended and the dialog scrolls instead. */
-.file-preview-dialog.chat-history-filter-dialog form:not([hidden]){display:grid; gap:var(--space-4);}
+/* FIX22-UI: field dialogs one stretched column (fix22 doc). */
+.file-preview-dialog:is(.chat-history-filter-dialog,.chat-instructions-dialog) form:not([hidden]){display:grid; justify-content:stretch; gap:var(--space-6);}
 .chat-history-filter-dialog label{display:grid; gap:var(--space-2);}
 /* D-SB-4: the "Show archived" checkbox sits inline in its label, not
    stacked like the text-field labels above it. */
@@ -1027,7 +1054,7 @@ body[data-pref-sidebar-border="clear"] .app-shell .sidebar{border-right-color:va
 .chat-item.active i.chat-icon{color:var(--text-primary);}
 .no-results{padding:var(--space-10) var(--space-5); text-align:center; color:var(--text-tertiary); font-size:var(--text-sm);}
 /* D-POL-19 (R-57): the fresh-account sidebar hint — small, quiet, one link. */
-.sidebar-empty-hint{padding:0 var(--space-5); text-align:center; color:var(--text-tertiary); font-size:var(--text-meta);}
+.sidebar-empty-hint{padding:0 var(--space-5); text-align:left; color:var(--text-tertiary); font-size:var(--text-meta);}
 .sidebar-empty-hint-link{background:none; border:none; padding:var(--space-3); margin:calc(var(--space-3) * -1); color:var(--accent); font-size:inherit; cursor:pointer; text-decoration:underline; text-underline-offset:2px;}
 /* D-SB-16: the empty history state is plain text now — the inline
    "Start a new chat" button is gone (it duplicated New chat). */
@@ -1208,6 +1235,7 @@ body[data-pref-tab-bar-style="tint"] .mobile-topbar{
 .tab-picker-menu{
   position:fixed; min-width:min(260px, calc(100vw - 16px)); max-width:min(340px, calc(100vw - 16px)); max-height:70vh;
   overflow-y:auto; overscroll-behavior:contain;
+  mask-image:linear-gradient(180deg,#000 calc(100% - 24px),transparent);
 }
 .tab-picker-group{
   display:block; padding:var(--space-4) var(--space-5) var(--space-2); font-size:var(--text-label); font-weight:700;
@@ -1283,11 +1311,15 @@ body[data-pref-tab-bar-style="tint"] .mobile-topbar{
 .chat-workspace-model{display:flex; align-items:center; gap:var(--space-4); min-width:0; color:var(--text-secondary);}
 .chat-workspace-model > button{min-width:0;max-width:min(65vw,320px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .chat-compare-bar{display:flex; justify-content:flex-end; flex-wrap:wrap; gap:var(--space-1); padding:var(--space-2) var(--space-6) 0;}
-.chat-instructions-dialog textarea{width:100%; min-height:8em; resize:vertical;}
-.chat-instructions-dialog select{width:100%; min-width:0;}
+.chat-instructions-dialog label:not(:has(>input[type="checkbox"])),.chat-find-dialog label{display:grid; gap:var(--space-3); font-size:var(--text-sm); font-weight:600;}
+.chat-instructions-dialog :is(textarea,select,input[type="number"]),.chat-find-dialog :is(input[type="search"],select),.chat-history-filter-dialog :is(input:not([type="checkbox"]),select){width:100%; box-sizing:border-box; min-height:40px; font-size:var(--text-sm); border:1px solid var(--border);}
+.chat-instructions-dialog textarea{min-height:112px; resize:vertical;}
 .chat-instructions-dialog .dialog-actions{display:flex; flex-wrap:wrap; justify-content:flex-end; gap:var(--space-4);}
-.chat-find-dialog ol{display:grid; gap:var(--space-3); padding-inline-start:1.5em; max-height:45dvh; overflow:auto;}
-.chat-find-dialog li button{text-align:start; white-space:normal; overflow-wrap:anywhere;}
+.chat-find-dialog[open]{display:grid; gap:var(--space-6);}
+.chat-find-dialog ol{display:grid; gap:var(--space-3); padding-inline-start:0; list-style:none; margin:0; max-height:45dvh; overflow:auto;}
+.chat-find-dialog ol:empty{display:none;}
+.chat-find-dialog li button{width:100%; min-height:40px; font-size:var(--text-sm); text-align:start; white-space:normal; overflow-wrap:anywhere;}
+.chat-find-dialog form:not([hidden]){margin-top:0;}
 .message-labels{display:flex; flex-wrap:wrap; gap:var(--space-2); margin-block:var(--space-3); color:var(--text-secondary);}
 .message-labels span{border:1px solid var(--border-soft); border-radius:var(--radius-12); padding:var(--space-px) var(--space-3); font-size:var(--text-xs);}
 .chat-compare-bar[hidden], .chat-compare-dialog [hidden]{display:none;}
@@ -1300,7 +1332,7 @@ body[data-pref-tab-bar-style="tint"] .mobile-topbar{
 .chat-compare-dialog header,.chat-compare-controls{display:flex; gap:var(--space-6); flex-wrap:wrap; align-items:center; margin-block-end:var(--space-6);}
 .chat-compare-dialog header{justify-content:space-between;}
 .chat-compare-controls label{display:flex; align-items:center; gap:var(--space-4);}
-.chat-compare-controls select{max-width:min(55vw,420px);}
+.chat-compare-controls select{width:min(320px,70vw); min-height:40px; font-size:var(--text-sm); border:1px solid var(--border);}
 .chat-compare-grid{display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--space-6); margin-block-start:var(--space-6);}
 .chat-compare-grid section{min-width:0; border:1px solid var(--border); border-radius:var(--radius-md); padding:var(--space-6);}
 .chat-compare-grid ol{position:relative; max-height:54vh; overflow:auto; margin:var(--space-4) 0 0; padding-inline-start:var(--space-14);}
@@ -1442,7 +1474,8 @@ server auto-selected for the Code path or the artifact workspace. */
 .model-dropdown-search input::placeholder{color:var(--text-tertiary);}
 .search-clear{background:transparent; border:none; color:var(--text-tertiary); padding:var(--space-1) var(--space-3); border-radius:var(--radius-xs); cursor:pointer; font-size:var(--text-sm); transition:color var(--dur-fast) var(--ease);}
 .search-clear:hover{color:var(--text-primary);}
-.model-list{overflow-y:auto; padding:var(--space-3); scrollbar-width:thin; scrollbar-color:var(--border) transparent;}
+.model-list{overflow-y:auto; padding:var(--space-3); scrollbar-width:thin;
+  scrollbar-color:var(--border) transparent;}
 .model-list::-webkit-scrollbar{width:5px;}
 .model-list::-webkit-scrollbar-thumb{background:var(--border); border-radius:var(--radius-xs);}
 .model-provider-filters{display:flex;gap:var(--space-3);overflow-x:auto;padding:var(--space-4) var(--space-7);border-bottom:1px solid var(--border);scrollbar-width:none;}
@@ -1512,19 +1545,19 @@ server auto-selected for the Code path or the artifact workspace. */
 .welcome-sub{color:var(--text-secondary); font-size:calc(var(--text-base) * var(--font-scale)); max-width:460px; margin-bottom:var(--space-14); line-height:1.6;}
 /* D-POL-2 (R-25): each shortcut is one nowrap unit, so the row wraps
    as balanced pairs instead of stranding one label on its own line. */
-.welcome-keyhints{font-size:var(--text-xs); color:var(--text-tertiary); margin-top:var(--space-12); display:flex; gap:var(--space-4) var(--space-8); flex-wrap:wrap; justify-content:center;}
+.welcome-keyhints{font-size:var(--text-xs); color:var(--text-tertiary); margin-top:var(--space-12); display:flex; gap:var(--space-4) var(--space-8); flex-wrap:wrap; justify-content:space-between; width:100%;}
 .welcome-keyhints .keyhint{white-space:nowrap; display:inline-flex; align-items:center; gap:var(--space-2);}
 .welcome-keyhints kbd{font-size:var(--text-label); padding:var(--space-px) var(--space-3);}
 
 /* Onboarding hint */
-.onboarding-hint{width:100%; max-width:620px; margin-bottom:var(--space-8); animation:fadeUp var(--dur-med) var(--ease);}
+.onboarding-hint{width:100%; max-width:none; margin-bottom:var(--space-8); animation:fadeUp var(--dur-med) var(--ease);}
 .onboarding-card{display:flex; align-items:flex-start; gap:var(--space-7); padding:var(--space-8); background:var(--bg-elevated); border:1px solid var(--border); border-radius:var(--radius-md); text-align:left; box-shadow:var(--shadow-1);}
 .onboarding-card i{font-size:var(--text-heading); color:var(--accent); flex:0 0 auto; margin-top:var(--space-1);}
 .onboarding-card strong{display:block; font-size:var(--text-body); margin-bottom:var(--space-2);}
 .onboarding-card p{font-size:var(--text-meta); color:var(--text-secondary); margin-bottom:var(--space-5);}
 .onboarding-card .btn-secondary{font-size:var(--text-meta); padding:var(--space-3) var(--space-6);}
 
-.suggestion-grid{display:grid; grid-template-columns:1fr 1fr; grid-auto-rows:1fr; gap:var(--space-5); width:100%; max-width:620px;}
+.suggestion-grid{display:grid; grid-template-columns:1fr 1fr; grid-auto-rows:1fr; gap:var(--space-5); width:100%; max-width:none;}
 .suggestion-card{
   display:flex; align-items:center; gap:var(--space-6); padding:var(--space-7) var(--space-8); text-align:left; min-width:0;
   background:var(--surface-panel); border:1px solid var(--border-soft); border-radius:var(--radius-md);
@@ -1590,6 +1623,8 @@ server auto-selected for the Code path or the artifact workspace. */
   font-size: var(--text-prose);
   line-height: var(--line-height-prose);
   color: var(--text-primary);
+  /* FIX30-A: long unbroken tokens wrap like the user bubble. */
+  overflow-wrap: break-word;
 }
 
 /* Heading hierarchy with anchor link support */
@@ -1834,7 +1869,7 @@ server auto-selected for the Code path or the artifact workspace. */
   --surface-raised:#141414; --bg-elevated:#161616; --bg-elevated-2:#242424; --bg-elevated-3:#333;
   --bg-hover:#262626; --bg-active:#333; --input-bg:#000; --user-bubble:#262626;
   --text-primary:#fff; --text-secondary:#f0f0f0; --text-tertiary:#d5d5d5; --text-disabled:#a8a8a8;
-  --border:#a0a0a0; --border-soft:#707070; --border-strong:#c8c8c8; --accent:#8bdcff; --accent-rgb:139,220,255;
+  --border:#a0a0a0; --border-control:#a0a0a0; --border-soft:#707070; --border-strong:#c8c8c8; --accent:#8bdcff; --accent-rgb:139,220,255;
   --accent-soft:#b8ecff; --on-accent:#000; --focus-ring:rgba(139,220,255,.9);
 }
 body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-motion] *::after{
@@ -1916,7 +1951,11 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
 /* P7-1: temporary (no-save) chat banner + queued follow-ups. */
 .chat-temporary-banner{margin:0; padding:var(--space-3) var(--space-6) 0; color:var(--text-secondary); font-size:var(--text-meta);}
 .chat-temporary-banner[hidden]{display:none;}
-.chat-queue{display:flex; flex-direction:column; gap:var(--space-2); padding:var(--space-3) var(--space-6) 0;}
+.chat-queue{display:flex; flex-direction:column; gap:var(--space-2); padding:var(--space-3) var(--space-6) 0; max-height:168px; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin;}
+/* FIX35-A: up to 10 follow-ups queue; uncapped, the phone composer
+   grew past half the screen (252px with only 2 queued). Cap at
+   about three rows and scroll the rest; controls never move. */
+@media (pointer:coarse){.chat-queue{max-height:196px;}}
 .chat-queue[hidden]{display:none;}
 .chat-queue-item{display:flex; align-items:center; gap:var(--space-4); background:var(--bg-elevated); border:1px solid var(--border-soft); border-radius:var(--radius-md); padding:var(--space-2) var(--space-4); font-size:var(--text-meta); color:var(--text-secondary);}
 .chat-queue-item span{flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
@@ -1930,8 +1969,8 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
 .chat-followups[hidden]{display:none;}
 .chat-followup-chip{background:var(--bg-elevated); border:1px solid var(--border-soft); border-radius:999px; padding:var(--space-1) var(--space-4); font-size:var(--text-meta); color:var(--text-secondary); cursor:pointer; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
 .chat-followup-chip:hover{color:var(--text-primary); border-color:var(--border-strong, var(--border-soft));}
-.chat-branch-list{display:flex; flex-direction:column; gap:var(--space-1); max-height:50vh; overflow:auto; margin:var(--space-3) 0;}
-.chat-branch-row{text-align:left; background:none; border:1px solid var(--border-soft); border-radius:var(--radius-md); padding:var(--space-2) var(--space-4); color:var(--text-primary); cursor:pointer; font-size:var(--text-meta);}
+.chat-branch-list{display:flex; flex-direction:column; gap:var(--space-3); max-height:50vh; overflow:auto; margin:var(--space-3) 0;}
+.chat-branch-row{min-height:40px; text-align:left; background:none; border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-4) var(--space-5); color:var(--text-primary); cursor:pointer; font-size:var(--text-sm);}
 .chat-branch-row:hover:not(:disabled){background:var(--bg-elevated);}
 .chat-branch-row:disabled{opacity:.65; cursor:default;}
 .chat-context-breakdown{margin-top:var(--space-4);}
@@ -1970,8 +2009,9 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
 .privacy-archive-review li button{justify-self:start;max-width:100%;white-space:normal;overflow-wrap:anywhere;text-align:start;}
 .privacy-archive-review ul:empty{display:none;}
 .privacy-archive-review button[hidden]{display:none;}
-.chat-instructions-dialog fieldset{min-inline-size:0;border:1px solid var(--border-soft);border-radius:var(--radius-sm);padding:var(--space-4);}
-.chat-instructions-dialog [data-chat-memory] label{display:block;}
+.chat-instructions-dialog fieldset{min-inline-size:0;margin-inline:0;border:1px solid var(--border-soft);border-radius:var(--radius-sm);padding:var(--space-5) var(--space-6);}
+.chat-instructions-dialog [data-chat-memory] label{display:flex;gap:var(--space-4);font-size:var(--text-sm);}
+.chat-instructions-dialog .settings-hint{margin:var(--space-3) 0 0;}
 .artifact-filters{display:flex; gap:var(--space-4); align-items:end; flex-wrap:wrap; margin-block:var(--space-4);}
 .artifact-filters label:has(select),.artifact-filters label:has(input[type="search"]),.artifact-filters label:has(input[type="text"]),.artifact-filters label:has(input[type="number"]),.artifact-filters label:has(textarea){display:grid; gap:var(--space-2); align-content:start;}
 .artifact-filters label:has(textarea){flex:1 1 min(100%,20rem); min-width:0;}
@@ -2026,13 +2066,15 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
 :root:not([data-high-contrast])[data-accent="blue"]{
   --accent:#255C9E; --accent-rgb:37,92,158; --accent-soft:#1F4A81; --on-accent:#FFFFFF;
 }
-:root[data-theme="dark"]:not([data-high-contrast])[data-accent="blue"]{
+:root[data-theme="dark"]:not([data-high-contrast])[data-accent="blue"],
+:root[data-theme="oled"]:not([data-high-contrast])[data-accent="blue"]{
   --accent:#8EC0FF; --accent-rgb:142,192,255; --accent-soft:#B4D6FF; --on-accent:#101B2F;
 }
 :root:not([data-high-contrast])[data-accent="teal"]{
   --accent:#006B62; --accent-rgb:0,107,98; --accent-soft:#00564E; --on-accent:#FFFFFF;
 }
-:root[data-theme="dark"]:not([data-high-contrast])[data-accent="teal"]{
+:root[data-theme="dark"]:not([data-high-contrast])[data-accent="teal"],
+:root[data-theme="oled"]:not([data-high-contrast])[data-accent="teal"]{
   --accent:#72DEC8; --accent-rgb:114,222,200; --accent-soft:#A2EEDC; --on-accent:#122520;
 }
 :root[data-font-family="system"]{
@@ -2113,7 +2155,6 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
   text-align: right;
   margin-right: var(--space-8);
   color: var(--text-tertiary);
-  opacity: 0.6;
   user-select: none;
   pointer-events: none;
 }
@@ -3192,15 +3233,17 @@ label.settings-hint > select, label.settings-hint > textarea{max-width:100%;}
 .switch input{position:absolute; opacity:0; width:1px; height:1px; margin:0; pointer-events:none;}
 .switch input:focus-visible + .switch-track{outline:2px solid var(--focus-ring); outline-offset:2px;}
 .switch-track{
-  width:40px; height:23px; background:var(--bg-elevated-2); border:1px solid var(--border); border-radius:var(--radius-pill);
+  /* FIX38-C: 23px tall was under the WCAG 2.5.8 AA 24px target floor
+     on fine pointers (coarse already gets a 44px label row). */
+  width:40px; height:24px; background:var(--bg-elevated-2); border:1px solid var(--border); border-radius:var(--radius-pill);
   position:relative; transition:background var(--dur-fast) var(--ease);
 }
 .switch-thumb{
-  position:absolute; top:2px; left:2px; width:17px; height:17px; border-radius:50%; background:var(--bg-surface);
+  position:absolute; top:2px; left:2px; width:18px; height:18px; border-radius:50%; background:var(--bg-surface);
   transition:transform var(--dur-fast) var(--ease); box-shadow:var(--shadow-1);
 }
 .switch input:checked + .switch-track{background:var(--accent);}
-.switch input:checked + .switch-track .switch-thumb{transform:translateX(17px);}
+.switch input:checked + .switch-track .switch-thumb{transform:translateX(16px);}
 
 .provider-status-list{display:flex; flex-direction:column; gap:var(--space-1);}
 
@@ -3312,7 +3355,7 @@ input[type="file"]{min-height:28px;}
 .toast-close{
   width:22px; height:22px; display:grid; place-items:center;
   background:transparent; border:none; color:var(--text-tertiary);
-  font-size:var(--text-label); flex:0 0 auto; cursor:pointer; border-radius:var(--radius-xs); padding:0;
+  font-size:var(--text-meta); flex:0 0 auto; cursor:pointer; border-radius:var(--radius-xs); padding:0;
 }
 .toast-close:hover{color:var(--text-primary); background:var(--bg-hover);}
 .toast-close:focus-visible{outline:2px solid var(--focus-ring); outline-offset:-1px;}
@@ -3490,7 +3533,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .tm-monitor-table{width:100%; border-collapse:collapse; font-size:var(--text-sm);}
 .tm-monitor-table th,.tm-monitor-table td{padding:var(--space-3); border-bottom:1px solid var(--border-soft); text-align:left; vertical-align:middle;}
 .team-card-body:focus-visible{outline:2px solid var(--accent); outline-offset:-2px;}
-.provider-health{font-size:var(--text-label); padding:var(--space-1) var(--space-3); border-radius:var(--radius-pill); text-transform:uppercase; letter-spacing:.04em;}
+.provider-health{font-size:var(--text-xs); padding:var(--space-1) var(--space-3); border-radius:var(--radius-pill);}
 .provider-health-open{background:var(--danger-bg); color:var(--danger);}
 .provider-health-half{background:var(--warning-bg); color:var(--warning);}
 .provider-health-quota{background:var(--bg-elevated); color:var(--text-tertiary);}
@@ -3571,11 +3614,12 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 /* ---------- Command palette ---------- */
 .palette-modal{max-width:520px; padding:0; overflow:hidden;}
 .palette-modes{display:flex; gap:var(--space-4); padding:var(--space-5) var(--space-8) 0;}
-.palette-modes button[aria-pressed="true"]{border-color:var(--accent); color:var(--text-primary);}
+.palette-modes button{min-height:40px;}
+.palette-modes button[aria-pressed="true"]{background:var(--accent); border-color:var(--accent); color:var(--on-accent);}
 .palette-input-wrap{display:flex; align-items:center; gap:var(--space-5); padding:var(--space-7) var(--space-8); border-bottom:1px solid var(--border-soft);}
 .palette-input-wrap i{color:var(--text-tertiary);}
 .palette-input-wrap input{
-  flex:1; min-width:0; background:transparent; border:none; outline:none; font-size:var(--text-base); color:var(--text-primary);
+  flex:1; min-width:0; background:transparent; border:none; outline:none; font-size:var(--text-base); color:var(--text-primary); min-height:40px;
 }
 .palette-list{max-height:320px; overflow-y:auto; padding:var(--space-3); scrollbar-width:thin;
   /* D-POL-7 (R-26): a fade at the bottom edge says there is more. */
@@ -3896,90 +3940,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .knowledge-links{display:flex; gap:var(--space-5); margin:var(--space-8) 0;}
 .knowledge-results{margin-top:var(--space-6);}
 
-/* ---------- Settings page ---------- */
-.sp-page{display:flex; gap:0; height:100%; max-width:1100px; margin:0 auto; min-height:0;}
-.sp-sidebar{width:250px; flex-shrink:0; display:flex; flex-direction:column; border-right:1px solid var(--border-soft); padding-right:var(--space-8); gap:var(--space-6);}
-.sp-search{position:relative;}
-.sp-search i{position:absolute; left:10px; top:50%; transform:translateY(-50%); color:var(--text-tertiary); font-size:var(--text-meta); pointer-events:none;}
-.sp-search input{padding-left:var(--space-15); width:100%;}
-/* D-POL-7 (R-41) + D-P4-A3 (F-P2-15): the Settings category list gets
-   the same scroll cue as the tab strip — a fade at the cut edges plus a
-   visible thin scrollbar. The static 20px fade never signalled anything
-   once the list was scrolled a full item (the first visible item sits
-   below the fade zone), so the fade is now scroll-state-driven, exactly
-   like the tab strip: edge flags set by syncCatsOverflow() in
-   settings_page.js, mask only where there is more to scroll to. */
-.sp-cats{display:flex; flex-direction:column; gap:var(--space-1); overflow-y:auto; scrollbar-width:thin; padding-top:var(--space-2);}
-.sp-cats[data-overflow-top="1"]{mask-image:linear-gradient(180deg, transparent, black 24px, black 100%);}
-.sp-cats[data-overflow-bottom="1"]{mask-image:linear-gradient(180deg, black, black calc(100% - 24px), transparent);}
-.sp-cats[data-overflow-top="1"][data-overflow-bottom="1"]{mask-image:linear-gradient(180deg, transparent, black 24px, black calc(100% - 24px), transparent);}
-.sp-cat{display:flex; align-items:center; gap:var(--space-5); padding:var(--space-5) var(--space-6); border:none; background:transparent; border-radius:var(--radius-sm); color:var(--text-secondary); font-size:var(--text-sm); cursor:pointer; text-align:left;}
-.sp-cat i{width:16px; text-align:center; color:var(--text-tertiary);}
-.sp-cat:hover{background:var(--bg-hover); color:var(--text-primary);}
-.sp-cat.active{background:var(--bg-active); color:var(--text-primary); font-weight:600;}
-.sp-cat.active i{color:var(--accent);}
-.sp-cat-count{margin-left:auto; background:var(--accent); color:var(--on-accent); font-size:var(--text-label); font-weight:700; min-width:18px; height:18px; border-radius:var(--radius-pill); display:flex; align-items:center; justify-content:center; padding:0 var(--space-3);}
-/* REF-5 (D-REF-5-A1): "Most used" group heading above the category list. */
-.sp-quick-label{font-size:var(--text-label); font-weight:700; color:var(--text-tertiary); text-transform:uppercase; letter-spacing:0.04em; padding:var(--space-5) var(--space-6) var(--space-1);}
-/* D-SB-9: divider between the Most-used shortcut group and the full
-   "All settings" category list (settings_page.js renderCats). */
-.sp-cats-divider{height:var(--space-px); background:var(--border-soft); margin:var(--space-4) var(--space-6) var(--space-2);}
-.sp-main{flex:1; display:flex; flex-direction:column; padding-left:var(--space-12); min-width:0; min-height:0;}
-.sp-header{display:flex; align-items:center; justify-content:space-between; gap:var(--space-6); margin-bottom:var(--space-8); flex-wrap:wrap;}
-.sp-header h2{font-size:var(--text-title); font-weight:700; margin:0;}
-.sp-actions{display:flex; gap:var(--space-4); flex-wrap:wrap; min-width:0;}
-.sp-save-row{display:flex;align-items:center;gap:var(--space-4);flex-wrap:wrap;}
-.sp-save-row p{color:var(--text-secondary);font-size:var(--text-sm);margin:0;}
-.sp-save-row p:empty{display:none;}
-.sp-danger{color:var(--danger);}
-.sp-list{display:flex; flex-direction:column; gap:var(--space-2); overflow-y:auto; padding-bottom:var(--space-12);}
-.sp-setting-row{display:flex; flex-wrap:wrap; align-items:flex-start; justify-content:space-between; gap:var(--space-8); padding:var(--space-7) var(--space-2); border-bottom:1px solid var(--border-soft);}
-.sp-setting-info{flex:1; min-width:0;}
-.sp-setting-label{font-size:var(--text-sm); font-weight:600; color:var(--text-primary); display:flex; align-items:center; gap:var(--space-4);}
-.sp-changed-dot{width:8px; height:8px; border-radius:var(--radius-pill); background:var(--accent); display:inline-block;}
-.sp-setting-desc{font-size:var(--text-meta); color:var(--text-tertiary); margin-top:var(--space-2); line-height:1.5;}
-.sp-cat-badge{display:inline-block; font-size:var(--text-label); font-weight:600; color:var(--text-tertiary); background:var(--bg-elevated); border-radius:var(--radius-4); padding:var(--space-1) var(--space-4); margin-top:var(--space-3);}
-/* P3-45: the author display above outranks the UA [hidden] rule, so a
-   hidden badge stayed visible (probe: the Applied badge showed before
-   any preset was applied). Same pattern as .offline-banner[hidden]. */
-.sp-cat-badge[hidden]{display:none;}
-.sp-setting-right{display:flex; align-items:center; gap:var(--space-4); flex-shrink:0;}
-/* Phase 8 B2: custom sections migrated from the legacy modal */
-.sp-custom-section{margin-top:var(--space-10); border-top:1px solid var(--border-soft); padding-top:var(--space-8);}
-.sp-section-title{font-size:var(--text-sm); font-weight:700; color:var(--text-primary); margin:0 0 var(--space-4); display:flex; align-items:center; gap:var(--space-4);}
-.sp-section-title i{color:var(--text-tertiary);}
-.sp-section-body .provider-status-row{margin-bottom:var(--space-3);}
-.sp-section-body .memory-stats{display:flex; gap:var(--space-6); flex-wrap:wrap; margin-bottom:var(--space-2);}
-.settings-search-test{display:flex; gap:var(--space-4); align-items:center; max-width:620px;}
-.settings-search-test .provider-key-input{flex:1; min-width:0;}
-.settings-search-results{display:flex; flex-direction:column; gap:var(--space-3); margin-top:var(--space-6); max-width:620px;}
-.settings-search-result{display:flex; flex-direction:column; gap:var(--space-2); padding:var(--space-5) var(--space-6); border:1px solid var(--border-soft); border-radius:var(--radius-sm); background:var(--bg-elevated); color:var(--text-primary); text-decoration:none;}
-.settings-search-result:hover{border-color:var(--accent); background:var(--bg-hover);}
-.settings-search-result strong{font-size:var(--text-meta); font-weight:650; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
-.settings-search-result span{font-size:var(--text-xs); line-height:1.4; color:var(--text-tertiary); display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;}
-.sp-setting-right select{min-width:160px;}
-.sp-setting-right input[type="text"]{min-width:200px;}
-.sp-number{width:100px;}
-/* D-POL-2 (R-40) + D-P4-A3 (F-P2-14): the per-row reset is contextual,
-   not permanent furniture — hidden at default (nothing to reset), shown
-   on row hover/focus and whenever the row differs from its default (the
-   changed-dot is visible). It carries a visible "Reset" label, not just
-   an icon + title tooltip. */
-.sp-reset-btn{opacity:0;pointer-events:none;}
-.sp-setting-row:hover .sp-reset-btn,.sp-setting-row:focus-within .sp-reset-btn{opacity:1;pointer-events:auto;}
-.sp-setting-row:has(.sp-changed-dot:not(.hidden)) .sp-reset-btn{opacity:1;pointer-events:auto;}
-.sp-reset-btn:hover{opacity:1;}
-.sp-multiselect{display:flex; flex-direction:column; gap:var(--space-3);}
-.sp-check{display:flex; align-items:center; gap:var(--space-4); font-size:var(--text-sm); color:var(--text-secondary); cursor:pointer;}
-.sp-check input{accent-color:var(--accent);}
-@media (max-width:760px){
-  .sp-page{flex-direction:column;}
-  .sp-sidebar{width:100%; border-right:none; padding-right:0; border-bottom:1px solid var(--border-soft); padding-bottom:var(--space-6);}
-  .sp-cats{flex-direction:row; flex-wrap:wrap;}
-  .sp-main{padding-left:0; padding-top:var(--space-8);}
-  .settings-search-test{align-items:stretch; flex-direction:column;}
-}
-
+/* Settings page styles live in css/surfaces.css (async, FIX13 seam). */
 /* Home + Doctor */
 .home-view, .doctor-view { max-width: 900px; margin: 0 auto; padding: var(--space-4) var(--space-2) var(--space-16); }
 .home-hero h2, .doctor-head h2 { margin: 0 0 var(--space-2); font-size: var(--text-heading); }
@@ -4019,7 +3980,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .doc-check-body { flex: 1; }
 .doc-check-head { display: flex; align-items: center; gap: var(--space-5); margin-bottom: var(--space-2); }
 .doc-check-detail { margin: 0; font-size: var(--text-meta); color: var(--text-secondary); line-height: 1.5; }
-.doc-pill { font-size: var(--text-label); font-weight: 700; text-transform: uppercase; letter-spacing: .04em; padding: var(--space-1) var(--space-4); border-radius:var(--radius-pill); }
+.doc-pill { font-size: var(--text-xs); font-weight: 700; padding: var(--space-1) var(--space-4); border-radius:var(--radius-pill); }
 .doc-ok { background: color-mix(in srgb, var(--success) 15%, transparent); color: var(--success); }
 .doc-warn { background: color-mix(in srgb, var(--warning) 15%, transparent); color: var(--warning); }
 .doc-fail { background: color-mix(in srgb, var(--danger) 15%, transparent); color: var(--danger); }
@@ -4122,133 +4083,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .rl-approval-btns{margin-left:auto; display:flex; gap:var(--space-4); flex:none;}
 .rl-undo{margin-top:var(--space-3);}
 
-/* ---------- Knowledge view ---------- */
-.knowledge-view{padding:var(--space-9) var(--space-10); max-width:1200px; margin:0 auto;}
-.kn-header{display:flex; align-items:center; gap:var(--space-7); flex-wrap:wrap; margin-bottom:var(--space-8);}
-.kn-search-wrap{position:relative; flex:1; min-width:240px; max-width:420px;}
-.kn-search-wrap > i{position:absolute; left:12px; top:50%; transform:translateY(-50%); color:var(--text-tertiary);}
-.kn-search-wrap input{width:100%; padding:var(--space-5) var(--space-6) var(--space-5) var(--space-18); border:1px solid var(--border);
-  border-radius:var(--radius-10); background:var(--bg-elevated); color:var(--text-primary); font-size:var(--text-sm);}
-.kn-search-results{position:absolute; top:calc(100% + 6px); left:0; right:0; background:var(--surface-raised);
-  border:1px solid var(--border); border-radius:var(--radius-12); box-shadow:var(--shadow-3);
-  max-height:320px; overflow-y:auto; z-index:var(--z-dropdown); padding:var(--space-3);}
-.kn-search-group{margin-bottom:var(--space-3);}
-.kn-search-type{font-size:var(--text-label); font-weight:700; text-transform:uppercase; letter-spacing:.06em; padding:var(--space-3) var(--space-5) var(--space-1);}
-.kn-search-item{display:block; width:100%; text-align:left; background:none; border:none; padding:var(--space-4) var(--space-5);
-  border-radius:var(--radius-sm); cursor:pointer; color:var(--text-primary); font-size:var(--text-sm);}
-.kn-search-item:hover{background:var(--bg-hover);}
-.kn-search-empty{padding:var(--space-6); color:var(--text-tertiary); font-size:var(--text-sm);}
-.kn-stats{display:flex; gap:var(--space-4); flex-wrap:wrap;}
-.kn-chip{display:inline-flex; align-items:center; gap:var(--space-3); font-size:var(--text-meta); font-weight:600;
-  color:var(--text-secondary); background:var(--bg-elevated); border:1px solid var(--border-soft);
-  padding:var(--space-2) var(--space-5); border-radius:var(--radius-pill);}
-.kn-chip i{font-size:var(--text-micro); color:var(--chip-color, var(--text-tertiary));}
-.kn-type-dot{font-size:var(--text-micro); color:var(--chip-color, var(--text-tertiary));}
-.kn-toggle{display:flex; align-items:center; gap:var(--space-4); font-size:var(--text-sm); color:var(--text-secondary); cursor:pointer;}
-.kn-graph-row{display:flex; gap:var(--space-7); margin-bottom:var(--space-10);}
-.kn-graph-wrap{position:relative; flex:1; min-width:0; background:var(--surface-raised);
-  border:1px solid var(--border-soft); border-radius:var(--radius-md); overflow:hidden;}
-.kn-graph{width:100%; height:480px; display:block;}
-.kn-graph-controls{position:absolute; top:10px; right:10px; display:flex; gap:var(--space-3); z-index:var(--z-canvas-controls); flex-wrap:wrap; justify-content:flex-end;}
-/* REF-6: graph controls carry visible labels, not icons alone. */
-.kn-graph-controls .icon-btn{width:auto; padding:0 var(--space-4); gap:var(--space-3); font-size:var(--text-xs); font-weight:600;}
-.kn-mcp-link{margin-bottom:var(--space-8);}
-.kn-edge{stroke:var(--border); stroke-width:1;}
-.kn-edge-inferred{stroke-dasharray:6 4;}
-.kn-edge-ambiguous{stroke-dasharray:2 3; opacity:.6;}
-.kn-prov-extracted{background:var(--success-bg); color:var(--success);}
-.kn-prov-inferred{background:var(--warning-bg); color:var(--warning);}
-.kn-prov-ambiguous{background:var(--danger-bg); color:var(--danger);}
-.kn-node{stroke:var(--surface-raised); stroke-width:2;} .kn-node-hit{fill:transparent; cursor:pointer;} .kn-node:focus-visible{stroke:var(--accent); stroke-width:3; outline:none;}
-.kn-node.selected{stroke:var(--text-primary); stroke-width:3;}
-.kn-label{fill:var(--text-secondary); font-size:var(--text-xs); pointer-events:none;}
-.kn-loading{fill:var(--text-tertiary); font-size:var(--text-input-mobile);}
-.kn-tooltip{position:absolute; background:var(--bg-elevated); border:1px solid var(--border);
-  border-radius:var(--radius-sm); padding:var(--space-3) var(--space-5); font-size:var(--text-meta); color:var(--text-primary); z-index:var(--z-tooltip); pointer-events:none;}
-.kn-detail{width:300px; min-width:300px; background:var(--surface-raised); border:1px solid var(--border-soft);
-  border-radius:var(--radius-md); padding:var(--space-8); align-self:flex-start; max-height:520px; overflow-y:auto;}
-.kn-detail.hidden{display:none;}
-.kn-detail-head{display:flex; align-items:center; justify-content:space-between; margin-bottom:var(--space-4);}
-.kn-detail h4{margin:0 0 var(--space-5); font-size:var(--text-body); line-height:1.4;}
-.kn-detail h5{margin:var(--space-7) 0 var(--space-4); font-size:var(--text-xs); text-transform:uppercase; letter-spacing:.05em; color:var(--text-tertiary);}
-.kn-meta{margin-bottom:var(--space-3);}
-.kn-related{list-style:none; padding:0; margin:0; display:flex; flex-direction:column; gap:var(--space-2);}
-.kn-related-btn{display:flex; align-items:center; gap:var(--space-4); width:100%; background:none; border:none;
-  padding:var(--space-4) var(--space-4); border-radius:var(--radius-sm); cursor:pointer; color:var(--text-primary); font-size:var(--text-meta); text-align:left;}
-.kn-related-btn:hover{background:var(--bg-hover);}
-.kn-related-btn i{font-size:var(--text-micro);}
-.kn-related-btn small{margin-left:auto; color:var(--text-tertiary); font-size:var(--text-label);}
-.kn-graph-text{margin-bottom:var(--space-10);}
-/* P3-62: teach-first graph layer — detail switch bar, teaching panel,
-   horizontal domain columns, tour / review / mind-map lists. */
-.kn-teach-bar{display:flex; flex-wrap:wrap; gap:var(--space-4); align-items:center; margin-bottom:var(--space-8);}
-.kn-teach-panel{background:var(--surface-raised); border:1px solid var(--border-soft);
-  border-radius:var(--radius-md); padding:var(--space-8); margin-bottom:var(--space-10);
-  max-height:480px; overflow-y:auto;}
-.kn-teach-panel.hidden{display:none;}
-.kn-domain-row{display:flex; gap:var(--space-6); overflow-x:auto; padding-bottom:var(--space-4);}
-.kn-domain-col{flex:1 0 220px; background:var(--bg-elevated); border:1px solid var(--border-soft);
-  border-radius:var(--radius-md); padding:var(--space-6);}
-.kn-domain-col h4{margin:0 0 var(--space-3); font-size:var(--text-sm);}
-.kn-edge-label{fill:var(--text-tertiary); font-size:var(--text-label); pointer-events:none;}
-.kn-tour, .kn-review, .kn-mindmap{list-style:none; padding:0; margin:0; display:flex; flex-direction:column; gap:var(--space-4);}
-.kn-tour li, .kn-review li, .kn-mindmap li{padding:var(--space-4) 0; border-bottom:1px solid var(--border-soft);}
-.kn-graph-text .kn-graph-node-btn.selected{background:var(--bg-hover);}
-.kn-graph-text .kn-graph-node-btn[aria-current="true"]{font-weight:600;}
-.kn-section{margin-bottom:var(--space-12);}
-.kn-section h3{font-size:var(--text-base); margin:0 0 var(--space-6); display:flex; align-items:center; gap:var(--space-4);}
-.kn-mcp-server{display:flex; align-items:center; gap:var(--space-6); padding:var(--space-5) var(--space-7); background:var(--surface-raised);
-  border:1px solid var(--border-soft); border-radius:var(--radius-10); margin-bottom:var(--space-4);}
-.kn-mcp-name{font-weight:600; font-size:var(--text-sm);}
-.kn-mcp-desc{flex:1; color:var(--text-tertiary); font-size:var(--text-meta); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
-.kn-mcp-status{font-size:var(--text-xs); font-weight:600; color:var(--text-tertiary);}
-.kn-mcp-status.on{color:var(--success);}
-.kn-mem-controls{display:flex; flex-wrap:wrap; gap:var(--space-5); margin-bottom:var(--space-6);}
-/* D-POL-2 (R-37): the Security tool-catalog toggle sits in a fixed right
-   column instead of landing wherever its description text ends. */
-#secCatalog ul{list-style:none; padding:0; margin:0;}
-#secCatalog li{display:flex; align-items:baseline; gap:var(--space-4); padding:var(--space-3) 0; border-bottom:1px solid var(--border-soft);}
-#secCatalog li .btn{margin-left:auto; flex:none;}
-/* D-POL-8 (R-54): the "Start a chat" button is a button, not a full-width bar
-   (the flex-column list stretched it). D-POL-2 (R-19): Memory-tools group
-   labels + the Update-memory row wraps instead of truncating placeholders. */
-.kn-mem-list .kn-empty-chat{align-self:flex-start;}
-/* D-POL-8 (R-12): Runs home cross-links are one compact row, not three
-   stacked sections. R-54 family: a lone button in a flex-column list
-   (e.g. "Start from a template") must not stretch full-width. */
-.runs-links{display:flex; align-items:center; flex-wrap:wrap; gap:var(--space-4); margin-top:var(--space-10); padding-top:var(--space-6); border-top:1px solid var(--border-soft);}
-.kn-mem-list>.btn-primary{align-self:flex-start;}
-.kn-mem-label{font-size:var(--text-sm); font-weight:600; color:var(--text-secondary); margin:var(--space-6) 0 var(--space-3);}
-[data-memory-editor] .kn-mem-controls input{flex:1 1 12rem; min-width:0;}
-.kn-mem-list{display:flex; flex-direction:column; gap:var(--space-4);}
-.kn-mem{display:flex; align-items:center; gap:var(--space-5); padding:var(--space-5) var(--space-7); background:var(--surface-raised);
-  border:1px solid var(--border-soft); border-radius:var(--radius-10);}
-.kn-mem-content{flex:1; font-size:var(--text-sm); color:var(--text-primary);}
-/* P17-EXTRACT: clean page preview under Add from URL. */
-.kn-extract-preview{margin-top:var(--space-6); padding:var(--space-7); background:var(--surface-raised);
-  border:1px solid var(--border-soft); border-radius:var(--radius-10);}
-.kn-extract-preview h4{font-size:var(--text-base); margin:0 0 var(--space-3); color:var(--text-primary);}
-.kn-extract-outline{margin:0 0 var(--space-5); padding-left:var(--space-8); font-size:var(--text-sm); color:var(--text-secondary);}
-.kn-extract-actions{display:flex; flex-wrap:wrap; gap:var(--space-4);}
-.kn-extract-text{white-space:pre-wrap; overflow-wrap:anywhere; max-height:24rem; overflow:auto;
-  font-size:var(--text-sm); line-height:1.55; color:var(--text-primary); margin:0 0 var(--space-6);}
-.wf-list-row{flex-wrap:wrap;}
-.wf-list-row .wf-run-input{min-width:min(100%,180px);}
-.wf-row-status{flex-basis:100%;}
-.wf-row-status:empty{position:absolute;}
-.wf-history-status:empty{display:none;}
-.kn-mem-imp{font-size:var(--text-xs); color:var(--text-tertiary); font-family:var(--font-mono);}
-.kn-mem-room{font-size:var(--text-xs); color:var(--text-tertiary); background:var(--bg-elevated); padding:var(--space-1) var(--space-3); border-radius:var(--radius-4);}
-.kn-room{border:1px solid var(--border-soft); border-radius:var(--radius-sm); margin-bottom:var(--space-4);}
-.kn-room summary{cursor:pointer; padding:var(--space-5) var(--space-6); display:flex; gap:var(--space-4); align-items:center; font-size:var(--text-sm);}
-.kn-room summary strong{flex:1;}
-.kn-room-count{font-size:var(--text-xs); color:var(--text-tertiary);}
-.kn-drawers{padding:0 var(--space-6) var(--space-6);}
-.kn-drawer{border-left:2px solid var(--border-soft); margin:var(--space-4) 0; padding-left:var(--space-4);}
-.kn-drawer summary{cursor:pointer; padding:var(--space-3) var(--space-4); display:flex; gap:var(--space-4); align-items:center; font-size:var(--text-sm);}
-.kn-drawer summary .kn-room-count{margin-left:auto;}
-.kn-drawer-mems{padding:var(--space-2) 0;}
-
+/* Knowledge view styles live in css/surfaces.css (async, FIX13 seam). */
 /* ---------- Voice Studio ---------- */
 /* D-POL-2 (R-33): the Voice panels were ~55% of the tab width,
    left-aligned — widen and centre them. */
@@ -4327,7 +4162,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
    sits above its button instead of beside it. */
 .hub-empty{grid-column:1 / -1;}
 .hub-empty p{margin:0 0 var(--space-4);}
-.hub-tools code{font-size:var(--text-label); background:var(--bg-elevated); padding:var(--space-1) var(--space-3); border-radius:var(--radius-4); color:var(--text-tertiary);}
+.hub-tools code{font-size:var(--text-meta); background:var(--bg-elevated); padding:var(--space-1) var(--space-3); border-radius:var(--radius-4); color:var(--text-tertiary);}
 .hub-actions{display:flex; gap:var(--space-3); margin-top:var(--space-2);}
 .hub-danger{color:var(--danger);}
 .hub-form{background:var(--surface-raised); border:1px solid var(--border); border-radius:var(--radius-12); padding:var(--space-9); margin-bottom:var(--space-8); max-width:640px;}
@@ -4346,250 +4181,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .hub-run-input input{flex:1;}
 .hub-log{border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-6); min-height:120px; max-height:420px; overflow-y:auto; background:var(--bg-elevated);}
 
-/* ---------- Create Hub ---------- */
-.create-hub{padding:var(--space-9) var(--space-10); max-width:1200px;}
-.create-new-wrap{position:relative;}
-.create-new-menu{position:absolute; right:0; top:calc(100% + 6px); min-width:200px; z-index:var(--z-menu-high);
-  background:var(--surface-raised); border:1px solid var(--border); border-radius:var(--radius-12); padding:var(--space-3);
-  box-shadow:var(--shadow-3);}
-.create-new-menu.hidden{display:none;}
-.create-new-menu button{display:flex; align-items:center; gap:var(--space-5); width:100%; padding:var(--space-5) var(--space-5);
-  background:none; border:none; border-radius:var(--radius-sm); cursor:pointer; color:var(--text-primary); font-size:var(--text-sm);}
-.create-new-menu button:hover{background:var(--bg-hover);}
-.create-new-menu button.selected{background:var(--bg-active);}
-.create-new-menu button i{width:18px; color:var(--accent);}
-/* REF-13: header inside the "+ New blank" menu stating it makes blank things. */
-.create-new-menu-head{padding:var(--space-3) var(--space-5) var(--space-4); border-bottom:1px solid var(--border); margin-bottom:var(--space-3);}
-/* REF-13: job statement under Create tablist; editor hint above source. */
-.create-subview-job{margin:var(--space-4) 0 0;}
-.create-ed-hint{margin:var(--space-4) 0 0;}
-.create-tpl{cursor:pointer; text-align:left; color:var(--text-primary); font:inherit;}
-.create-card{cursor:pointer; text-align:left; color:var(--text-primary); font:inherit;}
-.create-card:hover, .create-tpl:hover{border-color:var(--accent);}
-/* editor */
-.create-editor{display:flex; flex-direction:column; gap:var(--space-5);}
-.create-ed-bar{display:flex; align-items:center; flex-wrap:wrap; gap:var(--space-4);}
-.create-saved-revision .create-ed-bar{flex-wrap:wrap;}
-.create-saved-revision h2{font-size:var(--text-title); margin:0; overflow-wrap:anywhere;}
-.create-saved-revision .create-ed-input{min-inline-size:0; box-sizing:border-box;}
-.revision-diff{margin:0 0 var(--space-6); padding:var(--space-5) var(--space-6); border:1px solid var(--border); border-radius:var(--radius-sm);}
-.revision-diff summary{cursor:pointer; width:fit-content;}
-.revision-diff-controls{display:flex; flex-wrap:wrap; align-items:end; gap:var(--space-4); margin-top:var(--space-4);}
-.revision-diff-controls[hidden]{display:none;}
-.revision-diff-controls label{display:grid; gap:var(--space-2); min-inline-size:0;}
-.revision-diff-controls select{max-inline-size:100%;}
-.revision-diff-controls [aria-disabled="true"]{opacity:.65; cursor:wait;}
-.revision-diff [role="status"]{margin:var(--space-4) 0; overflow-wrap:anywhere;}
-.revision-diff [role="status"]:empty{display:none;}
-.revision-diff pre{margin:var(--space-4) 0 0; max-block-size:24rem; min-inline-size:0; overflow:auto; padding:var(--space-4); background:var(--surface);}
-/* P15-OFFICE review changes: calm paper cards, added green / removed red. */
-.change-review{border:1px solid var(--border-soft); border-radius:var(--radius-10); background:var(--surface-raised); padding:var(--space-5) var(--space-6); display:flex; flex-direction:column; gap:var(--space-4);}
-.change-review[hidden]{display:none;}
-.change-review-head{display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-4);}
-.change-review-head label{display:flex; align-items:center; gap:var(--space-3); flex-wrap:wrap;}
-.change-review-actions{display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-4);}
-.change-review-actions[hidden]{display:none;}
-.change-review-list{display:flex; flex-direction:column; gap:var(--space-4); max-block-size:26rem; overflow:auto;}
-.change-review-card{border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-4) var(--space-5); background:var(--surface);}
-.change-review-card[data-decision="undo"]{opacity:.65;}
-.change-review-card-head{display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-3);}
-.change-review-card-head strong{margin-inline-end:auto; font-size:var(--text-meta);}
-.change-review-card-head [aria-pressed="true"]{border-color:var(--accent); color:var(--accent);}
-.change-review-text{margin:var(--space-3) 0 0; line-height:1.7; overflow-wrap:anywhere; white-space:pre-wrap;}
-.change-review-text ins{background:var(--success-soft); color:var(--success); text-decoration:underline; border-radius:2px;}
-.change-review-text del{background:var(--danger-soft); color:var(--danger-strong); text-decoration:line-through; border-radius:2px;}
-.create-ed-title{flex:1; font-size:var(--text-base); font-weight:600;}
-.create-ver-wrap{position:relative;}
-.create-ed-tools{display:flex; flex-wrap:wrap; gap:var(--space-6); align-items:center;}
-/* P12-OFFICE document Contents: a calm paper list of headings. */
-.create-doc-outline{display:flex; flex-direction:column; align-items:stretch; gap:var(--space-1);
-  background:var(--surface-raised); border:1px solid var(--border-soft);
-  border-radius:var(--radius-10); padding:var(--space-4);}
-.create-doc-outline[hidden]{display:none;}
-.create-doc-outline-item{text-align:left; background:none; border:none; cursor:pointer;
-  color:var(--text-primary); font-size:var(--text-sm); padding-top:var(--space-2);
-  padding-bottom:var(--space-2); border-radius:var(--radius-sm);}
-.create-doc-outline-item:hover{background:var(--bg-elevated);}
-.create-ver-banner{display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-5); background:var(--bg-elevated);
-  border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-4) var(--space-6); font-size:var(--text-meta);}
-.create-ed-split{display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--space-6); min-height:420px;}
-.create-ed-input{width:100%; min-height:420px; resize:vertical; font-family:var(--font-mono, monospace);
-  font-size:var(--text-sm); line-height:1.6; background:var(--bg-elevated); color:var(--text-primary);
-  border:1px solid var(--border); border-radius:var(--radius-10); padding:var(--space-6);}
-.create-ed-preview{background:var(--surface-raised); border:1px solid var(--border-soft);
-  border-radius:var(--radius-10); padding:var(--space-7); overflow:auto; min-height:420px; font-size:var(--text-body); line-height:1.7;}
-.create-code-pre{margin:0; background:var(--bg-elevated); border-radius:var(--radius-sm); padding:var(--space-6); overflow:auto;}
-/* P10-SLIDES: drag slide editor — paper/chalk stage, plain tools. */
-.slide-editor{display:flex; flex-direction:column; gap:var(--space-4);}
-.slide-toolbar,.slide-block-tools{display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-4);}
-.slide-toolbar-sep{width:1px; align-self:stretch; background:var(--border-soft);}
-.slide-workspace{display:grid; grid-template-columns:168px minmax(0,1fr); gap:var(--space-6); align-items:start;}
-.slide-list{list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:var(--space-4); max-height:70vh; overflow:auto;}
-.slide-thumb{position:relative; border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-3); cursor:pointer; background:var(--surface-raised);}
-.slide-thumb.selected{border-color:var(--accent); box-shadow:0 0 0 1px var(--accent);}
-.slide-thumb.drop-target{border-color:var(--accent); border-style:dashed;}
-.slide-thumb:focus-visible{outline:2px solid var(--accent); outline-offset:2px;}
-.slide-thumb-num{font-size:var(--text-meta); color:var(--text-tertiary);}
-.slide-thumb-stage{position:relative; display:block; aspect-ratio:16/9; overflow:hidden; border-radius:var(--radius-sm); container-type:inline-size; pointer-events:none;}
-.slide-thumb-move{display:flex; gap:var(--space-2); margin-top:var(--space-2);}
-.slide-thumb-move button{background:none; border:1px solid var(--border-soft); border-radius:var(--radius-sm); color:var(--text-secondary); cursor:pointer; padding:var(--space-1) var(--space-3);}
-.slide-thumb-move button:disabled{opacity:.4; cursor:default;}
-.slide-stage{display:flex; flex-direction:column; gap:var(--space-3); min-width:0;}
-.slide-canvas{position:relative; aspect-ratio:16/9; width:100%; overflow:hidden; border:1px solid var(--border); border-radius:var(--radius-10); box-shadow:var(--shadow-1); container-type:inline-size;}
-.slide-block{position:absolute; box-sizing:border-box; cursor:grab; overflow:hidden;}
-.slide-block.selected{outline:2px solid var(--accent); outline-offset:1px;}
-.slide-text{white-space:pre-wrap; line-height:1.3; padding:var(--space-1) var(--space-2);}
-.slide-picture{width:100%; height:100%; object-fit:cover; display:block;}
-.slide-table{width:100%; height:100%; border-collapse:collapse; table-layout:fixed;}
-.slide-table th,.slide-table td{border:1px solid color-mix(in srgb, currentColor 35%, transparent); padding:var(--space-2) var(--space-4); text-align:left; overflow:hidden; vertical-align:top;}
-.slide-table th{background:color-mix(in srgb, currentColor 12%, transparent); font-weight:700;}
-.slide-text-edit{width:100%; height:100%; box-sizing:border-box; font:inherit; background:var(--surface-raised); color:var(--text-primary); border:1px solid var(--accent); border-radius:var(--radius-sm); resize:none;}
-.slide-resize{position:absolute; width:14px; height:14px; transform:translate(-50%,-50%); background:var(--surface-raised); border:2px solid var(--accent); border-radius:50%; cursor:nwse-resize; z-index:var(--z-raised-2);}
-.slide-count{margin:0;}
-.slide-notes-label{display:flex; flex-direction:column; gap:var(--space-2); font-size:var(--text-meta); color:var(--text-secondary);}
-.slide-notes{background:var(--bg-elevated); color:var(--text-primary); border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-4); font:inherit; resize:vertical;}
-.slide-present{position:fixed; inset:0; z-index:var(--z-menu-high); background:rgba(0,0,0,.94); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:var(--space-5); padding:var(--space-6);}
-.slide-present-stage{position:relative; width:min(96vw,calc(88vh*16/9)); aspect-ratio:16/9; overflow:hidden; border-radius:var(--radius-10); container-type:inline-size;}
-.slide-present-bar{display:flex; align-items:center; gap:var(--space-5); color:var(--text-primary);}
-@media (max-width: 900px){
-  .slide-workspace{grid-template-columns:minmax(0,1fr);}
-  .slide-list{flex-direction:row; max-height:none; overflow-x:auto;}
-  .slide-thumb{flex:0 0 128px;}
-}
-.artifact-source{white-space:pre-wrap; overflow-wrap:anywhere;}
-.create-html-frame{width:100%; height:420px; border:1px solid var(--border-soft); border-radius:var(--radius-sm); background:#fff;}
-.create-react-frame{width:100%; height:420px; border:1px solid var(--border-soft); border-radius:var(--radius-sm); background:#fff;}
-/* diagram */
-.create-diagram-scroll{max-inline-size:100%; overflow:auto;}
-.create-diagram-text{margin-block:var(--space-4);overflow-wrap:anywhere;}
-.create-diagram-text summary{cursor:pointer;}
-.create-diagram-text ul{padding-inline-start:var(--space-12);}
-.chart-save-actions{display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-4); margin-block-start:var(--space-4);}
-.create-diagram-svg{display:block; min-width:100%; max-width:none; height:auto;}
-.cd-node{fill:var(--bg-elevated); stroke:var(--accent); stroke-width:1.5;}
-.cd-label{fill:var(--text-primary); font-size:var(--text-meta); font-weight:600;}
-.cd-edge{fill:none; stroke:var(--text-tertiary); stroke-width:1.5;}
-.cd-arrow-head{fill:var(--text-tertiary);}
-.cd-edge-label{fill:var(--text-secondary); font-size:var(--text-xs);}
-.create-diagram-fallback{white-space:pre-wrap; font-family:var(--font-mono, monospace); font-size:var(--text-meta); color:var(--text-secondary);}
-.create-diagram-hint{margin-top:var(--space-5);}
-/* P3-46: manifest-driven tweaks panel (diagram viewer + artifact preview).
-   All tweak rules are gated on [data-tweaks-applied] / [data-diagram-accent]
-   and read only custom properties the panel sets for non-default values;
-   at defaults nothing is set and the surfaces render exactly as before. */
-/* Native diagram renderer (shared/artifact_preview.js): label size from
-   the --text-meta / --text-xs bases; accent via --swatch-color, as above. */
-.create-diagram-scroll[data-tweaks-applied] .cd-label{font-size:calc(var(--text-meta) * var(--tweak-label-size));}
-.create-diagram-scroll[data-tweaks-applied] .cd-edge-label{font-size:calc(var(--text-xs) * var(--tweak-label-size));}
-.create-diagram-scroll[data-diagram-accent] .cd-node{stroke:var(--swatch-color);}
-.create-diagram-scroll[data-diagram-accent] .cd-edge{stroke:var(--swatch-color);}
-/* Artifact preview (code): font scale from the --text-body base, line
-   width as a max-width cap, contrast as a filter. Each declaration is
-   invalid — and therefore ignored — while its var is unset. */
-.create-ed-preview[data-tweaks-applied] .create-code-pre{font-size:calc(var(--text-body) * var(--tweak-font-scale)); max-width:min(100%, var(--tweak-line-width));}
-.create-ed-preview[data-tweaks-applied]{filter:contrast(var(--tweak-contrast));}
-/* Panel placement: beside the Mermaid preview in Create > Diagrams
-   (stacks below 900px); under the preview in the artifact editor column. */
-.diagrams-preview-row{display:flex; gap:var(--space-5); align-items:flex-start; margin-top:var(--space-5);}
-.diagrams-section .diagrams-preview-row .diagrams-preview{flex:1 1 auto; min-width:0; margin-top:0;}
-.diagrams-preview-row [data-diag-tweaks]{flex:0 0 16rem; min-width:0;}
-.create-ed-preview-col{display:flex; flex-direction:column; gap:var(--space-4); min-width:0;}
-/* The panel itself: a collapsible <details> with one row per tweak. */
-.tweaks-panel{border:1px solid var(--border-soft); border-radius:var(--radius-sm); background:var(--bg-surface); padding:var(--space-4);}
-.tweaks-summary{cursor:pointer; font-weight:600; font-size:var(--text-meta); color:var(--text-secondary); display:flex; justify-content:space-between; gap:var(--space-2);}
-.tweaks-status{font-weight:400;}
-.tweaks-dirty{color:var(--warning);}
-.tweaks-controls{display:flex; flex-direction:column; gap:var(--space-4); margin-top:var(--space-4);}
-.tweaks-row{display:grid; grid-template-columns:minmax(0,1fr) auto; gap:var(--space-1) var(--space-3); align-items:center; font-size:var(--text-meta); color:var(--text-primary);}
-.tweaks-row input[type="range"], .tweaks-row select{grid-column:1 / -1; width:100%;}
-.tweaks-value{font-size:var(--text-meta); color:var(--text-secondary); text-align:right;}
-.tweaks-actions{display:flex; flex-wrap:wrap; gap:var(--space-2); align-items:center; margin-top:var(--space-4);}
-@media (max-width: 900px){
-  .diagrams-preview-row{flex-direction:column;}
-  .diagrams-preview-row [data-diag-tweaks]{flex:1 1 auto; width:100%;}
-}
-@media (max-width: 900px){
-  .create-ed-split{grid-template-columns:minmax(0,1fr);}
-}
-/* P10-SHEET: spreadsheet grid — paper surface, ink selection, calm lines. */
-.create-sheet-grid-host{min-width:0;}
-.sheet-wrap{display:flex; flex-direction:column; gap:var(--space-4);}
-.sheet-toolbar{display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-3);}
-/* P34-OFFICE: the flex rule above outranks the browser's
-   [hidden] rule, so the highlight/checking/named-ranges
-   panels stood open always; hidden must mean hidden. */
-.sheet-toolbar[hidden]{display:none;}
-.sheet-toolbar .sheet-format{margin-left:var(--space-2);}
-.sheet-import-label{cursor:pointer;}
-.sheet-formula-bar{display:flex; align-items:center; gap:var(--space-4);}
-.sheet-ref{font-family:var(--font-mono); font-size:var(--text-sm); font-weight:600;
-  color:var(--text-secondary); min-width:3.2em; text-align:center;
-  border:1px solid var(--border-soft); border-radius:var(--radius-sm);
-  padding:var(--space-3) var(--space-2); background:var(--bg-elevated);}
-.sheet-formula-label{font-size:var(--text-meta); color:var(--text-tertiary);}
-.sheet-formula{flex:1; font-family:var(--font-mono); font-size:var(--text-sm);}
-.sheet-hint{margin:0;}
-.sheet-scroll{overflow:auto; max-height:62vh; border:1px solid var(--border);
-  border-radius:var(--radius-10); background:var(--surface-raised);}
-.sheet-grid{border-collapse:separate; border-spacing:0; table-layout:fixed; min-width:100%;}
-.sheet-grid th,.sheet-grid td{border-right:1px solid var(--border-soft);
-  border-bottom:1px solid var(--border-soft); padding:0; height:30px;}
-.sheet-corner,.sheet-colhead,.sheet-rowhead{background:var(--bg-elevated);
-  color:var(--text-tertiary); font-size:var(--text-meta); font-weight:600;
-  text-align:center; user-select:none; position:sticky; z-index:var(--z-raised);}
-.sheet-colhead{top:0; position:sticky;}
-.sheet-rowhead{left:0; width:44px; min-width:44px;}
-.sheet-corner{top:0; left:0; width:44px; min-width:44px; z-index:var(--z-raised-2);}
-.sheet-head-active{background:var(--accent-soft); color:var(--text-primary);}
-.sheet-col-resize{position:absolute; right:-3px; top:0; width:7px; height:100%;
-  cursor:col-resize; z-index:var(--z-raised-2);}
-.sheet-colhead{position:sticky;}
-.sheet-cell{position:relative; background:var(--surface-raised); cursor:cell;
-  font-size:var(--text-sm); color:var(--text-primary); outline:none;}
-.sheet-cell-text{display:block; padding:var(--space-2) var(--space-4);
-  white-space:nowrap; overflow:hidden; text-overflow:ellipsis; line-height:1.5;}
-.sheet-num{text-align:right; font-variant-numeric:tabular-nums;}
-.sheet-error{color:var(--danger); font-family:var(--font-mono); font-size:var(--text-meta);}
-.sheet-spill{color:var(--text-secondary);}
-.sheet-selected{background:var(--accent-soft);}
-.sheet-active{box-shadow:inset 0 0 0 2px var(--accent);}
-.sheet-cell:focus-visible{box-shadow:inset 0 0 0 2px var(--accent), inset 0 0 0 4px var(--focus-ring);}
-.sheet-fill-handle{position:absolute; right:-1px; bottom:-1px; width:9px; height:9px;
-  background:var(--accent); border:1px solid var(--surface-raised); cursor:crosshair; z-index:var(--z-raised-2);}
-.sheet-cell-editor{width:100%; height:100%; box-sizing:border-box; border:none; outline:2px solid var(--accent);
-  outline-offset:-2px; padding:var(--space-2) var(--space-4); font:inherit;
-  background:var(--input-bg); color:var(--text-primary);}
-.sheet-foot{display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-4);}
-.sheet-tabs{display:flex; flex-wrap:wrap; gap:var(--space-2);}
-.sheet-tab{background:var(--bg-elevated); border:1px solid var(--border-soft);
-  border-bottom:none; border-radius:var(--radius-sm) var(--radius-sm) 0 0;
-  padding:var(--space-3) var(--space-6); font-size:var(--text-sm); font-weight:600;
-  color:var(--text-secondary); cursor:pointer;}
-.sheet-tab.active{background:var(--surface-raised); color:var(--text-primary);
-  border-color:var(--border); box-shadow:inset 0 -2px 0 var(--accent);}
-.sheet-tab-rename{font:inherit; width:9em;}
-.sheet-status{margin-left:auto; font-variant-numeric:tabular-nums;}
-.create-sheet-preview{border-collapse:collapse; font-size:var(--text-sm);}
-.create-sheet-preview th,.create-sheet-preview td{border:1px solid var(--border-soft);
-  padding:var(--space-3) var(--space-5); text-align:left;}
-.create-sheet-preview th{background:var(--bg-elevated);}
-/* P11-OFFICE: charts, freeze panes, sort/filter/print toolbar. */
-.sheet-toolbar-2{border-top:1px solid var(--border-soft); padding-top:var(--space-3);}
-.sheet-check{display:inline-flex; align-items:center; gap:var(--space-2);}
-.sheet-charts{display:flex; flex-wrap:wrap; gap:var(--space-5);}
-.sheet-chart{margin:0; flex:1 1 340px; max-width:580px;}
-.sheet-chart figcaption{display:flex; align-items:center; gap:var(--space-4); margin-top:var(--space-2);}
-.sheet-cell.sheet-frozen{position:sticky; z-index:var(--z-raised); background:var(--bg-elevated);}
-.sheet-invalid{box-shadow:inset 3px 0 0 var(--danger);}
-.sheet-invalid.sheet-active{box-shadow:inset 3px 0 0 var(--danger),inset 0 0 0 2px var(--accent);}
-.sheet-cond.sheet-selected{box-shadow:inset 0 0 0 1px var(--accent);}
-.sheet-rowhead.sheet-frozen,.sheet-colhead.sheet-frozen{z-index:var(--z-raised-2);}
-@media (max-width: 700px){
-  .sheet-scroll{max-height:52vh;}
-  .sheet-formula-label{display:none;}
-}
-
-
+/* Create Hub styles live in css/surfaces.css (async, FIX13 seam). */
 /* ---------- Learn: scenes + skill importer ---------- */
 .learn-lesson-actions{margin-top:var(--space-6); display:flex; flex-wrap:wrap; gap:var(--space-4);}
 .lesson-narration{margin-top:var(--space-6);}
@@ -4644,68 +4236,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .skill-preview{display:flex; align-items:center; gap:var(--space-4); background:var(--bg-elevated); border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-5) var(--space-6); margin-top:var(--space-5); font-size:var(--text-sm);}
 .skill-preview i{color:var(--accent);}
 
-/* ---------- Library ---------- */
-.library{padding:var(--space-2);}
-/* Research cited report: the <pre> is a focusable named scroll region
-   (role="region", tabindex 0), so long unbroken report lines scroll inside
-   it at every width instead of overflowing the page. The narrow-width
-   media query below repeats overflow-x for the same element. */
-.library [data-results] pre{max-width:100%; overflow-x:auto;}
-.library-tabs{display:flex; flex-wrap:wrap; gap:var(--space-2); border-bottom:1px solid var(--border-soft); margin-bottom:var(--space-8); padding-bottom:0;}
-.library-tab{background:none; border:none; border-bottom:2px solid transparent; padding:var(--space-5) var(--space-7); font-size:var(--text-sm); font-weight:600; color:var(--text-secondary); cursor:pointer; display:flex; align-items:center; gap:var(--space-4); margin-bottom:calc(var(--space-px) * -1);}
-.library-tab:hover{color:var(--text-primary);}
-.library-tab.active{color:var(--accent); border-bottom-color:var(--accent);}
-.library-body{min-height:200px;}
-.lib-grid{display:grid; grid-template-columns:repeat(auto-fill, minmax(240px, 1fr)); gap:var(--space-6);}
-.lib-card{background:var(--surface-raised); border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-7); display:flex; flex-direction:column; gap:var(--space-4);}
-.lib-card:hover{border-color:var(--border);}
-.lib-card-head{display:flex; align-items:flex-start; justify-content:space-between; gap:var(--space-4); font-size:var(--text-sm);}
-.lib-card-head strong{min-width:0; overflow-wrap:anywhere;}
-.lib-card-head i{color:var(--text-tertiary);}
-.lib-desc{font-size:var(--text-meta); color:var(--text-secondary); line-height:1.5; margin:0; flex:1;}
-/* REF-7 (M-P27): the one line on a skill/pack card stating what turning it
-   on changes. Same type treatment as the description; the wording does the
-   work, not the styling. */
-.lib-effect{font-size:var(--text-meta); color:var(--text-secondary); line-height:1.5; margin:0;}
-.lib-card-foot{display:flex; align-items:center; justify-content:space-between; gap:var(--space-4); flex-wrap:wrap;}
-.lib-kind{font-size:var(--text-label); font-weight:700; text-transform:uppercase; letter-spacing:.04em; background:var(--bg-elevated); border:1px solid var(--border-soft); border-radius:var(--radius-pill); padding:var(--space-1) var(--space-4); color:var(--text-tertiary);}
-.lib-section{margin-top:var(--space-10);}
-/* Q2 heading order: section titles are h3 (under the sr-only h2 tab
-   title), nested titles h4 — same look as the old h4/h5 pair. */
-.lib-section > h3,.lib-section h4{font-size:var(--text-sm); margin:0 0 var(--space-5); display:flex; align-items:center; gap:var(--space-4);}
-.lib-list{display:flex; flex-direction:column; gap:var(--space-4);}
-.lib-row{display:flex; align-items:center; gap:var(--space-6); background:var(--surface-raised); border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-5) var(--space-7);}
-.lib-row-icon{color:var(--text-tertiary);}
-.lib-row-main{flex:1; display:flex; flex-direction:column; gap:var(--space-1); font-size:var(--text-sm);}
-.lib-status{font-size:var(--text-xs); font-weight:700; text-transform:uppercase; letter-spacing:.04em;}
-.lib-status.on{color:var(--success);}
-.lib-status.off{color:var(--text-tertiary);}
-.lib-tools{margin-top:var(--space-10); border-top:1px solid var(--border-soft); padding-top:var(--space-8); display:flex; flex-direction:column; gap:var(--space-5);}
-.lib-tools h3{font-size:var(--text-md); margin:0;}
-.lib-tools h4{font-size:var(--text-sm); margin:var(--space-6) 0 0;}
-.lib-tools h5{font-size:var(--text-sm); margin:0;}
-.lib-tools label{display:flex; flex-direction:column; gap:var(--space-2); font-size:var(--text-meta); color:var(--text-secondary);}
-.lib-tools textarea,.lib-tools input[type="text"],.lib-tools input[type="url"],.lib-tools input[type="password"],.lib-tools select{background:var(--bg-elevated); border:1px solid var(--border-soft); border-radius:var(--radius-xs); padding:var(--space-4); color:var(--text-primary); font:inherit;}
-.lib-tools textarea{font-family:var(--font-mono); font-size:var(--text-meta); width:100%; box-sizing:border-box;}
-.lib-tools pre{background:var(--bg-elevated); border-radius:var(--radius-xs); padding:var(--space-5); font-size:var(--text-meta); font-family:var(--font-mono); white-space:pre-wrap; overflow-wrap:anywhere; max-height:320px; overflow-y:auto; margin:0;}
-.lib-tools pre:empty{display:none;}
-.lib-tools-tier{border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-5); display:flex; flex-direction:column; gap:var(--space-3); margin:0;}
-.lib-tools-tier legend{font-size:var(--text-xs); font-weight:700; text-transform:uppercase; letter-spacing:.04em; color:var(--text-tertiary); padding:0 var(--space-3);}
-.lib-tools-check{flex-direction:row !important; align-items:flex-start; gap:var(--space-4) !important;}
-.lib-tools-ops{list-style:none; margin:var(--space-3) 0 0; padding:0; display:flex; flex-direction:column; gap:var(--space-2);}
-.lib-tools form{display:flex; flex-direction:column; gap:var(--space-5); border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-6);}
-.lib-toolbar{display:flex; align-items:center; gap:var(--space-5); margin-bottom:var(--space-6);}
-.lib-toolbar .provider-key-input{width:auto;}
-#libKindFilter{flex:0 1 auto; max-width:12rem;}
-/* D-P4-A2-5 (F-P1-18): the preview is exactly 6 lines tall — the old
-   120px cap was not a multiple of the 11px/1.55 line box (17.05px), so the
-   7th line showed half-cut. The fade below now dims a whole line, never a
-   half line. */
-.lib-template-body{font-family:var(--font-mono); font-size:var(--text-xs); line-height:1.55; color:var(--text-secondary); background:var(--bg-elevated); border-radius:var(--radius-xs); padding:var(--space-4); margin:0; white-space:pre-wrap; max-height:calc(6 * 1.55em + 2 * var(--space-4)); overflow:hidden;
-  mask-image:linear-gradient(180deg, black calc(100% - 24px), transparent);}
-.lib-grid>.settings-hint{grid-column:1 / -1;}
-.lib-draft{border-style:dashed;}
-
+/* Library styles live in css/surfaces.css (async, FIX13 seam). */
 /* ---------- Routes ---------- */
 .routes-view{padding:var(--space-10); max-width:800px;}
 .routes-section{margin-bottom:var(--space-14);}
@@ -5003,6 +4534,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .slash-item span { display: flex; flex-direction: column; }
 .slash-item small { color: var(--text-tertiary); font-size: var(--text-meta); }
 .slash-item-label { font-size: var(--text-meta); color: var(--text-tertiary); flex-shrink: 0; }
+.slash-item[aria-disabled="true"]{cursor:default; color:var(--text-secondary);}
 .slash-hint { font-size: var(--text-xs); color: var(--text-tertiary); padding: var(--space-3) var(--space-5) var(--space-1); }
 .insp-evidence { margin-top: var(--space-5); }
 .insp-evidence h5 { margin: 0 0 var(--space-3); font-size: var(--text-meta); text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-tertiary); }
@@ -5185,7 +4717,6 @@ details.sg-panel-collapse[open] > summary{margin-bottom:var(--space-6);}
 .sg-empty-actions{display:flex; gap:var(--space-4); flex-wrap:wrap;}
 /* Knowledge graph: content-first height, collapsed when empty so the
    landing is the actions, not a blank 480px panel. */
-.kn-graph{height:min(480px,58vh);}
 .kn-graph-wrap .sg-skeleton{position:absolute; inset:0; justify-content:center;}
 .kn-graph-wrap.is-loading .kn-graph{visibility:hidden;}
 .kn-graph-wrap.is-empty .kn-graph{height:calc(var(--space-24) * 2);}
@@ -5206,7 +4737,7 @@ details.sg-panel-collapse[open] > summary{margin-bottom:var(--space-6);}
 .calendar-grid{display:grid; grid-template-columns:repeat(7,1fr); gap:var(--space-2);}
 .calendar-cell{display:flex; flex-direction:column; gap:var(--space-1); min-height:6.5rem; padding:var(--space-2); background:var(--bg-surface); border:1px solid var(--border-soft); border-radius:var(--radius-md); overflow:hidden;}
 .calendar-grid-week .calendar-cell{min-height:12rem;}
-.calendar-cell-dim{opacity:.45;}
+.calendar-cell-dim{opacity:.68;}
 .calendar-cell-today{border-color:var(--accent);}
 .calendar-daynum{align-self:flex-start; background:none; border:none; color:inherit; font:inherit; font-weight:600; cursor:pointer; padding:0 var(--space-1); border-radius:var(--radius-sm);}
 .calendar-daynum:hover{background:var(--bg-hover);}
@@ -5217,13 +4748,14 @@ details.sg-panel-collapse[open] > summary{margin-bottom:var(--space-6);}
 .calendar-agenda-row{display:flex; justify-content:space-between; align-items:center; gap:var(--space-4); flex-wrap:wrap;}
 .calendar-panel{padding:var(--space-6); background:var(--bg-surface); border:1px solid var(--border-soft); border-radius:var(--radius-md); display:flex; flex-direction:column; gap:var(--space-4);}
 .calendar-panel h4{margin:0;}
+.calendar-panel h5{margin:var(--space-4) 0 0; font-size:var(--text-sm);}
 .calendar-editor label{display:flex; flex-direction:column; gap:var(--space-1); font-size:var(--text-sm);}
 .calendar-io{display:flex; gap:var(--space-3); flex-wrap:wrap; align-items:end;}
 .calendar-io :is(input,select){min-width:0; max-width:100%;}
 .calendar-panel textarea{width:100%; box-sizing:border-box;}
 .calendar-io input[type="url"]{flex:1 1 18rem;}
 /* P12-CAPABILITY: clickable month overflow + event search. */
-.calendar-more{align-self:flex-start; background:none; border:none; color:inherit; font:inherit; font-size:var(--text-sm); opacity:.8; cursor:pointer; padding:var(--space-1) var(--space-2); border-radius:var(--radius-sm); min-height:32px;}
+.calendar-more{align-self:flex-start; background:none; border:none; color:inherit; font:inherit; font-size:var(--text-sm); opacity:.8; cursor:pointer; padding:var(--space-1) var(--space-2); border-radius:var(--radius-sm); min-height:36px;}
 .calendar-more:hover{background:var(--bg-hover); opacity:1;}
 .calendar-io input[type="search"]{flex:1 1 16rem;}
 @media (max-width:760px){
@@ -5460,10 +4992,12 @@ body[data-pref-show-message-avatars="false"] .msg-avatar{display:none;}
 .sg-disclosure > summary:hover{color:var(--text-primary);}
 .sg-disclosure[open] > summary{margin-bottom:var(--space-5); color:var(--text-primary);}
 .library-tab{min-height:40px;}
-.tab-picker-menu{min-width:min(320px, calc(100vw - 16px));}
+.tab-picker-menu{min-width:min(320px, calc(100vw - 16px));
+  border-radius:var(--radius-md);}
 .tab-picker-search{display:flex; align-items:center; gap:var(--space-4); padding:var(--space-4) var(--space-5); border-bottom:1px solid var(--border-soft);}
 .tab-picker-search i{color:var(--text-tertiary);}
-.tab-picker-search input{flex:1; min-width:0; background:transparent; border:none; outline:none; font-size:var(--text-body); color:var(--text-primary); min-height:32px;}
+.tab-picker-search input{flex:1; min-width:0; background:transparent; border:none; outline:none; font-size:var(--text-body); color:var(--text-primary); min-height:40px;}
+@media (pointer:coarse){.tab-picker-search input,.palette-input-wrap input{min-height:44px;}}
 .tab-picker-list{overflow-y:auto; display:flex; flex-direction:column; gap:var(--space-1);}
 .tab-picker-menu .tab-picker-list button{min-height:40px;}
 .tab-picker-menu .tab-picker-all{color:var(--text-tertiary); font-weight:600;}
@@ -5503,7 +5037,7 @@ body[data-pref-show-message-avatars="false"] .msg-avatar{display:none;}
 /* P8-CHAT-1 chat perfection */
 .format-bar{display:flex;flex-wrap:wrap;gap:var(--space-1);padding:var(--space-2) var(--space-3);border-bottom:1px solid var(--border);}
 .format-bar[hidden]{display:none;}
-.format-bar-btn{background:none;border:none;color:var(--text-secondary);cursor:pointer;padding:var(--space-3);border-radius:var(--radius-xs);min-width:36px;min-height:36px;}
+.format-bar-btn{background:none;border:none;color:var(--text-secondary);cursor:pointer;padding:var(--space-3);border-radius:var(--radius-sm);font-size:var(--text-sm);min-width:36px;min-height:36px;}
 .format-bar-btn:hover{background:var(--bg-hover);color:var(--text-primary);}
 .format-bar-btn:focus-visible{outline:2px solid var(--focus-ring,var(--accent));outline-offset:1px;}
 .msg-version-pager{display:inline-flex;align-items:center;gap:var(--space-1);}
@@ -5588,7 +5122,7 @@ body[data-pref-show-message-avatars="false"] .msg-avatar{display:none;}
 /* Prose: one-line explanation, quiet Show details for the rest. */
 .sg-prose-toggle{
   background:none; border:none; padding:0 var(--space-2); cursor:pointer;
-  font:inherit; font-weight:600; color:var(--accent); min-height:32px;
+  font:inherit; font-weight:600; color:var(--accent); min-height:36px;
 }
 .sg-prose-toggle:hover{text-decoration:underline;}
 .sg-prose-toggle:focus-visible{outline:2px solid var(--focus-ring); outline-offset:2px; border-radius:var(--radius-4);}
@@ -5756,6 +5290,7 @@ body[data-pref-show-message-avatars="false"] .msg-avatar{display:none;}
    pills ~26px — and category labels shouted in 10px capitals.
    One comfortable floor everywhere; nothing moves or disappears. */
 .btn-sm{min-height:36px;}
+a.btn-secondary,a.btn-primary{display:inline-flex; align-items:center;}
 .btn-primary,.btn-secondary,.btn-danger{min-height:40px;}
 .btn-primary.btn-sm,.btn-secondary.btn-sm,.btn-danger.btn-sm{min-height:36px;}
 .icon-btn{width:40px; height:40px;}
@@ -5786,7 +5321,7 @@ body[data-pref-show-message-avatars="false"] .msg-avatar{display:none;}
 /* Category labels read as words, not shouts: sentence case at a
    readable size (was 10px uppercase). */
 .lib-kind,.sp-quick-label,.auth-kicker{
-  font-size:var(--text-xs); text-transform:none; letter-spacing:0;
+  font-size:var(--text-meta); text-transform:none; letter-spacing:0;
 }
 .auth-kicker{font-family:inherit; font-weight:600;}
 /* Keyboard hints are for keyboards: on a narrow touch screen they
@@ -5888,11 +5423,14 @@ html[data-script="nastaliq"] button,html[data-script="nastaliq"] input{line-heig
   font-size:var(--text-meta); text-align:start; cursor:pointer; min-width:0;}
 .poster-artwork:hover{border-color:var(--border-strong);}
 .poster-artwork img{width:100%; height:4.5rem; object-fit:cover; border-radius:var(--radius-4);}
-.poster-artwork span{overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:100%;}
+/* FIX29-C: labels were cut to one line ("Sri Krishna teaching the
+   Bhagavad Gita" measured 221px in a 103px box). Two calm lines. */
+.poster-artwork span{display:-webkit-box; -webkit-line-clamp:2; line-clamp:2;
+  -webkit-box-orient:vertical; overflow:hidden; max-width:100%; line-height:1.35;}
 .poster-bg{display:flex; flex-direction:column; gap:var(--space-3);
   border-top:1px solid var(--border-soft); padding-top:var(--space-4);}
 .poster-swatches{display:flex; flex-wrap:wrap; gap:var(--space-3);}
-.poster-swatch{width:2rem; height:2rem; border-radius:50%; cursor:pointer;
+.poster-swatch{width:2.25rem; height:2.25rem; border-radius:50%; cursor:pointer;
   border:1px solid var(--border-strong); padding:0;}
 .poster-swatch.is-current{box-shadow:0 0 0 2px var(--bg-base), 0 0 0 4px var(--accent);}
 .poster-check{display:flex; align-items:center; gap:var(--space-3);
@@ -5907,7 +5445,7 @@ html[data-script="nastaliq"] button,html[data-script="nastaliq"] input{line-heig
   background:none; border:none; color:var(--text-primary); font-size:var(--text-sm);
   text-align:start; cursor:pointer; min-width:0; min-height:36px; padding:var(--space-2) var(--space-3);}
 .poster-layer-pick span{overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
-.poster-layer-btn{width:32px; height:32px; flex:none;}
+.poster-layer-btn{width:36px; height:36px; min-width:36px; min-height:36px; flex:none;}
 .poster-stage-col{display:flex; flex-direction:column; gap:var(--space-4); min-width:0;}
 .poster-zoom{display:flex; align-items:center; gap:var(--space-3);}
 .poster-stage-scroll{overflow:auto; border:1px solid var(--border-soft);
@@ -5971,7 +5509,7 @@ html[data-script="nastaliq"] button,html[data-script="nastaliq"] input{line-heig
 .tool-tab-body summary{padding-block:var(--space-3); min-height:36px;
   box-sizing:border-box; cursor:pointer;}
 /* Calendar day numbers are buttons; give them a real target. */
-.calendar-daynum{min-width:32px; min-height:32px; text-align:center;}
+.calendar-daynum{min-width:36px; min-height:36px; text-align:center;}
 /* Sign-in help link: comfortable target, same quiet look. */
 .auth-forgot-link .auth-link-btn{min-height:40px; padding:var(--space-3) var(--space-4);}
 /* Canvas head hint wraps as its own line, never over the Starts row. */
@@ -5979,7 +5517,7 @@ html[data-script="nastaliq"] button,html[data-script="nastaliq"] input{line-heig
 /* Shortcut hints on the empty chat: readable, not 10px. */
 .welcome-keyhints kbd{font-size:var(--text-xs);}
 /* Exact developer name under an extension's plain name. */
-.lib-exact-name{font-family:var(--font-mono); font-size:var(--text-xs);
+.lib-exact-name{font-family:var(--font-mono); font-size:var(--text-meta);
   color:var(--text-tertiary); overflow-wrap:anywhere;}
 /* Poster on a phone: the page first — opening a saved poster waits
    below the canvas instead of pushing it off the first screen. */
@@ -5988,7 +5526,7 @@ html[data-script="nastaliq"] button,html[data-script="nastaliq"] input{line-heig
   .poster-layout{order:1;}
 }
 /* Slide reorder arrows: real targets, not 24x22. */
-.slide-thumb-move button{min-width:32px; min-height:32px; cursor:pointer;}
+.slide-thumb-move button{min-width:36px; min-height:36px; cursor:pointer;}
 
 /* P12-DESIGN: snap guide lines while dragging a poster layer —
    a calm marigold rule, thin at any zoom. */
@@ -6015,7 +5553,6 @@ input[type="color"]{min-height:32px;}
 .toast.warning .toast-icon{color:var(--warning); background:var(--warning-soft);}
 .toast.warning .toast-bar{background:var(--warning);}
 .slide-present-bar{flex-wrap:wrap;justify-content:center;}
-.slide-present-stage{width:min(96vw,calc(88dvh*16/9));}
 @media (pointer:coarse){.toast-close,.tab .tab-close,.poster-layer-btn,.chat-group-export-btn{width:40px;height:40px;min-width:40px;min-height:40px;}.tab{min-height:40px;}.tab-add{width:40px;height:40px;}}
 
 /* P22-UI15 keyboard blocks, touch resize, screen-capped menus. */
@@ -6053,6 +5590,7 @@ body[data-pref-composer-show-token-counter="false"] .token-counter{display:none}
 /* Send quiet while empty, still clickable (focuses the box). */
 .send-btn[data-empty="true"]{background:var(--bg-elevated-2);color:var(--text-secondary);box-shadow:none;cursor:text}
 .send-btn[data-empty="true"]:hover{background:var(--bg-hover);box-shadow:none}
+.send-btn[data-sending="true"]{opacity:.55;cursor:progress}
 
 /* P39-CHATFIX: calm composer + model box. Primary controls only in
    the row (model, mode, tools, tune, More); everything else is one
@@ -6191,7 +5729,6 @@ body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="no
   .tab-active{max-width:44vw;}
   /* Settings: one calm column of full-width rows; group labels get
      their own line instead of sitting inline beside a button. */
-  .sp-cats{flex-direction:column;flex-wrap:nowrap;}
   .sp-cat{width:100%;}
   .sp-quick-label{display:block;width:100%;}
   /* Divider stretches between its side margins; width:100% plus
@@ -6221,6 +5758,7 @@ body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="no
   .sidebar-empty-hint-link{min-height:44px;display:inline-flex;align-items:center;}
   .toast-close{width:44px;height:44px;min-width:44px;min-height:44px;}
   .chat-item-menu-btn{width:44px;height:44px;}
+  .switch{min-height:44px;align-items:center;}
   .btn-primary,.btn-secondary,.btn-danger{min-height:44px;}
   .msg-actions button{min-width:44px;min-height:44px;}
   /* The P39 16px form floor lost on specificity to class rules like
@@ -6297,7 +5835,10 @@ body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="no
 .msg-thinking details{background:transparent; border:none; border-left:none; padding:0;}
 .msg-thinking details:hover{background:transparent;}
 .msg-thinking summary.msg-phase-status{
+  /* FIX29-A: the Thinking toggle measured 120x27 — the smallest
+     target in the chat. 32px matches the message action row. */
   display:inline-flex; align-items:center; gap:var(--space-3);
+  min-height:32px; box-sizing:border-box;
   cursor:pointer; list-style:none; user-select:none;
   font-size:var(--text-meta); font-weight:500; color:var(--text-secondary);
   padding:var(--space-2) var(--space-3); margin-left:calc(var(--space-3) * -1);
@@ -6312,7 +5853,7 @@ body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="no
 .msg-phase-status.writing .thinking-dot,
 .msg-phase-status.done .thinking-dot{animation:none; opacity:.55;}
 @keyframes thinkingPulse{0%,100%{opacity:.35; transform:scale(.85);} 50%{opacity:1; transform:scale(1.15);}}
-.thinking-chevron{font-size:var(--text-micro); color:var(--text-tertiary); transition:transform var(--dur-fast) var(--ease);}
+.msg-thinking .thinking-chevron{font-size:var(--text-micro); color:var(--text-tertiary); transition:transform var(--dur-fast) var(--ease);}
 .msg-thinking details[open] .thinking-chevron{transform:rotate(180deg);}
 .msg-thinking .think-elapsed{color:var(--text-tertiary); font-size:var(--text-label);}
 .msg-thinking-body{margin:var(--space-2) 0 var(--space-2) var(--space-4); padding-left:var(--space-6); border-left:2px solid var(--border-soft);}
@@ -6476,7 +6017,13 @@ body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="no
    measured 499ms with a 469ms long task, Extensions 304ms. Off-screen
    cards skip layout/paint until scrolled near; intrinsic size keeps
    the scrollbar honest. */
-.lib-card,.sg-card{content-visibility:auto;contain-intrinsic-size:auto 11rem;}
+.lib-card,.sg-card{content-visibility:auto;contain-intrinsic-size:auto 15rem;}
+/* FIX29-C: one-column cards are taller (Skills median 348px at
+   390px); a 240px placeholder made off-screen controls measure
+   past the next section and jump on scroll. */
+@media (max-width:760px){
+  .lib-card,.sg-card{contain-intrinsic-size:auto 20rem;}
+}
 /* CLS reserves, loading-state only (:has the lone loading line), so a
    settled or search-filtered list never keeps a blank tail. Reserve
    past one viewport where the settled list is taller than the screen:
@@ -6845,9 +6392,1332 @@ select,textarea{
 }
 /* Skip link slid from top:-100% (a whole page-height travel);
    it now rests just above the viewport and settles in place. */
-.skip-link{top:10px;transform:translate(-50%,-300%);}
+.skip-link{top:10px;transform:translate(-50%,-300%);min-height:44px;display:inline-flex;align-items:center;}
 .skip-link:focus{transform:translate(-50%,0);}
 .auth-welcome-greeting{font-size:var(--text-body);font-weight:400;}
 
 /* FIX8-UIUX: focus ring for keyboard-focusable scrollers. */
 .tool-view-body:focus-visible,.chat-scroll:focus-visible,.chat-history:focus-visible,.diagrams-preview:focus-visible{outline:2px solid var(--focus-ring);outline-offset:-2px;}
+
+/* FIX9-UI: printing printed the whole app chrome (sidebar, tabs,
+   composer) on paper-coloured ground with body overflow hidden, so
+   a chat or settings page clipped to one screenful. Print is the
+   content only, black on white, scrollers expanded. */
+@media print{
+  @page{margin:14mm;}
+  :root{--print-paper:#fff;--print-ink:#000;}
+  html,body{height:auto;overflow:visible;background:var(--print-paper);color:var(--print-ink);}
+  .sidebar,.sidebar-toggle,.sidebar-scrim,.tab-strip,.approval-strip,
+  .telling-strip,#composer,.toast-container,.skip-link,.modal-overlay,
+  .chat-compare-bar,.inspector-panel,.auth-overlay{display:none!important;}
+  .app-shell,.main-panel,.chat-view,.chat-scroll,.tool-view,
+  .tool-view-body,.settings-body{position:static!important;display:block!important;
+    height:auto!important;max-height:none!important;overflow:visible!important;}
+  .tool-view.hidden,.chat-view.hidden{display:none!important;}
+  body *{box-shadow:none!important;text-shadow:none!important;}
+  a{color:var(--print-ink);text-decoration:underline;}
+}
+
+/* FIX10-UI: filled-message controls measured 32px on touch. */
+@media (pointer:coarse){
+  .copy-code-btn,.code-block-controls button{min-height:44px;}
+  .slide-thumb-move button{min-width:44px;min-height:44px;}
+  input[type="range"]{min-height:44px;}
+}
+/* FIX10-UI: explicit code-theme choice wins over app theme. */
+body[data-code-theme="github"]{
+  --code-block-bg:#F1EAD9;--code-block-border-hover:rgba(0,0,0,.16);
+  --code-block-header-bg:rgba(0,0,0,.035);--code-block-header-border:rgba(0,0,0,.07);
+  --code-block-btn-hover-bg:rgba(0,0,0,.06);
+  --hljs-color:#24292e;--hljs-keyword:#B4233A;--hljs-string:#032f62;
+  --hljs-number:#005cc5;--hljs-comment:#57606A;--hljs-title:#6f42c1;
+  --hljs-type:#005cc5;--hljs-attr:#005cc5;--hljs-variable:#9A4A08;
+  }
+body[data-code-theme="github-dark"]{
+  --code-block-bg:#171512;--code-block-border-hover:rgba(255,255,255,.14);
+  --code-block-header-bg:rgba(255,255,255,.04);--code-block-header-border:rgba(255,255,255,.07);
+  --code-block-btn-hover-bg:rgba(255,255,255,.08);
+  --hljs-color:#c9d1d9;--hljs-keyword:#ff7b72;--hljs-string:#a5d6ff;
+  --hljs-number:#79c0ff;--hljs-comment:#8b949e;--hljs-title:#d2a8ff;
+  --hljs-type:#ffa657;--hljs-attr:#79c0ff;--hljs-variable:#ffa657;
+  }
+:root[data-theme="dark"] body[data-code-theme="github"] .code-block,
+:root[data-theme="oled"] body[data-code-theme="github"] .code-block{
+  --text-primary:#262019;--text-secondary:#4A4234;--text-tertiary:#5C5344;
+}
+:root[data-theme="light"] body[data-code-theme="github-dark"] .code-block{
+  --text-primary:#EFE7D8;--text-secondary:#B4AA97;--text-tertiary:#B0A58F;
+}
+/* FIX10-UI: required mark (surface pass). */
+.sg-required-mark{color:var(--danger);font-weight:600;}
+/* FIX10-UI: notebook picker on Sangam tokens. */
+.nb-source-picker{border:1px solid var(--border);border-radius:var(--radius-sm);
+  padding:var(--space-6);margin-bottom:var(--space-5);background:var(--bg-surface);}
+body[data-code-theme] .code-block{color:var(--hljs-color);}
+
+/* FIX11-UI: non-text contrast (WCAG 1.4.11). Measured form-control
+   borders 1.09-1.75:1 in light/dark/oled (71-88 fields per theme):
+   the hairline that organises panels cannot also be the only sign
+   of where to type. Fields, the composer and switch tracks take the
+   --border-control pencil line (>=3:1 on every ground); panel
+   hairlines stay soft. Border colour only, so borderless fields
+   inside pill/composer containers stay borderless. */
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="hidden"]):not([type="submit"]):not([type="button"]),
+select,textarea{border-color:var(--border-control,var(--border-strong))!important;}
+input:focus,select:focus,textarea:focus{border-color:var(--accent)!important;}
+input[aria-invalid="true"],select[aria-invalid="true"],textarea[aria-invalid="true"]{border-color:var(--danger)!important;}
+.composer{border-color:var(--border-control,var(--border-strong));}
+.composer:focus-within{border-color:var(--accent);}
+.switch-track{border-color:var(--border-control,var(--border-strong));}
+.switch-thumb{border:1px solid var(--border-control,var(--border-strong));}
+input[type="range"]{accent-color:var(--accent);}
+/* FIX11-UI: selected / keyboard-highlighted rows were a background
+   tint only (~1.1:1) — a sighted keyboard user could lose the row.
+   A calm inset pencil line names the current row in every theme. */
+.segmented button.active,.sp-cat.active,.popover-option.selected,
+.create-new-menu button.selected,.trigger-menu .slash-item.active,
+.palette-item.selected,.model-option.selected,
+.sg-segment[aria-pressed="true"]{
+  box-shadow:inset 0 0 0 1px var(--border-control,var(--border-strong));}
+/* FIX11-UI: toasts sat on the chrome (measured y=14 covering the
+   phone topbar 0-55px and tab strip to 106px; dismiss overlapped
+   the notifications bell 33x19px). They now land below the chrome
+   so tabs, bell and new-tab stay tappable while a notice shows. */
+.toast-container{top:60px;}
+@media (max-width:900px){
+  .toast-container{top:calc(112px + env(safe-area-inset-top));}
+}
+/* FIX11-UI: sidebar resize focus was a 2px 55%-accent line
+   (~2.2:1 on paper); full accent, 3px, like the panel divider. */
+.sidebar-resize:focus-visible::after{width:3px;background:var(--accent);}
+
+/* FIX11-CHATBOX: one calm surface (no box-in-a-box), 14px text,
+   quiet pill row, Send alone bottom-right; phone heights/targets
+   protected, clipped model menu + 320px wrap fixed. Measured
+   before/after in docs/planning/fix11/FIX11-CHATBOX.md. */
+.composer{border-radius:var(--radius-lg);
+  padding:var(--space-4) var(--space-6) var(--space-4);
+  box-shadow:var(--shadow-1);}
+.composer:hover{box-shadow:var(--shadow-2);}
+.composer:focus-within{box-shadow:var(--shadow-2),
+  0 0 0 3px color-mix(in srgb,var(--accent) 18%,transparent);}
+/* One surface: the composer ring is the focus indicator, so the
+   textarea carries no outline/border of its own (box-in-a-box). */
+.composer-row{min-height:0;background:transparent;}
+.composer-textarea{font-size:calc(var(--text-base) * var(--font-scale));
+  line-height:1.55;padding:var(--space-2) var(--space-4);
+  min-height:32px;border-radius:0;}
+.composer .composer-textarea:focus,.composer .composer-textarea:focus-visible{
+  outline:none;border:none;box-shadow:none;}
+@media (forced-colors:active){
+  .composer:focus-within{outline:2px solid CanvasText;outline-offset:2px;}}
+.composer-controls{gap:var(--space-2);padding:var(--space-2) 0 0;}
+.composer-controls .model-selector{order:0;}
+/* Quiet meta, pushed right; Send is the last thing in the corner. */
+.composer-meta{flex:0 1 auto;margin-left:auto;min-width:0;}
+.composer-provider{white-space:nowrap;overflow:hidden;
+  text-overflow:ellipsis;min-width:0;}
+.composer-controls .send-btn,.composer-controls :is(#stopBtn,.chat-stop-btn){
+  margin-left:0;flex:0 0 auto;}
+/* One dot, not two: the status dot stays, the provider dot lives
+   in the dropdown where providers are compared. */
+.composer-controls .model-selector-btn .provider-dot{display:none;}
+.model-dropdown{left:0;transform:translateY(6px);}
+.model-selector.open .model-dropdown{transform:translateY(0);}
+.composer-more{width:min(400px,calc(100vw - var(--space-16)));}
+@media (min-width:641px){
+  .composer-textarea{max-height:min(200px,40dvh);}
+  .composer-controls .icon-btn{width:36px;height:36px;
+    border-radius:var(--radius-pill);font-size:var(--text-sm);}
+  .composer-controls .icon-btn:hover{background:var(--bg-hover);
+    color:var(--text-primary);}
+  .composer-controls .model-selector-btn{height:36px;border-color:transparent;
+    background:transparent;
+    border-radius:var(--radius-pill);padding:var(--space-2) var(--space-5);
+    gap:var(--space-3);}
+  .composer-controls .model-name{font-size:var(--text-sm);}
+  .composer-controls .pill-control{min-height:36px;border-color:transparent;
+    background:transparent;
+    border-radius:var(--radius-pill);padding:var(--space-2) var(--space-5);
+    font-size:var(--text-sm);gap:var(--space-3);}
+  .composer-controls .send-btn,
+  .composer-controls :is(#stopBtn,.chat-stop-btn){
+    width:36px;height:36px;font-size:var(--text-sm);}
+  .composer-controls :focus-visible{outline:2px solid var(--focus-ring);
+    outline-offset:2px;box-shadow:none;}
+}
+@media (max-width:640px){
+  /* Protect the phone layout the owner called okay: same rows and
+     heights, Send back on the first row's right end. */
+  .composer{padding:var(--space-3) var(--space-5) var(--space-2);}
+  .composer-controls .model-selector{order:-1;flex:1 1 110px;min-width:0;}
+  .composer-textarea{min-height:44px;}
+  .composer-controls .model-selector-btn{width:100%;}
+  .composer-controls .model-name{max-width:none;min-width:0;
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .composer-controls .send-btn,
+  .composer-controls :is(#stopBtn,.chat-stop-btn){order:5;}
+  .composer-controls>[data-format-toggle]{order:6;}
+  .composer-meta{order:7;}
+  /* Model menu anchors to the composer row, never off-screen. */
+  .composer-controls .model-selector{position:static;}
+  .model-dropdown{left:0;right:0;width:auto;
+    bottom:calc(100% + var(--space-4));transform:translateY(6px);}
+  .model-selector.open .model-dropdown{transform:translateY(0);}
+}
+@media (max-width:640px){
+  .composer-controls{padding-top:var(--space-1);}
+}
+@media (max-width:340px){
+  /* 320px: the model pill yields so Send stays on the first row. */
+  .composer-controls{gap:var(--space-1);}
+  .composer-controls .model-selector{flex:0 1 96px;}
+}
+/* OLED composer follows the black ground, not ink-brown. */
+:root[data-theme="oled"]{--composer-bg:color-mix(in srgb,var(--bg-elevated) 96%,transparent);}
+/* FIX11 seam: a toast below the chrome must never block the tab
+   strip's + button (smoke-proven intercept). Clicks pass through
+   the toast body; only its dismiss button takes pointer events. */
+.toast{pointer-events:none;}
+.toast .toast-close{pointer-events:auto;}
+
+/* FIX12-CHATBOX: deep chat-box + UI perfection, round 12.
+   Measured before in docs/planning/fix12/FIX12-CHATBOX.md (real
+   backend + Chromium 1920..480 + short windows, internal shots).
+   Phone (<=480px) layout the owner called okay is untouched. */
+
+/* 1. Scroll-to-latest sat ON the composer (bottom:14px of the whole
+   chat view; measured y850-886 over a composer at y773-890, covering
+   Format). It now floats above the composer; autoscroll.js sets the
+   exact offset from the composer-wrap height as it grows (chips,
+   follow-ups, multiline), this is the pre-JS resting place. */
+.scroll-bottom-btn{bottom:calc(100px + var(--space-6));}
+@media (max-width:640px){.scroll-bottom-btn{bottom:calc(142px + var(--space-6));}}
+
+/* 2. Narrow desktop / split-screen / 200% zoom (481-760px): the
+   reserved two-row control height never settled there — controls sat
+   in one row over ~50px of dead composer (700px: composer 144px,
+   controls done by y724 of 787). At 481-640 Send was also stranded
+   mid-row (order 5, Format + meta to its right) and the model pill
+   stretched to a 292px empty bar. One calm row, Send in the corner,
+   model pill sized to its name; the plain "Sends to X" duplicate of
+   the model button steps aside (warnings/mode stay, .has-warning). */
+@media (min-width:481px) and (max-width:760px){
+  .composer-provider:not(.has-warning){display:none;}
+}
+@media (min-width:641px) and (max-width:760px){
+  .composer-controls{min-height:0;}
+}
+@media (min-width:481px) and (max-width:640px){
+  .composer-controls{min-height:0;}
+  .composer-controls .model-selector{flex:0 1 auto;max-width:46%;}
+  .composer-controls .model-selector-btn{width:auto;max-width:100%;}
+  .composer-controls>[data-format-toggle]{order:6;}
+  .composer-meta{order:7;margin-left:auto;}
+  .composer-controls .send-btn,
+  .composer-controls :is(#stopBtn,.chat-stop-btn){order:8;}
+  .composer-controls .pill-control{border-color:transparent;background:transparent;}
+}
+/* FIX30-A: 401-480px fits one row, so Format landed right of
+   Send; end with Send like 481px+ (<=400px phone untouched). */
+@media (min-width:401px) and (max-width:480px){
+  .composer-controls>[data-format-toggle]{order:6;}
+  .composer-meta{order:7;margin-left:auto;}
+  .composer-controls .send-btn,
+  .composer-controls :is(#stopBtn,.chat-stop-btn){order:8;}
+}
+/* FIX30-A: 401-640px fine pointer had mismatched 32/28/34px
+   controls; one aligned 36px row like 641px+ (coarse untouched). */
+@media (min-width:401px) and (max-width:640px) and (pointer:fine){
+  .composer-controls .icon-btn{width:36px;height:36px;}
+  .composer-controls .model-selector-btn{height:36px;}
+  .composer-controls .pill-control{min-height:36px;}
+  body .composer-controls>[data-format-toggle].pill-control{min-height:36px;}
+  .composer-controls .send-btn,
+  .composer-controls :is(#stopBtn,.chat-stop-btn){width:36px;height:36px;}
+}
+
+/* 3. Welcome void: at 1280x900 the greeting block ended at y527 and
+   the composer started at y800 — a third of the screen empty, the
+   opposite of ChatGPT/Claude/Muse where greeting + composer read as
+   one centred group. Centre the welcome in the scroll area (desktop
+   and tablet), tighten its rhythm, and keep suggestions two-across
+   until they truly cannot fit (the 900px breakpoint stacked four
+   620px cards, pushing two below the fold at 900x700). */
+@media (min-width:641px){
+  .chat-scroll:has(.welcome-screen:not(.hidden)) .chat-column{
+    min-height:100%;display:flex;flex-direction:column;justify-content:center;}
+  .welcome-screen{padding-top:var(--space-8);padding-bottom:var(--space-8);}
+  .suggestion-grid{grid-template-columns:1fr 1fr;}
+}
+.welcome-mark{margin-bottom:var(--space-8);}
+.welcome-logo-mark{width:64px;height:64px;}
+.welcome-screen h1{line-height:1.2;}
+.welcome-sub{margin-bottom:var(--space-10);}
+.welcome-keyhints{margin-top:var(--space-8);}
+.suggestion-card{gap:var(--space-5);padding:var(--space-6) var(--space-7);}
+.suggestion-card i{width:32px;height:32px;flex:0 0 32px;border-radius:var(--radius-10);}
+
+/* 4. Message type: the owner's own words were the smallest text in
+   the chat (13.1px user bubble vs 16px assistant prose vs 14px
+   composer). One reading size for both sides; assistant headings
+   step down from billboard (h2 measured 32px over 16px body) to a
+   document scale; tables/inline code/quote lose the heavy tan. */
+.msg.user .msg-content{
+  font-size:calc(var(--text-base) * var(--font-scale));line-height:1.55;
+  padding:var(--space-5) var(--space-8);border-radius:18px;}
+@media (min-width:641px){
+  .msg.user .msg-content{max-width:min(75%,40rem);}
+}
+.msg-author{font-size:var(--text-meta);font-weight:600;color:var(--text-secondary);}
+.msg-actions{margin-top:var(--space-3);}
+.assistant-response h1{font-size:var(--text-chat-h1);}
+.assistant-response h2{font-size:var(--text-chat-h2);}
+.assistant-response h3{font-size:var(--text-chat-h3);}
+.assistant-response h4{font-size:var(--text-chat-h4);}
+.assistant-response h5{font-size:var(--text-chat-h5);}
+.assistant-response h6{font-size:var(--text-chat-h6);}
+.assistant-response p{margin-bottom:var(--space-6);}
+.assistant-response li{margin-bottom:var(--space-2);}
+.assistant-response blockquote{
+  font-style:normal;background:color-mix(in srgb,var(--bg-elevated-2) 55%,transparent);}
+.assistant-response code:not(pre code){background:var(--bg-elevated-2);}
+.assistant-response table{font-size:var(--text-body);}
+.assistant-response th,.assistant-response td{padding:var(--space-4) var(--space-6);}
+.assistant-response thead th{
+  background:color-mix(in srgb,var(--bg-elevated-2) 55%,transparent);}
+
+/* 5. Quiet meta: "~0 tokens" in a bordered pill with an info icon was
+   permanent clutter beside Send (ChatGPT/Claude show nothing until it
+   matters). The estimate is plain text now, and chat.js hides the
+   pure "~0 tokens" state; context/cost/warning states still show. */
+.composer-meta .token-counter{background:transparent;border-color:transparent;}
+.composer-meta .token-counter:hover{background:var(--bg-hover);}
+.composer-meta .token-counter.warning{background:var(--warning-soft);}
+.composer-meta .token-counter.danger{background:var(--danger-soft);}
+.token-counter[hidden]{display:none;}
+.composer-provider{color:var(--text-tertiary);}
+
+/* 6. Slash/trigger menus stretched the full 818px composer width with
+   the label stranded at the far edge. A compact anchored menu, like
+   Claude's, with the label beside the command. */
+.slash-menu,.trigger-menu{right:auto;width:min(560px,100%);max-height:320px;}
+.slash-item{padding:var(--space-3) var(--space-5);}
+.slash-item small{line-height:1.4;}
+
+/* 7. Attachment chip truncated the name at ~15 chars inside a 220px
+   chip with dead space before the remove button. */
+.file-chip{max-width:280px;}
+.file-chip-info{flex:1 1 auto;}
+
+/* FIX13-CHATBOX: reference-standard rebuild (docs/planning/fix13/
+   REFERENCE-SPECS.md). One grid, Send alone in the corner, menus as
+   single-column lists that never clip, deliberate placement for
+   every control. Desktop/tablet (>=641px) unless noted; the phone
+   layout the owner called okay is protected. */
+
+/* 1. One alignment grid: message text sat at x381-1169 while the
+   composer sat at x370-1190 and the compare bar ended at x1268 —
+   three grids on one screen. Composer outer edge now equals the
+   message content edge (column max minus its inline padding) and
+   the compare bar joins the same edge with full-size buttons. */
+@media (min-width:641px){
+  /* The scroll area loses its 8px scrollbar width; reserve the same
+     gutter beside the composer so both centre on one axis. Padding,
+     not overflow-y:scroll — overflow clipped the More menu that
+     opens above the composer (FIX13 seam, ref4 Tune unreachable). */
+  .composer-wrap{padding-inline:var(--space-8) calc(var(--space-8) + var(--space-4));}
+  .composer{max-width:calc(var(--chat-max-w) - var(--space-8) * 2);
+    padding:var(--space-4);}
+  .composer-textarea{padding:var(--space-2) var(--space-4);}
+  .composer-controls{padding:var(--space-2) 0 0;}
+  .composer-controls .model-selector-btn,
+  .composer-controls .pill-control{padding-inline:var(--space-4);}
+  .chat-compare-bar{
+    width:min(calc(var(--chat-max-w) - var(--space-8) * 2),
+      calc(100% - var(--space-8) * 2));
+    margin-inline:auto;padding-inline:0;gap:var(--space-2);
+    transform:translateX(-5px);}
+  .chat-compare-bar .chat-tool-btn{min-height:32px;opacity:1;
+    color:var(--text-secondary);padding:var(--space-2) var(--space-4);
+    border-radius:var(--radius-sm);}
+  .chat-compare-bar .chat-tool-btn:hover{background:var(--bg-hover);
+    color:var(--text-primary);}
+}
+
+/* 2. Send alone in the corner: plain "Sends to X" named the model a
+   second time in the same row (fix12 hid it only at narrow widths).
+   Mode/warning text (.has-warning) still shows at every width. */
+.composer-provider:not(.has-warning){display:none;}
+
+/* 3. A long provider model name stretched its button to 339px and
+   crowded the row; cap and ellipsise like the reference pickers. */
+@media (min-width:641px){
+  .composer-controls .model-name{display:inline-block;max-width:190px;
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+    vertical-align:middle;}
+}
+
+/* 4. Model menu clipped off-screen in short windows (1024x480:
+   y=-25, search cut off). Cap to the viewport and scroll inside;
+   one menu radius (14px) shared with More. */
+.model-dropdown{max-height:min(440px,calc(100dvh - 120px));
+  border-radius:var(--radius-md);}
+.model-list{min-height:0;}
+.model-dropdown-search{padding:var(--space-4) var(--space-6);}
+.model-group-label{padding:var(--space-5) var(--space-5) var(--space-2);}
+
+/* 5. More was a ragged two-column grid on desktop (Chat|Tools, Tune
+   alone, Voice|checkbox...). A menu is a single-column list: 320px,
+   38px rows, one aligned icon column. Phones keep two columns
+   (fix4: one column was 43% of a phone screen). */
+@media (min-width:641px){
+  .composer-more{grid-template-columns:minmax(0,1fr);
+    width:min(320px,calc(100vw - var(--space-16)));
+    max-height:min(70dvh,520px);border-radius:var(--radius-md);
+    padding:var(--space-3);}
+  .composer-more .pill-control,.composer-more .query-mode-toggle{
+    min-height:38px;padding:var(--space-2) var(--space-4);
+    gap:var(--space-4);border-radius:var(--radius-sm);}
+  .composer-more .pill-control>i:first-child{width:18px;
+    text-align:center;flex:0 0 18px;}
+  .composer-more-group{margin:var(--space-4) var(--space-4) var(--space-2);}
+  .composer-more-group:first-child{margin-top:var(--space-2);}
+  /* A hidden row (reply-format label) still took a grid lane and
+     left a blank gap mid-menu: hidden means gone. */
+  .composer-more [hidden]{display:none !important;}
+  .composer-more .settings-hint{margin:0;}
+}
+
+/* 6. Sources panel grew the composer to 415px and its hint text
+   overlapped the note-search input (settings-hint negative margin).
+   It scrolls inside itself now; text and inputs keep their lanes.
+   Escape handling is in chat.js (close + focus back to Sources). */
+.nb-source-picker{max-height:min(46dvh,420px);overflow:auto;
+  border-radius:var(--radius-md);padding:var(--space-7);}
+.nb-source-picker .settings-hint{margin-top:0;}
+.nb-source-picker [data-note-picker-search]{display:block;width:100%;
+  margin-bottom:var(--space-4);}
+.nb-source-picker [data-note-picker-list] .settings-hint{margin:0;}
+
+/* 7. Reference sizes for the small chrome: follow-up chips were
+   21px, message actions 27px, code header a 49px band. */
+.chat-followup-chip{display:inline-flex;align-items:center;
+  min-height:32px;padding:var(--space-3) var(--space-6);}
+.msg-action-btn{min-height:32px;padding:var(--space-2) var(--space-5);}
+.msg-actions{gap:var(--space-2);}
+.code-block{border-radius:var(--radius-12);}
+.code-block-header{padding:var(--space-1) var(--space-6);}
+.code-block-controls{padding:var(--space-1) var(--space-3);}
+.assistant-response .table-scroll{border-radius:var(--radius-12);}
+
+/* 8. Welcome keyboard hints were unstyled plain text (the .kbd
+   class was never applied to the <kbd> elements) — quiet key pills
+   on the same rhythm as the suggestion cards. */
+.welcome-keyhints kbd{font-family:var(--font-mono);
+  background:var(--bg-elevated);border:1px solid var(--border-soft);
+  border-bottom-width:2px;border-radius:var(--radius-xs);
+  padding:var(--space-px) var(--space-3);color:var(--text-secondary);}
+/* FIX13-UITABS: sidebar / tab strip / artifact panel — every control in
+   a deliberate place, premium rhythm in Sangam's paper+chalk identity.
+   Reference standard (Claude/ChatGPT-class chrome, measured pattern,
+   no branding/code copied; full table in
+   docs/planning/fix13/FIX13-UITABS.md): sidebar column 260-280px with
+   one 10px inset axis; rows 36-40px, radius 8-10px, 14px titles;
+   section labels 11px semibold on the icon axis; one top-chrome axis
+   (brand, sidebar toggle, tabs, "+" share a centre line); tabs
+   36px tall, 13px, flush with the strip hairline; menus radius 12px,
+   36px rows, aligned to their trigger's edge with a 6-8px gap;
+   shadows only on floating menus, one hairline per boundary.
+   Measured before (1280px, probe_fix13_uitabs.py): toggle centre
+   2px above brand centre and its right edge 2px past the column;
+   closed-sidebar toggle floating over the chat at (8,56); RTL toggle
+   stranded mid-content; "+" centre 4px above tab centre (the 36px
+   "+" alone set the 43px strip height, tabs floated 9px down);
+   history rows ending 10px short of the column (scrollbar gutter);
+   two profile hairlines 19px apart; search field 50px tall, taller
+   than the 38px primary action; phone drawer translucent with page
+   text bleeding through; New chat 38px on touch. */
+/* One chrome axis: toggle right edge = column right edge, centre =
+   brand centre; logical inset so RTL mirrors instead of stranding
+   the toggle in the middle of the content. */
+.sidebar-toggle{left:auto;inset-inline-start:calc(var(--sidebar-w) - var(--space-5) - 40px);
+  top:calc(var(--space-6) + var(--space-1) - 2px);
+  transition:inset-inline-start var(--dur-med) var(--ease),top var(--dur-med) var(--ease);}
+/* Closed: the toggle joins the tab-strip row (same centre line as the
+   tabs) and the strip reserves its place — no floating chip over the
+   conversation. */
+@media (min-width:901px){
+  .app-shell.sidebar-closed .sidebar-toggle{left:auto;inset-inline-start:var(--space-4);top:2px;
+    background:transparent;border-color:transparent;box-shadow:none;}
+  .app-shell.sidebar-closed .tab-strip{padding-inline-start:calc(var(--space-24) + var(--space-4));}
+  .tab-strip{transition:background var(--dur-med) var(--ease),padding-inline-start var(--dur-med) var(--ease);}
+}
+@media (pointer:coarse){
+  .sidebar-toggle{inset-inline-start:calc(var(--sidebar-w) - var(--space-5) - 44px);
+    top:calc(var(--space-6) + var(--space-1) - 4px);}
+  .sidebar .new-chat-btn{min-height:44px;}
+}
+@media (min-width:901px) and (pointer:coarse){
+  .app-shell.sidebar-closed .sidebar-toggle{top:6px;}
+}
+/* Tab strip rhythm: tabs and "+" one height, one centre line, bottoms
+   flush with the hairline; 13px labels (was 12px, the smallest text
+   in the chrome). Coarse pointers keep the 44px floor. */
+@media (min-width:761px){
+  .tab{min-height:36px;font-size:var(--text-sm);gap:var(--space-3);
+    padding-inline:var(--space-5);}
+  .tab i{font-size:var(--text-sm);}
+}
+.tab-add{margin-bottom:0;}
+@media (pointer:coarse){.tab{min-height:44px;}.tab-add{width:44px;height:44px;}}
+/* Sidebar column: one inset axis (icon left edge 20px at 280px),
+   primary action first in the hierarchy, search a field not a slab. */
+.sidebar-search{padding:var(--space-1) var(--space-2) var(--space-1) var(--space-5);
+  border-radius:var(--radius-10);}
+/* History rows end on the column edge; the scrollbar lives at the
+   sidebar edge instead of eating 10px of every row. */
+.chat-history{margin-inline:calc(var(--space-2) * -1) calc(var(--space-5) * -1);
+  padding-inline:var(--space-2) 0;}
+.chat-history-label{padding-inline:var(--space-5);}
+.chat-item-text{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center;}
+.chat-item-title{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.chat-item-summary{margin-left:0;color:var(--text-tertiary);line-height:1.35;}
+.chat-item-menu-btn{border-radius:var(--radius-sm);}
+.chat-group-export-btn{border-radius:var(--radius-sm);}
+/* One hairline above the profile row, not two. */
+.sidebar-footer{border-top:none;padding-top:var(--space-3);}
+.profile-section{margin-top:0;}
+/* Menus: one row rhythm everywhere (36px, 13px), radius 12px card. */
+.profile-popup{width:min(260px,calc(100vw - 20px));}
+.profile-popup-card{width:100%;}
+.profile-popup-item{min-height:36px;font-size:var(--text-sm);}
+.chat-context-menu{border-radius:var(--radius-12);}
+.chat-context-menu button{min-height:36px;font-size:var(--text-sm);
+  border-radius:var(--radius-sm);}
+.tool-picker-menu button{min-height:36px;border-radius:var(--radius-sm);}
+/* Artifact panel close: quiet chip on the panel's inset axis. */
+.tool-split-close{top:var(--space-5);right:auto;inset-inline-end:var(--space-5);
+  min-height:36px;border-radius:var(--radius-10);box-shadow:var(--shadow-1);}
+/* Phone drawer: opaque paper (page text bled through the 84% chrome
+   tint), close button on the column's right edge. */
+@media (max-width:900px){
+  .sidebar-header{padding-inline-end:0;}
+  body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="none"]) .sidebar{
+    background:var(--surface-panel);}
+}
+/* FIX13-UIWELCOME: welcome/login/account placement + premium pass.
+   Standard studied (no branding copied): Claude sign-in split
+   composition, 16/24/32 spacing, 16/8 radii; ChatGPT auth one
+   centred card, 4-24 spacing, 8/10/16 radii, barely-there shadow.
+   Paper+chalk kept. Before/after: docs/planning/fix13/. */
+.auth-card,.auth-alt-form{width:min(100%,440px);padding:var(--space-16);
+  border-radius:var(--radius-lg);box-shadow:var(--shadow-2);}
+.auth-card--welcome{width:min(100%,980px);padding:var(--space-18) var(--space-20);}
+.auth-card--welcome[data-stage="auth"],.auth-card--plain{width:min(100%,440px);
+  padding:var(--space-16);}
+.auth-card--returning[data-stage="welcome"]{width:min(100%,860px);}
+
+.auth-headrow{display:flex;align-items:center;justify-content:space-between;
+  gap:var(--space-8);min-height:44px;}
+.auth-logo-mark{width:40px;height:40px;flex:0 0 auto;}
+.auth-logo{width:100%;height:100%;margin:0;transform:scale(1.65);}
+.auth-back-row{margin:0;}
+.auth-back-btn{min-height:44px;padding:var(--space-3) var(--space-5);
+  margin-inline-start:calc(var(--space-5) * -1);text-align:start;
+  font-size:var(--text-sm);border-radius:var(--radius-sm);}
+.auth-back-btn:hover{background:var(--bg-hover);text-decoration:none;}
+
+.auth-stage--auth,.auth-alt-form{gap:0;}
+.auth-stage--auth h1,.auth-alt-form h1{font-size:var(--text-display);
+  line-height:1.25;font-weight:650;letter-spacing:-.01em;margin-top:var(--space-8);}
+.auth-stage--auth>p,.auth-alt-form>p{font-size:var(--text-body);line-height:1.55;
+  color:var(--text-secondary);}
+#authDescription,.auth-alt-form h1+p{margin-top:var(--space-4);}
+.auth-field{display:flex;flex-direction:column;gap:var(--space-3);margin-top:var(--space-10);}
+.auth-field.hidden{display:none;}
+.auth-card label,.auth-alt-form label{margin:0;font-size:var(--text-sm);
+  font-weight:600;color:var(--text-primary);line-height:1.4;}
+.auth-card input,.auth-alt-form input{margin:0;min-height:48px;
+  padding:var(--space-6) var(--space-7);border-radius:var(--radius-10);
+  font-size:var(--text-base);line-height:1.4;}
+.auth-card input:focus,.auth-alt-form input:focus,
+.auth-welcome-langrow select:focus{outline:none;border-color:var(--accent);
+  box-shadow:0 0 0 3px rgba(var(--accent-rgb),.16);}
+.auth-field .auth-note{font-size:var(--text-meta)!important;line-height:1.5;}
+
+.auth-submit{margin-top:var(--space-12);min-height:48px;width:100%;
+  padding:var(--space-6) var(--space-8);border-radius:var(--radius-10);
+  font-size:var(--text-base);font-weight:600;line-height:1.4;
+  transition:background var(--dur-fast) var(--ease),transform var(--dur-fast) var(--ease);}
+.auth-submit:hover{filter:none;background:var(--accent-soft);}
+.auth-submit:active{filter:none;transform:scale(.99);}
+.auth-submit:disabled{opacity:.6;cursor:wait;}
+.auth-begin{min-height:48px;margin-top:0;}
+
+.auth-card .auth-forgot-link{margin-top:var(--space-4);}
+.auth-forgot-link .auth-link-btn{min-height:44px;padding:var(--space-3) var(--space-5);
+  font-size:var(--text-sm);border-radius:var(--radius-sm);}
+.auth-forgot-link .auth-link-btn:hover{background:var(--bg-hover);text-decoration:none;}
+.auth-card .auth-session-note{margin-top:var(--space-2);text-align:center;
+  font-size:var(--text-meta)!important;}
+
+.auth-error,.auth-success{margin-top:var(--space-10)!important;
+  padding:var(--space-6) var(--space-7);border-radius:var(--radius-10);
+  font-size:var(--text-sm)!important;line-height:1.5;}
+.auth-error{background:var(--danger-soft);}
+.auth-success{background:var(--success-soft);}
+.auth-error.hidden,.auth-success.hidden{display:none;}
+
+.auth-token-box{margin-top:var(--space-12);padding:var(--space-8);
+  border-radius:var(--radius-md);gap:var(--space-6);}
+.auth-token-box code{padding:var(--space-6) var(--space-7);
+  border-radius:var(--radius-10);font-size:var(--text-meta);}
+.auth-token-actions{gap:var(--space-5);align-items:stretch;}
+.auth-copy-btn{min-height:48px;padding:var(--space-5) var(--space-8);
+  border-radius:var(--radius-10);font-size:var(--text-sm);font-weight:600;flex:0 0 auto;}
+.auth-token-actions .auth-submit{margin-top:0;flex:1 1 auto;width:auto;}
+
+.auth-stage--welcome{grid-template-columns:minmax(320px,1.08fr) 1fr;
+  gap:var(--space-20);align-items:center;}
+.auth-welcome-art{gap:var(--space-6);}
+.auth-welcome-frame{padding:var(--space-6);border-radius:var(--radius-md);
+  outline:none;box-shadow:var(--shadow-1);}
+.auth-welcome-painting{border-radius:var(--radius-sm);}
+.auth-welcome-figure figcaption{margin-top:var(--space-5);
+  font-size:var(--text-meta);}
+.auth-welcome-shloka{gap:var(--space-3);min-height:6.75rem;justify-content:center;}
+.auth-card .auth-welcome-shloka-dev{font-size:var(--text-heading);line-height:1.4;
+  color:var(--text-primary);}
+.auth-card .auth-welcome-shloka-tr{font-size:var(--text-meta);line-height:1.45;}
+.auth-card .auth-welcome-shloka-mean{font-size:var(--text-sm);line-height:1.55;}
+.auth-welcome-main{gap:0;}
+.auth-card .auth-welcome-om{font-size:var(--text-heading);line-height:1.2;}
+.auth-card .auth-welcome-greeting{margin-top:var(--space-4);line-height:1.2;}
+.auth-welcome-namaste{font-size:var(--text-hero);line-height:1.2;}
+.auth-welcome-own{font-size:var(--text-title);}
+.auth-card .auth-welcome-tagline{margin-top:var(--space-6);
+  font-size:var(--text-base);line-height:1.6;max-width:38ch;}
+.auth-welcome-langrow{flex-direction:column;align-items:stretch;
+  gap:var(--space-3);margin-top:var(--space-12);}
+.auth-welcome-langrow label{font-size:var(--text-sm);font-weight:600;
+  color:var(--text-primary);}
+.auth-welcome-langrow select{min-height:48px;padding:var(--space-6) var(--space-7);
+  border-radius:var(--radius-10);font-size:var(--text-base);width:100%;}
+.auth-welcome-main .auth-begin{margin-top:var(--space-8);}
+.auth-card .auth-welcome-hint{margin-top:var(--space-5);font-size:var(--text-meta)!important;}
+
+.auth-loading{gap:var(--space-8);padding:var(--space-20) var(--space-16);}
+.auth-loading-text{font-size:var(--text-heading);line-height:1.35;}
+.auth-loading-sub{font-size:var(--text-body);line-height:1.55;max-width:38ch;}
+.auth-retry-btn{min-height:48px;padding:var(--space-6) var(--space-10);
+  border-radius:var(--radius-10);font-size:var(--text-base);font-weight:600;}
+
+.profile-popup,.profile-popup-card{width:248px;}
+.profile-popup-card{padding:var(--space-4);border-radius:var(--radius-md);}
+.profile-popup-header{gap:var(--space-6);margin-bottom:var(--space-3);
+  padding:var(--space-5) var(--space-5) var(--space-6);}
+.profile-popup-header .profile-avatar{width:36px;height:36px;}
+.profile-popup-name{font-size:var(--text-body);}
+.profile-popup-email{font-size:var(--text-meta);}
+.profile-popup-item{min-height:40px;gap:var(--space-6);
+  padding:var(--space-4) var(--space-5);font-size:var(--text-sm);margin:0;}
+.profile-popup-divider{margin:var(--space-3) var(--space-5);}
+@media (pointer:coarse){.profile-popup-item{min-height:44px;}}
+
+.pair-card-page [data-pair-body]{display:flex;flex-direction:column;}
+.pair-card-page .auth-field{margin-top:var(--space-10);}
+.pair-card-page .auth-note{margin-top:var(--space-8);line-height:1.55;}
+.pair-card-page .auth-error{margin-top:var(--space-10)!important;}
+
+@media (max-width:720px){
+  .auth-card,.auth-alt-form,.auth-card--welcome[data-stage="auth"],
+  .auth-card--plain{padding:var(--space-12) var(--space-10);}
+  .auth-card--welcome{padding:var(--space-12) var(--space-10);}
+  .auth-stage--welcome{grid-template-columns:1fr;gap:var(--space-10);}
+  .auth-card--returning .auth-stage--welcome{grid-template-columns:1fr;}
+  .auth-welcome-frame{padding:var(--space-4);}
+  .auth-welcome-namaste{font-size:var(--text-display);}
+  .auth-card .auth-welcome-tagline{font-size:var(--text-body);line-height:1.55;}
+  .auth-welcome-langrow{flex-direction:row;align-items:center;
+    gap:var(--space-5);margin-top:var(--space-8);}
+  .auth-welcome-langrow select{flex:1;width:auto;}
+  .auth-welcome-shloka{min-height:6.25rem;}
+}
+/* FIX13 documents/automation/media placement lives in
+   css/surfaces.css (async, FIX13 seam). */
+
+/* FIX14-UI: premium reference-based placement (docs/planning/fix14/).
+   Measured before (probe_fix14_ui.py, real backend): the FIX13 seam
+   left an unclosed @media(max-width:900px) above FIX13-UIWELCOME, so
+   on desktop the welcome/login block never applied (login card 460px,
+   inputs/submit 44px at 14/13.33px, Namaste 24px, language select
+   beside its label) while phones got the new geometry. Closing that
+   brace (above) restores the measured FIX13 intent; the rules below
+   reconcile what the seam left in conflict and fix the states
+   FIX13 did not centre. Reference pattern (Claude/ChatGPT/Muse,
+   ranges, no branding copied): composer text >= message text,
+   menus radius 12-16 with 36-44px rows, one menu rhythm, toasts on
+   the 16px inset grid, tabs one height at every desktop width. */
+/* Profile popup: FIX13-UITABS (260px column width, 36px menu rows)
+   and FIX13-UIWELCOME (248px, 40px rows) conflicted; the seam's
+   brace accident silently picked UITABS on desktop and UIWELCOME on
+   phones. One deliberate rhythm now: column width, menu rows,
+   44px on coarse pointers; UIWELCOME header/avatar/padding stay. */
+.profile-popup,.profile-popup-card{width:min(260px,calc(100vw - 20px));}
+.profile-popup-item{min-height:36px;}
+@media (pointer:coarse){.profile-popup-item{min-height:44px;}}
+/* Model name was 12px beside 13px More/Format in the same control
+   row. One control size. (Composer text itself already tracks the
+   user's font-size setting at the reading size — verified 14px at
+   the 14px default, same as the user's own bubble.) */
+.composer-controls .model-selector-btn{font-size:var(--text-sm);}
+/* Slash/trigger menu: radius 10 and browser-default 13.33px rows
+   beside the 14px-radius More/model menus; in short windows its
+   320px could cover the whole composer. Menu radius, chosen type,
+   viewport cap, scrolls inside itself. */
+.slash-menu,.trigger-menu{border-radius:var(--radius-md);
+  max-height:min(320px,calc(100dvh - 180px));}
+/* FIX27-A: fade only while more sits below (JS class). */
+.slash-menu.menu-more-below,.trigger-menu.menu-more-below,
+.msg-more-menu.menu-more-below{
+  mask-image:linear-gradient(180deg,#000 calc(100% - 24px),transparent);}
+.slash-item{font-size:var(--text-sm);line-height:1.45;min-height:40px;}
+/* Attachment chips sat 4px inside the composer's inner edge
+   (file-chips inline padding) with an 8px radius and 12px name
+   beside 13px controls. Chips share the textarea/control edge,
+   card radius, control type; remove target 36px (44 coarse). */
+.file-chips{padding-inline:0;}
+.file-chip{border-radius:var(--radius-12);font-size:var(--text-sm);}
+.file-chip-remove{min-width:36px;min-height:36px;}
+@media (pointer:coarse){.file-chip-remove{min-width:44px;min-height:44px;}}
+/* Toasts floated on a 14px inset with an off-token 11px radius and
+   11px body text. The 16px grid, card radius, readable type;
+   close target already 32px (44 coarse) from earlier rounds. */
+.toast-container{top:var(--space-8);right:var(--space-8);
+  width:min(320px,calc(100vw - var(--space-16)));}
+.toast{border-radius:var(--radius-12);padding:var(--space-6);}
+.toast-icon{width:24px;height:24px;border-radius:var(--radius-sm);}
+.toast-text strong{font-size:var(--text-sm);}
+.toast-text span{font-size:var(--text-meta);}
+/* Tabs dropped to 32px at 641-760px (the 36px rhythm started at
+   761px) while the strip and "+" stayed 36/41px, so the tab floated
+   off the chrome axis at split-screen/200%-zoom widths. */
+@media (min-width:641px) and (max-width:760px){
+  .tab{min-height:36px;font-size:var(--text-sm);}
+  .tab-add{width:36px;height:36px;}
+}
+/* Message/welcome edge vs composer edge at 641-900px: column
+   padding 14px put the reading edge 2px left of the composer while
+   the right edges matched. Asymmetric inline padding (16 start /
+   14 end, logical so RTL mirrors) puts both edges on the composer
+   grid; desktop >=901px already shared the edge. */
+@media (min-width:641px) and (max-width:900px){
+  .chat-column{padding-inline-start:var(--space-8);
+    padding-inline-end:var(--space-7);}
+}
+/* Settings sub-navigation chips kept 36px on coarse pointers
+   beside 44px categories. One touch floor. */
+@media (pointer:coarse){.sp-subnav-chip{min-height:44px;}}
+
+/* FIX15-CHATBOX: premium reference perfection, round 15
+   (docs/planning/fix15/FIX15-CHATBOX.md). Reference pattern
+   (Claude/ChatGPT/Muse, measured ranges in the doc): two-row box,
+   ~20px radius, 12-16px inner insets, 16px-class input text,
+   32-36px controls on one height, mic beside Send in the corner,
+   one left text axis for everything inside the box, quiet focus.
+   Desktop/tablet (>=641px) unless noted; the phone layout the
+   owner called okay is protected (mic DOM move below restores
+   its exact phone order). Speed untouched: CSS only. */
+
+/* 1. Breathing room + one axis. Measured before (1280x900):
+   composer padding 8px, control/send/bottom insets 9px against a
+   13px top text inset — cramped and asymmetric next to the
+   reference 12-16px. 12px sides / 10px bottom puts controls and
+   Send on a 13px inset, text and the model label on one 21px
+   axis. Composer-density choices keep their own padding. */
+@media (min-width:641px){
+  body:not([data-pref-composer-density="compact"]):not([data-pref-composer-density="roomy"]) .composer{
+    padding:var(--space-5) var(--space-6) var(--space-5);}
+  /* Typed words were 14px (default font scale) under 16px replies;
+     the input is the primary text on screen, never below 15px. */
+  .composer-textarea{font-size:max(15px,calc(var(--text-base) * var(--font-scale)));
+    line-height:1.5;min-height:36px;padding:var(--space-3) var(--space-4) var(--space-2);}
+  .composer-controls{gap:var(--space-3);padding-top:var(--space-3);}
+  /* Everything inside the box shares the 21px text axis: banner
+     and follow-up text, attachment-chip and Format-bar edges sat
+     at 21/9/15px before (three axes). */
+  .chat-temporary-banner,.chat-queue,.chat-background-bar,
+  .chat-followups,.composer-offline-line{
+    padding-inline:var(--space-4);}
+  .file-chips{padding-inline:var(--space-4);}
+  .format-bar{padding-inline:var(--space-4);}
+  /* Token estimate was a 24px pill floating 6px off the 36px
+     control row, 4px from Send. Same height, deliberate gap. */
+  .composer-meta{margin-right:var(--space-2);}
+  .composer-meta .token-counter{min-height:36px;
+    padding-inline:var(--space-4);font-size:var(--text-meta);}
+}
+/* Attachment chips were the composer ground on the composer
+   ground (same colour, softest border) — nearly invisible.
+   A named raised surface with the organising hairline. */
+.file-chip{background:var(--bg-surface);border-color:var(--border);}
+
+/* 2. One icon scale in the row. Measured before: model chevron
+   9px, More/Format glyphs 11px, attach/sources/Send 13px — three
+   sizes in one row reads as random. Leading glyphs 13px,
+   chevrons 10px, Send/Stop arrow 15px in its 36px circle
+   (reference send glyph is the largest mark in the row). */
+@media (min-width:641px){
+  .composer-controls>.pill-control>i:first-child{font-size:var(--text-sm);}
+  .composer-controls .model-selector-btn .fa-chevron-down,
+  .composer-controls>.pill-control>.fa-chevron-down{font-size:10px;}
+  .composer-controls .send-btn i,
+  .composer-controls :is(#stopBtn,.chat-stop-btn) i{font-size:15px;}
+  /* Focus was a full-accent border plus a 3px ring plus shadow —
+     a heavy brown frame. The AA resting boundary stays, the soft
+     ring alone names focus (still clearly visible, forced-colors
+     outline from FIX11 unchanged). */
+  .composer:focus-within{border-color:var(--border-control,var(--border-strong));}
+}
+
+/* 3. Mic beside Send. Dictation sat left of More (random middle);
+   every reference puts mic in the right cluster with Send. The
+   buttons moved in the DOM (tab order = visual order); on phones
+   the old visual order is restored exactly. */
+@media (max-width:640px){
+  #micBtn,#dictTimer,#dictCancelBtn{order:0;}
+  .composer-controls .composer-more-btn{order:1;}
+}
+
+/* 4. Split/workspace composer joins the same standard: its
+   attach/Send sat in the text row at 40/34px and its control row
+   mixed a secondary button, a labelled select and pills at
+   unmatched heights. One 36px height, 13px type, Send circle. */
+@media (min-width:641px){
+  .chat-workspace .composer-row .composer-attach,
+  .chat-workspace .composer-row .send-btn,
+  .chat-workspace .composer-row .chat-stop-btn{
+    width:36px;height:36px;flex:0 0 auto;align-self:flex-end;}
+  .chat-workspace .composer-controls .btn-secondary,
+  .chat-workspace .composer-controls select{
+    min-height:36px;font-size:var(--text-sm);
+    border-radius:var(--radius-pill);}
+  .chat-workspace .composer-controls label.settings-hint{
+    display:inline-flex;align-items:center;gap:var(--space-3);
+    font-size:var(--text-sm);margin:0;}
+}
+/* FIX15-UI: screens/buttons/content premium, nothing random
+   (docs/planning/fix15/): one control rhythm in tool surfaces
+   (13px/40px, 44 coarse), chosen type in chrome, grouped top-bar
+   actions, centred form column. Composer untouched (worker A). */
+.tool-tab-body .btn-sm{font-size:var(--text-sm);min-height:40px;}
+.tool-tab-body .provider-key-input{font-size:var(--text-sm);}
+@media (pointer:coarse){
+  .tool-tab-body .btn-sm{min-height:44px;}
+}
+.mobile-topbar .icon-btn,#sidebarToggle,.sidebar-search-filter,
+.sidebar-drawer-close,
+.profile-section{font-size:var(--text-sm);}
+.home-card{font-size:var(--text-body);}
+@media (min-width:641px) and (max-width:900px){
+  .mobile-topbar{justify-content:flex-start;gap:var(--space-2);}
+  .mobile-brand{margin-inline-end:auto;}
+}
+.sg-prose-toggle{display:block;padding-inline:0;
+  margin-top:var(--space-1);text-align:start;}
+.tool-tab-body .hub-form{margin-inline:auto;}
+.hub-form input[type="time"],.hub-form input[type="date"]{
+  display:block;width:12rem;max-width:100%;margin-top:var(--space-2);}
+[data-qn-body]{border-radius:var(--radius-sm);
+  font-size:var(--text-sm);}
+@media (pointer:coarse){[data-qn-body]{font-size:var(--text-input-mobile);}}
+.home-section .sg-prompt-row{margin-top:var(--space-4);}
+/* Automation form measured 11px helper text under checkbox labels
+   and a 12px grey fieldset legend acting as a section heading. */
+.tool-tab-body .popover-check small{font-size:var(--text-meta);}
+.tool-tab-body .hub-tools-field legend{font-size:var(--text-sm);
+  font-weight:600;color:var(--text-secondary);}
+
+/* FIX16-UI: chat chrome placement (docs/planning/fix16/). Measured
+   before (probe_fix16_ui.py, 1440px): the More menu opened against
+   the chat box's right edge (x917) while its trigger sat at x~753
+   — a menu detached from its button, unlike every reference menu
+   anchored to its trigger (chat.js now anchors it, clamped inside
+   the box; phones keep the right-edge sheet). The palette's
+   empty search list left a 12px blank band above an 11px hint;
+   assistant response time floated alone at the far right edge
+   (margin-left:auto) away from the author it describes; the chat
+   tools row ran 32px/12px under 36px tabs. */
+.palette-list:empty{display:none;}
+.palette-hint{font-size:var(--text-meta);}
+@media (min-width:641px){
+  .msg-response-time{margin-left:0;}
+  .msg-time,.msg-response-time{font-size:var(--text-meta);}
+  .chat-compare-bar .chat-tool-btn{min-height:36px;
+    font-size:var(--text-sm);}
+  .suggestion-card{line-height:1.45;}
+}
+
+/* FIX17-UI: premium placement pass (probe_fix17_ui.py, 1440px).
+   Desktop/tablet only (>=641px); phone geometry the owner called
+   okay is untouched. Reference patterns: greeting+composer read as
+   one group, menus anchor chevrons to the menu edge, hover states
+   exist on every control, message chrome says each fact once. */
+@media (min-width:641px){
+  /* 1. Welcome group floated mid-screen: greeting y325, hints end
+     y578, composer y790 — a 212px void between the group and the
+     box it belongs to. Anchor the group to the composer (calm
+     paper above, like the reference centred group), and starters
+     were 12.1px text in 58px cards: body size now. Key hints
+     11px -> 12px. */
+  .chat-scroll:has(.welcome-screen:not(.hidden)) .chat-column{
+    justify-content:flex-end;}
+  .suggestion-card{
+    font-size:calc(var(--text-base) * var(--font-scale));}
+  .welcome-keyhints{font-size:var(--text-meta);}
+  /* 2. Composer labelled pills had no hover: the desktop
+     transparent-background rule (same specificity, later) killed
+     .pill-control:hover, so More/Format stayed transparent while
+     model/attach/sources filled. One hover for the whole row.
+     The model status dot also sat between name and chevron
+     ("Mock - v"); a status mark leads its label. */
+  .composer-controls>.pill-control:hover{
+    background:var(--bg-hover);color:var(--text-primary);}
+  .composer-controls .model-selector-btn .status-dot{
+    order:-1;margin-left:0;}
+  /* 3. More menu: submenu chevrons hugged their label mid-menu
+     (Chat v at x~815 of a 743-1063 menu) with the right half
+     empty; rows were 13px secondary, the sources row 12px, group
+     headings 11px. Chevron to the menu edge, one 14px primary
+     row type, 12px headings. */
+  .composer-more .pill-control,.composer-more .query-mode-toggle{
+    font-size:var(--text-body);color:var(--text-primary);}
+  .composer-more .pill-control>i:last-child:not(:first-child){
+    margin-left:auto;color:var(--text-tertiary);}
+  .composer-more-group{font-size:var(--text-meta);}
+  /* 4. Message meta said the duration twice ("3.0s" beside the
+     author and "Done - 3.2s" under it) and the invisible
+     hover-only clock (52px, opacity 0) left a hole between
+     author and response time. The thinking line owns the
+     duration; the clock collapses until hover/focus so no
+     invisible box holds layout. */
+  .msg:has(.msg-phase-status) .msg-response-time{display:none;}
+  .msg .msg-time{max-width:0;overflow:hidden;white-space:nowrap;
+    transition:opacity 150ms ease,max-width 150ms ease;}
+  .msg:hover .msg-time,.msg:focus-within .msg-time{max-width:7em;}
+  /* 5. Model menu provider filters were 22px/11px chips under
+     46px model rows — the smallest targets in the menu. */
+  .model-provider-filters button{min-height:28px;
+    padding:var(--space-2) var(--space-6);font-size:var(--text-meta);}
+  /* 6. Follow-up chips wrapped inside the composer (100px box
+     grew to 138px+ as they arrived, more at narrow widths).
+     One deliberate row that scrolls sideways, chips on a raised
+     surface so they read as suggestions, not typed text. */
+  .chat-followups{flex-wrap:nowrap;overflow-x:auto;
+    scrollbar-width:none;padding-bottom:var(--space-2);}
+  .chat-followups::-webkit-scrollbar{display:none;}
+  .chat-followup-chip{flex:0 0 auto;background:var(--bg-surface);
+    border-color:var(--border);font-size:var(--text-sm);}
+  /* 7. Message actions were 12px tertiary labels (the quietest
+     text in the chat) at 32px; one step up, secondary colour,
+     still quieter than the reply. */
+  .msg-action-btn{font-size:var(--text-sm);color:var(--text-secondary);}
+}
+
+/* FIX18-UI: search-row focus, chat-tools row (docs/planning/fix18/).
+   Bare search inputs: the row owns the focus ring, not a 3px box
+   around the input alone excluding its icon. Chat tools: one
+   quiet text row (Find/Instructions labels are i18n-owned). */
+.model-dropdown-search input:focus-visible,.palette-input-wrap input:focus-visible,
+.tab-picker-search input:focus-visible,.sidebar-search input:focus-visible,
+.skills-search-wrap input:focus-visible{outline:none;}
+.model-dropdown-search:focus-within,.palette-input-wrap:focus-within,
+.tab-picker-search:focus-within,.skills-search-wrap:focus-within{
+  box-shadow:inset 0 0 0 2px var(--focus-ring);}
+.chat-history .no-results{text-align:left;
+  padding-inline:var(--space-7);}
+@media (min-width:641px){
+  .chat-compare-bar .chat-tool-btn i{display:none;}
+  /* Welcome group on the composer edge (was inset 10px). */
+  .welcome-screen{padding-inline:0;}
+}
+
+/* FIX19-UI: premium placement (docs/planning/fix19/). Desktop only;
+   phone geometry the owner called okay is untouched. Measured
+   before at 1440px (probe_fix19_ui.py): tab picker x89 vs trigger
+   x373 (JS anchor, tabs.js); model menu search square-cornered
+   over its 14px radius with a second unexplained status dot per
+   row; slash right-labels squeezed descriptions into 64px rows
+   beside 48px rows; sources select/search/buttons at 12px with a
+   29px search beside 36px controls and Clear/Done equal weight;
+   chat-tools row floating with no header edge; tab-close glyph
+   11px; sidebar chat rows 52px for one line; follow-up chips
+   inside the composer grew it 100px to 142px. */
+@media (min-width:641px){
+  .model-dropdown{overflow:hidden;}
+  .model-dropdown-search{border-radius:var(--radius-md) var(--radius-md) 0 0;}
+  .tab-picker-search{border-radius:var(--radius-sm);}
+  /* Status dot kept (FIX19 seam): it carries Key linked / local /
+     not-linked per row; hiding it lost that meaning (smoke). */
+  .slash-menu .slash-item-label{display:none;}
+  .nb-source-picker select,.nb-source-picker .btn-sm,
+  .nb-source-picker [data-note-picker-search]{font-size:var(--text-sm);}
+  .nb-source-picker [data-note-picker-search]{min-height:36px;}
+  #nbPickerDone{background:var(--accent);color:var(--on-accent);
+    border-color:var(--accent);}
+  .chat-compare-bar{border-bottom:1px solid var(--border-soft);
+    padding-bottom:var(--space-2);}
+  .tab .tab-close{font-size:var(--text-meta);}
+  .chat-item{padding-block:var(--space-2);}
+  /* Follow-up chips stay in flow (FIX19 seam): absolute chips
+     above the composer intercepted clicks on the last reply's
+     message actions (smoke timeout). In-flow reserves layout. */
+}
+
+/* FIX20-UI: premium placement (docs/planning/fix20/). Desktop only. */
+@media (min-width:641px){
+  .msg-actions{position:relative;}
+  .msg:has(.msg-more-menu:not(.hidden)){
+    content-visibility:visible;position:relative;
+    z-index:var(--z-menu);}
+  .msg-more-menu{position:absolute;top:calc(100% + 6px);left:0;
+    z-index:var(--z-menu);display:flex;flex-direction:column;flex-wrap:nowrap;
+    gap:var(--space-1);width:280px;
+    max-height:min(360px,calc(100dvh - 120px));overflow-y:auto;
+    padding:var(--space-3);background:var(--surface-raised);
+    border:1px solid var(--border);border-radius:var(--radius-md);
+    box-shadow:var(--shadow-3);}
+  .msg-more-menu.msg-more-menu-up{top:auto;bottom:calc(100% + 6px);}
+  .msg-more-menu .msg-action-btn{width:100%;min-height:38px;
+    justify-content:flex-start;text-align:left;
+    padding:var(--space-3) var(--space-5);gap:var(--space-4);
+    font-size:var(--text-sm);color:var(--text-primary);
+    border-radius:var(--radius-sm);}
+  .msg-more-menu .msg-action-btn i{width:16px;text-align:center;
+    color:var(--text-tertiary);flex:0 0 auto;}
+  .msg-more-menu .msg-action-btn:not(:has(i)){
+    padding-inline-start:calc(var(--space-5) + 24px);}
+  .msg-more-menu .feedback-btn::after{content:attr(aria-label);}
+  .nb-source-picker{position:absolute;left:0;right:0;
+    bottom:calc(100% + 8px);z-index:var(--z-overlay-low);
+    margin-bottom:0;background:var(--surface-raised);
+    box-shadow:var(--shadow-3);}
+  .sidebar-search{height:40px;}
+  .sidebar-search input{min-height:0;}
+  .sidebar-search-filter{height:32px;min-width:32px;}
+  .palette-modes{padding-inline:var(--space-3);}
+  .palette-modes button{font-size:var(--text-sm);}
+  .palette-input-wrap{margin:var(--space-3) var(--space-3) 0;
+    padding:var(--space-5) var(--space-6);
+    border:1px solid var(--border-soft);
+    border-radius:var(--radius-10);}
+  .composer-meta .token-counter{height:28px;min-height:28px;}
+}
+
+/* FIX31-A: 431-640 menu widths. */
+@media (min-width:431px) and (max-width:640px){.model-dropdown{right:auto;width:min(360px,calc(100vw - 24px));}}
+@media (min-width:431px) and (max-width:640px) and (pointer:fine){.composer-more{grid-template-columns:minmax(0,1fr);width:min(320px,94vw);max-height:min(70dvh,520px);}}
+/* FIX21-CHAT: composer premium perfection (docs/planning/fix21/).
+   Before (probe_fix21_chat.py): composer 462-1250 vs message edge
+   461-1249 at 1440px, 704 vs 702 at 1024px; Mode/Tools/Tune
+   expanded in flow in More (393->520px jump, clipped options,
+   13.33px type, card-in-card); model menu 380px, slash 560px;
+   Format bar 45px; focus a double frame. >=641px only; phone
+   374x134 untouched, Back row hidden there. */
+.popover-back{display:none;}
+@media (min-width:901px){
+  /* 1. One grid, exact at wide and constrained widths. */
+  .composer-wrap{padding-inline:calc(var(--space-8) - 1px)
+    calc(var(--space-8) + var(--space-4) + 1px);}
+  .composer{width:min(calc(var(--chat-max-w) - var(--space-8) * 2),
+    calc(100% - 2px));}
+}
+@media (min-width:641px){
+  /* 2. Mode/Tools/Tune drill in over More: no jump, sheet
+     scrolls inside itself, Back/Escape return to the list. */
+  .composer-more .composer-popover{position:absolute;inset:0;z-index:2;
+    overflow:auto;overscroll-behavior:contain;margin:0;
+    padding:var(--space-3);background:var(--surface-raised);
+    border:none;border-radius:var(--radius-md);box-shadow:none;}
+  .composer-more :is(#modePopover,#tunePopover){mask-image:none;}
+  .popover-back{position:sticky;top:calc(var(--space-3) * -1);z-index:1;
+    display:flex;align-items:center;gap:var(--space-4);width:100%;
+    min-height:38px;padding:var(--space-2) var(--space-4);
+    background:var(--surface-raised);border:none;
+    border-radius:var(--radius-sm);font:inherit;
+    font-size:var(--text-body);font-weight:600;
+    color:var(--text-primary);cursor:pointer;text-align:left;}
+  .popover-back:hover{background:var(--bg-hover);}
+  .popover-back i{font-size:11px;color:var(--text-tertiary);}
+  /* 3. Chosen sheet type, not browser-default 13.33px. */
+  .composer-more .popover-option,.composer-more .popover-check{
+    font:inherit;padding:var(--space-4) var(--space-5);}
+  .composer-more :is(.popover-option,.popover-check) strong{
+    font-size:var(--text-body);}
+  .composer-more :is(.popover-option,.popover-check) small{
+    font-size:var(--text-meta);line-height:1.4;}
+  .composer-more .composer-popover fieldset{
+    border:1px solid var(--border-soft);border-radius:var(--radius-sm);
+    margin:var(--space-2) 0;padding:var(--space-3) var(--space-5);}
+  .composer-more .composer-popover select{
+    min-height:34px;font-size:var(--text-sm);}
+  /* 4. Reference menu widths: model 360px, slash 440px. */
+  .model-dropdown{width:min(360px,calc(100vw - 24px));}
+  .model-option{padding-inline-end:var(--space-7);}
+  .model-group-label{padding-top:var(--space-4);}
+  .slash-menu,.trigger-menu{width:min(440px,100%);}
+  .slash-item{min-height:44px;}
+  .slash-item>span:first-child{min-width:0;}
+  .slash-item small{white-space:nowrap;overflow:hidden;
+    text-overflow:ellipsis;}
+  /* 5. Format bar a slim strip (44px coarse floor kept). */
+  .format-bar{padding-block:var(--space-1);}
+  /* 6. Quiet focus: AA border stays, 2px ring names focus. */
+  .composer:focus-within{box-shadow:var(--shadow-2),
+    0 0 0 2px rgba(var(--accent-rgb),.12);}
+  /* Token digits do not jitter the row. */
+  .composer-meta .token-counter{font-variant-numeric:tabular-nums;}
+  /* Chip name: chosen type, full-height lane. */
+  .file-chip-name{font:inherit;min-height:32px;line-height:32px;}
+}
+@media (min-width:641px) and (pointer:fine){
+  .format-bar-btn{min-width:32px;min-height:32px;padding:var(--space-2);}
+}
+/* FIX21-UI: screens premium placement (docs/planning/fix21/).
+   Desktop only; phone untouched. Measured before at 1440px:
+   tab-picker page rows (Work/Create/Knowledge) squeezed a title
+   plus description into the 40px single-line row height; the
+   sidebar empty-state link text sat 5px left of the hint text
+   above it (negative margin + inline padding). */
+@media (min-width:641px){
+  .tab-picker-menu .tab-picker-list button:has(.tab-picker-page-text small){
+    min-height:52px;}
+  .sidebar-empty-hint-link{padding-inline:0;margin-inline:0;}
+}
+
+/* FIX23-UI: composer surfaces premium placement (docs/planning/fix23/).
+   Desktop >=641px; phone composer 374x134 untouched. Measured before
+   (probe_fix23_ui.py / probe_fix23b_ui.py, 1440x900): Sources+More+
+   Model stacked open at once; Sources panel appeared 141ms-3.2s
+   after its click; Mode rows ragged 54/71/88/105px (descriptions
+   wrapping 1-4 lines, sheet scroll 834px in a 391px box); model
+   menu shrank 440->196px on a no-match search, moving the search
+   field 244px while typing; search-clear 28x20 beside 46px rows;
+   provider filters 28px; budget dialog h3 at UA 16.38px with list
+   text indented 21px off the title edge; sources/slash panels 1px
+   inside the composer edge with inner text 5px off the text axis;
+   Tune selects 34px and Reset 36px/12px beside 38px menu rows. */
+@media (min-width:641px){
+  /* 1. One description rhythm: two lines maximum, full text stays
+     in the DOM for assistive tech; rows settle at 54/71px. */
+  .composer-more :is(.popover-option,.popover-check) small{
+    display:-webkit-box;-webkit-box-orient:vertical;
+    -webkit-line-clamp:2;line-clamp:2;overflow:hidden;}
+  /* 2. The model menu holds its height while searching: the list
+     lane keeps a floor, so no-match cannot move the search field.
+     Clear and filter chips join the menu's control rhythm. */
+  .model-list{min-height:min(300px,40dvh);}
+  .model-dropdown-search .search-clear{min-width:32px;min-height:32px;
+    display:inline-flex;align-items:center;justify-content:center;
+    flex:0 0 auto;}
+  .model-provider-filters button{min-height:32px;}
+  /* 3. Budget dialog on the chosen type scale, one left edge. */
+  .chat-budget-dialog h3{font-size:var(--text-body);
+    margin:var(--space-7) 0 var(--space-3);}
+  .chat-budget-dialog p{margin:0 0 var(--space-4);}
+  .chat-budget-dialog ul{margin:0;padding-inline-start:var(--space-9);}
+  .chat-budget-dialog li{margin-bottom:var(--space-2);}
+  /* 4. Floating panels share the composer outer edge (461/788 at
+     1440px, not 462/786); sources inner text joins the 21px
+     composer text axis. */
+  .nb-source-picker{left:-1px;right:-1px;
+    padding-inline:calc(var(--space-6) + var(--space-4));}
+  .slash-menu,.trigger-menu{left:-1px;}
+  /* 5. Tune controls on the 36px control height, Reset readable. */
+  .composer-more .composer-popover select{min-height:36px;}
+  .composer-more .composer-popover .btn-sm{min-height:36px;
+    font-size:var(--text-sm);}
+}
+
+/* FIX24-UI: premium placement (docs/planning/fix24/). Measured
+   before (probe_fix24_ui.py / probe_fix24b_ui.py, 1440x900):
+   attaching 5 files kept 2 chips and failed 3 ("Too many
+   concurrent upload requests (limit 2 per user...)") because
+   uploads fired all at once; the budget dialog put Compact
+   (y577, left) and Close (y629, right) on two ragged rows; the
+   message-edit row was 29px/12px buttons floating mid-row with
+   the hint after them; the shortcuts modal clipped 39 rows at
+   85vh with no scroll (rows past ~17 unreachable) and plain-text
+   keys 4px off the title edge; a long filename wrapped the toast
+   title to three lines (320x114). The shortcuts scroll fix is
+   width-independent (clipped on phones too, visible layout
+   unmoved); the rest is desktop >=641px, phone composer
+   374x134 untouched. */
+.shortcuts-grid{overflow-y:auto;min-height:0;}
+@media (min-width:641px){
+  /* 1. Budget dialog: one footer row, Compact left, Close right. */
+  .chat-budget-dialog form{gap:var(--space-4);}
+  .chat-budget-dialog .chat-budget-compact{margin-right:auto;}
+  /* 2. Message edit: hint quiet left, Cancel then Save (primary
+     in the corner, like every dialog) on the edit-box edge,
+     36px/13px control rhythm. */
+  .msg.user .msg-edit-actions{align-items:center;}
+  .msg.user .msg-edit-actions .settings-hint{margin-right:auto;}
+  .msg.user .msg-edit-actions button{min-height:36px;
+    font-size:var(--text-sm);border-radius:var(--radius-sm);}
+  /* 3. Shortcuts: key pills (the .kbd standard), keys on the
+     title edge, bottom fade says the list scrolls. */
+  .shortcut-row{padding-inline:0;}
+  .shortcut-row kbd{font-family:var(--font-mono);
+    font-size:var(--text-xs);background:var(--bg-elevated-2);
+    border:1px solid var(--border);border-bottom-width:2px;
+    border-radius:var(--radius-xs);
+    padding:var(--space-px) var(--space-3);
+    color:var(--text-secondary);}
+  .shortcuts-grid{mask-image:linear-gradient(180deg,
+    var(--text-primary) calc(100% - 24px),transparent);}
+  /* 4. Attachment chips one width: "Waiting to upload…" made
+     queued chips 206px beside 169px uploading ones, and every
+     status change rewrapped the row. Uniform cards, name
+     ellipsises inside. */
+  .file-chip{width:212px;}
+  /* 5. Toast title one line; the message below carries detail. */
+  .toast-text strong{white-space:nowrap;overflow:hidden;
+    text-overflow:ellipsis;}
+}
+
+/* FIX25-UI: premium placement (docs/planning/fix25/). Measured
+   before at 1440px: the model menu opened with the selected model
+   clipped to a sliver below the fold (row 764-810 in a menu ending
+   782); the sidebar rename field was 173x21 at 12px inside a 36px
+   row whose title is 14px; the Search-chats input was 28px tall
+   inside its 40px field and the model search 29px inside its row,
+   so the clickable/focusable area was smaller than the field the
+   eye sees; the scroll-to-latest button centred on the main area
+   (x860) sat 5px off the composer/message axis (x855, the column
+   centres minus the chat scrollbar). Desktop >=641px only; phone
+   composer 374x134 untouched. */
+@media (min-width:641px){
+  /* 1. Rename field on the row rhythm: 32px, control type, row
+     height unmoved (padding gives the 4px back). */
+  .chat-item:has(.chat-rename-input){padding-block:2px;}
+  /* flex:1 from the base rule squashes it inside the column
+     text container (measured 22px); the field owns its height. */
+  .chat-item .chat-rename-input{flex:none;width:100%;height:32px;
+    font-size:var(--text-sm);border-radius:var(--radius-sm);}
+  /* 2. Search inputs fill their field: the whole 40px search box
+     is the input, not a 28px strip inside it. Same for the model
+     menu search row (36px input, row height held by padding). */
+  .sidebar-search input{align-self:stretch;}
+  .model-dropdown-search{padding-block:var(--space-3);}
+  .model-dropdown-search input{min-height:36px;}
+  /* 3. Scroll-to-latest on the composer axis. */
+  .scroll-bottom-btn{left:calc(50% - 5px);}
+}
+
+/* FIX26-A: chat/composer placement (docs/planning/fix26/).
+   Desktop >=641px geometry; dot badge + edit state move
+   nothing on phones (374x134 untouched). */
+/* 1. The active-option dot is a corner badge, not a flex item:
+   states never move other controls (REFERENCE-SPECS). */
+.composer-more-btn{position:relative;}
+.composer-more-dot{position:absolute;top:5px;right:5px;}
+/* 2. Editing replaces the bubble in its own lane, and the message
+   actions leave until Cancel/Save ends the edit. */
+.msg.msg-editing .msg-actions{display:none;}
+@media (min-width:641px){
+  .msg.user .msg-edit-textarea{width:min(75%,40rem);}
+  .msg.user .msg-edit-actions{width:min(75%,40rem);
+    justify-content:flex-end;}
+}
+/* 3. Density moves the whole row: compact 32px, roomy 38px.
+   Coarse pointers keep their 44px floor. */
+@media (min-width:641px) and (pointer:fine){
+  body[data-pref-composer-density="compact"] .composer-controls
+    :is(.icon-btn,.send-btn,#stopBtn,.chat-stop-btn){
+    width:32px;height:32px;}
+  body[data-pref-composer-density="compact"] .composer-controls
+    .model-selector-btn{height:32px;}
+  body[data-pref-composer-density="compact"] .composer-controls
+    .pill-control{min-height:32px;}
+  body[data-pref-composer-density="compact"] .composer-meta
+    .token-counter{height:32px;min-height:32px;}
+  body[data-pref-composer-density="roomy"] .composer-controls
+    :is(.icon-btn,.send-btn,#stopBtn,.chat-stop-btn){
+    width:38px;height:38px;}
+  body[data-pref-composer-density="roomy"] .composer-controls
+    .model-selector-btn{height:38px;}
+  body[data-pref-composer-density="roomy"] .composer-meta
+    .token-counter{height:38px;min-height:38px;}
+}
+
+/* FIX28-A: fades only while more sits beyond the edge. */
+.model-list.menu-more-below,.composer-more.menu-more-below,.composer-more :is(#modePopover,#tunePopover).menu-more-below{mask-image:linear-gradient(180deg,#000 calc(100% - 24px),transparent);}
+@media (min-width:641px){.chat-followups.menu-more-right{mask-image:linear-gradient(90deg,#000 calc(100% - 56px),transparent);}}
+
+/* FIX32-A: chat/composer premium placement (docs/planning/fix32/).
+   Measured before (probe_fix32_chat.py, 1440x900 / 390x844):
+   follow-up chips inside the composer grew it 100->142px desktop
+   (stream CLS 0.025) and 134->280px on phones (chips wrapped to
+   four rows, 146px tall); chips also stayed up through the next
+   reply. They now sit in the message flow under their reply, one
+   scrolling row at every width, so the composer never moves when
+   suggestions land. Input text was 15px under 16px replies
+   (REFERENCE-SPECS: input >= message); attachment chips were
+   212x67px for a name and a size. */
+/* 1. Chips in flow: one row, message-column edge, fade while more
+   sits past the right edge (was desktop-only). */
+.chat-followups{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;
+  padding:var(--space-4) 0 var(--space-2);}
+.chat-followups::-webkit-scrollbar{display:none;}
+.chat-followup-chip{flex:0 0 auto;max-inline-size:min(320px,85%);
+  background:var(--bg-surface);border-color:var(--border);
+  font-size:var(--text-sm);}
+.chat-followups.menu-more-right{mask-image:linear-gradient(90deg,#000 calc(100% - 56px),transparent);}
+/* 2. Typed words at reply size on desktop; the 36px one-line slot
+   holds, so the resting composer stays 788x100. */
+@media (min-width:641px){
+  .composer-textarea{font-size:max(var(--text-prose),calc(16px * var(--font-scale)));}
+}
+/* 3. Edit box matches the user bubble it replaces (was fixed 14px
+   even at the large font setting); empty Save reads disabled. */
+.msg.user .msg-edit-textarea{font-size:calc(var(--text-body) * var(--font-scale));}
+.msg.user .msg-edit-save:disabled{opacity:.45;cursor:default;filter:none;}
+/* 4. Attachment chip: name+size in one deliberate card, not a
+   67px block; remove target and phone floor unchanged. */
+.file-chip{padding:var(--space-3) var(--space-3) var(--space-3) var(--space-5);}
+.file-chip-info{line-height:1.35;}
+
+/* FIX35-C: phone model menu targets (probe_fix35_screens.py).
+   Provider chips were 21px/11px on phones, no halo; now 32px/12px
+   at every width + coarse halo to 44px hit. Search input/clear
+   were 32px/~28x20; coarse 44px, row held. Format pill halo
+   already measures 44px hit — unchanged. */
+.model-provider-filters button{min-height:32px;
+  padding:var(--space-2) var(--space-6);font-size:var(--text-meta);}
+@media (pointer:coarse){
+  /* +2px bottom padding: the model list below covered the halo's
+     last 2px (effective hit 42px, measured). */
+  .model-provider-filters{padding-bottom:calc(var(--space-4) + 2px);}
+  .model-provider-filters button{position:relative;}
+  .model-provider-filters button::after{content:"";
+    position:absolute;inset:-6px 0;}
+  .model-dropdown-search{padding-block:var(--space-2);}
+  .model-dropdown-search input{min-height:44px;}
+  .model-dropdown-search .search-clear{min-width:44px;min-height:44px;
+    display:inline-flex;align-items:center;justify-content:center;
+    flex:0 0 auto;}
+}
+
+/* FIX39-C: chat media had no size reserve — a generated/attached
+   image (src set after an auth fetch, or lazy) landed at natural
+   size and shoved the reply text below it (CLS), and a tall image
+   could fill the whole phone screen. Reserve a calm 4:3 box at a
+   readable width; the picture fits inside it, never cropped. */
+.msg-media .media-item img{display:block;width:min(480px,100%);
+  aspect-ratio:4/3;object-fit:contain;background:var(--bg-surface);
+  border:1px solid var(--border-soft);border-radius:var(--radius-sm);}
+.msg-media .media-item video{display:block;width:min(480px,100%);
+  aspect-ratio:16/9;background:var(--bg-surface);
+  border-radius:var(--radius-sm);}

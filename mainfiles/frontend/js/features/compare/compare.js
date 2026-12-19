@@ -37,7 +37,7 @@ export async function renderCompareTab(bodyEl) {
         <p class="settings-hint" data-cmp-recipients aria-live="polite" hidden></p>
         <div class="cmp-actions">
           <button class="btn-primary" id="cmpRun" type="button" disabled>Compare</button>
-          <button class="btn-secondary hidden" id="cmpStop" type="button">Stop</button>
+          <button class="btn-secondary hidden" id="cmpStop" type="button" aria-label="Stop comparing">Stop</button>
         </div>
         <label class="cmp-blind"><input type="checkbox" id="cmpBlind"> Blind comparison — hide model identities until after the vote</label>
       </div>
@@ -432,6 +432,11 @@ export async function renderCompareTab(bodyEl) {
     const duplicates = new Set(selected).size !== selected.length;
     addBtn.disabled = Boolean(abort || blindRunning || retryAbort) || catalogLoading || selected.length >= 4
       || [...names.keys()].every((model) => selected.includes(model));
+    // FIX39-C: say why Add model is off (full / nothing left to add).
+    addBtn.title = !addBtn.disabled ? ''
+      : selected.length >= 4 ? 'Four models is the most you can compare at once'
+      : catalogLoading ? 'Wait for the model list to load'
+      : 'Every available model is already chosen';
     runBtn.disabled = Boolean(abort || blindRunning || retryAbort) || votePending || catalogLoading || selected.length < 2 || missing || duplicates
       || (blind && selected.length !== 2);
     reload.disabled = catalogLoading;

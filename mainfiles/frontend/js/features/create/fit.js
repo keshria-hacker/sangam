@@ -9,7 +9,7 @@
  * report: "unknown" stays "unknown".
  */
 import { apiGet, apiPost, apiDelete } from '../../shared/http.js';
-import { escapeHtml, setWorkspaceDraftStatus, syncRovingTabStops } from '../../shared/utils.js';
+import { escapeHtml, setWorkspaceDraftStatus, syncRovingTabStops, plural } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 
 // P38-AUTO-AGENT: one idempotency key per user intent, scoped to
@@ -40,7 +40,7 @@ function renderRows(recs) {
       <span class="fit-label ${r.fits ? 'fit-ok' : 'fit-no'}">${escapeHtml(r.fits_label)}</span>
       <span>speed: ${escapeHtml(r.speed_class)} · quality: ${escapeHtml(r.quality_class)} · context: ${escapeHtml(String(r.context))}</span>
       ${r.bottleneck && r.bottleneck !== 'none' ? `<span>bottleneck: ${escapeHtml(r.bottleneck)}</span>` : ''}
-      ${r.runnable === false ? '<span>Embeddings model — not runnable as a chat model.</span>' : ''}
+      ${r.runnable === false ? '<span>Search-matching model (embeddings) — it cannot chat.</span>' : ''}
       ${r.license ? `<span>Licence: ${escapeHtml(r.license)}</span>` : ''}
       ${r.recommended_quant ? `<span>Best quant that fits: ${escapeHtml(r.recommended_quant)} · fastest: ${escapeHtml(r.fastest_quant || '')}</span>` : ''}
       ${r.fits_multi_gpu ? '<span>Fits split across multiple GPUs.</span>' : ''}
@@ -71,10 +71,10 @@ function renderCookbookRows(recs) {
       <strong>${escapeHtml(r.name)}</strong>
       <span>${escapeHtml(r.quant)} · ${escapeHtml(String(r.est_memory_gb))} GB est.</span>
       <span class="fit-label ${r.fits ? 'fit-ok' : 'fit-no'}">${escapeHtml(r.fits_label)}</span>
-      ${r.runnable === false ? '<span>Embeddings model — not runnable as a chat model.</span>'
+      ${r.runnable === false ? '<span>Search-matching model (embeddings) — it cannot chat.</span>'
         : r.ollama_model
           ? `<button class="btn-secondary btn-sm" type="button" data-fit-action data-cookbook-download="${escapeHtml(r.ollama_model)}" aria-label="Download ${escapeHtml(r.name)}">Download</button>
-             <button class="btn-secondary btn-sm" type="button" data-fit-action data-cookbook-serve="${escapeHtml(r.ollama_model)}" aria-label="Serve and test ${escapeHtml(r.name)}">Serve &amp; test</button>
+             <button class="btn-secondary btn-sm" type="button" data-fit-action data-cookbook-serve="${escapeHtml(r.ollama_model)}" aria-label="Serve &amp; test: ${escapeHtml(r.name)}">Serve &amp; test</button>
              <button class="btn-secondary btn-sm" type="button" data-fit-action data-cookbook-serve-engine="lm-studio" aria-label="Serve ${escapeHtml(r.name)} with LM Studio">LM Studio</button>
              <button class="btn-secondary btn-sm" type="button" data-fit-action data-cookbook-serve-engine="vllm" aria-label="Serve ${escapeHtml(r.name)} with vLLM">vLLM</button>`
           : '<span>No one-click download for this model.</span>'}
@@ -98,7 +98,7 @@ function renderEngineRows(engines) {
   return `<div class="fit-ranked">${Object.values(engines).map((e) => `
     <div class="fit-row">
       <strong>${escapeHtml(e.label)}</strong>
-      <span class="fit-label ${e.reachable ? 'fit-ok' : 'fit-no'}">${escapeHtml(e.reachable ? `Reachable · ${e.model_count} model(s)` : e.status.replaceAll('_', ' '))}</span>
+      <span class="fit-label ${e.reachable ? 'fit-ok' : 'fit-no'}">${escapeHtml(e.reachable ? `Reachable · ${plural(e.model_count, 'model')}` : e.status.replaceAll('_', ' '))}</span>
       ${e.base_url ? `<span>${escapeHtml(e.base_url)}</span>` : ''}
       ${e.reachable ? (e.models || []).map((m) => `
         <span>${escapeHtml(m.id)} — ${escapeHtml(fitMarkLabel(m.fit))}${m.fit?.est_memory_gb != null ? ` · ~${escapeHtml(String(m.fit.est_memory_gb))} GB` : ''}${m.fit?.notice ? ` · ${escapeHtml(m.fit.notice)}` : ''}</span>`).join('')
@@ -148,7 +148,7 @@ export function renderModelFitSection(container) {
             <option value="chat">Chat</option>
             <option value="code">Code</option>
             <option value="reasoning">Reasoning</option>
-            <option value="embeddings">Embeddings</option>
+            <option value="embeddings">Search matching (embeddings)</option>
           </select>
         </label>
         <label>Minimum context (tokens)
@@ -210,7 +210,7 @@ export function renderModelFitSection(container) {
           <input class="provider-key-input" type="number" data-fit-llama-port value="8080" min="1024" max="65535">
         </label>
         <button class="btn-secondary btn-sm" type="button" data-fit-llama-start>Start llama.cpp server</button>
-        <button class="btn-secondary btn-sm" type="button" data-fit-llama-stop>Stop</button>
+        <button class="btn-secondary btn-sm" type="button" data-fit-llama-stop aria-label="Stop the local model server">Stop</button>
         <button class="btn-secondary btn-sm" type="button" data-fit-llama-logs-btn>Logs</button>
       </div>
       <p role="status" data-fit-llama-status></p>
@@ -491,10 +491,10 @@ export function renderModelFitSection(container) {
       const rows = data.models || [];
       const ollama = data.local_providers?.ollama;
       const localNote = ollama?.reachable
-        ? `Local Ollama is reachable (${ollama.models} model(s) installed).`
+        ? `Local Ollama is reachable (${plural(ollama.models, 'model')} installed).`
         : 'Local Ollama is not reachable — benchmarks are unavailable until it is running.';
       providersStatus.textContent = rows.length
-        ? `${rows.length} model(s) from your providers. ${localNote}`
+        ? `${plural(rows.length, 'model')} from your providers. ${localNote}`
         : `No models from linked providers. ${localNote}`;
       providersOut.innerHTML = rows.length ? renderProviderRows(rows) : '';
     } catch (error) {
@@ -679,7 +679,7 @@ export function renderModelFitSection(container) {
       const data = await (await apiPost('/models/hf/inspect', { repo })).json();
       hfRepoInspected = data.repo;
       hfStatus.textContent = data.files.length
-        ? `${data.files.length} GGUF quant(s) in ${data.repo}. ${data.note}`
+        ? `${plural(data.files.length, 'GGUF quant')} in ${data.repo}. ${data.note}`
         : data.note;
       hfOut.innerHTML = renderHfRows(data);
       syncRovingTabStops(hfOut, '[data-fit-action]');
@@ -723,6 +723,7 @@ export function renderModelFitSection(container) {
       title: `Download ${filename} (${sizeText})?`,
       message: `${notice || ''} The file downloads to Sangam's local models folder, resumes if interrupted, and is verified before use.`,
       confirmLabel: mark === 'too_big' ? 'Download anyway' : 'Download',
+      danger: false,
     });
     if (!approved) return;
     btn.setAttribute('aria-disabled', 'true');

@@ -28,7 +28,10 @@ class SeederError(ValueError):
 def parse_sitemap(xml_bytes: bytes) -> tuple[list[str], list[str]]:
     """Return (page urls, child sitemap urls) from sitemap XML."""
     # FIX7-SEC: sitemaps never need ENTITY declarations.
-    if b"<!ENTITY" in xml_bytes.upper():
+    from .xml_safety import has_entity_declaration  # noqa: PLC0415
+
+    # FIX10-SEC: encoding-aware (UTF-16 sitemap bypass).
+    if has_entity_declaration(xml_bytes):
         raise SeederError(
             "That sitemap declares XML entities, which Sangam "
             "will not expand")
@@ -58,10 +61,10 @@ def robots_sitemaps(robots_text: str) -> list[str]:
 
 async def _fetch(url: str, fetcher=None) -> bytes | None:
     """SSRF-guarded fetch; None on HTTP failure, SeederError on guard."""
-    from .ingest_url import IngestUrlError, validate_url
+    from .ingest_url import IngestUrlError, validate_url_async
 
     try:
-        validate_url(url)
+        await validate_url_async(url)
     except IngestUrlError as exc:
         raise SeederError(str(exc)) from None
     if fetcher is not None:

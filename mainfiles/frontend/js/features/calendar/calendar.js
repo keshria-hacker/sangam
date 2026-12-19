@@ -88,9 +88,9 @@ export async function renderCalendarPage(bodyEl) {
     <div class="calendar-page">
       <div class="calendar-toolbar">
         <div class="calendar-nav">
-          <button type="button" class="btn-secondary btn-sm" data-cal="prev" aria-label="Previous">‹</button>
+          <button type="button" class="btn-secondary btn-sm" data-cal="prev" aria-label="Previous period" title="Previous period">‹</button>
           <button type="button" class="btn-secondary btn-sm" data-cal="today">Today</button>
-          <button type="button" class="btn-secondary btn-sm" data-cal="next" aria-label="Next">›</button>
+          <button type="button" class="btn-secondary btn-sm" data-cal="next" aria-label="Next period" title="Next period">›</button>
           <h3 class="calendar-title" data-cal-title></h3>
         </div>
         <div class="calendar-nav" role="tablist" aria-label="Calendar view">
@@ -100,24 +100,24 @@ export async function renderCalendarPage(bodyEl) {
           <button type="button" class="btn-primary btn-sm" data-cal="new">New event</button>
         </div>
       </div>
-      <p class="settings-hint">Times shown in ${escapeHtml(TZ)}. Reminders notify in-app
+      <p class="settings-hint">Times are in your local time (${escapeHtml(TZ)}). Reminders notify in-app
         (and by push when switched on in Settings).</p>
       <form class="calendar-io" data-cal-search-form>
         <input type="search" data-cal-search placeholder="Search events… (title, place or notes)"
-          aria-label="Search events" maxlength="200">
-        <button type="submit" class="btn-secondary btn-sm">Search</button>
+          aria-label="Search events by title, place or notes" maxlength="200">
+        <button type="submit" class="btn-secondary btn-sm" aria-label="Search events">Search events</button>
         <button type="button" class="btn-secondary btn-sm" data-cal-search-clear hidden>Clear search</button>
       </form>
       <p class="settings-hint" data-cal-search-status role="status"></p>
       <div data-cal-search-results></div>
       <p class="settings-hint" data-cal-status role="status"></p>
-      <div data-cal-body><p class="settings-hint">Loading…</p></div>
+      <div data-cal-body><p class="settings-hint" role="status">Loading your calendar…</p></div>
       <div data-cal-editor></div>
       <section class="calendar-panel">
-        <h4>Import, subscribe, export</h4>
+        <h4>Bring in or take out your calendar</h4>
         <div class="calendar-io">
           <label class="btn-secondary btn-sm">Import .ics
-            <input type="file" accept=".ics,text/calendar" data-cal-import hidden>
+            <input type="file" accept=".ics,text/calendar" data-cal-import class="sr-only">
           </label>
           <button type="button" class="btn-secondary btn-sm" data-cal="export">Export .ics</button>
         </div>
@@ -171,6 +171,7 @@ export async function renderCalendarPage(bodyEl) {
     const color = /^#[0-9a-f]{6}$/i.test(ev.color || '') ? ev.color : '';
     const label = ev.all_day ? ev.title : `${fmtTime(ev.occurrence_start)} ${ev.title}`;
     return `<button type="button" class="calendar-chip" data-cal-event="${escapeHtml(ev.event_id)}"
+      title="${escapeHtml(label)}"
       data-cal-occurrence="${escapeHtml(ev.occurrence_start)}"
       ${color ? `style="border-left-color:${color}"` : ''}>${escapeHtml(label)}</button>`;
   }
@@ -214,7 +215,7 @@ export async function renderCalendarPage(bodyEl) {
         ${dayEvents.slice(0, state.view === 'month' ? 3 : 8).map(eventChip).join('')}
         ${dayEvents.length > (state.view === 'month' ? 3 : 8)
           ? `<button type="button" class="calendar-more" data-cal-more="${day.toISOString()}"
-              aria-label="Show all ${dayEvents.length} events on ${escapeHtml(fmtDay(day))}">+${dayEvents.length - (state.view === 'month' ? 3 : 8)} more</button>` : ''}
+              aria-label="+${dayEvents.length - (state.view === 'month' ? 3 : 8)} more: show all ${dayEvents.length} events on ${escapeHtml(fmtDay(day))}">+${dayEvents.length - (state.view === 'month' ? 3 : 8)} more</button>` : ''}
       </div>`);
     }
     body.innerHTML = `
@@ -568,7 +569,7 @@ export async function renderCalendarPage(bodyEl) {
             ${s.last_synced_at ? `· synced ${escapeHtml(new Date(s.last_synced_at).toLocaleString())}` : '· not synced yet'}
             ${s.last_error ? `· error: ${escapeHtml(s.last_error)}` : ''}</span></span>
           <span>
-            <button type="button" class="btn-secondary btn-sm" data-cal-sub-action data-cal-sync="${escapeHtml(s.id)}" aria-label="Sync ${escapeHtml(s.name)} now">Sync now</button>
+            <button type="button" class="btn-secondary btn-sm" data-cal-sub-action data-cal-sync="${escapeHtml(s.id)}" aria-label="Sync now: ${escapeHtml(s.name)}">Sync now</button>
             <button type="button" class="btn-secondary btn-sm" data-cal-sub-action data-cal-unsub="${escapeHtml(s.id)}" aria-label="Remove subscription ${escapeHtml(s.name)}">Remove</button>
           </span>
         </div>`).join('')

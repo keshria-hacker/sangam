@@ -771,39 +771,53 @@ def calibration_summary(rows: list[DecisionRecord | dict]) -> dict:
     outcomes the report says so and carries no accuracy number.
     """
     records = [decision_to_dict(r) for r in rows]
-    total = len(records)
-    acted = sum(1 for r in records if r["outcome"] == "acted")
-    routed = sum(1 for r in records if r["outcome"] == "routed-to-human")
-    pending = sum(1 for r in records if r["outcome"] == "pending")
-    abstained = sum(1 for r in records if r["abstained"])
+    # FIX20-SPEED: a dict row may carry ``_count`` (SQL-grouped
+    # calibration rows) — weighted sums, identical totals without
+    # expanding one dict per stored decision.
+    def _weight(record: dict) -> int:
+        try:
+            return max(0, int(record.get("_count", 1)))
+        except (TypeError, ValueError):
+            return 1
+
+    total = sum(_weight(r) for r in records)
+    acted = sum(_weight(r) for r in records if r["outcome"] == "acted")
+    routed = sum(_weight(r) for r in records
+                 if r["outcome"] == "routed-to-human")
+    pending = sum(_weight(r) for r in records
+                  if r["outcome"] == "pending")
+    abstained = sum(_weight(r) for r in records if r["abstained"])
     known = [r for r in records if r.get("user_verdict") in _USER_VERDICTS]
-    correct = sum(1 for r in known if r["user_verdict"] == "correct")
-    incorrect = len(known) - correct
+    known_total = sum(_weight(r) for r in known)
+    correct = sum(_weight(r) for r in known
+                  if r["user_verdict"] == "correct")
+    incorrect = known_total - correct
     by_engine: dict[str, dict[str, int]] = {}
     for record in records:
+        weight = _weight(record)
         bucket = by_engine.setdefault(record["engine"], {
             "total": 0, "acted": 0, "routed_to_human": 0, "abstained": 0})
-        bucket["total"] += 1
+        bucket["total"] += weight
         if record["outcome"] == "acted":
-            bucket["acted"] += 1
+            bucket["acted"] += weight
         elif record["outcome"] == "routed-to-human":
-            bucket["routed_to_human"] += 1
+            bucket["routed_to_human"] += weight
         if record["abstained"]:
-            bucket["abstained"] += 1
+            bucket["abstained"] += weight
     return {
         "total": total,
         "acted": acted,
         "routed_to_human": routed,
         "pending": pending,
         "abstained": abstained,
-        "known_outcomes": len(known),
+        "known_outcomes": known_total,
         "correct": correct,
         "incorrect": incorrect,
-        "accuracy_known": (correct / len(known)) if known else None,
+        "accuracy_known": (correct / known_total) if known_total else None,
         "note": ("No measured outcomes yet — no decision has been confirmed "
                  "or corrected by a user, so no accuracy is claimed."
-                 if not known else
-                 f"Accuracy over {len(known)} user-confirmed outcome(s) only; "
+                 if not known_total else
+                 f"Accuracy over {known_total} user-confirmed outcome(s) only; "
                  "unconfirmed decisions are not counted as right or wrong."),
         "by_engine": by_engine,
     }

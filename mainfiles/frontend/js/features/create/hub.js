@@ -4,9 +4,9 @@
  * Exports renderCreateHub(bodyEl). Parent wires it as a tab renderer.
  * Backend: /api/artifacts (CRUD + version history).
  */
-import { apiFetch, apiGet, apiPost, apiPut, apiDelete } from '../../shared/http.js';
+import { apiFetch, apiGet, apiPost, apiPut, apiDelete, plainApiMessage } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
-import { escapeHtml, formatTime, debounce } from '../../shared/utils.js';
+import { escapeHtml, formatTime, debounce, syncRovingTabStops } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { finalizeMarkdownRender, renderMarkdown } from '../../shared/markdown.js';
 import { wireSectionTabs, wireMoreGroup } from '../../shared/section_tabs.js';
@@ -58,15 +58,15 @@ const CODE_LANGUAGES = [
 const EDITOR_HINTS = {
   sheet: 'Spreadsheet — click a cell and type. Start with = for a formula, like =SUM(B2:B5). Export as Excel or CSV when done. No AI needed.',
   slides: 'Slides — drag slides to reorder, drag blocks to move them, double-click text to type. Present, or export as PowerPoint or PDF. No AI needed.',
-  doc: 'Markdown — use # for headings, - for lists, - [ ] for checklists. The preview on the right updates as you type.',
+  doc: 'Document — write plainly; # makes a heading, - a list, - [ ] a checklist (Markdown). The preview on the right updates as you type.',
   diagram: 'Flowchart lines — A[Start] for a box, A --> B for an arrow, C{Decision?} for a decision. The preview on the right updates as you type.',
-  spec: 'Spec document (Markdown) — constitution, spec, plan, tasks or a convergence report, published by the spec workflow. The preview on the right updates as you type.',
+  spec: 'Spec document — the plan and task list for a piece of work, written in Markdown. The preview on the right updates as you type.',
   // P3-23: figure models are JSON — state variables, box parts, readouts.
   // The preview audits the model: an intersecting part or a readout that
   // disagrees with the model fails here, before it can be saved.
-  html: 'HTML page — runs sandboxed. Persist state with await sangam.kv.get(key) / set(key, value) / delete(key) / list(); values are JSON, scoped to this page only.',
-  poster: 'Poster design (JSON) — edit it by hand in Create → Poster; this view is the raw design data.',
-  figure: 'Figure model (JSON) — state variables, isometric box parts, readouts from the same model. The preview runs the self-audit: intersecting parts or a mismatched readout fail before saving.',
+  html: 'HTML page — runs safely on its own (sandboxed). It can remember small values for this page only with sangam.kv (get / set / delete / list).',
+  poster: 'Poster design data — easier to edit by hand in Create → Poster; this view is the raw data underneath.',
+  figure: 'Figure model — the parts and measurements behind a 3D-style figure. The preview checks it first: parts that overlap, or a measurement that disagrees, stop it saving.',
 };
 const EDITOR_PLACEHOLDERS = {
   sheet: 'Item,Cost\nTrain,500\nHotel,2000\nTotal,=SUM(B2:B3)',
@@ -356,8 +356,8 @@ function showRenderCheck(resultEl, reportEl, data) {
   if (!table) { reportEl.innerHTML = ''; return; }
   const widths = [...new Set(table.map((row) => row.width))].sort((x, y) => y - x);
   const rules = [...new Set(table.map((row) => row.rule))];
-  reportEl.innerHTML = `<table class="render-check-table"><thead><tr><th>Rule</th>${widths.map((w) => `<th>${w}px</th>`).join('')}</tr></thead><tbody>${
-    rules.map((rule) => `<tr><th>${escapeHtml(rule)}</th>${widths.map((w) => {
+  reportEl.innerHTML = `<table class="render-check-table"><thead><tr><th scope="col">Rule</th>${widths.map((w) => `<th scope="col">${w}px wide</th>`).join('')}</tr></thead><tbody>${
+    rules.map((rule) => `<tr><th scope="row">${escapeHtml(rule)}</th>${widths.map((w) => {
       const row = table.find((r) => r.rule === rule && r.width === w);
       const status = row?.status || 'PASS';
       const title = (row?.findings || []).join('; ');
@@ -411,6 +411,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
     bodyEl.innerHTML = `
       <div class="create-hub">
         <div class="hub-header create-hub-header">
+          <h3 class="hub-section-title create-hub-title">Start from a template</h3>
           <div class="create-new-wrap">
             <button type="button" class="btn-primary btn-sm" id="createNewBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="createNewMenu"><i class="fa-solid fa-plus" aria-hidden="true"></i> New blank <i class="fa-solid fa-chevron-down" aria-hidden="true"></i></button>
             <div class="create-new-menu hidden" id="createNewMenu" role="menu" aria-label="New blank">
@@ -422,11 +423,12 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
         </div>
         <div id="createEditorWrap"></div>
         <div id="createListWrap">
-          <h3 class="hub-section-title">Start from a template</h3>
           <div class="hub-grid" id="createTemplates"></div>
           <h3 class="hub-section-title">Saved documents</h3>
-          <p class="settings-hint">Documents and other saved outputs live in Work › Saved outputs.</p>
-          <button type="button" class="btn-secondary" id="createSeeArtifacts">See saved outputs</button>
+          <div class="create-saved-row">
+            <p class="settings-hint">Documents and other saved outputs live in Work › Saved outputs.</p>
+            <button type="button" class="btn-secondary" id="createSeeArtifacts">See saved outputs</button>
+          </div>
         </div>
       </div>`;
 
@@ -515,6 +517,9 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
         await createArtifact(t.type, t.title, t.content);
       });
     });
+    // FIX27-C: 20 template cards were 20 Tab stops; a repeated card
+    // wall is one stop with arrow/Home/End movement (DESIGN.md).
+    syncRovingTabStops(wrap, '[data-tpl]');
   }
 
   // FIN-5 (M-P31): a template click previews before it creates — type,
@@ -600,7 +605,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
       // Documents view and its heading use.
       showToast({ type: 'success', title: `${TYPE_META[type].label} created` });
       if (request === navigationRequest && startedRevision === revision && root.isConnected) {
-        await openEditor(data.id, request);
+        await openEditor(data.id, request, { focusTitle: true });
       }
     } catch (err) {
       showToast({ type: 'error', title: 'Create failed', message: `${err?.message || String(err)} Nothing was created.` });
@@ -610,7 +615,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
 
   // ---------------------------------------------------------------- editor ---
 
-  async function openEditor(id, request = ++navigationRequest, { restoreDraft = true } = {}) {
+  async function openEditor(id, request = ++navigationRequest, { restoreDraft = true, focusTitle = false } = {}) {
     const startedRevision = revision;
     try {
       // A reopened artifact must be read after its submitted save settles.
@@ -632,6 +637,11 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
       }
       viewVersion = null;
       renderEditor();
+      // FIX33-C: creating/importing a document opened the editor but
+      // left keyboard focus on the Create tab, far from the work.
+      // Land on the title (the first field); deep-link opens keep
+      // focus where the page put it.
+      if (focusTitle) root.querySelector('#ceTitle')?.focus();
     } catch (err) {
       if (request !== navigationRequest || !root.isConnected) return;
       showToast({ type: 'error', title: 'Could not open document', message: err?.message || String(err) });
@@ -644,30 +654,43 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
     const wrap = root.querySelector('#createEditorWrap');
     const listWrap = root.querySelector('#createListWrap');
     const a = editing;
-    if (!a) { wrap.innerHTML = ''; listWrap.classList.remove('hidden'); return; }
+    // FIX13-UIDOCS: while editing, the home chrome (New blank, the
+    // job line) steps aside — one primary action (Save) per screen.
+    const homeHeader = root.querySelector('.create-hub-header');
+    const jobLine = root.closest('.create-page')
+      ?.querySelector('#createSubviewJob');
+    if (!a) {
+      wrap.innerHTML = ''; listWrap.classList.remove('hidden');
+      homeHeader?.classList.remove('hidden');
+      jobLine?.classList.remove('hidden');
+      return;
+    }
     listWrap.classList.add('hidden');
+    homeHeader?.classList.add('hidden');
+    jobLine?.classList.add('hidden');
     const m = TYPE_META[a.type] || TYPE_META.doc;
 
     wrap.innerHTML = `
       <div class="create-editor">
         <div class="create-ed-bar">
-          <button class="icon-btn" id="ceBack" title="Back to list" aria-label="Back"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i></button>
+          <button class="icon-btn" id="ceBack" title="Back to list" aria-label="Back to list"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i></button>
           <input class="provider-key-input create-ed-title" id="ceTitle" value="${escapeHtml(a.title || '')}" placeholder="${m.placeholder}" aria-label="Title">
-          <span class="settings-hint">Version ${a.version}</span>
+          <span class="settings-hint create-ed-version">Version ${a.version}</span>
+          <button type="button" class="btn-secondary btn-sm hub-danger create-ed-delete" id="ceDelete" aria-label="Delete ${escapeHtml(a.title || 'document')}"><i class="fa-solid fa-trash" aria-hidden="true"></i> Delete</button>
+          <span class="create-ed-sep" aria-hidden="true"></span>
           <div class="create-ver-wrap">
-            <button type="button" class="btn-secondary btn-sm" id="ceVersions" aria-expanded="false"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i> History</button>
+            <button type="button" class="btn-secondary btn-sm" id="ceVersions" aria-expanded="false" aria-controls="ceVersionsMenu"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i> History</button>
             <div class="create-new-menu hidden" id="ceVersionsMenu" role="group" aria-label="Saved versions"></div>
           </div>
-          <button type="button" class="btn-secondary btn-sm hub-danger" id="ceDelete" aria-label="Delete ${escapeHtml(a.title || 'document')}"><i class="fa-solid fa-trash" aria-hidden="true"></i> Delete</button>
           ${a.reproduce ? '<button type="button" class="btn-secondary btn-sm" id="ceReproduce"><i class="fa-solid fa-rotate" aria-hidden="true"></i> Reproduce</button>' : ''}
           ${a.type === 'html' ? '<button type="button" class="btn-secondary btn-sm" id="ceRenderCheck"><i class="fa-solid fa-eye" aria-hidden="true"></i> Render check</button>' : ''}
           <div class="create-ver-wrap">
-            <button type="button" class="btn-secondary btn-sm" id="ceExport" aria-expanded="false" aria-haspopup="menu" aria-controls="ceExportMenu"><i class="fa-solid fa-file-export" aria-hidden="true"></i> Export</button>
+            <button type="button" class="btn-secondary btn-sm" id="ceExport" aria-label="Export this document" aria-expanded="false" aria-haspopup="menu" aria-controls="ceExportMenu"><i class="fa-solid fa-file-export" aria-hidden="true"></i> Export</button>
             <div class="create-new-menu hidden" id="ceExportMenu" role="menu" aria-label="Export as">
               ${[['pdf','PDF'],['docx','Word (.docx)'],['xlsx','Excel (.xlsx)'],['pptx','PowerPoint (.pptx)'],['odt','OpenDocument text (.odt)'],['ods','OpenDocument sheet (.ods)'],['odp','OpenDocument slides (.odp)'],['html','Web page (.html)'],['md','Markdown (.md)'],['txt','Text (.txt)'],['csv','CSV (.csv)'],...(a.type === 'slides' ? [['handout','Handout (PDF, 2 slides a page)']] : [])].map(([f,l]) => `<button type="button" role="menuitem" data-export="${f}">${l}</button>`).join('')}
             </div>
           </div>
-          <button type="button" class="btn-primary btn-sm" id="ceSave" disabled><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> Save</button>
+          <button type="button" class="btn-primary btn-sm" id="ceSave" disabled title="Save — available after you make a change" aria-label="Save this document"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> Save</button>
         </div>
         ${a.reproduce ? `<details class="create-ed-reproduce">
           <summary>Reproduce manifest — the recorded recipe for this artifact</summary>
@@ -705,29 +728,34 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
         ${EDITOR_HINTS[a.type] ? `<p class="settings-hint create-ed-hint">${EDITOR_HINTS[a.type]}</p>` : ''}
         ${['doc', 'spec'].includes(a.type) ? `
         <div class="create-ed-tools" role="toolbar" aria-label="Document tools">
-          <button type="button" class="btn-secondary btn-sm" data-doc-insert="heading">Heading</button>
-          <button type="button" class="btn-secondary btn-sm" data-doc-insert="bold">Bold</button>
-          <button type="button" class="btn-secondary btn-sm" data-doc-insert="list">List</button>
-          <button type="button" class="btn-secondary btn-sm" data-doc-insert="table">Insert table</button>
-          <button type="button" class="btn-secondary btn-sm" data-doc-outline aria-expanded="false">Contents</button>
-          <span class="slide-toolbar-sep" aria-hidden="true"></span>
-          <label class="settings-hint">Page
-            <select class="provider-key-input" data-page-size aria-label="Page size">
-              <option value="A4">A4</option><option value="Letter">Letter</option>
-            </select></label>
-          <label class="settings-hint">Margins
-            <select class="provider-key-input" data-page-margin aria-label="Page margins">
-              <option value="18mm">Normal</option><option value="10mm">Narrow</option><option value="25mm">Wide</option>
-            </select></label>
-          <button type="button" class="btn-secondary btn-sm" data-doc-print>Print</button>
-          <span class="slide-toolbar-sep" aria-hidden="true"></span>
-          <button type="button" class="btn-secondary btn-sm" data-doc-review aria-expanded="false">Review changes</button>
-          <span class="settings-hint" data-doc-word-count role="status"></span>
+          <span class="create-tool-group" role="group" aria-label="Insert">
+            <button type="button" class="btn-secondary btn-sm" data-doc-insert="heading">Heading</button>
+            <button type="button" class="btn-secondary btn-sm" data-doc-insert="bold">Bold</button>
+            <button type="button" class="btn-secondary btn-sm" data-doc-insert="list">List</button>
+            <button type="button" class="btn-secondary btn-sm" data-doc-insert="table">Insert table</button>
+            <button type="button" class="btn-secondary btn-sm" data-doc-outline aria-expanded="false" aria-controls="ceDocOutline">Contents</button>
+          </span>
+          <span class="create-ed-sep" aria-hidden="true"></span>
+          <span class="create-tool-group" role="group" aria-label="Page">
+            <label class="settings-hint">Page
+              <select class="provider-key-input" data-page-size aria-label="Page size">
+                <option value="A4">A4</option><option value="Letter">Letter</option>
+              </select></label>
+            <label class="settings-hint">Margins
+              <select class="provider-key-input" data-page-margin aria-label="Page margins">
+                <option value="18mm">Normal</option><option value="10mm">Narrow</option><option value="25mm">Wide</option>
+              </select></label>
+            <button type="button" class="btn-secondary btn-sm" data-doc-print>Print</button>
+          </span>
+          <span class="create-tool-group create-tool-group-end" role="group" aria-label="Review">
+            <button type="button" class="btn-secondary btn-sm" data-doc-review aria-expanded="false" aria-controls="ceChangeReview">Review changes</button>
+            <span class="settings-hint create-word-count" data-doc-word-count role="status"></span>
+          </span>
         </div>` : ''}
         ${['doc', 'spec'].includes(a.type)
-          ? '<nav class="create-doc-outline" data-doc-outline-nav hidden aria-label="Document contents"></nav>' : ''}
+          ? '<nav class="create-doc-outline" id="ceDocOutline" data-doc-outline-nav hidden aria-label="Document contents"></nav>' : ''}
         ${['doc', 'spec'].includes(a.type)
-          ? '<section class="change-review" data-change-review hidden aria-label="Review changes"></section>' : ''}
+          ? '<section class="change-review" id="ceChangeReview" data-change-review hidden aria-label="Review changes"></section>' : ''}
         ${a.type === 'sheet' ? `
         <div id="ceSheetGrid" class="create-sheet-grid-host"></div>
         <textarea id="ceContent" hidden spellcheck="false"
@@ -781,7 +809,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
           });
           if (!res.ok) {
             const err = await res.json().catch(() => ({}));
-            throw new Error(err.detail || `Export failed (HTTP ${res.status})`);
+            throw new Error(plainApiMessage(res.status, err.detail));
           }
           const blob = await res.blob();
           const disposition = res.headers.get('Content-Disposition') || '';
@@ -879,6 +907,9 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
       syncDirty();
       wrap.innerHTML = '';
       listWrap.classList.remove('hidden');
+      root.querySelector('.create-hub-header')?.classList.remove('hidden');
+      root.closest('.create-page')?.querySelector('#createSubviewJob')
+        ?.classList.remove('hidden');
     });
 
     wrap.querySelector('#ceTitle').addEventListener('input', (e) => {
@@ -1040,12 +1071,12 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
               headers: { 'X-Idempotency-Key': importKey } });
             if (!res.ok) {
               const err = await res.json().catch(() => ({}));
-              throw new Error(err.detail || `Import failed (HTTP ${res.status})`);
+              throw new Error(plainApiMessage(res.status, err.detail));
             }
             const data = await res.json();
             showToast({ type: 'success', title: `Imported ${data.title}` });
             discardDocumentDraft(workspace, editing.id);
-            await openEditor(data.id);
+            await openEditor(data.id, undefined, { focusTitle: true });
           } catch (err) {
             showToast({ type: 'error', title: 'Import failed', message: err?.message || String(err) });
           }
@@ -1180,7 +1211,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
             const approved = await showConfirmDialog({
               title: 'Replace unsaved draft?',
               message: 'Your unsaved draft will be replaced with the reviewed text. You can undo this until you save or type.',
-              confirmLabel: 'Use reviewed text',
+              confirmLabel: 'Use reviewed text', danger: false,
             });
             if (!approved) return;
             if (revision !== beforeRevision) {
@@ -1667,6 +1698,14 @@ export async function renderCreateHub(bodyEl) {
     current = id;
     tabs.select(id);
     moreGroup.sync(id);
+    // FIX28-C: returning to Media with Multi-step still showing
+    // keeps the Multi-step media screen name (see renderMediaLane).
+    if (id === 'media' && sections.get('media')
+        ?.querySelector('[data-media-mode="pipeline"][aria-pressed="true"]')) {
+      subBody.dispatchEvent(new CustomEvent('sangam:section-selected', {
+        bubbles: true, detail: { id: 'studio', label: 'Multi-step media' },
+      }));
+    }
     const jobLine = bodyEl.querySelector('#createSubviewJob');
     if (jobLine) jobLine.textContent = CREATE_SUBVIEW_JOBS[id] || '';
     if (!sections.has(id)) mount(id);
@@ -1830,6 +1869,15 @@ async function renderMediaLane(container) {
     }
     hosts.single.hidden = mode !== 'single';
     hosts.pipeline.hidden = mode !== 'pipeline';
+    // FIX28-C: the screen name follows the mode. Opening
+    // Multi-step media raced the section label and the title
+    // read "Media" on desktop, "Multi-step media" on phone.
+    container.dispatchEvent(new CustomEvent('sangam:section-selected', {
+      bubbles: true,
+      detail: mode === 'pipeline'
+        ? { id: 'studio', label: 'Multi-step media' }
+        : { id: 'media', label: 'Media' },
+    }));
     void mountMode(mode);
   }
   container.querySelectorAll('[data-media-mode]').forEach((btn) => {

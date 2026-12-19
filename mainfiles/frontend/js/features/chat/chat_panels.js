@@ -411,10 +411,10 @@ export async function openOverview({ chatId, onChanged }) {
             ${c.model ? `<span class="settings-hint">${escapeHtml(c.model)}</span>` : ''}
             <p>${escapeHtml(c.excerpt || '')}</p>
             <span class="settings-hint">${[
-              c.versions ? `${c.versions} earlier version(s)` : '',
-              c.citations ? `${c.citations} citation(s)` : '',
-              c.tool_calls ? `${c.tool_calls} tool call(s)` : '',
-              c.artifacts ? `${c.artifacts} artifact(s)` : '',
+              c.versions ? `${c.versions} earlier ${c.versions === 1 ? 'version' : 'versions'}` : '',
+              c.citations ? `${c.citations} ${c.citations === 1 ? 'citation' : 'citations'}` : '',
+              c.tool_calls ? `${c.tool_calls} tool ${c.tool_calls === 1 ? 'call' : 'calls'}` : '',
+              c.artifacts ? `${c.artifacts} ${c.artifacts === 1 ? 'artifact' : 'artifacts'}` : '',
               c.has_media ? 'media' : '',
             ].filter(Boolean).join(' · ')}</span>
             <button type="button" class="btn-secondary btn-sm" data-ov-fav="${escapeHtml(c.message_id)}" aria-pressed="${Boolean(c.favourite)}">${c.favourite ? 'Favourite' : 'Mark favourite'}</button>
@@ -578,7 +578,7 @@ export function openBackgroundCommand({ chatId, modelId, onDone }) {
     <p role="status" data-cmd-status></p>
     <div class="chat-panel-actions">
       <button type="button" class="btn-secondary" data-cmd-close>Close</button>
-      <button type="button" class="btn-primary" data-cmd-run>Run</button>
+      <button type="button" class="btn-primary" data-cmd-run aria-label="Run this command in the background">Run</button>
     </div>`);
   const status = dialog.querySelector('[data-cmd-status]');
   const input = dialog.querySelector('[data-cmd-text]');

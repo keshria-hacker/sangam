@@ -2,14 +2,16 @@
  * Auth feature - Authentication overlay, login, register, password reset.
  */
 
-import { getApiBaseUrl, apiFetch, apiPost } from '../../shared/http.js';
+import { getApiBaseUrl, apiFetch, apiPost, apiIsCrossOrigin } from '../../shared/http.js';
 import { showToast, showError } from '../../shared/toast.js';
 import { escapeHtml } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { STORAGE_KEYS } from '../../shared/constants.js';
 import { initSettingsAccount, setSetting } from '../../shared/settings_store.js';
 import { t } from '../../shared/i18n.js';
-import { initWelcomePanel, markKnownUser, storedWelcomeLang } from './welcome.js';
+// FIX18-SPEED: the welcome panel lazy-loads (see initializeAuth);
+// only its tiny storage helpers are eager, via welcome_store.js.
+import { isReturningUser, markKnownUser, storedWelcomeLang } from './welcome_store.js';
 import { openSettings } from '../settings/open.js';
 import { restoreWorkspaceSession } from '../tabs/tabs.js';
 import { clearDraftRecoveryForLogout, initDraftRecovery } from '../chat/draft_recovery.js';
@@ -101,15 +103,46 @@ function showAuthError(errorEl, fields, message) {
   for (const field of fields) {
     if (!field) continue;
     field.setAttribute('aria-invalid', 'true');
-    field.setAttribute('aria-describedby', errorEl.id);
+    // Keep any standing description (e.g. the password rules) and
+    // add the error beside it instead of replacing it.
+    const described = (field.getAttribute('aria-describedby') || '')
+      .split(/\s+/).filter(Boolean);
+    if (!described.includes(errorEl.id)) described.push(errorEl.id);
+    field.setAttribute('aria-describedby', described.join(' '));
     field.addEventListener('input', () => {
       field.removeAttribute('aria-invalid');
-      if (field.getAttribute('aria-describedby') === errorEl.id) {
-        field.removeAttribute('aria-describedby');
-      }
+      const rest = (field.getAttribute('aria-describedby') || '')
+        .split(/\s+/).filter((id) => id && id !== errorEl.id);
+      if (rest.length) field.setAttribute('aria-describedby', rest.join(' '));
+      else field.removeAttribute('aria-describedby');
     }, { once: true });
   }
   fields.find(Boolean)?.focus();
+}
+
+/** Plain words for a failed auth request. The sign-in submit used
+ *  to show the raw server detail verbatim — "Failed to fetch", a
+ *  bare status text, or "[object Object]" for a validation array.
+ *  Authored 4xx messages still win; everything else speaks plainly
+ *  (the same rule http.js applies to the rest of Sangam). */
+function plainAuthMessage(err, status, detail) {
+  if (typeof detail === 'string' && detail.trim()
+      && status >= 400 && status < 500
+      && !['totp_required', 'device_revoked', 'device_expired',
+        'lan_disabled', 'token_revoked', 'token_expired'].includes(detail)) {
+    return detail;
+  }
+  if (status === 429) return 'Too many attempts just now. Wait a moment and try again.';
+  if (status >= 500) return 'Something went wrong in Sangam. Try again.';
+  if (status) return 'That could not be accepted. Check the fields and try again.';
+  const raw = String(err?.message || '');
+  if (/failed to fetch|network|load failed/i.test(raw)) {
+    return "Can't reach Sangam. Make sure it is still running, then try again.";
+  }
+  // apiFetch appends the browser's own wording in parentheses;
+  // beginners get the plain sentence without it.
+  return raw.replace(/\s*\([^)]*\)\s*$/, '')
+    || 'Something went wrong. Try again.';
 }
 
 /** Hide an auth error and clear its fields' invalid marks. */
@@ -118,9 +151,10 @@ function clearAuthError(errorEl, fields) {
   for (const field of fields) {
     if (!field) continue;
     field.removeAttribute('aria-invalid');
-    if (field.getAttribute('aria-describedby') === errorEl.id) {
-      field.removeAttribute('aria-describedby');
-    }
+    const rest = (field.getAttribute('aria-describedby') || '')
+      .split(/\s+/).filter((id) => id && id !== errorEl.id);
+    if (rest.length) field.setAttribute('aria-describedby', rest.join(' '));
+    else field.removeAttribute('aria-describedby');
   }
 }
 
@@ -297,9 +331,12 @@ function positionProfilePopup() {
     top = window.innerHeight - popupH - viewportPad;
   }
 
-  // Center horizontally on profile section, clamped to viewport
-  let left = rect.left + (rect.width / 2) - 130;
-  left = Math.max(viewportPad, left);
+  // FIX13-UITABS: align the popup's left edge with the profile row's
+  // left edge (one deliberate column edge). The old centre formula
+  // subtracted a hard-coded 130px for a 232px card, landing the menu
+  // 14px off-centre at a random-looking offset.
+  let left = Math.max(viewportPad, Math.min(rect.left,
+    window.innerWidth - popup.offsetWidth - viewportPad));
 
   popup.style.left = left + 'px';
   popup.style.top = top + 'px';
@@ -403,6 +440,14 @@ export async function initializeAuth() {
   // Show loading overlay
   elements.authOverlay.setAttribute('aria-labelledby', 'authLoadingText');
   showAuthOverlay();
+  // FIX18-SPEED: first-run / signed-out visitors will see the welcome
+  // panel — start its download now, in parallel with the status
+  // probe, so first paint is unchanged. A returning user (known-user
+  // mark set) most likely has a live session and never downloads it;
+  // if the session has expired it loads on demand below instead.
+  const welcomePromise = isReturningUser()
+    ? null
+    : import('./welcome.js').catch(() => null);
   elements.authLoading.classList.remove('hidden');
   elements.authLoadingRetry.classList.add('hidden');
   elements.authLoadingText.classList.remove('auth-loading-text--done');
@@ -419,6 +464,7 @@ export async function initializeAuth() {
   // while Sangam was still starting, leaving a dead "Could not reach
   // Sangam" screen. Keep trying patiently for 90 s with plain words;
   // the manual Retry screen remains after that.
+  if (!apiIsCrossOrigin()) localStorage.removeItem(STORAGE_KEYS.ACCESS_TOKEN);
   const deadline = Date.now() + 90000;
   let attempt = 0;
   let httpErrorAttempts = 0;
@@ -508,9 +554,18 @@ export async function initializeAuth() {
   // language, Begin — no fields); click/tap/Enter shows sign-in with
   // the language carried through. Greeting off = plain sign-in. A
   // device warning must be seen at once, so it starts at sign-in.
-  _welcomeFlow = initWelcomePanel(elements.authForm, {
-    registering, startAtSignin: Boolean(deviceDetail),
-  });
+  const welcomeModule = await (welcomePromise
+    ?? import('./welcome.js').catch(() => null));
+  if (welcomeModule) {
+    _welcomeFlow = welcomeModule.initWelcomePanel(elements.authForm, {
+      registering, startAtSignin: Boolean(deviceDetail),
+    });
+  } else {
+    // Panel files unreachable (stale copy): plain sign-in still works.
+    _welcomeFlow = null;
+    document.getElementById('authWelcomeStage')?.classList.add('hidden');
+    document.getElementById('authSigninStage')?.classList.remove('hidden');
+  }
   const paintAuthWords = () => {
     elements.authTitle.textContent = t(registering ? 'welcome_create_account' : 'welcome_sign_in');
     elements.authSubmit.textContent = t(registering ? 'welcome_create' : 'welcome_signin_btn');
@@ -518,8 +573,8 @@ export async function initializeAuth() {
   elements.authForm.addEventListener('sangam:welcome-lang', paintAuthWords);
   paintAuthWords();
   elements.authDescription.textContent = registering
-    ? 'Create the local account that protects your providers and conversations.'
-    : 'Use your local account to access your providers and conversations.';
+    ? 'Create your account on this device to protect your chats and settings.'
+    : 'Sign in to pick up your chats on this device.';
   elements.authConfirmWrap.classList.toggle('hidden', !registering);
   elements.authConfirmPassword.required = registering;
   // P7-2: the code field starts hidden; it appears only when the
@@ -529,6 +584,11 @@ export async function initializeAuth() {
   // REF-3 (M-P22): the password rules are visible on the form before
   // submit, not discovered from the first failed submit.
   elements.authPasswordRules?.classList.toggle('hidden', !registering);
+  if (registering) {
+    elements.authPassword.setAttribute('aria-describedby', 'authPasswordRules');
+  } else if (elements.authPassword.getAttribute('aria-describedby') === 'authPasswordRules') {
+    elements.authPassword.removeAttribute('aria-describedby');
+  }
   elements.authPassword.autocomplete = registering ? 'new-password' : 'current-password';
   elements.authForm.dataset.mode = registering ? 'register' : 'login';
   elements.authForgotLink.classList.toggle('hidden', registering);
@@ -604,6 +664,7 @@ async function submitAuthForm(event) {
   }
 
   elements.authSubmit.disabled = true;
+  elements.authSubmit.setAttribute('aria-busy', 'true');
   elements.authSubmit.textContent = registering ? 'Creating account…' : 'Signing in…';
 
   try {
@@ -616,7 +677,8 @@ async function submitAuthForm(event) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
-    const data = await response.json();
+    let data = {};
+    try { data = await response.json(); } catch { data = {}; }
     if (!response.ok && data.detail === 'totp_required') {
       // P7-2: password was right; this account also needs a code.
       elements.authTotpWrap?.classList.remove('hidden');
@@ -624,17 +686,28 @@ async function submitAuthForm(event) {
         'Enter the 6-digit code from your authenticator app (or a recovery code).');
       return;
     }
-    if (!response.ok) throw new Error(data.detail || 'Could not authenticate');
+    if (!response.ok) {
+      const err = new Error(plainAuthMessage(null, response.status, data.detail));
+      err.httpStatus = response.status;
+      err.detail = data.detail;
+      throw err;
+    }
 
-    localStorage.setItem(STORAGE_KEYS.ACCESS_TOKEN, data.access_token);
+    if (apiIsCrossOrigin()) localStorage.setItem(STORAGE_KEYS.ACCESS_TOKEN, data.access_token);
+    else localStorage.removeItem(STORAGE_KEYS.ACCESS_TOKEN);
     setProfile(data.username);
     markKnownUser();
     hideAuthOverlay();
     initSettingsAccount(data.username);
-    // Carry the welcome language choice into the account when the
+    // Carry the welcome language choice into a NEW account when the
     // settings schema has that option; otherwise it stays stored on
     // this device until its pack lands (honest, never dropped).
-    setSetting('language', storedWelcomeLang());
+    // FIX14-E2E: never on a returning login — the welcome default
+    // (navigator language, persisted on first paint) overwrote the
+    // account's saved language (hi -> en) on every fresh-device
+    // sign-in. The saved account language is the source of truth;
+    // Settings is where a returning user changes it.
+    if (registering) setSetting('language', storedWelcomeLang());
     initDraftRecovery(data.username);
     initDocumentDraftRecovery(data.username);
     initTunePresetAccount(data.username);
@@ -642,10 +715,18 @@ async function submitAuthForm(event) {
     showToast({ type: 'success', title: registering ? 'Account created' : 'Signed in', message: `Welcome, ${data.username}.` });
     startApplication();
   } catch (err) {
+    // Focus the field the person must change: a weak password is a
+    // password problem, not a username problem (measured: focus
+    // landed on Username and the password sat untouched).
+    const passwordProblem = /password/i.test(err.message || '');
     showAuthError(elements.authError,
-      [elements.authUsername, elements.authPassword], err.message);
+      passwordProblem
+        ? [elements.authPassword, elements.authUsername]
+        : [elements.authUsername, elements.authPassword],
+      plainAuthMessage(err, err.httpStatus, err.detail));
   } finally {
     elements.authSubmit.disabled = false;
+    elements.authSubmit.removeAttribute('aria-busy');
     elements.authSubmit.textContent = t(registering ? 'welcome_create' : 'welcome_signin_btn');
   }
 }
@@ -670,15 +751,42 @@ function showLoginForm() {
 export function initAuth() {
   elements.authForm?.addEventListener('submit', submitAuthForm);
 
+  // The overlay claims aria-modal="true" and the shell behind it is
+  // inert, but Tab still escaped to <body> (measured on the welcome
+  // step: Begin -> BODY -> Language). Cycle Tab inside the overlay.
+  elements.authOverlay?.addEventListener('keydown', (e) => {
+    if (e.key !== 'Tab') return;
+    const focusable = [...elements.authOverlay.querySelectorAll(
+      'button:not([disabled]), a[href], input:not([disabled]), '
+      + 'select:not([disabled]), textarea:not([disabled]), '
+      + '[tabindex]:not([tabindex="-1"])')]
+      .filter((el) => el.offsetParent !== null
+        && !el.closest('.hidden'));
+    if (!focusable.length) return;
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (e.shiftKey && document.activeElement === first) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault();
+      first.focus();
+    } else if (!focusable.includes(document.activeElement)) {
+      e.preventDefault();
+      first.focus();
+    }
+  });
+
   // Forgot password button
   elements.authForgotBtn?.addEventListener('click', () => {
     elements.authForm.classList.add('hidden');
     elements.authForgotForm.classList.remove('hidden');
+    elements.authOverlay.setAttribute('aria-labelledby', 'authForgotTitle');
     elements.authForgotUsername.value = '';
     elements.authForgotError.classList.add('hidden');
     elements.authTokenBox.classList.add('hidden');
     elements.authForgotSubmit.classList.remove('hidden');
-    elements.authForgotSubmit.textContent = 'Send reset token';
+    elements.authForgotSubmit.textContent = 'Show my reset code';
     elements.authForgotSubmit.disabled = false;
     elements.authForgotUsername.focus();
   });
@@ -699,7 +807,7 @@ export function initAuth() {
     }
     elements.authForgotError.classList.add('hidden');
     elements.authForgotSubmit.disabled = true;
-    elements.authForgotSubmit.textContent = 'Sending…';
+    elements.authForgotSubmit.textContent = 'Making your code…';
 
     try {
       const res = await apiFetch('/auth/forgot-password', {
@@ -712,6 +820,7 @@ export function initAuth() {
         elements.authTokenText.textContent = data.reset_token;
         elements.authTokenBox.classList.remove('hidden');
         elements.authForgotSubmit.classList.add('hidden');
+        elements.authContinueReset?.focus();
       } else {
         // Username didn't exist - vague message
         showAuthError(elements.authForgotError,
@@ -720,10 +829,11 @@ export function initAuth() {
       }
     } catch (err) {
       showAuthError(elements.authForgotError,
-        [elements.authForgotUsername], err.message);
+        [elements.authForgotUsername],
+        plainAuthMessage(err, err.status, err.detail));
     } finally {
       elements.authForgotSubmit.disabled = false;
-      elements.authForgotSubmit.textContent = 'Send reset token';
+      elements.authForgotSubmit.textContent = 'Show my reset code';
     }
   });
 
@@ -751,6 +861,7 @@ export function initAuth() {
   elements.authContinueReset?.addEventListener('click', () => {
     elements.authForgotForm.classList.add('hidden');
     elements.authResetForm.classList.remove('hidden');
+    elements.authOverlay.setAttribute('aria-labelledby', 'authResetTitle');
     elements.authResetToken.value = elements.authTokenText.textContent;
     elements.authResetPassword.value = '';
     elements.authResetConfirm.value = '';
@@ -770,7 +881,7 @@ export function initAuth() {
 
     if (!token) {
       showAuthError(elements.authResetError,
-        [elements.authResetToken], 'Please enter the reset token.');
+        [elements.authResetToken], 'Please enter the reset code.');
       return;
     }
     if (password.length < 10) {
@@ -804,13 +915,28 @@ export function initAuth() {
       elements.authResetConfirm.disabled = true;
       elements.authResetBack?.focus();
     } catch (err) {
-      showAuthError(elements.authResetError,
-        [elements.authResetToken], err.message);
+      // A weak new password belongs to the password field; a bad
+      // token belongs to the token field.
+      const field = /password/i.test(err.message || '')
+        ? elements.authResetPassword : elements.authResetToken;
+      showAuthError(elements.authResetError, [field],
+        plainAuthMessage(err, err.status, err.detail));
     } finally {
       elements.authResetSubmit.disabled = false;
       elements.authResetSubmit.textContent = 'Reset password';
     }
   });
+
+  // FIX18-CONTENT: forgot/reset are not <form>s, so Enter in a
+  // field did nothing. Enter means the step's main button.
+  for (const [form, submit] of [[elements.authForgotForm, elements.authForgotSubmit],
+      [elements.authResetForm, elements.authResetSubmit]]) {
+    form?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && e.target.matches('input')) {
+        e.preventDefault(); submit?.click();
+      }
+    });
+  }
 
   // Retry auth connection
   elements.authRetryBtn?.addEventListener('click', () => { initializeAuth(); });

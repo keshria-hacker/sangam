@@ -130,6 +130,7 @@ import os
 import re
 import time as _time
 import uuid
+from collections import OrderedDict
 from datetime import datetime, UTC
 from pathlib import Path
 from typing import Any
@@ -322,6 +323,46 @@ def _expanded(definition: dict) -> dict:
         return expand_definition(definition)
     except GraphCanvasError as exc:
         raise WorkflowError(str(exc)) from exc
+
+
+def pat_dangerous_nodes(definition: dict) -> list[str]:
+    """Node ids a PAT may not plant in a workflow draft (FIX13-SEC).
+
+    A personal API token may draft a benign manual workflow for the
+    owner to review, but these steps carry authority the token
+    itself does not have: sending email, running a skill or an
+    agent team, writing/appending workspace files, notifying an
+    external webhook, invoking another workflow (whose steps are
+    not visible here), or spending a saved integration secret as a
+    bearer token to a caller-chosen URL. Planting one in a draft
+    the owner later enables — or running it through the webhook
+    credential a create response used to hand the token — would
+    launder that authority. Draft-mode email, inbox notify and
+    plain http steps without a saved secret stay allowed.
+    """
+    try:
+        nodes = _expanded(definition).get("nodes") or []
+    except WorkflowError:
+        return ["<unexpandable>"]
+    dangerous: list[str] = []
+    for node in nodes:
+        if not isinstance(node, dict):
+            continue
+        ntype = node.get("type")
+        config = node.get("config") if isinstance(
+            node.get("config"), dict) else {}
+        bad = (
+            ntype in ("skill", "agent", "file_write", "file_append",
+                      "workflow")
+            or (ntype == "email" and config.get("mode") == "send")
+            or (ntype == "notify"
+                and config.get("channel", "inbox") != "inbox")
+            or (ntype == "http_request"
+                and bool(config.get("integration_id")
+                         or config.get("secret_ref"))))
+        if bad:
+            dangerous.append(str(node.get("id") or ntype))
+    return dangerous
 
 
 def validate_definition(definition: dict) -> list[str]:
@@ -843,18 +884,30 @@ def _control_error_kind(error: Any, results: Any) -> str | None:
 # that arrives after the run's last check lingers, but the run is
 # terminal by then and a resume creates a NEW run row (new id), so a
 # stale entry can never affect a later run.
-_PAUSED_WORKFLOW_RUNS: set[str] = set()
-_CANCELLED_WORKFLOW_RUNS: set[str] = set()
+# FIX17-SPEED: bounded LRUs — stale flags for terminal runs
+# otherwise accumulated for the process life. The cap is far
+# above any plausible concurrent-run count, so eviction only
+# ever drops long-stale flags.
+_PAUSED_WORKFLOW_RUNS: OrderedDict[str, None] = OrderedDict()
+_CANCELLED_WORKFLOW_RUNS: OrderedDict[str, None] = OrderedDict()
+_WORKFLOW_RUN_CONTROLS_MAX = 4096
+
+
+def _remember_run_control(store: OrderedDict, run_id: str) -> None:
+    store[run_id] = None
+    store.move_to_end(run_id)
+    while len(store) > _WORKFLOW_RUN_CONTROLS_MAX:
+        store.popitem(last=False)
 
 
 def request_workflow_run_pause(run_id: str) -> None:
     """Flag a running workflow run for cooperative pause (D-WF-4)."""
-    _PAUSED_WORKFLOW_RUNS.add(run_id)
+    _remember_run_control(_PAUSED_WORKFLOW_RUNS, run_id)
 
 
 def request_workflow_run_cancel(run_id: str) -> None:
     """Flag a running/paused workflow run for cooperative stop (D-WF-4)."""
-    _CANCELLED_WORKFLOW_RUNS.add(run_id)
+    _remember_run_control(_CANCELLED_WORKFLOW_RUNS, run_id)
 
 
 def is_workflow_run_pause_requested(run_id: str) -> bool:
@@ -866,11 +919,11 @@ def is_workflow_run_cancel_requested(run_id: str) -> bool:
 
 
 def _clear_workflow_run_pause(run_id: str) -> None:
-    _PAUSED_WORKFLOW_RUNS.discard(run_id)
+    _PAUSED_WORKFLOW_RUNS.pop(run_id, None)
 
 
 def _clear_workflow_run_cancel(run_id: str) -> None:
-    _CANCELLED_WORKFLOW_RUNS.discard(run_id)
+    _CANCELLED_WORKFLOW_RUNS.pop(run_id, None)
 
 
 def clear_workflow_run_controls(run_id: str) -> None:
@@ -1571,6 +1624,25 @@ def _workspace_path(raw: str, *, for_write: bool = False):
     if target != root and root not in target.parents:
         raise WorkflowError(
             "file steps stay inside your Sangam workspace folder")
+    # FIX13-SEC: the workspace root defaults to the Sangam install
+    # folder, so a file step could read .env / key files into a run
+    # record (and onward to an http step) or write .git/hooks —
+    # the read_file tool and the code workspace already refuse
+    # secret-like names; file steps did not. Refuse secret-like
+    # basenames (examples allowed, the read_file precedent) and
+    # anything under a .git directory, for reads and writes alike.
+    # Checked on the resolved target so a symlink with an innocent
+    # name pointing at a secret file is refused too.
+    from .code_workspace import is_secret_name
+
+    rel_parts = target.relative_to(root).parts if target != root else ()
+    name = target.name.lower()
+    if ".git" in rel_parts or (
+            not name.endswith((".example", ".sample", ".template"))
+            and is_secret_name(target.name)):
+        raise WorkflowError(
+            "file steps cannot read or write secret-like files "
+            "(.env, keys, credentials) or .git internals")
     return target
 
 
@@ -1834,7 +1906,11 @@ async def _run_node(
         # content. Rewriting every definition on file delete would
         # mutate user-authored JSON for no user-visible gain.
         visible_ids = await rag_visible_file_ids(db, user_id, file_ids)
-        chunks = retrieve_hybrid_chunks(query, visible_ids, top_k=int(config.get("top_k", 5))) if visible_ids else []
+        # FIX26-B: hybrid retrieval inline froze chat streaming for
+        # the whole embedding/Chroma/tokenize pass.
+        chunks = await asyncio.to_thread(
+            retrieve_hybrid_chunks, query, visible_ids,
+            top_k=int(config.get("top_k", 5))) if visible_ids else []
         return [c.get("citation", {}) for c in chunks]
     if ntype == "memory_save":
         from .memory import MemoryKind, save_memory
@@ -1863,11 +1939,12 @@ async def _run_node(
             charset_from_content_type,
             decode_body,
             html_to_text,
-            validate_url,
         )
 
         url = render_template(config.get("url", ""), run_input, node_outputs).strip()
-        validate_url(url)  # raises IngestUrlError (a ValueError) on rejection
+        # FIX33-D: get_capped resolves+pins once (off-loop) and
+        # raises the same IngestUrlError; no separate blocking
+        # validate_url pass first.
         from .ingest_url import MAX_BODY_BYTES, BodyTooLarge, get_capped
 
         try:
@@ -2107,11 +2184,11 @@ async def _run_node(
                     MAX_BODY_BYTES,
                     pinned_stream,
                     read_capped,
-                    resolve_url,
+                    resolve_url_async,
                 )
 
                 async with pinned_stream(
-                        resolve_url(url), "GET",
+                        await resolve_url_async(url), "GET",
                         headers={"User-Agent": "Sangam/1.0 (+local-first)"},
                         timeout=http_fetch_timeout()) as resp:
                     if resp.status_code != 200:
@@ -2256,10 +2333,10 @@ async def _run_node(
             await asyncio.sleep(seconds)
         return {"waited_seconds": seconds}
     if ntype == "http_request":
-        from .ingest_url import MAX_BODY_BYTES, pinned_stream, read_capped, resolve_url
+        from .ingest_url import MAX_BODY_BYTES, pinned_stream, read_capped, resolve_url_async
 
         url = render_template(config.get("url", ""), run_input, node_outputs).strip()
-        target = resolve_url(url)  # SSRF guard + pin, same as fetch/crawl
+        target = await resolve_url_async(url)  # SSRF guard + pin, same as fetch/crawl
         headers = {str(k): render_template(str(v), run_input, node_outputs)
                    for k, v in (config.get("headers") or {}).items()}
         secret = await _integration_secret(db, user_id, config.get("integration_id"))
@@ -2360,10 +2437,10 @@ async def _run_node(
             return {"channel": "gotify", "status": attempt.get("status"),
                     "title": title}
         # ntfy / generic webhook: user-supplied URL, SSRF-guarded + pinned.
-        from .ingest_url import MAX_BODY_BYTES, pinned_request, resolve_url
+        from .ingest_url import MAX_BODY_BYTES, pinned_request, resolve_url_async
 
         url = render_template(config.get("url", ""), run_input, node_outputs).strip()
-        target = resolve_url(url)
+        target = await resolve_url_async(url)
         secret = await _integration_secret(db, user_id, config.get("integration_id"))
         headers = {"Title": title[:200]}
         if secret:
@@ -2535,8 +2612,13 @@ async def _run_node(
             raise WorkflowError(f"file not found in workspace: {config['path']}")
         # P13-STRESS: read only the cap (+1 to report truncation) —
         # read_bytes()[:cap] loaded a huge file whole first.
-        with path.open("rb") as handle:
-            raw = handle.read(262_145)
+        # FIX10-PERF: off the event loop (a workflow run must not
+        # stall chat streaming).
+        def _read_capped() -> bytes:
+            with path.open("rb") as handle:
+                return handle.read(262_145)
+
+        raw = await asyncio.to_thread(_read_capped)
         # P24-AUTO-AGENT: UTF-16/BOM files (Windows defaults) decode
         # as written, not as UTF-8 mojibake.
         from .automations import decode_workspace_text
@@ -2550,27 +2632,50 @@ async def _run_node(
             for_write=True)
         content = render_template(config.get("content", ""),
                                   run_input, node_outputs)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        # P15-AUTO-AGENT: writing the same bytes again is recognised
-        # as the same intent and skipped (mtime and all) instead of
-        # rewriting the file on every retry/resume.
         encoded = content.encode("utf-8")
-        if path.is_file() and path.stat().st_size == len(encoded) \
-                and path.read_bytes() == encoded:
+
+        # FIX10-PERF: dedupe compare + atomic write off the event
+        # loop. The compare reads the existing file whole when its
+        # size matches the new content — with a multi-MB template
+        # that was a multi-MB read + write on the loop per run.
+        def _write_deduped() -> bool:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            # P15-AUTO-AGENT: writing the same bytes again is
+            # recognised as the same intent and skipped (mtime and
+            # all) instead of rewriting on every retry/resume.
+            if path.is_file() and path.stat().st_size == len(encoded):
+                # FIX38-D: streamed compare — read_bytes() held a
+                # second whole copy of a multi-MB file beside
+                # ``encoded`` just to dedupe it.
+                offset = 0
+                with path.open("rb") as handle:
+                    while chunk := handle.read(65_536):
+                        if chunk != encoded[offset:offset + len(chunk)]:
+                            break
+                        offset += len(chunk)
+                    else:
+                        if offset == len(encoded):
+                            return True
+            # P13-STRESS: atomic replace — a disk-full/crash
+            # mid-write must not truncate the previous file.
+            tmp_path = path.with_name(
+                f".{path.name}.tmp-{uuid.uuid4().hex[:8]}")
+            try:
+                # P24-AUTO-AGENT: binary write — text mode on
+                # Windows translates \n to \r\n, so the bytes on
+                # disk never matched the dedupe comparison or the
+                # reported count.
+                tmp_path.write_bytes(encoded)
+                os.replace(tmp_path, path)
+            except BaseException:
+                tmp_path.unlink(missing_ok=True)
+                raise
+            return False
+
+        deduplicated = await asyncio.to_thread(_write_deduped)
+        if deduplicated:
             return {"path": config["path"], "bytes": len(encoded),
                     "deduplicated": True}
-        # P13-STRESS: atomic replace — a disk-full/crash mid-write
-        # must not truncate the previous file.
-        tmp_path = path.with_name(f".{path.name}.tmp-{uuid.uuid4().hex[:8]}")
-        try:
-            # P24-AUTO-AGENT: binary write — text mode on Windows
-            # translates \n to \r\n, so the bytes on disk never
-            # matched the dedupe comparison or the reported count.
-            tmp_path.write_bytes(encoded)
-            os.replace(tmp_path, path)
-        except BaseException:
-            tmp_path.unlink(missing_ok=True)
-            raise
         return {"path": config["path"], "bytes": len(encoded)}
     if ntype == "knowledge_search":
         # Search your own saved knowledge/memory; no files chosen means
@@ -2586,7 +2691,8 @@ async def _run_node(
             from .rag_visibility import rag_visible_file_ids
 
             visible = await rag_visible_file_ids(db, user_id, config["file_ids"])
-            chunks = (retrieve_hybrid_chunks(
+            chunks = (await asyncio.to_thread(
+                retrieve_hybrid_chunks,
                 query, visible, top_k=int(config.get("top_k", 5)))
                 if visible else [])
             return [c.get("citation", {}) for c in chunks]
@@ -2742,37 +2848,45 @@ async def _run_node(
                 "file list step path is empty — give the step a "
                 "folder inside your Sangam workspace")
         folder = _workspace_path(rendered_folder)
-        if not folder.is_dir():
-            raise WorkflowError(
-                f"folder not found in workspace: {config.get('path')}")
         pattern = str(config.get("pattern") or "*")
-        found = (folder.rglob(pattern) if config.get("recursive")
-                 else folder.glob(pattern))
-        files = []
-        scanned = 0
-        truncated = False
-        for path in found:
-            scanned += 1
-            if scanned > 50_000:
-                truncated = True  # huge tree: stop, say so honestly
-                break
-            resolved = path.resolve()
-            if not path.is_file() or (
-                    resolved != root and root not in resolved.parents):
-                continue  # never list through a link out of the workspace
-            if ".sangam-intents" in resolved.relative_to(root).parts:
-                continue  # P15 append-intent ledger, not a user file
-            files.append(resolved.relative_to(root).as_posix())
-        # P26-AUTO-AGENT: sort before applying the limit and say so
-        # when it cuts — before, an arbitrary filesystem-order subset
-        # came back with truncated: False, claiming completeness.
-        files.sort()
+        recursive = bool(config.get("recursive"))
         limit = int(config.get("limit", 100))
-        if len(files) > limit:
-            truncated = True
-            files = files[:limit]
-        return {"files": files, "count": len(files),
-                "truncated": truncated}
+
+        # FIX13-PERF: the scan (glob + resolve + stat per entry, up
+        # to the 50k cap) ran on the event loop, freezing chat
+        # streaming for its whole duration on a big workspace tree.
+        def _scan() -> dict:
+            if not folder.is_dir():
+                raise WorkflowError(
+                    f"folder not found in workspace: {config.get('path')}")
+            found = (folder.rglob(pattern) if recursive
+                     else folder.glob(pattern))
+            files = []
+            scanned = 0
+            truncated = False
+            for path in found:
+                scanned += 1
+                if scanned > 50_000:
+                    truncated = True  # huge tree: stop, say so honestly
+                    break
+                resolved = path.resolve()
+                if not path.is_file() or (
+                        resolved != root and root not in resolved.parents):
+                    continue  # never list through a link out
+                if ".sangam-intents" in resolved.relative_to(root).parts:
+                    continue  # P15 append-intent ledger, not a user file
+                files.append(resolved.relative_to(root).as_posix())
+            # P26-AUTO-AGENT: sort before applying the limit and say
+            # so when it cuts — before, an arbitrary filesystem-order
+            # subset came back with truncated: False.
+            files.sort()
+            if len(files) > limit:
+                truncated = True
+                files = files[:limit]
+            return {"files": files, "count": len(files),
+                    "truncated": truncated}
+
+        return await asyncio.to_thread(_scan)
     if ntype == "file_append":
         rendered_path = render_template(config["path"], run_input,
                                         node_outputs)
@@ -4079,15 +4193,33 @@ def _file_trigger_fingerprint(path, raw_path: str) -> tuple[str, dict]:
         # P27-AUTO-AGENT: top-level names only missed a change
         # in a subfolder. Walk recursively (bounded; symlinked
         # folders are not followed) with relative paths.
+        # FIX33-D: sorted(path.rglob("*")) materialised EVERY
+        # path in the tree before the 10,000-entry break could
+        # run — a watched folder with node_modules/.venv paid
+        # unbounded memory (30k files: 27.8 MB peak) on every
+        # 30 s poll tick. Stream the walk and keep only the
+        # smallest 10,000 relative paths (nsmallest's heap is
+        # bounded; relative order == full-path order under one
+        # root), then stat just those. Same entries, same
+        # fingerprint.
+        import heapq
+
+        def _rel_files():
+            for dirpath, dirnames, filenames in os.walk(path):
+                # Never descend symlinked folders (rglob shape).
+                dirnames[:] = [
+                    d for d in dirnames
+                    if not os.path.islink(os.path.join(dirpath, d))]
+                for name in filenames:
+                    full = os.path.join(dirpath, name)
+                    if os.path.islink(full) or not os.path.isfile(full):
+                        continue
+                    yield os.path.relpath(full, path).replace(os.sep, "/")
+
         entries = []
-        for entry in sorted(path.rglob("*")):
-            if len(entries) >= 10_000:
-                break
-            if entry.is_symlink() or not entry.is_file():
-                continue
-            stat = entry.stat()
-            entries.append((entry.relative_to(path).as_posix(),
-                            stat.st_mtime_ns, stat.st_size))
+        for rel in heapq.nsmallest(10_000, _rel_files()):
+            stat = (path / rel).stat()
+            entries.append((rel, stat.st_mtime_ns, stat.st_size))
         digest = hashlib.sha256(
             json.dumps(entries).encode()).hexdigest()[:16]
         return (f"file:v2:{digest}",
@@ -4098,7 +4230,13 @@ def _file_trigger_fingerprint(path, raw_path: str) -> tuple[str, dict]:
             # P27-AUTO-AGENT: mtime+size missed a same-size
             # edit with a restored mtime (copy/touch -r). Hash
             # small files; large ones keep the stat fingerprint.
-            digest = hashlib.sha256(path.read_bytes()).hexdigest()[:16]
+            # FIX33-D: stream the hash (stat-then-grow could load
+            # a grown file whole); digest identical.
+            hasher = hashlib.sha256()
+            with path.open("rb") as fh:
+                for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+                    hasher.update(chunk)
+            digest = hasher.hexdigest()[:16]
             return (f"file:v2:{digest}",
                     {"path": raw_path})
         return (f"file:v2:{stat.st_mtime_ns}:{stat.st_size}",
@@ -4186,51 +4324,99 @@ async def poll_event_triggers(db: Any) -> int:  # noqa: PLR0912 — per-flow gua
     State lives in definition.settings._trigger_state (internal;
     version is not bumped for a state write). Returns flows fired.
     """
-    from sqlalchemy import select
+    from sqlalchemy import literal_column, select
 
     from .models import Workflow
 
+    # FIX30-C: light scan — every 30 s tick hauled and JSON-parsed
+    # every event workflow's whole definition (100 x 60 KB in the
+    # bench) to read the trigger config + stored fingerprint. SQL
+    # extracts those two subtrees; the full row is fetched only
+    # when the fingerprint moved (write/fire). Corrupt/non-object/
+    # nodes-not-a-list rows are skipped untouched, as before
+    # (P27-AUTO-AGENT: never overwrite a corrupt definition).
+    _def = "workflows.definition_json"
+    _valid = f"json_valid({_def}) = 1"
     rows = (await db.execute(
-        select(Workflow).where(
+        select(
+            Workflow.id, Workflow.user_id, Workflow.trigger,
+            literal_column(f"CASE WHEN {_valid} THEN CASE WHEN "
+                 f"json_type({_def}) = 'object' AND "
+                 f"json_type({_def}, '$.nodes') = 'array' "
+                 "THEN 1 ELSE 0 END ELSE 0 END").label("shape_ok"),
+            literal_column(f"CASE WHEN {_valid} THEN "
+                 f"json_type({_def}, '$.settings._trigger_state') END"
+                 ).label("prev_type"),
+            literal_column(f"CASE WHEN {_valid} THEN "
+                 f"json_extract({_def}, '$.settings._trigger_state') END"
+                 ).label("prev_value"),
+            literal_column(
+                 "(SELECT CASE WHEN "
+                 "json_type(node.value, '$.config') = 'object' "
+                 "THEN json_extract(node.value, '$.config') END FROM "
+                 f"json_each(CASE WHEN {_valid} THEN CASE WHEN "
+                 f"json_type({_def}, '$.nodes') = 'array' "
+                 f"THEN {_def} ELSE '{{\"nodes\":[]}}' END "
+                 "ELSE '{\"nodes\":[]}' END, '$.nodes') AS node "
+                 "WHERE CASE WHEN node.type = 'object' THEN "
+                 "json_extract(node.value, '$.type') END = 'trigger' "
+                 "ORDER BY node.key LIMIT 1)").label("config_value"),
+        ).where(
             Workflow.enabled.is_(True),
-            Workflow.trigger.like("event:%")))).scalars().all()
+            Workflow.trigger.like("event:%")))).all()
     fired = 0
-    for wf in rows:
+    fingerprint_cache: dict = {}
+    for row in rows:
         # P16-AUTO-AGENT: the whole per-flow body is guarded — corrupt
         # stored state in one flow (e.g. settings that is not an
         # object) used to crash the poll and starve every later flow.
-        wf_id = wf.id
+        wf_id = row.id
         try:
-            kind = wf.trigger[len("event:"):]
+            if not row.shape_ok:
+                continue
+            kind = row.trigger[len("event:"):]
+            config = {}
+            if row.config_value:
+                parsed_config = loads_or(row.config_value, None)
+                if isinstance(parsed_config, dict):
+                    config = parsed_config
+            # FIX30-C: fingerprint once per (kind, owner, file path)
+            # per tick — 100 email flows for one owner ran the same
+            # two mailbox queries 100 times. Email/chat/calendar
+            # fingerprints ignore config; file keys on its path.
+            cache_key = (kind, row.user_id,
+                         str(config.get("path") or "")
+                         if kind == "file" else "")
+            try:
+                if cache_key not in fingerprint_cache:
+                    fingerprint_cache[cache_key] = \
+                        await event_trigger_fingerprint(
+                            kind, config, db, row.user_id)
+                fingerprint, payload = fingerprint_cache[cache_key]
+                payload = dict(payload)
+            except Exception:  # noqa: BLE001 — one bad flow never stops others
+                continue
+            if row.prev_type in ("object", "array"):
+                previous = loads_or(row.prev_value, None)
+            elif row.prev_type in ("true", "false"):
+                previous = row.prev_type == "true"
+            elif row.prev_type in (None, "null"):
+                previous = None
+            else:
+                previous = row.prev_value
+            if previous == fingerprint:
+                continue
+            wf = await db.get(Workflow, wf_id)
+            if wf is None:
+                continue
             definition = loads_or(wf.definition_json, None)
             if not isinstance(definition, dict) \
                     or not isinstance(definition.get("nodes"), list):
-                # P27-AUTO-AGENT: a corrupt stored definition was
-                # loaded as {} and the baseline write below then
-                # OVERWROTE it with {"settings": ...}, destroying
-                # whatever the owner might have recovered. Leave
-                # corrupt rows exactly as they are.
-                continue
-            nodes = definition.get("nodes")
-            trigger_node = next(
-                (n for n in nodes if isinstance(n, dict)
-                 and n.get("type") == "trigger"), {}) \
-                if isinstance(nodes, list) else {}
-            config = trigger_node.get("config")
-            if not isinstance(config, dict):
-                config = {}
-            try:
-                fingerprint, payload = await event_trigger_fingerprint(
-                    kind, config, db, wf.user_id)
-            except Exception:  # noqa: BLE001 — one bad flow never stops others
                 continue
             settings_block = definition.get("settings")
             if not isinstance(settings_block, dict):
                 settings_block = {}
                 definition["settings"] = settings_block
-            previous = settings_block.get("_trigger_state")
-            if previous == fingerprint:
-                continue
             settings_block["_trigger_state"] = fingerprint
             wf.definition_json = json.dumps(definition)
             await db.commit()
@@ -5348,6 +5534,150 @@ _SECRET_KEY_RE = re.compile(
     r"sort[_-]?code|(?<![A-Za-z])iban(?![A-Za-z])|"
     r"card[_-]?(?:number|no)|(?<![A-Za-z])(?:cvv|cvc)(?![A-Za-z])|"
     r"(?:database|redis|mongodb|postgres|mysql|amqp)[_-]?url|"
+    # FIX33-BACKEND: credential-link names the approval tray
+    # already knew (signed_url/magic_link/seed/service_account_
+    # key) rode through the bundle/history key check, plus
+    # db_pass, vendor/merchant/salt/root keys, keypair/passkey/
+    # kubeconfig/pepper, puk and smtp/ftp URLs. sort_key,
+    # cache_key, primary_key and identifiers stay readable.
+    r"(?:signed|presigned|share|download|reset|verify|invite|"
+    r"login|auth|magic|private|secret|temporary|temp)"
+    r"[_-]?(?:url|link|uri)|ssh[_-]?url|"
+    r"(?:service|storage)[_-]?account[_-]?key|"
+    r"(?:auth|merchant|salt|checksum|root|biometric|fingerprint|"
+    r"hardware|fido|stripe|sendgrid|cosmos|gcp|azure)[_-]?key|"
+    r"key[_-]?pair|passkey|kubeconfig|pepper|pattern[_-]?lock|"
+    r"yubikey|webauthn[_-]?key|authenticator[_-]?key|"
+    r"(?<![A-Za-z])puk(?![A-Za-z])|connection[_-]?uri|"
+    r"mongodb[_-]?uri|(?:smtp|ftp)[_-]?url|"
+    r"access[_-]?key[_-]?id|"
+    r"[a-z][a-z0-9]*[_-]pass\d*(?![A-Za-z_-])|"
+    r"(?:recovery|backup|master|wallet)[_-]?seed|"
+    r"(?<![A-Za-z])seed(?![A-Za-z])|"
+    # FIX34-BACKEND: credit_card/ssn/aadhaar/pan/passport and
+    # unlock/door/pin *_code names the tray already knew rode
+    # through the bundle/history key check, plus swift_code,
+    # xprv, wifi_psk/pre_shared_key and vendor/tls/vault *_key
+    # compounds. sort_key/status_code stay readable.
+    r"credit[_-]?card|debit[_-]?card|swift[_-]?code|"
+    r"(?<![A-Za-z])(?:ssn|aadhaar|xprv)(?![A-Za-z])|"
+    r"pan[_-]?number|passport[_-]?number|"
+    r"(?:pin|unlock|door|gate|safe|lock|alarm|garage|locker|"
+    r"vault|keypad)[_-]code|wifi[_-]?psk|"
+    r"pre[_-]?shared[_-]?key|"
+    r"(?:firebase|supabase|restricted|wep|vpn|wireguard|"
+    r"openvpn|cert|tls|ssl|decryption|vault|kms|data|saml|cd|"
+    r"steam)[_-]?key|"
+    # FIX35-BACKEND: reset_code/cvv2/card_expiry/bank_account/
+    # ifsc/bic/routing codes, wifi/account/service/consumer/
+    # client/app/vendor *_key, jdbc/mariadb URLs, conn_str and
+    # identity labels the tray/text scrubbers know rode through
+    # the bundle/history key check. sort_key/status_code and
+    # account_id stay readable.
+    r"reset[_-]?code|(?<![A-Za-z])(?:cvv2|cvc2)(?![A-Za-z])|"
+    r"card[_-]?expiry|bank[_-]?account|"
+    r"(?:ifsc|bic|routing)[_-]?code|"
+    r"(?:wifi|account|service|consumer|client|app|application|"
+    r"developer|partner|vendor|terminal|pos|storage|twilio|"
+    r"mailgun|razorpay|backup|recovery)[_-]?key|"
+    r"(?:jdbc|mariadb|postgresql)[_-]?(?:url|uri)|"
+    r"conn[_-]?str|gcp[_-]?service[_-]?account|"
+    r"voter[_-]?id|driving[_-]?licen[cs]e|"
+    r"licen[cs]e[_-]?number|ration[_-]?card|tax[_-]?id|"
+    r"(?<![A-Za-z])gstin(?![A-Za-z])|pan[_-]?card|"
+    r"aadha+r[_-]?number|uid[_-]?number|"
+    r"date[_-]?of[_-]?birth|(?<![A-Za-z])dob(?![A-Za-z])|"
+    # FIX36-BACKEND: vendor *_key, puk/confirmation/invite/
+    # login/signin/one-time codes, plural backup/recovery
+    # codes, mongo/ldap URLs, mnemonic phrase and identity
+    # labels the tray/text scrubbers know rode through the
+    # bundle/history key check. sort_key/status_code stay
+    # readable.
+    r"(?:paypal|mailchimp|gemini|grok|deepseek|provisioning|"
+    r"enrollment)[_-]?key|"
+    r"(?:puk|confirmation|invite|login|signin|one[_-]?time)"
+    r"[_-]?code|(?:backup|recovery)[_-]?codes|"
+    r"(?:mongo|ldap)[_-]?(?:url|uri)|mnemonic[_-]?phrase|"
+    r"ssn[_-]?number|social[_-]?security(?:[_-]?number)?|"
+    r"aadha+r[_-]?card|iban[_-]?number|card[_-]?cvv|"
+    r"national[_-]?id|gst[_-]?number|bank[_-]?ifsc|"
+    r"(?<![A-Za-z])ifsc(?![A-Za-z])|security[_-]?answer|"
+    r"(?:mother[_-]?)?maiden[_-]?name|credentials?[_-]?file|"
+    r"aws[_-]?credentials|gift[_-]?card|serial[_-]?key|"
+    r"certificate[_-]?key|key[_-]?file|security[_-]?question|"
+    # FIX37-BACKEND: mnemonic_words/*_seed, otp_value/
+    # authenticator_code, safe_combination, oauth/grant/device/
+    # user/sms/whatsapp/telegram/signal codes, api_credentials,
+    # hint/recovery answers, bank_account_number/acct_number/
+    # passport_no/voter_card/birth_date, conn_string/db_url and
+    # wrapping/emergency/registration/vendor *_key rode through
+    # the bundle/history key check. sort_key/status_code stay.
+    r"mnemonic[_-]?words|(?:signing|encryption|ledger|trezor|"
+    r"bip39)[_-]?seed|seed[_-]?backup|otp[_-]?value|"
+    r"authenticator[_-]?code|safe[_-]?combination|"
+    r"combination[_-]?code|"
+    r"(?:oauth|authorization|grant|device|user|sms|whatsapp|"
+    r"telegram|signal)[_-]?code|api[_-]?credentials|"
+    r"secret[_-]?question|hint[_-]?answer|recovery[_-]?answer|"
+    r"bank[_-]?account[_-]?number|acct[_-]?number|"
+    r"passport[_-]?no|voter[_-]?card|birth[_-]?date|"
+    r"conn[_-]?string|db[_-]?(?:url|uri)|"
+    r"(?:wrapping|emergency|registration|cloudflare|heroku|"
+    r"render)[_-]?key|key[_-]?material|paper[_-]?key|"
+    # FIX38-BACKEND: passphrase_hint, drivers-licence/dl/vat/
+    # ein/tax-id numbers, cvv_number/mpin, biometric/
+    # fingerprint/face templates, voice_print, retina_scan and
+    # kerberos_keytab rode through the bundle/history key check
+    # (passport_no/card_cvv were known). sort_key/status_code
+    # stay readable.
+    r"passphrase[_-]?hint|drivers?[_-]?licen[cs]e|"
+    r"dl[_-]?number|vat[_-]?number|ein[_-]?number|"
+    r"tax[_-]?id[_-]?number|cvv[_-]?number|mpin|"
+    r"(?:biometric|fingerprint|face)[_-]?template|"
+    r"voice[_-]?print|retina[_-]?scan|kerberos[_-]?keytab|"
+    r"private[_-]?value|"
+    # FIX39-BACKEND: *_no identity/financial numbers, cvv/cvc
+    # codes, secret-question answer, cookie_id, biometric
+    # identifiers, medical/insurance/policy/imei/sim numbers,
+    # subscription_key, bare passport and psk rode through the
+    # bundle/history key check. account_id/policy_id stay.
+    r"aadha+r[_-]?no|pan[_-]?no|ssn[_-]?no|"
+    r"social[_-]?security[_-]?no|bank[_-]?account[_-]?no|"
+    r"account[_-]?no|routing[_-]?no|iban[_-]?no|"
+    r"ration[_-]?card[_-]?no|driving[_-]?licen[cs]e[_-]?no|"
+    r"medical[_-]?record[_-]?no|insurance[_-]?no|"
+    r"policy[_-]?no|imei[_-]?no|sim[_-]?no|"
+    r"cvv[_-]?code|cvc[_-]?code|"
+    r"secret[_-]?question[_-]?answer|cookie[_-]?id|"
+    r"fingerprint[_-]?id|face[_-]?id[_-]?data|"
+    r"iris[_-]?scan|palm[_-]?print|biometric[_-]?data|"
+    r"health[_-]?id|subscription[_-]?key|"
+    r"(?<![A-Za-z])(?:passport|psk)(?![A-Za-z])|"
+    # FIX40-BACKEND: *_number identity/financial compounds,
+    # gift/redeem codes, backup/challenge answers, biometric
+    # hash/embedding/data, health/insurance cards, workspace/
+    # project/team/user/customer/seller/buyer/admin/tenant
+    # keys, coin seeds and beneficiary/wallet addresses rode
+    # through the bundle/history key check. Order/invoice/
+    # ticket numbers and account_id/policy_id stay readable.
+    r"ration[_-]?card[_-]?number|"
+    r"driving[_-]?licen[cs]e[_-]?number|"
+    r"medical[_-]?record[_-]?number|insurance[_-]?number|"
+    r"policy[_-]?number|imei[_-]?number|sim[_-]?number|"
+    r"(?:credit|debit)[_-]?card[_-]?number|"
+    r"voter(?:[_-]?id)?[_-]?number|"
+    r"(?:epf|uan|pf|esi|tan|cin|din|transit|aba|cheque|"
+    r"check|loan|mortgage|pension|atm|pin|otp|mpin|cvc|gstin|totp)"
+    r"[_-]?number|(?:beneficiary|sender|receiver)[_-]?account|"
+    r"(?:wallet|bitcoin|ethereum)[_-]?address|"
+    r"(?:gift|redeem|redemption)[_-]?code|"
+    r"(?:backup|challenge)[_-]?answer|"
+    r"fingerprint[_-]?hash|(?:face|voice)[_-]?embedding|"
+    r"(?:iris|palm|gait|dna|genome)[_-]?data|"
+    r"(?:health|insurance)[_-]?card|"
+    r"(?:workspace|project|organization|organisation|team|"
+    r"user|customer|seller|buyer|admin|tenant)[_-]?key|"
+    r"(?:bitcoin|ethereum|solana)[_-]?seed|psk[_-]?value|"
     r"(?<![A-Za-z])(?:pin|otp)(?![A-Za-z]))",
     re.IGNORECASE)
 # P24-AUTO-AGENT: a numeric value under a secret name is still a
@@ -5424,6 +5754,12 @@ _TEMPLATE_REF_RE = re.compile(r"\{\{[^}]*\}\}")
 
 
 def _scrub_secret_text(text: str) -> tuple[str, bool]:
+    # FIX38-BACKEND: plain key names in a many-key payload paid
+    # the full scrub each (approval-preview twin).
+    from .response_events import _plain_ident_needs_no_scrub
+
+    if _plain_ident_needs_no_scrub(text):
+        return text, False
     scrubbed_any = False
     # Protect template references first: they are not secrets, and the
     # canonical redactor would otherwise eat {{input.key}} as a value.
@@ -5484,7 +5820,13 @@ def _scrub_secret_text(text: str) -> tuple[str, bool]:
     return text, scrubbed_any
 
 
-def _scrub_secrets(value: Any, path: str, scrubbed: list[str]) -> Any:
+def _scrub_secrets(value: Any, path: str, scrubbed: list[str],
+                   _depth: int = 0) -> Any:
+    # FIX35-BACKEND: cyclic/deep bundle values crashed export
+    # with RecursionError (history twin above).
+    if _depth > 64:
+        scrubbed.append(path)
+        return ""
     if isinstance(value, dict):
         out = {}
         for key, item in value.items():
@@ -5514,13 +5856,15 @@ def _scrub_secrets(value: Any, path: str, scrubbed: list[str]) -> Any:
                 out[clean_key] = {} if isinstance(item, dict) else []
                 scrubbed.append(child)
             else:
-                out[clean_key] = _scrub_secrets(item, child, scrubbed)
+                out[clean_key] = _scrub_secrets(item, child, scrubbed,
+                                                _depth + 1)
         return out
     if isinstance(value, (list, tuple, set, frozenset)):
         # P26-AUTO-AGENT: tuple/set values fell through unscrubbed
         # (history learned this in P24; the bundle had not). They
         # become lists, which is also what JSON would make of them.
-        return [_scrub_secrets(item, f"{path}[{i}]", scrubbed)
+        return [_scrub_secrets(item, f"{path}[{i}]", scrubbed,
+                               _depth + 1)
                 for i, item in enumerate(value)]
     if isinstance(value, (bytes, bytearray)):
         # Raw bytes are never readable bundle material.
@@ -5535,7 +5879,8 @@ def _scrub_secrets(value: Any, path: str, scrubbed: list[str]) -> Any:
     return value
 
 
-def _redact_for_history(value: Any) -> Any:
+def _redact_for_history(value: Any, _depth: int = 0,
+                        _memo: dict | None = None) -> Any:
     """Copy of a value safe to persist in run history (P11-AUTO-AGENT).
 
     Secret-named keys (any depth) become "[redacted]"; secret-bearing
@@ -5543,6 +5888,21 @@ def _redact_for_history(value: Any) -> Any:
     Ordinary values pass through unchanged so history stays useful.
     Execution never sees this copy.
     """
+    # FIX35-BACKEND: a cyclic or very deep run value crashed
+    # history/export with RecursionError (the approval preview
+    # already depth-caps). Past the cap, withhold whole.
+    if _depth > 64:
+        return "[redacted]"
+    # FIX37-BACKEND: shared sub-structure re-scrubbed
+    # exponentially (undo-journal twin); memoise completed
+    # containers by identity+depth.
+    if _memo is None:
+        _memo = {}
+    _memo_key = None
+    if isinstance(value, (dict, list, tuple, set, frozenset)):
+        _memo_key = (id(value), _depth)
+        if _memo_key in _memo:
+            return _memo[_memo_key]
     if isinstance(value, dict):
         out = {}
         for key, item in value.items():
@@ -5559,10 +5919,17 @@ def _redact_for_history(value: Any) -> Any:
                     or (isinstance(item, (dict, list, tuple, set, frozenset)) and item)):
                 out[clean_key] = "[redacted]"
             else:
-                out[clean_key] = _redact_for_history(item)
+                out[clean_key] = _redact_for_history(
+                    item, _depth + 1, _memo)
+        if _memo_key is not None:
+            _memo[_memo_key] = out
         return out
     if isinstance(value, (list, tuple, set, frozenset)):
-        return [_redact_for_history(item) for item in value]
+        out_list = [_redact_for_history(item, _depth + 1, _memo)
+                    for item in value]
+        if _memo_key is not None:
+            _memo[_memo_key] = out_list
+        return out_list
     if isinstance(value, (bytes, bytearray)):
         return f"[{len(value)} bytes]"
     if isinstance(value, str) and value.strip():

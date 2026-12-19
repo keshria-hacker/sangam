@@ -12,23 +12,23 @@
  * highlighted command instead of sending the message.
  */
 import { showToast } from '../../shared/toast.js';
-import { escapeHtml } from '../../shared/utils.js';
+import { escapeHtml, replaceTextareaRange } from '../../shared/utils.js';
 import { modeUnavailableReason } from './popovers.js';
 
 
 const MODE_COMMANDS = [
   { cmd: 'chat', label: 'Chat', desc: 'Normal conversation mode', run: () => setMode('chat') },
   { cmd: 'think', label: 'Think', desc: 'Enable the model’s adjustable reasoning',
-    available: () => !modeUnavailableReason('think'), run: () => setMode('think') },
-  { cmd: 'agent', label: 'Agent', desc: 'Agent mode', available: () => !modeUnavailableReason('agent'),
+    unavailable: () => modeUnavailableReason('think'), run: () => setMode('think') },
+  { cmd: 'agent', label: 'Agent', desc: 'Agent mode', unavailable: () => modeUnavailableReason('agent'),
     run: () => setMode('agent') },
   { cmd: 'research', label: 'Research', desc: 'Web research with citations',
-    available: () => !modeUnavailableReason('research'), run: () => setMode('research') },
+    unavailable: () => modeUnavailableReason('research'), run: () => setMode('research') },
   { cmd: 'analyze', label: 'Analyze', desc: 'Examine evidence, assumptions and uncertainty', run: () => setMode('analyze') },
   { cmd: 'council', label: 'Council (multi-model discussion)', desc: 'Ask a panel of AI helpers for an agreed answer — a one-off discussion, not a team',
-    available: () => !modeUnavailableReason('council'), run: () => setMode('council') },
+    unavailable: () => modeUnavailableReason('council'), run: () => setMode('council') },
   { cmd: 'search', label: 'Search the web', desc: 'Switch to Research mode',
-    available: () => !modeUnavailableReason('research'), run: () => setMode('research') },
+    unavailable: () => modeUnavailableReason('research'), run: () => setMode('research') },
 ];
 
 // P3-23 (#89 anatomy, SVG-only): "explain as a figure" — inserts the
@@ -84,6 +84,7 @@ async function openSettings() {
 }
 
 
+let slashMenuSeq = 0;
 export function initSlashMenu(textarea, signal, { workspaceCommands } = {}) {
   if (!textarea?.isConnected || signal?.aborted || textarea.dataset.slashInit === '1') return;
   textarea.dataset.slashInit = '1';
@@ -92,6 +93,7 @@ export function initSlashMenu(textarea, signal, { workspaceCommands } = {}) {
   const composer = textarea.closest('.composer') || textarea.parentElement;
   const menu = document.createElement('div');
   menu.className = 'slash-menu hidden';
+  menu.id = `slashMenu-${++slashMenuSeq}`;
   menu.setAttribute('role', 'listbox');
   menu.setAttribute('aria-label', 'Slash commands');
   composer.appendChild(menu);
@@ -103,26 +105,79 @@ export function initSlashMenu(textarea, signal, { workspaceCommands } = {}) {
   let items = [];
   let active = 0;
   let tokenStart = -1; // index in the textarea value where the "/" token starts
+  let tokenEnd = -1; // caret index the token ends at; any other caret is stale
 
   function close() {
     menu.classList.add('hidden');
     menu.innerHTML = '';
     items = [];
     tokenStart = -1;
+    tokenEnd = -1;
+    // FIX11-UI: hand the textarea its plain name back.
+    if (textarea.getAttribute('aria-controls') === menu.id) {
+      textarea.removeAttribute('aria-controls');
+      textarea.removeAttribute('aria-activedescendant');
+    }
   }
 
+  function syncFade() {
+    // FIX27-A: bottom fade only while more sits below.
+    menu.classList.toggle('menu-more-below',
+      menu.scrollHeight - menu.scrollTop - menu.clientHeight > 4);
+  }
+  menu.addEventListener('scroll', syncFade, { passive: true, signal });
+
+  // FIX40-A: a disabled hint row is never the active option.
+  // It used to render highlighted with aria-activedescendant
+  // pointing at it, so Enter looked ready and did nothing.
+  // active is -1 when only the hint exists; arrows skip it.
+  const selectable = (c) => !c.disabled;
+  function moveActive(delta) {
+    if (!items.some(selectable)) { active = -1; return; }
+    let next = active;
+    do { next = (next + delta + items.length) % items.length; }
+    while (!selectable(items[next]));
+    active = next;
+  }
   function render() {
     if (!items.length) { close(); return; }
-    active = Math.max(0, Math.min(active, items.length - 1));
+    if (active >= items.length) active = items.length - 1;
+    if (active >= 0 && !selectable(items[active])) moveActive(1);
     menu.innerHTML = items.map((c, i) => `
-      <button type="button" class="slash-item${i === active ? ' active' : ''}" role="option"
+      <button type="button" class="slash-item${i === active ? ' active' : ''}" role="option" tabindex="-1"
+        id="${menu.id}-option-${i}"${c.disabled || c.unavailable?.() ? ' aria-disabled="true"' : ''}
         aria-selected="${i === active}" data-cmd="${escapeHtml(c.cmd)}">
-        <span><strong>/${escapeHtml(c.cmd)}</strong><small>${escapeHtml(c.desc)}</small></span>
+        <span><strong>/${escapeHtml(c.cmd)}</strong><small>${escapeHtml(c.unavailable?.() || c.desc)}</small></span>
         <span class="slash-item-label">${escapeHtml(c.label)}</span>
       </button>`).join('') +
-      `<div class="slash-hint">↑↓ navigate · Enter select · Esc close</div>`;
+      `<div class="slash-hint">↑↓ navigate · Enter or Tab select · Esc close</div>`;
     menu.classList.remove('hidden');
-    menu.querySelectorAll('.slash-item').forEach((btn) => {
+    menu.style.maxHeight = `${Math.max(120, Math.min(320,
+      composer.getBoundingClientRect().top - 16))}px`;
+    menu.querySelector('.slash-item.active')?.scrollIntoView({ block: 'nearest' });
+    syncFade();
+    // FIX11-UI: the textarea owns focus; name the highlighted option
+    // for screen readers (24 tabbable options, no announcement before).
+    textarea.setAttribute('aria-controls', menu.id);
+    if (active >= 0) {
+      textarea.setAttribute('aria-activedescendant', `${menu.id}-option-${active}`);
+    } else textarea.removeAttribute('aria-activedescendant');
+    menu.querySelectorAll('.slash-item').forEach((btn, i) => {
+      // FIX40-A: hover moves the one highlight (this menu had
+      // no hover style at all — the row under the mouse stayed
+      // transparent while /chat stayed lit, and Enter ran the
+      // lit row, not the pointed one). Sync in place, no
+      // re-render under the cursor.
+      btn.addEventListener('mouseenter', () => {
+        if (!selectable(items[i]) || active === i) return;
+        active = i;
+        menu.querySelectorAll('.slash-item').forEach((el, j) => {
+          el.classList.toggle('active', j === active);
+          el.setAttribute('aria-selected', String(j === active));
+        });
+        textarea.setAttribute('aria-activedescendant',
+          `${menu.id}-option-${active}`);
+      });
       btn.addEventListener('mousedown', (e) => {
         // mousedown, not click: the textarea would lose focus (and the
         // menu close) before a click fires.
@@ -133,37 +188,45 @@ export function initSlashMenu(textarea, signal, { workspaceCommands } = {}) {
   }
 
   async function runCommand(command) {
-    if (!command) return;
+    // FIX27-A: the hint explains; Enter on it must not send.
+    if (!command || command.disabled) return;
     // FIX7-CHAT: the caret may have moved since the menu opened
     // (click / arrows). Slicing from the stale token start to the
     // new caret deleted the draft between them — refuse instead.
     const caret = textarea.selectionStart ?? textarea.value.length;
+    // FIX37-A: the token must end exactly at a collapsed caret.
+    // ArrowLeft/click/selection left the menu open and Enter ran
+    // the command on a truncated token ("keep /chat" -> "keep t").
+    if (caret !== tokenEnd || textarea.selectionEnd !== caret) {
+      close();
+      return;
+    }
     const token = tokenStart >= 0 ? textarea.value.slice(tokenStart, caret) : '';
     if (!/^\/[a-zA-Z0-9-]*$/.test(token)
         || (tokenStart > 0 && !/\s/.test(textarea.value[tokenStart - 1]))) {
       close();
       return;
     }
-    if (command.available && !command.available()) {
-      close();
+    const unavailable = command.unavailable?.();
+    if (unavailable) {
+      // FIX19-CONTENT: the command used to vanish from the menu (or
+      // close it silently), so /think looked broken. Say why, and
+      // keep both the draft and the menu.
+      showToast({ type: 'info', title: `/${command.cmd} is not available yet`, message: unavailable });
       return;
     }
-    const value = textarea.value;
-    const before = tokenStart >= 0 ? value.slice(0, tokenStart) : value;
-    const after = value.slice(textarea.selectionStart ?? value.length);
+    const caretPos = textarea.selectionStart ?? textarea.value.length;
+    const tokenFrom = tokenStart >= 0 ? tokenStart : caretPos;
     // P3-23: prompt-insert commands (e.g. /figure) replace the "/token"
     // with their scaffold text at the cursor instead of running an action.
     if (typeof command.insert === 'string') {
-      textarea.value = before + command.insert + after;
-      const pos = before.length + command.insert.length;
-      textarea.setSelectionRange(pos, pos);
+      replaceTextareaRange(textarea, tokenFrom, caretPos, command.insert);
       textarea.dispatchEvent(new Event('input', { bubbles: true }));
       close();
       textarea.focus();
       return;
     }
-    textarea.value = before + after;
-    textarea.setSelectionRange(before.length, before.length);
+    replaceTextareaRange(textarea, tokenFrom, caretPos, '');
     textarea.dispatchEvent(new Event('input', { bubbles: true }));
     close();
     textarea.focus();
@@ -181,10 +244,33 @@ export function initSlashMenu(textarea, signal, { workspaceCommands } = {}) {
     const match = /(?:^|\s)\/([a-zA-Z0-9-]*)$/.exec(beforeCursor);
     if (!match) { close(); return; }
     tokenStart = pos - match[1].length - 1;
+    tokenEnd = pos;
     const query = match[1].toLowerCase();
-    items = commands.filter((c) => c.cmd.startsWith(query) && (c.available?.() ?? true));
-    active = 0;
+    items = commands.filter((c) => c.cmd.startsWith(query));
+    // FIX27-A: no match closed silently and Enter sent "/zzzz";
+    // a hint row (like $) keeps the state visible.
+    if (!items.length) {
+      items = [{ cmd: query, label: 'No matching command', disabled: true,
+        desc: 'Esc closes — Enter then sends your message as written' }];
+    }
+    // Land on the first command that can actually run; if none
+    // can, the first selectable row (Enter explains why), and
+    // -1 when only the disabled hint exists (FIX40-A).
+    active = items.findIndex((c) => selectable(c) && !c.unavailable?.());
+    if (active < 0) active = items.findIndex(selectable);
+    menu.scrollTop = 0;
     render();
+  }, { signal });
+
+  // FIX37-A: moving the caret/selection away from the token end
+  // (arrows, click, Ctrl+A, Home) closes the menu at once, so a
+  // later Enter sends the draft instead of running a stale command
+  // or being swallowed. Typing keeps the caret at tokenEnd.
+  document.addEventListener('selectionchange', () => {
+    if (menu.classList.contains('hidden')) return;
+    if (document.activeElement !== textarea
+        || textarea.selectionStart !== tokenEnd
+        || textarea.selectionEnd !== tokenEnd) close();
   }, { signal });
 
   textarea.addEventListener('keydown', (e) => {
@@ -192,12 +278,34 @@ export function initSlashMenu(textarea, signal, { workspaceCommands } = {}) {
     // isComposing is already false; Enter there confirms the
     // candidate, it does not run a slash command.
     if (e.isComposing || e.keyCode === 229 || menu.classList.contains('hidden')) return;
+    // FIX39-A: only plain keys drive the menu. Shift+Enter is the
+    // newline/send key, Ctrl+Enter sends, Shift+Tab moves focus
+    // back, Shift/Ctrl+arrows/Home/End edit the selection — the
+    // menu used to swallow all of them and run/insert instead
+    // ("keep /chat" + Shift+Enter ran /chat, deleting the token).
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
     if (e.key === 'ArrowDown') {
       e.preventDefault(); e.stopImmediatePropagation();
-      active = (active + 1) % items.length; render();
+      moveActive(1); render(); // FIX40-A: skip disabled hints
     } else if (e.key === 'ArrowUp') {
       e.preventDefault(); e.stopImmediatePropagation();
-      active = (active - 1 + items.length) % items.length; render();
+      moveActive(-1); render();
+    } else if (['Home', 'End', 'PageDown', 'PageUp'].includes(e.key)) {
+      e.preventDefault(); e.stopImmediatePropagation();
+      const page = Math.max(1, Math.floor(menu.clientHeight / 48));
+      // FIX40-A: Home/End/Page land on selectable rows only.
+      if (e.key === 'Home') active = items.findIndex(selectable);
+      else if (e.key === 'End') {
+        active = items.length - 1
+          - [...items].reverse().findIndex(selectable);
+        if (!items.some(selectable)) active = -1;
+      } else {
+        const dir = e.key === 'PageDown' ? 1 : -1;
+        active = Math.max(0, Math.min(items.length - 1,
+          Math.max(active, 0) + dir * page));
+        if (!selectable(items[active])) moveActive(dir);
+      }
+      render();
     } else if (e.key === 'Enter' || e.key === 'Tab') {
       e.preventDefault(); e.stopImmediatePropagation();
       runCommand(items[active]);
@@ -206,6 +314,13 @@ export function initSlashMenu(textarea, signal, { workspaceCommands } = {}) {
       close();
     }
   }, { capture: true, signal });
+
+  // FIX39-A: focus leaving the composer (Shift+Tab, Tab, click
+  // into another control) closes the menu — selectionchange does
+  // not fire when the selection itself is unchanged, so the menu
+  // hung open over the page. Menu mousedown preventDefaults, so
+  // mouse selection never blurs first.
+  textarea.addEventListener('blur', close, { signal });
 
   document.addEventListener('click', (e) => {
     if (!menu.classList.contains('hidden') && !menu.contains(e.target) && e.target !== textarea) close();

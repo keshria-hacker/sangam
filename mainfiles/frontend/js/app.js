@@ -1,5 +1,5 @@
 /**
- * Sangam - Universal AI Chat Platform
+ * Sangam — all-in-one AI workspace
  * Main entry point - bootstraps all feature modules.
  */
 
@@ -14,16 +14,19 @@ import { trapFocus } from './shared/focus_trap.js';
 import { ensureLang, resolveInitialLang, setLang } from './shared/i18n.js';
 import { getSetting } from './shared/settings_store.js';
 import { bindingDisplayParts, getEffectiveShortcuts, matchShortcutEvent } from './shared/shortcuts.js';
-// SG-0175 (D-EXT-6): registers the built-in palette contributions
-// ("Open Extensions") through the palette extension point.
-import './features/palette/builtin_contributions.js';
+// FIX13-PERF: builtin_contributions.js is comment-only since
+// D-REF-21; not imported (was a wasted first-load request).
 import { registerNavHandler } from './core/nav.js';
 import { initOfflineBanner } from './shared/offline.js';
 import { initPopovers } from './features/composer/popovers.js';
 // P26-PERF: the Inspector panel module is lazy-loaded on first use
 // (Ctrl+Shift+I here; inspect actions and the palette already
-// dynamic-import it). Only the global LAN banner stays eager.
-import { showGlobalHttpBanner } from './features/settings/http-banner.js';
+// dynamic-import it).
+// FIX26-B: the LAN http banner module is lazy too — it can only
+// ever show on a non-loopback http: origin, so loopback/https
+// first loads (the owner's laptop + phone-over-https paths) no
+// longer ship it. The guard below is a superset of the module's
+// own shouldShowHttpBanner() check, which still decides exactly.
 import { initElements as initSidebarElements, initSidebar, openMobileSidebar, closeMobileSidebar, loadChatList as sidebarLoadChatList, renderChatHistory as sidebarRenderChatHistory, openChat as sidebarOpenChat, deleteChat as sidebarDeleteChat } from './features/sidebar/sidebar.js';
 import { showToast, initToasts } from './shared/toast.js';
 import { getApiBaseUrl } from './shared/http.js';
@@ -640,8 +643,26 @@ export async function startApplication() {
     import('./features/approvals/strip.js').then((m) => m.initApprovalStrip()).catch(() => showToast({ type: 'warning', title: 'Some parts of Sangam could not load', message: 'Reload Sangam; if it keeps happening, the app files may be out of date.' }));
     // P47-TELLING: calm proactive telling strip + next-open digest.
     import('./features/telling/strip.js').then((m) => m.initTellingStrip()).catch(() => {});
-    // Command palette (Ctrl+P).
-    import('./features/palette/palette.js').then((m) => m.initPalette()).catch(() => showToast({ type: 'warning', title: 'Some parts of Sangam could not load', message: 'Reload Sangam; if it keeps happening, the app files may be out of date.' }));
+    // Command palette (Ctrl+P). FIX20-E2E: the palette chunk is
+    // lazy, and a Ctrl+P pressed before it arrived vanished — no
+    // listener existed yet (measured: palette never opened from the
+    // composer More button early after login, opened fine later).
+    // A tiny stub catches the press, loads the chunk, and opens;
+    // once initPalette has run its own listener owns the keys and
+    // the stub stands down. No first-load bytes added.
+    let paletteReady = false;
+    document.addEventListener('keydown', (e) => {
+      if (paletteReady) return;
+      const action = matchShortcutEvent(e, getSetting('customShortcuts'));
+      if (action !== 'open-palette' && action !== 'search-content') return;
+      e.preventDefault();
+      import('./features/palette/palette.js').then((m) => {
+        paletteReady = true;
+        m.initPalette();
+        m.openPalette({ searchContent: action === 'search-content' });
+      }).catch(() => showToast({ type: 'warning', title: 'Some parts of Sangam could not load', message: 'Reload Sangam; if it keeps happening, the app files may be out of date.' }));
+    });
+    import('./features/palette/palette.js').then((m) => { paletteReady = true; m.initPalette(); }).catch(() => showToast({ type: 'warning', title: 'Some parts of Sangam could not load', message: 'Reload Sangam; if it keeps happening, the app files may be out of date.' }));
     // Batch 1: guided first-run setup in Chat when no provider is ready.
     import('./features/setup/setup.js').then((m) => m.maybeShowFirstRunSetup()).catch(() => showToast({ type: 'warning', title: 'Some parts of Sangam could not load', message: 'Reload Sangam; if it keeps happening, the app files may be out of date.' }));
     // Note: no "Connected" toast on every load — the topbar connection pulse
@@ -678,6 +699,12 @@ async function init() {
     renderPairPage();
     return;
   }
+  // Surface styles (Settings/Knowledge/Create/Library) load async so
+  // they never block the welcome/chat first paint; flip the print-
+  // media sheet on now, before any surface tab can open (FIX13 seam).
+  const surfaceStyles = document.getElementById('surfaceStyles');
+  if (surfaceStyles) surfaceStyles.media = 'all';
+
   // Initialize DOM references
   initDOM();
 
@@ -697,7 +724,12 @@ async function init() {
   initTabs();
   initNavHandlers();
   initPopovers();
-  showGlobalHttpBanner();
+  if (window.location.protocol === 'http:'
+      && !/^(localhost|[^.]+\.localhost|127\.\d{1,3}\.\d{1,3}\.\d{1,3}|::1)$/.test(window.location.hostname)) {
+    import('./features/settings/http-banner.js')
+      .then((m) => m.showGlobalHttpBanner())
+      .catch(() => { /* banner is advisory; shell works without it */ });
+  }
   document.addEventListener('keydown', (e) => {
     if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'i') {
       e.preventDefault();

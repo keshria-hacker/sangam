@@ -63,7 +63,7 @@ from .ingest_url import (
     decode_body,
     pinned_stream,
     read_capped,
-    resolve_url,
+    resolve_url_async,
 )
 
 MAX_REDIRECTS = 3
@@ -2086,9 +2086,14 @@ def _make_table(caption: str, headers: list, rows: list,
         keys.append(key)
     buffer = io.StringIO()
     writer = csv.writer(buffer, lineterminator="\n")
+    # FIX10-SEC: remote table cells are formula-injection
+    # carriers when the CSV is opened in a spreadsheet.
+    from .csv_safety import csv_safe_cell  # noqa: PLC0415
+
     if any(headers):
-        writer.writerow(headers)
-    writer.writerows(capped)
+        writer.writerow([csv_safe_cell(h) for h in headers])
+    writer.writerows([[csv_safe_cell(c) for c in row]
+                      for row in capped])
     return {
         "caption": caption,
         # P45-EXTRACT-RAG: a table's summary attribute is
@@ -7607,7 +7612,7 @@ async def _fetch_once(url: str, max_bytes: int):
     patch; production always runs the real pinned fetch.
     """
     try:
-        target = resolve_url(url)
+        target = await resolve_url_async(url)
     except IngestUrlError as exc:
         kind = "private" if "private or local" in str(exc) else "invalid_url"
         raise ExtractError(kind, str(exc)) from exc

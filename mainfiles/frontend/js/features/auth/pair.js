@@ -59,11 +59,15 @@ export function renderPairPage() {
         <p>${secret
           ? 'You scanned the pairing code. Give this device a name, then approve it on your laptop — no password needed.'
           : 'On your laptop open Settings → Devices and start a pairing, then type the 6-digit code here.'}</p>
-        <label for="pairDeviceName">Device name</label>
-        <input id="pairDeviceName" type="text" autocomplete="off" maxlength="200">
-        ${secret ? '' : `<label for="pairCode">6-digit code</label>
-        <input id="pairCode" type="text" inputmode="numeric" autocomplete="one-time-code"
-               pattern="[0-9]{6}" maxlength="6" placeholder="123456">`}
+        <div class="auth-field">
+          <label for="pairDeviceName">Device name</label>
+          <input id="pairDeviceName" type="text" autocomplete="off" maxlength="200">
+        </div>
+        ${secret ? '' : `<div class="auth-field">
+          <label for="pairCode">6-digit code</label>
+          <input id="pairCode" type="text" inputmode="numeric" autocomplete="one-time-code"
+                 pattern="[0-9]{6}" maxlength="6" placeholder="123456">
+        </div>`}
         ${fingerprint ? `<p class="auth-note">Laptop certificate fingerprint ends
           <code>…${fingerprint.replace(/[^a-z0-9]/gi, '')}</code> — if your browser warned
           about the certificate, check it matches before continuing.</p>` : ''}
@@ -192,13 +196,19 @@ export function renderPairPage() {
       }
       return;
     }
+    // FIX20-SEC: the device name is typed by hand on this pre-auth
+    // page — it must land as text, never as markup (a name like
+    // '<img src=x onerror=...>' would otherwise run in the page
+    // that is about to receive the device session).
     body.innerHTML = `
       <p><strong>Waiting for approval on your laptop…</strong></p>
       <p class="auth-note">Open Settings → Devices on the laptop and approve
-        “${nameInput.value.trim() || guessDeviceName()}”. This page continues by itself.</p>
+        “<span data-pair-device-name></span>”. This page continues by itself.</p>
       <div class="auth-loading-spinner" aria-hidden="true">
         <div class="spinner-ring"></div><div class="spinner-dot"></div>
       </div>`;
+    body.querySelector('[data-pair-device-name]').textContent =
+      nameInput.value.trim() || guessDeviceName();
     polling = true;
     pollClaim(result.data.pairing_id, credential, 2000);
   });

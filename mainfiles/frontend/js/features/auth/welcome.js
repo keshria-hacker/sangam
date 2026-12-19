@@ -30,6 +30,17 @@
  */
 import { t, setLang, getLang } from '../../shared/i18n.js';
 import { artworkSrcset, artworkUrl } from '../../shared/artwork.js';
+// FIX18-SPEED: storage helpers live in the tiny eager welcome_store.js
+// so this panel can lazy-load; re-exported for existing importers.
+import {
+  WELCOME_KNOWN_KEY, WELCOME_LANG_KEY,
+  isReturningUser, markKnownUser, storedWelcomeLang,
+} from './welcome_store.js';
+
+export {
+  WELCOME_KNOWN_KEY, WELCOME_LANG_KEY,
+  isReturningUser, markKnownUser, storedWelcomeLang,
+};
 
 
 /** Artwork choices (Appearance → Welcome artwork). '' = motif. */
@@ -49,10 +60,8 @@ export function storedWelcomeArt() {
 export const WELCOME_ART_SRC = WELCOME_ART.chalk;
 export const WELCOME_ART_CAPTION_KEY = 'welcome_art_caption';
 
-export const WELCOME_LANG_KEY = 'sangam:welcome-lang';
 export const WELCOME_GREETING_KEY = 'sangam:welcome-greeting';
 export const WELCOME_SHLOKA_KEY = 'sangam:welcome-shloka';
-export const WELCOME_KNOWN_KEY = 'sangam:welcome-known-user';
 
 const RTL = new Set(['ur', 'sd', 'ks', 'ar']);
 
@@ -135,15 +144,6 @@ export function shlokaForDay(date = new Date()) {
   return SHLOKAS[((day % SHLOKAS.length) + SHLOKAS.length) % SHLOKAS.length];
 }
 
-export function storedWelcomeLang() {
-  try {
-    const v = localStorage.getItem(WELCOME_LANG_KEY);
-    if (v && WELCOME_LANGUAGES.some((l) => l.code === v)) return v;
-  } catch { /* storage unavailable */ }
-  const nav = (navigator.language || 'en').slice(0, 2).toLowerCase();
-  return WELCOME_LANGUAGES.some((l) => l.code === nav) ? nav : 'en';
-}
-
 export function welcomeShlokaOn() {
   try { return localStorage.getItem(WELCOME_SHLOKA_KEY) !== 'off'; }
   catch { return true; }
@@ -152,15 +152,6 @@ export function welcomeShlokaOn() {
 export function welcomeGreetingOn() {
   try { return localStorage.getItem(WELCOME_GREETING_KEY) !== 'off'; }
   catch { return true; }
-}
-
-export function isReturningUser() {
-  try { return localStorage.getItem(WELCOME_KNOWN_KEY) === '1'; }
-  catch { return false; }
-}
-
-export function markKnownUser() {
-  try { localStorage.setItem(WELCOME_KNOWN_KEY, '1'); } catch { /* ok */ }
 }
 
 /** Apply a language choice everywhere it can apply today: stored for
@@ -255,7 +246,9 @@ export function initWelcomePanel(root, { registering, startAtSignin = false } = 
       main.className = 'auth-welcome-namaste';
       main.textContent = 'नमस्ते · Namaste';
       greetingEl.append(main);
-      if (own !== 'नमस्ते' && own !== 'नमस्ते'.normalize()) {
+      // English needs no second greeting: "Namaste · Hello" said the
+      // same thing twice. Other languages keep their own beside it.
+      if (code !== 'en' && own !== 'नमस्ते' && own !== 'नमस्ते'.normalize()) {
         const side = document.createElement('span');
         side.className = 'auth-welcome-own';
         side.lang = code;

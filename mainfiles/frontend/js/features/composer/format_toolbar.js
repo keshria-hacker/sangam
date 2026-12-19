@@ -8,7 +8,7 @@
  * (or its shortcut) opens it — the composer stays calm by default.
  */
 
-import { syncRovingTabStops } from '../../shared/utils.js';
+import { replaceTextareaRange, syncRovingTabStops } from '../../shared/utils.js';
 
 const ACTIONS = [
   { id: 'bold', label: 'Bold', icon: 'fa-bold', hint: 'Ctrl+B' },
@@ -32,6 +32,33 @@ const ACTIONS = [
 export function applyFormat(text, start, end, action) {
   const selected = text.slice(start, end);
   const wrap = (before, after, placeholder) => {
+    // FIX38-A: italic's single '*' is a prefix of bold's '**', so
+    // the generic checks below read **bold** as italic-wrapped and
+    // Ctrl+I stripped the bold instead of adding italic
+    // (**bold me** -> *bold me*, whole selection and inner word
+    // alike). Star-run parity decides: an odd run carries italic
+    // (toggle it off), an even run is bold only (add italic).
+    if (before === '*') {
+      const lead = selected.match(/^\*+/)?.[0].length || 0;
+      const trail = selected.match(/\*+$/)?.[0].length || 0;
+      if (lead % 2 === 1 && trail % 2 === 1
+          && selected.length > lead + trail) {
+        const body = selected.slice(1, -1);
+        return { text: text.slice(0, start) + body + text.slice(end),
+                 start, end: start + body.length };
+      }
+      const runBefore = text.slice(0, start).match(/\*+$/)?.[0].length || 0;
+      const runAfter = text.slice(end).match(/^\*+/)?.[0].length || 0;
+      if (selected && runBefore % 2 === 1 && runAfter % 2 === 1) {
+        return { text: text.slice(0, start - 1) + selected
+                   + text.slice(end + 1),
+                 start: start - 1, end: end - 1 };
+      }
+      const body = selected || placeholder;
+      return { text: text.slice(0, start) + '*' + body + '*'
+                 + text.slice(end),
+               start: start + 1, end: start + 1 + body.length };
+    }
     // Selection includes the markers: **word** selected whole.
     if (selected.length > before.length + after.length
         && selected.startsWith(before) && selected.endsWith(after)) {
@@ -51,28 +78,127 @@ export function applyFormat(text, start, end, action) {
     return { text: next, start: start + before.length,
              end: start + before.length + body.length };
   };
-  const linePrefix = (prefix, stripRe) => {
+  const linePrefix = (prefix, stripRe, keepBlank = false, toggleRe = stripRe) => {
     const lineStart = text.lastIndexOf('\n', start - 1) + 1;
-    const block = text.slice(lineStart, end) || 'text';
+    // FIX39-A: a selection ending exactly at the next line's start
+    // does not include that line — it used to get the prefix too
+    // (select "title\n", Heading also headed the body line).
+    const blockEnd = end > lineStart && text[end - 1] === '\n'
+      ? end - 1 : end;
+    const block = text.slice(lineStart, blockEnd) || 'text';
     const lines = block.split('\n');
-    const allPrefixed = lines.every((line) => !line.trim() || stripRe.test(line));
+    const allPrefixed = lines.every((line) => !line.trim() || toggleRe.test(line));
+    let numbered = 0;
     const prefixed = lines
-      .map((line, i) => {
+      .map((line) => {
         if (allPrefixed) return line.replace(stripRe, '');
-        return (typeof prefix === 'function' ? prefix(i) : prefix)
+        // FIX39-A: blank lines stay blank (a numbered blank line
+        // consumed a number: "1. apple / 2. / 3. banana"); quote
+        // keeps ">" so the block stays one quote.
+        if (!line.trim()) return keepBlank ? prefix : line;
+        return (typeof prefix === 'function' ? prefix(numbered++) : prefix)
           + line.replace(stripRe, '');
       })
       .join('\n');
-    return { text: text.slice(0, lineStart) + prefixed + text.slice(end),
+    return { text: text.slice(0, lineStart) + prefixed + text.slice(blockEnd),
              start: lineStart, end: lineStart + prefixed.length };
   };
   switch (action) {
     case 'bold': return wrap('**', '**', 'bold text');
     case 'italic': return wrap('*', '*', 'italic text');
     case 'strike': return wrap('~~', '~~', 'struck text');
-    case 'code': return wrap('`', '`', 'code');
-    case 'code-block': return wrap('\n```\n', '\n```\n', 'code');
+    case 'code': {
+      // FIX40-A: a selection containing a backtick broke out of
+      // the single-backtick span ("a ` b" -> "`a ` b`", rendered
+      // as code "a " + loose text). Use a fence one longer than
+      // the longest run inside, padded when the body touches a
+      // backtick; toggling recognises any fence length.
+      const whole = selected.match(/^(`+)([\s\S]*?)\1$/);
+      // "`x` and `y`" is two spans, not one — only a padded
+      // body may itself contain the fence run.
+      const padded = whole && whole[2].startsWith(' ')
+        && whole[2].endsWith(' ');
+      if (whole && whole[2] && !whole[2].includes('\n')
+          && (padded || !whole[2].includes(whole[1]))) {
+        let body = whole[2];
+        if (body.length > 1 && body.startsWith(' ') && body.endsWith(' ')
+            && body.trim()) body = body.slice(1, -1);
+        return { text: text.slice(0, start) + body + text.slice(end),
+                 start, end: start + body.length };
+      }
+      const runBefore = text.slice(0, start).match(/`+$/)?.[0] || '';
+      const runAfter = text.slice(end).match(/^`+/)?.[0] || '';
+      if (selected && runBefore && runBefore === runAfter
+          && !selected.includes('\n')) {
+        return { text: text.slice(0, start - runBefore.length) + selected
+                   + text.slice(end + runAfter.length),
+                 start: start - runBefore.length,
+                 end: end - runBefore.length };
+      }
+      const body = selected || 'code';
+      const longest = Math.max(0,
+        ...(body.match(/`+/g) || []).map((r) => r.length));
+      const fence = '`'.repeat(longest + 1);
+      const pad = body.startsWith('`') || body.endsWith('`') ? ' ' : '';
+      const next = text.slice(0, start) + fence + pad + body + pad
+        + fence + text.slice(end);
+      const at = start + fence.length + pad.length;
+      return { text: next, start: at, end: at + body.length };
+    }
+    case 'code-block': {
+      // FIX40-A: Code block toggles like Bold/Link — pressing it
+      // on a fenced block nested a second fence around it
+      // ("```\n```\ncode here\n```\n```"). Whole block, its inner
+      // code, or a caret inside unwraps to the plain code.
+      for (const m of text.matchAll(
+          /(^|\n)(`{3,})[^\n]*\n([\s\S]*?)\n\2(?=\n|$)/g)) {
+        const blockStart = m.index + m[1].length;
+        const wholeEnd = blockStart + m[0].length - m[1].length;
+        const innerStart = text.indexOf('\n', blockStart) + 1;
+        const innerEnd = innerStart + m[3].length;
+        const hit = (start >= blockStart
+            && end <= wholeEnd + (text[wholeEnd] === '\n' ? 1 : 0))
+          && (start < innerStart || end > innerEnd
+            || (start === innerStart && end === innerEnd)
+            || start === end);
+        if (hit) {
+          return { text: text.slice(0, blockStart) + m[3]
+                     + text.slice(wholeEnd),
+                   start: blockStart, end: blockStart + m[3].length };
+        }
+      }
+      // FIX39-A: no leading blank line in an empty/at-line-start
+      // draft ("\n```\ncode…" was the whole message's first line).
+      // FIX40-A: a selection containing a fence gets a longer one.
+      const lead = start === 0 || text[start - 1] === '\n' ? '' : '\n';
+      const longest = Math.max(0,
+        ...(selected.match(/`+/g) || []).map((r) => r.length));
+      const fence = '`'.repeat(Math.max(3, longest + 1));
+      return wrap(`${lead}${fence}\n`, `\n${fence}\n`, 'code');
+    }
     case 'link': {
+      // FIX38-A: Link toggles like Bold/Italic. Pressing it again
+      // nested a second link — whole selection gave
+      // [[click here](url)](url), and the url span Link itself
+      // selects gave [click here]([url](url)). A selection that
+      // is the whole link, its label, its url, or a caret inside
+      // it unwraps back to the plain label.
+      for (const m of text.matchAll(/\[([^\]\n]*)\]\(([^)\n]*)\)/g)) {
+        const wholeEnd = m.index + m[0].length;
+        const labelStart = m.index + 1;
+        const labelEnd = labelStart + m[1].length;
+        const urlStart = labelEnd + 2;
+        const urlEnd = urlStart + m[2].length;
+        const hit = (start === m.index && end === wholeEnd)
+          || (start === labelStart && end === labelEnd)
+          || (start === urlStart && end === urlEnd)
+          || (start === end && start > m.index && start < wholeEnd);
+        if (hit) {
+          return { text: text.slice(0, m.index) + m[1]
+                     + text.slice(wholeEnd),
+                   start: m.index, end: m.index + m[1].length };
+        }
+      }
       // FIX7-CHAT: a selected URL is the target.
       if (/^https?:\/\/\S+$/.test(selected.trim())) {
         const url = selected.trim();
@@ -84,14 +210,23 @@ export function applyFormat(text, start, end, action) {
       const urlStart = start + label.length + 3;
       return { text: next, start: urlStart, end: urlStart + 3 };
     }
-    case 'heading': return linePrefix('## ', /^#{1,6}\s+/);
-    case 'quote': return linePrefix('> ', /^>\s?/);
+    // FIX40-A: "#title" headed to "## #title" — the old hashes
+    // stayed in the heading text. Strip them when applying;
+    // only a real "# Title" toggles off.
+    case 'heading': return linePrefix('## ', /^#{1,6}\s*/, false, /^#{1,6}(\s+|$)/);
+    case 'quote': return linePrefix('> ', /^>\s?/, true);
     case 'list': return linePrefix('- ', /^[-*+]\s+/);
     case 'numbered': return linePrefix((i) => `${i + 1}. `, /^\d+[.)]\s+/);
     case 'table': {
-      const table = '\n| Column | Column |\n| --- | --- |\n| Cell | Cell |\n';
-      return { text: text.slice(0, start) + table + text.slice(end),
-               start: start + 3, end: start + 9 };
+      // FIX39-A: Table deleted the selected words (select "this
+      // text", click Table, words gone) and opened an empty draft
+      // with a blank first line. Keep the selection, insert after
+      // it, and only add the separating newline when needed.
+      const lead = end === 0 || text[end - 1] === '\n' ? '' : '\n';
+      const table = `${lead}| Column | Column |\n| --- | --- |\n| Cell | Cell |\n`;
+      const column = end + lead.length + 2;
+      return { text: text.slice(0, end) + table + text.slice(end),
+               start: column, end: column + 6 };
     }
     default: return { text, start, end };
   }
@@ -102,6 +237,7 @@ export function initFormatToolbar(textarea, signal) {
   if (!composer || composer.querySelector('[data-format-bar]')) return;
   const bar = document.createElement('div');
   bar.className = 'format-bar';
+  bar.id = 'composerFormatBar';
   bar.dataset.formatBar = '';
   bar.setAttribute('role', 'toolbar');
   bar.setAttribute('aria-label', 'Formatting');
@@ -127,10 +263,16 @@ export function initFormatToolbar(textarea, signal) {
   toggle.className = 'pill-control';
   toggle.dataset.formatToggle = '';
   toggle.setAttribute('aria-expanded', 'false');
+  toggle.setAttribute('aria-controls', bar.id);
   toggle.title = 'Format — bold, lists, code and links for your message';
   toggle.innerHTML = '<i class="fa-solid fa-font" aria-hidden="true"></i><span>Format</span>';
   const controls = composer.querySelector('.composer-controls');
-  controls?.appendChild(toggle);
+  // FIX11-CHATBOX: Format sits with the other message options, before
+  // the quiet meta line and Send in the bottom-right corner — never
+  // appended after Send where it stole the corner.
+  const meta = controls?.querySelector('.composer-meta');
+  if (controls && meta) controls.insertBefore(toggle, meta);
+  else controls?.appendChild(toggle);
 
   function setOpen(open) {
     bar.hidden = !open;
@@ -138,13 +280,53 @@ export function initFormatToolbar(textarea, signal) {
     if (open) textarea.focus();
   }
   toggle.addEventListener('click', () => setOpen(bar.hidden), { signal });
+  // FIX29-A: Format is an aria-expanded toggle but arrows were dead
+  // (More/model/message menus enter on arrows since FIX28-A).
+  // ArrowDown opens and enters the toolbar at Bold, ArrowUp at
+  // Table; click/Enter keep focusing the message box.
+  toggle.addEventListener('keydown', (event) => {
+    if (!['ArrowDown', 'ArrowUp'].includes(event.key)) return;
+    event.preventDefault();
+    if (bar.hidden) setOpen(true);
+    const buttons = [...bar.querySelectorAll('[data-format-action]')];
+    (event.key === 'ArrowDown' ? buttons[0] : buttons.at(-1))?.focus();
+  }, { signal });
+  bar.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || bar.hidden) return;
+    event.preventDefault(); event.stopPropagation();
+    setOpen(false); textarea.focus();
+  }, { signal });
+  // FIX32-A: opening the bar focuses the message box, so Escape
+  // there must close it too (it only worked inside the bar). A
+  // running reply and open menus keep their own Escape first.
+  textarea.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || bar.hidden
+        || event.isComposing || event.keyCode === 229) return;
+    const stop = composer.querySelector('#stopBtn,.chat-stop-btn');
+    if (stop && !stop.classList.contains('hidden')) return;
+    if ([...composer.querySelectorAll('[role="menu"],[role="listbox"]')]
+        .some((el) => el.checkVisibility())) return;
+    event.preventDefault(); event.stopPropagation();
+    setOpen(false);
+  }, { signal });
   composer.addEventListener('sangam:toggle-format-bar',
     () => setOpen(bar.hidden), { signal });
 
   function run(action) {
-    const result = applyFormat(textarea.value, textarea.selectionStart,
+    const before = textarea.value;
+    const result = applyFormat(before, textarea.selectionStart,
                                textarea.selectionEnd, action);
-    textarea.value = result.text;
+    // FIX36-A: replace only the changed middle as a real edit so
+    // Ctrl+Z unwraps the formatting instead of doing nothing.
+    let head = 0;
+    while (head < before.length && head < result.text.length
+        && before[head] === result.text[head]) head += 1;
+    let tail = 0;
+    while (tail < before.length - head && tail < result.text.length - head
+        && before[before.length - 1 - tail]
+          === result.text[result.text.length - 1 - tail]) tail += 1;
+    replaceTextareaRange(textarea, head, before.length - tail,
+      result.text.slice(head, result.text.length - tail));
     textarea.focus();
     textarea.setSelectionRange(result.start, result.end);
     textarea.dispatchEvent(new Event('input', { bubbles: true }));
@@ -153,7 +335,11 @@ export function initFormatToolbar(textarea, signal) {
   textarea.addEventListener('keydown', (event) => {
     // FIX6-CHAT: never rewrite the textarea mid-IME-composition.
     if (event.isComposing || event.keyCode === 229) return;
-    if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+    // FIX40-A: Ctrl+Shift+B/I/E are the browser's own keys
+    // (bookmarks bar / devtools) — they bolded/italicised the
+    // draft instead. Only the plain Ctrl/Cmd chord formats.
+    if (!(event.ctrlKey || event.metaKey) || event.altKey
+        || event.shiftKey) return;
     const action = { b: 'bold', i: 'italic', e: 'code' }[event.key.toLowerCase()];
     if (!action) return;
     event.preventDefault();

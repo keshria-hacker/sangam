@@ -2,15 +2,15 @@
  * Chat feature - Message handling, streaming, and chat management.
  */
 
-import { getApiBaseUrl, apiFetch, apiPost, streamChatCompletion, parseSSE, ApiError } from '../../shared/http.js';
+import { getApiBaseUrl, apiFetch, apiPost, streamChatCompletion, parseSSE, ApiError, plainApiMessage } from '../../shared/http.js';
 import { showToast, showError } from '../../shared/toast.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
-import { copyTextToClipboard, debounce, escapeHtml, formatTime, nowTime, formatBytes, extOf, setWorkspaceDraftStatus } from '../../shared/utils.js';
+import { copyTextToClipboard, debounce, escapeHtml, formatTime, nowTime, formatBytes, extOf, replaceTextareaRange, setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { ensureKnownWorkspaceFiles, renderMarkdown, updateStreamMarkdown, clearStreamCache } from '../../shared/markdown.js';
 import { createResponseController } from './response_controller.js';
 import { clearPendingSubmittedDraft, clearPendingSubmittedDraftsForChat, getDraftRecoveryPreference,
   readInterruptedReply, readPendingSubmittedDraft, readWorkspaceDrafts, saveInterruptedReply,
-  savePendingSubmittedDraft, clearInterruptedReply, saveRecoverableDrafts,
+  savePendingSubmittedDraft, clearInterruptedReply, saveRecoverableDrafts, readRecoverableDrafts,
   serialiseInterruptedRecovery } from './draft_recovery.js';
 import {
   createChatWorkspaceState, pinnedChatWorkspaceState, getSelectedModel, selectModel, getModels, subscribeModels, getProviders, subscribeProviders,
@@ -29,7 +29,7 @@ import {
 import { readModelToolSelection, wireModelToolSelection } from '../composer/model_tool_selection.js';
 import { getProviderInfo as getProviderDisplayInfo, getModelReasoningEfforts, getModelCatalogState,
   getProviderReachabilityState,
-  modelSupportsChatTools, selectModel as chooseChatModel, warmLocalModel, wireWorkspaceModelPicker } from '../models/models.js';
+  closeModelDropdown, modelSupportsChatTools, selectModel as chooseChatModel, warmLocalModel, wireWorkspaceModelPicker } from '../models/models.js';
 import { getActiveTabId, openToolTab, switchTab } from '../tabs/tabs.js';
 import {
   createMessageRenderer,
@@ -46,7 +46,6 @@ import {
 } from './message_view.js';
 import { createAutoscroll } from './autoscroll.js';
 import { orderedProjectSources, SOURCE_PRIORITY } from '../knowledge/project_sources.js';
-import { startChatStreamMetrics } from '../analytics/stream_metrics.js';
 
 const PREVIEW_BYTES = 4096;
 const TEXT_PREVIEW_TYPES = new Set(['txt', 'md', 'csv', 'json', 'html', 'xml', 'py', 'java', 'js', 'c', 'cpp', 'cs', 'go', 'rs', 'php', 'sql', 'r']);
@@ -234,6 +233,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
   // *state* lives at module scope (see above) so it survives chat
   // creation/switching.
   let chatNotebookPickerPanel = null;
+  let notebookPickerSeq = 0;
   let offlineBoundarySeq = 0;
   // FIX7-SCREENS: providers-ready and models-ready both refresh the
   // boundary at boot, each fetching /settings/providers. Share one
@@ -362,7 +362,27 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     }
   }
 
-  async function openConversation(chatId, load = beginChatHistoryLoad(), { preserveModel = false } = {}) {
+  // FIX34 seam: council/agent runs already isolate late results
+  // across a switch (verified behaviour); only a plain chat reply
+  // is lost by leaving, so only that is refused.
+  function plainReplyInFlight() {
+    return getIsGenerating() && !getAgentModeEnabled()
+      && !(isPinned && getMode() === 'council');
+  }
+
+  async function openConversation(chatId, load, { preserveModel = false } = {}) {
+    // FIX34-A: leaving mid-reply aborted the generation silently
+    // and the turn was never saved (the chat row is only created
+    // when the first reply lands) — the conversation simply
+    // vanished. Refuse plainly, like Temporary/Regenerate do;
+    // Stop first if leaving is really wanted. The history load
+    // begins only after this check: beginning it aborts the reply.
+    if (plainReplyInFlight() && chatId !== getActiveChatId()) {
+      showToast({ type: 'info', title: 'Wait for this reply to finish',
+        message: 'Opening another chat now would lose this reply. Press Stop first if you want to leave.' });
+      return false;
+    }
+    load = load ?? beginChatHistoryLoad();
     if (getChatHistoryLoad() !== load) return;
     // SG-0249: populate the file-link registry (once per page
     // session, fire-and-forget) so generated file mentions in this
@@ -883,9 +903,10 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       showToast({ type: 'info', title: 'The quote would exceed the message limit' });
       return;
     }
-    input.value += `${separator}${quote}\n\n`;
-    input.focus();
-    input.setSelectionRange(input.value.length, input.value.length);
+    // FIX36-A: undoable append — Ctrl+Z removes the quote and
+    // keeps the draft that was there before it.
+    replaceTextareaRange(input, input.value.length, input.value.length,
+      `${separator}${quote}\n\n`);
     autoResizeTextarea();
   }
 
@@ -1117,7 +1138,15 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     // P47-UI40: append-path sends never re-render the list, so keep
     // the quiet-actions mode synced here too.
     if (elements.messages) syncMessageActionPrefs(elements.messages);
-    if (elements.retryBtn) elements.retryBtn.disabled = generating;
+    if (elements.retryBtn) {
+      // FIX35-A: disabling the focused Retry dropped focus to
+      // <body> for the whole reply; hand it to the box first.
+      if (generating && document.activeElement === elements.retryBtn
+          && window.matchMedia('(pointer: fine)').matches) {
+        elements.messageInput?.focus({ preventScroll: true });
+      }
+      elements.retryBtn.disabled = generating;
+    }
     syncReplyMediaControl(getWorkspaceModel());
     updateSendAvailability();
     if (!sendBtn || !stopBtn) return;
@@ -1126,27 +1155,31 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     stopBtn.title = 'Stop generating';
 
     if (generating) {
+      hideFollowupChips();
       sendStarting = false;
       // P38-COMPOSER: hiding the focused button drops focus to the
       // page body; hand it to the message box so typing continues.
       const refocus = document.activeElement === sendBtn;
-      sendBtn.classList.add('hidden');
       stopBtn.classList.remove('hidden');
-      if (refocus) elements.messageInput?.focus({ preventScroll: true });
+      // FIX34-A: sync decides Send visibility — hidden while the
+      // box is empty, shown as Queue beside Stop once words exist.
+      syncComposerSendState();
+      if (refocus && sendBtn.classList.contains('hidden')) {
+        elements.messageInput?.focus({ preventScroll: true });
+      }
       if (isPinned) document.title = 'Generating… — Sangam';
     } else {
       const refocus = document.activeElement === stopBtn;
-      sendBtn.classList.remove('hidden');
       stopBtn.classList.add('hidden');
-      if (refocus) elements.messageInput?.focus({ preventScroll: true });
       syncComposerSendState();
+      if (refocus) elements.messageInput?.focus({ preventScroll: true });
       // P51-UI44: follow-up chips after the reply, not only on reopen.
       if (getActiveChatId()) void loadFollowupChips(getActiveChatId());
       if (isPinned) {
         // P7-11b: chat title in tab (setting-gated).
         const chat = getChats?.().find((c) => c.id === getActiveChatId());
         document.title = getSetting('displayChatTitleInTab') !== false && chat?.title
-          ? `${chat.title} — Sangam` : 'Sangam — Universal AI Chat Platform';
+          ? `${chat.title} — Sangam` : 'Sangam — your all-in-one AI workspace';
         onReplyFinished();
       }
     }
@@ -1174,12 +1207,40 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
   function syncComposerSendState() {
     const btn = elements.sendBtn;
     if (!btn) return;
-    const empty = !elements.messageInput?.value.trim() && getAttachedFiles().length === 0;
+    const hasText = Boolean(elements.messageInput?.value.trim());
+    const empty = !hasText && getAttachedFiles().length === 0;
     btn.dataset.empty = String(empty);
+    // FIX34-A: while a reply streams, Send used to vanish and only
+    // Stop remained — queueing a follow-up needed Enter (desktop)
+    // or Shift+Enter (phone, where Enter is a new line), with no
+    // tappable control at all. Once words exist, Send sits beside
+    // Stop as Queue; the meta flex absorbs its width, so no other
+    // control moves and the composer height is unchanged.
+    const generating = getIsGenerating();
+    const queueing = generating && hasText;
+    // FIX35-A: with a chip/source attached, Enter/click cannot queue
+    // (attachments belong to the next turn) — the button used to
+    // promise "Queue message" and then refuse. Name the truth.
+    const attachmentsWait = queueing
+      && (getAttachedFiles().length > 0 || Boolean(projectSource));
+    // FIX35-A: send-start (lazy chunks, routing, upload wait) can
+    // take seconds on a cold laptop; the button looked idle, so a
+    // second Enter/typing merged into the sent words. Say Sending.
+    const sending = sendStarting && !generating;
+    btn.dataset.sending = String(sending);
+    btn.classList.toggle('hidden', generating && !hasText);
+    if (btn.classList.contains('hidden') && document.activeElement === btn) {
+      elements.messageInput?.focus({ preventScroll: true });
+    }
     // Not aria-disabled: that reads as unclickable to automation and
     // some assistive tech, but the quiet button must stay clickable
     // to move focus into the box. The name says the truth instead.
-    btn.setAttribute('aria-label', empty ? 'Send message — type something first' : t('send'));
+    const label = sending ? 'Sending…'
+      : attachmentsWait ? 'Wait for this reply to send attachments'
+      : queueing ? 'Queue message — sends after this reply'
+      : empty ? 'Send message — type something first' : t('send');
+    btn.setAttribute('aria-label', label);
+    btn.title = label;
   }
 
   // P38-COMPOSER: the parts of composer customization CSS cannot
@@ -1325,9 +1386,13 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       if (attachmentPreviewDialog === dialog) attachmentPreviewDialog = undefined;
       dialog.remove();
       if (getChatHistoryLoad() !== history) return;
-      const replacement = editing ? elements.fileChips?.querySelector(
+      // FIX34-A: an upload finishing while the preview is open
+      // rebuilds the chips, disconnecting the trigger; the
+      // replacement lookup was editing-only, so a plain preview
+      // dropped focus to the composer instead of its chip.
+      const replacement = elements.fileChips?.querySelector(
         `[data-file-draft-id="${CSS.escape(file.localId)}"] .file-chip-preview`,
-      ) : null;
+      );
       (trigger.isConnected ? trigger : replacement || elements.messageInput)?.focus();
     }, { once: true });
     if (editing) {
@@ -1370,7 +1435,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       content.textContent = text;
       content.hidden = !text;
       status.textContent = file.previewText ? 'Excerpt from extracted document text.'
-        : text ? (file.previewTruncated ? 'Showing the first 4 KiB.' : 'Text preview.') : 'This file is empty.';
+        : text ? (file.previewTruncated ? 'Showing the first 4 KB.' : 'Text preview.') : 'This file is empty.';
     } catch {
       if (dialog.open) status.textContent = 'The local file preview could not be read.';
     }
@@ -1387,6 +1452,13 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     if (!container) return;
 
     const files = getAttachedFiles();
+    // FIX30-A: re-rendering chips on upload state changes dropped
+    // focused chip buttons to <body>; restore focus after rebuild.
+    const focusedChip = container.contains(document.activeElement)
+      ? document.activeElement.closest?.('.file-chip') : null;
+    const focusedChipId = focusedChip?.dataset.fileDraftId;
+    const focusedChipBtn = focusedChip
+      ? [...document.activeElement.classList].find((c) => c.startsWith('file-chip-')) : null;
     container.innerHTML = '';
 
     files.forEach((f, index) => {
@@ -1399,12 +1471,12 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         ? '<img class="file-chip-thumb" alt="">'
         : f.imageUrl
         ? `<img class="file-chip-thumb" src="${escapeHtml(f.imageUrl)}" alt="">`
-        : `<span class="file-chip-icon" style="background:${info.color}">${f.uploading ? '<span class="sg-inline-loader" aria-hidden="true"></span>' : `<i class="fa-solid ${info.icon}" aria-hidden="true"></i>`}</span>`;
+        : `<span class="file-chip-icon" style="background:${info.color}">${f.uploading && f.queued ? '<i class="fa-solid fa-clock" aria-hidden="true"></i>' : f.uploading ? '<span class="sg-inline-loader" aria-hidden="true"></span>' : `<i class="fa-solid ${info.icon}" aria-hidden="true"></i>`}</span>`;
       chip.innerHTML = `
         ${thumb}
         <span class="file-chip-info">
           <span class="file-chip-name">${escapeHtml(f.name)}</span>
-          <span class="file-chip-size">${f.uploading ? (f.isAudio ? 'Transcribing…' : 'Uploading…') : formatBytes(f.size)}</span>
+          <span class="file-chip-size">${f.uploading ? (f.isAudio ? 'Transcribing…' : f.queued ? 'Waiting to upload…' : 'Uploading…') : formatBytes(f.size)}</span>
         </span>
         <button type="button" class="file-chip-remove" aria-label="Remove ${escapeHtml(f.name)}" title="Remove ${escapeHtml(f.name)}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
       `;
@@ -1442,6 +1514,31 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       container.appendChild(chip);
       if (storedImageId) loadChatImage(chip.querySelector('.file-chip-thumb'), storedImageId);
     });
+    if (focusedChipId) {
+      const chip = container.querySelector(
+        `[data-file-draft-id="${CSS.escape(focusedChipId)}"]`);
+      const target = (focusedChipBtn && chip?.querySelector(`.${focusedChipBtn}`))
+        || chip?.querySelector('.file-chip-remove');
+      (target || elements.messageInput)?.focus();
+    }
+    // FIX30-A: arrows walk the chip strip (FIX29-A pattern).
+    if (!container.dataset.arrowWalk) {
+      container.dataset.arrowWalk = '1';
+      container.addEventListener('keydown', (event) => {
+        if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(event.key)) return;
+        const buttons = [...container.querySelectorAll('button')]
+          .filter((el) => el.offsetParent);
+        const index = buttons.indexOf(event.target.closest?.('button'));
+        if (index < 0 || !buttons.length) return;
+        event.preventDefault();
+        const next = event.key === 'Home' ? 0
+          : event.key === 'End' ? buttons.length - 1
+          : (index + (event.key === 'ArrowRight' ? 1 : -1) + buttons.length)
+            % buttons.length;
+        buttons[next].focus();
+        buttons[next].scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      });
+    }
   }
 
   /**
@@ -1460,14 +1557,14 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     btn.setAttribute('aria-expanded', String(Boolean(chatNotebookPickerPanel && !chatNotebookPickerPanel.hidden)));
     const scopedFolders = chatWatchedScope?.length || 0;
     btn.title = chatAttachedNoteIds.length
-      ? `Knowledge sources — ${chatAttachedNoteIds.length} note(s) attached to the next message`
+      ? `Knowledge sources — ${chatAttachedNoteIds.length} ${chatAttachedNoteIds.length === 1 ? 'note' : 'notes'} attached to the next message`
       : scopedFolders
-      ? `Knowledge sources — this question may use ${scopedFolders} watched folder(s)${notebookId ? ' plus the picked notebook' : ''}`
+      ? `Knowledge sources — this question may use ${scopedFolders} watched ${scopedFolders === 1 ? 'folder' : 'folders'}${notebookId ? ' plus the picked notebook' : ''}`
       : notebookId
-        ? `Notebook sources — ${excludedSourceIds.length} source(s) excluded from this chat`
+        ? `Notebook sources — ${excludedSourceIds.length} ${excludedSourceIds.length === 1 ? 'source' : 'sources'} excluded from this chat`
         : 'Knowledge sources — choose which notebook and watched-folder sources this question may use';
-    btn.setAttribute('aria-label', scopedFolders || notebookId
-      ? 'Knowledge sources (scoped for this question)' : 'Knowledge sources');
+    // FIX18-CONTENT: the count/scope was title-only; the name says it.
+    btn.setAttribute('aria-label', btn.title);
     btn.style.setProperty('--sources-excluded',
       excludedSourceIds.length || scopedFolders ? '#D97757' : 'transparent');
   }
@@ -1520,8 +1617,20 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
   }
 
   function closeNotebookSourcePicker() {
+    notebookPickerSeq += 1;
     if (chatNotebookPickerPanel) chatNotebookPickerPanel.hidden = true;
     updateSourcesButton();
+  }
+
+  // FIX23-UI: one composer surface at a time. Sources, More and the
+  // model menu each floated independently, so all three could stack
+  // over the chat (measured 1440px: sources 462,483 786x300 under
+  // More 736,389 320x393 under model 474,342 360x440) and Escape
+  // closed only Sources, stealing focus under the remaining menus.
+  function closeComposerMore() {
+    composerMoreOpen = false;
+    if (elements.composerMore) elements.composerMore.hidden = true;
+    elements.composerMoreBtn?.setAttribute('aria-expanded', 'false');
   }
 
   async function renderNotebookPickerSources(panel, notebookId) {
@@ -1703,10 +1812,13 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     const composer = elements.composer;
     if (!composer) return;
     if (!chatNotebookPickerPanel) {
-      const panel = document.createElement('div');
+      // Reuse the static hidden panel so the button's aria-controls
+      // resolves even before the first open (FIX10-UI).
+      const panel = document.getElementById('notebookSourcePicker')
+        || document.createElement('div');
       panel.id = 'notebookSourcePicker';
+      panel.className = 'nb-source-picker';
       panel.hidden = true;
-      panel.setAttribute('style', 'border:1px solid var(--hatch-widget-border, #444);border-radius:8px;padding:10px;margin-bottom:8px;');
       panel.innerHTML = `
         <div class="kn-mem-controls">
           <select id="nbPickerSelect" class="provider-key-input flex-1" aria-label="Notebook for this chat">
@@ -1745,27 +1857,77 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         });
         updateSourcesButton();
       });
-      panel.querySelector('#nbPickerDone').addEventListener('click', closeNotebookSourcePicker);
+      // FIX29-A: Done hid the panel under its own focus (focus fell
+      // to <body>); close like Escape — focus returns to Sources.
+      panel.querySelector('#nbPickerDone').addEventListener('click', () => {
+        closeNotebookSourcePicker();
+        elements.sourcesBtn?.focus();
+      });
+      // FIX13-CHATBOX: the Sources panel closes like every other
+      // composer menu — Escape closes it and focus returns to the
+      // Sources button, instead of staying open over the chat (and
+      // growing the composer) until Done is found. Capture phase so
+      // it wins over the composer's Escape-stops-generation.
+      document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && !event.isComposing
+            && chatNotebookPickerPanel
+            && !chatNotebookPickerPanel.hidden) {
+          event.preventDefault();
+          event.stopPropagation();
+          closeNotebookSourcePicker();
+          elements.sourcesBtn?.focus();
+        }
+      }, true);
     }
     const panel = chatNotebookPickerPanel;
-    const wasHidden = panel.hidden;
-    if (wasHidden) {
+    if (!panel.hidden) { closeNotebookSourcePicker(); return; }
+    // FIX23-UI: show the panel on the click, not after three
+    // sequential fetches (measured 141ms-3.2s of nothing, aria-
+    // expanded still false, Escape lost, then the panel popped
+    // open over whatever the user had moved on to). Loading hints
+    // hold each lane; the fetches fill them in parallel. Closing
+    // during the load bumps the sequence, so a late answer can
+    // never reopen the panel.
+    closeComposerMore();
+    closeModelDropdown();
+    const seq = ++notebookPickerSeq;
+    panel.hidden = false;
+    updateSourcesButton();
+    // FIX37-A: the panel sits before the textarea in the DOM, so
+    // Tab from the Sources button skipped its controls entirely
+    // (More -> Send -> sidebar). Land on its first control like
+    // the model menu lands on search; fine pointer only, so a
+    // phone tap never summons a picker. Escape returns to Sources.
+    if (window.matchMedia('(pointer: fine)').matches) {
+      panel.querySelector('#nbPickerSelect')?.focus({ preventScroll: true });
+    }
+    for (const lane of ['[data-nb-picker-sources]',
+      '[data-watched-picker-sources]', '[data-note-picker-notes]']) {
+      const box = panel.querySelector(lane);
+      if (box && !box.innerHTML.trim()) {
+        box.innerHTML = '<p class="settings-hint" role="status">Loading sources…</p>';
+      }
+    }
+    const notebooksLoad = (async () => {
       try {
         const data = await (await apiFetch('/notebooks')).json();
+        if (seq !== notebookPickerSeq) return;
         const notebooks = data.notebooks || [];
         const select = panel.querySelector('#nbPickerSelect');
         const current = chatNotebookPicker.notebookId || '';
         select.innerHTML = '<option value="">No notebook — use attached files only</option>'
           + notebooks.map((nb) => `<option value="${escapeHtml(nb.id)}" ${nb.id === current ? 'selected' : ''}>${escapeHtml(nb.name)}</option>`).join('');
         if (current) await renderNotebookPickerSources(panel, current);
+        else panel.querySelector('[data-nb-picker-sources]').innerHTML = '';
       } catch {
-        panel.querySelector('[data-nb-picker-sources]').innerHTML = '<p class="settings-hint">Could not load notebooks.</p>';
+        if (seq === notebookPickerSeq) {
+          panel.querySelector('[data-nb-picker-sources]').innerHTML = '<p class="settings-hint">Could not load notebooks.</p>';
+        }
       }
-      await renderWatchedPickerSources(panel);
-      await renderNotePickerNotes(panel);
-    }
-    panel.hidden = !wasHidden;
-    updateSourcesButton();
+    })();
+    await Promise.all([notebooksLoad,
+      renderWatchedPickerSources(panel), renderNotePickerNotes(panel)]);
+    if (seq === notebookPickerSeq) updateSourcesButton();
   }
 
   function rememberComposerDraft() {
@@ -1884,7 +2046,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     // returns the words instead of losing them.
     const currentText = [elements.messageInput?.value || '', ...queuedMessages]
       .filter((part) => part.trim()).join('\n\n');
-    drafts.set(getActiveChatId(), { text: currentText, ...draftReplyOptions() });
+    if (currentText || !drafts.has(getActiveChatId())) {
+      drafts.set(getActiveChatId(), { text: currentText, ...draftReplyOptions() });
+    }
     const entries = [...drafts].map(([id, { text, skipModelTools, toolNames, webSearch }]) => [
       id, text, { skipModelTools, toolNames, webSearch },
     ]);
@@ -1996,6 +2160,22 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     event.returnValue = '';
   }
 
+  // FIX24-UI: the server allows 2 concurrent uploads per user, but
+  // attaching 3+ files fired them all at once and the extras failed
+  // with a technical toast, losing the files. Uploads queue behind
+  // two slots instead; queued chips say "Waiting to upload…" and a
+  // chip removed while queued never uploads.
+  let uploadSlots = 2;
+  const uploadWaiters = [];
+  function acquireUploadSlot() {
+    if (uploadSlots > 0) { uploadSlots -= 1; return Promise.resolve(); }
+    return new Promise((resolve) => uploadWaiters.push(resolve));
+  }
+  function releaseUploadSlot() {
+    const next = uploadWaiters.shift();
+    if (next) next(); else uploadSlots += 1;
+  }
+
   /**
    * Handle file selection and upload.
    */
@@ -2045,18 +2225,18 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       accepted.push({ file, name, ext, isImage, isAudio });
     });
 
-    if (rejected) showToast({ type: 'error', title: 'Unsupported file type', message: `${rejected} file(s) skipped.` });
+    if (rejected) showToast({ type: 'error', title: 'Unsupported file type', message: `${rejected} ${rejected === 1 ? 'file was' : 'files were'} skipped.` });
     if (blockedImages) showToast({ type: 'info', title: 'Choose a model that accepts Chat images' });
     if (extraImages) showToast({ type: 'info', title: 'Up to 10 media attachments per message' });
     if (extraFiles) showToast({ type: 'info', title: 'Up to 10 files per message' });
     if (extraAudio) showToast({ type: 'info', title: 'Up to 10 audio attachments per message' });
-    if (emptyFiles) showToast({ type: 'error', title: 'Empty file skipped', message: `${emptyFiles} file(s) had nothing in them.` });
-    if (duplicateFiles) showToast({ type: 'info', title: 'Already attached', message: `${duplicateFiles} file(s) were already attached and were not added again.` });
+    if (emptyFiles) showToast({ type: 'error', title: 'Empty file skipped', message: `${emptyFiles} ${emptyFiles === 1 ? 'file' : 'files'} had nothing in ${emptyFiles === 1 ? 'it' : 'them'}.` });
+    if (duplicateFiles) showToast({ type: 'info', title: 'Already attached', message: `${duplicateFiles} ${duplicateFiles === 1 ? 'file was' : 'files were'} already attached and ${duplicateFiles === 1 ? 'was' : 'were'} not added again.` });
 
     if (!accepted.length) return 0;
     const pending = accepted.map(({ file, name, ext, isImage, isAudio }) => {
       const localId = `local_${Math.random().toString(36).slice(2, 9)}`;
-      const placeholder = { localId, id: null, name, size: file.size, ext, isImage, isAudio, uploading: true, lastModified: file.lastModified || '' };
+      const placeholder = { localId, id: null, name, size: file.size, ext, isImage, isAudio, uploading: true, queued: !isAudio, lastModified: file.lastModified || '' };
       if (isAudio) {
         placeholder.audioFile = file;
         placeholder.uploading = false;
@@ -2072,11 +2252,17 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
 
     // FIX6-CHAT: uploads run in parallel — ten attachments used to
     // pay ten serial round-trips before Send could proceed.
+    // FIX24-UI: parallel, but capped at the server's 2 concurrent
+    // uploads per user; the rest queue (see acquireUploadSlot).
     void Promise.all(pending.map(async ({ file, placeholder }) => {
       if (placeholder.isAudio) return;
       const retained = () => getAttachedFiles().includes(placeholder)
         || [...composerDrafts.values()].some((draft) => draft.files.includes(placeholder));
       if (!retained()) return;
+      await acquireUploadSlot();
+      placeholder.queued = false;
+      if (!retained()) { releaseUploadSlot(); return; }
+      if (getAttachedFiles().includes(placeholder)) renderFileChips();
       try {
         // P7-11b: optional client-side image compression on attach.
         let uploadFile = file;
@@ -2140,6 +2326,8 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           draft.files = draft.files.filter((f) => f !== placeholder);
         }
         showToast({ type: 'error', title: `Upload failed: ${placeholder.name}`, message: err.message });
+      } finally {
+        releaseUploadSlot();
       }
     }));
     // FIX7-CHAT: callers (large paste) need the accepted count
@@ -2303,7 +2491,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
   // under any current draft) instead of being discarded when the
   // queue is cleared for a new/temporary chat; the caller then
   // remembers them as that chat's draft.
-  function restoreQueuedText(texts) {
+  function restoreQueuedText(texts, { focus = true } = {}) {
     const words = texts.filter(Boolean);
     if (!words.length || !elements.messageInput) return;
     const draft = elements.messageInput.value;
@@ -2311,11 +2499,11 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       ? `${draft.replace(/\s+$/, '')}\n\n${words.join('\n\n')}`
       : words.join('\n\n');
     autoResizeTextarea();
-    elements.messageInput.focus({ preventScroll: true });
+    if (focus) elements.messageInput.focus({ preventScroll: true });
   }
 
-  function clearQueue({ restore = false } = {}) {
-    if (restore && queuedMessages.length) restoreQueuedText(queuedMessages);
+  function clearQueue({ restore = false, focus = true } = {}) {
+    if (restore && queuedMessages.length) restoreQueuedText(queuedMessages, { focus });
     queuedMessages = [];
     if (queueDrainTimer) { clearInterval(queueDrainTimer); queueDrainTimer = null; }
     renderQueue();
@@ -2385,8 +2573,13 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       // composer text is discarded, not remembered as a draft.
       await startNewChat({ restoreDraft: false });
       temporaryMode = false;
+      restoreComposerDraft(null);
     }
     syncTemporaryUi();
+    // FIX26-A: Temporary starts a fresh chat; close More
+    // like send does, dot re-synced for the closed button.
+    closeComposerMore();
+    syncComposerMoreDot?.();
     elements.messageInput?.focus({ preventScroll: true });
   }
 
@@ -2433,7 +2626,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       }, false);
       if (!response.ok || !response.body) {
         const body = await response.json().catch(() => ({}));
-        throw new Error(body.detail || `Temporary chat failed (${response.status})`);
+        throw new Error(plainApiMessage(response.status, body.detail));
       }
       setThinkingPhase(node, 'thinking');
       // FIX5-CHAT-VOICE: paint the article in place (like the main
@@ -2803,30 +2996,60 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       }
       document.body.appendChild(bar);
     }, { signal });
-    // Chat hover previews in history lists.
+    // Chat hover previews in history lists. FIX25-UI: the preview
+    // fired instantly on every row (flicker while scanning the
+    // sidebar), repeated titles that already fit ("Short #19 ·
+    // Model: mock::smoke-test" — a raw model id), and stayed up
+    // over the row's context menu and rename field. Now it waits
+    // a beat, only appears when the title is actually cut off or
+    // the chat has tags, names the model in plain words, and
+    // never shows while a menu or rename is open.
+    let hoverPreviewTimer = null;
     document.addEventListener('mouseover', (event) => {
       document.querySelector('.chat-hover-preview')?.remove();
+      clearTimeout(hoverPreviewTimer);
       if (getSetting('chatHoverPreviews') === false) return;
       const item = event.target.closest?.('[data-chat-id]');
-      if (!item) return;
+      if (!item || item.contains(event.relatedTarget)) return;
       const chat = getChats?.().find((c) => c.id === item.dataset.chatId);
       if (!chat) return;
-      const preview = document.createElement('div');
-      preview.className = 'chat-hover-preview';
-      const rect = item.getBoundingClientRect();
-      preview.style.left = `${rect.right + 10}px`;
-      preview.style.top = `${rect.top}px`;
-      preview.textContent = [chat.title,
-        chat.key_topics?.length ? `Tags: ${chat.key_topics.join(', ')}` : '',
-        chat.model ? `Model: ${chat.model}` : ''].filter(Boolean).join(' · ');
-      document.body.appendChild(preview);
-      item.addEventListener('mouseleave', () => preview.remove(), { once: true });
+      const titleEl = item.querySelector('.chat-item-title');
+      const truncated = titleEl && titleEl.scrollWidth > titleEl.clientWidth + 1;
+      if (!truncated && !chat.key_topics?.length) return;
+      hoverPreviewTimer = setTimeout(() => {
+        if (!item.isConnected || item.querySelector('.chat-rename-input')
+            || document.querySelector('.chat-context-menu.show')) return;
+        const preview = document.createElement('div');
+        preview.className = 'chat-hover-preview';
+        const rect = item.getBoundingClientRect();
+        preview.style.left = `${rect.right + 10}px`;
+        preview.style.top = `${rect.top}px`;
+        const modelName = chat.model
+          ? getModels().find((m) => m.id === chat.model)?.name : '';
+        preview.textContent = [chat.title,
+          chat.key_topics?.length ? `Tags: ${chat.key_topics.join(', ')}` : '',
+          modelName ? `Model: ${modelName}` : ''].filter(Boolean).join(' · ');
+        document.body.appendChild(preview);
+        item.addEventListener('mouseleave', () => preview.remove(), { once: true });
+      }, 600);
+      item.addEventListener('mouseleave',
+        () => clearTimeout(hoverPreviewTimer), { once: true });
     }, { signal });
     // Collapse-code-blocks: click a collapsed block to expand it.
     elements.messages?.addEventListener('click', (event) => {
       const pre = event.target.closest?.('pre');
       if (pre && getSetting('collapseCodeBlocks') === true) pre.classList.toggle('pref-expanded');
     }, { signal });
+  }
+
+  // FIX32-A: chips belong to the reply above them; once a new turn
+  // starts they leave, instead of sitting through the next stream.
+  function hideFollowupChips() {
+    chipsFor = null;
+    if (elements.followups) {
+      elements.followups.hidden = true;
+      elements.followups.replaceChildren();
+    }
   }
 
   async function loadFollowupChips(chatId) {
@@ -2861,6 +3084,10 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           const queueing = getIsGenerating()
             && getSetting('insertFollowUpToInput') !== true;
           if (!queueing && draftBlocksReplacement(text)) return;
+          // FIX33-A: disabling + hiding the focused chip dropped
+          // focus to <body>; hand it to the composer (fine pointer
+          // only, so a phone tap does not summon the keyboard).
+          const chipHadFocus = box.contains(document.activeElement);
           box.querySelectorAll('button').forEach((b) => { b.disabled = true; });
           chip.disabled = true;
           if (getSetting('keepFollowUpPrompts') !== true) box.hidden = true;
@@ -2870,6 +3097,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
             elements.messageInput.focus();
             return;
           }
+          if (chipHadFocus && window.matchMedia('(pointer: fine)').matches) {
+            elements.messageInput.focus({ preventScroll: true });
+          }
           if (getIsGenerating()) { queueFollowUp(text, { clearComposer: false }); return; }
           elements.messageInput.value = text;
           autoResizeTextarea();
@@ -2878,6 +3108,29 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         return chip;
       }));
       box.hidden = false;
+      const syncFollowFade = () => box.classList.toggle('menu-more-right',
+        box.scrollWidth - box.scrollLeft - box.clientWidth > 4);
+      if (!box.dataset.ff) {
+        box.dataset.ff = '1';
+        box.addEventListener('scroll', syncFollowFade, { passive: true });
+        // FIX29-A: arrows/Home/End walk the chip strip.
+        box.addEventListener('keydown', (event) => {
+          if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(event.key)) return;
+          const chips = [...box.querySelectorAll('button:not([disabled])')];
+          if (!chips.length) return;
+          event.preventDefault();
+          const at = chips.indexOf(document.activeElement);
+          const next = event.key === 'Home' ? 0
+            : event.key === 'End' ? chips.length - 1
+            : (at + (event.key === 'ArrowRight' ? 1 : -1) + chips.length) % chips.length;
+          chips[next].focus();
+          chips[next].scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        });
+      }
+      box.scrollLeft = 0; syncFollowFade();
+      // FIX32-A: chips land in the flow under the reply; keep them
+      // in view only for a reader already following the bottom.
+      autoscroll?.scrollToBottomIfNearBottom();
     } catch { chipsFor = null; /* chips optional; retry on reopen */ }
   }
 
@@ -2933,25 +3186,55 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
   async function handleSend() {
     if (sendStarting) return;
     sendStarting = true;
+    elements.composer?.setAttribute('aria-busy', 'true');
+    syncComposerSendState();
     try {
       await handleSendInner();
     } finally {
       sendStarting = false;
+      elements.composer?.removeAttribute('aria-busy');
       syncComposerSendState();
     }
   }
 
   async function handleSendInner() {
     const history = getChatHistoryLoad();
-    if (history.status !== 'ready' || needsLatestHistory()) return;
+    if (history.status !== 'ready' || needsLatestHistory()) {
+      // FIX17-E2E: clicking Send while chats were still loading
+      // silently did nothing — the customer could not tell whether
+      // the message went. Say so plainly; the draft stays put.
+      if (elements.messageInput?.value.trim()) {
+        showToast({ type: 'info', title: 'Still loading your chats',
+          message: 'Your message is kept in the box — send it again in a moment.' });
+      }
+      return;
+    }
     const draft = elements.messageInput?.value || '';
     const text = draft.trim();
     const files = getAttachedFiles();
     const source = projectSource;
+    // FIX35-A: words typed while this send is starting (lazy
+    // chunks/routing/upload wait) are the NEXT draft, not part of
+    // this prompt. They used to glue onto the sent words — or the
+    // send silently cancelled when the box no longer matched.
+    // Appended words survive as the new draft; editing the sent
+    // words themselves still cancels plainly via the checks below.
+    const draftSuffix = () => {
+      const value = elements.messageInput?.value || '';
+      return value.startsWith(draft) ? value.slice(draft.length) : null;
+    };
+    const clearSentDraft = () => {
+      const suffix = draftSuffix();
+      if (suffix === null || !elements.messageInput) return false;
+      elements.messageInput.value = suffix.replace(/^[ \t]+/, '');
+      elements.messageInput.dispatchEvent(new Event('input', { bubbles: true }));
+      autoResizeTextarea();
+      return true;
+    };
     // FIX8-CHAT: temporary chat never writes/reads outside itself;
     // refuse plainly, keep the draft (read-only commands still work).
     if (temporaryMode && text && !files.length && !source) {
-      let blocked = /^(?:hey\s+)?(?:sangam[,!\s]+)?(?:please\s+)?(?:(?:make|take|create|save) a note|take note|note(?: that)?\b|remember that|remind me\b|(?:set (?:a )?)?timer for\b|undo\b|what needs (?:me|my attention)|(?:anything|does anything) need me|what happened|status digest|(?:turn (?:on|off) )?spoken replies(?: (?:on|off))?|speak replies|mute replies|(?:speak|read|stop speaking|stop reading|don't speak|do not speak) (?:replies|responses|answers))/i
+      let blocked = /^(?:please\s+)?(?:hey\s+)?(?:sangam[,!\s]+)?(?:please\s+)?(?:(?:make|take|create|save) a note|take note|note(?: that)?\b|remember that|remind me\b|(?:set (?:a )?)?timer for\b|undo\b|what needs (?:me|my attention)|(?:anything|does anything) need me|what happened|status digest|(?:turn (?:on|off) )?spoken replies(?: (?:on|off))?|speak replies|mute replies|(?:speak|read|stop speaking|stop reading|don't speak|do not speak) (?:replies|responses|answers))/i
         .test(text) || /^\/spec(\s|$)/.test(text);
       if (!blocked) {
         try {
@@ -2974,7 +3257,8 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       // streaming reply instead of running over it, and never
       // clears text while attachments stay behind.
       if (getIsGenerating() && files.length === 0 && !source) {
-        queueFollowUp(text);
+        queueFollowUp(text, { clearComposer: false });
+        clearSentDraft();
         return;
       }
       if (files.length || source) {
@@ -2985,11 +3269,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       // FIX5-CHAT-VOICE: clear only after it opened, and only the
       // words that were sent — a failure kept the draft.
       await openSpecWorkflow(title);
-      if (elements.messageInput?.value === draft) {
-        elements.messageInput.value = '';
-        elements.messageInput.dispatchEvent(new Event('input', { bubbles: true }));
-        autoResizeTextarea();
-      }
+      clearSentDraft();
       return;
     }
 
@@ -3025,13 +3305,13 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
             // FIX5: it already ran — show the exchange even if the
             // user typed more meanwhile; only clear untouched words.
             showFailedTurn(null);
+            hideFollowupChips();
+            // FIX33-A: an instant exchange is a real conversation —
+            // the welcome greeting/suggestions must leave, exactly as
+            // on a model send (they stayed above the messages).
+            elements.welcomeScreen?.classList.add('hidden');
             elements.errorState?.classList.add('hidden');
-            if (elements.messageInput?.value === draft) {
-              elements.messageInput.value = '';
-              elements.messageInput.dispatchEvent(
-                new Event('input', { bubbles: true }));
-              autoResizeTextarea();
-            }
+            clearSentDraft();
             const userMsg = { role: 'user', content: text,
               created_at: new Date().toISOString() };
             const replyMsg = { role: 'assistant',
@@ -3061,12 +3341,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
               title: surfaceActions.SURFACE_TITLES[intent.surfaceId],
             });
             // FIX5: words clear only once the surface really opened.
-            if (opened && elements.messageInput?.value === draft) {
-              elements.messageInput.value = '';
-              elements.messageInput.dispatchEvent(
-                new Event('input', { bubbles: true }));
-              autoResizeTextarea();
-            }
+            if (opened) clearSentDraft();
             if (opened) return;
           }
           if (intent && !getIsGenerating()) {
@@ -3074,7 +3349,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
               kind: 'open_surface', surface_id: intent.surfaceId,
               title: surfaceActions.SURFACE_TITLES[intent.surfaceId],
             });
-            if (elements.messageInput?.value !== draft) return;
+            if (draftSuffix() === null) return;
           }
         }
       } catch { /* pre-routing must never block sending */ }
@@ -3083,7 +3358,10 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       // P7-1: queue the follow-up; it sends in order when the reply
       // finishes. Attachments cannot queue (their uploads belong to
       // the current turn), so say so instead of dropping them.
-      if (text && files.length === 0 && !source) queueFollowUp(text);
+      if (text && files.length === 0 && !source) {
+        queueFollowUp(text, { clearComposer: false });
+        clearSentDraft();
+      }
       else showToast({ type: 'info', title: 'Wait for this reply to finish to send attachments' });
       return;
     }
@@ -3115,7 +3393,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       while (files.some((f) => f.uploading) && Date.now() < deadline) {
         await new Promise((resolve) => setTimeout(resolve, 250));
         if (uploadAttempt !== sendAttempt
-            || elements.messageInput?.value !== draft
+            || draftSuffix() === null
             || getAttachedFiles() !== files || getIsGenerating()) {
           showToast({ type: 'info',
             message: 'Queued send cancelled — the draft changed.' });
@@ -3161,7 +3439,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         return;
       }
       if (recording.ext !== 'wav' || !CHAT_WAV_MIMES.has(audioFile.type) || !audioFile.size || audioFile.size > MAX_CHAT_WAV_BYTES) {
-        showToast({ type: 'info', title: 'Use a PCM WAV up to 2 MiB and 60 seconds, or transcribe the recording' });
+        showToast({ type: 'info', title: 'Use a WAV file up to 2 MB and 60 seconds, or transcribe the recording' });
         return;
       }
     }
@@ -3169,7 +3447,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     const isCurrentSend = () => {
       const model = getWorkspaceModel();
       return attempt === sendAttempt && getChatHistoryLoad() === history && !getIsGenerating()
-        && elements.messageInput?.value === draft && getAttachedFiles() === files && projectSource === source
+        && draftSuffix() !== null && getAttachedFiles() === files && projectSource === source
         && getAgentModeEnabled() === agentMode && (isPinned ? getMode() : effectiveTaskMode) === initialMode
         && model?.id === expectedModel.id && model?.provider === expectedModel.provider
         && readWebSearch() === webSearch && skipModelToolsForDraft() === skipTools && toolNamesForDraft() === toolNames
@@ -3273,7 +3551,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     const pendingDraft = temporaryMode ? null : rememberPendingSubmittedDraft(originChatId, draft,
       { skipModelTools: skipTools, toolNames, webSearch });
 
-    elements.messageInput.value = '';
+    if (!clearSentDraft()) elements.messageInput.value = '';
     projectSource = undefined;
     replyMediaChoice = undefined;
     if (isPinned) resetMessageTools();
@@ -3431,7 +3709,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
             }
             return;
           }
-          if (!res.ok) throw new Error(data.detail || `Council run failed (${res.status})`);
+          if (!res.ok) throw new Error(plainApiMessage(res.status, data.detail));
           const tally = data.tally || {};
           const totals = Object.entries(tally.totals || {}).map(([opt, w]) => `- ${opt}: ${Number(w).toFixed(2)} / ${tally.denominator ?? ''}`).join('\n');
           const minority = (tally.dealbreakers || []).length
@@ -3735,6 +4013,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       showToast({ type: 'info', title: 'Choose a model that can retry this reply format' });
       return;
     }
+    // FIX27-A: the replaced reply node dropped focus to <body>;
+    // land in the composer once every refusal above has passed.
+    elements.messageInput?.focus();
     const replaceResponse = latest?.role === 'assistant' && latest.id && getActiveChatId() ? latest : null;
     const prompt = messages.findLast((message) => message.role === 'user');
     const options = {
@@ -4075,7 +4356,15 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
    let responseRequestId = null; // Request correlation ID (Phase 2)
    let aborted = false;
    let responseController;
-    const streamMetrics = startChatStreamMetrics();
+    // FIX9-SPEED: opt-in stream metrics (off by default) loads
+    // lazily — its static import dragged it and shared/features.js
+    // into the first-load graph even though app.js already
+    // lazy-loads analytics after start. Best-effort: metrics
+    // attach when the module lands, generation never waits on it.
+    let streamMetrics = null;
+    import('../analytics/stream_metrics.js')
+      .then((m) => { streamMetrics = m.startChatStreamMetrics(); })
+      .catch(() => {});
     // Phase 4: Track tool calls, citations, artifacts for message persistence
     let toolCalls = [];
     let citations = [];
@@ -5091,11 +5380,16 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       body.textContent = 'Loading breakdown…';
       const compactBtn = document.createElement('button');
       compactBtn.type = 'button';
-      compactBtn.className = 'btn-secondary';
+      compactBtn.className = 'btn-secondary chat-budget-compact';
       compactBtn.textContent = 'Compact conversation';
       compactBtn.title = 'Summarise older messages; future replies send the summary plus recent history instead of the full transcript. Nothing is deleted.';
-      section.append(heading, body, compactBtn);
-      dialog.querySelector('form').before(section);
+      section.append(heading, body);
+      // FIX24-UI: Compact shares the footer row with Close (left /
+      // right on one baseline) instead of floating on its own row
+      // above it. type=button, so the dialog form never submits.
+      const footer = dialog.querySelector('form');
+      footer.before(section);
+      footer.prepend(compactBtn);
       const renderBreakdown = (data) => {
         const c = data.categories || {};
         const rows = [
@@ -5148,10 +5442,12 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     updateWorkspaceToolControl();
     if (!tokenCounter || !messageInput) return;
     const draft = composePrompt(messageInput.value, getAttachedFiles());
-    const draftTokens = estimateTextTokens(draft);
+    // FIX27-A: whitespace alone read "~1 token" beside a Send that
+    // says "type something first" — nothing typed, no estimate.
+    const draftTokens = draft.trim() ? estimateTextTokens(draft) : 0;
     // REF-13 (M-P26/C5): an empty draft reads "~0 tokens" with no explanation,
     // so the counter says so in place instead of leaving the user to guess.
-    const details = [draftTokens === 0 ? '~0 tokens' : `~${draftTokens.toLocaleString()} tokens`];
+    const details = [draftTokens === 1 ? '~1 token' : `~${draftTokens.toLocaleString()} tokens`];
     const notes = ['Estimated draft tokens, including any transcribed audio. The model’s tokenizer determines actual usage.'];
     if (draftTokens === 0) notes.push('Nothing typed yet — type a message to see an estimate of its size.');
     tokenCounter.classList.remove('warning', 'danger');
@@ -5170,6 +5466,11 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       const projectMemory = mode ? '' : !memoryOn ? ' · Saved memory off'
         : projectUsesMemory ? ' · Includes project memory' : '';
       const mediaCharges = replyMediaChoice ? ' · Media charges may apply' : '';
+      // FIX12-CHATBOX: narrow widths hide the plain "Sends to X"
+      // duplicate of the model button, but a mode or warning in this
+      // line must stay visible at every width.
+      providerNotice.classList.toggle('has-warning',
+        Boolean(mode || projectTools || projectMemory || mediaCharges));
       providerNotice.textContent = !provider ? '' : mode ? `${mode} sends to ${provider}`
         : `Sends to ${provider}${projectTools}${projectMemory}${mediaCharges}`;
     }
@@ -5218,6 +5519,10 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     if (projectSource) notes.push('The selected project source can add up to 2,000 characters.');
     budgetNotes = notes;
     tokenCounter.textContent = details.join(' · ');
+    // FIX12-CHATBOX: a lone "~0 tokens" is clutter beside Send; the
+    // estimate appears when there is a draft, context, cost or a
+    // warning to report.
+    tokenCounter.hidden = draftTokens === 0 && details.length === 1;
     // D-P4-A3-4 (F-P2-11): the counter opens the estimate dialog, so it
     // is a control, not a status display — carry a visible info affordance
     // so keyboard focus on it reads as intentional. (textContent above
@@ -5260,6 +5565,16 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
   function stopGeneration() {
     const ac = getAbortController();
     if (!ac || elements.stopBtn?.disabled) return;
+    // FIX34-A: Stop means stop — queued follow-ups used to drain
+    // and send the instant the stopped reply unwound, starting a
+    // new generation the user had just cancelled. Their words go
+    // back to the message box instead; sending again is a choice.
+    // No focus steal: Escape/mouse-stop already land in the box,
+    // and a voice interrupt keeps its own controls.
+    if (queuedMessages.length) {
+      clearQueue({ restore: true, focus: false });
+      scheduleDraftSnapshot();
+    }
     // P47-UI40: stopping must look stopped at once — a hung provider
     // unwinds slowly, and an unchanged Stop button reads as dead.
     if (elements.stopBtn) {
@@ -5285,7 +5600,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
   async function startNewChatWithText(text) {
     const reset = startNewChat({ restoreDraft: false });
     const history = getChatHistoryLoad();
-    await reset;
+    // FIX34-A: a refused reset (reply still streaming) must not
+    // overwrite the composer with the prefilled text.
+    if (await reset === false) return;
     if (getChatHistoryLoad() !== history) return;
     elements.messageInput.value = text || '';
     autoResizeTextarea();
@@ -5296,6 +5613,15 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
    * Start a new chat.
    */
   async function startNewChat({ preserveDraft = false, restoreDraft = true } = {}) {
+    // FIX34-A: New chat mid-reply aborted silently and the turn
+    // was never saved — no sidebar row, no reply, the sent prompt
+    // resurfaced as a draft in the new chat. Refuse plainly (the
+    // Temporary toggle already does); Stop first to leave.
+    if (plainReplyInFlight()) {
+      showToast({ type: 'info', title: 'Wait for this reply to finish',
+        message: 'Starting a new chat now would lose this reply. Press Stop first if you want to leave.' });
+      return false;
+    }
     releaseInlineChatAudio(findRoot());
     showFailedTurn(null);
     rememberConversationScroll();
@@ -5307,11 +5633,23 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     projectSourceDialog?.close();
     budgetDialog?.close();
     attachmentPreviewDialog?.close();
-    const leavingConversation = getActiveChatId() !== null;
     // P38-COMPOSER: queued words join the draft before it is
     // remembered, so leaving a chat never discards them.
+    // FIX10-CHAT: fresh drafts remembered too.
     clearQueue({ restore: true });
-    if (leavingConversation) rememberComposerDraft();
+    // FIX26-A: chips/background belong to the chat being
+    // left; they survived into new/temporary chats.
+    chipsFor = null;
+    if (elements.followups) {
+      elements.followups.hidden = true;
+      elements.followups.replaceChildren();
+      elements.followups.scrollLeft = 0;
+    }
+    renderBackgroundBar([]);
+    if (getActiveChatId() !== null || elements.messageInput?.value
+        || getAttachedFiles().length || projectSource) {
+      rememberComposerDraft();
+    }
     temporaryMode = false; // P7-1: a new chat is saved unless Temporary is on
     syncTemporaryUi();
     activeProjectId = undefined;
@@ -5333,8 +5671,15 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     renderLoadOlderButton();
     clearHistoryConflictAction();
     if (!preserveDraft) {
-      if (!leavingConversation || !restoreDraft) discardComposerDraft(null);
-      restoreComposerDraft(null);
+      if (restoreDraft) {
+        restoreComposerDraft(null);
+      } else {
+        if (elements.messageInput) elements.messageInput.value = '';
+        setAttachedFiles([]);
+        if (isPinned) resetMessageTools();
+        renderFileChips();
+        scheduleDraftSnapshot();
+      }
       // P4-G6: abandoning an interrupted first turn must not abandon its
       // typed prompt; surface it in the new-chat composer instead.
       if (restoreDraft) restorePendingSubmittedDraft(null);
@@ -5386,6 +5731,11 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     if (elements.composerMoreBtn && elements.composerMore) {
       const moreBtn = elements.composerMoreBtn;
       const more = elements.composerMore;
+      // FIX39-C: the workspace More pill claimed aria-expanded but
+      // named nothing it controls (its panel had no id, unlike the
+      // main composer's #composerMore).
+      if (!more.id) more.id = 'chatWorkspaceComposerMore';
+      moreBtn.setAttribute('aria-controls', more.id);
       const syncMoreDot = () => {
         const active = more.querySelector(
           'input[type="checkbox"]:checked, [aria-pressed="true"], .toggle-pill.active');
@@ -5394,26 +5744,95 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         moreBtn.setAttribute('aria-label', active
           ? 'More message options (some are on)' : 'More message options');
       };
+      const subOpen = () => more.querySelector('.composer-popover:not(.hidden)');
+      const syncMoreFade = () => more.classList.toggle('menu-more-below',
+        !more.hidden && !subOpen()
+        && more.scrollHeight - more.scrollTop - more.clientHeight > 4);
+      more.addEventListener('scroll', syncMoreFade, { passive: true, signal });
       const setMoreOpen = (open) => {
+        if (open) { closeNotebookSourcePicker(); closeModelDropdown(); }
         composerMoreOpen = open;
         more.hidden = !open;
         moreBtn.setAttribute('aria-expanded', String(open));
         if (open) {
-          // P51-FIX: keep the menu on-screen — open downward when
-          // there is not enough room above (workspace composer),
-          // and clamp horizontally inside the viewport.
           more.classList.remove('composer-more-down', 'composer-more-left');
           const btnRect = moreBtn.getBoundingClientRect();
-          if (btnRect.top - more.offsetHeight < 8) {
-            more.classList.add('composer-more-down');
+          // FIX16-UI: anchor to the trigger on desktop (it opened
+          // ~290px away at the composer's right edge); phones keep
+          // the right-edge sheet; resize re-runs this.
+          if (window.innerWidth >= 641 && more.offsetParent) {
+            const hostRect = more.offsetParent.getBoundingClientRect();
+            const maxLeft = Math.max(0,
+              hostRect.width - more.offsetWidth);
+            const left = Math.min(maxLeft,
+              Math.max(0, btnRect.left - hostRect.left));
+            more.style.left = `${left}px`;
+            more.style.right = 'auto';
+            const composer = more.closest('.composer');
+            more.style.bottom = composer
+              ? `${hostRect.top - composer.getBoundingClientRect().top
+                  + hostRect.height + 8}px`
+              : '';
+          } else {
+            more.style.left = '';
+            more.style.right = '';
+            more.style.bottom = '';
           }
-          if (more.getBoundingClientRect().left < 8) {
+          // FIX31-A: flip down only when below has more room
+          // (unconditional: bottom 837 in a 500px window).
+          more.style.maxHeight = '';
+          const menuRect = more.getBoundingClientRect();
+          if (menuRect.top < 8) {
+            const host = more.offsetParent;
+            const below = window.innerHeight - 16
+              - (host ? host.getBoundingClientRect().bottom : btnRect.bottom);
+            const above = menuRect.bottom - 8;
+            if (below > above && below >= 160) {
+              more.classList.add('composer-more-down');
+              more.style.bottom = '';
+              more.style.maxHeight = `${below}px`;
+            } else more.style.maxHeight = `${Math.max(140, above)}px`;
+          }
+          // FIX11-CHATBOX: a menu 5px from the edge is on-screen;
+          // flipping it left-aligned pushed its right edge flush to
+          // the viewport at 320px. Flip only when truly clipped.
+          if (more.getBoundingClientRect().left < 4) {
             more.classList.add('composer-more-left');
           }
         }
         syncMoreDot();
+        syncMoreFade();
       };
       moreBtn.addEventListener('click', () => setMoreOpen(more.hidden), { signal });
+      const walkMore = (event, fromTrigger) => {
+        if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)
+            || subOpen()) return;
+        const rows = [...more.querySelectorAll(':scope>button,:scope>.composer-popover-wrap>button,:scope>label input')]
+          .filter((el) => !el.disabled && el.offsetParent);
+        if (!rows.length) return;
+        event.preventDefault();
+        const at = fromTrigger ? -1 : rows.indexOf(document.activeElement);
+        const down = event.key === 'ArrowDown';
+        rows[event.key === 'Home' ? 0 : event.key === 'End' ? rows.length - 1
+          : at < 0 ? (down ? 0 : rows.length - 1)
+          : (at + (down ? 1 : -1) + rows.length) % rows.length].focus();
+      };
+      moreBtn.addEventListener('keydown', (event) => {
+        if (!['ArrowDown', 'ArrowUp'].includes(event.key)) return;
+        if (more.hidden) setMoreOpen(true);
+        walkMore(event, true);
+      }, { signal });
+      more.addEventListener('keydown', (event) => {
+        if (!event.target.closest?.('.composer-popover')) walkMore(event);
+      }, { signal });
+      // FIX23-UI: the model menu opening closes More + Sources
+      // (models.js cannot import chat.js; it announces instead).
+      window.addEventListener('sangam:composer-surface-open', (event) => {
+        if (event.detail?.surface === 'model') {
+          setMoreOpen(false);
+          closeNotebookSourcePicker();
+        }
+      }, { signal });
       // P51-FIX: the More menu closes like a menu — outside click or
       // Escape — instead of staying open over the conversation.
       document.addEventListener('click', (event) => {
@@ -5502,6 +5921,23 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     elements.findBtn?.addEventListener('click', (event) => openChatFind(event.currentTarget), { signal });
     // P3-28 (#31 open-notebook, ADAPT): notebook source picker.
     elements.sourcesBtn?.addEventListener('click', () => void openNotebookSourcePicker(), { signal });
+    // FIX29-A: Sources arrows were dead and forward Tab never
+    // reached the panel (it precedes the textarea in the DOM).
+    elements.sourcesBtn?.addEventListener('keydown', (event) => {
+      if (!['ArrowDown', 'ArrowUp'].includes(event.key)) return;
+      event.preventDefault();
+      if (!chatNotebookPickerPanel || chatNotebookPickerPanel.hidden) {
+        // The panel shows synchronously; its lanes load async.
+        // Enter now, not after the fetches, or focus sits on
+        // Sources while the panel is already open.
+        void openNotebookSourcePicker();
+      }
+      const panel = chatNotebookPickerPanel;
+      if (!panel || panel.hidden) return;
+      (event.key === 'ArrowDown'
+        ? panel.querySelector('#nbPickerSelect')
+        : panel.querySelector('#nbPickerDone'))?.focus();
+    }, { signal });
     updateSourcesButton();
     // P4-G1 (G-17): offline boundary line — follow the real
     // reachability probe; re-probe when the browser's connectivity
@@ -5562,7 +5998,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     window.addEventListener('beforeunload', warnUnsavedComposer, { signal });
     window.addEventListener('pagehide', snapshotComposerDrafts, { signal });
     if (isPinned) {
-      document.addEventListener('sangam:chat-drafts-restored', ({ detail }) => {
+      const applyRestoredDrafts = (detail) => {
         for (const [id, text, toolPolicy] of detail) {
           // FIX6-CHAT: a newer draft from another browser tab
           // replaces the stale copy (local attachments stay).
@@ -5580,7 +6016,14 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           recoverInterruptedReply(null);
           restorePendingSubmittedDraft(null);
         }
-      }, { signal });
+      };
+      document.addEventListener('sangam:chat-drafts-restored',
+        ({ detail }) => applyRestoredDrafts(detail), { signal });
+      // FIX17-E2E: on reload the restore event fired before this
+      // listener existed; pull the snapshot now so the typed
+      // draft returns to the composer (never lose the prompt).
+      const savedDrafts = readRecoverableDrafts();
+      if (savedDrafts.length) applyRestoredDrafts(savedDrafts);
     }
     if (elements.modelPicker) {
       syncModelPicker = wireWorkspaceModelPicker(elements.modelPicker, {
@@ -5629,14 +6072,24 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     elements.stopBtn?.addEventListener('click', stopGeneration, { signal });
     elements.retryBtn?.addEventListener('click', async () => {
       if (getIsGenerating()) return;
+      // FIX35-A: starting the reply hides/disables Retry, which
+      // dropped keyboard focus to <body>; land in the box instead
+      // (fine pointer only — no keyboard summon on phones).
+      const handFocusToComposer = () => {
+        if (window.matchMedia('(pointer: fine)').matches) {
+          elements.messageInput?.focus({ preventScroll: true });
+        }
+      };
       const history = getChatHistoryLoad();
       if (history.status === 'failed' || needsLatestHistory()) {
+        handFocusToComposer();
         await openConversation(getActiveChatId(), undefined, { preserveModel: !isPinned });
         return;
       }
       if (history.status === 'loading') return;
       const latest = getMessages().at(-1);
       if (latest?.interrupted) {
+        handFocusToComposer();
         await continueResponse(latest);
         return;
       }
@@ -5647,16 +6100,19 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         return;
       }
       if (latest?.role === 'assistant' && latest.id) {
+        handFocusToComposer();
         regenerate(latest);
         return;
       }
       const interrupted = interruptedReplies.get(latest);
       if (interrupted) {
+        handFocusToComposer();
         if (interrupted.audioDraft !== undefined) restoreAudioDraft(latest, interrupted);
         else runGeneration(interrupted);
         return;
       }
       if (getLastUserText()) {
+        handFocusToComposer();
         const prompt = getMessages().findLast((message) => message.role === 'user');
         runGeneration({ content: getLastUserText(), ...promptOptions(prompt), regenerate: true });
       }
@@ -5737,9 +6193,16 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         return;
       }
       if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return;
+      if (e.altKey && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        replaceTextareaRange(e.target, e.target.selectionStart,
+          e.target.selectionEnd, '\n');
+        e.target.dispatchEvent(new Event('input', { bubbles: true }));
+        return;
+      }
       const preference = getSetting('composerSendKey');
-      const sends = e.ctrlKey || e.metaKey || (preference === 'enter' && !e.shiftKey)
-        || (preference === 'auto' && e.shiftKey === (window.innerWidth <= 900));
+      const sends = !e.altKey && (e.ctrlKey || e.metaKey || (preference === 'enter' && !e.shiftKey)
+        || (preference === 'auto' && e.shiftKey === (window.innerWidth <= 900)));
       if (sends) {
         e.preventDefault();
         if (!e.repeat) handleSend();
@@ -5781,6 +6244,31 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       event.preventDefault();
       handleFileSelection(event.dataTransfer.files);
     }, { signal });
+    // FIX27-A: guard the window — a missed drop opened the file
+    // and left Sangam. Chat-surface drops attach; other surfaces
+    // keep their own drop zones.
+    const chatView = composerEl?.closest('.chat-view');
+    document.addEventListener('dragover', (event) => {
+      if (!containsFiles(event.dataTransfer)) return;
+      event.preventDefault();
+      if (chatView?.contains(event.target)) {
+        event.dataTransfer.dropEffect = 'copy';
+        composerEl?.setAttribute('data-file-drag', '');
+      } else {
+        composerEl?.removeAttribute('data-file-drag');
+      }
+    }, { signal });
+    document.addEventListener('dragleave', (event) => {
+      if (!event.relatedTarget) clearFileDrag();
+    }, { signal });
+    document.addEventListener('drop', (event) => {
+      if (!containsFiles(event.dataTransfer)) return;
+      event.preventDefault();
+      const onChat = chatView?.contains(event.target)
+        && !composerEl?.contains(event.target);
+      clearFileDrag();
+      if (onChat) handleFileSelection(event.dataTransfer.files);
+    }, { signal });
     signal.addEventListener('abort', clearFileDrag, { once: true });
 
     // Suggestion cards: file cards prefill + open picker; others send.
@@ -5796,6 +6284,12 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         }
         elements.messageInput.value = card.dataset.prompt;
         autoResizeTextarea();
+        // FIX33-A: sending hides the welcome (and this card), which
+        // dropped focus to <body>; land in the composer instead
+        // (fine pointer only — no keyboard summon on phones).
+        if (window.matchMedia('(pointer: fine)').matches) {
+          elements.messageInput?.focus({ preventScroll: true });
+        }
         handleSend();
       }, { signal });
     });
@@ -5857,8 +6351,8 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         onUrl: async (url) => {
           try {
             await apiPost('/knowledge/ingest-url', { url });
-            showToast({ type: 'success', title: 'URL added to knowledge' });
-          } catch (err) { showError(err, 'Could not ingest that URL'); }
+            showToast({ type: 'success', title: 'Web page added to Knowledge' });
+          } catch (err) { showError(err?.message || String(err), 'Could not add that web page'); }
         },
       });
     }).catch(() => {});
@@ -5908,7 +6402,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     renderFileChips, switchComposerDraft, discardComposerDraft, handleFileSelection,
     handleSend, regenerate, runGeneration, scrollToBottom,
     autoResizeTextarea, stopGeneration, startNewChatWithText, startNewChat,
-    initChatEvents, openConversation, dispose, toggleWebSearch, recoverWorkspaceDrafts, recoverInterruptedReply,
+    initChatEvents, openConversation, plainReplyInFlight, dispose, toggleWebSearch, recoverWorkspaceDrafts, recoverInterruptedReply,
     attachStudioImage,
     focusMessage,
   };
@@ -5919,7 +6413,7 @@ export const {
   renderFileChips, switchComposerDraft, discardComposerDraft, handleFileSelection,
   handleSend, regenerate, runGeneration, scrollToBottom,
   autoResizeTextarea, stopGeneration, startNewChatWithText, startNewChat,
-  initChatEvents, openConversation,
+  initChatEvents, openConversation, plainReplyInFlight,
   attachStudioImage,
   focusMessage,
 } = createChatWorkspace(pinnedChatWorkspaceState, () => document.getElementById('chatView') || document);

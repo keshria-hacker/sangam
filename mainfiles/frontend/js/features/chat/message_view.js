@@ -7,7 +7,7 @@ artifacts). No streaming or event logic lives here — that is chat.js.
 */
 import { copyTextToClipboard, escapeHtml, formatTime, webLink } from '../../shared/utils.js';
 import { showToast } from '../../shared/toast.js';
-import { apiDelete, apiFetch, apiPatch, apiPost, getApiBaseUrl } from '../../shared/http.js';
+import { apiDelete, apiFetch, apiPatch, apiPost, getApiBaseUrl, plainApiMessage } from '../../shared/http.js';
 import { addResponseOutline, finalizeMarkdownRender, renderMarkdown } from '../../shared/markdown.js';
 import { validArtifactId, validArtifactRevisionId } from '../../shared/artifact_ids.js';
 import { PROVIDER_COLORS } from '../../shared/constants.js';
@@ -1179,7 +1179,7 @@ function citationMarkup(citation, index) {
     <span class="citation-title">${title}</span>
     ${anchor ? `<button type="button" class="btn-secondary btn-sm citation-passage-btn" data-test-id="citation-passage-btn">Open passage<span class="sr-only"> in ${title}</span></button>` : ''}
     ${excerpt && !anchor ? `<button type="button" class="btn-secondary btn-sm citation-paragraphs-btn" data-test-id="citation-paragraphs-btn">Read paragraphs<span class="sr-only"> from ${title}</span></button>` : ''}
-    ${url ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">Open source<span class="sr-only"> ${title}</span></a>` : ''}
+    ${url ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">Open source<span class="sr-only"> ${title} (opens in new tab)</span></a>` : ''}
     ${excerpt ? `<details class="citation-preview"><summary>Preview source<span class="sr-only"> ${title}</span></summary><p>${escapeHtml(excerpt.slice(0, 2400))}</p></details>` : ''}`;
 }
 
@@ -1329,7 +1329,7 @@ function promptSourcesMarkup(sources) {
       const url = webLink(source.url);
       const label = promptSourceLabel(source);
       return `<li><span class="prompt-source-type">${label}</span>
-        ${url ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${title}</a>` : title}
+        ${url ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${title}<span class="sr-only"> (opens in new tab)</span></a>` : title}
       </li>`;
     }).join('')}</ul>
   </details>`;
@@ -1630,11 +1630,26 @@ function wireBranchButton(node, message, branchMessage) {
   if (!button || !branchMessage) return;
   button.addEventListener('click', async () => {
     if (button.disabled || !message.id) return;
+    // FIX36-A: disabling the focused button, then opening the
+    // branch (which rebuilds the transcript), left focus on
+    // <body> in the new chat. Land in its composer instead
+    // (fine pointer only — no phone keyboard summon); on failure
+    // the button itself is the place to return to.
+    const composer = node.closest('.chat-view')
+      ?.querySelector('.composer-textarea');
     button.disabled = true;
     try {
-      await branchMessage(message);
+      const opened = await branchMessage(message);
+      if (opened && composer?.isConnected
+          && window.matchMedia('(pointer: fine)').matches) {
+        composer.focus({ preventScroll: true });
+      } else if (button.isConnected) {
+        button.disabled = false;
+        button.focus({ preventScroll: true });
+      }
     } catch (error) {
       showToast({ type: 'error', title: 'Could not branch conversation', message: error?.message || String(error) });
+      if (button.isConnected) button.focus({ preventScroll: true });
     } finally {
       button.disabled = false;
     }
@@ -1645,7 +1660,7 @@ function labelMarkup(labels) {
   if (!labels) return '';
   const list = [...(labels.pinned ? ['Pinned'] : []), ...(labels.favorite ? ['Favorite'] : []),
     ...(Array.isArray(labels.tags) ? labels.tags : [])];
-  return list.length ? `<div class="message-labels" aria-label="Message labels">${list.map((tag) =>
+  return list.length ? `<div class="message-labels" role="group" aria-label="Message labels">${list.map((tag) =>
     `<span>${escapeHtml(String(tag))}</span>`).join('')}</div>` : '';
 }
 
@@ -1784,12 +1799,20 @@ function wireCustomActions(node, msg) {
 }
 
 // P50-UI43: one More menu open; outside press closes it.
+// FIX38-A: "outside" meant outside the whole message node, so
+// pressing the same message's text or another of its action
+// buttons left the menu hanging open over the conversation.
+// Outside the menu and its trigger is the real boundary (the
+// trigger's own click then toggles, as before).
 let openMessageMenu = null;
+let messageMenuNumber = 0;
 function closeOtherMessageMenus(except) {
   if (openMessageMenu && openMessageMenu.node !== except) openMessageMenu.close();
 }
 document.addEventListener('pointerdown', (event) => {
-  if (openMessageMenu && !openMessageMenu.node.contains(event.target)) {
+  if (openMessageMenu
+      && !openMessageMenu.menu.contains(event.target)
+      && !openMessageMenu.trigger.contains(event.target)) {
     openMessageMenu.close();
   }
 });
@@ -1798,11 +1821,42 @@ function wireMessageActions(node) {
   const trigger = node.querySelector('.msg-more-btn');
   const menu = node.querySelector('.msg-more-menu');
   if (!trigger || !menu) return null;
+  // FIX10-UI: aria-expanded named nothing it controlled.
+  if (!menu.id) menu.id = `msg-more-menu-${++messageMenuNumber}`;
+  trigger.setAttribute('aria-controls', menu.id);
+  const syncMenuFade = () => menu.classList.toggle('menu-more-below',
+    menu.scrollHeight - menu.scrollTop - menu.clientHeight > 4);
+  menu.addEventListener('scroll', syncMenuFade, { passive: true });
   const setOpen = (open) => {
     if (open) closeOtherMessageMenus(node);
     menu.classList.toggle('hidden', !open);
+    if (open && window.innerWidth >= 641) {
+      const actions = trigger.parentElement;
+      const width = menu.offsetWidth;
+      const left = node.classList.contains('user')
+        ? actions.offsetWidth - width
+        : Math.max(0, Math.min(trigger.offsetLeft,
+            actions.offsetWidth - width));
+      menu.style.left = `${left}px`;
+      // FIX27-A: bound below by the composer's top edge, not the
+      // viewport — the menu slid behind it. Flip/cap to fit.
+      menu.style.maxHeight = '';
+      const rect = trigger.getBoundingClientRect();
+      const composer = node.closest('.chat-view')?.querySelector('.composer');
+      const belowBound = composer
+        ? composer.getBoundingClientRect().top - 8 : window.innerHeight - 8;
+      const below = belowBound - rect.bottom - 6;
+      const above = rect.top - 14;
+      const natural = Math.min(menu.scrollHeight + 2, 360,
+        window.innerHeight - 120);
+      const up = natural > below && above > below;
+      menu.classList.toggle('msg-more-menu-up', up);
+      menu.style.maxHeight = `${Math.max(120,
+        Math.min(360, up ? above : below))}px`;
+      syncMenuFade();
+    }
     trigger.setAttribute('aria-expanded', String(open));
-    if (open) openMessageMenu = { node, close: () => setOpen(false) };
+    if (open) openMessageMenu = { node, menu, trigger, close: () => setOpen(false) };
     else if (openMessageMenu?.node === node) openMessageMenu = null;
   };
   const dismiss = () => {
@@ -1811,6 +1865,13 @@ function wireMessageActions(node) {
     if (restoreFocus) trigger.focus();
   };
   trigger.addEventListener('click', () => setOpen(menu.classList.contains('hidden')));
+  trigger.addEventListener('keydown', (event) => {
+    if (!['ArrowDown', 'ArrowUp'].includes(event.key)) return;
+    event.preventDefault();
+    if (menu.classList.contains('hidden')) setOpen(true);
+    const items = [...menu.querySelectorAll('button:not([disabled]):not(.hidden)')];
+    (event.key === 'ArrowDown' ? items[0] : items.at(-1))?.focus();
+  });
   menu.addEventListener('click', dismiss);
   menu.addEventListener('keydown', (event) => {
     if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
@@ -1824,10 +1885,25 @@ function wireMessageActions(node) {
     items[next].focus();
   });
   node.querySelector('.msg-actions').addEventListener('keydown', (event) => {
-    if (event.key !== 'Escape' || menu.classList.contains('hidden')) return;
+    if (event.key === 'Escape' && !menu.classList.contains('hidden')) {
+      event.preventDefault();
+      event.stopPropagation();
+      dismiss();
+      return;
+    }
+    // FIX29-A: arrows/Home/End walk the visible action buttons.
+    if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(event.key)
+        || event.target.closest?.('.msg-more-menu')) return;
+    const items = [...node.querySelectorAll(
+      '.msg-actions > button:not([disabled]), .msg-actions > .msg-action-btn:not([disabled])')]
+      .filter((el) => el.offsetParent);
+    if (!items.length) return;
     event.preventDefault();
-    event.stopPropagation();
-    dismiss();
+    const at = items.indexOf(document.activeElement);
+    const next = event.key === 'Home' ? 0
+      : event.key === 'End' ? items.length - 1
+      : (at + (event.key === 'ArrowRight' ? 1 : -1) + items.length) % items.length;
+    items[next].focus();
   });
   return trigger;
 }
@@ -1994,19 +2070,39 @@ function buildMessageNode(msg, {
         // restores the unsaved edit; Save/Cancel clear it.
         const editDraftKey = msg.id ? `id:${msg.id}` : null;
         ta.value = (editDraftKey && editDrafts.get(editDraftKey)) || origText;
+        // FIX27-A: fixed 80px edit slot for a 440px 20-line edit;
+        // grow like the composer, capped at 220px.
+        const growEdit = () => {
+          ta.style.height = 'auto';
+          ta.style.height = `${Math.min(Math.max(ta.scrollHeight, 80), 220)}px`;
+        };
         ta.addEventListener('input', () => {
+          growEdit();
           if (!editDraftKey) return;
           if (ta.value === origText) editDrafts.delete(editDraftKey);
           else editDrafts.set(editDraftKey, ta.value);
         });
         contentEl.replaceWith(ta);
         editBtn.classList.add("hidden");
+        // FIX26-A: actions leave while editing (More can
+        // delete the message being edited).
+        node.classList.add("msg-editing");
 
         var adiv = document.createElement("div");
         adiv.className = "msg-edit-actions";
-        adiv.innerHTML = '<button class="msg-edit-save">Save</button><button class="msg-edit-cancel">Cancel</button>'
-          + '<span class="settings-hint">Enter saves · Shift+Enter new line · Esc cancels</span>';
+        // FIX24-UI: hint quiet left, Cancel then Save in the corner
+        // (the dialog order everywhere else in Sangam).
+        adiv.innerHTML = '<span class="settings-hint">Enter saves · Shift+Enter new line · Esc cancels</span>'
+          + '<button class="msg-edit-cancel" aria-label="Cancel message editing">Cancel</button>'
+          + '<button class="msg-edit-save" aria-label="Save message changes">Save</button>';
         ta.after(adiv);
+        // FIX32-A: empty Save was clickable and only toasted; the
+        // button now tells the truth before the click.
+        const saveBtn = adiv.querySelector(".msg-edit-save");
+        const syncSave = () => { saveBtn.disabled = !ta.value.trim(); };
+        ta.addEventListener('input', syncSave);
+        syncSave();
+        growEdit();
         ta.focus();
         ta.setSelectionRange(ta.value.length, ta.value.length);
         let saving = false;
@@ -2036,6 +2132,17 @@ function buildMessageNode(msg, {
           }
           saving = true;
           adiv.setAttribute('aria-busy', 'true');
+          // FIX35-A: disabling the focused Save dropped focus to
+          // <body> for the whole branch/reply; hand it to this
+          // chat's composer first (scoped — a workspace tab has
+          // its own box, the global id is the pinned one).
+          const composerInput = node.closest('.chat-view')
+            ?.querySelector('#messageInput,[data-chat-field="messageInput"]')
+            || document.querySelector('#messageInput');
+          if (adiv.contains(document.activeElement)
+              || document.activeElement === ta) {
+            composerInput?.focus({ preventScroll: true });
+          }
           const controls = [ta, ...adiv.querySelectorAll('button')];
           for (const control of controls) control.disabled = true;
           let saved;
@@ -2045,11 +2152,17 @@ function buildMessageNode(msg, {
             showToast({ type: 'error', title: 'Could not edit prompt', message: error?.message || String(error) });
           } finally {
             for (const control of controls) control.disabled = false;
+            syncSave();
             adiv.removeAttribute('aria-busy');
             saving = false;
           }
           if (saved && editDraftKey) editDrafts.delete(editDraftKey);
-          if (!node.isConnected) return;
+          if (!node.isConnected) {
+            // FIX29-A: saving re-renders the message, so the edit
+            // box (and its focus) is gone — focus fell to <body>.
+            composerInput?.focus({ preventScroll: true });
+            return;
+          }
           if (saved) doCancel();
           else ta.focus();
         }
@@ -2061,6 +2174,7 @@ function buildMessageNode(msg, {
             ? renderMarkdown(origText) : escapeHtml(origText);
           ta.replaceWith(rst);
           editBtn.classList.remove("hidden");
+          node.classList.remove("msg-editing");
           adiv.remove();
           editBtn.focus();
         }
@@ -2069,7 +2183,17 @@ function buildMessageNode(msg, {
         ta.addEventListener("keydown", function(e) {
           // P50-UI43: IME composition keys are not Save/Cancel.
           if (e.isComposing || e.keyCode === 229) return;
-          if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); doSave(); }
+          // FIX29-A: Alt+Enter is a newline in the composer
+          // (FIX28-A) but saved the edit here, sending half-written
+          // text. Same rule: Alt alone inserts a newline at the
+          // caret; Ctrl/Cmd+Alt+Enter does not save either.
+          if (e.key === "Enter" && e.altKey && !e.ctrlKey && !e.metaKey) {
+            e.preventDefault();
+            ta.setRangeText('\n', ta.selectionStart, ta.selectionEnd, 'end');
+            ta.dispatchEvent(new Event('input', { bubbles: true }));
+            return;
+          }
+          if (e.key === "Enter" && !e.shiftKey && !e.altKey) { e.preventDefault(); doSave(); }
           if (e.key === "Escape") { e.preventDefault(); if (editDraftKey) editDrafts.delete(editDraftKey); doCancel(); }
         });
       });
@@ -2179,9 +2303,9 @@ function buildMessageNode(msg, {
         ${exportMessage ? '<button type="button" class="msg-action-btn export-msg-btn">Download Markdown</button>' : ''}
         <button class="msg-action-btn workflow-msg-btn" aria-label="Turn this chat into a workflow"><i class="fa-solid fa-diagram-project" aria-hidden="true"></i> Workflow</button>
         <button type="button" class="msg-action-btn inspect-msg-btn" aria-label="Inspect this message's evidence" aria-controls="inspectorPanel"><i class="fa-solid fa-circle-info" aria-hidden="true"></i> Inspect</button>
-        <button class="msg-action-btn quality-msg-btn" aria-label="Check this message's writing quality"><i class="fa-solid fa-spell-check" aria-hidden="true"></i> Check writing</button>
-        <button class="msg-action-btn humanize-msg-btn" aria-label="Rewrite this message in plainer, more natural phrasing"><i class="fa-solid fa-pen" aria-hidden="true"></i> Natural rewrite</button>
-        ${window.__sangamVoice ? '<button class="msg-action-btn speak-msg-btn" aria-label="Read aloud"><i class="fa-solid fa-volume-high" aria-hidden="true"></i> Speak</button>' : ''}
+        <button class="msg-action-btn quality-msg-btn" aria-label="Check writing: this message's writing quality"><i class="fa-solid fa-spell-check" aria-hidden="true"></i> Check writing</button>
+        <button class="msg-action-btn humanize-msg-btn" aria-label="Natural rewrite: rewrite this message in plainer, more natural phrasing"><i class="fa-solid fa-pen" aria-hidden="true"></i> Natural rewrite</button>
+        ${window.__sangamVoice ? '<button class="msg-action-btn speak-msg-btn" aria-label="Speak: read this message aloud"><i class="fa-solid fa-volume-high" aria-hidden="true"></i> Speak</button>' : ''}
         ${msg.id ? `<button class="msg-action-btn feedback-btn${msg.feedback === 'up' ? ' feedback-active' : ''}" data-test-id="feedback-btn" aria-label="Thumbs up" data-value="up" aria-pressed="${msg.feedback === 'up'}"><i class="fa-regular fa-thumbs-up" aria-hidden="true"></i></button>
         <button class="msg-action-btn feedback-btn${msg.feedback === 'down' ? ' feedback-active' : ''}" data-test-id="feedback-btn" aria-label="Thumbs down" data-value="down" aria-pressed="${msg.feedback === 'down'}"><i class="fa-regular fa-thumbs-down" aria-hidden="true"></i></button>` : ''}
         </div>
@@ -2262,15 +2386,36 @@ function buildMessageNode(msg, {
         : '<p class="settings-hint">This version is empty.</p>';
       wireFinalResponse(node, chatId, msg);
     };
-    prev.addEventListener('click', () => { viewing = Math.max(0, viewing - 1); show(); });
-    next.addEventListener('click', () => { viewing = Math.min(versions.length, viewing + 1); show(); });
+    // FIX36-A: reaching either end disables the focused pager
+    // button and focus fell to <body>; hand it to the sibling
+    // that can still move (mouse users keep their place too).
+    prev.addEventListener('click', () => {
+      const hadFocus = document.activeElement === prev;
+      viewing = Math.max(0, viewing - 1); show();
+      if (hadFocus && prev.disabled) next.focus();
+    });
+    next.addEventListener('click', () => {
+      const hadFocus = document.activeElement === next;
+      viewing = Math.min(versions.length, viewing + 1); show();
+      if (hadFocus && next.disabled) prev.focus();
+    });
     restore.addEventListener('click', async () => {
+      // FIX36-A: disabling the focused restore (and the pager)
+      // dropped focus to <body>; More keeps the place during the
+      // restore, then the composer takes it after the reload
+      // rebuilds this node (fine pointer only).
+      const hadFocus = document.activeElement === restore;
+      if (hadFocus) moreBtn?.focus({ preventScroll: true });
       restore.disabled = true;
       prev.disabled = next.disabled = true; // no navigating mid-restore
       try {
         await apiPost(`/chats/${encodeURIComponent(chatId)}/messages/${encodeURIComponent(msg.id)}/restore`,
                       { version_index: viewing });
         refreshAfterPanel();
+        if (hadFocus && window.matchMedia('(pointer: fine)').matches) {
+          node.closest('.chat-view')?.querySelector('.composer-textarea')
+            ?.focus({ preventScroll: true });
+        }
       } catch (error) {
         showToast({ type: 'error', title: 'Could not restore that version', message: error.message });
         restore.disabled = false;
@@ -2356,7 +2501,7 @@ function buildMessageNode(msg, {
     form.append('file', new Blob([text || ''], { type: 'text/markdown' }), `sangam-answer-${stamp}.md`);
     try {
       const res = await apiFetch('/files', { method: 'POST', body: form });
-      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || `Save failed (${res.status})`);
+      if (!res.ok) throw new Error(plainApiMessage(res.status, (await res.json().catch(() => ({}))).detail));
       const originalSaveHtml = saveBtn.innerHTML;
       saveBtn.innerHTML = '<i class="fa-solid fa-check" aria-hidden="true"></i> Saved';
       // FIX5: Saved is a moment, not a life sentence — re-enable
@@ -2405,7 +2550,7 @@ function buildMessageNode(msg, {
         }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.detail || `Workflow creation failed (${res.status})`);
+      if (!res.ok) throw new Error(plainApiMessage(res.status, data.detail));
       delete wfBtn.dataset.intentKey;
       showToast({ type: 'success', title: data.deduplicated ? 'Already created' : 'Workflow created', message: `"${name}" is ready in Work → Workflows.` });
       if (node.getClientRects().length && getActiveTabId() === initiatingTab) showToolSection('work', 'workflows');
@@ -2493,7 +2638,7 @@ function buildMessageNode(msg, {
         body: JSON.stringify({ text: text || '' }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.detail || `Quality check failed (${res.status})`);
+      if (!res.ok) throw new Error(plainApiMessage(res.status, data.detail));
       const r = data.readability || {};
       const pre = data.adhd_pre_send_check || {};
       const fmt = (hits) => (hits || []).map((h) => `<li>${escapeHtml(h.pattern || h.rule || '')} (line ${h.line}): “${escapeHtml(h.quote || '')}” — ${escapeHtml(h.fix || h.suggestion || '')}</li>`).join('');
@@ -2531,7 +2676,7 @@ function buildMessageNode(msg, {
         body: JSON.stringify({ text: text || '' }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.detail || `Rewrite failed (${res.status})`);
+      if (!res.ok) throw new Error(plainApiMessage(res.status, data.detail));
       if (!data.rewritten?.trim()) throw new Error('The rewrite came back empty.');
       const changes = (data.changes || []).map((c) => `<li>${escapeHtml(c.pattern)}: “${escapeHtml(c.before)}” → “${escapeHtml(c.after)}”</li>`).join('');
       panel.innerHTML = `<div class="quality-rewrite"><p><strong>Natural rewrite (readability only):</strong></p>`

@@ -9,7 +9,7 @@
  * Triggers: 'hourly' | 'daily' | 'weekly' | cron expression (5 fields).
  * Actions: 'agent' (config: {task, model}) | 'chat' (config: {message}).
  */
-import { apiFetch } from '../../shared/http.js';
+import { apiFetch, plainApiMessage } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml, prefersReducedMotion, setWorkspaceDraftStatus, syncRovingTabStops } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
@@ -64,6 +64,22 @@ async function confirmDiscardForm(wrap, label) {
 // siblings cannot race the same record.
 function cardBusy(card, busy) {
   card.querySelectorAll('[data-act]').forEach((el) => { el.disabled = busy; });
+}
+// FIX13-UIAUTO: a list reload (toggle/run/test/delete) rebuilt every
+// card and dropped focus to <body>. Remember which card action held
+// focus and put it back on the same action of the same card.
+function captureCardFocus(wrap) {
+  const active = wrap?.contains(document.activeElement)
+    ? document.activeElement : null;
+  const card = active?.closest('.hub-card');
+  return active?.dataset?.act && card?.dataset?.id
+    ? { act: active.dataset.act, id: card.dataset.id } : null;
+}
+function restoreCardFocus(wrap, kept) {
+  if (!kept || document.activeElement !== document.body) return;
+  wrap.querySelector(
+    `.hub-card[data-id="${CSS.escape(kept.id)}"] [data-act="${kept.act}"]`)
+    ?.focus({ preventScroll: true });
 }
 function loadError(wrap, what, err, retry) {
   // P44-UI37: a failed refresh wiped the shown cards into a dead
@@ -174,25 +190,25 @@ export async function renderAutomations(bodyEl) {
     <div class="agent-hub automations">
       <div class="hub-header">
         <h3><i class="fa-solid fa-clock" aria-hidden="true"></i> Automations</h3>
-        <p class="settings-hint">Make Sangam do things on a schedule. Briefings, messages and backups work without AI; agent tasks need a model.</p>
+        <p class="settings-hint">Set it once and Sangam repeats it at the time you pick. Only agent tasks need a model.</p>
         <button class="btn-primary btn-sm" id="autoNew"><i class="fa-solid fa-plus" aria-hidden="true"></i> New automation</button>
       </div>
       <div id="autoFormWrap"></div>
       <div class="hub-grid" id="autoList">${skeletonCards(rememberedCount('automations', 3), 'Loading automations…')}</div>
       <div id="autoDeliveries"></div>
       <div class="lib-section" id="triggerSection">
-        <h4>Scheduled triggers</h4>
-        <p class="settings-hint">Triggers are off by default and only run when enabled here — nothing fires silently. The background scheduler itself is off unless SANGAM_RUN_TRIGGERS=1. A trigger fires an automation or an inline agent task on a cron schedule, a webhook call, or an API call.</p>
+        <h4>Start automatically</h4>
+        <p class="settings-hint">A trigger starts an automation or an agent task for you — on a schedule, or when another app asks Sangam to. Triggers are off by default and only run when you switch them on here; nothing starts silently.</p>
         <button class="btn-secondary btn-sm" id="trgNew"><i class="fa-solid fa-plus" aria-hidden="true"></i> New trigger</button>
         <div id="trgFormWrap"></div>
         <div class="hub-grid" id="trgList">${skeletonCards(rememberedCount('triggers', 0), 'Loading triggers…')}</div>
       </div>
       <div class="lib-section" id="intgSection">
-        <h4>Result integrations</h4>
-        <p class="settings-hint">When a triggered run finishes, its result (run id, status, tokens, cost — never message text) is posted back to the integrations below. Slack posts to an incoming-webhook URL, GitHub opens one issue per finished run, and a webhook posts JSON with an optional HMAC signature. A failed post never fails the run; it is recorded here instead.</p>
-        <button class="btn-secondary btn-sm" id="intgNew"><i class="fa-solid fa-plus" aria-hidden="true"></i> New integration</button>
+        <h4>Send results elsewhere</h4>
+        <p class="settings-hint">When an automatic run finishes, Sangam can send a short result note to Slack, GitHub or another app you connect below — never your message text. If sending fails, the run itself still counts; the failure is recorded here.</p>
+        <button class="btn-secondary btn-sm" id="intgNew"><i class="fa-solid fa-plus" aria-hidden="true"></i> New connection</button>
         <div id="intgFormWrap"></div>
-        <div class="hub-grid" id="intgList">${skeletonCards(rememberedCount('integrations', 0), 'Loading integrations…')}</div>
+        <div class="hub-grid" id="intgList">${skeletonCards(rememberedCount('integrations', 0), 'Loading connections…')}</div>
       </div>
     </div>`;
 
@@ -209,6 +225,7 @@ export async function renderAutomations(bodyEl) {
 async function loadTriggers(bodyEl) {
   const wrap = bodyEl.querySelector('#trgList');
   if (!wrap) return;
+  const keptFocus = captureCardFocus(wrap);
   const mount = automationMounts.get(bodyEl);
   const revision = mount ? ++mount.triggersRevision : 0;
   const current = () => wrap.isConnected && (!mount || mount.triggersRevision === revision);
@@ -220,41 +237,42 @@ async function loadTriggers(bodyEl) {
     const triggers = allTriggers.slice(0, 50);
     rememberCount('triggers', triggers.length);
     if (!triggers.length) {
-      wrap.innerHTML = '<p class="settings-hint">No triggers yet. Create one to fire an automation or an agent task on a schedule.</p>';
+      wrap.innerHTML = '<p class="settings-hint">No triggers yet. Create one to start an automation or an agent task on a schedule.</p>';
       return;
     }
     wrap.innerHTML = (allTriggers.length > 50 ? `<p class="settings-hint">Showing the first 50 of ${allTriggers.length} triggers.</p>` : '') + triggers.map((t) => {
       const target = t.target_kind === 'automation'
         ? `automation ${t.target_id || '—'}` : `agent task: ${(t.config?.task || '').slice(0, 60) || '—'}`;
       const schedule = t.kind === 'cron' ? (t.cron_expr || '—')
-        : t.kind === 'webhook' ? `webhook${t.webhook_token_set ? ' · token set' : ' · no token'}` : 'API call';
+        : t.kind === 'webhook' ? `another app calls Sangam${t.webhook_token_set ? ' · secret set' : ' · no secret yet'}` : 'a program asks (API)';
       return `
       <div class="hub-card${t.enabled ? '' : ' auto-disabled'}" data-id="${escapeHtml(t.id)}">
         <div class="hub-card-head">
           <i class="fa-solid fa-bolt" aria-hidden="true"></i>
-          <strong>${escapeHtml(String(t.name || '(unnamed trigger)'))}</strong>
+          <strong>${escapeHtml(String(t.name || 'Untitled trigger'))}</strong>
           <label class="switch auto-toggle" title="${t.enabled ? 'Disable' : 'Enable'}">
-            <input type="checkbox" data-act="toggle"${t.enabled ? ' checked' : ''} aria-label="Enable trigger ${escapeHtml(t.name)}">
+            <input type="checkbox" data-act="toggle"${t.enabled ? ' checked' : ''} aria-label="Trigger ${escapeHtml(t.name)} on">
             <span class="switch-track"><span class="switch-thumb"></span></span>
           </label>
         </div>
         <div class="hub-tools">
-          <span class="auto-badge"><i class="fa-solid fa-clock" aria-hidden="true"></i> ${escapeHtml(schedule)}</span>
-          <span class="auto-badge"><i class="fa-solid fa-arrow-right" aria-hidden="true"></i> ${escapeHtml(target)}</span>
-          <span class="auto-badge">concurrency: ${escapeHtml(t.concurrency_policy || 'skip')} · catch-up: ${escapeHtml(t.catchup_policy || 'skip')}</span>
+          <span class="auto-badge" title="${escapeHtml(schedule)}"><i class="fa-solid fa-clock" aria-hidden="true"></i> ${escapeHtml(schedule)}</span>
+          <span class="auto-badge" title="${escapeHtml(target)}"><i class="fa-solid fa-arrow-right" aria-hidden="true"></i> ${escapeHtml(target)}</span>
+          <span class="auto-badge">if still running: ${escapeHtml({skip:'skip',queue:'wait in line',parallel:'run together'}[t.concurrency_policy] || 'skip')} · missed starts: ${escapeHtml({skip:'skip',once:'run once',all:'run each'}[t.catchup_policy] || 'skip')}</span>
         </div>
         <div class="auto-runs">
-          <span title="Last fired"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i> ${escapeHtml(humanizeLast(t.last_fired_at))}</span>
-          <span title="Next fire"><i class="fa-solid fa-clock" aria-hidden="true"></i> ${escapeHtml(humanizeNext(t.next_fire_at, t.enabled))}</span>
+          <span title="Last run"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i> ${escapeHtml(humanizeLast(t.last_fired_at))}</span>
+          <span title="Next run"><i class="fa-solid fa-clock" aria-hidden="true"></i> ${escapeHtml(humanizeNext(t.next_fire_at, t.enabled))}</span>
         </div>
         <div class="hub-actions">
-          <button class="btn-secondary btn-sm" data-act="fire" data-auto-action aria-label="Run trigger ${escapeHtml(t.name)} now"><i class="fa-solid fa-play" aria-hidden="true"></i> Run now</button>
+          <button class="btn-secondary btn-sm" data-act="fire" data-auto-action aria-label="Run now: trigger ${escapeHtml(t.name)}"><i class="fa-solid fa-play" aria-hidden="true"></i> Run now</button>
           <button class="btn-secondary btn-sm" data-act="edit" data-auto-action aria-label="Edit trigger ${escapeHtml(t.name)}"><i class="fa-solid fa-pen" aria-hidden="true"></i> Edit</button>
-          <button class="btn-secondary btn-sm hub-danger" data-act="del" data-auto-action aria-label="Delete trigger ${escapeHtml(t.name)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
+          <button class="btn-secondary btn-sm hub-danger" data-act="del" data-auto-action title="Delete trigger" aria-label="Delete trigger ${escapeHtml(t.name)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
         </div>
       </div>`;
     }).join('');
     syncRovingTabStops(wrap, '[data-auto-action]');
+    restoreCardFocus(wrap, keptFocus);
     wrap.querySelectorAll('.hub-card').forEach((card) => {
       const id = card.dataset.id;
       const trigger = triggers.find((x) => x.id === id);
@@ -264,7 +282,7 @@ async function loadTriggers(bodyEl) {
         try {
           const fireRes = await apiFetch(`/run-triggers/${encodeURIComponent(id)}/fire`, { method: 'POST' });
           const result = await fireRes.json().catch(() => ({}));
-          if (!fireRes.ok) throw new Error(result.detail || result.reason || `HTTP ${fireRes.status}`);
+          if (!fireRes.ok) throw new Error(plainApiMessage(fireRes.status, result.detail || result.reason));
           if (!result.fired) throw new Error(result.reason || 'The trigger did not fire.');
           showToast({ type: 'success', title: 'Trigger fired', message: `Run ${result.runs?.[0] || ''} started.` });
           await loadTriggers(bodyEl);
@@ -274,7 +292,7 @@ async function loadTriggers(bodyEl) {
           // stay stale until the tab is re-rendered.
           await loadIntegrations(bodyEl);
         } catch (err) {
-          showToast({ type: 'error', title: 'Fire failed', message: err?.message });
+          showToast({ type: 'error', title: 'Could not run it now', message: err?.message });
           if (card.isConnected) cardBusy(card, false);
         }
       });
@@ -291,7 +309,7 @@ async function loadTriggers(bodyEl) {
           showToast({ type: 'success', title: enabled ? 'Trigger enabled' : 'Trigger paused' });
           await loadTriggers(bodyEl);
         } catch (err) {
-          showToast({ type: 'error', title: 'Toggle failed', message: err?.message });
+          showToast({ type: 'error', title: 'Could not turn it on or off', message: err?.message });
           toggle.checked = !enabled;
           if (card.isConnected) cardBusy(card, false);
         }
@@ -342,42 +360,42 @@ async function openTriggerForm(bodyEl, trigger) {
       <p class="settings-hint" data-load-warning role="alert" hidden>Your automations could not be loaded, so the target list may be incomplete. A trigger aimed at an automation cannot be saved until the list loads.</p>
       <button type="button" class="btn-secondary btn-sm" data-load-retry hidden>Try loading automations again</button>
       <label>Name<input type="text" name="name" required maxlength="200" value="${escapeHtml(t.name || '')}" class="provider-key-input" placeholder="e.g. Morning brief trigger"></label>
-      <label>Kind
+      <label>Starts when
         <select name="kind" class="provider-key-input">
-          <option value="cron"${t.kind === 'cron' ? ' selected' : ''}>Cron schedule</option>
-          <option value="webhook"${t.kind === 'webhook' ? ' selected' : ''}>Webhook</option>
-          <option value="api"${t.kind === 'api' ? ' selected' : ''}>API call</option>
+          <option value="cron"${t.kind === 'cron' ? ' selected' : ''}>On a schedule (cron)</option>
+          <option value="webhook"${t.kind === 'webhook' ? ' selected' : ''}>Another app calls Sangam (webhook)</option>
+          <option value="api"${t.kind === 'api' ? ' selected' : ''}>A program asks (API)</option>
         </select>
       </label>
-      <label>Cron expression (5 fields, for cron triggers)<input type="text" name="cron_expr" maxlength="100" value="${escapeHtml(t.cron_expr || '')}" class="provider-key-input" placeholder="0 9 * * *"></label>
-      <label>Target
+      <label data-trg-kind="cron">Schedule code (cron, 5 parts)<input type="text" name="cron_expr" maxlength="100" value="${escapeHtml(t.cron_expr || '')}" class="provider-key-input" placeholder="0 9 * * *"><span class="settings-hint">For example, 0 9 * * * means 9am every day.</span></label>
+      <label>What it starts
         <select name="target_kind" class="provider-key-input">
           <option value="automation"${t.target_kind !== 'agent_task' ? ' selected' : ''}>Automation</option>
-          <option value="agent_task"${t.target_kind === 'agent_task' ? ' selected' : ''}>Inline agent task</option>
+          <option value="agent_task"${t.target_kind === 'agent_task' ? ' selected' : ''}>A task for an agent</option>
         </select>
       </label>
-      <label>Automation
+      <label data-trg-target="automation">Automation
         <select name="target_id" class="provider-key-input">
           ${t.target_id && !autos.some((a) => a.id === t.target_id) ? `<option value="${escapeHtml(t.target_id)}" selected>Current automation (not in the loaded list)</option>` : ''}
           ${autos.map((a) => `<option value="${escapeHtml(a.id)}"${t.target_id === a.id ? ' selected' : ''}>${escapeHtml(a.name)}</option>`).join('')}
         </select>
       </label>
-      <label>Agent task (for inline agent tasks)<input type="text" name="task" maxlength="500" value="${escapeHtml(t.config?.task || '')}" class="provider-key-input" placeholder="What should the agent do?"></label>
-      <label>Concurrency when a previous fire is still running
+      <label data-trg-target="agent_task">Agent task<input type="text" name="task" maxlength="500" value="${escapeHtml(t.config?.task || '')}" class="provider-key-input" placeholder="What should the agent do?"></label>
+      <label>If the last run is still going
         <select name="concurrency_policy" class="provider-key-input">
-          <option value="skip"${t.concurrency_policy !== 'queue' && t.concurrency_policy !== 'parallel' ? ' selected' : ''}>Skip</option>
-          <option value="queue"${t.concurrency_policy === 'queue' ? ' selected' : ''}>Queue</option>
-          <option value="parallel"${t.concurrency_policy === 'parallel' ? ' selected' : ''}>Run in parallel</option>
+          <option value="skip"${t.concurrency_policy !== 'queue' && t.concurrency_policy !== 'parallel' ? ' selected' : ''}>Skip this one</option>
+          <option value="queue"${t.concurrency_policy === 'queue' ? ' selected' : ''}>Wait in line</option>
+          <option value="parallel"${t.concurrency_policy === 'parallel' ? ' selected' : ''}>Run at the same time</option>
         </select>
       </label>
-      <label>Catch-up for missed fires
+      <label>If a start was missed (Sangam was off)
         <select name="catchup_policy" class="provider-key-input">
-          <option value="skip"${t.catchup_policy !== 'once' && t.catchup_policy !== 'all' ? ' selected' : ''}>Skip missed</option>
-          <option value="once"${t.catchup_policy === 'once' ? ' selected' : ''}>Fire once</option>
-          <option value="all"${t.catchup_policy === 'all' ? ' selected' : ''}>Fire all missed (max 5)</option>
+          <option value="skip"${t.catchup_policy !== 'once' && t.catchup_policy !== 'all' ? ' selected' : ''}>Skip the missed ones</option>
+          <option value="once"${t.catchup_policy === 'once' ? ' selected' : ''}>Run once when Sangam is back</option>
+          <option value="all"${t.catchup_policy === 'all' ? ' selected' : ''}>Run each missed one (max 5)</option>
         </select>
       </label>
-      <label><input type="checkbox" name="enabled"${t.enabled ? ' checked' : ''}> Enabled (off by default)</label>
+      <label><input type="checkbox" name="enabled"${t.enabled ? ' checked' : ''}> Switched on (off by default)</label>
       <div class="hub-actions">
         <button type="submit" class="btn-primary btn-sm">${isEdit ? 'Save trigger' : 'Create trigger'}</button>
         <button type="button" class="btn-secondary btn-sm" data-cancel>Cancel</button>
@@ -385,6 +403,21 @@ async function openTriggerForm(bodyEl, trigger) {
     </form>`;
   const form = wrap.querySelector('form');
   wireFormDirty(form);
+  // Only the fields the chosen kind/target uses are shown; typed
+  // values in hidden fields are kept, never discarded.
+  const syncTriggerFields = () => {
+    wrap.querySelector('[data-trg-kind="cron"]').hidden =
+      form.elements.kind.value !== 'cron';
+    wrap.querySelector('[data-trg-target="automation"]').hidden =
+      form.elements.target_kind.value !== 'automation';
+    wrap.querySelector('[data-trg-target="agent_task"]').hidden =
+      form.elements.target_kind.value !== 'agent_task';
+  };
+  form.elements.kind.addEventListener('change', syncTriggerFields);
+  form.elements.target_kind.addEventListener('change', syncTriggerFields);
+  syncTriggerFields();
+  wrap.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'nearest' });
+  form.elements.name.focus({ preventScroll: true });
   const warning = wrap.querySelector('[data-load-warning]');
   const loadRetry = wrap.querySelector('[data-load-retry]');
   const syncWarning = () => { warning.hidden = loadRetry.hidden = autosLoaded; };
@@ -411,7 +444,7 @@ async function openTriggerForm(bodyEl, trigger) {
     const data = Object.fromEntries(new FormData(form).entries());
     const fail = (title, field) => { showToast({ type: 'error', title }); markInvalid(field); };
     if (!(data.name || '').trim()) return fail('Give the trigger a name', form.elements.name);
-    if (data.kind === 'cron' && !(data.cron_expr || '').trim()) return fail('Write the cron expression, or pick another kind', form.elements.cron_expr);
+    if (data.kind === 'cron' && !(data.cron_expr || '').trim()) return fail('Write the schedule code (for example 0 9 * * * means 9am every day), or pick another kind', form.elements.cron_expr);
     if (data.target_kind === 'agent_task' && !(data.task || '').trim()) return fail('Write the agent task', form.elements.task);
     if (data.target_kind === 'automation' && !autosLoaded && !(editId && data.target_id)) {
       showToast({ type: 'error', title: 'Automations could not be loaded — try loading them again before saving' });
@@ -445,11 +478,11 @@ async function openTriggerForm(bodyEl, trigger) {
       });
       if (!wasEdit && res.ok) runIntentKeys.delete(createScope);
       const result = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(result.detail || `HTTP ${res.status}`);
+      if (!res.ok) throw new Error(plainApiMessage(res.status, result.detail));
       if (result.id) editId = result.id;
       const changed = form.isConnected && formFingerprint(form) !== submitted;
       showToast({ type: 'success', title: wasEdit ? 'Trigger saved' : 'Trigger created',
-        message: [result.deduplicated ? 'This trigger already exists — its webhook token was shown once and is not shown again.' : '', result.webhook_token ? `Webhook token (shown once — copy it now): ${result.webhook_token}` : '',
+        message: [result.deduplicated ? 'This trigger already exists — its secret webhook code was shown once and is not shown again.' : '', result.webhook_token ? `Secret webhook code (shown once — copy it now): ${result.webhook_token}` : '',
           changed ? 'Words changed while saving are still unsaved.' : ''].filter(Boolean).join(' ') });
       await loadTriggers(bodyEl);
       if (!form.isConnected) return;
@@ -473,6 +506,7 @@ async function openTriggerForm(bodyEl, trigger) {
 
 async function loadAutomations(bodyEl) {
   const wrap = bodyEl.querySelector('#autoList');
+  const keptFocus = captureCardFocus(wrap);
   const mount = automationMounts.get(bodyEl);
   const revision = ++mount.listRevision;
   const ownsList = () => wrap.isConnected && automationMounts.get(bodyEl) === mount
@@ -495,9 +529,9 @@ async function loadAutomations(bodyEl) {
       <div class="hub-card${a.enabled ? '' : ' auto-disabled'}" data-id="${escapeHtml(a.id)}">
         <div class="hub-card-head">
           <i class="fa-solid ${icon}" aria-hidden="true"></i>
-          <strong>${escapeHtml(String(a.name || '(unnamed automation)'))}</strong>
+          <strong>${escapeHtml(String(a.name || 'Untitled automation'))}</strong>
           <label class="switch auto-toggle" title="${a.enabled ? 'Disable' : 'Enable'}">
-            <input type="checkbox" data-act="toggle"${a.enabled ? ' checked' : ''} aria-label="Enable automation ${escapeHtml(a.name)}">
+            <input type="checkbox" data-act="toggle"${a.enabled ? ' checked' : ''} aria-label="Automation ${escapeHtml(a.name)} on">
             <span class="switch-track"><span class="switch-thumb"></span></span>
           </label>
         </div>
@@ -514,16 +548,17 @@ async function loadAutomations(bodyEl) {
           <span title="Next run"><i class="fa-solid fa-clock" aria-hidden="true"></i> ${escapeHtml(humanizeNext(a.next_run, a.enabled))}</span>
         </div>
         <div class="hub-actions">
-          <button class="btn-secondary btn-sm" data-act="run" data-auto-action aria-label="Run automation ${escapeHtml(a.name)} now"${mount.running.has(a.id) ? ' disabled' : ''}><i class="fa-solid fa-play" aria-hidden="true"></i> Run now</button>
+          <button class="btn-secondary btn-sm" data-act="run" data-auto-action aria-label="Run now: automation ${escapeHtml(a.name)}"${mount.running.has(a.id) ? ' disabled' : ''}><i class="fa-solid fa-play" aria-hidden="true"></i> Run now</button>
           ${a.action === 'briefing' ? `<button class="btn-secondary btn-sm" data-act="briefings" data-auto-action aria-label="Deliveries for ${escapeHtml(a.name)}"><i class="fa-solid fa-newspaper" aria-hidden="true"></i> Deliveries</button>` : ''}
           <button class="btn-secondary btn-sm" data-act="history" data-auto-action aria-label="History for ${escapeHtml(a.name)}"><i class="fa-solid fa-list" aria-hidden="true"></i> History</button>
           <button class="btn-secondary btn-sm" data-act="edit" data-auto-action aria-label="Edit automation ${escapeHtml(a.name)}"><i class="fa-solid fa-pen" aria-hidden="true"></i> Edit</button>
-          <button class="btn-secondary btn-sm hub-danger" data-act="del" data-auto-action aria-label="Delete automation ${escapeHtml(a.name)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
+          <button class="btn-secondary btn-sm hub-danger" data-act="del" data-auto-action title="Delete automation" aria-label="Delete automation ${escapeHtml(a.name)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
         </div>
       </div>`;
     }).join('');
 
     syncRovingTabStops(wrap, '[data-auto-action]');
+    restoreCardFocus(wrap, keptFocus);
     wrap.querySelectorAll('.hub-card').forEach((card) => {
       const id = card.dataset.id;
       const auto = autos.find((x) => x.id === id);
@@ -580,7 +615,7 @@ async function loadAutomations(bodyEl) {
           showToast({ type: 'success', title: enabled ? 'Automation enabled' : 'Automation paused' });
           await loadAutomations(bodyEl);
         } catch (err) {
-          showToast({ type: 'error', title: 'Toggle failed', message: err?.message });
+          showToast({ type: 'error', title: 'Could not turn it on or off', message: err?.message });
           toggle.checked = !enabled;
           if (card.isConnected) cardBusy(card, false);
         }
@@ -790,18 +825,18 @@ async function openForm(bodyEl, auto) {
           <option value="weekdays"${triggerChoice === 'weekdays' ? ' selected' : ''}>Weekdays (Mon–Fri)</option>
           <option value="weekends"${triggerChoice === 'weekends' ? ' selected' : ''}>Weekends (Sat–Sun)</option>
           <option value="weekly"${triggerChoice === 'weekly' ? ' selected' : ''}>Weekly</option>
-          <option value="custom"${isCron ? ' selected' : ''}>Custom (cron)</option>
+          <option value="custom"${isCron ? ' selected' : ''}>Custom schedule code</option>
         </select>
       </label>
       <label id="autoTimeWrap" class="${dayParts ? '' : 'hidden'}">Time of day (optional)
         <input type="time" name="schedule_time" value="${escapeHtml(scheduleTime)}" class="provider-key-input">
         <small class="settings-hint">For daily / weekdays / weekends. Leave empty to run at the time you create it.</small>
       </label>
-      <label>Timezone (optional)<input type="text" name="timezone" value="${escapeHtml(cfg.timezone || '')}" class="provider-key-input" placeholder="Asia/Kolkata — empty means UTC">
-        <small class="settings-hint">The time of day and cron times are read in this timezone.</small></label>
-      <label id="autoCronWrap" class="${isCron ? '' : 'hidden'}">Cron expression
-        <input type="text" name="cron" value="${escapeHtml(isCron ? trigger : '')}" class="provider-key-input" placeholder="0 9 * * *" aria-label="Cron expression">
-        <small class="settings-hint">5 fields: minute hour day-of-month month day-of-week, e.g. <code>0 9 * * *</code> = every day at 09:00</small>
+      <label>Timezone (optional)<input type="text" name="timezone" value="${escapeHtml(cfg.timezone || '')}" class="provider-key-input" placeholder="Asia/Kolkata — empty means world time (UTC)">
+        <small class="settings-hint">Times are read in this timezone.</small></label>
+      <label id="autoCronWrap" class="${isCron ? '' : 'hidden'}">Schedule code
+        <input type="text" name="cron" value="${escapeHtml(isCron ? trigger : '')}" class="provider-key-input" placeholder="0 9 * * *" aria-label="Schedule code">
+        <small class="settings-hint">5 parts: minute, hour, day of month, month, day of week — <code>0 9 * * *</code> means every day at 9am</small>
       </label>
       <label>Action
         <select name="action" id="autoAction" class="provider-key-input">
@@ -826,12 +861,12 @@ async function openForm(bodyEl, auto) {
           ${['calendar', 'email', 'tasks', 'workflows', 'files', 'chats'].map((section) => `
             <label class="popover-check"><input type="checkbox" name="briefing_include" value="${section}"${(cfg.include || ['calendar', 'email', 'tasks', 'workflows', 'files', 'chats']).includes(section) ? ' checked' : ''}> <span>${section === 'calendar' ? 'Today on your calendar' : section === 'email' ? 'Unread email' : section === 'tasks' ? 'Open tasks' : section === 'workflows' ? 'Workflow runs needing attention' : section === 'files' ? 'New files' : 'New chats'}</span></label>`).join('')}
         </fieldset>
-        <small class="settings-hint">Delivered as a chat message and saved under Deliveries. A digest of monitored updates — no model-written summary.</small>
+        <small class="settings-hint">Delivered as a chat message and saved under Deliveries. A plain list of updates — no model-written summary.</small>
       </div>
       <div id="autoBackupFields" class="${action === 'backup' ? '' : 'hidden'}">
         <label>Destination folder<input type="text" name="backup_destination" value="${escapeHtml(cfg.destination || '')}" class="provider-key-input" placeholder="Default backup folder"></label>
         <label>Keep newest<input type="number" name="backup_retention" min="1" max="100" value="${escapeHtml(String(cfg.retention || 7))}" class="provider-key-input"></label>
-        <small class="settings-hint">Snapshots the database and vector index, then proves the restore. Success and failure follow your backup notification events.</small>
+        <small class="settings-hint">Saves a copy of your data and checks it can be restored. You are told if it succeeds or fails.</small>
       </div>
       <fieldset class="hub-tools-field"><legend>Check first (optional) — run only on change</legend>
         <small class="settings-hint">A cheap check runs on schedule; the action — and any model spend — happens only when the checked value changes. The first check records a baseline.</small>
@@ -844,9 +879,9 @@ async function openForm(bodyEl, auto) {
           </select>
         </label>
         <div id="autoCheckFields" class="${check.kind ? '' : 'hidden'}">
-          <label>URL<input type="url" name="check_url" value="${escapeHtml(check.url || '')}" class="provider-key-input" placeholder="https://example.com/status"></label>
-          <label>File path (inside workspace)<input type="text" name="check_path" value="${escapeHtml(check.path || '')}" class="provider-key-input" placeholder="notes/watch.txt"></label>
-          <label>Count
+          <label data-check-for="url">URL<input type="url" name="check_url" value="${escapeHtml(check.url || '')}" class="provider-key-input" placeholder="https://example.com/status"></label>
+          <label data-check-for="file">File path (inside workspace)<input type="text" name="check_path" value="${escapeHtml(check.path || '')}" class="provider-key-input" placeholder="notes/watch.txt"></label>
+          <label data-check-for="internal">Count
             <select name="check_source" class="provider-key-input">
               ${['email_unread', 'calendar_today', 'tasks', 'chats', 'files', 'workflows'].map((src) => `<option value="${src}"${check.source === src ? ' selected' : ''}>${src === 'email_unread' ? 'Unread email (new mail)' : src === 'calendar_today' ? 'Events today' : src === 'tasks' ? 'Open tasks' : src === 'workflows' ? 'Workflow runs needing attention' : src[0].toUpperCase() + src.slice(1)}</option>`).join('')}
             </select>
@@ -923,9 +958,15 @@ async function openForm(bodyEl, auto) {
     wrap.querySelector('#autoTimeWrap')?.classList.toggle(
       'hidden', !['daily', 'weekdays', 'weekends'].includes(triggerSel.value));
   });
-  wrap.querySelector('#autoCheckKind')?.addEventListener('change', (e) => {
-    wrap.querySelector('#autoCheckFields')?.classList.toggle('hidden', !e.target.value);
-  });
+  const syncCheckFields = () => {
+    const kind = wrap.querySelector('#autoCheckKind')?.value || '';
+    wrap.querySelector('#autoCheckFields')?.classList.toggle('hidden', !kind);
+    wrap.querySelectorAll('[data-check-for]').forEach((label) => {
+      label.hidden = label.dataset.checkFor !== kind;
+    });
+  };
+  wrap.querySelector('#autoCheckKind')?.addEventListener('change', syncCheckFields);
+  syncCheckFields();
   actionSel?.addEventListener('change', () => {
     agentFields.classList.toggle('hidden', actionSel.value !== 'agent');
     chatFields.classList.toggle('hidden', actionSel.value !== 'chat');
@@ -953,7 +994,7 @@ async function openForm(bodyEl, auto) {
     if (triggerChoice === 'custom') {
       triggerVal = (fd.get('cron') || '').trim();
       if (!triggerVal) {
-        showToast({ type: 'error', title: 'Cron expression required' });
+        showToast({ type: 'error', title: 'Type the schedule code first', message: 'For example, 0 9 * * * means 9am every day.' });
         markInvalid(form.elements['cron']);
         return;
       }
@@ -1108,6 +1149,7 @@ async function openForm(bodyEl, auto) {
 async function loadIntegrations(bodyEl) {
   const wrap = bodyEl.querySelector('#intgList');
   if (!wrap) return;
+  const keptFocus = captureCardFocus(wrap);
   const mount = automationMounts.get(bodyEl);
   const revision = mount ? ++mount.integrationsRevision : 0;
   const current = () => wrap.isConnected && (!mount || mount.integrationsRevision === revision);
@@ -1119,37 +1161,38 @@ async function loadIntegrations(bodyEl) {
     const integrations = allIntegrations.slice(0, 50);
     rememberCount('integrations', integrations.length);
     if (!integrations.length) {
-      wrap.innerHTML = '<p class="settings-hint">No integrations yet. Add one to post triggered-run results back to Slack, GitHub, or a webhook.</p>';
+      wrap.innerHTML = '<p class="settings-hint">No connections yet. Add one to send automatic-run results to Slack, GitHub, or another app.</p>';
       return;
     }
-    wrap.innerHTML = (allIntegrations.length > 50 ? `<p class="settings-hint">Showing the first 50 of ${allIntegrations.length} integrations.</p>` : '') + integrations.map((it) => {
+    wrap.innerHTML = (allIntegrations.length > 50 ? `<p class="settings-hint">Showing the first 50 of ${allIntegrations.length} connections.</p>` : '') + integrations.map((it) => {
       const scope = it.trigger_id ? `trigger ${it.trigger_id}` : 'all triggered runs';
       const secret = it.secret_set ? 'secret set' : 'no secret';
       return `
       <div class="hub-card${it.enabled ? '' : ' auto-disabled'}" data-id="${escapeHtml(it.id)}">
         <div class="hub-card-head">
           <i class="fa-solid fa-share-nodes" aria-hidden="true"></i>
-          <strong>${escapeHtml(String(it.name || '(unnamed integration)'))}</strong>
+          <strong>${escapeHtml(String(it.name || 'Untitled connection'))}</strong>
           <label class="switch auto-toggle" title="${it.enabled ? 'Disable' : 'Enable'}">
-            <input type="checkbox" data-act="toggle"${it.enabled ? ' checked' : ''} aria-label="Enable integration ${escapeHtml(it.name)}">
+            <input type="checkbox" data-act="toggle"${it.enabled ? ' checked' : ''} aria-label="Connection ${escapeHtml(it.name)} on">
             <span class="switch-track"><span class="switch-thumb"></span></span>
           </label>
         </div>
         <div class="hub-tools">
           <span class="auto-badge">${escapeHtml(it.type)}</span>
-          <span class="auto-badge">${escapeHtml(it.target || '—')}</span>
+          <span class="auto-badge" title="${escapeHtml(it.target || '')}">${escapeHtml(it.target || '—')}</span>
           <span class="auto-badge">${escapeHtml(scope)}</span>
           <span class="auto-badge">${escapeHtml(secret)}</span>
         </div>
         <div class="auto-runs" data-attempts><p class="settings-hint">Loading attempts…</p></div>
         <div class="hub-actions">
-          <button class="btn-secondary btn-sm" data-act="test" data-auto-action aria-label="Test integration ${escapeHtml(it.name)}"><i class="fa-solid fa-vial" aria-hidden="true"></i> Test</button>
-          <button class="btn-secondary btn-sm" data-act="edit" data-auto-action aria-label="Edit integration ${escapeHtml(it.name)}"><i class="fa-solid fa-pen" aria-hidden="true"></i> Edit</button>
-          <button class="btn-secondary btn-sm hub-danger" data-act="del" data-auto-action aria-label="Delete integration ${escapeHtml(it.name)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
+          <button class="btn-secondary btn-sm" data-act="test" data-auto-action aria-label="Test connection ${escapeHtml(it.name)}"><i class="fa-solid fa-vial" aria-hidden="true"></i> Test</button>
+          <button class="btn-secondary btn-sm" data-act="edit" data-auto-action aria-label="Edit connection ${escapeHtml(it.name)}"><i class="fa-solid fa-pen" aria-hidden="true"></i> Edit</button>
+          <button class="btn-secondary btn-sm hub-danger" data-act="del" data-auto-action title="Delete connection" aria-label="Delete connection ${escapeHtml(it.name)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
         </div>
       </div>`;
     }).join('');
     syncRovingTabStops(wrap, '[data-auto-action]');
+    restoreCardFocus(wrap, keptFocus);
     wrap.querySelectorAll('.hub-card').forEach((card) => {
       const id = card.dataset.id;
       const integration = integrations.find((x) => x.id === id);
@@ -1163,10 +1206,10 @@ async function loadIntegrations(bodyEl) {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ ...integration, enabled }),
           });
-          showToast({ type: 'success', title: enabled ? 'Integration enabled' : 'Integration paused' });
+          showToast({ type: 'success', title: enabled ? 'Connection on' : 'Connection paused' });
           await loadIntegrations(bodyEl);
         } catch (err) {
-          showToast({ type: 'error', title: 'Toggle failed', message: err?.message });
+          showToast({ type: 'error', title: 'Could not turn it on or off', message: err?.message });
           toggle.checked = !enabled;
           if (card.isConnected) cardBusy(card, false);
         }
@@ -1183,7 +1226,7 @@ async function loadIntegrations(bodyEl) {
           });
           if (res.ok) runIntentKeys.delete(testScope);
           const result = await res.json().catch(() => ({}));
-          if (!res.ok) throw new Error(result.detail || `HTTP ${res.status}`);
+          if (!res.ok) throw new Error(plainApiMessage(res.status, result.detail));
           showToast({ type: result.posted ? 'success' : 'error', title: result.deduplicated ? 'Test already posted — not posted again' : (result.posted ? 'Test posted' : 'Test failed'), message: result.error || '' });
           await loadIntegrations(bodyEl);
         } catch (err) {
@@ -1196,14 +1239,14 @@ async function loadIntegrations(bodyEl) {
         if (card.dataset.busy) return;
         card.dataset.busy = '1'; cardBusy(card, true);
         const approvedDelete = await showConfirmDialog({
-          title: `Delete integration "${card.querySelector('strong').textContent}"?`,
+          title: `Delete connection "${card.querySelector('strong').textContent}"?`,
           message: 'Its recorded post attempts are deleted with it.',
           confirmLabel: 'Delete',
         });
         if (!approvedDelete) { delete card.dataset.busy; cardBusy(card, false); return; }
         try {
           await apiFetch(`/automation-integrations/${encodeURIComponent(id)}`, { method: 'DELETE' });
-          showToast({ type: 'success', title: 'Integration deleted' });
+          showToast({ type: 'success', title: 'Connection deleted' });
           await loadIntegrations(bodyEl);
         } catch (err) {
           showToast({ type: 'error', title: 'Delete failed', message: err?.message });
@@ -1213,7 +1256,7 @@ async function loadIntegrations(bodyEl) {
       loadIntegrationAttempts(card, id);
     });
   } catch (e) {
-    if (current()) loadError(wrap, 'integrations', e, () => loadIntegrations(bodyEl));
+    if (current()) loadError(wrap, 'connections', e, () => loadIntegrations(bodyEl));
   }
 }
 
@@ -1225,7 +1268,7 @@ async function loadIntegrationAttempts(card, integrationId) {
     const allAttempts = (Array.isArray(data.attempts) ? data.attempts : []).filter((a) => a && typeof a === 'object');
     const attempts = allAttempts.slice(0, 5);
     if (!attempts.length) {
-      wrap.innerHTML = '<span>No result posts yet.</span>';
+      wrap.innerHTML = '<span>No results sent yet — they will be listed here.</span>';
       return;
     }
     wrap.innerHTML = (allAttempts.length > 5
@@ -1270,7 +1313,7 @@ async function openIntegrationForm(bodyEl, integration) {
   };
   wrap.innerHTML = `
     <form class="hub-form" id="intgForm">
-      <h4>${isEdit ? 'Edit integration' : 'New integration'}</h4>
+      <h4>${isEdit ? 'Edit connection' : 'New connection'}</h4>
       <p class="settings-hint" data-load-warning role="alert" hidden>Your triggers could not be loaded, so the scope list may be incomplete. Saving is held so the scope is not widened to all triggered runs by mistake.</p>
       <button type="button" class="btn-secondary btn-sm" data-load-retry hidden>Try loading triggers again</button>
       <label>Type
@@ -1293,10 +1336,12 @@ async function openIntegrationForm(bodyEl, integration) {
       </label>
       <label><input type="checkbox" name="enabled"${it.enabled !== false ? ' checked' : ''}> Enabled</label>
       <div class="hub-actions">
-        <button type="submit" class="btn-primary btn-sm">${isEdit ? 'Save integration' : 'Create integration'}</button>
+        <button type="submit" class="btn-primary btn-sm">${isEdit ? 'Save connection' : 'Create connection'}</button>
         <button type="button" class="btn-secondary btn-sm" data-cancel>Cancel</button>
       </div>
     </form>`;
+  wrap.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'nearest' });
+  wrap.querySelector('[name="name"]')?.focus({ preventScroll: true });
   const typeSelect = wrap.querySelector('#intgType');
   typeSelect?.addEventListener('change', () => {
     const hint = wrap.querySelector('#intgSecretHint');
@@ -1363,7 +1408,7 @@ async function openIntegrationForm(bodyEl, integration) {
       });
       if (!wasEdit && res.ok) runIntentKeys.delete(createScope);
       const result = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(result.detail || `HTTP ${res.status}`);
+      if (!res.ok) throw new Error(plainApiMessage(res.status, result.detail));
       if (result.id) editId = result.id;
       const changed = form.isConnected && formFingerprint(form) !== submitted;
       showToast({ type: 'success', title: wasEdit ? 'Integration saved' : 'Integration created',

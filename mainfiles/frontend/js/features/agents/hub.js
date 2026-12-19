@@ -3,7 +3,7 @@
  *
  * Exports renderAgentHub(bodyEl). Parent wires it as a tab renderer.
  */
-import { apiFetch, getApiBaseUrl, parseSSE } from '../../shared/http.js';
+import { apiFetch, getApiBaseUrl, parseSSE, plainApiMessage } from '../../shared/http.js';
 import { getSetting } from '../../shared/settings_store.js';
 import { startJob, finishJob } from '../../core/jobs.js';
 import { showToast } from '../../shared/toast.js';
@@ -71,6 +71,24 @@ const BUILTINS = [
 const ALL_TOOLS = ['web_search', 'read_file', 'list_files', 'write_file', 'edit_file',
   'run_bash', 'execute_code', 'code_map', 'generate_image',
   'ask_user', 'wait_timer', 'diary_write'];
+
+// FIX30-D: plain names for the tool pickers — the stored values stay
+// the same; nobody should have to read snake_case to tick a box.
+const TOOL_LABELS = {
+  web_search: 'Search the web', read_file: 'Read files',
+  list_files: 'List files', write_file: 'Write files',
+  edit_file: 'Edit files', run_bash: 'Run commands',
+  execute_code: 'Run code', code_map: 'Map the code',
+  generate_image: 'Make images', ask_user: 'Ask you a question',
+  wait_timer: 'Wait on a timer', diary_write: 'Write in the diary',
+};
+const toolLabel = (t) => TOOL_LABELS[t] || t;
+const POLICY_LABELS = {
+  default: 'Ask for sensitive actions',
+  always_ask: 'Ask before every action',
+  automatic: 'Automatic (blocked actions stay blocked)',
+  read_only: 'Read-only',
+};
 
 let modelsCache = null;
 let modelsPartialProviders = [];
@@ -258,7 +276,7 @@ function wireRouteImport(bodyEl) {
       }
       const notes = [...(data.warnings || []),
         ...(data.dropped_tools?.length
-          ? [`Unknown tools dropped: ${data.dropped_tools.join(', ')}`] : [])];
+          ? [`Unknown tools dropped: ${data.dropped_tools.map(toolLabel).join(', ')}`] : [])];
       result.textContent = `Ready: "${data.name}" with `
         + `${data.agent.tool_names.length} tools, ${data.agent.skill_names.length} skills.`
         + (notes.length ? ` ${notes.join(' ')}` : '');
@@ -394,9 +412,9 @@ function wireDepthPanel(bodyEl) {
         ([kind, labels]) => `${kind}s (${labels.length}): ${labels.join(', ')}`);
       lines.push(`connections: ${(g.edges || []).length}`);
       if (g.missing_skills?.length) {
-        lines.push(`bound but not installed: ${g.missing_skills.join(', ')}`);
+        lines.push(`linked but not installed: ${g.missing_skills.join(', ')}`);
       }
-      show(lines.join('\n') || 'No skills, agents or bindings yet.');
+      show(lines.join('\n') || 'No skills or agents linked yet.');
     } catch (err) { show(err?.message || String(err)); }
   });
 
@@ -410,9 +428,9 @@ function wireDepthPanel(bodyEl) {
       (r.packs || []).forEach((pk) => lines.push(
         `${pk.name}: v${pk.version}${pk.pinned_version ? ` (pinned ${pk.pinned_version})` : ' (unpinned)'}`
         + `${pk.enabled ? ' · on' : ' · off'} · ${pk.skill_count} skills`
-        + (pk.update_available ? ' · UPDATE AVAILABLE' : '')));
+        + (pk.update_available ? ' · update available' : '')));
       if (r.bound_missing_skills?.length) {
-        lines.push(`bound but missing: ${r.bound_missing_skills.join(', ')}`);
+        lines.push(`linked but missing: ${r.bound_missing_skills.join(', ')}`);
       }
       lines.push(r.fresh ? 'Everything is fresh.' : 'See updates/missing above — applying them is your choice in Skills.');
       show(lines.join('\n'));
@@ -435,7 +453,7 @@ function wireDepthPanel(bodyEl) {
             .map((x) => x.trim()).filter(Boolean),
         }),
       })).json();
-      show(`Model ${data.model_id} now binds: ${data.skill_names.join(', ') || '(none)'}. `
+      show(`Model ${data.model_id} now uses: ${data.skill_names.join(', ') || '(none)'}. `
         + 'Agent runs on this model get these skills too.');
     } catch (err) { show(err?.message || String(err)); }
   });
@@ -451,8 +469,8 @@ function wireDepthPanel(bodyEl) {
       })).json();
       const w = data.would_run;
       show(w ? `Would run: ${w.agent_name} on ${w.model_id || 'default model'} `
-        + `(${w.approval_policy}, up to ${w.max_steps} steps)\n`
-        + `tools: ${w.tools.join(', ') || 'none'}\n`
+        + `(${POLICY_LABELS[w.approval_policy] || w.approval_policy}, up to ${w.max_steps} steps)\n`
+        + `tools: ${w.tools.map(toolLabel).join(', ') || 'none'}\n`
         + `skills: ${w.skills_applied.join(', ') || 'none'}`
         + (w.skills_missing.length ? ` · missing: ${w.skills_missing.join(', ')}` : '')
         + `\nknowledge sources: ${w.knowledge_sources} · diary entries: ${w.diary_entries_used}`
@@ -541,7 +559,7 @@ export async function renderAgentHub(bodyEl) {
             <label>Agent bundle (JSON from Export)
               <textarea name="bundle" rows="4" placeholder='{"format":"sangam-agent-bundle",…}'></textarea></label>
             <button class="btn-secondary btn-sm" type="submit" data-import-preview>Preview import</button>
-            <button class="btn-primary btn-sm" type="button" data-import-go hidden>Import</button>
+            <button class="btn-primary btn-sm" type="button" data-import-go hidden aria-label="Import this agent">Import</button>
             <span class="settings-hint" role="status" data-import-result></span>
           </form>
           <p class="settings-hint">Import never installs skill code and never turns on MCP —
@@ -635,7 +653,7 @@ export async function renderAgentHub(bodyEl) {
       </div>
       <div class="sg-panel">
         <div class="sg-panel-head"><h3 class="sg-panel-title">Monday routines</h3></div>
-        <p class="settings-hint">Creates a disabled Monday 09:00 UTC automation. Enable it in Automations.</p>
+        <p class="settings-hint">Creates a disabled Monday 09:00 UTC automation. Enable it in Work › Automations.</p>
         <div class="hub-grid" id="hubRoutineTemplates"><p class="settings-hint" role="status">Loading routines…</p></div>
       </div>
       <div id="hubGroupChat"></div>
@@ -651,7 +669,7 @@ export async function renderAgentHub(bodyEl) {
     <div class="hub-card">
       <div class="hub-card-head"><i class="fa-solid ${b.icon}" aria-hidden="true"></i><strong>${escapeHtml(b.name)}</strong></div>
       <p>${escapeHtml(b.desc)}</p>
-      <div class="hub-tools">${b.tools.map((t) => `<code>${escapeHtml(t)}</code>`).join(' ') || '<span class="settings-hint">no tools</span>'}</div>
+      <div class="hub-tools">${b.tools.map((t) => `<code>${escapeHtml(toolLabel(t))}</code>`).join(' ') || '<span class="settings-hint">no tools</span>'}</div>
       <button class="btn-secondary btn-sm" data-builtin="${b.id}" data-builtin-action aria-label="Run ${escapeHtml(b.name)}"><i class="fa-solid fa-play" aria-hidden="true"></i> Run</button>
     </div>`).join('');
   syncRovingTabStops(bi, '[data-builtin-action]');
@@ -770,7 +788,7 @@ async function loadTemplates(bodyEl) {
       <div class="hub-card" data-template-slug="${escapeHtml(t.slug)}">
         <div class="hub-card-head"><i class="fa-solid fa-id-card" aria-hidden="true"></i><strong>${escapeHtml(t.name)}</strong></div>
         <p>${escapeHtml(t.tagline || '')}</p>
-        <div class="settings-hint" title="${escapeHtml(t.division)} · ${t.deliverables?.length || 0} deliverables · ${escapeHtml((t.suggested_tools || []).join(', ') || 'no tools')}">${escapeHtml(t.division)} · ${t.deliverables?.length || 0} deliverables · ${escapeHtml((t.suggested_tools || []).join(', ') || 'no tools')}</div>
+        <div class="settings-hint" title="${escapeHtml(t.division)} · ${t.deliverables?.length || 0} deliverables · ${escapeHtml((t.suggested_tools || []).map(toolLabel).join(', ') || 'no tools')}">${escapeHtml(t.division)} · ${t.deliverables?.length || 0} deliverables · ${escapeHtml((t.suggested_tools || []).map(toolLabel).join(', ') || 'no tools')}</div>
         <div class="hub-actions">
           <button class="btn-secondary btn-sm" data-template-instantiate aria-label="Use template: ${escapeHtml(t.name)}"><i class="fa-solid fa-plus" aria-hidden="true"></i> Use template</button>
         </div>
@@ -787,7 +805,7 @@ async function loadTemplates(bodyEl) {
           showToast({ type: 'success', title: data.created ? `Agent "${data.agent.name}" created` : `Agent "${data.agent.name}" already exists` });
           if (bodyEl.isConnected) await loadMine(bodyEl);
         } catch (err) {
-          showToast({ type: 'error', title: 'Could not instantiate template', message: err?.message });
+          showToast({ type: 'error', title: 'Could not use this template', message: err?.message });
         } finally {
           btn.disabled = false;
         }
@@ -808,7 +826,7 @@ async function loadRepoTemplates(bodyEl) {
       <div class="hub-card" data-repo-slug="${escapeHtml(t.slug)}">
         <div class="hub-card-head"><i class="fa-solid fa-code-branch" aria-hidden="true"></i><strong>${escapeHtml(t.name)}</strong></div>
         <p>${escapeHtml(t.tagline || '')}</p>
-        <div class="settings-hint">Output waits for your click · asks before every tool call</div>
+        <div class="settings-hint">Output waits for your click · asks before every action</div>
         <div class="hub-actions">
           <button class="btn-secondary btn-sm" data-repo-instantiate aria-label="Use template: ${escapeHtml(t.name)}"><i class="fa-solid fa-plus" aria-hidden="true"></i> Use template</button>
         </div>
@@ -824,7 +842,7 @@ async function loadRepoTemplates(bodyEl) {
           showToast({ type: 'success', title: data.created ? `Agent "${data.agent.name}" created` : `Agent "${data.agent.name}" already exists` });
           if (bodyEl.isConnected) await loadMine(bodyEl);
         } catch (err) {
-          showToast({ type: 'error', title: 'Could not instantiate', message: err?.message });
+          showToast({ type: 'error', title: 'Could not use this template', message: err?.message });
         } finally { btn.disabled = false; }
       });
     });
@@ -845,7 +863,8 @@ async function loadRoutineTemplates(bodyEl) {
         <p>${escapeHtml(t.description || '')}</p>
         <div class="settings-hint">${escapeHtml(t.note || '')}</div>
         <div class="hub-actions">
-          <button class="btn-secondary btn-sm" data-routine-instantiate aria-label="Add routine: ${escapeHtml(t.name)} (starts disabled)"><i class="fa-solid fa-plus" aria-hidden="true"></i> Add routine (disabled)</button>
+          <button class="btn-secondary btn-sm" data-routine-instantiate aria-label="Add routine: ${escapeHtml(t.name)} (starts disabled)"><i class="fa-solid fa-plus" aria-hidden="true"></i> Add routine</button>
+          <span class="settings-hint">Starts switched off — you turn it on.</span>
         </div>
       </div>`).join('');
     syncRovingTabStops(wrap, '[data-routine-instantiate]');
@@ -856,7 +875,7 @@ async function loadRoutineTemplates(bodyEl) {
         btn.disabled = true;
         try {
           const data = await (await apiFetch(`/routine-templates/${encodeURIComponent(slug)}/instantiate`, { method: 'POST' })).json();
-          showToast({ type: 'success', title: data.created ? `Routine "${data.name}" added (disabled)` : `Routine "${data.name}" already exists`, message: 'Enable it in Automations when you are ready.' });
+          showToast({ type: 'success', title: data.created ? `Routine "${data.name}" added (disabled)` : `Routine "${data.name}" already exists`, message: 'Enable it in Work › Automations when you are ready.' });
         } catch (err) {
           showToast({ type: 'error', title: 'Could not add routine', message: err?.message });
         } finally { btn.disabled = false; }
@@ -884,16 +903,16 @@ function openBuilder4(bodyEl) {
     } else if (state.step === 2) {
       body = `<label class="settings-hint">Instructions <textarea class="provider-key-input" data-b-instructions rows="5">${escapeHtml(state.instructions)}</textarea></label>`;
     } else if (state.step === 3) {
-      body = `<div>${ALL_TOOLS.map((t) => `<label class="approval-option"><input type="checkbox" data-b-tool="${escapeHtml(t)}" ${state.tools.includes(t) ? 'checked' : ''}> ${escapeHtml(t)}</label>`).join('')}</div>
-        <label class="settings-hint">Approvals <select class="provider-key-input" data-b-policy>
-          <option value="default" ${state.policy === 'default' ? 'selected' : ''}>Ask for sensitive tools</option>
-          <option value="always_ask" ${state.policy === 'always_ask' ? 'selected' : ''}>Ask before every tool call</option>
-          <option value="automatic" ${state.policy === 'automatic' ? 'selected' : ''}>Automatic (denials still apply)</option>
+      body = `<div>${ALL_TOOLS.map((t) => `<label class="approval-option"><input type="checkbox" data-b-tool="${escapeHtml(t)}" ${state.tools.includes(t) ? 'checked' : ''}> ${escapeHtml(toolLabel(t))}</label>`).join('')}</div>
+        <label class="settings-hint">When to ask you <select class="provider-key-input" data-b-policy>
+          <option value="default" ${state.policy === 'default' ? 'selected' : ''}>${POLICY_LABELS.default}</option>
+          <option value="always_ask" ${state.policy === 'always_ask' ? 'selected' : ''}>${POLICY_LABELS.always_ask}</option>
+          <option value="automatic" ${state.policy === 'automatic' ? 'selected' : ''}>${POLICY_LABELS.automatic}</option>
         </select></label>`;
     } else {
       body = `<p><strong>${escapeHtml(state.name)}</strong> — ${escapeHtml(state.job)}</p>
-        <p class="settings-hint">Tools: ${escapeHtml(state.tools.join(', ') || 'none')} · Approvals: ${escapeHtml(state.policy)}</p>
-        <p class="settings-hint">Importing a whole team instead? Teams has roster import with a dry-run preview.</p>`;
+        <p class="settings-hint">Tools: ${escapeHtml(state.tools.map(toolLabel).join(', ') || 'none')} · When to ask you: ${escapeHtml(POLICY_LABELS[state.policy] || state.policy)}</p>
+        <p class="settings-hint">Importing a whole team instead? Teams can import a team list and preview it first.</p>`;
     }
     wrap.innerHTML = `<div class="sp-custom-section" data-builder4>
       <h3 class="sp-section-title">Build an agent in 4 steps</h3>
@@ -940,7 +959,7 @@ function openBuilder4(bodyEl) {
         });
         if (!res.ok) {
           settleAgentIntent(scope);
-          throw new Error((await res.json().catch(() => ({}))).detail || `Create failed (${res.status})`);
+          throw new Error(plainApiMessage(res.status, (await res.json().catch(() => ({}))).detail));
         }
         const data = await res.json().catch(() => ({}));
         settleAgentIntent(scope);
@@ -969,7 +988,7 @@ async function loadMine(bodyEl) {
     if (!agents.length) {
       // REF-9 (M-P29, principle 4): the empty state names the job and
       // carries the one action that fills it, in the empty state itself.
-      wrap.innerHTML = '<div class="hub-empty"><p class="settings-hint">No custom agents yet. Create one to get started.</p>'
+      wrap.innerHTML = '<div class="hub-empty"><p class="settings-hint">No agents of your own yet. Create one above to get started.</p>'
         + '<button class="btn-secondary btn-sm" type="button" data-create-agent>Create an agent</button></div>';
       wrap.querySelector('[data-create-agent]').addEventListener('click', () => openForm(bodyEl, null));
       return;
@@ -978,7 +997,7 @@ async function loadMine(bodyEl) {
       <div class="hub-card" data-id="${escapeHtml(a.id)}">
         <div class="hub-card-head"><span class="hub-avatar" data-avatar-color="${escapeHtml(a.avatar_color || 'slate')}" aria-hidden="true">${escapeHtml(a.avatar_initials || a.name.slice(0, 2).toUpperCase())}</span><strong>${escapeHtml(a.name)}</strong>${a.share_visibility === 'link' ? ' <span class="settings-hint">shared by link</span>' : ''}</div>
         <p>${escapeHtml(a.description || 'No description.')}</p>
-        <div class="hub-tools">${(a.tool_names || []).map((t) => `<code>${escapeHtml(t)}</code>`).join(' ') || '<span class="settings-hint">no tools</span>'}</div>
+        <div class="hub-tools">${(a.tool_names || []).map((t) => `<code>${escapeHtml(toolLabel(t))}</code>`).join(' ') || '<span class="settings-hint">no tools</span>'}</div>
         <div class="settings-hint">${escapeHtml({ default: 'Asks before changes', read_only: 'Read-only', automatic: 'Automatic', always_ask: 'Always asks' }[a.approval_policy] || a.approval_policy || 'Asks before changes')}${a.cost_budget ? ` · ${Number(a.cost_budget).toFixed(2)} USD budget` : ''}${a.mcp_enabled ? ' · <span data-mcp-badge>Tool server on</span>' : ''} · Version ${a.config_version || 1}</div>
         ${(a.skill_names || []).length ? `<div class="settings-hint">Skills: ${(a.skill_names).map(escapeHtml).join(', ')}</div>` : ''}
         ${(a.tags || []).length ? `<div class="settings-hint">Tags: ${(a.tags).map(escapeHtml).join(', ')}</div>` : ''}
@@ -1076,7 +1095,7 @@ async function loadMine(bodyEl) {
           const ok = await showConfirmDialog({
             title: `Restore version ${pick.version}?`,
             message: `Current version is ${data.current_version}. Restoring saves as a new version; nothing is lost.`,
-            confirmLabel: `Restore v${pick.version}`,
+            confirmLabel: `Restore v${pick.version}`, danger: false,
           });
           if (!ok) return;
           await apiFetch(`/agents/${encodeURIComponent(id)}/versions/${pick.version}/restore`,
@@ -1098,6 +1117,7 @@ async function loadMine(bodyEl) {
             ? 'Anyone with the link sees a read-only card (name, description, avatar, suggested tasks). Your instructions, tools and skills stay private.'
             : 'The link stops working immediately.',
           confirmLabel: turningOn ? 'Share by link' : 'Stop sharing',
+          danger: !turningOn,
         });
         if (!ok) return;
         const scope = `share:${id}:${turningOn ? 'link' : 'private'}`;
@@ -1139,7 +1159,8 @@ async function loadMine(bodyEl) {
       card.querySelector('[data-act="del"]')?.addEventListener('click', async () => {
         const approvedDelete = await showConfirmDialog({
           title: `Delete agent "${card.querySelector('strong').textContent}"?`,
-          message: 'This agent will be permanently removed.',
+          // FIX23-E2E: delete is journaled now — say so.
+          message: 'You can undo this from the undo list.',
           confirmLabel: 'Delete',
         });
         if (!approvedDelete) return;
@@ -1205,25 +1226,25 @@ async function openForm(bodyEl, agent) {
       <label>Description<input type="text" name="description" maxlength="500" value="${escapeHtml(agent?.description || '')}" class="provider-key-input"></label>
       <details class="hub-character">
         <summary>Character builder (optional)</summary>
-        <p class="settings-hint">Describe the character in parts, then compose them into the system prompt below and review it before saving. The composed prompt is what gets stored.</p>
+        <p class="settings-hint">Describe the character in parts, then turn them into the instructions below and review them before saving. The instructions are what get stored.</p>
         <label>Identity<input type="text" data-character="identity" maxlength="300" placeholder="a retired lighthouse keeper who now debugs servers" class="provider-key-input"></label>
         <label>Personality<input type="text" data-character="personality" maxlength="300" placeholder="dry humour, patient, blunt about bad ideas" class="provider-key-input"></label>
         <label>Speaking style<input type="text" data-character="style" maxlength="300" placeholder="short sentences, nautical metaphors, no exclamation marks" class="provider-key-input"></label>
         <label>Greeting<input type="text" data-character="greeting" maxlength="300" placeholder="Mind the rocks. What broke?" class="provider-key-input"></label>
         <label>Example exchange<textarea data-character="example" rows="3" maxlength="1000" placeholder="User: The deploy failed again.&#10;Assistant: Then we check the lamp first — logs before theories." class="provider-key-input"></textarea></label>
-        <button type="button" class="btn-secondary btn-sm" data-character-compose>Compose system prompt from character</button>
+        <button type="button" class="btn-secondary btn-sm" data-character-compose>Write instructions from character</button>
         <span role="status" data-character-result></span>
       </details>
-      <label>System prompt<textarea name="system_prompt" rows="4" class="provider-key-input" placeholder="You are a helpful assistant…">${escapeHtml(agent?.system_prompt || '')}</textarea></label>
+      <label>Instructions for this agent<textarea name="system_prompt" rows="4" class="provider-key-input" placeholder="You are a helpful assistant…">${escapeHtml(agent?.system_prompt || '')}</textarea></label>
       <label>Model<select name="model_id" class="provider-key-input">
         <option value="">Default model</option>
         ${agent?.model_id ? `<option value="${escapeHtml(agent.model_id)}" selected>${escapeHtml(agent.model_id)}</option>` : ''}
       </select></label>
       <fieldset class="hub-tools-field"><legend>Tools</legend>
         ${ALL_TOOLS.map((t) => `
-          <label class="popover-check"><input type="checkbox" name="tool" value="${t}"${(agent?.tool_names || []).includes(t) ? ' checked' : ''}> <span>${escapeHtml(t)}</span></label>`).join('')}
+          <label class="popover-check"><input type="checkbox" name="tool" value="${t}"${(agent?.tool_names || []).includes(t) ? ' checked' : ''}> <span>${escapeHtml(toolLabel(t))}</span></label>`).join('')}
       </fieldset>
-      <fieldset class="hub-tools-field"><legend>Skills (bound procedures)</legend>
+      <fieldset class="hub-tools-field"><legend>Skills</legend>
         <div data-skill-list><span class="settings-hint">Loading skills…</span></div>
       </fieldset>
       <label>Tags (comma separated)<input type="text" name="tags" maxlength="300"
@@ -1232,11 +1253,11 @@ async function openForm(bodyEl, agent) {
       <label>Suggested tasks (one per line)<textarea name="suggested_prompts" rows="2"
         class="provider-key-input" placeholder="Review my latest draft">${escapeHtml((agent?.suggested_prompts || []).join('\n'))}</textarea></label>
       <label>Max steps<input type="number" name="max_steps" min="1" max="25" value="${agent?.max_steps || 8}" class="provider-key-input"></label>
-      <label>Approval policy<select name="approval_policy" class="provider-key-input">
+      <label>When to ask you<select name="approval_policy" class="provider-key-input">
         <option value="default"${agent?.approval_policy === 'default' || !agent ? ' selected' : ''}>Default (ask before file writes / commands)</option>
         <option value="read_only"${agent?.approval_policy === 'read_only' ? ' selected' : ''}>Read-only (no writes, commands or calendar/email changes)</option>
         <option value="automatic"${agent?.approval_policy === 'automatic' ? ' selected' : ''}>Automatic (still asks before writes / commands)</option>
-        <option value="always_ask"${agent?.approval_policy === 'always_ask' ? ' selected' : ''}>Always ask (approve every tool)</option>
+        <option value="always_ask"${agent?.approval_policy === 'always_ask' ? ' selected' : ''}>Always ask (approve every action)</option>
       </select></label>
       <label>Cost budget (USD, 0 = no limit)<input type="number" name="cost_budget" min="0" max="100" step="0.01" value="${agent?.cost_budget || 0}" class="provider-key-input"></label>
       <fieldset class="hub-tools-field"><legend>Look &amp; voice</legend>
@@ -1260,11 +1281,11 @@ async function openForm(bodyEl, agent) {
         <p class="settings-hint">When on, MCP clients (e.g. Claude Desktop) can list and call this agent's tools at the endpoint below, with your Sangam sign-in. When off, the endpoint answers 404 and never runs the agent.</p>
         <div data-mcp-details hidden>
           ${isEdit ? `
-          <label>Endpoint<input type="text" readonly value="${escapeHtml(mcpEndpointUrl(agent.id))}" data-mcp-endpoint class="provider-key-input"></label>
-          <button type="button" class="btn-secondary btn-sm" data-mcp-copy-endpoint>Copy endpoint URL</button>
+          <label>Connection address (endpoint)<input type="text" readonly value="${escapeHtml(mcpEndpointUrl(agent.id))}" data-mcp-endpoint class="provider-key-input"></label>
+          <button type="button" class="btn-secondary btn-sm" data-mcp-copy-endpoint>Copy connection address (endpoint URL)</button>
           <label>Client config (Claude Desktop)<textarea readonly rows="8" data-mcp-config class="provider-key-input">${escapeHtml(mcpClientConfig(agent))}</textarea></label>
           <button type="button" class="btn-secondary btn-sm" data-mcp-copy-config>Copy client config</button>
-          <p class="settings-hint">Replace <code>&lt;your Sangam API token&gt;</code> with a token from your account. The config never contains a real credential.</p>`
+          <p class="settings-hint">Replace <code>&lt;your Sangam API token&gt;</code> with a token from your account. This copy never contains your real secret.</p>`
           : '<p class="settings-hint">Save the agent first — the endpoint URL and client config appear here once it exists.</p>'}
         </div>
       </fieldset>
@@ -1565,8 +1586,8 @@ async function openRunPanel(bodyEl, target) {
       <h4><i class="fa-solid fa-play" aria-hidden="true"></i> Run: ${escapeHtml(target.name)}</h4>
       <div class="hub-run-input">
         <input type="text" id="hubTask" class="provider-key-input" placeholder="Describe the task…" aria-label="Task" value="${escapeHtml(target.task || '')}">
-        <button class="btn-primary btn-sm" id="hubRunBtn">Run</button>
-        <button class="btn-secondary btn-sm hidden" id="hubStopBtn"><i class="fa-solid fa-stop" aria-hidden="true"></i> Stop</button>
+        <button class="btn-primary btn-sm" id="hubRunBtn" aria-label="Run ${escapeHtml(target.name)}">Run</button>
+        <button class="btn-secondary btn-sm hidden" id="hubStopBtn" aria-label="Stop ${escapeHtml(target.name)}"><i class="fa-solid fa-stop" aria-hidden="true"></i> Stop</button>
       </div>
       <label class="settings-hint">Model
         <select id="hubRunModel" class="provider-key-input" aria-label="Model for this run" disabled aria-busy="true">
@@ -1588,7 +1609,7 @@ async function openRunPanel(bodyEl, target) {
     if (!m) return '';
     const label = `${m.name || m.id} (${m.provider || 'model'})`;
     return needsTools
-      ? `${label} — ${modelSupportsTools(m) ? 'supports tool calling' : 'does not support tool calling'}`
+      ? `${label} — ${modelSupportsTools(m) ? 'can use tools' : 'cannot use tools'}`
       : label;
   };
   const syncModelNote = () => {
@@ -1600,7 +1621,7 @@ async function openRunPanel(bodyEl, target) {
     } else if (selected) {
       parts.push(`Model: ${describeModel(selected)}.`);
       if (needsTools && !modelSupportsTools(selected)) {
-        parts.push('This run needs tool calling — choose a model that supports it.');
+        parts.push('This run needs tools — choose a model that can use them.');
       }
     } else if (modelSelect.value) {
       parts.push(`Model ${modelSelect.value} is no longer available. Choose another model.`);
@@ -1623,7 +1644,7 @@ async function openRunPanel(bodyEl, target) {
     } else {
       const options = models.map((m) => {
         const opt = new Option(
-          `${m.name || m.id} (${m.provider || 'model'})${usable(m) ? '' : ' — no tool calling'}`,
+          `${m.name || m.id} (${m.provider || 'model'})${usable(m) ? '' : ' — cannot use tools'}`,
           m.id);
         if (!usable(m)) opt.disabled = true;
         return opt;
@@ -1696,7 +1717,7 @@ async function openRunPanel(bodyEl, target) {
       return;
     }
     if (needsTools && !modelSupportsTools(selectedModel)) {
-      blockRun(`Model ${modelId} does not support tool calling. Choose a model that supports tool calling to use Agent mode.`);
+      blockRun(`Model ${modelId} cannot use tools. Choose a model that can use tools for Agent mode.`);
       return;
     }
     const intentScope = JSON.stringify([target.agentId || 'builtin', task, modelId]);
@@ -1808,16 +1829,15 @@ async function openRunPanel(bodyEl, target) {
 // ---------------------------------------------------------------------------
 
 const AGENT_SUBVIEWS = [
-  { id: 'agents',    label: 'Agents',    icon: 'fa-robot' },
+  { id: 'agents',    label: 'Your agents', icon: 'fa-robot' },
   { id: 'tasks',     label: 'Tasks',     icon: 'fa-list-check' },
   { id: 'teams',     label: 'Teams',     icon: 'fa-users' },
   { id: 'compare',   label: 'Compare',   icon: 'fa-scale-balanced' },
   // P3-32: Prompt IDE lives here, next to Compare — it runs through
   // the compare seam, so it is a sub-view of this page, not a new
   // feature tab (feature-tab count stays 25).
-  { id: 'prompt-ide', label: 'Prompt IDE', icon: 'fa-flask' },
+  { id: 'prompt-ide', label: 'Prompt studio', icon: 'fa-flask' },
   { id: 'runs',      label: 'Agent runs', icon: 'fa-clock-rotate-left' },
-  { id: 'automations', label: 'Automations', icon: 'fa-clock' },
   { id: 'approvals', label: 'Approvals', icon: 'fa-shield-halved' },
 ];
 
@@ -1867,10 +1887,6 @@ async function renderAgentSubview(container, id) {
       await renderPromptIdeTab(container);
     } else if (id === 'runs') {
       await renderRunsHistory(container);
-    } else if (id === 'automations') {
-      const { renderAutomations } = await import('../automations/ui.js');
-      if (!container.isConnected) return;
-      await renderAutomations(container);
     } else if (id === 'approvals') {
       renderApprovalsView(container);
     }
@@ -1942,7 +1958,7 @@ async function renderTasksView(container) {
             <option value="cancelled">Cancelled</option>
           </select>
         </label>
-        <button type="button" class="btn-secondary btn-sm" data-task-refresh>Refresh</button>
+        <button type="button" class="btn-secondary btn-sm" data-task-refresh aria-label="Refresh tasks">Refresh</button>
       </form>
       <form class="lib-prompt-controls" data-task-create>
         <label>New task
@@ -1951,9 +1967,9 @@ async function renderTasksView(container) {
         <label>Project
           <select class="provider-key-input" data-task-project aria-label="Project for the new task"></select>
         </label>
-        <button type="submit" class="btn-secondary btn-sm">Add task</button>
+        <button type="submit" class="btn-secondary btn-sm" aria-describedby="hubTaskStatus">Add task</button>
       </form>
-      <p class="settings-hint" data-task-status role="status">Loading tasks…</p>
+      <p class="settings-hint" id="hubTaskStatus" data-task-status role="status">Loading tasks…</p>
       <ul data-task-list></ul>
       <button type="button" class="btn-secondary btn-sm" data-task-more hidden>Show more tasks</button>
     </div>`;
@@ -2434,7 +2450,7 @@ async function loadInsights(container) {
       <h4>Memories that help most</h4>${memories}
       ${(memory.memories || []).length > 5 ? `<p class="settings-hint">Showing the 5 memories that help most of ${(memory.memories || []).length}.</p>` : ''}
       <h4>Your week</h4>
-      <p class="settings-hint">${recap.runs} run(s) · ${recap.tokens} tokens · $${Number(recap.cost_usd || 0).toFixed(2)} · ${recap.approvals_decided} approval(s) decided · ${recap.chats} chat(s), ${recap.messages} message(s)${recap.busiest_day ? ` · busiest day ${escapeHtml(recap.busiest_day.date)} (${recap.busiest_day.runs} runs)` : ''}${recap.top_model ? ` · top model ${escapeHtml(recap.top_model.model)}` : ''}</p>`;
+      <p class="settings-hint">${recap.runs} runs · $${Number(recap.cost_usd || 0).toFixed(2)} estimated cost · ${recap.approvals_decided} approvals decided · ${recap.chats} chats, ${recap.messages} messages${recap.busiest_day ? ` · busiest day ${escapeHtml(recap.busiest_day.date)} (${recap.busiest_day.runs} runs)` : ''}${recap.top_model ? ` · top model ${escapeHtml(recap.top_model.model)}` : ''}</p>`;
   } catch (err) {
     el.innerHTML = `<p class="team-error">Could not load insights: ${escapeHtml(err?.message || String(err))}</p>`;
   }

@@ -2,11 +2,11 @@
  * Code Agent tab — autonomous coding agent UI (Sangam-native).
  * Task input + live execution log (thoughts, tool calls, results).
  */
-import { apiFetch, apiPost, parseSSE } from '../../shared/http.js';
+import { apiFetch, apiPost, parseSSE, plainApiMessage } from '../../shared/http.js';
 import * as jobsMod from '../../core/jobs.js';
 import { showToast } from '../../shared/toast.js';
 import { wireSectionTabs } from '../../shared/section_tabs.js';
-import { setWorkspaceDraftStatus } from '../../shared/utils.js';
+import { setWorkspaceDraftStatus, plural } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { appendStep, clearLog } from '../../shared/runlog.js';
 import { createTerminalViewer } from '../../shared/terminal.js';
@@ -56,7 +56,7 @@ async function renderCodeAgentView(bodyEl) {
         </div>
         <textarea id="caHumanCode" rows="10" spellcheck="false" autocapitalize="none" autocorrect="off" aria-label="Your code" placeholder="print('Hello from Sangam')"></textarea>
         <p class="settings-hint" id="caHumanStatus" role="status"></p>
-        <pre class="ca-file-preview hidden" id="caHumanOut" tabindex="0" aria-label="Program output"></pre>
+        <pre role="region" class="ca-file-preview hidden" id="caHumanOut" tabindex="0" aria-label="Program output"></pre>
       </section>
       <h3>Or ask the code agent</h3>
       <div class="ca-input-row">
@@ -72,7 +72,7 @@ async function renderCodeAgentView(bodyEl) {
           <label class="ca-tdd"><input type="checkbox" id="caTdd"> Write the test first <span class="settings-hint">TDD</span></label>
           <button class="btn-secondary" id="caEstimate" type="button">Estimate cost</button>
           <button class="btn-primary" id="caRun" type="button"><i class="fa-solid fa-play" aria-hidden="true"></i> Run agent</button>
-          <button class="btn-secondary hidden" id="caStop" type="button"><i class="fa-solid fa-stop" aria-hidden="true"></i> Stop</button>
+          <button class="btn-secondary hidden" id="caStop" type="button" aria-label="Stop the code agent"><i class="fa-solid fa-stop" aria-hidden="true"></i> Stop</button>
         </div>
         <details class="ca-run-options">
           <summary>Run options</summary>
@@ -152,8 +152,8 @@ async function renderCodeAgentView(bodyEl) {
           <div id="caWsTree"></div>
           <div>
             <button class="btn-secondary btn-sm hidden" id="caWsEdit" type="button">Edit this file above</button>
-            <pre class="ca-file-preview hidden" id="caWsPreview" tabindex="0" aria-label="Workspace file preview"></pre>
-            <pre class="ca-file-preview hidden" id="caWsDiff" tabindex="0" aria-label="Workspace file diff"></pre>
+            <pre role="region" class="ca-file-preview hidden" id="caWsPreview" tabindex="0" aria-label="Workspace file preview"></pre>
+            <pre role="region" class="ca-file-preview hidden" id="caWsDiff" tabindex="0" aria-label="Workspace file diff"></pre>
           </div>
         </div>
         <div id="caGitOut"></div>
@@ -168,7 +168,7 @@ async function renderCodeAgentView(bodyEl) {
             <button class="btn-secondary btn-sm" id="caNextEdit" type="button">Next edit</button>
           </div>
           <p class="settings-hint" id="caLspStatus" role="status"></p>
-          <pre class="ca-file-preview hidden" id="caLspOut" tabindex="0" aria-label="Code help result"></pre>
+          <pre role="region" class="ca-file-preview hidden" id="caLspOut" tabindex="0" aria-label="Code help result"></pre>
         </details>
       </section>
       <section class="ca-files" aria-label="Workspace files">
@@ -181,7 +181,7 @@ async function renderCodeAgentView(bodyEl) {
         <p class="settings-hint" id="caFilesStatus" role="status"></p>
         <div class="ca-explorer-grid">
           <div id="caFileTree"></div>
-          <pre class="ca-file-preview hidden" id="caFilePreview" tabindex="0" aria-label="File preview"></pre>
+          <pre role="region" class="ca-file-preview hidden" id="caFilePreview" tabindex="0" aria-label="File preview"></pre>
         </div>
       </section>
       <details class="ca-explore">
@@ -196,7 +196,7 @@ async function renderCodeAgentView(bodyEl) {
           <button class="btn-secondary btn-sm" id="caMapGo" type="submit">Ask</button>
         </form>
         <p id="caMapStatus" class="settings-hint" role="status"></p>
-        <pre class="ca-map-out hidden" id="caMapOut" tabindex="0" aria-label="Code lookup result"></pre>
+        <pre role="region" class="ca-map-out hidden" id="caMapOut" tabindex="0" aria-label="Code lookup result"></pre>
       </details>
     </div>`;
 
@@ -219,7 +219,7 @@ async function renderCodeAgentView(bodyEl) {
       ? await apiPost(path, payload)
       : await apiFetch(path);
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+    if (!res.ok) throw new Error(plainApiMessage(res.status, data.detail));
     return data;
   };
   // P12-CAPABILITY: the human editor used to lose work quietly —
@@ -485,7 +485,7 @@ async function renderCodeAgentView(bodyEl) {
     try {
       const res = await apiPost('/runs/estimate', { task: 'coding' });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      if (!res.ok) throw new Error(plainApiMessage(res.status, data.detail));
       if (data.refused || !data.model_id) {
         estimateOut.textContent = `No provider fits: ${data.reason || 'selection refused'}.`;
         return;
@@ -593,7 +593,7 @@ async function renderCodeAgentView(bodyEl) {
           run_id: runId, decision, annotations,
         });
         const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+        if (!res.ok) throw new Error(plainApiMessage(res.status, data.detail));
         if (data.status === 'rejected') {
           status.textContent = 'Plan rejected. Nothing was built.';
           card.querySelectorAll('textarea, input').forEach((el) => { el.disabled = true; });
@@ -671,7 +671,7 @@ async function renderCodeAgentView(bodyEl) {
         body: JSON.stringify({ task, max_iterations: maxIterations, tdd_mode: tddMode, mode: runMode, lifecycle: lifecycleMode, ponytail_mode: ponytailMode, require_approval: requireApproval, approval_gates: lifecycleMode ? selectedGates() : undefined, permission_mode: bodyEl.querySelector('#caPermission')?.value || 'ask', scope: bodyEl.querySelector('#caScope')?.value.trim() || '', isolate: Boolean(bodyEl.querySelector('#caIsolate')?.checked), idempotency_key: runIntent.key }),
         signal: controller.signal,
       });
-      if (!res.ok && res.status !== 200) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok && res.status !== 200) throw new Error(plainApiMessage(res.status));
       let completed = false;
       let ended = false;
       let lastError = '';
@@ -781,7 +781,7 @@ async function renderCodeAgentView(bodyEl) {
       const items = data.items.filter((item) => item && typeof item === 'object');
       debtList.replaceChildren();
       debtStatus.textContent = items.length
-        ? `${Number(data.count) || items.length} shortcut(s), ${Number(data.rot_count) || 0} with no upgrade trigger.`
+        ? `${plural(Number(data.count) || items.length, 'shortcut')}, ${Number(data.rot_count) || 0} with no upgrade trigger.`
         : 'No shortcut: comments found in the workspace.';
       for (const item of items) {
         const row = document.createElement('div');
@@ -829,7 +829,7 @@ async function renderCodeAgentView(bodyEl) {
   async function wsJson(url, options) {
     const res = await apiFetch(url, options);
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+    if (!res.ok) throw new Error(plainApiMessage(res.status, data.detail));
     return data;
   }
   void (async () => {
@@ -948,7 +948,7 @@ async function renderCodeAgentView(bodyEl) {
       const rows = (Array.isArray(data.definitions) ? data.definitions
         : Array.isArray(data.references) ? data.references : [])
         .filter((r) => r && r.range && r.range.start);
-      lspStatus.textContent = data.note || `${rows.length} result(s).`;
+      lspStatus.textContent = data.note || `${plural(rows.length, 'result')}.`;
       showLsp(rows.length ? rows.map((r) => (
         `${r.path}:${(r.range.start.line + 1)} ${r.signature || r.preview || ''}`)).join('\n')
         : 'Nothing found in this workspace.');
@@ -1031,10 +1031,10 @@ async function renderCodeAgentView(bodyEl) {
       const commitBtn = document.createElement('button');
       commitBtn.type = 'button';
       commitBtn.className = 'btn-secondary btn-sm';
-      commitBtn.textContent = `Commit these ${draft.files.length} file(s)`;
+      commitBtn.textContent = `Commit ${plural(draft.files.length, 'file')}`;
       commitBtn.addEventListener('click', async () => {
         if (commitBtn.disabled) return;
-        if (!await showConfirmDialog({ title: 'Commit files?', message: `Commit exactly these ${draft.files.length} file(s) on ${draft.branch}? Nothing else is staged.`, confirmLabel: 'Commit', danger: false })) return;
+        if (!await showConfirmDialog({ title: 'Commit files?', message: `Commit exactly ${plural(draft.files.length, 'file')} on ${draft.branch}? Nothing else is staged.`, confirmLabel: 'Commit', danger: false })) return;
         commitBtn.disabled = true;
         try {
           const done = await wsJson('/code-agent/git/commit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: draft.message, paths: draft.files, confirm: true }) });
@@ -1270,6 +1270,7 @@ function renderSpecWizard(container) {
     heading.textContent = prepareTask ? 'Code Agent task' : 'Spec';
     const preview = document.createElement('pre');
     preview.className = 'lib-skill-md';
+    preview.setAttribute('role', 'region');
     preview.setAttribute('aria-label', heading.textContent);
     preview.tabIndex = 0;
     preview.textContent = content;

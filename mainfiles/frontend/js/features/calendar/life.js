@@ -87,7 +87,7 @@ export async function renderLifeSection(container) {
       <input type="text" name="category" placeholder="Category (optional)" aria-label="Category" maxlength="60">
       <input type="text" name="note" placeholder="Note (optional)" aria-label="Note (optional)" maxlength="2000">
       <input type="datetime-local" name="due_at" aria-label="Due (reminders)">
-      <button type="submit" class="btn-primary btn-sm">Add</button>
+      <button type="submit" class="btn-primary btn-sm" >Add to list</button>
     </form>
     <div class="sg-prompt-row">
       <input type="search" data-life-search class="provider-key-input"
@@ -115,7 +115,7 @@ export async function renderLifeSection(container) {
     </form>
     <p><button type="button" class="btn-secondary btn-sm" data-life-export>Export my life data (JSON)</button>
     <label class="btn-secondary btn-sm">Import my life data
-      <input type="file" data-life-import accept="application/json,.json" hidden></label>
+      <input type="file" data-life-import accept="application/json,.json" class="sr-only"></label>
     <button type="button" class="btn-secondary btn-sm" data-life-notify>Notify me about due reminders</button></p>`;
   container.appendChild(wrap);
 
@@ -310,7 +310,7 @@ export async function renderLifeSection(container) {
         message: 'Entries from this file will be added to your lists. '
           + 'Anything already here stays, and entries already present '
           + 'are skipped — nothing is deleted or replaced.',
-        confirmLabel: 'Import',
+        confirmLabel: 'Import', danger: false,
       })) return;
       try {
         const payload = JSON.parse(await file.text());
@@ -342,7 +342,7 @@ export async function renderLifeSection(container) {
     try {
       const data = await apiPost('/life/reminders/notify-due', {}).then(jsonOrThrow);
       showToast({ type: 'success', title: 'Reminders',
-        message: `${data.due} due, ${data.notified} new notification(s).` });
+        message: `${data.due} due, ${data.notified} new ${data.notified === 1 ? 'notification' : 'notifications'}.` });
     } catch (err) { fail(err); }
     });
   });
@@ -404,7 +404,7 @@ export function renderEverydaySection(container) {
         <option value="90">90°</option><option value="180">180°</option>
         <option value="270">270°</option>
       </select>
-      <button type="submit" class="btn-primary btn-sm">Do it &amp; download</button>
+      <button type="submit" class="btn-primary btn-sm" aria-label="Do it &amp; download: do this PDF job and download the result">Do it &amp; download</button>
       <span data-ev-pdf-out role="status"></span>
     </form>
 
@@ -427,7 +427,7 @@ export function renderEverydaySection(container) {
         <span data-ev-format-out role="status"></span>
       </div>
       <textarea name="text" rows="6" aria-label="Data to tidy or check"
-        placeholder="Paste JSON, CSV or XML here"></textarea>
+        placeholder="Paste your data here (JSON, CSV or XML)"></textarea>
       <textarea data-ev-format-result rows="6" readonly aria-label="Result"
         placeholder="Result appears here"></textarea>
     </form>
@@ -441,7 +441,7 @@ export function renderEverydaySection(container) {
       <button type="submit" class="btn-secondary btn-sm">Make a password</button>
       <input type="text" data-ev-password-out readonly autocomplete="off" spellcheck="false" aria-label="New password"
         placeholder="New password appears here">
-      <button type="button" class="btn-secondary btn-sm" data-ev-password-copy>Copy</button>
+      <button type="button" class="btn-secondary btn-sm" data-ev-password-copy >Copy password</button>
       <span data-ev-password-note role="status"></span>
     </form>
     <p class="settings-hint">Made on this device, never stored or sent anywhere.
@@ -501,7 +501,7 @@ export function renderEverydaySection(container) {
       <input type="number" name="rate_percent" placeholder="Rate % a year" aria-label="Rate percent" step="any">
       <input type="number" name="months" placeholder="Months (loan)" aria-label="Months" step="1">
       <input type="number" name="rate" placeholder="Exchange rate (currency)" aria-label="Exchange rate" step="any">
-      <button type="submit" class="btn-secondary btn-sm">Work it out</button>
+      <button type="submit" class="btn-secondary btn-sm" aria-label="Work it out: the money answer">Work it out</button>
       <span data-ev-money-out role="status"></span>
     </form>
     <p class="settings-hint">Currency uses only the rate you enter — Sangam
@@ -517,7 +517,7 @@ export function renderEverydaySection(container) {
       <input type="date" name="start" aria-label="Start date" required>
       <input type="date" name="end" aria-label="End date">
       <input type="number" name="days" placeholder="Days to add" aria-label="Days to add" step="1">
-      <button type="submit" class="btn-secondary btn-sm">Work it out</button>
+      <button type="submit" class="btn-secondary btn-sm" aria-label="Work it out: the date answer">Work it out</button>
       <span data-ev-dates-out role="status"></span>
     </form>
 
@@ -622,7 +622,7 @@ export function renderEverydaySection(container) {
           <option value="library_fine">Library fine (library book 12 days late, ₹5 a day, grace 3 days, cap ₹200)</option>
           <option value="excess_baggage">Excess baggage (baggage 23 kg allowed, bag 27.5 kg, ₹400 per extra kg)</option>
           <option value="barcode_check">Barcode check (barcode 9780306406157)</option>
-          <option value="cron_explain">Cron explainer (cron 30 9 * * 1-5)</option>
+          <option value="cron_explain">Explain a schedule code (cron 30 9 * * 1-5)</option>
           <option value="room_rent_split">Room rent split (room rent ₹9000, stayed 30, 20, 10 days)</option>
           <option value="maid_wage">Maid/cook wage (maid ₹4000 a month, 26 working days, absent 3 days)</option>
           <option value="water_tanker">Water tanker (tanker 5000 litres at ₹800, need 12000 litres)</option>
@@ -735,7 +735,7 @@ export function renderEverydaySection(container) {
           <option value="moringa_powder">Moringa powder (moringa 500 kg fresh leaves, 18 kg powder per 100 kg, sell ₹400 per kg)</option>
           <option value="chironji">Chironji (chironji 1000 kg fruit, 8 kg kernels per 100 kg fruit, sell ₹900 per kg)</option>
           <option value="camel_milk">Camel milk (camel milk 20 camels, 5 litre a camel a day, 60 days, sell ₹80 per litre)</option>
-          <option value="regex">Test a pattern (regex)</option>
+          <option value="regex">Test a text pattern (regex)</option>
         </select>
         <select name="mode" aria-label="How">
           <option value="title">Title Case</option>
@@ -787,8 +787,8 @@ export function renderEverydaySection(container) {
         <option value="jpg">JPG</option><option value="png">PNG</option>
         <option value="webp">WebP</option>
       </select>
-      <input type="number" name="max_width" placeholder="Max width px" aria-label="Maximum width" step="1">
-      <input type="number" name="target_kb" placeholder="Under KB (forms)" aria-label="Target size in KB" step="1">
+      <input type="number" name="max_width" placeholder="Widest (pixels)" aria-label="Maximum width" step="1">
+      <input type="number" name="target_kb" placeholder="Under size (KB, for forms)" aria-label="Target size in KB" step="1">
       <button type="submit" class="btn-primary btn-sm">Shrink &amp; download</button>
       <button type="button" class="btn-secondary btn-sm" data-ev-palette>Colours from this photo</button>
       <button type="button" class="btn-secondary btn-sm" data-ev-details>Check photo details</button>
@@ -807,8 +807,8 @@ export function renderEverydaySection(container) {
       </select>
       <!-- P18-UI11: no aria-live here — it announced every second. -->
       <strong data-ev-focus-clock role="timer" aria-label="Time left">25:00</strong>
-      <button type="button" class="btn-primary btn-sm" data-ev-focus-start>Start</button>
-      <button type="button" class="btn-secondary btn-sm" data-ev-focus-reset>Reset</button>
+      <button type="button" class="btn-primary btn-sm" data-ev-focus-start>Start timer</button>
+      <button type="button" class="btn-secondary btn-sm" data-ev-focus-reset aria-label="Reset timer: the focus timer">Reset timer</button>
       <span data-ev-focus-out role="status"></span>
     </div>
     <p class="settings-hint">A calm timer for one thing at a time. It beeps
@@ -825,7 +825,9 @@ export function renderEverydaySection(container) {
   const syncPdfFields = () => {
     const op = pdfForm.elements.operation.value;
     pdfForm.elements.angle.disabled = op !== 'rotate';
+    pdfForm.elements.angle.title = op === 'rotate' ? '' : 'Only used when you rotate pages';
     pdfForm.elements.pages.disabled = op === 'merge';
+    pdfForm.elements.pages.title = op === 'merge' ? 'Merging uses every page' : '';
     pdfForm.elements.pages.placeholder = op === 'merge'
       ? 'All pages are merged' : 'Pages, e.g. 1,3-5 (blank = all)';
   };
@@ -847,7 +849,7 @@ export function renderEverydaySection(container) {
       downloadBlob(blob, 'sangam-pdf.pdf');
       out.textContent = form.get('operation') === 'compress' && after >= before
         ? 'It was already as small as it gets — original downloaded.'
-        : `Done: ${pages} page(s), downloaded.`;
+        : `Done: ${pages} ${pages === 1 ? 'page' : 'pages'}, downloaded.`;
     } catch (err) { out.textContent = err.message; } finally { release(); }
   });
   pdfForm.addEventListener('change', () => { $('[data-ev-pdf-out]').textContent = ''; });
@@ -1039,7 +1041,7 @@ export function renderEverydaySection(container) {
         { people, expenses }).then(jsonOrThrow);
       out.textContent = `Total ${data.currency} ${data.total}.`
         + (skipped.length
-          ? ` ${skipped.length} line(s) could not be read and were left out: `
+          ? ` ${skipped.length} ${skipped.length === 1 ? 'line' : 'lines'} could not be read and ${skipped.length === 1 ? 'was' : 'were'} left out: `
             + skipped.map((s) => `"${s}"`).join(', ')
             + '. Write each as: Name amount.' : '');
       $('[data-ev-split-result]').innerHTML = data.transfers.length
@@ -1072,7 +1074,7 @@ export function renderEverydaySection(container) {
               aria-label="Tick ${escapeHtml(habit.title)} for today">
               ${habit.checked_today ? 'Done today ✓' : 'Tick today'}</button>
             ${escapeHtml(habit.title)} · ${habit.streak} day streak
-            · <span aria-label="Last 7 days: ${habit.last7.filter(Boolean).length} of 7 done">last 7 days <span aria-hidden="true">${habit.last7.map((d) => (d ? '●' : '○')).join(' ')}</span></span>
+            · <span role="img" aria-label="Last 7 days: ${habit.last7.filter(Boolean).length} of 7 done">last 7 days <span aria-hidden="true">${habit.last7.map((d) => (d ? '●' : '○')).join(' ')}</span></span>
             <button type="button" class="btn-secondary btn-sm"
               data-ev-habit-del="${escapeHtml(habit.id)}"
               aria-label="Delete habit ${escapeHtml(habit.title)}">Delete</button>
@@ -1410,21 +1412,21 @@ export function renderEverydaySection(container) {
     startBtn.textContent = label;
   };
   minutesSel.addEventListener('change', () => {
-    stopTimer('Start');
+    stopTimer('Start timer');
     remaining = Number(minutesSel.value) * 60;
     showClock();
   });
   startBtn.addEventListener('click', () => {
-    if (timer) { stopTimer('Resume'); return; }
+    if (timer) { stopTimer('Resume timer'); return; }
     if (remaining <= 0) remaining = Number(minutesSel.value) * 60;
-    startBtn.textContent = 'Pause';
+    startBtn.textContent = 'Pause timer';
     $('[data-ev-focus-out]').textContent = '';
     timer = setInterval(() => {
-      if (!wrap.isConnected) { stopTimer('Start'); return; }
+      if (!wrap.isConnected) { stopTimer('Start timer'); return; }
       remaining -= 1;
       showClock();
       if (remaining <= 0) {
-        stopTimer('Start again');
+        stopTimer('Start timer again');
         $('[data-ev-focus-out]').textContent =
           'Time done. Take a short break.';
         try {
@@ -1440,7 +1442,7 @@ export function renderEverydaySection(container) {
     }, 1000);
   });
   $('[data-ev-focus-reset]').addEventListener('click', () => {
-    stopTimer('Start');
+    stopTimer('Start timer');
     remaining = Number(minutesSel.value) * 60;
     showClock();
   });

@@ -14,9 +14,10 @@
  */
 import { apiGet, apiPost, apiPut } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
-import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
+import { escapeHtml, setWorkspaceDraftStatus, syncRovingTabStops } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
-import { renderMermaidSvg, mermaidDiagramText } from '../../shared/markdown.js';
+import { renderMermaidSvg } from '../../shared/markdown.js';
+import { mermaidDiagramText } from '../../shared/mermaid_text.js';
 
 // P25-UI18: validation marks and focuses the blamed field (the
 // toast/status words stay); typing or picking clears it.
@@ -116,10 +117,13 @@ async function renderPreview(root) {
     const svg = await renderMermaidSvg(code, { flowchart: mermaidFlowchartOverrides(diagramTweaks || {}) });
     if (!root.isConnected || previewIds.get(root) !== seq || editor.value !== code) return;
     preview.innerHTML = svg;
+    // FIX40-C: the region label + text view carry the meaning; the
+    // raw SVG would otherwise be traversed as unlabelled shapes.
+    preview.querySelector('svg')?.setAttribute('aria-hidden', 'true');
     previewSources.set(root, code);
   } catch (err) {
     if (!root.isConnected || previewIds.get(root) !== seq || editor.value !== code) return;
-    preview.innerHTML = `<p class="team-error">Mermaid could not render this diagram: ${escapeHtml(err?.message || String(err))}</p>`;
+    preview.innerHTML = `<p class="team-error">This diagram could not be drawn yet (Mermaid): ${escapeHtml(err?.message || String(err))}</p>`;
   }
 }
 
@@ -134,10 +138,11 @@ function renderBrandOptions(root, brands) {
 export async function renderDiagramsSection(bodyEl) {
   bodyEl.innerHTML = `
     <div class="diagrams-section">
+      <h3 class="sr-only">Make a diagram</h3>
       <div class="diag-canvas">
         <div class="diag-controls">
           <p class="diag-start-label">Make a diagram yourself — no AI needed. Pick a type, add boxes and arrows below, or edit the text. The preview updates as you type.</p>
-          <div class="diagrams-picker" data-diag-picker><p class="settings-hint">Loading catalogue…</p></div>
+          <div class="diagrams-picker" data-diag-picker role="group" aria-label="Diagram types"><p class="settings-hint" role="status">Loading diagram types…</p></div>
           <div class="diagrams-type-row">
             <label>Diagram type
               <select class="provider-key-input" data-diag-type-chooser aria-label="Diagram type">
@@ -149,7 +154,7 @@ export async function renderDiagramsSection(bodyEl) {
           <div class="diagrams-editor-row">
             <textarea class="provider-key-input diag-source-textarea" data-diag-editor rows="10" placeholder="Pick a diagram type to load its template…" aria-label="Diagram source"></textarea>
           </div>
-          <div class="diagrams-builder" aria-label="Add boxes and arrows">
+          <div class="diagrams-builder" role="group" aria-label="Add boxes and arrows">
             <div class="diagrams-editor-actions">
               <input type="text" class="provider-key-input" data-diag-box placeholder="New box, e.g. Pay online" aria-label="New box name">
               <button class="btn-secondary btn-sm" type="button" data-diag-add-box>Add box</button>
@@ -163,7 +168,7 @@ export async function renderDiagramsSection(bodyEl) {
           </div>
           <div class="diagrams-editor-actions">
             <button class="btn-secondary btn-sm" type="button" data-diag-lint>Check diagram</button>
-            <span class="settings-hint">Checks labels and layout rules (lint).</span>
+            <span class="settings-hint">Checks labels and layout, and tells you what to fix.</span>
           </div>
           <div data-diag-lint-out role="status"></div>
           <div data-diag-import-out role="status"></div>
@@ -180,7 +185,7 @@ export async function renderDiagramsSection(bodyEl) {
               <button class="btn-secondary btn-sm" type="button" data-diag-open-import>Import file</button>
               <input type="file" data-diag-import hidden accept=".mmd,.mermaid,.drawio,.xml,.excalidraw,.json,.puml,.plantuml,.txt">
             </div>
-            <p class="settings-hint">An import is checked (grid, overlap, clipping, contrast) before it renders, and unparseable lines are reported with line numbers instead of dropped.</p>
+            <p class="settings-hint">Sangam checks an imported diagram before drawing it. Lines it cannot read are listed with their line numbers, never dropped quietly.</p>
           </details>
           <details class="diag-group">
             <summary>Brand style</summary>
@@ -198,7 +203,7 @@ export async function renderDiagramsSection(bodyEl) {
         </div>
         <div class="diag-stage">
           <div class="diagrams-preview-row">
-            <div class="diagrams-preview" data-diag-preview tabindex="0" role="img" aria-label="Diagram preview. The words beside it list every box and arrow."><p class="settings-hint">Live preview appears here.</p></div>
+            <div class="diagrams-preview" data-diag-preview tabindex="0" role="region" aria-label="Diagram preview. The words beside it list every box and arrow."><p class="settings-hint">Live preview appears here.</p></div>
             <div data-diag-tweaks></div>
           </div>
           <div class="diagrams-editor-actions">
@@ -214,8 +219,8 @@ export async function renderDiagramsSection(bodyEl) {
             <select class="provider-key-input" data-diag-saved aria-label="Saved diagrams">
               <option value="">Open a saved diagram…</option>
             </select>
-            <button class="btn-secondary btn-sm" type="button" data-diag-open>Open</button>
-            <button class="btn-secondary btn-sm" type="button" data-diag-copy>Copy</button>
+            <button class="btn-secondary btn-sm" type="button" data-diag-open aria-label="Open diagram: the saved diagram you picked">Open diagram</button>
+            <button class="btn-secondary btn-sm" type="button" data-diag-copy aria-label="Copy diagram: the saved diagram you picked">Copy diagram</button>
             <button class="btn-secondary btn-sm" type="button" data-diag-saved-more hidden>Load more</button>
             <button class="btn-secondary btn-sm" type="button" data-diag-saved-retry hidden>Try loading saved diagrams again</button>
           </div>
@@ -233,7 +238,7 @@ export async function renderDiagramsSection(bodyEl) {
               <button class="btn-secondary btn-sm" type="button" data-diag-export-svg2>Export SVG (standalone)</button>
               <button class="btn-secondary btn-sm" type="button" data-diag-export-png2>Export PNG (2×)</button>
             </div>
-            <p class="settings-hint">Standalone exports are rendered by Sangam itself, with style tokens resolved.</p>
+            <p class="settings-hint">Standalone files carry their own colours and fonts, so they look the same anywhere.</p>
           </details>
           <div data-diag-text></div>
         </div>
@@ -242,6 +247,20 @@ export async function renderDiagramsSection(bodyEl) {
 
   const picker = bodyEl.querySelector('[data-diag-picker]');
   const editor = bodyEl.querySelector('[data-diag-editor]');
+  // FIX27-C: the type chips and the type select are two doors to the
+  // same choice; they disagreed (neither showed the current type,
+  // and the 26 chips were 26 Tab stops). One truth marks both.
+  let currentChipId = '';
+  const markCurrentType = (chipId, selectValue) => {
+    currentChipId = chipId || '';
+    picker.querySelectorAll('[data-diag-type]').forEach((b) =>
+      b.setAttribute('aria-pressed', String(b.dataset.diagType === currentChipId)));
+    const sel = bodyEl.querySelector('[data-diag-type-chooser]');
+    if (sel && selectValue !== undefined
+        && [...sel.options].some((o) => o.value === selectValue)) {
+      sel.value = selectValue;
+    }
+  };
   const preview = bodyEl.querySelector('[data-diag-preview]');
   const lintOut = bodyEl.querySelector('[data-diag-lint-out]');
   const importOut = bodyEl.querySelector('[data-diag-import-out]');
@@ -563,11 +582,15 @@ export async function renderDiagramsSection(bodyEl) {
       const cats = await loadCatalogue();
       if (!bodyEl.isConnected) return;
       picker.innerHTML = cats.map((c) =>
-        `<button class="btn-secondary btn-sm" type="button" data-diag-type="${escapeHtml(c.id)}" title="${escapeHtml(c.use)}">${escapeHtml(c.name)}</button>`).join('');
+        `<button class="btn-secondary btn-sm" type="button" data-diag-type="${escapeHtml(c.id)}" aria-pressed="${c.id === currentChipId}" title="${escapeHtml(c.use)}">${escapeHtml(c.name)}</button>`).join('');
+      syncRovingTabStops(picker, '[data-diag-type]');
       picker.querySelectorAll('[data-diag-type]').forEach((btn) => {
         btn.addEventListener('click', async () => {
           const entry = cats.find((c) => c.id === btn.dataset.diagType);
-          if (entry && await confirmReplace()) replaceSource(entry.template);
+          if (entry && await confirmReplace()) {
+            replaceSource(entry.template);
+            markCurrentType(entry.id, entry.id);
+          }
         });
       });
       // D-P4-A3 (F-P2-18): the editor starts with a starter diagram
@@ -580,13 +603,14 @@ export async function renderDiagramsSection(bodyEl) {
         if (starter) {
           editor.value = starter.template;
           savedSource = editor.value;
+          markCurrentType(starter.id, starter.id);
           sourceChanged();
         }
       }
     } catch {
       if (!bodyEl.isConnected) return;
-      picker.innerHTML = `<p class="team-error">The diagram catalogue could not be loaded. You can still type a diagram below.</p>
-        <button class="btn-secondary btn-sm" type="button" data-diag-catalogue-retry>Try loading the catalogue again</button>`;
+      picker.innerHTML = `<p class="team-error">The diagram list could not be loaded. You can still type a diagram below.</p>
+        <button class="btn-secondary btn-sm" type="button" data-diag-catalogue-retry>Try loading the list again</button>`;
       const retry = picker.querySelector('[data-diag-catalogue-retry]');
       retry.addEventListener('click', async () => {
         if (retry.disabled) return;
@@ -611,13 +635,19 @@ export async function renderDiagramsSection(bodyEl) {
       if (!bodyEl.isConnected) return;
       sel.innerHTML = '<option value="">Choose a type…</option>' + types.map((t) =>
         `<option value="${escapeHtml(t.id)}" title="${escapeHtml(t.use)}">${escapeHtml(t.name)}</option>`).join('');
+      if (currentChipId) markCurrentType(currentChipId, currentChipId);
       sel.addEventListener('change', async () => {
         const entry = types.find((t) => t.id === sel.value);
         useEl.textContent = entry ? entry.use : '';
         if (!entry) return;
         const cats = await loadCatalogue();
         const template = cats.find((c) => c.id === entry.template_id);
-        if (template && await confirmReplace()) replaceSource(template.template);
+        if (template && await confirmReplace()) {
+          replaceSource(template.template);
+          markCurrentType(template.id, entry.id);
+        } else if (template) {
+          sel.value = currentChipId;
+        }
       });
     } catch {
       if (!bodyEl.isConnected) return;
