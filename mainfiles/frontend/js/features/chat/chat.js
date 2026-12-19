@@ -4978,7 +4978,23 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         aborted = true;
       } else if (err instanceof ApiError) {
         historyConflict = err.status === 409 || err.detail?.code === 'project_source_unavailable';
-        streamError = { category: 'network_error', message: err.message, retryable: true, status: err.status };
+        // FIX46-A (K18): an ApiError is Sangam's own HTTP answer
+        // BEFORE any provider call. Labelling every status
+        // network_error told the owner "could not reach a model,
+        // check your internet" for a 401 whose real cause was a
+        // superseded sign-in (deliberate single-session: a second
+        // login ends the first) — Retry could never work and no
+        // Ollama call was ever made. Only status 0 (fetch itself
+        // failed) is a network error; the rest keep their truth.
+        const apiCategory = err.status === 401 ? 'session_expired'
+          : err.status === 403 ? 'forbidden'
+          : err.status === 413 ? 'too_large'
+          : err.status === 422 ? 'invalid_request'
+          : err.status === 429 ? 'rate_limit'
+          : err.status >= 500 ? 'sangam_error'
+          : err.status === 0 ? 'network_error' : 'unknown';
+        streamError = { category: apiCategory, message: err.message,
+          retryable: err.status !== 401, status: err.status };
       } else if (responseController && err instanceof TypeError) {
         streamError = { category: 'stream_error', code: 'incomplete_response', message: err.message, retryable: true };
       } else {
@@ -5067,9 +5083,12 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         const modelName = streamError.model
           ? String(streamError.model).split('::').pop()
           : (model.name || 'Unknown model');
-        elements.errorState.querySelector('strong').textContent = virtualFailure
-          ? `No reply — ${providerLabel} could not get an answer`
-          : `No reply — ${providerLabel} (${modelName}) could not answer`;
+        elements.errorState.querySelector('strong').textContent =
+          streamError.category === 'session_expired'
+            ? 'No reply — your sign-in has ended'
+            : virtualFailure
+              ? `No reply — ${providerLabel} could not get an answer`
+              : `No reply — ${providerLabel} (${modelName}) could not answer`;
 
         const streamErrorMessage = streamError.message || String(streamError);
         let guidance = streamErrorMessage;
@@ -5084,7 +5103,15 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           || errLow.startsWith('ollama on this computer');
         const rateLimited = category === 'rate_limit';
         const quotaExceeded = category === 'quota_exceeded';
-        if (localPlain) {
+        if (category === 'session_expired') {
+          guidance = 'Your sign-in has ended — Sangam keeps one signed-in browser, so signing in elsewhere (or a session expiring) ends this one. Sign in again, then send your message; it is kept below.';
+        } else if (category === 'forbidden') {
+          guidance = 'Sangam could not verify this page session. Reload the page, then send your message again; it is kept below.';
+        } else if (category === 'too_large') {
+          guidance = 'That message or attachment is too large to send. Shorten it or remove the attachment, then retry.';
+        } else if (category === 'sangam_error') {
+          guidance = 'Something went wrong inside Sangam before the model was reached. Your message is kept below — retry in a moment.';
+        } else if (localPlain) {
           guidance = streamErrorMessage;
         } else if (rateLimited) {
           const seconds = streamError.retry_after_seconds;
