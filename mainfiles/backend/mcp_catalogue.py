@@ -104,7 +104,7 @@ CATALOGUE: tuple[dict[str, Any], ...] = (
     },
     {
         "id": "brave-search", "name": "Web search (Brave)",
-        "description": "Web search through Brave. Needs your own Brave Search API key; queries leave this machine.",
+        "description": "Web search through Brave. Needs your own Brave Search key (API key — a secret code from Brave); searches leave this machine.",
         "transport": "stdio",
         "command": ["npx", "-y", "@modelcontextprotocol/server-brave-search"],
         "placeholders": [], "env_keys": ["BRAVE_API_KEY"],

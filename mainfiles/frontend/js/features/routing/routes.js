@@ -167,13 +167,13 @@ export async function renderRoutesTab(bodyEl) {
 
       <section class="routes-section">
         <h4>Model presets</h4>
-        <p class="settings-hint">One recommended model per task, picked by capability, recorded latency, and estimated cost.</p>
+        <p class="settings-hint">One recommended model per task, picked by ability, recorded reply speed (latency), and estimated cost.</p>
         <div id="routePresets"><p class="settings-hint">Loading…</p></div>
       </section>
 
       <section class="routes-section">
         <h4>Model performance</h4>
-        <p class="settings-hint">Recorded latency and cost from your own completed Chat requests — no live probing.</p>
+        <p class="settings-hint">Recorded reply speed (latency) and cost from your own completed Chat requests — no live probing.</p>
         <div id="routePerformance"><p class="settings-hint">Loading…</p></div>
         <label>Per-run cost cap (USD, 0 = no limit)
           <input type="number" id="routeCostCap" min="0" max="100" step="0.01" class="provider-key-input" aria-label="Per-run cost cap in USD">

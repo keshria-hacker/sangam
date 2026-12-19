@@ -166,7 +166,7 @@ export function renderModelFitSection(container) {
       <button class="btn-secondary btn-sm" type="button" data-fit-cookbook-retry hidden>Retry cookbook</button>
       <hr>
       <h3 class="sp-section-title"><i class="fa-solid fa-server" aria-hidden="true"></i> Local engines</h3>
-      <p class="settings-hint">Detect local inference servers you already run (Ollama, LM Studio, llama.cpp, vLLM, Jan, GPT4All, KoboldCpp, text-generation-webui, LocalAI, MLX on Apple Silicon). Sangam bundles and installs no engine; a server that is not running says so honestly. Models carry fit marks for this machine, including a “runs partly on CPU” notice, and the same model served by several engines is linked.</p>
+      <p class="settings-hint">Detect local model servers (inference servers) you already run (Ollama, LM Studio, llama.cpp, vLLM, Jan, GPT4All, KoboldCpp, text-generation-webui, LocalAI, MLX on Apple Silicon). Sangam bundles and installs no engine; a server that is not running says so honestly. Models carry fit marks for this machine, including a “runs partly on CPU” notice, and the same model served by several engines is linked.</p>
       <div class="fit-form">
         <button class="btn-secondary btn-sm" type="button" data-fit-engines>Detect local engines</button>
       </div>

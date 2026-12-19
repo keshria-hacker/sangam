@@ -100,7 +100,7 @@ export async function renderDataSection(container) {
         analysis. Large datasets ask for confirmation before an expensive run starts.</p>
       <div class="data-form">
         <label>Dataset name <input id="daName" type="text" class="provider-key-input" value="Untitled dataset" maxlength="120"></label>
-        <label>CSV data <textarea id="daCsv" class="provider-key-input" rows="6" placeholder="city,population&#10;Springfield,30750&#10;Shelbyville,21400" aria-label="CSV data"></textarea></label>
+        <label>CSV data <textarea id="daCsv" class="provider-key-input" rows="6" spellcheck="false" autocapitalize="off" placeholder="city,population&#10;Springfield,30750&#10;Shelbyville,21400" aria-label="CSV data"></textarea></label>
         <button type="button" class="btn-primary" id="daLoad">Load dataset</button>
       </div>
       <p class="settings-hint" id="daStatus" role="status"></p>

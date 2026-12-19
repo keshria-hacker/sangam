@@ -426,9 +426,9 @@ export function renderEverydaySection(container) {
         <button type="button" class="btn-secondary btn-sm" data-ev-format-copy>Copy result</button>
         <span data-ev-format-out role="status"></span>
       </div>
-      <textarea name="text" rows="6" aria-label="Data to tidy or check"
+      <textarea name="text" rows="6" spellcheck="false" autocapitalize="off" aria-label="Data to tidy or check"
         placeholder="Paste your data here (JSON, CSV or XML)"></textarea>
-      <textarea data-ev-format-result rows="6" readonly aria-label="Result"
+      <textarea data-ev-format-result rows="6" readonly spellcheck="false" aria-label="Result"
         placeholder="Result appears here"></textarea>
     </form>
 

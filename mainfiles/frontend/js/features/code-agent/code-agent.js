@@ -1107,6 +1107,7 @@ function wireCodeLookup(explorer) {
   const matches = (query) => query?.target === target.value.trim() && query.query === kind.value;
   function syncLookup() {
     ask.disabled = pending || !target.value.trim();
+    ask.title = pending ? 'Looking up code…' : ask.disabled ? 'Type a symbol name or path first' : '';
     explorer.toggleAttribute('data-workspace-pending-action', pending);
     setWorkspaceDraftStatus(explorer, Boolean(target.value.trim()) && !matches(shown));
   }

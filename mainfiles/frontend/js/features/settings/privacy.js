@@ -243,7 +243,7 @@ export function renderPrivacySection(container) {
       <section aria-label="Performance telemetry">
         <h4>Performance telemetry</h4>
         <p class="settings-hint" data-telemetry-state role="status"></p>
-        <p class="settings-hint">When opted in, Sangam stores anonymous performance measurements on this server only: provider, model, reply latency, token counts, estimated cost, success or failure with a redacted error category, and bounded Chat stream counts (render updates, slow updates, frame samples, delayed or missing events). Never collected: message or prompt text, your identity, file contents, or provider keys. Nothing is sent anywhere else.</p>
+        <p class="settings-hint">When opted in, Sangam stores anonymous performance measurements on this server only: provider, model, reply speed (latency), token counts, estimated cost, success or failure with the error kind (private details removed), and a limited set of Chat stream counts (render updates, slow updates, frame samples, delayed or missing events). Never collected: message or prompt text, your identity, file contents, or provider keys. Nothing is sent anywhere else.</p>
         <p class="settings-hint">Use the “Usage analytics” setting in Privacy &amp; Data to opt in or out. Your recorded events can be inspected in the Usage section.</p>
         <button type="button" class="btn-secondary" data-privacy-open="usage">Open Usage</button>
       </section>

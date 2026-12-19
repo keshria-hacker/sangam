@@ -71,8 +71,8 @@ export async function renderFilesWorkspace(body) {
         <p class="settings-hint">Sangam splits your files into small pieces so search and chat can find the right part. Refreshing prepares them again with your current settings; a file that fails keeps its old pieces.</p>
         <p aria-live="polite" data-index-summary>Open to check how your files are prepared.</p>
         <div class="artifact-pages">
-          <button class="btn-secondary" type="button" data-index-refresh-needed disabled>Refresh files that need it</button>
-          <button class="btn-secondary" type="button" data-index-refresh-all disabled>Refresh all files</button>
+          <button class="btn-secondary" type="button" data-index-refresh-needed disabled title="Checking your files first…">Refresh files that need it</button>
+          <button class="btn-secondary" type="button" data-index-refresh-all disabled title="Checking your files first…">Refresh all files</button>
           <button class="btn-secondary" type="button" data-index-stop hidden aria-label="Stop adding files to search">Stop</button>
           <button class="btn-secondary" type="button" data-index-resume hidden>Resume refreshing</button>
           <button class="btn-secondary" type="button" data-index-retry-failed hidden>Retry failed files</button>
@@ -174,6 +174,7 @@ export async function renderFilesWorkspace(body) {
   async function loadProjects() {
     if (fileRefresh.getAttribute('aria-disabled') === 'true') return;
     fileRefresh.setAttribute('aria-disabled', 'true');
+    fileRefresh.title = 'Loading projects…';
     projectStatus.textContent = 'Loading projects…';
     try {
       const { projects } = await (await apiFetch('/projects')).json();
@@ -205,6 +206,7 @@ export async function renderFilesWorkspace(body) {
       fileRefresh.textContent = 'Refresh files';
     } finally {
       fileRefresh.removeAttribute('aria-disabled');
+      fileRefresh.title = '';
     }
   }
 
