@@ -208,7 +208,7 @@ class BrowserIn(BaseModel):
     # substring the final extract must contain; `record_fallbacks`
     # maps recorded-step index -> one fallback locator).
     replay_name: str | None = None
-    replay_strict: bool = False
+    replay_strict: StrictBool = False  # FIX50-B
     replay_prefix_actions: list[dict] = Field(default_factory=list,
                                               max_length=50)
     record_as: str | None = None

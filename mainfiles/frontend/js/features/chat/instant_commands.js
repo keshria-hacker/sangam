@@ -648,6 +648,21 @@ const CANDIDATE_RE = new RegExp(
   + '|letters count[:\\s]+.+|(?:count characters|characters in)[:\\s]+.+'
   + '|[0-9,]+(?:\\.[0-9]+)? (?:thousand|lakh|crore) (?:kitna(?: hota hai| hai| hoga)?|means how much)'
   + '|[0-9,]+(?:\\.[0-9]+)? (?:usd|dollars?|eur|euros?|gbp|pounds?|inr|rupees?|aed|dirhams?) (?:to|in|into) (?:usd|dollars?|eur|euros?|gbp|pounds?|inr|rupees?|aed|dirhams?)'
+  // FIX50-B: vishleshan/yog-antar-gunanphal/varg-ghan-shesh/
+  // bahulak-parasar/pratishat/ausat-karo, bade-chhote akshar,
+  // ulta likh do, shabd ginna hai/akshar gin, tarikh/dinank/
+  // samaya, parso, table sunao bare, bill baant do, random
+  // batao bare and umr numeric-date were never sent.
+  + '|vishleshan (?:karo|kar do|kar)[:\\s]+[0-9].+|(?:ankdon|data|numbers|marks) ka vishleshan(?: karo| kar do)?[:\\s]+[0-9].+'
+  + '|(?:yog nikalo|yog karo|antar nikalo|gunanphal nikalo|shesh nikalo|ausat karo|pratishat nikalo|bahulak nikalo|parasar nikalo|varg nikalo|ghan nikalo) .+'
+  + '|[0-9]{1,2} ka factorial (?:nikalo|batao)'
+  + '|(?:bade akshar|chhote akshar|capital|small)(?: me(?:in)?)? (?:likho|karo|kar do) .+'
+  + '|(?:ulta likh do|reverse likho|ulta likho) .+'
+  + '|(?:shabd ginna hai|words gin do|akshar gin do|akshar gino) .+|.+ me(?:in)? kitne akshar hain'
+  + '|aaj ki tarikh batao|tarikh batao|aaj ka dinank(?: batao)?|dinank batao|kya samay hua hai|abhi samay kya hai|samay batao abhi'
+  + '|parso konsa din (?:hoga|hai)|table (?:sunao|batao|likho) [0-9]{1,3}'
+  + '|bill baant do .+|random number batao -?[0-9]+ -?[0-9]+'
+  + '|(?:meri umr nikalo|umr nikalo|kitne saal ka hun) [0-9]{1,2}[-/][0-9]{1,2}[-/][0-9]{4}'
   + ')(?:\\s+(?:please|now))*[.!?]?\\s*$', 'i');
 
 /** True when the text could be an instant command (open-surface

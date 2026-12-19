@@ -714,7 +714,7 @@ async def chat_overview(chat_id: str, db: AsyncSession = Depends(get_db),
 
 
 class LockIn(BaseModel):
-    locked: bool
+    locked: StrictBool  # FIX50-B
 
 
 @router.post("/chats/{chat_id}/lock")
@@ -729,7 +729,7 @@ async def set_chat_lock(chat_id: str, payload: LockIn,
 
 
 class FavouriteIn(BaseModel):
-    favourite: bool
+    favourite: StrictBool  # FIX50-B
 
 
 @router.post("/chats/{chat_id}/messages/{message_id}/favourite")

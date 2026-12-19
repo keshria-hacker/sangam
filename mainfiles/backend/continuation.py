@@ -143,6 +143,25 @@ def _drop_repeated_tail(prefix: str, continuation: str) -> str:
     if _digit and re.match(
             re.escape(_digit.group(1)) + r"\s", continuation):
         return " " + continuation[2:]
+    # FIX50-B: sequence restart at multi-char scale
+    # ("10 20 30" + "30 40", "1, 2, 3" + "3, 4",
+    # "A B C" + "C, D") duplicated the last item — the
+    # single-digit/letter twin. Only inside a visible
+    # sequence (an earlier item before the repeated one);
+    # a bare shared number/word ("42" + "42…",
+    # "very" + "very good") is still never eaten. A
+    # trailing space before a repeated "..." is the same
+    # mark re-emitted.
+    _seq = re.search(
+        r"(?:^|[\s,])(\d{1,9}|[A-Za-z])\s*(?:,\s*|\s+)"
+        r"(\d{1,9}|[A-Za-z])$", prefix)
+    if _seq and re.match(
+            re.escape(_seq.group(2)) + r"(?:\s|,)",
+            continuation):
+        return continuation[len(_seq.group(2)):]
+    if prefix.rstrip().endswith("...") \
+            and continuation.startswith("..."):
+        return continuation[3:]
     if prefix.endswith("..") and not prefix.endswith("...") \
             and continuation.startswith("..") \
             and not continuation.startswith("..."):

@@ -174,6 +174,15 @@ _PAT_ALWAYS_BLOCKED_PATTERNS = (
     re.compile(r"^/voice/engine$"),
     re.compile(r"^/voice/engine/test$"),
     re.compile(r"^/motion/engines$"),
+    # FIX50-B: two more GETs that probe/build, so a read PAT
+    # could trigger them — /agent/runtime/drivers (and the
+    # caller-named /{name}/detect) is a PATH binary
+    # existence/path oracle, and /knowledge/graph/check
+    # builds the baseline code graph by walking the tree
+    # when none exists (the code-map refresh twin).
+    # Stored reads unchanged.
+    re.compile(r"^/agent/runtime/drivers(/[^/]+/detect)?$"),
+    re.compile(r"^/knowledge/graph/check$"),
 )
 # Provider-key mutation/test and device management are session-only.
 _PAT_BLOCKED_MUTATION_PATTERNS = (
@@ -603,6 +612,11 @@ _PAT_BLOCKED_MUTATION_PATTERNS = (
     # (reject/rollback were already session-only).
     re.compile(r"^/eval-suites/[^/]+/proposals/[^/]+/apply$"),
     re.compile(r"^/ledgers/improvement/proposals/[^/]+/apply$"),
+    # FIX50-B: recording a run-verify verdict is an operator
+    # attestation (the re-embed precedent) and its default
+    # check_ci fetches GitHub CI for a caller-supplied
+    # repo/commit. Run reads/cancel unchanged.
+    re.compile(r"^/runs/[^/]+/verify$"),
 )
 
 # Extra writes the "chat" scope allows on top of read.

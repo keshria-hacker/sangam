@@ -4967,6 +4967,182 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
                 "from": currency49.group(2),
                 "to": currency49.group(3)}
 
+    # FIX50-B: Hinglish twins still fell through — vishleshan
+    # (analyze), yog/antar/gunanphal/varg/ghan/shesh nikalo,
+    # bahulak/parasar, pratishat, ausat karo, trailing
+    # factorial nikalo, bade/chhote akshar + capital/small me
+    # likho, ulta likh do / reverse likho, shabd ginna hai /
+    # words gin do / akshar gin, tarikh/dinank/samaya forms,
+    # parso, table sunao (bare), bill baant do, random batao
+    # (bare range) and umr with a numeric date. Strict
+    # whole-message grammar; look-alikes ("vishleshan karo is
+    # kahani ka", "yog ke fayde", "bade akshar me essay
+    # likho") still fall through to the model.
+    if low in ("aaj ki tarikh batao", "tarikh batao",
+               "aaj ka dinank batao", "aaj ka dinank",
+               "dinank batao", "aaj ki tareekh batao"):
+        return {"command": "date"}
+    if low in ("kya samay hua hai", "abhi samay kya hai",
+               "samay batao abhi", "abhi kya samay hai"):
+        return {"command": "time"}
+    if low in ("parso konsa din hoga", "parso konsa din hai",
+               "parso ka din batao"):
+        return {"command": "relative_date", "days": 2}
+    analyze50 = re.fullmatch(
+        r"(?:vishleshan (?:karo|kar do|kar)[:\s]+"
+        r"|(?:ankdon|data|numbers|marks) ka vishleshan"
+        r"(?: karo| kar do)?[:\s]+)" + _nums47, low)
+    if analyze50:
+        _vals50 = [float(x.replace(",", ""))
+                   for x in re.findall(
+                       r"-?[\d,]+(?:\.\d+)?",
+                       analyze50.group(1))]
+        if 2 <= len(_vals50) <= 50:
+            return {"command": "analyze_numbers",
+                    "topic": None,
+                    "pairs": [(None, v) for v in _vals50],
+                    "out_of": None}
+        return None
+    stats50 = re.fullmatch(
+        r"(bahulak|parasar) (?:nikalo|batao)[:\s]+" + _nums47,
+        low)
+    if stats50:
+        _vals50 = [float(x.replace(",", ""))
+                   for x in re.findall(
+                       r"-?[\d,]+(?:\.\d+)?",
+                       stats50.group(2))]
+        if 2 <= len(_vals50) <= 50:
+            return {"command": "stats_list",
+                    "kind": "mode" if stats50.group(1) == "bahulak"
+                    else "range",
+                    "values": _vals50}
+        return None
+    arith50 = re.fullmatch(
+        r"(?:yog (?:nikalo|karo)[:\s]+" + _nums47
+        + r"|antar (?:nikalo|karo) " + _amt45 + r" " + _amt45
+        + r"|gunanphal (?:nikalo|karo) " + _amt45 + r" " + _amt45
+        + r"|shesh (?:nikalo|karo) " + _amt45 + r" " + _amt45
+        + r"|ausat karo[:\s]+" + _nums47
+        + r"|pratishat (?:nikalo|karo) " + _amt45 + r" " + _amt45
+        + r")", low)
+    if arith50:
+        _g50 = arith50.groups()
+        if _g50[0] or _g50[7]:
+            _raw50 = _g50[0] or _g50[7]
+            _vals50 = [x.replace(",", "") for x in re.findall(
+                r"-?[\d,]+(?:\.\d+)?", _raw50)]
+            if not 2 <= len(_vals50) <= 50:
+                return None
+            _expr50 = "+".join(f"({v})" for v in _vals50)
+            if _g50[7]:
+                _expr50 = f"({_expr50})/{len(_vals50)}"
+            return {"command": "calculate",
+                    "expression": _expr50}
+        _pairs50 = [(_g50[1], _g50[2], "-"),
+                    (_g50[3], _g50[4], "*"),
+                    (_g50[5], _g50[6], "%")]
+        for _a50, _b50, _op50 in _pairs50:
+            if _a50 is not None:
+                if float(_b50.replace(",", "")) == 0:
+                    return None
+                return {"command": "calculate",
+                        "expression":
+                            f"({_a50.replace(',', '')}){_op50}"
+                            f"({_b50.replace(',', '')})"}
+        if _g50[8] is not None:
+            if float(_g50[9].replace(",", "")) == 0:
+                return None
+            return {"command": "calculate",
+                    "expression":
+                        f"({_g50[8].replace(',', '')}/"
+                        f"{_g50[9].replace(',', '')})*100"}
+    power50 = re.fullmatch(
+        r"(varg|ghan) (?:nikalo|karo) " + _amt45, low)
+    if power50:
+        _v50 = power50.group(2).replace(",", "")
+        return {"command": "calculate",
+                "expression": f"({_v50})*({_v50})"
+                + (f"*({_v50})"
+                   if power50.group(1) == "ghan" else "")}
+    fact50 = re.fullmatch(
+        r"(\d{1,2}) ka factorial (?:nikalo|batao)", low)
+    if fact50 and int(fact50.group(1)) <= 20:
+        _n50 = int(fact50.group(1))
+        return {"command": "calculate", "expression":
+                "*".join(f"({i})" for i in range(1, _n50 + 1))
+                or "(1)"}
+    case50 = re.fullmatch(
+        r"(bade akshar|chhote akshar|capital|small)"
+        r"(?: me(?:in)?)? (?:likho|karo|kar do)[:\s]+(.{1,300})",
+        raw, flags=re.IGNORECASE) or re.fullmatch(
+        r"(bade akshar|chhote akshar) (?:karo|kar do)"
+        r"[:\s]+(.{1,300})", raw, flags=re.IGNORECASE)
+    if case50 and not re.search(
+            r"\b(?:essay|story|kahani|nibandh|code|program|"
+            r"letter|patra)\b", case50.group(2),
+            flags=re.IGNORECASE):
+        return {"command": "case_text",
+                "kind": "uppercase" if case50.group(1).lower()
+                in ("bade akshar", "capital") else "lowercase",
+                "text": case50.group(2).strip()}
+    reverse50 = re.fullmatch(
+        r"(?:ulta likh do|reverse likho|ulta likho)"
+        r"[:\s]+(.{1,300})", raw, flags=re.IGNORECASE)
+    if reverse50 and not re.search(
+            r"\b(?:story|essay|life|code|program|kahani)\b",
+            reverse50.group(1), flags=re.IGNORECASE):
+        return {"command": "reverse_text",
+                "text": reverse50.group(1).strip()}
+    word50 = re.fullmatch(
+        r"(?:shabd ginna hai|words gin do|shabd gin do|"
+        r"words gino)[:\s]+(.{1,500})",
+        raw, flags=re.IGNORECASE)
+    if word50:
+        return {"command": "word_count",
+                "text": word50.group(1).strip()}
+    char50 = re.fullmatch(
+        r"(?:akshar gin do|akshar gino|letters gin do)"
+        r"[:\s]+(.{1,300})", raw, flags=re.IGNORECASE) \
+        or re.fullmatch(
+            r"(.{1,300}?) me(?:in)? kitne akshar hain",
+            raw, flags=re.IGNORECASE)
+    if char50:
+        return {"command": "char_count",
+                "text": char50.group(1).strip()}
+    table50 = re.fullmatch(
+        r"table (?:sunao|batao|likho) (\d{1,3})", low)
+    if table50:
+        return {"command": "times_table",
+                "value": int(table50.group(1))}
+    split50 = re.fullmatch(
+        r"bill baant do " + _amt45 + r" (\d{1,3})"
+        r"(?: logon| logo| log| people| persons?)?"
+        r"(?: me(?:in)?)?", low)
+    if split50 and int(split50.group(2)) > 0:
+        return {"command": "divided_among",
+                "amount": float(split50.group(1).replace(",", "")),
+                "people": int(split50.group(2))}
+    random50 = re.fullmatch(
+        r"random number batao (-?\d{1,9}) (-?\d{1,9})", low)
+    if random50 and int(random50.group(1)) < int(
+            random50.group(2)):
+        return {"command": "random_number",
+                "lo": int(random50.group(1)),
+                "hi": int(random50.group(2))}
+    age50 = re.fullmatch(
+        r"(?:meri umr nikalo|meri umar nikalo|umr nikalo|"
+        r"umar nikalo|kitne saal ka hun|kitne saal ki hun|"
+        r"meri umr kitni hai) (\d{1,2})[-/](\d{1,2})[-/](\d{4})",
+        low)
+    if age50:
+        _d50, _m50, _y50 = (int(age50.group(1)),
+                            int(age50.group(2)),
+                            int(age50.group(3)))
+        if 1 <= _d50 <= 31 and 1 <= _m50 <= 12:
+            return {"command": "age_born",
+                    "date": f"{_y50:04d}-{_m50:02d}-{_d50:02d}"}
+        return None
+
     # Open surface: reuse the one manifest grammar; pure only —
     # a compound ask belongs to the model path (which opens first).
     from .capability_manifest import parse_open_intent  # noqa: PLC0415 — lazy: keep instant import light

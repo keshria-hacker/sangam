@@ -114,12 +114,26 @@ ALLOWED_IMPORTS = frozenset({
     "colorsys", "fnmatch", "ipaddress", "traceback",
     "warnings", "types", "weakref", "reprlib",
     "contextvars", "__future__",
+    # FIX50-B: pure-computation stdlib a small model reaches
+    # for next — tomllib/configparser/plistlib parse text the
+    # program itself holds, quopri encodes bytes. File entry
+    # points (configparser.read) still hit the audit hook.
+    "tomllib", "configparser", "plistlib", "quopri",
 })
 
 # FIX47-B: a pure submodule of a system library —
 # urllib.parse only quotes/parses text, it opens nothing.
 # urllib.request (network) stays refused.
-ALLOWED_SUBMODULES = frozenset({"urllib.parse"})
+# FIX50-B: pure submodules of system libraries, same rule —
+# html.parser/http.cookies/email.utils only parse text, and
+# xml.etree.ElementTree parses a string the program holds
+# (no external entities). http.client/smtplib/xml.sax and
+# the bare email/http/xml roots stay refused. html.parser
+# also fixes a validate-then-fail drift: "html" was allowed
+# but the parser submodule was never loaded in the child.
+ALLOWED_SUBMODULES = frozenset({
+    "urllib.parse", "html.parser", "http.cookies",
+    "email.utils", "xml.etree.ElementTree"})
 
 # Stdlib that exists but must not run here, with the plain
 # reason (not the misleading "install that library").
@@ -614,7 +628,11 @@ _ALLOWED = {"math", "json", "re", "statistics", "itertools",
             "colorsys", "fnmatch", "ipaddress", "traceback",
             "warnings", "types", "weakref", "reprlib",
             "contextvars", "__future__",
-            "urllib.parse"}
+            # FIX50-B: keep in step with ALLOWED_IMPORTS +
+            # ALLOWED_SUBMODULES.
+            "tomllib", "configparser", "plistlib", "quopri",
+            "urllib.parse", "html.parser", "http.cookies",
+            "email.utils", "xml.etree.ElementTree"}
 _modules = {}
 for _name in _ALLOWED:
     try:
@@ -680,9 +698,25 @@ def _safe_import(name, globals=None, locals=None, fromlist=(), level=0):
     # but died at run — the root module was returned for a
     # submodule ask. Return the actual submodule when it is
     # loaded (or loadable under an allowed root).
-    if not fromlist and "." in name and root in _modules:
+    if not fromlist and "." in name:
         # "import collections.abc" binds the top package.
-        return _modules[root]
+        # FIX50-B: the same for an allowed submodule of a
+        # refused root ("import http.cookies",
+        # "import xml.etree.ElementTree as ET",
+        # "import urllib.parse") — returning the submodule
+        # itself made the import system look for
+        # http.cookies.cookies / xml.etree inside
+        # ElementTree, so validated code died at run.
+        if name not in sys.modules:
+            try:
+                __import__(name)
+            except Exception:
+                raise ImportError(
+                    "import not allowed in sandbox: " + name)
+        if root in sys.modules:
+            return sys.modules[root]
+        if root in _modules:
+            return _modules[root]
     if name in _modules:
         return _modules[name]
     if name in sys.modules:

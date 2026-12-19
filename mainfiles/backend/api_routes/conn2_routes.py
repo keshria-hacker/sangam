@@ -10,7 +10,7 @@ import json
 from typing import Any
 
 from fastapi import Depends, HTTPException, Query
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 from sqlalchemy import case, desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -141,7 +141,7 @@ class SeedIn(BaseModel):
     domain: str = Field(default="", max_length=253)
     source: str = Field(default="sitemap", pattern=r"^(sitemap|common-crawl)$")
     limit: int = Field(default=200, ge=1, le=1000)
-    include_external: bool = False
+    include_external: StrictBool = False  # FIX50-B
 
 
 @router.post("/knowledge/seed")

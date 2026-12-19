@@ -811,6 +811,11 @@ _SECRET_PATTERNS = [
     # leaked while pf_number/gstin/cin/voter_id/
     # vehicle_number/mac_address were scrubbed.
     re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:epf|pf|gst|din|voter|registration[_-]?number|chassis|device[_-]?id|ip[_-]?address)[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{3,}([\"']?)"),
+    # FIX50-B: vin/mac (replay segments), pran/abha/tin
+    # (uan/tan/health-id twins) and voice_id (face_id twin)
+    # leaked in text while chassis/mac_address/uan/tan/
+    # health_id/face_id were scrubbed.
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:vin|mac|pran(?:[_-]?number)?|abha(?:[_-]?number)?|tin(?:[_-]?number)?|voice[_-]?id)[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{3,}([\"']?)"),
 ]
 
 
@@ -840,7 +845,7 @@ _PLAIN_SCRUB_TRIGGER_RE = re.compile(
     r"entry|atm|tpin|epin|kms|uid|health|insurance|ifsc|provisioning|"
     r"assertion|scratch|verifier|saml|iccid|esim|claim|patient|medical|"
     r"face|touch|screen|lock|member|policy|ration|bitcoin|"
-    r"presigned|bluetooth|driver|[a-z]{24,}")
+    r"presigned|bluetooth|driver|pran|abha|tin|[a-z]{24,}")  # FIX50-B
 _PLAIN_TEXT_RE = re.compile(r"[a-z ]*")
 _PLAIN_IDENT_RE = re.compile(r"[a-z][a-z0-9_.-]{0,63}")
 

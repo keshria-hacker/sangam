@@ -21,7 +21,7 @@ from backend.run_file_snapshots import list_snapshots
 from backend.run_file_snapshots import restore_run as _restore_run
 from fastapi import Depends, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, StrictBool
 from sqlalchemy import desc, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -763,7 +763,7 @@ class VerifyIn(BaseModel):
     diff: str | None = None
     repo: str | None = None
     commit: str | None = None
-    check_ci: bool = True
+    check_ci: StrictBool = True  # FIX50-B
 
 
 @router.post("/runs/{run_id}/verify")

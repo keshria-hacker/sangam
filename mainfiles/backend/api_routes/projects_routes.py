@@ -125,11 +125,11 @@ class ProjectUpdateIn(ProjectIn):
 
 
 class ProjectMembershipIn(BaseModel):
-    include: bool
+    include: StrictBool  # FIX50-B
     # P51-AUTO-AGENT: optional CAS — the membership state the
     # caller read; a stale toggle refuses instead of silently
     # reversing someone else's change. Legacy callers omit it.
-    expected_include: bool | None = None
+    expected_include: StrictBool | None = None  # FIX50-B
 
 
 class ProjectSourceSettingsPutIn(ProjectSourceSettingsIn):
@@ -176,7 +176,7 @@ PROJECT_MEMBER_ROLES = {"viewer", "editor"}
 
 
 class ProjectArchiveIn(BaseModel):
-    archived: bool
+    archived: StrictBool  # FIX50-B
 
 
 class ProjectDeletionIn(BaseModel):

@@ -231,6 +231,10 @@ _SECRET_KEY_RE = re.compile(
     r"(?<![a-z])(?:epf|pf|gst|din|voter)(?![a-z])|"
     r"registration[_-]?number|chassis|device[_-]?id|"
     r"ip[_-]?address|"
+    # FIX50-B: vin/mac/pran/abha/tin/voice_id parity.
+    r"(?<![a-z])(?:vin|mac|pran|abha|tin)(?![a-z])|"
+    r"pran[_-]?number|abha[_-]?number|tin[_-]?number|"
+    r"voice[_-]?id|"
     r"sessionid|idempotency[_-]?key|"
     r"(?<![a-z])(?:cin|dna)(?![a-z])|health[_-]?record|"
     r"diagnosis|prescription|"

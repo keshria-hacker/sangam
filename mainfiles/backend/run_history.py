@@ -458,6 +458,9 @@ _SECRET_KEY_HINTS = (
     # leaked in replay.
     "epf", "registration_number", "chassis", "device_id",
     "ip_address",
+    # FIX50-B: pran/abha/tin/voice_id leaked in replay
+    # (vin/mac were already segments).
+    "pran", "abha", "tin", "voice_id",
 )
 # FIX8-SEC: segment hints — "x-api-key" contains neither "api_key"
 # nor "apikey", and auth/bearer/session/cookie/webhook keys rode
@@ -487,6 +490,8 @@ _SECRET_KEY_SEGMENTS = frozenset({
     # FIX49-B: exact segments, so dinner/company stay
     # readable while bare pf/gst/din/voter keys scrub.
     "pf", "gst", "din", "voter", "epf", "chassis",
+    # FIX50-B: exact segments for pran/abha/tin.
+    "pran", "abha", "tin",
 })
 _SECRET_KEY_SAFE = frozenset({
     "tokens", "total_tokens", "token_cap", "token_count",

@@ -1018,6 +1018,11 @@ _SECRET_PATTERNS = [
     # leaked while pf_number/gstin/cin/voter_id/
     # vehicle_number/mac_address were scrubbed.
     re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:epf|pf|gst|din|voter|registration[_-]?number|chassis|device[_-]?id|ip[_-]?address)[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{3,}([\"']?)"),
+    # FIX50-B: vin/mac (replay segments), pran/abha/tin
+    # (uan/tan/health-id twins) and voice_id (face_id twin)
+    # leaked in text while chassis/mac_address/uan/tan/
+    # health_id/face_id were scrubbed.
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:vin|mac|pran(?:[_-]?number)?|abha(?:[_-]?number)?|tin(?:[_-]?number)?|voice[_-]?id)[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{3,}([\"']?)"),
 ]
 
 
@@ -1047,7 +1052,7 @@ _PLAIN_SCRUB_TRIGGER_RE = re.compile(
     r"entry|atm|tpin|epin|kms|uid|health|insurance|ifsc|provisioning|"
     r"assertion|scratch|verifier|saml|iccid|esim|claim|patient|medical|"
     r"face|touch|screen|lock|member|policy|ration|bitcoin|"
-    r"presigned|bluetooth|driver|[a-z]{24,}")
+    r"presigned|bluetooth|driver|pran|abha|tin|[a-z]{24,}")  # FIX50-B
 _PLAIN_TEXT_RE = re.compile(r"[a-z ]*")
 _PLAIN_IDENT_RE = re.compile(r"[a-z][a-z0-9_.-]{0,63}")
 
@@ -1191,6 +1196,8 @@ def normalize_finish_reason(reason: Any) -> FinishReason:  # noqa: PLR0911
     # FIX46-B: enum/dotted spellings ("FinishReason.LENGTH",
     # "finish_reason.length", "STOP.") read UNKNOWN.
     value = value.rstrip(".")
+    # FIX50-B: special-token spelling "<|endoftext|>".
+    value = value.strip("<|>")
     for _prefix in ("finish_reason.", "finishreason_",
                     "finish_reason_"):
         if value.startswith(_prefix):
@@ -1199,7 +1206,9 @@ def normalize_finish_reason(reason: Any) -> FinishReason:  # noqa: PLR0911
     if value in {"stop", "end_turn", "done", "complete", "completed",
                  "eos", "end_of_turn", "stop_sequence", "finished",
                  "end", "normal", "success", "eos_token",
-                 "stop_token", "end_of_sequence", "finished_ok"}:
+                 "stop_token", "end_of_sequence", "finished_ok",
+                 # FIX50-B: eos_token_id/endoftext spellings.
+                 "eos_token_id", "endoftext", "end_of_text"}:
         return FinishReason.STOP
     if value in {"length", "max_tokens", "max_output_tokens", "token_limit",
                  "max_completion_tokens", "output_limit", "output_token_limit",
@@ -1224,7 +1233,15 @@ def normalize_finish_reason(reason: Any) -> FinishReason:  # noqa: PLR0911
                  "input_too_long", "prompt_too_long",
                  "length_limit_reached", "output_limit_reached",
                  "completion_limit", "num_predict",
-                 "max_generation_tokens"}:
+                 "max_generation_tokens",
+                 # FIX50-B: reached/exceeded/budget/overflow
+                 # and request-size spellings.
+                 "max_output_tokens_reached",
+                 "output_tokens_exceeded", "token_budget",
+                 "context_limit_exceeded", "context_overflow",
+                 "generation_limit_reached", "response_too_long",
+                 "max_seq_len", "input_limit",
+                 "request_too_large", "payload_too_large"}:
         return FinishReason.LENGTH
     if value in {"tool_calls", "tool_use", "function_call", "tool",
                  "tool_call", "function_calls", "tool_result",
@@ -1232,7 +1249,10 @@ def normalize_finish_reason(reason: Any) -> FinishReason:  # noqa: PLR0911
                  "unexpected_tool_call", "waiting_for_tool",
                  "requires_action", "action_required",
                  # FIX47-B: bare pause twin of pause_turn.
-                 "pause", "paused"}:
+                 "pause", "paused",
+                 # FIX50-B: tool-choice/invoke spellings.
+                 "tool_choice", "function_calling",
+                 "invoke_tool", "tool_execution"}:
         return FinishReason.TOOL
     if value in {"cancelled", "canceled", "abort", "aborted",
                  "cancelled_by_user", "user_cancelled",
@@ -1247,7 +1267,10 @@ def normalize_finish_reason(reason: Any) -> FinishReason:  # noqa: PLR0911
                  # FIX48-B: user_stop/manual_stop/interrupt/
                  # client_disconnect read UNKNOWN.
                  "user_stop", "manual_stop", "interrupt",
-                 "client_disconnect", "killed"}:
+                 "client_disconnect", "killed",
+                 # FIX50-B: abort spellings.
+                 "user_abort", "abort_by_user",
+                 "request_cancelled", "client_abort"}:
         return FinishReason.CANCELLED
     if value in {"content_filter", "safety", "blocked", "recitation",
                  "safety_filter", "refusal", "content_filtered",
@@ -1272,7 +1295,12 @@ def normalize_finish_reason(reason: Any) -> FinishReason:  # noqa: PLR0911
                  # hate/violence compound spellings.
                  "copyright", "copyrighted_content",
                  "plagiarism", "hate_speech",
-                 "violent_content"}:
+                 "violent_content",
+                 # FIX50-B: blocked/toxicity spellings.
+                 "safety_blocked", "content_blocked",
+                 "policy_blocked", "moderation_block",
+                 "toxicity", "profanity", "sexual_content",
+                 "hateful_content", "spam"}:
         return FinishReason.CONTENT_FILTER
     if value in {"error", "failed", "error_occurred",
                  "failed_to_generate", "failure", "exception",
@@ -1300,7 +1328,15 @@ def normalize_finish_reason(reason: Any) -> FinishReason:  # noqa: PLR0911
                  # UNKNOWN (a failed reply looked unfinished).
                  "model_not_found", "model_unavailable",
                  "not_found", "permission_denied",
-                 "authentication_error", "billing_error"}:
+                 "authentication_error", "billing_error",
+                 # FIX50-B: *_error / balance / oom spellings.
+                 "overloaded_error", "rate_limit_error",
+                 "quota_error", "insufficient_balance",
+                 "payment_required", "model_error",
+                 "upstream_error", "internal_server_error",
+                 "connection_closed", "premature_eof",
+                 "generation_error", "inference_error",
+                 "oom", "out_of_memory"}:
         return FinishReason.ERROR
     return FinishReason.UNKNOWN if value else FinishReason.STOP
 
