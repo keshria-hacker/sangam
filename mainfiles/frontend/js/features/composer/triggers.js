@@ -247,7 +247,12 @@ export function initComposerTriggers(textarea, signal, {
 
   textarea.addEventListener('keydown', (e) => {
     if (e.isComposing || e.keyCode === 229 || menu.classList.contains('hidden')) return;
-    if (e.altKey) return;
+    // FIX39-A: only plain keys drive the menu. Shift+Enter is the
+    // newline/send key, Ctrl+Enter sends, Shift+Tab moves focus
+    // back, Shift/Ctrl+arrows/Home/End edit the selection — the
+    // menu used to swallow all of them and run/insert instead
+    // ("keep /chat" + Shift+Enter ran /chat, deleting the token).
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
     if (e.key === 'ArrowDown') {
       e.preventDefault(); e.stopImmediatePropagation();
       active = (active + 1) % items.length; render();
@@ -271,6 +276,13 @@ export function initComposerTriggers(textarea, signal, {
       close();
     }
   }, { capture: true, signal });
+
+  // FIX39-A: focus leaving the composer (Shift+Tab, Tab, click
+  // into another control) closes the menu — selectionchange does
+  // not fire when the selection itself is unchanged, so the menu
+  // hung open over the page. Menu mousedown preventDefaults, so
+  // mouse selection never blurs first.
+  textarea.addEventListener('blur', close, { signal });
 
   document.addEventListener('click', (e) => {
     if (!menu.classList.contains('hidden') && !menu.contains(e.target) && e.target !== textarea) close();

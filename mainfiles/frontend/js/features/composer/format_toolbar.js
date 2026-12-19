@@ -78,19 +78,29 @@ export function applyFormat(text, start, end, action) {
     return { text: next, start: start + before.length,
              end: start + before.length + body.length };
   };
-  const linePrefix = (prefix, stripRe) => {
+  const linePrefix = (prefix, stripRe, keepBlank = false) => {
     const lineStart = text.lastIndexOf('\n', start - 1) + 1;
-    const block = text.slice(lineStart, end) || 'text';
+    // FIX39-A: a selection ending exactly at the next line's start
+    // does not include that line — it used to get the prefix too
+    // (select "title\n", Heading also headed the body line).
+    const blockEnd = end > lineStart && text[end - 1] === '\n'
+      ? end - 1 : end;
+    const block = text.slice(lineStart, blockEnd) || 'text';
     const lines = block.split('\n');
     const allPrefixed = lines.every((line) => !line.trim() || stripRe.test(line));
+    let numbered = 0;
     const prefixed = lines
-      .map((line, i) => {
+      .map((line) => {
         if (allPrefixed) return line.replace(stripRe, '');
-        return (typeof prefix === 'function' ? prefix(i) : prefix)
+        // FIX39-A: blank lines stay blank (a numbered blank line
+        // consumed a number: "1. apple / 2. / 3. banana"); quote
+        // keeps ">" so the block stays one quote.
+        if (!line.trim()) return keepBlank ? prefix : line;
+        return (typeof prefix === 'function' ? prefix(numbered++) : prefix)
           + line.replace(stripRe, '');
       })
       .join('\n');
-    return { text: text.slice(0, lineStart) + prefixed + text.slice(end),
+    return { text: text.slice(0, lineStart) + prefixed + text.slice(blockEnd),
              start: lineStart, end: lineStart + prefixed.length };
   };
   switch (action) {
@@ -98,7 +108,12 @@ export function applyFormat(text, start, end, action) {
     case 'italic': return wrap('*', '*', 'italic text');
     case 'strike': return wrap('~~', '~~', 'struck text');
     case 'code': return wrap('`', '`', 'code');
-    case 'code-block': return wrap('\n```\n', '\n```\n', 'code');
+    case 'code-block': {
+      // FIX39-A: no leading blank line in an empty/at-line-start
+      // draft ("\n```\ncode…" was the whole message's first line).
+      const lead = start === 0 || text[start - 1] === '\n' ? '' : '\n';
+      return wrap(`${lead}\`\`\`\n`, '\n```\n', 'code');
+    }
     case 'link': {
       // FIX38-A: Link toggles like Bold/Italic. Pressing it again
       // nested a second link — whole selection gave
@@ -134,13 +149,19 @@ export function applyFormat(text, start, end, action) {
       return { text: next, start: urlStart, end: urlStart + 3 };
     }
     case 'heading': return linePrefix('## ', /^#{1,6}\s+/);
-    case 'quote': return linePrefix('> ', /^>\s?/);
+    case 'quote': return linePrefix('> ', /^>\s?/, true);
     case 'list': return linePrefix('- ', /^[-*+]\s+/);
     case 'numbered': return linePrefix((i) => `${i + 1}. `, /^\d+[.)]\s+/);
     case 'table': {
-      const table = '\n| Column | Column |\n| --- | --- |\n| Cell | Cell |\n';
-      return { text: text.slice(0, start) + table + text.slice(end),
-               start: start + 3, end: start + 9 };
+      // FIX39-A: Table deleted the selected words (select "this
+      // text", click Table, words gone) and opened an empty draft
+      // with a blank first line. Keep the selection, insert after
+      // it, and only add the separating newline when needed.
+      const lead = end === 0 || text[end - 1] === '\n' ? '' : '\n';
+      const table = `${lead}| Column | Column |\n| --- | --- |\n| Cell | Cell |\n`;
+      const column = end + lead.length + 2;
+      return { text: text.slice(0, end) + table + text.slice(end),
+               start: column, end: column + 6 };
     }
     default: return { text, start, end };
   }
