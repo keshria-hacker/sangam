@@ -79,6 +79,7 @@ function itemHtml(item) {
       <div class="approval-strip-main">
         <strong>${title}</strong>
         ${context ? `<span class="settings-hint">${context}</span>` : ''}
+      ${isQuestion ? '' : '<span class="settings-hint">Nothing runs until you allow it. Deny stops this step.</span>'}
         ${isQuestion ? questionHtml(item) : ''}
       </div>
       <div class="approval-strip-actions">${actions}</div>

@@ -1501,7 +1501,7 @@ details.sg-panel-collapse > summary,
       fully usable on Email/Calendar at every width. One disabled
       state for fields, mirroring the FIX37-C button opacity so the
       words stay readable; the label row stops inviting a tap.
-      (Form-state mechanism after Origin UI / Kibo UI patterns,
+      (Form-state mechanism after reference-kit patterns,
       credited in docs/planning/fix46/FIX46-C.md; no branding.) */
 .tool-tab-body :is(input,select,textarea):disabled{
   opacity:.75;cursor:not-allowed;background:var(--surface-sunken);}
@@ -1559,3 +1559,19 @@ input:disabled,select:disabled,textarea:disabled{opacity:.55;cursor:not-allowed;
   input,select,textarea,.abar-fill{transition:none;}
   .btn-primary:active,.btn-secondary:active{transform:none;}
 }
+
+/* FIX46-K reference toolkit (docs/planning/fix46/FIX46-K.md):
+   mechanism-only, Sangam tokens, lazy sheet — first-load pin
+   untouched. Agent-edit review: added/removed lines carry a soft
+   token tint plus the +/- sign already in the text (never colour
+   alone); hunk headers quiet. Theme tokens: tab-bar look buttons
+   set aria-pressed but showed no selected state — same ring the
+   accent swatches already use, so one selected look everywhere. */
+.ca-diff-add{display:block;background:var(--success-soft);color:var(--success);}
+.ca-diff-del{display:block;background:var(--danger-soft);color:var(--danger-strong);}
+.ca-diff-hunk{display:block;color:var(--text-tertiary);}
+.ca-diff-ctx{display:block;}
+[data-tabbar-style][aria-pressed="true"]{
+  box-shadow:0 0 0 2px var(--bg-base),0 0 0 4px var(--accent);
+  border-color:var(--accent);}
+.approval-strip-actions [data-strip-decide="deny"]{margin-inline-start:var(--space-2);}
