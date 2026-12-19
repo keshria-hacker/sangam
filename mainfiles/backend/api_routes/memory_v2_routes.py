@@ -51,7 +51,7 @@ from ..memory.graph import (
 )
 from ..memory.transcripts import (
     MemoryTranscript,
-    list_transcripts,
+    list_transcript_previews,
     save_transcript,
     transcript_out,
 )
@@ -333,8 +333,23 @@ async def list_transcript_rows(
     chat_id: str = "", limit: int = 50,
     db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
 ):
-    rows = await list_transcripts(db, user.id, chat_id=chat_id, limit=limit)
-    return {"transcripts": [transcript_out(r) for r in rows]}
+    rows = await list_transcript_previews(
+        db, user.id, chat_id=chat_id, limit=limit)
+    return {"transcripts": rows}
+
+
+@router.get("/memory/transcripts/{transcript_id}")
+async def get_transcript_row(
+    transcript_id: str,
+    db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
+):
+    """FIX42-E: one verbatim transcript whole (the list is a
+    preview). Another account's row is the same 404 as missing."""
+    row = await db.get(MemoryTranscript, transcript_id)
+    if row is None or row.user_id != user.id:
+        raise HTTPException(status_code=404,
+                            detail="Transcript not found")
+    return transcript_out(row)
 
 
 class MemoryUpdateIn(BaseModel):

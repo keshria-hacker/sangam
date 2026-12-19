@@ -10,7 +10,7 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import desc, select
+from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 
@@ -43,6 +43,37 @@ async def save_transcript(
     db.add(row)
     await db.flush()
     return row
+
+
+async def list_transcript_previews(
+    db: AsyncSession, user_id: str, chat_id: str = "", limit: int = 50
+) -> list[dict]:
+    """FIX42-E light list: the screen shows text[:300], but every
+    row shipped its uncapped verbatim text whole (50 rows in the
+    bench: 1.01 MB). text is the 301-char preview in SQL (+1
+    keeps the ellipsis decision exact), text_truncated says when
+    it is not the whole message; the detail route returns it
+    whole. Storage stays uncapped."""
+    stmt = select(
+        MemoryTranscript.id, MemoryTranscript.chat_id,
+        MemoryTranscript.role,
+        func.substr(MemoryTranscript.text, 1, 301).label("text"),
+        (func.length(func.coalesce(MemoryTranscript.text, "")) > 300)
+        .label("text_truncated"),
+        MemoryTranscript.created_at).where(
+        MemoryTranscript.user_id == user_id)
+    if chat_id:
+        stmt = stmt.where(MemoryTranscript.chat_id == chat_id)
+    stmt = stmt.order_by(desc(MemoryTranscript.created_at),
+                         desc(MemoryTranscript.id))
+    stmt = stmt.limit(min(max(1, limit), 200))
+    rows = (await db.execute(stmt)).all()
+    return [{
+        "id": r.id, "chat_id": r.chat_id, "role": r.role,
+        "text": r.text or "",
+        "text_truncated": bool(r.text_truncated),
+        "created_at": r.created_at.isoformat() if r.created_at else None,
+    } for r in rows]
 
 
 async def list_transcripts(

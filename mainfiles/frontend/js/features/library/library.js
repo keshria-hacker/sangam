@@ -1733,8 +1733,13 @@ async function loadMyPrompts(container) {
           if (btn.disabled) return;
           btn.disabled = true;
           try {
+            // FIX42-E: list rows are previews; load the whole
+            // prompt before filling variables (a preview would
+            // miss variables past char 160).
+            const whole = await (await apiGet(
+              `/prompts/${encodeURIComponent(prompt.id)}`)).json();
             // P7-11: fill {{variables}} first; cancel = no use counted.
-            const values = await fillPromptVariables(prompt.title, prompt.body);
+            const values = await fillPromptVariables(whole.title, whole.body);
             if (values === null) return;
             const used = await (await apiPost(
               `/prompts/${encodeURIComponent(prompt.id)}/use`, { values })).json();
@@ -1748,7 +1753,10 @@ async function loadMyPrompts(container) {
         });
         card.querySelector('[data-prompt-copy]')?.addEventListener('click', async () => {
           try {
-            await navigator.clipboard.writeText(prompt.body);
+            // FIX42-E: copy the whole prompt, never the preview.
+            const whole = await (await apiGet(
+              `/prompts/${encodeURIComponent(prompt.id)}`)).json();
+            await navigator.clipboard.writeText(whole.body);
             showToast({ type: 'success', title: `Copied: ${prompt.title}` });
           } catch {
             showToast({ type: 'error', title: 'Copy failed' });
@@ -1756,13 +1764,23 @@ async function loadMyPrompts(container) {
         });
         card.querySelector('[data-prompt-edit]')?.addEventListener('click', async () => {
           if (state.editing?.id !== prompt.id && !await confirmDiscardPromptForm()) return;
-          state.editing = prompt;
+          // FIX42-E: edit the whole prompt, never the preview —
+          // saving a preview would silently cut the prompt.
+          let whole;
+          try {
+            whole = await (await apiGet(
+              `/prompts/${encodeURIComponent(prompt.id)}`)).json();
+          } catch (err) {
+            showToast({ type: 'error', title: 'Could not open prompt', message: err?.message });
+            return;
+          }
+          state.editing = whole;
           form.hidden = false;
           form.querySelector('[data-prompt-form-title]').textContent = 'Edit prompt';
-          form.elements.title.value = prompt.title;
-          form.elements.category.value = prompt.category || '';
-          form.elements.tags.value = (prompt.tags || []).join(', ');
-          form.elements.body.value = prompt.body;
+          form.elements.title.value = whole.title;
+          form.elements.category.value = whole.category || '';
+          form.elements.tags.value = (whole.tags || []).join(', ');
+          form.elements.body.value = whole.body;
           form.elements.title.focus();
         });
         card.querySelector('[data-prompt-del]')?.addEventListener('click', async (event) => {
@@ -1804,9 +1822,13 @@ async function loadMyPrompts(container) {
     }
   }
 
+  // FIX42-E: debounce — every keystroke used to refetch the
+  // whole prompt list.
+  let promptSearchTimer = 0;
   search.addEventListener('input', () => {
     state.q = search.value.trim();
-    void refresh();
+    window.clearTimeout(promptSearchTimer);
+    promptSearchTimer = window.setTimeout(() => { void refresh(); }, 250);
   });
   categorySel.addEventListener('change', () => {
     state.category = categorySel.value;

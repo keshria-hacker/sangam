@@ -87,7 +87,7 @@ from ..memory.markdown_notes import (
     write_memory_note,
 )
 from ..memory.observations import (
-    list_observations,
+    list_observation_previews,
     mint_observation,
     observation_context_block,
     observation_out,
@@ -155,9 +155,10 @@ async def list_observation_rows(kind: str | None = None,
                                 limit: int = 50,
                                 db: AsyncSession = Depends(get_db),
                                 user=Depends(get_current_user)):
-    rows = await list_observations(db, _uid(user), kind=kind,
-                                   include_closed=include_closed, limit=limit)
-    return {"observations": [observation_out(r) for r in rows]}
+    rows = await list_observation_previews(
+        db, _uid(user), kind=kind,
+        include_closed=include_closed, limit=limit)
+    return {"observations": rows}
 
 
 # NOTE: the literal /memory/observations-context route MUST register

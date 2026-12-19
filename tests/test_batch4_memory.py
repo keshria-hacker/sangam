@@ -164,13 +164,18 @@ def test_transcript_stores_full_text_beyond_2000_chars(client):
                         json={"chat_id": "chat1", "role": "user", "text": long_text},
                         headers=h)
         assert r.status_code == 201, r.text
-        r.json()["id"]
+        tid = r.json()["id"]
         r = client.get("/api/memory/transcripts?chat_id=chat1", headers=h)
         assert r.status_code == 200, r.text
         rows = r.json()["transcripts"]
         assert len(rows) == 1
-        assert rows[0]["text"] == long_text
-        assert rows[0]["text"].endswith("UNIQUE-TAIL-MARKER")
+        # FIX42-E: list is a 301-char preview; storage/detail whole.
+        assert rows[0]["text"] == long_text[:301]
+        assert rows[0]["text_truncated"] is True
+        r = client.get(f"/api/memory/transcripts/{tid}", headers=h)
+        assert r.status_code == 200, r.text
+        assert r.json()["text"] == long_text
+        assert r.json()["text"].endswith("UNIQUE-TAIL-MARKER")
         # Bad role is rejected, not stored.
         r = client.post("/api/memory/transcripts",
                         json={"chat_id": "chat1", "role": "system", "text": "hi"},

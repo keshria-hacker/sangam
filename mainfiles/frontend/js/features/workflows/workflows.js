@@ -982,7 +982,8 @@ async function loadRuns(bodyEl, workflow, { restoreReplay = false } = {}) {
   if (moved) box.innerHTML = '<p class="settings-hint" role="status">Loading runs…</p>';
   const ownsHistory = () => box.isConnected && state.selection === selection;
   try {
-    const data = await (await apiFetch(`/workflows/${encodeURIComponent(workflowId)}/runs`)).json();
+    // FIX42-E: the view shows 20 runs; ask for 20, not 100.
+    const data = await (await apiFetch(`/workflows/${encodeURIComponent(workflowId)}/runs?limit=20`)).json();
     if (!ownsHistory()) return;
     const runs = data.runs || [];
     const shownRuns = runs.slice(0, 20);
@@ -998,7 +999,7 @@ async function loadRuns(bodyEl, workflow, { restoreReplay = false } = {}) {
       const nodes = stepRows.map(([nid, nr]) =>
         `<details class="diag-group"><summary>${escapeHtml(nid)}: ${escapeHtml(nr.status)}${nr.pinned ? ' (pinned sample)' : ''}${nr.attempts > 1 ? ` · ${nr.attempts} attempts` : ''}${typeof nr.duration_ms === 'number' ? ` · ${Math.round(nr.duration_ms)} ms` : ''}${nr.error ? ` — ${escapeHtml(cut(nr.error, 120))}` : ''}</summary>`
         + (nr.interrupted && nr.note ? `<span class="settings-hint">${escapeHtml(nr.note)}<br></span>` : '')
-        + `<span class="settings-hint" style="overflow-wrap:anywhere">Saw: ${escapeHtml(cut(JSON.stringify(nr.input ?? {}), 400))}<br>Gave: ${escapeHtml(cut(JSON.stringify(nr.output ?? null), 400))}</span>`
+        + `<span class="settings-hint" style="overflow-wrap:anywhere">Saw: ${escapeHtml(cut(nr.input_preview ?? JSON.stringify(nr.input ?? {}), 400))}<br>Gave: ${escapeHtml(cut(nr.output_preview ?? JSON.stringify(nr.output ?? null), 400))}</span>`
         + ` <button class="btn-secondary btn-sm wf-rerun-from-btn" type="button" data-run="${escapeHtml(r.id)}" data-node="${escapeHtml(nid)}" title="Re-run this step and everything after it; earlier steps are reused">Re-run from this step</button></details>`).join('');
       const summary = r.summary
         ? `${r.summary.completed} completed · ${r.summary.failed} failed · ${r.summary.skipped} skipped${r.summary.awaiting_input ? ` · ${r.summary.awaiting_input} awaiting input` : ''}${r.summary.pending ? ` · ${r.summary.pending} pending` : ''}`
@@ -2046,7 +2047,8 @@ async function openCanvas(bodyEl, workflowId) {
   }
 
   async function latestRunId() {
-    const data = await (await apiFetch(`/workflows/${encodeURIComponent(workflowId)}/runs`)).json();
+    // FIX42-E: only the newest id is needed — one light row.
+    const data = await (await apiFetch(`/workflows/${encodeURIComponent(workflowId)}/runs?limit=1`)).json();
     return (data.runs || [])[0]?.id || null;
   }
 
