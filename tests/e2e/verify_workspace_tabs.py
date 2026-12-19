@@ -3605,13 +3605,13 @@ def verify_workflow_drafts(page, url):
             pending_runs.append(route)
         elif request.method == 'POST' and request.url.endswith('/wf-one/runs/wfr-one/replay'):
             pending_replays.append(route)
-        elif request.url.endswith('/wf-one/runs'):
+        elif request.url.split('?')[0].endswith('/wf-one/runs'):
             if not pending_history:
                 pending_history.append(route)
             else:
                 route.fulfill(json={'runs': [{'id': 'wfr-one', 'status': 'succeeded',
                                              'node_results': {'first-result': {'status': 'succeeded'}}}]})
-        elif request.url.endswith('/wf-two/runs'):
+        elif request.url.split('?')[0].endswith('/wf-two/runs'):
             route.fulfill(json={'runs': [{'id': 'wfr-two', 'status': 'succeeded',
                                          'node_results': {'second-result': {'status': 'succeeded'}}}]})
         elif request.url.endswith('/workflows') and request.method == 'GET':
@@ -3784,7 +3784,7 @@ def verify_workflow_task_controls(page, url):
             pending_resume.append(route)
         elif request.method == 'POST' and request.url.endswith('/redirect'):
             pending_redirect.append(route)
-        elif request.url.endswith('/wf-one/runs'):
+        elif request.url.split('?')[0].endswith('/wf-one/runs'):
             route.fulfill(json={'runs': runs})
         elif request.url.endswith(('/wf-one', '/wf-two')):
             route.fulfill(json={**items[0], 'definition': definition, 'version': 1})
@@ -9279,7 +9279,7 @@ def verify_workflow_run_close(page, url):
         request = route.request
         if request.method == 'POST' and request.url.endswith('/wf-one/run'):
             pending_runs.append(route)
-        elif request.url.endswith('/wf-one/runs'):
+        elif request.url.split('?')[0].endswith('/wf-one/runs'):
             route.fulfill(json={'runs': []})
         elif request.method == 'GET' and request.url.endswith('/workflows'):
             route.fulfill(json={'workflows': items})
@@ -12750,7 +12750,8 @@ def verify_ui_polish_response_actions(page, url):
     expect(last.locator('[data-test-id="regenerate-btn"]')).to_be_visible()
     expect(last.locator('[data-test-id="continue-reply-btn"]')).to_be_visible()
     expect(last.locator('[data-test-id="msg-stopped"]')).to_contain_text('Stopped')
-    # A complete message renders at most 4 primary actions; an interrupted
+    # FIX42-A: a complete message renders 3 primary actions (Copy/
+    # Regenerate/More; Save lives in More); an interrupted
     # message adds exactly one more (Continue reply). The long tail lives
     # behind the More menu, hidden until opened. (The copy-selection button
     # is a separate hidden mechanism and is excluded from the count.)
@@ -12758,11 +12759,11 @@ def verify_ui_polish_response_actions(page, url):
         return msg.locator(':scope > .msg-body > .msg-actions > .msg-action-btn:not(.copy-selection-btn)')
     def visible_actions(msg):
         return msg.locator(':scope > .msg-body > .msg-actions > .msg-action-btn:visible')
-    assert rendered_actions(first).count() == 4, rendered_actions(first).count()
+    assert rendered_actions(first).count() == 3, rendered_actions(first).count()
     assert rendered_actions(user).count() == 3, rendered_actions(user).count()
-    assert rendered_actions(last).count() == 5, rendered_actions(last).count()
-    assert visible_actions(first).count() == 3, visible_actions(first).count()
-    assert visible_actions(last).count() == 5, visible_actions(last).count()
+    assert rendered_actions(last).count() == 4, rendered_actions(last).count()
+    assert visible_actions(first).count() == 2, visible_actions(first).count()
+    assert visible_actions(last).count() == 4, visible_actions(last).count()
     more = last.locator('[data-test-id="msg-more-btn"]')
     menu = last.locator('[data-test-id="msg-more-menu"]')
     expect(menu).to_be_hidden()
@@ -13012,7 +13013,12 @@ def verify_ui_polish_contrast_keyboard(page, url):
           const item = document.getElementById('probeCitation');
           const cs = (el, p) => getComputedStyle(el)[p];
           const a = lum(parse(cs(item.querySelector('.citation-title'), 'color')));
-          const b = lum(parse(cs(item, 'backgroundColor')));
+          // FIX42-A: citation row is transparent; blend its alpha
+          // over the body background before measuring.
+          const bgParts = cs(item, 'backgroundColor').match(/[\d.]+/g).map(Number);
+          const bodyParts = parse(cs(document.body, 'backgroundColor'));
+          const alpha = bgParts.length > 3 ? bgParts[3] : 1;
+          const b = lum(bgParts.slice(0, 3).map((v, i) => v * alpha + bodyParts[i] * (1 - alpha)));
           return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
         }''')
         assert hover_ratio >= 4.5, (theme, 'citation hover', round(hover_ratio, 2))
