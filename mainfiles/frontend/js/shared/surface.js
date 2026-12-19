@@ -384,6 +384,23 @@ function fixFieldSemantics(root) {
     if (type === 'search' && !field.hasAttribute('enterkeyhint')) {
       field.setAttribute('enterkeyhint', 'search');
     }
+    // FIX34-C: phone keyboards match the field (measured 30+ number
+    // fields with no inputmode across tools + every Settings page;
+    // type=number alone gives some phones no decimal point).
+    if (!field.hasAttribute('inputmode')) {
+      if (type === 'number') {
+        const step = field.getAttribute('step');
+        field.setAttribute('inputmode',
+          step && step !== '1' ? 'decimal' : 'numeric');
+      } else if (type === 'email' || type === 'url' || type === 'tel'
+          || type === 'search') {
+        field.setAttribute('inputmode', type);
+      } else if (type === 'text' && /\burl\b|server address|website/i.test(hint)) {
+        field.setAttribute('inputmode', 'url');
+      } else if (type === 'text' && /e-?mail/i.test(hint)) {
+        field.setAttribute('inputmode', 'email');
+      }
+    }
     field.dataset.sgSemantics = '1';
   }
 }

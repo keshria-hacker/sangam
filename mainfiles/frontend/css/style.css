@@ -144,6 +144,7 @@ html{transition:background var(--dur-med) var(--ease);}
 
 /* ---------- PAPER — light theme ---------- */
 [data-theme="light"]{
+  color-scheme:light;
   /* Warm amber is reserved for actions and selected states. */
   --accent:#8A4B12; /* marigold-deep, from the artwork */
   --logo-filter:brightness(0);
@@ -215,6 +216,9 @@ html{transition:background var(--dur-med) var(--ease);}
 
 /* ---------- INK — dark theme ---------- */
 [data-theme="dark"],[data-theme="oled"]{
+  /* FIX34-C: native pickers/scrollbars/checkboxes follow the theme
+     (measured color-scheme:normal in dark — light date pickers). */
+  color-scheme:dark;
   /* The same amber signal is softened for the charcoal theme. */
   --accent:#DFA66B; /* chalk marigold on ink paper */
   --logo-filter:brightness(0) invert(1);

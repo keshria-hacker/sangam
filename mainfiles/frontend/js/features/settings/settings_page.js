@@ -267,7 +267,7 @@ const CUSTOM_CONTROLS = {
     `input[data-provider="${id}"]`, 'credential token',
   ]),
   gateway: [
-    ['Smart gateway endpoint', 'Set the server address Sangam uses to reach the gateway.', '[data-or-endpoint]', 'base URL server address'],
+    ['Smart gateway server address', 'Set the server address Sangam uses to reach the gateway.', '[data-or-endpoint]', 'base URL server address endpoint'],
     ['Gateway access key', 'Set the key Sangam sends to the configured gateway.', '[data-or-key]', 'smart gateway API key credential'],
     ['Sync gateway models', 'Refresh the models listed by the gateway.', '[data-or-sync]'],
   ],

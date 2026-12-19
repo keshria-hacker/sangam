@@ -447,19 +447,19 @@ function copyText(text, label) {
     .catch(() => showToast({ type: 'warning', message: 'Copy failed — select the text manually.' }));
 }
 
-export async function renderDoctor(bodyEl, { focusRecheck = false } = {}) {
+export async function renderDoctor(bodyEl, { focusRecheck = false, embedded = false } = {}) {
   bodyEl.innerHTML = `
     <div class="doctor-view">
       <div class="doctor-head" style="flex-wrap:wrap">
-        <div>
+        ${embedded ? '' : `<div>
           <h2>Doctor</h2>
           <p class="home-sub">Health checks for your Sangam setup. Each failure has a fix.</p>
-        </div>
+        </div>`}
         <div style="display:flex;gap:var(--space-4);flex-wrap:wrap">
         <button type="button" class="btn-secondary" data-doctor-recheck>
           <i class="fa-solid fa-rotate-right" aria-hidden="true"></i> Check again
         </button>
-        <button type="button" class="btn-secondary" id="docReviewDiag" aria-haspopup="dialog" aria-expanded="false" aria-controls="docDiagDialog" disabled title="Available once the checks finish">
+        <button type="button" class="btn-secondary" id="docReviewDiag" aria-haspopup="dialog" aria-expanded="false" disabled title="Available once the checks finish">
           <i class="fa-solid fa-clipboard" aria-hidden="true"></i> Review diagnostics
         </button>
         </div>
@@ -470,7 +470,7 @@ export async function renderDoctor(bodyEl, { focusRecheck = false } = {}) {
   const checksEl = bodyEl.querySelector('#docChecks');
   const review = bodyEl.querySelector('#docReviewDiag');
   const recheck = bodyEl.querySelector('[data-doctor-recheck]');
-  recheck.addEventListener('click', () => void renderDoctor(bodyEl, { focusRecheck: true }));
+  recheck.addEventListener('click', () => void renderDoctor(bodyEl, { focusRecheck: true, embedded }));
   if (focusRecheck) recheck.focus();
   const checks = [];
   let providerCounts = null;
@@ -543,9 +543,18 @@ export async function renderDoctor(bodyEl, { focusRecheck = false } = {}) {
   try {
     const doc = await (await apiFetch('/system/doctor')).json();
     for (const c of doc.checks || []) {
-      checks.push({ name: `Sangam check: ${c.name}`,
+      // FIX34-C: stored check names are snake_case (mcp_servers,
+      // faster_whisper) — say them in plain words.
+      const plainName = String(c.name || '') === 'mcp_servers'
+        ? 'Tool servers (MCP)'
+        : String(c.name || '').replace(/_/g, ' ');
+      checks.push({ name: `Sangam check: ${plainName}`,
         status: c.status === 'ok' ? 'ok' : c.status === 'error' ? 'fail' : 'warn',
-        detail: (c.detail || 'No detail reported.') + (c.fix_hint ? ` Fix: ${c.fix_hint}` : '') });
+        // A leaked Python import error names faster_whisper; the
+        // engine's plain name uses a hyphen.
+        detail: ((c.detail || 'No detail reported.')
+          + (c.fix_hint ? ` Fix: ${c.fix_hint}` : ''))
+          .replace(/faster_whisper/g, 'faster-whisper') });
     }
   } catch {
     checks.push({ name: 'Extra Sangam checks', status: 'warn',
@@ -627,10 +636,14 @@ function showDiagnostics(trigger, report) {
   });
   dialog.addEventListener('close', () => {
     dialog.remove();
+    trigger.removeAttribute('aria-controls');
     trigger.setAttribute('aria-expanded', 'false');
     if (trigger.isConnected) trigger.focus();
   }, { once: true });
   trigger.closest('.doctor-view').append(dialog);
+  // FIX34-C: aria-controls only while the dialog exists (it pointed
+  // at a not-yet-created id before the first click).
+  trigger.setAttribute('aria-controls', 'docDiagDialog');
   trigger.setAttribute('aria-expanded', 'true');
   dialog.showModal();
 }

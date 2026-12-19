@@ -152,7 +152,7 @@ export async function renderRoutesTab(bodyEl) {
 
       <section class="routes-section">
         <h4>Provider quota</h4>
-        <p class="settings-hint">Quota exactly as each provider reports it — from rate-limit response headers, or its key endpoint where one exists. Unknown means the provider has not reported quota yet; Sangam never estimates it.</p>
+        <p class="settings-hint">Quota exactly as each provider reports it — from rate-limit response headers, or its key address where one exists. Unknown means the provider has not reported quota yet; Sangam never estimates it.</p>
         <div id="quotaTelemetry"><p class="settings-hint">Loading…</p></div>
         <button class="btn-secondary btn-sm" id="quotaRefresh" type="button">Refresh quota</button>
       </section>
@@ -181,11 +181,9 @@ export async function renderRoutesTab(bodyEl) {
         <p class="settings-hint">The cap excludes models whose estimated run cost exceeds it from preset selection.</p>
       </section>
 
-      <section class="routes-section">
-        <h4>Evaluation tasks</h4>
-        <p class="settings-hint">Evaluation tasks now live in Settings → Providers &amp; routing → Evaluation tasks, where you approve them and see the scores.</p>
-        <button class="btn-secondary btn-sm" id="evalTasksOpen" type="button">Open Evaluation tasks</button>
-      </section>
+      <!-- FIX34-C: no Evaluation-tasks link card here — the Model
+           score checks section is on this same Settings page, so the
+           card duplicated its heading and pointed at itself. -->
 
       <section class="routes-section">
         <h4>Usage</h4>
@@ -213,11 +211,6 @@ export async function renderRoutesTab(bodyEl) {
       await loadQuotaTelemetry(bodyEl);
     } catch { showToast({ type: 'info', message: 'Could not refresh quota.' }); }
     event.target.disabled = false;
-  });
-  // REF-5 (D-REF-5-A4): eval tasks moved out — this is a labelled link to
-  // their new home, not a second copy.
-  bodyEl.querySelector('#evalTasksOpen')?.addEventListener('click', () => {
-    import('../tabs/tabs.js').then((m) => m.showToolSection('settings', 'eval-tasks')).catch(() => {});
   });
   // UI-simplify: Quota was a second, smaller copy of Settings → Usage.
   // The numbers stay here on the card; the full view lives in Settings.

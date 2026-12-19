@@ -61,7 +61,7 @@ export async function renderFilesWorkspace(body) {
               <option value="">No project</option>
             </select>
           </label>
-          <button class="btn-secondary" type="submit" disabled aria-label="Upload the chosen files">Upload</button>
+          <button class="btn-secondary" type="submit" disabled title="Choose files first" aria-label="Upload the chosen files">Upload</button>
         </form>
         <p id="${destinationHintId}" class="settings-hint" data-upload-destination aria-live="polite"></p>
         <p aria-live="polite" data-upload-status></p>
@@ -146,6 +146,9 @@ export async function renderFilesWorkspace(body) {
     const targetId = uploadTarget?.id ?? scope.value;
     const missing = targetId !== '' && !projectNames.has(targetId);
     uploadButton.disabled = uploading || missing || !fileInput.files.length;
+    uploadButton.title = uploading ? 'Uploading is already running'
+      : missing ? 'Choose an upload destination first'
+      : !fileInput.files.length ? 'Choose files first' : '';
     uploadProject.value = targetId;
     if (missing) uploadProject.setAttribute('aria-invalid', 'true');
     else uploadProject.removeAttribute('aria-invalid');
@@ -814,7 +817,12 @@ export async function renderFilesWorkspace(body) {
 
   function syncIndexButtons(needsWork = null) {
     refreshNeeded.disabled = reindexRunning || needsWork === 0;
+    // FIX34-C: a disabled button says why (hover + tooltip).
+    refreshNeeded.title = reindexRunning
+      ? 'Refreshing is already running'
+      : needsWork === 0 ? 'Every file is already up to date' : '';
     refreshAll.disabled = reindexRunning;
+    refreshAll.title = reindexRunning ? 'Refreshing is already running' : '';
     indexStop.hidden = !reindexRunning;
     indexResume.hidden = reindexRunning || !reindexResumeState;
     indexRetryFailed.hidden = reindexRunning || !reindexFailed.length;

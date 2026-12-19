@@ -358,6 +358,7 @@ export function renderPrivacySection(container) {
     current = new AbortController();
     const { signal } = current;
     refreshButton.disabled = true;
+    refreshButton.title = 'Loading the overview';
     syncDrafts();
     syncWorkspaceMemory();
     const read = async (selector, label, get, render) => {
@@ -465,7 +466,10 @@ export function renderPrivacySection(container) {
         listNames(target, linked);
       }),
     ]);
-    if (current?.signal === signal) refreshButton.disabled = false;
+    if (current?.signal === signal) {
+      refreshButton.disabled = false;
+      refreshButton.title = '';
+    }
   }
   refreshButton.addEventListener('click', refresh);
   return refresh();
