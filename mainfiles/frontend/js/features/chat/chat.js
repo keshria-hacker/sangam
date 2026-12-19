@@ -1893,6 +1893,14 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     const seq = ++notebookPickerSeq;
     panel.hidden = false;
     updateSourcesButton();
+    // FIX37-A: the panel sits before the textarea in the DOM, so
+    // Tab from the Sources button skipped its controls entirely
+    // (More -> Send -> sidebar). Land on its first control like
+    // the model menu lands on search; fine pointer only, so a
+    // phone tap never summons a picker. Escape returns to Sources.
+    if (window.matchMedia('(pointer: fine)').matches) {
+      panel.querySelector('#nbPickerSelect')?.focus({ preventScroll: true });
+    }
     for (const lane of ['[data-nb-picker-sources]',
       '[data-watched-picker-sources]', '[data-note-picker-notes]']) {
       const box = panel.querySelector(lane);

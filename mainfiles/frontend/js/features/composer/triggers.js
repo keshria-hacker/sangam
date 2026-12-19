@@ -147,8 +147,12 @@ export function initComposerTriggers(textarea, signal, {
     // FIX7-CHAT: stale caret guard, same as the slash menu — the
     // token must still end at the caret or nothing is replaced.
     const found = matchTrigger(value.slice(0, pos));
+    // FIX37-A: exact token end at a collapsed caret only —
+    // ArrowLeft then Enter replaced ":smil" and left "hello 😊e".
     if (!found || !current || found.start !== current.start
-        || found.trigger !== current.trigger) {
+        || found.trigger !== current.trigger
+        || pos !== current.start + 1 + current.query.length
+        || textarea.selectionEnd !== pos) {
       close();
       return false;
     }
@@ -230,6 +234,17 @@ export function initComposerTriggers(textarea, signal, {
     render();
   }, { signal });
 
+  // FIX37-A: caret/selection leaving the token end closes the
+  // menu at once (see slash.js) instead of corrupting the draft
+  // or swallowing Enter on a stale token.
+  document.addEventListener('selectionchange', () => {
+    if (menu.classList.contains('hidden') || !current) return;
+    const end = current.start + 1 + current.query.length;
+    if (document.activeElement !== textarea
+        || textarea.selectionStart !== end
+        || textarea.selectionEnd !== end) close();
+  }, { signal });
+
   textarea.addEventListener('keydown', (e) => {
     if (e.isComposing || e.keyCode === 229 || menu.classList.contains('hidden')) return;
     if (e.altKey) return;
@@ -239,6 +254,15 @@ export function initComposerTriggers(textarea, signal, {
     } else if (e.key === 'ArrowUp') {
       e.preventDefault(); e.stopImmediatePropagation();
       active = (active - 1 + items.length) % items.length; render();
+    } else if (['Home', 'End', 'PageDown', 'PageUp'].includes(e.key)) {
+      // FIX37-A: parity with the slash/model/More menus — these
+      // were no-ops or moved the caret out from under the menu.
+      e.preventDefault(); e.stopImmediatePropagation();
+      const page = Math.max(1, Math.floor(menu.clientHeight / 48));
+      active = { Home: 0, End: items.length - 1 }[e.key]
+        ?? Math.max(0, Math.min(items.length - 1,
+          active + (e.key === 'PageDown' ? page : -page)));
+      render();
     } else if (e.key === 'Enter' || e.key === 'Tab') {
       e.preventDefault(); e.stopImmediatePropagation();
       run(items[active]);
