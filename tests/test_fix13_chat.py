@@ -72,7 +72,8 @@ def test_instant_reminder_stated_times_never_buried_or_dropped():
             "remind me to call home in half hour",
             "remind me to call home later today",
             "remind me to call home tonight at 9 pm",
-            "remind me to call home next week at 9 am",
+            # FIX24-E2E: "next week at 9 am" is now honoured
+            # exactly (in_days_at), no longer a refusal.
             "remind me to call home tomorrow 5 pm",
             "remind me to call home 5 pm tomorrow"):
         assert parse(text) is None, text

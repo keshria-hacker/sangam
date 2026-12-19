@@ -926,9 +926,27 @@ async def update_workflow(workflow_id: str, payload: WorkflowIn, request: Reques
 async def delete_workflow(workflow_id: str, db: AsyncSession = Depends(get_db),
                           user=Depends(get_current_user)):
     wf = await _get_owned_workflow(db, user, workflow_id)
+    # FIX24-E2E: clicked delete unjournaled (tool delete already
+    # was); undo restores it turned OFF, webhook secrets excluded.
+    from ..undo_journal import journal_add
+    entry = await journal_add(
+        db, user.id, action="delete_workflow",
+        surface="work.workflows",
+        label=f"Deleted workflow '{wf.name}'",
+        inverse_kind="workflow_restore",
+        payload={"mode": "recreate",
+                 "workflow": {"id": wf.id, "name": wf.name,
+                              "definition_json": wf.definition_json,
+                              "version": wf.version or 1,
+                              "trigger": wf.trigger,
+                              "enabled": bool(wf.enabled)}},
+        actor="user")
     await db.delete(wf)
     await db.commit()
-    return {"ok": True}
+    out = {"ok": True}
+    if entry is not None:
+        out["undo_journal_id"] = entry.id
+    return out
 
 
 @router.post("/workflows/{workflow_id}/run", status_code=202)
