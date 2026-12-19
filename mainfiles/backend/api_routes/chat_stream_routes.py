@@ -3,6 +3,7 @@ api_routes/chat_stream_routes.py — the chat streaming pipeline (SSE).
 """
 import asyncio
 import json
+import re
 import time
 import uuid
 from dataclasses import replace
@@ -368,6 +369,19 @@ DEGRADED_PART_LABELS = {
     "prompt_injection_detector": "prompt-injection detector",
 }
 
+
+def plain_chat_title(content: str | None) -> str:
+    """FIX47-A: auto titles are plain words, never raw markdown."""
+    text = content or ""
+    text = re.sub(r"```[\w-]*\n?", " ", text)
+    text = re.sub(r"!\[([^\]]*)\]\([^)]*\)", r"\1", text)
+    text = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", text)
+    text = re.sub(r"(?m)^[ \t]{0,3}#{1,6}[ \t]+", "", text)
+    text = re.sub(r"(?m)^[ \t]*>[ \t]?", "", text)
+    text = re.sub(r"(?m)^[ \t]*(?:[-*+]|\d+[.)])[ \t]+", "", text)
+    text = re.sub(r"[`*_~|]", " ", text)
+    text = re.sub(r"\s+", " ", text).strip()
+    return text[:60].strip() or "New chat"
 
 def degraded_message(parts: list[str]) -> str:
     """One line naming the failed context sources for a degraded turn."""
@@ -894,7 +908,7 @@ async def chat_stream(  # noqa: PLR0912
     if chat is None:
         first_user_msg = next((m.content for m in payload.messages if m.role == "user"), "New chat")
         use_saved_memory = not payload.disable_saved_memory and await new_chat_uses_saved_memory(db, current_user.id, request)
-        chat = Chat(title=first_user_msg[:60], model=requested_model_id,
+        chat = Chat(title=plain_chat_title(first_user_msg), model=requested_model_id,
                     owner_id=current_user.id, use_saved_memory=use_saved_memory)
         db.add(chat)
         await db.flush()

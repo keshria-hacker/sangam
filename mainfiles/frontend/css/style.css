@@ -418,7 +418,13 @@ a{color:var(--accent);}
 .studio-preview-reply{background:transparent;color:var(--text-primary);padding:var(--space-2) 0;max-width:34em}
 .studio-preview-user{align-self:flex-end;background:var(--user-bubble,var(--bg-elevated-2));color:var(--text-primary);border-radius:var(--radius-lg);padding:var(--space-3) var(--space-5)}
 .studio-preview-composer{display:flex;align-items:center;justify-content:space-between;gap:var(--space-4);background:var(--composer-bg,var(--bg-elevated));border:1px solid var(--border);border-radius:var(--radius-lg);padding:var(--space-4) var(--space-5);color:var(--text-tertiary)}
-@media(max-width:640px){.design-group-label{flex-basis:100%}}
+@media(max-width:640px){.design-group-label{flex-basis:100%}
+  /* FIX47-A: phone design controls fill the row as an even grid —
+     no orphan option alone in empty pill space. */
+  .design-control{flex:1 1 100%}
+  .design-control-name{flex:1 1 100%}
+  .design-control .sg-segmented{flex:1}
+  .design-control .sg-segment{flex:1 1 28%}}
 :root [data-accent-swatch][aria-pressed="true"]{box-shadow:0 0 0 2px var(--bg-base), 0 0 0 4px var(--accent); border-color:var(--accent);}
 /* P38-TABBAR: Theme Studio tab-bar section — the preview reuses the
    real .tab-strip/.tab classes on the page ground, so what it shows
@@ -2973,6 +2979,18 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
 
 .composer-controls{display:flex; align-items:center; gap:var(--space-4); padding:var(--space-2) var(--space-1) 0; flex-wrap:wrap; position:relative;}
 .composer-controls .model-selector{order:-1;}
+/* FIX47-A: phone model button spent ~38px on padding/gaps/status dot,
+   truncating the name to "Mock (sm…" at 390px while More/Format words
+   are deliberate (FIX3-WB). Tighten the button itself and drop the
+   status dot (state stays in the dropdown/title); name gets the width.
+   Composer height unchanged. */
+@media(max-width:560px){
+  .composer-controls .model-selector-btn{gap:var(--space-2);
+    padding-inline:var(--space-3)}
+  .composer-controls .model-selector-btn .status-dot{display:none}
+  .composer-controls .model-selector-btn i.fa-chevron-down{margin-left:0}
+  .composer-controls .model-name{max-width:44vw}
+}
 .composer-controls .model-selector-btn{height:30px; padding-top:var(--space-2); padding-bottom:var(--space-2);}
 .pill-control{
   display:flex; align-items:center; gap:var(--space-4); background:var(--bg-elevated); border:1px solid var(--border-soft);
@@ -4570,7 +4588,10 @@ details.sg-panel-collapse[open] > summary{margin-bottom:var(--space-6);}
 /* Segmented mode switch (Media lane, quick mix, catalogue kinds). */
 .sg-segmented{display:inline-flex; gap:var(--space-1); padding:var(--space-1);
   background:var(--surface-sunken); border:1px solid var(--border-soft);
-  border-radius:var(--radius-pill); flex-wrap:wrap;}
+  /* FIX47-A: radius-lg equals the pill curve on one row, but a wrapped
+     group (phone Design: Mode/Line spacing) reads as a deliberate
+     rounded panel instead of a giant oval blob with orphan options. */
+  border-radius:var(--radius-lg); flex-wrap:wrap;}
 .sg-segment{border:none; background:none; cursor:pointer; color:var(--text-secondary);
   font-size:var(--text-sm); font-weight:600; padding:var(--space-3) var(--space-6);
   border-radius:var(--radius-pill); min-height:36px;}
