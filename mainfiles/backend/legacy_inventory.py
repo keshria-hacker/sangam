@@ -545,7 +545,10 @@ def inventory_database(
 
 
 def file_sha256(path: str | Path) -> str:
-    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    # FIX35-D: streamed — read_bytes() held the whole file (a
+    # database copy) in memory to hash it. Digest identical.
+    with Path(path).open("rb") as handle:
+        return hashlib.file_digest(handle, "sha256").hexdigest()
 
 
 def main(argv: list[str] | None = None) -> int:

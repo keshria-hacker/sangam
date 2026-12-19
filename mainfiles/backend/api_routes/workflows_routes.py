@@ -855,8 +855,14 @@ async def list_workflows(db: AsyncSession = Depends(get_db), user=Depends(get_cu
     # FIX28-B: light columns — _wf_out shows only whether a webhook
     # token is set, but the full entity hauled the token and the
     # webhook secret for every workflow on every list load.
+    # FIX35-D: definition_json joined the haul — the list screen
+    # shows name/trigger and the canvas loads the chosen workflow
+    # whole from the detail route, but every listed row shipped
+    # and parsed its full definition (100 workflows in the bench:
+    # 1.10 MB payload). ``definition`` is omitted here, not
+    # emptied; the detail route still returns it.
     rows = (await db.execute(
-        select(Workflow.id, Workflow.name, Workflow.definition_json,
+        select(Workflow.id, Workflow.name,
                Workflow.version, Workflow.trigger, Workflow.enabled,
                (Workflow.webhook_token.is_not(None)
                 & (Workflow.webhook_token != "")).label("webhook_token_set"),
@@ -866,7 +872,6 @@ async def list_workflows(db: AsyncSession = Depends(get_db), user=Depends(get_cu
     )).all()
     return {"workflows": [{
         "id": row.id, "name": row.name,
-        "definition": loads_or(row.definition_json, {}),
         "version": row.version, "trigger": row.trigger,
         "enabled": row.enabled,
         "webhook_token_set": bool(row.webhook_token_set),

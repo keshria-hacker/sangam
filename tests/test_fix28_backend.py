@@ -441,7 +441,9 @@ def test_workflow_list_skips_webhook_secrets():
             out = await list_workflows(db=db, user=USER)
             assert [w["webhook_token_set"] for w in out["workflows"]] == [
                 True, False, False]
-            assert out["workflows"][0]["definition"] == {"nodes": []}
+            # FIX35-D: definition omitted from the light list
+            # (detail route returns it whole).
+            assert "definition" not in out["workflows"][0]
             assert not any("webhook_secret" in s
                            for s in seen["statements"])
 
