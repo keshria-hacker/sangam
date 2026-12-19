@@ -12,7 +12,7 @@ from datetime import UTC, date, datetime, timedelta
 
 from fastapi import Depends, File, Form, HTTPException, Response, UploadFile
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, select
+from sqlalchemy import case, delete, func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -130,27 +130,86 @@ async def _owned_habit(db: AsyncSession, habit_id: str, user_id: str) -> Habit:
     return habit
 
 
-async def _habit_days(db: AsyncSession, habit_ids: list[str]) -> dict:
-    days: dict[str, set] = {hid: set() for hid in habit_ids}
+async def _habit_summaries(db: AsyncSession, habit_ids: list[str],
+                           today: date) -> dict:
+    """Per-habit {total, checked_today, last7, streak} from SQL.
+
+    FIX49-D: the list hauled every check-in day ever recorded
+    (20 habits x 3,650 days in the bench: 73,000 rows, ~23 MB
+    peak, 8.6 s on this VM) to compute a count, seven flags and
+    a streak. Counts/flags aggregate in one GROUP BY; the
+    streak is a gaps-and-islands window count anchored at
+    today (or yesterday when today is pending — streak_for's
+    rule), so only one row per habit leaves SQLite. Answers
+    are identical, future-dated legacy rows included in the
+    total only, exactly as the set-based code did.
+    """
+    summaries = {hid: {"total": 0, "checked_today": False,
+                       "last7": [False] * 7, "streak": 0}
+                 for hid in habit_ids}
     if not habit_ids:
-        return days
+        return summaries
+    last7_days = [today - timedelta(days=offset)
+                  for offset in range(6, -1, -1)]
     rows = (await db.execute(select(
-        HabitCheckin.habit_id, HabitCheckin.day).where(
-        HabitCheckin.habit_id.in_(habit_ids)))).all()
-    for habit_id, day in rows:
-        days[habit_id].add(day)
-    return days
+        HabitCheckin.habit_id, func.count(func.distinct(HabitCheckin.day)),
+        *[func.sum(case((HabitCheckin.day == day, 1), else_=0))
+          for day in last7_days]).where(
+        HabitCheckin.habit_id.in_(habit_ids))
+        .group_by(HabitCheckin.habit_id))).all()
+    anchors = {}
+    for row in rows:
+        summary = summaries[row[0]]
+        summary["total"] = int(row[1] or 0)
+        summary["last7"] = [bool(v) for v in row[2:]]
+        summary["checked_today"] = summary["last7"][-1]
+        anchors[row[0]] = today if summary["checked_today"] \
+            else today - timedelta(days=1)
+    if anchors:
+        values = ", ".join(f"(:h{i}, :a{i})" for i in range(len(anchors)))
+        params = {}
+        for i, (hid, anchor) in enumerate(anchors.items()):
+            params[f"h{i}"] = hid
+            params[f"a{i}"] = anchor.isoformat()
+        streaks = (await db.execute(text(
+            f"WITH anchors(habit_id, anchor) AS (VALUES {values}) "
+            "SELECT habit_id, COUNT(*) FROM ("
+            "SELECT habit_id, day, anchor, ROW_NUMBER() OVER ("
+            "PARTITION BY habit_id ORDER BY day DESC) AS rn FROM ("
+            "SELECT DISTINCT c.habit_id AS habit_id, c.day AS day, "
+            "a.anchor AS anchor FROM habit_checkins c "
+            "JOIN anchors a ON a.habit_id = c.habit_id "
+            "WHERE c.day <= a.anchor)) "
+            "WHERE julianday(anchor) - julianday(day) = rn - 1 "
+            "GROUP BY habit_id"), params)).all()
+        for hid, streak in streaks:
+            summaries[hid]["streak"] = int(streak or 0)
+    return summaries
+
+
+def _habit_summary_out(habit, summary: dict) -> dict:
+    return {
+        "id": habit.id, "title": habit.title,
+        "checked_today": summary["checked_today"],
+        "streak": summary["streak"],
+        "total_checkins": summary["total"],
+        "last7": summary["last7"],
+        "created_at": habit.created_at.isoformat() + "Z"
+        if habit.created_at else None,
+    }
 
 
 @router.get("/everyday/habits")
 async def list_habits(db: AsyncSession = Depends(get_db),
                       user=Depends(get_current_user)):
-    habits = (await db.execute(select(Habit).where(
+    habits = (await db.execute(select(
+        Habit.id, Habit.title, Habit.created_at).where(
         Habit.user_id == user.id).order_by(Habit.created_at)
-        .limit(100))).scalars().all()
-    days = await _habit_days(db, [h.id for h in habits])
+        .limit(100))).all()
     today = datetime.now(UTC).date()
-    return {"habits": [habit_out(h, days[h.id], today) for h in habits]}
+    summaries = await _habit_summaries(db, [h.id for h in habits], today)
+    return {"habits": [_habit_summary_out(h, summaries[h.id])
+                       for h in habits]}
 
 
 @router.post("/everyday/habits", status_code=201)
@@ -212,8 +271,8 @@ async def check_habit(habit_id: str, payload: CheckIn,
                     status_code=409,
                     detail="That habit changed while you were tapping "
                            "it. Try again.") from None
-    days = (await _habit_days(db, [habit.id]))[habit.id]
-    return {"habit": habit_out(habit, days, today)}
+    summary = (await _habit_summaries(db, [habit.id], today))[habit.id]
+    return {"habit": _habit_summary_out(habit, summary)}
 
 
 @router.delete("/everyday/habits/{habit_id}")

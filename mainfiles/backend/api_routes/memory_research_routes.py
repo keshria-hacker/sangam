@@ -290,7 +290,12 @@ async def apply_memory_ops(payload: OpsApplyIn,
 
 @router.get("/memory/notes")
 async def list_note_rows(user=Depends(get_current_user)):
-    notes = list_memory_notes(owner_id=user.id)
+    # FIX49-D: directory scan + head reads are threadpool work —
+    # on the loop they froze chat streaming behind a notes open
+    # (the learnings-list precedent).
+    from starlette.concurrency import run_in_threadpool
+
+    notes = await run_in_threadpool(list_memory_notes, owner_id=user.id)
     if not notes:
         return {"notes": [], "empty_state": (
             "No memory notes yet. Save a memory and it appears here "

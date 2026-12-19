@@ -214,7 +214,11 @@ def watched_folder_out(source: WatchedFolder, files_count: int | None = None) ->
         "source_ref": getattr(source, "source_ref", "") or "",
         "remote_branch": getattr(source, "remote_branch", "") or "",
         "remote_path": getattr(source, "remote_path", "") or "",
-        "has_token": bool(getattr(source, "token_encrypted", b"")),
+        # FIX49-D: light list rows carry has_token from SQL so the
+        # token ciphertext never leaves SQLite; entities fall back.
+        "has_token": bool(getattr(source, "has_token", None)
+                          if getattr(source, "has_token", None) is not None
+                          else getattr(source, "token_encrypted", b"")),
         "created_at": source.created_at.isoformat() if source.created_at else None,
     }
 

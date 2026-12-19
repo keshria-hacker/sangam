@@ -682,10 +682,16 @@ async function wireDebate(bodyEl) {
       if (data.deduplicated && data.detail) status.textContent = data.detail;
       const debateJobId = data.job_id;
       if (!debateJobId) throw new Error('The debate did not return a job id.');
+      let debateEtag = null; // FIX49-D: conditional 2 s debate poll
       const poll = async () => {
         if (!form.isConnected) { finish('stopped'); return; }
         try {
-          const job = await (await apiFetch(`/teams/debate/jobs/${encodeURIComponent(debateJobId)}`)).json();
+          const res = await apiFetch(`/teams/debate/jobs/${encodeURIComponent(debateJobId)}`, {
+            headers: debateEtag ? { 'X-Sangam-If-None-Match': debateEtag } : {},
+          });
+          if (res.status === 304) { polling = setTimeout(poll, 2000); return; }
+          debateEtag = res.headers.get('etag') || debateEtag;
+          const job = await res.json();
           jobsMod.updateJob(jobId, { detail: `Debate ${job.status}` });
           if (job.status === 'done' && job.result) {
             status.textContent = 'Debate finished.';

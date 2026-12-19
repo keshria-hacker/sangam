@@ -77,7 +77,10 @@ def validate_collection_url(url: str) -> str:
 def account_out(a: CalDavAccount) -> dict:
     return {"id": a.id, "name": a.name, "collection_url": a.collection_url,
             "username": a.username, "enabled": bool(a.enabled),
-            "password_set": bool(a.password_encrypted),
+            # FIX49-D: light list rows carry password_set from SQL.
+            "password_set": bool(getattr(a, "password_set", None)
+                                 if getattr(a, "password_set", None)
+                                 is not None else a.password_encrypted),
             "last_synced_at": a.last_synced_at.isoformat() + "Z" if a.last_synced_at else None,
             "last_error": a.last_error}
 

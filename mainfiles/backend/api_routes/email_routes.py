@@ -93,9 +93,26 @@ async def _own_draft(db, user, draft_id: str) -> EmailDraft:
 @router.get("/email/accounts")
 async def list_email_accounts(db: AsyncSession = Depends(get_db),
                               user=Depends(get_current_user)):
-    rows = (await db.execute(select(EmailAccount).where(
+    # FIX49-D: light list — the full entity hauled every row's
+    # password ciphertext into memory just to answer password_set
+    # (100 rows x 20 KB legacy ciphertext in the bench: ~2.5 MB
+    # peak for a 35 KB payload). The boolean is computed in SQL;
+    # the ciphertext never leaves SQLite on a list load. Payload
+    # identical; create/update still return the whole account.
+    rows = (await db.execute(select(
+        EmailAccount.id, EmailAccount.label,
+        EmailAccount.email_address, EmailAccount.username,
+        (EmailAccount.password_encrypted.is_not(None)
+         & (func.length(EmailAccount.password_encrypted) > 0))
+        .label("password_set"),
+        EmailAccount.imap_host, EmailAccount.imap_port,
+        EmailAccount.imap_security, EmailAccount.smtp_host,
+        EmailAccount.smtp_port, EmailAccount.smtp_security,
+        EmailAccount.smtp_username, EmailAccount.from_name,
+        EmailAccount.enabled, EmailAccount.last_synced_at,
+        EmailAccount.last_error).where(
         EmailAccount.user_id == user.id).order_by(
-        EmailAccount.created_at))).scalars().all()
+        EmailAccount.created_at))).all()
     return {"accounts": [account_out(a) for a in rows],
             "app_password_guidance": APP_PASSWORD_GUIDANCE}
 

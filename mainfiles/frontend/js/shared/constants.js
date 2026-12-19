@@ -83,12 +83,6 @@ export const TOAST_ICONS = {
 // Chat date bucketing
 export const CHAT_BUCKETS = ['Today', 'Yesterday', 'Previous 7 days', 'Previous 30 days', 'Older'];
 
-// Non-chat model markers (for filtering provider model lists)
-export const NON_CHAT_MARKERS = [
-  'whisper', 'dall-e', 'dall_e', 'tts', 'embedding', 'embed',
-  'moderation', 'rerank', 'reranker',
-];
-
 // Storage keys
 export const STORAGE_KEYS = {
   API_BASE: 'sangam-api-base',

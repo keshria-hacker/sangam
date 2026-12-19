@@ -1589,19 +1589,74 @@ async def _owned_dataset(db: AsyncSession, dataset_id: str, user_id: str) -> Eva
 @router.get("/distribution/eval-loop/datasets")
 async def list_datasets(db: AsyncSession = Depends(get_db),
                         user=Depends(get_current_user)):
+    # FIX49-D: light list — the Sharing screen reads only
+    # source.up/down, but every row hauled, parsed and shipped
+    # source_json whole (100 legacy datasets x 20 KB source in
+    # the bench: 2.02 MB payload, ~4.3 MB peak). The two counts
+    # are extracted in SQL (types preserved via the json_type
+    # companion; corrupt/non-object source degrades to {} as
+    # _dataset_out's parse did, missing keys stay missing);
+    # other source keys are omitted, not emptied. Detail,
+    # approve and create still return the whole source.
+    from sqlalchemy import case
+
+    def _source_field(path):
+        col = EvalDataset.source_json
+        return case(
+            (func.json_valid(col) == 1,
+             case((func.json_type(col) == "object",
+                   func.json_extract(col, path)), else_=None)),
+            else_=None)
+
+    def _source_type(path):
+        col = EvalDataset.source_json
+        return case(
+            (func.json_valid(col) == 1,
+             case((func.json_type(col) == "object",
+                   func.json_type(col, path)), else_=None)),
+            else_=None)
+
     rows = (await db.execute(
-        select(EvalDataset).where(EvalDataset.user_id == user.id)
-        .order_by(desc(EvalDataset.created_at)).limit(100))).scalars().all()
+        select(EvalDataset.id, EvalDataset.name,
+               EvalDataset.approved, EvalDataset.created_at,
+               _source_field("$.up").label("up"),
+               _source_type("$.up").label("up_type"),
+               _source_field("$.down").label("down"),
+               _source_type("$.down").label("down_type"))
+        .where(EvalDataset.user_id == user.id)
+        .order_by(desc(EvalDataset.created_at)).limit(100))).all()
     # P9-BACKEND: one GROUP BY count, not a query (loading every case
     # id) per dataset.
-    from sqlalchemy import func
-
     counts = dict((await db.execute(
         select(EvalCase.dataset_id, func.count())
         .where(EvalCase.dataset_id.in_([d.id for d in rows]))
         .group_by(EvalCase.dataset_id))).all()) if rows else {}
-    return {"datasets": [_dataset_out(d, int(counts.get(d.id, 0)))
-                         for d in rows]}
+
+    def _value(raw, raw_type):
+        if raw_type in ("object", "array") and isinstance(raw, str):
+            try:
+                return json.loads(raw)
+            except ValueError:
+                return None
+        if raw_type == "true":
+            return True
+        if raw_type == "false":
+            return False
+        return raw
+
+    datasets = []
+    for d in rows:
+        source = {}
+        if d.up_type is not None:
+            source["up"] = _value(d.up, d.up_type)
+        if d.down_type is not None:
+            source["down"] = _value(d.down, d.down_type)
+        datasets.append({
+            "id": d.id, "name": d.name,
+            "approved": bool(d.approved),
+            "case_count": int(counts.get(d.id, 0)),
+            "source": source, "created_at": _iso(d.created_at)})
+    return {"datasets": datasets}
 
 
 @router.get("/distribution/eval-loop/datasets/{dataset_id}")

@@ -245,13 +245,18 @@ def account_out(acct: EmailAccount) -> dict:
     return {
         "id": acct.id, "label": acct.label,
         "email_address": acct.email_address, "username": acct.username,
-        "password_set": bool(acct.password_encrypted),
+        # FIX49-D: light list rows carry password_set from SQL so
+        # the ciphertext never leaves SQLite; entities fall back.
+        "password_set": bool(getattr(acct, "password_set", None)
+                             if getattr(acct, "password_set", None)
+                             is not None
+                             else acct.password_encrypted),
         "imap_host": acct.imap_host, "imap_port": acct.imap_port,
         "imap_security": acct.imap_security,
         "smtp_host": acct.smtp_host, "smtp_port": acct.smtp_port,
         "smtp_security": acct.smtp_security,
         "smtp_username": acct.smtp_username,
-        "smtp_configured": acct.smtp_configured,
+        "smtp_configured": bool(acct.smtp_host),
         "from_name": acct.from_name, "enabled": acct.enabled,
         "last_synced_at": _iso(acct.last_synced_at),
         "last_error": acct.last_error,
