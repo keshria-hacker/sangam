@@ -291,6 +291,28 @@ const CANDIDATE_RE = new RegExp(
   + '|[0-9]{1,4} days? (?:after|before) '
   + '[0-9]{4}-[0-9]{2}-[0-9]{2}'
   + '|bmi weight [0-9]+(?:\\.[0-9]+)?\\s*kg(?: and)? height .+'
+  // FIX38-E2E: GST, EMI, profit/loss, percentage change,
+  // even/odd between, speed-distance-time, hypotenuse,
+  // variance/std-dev, choose, age/weekday/relative date.
+  + '|(?:gst .+|add [0-9]+(?:\\.[0-9]+)?\\s*(?:%|percent) gst to .+'
+  + '|[0-9]+(?:\\.[0-9]+)?\\s*(?:%|percent) gst on .+)'
+  + '|(?:monthly )?emi .+'
+  + '|(?:profit|loss)(?: percent| percentage)? .+'
+  + '|(?:percentage|percent) change from .+'
+  + '|what (?:percent|percentage) is .+'
+  + '|[0-9,]+(?:\\.[0-9]+)? is what (?:percent|percentage) of .+'
+  + '|(?:even|odd) numbers between [0-9]{1,5} and [0-9]{1,5}'
+  + '|(?:speed distance|distance speed|time distance) .+'
+  + '|(?:hypotenuse .+|diagonal of rectangle .+)'
+  + '|(?:standard deviation|variance) of .+'
+  + '|(?:[0-9]{1,3} choose [0-9]{1,3}'
+  + '|combinations? [0-9]{1,3} choose [0-9]{1,3}'
+  + '|permutations? of [0-9]{1,3} taken [0-9]{1,3})'
+  + '|(?:age of (?:a )?person born on|how old is .+ born on'
+  + '|age born on) [0-9]{4}-[0-9]{2}-[0-9]{2}'
+  + '|weekday of [0-9]{4}-[0-9]{2}-[0-9]{2}'
+  + '|(?:tomorrow|yesterday) date|date (?:tomorrow|yesterday)'
+  + '|word count of .+'
   + ')(?:\\s+(?:please|now))*[.!?]?\\s*$', 'i');
 
 /** True when the text could be an instant command (open-surface

@@ -1616,7 +1616,10 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
         return {"command": "palindrome",
                 "text": (palindrome.group(1)
                          or palindrome.group(2)).strip()}
+    # FIX38-E2E: "word count of hello world" counted "of".
     word_count_prefix = re.fullmatch(
+        r"word count of[:\s]+(.{1,500})", raw, flags=re.IGNORECASE) \
+        or re.fullmatch(
         r"word count[:\s]+(.{1,500})", raw, flags=re.IGNORECASE)
     if word_count_prefix:
         return {"command": "word_count",
@@ -1960,6 +1963,152 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
             return {"command": "bmi", "weight_kg": weight,
                     "height_m": height_m}
         return None
+
+    # FIX38-E2E: next demo-day money/maths asks fell through —
+    # GST, EMI, profit/loss, percentage change / what-percent,
+    # even/odd between, labelled speed-distance-time,
+    # hypotenuse/diagonal, variance/std-dev, n-choose-r,
+    # age-from-birth-date, weekday-of, tomorrow/yesterday date.
+    # Strict whole-message grammar; look-alikes ("gst in india
+    # essay", "profit in my life story", "even numbers in my
+    # class please plan") still fall through.
+    _amt = r"([\d,]+(?:\.\d+)?)"
+    gst = re.fullmatch(
+        r"(?:gst " + _num + r"\s*(?:%|percent) on " + _amt
+        + r"|add " + _num + r"\s*(?:%|percent) gst to " + _amt
+        + r"|" + _num + r"\s*(?:%|percent) gst on " + _amt
+        + r"|gst on " + _amt + r" at " + _num
+        + r"\s*(?:%|percent)?)", low)
+    if gst:
+        g = [x for x in gst.groups() if x is not None]
+        rate, amount = ((float(g[0]), float(g[1].replace(",", "")))
+                        if gst.group(7) is None else
+                        (float(g[1]), float(g[0].replace(",", ""))))
+        if 0 <= rate <= 100 and 0 < amount <= 10**9:
+            return {"command": "gst_calc", "rate": rate,
+                    "amount": amount}
+        return None
+    emi = re.fullmatch(
+        r"(?:monthly )?emi (?:for )?(?:loan )?" + _amt
+        + r"(?: rupees)?(?: at| rate) " + _num
+        + r"\s*(?:%|percent)?(?: for| time) " + _num
+        + r"\s*(years?|months?)", low)
+    if emi:
+        principal = float(emi.group(1).replace(",", ""))
+        rate, span = float(emi.group(2)), float(emi.group(3))
+        months = span * 12 if emi.group(4).startswith("year") else span
+        if 0 < principal <= 10**9 and 0 <= rate <= 100 \
+                and 1 <= months <= 600 and months == int(months):
+            return {"command": "emi_calc", "principal": principal,
+                    "rate": rate, "months": int(months)}
+        return None
+    profit = re.fullmatch(
+        r"(profit|loss)(?: percent| percentage)? "
+        r"(?:cost price " + _amt + r" selling price " + _amt
+        + r"|selling price " + _amt + r" cost price " + _amt + r")",
+        low)
+    if profit:
+        vals = [float(x.replace(",", ""))
+                for x in profit.groups()[1:] if x is not None]
+        cost, selling = (vals if profit.group(2) is not None
+                         else vals[::-1])
+        if 0 < cost <= 10**9 and 0 <= selling <= 10**9:
+            return {"command": "profit_calc",
+                    "kind": profit.group(1), "cost": cost,
+                    "selling": selling}
+        return None
+    pct_change = re.fullmatch(
+        r"(?:percentage|percent) change from " + _amt
+        + r" to " + _amt, low)
+    if pct_change:
+        start = float(pct_change.group(1).replace(",", ""))
+        end = float(pct_change.group(2).replace(",", ""))
+        if start != 0:
+            return {"command": "pct_change", "start": start,
+                    "end": end}
+        return None
+    what_pct = re.fullmatch(
+        r"(?:what (?:percent|percentage) is " + _amt + r" of "
+        + _amt + r"|" + _amt + r" is what (?:percent|percentage) of "
+        + _amt + r")", low)
+    if what_pct:
+        vals = [float(x.replace(",", ""))
+                for x in what_pct.groups() if x is not None]
+        if vals[1] != 0:
+            return {"command": "what_percent", "part": vals[0],
+                    "whole": vals[1]}
+        return None
+    parity = re.fullmatch(
+        r"(even|odd) numbers between (\d{1,5}) and (\d{1,5})", low)
+    if parity:
+        lo_n, hi_n = int(parity.group(2)), int(parity.group(3))
+        if lo_n < hi_n <= 10000:
+            return {"command": "parity_between",
+                    "kind": parity.group(1), "lo": lo_n, "hi": hi_n}
+        return None
+    sdt = re.fullmatch(
+        r"(?:speed distance " + _amt + r"\s*km time " + _amt
+        + r"\s*hours?|distance speed " + _amt
+        + r"\s*(?:kmph|km/h) time " + _amt + r"\s*hours?"
+        + r"|time distance " + _amt + r"\s*km speed " + _amt
+        + r"\s*(?:kmph|km/h))", low)
+    if sdt:
+        vals = [float(x.replace(",", ""))
+                for x in sdt.groups() if x is not None]
+        kind = ("speed" if sdt.group(1) else
+                "distance" if sdt.group(3) else "time")
+        if all(v > 0 for v in vals):
+            return {"command": "sdt_calc", "kind": kind,
+                    "a": vals[0], "b": vals[1]}
+        return None
+    hyp = re.fullmatch(
+        r"(?:hypotenuse (?:base " + _amt + r" height " + _amt
+        + r"|sides " + _amt + r" and " + _amt + r")"
+        + r"|diagonal of rectangle length " + _amt
+        + r" width " + _amt + r")", low)
+    if hyp:
+        vals = [float(x.replace(",", ""))
+                for x in hyp.groups() if x is not None]
+        if all(0 < v <= 10**6 for v in vals):
+            return {"command": "geometry", "kind": "hypotenuse",
+                    "a": vals[0], "b": vals[1]}
+        return None
+    spread = re.fullmatch(
+        r"(standard deviation|variance) of " + _list, low)
+    if spread:
+        values = [float(v) for v in re.findall(
+            r"-?\d+(?:\.\d+)?", spread.group(2))]
+        if 2 <= len(values) <= 50:
+            return {"command": "spread_list",
+                    "kind": spread.group(1), "values": values}
+        return None
+    choose = re.fullmatch(
+        r"(?:(\d{1,3}) choose (\d{1,3})"
+        r"|combinations? (\d{1,3}) choose (\d{1,3})"
+        r"|permutations? of (\d{1,3}) taken (\d{1,3}))", low)
+    if choose:
+        vals = [int(x) for x in choose.groups() if x is not None]
+        if 0 <= vals[1] <= vals[0] <= 100:
+            return {"command": "choose_calc",
+                    "kind": ("permutation" if choose.group(5)
+                             else "combination"),
+                    "n": vals[0], "r": vals[1]}
+        return None
+    age_born = re.fullmatch(
+        r"(?:age of (?:a )?person born on|how old is (?:a person|"
+        r"someone) born on|age born on) (\d{4}-\d{2}-\d{2})", low)
+    if age_born:
+        return {"command": "age_born", "date": age_born.group(1)}
+    weekday_of = re.fullmatch(
+        r"weekday of (\d{4}-\d{2}-\d{2})", low)
+    if weekday_of:
+        return {"command": "weekday", "date": weekday_of.group(1)}
+    if low in ("tomorrow date", "date tomorrow",
+               "what is tomorrow's date", "whats tomorrow date"):
+        return {"command": "relative_date", "days": 1}
+    if low in ("yesterday date", "date yesterday",
+               "what was yesterday's date"):
+        return {"command": "relative_date", "days": -1}
     if low in ("what needs me", "what needs my attention",
                "anything need me", "does anything need me",
                "what happened", "status digest",
@@ -3999,21 +4148,160 @@ async def run_instant_command(  # noqa: PLR0911, PLR0912, PLR0915 — one branch
         return _result(
             command, "".join(plan["text"].split()))
     if command == "date_shift":
-        from datetime import date, timedelta  # noqa: PLC0415
+        # FIX38-E2E: aliased — a bare local `timedelta` import
+        # shadowed the module name for the whole runner and
+        # crashed the plain date command (UnboundLocalError).
+        from datetime import date as _date  # noqa: PLC0415
+        from datetime import timedelta as _td  # noqa: PLC0415
 
         try:
-            base = date.fromisoformat(plan["date"])
+            base = _date.fromisoformat(plan["date"])
         except ValueError:
             return _result(
                 command,
                 "That date does not exist — please check it.")
-        shifted = base + timedelta(days=plan["days"])
+        shifted = base + _td(days=plan["days"])
         return _result(
             command,
             f"{abs(plan['days'])} days "
             f"{'after' if plan['days'] >= 0 else 'before'} "
             f"{base.strftime('%d %B %Y')} is "
             f"{shifted.strftime('%d %B %Y')}.")
+
+    # FIX38-E2E execution for the demo-day tools above.
+    if command in ("gst_calc", "emi_calc", "profit_calc",
+                   "pct_change", "what_percent", "parity_between",
+                   "sdt_calc", "spread_list", "choose_calc",
+                   "age_born", "relative_date"):
+        def _money(v):
+            return (str(int(v)) if v == int(v)
+                    else f"{v:.2f}".rstrip("0").rstrip("."))
+        if command == "gst_calc":
+            tax = plan["amount"] * plan["rate"] / 100
+            return _result(
+                command,
+                f"GST at {plan['rate']:g} percent on "
+                f"{_money(plan['amount'])} is {_money(tax)}. "
+                f"Total amount is {_money(plan['amount'] + tax)}.")
+        if command == "emi_calc":
+            monthly = plan["rate"] / 1200
+            n = plan["months"]
+            emi_v = (plan["principal"] / n if monthly == 0 else
+                     plan["principal"] * monthly
+                     * (1 + monthly) ** n
+                     / ((1 + monthly) ** n - 1))
+            return _result(
+                command,
+                f"Monthly EMI for a loan of "
+                f"{_money(plan['principal'])} at {plan['rate']:g} "
+                f"percent for {n} months is {_money(emi_v)}. "
+                f"Total payable is {_money(emi_v * n)}.")
+        if command == "profit_calc":
+            diff = plan["selling"] - plan["cost"]
+            if diff == 0:
+                return _result(
+                    command,
+                    "Selling price equals cost price, so there "
+                    "is no profit and no loss.")
+            kind = "Profit" if diff > 0 else "Loss"
+            pct = abs(diff) / plan["cost"] * 100
+            return _result(
+                command,
+                f"{kind} is {_money(abs(diff))} "
+                f"({_money(pct)} percent of cost price "
+                f"{_money(plan['cost'])}).")
+        if command == "pct_change":
+            change = (plan["end"] - plan["start"]) \
+                / abs(plan["start"]) * 100
+            word = "increase" if change >= 0 else "decrease"
+            return _result(
+                command,
+                f"From {_money(plan['start'])} to "
+                f"{_money(plan['end'])} is a "
+                f"{_money(abs(change))} percent {word}.")
+        if command == "what_percent":
+            pct = plan["part"] / plan["whole"] * 100
+            return _result(
+                command,
+                f"{_money(plan['part'])} is {_money(pct)} "
+                f"percent of {_money(plan['whole'])}.")
+        if command == "parity_between":
+            want = 0 if plan["kind"] == "even" else 1
+            found = [str(n) for n in
+                     range(plan["lo"], plan["hi"] + 1)
+                     if n % 2 == want]
+            return _result(
+                command,
+                f"{plan['kind'].title()} numbers between "
+                f"{plan['lo']} and {plan['hi']}: "
+                f"{', '.join(found) if found else 'none'}.")
+        if command == "sdt_calc":
+            a, b = plan["a"], plan["b"]
+            if plan["kind"] == "speed":
+                return _result(
+                    command,
+                    f"Speed is {_money(a / b)} km per hour "
+                    f"({_money(a)} km in {_money(b)} hours).")
+            if plan["kind"] == "distance":
+                return _result(
+                    command,
+                    f"Distance is {_money(a * b)} km "
+                    f"({_money(a)} km per hour for "
+                    f"{_money(b)} hours).")
+            return _result(
+                command,
+                f"Time is {_money(a / b)} hours "
+                f"({_money(a)} km at {_money(b)} km per hour).")
+        if command == "spread_list":
+            vals = plan["values"]
+            mean_v = sum(vals) / len(vals)
+            var_v = sum((v - mean_v) ** 2 for v in vals) / len(vals)
+            value = var_v if plan["kind"] == "variance" \
+                else var_v ** 0.5
+            listed = ", ".join(_money(v) for v in vals)
+            return _result(
+                command,
+                f"The {plan['kind']} of {listed} is "
+                f"{_money(value)}.")
+        if command == "choose_calc":
+            import math  # noqa: PLC0415 — lazy: rare path
+
+            n, r = plan["n"], plan["r"]
+            value = (math.perm(n, r)
+                     if plan["kind"] == "permutation"
+                     else math.comb(n, r))
+            return _result(
+                command,
+                f"{n} choose {r} is {value}."
+                if plan["kind"] == "combination" else
+                f"Permutations of {n} taken {r} at a time "
+                f"is {value}.")
+        if command == "age_born":
+            from datetime import date as _date  # noqa: PLC0415
+
+            try:
+                born = _date.fromisoformat(plan["date"])
+            except ValueError:
+                return _result(
+                    command,
+                    "That date does not exist — please check it.")
+            today = moment.date()
+            if born > today:
+                return _result(
+                    command,
+                    "That birth date is in the future — "
+                    "please check it.")
+            years = today.year - born.year - (
+                (today.month, today.day) < (born.month, born.day))
+            return _result(
+                command,
+                f"Born on {born.strftime('%d %B %Y')}, the age "
+                f"today is {years} years.")
+        shifted = moment.date() + timedelta(days=plan["days"])
+        word = "Tomorrow" if plan["days"] > 0 else "Yesterday"
+        return _result(
+            command,
+            f"{word} is {shifted.strftime('%A, %d %B %Y')}.")
     if command == "calculate":
         from .tools.calculator import calculate_arithmetic  # noqa: PLC0415 — lazy: keep instant import light
 
