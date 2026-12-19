@@ -198,11 +198,11 @@ export const SETTINGS_SCHEMA = [
     description: 'What the Copy button on a message puts on the clipboard. Plain text is what you see on screen, without Markdown marks.',
     options: [{ v: 'markdown', l: 'Markdown (as written)' }, { v: 'plain', l: 'Plain text (as shown)' }],
     default: 'markdown', category: 'chat' },
-  // P50-UI43: words by default; icons-only tightens the row.
+  // FIX44-A: icons by default; words a choice.
   { key: 'messageActionLabels', label: 'Message action labels', type: 'select',
     description: 'Icon with a word under each message, or icon only for a tighter row. Screen-reader names stay either way.',
     options: [{ v: 'words', l: 'Icon and word' }, { v: 'icons', l: 'Icon only' }],
-    default: 'words', category: 'chat' },
+    default: 'icons', category: 'chat' },
   // P51-UI44: quote marks by default; plain for beginners.
   { key: 'quoteStyle', label: 'Quote in draft as', type: 'select',
     description: 'What Quote in draft puts in the message box: quote marks on each line, or the plain words.',

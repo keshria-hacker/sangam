@@ -1047,11 +1047,7 @@ export function enhanceCodeBlocks(container) {
         }
       });
 
-      // FIX41-A: eight toolbar buttons were clutter. Copy (and
-      // Expand/Run when they apply) stay visible; the rest live in
-      // one "More code actions" menu. Every action stays reachable
-      // by keyboard and touch; Esc/outside-click close the menu
-      // and focus returns to its button.
+      // FIX41-A: Copy/Run visible; rest in one More menu.
       const moreWrap = document.createElement('span');
       moreWrap.className = 'code-more-wrap';
       const moreBtn = document.createElement('button');
@@ -1075,6 +1071,13 @@ export function enhanceCodeBlocks(container) {
       };
       const setMoreOpen = (open) => {
         moreMenu.hidden = !open;
+        if (open) { // FIX44-A: flip above composer
+          const bound = moreWrap.closest('.chat-view')
+            ?.querySelector('.composer')?.getBoundingClientRect().top
+            ?? window.innerHeight;
+          moreMenu.classList.toggle('code-more-menu-up',
+            moreBtn.getBoundingClientRect().bottom + moreMenu.offsetHeight + 14 > bound);
+        }
         moreBtn.setAttribute('aria-expanded', String(open));
         if (open) document.addEventListener('click', onDocumentClick);
         else document.removeEventListener('click', onDocumentClick);

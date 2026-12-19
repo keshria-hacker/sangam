@@ -4183,7 +4183,10 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     // P47-UI40: a saved reply cut at the length limit continues in
     // place — resumeResponse carries the prefix, replaceResponse
     // makes the server replace that reply instead of duplicating it.
-    if (response.generation?.truncated !== true || temporaryMode
+    // FIX44-A: incomplete code continues like a length cut.
+    const incompleteCode = ((response.content || '')
+      .match(/^\s*(```|~~~)/gm) || []).length % 2 === 1;
+    if ((response.generation?.truncated !== true && !incompleteCode) || temporaryMode
         || getChatHistoryLoad().status !== 'ready' || needsLatestHistory()
         || getIsGenerating() || !getLastUserText()) {
       showToast({ type: 'info', title: 'This reply cannot be continued here',

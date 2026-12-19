@@ -7406,15 +7406,14 @@ input[type="range"]{accent-color:var(--accent);}
      message actions (smoke timeout). In-flow reserves layout. */
 }
 
-/* FIX20-UI: premium placement (docs/planning/fix20/). Desktop only. */
-@media (min-width:641px){
+/* FIX44-A: More menu overlays at every width. */
   .msg-actions{position:relative;}
   .msg:has(.msg-more-menu:not(.hidden)){
     content-visibility:visible;position:relative;
     z-index:var(--z-menu);}
   .msg-more-menu{position:absolute;top:calc(100% + 6px);left:0;
     z-index:var(--z-menu);display:flex;flex-direction:column;flex-wrap:nowrap;
-    gap:var(--space-1);width:280px;
+    gap:var(--space-1);width:min(280px,calc(100vw - 24px));
     max-height:min(360px,calc(100dvh - 120px));overflow-y:auto;
     padding:var(--space-3);background:var(--surface-raised);
     border:1px solid var(--border);border-radius:var(--radius-md);
@@ -7430,6 +7429,7 @@ input[type="range"]{accent-color:var(--accent);}
   .msg-more-menu .msg-action-btn:not(:has(i)){
     padding-inline-start:calc(var(--space-5) + 24px);}
   .msg-more-menu .feedback-btn::after{content:attr(aria-label);}
+@media (min-width:641px){
   .nb-source-picker{position:absolute;left:0;right:0;
     bottom:calc(100% + 8px);z-index:var(--z-overlay-low);
     margin-bottom:0;background:var(--surface-raised);
@@ -7792,6 +7792,7 @@ input[type="range"]{accent-color:var(--accent);}
   border:1px solid var(--border);border-radius:var(--radius-md);
   box-shadow:var(--shadow-3);}
 .code-more-menu[hidden]{display:none;}
+.code-more-menu-up{top:auto;bottom:calc(100% + 6px);}
 .code-more-menu .copy-code-btn{justify-content:flex-start;width:100%;
   min-height:36px;padding:var(--space-3) var(--space-5);
   border-radius:var(--radius-sm);color:var(--text-primary);
@@ -7855,7 +7856,7 @@ input[type="range"]{accent-color:var(--accent);}
   .code-block-controls .copy-code-btn,.code-more-btn,
   .code-more-menu .copy-code-btn,.chat-tools-btn,
   .chat-tools-menu .chat-tool-btn,.chat-followup-chip,
-  .msg-truncated-notice .continue-reply-btn{min-height:44px;}
+  :is(.msg-truncated-notice,.msg-code-incomplete-notice) .continue-reply-btn{min-height:44px;}
   .code-more-btn{min-width:44px;}
 }
 
@@ -7911,12 +7912,17 @@ input[type="range"]{accent-color:var(--accent);}
 .clarification-card{background:transparent;border:none;
   border-left:2px solid var(--accent);border-radius:0;
   padding:var(--space-2) 0 var(--space-2) var(--space-7);}
-/* Length/code notices: plain words on the background, Continue
-   still the one obvious accent action. */
+/* Length/code notices: plain, Continue obvious. */
 .msg-truncated-notice{background:transparent;border:none;
   border-radius:0;padding:0;}
-.msg-code-incomplete-notice{margin-top:var(--space-6);
-  font-size:var(--text-sm);}
+.msg-code-incomplete-notice{display:flex;flex-wrap:wrap;
+  align-items:center;gap:var(--space-4) var(--space-6);
+  margin-top:var(--space-6);font-size:var(--text-sm);}
+.msg-code-incomplete-notice .continue-reply-btn{min-height:36px;
+  padding:var(--space-3) var(--space-8);border:none;
+  border-radius:var(--radius-sm);background:var(--accent);
+  color:var(--on-accent);font-size:var(--text-sm);font-weight:600;
+  cursor:pointer;}
 .msg-code-incomplete-notice .msg-stopped{color:var(--text-primary);
   font-style:normal;}
 .chat-suggestion-btn{border-color:transparent;
@@ -7982,7 +7988,7 @@ body[data-pref-display-username="true"] .msg.user .msg-meta,
 body[data-pref-show-message-times="true"] .msg.user .msg-meta{display:flex;}
 /* Continue visible on older truncated replies too. */
 .messages > .msg:not(:last-child) .msg-truncated-notice .continue-reply-btn{display:inline-flex;}
-.messages[data-generating] .msg-truncated-notice .continue-reply-btn{display:none;}
+.messages[data-generating] :is(.msg-truncated-notice,.msg-code-incomplete-notice) .continue-reply-btn{display:none;}
 /* Code status: quiet line under header. */
 .code-document-status{display:block;padding:var(--space-2) var(--space-5);
   font-size:var(--text-meta);}
