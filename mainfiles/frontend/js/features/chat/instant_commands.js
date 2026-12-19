@@ -194,6 +194,25 @@ const CANDIDATE_RE = new RegExp(
   + '|show (?:me )?the time|tell me today\'?s date|day today'
   + '|which day|what (?:month|year) is it|current (?:year|month)'
   + '|remember (?:my|i) .+'
+  // FIX33-E2E: good night/thanks-a-lot/dark-theme and the
+  // everyday text/number tools were never sent.
+  + '|good ?night|shubh ratri|thanks a lot|thanks so much'
+  + '|(?:turn on |switch to |enable )?(?:dark|light) theme'
+  + '|turn off dark theme'
+  + '|(?:multiplication )?table of [0-9]{1,3}'
+  + '|[0-9]{1,3} times table'
+  + '|prime numbers (?:up to|till|until|below) [0-9]{1,4}'
+  + '|(?:how do you )?spell [a-z][a-z\'-]{0,40}'
+  + '|reverse[:\\s]+\\S{1,100}|reverse:\\s*.{1,200}'
+  + '|(?:uppercase|lowercase)[:\\s]+.{1,300}'
+  + '|(?:count words in|how many words in)[:\\s]+.{1,500}'
+  + '|(?:how many )?days in (?:january|february|march|april|may'
+  + '|june|july|august|september|october|november|december)'
+  + '(?: [0-9]{4})?'
+  + '|leap year [0-9]{4}|roman numerals? for [0-9]{1,4}'
+  + '|morse code for [a-z0-9 ]{1,100}'
+  + '|bmi (?:for )?[0-9]+(?:\\.[0-9]+)?\\s*kg (?:and )?'
+  + '[0-9]+(?:\\.[0-9]+)?\\s*(?:cm|m|metres?|meters?)'
   + ')(?:\\s+(?:please|now))*[.!?]?\\s*$', 'i');
 
 /** True when the text could be an instant command (open-surface
