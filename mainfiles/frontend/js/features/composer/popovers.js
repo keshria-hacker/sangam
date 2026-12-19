@@ -746,6 +746,9 @@ const popoverBackRow = (btnId, label) => `
           <i class="fa-solid fa-arrow-left" aria-hidden="true"></i><span>${label}</span>
         </button>`;
 
+const syncFade = (pop) => pop?.classList.toggle('menu-more-below',
+  pop.scrollHeight - pop.scrollTop - pop.clientHeight > 4);
+
 function closeAllPopovers() {
   document.querySelectorAll('#modePopover, #toolsPopover, #tunePopover').forEach((p) => p.classList.add('hidden'));
   document.getElementById('modeBtn')?.setAttribute('aria-expanded', 'false');
@@ -827,6 +830,7 @@ export function initPopovers() {
         setAgentPlanFirst(event.target.checked);
       });
       modePop.classList.remove('hidden');
+      syncFade(modePop);
       modeBtn.setAttribute('aria-expanded', 'true');
       if (e.detail === 0) {
         const selected = modePop.querySelector('.selected[aria-disabled="false"]');
@@ -849,6 +853,9 @@ export function initPopovers() {
   // P6-B: arrows move between mode options, like the model dropdown
   // and the chat-item menu. Focus only — Enter/Space still activates
   // (the options are aria-pressed toggle buttons, Tab also works).
+  for (const pop of [modePop, document.getElementById('tunePopover')]) {
+    pop?.addEventListener('scroll', () => syncFade(pop), { passive: true });
+  }
   modePop?.addEventListener('keydown', (e) => {
     if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
     const options = [...modePop.querySelectorAll('.popover-option')];
@@ -989,6 +996,7 @@ export function initPopovers() {
         ${!runsOutsideChat ? `<p class="settings-hint" data-tune-divergence role="status" hidden></p>` + tuneResetButton + tunePresetsMarkup(true) : ''}`;
       attachTuneHelp(tunePop);
       tunePop.classList.remove('hidden');
+      syncFade(tunePop);
       tuneBtn.setAttribute('aria-expanded', 'true');
       const tokenSelect = tunePop.querySelector('#tuneTokens');
       syncPinnedSampling = wireSampling(tunePop, {

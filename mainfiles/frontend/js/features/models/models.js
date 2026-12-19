@@ -405,6 +405,9 @@ function modelGroupLabel(providerId, info) {
   return `${info.label} · ${info.statusLabel}`;
 }
 
+const syncListFade = (list) => list?.classList.toggle('menu-more-below',
+  list.scrollHeight - list.scrollTop - list.clientHeight > 4);
+
 export function renderModelList(filter = '') {
   const list = elements.modelList;
   if (!list) return;
@@ -459,6 +462,7 @@ export function renderModelList(filter = '') {
     },
   });
   restoreFocus();
+  syncListFade(list);
 }
 
 function appendModelChoices(list, filter, { selectedId, providerFilter = 'all', choose, choices = null }) {
@@ -613,6 +617,7 @@ export function wireWorkspaceModelPicker(trigger, { selectedId, choose, signal }
         },
       });
     }
+    syncListFade(list);
     if (focused) {
       const option = focusedId && [...list.querySelectorAll('[data-model-id]')]
         .find((item) => item.dataset.modelId === focusedId);
@@ -637,6 +642,8 @@ export function wireWorkspaceModelPicker(trigger, { selectedId, choose, signal }
     list = dialog.querySelector('.model-list');
     dialog.querySelector('button').addEventListener('click', () => dialog?.close());
     search.addEventListener('input', render);
+    list.addEventListener('scroll', () => syncListFade(list),
+      { passive: true });
     dialog.addEventListener('keydown', (event) => {
       if (event.key === 'Escape') event.stopPropagation();
       else navigateModelChoices(event, search, list);
@@ -811,6 +818,7 @@ export function openModelDropdown() {
     if (row.bottom > lane.bottom) list.scrollTop += row.bottom - lane.bottom + 6;
     else if (row.top < lane.top) list.scrollTop -= lane.top - row.top + 6;
   }
+  syncListFade(list);
   elements.modelSearch.focus();
   document.addEventListener('click', outsideModelDropdown, true);
 }
@@ -918,6 +926,13 @@ export function initModelSelector() {
   // Refresh model list when Smart gateway (or another source) syncs new models
   window.addEventListener('sangam:models-changed', () => { loadProvidersAndModels(true); });
 
+  elements.modelList?.addEventListener('scroll',
+    () => syncListFade(elements.modelList), { passive: true });
+  elements.modelSelectorBtn?.addEventListener('keydown', (e) => {
+    if (!['ArrowDown', 'ArrowUp'].includes(e.key)) return;
+    e.preventDefault();
+    if (!elements.modelSelector.classList.contains('open')) openModelDropdown();
+  });
   elements.modelSelectorBtn?.addEventListener('click', (e) => {
     e.stopPropagation();
     elements.modelSelector.classList.contains('open') ? closeModelDropdown() : openModelDropdown();

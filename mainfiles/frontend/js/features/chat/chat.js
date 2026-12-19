@@ -2981,6 +2981,13 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         return chip;
       }));
       box.hidden = false;
+      const syncFollowFade = () => box.classList.toggle('menu-more-right',
+        box.scrollWidth - box.scrollLeft - box.clientWidth > 4);
+      if (!box.dataset.ff) {
+        box.dataset.ff = '1';
+        box.addEventListener('scroll', syncFollowFade, { passive: true });
+      }
+      box.scrollLeft = 0; syncFollowFade();
     } catch { chipsFor = null; /* chips optional; retry on reopen */ }
   }
 
@@ -5552,6 +5559,11 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         moreBtn.setAttribute('aria-label', active
           ? 'More message options (some are on)' : 'More message options');
       };
+      const subOpen = () => more.querySelector('.composer-popover:not(.hidden)');
+      const syncMoreFade = () => more.classList.toggle('menu-more-below',
+        !more.hidden && !subOpen()
+        && more.scrollHeight - more.scrollTop - more.clientHeight > 4);
+      more.addEventListener('scroll', syncMoreFade, { passive: true, signal });
       const setMoreOpen = (open) => {
         if (open) { closeNotebookSourcePicker(); closeModelDropdown(); }
         composerMoreOpen = open;
@@ -5600,8 +5612,30 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           }
         }
         syncMoreDot();
+        syncMoreFade();
       };
       moreBtn.addEventListener('click', () => setMoreOpen(more.hidden), { signal });
+      const walkMore = (event, fromTrigger) => {
+        if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)
+            || subOpen()) return;
+        const rows = [...more.querySelectorAll(':scope>button,:scope>.composer-popover-wrap>button,:scope>label input')]
+          .filter((el) => !el.disabled && el.offsetParent);
+        if (!rows.length) return;
+        event.preventDefault();
+        const at = fromTrigger ? -1 : rows.indexOf(document.activeElement);
+        const down = event.key === 'ArrowDown';
+        rows[event.key === 'Home' ? 0 : event.key === 'End' ? rows.length - 1
+          : at < 0 ? (down ? 0 : rows.length - 1)
+          : (at + (down ? 1 : -1) + rows.length) % rows.length].focus();
+      };
+      moreBtn.addEventListener('keydown', (event) => {
+        if (!['ArrowDown', 'ArrowUp'].includes(event.key)) return;
+        if (more.hidden) setMoreOpen(true);
+        walkMore(event, true);
+      }, { signal });
+      more.addEventListener('keydown', (event) => {
+        if (!event.target.closest?.('.composer-popover')) walkMore(event);
+      }, { signal });
       // FIX23-UI: the model menu opening closes More + Sources
       // (models.js cannot import chat.js; it announces instead).
       window.addEventListener('sangam:composer-surface-open', (event) => {
@@ -5940,9 +5974,16 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         return;
       }
       if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return;
+      if (e.altKey && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        e.target.setRangeText('\n', e.target.selectionStart,
+          e.target.selectionEnd, 'end');
+        e.target.dispatchEvent(new Event('input', { bubbles: true }));
+        return;
+      }
       const preference = getSetting('composerSendKey');
-      const sends = e.ctrlKey || e.metaKey || (preference === 'enter' && !e.shiftKey)
-        || (preference === 'auto' && e.shiftKey === (window.innerWidth <= 900));
+      const sends = !e.altKey && (e.ctrlKey || e.metaKey || (preference === 'enter' && !e.shiftKey)
+        || (preference === 'auto' && e.shiftKey === (window.innerWidth <= 900)));
       if (sends) {
         e.preventDefault();
         if (!e.repeat) handleSend();
