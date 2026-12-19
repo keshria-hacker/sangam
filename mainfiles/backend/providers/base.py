@@ -126,6 +126,7 @@ async def iter_bounded_lines(
     undecodable bytes are replaced, never a crash.
     """
     buffer = bytearray()
+    skip_lf = False
     # P46-CHAT: never pass chunk_size — httpx's ByteChunker buffers
     # decoded bytes until that many accumulate, so chunk_size=65536
     # held every provider reply until 64 KiB or EOF and chat showed
@@ -133,20 +134,38 @@ async def iter_bounded_lines(
     # chunk_size each network chunk is yielded as it arrives; the
     # line cap below still bounds memory.
     async for chunk in response.aiter_bytes():
+        if skip_lf and chunk:
+            # The previous chunk ended on the CR of a CRLF pair;
+            # its LF is the same terminator, not a blank line.
+            if chunk.startswith(b"\n"):
+                chunk = chunk[1:]
+            skip_lf = False
         buffer.extend(chunk)
         while True:
-            newline = buffer.find(b"\n")
-            if newline < 0:
+            # FIX34-BACKEND: SSE allows CR, LF and CRLF line
+            # endings; a CR-only stream (some proxies) was one
+            # endless line, so every frame merged into a
+            # malformed-JSON error at the end of a good reply.
+            ends = [i for i in (buffer.find(b"\n"),
+                                buffer.find(b"\r")) if i >= 0]
+            if not ends:
                 if len(buffer) > max_line_bytes:
                     raise RuntimeError(
                         "The provider stream frame exceeded the size limit")
                 break
+            newline = min(ends)
             if newline > max_line_bytes:
                 raise RuntimeError(
                     "The provider stream frame exceeded the size limit")
             line = bytes(buffer[:newline])
+            terminator = buffer[newline:newline + 1]
             del buffer[:newline + 1]
-            yield line.decode("utf-8", "replace").rstrip("\r")
+            if terminator == b"\r":
+                if buffer.startswith(b"\n"):
+                    del buffer[:1]
+                elif not buffer:
+                    skip_lf = True
+            yield line.decode("utf-8", "replace")
     if buffer:
         if len(buffer) > max_line_bytes:
             raise RuntimeError(

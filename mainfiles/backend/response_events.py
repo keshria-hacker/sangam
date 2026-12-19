@@ -682,6 +682,26 @@ _SECRET_PATTERNS = [
     # a secret and stays.
     re.compile(r"(?i)(\b(?:licen[cs]e|activation|product|serial|recovery|security|consumer|app|client|server|service|account) key\s+(?:is\s+)?)(?=[^\s]*\d)[^\s]{4,}"),
     re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:[a-z][a-z0-9_-]{0,40}?)?(?:(?:secret|api|access|private|signing|encryption|master)[_-]?key|password|passwd|passphrase|secret|token|credential)[_-](?:base|id|value|hex)[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{4,}([\"']?)"),
+    # FIX34-BACKEND: financial/identity labels, *_key and
+    # *_code compounds and auth-header labels rode through both
+    # lists while the tray/workflows key checks knew several
+    # (cvv/card_number/iban/ssn/aadhaar in dict form, hmac_key
+    # in bundle form) — the labelled-text form leaked them, and
+    # quoted license_key=/mnemonic=/seed_phrase= hid behind the
+    # quote before the colon. Token-scheme and Digest-response
+    # values are the Bearer/Basic twins. Ordinary bookkeeping
+    # (sort_key, cache_key, primary_key, account_id,
+    # status_code, token_count, public_key) stays readable:
+    # only the credential compounds match.
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:cvv|cvc|card[_-]?number|credit[_-]?card|debit[_-]?card|iban|swift[_-]?code|routing[_-]?number|account[_-]?number|ssn|aadhaar|pan[_-]?number|passport[_-]?number)[\"']?\s*[:=]\s*[\"']?)[^\s,'\";\\]{4,}([\"']?)"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:[a-z][a-z0-9]{0,20}[_-])?(?:hmac|license|licence|activation|serial|product|cd|steam|firebase|supabase|restricted|pre[_-]?shared|wep|wpa|network|vpn|wireguard|openvpn|cert|tls|ssl|decryption|vault|kms|data|saml)[_-]?key[\"']?\s*[:=]\s*[\"']?)[^\s,'\";\\]{4,}([\"']?)"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?private[_-]?key[_-]?pem[\"']?\s*[:=]\s*[\"']?)[^\s,'\";\\]{4,}([\"']?)"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:pin|unlock|door|gate|safe|lock|alarm|garage|locker|vault|keypad)[_-]code[\"']?\s*[:=]\s*[\"']?)[^\s,'\";\\]{3,}([\"']?)"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:jwt|bearer|authorization|proxy[_-]?authorization|auth[_-]?header|cookie[_-]?header|set[_-]?cookie)[\"']?\s*[:=]\s*[\"']?)(?=[^\s,'\";\\]*\d)[^\s,'\";\\]{4,}([\"']?)"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:mnemonic|seed[_-]?phrase|recovery[_-]?phrase|private[_-]?seed|xprv|gcp[_-]?service[_-]?account)[\"']?\s*[:=]\s*[\"']?)[^\s,'\";\\]{4,}([\"']?)"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:[a-z][a-z0-9]{0,20}[_-])?psk[\"']?\s*[:=]\s*[\"']?)[^\s,'\";\\]{4,}([\"']?)"),
+    re.compile(r"(?i)(\bToken\s+)(?=[^\s]*\d)[^\s]{8,}"),
+    re.compile(r"(?i)(\bDigest\b[^\n]*?\bresponse\s*=\s*\"?)[0-9a-f]{16,}"),
 ]
 
 

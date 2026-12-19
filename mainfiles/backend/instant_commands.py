@@ -1919,6 +1919,63 @@ def _parse_reminder(rest: str) -> dict[str, Any] | None:
                 "title": lead.group(1).strip()[:200],
                 "due": {"kind": "day_at", "day": "today",
                         "hour": 20, "minute": 0}}
+    # FIX34-BACKEND: noon/midnight, "this evening" and a
+    # decimal/week span are ordinary spoken reminders; every
+    # one fell through to the model (and "in a month" /
+    # "at 12 noon" were worse: saved due-less with the time
+    # buried in the title — now honoured or refused whole).
+    lead = re.match(
+        r"(?:(tomorrow|today)\s+)?at\s+(?:12\s+)?"
+        r"(noon|midnight)(?:\s+(tomorrow|today))?\s+to\s+(.+)$",
+        title, flags=re.IGNORECASE)
+    if lead:
+        if _SECOND_TIME_RE.search(lead.group(4)):
+            return None
+        hour = 12 if lead.group(2).lower() == "noon" else 0
+        day = lead.group(1) or lead.group(3)
+        due_noon: dict[str, Any] = (
+            {"kind": "day_at", "day": day.lower(),
+             "hour": hour, "minute": 0} if day else
+            {"kind": "next_at", "hour": hour, "minute": 0})
+        return {"command": "reminder",
+                "title": lead.group(4).strip()[:200],
+                "due": due_noon}
+    lead = re.match(
+        r"this\s+(morning|afternoon|evening|night)\s+to\s+(.+)$",
+        title, flags=re.IGNORECASE)
+    if lead:
+        if _SECOND_TIME_RE.search(lead.group(2)):
+            return None
+        return {"command": "reminder",
+                "title": lead.group(2).strip()[:200],
+                "due": {"kind": "day_at", "day": "today",
+                        "hour": _DAY_PART_HOUR[lead.group(1).lower()],
+                        "minute": 0}}
+    lead = re.match(
+        r"in\s+(\d+)\s+weeks?\s+to\s+(.+)$", title,
+        flags=re.IGNORECASE) or re.match(
+        r"in\s+a\s+week\s+to\s+(.+)$", title, flags=re.IGNORECASE)
+    if lead:
+        weeks = int(lead.group(1)) if lead.lastindex == 2 else 1
+        task = lead.group(lead.lastindex)
+        if not 1 <= weeks <= 52 or _SECOND_TIME_RE.search(task):
+            return None
+        return {"command": "reminder", "title": task.strip()[:200],
+                "due": {"kind": "in_minutes",
+                        "minutes": weeks * 7 * 24 * 60}}
+    lead = re.match(
+        r"in\s+(\d+)\.(\d+)\s*(hours?|hrs?|minutes?|mins?)"
+        r"\s+to\s+(.+)$", title, flags=re.IGNORECASE)
+    if lead:
+        value = float(f"{lead.group(1)}.{lead.group(2)}")
+        minutes = value * (60 if lead.group(3).lower().startswith(
+            ("hour", "hr")) else 1)
+        if minutes != int(minutes) or not 1 <= minutes <= 60 * 24 * 366 \
+                or _SECOND_TIME_RE.search(lead.group(4)):
+            return None
+        return {"command": "reminder",
+                "title": lead.group(4).strip()[:200],
+                "due": {"kind": "in_minutes", "minutes": int(minutes)}}
     lead = re.match(
         r"at\s+(half|quarter)\s+(past|to)\s+(\d{1,2})\s*(am|pm)"
         r"\s+to\s+(.+)$", title, flags=re.IGNORECASE)
@@ -2020,6 +2077,34 @@ def _parse_reminder(rest: str) -> dict[str, Any] | None:
             # no-time reminder that would never announce.
             return None
     if due["kind"] == "none":
+        # FIX34-BACKEND trailing twins of the leading forms
+        # above, plus "call at 5pm tomorrow" (the day after
+        # the clock time; "call tomorrow at 5pm" already
+        # worked).
+        match = re.search(
+            r"\s+(?:(tomorrow|today)\s+)?at\s+(?:12\s+)?"
+            r"(noon|midnight)(?:\s+(tomorrow|today))?$",
+            title, flags=re.IGNORECASE)
+        if match:
+            hour = 12 if match.group(2).lower() == "noon" else 0
+            day = match.group(1) or match.group(3)
+            due = ({"kind": "day_at", "day": day.lower(),
+                    "hour": hour, "minute": 0} if day else
+                   {"kind": "next_at", "hour": hour, "minute": 0})
+            title = title[:match.start()].strip()
+    if due["kind"] == "none":
+        match = re.search(
+            r"\s+at\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)"
+            r"\s+(tomorrow|today)$", title, flags=re.IGNORECASE)
+        if match:
+            hour = _hour24(int(match.group(1)), match.group(3))
+            minute = int(match.group(2) or 0)
+            if hour is None or minute >= 60:
+                return None
+            due = {"kind": "day_at", "day": match.group(4).lower(),
+                   "hour": hour, "minute": minute}
+            title = title[:match.start()].strip()
+    if due["kind"] == "none":
         match = re.search(
             r"\s+(?:by\s+)?(tomorrow|today)(?:\s+at\s+"
             r"(\d{1,2})(?::(\d{2}))?\s*(am|pm)?)?$",
@@ -2089,6 +2174,39 @@ def _parse_reminder(rest: str) -> dict[str, Any] | None:
                 hour, minute = (hour - 1) % 24, 60 - minute
             due = {"kind": "next_at", "hour": hour, "minute": minute}
             title = title[:match.start()].strip()
+    if due["kind"] == "none":
+        match = re.search(
+            r"\s+this\s+(morning|afternoon|evening|night)$",
+            title, flags=re.IGNORECASE)
+        if match:
+            due = {"kind": "day_at", "day": "today",
+                   "hour": _DAY_PART_HOUR[match.group(1).lower()],
+                   "minute": 0}
+            title = title[:match.start()].strip()
+    if due["kind"] == "none":
+        match = re.search(r"\s+in\s+(\d+)\s+weeks?$", title,
+                          flags=re.IGNORECASE) or re.search(
+            r"\s+in\s+a\s+week$", title, flags=re.IGNORECASE)
+        if match:
+            weeks = int(match.group(1)) if match.lastindex else 1
+            if not 1 <= weeks <= 52:
+                return None
+            due = {"kind": "in_minutes",
+                   "minutes": weeks * 7 * 24 * 60}
+            title = title[:match.start()].strip()
+    if due["kind"] == "none":
+        match = re.search(
+            r"\s+in\s+(\d+)\.(\d+)\s*"
+            r"(hours?|hrs?|minutes?|mins?)$", title,
+            flags=re.IGNORECASE)
+        if match:
+            value = float(f"{match.group(1)}.{match.group(2)}")
+            minutes = value * (60 if match.group(3).lower()
+                               .startswith(("hour", "hr")) else 1)
+            if minutes != int(minutes) or not 1 <= minutes <= 60 * 24 * 366:
+                return None
+            due = {"kind": "in_minutes", "minutes": int(minutes)}
+            title = title[:match.start()].strip()
     if not title:
         return None
     # FIX9-JARVIS: two stated times ("call in 2 hours tomorrow",
@@ -2133,6 +2251,10 @@ _SECOND_TIME_RE = re.compile(
     r"|\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b"
     r"|\blater\s+(?:today|tonight)\b|\blater\s*$"
     r"|\b(?:half|quarter)\s+(?:past|to)\s+\d{1,2}\s*(?:am|pm)\b"
+    # FIX34-BACKEND: noon/midnight, a week span or a decimal
+    # span beside a parsed time is a second stated time.
+    r"|\b(?:noon|midnight)\b|\bin\s+(?:\d+|a)\s+weeks?\b"
+    r"|\bin\s+\d+\.\d+\s*(?:hours?|minutes?)\b"
     r"|\bin\s+the\s+(?:morning|afternoon|evening)\b)",
     re.IGNORECASE)
 
@@ -2157,6 +2279,11 @@ _UNSUPPORTED_TIME_RE = re.compile(
     r"(?:\btonight\b|\bnext\s+(?:week|month|year)\b"
     r"|\bin\s+(?:a|an|one)\s+(?:minute|hour|day|week)\b"
     r"|\bin\s+\d+\s*(?:weeks?|months?|seconds?|secs?)\b"
+    # FIX34-BACKEND: "in a month" / "in a fortnight" saved a
+    # due-less reminder titled with the whole phrase (the
+    # in-a-week sibling already refused).
+    r"|\bin\s+(?:a|an|one)\s+(?:month|year|fortnight)\b"
+    r"|\bin\s+\d+\s*(?:years?|fortnights?)\b"
     r"|\bat\s+\d{1,2}:\d{2}\b(?!\s*(?:am|pm)\b)"
     r"|\b(?:tomorrow|today)\s+(?:morning|afternoon|evening|night)\b"
     r"|\bon\s+(?:monday|tuesday|wednesday|thursday|friday|"
