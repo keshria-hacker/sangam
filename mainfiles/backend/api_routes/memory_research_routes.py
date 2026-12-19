@@ -289,7 +289,7 @@ async def apply_memory_ops(payload: OpsApplyIn,
 
 @router.get("/memory/notes")
 async def list_note_rows(user=Depends(get_current_user)):
-    notes = list_memory_notes()
+    notes = list_memory_notes(owner_id=user.id)
     if not notes:
         return {"notes": [], "empty_state": (
             "No memory notes yet. Save a memory and it appears here "
@@ -299,7 +299,7 @@ async def list_note_rows(user=Depends(get_current_user)):
 
 @router.get("/memory/notes/{filename}")
 async def get_note_row(filename: str, user=Depends(get_current_user)):
-    note = read_memory_note(filename)
+    note = read_memory_note(filename, owner_id=user.id)
     if note is None:
         raise HTTPException(status_code=404, detail="Note not found")
     return note
@@ -316,14 +316,14 @@ class NoteIn(BaseModel):
 async def create_note_row(payload: NoteIn, user=Depends(get_current_user)):
     try:
         return write_memory_note(payload.type, payload.title, payload.body,
-                                 source=payload.source)
+                                 source=payload.source, owner_id=user.id)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.post("/memory/notes/normalize")
 async def normalize_note_rows(user=Depends(get_current_user)):
-    return normalize_memory_notes()
+    return normalize_memory_notes(owner_id=user.id)
 
 
 # ------------------------------------------------------------ research jobs

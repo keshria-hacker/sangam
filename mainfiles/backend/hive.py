@@ -133,11 +133,20 @@ class AgentRecord:
     session: str = ""
     archived: bool = False
     send_only: bool = False
+    # FIX19-BACKEND: the account that created the agent. Empty is
+    # legacy (pre-owner registry) and stays visible to every
+    # account, the single-owner-legacy rule; a stamped agent's
+    # mailbox is its owner's alone.
+    owner_id: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return {"id": self.id, "role": self.role, "cwd": self.cwd,
                 "session": self.session, "archived": self.archived,
-                "send_only": self.send_only}
+                "send_only": self.send_only, "owner_id": self.owner_id}
+
+    def visible_to(self, owner_id: str | None) -> bool:
+        return not self.owner_id or owner_id is None \
+            or self.owner_id == owner_id
 
 
 class Hive:
@@ -174,7 +183,8 @@ class Hive:
                 out[agent_id] = AgentRecord(id=agent_id, role=data.get("role", ""),
                                             cwd=data.get("cwd", ""), session=data.get("session", ""),
                                             archived=bool(data.get("archived", False)),
-                                            send_only=bool(data.get("send_only", False)))
+                                            send_only=bool(data.get("send_only", False)),
+                                            owner_id=str(data.get("owner_id") or ""))
         return out
 
     def _save_registry(self, registry: dict[str, AgentRecord]) -> None:
@@ -182,12 +192,15 @@ class Hive:
                       json.dumps({k: v.to_dict() for k, v in registry.items()}, indent=2))
 
     def create_agent(self, agent_id: str, role: str, cwd: str = "",
-                     session: str = "", identity: str = "") -> AgentRecord:
+                     session: str = "", identity: str = "",
+                     owner_id: str = "") -> AgentRecord:
         with _REGISTRY_LOCK:
-            return self._create_agent_locked(agent_id, role, cwd, session, identity)
+            return self._create_agent_locked(agent_id, role, cwd, session,
+                                             identity, owner_id)
 
     def _create_agent_locked(self, agent_id: str, role: str, cwd: str = "",
-                             session: str = "", identity: str = "") -> AgentRecord:
+                             session: str = "", identity: str = "",
+                             owner_id: str = "") -> AgentRecord:
         agent_id = (agent_id or "").strip()
         if (not agent_id or len(agent_id) > 200 or "/" in agent_id
                 or "\\" in agent_id or agent_id in (".", "..")):
@@ -195,7 +208,8 @@ class Hive:
         registry = self.load_registry()
         if agent_id in registry:
             raise ValueError(f"agent already exists: {agent_id}")
-        record = AgentRecord(id=agent_id, role=role, cwd=cwd, session=session or agent_id)
+        record = AgentRecord(id=agent_id, role=role, cwd=cwd,
+                             session=session or agent_id, owner_id=owner_id)
         adir = self.agents_dir / agent_id
         (adir / "inbox").mkdir(parents=True, exist_ok=True)
         (adir / "outbox").mkdir(parents=True, exist_ok=True)
@@ -303,7 +317,7 @@ class Hive:
         return [aid for aid, rec in registry.items()
                 if aid != sender and not rec.archived and not rec.send_only]
 
-    def route_messages(self) -> dict[str, Any]:
+    def route_messages(self, owner_id: str | None = None) -> dict[str, Any]:
         """Drain every agent's outbox into recipients' inboxes.
 
         Returns a summary: delivered / bounced / archived_notified /
@@ -315,6 +329,10 @@ class Hive:
         registry = self.load_registry()
         summary = {"delivered": 0, "bounced": 0, "archived_notified": 0, "filed_archived": 0}
         for agent_id in sorted(registry):
+            # FIX19-BACKEND: routing drains (and deletes) outbox
+            # mail, so a caller routes only its own + legacy agents.
+            if not registry[agent_id].visible_to(owner_id):
+                continue
             outbox = self._agent_dir(agent_id) / "outbox"
             if not outbox.exists():
                 continue
@@ -326,7 +344,12 @@ class Hive:
                 # Resolve the human alias to god BEFORE any other rule.
                 recipient = GOD_ID if msg.recipient == HUMAN_ALIAS else msg.recipient
                 if msg.broadcast:
-                    for target in self.select_broadcast_targets(registry, msg.sender):
+                    sender_owner = registry.get(msg.sender)
+                    targets = [t for t in self.select_broadcast_targets(
+                        registry, msg.sender)
+                        if registry[t].visible_to(
+                            sender_owner.owner_id if sender_owner else None)]
+                    for target in targets:
                         self._deliver(target, msg)
                         summary["delivered"] += 1
                     self._log("message.broadcast", {"id": msg.id, "sender": msg.sender})
@@ -362,7 +385,8 @@ class Hive:
 
     # --------------------------------------------------------- closing time
 
-    def closing_time_broadcast(self) -> HiveMessage:
+    def closing_time_broadcast(self,
+                               owner_id: str | None = None) -> HiveMessage:
         """Broadcast CLOSING TIME from god to all live agents."""
         registry = self.load_registry()
         msg = HiveMessage(id=_new_id("msg"), sender=GOD_ID, recipient="*",
@@ -370,11 +394,12 @@ class Hive:
                           body="Closing time: finish up and reply with a CLOSING-TIME-ACK.",
                           broadcast=True)
         for target in self.select_broadcast_targets(registry, GOD_ID):
-            self._deliver(target, msg)
+            if registry[target].visible_to(owner_id):
+                self._deliver(target, msg)
         self._log("closing_time.broadcast", {"id": msg.id})
         return msg
 
-    def collect_acks(self) -> dict[str, Any]:
+    def collect_acks(self, owner_id: str | None = None) -> dict[str, Any]:
         """Collect CLOSING-TIME-ACKs from god's inbox.
 
         An ACK counts only when its subject matches exactly and its
@@ -388,11 +413,14 @@ class Hive:
         for msg in self.inbox_messages(GOD_ID):
             if msg.subject == CLOSING_TIME_ACK_SUBJECT:
                 rec = registry.get(msg.sender)
-                if rec is not None and not rec.archived:
+                if rec is not None and not rec.archived \
+                        and rec.visible_to(owner_id):
                     acks.append(msg.sender)
             if msg.subject == CLOSING_TIME_COMPLETE_SUBJECT and msg.sender == GOD_ID:
                 god_complete = True
-        live = [aid for aid, rec in registry.items() if aid != GOD_ID and not rec.archived]
+        live = [aid for aid, rec in registry.items()
+                if aid != GOD_ID and not rec.archived
+                and rec.visible_to(owner_id)]
         return {"acked": sorted(set(acks)), "missing": sorted(set(live) - set(acks)),
                 "god_complete": god_complete, "all_acked": set(live) <= set(acks)}
 

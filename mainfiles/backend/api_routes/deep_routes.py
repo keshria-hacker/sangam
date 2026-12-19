@@ -853,10 +853,23 @@ class HiveMessageIn(BaseModel):
     broadcast: bool = False
 
 
+def _hive_visible_agent(hive: Any, agent_id: str, user: Any) -> Any:
+    """FIX19-BACKEND: a stamped hive agent is its owner's alone —
+    another account gets the same 404 as an unknown agent, for
+    archive and both mailboxes. Legacy (unstamped) agents stay
+    visible, the single-owner-legacy rule. An id with mailbox
+    files but no registry record is unknown, not readable."""
+    record = hive.get_agent(agent_id)
+    if record is None or not record.visible_to(user.id):
+        raise HTTPException(404, f"unknown agent: {agent_id}")
+    return record
+
+
 @router.get("/teams/hive/agents")
 async def hive_agents(user: Any = Depends(get_current_user)):
     hive = _hive()
-    return {"agents": [_dump(a) for a in hive.load_registry().values()]}
+    return {"agents": [_dump(a) for a in hive.load_registry().values()
+                       if a.visible_to(user.id)]}
 
 
 @router.post("/teams/hive/agents", status_code=201)
@@ -864,7 +877,8 @@ async def hive_create_agent(payload: HiveAgentIn, user: Any = Depends(get_curren
     hive = _hive()
     try:
         return _dump(hive.create_agent(payload.agent_id, payload.role, cwd=payload.cwd,
-                                       session=payload.session, identity=payload.identity))
+                                       session=payload.session, identity=payload.identity,
+                                       owner_id=user.id))
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
 
@@ -872,6 +886,7 @@ async def hive_create_agent(payload: HiveAgentIn, user: Any = Depends(get_curren
 @router.post("/teams/hive/agents/{agent_id}/archive")
 async def hive_archive_agent(agent_id: str, user: Any = Depends(get_current_user)):
     hive = _hive()
+    _hive_visible_agent(hive, agent_id, user)
     try:
         return _dump(hive.archive_agent(agent_id))
     except (ValueError, KeyError) as exc:
@@ -881,6 +896,13 @@ async def hive_archive_agent(agent_id: str, user: Any = Depends(get_current_user
 @router.post("/teams/hive/messages", status_code=201)
 async def hive_send_message(payload: HiveMessageIn, user: Any = Depends(get_current_user)):
     hive = _hive()
+    # FIX19-BACKEND: no writing into another account's agent
+    # outbox, and no injecting mail into its inbox. Unknown/legacy
+    # senders keep the recorded-and-bounced behaviour.
+    for agent_id in (payload.sender, payload.recipient):
+        record = hive.get_agent(agent_id)
+        if record is not None and not record.visible_to(user.id):
+            raise HTTPException(404, f"unknown agent: {agent_id}")
     try:
         return _dump(hive.send_message(payload.sender, payload.recipient, payload.subject, payload.body,
                                        reply_expected=payload.reply_expected, broadcast=payload.broadcast))
@@ -891,6 +913,7 @@ async def hive_send_message(payload: HiveMessageIn, user: Any = Depends(get_curr
 @router.get("/teams/hive/agents/{agent_id}/inbox")
 async def hive_inbox(agent_id: str, user: Any = Depends(get_current_user)):
     hive = _hive()
+    _hive_visible_agent(hive, agent_id, user)
     try:
         return {"messages": [_dump(m) for m in hive.inbox_messages(agent_id)]}
     except ValueError as exc:
@@ -900,6 +923,7 @@ async def hive_inbox(agent_id: str, user: Any = Depends(get_current_user)):
 @router.get("/teams/hive/agents/{agent_id}/outbox")
 async def hive_outbox(agent_id: str, user: Any = Depends(get_current_user)):
     hive = _hive()
+    _hive_visible_agent(hive, agent_id, user)
     try:
         return {"messages": [_dump(m) for m in hive.outbox_messages(agent_id)]}
     except ValueError as exc:
@@ -908,17 +932,17 @@ async def hive_outbox(agent_id: str, user: Any = Depends(get_current_user)):
 
 @router.post("/teams/hive/route")
 async def hive_route(user: Any = Depends(get_current_user)):
-    return _hive().route_messages()
+    return _hive().route_messages(owner_id=user.id)
 
 
 @router.post("/teams/hive/closing")
 async def hive_closing(user: Any = Depends(get_current_user)):
-    return _dump(_hive().closing_time_broadcast())
+    return _dump(_hive().closing_time_broadcast(owner_id=user.id))
 
 
 @router.get("/teams/hive/closing/acks")
 async def hive_acks(user: Any = Depends(get_current_user)):
-    return _hive().collect_acks()
+    return _hive().collect_acks(owner_id=user.id)
 
 
 class BreakerBeatIn(BaseModel):

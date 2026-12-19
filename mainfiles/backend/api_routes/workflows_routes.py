@@ -1668,12 +1668,18 @@ class BundleImportIn(KeyedIn):
 
 @router.post("/workflows/import-bundle", status_code=201)
 async def import_workflow_bundle(payload: BundleImportIn,
+                                 request: Request,
                                  db: AsyncSession = Depends(get_db),
                                  user=Depends(get_current_user)):
     try:
         name, definition = parse_workflow_bundle(payload.bundle)
     except WorkflowError as exc:
         raise HTTPException(status_code=422, detail=redact_error_message(str(exc))) from exc
+    # FIX19-BACKEND: importing is paused/manual, but a PAT could
+    # still plant send/skill/agent/file-write steps the create and
+    # restore guards refuse — the owner enabling the import later
+    # would run steps the token was never allowed to save.
+    _pat_workflow_guard(request, definition, "manual", False)
     async def _produce():
         wf = Workflow(
             id=f"wf-{uuid.uuid4().hex[:12]}", user_id=user.id,

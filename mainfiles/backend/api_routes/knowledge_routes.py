@@ -1592,7 +1592,7 @@ async def search_knowledge(
 
         notes = await asyncio.to_thread(
             search_memory_notes, q, limit, fuzzy=fuzzy,
-            note_type=note_type, tag=tag, score=score)
+            note_type=note_type, tag=tag, score=score, owner_id=user.id)
     # FIN-5 ranking preserved: stable sort by score over round-robin.
     results = [item for group in zip_longest(
         memories, documents, conversations, notes) for item in group if item]
