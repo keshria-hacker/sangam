@@ -92,7 +92,7 @@ export async function renderStudioSection(container) {
           placeholder="Provider base URL (optional)">
         <input id="genKey" class="provider-key-input" type="password" autocomplete="off"
           aria-label="Your provider API key" placeholder="Your provider API key">
-        <button class="btn-primary" id="genCreate">Generate</button>
+        <button class="btn-primary" id="genCreate" aria-label="Generate video or music">Generate</button>
       </div>
       <p class="settings-hint">Your key is used for this job only and is never stored — so retrying a failed job needs the key entered again. Generation happens at your provider and can take minutes; the job keeps running if you leave this tab.</p>
       <div id="genResult" role="status"></div>

@@ -524,12 +524,26 @@ function fixRequiredMarks(root) {
       && root.ownerDocument.querySelector(`label[for="${CSS.escape(field.id)}"]`))
       || field.closest('label');
     if (!label) {
-      // No label to mark: the name itself says required.
+      // No label to mark: the name itself says required, and the
+      // placeholder (or a visible star) says it to sighted users too
+      // — FIX44-C measured 11 aria-only required fields (Files web
+      // address, Calendar/Life forms, Settings search test) with no
+      // visible required cue before submit.
       const name = field.getAttribute('aria-label') || '';
       if (name && !/required/i.test(name)) {
         field.setAttribute('aria-label', `${name} (required)`);
-        field.dataset.sgRequiredMark = '1';
       }
+      const placeholder = field.getAttribute('placeholder') || '';
+      if (placeholder && !/required/i.test(placeholder)) {
+        field.setAttribute('placeholder', `${placeholder} (required)`);
+      } else if (!placeholder && field.parentElement) {
+        const mark = document.createElement('span');
+        mark.className = 'sg-required-mark';
+        mark.setAttribute('aria-hidden', 'true');
+        mark.textContent = '*';
+        field.after(mark);
+      }
+      field.dataset.sgRequiredMark = '1';
       continue;
     }
     if (/[*]|required/i.test(label.textContent || '')) continue;

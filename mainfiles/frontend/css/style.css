@@ -4352,7 +4352,9 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
   }
   .library ul li .btn {
     flex: 1 1 auto;
-    min-height: 36px;
+    /* FIX44-C: was 36px, under the 40px floor at tablet widths
+       (Security Enable/Disable measured 83x36 at 768). */
+    min-height: 40px;
   }
   .library pre {
     max-width: 100%;
@@ -5322,7 +5324,7 @@ body[data-pref-show-message-avatars="false"] .msg-avatar{display:none;}
    One comfortable floor everywhere; nothing moves or disappears. */
 .btn-sm{min-height:36px;}
 a.btn-secondary,a.btn-primary{display:inline-flex; align-items:center;}
-.btn-primary,.btn-secondary,.btn-danger{min-height:40px;}
+.btn-primary,.btn-secondary,.btn-danger,.btn{min-height:40px;}
 .btn-primary.btn-sm,.btn-secondary.btn-sm,.btn-danger.btn-sm{min-height:36px;}
 .icon-btn{width:40px; height:40px;}
 .composer-attach{width:40px; height:40px;}
@@ -5844,7 +5846,7 @@ body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="no
    under the floor on phones; Files/Code/Library form controls and
    Code checkbox labels likewise. Desktop unchanged. */
 @media (pointer:coarse){
-  .btn-primary.btn-sm,.btn-secondary.btn-sm,.btn-danger.btn-sm{min-height:44px;}
+  .btn-primary.btn-sm,.btn-secondary.btn-sm,.btn-danger.btn-sm,.btn{min-height:44px;}
   .files-workspace :is(select,input:not([type="checkbox"])){min-height:44px;}
   .library :is(select,input:not([type="checkbox"]):not([type="file"])){min-height:44px;}
   .code-agent :is(select,input:not([type="checkbox"])){min-height:44px;}

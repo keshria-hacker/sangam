@@ -462,7 +462,7 @@ export function renderWebSearchSection(container) {
         <div class="settings-search-test">
           <input class="provider-key-input" data-search-query type="search"
             placeholder="Try a current topic…" aria-label="Web search test query" maxlength="2000" required>
-          <button class="btn-secondary btn-sm" type="submit" disabled>Search</button>
+          <button class="btn-secondary btn-sm" type="submit" disabled aria-label="Search the web (test)" title="Checking web search first…">Search</button>
         </div>
       </form>
       <p class="settings-hint" data-search-status role="status"></p>

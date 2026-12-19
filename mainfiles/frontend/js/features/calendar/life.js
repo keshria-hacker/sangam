@@ -110,7 +110,7 @@ export async function renderLifeSection(container) {
       <input type="number" name="value" placeholder="Value" aria-label="Value" step="any" required>
       <input type="text" name="from_unit" placeholder="From (km, acre, gb, cup…)" aria-label="From unit" required maxlength="8">
       <input type="text" name="to_unit" placeholder="To (mi, lb, f…)" aria-label="To unit" required maxlength="8">
-      <button type="submit" class="btn-secondary btn-sm">Convert</button>
+      <button type="submit" class="btn-secondary btn-sm" aria-label="Convert units">Convert</button>
       <span data-life-convert-out role="status"></span>
     </form>
     <p><button type="button" class="btn-secondary btn-sm" data-life-export>Export my life data (JSON)</button>

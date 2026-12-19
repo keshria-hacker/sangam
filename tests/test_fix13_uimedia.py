@@ -88,7 +88,7 @@ def test_voice_configure_then_act_stop_honest():
 def test_media_studio_primary_and_honest_fields():
     # Studio Generate was secondary while every sibling primary led;
     # lyrics showed for video; ref2's two jobs had no subheads.
-    assert '<button class="btn-primary" id="genCreate">Generate</button>' in STUDIO
+    assert '<button class="btn-primary" id="genCreate" aria-label="Generate video or music">Generate</button>' in STUDIO
     assert 'placeholder="Lyrics (music only, optional)" hidden' in STUDIO
     assert "select('#genLyrics').hidden = event.target.value !== 'music'" in STUDIO
     assert MEDIA.count('class="sg-subhead"') == 2
