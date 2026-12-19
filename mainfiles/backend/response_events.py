@@ -932,6 +932,20 @@ _SECRET_PATTERNS = [
     # monkey=/donkey=/hockey=) survives.
     # Mirrored in the other scrub list.
     re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:[a-z][a-z0-9]{0,20}[_-])?(?:clerk|discord|telegram|slack|github|gitlab|docker|npm|pypi|vercel|netlify|sentry|datadog|mongodb|redis|csrf|otp|totp|wallet|hf|ollama|lmstudio|sagemaker|ec2|rds|dynamo|snowflake|databricks|kafka|rabbitmq|elastic|solr|algolia|typesense|meilisearch|chroma|faiss|milvus|lancedb|turso|planetscale|neon|railway|fly|deno|bun)[_-]?key[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{4,}([\"']?)"),
+    # FIX41-C: session/hash/fingerprint/device/vehicle
+    # credential labels rode through both lists —
+    # user_session=/auth_session=/login_session= (session=
+    # was known, the compound was not), api_hash=/
+    # session_hash=/face_hash=/voice_hash= (password_hash
+    # and fingerprint_hash were known), device/browser/
+    # canvas_fingerprint, bare puk=/imei=/imsi= (their
+    # _number/_code compounds were known), mac_address=/
+    # device_serial= and vin/chassis/engine/vehicle_number
+    # + license_plate. Ordinary order/invoice/ticket/
+    # booking/tracking/reference numbers, order_id/
+    # customer_id/account_id and sort_key/cache_key stay
+    # readable. Mirrored in the other scrub list.
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:(?:user|auth|login|admin|account)[_-]?session|(?:api|session|face|voice|biometric|device)[_-]?hash|(?:device|browser|canvas)[_-]?fingerprint|puk|imei|imsi|mac[_-]?address|device[_-]?serial|(?:vin|chassis|engine|vehicle)[_-]?number|licen[cs]e[_-]?plate)[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{3,}([\"']?)"),
 ]
 
 
@@ -957,7 +971,7 @@ _PLAIN_SCRUB_TRIGGER_RE = re.compile(
     r"material|paper|authenticator|factor|birth|conn|mpin|"
     r"puk|totp|mfa|csrf|xsrf|pem|keystore|pepper|passkey|"
     r"kubeconfig|xprv|pat|oauth|grant|biometric|fingerprint|"
-    r"kerberos|keytab|voice|retina|template|[a-z]{24,}")
+    r"kerberos|keytab|voice|retina|template|imei|imsi|mac|vin|plate|chassis|[a-z]{24,}")
 _PLAIN_TEXT_RE = re.compile(r"[a-z ]*")
 _PLAIN_IDENT_RE = re.compile(r"[a-z][a-z0-9_.-]{0,63}")
 

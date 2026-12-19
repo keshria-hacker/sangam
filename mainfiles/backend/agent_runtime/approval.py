@@ -336,7 +336,23 @@ _SECRET_KEY_JOINED = ("apikey", "privatekey", "accesstoken",
                       "teamkey", "userkey", "customerkey",
                       "sellerkey", "buyerkey", "adminkey",
                       "tenantkey", "bitcoinseed",
-                      "ethereumseed", "solanaseed", "pskvalue")
+                      "ethereumseed", "solanaseed", "pskvalue",
+                      # FIX41-C: session/hash/fingerprint/
+                      # device/vehicle compounds whose text
+                      # forms FIX41-C scrubs — the tray key
+                      # list (and undo journal sharing it)
+                      # had not learned them. order_id/
+                      # customer_id stay readable.
+                      "usersession", "authsession",
+                      "loginsession", "apihash", "facehash",
+                      "voicehash", "biometrichash",
+                      "devicehash", "devicefingerprint",
+                      "browserfingerprint", "canvasfingerprint",
+                      "imei", "imsi", "macaddress",
+                      "deviceserial", "vinnumber",
+                      "chassisnumber", "enginenumber",
+                      "vehiclenumber", "licenseplate",
+                      "licenceplate")
 # Secrets also hide inside plain strings: a command line
 # (--token=… / --password …), a URL query (?api_key=…), a header
 # line (Authorization: …, Cookie: …), URL userinfo.

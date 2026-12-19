@@ -177,6 +177,18 @@ async def export_media(media_id: str, current_user=Depends(get_current_user)):
     stored = _stored_media_file(attachment)
     if stored is None:
         raise HTTPException(status_code=404, detail="Media file missing")
+    # FIX41-C: refuse by size BEFORE reading — the old order
+    # read the whole stored file into RAM (a multi-GB video
+    # beside its stored copy) and only then applied the
+    # 8 MiB bundle cap. The post-read check stays for the
+    # stat/read race.
+    try:
+        if stored.stat().st_size > _MEDIA_EXPORT_MAX_BYTES:
+            raise HTTPException(
+                status_code=422,
+                detail="Media is too large to export as a JSON bundle")
+    except OSError:
+        raise HTTPException(status_code=404, detail="Media file missing") from None
     try:
         data = await run_in_threadpool(stored.read_bytes)
     except OSError:

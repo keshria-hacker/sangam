@@ -308,10 +308,23 @@ async def create_group(payload: GroupIn, db: AsyncSession = Depends(get_db),
 @router.get("/group-chats")
 async def list_groups(db: AsyncSession = Depends(get_db),
                       user=Depends(get_current_user)):
+    # FIX41-C: light list — the picker reads id/title and
+    # loads the chosen group whole from the detail route,
+    # but every row hauled/parsed/shipped participants_json
+    # (6 personas x 2,000 chars; 50 groups = 624 KB).
+    # Participants are omitted here; detail returns them.
     rows = (await db.execute(
-        select(GroupConversation).where(GroupConversation.user_id == user.id)
-        .order_by(desc(GroupConversation.updated_at)).limit(50))).scalars().all()
-    return {"group_chats": [group_out(g) for g in rows]}
+        select(GroupConversation.id, GroupConversation.title,
+               GroupConversation.order_mode,
+               GroupConversation.created_at,
+               GroupConversation.updated_at)
+        .where(GroupConversation.user_id == user.id)
+        .order_by(desc(GroupConversation.updated_at)).limit(50))).all()
+    return {"group_chats": [{
+        "id": g.id, "title": g.title, "order_mode": g.order_mode,
+        "created_at": g.created_at.isoformat() if g.created_at else None,
+        "updated_at": g.updated_at.isoformat() if g.updated_at else None,
+    } for g in rows]}
 
 
 @router.get("/group-chats/{group_id}")

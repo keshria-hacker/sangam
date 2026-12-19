@@ -121,6 +121,15 @@ _PAT_ALWAYS_BLOCKED_PATTERNS = (
     re.compile(r"^/connectors/[^/]+/(authorize|callback)$"),
     re.compile(r"^/chats/[^/]+/share$"),
     re.compile(r"^/settings/providers/[^/]+/models/refresh$"),
+    # FIX41-C: two more GETs that fetch, so a read PAT could
+    # trigger them — gateway/status probes the configured
+    # gateway with the stored gateway key (the models/refresh
+    # precedent), and workflows/external/status probes the
+    # owner's configured graph server (often a LAN address).
+    # Session-only for every scope; reads of stored state
+    # (gateway aliases, external config) unchanged.
+    re.compile(r"^/gateway/status$"),
+    re.compile(r"^/workflows/external/status$"),
 )
 # Provider-key mutation/test and device management are session-only.
 _PAT_BLOCKED_MUTATION_PATTERNS = (
@@ -513,6 +522,17 @@ _PAT_BLOCKED_MUTATION_PATTERNS = (
     re.compile(r"^/prompt-ide/runs$"),
     re.compile(r"^/agents/code-review/two-axis$"),
     re.compile(r"^/media/graph/run$"),
+    # FIX41-C: still-open spend doors of the same kinds. An
+    # admin-lite PAT could A/B-evaluate an eval proposal
+    # (baseline + candidate runs, cases x model, plus an
+    # optional judge — running the suite was session-only,
+    # evaluating its proposal was not) and render a whole
+    # podcast episode (TTS per script line, no line cap — the
+    # media-graph engine-spend precedent). Proposal reads/
+    # drafts, podcast reads/script generation (single call)
+    # and ordinary admin-lite writes unchanged.
+    re.compile(r"^/eval-suites/[^/]+/proposals/[^/]+/evaluate$"),
+    re.compile(r"^/podcasts/[^/]+/render$"),
 )
 
 # Extra writes the "chat" scope allows on top of read.
