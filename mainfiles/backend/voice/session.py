@@ -450,7 +450,32 @@ def is_sensitive_tool(tool: str | None) -> bool:
             # voice-approvable.
             "setpublic", "updatesoftware", "applyloan",
             "openbankaccount", "handoveraccount", "tipdriver",
-            "offerjob", "acceptjob", "prescribemedicine")):
+            "offerjob", "acceptjob", "prescribemedicine",
+            # FIX40-BACKEND: disburse a loan / credit an
+            # account (pay twins), accept a contract
+            # (accept-terms twin), update a card, take down /
+            # flag content (report twin), allow access (grant
+            # twin), change username (change-name twin), call/
+            # dial emergency, hire a driver (hire twin),
+            # raise/cut salary, file a tax return (file-taxes
+            # twin), claim/settle insurance, admit/discharge
+            # a patient, cast a vote, plead guilty, consent/
+            # refuse treatment, living will / power of
+            # attorney, mortgage/foreclose/evict, recall a
+            # product and alter a table tokenised to no
+            # sensitive token. Schedule/rate stay approvable.
+            "disburseloan", "creditaccount",
+            "acceptcontract", "updatecard", "takedown",
+            "flagcontent", "allowaccess", "changeusername",
+            "callemergency", "dialemergency", "hiredriver",
+            "increasesalary", "decreasesalary",
+            "filetaxreturn", "claiminsurance", "settleclaim",
+            "admitpatient", "dischargepatient",
+            "voteelection", "castvote", "pleadguilty",
+            "consenttreatment", "refusetreatment",
+            "livingwill", "powerofattorney",
+            "mortgageproperty", "forecloseproperty",
+            "evicttenant", "recallproduct", "altertable")):
         return True
     if joined in ("cancel_delegation", "cancel_night_item") or \
             joined.endswith(("_cancel_delegation",
@@ -576,6 +601,17 @@ _APPROVE = frozenset({
     "yes confirm", "confirmed go ahead", "bilkul karo",
     "haan bilkul", "ji karo", "chalo karo", "chalo kar do",
     "manzoor hai", "yes manzoor",
+    # FIX40-BACKEND: equally clear forms decided nothing.
+    # Hedged forms ("maybe yes", "yes but wait", "fine",
+    # "alright", "sounds good", "accha" alone) still decide
+    # nothing.
+    "yes do it please", "do it now please", "i confirm it",
+    "confirm it please", "ok do it", "haan karo",
+    "theek hai karo", "accha karo", "achha karo",
+    "please karo", "zaroor karo", "pakka karo",
+    "sahi hai karo", "permission hai",
+    "meri permission hai", "ijazat hai", "haan ijazat hai",
+    "manzoori hai", "haan manzoor hai", "thik hai", "pakka",
 })
 _DENY = frozenset({
     "no", "nope", "deny", "denied", "stop", "cancel", "do not",
@@ -627,6 +663,13 @@ _DENY = frozenset({
     "i reject", "i deny", "not approved", "band karo abhi",
     "reject kar do", "nahi manzoor", "permission nahi",
     "no permission",
+    # FIX40-BACKEND: equally clear forms decided nothing.
+    # Deferrals ("not now", "wait please", "hold please")
+    # still decide nothing.
+    "no reject", "dont do it", "no proceed", "roko",
+    "nahi manzoori", "ijazat nahi", "permission nahi hai",
+    "manzoor nahi hai", "cancel kar do please",
+    "reject kar do please",
 })
 
 

@@ -136,8 +136,15 @@ _TIME_ALT_RE = re.compile(
     r"^(?:(?P<h1>[0-9]|[01]\d|2[0-3])[:.](?P<m1>[0-5]\d|[0-9])"
     r"|(?P<h2>[0-9]|[01]\d|2[0-3])"
     r"|(?P<h3>[01]\d|2[0-3])(?P<m3>[0-5]\d)"
-    r"|(?P<h4>1[0-2]|[1-9])(?:[:.](?P<m4>[0-5]\d|[0-9]))?"
+    # FIX40-BACKEND: a zero-padded meridiem hour ("07:30am")
+    # was refused/corrupt while "7:30am" and "0730am" worked.
+    r"|(?P<h4>1[0-2]|0[1-9]|[1-9])"
+    r"(?:[:.](?P<m4>[0-5]\d|[0-9]))?"
     r"\s*(?P<meridiem>[ap]m)"
+    # FIX40-BACKEND: a bare three-digit clock ("730" /
+    # "700") was refused/corrupt while "0730" and "730am"
+    # worked.
+    r"|(?P<h6>[0-9])(?P<m6>[0-5]\d)"
     # FIX39-BACKEND: the compact meridiem clock ("730am" /
     # "0700am" / "1230pm") was refused/corrupt while "7:30am"
     # and bare "0730" worked.
@@ -164,6 +171,22 @@ def parse_quiet_time(value: Any) -> time | None:
                   flags=re.IGNORECASE)
     text = re.sub(r"^(\d{1,2})h$", r"\1", text,
                   flags=re.IGNORECASE)
+    # FIX40-BACKEND: "22h30m" / "10h30pm" (h clock with the
+    # minute unit / a meridiem) and the dash clock
+    # ("22-00" / "10-30pm") were refused/corrupt while
+    # "22h30" and "22:00" worked. Normalise to those
+    # spellings; "25-00" / "10-60pm" / "00:30am" stay
+    # corrupt downstream.
+    text = re.sub(r"^(\d{1,2})h(\d{2})m?\s*([ap]m)?$",
+                  lambda m: f"{m.group(1)}:{m.group(2)}"
+                            f"{m.group(3) or ''}",
+                  text, flags=re.IGNORECASE)
+    text = re.sub(r"^(\d{1,2})h\s*([ap]m)$", r"\1\2", text,
+                  flags=re.IGNORECASE)
+    text = re.sub(r"^(\d{1,2})-(\d{2})\s*([ap]m)?$",
+                  lambda m: f"{m.group(1)}:{m.group(2)}"
+                            f"{m.group(3) or ''}",
+                  text, flags=re.IGNORECASE)
     match = _TIME_RE.match(text) or _TIME_ALT_RE.match(text)
     if not match:
         return None
@@ -181,6 +204,8 @@ def parse_quiet_time(value: Any) -> time | None:
         return time(int(groups["h2"]), 0)
     if groups.get("h3") is not None:
         return time(int(groups["h3"]), int(groups["m3"]))
+    if groups.get("h6") is not None:
+        return time(int(groups["h6"]), int(groups["m6"]))
     return time(int(match.group(1)), int(match.group(2)))
 
 

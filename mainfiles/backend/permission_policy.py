@@ -434,6 +434,14 @@ DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
             r"|\bkubectl\s+delete\s+(?:all|pv|"
             r"persistentvolume)\b"
             r"|\bpulumi\s+destroy\b"
+            # FIX40-BACKEND: terraform apply -destroy is
+            # terraform destroy spelled as apply, podman
+            # volume/system prune is the docker twin, and
+            # deleting every secret is the delete-all twin.
+            r"|\bterraform\s+apply\b[^;&|]*-destroy\b"
+            r"|\bpodman\s+(?:system\s+prune\b[^;&|]*--volumes"
+            r"|volume\s+prune\b)"
+            r"|\bkubectl\s+delete\s+secrets?\b[^;&|]*--all\b"
             r"|\bhelm\s+(?:uninstall|delete)\b"
             r"|\bdocker\s+(?:rm|rmi)\b[^;&|]*\$\(\s*docker\s+"
             r"(?:ps|images)\b"
@@ -479,10 +487,55 @@ DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
             # twin). The .pub half and ordinary reads stay.
             r"|(?:~[A-Za-z0-9_-]*|\$\{?HOME\}?|/home/[^/\s'\"]+)"
             r"/(?:\.aws/credentials|\.netrc|\.kube/config|"
-            r"\.docker/config\.json|\.config/gh/hosts\.yml)\b)"),
+            r"\.docker/config\.json|\.config/gh/hosts\.yml)\b"
+            # FIX40-BACKEND: the other credential stores a read
+            # hands to the model/transcript — Azure/gcloud/
+            # Terraform token files, the Vault token, GPG
+            # private keys, an SSH .pem, the NSS key DB, the
+            # macOS keychain and the password store (the
+            # id_rsa/.aws twins). Ordinary reads stay allowed.
+            r"|(?:~[A-Za-z0-9_-]*|\$\{?HOME\}?|/home/[^/\s'\"]+)"
+            r"/(?:\.azure/accessTokens\.json|"
+            r"\.config/gcloud/(?:credentials\.db|"
+            r"application_default_credentials\.json|"
+            r"access_tokens\.db)|"
+            r"\.terraform\.d/credentials\.tfrc\.json|"
+            r"\.vault-token|\.gnupg/private-keys-v1\.d/|"
+            r"\.ssh/[^/\s'\"]+\.pem|\.pki/nssdb/key4\.db|"
+            r"Library/Keychains/[^/\s'\"]+\.keychain|"
+            r"\.password-store/))"),
         "Reading a credential file would hand the secret to "
         "the model and the transcript. It is never an agent "
         "action.",
+    ),
+    (
+        # FIX40-BACKEND: fetching a secret through its own CLI
+        # (gpg export, pass/op/vault/cloud secret managers,
+        # kubectl secret -o yaml, the macOS keychain, a
+        # secret-named environment variable) or uploading a
+        # credential file with curl/wget hands the secret to
+        # the model/transcript or a remote host — the
+        # credential-read twin with no cat in it. Listing
+        # secret names and ordinary env reads stay allowed.
+        "destructive-bash/secret-fetch",
+        re.compile(
+            r"\bgpg\b[^;&|]*--(?:export|delete)-secret-keys?\b"
+            r"|\bpass\s+show\b"
+            r"|\bop\s+(?:item\s+get|read)\b"
+            r"|\bvault\s+(?:kv\s+get|read)\b"
+            r"|\baws\s+secretsmanager\s+get-secret-value\b"
+            r"|\bgcloud\s+secrets\s+versions\s+access\b"
+            r"|\baz\s+keyvault\s+secret\s+show\b"
+            r"|\bkubectl\s+get\s+secrets?\b[^;&|]*"
+            r"(?:-o|--output)[=\s]+(?:yaml|json)\b"
+            r"|\bsecurity\s+find-(?:generic|internet)-password\b"
+            r"|\bprintenv\s+[A-Za-z0-9_]*(?:SECRET|TOKEN|"
+            r"PASSWORD|PASSWD|API_?KEY|PRIVATE_?KEY)[A-Za-z0-9_]*\b"
+            r"|\b(?:curl|wget)\b[^;&|]*@(?:~|\$\{?HOME\}?|"
+            r"/home/[^/\s'\"]+)/\.(?:ssh|aws|gnupg)/"),
+        "Fetching or uploading a secret would hand it to the "
+        "model, the transcript or a remote host. It is never "
+        "an agent action.",
     ),
 ]
 

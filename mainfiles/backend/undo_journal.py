@@ -165,6 +165,31 @@ _SECRET_KEY_RE = re.compile(
     r"fingerprint[_-]?id|face[_-]?id[_-]?data|"
     r"iris[_-]?scan|palm[_-]?print|biometric[_-]?data|"
     r"health[_-]?id|subscription[_-]?key|"
+    # FIX40-BACKEND: *_number identity/financial compounds,
+    # gift/redeem codes, backup/challenge answers, biometric
+    # hash/embedding/data, health/insurance cards, workspace/
+    # project/team/user/customer/seller/buyer/admin/tenant
+    # keys, coin seeds and beneficiary/wallet addresses rode
+    # through journaling (the tray list learned them too;
+    # named here so the journal stands alone).
+    r"ration[_-]?card[_-]?number|"
+    r"driving[_-]?licen[cs]e[_-]?number|"
+    r"medical[_-]?record[_-]?number|insurance[_-]?number|"
+    r"policy[_-]?number|imei[_-]?number|sim[_-]?number|"
+    r"(?:credit|debit)[_-]?card[_-]?number|"
+    r"voter(?:[_-]?id)?[_-]?number|"
+    r"(?:epf|uan|pf|esi|tan|cin|din|transit|aba|cheque|"
+    r"check|loan|mortgage|pension|atm|pin|otp|mpin|cvc|gstin|totp)"
+    r"[_-]?number|(?:beneficiary|sender|receiver)[_-]?account|"
+    r"(?:wallet|bitcoin|ethereum)[_-]?address|"
+    r"(?:gift|redeem|redemption)[_-]?code|"
+    r"(?:backup|challenge)[_-]?answer|"
+    r"fingerprint[_-]?hash|(?:face|voice)[_-]?embedding|"
+    r"(?:iris|palm|gait|dna|genome)[_-]?data|"
+    r"(?:health|insurance)[_-]?card|"
+    r"(?:workspace|project|organization|organisation|team|"
+    r"user|customer|seller|buyer|admin|tenant)[_-]?key|"
+    r"(?:bitcoin|ethereum|solana)[_-]?seed|psk[_-]?value|"
     r"(?<![a-z])(?:passport|psk)(?![a-z]))", re.IGNORECASE)
 # FIX3-CHAT: a bare "key"/"auth" field is secret only when its value
 # is credential-shaped — setting_restore payloads legitimately carry
