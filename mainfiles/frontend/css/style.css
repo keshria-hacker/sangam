@@ -7396,6 +7396,9 @@ input[type="range"]{accent-color:var(--accent);}
   .composer-meta .token-counter{height:28px;min-height:28px;}
 }
 
+/* FIX31-A: 431-640 menu widths. */
+@media (min-width:431px) and (max-width:640px){.model-dropdown{right:auto;width:min(360px,calc(100vw - 24px));}}
+@media (min-width:431px) and (max-width:640px) and (pointer:fine){.composer-more{grid-template-columns:minmax(0,1fr);width:min(320px,94vw);max-height:min(70dvh,520px);}}
 /* FIX21-CHAT: composer premium perfection (docs/planning/fix21/).
    Before (probe_fix21_chat.py): composer 462-1250 vs message edge
    461-1249 at 1440px, 704 vs 702 at 1024px; Mode/Tools/Tune

@@ -137,6 +137,8 @@ export function initSlashMenu(textarea, signal, { workspaceCommands } = {}) {
       </button>`).join('') +
       `<div class="slash-hint">↑↓ navigate · Enter or Tab select · Esc close</div>`;
     menu.classList.remove('hidden');
+    menu.style.maxHeight = `${Math.max(120, Math.min(320,
+      composer.getBoundingClientRect().top - 16))}px`;
     menu.querySelector('.slash-item.active')?.scrollIntoView({ block: 'nearest' });
     syncFade();
     // FIX11-UI: the textarea owns focus; name the highlighted option
