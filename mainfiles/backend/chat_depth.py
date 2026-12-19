@@ -176,6 +176,40 @@ def extractive_summary(messages: list[Any], focus: str = "") -> str:
 _QUESTION_RE = re.compile(r"[^.!?\n]{8,140}\?")
 
 
+def plain_followup_chip(chip: str) -> bool:
+    """FIX41-E2E: a small model answered the follow-up prompt
+    with '{"answer": "Pune"}' and that JSON became a suggestion
+    chip the owner could not understand (and clicking it sent
+    JSON as the next message). A chip must be a plain sentence
+    a person would send — never JSON/code/markup."""
+    text = (chip or "").strip()
+    if not 3 <= len(text) <= 160:
+        return False
+    if any(c in text for c in '{}[]`<>'):
+        return False
+    if re.search(r'"[^"]+"\s*:', text):
+        return False
+    if not any(c.isalpha() for c in text):
+        return False
+    # A chip is a next message to SEND: a question or a plain
+    # request. The small model also returned statements
+    # ("Pune", "I said Pune.") — sending those back is the
+    # confusion the owner reported, so they fall back to the
+    # heuristic chips instead.
+    words = re.findall(r"[A-Za-z']+", text)
+    if len(words) < 2:
+        return False
+    if "?" in text:
+        return True
+    return words[0].lower() in {
+        "give", "explain", "tell", "show", "what", "how", "why",
+        "can", "compare", "summarise", "summarize", "list",
+        "write", "make", "create", "help", "go", "describe",
+        "suggest", "add", "turn", "convert", "check", "find",
+        "plan", "draft", "improve", "continue", "expand",
+        "translate", "calculate", "open", "run", "fix"}
+
+
 def heuristic_followups(last_user: str, last_assistant: str) -> list[str]:
     """Deterministic follow-up chips from the last reply's own shape:
     its questions first, then its headings, then generic deepenings.
@@ -183,7 +217,7 @@ def heuristic_followups(last_user: str, last_assistant: str) -> list[str]:
     chips: list[str] = []
     for match in _QUESTION_RE.findall(last_assistant or ""):
         q = match.strip().lstrip("-*# >")
-        if q and q not in chips and len(q) <= 140:
+        if q and q not in chips and plain_followup_chip(q):
             chips.append(q)
         if len(chips) >= 2:
             break
@@ -191,7 +225,7 @@ def heuristic_followups(last_user: str, last_assistant: str) -> list[str]:
         heading = line.strip().lstrip("#").strip().strip("*")
         if line.strip().startswith("#") and 3 <= len(heading) <= 60:
             chip = f"Go deeper on: {heading}"
-            if chip not in chips:
+            if chip not in chips and plain_followup_chip(chip):
                 chips.append(chip)
         if len(chips) >= MAX_FOLLOWUPS:
             break
@@ -216,19 +250,21 @@ def parse_followups(text: str) -> list[str]:
         try:
             parsed = json.loads(raw[start:end + 1])
             if isinstance(parsed, list):
-                chips = [str(c).strip() for c in parsed if str(c).strip()]
+                chips = [str(c).strip() for c in parsed
+                         if isinstance(c, str)
+                         and plain_followup_chip(c)]
         except (ValueError, RecursionError):
             chips = []
     if not chips:
         for line in raw.splitlines():
             cleaned = re.sub(r"^\s*(?:[-*•]|\d+[.)])\s*", "", line).strip().strip('"')
-            if 3 <= len(cleaned) <= 160:
+            if plain_followup_chip(cleaned):
                 chips.append(cleaned)
     seen: set[str] = set()
     out = []
     for chip in chips:
         key = chip.lower()
-        if key not in seen and len(chip) <= 160:
+        if key not in seen and plain_followup_chip(chip):
             seen.add(key)
             out.append(chip)
     return out[:MAX_FOLLOWUPS]

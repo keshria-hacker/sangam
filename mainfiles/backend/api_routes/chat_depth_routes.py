@@ -503,9 +503,13 @@ async def follow_up_suggestions(chat_id: str, payload: FollowUpsIn,
     except (ValueError, RecursionError):
         generation = {}
     cached = generation.get("followups")
-    if not payload.refresh and isinstance(cached, dict) \
-            and isinstance(cached.get("suggestions"), list) and cached["suggestions"]:
-        return {"suggestions": cached["suggestions"],
+    # FIX41-E2E: cached chips from before the plain-chip rule
+    # (e.g. '{"answer": "Pune"}') must not keep showing.
+    cached_chips = parse_followups(json.dumps(
+        cached.get("suggestions"))) if isinstance(cached, dict) \
+        and isinstance(cached.get("suggestions"), list) else []
+    if not payload.refresh and cached_chips:
+        return {"suggestions": cached_chips,
                 "source": cached.get("source", "model"),
                 "message_id": last_assistant.id, "cached": True}
     last_user = next((m.content for m in reversed(messages)
