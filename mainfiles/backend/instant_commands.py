@@ -1821,6 +1821,133 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     if capitalise:
         return {"command": "case_text", "kind": "capitalise",
                 "text": capitalise.group(1).strip()}
+    # FIX37-E2E: next demo-day stats/money/text asks fell
+    # through to the model — median/mode/range, simple and
+    # compound interest, primes between, sort, simplify
+    # fraction/ratio, consonants, first/last letter, remove
+    # spaces, fraction-of in words, date plus/minus days, BMI
+    # weight-first labelled. Strict whole-message grammar;
+    # look-alikes ("median income in india essay", "mode of
+    # transport in india history") still fall through.
+    _list = (r"(-?\d+(?:\.\d+)?"
+             r"(?:[ ,]+(?:and )?-?\d+(?:\.\d+)?)+)")
+    stats_list = re.fullmatch(
+        r"(median|mode|range) of " + _list, low)
+    if stats_list:
+        values = [float(v) for v in re.findall(
+            r"-?\d+(?:\.\d+)?", stats_list.group(2))]
+        if 2 <= len(values) <= 50:
+            return {"command": "stats_list",
+                    "kind": stats_list.group(1), "values": values}
+        return None
+    interest_calc = re.fullmatch(
+        r"(simple|compound) interest (?:on )?(?:principal )?"
+        r"([\d,]+(?:\.\d+)?)(?: rupees)?"
+        r"(?: at| rate) " + _num + r"\s*(?:%|percent)?"
+        r"(?: for| time) " + _num + r"(?: years?)?", low)
+    if interest_calc:
+        principal = float(interest_calc.group(2).replace(",", ""))
+        rate = float(interest_calc.group(3))
+        years = float(interest_calc.group(4))
+        if 0 < principal <= 10**9 and 0 <= rate <= 100 \
+                and 0 < years <= 100:
+            return {"command": "interest_calc",
+                    "kind": interest_calc.group(1),
+                    "principal": principal, "rate": rate,
+                    "years": years}
+        return None
+    prime_between = re.fullmatch(
+        r"prime numbers between (\d{1,5}) and (\d{1,5})", low)
+    if prime_between:
+        lo_n, hi_n = (int(prime_between.group(1)),
+                      int(prime_between.group(2)))
+        if lo_n < hi_n <= 10000:
+            return {"command": "prime_between",
+                    "lo": lo_n, "hi": hi_n}
+        return None
+    sort_numbers = re.fullmatch(
+        r"sort (?:numbers )?" + _list
+        + r"(?: (ascending|descending))?", low)
+    if sort_numbers:
+        values = [float(v) for v in re.findall(
+            r"-?\d+(?:\.\d+)?", sort_numbers.group(1))]
+        if 2 <= len(values) <= 50:
+            return {"command": "sort_numbers", "values": values,
+                    "descending":
+                        sort_numbers.group(2) == "descending"}
+        return None
+    simplify = re.fullmatch(
+        r"simplify (fraction|ratio) (-?\d{1,9})[/:](-?\d{1,9})",
+        low)
+    if simplify and int(simplify.group(3)) != 0:
+        return {"command": "simplify",
+                "kind": simplify.group(1),
+                "a": int(simplify.group(2)),
+                "b": int(simplify.group(3))}
+    consonants = re.fullmatch(
+        r"(?:count consonants in|how many consonants in|"
+        r"consonants in)[:\s]+([A-Za-z][A-Za-z'\-]{0,60})",
+        raw, flags=re.IGNORECASE)
+    if consonants:
+        return {"command": "consonant_count",
+                "text": consonants.group(1).strip()}
+    letter_edge = re.fullmatch(
+        r"(first|last) letter of ([A-Za-z][A-Za-z'\-]{0,60})",
+        raw, flags=re.IGNORECASE)
+    if letter_edge:
+        return {"command": "letter_edge",
+                "kind": letter_edge.group(1).lower(),
+                "text": letter_edge.group(2).strip()}
+    remove_spaces = re.fullmatch(
+        r"remove spaces from[:\s]+(.{1,300})", raw,
+        flags=re.IGNORECASE)
+    if remove_spaces:
+        return {"command": "remove_spaces",
+                "text": remove_spaces.group(1).strip()}
+    fraction_of = re.fullmatch(
+        r"(one|two|three|four) "
+        r"(half|halves|third|thirds|quarter|quarters|fourth|"
+        r"fourths|fifth|fifths|tenth|tenths) of "
+        r"([\d,]+(?:\.\d+)?)", low)
+    if fraction_of:
+        numerators = {"one": 1, "two": 2, "three": 3, "four": 4}
+        denominators = {"half": 2, "halves": 2, "third": 3,
+                        "thirds": 3, "quarter": 4, "quarters": 4,
+                        "fourth": 4, "fourths": 4, "fifth": 5,
+                        "fifths": 5, "tenth": 10, "tenths": 10}
+        num_f = numerators[fraction_of.group(1)]
+        den_f = denominators[fraction_of.group(2)]
+        if num_f < den_f:
+            amount = fraction_of.group(3).replace(",", "")
+            return {"command": "calculate",
+                    "expression": f"({num_f}/{den_f})*({amount})"}
+        return None
+    date_shift = re.fullmatch(
+        r"(?:add (\d{1,4}) days? to|subtract (\d{1,4}) days? "
+        r"from|(\d{1,4}) days? (after|before)) "
+        r"(\d{4}-\d{2}-\d{2})", low)
+    if date_shift:
+        days = int(date_shift.group(1) or date_shift.group(2)
+                   or date_shift.group(3))
+        sign = -1 if (date_shift.group(2)
+                      or date_shift.group(4) == "before") else 1
+        if days <= 3660:
+            return {"command": "date_shift",
+                    "days": sign * days,
+                    "date": date_shift.group(5)}
+        return None
+    bmi_w = re.fullmatch(
+        r"bmi weight " + _num + r"\s*kg(?: and)? height " + _num
+        + r"\s*(cm|m|metres?|meters?)", low)
+    if bmi_w:
+        weight = float(bmi_w.group(1))
+        height = float(bmi_w.group(2))
+        height_m = height / 100 if bmi_w.group(3) == "cm" \
+            else height
+        if 10 <= weight <= 500 and 0.5 <= height_m <= 2.5:
+            return {"command": "bmi", "weight_kg": weight,
+                    "height_m": height_m}
+        return None
     if low in ("what needs me", "what needs my attention",
                "anything need me", "does anything need me",
                "what happened", "status digest",
@@ -3715,6 +3842,125 @@ async def run_instant_command(  # noqa: PLR0911, PLR0912, PLR0915 — one branch
             command,
             f"The next prime after {plan['value']} "
             f"is {candidate}.")
+    # FIX37-E2E execution for the demo-day tools above.
+    if command == "stats_list":
+        values = sorted(plan["values"])
+        listed = ", ".join(
+            str(int(v)) if v == int(v) else f"{v:g}"
+            for v in plan["values"])
+        if plan["kind"] == "median":
+            mid = len(values) // 2
+            pick = values[mid] if len(values) % 2 else \
+                (values[mid - 1] + values[mid]) / 2
+            shown = str(int(pick)) if pick == int(pick) \
+                else f"{pick:g}"
+            return _result(
+                command, f"The median of {listed} is {shown}.")
+        if plan["kind"] == "range":
+            pick = values[-1] - values[0]
+            shown = str(int(pick)) if pick == int(pick) \
+                else f"{pick:g}"
+            return _result(
+                command, f"The range of {listed} is {shown}.")
+        counts = {v: plan["values"].count(v)
+                  for v in set(plan["values"])}
+        best = max(counts.values())
+        if best == 1:
+            return _result(
+                command,
+                f"No number repeats in {listed}, "
+                "so there is no mode.")
+        modes = sorted(v for v, c in counts.items() if c == best)
+        shown = ", ".join(
+            str(int(v)) if v == int(v) else f"{v:g}"
+            for v in modes)
+        noun = "mode" if len(modes) == 1 else "modes"
+        return _result(
+            command,
+            f"The {noun} of {listed} is {shown} "
+            f"(appears {best} times).")
+    if command == "interest_calc":
+        principal, rate, years = (plan["principal"],
+                                  plan["rate"], plan["years"])
+        if plan["kind"] == "simple":
+            interest = principal * rate * years / 100
+        else:
+            interest = principal * (
+                (1 + rate / 100) ** years - 1)
+        shown = (str(int(interest))
+                 if interest == int(interest)
+                 else f"{interest:.2f}".rstrip("0").rstrip("."))
+        total = principal + interest
+        shown_total = (str(int(total)) if total == int(total)
+                       else f"{total:.2f}".rstrip("0").rstrip("."))
+        return _result(
+            command,
+            f"{plan['kind'].title()} interest on "
+            f"{principal:g} at {rate:g} percent for "
+            f"{years:g} years is {shown}. "
+            f"Total amount is {shown_total}.")
+    if command == "prime_between":
+        lo_n, hi_n = plan["lo"], plan["hi"]
+        found = [str(n) for n in range(max(lo_n, 2), hi_n + 1)
+                 if all(n % d for d in range(2, int(n ** 0.5) + 1))]
+        return _result(
+            command,
+            f"Prime numbers between {lo_n} and {hi_n}: "
+            f"{', '.join(found) if found else 'none'}.")
+    if command == "sort_numbers":
+        ordered = sorted(plan["values"],
+                           reverse=plan["descending"])
+        shown = ", ".join(
+            str(int(v)) if v == int(v) else f"{v:g}"
+            for v in ordered)
+        direction = "descending" if plan["descending"] \
+            else "ascending"
+        return _result(
+            command, f"Sorted {direction}: {shown}.")
+    if command == "simplify":
+        import math  # noqa: PLC0415 — lazy: rare path
+
+        a, b = plan["a"], plan["b"]
+        if b < 0:
+            a, b = -a, -b
+        divisor = math.gcd(abs(a), b) or 1
+        sep = "/" if plan["kind"] == "fraction" else ":"
+        return _result(
+            command,
+            f"{plan['a']}{sep}{plan['b']} simplified is "
+            f"{a // divisor}{sep}{b // divisor}.")
+    if command == "consonant_count":
+        text = plan["text"]
+        count = sum(1 for ch in text.lower()
+                    if ch.isalpha() and ch not in "aeiou")
+        noun = "consonant" if count == 1 else "consonants"
+        return _result(
+            command, f"That has {count} {noun}.")
+    if command == "letter_edge":
+        text = plan["text"]
+        letter = text[0] if plan["kind"] == "first" else text[-1]
+        return _result(
+            command,
+            f"The {plan['kind']} letter of {text} is {letter}.")
+    if command == "remove_spaces":
+        return _result(
+            command, "".join(plan["text"].split()))
+    if command == "date_shift":
+        from datetime import date, timedelta  # noqa: PLC0415
+
+        try:
+            base = date.fromisoformat(plan["date"])
+        except ValueError:
+            return _result(
+                command,
+                "That date does not exist — please check it.")
+        shifted = base + timedelta(days=plan["days"])
+        return _result(
+            command,
+            f"{abs(plan['days'])} days "
+            f"{'after' if plan['days'] >= 0 else 'before'} "
+            f"{base.strftime('%d %B %Y')} is "
+            f"{shifted.strftime('%d %B %Y')}.")
     if command == "calculate":
         from .tools.calculator import calculate_arithmetic  # noqa: PLC0415 — lazy: keep instant import light
 
