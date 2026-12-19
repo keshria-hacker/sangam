@@ -671,11 +671,11 @@ def test_current_shape_pointers_match_measured_tree():
     # P33-DOCS: the pointers the Phase 32 consolidation missed must
     # not lag again (ARCH schema section + runbook Alembic/tables sat
     # at Phase 30, audit/design/credits pointers at Phase 31).
-    assert "75 revisions, single head `f7sec1a2b3c4`" in arch  # FIX7-SEC
+    assert "77 revisions, single head `f17spd1a2b3c4`" in arch  # FIX20-SEC measured chain
     assert "full 188-table metadata" in arch
     assert "69 revisions, single head `p47tell1a2b3`" not in arch
-    assert "75 Alembic revisions, 188 tables" in runbook
-    assert "single head `f7sec1a2b3c4`) is a verified mirror" in runbook  # FIX7-SEC
+    assert "77 revisions," in runbook  # FIX20-SEC current chain, not the dated Phase-51 clause
+    assert "single head `f17spd1a2b3c4`) is a verified mirror" in runbook  # FIX20-SEC
     assert "p47tell1a2b3" not in runbook
     # P34-DOCS/P35-DOCS: same lag class each phase (frozen-audit and
     # repo-coverage pointers, notices/register/design/credits sat a
@@ -799,8 +799,8 @@ def test_current_shape_pointers_match_measured_tree():
     # Phase 39; CODEX head pointer current; push state 39-40 local.
     assert "Phase 41 P41-DOCS" in docs_design
     codex = _doc("docs/planning/CODEX_PROGRESS.md")
-    assert codex.splitlines()[2].startswith("## Fix-and-perfect round 18")  # FIX18 seam
-    assert "34 defect groups" in codex.splitlines()[3]  # FIX18 seam
+    assert codex.splitlines()[2].startswith("## Fix-and-perfect round 19")  # FIX20-SEC: seam moved head, pin lagged
+    assert "30 defect groups" in codex.splitlines()[3]  # FIX20-SEC round-19 head
     assert "post-Phase-50 fix work local only" in readme  # FIX7 final: Phase 50 pushed bf07a074
     assert "Phase 45–51 local only" in coverage
     assert "style.css:5392" in docs_design

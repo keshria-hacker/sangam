@@ -768,7 +768,7 @@ Acceptance criteria:
 
 ### E17-S4 · 8 points · Implemented (foundation); expansion held
 
-As a user, I want to choose my language (22-language foundation: 13 full + 9 core packs), so that Sangam meets me in my language; full all-Indian-languages expansion is held by owner decision, not forgotten.
+As a user, I want to choose my language (22 scheduled languages plus English: 12 scheduled languages and English translate the full core catalogue, the other 10 carry a core pack), so that Sangam meets me in my language; full all-Indian-languages expansion is held by owner decision, not forgotten.
 
 Acceptance criteria:
 - Foundation landed; expansion parked until the owner reopens it — recorded, not claimed complete

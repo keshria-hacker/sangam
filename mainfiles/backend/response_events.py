@@ -394,7 +394,7 @@ _SECRET_PATTERNS = [
     re.compile(r"sbp_[A-Za-z0-9]{20,}"),
     re.compile(r"re_[A-Za-z0-9_\-]{24,}"),
     re.compile(r"lin_api_[A-Za-z0-9]{20,}"),
-    re.compile(r"ntn_[0-9]{20,}"),
+    re.compile(r"ntn_[A-Za-z0-9]{20,}"),
     re.compile(r"figd_[A-Za-z0-9_\-]{20,}"),
     re.compile(r"sntrys_[A-Za-z0-9_\-]{20,}"),
     re.compile(r"(?:fo1|rnd|nfp|cfat)_[A-Za-z0-9_\-]{20,}"),
@@ -479,6 +479,14 @@ _SECRET_PATTERNS = [
     re.compile(r"([?&#]code=)[A-Za-z0-9_\-\.]{16,}"),
     re.compile(r"(?i)((?:recovery|verification|backup|security|pairing|access|mfa|two[-_ ]factor)[-_ ]code\s*[:=]\s*)[^\s]{4,}"),
     re.compile(r"(?i)((?:totp|otp|mfa|authenticator)\s+secret\s+)[A-Z2-7]{16,}"),
+    # FIX20-SEC: prose label forms ("my password is X", "the api
+    # key is X", "your OTP is 123456") rode through both lists —
+    # only colon/equals/space forms were known, and the space
+    # form cannot cross the word "is". The value must still look
+    # secret-shaped (contains a digit) so ordinary sentences
+    # ("password is required", "token is invalid") survive.
+    re.compile(r"(?i)(\b(?:password|passwd|passphrase|api[ _\-]?key|access[ _\-]?token|auth[ _\-]?token|client[ _\-]?secret|secret|token|credential)\s+is\s*[:=]?\s+)(?=[^\s]*\d)[^\s]{4,}"),
+    re.compile(r"(?i)(\b(?:otp|totp|pin|passcode|verification code|recovery code|security code|one[- ]time code)\s+is\s*[:=]?\s+)\d{4,8}\b"),
 ]
 
 
@@ -516,6 +524,13 @@ _PII_PATTERNS = [
     re.compile(r"(?<!\d)(?:\d[ -]?){15,16}(?!\d)"),
     # IPv4 address.
     re.compile(r"(?<!\d)(?:\d{1,3}\.){3}\d{1,3}(?!\d)"),
+    # FIX20-SEC: Indian PAN (ABCDE1234F shape) and UPI handles
+    # (name@okhdfcbank — no dotted TLD, so the e-mail pattern
+    # above never matched them). UPI suffixes are the known
+    # bank/app handles only, so user@host and code decorators
+    # survive.
+    re.compile(r"\b[A-Z]{5}[0-9]{4}[A-Z]\b"),
+    re.compile(r"(?i)(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]{2,}@(?:okhdfcbank|okicici|okaxis|oksbi|okbizaxis|paytm|ybl|ibl|axl|upi|apl|waicici|wahdfcbank|waaxis|wasbi|jio|axisbank|hdfcbank|icici|kotak|yesbank|idfcbank|federal|indus|barodampay)\b"),
 ]
 
 

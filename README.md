@@ -1,6 +1,6 @@
 <div align="center">
 
-Latest milestone (fix-and-perfect round 8, 2026-12-18): 737 test files (731 top-level), first-load 454,873 B gz source (budget 455,000), 9,754 passed-equivalent / 0 genuine / 112 skipped, tabs 406 + smoke 155 PASS, EPICS.md 19 epics/90 stories/761 points, counts 729/4/0, local only, no push.
+Latest milestone (fix-and-perfect round 19, 2026-12-19): 30 defect groups, 10,252 passed-equivalent / 0 genuine / 112 skipped (delta-verified, no full rerun claimed), first-load 447,293 B gz source (budget 455,000), journeys 17/17, tabs 406 + smoke 155 PASS, EPICS.md 19 epics/90 stories/761 points, counts 729/4/0, local only, no push. Earlier milestone (fix-and-perfect round 8, 2026-12-18): 737 test files (731 top-level), first-load 454,873 B gz source, 9,754 passed-equivalent / 0 genuine / 112 skipped.
 
 <p align="center">
   <img

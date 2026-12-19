@@ -101,7 +101,7 @@ const SECTIONS = [
   { id: 'crawl', group: 'more', label: 'Import a website', desc: 'Save a whole public site into Knowledge — only with your approval.' },
   // P3-38: watched folders — incremental KB sync (manual Sync now +
   // sync-on-create; no background watcher).
-  { id: 'sync', group: 'more', label: 'Watched folders', desc: 'Mirror a folder into Knowledge — only added or changed files are re-ingested.' },
+  { id: 'sync', group: 'more', label: 'Watched folders', desc: 'Mirror a folder into Knowledge — only added or changed files are read again.' },
 ];
 
 // Each mounted Knowledge workspace owns its graph and outstanding reads.
@@ -2249,7 +2249,7 @@ async function retrieveDocuments(bodyEl) {
     const data = await (await apiFetch(`/knowledge/retrieve?q=${encodeURIComponent(q)}`)).json();
     const results = data.results || [];
     if (!results.length) {
-      box.innerHTML = '<p class="settings-hint">No matching documents. Upload a document or ingest a page first.</p>';
+      box.innerHTML = '<p class="settings-hint">No matching documents. Upload a document or save a web page first.</p>';
       return;
     }
     box.innerHTML = results.map((r) => {
@@ -2420,7 +2420,7 @@ function wirePageIngestion(bodyEl) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ url }),
       })).json();
-      showToast({ type: 'success', title: 'Page ingested' });
+      showToast({ type: 'success', title: 'Web page saved' });
       if (!form.isConnected) return;
       if (input.value.trim() === url) input.value = '';
       updateDraft();
