@@ -353,8 +353,8 @@ def _allowlist_out(row: SecurityAllowlistTarget) -> dict:
             "created_at": row.created_at.isoformat() if row.created_at else None}
 
 
-def _run_out(row: SecurityRun) -> dict:
-    return {
+def _run_out(row: SecurityRun, *, include_result: bool = True) -> dict:
+    out = {
         "id": row.id, "target": row.target, "scope": row.scope,
         "tool_class": row.tool_class, "status": row.status, "phase": row.phase,
         "isolation": row.isolation, "isolation_warning": row.isolation_warning,
@@ -362,12 +362,14 @@ def _run_out(row: SecurityRun) -> dict:
         "browser_automation_approved": row.browser_automation_approved,
         "browser_security_approved": row.browser_security_approved,
         "browser_cancelled": row.browser_cancelled,
-        # D-STAB6-3: corrupt result degrades to {} — the run
-        # stays listed with its other fields intact.
-        "result": loads_or(row.result_json, {}),
         "created_at": row.created_at.isoformat() if row.created_at else None,
         "updated_at": row.updated_at.isoformat() if row.updated_at else None,
     }
+    if include_result:
+        # D-STAB6-3: corrupt result degrades to {} — the run
+        # stays listed with its other fields intact.
+        out["result"] = loads_or(row.result_json, {})
+    return out
 
 
 def _finding_out(row: SecurityFinding) -> dict:
@@ -603,11 +605,25 @@ async def create_run(payload: RunIn, db: AsyncSession = Depends(get_db),
 
 @router.get("/security/runs")
 async def list_runs(db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
+    # FIX31-C: light list — the Security screen shows target/status/
+    # phase/tool/isolation and loads findings/barrier/judge/audit per
+    # run; it never reads ``result``. Hauling and parsing every run's
+    # result_json whole (200 x 50 KB in the bench: 10.1 MB payload)
+    # was pure waste. ``result`` is omitted, not emptied; the detail
+    # route still returns it.
     rows = (await db.execute(
-        select(SecurityRun).where(SecurityRun.user_id == user.id)
+        select(SecurityRun.id, SecurityRun.target, SecurityRun.scope,
+               SecurityRun.tool_class, SecurityRun.status,
+               SecurityRun.phase, SecurityRun.isolation,
+               SecurityRun.isolation_warning, SecurityRun.image_used,
+               SecurityRun.browser_automation_approved,
+               SecurityRun.browser_security_approved,
+               SecurityRun.browser_cancelled, SecurityRun.created_at,
+               SecurityRun.updated_at)
+        .where(SecurityRun.user_id == user.id)
         .order_by(desc(SecurityRun.created_at))
-    )).scalars().all()
-    return {"runs": [_run_out(r) for r in rows]}
+    )).all()
+    return {"runs": [_run_out(r, include_result=False) for r in rows]}
 
 
 @router.get("/security/runs/{run_id}")

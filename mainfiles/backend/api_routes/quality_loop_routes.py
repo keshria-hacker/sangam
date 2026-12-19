@@ -38,7 +38,7 @@ from backend.quality_loop import (
 )
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import desc, select
+from sqlalchemy import desc, literal_column, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..jsonutil import loads_or  # P30-PERF: corrupt-blob-safe stored JSON
@@ -361,24 +361,46 @@ async def list_datasets(
     db: AsyncSession = Depends(get_db),
     user=Depends(get_current_user),
 ):
-    """Latest version of each of the user's datasets."""
-    rows = (
-        (
-            await db.execute(
-                select(QualityDataset)
-                .where(QualityDataset.user_id == user.id)
-                .order_by(desc(QualityDataset.created_at))
-                .limit(200)
-            )
-        )
-        .scalars()
-        .all()
-    )
-    latest: dict[str, QualityDataset] = {}
+    """Latest version of each of the user's datasets.
+
+    FIX31-C: light list — the Quality panel shows name/version/
+    entry_count/created_from and loads entries from the pinned
+    version route, but every one of the 200 version rows hauled and
+    parsed entries_json whole just to count it (and shipped the
+    latest entries in the payload). entry_count is computed in SQL
+    (array length; object key count and text length keep the old
+    len(loads_or(...)) semantics, corrupt degrades to 0) and
+    ``entries`` is omitted, not emptied. Selection (200 newest rows,
+    latest version per name, first-seen order) is unchanged.
+    """
+    entry_count = literal_column(
+        "CASE WHEN json_valid(quality_datasets.entries_json) = 1 THEN "
+        "CASE json_type(quality_datasets.entries_json) "
+        "WHEN 'array' THEN "
+        "json_array_length(quality_datasets.entries_json) "
+        "WHEN 'object' THEN (SELECT count(*) FROM "
+        "json_each(quality_datasets.entries_json)) "
+        "WHEN 'text' THEN "
+        "length(json_extract(quality_datasets.entries_json, '$')) "
+        "ELSE 0 END ELSE 0 END")
+    rows = (await db.execute(
+        select(QualityDataset.id, QualityDataset.name,
+               QualityDataset.version, entry_count.label("entry_count"),
+               QualityDataset.created_from, QualityDataset.created_at)
+        .where(QualityDataset.user_id == user.id)
+        .order_by(desc(QualityDataset.created_at))
+        .limit(200)
+    )).all()
+    latest: dict[str, object] = {}
     for row in rows:
         if row.name not in latest or row.version > latest[row.name].version:
             latest[row.name] = row
-    return {"datasets": [_dataset_out(r) for r in latest.values()]}
+    return {"datasets": [{
+        "id": r.id, "name": r.name, "version": r.version,
+        "entry_count": int(r.entry_count or 0),
+        "created_from": r.created_from,
+        "created_at": r.created_at.isoformat() if r.created_at else None,
+    } for r in latest.values()]}
 
 
 @router.post("/quality-loop/datasets/{name}/collect")

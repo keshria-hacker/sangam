@@ -61,6 +61,7 @@ from backend.spec_workflow import (
     MAX_BUG_FIX_ROUNDS,
     converge_loop,
     find_spec_artifact_id,
+    find_spec_artifact_ids,
     latest_convergence_report,
     list_project_specs,
     new_bug_id,
@@ -371,18 +372,18 @@ async def list_bugs(pid: str, db: AsyncSession = Depends(get_db)):
     rows = await db.execute(_bug_rows(pid))
     bugs = parse_bug_records(list(rows.scalars().all()))
     project = await resolve_spec_project(db, pid)
-    out = []
-    for b in bugs.values():
-        artifact_id = None
-        if project is not None:
-            artifact_id = await find_spec_artifact_id(
-                db, project["project_id"], project["user_id"],
-                f"Bugs/{b['id']} — {b['title']}")
-        out.append({"id": b["id"], "title": b["title"],
-                    "status": b["status"], "verdict": b["verdict"],
-                    "fix_attempts": len(b["fix_attempts"]),
-                    "artifact_id": artifact_id})
-    return out
+    # FIX31-C: one batched artifact lookup, not one query per bug.
+    artifact_ids = {}
+    if project is not None and bugs:
+        artifact_ids = await find_spec_artifact_ids(
+            db, project["project_id"], project["user_id"],
+            [f"Bugs/{b['id']} — {b['title']}" for b in bugs.values()])
+    return [{"id": b["id"], "title": b["title"],
+             "status": b["status"], "verdict": b["verdict"],
+             "fix_attempts": len(b["fix_attempts"]),
+             "artifact_id": artifact_ids.get(
+                 f"Bugs/{b['id']} — {b['title']}")}
+            for b in bugs.values()]
 
 
 @router.post("/engineering/{pid}/chain/bugs/{bug_id}/fix")
@@ -543,17 +544,17 @@ async def list_ideas(pid: str, db: AsyncSession = Depends(get_db)):
     rows = await db.execute(_idea_rows(pid))
     ideas = parse_idea_records(list(rows.scalars().all()))
     project = await resolve_spec_project(db, pid)
-    out = []
-    for i in ideas.values():
-        artifact_id = None
-        if project is not None:
-            artifact_id = await find_spec_artifact_id(
-                db, project["project_id"], project["user_id"],
-                f"Ideas/{i['id']} — {i['title']}")
-        out.append({"id": i["id"], "title": i["title"],
-                    "stage": i["stage"], "decision": i["decision"],
-                    "artifact_id": artifact_id})
-    return out
+    # FIX31-C: one batched artifact lookup, not one query per idea.
+    artifact_ids = {}
+    if project is not None and ideas:
+        artifact_ids = await find_spec_artifact_ids(
+            db, project["project_id"], project["user_id"],
+            [f"Ideas/{i['id']} — {i['title']}" for i in ideas.values()])
+    return [{"id": i["id"], "title": i["title"],
+             "stage": i["stage"], "decision": i["decision"],
+             "artifact_id": artifact_ids.get(
+                 f"Ideas/{i['id']} — {i['title']}")}
+            for i in ideas.values()]
 
 
 @router.post("/engineering/{pid}/chain/ideas/{idea_id}/advance")

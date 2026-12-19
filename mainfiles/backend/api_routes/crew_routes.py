@@ -22,6 +22,7 @@ inside the workspace root (the deep_routes containment rule).
 """
 from __future__ import annotations
 
+import json
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -60,7 +61,7 @@ from backend.tools.builtin import _get_workspace_root
 from backend.worktrees import ReviewComment, WorktreeError, annotate_diff, list_worktrees
 from fastapi import Depends, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import desc, select
+from sqlalchemy import desc, literal_column, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 # ---------------------------------------------------------------------------
@@ -401,15 +402,70 @@ async def start_crew_run(payload: CrewStartIn,  # noqa: PLR0912, PLR0915 — cla
 async def list_crew_runs(db: AsyncSession = Depends(get_db),
                          user=Depends(get_current_user),
                          limit: int = 50, offset: int = 0):
-    """List the caller's crews, newest first."""
+    """List the caller's crews, newest first.
+
+    FIX31-C: light list. The Runs list shows id/task/status, the
+    partial note, and done/total worker counts — but every row
+    hauled and parsed workers_json whole (each worker's result +
+    captured diff) plus the synthesis, duplicated into the payload
+    (50 crews in the bench: 11.1 MB). Worker statuses are extracted
+    in SQL (non-object entries skipped, corrupt/non-array degrades
+    to no workers, exactly as CrewRun.workers did); workers carry
+    only ``status`` and ``synthesis`` is omitted, not emptied. The
+    detail route still returns the whole record.
+    """
+    statuses = literal_column(
+        "CASE WHEN json_valid(crew_runs.workers_json) = 1 "
+        "AND json_type(crew_runs.workers_json) = 'array' THEN "
+        "(SELECT json_group_array(json_extract(w.value, '$.status')) "
+        "FROM json_each(crew_runs.workers_json) w "
+        "WHERE w.type = 'object') ELSE '[]' END")
     rows = (await db.execute(
-        select(CrewRun).where(CrewRun.user_id == user.id)
+        select(CrewRun.id, CrewRun.coordinator_run_id, CrewRun.repo,
+               CrewRun.task, CrewRun.status, statuses.label("statuses"),
+               CrewRun.synthesis_source, CrewRun.tokens,
+               CrewRun.cost_usd, CrewRun.token_budget,
+               CrewRun.cost_budget_usd, CrewRun.decomposition,
+               CrewRun.keep_worktrees, CrewRun.partial,
+               CrewRun.partial_reason, CrewRun.error,
+               CrewRun.created_at, CrewRun.updated_at)
+        .where(CrewRun.user_id == user.id)
         .order_by(desc(CrewRun.created_at))
         .limit(max(1, min(100, limit)))
         # FIX30-BACKEND: huge offset overflowed SQLite INTEGER.
         .offset(max(0, min(offset, 100_000_000)))
-    )).scalars().all()
-    return {"crews": [row.to_dict() for row in rows]}
+    )).all()
+    crews = []
+    for row in rows:
+        try:
+            worker_statuses = json.loads(row.statuses or "[]")
+        except (ValueError, TypeError):
+            worker_statuses = []
+        if not isinstance(worker_statuses, list):
+            worker_statuses = []
+        crews.append({
+            "id": row.id,
+            "coordinator_run_id": row.coordinator_run_id,
+            "repo": row.repo,
+            "task": row.task,
+            "status": row.status,
+            "workers": [{"status": s} for s in worker_statuses],
+            "synthesis_source": row.synthesis_source,
+            "tokens": row.tokens,
+            "cost_usd": row.cost_usd,
+            "token_budget": row.token_budget,
+            "cost_budget_usd": row.cost_budget_usd,
+            "decomposition": row.decomposition,
+            "keep_worktrees": row.keep_worktrees,
+            "partial": row.partial,
+            "partial_reason": row.partial_reason,
+            "error": row.error,
+            "created_at": (row.created_at.isoformat()
+                           if row.created_at else None),
+            "updated_at": (row.updated_at.isoformat()
+                           if row.updated_at else None),
+        })
+    return {"crews": crews}
 
 
 @router.get("/crew/runs/{crew_id}")

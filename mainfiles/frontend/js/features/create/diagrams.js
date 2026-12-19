@@ -16,7 +16,8 @@ import { apiGet, apiPost, apiPut } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml, setWorkspaceDraftStatus, syncRovingTabStops } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
-import { renderMermaidSvg, mermaidDiagramText } from '../../shared/markdown.js';
+import { renderMermaidSvg } from '../../shared/markdown.js';
+import { mermaidDiagramText } from '../../shared/mermaid_text.js';
 
 // P25-UI18: validation marks and focuses the blamed field (the
 // toast/status words stay); typing or picking clears it.

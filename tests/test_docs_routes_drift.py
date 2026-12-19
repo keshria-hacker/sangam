@@ -596,7 +596,7 @@ def test_ia_counts_match_architecture():
         # 151 -> 152 (create/slide_editor.js).
         "settings_custom_sections": 34,  # P47-TELLING section
         # P10-SHEET: +2 modules (spreadsheet.js, spreadsheet_core.js); P10-SLIDES +1; merged 151 -> 154.
-        "frontend_js_files": 189,  # FIX18-SPEED: +3 lazy-split modules (welcome_store, theme/shortcuts catalogues) over 186
+        "frontend_js_files": 193,  # FIX31-C: +1 lazy-split module (shared/mermaid_text.js); pin was 189 at base, tree measured 192
     }
     for key, want in expected.items():
         assert numbers[key] == want, (

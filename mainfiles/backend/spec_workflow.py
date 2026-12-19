@@ -441,6 +441,34 @@ async def find_spec_artifact_id(db: AsyncSession, project_id: str,
         .order_by(Artifact.created_at, Artifact.id).limit(1))
 
 
+async def find_spec_artifact_ids(db: AsyncSession, project_id: str,
+                                 user_id: str,
+                                 titles: list[str]) -> dict[str, str]:
+    """FIX31-C: batched find_spec_artifact_id for the bug/idea lists.
+
+    The lists resolved each record's artifact with its own query
+    (N+1: one round-trip per bug/idea). One query per 500 titles;
+    the first artifact per title by (created_at, id) wins, exactly
+    as the single-title lookup's ORDER BY + LIMIT 1 picked it.
+    Titles with no artifact are absent from the result.
+    """
+    found: dict[str, str] = {}
+    unique = list(dict.fromkeys(titles))
+    for start in range(0, len(unique), 500):
+        chunk = unique[start:start + 500]
+        rows = (await db.execute(
+            select(Artifact.title, Artifact.id)
+            .join(ProjectDocument,
+                  ProjectDocument.artifact_id == Artifact.id)
+            .where(ProjectDocument.project_id == project_id,
+                   Artifact.user_id == user_id, Artifact.type == "spec",
+                   Artifact.title.in_(chunk))
+            .order_by(Artifact.created_at, Artifact.id))).all()
+        for title, artifact_id in rows:
+            found.setdefault(title, artifact_id)
+    return found
+
+
 async def publish_spec_artifact_version(
         db: AsyncSession, user_id: str, project_id: str, title: str,
         content: str) -> str:
