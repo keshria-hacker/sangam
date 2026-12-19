@@ -49,6 +49,7 @@ from .inaccessible import (
 )
 from .key_resolver import (
     ConnectionSelection,
+    chosen_key_ciphertexts,
     get_db_keys,
     get_static_env_key,
     list_linked_providers,
@@ -311,17 +312,20 @@ def reset_provider_status_cache() -> None:
 async def list_provider_status(db: Any, *, user_id: str | None = None) -> list[dict[str, Any]]:
     """Return only providers currently reachable with keys."""
     _ensure_initialized()
-    keys = await get_db_keys(db, user_id=user_id)
     import hashlib as _hashlib
 
     from .key_resolver import get_static_env_key as _env_key
 
+    # FIX22-SPEED: fingerprint chosen ciphertexts and decrypt only
+    # on a cache miss — a hit used to pay a Fernet decrypt per
+    # provider plus full pool-row hydration to earn itself.
+    ciphertexts = await chosen_key_ciphertexts(db, user_id=user_id)
+    env_keys = {pid: _env_key(pid) for pid in (
+        "openai", "anthropic", "nvidia", "together", "groq",
+        "openrouter", "deepseek", "mistral", "gemini", "gateway")}
     material = repr((
-        user_id, sorted(keys.items()),
-        sorted((pid, _env_key(pid)) for pid in (
-            "openai", "anthropic", "nvidia", "together", "groq",
-            "openrouter", "deepseek", "mistral", "gemini", "gateway")
-            if _env_key(pid)),
+        user_id, sorted(ciphertexts.items()),
+        sorted((pid, key) for pid, key in env_keys.items() if key),
         settings.OLLAMA_BASE_URL,
     ))
     cache_key = _hashlib.sha256(material.encode()).hexdigest()
@@ -330,11 +334,14 @@ async def list_provider_status(db: Any, *, user_id: str | None = None) -> list[d
         return [dict(row) for row in cached[1]]
     task = _status_inflight.get(cache_key)
     if task is None or task.done():
-        task = asyncio.get_running_loop().create_task(
-            _probe_provider_status(keys))
-        _status_inflight[cache_key] = task
-        task.add_done_callback(
-            lambda _t, k=cache_key: _status_inflight.pop(k, None))
+        keys = await get_db_keys(db, user_id=user_id)
+        task = _status_inflight.get(cache_key)
+        if task is None or task.done():
+            task = asyncio.get_running_loop().create_task(
+                _probe_provider_status(keys))
+            _status_inflight[cache_key] = task
+            task.add_done_callback(
+                lambda _t, k=cache_key: _status_inflight.pop(k, None))
     statuses = await asyncio.shield(task)
     if len(_status_cache) >= 8 and cache_key not in _status_cache:
         _status_cache.clear()

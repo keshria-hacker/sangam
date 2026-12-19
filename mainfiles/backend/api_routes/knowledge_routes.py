@@ -1632,11 +1632,6 @@ async def kb_status(db: AsyncSession = Depends(get_db),
 
     from ..rag import CHUNKER_VERSION, chunk_index_summary  # noqa: PLC0415, TID252 — lazy rag import (file convention)
 
-    own = (await db.execute(select(
-        UserFile.id, UserFile.filename,
-        func.length(func.coalesce(UserFile.extracted_text, ""))).where(
-        UserFile.owner_id == user.id,
-        UserFile.deletion_pending.is_(False)))).all()
     # P16-STRESS: the chunk scan pages the whole vector index —
     # synchronous Chroma work must not block the event loop (a large
     # library froze every other request), and an unreachable store
@@ -1649,23 +1644,49 @@ async def kb_status(db: AsyncSession = Depends(get_db),
                    "your files are unchanged. Try again in a moment.")
     counts = summary["counts"]
     outdated_ids = summary["outdated"]
-    files = [{"file_id": fid, "filename": name,
-              "chunks": counts.get(fid, 0),
-              "has_text": bool(text_len)}
-             for fid, name, text_len in own]
-    outdated = [f for f in files if f["file_id"] in outdated_ids]
-    return {
-        "files": len(files),
-        "indexed_files": sum(1 for f in files if f["chunks"] > 0),
+    # FIX22-SPEED: fold the light rows in one pass — the old
+    # shape materialised every own file as a dict, then walked
+    # that list five more times to count, although only counts
+    # and the first 50 of each list are ever returned. (Streaming
+    # the rows measured slower than .all() here, so it stays.)
+    files = indexed = unindexed_count = outdated_count = 0
+    total_chunks = 0
+    unindexed_files: list[dict] = []
+    outdated: list[dict] = []
+    own = (await db.execute(select(
+        UserFile.id, UserFile.filename,
+        func.length(func.coalesce(UserFile.extracted_text, ""))).where(
+        UserFile.owner_id == user.id,
+        UserFile.deletion_pending.is_(False)))).all()
+    for fid, name, text_len in own:
+        files += 1
+        chunks = counts.get(fid, 0)
+        total_chunks += chunks
+        if chunks > 0:
+            indexed += 1
+        entry = None
         # A file with no extracted text is not "waiting to index".
-        "unindexed_files": [f for f in files
-                            if f["chunks"] == 0 and f["has_text"]][:50],
-        "unindexed_count": sum(1 for f in files
-                               if f["chunks"] == 0 and f["has_text"]),
-        "outdated_files": len(outdated),
-        "outdated": outdated[:50],
+        if chunks == 0 and text_len:
+            unindexed_count += 1
+            if len(unindexed_files) < 50:
+                entry = {"file_id": fid, "filename": name,
+                         "chunks": chunks, "has_text": True}
+                unindexed_files.append(entry)
+        if fid in outdated_ids:
+            outdated_count += 1
+            if len(outdated) < 50:
+                outdated.append(entry or {
+                    "file_id": fid, "filename": name,
+                    "chunks": chunks, "has_text": bool(text_len)})
+    return {
+        "files": files,
+        "indexed_files": indexed,
+        "unindexed_files": unindexed_files,
+        "unindexed_count": unindexed_count,
+        "outdated_files": outdated_count,
+        "outdated": outdated,
         "chunker_version": CHUNKER_VERSION,
-        "total_chunks": sum(f["chunks"] for f in files),
+        "total_chunks": total_chunks,
     }
 
 

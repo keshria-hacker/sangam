@@ -265,6 +265,60 @@ async def record_connection_success(
             pass
 
 
+async def _chosen_key_ciphertexts(
+    db: AsyncSession, effective: str,
+) -> dict[str, bytes]:
+    """Provider -> chosen pool row's ciphertext (no decryption).
+
+    FIX22-SPEED: selection needs only the ordering/health columns;
+    the old shape hydrated every pool row whole — encrypted blob,
+    label, health columns — to pick one key per provider, on the
+    plan-pill poll, the model-catalogue fingerprint, and provider
+    status. Light columns pick the chosen id per provider, then
+    only the chosen rows' ciphertext is fetched.
+    """
+    rows = (await db.execute(select(
+        ProviderKey.id, ProviderKey.provider_id, ProviderKey.priority,
+        ProviderKey.enabled, ProviderKey.terminal_reason,
+        ProviderKey.cooldown_until, ProviderKey.last_used_at,
+        ProviderKey.created_at,
+    ).where(ProviderKey.user_id == effective))).all()
+    by_provider: dict[str, list] = {}
+    for record in rows:
+        by_provider.setdefault(record.provider_id, []).append(record)
+    chosen_ids: dict[str, str] = {}
+    for provider_id, pool in by_provider.items():
+        ordered = pool_order(pool)
+        chosen = next((r for r in ordered if key_state(r) == "healthy"),
+                      ordered[0] if ordered else None)
+        if chosen is not None:
+            chosen_ids[provider_id] = chosen.id
+    if not chosen_ids:
+        return {}
+    ciphertexts = dict((await db.execute(select(
+        ProviderKey.id, ProviderKey.api_key_encrypted).where(
+        ProviderKey.id.in_(list(chosen_ids.values()))))).all())
+    return {provider_id: ciphertexts.get(key_id) or b""
+            for provider_id, key_id in chosen_ids.items()}
+
+
+async def chosen_key_ciphertexts(
+    db: AsyncSession, user_id: str | None = None,
+) -> dict[str, bytes]:
+    """Chosen ciphertext per provider, for cache fingerprints.
+
+    A fingerprint only needs to change when the chosen key does;
+    hashing ciphertext avoids a Fernet decrypt per provider on
+    every catalogue/status revalidation. A corrupt/empty chosen
+    key may appear here where get_db_keys would omit it — that
+    only ever costs one cache reprobe, never a wrong catalogue.
+    """
+    effective = _effective_user_id(user_id)
+    if effective is None or db is None:
+        return {}
+    return await _chosen_key_ciphertexts(db, effective)
+
+
 async def get_db_keys(db: AsyncSession, user_id: str | None = None) -> dict[str, str]:
     """The caller's best own key per provider (pool-aware).
 
@@ -275,21 +329,20 @@ async def get_db_keys(db: AsyncSession, user_id: str | None = None) -> dict[str,
     :func:`select_connection`, which skips unavailable keys.
     Legacy rows are never returned; no user context returns {}.
     """
+    from backend.security import EncryptionError, decrypt_field
+
     effective = _effective_user_id(user_id)
     if effective is None or db is None:
         return {}
-    result = await db.execute(
-        select(ProviderKey).where(ProviderKey.user_id == effective))
-    by_provider: dict[str, list[ProviderKey]] = {}
-    for record in result.scalars():
-        by_provider.setdefault(record.provider_id, []).append(record)
     keys: dict[str, str] = {}
-    for provider_id, rows in by_provider.items():
-        ordered = pool_order(rows)
-        chosen = next((r for r in ordered if key_state(r) == "healthy"),
-                      ordered[0] if ordered else None)
-        if chosen is not None and chosen.api_key:
-            keys[provider_id] = chosen.api_key
+    for provider_id, ciphertext in (
+            await _chosen_key_ciphertexts(db, effective)).items():
+        try:
+            plaintext = decrypt_field(ciphertext) if ciphertext else ""
+        except EncryptionError:
+            plaintext = ""
+        if plaintext:
+            keys[provider_id] = plaintext
     return keys
 
 

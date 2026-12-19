@@ -41,7 +41,6 @@ from backend.ambient_ops import (
     plan_usage,
     validate_answers,
     validate_questions,
-    weekly_recap,
 )
 from backend.api_routes.common import router
 from backend.auth import get_current_user
@@ -55,7 +54,7 @@ from backend.permission_policy import PERMISSION_MATRIX
 from backend.run_events import publish_run_event
 from fastapi import Depends, HTTPException, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import case, desc, func, select, text
+from sqlalchemy import case, desc, func, literal_column, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 
@@ -419,39 +418,79 @@ async def memory_effectiveness_route(db: AsyncSession = Depends(get_db),
 @router.get("/insights/weekly-recap")
 async def weekly_recap_route(db: AsyncSession = Depends(get_db),
                              user=Depends(get_current_user)):
-    """Read-only aggregation over the caller's last 7 days."""
+    """Read-only aggregation over the caller's last 7 days.
+
+    FIX22-SPEED: grouped SQL aggregates instead of hauling every
+    run/approval row of the week into Python dicts for the pure
+    weekly_recap fold (which stays for direct callers). Payload
+    shape and values match that fold over the same rows: empty
+    status/kind read "unknown", tokens/cost clamp at 0, busiest
+    day / top model / longest run break ties by first-seen.
+    """
     since = datetime.now(UTC) - timedelta(days=7)
-    # FIX18-SPEED: light columns; the steps count is computed in SQL
-    # (json_valid/json_type guard keeps corrupt/non-list steps_json
-    # at 0, exactly as the old json.loads isinstance check did)
-    # instead of loading and parsing every run's steps_json Text.
+    run_scope = (AgentRun.user_id == user.id,
+                 AgentRun.created_at >= since)
+    day = func.date(AgentRun.created_at).label("day")
+    group_rows = (await db.execute(
+        select(
+            AgentRun.status, AgentRun.kind, AgentRun.model, day,
+            func.count(),
+            func.coalesce(func.sum(case(
+                (AgentRun.tokens > 0, AgentRun.tokens), else_=0)), 0),
+            func.coalesce(func.sum(case(
+                (AgentRun.cost_usd > 0, AgentRun.cost_usd), else_=0)), 0),
+            func.min(AgentRun.created_at),
+            func.min(literal_column("agent_runs.rowid")),
+        ).where(*run_scope)
+        .group_by(AgentRun.status, AgentRun.kind, AgentRun.model, day)
+    )).all()
+    runs = tokens = 0
+    cost = 0.0
+    by_status: dict[str, int] = {}
+    by_kind: dict[str, int] = {}
+    by_day: dict[str, list] = {}
+    models: dict[str, list] = {}
+    for status, kind, model, day_value, raw_count, tok, cst, first_at, first_rid in group_rows:
+        count = int(raw_count)
+        runs += count
+        tokens += int(tok or 0)
+        cost += float(cst or 0.0)
+        by_status[str(status or "unknown")] = (
+            by_status.get(str(status or "unknown"), 0) + count)
+        by_kind[str(kind or "unknown")] = (
+            by_kind.get(str(kind or "unknown"), 0) + count)
+        if day_value:
+            slot = by_day.setdefault(str(day_value), [0, first_at, first_rid])
+            slot[0] += count
+            slot[1] = min(slot[1], first_at)
+            slot[2] = min(slot[2], first_rid)
+        if model:
+            slot = models.setdefault(str(model), [0, first_at, first_rid])
+            slot[0] += count
+            slot[1] = min(slot[1], first_at)
+            slot[2] = min(slot[2], first_rid)
+    # FIX18-SPEED steps count in SQL (json_valid/json_type guard
+    # keeps corrupt/non-list steps_json at 0); only the longest
+    # run's title is fetched, not every run's.
     steps_count = case(
         (text("json_valid(agent_runs.steps_json) "
-               "AND json_type(agent_runs.steps_json) = 'array'"),
+              "AND json_type(agent_runs.steps_json) = 'array'"),
          func.json_array_length(AgentRun.steps_json)),
         else_=0,
     ).label("steps_count")
-    runs = (await db.execute(
-        select(
-            AgentRun.status, AgentRun.kind, AgentRun.model,
-            AgentRun.title, AgentRun.tokens, AgentRun.cost_usd,
-            AgentRun.created_at, steps_count,
-        ).where(AgentRun.user_id == user.id,
-                AgentRun.created_at >= since)
-    )).all()
-    run_rows = [{
-        "status": run.status, "kind": run.kind, "model": run.model,
-        "title": run.title, "tokens": run.tokens,
-        "cost_usd": run.cost_usd,
-        "steps": int(run.steps_count or 0),
-        "created_at": run.created_at,
-    } for run in runs]
-    approvals = (await db.execute(
-        select(AgentApproval.status, AgentApproval.created_at)
+    longest = (await db.execute(
+        select(AgentRun.title, steps_count).where(*run_scope)
+        .order_by(steps_count.desc(), AgentRun.created_at,
+                  literal_column("agent_runs.rowid"))
+        .limit(1))).first()
+    approval_rows = (await db.execute(
+        select(AgentApproval.status, func.count())
         .join(AgentRun, AgentRun.id == AgentApproval.run_id)
         .where(AgentRun.user_id == user.id,
                AgentApproval.created_at >= since)
-    )).all()
+        .group_by(AgentApproval.status))).all()
+    approval_counts = {status: int(count)
+                       for status, count in approval_rows}
     chats = await db.scalar(
         select(func.count()).select_from(Chat).where(
             Chat.owner_id == user.id, Chat.created_at >= since)) or 0
@@ -460,11 +499,35 @@ async def weekly_recap_route(db: AsyncSession = Depends(get_db),
         .join(Chat, Message.chat_id == Chat.id).where(
             Chat.owner_id == user.id,
             Message.created_at >= since)) or 0
-    return weekly_recap(
-        runs=run_rows,
-        approvals=[{"status": a.status, "created_at": a.created_at}
-                   for a in approvals],
-        chats=int(chats), messages=int(messages))
+    busiest = min(by_day.items(),
+                  key=lambda item: (-item[1][0], item[1][1], item[1][2]),
+                  default=None)
+    top_model = min(models.items(),
+                    key=lambda item: (-item[1][0], item[1][1], item[1][2]),
+                    default=None)
+    return {
+        "window_days": 7,
+        "since": since.isoformat(),
+        "runs": runs,
+        "runs_by_status": by_status,
+        "runs_by_kind": by_kind,
+        "tokens": tokens,
+        "cost_usd": round(cost, 4),
+        "approvals_decided": (approval_counts.get("approved", 0)
+                              + approval_counts.get("denied", 0)),
+        "approvals_pending": approval_counts.get("pending", 0),
+        "chats": max(0, int(chats or 0)),
+        "messages": max(0, int(messages or 0)),
+        "busiest_day": ({"date": busiest[0], "runs": busiest[1][0]}
+                        if busiest else None),
+        "top_model": ({"model": top_model[0], "runs": top_model[1][0]}
+                      if top_model else None),
+        "longest_run": ({"title": str(longest[0] or "")[:200],
+                         "steps": int(longest[1] or 0),
+                         "basis": "recorded step count (no wall-clock "
+                                  "duration is stored)"}
+                        if longest else None),
+    }
 
 
 # ------------------------------------------------------- lead report

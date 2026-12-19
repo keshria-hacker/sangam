@@ -1550,11 +1550,15 @@ class ListProviderStatusCoverageTests(unittest.TestCase):
         """Exception in _provider_reachable is caught (lines 304-305)."""
         import asyncio
 
-        from backend.providers import list_provider_status
+        from backend.providers import list_provider_status, reset_provider_status_cache
 
         mock_db = AsyncMock()
+        reset_provider_status_cache()
 
-        with patch("backend.providers.get_db_keys", new_callable=AsyncMock) as mock_db_keys:
+        with patch("backend.providers.get_db_keys", new_callable=AsyncMock) as mock_db_keys, \
+                patch("backend.providers.chosen_key_ciphertexts",
+                      new_callable=AsyncMock,
+                      return_value={"openai": b"ciphertext"}):
             mock_db_keys.return_value = {"openai": "test-key"}
 
             with patch("backend.providers.get_static_env_key") as mock_static_key:
@@ -1579,7 +1583,9 @@ class ListProviderStatusCoverageTests(unittest.TestCase):
     def test_connection_checks_run_concurrently_and_keep_healthy_results(self):
         import asyncio
 
-        from backend.providers import list_provider_status
+        from backend.providers import list_provider_status, reset_provider_status_cache
+
+        reset_provider_status_cache()
 
         async def check():
             both_started = asyncio.Event()
@@ -1597,6 +1603,9 @@ class ListProviderStatusCoverageTests(unittest.TestCase):
             with (
                 patch("backend.providers.get_db_keys", new_callable=AsyncMock,
                       return_value={"openai": "fixture", "anthropic": "fixture"}),
+                patch("backend.providers.chosen_key_ciphertexts",
+                      new_callable=AsyncMock,
+                      return_value={"openai": b"c1", "anthropic": b"c2"}),
                 patch("backend.providers.get_static_env_key", return_value=None),
                 patch("backend.providers.model_discovery._ollama_reachable", new_callable=AsyncMock, return_value=True),
                 patch("backend.providers._provider_reachable", side_effect=probe),

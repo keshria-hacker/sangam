@@ -60,6 +60,11 @@ STALE_AFTER_SECONDS = 3600.0
 QUOTA_ENDPOINT_PROVIDERS = ("openrouter",)
 
 # (user_id, provider_id) -> snapshot dict (see _snapshot_out shape).
+# FIX22-SPEED: bounded LRU — provider ids arrive from routing
+# attempts, so distinct (account, provider) pairs previously
+# accumulated for the process lifetime. Evicting the oldest only
+# loses a stale quota hint (routing treats it as unknown).
+_STORE_MAX = 512
 _store: dict[tuple[str, str], dict[str, Any]] = {}
 
 # The attempt currently calling a provider, set by llm.py so provider
@@ -265,7 +270,10 @@ def record_snapshot(
         "source": source,
         "observed_at": time.time() if now is None else now,
     }
+    _store.pop((user_id, provider_id), None)  # refresh LRU recency
     _store[(user_id, provider_id)] = entry
+    while len(_store) > _STORE_MAX:
+        _store.pop(next(iter(_store)))
     return entry
 
 

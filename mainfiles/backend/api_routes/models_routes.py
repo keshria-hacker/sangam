@@ -131,10 +131,12 @@ async def _catalog_fingerprint(db, user_id: str) -> str | None:
     try:
         from ..models import UserPreference
         from ..providers.inaccessible import _inaccessible_models
-        from ..providers.key_resolver import get_db_keys, get_static_env_key
+        from ..providers.key_resolver import chosen_key_ciphertexts, get_static_env_key
         from ..providers.mock_provider import mock_enabled
 
-        db_keys = await get_db_keys(db, user_id=user_id)
+        # FIX22-SPEED: fingerprint the chosen ciphertexts — no
+        # Fernet decrypt per provider to earn a cache hit.
+        db_keys = await chosen_key_ciphertexts(db, user_id=user_id)
         env_keys = {
             pid: get_static_env_key(pid)
             for pid in ("openai", "anthropic", "nvidia", "together", "groq",
