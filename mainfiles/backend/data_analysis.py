@@ -140,8 +140,23 @@ def parse_csv(csv_text: str) -> Dataset:
     # FIX24-BACKEND: Excel's UTF-8 BOM became part of the first
     # column name, so every later reference to it missed.
     csv_text = csv_text.lstrip("\ufeff")
+    # FIX44-B: a spreadsheet paste is tab-separated and many
+    # Excel locales export semicolon CSV — both read as one
+    # text column, so Analyze found nothing numeric. Sniff
+    # the header line only: a tab/semicolon header with no
+    # comma is that delimiter; comma CSV is unchanged.
+    _header_line = next(
+        (line for line in csv_text.splitlines() if line.strip()), "")
+    _delimiter = ","
+    if "," not in _header_line:
+        if "\t" in _header_line:
+            _delimiter = "\t"
+        elif ";" in _header_line:
+            _delimiter = ";"
     try:
-        raw_rows = list(csv.reader(io.StringIO(csv_text), strict=True))
+        raw_rows = list(csv.reader(
+            io.StringIO(csv_text), strict=True,
+            delimiter=_delimiter))
     except csv.Error as exc:
         raise DataAnalysisError(f"CSV could not be parsed: {exc}") from exc
     # Blank lines are skipped, but a row of empty cells with the

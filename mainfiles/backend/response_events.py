@@ -989,6 +989,12 @@ _SECRET_PATTERNS = [
     # readable. Mirrored exactly.
     re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:salt|entry[_-]?code|atm[_-]?code|tpin|epin|phone[_-]?pin[_-]?code|(?:seed|mnemonic|totp[_-]?seed)[_-]?value|keystore[_-]?(?:file|alias)|kms[_-]?key[_-]?id|auth[_-]?id|provisioning[_-]?uri|(?:service[_-]?role|server|consumer|client|storage|merchant|subscription|wrapping|emergency|registration|decryption|vault|cloudflare|heroku|render)[_-]?key|[a-z][a-z0-9]{0,20}[_-]pat|scratch[_-]?codes?|(?:client[_-]?)?assertion|activation[_-]?code|code[_-]?verifier|saml[_-]?response|recovery[_-]?words|(?:database|db|user|admin|login|account|wifi|wi[_-]?fi)[_-]?pass)[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{3,}([\"']?)"),
     re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:aadha+r[_-]?uid|passport[_-]?id|(?:health|insurance)[_-]?card[_-]?number|(?:ifsc|sort)[_-]?code[_-]?value|serial[_-]?number|iccid|imsi[_-]?code|sim[_-]?serial|esim[_-]?id|claim[_-]?number|(?:patient|medical)[_-]?id(?:[_-]?value)?|(?:face|touch|biometric)[_-]?id|(?:fingerprint|retina|voice|iris)[_-]?data|screen[_-]?lock)[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{3,}([\"']?)"),
+    # FIX44-B: labels one scrubber knew and another leaked
+    # (fingerprint/medical_record/pem_file/face_template/
+    # vehicle_number/credit_card/door codes/magic_link/
+    # tax_id/vat_number/security_question/deploy/anon/
+    # payment keys/bare pat/signing_certificate).
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:fingerprint|medical[_-]?record|pem[_-]?file|iccid[_-]?number|face[_-]?template|vehicle[_-]?number|(?:credit|debit)[_-]?card|(?:gate|safe|vault|alarm|garage|access|security|confirmation|invite|coupon|voucher|one[_-]?time|backup)[_-]?code|magic[_-]?link|tax[_-]?id|vat[_-]?number|security[_-]?question|gcp[_-]?service[_-]?account|amqp[_-]?url|(?:deploy|anon|payment)[_-]?key|pat|signing[_-]?certificate)[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{3,}([\"']?)"),
 ]
 
 
@@ -1152,21 +1158,41 @@ def normalize_finish_reason(reason: Any) -> FinishReason:  # noqa: PLR0911
     # "model_context_window_exceeded", "max-completion-tokens").
     # Anything unrecognised read as UNKNOWN, so a length-cut reply
     # looked finished — silent incomplete, the owner's snake game.
-    value = str(reason or "").strip().lower().replace("-", "_").replace(" ", "_")
-    if value in {"stop", "end_turn", "done", "complete", "completed"}:
+    # FIX44-B: camelCase ("maxTokens") and the *_reached /
+    # truncated / eos / tool_call spellings still read UNKNOWN.
+    raw_value = str(reason or "").strip()
+    value = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", raw_value)
+    value = value.lower().replace("-", "_").replace(" ", "_")
+    value = re.sub(r"_+", "_", value).strip("_")
+    if value in {"stop", "end_turn", "done", "complete", "completed",
+                 "eos", "end_of_turn", "stop_sequence", "finished",
+                 "end", "normal", "success"}:
         return FinishReason.STOP
     if value in {"length", "max_tokens", "max_output_tokens", "token_limit",
                  "max_completion_tokens", "output_limit", "output_token_limit",
                  "context_length_exceeded", "model_context_window_exceeded",
-                 "context_window_exceeded", "max_context_length"}:
+                 "context_window_exceeded", "max_context_length",
+                 "token_limit_reached", "max_tokens_reached", "truncated",
+                 "incomplete", "context_length", "context_exceeded",
+                 "output_token_limit_reached", "generation_truncated",
+                 "hit_token_limit", "limit_reached", "max_length",
+                 "length_limit", "too_long", "over_length",
+                 "exceeded_max_tokens", "max_token", "token_cap",
+                 "output_truncated", "response_truncated"}:
         return FinishReason.LENGTH
-    if value in {"tool_calls", "tool_use", "function_call", "tool"}:
+    if value in {"tool_calls", "tool_use", "function_call", "tool",
+                 "tool_call", "function_calls", "tool_result"}:
         return FinishReason.TOOL
-    if value in {"cancelled", "canceled", "abort", "aborted"}:
+    if value in {"cancelled", "canceled", "abort", "aborted",
+                 "cancelled_by_user", "user_cancelled",
+                 "aborted_by_user", "interrupted", "stopped_by_user"}:
         return FinishReason.CANCELLED
-    if value in {"content_filter", "safety", "blocked", "recitation"}:
+    if value in {"content_filter", "safety", "blocked", "recitation",
+                 "safety_filter", "refusal", "content_filtered",
+                 "blocked_by_safety", "filtered", "moderation"}:
         return FinishReason.CONTENT_FILTER
-    if value in {"error", "failed"}:
+    if value in {"error", "failed", "error_occurred",
+                 "failed_to_generate", "failure", "exception"}:
         return FinishReason.ERROR
     return FinishReason.UNKNOWN if value else FinishReason.STOP
 

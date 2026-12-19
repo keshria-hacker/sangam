@@ -78,6 +78,15 @@ ALLOWED_IMPORTS = frozenset({
     "datetime", "decimal", "fractions", "random",
     "heapq", "bisect", "string", "textwrap", "calendar", "time",
     "typing", "dataclasses", "enum", "abc",
+    # FIX44-B: pure-computation stdlib a small model reaches
+    # for next — functools.lru_cache on a fib, operator, copy,
+    # pprint, hashlib/base64, csv over a list, html.escape,
+    # array, contextlib.suppress. Window/file/network/system
+    # libraries stay refused; the child audit hook still
+    # blocks every escape (contextlib.closing only closes an
+    # object the program itself made).
+    "functools", "operator", "copy", "pprint", "hashlib",
+    "base64", "csv", "html", "array", "contextlib",
 })
 
 # Libraries whose whole job needs a window, files, network or the
@@ -112,12 +121,22 @@ _ALLOWED_DUNDER_METHODS = frozenset({
 _ALLOWED_DECORATORS = frozenset({
     "property", "staticmethod", "classmethod", "dataclass",
     "abstractmethod", "setter", "getter", "deleter",
+    # FIX44-B: functools decorators on ordinary code.
+    "lru_cache", "cache", "wraps", "total_ordering",
+    "cached_property", "singledispatch",
 })
 
 _ALLOWED_NODES = (
     ast.Module, ast.Expr, ast.Assign, ast.AugAssign, ast.AnnAssign,
     ast.If, ast.For, ast.While, ast.Break, ast.Continue,
     ast.FunctionDef, ast.ClassDef, ast.Return, ast.Try,
+    # FIX44-B: match (plain branching) and with (a context
+    # manager the program itself defines; open() stays banned)
+    # are ordinary Python, not escapes.
+    ast.Match, ast.match_case, ast.MatchValue, ast.MatchSingleton,
+    ast.MatchSequence, ast.MatchMapping, ast.MatchClass,
+    ast.MatchStar, ast.MatchAs, ast.MatchOr,
+    ast.With, ast.withitem,
     ast.ExceptHandler, ast.Global, ast.Nonlocal, ast.Delete,
     ast.Del, ast.Yield, ast.YieldFrom, ast.NamedExpr,
     ast.Import, ast.ImportFrom, ast.Call, ast.Name, ast.Load,
@@ -205,13 +224,6 @@ def plain_code_run_problem(code: str) -> str | None:  # noqa: PLR0911 — one re
                 "Run sandbox in chat cannot run. Ask the model "
                 "for a plain version without async, or run the "
                 "code on your own computer.")
-        elif isinstance(node, ast.With):
-            return (
-                "This code uses a 'with' block (usually for "
-                "files), which the safe Run sandbox in chat "
-                "cannot run. Ask the model for a version with "
-                "the data written in the code, or run it on "
-                "your own computer.")
     return None
 
 
@@ -228,6 +240,19 @@ def validate_code(code: str) -> None:  # noqa: PLR0912 — one linear validation
             f"syntax error on line {exc.lineno or '?'}: {exc.msg} — "
             "the code cannot run yet; fix that line or ask the model "
             "to rewrite the whole file") from None
+    # FIX44-B: getattr(obj, "name", default) / setattr(obj,
+    # "name", value) with a plain literal attribute name is
+    # ordinary code; a computed or underscore name stays
+    # banned (that is the dunder-smuggling shape).
+    _plain_attr_calls = {
+        id(node.func) for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id in ("getattr", "setattr")
+        and len(node.args) >= 2
+        and isinstance(node.args[1], ast.Constant)
+        and isinstance(node.args[1].value, str)
+        and not node.args[1].value.startswith("_")}
     for node in ast.walk(tree):
         if not isinstance(node, _ALLOWED_NODES):
             # Plain words, never the AST node name (FIX42-B).
@@ -243,11 +268,15 @@ def validate_code(code: str) -> None:  # noqa: PLR0912 — one linear validation
                 "sandbox in chat cannot run. Ask the model for a "
                 "plainer version, or run the code on your own "
                 "computer.")
-        if isinstance(node, ast.Name) and (
+        if isinstance(node, ast.Name) and id(node) not in \
+                _plain_attr_calls and (
                 node.id in _BANNED_NAMES
                 or (node.id.startswith("__")
                     and node.id.endswith("__")
-                    and node.id != "__name__")):
+                    # FIX44-B: __slots__/__all__ are plain data
+                    # a normal class/module defines.
+                    and node.id not in ("__name__", "__slots__",
+                                        "__all__"))):
             # FIX41-F: plain words for the common beginner cases.
             if node.id == "input":
                 raise ProgrammaticError(
@@ -336,11 +365,20 @@ def validate_code(code: str) -> None:  # noqa: PLR0912 — one linear validation
                         "That import reaches into library "
                         "internals, which the safe Run sandbox "
                         "in chat does not allow.")
+        if isinstance(node, ast.MatchClass) and any(
+                attr.startswith("_") for attr in node.kwd_attrs):
+            raise ProgrammaticError(
+                "This code reaches into Python internals, which "
+                "the safe Run sandbox in chat does not allow. "
+                "Ask the model for a plainer version, or run it "
+                "on your own computer.")
         if isinstance(node, ast.Constant) and isinstance(node.value, str) \
-                and "__" in node.value and node.value != "__main__":
-            # Blocks format-string attribute traversal ("{0.__class__}")
-            # and dunder smuggling through string literals. The one
-            # exception is the "__main__" guard string itself.
+                and any(shape in node.value for shape in
+                        (".__", "[__", "['__", '["__')):
+            # Blocks format-string attribute traversal
+            # ("{0.__class__}", "{0[__class__]}"). FIX44-B: a
+            # plain "__" in text ("____", "hello__world",
+            # "__init__" printed) is not traversal and runs.
             raise ProgrammaticError(
                 "This code contains a '__' text value reaching "
                 "into Python internals, which the safe Run "
@@ -423,7 +461,9 @@ _ALLOWED = {"math", "json", "re", "statistics", "itertools",
             "collections", "datetime", "decimal", "fractions",
             "random", "heapq", "bisect", "string", "textwrap",
             "calendar", "time", "typing", "dataclasses", "enum",
-            "abc"}
+            "abc", "functools", "operator", "copy", "pprint",
+            "hashlib", "base64", "csv", "html", "array",
+            "contextlib"}
 _modules = {}
 for _name in _ALLOWED:
     try:
@@ -518,6 +558,21 @@ _builtins = {
     "bytes": bytes, "bytearray": bytearray, "complex": complex,
     "frozenset": frozenset, "slice": slice, "callable": callable,
     "hasattr": hasattr, "hash": hash, "id": id, "oct": oct,
+    # FIX44-B: ascii/Ellipsis/NotImplemented and the ordinary
+    # exception names validated but were not defined in the
+    # child, so correct code died with a misleading NameError.
+    "ascii": ascii, "Ellipsis": Ellipsis,
+    "NotImplemented": NotImplemented,
+    "getattr": getattr, "setattr": setattr,
+    "TimeoutError": TimeoutError, "SyntaxError": SyntaxError,
+    "IndentationError": IndentationError,
+    "UnboundLocalError": UnboundLocalError,
+    "EOFError": EOFError, "FloatingPointError": FloatingPointError,
+    "ConnectionError": ConnectionError,
+    "InterruptedError": InterruptedError,
+    "UnicodeDecodeError": UnicodeDecodeError,
+    "UnicodeEncodeError": UnicodeEncodeError,
+    "BufferError": BufferError, "ReferenceError": ReferenceError,
     "Exception": Exception, "ValueError": ValueError,
     "TypeError": TypeError, "KeyError": KeyError,
     "IndexError": IndexError, "RuntimeError": RuntimeError,

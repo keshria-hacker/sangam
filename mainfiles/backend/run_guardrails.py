@@ -294,6 +294,37 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "or installing a local package can break or expose "
         "the host — confirm first.",
     ),
+    (
+        # FIX44-B: exfil/apply/destructive twins were
+        # allow-tier — scp/rsync to a remote host (curl upload
+        # twin), terraform/kubectl apply (destroy twin: it
+        # changes live infrastructure), xargs rm / truncate
+        # -s 0 / wipe / srm / mv to /dev/null (rm/shred twins),
+        # recursive rm without -f, su (sudo twin), aa-disable
+        # (setenforce 0 twin), nc -l listener, git tag -d
+        # (branch -D twin), chmod 777/666 and chown root.
+        # Ordinary local cp/mv, git push, pip install and
+        # chmod 600 stay allowed.
+        "shell-guard/exfil-apply-destructive-twins",
+        re.compile(
+            r"\b(?:scp|rsync)\b[^;&|]*\s\S+@\S+:"
+            r"|\b(?:scp|rsync)\b[^;&|]*\s\S+:\S*\s*(?:$|;)"
+            r"|\bterraform\b[^;&|]*\bapply\b"
+            r"|\bkubectl\b[^;&|]*\bapply\b"
+            r"|\bxargs\b[^;&|]*\brm\b"
+            r"|\btruncate\b[^;&|]*-s\s*0\b"
+            r"|\b(?:wipe|srm)\b"
+            r"|\bmv\b[^;&|]*\s/dev/null\b"
+            r"|\brm\b[^;&|]*-[a-zA-Z]*r[a-zA-Z]*\b"
+            r"|(?:^|[;&|]\s*)(?:su\b|aa-disable\b|history\b)"
+            r"|\b(?:nc|ncat|netcat)\b[^;&|]*\s-[a-zA-Z]*l"
+            r"|\bgit\b[^;&|]*\btag\b[^;&|]*\s-d\b"
+            r"|\bchmod\b[^;&|]*\s(?:777|666)\b"
+            r"|\bchown\b[^;&|]*\sroot\b"),
+        "Sending files to a remote host, applying live "
+        "infrastructure changes or destroying data is hard "
+        "to undo — confirm the target first.",
+    ),
 ]
 
 # Commands the classifier never flags, even when an ask pattern would

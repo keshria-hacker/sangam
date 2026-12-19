@@ -1948,6 +1948,71 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
                 rest = analyze_nums.group(2).strip()
         rest = rest.strip("[]()")
         rest = rest.replace(" and ", " ")
+        # FIX44-B: ordinary stated forms still fell through or,
+        # worse, read wrong — "q1 100 q2 150" split the label
+        # into q=1, 100…; "1e3 2e3" into 1, e=3…; "2023 100
+        # 2024 150" treated years as values; "100,200,300" as
+        # one giant thousands number; "80/100 90/100", "10k
+        # 20k", "1.5 lakh 2 lakh", "jan 100/-", "60kg 62kg",
+        # "30°c 32°c", ".5 .75", "jan|100" and a trailing
+        # "average" all fell through. Normalise each stated
+        # form; strict whole-message grammar still applies.
+        rest = re.sub(r"\s+(?:average|mean|total|sum)$", "",
+                      rest)
+        # Repeated "80 out of 100, 90 out of 100" (the trailing
+        # one was already lifted into out_of above).
+        if out_of is not None:
+            rest = re.sub(
+                r"(-?\d[\d,]*(?:\.\d+)?)\s+out of\s+"
+                + re.escape(str(int(out_of))
+                            if out_of == int(out_of)
+                            else str(out_of)) + r"\b",
+                r"\1", rest)
+        # Fraction-of-total marks: one shared denominator is
+        # the out-of; mixed denominators become percentages.
+        _fracs = re.findall(
+            r"(-?\d[\d,]*(?:\.\d+)?)\s*/\s*(\d[\d,]*(?:\.\d+)?)",
+            rest)
+        if _fracs and out_of is None:
+            _dens = {float(d.replace(",", "")) for _n, d in _fracs}
+            if len(_dens) == 1 and _dens.pop() > 0:
+                out_of = float(_fracs[0][1].replace(",", ""))
+                rest = re.sub(
+                    r"(-?\d[\d,]*(?:\.\d+)?)\s*/\s*"
+                    r"\d[\d,]*(?:\.\d+)?", r"\1", rest)
+            else:
+                rest = re.sub(
+                    r"(-?\d[\d,]*(?:\.\d+)?)\s*/\s*"
+                    r"(\d[\d,]*(?:\.\d+)?)",
+                    lambda m: str(
+                        float(m.group(1).replace(",", ""))
+                        / float(m.group(2).replace(",", ""))
+                        * 100) if float(
+                            m.group(2).replace(",", "")) else "x",
+                    rest)
+                out_of = 100.0
+        # Indian rupee suffix and scale words/letters.
+        rest = re.sub(r"(-?\d[\d,]*(?:\.\d+)?)\s*/-", r"\1", rest)
+        for _word, _mult in (("crore", 10_000_000),
+                             ("lakh", 100_000),
+                             ("thousand", 1_000),
+                             ("million", 1_000_000)):
+            rest = re.sub(
+                r"(-?\d[\d,]*(?:\.\d+)?)\s*" + _word + r"\b",
+                lambda m, mult=_mult: str(
+                    float(m.group(1).replace(",", "")) * mult),
+                rest)
+        rest = re.sub(
+            r"(-?\d[\d,]*(?:\.\d+)?)k(?=\s|$|,|;)",
+            lambda m: str(
+                float(m.group(1).replace(",", "")) * 1_000), rest)
+        # Unit dressing on a value is not a label.
+        rest = re.sub(
+            r"(-?\d[\d,]*(?:\.\d+)?)\s*"
+            r"(?:°c|°f|degrees?|kg|g|mg|cm|mm|km|ml|litres?|"
+            r"liters?|metres?|meters?|seconds?|minutes?|hours?|"
+            r"days?|weeks?|months?|years?|units?|items?|"
+            r"people|persons?)(?=\s|$|,|;)", r"\1", rest)
         # Currency/percent dressing on a value is not a label.
         rest = re.sub(r"(?:₹|\$|\brs\.?|\binr)\s*"
                       r"(-?\d[\d,]*(?:\.\d+)?)", r"\1", rest)
@@ -1956,30 +2021,44 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
                       r"\1", rest)
         # label: value / label=value / label-value (the hyphen
         # is a separator here, never a minus sign).
-        rest = re.sub(r"([a-z]+)\s*[:=]\s*(-?\d)", r"\1 \2",
+        rest = re.sub(r"([a-z]+\d*)\s*[:=|]\s*(-?\d)", r"\1 \2",
                       rest)
         # A topic colon ("scores: maths 80 …", "this data:
         # jan 100 …") is a separator, not a stray symbol.
         rest = re.sub(r"([a-z]+):\s+", r"\1 ", rest)
         rest = re.sub(r"([a-z]+)-(\d)", r"\1 \2", rest)
-        tokens = re.findall(
-            r"-?\d[\d,]*(?:\.\d+)?|[a-z]+", rest)
-        if re.sub(r"-?\d[\d,]*(?:\.\d+)?|[a-z]+|[\s,;]+", "",
+        _num_tok = (r"-?(?:\d[\d,]*(?:\.\d+)?|\.\d+)"
+                    r"(?:e[+-]?\d+)?")
+        _label_tok = r"[a-z]+\d*"
+        tokens = re.findall(_num_tok + "|" + _label_tok, rest)
+        if re.sub(_num_tok + "|" + _label_tok + r"|[\s,;|]+", "",
                   rest):
             tokens = []
+        # A comma list with no spaces ("100,200,300") tokenises
+        # as one thousands number; when that leaves fewer than
+        # two values, the commas were separators, not grouping
+        # ("1,000 2,000" keeps its grouping — two values read).
+        _bare = [t for t in tokens
+                 if re.fullmatch(_num_tok, t)]
+        if len(_bare) < 2 and re.search(r"\d,\d", rest):
+            _split_rest = re.sub(r"(?<=\d),(?=\d)", " ", rest)
+            _split_tokens = re.findall(
+                _num_tok + "|" + _label_tok, _split_rest)
+            if not re.sub(_num_tok + "|" + _label_tok
+                          + r"|[\s,;|]+", "", _split_rest):
+                tokens = _split_tokens
 
         def _analyze_pairs(toks):
             pairs = []
             index = 0
             while index < len(toks):
                 token = toks[index]
-                if re.fullmatch(r"-?\d[\d,]*(?:\.\d+)?", token):
+                if re.fullmatch(_num_tok, token):
                     pairs.append((None, float(
                         token.replace(",", ""))))
                     index += 1
                 elif index + 1 < len(toks) and re.fullmatch(
-                        r"-?\d[\d,]*(?:\.\d+)?",
-                        toks[index + 1]):
+                        _num_tok, toks[index + 1]):
                     pairs.append((token, float(
                         toks[index + 1].replace(",", ""))))
                     index += 2
@@ -1992,11 +2071,26 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
         # topic. Smallest topic that parses wins, so labelled
         # pairs keep their labels.
         _filler = {"this", "the", "my", "data", "numbers",
-                   "values", "results"}
+                   "values", "results", "following", "given",
+                   "below"}
         _candidates = []
+        # Year labels: "2023 100 2024 150" is two labelled
+        # pairs, not four values — only when the year/value
+        # alternation is unambiguous (2+ increasing years).
+        if len(tokens) >= 4 and len(tokens) % 2 == 0:
+            _years = tokens[0::2]
+            if all(re.fullmatch(r"(?:19|20)\d\d", y)
+                   for y in _years) and all(
+                    re.fullmatch(_num_tok, v)
+                    for v in tokens[1::2]) and _years == sorted(
+                    _years) and len(set(_years)) == len(_years):
+                _candidates.append((False, 0, [
+                    (y, float(v.replace(",", "")))
+                    for y, v in zip(_years, tokens[1::2],
+                                    strict=True)]))
         for topic_len in (0, 1, 2):
             if topic_len and (len(tokens) <= topic_len or any(
-                    re.fullmatch(r"-?\d[\d,]*(?:\.\d+)?", tok)
+                    re.fullmatch(_num_tok, tok)
                     for tok in tokens[:topic_len])):
                 continue
             pairs = _analyze_pairs(tokens[topic_len:])
@@ -2020,10 +2114,14 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
             return {"command": "analyze_numbers",
                     "topic": " ".join(topic_words) or None,
                     "pairs": pairs, "out_of": out_of}
+    # FIX44-B: "interest on 10000 at 10% for 2 years" / "simple
+    # interest 10000 10% 2 years" fell through while the
+    # "simple interest on … at …" spelling worked. Bare
+    # "interest" is simple interest (the school form).
     interest_calc = re.fullmatch(
-        r"(simple|compound) interest (?:on )?(?:principal )?"
+        r"(?:(simple|compound) )?interest (?:on )?(?:principal )?"
         r"([\d,]+(?:\.\d+)?)(?: rupees)?"
-        r"(?: at| rate) " + _num + r"\s*(?:%|percent)?"
+        r"(?: at| rate)? " + _num + r"\s*(?:%|percent)?"
         r"(?: for| time)? " + _num + r"(?: years?)?", low)
     if interest_calc:
         principal = float(interest_calc.group(2).replace(",", ""))
@@ -2032,7 +2130,7 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
         if 0 < principal <= 10**9 and 0 <= rate <= 100 \
                 and 0 < years <= 100:
             return {"command": "interest_calc",
-                    "kind": interest_calc.group(1),
+                    "kind": interest_calc.group(1) or "simple",
                     "principal": principal, "rate": rate,
                     "years": years}
         return None
@@ -2524,12 +2622,17 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
                     "expression": expr or "(1)"}
         return None
     # FIX43-E2E: "split bill 1200 for 3" fell through.
+    # FIX44-B: "split bill 1000 between 4" / "1000 split by 4"
+    # fell through while among/for worked.
     split_bill = re.fullmatch(
-        r"split bill " + _amt + r" (?:among|for) (\d{1,6})"
+        r"(?:split bill " + _amt
+        + r" (?:among|for|between)|" + _amt
+        + r" split (?:by|among|between)) (\d{1,6})"
         r"(?: people)?", low)
     if split_bill:
-        amount_v = float(split_bill.group(1).replace(",", ""))
-        people_v = int(split_bill.group(2))
+        amount_v = float((split_bill.group(1)
+                          or split_bill.group(2)).replace(",", ""))
+        people_v = int(split_bill.group(3))
         if 0 <= amount_v <= 10**9 and people_v > 0:
             return {"command": "divided_among",
                     "amount": amount_v, "people": people_v}
@@ -2998,14 +3101,19 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     # FIX31-E2E: "new task buy milk" / "task: buy milk" fell
     # through while "add task" worked. Colon form only for the
     # bare noun, so "task forces are..." still falls through.
+    # FIX44-B: "todo buy milk" / "add todo buy milk" fell
+    # through while "add task" worked — todo is the same ask.
     match = re.match(
-        r"(?:add|create|make|new)(?: a)? task(?: to)?[:\s]+(.+)$"
-        r"|task:\s*(.+)$",
+        r"(?:add|create|make|new)(?: a)? (?:task|todo)(?: to)?"
+        r"[:\s]+(.+)$"
+        r"|(?:task|todo):\s*(.+)$"
+        r"|todo\s+(.+)$",
         raw, flags=re.IGNORECASE)
-    if match and (match.group(1) or match.group(2) or "").strip(" ."):
+    if match and (match.group(1) or match.group(2)
+                  or match.group(3) or "").strip(" ."):
         return {"command": "task",
-                "title": (match.group(1) or match.group(2))
-                .strip()[:200]}
+                "title": (match.group(1) or match.group(2)
+                          or match.group(3)).strip()[:200]}
 
     # FIX25-E2E: "add goal learn piano" fell through — goals are
     # a first-class surface like tasks (FIX24), same spoken floor.
@@ -3135,8 +3243,11 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
             rest = rest[3:].strip()
         return _parse_reminder(rest)
 
-    match = re.match(r"remind me (?:to\s+)?(.+)$", raw,
-                     flags=re.IGNORECASE)
+    # FIX44-B: "remind me please to call home at 5 pm" saved
+    # the title "please to call home".
+    match = re.match(
+        r"remind me (?:please\s+)?(?:to\s+)?(.+)$", raw,
+        flags=re.IGNORECASE)
     # FIX7-JARVIS: "remind me to" saved a reminder titled "to".
     if match and match.group(1).strip(" .").lower() != "to" \
             and match.group(1).strip(" ."):

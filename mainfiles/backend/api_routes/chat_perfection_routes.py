@@ -25,7 +25,7 @@ from datetime import UTC, datetime, timedelta
 
 from fastapi import Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, literal_column, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -358,6 +358,9 @@ async def append_exchange(chat_id: str, payload: AppendExchangeIn,
 
 # ---------------------------------------------------------------- code run
 class CodeRunIn(BaseModel):
+    # FIX44-B: an unknown field was silently ignored
+    # (a typo'd field looked like it worked) — plain 422.
+    model_config = ConfigDict(extra="forbid")
     language: str = Field(default="python", max_length=32)
     code: str = Field(min_length=1, max_length=20000)
     engine: str | None = Field(default=None, max_length=20)

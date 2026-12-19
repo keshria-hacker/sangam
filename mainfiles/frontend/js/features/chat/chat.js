@@ -108,17 +108,39 @@ export function joinContinuation(prefix, continuation) {
   if (!continuation) return prefix;
   const fenceLine = /^\s*(`{3,}|~{3,})\s*([A-Za-z0-9_+.-]*)\s*$/;
   let openLang = null;
+  let openFence = '';
   for (const line of prefix.split('\n')) {
     const match = fenceLine.exec(line);
     if (!match) continue;
-    openLang = openLang === null ? (match[2] || '') : null;
+    // FIX43-B/FIX44-B mirror: a fence only closes on the same
+    // character, at least as long, with no language tag.
+    if (openLang === null) {
+      openLang = match[2] || '';
+      openFence = match[1];
+    } else if (match[1][0] === openFence[0]
+        && match[1].length >= openFence.length && !match[2]) {
+      openLang = null;
+      openFence = '';
+    }
   }
   const dropRepeatedTail = (text) => {
     if (prefix.endsWith('\n')) {
-      const last = prefix.replace(/\n+$/, '').split('\n').at(-1);
-      const [first, ...rest] = text.split('\n');
-      if (rest.length && last.trim().length >= 8 && first === last) {
+      const prefixLines = prefix.replace(/\n+$/, '').split('\n');
+      const contLines = text.split('\n');
+      const last = prefixLines.at(-1);
+      const [first, ...rest] = contLines;
+      // FIX44-B mirror: exact short-line repeats drop too, and
+      // a whole repeated block after a reopened fence.
+      if (rest.length && last.trim() && first === last) {
         return rest.join('\n');
+      }
+      for (let size = Math.min(prefixLines.length,
+          contLines.length - 1); size > 0; size -= 1) {
+        if (prefixLines.slice(-size).join('\n')
+            === contLines.slice(0, size).join('\n')
+            && contLines.slice(0, size).some((l) => l.trim())) {
+          return contLines.slice(size).join('\n');
+        }
       }
     }
     const limit = Math.min(prefix.length, text.length, 2000);
@@ -150,10 +172,25 @@ export function joinContinuation(prefix, continuation) {
   }
   const tail = prefix.trimEnd();
   const head = text.trimStart();
+  const digitCut = tail.length >= 2 && /\d/.test(tail.at(-2))
+    && /\d/.test(head[0] || '');
+  // FIX43-B/FIX44-B mirror: lowercase after a terminator keeps
+  // one space; a trailing space before the cut is replaced by
+  // the paragraph break, never doubled.
+  if (/[.!?।:;,]$/.test(tail) && head && /[A-Za-z0-9]/.test(head[0])
+      && !/^\s/.test(text) && !digitCut) {
+    if (/[.!?।]$/.test(tail)
+        && (/[A-Z]/.test(head[0])
+          || '#>-*0123456789'.includes(head[0]))) {
+      return `${tail}\n\n${head}`;
+    }
+    return `${tail} ${head}`;
+  }
   if (/[.!?।:;]$/.test(tail) && head
-      && (/[A-Z]/.test(head[0]) || '#>-*0123456789'.includes(head[0]))) {
-    if (/[.!?।]$/.test(tail)) return `${prefix}\n\n${head}`;
-    return /^\s/.test(text) ? prefix + text : `${prefix} ${head}`;
+      && (/[A-Z]/.test(head[0]) || '#>-*0123456789'.includes(head[0]))
+      && !digitCut) {
+    if (/[.!?।]$/.test(tail)) return `${tail}\n\n${head}`;
+    return /^\s/.test(text) ? prefix + text : `${tail} ${head}`;
   }
   return prefix + text;
 }

@@ -422,6 +422,20 @@ _SECRET_KEY_HINTS = (
     "patient_id", "medical_id", "face_id", "touch_id",
     "signature", "api_hash", "session_hash", "face_hash",
     "voice_hash", "device_fingerprint",
+    # FIX44-B: replay leaked these while text/undo/export
+    # scrubbed them (singular backup_code, door codes,
+    # credit/debit card, magic_link, tax/vat, face_template,
+    # vehicle_number, service-account/amqp shapes).
+    "fingerprint", "medical_record", "pem_file",
+    "iccid_number", "face_template", "vehicle_number",
+    "credit_card", "debit_card", "gate_code", "safe_code",
+    "vault_code", "alarm_code", "garage_code", "access_code",
+    "security_code", "confirmation_code", "invite_code",
+    "coupon_code", "voucher_code", "one_time_code",
+    "backup_code", "magic_link", "tax_id", "vat_number",
+    "security_question", "gcp_service_account", "amqp_url",
+    "deploy_key", "anon_key", "payment_key",
+    "signing_certificate",
 )
 # FIX8-SEC: segment hints — "x-api-key" contains neither "api_key"
 # nor "apikey", and auth/bearer/session/cookie/webhook keys rode
@@ -450,6 +464,9 @@ _SECRET_KEY_SAFE = frozenset({
     # FIX43-B: ordinary *_key bookkeeping stays readable
     # (the "key" segment above is for credential *_key).
     "sort_key", "cache_key", "public_key", "primary_key",
+    # FIX44-B: a publishable key is public by design; replay
+    # over-redacted it while undo/export kept it readable.
+    "publishable_key",
     "foreign_key", "partition_key", "row_key", "key_count",
     "key_name", "status_code", "promo_code", "order_number",
     "tracking_number", "customer_id", "account_id",

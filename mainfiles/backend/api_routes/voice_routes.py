@@ -63,7 +63,7 @@ from backend.voice_engine import (
 )
 from fastapi import Depends, Form, HTTPException, Request, UploadFile
 from fastapi.responses import Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
@@ -488,6 +488,9 @@ async def detect_recording_language(
 
 
 class InstantCommandIn(BaseModel):
+    # FIX44-B: an unknown field was silently ignored
+    # (a typo'd field looked like it worked) — plain 422.
+    model_config = ConfigDict(extra="forbid")
     text: str = Field(min_length=1, max_length=500)
     idempotency_key: str | None = Field(default=None, max_length=128)
 
