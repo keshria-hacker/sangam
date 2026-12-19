@@ -93,7 +93,11 @@ def limit_for_path(path: str, content_type: str = "") -> int:
     """The body cap for one request, by tier (see module docstring)."""
     if content_type.lower().startswith("multipart/form-data"):
         return upload_limit_bytes()
-    normalised = path or "/"
+    # FIX11-SEC: canonical spelling, so /api/artifacts/../settings
+    # cannot borrow the large tier for an ordinary route.
+    from ..http_path import normalize_http_path
+
+    normalised = normalize_http_path(path)
     if normalised.startswith("/api/v1/"):
         normalised = "/api/" + normalised[len("/api/v1/"):]
     if normalised.startswith("/api/connectors/") and \

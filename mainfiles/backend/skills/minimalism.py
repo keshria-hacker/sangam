@@ -27,6 +27,7 @@ of a guessed percentage. Callers must print the reason, not a number.
 """
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
 
@@ -85,25 +86,45 @@ def scan_shortcuts(workspace_root: Path) -> dict:
     """
     root = Path(workspace_root)
     found: list[dict] = []
-    for path in sorted(root.rglob("*.py")):
-        if "__pycache__" in path.parts or ".venv" in path.parts:
-            continue
+    # FIX26-B: sorted(rglob) enumerated the whole tree and the skip
+    # set missed .venv-linux/node_modules/.git, so a workspace with
+    # a venv was grepped file-by-file through site-packages (and
+    # third-party markers reported as the user's debt). Prune the
+    # same skip-dirs as the ponytail harvest during the walk, keep
+    # the sorted candidate order, stream lines.
+    skip = {"__pycache__", ".venv", ".venv-linux", "node_modules",
+            ".git", ".mypy_cache", ".pytest_cache"}
+    candidates: list[Path] = []
+    if not skip.intersection(root.parts):
+        for dirpath, dirnames, filenames in os.walk(root):
+            dirnames[:] = [d for d in dirnames if d not in skip]
+            for name in filenames:
+                if name.endswith(".py"):
+                    path = Path(dirpath) / name
+                    if path.is_file():
+                        candidates.append(path)
+        candidates.sort()
+    for path in candidates:
         try:
-            lines = path.read_text(encoding="utf-8", errors="ignore").splitlines()
+            handle = path.open(encoding="utf-8", errors="ignore")
         except OSError:
             continue
-        for lineno, line in enumerate(lines, start=1):
-            match = _SHORTCUT_RE.search(line)
-            if not match:
-                continue
-            trigger = match.group("trigger").strip()
-            found.append({
-                "file": str(path.relative_to(root)) if path.is_relative_to(root) else str(path),
-                "line": lineno,
-                "ceiling": match.group("ceiling").strip(),
-                "trigger": trigger,
-                "rot": (not trigger) or trigger.lower() == "no-trigger",
-            })
+        with handle:
+            for lineno, raw_line in enumerate(handle, start=1):
+                line = raw_line.rstrip("\r\n")
+                if "shortcut:" not in line:
+                    continue
+                match = _SHORTCUT_RE.search(line)
+                if not match:
+                    continue
+                trigger = match.group("trigger").strip()
+                found.append({
+                    "file": str(path.relative_to(root)) if path.is_relative_to(root) else str(path),
+                    "line": lineno,
+                    "ceiling": match.group("ceiling").strip(),
+                    "trigger": trigger,
+                    "rot": (not trigger) or trigger.lower() == "no-trigger",
+                })
     return {"shortcuts": found, "count": len(found),
             "rot_count": sum(1 for s in found if s["rot"])}
 

@@ -38,7 +38,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import Float, case, cast, func, literal, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .analytics.stats import get_model_performance
@@ -482,32 +482,52 @@ async def _blind_preferences_weighted(db: AsyncSession, user_id: str) -> dict:
     30-day half-life: a vote today weighs 1, a month ago 0.5. Global
     signal — votes carry no task field. Defensive like the summary:
     a pre-migration database yields no signal, never a failure.
+
+    FIX22-SPEED: the decay sums aggregate in SQL over winner/loser
+    only — the old shape hydrated every vote whole (prompt +
+    models_compared included) and decayed it in Python on every
+    routing selection. A NULL/unparseable created_at weighs 1
+    (age 0), a future vote likewise, exactly as the Python fold.
     """
     try:
         from .models import BlindPreference  # noqa: PLC0415 — lazy: keeps routing importable without the ORM
 
+        now = datetime.now(UTC).replace(tzinfo=None)
+        age_days = func.coalesce(
+            func.julianday(now) - func.julianday(
+                BlindPreference.created_at), 0.0)
+        weight = func.power(
+            0.5, case((age_days > 0, age_days), else_=0.0)
+            / BLIND_HALF_LIFE_DAYS)
+        wins = select(
+            BlindPreference.winner_model.label("model"),
+            func.sum(weight).label("weighted_wins"),
+            cast(literal(0.0), Float).label("weighted_losses"),
+            func.count().label("votes"),
+        ).where(BlindPreference.user_id == user_id).group_by(
+            BlindPreference.winner_model)
+        losses = select(
+            BlindPreference.loser_model.label("model"),
+            cast(literal(0.0), Float).label("weighted_wins"),
+            func.sum(weight).label("weighted_losses"),
+            func.count().label("votes"),
+        ).where(BlindPreference.user_id == user_id).group_by(
+            BlindPreference.loser_model)
+        combined = union_all(wins, losses).subquery()
         rows = (await db.execute(
-            select(BlindPreference).where(BlindPreference.user_id == user_id)
-        )).scalars().all()
+            select(combined.c.model,
+                   func.sum(combined.c.weighted_wins),
+                   func.sum(combined.c.weighted_losses),
+                   func.sum(combined.c.votes))
+            .group_by(combined.c.model))).all()
     except Exception:  # noqa: BLE001 — pre-migration DB: no table yet
         return {}
-    now = datetime.now(UTC)
-    out: dict[str, dict[str, Any]] = {}
-    for row in rows:
-        created = row.created_at
-        age_days = 0.0
-        if created is not None:
-            if created.tzinfo is None:
-                created = created.replace(tzinfo=UTC)
-            age_days = max(0.0, (now - created).total_seconds() / 86400)
-        weight = 0.5 ** (age_days / BLIND_HALF_LIFE_DAYS)
-        for model, key in ((row.winner_model, "weighted_wins"),
-                           (row.loser_model, "weighted_losses")):
-            slot = out.setdefault(
-                model, {"weighted_wins": 0.0, "weighted_losses": 0.0, "votes": 0})
-            slot[key] += weight
-            slot["votes"] += 1
-    return out
+    return {
+        model: {"weighted_wins": float(w or 0.0),
+                "weighted_losses": float(losses_sum or 0.0),
+                "votes": int(v or 0)}
+        for model, w, losses_sum, v in rows
+    }
 
 
 async def _blind_preferences_summary(db: AsyncSession, user_id: str) -> dict:
@@ -517,22 +537,27 @@ async def _blind_preferences_summary(db: AsyncSession, user_id: str) -> dict:
     D-P3-76-2); this summary stays the human-readable top model.
     Defensive: a database from before the blind_preferences migration
     has no table, and that must not break routing.
+
+    FIX22-SPEED: two grouped counts instead of hydrating every
+    vote whole to tally winners/losers in Python.
     """
     try:
         from .models import BlindPreference  # noqa: PLC0415 — lazy: keeps routing importable without the ORM
 
-        rows = (await db.execute(
-            select(BlindPreference).where(BlindPreference.user_id == user_id)
-        )).scalars().all()
+        win_rows = (await db.execute(
+            select(BlindPreference.winner_model, func.count())
+            .where(BlindPreference.user_id == user_id)
+            .group_by(BlindPreference.winner_model))).all()
+        loss_rows = (await db.execute(
+            select(BlindPreference.loser_model, func.count())
+            .where(BlindPreference.user_id == user_id)
+            .group_by(BlindPreference.loser_model))).all()
     except Exception:  # noqa: BLE001 — pre-migration DB: no table yet
         return {"top_model": None, "wins": 0, "losses": 0, "total_blind_votes": 0}
-    wins: dict[str, int] = {}
-    losses: dict[str, int] = {}
-    for row in rows:
-        wins[row.winner_model] = wins.get(row.winner_model, 0) + 1
-        losses[row.loser_model] = losses.get(row.loser_model, 0) + 1
+    wins = {model: int(count) for model, count in win_rows}
+    losses = {model: int(count) for model, count in loss_rows}
     if not wins:
         return {"top_model": None, "wins": 0, "losses": 0, "total_blind_votes": 0}
     top = max(sorted(wins), key=lambda m: (wins[m], -losses.get(m, 0)))
     return {"top_model": top, "wins": wins[top], "losses": losses.get(top, 0),
-            "total_blind_votes": len(rows)}
+            "total_blind_votes": sum(wins.values())}

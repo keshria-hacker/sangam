@@ -173,9 +173,14 @@ def _patience_opcodes(old: Sequence, new: Sequence) -> list[tuple]:  # noqa: PLR
     return _merge(opcodes)
 
 
-def line_opcodes(old: Sequence, new: Sequence) -> list[tuple]:
-    """Difflib-shaped opcodes; exact difflib for small inputs."""
-    if len(old) * len(new) <= _EXACT_PRODUCT:
+def line_opcodes(old: Sequence, new: Sequence,
+                 *, exact_product: int = _EXACT_PRODUCT) -> list[tuple]:
+    """Difflib-shaped opcodes; exact difflib for small inputs.
+
+    ``exact_product`` lets a caller with a tighter latency budget
+    (track-changes review, FIX27-B) switch to patience sooner; the
+    default keeps every existing caller's semantics unchanged."""
+    if len(old) * len(new) <= exact_product:
         return difflib.SequenceMatcher(
             a=list(old), b=list(new), autojunk=False).get_opcodes()
     return _patience_opcodes(old, new)

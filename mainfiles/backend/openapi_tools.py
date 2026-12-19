@@ -93,16 +93,16 @@ def validate_tool_url(url: str, *, allow_private: bool = False) -> str:
     return host
 
 
-def _resolve_tool_target(url: str, *, allow_private: bool = False):
+async def _resolve_tool_target(url: str, *, allow_private: bool = False):
     """Resolve + check once for a pinned fetch (P15-STRESS).
 
     Same rules/messages as validate_tool_url, but the returned
     target's addresses are the ones connected to — no second DNS
     resolution for a rebinding answer to exploit."""
-    from .ingest_url import IngestUrlError, resolve_url  # noqa: PLC0415
+    from .ingest_url import IngestUrlError, resolve_url_async  # noqa: PLC0415
 
     try:
-        return resolve_url(url, allow_private=allow_private)
+        return await resolve_url_async(url, allow_private=allow_private)
     except IngestUrlError as exc:
         message = str(exc)
         if "private or local" in message:
@@ -202,7 +202,9 @@ def parse_spec(spec: Any, *, spec_url: str = "",  # noqa: PLR0912, PLR0915 — o
                     default = var.get("default") if isinstance(var, dict) else ""
                     base_url = base_url.replace("{" + name + "}", str(default or ""))
         elif spec.get("host"):
-            scheme = (spec.get("schemes") or ["https"])[0]
+            schemes = spec.get("schemes")
+            scheme = (schemes[0] if isinstance(schemes, list) and schemes
+                      else "https")
             base_url = f"{scheme}://{spec['host']}{spec.get('basePath') or ''}"
     if base_url and spec_url:
         base_url = urljoin(spec_url, base_url)
@@ -219,7 +221,9 @@ def parse_spec(spec: Any, *, spec_url: str = "",  # noqa: PLR0912, PLR0915 — o
         path_item = _resolve_ref(spec, raw_path_item)
         if not isinstance(path_item, dict):
             continue
-        shared_params = path_item.get("parameters") or []
+        shared_params = path_item.get("parameters")
+        if not isinstance(shared_params, list):
+            shared_params = []
         for method in _METHODS:
             op = path_item.get(method)
             if not isinstance(op, dict):
@@ -237,7 +241,9 @@ def parse_spec(spec: Any, *, spec_url: str = "",  # noqa: PLR0912, PLR0915 — o
             params: list[dict] = []
             properties: dict[str, Any] = {}
             required: list[str] = []
-            for raw in list(shared_params) + list(op.get("parameters") or []):
+            op_params = op.get("parameters")
+            for raw in list(shared_params) + list(
+                    op_params if isinstance(op_params, list) else []):
                 param = _resolve_ref(spec, raw)
                 if not isinstance(param, dict):
                     continue
@@ -310,11 +316,19 @@ def parse_spec_text(text: str) -> Any:
         raise OpenAPIError("Spec exceeds 2 MB")
     try:
         return json.loads(text)
+    except RecursionError:
+        raise OpenAPIError("Spec is nested too deeply") from None
     except ValueError:
         pass
     try:
-        import yaml  # noqa: PLC0415 — lazy: avoids import cycle / startup weight
-        return yaml.safe_load(text)
+        # FIX14-BACKEND: bounded loader — nested YAML aliases in a
+        # small spec expanded to 100 MB+ in memory (safe_load has
+        # no expansion budget).
+        from .yaml_safety import YamlSafetyError, safe_load_bounded
+
+        return safe_load_bounded(text)
+    except YamlSafetyError as exc:
+        raise OpenAPIError(str(exc)) from None
     except Exception:
         raise OpenAPIError("Spec is neither valid JSON nor valid YAML") from None
 
@@ -323,7 +337,7 @@ async def fetch_spec(url: str, *, allow_private: bool = False) -> Any:
     """SSRF-guarded spec fetch: no redirects, capped body."""
     from .ingest_url import pinned_stream  # noqa: PLC0415
 
-    target = _resolve_tool_target(url, allow_private=allow_private)
+    target = await _resolve_tool_target(url, allow_private=allow_private)
     try:
         async with pinned_stream(
                 target, "GET", timeout=FETCH_TIMEOUT,
@@ -397,7 +411,7 @@ async def call_operation(server: Any, operation: dict,  # noqa: PLR0912, PLR0915
     if urlparse(url).hostname != urlparse(base_url).hostname:
         return {"error": "operation URL escapes the server host; refused"}
     try:
-        target = _resolve_tool_target(
+        target = await _resolve_tool_target(
             url, allow_private=bool(server.allow_private_host))
     except OpenAPIError as exc:
         return {"error": str(exc)}

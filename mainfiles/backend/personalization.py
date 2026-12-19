@@ -24,7 +24,13 @@ LABEL_KEYS = (
 )
 
 # Settings keys that must never leave in a my-data export / be imported.
-_SECRET_HINTS = ("key", "token", "secret", "password", "credential", "auth")
+# FIX11-SEC: webhook/callback URLs, DSNs, cookies, sessions and
+# private/cert material are credential-bearing under innocent names.
+_SECRET_HINTS = (
+    "key", "token", "secret", "password", "credential", "auth",
+    "webhook", "callback", "dsn", "cookie", "session", "private",
+    "cert", "bearer", "passwd", "passphrase",
+)
 
 
 def _load(raw) -> dict:
@@ -126,7 +132,40 @@ def resolve_chat_defaults(*, requested_model: str | None, folder: dict | None,
 
 _CSS_DANGEROUS = re.compile(
     r"@import|url\s*\(|expression\s*\(|javascript:|vbscript:|behavior\s*:"
-    r"|-moz-binding|</?\s*style|@font-face|@charset", re.I)
+    r"|-moz-binding|</?\s*style|@font-face|@charset"
+    # FIX13-SEC: image-set()/cross-fade() load a URL from a plain
+    # string argument — no url() token for the old pattern to see.
+    r"|(?:-webkit-)?image-set\s*\(|cross-fade\s*\(", re.I)
+
+_CSS_ESCAPE = re.compile(
+    r"\\(?:([0-9a-fA-F]{1,6})(?:\r\n|[ \t\r\n\f])?|(\r\n|[\n\r\f])|(.)?)",
+    re.DOTALL)
+_CSS_COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
+
+
+def _css_normalized_for_check(chunk: str) -> str:
+    """The chunk as the browser's CSS parser sees it (FIX13-SEC).
+
+    Escapes and comments are decoded/stripped before the dangerous
+    check: ``\\75rl(https://…)``, ``@\\69mport`` and
+    ``u/**/rl(…)`` are plain ``url(`` / ``@import`` to a browser
+    but sailed past a regex over the raw text, so planted CSS
+    could load/send (attribute-selector value exfiltration
+    included). The original chunk is kept only when this
+    normalized form is clean.
+    """
+    def _decode(match: re.Match) -> str:
+        hex_digits, newline, char = match.groups()
+        if hex_digits:
+            codepoint = int(hex_digits, 16)
+            if codepoint == 0 or codepoint > 0x10FFFF:
+                return "\ufffd"
+            return chr(codepoint)
+        if newline:
+            return ""
+        return char or ""
+
+    return _CSS_ESCAPE.sub(_decode, _CSS_COMMENT.sub("", chunk))
 
 
 def sanitize_custom_css(css: str) -> tuple[str, list[str]]:
@@ -142,11 +181,12 @@ def sanitize_custom_css(css: str) -> tuple[str, list[str]]:
     for chunk in chunks:
         if not chunk.strip():
             continue
-        hit = _CSS_DANGEROUS.search(chunk)
+        normalized = _css_normalized_for_check(chunk)
+        hit = _CSS_DANGEROUS.search(normalized)
         if hit:
             removed.append(hit.group(0).strip().lower()[:24])
             continue
-        if "<" in chunk:
+        if "<" in normalized:
             removed.append("<")
             continue
         kept.append(chunk)
@@ -161,9 +201,33 @@ def sanitize_custom_css(css: str) -> tuple[str, list[str]]:
 
 def scrub_settings_for_export(blob: dict) -> dict:
     """Settings minus anything secret-like; export is the owner's own
-    data, but keys/tokens never ride along in a downloadable file."""
-    return {k: v for k, v in (blob or {}).items()
-            if not any(h in k.lower() for h in _SECRET_HINTS)}
+    data, but keys/tokens never ride along in a downloadable file.
+
+    FIX11-SEC: recursive. The top-level-only filter let a secret
+    nested under an innocent key ride along whole
+    (``userVariables: {"api_key": ...}``, a folder-defaults blob,
+    a system prompt quoting a provider key). Nested dicts/lists
+    are scrubbed by the same key hints at every depth (bounded),
+    and string values pass the canonical secret-shape redactor.
+    """
+    from .response_events import redact_secrets
+
+    def scrub(value, depth: int):
+        if depth > 8:
+            return None
+        if isinstance(value, dict):
+            return {
+                k: scrub(v, depth + 1)
+                for k, v in value.items()
+                if not any(h in str(k).lower() for h in _SECRET_HINTS)
+            }
+        if isinstance(value, (list, tuple)):
+            return [scrub(v, depth + 1) for v in value[:512]]
+        if isinstance(value, str):
+            return redact_secrets(value)
+        return value
+
+    return scrub(blob or {}, 0)
 
 
 IMPORTABLE_SETTING_KEYS = frozenset({

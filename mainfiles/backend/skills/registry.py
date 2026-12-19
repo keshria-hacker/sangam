@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import threading
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
@@ -9,6 +10,9 @@ from typing import Any
 import yaml
 
 SKILLS_ROOT = Path(__file__).resolve().parents[2] / "config" / "skills"
+# FIX26-B: same per-file cap the skill importer enforces
+# (skills/importer.py MAX_SKILL_FILE_BYTES).
+MAX_SKILL_FILE_BYTES = 5 * 1024 * 1024
 
 
 def _slugify(value: str) -> str:
@@ -312,25 +316,30 @@ class SkillRegistry:
         self._load_all()
 
     def _load_all(self) -> None:
-        if not self.root.exists():
-            return
-        for skill_file in self.root.rglob("SKILL.md"):
-            skill = self._parse(skill_file)
-            if skill:
-                self.skills[skill.id] = skill
-        # Skill packs: enabled packs contribute their skill directories.
-        for extra in self.extra_roots:
-            if not extra.exists():
-                continue
-            for skill_file in extra.rglob("SKILL.md"):
+        # FIX12-PERF/REL: build the new map beside the old and swap
+        # once, so a reload running in a worker thread never shows
+        # concurrent readers an empty/half-loaded registry (the
+        # old clear-then-fill was only safe while reload blocked
+        # the event loop).
+        loaded: dict[str, SkillDefinition] = {}
+        if self.root.exists():
+            for skill_file in self.root.rglob("SKILL.md"):
                 skill = self._parse(skill_file)
                 if skill:
-                    # Pack skills don't clobber user skills with the same id.
-                    self.skills.setdefault(skill.id, skill)
+                    loaded[skill.id] = skill
+            # Skill packs: enabled packs contribute their skill directories.
+            for extra in self.extra_roots:
+                if not extra.exists():
+                    continue
+                for skill_file in extra.rglob("SKILL.md"):
+                    skill = self._parse(skill_file)
+                    if skill:
+                        # Pack skills don't clobber user skills with the same id.
+                        loaded.setdefault(skill.id, skill)
+        self.skills = loaded
 
     def reload(self) -> None:
-        """Clear and re-load all skills from disk (picks up new SKILL.md files)."""
-        self.skills.clear()
+        """Re-load all skills from disk (picks up new SKILL.md files)."""
         # Re-resolve enabled packs so enable/disable takes effect.
         try:
             from .packs import enabled_pack_skill_roots
@@ -406,11 +415,24 @@ def _parse_skill_file(skill_file: Path) -> SkillDefinition | None:
     registry silently skips such files; discovery reports them instead.
     """
     try:
+        # FIX26-B: the body is retained as prompt_template for the
+        # process life; an unbounded SKILL.md (hand-dropped in the
+        # skills root, past the importer's cap) was read whole and
+        # kept forever.
+        if skill_file.stat().st_size > MAX_SKILL_FILE_BYTES:
+            return None
         content = skill_file.read_text(encoding="utf-8")
         if not content.startswith("---"):
             return None
         _, front_matter, body = content.split("---", 2)
-        metadata = yaml.safe_load(front_matter) or {}
+        from ..yaml_safety import safe_load_bounded
+
+        metadata = safe_load_bounded(front_matter) or {}
+        if not isinstance(metadata, dict):
+            # FIX14-BACKEND: list/scalar frontmatter crashed the
+            # registry load with AttributeError (not in the except
+            # tuple below) — one bad SKILL.md bricked the catalogue.
+            return None
         # Claude-style frontmatter tolerance: `id` may be absent while
         # `name` is present (e.g. "name: my-skill"); fall back to a
         # slugified name so such files still load. Unknown keys are
@@ -457,27 +479,40 @@ def _parse_skill_file(skill_file: Path) -> SkillDefinition | None:
             bootstrap_command=str(metadata.get("bootstrap_command") or ""),
             last_reviewed=str(metadata.get("last_reviewed") or ""),
         )
-    except (OSError, TypeError, ValueError, yaml.YAMLError):
+    except (OSError, TypeError, ValueError, AttributeError,
+            yaml.YAMLError):
         return None
 
 
 _registry: SkillRegistry | None = None
+# FIX26-B: first use now happens from worker threads too (retrieval
+# and registry refresh moved off the event loop); two racing first
+# uses built two registries and one silently won, and concurrent
+# reloads interleaved extra_roots/skills swaps. One lock for
+# construction + reload; readers keep the lock-free fast path and
+# the build-beside-and-swap in _load_all.
+_registry_lock = threading.Lock()
 
 
 def get_registry() -> SkillRegistry:
     global _registry
     if _registry is None:
-        # Enabled skill packs contribute their skill directories.
-        try:
-            from .packs import enabled_pack_skill_roots
+        with _registry_lock:
+            if _registry is None:
+                # Enabled skill packs contribute their skill directories.
+                try:
+                    from .packs import enabled_pack_skill_roots
 
-            extra_roots = enabled_pack_skill_roots()
-        except Exception:  # noqa: BLE001 — packs are optional
-            extra_roots = []
-        _registry = SkillRegistry(extra_roots=extra_roots)
+                    extra_roots = enabled_pack_skill_roots()
+                except Exception:  # noqa: BLE001 — packs are optional
+                    extra_roots = []
+                _registry = SkillRegistry(extra_roots=extra_roots)
     return _registry
 
 
 def reload_registry() -> SkillRegistry:
     """Force a fresh reload of all skills from disk and return the registry."""
-    return get_registry().reload() or get_registry()
+    registry = get_registry()
+    with _registry_lock:
+        registry.reload()
+    return registry

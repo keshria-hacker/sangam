@@ -82,12 +82,24 @@ def _encode_name(name: str) -> bytes:
 
 
 def _decode_name(data: bytes, offset: int) -> tuple[str, int]:
+    """Decode a DNS name, raising ValueError on any malformed shape.
+
+    FIX25-BE: a compression pointer to itself (or a pointer cycle)
+    spun this loop forever at 100% CPU in the listener thread — one
+    crafted LAN packet permanently killed peer discovery and burned
+    a core. Pointers must land inside the packet, may not repeat an
+    offset, and are capped; labels obey the 63-byte DNS limit and
+    the whole name the 255-byte limit. Callers already treat
+    ValueError as "malformed packet, ignore it".
+    """
     labels: list[str] = []
     jumped = False
     end = offset
+    seen_pointers: set[int] = set()
+    total = 0
     while True:
         if offset >= len(data):
-            break
+            raise ValueError("dns name runs past packet end")
         length = data[offset]
         if length == 0:
             offset += 1
@@ -95,13 +107,26 @@ def _decode_name(data: bytes, offset: int) -> tuple[str, int]:
                 end = offset
             break
         if length & 0xC0 == 0xC0:  # compression pointer
+            if offset + 1 >= len(data):
+                raise ValueError("truncated compression pointer")
             pointer = ((length & 0x3F) << 8) | data[offset + 1]
+            if pointer >= len(data) or pointer in seen_pointers \
+                    or len(seen_pointers) >= 16:
+                raise ValueError("bad compression pointer")
+            seen_pointers.add(pointer)
             if not jumped:
                 end = offset + 2
             jumped = True
             offset = pointer
             continue
+        if length > 63:  # reserved label types / oversize label
+            raise ValueError("bad dns label length")
         offset += 1
+        if offset + length > len(data):
+            raise ValueError("dns label runs past packet end")
+        total += length + 1
+        if total > 255:
+            raise ValueError("dns name too long")
         labels.append(data[offset:offset + length].decode("utf-8", errors="replace"))
         offset += length
     return ".".join(labels), end
@@ -195,41 +220,65 @@ def parse_mdns_packet(data: bytes) -> list[dict]:
                 break
             rtype, _cls, _ttl, rdlen = struct.unpack(">HHIH", data[offset:offset + 10])
             offset += 10
+            rdata_start = offset
             rdata = data[offset:offset + rdlen]
             offset += rdlen
+
+            def _peer(inst: str) -> dict | None:
+                # FIX25-BE: untrusted packet — bound peer count and
+                # instance-name size so one packet cannot mint an
+                # unbounded registry entry set.
+                if not inst or len(inst) > 128:
+                    return None
+                found = peers.get(inst)
+                if found is None and len(peers) < 256:
+                    found = peers[inst] = {"instance": inst, "port": None,
+                                           "ips": [], "txt": {}}
+                return found
+
             if rtype == _TYPE_PTR:
-                target, _ = _decode_name(rdata, 0)
+                # Decode in the full packet: a compressed suffix
+                # pointer refers to packet offsets, not rdata ones
+                # (decoding rdata alone mangled such targets).
+                target, _ = _decode_name(data, rdata_start)
                 inst = target.removesuffix("." + SERVICE_TYPE).removesuffix("." + SERVICE_TYPE.rstrip("."))
-                peers.setdefault(inst, {"instance": inst, "port": None, "ips": [], "txt": {}})
+                _peer(inst)
             elif rtype == _TYPE_SRV:
                 if len(rdata) >= 6:
                     port = struct.unpack(">H", rdata[4:6])[0]
                     inst = name.removesuffix("." + SERVICE_TYPE).removesuffix("." + SERVICE_TYPE.rstrip("."))
-                    peer = peers.setdefault(inst, {"instance": inst, "port": None, "ips": [], "txt": {}})
-                    peer["port"] = port
+                    peer = _peer(inst)
+                    if peer is not None:
+                        peer["port"] = port
             elif rtype == _TYPE_TXT:
                 inst = name.removesuffix("." + SERVICE_TYPE).removesuffix("." + SERVICE_TYPE.rstrip("."))
-                peer = peers.setdefault(inst, {"instance": inst, "port": None, "ips": [], "txt": {}})
+                peer = _peer(inst)
+                if peer is None:
+                    continue
                 i = 0
-                while i < len(rdata):
+                while i < len(rdata) and len(peer["txt"]) < 16:
                     ln = rdata[i]
                     i += 1
                     chunk = rdata[i:i + ln].decode("utf-8", errors="replace")
                     i += ln
                     if "=" in chunk:
                         key, value = chunk.split("=", 1)
-                        peer["txt"][key] = value
+                        if key and len(key) <= 64:
+                            peer["txt"][key] = value[:255]
             elif rtype == _TYPE_A:
-                # A records are keyed by target host, not instance; attach
-                # to every peer whose instance matches the host prefix.
+                # A records are keyed by target host, not instance.
+                # FIX25-BE: direct dict lookup — scanning every peer
+                # per A record was quadratic on a crafted packet.
                 host = name.removesuffix(".local").removesuffix(".local.")
+                peer = peers.get(host)
+                if peer is None or len(peer["ips"]) >= 8:
+                    continue
                 try:
                     ip = socket.inet_ntoa(rdata[:4])
                 except OSError:
                     continue
-                for peer in peers.values():
-                    if peer["instance"] == host and ip not in peer["ips"]:
-                        peer["ips"].append(ip)
+                if ip not in peer["ips"]:
+                    peer["ips"].append(ip)
     except (struct.error, IndexError, ValueError):
         return []
     now = time.time()
@@ -344,14 +393,28 @@ class MdnsAdvertiser:
                     if obs["instance"] == self.instance:
                         continue  # ignore our own announcements
                     with self._lock:
+                        # FIX25-BE: expired peers were filtered on
+                        # read but never deleted, and new instances
+                        # were uncapped — a busy/hostile LAN grew
+                        # this registry (and each peer's IP list)
+                        # forever. Prune expired, cap at 256 peers
+                        # (oldest-seen evicted), cap IPs per peer.
+                        now = obs["last_seen"]
+                        for stale in [k for k, p in self._peers.items()
+                                      if now - p.last_seen > PEER_TTL_S]:
+                            del self._peers[stale]
                         peer = self._peers.get(obs["instance"])
                         if peer is None:
+                            while len(self._peers) >= 256:
+                                oldest = min(self._peers.values(),
+                                             key=lambda p: p.last_seen)
+                                del self._peers[oldest.instance]
                             peer = _Peer(instance=obs["instance"])
                             self._peers[obs["instance"]] = peer
                         peer.port = obs["port"] or peer.port
                         peer.txt = obs["txt"] or peer.txt
                         for ip in obs["ips"]:
-                            if ip not in peer.ips:
+                            if ip not in peer.ips and len(peer.ips) < 8:
                                 peer.ips.append(ip)
                         peer.last_seen = obs["last_seen"]
         finally:
@@ -362,7 +425,10 @@ class MdnsAdvertiser:
         """Peers seen within PEER_TTL_S (own instance excluded)."""
         now = time.time()
         with self._lock:
-            peers = [p for p in self._peers.values() if now - p.last_seen <= PEER_TTL_S]
+            for stale in [k for k, p in self._peers.items()
+                          if now - p.last_seen > PEER_TTL_S]:
+                del self._peers[stale]
+            peers = list(self._peers.values())
         return [{
             "instance": p.instance,
             "service_type": SERVICE_TYPE,

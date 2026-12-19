@@ -106,20 +106,63 @@ class PhoneApprovalToken:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "PhoneApprovalToken":
-        return cls(id=str(data["id"]), approval_id=data["approval_id"],
-                   token_hash=data["token_hash"], fingerprint=data["fingerprint"],
-                   used=bool(data.get("used", False)),
-                   created_at=float(data.get("created_at", time.time())),
-                   expires_at=float(data.get("expires_at", time.time() + TOKEN_TTL_S)))
+        # FIX26-SEC: a corrupt stored token crashed every issue/
+        # consume (``expires_at: "soon"`` raised ValueError past
+        # the guards), a NaN/inf expiry never expired, and a
+        # missing expiry was re-minted as now+TTL on every load —
+        # a token that could never die. Every field must be the
+        # shape ``issue`` wrote, or the entry is dropped (fail
+        # closed for that token, the rest of the store survives).
+        if not isinstance(data, dict):
+            raise ValueError("phone token is not an object")
+        fields = {}
+        for name in ("id", "approval_id", "token_hash", "fingerprint"):
+            value = data.get(name)
+            if not isinstance(value, str) or not value:
+                raise ValueError(f"phone token {name} is not text")
+            fields[name] = value[:256]
+        if not isinstance(data.get("used"), bool):
+            raise ValueError("phone token used flag is not a boolean")
+        stamps = {}
+        for name in ("created_at", "expires_at"):
+            value = data.get(name)
+            if isinstance(value, bool) \
+                    or not isinstance(value, (int, float)) \
+                    or value != value or value in (
+                        float("inf"), float("-inf")):
+                raise ValueError(f"phone token {name} is not finite")
+            stamps[name] = float(value)
+        return cls(used=data["used"], **fields, **stamps)
+
+
+#: FIX26-SEC: spent/expired token history kept (hook-queue
+#: precedent) — the store appended forever and every locked
+#: mutation rewrote/rescanned all of it.
+MAX_TOKENS = 1000
+
+
+def _prune_tokens(tokens: list[PhoneApprovalToken]) -> None:
+    live = [t for t in tokens if not t.expired]
+    spent = [t for t in tokens if t.expired]
+    keep_spent = spent[-(MAX_TOKENS - len(live)):] \
+        if len(live) < MAX_TOKENS else []
+    tokens[:] = (live + keep_spent)[-MAX_TOKENS:] \
+        if len(live) > MAX_TOKENS else live + keep_spent
 
 
 def _tokens_from_raw(raw: Any) -> list[PhoneApprovalToken]:
-    """Parse a stored token list; corrupt content starts empty
-    (D-OPT9-3) — the pre-fix ``__init__`` behaviour, preserved."""
-    try:
-        return [PhoneApprovalToken.from_dict(item) for item in (raw or [])]
-    except (KeyError, TypeError, AttributeError):
+    """Parse a stored token list; a corrupt entry drops alone
+    (FIX26-SEC — one bad row used to empty or crash the store,
+    losing every other live token with it)."""
+    if not isinstance(raw, list):
         return []
+    tokens = []
+    for item in raw:
+        try:
+            tokens.append(PhoneApprovalToken.from_dict(item))
+        except (KeyError, TypeError, AttributeError, ValueError):
+            continue
+    return tokens
 
 
 class PhoneApprovalStore:
@@ -133,7 +176,8 @@ class PhoneApprovalStore:
             try:
                 raw = json.loads(self.store_path.read_text(encoding="utf-8"))
                 self._tokens = _tokens_from_raw(raw)
-            except (json.JSONDecodeError, OSError, KeyError, TypeError):
+            except (json.JSONDecodeError, OSError, KeyError, TypeError,
+                    ValueError, RecursionError):
                 self._tokens = []
 
     @staticmethod
@@ -148,6 +192,7 @@ class PhoneApprovalStore:
             token_hash=_hash_token(raw),
             fingerprint=request_fingerprint(approval_id, tool, command_preview, session_id))
         tokens.append(token)
+        _prune_tokens(tokens)
         return ({"token": raw, "token_id": token.id, "approval_id": approval_id,
                  "expires_at": token.expires_at,
                  "scope": "one approval decision only — not account access"}, token)

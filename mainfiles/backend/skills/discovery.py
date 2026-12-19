@@ -35,6 +35,7 @@ from pathlib import Path
 import yaml
 
 from .registry import (
+    MAX_SKILL_FILE_BYTES,
     InvocationType,
     SkillCategory,
     _parse_skill_file,
@@ -57,7 +58,15 @@ _FRONTMATTER_RE = re.compile(r"^---\n(.*?)\n---", re.DOTALL)
 def _parse_failure_reason(skill_file: Path) -> str:
     """Best-effort reason why the registry parser rejected a SKILL.md."""
     try:
-        content = skill_file.read_text(encoding="utf-8")
+        # FIX26-B: only the frontmatter is diagnosed; reading a
+        # multi-MB rejected file whole (again, after the parser
+        # already refused it) was pure waste. Prefix is far past
+        # any real frontmatter; the yaml budget caps at 2 MB.
+        if skill_file.stat().st_size > MAX_SKILL_FILE_BYTES:
+            return (f"SKILL.md is too large "
+                    f"(over {MAX_SKILL_FILE_BYTES // (1024 * 1024)} MB)")
+        with skill_file.open(encoding="utf-8") as handle:
+            content = handle.read(262_144)
     except OSError as exc:
         return f"unreadable: {exc}"
     if not content.startswith("---"):
@@ -66,8 +75,10 @@ def _parse_failure_reason(skill_file: Path) -> str:
     if not match:
         return "unterminated YAML frontmatter (no closing ---)"
     try:
-        metadata = yaml.safe_load(match.group(1)) or {}
-    except yaml.YAMLError as exc:
+        from ..yaml_safety import safe_load_bounded
+
+        metadata = safe_load_bounded(match.group(1)) or {}
+    except (ValueError, yaml.YAMLError) as exc:
         return f"invalid YAML frontmatter: {exc}"
     if not isinstance(metadata, dict):
         return "frontmatter is not a mapping"

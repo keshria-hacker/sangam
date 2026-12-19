@@ -34,12 +34,13 @@ from .middleware.request_id import RequestIDMiddleware
 from .ratelimit import RateLimitMiddleware
 from .security import EncryptionError
 from .skills.api_skills import router as skills_router
-# FIX6 seam: hook-approval + security tables must register with
-# Base.metadata at import (188 tables); deferring their modules
-# dropped 6 tables from fresh-DB create_all. Self import cost is
-# ~27 ms; the heavy tool/skill machinery stays lazy.
-from . import hooks as _hooks  # noqa: F401
-from . import security_guardrails as _security_guardrails  # noqa: F401
+# FIX6 seam / FIX16-SPEED: hook-approval + security tables must
+# register with Base.metadata at import (188 tables); deferring
+# their modules dropped 6 tables from fresh-DB create_all. The
+# tables now live in light *_models modules, so registration no
+# longer compiles backend.hooks / backend.security_guardrails.
+from . import agent_approval_models as _agent_approval_models  # noqa: F401
+from . import security_models as _security_models  # noqa: F401
 
 # Configure loguru for production-ready structured logs.
 # P9-PERF: enqueue=True moves formatting + sink I/O to loguru's
@@ -470,18 +471,24 @@ def create_app() -> FastAPI:
     # typo'd or malicious env value cannot open CORS to every origin.
     import os as _os
 
+    # FIX11-SEC: only bare http(s) origins survive — an entry with
+    # spaces/semicolons/a path is CSP injection through config
+    # (these values land in connect-src) and a CORS entry that can
+    # never match. Malformed entries are dropped, never widened.
+    from .lan_pairing import valid_origin as _valid_origin
+
     _extra_origins = [
         origin.strip()
         for origin in _os.environ.get("SANGAM_EXTRA_ORIGINS", "").split(",")
-        if origin.strip() and "*" not in origin
+        if _valid_origin(origin)
     ]
     # FIX6-SEC: a wildcard in ALLOWED_ORIGINS is dropped the same
     # way (SG-0152): with allow_credentials, a reflected wildcard
     # would let any site call the API with the owner's cookies.
     _cors_origins = list(dict.fromkeys([
-        origin for origin in
+        origin.strip() for origin in
         [*settings.ALLOWED_ORIGINS, *_extra_origins]
-        if isinstance(origin, str) and "*" not in origin]))
+        if _valid_origin(origin)]))
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         # D-OPT9-7: a fresh startup reports only its own skipped

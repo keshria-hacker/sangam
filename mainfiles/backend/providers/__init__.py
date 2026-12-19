@@ -49,6 +49,7 @@ from .inaccessible import (
 )
 from .key_resolver import (
     ConnectionSelection,
+    chosen_key_ciphertexts,
     get_db_keys,
     get_static_env_key,
     list_linked_providers,
@@ -311,17 +312,20 @@ def reset_provider_status_cache() -> None:
 async def list_provider_status(db: Any, *, user_id: str | None = None) -> list[dict[str, Any]]:
     """Return only providers currently reachable with keys."""
     _ensure_initialized()
-    keys = await get_db_keys(db, user_id=user_id)
     import hashlib as _hashlib
 
     from .key_resolver import get_static_env_key as _env_key
 
+    # FIX22-SPEED: fingerprint chosen ciphertexts and decrypt only
+    # on a cache miss — a hit used to pay a Fernet decrypt per
+    # provider plus full pool-row hydration to earn itself.
+    ciphertexts = await chosen_key_ciphertexts(db, user_id=user_id)
+    env_keys = {pid: _env_key(pid) for pid in (
+        "openai", "anthropic", "nvidia", "together", "groq",
+        "openrouter", "deepseek", "mistral", "gemini", "gateway")}
     material = repr((
-        user_id, sorted(keys.items()),
-        sorted((pid, _env_key(pid)) for pid in (
-            "openai", "anthropic", "nvidia", "together", "groq",
-            "openrouter", "deepseek", "mistral", "gemini", "gateway")
-            if _env_key(pid)),
+        user_id, sorted(ciphertexts.items()),
+        sorted((pid, key) for pid, key in env_keys.items() if key),
         settings.OLLAMA_BASE_URL,
     ))
     cache_key = _hashlib.sha256(material.encode()).hexdigest()
@@ -330,11 +334,14 @@ async def list_provider_status(db: Any, *, user_id: str | None = None) -> list[d
         return [dict(row) for row in cached[1]]
     task = _status_inflight.get(cache_key)
     if task is None or task.done():
-        task = asyncio.get_running_loop().create_task(
-            _probe_provider_status(keys))
-        _status_inflight[cache_key] = task
-        task.add_done_callback(
-            lambda _t, k=cache_key: _status_inflight.pop(k, None))
+        keys = await get_db_keys(db, user_id=user_id)
+        task = _status_inflight.get(cache_key)
+        if task is None or task.done():
+            task = asyncio.get_running_loop().create_task(
+                _probe_provider_status(keys))
+            _status_inflight[cache_key] = task
+            task.add_done_callback(
+                lambda _t, k=cache_key: _status_inflight.pop(k, None))
     statuses = await asyncio.shield(task)
     if len(_status_cache) >= 8 and cache_key not in _status_cache:
         _status_cache.clear()
@@ -456,6 +463,7 @@ async def _stream_with_resilience(
                 yielded_any = True
                 yield chunk
         except asyncio.CancelledError:
+            breaker.release_probe_now()  # FIX9-CHAT: never wedge half-open
             raise
         except Exception as exc:
             failure = normalize_error(exc, provider=provider_id)
@@ -473,6 +481,16 @@ async def _stream_with_resilience(
         else:
             await breaker.record_success()
             return
+
+
+class InvalidModelIdError(ValueError):
+    """The requested model id cannot name a provider model.
+
+    FIX17-BACKEND: a typed refusal so routes can answer a plain
+    422 ("pick a model") instead of dressing a client-input
+    problem as a 502/503 provider failure. Still a ValueError,
+    so existing broad handlers keep working.
+    """
 
 
 async def stream_completion(
@@ -519,7 +537,7 @@ async def stream_completion(
     else:
         config = registry.get_config(provider_id)
         if not config:
-            raise ValueError(f"Unknown provider: {provider_id}")
+            raise InvalidModelIdError(f"Unknown provider: {provider_id}")
         # Pass API key to provider constructor for validation
         provider = provider_class(config, api_key)
 
@@ -558,16 +576,22 @@ async def stream_completion(
 
 def _resolve_model(model_id: str) -> tuple[str, str]:
     """Parse app-side model ID (provider::litellm_id) into components."""
+    if not isinstance(model_id, str) or not model_id.strip() \
+            or any(ch.isspace() for ch in model_id):
+        raise InvalidModelIdError(f"Invalid model ID format: {model_id}")
     if "::" not in model_id:
         if model_id.startswith("ollama:") and (name := model_id.removeprefix("ollama:")):
             return "ollama", f"ollama/{name}"
-        raise ValueError(f"Invalid model ID format: {model_id}")
+        raise InvalidModelIdError(f"Invalid model ID format: {model_id}")
     provider_id, litellm_id = model_id.split("::", 1)
+    if not provider_id or not litellm_id:
+        raise InvalidModelIdError(f"Invalid model ID format: {model_id}")
     if provider_id == "mock":
         from .mock_provider import mock_enabled
 
         if not mock_enabled():
-            raise ValueError("The mock provider requires explicit test mode.")
+            raise InvalidModelIdError(
+                "The mock provider requires explicit test mode.")
     return provider_id, litellm_id
 
 
@@ -721,16 +745,33 @@ async def _chat_approval(tool_call, *, db, user_id) -> bool:
         timeout = 120.0
     timeout = min(timeout, 3600.0)
     waited = 0.0
-    while waited < timeout:
-        current = CHANNEL.get(item.id)
-        if current is None or current.status != "pending":
-            return bool(current and current.status == "approved")
-        await asyncio.sleep(0.25)
-        waited += 0.25
-    CHANNEL.decide(item.id, False, source="chat",
-                   reason="approval timed out", owner_id=user_id,
-                   filter_owner=True)
-    return False
+    try:
+        while waited < timeout:
+            current = CHANNEL.get(item.id)
+            if current is None or current.status != "pending":
+                return bool(current and current.status == "approved")
+            await asyncio.sleep(0.25)
+            waited += 0.25
+    except asyncio.CancelledError:
+        # FIX26-SEC: a cancelled chat turn left its approval pending
+        # in the tray/telling — the owner could later Allow a call
+        # nobody was waiting for, and the record said approved for
+        # work that never ran. Close it as denied, then propagate.
+        CHANNEL.decide(item.id, False, source="chat",
+                       reason="approval cancelled", owner_id=user_id,
+                       filter_owner=True)
+        raise
+    # FIX26-SEC: an Allow landing after the last poll but before
+    # this timeout claim was reported as a denial (the code-agent
+    # gate learned this in P22; the chat tray had not). The decide
+    # is exactly-once: if it loses, the recorded decision stands.
+    result = CHANNEL.decide(item.id, False, source="chat",
+                            reason="approval timed out",
+                            owner_id=user_id, filter_owner=True)
+    if result.get("ok"):
+        return False
+    current = CHANNEL.get(item.id)
+    return bool(current and current.status == "approved")
 
 DEFAULT_TOOL_TIMEOUT = 30.0
 
@@ -773,7 +814,7 @@ async def stream_response_events(
     else:
         config = registry.get_config(provider_id)
         if not config:
-            raise ValueError(f"Unknown provider: {provider_id}")
+            raise InvalidModelIdError(f"Unknown provider: {provider_id}")
         provider = provider_class(config, api_key)
     claude_native = provider_id == "anthropic" and bool(anthropic.anthropic_chat_efforts(litellm_id))
     deepseek_native = provider_id == "deepseek" and deepseek_chat_slug(litellm_id) is not None

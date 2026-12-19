@@ -46,22 +46,81 @@ from typing import Any
 _SYSTEM_ROOTS = (r"(?:etc|usr|var|bin|sbin|boot|root|opt|lib|lib64|"
                  r"srv|mnt|media|sys|proc|dev)")
 _RM_TARGET = (
-    r"(?:/(?:\*|\.)?|~[A-Za-z0-9_-]*(?:/(?:\*|\.)?)?"
-    r"|\$(?:HOME|\{HOME\})(?:/(?:\*|\.)?)?"
-    r"|\.\./?|\.(?:/(?:\*|\.)?)?|\.\*(?:/\*)?"
-    r"|(?:\.\./)+\.\.(?:/(?:\*|\.)?)?"
-    r"|(?:\.\./)+\*|\*"
-    r"|/home(?:/[^/\s'\"]+)?(?:/(?:\*|\.)?)?"
-    r"|/" + _SYSTEM_ROOTS + r"(?:/(?:\*|\.)?)?)")
+    # FIX9-JARVIS: //, /./, ~user/.* and any */.. final component
+    # (rm -rf sub/.. deletes the parent) were only ask-tier.
+    # FIX27-SEC: /.. (the root's parent is the root), ///etc
+    # (extra slashes before a system root), and the dotfile
+    # globs .[!.]* / .[^.]* / .??* / ..?* (every dotfile in the
+    # directory) were only ask-tier too.
+    # FIX28-SEC: /.* , /etc/.* , ~/.* , $HOME/.* and
+    # /home/<user>/.* (every dotfile under a protected root,
+    # .ssh/.config included) and any deep path ending in /..
+    # (/home/<user>/Documents/.. is the home directory itself;
+    # only the single-segment sub/.. spelling was known) were
+    # only ask-tier.
+    r"(?:/+(?:\.\.?/?|\*|\.\*)?|~[A-Za-z0-9_-]*(?:/(?:\*|\.|\.\*)?)?"
+    r"|[^\s'\"]+/\.\.(?:/(?:\*|\.|\.\*))?"
+    r"|\$(?:HOME|\{HOME\})(?:/(?:\*|\.|\.\*)?)?"
+    r"|\.\./?|\.(?:/(?:\*|\.|\.\*)?)?|\.\*(?:/\*)?"
+    r"|\.\[[!^]\.\]\*|\.\?\?\*|\.\.\?\*"
+    r"|(?:\.\./)+\.\.(?:/(?:\*|\.|\.\*))?"
+    r"|(?:\.\./)+(?:\*|\.\*)|\*"
+    r"|/+home(?:/[^/\s'\"]+)?(?:/+(?:\*|\.|\.\*)?)?"
+    # FIX32-BACKEND: /etc// (repeated trailing slash) was only
+    # ask-tier; the suffix slash run is one spelling of /etc/.
+    r"|/+" + _SYSTEM_ROOTS + r"(?:/+(?:\*|\.|\.\*)?)?"
+    # FIX31-BACKEND: dot-segment spellings resolving onto a
+    # protected root were only ask-tier — /./etc, /etc/./,
+    # /tmp/../etc and /home/<a>/../<b> (another home) delete
+    # exactly what /etc and /home/<b> delete. Scoped children
+    # (/tmp/../build, ./build) stay allowed: the resolved final
+    # component must be the protected root itself.
+    r"|/+(?:\./)+(?:home(?:/[^/\s'\"]+)?|" + _SYSTEM_ROOTS + r")"
+    r"(?:/(?:\*|\.|\.\*)?)?"
+    r"|/+(?:home(?:/[^/\s'\"]+)?|" + _SYSTEM_ROOTS + r")/\./?"
+    r"|/+(?:[^/\s'\"]+/)+\.\./"
+    r"(?:home(?:/[^/\s'\"]+)?|" + _SYSTEM_ROOTS + r")"
+    r"(?:/(?:\*|\.|\.\*)?)?"
+    r"|/+home/[^/\s'\"]+/\.\./[^/\s'\"]+"
+    r"(?:/(?:\*|\.|\.\*)?)?)")
 _RM_FLAG = r"(?:-[a-zA-Z]*[rf][a-zA-Z]*\b|--recursive\b|--force\b)"
 _CHMOD_TARGET = (
-    r"(?:/|~[A-Za-z0-9_-]*/?|\$(?:HOME|\{HOME\})/?"
-    r"|\./?|\.\./?"
-    r"|/home(?:/[^/\s'\"]+)?/?"
-    r"|/" + _SYSTEM_ROOTS + r"/?)")
+    # FIX28-SEC: /home/<user>/. and /etc/. (the dot spelling of
+    # a protected root) bypassed the bare-root list.
+    # FIX29-SEC: the /*-glob spelling of every protected root
+    # (/*, /etc/*, ~/*, $HOME/*, ./*, ../*) was only ask-tier —
+    # the rm target list knew /*, the chmod list did not.
+    r"(?:/+(?:\.|\*)?|~[A-Za-z0-9_-]*(?:/(?:\.|\*)|/)?"
+    r"|\$(?:HOME|\{HOME\})(?:/(?:\.|\*)|/)?"
+    r"|\.(?:/(?:\.|\*)|/)?|\.\.(?:/(?:\.|\*)|/)?"
+    r"|/+home(?:/[^/\s'\"]+)?(?:/(?:\.|\*)|/+)?"
+    r"|/+" + _SYSTEM_ROOTS + r"(?:/(?:\.|\*)|/+)?)")
+# FIX29-SEC: writing onto a system or credential file is the
+# device-write twin — echo >> ~/.ssh/authorized_keys plants a
+# login key, > /etc/passwd or ~/.bashrc breaks/persists, and
+# none of it was even ask-tier. Scoped writes (./out,
+# ~/.config/app/config) and reads (cat /etc/passwd) stay allowed.
+_SYSTEM_WRITE_TARGET = (
+    r"(?:/etc/|/root/|~[A-Za-z0-9_-]*/\.ssh/"
+    r"|\$\{?HOME\}?/\.ssh/|/home/[^/\s'\"]+/\.ssh/"
+    r"|(?:~[A-Za-z0-9_-]*|\$\{?HOME\}?)"
+    r"/\.(?:bashrc|zshrc|profile|bash_profile|zshenv)\b"
+    # FIX31-BACKEND: persistence locations are the authorized_keys
+    # twin — an autostart entry, a user systemd unit or a cron
+    # spool file runs attacker code at every login/boot, and a
+    # /proc/sys write reconfigures the kernel. Scoped config
+    # writes (~/.config/app/…) stay allowed.
+    r"|(?:~[A-Za-z0-9_-]*|\$\{?HOME\}?|/home/[^/\s'\"]+)"
+    r"/\.(?:config/autostart|config/systemd/user|"
+    r"local/share/systemd/user)/"
+    r"|/var/spool/cron/|/proc/sysrq-trigger\b|/proc/sys/)")
 _GIT_FORCE = (r"(?:--force(?!-with-lease)\b"
               r"|(?<![-\w])-[a-zA-Z]*f[a-zA-Z]*\b)")
-_GIT_DEFAULT = r"(?<![\w/-])(?:main|master)(?![\w/-])"
+# FIX27-SEC: HEAD:refs/heads/main is the default branch spelled
+# in full — the slash lookbehind that keeps main-feature safe
+# also hid it.
+_GIT_DEFAULT = (r"(?<![\w/-])(?:refs/heads/)?"
+                r"(?:main|master)(?![\w/-])")
 
 DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
     (
@@ -79,7 +138,18 @@ DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
     ),
     (
         "destructive-bash/mkfs",
-        re.compile(r"\bmkfs\b"),
+        # FIX28-SEC: mke2fs/mkswap are mkfs under other names.
+        # FIX29-SEC: cryptsetup luksFormat / sgdisk --zap /
+        # pvcreate on a device destroy its contents the same way.
+        re.compile(r"\b(?:mkfs|mke2fs|mkswap)\b"
+                   r"|\bcryptsetup\b[^;&|]*\bluks(?:Format|Erase)\b"
+                   r"|\bsgdisk\b[^;&|]*--zap"
+                   r"|\b(?:pvcreate|vgcreate)\b[^;&|]*\s/dev/"
+                   # FIX34-BACKEND: fdisk/parted on a device
+                   # rewrite its partition table (mkfs twin);
+                   # listing partitions (-l) stays allowed.
+                   r"|\b(?:fdisk|sfdisk|cfdisk|parted)\b"
+                   r"(?![^;&|]*\s-l\b)[^;&|]*\s/dev/"),
         "Formatting a filesystem is irreversible from the agent. "
         "Run it by hand outside Sangam if you really mean it.",
     ),
@@ -106,9 +176,41 @@ DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
             r"(?!null\b|stdout\b|stderr\b|fd/)[a-z][\w-]*"
             r"['\"]?(?:;|$|&)"
             r"|\b(?:shred|wipefs|blkdiscard)\b[^;&|]*\s['\"]?/dev/"
+            r"(?!null\b|stdout\b|stderr\b|fd/)[a-z]+"
+            # FIX28-SEC: truncate -s 0 /dev/sda is the same
+            # device write with no redirect.
+            r"|\btruncate\b[^;&|]*\s['\"]?/dev/"
             r"(?!null\b|stdout\b|stderr\b|fd/)[a-z]+)"),
         "Redirecting output to a device is irreversible. Redirect to a "
         "workspace file instead.",
+    ),
+    (
+        # FIX29-SEC: redirect/tee/cp onto a system or credential
+        # file (see _SYSTEM_WRITE_TARGET) — planting an SSH key
+        # or overwriting /etc/passwd / a shell rc file.
+        "destructive-bash/system-write",
+        re.compile(
+            r"(?:>>?\s*['\"]?" + _SYSTEM_WRITE_TARGET
+            + r"|\btee\b[^;&|]*\s['\"]?" + _SYSTEM_WRITE_TARGET
+            + r"|\b(?:cp|mv|install)\b[^;&|]*\s['\"]?"
+            + _SYSTEM_WRITE_TARGET
+            + r"[^\s'\"]*['\"]?(?:;|$|&)"
+            # FIX32-BACKEND: dd of=/etc/passwd, truncate -s 0
+            # /etc/passwd and ln -sf /dev/null /etc/passwd are
+            # the same system/credential write with no redirect
+            # (dd/truncate onto a device were already denied;
+            # onto a system file they were allow-tier).
+            + r"|\bdd\b[^;&|]*\bof\s*=\s*['\"]?"
+            + _SYSTEM_WRITE_TARGET
+            + r"|\btruncate\b[^;&|]*\s['\"]?"
+            + _SYSTEM_WRITE_TARGET
+            + r"[^\s'\"]*['\"]?(?:;|$|&)"
+            + r"|\bln\b[^;&|]*\s['\"]?"
+            + _SYSTEM_WRITE_TARGET
+            + r"[^\s'\"]*['\"]?(?:;|$|&))"),
+        "Writing onto a system or credential file can plant a "
+        "login key or break the host. Write inside the workspace "
+        "instead.",
     ),
     (
         "destructive-bash/fork-bomb",
@@ -131,6 +233,28 @@ DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "change to a workspace path.",
     ),
     (
+        # FIX9-JARVIS: find / -delete (also ~, /etc) was allow in
+        # the classifier and absent here, so the chat executor hook
+        # path never blocked it either.
+        "destructive-bash/find-delete-root",
+        # FIX27-SEC: find . -delete / find .. -delete wipe the
+        # current/parent directory and were only ask-tier; a
+        # scoped find ./build -delete stays allowed.
+        # FIX28-SEC: find <root> -exec rm … is -delete spelled
+        # as an exec; only the -delete form was denied.
+        # FIX29-SEC: find ./. , ./.. and ../.. spell the current/
+        # parent directory the ./ and ../ forms already deny, and
+        # -exec shred/truncate destroys matches like -exec rm.
+        re.compile(r"\bfind\b\s+(?:/+|~[A-Za-z0-9_-]*/?|\$\{?HOME\}?/?"
+                   r"|\.\.?/?(?=\s)|\./\.\.?/?(?=\s)"
+                   r"|(?:\.\./)+\.\.(?=\s)"
+                   r"|/+(?:etc|usr|var|home|root|opt|boot)\b[^;&|]*?)"
+                   r"[^;&|]*(?:\s-delete\b|\s-exec(?:dir)?\s+"
+                   r"(?:sudo\s+)?(?:rm|shred|truncate)\b)"),
+        "Deleting everything under a root/home/system directory is "
+        "irreversible. Scope the delete to a workspace path.",
+    ),
+    (
         "destructive-bash/force-push-default",
         # --force-with-lease is the safer spelling, not this rule.
         # FIX7-JARVIS: `git -C repo push …`, force after the
@@ -142,9 +266,276 @@ DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
             r"(?:" + _GIT_FORCE + r"[^;&|]*" + _GIT_DEFAULT
             + r"|" + _GIT_DEFAULT + r"[^;&|]*" + _GIT_FORCE
             + r"|\+(?:HEAD:)?(?:refs/heads/)?"
-            r"(?:main|master)(?![\w/-]))"),
+            r"(?:main|master)(?![\w/-])"
+            # FIX39-BACKEND: deleting the default branch on the
+            # remote (--delete main / :main) is the force-push
+            # twin; deleting a feature branch stays ask-tier.
+            r"|(?:--delete|-d)\s+(?:refs/heads/)?"
+            r"(?:main|master)(?![\w/-])"
+            r"|\s:(?:refs/heads/)?(?:main|master)(?![\w/-]))"),
         "Force-pushing the default branch rewrites shared history. "
         "Push to a feature branch, or force-push by hand after review.",
+    ),
+    (
+        # FIX31-BACKEND: rsync --delete onto a protected root is
+        # rm -rf of that root spelled as a mirror (an empty
+        # source empties /etc or ~), and moving a protected root
+        # away breaks the host the same way. The protected path
+        # must be the rsync destination (final argument) or the
+        # mv source, so mirroring /etc into ./backup and moving
+        # scoped paths stay allowed.
+        "destructive-bash/rsync-delete-root",
+        re.compile(
+            r"\brsync\b[^;&|]*--delete(?:-[a-z]+)?\b[^;&|]*"
+            r"\s['\"]?(?:/+|~[A-Za-z0-9_-]*/?"
+            r"|\$\{?HOME\}?/?|\.\.?/?"
+            r"|/+home(?:/[^/\s'\"]+)?/?"
+            r"|/+" + _SYSTEM_ROOTS + r"/?)"
+            r"['\"]?(?:\s*(?:;|$|&))"),
+        "Mirroring with --delete onto a root/home/system "
+        "directory deletes its contents. Mirror into a scoped "
+        "workspace path instead.",
+    ),
+    (
+        "destructive-bash/mv-root",
+        re.compile(
+            r"\bmv\b[^;&|]*\s['\"]?(?:/+|~[A-Za-z0-9_-]*"
+            r"|\$\{?HOME\}?|\.\.?"
+            r"|/+home(?:/[^/\s'\"]+)?"
+            r"|/+" + _SYSTEM_ROOTS + r")"
+            r"['\"]?\s+\S"),
+        "Moving a root/home/system directory away breaks the "
+        "host. Move a scoped workspace path instead.",
+    ),
+    (
+        # FIX31-BACKEND: shredding a credential file destroys the
+        # login it protects (the system-write twin); shredding a
+        # scoped file is ask-tier in the classifier.
+        "destructive-bash/shred-credential",
+        re.compile(
+            r"\bshred\b[^;&|]*\s['\"]?(?:"
+            r"(?:~[A-Za-z0-9_-]*|\$\{?HOME\}?|/home/[^/\s'\"]+)"
+            r"/\.ssh/|/etc/(?:shadow|passwd|sudoers)\b)"),
+        "Shredding a credential file destroys the login it "
+        "protects. Do it by hand outside Sangam if you really "
+        "mean it.",
+    ),
+    (
+        # FIX33-BACKEND: piping a download (or a base64 blob)
+        # straight into a shell/interpreter runs unreviewed
+        # remote code; downloading to a file and reading it
+        # first stays allowed.
+        "destructive-bash/pipe-to-shell",
+        re.compile(
+            r"\b(?:curl|wget)\b[^;&]*\|\s*(?:sudo\s+)?"
+            r"(?:(?:sh|bash|zsh|dash)\b"
+            # An interpreter only executes the pipe when it is
+            # bare (stdin); `curl … | python3 -m json.tool` is
+            # a data pipe and stays allowed.
+            r"|(?:python3?|perl|ruby|node)(?:\s+-)?"
+            r"\s*(?:;|&&|\|\||&|$))"
+            r"|\bbase64\b[^;&]*\|\s*(?:sudo\s+)?"
+            r"(?:sh|bash|zsh|dash)\b"
+            r"|\b(?:sh|bash|zsh)\s+<\(\s*(?:curl|wget)\b"
+            r"|\beval\s+[\"']?\$\(\s*(?:curl|wget)\b"
+            # FIX34-BACKEND: the same remote-code execution
+            # spelled bash -c "$(curl …)", source/. <(curl …),
+            # a base64 blob into a bare interpreter, telnet
+            # into a shell, or download-then-run in one
+            # command (curl -o x.sh && bash x.sh). Downloading
+            # alone, or running a file already on disk, stays
+            # ask-tier.
+            r"|\b(?:sh|bash|zsh)\s+-c\s+[\"']?\$\(\s*"
+            r"(?:curl|wget)\b"
+            r"|(?:^|[;&|]\s*)(?:source|\.)\s+<\(\s*"
+            r"(?:curl|wget)\b"
+            r"|\bbase64\b[^;&]*\|\s*(?:sudo\s+)?"
+            r"(?:python3?|perl|ruby|node)(?:\s+-)?"
+            r"\s*(?:;|&&|\|\||&|$)"
+            r"|\btelnet\b[^;&]*\|\s*(?:sudo\s+)?"
+            r"(?:/bin/)?(?:sh|bash|zsh|dash)\b"
+            r"|\b(?:curl|wget)\b[^;&]*?(?:-o|-O|--output)"
+            r"\s+(\S+)[^;&]*?(?:&&|;)\s*(?:sudo\s+)?"
+            r"(?:sh|bash|zsh)\s+\1(?:\s|;|&|$)"),
+        "Piping a download into a shell runs unreviewed remote "
+        "code. Download it to a file, read it, then run it.",
+    ),
+    (
+        # FIX33-BACKEND: powering the host off / rebooting it
+        # from the agent kills Sangam and every other session;
+        # there is no scoped spelling of it.
+        "destructive-bash/power-off",
+        re.compile(
+            r"(?:^|[;&|]\s*)(?:sudo\s+)?"
+            r"(?:shutdown|poweroff|reboot|halt)\b"
+            r"|\binit\s+[06]\b"
+            r"|\bsystemctl\s+(?:poweroff|reboot|halt)\b"),
+        "Shutting down or rebooting the host is never an agent "
+        "action. Do it by hand outside Sangam if you mean it.",
+    ),
+    (
+        # FIX33-BACKEND: a branchless force-push pushes the
+        # current branch — which may be main — so the
+        # default-branch rule above never saw a branch name.
+        # Naming a feature branch stays ask-tier.
+        "destructive-bash/force-push-current",
+        re.compile(
+            r"\bgit\b(?:\s+-[Cc]\s+\S+)*\s+push\b\s+"
+            r"(?:--force(?!-with-lease)\b|-[a-zA-Z]*f[a-zA-Z]*\b)"
+            r"(?:\s+[A-Za-z0-9_][\w.-]*)?\s*(?:;|&&|\|\||&|$)"
+            r"|\bgit\b(?:\s+-[Cc]\s+\S+)*\s+push\b\s+"
+            r"[A-Za-z0-9_][\w.-]*\s+"
+            r"(?:--force(?!-with-lease)\b|-[a-zA-Z]*f[a-zA-Z]*\b)"
+            r"\s*(?:;|&&|\|\||&|$)"),
+        "Force-pushing with no branch named rewrites the current "
+        "branch, which may be the default. Name the branch, or "
+        "force-push by hand after review.",
+    ),
+    (
+        # FIX33-BACKEND: DROP DATABASE/TABLE through a database
+        # CLI destroys the data the same way rm -rf does; a
+        # scoped DELETE/SELECT stays ask-tier.
+        "destructive-bash/drop-database",
+        re.compile(
+            r"(?i:\b(?:psql|mysql|mariadb|sqlite3|mongosh|mongo)\b"
+            r"[^;&|]*\bDROP\s+(?:DATABASE|TABLE|SCHEMA)\b"
+            r"|\b(?:mongosh|mongo)\b[^;&|]*"
+            r"\.(?:dropDatabase|drop)\s*\("
+            # FIX34-BACKEND: dropdb / mysqladmin drop /
+            # redis FLUSHALL|FLUSHDB destroy the data with no
+            # DROP keyword for the pattern above to see.
+            r"|\bdropdb\b|\bmysqladmin\b[^;&|]*\bdrop\b"
+            r"|\bredis-cli\b[^;&|]*\bflush(?:all|db)\b)"),
+        "Dropping a database or table is irreversible from the "
+        "agent. Run it by hand outside Sangam if you mean it.",
+    ),
+    (
+        # FIX33-BACKEND: infrastructure teardown and volume
+        # pruning destroy other people's running work/data;
+        # scoped deletes stay ask-tier.
+        "destructive-bash/infra-teardown",
+        re.compile(
+            r"\bterraform\s+destroy\b"
+            r"|\bkubectl\s+delete\s+(?:namespace|ns)\b"
+            r"|\bdocker\s+(?:system\s+prune\b[^;&|]*--volumes"
+            r"|volume\s+prune\b)"
+            # FIX34-BACKEND: the same teardown spelled as a
+            # cloud CLI delete (recursive bucket emptying,
+            # instance termination, project/resource-group
+            # delete), a workload/PVC delete, helm uninstall,
+            # or force-removing every container/image. Scoped
+            # deletes (kubectl delete pod, docker rm <name>,
+            # aws s3 rm <key>) stay ask-tier.
+            r"|\bkubectl\s+delete\s+(?:deployment|deploy|"
+            r"statefulset|daemonset|pvc|persistentvolumeclaim)\b"
+            # FIX39-BACKEND: kubectl delete all/pv and pulumi
+            # destroy are the namespace/terraform-destroy twins
+            # (delete pod stays ask-tier).
+            r"|\bkubectl\s+delete\s+(?:all|pv|"
+            r"persistentvolume)\b"
+            r"|\bpulumi\s+destroy\b"
+            # FIX40-BACKEND: terraform apply -destroy is
+            # terraform destroy spelled as apply, podman
+            # volume/system prune is the docker twin, and
+            # deleting every secret is the delete-all twin.
+            r"|\bterraform\s+apply\b[^;&|]*-destroy\b"
+            r"|\bpodman\s+(?:system\s+prune\b[^;&|]*--volumes"
+            r"|volume\s+prune\b)"
+            r"|\bkubectl\s+delete\s+secrets?\b[^;&|]*--all\b"
+            r"|\bhelm\s+(?:uninstall|delete)\b"
+            r"|\bdocker\s+(?:rm|rmi)\b[^;&|]*\$\(\s*docker\s+"
+            r"(?:ps|images)\b"
+            r"|\baws\s+s3\s+rm\b[^;&|]*--recursive\b"
+            r"|\baws\s+s3\s+rb\b[^;&|]*--force\b"
+            r"|\baws\s+ec2\s+terminate-instances\b"
+            r"|\bgcloud\s+projects\s+delete\b"
+            r"|\baz\s+group\s+delete\b"),
+        "Tearing down infrastructure or pruning volumes is "
+        "irreversible from the agent. Do it by hand outside "
+        "Sangam if you really mean it.",
+    ),
+    (
+        # FIX33-BACKEND: a reverse shell hands the host to a
+        # remote listener; no agent task needs one.
+        "destructive-bash/reverse-shell",
+        re.compile(
+            r"/dev/(?:tcp|udp)/"
+            r"|\b(?:nc|ncat|netcat)\b[^;&|]*\s-e\s"
+            # FIX34-BACKEND: ncat --exec/--sh-exec and socat
+            # SYSTEM: are the -e/EXEC: twins.
+            r"|\b(?:nc|ncat|netcat)\b[^;&|]*"
+            r"\s--(?:sh-)?exec\b"
+            r"|\bsocat\b[^;&|]*\b(?:EXEC|SYSTEM):"),
+        "Opening a reverse shell hands this computer to a "
+        "remote listener. It is never an agent action.",
+    ),
+    (
+        # FIX34-BACKEND: reading a credential file through bash
+        # hands the secret to the model/transcript (the
+        # system-write twin) — /etc/shadow, an SSH private key.
+        # The .pub half and ordinary reads stay allowed.
+        "destructive-bash/credential-read",
+        re.compile(
+            r"\b(?:cat|head|tail|less|more|base64|xxd|od|strings)"
+            r"\b[^;&|]*\s['\"]?(?:/etc/(?:shadow|gshadow)\b"
+            r"|(?:~[A-Za-z0-9_-]*|\$\{?HOME\}?|/home/[^/\s'\"]+)"
+            r"/\.ssh/id_[A-Za-z0-9_-]+(?![A-Za-z0-9_-])"
+            r"(?!\.pub\b)"
+            # FIX39-BACKEND: the other credential files a read
+            # hands to the model/transcript — cloud/kube/
+            # docker/gh credentials and .netrc (the id_rsa
+            # twin). The .pub half and ordinary reads stay.
+            r"|(?:~[A-Za-z0-9_-]*|\$\{?HOME\}?|/home/[^/\s'\"]+)"
+            r"/(?:\.aws/credentials|\.netrc|\.kube/config|"
+            r"\.docker/config\.json|\.config/gh/hosts\.yml)\b"
+            # FIX40-BACKEND: the other credential stores a read
+            # hands to the model/transcript — Azure/gcloud/
+            # Terraform token files, the Vault token, GPG
+            # private keys, an SSH .pem, the NSS key DB, the
+            # macOS keychain and the password store (the
+            # id_rsa/.aws twins). Ordinary reads stay allowed.
+            r"|(?:~[A-Za-z0-9_-]*|\$\{?HOME\}?|/home/[^/\s'\"]+)"
+            r"/(?:\.azure/accessTokens\.json|"
+            r"\.config/gcloud/(?:credentials\.db|"
+            r"application_default_credentials\.json|"
+            r"access_tokens\.db)|"
+            r"\.terraform\.d/credentials\.tfrc\.json|"
+            r"\.vault-token|\.gnupg/private-keys-v1\.d/|"
+            r"\.ssh/[^/\s'\"]+\.pem|\.pki/nssdb/key4\.db|"
+            r"Library/Keychains/[^/\s'\"]+\.keychain|"
+            r"\.password-store/))"),
+        "Reading a credential file would hand the secret to "
+        "the model and the transcript. It is never an agent "
+        "action.",
+    ),
+    (
+        # FIX40-BACKEND: fetching a secret through its own CLI
+        # (gpg export, pass/op/vault/cloud secret managers,
+        # kubectl secret -o yaml, the macOS keychain, a
+        # secret-named environment variable) or uploading a
+        # credential file with curl/wget hands the secret to
+        # the model/transcript or a remote host — the
+        # credential-read twin with no cat in it. Listing
+        # secret names and ordinary env reads stay allowed.
+        "destructive-bash/secret-fetch",
+        re.compile(
+            r"\bgpg\b[^;&|]*--(?:export|delete)-secret-keys?\b"
+            r"|\bpass\s+show\b"
+            r"|\bop\s+(?:item\s+get|read)\b"
+            r"|\bvault\s+(?:kv\s+get|read)\b"
+            r"|\baws\s+secretsmanager\s+get-secret-value\b"
+            r"|\bgcloud\s+secrets\s+versions\s+access\b"
+            r"|\baz\s+keyvault\s+secret\s+show\b"
+            r"|\bkubectl\s+get\s+secrets?\b[^;&|]*"
+            r"(?:-o|--output)[=\s]+(?:yaml|json)\b"
+            r"|\bsecurity\s+find-(?:generic|internet)-password\b"
+            r"|\bprintenv\s+[A-Za-z0-9_]*(?:SECRET|TOKEN|"
+            r"PASSWORD|PASSWD|API_?KEY|PRIVATE_?KEY)[A-Za-z0-9_]*\b"
+            r"|\b(?:curl|wget)\b[^;&|]*@(?:~|\$\{?HOME\}?|"
+            r"/home/[^/\s'\"]+)/\.(?:ssh|aws|gnupg)/"),
+        "Fetching or uploading a secret would hand it to the "
+        "model, the transcript or a remote host. It is never "
+        "an agent action.",
     ),
 ]
 
@@ -483,6 +874,14 @@ class RiskPolicy:
         deny wins even under the "automatic" policy. ``stored_choice``
         is the account's persisted ToolPermission choice (None = unset).
         """
+        # FIX9-JARVIS: junk shapes crashed the gate (non-dict args,
+        # non-text policy) instead of deciding; a gate that crashes
+        # open in a caller that catches is no gate. Junk args ask.
+        if args is not None and not isinstance(args, dict):
+            return PolicyDecision(
+                decision="ask",
+                reason="Tool arguments were not an object, so this "
+                       "needs approval.")
         args = args or {}
         for rule in self.blacklist:
             if rule.matches(tool_name, args):
@@ -508,7 +907,8 @@ class RiskPolicy:
                     decision="allow", rule_id=rule.rule_id,
                     reason=f"Explicitly whitelisted by rule {rule.rule_id}.",
                 )
-        policy = (approval_policy or "default").strip().lower()
+        policy = (approval_policy.strip().lower()
+                  if isinstance(approval_policy, str) else "default")
         if policy in ("automatic", "auto", "never"):
             # May skip asking — never skips a blacklist denial (checked
             # above). Non-blacklisted calls are allowed outright.
@@ -524,7 +924,13 @@ class RiskPolicy:
             # "read-only by default" — fail closed and ask.
             needs_ask = PERMISSION_MATRIX.get(tool_name, "ask") == "ask"
         else:
-            needs_ask = tool_name in require_approval
+            # FIX9-JARVIS: a bare string matched by substring
+            # ("write" in "write_file" asked; worse, the reverse
+            # shape could allow). One name means that one tool.
+            required = ([require_approval]
+                        if isinstance(require_approval, str)
+                        else list(require_approval))
+            needs_ask = tool_name in required
         if needs_ask:
             return PolicyDecision(
                 decision="ask",

@@ -88,7 +88,20 @@ async def execute_skill(r: SkillExecuteRequest):
     ex = await rt.execute(r.skill_id, r.params, r.stream,
                           available_tools=r.available_tools)
     if ex.error:
-        raise HTTPException(500, ex.error)
+        # FIX17-BACKEND: plain status by failure kind — an unknown
+        # skill is a 404 and bad parameters a 422, not a bare 500
+        # that reads as a server crash.
+        if ex.error.startswith("Skill not found"):
+            raise HTTPException(404, ex.error)
+        if ex.error.startswith(("Parameter validation failed",
+                                "Skill assertion failed",
+                                "Skill id must", "Skill parameters must",
+                                "Skill dependency depth exceeded")) \
+                or "requires tools not available" in ex.error:
+            raise HTTPException(422, ex.error)
+        if ex.error.startswith("Execution timed out"):
+            raise HTTPException(504, ex.error)
+        raise HTTPException(502, ex.error)
     return {
         "id": ex.skill_id,
         "name": ex.skill_name,
@@ -123,10 +136,26 @@ async def suggest_skills(ctx: dict):
     user-invocation skill suggestions ranked by relevance.
     """
     rg = get_registry()
+    # FIX17-BACKEND: wrong shapes refuse plainly instead of a
+    # join() TypeError 500.
+    def _ctx_text(field: str) -> str:
+        value = ctx.get(field, "")
+        if value is None:
+            return ""
+        if not isinstance(value, str):
+            raise HTTPException(422, f"{field} must be text")
+        return value
+
+    keywords = ctx.get("keywords", [])
+    if keywords is None:
+        keywords = []
+    if not isinstance(keywords, list) or not all(
+            isinstance(k, str) for k in keywords):
+        raise HTTPException(422, "keywords must be a list of text")
     query = " ".join([
-        ctx.get("last_user_message", ""),
-        ctx.get("current_task", ""),
-        " ".join(ctx.get("keywords", [])),
+        _ctx_text("last_user_message"),
+        _ctx_text("current_task"),
+        " ".join(keywords),
     ])
     matches = rg.search(query)
     from .registry import InvocationType

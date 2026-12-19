@@ -68,8 +68,13 @@ _UPSTREAM_INVENTORY_NAMES = {
 def _pack_source(pack_dir: Path) -> str:
     """The `source` declared in a pack's pack.yaml ("" when absent)."""
     try:
-        data = yaml.safe_load((pack_dir / "pack.yaml").read_text(encoding="utf-8")) or {}
-    except (OSError, yaml.YAMLError):
+        from ..yaml_safety import read_text_capped, safe_load_bounded
+
+        data = safe_load_bounded(
+            read_text_capped(pack_dir / "pack.yaml")) or {}
+    except (OSError, ValueError, yaml.YAMLError):
+        return ""
+    if not isinstance(data, dict):
         return ""
     return str(data.get("source") or "")
 

@@ -194,6 +194,19 @@ class SkillExecutor:
         Returns:
             ExecutionResult with result/error/timing metadata
         """
+        # FIX17-BACKEND: wrong shapes are a structured refusal,
+        # never a crash (chain steps are caller/model supplied).
+        if not isinstance(skill_id, str) or not skill_id:
+            return ExecutionResult(
+                skill_id=str(skill_id), skill_name=str(skill_id),
+                error="Skill id must be text", duration_ms=0)
+        if params is None:
+            params = {}
+        if not isinstance(params, dict):
+            return ExecutionResult(
+                skill_id=skill_id, skill_name=skill_id,
+                error="Skill parameters must be an object",
+                duration_ms=0)
         skill = self.registry.get(skill_id)
         if skill is None:
             return ExecutionResult(
@@ -456,8 +469,22 @@ class SkillExecutor:
         context: dict[str, str] = {}
 
         for i, step in enumerate(chain):
+            if not isinstance(step, dict):
+                results.append(ExecutionResult(
+                    skill_id=f"step_{i}", skill_name=f"step_{i}",
+                    error="Chain step must be an object"))
+                continue
             skill_id = step.get("skill")
-            step_params = {**step.get("params", {}), **context}
+            raw_params = step.get("params", {})
+            if raw_params is None:
+                raw_params = {}
+            if not isinstance(raw_params, dict):
+                results.append(ExecutionResult(
+                    skill_id=str(skill_id or f"step_{i}"),
+                    skill_name=str(skill_id or f"step_{i}"),
+                    error="Chain step params must be an object"))
+                continue
+            step_params = {**raw_params, **context}
 
             if not skill_id:
                 results.append(ExecutionResult(

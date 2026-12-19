@@ -343,6 +343,21 @@ def _default_ci_fetcher(repo: str, commit: str, timeout: float) -> dict:
     """One GitHub combined-status request. Never raises: any failure
     (no network, no token, 404, bad JSON) is an unavailable CI, not
     a verdict."""
+    # FIX21-SEC: repo/commit arrive from the request body and were
+    # interpolated raw into the fixed-host URL — "../../user"
+    # normalised out of /repos/ and the env token rode along.
+    # Only a real owner/name and a plain ref/sha may reach it.
+    import re as _re
+
+    if not _re.fullmatch(
+            r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/(?![.]{1,2}$)"
+            r"[A-Za-z0-9._-]{1,100}", repo or "") or not _re.fullmatch(
+            r"[A-Za-z0-9][A-Za-z0-9._/-]{0,199}", commit or "") \
+            or ".." in (commit or "") or "//" in (commit or ""):
+        return {"available": False, "status": "unknown", "state": "",
+                "url": "",
+                "detail": "CI check needs a GitHub owner/name and a "
+                          "plain commit or branch name."}
     url = (f"https://api.github.com/repos/{repo}/commits/{commit}/status")
     headers = {"Accept": "application/vnd.github+json",
                "User-Agent": "sangam-run-verification"}
@@ -583,9 +598,16 @@ def reconstruct_diff_from_git(files: list[str] | None,
         # stderr to a temp file, not a pipe: reading stdout to
         # the cap while git fills a stderr pipe would deadlock.
         stderr_file = tempfile.TemporaryFile(mode="w+")
+        # FIX14-BACKEND: literal pathspecs (a touched "*.env"
+        # glob must not expand) + secret excludes, as in
+        # code_workspace.git_diff.
+        from .code_workspace import (
+            SECRET_PATHSPEC_EXCLUDES, literal_pathspec)
+
         proc = subprocess.Popen(
             ["git", "-C", str(work_root), "diff", "HEAD", "--",
-             *[str(f) for f in files]],
+             *[literal_pathspec(str(f)) for f in files],
+             *SECRET_PATHSPEC_EXCLUDES],
             stdout=subprocess.PIPE, stderr=stderr_file,
             text=True)
         try:
@@ -614,11 +636,23 @@ def reconstruct_diff_from_git(files: list[str] | None,
             untracked = {line[3:].strip() for line in
                          status.stdout.splitlines()
                          if line.startswith("?? ")}
+            from .code_workspace import is_secret_name
+
             for rel in sorted(set(files) & untracked):
                 if len(diff_text) > _DIFF_CAP_CHARS:
                     capped = True
                     break
+                # FIX14-BACKEND: secret-like / symlinked /
+                # escaping untracked files never render.
+                if is_secret_name(Path(rel).name):
+                    continue
                 target = work_root / rel
+                if target.is_symlink() or not target.is_file():
+                    continue
+                try:
+                    target.resolve().relative_to(work_root)
+                except (OSError, ValueError):
+                    continue
                 budget = _DIFF_CAP_CHARS - len(diff_text) + 1
                 try:
                     with target.open("rb") as handle:

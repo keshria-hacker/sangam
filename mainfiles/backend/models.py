@@ -45,14 +45,19 @@ class ProjectFile(ProjectSourceSettings, Base):
     __tablename__ = "project_files"
 
     project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True)
-    file_id: Mapped[str] = mapped_column(ForeignKey("uploaded_files.id", ondelete="CASCADE"), primary_key=True)
+    # FIX16-SPEED: reverse lookups (which projects link this file,
+    # file-delete cascade checks, project-context joins) scanned
+    # the whole link table — the PK only serves project-first.
+    file_id: Mapped[str] = mapped_column(ForeignKey("uploaded_files.id", ondelete="CASCADE"), primary_key=True, index=True)
 
 
 class ProjectDocument(ProjectSourceSettings, Base):
     __tablename__ = "project_documents"
 
     project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True)
-    artifact_id: Mapped[str] = mapped_column(ForeignKey("artifacts.id", ondelete="CASCADE"), primary_key=True)
+    # FIX16-SPEED: reverse lookups by artifact (project context,
+    # spec workflow) scanned the link table; PK is project-first.
+    artifact_id: Mapped[str] = mapped_column(ForeignKey("artifacts.id", ondelete="CASCADE"), primary_key=True, index=True)
 
 
 class ProjectSavedReply(Base):
@@ -437,6 +442,13 @@ class ChatTurnFailure(Base):
 
 class UploadedFile(Base):
     __tablename__ = "uploaded_files"
+    # FIX16-SPEED: this table had NO index at all — every owner
+    # list/search scanned all rows including extracted_text pages
+    # (seeded 20,000 files: owner list SCAN ~64 ms/query here).
+    __table_args__ = (
+        Index("ix_uploaded_files_owner_created",
+              "owner_id", "created_at", "id"),
+    )
 
     id: Mapped[str] = mapped_column(String(12), primary_key=True, default=new_id)
     owner_id: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
@@ -1546,3 +1558,41 @@ class RunAnnotation(Base):
     __table_args__ = (
         Index("ix_annotation_unique", "user_id", "target_type", "target_id", "model", unique=True),
     )
+
+
+# FIX17-SPEED: composite indexes for the scan/sort-bound list and
+# poll queries (seeded 20,000-row probes, throttled VM; see
+# tests/test_fix17_speed.py). The single-column indexes these
+# tables already had forced a temp B-tree sort over every row the
+# owner ever made (media-jobs list ~85 ms, notifications inbox
+# ~8.3 ms) or a full scan in updated_at order for a project chat
+# list (~90 ms). Module-level Index objects (the chat_list_index
+# precedent) so the classes above stay untouched; create_all
+# builds any missing index on an existing database at startup
+# (_create_all_if_needed), and the f17spd Alembic revision mirrors
+# these exactly.
+Index("ix_chats_project_updated", Chat.project_id,
+      Chat.updated_at.desc(), Chat.id)
+Index("ix_chats_owner_created", Chat.owner_id, Chat.created_at, Chat.id)
+Index("ix_notifications_user_created", Notification.user_id,
+      Notification.created_at.desc(), Notification.id)
+Index("ix_notifications_user_read_created", Notification.user_id,
+      Notification.read, Notification.created_at.desc(), Notification.id)
+Index("ix_background_turns_chat_user_created", BackgroundTurn.chat_id,
+      BackgroundTurn.user_id, BackgroundTurn.created_at.desc(),
+      BackgroundTurn.id.desc())
+Index("ix_background_turns_user_status", BackgroundTurn.user_id,
+      BackgroundTurn.status)
+Index("ix_project_members_user_project", ProjectMember.user_id,
+      ProjectMember.project_id)
+Index("ix_media_jobs_user_created", MediaJob.user_id,
+      MediaJob.created_at.desc(), MediaJob.id)
+Index("ix_agent_runs_user_created", AgentRun.user_id,
+      AgentRun.created_at.desc(), AgentRun.id)
+Index("ix_automation_runs_automation_created",
+      AutomationRun.automation_id, AutomationRun.created_at.desc(),
+      AutomationRun.id)
+Index("ix_workflow_runs_workflow_started", WorkflowRun.workflow_id,
+      WorkflowRun.started_at.desc(), WorkflowRun.id)
+Index("ix_workflow_runs_user_started", WorkflowRun.user_id,
+      WorkflowRun.started_at.desc(), WorkflowRun.id.desc())

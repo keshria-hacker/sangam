@@ -65,13 +65,22 @@ _EXTRA_BLOCK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
     ),
     (
         "shell-guard/shutdown",
-        re.compile(r"\b(shutdown|reboot|poweroff|halt)\b"),
+        # FIX31-BACKEND: init/telinit 0/6 is shutdown/reboot
+        # under its other name.
+        re.compile(r"\b(shutdown|reboot|poweroff|halt)\b"
+                   r"|\b(?:init|telinit)\s+[06]\b"),
         "Shutting down or rebooting the host is irreversible from the "
         "agent. Do it by hand outside Sangam if you really mean it.",
     ),
     (
         "shell-guard/pipe-to-shell",
-        re.compile(r"\b(curl|wget)\b[^;&|]*\|\s*(sh|bash|zsh)\b"),
+        # FIX9-JARVIS: curl … | sudo bash was only ask-tier.
+        # FIX32-BACKEND: base64 -d | sh and curl | python3 are
+        # the same unreviewed-code pipe (decode-then-run /
+        # download-then-interpret); only curl|sh was known.
+        re.compile(r"\b(curl|wget|base64|xxd|openssl)\b[^;&|]*\|\s*"
+                   r"(?:sudo\s+|env\s+\S+\s+)?"
+                   r"(sh|bash|zsh|python3?|perl|ruby|node)\b"),
         "Piping a download straight into a shell runs unreviewed code. "
         "Download the file first, read it, then run it deliberately.",
     ),
@@ -86,6 +95,19 @@ _EXTRA_BLOCK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
 
 _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
     (
+        "shell-guard/find-delete",
+        re.compile(r"\bfind\b[^;&|]*\s(?:-delete|-exec\s+rm)\b"),
+        "find -delete removes every match — confirm the scope first.",
+    ),
+    (
+        "shell-guard/chmod-system",
+        # FIX9-JARVIS: chmod 777 /etc/passwd was allow-tier.
+        re.compile(r"\b(?:chmod|chown)\b[^;&|]*\s"
+                   r"/(?:etc|usr|var|bin|sbin|boot|root|sys|proc)/"),
+        "Changing permissions on system files can break the host — "
+        "confirm the target.",
+    ),
+    (
         "shell-guard/rm-scoped",
         re.compile(r"\brm\b[^;&|]*-[a-zA-Z]*r[a-zA-Z]*f[a-zA-Z]*\b"),
         "Recursive forced delete — confirm the path is the one you mean.",
@@ -98,7 +120,18 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
     ),
     (
         "shell-guard/git-reset-hard",
-        re.compile(r"\bgit\s+(reset\s+--hard|clean\s+-[a-z]*f[a-z]*)"),
+        # FIX39-BACKEND: checkout/restore of the whole tree,
+        # stash clear/drop, deleting a remote feature branch
+        # and a mirror push discard work like reset --hard
+        # (deleting the default branch is block-tier in the
+        # policy table). A scoped checkout stays allowed.
+        re.compile(r"\bgit\s+(?:reset\s+--hard"
+                   r"|clean\s+-[a-z]*f[a-z]*"
+                   r"|(?:checkout|restore)\s+(?:--\s+)?\.(?:\s|;|$)"
+                   r"|stash\s+(?:clear|drop)\b"
+                   r"|push\b[^;&|]*(?:--delete|-d)\s+\S+"
+                   r"|push\b[^;&|]*\s:\S+"
+                   r"|push\b[^;&|]*--mirror\b)"),
         "This discards uncommitted work — confirm there is nothing to keep.",
     ),
     (
@@ -123,8 +156,118 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
     ),
     (
         "shell-guard/docker-destructive",
-        re.compile(r"\bdocker\b[^;&|]*\b(rm|rmi|system\s+prune|volume\s+rm)\b"),
+        # FIX9-JARVIS: docker volume prune was allow-tier.
+        # FIX31-BACKEND: compose down -v/--volumes deletes the
+        # volumes with the containers.
+        re.compile(r"\bdocker\b[^;&|]*\b(rm|rmi|prune|volume\s+rm)\b"
+                   r"|\bdocker(?:\s+compose|-compose)\b[^;&|]*"
+                   r"\bdown\b[^;&|]*(?:\s-v\b|--volumes\b)"),
         "Removing containers, images or volumes is hard to undo — confirm.",
+    ),
+    (
+        # FIX31-BACKEND: cloud/IaC destroy verbs were allow-tier
+        # (kubectl delete, terraform destroy, recursive bucket
+        # deletes, resource-group delete) — irreversible outside
+        # this host, so they force approval like docker prune.
+        "shell-guard/cloud-destroy",
+        re.compile(
+            r"\bkubectl\b[^;&|]*\bdelete\b"
+            r"|\bterraform\b[^;&|]*\bdestroy\b"
+            r"|\baws\b[^;&|]*\bs3\s+rm\b[^;&|]*--recursive\b"
+            r"|\bgsutil\b[^;&|]*\brm\b[^;&|]*\s-[a-z]*r"
+            r"|\baz\b[^;&|]*\bdelete\b"
+            r"|\bgcloud\b[^;&|]*\bdelete\b"
+            r"|\bhelm\b[^;&|]*\buninstall\b"),
+        "Deleting cloud/IaC resources is irreversible — confirm "
+        "the target and account first.",
+    ),
+    (
+        # FIX31-BACKEND: storage destroy verbs (LVM/ZFS/btrfs/
+        # snapper) and shredding any file were allow-tier.
+        "shell-guard/storage-destroy",
+        re.compile(
+            r"\b(?:lvremove|vgremove|pvremove)\b"
+            r"|\bzpool\b[^;&|]*\bdestroy\b"
+            r"|\bbtrfs\b[^;&|]*\bsubvolume\s+delete\b"
+            r"|\bsnapper\b[^;&|]*\bdelete\b"
+            r"|\bshred\b"),
+        "Destroying storage or shredding a file is irreversible "
+        "— confirm the target first.",
+    ),
+    (
+        # FIX31-BACKEND: persistence/admin changes (crontab
+        # install/remove, systemctl enable/disable/mask, user
+        # deletion, firewall flush/disable, mount/umount) were
+        # allow-tier.
+        "shell-guard/system-admin",
+        re.compile(
+            r"\bcrontab\b(?:\s+-[re]\b|\s+(?!-)\S)"
+            r"|\bsystemctl\b[^;&|]*\b(?:enable|disable|mask)\b"
+            r"|\b(?:userdel|groupdel)\b"
+            r"|\biptables\b[^;&|]*\s-F\b"
+            r"|\bufw\b[^;&|]*\bdisable\b"
+            r"|\b(?:mount|umount)\s+\S"
+            # FIX32-BACKEND: account/firewall/service/kernel
+            # admin verbs were allow-tier — useradd/usermod/
+            # passwd/chpasswd/visudo (a new uid-0 account or a
+            # reset root password), nft flush / firewall-cmd,
+            # systemctl stop / service stop, modprobe/insmod/
+            # rmmod and swapoff.
+            # Command position only: cat /etc/passwd is a read.
+            r"|(?:^|[;&|]\s*)(?:sudo\s+)?"
+            r"(?:useradd|usermod|groupadd|passwd|chpasswd|"
+            r"visudo|modprobe|insmod|rmmod|swapoff)\b"
+            r"|\bnft\b[^;&|]*\bflush\b"
+            r"|\bfirewall-cmd\b"
+            r"|\bsystemctl\b[^;&|]*\bstop\b"
+            r"|\bservice\b[^;&|]*\bstop\b"),
+        "Changing persistence, users, firewall or mounts can "
+        "break or expose the host — confirm first.",
+    ),
+    (
+        # FIX32-BACKEND: a privileged container or the host root
+        # mounted into one is host access spelled as docker run;
+        # git branch -D deletes a branch outright; package
+        # publish (npm/twine/cargo/gem) is a publish, and package
+        # remove/purge (apt/dpkg/dnf/pacman/snap/flatpak/brew)
+        # uninstalls host software — all were allow-tier.
+        "shell-guard/host-escape-publish-remove",
+        re.compile(
+            r"\bdocker\b[^;&|]*\brun\b[^;&|]*"
+            r"(?:--privileged\b|(?:-v|--volume)(?:=|\s+)['\"]?/\s*:)"
+            r"|\bgit\b[^;&|]*\bbranch\b[^;&|]*\s-D\b"
+            r"|\b(?:npm|yarn|pnpm)\b[^;&|]*\bpublish\b"
+            r"|\btwine\b[^;&|]*\bupload\b"
+            r"|\bcargo\b[^;&|]*\bpublish\b"
+            r"|\bgem\b[^;&|]*\bpush\b"
+            r"|\bapt(?:-get)?\b[^;&|]*\b(?:remove|purge)\b"
+            r"|\bdpkg\b[^;&|]*(?:--purge|\s-r\b)"
+            r"|\b(?:dnf|yum)\b[^;&|]*\bremove\b"
+            r"|\bpacman\b[^;&|]*\s-R"
+            r"|\bsnap\b[^;&|]*\bremove\b"
+            r"|\bflatpak\b[^;&|]*\buninstall\b"
+            r"|\bbrew\b[^;&|]*\buninstall\b"),
+        "Host-escape containers, branch deletion, package "
+        "publishing and package removal are hard to undo — "
+        "confirm first.",
+    ),
+    (
+        # FIX40-BACKEND: podman prune (docker twin, scoped
+        # form), disabling SELinux, loosening an SSH private
+        # key's permissions and installing packages from a
+        # plain-http index were allow-tier.
+        "shell-guard/podman-selinux-keyperm-http-index",
+        re.compile(
+            r"\bpodman\b[^;&|]*\b(?:rm|rmi|prune|"
+            r"volume\s+rm)\b"
+            r"|\bsetenforce\s+0\b"
+            r"|\bchmod\b[^;&|]*\s(?:777|666|644)\s+[^;&|]*"
+            r"\.ssh/id_[A-Za-z0-9_-]+(?!\.pub\b)"
+            r"|\bpip3?\s+install\b[^;&|]*"
+            r"--(?:index-url|extra-index-url)[=\s]+http://"),
+        "Pruning containers, disabling SELinux, loosening a "
+        "private key or installing from a plain-http index "
+        "can expose the host — confirm first.",
     ),
 ]
 
@@ -213,6 +356,25 @@ class CircuitBreaker:
     _loop_detector: Any = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
+        # FIX9-JARVIS: a NaN/negative/inf cap compared false against
+        # every spend, so the breaker silently never tripped (the
+        # budget-row fail-closed precedent). An invalid cap is a
+        # cap of zero headroom: check_budgets trips at once, plainly,
+        # instead of spending unbounded. 0/None still means no cap.
+        import math as _math
+
+        for field_name in ("max_tokens", "max_cost_usd"):
+            value = getattr(self, field_name)
+            if value is None:
+                setattr(self, field_name, 0)
+            elif isinstance(value, bool) or not isinstance(
+                    value, (int, float)) or not _math.isfinite(
+                    float(value)) or float(value) < 0:
+                setattr(self, field_name, -1)  # invalid: trips below
+        if isinstance(self.error_storm_limit, bool) or not isinstance(
+                self.error_storm_limit, int) \
+                or self.error_storm_limit < 1:
+            self.error_storm_limit = 5
         if self._loop_detector is None:
             from .hooks import LoopDetector
 
@@ -243,11 +405,17 @@ class CircuitBreaker:
     def check_budgets(self, total_tokens: int,
                       cost_usd: float | None) -> str | None:
         """Token/spend ceiling check. Returns a trip reason or None."""
+        if self.max_tokens < 0 or self.max_cost_usd < 0:
+            return ("Budget cap is not a valid amount, so the run "
+                    "stopped before spending. Fix it in the budget "
+                    "settings.")
         if self.max_tokens > 0 and total_tokens >= self.max_tokens:
             return (f"Token cap reached: {total_tokens} tokens used "
                     f"(cap {self.max_tokens}). Stopping the run.")
+        # FIX9-JARVIS: cost exactly at the cap kept spending (the
+        # token axis and budget rows both trip at >=).
         if self.max_cost_usd > 0 and cost_usd is not None \
-                and cost_usd > self.max_cost_usd:
+                and cost_usd >= self.max_cost_usd:
             return (f"Spend cap reached: ${cost_usd:.2f} spent "
                     f"(cap ${self.max_cost_usd:.2f}). Stopping the run.")
         return None
@@ -620,10 +788,19 @@ def worst_case_estimate(prompt_text: str, *, steps: int = 1,
     ``estimated_cost_usd=None`` — never an invented rate — and the
     token axis still enforces.
     """
-    steps = max(1, int(steps))
+    # FIX9-JARVIS: nan/inf/None steps crashed the estimate (and
+    # the run it was guarding); junk means one step.
+    try:
+        steps = max(1, int(steps))
+    except (TypeError, ValueError, OverflowError):
+        steps = 1
     prompt_tokens = max(1, (len(prompt_text or "") + 3) // 4)
     input_tokens = prompt_tokens * steps
-    output_tokens = max(0, int(output_tokens_per_step)) * steps
+    try:
+        per_step = max(0, int(output_tokens_per_step))
+    except (TypeError, ValueError, OverflowError):
+        per_step = WORST_CASE_OUTPUT_TOKENS_PER_STEP
+    output_tokens = per_step * steps
     cost = None
     if model_id:
         try:
@@ -1073,32 +1250,48 @@ async def settle_budget_reservations(reservation_ids: Any,
         try:
             settled_any = False
             async with AsyncSessionLocal() as db:
-                for reservation_id in ids:
-                    row = await db.get(BudgetReservation, reservation_id)
-                    if row is None or row.status == "settled":
-                        continue
-                    flipped = await db.execute(
+                # FIX13-PERF: one flip UPDATE ... RETURNING for every
+                # reservation (was get + flip + budget update each),
+                # spend aggregated per budget. RETURNING names exactly
+                # the rows this call flipped, so a concurrent settler
+                # still wins its rows and double-settle stays a no-op;
+                # per-reservation spend semantics are preserved by
+                # multiplying by the flipped count per budget.
+                per_budget: dict[str, int] = {}
+                unique_ids = list(dict.fromkeys(ids))
+                for start in range(0, len(unique_ids), 500):
+                    flipped = (await db.execute(
                         update(BudgetReservation)
-                        .where(BudgetReservation.id == reservation_id,
-                               BudgetReservation.status != "settled")
+                        .where(
+                            BudgetReservation.id.in_(
+                                unique_ids[start:start + 500]),
+                            BudgetReservation.status != "settled")
                         .values(status="settled",
-                                settled_at=datetime.now(UTC)))
-                    if not flipped.rowcount:
-                        continue
-                    settled_any = True
-                    if tokens or cost:
+                                settled_at=datetime.now(UTC))
+                        .returning(BudgetReservation.budget_id)
+                        .execution_options(synchronize_session=False))
+                    ).scalars().all()
+                    for budget_id in flipped:
+                        per_budget[budget_id] = \
+                            per_budget.get(budget_id, 0) + 1
+                settled_any = bool(per_budget)
+                if tokens or cost:
+                    for budget_id, flipped_count in per_budget.items():
                         _tokens = func.coalesce(
-                            RunBudget.spent_tokens, 0) + tokens
+                            RunBudget.spent_tokens, 0) \
+                            + tokens * flipped_count
                         _cost = func.coalesce(
-                            RunBudget.spent_cost_usd, 0.0) + cost
+                            RunBudget.spent_cost_usd, 0.0) \
+                            + cost * flipped_count
                         await db.execute(
                             update(RunBudget)
-                            .where(RunBudget.id == row.budget_id)
+                            .where(RunBudget.id == budget_id)
                             .values(
                                 spent_tokens=case(
                                     (_tokens < 0, 0), else_=_tokens),
                                 spent_cost_usd=case(
-                                    (_cost < 0.0, 0.0), else_=_cost)))
+                                    (_cost < 0.0, 0.0), else_=_cost))
+                            .execution_options(synchronize_session=False))
                 await db.commit()
                 return settled_any
         except Exception as exc:  # noqa: BLE001 — retry below

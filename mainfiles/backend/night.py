@@ -43,12 +43,13 @@ import json
 import logging
 import math
 import os
+import re
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import case, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 
 from .night_models import NightItem, NightReport
@@ -149,7 +150,12 @@ def validate_prefs(payload: Any) -> dict[str, Any]:
         raise ValueError("Night settings must be an object.")  # noqa: TRY004 — ValueError is the 422 contract
     unknown = set(payload) - set(DEFAULT_PREFS)
     if unknown:
-        raise ValueError(f"Unknown night setting(s): {', '.join(sorted(unknown))}.")
+        # FIX11-CHAT: non-string keys crashed sorted() with
+        # TypeError, escaping _prefs_from_blob's fail-closed salvage
+        # (telling FIX10 parity).
+        raise ValueError("Unknown night setting(s): "
+                         + ", ".join(sorted(str(k) for k in unknown))
+                         + ".")
     prefs = dict(DEFAULT_PREFS)
     if "enabled" in payload:
         if not isinstance(payload["enabled"], bool):
@@ -258,15 +264,35 @@ def night_date_for(moment_utc: datetime, zone: ZoneInfo) -> str:
 def default_run_after(telling_prefs: dict, now: datetime) -> datetime:
     """Tonight's quiet-hours start (naive UTC); now if already in
     quiet hours; 23:00 local when quiet hours are switched off."""
-    from .telling import in_quiet_hours  # noqa: PLC0415 — lazy: avoids import cycle / startup cost
+    from .telling import (  # noqa: PLC0415 — lazy: avoids import cycle / startup cost
+        in_quiet_hours,
+        parse_quiet_time,
+    )
 
     if in_quiet_hours(telling_prefs, now):
         return now
     zone = _zone(telling_prefs.get("timezone"))
     start_raw = telling_prefs.get("quiet_start") or "23:00"
-    if telling_prefs.get("quiet_start") == telling_prefs.get("quiet_end"):
+    # FIX36-BACKEND: equal times spelled differently ("22:00 "
+    # vs "22:00", "7:00" vs "07:00") skipped the legacy
+    # equal-times rule (telling.quiet_window twin).
+    def _hhmm(value: object) -> tuple[int, int] | None:
+        # FIX37-BACKEND: single-digit minute twin (telling).
+        # FIX38-BACKEND: one parser — "10pm"/"22.00"/"22"/
+        # "2200" spellings read the same here as in telling.
+        parsed = parse_quiet_time(value)
+        return (parsed.hour, parsed.minute) if parsed else None
+
+    if _hhmm(telling_prefs.get("quiet_start")) is not None \
+            and _hhmm(telling_prefs.get("quiet_start")) \
+            == _hhmm(telling_prefs.get("quiet_end")):
         start_raw = "23:00"  # legacy equal times = no quiet hours
-    hour, minute = (int(part) for part in start_raw.split(":"))
+    # FIX35-BACKEND: a corrupt quiet_start crashed here with
+    # ValueError/AttributeError (telling.quiet_window twin);
+    # fall back to the 23:00 default like quiet-off.
+    if _hhmm(start_raw) is None:
+        start_raw = "23:00"
+    hour, minute = _hhmm(start_raw) or (23, 0)
     local = now.replace(tzinfo=UTC).astimezone(zone)
     start_local = local.replace(hour=hour, minute=minute, second=0,
                                 microsecond=0)
@@ -300,6 +326,15 @@ def _bounded_limit(limit: Any, default: int, maximum: int) -> int:
     return max(1, min(value, maximum))
 
 
+def _scrub_detail(text: Any) -> str:
+    # FIX9-JARVIS: failure detail is executor/provider error text
+    # stored, reported in the morning and told aloud — scrub it
+    # like every other telling surface.
+    from .agent_runtime.approval import _scrub_preview_text
+
+    return _scrub_preview_text(str(text or ""))[:2000]
+
+
 def item_out(item: NightItem) -> dict[str, Any]:
     return {
         "id": item.id, "kind": item.kind, "title": item.title,
@@ -307,7 +342,8 @@ def item_out(item: NightItem) -> dict[str, Any]:
         "budget_usd_cap": item.budget_usd_cap, "status": item.status,
         "night_date": item.night_date,
         "run_after": item.run_after.isoformat() if item.run_after else None,
-        "automation_id": item.automation_id, "detail": item.detail,
+        "automation_id": item.automation_id,
+        "detail": _scrub_detail(item.detail),
         "model_invoked": bool(item.model_invoked),
         "created_at": item.created_at.isoformat() if item.created_at else None,
         "started_at": item.started_at.isoformat() if item.started_at else None,
@@ -740,12 +776,14 @@ async def _run_one_locked(db: Any, item: NightItem, now: datetime,
                        NightItem.status == "running",
                        NightItem.claim_token == token)
                 .values(status="failed",
-                        detail=f"It did not finish: {str(exc)[:400]}",
+                        detail=_scrub_detail(f"It did not finish: {exc}"),
                         finished_at=_naive_utc(None),
                         updated_at=_naive_utc(None)))
             await db.commit()
+        # FIX31-BACKEND: returned detail scrubbed like stored.
         return {"id": item_id, "title": title, "status": "failed",
-                "detail": f"It did not finish: {str(exc)[:400]}",
+                "detail": _scrub_detail(
+                    f"It did not finish: {str(exc)[:400]}"),
                 "night_date": night_date}
     finally:
         _ACTIVE_RUNS.discard(item_id)
@@ -786,7 +824,8 @@ async def _execute_claimed(db: Any, item_id: str, user_id: str,
             detail = _done_detail(kind, result)
     except Exception as exc:  # noqa: BLE001 — plain failure, reported
         status = "failed"
-        detail = (f"It did not finish: {str(exc)[:400]}" if str(exc)
+        detail = (_scrub_detail(f"It did not finish: {exc}")
+                  if str(exc)
                   else "It did not finish.")
         with contextlib.suppress(Exception):
             await db.rollback()
@@ -799,12 +838,17 @@ async def _execute_claimed(db: Any, item_id: str, user_id: str,
         detail = (f"{detail} It stopped at a step that needs your "
                   f"approval ({tools}) — nothing was approved for you; "
                   "decide in the approval strip.").strip()
+    # FIX31-BACKEND: scrub once, before both the stored write
+    # and the returned result — the stored detail was scrubbed
+    # but the run-due response carried the automation's raw
+    # detail/error (provider errors can embed keys) verbatim.
+    detail = _scrub_detail(detail)
     # Terminal write only if the claim is still ours.
     await db.execute(
         update(NightItem)
         .where(NightItem.id == item_id, NightItem.status == "running",
                NightItem.claim_token == token)
-        .values(status=status, detail=detail[:2000],
+        .values(status=status, detail=detail,
                 model_invoked=model_invoked, finished_at=_naive_utc(None),
                 updated_at=_naive_utc(None)))
     await db.commit()
@@ -896,7 +940,8 @@ async def run_due(db: Any, *, now: datetime | None = None, limit: int = 20,
                 await db.rollback()
             results.append({"id": item.id, "title": item.title,
                             "status": "failed",
-                            "detail": f"It did not finish: {str(exc)[:300]}"})
+                            "detail": _scrub_detail(
+                    f"It did not finish: {exc}")})
     reports = await _tell_finished_nights(db, moment)
     return {"ran": results, "held_for_quiet_hours": held,
             "recovered_interrupted": recovered, "reports_told": reports,
@@ -1060,32 +1105,33 @@ async def _tell_finished_nights(db: Any, now: datetime) -> int:
     # FIX4-JARVIS: bounded to the last week — every tick scanned
     # every finished night in history, forever.
     since = (now - timedelta(days=7)).strftime("%Y-%m-%d")
+    # FIX13-PERF: one conditional-aggregate scan + one report preload
+    # for the whole tick (measured: 7 finished nights were 15
+    # queries — open count, ran count and report per night).
+    def _count(statuses):
+        return func.coalesce(func.sum(case(
+            (NightItem.status.in_(statuses), 1), else_=0)), 0)
+
     rows = (await db.execute(
-        select(NightItem.user_id, NightItem.night_date)
-        .where(NightItem.status.in_(TERMINAL),
-               NightItem.night_date >= since)
+        select(NightItem.user_id, NightItem.night_date,
+               _count(TERMINAL), _count(("queued", "running")),
+               _count(("done", "failed", "needs_you", "interrupted")))
+        .where(NightItem.night_date >= since)
         .group_by(NightItem.user_id, NightItem.night_date)
     )).all()
+    candidates = [(user_id, night_date)
+                  for user_id, night_date, terminal, open_count, ran
+                  in rows if terminal and not open_count and ran]
+    # A night where everything was cancelled before starting needs
+    # no morning telling (ran == 0 above).
+    reports: dict[tuple[str, str], NightReport] = {}
+    if candidates:
+        for report in (await db.execute(select(NightReport).where(
+                NightReport.night_date >= since))).scalars().all():
+            reports.setdefault((report.user_id, report.night_date), report)
     told = 0
-    for user_id, night_date in rows:
-        open_count = (await db.execute(select(func.count()).where(
-            NightItem.user_id == user_id,
-            NightItem.night_date == night_date,
-            NightItem.status.in_(("queued", "running"))))).scalar() or 0
-        if open_count:
-            continue
-        # A night where everything was cancelled before starting
-        # needs no morning telling.
-        ran_count = (await db.execute(select(func.count()).where(
-            NightItem.user_id == user_id,
-            NightItem.night_date == night_date,
-            NightItem.status.in_(
-                ("done", "failed", "needs_you", "interrupted"))))).scalar() or 0
-        if not ran_count:
-            continue
-        report = (await db.execute(select(NightReport).where(
-            NightReport.user_id == user_id,
-            NightReport.night_date == night_date))).scalars().first()
+    for user_id, night_date in candidates:
+        report = reports.get((user_id, night_date))
         if report is not None and report.told_at is not None:
             # Re-tell only if the counts changed since (signature
             # dedupe inside morning_report decides).

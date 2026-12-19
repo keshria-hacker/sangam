@@ -37,8 +37,8 @@ if config.config_file_name is not None:
 # registers models with ``Base.metadata``.
 import backend.api  # noqa: F401 - import to register all models with Base.metadata
 import backend.models  # noqa: F401 - import to register models with Base.metadata
-import backend.hooks  # noqa: F401 - agent_approvals (FIX6 lazy tools)
-import backend.security_guardrails  # noqa: F401 - security_* tables
+import backend.agent_approval_models  # noqa: F401 - agent_approvals (FIX16-SPEED light)
+import backend.security_models  # noqa: F401 - security_* tables (FIX16-SPEED light)
 from backend.database import Base
 
 target_metadata = Base.metadata

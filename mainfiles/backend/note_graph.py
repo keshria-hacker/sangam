@@ -102,12 +102,23 @@ def parse_note_links(content: str) -> list[dict]:
     return links
 
 
-def resolve_links(links: list[dict], notes_by_title: dict[str, str]) -> list[dict]:
-    """Attach target_note_id via the title index (exact match, then
-    case-insensitive unique match). Unresolved -> None (dangling)."""
+def lower_title_index(notes_by_title: dict[str, str]) -> dict[str, list[str]]:
     lower_index: dict[str, list[str]] = {}
     for title, nid in notes_by_title.items():
         lower_index.setdefault(title.lower(), []).append(nid)
+    return lower_index
+
+
+def resolve_links(links: list[dict], notes_by_title: dict[str, str],
+                  lower_index: dict[str, list[str]] | None = None) -> list[dict]:
+    """Attach target_note_id via the title index (exact match, then
+    case-insensitive unique match). Unresolved -> None (dangling).
+
+    FIX33-D: ``lower_index`` lets a whole-notebook rebuild build
+    the case-insensitive index once instead of per note
+    (O(notes^2) title lowercasing on every note write)."""
+    if lower_index is None:
+        lower_index = lower_title_index(notes_by_title)
     rows = []
     for link in links:
         nid = notes_by_title.get(link["target"])
@@ -131,11 +142,12 @@ def build_link_index(notes: list[dict]) -> list[dict]:
     return rows
 
 
-def index_note_rows(note: dict, notes_by_title: dict[str, str]) -> list[dict]:
+def index_note_rows(note: dict, notes_by_title: dict[str, str],
+                    lower_index: dict[str, list[str]] | None = None) -> list[dict]:
     """Index rows for a single note write (the on-write hook input)."""
     rows = []
     for link in resolve_links(parse_note_links(note.get("content", "")),
-                              notes_by_title):
+                              notes_by_title, lower_index):
         rows.append({"id": _new_id(), "notebook_id": note["notebook_id"],
                      "source_note_id": note["id"], "target_title": link["target"],
                      "target_note_id": link["target_note_id"],

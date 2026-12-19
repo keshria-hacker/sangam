@@ -51,6 +51,7 @@ TOUCH_MIN_INTERVAL_SECONDS = 3600
 # the delay loses that hour's touches (hour-granular signal, lossy
 # by design already).
 TOUCH_FLUSH_DELAY_SECONDS = 5.0
+_PENDING_TOUCHES_MAX = 4096
 _pending_touches: dict[str, dict[str, Any]] = {}
 _flush_task: asyncio.Task | None = None
 
@@ -517,7 +518,15 @@ def queue_touch(record: MemoryRecord) -> None:
             return
         record.access_count += 1
         record.last_accessed = datetime.now(UTC)
+        _pending_touches.pop(record.id, None)
         _pending_touches[record.id] = record.to_metadata()
+        # FIX17-SPEED: bounded — touches staged with no running
+        # loop (or a recall burst inside the flush window) grew
+        # without limit. Eviction drops only the deferred stat
+        # write for the oldest record; the next recall re-queues
+        # it (the flush-failure recovery shape).
+        while len(_pending_touches) > _PENDING_TOUCHES_MAX:
+            _pending_touches.pop(next(iter(_pending_touches)))
         _ensure_flush_scheduled()
     except Exception as exc:  # noqa: BLE001
         logger.debug("queue_touch failed: %s", exc)

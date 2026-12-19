@@ -24,6 +24,7 @@ lossless (modulo the documented per-file truncation).
 """
 from __future__ import annotations
 
+import codecs
 from pathlib import Path
 
 from ..memory.defense import scan_text, secret_filename
@@ -75,8 +76,20 @@ def pack_directory(root: Path | str, max_tokens: int = 8000) -> dict:
                 if secret_filename(rel):
                     filtered.append({"path": rel, "reason": "credential filename"})
                     continue
+                # FIX35-D: only MAX_FILE_CHARS are ever included,
+                # but the whole file was read, decoded and
+                # defense-scanned first (32 MB file in the bench:
+                # 67 MB peak, ~15 s of scan). Read at most enough
+                # bytes for the included chars (4 B/char UTF-8
+                # worst case, plus a split-char tail) and scan
+                # exactly the included text — a secret past the
+                # truncation point is not included, so it no
+                # longer blocks the file; a secret inside the
+                # included text still blocks it whole.
                 try:
-                    data = entry.read_bytes()
+                    with entry.open("rb") as handle:
+                        data = handle.read(MAX_FILE_CHARS * 4 + 4)
+                        truncated = bool(handle.read(1))
                 except OSError:
                     filtered.append({"path": rel, "reason": "unreadable"})
                     continue
@@ -84,16 +97,26 @@ def pack_directory(root: Path | str, max_tokens: int = 8000) -> dict:
                     filtered.append({"path": rel, "reason": "binary content"})
                     continue
                 try:
-                    text = data.decode("utf-8")
+                    if truncated:
+                        # final=False: a multi-byte char split by
+                        # the byte cap is dropped, not an error;
+                        # genuinely invalid UTF-8 still raises.
+                        text = codecs.getincrementaldecoder(
+                            "utf-8")().decode(data)
+                    else:
+                        text = data.decode("utf-8")
                 except UnicodeDecodeError:
                     filtered.append({"path": rel, "reason": "non-utf8 content"})
                     continue
-                scan = scan_text(text)
+                # Scan a lookahead past the cut too, so a secret
+                # straddling the truncation boundary still blocks
+                # the file instead of leaking its included prefix.
+                scan = scan_text(text[:MAX_FILE_CHARS + 4096])
+                if len(text) > MAX_FILE_CHARS:
+                    text = text[:MAX_FILE_CHARS]
                 if scan["action"] == "block":
                     filtered.append({"path": rel, "reason": "secret-like content"})
                     continue
-                if len(text) > MAX_FILE_CHARS:
-                    text = text[:MAX_FILE_CHARS]
                 tree_lines.append(f"{prefix}{entry.name}")
                 files.append({
                     "path": rel, "tokens_estimate": estimate_tokens(text),

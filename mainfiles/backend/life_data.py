@@ -9,6 +9,8 @@ Sangam-native code, credit in THIRD_PARTY_NOTICES.
 """
 from __future__ import annotations
 
+import math
+
 import uuid
 from datetime import UTC, datetime
 
@@ -64,11 +66,16 @@ def validate_entry(kind: object, title: object, amount: object,
     amount_f: float | None = None
     currency_s = str(currency or "").strip().upper()[:8]
     if kind_s in MONEY_KINDS:
+        if isinstance(amount, bool):
+            raise ValueError("money entries need an amount")
         try:
             amount_f = round(float(amount), 2)  # type: ignore[arg-type]
         except (TypeError, ValueError) as exc:
             raise ValueError("money entries need an amount") from exc
-        if amount_f < 0 or amount_f > 1e12:
+        # FIX17-BACKEND: NaN comparisons are all False, so a NaN
+        # amount slipped past the range check and SQLite stored
+        # it as NULL — a money entry with no amount, silently.
+        if not math.isfinite(amount_f) or amount_f < 0 or amount_f > 1e12:
             raise ValueError("amount is out of range")
         if not currency_s:
             currency_s = "INR"
@@ -92,6 +99,7 @@ def summarise(entries: list[LifeEntry], now: datetime | None = None) -> dict:
         if entry.kind == "shopping" and not entry.done:
             open_shopping.append(entry)
         if entry.kind in MONEY_KINDS and entry.amount is not None \
+                and math.isfinite(entry.amount) \
                 and entry.created_at and entry.created_at >= month_start:
             bucket = money.setdefault(entry.currency or "INR", {
                 "currency": entry.currency or "INR", "expense": 0.0,
@@ -158,6 +166,11 @@ _UNIT_ALIASES = {
 
 
 def convert_unit(value: float, from_unit: str, to_unit: str) -> float:
+    # FIX22-BACKEND: Infinity/NaN in (or an overflowing result
+    # like 1e308 km -> mm) reached JSON rendering and 500'd;
+    # -500 C converted to a negative Kelvin. Plain refusals.
+    if isinstance(value, bool) or not math.isfinite(value):
+        raise ValueError("enter a number to convert")
     src = _UNIT_ALIASES.get(from_unit.strip().lower(),
                             from_unit.strip().lower())
     dst = _UNIT_ALIASES.get(to_unit.strip().lower(),
@@ -167,10 +180,18 @@ def convert_unit(value: float, from_unit: str, to_unit: str) -> float:
             raise ValueError("temperature only converts to temperature")
         celsius = {"c": value, "f": (value - 32) * 5 / 9,
                    "k": value - 273.15}[src]
-        return {"c": celsius, "f": celsius * 9 / 5 + 32,
-                "k": celsius + 273.15}[dst]
-    if src not in _UNITS or dst not in _UNITS:
-        raise ValueError(f"unknown unit; known: {', '.join(sorted(_UNITS))}, c, f, k")
-    if _UNITS[src][0] != _UNITS[dst][0]:
-        raise ValueError(f"cannot convert {_UNITS[src][0]} to {_UNITS[dst][0]}")
-    return value * _UNITS[src][1] / _UNITS[dst][1]
+        if celsius < -273.15:
+            raise ValueError(
+                "that is below absolute zero (-273.15 C) — "
+                "check the temperature")
+        result = {"c": celsius, "f": celsius * 9 / 5 + 32,
+                  "k": celsius + 273.15}[dst]
+    else:
+        if src not in _UNITS or dst not in _UNITS:
+            raise ValueError(f"unknown unit; known: {', '.join(sorted(_UNITS))}, c, f, k")
+        if _UNITS[src][0] != _UNITS[dst][0]:
+            raise ValueError(f"cannot convert {_UNITS[src][0]} to {_UNITS[dst][0]}")
+        result = value * _UNITS[src][1] / _UNITS[dst][1]
+    if not math.isfinite(result):
+        raise ValueError("that conversion is too large to show")
+    return result

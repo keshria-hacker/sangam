@@ -8,7 +8,9 @@ Tries providers in priority order. Each provider has:
 """
 from __future__ import annotations
 
+import asyncio
 import contextlib
+import math
 import time
 from typing import Any
 
@@ -114,15 +116,36 @@ def choose_provider(candidates: list[str], strategy: str,
     Session pinning is separate (FallbackChain.pin_session): a pinned
     conversation stays on its provider unless it fails.
     """
-    strategy = (strategy or "priority").lower()
+    # FIX34-BACKEND: junk shapes crashed the router (a stored
+    # strategy with padding, a non-text strategy, corrupt
+    # per-provider state) instead of routing around them.
+    # Padding/case is the same strategy; a non-text strategy
+    # is unknown and raises like any unknown name; corrupt
+    # state makes that candidate unhealthy, never the send.
+    strategy = (strategy.strip().lower()
+                if isinstance(strategy, str) and strategy.strip()
+                else strategy if strategy else "priority")
     if strategy not in STRATEGIES:
         raise ValueError(f"Unknown routing strategy: {strategy!r} "
                          f"(known: {', '.join(STRATEGIES)})")
-    billable = billable or set()
-    costs = costs or {}
+    billable = billable if isinstance(billable, (set, frozenset)) else set()
+    costs = costs if isinstance(costs, dict) else {}
+    states = states if isinstance(states, dict) else {}
+    candidates = list(dict.fromkeys(
+        c for c in (candidates or []) if isinstance(c, str) and c))
+
+    def _finite(value: Any) -> float | None:
+        # FIX9-CHAT: NaN/inf/bool are unknown numbers, never a
+        # winning cost, quota, or fraction (NaN comparisons made
+        # the first candidate "win" with reason "... (nan)").
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return None
+        return float(value) if math.isfinite(value) else None
 
     def _healthy(pid: str) -> bool:
         st = states.get(pid, {})
+        if not isinstance(st, dict):
+            return False
         circuit = st.get("circuit")
         if circuit not in (None, "closed"):
             return False
@@ -132,9 +155,13 @@ def choose_provider(candidates: list[str], strategy: str,
         if st.get("quota_exhausted"):
             return False
         quota = st.get("quota") or {}
-        remaining = quota.get("remaining")
-        if remaining is not None and remaining <= 0:
+        if not isinstance(quota, dict):
             return False
+        remaining = quota.get("remaining")
+        if remaining is not None:
+            known = _finite(remaining)
+            if known is None or known <= 0:
+                return False
         return True
 
     healthy = [p for p in candidates if _healthy(p)]
@@ -154,9 +181,12 @@ def choose_provider(candidates: list[str], strategy: str,
                             "reason": "first healthy provider in priority order"}
     if strategy == "cost-optimized":
         def _cost(pid: str) -> float | None:
-            if pid in costs:
-                return costs[pid]
-            return (states.get(pid, {}) or {}).get("cost_per_1k")
+            raw = costs[pid] if pid in costs else (
+                states.get(pid, {}) if isinstance(
+                    states.get(pid, {}), dict) else {}
+            ).get("cost_per_1k")
+            known = _finite(raw)
+            return known if known is not None and known >= 0 else None
         priced = [(pid, _cost(pid)) for pid in healthy]
         if all(c is None for _, c in priced):
             return healthy[0], {"strategy": strategy, "available": True,
@@ -166,22 +196,33 @@ def choose_provider(candidates: list[str], strategy: str,
         return pid, {"strategy": strategy, "available": True,
                      "reason": f"lowest known cost among healthy providers ({_cost(pid)})"}
     if strategy == "headroom":
-        def _remaining(pid: str) -> int:
-            return ((states.get(pid, {}) or {}).get("quota") or {}).get("remaining", 0) or 0
+        def _remaining(pid: str) -> float:
+            st = states.get(pid, {})
+            quota = st.get("quota") if isinstance(st, dict) else None
+            raw = quota.get("remaining", 0) if isinstance(quota, dict) else 0
+            return _finite(raw) or 0.0
         pid = max(healthy, key=lambda p: (_remaining(p), -healthy.index(p)))
         return pid, {"strategy": strategy, "available": True,
                      "reason": f"most absolute quota remaining ({_remaining(pid)})"}
     if strategy == "quota-weighted":
         def _fraction(pid: str) -> float:
-            q = (states.get(pid, {}) or {}).get("quota") or {}
-            limit = q.get("limit") or 0
-            return (q.get("remaining", 0) / limit) if limit else 0.0
+            st = states.get(pid, {})
+            q = st.get("quota") if isinstance(st, dict) else None
+            q = q if isinstance(q, dict) else {}
+            limit = _finite(q.get("limit"))
+            remaining = _finite(q.get("remaining"))
+            if not limit or limit <= 0 or remaining is None:
+                return 0.0
+            return remaining / limit
         pid = max(healthy, key=lambda p: (_fraction(p), -healthy.index(p)))
         return pid, {"strategy": strategy, "available": True,
                      "reason": f"highest remaining quota fraction ({_fraction(pid):.2f})"}
     # round-robin
     state = round_robin_state if round_robin_state is not None else {}
-    idx = int(state.get("index", 0) or 0)
+    # FIX9-CHAT: a corrupt stored index restarts the rotation
+    # instead of crashing the send.
+    raw_idx = state.get("index", 0)
+    idx = raw_idx if type(raw_idx) is int and raw_idx >= 0 else 0
     order = candidates
     for step in range(len(order)):
         pid = order[(idx + step) % len(order)]
@@ -191,6 +232,23 @@ def choose_provider(candidates: list[str], strategy: str,
                          "reason": f"round-robin turn after index {idx}"}
     return None, {"strategy": strategy, "available": False,
                   "reason": "round-robin found no healthy provider"}
+
+
+# FIX23-SPEED: scoped bench/terminal/lockout/pin registries are
+# LRU-bounded. Keys carry connection/model/session ids, entries
+# for deleted keys and finished sessions were never removed, and
+# connection_states() scans every map — growth was for the process
+# life. Eviction only loses a bench/pin hint: the connection is
+# reprobed on next use and re-benched if still bad (the FIX22
+# quota-LRU precedent); DB pool-key health is unaffected.
+_STATE_MAP_MAX = 1024
+
+
+def _bounded_put(store: dict, key, value) -> None:
+    store.pop(key, None)  # refresh recency
+    store[key] = value
+    while len(store) > _STATE_MAP_MAX:
+        store.pop(next(iter(store)))
 
 
 class FallbackChain:
@@ -240,9 +298,10 @@ class FallbackChain:
         """
         entry = _QuotaExhaustion(provider_id, retry_after_seconds, reason)
         if user_id and connection_id:
-            self._connection_cooldowns[(user_id, provider_id, connection_id)] = entry
+            _bounded_put(self._connection_cooldowns,
+                         (user_id, provider_id, connection_id), entry)
         else:
-            self._quota_exhaustions[provider_id] = entry
+            _bounded_put(self._quota_exhaustions, provider_id, entry)
         return entry.state()
 
     def record_scoped_provider_cooldown(
@@ -256,7 +315,8 @@ class FallbackChain:
         cooldown lapses; other accounts are unaffected (P7-5).
         """
         entry = _QuotaExhaustion(provider_id, retry_after_seconds, reason)
-        self._scoped_provider_cooldowns[(user_id, provider_id)] = entry
+        _bounded_put(self._scoped_provider_cooldowns,
+                      (user_id, provider_id), entry)
         return entry.state()
 
     def record_connection_terminal(
@@ -264,7 +324,8 @@ class FallbackChain:
     ) -> None:
         """Terminal state (auth-invalid / credits-exhausted): this
         connection stops being selected until manually re-enabled."""
-        self._connection_terminals[(user_id, provider_id, connection_id)] = reason
+        _bounded_put(self._connection_terminals,
+                      (user_id, provider_id, connection_id), reason)
         self._connection_cooldowns.pop((user_id, provider_id, connection_id), None)
 
     def record_model_lockout(
@@ -278,8 +339,10 @@ class FallbackChain:
             from ..quota_routing import quota_cooldown_seconds
 
             until = time.monotonic() + quota_cooldown_seconds(retry_after_seconds)
-        self._model_lockouts[(user_id, provider_id, connection_id, model_id)] = {
-            "reason": reason, "until": until}
+        _bounded_put(
+            self._model_lockouts,
+            (user_id, provider_id, connection_id, model_id),
+            {"reason": reason, "until": until})
 
     def clear_connection_state(
         self, user_id: str, provider_id: str, connection_id: str,
@@ -429,13 +492,18 @@ class FallbackChain:
         with unpin_session; a pin to an unknown provider is refused."""
         if provider_id not in self._order:
             raise ValueError(f"Unknown provider: {provider_id}")
-        self._pins[session_id] = provider_id
+        _bounded_put(self._pins, session_id, provider_id)
 
     def unpin_session(self, session_id: str) -> None:
         self._pins.pop(session_id, None)
 
     def pinned_provider(self, session_id: str | None) -> str | None:
-        return self._pins.get(session_id) if session_id else None
+        if not session_id:
+            return None
+        provider = self._pins.pop(session_id, None)
+        if provider is not None:
+            self._pins[session_id] = provider  # refresh LRU recency
+        return provider
 
     def choose(self, strategy: str = "priority",
                candidates: list[str] | None = None,
@@ -514,6 +582,9 @@ class FallbackChain:
             if quota:
                 quota.record()
             return result
+        except asyncio.CancelledError:
+            breaker.release_probe_now()  # FIX9-CHAT: never wedge half-open
+            raise
         except Exception:
             await breaker.record_failure()
             raise

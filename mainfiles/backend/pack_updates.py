@@ -87,8 +87,20 @@ def fetch_feed(feed_url: str, timeout: float = FEED_TIMEOUT_S) -> dict:
     if feed_url.startswith("file://"):
         path = Path(feed_url[len("file://"):])
         try:
-            raw = path.read_text(encoding="utf-8")
-        except OSError as exc:
+            # FIX12-REL: the HTTP branch capped its read; the file
+            # branch read whole however large, and a non-UTF-8
+            # file raised UnicodeDecodeError past the OSError
+            # handler. Same cap and plain failure now.
+            with path.open("rb") as handle:
+                data = handle.read(MAX_FEED_BYTES + 1)
+            if len(data) > MAX_FEED_BYTES:
+                raise RuntimeError(
+                    f"pack feed {feed_url} is too large "
+                    f"(over {MAX_FEED_BYTES // (1024 * 1024)} MB)")
+            raw = data.decode("utf-8")
+        except RuntimeError:
+            raise
+        except (OSError, UnicodeDecodeError) as exc:
             raise RuntimeError(f"cannot read local pack feed {path}: {exc}") from exc
     else:
         req = urllib.request.Request(feed_url, headers={"User-Agent": "Sangam pack-updates/1"})
@@ -107,7 +119,7 @@ def fetch_feed(feed_url: str, timeout: float = FEED_TIMEOUT_S) -> dict:
             raise RuntimeError(f"cannot fetch pack feed {feed_url}: {exc}") from exc
     try:
         data = json.loads(raw)
-    except ValueError as exc:
+    except (ValueError, RecursionError) as exc:
         raise ValueError(f"pack feed {feed_url} is not valid JSON: {exc}") from exc
     if not isinstance(data, dict):
         raise ValueError(f"pack feed {feed_url} must be a JSON object with a 'packs' key")
