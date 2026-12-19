@@ -118,7 +118,7 @@ export async function renderModelsWorkspace(body) {
     void providerRequest.then((statuses) => {
       if (revision !== refreshRevision) return;
       providerList.replaceChildren();
-      const labels = { online: 'Connected', local: 'Local runtime' };
+      const labels = { online: 'Connected', local: 'On this computer' };
       const entries = Array.isArray(statuses)
         ? statuses.map((provider) => `${provider.label || provider.id} · ${labels[provider.state] || 'Status unavailable'}`)
         : ['Provider status unavailable.'];

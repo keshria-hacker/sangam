@@ -401,6 +401,37 @@ function fixClampedTitles(root) {
 }
 
 
+/* FIX29-C: long card text rests at 6 lines with a Show more/less
+ * button. Measured before: one 20,925-char tool description made a
+ * 12,951px Reference/Extensions card and stretched its row mates
+ * into empty cards the same height; Skills pack member lists made
+ * 957px cards. Short text is untouched; the full text stays in the
+ * DOM for screen readers and search. */
+function fixLongCardText(root) {
+  for (const el of root.querySelectorAll(CLAMP_SELECTOR)) {
+    if (el.dataset.sgLongText) continue;
+    if (el.closest('button, a, summary')) continue;
+    if (el.querySelector('button, a, input, select, textarea')) continue;
+    const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
+    if (text.length <= 420) continue;
+    el.dataset.sgLongText = '1';
+    el.classList.add('sg-clamped');
+    if (!el.id) el.id = `sg-long-${Math.random().toString(36).slice(2, 9)}`;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'sg-more-btn';
+    btn.textContent = 'Show more';
+    btn.setAttribute('aria-expanded', 'false');
+    btn.setAttribute('aria-controls', el.id);
+    btn.addEventListener('click', () => {
+      const open = el.classList.toggle('sg-open');
+      btn.setAttribute('aria-expanded', String(open));
+      btn.textContent = open ? 'Show less' : 'Show more';
+    });
+    el.after(btn);
+  }
+}
+
 /* FIX9-UI: DESIGN law is title + aria-label on icon-only controls;
    measured 16-18 title-less icon buttons on Skills/Extensions.
    Mirror the accessible name into title, tracking it so a toggle
@@ -468,6 +499,7 @@ export function enhanceSurface(root) {
   fixLabels(root);
   fixRequiredMarks(root);
   fixFieldSemantics(root);
+  fixLongCardText(root);
   fixClampedTitles(root);
   fixIconTitles(root);
   fixNewTabNotes(root);

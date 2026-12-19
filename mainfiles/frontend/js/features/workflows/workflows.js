@@ -271,7 +271,7 @@ export async function renderWorkflowsTab(bodyEl) {
       created = submitted;
       syncDraft();
       status.textContent = data.deduplicated
-        ? 'Already created — not created twice. The webhook token was shown once with the first answer.'
+        ? 'Already created — not created twice. The secret webhook code was shown once with the first answer.'
         : `Created. Webhook: ${data.webhook_url} (token shown once — copy it now).`;
       showToast({ type: 'success', title: 'Workflow created' });
       // P33-UI26: do not reload templates/external here — re-rendering
