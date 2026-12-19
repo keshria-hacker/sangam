@@ -1613,6 +1613,8 @@ server auto-selected for the Code path or the artifact workspace. */
   font-size: var(--text-prose);
   line-height: var(--line-height-prose);
   color: var(--text-primary);
+  /* FIX30-A: long unbroken tokens wrap like the user bubble. */
+  overflow-wrap: break-word;
 }
 
 /* Heading hierarchy with anchor link support */
@@ -6596,6 +6598,24 @@ input[type="range"]{accent-color:var(--accent);}
   .composer-controls .send-btn,
   .composer-controls :is(#stopBtn,.chat-stop-btn){order:8;}
   .composer-controls .pill-control{border-color:transparent;background:transparent;}
+}
+/* FIX30-A: 401-480px fits one row, so Format landed right of
+   Send; end with Send like 481px+ (<=400px phone untouched). */
+@media (min-width:401px) and (max-width:480px){
+  .composer-controls>[data-format-toggle]{order:6;}
+  .composer-meta{order:7;margin-left:auto;}
+  .composer-controls .send-btn,
+  .composer-controls :is(#stopBtn,.chat-stop-btn){order:8;}
+}
+/* FIX30-A: 401-640px fine pointer had mismatched 32/28/34px
+   controls; one aligned 36px row like 641px+ (coarse untouched). */
+@media (min-width:401px) and (max-width:640px) and (pointer:fine){
+  .composer-controls .icon-btn{width:36px;height:36px;}
+  .composer-controls .model-selector-btn{height:36px;}
+  .composer-controls .pill-control{min-height:36px;}
+  body .composer-controls>[data-format-toggle].pill-control{min-height:36px;}
+  .composer-controls .send-btn,
+  .composer-controls :is(#stopBtn,.chat-stop-btn){width:36px;height:36px;}
 }
 
 /* 3. Welcome void: at 1280x900 the greeting block ended at y527 and
