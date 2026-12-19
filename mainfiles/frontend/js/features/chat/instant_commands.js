@@ -10,9 +10,10 @@
  * transcribed into the same chat send. Works with no model
  * connected: chat.js runs this before the model check.
  *
- * Undo here is real but narrow: the last instant note, reminder
- * or spoken-replies change from this session. Anything else gets
- * the backend's honest answer — no general undo is claimed.
+ * Undo here is real: instant note/reminder creates are journaled
+ * server-side (FIX19-E2E), so undo works after a reload too; the
+ * session handle below is the fast path, the backend journal is
+ * the durable one.
  */
 import { apiDelete, apiPost } from '../../shared/http.js';
 import { getSetting } from '../../shared/settings_store.js';
@@ -141,6 +142,17 @@ async function runInstantUndo() {
   const undo = lastUndo;
   lastUndo = null;
   try {
+    // FIX19-E2E: instant creates are journaled server-side; undo
+    // through the journal so the entry is consumed exactly once
+    // (a direct delete left a stale pending entry behind).
+    if (undo.journal_id) {
+      const res = await apiPost(
+        `/undo/${encodeURIComponent(undo.journal_id)}`, {}, false);
+      if (!res.ok) throw new Error('undo refused');
+      const noun = undo.kind === 'instant_note' ? 'note' : 'reminder';
+      return { message: `Undone — removed the ${noun} “${undo.label}”.`,
+        command: 'undo' };
+    }
     if (undo.kind === 'instant_note') {
       await apiDelete(`/quick-notes/${encodeURIComponent(undo.id)}`);
       return { message: `Undone — removed the note “${undo.label}”.`,
