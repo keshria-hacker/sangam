@@ -15,12 +15,14 @@ All owner-scoped: another account's chat/turn is a plain 404.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 from datetime import UTC, datetime
 
 from fastapi import Depends, HTTPException, Query, Request
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import llm
@@ -39,7 +41,7 @@ from ..chat_depth import (
     search_tools,
     turn_out,
 )
-from ..conditional_json import conditional_json
+from ..conditional_json import conditional_json, presented_etags
 from ..database import get_db
 from ..models import BackgroundTurn, Chat, Message, User
 from .common import router, visible_chat_scope
@@ -110,18 +112,54 @@ async def create_background_turn(chat_id: str, payload: BackgroundTurnIn,
 async def list_background_turns(chat_id: str, db: AsyncSession = Depends(get_db),
                                 current_user=Depends(get_current_user),
                                 request: Request = None):
-    chat = await _visible_chat(db, chat_id, current_user.id)
+    # FIX21-SPEED: the 3 s poll first fingerprints the page from
+    # light columns. Turn content (up to 100k chars each, 50
+    # turns) is immutable after create, so id + every mutable
+    # field + content length decides the payload; an unchanged
+    # poll answers 304 without hauling or serialising any content
+    # (before, the full body was built and hashed to earn the
+    # 304). A changed poll loads the full rows as before, under
+    # the fingerprint validator. Chat existence is a light id
+    # check for the same reason.
+    chat_id_owned = await db.scalar(select(Chat.id).where(
+        Chat.id == chat_id, visible_chat_scope(current_user.id)))
+    if chat_id_owned is None:
+        raise HTTPException(status_code=404, detail="Chat not found")
     await reconcile_background_turns(db, current_user.id)
+    etag = None
+    if request is not None:
+        light = (await db.execute(select(
+            BackgroundTurn.id, BackgroundTurn.model,
+            func.length(BackgroundTurn.content),
+            BackgroundTurn.use_tools, BackgroundTurn.status,
+            BackgroundTurn.steer_json,
+            BackgroundTurn.result_message_id, BackgroundTurn.error,
+            BackgroundTurn.created_at, BackgroundTurn.started_at,
+            BackgroundTurn.finished_at).where(
+            BackgroundTurn.chat_id == chat_id_owned,
+            BackgroundTurn.user_id == current_user.id)
+            .order_by(BackgroundTurn.created_at.desc(),
+                      BackgroundTurn.id.desc())
+            .limit(50))).all()
+        fingerprint = json.dumps(
+            [[value.isoformat() if hasattr(value, "isoformat")
+              else value for value in row] for row in light],
+            ensure_ascii=False, separators=(",", ":"), default=str)
+        etag = '"' + hashlib.sha256(
+            fingerprint.encode()).hexdigest()[:32] + '"'
+        presented = presented_etags(request)
+        if etag in presented or "*" in presented:
+            return Response(status_code=304, headers={
+                "ETag": etag, "Cache-Control": "private, no-cache"})
     rows = list(await db.scalars(
         select(BackgroundTurn).where(
-            BackgroundTurn.chat_id == chat.id,
+            BackgroundTurn.chat_id == chat_id_owned,
             BackgroundTurn.user_id == current_user.id)
         .order_by(BackgroundTurn.created_at.desc(), BackgroundTurn.id.desc())
         .limit(50)))
-    # P40-PERF: the 3 s background-turn poll revalidates by ETag —
-    # turn content/steer text no longer re-ships while unchanged.
     return conditional_json(
-        request, {"turns": [turn_out(t) for t in reversed(rows)]})
+        request, {"turns": [turn_out(t) for t in reversed(rows)]},
+        etag=etag)
 
 
 async def _own_turn(db: AsyncSession, turn_id: str, user_id: str) -> BackgroundTurn:

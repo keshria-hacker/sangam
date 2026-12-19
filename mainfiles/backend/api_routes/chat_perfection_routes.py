@@ -26,7 +26,7 @@ from datetime import UTC, datetime, timedelta
 from fastapi import Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import select, update
+from sqlalchemy import func, literal_column, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import llm
@@ -580,34 +580,122 @@ async def chat_overview(chat_id: str, db: AsyncSession = Depends(get_db),
                         current_user=Depends(get_current_user)):
     """Conversation overview map: one card per message plus branch
     parent/children so the user can jump or switch branches."""
-    from ..chat_remainder import overview_card
+    from ..chat_remainder import excerpt
 
-    chat = await _visible_chat(db, chat_id, current_user.id)
-    messages = list(await db.scalars(
-        select(Message).where(Message.chat_id == chat.id)
-        .order_by(Message.created_at, Message.id)))
-    children = list(await db.scalars(select(Chat).where(
+    # FIX21-SPEED: light columns + SQL JSON counts. Before, every
+    # message row was hydrated whole (content, generation versions
+    # with full old replies, citations/tool/artifacts blobs) and
+    # each blob JSON-parsed in Python for a count and two flags —
+    # 500 long messages cost seconds on the event loop. The
+    # excerpt reads a 4,000-char prefix: if that already collapses
+    # past 160 chars the card is exact; the rare message that is
+    # almost all whitespace past the prefix is fetched whole.
+    chat = (await db.execute(select(
+        Chat.id, Chat.title, Chat.model, Chat.locked, Chat.summary,
+        Chat.key_topics, Chat.parent_chat_id,
+        Chat.forked_from_message_id).where(
+        Chat.id == chat_id,
+        visible_chat_scope(current_user.id)))).first()
+    if chat is None:
+        raise HTTPException(status_code=404, detail="Chat not found")
+
+    def _list_count(column: str):
+        # Nested CASE: AND/OR do not guarantee short-circuit, and
+        # json_type() raises on malformed JSON.
+        return literal_column(
+            f"CASE WHEN json_valid(messages.{column}) THEN "
+            f"CASE WHEN json_type(messages.{column}) = 'array' "
+            f"THEN json_array_length(messages.{column}) ELSE 0 END "
+            "ELSE 0 END")
+
+    generation = "messages.generation_json"
+    favourite = literal_column(
+        f"CASE WHEN coalesce(json_valid({generation}), 0) = 0 THEN 0 "
+        f"WHEN json_type({generation}) <> 'object' THEN 0 "
+        f"WHEN json_type({generation}, '$.favourite') IS NULL "
+        f"OR json_type({generation}, '$.favourite') "
+        "IN ('false', 'null') THEN 0 "
+        f"WHEN json_type({generation}, '$.favourite') "
+        "IN ('array', 'object') THEN CASE WHEN (SELECT count(*) "
+        f"FROM json_each({generation}, '$.favourite')) > 0 "
+        "THEN 1 ELSE 0 END "
+        f"WHEN json_type({generation}, '$.favourite') = 'text' "
+        f"THEN CASE WHEN length(json_extract({generation}, "
+        "'$.favourite')) > 0 THEN 1 ELSE 0 END "
+        f"ELSE CASE WHEN json_extract({generation}, "
+        "'$.favourite') != 0 THEN 1 ELSE 0 END END")
+    versions = literal_column(
+        f"CASE WHEN coalesce(json_valid({generation}), 0) = 0 THEN 0 "
+        f"WHEN json_type({generation}) <> 'object' THEN 0 "
+        f"WHEN json_type({generation}, '$.versions') "
+        "IN ('array', 'object') THEN (SELECT count(*) "
+        f"FROM json_each({generation}, '$.versions')) "
+        f"WHEN json_type({generation}, '$.versions') = 'text' "
+        f"THEN length(json_extract({generation}, '$.versions')) "
+        "ELSE 0 END")
+    rows = (await db.execute(
+        select(
+            Message.id, Message.role,
+            func.substr(Message.content, 1, 4000).label("prefix"),
+            func.length(Message.content).label("content_len"),
+            Message.model, Message.feedback,
+            favourite.label("favourite"), versions.label("versions"),
+            _list_count("citations_json").label("citations"),
+            _list_count("tool_calls_json").label("tool_calls"),
+            _list_count("artifacts_json").label("artifacts"),
+            literal_column("messages.media_json IS NOT NULL "
+                 "AND messages.media_json <> ''").label("has_media"),
+            Message.created_at,
+        ).where(Message.chat_id == chat.id)
+        .order_by(Message.created_at, Message.id))).all()
+    excerpts = [excerpt(row.prefix or "") for row in rows]
+    need_full = [row.id for row, card in zip(rows, excerpts, strict=True)
+                 if (row.content_len or 0) > 4000
+                 and not card.endswith("…")]
+    if need_full:
+        full = dict((await db.execute(select(
+            Message.id, Message.content).where(
+            Message.id.in_(need_full)))).all())
+        excerpts = [
+            excerpt(full[row.id]) if row.id in full else card
+            for row, card in zip(rows, excerpts, strict=True)]
+    children = (await db.execute(select(
+        Chat.id, Chat.title, Chat.forked_from_message_id).where(
         Chat.parent_chat_id == chat.id,
         visible_chat_scope(current_user.id))
-        .order_by(Chat.created_at).limit(50)))
+        .order_by(Chat.created_at).limit(50))).all()
     parent = None
     if chat.parent_chat_id:
-        prow = await db.scalar(select(Chat).where(
+        prow = (await db.execute(select(Chat.id, Chat.title).where(
             Chat.id == chat.parent_chat_id,
-            visible_chat_scope(current_user.id)))
+            visible_chat_scope(current_user.id)))).first()
         if prow is not None:
             parent = {"id": prow.id, "title": prow.title}
     return {
         "chat_id": chat.id, "title": chat.title, "model": chat.model,
-        "locked": bool(getattr(chat, "locked", False)),
+        "locked": bool(chat.locked),
         "summary": chat.summary, "key_topics": chat.key_topics,
         "parent": parent,
         "forked_from_message_id": chat.forked_from_message_id,
         "branches": [{"id": c.id, "title": c.title,
                       "forked_from_message_id": c.forked_from_message_id}
                      for c in children],
-        "cards": [overview_card(i, m, parse_generation(m.generation_json))
-                  for i, m in enumerate(messages)],
+        "cards": [{
+            "index": i,
+            "message_id": row.id,
+            "role": row.role,
+            "excerpt": card,
+            "model": row.model,
+            "favourite": bool(row.favourite),
+            "feedback": row.feedback,
+            "versions": int(row.versions or 0),
+            "citations": int(row.citations or 0),
+            "tool_calls": int(row.tool_calls or 0),
+            "artifacts": int(row.artifacts or 0),
+            "has_media": bool(row.has_media),
+            "created_at": row.created_at.isoformat()
+            if row.created_at else None,
+        } for i, (row, card) in enumerate(zip(rows, excerpts, strict=True))],
     }
 
 
