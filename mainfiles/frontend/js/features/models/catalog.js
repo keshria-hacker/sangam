@@ -102,6 +102,7 @@ export async function renderModelsWorkspace(body) {
     const revision = ++refreshRevision;
     const refreshHadFocus = document.activeElement === refresh;
     refresh.disabled = true;
+    refresh.title = 'Refreshing the catalogue…';
     status.textContent = 'Loading models…';
     const providerRequest = apiFetch('/providers').then((response) => response.json()).catch(() => null);
     // P3-69: fit marks load alongside the catalog; failure is silent
@@ -146,6 +147,7 @@ export async function renderModelsWorkspace(body) {
       catalogError = `Could not load models. ${error.message}`;
     } finally {
       refresh.disabled = false;
+      refresh.title = '';
       display();
       if (refreshHadFocus && document.activeElement === document.body) refresh.focus();
     }

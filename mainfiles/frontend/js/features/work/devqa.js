@@ -50,11 +50,11 @@ export function renderDevQaPage(bodyEl) {
         deserialization, and unsafe file paths. A review aid only: a
         clean result means no known-bad pattern was found, never that
         the code is safe. Nothing is executed and nothing is stored.
-        The PoC-validated review goes one step further: each candidate
-        finding gets a runnable proof-of-concept in a sandbox, and only
-        validated findings are reported — with a CVSS score, OWASP
-        category, and a suggested fix. Your code itself is never run;
-        only fixed Sangam-authored PoC scripts are.</p>
+        The proof-checked review goes one step further: each possible
+        finding gets a small runnable proof in a safe sandbox, and only
+        proven findings are reported — with a severity score, category,
+        and a suggested fix. Your code itself is never run; only fixed
+        Sangam-written proof scripts are.</p>
         <textarea id="dqSecCode" class="provider-key-input w-full" rows="6" aria-label="Code to review" placeholder="Paste code here, or pick a file below."></textarea>
         <div class="kn-mem-controls" style="margin-top:var(--space-4)">
           <select id="dqSecLang" class="provider-key-input" aria-label="Code language">
@@ -64,8 +64,8 @@ export function renderDevQaPage(bodyEl) {
           </select>
           <label class="btn-secondary btn-sm" style="cursor:pointer">Pick a file
             <input type="file" id="dqSecFile" class="sr-only"></label>
-          <button type="button" class="btn-secondary" id="dqSecBtn" disabled>Run scan</button>
-          <button type="button" class="btn-secondary" id="dqSecPocBtn" disabled>Run PoC-validated review</button>
+          <button type="button" class="btn-secondary" id="dqSecBtn" disabled title="Paste code above first">Run scan</button>
+          <button type="button" class="btn-secondary" id="dqSecPocBtn" disabled title="Paste code above first">Run proof-checked review</button>
           <button type="button" class="btn-secondary btn-sm" id="dqSecClear" aria-label="Clear the security check results">Clear</button>
         </div>
         <p class="settings-hint" id="dqSecStatus" role="status"></p>
@@ -73,15 +73,13 @@ export function renderDevQaPage(bodyEl) {
       </section>
       <section>
         <h3>Hunt campaign</h3>
-        <p class="settings-hint">A durable, scope-gated security hunt over
-        your own code — new → sync → brain-init → analyze → surface →
-        hunt → validate → chain → report → dupcheck → submit → learn.
-        A campaign cannot start without a scope record naming your own
-        code, your own systems, or an allowlisted target; findings must
-        pass the fixed 7-Question Gate before they are reported, and
-        chains are analytic paths over validated findings only — never
-        executed. Surface, hunt and validate run over the code in the
-        Security review box above.</p>
+        <p class="settings-hint">A step-by-step security hunt over your
+        own code, saved as it goes. It cannot start until you name what
+        is in scope — your own code, your own systems, or a target you
+        allow. Findings must pass a fixed seven-question check before
+        they are reported, and linked findings are only ever analysed,
+        never run. The hunt uses the code in the Security review box
+        above.</p>
         <div class="kn-mem-controls" style="margin-top:var(--space-4)">
           <input type="text" id="dqHuntName" class="provider-key-input flex-1" placeholder="Campaign name" aria-label="Campaign name">
           <select id="dqHuntKind" class="provider-key-input" aria-label="Scope kind">
@@ -91,16 +89,16 @@ export function renderDevQaPage(bodyEl) {
           </select>
           <input type="text" id="dqHuntTarget" class="provider-key-input flex-1" placeholder="Scope target (path or host)" aria-label="Scope target">
           <input type="text" id="dqHuntAllow" class="provider-key-input flex-1" placeholder="Allowlist patterns, comma-separated" aria-label="Allowlist patterns">
-          <button type="button" class="btn-secondary" id="dqHuntCreate" disabled>Start campaign</button>
+          <button type="button" class="btn-secondary" id="dqHuntCreate" disabled title="Give the campaign a name and a scope target first">Start campaign</button>
         </div>
         <div class="kn-mem-controls" style="margin-top:var(--space-4)">
-          <button type="button" class="btn-secondary" id="dqHuntAdvance" disabled>Advance one stage</button>
-          <button type="button" class="btn-secondary" id="dqHuntTriage" disabled>Run batch triage</button>
-          <button type="button" class="btn-secondary" id="dqHuntReport" disabled>Render report</button>
+          <button type="button" class="btn-secondary" id="dqHuntAdvance" disabled title="Start a campaign first">Advance one stage</button>
+          <button type="button" class="btn-secondary" id="dqHuntTriage" disabled title="Start a campaign first">Sort findings</button>
+          <button type="button" class="btn-secondary" id="dqHuntReport" disabled title="Start a campaign first">Make report</button>
         </div>
         <div class="kn-mem-controls" style="margin-top:var(--space-4)">
           <label class="flex-1">What approach worked (needed to finish — the learn stage)
-            <textarea id="dqHuntApproach" class="provider-key-input" rows="2" maxlength="4000" placeholder="Scan, then PoC-validate each finding, then gate"></textarea>
+            <textarea id="dqHuntApproach" class="provider-key-input" rows="2" maxlength="4000" placeholder="Scan, then prove each finding, then check it"></textarea>
           </label>
           <label>Outcome
             <select id="dqHuntOutcome" class="provider-key-input" aria-label="Learn outcome">
@@ -115,8 +113,8 @@ export function renderDevQaPage(bodyEl) {
       </section>
       <section>
         <h3>Skill routing benchmark</h3>
-        <p class="settings-hint">Regression check for skill routing: each
-        hint below must route to its expected skill. A failure means a
+        <p class="settings-hint">Checks skill routing still works: each
+        hint below must reach its expected skill. A failure means a
         skill change altered routing and needs a look before shipping.</p>
         <p><button type="button" class="btn-secondary btn-sm" id="dqBenchBtn">Re-run benchmark</button></p>
         <p class="settings-hint" id="dqBenchStatus" role="status"></p>
@@ -126,7 +124,7 @@ export function renderDevQaPage(bodyEl) {
         <h3>Writing check</h3>
         <p class="settings-hint">Paste text to check it. Suggestions only — nothing is rewritten for you.</p>
         <textarea id="dqLintText" class="provider-key-input w-full" rows="4" aria-label="Text to check"></textarea>
-        <button type="button" class="btn-secondary" id="dqLintBtn" style="margin-top:var(--space-4)" disabled>Check writing</button>
+        <button type="button" class="btn-secondary" id="dqLintBtn" style="margin-top:var(--space-4)" disabled title="Paste text above first">Check writing</button>
         <p class="settings-hint" id="dqLintStatus" role="status"></p>
         <div id="dqLintOut" class="kn-mem-list">${EMPTY('No text checked yet.')}</div>
       </section>
@@ -172,7 +170,7 @@ export function renderDevQaPage(bodyEl) {
         <form class="kn-mem-controls" id="dqSvcForm">
           <input type="text" id="dqSvcName" class="provider-key-input flex-1" placeholder="Service name" aria-label="Service name">
           <input type="url" inputmode="url" id="dqSvcUrl" class="provider-key-input flex-1" placeholder="https://localhost:PORT/health" aria-label="Service URL">
-          <button type="submit" class="btn-secondary" id="dqSvcBtn" disabled>Register</button>
+          <button type="submit" class="btn-secondary" id="dqSvcBtn" disabled title="Give the service a name and address first">Register</button>
         </form>
         <p class="settings-hint" id="dqSvcStatus" role="status"></p>
         <div id="dqSvcOut" class="kn-mem-list">${EMPTY('Loading registered services…')}</div>
@@ -218,9 +216,14 @@ export function renderDevQaPage(bodyEl) {
   // tab warns instead of silently dropping hunt/review words too.
   const anyDraft = () => [...root.querySelectorAll('textarea, input[type="text"]')]
     .some((field) => field.value);
+  // FIX28-C: a greyed button says why (title), and stops saying
+  // it once it works again.
+  const why = (btn, reason) => { btn.title = btn.disabled ? reason : ''; };
   function syncDraft() {
     lintButton.disabled = lintPending || !lintText.value.trim();
+    why(lintButton, lintPending ? 'Checking your text…' : 'Paste text above first');
     serviceButton.disabled = registerPending || !serviceName.value.trim() || !serviceUrl.value.trim();
+    why(serviceButton, registerPending ? 'Registering…' : 'Give the service a name and address first');
     serviceRetry.disabled = registerPending || retryPending;
     setWorkspaceDraftStatus(root, anyDraft());
     root.toggleAttribute('data-workspace-pending-action', lintPending || registerPending);
@@ -412,9 +415,9 @@ export function renderDevQaPage(bodyEl) {
     const validated = data.validated || [];
     const unvalidated = data.unvalidated || [];
     const stages = (data.stages || []).map((s) => escapeHtml(s.name)).join(' → ');
-    secStatus.textContent = `PoC review complete: ${summary.validated || 0} validated, `
-      + `${summary.unvalidated || 0} unvalidated, of ${summary.candidates || 0} candidate(s).`
-      + ` Highest validated CVSS: ${summary.max_cvss ?? 0}.`;
+    secStatus.textContent = `Proof-checked review complete: ${summary.validated || 0} proven, `
+      + `${summary.unvalidated || 0} not proven, of ${summary.candidates || 0} possible finding(s).`
+      + ` Highest proven severity score: ${summary.max_cvss ?? 0}.`;
     const stageHtml = stages
       ? `<p class="settings-hint">Stages: ${stages}</p>` : '';
     const validatedHtml = validated.length ? validated.slice(0, 50).map((f) => `
@@ -422,7 +425,7 @@ export function renderDevQaPage(bodyEl) {
       <span class="settings-hint">${escapeHtml(f.file)}:${escapeHtml(String(f.line))}</span>
       <span class="settings-hint">CVSS ${escapeHtml(String(f.cvss ? f.cvss.score : ''))} ${escapeHtml(f.cvss ? f.cvss.severity : '')} — ${escapeHtml(f.owasp ? `${f.owasp.id} ${f.owasp.title}` : '')}</span>
       <pre>${escapeHtml(f.evidence || '')}</pre>
-      <p class="settings-hint">PoC (${escapeHtml(f.poc ? f.poc.template : '')}):</p>
+      <p class="settings-hint">Proof (${escapeHtml(f.poc ? f.poc.template : '')}):</p>
       <pre>${escapeHtml(f.poc ? f.poc.output || '' : '')}</pre>
       <p class="settings-hint">Suggested fix (review before applying — never auto-applied):</p>
       <pre>${escapeHtml(f.fix_patch || '')}</pre>
@@ -459,6 +462,8 @@ export function renderDevQaPage(bodyEl) {
   function syncSecDraft() {
     secBtn.disabled = secPending || !secCode.value.trim();
     secPocBtn.disabled = secPending || !secCode.value.trim();
+    why(secBtn, secPending ? 'Review running…' : 'Paste code above first');
+    why(secPocBtn, secPending ? 'Review running…' : 'Paste code above first');
     setWorkspaceDraftStatus(root, anyDraft());
     root.toggleAttribute('data-workspace-pending-action',
       lintPending || registerPending || secPending);
@@ -522,7 +527,7 @@ export function renderDevQaPage(bodyEl) {
     if (secPocBtn.disabled) return;
     secPending = true;
     const revision = secRevision;
-    secStatus.textContent = 'Running PoC-validated review: recon → exploit → validate → report…';
+    secStatus.textContent = 'Running proof-checked review — checking each possible finding…';
     syncSecDraft();
     try {
       const data = await (await apiPost('/security-review/poc-run', {
@@ -535,7 +540,7 @@ export function renderDevQaPage(bodyEl) {
     } catch {
       secStatus.textContent = revision !== secRevision
         ? 'The code changed during the check and the check did not finish. Run it again for this code.'
-        : 'PoC review failed. Try again.';
+        : 'Proof-checked review failed. Try again.';
     } finally {
       secPending = false;
       syncSecDraft();
@@ -549,6 +554,13 @@ export function renderDevQaPage(bodyEl) {
   // canonical campaign record.
   const HUNT_STAGES = ['new', 'sync', 'brain-init', 'analyze', 'surface',
     'hunt', 'validate', 'chain', 'report', 'dupcheck', 'submit', 'learn'];
+  // FIX28-C: stage ids are backend words; people see plain ones.
+  const HUNT_STAGE_LABELS = { new: 'new', sync: 'gathering',
+    'brain-init': 'preparing', analyze: 'analysing', surface: 'surfacing',
+    hunt: 'hunting', validate: 'checking', chain: 'linking',
+    report: 'reporting', dupcheck: 'de-duplicating', submit: 'submitting',
+    learn: 'learning' };
+  const stageLabel = (stage) => HUNT_STAGE_LABELS[stage] || stage;
   const huntName = find('#dqHuntName');
   const huntKind = find('#dqHuntKind');
   const huntTarget = find('#dqHuntTarget');
@@ -572,8 +584,8 @@ export function renderDevQaPage(bodyEl) {
     huntCurrent = data.current_stage || 'new';
     const gated = (data.findings || []).filter((f) => f.gate_status === 'gated');
     const reportable = (data.findings || []).filter((f) => f.gate_status === 'reportable');
-    huntStatus.textContent = `Campaign “${data.name}” — stage ${huntCurrent} `
-      + `(${(data.stages || []).join(' → ') || 'new'}). `
+    huntStatus.textContent = `Campaign “${data.name}” — stage ${stageLabel(huntCurrent)} `
+      + `(${(data.stages || []).map(stageLabel).join(' → ') || 'new'}). `
       + `${(data.findings || []).length} finding(s), ${reportable.length} reportable, `
       + `${gated.length} gated, ${(data.chains || []).length} chain(s).`;
     const gatedHtml = gated.length ? `<p class="settings-hint">Gated findings (held, never reported):</p>`
@@ -596,6 +608,12 @@ export function renderDevQaPage(bodyEl) {
     huntAdvance.disabled = huntPending || !huntId || huntCurrent === 'learn' || learnBlocked;
     huntTriage.disabled = huntPending || !huntId;
     huntReport.disabled = huntPending || !huntId;
+    why(huntCreate, huntPending ? 'Starting…' : 'Give the campaign a name and a scope target first');
+    why(huntAdvance, !huntId ? 'Start a campaign first'
+      : learnBlocked ? 'Write what approach worked first'
+        : huntCurrent === 'learn' ? 'This is the last stage' : 'Working…');
+    why(huntTriage, huntPending ? 'Working…' : 'Start a campaign first');
+    why(huntReport, huntPending ? 'Working…' : 'Start a campaign first');
   }
 
   huntName.addEventListener('input', syncHuntDraft);
@@ -724,6 +742,7 @@ export function renderDevQaPage(bodyEl) {
     const status = find('#dqBenchStatus');
     benchPending = true;
     benchBtn.disabled = true;
+    benchBtn.title = 'Check running…';
     status.textContent = 'Running benchmark…';
     try {
       const data = await get('/security-review/routing-benchmark');
@@ -746,6 +765,7 @@ export function renderDevQaPage(bodyEl) {
     } finally {
       benchPending = false;
       benchBtn.disabled = false;
+      benchBtn.title = '';
     }
   };
   benchBtn.addEventListener('click', () => {

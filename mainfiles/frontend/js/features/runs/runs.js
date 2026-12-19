@@ -48,6 +48,7 @@ function signedDownloadUrl(path) {
 export async function renderArtifactsTab(bodyEl) {
   bodyEl.innerHTML = `
     <section class="library">
+      <h3 class="sr-only">Saved outputs</h3>
       <form class="artifact-filters" aria-label="Filter saved outputs">
         <label>Search saved outputs
           <input class="provider-key-input" type="search" name="query" maxlength="150">

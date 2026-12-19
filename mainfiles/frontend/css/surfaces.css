@@ -1294,3 +1294,25 @@ details.sg-panel-collapse > summary,
   [data-poster-zoom-out],[data-poster-zoom-in],[data-poster-zoom-fit]{min-width:44px;}
   .sg-segment{min-width:44px;}
 }
+
+/* FIX28-C screens (measured 1440 + phone + text-spacing):
+   1. Disclosure summaries were the last sub-40 desktop targets:
+      tool-body summaries 36, .sg-disclosure 32, sheet-more 36,
+      while every button beside them is 40 (44 coarse already).
+      Toast close was 32 desktop (outside the tool body, so the
+      tool floors missed it; coarse already 44). One system:
+      40 desktop / 44 coarse, icon glyph unchanged. */
+.tool-tab-body summary,.sg-disclosure > summary,
+.sheet-more-tools > summary{min-height:40px;}
+.toast-close{width:40px;height:40px;}
+/* 2. Card text was line-clamped to 3 lines: under WCAG 1.4.12
+      text spacing (line-height 1.5, letter .12em, word .16em)
+      reference/agent cards clipped (scrollHeight 176-215 vs
+      clientHeight 59) and even at rest the description was
+      silently cut with only a hover title to recover it.
+      Cards show their full text; grid rows grow instead. */
+.tool-tab-body .lib-card p,.tool-tab-body .hub-card p,
+.tool-tab-body .sg-card-text,.tool-tab-body .lib-card .settings-hint,
+.tool-tab-body .hub-card .settings-hint,.sg-card-text{
+  display:block;-webkit-line-clamp:unset;line-clamp:unset;
+  overflow:visible;}

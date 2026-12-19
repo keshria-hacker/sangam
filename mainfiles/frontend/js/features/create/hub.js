@@ -1693,6 +1693,14 @@ export async function renderCreateHub(bodyEl) {
     current = id;
     tabs.select(id);
     moreGroup.sync(id);
+    // FIX28-C: returning to Media with Multi-step still showing
+    // keeps the Multi-step media screen name (see renderMediaLane).
+    if (id === 'media' && sections.get('media')
+        ?.querySelector('[data-media-mode="pipeline"][aria-pressed="true"]')) {
+      subBody.dispatchEvent(new CustomEvent('sangam:section-selected', {
+        bubbles: true, detail: { id: 'studio', label: 'Multi-step media' },
+      }));
+    }
     const jobLine = bodyEl.querySelector('#createSubviewJob');
     if (jobLine) jobLine.textContent = CREATE_SUBVIEW_JOBS[id] || '';
     if (!sections.has(id)) mount(id);
@@ -1856,6 +1864,15 @@ async function renderMediaLane(container) {
     }
     hosts.single.hidden = mode !== 'single';
     hosts.pipeline.hidden = mode !== 'pipeline';
+    // FIX28-C: the screen name follows the mode. Opening
+    // Multi-step media raced the section label and the title
+    // read "Media" on desktop, "Multi-step media" on phone.
+    container.dispatchEvent(new CustomEvent('sangam:section-selected', {
+      bubbles: true,
+      detail: mode === 'pipeline'
+        ? { id: 'studio', label: 'Multi-step media' }
+        : { id: 'media', label: 'Media' },
+    }));
     void mountMode(mode);
   }
   container.querySelectorAll('[data-media-mode]').forEach((btn) => {
