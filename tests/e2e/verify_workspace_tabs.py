@@ -9375,7 +9375,7 @@ def verify_section_deep_links(page, url):
 
 def verify_nested_workspaces(page, url):
     page.goto(url)
-    page.set_content('<style>.hidden{display:none}</style><div id="agents"></div><div id="code"></div>')
+    page.set_content('<style>.hidden{display:none}</style><div id="agents"></div><div id="code"></div><div id="work"></div>')
     page.route('**/js/features/teams/teams.js', lambda route: route.fulfill(
         content_type='text/javascript', body='''export async function renderTeamsTab(el) {
             window.teamMounts = (window.teamMounts || 0) + 1;
@@ -9421,11 +9421,18 @@ def verify_nested_workspaces(page, url):
     agents.locator('[data-agentsub="teams"]').click()
     expect(agents.get_by_role('textbox', name='Team draft')).to_have_value('Keep team draft')
     assert page.evaluate('teamMounts') == 1
-    agents.locator('[data-agentsub="automations"]').click()
-    expect(agents.get_by_role('alert')).to_contain_text('<img src=x')
-    expect(agents.get_by_role('alert').locator('img')).to_have_count(0)
-    agents.get_by_role('button', name='Retry Automations').click()
-    expect(agents.get_by_text('Automations recovered', exact=True)).to_be_visible()
+    # FIX26: one Automations home in Work; Agents has no duplicate.
+    expect(agents.locator('[data-agentsub="automations"]')).to_have_count(0)
+    page.evaluate('''async () => {
+        const {renderWorkPage} = await import('/js/features/work/work.js');
+        await renderWorkPage(document.querySelector('#work'));
+    }''')
+    work = page.locator('#work')
+    work.locator('[data-worksection="automations"]').click()
+    expect(work.get_by_role('alert')).to_contain_text('<img src=x')
+    expect(work.get_by_role('alert').locator('img')).to_have_count(0)
+    work.get_by_role('button', name='Retry Automations').click()
+    expect(work.get_by_text('Automations recovered', exact=True)).to_be_visible()
     pending_compare = []
     page.route('**/js/features/compare/compare.js', _route_collector(pending_compare))
     with page.expect_request('**/js/features/compare/compare.js'):

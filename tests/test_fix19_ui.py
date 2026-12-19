@@ -83,7 +83,7 @@ def test_sidebar_chat_rows_and_followups_above_composer():
 
 
 def test_first_load_stays_under_target():
-    # Budget 455,000 unchanged; measured 454,054 merged FIX25 seam
+    # Budget 455,000 unchanged; measured 453,623 merged FIX26 seam
     # (450,000 was a stretch target rounds 24-25 growth passed).
     import_re = re.compile(
         r"(?:^|\n)\s*import\s+(?:[^'\"]*?\sfrom\s*)?['\"](\.[^'\"]+)['\"]"
