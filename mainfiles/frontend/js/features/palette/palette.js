@@ -559,7 +559,14 @@ export function isPaletteOpen() {
   return !!paletteEl && !paletteEl.classList.contains('hidden');
 }
 
+let paletteInitialized = false;
+
 export async function initPalette() {
+  // FIX20-E2E: the early Ctrl+P stub in app.js and the eager import
+  // can both reach initPalette; a second listener would toggle the
+  // palette open-then-closed on every press.
+  if (paletteInitialized) return;
+  paletteInitialized = true;
   // Register the shortcut FIRST, before awaiting loadFlags() below: a
   // Ctrl+P pressed while the flags fetch was still in flight used to
   // vanish silently — no listener existed yet, so the palette never

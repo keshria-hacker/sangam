@@ -114,7 +114,7 @@ export function renderDesignTab(bodyEl) {
           <p class="settings-hint">Paste a design guide (a Markdown file naming colours, type, spacing and do/do-not rules), or pick the file. Sangam checks it here, without AI, and can save it as your design system to download as CSS, colour tokens or a guide.</p>
           <textarea id="dsGuideText" rows="6" aria-label="Design guide text" placeholder="# My style&#10;&#10;## Colour roles&#10;- \`accent\`: #b7791f&#10;- \`background\`: #fffaf0&#10;- \`text\`: #2b2118"></textarea>
           <div class="ds-guide-row">
-            <label class="btn-secondary btn-sm">Pick a file<input type="file" id="dsGuideFile" accept=".md,.markdown,.txt" class="sr-only"></label>
+            <label class="btn-secondary btn-sm">Pick a file<input type="file" id="dsGuideFile" accept=".md,.markdown,.txt" class="sr-only" aria-label="Pick a design guide file"></label>
             <button class="btn-secondary" id="dsGuideCheck" type="button">Check guide</button>
             <button class="btn-primary" id="dsGuideSave" type="button">Save as design system</button>
           </div>

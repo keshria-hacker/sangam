@@ -639,8 +639,26 @@ export async function startApplication() {
     import('./features/approvals/strip.js').then((m) => m.initApprovalStrip()).catch(() => showToast({ type: 'warning', title: 'Some parts of Sangam could not load', message: 'Reload Sangam; if it keeps happening, the app files may be out of date.' }));
     // P47-TELLING: calm proactive telling strip + next-open digest.
     import('./features/telling/strip.js').then((m) => m.initTellingStrip()).catch(() => {});
-    // Command palette (Ctrl+P).
-    import('./features/palette/palette.js').then((m) => m.initPalette()).catch(() => showToast({ type: 'warning', title: 'Some parts of Sangam could not load', message: 'Reload Sangam; if it keeps happening, the app files may be out of date.' }));
+    // Command palette (Ctrl+P). FIX20-E2E: the palette chunk is
+    // lazy, and a Ctrl+P pressed before it arrived vanished — no
+    // listener existed yet (measured: palette never opened from the
+    // composer More button early after login, opened fine later).
+    // A tiny stub catches the press, loads the chunk, and opens;
+    // once initPalette has run its own listener owns the keys and
+    // the stub stands down. No first-load bytes added.
+    let paletteReady = false;
+    document.addEventListener('keydown', (e) => {
+      if (paletteReady) return;
+      const action = matchShortcutEvent(e, getSetting('customShortcuts'));
+      if (action !== 'open-palette' && action !== 'search-content') return;
+      e.preventDefault();
+      import('./features/palette/palette.js').then((m) => {
+        paletteReady = true;
+        m.initPalette();
+        m.openPalette({ searchContent: action === 'search-content' });
+      }).catch(() => showToast({ type: 'warning', title: 'Some parts of Sangam could not load', message: 'Reload Sangam; if it keeps happening, the app files may be out of date.' }));
+    });
+    import('./features/palette/palette.js').then((m) => { paletteReady = true; m.initPalette(); }).catch(() => showToast({ type: 'warning', title: 'Some parts of Sangam could not load', message: 'Reload Sangam; if it keeps happening, the app files may be out of date.' }));
     // Batch 1: guided first-run setup in Chat when no provider is ready.
     import('./features/setup/setup.js').then((m) => m.maybeShowFirstRunSetup()).catch(() => showToast({ type: 'warning', title: 'Some parts of Sangam could not load', message: 'Reload Sangam; if it keeps happening, the app files may be out of date.' }));
     // Note: no "Connected" toast on every load — the topbar connection pulse
