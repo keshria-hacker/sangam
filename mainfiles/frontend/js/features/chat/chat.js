@@ -2466,6 +2466,10 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       restoreComposerDraft(null);
     }
     syncTemporaryUi();
+    // FIX26-A: Temporary starts a fresh chat; close More
+    // like send does, dot re-synced for the closed button.
+    closeComposerMore();
+    syncComposerMoreDot?.();
     elements.messageInput?.focus({ preventScroll: true });
   }
 
@@ -5441,6 +5445,15 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     // remembered, so leaving a chat never discards them.
     // FIX10-CHAT: fresh drafts remembered too.
     clearQueue({ restore: true });
+    // FIX26-A: chips/background belong to the chat being
+    // left; they survived into new/temporary chats.
+    chipsFor = null;
+    if (elements.followups) {
+      elements.followups.hidden = true;
+      elements.followups.replaceChildren();
+      elements.followups.scrollLeft = 0;
+    }
+    renderBackgroundBar([]);
     if (getActiveChatId() !== null || elements.messageInput?.value
         || getAttachedFiles().length || projectSource) {
       rememberComposerDraft();

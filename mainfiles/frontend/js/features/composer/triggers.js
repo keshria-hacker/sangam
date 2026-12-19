@@ -13,7 +13,7 @@
  */
 import { escapeHtml } from '../../shared/utils.js';
 import { apiFetch } from '../../shared/http.js';
-import { getModels } from '../../core/state.js';
+import { getModels, getProviderInfo } from '../../core/state.js';
 
 
 export const EMOJI = [
@@ -71,6 +71,15 @@ export function matchTrigger(beforeCursor) {
   return { trigger: match[1], query: match[2].toLowerCase(),
            start: beforeCursor.length - match[2].length - 1 };
 }
+
+// Same plain lines as the model menu (models.js AUTO_PLAIN).
+const AUTO_PLAIN = {
+  auto: 'Best balance for each message',
+  'auto/cheap': 'Lowest cost — free and local first',
+  'auto/fast': 'Fastest replies',
+  'auto/coding': 'Best for code',
+  'auto/thrifty': 'Free or on this computer only',
+};
 
 let triggerMenuSeq = 0;
 export function initComposerTriggers(textarea, signal, {
@@ -167,7 +176,10 @@ export function initComposerTriggers(textarea, signal, {
       const models = (getModels() || [])
         .filter((m) => hit(m.id) || hit(m.name || ''))
         .slice(0, 8)
-        .map((m) => ({ id: m.id, label: `@${m.name || m.id}`, desc: m.id, kind: 'model' }));
+        // FIX26-A: plain words, not raw model ids.
+        .map((m) => ({ id: m.id, label: `@${m.name || m.id}`,
+          desc: AUTO_PLAIN[m.id] || getProviderInfo(m.provider).label,
+          kind: 'model' }));
       return [...models,
         { id: 'chat', label: '@chat', desc: 'Adds @chat — then type which chat you mean', kind: 'context' },
         { id: 'file', label: '@file', desc: 'Adds @file — then type which file you mean', kind: 'context' }]
