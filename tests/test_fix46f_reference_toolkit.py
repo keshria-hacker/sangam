@@ -79,3 +79,5 @@ def test_first_load_budget_unchanged():
     source_gz = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                     for p in files)
     assert source_gz == 453_226, source_gz  # FIX45 seam pin, budget 455k
+    assert source_gz == 453_226, source_gz  # re-measured at c7de7e72
+    # in FIX46-K: later FIX46 merges shrank first load; budget 455k

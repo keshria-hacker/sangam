@@ -1086,9 +1086,26 @@ function appendCodeDiff(logEl, step) {
   const details = document.createElement('details');
   details.className = 'ca-diff';
   const summary = document.createElement('summary');
-  summary.textContent = `Diff: ${result.path || step.tool}`;
+  // FIX46-K (agent-edit review pattern): plain words first — what
+  // changed and how much — the raw diff stays one click deeper.
+  const lines = result.diff.split('\n');
+  const added = lines.filter((l) => l.startsWith('+') && !l.startsWith('+++')).length;
+  const removed = lines.filter((l) => l.startsWith('-') && !l.startsWith('---')).length;
+  summary.textContent = `Changed file: ${result.path || step.tool} · `
+    + `${added} line${added === 1 ? '' : 's'} added, `
+    + `${removed} removed — open to review`;
   const pre = document.createElement('pre');
-  pre.textContent = result.diff;
+  pre.setAttribute('aria-label', `Changes to ${result.path || step.tool}`);
+  for (const line of lines) {
+    const span = document.createElement('span');
+    span.className = line.startsWith('+') && !line.startsWith('+++')
+      ? 'ca-diff-add'
+      : line.startsWith('-') && !line.startsWith('---')
+        ? 'ca-diff-del'
+        : line.startsWith('@@') ? 'ca-diff-hunk' : 'ca-diff-ctx';
+    span.textContent = `${line}\n`;
+    pre.append(span);
+  }
   details.append(summary, pre);
   logEl.append(details);
 }
