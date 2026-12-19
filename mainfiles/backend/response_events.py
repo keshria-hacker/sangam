@@ -889,6 +889,17 @@ _SECRET_PATTERNS = [
     # passport_type/insurance_type stay readable.
     # Mirrored in the other scrub list.
     re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:aadha+r[_-]?no|pan[_-]?no|ssn[_-]?no|social[_-]?security[_-]?no|bank[_-]?account[_-]?no|account[_-]?no|routing[_-]?no|iban[_-]?no|ration[_-]?card[_-]?no|driving[_-]?licen[cs]e[_-]?no|medical[_-]?record[_-]?no|insurance[_-]?no|policy[_-]?no|imei[_-]?no|sim[_-]?no|cvv[_-]?code|cvc[_-]?code|secret[_-]?question[_-]?answer|session[_-]?id[_-]?value|cookie[_-]?id|fingerprint[_-]?id|face[_-]?id[_-]?data|iris[_-]?scan|palm[_-]?print|biometric[_-]?data|health[_-]?id|seed[_-]?phrase[_-]?value|license[_-]?key[_-]?code|subscription[_-]?key|password[_-]?hash[_-]?value|passport|psk)[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{3,}([\"']?)"),
+    # FIX39-D: shapes that still rode through both lists —
+    # search/vector/image provider *_key prefixes the lists did
+    # not name (stability_key=/heygen_key=/tavily_key=/exa_key=/
+    # serper_key=/brave_key=/jina_key=/voyage_key=/pinecone_key=/
+    # weaviate_key=/qdrant_key=/aws_key=) and scratch_codes=
+    # (the backup_codes/recovery_codes twin). Ordinary
+    # bookkeeping (sort_key/cache_key/primary_key/public_key/
+    # status_code/token_count/promo_code/client_id) survives.
+    # Mirrored in the other scrub list.
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:[a-z][a-z0-9]{0,20}[_-])?(?:stability|heygen|tavily|exa|serper|brave|jina|voyage|pinecone|weaviate|qdrant|aws)[_-]?key[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{4,}([\"']?)"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?scratch[_-]?codes?[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{4,}([\"']?)"),
 ]
 
 

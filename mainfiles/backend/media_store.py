@@ -91,18 +91,31 @@ def save_media_file(
     """
     if not data:
         raise ValueError("Empty media data")
+    safe_name, extension, kind, media_id, stored = _media_target(
+        filename, mime_type)
+    atomic_write_bytes(stored, data)
+    return _finish_media_save(
+        media_id, stored, safe_name, kind, mime_type, len(data),
+        owner_id=owner_id, recipe=recipe)
+
+
+def _media_target(filename: str, mime_type: str):
     safe_name = re.sub(r"[^a-zA-Z0-9._-]", "_", Path(filename).name) or "file.bin"
     extension = (safe_name.rsplit(".", 1)[-1] if "." in safe_name else "").lower()
     kind = ALLOWED_MEDIA.get(extension, ("image", [mime_type]))[0]
     media_id = uuid.uuid4().hex[:12]
     stored = _media_dir() / f"{media_id}.{extension or 'bin'}"
-    atomic_write_bytes(stored, data)
+    return safe_name, extension, kind, media_id, stored
+
+
+def _finish_media_save(media_id, stored, safe_name, kind, mime_type,
+                       size_bytes, *, owner_id, recipe):
     attachment = MediaAttachment(
         id=media_id,
         kind=kind,  # type: ignore[arg-type]
         filename=safe_name,
         mime_type=mime_type,
-        size_bytes=len(data),
+        size_bytes=size_bytes,
         url=media_attachment_url(media_id),
         created_at=datetime.now(UTC),
         recipe=recipe,
@@ -119,6 +132,43 @@ def save_media_file(
         stored.unlink(missing_ok=True)
         raise
     return attachment
+
+
+def save_media_file_from_path(
+    source: str | Path, filename: str, mime_type: str, *,
+    owner_id: str | None = None,
+    recipe: ArtifactRecipe | dict | None = None,
+) -> MediaAttachment:
+    """Streamed ``save_media_file`` for a file already on disk.
+
+    FIX39-D: motion persist read the whole rendered video (plus
+    each storyboard frame) into RAM beside the copy being
+    written — a 32 MB video peaked at 33.6 MB traced. Copy in
+    64 KB chunks to a tmp file in the media dir, fsync, replace:
+    the same attachment/sidecar/empty-refusal answers, peak
+    ~one chunk. A failed copy leaves no orphan data file.
+    """
+    import os
+    import shutil
+
+    source = Path(source)
+    size = source.stat().st_size
+    if not size:
+        raise ValueError("Empty media data")
+    safe_name, _extension, kind, media_id, stored = _media_target(
+        filename, mime_type)
+    tmp = stored.with_name(f".{stored.name}.{uuid.uuid4().hex[:8]}.tmp")
+    try:
+        with source.open("rb") as src, tmp.open("wb") as dst:
+            shutil.copyfileobj(src, dst, 64 * 1024)
+            dst.flush()
+            os.fsync(dst.fileno())
+        tmp.replace(stored)
+    finally:
+        tmp.unlink(missing_ok=True)
+    return _finish_media_save(
+        media_id, stored, safe_name, kind, mime_type, size,
+        owner_id=owner_id, recipe=recipe)
 
 
 def load_media_attachment(

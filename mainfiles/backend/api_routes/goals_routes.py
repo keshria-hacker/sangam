@@ -34,10 +34,12 @@ from ..goal_models import (
     WORK_REF_TYPES,
     Goal,
     Task,
+    TASK_LIST_COLUMNS,
     goal_out,
     goal_tree,
     set_goal_status,
     set_task_status,
+    task_list_out,
     task_out,
 )
 from .common import router
@@ -273,15 +275,17 @@ async def list_goal_tasks(
     # P19-EVERYDAY: paged with an exact total, like every other list.
     limit, offset = _page(limit, offset)
     goal = await _get_goal(db, user.id, goal_id)
-    stmt = select(Task).where(Task.user_id == user.id,
-                              Task.goal_id == goal.id)
+    # FIX39-D: light columns (see goal_models.task_list_out).
+    stmt = select(*TASK_LIST_COLUMNS).where(
+        Task.user_id == user.id, Task.goal_id == goal.id)
     total = await db.scalar(
         stmt.with_only_columns(func.count())) or 0
     rows = (await db.execute(
         stmt.order_by(Task.created_at, Task.id)
         .limit(limit).offset(offset)
-    )).scalars().all()
-    return {"goal_id": goal.id, "tasks": [task_out(r) for r in rows],
+    )).all()
+    return {"goal_id": goal.id,
+            "tasks": [task_list_out(r) for r in rows],
             "total": total, "has_more": offset + len(rows) < total,
             "limit": limit, "offset": offset}
 
@@ -305,7 +309,9 @@ async def list_tasks(
     if status is not None and status not in TASK_STATUSES:
         raise HTTPException(status_code=422,
                             detail=f"Unknown task status: {status}")
-    stmt = select(Task).where(Task.user_id == user.id)
+    # FIX39-D: light columns (see goal_models.task_list_out);
+    # the q search below still matches description in SQL.
+    stmt = select(*TASK_LIST_COLUMNS).where(Task.user_id == user.id)
     if open_only:
         stmt = stmt.where(Task.status.notin_(("done", "cancelled")))
     if status is not None:
@@ -322,8 +328,8 @@ async def list_tasks(
         stmt.with_only_columns(func.count())) or 0
     rows = (await db.execute(
         stmt.order_by(desc(Task.created_at), desc(Task.id))
-        .limit(limit).offset(offset))).scalars().all()
-    return {"tasks": [task_out(r) for r in rows], "total": total,
+        .limit(limit).offset(offset))).all()
+    return {"tasks": [task_list_out(r) for r in rows], "total": total,
             "has_more": offset + len(rows) < total,
             "limit": limit, "offset": offset}
 

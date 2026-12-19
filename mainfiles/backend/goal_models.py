@@ -114,6 +114,34 @@ def task_out(row: Task) -> dict:
     }
 
 
+# FIX39-D: light task-list columns/out. The hub and project task
+# screens show title/status/priority (+ goal link) and never the
+# description, but every list row hauled and shipped it whole
+# (write-capped at 10,000 chars; 200 rows = 2.07 MB bench).
+# ``description`` is omitted, not emptied; search still matches it
+# in SQL and GET /tasks/{id} (task_out) stays whole.
+TASK_LIST_COLUMNS = (
+    Task.id, Task.goal_id, Task.project_id, Task.parent_id,
+    Task.title, Task.status, Task.status_version, Task.priority,
+    Task.assignee_team, Task.work_ref_type, Task.work_ref_id,
+    Task.created_at, Task.updated_at,
+)
+
+
+def task_list_out(row) -> dict:
+    return {
+        "id": row.id, "goal_id": row.goal_id,
+        "project_id": row.project_id, "parent_id": row.parent_id,
+        "title": row.title,
+        "status": row.status, "status_version": row.status_version,
+        "priority": row.priority, "assignee_team": row.assignee_team,
+        "work_ref_type": row.work_ref_type,
+        "work_ref_id": row.work_ref_id,
+        "created_at": row.created_at.isoformat() if row.created_at else None,
+        "updated_at": row.updated_at.isoformat() if row.updated_at else None,
+    }
+
+
 def set_task_status(row: Task, status: str) -> None:
     """Apply a status change, bumping the concurrency counter only
     when the status actually changes."""

@@ -33,7 +33,14 @@ from backend.providers import get_catalog_model
 from ..auth import get_current_user
 from ..database import get_db
 from ..export_provenance import ExportProvenance, chat_provenance, provenance_is_legacy
-from ..goal_models import TASK_PRIORITIES, TASK_STATUSES, Task, task_out
+from ..goal_models import (
+    TASK_LIST_COLUMNS,
+    TASK_PRIORITIES,
+    TASK_STATUSES,
+    Task,
+    task_list_out,
+    task_out,
+)
 from ..goal_models import _new_id as _new_task_id_base
 from ..models import (
     Artifact,
@@ -523,12 +530,45 @@ async def list_projects(archived: bool = False, shared: bool = False, q: str = Q
     match = or_(Project.name.icontains(needle, autoescape=True),
                 Project.instructions.icontains(needle, autoescape=True)) \
         if needle else None
+    # FIX39-D: light list. Every consumer of the list reads
+    # id/name; the projects screen also shows the first line of
+    # instructions trimmed to 120 chars. But each row shipped
+    # instructions + memory whole (2,000 chars each on write,
+    # unbounded count; 100 projects = 428 KB bench) plus a
+    # settings_revision hashed over them. Memory and
+    # settings_revision are omitted, not emptied (the detail
+    # route returns both whole — that is where the editor reads
+    # its revision), and instructions is the exact first line
+    # the screen derives, cut in SQL. Search still matches the
+    # full instructions in SQL.
+    first_line = func.substr(
+        Project.instructions, 1,
+        func.instr(Project.instructions + "\n", "\n") - 1)
+    light = (Project.id, Project.name,
+             first_line.label("instructions"),
+             Project.default_model, Project.allow_model_tools,
+             Project.use_conversation_memory,
+             Project.archive_retention_days, Project.archived_at)
+
+    def _list_out(row) -> dict:
+        line = (row.instructions or "").strip()[:120]
+        return {
+            "id": row.id, "name": row.name,
+            "instructions": line or None,
+            "default_model": row.default_model,
+            "allow_model_tools": row.allow_model_tools,
+            "use_conversation_memory": row.use_conversation_memory,
+            "archive_retention_days": row.archive_retention_days,
+            "archived_at": (row.archived_at.isoformat()
+                            if row.archived_at else None),
+        }
+
     if shared:
         # SG-0732 (D-WF2-12): projects shared WITH the caller. The
         # default list stays owned-only; shared entries carry the
         # caller's role and the owner's username (an explicit grant).
         rows = (await db.execute(
-            select(Project, ProjectMember.role, User.username)
+            select(*light, ProjectMember.role, User.username)
             .join(ProjectMember, ProjectMember.project_id == Project.id)
             .join(User, User.id == Project.user_id)
             .where(ProjectMember.user_id == user.id, state,
@@ -536,14 +576,15 @@ async def list_projects(archived: bool = False, shared: bool = False, q: str = Q
             .order_by(Project.name, Project.id)
         )).all()
         return JSONResponse({"projects": [
-            {**_project_settings(project), "role": role, "shared_by": username}
-            for project, role, username in rows
+            {**_list_out(row), "role": row.role,
+             "shared_by": row.username}
+            for row in rows
         ]}, headers={"Cache-Control": "no-store"})
-    projects = await db.scalars(select(Project).where(
+    rows = (await db.execute(select(*light).where(
         Project.user_id == user.id, state,
         *([match] if match is not None else []))
-        .order_by(Project.name, Project.id))
-    return JSONResponse({"projects": [_project_settings(project) for project in projects]},
+        .order_by(Project.name, Project.id))).all()
+    return JSONResponse({"projects": [_list_out(row) for row in rows]},
                         headers={"Cache-Control": "no-store"})
 
 
@@ -780,14 +821,15 @@ async def list_project_tasks(project_id: str, limit: int = 100, offset: int = 0,
     offset = min(offset, 100_000_000)  # FIX30-BACKEND: SQLite overflow
     limit = max(1, min(limit, 200))
     project, role = await _readable_project(db, project_id, user.id)
-    stmt = select(Task).where(
+    # FIX39-D: light columns (see goal_models.task_list_out).
+    stmt = select(*TASK_LIST_COLUMNS).where(
         Task.project_id == project.id, Task.user_id == project.user_id)
     total = await db.scalar(
         stmt.with_only_columns(func.count())) or 0
     rows = (await db.execute(stmt.order_by(Task.created_at, Task.id)
-                             .limit(limit).offset(offset))).scalars().all()
+                             .limit(limit).offset(offset))).all()
     return {"project_id": project.id, "role": role,
-            "tasks": [task_out(r) for r in rows], "total": total,
+            "tasks": [task_list_out(r) for r in rows], "total": total,
             "has_more": offset + len(rows) < total,
             "limit": limit, "offset": offset}
 
