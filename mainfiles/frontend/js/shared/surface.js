@@ -385,14 +385,18 @@ function fixRawJson(root) {
 
 /* FIX8-UIUX: phone autocapitalise/autocorrect mangle exact values
  * (code, paths, hosts, keys); prose fields stay untouched. */
-const EXACT_VALUE = /(api key|token|secret|password|username|\burl\b|endpoint|host|model|\bcode\b|command|file name|path|folder|domain)/i;
+const EXACT_VALUE = /(api key|token|secret|password|username|\burl\b|endpoint|host|model|\bcode\b|command|file name|path|folder|domain|websites?|web address)/i;
 function fixFieldSemantics(root) {
   for (const field of root.querySelectorAll('input, textarea')) {
     if (field.dataset.sgSemantics) continue;
     const type = field.type || 'text';
     if (/^(hidden|checkbox|radio|file|color|range)$/.test(type)) continue;
+    // FIX45-C: fields named only by their <label> (Research "Only
+    // these websites") missed every rule below — the hint never
+    // looked at the label. Include it.
+    const labelText = field.labels?.[0]?.textContent || '';
     const hint = [field.placeholder, field.getAttribute('aria-label'),
-      field.name, field.id].join(' ');
+      field.name, field.id, labelText].join(' ');
     if (/^(url|email|password)$/.test(type) || EXACT_VALUE.test(hint)) {
       for (const [attr, value] of [['autocapitalize', 'none'],
         ['autocorrect', 'off'], ['spellcheck', 'false']]) {
@@ -413,7 +417,7 @@ function fixFieldSemantics(root) {
       } else if (type === 'email' || type === 'url' || type === 'tel'
           || type === 'search') {
         field.setAttribute('inputmode', type);
-      } else if (type === 'text' && /\burl\b|server address|website/i.test(hint)) {
+      } else if (type === 'text' && /\burl\b|server address|websites?|web address/i.test(hint)) {
         field.setAttribute('inputmode', 'url');
       } else if (type === 'text' && /e-?mail/i.test(hint)) {
         field.setAttribute('inputmode', 'email');
@@ -603,10 +607,71 @@ function fixDuplicateNames(root) {
   }
 }
 
+/* FIX45-C: an invalid field said so only by a red border plus a
+ * toast that fades. Measured empty-submit across tools: every
+ * aria-invalid field (Design brief, New box name, Media job input,
+ * Link to save from, Coding task, ...) had no aria-describedby /
+ * aria-errormessage, and the mark outlived the toast — returning
+ * to the tab showed a red field with no words saying why. The 44
+ * local markInvalid copies all set the same attribute, so one
+ * surface pass anchors a plain, persistent note to the field and
+ * names it in aria-describedby + aria-errormessage. The toast
+ * still carries the exact reason; the note keeps the field honest
+ * after it fades, and leaves when the mark clears (first input). */
+function fixInvalidNotes(root) {
+  for (const note of root.querySelectorAll('.sg-field-error')) {
+    const field = note._sgField;
+    if (!field || !field.isConnected
+        || field.getAttribute('aria-invalid') !== 'true') {
+      if (field) {
+        const ids = (field.getAttribute('aria-describedby') || '')
+          .split(/\s+/).filter((id) => id && id !== note.id);
+        if (ids.length) field.setAttribute('aria-describedby', ids.join(' '));
+        else field.removeAttribute('aria-describedby');
+        if (field.getAttribute('aria-errormessage') === note.id) {
+          field.removeAttribute('aria-errormessage');
+        }
+        delete field.dataset.sgErrorNote;
+      }
+      note.remove();
+    }
+  }
+  for (const field of root.querySelectorAll('[aria-invalid="true"]')) {
+    if (field.dataset.sgErrorNote) continue;
+    if (!/^(INPUT|SELECT|TEXTAREA)$/.test(field.tagName)) continue;
+    const rawName = field.getAttribute('aria-label')
+      || field.labels?.[0]?.textContent
+      || field.placeholder || 'this field';
+    const name = rawName.replace(/\s+/g, ' ')
+      .replace(/\s*\(required\)\s*/i, '').trim().slice(0, 60)
+      || 'this field';
+    const empty = !String(field.value || '').trim();
+    const note = document.createElement('span');
+    note.className = 'sg-field-error';
+    note.id = `sg-err-${++nextId}`;
+    note.textContent = !empty
+      ? `Check “${name}” and try again.`
+      : field.tagName === 'SELECT'
+        ? `Pick something for “${name}” first.`
+        : `Add something in “${name}” first.`;
+    note._sgField = field;
+    field.dataset.sgErrorNote = note.id;
+    const described = (field.getAttribute('aria-describedby') || '')
+      .split(/\s+/).filter(Boolean);
+    if (!described.includes(note.id)) described.push(note.id);
+    field.setAttribute('aria-describedby', described.join(' '));
+    field.setAttribute('aria-errormessage', note.id);
+    const mark = field.nextElementSibling;
+    if (mark?.classList.contains('sg-required-mark')) mark.after(note);
+    else field.after(note);
+  }
+}
+
 export function enhanceSurface(root) {
   if (!root || !root.querySelectorAll) return;
   fixLabels(root);
   fixRequiredMarks(root);
+  fixInvalidNotes(root);
   fixFieldSemantics(root);
   fixLongCardText(root);
   fixClampedTitles(root);
@@ -645,7 +710,10 @@ export function observeSurface(container) {
     }
   };
   const observer = new MutationObserver(run);
-  observer.observe(container, { childList: true, subtree: true });
+  // FIX45-C: aria-invalid is set by attribute, not childList —
+// without this the error note would wait for an unrelated render.
+  observer.observe(container, { childList: true, subtree: true,
+    attributes: true, attributeFilter: ['aria-invalid'] });
   run();
 }
 

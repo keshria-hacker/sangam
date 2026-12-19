@@ -172,6 +172,13 @@ export async function renderEmailPage(bodyEl) {
     // words ride in its title; with no account the reader must not
     // say "Select a message" when there is nothing to select.
     accountSel.title = accountSel.selectedOptions[0]?.textContent || '';
+    // FIX45-C: with no account this select stayed enabled showing
+    // only "No account connected" — a control that opens to
+    // nothing. Poster/Agent pickers already disable theirs.
+    accountSel.disabled = !state.accounts.length;
+    if (!state.accounts.length) {
+      accountSel.title = 'No account connected — connect one to pick it here';
+    }
     if (!hasAccount && !state.selected) {
       $('[data-email-reader]').innerHTML = '<p class="settings-hint">'
         + 'Connect an account to read mail here. '

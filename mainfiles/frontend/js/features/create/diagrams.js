@@ -300,6 +300,7 @@ export async function renderDiagramsSection(bodyEl) {
   function setOpBusy(busy) {
     opBusy = busy;
     bodyEl.querySelectorAll(OP_BUTTONS).forEach((btn) => { btn.disabled = busy; });
+    if (!busy) syncSavedPick();
   }
   brandForm.addEventListener('input', syncBrand);
 
@@ -389,6 +390,19 @@ export async function renderDiagramsSection(bodyEl) {
   // diagrams. Search (name + words inside, server-side) and Load
   // more (offset paging) reach older ones; empty/no-match/error
   // states say so plainly instead of looking like "none saved".
+  // FIX45-C: Open/Copy diagram sat enabled with nothing picked —
+  // pressing one only earned a "Pick a saved diagram first" toast
+  // and a red select. They now wait, disabled with the reason,
+  // until a diagram is picked (Poster/Agent pickers already do).
+  function syncSavedPick() {
+    const picked = Boolean(savedSel.value);
+    for (const btn of bodyEl.querySelectorAll('[data-diag-open],[data-diag-copy]')) {
+      btn.disabled = opBusy || !picked;
+      btn.title = picked ? '' : 'Pick a saved diagram first';
+    }
+  }
+  savedSel.addEventListener('change', syncSavedPick);
+  syncSavedPick();
   let savedOffset = 0;
   let savedRequest = 0;
   let savedSearchTimer = null;
@@ -420,6 +434,7 @@ export async function renderDiagramsSection(bodyEl) {
       }
       savedOffset += items.length;
       const total = data.pagination?.total ?? savedOffset;
+      syncSavedPick();
       savedMore.hidden = !data.pagination?.has_more;
       bodyEl.querySelector('[data-diag-saved-retry]').hidden = true;
       savedStatus.textContent = !total

@@ -5488,6 +5488,7 @@ html[data-script="nastaliq"] button,html[data-script="nastaliq"] input{line-heig
 .poster-stage{--poster-scale:1; position:absolute; inset:0 auto auto 0; transform-origin:top left;
   overflow:hidden; touch-action:none; outline-offset:2px;}
 .poster-stage:focus-visible{outline:2px solid var(--accent);}
+.poster-stage-scroll:focus-visible{outline:2px solid var(--focus-ring);outline-offset:-2px;}
 .poster-stage-transparent{background:repeating-conic-gradient(var(--bg-elevated-2) 0% 25%, var(--bg-elevated) 0% 50%) 0 0/24px 24px;}
 .poster-stage-empty{position:absolute; inset:0; display:flex; align-items:center;
   justify-content:center; text-align:center; color:var(--text-secondary);
@@ -6483,6 +6484,10 @@ body[data-code-theme="github-dark"]{
 }
 /* FIX10-UI: required mark (surface pass). */
 .sg-required-mark{color:var(--danger);font-weight:600;}
+/* FIX45-C: persistent plain words under an invalid field (the
+   toast fades; the red border alone never said why). */
+.sg-field-error{display:block;flex:1 1 100%;color:var(--danger);
+  font-size:var(--text-sm);line-height:1.4;margin-top:var(--space-2);}
 /* FIX10-UI: notebook picker on Sangam tokens. */
 .nb-source-picker{border:1px solid var(--border);border-radius:var(--radius-sm);
   padding:var(--space-6);margin-bottom:var(--space-5);background:var(--bg-surface);}
