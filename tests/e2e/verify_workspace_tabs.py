@@ -13438,7 +13438,7 @@ def verify_knowledge_crawl_close(page, url):
     expect(page.locator('#toolViewBody .knowledge-view')).to_have_count(1)
     page.evaluate('''() => window.crawlFixture[0].resolve(new Response(JSON.stringify(
         {job: {id: 'crawl-1', status: 'done'}, pages: [], indexed: 3, errors: [], cancelled: false})))''')
-    expect(body.locator('#knCrawlStatus')).to_have_text('Crawled 3 page(s) into Knowledge.')
+    expect(body.locator('#knCrawlStatus')).to_have_text('Crawled 3 pages into Knowledge.')
     expect(form).not_to_have_attribute('data-workspace-pending-action', '')
     page.locator('.tab-active .tab-close').click()
     expect(page.locator('#toolViewBody .knowledge-view')).to_have_count(0)

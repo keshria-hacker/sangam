@@ -46,9 +46,9 @@ def test_model_menu_corners_clipped_and_one_dot():
     assert ".model-dropdown-search{border-radius:var(--radius-md)" \
         " var(--radius-md) 0 0;}" in BLOCK
     assert ".tab-picker-search{border-radius:var(--radius-sm);}" in BLOCK
-    # Group header already names the status; the row keeps its
-    # provider dot and (when selected) the check, nothing else.
-    assert ".model-option .status-dot{display:none;}" in BLOCK
+    # Seam: status dot kept — Key linked/local/not-linked is
+    # per-row meaning, not decoration.
+    assert ".model-option .status-dot{display:none;}" not in BLOCK
 
 
 def test_slash_rows_one_height():
@@ -75,8 +75,9 @@ def test_chat_tools_header_edge_and_tab_close_glyph():
 
 def test_sidebar_chat_rows_and_followups_above_composer():
     assert ".chat-item{padding-block:var(--space-2);}" in BLOCK
-    assert ".chat-followups{position:absolute;left:var(--space-6);" in BLOCK
-    assert "bottom:calc(100% + var(--space-4));" in BLOCK
+    # Seam: chips in flow, never an absolute overlay intercepting
+    # the last reply's message actions.
+    assert ".chat-followups{position:absolute" not in BLOCK
     # Hidden still means gone (earlier rule, higher specificity).
     assert ".chat-followups[hidden]{display:none;}" in CSS
 

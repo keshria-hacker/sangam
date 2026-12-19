@@ -7299,7 +7299,8 @@ input[type="range"]{accent-color:var(--accent);}
   .model-dropdown{overflow:hidden;}
   .model-dropdown-search{border-radius:var(--radius-md) var(--radius-md) 0 0;}
   .tab-picker-search{border-radius:var(--radius-sm);}
-  .model-option .status-dot{display:none;}
+  /* Status dot kept (FIX19 seam): it carries Key linked / local /
+     not-linked per row; hiding it lost that meaning (smoke). */
   .slash-menu .slash-item-label{display:none;}
   .nb-source-picker select,.nb-source-picker .btn-sm,
   .nb-source-picker [data-note-picker-search]{font-size:var(--text-sm);}
@@ -7310,7 +7311,7 @@ input[type="range"]{accent-color:var(--accent);}
     padding-bottom:var(--space-2);}
   .tab .tab-close{font-size:var(--text-meta);}
   .chat-item{padding-block:var(--space-2);}
-  .chat-followups{position:absolute;left:var(--space-6);
-    right:var(--space-6);bottom:calc(100% + var(--space-4));
-    z-index:5;padding-top:0;}
+  /* Follow-up chips stay in flow (FIX19 seam): absolute chips
+     above the composer intercepted clicks on the last reply's
+     message actions (smoke timeout). In-flow reserves layout. */
 }
