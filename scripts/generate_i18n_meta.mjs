@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 /**
  * P51-PERF-MOBILE: regenerate the eager i18n catalogue's derived
- * parts (CATALOGUE_KEYS + PACK_META) from EN and the lazy packs in
+ * parts (PACK_META; CATALOGUE_KEYS is derived from EN at load —
+ * FIX19-SPEED: the literal key list duplicated every EN key in
+ * first load, ~495 B gz) from EN and the lazy packs in
  * js/shared/i18n_packs/. English stays eager as the universal
  * fallback; the other 24 packs load on demand, so first load no
  * longer ships every language. PACK_META (translated-key count +
@@ -65,7 +67,7 @@ export const EN = {
 ${enBody}
 };
 
-export const CATALOGUE_KEYS = ${JSON.stringify(keys)};
+export const CATALOGUE_KEYS = Object.keys(EN);
 
 export const PACK_META = ${JSON.stringify(ordered, null, 2)};
 `;

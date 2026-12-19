@@ -905,6 +905,14 @@ from backend.gateway_formats import (  # noqa: E402
 #: honest for a 10-minute dedup window on a single-person local app.
 _IDEMPOTENCY: dict[tuple[str, str], tuple[float, str, int, bytes]] = {}
 _IDEMPOTENCY_TTL = 600.0
+# FIX19-SPEED: the store was bounded by entry count only (512), but
+# each entry holds a full response body — 512 large completions
+# could pin hundreds of MB for the 10-minute window. Bound the
+# total stored bytes too (oldest evicted first, as before); a
+# single response larger than the cap is simply not stored, so its
+# replay re-executes instead of pinning memory.
+_IDEMPOTENCY_MAX_ENTRIES = 512
+_IDEMPOTENCY_MAX_BYTES = 16 * 1024 * 1024
 
 
 def _idempotency_lookup(request: Request, user_id: str,
@@ -936,13 +944,22 @@ def _idempotency_store(request: Request, user_id: str, payload: dict,
                        response: JSONResponse) -> JSONResponse:
     key = (request.headers.get("idempotency-key") or "").strip()
     if key and len(key) <= 200:
-        if len(_IDEMPOTENCY) > 512:
-            _IDEMPOTENCY.pop(next(iter(_IDEMPOTENCY)), None)
-        body_hash = hashlib.sha256(
-            json.dumps(payload, sort_keys=True, default=str).encode()).hexdigest()
-        _IDEMPOTENCY[(user_id, key)] = (
-            time.monotonic() + _IDEMPOTENCY_TTL, body_hash,
-            response.status_code, bytes(response.body))
+        body = bytes(response.body)
+        if len(body) <= _IDEMPOTENCY_MAX_BYTES:
+            _IDEMPOTENCY.pop((user_id, key), None)
+            total = sum(len(v[3]) for v in _IDEMPOTENCY.values())
+            while _IDEMPOTENCY and (
+                    len(_IDEMPOTENCY) >= _IDEMPOTENCY_MAX_ENTRIES
+                    or total + len(body) > _IDEMPOTENCY_MAX_BYTES):
+                oldest = next(iter(_IDEMPOTENCY))
+                total -= len(_IDEMPOTENCY[oldest][3])
+                _IDEMPOTENCY.pop(oldest, None)
+            body_hash = hashlib.sha256(
+                json.dumps(payload, sort_keys=True,
+                           default=str).encode()).hexdigest()
+            _IDEMPOTENCY[(user_id, key)] = (
+                time.monotonic() + _IDEMPOTENCY_TTL, body_hash,
+                response.status_code, body)
     return response
 
 

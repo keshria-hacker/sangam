@@ -100,7 +100,19 @@ class MeasurementIn(BaseModel):
 # ---------------------------------------------------------------------------
 
 
-def _run_trace(row: AgentRun) -> dict:
+# FIX19-SPEED: the trace reads these columns only; loading the full
+# AgentRun entity hauled the error Text (up to 50 KB+ per run) for up
+# to 500 runs on every capabilities/collect call (seeded probe:
+# ~105 ms -> ~7.6 ms median). Row attribute names match the entity's,
+# so _run_trace is unchanged in behaviour.
+_RUN_TRACE_COLUMNS = (
+    AgentRun.id, AgentRun.kind, AgentRun.model, AgentRun.status,
+    AgentRun.tokens, AgentRun.cost_usd, AgentRun.steps_json,
+    AgentRun.title, AgentRun.created_at,
+)
+
+
+def _run_trace(row) -> dict:
     try:
         steps = json.loads(row.steps_json or "[]")
     except (ValueError, TypeError, RecursionError):
@@ -228,14 +240,14 @@ async def list_capabilities(
     graph is scoped by owner (and optionally run kind), not project.
     """
     query = (
-        select(AgentRun)
+        select(*_RUN_TRACE_COLUMNS)
         .where(AgentRun.user_id == user.id)
         .order_by(desc(AgentRun.created_at))
         .limit(_MAX_RUNS_SCORED)
     )
     if kind:
         query = query.where(AgentRun.kind == kind)
-    rows = (await db.execute(query)).scalars().all()
+    rows = (await db.execute(query)).all()
     return derive_capability_graph([_run_trace(r) for r in rows])
 
 
@@ -387,24 +399,34 @@ async def collect_into_dataset(
     entries = loads_or(latest.entries_json, [])
     seen = {e.get("trace_ref") for e in entries}
     query = (
-        select(AgentRun)
+        select(*_RUN_TRACE_COLUMNS)
         .where(AgentRun.user_id == user.id, AgentRun.status != "running")
         .order_by(desc(AgentRun.created_at))
         .limit(_MAX_RUNS_SCORED)
     )
     if payload.capability:
         query = query.where(AgentRun.kind == payload.capability)
-    rows = (await db.execute(query)).scalars().all()
+    rows = (await db.execute(query)).all()
     added: list[dict] = []
+    # FIX19-SPEED: criteria are per-kind, but this loop re-queried the
+    # latest criteria for every one of up to 500 runs (N+1; kinds
+    # repeat). Cache per kind for the request — same rows, same
+    # scoring, at most one query per distinct kind.
+    criteria_by_kind: dict[str, tuple[list, int] | None] = {}
     for row in rows:
         if row.id in seen or len(entries) + len(added) >= _MAX_DATASET_ENTRIES:
             continue
         trace = _run_trace(row)
-        criteria_row = await _latest_criteria(db, user.id, row.kind)
-        if criteria_row is None:
+        if row.kind not in criteria_by_kind:
+            criteria_row = await _latest_criteria(db, user.id, row.kind)
+            criteria_by_kind[row.kind] = None if criteria_row is None else (
+                loads_or(criteria_row.criteria_json, []),
+                criteria_row.version)
+        cached = criteria_by_kind[row.kind]
+        if cached is None:
             continue
-        criteria = loads_or(criteria_row.criteria_json, [])
-        scored = score_trace(trace, criteria, row.kind, criteria_row.version)
+        criteria, criteria_version = cached
+        scored = score_trace(trace, criteria, row.kind, criteria_version)
         # A trace qualifies when it is low-scoring (any check failed
         # or the run itself failed); max_score only narrows further
         # (default 1.0 = no narrowing beyond low-scoring).

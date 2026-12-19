@@ -2076,7 +2076,13 @@ async def list_delegated_runs(request: Request,
                               current_user=Depends(get_current_user)):
     from ..models import AgentRun
 
-    rows = (await db.scalars(select(AgentRun).where(
+    # FIX19-SPEED: light columns — this 5 s poll never returns
+    # steps_json, but the full entity hauled it (Text) for 20 runs
+    # on every tick. error stays: it is part of the payload.
+    rows = (await db.execute(select(
+        AgentRun.id, AgentRun.title, AgentRun.status, AgentRun.model,
+        AgentRun.tokens, AgentRun.cost_usd, AgentRun.error,
+        AgentRun.created_at).where(
         AgentRun.user_id == current_user.id,
         AgentRun.kind == "delegated").order_by(
         AgentRun.created_at.desc()).limit(20))).all()

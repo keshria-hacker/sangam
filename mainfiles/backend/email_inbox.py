@@ -931,7 +931,24 @@ def rules_triage(msg: EmailMessageRow) -> dict:
 
 
 def _extractive_summary(msg: EmailMessageRow) -> str:
-    body = re.sub(r"\s+", " ", msg.body_text or "").strip()
+    # FIX19-SPEED: only the first sentence, truncated to 240 chars,
+    # is ever returned — but the old code whitespace-normalised the
+    # WHOLE body first (a 112 KB body cost ~16 ms of event-loop time
+    # per message; bulk triage of 500 such mails froze the loop for
+    # seconds). Normalise lazily word by word and stop once 242
+    # chars are known: a sentence boundary inside that prefix, or
+    # its first 240 chars, decides the result exactly as the
+    # whole-body version did (pinned by equivalence tests).
+    parts: list[str] = []
+    total = 0
+    for match in re.finditer(r"\S+", msg.body_text or ""):
+        start, end = match.span()
+        word = (msg.body_text or "")[start:min(end, start + 243)]
+        parts.append(word)
+        total += len(word) + 1
+        if total >= 242:
+            break
+    body = " ".join(parts)[:242]
     if not body:
         return (msg.subject or "No body text.")[:240]
     sentence = re.split(r"(?<=[.!?])\s+", body)[0]
@@ -958,9 +975,14 @@ async def _default_model_complete(db: Any, user_id: str,
 
 
 async def triage_message(db: Any, msg: EmailMessageRow, *,
-                         use_model: bool = False) -> dict:
+                         use_model: bool = False,
+                         commit: bool = True) -> dict:
     """Rules triage always; model pass only when explicitly asked and
-    a model answers with valid closed-enum JSON."""
+    a model answers with valid closed-enum JSON.
+
+    FIX19-SPEED: bulk callers pass commit=False and commit once for
+    the batch — the old per-message commit meant up to 500 commits
+    (each an fsync) for one bulk-triage request."""
     result = rules_triage(msg)
     note = None
     if use_model:
@@ -991,7 +1013,8 @@ async def triage_message(db: Any, msg: EmailMessageRow, *,
     msg.triage_summary = result["summary"][:500]
     msg.triage_source = result["source"]
     msg.triaged_at = _now()
-    await db.commit()
+    if commit:
+        await db.commit()
     out = {"category": msg.triage_category, "priority": msg.triage_priority,
            "summary": msg.triage_summary, "source": msg.triage_source}
     if note:

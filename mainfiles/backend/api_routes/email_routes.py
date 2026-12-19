@@ -172,12 +172,24 @@ async def sync_email_account(account_id: str, request: Request,
              else EmailError("limit must be an integer"))
     # Rules triage for anything new/untriaged, so the inbox is useful
     # immediately; model triage stays an explicit per-message action.
-    untriaged = (await db.execute(select(EmailMessageRow).where(
-        EmailMessageRow.account_id == acct.id,
-        EmailMessageRow.triage_source == ""))).scalars().all()
-    for msg in untriaged:
-        await triage_message(db, msg, use_model=False)
-    result["triaged"] = len(untriaged)
+    # FIX19-SPEED: chunked by id with one commit per chunk. The old
+    # path loaded EVERY untriaged row for the account (bodies and
+    # headers included, unbounded) and committed per message.
+    triaged = 0
+    while True:
+        chunk = (await db.execute(select(EmailMessageRow).where(
+            EmailMessageRow.account_id == acct.id,
+            EmailMessageRow.triage_source == "")
+            .order_by(EmailMessageRow.id).limit(200))).scalars().all()
+        if not chunk:
+            break
+        for msg in chunk:
+            await triage_message(db, msg, use_model=False, commit=False)
+        await db.commit()
+        triaged += len(chunk)
+        if len(chunk) < 200:
+            break
+    result["triaged"] = triaged
     return result
 
 
@@ -414,8 +426,10 @@ async def triage_email_bulk(request: Request,
     if not payload.get("all"):
         stmt = stmt.where(EmailMessageRow.triage_source == "")
     rows = (await db.execute(stmt.limit(500))).scalars().all()
+    # FIX19-SPEED: one commit for the batch (was one per message).
     for msg in rows:
-        await triage_message(db, msg, use_model=False)
+        await triage_message(db, msg, use_model=False, commit=False)
+    await db.commit()
     return {"triaged": len(rows)}
 
 
