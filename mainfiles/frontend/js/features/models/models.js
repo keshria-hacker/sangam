@@ -59,6 +59,10 @@ export async function readModelCatalog(previous, options) {
   return { models, partial, stale };
 }
 
+// FIX49-E: the composer needs to tell "models still loading"
+// (wait, then send) from "no model connected" (plain refusal).
+export function getModelCatalogState() { return catalogState; }
+
 function setCatalogState(state) {
   if (catalogState === state) return;
   catalogState = state;

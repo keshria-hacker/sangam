@@ -1018,6 +1018,21 @@ def _parse_convert(low: str) -> dict[str, Any] | None:
     # मील होते हैं', '5 किलोमीटर को मील में बदलो') fell through
     # (FIX17 honest-remaining). Known units only; unknown falls
     # through rather than hijacking ordinary Hindi chat.
+    # FIX49-E: currency conversion reached the unit converter,
+    # which declined, so the ask fell through to the model /
+    # "Connect a model first". Answer honestly: a live rate is
+    # needed and Sangam does not guess one.
+    currency = re.fullmatch(
+        r"(?:convert )?([\d,]+(?:\.\d+)?) "
+        r"(usd|dollars?|eur|euros?|gbp|pounds?|inr|rupees?|"
+        r"aed|dirhams?) (?:to|in|into) "
+        r"(usd|dollars?|eur|euros?|gbp|pounds?|inr|rupees?|"
+        r"aed|dirhams?)", low)
+    if currency:
+        return {"command": "currency_live_rate",
+                "amount": currency.group(1),
+                "from": currency.group(2),
+                "to": currency.group(3)}
     dev_units = {"किलोमीटर": "kilometre", "मीटर": "metre",
                  "सेंटीमीटर": "centimetre", "मिलीमीटर": "millimetre",
                  "मील": "mile", "गज": "yard", "फुट": "foot",
@@ -4603,6 +4618,59 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
             and match.group(1).strip(" ."):
         return _parse_reminder(match.group(1).strip())
 
+    # FIX49-E: customer count/currency/scale forms fell through
+    # to the model (or "Connect a model first" with none):
+    # "words count hello world", "count the words ...",
+    # "how many words are in ...", "letters count hello",
+    # "count characters hello", "characters in hello",
+    # "2 crore kitna hota hai", "100 usd to inr". Strict
+    # whole-message grammar; currency answers honestly that a
+    # live rate is needed — never a made-up rate. Look-alikes
+    # ("words count in my story essay" as a topic ask is still
+    # a count of those words; "currency in india essay",
+    # "crore story") fall through.
+    words49 = re.fullmatch(
+        r"(?:words count|count the words(?: in)?|how many words "
+        r"are in)[:\s]+(.{1,500})", raw, flags=re.IGNORECASE)
+    if words49:
+        return {"command": "word_count",
+                "text": words49.group(1).strip()}
+    letters49 = re.fullmatch(
+        r"letters count[:\s]+([A-Za-z][A-Za-z'\-]{0,60})",
+        raw, flags=re.IGNORECASE)
+    if letters49:
+        return {"command": "letter_count",
+                "text": letters49.group(1).strip()}
+    chars49 = re.fullmatch(
+        r"(?:count characters|characters in)[:\s]+(.{1,300})",
+        raw, flags=re.IGNORECASE)
+    if chars49:
+        return {"command": "char_count",
+                "text": chars49.group(1).strip()}
+    scale49 = re.fullmatch(
+        r"([\d,]+(?:\.\d+)?) (thousand|lakh|crore) "
+        r"(?:kitna(?: hota hai| hai| hoga)?|in numbers|"
+        r"means how much)", low)
+    if scale49:
+        value49 = float(scale49.group(1).replace(",", ""))
+        if 0 <= value49 <= 10**6:
+            return {"command": "indian_scale", "value": value49,
+                    "word": scale49.group(2),
+                    "scale": {"thousand": 10**3, "lakh": 10**5,
+                              "crore": 10**7}[scale49.group(2)]}
+        return None
+    currency49 = re.fullmatch(
+        r"([\d,]+(?:\.\d+)?) "
+        r"(usd|dollars?|eur|euros?|gbp|pounds?|inr|rupees?|"
+        r"aed|dirhams?) (?:to|in|into) "
+        r"(usd|dollars?|eur|euros?|gbp|pounds?|inr|rupees?|"
+        r"aed|dirhams?)", low)
+    if currency49:
+        return {"command": "currency_live_rate",
+                "amount": currency49.group(1),
+                "from": currency49.group(2),
+                "to": currency49.group(3)}
+
     # Open surface: reuse the one manifest grammar; pure only —
     # a compound ask belongs to the model path (which opens first).
     from .capability_manifest import parse_open_intent  # noqa: PLC0415 — lazy: keep instant import light
@@ -6573,7 +6641,7 @@ async def run_instant_command(  # noqa: PLR0911, PLR0912, PLR0915 — one branch
                    "attendance_pct", "weekday_relative",
                    "days_left_year", "electricity_calc",
                    "duration_calc", "indian_scale", "char_count",
-                   "cgpa_calc", "gst_reverse", "mileage_calc",
+                   "cgpa_calc", "gst_reverse", "mileage_calc", "currency_live_rate",
                    "fraction_calc", "paise_calc", "words_number"):
         def _money(v):
             return (str(int(v)) if v == int(v)
@@ -6869,6 +6937,15 @@ async def run_instant_command(  # noqa: PLR0911, PLR0912, PLR0915 — one branch
                 f"{_money(plan['value'])} {plan['word']} in "
                 f"numbers is "
                 f"{_money(plan['value'] * plan['scale'])}.")
+        if command == "currency_live_rate":
+            return _result(
+                command,
+                f"{plan['amount']} {plan['from']} to "
+                f"{plan['to']} needs today's live exchange "
+                "rate, which Sangam does not guess. Connect a "
+                "model with web search, or check the rate and "
+                "ask me to calculate with it — for example "
+                f"'{plan['amount']} x 83'.")
         if command == "char_count":
             count_v = len(plan["text"])
             return _result(

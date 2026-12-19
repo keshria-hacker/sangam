@@ -488,7 +488,14 @@ async def validate_upload_file(  # noqa: PLR0912, PLR0913 — one consolidated
     extension = (filename.rsplit(".", 1)[-1] if "." in filename else "").lower()
     if extension not in allowed_extensions:
         accepted = ", ".join(f".{ext}" for ext in sorted(allowed_extensions))
-        detail = f"Unsupported {kind} type: .{extension}. {surface} accepts {accepted}."
+        # FIX49-E: a file with no extension read "type: .." —
+        # name the real problem in plain words.
+        detail = (f"Unsupported {kind} type: .{extension}. "
+                  f"{surface} accepts {accepted}." if extension
+                  else f"This {kind} has no extension, so "
+                  f"Sangam cannot tell its type. {surface} "
+                  f"accepts {accepted}. Rename it with one of "
+                  "those extensions and try again.")
         if hint:
             detail += f" {hint}"
         raise HTTPException(status_code=415, detail=detail)

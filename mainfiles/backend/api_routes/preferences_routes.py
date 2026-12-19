@@ -129,7 +129,18 @@ async def auto_title_tags(chat_id: str, payload: AutoTitleTagsIn,
         chat.key_topics = ",".join(tags)[:500] or None
     else:
         tags = [t for t in (chat.key_topics or "").split(",") if t]
-    await db.commit()
+    try:
+        await db.commit()
+    except Exception as exc:  # noqa: BLE001 — narrowed below
+        # FIX49-E: deleting the chat while the title model was
+        # still answering made this commit raise StaleDataError
+        # (500 + Traceback). The chat is simply gone: plain 404.
+        from sqlalchemy.orm.exc import StaleDataError
+        if not isinstance(exc, StaleDataError):
+            raise
+        await db.rollback()
+        raise HTTPException(status_code=404,
+                            detail="Chat not found") from exc
     return {"title": chat.title, "tags": tags, "source": source,
             "model": model_id or None}
 
