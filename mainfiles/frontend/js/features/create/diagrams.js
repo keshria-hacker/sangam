@@ -216,7 +216,7 @@ export async function renderDiagramsSection(bodyEl) {
               aria-label="Search saved diagrams" maxlength="150">
           </div>
           <div class="diagrams-editor-actions">
-            <select class="provider-key-input" data-diag-saved aria-label="Saved diagrams">
+            <select class="provider-key-input" data-diag-saved aria-label="Open a saved diagram">
               <option value="">Open a saved diagram…</option>
             </select>
             <button class="btn-secondary btn-sm" type="button" data-diag-open aria-label="Open diagram: the saved diagram you picked">Open diagram</button>

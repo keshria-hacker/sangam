@@ -463,7 +463,7 @@ export async function renderPodcastSection(container) {
     <button class="btn-secondary btn-sm" type="button" data-pod-create>Create episode</button>
     <label>Your episodes <select class="provider-key-input" data-pod-list><option value="">Loading your episodes…</option></select></label>
     <label>Script model <input class="provider-key-input" data-pod-model
-      placeholder="model id (blank = extractive fallback, labelled)"></label>
+      placeholder="Model name (blank = Sangam writes a simple script itself)"></label>
     <button class="btn-secondary btn-sm" type="button" data-pod-generate>Generate script</button>
     <label>Script (one line per turn: Name: text — edit freely, then save)
       <textarea class="provider-key-input" rows="10" data-pod-script></textarea></label>
@@ -625,7 +625,7 @@ export async function renderPodcastSection(container) {
         status.textContent += ' That generation already ran, so it was not run again.';
       }
       if (result.model_error) {
-        status.textContent += ` Model failed (${result.model_error}); extractive fallback used and labelled.`;
+        status.textContent += ` The model failed (${result.model_error}); Sangam wrote a simple script from your source words instead.`;
       }
     } catch (error) {
       settleIntent(scope, error);

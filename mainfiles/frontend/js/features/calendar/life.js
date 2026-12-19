@@ -439,8 +439,9 @@ export function renderEverydaySection(container) {
       <label><input type="checkbox" name="symbols" checked> Symbols</label>
       <label><input type="checkbox" name="avoid_ambiguous"> Avoid look-alike letters</label>
       <button type="submit" class="btn-secondary btn-sm">Make a password</button>
-      <input type="text" data-ev-password-out readonly autocomplete="off" spellcheck="false" aria-label="New password"
-        placeholder="New password appears here">
+      <input type="password" data-ev-password-out readonly autocomplete="off" spellcheck="false" aria-label="New password (hidden until you press Show)"
+        placeholder="New password appears here, hidden">
+      <button type="button" class="btn-secondary btn-sm" data-ev-password-show aria-pressed="false">Show</button>
       <button type="button" class="btn-secondary btn-sm" data-ev-password-copy >Copy password</button>
       <span data-ev-password-note role="status"></span>
     </form>
@@ -926,12 +927,26 @@ export function renderEverydaySection(container) {
         symbols: form.get('symbols') === 'on',
         avoid_ambiguous: form.get('avoid_ambiguous') === 'on',
       }).then(jsonOrThrow);
-      $('[data-ev-password-out]').value = data.password;
+      const out = $('[data-ev-password-out]');
+      out.value = data.password;
+      // FIX49-C: a fresh password starts hidden again, even if the
+      // last one was shown — shoulder-surfing is the default risk.
+      out.type = 'password';
+      const showBtn = $('[data-ev-password-show]');
+      showBtn.textContent = 'Show';
+      showBtn.setAttribute('aria-pressed', 'false');
       const bits = Math.round(data.entropy_bits);
       $('[data-ev-password-note]').textContent =
         `${bits >= 80 ? 'Very strong' : bits >= 60 ? 'Strong' : 'Fair'} `
         + `password (about ${bits} bits of strength).`;
     } catch (err) { fail(err); } finally { release(); }
+  });
+  $('[data-ev-password-show]').addEventListener('click', (event) => {
+    const out = $('[data-ev-password-out]');
+    const show = out.type === 'password';
+    out.type = show ? 'text' : 'password';
+    event.currentTarget.textContent = show ? 'Hide' : 'Show';
+    event.currentTarget.setAttribute('aria-pressed', String(show));
   });
   $('[data-ev-password-copy]').addEventListener('click', async (event) => {
     const value = $('[data-ev-password-out]').value;
@@ -941,7 +956,7 @@ export function renderEverydaySection(container) {
     try {
       await navigator.clipboard.writeText(value);
       note.textContent = 'Password copied. Paste it into your password manager.';
-    } catch { note.textContent = 'Copy did not work here — select the password and copy it.'; }
+    } catch { note.textContent = 'Copy did not work here — press Show, select the password and copy it.'; }
     });
   });
 
