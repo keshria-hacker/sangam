@@ -93,7 +93,11 @@ export function initGhostCompletion(textarea, signal, { getModel } = {}) {
       return;
     }
     if (!ghost || e.isComposing || e.keyCode === 229) return;
-    if (e.key === 'Tab') {
+    // FIX40-A: only plain Tab accepts. Shift+Tab is focus-back
+    // (FIX39-A menu rule) — it spliced the ghost into the draft
+    // and kept focus instead of moving to the previous control.
+    if (e.key === 'Tab' && !e.shiftKey && !e.ctrlKey && !e.metaKey
+        && !e.altKey) {
       // FIX2-CHAT: the ghost completes the END of the draft; with
       // the caret elsewhere (or a selection) Tab keeps its normal
       // job instead of splicing the completion mid-text.

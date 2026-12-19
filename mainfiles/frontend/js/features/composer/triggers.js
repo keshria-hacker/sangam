@@ -116,9 +116,21 @@ export function initComposerTriggers(textarea, signal, {
   }
   menu.addEventListener('scroll', syncFade, { passive: true, signal });
 
+  // FIX40-A: a disabled hint row is never the active option
+  // (see slash.js) — "#https://…" rendered highlighted and
+  // aria-activedescendant named it, yet Enter did nothing.
+  const selectable = (item) => !item.disabled;
+  function moveActive(delta) {
+    if (!items.some(selectable)) { active = -1; return; }
+    let next = active;
+    do { next = (next + delta + items.length) % items.length; }
+    while (!selectable(items[next]));
+    active = next;
+  }
   function render() {
     if (!items.length) { close(); return; }
-    active = Math.max(0, Math.min(active, items.length - 1));
+    if (active >= items.length) active = items.length - 1;
+    if (active >= 0 && !selectable(items[active])) moveActive(1);
     menu.innerHTML = items.map((item, i) => `
       <button type="button" class="slash-item${i === active ? ' active' : ''}" role="option" tabindex="-1"
         id="${menu.id}-option-${i}"${item.disabled ? ' aria-disabled="true"' : ''}
@@ -133,8 +145,23 @@ export function initComposerTriggers(textarea, signal, {
     menu.querySelector('.slash-item.active')?.scrollIntoView({ block: 'nearest' });
     syncFade();
     textarea.setAttribute('aria-controls', menu.id);
-    textarea.setAttribute('aria-activedescendant', `${menu.id}-option-${active}`);
-    menu.querySelectorAll('.slash-item').forEach((btn) => {
+    if (active >= 0) {
+      textarea.setAttribute('aria-activedescendant', `${menu.id}-option-${active}`);
+    } else textarea.removeAttribute('aria-activedescendant');
+    menu.querySelectorAll('.slash-item').forEach((btn, i) => {
+      // FIX40-A: hover moves the one highlight (see slash.js —
+      // no hover style existed, Enter ran the lit row instead
+      // of the pointed one). Disabled hints never light up.
+      btn.addEventListener('mouseenter', () => {
+        if (!selectable(items[i]) || active === i) return;
+        active = i;
+        menu.querySelectorAll('.slash-item').forEach((el, j) => {
+          el.classList.toggle('active', j === active);
+          el.setAttribute('aria-selected', String(j === active));
+        });
+        textarea.setAttribute('aria-activedescendant',
+          `${menu.id}-option-${active}`);
+      });
       btn.addEventListener('mousedown', (e) => {
         e.preventDefault(); run(items[Number(btn.dataset.idx)]);
       });
@@ -229,7 +256,8 @@ export function initComposerTriggers(textarea, signal, {
     current = found;
     items = await buildItems(found.trigger, found.query);
     if (current !== found) return; // superseded while loading
-    active = Math.max(0, items.findIndex((item) => !item.disabled));
+    // FIX40-A: -1 when only a disabled hint exists.
+    active = items.findIndex(selectable);
     menu.scrollTop = 0;
     render();
   }, { signal });
@@ -255,18 +283,27 @@ export function initComposerTriggers(textarea, signal, {
     if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
     if (e.key === 'ArrowDown') {
       e.preventDefault(); e.stopImmediatePropagation();
-      active = (active + 1) % items.length; render();
+      moveActive(1); render(); // FIX40-A: skip disabled hints
     } else if (e.key === 'ArrowUp') {
       e.preventDefault(); e.stopImmediatePropagation();
-      active = (active - 1 + items.length) % items.length; render();
+      moveActive(-1); render();
     } else if (['Home', 'End', 'PageDown', 'PageUp'].includes(e.key)) {
       // FIX37-A: parity with the slash/model/More menus — these
       // were no-ops or moved the caret out from under the menu.
       e.preventDefault(); e.stopImmediatePropagation();
       const page = Math.max(1, Math.floor(menu.clientHeight / 48));
-      active = { Home: 0, End: items.length - 1 }[e.key]
-        ?? Math.max(0, Math.min(items.length - 1,
-          active + (e.key === 'PageDown' ? page : -page)));
+      // FIX40-A: Home/End/Page land on selectable rows only.
+      if (e.key === 'Home') active = items.findIndex(selectable);
+      else if (e.key === 'End') {
+        active = items.length - 1
+          - [...items].reverse().findIndex(selectable);
+        if (!items.some(selectable)) active = -1;
+      } else {
+        const dir = e.key === 'PageDown' ? 1 : -1;
+        active = Math.max(0, Math.min(items.length - 1,
+          Math.max(active, 0) + dir * page));
+        if (!selectable(items[active])) moveActive(dir);
+      }
       render();
     } else if (e.key === 'Enter' || e.key === 'Tab') {
       e.preventDefault(); e.stopImmediatePropagation();

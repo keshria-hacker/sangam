@@ -62,7 +62,9 @@ def test_trigger_menu_closes_when_caret_leaves_token():
 def test_trigger_menu_home_end_page_parity_with_slash():
     for src in (SLASH, TRIGGERS):
         assert "['Home', 'End', 'PageDown', 'PageUp'].includes(e.key)" in src
-        assert "active = { Home: 0, End: items.length - 1 }[e.key]" in src
+        # FIX40-A: Home/End land on selectable rows only (a
+        # disabled hint at either end is never active).
+        assert "active = items.findIndex(selectable);" in src
 
 
 def test_sources_picker_lands_focus_on_first_control():

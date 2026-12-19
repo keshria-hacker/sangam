@@ -78,7 +78,7 @@ export function applyFormat(text, start, end, action) {
     return { text: next, start: start + before.length,
              end: start + before.length + body.length };
   };
-  const linePrefix = (prefix, stripRe, keepBlank = false) => {
+  const linePrefix = (prefix, stripRe, keepBlank = false, toggleRe = stripRe) => {
     const lineStart = text.lastIndexOf('\n', start - 1) + 1;
     // FIX39-A: a selection ending exactly at the next line's start
     // does not include that line — it used to get the prefix too
@@ -87,7 +87,7 @@ export function applyFormat(text, start, end, action) {
       ? end - 1 : end;
     const block = text.slice(lineStart, blockEnd) || 'text';
     const lines = block.split('\n');
-    const allPrefixed = lines.every((line) => !line.trim() || stripRe.test(line));
+    const allPrefixed = lines.every((line) => !line.trim() || toggleRe.test(line));
     let numbered = 0;
     const prefixed = lines
       .map((line) => {
@@ -107,12 +107,74 @@ export function applyFormat(text, start, end, action) {
     case 'bold': return wrap('**', '**', 'bold text');
     case 'italic': return wrap('*', '*', 'italic text');
     case 'strike': return wrap('~~', '~~', 'struck text');
-    case 'code': return wrap('`', '`', 'code');
+    case 'code': {
+      // FIX40-A: a selection containing a backtick broke out of
+      // the single-backtick span ("a ` b" -> "`a ` b`", rendered
+      // as code "a " + loose text). Use a fence one longer than
+      // the longest run inside, padded when the body touches a
+      // backtick; toggling recognises any fence length.
+      const whole = selected.match(/^(`+)([\s\S]*?)\1$/);
+      // "`x` and `y`" is two spans, not one — only a padded
+      // body may itself contain the fence run.
+      const padded = whole && whole[2].startsWith(' ')
+        && whole[2].endsWith(' ');
+      if (whole && whole[2] && !whole[2].includes('\n')
+          && (padded || !whole[2].includes(whole[1]))) {
+        let body = whole[2];
+        if (body.length > 1 && body.startsWith(' ') && body.endsWith(' ')
+            && body.trim()) body = body.slice(1, -1);
+        return { text: text.slice(0, start) + body + text.slice(end),
+                 start, end: start + body.length };
+      }
+      const runBefore = text.slice(0, start).match(/`+$/)?.[0] || '';
+      const runAfter = text.slice(end).match(/^`+/)?.[0] || '';
+      if (selected && runBefore && runBefore === runAfter
+          && !selected.includes('\n')) {
+        return { text: text.slice(0, start - runBefore.length) + selected
+                   + text.slice(end + runAfter.length),
+                 start: start - runBefore.length,
+                 end: end - runBefore.length };
+      }
+      const body = selected || 'code';
+      const longest = Math.max(0,
+        ...(body.match(/`+/g) || []).map((r) => r.length));
+      const fence = '`'.repeat(longest + 1);
+      const pad = body.startsWith('`') || body.endsWith('`') ? ' ' : '';
+      const next = text.slice(0, start) + fence + pad + body + pad
+        + fence + text.slice(end);
+      const at = start + fence.length + pad.length;
+      return { text: next, start: at, end: at + body.length };
+    }
     case 'code-block': {
+      // FIX40-A: Code block toggles like Bold/Link — pressing it
+      // on a fenced block nested a second fence around it
+      // ("```\n```\ncode here\n```\n```"). Whole block, its inner
+      // code, or a caret inside unwraps to the plain code.
+      for (const m of text.matchAll(
+          /(^|\n)(`{3,})[^\n]*\n([\s\S]*?)\n\2(?=\n|$)/g)) {
+        const blockStart = m.index + m[1].length;
+        const wholeEnd = blockStart + m[0].length - m[1].length;
+        const innerStart = text.indexOf('\n', blockStart) + 1;
+        const innerEnd = innerStart + m[3].length;
+        const hit = (start >= blockStart
+            && end <= wholeEnd + (text[wholeEnd] === '\n' ? 1 : 0))
+          && (start < innerStart || end > innerEnd
+            || (start === innerStart && end === innerEnd)
+            || start === end);
+        if (hit) {
+          return { text: text.slice(0, blockStart) + m[3]
+                     + text.slice(wholeEnd),
+                   start: blockStart, end: blockStart + m[3].length };
+        }
+      }
       // FIX39-A: no leading blank line in an empty/at-line-start
       // draft ("\n```\ncode…" was the whole message's first line).
+      // FIX40-A: a selection containing a fence gets a longer one.
       const lead = start === 0 || text[start - 1] === '\n' ? '' : '\n';
-      return wrap(`${lead}\`\`\`\n`, '\n```\n', 'code');
+      const longest = Math.max(0,
+        ...(selected.match(/`+/g) || []).map((r) => r.length));
+      const fence = '`'.repeat(Math.max(3, longest + 1));
+      return wrap(`${lead}${fence}\n`, `\n${fence}\n`, 'code');
     }
     case 'link': {
       // FIX38-A: Link toggles like Bold/Italic. Pressing it again
@@ -148,7 +210,10 @@ export function applyFormat(text, start, end, action) {
       const urlStart = start + label.length + 3;
       return { text: next, start: urlStart, end: urlStart + 3 };
     }
-    case 'heading': return linePrefix('## ', /^#{1,6}\s+/);
+    // FIX40-A: "#title" headed to "## #title" — the old hashes
+    // stayed in the heading text. Strip them when applying;
+    // only a real "# Title" toggles off.
+    case 'heading': return linePrefix('## ', /^#{1,6}\s*/, false, /^#{1,6}(\s+|$)/);
     case 'quote': return linePrefix('> ', /^>\s?/, true);
     case 'list': return linePrefix('- ', /^[-*+]\s+/);
     case 'numbered': return linePrefix((i) => `${i + 1}. `, /^\d+[.)]\s+/);
@@ -270,7 +335,11 @@ export function initFormatToolbar(textarea, signal) {
   textarea.addEventListener('keydown', (event) => {
     // FIX6-CHAT: never rewrite the textarea mid-IME-composition.
     if (event.isComposing || event.keyCode === 229) return;
-    if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+    // FIX40-A: Ctrl+Shift+B/I/E are the browser's own keys
+    // (bookmarks bar / devtools) — they bolded/italicised the
+    // draft instead. Only the plain Ctrl/Cmd chord formats.
+    if (!(event.ctrlKey || event.metaKey) || event.altKey
+        || event.shiftKey) return;
     const action = { b: 'bold', i: 'italic', e: 'code' }[event.key.toLowerCase()];
     if (!action) return;
     event.preventDefault();

@@ -127,9 +127,22 @@ export function initSlashMenu(textarea, signal, { workspaceCommands } = {}) {
   }
   menu.addEventListener('scroll', syncFade, { passive: true, signal });
 
+  // FIX40-A: a disabled hint row is never the active option.
+  // It used to render highlighted with aria-activedescendant
+  // pointing at it, so Enter looked ready and did nothing.
+  // active is -1 when only the hint exists; arrows skip it.
+  const selectable = (c) => !c.disabled;
+  function moveActive(delta) {
+    if (!items.some(selectable)) { active = -1; return; }
+    let next = active;
+    do { next = (next + delta + items.length) % items.length; }
+    while (!selectable(items[next]));
+    active = next;
+  }
   function render() {
     if (!items.length) { close(); return; }
-    active = Math.max(0, Math.min(active, items.length - 1));
+    if (active >= items.length) active = items.length - 1;
+    if (active >= 0 && !selectable(items[active])) moveActive(1);
     menu.innerHTML = items.map((c, i) => `
       <button type="button" class="slash-item${i === active ? ' active' : ''}" role="option" tabindex="-1"
         id="${menu.id}-option-${i}"${c.disabled || c.unavailable?.() ? ' aria-disabled="true"' : ''}
@@ -146,8 +159,25 @@ export function initSlashMenu(textarea, signal, { workspaceCommands } = {}) {
     // FIX11-UI: the textarea owns focus; name the highlighted option
     // for screen readers (24 tabbable options, no announcement before).
     textarea.setAttribute('aria-controls', menu.id);
-    textarea.setAttribute('aria-activedescendant', `${menu.id}-option-${active}`);
-    menu.querySelectorAll('.slash-item').forEach((btn) => {
+    if (active >= 0) {
+      textarea.setAttribute('aria-activedescendant', `${menu.id}-option-${active}`);
+    } else textarea.removeAttribute('aria-activedescendant');
+    menu.querySelectorAll('.slash-item').forEach((btn, i) => {
+      // FIX40-A: hover moves the one highlight (this menu had
+      // no hover style at all — the row under the mouse stayed
+      // transparent while /chat stayed lit, and Enter ran the
+      // lit row, not the pointed one). Sync in place, no
+      // re-render under the cursor.
+      btn.addEventListener('mouseenter', () => {
+        if (!selectable(items[i]) || active === i) return;
+        active = i;
+        menu.querySelectorAll('.slash-item').forEach((el, j) => {
+          el.classList.toggle('active', j === active);
+          el.setAttribute('aria-selected', String(j === active));
+        });
+        textarea.setAttribute('aria-activedescendant',
+          `${menu.id}-option-${active}`);
+      });
       btn.addEventListener('mousedown', (e) => {
         // mousedown, not click: the textarea would lose focus (and the
         // menu close) before a click fires.
@@ -223,8 +253,11 @@ export function initSlashMenu(textarea, signal, { workspaceCommands } = {}) {
       items = [{ cmd: query, label: 'No matching command', disabled: true,
         desc: 'Esc closes — Enter then sends your message as written' }];
     }
-    // Land on the first command that can actually run.
-    active = Math.max(0, items.findIndex((c) => !c.unavailable?.()));
+    // Land on the first command that can actually run; if none
+    // can, the first selectable row (Enter explains why), and
+    // -1 when only the disabled hint exists (FIX40-A).
+    active = items.findIndex((c) => selectable(c) && !c.unavailable?.());
+    if (active < 0) active = items.findIndex(selectable);
     menu.scrollTop = 0;
     render();
   }, { signal });
@@ -253,16 +286,25 @@ export function initSlashMenu(textarea, signal, { workspaceCommands } = {}) {
     if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
     if (e.key === 'ArrowDown') {
       e.preventDefault(); e.stopImmediatePropagation();
-      active = (active + 1) % items.length; render();
+      moveActive(1); render(); // FIX40-A: skip disabled hints
     } else if (e.key === 'ArrowUp') {
       e.preventDefault(); e.stopImmediatePropagation();
-      active = (active - 1 + items.length) % items.length; render();
+      moveActive(-1); render();
     } else if (['Home', 'End', 'PageDown', 'PageUp'].includes(e.key)) {
       e.preventDefault(); e.stopImmediatePropagation();
       const page = Math.max(1, Math.floor(menu.clientHeight / 48));
-      active = { Home: 0, End: items.length - 1 }[e.key]
-        ?? Math.max(0, Math.min(items.length - 1,
-          active + (e.key === 'PageDown' ? page : -page)));
+      // FIX40-A: Home/End/Page land on selectable rows only.
+      if (e.key === 'Home') active = items.findIndex(selectable);
+      else if (e.key === 'End') {
+        active = items.length - 1
+          - [...items].reverse().findIndex(selectable);
+        if (!items.some(selectable)) active = -1;
+      } else {
+        const dir = e.key === 'PageDown' ? 1 : -1;
+        active = Math.max(0, Math.min(items.length - 1,
+          Math.max(active, 0) + dir * page));
+        if (!selectable(items[active])) moveActive(dir);
+      }
       render();
     } else if (e.key === 'Enter' || e.key === 'Tab') {
       e.preventDefault(); e.stopImmediatePropagation();
