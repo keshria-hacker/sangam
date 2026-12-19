@@ -162,11 +162,21 @@ export async function renderEmailPage(bodyEl) {
       connectBtn.className = `${hasAccount ? 'btn-secondary' : 'btn-primary'} btn-sm`;
       composeBtn.className = `${hasAccount ? 'btn-primary' : 'btn-secondary'} btn-sm`;
     }
-    $('[data-email-account]').innerHTML = state.accounts.length
+    const accountSel = $('[data-email-account]');
+    accountSel.innerHTML = state.accounts.length
       ? state.accounts.map((a) => `<option value="${a.id}"
           ${a.id === state.accountId ? 'selected' : ''}>${
           escapeHtml(a.label || a.email_address)}</option>`).join('')
       : '<option value="">No account connected</option>';
+    // FIX25: a long address still clips in the select — the full
+    // words ride in its title; with no account the reader must not
+    // say "Select a message" when there is nothing to select.
+    accountSel.title = accountSel.selectedOptions[0]?.textContent || '';
+    if (!hasAccount && !state.selected) {
+      $('[data-email-reader]').innerHTML = '<p class="settings-hint">'
+        + 'Connect an account to read mail here. '
+        + 'Drafts below work without one.</p>';
+    }
   }
 
   async function loadFolders() {
@@ -933,8 +943,11 @@ export async function renderEmailPage(bodyEl) {
   // in the reader, still reply-able as if it belonged here.
   function clearReader() {
     state.selected = null;
-    $('[data-email-reader]').innerHTML =
-      '<p class="settings-hint">Select a message to read it.</p>';
+    $('[data-email-reader]').innerHTML = `<p class="settings-hint">${
+      state.accounts.length
+        ? 'Select a message to read it.'
+        : 'Connect an account to read mail here. Drafts below work without one.'
+    }</p>`;
   }
   $('[data-email-account]').addEventListener('change', async (e) => {
     state.accountId = e.target.value;
