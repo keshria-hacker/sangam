@@ -53,6 +53,7 @@ import json
 import os
 import threading
 import uuid
+import weakref
 from collections import OrderedDict
 from collections.abc import Callable
 from contextlib import suppress
@@ -94,12 +95,24 @@ def _file_unlock(fd: int) -> None:
         msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
 
 # Per-path process-wide locks, keyed by resolved absolute path.
+# FIX24-SPEED: weak values — the registry held one RLock (and its
+# resolved-path string) for every distinct store path ever touched,
+# for the process life (20,000 seeded paths retained 20,000 locks).
+# Callers hold the returned lock for the whole critical section
+# (``with _lock_for(p):`` / a local), so while any writer is inside
+# or waiting on the lock object it stays alive and every concurrent
+# caller for the same path gets that same object; once the last
+# holder drops it, the entry evaporates and the next writer mints a
+# fresh, uncontended lock — identical mutual exclusion, bounded
+# memory. The registry lock still serialises get-or-create, so two
+# racing first writers cannot mint two locks for one path.
 _registry_lock = threading.Lock()
-_path_locks: dict[str, threading.RLock] = {}
+_path_locks: weakref.WeakValueDictionary[str, threading.RLock] = (
+    weakref.WeakValueDictionary())
 
 
 def _lock_for(path: Path) -> threading.RLock:
-    """The process-wide lock for one store path (created once)."""
+    """The process-wide lock for one store path (shared while held)."""
     # resolve() is non-strict: the same key before and after the file
     # is created, so two lock objects can never guard one store.
     key = str(Path(path).resolve())
