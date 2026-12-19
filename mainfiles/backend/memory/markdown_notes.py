@@ -73,9 +73,25 @@ def _frontmatter(body: str) -> tuple[dict, str]:
     return fields, body[end + 4:].lstrip("\n")
 
 
+def _visible(fields: dict, owner_id: str | None) -> bool:
+    """FIX19-BACKEND: a note stamped with an owner is that account's
+    memory — other accounts neither list, read nor search it.
+    Unstamped notes are legacy (pre-owner files in the shared
+    directory) and stay readable, the single-owner-legacy rule;
+    reads never claim them."""
+    owner = (fields.get("owner") or "").strip()
+    return not owner or owner_id is None or owner == owner_id
+
+
+def _one_line(value: str) -> str:
+    # Frontmatter is line-based: a newline in title/source could
+    # inject fields (including a forged owner) into the header.
+    return " ".join(str(value or "").split())
+
+
 def write_memory_note(
     kind: str, title: str, body: str, source: str = "",
-    created: datetime | None = None,
+    created: datetime | None = None, owner_id: str | None = None,
 ) -> dict:
     """Write one dated, typed note. Returns {path, title, type,
     redacted, findings}. Blocked (secret-bearing) writes raise
@@ -96,18 +112,21 @@ def write_memory_note(
     while path.exists():
         path = directory / f"{day}-{slug}-{n}.md"
         n += 1
+    clean_title = _one_line(title) or "Untitled"
+    owner_line = f"owner: {_one_line(owner_id)}\n" if owner_id else ""
     content = (
-        f"---\ntype: {kind}\ntitle: {title.strip() or 'Untitled'}\n"
-        f"created: {day}\nsource: {source}\n---\n\n{text.strip()}\n"
+        f"---\ntype: {kind}\ntitle: {clean_title}\n"
+        f"created: {day}\nsource: {_one_line(source)}\n"
+        f"{owner_line}---\n\n{text.strip()}\n"
     )
     atomic_write_text(path, content)
     return {"path": str(path), "filename": path.name, "type": kind,
-            "title": title.strip() or "Untitled",
+            "title": clean_title,
             "redacted": scan["action"] == "redact",
             "findings": scan["findings"]}
 
 
-def list_memory_notes() -> list[dict]:
+def list_memory_notes(owner_id: str | None = None) -> list[dict]:
     """All notes in the directory, newest first, with frontmatter.
 
     Only a bounded head of each note is read (P18-PERF/STRESS):
@@ -126,6 +145,8 @@ def list_memory_notes() -> list[dict]:
         except OSError:
             continue
         fields, body = _frontmatter(text)
+        if not _visible(fields, owner_id):
+            continue
         notes.append({
             "filename": path.name, "path": str(path),
             "type": fields.get("type", "note"),
@@ -137,7 +158,8 @@ def list_memory_notes() -> list[dict]:
     return notes
 
 
-def read_memory_note(filename: str) -> dict | None:
+def read_memory_note(filename: str,
+                     owner_id: str | None = None) -> dict | None:
     """Read one note by filename. Refuses path traversal."""
     if "/" in filename or "\\" in filename or filename.startswith("."):
         return None
@@ -146,6 +168,8 @@ def read_memory_note(filename: str) -> dict | None:
         return None
     text = path.read_text(encoding="utf-8")
     fields, body = _frontmatter(text)
+    if not _visible(fields, owner_id):
+        return None  # another account's note: same 404 as missing
     return {"filename": path.name, "type": fields.get("type", "note"),
             "title": fields.get("title", path.stem),
             "created": fields.get("created", ""),
@@ -155,7 +179,7 @@ def read_memory_note(filename: str) -> dict | None:
 
 def search_memory_notes(query: str, limit: int, *, fuzzy: bool = False,
                         note_type: str = "", tag: str = "",
-                        score=None) -> list[dict]:
+                        score=None, owner_id: str | None = None) -> list[dict]:
     """Knowledge-search note lane: one read per note (FIX7-SPEED).
 
     The route used to read every note three times per search
@@ -187,6 +211,8 @@ def search_memory_notes(query: str, limit: int, *, fuzzy: bool = False,
         # Title/type/created/source come from the bounded head, as
         # list_memory_notes read them; content is the full body.
         head_fields, _ = _frontmatter(raw[:262_144])
+        if not _visible(head_fields, owner_id):
+            continue
         title = head_fields.get("title", path.stem)
         _fields, body = _frontmatter(raw)
         haystack = f"{title} {body.strip()}"
@@ -204,6 +230,7 @@ def search_memory_notes(query: str, limit: int, *, fuzzy: bool = False,
         # Tags live only in the file frontmatter.
         raw_fields, _rb = parse_frontmatter(raw)
         fields.update(raw_fields)
+        fields.pop("owner", None)
         if not frontmatter_matches(fields, note_type=note_type, tag=tag):
             continue
         notes.append({
@@ -216,7 +243,7 @@ def search_memory_notes(query: str, limit: int, *, fuzzy: bool = False,
     return notes
 
 
-def normalize_memory_notes() -> dict:
+def normalize_memory_notes(owner_id: str | None = None) -> dict:
     """Merge duplicates (same type + normalized title). The earliest
     file keeps the merged body; later duplicates are deleted. Returns
     {merged_groups, removed_files, kept_files} — never silent."""
@@ -229,6 +256,13 @@ def normalize_memory_notes() -> dict:
             fields, _ = _frontmatter(path.read_text(encoding="utf-8"))
         except (OSError, UnicodeDecodeError):
             continue  # unreadable/corrupt: left alone, never merged away
+        # FIX19-BACKEND: normalize deletes duplicates, so with a
+        # caller it merges only that account's own stamped notes —
+        # never another account's, and never legacy files (merging
+        # a legacy note into an owned keeper would claim it).
+        if owner_id is not None and \
+                (fields.get("owner") or "").strip() != owner_id:
+            continue
         key = (fields.get("type", "note"),
                re.sub(r"\s+", " ", fields.get("title", path.stem)).strip().lower())
         groups.setdefault(key, []).append(path)
@@ -246,11 +280,14 @@ def normalize_memory_notes() -> dict:
             bodies.append(f"### From {path.name}\n\n{body.strip()}")
         keeper_text = keeper.read_text(encoding="utf-8")
         fields, _ = _frontmatter(keeper_text)
+        owner_line = (f"owner: {fields['owner']}\n"
+                      if fields.get("owner") else "")
         header = (
             f"---\ntype: {fields.get('type', 'note')}\n"
             f"title: {fields.get('title', keeper.stem)}\n"
             f"created: {fields.get('created', '')}\n"
-            f"source: {fields.get('source', '')}\n---\n\n"
+            f"source: {fields.get('source', '')}\n"
+            f"{owner_line}---\n\n"
         )
         # Atomic (P18-STRESS): duplicates are deleted right after this
         # write, so a torn keeper write would lose every copy.
