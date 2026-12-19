@@ -161,7 +161,7 @@ export async function loadProvidersAndModels(force = false) {
     if (!models.length) {
       if (partial) {
         if (getSelectedModel()) selectionRequired = true;
-        clearSelectedModel('Choose a model', 'Some provider catalogs are unavailable');
+        clearSelectedModel('Choose a model', 'Some providers could not load their models');
         renderProviderFilters();
         renderModelList(elements.modelSearch?.value);
       } else {
@@ -271,6 +271,9 @@ function setModelButtonName(name) {
   if (!button) return;
   button.querySelector('.model-name').textContent = name;
   button.setAttribute('aria-label', `Model: ${name}. Click to switch models or providers.`);
+  // FIX35-C: at 320px the name ellipsises (107px in a 48px slot);
+  // the tooltip must carry the full name, not only generic words.
+  button.title = `Model: ${name} — click to switch models or providers.`;
 }
 
 function clearSelectedModel(name, description) {
@@ -423,9 +426,9 @@ export function renderModelList(filter = '') {
   list.innerHTML = '';
   if (catalogState === 'stale' || catalogState === 'error' || catalogState === 'partial') {
     const notice = catalogState === 'partial' ? PARTIAL_CATALOG_NOTICE
-      : catalogState === 'stale' ? catalogRefreshFailed ? 'Refresh failed. Showing the last loaded catalog.' : 'Showing the last loaded catalog while it refreshes.' : 'The model catalog could not load.';
+      : catalogState === 'stale' ? catalogRefreshFailed ? 'Refresh failed. Showing the last loaded models.' : 'Showing the last loaded models while they refresh.' : 'Models could not load.';
     list.innerHTML = `<p role="status" class="no-results">${notice}</p>
-      <button type="button" class="btn-secondary" data-retry-models>Retry model catalog</button>`;
+      <button type="button" class="btn-secondary" data-retry-models>Try loading models again</button>`;
     list.querySelector('[data-retry-models]').addEventListener('click', () => {
       elements.modelSearch.focus();
       void loadProvidersAndModels(true);
@@ -434,7 +437,7 @@ export function renderModelList(filter = '') {
 
   const models = getModels();
   if (models.length && catalogState === 'loading') {
-    list.insertAdjacentHTML('afterbegin', '<p role="status" class="no-results">Refreshing model catalog…</p>');
+    list.insertAdjacentHTML('afterbegin', '<p role="status" class="no-results">Refreshing models…</p>');
   }
   if (!models.length) {
     restoreFocus();
@@ -519,7 +522,9 @@ function appendModelChoices(list, filter, { selectedId, providerFilter = 'all', 
       const deeper = [m.description, capabilities.length
         ? `Can: ${capabilities.map((c) => c.toLowerCase()).join(', ')}` : '',
         ctxStr ? `${ctxStr} context` : ''].filter(Boolean).join(' · ');
-      if (deeper) opt.title = deeper;
+      // FIX35-C: a long model name ellipsises in its row; the tooltip
+      // starts with the full name, then the deeper detail.
+      opt.title = deeper ? `${m.name || m.id} — ${deeper}` : (m.name || m.id);
       opt.setAttribute('aria-label',
         `${m.name || m.id}. ${plain}.${m.id === selectedId ? ' Selected.' : ''}${deeper ? ` ${deeper}` : ''}`);
       opt.innerHTML = `
@@ -573,6 +578,7 @@ export function wireWorkspaceModelPicker(trigger, { selectedId, choose, signal }
     trigger.dataset.modelId = id || '';
     trigger.textContent = label;
     trigger.setAttribute('aria-label', `Model: ${label}`);
+    trigger.title = `Model: ${label} — click to switch models.`;
     if (dialog?.open) render();
   }
 
@@ -585,11 +591,11 @@ export function wireWorkspaceModelPicker(trigger, { selectedId, choose, signal }
     const choices = [...getModels()].sort((a, b) =>
       (_pinned.includes(b.id) ? 1 : 0) - (_pinned.includes(a.id) ? 1 : 0));
     list.replaceChildren();
-    const status = catalogState === 'loading' ? (choices.length ? 'Refreshing model catalog…' : 'Loading models…')
-      : catalogState === 'stale' ? catalogRefreshFailed ? 'Refresh failed. Showing the last loaded catalog.' : 'Showing the last loaded catalog while it refreshes.'
+    const status = catalogState === 'loading' ? (choices.length ? 'Refreshing models…' : 'Loading models…')
+      : catalogState === 'stale' ? catalogRefreshFailed ? 'Refresh failed. Showing the last loaded models.' : 'Showing the last loaded models while they refresh.'
         : catalogState === 'partial' ? PARTIAL_CATALOG_NOTICE
-          : catalogState === 'error' ? 'The model catalog could not load.'
-          : choices.length ? '' : 'No selectable models. Link a provider in Settings or start Ollama.';
+          : catalogState === 'error' ? 'Models could not load.'
+          : choices.length ? '' : 'No models to choose yet. Link a provider in Settings or start Ollama.';
     if (status) {
       const note = document.createElement('p');
       note.className = 'settings-hint';
@@ -601,7 +607,7 @@ export function wireWorkspaceModelPicker(trigger, { selectedId, choose, signal }
       const retry = document.createElement('button');
       retry.type = 'button';
       retry.className = 'btn-secondary';
-      retry.textContent = 'Retry model catalog';
+      retry.textContent = 'Try loading models again';
       retry.addEventListener('click', () => {
         search.focus();
         void loadProvidersAndModels(true);

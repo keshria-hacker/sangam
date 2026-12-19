@@ -128,7 +128,7 @@ def test_models_stale_header_and_frontend_wording():
     assert response.headers["X-Sangam-Incomplete-Providers"] == "ollama"
     js = (_FRONTEND / "js/features/models/models.js").read_text(encoding="utf-8")
     assert "X-Sangam-Models-Stale" in js
-    assert "Showing the last loaded catalog while it refreshes." in js
+    assert "Showing the last loaded models while they refresh." in js
     main_py = (_ROOT / "mainfiles/backend/main.py").read_text(encoding="utf-8")
     assert '"X-Sangam-Models-Stale"' in main_py  # CORS-exposed
 

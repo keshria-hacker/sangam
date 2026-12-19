@@ -704,7 +704,7 @@ export async function renderEmailPage(bodyEl) {
           <select name="account_id">
             ${state.accounts.map((a) => `<option value="${a.id}"
               ${(draft?.account_id || state.accountId) === a.id ? 'selected' : ''}>${
-              escapeHtml(a.email_address)}${a.smtp_configured ? '' : ' (no SMTP)'}</option>`).join('')}
+              escapeHtml(a.email_address)}${a.smtp_configured ? '' : ' (sending not set up)'}</option>`).join('')}
           </select></label>
         <label>To <input name="to" required
           value="${escapeHtml((draft?.to || []).join(', '))}"
