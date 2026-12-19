@@ -2120,6 +2120,122 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     if low in ("yesterday date", "date yesterday",
                "what was yesterday's date"):
         return {"command": "relative_date", "days": -1}
+
+    # FIX39-E2E: next demo-day spoken asks fell through to the
+    # model — marks percentage, date offset from today, ratio,
+    # annual/monthly salary, fuel cost, time difference,
+    # divided-among, unit-less BMI (metres), fibonacci terms.
+    # Strict whole-message grammar; look-alikes ("marks in my
+    # life essay", "salary of my dreams essay", "date after my
+    # exam plan") still fall through.
+    marks_pct = re.fullmatch(
+        r"(?:(?:percentage|percent) of marks " + _amt
+        + r" out of " + _amt
+        + r"|" + _amt + r" out of " + _amt
+        + r" is what (?:percent|percentage)"
+        + r"|what (?:percentage|percent) is " + _amt
+        + r" out of " + _amt + r")", low)
+    if marks_pct:
+        vals = [float(x.replace(",", ""))
+                for x in marks_pct.groups() if x is not None]
+        if 0 <= vals[0] <= 10**6 and 0 < vals[1] <= 10**6:
+            return {"command": "marks_percent",
+                    "got": vals[0], "total": vals[1]}
+        return None
+    date_offset = re.fullmatch(
+        r"(?:date after (\d{1,4}) (days?|weeks?)"
+        r"|(\d{1,4}) (days?|weeks?) from (?:today|now)"
+        r"|what date is (\d{1,4}) (days?|weeks?) from "
+        r"(?:today|now)"
+        r"|date (\d{1,4}) (days?|weeks?) ago"
+        r"|(\d{1,4}) (days?|weeks?) ago date"
+        r"|date (\d{1,4}) (days?|weeks?) before today)", low)
+    if date_offset:
+        groups = date_offset.groups()
+        pairs = [(groups[i], groups[i + 1])
+                 for i in range(0, 12, 2) if groups[i] is not None]
+        count, unit = int(pairs[0][0]), pairs[0][1]
+        days = count * (7 if unit.startswith("week") else 1)
+        if groups[6] is not None or groups[8] is not None \
+                or groups[10] is not None:
+            days = -days
+        if 1 <= abs(days) <= 3660:
+            return {"command": "relative_date", "days": days}
+        return None
+    ratio = re.fullmatch(
+        r"(?:ratio of (\d{1,9}) and (\d{1,9})"
+        r"|(?:simplify )?ratio (\d{1,9}) to (\d{1,9}))", low)
+    if ratio:
+        vals = [int(x) for x in ratio.groups() if x is not None]
+        if vals[0] > 0 and vals[1] > 0:
+            return {"command": "ratio_calc",
+                    "a": vals[0], "b": vals[1]}
+        return None
+    salary = re.fullmatch(
+        r"(?:monthly salary from annual " + _amt
+        + r"|annual salary from monthly " + _amt
+        + r"|salary " + _amt + r" per year monthly"
+        + r"|salary " + _amt + r" per month (?:yearly|annual))",
+        low)
+    if salary:
+        vals = [float(x.replace(",", ""))
+                for x in salary.groups() if x is not None]
+        monthly = salary.group(1) is not None \
+            or salary.group(3) is not None
+        if 0 < vals[0] <= 10**9:
+            return {"command": "salary_calc",
+                    "amount": vals[0], "to_monthly": monthly}
+        return None
+    fuel = re.fullmatch(
+        r"(?:fuel|petrol|diesel) cost (?:for )?"
+        r"(?:distance )?" + _amt + r"\s*km mileage " + _amt
+        + r"(?:\s*kmpl)? price " + _amt, low)
+    if fuel:
+        dist, mileage, price = (
+            float(x.replace(",", "")) for x in fuel.groups())
+        if 0 < dist <= 10**6 and 0 < mileage <= 200 \
+                and 0 < price <= 10**5:
+            return {"command": "fuel_calc", "distance": dist,
+                    "mileage": mileage, "price": price}
+        return None
+    time_diff = re.fullmatch(
+        r"time difference between (\d{1,2}):(\d{2}) and "
+        r"(\d{1,2}):(\d{2})", low)
+    if time_diff:
+        h1, m1, h2, m2 = (int(x) for x in time_diff.groups())
+        if h1 < 24 and h2 < 24 and m1 < 60 and m2 < 60:
+            return {"command": "time_diff",
+                    "start": h1 * 60 + m1, "end": h2 * 60 + m2}
+        return None
+    divided = re.fullmatch(
+        _amt + r" divided among (\d{1,6})(?: people)?", low)
+    if divided:
+        amount = float(divided.group(1).replace(",", ""))
+        people = int(divided.group(2))
+        if 0 <= amount <= 10**9 and people > 0:
+            return {"command": "divided_among",
+                    "amount": amount, "people": people}
+        return None
+    bmi_plain = re.fullmatch(
+        r"bmi weight " + _num + r"(?:\s*kg)?(?: and)? height "
+        + _num + r"(?:\s*(cm|m|metres?|meters?))?", low)
+    if bmi_plain:
+        weight = float(bmi_plain.group(1))
+        height = float(bmi_plain.group(2))
+        unit = bmi_plain.group(3)
+        height_m = height / 100 if unit == "cm" or (
+            unit is None and height > 3) else height
+        if 10 <= weight <= 500 and 0.5 <= height_m <= 2.5:
+            return {"command": "bmi", "weight_kg": weight,
+                    "height_m": height_m}
+        return None
+    fib_terms = re.fullmatch(
+        r"fibonacci (\d{1,2}) (?:terms|numbers)", low)
+    if fib_terms:
+        count = int(fib_terms.group(1))
+        if 1 <= count <= 50:
+            return {"command": "fibonacci", "count": count}
+        return None
     if low in ("what needs me", "what needs my attention",
                "anything need me", "does anything need me",
                "what happened", "status digest",
@@ -4223,7 +4339,10 @@ async def run_instant_command(  # noqa: PLR0911, PLR0912, PLR0915 — one branch
     if command in ("gst_calc", "emi_calc", "profit_calc",
                    "pct_change", "what_percent", "parity_between",
                    "sdt_calc", "spread_list", "choose_calc",
-                   "age_born", "relative_date"):
+                   "age_born", "relative_date",
+                   # FIX39-E2E execution for the tools above.
+                   "marks_percent", "ratio_calc", "salary_calc",
+                   "fuel_calc", "time_diff", "divided_among"):
         def _money(v):
             return (str(int(v)) if v == int(v)
                     else f"{v:.2f}".rstrip("0").rstrip("."))
@@ -4348,8 +4467,73 @@ async def run_instant_command(  # noqa: PLR0911, PLR0912, PLR0915 — one branch
                 command,
                 f"Born on {born.strftime('%d %B %Y')}, the age "
                 f"today is {years} years.")
+        if command == "marks_percent":
+            pct = plan["got"] / plan["total"] * 100
+            return _result(
+                command,
+                f"{_money(plan['got'])} out of "
+                f"{_money(plan['total'])} is {_money(pct)} "
+                "percent.")
+        if command == "ratio_calc":
+            import math  # noqa: PLC0415 — lazy: rare path
+
+            divisor = math.gcd(plan["a"], plan["b"]) or 1
+            return _result(
+                command,
+                f"The ratio of {plan['a']} and {plan['b']} "
+                f"simplified is {plan['a'] // divisor}:"
+                f"{plan['b'] // divisor}.")
+        if command == "salary_calc":
+            if plan["to_monthly"]:
+                return _result(
+                    command,
+                    f"Annual salary {_money(plan['amount'])} is "
+                    f"{_money(plan['amount'] / 12)} per month.")
+            return _result(
+                command,
+                f"Monthly salary {_money(plan['amount'])} is "
+                f"{_money(plan['amount'] * 12)} per year.")
+        if command == "fuel_calc":
+            litres = plan["distance"] / plan["mileage"]
+            return _result(
+                command,
+                f"For {_money(plan['distance'])} km at mileage "
+                f"{_money(plan['mileage'])} km per litre, fuel "
+                f"needed is {_money(litres)} litres. Fuel cost "
+                f"at {_money(plan['price'])} per litre is "
+                f"{_money(litres * plan['price'])}.")
+        if command == "time_diff":
+            diff = plan["end"] - plan["start"]
+            overnight = diff < 0
+            if overnight:
+                diff += 24 * 60
+            hours, minutes = divmod(diff, 60)
+            parts = []
+            if hours:
+                parts.append(f"{hours} hour"
+                             f"{'s' if hours != 1 else ''}")
+            if minutes or not parts:
+                parts.append(f"{minutes} minute"
+                             f"{'s' if minutes != 1 else ''}")
+            return _result(
+                command,
+                f"The time difference is {' '.join(parts)}"
+                f"{' (next day)' if overnight else ''}.")
+        if command == "divided_among":
+            share = plan["amount"] / plan["people"]
+            return _result(
+                command,
+                f"{_money(plan['amount'])} divided among "
+                f"{plan['people']} is {_money(share)} each.")
         shifted = moment.date() + timedelta(days=plan["days"])
-        word = "Tomorrow" if plan["days"] > 0 else "Yesterday"
+        if plan["days"] == 1:
+            word = "Tomorrow"
+        elif plan["days"] == -1:
+            word = "Yesterday"
+        elif plan["days"] > 0:
+            word = f"{plan['days']} days from today"
+        else:
+            word = f"{abs(plan['days'])} days ago"
         return _result(
             command,
             f"{word} is {shifted.strftime('%A, %d %B %Y')}.")
