@@ -10,7 +10,7 @@ import { escapeHtml, bucketFor } from '../../shared/utils.js';
 import { CHAT_BUCKETS } from '../../shared/constants.js';
 import { SEARCH_MIN_LENGTH, SEARCH_MIN_LENGTH_PROMPT, searchNoResults } from '../../shared/search.js';
 import {
-  getChats, setChats, getActiveChatId, beginChatHistoryLoad,
+  getChats, setChats, getActiveChatId, beginChatHistoryLoad, getIsGenerating,
 } from '../../core/state.js';
 import { closeProfilePopup } from '../auth/auth.js';
 import { focusChatWorkspace, getActiveTabId, openChatWorkspace, switchTab } from '../tabs/tabs.js';
@@ -1031,7 +1031,10 @@ function buildChatItem(chat, isPinned) {
     // composer — desktop only, so phones get no keyboard summon,
     // and only if focus has not moved on during the load.
     var wasSearching = Boolean(elements.searchChats?.value.trim());
-    void Promise.resolve(openChat(chat.id)).then(() => {
+    void Promise.resolve(openChat(chat.id)).then((opened) => {
+      // FIX34-A: refused while a reply streams — keep the search
+      // filter and focus exactly where they were.
+      if (opened === false) return;
       if (wasSearching && elements.searchChats?.value.trim()) {
         elements.searchChats.value = '';
         clearTimeout(historySearchTimer);
@@ -1066,6 +1069,16 @@ function buildChatItem(chat, isPinned) {
 export async function openChat(chatId) {
   closeProfilePopup();
   if ((getActiveTabId() !== 'main' || getActiveChatId() !== chatId) && focusChatWorkspace(chatId)) return;
+  // FIX34-A: beginChatHistoryLoad aborts a streaming reply, and
+  // the turn is only saved when the reply lands — opening another
+  // chat mid-reply silently lost the conversation. Refuse before
+  // anything aborts; Stop first to leave. (A workspace tab for
+  // the target returns above: switching view loses nothing.)
+  if (getIsGenerating() && chatId !== getActiveChatId()) {
+    showToast({ type: 'info', title: 'Wait for this reply to finish',
+      message: 'Opening another chat now would lose this reply. Press Stop first if you want to leave.' });
+    return false;
+  }
   const load = beginChatHistoryLoad();
   switchTab('main');
   document.dispatchEvent(new CustomEvent('sangam:chat-switched'));
@@ -1083,6 +1096,13 @@ async function callChatModule(fnName, ...args) {
 // confirmation overlay (shared/confirm.js) — the old #confirmOverlay
 // singleton is gone, so there is no second implementation to drift.
 export async function deleteChat(chatId) {
+  // FIX34-A: deleting the chat whose reply is streaming aborted
+  // it into a deleted row; refuse until it finishes or is stopped.
+  if (getIsGenerating() && chatId === getActiveChatId()) {
+    showToast({ type: 'info', title: 'Wait for this reply to finish',
+      message: 'Press Stop first, then delete this chat.' });
+    return;
+  }
   const approved = await showConfirmDialog({
     title: 'Delete chat?',
     // FIX23-E2E: delete is journaled now — say so plainly.
@@ -1112,8 +1132,21 @@ export async function deleteChat(chatId) {
 export function initSidebar() {
   initElements();
 
-  elements.newChatBtn?.addEventListener('click', function() { closeProfilePopup(); callChatModule('startNewChat'); });
-  elements.mobileNewChat?.addEventListener('click', function() { closeProfilePopup(); callChatModule('startNewChat'); closeMobileSidebar(); });
+  // FIX34-A: New chat mid-reply would lose the unsaved turn
+  // (startNewChat refuses too, as the backstop for shortcuts);
+  // saying so here keeps the phone drawer open on the reply.
+  var newChatGuarded = function() {
+    closeProfilePopup();
+    if (getIsGenerating()) {
+      showToast({ type: 'info', title: 'Wait for this reply to finish',
+        message: 'Starting a new chat now would lose this reply. Press Stop first if you want to leave.' });
+      return false;
+    }
+    callChatModule('startNewChat');
+    return true;
+  };
+  elements.newChatBtn?.addEventListener('click', function() { newChatGuarded(); });
+  elements.mobileNewChat?.addEventListener('click', function() { if (newChatGuarded()) closeMobileSidebar(); });
   initSidebarLayout();
   elements.sidebarToggle?.addEventListener('click', () => setSidebarOpen(!sidebarOpen));
   elements.mobileSidebarToggle?.addEventListener('click', () => {
