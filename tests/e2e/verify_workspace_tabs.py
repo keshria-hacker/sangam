@@ -16044,8 +16044,10 @@ def verify_accessibility_audit(page, url):
     assert len(audit['dialogs']) >= 2, audit['dialogs']
     assert audit['searchH'] >= 24, audit['searchH']
     assert audit['tokenH'] >= 24, audit['tokenH']
-    assert audit['toastAtomic'] == 'false', audit['toastAtomic']
-    assert 'toastContainer' in audit['liveRegions'], audit['liveRegions']
+    # FIX37-C: container carries no live role (double announce);
+    # each toast carries its own status/alert role.
+    assert audit['toastAtomic'] is None, audit['toastAtomic']
+    assert 'toastContainer' not in audit['liveRegions'], audit['liveRegions']
     # The 10px resize separator is the documented D-A11Y-7 exception:
     # thin by design, but keyboard-operable with a value and visible focus.
     resize = page.locator('#sidebarResize')
@@ -16252,7 +16254,7 @@ def verify_accessibility_tree_main_flows(page, url):
     toasts = page.locator('#toastContainer [data-test-id="toast"]')
     expect(toasts).to_have_count(2)
     expect(toasts.nth(0)).to_have_attribute('role', 'alert')
-    assert toasts.nth(1).get_attribute('role') is None, 'info toasts stay polite via the container'
+    assert toasts.nth(1).get_attribute('role') == 'status', 'info toasts stay polite via own status role (FIX37-C)'
     expect(page.locator('#toastContainer')).to_have_attribute('role', 'status')
     print('PASS: error toasts are assertive alerts; info toasts stay polite')
     # --- Agents hub delete button (real render, mocked API).
