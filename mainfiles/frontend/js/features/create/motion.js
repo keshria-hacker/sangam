@@ -75,8 +75,8 @@ function renderStepsEditor(container, steps, onSteps) {
       <input type="text" class="provider-key-input" data-motion-step-title
         placeholder="Step title" aria-label="Step ${i + 1} title">
       <input type="number" class="provider-key-input" data-motion-step-t
-        min="0" step="0.5" placeholder="t (s)" aria-label="Step ${i + 1} time in seconds">
-      <button class="btn-secondary btn-sm" type="button" data-motion-step-remove>Remove</button>
+        min="0" step="0.5" placeholder="Seconds" aria-label="Step ${i + 1} time in seconds">
+      <button class="btn-secondary btn-sm" type="button" data-motion-step-remove aria-label="Remove step ${i + 1}">Remove</button>
     </div>`);
     row.querySelector('[data-motion-step-title]').value = step.title || '';
     row.querySelector('[data-motion-step-t]').value = step.t ?? 0;

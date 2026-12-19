@@ -20,7 +20,7 @@
  */
 import { apiDelete, apiFetch, apiGet, apiPost, getApiBaseUrl, parseSSE, plainApiMessage } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
-import { escapeHtml, formatBytes } from '../../shared/utils.js';
+import { escapeHtml, formatBytes, plural } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { finalizeMarkdownRender, renderMarkdown } from '../../shared/markdown.js';
 import { renderCodePreview, renderDiagram, saveRenderedDiagram } from '../../shared/artifact_preview.js';
@@ -151,7 +151,7 @@ export async function renderArtifactsTab(bodyEl) {
       try {
         const data = await (await apiPost('/artifacts/retention/prune', { days })).json();
         if (!artifactPanel.isConnected) return;
-        showToast({ type: 'info', title: `Deleted ${data.deleted} saved output(s) older than ${days} days` });
+        showToast({ type: 'info', title: `Deleted ${plural(data.deleted, 'saved output')} older than ${days} days` });
         await load();
       } catch (err) {
         if (artifactPanel.isConnected) showToast({ type: 'error', title: 'Could not delete old saved outputs', message: err?.message || String(err) });
@@ -394,7 +394,7 @@ export function renderRunsTab(bodyEl) {
       const note = list.length > 20
         ? `<p class="settings-hint">Showing the first 20 of ${list.length} approaches.</p>` : '';
       approachesResults.innerHTML = warning + note + (list.length
-        ? `<ol>${list.slice(0, 20).map((a) => `<li><strong>${cut(a.goal, 200)}</strong> — ${cut(a.what_worked, 300)}<br><span class="settings-hint">From run ${escapeHtml(String(a.source_run_id || ''))} · reused ${Number(a.reuse_count) || 0} time(s)${a.last_outcome ? ` · last outcome: ${escapeHtml(String(a.last_outcome))}` : ''}${a.needs_review ? ' · flagged for review' : ''}${a.reflector_note ? `<br>${cut(a.reflector_note, 300)}` : ''}</span><br><label class="settings-hint">Reuse on run <input type="text" class="provider-key-input" data-reuse-run="${escapeHtml(String(a.id || ''))}" placeholder="run id" maxlength="64"></label> <button type="button" class="btn-secondary btn-sm" data-reuse-approach="${escapeHtml(String(a.id || ''))}">Mark reused</button> <span role="status" data-reuse-status="${escapeHtml(String(a.id || ''))}"></span></li>`).join('')}</ol>`
+        ? `<ol>${list.slice(0, 20).map((a) => `<li><strong>${cut(a.goal, 200)}</strong> — ${cut(a.what_worked, 300)}<br><span class="settings-hint">From run ${escapeHtml(String(a.source_run_id || ''))} · reused ${plural(Number(a.reuse_count) || 0, 'time')}${a.last_outcome ? ` · last outcome: ${escapeHtml(String(a.last_outcome))}` : ''}${a.needs_review ? ' · flagged for review' : ''}${a.reflector_note ? `<br>${cut(a.reflector_note, 300)}` : ''}</span><br><label class="settings-hint">Reuse on run <input type="text" class="provider-key-input" data-reuse-run="${escapeHtml(String(a.id || ''))}" placeholder="run id" maxlength="64"></label> <button type="button" class="btn-secondary btn-sm" data-reuse-approach="${escapeHtml(String(a.id || ''))}">Mark reused</button> <span role="status" data-reuse-status="${escapeHtml(String(a.id || ''))}"></span></li>`).join('')}</ol>`
         : '<p class="settings-hint">No similar approach found.</p>');
     } catch (err) {
       if (seq !== approachesSeq) return;
@@ -616,11 +616,11 @@ async function splitCrewTask(bodyEl, form) {
       return;
     }
     if (form.elements.subtasks.value !== subtasksAtStart) {
-      crewStatusText(bodyEl, `Split into ${subtasks.length} sub-task(s), but kept your typed sub-tasks — clear them and split again to use the model's list.`);
+      crewStatusText(bodyEl, `Split into ${plural(subtasks.length, 'sub-task')}, but kept your typed sub-tasks — clear them and split again to use the model's list.`);
       return;
     }
     form.elements.subtasks.value = subtasks.join('\n');
-    crewStatusText(bodyEl, `Split into ${subtasks.length} sub-task(s) — edit them, then start the crew run.`);
+    crewStatusText(bodyEl, `Split into ${plural(subtasks.length, 'sub-task')} — edit them, then start the crew run.`);
   } catch (err) {
     crewStatusText(bodyEl, `Split failed: ${err?.message || err}`);
   } finally {
@@ -666,7 +666,7 @@ async function submitCrewRun(bodyEl, form) {
     view.intent = null;
     crewStatusText(bodyEl, crew.deduplicated
       ? `That crew already started (${crew.status}) — not started twice.`
-      : `Crew ${crew.status === 'done' ? 'finished' : crew.status} — ${crew.workers?.length || 0} worker(s).`);
+      : `Crew ${crew.status === 'done' ? 'finished' : crew.status} — ${plural(crew.workers?.length || 0, 'worker')}.`);
     await loadCrews(bodyEl);
     // A deduplicated placeholder (crew still decomposing, no row
     // yet) carries a detail note instead of a loadable record.
@@ -773,7 +773,7 @@ async function submitTeamRun(bodyEl, form) {
     // P32-UI25: lines that did not parse were silently dropped, so
     // the run judged fewer goals than the user wrote.
     if (criteria.unparsedCriteria) {
-      teamStatusText(bodyEl, `${criteria.unparsedCriteria} evidence-goal line(s) were not used because they are not in "Step -> verify: check" form — fix or remove them, then start again.`);
+      teamStatusText(bodyEl, `${plural(criteria.unparsedCriteria, 'evidence-goal line')} were not used because they are not in "Step -> verify: check" form — fix or remove them, then start again.`);
       form.elements.criteria.focus();
       return;
     }
@@ -793,7 +793,7 @@ async function submitTeamRun(bodyEl, form) {
       lookout_confirmed: form.elements.lookout_confirmed.checked,
     })).json();
     const verdicts = Array.isArray(summary.verdicts) ? summary.verdicts : [];
-    teamStatusText(bodyEl, `Team run ${summary.status || 'finished'} — fix loop ${Number(summary.fix_iterations) || 0} of ${Number(summary.fix_bound) || 0}, ${verdicts.length} verdict(s).`);
+    teamStatusText(bodyEl, `Team run ${summary.status || 'finished'} — fix loop ${Number(summary.fix_iterations) || 0} of ${Number(summary.fix_bound) || 0}, ${plural(verdicts.length, 'verdict')}.`);
     const result = bodyEl.querySelector('[data-team-result]');
     if (result) {
       result.innerHTML = summary.run_id
@@ -845,7 +845,7 @@ async function loadCrews(bodyEl) {
       const done = workers.filter((w) => w.status === 'done').length;
       return `<li data-crew-item="${escapeHtml(crew.id)}">
         <button type="button" class="btn-secondary btn-sm" data-crew-open="${escapeHtml(crew.id)}">${escapeHtml(crew.task || 'Crew run')}</button>
-        ${stateBadge(crew.status)} ${done}/${workers.length} worker(s) done
+        ${stateBadge(crew.status)} ${done}/${plural(workers.length, 'worker')} done
         ${crew.partial ? `<span class="settings-hint">partial — ${escapeHtml(crew.partial_reason || '')}</span>` : ''}
       </li>`;
     }).join('')}</ul>`;
@@ -989,7 +989,7 @@ function crewWorkerHtml(crew, worker) {
     ${worker.result ? `<p>${escapeHtml(worker.result)}</p>` : ''}
     ${worker.error ? `<p class="settings-hint">Error: ${escapeHtml(worker.error)}</p>` : ''}
     ${notes.length ? `<p class="settings-hint">Review notes (${notes.length}): ${notes.map((n) => `${escapeHtml(n.file)}:${escapeHtml(String(n.line))}`).join(', ')}</p>` : ''}
-    ${worker.reruns ? `<p class="settings-hint">Re-ran ${worker.reruns} time(s) after review notes.</p>` : ''}
+    ${worker.reruns ? `<p class="settings-hint">Re-ran ${plural(worker.reruns, 'time')} after review notes.</p>` : ''}
     ${canReview ? `<form class="artifact-filters" aria-label="Review notes for worker ${worker.index + 1}" data-crew-review-form>
       <label>File
         <input type="text" name="file" class="provider-key-input" maxlength="500" required value="${escapeHtml(files[0])}">
@@ -1931,7 +1931,7 @@ async function loadRunDetails(details, id, signal) {
     const reviewVerdict = run.review_verdict && typeof run.review_verdict === 'object' ? run.review_verdict : null;
     const reviewFindings = Array.isArray(reviewVerdict?.findings) ? reviewVerdict.findings : [];
     const reviewLine = reviewVerdict ? `<p>Fresh-context review: ${escapeHtml(String(reviewVerdict.verdict))}`
-      + (reviewFindings.length ? ` — ${reviewFindings.length} finding(s): ${reviewFindings.slice(0, 3).map((f) => escapeHtml(`${f?.severity || ''}: ${f?.text || ''}`.slice(0, 160))).join('; ')}` : ' — no findings recorded')
+      + (reviewFindings.length ? ` — ${plural(reviewFindings.length, 'finding')}: ${reviewFindings.slice(0, 3).map((f) => escapeHtml(`${f?.severity || ''}: ${f?.text || ''}`.slice(0, 160))).join('; ')}` : ' — no findings recorded')
       + '</p>' : '';
     const reviewActions = `<p><button type="button" class="btn-secondary" data-run-fresh-review="${escapeHtml(id)}">Fresh review</button> `
       + `<button type="button" class="btn-secondary" data-run-remember="${escapeHtml(id)}">Remember lessons</button> `
@@ -1947,7 +1947,7 @@ async function loadRunDetails(details, id, signal) {
     const snapshotFiles = Array.isArray(snapshot?.files) ? snapshot.files : [];
     const hasCheckpoint = run.has_conversation_checkpoint === true;
     const restoreBlock = (snapshotCount > 0 || hasCheckpoint) ? `<h4>Restore to before this run</h4>`
-      + `<p>${snapshotCount ? `${snapshotCount} file(s) snapshotted before this run's first edit${snapshotFiles.length ? `: ${snapshotFiles.slice(0, 5).map((f) => escapeHtml(String(f?.path || ''))).join(', ')}${snapshotFiles.length > 5 ? `, +${snapshotFiles.length - 5} more` : ''}` : ''}.` : 'This run changed no files.'}`
+      + `<p>${snapshotCount ? `${plural(snapshotCount, 'file')} snapshotted before this run's first edit${snapshotFiles.length ? `: ${snapshotFiles.slice(0, 5).map((f) => escapeHtml(String(f?.path || ''))).join(', ')}${snapshotFiles.length > 5 ? `, +${snapshotFiles.length - 5} more` : ''}` : ''}.` : 'This run changed no files.'}`
       + `${hasCheckpoint ? ' A saved conversation checkpoint exists for this run.' : ' No saved conversation checkpoint for this run.'}</p>`
       + `<p><label><input type="radio" name="restore-scope-${escapeHtml(id)}" value="code" checked> Files only</label> `
       + `<label><input type="radio" name="restore-scope-${escapeHtml(id)}" value="conversation"> Conversation only</label> `
@@ -1959,7 +1959,7 @@ async function loadRunDetails(details, id, signal) {
     const verifyVerdict = run.verification_verdict && typeof run.verification_verdict === 'object' ? run.verification_verdict : null;
     const verifyFindings = Array.isArray(verifyVerdict?.findings) ? verifyVerdict.findings : [];
     const verifyLine = verifyVerdict ? `<p>Run verification: ${escapeHtml(String(verifyVerdict.verdict))}`
-      + (verifyFindings.length ? ` — ${verifyFindings.length} finding(s): ${verifyFindings.slice(0, 3).map((f) => escapeHtml(`${f?.rule || ''}${f?.file ? ` (${f.file}${f?.line ? `:${f.line}` : ''})` : ''}: ${f?.detail || f?.evidence || ''}`.slice(0, 160))).join('; ')}` : ' — no findings recorded')
+      + (verifyFindings.length ? ` — ${plural(verifyFindings.length, 'finding')}: ${verifyFindings.slice(0, 3).map((f) => escapeHtml(`${f?.rule || ''}${f?.file ? ` (${f.file}${f?.line ? `:${f.line}` : ''})` : ''}: ${f?.detail || f?.evidence || ''}`.slice(0, 160))).join('; ')}` : ' — no findings recorded')
       + (verifyVerdict.diff_truncated ? ' (partial diff)' : '')
       + (verifyVerdict.ci && verifyVerdict.ci.status ? ` — CI: ${escapeHtml(String(verifyVerdict.ci.status))}` : '')
       + '</p>' : '';
@@ -1972,10 +1972,10 @@ async function loadRunDetails(details, id, signal) {
     const turnLines = Array.isArray(runSummary?.turn_summaries) ? runSummary.turn_summaries : [];
     const memoryLine = runSummary ? `<h4>Run summary</h4><p>${escapeHtml(String(runSummary.summary_text || '').slice(0, 1000))}</p>`
       + (runSummary.llm_summary ? `<p>LLM summary: ${escapeHtml(String(runSummary.llm_summary).slice(0, 1000))}</p>` : '')
-      + (turnLines.length ? `<ol>${turnLines.map((t) => `<li>Turn ${Number(t?.turn_index ?? 0) + 1} · ${escapeHtml(String(t?.outcome || ''))} · ${Number(t?.step_count ?? 0)} step(s)${Array.isArray(t?.tools_used) && t.tools_used.length ? ` · ${t.tools_used.map((tool) => escapeHtml(String(tool))).join(', ')}` : ''}${t?.goal_fragment ? ` — ${escapeHtml(String(t.goal_fragment).slice(0, 160))}` : ''}</li>`).join('')}</ol>` : '')
+      + (turnLines.length ? `<ol>${turnLines.map((t) => `<li>Turn ${Number(t?.turn_index ?? 0) + 1} · ${escapeHtml(String(t?.outcome || ''))} · ${plural(Number(t?.step_count ?? 0), 'step')}${Array.isArray(t?.tools_used) && t.tools_used.length ? ` · ${t.tools_used.map((tool) => escapeHtml(String(tool))).join(', ')}` : ''}${t?.goal_fragment ? ` — ${escapeHtml(String(t.goal_fragment).slice(0, 160))}` : ''}</li>`).join('')}</ol>` : '')
       + (runSummary.reflector_note ? `<p>${escapeHtml(String(runSummary.reflector_note).slice(0, 500))}</p>` : '') : '';
     const approachLine = approach ? `<h4>Successful approach from this run</h4><p>${escapeHtml(String(approach.what_worked || '').slice(0, 500))}</p>`
-      + `<p>Reused ${Number(approach.reuse_count) || 0} time(s)${approach.last_outcome ? ` · last outcome: ${escapeHtml(String(approach.last_outcome))}` : ''}${approach.needs_review ? ' · flagged for review — its recent reuses keep failing' : ''}</p>` : '';
+      + `<p>Reused ${plural(Number(approach.reuse_count) || 0, 'time')}${approach.last_outcome ? ` · last outcome: ${escapeHtml(String(approach.last_outcome))}` : ''}${approach.needs_review ? ' · flagged for review — its recent reuses keep failing' : ''}</p>` : '';
     // Phase 3 P3-65: the team-pipeline record for this run — structured
     // reviewer verdicts (with findings + evidence), the fix-loop count
     // and bound, and the durable goal artifact with its checkpoints.
@@ -1984,7 +1984,7 @@ async function loadRunDetails(details, id, signal) {
     const teamVerdicts = Array.isArray(run.team_verdicts) ? run.team_verdicts : [];
     const teamGoal = run.team_goal_artifact && typeof run.team_goal_artifact === 'object' ? run.team_goal_artifact : null;
     const teamLine = (teamFix || teamVerdicts.length) ? `<h4>Team pipeline</h4>`
-      + (teamFix ? `<p>Status ${escapeHtml(String(teamFix.status))} · fix loop ${Number(teamFix.iterations) || 0} of ${Number(teamFix.bound) || 0}${Array.isArray(teamFix.unmet_goals) && teamFix.unmet_goals.length ? ` · ${teamFix.unmet_goals.length} unmet evidence goal(s): ${teamFix.unmet_goals.slice(0, 3).map((g) => escapeHtml(String(g?.step || '')).slice(0, 120)).join('; ')}` : ''}</p>` : '')
+      + (teamFix ? `<p>Status ${escapeHtml(String(teamFix.status))} · fix loop ${Number(teamFix.iterations) || 0} of ${Number(teamFix.bound) || 0}${Array.isArray(teamFix.unmet_goals) && teamFix.unmet_goals.length ? ` · ${plural(teamFix.unmet_goals.length, 'unmet evidence goal')}: ${teamFix.unmet_goals.slice(0, 3).map((g) => escapeHtml(String(g?.step || '')).slice(0, 120)).join('; ')}` : ''}</p>` : '')
       + (teamVerdicts.length ? `<ol>${teamVerdicts.map((v) => `<li>${escapeHtml(String(v?.verdict || ''))} (${escapeHtml(String(v?.stage || ''))} · ${escapeHtml(String(v?.reviewer_role || ''))})${Array.isArray(v?.findings) && v.findings.length ? ` — ${v.findings.slice(0, 3).map((f) => escapeHtml(`${f?.severity || ''}: ${f?.claim || ''} (evidence: ${f?.evidence || 'no_evidence'})`.slice(0, 180))).join('; ')}` : ' — no findings'}</li>`).join('')}</ol>` : '') : '';
     // Phase 4 P4-E1: the latest restore recorded on the run (the
     // step list below shows labels only, so a restore would otherwise
@@ -2005,7 +2005,7 @@ async function loadRunDetails(details, id, signal) {
         if (!hunks.length) {
           return `<p>${escapeHtml(String(file?.path || ''))} — ${escapeHtml(file?.state === 'ok' ? 'no differences from before this run.' : String(file?.reason || 'not reviewable.'))}</p>`;
         }
-        return `<p><strong>${escapeHtml(String(file.path))}</strong> — ${hunks.length} hunk(s)${file.hunks_truncated ? ' (first 50 shown)' : ''}</p>`
+        return `<p><strong>${escapeHtml(String(file.path))}</strong> — ${plural(hunks.length, 'hunk')}${file.hunks_truncated ? ' (first 50 shown)' : ''}</p>`
           + hunks.map((hunk) => {
             const lines = (Array.isArray(hunk?.lines) ? hunk.lines : []).map((line) => {
               const sign = line?.type === 'add' ? '+' : line?.type === 'del' ? '-' : ' ';
@@ -2067,7 +2067,7 @@ async function loadRunDetails(details, id, signal) {
         try {
           const res = await apiPost(`/runs/${encodeURIComponent(id)}/remember`, {});
           const stored = Array.isArray(res?.stored) ? res.stored.length : 0;
-          showToast({ type: 'info', title: stored ? `Remembered ${stored} lesson(s)` : 'No lessons to remember from this run' });
+          showToast({ type: 'info', title: stored ? `Remembered ${plural(stored, 'lesson')}` : 'No lessons to remember from this run' });
         } catch (err) {
           showToast({ type: 'error', title: 'Remember failed', message: err?.message || String(err) });
         } finally {
@@ -2113,7 +2113,7 @@ async function loadRunDetails(details, id, signal) {
           const skipped = Array.isArray(res?.files?.skipped) ? res.files.skipped.length : 0;
           const msg = scope === 'conversation'
             ? (res?.conversation_restored ? 'Conversation rewound to before this run.' : 'No conversation checkpoint to rewind.')
-            : `Restored ${done} file(s)${skipped ? `, ${skipped} skipped` : ''}${res?.conversation_restored ? ' · conversation rewound' : ''}.`;
+            : `Restored ${plural(done, 'file')}${skipped ? `, ${skipped} skipped` : ''}${res?.conversation_restored ? ' · conversation rewound' : ''}.`;
           showToast({ type: 'info', title: 'Restore complete', message: msg });
           if (resultEl) resultEl.textContent = msg;
           details.dataset.loaded = '';

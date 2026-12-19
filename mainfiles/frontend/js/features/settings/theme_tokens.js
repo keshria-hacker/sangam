@@ -181,9 +181,9 @@ export function renderThemeTokensSection(container) {
       <div class="studio-row">
         <label class="studio-label" for="studio-tabbar-strength">Strength</label>
         <input type="range" id="studio-tabbar-strength" data-tabbar-strength min="0" max="100" step="5"
-          aria-label="Tab bar strength" class="studio-range">
+          aria-label="Tab bar strength" aria-describedby="studio-tabbar-strength-hint" class="studio-range">
         <span class="settings-hint studio-tabbar-value" data-tabbar-strength-value></span>
-        <span class="settings-hint" data-tabbar-strength-hint>Strength applies to Solid bar and Soft colour tint.</span>
+        <span class="settings-hint" id="studio-tabbar-strength-hint" data-tabbar-strength-hint>Strength applies to Solid bar and Soft colour tint.</span>
       </div>
       <div class="studio-tabbar-preview" aria-hidden="true">
         <div class="tab-strip">

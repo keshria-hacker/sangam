@@ -787,8 +787,8 @@ export function renderEverydaySection(container) {
         <option value="jpg">JPG</option><option value="png">PNG</option>
         <option value="webp">WebP</option>
       </select>
-      <input type="number" name="max_width" placeholder="Max width px" aria-label="Maximum width" step="1">
-      <input type="number" name="target_kb" placeholder="Under KB (forms)" aria-label="Target size in KB" step="1">
+      <input type="number" name="max_width" placeholder="Widest (pixels)" aria-label="Maximum width" step="1">
+      <input type="number" name="target_kb" placeholder="Under size (KB, for forms)" aria-label="Target size in KB" step="1">
       <button type="submit" class="btn-primary btn-sm">Shrink &amp; download</button>
       <button type="button" class="btn-secondary btn-sm" data-ev-palette>Colours from this photo</button>
       <button type="button" class="btn-secondary btn-sm" data-ev-details>Check photo details</button>
@@ -807,7 +807,7 @@ export function renderEverydaySection(container) {
       </select>
       <!-- P18-UI11: no aria-live here — it announced every second. -->
       <strong data-ev-focus-clock role="timer" aria-label="Time left">25:00</strong>
-      <button type="button" class="btn-primary btn-sm" data-ev-focus-start>Start</button>
+      <button type="button" class="btn-primary btn-sm" data-ev-focus-start>Start timer</button>
       <button type="button" class="btn-secondary btn-sm" data-ev-focus-reset aria-label="Reset timer: the focus timer">Reset timer</button>
       <span data-ev-focus-out role="status"></span>
     </div>
@@ -1412,21 +1412,21 @@ export function renderEverydaySection(container) {
     startBtn.textContent = label;
   };
   minutesSel.addEventListener('change', () => {
-    stopTimer('Start');
+    stopTimer('Start timer');
     remaining = Number(minutesSel.value) * 60;
     showClock();
   });
   startBtn.addEventListener('click', () => {
-    if (timer) { stopTimer('Resume'); return; }
+    if (timer) { stopTimer('Resume timer'); return; }
     if (remaining <= 0) remaining = Number(minutesSel.value) * 60;
-    startBtn.textContent = 'Pause';
+    startBtn.textContent = 'Pause timer';
     $('[data-ev-focus-out]').textContent = '';
     timer = setInterval(() => {
-      if (!wrap.isConnected) { stopTimer('Start'); return; }
+      if (!wrap.isConnected) { stopTimer('Start timer'); return; }
       remaining -= 1;
       showClock();
       if (remaining <= 0) {
-        stopTimer('Start again');
+        stopTimer('Start timer again');
         $('[data-ev-focus-out]').textContent =
           'Time done. Take a short break.';
         try {
@@ -1442,7 +1442,7 @@ export function renderEverydaySection(container) {
     }, 1000);
   });
   $('[data-ev-focus-reset]').addEventListener('click', () => {
-    stopTimer('Start');
+    stopTimer('Start timer');
     remaining = Number(minutesSel.value) * 60;
     showClock();
   });

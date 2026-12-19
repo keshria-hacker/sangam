@@ -15,7 +15,7 @@
  * approval-gated, and this UI does not offer them.
  */
 import { apiFetch, apiPost } from '../../shared/http.js';
-import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
+import { escapeHtml, plural, setWorkspaceDraftStatus } from '../../shared/utils.js';
 
 
 const EMPTY = (text) => `<p class="settings-hint">${escapeHtml(text)}</p>`;
@@ -304,7 +304,7 @@ export function renderDevQaPage(bodyEl) {
     manifest: find('#dqRvManifest').value, kind: 'requirements',
   })).json(), (data) => {
     const findings = Array.isArray(data.findings) ? data.findings : [];
-    rvStatus.textContent = `${(data.dependencies || []).length} dependencies · ${findings.length} finding(s)`;
+    rvStatus.textContent = `${(data.dependencies || []).length} dependencies · ${plural(findings.length, 'finding')}`;
     rvShow((findings.slice(0, 50).map((f) => `<div class="kn-mem-row"><strong>${escapeHtml(f.kind)}</strong> ${escapeHtml(f.detail)} ${escapeHtml(f.fix)}</div>`).join('')
       || EMPTY('No surface footguns found.')) + capNote(Math.min(50, findings.length), findings.length, 'findings'));
   }));
@@ -416,7 +416,7 @@ export function renderDevQaPage(bodyEl) {
     const unvalidated = data.unvalidated || [];
     const stages = (data.stages || []).map((s) => escapeHtml(s.name)).join(' → ');
     secStatus.textContent = `Proof-checked review complete: ${summary.validated || 0} proven, `
-      + `${summary.unvalidated || 0} not proven, of ${summary.candidates || 0} possible finding(s).`
+      + `${summary.unvalidated || 0} not proven, of ${plural(summary.candidates || 0, 'possible finding')}.`
       + ` Highest proven severity score: ${summary.max_cvss ?? 0}.`;
     const stageHtml = stages
       ? `<p class="settings-hint">Stages: ${stages}</p>` : '';
@@ -445,7 +445,7 @@ export function renderDevQaPage(bodyEl) {
     const findings = data.findings || [];
     const summary = data.summary || { total: 0, by_severity: {} };
     secStatus.textContent = findings.length
-      ? `Scan complete: ${summary.total} finding(s) — `
+      ? `Scan complete: ${plural(summary.total, 'finding')} — `
         + `${summary.by_severity.high || 0} high, `
         + `${summary.by_severity.medium || 0} medium, `
         + `${summary.by_severity.low || 0} low.`
@@ -586,8 +586,8 @@ export function renderDevQaPage(bodyEl) {
     const reportable = (data.findings || []).filter((f) => f.gate_status === 'reportable');
     huntStatus.textContent = `Campaign “${data.name}” — stage ${stageLabel(huntCurrent)} `
       + `(${(data.stages || []).map(stageLabel).join(' → ') || 'new'}). `
-      + `${(data.findings || []).length} finding(s), ${reportable.length} reportable, `
-      + `${gated.length} gated, ${(data.chains || []).length} chain(s).`;
+      + `${plural((data.findings || []).length, 'finding')}, ${reportable.length} reportable, `
+      + `${gated.length} gated, ${plural((data.chains || []).length, 'chain')}.`;
     const gatedHtml = gated.length ? `<p class="settings-hint">Gated findings (held, never reported):</p>`
       + gated.slice(0, 50).map((f) => `<div class="kn-mem-row"><strong>${escapeHtml(f.rule)}</strong> — ${escapeHtml(f.title)}
         <p class="settings-hint">Failed: ${escapeHtml((f.gate_failed || []).join(', '))}</p></div>`).join('') : '';
@@ -694,7 +694,7 @@ export function renderDevQaPage(bodyEl) {
     try {
       const result = await (await apiPost(`/hunt-campaigns/${huntId}/triage`, {})).json();
       const done = `Triage complete: ${result.passed} passed, `
-        + `${(result.gated || []).length} gated of ${result.triaged} finding(s).`;
+        + `${(result.gated || []).length} gated of ${plural(result.triaged, 'finding')}.`;
       try {
         const data = await get(`/hunt-campaigns/${huntId}`);
         renderHunt(data);
@@ -751,7 +751,7 @@ export function renderDevQaPage(bodyEl) {
       const failures = data.failures || [];
       show('#dqBenchOut', `
         <div class="kn-mem-row"><strong>${escapeHtml(String(data.passed))} / ${escapeHtml(String(data.total))} routing cases passed</strong>
-        ${failures.length ? `<p class="settings-hint">${escapeHtml(String(failures.length))} failing case(s) — a skill change altered routing:</p>`
+        ${failures.length ? `<p class="settings-hint">${escapeHtml(plural(failures.length, 'failing case'))} — a skill change altered routing:</p>`
           + failures.slice(0, 50).map((f) => `<div class="kn-mem-row">Hint “${escapeHtml(f.hint)}” — expected ${escapeHtml(f.expected)}, got ${escapeHtml(String(f.got))}</div>`).join('')
           : '<p class="settings-hint">Every hint routes to its expected skill.</p>'}
         ${capNote(Math.min(50, failures.length), failures.length, 'failing cases')}</div>`);
@@ -947,7 +947,7 @@ export function renderDevQaPage(bodyEl) {
     failed: 'Could not load chat folders.',
     render: (folders) => {
       const list = folders.folders || [];
-      const fl = list.slice(0, 50).map((f) => `<div class="kn-mem-row"><strong>Folder: ${escapeHtml(f.name)}</strong><p class="settings-hint">${(f.chat_ids || []).length} chat(s)</p></div>`).join('');
+      const fl = list.slice(0, 50).map((f) => `<div class="kn-mem-row"><strong>Folder: ${escapeHtml(f.name)}</strong><p class="settings-hint">${plural((f.chat_ids || []).length, 'chat')}</p></div>`).join('');
       show('#dqChatOut', (fl || EMPTY('No chat folders yet — create one from the API or here later; folders group chats, they never move chat history.'))
         + capNote(Math.min(50, list.length), list.length, 'folders'));
     },

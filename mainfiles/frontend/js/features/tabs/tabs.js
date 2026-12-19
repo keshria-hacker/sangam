@@ -455,7 +455,7 @@ function openTabPicker(fromEnd = false) {
   picker.innerHTML = `
     <div class="tab-picker-search">
       <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
-      <input type="search" data-picker-search-input placeholder="Search all features…"
+      <input type="search" data-picker-search-input enterkeyhint="search" autocapitalize="none" spellcheck="false" placeholder="Search all features…"
         aria-label="Search all features" autocomplete="off">
     </div>
     <div class="tab-picker-list" data-picker-list>
