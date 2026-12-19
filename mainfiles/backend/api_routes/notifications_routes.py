@@ -8,11 +8,12 @@ api_routes/notifications_routes.py — the scheduled-task notification inbox (SG
 """
 
 from fastapi import Depends, HTTPException, Request
+from fastapi.responses import Response
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
-from ..conditional_json import conditional_json
+from ..conditional_json import conditional_json, presented_etags
 from ..database import get_db
 from ..models import Notification
 from ..notifications import reconcile_scheduled_notifications
@@ -120,12 +121,32 @@ async def telling_digest(db: AsyncSession = Depends(get_db),
     still answers every poll, so a failed voice attempt retries
     exactly as before instead of being 304'd away.
     """
-    from ..telling import digest
+    from ..telling import digest, digest_fingerprint, load_prefs  # noqa: PLC0415, TID252 — lazy: telling engine loads on first poll
 
-    payload = await digest(db, user_id=user.id)
+    # FIX23-SPEED: fingerprint from light columns first — an
+    # unchanged poll answers 304 without hydrating/scrubbing/
+    # serialising the whole queue to earn it. A pending speak
+    # sentence still answers the full body every poll.
+    prefs = blob = None
+    if request is not None:
+        prefs, blob = await load_prefs(db, user.id)
+        etag, speakable = await digest_fingerprint(
+            db, user.id, prefs, blob)
+        presented = presented_etags(request)
+        if not speakable and (etag in presented or "*" in presented):
+            return Response(status_code=304, headers={
+                "ETag": etag, "Cache-Control": "private, no-cache"})
+    payload = await digest(db, user_id=user.id, prefs=prefs, blob=blob)
     await db.commit()  # shown_count bookkeeping
     if (payload.get("speak") or {}).get("text"):
         return payload
+    if request is not None:
+        # shown_count marking moved the state during the digest;
+        # the validator handed out describes the state after it,
+        # so the next unchanged poll can actually match.
+        etag, _speakable = await digest_fingerprint(
+            db, user.id, prefs, blob)
+        return conditional_json(request, payload, etag=etag)
     return conditional_json(request, payload)
 
 

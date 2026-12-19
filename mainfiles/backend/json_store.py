@@ -53,6 +53,7 @@ import json
 import os
 import threading
 import uuid
+from collections import OrderedDict
 from collections.abc import Callable
 from contextlib import suppress
 from pathlib import Path
@@ -134,6 +135,69 @@ def read_json(path: str | Path, default: Any) -> Any:
         return json.loads(raw.decode("utf-8"))
     except (json.JSONDecodeError, OSError, ValueError, RecursionError):
         return default
+
+
+# FIX23-SPEED: parsed-store cache for read-mostly stores whose
+# whole file is re-parsed to fetch one entry (artifact reproduce
+# manifests / render checks: 2,000 entries measured ~9 MB and
+# ~80-100 ms of parse per artifact open, on the event loop).
+# Keyed by (resolved path, inode, mtime_ns, size): every
+# atomic_update publishes via tmp+replace, so a write is a new
+# inode and never serves the old generation. Bounded entries and
+# accounted raw bytes; callers must treat the result as read-only
+# (copy the entry they hand out).
+_PARSED_CACHE_MAX_ENTRIES = 4
+_PARSED_CACHE_MAX_BYTES = 64 * 1024 * 1024
+_parsed_cache: OrderedDict[str, tuple[int, int, int, Any]] = OrderedDict()
+_parsed_cache_bytes = 0
+_parsed_cache_lock = threading.Lock()
+
+
+def read_json_cached(path: str | Path, default: Any) -> Any:  # noqa: PLR0911 — guard clauses, one per corrupt/missing shape
+    """``read_json`` with a stat-validated parsed cache.
+
+    Missing/corrupt/oversize yields ``default`` exactly as
+    ``read_json`` (and is not cached, so a repaired store is
+    picked up on the next read). The returned object is shared —
+    do not mutate it.
+    """
+    global _parsed_cache_bytes  # noqa: PLW0603 — bounded module cache
+    store_path = Path(path)
+    try:
+        stat = store_path.stat()
+    except OSError:
+        return default
+    if stat.st_size > _MAX_STORE_BYTES:
+        return default
+    key = str(store_path.resolve())
+    stamp = (stat.st_ino, stat.st_mtime_ns, stat.st_size)
+    with _parsed_cache_lock:
+        hit = _parsed_cache.get(key)
+        if hit is not None and hit[:3] == stamp:
+            _parsed_cache.move_to_end(key)
+            return hit[3]
+    parsed = read_json(store_path, default)
+    if parsed is default:
+        return default
+    # Re-stat after the read: only cache when the file we parsed
+    # is still the generation the stamp describes.
+    try:
+        after = store_path.stat()
+    except OSError:
+        return parsed
+    if (after.st_ino, after.st_mtime_ns, after.st_size) != stamp:
+        return parsed
+    with _parsed_cache_lock:
+        old = _parsed_cache.pop(key, None)
+        if old is not None:
+            _parsed_cache_bytes -= old[2]
+        _parsed_cache[key] = (*stamp, parsed)
+        _parsed_cache_bytes += stamp[2]
+        while (len(_parsed_cache) > _PARSED_CACHE_MAX_ENTRIES
+               or _parsed_cache_bytes > _PARSED_CACHE_MAX_BYTES):
+            _old_key, evicted = _parsed_cache.popitem(last=False)
+            _parsed_cache_bytes -= evicted[2]
+    return parsed
 
 
 def read_json_locked(path: str | Path, default: Any) -> Any:

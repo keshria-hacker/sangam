@@ -213,6 +213,23 @@ def choose_provider(candidates: list[str], strategy: str,
                   "reason": "round-robin found no healthy provider"}
 
 
+# FIX23-SPEED: scoped bench/terminal/lockout/pin registries are
+# LRU-bounded. Keys carry connection/model/session ids, entries
+# for deleted keys and finished sessions were never removed, and
+# connection_states() scans every map — growth was for the process
+# life. Eviction only loses a bench/pin hint: the connection is
+# reprobed on next use and re-benched if still bad (the FIX22
+# quota-LRU precedent); DB pool-key health is unaffected.
+_STATE_MAP_MAX = 1024
+
+
+def _bounded_put(store: dict, key, value) -> None:
+    store.pop(key, None)  # refresh recency
+    store[key] = value
+    while len(store) > _STATE_MAP_MAX:
+        store.pop(next(iter(store)))
+
+
 class FallbackChain:
     """Try providers in order, with circuit breakers and quotas."""
 
@@ -260,9 +277,10 @@ class FallbackChain:
         """
         entry = _QuotaExhaustion(provider_id, retry_after_seconds, reason)
         if user_id and connection_id:
-            self._connection_cooldowns[(user_id, provider_id, connection_id)] = entry
+            _bounded_put(self._connection_cooldowns,
+                         (user_id, provider_id, connection_id), entry)
         else:
-            self._quota_exhaustions[provider_id] = entry
+            _bounded_put(self._quota_exhaustions, provider_id, entry)
         return entry.state()
 
     def record_scoped_provider_cooldown(
@@ -276,7 +294,8 @@ class FallbackChain:
         cooldown lapses; other accounts are unaffected (P7-5).
         """
         entry = _QuotaExhaustion(provider_id, retry_after_seconds, reason)
-        self._scoped_provider_cooldowns[(user_id, provider_id)] = entry
+        _bounded_put(self._scoped_provider_cooldowns,
+                      (user_id, provider_id), entry)
         return entry.state()
 
     def record_connection_terminal(
@@ -284,7 +303,8 @@ class FallbackChain:
     ) -> None:
         """Terminal state (auth-invalid / credits-exhausted): this
         connection stops being selected until manually re-enabled."""
-        self._connection_terminals[(user_id, provider_id, connection_id)] = reason
+        _bounded_put(self._connection_terminals,
+                      (user_id, provider_id, connection_id), reason)
         self._connection_cooldowns.pop((user_id, provider_id, connection_id), None)
 
     def record_model_lockout(
@@ -298,8 +318,10 @@ class FallbackChain:
             from ..quota_routing import quota_cooldown_seconds
 
             until = time.monotonic() + quota_cooldown_seconds(retry_after_seconds)
-        self._model_lockouts[(user_id, provider_id, connection_id, model_id)] = {
-            "reason": reason, "until": until}
+        _bounded_put(
+            self._model_lockouts,
+            (user_id, provider_id, connection_id, model_id),
+            {"reason": reason, "until": until})
 
     def clear_connection_state(
         self, user_id: str, provider_id: str, connection_id: str,
@@ -449,13 +471,18 @@ class FallbackChain:
         with unpin_session; a pin to an unknown provider is refused."""
         if provider_id not in self._order:
             raise ValueError(f"Unknown provider: {provider_id}")
-        self._pins[session_id] = provider_id
+        _bounded_put(self._pins, session_id, provider_id)
 
     def unpin_session(self, session_id: str) -> None:
         self._pins.pop(session_id, None)
 
     def pinned_provider(self, session_id: str | None) -> str | None:
-        return self._pins.get(session_id) if session_id else None
+        if not session_id:
+            return None
+        provider = self._pins.pop(session_id, None)
+        if provider is not None:
+            self._pins[session_id] = provider  # refresh LRU recency
+        return provider
 
     def choose(self, strategy: str = "priority",
                candidates: list[str] | None = None,

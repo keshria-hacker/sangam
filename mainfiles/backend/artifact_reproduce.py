@@ -31,6 +31,7 @@ match and never an invented rebuild.
 
 from __future__ import annotations
 
+import copy
 import os
 from pathlib import Path
 from typing import Any
@@ -40,7 +41,7 @@ from pydantic import BaseModel, Field
 from .artifact_capability import ARTIFACT_TYPES, regenerate_content
 from .config import APP_VERSION, BASE_DIR
 from .document_capability import DocumentCapabilityError
-from .json_store import atomic_update, read_json
+from .json_store import atomic_update, read_json_cached
 from .line_diff import unified_diff  # P28-PERF: bounded diff
 
 _DEFAULT_STORE = BASE_DIR / "history" / "artifact_reproduce.json"
@@ -153,13 +154,15 @@ def save_manifest(artifact_id: str, manifest: ReproduceManifest) -> ReproduceMan
 
 def load_manifest(artifact_id: str) -> ReproduceManifest | None:
     """Load one artifact's manifest, or ``None`` when it has none."""
-    store = read_json(store_path(), _empty_store())
+    # FIX23-SPEED: stat-validated parsed cache — opening one
+    # artifact no longer re-parses every manifest ever stored.
+    store = read_json_cached(store_path(), _empty_store())
     if not isinstance(store, dict):
         return None
     artifacts = store.get("artifacts")
     if not isinstance(artifacts, dict):
         return None
-    return manifest_from_dict(artifacts.get(artifact_id))
+    return manifest_from_dict(copy.deepcopy(artifacts.get(artifact_id)))
 
 
 def delete_manifest(artifact_id: str) -> None:
