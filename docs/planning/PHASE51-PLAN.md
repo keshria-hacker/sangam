@@ -3,9 +3,15 @@
 ## Sequence — do not reorder
 1. **Fix rounds 46-50 first**: deep testing/fixing only, phases stopped,
    no new features, no push/ZIP without owner word.
-2. **After round 50**: update the phase programme from where phases
-   stopped (Phase 50) with new requirements, then implement Phase 51+.
-3. **Engineer decision (recorded 23:31 IST)**: Phase 51+ order is
+2. **After round 50** (owner order 23:32 IST): update documentation +
+   README properly; make file/folder structure perfect, clear, neat;
+   remove useless files/folders/documents carefully (preserve user
+   data and history records that matter; delete only truly useless,
+   verify nothing breaks); THEN give owner FULL ZIP (this supersedes
+   no-ZIP for that delivery only).
+3. **Then Phase 51+**: update the phase programme from where phases
+   stopped (Phase 50) with new requirements, then implement.
+4. **Engineer decision (recorded 23:31 IST)**: Phase 51+ order is
    **features-working-perfect FIRST, then full customization.**
    Rationale: customization over broken features is paint over defects;
    owner round-40 test showed analyze/code/length/features failing while
