@@ -2,7 +2,7 @@
 
 > One document that answers: *how does Sangam work from starting to ending — welcome → create account → login → chat → everything a user can do inside — and how big is each piece?*
 
-Written 2026-12-18 (fix round 8, base `763f8cdd`). Documentation only; no new features. Sources, read not invented: `docs/planning/requirements/REQ-A…REQ-L`, `docs/planning/FEATURE_TRACEABILITY.json` (**733 requirements: 729 Implemented / 4 Partially implemented / 0 Not implemented**), `ARCHITECTURE.md`, `DESIGN.md`, `README.md`, and the customer end-to-end records `docs/planning/fix7/FIX7-CUSTOMER.md` (journeys **J01–J34**, 48/48 checks) and `docs/planning/fix8/FIX8-CUSTOMER.md` (journeys **C01–C35**, 37/37 checks).
+Written 2026-12-18 (fix round 8, base `763f8cdd`). Documentation only; no new features. Sources, read not invented: `docs/planning/requirements/REQ-A…REQ-L`, `docs/planning/FEATURE_TRACEABILITY.json` (**733 requirements: 729 Implemented / 4 Partially implemented / 0 Not implemented**), `ARCHITECTURE.md`, `DESIGN.md`, `README.md`, and the customer end-to-end records `docs/planning/fix7/FIX7-CUSTOMER.md` (journeys **J01–J34**, 48/48 checks), `docs/planning/fix8/FIX8-CUSTOMER.md` (journeys **C01–C35**, 37/37 checks) and `docs/planning/fix9/FIX9-E2E.md` (round 9, 2026-12-18: customer E2E 43/43, white-box 506 GET + 379 mutating routes 0 500s; 56 defect groups + secret-fixture scrub fixed, counts unchanged 729/4/0, owner retest pending) and `docs/planning/fix10/FIX10-E2E.md` (round 10, 2026-12-18: submission demo path 40/40, fresh-login settings-reset defect fixed, counts unchanged 729/4/0, owner retest pending).
 
 ## How to read this document
 
@@ -768,7 +768,7 @@ Acceptance criteria:
 
 ### E17-S4 · 8 points · Implemented (foundation); expansion held
 
-As a user, I want to choose my language (22-language foundation: 13 full + 9 core packs), so that Sangam meets me in my language; full all-Indian-languages expansion is held by owner decision, not forgotten.
+As a user, I want to choose my language (22 scheduled languages plus English: 12 scheduled languages and English translate the full core catalogue, the other 10 carry a core pack), so that Sangam meets me in my language; full all-Indian-languages expansion is held by owner decision, not forgotten.
 
 Acceptance criteria:
 - Foundation landed; expansion parked until the owner reopens it — recorded, not claimed complete
