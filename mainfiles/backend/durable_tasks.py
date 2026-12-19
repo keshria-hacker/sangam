@@ -354,32 +354,26 @@ async def reconcile_stale_tasks(*, stale_after_s: int = 3600) -> int:
     try:
         async with AsyncSessionLocal() as db:
             cutoff = datetime.now(UTC) - timedelta(seconds=stale_after_s)
-            rows = (await db.execute(
-                select(DurableTask).where(
-                    DurableTask.status == "claimed",
-                    DurableTask.claimed_at.is_not(None),
-                    DurableTask.claimed_at <= cutoff,
-                )
-            )).scalars().all()
-            reconciled = 0
-            for row in rows:
-                # P37-STRESS: conditional — a claim refreshed (or a
-                # completion) after the read is never clobbered.
-                result = await db.execute(
-                    update(DurableTask)
-                    .where(DurableTask.id == row.id,
-                           DurableTask.status == "claimed",
-                           DurableTask.claimed_at.is_not(None),
-                           DurableTask.claimed_at <= cutoff)
-                    .values(
-                        status="queued",
-                        last_error=("Task was interrupted by an "
-                                    "application restart; re-queued "
-                                    "from its last checkpoint."),
-                        claimed_at=None, claimed_by=None,
-                        updated_at=datetime.now(UTC))
-                    .execution_options(synchronize_session=False))
-                reconciled += 1 if result.rowcount == 1 else 0
+            # FIX20-SPEED: one conditional UPDATE with the same
+            # P37-STRESS guard predicates — was a full-entity load
+            # (payload_json included) plus one UPDATE per stale
+            # claim (200 stale = 201 queries, measured). A claim
+            # refreshed after any read is still never clobbered:
+            # the predicates are evaluated by the UPDATE itself.
+            result = await db.execute(
+                update(DurableTask)
+                .where(DurableTask.status == "claimed",
+                       DurableTask.claimed_at.is_not(None),
+                       DurableTask.claimed_at <= cutoff)
+                .values(
+                    status="queued",
+                    last_error=("Task was interrupted by an "
+                                "application restart; re-queued "
+                                "from its last checkpoint."),
+                    claimed_at=None, claimed_by=None,
+                    updated_at=datetime.now(UTC))
+                .execution_options(synchronize_session=False))
+            reconciled = result.rowcount or 0
             await db.commit()
             return reconciled
     except Exception:

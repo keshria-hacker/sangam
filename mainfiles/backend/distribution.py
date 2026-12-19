@@ -309,6 +309,8 @@ def score_annotation_case(reply: str, *, rating: int, reference_reply: str = "",
 
 _RTL_RANGES = ((0x0590, 0x05FF), (0x0600, 0x06FF), (0x0750, 0x077F),
                (0x08A0, 0x08FF), (0xFB50, 0xFDFF), (0xFE70, 0xFEFF))
+_RTL_RE = re.compile(
+    "[" + "".join(f"{chr(lo)}-{chr(hi)}" for lo, hi in _RTL_RANGES) + "]")
 
 
 def text_direction(text: str) -> str:
@@ -316,14 +318,16 @@ def text_direction(text: str) -> str:
 
     Deterministic script ratio — a published Urdu/Arabic page should
     not render left-to-right just because the shell defaults to en.
+
+    FIX20-SPEED: same counts, counted in C — the per-character
+    Python loop cost ~13.7 ms per 20,000-char sample, and the
+    pages list runs it per page (200 pages = seconds on the
+    event loop). ``map(str.isalpha, ...)`` keeps the exact
+    letter-only semantics (marks/digits never count).
     """
-    rtl = ltr = 0
-    for ch in (text or "")[:20000]:
-        if not ch.isalpha():
-            continue
-        code = ord(ch)
-        if any(lo <= code <= hi for lo, hi in _RTL_RANGES):
-            rtl += 1
-        else:
-            ltr += 1
-    return "rtl" if rtl > ltr else "ltr"
+    sample = (text or "")[:20000]
+    alpha = sum(map(str.isalpha, sample))
+    if not alpha:
+        return "ltr"
+    rtl = sum(map(str.isalpha, _RTL_RE.findall(sample)))
+    return "rtl" if rtl > alpha - rtl else "ltr"

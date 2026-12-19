@@ -771,9 +771,13 @@ async def agent_skill_graph(db: AsyncSession = Depends(get_db),
     skills = [{"id": s.id, "name": s.name,
                "dependencies": list(getattr(s, "dependencies", []) or [])}
               for s in registry.skills.values()]
-    agents = (await db.scalars(select(CustomAgent).where(
+    # FIX20-SPEED: light columns — the graph reads id/name/
+    # skill_names only; full rows hauled every system prompt.
+    agents = (await db.execute(select(
+        CustomAgent.id, CustomAgent.name, CustomAgent.skill_names).where(
         CustomAgent.user_id == current_user.id))).all()
-    bindings = (await db.scalars(select(ModelSkillBinding).where(
+    bindings = (await db.execute(select(
+        ModelSkillBinding.model_id, ModelSkillBinding.skill_names).where(
         ModelSkillBinding.user_id == current_user.id))).all()
     return skill_graph(
         skills=skills,
@@ -796,10 +800,12 @@ async def registry_freshness(db: AsyncSession = Depends(get_db),
     from ..skills.registry import get_registry
 
     registry = get_registry()
-    agents = (await db.scalars(select(CustomAgent).where(
+    # FIX20-SPEED: skill_names only (was full agents + bindings).
+    agents = (await db.execute(select(CustomAgent.skill_names).where(
         CustomAgent.user_id == current_user.id))).all()
-    bindings = (await db.scalars(select(ModelSkillBinding).where(
-        ModelSkillBinding.user_id == current_user.id))).all()
+    bindings = (await db.execute(
+        select(ModelSkillBinding.skill_names).where(
+            ModelSkillBinding.user_id == current_user.id))).all()
     bound = [sid for a in agents for sid in parse_json_list(a.skill_names)]
     bound += [sid for b in bindings
               for sid in parse_json_list(b.skill_names)]

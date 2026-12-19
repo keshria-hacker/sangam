@@ -449,30 +449,24 @@ async def reconcile_stale_backup_runs(db: Any) -> int:
 
     cutoff = datetime.now(UTC).replace(tzinfo=None) - timedelta(
         hours=_STALE_BACKUP_RUN_HOURS)
-    rows = list((await db.execute(
-        select(BackupRun).where(BackupRun.status == "running")
-    )).scalars().all())
-    reconciled = 0
-    for row in rows:
-        created = row.created_at
-        if created is None:
-            continue
-        if created.tzinfo is not None:
-            created = created.astimezone(UTC).replace(tzinfo=None)
-        if created > cutoff:
-            continue
-        result = await db.execute(
-            update(BackupRun)
-            .where(BackupRun.id == row.id,
-                   BackupRun.status == "running")
-            .values(
-                status="failed",
-                error=("Backup was interrupted (Sangam stopped while "
-                       "it was running), so it did not finish. Run "
-                       "the backup again."),
-                finished_at=datetime.now(UTC))
-            .execution_options(synchronize_session=False))
-        reconciled += 1 if result.rowcount == 1 else 0
+    # FIX20-SPEED: one conditional UPDATE — was a full-entity load
+    # of every running row plus one UPDATE per stale row (200
+    # stale = 201 queries, measured). created_at is stored naive
+    # UTC, so the cutoff compares in SQL exactly as the old
+    # per-row check did (NULL created_at never matches, as before).
+    result = await db.execute(
+        update(BackupRun)
+        .where(BackupRun.status == "running",
+               BackupRun.created_at.is_not(None),
+               BackupRun.created_at <= cutoff)
+        .values(
+            status="failed",
+            error=("Backup was interrupted (Sangam stopped while "
+                   "it was running), so it did not finish. Run "
+                   "the backup again."),
+            finished_at=datetime.now(UTC))
+        .execution_options(synchronize_session=False))
+    reconciled = result.rowcount or 0
     if reconciled:
         await db.commit()
     return reconciled
