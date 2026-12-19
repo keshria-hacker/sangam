@@ -1584,3 +1584,12 @@ input:disabled,select:disabled,textarea:disabled{opacity:.55;cursor:not-allowed;
 @media (prefers-reduced-motion:reduce){
   .tool-tab-body details[open]>:not(summary){animation:none;}
 }
+/* FIX46-H design-apps reference toolkit (docs/planning/fix46/):
+   mechanism-only, Sangam tokens, lazy sheet — first-load pin
+   untouched. Poster guide grid (view-only, never exported) and a
+   transparency checkerboard behind gallery pictures so clear areas
+   read as clear, not white. */
+.poster-grid-overlay{position:absolute;inset:0;pointer-events:none;opacity:.4;
+  background-image:linear-gradient(to right,var(--border) 1px,transparent 1px),
+    linear-gradient(to bottom,var(--border) 1px,transparent 1px);}
+.gallery-item img{background:repeating-conic-gradient(var(--bg-elevated-2) 0% 25%,var(--bg-elevated) 0% 50%) 0 0/20px 20px;}

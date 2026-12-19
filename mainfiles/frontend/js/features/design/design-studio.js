@@ -151,6 +151,7 @@ export function renderDesignTab(bodyEl) {
             <button class="icon-btn" id="dsDownload" title="Generate a design first" aria-label="Download HTML" disabled><i class="fa-solid fa-download" aria-hidden="true"></i></button>
           </div>
         </div>
+        <p class="settings-hint">Download gives one HTML file you own. Pictures or fonts the design loads from the internet stay as links in that file, so it needs internet for those parts.</p>
         <p class="settings-hint" id="dsPreviewStatus" role="status" hidden></p>
         <p class="settings-hint" id="dsDownloadStatus" role="status" hidden></p>
         <div class="ds-preview-viewport" role="region" aria-label="Design preview viewport" data-empty="true">
