@@ -64,7 +64,11 @@ function addCodeDocumentActions(response, chatId, messageId) {
     const status = document.createElement('span');
     status.className = 'settings-hint code-document-status';
     status.setAttribute('role', 'status');
-    controls.append(button, status);
+    // FIX41-A: secondary code actions live in the overflow menu
+    // markdown.js built; Run (below) stays a visible primary.
+    const moreMenu = controls.querySelector('.code-more-menu');
+    (moreMenu || controls).append(button);
+    controls.append(status);
 
     let artifactId;
     button.addEventListener('click', async () => {
@@ -133,7 +137,9 @@ function addCodeDocumentActions(response, chatId, messageId) {
           output.textContent = `Could not run. ${error.message}`;
         } finally { run.disabled = false; }
       });
-      controls.appendChild(run);
+      const moreWrap = controls.querySelector('.code-more-wrap');
+      if (moreWrap) controls.insertBefore(run, moreWrap);
+      else controls.appendChild(run);
     }
     if (savedReply) {
       const edit = document.createElement('button');
@@ -176,7 +182,7 @@ function addCodeDocumentActions(response, chatId, messageId) {
         block.append(area, save, cancel);
         area.focus();
       });
-      controls.appendChild(edit);
+      (controls.querySelector('.code-more-menu') || controls).appendChild(edit);
     }
   });
 }
@@ -2269,12 +2275,15 @@ function buildMessageNode(msg, {
       ${reloadArtifacts.length ? '<div class="msg-artifacts"></div>' : ''}
       ${mediaHtml(msg, { chatId, messageId: msg.id })}
       ${labelMarkup(msg.labels)}
+      ${!msg.interrupted && msg.generation?.truncated === true ? `<div class="msg-truncated-notice" role="status">
+        <span class="msg-stopped" data-test-id="msg-truncated"><strong>Stopped at the length limit.</strong> This reply may be incomplete.</span>
+        ${msg.content.length <= 100_000 ? '<button type="button" class="continue-reply-btn" data-test-id="continue-reply-btn">Continue reply</button>' : ''}
+      </div>` : ''}
       <div class="msg-actions always-visible" role="group" aria-label="Message actions">
         <button type="button" class="msg-action-btn copy-msg-btn" data-test-id="copy-msg-btn" aria-label="Copy message"><i class="fa-regular fa-copy" aria-hidden="true"></i> <span class="msg-action-label">Copy</span></button>
         <button type="button" class="msg-action-btn copy-selection-btn" hidden>Copy selection</button>
         ${msg.interrupted ? `<span class="msg-stopped" data-test-id="msg-stopped">${msg.incompleteStream ? 'Response interrupted' : 'Stopped'}</span>` : ''}
-        ${!msg.interrupted && msg.generation?.truncated === true ? '<span class="msg-stopped" data-test-id="msg-truncated">Stopped at the length limit — this reply may be incomplete</span>' : ''}
-        ${(msg.interrupted || msg.generation?.truncated === true) && msg.content.length <= 100_000 ? '<button type="button" class="msg-action-btn continue-reply-btn" data-test-id="continue-reply-btn">Continue reply</button>' : ''}
+        ${msg.interrupted && msg.content.length <= 100_000 ? '<button type="button" class="msg-action-btn continue-reply-btn" data-test-id="continue-reply-btn">Continue reply</button>' : ''}
         <button class="msg-action-btn regenerate-btn" data-test-id="regenerate-btn" aria-label="Regenerate response"><i class="fa-solid fa-arrow-rotate-right" aria-hidden="true"></i> <span class="msg-action-label">Regenerate</span></button>
         ${Array.isArray(msg.generation?.versions) && msg.generation.versions.length ? `<span class="msg-version-pager" data-test-id="msg-version-pager" role="group" aria-label="Earlier versions of this reply">
           <button type="button" class="msg-action-btn version-prev-btn" aria-label="View earlier version">‹</button>

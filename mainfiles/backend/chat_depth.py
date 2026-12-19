@@ -49,7 +49,7 @@ logger = logging.getLogger("sangam.chat_depth")
 
 MAX_STEER_MESSAGES = 20
 MAX_QUEUED_PER_CHAT = 10
-MAX_FOLLOWUPS = 4
+MAX_FOLLOWUPS = 3  # FIX41-A: fewer, clearer chips
 _HISTORY_LIMIT = 100
 
 # Live worker tasks, keyed by turn id. The DB row is the durable
@@ -173,36 +173,26 @@ def extractive_summary(messages: list[Any], focus: str = "") -> str:
 
 
 # ------------------------------------------------------------- follow-ups
-_QUESTION_RE = re.compile(r"[^.!?\n]{8,140}\?")
-
-
 def heuristic_followups(last_user: str, last_assistant: str) -> list[str]:
-    """Deterministic follow-up chips from the last reply's own shape:
-    its questions first, then its headings, then generic deepenings.
+    """Deterministic follow-up chips from the last reply's headings,
+    in the user's own voice ("Tell me more about X"). The reply's
+    own questions are assistant-voice ("Want an example?") — as a
+    chip the user would send, they read as confusing, so they are
+    not used. Nothing generic either: an empty list (no chips
+    shown) beats an irrelevant suggestion.
     Used when no model is configured/answers — labelled heuristic."""
     chips: list[str] = []
-    for match in _QUESTION_RE.findall(last_assistant or ""):
-        q = match.strip().lstrip("-*# >")
-        if q and q not in chips and len(q) <= 140:
-            chips.append(q)
-        if len(chips) >= 2:
-            break
     for line in (last_assistant or "").splitlines():
         heading = line.strip().lstrip("#").strip().strip("*")
         if line.strip().startswith("#") and 3 <= len(heading) <= 60:
-            chip = f"Go deeper on: {heading}"
+            chip = f"Tell me more about {heading}"
             if chip not in chips:
                 chips.append(chip)
         if len(chips) >= MAX_FOLLOWUPS:
             break
-    for generic in ("Give me a concrete example",
-                    "What are the trade-offs?",
-                    "Summarise this in 3 bullet points",
-                    "What should I do next?"):
-        if len(chips) >= MAX_FOLLOWUPS:
-            break
-        if generic not in chips:
-            chips.append(generic)
+    # FIX41-A: no generic filler chips. They read as confusing,
+    # irrelevant suggestions (owner, 2026-12-19); when the reply
+    # itself offers no clear next question, show nothing.
     return chips[:MAX_FOLLOWUPS]
 
 
@@ -224,11 +214,21 @@ def parse_followups(text: str) -> list[str]:
             cleaned = re.sub(r"^\s*(?:[-*•]|\d+[.)])\s*", "", line).strip().strip('"')
             if 3 <= len(cleaned) <= 160:
                 chips.append(cleaned)
+    # FIX41-A: plain, clear, specific only — long, vague, generic
+    # or code/markdown-like suggestions are dropped, not shown.
+    vague = {"give me a concrete example", "what are the trade-offs?",
+             "summarise this in 3 bullet points",
+             "summarize this in 3 bullet points",
+             "what should i do next?", "tell me more", "go deeper",
+             "explain more"}
     seen: set[str] = set()
     out = []
     for chip in chips:
         key = chip.lower()
-        if key not in seen and len(chip) <= 160:
+        if (key not in seen and key not in vague and len(chip) <= 90
+                and len(chip.split()) <= 12
+                and not any(c in chip for c in "`*_#<>")
+                and "http://" not in key and "https://" not in key):
             seen.add(key)
             out.append(chip)
     return out[:MAX_FOLLOWUPS]

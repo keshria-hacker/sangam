@@ -282,12 +282,17 @@ if (location.protocol === 'file:') {
     <!-- Chat view (main tab) -->
     <div class="chat-view" id="chatView" role="tabpanel" aria-labelledby="mainTab" tabindex="-1">
     <div class="chat-compare-bar" id="chatCompareBar" hidden>
-      <button type="button" class="chat-tool-btn" id="chatFindBtn" aria-haspopup="dialog" data-i18n="find_in_chat">Find in chat</button>
-      <button type="button" class="chat-tool-btn" id="chatInstructionsBtn" aria-haspopup="dialog" title="Chat instructions and saved memory" data-i18n="chat_instructions">Chat instructions</button>
-      <button type="button" class="chat-tool-btn" id="chatBranchesBtn" aria-haspopup="dialog" title="Conversation branches — forks of this chat and where they came from"><i class="fa-solid fa-code-branch" aria-hidden="true"></i> Branches</button>
-      <button type="button" class="chat-tool-btn" id="chatCompareBtn">
-        <i class="fa-solid fa-code-compare" aria-hidden="true"></i> Compare conversations
-      </button>
+      <div class="chat-tools-wrap">
+        <button type="button" class="chat-tool-btn chat-tools-btn" id="chatToolsBtn" aria-haspopup="true" aria-expanded="false" title="Find, instructions, branches and compare for this chat">Chat tools <i class="fa-solid fa-chevron-down" aria-hidden="true"></i></button>
+        <div class="chat-tools-menu" hidden role="group" aria-label="Chat tools">
+          <button type="button" class="chat-tool-btn" id="chatFindBtn" aria-haspopup="dialog" data-i18n="find_in_chat">Find in chat</button>
+          <button type="button" class="chat-tool-btn" id="chatInstructionsBtn" aria-haspopup="dialog" title="Chat instructions and saved memory" data-i18n="chat_instructions">Chat instructions</button>
+          <button type="button" class="chat-tool-btn" id="chatBranchesBtn" aria-haspopup="dialog" title="Conversation branches — forks of this chat and where they came from"><i class="fa-solid fa-code-branch" aria-hidden="true"></i> Branches</button>
+          <button type="button" class="chat-tool-btn" id="chatCompareBtn">
+            <i class="fa-solid fa-code-compare" aria-hidden="true"></i> Compare conversations
+          </button>
+        </div>
+      </div>
     </div>
 
     <!-- Chat scroll region -->
@@ -533,12 +538,17 @@ if (location.protocol === 'file:') {
     <template id="chatWorkspaceTemplate">
       <div class="chat-view chat-workspace">
         <div class="chat-compare-bar" data-chat-field="chatCompareBar" hidden>
-          <button type="button" class="chat-tool-btn" data-chat-field="chatFindBtn" aria-haspopup="dialog">Find in chat</button>
-          <button type="button" class="chat-tool-btn" data-chat-field="chatInstructionsBtn" aria-haspopup="dialog" title="Chat instructions and saved memory">Chat instructions</button>
-          <button type="button" class="chat-tool-btn" data-chat-field="chatBranchesBtn" aria-haspopup="dialog" title="Conversation branches"><i class="fa-solid fa-code-branch" aria-hidden="true"></i> Branches</button>
-          <button type="button" class="chat-tool-btn" data-chat-field="chatCompareBtn">
-            <i class="fa-solid fa-code-compare" aria-hidden="true"></i> Compare conversations
-          </button>
+          <div class="chat-tools-wrap">
+            <button type="button" class="chat-tool-btn chat-tools-btn" data-chat-field="chatToolsBtn" aria-haspopup="true" aria-expanded="false" title="Find, instructions, branches and compare for this chat">Chat tools <i class="fa-solid fa-chevron-down" aria-hidden="true"></i></button>
+            <div class="chat-tools-menu" hidden role="group" aria-label="Chat tools">
+              <button type="button" class="chat-tool-btn" data-chat-field="chatFindBtn" aria-haspopup="dialog">Find in chat</button>
+              <button type="button" class="chat-tool-btn" data-chat-field="chatInstructionsBtn" aria-haspopup="dialog" title="Chat instructions and saved memory">Chat instructions</button>
+              <button type="button" class="chat-tool-btn" data-chat-field="chatBranchesBtn" aria-haspopup="dialog" title="Conversation branches"><i class="fa-solid fa-code-branch" aria-hidden="true"></i> Branches</button>
+              <button type="button" class="chat-tool-btn" data-chat-field="chatCompareBtn">
+                <i class="fa-solid fa-code-compare" aria-hidden="true"></i> Compare conversations
+              </button>
+            </div>
+          </div>
         </div>
         <div class="chat-scroll" data-chat-field="chatScroll">
           <div class="chat-column" data-chat-field="chatColumn">

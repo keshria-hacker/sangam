@@ -4938,10 +4938,15 @@ body[data-pref-message-spacing="compact"] .messages{gap:var(--space-6);}
 body[data-pref-message-spacing="roomy"] .messages{gap:var(--space-16);}
 body[data-pref-code-lines-wrap="true"] .code-block pre code{white-space:pre-wrap;overflow-wrap:anywhere;}
 .chat-messages,.chat-scroll .messages,.message-list{max-width:var(--chat-column-width);}
-body[data-pref-chat-bubble="true"] .msg{border-radius:18px;padding:var(--space-5) var(--space-7);background:var(--bg-elevated);}
-body[data-pref-chat-bubble="true"] .msg{border-radius:var(--radius-lg);padding:var(--space-5) var(--space-7);background:var(--bg-elevated);}
-body[data-pref-chat-bubble="true"] .msg.user{margin-left:auto;max-width:82%;background:var(--accent-soft);}
-body[data-pref-chat-bubble="true"][data-pref-assistant-bubble="false"] .msg.assistant{background:transparent;padding-left:0;}
+/* FIX41-A: this preference painted the whole message row — the
+   assistant in a white/black card and the user in a huge brown box
+   (--accent-soft is a text colour, not a surface) around the real
+   bubble: box-in-box. Owner law now: assistant replies are always
+   transparent on the background; the user gets one bubble sized to
+   their words. The preference only strengthens that one bubble. */
+body[data-pref-chat-bubble="true"] .msg.user .msg-content{
+  background:color-mix(in srgb,var(--accent) 16%,var(--user-bubble));
+  border-color:var(--border-strong);}
 body[data-pref-fade-streaming-text="true"] .msg.streaming .msg-body{animation:pref-fade .45s ease;}
 @keyframes pref-fade{from{opacity:.35}to{opacity:1}}
 body[data-pref-collapse-code-blocks="true"] .msg pre{max-height:180px;overflow:auto;}
@@ -7721,3 +7726,109 @@ input[type="range"]{accent-color:var(--accent);}
 .msg-media .media-item video{display:block;width:min(480px,100%);
   aspect-ratio:16/9;background:var(--bg-surface);
   border-radius:var(--radius-sm);}
+
+/* FIX41-A: chat premium from the owner's laptop photos (2026-12-19).
+   Reference pattern (Claude/ChatGPT-class, measured ranges in
+   docs/planning/fix13/REFERENCE-SPECS.md): assistant = plain text on
+   the background, no card; user = one right bubble 18-24px radius,
+   max ~70-75%, sized to content; code header = slim strip, copy
+   primary, the rest behind one menu; chat-level tools behind one
+   quiet button, not a permanent link row. Sangam paper/chalk kept.
+   Composer geometry untouched (788x100 desktop, 374x134 phone). */
+/* 1. Transparent assistant, single user bubble. */
+.msg.assistant,.msg.assistant .msg-body,.assistant-response{
+  background:transparent;border:none;box-shadow:none;}
+.msg.assistant{padding:0;}
+.msg.user{background:transparent;border:none;box-shadow:none;padding:0;}
+.msg.user .msg-content{width:fit-content;max-width:100%;
+  padding:var(--space-5) var(--space-8);border-radius:var(--radius-lg);
+  border-top-right-radius:var(--radius-lg);}
+@media (min-width:641px){
+  .msg.user .msg-content{max-width:min(75%,40rem);}
+}
+/* 2. Code toolbar: Copy/Expand/Run visible, rest in one menu. */
+.code-block-controls{align-items:center;gap:var(--space-2);
+  padding:var(--space-2) var(--space-3);}
+.code-block-controls .copy-code-btn{min-height:32px;
+  border-color:transparent;color:var(--text-secondary);
+  font-size:var(--text-meta);padding:var(--space-2) var(--space-4);}
+.code-block-controls .copy-code-btn:hover{
+  background:var(--code-block-btn-hover-bg);color:var(--text-primary);
+  border-color:transparent;}
+.code-block-controls .run-code-btn{color:var(--accent-soft);
+  font-weight:600;}
+.code-more-wrap{position:relative;display:inline-flex;}
+.code-more-btn{min-width:36px;justify-content:center;}
+.code-more-menu{position:absolute;right:0;top:calc(100% + 6px);
+  z-index:var(--z-menu);display:flex;flex-direction:column;
+  gap:var(--space-1);width:min(248px,calc(100vw - 32px));
+  padding:var(--space-3);background:var(--surface-raised);
+  border:1px solid var(--border);border-radius:var(--radius-md);
+  box-shadow:var(--shadow-3);}
+.code-more-menu[hidden]{display:none;}
+.code-more-menu .copy-code-btn{justify-content:flex-start;width:100%;
+  min-height:36px;padding:var(--space-3) var(--space-5);
+  border-radius:var(--radius-sm);color:var(--text-primary);
+  font-size:var(--text-sm);text-align:start;}
+.code-more-menu .copy-code-btn[aria-pressed="true"]{
+  background:var(--bg-hover);font-weight:600;}
+/* The menu must escape the code card and the message containment. */
+.code-block:has(.code-more-menu:not([hidden])){overflow:visible;
+  position:relative;z-index:var(--z-menu);}
+.msg:has(.code-more-menu:not([hidden])){
+  content-visibility:visible;position:relative;z-index:var(--z-menu);}
+/* 3. Chat tools: one quiet button, menu anchored to it. */
+.chat-tools-wrap{position:relative;display:inline-flex;}
+.chat-tools-btn{min-height:32px;font-size:var(--text-meta);
+  color:var(--text-secondary);opacity:1;}
+.chat-tools-btn i{font-size:var(--text-micro);}
+.chat-tools-menu{position:absolute;right:0;top:calc(100% + 6px);
+  z-index:var(--z-menu);display:flex;flex-direction:column;
+  gap:var(--space-1);width:min(264px,calc(100vw - 32px));
+  padding:var(--space-3);background:var(--surface-raised);
+  border:1px solid var(--border);border-radius:var(--radius-md);
+  box-shadow:var(--shadow-3);}
+.chat-tools-menu[hidden]{display:none;}
+.chat-tools-menu .chat-tool-btn{justify-content:flex-start;width:100%;
+  min-height:36px;padding:var(--space-3) var(--space-5);
+  border-radius:var(--radius-sm);color:var(--text-primary);
+  font-size:var(--text-sm);opacity:1;text-align:start;}
+.chat-tools-menu .chat-tool-btn:hover,
+.chat-tools-menu .chat-tool-btn:focus-visible{background:var(--bg-hover);}
+/* 4. Follow-up chips: quiet, clear words fully visible, one row in
+   the message flow — the composer never grows for them. */
+.chat-followups{align-items:center;gap:var(--space-3);}
+.chat-followups-label{flex:0 0 auto;font-size:var(--text-meta);
+  color:var(--text-tertiary);}
+.chat-followup-chip{white-space:normal;text-align:start;
+  max-inline-size:min(420px,85%);min-height:36px;
+  padding:var(--space-3) var(--space-6);border-radius:var(--radius-lg);
+  font-size:var(--text-sm);color:var(--text-secondary);
+  background:transparent;border:1px solid var(--border);}
+.chat-followup-chip:hover{background:var(--bg-hover);
+  color:var(--text-primary);border-color:var(--border-strong);}
+/* 5. Length-limit notice: plain words, Continue obvious. */
+.msg-truncated-notice{display:flex;flex-wrap:wrap;align-items:center;
+  gap:var(--space-4) var(--space-6);margin-top:var(--space-6);
+  padding:var(--space-5) var(--space-7);
+  background:var(--warning-soft);border:1px solid var(--border-soft);
+  border-radius:var(--radius-12);font-size:var(--text-sm);
+  color:var(--text-primary);}
+.msg-truncated-notice .msg-stopped{color:var(--text-primary);
+  font-style:normal;}
+.msg-truncated-notice .continue-reply-btn{min-height:36px;
+  padding:var(--space-3) var(--space-8);border:none;
+  border-radius:var(--radius-sm);background:var(--accent);
+  color:var(--on-accent);font-size:var(--text-sm);font-weight:600;
+  cursor:pointer;}
+.msg-truncated-notice .continue-reply-btn:hover{filter:brightness(1.08);}
+.messages[data-generating] .msg-truncated-notice .continue-reply-btn{
+  display:none;}
+/* Touch: every new/quiet target keeps the 44px floor. */
+@media (pointer:coarse){
+  .code-block-controls .copy-code-btn,.code-more-btn,
+  .code-more-menu .copy-code-btn,.chat-tools-btn,
+  .chat-tools-menu .chat-tool-btn,.chat-followup-chip,
+  .msg-truncated-notice .continue-reply-btn{min-height:44px;}
+  .code-more-btn{min-width:44px;}
+}

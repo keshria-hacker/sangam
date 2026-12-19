@@ -485,7 +485,7 @@ class FollowUpsIn(BaseModel):
 async def follow_up_suggestions(chat_id: str, payload: FollowUpsIn,
                                 db: AsyncSession = Depends(get_db),
                                 current_user=Depends(get_current_user)):
-    """3-4 next-message chips for the last assistant reply. Cached on
+    """Up to 3 next-message chips for the last assistant reply. Cached on
     the message (generation_json.followups) so reopening costs no
     model call; ``refresh`` regenerates. No model → deterministic
     heuristic chips, labelled by source either way."""
@@ -530,10 +530,14 @@ async def follow_up_suggestions(chat_id: str, payload: FollowUpsIn,
     if model_id and llm._resolve_model(model_id):
         _template = str(_blob.get("followUpPrompt") or "").strip()
         prompt = (_template + "\n\n" if _template else "") + (
-            "Suggest 4 short follow-up messages the user might send next "
-            "in this conversation. Each under 12 words, specific to the "
-            "reply, varied (deeper, example, trade-offs, next step). "
-            "Reply with ONLY a JSON list of strings.\n\n"
+            "Suggest up to 3 short follow-up messages the user might "
+            "send next, only when there is a clear, natural next step "
+            "in this reply. If the reply is complete, a greeting, or "
+            "has no clear next step, reply with ONLY []. Each "
+            "suggestion: under 8 words, plain everyday words, one "
+            "clear request specific to this reply. No vague or "
+            "generic suggestions. Reply with ONLY a JSON list of "
+            "strings.\n\n"
             f"User asked: {last_user[:1000]}\n\n"
             f"Assistant replied: {(last_assistant.content or '')[:4000]}")
         try:
