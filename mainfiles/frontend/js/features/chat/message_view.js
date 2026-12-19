@@ -68,7 +68,10 @@ function addCodeDocumentActions(response, chatId, messageId) {
     // markdown.js built; Run (below) stays a visible primary.
     const moreMenu = controls.querySelector('.code-more-menu');
     (moreMenu || controls).append(button);
-    controls.append(status);
+    // FIX43-A: status words ("Saving code…", incomplete warning)
+    // sat inside the slim header and wrapped it. They are their own
+    // quiet line under the header; empty takes no space (CSS).
+    controls.after(status);
 
     let artifactId;
     button.addEventListener('click', async () => {
@@ -78,7 +81,11 @@ function addCodeDocumentActions(response, chatId, messageId) {
       let finish;
       try {
         const { getActiveTabId, openArtifactPreferred } = await import('../tabs/tabs.js');
-        if (!button.getClientRects().length) return;
+        // FIX43-A: no visibility check here. Since FIX41 this button
+        // lives in the code overflow menu, which closes on click —
+        // getClientRects() was empty by the time the import landed,
+        // so "Open code in Documents" silently did nothing, every
+        // time. The originating-tab check below is the real guard.
         const originatingTab = getActiveTabId();
         if (savedReply || !artifactId) {
           finish = startChatAction(button);
@@ -99,7 +106,7 @@ function addCodeDocumentActions(response, chatId, messageId) {
             ? `This code looks incomplete: ${completeness.issues[0]} — saved as-is.`
             : '';
         }
-        if (!button.getClientRects().length || getActiveTabId() !== originatingTab) return;
+        if (getActiveTabId() !== originatingTab) return;
         const opened = openArtifactPreferred(artifactId);
         if (opened && !opened.beside) document.getElementById(`tab-${opened.tabId}`)?.focus();
       } catch (error) {
@@ -2310,7 +2317,7 @@ function buildMessageNode(msg, {
       ${mediaHtml(msg, { chatId, messageId: msg.id })}
       ${labelMarkup(msg.labels)}
       ${!msg.interrupted && msg.generation?.truncated === true ? `<div class="msg-truncated-notice" role="status">
-        <span class="msg-stopped" data-test-id="msg-truncated"><strong>Stopped at the length limit.</strong> This reply is incomplete${codeIncomplete ? ' and the code may not run' : ''}. Continue reply carries on from here${smallModel ? '; a small local model may still make mistakes — a bigger model writes code more reliably' : ''}.</span>
+        <span class="msg-stopped" data-test-id="msg-truncated"><strong>Stopped at the length limit.</strong> This reply is incomplete${codeIncomplete ? ' and the code may not run' : ''}. ${msg.content.length <= 100_000 ? 'Continue reply carries on from here' : 'It is too long to continue here — ask for the next part in a new message'}${smallModel ? '; a small local model may still make mistakes — a bigger model writes code more reliably' : ''}.</span>
         ${msg.content.length <= 100_000 ? '<button type="button" class="continue-reply-btn" data-test-id="continue-reply-btn">Continue reply</button>' : ''}
       </div>` : ''}
       ${truncatedHtml}

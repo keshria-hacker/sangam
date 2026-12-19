@@ -29,8 +29,8 @@ NEW_SETTINGS = {
     "displayFontFamily": ("string", ""),
     "sidebarWidth": ("number", 280),
     "sidebarStartsOpen": ("boolean", True),
-    "showMessageTimes": ("boolean", True),
-    "showMessageAvatars": ("boolean", True),
+    "showMessageTimes": ("boolean", False),
+    "showMessageAvatars": ("boolean", False),
     "welcomeShloka": ("boolean", True),
 }
 

@@ -119,9 +119,9 @@ export const SETTINGS_SCHEMA = [
   { key: 'welcomeShloka', label: 'Daily shloka on welcome', description: 'Show the daily Bhagavad Gita shloka on the welcome screen. The Namaste greeting and artwork have their own switch above.', type: 'boolean',
     default: true, category: 'appearance' },
   { key: 'showMessageTimes', label: 'Show message times', description: 'Show the time beside each message in a chat.', type: 'boolean',
-    default: true, category: 'chat' },
+    default: false, category: 'chat' },
   { key: 'showMessageAvatars', label: 'Show message pictures', description: 'Show the small picture beside each message in a chat.', type: 'boolean',
-    default: true, category: 'chat' },
+    default: false, category: 'chat' },
   // P39-UI32-CUSTOM: the "+" menu is yours (deferred in P38-CUSTOMIZE),
   // plus letter spacing and exact chat width. The picker lists are
   // JSON-string settings edited in Personalization › Your + menu, never

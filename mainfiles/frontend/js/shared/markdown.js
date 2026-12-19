@@ -1067,9 +1067,20 @@ export function enhanceCodeBlocks(container) {
       moreMenu.hidden = true;
       moreMenu.setAttribute('role', 'group');
       moreMenu.setAttribute('aria-label', 'More code actions');
+      // FIX43-A: the outside-click handler lives only while the
+      // menu is open. It used to be one permanent document listener
+      // per code block — a long chat with many blocks slowed every
+      // click in the app and leaked the detached blocks.
+      const onDocumentClick = (event) => {
+        if (!moreMenu.hidden && !moreWrap.contains(event.target)) {
+          setMoreOpen(false);
+        }
+      };
       const setMoreOpen = (open) => {
         moreMenu.hidden = !open;
         moreBtn.setAttribute('aria-expanded', String(open));
+        if (open) document.addEventListener('click', onDocumentClick);
+        else document.removeEventListener('click', onDocumentClick);
       };
       moreBtn.addEventListener('click', () => setMoreOpen(moreMenu.hidden));
       moreMenu.addEventListener('click', (event) => {
@@ -1084,11 +1095,6 @@ export function enhanceCodeBlocks(container) {
       });
       moreWrap.addEventListener('focusout', (event) => {
         if (!moreWrap.contains(event.relatedTarget)) setMoreOpen(false);
-      });
-      document.addEventListener('click', (event) => {
-        if (!moreMenu.hidden && !moreWrap.contains(event.target)) {
-          setMoreOpen(false);
-        }
       });
       moreWrap.append(moreBtn, moreMenu);
       controls.append(copyBtn);
@@ -1239,7 +1245,14 @@ function enhanceTables(container) {
     scroller.setAttribute('role', 'region');
     scroller.setAttribute('aria-label', table.caption?.textContent.trim() || 'Scrollable response table');
     const controls = document.createElement('div');
-    controls.className = 'code-block-controls';
+    controls.className = 'code-block-controls table-controls';
+    // FIX43-A: same slim header as code — what it is on the left,
+    // actions on the right. Two buttons floating over an anonymous
+    // table read as random clutter.
+    const tableLabel = document.createElement('span');
+    tableLabel.className = 'code-lang';
+    tableLabel.textContent = 'Table';
+    controls.append(tableLabel);
     const rows = () => Array.from(table.rows, (row) => Array.from(row.cells, (cell) => cell.textContent.trim()));
     controls.append(makeButton('Copy table', async () => {
       try {

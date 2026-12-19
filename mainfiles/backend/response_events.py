@@ -1124,10 +1124,17 @@ def redact_secrets_and_pii(text: str) -> str:
 
 
 def normalize_finish_reason(reason: Any) -> FinishReason:  # noqa: PLR0911
-    value = str(reason or "").lower()
+    # FIX43-A: providers spell the same stop many ways ("MAX_TOKENS",
+    # "model_context_window_exceeded", "max-completion-tokens").
+    # Anything unrecognised read as UNKNOWN, so a length-cut reply
+    # looked finished — silent incomplete, the owner's snake game.
+    value = str(reason or "").strip().lower().replace("-", "_").replace(" ", "_")
     if value in {"stop", "end_turn", "done", "complete", "completed"}:
         return FinishReason.STOP
-    if value in {"length", "max_tokens", "max_output_tokens", "token_limit"}:
+    if value in {"length", "max_tokens", "max_output_tokens", "token_limit",
+                 "max_completion_tokens", "output_limit", "output_token_limit",
+                 "context_length_exceeded", "model_context_window_exceeded",
+                 "context_window_exceeded", "max_context_length"}:
         return FinishReason.LENGTH
     if value in {"tool_calls", "tool_use", "function_call", "tool"}:
         return FinishReason.TOOL

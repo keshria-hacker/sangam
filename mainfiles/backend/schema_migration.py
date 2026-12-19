@@ -258,8 +258,8 @@ SETTINGS_TABLE: dict[str, dict] = {
     "sidebarWidth": {"type": "number", "default": 280, "min": 220, "max": 420},
     "sidebarStartsOpen": {"type": "boolean", "default": True},
     "welcomeShloka": {"type": "boolean", "default": True},
-    "showMessageTimes": {"type": "boolean", "default": True},
-    "showMessageAvatars": {"type": "boolean", "default": True},
+    "showMessageTimes": {"type": "boolean", "default": False},
+    "showMessageAvatars": {"type": "boolean", "default": False},
     # P39-UI32-CUSTOM: "+" menu choice/order + hidden features (JSON
     # lists of feature ids, content-validated below), letter spacing,
     # exact chat width (mirrors settings_schema.js).
