@@ -215,6 +215,10 @@ _SECRET_KEY_RE = re.compile(
     r"gcp[_-]?service[_-]?account|amqp[_-]?url|"
     r"(?:deploy|anon|payment)[_-]?key|"
     r"(?<![A-Za-z])pat(?![A-Za-z])|signing[_-]?certificate|"
+    r"saml[_-]?assertion|bluetooth[_-]?key|"
+    r"driver[_-]?licen[cs]e|ration[_-]?card|cin[_-]?number|"
+    r"bitcoin[_-]?address|presigned[_-]?url|signed[_-]?url|"
+    r"login[_-]?code|2fa[_-]?code|two[_-]?factor[_-]?code|"
     r"(?<![a-z])(?:passport|psk)(?![a-z]))", re.IGNORECASE)
 # FIX3-CHAT: a bare "key"/"auth" field is secret only when its value
 # is credential-shaped — setting_restore payloads legitimately carry

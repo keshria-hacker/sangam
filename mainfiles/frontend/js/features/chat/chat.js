@@ -151,6 +151,14 @@ export function joinContinuation(prefix, continuation) {
         return text.slice(size);
       }
     }
+    // FIX45-B mirror: partial-line restart overlap.
+    for (let size = Math.min(limit, 120); size > 3; size -= 1) {
+      const overlap = text.slice(0, size);
+      if (prefix.endsWith(overlap)
+          && /[^A-Za-z0-9]/.test(overlap) && overlap.trim()) {
+        return text.slice(size);
+      }
+    }
     return text;
   };
   if (openLang !== null) {

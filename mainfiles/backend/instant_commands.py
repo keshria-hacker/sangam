@@ -477,15 +477,35 @@ def _parse_spoken_arithmetic(low: str) -> dict[str, Any] | None:
             return {"command": "calculate",
                     "expression": f"({base}){sign}(({rate}/100)*({base}))"}
         return None
+    # FIX45-B: "tip on 1000 at 10%" / "1000 par 20% discount"
+    # / "1000 par 18% gst" fell through while the percent-first
+    # and verb-first twins worked.
+    par_money = re.fullmatch(
+        r"(.+?)\s+par\s+(.+?)\s*(?:%|percent)\s+"
+        r"(discount|tip|gst)", low)
+    if par_money:
+        amount = _number_value(par_money.group(1))
+        rate = _number_value(par_money.group(2))
+        if amount is not None and rate is not None:
+            expr = (f"({amount})-(({rate}/100)*({amount}))"
+                    if par_money.group(3) == "discount"
+                    else f"({rate}/100)*({amount})")
+            return {"command": "calculate", "expression": expr}
+        return None
     verb_money = re.fullmatch(
         r"(?:(?:calculate|compute|what is|what's)\s+)?"
-        r"(discount|tip)\s+(.+?)\s*(?:%|percent)\s+on\s+(.+)", low)
+        r"(?:(discount|tip)\s+(.+?)\s*(?:%|percent)\s+on\s+(.+)"
+        r"|(discount|tip)\s+on\s+(.+?)\s+at\s+(.+?)"
+        r"\s*(?:%|percent))", low)
     if verb_money:
-        rate = _number_value(verb_money.group(2))
-        amount = _number_value(verb_money.group(3))
+        rate = _number_value(
+            verb_money.group(2) or verb_money.group(6))
+        amount = _number_value(
+            verb_money.group(3) or verb_money.group(5))
         if rate is not None and amount is not None:
             expr = (f"({rate}/100)*({amount})"
-                    if verb_money.group(1) == "tip"
+                    if (verb_money.group(1)
+                        or verb_money.group(4)) == "tip"
                     else f"({amount})-(({rate}/100)*({amount}))")
             return {"command": "calculate", "expression": expr}
         return None
@@ -502,7 +522,9 @@ def _parse_spoken_arithmetic(low: str) -> dict[str, Any] | None:
         return None
     gcd_lcm = re.fullmatch(
         r"(?:(?:calculate|compute|what is|what's)\s+)?(?:the\s+)?"
-        r"(gcd|hcf|lcm)\s+of\s+(.+?)\s+and\s+(.+)", low)
+        # FIX45-B: bare "gcd 12 18" / "lcm 12, 18" fell through.
+        r"(gcd|hcf|lcm)(?:\s+of)?\s+(.+?)"
+        r"(?:\s+and\s+|,\s*|\s+)(.+)", low)
     if gcd_lcm:
         a = _number_value(gcd_lcm.group(2))
         b = _number_value(gcd_lcm.group(3))
@@ -906,6 +928,10 @@ def _parse_square_root(low: str) -> dict[str, Any] | None:
         r"(?:calculate|compute|what is|what's)?\s*(?:the\s+)?"
         r"(?:square root|sqrt)(?: of)?\s+(.+)", low)
     if not match:
+        # FIX45-B: "144 ka square root" fell through.
+        match = re.fullmatch(
+            r"(.+?)\s+ka\s+(?:square root|sqrt)", low)
+    if not match:
         return None
     rest = match.group(1).strip()
     if re.fullmatch(r"-?[0-9][0-9,]*(?:\.[0-9]+)?", rest):
@@ -1033,6 +1059,23 @@ def _parse_convert(low: str) -> dict[str, Any] | None:
                     "text": f"{amount} {hindi_conv.group(2)} to "
                             f"{hindi_conv.group(3)}"}
         return None
+    # FIX45-B: "celsius to fahrenheit 100" (unit-first, the
+    # spoken order) fell through while "100 celsius in
+    # fahrenheit" worked. Known units only.
+    _known_units = (
+        "celsius|fahrenheit|kelvin|km|kilometres?|kilometers?|"
+        "miles?|metres?|meters?|cm|centimetres?|centimeters?|"
+        "mm|feet|foot|inches|inch|kg|kilograms?|grams?|"
+        "pounds?|lbs?|litres?|liters?|ml|hours?|minutes?|"
+        "seconds?|days?|weeks?")
+    reversed_conv = re.fullmatch(
+        rf"({_known_units})\s+(?:to|in)\s+({_known_units})\s+"
+        r"(-?[0-9][0-9,]*(?:\.[0-9]+)?)", low)
+    if reversed_conv:
+        return {"command": "convert", "explicit": False,
+                "text": f"{reversed_conv.group(3).replace(',', '')} "
+                        f"{reversed_conv.group(1)} to "
+                        f"{reversed_conv.group(2)}"}
     match = re.fullmatch(
         r"(convert\s+)?(-?[0-9][0-9,]*(?:\.[0-9]+)?)\s*°?\s*"
         r"([a-z][a-z0-9 /]*?)\s+(?:to|in)\s+°?\s*([a-z][a-z0-9 /]*)",
@@ -1311,6 +1354,11 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
             "what year is it", "current year", "current month",
             # FIX16-E2E: Hindi spoken date/day, same defect class.
             "aaj ki tareekh kya hai", "aaj ki tarikh kya hai",
+            # FIX45-B: "aaj ki date kya hai" / "what is today
+            # date" fell through while tareekh/today's-date worked.
+            "aaj ki date kya hai", "aaj date kya hai",
+            "aaj ki date batao", "what is today date",
+            "what is todays date", "today ki date kya hai",
             "tareekh batao", "aaj kaun sa din hai",
             "aaj konsa din hai", "aaj kaunsi tareekh hai",
             "आज की तारीख क्या है", "तारीख बताओ",
@@ -1443,10 +1491,12 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     # FIX43-E2E: "multiplication table 9" (no "of") fell through.
     table = re.fullmatch(
         r"(?:multiplication )?table (?:of )?(\d{1,3})"
-        r"|(\d{1,3}) times table", low)
+        # FIX45-B: "7 ka table" fell through.
+        r"|(\d{1,3}) times table|(\d{1,3}) ka table", low)
     if table:
         return {"command": "times_table",
-                "value": int(table.group(1) or table.group(2))}
+                "value": int(table.group(1) or table.group(2)
+                             or table.group(3))}
     primes = re.fullmatch(
         r"prime numbers (?:up to|till|until|below) (\d{1,4})", low)
     if primes and 2 <= int(primes.group(1)) <= 1000:
@@ -1812,16 +1862,36 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     # "lowest number of ..." fell through though largest/
     # smallest worked; numeric compare did too.
     extreme = re.fullmatch(
-        r"(largest|biggest|greatest|highest|maximum|smallest|"
-        r"lowest|minimum)(?: number)? of "
+        # FIX45-B: "max of 10 20 30" / "min of ..." fell
+        # through while maximum/minimum worked.
+        r"(largest|biggest|greatest|highest|maximum|max|smallest|"
+        r"lowest|minimum|min)(?: number)? of "
         r"(-?\d+(?:\.\d+)?(?:[ ,]+(?:and )?-?\d+(?:\.\d+)?)+)",
         low)
     if extreme:
         values = [float(v) for v in re.findall(
             r"-?\d+(?:\.\d+)?", extreme.group(2))]
         if 2 <= len(values) <= 50:
+            kind = {"max": "maximum",
+                    "min": "minimum"}.get(extreme.group(1),
+                                          extreme.group(1))
             return {"command": "extreme",
-                    "kind": extreme.group(1), "values": values}
+                    "kind": kind, "values": values}
+        return None
+    # FIX45-B: "10 20 30 ka total/average" fell through while
+    # "total of 10 20 30" worked.
+    ka_listing = re.fullmatch(
+        r"(-?\d+(?:\.\d+)?(?:[ ,]+-?\d+(?:\.\d+)?)+)"
+        r"\s+ka\s+(total|sum|average|mean)", low)
+    if ka_listing:
+        values = re.findall(r"-?\d+(?:\.\d+)?",
+                             ka_listing.group(1))
+        if 2 <= len(values) <= 50:
+            joined = "+".join(f"({v})" for v in values)
+            expr = (f"({joined})/{len(values)}"
+                    if ka_listing.group(2) in ("average", "mean")
+                    else joined)
+            return {"command": "calculate", "expression": expr}
         return None
     compare_nums = re.fullmatch(
         r"(?:compare (-?\d+(?:\.\d+)?) (?:and|with|to) "
@@ -1930,7 +2000,9 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
         # summary [of] 10 20 30" fell through while "analyze
         # ..." / "data analysis ..." worked (owner: analyze
         # not working). Same strict whole-message grammar.
-        r"(?:\s+of)?|(?:statistics|stats|summary)(?:\s+of)?)"
+        r"(?:\s+of)?|(?:statistics|stats|summary)(?:\s+of)?"
+        # FIX45-B: "analysis of 100 200 300" fell through.
+        r"|analysis\s+of)"
         r"\s*[:\-]?\s+(.+)", low)
     if analyze_nums:
         # FIX43-B: the FIX42 grammar still lost ordinary forms —
@@ -1972,8 +2044,14 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
         # "30°c 32°c", ".5 .75", "jan|100" and a trailing
         # "average" all fell through. Normalise each stated
         # form; strict whole-message grammar still applies.
-        rest = re.sub(r"\s+(?:average|mean|total|sum)$", "",
-                      rest)
+        # FIX45-B: trailing median/mode/highest/lowest/graph/
+        # chart/trend asks fell through while trailing
+        # average/total worked — the full analysis already
+        # reports every one of those sections.
+        rest = re.sub(
+            r"\s+(?:average|mean|total|sum|median|mode|range|"
+            r"highest|lowest|maximum|minimum|max|min|graph|"
+            r"chart|trend|analysis)$", "", rest)
         # Repeated "80 out of 100, 90 out of 100" (the trailing
         # one was already lifted into out_of above).
         if out_of is not None:

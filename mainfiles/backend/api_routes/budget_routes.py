@@ -13,7 +13,7 @@ from typing import Any
 
 from fastapi import Depends, HTTPException
 from fastapi.responses import PlainTextResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -68,7 +68,7 @@ class PreflightIn(BaseModel):
     model: str = Field(min_length=1, max_length=256)
     prompt_chars: int = Field(default=0, ge=0, le=10_000_000)
     max_tokens: int | None = Field(default=None, gt=0, le=128_000)
-    budget_confirmed: bool = False
+    budget_confirmed: StrictBool = False  # FIX45-B
 
 
 async def _status(db: AsyncSession, user_id: str) -> dict[str, Any]:

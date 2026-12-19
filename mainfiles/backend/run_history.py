@@ -436,6 +436,11 @@ _SECRET_KEY_HINTS = (
     "security_question", "gcp_service_account", "amqp_url",
     "deploy_key", "anon_key", "payment_key",
     "signing_certificate",
+    # FIX45-B: replay-only leaks (text/undo/export knew them).
+    "driver_license", "driver_licence", "ration_card",
+    "cin_number", "bitcoin_address", "presigned_url",
+    "signed_url", "login_code", "2fa_code",
+    "two_factor_code", "saml_assertion", "bluetooth_key",
 )
 # FIX8-SEC: segment hints — "x-api-key" contains neither "api_key"
 # nor "apikey", and auth/bearer/session/cookie/webhook keys rode
