@@ -101,23 +101,35 @@ def detect_test_command(workspace: str | Path) -> dict:
     Returns {command: [argv...] | None, source: str}.
     """
     ws = Path(workspace)
+
+    def _read_capped(path: Path, limit: int = 256 * 1024) -> str:
+        # FIX25-BE: detection only needs a prefix; reading a whole
+        # (possibly huge/generated) file into memory was unbounded.
+        with path.open("rb") as handle:
+            return handle.read(limit).decode("utf-8", errors="replace")
+
     pkg = ws / "package.json"
     if pkg.is_file():
         try:
-            data = json.loads(pkg.read_text(encoding="utf-8"))
-            test_script = (data.get("scripts") or {}).get("test")
+            # package.json must parse whole; allow a generous cap.
+            data = json.loads(_read_capped(pkg, 2 * 1024 * 1024))
+            # FIX25-BE: a corrupt package.json that parses to a
+            # list/string (or scripts as a list) crashed detection
+            # with AttributeError instead of falling through.
+            scripts = data.get("scripts") if isinstance(data, dict) else None
+            test_script = scripts.get("test") \
+                if isinstance(scripts, dict) else None
             if isinstance(test_script, str) and test_script.strip():
                 # npm test runs the declared script; argv stays shell-free
                 # by invoking npm itself (the script's own content is the
                 # project's, not Sangam's — it runs under the sandbox).
                 return {"command": ["npm", "test"], "source": "package.json scripts.test"}
-        except (OSError, ValueError):
+        except (OSError, ValueError, RecursionError):
             pass
     pyproject = ws / "pyproject.toml"
     if pyproject.is_file():
         try:
-            text = pyproject.read_text(encoding="utf-8")
-            if "pytest" in text:
+            if "pytest" in _read_capped(pyproject):
                 return {"command": ["python", "-m", "pytest", "-q"],
                         "source": "pyproject.toml (pytest)"}
         except OSError:
@@ -129,7 +141,7 @@ def detect_test_command(workspace: str | Path) -> dict:
     if makefile.is_file():
         try:
             if any(line.startswith("test:") for line in
-                   makefile.read_text(encoding="utf-8").splitlines()):
+                   _read_capped(makefile).splitlines()):
                 return {"command": ["make", "test"], "source": "Makefile test target"}
         except OSError:
             pass

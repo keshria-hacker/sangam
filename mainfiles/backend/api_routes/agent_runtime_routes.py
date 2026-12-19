@@ -36,6 +36,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from fastapi import HTTPException
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
 from ..agent_runtime.approval import CHANNEL
@@ -245,14 +246,20 @@ async def runtime_sandbox(payload: SandboxIn):
     ws = Path(payload.workspace)
     if not ws.is_dir():
         raise HTTPException(422, f"workspace is not a directory: {payload.workspace}")
+    # FIX25-BE: git subprocess / worktree creation ran inline on
+    # the event loop — every other request (chat streaming, phone)
+    # stalled behind it. Off-loop, same result.
     if not payload.confirm:
         from ..agent_runtime.sandbox import _is_git_repo
         return {"mode": "preview", "executed": False,
-                "would_create_worktree": _is_git_repo(ws),
+                "would_create_worktree": await run_in_threadpool(
+                    _is_git_repo, ws),
                 "workspace": str(ws),
                 "detail": "Preview only: pass confirm=true to create the "
                           "per-run worktree (or fall back with a warning)."}
-    return default_execution_context(ws, payload.run_id).to_dict()
+    context = await run_in_threadpool(
+        default_execution_context, ws, payload.run_id)
+    return context.to_dict()
 
 
 class VerifyIn(BaseModel):
@@ -266,14 +273,18 @@ async def runtime_verify(payload: VerifyIn):
     ws = Path(payload.workspace)
     if not ws.is_dir():
         raise HTTPException(422, f"workspace is not a directory: {payload.workspace}")
-    detected = detect_test_command(ws)
+    detected = await run_in_threadpool(detect_test_command, ws)
     if not payload.confirm:
         return {"mode": "preview", "executed": False,
                 "command": payload.command or detected["command"],
                 "source": "caller-supplied" if payload.command else detected["source"],
                 "detail": "Preview only: pass confirm=true to run the "
                           "project's own test command under the sandbox."}
-    return run_verify_gate(ws, command=payload.command)
+    # FIX25-BE: the verify gate runs a subprocess with a 300 s
+    # timeout; inline on the event loop it froze the whole app
+    # (chat, phone, health) for the duration of the test run.
+    return await run_in_threadpool(
+        run_verify_gate, ws, command=payload.command)
 
 
 class FlowIn(BaseModel):
