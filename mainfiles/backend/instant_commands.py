@@ -1053,7 +1053,10 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     if not low:
         return None
 
-    if low in ("instant help", "instant commands",
+    # FIX31-E2E: bare "help" / "what can you do" fell through —
+    # the first words a new no-model customer tries.
+    if low in ("instant help", "instant commands", "help",
+               "what can you do",
                "what can you do without a model",
                "what works without a model",
                "commands without a model"):
@@ -1147,7 +1150,8 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
             "what day is it", "what is the date today",
             "what's the date today", "can you tell me the date",
             # FIX12-E2E: the spoken forms a customer actually uses.
-            "date", "what day is today", "which day is today",
+            "date", "date today",
+            "what day is today", "which day is today",
             # FIX26-E2E: "what day is it today" fell through.
             "what day is it today", "which day is it today",
             "tell me what day it is",
@@ -1299,7 +1303,11 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
                # — the shortest spoken briefing asks there are.
                "brief me", "brief me please", "today's briefing",
                "today briefing", "daily briefing", "daily brief",
-               "anything for me"):
+               "anything for me",
+               # FIX31-E2E: "anything urgent" / "any updates" are
+               # the same two-way telling ask.
+               "anything urgent", "any updates", "updates",
+               "anything new"):
         return {"command": "what_needs_me"}
     if re.fullmatch(
             r"(turn (the )?volume (up|down)|volume (up|down)|"
@@ -1349,6 +1357,7 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
         # FIX26-E2E: "add note …" / "create note …" (no "a") fell
         # through while "add task"/"add goal" worked bare.
         r"save a note|save note|add a note|add note|create note|"
+        r"new note|"
         r"make note|note that|remember that)"
         r"(?:\s+saying|\s+that)?([:\s]+)(.+)$",
         raw, flags=re.IGNORECASE)
@@ -1388,21 +1397,28 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     # FIX24-E2E: "add task buy milk" / "create a task to buy
     # milk" fell through — a no-model user could note/remind but
     # not task, though tasks are a first-class surface.
+    # FIX31-E2E: "new task buy milk" / "task: buy milk" fell
+    # through while "add task" worked. Colon form only for the
+    # bare noun, so "task forces are..." still falls through.
     match = re.match(
-        r"(?:add|create|make)(?: a)? task(?: to)?[:\s]+(.+)$",
+        r"(?:add|create|make|new)(?: a)? task(?: to)?[:\s]+(.+)$"
+        r"|task:\s*(.+)$",
         raw, flags=re.IGNORECASE)
-    if match and match.group(1).strip(" ."):
+    if match and (match.group(1) or match.group(2) or "").strip(" ."):
         return {"command": "task",
-                "title": match.group(1).strip()[:200]}
+                "title": (match.group(1) or match.group(2))
+                .strip()[:200]}
 
     # FIX25-E2E: "add goal learn piano" fell through — goals are
     # a first-class surface like tasks (FIX24), same spoken floor.
     match = re.match(
-        r"(?:add|create|make|set)(?: a)? goal(?: to)?[:\s]+(.+)$",
+        r"(?:add|create|make|set|new)(?: a)? goal(?: to)?[:\s]+(.+)$"
+        r"|goal:\s*(.+)$",
         raw, flags=re.IGNORECASE)
-    if match and match.group(1).strip(" ."):
+    if match and (match.group(1) or match.group(2) or "").strip(" ."):
         return {"command": "goal",
-                "title": match.group(1).strip()[:200]}
+                "title": (match.group(1) or match.group(2))
+                .strip()[:200]}
 
     # FIX25-E2E: "set alarm for 7 am" / "wake me at 7" fell
     # through — an alarm is a reminder at a clock time, the most
@@ -1435,11 +1451,42 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     # FIX30-E2E: bare "my tasks" / "my reminders" fell through
     # while "show my tasks" worked — the possessive alone is the
     # whole ask. "my tasks are hard" still falls through.
+    # FIX31-E2E: "open my tasks" / "open my goals" fell through
+    # (no such surface id; reading the list back is the ask), and
+    # "my calendar" / "what's on my calendar today" fell through
+    # while "show my calendar" opened it and bare "my tasks"
+    # worked (FIX30). Look-alikes still fall through.
+    if low in ("my calendar", "what's on my calendar",
+               "what is on my calendar",
+               "what's on my calendar today",
+               "what is on my calendar today",
+               "what's on today", "what is on today"):
+        return {"command": "open_surface",
+                "surface_id": "work.calendar"}
     match = re.fullmatch(
-        r"(?:(?:show|list|tell me|what are)(?: me)?(?: my)?|my)\s+"
-        r"(tasks|reminders|goals|notes)", low)
+        r"(?:(?:show|list|tell me|what are|open)(?: me)?(?: my)?|my)"
+        r"\s+(tasks|reminders|goals|notes)", low)
     if match:
         return {"command": "list_mine", "kind": match.group(1)}
+
+    # FIX31-E2E: "set a reminder for 5 pm to call home" fell
+    # through while "remind me at 5 pm to call" worked — the
+    # alarm/timer verb form applied to reminders.
+    match = re.match(
+        r"(?:set|create|add|make)(?: a)? reminder"
+        r"(?: for)?[:\s]+(.+)$", raw, flags=re.IGNORECASE)
+    if match and match.group(1).strip(" ."):
+        rest = match.group(1).strip()
+        clock = re.match(
+            r"(\d{1,2}(?::\d{2})?\s*(?:am|pm))\s+to\s+(.+)$",
+            rest, flags=re.IGNORECASE)
+        if clock:
+            rest = f"at {clock.group(1)} to {clock.group(2)}"
+        elif rest.lower().startswith("to "):
+            rest = rest[3:].strip()
+        if rest.strip(" ."):
+            return _parse_reminder(rest)
+        return None
 
     match = re.match(r"remind me (?:to\s+)?(.+)$", raw,
                      flags=re.IGNORECASE)

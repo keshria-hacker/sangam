@@ -164,6 +164,13 @@ const CANDIDATE_RE = new RegExp(
   + '|random number between .+ and .+'
   + '|round .+ to [0-9]+ decimal places?'
   + '|(?:absolute value|abs|reciprocal) of .+'
+  // FIX31-E2E: help, my calendar, open-my, new/task:, reminder.
+  + '|help|what can you do|date today|anything urgent|any updates'
+  + '|updates|anything new|my calendar|what(?:\'s| is) on today'
+  + '|what(?:\'s| is) on my calendar(?: today)?'
+  + '|open(?: my)? (?:tasks|reminders|goals|notes)'
+  + '|(?:new (?:task|goal|note)|task:|goal:)[:\\s]+.+'
+  + '|(?:set|create|add|make)(?: a)? reminder(?: for)?[:\\s]+.+'
   + ')(?:\\s+(?:please|now))*[.!?]?\\s*$', 'i');
 
 /** True when the text could be an instant command (open-surface
