@@ -1387,6 +1387,13 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     if (!container) return;
 
     const files = getAttachedFiles();
+    // FIX30-A: re-rendering chips on upload state changes dropped
+    // focused chip buttons to <body>; restore focus after rebuild.
+    const focusedChip = container.contains(document.activeElement)
+      ? document.activeElement.closest?.('.file-chip') : null;
+    const focusedChipId = focusedChip?.dataset.fileDraftId;
+    const focusedChipBtn = focusedChip
+      ? [...document.activeElement.classList].find((c) => c.startsWith('file-chip-')) : null;
     container.innerHTML = '';
 
     files.forEach((f, index) => {
@@ -1442,6 +1449,31 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       container.appendChild(chip);
       if (storedImageId) loadChatImage(chip.querySelector('.file-chip-thumb'), storedImageId);
     });
+    if (focusedChipId) {
+      const chip = container.querySelector(
+        `[data-file-draft-id="${CSS.escape(focusedChipId)}"]`);
+      const target = (focusedChipBtn && chip?.querySelector(`.${focusedChipBtn}`))
+        || chip?.querySelector('.file-chip-remove');
+      (target || elements.messageInput)?.focus();
+    }
+    // FIX30-A: arrows walk the chip strip (FIX29-A pattern).
+    if (!container.dataset.arrowWalk) {
+      container.dataset.arrowWalk = '1';
+      container.addEventListener('keydown', (event) => {
+        if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(event.key)) return;
+        const buttons = [...container.querySelectorAll('button')]
+          .filter((el) => el.offsetParent);
+        const index = buttons.indexOf(event.target.closest?.('button'));
+        if (index < 0 || !buttons.length) return;
+        event.preventDefault();
+        const next = event.key === 'Home' ? 0
+          : event.key === 'End' ? buttons.length - 1
+          : (index + (event.key === 'ArrowRight' ? 1 : -1) + buttons.length)
+            % buttons.length;
+        buttons[next].focus();
+        buttons[next].scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      });
+    }
   }
 
   /**
