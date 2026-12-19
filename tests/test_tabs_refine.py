@@ -93,7 +93,7 @@ def test_reference_catalogue_lives_in_library():
 def test_library_extensions_desc_is_not_a_toggle():
     # D-TAB-12: REF-4 made capability rows read-only status; the registry
     # desc must not promise a toggle that does not exist.
-    features = _read("features/tabs/features.js")
+    features = _read("features/tabs/features_catalogue.js")  # FIX43-D lazy desc
     assert "Toggle registered capabilities" not in features
     assert "status only, managed in Settings" in features
 

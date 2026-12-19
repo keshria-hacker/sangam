@@ -15,6 +15,27 @@ const jobs = new Map(); // id -> job
 const listeners = new Set();
 let seq = 0;
 
+// FIX43-D: finished jobs were kept for the whole session (the
+// prune below was a comment with no code) — a long day of agent/
+// code/media runs accumulated job objects and their abort
+// closures forever, and every emit re-sorted all of them. Keep
+// the newest 100 finished jobs and drop finished jobs older
+// than 24 h; running/needs-you/paused jobs are never pruned.
+const MAX_FINISHED_JOBS = 100;
+const FINISHED_JOB_TTL_MS = 24 * 60 * 60 * 1000;
+
+function pruneFinishedJobs(now = Date.now()) {
+  const finished = [...jobs.values()]
+    .filter((j) => j.endedAt != null)
+    .sort((a, b) => b.endedAt - a.endedAt);
+  finished.forEach((job, index) => {
+    if (index >= MAX_FINISHED_JOBS
+        || now - job.endedAt > FINISHED_JOB_TTL_MS) {
+      jobs.delete(job.id);
+    }
+  });
+}
+
 function emit() {
   const list = [...jobs.values()].sort((a, b) => b.startedAt - a.startedAt);
   for (const fn of listeners) { try { fn(list); } catch {} }
@@ -50,6 +71,7 @@ export function startJob({ kind, title, model = '', abort = null, workspaceId = 
     seen: false,
   };
   jobs.set(id, job);
+  pruneFinishedJobs();
   emit();
   maybeNotify(`Started: ${title}`);
   return id;
@@ -71,6 +93,8 @@ export function finishJob(id, status = 'done', error = null) {
   job.endedAt = Date.now();
   job.error = error;
   job.progress = status === 'done' ? 1 : job.progress;
+  job.abort = null; // release the closure; stop only acts on live jobs
+  pruneFinishedJobs();
   emit();
   if (status === 'done') maybeNotify(`Done: ${job.title}`);
   else if (status === 'failed') maybeNotify(`Failed: ${job.title}`);
@@ -85,9 +109,6 @@ export function stopJob(id) {
   finishJob(id, 'stopped');
 }
 
-/** Stop all running jobs. */
-
-/** Mark a job as seen (clears the unread dot). */
 
 function maybeNotify(message, urgent = false) {
   try {
@@ -99,4 +120,3 @@ function maybeNotify(message, urgent = false) {
   } catch {}
 }
 
-/** Prune finished jobs older than 24h. */

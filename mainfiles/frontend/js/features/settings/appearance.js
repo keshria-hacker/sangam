@@ -12,7 +12,7 @@ import { showToast } from '../../shared/toast.js';
 import { apiFetch } from '../../shared/http.js';
 import { SETTING_KEYS } from '../../shared/settings_core.js';
 import { applyI18n, resolveInitialLang, setLang, setLabelOverrides } from '../../shared/i18n.js';
-import { artworkById, backgroundVariant } from '../../shared/artwork.js';
+import { artworkById, backgroundVariant } from '../../shared/artwork_core.js';
 
 
 let wired = false;

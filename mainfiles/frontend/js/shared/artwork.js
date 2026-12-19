@@ -7,6 +7,9 @@
  * Groups: "welcome" (the framed heart), "scene" (empty chalk backgrounds,
  * the main theme — scene-lotus-dawn is the default), "devotional"
  * (God images, a secondary choice, never the default).
+ *
+ * FIX43-D: labels/catalogue are lazy-surface only; first load
+ * keeps the compact artwork_core.js (group/focal/widths).
  */
 export const ARTWORK = [
   { id: "welcome-krishna-chalk", group: "welcome", label: "Sri Krishna teaching the Bhagavad Gita", focal: [50, 45], widths: [480, 768, 960] },
@@ -31,38 +34,7 @@ export const ARTWORK = [
   { id: "god-lakshmi", group: "devotional", label: "Maa Lakshmi", focal: [55, 68], widths: [320, 768, 1280] },
 ];
 
-export const DEFAULT_BACKGROUND = 'scene-lotus-dawn';
-
-export function artworkById(id) {
-  return ARTWORK.find((a) => a.id === id) || null;
-}
-
-/** Variant URL for a display width (responsive, no distortion).
- * Clamped to a variant that exists: the welcome heart has no 320px
- * file, and asking for one shipped broken poster thumbnails
- * (P11-UI4). Unknown ids pass through unchanged. */
-export function artworkUrl(id, width) {
-  const widths = artworkById(id)?.widths || [];
-  const chosen = widths.find((w) => w >= width) || widths[widths.length - 1] || width;
-  return `assets/welcome/${id}-${chosen}.webp`;
-}
-
-export function artworkSrcset(id, widths) {
-  return widths.map((w) => `${artworkUrl(id, w)} ${w}w`).join(', ');
-}
-
-/** Perfect background variant for this viewport (mobile gets 768,
- *  desktop 1280, large/retina 1920) — fetched only when chosen. */
-export function backgroundVariant(id) {
-  const art = artworkById(id);
-  const widths = (art?.widths || [768]).filter((w) => w >= 768);
-  // P39-MOBILE: a 390px phone at DPR 3 asked for the 1280 variant
-  // (185 KB) for a background shown at 35% opacity, on top of the
-  // 768 auth-scene copy of the same picture. Cap phones at 768 —
-  // same URL as the auth scene, so the browser fetches it once —
-  // and never count more than DPR 2 anywhere.
-  if (window.innerWidth <= 480) return artworkUrl(id, widths[0]);
-  const need = Math.ceil(window.innerWidth * Math.min(window.devicePixelRatio || 1, 2));
-  const width = widths.find((w) => w >= need) || widths[widths.length - 1];
-  return artworkUrl(id, width);
-}
+export {
+  DEFAULT_BACKGROUND, artworkById, artworkUrl, artworkSrcset,
+  backgroundVariant,
+} from './artwork_core.js';

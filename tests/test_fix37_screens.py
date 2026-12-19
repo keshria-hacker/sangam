@@ -65,7 +65,7 @@ def test_coarse_small_button_width():
 
 
 def test_confirm_focus_restore():
-    js = _read("js/shared/confirm.js")
+    js = _read("js/shared/confirm.js") + _read("js/shared/confirm_dialog.js")  # FIX43-D lazy dialog
     assert "let lastFocused = null;" in js
     assert "document.addEventListener('focusin'" in js
     assert "opener?.isConnected && !opener.disabled" in js

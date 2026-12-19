@@ -2,7 +2,10 @@
  * Shared utility + DOM helper functions.
  * This is the single source of truth for shared helpers (utils.js and the
  * former dom.js were merged to remove duplicated exports like $, $$,
- * createEl, debounce, trapFocus and the class helpers).
+ * createEl, debounce and the class helpers). FIX43-D: helpers
+ * with no importer anywhere (generateId/retry/the weaker
+ * trapFocus/class+data toggles) were removed — first load was
+ * over budget and dead code ships to every phone.
  */
 export function webLink(value) {
   if (typeof value !== 'string') return '';
@@ -269,86 +272,13 @@ export function setWorkspaceDraftStatus(root, dirty, { warnOnUnload = true } = {
 }
 
 
-/**
- * Generate a random ID string.
- */
-export function generateId(prefix = '') {
-  return `${prefix}${Math.random().toString(36).slice(2, 9)}`;
-}
 
 
-/**
- * Check if value is a plain object.
- */
-export function isPlainObject(value) {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
 
 
-/**
- * Sleep for specified milliseconds.
- */
-export function sleep(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-/**
- * Retry a promise-returning function with exponential backoff.
- */
-export async function retry(fn, options = {}) {
-  const {
-    retries = 3,
-    baseDelay = 1000,
-    maxDelay = 10000,
-    shouldRetry = () => true,
-  } = options;
-
-  let lastError;
-  for (let attempt = 0; attempt <= retries; attempt++) {
-    try {
-      return await fn();
-    } catch (error) {
-      lastError = error;
-      if (attempt === retries || !shouldRetry(error)) break;
-
-      const delay = Math.min(baseDelay * Math.pow(2, attempt), maxDelay);
-      await sleep(delay);
-    }
-  }
-  throw lastError;
-}
 
 
-/**
- * Trap focus within an element (for modals).
- */
-export function trapFocus(element) {
-  const focusable = element.querySelectorAll(
-    'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"]):not([disabled])'
-  );
 
-  const first = focusable[0];
-  const last = focusable[focusable.length - 1];
-
-  function handleTab(e) {
-    if (e.key !== 'Tab') return;
-
-    if (e.shiftKey) {
-      if (document.activeElement === first) {
-        e.preventDefault();
-        last.focus();
-      }
-    } else {
-      if (document.activeElement === last) {
-        e.preventDefault();
-        first.focus();
-      }
-    }
-  }
-
-  element.addEventListener('keydown', handleTab);
-  return () => element.removeEventListener('keydown', handleTab);
-}
 
 /**
  * Whether smooth scrolling should be suppressed (SG-0033).
@@ -417,45 +347,11 @@ export function removeClass(el, ...classes) {
   if (el) el.classList.remove(...classes);
 }
 
-/**
- * Toggle class on element.
- */
-export function toggleClass(el, className, force) {
-  if (el) el.classList.toggle(className, force);
-}
-
-/**
- * Check if element has class.
- */
-export function hasClass(el, className) {
-  return el?.classList.contains(className) ?? false;
-}
-
-/**
- * Remove all children from an element.
- */
-export function empty(el) {
-  if (!el) return;
-  while (el.firstChild) {
-    el.removeChild(el.firstChild);
-  }
-}
 
 
-/**
- * Get data attribute value.
- */
-export function getData(el, key) {
-  return el?.dataset[key];
-}
 
-/**
- * Set data attribute.
- */
-export function setData(el, key, value) {
-  if (!el) return;
-  el.dataset[key] = value;
-}
+
+
 
 /**
  * Show element (removes hidden state).
@@ -475,15 +371,6 @@ export function hide(el) {
   el.classList.add('hidden');
 }
 
-/**
- * Toggle element visibility.
- */
-export function toggle(el, force) {
-  if (!el) return;
-  const hidden = el.classList.contains('hidden');
-  if (force === undefined) force = hidden;
-  if (force) show(el); else hide(el);
-}
 
 /**
  * Lock/unlock body scroll (for modals) using a reference counter so nested

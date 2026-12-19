@@ -50,7 +50,7 @@ def test_tulsi_scene_entry_in_manifest():
     scenes = [e[0] for e in _manifest_entries() if e[1] == "scene"]
     assert scenes == ALL_SCENES
     # Empty scenes stay the main/default theme; Devotional is secondary.
-    manifest = _read(JS / "shared" / "artwork.js")
+    manifest = _read(JS / "shared" / "artwork_core.js")  # FIX43-D split
     assert "DEFAULT_BACKGROUND = 'scene-lotus-dawn'" in manifest
     groups = [e[1] for e in _manifest_entries()]
     assert groups.index("devotional") > max(

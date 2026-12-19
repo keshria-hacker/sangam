@@ -142,6 +142,38 @@ def task_list_out(row) -> dict:
     }
 
 
+# FIX43-D: light goal-list columns/out. The hub goal list shows
+# title/status/counts plus the description as a one-line hint, but
+# every list row hauled and shipped the description whole
+# (write-capped at 10,000 chars; 100 goals = 1.02 MB bench) — the
+# task list got this treatment in FIX39-D, goals did not.
+# ``description`` is a 201-char SQL preview with
+# ``description_truncated`` saying when it is not the whole text;
+# search still matches the full description in SQL and the goal
+# tree detail (goal_out) stays whole.
+def goal_list_columns():
+    from sqlalchemy import func
+
+    return (
+        Goal.id, Goal.title,
+        func.substr(Goal.description, 1, 201).label("description"),
+        (func.length(func.coalesce(Goal.description, "")) > 201)
+        .label("description_truncated"),
+        Goal.parent_id, Goal.status, Goal.created_at, Goal.updated_at,
+    )
+
+
+def goal_list_out(row) -> dict:
+    return {
+        "id": row.id, "title": row.title,
+        "description": row.description or "",
+        "description_truncated": bool(row.description_truncated),
+        "parent_id": row.parent_id, "status": row.status,
+        "created_at": row.created_at.isoformat() if row.created_at else None,
+        "updated_at": row.updated_at.isoformat() if row.updated_at else None,
+    }
+
+
 def set_task_status(row: Task, status: str) -> None:
     """Apply a status change, bumping the concurrency counter only
     when the status actually changes."""

@@ -173,12 +173,6 @@ export function showError(message, title = '', duration) {
   showToast({ type: TOAST_TYPES.ERROR, title, message, duration });
 }
 
-/**
- * Show info toast (convenience).
- */
-export function showInfo(message, title = '', duration) {
-  showToast({ type: TOAST_TYPES.INFO, title, message, duration });
-}
 
 
 /**

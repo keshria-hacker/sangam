@@ -324,10 +324,23 @@ def text_direction(text: str) -> str:
     pages list runs it per page (200 pages = seconds on the
     event loop). ``map(str.isalpha, ...)`` keeps the exact
     letter-only semantics (marks/digits never count).
+
+    FIX43-D: counted in chunks with an exact early exit — once
+    one side's lead exceeds every letter the unseen remainder
+    could still add, the majority cannot flip, so homogeneous
+    pages (the common case) stop near the halfway point instead
+    of scanning all 20,000 chars twice. Same answer always.
     """
     sample = (text or "")[:20000]
-    alpha = sum(map(str.isalpha, sample))
-    if not alpha:
-        return "ltr"
-    rtl = sum(map(str.isalpha, _RTL_RE.findall(sample)))
-    return "rtl" if rtl > alpha - rtl else "ltr"
+    rtl = non_rtl = 0
+    for start in range(0, len(sample), 2000):
+        chunk = sample[start:start + 2000]
+        chunk_rtl = sum(map(str.isalpha, _RTL_RE.findall(chunk)))
+        rtl += chunk_rtl
+        non_rtl += sum(map(str.isalpha, chunk)) - chunk_rtl
+        remaining = len(sample) - start - len(chunk)
+        if rtl > non_rtl + remaining:
+            return "rtl"
+        if non_rtl >= rtl + remaining:
+            return "ltr"
+    return "rtl" if rtl > non_rtl else "ltr"

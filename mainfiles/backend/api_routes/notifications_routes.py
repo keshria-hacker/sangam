@@ -7,9 +7,12 @@ api_routes/notifications_routes.py — the scheduled-task notification inbox (SG
 (``notifications.reconcile_scheduled_notifications``) for the caller.
 """
 
+import hashlib
+import json
+
 from fastapi import Depends, HTTPException, Request
 from fastapi.responses import Response
-from sqlalchemy import desc, select
+from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
@@ -48,14 +51,45 @@ async def list_notifications(unread_only: bool = False, limit: int = 50,
     by ETag (304/0 B unchanged, full body in the same response when
     anything changed — freshness unchanged, P40 pattern)."""
     limit = max(1, min(int(limit or 50), 200))
-    query = select(Notification).where(Notification.user_id == user.id)
+    where = [Notification.user_id == user.id]
     if unread_only:
-        query = query.where(Notification.read.is_(False))
-    rows = (await db.execute(
-        query.order_by(desc(Notification.created_at)).limit(limit)
-    )).scalars().all()
+        where.append(Notification.read.is_(False))
+    # FIX43-D: fingerprint first (background-turns precedent) — an
+    # unchanged bell reopen hauled every body (50 x 2,000 chars),
+    # built and hashed the whole payload just to earn its 304
+    # (bench: 56 ms, 436 KB peak per unchanged poll). Title/body
+    # are immutable after recording (only ``read`` flips), so id +
+    # every shown field + body length decides the payload. A
+    # changed poll loads the shown columns only (dedup_key and
+    # user_id never ride the list).
+    etag = None
+    if request is not None:
+        light = (await db.execute(select(
+            Notification.id, Notification.kind, Notification.title,
+            func.length(func.coalesce(Notification.body, "")),
+            Notification.source_type, Notification.source_id,
+            Notification.run_id, Notification.read,
+            Notification.created_at).where(*where)
+            .order_by(desc(Notification.created_at)).limit(limit))).all()
+        fingerprint = json.dumps(
+            [[value.isoformat() if hasattr(value, "isoformat")
+              else value for value in row] for row in light],
+            ensure_ascii=False, separators=(",", ":"), default=str)
+        etag = '"' + hashlib.sha256(
+            fingerprint.encode()).hexdigest()[:32] + '"'
+        presented = presented_etags(request)
+        if etag in presented or "*" in presented:
+            return Response(status_code=304, headers={
+                "ETag": etag, "Cache-Control": "private, no-cache"})
+    rows = (await db.execute(select(
+        Notification.id, Notification.kind, Notification.title,
+        Notification.body, Notification.source_type,
+        Notification.source_id, Notification.run_id,
+        Notification.read, Notification.created_at).where(*where)
+        .order_by(desc(Notification.created_at)).limit(limit))).all()
     return conditional_json(
-        request, {"notifications": [_note_out(r) for r in rows]})
+        request, {"notifications": [_note_out(r) for r in rows]},
+        etag=etag)
 
 
 @router.post("/notifications/{note_id}/read")
