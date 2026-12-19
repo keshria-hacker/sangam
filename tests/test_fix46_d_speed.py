@@ -61,8 +61,8 @@ def _request(etag=None):
 def test_first_load_headroom_restored_dead_code_gone():
     total, _names = _first_load()
     assert total <= 455_000, total  # budget unchanged, never raised
-    assert total == 454_512, total
-    assert total < 455_000  # seam merged truth round47
+    assert total == 454_449, total  # FIX48 seam trim measured
+    assert total < 455_000
     css = (_FE / "css/style.css").read_text(encoding="utf-8")
     for dead in (".skills-detail", ".settings-tab", ".temp-popover",
                  ".composer-select", ".select-dropdown",

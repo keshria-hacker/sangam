@@ -10,6 +10,55 @@
    .slide-present-stage, narrow .sp-cats) were relocated with them.
    First-load source graph dropped from 462,211 B gz to under the
    455,000 B budget (measured in the seam commit). */
+/* FIX48 seam: lazy-surface rules moved from style.css (terminal/
+   code-workspace, smart gateway, single-surface utilities).
+   Inserted first so existing surfaces overrides still win;
+   .ca-file-preview stays in style.css with its FIX43-C
+   transparent override. */
+.learn-duration-input{width:60px;}
+.runs-prune-days{width:80px;}
+.kn-crawl-max{width:5rem;}
+.teams-debate-rounds{width:4rem;}
+.media-result-img{max-width:240px;}
+.diag-source-textarea{width:100%; box-sizing:border-box; font-family:var(--font-mono);}
+.theme-token-input{width:11em;}
+.gateway-endpoint-input{flex:2; min-width:220px;}
+.gateway-key-input{flex:1; min-width:140px;}
+/* ---------- smart gateway section ---------- */
+.gateway-presets{display:flex; gap:var(--space-4); margin-bottom:var(--space-4);}
+.gateway-actions{display:flex; gap:var(--space-4); margin-top:var(--space-4); align-items:center;}
+
+/* ---------- Terminal viewer (shared/terminal.js) ---------- */
+.ca-terminal{border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-5) var(--space-6); background:var(--surface-raised);}
+.ca-terminal > h3{margin:0 0 var(--space-4); font-size:var(--text-sm); font-weight:600; color:var(--text-secondary);}
+.term-toolbar{display:flex; flex-wrap:wrap; gap:var(--space-4); align-items:center; margin-bottom:var(--space-4);}
+.term-search-label{display:flex; align-items:center; gap:var(--space-3); font-size:var(--text-meta); color:var(--text-secondary);}
+.term-search{font-size:var(--text-meta); padding:var(--space-2) var(--space-4); min-width:12rem;}
+.term-count{font-size:var(--text-meta);}
+.term-log{
+  max-height:320px; overflow-y:auto; overflow-x:hidden; background:var(--surface-sunken);
+  border:1px solid var(--border-soft); border-radius:var(--radius-xs); padding:var(--space-4) var(--space-5);
+  font-family:var(--font-mono); font-size:var(--text-meta); line-height:1.6; color:var(--text-primary);
+}
+.term-line{white-space:pre-wrap; overflow-wrap:anywhere; word-break:break-word;}
+.term-line.term-err{color:var(--danger); font-weight:500; border-left:2px solid var(--danger); padding-left:var(--space-3);}
+
+/* ---------- Code workspace files + diffs (SG-0088) ---------- */
+.ca-files{border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-5) var(--space-6); background:var(--surface-raised);}
+.ca-files > h3{margin:0 0 var(--space-4); font-size:var(--text-sm); font-weight:600; color:var(--text-secondary);}
+.ca-files-controls{display:flex; flex-wrap:wrap; gap:var(--space-4); margin-bottom:var(--space-4);}
+.ca-files-controls input{flex:1 1 12rem; min-width:0;}
+.ca-files-group{margin:var(--space-5) 0 var(--space-2); font-size:var(--text-meta); font-weight:600; color:var(--text-secondary);}
+.ca-file-tree{list-style:none; margin:0 0 var(--space-4); padding:0; display:flex; flex-direction:column; gap:var(--space-3);}
+.ca-file-tree li{min-width:0;}
+.ca-file-tree button{max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:left;}
+.ca-diff{border:1px solid var(--border-soft); border-radius:var(--radius-xs); padding:var(--space-4) var(--space-5); background:var(--surface-raised);}
+.ca-diff summary{cursor:pointer; font-size:var(--text-meta); color:var(--text-secondary);}
+.ca-diff pre{margin:var(--space-4) 0 0; font-size:var(--text-xs); white-space:pre-wrap; max-height:300px; overflow-y:auto; color:var(--text-primary); font-family:var(--font-mono);}
+.hunk-line{display:block;}
+.hunk-add{color:var(--success);}
+.hunk-del{color:var(--danger);}
+
 /* ---------- Settings page ---------- */
 .sp-page{display:flex; gap:0; height:100%; max-width:1000px; margin:0 auto; min-height:0;}
 .sp-sidebar{width:250px; flex-shrink:0; display:flex; flex-direction:column; border-right:1px solid var(--border-soft); padding-right:var(--space-8); gap:var(--space-6);}

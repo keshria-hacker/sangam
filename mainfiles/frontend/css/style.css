@@ -208,7 +208,6 @@ html{transition:background var(--dur-med) var(--ease);}
   --hljs-type:#005cc5;
   --hljs-attr:#005cc5;
   --hljs-variable:#9A4A08;
-  --hljs-built_in:#005cc5;
 }
 
 /* ---------- INK — dark theme ---------- */
@@ -284,7 +283,6 @@ html{transition:background var(--dur-med) var(--ease);}
   --hljs-type:#ffa657;
   --hljs-attr:#79c0ff;
   --hljs-variable:#ffa657;
-  --hljs-built_in:#ffa657;
 }
 
 /* ---------- Reset & base ---------- */
@@ -339,13 +337,6 @@ a{color:var(--accent);}
 /* D-STAB10-3: width/utility classes replacing static inline styles in JS. */
 .w-full{width:100%; box-sizing:border-box;}
 .font-mono{font-family:var(--font-mono);}
-.learn-duration-input{width:60px;}
-.runs-prune-days{width:80px;}
-.kn-crawl-max{width:5rem;}
-.teams-debate-rounds{width:4rem;}
-.media-result-img{max-width:240px;}
-.diag-source-textarea{width:100%; box-sizing:border-box; font-family:var(--font-mono);}
-.theme-token-input{width:11em;}
 /* D-POL-2 (R-03/R-05): stacked form fields — each label is a block with its
    field below it, one field per row; tall textareas can no longer stretch an
    inline flow around them. Checkbox labels keep the box inline. */
@@ -437,8 +428,6 @@ a{color:var(--accent);}
 .studio-import-export{margin-top:var(--space-8); border-top:1px solid var(--border-soft); padding-top:var(--space-4);}
 .studio-import-export textarea{width:100%; box-sizing:border-box; font-family:var(--font-mono); font-size:var(--text-sm); background:var(--bg-surface); color:var(--text-primary); border:1px solid var(--border); border-radius:var(--radius-sm); padding:var(--space-4);}
 [data-import-status][data-error="true"]{color:var(--danger);}
-.gateway-endpoint-input{flex:2; min-width:220px;}
-.gateway-key-input{flex:1; min-width:140px;}
 .setup-key-input{width:100%; box-sizing:border-box; margin-top:var(--space-4);}
 .diagrams-editor-actions{display:flex; gap:var(--space-4); flex-wrap:wrap; margin:var(--space-4) 0;}
 /* F-P1-10: the two selects are .provider-key-input (flex:1; min-width:0),
@@ -575,10 +564,6 @@ button[aria-disabled="true"]:not(.popover-option):not(.slash-item){opacity:.75; 
 .btn-primary:hover{filter:brightness(1.1);}
 .btn-primary:active{filter:brightness(.95);}
 .btn-primary:disabled{opacity:.8; cursor:not-allowed;}
-
-/* ---------- smart gateway section ---------- */
-.gateway-presets{display:flex; gap:var(--space-4); margin-bottom:var(--space-4);}
-.gateway-actions{display:flex; gap:var(--space-4); margin-top:var(--space-4); align-items:center;}
 
 /* ---------- Design Studio tab ---------- */
 .design-studio{display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,20rem),1fr)); gap:var(--space-8); min-height:100%; max-width:1200px;}
@@ -727,37 +712,9 @@ button[aria-disabled="true"]:not(.popover-option):not(.slash-item){opacity:.75; 
 .ca-plan-skip{flex-direction:row !important; align-items:center; cursor:pointer; font-weight:400 !important;}
 .ca-plan-actions{display:flex; flex-wrap:wrap; gap:var(--space-4); align-items:center;}
 
-/* ---------- Terminal viewer (shared/terminal.js) ---------- */
-.ca-terminal{border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-5) var(--space-6); background:var(--surface-raised);}
-.ca-terminal > h3{margin:0 0 var(--space-4); font-size:var(--text-sm); font-weight:600; color:var(--text-secondary);}
-.term-toolbar{display:flex; flex-wrap:wrap; gap:var(--space-4); align-items:center; margin-bottom:var(--space-4);}
-.term-search-label{display:flex; align-items:center; gap:var(--space-3); font-size:var(--text-meta); color:var(--text-secondary);}
-.term-search{font-size:var(--text-meta); padding:var(--space-2) var(--space-4); min-width:12rem;}
-.term-count{font-size:var(--text-meta);}
-.term-log{
-  max-height:320px; overflow-y:auto; overflow-x:hidden; background:var(--surface-sunken);
-  border:1px solid var(--border-soft); border-radius:var(--radius-xs); padding:var(--space-4) var(--space-5);
-  font-family:var(--font-mono); font-size:var(--text-meta); line-height:1.6; color:var(--text-primary);
-}
-.term-line{white-space:pre-wrap; overflow-wrap:anywhere; word-break:break-word;}
-.term-line.term-err{color:var(--danger); font-weight:500; border-left:2px solid var(--danger); padding-left:var(--space-3);}
-
-/* ---------- Code workspace files + diffs (SG-0088) ---------- */
-.ca-files{border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-5) var(--space-6); background:var(--surface-raised);}
-.ca-files > h3{margin:0 0 var(--space-4); font-size:var(--text-sm); font-weight:600; color:var(--text-secondary);}
-.ca-files-controls{display:flex; flex-wrap:wrap; gap:var(--space-4); margin-bottom:var(--space-4);}
-.ca-files-controls input{flex:1 1 12rem; min-width:0;}
-.ca-files-group{margin:var(--space-5) 0 var(--space-2); font-size:var(--text-meta); font-weight:600; color:var(--text-secondary);}
-.ca-file-tree{list-style:none; margin:0 0 var(--space-4); padding:0; display:flex; flex-direction:column; gap:var(--space-3);}
-.ca-file-tree li{min-width:0;}
-.ca-file-tree button{max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:left;}
+/* Code workspace file preview; terminal/files/diff rules are
+   in surfaces.css (lazy Code Agent surface, FIX48 seam). */
 .ca-file-preview{margin-top:var(--space-4); font-size:var(--text-xs); max-height:250px; overflow-y:auto; background:var(--surface-sunken); padding:var(--space-5); border-radius:var(--radius-xs); white-space:pre-wrap; overflow-wrap:anywhere;}
-.ca-diff{border:1px solid var(--border-soft); border-radius:var(--radius-xs); padding:var(--space-4) var(--space-5); background:var(--surface-raised);}
-.ca-diff summary{cursor:pointer; font-size:var(--text-meta); color:var(--text-secondary);}
-.ca-diff pre{margin:var(--space-4) 0 0; font-size:var(--text-xs); white-space:pre-wrap; max-height:300px; overflow-y:auto; color:var(--text-primary); font-family:var(--font-mono);}
-.hunk-line{display:block;}
-.hunk-add{color:var(--success);}
-.hunk-del{color:var(--danger);}
 
 /* ---------- Image Studio tab ---------- */
 .image-studio{display:flex; flex-direction:column; gap:var(--space-8); max-width:900px;}
@@ -870,7 +827,7 @@ button:active, .model-option:active, .suggestion-card:active,
 .mobile-logo-mark{width:28px; height:28px;}
 .sidebar-logo-mark{width:36px; height:36px;}
 .welcome-logo-mark{width:76px; height:76px; padding:0;}
-.auth-logo-mark{width:54px; height:54px;}
+
 .auth-loading .auth-logo-mark{width:54px; height:54px;}
 .app-logo{display:block; width:100%; height:100%; object-fit:contain; object-position:center; filter:var(--logo-filter);}
 
@@ -1029,7 +986,7 @@ body[data-pref-sidebar-border="clear"] .app-shell .sidebar{border-right-color:va
 .chat-item.active::before{
   content:''; position:absolute; left:0; top:8px; bottom:8px; width:3px; border-radius:3px; background:var(--accent);
 }
-.chat-item.active i.chat-icon{color:var(--text-primary);}
+
 .no-results{padding:var(--space-10) var(--space-5); text-align:center; color:var(--text-tertiary); font-size:var(--text-sm);}
 /* D-POL-19 (R-57): the fresh-account sidebar hint — small, quiet, one link. */
 .sidebar-empty-hint{padding:0 var(--space-5); text-align:start; color:var(--text-tertiary); font-size:var(--text-meta);}
@@ -1326,7 +1283,7 @@ body[data-pref-tab-bar-style="tint"] .mobile-topbar{
 /* P1 escalation chip (SG-0469/SG-0470): one-tap offer under a reply the
 server auto-selected for the Code path or the artifact workspace. */
 .chat-suggestion{display:flex; flex-wrap:wrap; gap:var(--space-3); margin-block-start:var(--space-3);}
-.chat-suggestion-btn{border-color:var(--accent); color:var(--accent);}
+
 .chat-auto-search, .chat-provider-fallback, .chat-routing-note{font-size:var(--text-meta); color:var(--text-secondary); margin-block-start:var(--space-3);}
 .chat-attachment-view{display:grid; gap:var(--space-6); padding:var(--space-8); align-content:start; min-inline-size:0;}
 .chat-attachment-view h2{font-size:var(--text-title); margin:0; overflow-wrap:anywhere;}
@@ -1516,7 +1473,6 @@ server auto-selected for the Code path or the artifact workspace. */
    as balanced pairs instead of stranding one label on its own line. */
 .welcome-keyhints{font-size:var(--text-xs); color:var(--text-tertiary); margin-top:var(--space-12); display:flex; gap:var(--space-4) var(--space-8); flex-wrap:wrap; justify-content:space-between; width:100%;}
 .welcome-keyhints .keyhint{white-space:nowrap; display:inline-flex; align-items:center; gap:var(--space-2);}
-.welcome-keyhints kbd{font-size:var(--text-label); padding:var(--space-px) var(--space-3);}
 
 /* Onboarding hint */
 .onboarding-hint{width:100%; max-width:none; margin-bottom:var(--space-8); animation:fadeUp var(--dur-med) var(--ease);}
@@ -1535,7 +1491,7 @@ server auto-selected for the Code path or the artifact workspace. */
 }
 .suggestion-card i{color:var(--accent); font-size:var(--text-base); flex:0 0 auto; width:32px; height:32px; border-radius:var(--radius-sm); background:rgba(var(--accent-rgb),.1); display:flex; align-items:center; justify-content:center; transition:background var(--dur-fast) var(--ease);}
 .suggestion-card:hover{border-color:var(--border-strong); transform:translateY(-1px); background:var(--bg-elevated); box-shadow:var(--shadow-1);}
-.suggestion-card:hover i{background:rgba(var(--accent-rgb),.18);}
+
 .suggestion-card:active{transform:translateY(0) scale(.98); box-shadow:none;}
 
 /* ---------- Messages ---------- */
@@ -1614,9 +1570,7 @@ server auto-selected for the Code path or the artifact workspace. */
 
 .assistant-response h1 { font-size: var(--text-prose-h1); padding-bottom: var(--space-4); border-bottom: 1px solid var(--border); font-weight: 700; }
 .assistant-response h2 { font-size: var(--text-prose-h2); font-weight: 700; }
-.assistant-response h3 { font-size: var(--text-prose-h3); }
-.assistant-response h4 { font-size: var(--text-prose-h4); }
-.assistant-response h5 { font-size: var(--text-prose-h5); }
+
 .assistant-response h6 { font-size: var(--text-prose-h6); color: var(--text-secondary); }
 
 /* Page margin for first/last heading */
@@ -1786,7 +1740,7 @@ server auto-selected for the Code path or the artifact workspace. */
 }
 :root[data-high-contrast]{
   color-scheme:dark;
-  --bg:#000; --bg-primary:#000; --bg-secondary:#0d0d0d; --bg-surface:#101010; --bg-base:#000;
+  --bg-secondary:#0d0d0d; --bg-surface:#101010; --bg-base:#000;
   --surface-raised:#141414; --bg-elevated:#161616; --bg-elevated-2:#242424; --bg-elevated-3:#333;
   --bg-hover:#262626; --bg-active:#333; --input-bg:#000; --user-bubble:#262626;
   --text-primary:#fff; --text-secondary:#f0f0f0; --text-tertiary:#d5d5d5; --text-disabled:#a8a8a8;
@@ -1889,7 +1843,7 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
 .chat-followups{display:flex; flex-wrap:wrap; gap:var(--space-2); padding:var(--space-3) var(--space-6) 0;}
 .chat-followups[hidden]{display:none;}
 .chat-followup-chip{background:var(--bg-elevated); border:1px solid var(--border-soft); border-radius:999px; padding:var(--space-1) var(--space-4); font-size:var(--text-meta); color:var(--text-secondary); cursor:pointer; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
-.chat-followup-chip:hover{color:var(--text-primary); border-color:var(--border-strong, var(--border-soft));}
+
 .chat-branch-list{display:flex; flex-direction:column; gap:var(--space-3); max-height:50vh; overflow:auto; margin:var(--space-3) 0;}
 .chat-branch-row{min-height:40px; text-align:left; background:none; border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-4) var(--space-5); color:var(--text-primary); cursor:pointer; font-size:var(--text-sm);}
 .chat-branch-row:hover:not(:disabled){background:var(--bg-elevated);}
@@ -2294,13 +2248,6 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
   border-top: 1px solid var(--border-soft);
 }
 
-.tool-call {
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  overflow: hidden;
-}
-
 .tool-call summary {
   display: flex;
   align-items: center;
@@ -2701,10 +2648,6 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
   transition: background var(--dur-fast) var(--ease);
 }
 
-.citation-item:hover {
-  background: var(--bg-hover);
-}
-
 .citation-badge {
   font-size: var(--text-xs);
   font-weight: 600;
@@ -2725,18 +2668,10 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
   text-overflow: ellipsis;
 }
 
-.citation-link {
-  color: var(--text-tertiary);
-  transition: color var(--dur-fast) var(--ease);
-}
 /* D-STAB10-2: the citation link is a 23px-tall block flex item — 1px under
    the 24px tap floor. min-height lifts it; the citation row is already
    taller, so the row height does not change. */
 .citation-item a{display:inline-flex; align-items:center; min-height:24px;}
-
-.citation-link:hover {
-  color: var(--accent);
-}
 
 /* Citation hover preview - show data-content as tooltip */
 .citation-item::after {
@@ -2808,7 +2743,7 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
 .error-state .error-detail{display:none; font-size:var(--text-xs); color:var(--text-tertiary); margin-top:var(--space-3); padding-top:var(--space-3); border-top:1px solid color-mix(in srgb, var(--danger) 18%, transparent); font-family:var(--font-mono); word-break:break-word;}
 .error-state .error-detail.expanded{display:block;}
 .error-state .error-btns{display:flex;gap:var(--space-4);margin-left:auto;flex:0 0 auto;align-items:center;}
-.chat-failed-turn{margin-block:var(--space-4);}
+
 .chat-failed-turn[hidden]{display:none;}
 .error-state .error-detail-toggle{font-size:var(--text-xs); padding:var(--space-1) var(--space-4); color:var(--text-secondary); background:transparent; border:1px solid var(--border-soft);}
 .error-state .error-detail-toggle:hover{background:var(--bg-hover);}
@@ -2842,7 +2777,7 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
   transition:border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
 }
 .composer:hover{border-color:var(--border-strong);}
-.composer:focus-within{border-color:var(--accent); box-shadow:var(--shadow-2), 0 0 0 3px rgba(var(--accent-rgb),.16);}
+
 .composer[data-file-drag]{border-color:var(--accent); outline:2px dashed var(--accent); outline-offset:3px;}
 
 .file-chips{display:flex; flex-wrap:wrap; gap:var(--space-4); padding:var(--space-1) var(--space-2) var(--space-4);}
@@ -2921,7 +2856,7 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
 :is(#stopBtn, .chat-stop-btn):focus-visible{outline:none; box-shadow:var(--shadow-2), 0 0 0 3px rgba(var(--danger-rgb),.6);}
 
 .composer-controls{display:flex; align-items:center; gap:var(--space-4); padding:var(--space-2) var(--space-1) 0; flex-wrap:wrap; position:relative;}
-.composer-controls .model-selector{order:-1;}
+
 /* FIX47-A: phone model button spent ~38px on padding/gaps/status dot,
    truncating the name to "Mock (sm…" at 390px while More/Format words
    are deliberate (FIX3-WB). Tighten the button itself and drop the
@@ -3080,14 +3015,9 @@ label.settings-hint > select, label.settings-hint > textarea{max-width:100%;}
 .provider-status-row .provider-state{font-size:var(--text-meta); color:var(--text-tertiary);}
 .provider-status-row .provider-state.online{color:var(--success);}
 .provider-status-row .provider-state.local{color:var(--warning);}
-/* FIX48-C: the key field is flex:1/min-width:0, so on phones the
-   name + state + Save squeezed it to 38-70px at 320/390 (measured,
-   all 9 providers) instead of wrapping. A usable basis wraps it to
-   its own line; desktop keeps growing to the same width. */
+/* FIX48-C: usable basis wraps key field to its own line on phones. */
 .provider-status-row > .provider-key-input{flex:1 1 12rem;}
-/* FIX48-C: .studio-name-input's min-width:12em lost to the later
-   .provider-key-input{min-width:0} (equal specificity) — the theme
-   name field measured 93px at 320. Scope it so the minimum holds. */
+/* FIX48-C: scope so theme-name min-width holds. */
 .studio-row > .studio-name-input{min-width:min(12em,100%);}
 
 .provider-key-input{
@@ -3207,10 +3137,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
   border-radius:var(--radius-xs); padding:var(--space-1) var(--space-4); font-size:var(--text-meta); height:24px;
   color:var(--text-primary); outline:none;
 }
-.chat-item .chat-item-pin{font-size:var(--text-label); color:var(--text-tertiary); flex:0 0 auto; opacity:0; transition:opacity 150ms ease, color 150ms ease;}
-.chat-item:hover .chat-item-pin{opacity:1;}
 .chat-item.pinned{background:rgba(var(--accent-rgb),.06);}
-.chat-item.pinned .chat-item-pin{opacity:1; color:var(--warning);}
 .chat-item.pinned .chat-icon{color:var(--warning);}
 .chat-item-menu-btn{
   display:inline-flex; align-items:center; justify-content:center;
@@ -3464,9 +3391,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .auth-card input{width:100%;box-sizing:border-box;margin-top:var(--space-3);border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--input-bg);color:var(--text-primary);padding:var(--space-6) var(--space-6);font:var(--text-body) var(--font-body)}
 .auth-card input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 2px rgba(var(--accent-rgb),.12);}
 .auth-submit{margin-top:var(--space-4);border:0;border-radius:var(--radius-sm);background:var(--accent);color:var(--on-accent);padding:var(--space-6) var(--space-7);font-weight:700;cursor:pointer;transition:filter var(--dur-fast) var(--ease);}
-.auth-submit:hover{filter:brightness(1.1);}
-.auth-submit:active{filter:brightness(.95);}
-.auth-submit:disabled{opacity:.65;cursor:wait}
+
 .auth-error{color:var(--danger)!important}
 .auth-note{color:var(--text-tertiary)!important;font-size:var(--text-xs)!important}
 .auth-forgot-link{margin:0;text-align:center}
@@ -3503,7 +3428,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .auth-stage--enter{animation:authStageEnter 280ms var(--ease)}
 .auth-begin{min-height:52px;font-size:var(--text-body)}
 .auth-welcome-hint{text-align:center;color:var(--text-tertiary)!important;font-size:var(--text-xs)!important}
-.auth-back-row{margin:0}
+
 .auth-back-row .auth-link-btn{min-height:44px;padding:var(--space-3) var(--space-4);margin-left:calc(var(--space-4) * -1)}
 .auth-welcome-main{display:flex;flex-direction:column;gap:var(--space-5);min-width:0}
 .auth-welcome-art{display:flex;flex-direction:column;gap:var(--space-8)}
@@ -3526,7 +3451,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .auth-welcome-langrow label{margin:0}
 .auth-welcome-langrow select{flex:1;min-height:44px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--input-bg);color:var(--text-primary);padding:var(--space-4) var(--space-5);font:var(--text-body) var(--font-body)}
 .auth-card--welcome input{min-height:44px}
-.auth-card--returning[data-stage="welcome"]{width:min(100%,820px)}
+
 .auth-card--returning .auth-stage--welcome{grid-template-columns:minmax(260px,340px) 1fr}
 .auth-card--returning .auth-welcome-shloka,.auth-card--returning .auth-welcome-tagline{display:none}
 .auth-card--plain{width:min(100%,420px)}
@@ -3545,11 +3470,11 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .setup-personal label{display:flex;flex-direction:column;gap:var(--space-2);font-size:var(--text-meta);font-weight:600;color:var(--text-secondary)}
 .setup-personal input,.setup-personal select{min-height:44px}
 @media (max-width:720px){
-  .auth-card--welcome{padding:var(--space-12) var(--space-10)}
-  .auth-stage--welcome{grid-template-columns:1fr;gap:var(--space-10)}
-  .auth-welcome-frame{padding:var(--space-4)}
+
+
+
   .auth-welcome-frame .welcome-motif{width:min(46%,160px)}
-  .auth-card--returning .auth-stage--welcome{grid-template-columns:1fr}
+
   .auth-card--returning .auth-welcome-frame{max-height:30vh}
 }
 
@@ -4005,9 +3930,6 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 }
 .chat-item.active i.chat-icon{color:var(--accent);}
 .tab-active{background:var(--bg-base); border-color:var(--border);}
-.composer-row{background:rgba(var(--accent-rgb),.045);}
-.suggestion-card{background:var(--bg-surface);}
-.suggestion-card i{background:rgba(var(--accent-rgb),.13);}
 
 /* ---------- Compact sidebar controls ---------- */
 .sidebar-inner{padding:var(--space-6) var(--space-5);}
@@ -4247,7 +4169,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .advanced-section[open] > summary{margin-bottom:var(--space-5); color:var(--text-primary);}
 
 /* Secondary message actions share the same disclosure for prompts and replies. */
-.msg-actions{flex-wrap:wrap;}
+
 .msg-more-menu{display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-1);}
 .msg.user .msg-more-menu{justify-content:flex-end;}
 .msg-more-menu.hidden{display:none;}
@@ -4631,7 +4553,7 @@ body[data-pref-letter-spacing="wider"]{letter-spacing:.04em;}
 body[data-pref-message-spacing="compact"] .messages{gap:var(--space-6);}
 body[data-pref-message-spacing="roomy"] .messages{gap:var(--space-16);}
 body[data-pref-code-lines-wrap="true"] .code-block pre code{white-space:pre-wrap;overflow-wrap:anywhere;}
-.chat-scroll .messages,.message-list{max-width:var(--chat-column-width);}
+.chat-scroll .messages{max-width:var(--chat-column-width);}
 /* FIX41-A: this preference painted the whole message row — the
    assistant in a white/black card and the user in a huge brown box
    (--accent-soft is a text colour, not a surface) around the real
@@ -4672,7 +4594,7 @@ body[data-pref-chat-background^="god-"] .chat-view::before{background-image:var(
 .trigger-menu .slash-item{display:flex;justify-content:space-between;width:100%;text-align:left;background:none;border:none;color:var(--text-primary);padding:var(--space-4) var(--space-5);border-radius:var(--radius-sm);cursor:pointer;}
 .trigger-menu .slash-item.active{background:var(--bg-hover);}
 .trigger-menu small{display:block;color:var(--text-tertiary);}
-.search-overlay-card{max-width:760px;width:94vw;max-height:88vh;overflow:auto;text-align:left;}
+
 .search-overlay-row{display:flex;gap:var(--space-4);align-items:center;}
 .search-overlay-row .provider-key-input{flex:1;}
 .search-overlay-foci{margin:var(--space-5) 0;}
@@ -4709,7 +4631,7 @@ body[data-pref-show-message-avatars="false"] .msg-avatar{display:none;}
 .tab-picker-page-text{display:flex; flex-direction:column; gap:var(--space-1); min-width:0;}
 .tab-picker-page-text small{font-size:var(--text-meta); color:var(--text-tertiary); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
 .tab-picker-menu button[hidden],.tab-picker-group[hidden]{display:none;}
-.query-mode-toggle{display:inline-flex;align-items:center;gap:var(--space-3);min-height:24px;cursor:pointer;}
+
 .palette-item{min-height:40px;}
 @media (pointer: coarse){
   .library-tab,.tab-picker-menu .tab-picker-list button,.palette-item{min-height:44px;}
@@ -5010,7 +4932,7 @@ a.btn-secondary,a.btn-primary{display:inline-flex; align-items:center;}
 .sidebar-search-filter{min-width:36px; height:36px;}
 .sidebar-empty-hint-link{min-height:36px; padding:var(--space-4) var(--space-3);}
 .pill-control{min-height:32px;}
-.composer-controls .model-selector-btn{height:32px;}
+
 .token-counter{min-height:32px;}
 .sp-cat{min-height:40px;}
 /* The sources-only toggle joins the pill family instead of a raw
@@ -5034,7 +4956,7 @@ a.btn-secondary,a.btn-primary{display:inline-flex; align-items:center;}
    only push the suggestions away from the composer. */
 @media (max-width:640px){
   .welcome-keyhints{display:none;}
-  .composer-controls{gap:var(--space-2);}
+
   .pill-control{padding-left:var(--space-5); padding-right:var(--space-5);}
   /* Q2 mobile composer calm: controls still wrap and none is hidden
      (D-P4-A1-4 stands), but the decorative icon + chevron beside each
@@ -5049,11 +4971,11 @@ a.btn-secondary,a.btn-primary{display:inline-flex; align-items:center;}
 @media (pointer:coarse){
   .btn-sm,.pill-control,.token-counter,.query-mode-toggle,.model-selector-btn{min-height:44px;}
   .chat-item-menu-btn{width:40px; height:40px; opacity:1;}
-  .tab .tab-close{width:32px; height:32px;}
+
 }
 .send-btn{width:40px; height:40px; flex:0 0 auto;}
 .toast-close{width:32px; height:32px; min-width:32px;}
-.composer-controls{gap:var(--space-2);}
+
 .pill-control,.query-mode-toggle{padding-left:var(--space-4); padding-right:var(--space-4);}
 .query-mode-toggle input{
   appearance:none; -webkit-appearance:none; border:1.5px solid var(--border-strong);
@@ -5218,7 +5140,7 @@ html[data-script="nastaliq"] button,html[data-script="nastaliq"] input{line-heig
 /* Calendar day numbers are buttons; give them a real target. */
 .calendar-daynum{min-width:36px; min-height:36px; text-align:center;}
 /* Sign-in help link: comfortable target, same quiet look. */
-.auth-forgot-link .auth-link-btn{min-height:40px; padding:var(--space-3) var(--space-4);}
+
 /* Canvas head hint wraps as its own line, never over the Starts row. */
 .wf-canvas-head>.settings-hint{display:block; margin:var(--space-2) 0 var(--space-4);}
 /* Shortcut hints on the empty chat: readable, not 10px. */
@@ -5358,14 +5280,14 @@ body[data-pref-composer-show-token-counter="false"] .token-counter{display:none}
      wrapped onto its own row above Format. Hide the duplicate
      provider words on phones so counters share Format's row. */
   .composer-meta .composer-provider{display:none}
-  .composer-meta{flex:0 1 auto;margin-left:auto;order:7}
+
   .composer-controls{gap:var(--space-2)}
-  .composer-controls .model-selector{flex:1 1 110px;min-width:110px}
+
   body .composer-controls>[data-format-toggle].pill-control{order:6;min-height:28px;
     padding-top:var(--space-1);padding-bottom:var(--space-1)}
   /* Settled controls are now 78px; the FIX4 CLS reserve (94px)
      would leave a blank band. Reserve the new settled height. */
-  .composer-controls{min-height:4.875rem}}
+  }
 .composer-more-dot{width:7px;height:7px;border-radius:50%;background:var(--accent);flex:0 0 auto}
 .composer-more-dot[hidden]{display:none}
 .model-option-check{color:var(--accent);margin-left:auto;flex:0 0 auto}
@@ -5421,11 +5343,11 @@ body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="no
 @media (pointer:coarse){
   .icon-btn,.tab-add,.toast-close,.sidebar-drawer-close,.sidebar-search-filter{min-width:44px;min-height:44px;}
   .tab{min-height:44px;}
-  .tab .tab-close{width:32px;height:32px;}
+
   .tab .tab-close::after{inset:-6px;}
   .sp-cat,.btn-sm,.pill-control{min-height:44px;}
   .analytics-controls select,.analytics-controls button{min-height:44px;}
-  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),select,textarea{font-size:var(--text-input-mobile);}
+
   .sidebar-search input{min-height:44px;}
 }
 @media (max-width:760px){
@@ -5584,10 +5506,7 @@ body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="no
 /* Composer: one clean box — text on top, one quiet row below:
    attach · sources · model · More · send. Mode/Tools/Tune and the
    rest live behind More. */
-.composer{padding:var(--space-3) var(--space-5) var(--space-2);}
-.composer-row{background:transparent; min-height:40px;}
-.composer-textarea{padding:var(--space-2) var(--space-3); min-height:32px;}
-.composer-controls{gap:var(--space-2); padding:var(--space-1) 0 0;}
+
 .composer-controls .icon-btn{width:32px; height:32px; color:var(--text-secondary);}
 .composer-controls .send-btn{margin-left:auto; width:34px; height:34px;}
 .composer-controls .model-provider{display:none;}
@@ -5608,7 +5527,7 @@ body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="no
 @media (max-width:640px){
   .chat-column{padding:var(--space-4) var(--space-5) var(--space-3);}
   .composer-wrap{padding:0 var(--space-4) var(--space-4);}
-  .composer-controls .model-name{max-width:34vw; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+
 }
 
 /* Avatar: photo fills the tile; initials are the fallback. */
@@ -5618,7 +5537,7 @@ body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="no
 
 /* Tighter message rhythm. */
 .msg-meta{margin-bottom:var(--space-2);}
-.msg.user .msg-content{padding:var(--space-5) var(--space-7);}
+
 .welcome-screen{padding:6vh var(--space-5) 4vh;}
 .chat-failed-turn{margin-block:var(--space-2);}
 /* P46-UI39 mobile: Design/Poster/Data form controls, Data checkbox
@@ -5682,11 +5601,9 @@ body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="no
   .kn-mem-controls :is(input:not([type="checkbox"]):not([type="radio"]),select,textarea){flex:1 1 10rem;min-width:0;}
   .vs-controls{flex-wrap:wrap;}
   .vs-controls :is(input:not([type="checkbox"]):not([type="radio"]),select,textarea){flex:1 1 10rem;min-width:0;}
-  /* FIX48-C: toolbar search squeezed to 51px at 320 (Extensions)
-     beside the kind filter + count; wrap to a usable width. */
+  /* FIX48-C: toolbar search wraps to usable width. */
   .sg-toolbar > input[type="search"]{flex:1 1 12rem;min-width:0;}
-  /* FIX48-C: a textarea's wrapping label is the flex item, so the
-     field rule above never widened it (DevQA approach 109px). */
+  /* FIX48-C: textarea label is the flex item; widen it. */
   .kn-mem-controls > label:has(> textarea){flex:1 1 12rem;min-width:0;}
 }
 /* FIX2-SCREENS: layout shift on first open (measured CLS Home
@@ -5753,7 +5670,7 @@ body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="no
 #dqTemplates{min-height:min(28rem,110dvh);}
 #needsYou{min-height:3.5rem;}
 #liveRuns{min-height:9rem;}
-#opsStrip{min-height:2.5rem;}
+
 [data-email-drafts]:has(>p:only-child){min-height:6rem;}
 #homeRecent,#homeSuggestions{min-height:3.5rem;}
 /* Home setup banner inserted 133px (desktop) / 303px (mobile) above
@@ -5808,7 +5725,7 @@ body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="no
    the viewport (Files CLS 0.30-0.37 mobile). Reserve while loading. */
 [data-kn-mount]:has(>p:only-child){min-height:min(42rem,110dvh);}
 @media (min-width:761px){
-  [data-kn-mount]:has(>p:only-child){min-height:24rem;}
+
 }
 
 /* FIX4-SCREENS-CLS (fix-and-perfect round 4): fresh-page CLS measured
@@ -5877,9 +5794,9 @@ body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="no
    heights than their loading lines (mobile CLS 0.089). */
 #needsYou:has(>p:only-child){min-height:3.5rem;}
 #liveRuns:has(>p:only-child){min-height:9rem;}
-#opsStrip{min-height:2.5rem;}
+
 @media (max-width:760px){
-  #opsStrip{min-height:2.5rem;}
+
 }
 /* Workflows: list loading -> empty state and template cards settle
    far below the fold; keep sections below off-screen while loading
@@ -6273,7 +6190,7 @@ input[type="range"]{accent-color:var(--accent);}
   .composer-controls .send-btn,
   .composer-controls :is(#stopBtn,.chat-stop-btn){order:5;}
   .composer-controls>[data-format-toggle]{order:6;}
-  .composer-meta{order:7;}
+
   /* Model menu anchors to the composer row, never off-screen. */
   .composer-controls .model-selector{position:static;}
   .model-dropdown{left:0;right:0;width:auto;
@@ -6382,7 +6299,7 @@ input[type="range"]{accent-color:var(--accent);}
   font-size:calc(var(--text-base) * var(--font-scale));line-height:1.55;
   padding:var(--space-5) var(--space-8);border-radius:18px;}
 @media (min-width:641px){
-  .msg.user .msg-content{max-width:min(75%,40rem);}
+
 }
 .msg-author{font-size:var(--text-meta);font-weight:600;color:var(--text-secondary);}
 .msg-actions{margin-top:var(--space-3);}
@@ -6394,13 +6311,10 @@ input[type="range"]{accent-color:var(--accent);}
 .assistant-response h6{font-size:var(--text-chat-h6);}
 .assistant-response p{margin-bottom:var(--space-6);}
 .assistant-response li{margin-bottom:var(--space-2);}
-.assistant-response blockquote{
-  font-style:normal;background:color-mix(in srgb,var(--bg-elevated-2) 55%,transparent);}
+
 .assistant-response code:not(pre code){background:var(--bg-elevated-2);}
 .assistant-response table{font-size:var(--text-body);}
 .assistant-response th,.assistant-response td{padding:var(--space-4) var(--space-6);}
-.assistant-response thead th{
-  background:color-mix(in srgb,var(--bg-elevated-2) 55%,transparent);}
 
 /* 5. Quiet meta: "~0 tokens" in a bordered pill with an info icon was
    permanent clutter beside Send (ChatGPT/Claude show nothing until it
@@ -6444,7 +6358,7 @@ input[type="range"]{accent-color:var(--accent);}
   .composer-wrap{padding-inline:var(--space-8) calc(var(--space-8) + var(--space-4));}
   .composer{max-width:calc(var(--chat-max-w) - var(--space-8) * 2);
     padding:var(--space-4);}
-  .composer-textarea{padding:var(--space-2) var(--space-4);}
+
   .composer-controls{padding:var(--space-2) 0 0;}
   .composer-controls .model-selector-btn,
   .composer-controls .pill-control{padding-inline:var(--space-4);}
@@ -6522,8 +6436,6 @@ input[type="range"]{accent-color:var(--accent);}
 .msg-action-btn{min-height:32px;padding:var(--space-2) var(--space-5);}
 .msg-actions{gap:var(--space-2);}
 .code-block{border-radius:var(--radius-12);}
-.code-block-controls{padding:var(--space-1) var(--space-3);}
-.assistant-response .table-scroll{border-radius:var(--radius-12);}
 
 /* 8. Welcome keyboard hints were unstyled plain text (the .kbd
    class was never applied to the <kbd> elements) — quiet key pills
@@ -6605,7 +6517,7 @@ input[type="range"]{accent-color:var(--accent);}
 /* Menus: one row rhythm everywhere (36px, 13px), radius 12px card. */
 .profile-popup{width:min(260px,calc(100vw - 20px));}
 .profile-popup-card{width:100%;}
-.profile-popup-item{min-height:36px;font-size:var(--text-sm);}
+
 .chat-context-menu{border-radius:var(--radius-12);}
 .chat-context-menu button{min-height:36px;font-size:var(--text-sm);
   border-radius:var(--radius-sm);}
@@ -6727,7 +6639,6 @@ input[type="range"]{accent-color:var(--accent);}
 .auth-retry-btn{min-height:48px;padding:var(--space-6) var(--space-10);
   border-radius:var(--radius-10);font-size:var(--text-base);font-weight:600;}
 
-.profile-popup,.profile-popup-card{width:248px;}
 .profile-popup-card{padding:var(--space-4);border-radius:var(--radius-md);}
 .profile-popup-header{gap:var(--space-6);margin-bottom:var(--space-3);
   padding:var(--space-5) var(--space-5) var(--space-6);}
@@ -7730,17 +7641,8 @@ body[data-pref-show-message-times="true"] .msg.user .msg-meta{display:flex;}
   .composer-controls :is(#stopBtn,.chat-stop-btn){order:9;}
 }
 
-/* FIX48-A: chat/output/customization premium (docs/planning/fix48/).
-   Measured before (probe_fix48_a, 1440/390/320): design controls
-   started at x=598/680/725/741/772/794/828 (wrap flow, no lane),
-   sliders 129px with empty space beside them, 320px composer model
-   name 31px ("Mo..."), phone More menu icons/chevrons hidden and
-   its checkbox row offset 6px from its neighbour, phone user
-   bubble a full-width sheet. Composer 788x100 / 374x102 untouched;
-   assistant output stays transparent on the ground. */
-/* 1. Design your Sangam: one label lane, one control-name lane,
-   every segmented group starting on the same line (desktop).
-   Phones already stack; only the slider fills its row there. */
+/* FIX48-A: design lanes, 320 model name, More icons, phone bubble (docs/planning/fix48/). */
+/* 1. Design: one label lane + one control-name lane (desktop); slider fills phone row. */
 @media (min-width:641px){
   .design-group{display:grid;grid-template-columns:9.5em minmax(0,1fr);
     align-items:center;column-gap:var(--space-5);row-gap:var(--space-3);}
@@ -7755,10 +7657,7 @@ body[data-pref-show-message-times="true"] .msg.user .msg-meta{display:flex;}
   .design-control .studio-range{flex:1 1 auto;width:auto;min-width:0;}
   .design-control .settings-hint{flex:none;margin:0;}
 }
-/* 2. Very narrow phones: the model name is the control a beginner
-   reads first, so it gets the space — icon buttons step 44->40px
-   (still a full touch target) and gaps close, while the controls
-   row keeps its 44px height so the composer does not shrink. */
+/* 2. <=380px: model name gets space; icons 44->40px, row stays 44px. */
 @media (max-width:380px){
   .composer-controls:has(>[data-format-toggle]){gap:0;min-height:44px;}
   .composer-controls:has(>[data-format-toggle]) :is(.icon-btn,.send-btn){
@@ -7770,10 +7669,7 @@ body[data-pref-show-message-times="true"] .msg.user .msg-meta{display:flex;}
   .composer-controls:has(>[data-format-toggle]) .model-selector-btn{
     gap:var(--space-1);padding-left:var(--space-2);padding-right:var(--space-2);}
 }
-/* 3. Phone More menu: a menu keeps its icon lane and its submenu
-   chevrons (the narrow-composer icon hiding was for the bar, not
-   the menu), and the sources checkbox row sits on the same line
-   and type size as every other row. */
+/* 3. Phone More menu keeps icon lane/chevrons; checkbox row aligned. */
 @media (max-width:640px){
   .composer-controls .composer-more .pill-control>i{display:inline-block;}
   .composer-more .pill-control{column-gap:var(--space-2);}
@@ -7786,8 +7682,7 @@ body[data-pref-show-message-times="true"] .msg.user .msg-meta{display:flex;}
     color:var(--text-primary);}
   .composer-more .settings-hint input[type="checkbox"]{flex:0 0 auto;}
 }
-/* 4. Phone user bubble: a bubble, not a sheet — the same right-hand
-   lane as desktop (75% there, 88% on a narrow screen). */
+/* 4. Phone user bubble 88%, not a full-width sheet. */
 @media (max-width:640px){
   .msg.user .msg-content{max-width:88%;}
 }

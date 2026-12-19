@@ -197,8 +197,7 @@ export function joinContinuation(prefix, continuation) {
     if (punct && prefix.endsWith(punct[1])) {
       return punct[2] + text.slice(punct[0].length);
     }
-    // FIX48-B mirror: dash/sentence-mark repeats, space
-    // before the comma, single-letter restart.
+    // FIX48-B mirror: dash/sentence-mark repeats.
     if (prefix && '?!.;:—–'.includes(prefix.at(-1))
         && text.startsWith(prefix.at(-1))
         && text[1] && /[\sA-Za-z0-9]/.test(text[1])) {
@@ -3529,10 +3528,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
             && elements.messageInput?.value === draft) {
           const done = await instant.tryInstantCommand(text);
           if (done?.rateLimited) {
-            // FIX48-E: too many quick commands in a minute —
-            // say that, keep the draft, send nothing anywhere.
-            // (Before: fell through to "Connect a model first"
-            // for a no-model user, or to the model otherwise.)
+            // FIX48-E: rate-limited — plain wait, draft kept.
             const wait = done.retryAfterSeconds
               ? ` Wait about ${done.retryAfterSeconds} seconds, then send again.`
               : ' Wait a few seconds, then send again.';
