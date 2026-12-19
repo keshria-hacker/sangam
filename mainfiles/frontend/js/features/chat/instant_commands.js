@@ -171,6 +171,29 @@ const CANDIDATE_RE = new RegExp(
   + '|open(?: my)? (?:tasks|reminders|goals|notes)'
   + '|(?:new (?:task|goal|note)|task:|goal:)[:\\s]+.+'
   + '|(?:set|create|add|make)(?: a)? reminder(?: for)?[:\\s]+.+'
+  // FIX32-E2E: greeting/identity/thanks/bye, theme, bare sum,
+  // schedule/my-surfaces, pending, bare reminder, remember-my.
+  + '|hi|hello|hey|hi there|hello there|namaste'
+  + '|good (?:morning|afternoon|evening)|who are you'
+  + '|what(?:\'s| is) your name|tum kaun ho|how are you'
+  + '|are you (?:there|online|working)|thank you(?: so much)?'
+  + '|thanks|dhanyavaad|shukriya|bye|goodbye|see you(?: later)?'
+  + '|(?:turn on |switch to |enable )?(?:dark|light) mode'
+  + '|make it (?:dark|light)|turn off dark mode'
+  + '|-?\\(?[0-9][0-9,.+*/() %x×-]*[+*/x×][0-9,.+*/() %x×-]*'
+  + '|my schedule|schedule today|events today|my events'
+  + '|show my events|calendar today|what events(?: are)? today'
+  + '|what(?:\'s| is) my schedule today'
+  + '|(?:(?:show|list|open)(?: me)?(?: my)?|my)'
+  + ' (?:documents|workflows|automations|chats)'
+  + '|what is (?:pending|overdue)|(?:pending|overdue) tasks'
+  + '|today\'?s tasks|tasks today|(?:my )?reminders today'
+  + '|what do i have today|reminder[:\\s]+.+'
+  + '|(?:could you |can you )(?:show|list|tell me|what are|open)'
+  + '(?: me)?(?: my)? (?:tasks|reminders|goals|notes)'
+  + '|show (?:me )?the time|tell me today\'?s date|day today'
+  + '|which day|what (?:month|year) is it|current (?:year|month)'
+  + '|remember (?:my|i) .+'
   + ')(?:\\s+(?:please|now))*[.!?]?\\s*$', 'i');
 
 /** True when the text could be an instant command (open-surface
@@ -238,7 +261,8 @@ export async function tryInstantCommand(text) {
     if (action.kind === 'setting_changed'
         && result.undo_action?.kind === 'setting') {
       lastUndo = { ...result.undo_action, value: previous,
-        label: 'spoken replies setting' };
+        label: action.key === 'theme' ? 'theme setting'
+          : 'spoken replies setting' };
       return { message: result.message, command: result.command };
     }
   }
@@ -282,7 +306,7 @@ async function runInstantUndo() {
       const surfaceActions = await import('./surface_actions.js');
       await surfaceActions.executeVisibleAction({
         kind: 'setting_changed', key: undo.key, value: undo.value });
-      return { message: 'Undone — spoken replies setting restored.',
+      return { message: `Undone — ${undo.label || 'setting'} restored.`,
         command: 'undo' };
     }
   } catch {
