@@ -492,6 +492,8 @@ function startInlineRename(chatId) {
   var input = document.createElement('input');
   input.type = 'text';
   input.className = 'chat-rename-input';
+  // FIX33-A: the rename box had no accessible name.
+  input.setAttribute('aria-label', 'Rename chat: ' + currentTitle.trim());
   input.value = currentTitle;
   input.maxLength = 200;
   if (span) span.replaceWith(input);
@@ -512,7 +514,12 @@ function startInlineRename(chatId) {
     var restoredSpan = document.createElement('span');
     restoredSpan.className = 'chat-item-title';
     restoredSpan.textContent = save && val ? val : currentTitle;
+    // FIX33-A: removing the focused input dropped focus to <body>
+    // on Enter/Escape; return it to the chat row. A blur finish
+    // (click elsewhere) keeps the focus the user just chose.
+    var hadFocus = document.activeElement === input;
     input.replaceWith(restoredSpan);
+    if (hadFocus) item.focus({ preventScroll: true });
   }
 
   input.addEventListener('keydown', function(e) {
@@ -986,6 +993,10 @@ function buildChatItem(chat, isPinned) {
   ].join('');
 
   var openHandler = function(e) {
+    // FIX33-A: keys typed in the inline rename box bubbled to the
+    // row — Space/Enter "opened" the chat (and Space never landed
+    // in the title). The rename input owns its keys.
+    if (e.target.closest?.('.chat-rename-input')) return;
     if (e.type === 'keydown' && ['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)
         && !e.target.closest('.chat-item-menu-btn')) {
       e.preventDefault();
@@ -1014,7 +1025,31 @@ function buildChatItem(chat, isPinned) {
       return;
     }
     e.preventDefault();
-    openChat(chat.id);
+    // FIX33-A: opening a chat left focus on the sidebar row (typing
+    // went nowhere) and left an active search filter hiding every
+    // other chat. Once loaded, clear that filter and land in the
+    // composer — desktop only, so phones get no keyboard summon,
+    // and only if focus has not moved on during the load.
+    var wasSearching = Boolean(elements.searchChats?.value.trim());
+    void Promise.resolve(openChat(chat.id)).then(() => {
+      if (wasSearching && elements.searchChats?.value.trim()) {
+        elements.searchChats.value = '';
+        clearTimeout(historySearchTimer);
+        historySearchRequest?.abort();
+        historySearch = { query: '', status: 'idle', chats: [] };
+        renderChatHistory('');
+      }
+      var active = document.activeElement;
+      if (window.innerWidth > 900
+          && (active === item || active === elements.searchChats
+            || active === document.body
+            // The history re-render restores focus to the row's
+            // replacement node; that is still the row just opened.
+            || active?.dataset?.chatId === chat.id)) {
+        document.getElementById('messageInput')
+          ?.focus({ preventScroll: true });
+      }
+    }).catch(() => {});
     if (window.innerWidth <= 900) closeMobileSidebar();
   };
   item.addEventListener('click', openHandler);
