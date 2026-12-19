@@ -72,8 +72,8 @@ export async function renderArtifactsTab(bodyEl) {
         <label><input type="checkbox" name="content"> Include saved content</label>
         <button type="submit" class="btn-secondary">Search</button>
         <button type="reset" class="btn-secondary">Clear filters</button>
+        <button type="button" class="btn-secondary" data-refresh>Refresh list</button>
       </form>
-      <button type="button" class="btn" data-refresh>Refresh list</button>
       <div data-artifact-panel role="region" aria-label="Saved outputs"></div>
       <div>
         <label for="pruneDays">Delete saved outputs not updated in</label>

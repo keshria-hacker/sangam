@@ -22,7 +22,7 @@
 
 export const FEATURES = [
   // --- Work ---
-  { id: 'work.agents',      dest: 'work',  title: 'Agents',      icon: 'fa-robot',              desc: 'Run agents and teams, compare models, schedule automations.', load: async () => (await import('../agents/hub.js')).renderAgentsPage },
+  { id: 'work.agents',      dest: 'work',  title: 'Agents',      icon: 'fa-robot',              desc: 'Run agents and teams, and compare models.', load: async () => (await import('../agents/hub.js')).renderAgentsPage },
   { id: 'work.code',        dest: 'work',  title: 'Code',        icon: 'fa-code',               desc: 'Write code yourself and run it, or ask the code agent.', load: async () => (await import('../code-agent/code-agent.js')).renderCodePage },
   { id: 'work.workflows',   dest: 'work',  title: 'Workflows',   icon: 'fa-diagram-project',    desc: 'Build and run step-by-step workflows; replay and inspect nodes.', load: async () => (await import('../workflows/workflows.js')).renderWorkflowsTab },
   { id: 'work.activity',    dest: 'work',  title: 'Activity', icon: 'fa-wave-square',       desc: 'What is running now, and what finished.', keywords: 'runs run history jobs live', load: async () => (await import('../runs/runs.js')).renderRunsTab },

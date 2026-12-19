@@ -84,7 +84,7 @@ export async function renderFilesWorkspace(body) {
       <p aria-live="polite" data-file-action-status></p>
       <button class="btn-secondary" type="button" data-file-retry hidden>Retry loading files</button>
       <ul aria-label="Uploaded files"></ul>
-      <nav class="artifact-pages" aria-label="File pages">
+      <nav class="artifact-pages" aria-label="File pages" hidden>
         <button class="btn-secondary" type="button" data-previous disabled title="You are on the first page">Previous files</button>
         <button class="btn-secondary" type="button" data-next disabled title="No more files after this page">Next files</button>
       </nav>

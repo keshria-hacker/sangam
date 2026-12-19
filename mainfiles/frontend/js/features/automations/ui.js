@@ -190,7 +190,7 @@ export async function renderAutomations(bodyEl) {
     <div class="agent-hub automations">
       <div class="hub-header">
         <h3><i class="fa-solid fa-clock" aria-hidden="true"></i> Automations</h3>
-        <p class="settings-hint">Make Sangam do things on a schedule. Briefings, messages and backups work without AI; agent tasks need a model.</p>
+        <p class="settings-hint">Set it once and Sangam repeats it at the time you pick. Only agent tasks need a model.</p>
         <button class="btn-primary btn-sm" id="autoNew"><i class="fa-solid fa-plus" aria-hidden="true"></i> New automation</button>
       </div>
       <div id="autoFormWrap"></div>
