@@ -36,9 +36,13 @@ const CANDIDATE_RE = new RegExp(
   + '\\s*(?:seconds?|secs?|minutes?|mins?|hours?|hrs?)'
   + '|(?:speak|read) (?:replies|responses|answers) aloud(?: by default)?'
   + '|speak replies|turn on spoken replies|spoken replies on'
+  // FIX30-E2E: "voice replies" toggle forms were never sent.
+  + '|turn on voice replies|voice replies on|enable (?:voice|spoken) replies'
+  + '|speak your replies'
   + '|(?:stop|don\'t|do not) (?:speak|speaking|read|reading)'
   + ' (?:replies|responses|answers)(?: aloud)?'
   + '|turn off spoken replies|spoken replies off|mute replies'
+  + '|turn off voice replies|voice replies off|disable (?:voice|spoken) replies'
   + '|what(?:\'s| is) the time|what time is it|tell me the time'
   + '|can you tell me the time|could you tell me the time'
   + '|can you tell me what time it is|can you tell me the date'
@@ -64,6 +68,9 @@ const CANDIDATE_RE = new RegExp(
   + '|anything need me(?: today)?'
   + '|does anything need me|what happened|status digest'
   + '|briefing|morning briefing|give me (?:my |a )?briefing'
+  // FIX30-E2E: "brief me" / "today's briefing" never sent.
+  + '|brief me(?: please)?|today\'?s briefing|today briefing'
+  + '|daily briefing|daily brief|anything for me'
   + '|what(?:\'s| is) due today|mujhe briefing do|briefing do'
   + '|aaj (?:ki|ka) briefing(?: do)?|aaj kya karna hai'
   + '|आज की ब्रीफिंग दो|आज क्या करना है'
@@ -112,6 +119,8 @@ const CANDIDATE_RE = new RegExp(
   + '|(?:set (?:an? )?alarm|alarm|wake me(?: up)? at) .+'
   + '|(?:add|create|make|set)(?: a)? goal(?: to)?[:\\s]+.+'
   + '|(?:show|list|tell me|what are)(?: me)?(?: my)? (?:tasks|reminders|goals|notes)'
+  // FIX30-E2E: bare "my tasks" / "my reminders" never sent.
+  + '|my (?:tasks|reminders|goals|notes)'
   // FIX26-E2E: add/create note (no "a"), what-day-is-it-today,
   // bare power-of, percent-off/tip, split-among were never sent.
   + '|(?:add|create|make) note[:\\s]+.+|what day is it (?:today|tomorrow)'
