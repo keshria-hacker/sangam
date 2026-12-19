@@ -309,6 +309,96 @@ DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "protects. Do it by hand outside Sangam if you really "
         "mean it.",
     ),
+    (
+        # FIX33-BACKEND: piping a download (or a base64 blob)
+        # straight into a shell/interpreter runs unreviewed
+        # remote code; downloading to a file and reading it
+        # first stays allowed.
+        "destructive-bash/pipe-to-shell",
+        re.compile(
+            r"\b(?:curl|wget)\b[^;&]*\|\s*(?:sudo\s+)?"
+            r"(?:(?:sh|bash|zsh|dash)\b"
+            # An interpreter only executes the pipe when it is
+            # bare (stdin); `curl … | python3 -m json.tool` is
+            # a data pipe and stays allowed.
+            r"|(?:python3?|perl|ruby|node)(?:\s+-)?"
+            r"\s*(?:;|&&|\|\||&|$))"
+            r"|\bbase64\b[^;&]*\|\s*(?:sudo\s+)?"
+            r"(?:sh|bash|zsh|dash)\b"
+            r"|\b(?:sh|bash|zsh)\s+<\(\s*(?:curl|wget)\b"
+            r"|\beval\s+[\"']?\$\(\s*(?:curl|wget)\b"),
+        "Piping a download into a shell runs unreviewed remote "
+        "code. Download it to a file, read it, then run it.",
+    ),
+    (
+        # FIX33-BACKEND: powering the host off / rebooting it
+        # from the agent kills Sangam and every other session;
+        # there is no scoped spelling of it.
+        "destructive-bash/power-off",
+        re.compile(
+            r"(?:^|[;&|]\s*)(?:sudo\s+)?"
+            r"(?:shutdown|poweroff|reboot|halt)\b"
+            r"|\binit\s+[06]\b"
+            r"|\bsystemctl\s+(?:poweroff|reboot|halt)\b"),
+        "Shutting down or rebooting the host is never an agent "
+        "action. Do it by hand outside Sangam if you mean it.",
+    ),
+    (
+        # FIX33-BACKEND: a branchless force-push pushes the
+        # current branch — which may be main — so the
+        # default-branch rule above never saw a branch name.
+        # Naming a feature branch stays ask-tier.
+        "destructive-bash/force-push-current",
+        re.compile(
+            r"\bgit\b(?:\s+-[Cc]\s+\S+)*\s+push\b\s+"
+            r"(?:--force(?!-with-lease)\b|-[a-zA-Z]*f[a-zA-Z]*\b)"
+            r"(?:\s+[A-Za-z0-9_][\w.-]*)?\s*(?:;|&&|\|\||&|$)"
+            r"|\bgit\b(?:\s+-[Cc]\s+\S+)*\s+push\b\s+"
+            r"[A-Za-z0-9_][\w.-]*\s+"
+            r"(?:--force(?!-with-lease)\b|-[a-zA-Z]*f[a-zA-Z]*\b)"
+            r"\s*(?:;|&&|\|\||&|$)"),
+        "Force-pushing with no branch named rewrites the current "
+        "branch, which may be the default. Name the branch, or "
+        "force-push by hand after review.",
+    ),
+    (
+        # FIX33-BACKEND: DROP DATABASE/TABLE through a database
+        # CLI destroys the data the same way rm -rf does; a
+        # scoped DELETE/SELECT stays ask-tier.
+        "destructive-bash/drop-database",
+        re.compile(
+            r"(?i:\b(?:psql|mysql|mariadb|sqlite3|mongosh|mongo)\b"
+            r"[^;&|]*\bDROP\s+(?:DATABASE|TABLE|SCHEMA)\b"
+            r"|\b(?:mongosh|mongo)\b[^;&|]*"
+            r"\.(?:dropDatabase|drop)\s*\()"),
+        "Dropping a database or table is irreversible from the "
+        "agent. Run it by hand outside Sangam if you mean it.",
+    ),
+    (
+        # FIX33-BACKEND: infrastructure teardown and volume
+        # pruning destroy other people's running work/data;
+        # scoped deletes stay ask-tier.
+        "destructive-bash/infra-teardown",
+        re.compile(
+            r"\bterraform\s+destroy\b"
+            r"|\bkubectl\s+delete\s+(?:namespace|ns)\b"
+            r"|\bdocker\s+(?:system\s+prune\b[^;&|]*--volumes"
+            r"|volume\s+prune\b)"),
+        "Tearing down infrastructure or pruning volumes is "
+        "irreversible from the agent. Do it by hand outside "
+        "Sangam if you really mean it.",
+    ),
+    (
+        # FIX33-BACKEND: a reverse shell hands the host to a
+        # remote listener; no agent task needs one.
+        "destructive-bash/reverse-shell",
+        re.compile(
+            r"/dev/(?:tcp|udp)/"
+            r"|\b(?:nc|ncat|netcat)\b[^;&|]*\s-e\s"
+            r"|\bsocat\b[^;&|]*\bEXEC:"),
+        "Opening a reverse shell hands this computer to a "
+        "remote listener. It is never an agent action.",
+    ),
 ]
 
 # Config files the agent may not edit (matched against the basename of
