@@ -212,12 +212,17 @@ def test_destructive_bash_dot_segment_and_mirror_forms_block():
 def test_destructive_bash_ask_tier_and_scoped_allowed():
     from backend.run_guardrails import classify_shell_command
 
+    # FIX34-BACKEND: namespace/terraform/recursive-bucket/
+    # resource-group teardown moved ask -> block in FIX33/34
+    # (shared DESTRUCTIVE_BASH_PATTERNS); this list still
+    # expected ask, so it failed at HEAD.
+    for command in ("kubectl delete namespace prod",
+                    "terraform destroy -auto-approve",
+                    "aws s3 rm s3://bucket --recursive",
+                    "az group delete --name prod --yes"):
+        assert classify_shell_command(command).tier == "block", command
     ask = [
-        "kubectl delete namespace prod",
-        "terraform destroy -auto-approve",
-        "aws s3 rm s3://bucket --recursive",
         "gsutil rm -r gs://bucket",
-        "az group delete --name prod --yes",
         "lvremove -y vg/lv",
         "zpool destroy tank",
         "btrfs subvolume delete /snap",

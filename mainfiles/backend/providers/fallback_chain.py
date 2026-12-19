@@ -116,12 +116,23 @@ def choose_provider(candidates: list[str], strategy: str,
     Session pinning is separate (FallbackChain.pin_session): a pinned
     conversation stays on its provider unless it fails.
     """
-    strategy = (strategy or "priority").lower()
+    # FIX34-BACKEND: junk shapes crashed the router (a stored
+    # strategy with padding, a non-text strategy, corrupt
+    # per-provider state) instead of routing around them.
+    # Padding/case is the same strategy; a non-text strategy
+    # is unknown and raises like any unknown name; corrupt
+    # state makes that candidate unhealthy, never the send.
+    strategy = (strategy.strip().lower()
+                if isinstance(strategy, str) and strategy.strip()
+                else strategy if strategy else "priority")
     if strategy not in STRATEGIES:
         raise ValueError(f"Unknown routing strategy: {strategy!r} "
                          f"(known: {', '.join(STRATEGIES)})")
-    billable = billable or set()
-    costs = costs or {}
+    billable = billable if isinstance(billable, (set, frozenset)) else set()
+    costs = costs if isinstance(costs, dict) else {}
+    states = states if isinstance(states, dict) else {}
+    candidates = list(dict.fromkeys(
+        c for c in (candidates or []) if isinstance(c, str) and c))
 
     def _finite(value: Any) -> float | None:
         # FIX9-CHAT: NaN/inf/bool are unknown numbers, never a
@@ -133,6 +144,8 @@ def choose_provider(candidates: list[str], strategy: str,
 
     def _healthy(pid: str) -> bool:
         st = states.get(pid, {})
+        if not isinstance(st, dict):
+            return False
         circuit = st.get("circuit")
         if circuit not in (None, "closed"):
             return False
@@ -142,6 +155,8 @@ def choose_provider(candidates: list[str], strategy: str,
         if st.get("quota_exhausted"):
             return False
         quota = st.get("quota") or {}
+        if not isinstance(quota, dict):
+            return False
         remaining = quota.get("remaining")
         if remaining is not None:
             known = _finite(remaining)
@@ -167,7 +182,9 @@ def choose_provider(candidates: list[str], strategy: str,
     if strategy == "cost-optimized":
         def _cost(pid: str) -> float | None:
             raw = costs[pid] if pid in costs else (
-                states.get(pid, {}) or {}).get("cost_per_1k")
+                states.get(pid, {}) if isinstance(
+                    states.get(pid, {}), dict) else {}
+            ).get("cost_per_1k")
             known = _finite(raw)
             return known if known is not None and known >= 0 else None
         priced = [(pid, _cost(pid)) for pid in healthy]
@@ -180,14 +197,18 @@ def choose_provider(candidates: list[str], strategy: str,
                      "reason": f"lowest known cost among healthy providers ({_cost(pid)})"}
     if strategy == "headroom":
         def _remaining(pid: str) -> float:
-            raw = ((states.get(pid, {}) or {}).get("quota") or {}).get("remaining", 0)
+            st = states.get(pid, {})
+            quota = st.get("quota") if isinstance(st, dict) else None
+            raw = quota.get("remaining", 0) if isinstance(quota, dict) else 0
             return _finite(raw) or 0.0
         pid = max(healthy, key=lambda p: (_remaining(p), -healthy.index(p)))
         return pid, {"strategy": strategy, "available": True,
                      "reason": f"most absolute quota remaining ({_remaining(pid)})"}
     if strategy == "quota-weighted":
         def _fraction(pid: str) -> float:
-            q = (states.get(pid, {}) or {}).get("quota") or {}
+            st = states.get(pid, {})
+            q = st.get("quota") if isinstance(st, dict) else None
+            q = q if isinstance(q, dict) else {}
             limit = _finite(q.get("limit"))
             remaining = _finite(q.get("remaining"))
             if not limit or limit <= 0 or remaining is None:

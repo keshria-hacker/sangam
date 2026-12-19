@@ -313,7 +313,23 @@ def is_sensitive_tool(tool: str | None) -> bool:
             "startcar", "makecall", "verifyidentity",
             "openaccount", "importcontacts", "synccontacts",
             "issuecertificate", "importkey", "startservice",
-            "stopservice", "alertusers", "pageoncall")):
+            "stopservice", "alertusers", "pageoncall",
+            # FIX34-BACKEND: publish/authority/surveillance/
+            # egress compounds tokenising to no sensitive
+            # token — make_public (publish twin), call_phone
+            # (make_call twin), unban/report a user,
+            # turn_off_alarm (disarm twin), record/track/
+            # photograph, import/sync data, print/scan a
+            # document, reject a request, change settings,
+            # convert currency, claim a reward, top_up
+            # (topup token split by the underscore).
+            "makepublic", "callphone", "phonecall",
+            "unbanuser", "reportuser", "turnoffalarm",
+            "recordvideo", "recordaudio", "startrecording",
+            "tracklocation", "takephoto", "importdata",
+            "syncdata", "printdocument", "scandocument",
+            "rejectrequest", "changesettings",
+            "convertcurrency", "claimreward", "topup")):
         return True
     if joined in ("cancel_delegation", "cancel_night_item") or \
             joined.endswith(("_cancel_delegation",
@@ -384,6 +400,10 @@ _APPROVE = frozenset({
     "yes yes", "okay sure", "sure okay", "yeah okay",
     "affirmative", "haan", "haan please", "theek hai",
     "bilkul", "kar do", "kar do please",
+    # FIX34-BACKEND: tripled/doubled affirmatives and clear
+    # Hinglish forms decided nothing ("yes yes" already did).
+    "yes yes yes", "ok ok", "okay okay", "sure sure",
+    "haan ji", "zaroor", "confirmed",
 })
 _DENY = frozenset({
     "no", "nope", "deny", "denied", "stop", "cancel", "do not",
@@ -401,6 +421,8 @@ _DENY = frozenset({
     # FIX33-BACKEND: equally clear forms decided nothing.
     "no no", "nah", "negative", "nahi", "nahin", "mat karo",
     "nahi please",
+    # FIX34-BACKEND: tripled denial and clear Hinglish form.
+    "no no no", "nahi chahiye",
 })
 
 

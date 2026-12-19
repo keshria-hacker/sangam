@@ -101,6 +101,9 @@ _SECRET_KEY_SEGMENTS = frozenset({
     # FIX33-BACKEND: keypair/passkey/kubeconfig/pepper carry
     # credentials under no recognised secret segment.
     "keypair", "passkey", "kubeconfig", "pepper", "yubikey",
+    # FIX34-BACKEND: xprv (extended private key) carried a
+    # credential under no recognised segment.
+    "xprv",
 })
 _SECRET_KEY_JOINED = ("apikey", "privatekey", "accesstoken",
                       "refreshtoken", "clientsecret", "signingkey",
@@ -181,7 +184,20 @@ _SECRET_KEY_JOINED = ("apikey", "privatekey", "accesstoken",
                       "temporaryurl", "tempurl",
                       "smtpurl", "ftpurl", "amqpurl",
                       "keypair", "webauthnkey", "authenticatorkey",
-                      "idkey")
+                      "idkey",
+                      # FIX34-BACKEND: hmac/vendor/tls/vault and
+                      # licence-family *_key compounds and the
+                      # swift_code label whose text forms FIX34
+                      # scrubs — the tray key list had not
+                      # learned them (sort_key/cache_key stay
+                      # readable: only credential compounds).
+                      "swiftcode", "hmackey", "firebasekey",
+                      "supabasekey", "restrictedkey", "wepkey",
+                      "vpnkey", "wireguardkey", "openvpnkey",
+                      "certkey", "tlskey", "sslkey",
+                      "decryptionkey", "vaultkey", "kmskey",
+                      "datakey", "samlkey", "cdkey", "steamkey",
+                      "serialkey", "licencekey")
 # Secrets also hide inside plain strings: a command line
 # (--token=… / --password …), a URL query (?api_key=…), a header
 # line (Authorization: …, Cookie: …), URL userinfo.

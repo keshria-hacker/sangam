@@ -144,7 +144,12 @@ DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         re.compile(r"\b(?:mkfs|mke2fs|mkswap)\b"
                    r"|\bcryptsetup\b[^;&|]*\bluksFormat\b"
                    r"|\bsgdisk\b[^;&|]*--zap"
-                   r"|\b(?:pvcreate|vgcreate)\b[^;&|]*\s/dev/"),
+                   r"|\b(?:pvcreate|vgcreate)\b[^;&|]*\s/dev/"
+                   # FIX34-BACKEND: fdisk/parted on a device
+                   # rewrite its partition table (mkfs twin);
+                   # listing partitions (-l) stays allowed.
+                   r"|\b(?:fdisk|sfdisk|cfdisk|parted)\b"
+                   r"(?![^;&|]*\s-l\b)[^;&|]*\s/dev/"),
         "Formatting a filesystem is irreversible from the agent. "
         "Run it by hand outside Sangam if you really mean it.",
     ),
@@ -326,7 +331,26 @@ DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
             r"|\bbase64\b[^;&]*\|\s*(?:sudo\s+)?"
             r"(?:sh|bash|zsh|dash)\b"
             r"|\b(?:sh|bash|zsh)\s+<\(\s*(?:curl|wget)\b"
-            r"|\beval\s+[\"']?\$\(\s*(?:curl|wget)\b"),
+            r"|\beval\s+[\"']?\$\(\s*(?:curl|wget)\b"
+            # FIX34-BACKEND: the same remote-code execution
+            # spelled bash -c "$(curl …)", source/. <(curl …),
+            # a base64 blob into a bare interpreter, telnet
+            # into a shell, or download-then-run in one
+            # command (curl -o x.sh && bash x.sh). Downloading
+            # alone, or running a file already on disk, stays
+            # ask-tier.
+            r"|\b(?:sh|bash|zsh)\s+-c\s+[\"']?\$\(\s*"
+            r"(?:curl|wget)\b"
+            r"|(?:^|[;&|]\s*)(?:source|\.)\s+<\(\s*"
+            r"(?:curl|wget)\b"
+            r"|\bbase64\b[^;&]*\|\s*(?:sudo\s+)?"
+            r"(?:python3?|perl|ruby|node)(?:\s+-)?"
+            r"\s*(?:;|&&|\|\||&|$)"
+            r"|\btelnet\b[^;&]*\|\s*(?:sudo\s+)?"
+            r"(?:/bin/)?(?:sh|bash|zsh|dash)\b"
+            r"|\b(?:curl|wget)\b[^;&]*?(?:-o|-O|--output)"
+            r"\s+(\S+)[^;&]*?(?:&&|;)\s*(?:sudo\s+)?"
+            r"(?:sh|bash|zsh)\s+\1(?:\s|;|&|$)"),
         "Piping a download into a shell runs unreviewed remote "
         "code. Download it to a file, read it, then run it.",
     ),
@@ -370,7 +394,12 @@ DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
             r"(?i:\b(?:psql|mysql|mariadb|sqlite3|mongosh|mongo)\b"
             r"[^;&|]*\bDROP\s+(?:DATABASE|TABLE|SCHEMA)\b"
             r"|\b(?:mongosh|mongo)\b[^;&|]*"
-            r"\.(?:dropDatabase|drop)\s*\()"),
+            r"\.(?:dropDatabase|drop)\s*\("
+            # FIX34-BACKEND: dropdb / mysqladmin drop /
+            # redis FLUSHALL|FLUSHDB destroy the data with no
+            # DROP keyword for the pattern above to see.
+            r"|\bdropdb\b|\bmysqladmin\b[^;&|]*\bdrop\b"
+            r"|\bredis-cli\b[^;&|]*\bflush(?:all|db)\b)"),
         "Dropping a database or table is irreversible from the "
         "agent. Run it by hand outside Sangam if you mean it.",
     ),
@@ -383,7 +412,24 @@ DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
             r"\bterraform\s+destroy\b"
             r"|\bkubectl\s+delete\s+(?:namespace|ns)\b"
             r"|\bdocker\s+(?:system\s+prune\b[^;&|]*--volumes"
-            r"|volume\s+prune\b)"),
+            r"|volume\s+prune\b)"
+            # FIX34-BACKEND: the same teardown spelled as a
+            # cloud CLI delete (recursive bucket emptying,
+            # instance termination, project/resource-group
+            # delete), a workload/PVC delete, helm uninstall,
+            # or force-removing every container/image. Scoped
+            # deletes (kubectl delete pod, docker rm <name>,
+            # aws s3 rm <key>) stay ask-tier.
+            r"|\bkubectl\s+delete\s+(?:deployment|deploy|"
+            r"statefulset|daemonset|pvc|persistentvolumeclaim)\b"
+            r"|\bhelm\s+(?:uninstall|delete)\b"
+            r"|\bdocker\s+(?:rm|rmi)\b[^;&|]*\$\(\s*docker\s+"
+            r"(?:ps|images)\b"
+            r"|\baws\s+s3\s+rm\b[^;&|]*--recursive\b"
+            r"|\baws\s+s3\s+rb\b[^;&|]*--force\b"
+            r"|\baws\s+ec2\s+terminate-instances\b"
+            r"|\bgcloud\s+projects\s+delete\b"
+            r"|\baz\s+group\s+delete\b"),
         "Tearing down infrastructure or pruning volumes is "
         "irreversible from the agent. Do it by hand outside "
         "Sangam if you really mean it.",
@@ -395,9 +441,29 @@ DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         re.compile(
             r"/dev/(?:tcp|udp)/"
             r"|\b(?:nc|ncat|netcat)\b[^;&|]*\s-e\s"
-            r"|\bsocat\b[^;&|]*\bEXEC:"),
+            # FIX34-BACKEND: ncat --exec/--sh-exec and socat
+            # SYSTEM: are the -e/EXEC: twins.
+            r"|\b(?:nc|ncat|netcat)\b[^;&|]*"
+            r"\s--(?:sh-)?exec\b"
+            r"|\bsocat\b[^;&|]*\b(?:EXEC|SYSTEM):"),
         "Opening a reverse shell hands this computer to a "
         "remote listener. It is never an agent action.",
+    ),
+    (
+        # FIX34-BACKEND: reading a credential file through bash
+        # hands the secret to the model/transcript (the
+        # system-write twin) — /etc/shadow, an SSH private key.
+        # The .pub half and ordinary reads stay allowed.
+        "destructive-bash/credential-read",
+        re.compile(
+            r"\b(?:cat|head|tail|less|more|base64|xxd|od|strings)"
+            r"\b[^;&|]*\s['\"]?(?:/etc/shadow\b"
+            r"|(?:~[A-Za-z0-9_-]*|\$\{?HOME\}?|/home/[^/\s'\"]+)"
+            r"/\.ssh/id_[A-Za-z0-9_-]+(?![A-Za-z0-9_-])"
+            r"(?!\.pub\b))"),
+        "Reading a credential file would hand the secret to "
+        "the model and the transcript. It is never an agent "
+        "action.",
     ),
 ]
 

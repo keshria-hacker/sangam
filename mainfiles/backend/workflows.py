@@ -5544,6 +5544,20 @@ _SECRET_KEY_RE = re.compile(
     r"[a-z][a-z0-9]*[_-]pass\d*(?![A-Za-z_-])|"
     r"(?:recovery|backup|master|wallet)[_-]?seed|"
     r"(?<![A-Za-z])seed(?![A-Za-z])|"
+    # FIX34-BACKEND: credit_card/ssn/aadhaar/pan/passport and
+    # unlock/door/pin *_code names the tray already knew rode
+    # through the bundle/history key check, plus swift_code,
+    # xprv, wifi_psk/pre_shared_key and vendor/tls/vault *_key
+    # compounds. sort_key/status_code stay readable.
+    r"credit[_-]?card|debit[_-]?card|swift[_-]?code|"
+    r"(?<![A-Za-z])(?:ssn|aadhaar|xprv)(?![A-Za-z])|"
+    r"pan[_-]?number|passport[_-]?number|"
+    r"(?:pin|unlock|door|gate|safe|lock|alarm|garage|locker|"
+    r"vault|keypad)[_-]code|wifi[_-]?psk|"
+    r"pre[_-]?shared[_-]?key|"
+    r"(?:firebase|supabase|restricted|wep|vpn|wireguard|"
+    r"openvpn|cert|tls|ssl|decryption|vault|kms|data|saml|cd|"
+    r"steam)[_-]?key|"
     r"(?<![A-Za-z])(?:pin|otp)(?![A-Za-z]))",
     re.IGNORECASE)
 # P24-AUTO-AGENT: a numeric value under a secret name is still a
