@@ -5188,7 +5188,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     const draftTokens = estimateTextTokens(draft);
     // REF-13 (M-P26/C5): an empty draft reads "~0 tokens" with no explanation,
     // so the counter says so in place instead of leaving the user to guess.
-    const details = [draftTokens === 0 ? '~0 tokens' : `~${draftTokens.toLocaleString()} tokens`];
+    const details = [draftTokens === 1 ? '~1 token' : `~${draftTokens.toLocaleString()} tokens`];
     const notes = ['Estimated draft tokens, including any transcribed audio. The model’s tokenizer determines actual usage.'];
     if (draftTokens === 0) notes.push('Nothing typed yet — type a message to see an estimate of its size.');
     tokenCounter.classList.remove('warning', 'danger');
@@ -5475,12 +5475,19 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
               Math.max(0, btnRect.left - hostRect.left));
             more.style.left = `${left}px`;
             more.style.right = 'auto';
+            const composer = more.closest('.composer');
+            more.style.bottom = composer
+              ? `${hostRect.top - composer.getBoundingClientRect().top
+                  + hostRect.height + 8}px`
+              : '';
           } else {
             more.style.left = '';
             more.style.right = '';
+            more.style.bottom = '';
           }
-          if (btnRect.top - more.offsetHeight < 8) {
+          if (more.getBoundingClientRect().top < 8) {
             more.classList.add('composer-more-down');
+            more.style.bottom = '';
           }
           // FIX11-CHATBOX: a menu 5px from the edge is on-screen;
           // flipping it left-aligned pushed its right edge flush to

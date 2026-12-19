@@ -7315,3 +7315,44 @@ input[type="range"]{accent-color:var(--accent);}
      above the composer intercepted clicks on the last reply's
      message actions (smoke timeout). In-flow reserves layout. */
 }
+
+/* FIX20-UI: premium placement (docs/planning/fix20/). Desktop only. */
+@media (min-width:641px){
+  .msg-actions{position:relative;}
+  .msg:has(.msg-more-menu:not(.hidden)){
+    content-visibility:visible;position:relative;
+    z-index:var(--z-menu);}
+  .msg-more-menu{position:absolute;top:calc(100% + 6px);left:0;
+    z-index:var(--z-menu);display:flex;flex-direction:column;flex-wrap:nowrap;
+    gap:var(--space-1);width:280px;
+    max-height:min(360px,calc(100dvh - 120px));overflow-y:auto;
+    mask-image:linear-gradient(180deg,#000 calc(100% - 24px),transparent);
+    padding:var(--space-3);background:var(--surface-raised);
+    border:1px solid var(--border);border-radius:var(--radius-md);
+    box-shadow:var(--shadow-3);}
+  .msg-more-menu.msg-more-menu-up{top:auto;bottom:calc(100% + 6px);}
+  .msg-more-menu .msg-action-btn{width:100%;min-height:38px;
+    justify-content:flex-start;text-align:left;
+    padding:var(--space-3) var(--space-5);gap:var(--space-4);
+    font-size:var(--text-sm);color:var(--text-primary);
+    border-radius:var(--radius-sm);}
+  .msg-more-menu .msg-action-btn i{width:16px;text-align:center;
+    color:var(--text-tertiary);flex:0 0 auto;}
+  .msg-more-menu .msg-action-btn:not(:has(i)){
+    padding-inline-start:calc(var(--space-5) + 24px);}
+  .msg-more-menu .feedback-btn::after{content:attr(aria-label);}
+  .nb-source-picker{position:absolute;left:0;right:0;
+    bottom:calc(100% + 8px);z-index:var(--z-overlay-low);
+    margin-bottom:0;background:var(--surface-raised);
+    box-shadow:var(--shadow-3);}
+  .sidebar-search{height:40px;}
+  .sidebar-search input{min-height:0;}
+  .sidebar-search-filter{height:32px;min-width:32px;}
+  .palette-modes{padding-inline:var(--space-3);}
+  .palette-modes button{font-size:var(--text-sm);}
+  .palette-input-wrap{margin:var(--space-3) var(--space-3) 0;
+    padding:var(--space-5) var(--space-6);
+    border:1px solid var(--border-soft);
+    border-radius:var(--radius-10);}
+  .composer-meta .token-counter{height:28px;min-height:28px;}
+}
