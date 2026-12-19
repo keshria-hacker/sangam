@@ -313,6 +313,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       replyMedia: find('chatReplyMedia'),
       projectSource: find('chatProjectSource'),
       compareBar: find('chatCompareBar'),
+      toolsBtn: find('chatToolsBtn'),
       compareBtn: find('chatCompareBtn'),
       instructionsBtn: find('chatInstructionsBtn'),
       findBtn: find('chatFindBtn'),
@@ -3057,7 +3058,13 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     if (!box || getActiveChatId() !== chatId || temporaryMode) return;
     if (getSetting('followUpAutoGeneration') === false) { box.hidden = true; return; }
     const last = getMessages().at(-1);
-    if (!last || last.role !== 'assistant' || getIsGenerating()) {
+    // FIX41-A: suggestions confused the owner when they were generic.
+    // No chips after a greeting/short reply, an interrupted or
+    // length-limited reply (Continue is the one clear next step),
+    // or while generating — hidden beats irrelevant.
+    if (!last || last.role !== 'assistant' || getIsGenerating()
+        || last.interrupted || last.generation?.truncated === true
+        || (last.content || '').trim().length < 80) {
       box.hidden = true;
       return;
     }
@@ -3067,17 +3074,36 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       const res = await apiPost(`/chats/${encodeURIComponent(chatId)}/follow-up-suggestions`,
         { model: getWorkspaceModel()?.id || null });
       const data = await res.json();
+      // FIX41-A: plain, clear, specific only. Cached generic chips
+      // from older replies, long/vague/code-like text, and repeats
+      // are dropped here even if the server still returns them.
+      const vague = new Set(['give me a concrete example',
+        'what are the trade-offs?', 'summarise this in 3 bullet points',
+        'summarize this in 3 bullet points', 'what should i do next?',
+        'tell me more', 'go deeper', 'explain more']);
+      const seen = new Set();
       const texts = (Array.isArray(data.suggestions) ? data.suggestions : [])
-        .filter((text) => typeof text === 'string' && text.trim());
+        .map((text) => (typeof text === 'string' ? text.trim() : ''))
+        .filter((text) => {
+          const key = text.toLowerCase();
+          if (!text || text.length > 90 || text.split(/\s+/).length > 12
+              || vague.has(key) || seen.has(key)
+              || /[`*_#<>]|https?:\/\//.test(text)) return false;
+          seen.add(key); return true;
+        }).slice(0, 3);
       // P51-UI44: chips belong to the reply they were made for.
       if (getActiveChatId() !== chatId || getMessages().at(-1) !== last
           || getIsGenerating() || !texts.length) return;
-      box.replaceChildren(...texts.map((text) => {
+      const label = document.createElement('span');
+      label.className = 'chat-followups-label';
+      label.textContent = 'You could ask:';
+      box.replaceChildren(label, ...texts.map((text) => {
         const chip = document.createElement('button');
         chip.type = 'button';
         chip.className = 'chat-followup-chip';
         chip.textContent = text;
-        chip.title = data.source === 'model' ? 'Suggested follow-up' : 'Suggested follow-up (from the reply itself)';
+        chip.title = 'Tap to ask this';
+        chip.setAttribute('aria-label', `Ask: ${text}`);
         chip.addEventListener('click', () => {
           // Queueing while generating keeps the draft; inserting or
           // sending would replace it, so those paths ask first.
@@ -5917,8 +5943,40 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     window.addEventListener('sangam:model-changed', refreshComposerForModelChange, { signal });
     updateTokenCounter();
     const updateCompareBar = () => { if (elements.compareBar) elements.compareBar.hidden = !getActiveChatId(); };
-    elements.instructionsBtn?.addEventListener('click', (event) => openChatInstructions(event.currentTarget), { signal });
-    elements.findBtn?.addEventListener('click', (event) => openChatFind(event.currentTarget), { signal });
+    // FIX41-A: four top links were permanent clutter; one quiet
+    // "Chat tools" button now holds them in a menu (same buttons,
+    // same handlers). Esc/outside-click close, focus returns here,
+    // and dialogs return focus to this visible button, not a
+    // hidden menu item.
+    const toolsMenu = elements.compareBar?.querySelector('.chat-tools-menu');
+    const setToolsOpen = (open) => {
+      if (!toolsMenu || !elements.toolsBtn) return;
+      toolsMenu.hidden = !open;
+      elements.toolsBtn.setAttribute('aria-expanded', String(open));
+    };
+    elements.toolsBtn?.addEventListener('click', () => {
+      setToolsOpen(toolsMenu?.hidden !== false);
+    }, { signal });
+    toolsMenu?.addEventListener('click', (event) => {
+      if (event.target.closest('button')) setToolsOpen(false);
+    }, { signal });
+    toolsMenu?.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault(); setToolsOpen(false); elements.toolsBtn?.focus();
+    }, { signal });
+    elements.toolsBtn?.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape' || toolsMenu?.hidden) return;
+      event.preventDefault(); setToolsOpen(false);
+    }, { signal });
+    document.addEventListener('click', (event) => {
+      if (toolsMenu && !toolsMenu.hidden
+          && !elements.compareBar?.contains(event.target)) setToolsOpen(false);
+    }, { signal });
+    elements.compareBar?.addEventListener('focusout', (event) => {
+      if (!elements.compareBar.contains(event.relatedTarget)) setToolsOpen(false);
+    }, { signal });
+    elements.instructionsBtn?.addEventListener('click', () => openChatInstructions(elements.toolsBtn || elements.instructionsBtn), { signal });
+    elements.findBtn?.addEventListener('click', () => openChatFind(elements.toolsBtn || elements.findBtn), { signal });
     // P3-28 (#31 open-notebook, ADAPT): notebook source picker.
     elements.sourcesBtn?.addEventListener('click', () => void openNotebookSourcePicker(), { signal });
     // FIX29-A: Sources arrows were dead and forward Tab never
@@ -5984,7 +6042,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     }, { signal });
     elements.compareBtn?.addEventListener('click', async (event) => {
       const chatId = getActiveChatId();
-      const trigger = event.currentTarget;
+      const trigger = elements.toolsBtn || event.currentTarget;
       if (!chatId) return;
       try {
         const { openChatComparison } = await import('./comparison.js');

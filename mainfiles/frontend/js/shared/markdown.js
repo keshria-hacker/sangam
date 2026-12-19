@@ -1046,6 +1046,50 @@ export function enhanceCodeBlocks(container) {
         }
       });
 
+      // FIX41-A: eight toolbar buttons were clutter. Copy (and
+      // Expand/Run when they apply) stay visible; the rest live in
+      // one "More code actions" menu. Every action stays reachable
+      // by keyboard and touch; Esc/outside-click close the menu
+      // and focus returns to its button.
+      const moreWrap = document.createElement('span');
+      moreWrap.className = 'code-more-wrap';
+      const moreBtn = document.createElement('button');
+      moreBtn.type = 'button';
+      moreBtn.className = 'copy-code-btn code-more-btn';
+      moreBtn.innerHTML = '<i class="fa-solid fa-ellipsis" aria-hidden="true"></i>';
+      moreBtn.setAttribute('aria-label', 'More code actions');
+      moreBtn.title = 'More code actions';
+      moreBtn.setAttribute('aria-haspopup', 'true');
+      moreBtn.setAttribute('aria-expanded', 'false');
+      const moreMenu = document.createElement('span');
+      moreMenu.className = 'code-more-menu';
+      moreMenu.hidden = true;
+      moreMenu.setAttribute('role', 'group');
+      moreMenu.setAttribute('aria-label', 'More code actions');
+      const setMoreOpen = (open) => {
+        moreMenu.hidden = !open;
+        moreBtn.setAttribute('aria-expanded', String(open));
+      };
+      moreBtn.addEventListener('click', () => setMoreOpen(moreMenu.hidden));
+      moreMenu.addEventListener('click', (event) => {
+        const btn = event.target.closest('button');
+        // Toggles (Wrap/Line numbers) stay open so their new state
+        // is visible; one-shot actions close the menu.
+        if (btn && !btn.hasAttribute('aria-pressed')) setMoreOpen(false);
+      });
+      moreWrap.addEventListener('keydown', (event) => {
+        if (event.key !== 'Escape' || moreMenu.hidden) return;
+        event.preventDefault(); setMoreOpen(false); moreBtn.focus();
+      });
+      moreWrap.addEventListener('focusout', (event) => {
+        if (!moreWrap.contains(event.relatedTarget)) setMoreOpen(false);
+      });
+      document.addEventListener('click', (event) => {
+        if (!moreMenu.hidden && !moreWrap.contains(event.target)) {
+          setMoreOpen(false);
+        }
+      });
+      moreWrap.append(moreBtn, moreMenu);
       controls.append(copyBtn);
       const wrap = makeButton('Wrap', () => {
         wrap.setAttribute('aria-pressed', String(codeBlock.classList.toggle('code-wrapped')));
@@ -1081,7 +1125,8 @@ export function enhanceCodeBlocks(container) {
       const language = block.className.match(/(?:^|\s)language-([a-zA-Z0-9-]+)(?:\s|$)/)?.[1]?.toLowerCase();
       const extension = ({ javascript: 'js', python: 'py', typescript: 'ts', bash: 'sh',
         js: 'js', ts: 'ts', py: 'py', sh: 'sh', json: 'json', css: 'css', sql: 'sql', yaml: 'yaml' })[language] || 'txt';
-      controls.append(wrap, numbers, expand, makeButton('Download code', () => { void import('./downloads.js').then(({ downloadText }) => downloadText(source, `code.${extension}`)); }));
+      moreMenu.append(wrap, numbers, makeButton('Download code', () => { void import('./downloads.js').then(({ downloadText }) => downloadText(source, `code.${extension}`)); }));
+      controls.append(expand, moreWrap);
       codeBlock.prepend(controls);
     }
   });
