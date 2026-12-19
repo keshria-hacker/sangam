@@ -4226,15 +4226,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .builder-step{font-size:var(--text-sm); padding:var(--space-1) var(--space-3); border:1px solid var(--border-soft); border-radius:var(--radius-sm);}
 .builder-step.active{border-color:var(--accent, var(--border-soft)); font-weight:600;}
 
-/* ---------- P7-UI-1 composition system ----------
-   Panel hierarchy for inside-tab surfaces: one panel = one job, a head
-   row (title + at most one primary action), real separation from the
-   page ground (surface + border + radius + shadow tokens only).
-   Creation forms that used to sit above their lists collapse into
-   <details class="sg-panel sg-panel-collapse">; the list comes first.
-   Density (data-density on body, set by settings/appearance.js) now
-   actually moves spacing: it rescales the --space-* tokens every
-   component already consumes, so compact/roomy apply app-wide. */
+/* ---------- P7-UI-1 composition system ---------- */
 body{
   --panel-bg:var(--surface-panel);
   --panel-border:var(--border-soft);
@@ -5707,15 +5699,7 @@ body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="no
 
 }
 
-/* FIX4-SCREENS-CLS (fix-and-perfect round 4): fresh-page CLS measured
-   on all 36 screens desktop 1280 + mobile 390. Worst remaining:
-   Security 0.135 desktop, Night 0.114 mobile, Email 0.102 desktop,
-   Workflows 0.100 mobile, Activity 0.089 mobile, Files 0.082 mobile,
-   Knowledge 0.078 mobile, Image 0.075 mobile, Settings 0.070 desktop,
-   Automations 0.070 desktop, Home 0.067 desktop, Templates 0.06,
-   Diagrams 0.059 desktop, mobile chat 0.092. Reserves below are
-   loading-state only (:has the lone loading line) or settled-height
-   minimums, so settled/filtered screens keep no blank tail. */
+/* FIX4-SCREENS-CLS (fix-and-perfect round 4): fresh-page CLS measured */
 /* Mobile composer: controls wrap 46px -> 94px when the model pill and
    provider meta populate ~0.5s after open, growing the composer
    102 -> 150px and shifting the whole chat (CLS 0.051 alone).
@@ -6205,14 +6189,7 @@ input[type="range"]{accent-color:var(--accent);}
 .scroll-bottom-btn{bottom:calc(100px + var(--space-6));}
 @media (max-width:640px){.scroll-bottom-btn{bottom:calc(142px + var(--space-6));}}
 
-/* 2. Narrow desktop / split-screen / 200% zoom (481-760px): the
-   reserved two-row control height never settled there — controls sat
-   in one row over ~50px of dead composer (700px: composer 144px,
-   controls done by y724 of 787). At 481-640 Send was also stranded
-   mid-row (order 5, Format + meta to its right) and the model pill
-   stretched to a 292px empty bar. One calm row, Send in the corner,
-   model pill sized to its name; the plain "Sends to X" duplicate of
-   the model button steps aside (warnings/mode stay, .has-warning). */
+/* 2. Narrow desktop / split-screen / 200% zoom (481-760px): the */
 @media (min-width:481px) and (max-width:760px){
   .composer-provider:not(.has-warning){display:none;}
 }
@@ -6694,15 +6671,7 @@ input[type="range"]{accent-color:var(--accent);}
    beside 44px categories. One touch floor. */
 @media (pointer:coarse){.sp-subnav-chip{min-height:44px;}}
 
-/* FIX15-CHATBOX: premium reference perfection, round 15
-   (docs/planning/fix15/FIX15-CHATBOX.md). Reference pattern
-   (Claude/ChatGPT/Muse, measured ranges in the doc): two-row box,
-   ~20px radius, 12-16px inner insets, 16px-class input text,
-   32-36px controls on one height, mic beside Send in the corner,
-   one left text axis for everything inside the box, quiet focus.
-   Desktop/tablet (>=641px) unless noted; the phone layout the
-   owner called okay is protected (mic DOM move below restores
-   its exact phone order). Speed untouched: CSS only. */
+/* FIX15-CHATBOX: premium reference perfection, round 15 */
 
 /* 1. Breathing room + one axis. Measured before (1280x900):
    composer padding 8px, control/send/bottom insets 9px against a
@@ -6813,16 +6782,7 @@ input[type="range"]{accent-color:var(--accent);}
 .tool-tab-body .hub-tools-field legend{font-size:var(--text-sm);
   font-weight:600;color:var(--text-secondary);}
 
-/* FIX16-UI: chat chrome placement (docs/planning/fix16/). Measured
-   before (probe_fix16_ui.py, 1440px): the More menu opened against
-   the chat box's right edge (x917) while its trigger sat at x~753
-   — a menu detached from its button, unlike every reference menu
-   anchored to its trigger (chat.js now anchors it, clamped inside
-   the box; phones keep the right-edge sheet). The palette's
-   empty search list left a 12px blank band above an 11px hint;
-   assistant response time floated alone at the far right edge
-   (margin-left:auto) away from the author it describes; the chat
-   tools row ran 32px/12px under 36px tabs. */
+/* FIX16-UI: chat chrome placement (docs/planning/fix16/). Measured */
 .palette-list:empty{display:none;}
 .palette-hint{font-size:var(--text-meta);}
 @media (min-width:641px){
@@ -6917,17 +6877,7 @@ input[type="range"]{accent-color:var(--accent);}
   .welcome-screen{padding-inline:0;}
 }
 
-/* FIX19-UI: premium placement (docs/planning/fix19/). Desktop only;
-   phone geometry the owner called okay is untouched. Measured
-   before at 1440px (probe_fix19_ui.py): tab picker x89 vs trigger
-   x373 (JS anchor, tabs.js); model menu search square-cornered
-   over its 14px radius with a second unexplained status dot per
-   row; slash right-labels squeezed descriptions into 64px rows
-   beside 48px rows; sources select/search/buttons at 12px with a
-   29px search beside 36px controls and Clear/Done equal weight;
-   chat-tools row floating with no header edge; tab-close glyph
-   11px; sidebar chat rows 52px for one line; follow-up chips
-   inside the composer grew it 100px to 142px. */
+/* FIX19-UI: premium placement (docs/planning/fix19/). Desktop only; */
 @media (min-width:641px){
   .model-dropdown{overflow:hidden;}
   .model-dropdown-search{border-radius:var(--radius-md) var(--radius-md) 0 0;}
@@ -7137,17 +7087,7 @@ input[type="range"]{accent-color:var(--accent);}
     text-overflow:ellipsis;}
 }
 
-/* FIX25-UI: premium placement (docs/planning/fix25/). Measured
-   before at 1440px: the model menu opened with the selected model
-   clipped to a sliver below the fold (row 764-810 in a menu ending
-   782); the sidebar rename field was 173x21 at 12px inside a 36px
-   row whose title is 14px; the Search-chats input was 28px tall
-   inside its 40px field and the model search 29px inside its row,
-   so the clickable/focusable area was smaller than the field the
-   eye sees; the scroll-to-latest button centred on the main area
-   (x860) sat 5px off the composer/message axis (x855, the column
-   centres minus the chat scrollbar). Desktop >=641px only; phone
-   composer 374x134 untouched. */
+/* FIX25-UI: premium placement (docs/planning/fix25/). Measured */
 @media (min-width:641px){
   /* 1. Rename field on the row rhythm: 32px, control type, row
      height unmoved (padding gives the 4px back). */
@@ -7206,16 +7146,7 @@ input[type="range"]{accent-color:var(--accent);}
 .model-list.menu-more-below,.composer-more.menu-more-below,.composer-more :is(#modePopover,#tunePopover).menu-more-below{mask-image:linear-gradient(180deg,#000 calc(100% - 24px),transparent);}
 @media (min-width:641px){.chat-followups.menu-more-right{mask-image:linear-gradient(90deg,#000 calc(100% - 56px),transparent);}}
 
-/* FIX32-A: chat/composer premium placement (docs/planning/fix32/).
-   Measured before (probe_fix32_chat.py, 1440x900 / 390x844):
-   follow-up chips inside the composer grew it 100->142px desktop
-   (stream CLS 0.025) and 134->280px on phones (chips wrapped to
-   four rows, 146px tall); chips also stayed up through the next
-   reply. They now sit in the message flow under their reply, one
-   scrolling row at every width, so the composer never moves when
-   suggestions land. Input text was 15px under 16px replies
-   (REFERENCE-SPECS: input >= message); attachment chips were
-   212x67px for a name and a size. */
+/* FIX32-A: chat/composer premium placement (docs/planning/fix32/). */
 /* 1. Chips in flow: one row, message-column edge, fade while more
    sits past the right edge (was desktop-only). */
 .chat-followups{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;
@@ -7272,14 +7203,7 @@ input[type="range"]{accent-color:var(--accent);}
   aspect-ratio:16/9;background:var(--bg-surface);
   border-radius:var(--radius-sm);}
 
-/* FIX41-A: chat premium from the owner's laptop photos (2026-12-19).
-   Reference pattern (Claude/ChatGPT-class, measured ranges in
-   docs/planning/fix13/REFERENCE-SPECS.md): assistant = plain text on
-   the background, no card; user = one right bubble 18-24px radius,
-   max ~70-75%, sized to content; code header = slim strip, copy
-   primary, the rest behind one menu; chat-level tools behind one
-   quiet button, not a permanent link row. Sangam paper/chalk kept.
-   Composer geometry untouched (788x100 desktop, 374x134 phone). */
+/* FIX41-A: chat premium from the owner's laptop photos (2026-12-19). */
 /* 1. Transparent assistant, single user bubble. */
 .msg.assistant,.msg.assistant .msg-body,.assistant-response{
   background:transparent;border:none;box-shadow:none;}
@@ -7379,15 +7303,7 @@ input[type="range"]{accent-color:var(--accent);}
   .code-more-btn{min-width:44px;}
 }
 
-/* FIX42-A: deeper transparent/premium chat (owner round-40 verdict,
-   round 41 made the reply itself transparent; measured before in
-   docs/planning/fix42/FIX42-A.md, probe_fix42_a.py 1440/1024/390/320).
-   The reply was plain, but boxes still lived inside it: blockquote
-   fill, tool-call box-in-box, citation pills, clarification card,
-   warning-filled length notice, zebra/uppercase table. Reference
-   pattern (Claude/ChatGPT-class): text on the background, hairlines
-   organise, one slim code header, quiet meta/actions. Composer
-   geometry untouched (788x100 desktop, 374x134 phone). */
+/* FIX42-A: deeper transparent/premium chat (owner round-40 verdict, */
 /* 1. Inner surfaces transparent: quote/table/tool/source/clarify. */
 .assistant-response blockquote{background:transparent;border-radius:0;
   border-left:2px solid var(--border-strong);font-style:normal;
@@ -7651,19 +7567,7 @@ body[data-pref-show-message-times="true"] .msg.user .msg-meta{display:flex;}
 .sg-preset-card:not(:has(.kn-chip))::after{content:"";height:27px;}
 @media (pointer:coarse){.file-chip-preview{min-height:44px;}}
 
-/* FIX50-A: menus/thinking/rich-reply premium audit (probe_fix50_a.py
-   1440/1024/768/390/320, dark/oled, forced-colors; measured before in
-   docs/planning/fix50/FIX50-A.md). Resting composer untouched
-   (788x100 desktop, 374x102 phone, 304x102 at 320), assistant output
-   stays transparent, overflow 0 before and after. */
-/* 1. Phone More sub-popovers (Mode/Tools/Tune) expanded in flow
-   inside the 360px-capped panel: options were cut mid-row at the
-   panel edge (Mode list bottom 939 in an 844 viewport, Tune 965;
-   320: 738/784 in 640) with no scroll cue, and the Tune select was
-   clipped at the popover's right edge by its nowrap label. When a
-   sub-popover is open the panel grows upward instead; Tune rows
-   wrap so label and control both fit. Orphan Tune/Activity rows
-   span the menu instead of floating at half width. */
+/* FIX50-A: menus/thinking/rich-reply (FIX50-A.md) */
 @media (max-width:640px){
   .composer-more:has(.composer-popover:not(.hidden)){
     max-height:min(84dvh,640px);}
@@ -7672,9 +7576,7 @@ body[data-pref-show-message-times="true"] .msg.user .msg-meta{display:flex;}
   .composer-more .tune-row label{white-space:normal;min-width:0;}
   .composer-more .tune-row select{max-width:100%;min-width:0;}
 }
-/* 2. Coarse-pointer floors the menus missed: message More rows
-   38px, model provider filter chips 32px, Tune selects 36px and
-   its Auto button 24px, search-depth radio labels 17px tall. */
+
 @media (pointer:coarse){
   .msg-more-menu .msg-action-btn{min-height:44px;}
   .model-provider-filters button{min-height:44px;}
@@ -7686,19 +7588,13 @@ body[data-pref-show-message-times="true"] .msg.user .msg-meta{display:flex;}
     display:inline-flex;align-items:center;gap:var(--space-3);
     min-height:44px;padding-inline-end:var(--space-4);}
 }
-/* 3. Task lists showed bullet AND checkbox, and wrapped lines fell
-   back under the bullet. One marker (the checkbox), hanging indent
-   so wrapped text aligns with the first line's text. */
+
 .assistant-response li:has(>input[type="checkbox"]){
   list-style:none;position:relative;padding-inline-start:26px;}
 .assistant-response li>input[type="checkbox"]{
   position:absolute;inset-inline-start:0;top:.32em;margin:0;
   width:16px;height:16px;accent-color:var(--accent);}
-/* 4. Thinking was the last box inside the transparent reply: a
-   purple-filled bordered panel with a 17px uppercase summary
-   (owner: thinking confuses). Quiet text on the background like
-   the rest of the reply, a real 32px summary target (44 coarse),
-   plain-case label; the open steps keep a hairline rail. */
+
 .msg-reasoning details{background:transparent;border:none;
   border-radius:0;padding:0;}
 .msg-reasoning details:hover{background:transparent;}
@@ -7710,25 +7606,20 @@ body[data-pref-show-message-times="true"] .msg.user .msg-meta{display:flex;}
 .msg-reasoning-content{border-inline-start:2px solid var(--border);
   padding-inline-start:var(--space-6);margin-inline-start:7px;}
 @media (pointer:coarse){.msg-reasoning summary{min-height:44px;}}
-/* 5. Keyboard keys read as plain words (no border, no fill).
-   A quiet key cap on Sangam tokens, readable in dark/oled. */
+
 .assistant-response kbd,.msg-reasoning-content kbd{
   font-family:var(--font-mono);font-size:.85em;line-height:1;
   padding:2px 6px;border:1px solid var(--border-strong);
   border-bottom-width:2px;border-radius:var(--radius-xs);
   background:var(--bg-surface);color:var(--text-primary);
   white-space:nowrap;}
-/* 6. A long code language name pushed Copy/Run/More onto a second
-   header row on phones (header 77px at 390/320). The language
-   ellipsises in its lane; actions stay on the one slim strip. */
+
 .code-block-controls{flex-wrap:nowrap;}
 .code-lang{flex:1 1 auto;min-width:0;overflow:hidden;
   text-overflow:ellipsis;white-space:nowrap;}
 .code-block-controls .copy-code-btn,
 .code-block-controls .code-more-wrap{flex:0 0 auto;}
-/* 7. Forced colors: filled buttons lost their boundary (Continue
-   and Send measured border 0, white on white). System button
-   border keeps them findable; chips/segments already bordered. */
+
 @media (forced-colors:active){
   .continue-reply-btn,.send-btn{border:1px solid ButtonText;}
   .assistant-response kbd{border-color:ButtonText;}

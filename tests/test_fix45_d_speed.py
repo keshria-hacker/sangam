@@ -69,8 +69,8 @@ def _request(etag=None):
 def test_first_load_under_budget_dead_i18n_gone():
     total, _names = _first_load()
     assert total <= 455_000, total  # budget unchanged, never raised
-    # FIX50-D dead eager trim measured (budget 455,000)
-    assert total == 453_858, total
+    # FIX50 seam merged measured (budget 455,000)
+    assert total == 453_082, total
     i18n = (_FE / "js/shared/i18n.js").read_text(encoding="utf-8")
     assert "export const LANGUAGE_CODES" not in i18n
     assert "function onLangChange" not in i18n
