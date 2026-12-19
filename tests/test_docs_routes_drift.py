@@ -770,7 +770,7 @@ def test_current_shape_pointers_match_measured_tree():
     # in README/ARCH/coverage, ARCH schema/JS counts at 164/156.
     for text in (readme, arch, coverage):
         assert "post-milestone local-model fix" in text
-    assert "181 settings" in arch and "186 frontend JS" in arch
+    assert "181 settings" in arch and "189 frontend JS" in arch
     assert "135 settings" not in arch
     assert "real Windows + real Ollama retest" in readme
     # P40-DOCS + Phase 40 seam: late-fix truth + token set —
@@ -789,7 +789,7 @@ def test_current_shape_pointers_match_measured_tree():
     assert "Overridable tokens: 49" in arch
     assert "Overridable tokens: 41" not in arch
     assert "179-entry `SETTINGS_TABLE`" in arch or "181" in arch
-    assert "186 modules total" in arch
+    assert "189 modules total" in arch
     contract = _doc("docs/extensions/CONTRACT.md")
     assert "**49 tokens**" in contract and "**41 tokens**" not in contract
     assert "--glass-bg" in contract and "--glass-bg" in docs_design
@@ -799,8 +799,8 @@ def test_current_shape_pointers_match_measured_tree():
     # Phase 39; CODEX head pointer current; push state 39-40 local.
     assert "Phase 41 P41-DOCS" in docs_design
     codex = _doc("docs/planning/CODEX_PROGRESS.md")
-    assert codex.splitlines()[2].startswith("Updated 2026-12-18")  # FIX3 seam
-    assert "Fix-and-perfect round 4 COMPLETE" in codex.splitlines()[2]  # FIX4 seam
+    assert codex.splitlines()[2].startswith("## Fix-and-perfect round 18")  # FIX18 seam
+    assert "34 defect groups" in codex.splitlines()[3]  # FIX18 seam
     assert "post-Phase-50 fix work local only" in readme  # FIX7 final: Phase 50 pushed bf07a074
     assert "Phase 45–51 local only" in coverage
     assert "style.css:5392" in docs_design
@@ -809,7 +809,7 @@ def test_current_shape_pointers_match_measured_tree():
     # verification/Phase 40, root DESIGN ranges named UI34 with no
     # UI34 clause, docs/DESIGN latest re-read, coverage snapshot
     # carried the Phase 38 push clause twice.
-    assert "# 57 modules (http, markdown" in arch
+    assert "# 59 modules (http, markdown" in arch  # FIX18 seam
     assert "693 `test_*.py` files after Phase 51 complete: 687 top-level" in arch
     assert "548 `test_*.py` files" not in arch
     assert "Studio/Polish/" in design and "UI34" in design

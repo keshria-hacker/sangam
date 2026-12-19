@@ -1371,7 +1371,7 @@ def verify_design_without_preview_cookie(browser, frontend_url, backend_url, tok
             ))
             refresh = design.get_by_role('button', name='Refresh preview')
             refresh.press('Enter')
-            expect(design.locator('#dsPreviewStatus')).to_contain_text('The preview exceeds 10 MiB')
+            expect(design.locator('#dsPreviewStatus')).to_contain_text('The preview is over 10 MB')
             # P46-UI39: the shown previous preview stays usable, labelled.
             expect(design.locator('#dsPreviewStatus')).to_contain_text('still shows the previous design')
             expect(heading).to_be_visible()
