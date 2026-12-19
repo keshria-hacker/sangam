@@ -468,6 +468,17 @@ _SECRET_PATTERNS = [
     # (32-hex nonce + "." + 64-hex HMAC) rode through bare — the
     # 32.16 pattern above cannot match a 64-char signature.
     re.compile(r"\b[0-9a-f]{32}\.[0-9a-f]{64}\b"),
+    # FIX19-BACKEND: shapes that still rode through bare — the QR
+    # pairing secret in its /pair#s= fragment (a live device-claim
+    # credential), a long OAuth ?code= value (short codes like
+    # ?code=200 survive), a labelled recovery/verification code in
+    # colon form ("recovery code: XXXX-XXXX" — the space-form
+    # pattern above cannot cross the colon), and a TOTP secret in
+    # space form. Mirrored in the other scrub list.
+    re.compile(r"(/pair#s=)[A-Za-z0-9_\-]{8,}"),
+    re.compile(r"([?&#]code=)[A-Za-z0-9_\-\.]{16,}"),
+    re.compile(r"(?i)((?:recovery|verification|backup|security|pairing|access|mfa|two[-_ ]factor)[-_ ]code\s*[:=]\s*)[^\s]{4,}"),
+    re.compile(r"(?i)((?:totp|otp|mfa|authenticator)\s+secret\s+)[A-Z2-7]{16,}"),
 ]
 
 
