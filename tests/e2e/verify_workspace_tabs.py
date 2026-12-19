@@ -3303,7 +3303,7 @@ def verify_web_search_settings_recovery(page, url):
     }''')
     root = page.locator('#webTest')
     draft = root.get_by_role('searchbox', name='Web search test query')
-    search = root.get_by_role('button', name='Search', exact=True)
+    search = root.get_by_role('button', name='Search the web (test)', exact=True)
     status = root.locator('[data-search-status]')
     expect(search).to_be_disabled()
     draft.fill('first fixture')
@@ -4422,7 +4422,7 @@ def verify_image_operation_draft(page, url):
         prompt = body.get_by_role('textbox', name='Image operation prompt')
         prompt.fill('Describe the colors')
         expect(body).to_have_attribute('data-workspace-draft', 'true')
-        describe = body.get_by_role('button', name='Describe', exact=True)
+        describe = body.get_by_role('button', name='Describe this photo', exact=True)
         with page.expect_request(describe_route) as request:
             describe.click()
         assert request.value.post_data_json['prompt'] == 'Describe the colors'

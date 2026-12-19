@@ -3297,8 +3297,12 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
         r"|(?:task|todo):\s*(.+)$"
         r"|todo\s+(.+)$",
         raw, flags=re.IGNORECASE)
-    if match and (match.group(1) or match.group(2)
-                  or match.group(3) or "").strip(" ."):
+    _todo_title = (match.group(1) or match.group(2)
+                   or match.group(3) or "") if match else ""
+    if match and _todo_title.strip(" .") and not (
+            match.group(3) and re.match(
+                r"(?:list|app)\b",
+                _todo_title.strip(" .").lower())):
         return {"command": "task",
                 "title": (match.group(1) or match.group(2)
                           or match.group(3)).strip()[:200]}

@@ -121,7 +121,7 @@ def test_frontend_candidate_mirrors_new_forms():
                    "highest|maximum|smallest",
                    "compare -?[0-9]+",
                    "which is (?:bigger|larger|greater|smaller|less)",
-                   "split bill .+ (?:among|for)",
+                   "split bill .+ (?:among|for|between)",
                    "growth from .+ to .+",
                    "(?:pythagoras|hypotenuse) [0-9]+",
                    "table (?:of )?[0-9]{1,3}"):
