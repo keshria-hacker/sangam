@@ -15,13 +15,12 @@ from api.py registers them AND registers the pipeline tables):
 """
 from __future__ import annotations
 
-from backend.engineering_pipeline import list_stages_for
 from backend.run_history import scrub_replay_value
 from backend.single_call_once import KeyedIn, PreEffectRefusal, run_create_once
 from backend.spec_chain import CHAIN_BUSY
 from fastapi import Depends, HTTPException, Request
 from pydantic import Field
-from sqlalchemy import desc, select, update
+from sqlalchemy import desc, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import pipeline_agents
@@ -29,6 +28,7 @@ from ..auth import tool_owner_id
 from ..database import get_db
 from ..engineering_pipeline import (
     EngineeringPipeline,
+    EngineeringStage,
     advance_pipeline,
     get_visible_pipeline,
     list_stages,
@@ -57,14 +57,17 @@ from .common import router
 
 class PipelineIn(KeyedIn):
     title: str = Field(min_length=1, max_length=200)
-    goal: str = ""
+    # FIX38-D: goal/artifact were unbounded on write and the list
+    # shipped both whole for every pipeline (see list_pipelines).
+    goal: str = Field(default="", max_length=10_000)
 
 
 class AdvanceIn(KeyedIn):
-    stage: str
-    artifact: str = ""
-    verdict: str | None = None
-    prerequisite_artifact_id: str | None = None
+    stage: str = Field(max_length=32)
+    artifact: str = Field(default="", max_length=100_000)
+    verdict: str | None = Field(default=None, max_length=32)
+    prerequisite_artifact_id: str | None = Field(
+        default=None, max_length=64)
 
 
 # P42-AUTO-AGENT: one chain mutation per pipeline at a time
@@ -111,15 +114,40 @@ async def create_pipeline(payload: PipelineIn, db: AsyncSession = Depends(get_db
 @router.get("/engineering")
 async def list_pipelines(db: AsyncSession = Depends(get_db)):
     owner = tool_owner_id.get()
-    rows = await db.execute(
-        select(EngineeringPipeline)
+    # FIX38-D: light list — the screen shows title/goal/stage and
+    # artifact[:1000] per stage, but every pipeline shipped its
+    # goal plus every stage artifact whole (100 pipelines x 8
+    # stages x 20 KB in the bench: 16.1 MB), with no row limit.
+    # Goal/artifact are substr-capped in SQL at the write cap /
+    # shown slice (+1 keeps the ellipsis decision exact); the
+    # detail route still returns both whole.
+    pipes = (await db.execute(
+        select(EngineeringPipeline.id, EngineeringPipeline.title,
+               func.substr(EngineeringPipeline.goal, 1, 10_000)
+               .label("goal"),
+               EngineeringPipeline.current_stage)
         .where(EngineeringPipeline.user_id.is_(None)
                | (EngineeringPipeline.user_id == owner))
-        .order_by(desc(EngineeringPipeline.created_at)))
-    pipes = rows.scalars().all()
-    # FIX20-SPEED: one stages query for the whole list (was one
-    # per pipeline — 101 queries for 100 pipelines, measured).
-    stages_by_pipe = await list_stages_for(db, [p.id for p in pipes])
+        .order_by(desc(EngineeringPipeline.created_at))
+        .limit(200))).all()
+    stages_by_pipe: dict[str, list] = {p.id: [] for p in pipes}
+    if pipes:
+        # FIX20-SPEED: one stages query for the whole list (was
+        # one per pipeline — 101 queries for 100 pipelines).
+        stage_rows = (await db.execute(
+            select(EngineeringStage.id,
+                   EngineeringStage.pipeline_id,
+                   EngineeringStage.stage,
+                   func.substr(EngineeringStage.artifact, 1, 1001)
+                   .label("artifact"),
+                   EngineeringStage.verdict,
+                   EngineeringStage.source)
+            .where(EngineeringStage.pipeline_id.in_(
+                [p.id for p in pipes]))
+            .order_by(EngineeringStage.pipeline_id,
+                      EngineeringStage.position))).all()
+        for row in stage_rows:
+            stages_by_pipe[row.pipeline_id].append(row)
     return [pipeline_out(pipe, stages_by_pipe[pipe.id])
             for pipe in pipes]
 

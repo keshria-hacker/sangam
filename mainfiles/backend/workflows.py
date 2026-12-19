@@ -2643,9 +2643,19 @@ async def _run_node(
             # P15-AUTO-AGENT: writing the same bytes again is
             # recognised as the same intent and skipped (mtime and
             # all) instead of rewriting on every retry/resume.
-            if path.is_file() and path.stat().st_size == len(encoded) \
-                    and path.read_bytes() == encoded:
-                return True
+            if path.is_file() and path.stat().st_size == len(encoded):
+                # FIX38-D: streamed compare — read_bytes() held a
+                # second whole copy of a multi-MB file beside
+                # ``encoded`` just to dedupe it.
+                offset = 0
+                with path.open("rb") as handle:
+                    while chunk := handle.read(65_536):
+                        if chunk != encoded[offset:offset + len(chunk)]:
+                            break
+                        offset += len(chunk)
+                    else:
+                        if offset == len(encoded):
+                            return True
             # P13-STRESS: atomic replace — a disk-full/crash
             # mid-write must not truncate the previous file.
             tmp_path = path.with_name(
