@@ -274,6 +274,27 @@ _PAT_BLOCKED_MUTATION_PATTERNS = (
     re.compile(r"^/crew/runs$"),
     re.compile(r"^/devqa/workflows/[^/]+/runs/[^/]+/resume$"),
     re.compile(r"^/runs/[^/]+/restore$"),
+    # FIX19-BACKEND: still-open doors of the same kinds. Skill
+    # install/run/update/bootstrap were session-only, but an
+    # admin-lite PAT could still execute/chain a skill with the
+    # full tool universe, enable/disable a skill pack, pin a skill
+    # version, and self-approve a skill-proposal apply that
+    # overwrites SKILL.md on disk. It could restart a crew/team
+    # worker (execution restart; the crew-run start was blocked in
+    # FIX18), run an engineering chain task / bug fix / review fix
+    # (agent run plus an arbitrary-argv test_command subprocess),
+    # and self-approve a selfbuild helper apply/undo (the user's
+    # explicit approval gate). Cancels/aborts/reads, skill drafts
+    # and ordinary admin-lite writes unchanged.
+    re.compile(r"^/skills/(execute|chain)$"),
+    re.compile(r"^/skills/packs/[^/]+/(enable|disable)$"),
+    re.compile(r"^/skills/[^/]+/pin$"),
+    re.compile(r"^/review/skill-proposal/apply$"),
+    re.compile(r"^/crew/runs/[^/]+/monitor/[^/]+/restart$"),
+    re.compile(r"^/teams/[^/]+/monitor/[^/]+/restart$"),
+    re.compile(r"^/engineering/[^/]+/chain/"
+               r"(tasks/[^/]+/run|bugs/[^/]+/fix|review/[^/]+/fix)$"),
+    re.compile(r"^/selfbuild/helpers/[^/]+/(apply|undo)$"),
 )
 
 # Extra writes the "chat" scope allows on top of read.
