@@ -688,6 +688,37 @@ def _fmt_num(value: float) -> str:
     return str(int(value)) if float(value).is_integer() else str(value)
 
 
+# FIX29-E: number in words in the Indian system (lakh/crore) —
+# how a cheque or form is filled here, not million/billion.
+_ONES = ("zero", "one", "two", "three", "four", "five", "six",
+         "seven", "eight", "nine", "ten", "eleven", "twelve",
+         "thirteen", "fourteen", "fifteen", "sixteen",
+         "seventeen", "eighteen", "nineteen")
+_TENS = ("", "", "twenty", "thirty", "forty", "fifty", "sixty",
+         "seventy", "eighty", "ninety")
+
+
+def _under_hundred_words(value: int) -> str:
+    if value < 20:
+        return _ONES[value]
+    tens, ones = divmod(value, 10)
+    return _TENS[tens] + (f"-{_ONES[ones]}" if ones else "")
+
+
+def _indian_number_words(value: int) -> str:
+    if value == 0:
+        return "zero"
+    parts = []
+    for scale, name in ((10_000_000, "crore"), (100_000, "lakh"),
+                        (1_000, "thousand"), (100, "hundred")):
+        count, value = divmod(value, scale)
+        if count:
+            parts.append(f"{_under_hundred_words(count)} {name}")
+    if value:
+        parts.append(_under_hundred_words(value))
+    return " ".join(parts)
+
+
 def _hindi_number_phrase(tokens: list[str]) -> float | None:
     """FIX17-E2E: compound Hindi numbers ('do sau pachas' = 250,
     'ek hazaar do sau' = 1200, 'ek lakh pachaas hazaar') — the
@@ -1163,6 +1194,80 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     if low in ("roll a dice", "roll a die", "roll dice",
                "throw a dice"):
         return {"command": "dice_roll"}
+    # FIX29-E: everyday spoken asks fell through to the model —
+    # weekday of a date, EMI (the everyday money tool does it),
+    # a number in words (cheque writing, Indian lakh/crore),
+    # rupees-first split, random number in a range, round /
+    # absolute / reciprocal, and "how many seconds in a day"
+    # (unit convert needed a leading number). Strict shapes.
+    weekday = re.fullmatch(
+        r"(?:what|which) (?:day|weekday) (?:is|was|will be) "
+        r"(\d{4}-\d{2}-\d{2})|day of (?:the )?week "
+        r"(?:is |for )?(\d{4}-\d{2}-\d{2})", low)
+    if weekday:
+        return {"command": "weekday",
+                "date": weekday.group(1) or weekday.group(2)}
+    emi = re.fullmatch(
+        r"(?:monthly )?emi (?:for|on) ([\d,]+(?:\.\d+)?) "
+        r"(?:rupees )?(?:at|@) (\d+(?:\.\d+)?)\s*(?:%|percent) "
+        r"(?:interest )?for (\d+(?:\.\d+)?) (years?|months?)", low)
+    if emi:
+        principal = float(emi.group(1).replace(",", ""))
+        rate = float(emi.group(2))
+        span = float(emi.group(3))
+        months = span * 12 if emi.group(4).startswith("year") else span
+        if 0 < principal <= 10**12 and 0 <= rate <= 100 \
+                and months == int(months) and 1 <= months <= 600:
+            return {"command": "emi", "principal": principal,
+                    "rate": rate, "months": int(months)}
+        return None
+    words = re.fullmatch(
+        r"(?:spell )?([\d,]+)(?: rupees)? in words", low)
+    if words:
+        value = int(words.group(1).replace(",", ""))
+        if value <= 999_999_999:
+            return {"command": "number_words", "value": value}
+        return None
+    split_rupees = re.fullmatch(
+        r"([\d,]+(?:\.\d+)?) rupees split (?:among|between) "
+        r"(\d+)(?: people| persons| friends)?", low)
+    if split_rupees and int(split_rupees.group(2)) > 0:
+        amount = split_rupees.group(1).replace(",", "")
+        return {"command": "calculate",
+                "expression": f"({amount})/({split_rupees.group(2)})"}
+    random_range = re.fullmatch(
+        r"random number between (-?\d+) and (-?\d+)", low)
+    if random_range:
+        lo, hi = int(random_range.group(1)), int(random_range.group(2))
+        if lo > hi:
+            lo, hi = hi, lo
+        if hi - lo <= 10**9:
+            return {"command": "random_number", "lo": lo, "hi": hi}
+        return None
+    round_match = re.fullmatch(
+        r"round (-?\d+(?:\.\d+)?) to (\d+) decimal places?", low)
+    if round_match and int(round_match.group(2)) <= 10:
+        return {"command": "round_number",
+                "value": float(round_match.group(1)),
+                "places": int(round_match.group(2))}
+    absolute = re.fullmatch(
+        r"(?:absolute value|abs) of (-?\d+(?:\.\d+)?)", low)
+    if absolute:
+        return {"command": "absolute_value",
+                "value": float(absolute.group(1))}
+    reciprocal = re.fullmatch(
+        r"reciprocal of (-?\d+(?:\.\d+)?)", low)
+    if reciprocal and float(reciprocal.group(1)) != 0:
+        return {"command": "reciprocal",
+                "value": float(reciprocal.group(1))}
+    unit_span = re.fullmatch(
+        r"how many (seconds?|minutes?|hours?|days?) "
+        r"(?:are )?(?:in|are in) an? "
+        r"(minute|hour|day|week|year)", low)
+    if unit_span:
+        return {"command": "unit_span",
+                "small": unit_span.group(1).rstrip("s"),
+                "big": unit_span.group(2)}
     if low in ("what needs me", "what needs my attention",
                "anything need me", "does anything need me",
                "what happened", "status digest",
@@ -2083,6 +2188,72 @@ async def run_instant_command(  # noqa: PLR0911, PLR0912, PLR0915 — one branch
             return _result(command, f"{side}.")
         return _result(command,
                        f"You rolled a {secrets.randbelow(6) + 1}.")
+    # FIX29-E: execution for the everyday spoken forms above.
+    if command == "weekday":
+        from datetime import date as _date  # noqa: PLC0415 — lazy
+
+        try:
+            day = _date.fromisoformat(plan["date"])
+        except ValueError:
+            return _result(
+                command,
+                "That date does not exist — please check the "
+                "day and month and ask again.")
+        return _result(command, f"{day:%d %B %Y} is a {day:%A}.")
+    if command == "emi":
+        principal = float(plan["principal"])
+        monthly_rate = float(plan["rate"]) / 1200
+        months = int(plan["months"])
+        if monthly_rate == 0:
+            emi_value = principal / months
+        else:
+            factor = (1 + monthly_rate) ** months
+            emi_value = principal * monthly_rate * factor / (factor - 1)
+        return _result(
+            command,
+            f"The monthly EMI for ₹{principal:,.0f} at "
+            f"{plan['rate']:g} percent for {months} months is "
+            f"₹{emi_value:,.2f}.")
+    if command == "number_words":
+        return _result(
+            command,
+            f"{plan['value']:,} in words is "
+            f"{_indian_number_words(int(plan['value']))}.")
+    if command == "random_number":
+        import secrets  # noqa: PLC0415 — OS random, never stored
+
+        lo, hi = int(plan["lo"]), int(plan["hi"])
+        return _result(
+            command,
+            f"Your random number between {lo} and {hi} is "
+            f"{lo + secrets.randbelow(hi - lo + 1)}.")
+    if command == "round_number":
+        places = int(plan["places"])
+        return _result(
+            command,
+            f"{plan['value']:g} rounded to {places} decimal "
+            f"{'place' if places == 1 else 'places'} is "
+            f"{round(float(plan['value']), places):.{places}f}.")
+    if command == "absolute_value":
+        value = float(plan["value"])
+        return _result(
+            command,
+            f"The absolute value of {value:g} is {abs(value):g}.")
+    if command == "reciprocal":
+        value = float(plan["value"])
+        return _result(
+            command,
+            f"The reciprocal of {value:g} is {1 / value:.6g}.")
+    if command == "unit_span":
+        seconds = {"second": 1, "minute": 60, "hour": 3600,
+                   "day": 86400, "week": 604800, "year": 31536000}
+        small, big = plan["small"], plan["big"]
+        count = seconds[big] / seconds[small]
+        shown = f"{count:,.0f}" if count == int(count) else f"{count:g}"
+        note = " (365 days)" if big == "year" else ""
+        return _result(
+            command,
+            f"There are {shown} {small}s in a {big}{note}.")
     if command == "calculate":
         from .tools.calculator import calculate_arithmetic  # noqa: PLC0415 — lazy: keep instant import light
 

@@ -144,6 +144,17 @@ const CANDIDATE_RE = new RegExp(
   + '|.+ in roman(?: numerals?)?|roman(?: numerals?)? (?:of )?.+'
   + '|.+ in (?:binary|hex(?:adecimal)?)'
   + '|(?:binary|hex(?:adecimal)?) (?:of )?.+'
+  // FIX29-E: weekday-of-date, EMI, number-in-words, rupees-first
+  // split, random-in-range, round/absolute/reciprocal and
+  // seconds-in-a-day were never sent by the candidate check.
+  + '|(?:what|which) (?:day|weekday) (?:is|was|will be) [0-9-]+'
+  + '|day of (?:the )?week (?:is |for )?[0-9-]+'
+  + '|(?:monthly )?emi (?:for|on) .+'
+  + '|(?:spell )?[0-9,]+(?: rupees)? in words'
+  + '|[0-9,]+ rupees split (?:among|between) .+'
+  + '|random number between .+ and .+'
+  + '|round .+ to [0-9]+ decimal places?'
+  + '|(?:absolute value|abs|reciprocal) of .+'
   + ')(?:\\s+(?:please|now))*[.!?]?\\s*$', 'i');
 
 /** True when the text could be an instant command (open-surface
