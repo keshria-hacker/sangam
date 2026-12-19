@@ -92,8 +92,9 @@ def test_flow_words_in_catalogue_full_packs():
     packs = {f.stem: f.read_text(encoding="utf-8")
              for f in (JS / "shared" / "i18n_packs").glob("*.js")}
     for key in ('"welcome_begin"', '"welcome_back"', '"welcome_tap_hint"'):
-        # English + CATALOGUE_KEYS in the catalogue, 12 full packs.
-        assert catalogue.count(key) == 2, (key, catalogue.count(key))
+        # English in the catalogue (CATALOGUE_KEYS derives from EN
+        # since FIX19-SPEED), 12 full packs.
+        assert catalogue.count(key) == 1, (key, catalogue.count(key))
         assert sum(key in body for body in packs.values()) == 12, key
     assert '"welcome_begin": "Begin"' in catalogue
     assert '"welcome_begin": "शुरू करें"' in packs["hi"]
