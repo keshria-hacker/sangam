@@ -358,12 +358,12 @@ export const SETTINGS_SCHEMA = [
   // installed engines or report honestly unavailable.
   { key: 'voiceEngineBaseUrl', label: 'Local speech engine URL', type: 'string',
     default: '', category: 'voice_output', placeholder: 'http://127.0.0.1:8000',
-    description: 'Base URL of a local speech engine (TTS + STT) running on this machine or your private network. Only local addresses are used.' },
+    description: 'Web address of a local speech service (reading aloud + listening) running on this machine or your private network. Only local addresses are used.' },
   // P7-15: base URL of a graph server the user runs themselves.
   // Empty = lane honestly unconfigured; Sangam bundles no engine.
   { key: 'graphServerBaseUrl', label: 'Your graph server URL', type: 'string',
     default: '', category: 'agents', placeholder: 'http://127.0.0.1:8188',
-    description: 'Base URL of a node-graph server you run yourself, for the Workflows canvas external lane. Only local addresses are used.' },
+    description: 'Web address of a graph server you run yourself, for sending Workflows canvas jobs to it. Only local addresses are used.' },
 
   // ---- Writing (REF-5, D-REF-5-A5) ----
   { key: 'outputStyle', label: 'Output style', description: 'How replies are shaped by default — plain, detailed, step-by-step and more.', type: 'select',
@@ -390,7 +390,7 @@ export const SETTINGS_SCHEMA = [
   // D-P4-A3-2 (F-P2-07): "Use saved memory in new chats" lives in
   // Knowledge & Memory now — it is a memory preference, not a privacy
   // control; the key and stored value are unchanged, only the grouping.
-  { key: 'analyticsOptIn', label: 'Usage analytics', description: 'Off by default. When on, Sangam stores anonymous performance measurements on this server only: provider, model, reply latency, token counts and estimated cost, plus bounded Chat stream counts. Never stored: message or prompt text, your identity, file contents, or provider keys.', type: 'boolean',
+  { key: 'analyticsOptIn', label: 'Usage analytics', description: 'Off by default. When on, Sangam stores anonymous performance measurements on this server only: provider, model, reply speed (latency), token counts and estimated cost, plus a limited set of Chat stream counts. Never stored: message or prompt text, your identity, file contents, or provider keys.', type: 'boolean',
     default: false, category: 'privacy' },
   // P16-LEFTOVERS: files/email fast search was env-only (P15-PERF
   // measured always-on disk cost too high for a weak laptop). These
@@ -449,7 +449,7 @@ export const SETTINGS_SCHEMA = [
   { key: 'pasteLargeTextAsFile', label: "Paste large text as file", description: "Pasting very large text attaches it as a file instead (Ctrl+Shift+V bypasses).", type: 'boolean', default: true, category: 'chat' },
   { key: 'pasteLargeTextThreshold', label: "Large-paste threshold (characters)", description: "Paste length that becomes a file attachment.", type: 'number', default: 8000, min: 1000, max: 100000, step: 500, category: 'chat' },
   { key: 'floatingQuickActions', label: "Floating quick actions", description: "Selection toolbar (Ask / Explain / custom) over reply text.", type: 'boolean', default: true, category: 'chat' },
-  { key: 'customQuickActions', label: "Custom quick actions", description: "JSON array of {id,label,prompt}; {{CONTENT}} is replaced by the selection.", type: 'string', default: '[]', category: 'chat' },
+  { key: 'customQuickActions', label: "Custom quick actions", description: "Advanced: your own selection-toolbar actions, written as a JSON list of {id, label, prompt}. {{CONTENT}} is replaced by the selected text. Leave as [] for none.", type: 'string', default: '[]', category: 'chat' },
   { key: 'defaultUploadMode', label: "Default upload mode", description: "Relevant passages (retrieval) or full text for attached documents.", type: 'select', options: [{ v: 'relevant', l: "Relevant passages" }, { v: 'full', l: "Full text" }], default: 'relevant', category: 'knowledge' },
   { key: 'imageCompression', label: "Compress images on attach", description: "Resize large images before upload.", type: 'boolean', default: false, category: 'chat' },
   { key: 'imageMaxWidth', label: "Image max width", description: "Width cap when compressing attached images.", type: 'number', default: 1600, min: 320, max: 4096, step: 80, category: 'chat' },

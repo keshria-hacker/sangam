@@ -152,7 +152,7 @@ export async function renderDiagramsSection(bodyEl) {
             <span class="settings-hint" data-diag-type-use></span>
           </div>
           <div class="diagrams-editor-row">
-            <textarea class="provider-key-input diag-source-textarea" data-diag-editor rows="10" placeholder="Pick a diagram type to load its template…" aria-label="Diagram source"></textarea>
+            <textarea class="provider-key-input diag-source-textarea" data-diag-editor rows="10" spellcheck="false" autocapitalize="off" placeholder="Pick a diagram type to load its template…" aria-label="Diagram source"></textarea>
           </div>
           <div class="diagrams-builder" role="group" aria-label="Add boxes and arrows">
             <div class="diagrams-editor-actions">

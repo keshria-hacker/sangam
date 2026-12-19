@@ -51,9 +51,9 @@ export async function renderStudioSection(container) {
       </section>
       <details class="sg-panel sg-panel-collapse">
       <summary id="studioDiagramTitle">Diagram check</summary>
-      <p class="settings-hint">Validate a typed diagram JSON, or check a layout grid.</p>
+      <p class="settings-hint">Advanced: check a diagram written as JSON, or check a layout grid.</p>
       <div class="studio-form">
-        <textarea id="studioDiagram" class="create-ed-input" rows="3" aria-label="Diagram JSON"
+        <textarea id="studioDiagram" class="create-ed-input" rows="3" spellcheck="false" autocapitalize="off" aria-label="Diagram JSON"
           placeholder='{"schema_version": 1, "diagram_type": "erd", "meta": {"title": "…", "evidence": "illustrative"}, "tables": []}'></textarea>
         <button class="btn-secondary btn-sm" id="studioValidate">Validate diagram</button>
         <pre id="studioValidateOut" class="settings-hint" role="status"></pre>
@@ -61,15 +61,15 @@ export async function renderStudioSection(container) {
       </details>
       <details class="sg-panel sg-panel-collapse">
       <summary id="studioDubTitle">Subtitles for video</summary>
-      <p class="settings-hint">Fit a script onto timed segments; exports SRT, VTT and ASS. Timings are never invented.</p>
+      <p class="settings-hint">Fit a script onto timed segments; downloads subtitle files (.srt, .vtt, .ass — the usual subtitle formats). Timings are never invented.</p>
       <div class="studio-form">
-        <textarea id="studioDub" class="create-ed-input" rows="3" aria-label="Timed subtitle segments and script"
+        <textarea id="studioDub" class="create-ed-input" rows="3" spellcheck="false" autocapitalize="off" aria-label="Timed subtitle segments and script"
           placeholder='{"segments": [{"start": 0, "end": 2.5, "text": "Hello"}], "script": "Hello"}'></textarea>
         <button class="btn-secondary btn-sm" id="studioDubBtn">Build subtitles</button>
         <div class="sg-prompt-row">
-          <button class="btn-secondary btn-sm" type="button" data-subtitle-download="srt" disabled>Download .srt</button>
-          <button class="btn-secondary btn-sm" type="button" data-subtitle-download="vtt" disabled>Download .vtt</button>
-          <button class="btn-secondary btn-sm" type="button" data-subtitle-download="ass" disabled>Download .ass</button>
+          <button class="btn-secondary btn-sm" type="button" data-subtitle-download="srt" disabled title="Build subtitles first">Download .srt</button>
+          <button class="btn-secondary btn-sm" type="button" data-subtitle-download="vtt" disabled title="Build subtitles first">Download .vtt</button>
+          <button class="btn-secondary btn-sm" type="button" data-subtitle-download="ass" disabled title="Build subtitles first">Download .ass</button>
         </div>
         <pre id="studioDubOut" class="settings-hint" role="status"></pre>
       </div>
@@ -273,6 +273,7 @@ export async function renderStudioSection(container) {
     const current = dubInput.value === builtSubtitleSource;
     for (const btn of container.querySelectorAll('[data-subtitle-download]')) {
       btn.disabled = !current || !subtitleFiles[btn.dataset.subtitleDownload];
+      btn.title = btn.disabled ? 'Build subtitles again for the current words first' : '';
     }
     subtitles.textContent = current ? builtSubtitleOutput
       : `These subtitles are for the earlier words — build again before downloading.\n${builtSubtitleOutput}`;
@@ -298,6 +299,7 @@ export async function renderStudioSection(container) {
       subtitleFiles = { srt: data.srt || '', vtt: data.vtt || '', ass: data.ass || '' };
       for (const btn of container.querySelectorAll('[data-subtitle-download]')) {
         btn.disabled = !subtitleFiles[btn.dataset.subtitleDownload];
+        btn.title = btn.disabled ? 'This subtitle format was not produced' : '';
       }
       builtSubtitleSource = source;
       builtSubtitleOutput = `SRT:\n${data.srt}\nVTT:\n${data.vtt}\nASS:\n${data.ass || ''}`;

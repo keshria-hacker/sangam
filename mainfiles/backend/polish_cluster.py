@@ -507,8 +507,8 @@ def tts_lanes() -> dict:
                 "detail": f"Voice status unavailable: {type(exc).__name__}"}
     return {"available": bool(engine), "engine": engine, "voices": voices,
             "detail": ("Ready to render." if engine else
-                       "No TTS engine is available. Install a local engine or "
-                       "configure a voice endpoint in Voice settings; the "
+                       "No voice engine is available. Install a local voice "
+                       "engine or set a voice service address in Voice settings; the "
                        "script stays saved and editable meanwhile.")}
 
 

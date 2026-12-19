@@ -184,6 +184,7 @@ async function wireDelegatePanel(bodyEl) {
       ? agents.map((a) => `<option value="${escapeHtml(a.id)}">${escapeHtml(a.name)}</option>`).join('')
       : '<option value="">Create an agent first (above)</option>';
     select.disabled = !agents.length;
+    select.title = agents.length ? '' : 'Create an agent first (above)';
   } catch {
     select.innerHTML = '<option value="">Could not load agents</option>';
   } finally {
@@ -557,7 +558,7 @@ export async function renderAgentHub(bodyEl) {
           </form>
           <form class="lib-form" data-import-form>
             <label>Agent bundle (JSON from Export)
-              <textarea name="bundle" rows="4" placeholder='{"format":"sangam-agent-bundle",…}'></textarea></label>
+              <textarea name="bundle" rows="4" spellcheck="false" autocapitalize="off" placeholder='{"format":"sangam-agent-bundle",…}'></textarea></label>
             <button class="btn-secondary btn-sm" type="submit" data-import-preview>Preview import</button>
             <button class="btn-primary btn-sm" type="button" data-import-go hidden aria-label="Import this agent">Import</button>
             <span class="settings-hint" role="status" data-import-result></span>
@@ -1283,7 +1284,7 @@ async function openForm(bodyEl, agent) {
           ${isEdit ? `
           <label>Connection address (endpoint)<input type="text" readonly value="${escapeHtml(mcpEndpointUrl(agent.id))}" data-mcp-endpoint class="provider-key-input"></label>
           <button type="button" class="btn-secondary btn-sm" data-mcp-copy-endpoint>Copy connection address (endpoint URL)</button>
-          <label>Client config (Claude Desktop)<textarea readonly rows="8" data-mcp-config class="provider-key-input">${escapeHtml(mcpClientConfig(agent))}</textarea></label>
+          <label>Client config (Claude Desktop)<textarea readonly rows="8" spellcheck="false" data-mcp-config class="provider-key-input">${escapeHtml(mcpClientConfig(agent))}</textarea></label>
           <button type="button" class="btn-secondary btn-sm" data-mcp-copy-config>Copy client config</button>
           <p class="settings-hint">Replace <code>&lt;your Sangam API token&gt;</code> with a token from your account. This copy never contains your real secret.</p>`
           : '<p class="settings-hint">Save the agent first — the endpoint URL and client config appear here once it exists.</p>'}

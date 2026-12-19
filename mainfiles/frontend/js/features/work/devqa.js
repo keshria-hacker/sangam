@@ -37,7 +37,7 @@ export function renderDevQaPage(bodyEl) {
     <div class="library" style="overflow-wrap:anywhere">
       <section>
         <h3>Workflow starters</h3>
-        <p class="settings-hint">Copy a starter's JSON, then paste it into Create workflow in
+        <p class="settings-hint">Copy a starter, then paste it into Create workflow in
         the Workflows section. Starter graphs use only real node types.</p>
         <div id="dqTemplates" class="kn-mem-list">${EMPTY('Loading starter templates…')}</div>
         <button type="button" class="btn-secondary btn-sm" id="dqTplRetry" hidden>Retry loading starters</button>
@@ -55,7 +55,7 @@ export function renderDevQaPage(bodyEl) {
         proven findings are reported — with a severity score, category,
         and a suggested fix. Your code itself is never run; only fixed
         Sangam-written proof scripts are.</p>
-        <textarea id="dqSecCode" class="provider-key-input w-full" rows="6" aria-label="Code to review" placeholder="Paste code here, or pick a file below."></textarea>
+        <textarea id="dqSecCode" class="provider-key-input w-full" rows="6" spellcheck="false" autocapitalize="off" aria-label="Code to review" placeholder="Paste code here, or pick a file below."></textarea>
         <div class="kn-mem-controls" style="margin-top:var(--space-4)">
           <select id="dqSecLang" class="provider-key-input" aria-label="Code language">
             <option value="auto">Auto-detect language</option>
@@ -893,7 +893,7 @@ export function renderDevQaPage(bodyEl) {
       <div class="kn-mem-row"><strong>${escapeHtml(t.label)}</strong>
       <p class="settings-hint">${escapeHtml(t.desc)}</p>
       <button type="button" class="btn-secondary btn-sm" data-copy-starter="${i}" aria-label="Copy definition of ${escapeHtml(t.label)}">Copy definition</button>
-      <details><summary aria-label="Starter graph (JSON) for ${escapeHtml(t.label)}">Starter graph (JSON)</summary><pre>${escapeHtml(JSON.stringify(t.definition, null, 2))}</pre></details></div>`).join('')
+      <details><summary aria-label="Starter definition (JSON) for ${escapeHtml(t.label)}">Starter definition (JSON)</summary><pre tabindex="0" role="region" aria-label="Starter definition for ${escapeHtml(t.label)}">${escapeHtml(JSON.stringify(t.definition, null, 2))}</pre></details></div>`).join('')
       : EMPTY('No starter templates are available right now.'))
       + capNote(Math.min(24, list.length), list.length, 'starters'));
       root.querySelectorAll('[data-copy-starter]').forEach((btn) => {

@@ -8024,3 +8024,14 @@ body[data-pref-show-message-times="true"] .msg.user .msg-meta{display:flex;}
   .composer-meta .token-counter:not(.warning):not(.danger){display:none;}
   .composer-controls .composer-more-btn{flex:none;}
 }
+/* FIX43-C: output sits directly on the background (owner: no white
+   box, no black box). File/markdown/program previews keep their mono
+   face and scroll cap — they are files — but lose the filled box:
+   transparent ground, no radius, text aligned to the panel edge.
+   Welcome suggestion rows reach the 44px touch floor on coarse
+   pointers (measured 41px at 390/320). */
+.lib-skill-md,.ca-file-preview,.ca-map-out{background:transparent;
+  border-radius:0; padding-inline:0;}
+@media (pointer:coarse){
+  .suggestion-card{min-height:44px;}
+}

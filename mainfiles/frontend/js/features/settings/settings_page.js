@@ -437,7 +437,16 @@ function buildControl(def, onChange) {
 
   // string (default)
   el = document.createElement('input');
-  el.type = 'text';
+  // FIX43-C: a web-address setting gets the URL keyboard and no
+  // spellcheck/autocapitalise mangling; a JSON-shaped setting is
+  // code, not prose — no red squiggles or smart quotes.
+  const isUrlSetting = /url$/i.test(def.key) || /\bURL\b/.test(def.label || '');
+  const isJsonSetting = /^\s*[[{]/.test(String(def.default));
+  el.type = isUrlSetting ? 'url' : 'text';
+  if (isUrlSetting) { el.inputMode = 'url'; el.autocomplete = 'off'; }
+  if (isUrlSetting || isJsonSetting) {
+    el.spellcheck = false; el.autocapitalize = 'off';
+  }
   el.className = 'provider-key-input';
   el.value = val ?? '';
   if (def.placeholder) el.placeholder = def.placeholder;

@@ -169,7 +169,7 @@ export async function renderWorkflowsTab(bodyEl) {
             <label class="btn-secondary">Import bundle
               <input type="file" accept="application/json,.json" id="wfBundleImport" class="sr-only"></label>
           </div>
-          <textarea id="wfDefinition" class="provider-key-input w-full font-mono" rows="12" style="margin-top:var(--space-4)" aria-label="Workflow definition JSON">${escapeHtml(EXAMPLE)}</textarea>
+          <textarea id="wfDefinition" class="provider-key-input w-full font-mono" rows="12" spellcheck="false" autocapitalize="off" style="margin-top:var(--space-4)" aria-label="Workflow definition JSON">${escapeHtml(EXAMPLE)}</textarea>
           <div id="wfCreateStatus" class="settings-hint" role="status"></div>
           <div id="wfPreviewStatus" role="status"></div>
         </section>
@@ -501,10 +501,10 @@ async function loadExternal(bodyEl) {
       ${status.configured ? '<button class="btn-secondary" type="button" data-wf-ext-disconnect>Disconnect</button>' : ''}
     </div>
     <label for="wfExtPrompt">Prompt graph (JSON nodes with class_type)</label>
-    <textarea id="wfExtPrompt" class="provider-key-input w-full font-mono" rows="6"
+    <textarea id="wfExtPrompt" class="provider-key-input w-full font-mono" rows="6" spellcheck="false" autocapitalize="off"
       aria-label="Prompt graph JSON">{"1": {"class_type": "ExampleNode", "inputs": {}}}</textarea>
     <div class="kn-mem-controls">
-      <button class="btn-primary" type="button" data-wf-ext-submit ${status.configured ? '' : 'disabled'}>Submit to my server</button>
+      <button class="btn-primary" type="button" data-wf-ext-submit ${status.configured ? '' : 'disabled title="Connect your graph server first"'}>Submit to my server</button>
       <span class="settings-hint" role="status" data-wf-ext-job></span>
     </div>
     <div data-wf-ext-outputs></div>`;
@@ -1641,7 +1641,7 @@ async function openCanvas(bodyEl, workflowId) {
       <section class="wf-playground" aria-labelledby="wfPlaygroundTitle">
         <h4 id="wfPlaygroundTitle">Playground — step through without saving a run</h4>
         <label for="wfPlayInput">Input JSON</label>
-        <textarea id="wfPlayInput" class="provider-key-input w-full font-mono" rows="3">{}</textarea>
+        <textarea id="wfPlayInput" class="provider-key-input w-full font-mono" rows="3" spellcheck="false" autocapitalize="off" aria-label="Test input (JSON)">{}</textarea>
         <div class="kn-mem-controls">
           <button class="btn-secondary" id="wfPlayStepBtn" type="button">Step one node</button>
           <button class="btn-secondary" id="wfPlayAllBtn" type="button">Run to end</button>
@@ -1845,9 +1845,9 @@ async function openCanvas(bodyEl, workflowId) {
       <details class="diag-group">
         <summary>Advanced: expressions, pinned sample data, JSON</summary>
         <label><input type="checkbox" id="wfEdPinToggle"${'pinned_output' in node ? ' checked' : ''}> Pin sample data (step does not run; later steps use this)</label>
-        <textarea id="wfEdPin" class="provider-key-input w-full font-mono" rows="3" aria-label="Pinned sample data (JSON)">${escapeHtml('pinned_output' in node ? JSON.stringify(node.pinned_output) : '{"sample": true}')}</textarea>
+        <textarea id="wfEdPin" class="provider-key-input w-full font-mono" rows="3" spellcheck="false" autocapitalize="off" aria-label="Pinned sample data (JSON)">${escapeHtml('pinned_output' in node ? JSON.stringify(node.pinned_output) : '{"sample": true}')}</textarea>
         <label for="wfEdConfig">Config (JSON)</label>
-        <textarea id="wfEdConfig" aria-invalid="${invalidConfigs.has(node.id)}" aria-describedby="wfConfigHint" class="provider-key-input w-full font-mono" rows="6">${escapeHtml(invalidConfigs.get(node.id) ?? JSON.stringify(node.config || {}, null, 2))}</textarea>
+        <textarea id="wfEdConfig" spellcheck="false" autocapitalize="off" aria-invalid="${invalidConfigs.has(node.id)}" aria-describedby="wfConfigHint" class="provider-key-input w-full font-mono" rows="6">${escapeHtml(invalidConfigs.get(node.id) ?? JSON.stringify(node.config || {}, null, 2))}</textarea>
         <p id="wfConfigHint" class="settings-hint"${invalidConfigs.has(node.id) ? '' : ' hidden'}>Enter a valid JSON object to save this step.</p>
       </details>
       ${last ? `<details class="diag-group"><summary>Last run: ${escapeHtml(last.status)}${last.pinned ? ' (pinned sample)' : ''}</summary>
