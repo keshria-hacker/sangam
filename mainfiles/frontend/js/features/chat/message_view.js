@@ -1863,10 +1863,25 @@ function wireMessageActions(node) {
     items[next].focus();
   });
   node.querySelector('.msg-actions').addEventListener('keydown', (event) => {
-    if (event.key !== 'Escape' || menu.classList.contains('hidden')) return;
+    if (event.key === 'Escape' && !menu.classList.contains('hidden')) {
+      event.preventDefault();
+      event.stopPropagation();
+      dismiss();
+      return;
+    }
+    // FIX29-A: arrows/Home/End walk the visible action buttons.
+    if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(event.key)
+        || event.target.closest?.('.msg-more-menu')) return;
+    const items = [...node.querySelectorAll(
+      '.msg-actions > button:not([disabled]), .msg-actions > .msg-action-btn:not([disabled])')]
+      .filter((el) => el.offsetParent);
+    if (!items.length) return;
     event.preventDefault();
-    event.stopPropagation();
-    dismiss();
+    const at = items.indexOf(document.activeElement);
+    const next = event.key === 'Home' ? 0
+      : event.key === 'End' ? items.length - 1
+      : (at + (event.key === 'ArrowRight' ? 1 : -1) + items.length) % items.length;
+    items[next].focus();
   });
   return trigger;
 }
@@ -2102,7 +2117,12 @@ function buildMessageNode(msg, {
             saving = false;
           }
           if (saved && editDraftKey) editDrafts.delete(editDraftKey);
-          if (!node.isConnected) return;
+          if (!node.isConnected) {
+            // FIX29-A: saving re-renders the message, so the edit
+            // box (and its focus) is gone — focus fell to <body>.
+            document.querySelector('#messageInput')?.focus();
+            return;
+          }
           if (saved) doCancel();
           else ta.focus();
         }
@@ -2123,7 +2143,17 @@ function buildMessageNode(msg, {
         ta.addEventListener("keydown", function(e) {
           // P50-UI43: IME composition keys are not Save/Cancel.
           if (e.isComposing || e.keyCode === 229) return;
-          if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); doSave(); }
+          // FIX29-A: Alt+Enter is a newline in the composer
+          // (FIX28-A) but saved the edit here, sending half-written
+          // text. Same rule: Alt alone inserts a newline at the
+          // caret; Ctrl/Cmd+Alt+Enter does not save either.
+          if (e.key === "Enter" && e.altKey && !e.ctrlKey && !e.metaKey) {
+            e.preventDefault();
+            ta.setRangeText('\n', ta.selectionStart, ta.selectionEnd, 'end');
+            ta.dispatchEvent(new Event('input', { bubbles: true }));
+            return;
+          }
+          if (e.key === "Enter" && !e.shiftKey && !e.altKey) { e.preventDefault(); doSave(); }
           if (e.key === "Escape") { e.preventDefault(); if (editDraftKey) editDrafts.delete(editDraftKey); doCancel(); }
         });
       });

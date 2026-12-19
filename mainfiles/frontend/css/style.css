@@ -5811,7 +5811,10 @@ body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="no
 .msg-thinking details{background:transparent; border:none; border-left:none; padding:0;}
 .msg-thinking details:hover{background:transparent;}
 .msg-thinking summary.msg-phase-status{
+  /* FIX29-A: the Thinking toggle measured 120x27 — the smallest
+     target in the chat. 32px matches the message action row. */
   display:inline-flex; align-items:center; gap:var(--space-3);
+  min-height:32px; box-sizing:border-box;
   cursor:pointer; list-style:none; user-select:none;
   font-size:var(--text-meta); font-weight:500; color:var(--text-secondary);
   padding:var(--space-2) var(--space-3); margin-left:calc(var(--space-3) * -1);

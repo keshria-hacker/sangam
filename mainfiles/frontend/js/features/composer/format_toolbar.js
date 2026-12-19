@@ -145,6 +145,17 @@ export function initFormatToolbar(textarea, signal) {
     if (open) textarea.focus();
   }
   toggle.addEventListener('click', () => setOpen(bar.hidden), { signal });
+  // FIX29-A: Format is an aria-expanded toggle but arrows were dead
+  // (More/model/message menus enter on arrows since FIX28-A).
+  // ArrowDown opens and enters the toolbar at Bold, ArrowUp at
+  // Table; click/Enter keep focusing the message box.
+  toggle.addEventListener('keydown', (event) => {
+    if (!['ArrowDown', 'ArrowUp'].includes(event.key)) return;
+    event.preventDefault();
+    if (bar.hidden) setOpen(true);
+    const buttons = [...bar.querySelectorAll('[data-format-action]')];
+    (event.key === 'ArrowDown' ? buttons[0] : buttons.at(-1))?.focus();
+  }, { signal });
   bar.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape' || bar.hidden) return;
     event.preventDefault(); event.stopPropagation();
