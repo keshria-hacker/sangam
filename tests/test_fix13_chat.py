@@ -239,8 +239,11 @@ def test_telling_ack_all_never_acks_unseen():
             pass
 
     async def fake_prefs(_db, _user):
+        # FIX22-E2E: pin quiet hours off — with defaults this
+        # test failed every night (22:00-07:00 held both events).
         prefs = telling.validate_prefs(
-            {"sources": {"reminder": False}})
+            {"sources": {"reminder": False},
+             "quiet_start": None, "quiet_end": None})
         return prefs, {}
 
     original = telling.load_prefs
@@ -271,7 +274,10 @@ def test_what_needs_me_sections_never_duplicate():
               event("job", "info", "Backup done")]
 
     async def fake_prefs(_db, _user):
-        return telling.validate_prefs({}), {}
+        # FIX22-E2E: quiet hours off, else the summary is the
+        # held line at night and titles never appear.
+        return telling.validate_prefs(
+            {"quiet_start": None, "quiet_end": None}), {}
 
     async def fake_collect(_db, **_kw):
         return {}

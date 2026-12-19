@@ -135,6 +135,11 @@ def test_timer_label_plain_hours():
         async def flush(self):
             pass
 
+        async def execute(self, _stmt):
+            # FIX22-E2E: instant creates journal since FIX19;
+            # the prune DELETE needs execute on the fake.
+            return None
+
     # 90-minute timer: label must not read "5400 seconds".
     msg = asyncio.run(run_instant_command(
         _Db(), user_id="u1", text="set a timer for 90 minutes"))["message"]

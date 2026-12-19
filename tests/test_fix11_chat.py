@@ -54,13 +54,12 @@ globalThis.document = { dispatchEvent: () => {}, addEventListener: () => {},
 def test_instant_stated_times_never_save_no_time_or_wrong_time():
     from backend.instant_commands import parse_instant_command as parse
 
-    # Spelled-out, month-first, recurring, incomplete and compound
-    # stated times saved a no-time reminder (never announces) or
-    # fired at a time buried in the title.
+    # Month-first, recurring, incomplete and compound stated
+    # times saved a no-time reminder (never announces) or fired
+    # at a time buried in the title. (FIX22-E2E: spelled-out
+    # times are now honoured exactly — see test_fix22_e2e.py —
+    # so they left this refusal list.)
     for text in (
-            "remind me to call mom in two hours",
-            "remind me to call mom in five minutes",
-            "remind me to call mom at five pm",
             "remind me to call mom on Dec 12",
             "remind me to call mom on December 12th",
             "remind me to take medicine each day",
