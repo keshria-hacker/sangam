@@ -22,6 +22,7 @@ from .. import concurrency, llm, websearch
 from ..auth import get_current_user
 from ..capability_orchestration import derive_interpretations, should_clarify
 from ..config import settings
+from ..continuation import continuation_instruction, join_continuation
 from ..context_manager import DEFAULT_CONTEXT_SAFETY_MARGIN, create_context_manager
 from ..database import get_db, shielded_session
 from ..jsonutil import loads_or
@@ -1760,7 +1761,10 @@ async def chat_stream(  # noqa: PLR0912
         resume_context = [
             messages[-1],
             {"role": "assistant", "content": payload.resume_prefix},
-            {"role": "user", "content": "Continue the previous response from where it stopped. Do not repeat the existing text."},
+            # FIX41-B: code-aware — a reply cut inside a code fence
+            # must continue inside that fence, not restart/reopen.
+            {"role": "user",
+             "content": continuation_instruction(payload.resume_prefix)},
         ]
         messages.extend(resume_context[1:])
 
@@ -2504,7 +2508,10 @@ async def chat_stream(  # noqa: PLR0912
                 if payload.resume_prefix:
                     if not collected.strip():
                         raise ValueError("The provider returned no continuation text.")
-                    collected = f"{payload.resume_prefix}\n\n{collected}"
+                    # FIX41-B: no blank line inside a code fence
+                    # (it split the cut line into a syntax error);
+                    # a reopened fence / repeated tail is dropped.
+                    collected = join_continuation(payload.resume_prefix, collected)
                 # SG-0303 (D-RV-5): citation grounding for ordinary
                 # provider replies. The prompt asks the provider to
                 # cite the retrieved URLs; a reply citing any other

@@ -2259,6 +2259,20 @@ function buildMessageNode(msg, {
   // Render citations if present
   const citationsHtml = reloadCitations.length ? '<div class="msg-citations" role="group" aria-label="Citations"></div>' : '';
 
+  // FIX41-B: plain honesty when code is incomplete — a reply that
+  // stopped inside a code fence (length limit or the model just
+  // stopped) says so and names the next step, instead of looking
+  // finished until Run fails. Small local models get the honest
+  // quality note; a bigger model writes code more reliably.
+  const fenceCount = (msg.content.match(/^\s*(```|~~~)/gm) || []).length;
+  const codeIncomplete = fenceCount % 2 === 1;
+  const sizeMatch = /:(\d+(?:\.\d+)?)([bm])\b/i.exec(msg.model || '');
+  const smallModel = sizeMatch
+    && (sizeMatch[2].toLowerCase() === 'm' || Number(sizeMatch[1]) <= 2);
+  const truncatedHtml = (!msg.interrupted && msg.generation?.truncated !== true && codeIncomplete
+      ? `<span class="msg-stopped" data-test-id="msg-code-incomplete">This code looks incomplete — it may not run. Ask the model to rewrite the whole file${smallModel ? '; a small local model may still make mistakes — a bigger model writes code more reliably' : ''}.</span>`
+      : '');
+
   node.innerHTML = `
     <div class="msg-body">
       <div class="msg-meta">
@@ -2276,13 +2290,14 @@ function buildMessageNode(msg, {
       ${mediaHtml(msg, { chatId, messageId: msg.id })}
       ${labelMarkup(msg.labels)}
       ${!msg.interrupted && msg.generation?.truncated === true ? `<div class="msg-truncated-notice" role="status">
-        <span class="msg-stopped" data-test-id="msg-truncated"><strong>Stopped at the length limit.</strong> This reply may be incomplete.</span>
+        <span class="msg-stopped" data-test-id="msg-truncated"><strong>Stopped at the length limit.</strong> This reply is incomplete${codeIncomplete ? ' and the code may not run' : ''}. Continue reply carries on from here${smallModel ? '; a small local model may still make mistakes — a bigger model writes code more reliably' : ''}.</span>
         ${msg.content.length <= 100_000 ? '<button type="button" class="continue-reply-btn" data-test-id="continue-reply-btn">Continue reply</button>' : ''}
       </div>` : ''}
       <div class="msg-actions always-visible" role="group" aria-label="Message actions">
         <button type="button" class="msg-action-btn copy-msg-btn" data-test-id="copy-msg-btn" aria-label="Copy message"><i class="fa-regular fa-copy" aria-hidden="true"></i> <span class="msg-action-label">Copy</span></button>
         <button type="button" class="msg-action-btn copy-selection-btn" hidden>Copy selection</button>
         ${msg.interrupted ? `<span class="msg-stopped" data-test-id="msg-stopped">${msg.incompleteStream ? 'Response interrupted' : 'Stopped'}</span>` : ''}
+        ${truncatedHtml}
         ${msg.interrupted && msg.content.length <= 100_000 ? '<button type="button" class="msg-action-btn continue-reply-btn" data-test-id="continue-reply-btn">Continue reply</button>' : ''}
         <button class="msg-action-btn regenerate-btn" data-test-id="regenerate-btn" aria-label="Regenerate response"><i class="fa-solid fa-arrow-rotate-right" aria-hidden="true"></i> <span class="msg-action-label">Regenerate</span></button>
         ${Array.isArray(msg.generation?.versions) && msg.generation.versions.length ? `<span class="msg-version-pager" data-test-id="msg-version-pager" role="group" aria-label="Earlier versions of this reply">

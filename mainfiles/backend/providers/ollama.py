@@ -210,6 +210,55 @@ def tiny_local_plain_chat(model_name: str, prompt: str) -> bool:
     return not (_intent_words(text) & _TOOL_INTENT_WORDS)
 
 
+# FIX41-B (owner laptop 2026-12-19): the flat 512-token tiny cap
+# cut a gemma3:1b single-file snake game mid-code ("Stopped at
+# the length limit", then Run failed on the broken file). A code
+# request — or continuing a reply that stopped inside a code
+# fence — gets room for one whole small file; plain chat keeps
+# the fast 512 cap (auto-continue covers a long prose reply),
+# and an explicit Tune limit still wins over both.
+TINY_CHAT_REPLY_TOKENS = 512
+TINY_CODE_REPLY_TOKENS = 2048
+_CODE_ASK_RE = re.compile(
+    r"\b(?:code|program|script|function|class|python|javascript|"
+    r"typescript|java|c\+\+|html|css|sql|single[ -]file)\b"
+    r"|\b(?:write|make|create|build|give|generate|develop)\b[^.?!]{0,40}"
+    r"\b(?:game|app|calculator|website|webpage|snake|tetris|pong)\b",
+    re.IGNORECASE)
+
+
+def ollama_tiny_reply_budget(model_name: str,
+                             messages: list[dict]) -> int | None:
+    """Reply-token cap for a tiny local model, else None (uncapped).
+
+    Only the latest user ask decides a fresh reply; a continuation
+    whose partial reply stopped inside a code fence is a code
+    reply whatever the original wording was.
+    """
+    size = ollama_model_size_b(model_name)
+    if size is None or size > 2.0:
+        return None
+    from ..continuation import unclosed_fence_language  # noqa: PLC0415
+    latest_user = ""
+    continuing_code = False
+    for message in messages or []:
+        if not isinstance(message, dict):
+            continue
+        content = message.get("content")
+        if not isinstance(content, str):
+            continue
+        if message.get("role") == "assistant":
+            continuing_code = \
+                unclosed_fence_language(content) is not None
+        elif message.get("role") == "user":
+            latest_user = content
+            if not content.lstrip().lower().startswith("continue"):
+                continuing_code = False
+    if continuing_code or _CODE_ASK_RE.search(latest_user):
+        return TINY_CODE_REPLY_TOKENS
+    return TINY_CHAT_REPLY_TOKENS
+
+
 async def preload_ollama_model(model_name: str) -> bool:
     """Load a local model into memory now (empty request), so the
     first real message does not pay the cold load. Best-effort."""
@@ -628,18 +677,19 @@ class OllamaProvider(BaseProvider):
             "keep_alive": OLLAMA_KEEP_ALIVE,
         }
         tool_chars = len(json.dumps(kwargs.get("tools") or []))
+        # FIX41-B: explicit Tune limit wins; otherwise a tiny model
+        # gets 512 for chat / 2048 for code (see budget helper), and
+        # num_ctx reserves room for that whole reply so the context
+        # window cannot cut the file the budget just allowed.
+        reply_budget = max_tokens if max_tokens is not None else \
+            ollama_tiny_reply_budget(model_name, messages)
         options = {"num_ctx": ollama_num_ctx(
             model_name,
-            [*messages, {"content": "x" * tool_chars}], max_tokens)}
+            [*messages, {"content": "x" * tool_chars}], reply_budget)}
         if temperature is not None:
             options["temperature"] = temperature
-        if max_tokens is not None:
-            options["num_predict"] = max_tokens
-        elif (ollama_model_size_b(model_name) or 99) <= 2.0:
-            # Tiny models ramble: an uncapped reply at ~15 tok/s on a
-            # weak laptop runs for a minute. 512 tokens is plenty for
-            # a chat reply; an explicit Tune limit still wins above.
-            options["num_predict"] = 512
+        if reply_budget is not None:
+            options["num_predict"] = reply_budget
         sampling = kwargs.get("sampling") or {}
         options.update({field: sampling[field] for field in OLLAMA_SAMPLING_PARAMETERS if field in sampling})
         if options:

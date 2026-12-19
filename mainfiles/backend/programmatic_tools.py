@@ -104,6 +104,64 @@ class ProgrammaticError(ValueError):
     """Rejected program / approval problem; message is safe to return."""
 
 
+def plain_code_run_problem(code: str) -> str | None:
+    """FIX41-B: why this Python block cannot run here, in plain
+    words with a next step — or None when the sandbox can run it.
+
+    Owner laptop: Run on a truncated small-model game answered a
+    bare "syntax error: unexpected indent (line 33)". A beginner
+    needs what is wrong and what to do next. This only explains;
+    validate_code below still enforces every sandbox rule.
+    """
+    if not isinstance(code, str) or not code.strip():
+        return "There is no code to run yet."
+    try:
+        tree = ast.parse(code, mode="exec")
+    except SyntaxError as exc:
+        return (
+            f"This code has a syntax error on line {exc.lineno or '?'} "
+            f"({exc.msg}), so it cannot run yet. The code may be "
+            "incomplete — small local models often make this mistake. "
+            "Ask the model to rewrite the whole file in one go, or "
+            "fix that line with Edit code, then Run again.")
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            names = [a.name for a in node.names] if isinstance(
+                node, ast.Import) else [node.module or ""]
+            for name in names:
+                root = name.split(".")[0]
+                if root and root not in ALLOWED_IMPORTS:
+                    return (
+                        f"This code needs the '{root}' library, which "
+                        "the Sangam sandbox does not have (no window, "
+                        "files or network here), so it cannot run in "
+                        "chat. Copy or save the code and run it on "
+                        "your own computer, or ask the model for a "
+                        "plain text-only version that prints its result.")
+        elif isinstance(node, ast.ClassDef):
+            return (
+                "This code uses a class, which the Sangam sandbox "
+                "cannot run in chat. Copy or save the code and run "
+                "it on your own computer, or ask the model for a "
+                "simpler version using plain functions that prints "
+                "its result.")
+        elif isinstance(node, ast.Name) and node.id == "input":
+            return (
+                "This code waits for typed input (input(...)), which "
+                "the Sangam sandbox cannot give it, so it cannot run "
+                "in chat. Ask the model for a version with example "
+                "values written in, or run the code on your own "
+                "computer.")
+        elif isinstance(node, ast.Name) and node.id == "__name__":
+            return (
+                "This code checks __name__ (the usual "
+                "'if __name__ == \"__main__\"' ending), which the "
+                "Sangam sandbox cannot run in chat. Remove that "
+                "check with Edit code so the last lines run directly, "
+                "or run the code on your own computer.")
+    return None
+
+
 def validate_code(code: str) -> None:  # noqa: PLR0912 — one linear validation/bridge flow, branches are the checks
     """AST allowlist check. Raises ProgrammaticError on any rejection."""
     if not isinstance(code, str) or not code.strip():
@@ -113,7 +171,10 @@ def validate_code(code: str) -> None:  # noqa: PLR0912 — one linear validation
     try:
         tree = ast.parse(code, mode="exec")
     except SyntaxError as exc:
-        raise ProgrammaticError(f"syntax error: {exc.msg} (line {exc.lineno})") from None
+        raise ProgrammaticError(
+            f"syntax error on line {exc.lineno or '?'}: {exc.msg} — "
+            "the code cannot run yet; fix that line or ask the model "
+            "to rewrite the whole file") from None
     for node in ast.walk(tree):
         if not isinstance(node, _ALLOWED_NODES):
             raise ProgrammaticError(
