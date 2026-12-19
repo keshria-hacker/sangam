@@ -20,7 +20,6 @@ import { getSetting } from '../../shared/settings_store.js';
 
 const CANDIDATE_RE = new RegExp(
   // FIX43-B: "can/could you remind/analyze/…" was never sent
-  // while the backend (and "please …") handled it.
   '^(?:please\\s+)?(?:hey\\s+)?(?:sangam[,!\\s]+)?(?:please\\s+)?'
   + '(?:(?:can|could|would)\\s+you\\s+(?:please\\s+)?)?(?:'
   + 'instant (?:help|commands)|what can you do without a model'

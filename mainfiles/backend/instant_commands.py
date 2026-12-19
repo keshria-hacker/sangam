@@ -1924,7 +1924,7 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     # working. Same strict whole-message grammar.
     analyze_nums = re.fullmatch(
         r"(?:(?:analyze|analyse)(?:\s+(?:this|the|my))?"
-        r"(?:\s+(?:data|numbers|values|sales|marks|scores|"
+        r"(?:\s+(data|numbers|values|sales|marks|scores|"
         r"results|expenses))?|data\s+analysis(?:\s+of)?)"
         r"\s*[:\-]?\s+(.+)", low)
     if analyze_nums:
@@ -1936,7 +1936,7 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
         # as jan = -100 (sign flip). Normalise each stated form
         # to label/value tokens; strict whole-message grammar
         # still sends stray-word asks to the model.
-        rest = analyze_nums.group(1).strip()
+        rest = analyze_nums.group(2).strip()
         out_of = None
         _out_of = re.search(
             r"\s+out of\s+(\d[\d,]*(?:\.\d+)?)\s*$", rest)
@@ -1945,7 +1945,7 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
             rest = rest[:_out_of.start()].strip()
             if out_of <= 0:
                 out_of = None
-                rest = analyze_nums.group(1).strip()
+                rest = analyze_nums.group(2).strip()
         rest = rest.strip("[]()")
         rest = rest.replace(" and ", " ")
         # Currency/percent dressing on a value is not a label.
@@ -2014,6 +2014,9 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
             _mixed, topic_len, pairs = _candidates[0]
             topic_words = [w for w in tokens[:topic_len]
                            if w not in _filler]
+            if not topic_words and analyze_nums.group(1) \
+                    and analyze_nums.group(1) not in _filler:
+                topic_words = [analyze_nums.group(1)]
             return {"command": "analyze_numbers",
                     "topic": " ".join(topic_words) or None,
                     "pairs": pairs, "out_of": out_of}

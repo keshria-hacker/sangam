@@ -69,8 +69,6 @@ function addCodeDocumentActions(response, chatId, messageId) {
     const moreMenu = controls.querySelector('.code-more-menu');
     (moreMenu || controls).append(button);
     // FIX43-A: status words ("Saving code…", incomplete warning)
-    // sat inside the slim header and wrapped it. They are their own
-    // quiet line under the header; empty takes no space (CSS).
     controls.after(status);
 
     let artifactId;
@@ -82,10 +80,6 @@ function addCodeDocumentActions(response, chatId, messageId) {
       try {
         const { getActiveTabId, openArtifactPreferred } = await import('../tabs/tabs.js');
         // FIX43-A: no visibility check here. Since FIX41 this button
-        // lives in the code overflow menu, which closes on click —
-        // getClientRects() was empty by the time the import landed,
-        // so "Open code in Documents" silently did nothing, every
-        // time. The originating-tab check below is the real guard.
         const originatingTab = getActiveTabId();
         if (savedReply || !artifactId) {
           finish = startChatAction(button);

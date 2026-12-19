@@ -1,12 +1,4 @@
-/**
- * Shared utility + DOM helper functions.
- * This is the single source of truth for shared helpers (utils.js and the
- * former dom.js were merged to remove duplicated exports like $, $$,
- * createEl, debounce and the class helpers). FIX43-D: helpers
- * with no importer anywhere (generateId/retry/the weaker
- * trapFocus/class+data toggles) were removed — first load was
- * over budget and dead code ships to every phone.
- */
+/** Shared utility + DOM helpers (single source). */
 export function webLink(value) {
   if (typeof value !== 'string') return '';
   try {

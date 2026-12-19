@@ -384,12 +384,16 @@ async function openTabPicker(fromEnd = false) {
   // The guard keeps a double-click from opening two pickers.
   if (pickerOpening) return;
   pickerOpening = true;
+  const opener = document.activeElement;
   try {
     await loadFeatureDescriptions();
   } finally {
     pickerOpening = false;
   }
-  if ($('#tabPicker') || !addButton.isConnected) return;
+  // FIX43 seam: if focus moved on while the catalogue loaded, the
+  // user has left — opening now would steal focus from their tab.
+  if ($('#tabPicker') || !addButton.isConnected
+      || document.activeElement !== opener) return;
 
   const picker = document.createElement('div');
   picker.id = 'tabPicker';

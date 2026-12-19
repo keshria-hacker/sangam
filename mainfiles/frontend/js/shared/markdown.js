@@ -1068,9 +1068,6 @@ export function enhanceCodeBlocks(container) {
       moreMenu.setAttribute('role', 'group');
       moreMenu.setAttribute('aria-label', 'More code actions');
       // FIX43-A: the outside-click handler lives only while the
-      // menu is open. It used to be one permanent document listener
-      // per code block — a long chat with many blocks slowed every
-      // click in the app and leaked the detached blocks.
       const onDocumentClick = (event) => {
         if (!moreMenu.hidden && !moreWrap.contains(event.target)) {
           setMoreOpen(false);
@@ -1247,8 +1244,6 @@ function enhanceTables(container) {
     const controls = document.createElement('div');
     controls.className = 'code-block-controls table-controls';
     // FIX43-A: same slim header as code — what it is on the left,
-    // actions on the right. Two buttons floating over an anonymous
-    // table read as random clutter.
     const tableLabel = document.createElement('span');
     tableLabel.className = 'code-lang';
     tableLabel.textContent = 'Table';

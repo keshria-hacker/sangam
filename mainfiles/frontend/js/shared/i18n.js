@@ -55,9 +55,6 @@ export function ensureLang(code) {
  * Manipuri alongside Meetei Mayek, shown as its native name); Sindhi
  * and Kashmiri use Arabic script and therefore right-to-left layout. */
 // FIX43-D: the full registry (native/english names, scheduled
-// flags) lives in ./i18n_languages.js for the lazy Settings
-// picker; first load keeps only what boot needs per language —
-// script, direction, locale — as [script, dir, locale].
 const LANGUAGE_META = {
   en: ['latin', 'ltr', 'en-IN'],
   hi: ['devanagari', 'ltr', 'hi-IN'],
