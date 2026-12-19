@@ -30,6 +30,16 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "DATABASE_URL", f"sqlite+aiosqlite:///{tmp_path}/p72b.db")
     monkeypatch.delenv("SANGAM_BOUND_HOST", raising=False)
     monkeypatch.delenv("SANGAM_TLS", raising=False)
+    # FIX21-E2E: stub adapter detection so the lifecycle tests run
+    # on virtual-only machines (CI/VM) too. Product behaviour is
+    # unchanged: pairing start still refuses 409 when only virtual
+    # adapters exist (probe_fix21_e2e J11); these tests exercise
+    # the request/approve/claim lifecycle behind a real Wi-Fi IP.
+    import backend.api_routes.devices_routes as devices_routes
+    monkeypatch.setattr(devices_routes, "lan_ipv4_addresses",
+                        lambda: ["192.168.1.10"])
+    monkeypatch.setattr(devices_routes, "lan_only_virtual",
+                        lambda: False)
     reset_engine_for_testing()
     reset_rate_limit_store_for_testing()
     lan_pairing.PAIRINGS.clear()

@@ -4,6 +4,7 @@ declarative class that models.py builds ORM tables from.
 """
 import os
 from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 from typing import Any
 
 from sqlalchemy import event
@@ -1341,15 +1342,18 @@ async def reset_db() -> None:
         await ensure_perf_indexes(conn)
 
 
-async def get_db() -> AsyncGenerator[AsyncSession]:
-    """FastAPI dependency — yields a request-scoped async session.
+@asynccontextmanager
+async def shielded_session() -> AsyncGenerator[AsyncSession]:
+    """Own-session context manager with a disconnect-safe close.
 
     FIX19-E2E: a client disconnect mid-request cancels the task;
     the session close was cancelled with it, so SQLAlchemy
     terminated the pooled aiosqlite connection and printed a
     traceback in the owner's console. Shield the close so the
     connection returns to the pool cleanly in the background;
-    cancellation itself still propagates.
+    cancellation itself still propagates. FIX21-E2E: the chat
+    stream's own sessions (stream_db/clarify_db) hit the same
+    traceback on reload mid-stream, so they use this too.
     """
     import asyncio
 
@@ -1364,6 +1368,12 @@ async def get_db() -> AsyncGenerator[AsyncSession]:
             close_task.add_done_callback(
                 lambda t: None if t.cancelled() else t.exception())
             raise
+
+
+async def get_db() -> AsyncGenerator[AsyncSession]:
+    """FastAPI dependency — yields a request-scoped async session."""
+    async with shielded_session() as session:
+        yield session
 
 
 def reset_engine_for_testing():
