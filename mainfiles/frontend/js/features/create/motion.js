@@ -230,7 +230,7 @@ export async function renderMotionSection(bodyEl) {
       </label>
       <div class="motion-actions">
         <button class="btn-primary" type="button" data-motion-render>Render video</button>
-        <button class="btn-secondary" type="button" data-motion-send-chat disabled>Send video to chat</button>
+        <button class="btn-secondary" type="button" data-motion-send-chat disabled title="Render a video first — then you can send it to chat">Send video to chat</button>
       </div>
       <p class="settings-hint" data-motion-status role="status"></p>
       <button class="btn-secondary btn-sm" type="button" data-motion-poll-retry hidden>Check the render again</button>
@@ -247,6 +247,15 @@ export async function renderMotionSection(bodyEl) {
   const qualitySelect = bodyEl.querySelector('[data-motion-quality]');
   const renderBtn = bodyEl.querySelector('[data-motion-render]');
   const sendChatBtn = bodyEl.querySelector('[data-motion-send-chat]');
+  // FIX39-C: a disabled Send with no reason read as broken; the
+  // title says what unlocks it and clears once it can be used.
+  const setSendChatDisabled = (v) => {
+    sendChatBtn.disabled = v;
+    sendChatBtn.title = v
+      ? (sendChatBtn.textContent.trim() === 'Sent to chat'
+        ? 'Already sent to chat' : 'Render a video first — then you can send it to chat')
+      : '';
+  };
   const statusLine = bodyEl.querySelector('[data-motion-status]');
   const resultBox = bodyEl.querySelector('[data-motion-result]');
   const historyBox = bodyEl.querySelector('[data-motion-history]');
@@ -290,7 +299,7 @@ export async function renderMotionSection(bodyEl) {
     const mine = ++showSeq;
     currentJob = job;
     currentResult = null;
-    sendChatBtn.disabled = true;
+    setSendChatDisabled(true);
     try {
       const data = await (await apiGet(`/media-jobs/${encodeURIComponent(job.id)}`)).json();
       if (mine !== showSeq || disposed) return;
@@ -301,7 +310,7 @@ export async function renderMotionSection(bodyEl) {
         renderResult(resultBox, result);
         const alreadySent = sentForJobId === job.id && sentChatId;
         sendChatBtn.textContent = alreadySent ? 'Sent to chat' : 'Send video to chat';
-        sendChatBtn.disabled = Boolean(alreadySent);
+        setSendChatDisabled(Boolean(alreadySent));
         syncStaleNote();
       } else if (data.status === 'failed') {
         statusLine.textContent = `Render failed: ${data.error || 'Sangam did not say why. Try again.'}`;
@@ -478,7 +487,7 @@ export async function renderMotionSection(bodyEl) {
     statusLine.textContent = 'Starting render…';
     resultBox.innerHTML = '';
     currentResult = null;
-    sendChatBtn.disabled = true;
+    setSendChatDisabled(true);
     try {
       const created = await (await apiPost('/media-jobs', {
         kind: 'motion',
@@ -514,7 +523,7 @@ export async function renderMotionSection(bodyEl) {
       showToast({ type: 'error', title: 'No model available to open a chat.' });
       return;
     }
-    sendChatBtn.disabled = true;
+    setSendChatDisabled(true);
     try {
       // The video belongs to the rendered scene, so its title does
       // too — not whatever the title box says now. A retry after a
@@ -557,8 +566,8 @@ export async function renderMotionSection(bodyEl) {
     } finally {
       // Stay disabled once sent (a second click made a second chat);
       // re-enable only for a retry of an unsent video.
-      sendChatBtn.disabled = !currentResult
-        || (sentForJobId === jobToSend.id && messageSentForJobId === jobToSend.id);
+      setSendChatDisabled(!currentResult
+        || (sentForJobId === jobToSend.id && messageSentForJobId === jobToSend.id));
     }
   });
 

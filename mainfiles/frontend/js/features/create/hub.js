@@ -690,7 +690,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
               ${[['pdf','PDF'],['docx','Word (.docx)'],['xlsx','Excel (.xlsx)'],['pptx','PowerPoint (.pptx)'],['odt','OpenDocument text (.odt)'],['ods','OpenDocument sheet (.ods)'],['odp','OpenDocument slides (.odp)'],['html','Web page (.html)'],['md','Markdown (.md)'],['txt','Text (.txt)'],['csv','CSV (.csv)'],...(a.type === 'slides' ? [['handout','Handout (PDF, 2 slides a page)']] : [])].map(([f,l]) => `<button type="button" role="menuitem" data-export="${f}">${l}</button>`).join('')}
             </div>
           </div>
-          <button type="button" class="btn-primary btn-sm" id="ceSave" disabled aria-label="Save this document"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> Save</button>
+          <button type="button" class="btn-primary btn-sm" id="ceSave" disabled title="Save — available after you make a change" aria-label="Save this document"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> Save</button>
         </div>
         ${a.reproduce ? `<details class="create-ed-reproduce">
           <summary>Reproduce manifest — the recorded recipe for this artifact</summary>

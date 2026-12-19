@@ -1281,8 +1281,8 @@ async function openForm(bodyEl, agent) {
         <p class="settings-hint">When on, MCP clients (e.g. Claude Desktop) can list and call this agent's tools at the endpoint below, with your Sangam sign-in. When off, the endpoint answers 404 and never runs the agent.</p>
         <div data-mcp-details hidden>
           ${isEdit ? `
-          <label>Endpoint<input type="text" readonly value="${escapeHtml(mcpEndpointUrl(agent.id))}" data-mcp-endpoint class="provider-key-input"></label>
-          <button type="button" class="btn-secondary btn-sm" data-mcp-copy-endpoint>Copy endpoint URL</button>
+          <label>Connection address (endpoint)<input type="text" readonly value="${escapeHtml(mcpEndpointUrl(agent.id))}" data-mcp-endpoint class="provider-key-input"></label>
+          <button type="button" class="btn-secondary btn-sm" data-mcp-copy-endpoint>Copy connection address (endpoint URL)</button>
           <label>Client config (Claude Desktop)<textarea readonly rows="8" data-mcp-config class="provider-key-input">${escapeHtml(mcpClientConfig(agent))}</textarea></label>
           <button type="button" class="btn-secondary btn-sm" data-mcp-copy-config>Copy client config</button>
           <p class="settings-hint">Replace <code>&lt;your Sangam API token&gt;</code> with a token from your account. This copy never contains your real secret.</p>`

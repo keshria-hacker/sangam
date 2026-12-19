@@ -296,7 +296,7 @@ export async function renderEngineeringPage(bodyEl) {
                 ${(p.stages || []).map((s) => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.stage)}</option>`).join('')}
               </select>
             </label>` : ''}
-            <button type="submit" class="btn-secondary btn-sm" aria-label="Advance pipeline stage">Advance: ${escapeHtml(p.next_stage)}</button>
+            <button type="submit" class="btn-secondary btn-sm" aria-label="Advance: ${escapeHtml(p.next_stage)} (next pipeline stage)">Advance: ${escapeHtml(p.next_stage)}</button>
           </form>` : '<p class="settings-hint">Pipeline finished.</p>'}
           <p class="settings-hint" data-eng-advance-status role="status"></p>
         </div>`).join('') || '<p class="settings-hint">No pipelines yet.</p>';

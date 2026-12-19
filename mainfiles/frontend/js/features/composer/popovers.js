@@ -400,7 +400,12 @@ function wireTunePresets(popover, { read, applyValues }) {
   const status = panel.querySelector('[role="status"]');
   const apply = panel.querySelector('[data-preset-apply]');
   const remove = panel.querySelector('[data-preset-remove]');
-  const updateActions = () => { apply.disabled = remove.disabled = !picker.value; };
+  const updateActions = () => {
+    apply.disabled = remove.disabled = !picker.value;
+    // FIX39-C: disabled Apply/Remove said nothing about why.
+    const why = picker.value ? '' : 'Choose a saved preset first';
+    apply.title = why; remove.title = why;
+  };
   const refresh = (selected = picker.value) => {
     picker.replaceChildren(new Option('Choose a preset', ''));
     for (const key of Object.keys(localStorage).filter((entry) => entry.startsWith(prefix)).sort()) {

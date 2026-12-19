@@ -5731,6 +5731,11 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     if (elements.composerMoreBtn && elements.composerMore) {
       const moreBtn = elements.composerMoreBtn;
       const more = elements.composerMore;
+      // FIX39-C: the workspace More pill claimed aria-expanded but
+      // named nothing it controls (its panel had no id, unlike the
+      // main composer's #composerMore).
+      if (!more.id) more.id = 'chatWorkspaceComposerMore';
+      moreBtn.setAttribute('aria-controls', more.id);
       const syncMoreDot = () => {
         const active = more.querySelector(
           'input[type="checkbox"]:checked, [aria-pressed="true"], .toggle-pill.active');

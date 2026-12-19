@@ -836,15 +836,15 @@ function openHistoryFilters(trigger) {
            history-list mode, not a filter — so it is read separately on
            submit and never lands in historyFilters / the /chats query. -->
       <label class="chat-history-filter-archived"><input type="checkbox" data-archived-toggle> Show archived</label>
-      <label>Model ID <input name="model" maxlength="200" autofocus></label>
-      <label>Conversation group <input name="group_name" maxlength="80"></label>
+      <label>Model name or ID <input name="model" maxlength="200" autofocus></label>
+      <label>Group name <input name="group_name" maxlength="80"></label>
       <label>Project <select name="project_id"><option value="">All projects</option></select></label>
       <p class="settings-hint" aria-live="polite" data-project-list-status></p>
       <button type="button" class="btn-secondary" data-project-list-retry hidden>Retry loading projects</button>
       <label>Message tag <input name="tag" maxlength="40"></label>
-      <label>Source URL or ID <input name="source" maxlength="500"></label>
-      <label>Updated on or after (UTC) <input name="updated_since" type="date"></label>
-      <label>Updated on or before (UTC) <input name="updated_through" type="date"></label>
+      <label>Source link or ID <input name="source" maxlength="500"></label>
+      <label>Updated on or after (world time, UTC) <input name="updated_since" type="date"></label>
+      <label>Updated on or before (world time, UTC) <input name="updated_through" type="date"></label>
       <p role="status"></p>
       <div>
         <button type="button" data-clear class="btn-secondary">Clear filters</button>

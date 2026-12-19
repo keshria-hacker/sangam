@@ -7709,3 +7709,15 @@ input[type="range"]{accent-color:var(--accent);}
     display:inline-flex;align-items:center;justify-content:center;
     flex:0 0 auto;}
 }
+
+/* FIX39-C: chat media had no size reserve — a generated/attached
+   image (src set after an auth fetch, or lazy) landed at natural
+   size and shoved the reply text below it (CLS), and a tall image
+   could fill the whole phone screen. Reserve a calm 4:3 box at a
+   readable width; the picture fits inside it, never cropped. */
+.msg-media .media-item img{display:block;width:min(480px,100%);
+  aspect-ratio:4/3;object-fit:contain;background:var(--bg-surface);
+  border:1px solid var(--border-soft);border-radius:var(--radius-sm);}
+.msg-media .media-item video{display:block;width:min(480px,100%);
+  aspect-ratio:16/9;background:var(--bg-surface);
+  border-radius:var(--radius-sm);}

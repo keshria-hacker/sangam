@@ -151,7 +151,7 @@ if (location.protocol === 'file:') {
              Settings lives in the palette (Ctrl+,) + profile popup,
              Notifications in the palette ("Open notifications"); the
              profile row is the only footer row left. -->
-        <button class="profile-section" id="profileSection" type="button" aria-haspopup="dialog" aria-expanded="false">
+        <button class="profile-section" id="profileSection" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="profilePopup">
           <span class="profile-avatar" id="profileAvatar">N</span>
           <span class="profile-meta">
             <span class="profile-name" id="profileName">Local account</span>
@@ -255,7 +255,7 @@ if (location.protocol === 'file:') {
         <i class="fa-solid fa-message" aria-hidden="true"></i><span data-i18n="chat">Chat</span>
       </div>
       <div class="tab-list" id="toolTabList"></div>
-      <button class="tab-add" id="tabAdd" type="button" title="Open a new tab" aria-label="Open a new tab" data-i18n-aria="open_new_tab" data-i18n-title="open_new_tab" aria-expanded="false">
+      <button class="tab-add" id="tabAdd" type="button" title="Open a new tab" aria-label="Open a new tab" data-i18n-aria="open_new_tab" data-i18n-title="open_new_tab" aria-haspopup="dialog" aria-expanded="false">
         <i class="fa-solid fa-plus" aria-hidden="true"></i>
       </button>
     </div>
