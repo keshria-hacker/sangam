@@ -314,7 +314,13 @@ async def put_personalization(payload: PersonalizationIn, request: Request,
                 "custom_css", "custom_css_enabled",
                 "follow_up_prompt", "autocomplete_prompt",
                 "web_search_provider", "browser_voice_input",
-                "geolocation_enabled", "home_location")):
+                "geolocation_enabled", "home_location",
+                # FIX27-SEC: variables/folder defaults are
+                # substituted into the owner's prompts and the
+                # default image model is spend routing — the
+                # settings-blob guard's twin for these fields.
+                "variables", "folder_defaults",
+                "default_image_model")):
         raise HTTPException(
             status_code=403,
             detail="An API token cannot change custom CSS, "

@@ -35,6 +35,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import subprocess
 import sys
 import time
@@ -145,7 +146,11 @@ def config_protection_hook(tool_name: str, args: dict[str, Any],
     path = str(args.get("path") or "")
     basename = path.replace("\\", "/").rsplit("/", 1)[-1]
     for rule_id, pattern in CONFIG_DENYLIST_PATTERNS:
-        if pattern.match(basename):
+        # FIX27-SEC: the policy twin learned case variants in
+        # FIX5 (.ESLintrc), this hook did not — the chat executor
+        # path only runs the hook.
+        if pattern.match(basename) or re.match(
+                pattern.pattern, basename, re.IGNORECASE):
             return HookDecision(
                 block=True,
                 reason=f"Blocked by {rule_id}: editing {basename} is not "

@@ -136,6 +136,20 @@ _SENSITIVE_TOKENS = frozenset({
     "unsubscribe", "renew", "upgrade", "sell", "trade", "mint",
     "approve", "authorize", "authorise", "sign", "submit",
     "ban", "suspend", "block",
+    # FIX27-SEC: credential/authority nouns and their verbs
+    # were voice-approvable — create_api_key, generate_token,
+    # rotate_secret, change_password, set_permissions,
+    # assign_role, make_admin, register_webhook, link_bank,
+    # pair_device, reveal_password. A misheard yes must not
+    # mint a credential, grant authority, or reveal one.
+    # Ordinary creates/reads (create_note, write_file,
+    # web_search) stay voice-approvable: no generic
+    # create/write token here.
+    "password", "credential", "credentials", "token",
+    "secret", "secrets", "webhook", "permission",
+    "permissions", "role", "admin", "billing",
+    "rotate", "promote", "connect", "link", "pair",
+    "register", "configure", "assign", "reveal",
 })
 
 # FIX13-CHAT: inflected forms (deletes, deleting, deletion,
@@ -212,6 +226,11 @@ def is_sensitive_tool(tool: str | None) -> bool:
     # Sangam's own stop-work tools stay voice-approvable — a
     # spoken "stop it" must still stop spend.
     joined = "_".join(tokens)
+    # FIX27-SEC: create_api_key tokenises to create/api/key —
+    # no single token is sensitive, the compound is.
+    if any(part in "".join(tokens) for part in (
+            "apikey", "secretkey", "privatekey", "accesskey")):
+        return True
     if joined in ("cancel_delegation", "cancel_night_item") or \
             joined.endswith(("_cancel_delegation",
                              "_cancel_night_item")):

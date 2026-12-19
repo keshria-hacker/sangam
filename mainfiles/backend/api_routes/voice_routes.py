@@ -495,6 +495,7 @@ class InstantCommandIn(BaseModel):
 @router.post("/voice/instant-command")
 async def instant_command(
     payload: InstantCommandIn,
+    request: Request,
     db: AsyncSession = Depends(get_db),
     user=Depends(get_current_user),
 ):
@@ -518,6 +519,18 @@ async def instant_command(
     # the stored replay is secret-scrubbed. No model is called,
     # so no budget reservation applies.
     plan = parse_instant_command(payload.text)
+    # FIX27-SEC: "undo" here deletes/restores through the undo
+    # journal — the /undo surface is session-only for a PAT, and
+    # this no-model door must not be the way around it. Ordinary
+    # instant creates/reads stay admin-lite.
+    if plan and plan["command"] == "undo":
+        from ..account_security import request_is_pat
+
+        if request_is_pat(request):
+            raise HTTPException(
+                status_code=403,
+                detail="An API token cannot undo — the owner "
+                       "must undo in a signed-in session.")
     if payload.idempotency_key and plan \
             and plan["command"] in ("note", "reminder"):
         from backend.single_call_once import (  # noqa: PLC0415
