@@ -5942,8 +5942,8 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         onUrl: async (url) => {
           try {
             await apiPost('/knowledge/ingest-url', { url });
-            showToast({ type: 'success', title: 'URL added to knowledge' });
-          } catch (err) { showError(err, 'Could not ingest that URL'); }
+            showToast({ type: 'success', title: 'Web page added to Knowledge' });
+          } catch (err) { showError(err?.message || String(err), 'Could not add that web page'); }
         },
       });
     }).catch(() => {});

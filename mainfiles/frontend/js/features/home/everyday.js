@@ -266,7 +266,7 @@ export async function renderEverydaySection(container) {
       message: 'Notes from this file will be added. Notes already here '
         + 'stay and are not duplicated; nothing is deleted. Imported '
         + 'notes are private — no share links come with them.',
-      confirmLabel: 'Import',
+      confirmLabel: 'Import', danger: false,
     })) return;
     try {
       const payload = JSON.parse(await file.text());

@@ -1076,7 +1076,7 @@ async function loadMine(bodyEl) {
           const ok = await showConfirmDialog({
             title: `Restore version ${pick.version}?`,
             message: `Current version is ${data.current_version}. Restoring saves as a new version; nothing is lost.`,
-            confirmLabel: `Restore v${pick.version}`,
+            confirmLabel: `Restore v${pick.version}`, danger: false,
           });
           if (!ok) return;
           await apiFetch(`/agents/${encodeURIComponent(id)}/versions/${pick.version}/restore`,
@@ -1098,6 +1098,7 @@ async function loadMine(bodyEl) {
             ? 'Anyone with the link sees a read-only card (name, description, avatar, suggested tasks). Your instructions, tools and skills stay private.'
             : 'The link stops working immediately.',
           confirmLabel: turningOn ? 'Share by link' : 'Stop sharing',
+          danger: !turningOn,
         });
         if (!ok) return;
         const scope = `share:${id}:${turningOn ? 'link' : 'private'}`;

@@ -746,7 +746,7 @@ async function loadWorkflows(bodyEl) {
           const summary = `Version ${data.current_version}. Previous: v${latest.version} `
             + `(+${d.added_nodes.length}/-${d.removed_nodes.length} nodes, `
             + `${d.changed_nodes.length} changed since). Restore it?`;
-          if (await showConfirmDialog({ title: 'Restore previous version?', message: summary, confirmLabel: 'Restore' })) {
+          if (await showConfirmDialog({ title: 'Restore previous version?', message: summary, confirmLabel: 'Restore', danger: false })) {
             await apiFetch(`/workflows/${encodeURIComponent(id)}/versions/${encodeURIComponent(latest.id)}/restore`,
               { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
             setRunStatus(state, id, 'Restored. The version you replaced is kept in History.');

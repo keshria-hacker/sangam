@@ -19,16 +19,16 @@ import { modeUnavailableReason } from './popovers.js';
 const MODE_COMMANDS = [
   { cmd: 'chat', label: 'Chat', desc: 'Normal conversation mode', run: () => setMode('chat') },
   { cmd: 'think', label: 'Think', desc: 'Enable the model’s adjustable reasoning',
-    available: () => !modeUnavailableReason('think'), run: () => setMode('think') },
-  { cmd: 'agent', label: 'Agent', desc: 'Agent mode', available: () => !modeUnavailableReason('agent'),
+    unavailable: () => modeUnavailableReason('think'), run: () => setMode('think') },
+  { cmd: 'agent', label: 'Agent', desc: 'Agent mode', unavailable: () => modeUnavailableReason('agent'),
     run: () => setMode('agent') },
   { cmd: 'research', label: 'Research', desc: 'Web research with citations',
-    available: () => !modeUnavailableReason('research'), run: () => setMode('research') },
+    unavailable: () => modeUnavailableReason('research'), run: () => setMode('research') },
   { cmd: 'analyze', label: 'Analyze', desc: 'Examine evidence, assumptions and uncertainty', run: () => setMode('analyze') },
   { cmd: 'council', label: 'Council (multi-model discussion)', desc: 'Ask a panel of AI helpers for an agreed answer — a one-off discussion, not a team',
-    available: () => !modeUnavailableReason('council'), run: () => setMode('council') },
+    unavailable: () => modeUnavailableReason('council'), run: () => setMode('council') },
   { cmd: 'search', label: 'Search the web', desc: 'Switch to Research mode',
-    available: () => !modeUnavailableReason('research'), run: () => setMode('research') },
+    unavailable: () => modeUnavailableReason('research'), run: () => setMode('research') },
 ];
 
 // P3-23 (#89 anatomy, SVG-only): "explain as a figure" — inserts the
@@ -123,12 +123,12 @@ export function initSlashMenu(textarea, signal, { workspaceCommands } = {}) {
     active = Math.max(0, Math.min(active, items.length - 1));
     menu.innerHTML = items.map((c, i) => `
       <button type="button" class="slash-item${i === active ? ' active' : ''}" role="option" tabindex="-1"
-        id="${menu.id}-option-${i}"
+        id="${menu.id}-option-${i}"${c.unavailable?.() ? ' aria-disabled="true"' : ''}
         aria-selected="${i === active}" data-cmd="${escapeHtml(c.cmd)}">
-        <span><strong>/${escapeHtml(c.cmd)}</strong><small>${escapeHtml(c.desc)}</small></span>
+        <span><strong>/${escapeHtml(c.cmd)}</strong><small>${escapeHtml(c.unavailable?.() || c.desc)}</small></span>
         <span class="slash-item-label">${escapeHtml(c.label)}</span>
       </button>`).join('') +
-      `<div class="slash-hint">↑↓ navigate · Enter select · Esc close</div>`;
+      `<div class="slash-hint">↑↓ navigate · Enter or Tab select · Esc close</div>`;
     menu.classList.remove('hidden');
     // FIX11-UI: the textarea owns focus; name the highlighted option
     // for screen readers (24 tabbable options, no announcement before).
@@ -156,8 +156,12 @@ export function initSlashMenu(textarea, signal, { workspaceCommands } = {}) {
       close();
       return;
     }
-    if (command.available && !command.available()) {
-      close();
+    const unavailable = command.unavailable?.();
+    if (unavailable) {
+      // FIX19-CONTENT: the command used to vanish from the menu (or
+      // close it silently), so /think looked broken. Say why, and
+      // keep both the draft and the menu.
+      showToast({ type: 'info', title: `/${command.cmd} is not available yet`, message: unavailable });
       return;
     }
     const value = textarea.value;
@@ -194,8 +198,9 @@ export function initSlashMenu(textarea, signal, { workspaceCommands } = {}) {
     if (!match) { close(); return; }
     tokenStart = pos - match[1].length - 1;
     const query = match[1].toLowerCase();
-    items = commands.filter((c) => c.cmd.startsWith(query) && (c.available?.() ?? true));
-    active = 0;
+    items = commands.filter((c) => c.cmd.startsWith(query));
+    // Land on the first command that can actually run.
+    active = Math.max(0, items.findIndex((c) => !c.unavailable?.()));
     render();
   }, { signal });
 

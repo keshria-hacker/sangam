@@ -17,10 +17,28 @@ const VISIBLE_TOASTS = new Map(); // dedupKey -> toast element
  * @param {string} [options.message] - Toast message
  * @param {number} [options.duration=4200] - Auto-dismiss duration in ms
  */
+// FIX19-CONTENT: callers sometimes hand over an Error object (or a
+// raw "HTTP 500" / "ApiError: …" string). An object made the reading
+// time NaN, so the toast dismissed itself at once and showed the
+// error's class name. Normalise to plain words here, once.
+function plainToastText(value) {
+  let text = value instanceof Error ? value.message : String(value ?? '');
+  text = text.replace(/^(?:ApiError|Error|TypeError|RangeError):\s*/, '');
+  if (/^HTTP \d{3}$/.test(text.trim())
+      || ['Internal Server Error', 'Internal server error',
+        'Request validation failed', 'Failed to fetch'].includes(text.trim())) {
+    return 'Something went wrong in Sangam. Try again.';
+  }
+  return text;
+}
+
 export function showToast({ type = 'info', title = '', message = '', duration }) {
+  title = plainToastText(title);
+  message = plainToastText(message);
   // FIX18-CONTENT: a long error vanished in the same 4.2s as "Saved".
   duration ??= Math.min(12000, Math.max(4200,
     2500 + (title.length + message.length) * 45));
+  if (!Number.isFinite(duration)) duration = 4200;
   const container = $(`#${TOAST_CONTAINER_ID}`);
   if (!container) {
     console.warn('Toast container not found');
@@ -58,6 +76,7 @@ export function showToast({ type = 'info', title = '', message = '', duration })
   // focus to <body>. Remember where focus was when the toast arrived
   // and hand it back if dismissal removes the focused element.
   const returnFocus = document.activeElement;
+  toast._returnFocus = returnFocus;
   container.appendChild(toast);
   VISIBLE_TOASTS.set(dedupKey, toast);
 
@@ -66,7 +85,15 @@ export function showToast({ type = 'info', title = '', message = '', duration })
   while (container.children.length > MAX_VISIBLE) {
     const oldest = container.firstElementChild;
     if (oldest?.dataset?.dedup) VISIBLE_TOASTS.delete(oldest.dataset.dedup);
+    // FIX19-CONTENT: evicting the focused toast dropped keyboard
+    // focus to <body>; hand it back like a normal dismissal does.
+    const evictHadFocus = oldest?.contains(document.activeElement);
+    const evictReturn = oldest?._returnFocus;
     oldest?.remove();
+    if (evictHadFocus && evictReturn?.isConnected
+        && evictReturn !== document.body) {
+      evictReturn.focus({ preventScroll: true });
+    }
   }
 
   const remove = () => {
@@ -113,7 +140,11 @@ export function showToast({ type = 'info', title = '', message = '', duration })
   toast.addEventListener('mouseenter', pause);
   toast.addEventListener('mouseleave', resume);
   toast.addEventListener('focusin', pause);
-  toast.addEventListener('focusout', resume);
+  // FIX19-CONTENT: focus moving inside the toast (text -> Dismiss)
+  // fired focusout and re-armed dismissal under the reader.
+  toast.addEventListener('focusout', (event) => {
+    if (!toast.contains(event.relatedTarget)) resume();
+  });
 }
 
 /**

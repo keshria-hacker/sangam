@@ -626,7 +626,7 @@ export async function renderEmailPage(bodyEl) {
       title: 'Send this email?',
       message: `“${draft.subject || '(no subject)'}” will be sent to `
         + `${(Array.isArray(draft.to) ? draft.to : []).join(', ')} now. This cannot be undone.`,
-      confirmLabel: 'Send now',
+      confirmLabel: 'Send now', danger: false,
     });
     if (!ok) return;
     try {

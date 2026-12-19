@@ -105,12 +105,12 @@ export function initComposerTriggers(textarea, signal, {
     active = Math.max(0, Math.min(active, items.length - 1));
     menu.innerHTML = items.map((item, i) => `
       <button type="button" class="slash-item${i === active ? ' active' : ''}" role="option" tabindex="-1"
-        id="${menu.id}-option-${i}"
+        id="${menu.id}-option-${i}"${item.disabled ? ' aria-disabled="true"' : ''}
         aria-selected="${i === active}" data-idx="${i}">
         <span><strong>${escapeHtml(item.label)}</strong><small>${escapeHtml(item.desc || '')}</small></span>
         <span class="slash-item-label">${escapeHtml(item.kind)}</span>
       </button>`).join('')
-      + '<div class="slash-hint">↑↓ navigate · Enter select · Esc close</div>';
+      + '<div class="slash-hint">↑↓ navigate · Enter or Tab select · Esc close</div>';
     menu.classList.remove('hidden');
     textarea.setAttribute('aria-controls', menu.id);
     textarea.setAttribute('aria-activedescendant', `${menu.id}-option-${active}`);
@@ -143,7 +143,10 @@ export function initComposerTriggers(textarea, signal, {
   }
 
   function run(item) {
-    if (!item || !current) return;
+    // FIX19-CONTENT: hint rows ("No skills found", "#https://…")
+    // were selectable and inserted nonsense ("Use the skill
+    // skill: ", "[knowledge: url]"). They explain; they do not run.
+    if (!item || !current || item.disabled) return;
     const trigger = current.trigger;
     let replaced;
     if (item.kind === 'model' && onModel) { replaced = replaceToken(''); if (replaced) onModel(item.id); }
@@ -166,23 +169,23 @@ export function initComposerTriggers(textarea, signal, {
         .slice(0, 8)
         .map((m) => ({ id: m.id, label: `@${m.name || m.id}`, desc: m.id, kind: 'model' }));
       return [...models,
-        { id: 'chat', label: '@chat', desc: 'Reference another chat as context', kind: 'context' },
-        { id: 'file', label: '@file', desc: 'Reference an attached file', kind: 'context' }]
+        { id: 'chat', label: '@chat', desc: 'Adds @chat — then type which chat you mean', kind: 'context' },
+        { id: 'file', label: '@file', desc: 'Adds @file — then type which file you mean', kind: 'context' }]
         .filter((i) => hit(i.id) || i.kind === 'model');
     }
     if (trigger === '#') {
       const folders = (await loadKnowledge()).filter((f) => hit(f.name)).slice(0, 8)
         .map((f) => ({ id: f.name, label: `#${f.name}`, desc: f.desc, kind: 'knowledge' }));
       const urlItem = /^https?:/.test(query)
-        ? [{ id: query, label: `#${query}`, desc: 'Ingest this URL into knowledge', kind: 'url' }]
-        : [{ id: 'url', label: '#https://…', desc: 'Type a URL after # to ingest it', kind: 'knowledge' }];
+        ? [{ id: query, label: `#${query}`, desc: 'Save this web page into Knowledge', kind: 'url' }]
+        : [{ id: 'url', label: '#https://…', desc: 'Type a web address after # to save that page', kind: 'knowledge', disabled: true }];
       return [...folders, ...urlItem];
     }
     if (trigger === '$') {
       const skills = (await loadSkills()).filter((s) => hit(s.name)).slice(0, 10)
         .map((s) => ({ id: s.name, label: `$${s.name}`, desc: s.desc, kind: 'skill' }));
       return skills.length ? skills
-        : [{ id: 'skill', label: '$skill', desc: 'No skills found — add one in Library', kind: 'skill' }];
+        : [{ id: 'skill', label: '$skill', desc: 'No skills found — add one in Library', kind: 'skill', disabled: true }];
     }
     return EMOJI.filter(([name]) => hit(name)).slice(0, 10)
       .map(([name, char]) => ({ id: char, label: `${char} :${name}:`, desc: name, kind: 'emoji' }));
@@ -195,7 +198,7 @@ export function initComposerTriggers(textarea, signal, {
     current = found;
     items = await buildItems(found.trigger, found.query);
     if (current !== found) return; // superseded while loading
-    active = 0;
+    active = Math.max(0, items.findIndex((item) => !item.disabled));
     render();
   }, { signal });
 

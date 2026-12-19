@@ -723,6 +723,7 @@ export function renderModelFitSection(container) {
       title: `Download ${filename} (${sizeText})?`,
       message: `${notice || ''} The file downloads to Sangam's local models folder, resumes if interrupted, and is verified before use.`,
       confirmLabel: mark === 'too_big' ? 'Download anyway' : 'Download',
+      danger: false,
     });
     if (!approved) return;
     btn.setAttribute('aria-disabled', 'true');

@@ -1203,7 +1203,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
             const approved = await showConfirmDialog({
               title: 'Replace unsaved draft?',
               message: 'Your unsaved draft will be replaced with the reviewed text. You can undo this until you save or type.',
-              confirmLabel: 'Use reviewed text',
+              confirmLabel: 'Use reviewed text', danger: false,
             });
             if (!approved) return;
             if (revision !== beforeRevision) {
