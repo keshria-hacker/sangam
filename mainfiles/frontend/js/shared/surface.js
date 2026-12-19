@@ -524,6 +524,50 @@ function fixRequiredMarks(root) {
   }
 }
 
+/* FIX39-C: identical records (two agents/projects/prompts with the
+   same name, seeded census at 320) produced identical button names —
+   a screen-reader button list could not tell Run/Edit/Delete apart.
+   Suffix duplicates in DOM order ("Run X (1 of 2)"); visible words
+   stay first (label-in-name) and unique names are untouched. Tabs
+   and menu items keep their own group semantics. */
+function fixDuplicateNames(root) {
+  const els = [...root.querySelectorAll('button, a[href]')]
+    .filter((el) => !el.closest('[hidden], .hidden, [aria-hidden="true"]')
+      && !['tab', 'menuitem', 'option'].includes(el.getAttribute('role')));
+  const baseOf = (el) => {
+    const label = el.getAttribute('aria-label') || '';
+    if (el.dataset.sgDupBase && label.startsWith(el.dataset.sgDupBase)) {
+      return el.dataset.sgDupBase;
+    }
+    return (label || el.textContent || '').trim().replace(/\s+/g, ' ');
+  };
+  const groups = new Map();
+  for (const el of els) {
+    const base = baseOf(el);
+    if (base.length < 3) continue;
+    if (!groups.has(base)) groups.set(base, []);
+    groups.get(base).push(el);
+  }
+  for (const [base, list] of groups) {
+    list.forEach((el, i) => {
+      if (list.length < 2) {
+        if (el.dataset.sgDupBase) {
+          delete el.dataset.sgDupBase;
+          if (el.getAttribute('aria-label')?.startsWith(base)) {
+            el.setAttribute('aria-label', base);
+          }
+        }
+        return;
+      }
+      el.dataset.sgDupBase = base;
+      const name = `${base} (${i + 1} of ${list.length})`;
+      if (el.getAttribute('aria-label') !== name) {
+        el.setAttribute('aria-label', name);
+      }
+    });
+  }
+}
+
 export function enhanceSurface(root) {
   if (!root || !root.querySelectorAll) return;
   fixLabels(root);
@@ -531,6 +575,7 @@ export function enhanceSurface(root) {
   fixFieldSemantics(root);
   fixLongCardText(root);
   fixClampedTitles(root);
+  fixDuplicateNames(root);
   fixIconTitles(root);
   fixNewTabNotes(root);
   fixLoading(root);
