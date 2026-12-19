@@ -61,13 +61,13 @@ export async function renderWatchedFoldersWorkspace(body) {
       <p class="settings-hint">Mirror a folder, a local git repository, or a
       markdown wiki inside the workspace — or a web page, an RSS/Atom feed,
       or a GitHub repository — into Knowledge.
-      A watched page is re-fetched on sync and re-ingested only when its
-      text changed. A sync ingests only
+      A watched page is read again when you sync, and saved again only when
+      its words changed. A sync reads only
       added or changed files, removes files deleted from the source, and leaves
-      unchanged files alone. Set an auto-poll interval to sync in the
-      background, or use Check for changes to mark a source stale without
-      syncing. Bucket sources are not available — no live bucket source is
-      configured.</p>
+      unchanged files alone. Set how often Sangam should check by itself in the
+      background, or use Check for changes to mark a source as out of date
+      without syncing. Cloud bucket sources are not available — none is
+      connected.</p>
       <form data-wf-form class="field-stack" novalidate>
         <label><span data-wf-path-label>Folder path (inside the workspace)</span>
           <input class="provider-key-input" name="path" data-wf-path maxlength="1024" required

@@ -57,7 +57,9 @@ MAX_SKILL_FILES = 200
 def _validate_owner_repo_skill(owner: str, repo: str, skill: str) -> None:
     import re
     for label, value in (("owner", owner), ("repo", repo), ("skill", skill)):
-        if not value or not re.fullmatch(r"[A-Za-z0-9_.\-]+", value):
+        # FIX21-SEC: ".." matched the shape and walked the fixed
+        # GitHub/raw URLs out of the named repo.
+        if not value or value in (".", "..") or not re.fullmatch(r"[A-Za-z0-9_.\-]+", value):
             raise ValueError(f"Invalid {label}: {value!r}")
 
 

@@ -487,6 +487,20 @@ _SECRET_PATTERNS = [
     # ("password is required", "token is invalid") survive.
     re.compile(r"(?i)(\b(?:password|passwd|passphrase|api[ _\-]?key|access[ _\-]?token|auth[ _\-]?token|client[ _\-]?secret|secret|token|credential)\s+is\s*[:=]?\s+)(?=[^\s]*\d)[^\s]{4,}"),
     re.compile(r"(?i)(\b(?:otp|totp|pin|passcode|verification code|recovery code|security code|one[- ]time code)\s+is\s*[:=]?\s+)\d{4,8}\b"),
+    # FIX21-SEC: compound space labels ("session token X",
+    # "client secret X", "api-key X"), "secret/private/access key
+    # is X", "bearer: X", env/CLI forms PGPASSWORD=/pass=, and
+    # short-code labels (cvv, 2fa/auth/login code) rode through
+    # both lists. Values must still look secret-shaped (a digit,
+    # or a numeric code) so "session token expired", "client
+    # secret is required" and "pass=true" survive.
+    re.compile(r"(?i)(\b(?:session|refresh|access|auth|private|id)[ _\-]?token\s+)(?=[^\s]*\d)[^\s]{8,}"),
+    re.compile(r"(?i)(\b(?:client|webhook|signing|shared)[ _\-]?secret\s+)(?=[^\s]*\d)[^\s]{8,}"),
+    re.compile(r"(?i)(\bapi[ _\-]?key\s+)(?=[^\s]*\d)[^\s]{8,}"),
+    re.compile(r"(?i)(\b(?:secret|private|access|master|encryption|signing) key\s+is\s*[:=]?\s+)(?=[^\s]*\d)[^\s]{4,}"),
+    re.compile(r"(?i)(\bbearer\s*[:=]\s*)[^\s]{4,}"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])((?:pgpassword|dbpass|pass)\s*=\s*['\"]?)(?=[^\s]*\d)[^\s,'\";\\]{4,}"),
+    re.compile(r"(?i)(\b(?:cvv|cvc|2fa code|auth code|login code|one[- ]time pin)\s*(?:is\s*)?[:=]?\s*)\d{3,8}\b"),
 ]
 
 
@@ -530,6 +544,12 @@ _PII_PATTERNS = [
     # bank/app handles only, so user@host and code decorators
     # survive.
     re.compile(r"\b[A-Z]{5}[0-9]{4}[A-Z]\b"),
+    # FIX21-SEC: IPv6 (full and ::-compressed forms). The :: or
+    # 7-colon shape is required, so times (12:34:56) and MAC
+    # addresses (5 colons) survive.
+    re.compile(r"(?<![0-9A-Za-z:])(?:[0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4}(?![0-9A-Fa-f:])"),
+    re.compile(r"(?<![0-9A-Za-z:])(?:[0-9A-Fa-f]{1,4}:){1,7}:(?:[0-9A-Fa-f]{1,4}(?::[0-9A-Fa-f]{1,4})*)?(?![0-9A-Fa-f:])"),
+    re.compile(r"(?<![0-9A-Za-z:])::[0-9A-Fa-f]{1,4}(?::[0-9A-Fa-f]{1,4})*(?![0-9A-Fa-f:])"),
     re.compile(r"(?i)(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]{2,}@(?:okhdfcbank|okicici|okaxis|oksbi|okbizaxis|paytm|ybl|ibl|axl|upi|apl|waicici|wahdfcbank|waaxis|wasbi|jio|axisbank|hdfcbank|icici|kotak|yesbank|idfcbank|federal|indus|barodampay)\b"),
 ]
 

@@ -293,9 +293,9 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
         } else {
           const assigned = data.assigned || {};
           const language = assigned.language_model || 'none';
-          const embedding = assigned.embedding_source === 'provider' ? assigned.embedding_model : 'local embedding';
+          const embedding = assigned.embedding_source === 'provider' ? assigned.embedding_model : 'on this device';
           showToast({ type: 'success', title: `Defaults assigned for ${providerLabel(pid)}`,
-            message: `Language: ${language}; embedding: ${embedding}.` });
+            message: `Language: ${language}; search matching: ${embedding}.` });
         }
         await loadProvidersAndModels();
       } catch (err) {

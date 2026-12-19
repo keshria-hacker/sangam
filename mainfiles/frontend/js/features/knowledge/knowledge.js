@@ -17,7 +17,7 @@ import { getSettingsAccount } from '../../shared/settings_store.js';
 import { previewKnowledgeResult } from './search_preview.js';
 import { mountMemoryEditor } from './memory_editor.js';
 import { SEARCH_MIN_LENGTH, SEARCH_MIN_LENGTH_PROMPT, searchNoResults } from '../../shared/search.js';
-import { escapeHtml, setWorkspaceDraftStatus, plural } from '../../shared/utils.js';
+import { escapeHtml, setWorkspaceDraftStatus, plural, webLink } from '../../shared/utils.js';
 import { showToast } from '../../shared/toast.js';
 
 // P38-AUTO-AGENT: one idempotency key per user intent, scoped to
@@ -2334,9 +2334,12 @@ function wirePageIngestion(bodyEl) {
         .map((h) => `<li>${escapeHtml(h.text)}</li>`).join('');
       // P18-EXTRACT: feed entries and spreadsheet-ready tables.
       const entries = (data.entries || []).slice(0, 20).map((entry) => {
-        const safe = /^https?:\/\//.test(entry.url || '');
-        const title = safe
-          ? `<a href="${escapeHtml(entry.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(entry.title || 'Untitled')}</a>`
+        // FIX21-SEC: a scheme regex let https://trusted@evil
+        // through — the entry title hid the real host. webLink
+        // rejects userinfo like every other outbound link.
+        const safeUrl = webLink(entry.url);
+        const title = safeUrl
+          ? `<a href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(entry.title || 'Untitled')}</a>`
           : escapeHtml(entry.title || 'Untitled');
         return `<li>${title}${entry.published ? ` <span class="settings-hint">${escapeHtml(String(entry.published).slice(0, 16))}</span>` : ''}</li>`;
       }).join('');

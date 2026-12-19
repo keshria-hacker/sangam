@@ -164,8 +164,9 @@ def test_epics_language_counts_match_i18n():
 
 def test_readme_latest_milestone_is_current_round():
     readme = _read("README.md")
+    # FIX21-SEC: pin follows the round-20 seam.
     assert readme.splitlines()[2].startswith(
-        "Latest milestone (fix-and-perfect round 19,")
+        "Latest milestone (fix-and-perfect round 20,")
 
 
 def test_knowledge_copy_plain_words():

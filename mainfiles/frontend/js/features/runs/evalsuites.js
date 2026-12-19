@@ -462,7 +462,7 @@ async function renderEvalDepth(el, suites) {
     <h4>Calibration, imports and trained models</h4>
     <h5>Import a memory benchmark file</h5>
     <p class="settings-hint">Paste your own LongMemEval-style, LoCoMo-style, or generic JSON/JSONL. It becomes an unapproved suite — no score is claimed until you approve and run it.</p>
-    <form data-depth-corpus aria-label="Import corpus">
+    <form data-depth-corpus aria-label="Import a memory test file">
       <label>Format <select name="format" class="provider-key-input">
         <option value="longmemeval">LongMemEval-style</option>
         <option value="locomo">LoCoMo-style</option>
