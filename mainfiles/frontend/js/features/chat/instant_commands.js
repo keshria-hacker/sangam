@@ -23,7 +23,7 @@ const CANDIDATE_RE = new RegExp(
   + 'instant (?:help|commands)|what can you do without a model'
   + '|what works without a model|commands without a model'
   + '|stop(?: talking| speaking)?|be quiet|quiet'
-  + '|undo(?: that| it)?'
+  + '|undo(?: that| it| last| the last one| last action)?'
   + '|(?:turn on |enable |start |use |set up )?(?:the )?wake[ -]?word(?: status)?'
   + '|hey sangam|wake up sangam|wake word status'
   + '|are you listening|can you hear me|are you always listening'
@@ -86,8 +86,16 @@ const CANDIDATE_RE = new RegExp(
   + '|(?:calculate|compute|what is|what\'s) (?:[a-z]+[ -]){0,7}'
   + '(?:plus|minus|times|divided by|multiplied by|percent of)'
   + '(?:[ -][a-z]+){0,7}'
-  + '|(?:note|make a note|take a note|take note|create a note|save a note'
+  // FIX23-E2E: add-a-note / yesterday / bare spoken sums /
+  // double-without-of were never sent by the candidate check.
+  + '|(?:note|make a note|take a note|take note|create a note|save a note|add a note'
   + '|note that|remember that)[:\\s]+.+'
+  + '|what day was yesterday|which day was yesterday'
+  + '|what was (?:yesterday\'s date|the date yesterday)'
+  + '|yesterday\'s date|date yesterday'
+  + '|(?:[a-z]+[ -]){0,7}(?:plus|minus|times|divided by|multiplied by)'
+  + '(?:[ -][a-z]+){0,7}'
+  + '|(?:half|double|triple|quarter)(?: of)? .+'
   + '|remind me .+'
   + ')(?:\\s+(?:please|now))*[.!?]?\\s*$', 'i');
 
@@ -122,7 +130,7 @@ function instantIntentKey(text) {
  */
 export async function tryInstantCommand(text) {
   const trimmed = String(text || '').trim();
-  if (/^(?:please\s+)?undo( that| it)?(?:\s+(?:please|now))*[.!?]?$/i.test(
+  if (/^(?:please\s+)?undo( that| it| last| the last one| last action)?(?:\s+(?:please|now))*[.!?]?$/i.test(
     trimmed.replace(/^(?:please\s+)?(?:hey\s+)?sangam[,!\s]+(?:please\s+)?/i, '')) && lastUndo) {
     return runInstantUndo();
   }

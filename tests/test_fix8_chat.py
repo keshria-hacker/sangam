@@ -59,7 +59,7 @@ def test_reminder_stated_times_fall_through_not_no_time():
         "remind me to call mom this evening",
         "remind me to pay rent every day at 9 am",
         "remind me to take medicine daily",
-        "remind me to call mom in half an hour",
+        # FIX23-E2E: "in half an hour" is now honoured exactly.
         "remind me to call mom in a few minutes",
         "remind me to submit the form by Friday",
         "remind me to call mom on 25 December",

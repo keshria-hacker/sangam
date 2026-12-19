@@ -1140,7 +1140,8 @@ async function loadMine(bodyEl) {
       card.querySelector('[data-act="del"]')?.addEventListener('click', async () => {
         const approvedDelete = await showConfirmDialog({
           title: `Delete agent "${card.querySelector('strong').textContent}"?`,
-          message: 'This agent will be permanently removed.',
+          // FIX23-E2E: delete is journaled now — say so.
+          message: 'You can undo this from the undo list.',
           confirmLabel: 'Delete',
         });
         if (!approvedDelete) return;

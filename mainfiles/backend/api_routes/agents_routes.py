@@ -1124,9 +1124,24 @@ async def update_agent(agent_id: str, payload: AgentIn, db: AsyncSession = Depen
 async def delete_agent(agent_id: str, db: AsyncSession = Depends(get_db),
                        current_user=Depends(get_current_user)):
     agent = await _get_owned(agent_id, current_user.id, db)
+    # FIX23-E2E: journal the delete like automation/document/
+    # note deletes — before this, undo after deleting an agent
+    # undid an older action and the agent stayed gone.
+    from ..undo_journal import agent_snapshot, journal_add
+    entry = await journal_add(
+        db, current_user.id, action="delete_agent",
+        surface="work.agents",
+        label=f"Deleted agent '{agent.name}'",
+        inverse_kind="agent_restore",
+        payload={"mode": "recreate", "agent_id": agent.id,
+                 "agent": agent_snapshot(agent)},
+        actor="user")
     await db.delete(agent)
     await db.commit()
-    return {"ok": True}
+    out = {"ok": True}
+    if entry is not None:
+        out["undo_journal_id"] = entry.id
+    return out
 
 
 

@@ -184,9 +184,11 @@ def _normalise_word_numbers(low: str) -> str:
     or of — anything else returns the input unchanged."""
     match = re.fullmatch(
         r"(calculate|compute|what is|what's)\s+(.+)", low)
-    if not match:
-        return low
-    tokens = match.group(2).replace("-", " ").split()
+    # FIX23-E2E: bare "ten divided by four" is a whole-message
+    # spoken sum (every token checked below); it fell through.
+    prefix, body = (match.group(1), match.group(2)) if match \
+        else ("calculate", low)
+    tokens = body.replace("-", " ").split()
     allowed = (set(_ONES) | set(_TENS) | set(_SCALES) |
                {"and", "plus", "minus", "times", "divided",
                 "multiplied", "by", "to", "the", "power", "of",
@@ -238,7 +240,7 @@ def _normalise_word_numbers(low: str) -> str:
         negate = False
     if negate:
         return low
-    return f"{match.group(1)} " + " ".join(out)
+    return f"{prefix} " + " ".join(out)
 
 
 def _parse_spoken_arithmetic(low: str) -> dict[str, Any] | None:
@@ -626,7 +628,9 @@ def _parse_root_and_parts(low: str) -> dict[str, Any] | None:
         return None
     match = re.fullmatch(
         r"(?:calculate|compute|what is|what's)?\s*"
-        r"(half|double|triple|quarter) of\s+(.+)", low)
+        # FIX23-E2E: bare "double twenty one" (no "of") is the
+        # same spoken sum; it fell through to the model.
+        r"(half|double|triple|quarter)(?: of)?\s+(.+)", low)
     if match:
         value = _number_value(match.group(2))
         if value is not None:
@@ -741,7 +745,9 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     if low in ("stop", "stop talking", "stop speaking",
                "be quiet", "quiet"):
         return {"command": "stop"}
-    if low in ("undo", "undo that", "undo it", "undo karo"):
+    if low in ("undo", "undo that", "undo it", "undo karo",
+               # FIX23-E2E: "undo last" is the ordinary spoken form.
+               "undo last", "undo the last one", "undo last action"):
         return {"command": "undo"}
     if low in ("are you listening", "can you hear me",
                "are you always listening", "mic status",
@@ -762,16 +768,24 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
         r"(seconds?|secs?|minutes?|mins?|hours?|hrs?)", low)
     if match:
         amount_text = match.group(1).strip()
-        if amount_text.isdigit():
-            amount = int(amount_text)
-        else:
-            tokens = amount_text.replace("-", " ").split()
-            parsed = _word_number(tokens, 0)
-            amount = parsed[0] if parsed and parsed[1] == len(tokens) \
-                else -1
         unit = match.group(2)
-        seconds = amount * (1 if unit.startswith("sec") else
-                            60 if unit.startswith("min") else 3600)
+        unit_seconds = (1 if unit.startswith("sec") else
+                        60 if unit.startswith("min") else 3600)
+        # FIX23-E2E: "timer for an hour" / "half an hour" are how
+        # people say it; both fell through to the model.
+        if amount_text in ("a", "an"):
+            seconds = unit_seconds
+        elif amount_text in ("half a", "half an"):
+            seconds = unit_seconds // 2
+        else:
+            if amount_text.isdigit():
+                amount = int(amount_text)
+            else:
+                tokens = amount_text.replace("-", " ").split()
+                parsed = _word_number(tokens, 0)
+                amount = parsed[0] if parsed and \
+                    parsed[1] == len(tokens) else -1
+            seconds = amount * unit_seconds
         if 1 <= seconds <= 60 * 60 * 24:
             return {"command": "reminder", "title": "Timer",
                     "due": {"kind": "in_seconds",
@@ -830,6 +844,11 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
         return {"command": "date", "offset_days": 1}
     # FIX22-E2E: day-after-tomorrow is the next ordinary spoken
     # date ask; it fell through to the model.
+    # FIX23-E2E: yesterday is the same date floor, one day back.
+    if low in ("what day was yesterday", "what was yesterday's date",
+               "what was the date yesterday", "yesterday's date",
+               "date yesterday", "which day was yesterday"):
+        return {"command": "date", "offset_days": -1}
     if low in ("what is the date day after tomorrow",
                "what's the date day after tomorrow",
                "what day is day after tomorrow",
@@ -899,8 +918,9 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
 
     # Note: keep the user's own words/case for the saved text.
     match = re.match(
+        # FIX23-E2E: "add a note buy milk" fell through.
         r"(note|make a note|take a note|take note|create a note|"
-        r"save a note|note that|remember that)"
+        r"save a note|add a note|note that|remember that)"
         r"(?:\s+saying|\s+that)?([:\s]+)(.+)$",
         raw, flags=re.IGNORECASE)
     if match and match.group(3).strip(" ."):
@@ -1005,6 +1025,67 @@ def _parse_reminder(rest: str) -> dict[str, Any] | None:
     # title and lost the time entirely.
     title = re.sub(r"\s+please$", "", title, flags=re.IGNORECASE)
     due: dict[str, Any] = {"kind": "none"}
+
+    # FIX23-E2E: "in an hour to…", "in half an hour to…",
+    # "tomorrow morning to…", "tonight to…" and "at half past
+    # five pm to…" are ordinary spoken reminders; every one fell
+    # through to the model (half past without am/pm was worse:
+    # saved due-less with the time buried in the title — now in
+    # _UNSUPPORTED_TIME_RE, refused whole). Day parts get the
+    # plain hour a person means: morning 9, afternoon 3,
+    # evening 6, night/tonight 8.
+    _DAY_PART_HOUR = {"morning": 9, "afternoon": 15,
+                      "evening": 18, "night": 20}
+    lead = re.match(
+        r"in\s+(half\s+an|an|a)\s+(hour|minute|day)\s+to\s+(.+)$",
+        title, flags=re.IGNORECASE)
+    if lead:
+        unit_minutes = {"hour": 60, "minute": 1, "day": 60 * 24}[
+            lead.group(2).lower()]
+        minutes = unit_minutes // 2 if lead.group(1).lower() \
+            .startswith("half") else unit_minutes
+        if _SECOND_TIME_RE.search(lead.group(3)):
+            return None
+        return {"command": "reminder",
+                "title": lead.group(3).strip()[:200],
+                "due": {"kind": "in_minutes", "minutes": minutes}}
+    lead = re.match(
+        r"(tomorrow|today)\s+(morning|afternoon|evening|night)"
+        r"\s+to\s+(.+)$", title, flags=re.IGNORECASE)
+    if lead:
+        if _SECOND_TIME_RE.search(lead.group(3)):
+            return None
+        return {"command": "reminder",
+                "title": lead.group(3).strip()[:200],
+                "due": {"kind": "day_at",
+                        "day": lead.group(1).lower(),
+                        "hour": _DAY_PART_HOUR[lead.group(2).lower()],
+                        "minute": 0}}
+    lead = re.match(r"tonight\s+to\s+(.+)$", title,
+                    flags=re.IGNORECASE)
+    if lead:
+        if _SECOND_TIME_RE.search(lead.group(1)):
+            return None
+        return {"command": "reminder",
+                "title": lead.group(1).strip()[:200],
+                "due": {"kind": "day_at", "day": "today",
+                        "hour": 20, "minute": 0}}
+    lead = re.match(
+        r"at\s+(half|quarter)\s+(past|to)\s+(\d{1,2})\s*(am|pm)"
+        r"\s+to\s+(.+)$", title, flags=re.IGNORECASE)
+    if lead:
+        hour = _hour24(int(lead.group(3)), lead.group(4))
+        if hour is None:
+            return None
+        minute = 30 if lead.group(1).lower() == "half" else 15
+        if lead.group(2).lower() == "to":
+            hour, minute = (hour - 1) % 24, 60 - minute
+        if _SECOND_TIME_RE.search(lead.group(5)):
+            return None
+        return {"command": "reminder",
+                "title": lead.group(5).strip()[:200],
+                "due": {"kind": "next_at", "hour": hour,
+                        "minute": minute}}
 
     # FIX6-JARVIS: leading time phrases ("remind me in 2 hours to
     # call", "remind me tomorrow to call") saved a no-time
@@ -1118,6 +1199,47 @@ def _parse_reminder(rest: str) -> dict[str, Any] | None:
                 title = title[:match.start()].strip()
             else:
                 return None  # stated time is invalid (FIX6-JARVIS)
+    if due["kind"] == "none":
+        # FIX23-E2E trailing twins of the leading forms above.
+        match = re.search(
+            r"\s+in\s+(half\s+an|an|a)\s+(hour|minute|day)$",
+            title, flags=re.IGNORECASE)
+        if match:
+            unit_minutes = {"hour": 60, "minute": 1,
+                            "day": 60 * 24}[match.group(2).lower()]
+            minutes = unit_minutes // 2 if match.group(1).lower() \
+                .startswith("half") else unit_minutes
+            due = {"kind": "in_minutes", "minutes": minutes}
+            title = title[:match.start()].strip()
+    if due["kind"] == "none":
+        match = re.search(
+            r"\s+(tomorrow|today)\s+"
+            r"(morning|afternoon|evening|night)$",
+            title, flags=re.IGNORECASE)
+        if match:
+            due = {"kind": "day_at", "day": match.group(1).lower(),
+                   "hour": _DAY_PART_HOUR[match.group(2).lower()],
+                   "minute": 0}
+            title = title[:match.start()].strip()
+    if due["kind"] == "none":
+        match = re.search(r"\s+tonight$", title, flags=re.IGNORECASE)
+        if match:
+            due = {"kind": "day_at", "day": "today", "hour": 20,
+                   "minute": 0}
+            title = title[:match.start()].strip()
+    if due["kind"] == "none":
+        match = re.search(
+            r"\s+at\s+(half|quarter)\s+(past|to)\s+(\d{1,2})"
+            r"\s*(am|pm)$", title, flags=re.IGNORECASE)
+        if match:
+            hour = _hour24(int(match.group(3)), match.group(4))
+            if hour is None:
+                return None
+            minute = 30 if match.group(1).lower() == "half" else 15
+            if match.group(2).lower() == "to":
+                hour, minute = (hour - 1) % 24, 60 - minute
+            due = {"kind": "next_at", "hour": hour, "minute": minute}
+            title = title[:match.start()].strip()
     if not title:
         return None
     # FIX9-JARVIS: two stated times ("call in 2 hours tomorrow",
@@ -1161,6 +1283,7 @@ _SECOND_TIME_RE = re.compile(
     r"|\bnext\s+(?:week|month|year)\b"
     r"|\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b"
     r"|\blater\s+(?:today|tonight)\b|\blater\s*$"
+    r"|\b(?:half|quarter)\s+(?:past|to)\s+\d{1,2}\s*(?:am|pm)\b"
     r"|\bin\s+the\s+(?:morning|afternoon|evening)\b)",
     re.IGNORECASE)
 
@@ -1249,6 +1372,11 @@ _UNSUPPORTED_TIME_RE = re.compile(
     r"|\bon\s+\d{4}-\d{2}-\d{2}\b"
     r"|^(?:tomorrow|today)\s+(?!at\b|\d)"
     r"|\bin\s+half\s+(?:an\s+)?hour\b"
+    # FIX23-E2E: "at half past five" (no am/pm) saved a due-less
+    # reminder titled with the whole phrase.
+    r"|\b(?:half|quarter)\s+(?:past|to)\s+(?:\d{1,2}|one|two|three|"
+    r"four|five|six|seven|eight|nine|ten|eleven|twelve)\b"
+    r"(?!\s*(?:am|pm)\b)"
     r"|\b(?:tomorrow|today)\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)\b"
     r"|\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\s+(?:tomorrow|today)\b)",
     re.IGNORECASE)
@@ -1412,6 +1540,7 @@ async def run_instant_command(  # noqa: PLR0911, PLR0912, PLR0915 — one branch
         day = moment + timedelta(days=offset)
         label = ("Tomorrow is" if offset == 1 else
                  "Day after tomorrow is" if offset == 2
+                 else "Yesterday was" if offset == -1
                  else "Today is")
         return _result(command, (
             f"{label} {day:%A, %d %B %Y} on this computer."))
