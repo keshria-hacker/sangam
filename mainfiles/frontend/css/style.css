@@ -7356,3 +7356,15 @@ input[type="range"]{accent-color:var(--accent);}
     border-radius:var(--radius-10);}
   .composer-meta .token-counter{height:28px;min-height:28px;}
 }
+
+/* FIX21-UI: screens premium placement (docs/planning/fix21/).
+   Desktop only; phone untouched. Measured before at 1440px:
+   tab-picker page rows (Work/Create/Knowledge) squeezed a title
+   plus description into the 40px single-line row height; the
+   sidebar empty-state link text sat 5px left of the hint text
+   above it (negative margin + inline padding). */
+@media (min-width:641px){
+  .tab-picker-menu .tab-picker-list button:has(.tab-picker-page-text small){
+    min-height:52px;}
+  .sidebar-empty-hint-link{padding-inline:0;margin-inline:0;}
+}
