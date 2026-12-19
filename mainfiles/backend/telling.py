@@ -137,7 +137,12 @@ _TIME_ALT_RE = re.compile(
     r"|(?P<h2>[0-9]|[01]\d|2[0-3])"
     r"|(?P<h3>[01]\d|2[0-3])(?P<m3>[0-5]\d)"
     r"|(?P<h4>1[0-2]|[1-9])(?:[:.](?P<m4>[0-5]\d|[0-9]))?"
-    r"\s*(?P<meridiem>[ap]m))$",
+    r"\s*(?P<meridiem>[ap]m)"
+    # FIX39-BACKEND: the compact meridiem clock ("730am" /
+    # "0700am" / "1230pm") was refused/corrupt while "7:30am"
+    # and bare "0730" worked.
+    r"|(?P<h5>1[0-2]|0?[1-9])(?P<m5>[0-5]\d)"
+    r"\s*(?P<meridiem5>[ap]m))$",
     re.IGNORECASE)
 
 
@@ -146,15 +151,30 @@ def parse_quiet_time(value: Any) -> time | None:
     if not isinstance(value, str):
         return None
     text = value.strip()
+    # FIX39-BACKEND: "10 p.m." / "7 a.m." (dotted meridiem),
+    # "22h30" / "22h" (h clock) and "22 : 00" (spaced colon)
+    # were refused by validate_prefs and read as corrupt (no
+    # quiet hours) by quiet_window/night, while "10pm" /
+    # "22:30" / "22:00" worked. Normalise to those spellings;
+    # "22:00:00" / "24:00" / "13pm" stay corrupt.
+    text = re.sub(r"\s*:\s*", ":", text)
+    text = re.sub(r"([ap])\.m\.?", r"\1m", text,
+                  flags=re.IGNORECASE)
+    text = re.sub(r"^(\d{1,2})h(\d{2})$", r"\1:\2", text,
+                  flags=re.IGNORECASE)
+    text = re.sub(r"^(\d{1,2})h$", r"\1", text,
+                  flags=re.IGNORECASE)
     match = _TIME_RE.match(text) or _TIME_ALT_RE.match(text)
     if not match:
         return None
     groups = match.groupdict() if match.re is _TIME_ALT_RE else {}
-    if groups.get("meridiem"):
-        hour = int(groups["h4"]) % 12
-        if groups["meridiem"].lower() == "pm":
+    if groups.get("meridiem") or groups.get("meridiem5"):
+        meridiem = groups.get("meridiem") or groups["meridiem5"]
+        hour = int(groups.get("h4") or groups["h5"]) % 12
+        if meridiem.lower() == "pm":
             hour += 12
-        return time(hour, int(groups["m4"] or 0))
+        return time(hour, int(groups.get("m4")
+                              or groups.get("m5") or 0))
     if groups.get("h1") is not None:
         return time(int(groups["h1"]), int(groups["m1"]))
     if groups.get("h2") is not None:

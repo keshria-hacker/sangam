@@ -120,7 +120,18 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
     ),
     (
         "shell-guard/git-reset-hard",
-        re.compile(r"\bgit\s+(reset\s+--hard|clean\s+-[a-z]*f[a-z]*)"),
+        # FIX39-BACKEND: checkout/restore of the whole tree,
+        # stash clear/drop, deleting a remote feature branch
+        # and a mirror push discard work like reset --hard
+        # (deleting the default branch is block-tier in the
+        # policy table). A scoped checkout stays allowed.
+        re.compile(r"\bgit\s+(?:reset\s+--hard"
+                   r"|clean\s+-[a-z]*f[a-z]*"
+                   r"|(?:checkout|restore)\s+(?:--\s+)?\.(?:\s|;|$)"
+                   r"|stash\s+(?:clear|drop)\b"
+                   r"|push\b[^;&|]*(?:--delete|-d)\s+\S+"
+                   r"|push\b[^;&|]*\s:\S+"
+                   r"|push\b[^;&|]*--mirror\b)"),
         "This discards uncommitted work — confirm there is nothing to keep.",
     ),
     (

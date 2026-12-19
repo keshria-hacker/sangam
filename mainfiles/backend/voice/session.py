@@ -439,7 +439,18 @@ def is_sensitive_tool(tool: str | None) -> bool:
             # tokenised to no sensitive token.
             "billcustomer", "invoiceclient", "rentcar",
             "rentvehicle", "acceptoffer", "fileclaim",
-            "reportspam")):
+            "reportspam",
+            # FIX39-BACKEND: set_public (make_public twin),
+            # update_software (install twin), apply_loan /
+            # open_bank_account / handover_account (money/
+            # authority), tip_driver (pay twin), offer_job /
+            # accept_job (hire/accept twins) and
+            # prescribe_medicine tokenised to no sensitive
+            # token. Schedule/rate a meeting/driver stay
+            # voice-approvable.
+            "setpublic", "updatesoftware", "applyloan",
+            "openbankaccount", "handoveraccount", "tipdriver",
+            "offerjob", "acceptjob", "prescribemedicine")):
         return True
     if joined in ("cancel_delegation", "cancel_night_item") or \
             joined.endswith(("_cancel_delegation",
@@ -557,6 +568,14 @@ _APPROVE = frozenset({
     "yes karo", "ok karo", "proceed please thanks",
     "yes allow it", "grant permission", "permission granted",
     "approved go ahead", "yes approved proceed",
+    # FIX39-BACKEND: equally clear forms decided nothing.
+    # Hedged forms ("maybe yes", "yes but wait", "fine",
+    # "alright", "sounds good") still decide nothing.
+    "do that please", "yes please do that", "go for it please",
+    "approved please", "i approve it", "yes i approve",
+    "yes confirm", "confirmed go ahead", "bilkul karo",
+    "haan bilkul", "ji karo", "chalo karo", "chalo kar do",
+    "manzoor hai", "yes manzoor",
 })
 _DENY = frozenset({
     "no", "nope", "deny", "denied", "stop", "cancel", "do not",
@@ -602,6 +621,12 @@ _DENY = frozenset({
     "band karo please", "please cancel it", "please reject",
     "please deny", "do not proceed", "dont proceed",
     "never proceed", "of course not", "nahi chahiye please",
+    # FIX39-BACKEND: equally clear forms decided nothing.
+    "dont do that", "no dont", "cancel please now",
+    "reject please now", "deny please now", "no reject it",
+    "i reject", "i deny", "not approved", "band karo abhi",
+    "reject kar do", "nahi manzoor", "permission nahi",
+    "no permission",
 })
 
 

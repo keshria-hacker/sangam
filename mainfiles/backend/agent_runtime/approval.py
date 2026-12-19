@@ -275,7 +275,26 @@ _SECRET_KEY_JOINED = ("apikey", "privatekey", "accesstoken",
                       "taxidnumber", "passphrasehint",
                       "cvvnumber", "facetemplate",
                       "biometrictemplate", "fingerprinttemplate",
-                      "voiceprint", "retinascan")
+                      "voiceprint", "retinascan",
+                      # FIX39-BACKEND: *_no identity/financial
+                      # numbers, cvv/cvc codes, biometric
+                      # identifiers, medical/insurance/policy/
+                      # imei/sim numbers and subscription_key
+                      # compounds whose text forms FIX39 scrubs
+                      # — the tray key list (and undo journal
+                      # sharing it) had not learned them.
+                      # account_id/policy_id stay readable.
+                      "aadhaarno", "aadharno", "panno", "ssnno",
+                      "socialsecurityno", "bankaccountno",
+                      "accountno", "routingno", "ibanno",
+                      "rationcardno", "drivinglicenceno",
+                      "drivinglicenseno", "medicalrecordno",
+                      "insuranceno", "policyno", "imeino",
+                      "simno", "cvvcode", "cvccode",
+                      "secretquestionanswer", "fingerprintid",
+                      "faceiddata", "irisscan", "palmprint",
+                      "biometricdata", "healthid",
+                      "subscriptionkey")
 # Secrets also hide inside plain strings: a command line
 # (--token=… / --password …), a URL query (?api_key=…), a header
 # line (Authorization: …, Cookie: …), URL userinfo.

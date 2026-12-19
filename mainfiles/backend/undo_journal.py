@@ -148,7 +148,24 @@ _SECRET_KEY_RE = re.compile(
     r"tax[_-]?id[_-]?number|cvv[_-]?number|mpin|"
     r"(?:biometric|fingerprint|face)[_-]?template|"
     r"voice[_-]?print|retina[_-]?scan|kerberos[_-]?keytab|"
-    r"social[_-]?security[_-]?number)", re.IGNORECASE)
+    r"social[_-]?security[_-]?number|"
+    # FIX39-BACKEND: *_no numbers, cvv/cvc codes, biometric
+    # identifiers, medical/insurance/policy/imei/sim numbers
+    # and subscription_key rode through journaling (the tray
+    # list learned them too; named here so the journal stands
+    # alone). account_id/policy_id stay readable.
+    r"aadha+r[_-]?no|pan[_-]?no|ssn[_-]?no|"
+    r"social[_-]?security[_-]?no|bank[_-]?account[_-]?no|"
+    r"account[_-]?no|routing[_-]?no|iban[_-]?no|"
+    r"ration[_-]?card[_-]?no|driving[_-]?licen[cs]e[_-]?no|"
+    r"medical[_-]?record[_-]?no|insurance[_-]?no|"
+    r"policy[_-]?no|imei[_-]?no|sim[_-]?no|"
+    r"cvv[_-]?code|cvc[_-]?code|"
+    r"secret[_-]?question[_-]?answer|cookie[_-]?id|"
+    r"fingerprint[_-]?id|face[_-]?id[_-]?data|"
+    r"iris[_-]?scan|palm[_-]?print|biometric[_-]?data|"
+    r"health[_-]?id|subscription[_-]?key|"
+    r"(?<![a-z])(?:passport|psk)(?![a-z]))", re.IGNORECASE)
 # FIX3-CHAT: a bare "key"/"auth" field is secret only when its value
 # is credential-shaped — setting_restore payloads legitimately carry
 # {"key": "theme"} and must survive journaling.

@@ -3,6 +3,7 @@ Base provider types and abstract interface.
 """
 import json
 import os
+import re
 from abc import ABC, abstractmethod
 from collections.abc import AsyncGenerator, AsyncIterator
 from dataclasses import dataclass, field
@@ -187,6 +188,9 @@ async def iter_json_sse(response: httpx.Response) -> AsyncIterator[dict]:
     data: list[str] = []
     size = 0
     event_name = ""
+    _TERMINAL_EVENTS = ("done", "complete", "completed", "end",
+                        "finished", "message_stop", "stream_end",
+                        "close")
 
     def take() -> dict | None:
         message = "\n".join(data)
@@ -202,7 +206,8 @@ async def iter_json_sse(response: httpx.Response) -> AsyncIterator[dict]:
         # raised malformed-JSON and killed a good reply, like
         # the bracketed/lower-case forms before them.
         if message.strip().lower() in (
-                "[done]", "done", "[end]", "end", "ping",
+                "[done]", "done", "[end]", "end", "done.",
+                "[done].", "ping",
                 "keepalive", "keep-alive", "keep_alive",
                 "heartbeat") or not message.strip() \
                 or message.strip().lower().startswith("[done] "):
@@ -216,8 +221,13 @@ async def iter_json_sse(response: httpx.Response) -> AsyncIterator[dict]:
         # FIX38-BACKEND: a {"type": "ping"} heartbeat frame
         # (Anthropic-style plumbing) yielded as a reply frame;
         # the bare ping payload was already plumbing.
-        if isinstance(frame, dict) and set(frame) == {"type"} \
-                and str(frame["type"]).lower() in (
+        # FIX39-BACKEND: a ping/heartbeat frame carrying only
+        # a timestamp/sequence beside its type yielded as a
+        # reply frame (the bare {"type": "ping"} was plumbing).
+        if isinstance(frame, dict) \
+                and set(frame) <= {"type", "ts", "timestamp",
+                                   "time", "seq", "sequence"} \
+                and str(frame.get("type", "")).lower() in (
                     "ping", "heartbeat", "keepalive",
                     "keep-alive", "keep_alive"):
             return None
@@ -250,7 +260,8 @@ async def iter_json_sse(response: httpx.Response) -> AsyncIterator[dict]:
             # The terminator ends the stream; a pending frame
             # before it is still delivered first.
             if payload.strip().lower() in (
-                    "[done]", "done", "[end]", "end") \
+                    "[done]", "done", "[end]", "end", "done.",
+                    "[done].") \
                     or payload.strip().lower().startswith(
                         "[done] "):
                 if data:
@@ -272,7 +283,8 @@ async def iter_json_sse(response: httpx.Response) -> AsyncIterator[dict]:
             if event_name in (
                     "ping", "keepalive", "keep-alive",
                     "keep_alive", "heartbeat") \
-                    and payload.strip() in ("", "{}"):
+                    and re.fullmatch(r"\{\s*\}|",
+                                     payload.strip()):
                 continue
             size += len(payload.encode("utf-8", "replace")) + 1
             if size > SSE_FRAME_MAX_BYTES:
@@ -283,24 +295,34 @@ async def iter_json_sse(response: httpx.Response) -> AsyncIterator[dict]:
             event_name = field[6:].strip().lower()
         elif not stripped:
             frame_event, event_name = event_name, ""
+            # FIX39-BACKEND: a terminal event with NO data line
+            # at all ("event: done" then the blank line) did
+            # not end the stream, and message_stop/stream_end/
+            # close empty frames yielded {} and let later
+            # frames in (done/complete/end were known).
+            if frame_event in _TERMINAL_EVENTS and (
+                    not data or re.fullmatch(
+                        r"\{\s*\}|", "\n".join(data).strip())):
+                return
             if not data:
                 continue
             size = 0
             if "\n".join(data).strip().lower() in (
-                    "[done]", "done", "[end]", "end"):
-                return
-            # FIX38-BACKEND: an "event: done/complete/end" frame
-            # with an empty payload yielded {} and let frames
-            # after the terminator into the reply (the bare
-            # DONE terminator already ended the stream).
-            if frame_event in ("done", "complete", "completed",
-                              "end", "finished") and \
-                    "\n".join(data).strip() in ("", "{}"):
+                    "[done]", "done", "[end]", "end", "done.",
+                    "[done]."):
                 return
             frame = take()
             if frame is not None:
                 yield frame
     if data:  # EOF without a trailing blank line: flush, don't drop.
+        # FIX39-BACKEND: a terminal/ping event with an empty
+        # payload at EOF yielded {} as a final reply frame
+        # (the blank-line form already ended/skipped it).
+        if event_name in _TERMINAL_EVENTS + (
+                "ping", "keepalive", "keep-alive", "keep_alive",
+                "heartbeat") and re.fullmatch(
+                    r"\{\s*\}|", "\n".join(data).strip()):
+            return
         frame = take()
         if frame is not None:
             yield frame
