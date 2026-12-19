@@ -258,7 +258,7 @@ export async function renderGroupChatSection(container) {
         <option value="rotating_start">Rotating first speaker</option>
       </select></label>
     <button class="btn-secondary btn-sm" type="button" data-gc-create>Create group</button>
-    <label>Your groups <select class="provider-key-input" data-gc-list></select></label>
+    <label>Your groups <select class="provider-key-input" data-gc-list><option value="">Loading your groups…</option></select></label>
     <div data-gc-transcript aria-live="polite"></div>
     <label>Message <textarea class="provider-key-input" rows="2" data-gc-input></textarea></label>
     <button class="btn-secondary btn-sm" type="button" data-gc-send>Send to group</button>
@@ -337,12 +337,17 @@ export async function renderGroupChatSection(container) {
   async function refreshList(selectId) {
     const data = await (await apiGet('/group-chats')).json();
     if (!wrap.isConnected) return;
-    list.replaceChildren(...(data.group_chats || []).map((g) => {
+    const groups = data.group_chats || [];
+    // FIX47-C: an empty select collapsed to a 42px sliver at 768px
+    // with no cue; say plainly that there is nothing to pick yet.
+    list.replaceChildren(...(groups.length ? groups.map((g) => {
       const option = document.createElement('option');
       option.value = g.id;
       option.textContent = g.title;
       return option;
-    }));
+    }) : [new Option('No groups yet — create one above', '')]));
+    list.disabled = !groups.length;
+    list.title = groups.length ? '' : 'Create a group above first';
     const target = selectId || list.value;
     if (target) { list.value = target; await loadGroup(target); }
   }
@@ -456,7 +461,7 @@ export async function renderPodcastSection(container) {
       <textarea class="provider-key-input" rows="3" data-pod-speakers
         placeholder="Host | host |  | curious&#10;Guest | expert |  | precise"></textarea></label>
     <button class="btn-secondary btn-sm" type="button" data-pod-create>Create episode</button>
-    <label>Your episodes <select class="provider-key-input" data-pod-list></select></label>
+    <label>Your episodes <select class="provider-key-input" data-pod-list><option value="">Loading your episodes…</option></select></label>
     <label>Script model <input class="provider-key-input" data-pod-model
       placeholder="model id (blank = extractive fallback, labelled)"></label>
     <button class="btn-secondary btn-sm" type="button" data-pod-generate>Generate script</button>
@@ -514,12 +519,15 @@ export async function renderPodcastSection(container) {
   async function refreshList(selectId) {
     const data = await (await apiGet('/podcasts')).json();
     if (!wrap.isConnected) return;
-    list.replaceChildren(...(data.episodes || []).map((ep) => {
+    const episodes = data.episodes || [];
+    list.replaceChildren(...(episodes.length ? episodes.map((ep) => {
       const option = document.createElement('option');
       option.value = ep.id;
       option.textContent = ep.title;
       return option;
-    }));
+    }) : [new Option('No episodes yet — create one above', '')]));
+    list.disabled = !episodes.length;
+    list.title = episodes.length ? '' : 'Create an episode above first';
     const target = selectId || list.value;
     if (target) { list.value = target; await loadEpisode(target); }
   }

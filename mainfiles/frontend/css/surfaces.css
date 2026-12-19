@@ -1226,7 +1226,7 @@
 @media (min-width:641px){
   .poster-top-actions{flex-wrap:nowrap;}
   .poster-top-actions .btn-sm{white-space:nowrap;}
-  .poster-top-actions .poster-field{text-align:left;}
+  .poster-top-actions .poster-field{text-align:start;}
   .poster-top-actions [data-poster-png-scale]{width:9.5rem;}
 }
 
@@ -1501,9 +1501,11 @@ details.sg-panel-collapse > summary,
       fully usable on Email/Calendar at every width. One disabled
       state for fields, mirroring the FIX37-C button opacity so the
       words stay readable; the label row stops inviting a tap.
-      (Form-state mechanism credited in docs/planning/fix46/FIX46-C.md.) */
       (Form-state mechanism after reference-kit patterns,
-      credited in docs/planning/fix46/FIX46-C.md; no branding.) */
+      credited in docs/planning/fix46/FIX46-C.md; no branding.)
+   FIX47-C: a seam merge left a duplicate comment fragment after
+   the closing marker; as selector text it invalidated this whole
+   rule, so disabled fields lost the sunken ground again. */
 .tool-tab-body :is(input,select,textarea):disabled{
   opacity:.75;cursor:not-allowed;background:var(--surface-sunken);}
 .tool-tab-body label:has(> input:disabled){

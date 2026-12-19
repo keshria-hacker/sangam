@@ -130,8 +130,8 @@ export async function renderPersonalizationSection(container) {
       Voice typing ${sttReady ? '' : '(this browser does not offer it)'}</label>
     <label class="settings-check"><input type="checkbox" data-p-tts ${data.browser_voice_output ? 'checked' : ''}>
       Read replies aloud ${ttsReady ? '' : '(this browser does not offer it)'}</label>
-    <button type="button" class="btn-secondary" data-p-tts-test ${ttsReady ? '' : 'disabled'}>Hear a test sentence</button>
-    <button type="button" class="btn-secondary" data-p-stt-test ${sttReady ? '' : 'disabled'}>Try voice typing</button>
+    <button type="button" class="btn-secondary" data-p-tts-test ${ttsReady ? '' : 'disabled title="This browser does not offer reading aloud"'}>Hear a test sentence</button>
+    <button type="button" class="btn-secondary" data-p-stt-test ${sttReady ? '' : 'disabled title="This browser does not offer voice typing"'}>Try voice typing</button>
     <p class="settings-note" data-p-voice-out aria-live="polite"></p>
 
     <h4>Engines</h4>
@@ -225,7 +225,8 @@ export async function renderPersonalizationSection(container) {
           ${addable.map((f) => `<option value="${f.id}">${escapeHtml(f.title)} (${escapeHtml(GROUP_LABELS[f.dest] || f.dest)})</option>`).join('')}
         </select></label>
       <button type="button" class="btn-secondary" data-p-picker-add-btn
-        ${start.length >= 10 || !addable.length ? 'disabled' : ''}>Add</button>
+        ${start.length >= 10 ? 'disabled title="Start here holds 10 at most — remove one first"'
+          : !addable.length ? 'disabled title="Every feature is already in Start here"' : ''}>Add to Start here</button>
       ${start.length >= 10 ? '<p class="settings-note">Start here holds 10 at most, so the menu stays calm. Remove one to add another.</p>' : ''}
       <details>
         <summary>Hide features from the + menu (${hidden.size} hidden)</summary>
