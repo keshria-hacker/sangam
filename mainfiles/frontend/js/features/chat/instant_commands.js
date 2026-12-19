@@ -619,6 +619,30 @@ const CANDIDATE_RE = new RegExp(
   + '|[0-9]{1,2} (?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*(?: [0-9]{4})? (?:me(?:in)? kitne din bache|tak kitne din.*)'
   + '|christmas tak kitne din.*|days until .+'
   + '|word count (?:karo |kar do )?.+'
+  // FIX49-B: batao twins, jod/guna/bhag/ghata nikalo,
+  // ausat/sabse-bada, shabd gin, ulta karo, sikka/dice
+  // phenko were never sent by the candidate check.
+  + '|(?:gst batao|discount batao|chhoot batao|emi batao|byaj batao|tip batao|sqrt batao|average batao|ausat (?:batao|nikalo)|mera bmi batao|factorial batao) .+'
+  + '|gst kitna(?: hoga| hai)? .+ par .+|.+ par gst [0-9].+'
+  + '|(?:sadharan|chakravriddhi) byaj .+'
+  + '|(?:jod nikalo|guna nikalo|bhag nikalo|ghata karo|ghatao|kul jod) .+'
+  + '|[0-9,]+(?:\\.[0-9]+)? aur [0-9,]+(?:\\.[0-9]+)? ka jod'
+  + '|[0-9,]+(?:\\.[0-9]+)? me(?:in)? se [0-9,]+(?:\\.[0-9]+)? ghatao'
+  + '|(?:percent|percentage) nikalo .+|.+ out of .+ percent kitna.*'
+  + '|(?:sabse bada|sabse chhota|max|min)(?: number)?(?: batao| nikalo)?[:\\s]*[0-9].+'
+  + '|(?:mode|range|madhyika) nikalo .+'
+  + '|(?:words count karo|shabd gin do|shabd gino|shabd count karo) .+'
+  + '|.+ me(?:in)? kitne shabd hain'
+  + '|(?:ulta karo|reverse karo) .+|.+ ulta (?:likho|karo)'
+  + '|(?:uppercase|lowercase)(?: karo| kar do)? .+'
+  + '|aaj ka din batao|aaj ka samay batao|time batao abhi ka'
+  + '|sikka phenko|dice phenko'
+  + '|random number batao .+|.+ se .+ ke beech random number'
+  + '|pahada (?:batao|sunao|likho) .+|table sunao .+ ki'
+  + '|bill baanto .+|meri umr kitni hai .+'
+  + '|kitne din bache hain .+ me(?:in)?|new year tak kitne din.*'
+  + '|(?:numbers|data|marks|sales|scores|results|expenses) (?:analysis|analyze|analyse|analize) (?:karo|kar do|kar)[:\\s]+[0-9].+'
+  + '|(?:analysis|analyze|analyse|analize) (?:karo|kar do|kar)[:\\s]+[0-9].+'
   + ')(?:\\s+(?:please|now))*[.!?]?\\s*$', 'i');
 
 /** True when the text could be an instant command (open-surface

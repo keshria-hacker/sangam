@@ -453,6 +453,11 @@ _SECRET_KEY_HINTS = (
     # blood_group leaked in replay (iris was a segment).
     "license", "upi", "tan", "uan", "esic", "pf_number",
     "blood_group",
+    # FIX49-B: bare epf/pf/gst/din/voter and
+    # registration_number/chassis/device_id/ip_address
+    # leaked in replay.
+    "epf", "registration_number", "chassis", "device_id",
+    "ip_address",
 )
 # FIX8-SEC: segment hints — "x-api-key" contains neither "api_key"
 # nor "apikey", and auth/bearer/session/cookie/webhook keys rode
@@ -479,6 +484,9 @@ _SECRET_KEY_SEGMENTS = frozenset({
     "pan", "cin", "dna",
     # FIX48-B: exact segments for the same ids in compounds.
     "upi", "tan", "uan", "esic", "license",
+    # FIX49-B: exact segments, so dinner/company stay
+    # readable while bare pf/gst/din/voter keys scrub.
+    "pf", "gst", "din", "voter", "epf", "chassis",
 })
 _SECRET_KEY_SAFE = frozenset({
     "tokens", "total_tokens", "token_cap", "token_count",

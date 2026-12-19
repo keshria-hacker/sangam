@@ -126,6 +126,7 @@ async def reconcile_notifications(db: AsyncSession = Depends(get_db),
 
 from pydantic import BaseModel as _BaseModel  # noqa: E402
 from pydantic import Field as _Field  # noqa: E402
+from pydantic import StrictBool  # noqa: E402
 
 
 class _TellingSettingsIn(_BaseModel):
@@ -352,7 +353,7 @@ class _NightQueueIn(_BaseModel):
 
 
 class _NightRunDueIn(_BaseModel):
-    force: bool = False
+    force: StrictBool = False  # FIX49-B
 
 
 class _NightSettingsIn(_BaseModel):

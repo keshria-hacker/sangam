@@ -213,6 +213,19 @@ export function joinContinuation(prefix, continuation) {
     if (single && new RegExp(`^${single[1]}\\s`).test(text)) {
       return ` ${text.slice(2)}`;
     }
+    // FIX49-B mirror: single-digit restart + double-dot /
+    // double-dash repeats — display must equal saved.
+    const digit = /(?:^|\s)(\d)$/.exec(prefix);
+    if (digit && new RegExp(`^${digit[1]}\\s`).test(text)) {
+      return ` ${text.slice(2)}`;
+    }
+    if (prefix.endsWith('..') && !prefix.endsWith('...')
+        && text.startsWith('..') && !text.startsWith('...')) {
+      return text.slice(2);
+    }
+    if (prefix.endsWith('--') && text.startsWith('--')) {
+      return text.slice(2);
+    }
     // FIX45-B mirror: partial-line restart overlap.
     // FIX47-B: 3-char space/apostrophe overlap too.
     for (let size = Math.min(limit, 120); size > 1; size -= 1) {

@@ -388,14 +388,14 @@ class ResearchRunIn(BaseModel):
     # did not ask for. On: the planner seam asks the configured
     # model for sub-questions and falls back to the template on any
     # failure or unparseable reply.
-    use_llm_planner: bool = False
+    use_llm_planner: StrictBool = False  # FIX49-B
     # P3-27: opt-in pixel read. Off by default (and gated on the
     # pixelRagEnabled setting — the route 403s when the setting is
     # off). On: sources whose text fetch came back thin are also read
     # as screenshot tiles by the vision model (at most 3 pages per
     # run); any pixel failure degrades to text RAG, never a
     # fabricated answer.
-    pixel_read: bool = False
+    pixel_read: StrictBool = False  # FIX49-B
     # P8-RESEARCH-1 (C14): source focus shaping this run's queries.
     focus: str | None = None
 

@@ -806,6 +806,11 @@ _SECRET_PATTERNS = [
     # tan/uan/esic/pf ids and blood_group leaked in text
     # while licence/upi_id/iris_scan/pan were scrubbed.
     re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:license|upi(?:[_-]?id)?|iris|tan|uan|esic|pf[_-]?number|blood[_-]?group)[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{3,}([\"']?)"),
+    # FIX49-B: bare epf/pf/gst/din/voter and
+    # registration_number/chassis/device_id/ip_address
+    # leaked while pf_number/gstin/cin/voter_id/
+    # vehicle_number/mac_address were scrubbed.
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:epf|pf|gst|din|voter|registration[_-]?number|chassis|device[_-]?id|ip[_-]?address)[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{3,}([\"']?)"),
 ]
 
 

@@ -372,7 +372,15 @@ _LONG_FORM_RE = re.compile(
     r"|\bproject\s+(?:banao|bana\s+do|likho)\b"
     r"|\bteach\s+me\b"
     r"|\b(?:how\s+does|difference\s+between)\b[^.?!]{0,60}"
-    r"\bexplain\b",
+    r"\bexplain\b"
+    # FIX49-B: "step-by-step solution", "story batao",
+    # "test banao", "elaborate on …", "sikhao/padhao mujhe"
+    # (teach-me twins) died at 512.
+    r"|\bstep[- ]by[- ]step\b"
+    r"|\b(?:story|kahani|test|quiz)\s+(?:batao|banao|sunao|likho)\b"
+    r"|\belaborate\b"
+    r"|\b(?:sikhao|padhao)\b"
+    r"|\b\w+\s+(?:sikhao|padhao)\b",
     re.IGNORECASE)
 # FIX47-B: an explicit short-form ask ("short me samjhao",
 # "ek line me batao", "brief me batao", "chhota jawab do")
@@ -386,6 +394,9 @@ _SHORT_FORM_RE = re.compile(
     # are explicit short asks too — the budget must not
     # fight them with the long-form allowance.
     r"|\bsirf\s+(?:\d+|ek|do|teen)\s+line\b"
+    # FIX49-B: "2-3 line me essay" is an explicit short ask.
+    r"|\b\d+\s*-\s*\d+\s+line\b"
+    r"|\b(?:sirf\s+)?(?:\d+|ek|do|teen|char|paanch)\s+line\s+me(?:in)?\b"
     r"|\b(?:chhota|chhoti|small|short)\s+(?:sa\s+|si\s+)?"
     r"(?:paragraph|essay|jawab|answer|note|summary)\b",
     re.IGNORECASE)

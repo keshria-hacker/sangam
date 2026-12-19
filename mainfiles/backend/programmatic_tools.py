@@ -314,6 +314,18 @@ def plain_code_run_problem(code: str) -> str | None:  # noqa: PLR0911 — one re
                 "Run sandbox in chat cannot run. Ask the model "
                 "for a plain version without async, or run the "
                 "code on your own computer.")
+    # FIX49-B: plain said runnable while validate_code
+    # refused after Run for eval/exec/compile/vars/globals/
+    # locals/help/breakpoint/exit/__import__, dunder access
+    # and __getattribute__/__del__ definitions (the FIX48-B
+    # metaclass drift, every other shape). The explanation
+    # and the validator now agree by construction: whatever
+    # the validator refuses, plain says up front, in the
+    # validator's own plain words.
+    try:
+        validate_code(code)
+    except ProgrammaticError as exc:
+        return str(exc)
     return None
 
 
@@ -708,6 +720,10 @@ _builtins = {
     "sum": sum, "tuple": tuple, "zip": zip, "map": map,
     "filter": filter, "reversed": reversed, "print": _print,
     "isinstance": isinstance, "chr": chr, "ord": ord, "hex": hex,
+    # FIX49-B: issubclass validated but was not defined in
+    # the child (isinstance twin) — correct code died with a
+    # misleading NameError.
+    "issubclass": issubclass,
     "bin": bin, "divmod": divmod, "pow": pow, "format": format,
     "repr": repr, "True": True, "False": False, "None": None,
     # FIX42-B: ordinary Python a small model writes — classes
@@ -750,6 +766,36 @@ _builtins = {
     "MemoryError": MemoryError, "OSError": OSError,
     "FileNotFoundError": FileNotFoundError,
     "PermissionError": PermissionError,
+    # FIX49-B: the rest of the ordinary exception/warning
+    # names validated but were not defined in the child.
+    "IOError": IOError, "EnvironmentError": EnvironmentError,
+    "ModuleNotFoundError": ModuleNotFoundError,
+    "UnicodeError": UnicodeError,
+    "UnicodeTranslateError": UnicodeTranslateError,
+    "SystemError": SystemError, "TabError": TabError,
+    "BaseException": BaseException,
+    "GeneratorExit": GeneratorExit,
+    "KeyboardInterrupt": KeyboardInterrupt,
+    "SystemExit": SystemExit,
+    "Warning": Warning, "UserWarning": UserWarning,
+    "DeprecationWarning": DeprecationWarning,
+    "PendingDeprecationWarning": PendingDeprecationWarning,
+    "FutureWarning": FutureWarning,
+    "RuntimeWarning": RuntimeWarning,
+    "SyntaxWarning": SyntaxWarning,
+    "UnicodeWarning": UnicodeWarning,
+    "BytesWarning": BytesWarning,
+    "ResourceWarning": ResourceWarning,
+    "IsADirectoryError": IsADirectoryError,
+    "NotADirectoryError": NotADirectoryError,
+    "FileExistsError": FileExistsError,
+    "ProcessLookupError": ProcessLookupError,
+    "ChildProcessError": ChildProcessError,
+    "BlockingIOError": BlockingIOError,
+    "ConnectionAbortedError": ConnectionAbortedError,
+    "ConnectionRefusedError": ConnectionRefusedError,
+    "ConnectionResetError": ConnectionResetError,
+    "BrokenPipeError": BrokenPipeError,
     "__import__": _safe_import,
     "__build_class__": __build_class__,
 }

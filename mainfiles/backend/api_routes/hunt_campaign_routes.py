@@ -164,8 +164,8 @@ class FindingIn(BaseModel):
 
 class AdvanceIn(BaseModel):
     to_stage: str | None = Field(default=None, max_length=32)
-    resume: bool = False
-    pause: bool = False
+    resume: StrictBool = False  # FIX49-B
+    pause: StrictBool = False  # FIX49-B
     payload: dict = Field(default_factory=dict)
 
 

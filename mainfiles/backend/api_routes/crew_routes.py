@@ -82,7 +82,7 @@ class CrewStartIn(BaseModel):
     model: str | None = None
     token_budget: int = Field(default=0, ge=0, le=10**9)
     cost_budget_usd: float = Field(default=0.0, ge=0.0, le=10**9)
-    keep_worktrees: bool = False
+    keep_worktrees: StrictBool = False  # FIX49-B
     # P32-AUTO-AGENT: one key per user intent; a replay returns
     # the original crew instead of spawning a second one.
     idempotency_key: str | None = Field(default=None, max_length=128)

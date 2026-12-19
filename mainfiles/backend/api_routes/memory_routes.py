@@ -742,7 +742,7 @@ async def review_memory(memory_id: str, payload: MemoryReviewIn,
 
 
 class MemorySweepIn(BaseModel):
-    dry_run: bool = True
+    dry_run: StrictBool = True  # FIX49-B
     limit: int = Field(default=200, ge=1, le=1000)
     scope: Literal["personal", "project"] = "personal"
     project_id: str = Field(default="", max_length=32)

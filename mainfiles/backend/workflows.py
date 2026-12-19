@@ -5745,6 +5745,11 @@ _SECRET_KEY_RE = re.compile(
     # FIX48-B: iris/tan/uan/esic/pf/blood-group parity.
     r"iris|(?<![a-z])(?:tan|uan|esic)(?![a-z])|"
     r"pf[_-]?number|blood[_-]?group|"
+    # FIX49-B: bare epf/pf/gst/din/voter and
+    # registration_number/chassis/device_id/ip_address parity.
+    r"(?<![a-z])(?:epf|pf|gst|din|voter)(?![a-z])|"
+    r"registration[_-]?number|chassis|device[_-]?id|"
+    r"ip[_-]?address|"
     r"sessionid|idempotency[_-]?key|"
     r"(?<![a-z])(?:cin|dna)(?![a-z])|health[_-]?record|"
     r"diagnosis|prescription|"

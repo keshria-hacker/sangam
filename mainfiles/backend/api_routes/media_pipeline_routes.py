@@ -33,7 +33,7 @@ from pathlib import Path
 
 from fastapi import Depends, HTTPException
 from fastapi.responses import Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 
 from ..auth import get_current_user
 from ..json_store import atomic_write_text
@@ -351,7 +351,7 @@ def _list_design_systems(user_id: str):
 class ImportGuideIn(BaseModel):
     markdown: str = Field(min_length=1, max_length=262_144)
     name: str | None = Field(default=None, max_length=128)
-    save: bool = False
+    save: StrictBool = False  # FIX49-B
 
 
 @router.post("/design-systems/import-markdown")

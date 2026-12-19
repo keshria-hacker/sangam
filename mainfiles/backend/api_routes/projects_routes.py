@@ -1266,7 +1266,7 @@ class PackToChatIn(KeyedIn):
     model: str | None = Field(default=None, max_length=200)
     include: str | None = Field(default=None, max_length=2000)
     ignore: str | None = Field(default=None, max_length=2000)
-    fail_on_secrets: bool = True
+    fail_on_secrets: StrictBool = True  # FIX49-B
     max_tokens_per_part: int | None = Field(default=None, ge=1)
 
 
