@@ -386,6 +386,12 @@ _PAT_BLOCKED_MUTATION_PATTERNS = (
     # ordinary admin-lite writes unchanged.
     re.compile(r"^/teams/pipeline$"),
     re.compile(r"^/knowledge/crawl$"),
+    # FIX32-BACKEND: provider auto-assign fetches with the stored
+    # provider key (the models/refresh GET is session-only for
+    # exactly that) and writes the default language model — a
+    # leaked admin-lite token could probe the key and repoint
+    # default spend. Role-default reads stay ordinary.
+    re.compile(r"^/settings/providers/[^/]+/auto-assign$"),
 )
 
 # Extra writes the "chat" scope allows on top of read.

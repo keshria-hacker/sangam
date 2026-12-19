@@ -216,7 +216,17 @@ def _agent_tool_names(agent) -> list[str]:
         raise ValueError(
             "This agent's tool list is damaged, so the task was "
             "not started. Fix it in the agent settings.")
-    return [t for t in parsed if t in ALL_TOOLS] or list(CHAT_AGENT_TOOLS)
+    known = [t for t in parsed if t in ALL_TOOLS]
+    if parsed and not known:
+        # FIX32-BACKEND: a non-empty list naming only unknown
+        # tools (renamed/removed in an upgrade, a typo'd import)
+        # fell back to the FULL default set — the fail-open twin
+        # of the corrupt-list case above. Empty stays default
+        # (creation semantics); unknown-only refuses plainly.
+        raise ValueError(
+            "This agent's tool list names no known tools, so the "
+            "task was not started. Fix it in the agent settings.")
+    return known or list(CHAT_AGENT_TOOLS)
 
 
 async def _snapshot_version(db: AsyncSession, agent: CustomAgent) -> None:

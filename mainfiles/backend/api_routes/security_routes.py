@@ -66,7 +66,7 @@ from backend.browser_replay import (
     stop_marker,
     validate_recording_name,
 )
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, select, update
@@ -577,8 +577,25 @@ async def set_catalog_enabled(name: str, payload: CatalogEnableIn,
 # -------------------------------------------------------------------- runs
 
 @router.post("/security/runs", status_code=201)
-async def create_run(payload: RunIn, db: AsyncSession = Depends(get_db),
+async def create_run(payload: RunIn, request: Request,
+                     db: AsyncSession = Depends(get_db),
                      user=Depends(get_current_user)):
+    # FIX32-BACKEND: the browser approval flags are the owner's
+    # human gate for later browser execution (session-only);
+    # an admin-lite PAT creating the run could pre-approve both
+    # itself, so the gate was already open when the owner ran
+    # it. A PAT may create a pending run; approvals stay unset.
+    if payload.browser_automation_approved \
+            or payload.browser_security_approved:
+        from ..account_security import request_is_pat
+
+        if request_is_pat(request):
+            raise HTTPException(
+                status_code=403,
+                detail="An API token cannot approve browser "
+                       "automation/security testing — create the "
+                       "run without approvals for the owner to "
+                       "approve in a signed-in session.")
     if payload.tool_class not in TOOL_CLASSES:
         raise HTTPException(status_code=422, detail=f"Unknown tool_class: {payload.tool_class}")
     if not extract_host(payload.target):
