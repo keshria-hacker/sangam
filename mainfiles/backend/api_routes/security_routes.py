@@ -2349,12 +2349,31 @@ async def add_finding(run_id: str, payload: FindingIn, db: AsyncSession = Depend
 @router.get("/security/runs/{run_id}/findings")
 async def list_findings(run_id: str, db: AsyncSession = Depends(get_db),
                         user=Depends(get_current_user)):
+    # FIX37-D: light list. The Security screen fetches findings
+    # for EVERY listed run and shows title/severity/status/
+    # verdict, but every row hauled and shipped evidence +
+    # patch_diff + validation_notes whole (100 findings = 2.2 MB
+    # in the bench, times every run on the page). Those three
+    # are omitted, not emptied; add/validate/report responses
+    # still return them whole.
     run = await _get_run(db, user.id, run_id)
     rows = (await db.execute(
-        select(SecurityFinding).where(SecurityFinding.run_id == run.id)
+        select(SecurityFinding.id, SecurityFinding.run_id,
+               SecurityFinding.title, SecurityFinding.severity,
+               SecurityFinding.cvss_score,
+               SecurityFinding.owasp_category, SecurityFinding.status,
+               SecurityFinding.validation_verdict,
+               SecurityFinding.created_at)
+        .where(SecurityFinding.run_id == run.id)
         .order_by(SecurityFinding.created_at)
-    )).scalars().all()
-    return {"findings": [_finding_out(r) for r in rows]}
+    )).all()
+    return {"findings": [{
+        "id": r.id, "run_id": r.run_id, "title": r.title,
+        "severity": r.severity, "cvss_score": r.cvss_score,
+        "owasp_category": r.owasp_category, "status": r.status,
+        "validation_verdict": r.validation_verdict,
+        "created_at": r.created_at.isoformat() if r.created_at else None,
+    } for r in rows]}
 
 
 @router.post("/security/findings/{finding_id}/validate")

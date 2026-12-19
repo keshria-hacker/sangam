@@ -1136,7 +1136,11 @@ async def _structural_entries(
 
 class SavedTransformIn(KeyedIn):
     name: str = Field(min_length=1, max_length=200)
-    prompt: str = Field(min_length=1)
+    # FIX37-D: the prompt was unbounded on write (the saved-prompt
+    # body cap is 100,000; a transform prompt is the same kind of
+    # text and rides into a model call on every source add when
+    # apply_default is on).
+    prompt: str = Field(min_length=1, max_length=100_000)
     apply_default: bool = False
 
 
@@ -1178,12 +1182,25 @@ async def list_saved_transforms(
     nb_id: str, db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
 ):
     notebook = await _get_notebook(db, user.id, nb_id)
+    # FIX37-D: light list. The notebook screen maps name -> id to
+    # offer Run; it never reads the prompt from the list, but
+    # every row hauled and shipped it whole (100 transforms x
+    # 20 KB = 2.0 MB in the bench). ``prompt`` is omitted, not
+    # emptied; create still returns it and run loads it server-side.
     rows = (await db.execute(
-        select(NotebookSavedTransform).where(
-            NotebookSavedTransform.notebook_id == notebook.id)
+        select(NotebookSavedTransform.id,
+               NotebookSavedTransform.notebook_id,
+               NotebookSavedTransform.name,
+               NotebookSavedTransform.apply_default,
+               NotebookSavedTransform.created_at)
+        .where(NotebookSavedTransform.notebook_id == notebook.id)
         .order_by(NotebookSavedTransform.created_at, NotebookSavedTransform.id)
-    )).scalars().all()
-    return {"saved_transforms": [_saved_transform_out(r) for r in rows]}
+    )).all()
+    return {"saved_transforms": [{
+        "id": r.id, "notebook_id": r.notebook_id, "name": r.name,
+        "apply_default": bool(r.apply_default),
+        "created_at": r.created_at.isoformat() if r.created_at else None,
+    } for r in rows]}
 
 
 @router.get("/notebooks/{nb_id}/insights")

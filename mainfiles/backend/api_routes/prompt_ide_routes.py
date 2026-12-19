@@ -191,13 +191,33 @@ async def create_prompt_version(prompt_id: str, payload: VersionIn,
 async def list_prompt_versions(prompt_id: str,
                                db: AsyncSession = Depends(get_db),
                                current_user=Depends(get_current_user)):
-    """List a prompt's versions, oldest first (v1 is the first snapshot)."""
+    """List a prompt's versions, oldest first (v1 is the first snapshot).
+
+    FIX37-D: light list. No screen lists versions (the workbench
+    only saves one), but every row hauled and shipped its whole
+    body (100 versions x 100 KB = 10.0 MB in the bench) for a
+    version picker that needs title/date/size. ``body`` is
+    omitted, not emptied, with ``size`` from SQL length(); the
+    single-version route still returns the body byte-identical.
+    """
     prompt = await _get_owned(prompt_id, current_user.id, db)
     rows = (await db.execute(
-        select(PromptVersion).where(PromptVersion.prompt_id == prompt.id)
+        select(PromptVersion.id, PromptVersion.prompt_id,
+               PromptVersion.version, PromptVersion.title,
+               PromptVersion.category, PromptVersion.tags,
+               PromptVersion.created_at,
+               func.length(func.coalesce(PromptVersion.body, ""))
+               .label("size"))
+        .where(PromptVersion.prompt_id == prompt.id)
         .order_by(PromptVersion.version.asc())
-    )).scalars().all()
-    return {"prompt_id": prompt.id, "versions": [_version_out(r) for r in rows]}
+    )).all()
+    return {"prompt_id": prompt.id, "versions": [{
+        "id": r.id, "prompt_id": r.prompt_id,
+        "version": int(r.version), "title": r.title,
+        "category": r.category or "general",
+        "tags": _tags_out(r), "size": r.size,
+        "created_at": r.created_at.isoformat() if r.created_at else None,
+    } for r in rows]}
 
 
 @router.get("/prompts/{prompt_id}/versions/{version}")
