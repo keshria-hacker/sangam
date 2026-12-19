@@ -19,6 +19,7 @@ from pydantic import (
     AwareDatetime,
     BaseModel,
     Field,
+    StrictBool,
     TypeAdapter,
     ValidationError,
     field_validator,
@@ -107,9 +108,10 @@ class ProjectIn(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     instructions: str | None = Field(default=None, max_length=2000)
     default_model: str | None = Field(default=None, max_length=200)
-    allow_model_tools: bool = True
+    # FIX47-B: model-tool access must not grant from "yes"/1.
+    allow_model_tools: StrictBool = True
     memory: str | None = Field(default=None, max_length=2000)
-    use_conversation_memory: bool = False
+    use_conversation_memory: StrictBool = False
     archive_retention_days: int | None = Field(default=None, strict=True, ge=1, le=3650)
 
 

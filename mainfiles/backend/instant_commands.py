@@ -2056,7 +2056,10 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
             # worked — the full analysis reports them all.
             r"chart|trend|analysis|percentage|percent|variance|"
             r"standard deviation|std dev|deviation|summary|"
-            r"statistics|stats|insights?|report)$", "", rest)
+            # FIX47-B: trailing growth/percent-change likewise.
+            r"statistics|stats|insights?|report|growth|"
+            r"growth rate|percent(?:age)? change|change)$",
+            "", rest)
         # Repeated "80 out of 100, 90 out of 100" (the trailing
         # one was already lifted into out_of above).
         if out_of is not None:
@@ -2505,6 +2508,323 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
         return {"command": "calculate",
                 "expression": f"({into45.group(1).replace(',', '')})"
                               f"*({into45.group(2).replace(',', '')})"}
+    # FIX47-B: next natural/Hinglish twins fell through while
+    # their English twins worked — "analysis karo 10 20 30",
+    # "marks ka analysis karo …", "10,20,30 ka analyze karo",
+    # "aaj kya date hai" / "parso ki date" / "time batao",
+    # GST jodo/lagao/ke-saath, discount ka/off/baad-price,
+    # "emi calculate karo", "meri age kitni hai 15 jan 2000",
+    # bare BMI, "5km ko miles me", ghante/minute/din counts,
+    # "12 ka square" / "5 ka cube/factorial" / "2 ki power 10"
+    # / pahada, "total karo …", "600 me se 450 kitne percent",
+    # baanto split, "tip calculate karo", salary monthly-yearly
+    # kitni, weight-in-pounds, decimal-feet height, random
+    # "1 to 100", coin toss / dice roll karo, "hello ko reverse
+    # karo". Strict whole-message grammar; look-alikes
+    # ("analysis karo my life", "discount story", "time batao
+    # story me") still fall through to the model.
+    _nums47 = r"(-?[\d,]+(?:\.\d+)?(?:[\s,]+-?[\d,]+(?:\.\d+)?)+)"
+    analyze47 = re.fullmatch(
+        r"(?:(?:analysis|analyze|analyse|analize) karo[:\s]+"
+        + _nums47
+        + r"|(?:in )?(?:numbers|data|marks|sales|scores|results|"
+          r"expenses)(?: data)? (?:ka )?"
+          r"(?:analysis|analyze|analyse|analize) karo[:\s]+"
+        + _nums47
+        + r"|(-?\d+(?:\.\d+)?(?:,-?\d+(?:\.\d+)?)+)"
+          r" (?:ka )?(?:analysis|analyze|analyse|analize)"
+          r"(?: karo)?"
+        + r"|(?:analize)[:\s]+" + _nums47 + r")", low)
+    if analyze47:
+        _raw47 = next(g for g in analyze47.groups() if g)
+        _vals47 = [float(x.replace(",", ""))
+                   for x in re.findall(r"-?[\d,]+(?:\.\d+)?",
+                                       _raw47)]
+        # A comma list "10,20,30" tokenises above as one grouped
+        # number per findall chunk only when groups are 3-digit;
+        # re-split plain comma lists so values stay separate.
+        if "," in _raw47 and " " not in _raw47.strip():
+            _vals47 = [float(x) for x in _raw47.split(",")]
+        if 2 <= len(_vals47) <= 50:
+            return {"command": "analyze_numbers", "topic": None,
+                    "pairs": [(None, v) for v in _vals47],
+                    "out_of": None}
+        return None
+    if low in ("aaj kya date hai", "aaj ki date batao",
+               "date batao", "aaj ka din kya hai",
+               "aaj kya din hai"):
+        return {"command": "date"}
+    if low in ("kal kya date hogi", "kal ki date batao",
+               "kal kya date hai"):
+        return {"command": "relative_date", "days": 1}
+    if low in ("parso ki date", "parso kya date hogi",
+               "parson ki date"):
+        return {"command": "relative_date", "days": 2}
+    if low in ("abhi time kya hai", "time batao",
+               "abhi kitne baje hain", "samay batao"):
+        return {"command": "time"}
+    pct47 = re.fullmatch(
+        _num + r"\s*(?:%|percent) of " + _amt45
+        + r" kitna(?: hota hai| hai| hoga)?", low)
+    if pct47:
+        return {"command": "calculate",
+                "expression": f"({pct47.group(1)}/100)*"
+                              f"({pct47.group(2).replace(',', '')})"}
+    gst47 = re.fullmatch(
+        r"(?:" + _amt45 + r"(?: rupees)? (?:me|mein|par) " + _num
+        + r"\s*(?:%|percent) gst (?:jodo|lagao|add karo)"
+        r"|" + _amt45 + r"(?: rupees)? par gst lagao " + _num
+        + r"\s*(?:%|percent)?"
+        r"|gst ke saath " + _amt45 + r" " + _num
+        + r"\s*(?:%|percent)?)", low)
+    if gst47:
+        _g = [x for x in gst47.groups() if x is not None]
+        amount47 = float(_g[0].replace(",", ""))
+        rate47 = float(_g[1])
+        if 0 <= rate47 <= 100 and 0 < amount47 <= 10**9:
+            return {"command": "gst_calc", "rate": rate47,
+                    "amount": amount47}
+        return None
+    disc47 = re.fullmatch(
+        r"(?:" + _amt45 + r"(?: rupees)? ka " + _num
+        + r"\s*(?:%|percent) discount"
+        r"|discount ke baad (?:price|daam) " + _amt45 + r" " + _num
+        + r"\s*(?:%|percent)?"
+        r"|" + _amt45 + r"(?: rupees)? par " + _num
+        + r"\s*(?:%|percent) off)", low)
+    if disc47:
+        _g = [x for x in disc47.groups() if x is not None]
+        amount47 = float(_g[0].replace(",", ""))
+        rate47 = float(_g[1])
+        if 0 <= rate47 <= 100 and 0 < amount47 <= 10**9:
+            return {"command": "calculate",
+                    "expression": f"({amount47:g})-"
+                                  f"(({rate47:g}/100)*"
+                                  f"({amount47:g}))"}
+        return None
+    emi47 = re.fullmatch(
+        r"(?:emi calculate karo|emi batao|loan ki emi) " + _amt45
+        + r"(?: rupees)? " + _num + r"\s*(?:%|percent) " + _num
+        + r"\s*(years?|months?|saal|mahine?)", low)
+    if emi47:
+        principal47 = float(emi47.group(1).replace(",", ""))
+        rate47, span47 = float(emi47.group(2)), float(emi47.group(3))
+        months47 = span47 * 12 if emi47.group(4).startswith(
+            ("year", "saal")) else span47
+        if 0 < principal47 <= 10**9 and 0 <= rate47 <= 100 \
+                and 1 <= months47 <= 600 \
+                and months47 == int(months47):
+            return {"command": "emi_calc",
+                    "principal": principal47, "rate": rate47,
+                    "months": int(months47)}
+        return None
+    age47 = re.fullmatch(
+        r"(?:age calculate karo|meri age kitni hai|"
+        r"meri umar kitni hai|age batao) "
+        r"(?:(\d{4})-(\d{2})-(\d{2})|(\d{1,2}) "
+        r"(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)"
+        r"(?:uary|ruary|ch|il|e|y|ust|tember|ober|ember)? "
+        r"(\d{4}))", low)
+    if age47:
+        if age47.group(1):
+            _dob47 = (f"{age47.group(1)}-{age47.group(2)}-"
+                      f"{age47.group(3)}")
+        else:
+            _months47 = {m: i + 1 for i, m in enumerate(
+                ("jan", "feb", "mar", "apr", "may", "jun", "jul",
+                 "aug", "sep", "oct", "nov", "dec"))}
+            _dob47 = (f"{age47.group(6)}-"
+                      f"{_months47[age47.group(5)]:02d}-"
+                      f"{int(age47.group(4)):02d}")
+        return {"command": "age_born", "date": _dob47}
+    bmi47 = re.fullmatch(
+        r"(?:bmi calculate karo|bmi batao|bmi) " + _num
+        + r"(?:\s*kg)? " + _num + r"\s*(cm|m|metres?|meters?)?",
+        low)
+    if bmi47:
+        weight47, height47 = float(bmi47.group(1)), float(
+            bmi47.group(2))
+        height_m47 = height47 / 100 if (
+            bmi47.group(3) == "cm"
+            or (bmi47.group(3) is None and height47 > 3)) \
+            else height47
+        if 10 <= weight47 <= 500 and 0.5 <= height_m47 <= 2.5:
+            return {"command": "bmi", "weight_kg": weight47,
+                    "height_m": height_m47}
+        return None
+    conv47 = re.fullmatch(
+        r"(-?[\d,]+(?:\.\d+)?)\s*([a-z]+) ko ([a-z]+) "
+        r"(?:me|mein|main)(?: badlo| convert karo)?", low)
+    if conv47:
+        return {"command": "convert", "explicit": True,
+                "text": f"{conv47.group(1).replace(',', '')} "
+                        f"{conv47.group(2)} to {conv47.group(3)}"}
+    span47 = re.fullmatch(
+        _num + r" (ghante|ghanta|hours?|din|days?) me(?:in)? "
+        r"kitne (minute|minutes|ghante|hours?)", low)
+    if span47:
+        _factor47 = {("ghante", "minute"): 60,
+                     ("ghanta", "minute"): 60,
+                     ("hour", "minute"): 60,
+                     ("hours", "minute"): 60,
+                     ("din", "ghante"): 24, ("din", "hours"): 24,
+                     ("day", "hours"): 24, ("days", "hours"): 24,
+                     ("din", "minute"): 1440,
+                     ("days", "minutes"): 1440}
+        _key47 = (span47.group(2), span47.group(3))
+        if _key47 in _factor47:
+            return {"command": "calculate",
+                    "expression": f"({span47.group(1)})*"
+                                  f"({_factor47[_key47]})"}
+        return None
+    ka47 = re.fullmatch(
+        _amt45 + r" ka (square|cube|factorial)", low)
+    if ka47:
+        _v47 = ka47.group(1).replace(",", "")
+        if ka47.group(2) == "square":
+            return {"command": "calculate",
+                    "expression": f"({_v47})*({_v47})"}
+        if ka47.group(2) == "cube":
+            return {"command": "calculate",
+                    "expression": f"({_v47})*({_v47})*({_v47})"}
+        if "." not in _v47 and 0 <= int(float(_v47)) <= 20:
+            _n47 = int(float(_v47))
+            return {"command": "calculate", "expression":
+                    "*".join(f"({i})" for i in range(1, _n47 + 1))
+                    or "(1)"}
+        return None
+    root47 = re.fullmatch(
+        r"(?:square root of " + _amt45
+        + r"|" + _amt45 + r" ka square root)"
+        r"(?: kitna(?: hai| hota hai)?)?", low)
+    if root47:
+        _v47 = (root47.group(1) or root47.group(2)).replace(
+            ",", "")
+        return {"command": "square_root", "value": _v47}
+    pow47 = re.fullmatch(
+        _amt45 + r" ki power (-?\d{1,3})", low)
+    if pow47:
+        return {"command": "calculate",
+                "expression": f"({pow47.group(1).replace(',', '')})"
+                              f"**({pow47.group(2)})"}
+    table47 = re.fullmatch(r"(\d{1,3}) ka pahada", low)
+    if table47:
+        return {"command": "times_table",
+                "value": int(table47.group(1))}
+    total47 = re.fullmatch(r"total karo[:\s]+" + _nums47, low)
+    if total47:
+        _vals47 = [x.replace(",", "") for x in re.findall(
+            r"-?[\d,]+(?:\.\d+)?", total47.group(1))]
+        if 2 <= len(_vals47) <= 50:
+            return {"command": "calculate",
+                    "expression": "+".join(
+                        f"({v})" for v in _vals47)}
+        return None
+    marks47 = re.fullmatch(
+        _amt45 + r" me(?:in)? se " + _amt45
+        + r" kitne (?:percent|percentage)(?: hai)?", low)
+    if marks47:
+        total47v = float(marks47.group(1).replace(",", ""))
+        got47 = float(marks47.group(2).replace(",", ""))
+        if 0 <= got47 <= 10**6 and 0 < total47v <= 10**6:
+            return {"command": "marks_percent",
+                    "got": got47, "total": total47v}
+        return None
+    split47 = re.fullmatch(
+        r"(?:" + _amt45 + r"(?: rupees)? ko (\d{1,3}) "
+        r"(?:logo|logon|people|persons?) me(?:in)? baanto"
+        r"|bill baanto " + _amt45 + r" (\d{1,3}))", low)
+    if split47:
+        _g = [x for x in split47.groups() if x is not None]
+        amount47 = float(_g[0].replace(",", ""))
+        people47 = int(_g[1])
+        if 0 < amount47 <= 10**9 and people47 > 0:
+            return {"command": "divided_among",
+                    "amount": amount47, "people": people47}
+        return None
+    tip47 = re.fullmatch(
+        r"tip calculate karo " + _amt45 + r" " + _num
+        + r"\s*(?:%|percent)?", low)
+    if tip47:
+        amount47 = float(tip47.group(1).replace(",", ""))
+        rate47 = float(tip47.group(2))
+        if 0 <= rate47 <= 100 and 0 < amount47 <= 10**9:
+            return {"command": "calculate",
+                    "expression": f"({rate47:g}/100)*"
+                                  f"({amount47:g})"}
+        return None
+    salary47 = re.fullmatch(
+        r"(?:salary " + _amt45 + r" monthly yearly kitni"
+        r"|" + _amt45 + r" mahina saal ka kitna"
+        r"|" + _amt45 + r" monthly salary yearly kitni)", low)
+    if salary47:
+        _v47 = float(next(g for g in salary47.groups() if g)
+                     .replace(",", ""))
+        if 0 < _v47 <= 10**9:
+            return {"command": "salary_calc", "amount": _v47,
+                    "to_monthly": False}
+        return None
+    weight47m = re.fullmatch(
+        r"(?:weight )?" + _num + r"\s*kg (?:(?:in|to) "
+        r"(pounds?|lbs?)|(pounds?|lbs?) me(?:in)?)", low)
+    if weight47m:
+        return {"command": "convert", "explicit": False,
+                "text": f"{weight47m.group(1)} kg to "
+                        f"{weight47m.group(2) or weight47m.group(3)}"}
+    days47 = re.fullmatch(
+        r"kitne din bache hain (\d{1,2}) "
+        r"(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)"
+        r"(?:uary|ruary|ch|il|e|y|ust|tember|ober|ember)?"
+        r"(?: (\d{4}))? tak", low)
+    if days47:
+        from datetime import date as _date47  # noqa: PLC0415
+
+        _months47 = {m: i + 1 for i, m in enumerate(
+            ("jan", "feb", "mar", "apr", "may", "jun", "jul",
+             "aug", "sep", "oct", "nov", "dec"))}
+        _today47 = _date47.today()
+        _year47 = int(days47.group(3)) if days47.group(3) \
+            else _today47.year
+        try:
+            _end47 = _date47(_year47,
+                             _months47[days47.group(2)],
+                             int(days47.group(1)))
+        except ValueError:
+            return None
+        if not days47.group(3) and _end47 < _today47:
+            _end47 = _date47(_year47 + 1,
+                             _months47[days47.group(2)],
+                             int(days47.group(1)))
+        return {"command": "days_until",
+                "end": _end47.isoformat()}
+    height47m = re.fullmatch(
+        r"(?:height )?([\d.]+) (?:feet|ft) (?:in|to) "
+        r"(cm|centimetres?|centimeters?|m|metres?|meters?)", low)
+    if height47m:
+        _cm47 = f"({height47m.group(1)})*30.48"
+        if height47m.group(2).startswith("m"):
+            _cm47 = f"({_cm47})/100"
+        return {"command": "calculate", "expression": _cm47}
+    random47 = re.fullmatch(
+        r"random number (-?\d{1,9}) to (-?\d{1,9})", low)
+    if random47:
+        lo47, hi47 = int(random47.group(1)), int(random47.group(2))
+        if lo47 < hi47:
+            return {"command": "random_number",
+                    "lo": lo47, "hi": hi47}
+        return None
+    if low in ("coin toss karo", "coin uchhalo", "sikka uchhalo"):
+        return {"command": "coin_flip"}
+    if low in ("dice roll karo", "dice ghumao", "pasa phenko"):
+        return {"command": "dice_roll"}
+    reverse47 = re.fullmatch(
+        r"(.{1,300}?) ko reverse karo", raw,
+        flags=re.IGNORECASE)
+    if reverse47 and not re.search(
+            r"\b(?:story|essay|life|code|program)\b",
+            reverse47.group(1), flags=re.IGNORECASE):
+        return {"command": "reverse_text",
+                "text": reverse47.group(1).strip()}
     # FIX46-B: next twins fell through — numbers-first analyze
     # ("100 200 300 analyze karo"), trailing square/cube root,
     # "5 cube", "2^10", "5!", amount-with-gst, "kal ki date",

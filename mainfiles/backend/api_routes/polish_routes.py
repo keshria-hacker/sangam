@@ -56,7 +56,7 @@ from backend.single_call_once import (
 )
 from fastapi import Depends, HTTPException, Request
 from fastapi.responses import Response
-from pydantic import BaseModel
+from pydantic import BaseModel, StrictBool
 from sqlalchemy import delete, desc, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -84,7 +84,8 @@ class NotifyIn(BaseModel):
     source: str = "api"
     dedup_key: str | None = None
     priority: int = 5  # 1-10; >=8 fans out as urgent when deliver is on
-    deliver: bool = False
+    # FIX47-B: push fan-out must not turn on from "yes"/1.
+    deliver: StrictBool = False
     event_type: str | None = None
 
 

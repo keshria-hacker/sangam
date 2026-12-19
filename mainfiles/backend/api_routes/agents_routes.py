@@ -31,7 +31,7 @@ from backend.run_history import (
 from backend.conditional_json import conditional_json
 from fastapi import Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, StrictBool, field_validator
 from sqlalchemy import case, func, literal, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.background import BackgroundTask
@@ -142,7 +142,8 @@ class AgentIn(KeyedIn):
     # 0 = no cap; otherwise a rough USD budget applied to each run
     cost_budget: float = Field(default=0.0, ge=0, le=100)
     # P3-33: expose this agent as an MCP server (default off).
-    mcp_enabled: bool = False
+    # FIX47-B: MCP exposure must not turn on from "yes"/1.
+    mcp_enabled: StrictBool = False
     # P8-AGENT-1: bound skills, tags, suggested prompts.
     skill_names: list[str] | None = None
     tags: list[str] | None = None

@@ -797,6 +797,11 @@ _SECRET_PATTERNS = [
     # known), bare biometric, voiceprint and social_security
     # leaked in text while replay/undo/export scrubbed some.
     re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:aadhar|biometric|voice[_-]?print|social[_-]?security)[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{3,}([\"']?)"),
+    # FIX47-B: bare pan/licence/upi_id/retina and
+    # idempotency_key leaked in text while dict
+    # scrubbers knew pan_number/driving_licence/
+    # iris_scan/idempotency_key. Mirrored exactly.
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:pan|licence|upi[_-]?id|retina|idempotency[_-]?key|cin|dna|health[_-]?record|diagnosis|prescription)[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{3,}([\"']?)"),
 ]
 
 

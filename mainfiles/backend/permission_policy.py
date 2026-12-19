@@ -628,7 +628,30 @@ DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
             r"template\b)[A-Za-z0-9_-]+)?(?:\s|;|$|'|\")"
             r"|\b(?:bash|sh|zsh)\s+-c\s+['\"]?\s*"
             r"(?:env|printenv|export\s+-p|declare\s+-x|set)"
-            r"\s*(?:['\"]|;|$)"),
+            r"\s*(?:['\"]|;|$)"
+            # FIX47-B: declare -p/typeset -p print every
+            # variable (bare declare twin); cloud token-print
+            # commands (gh auth token twin); docker exec env;
+            # inline-interpreter env/.env reads (python -c
+            # os.environ, node process.env, ruby ENV, perl
+            # %ENV, php $_ENV, lua os.getenv); and sending a
+            # .env out with nc/scp/rsync (cp .env twin) were
+            # allow/ask-tier. Ordinary printenv PATH, kubectl
+            # get pods, docker ps stay allowed.
+            r"|(?:^|[;&|]\s*)(?:declare|typeset)\s+-p"
+            r"\s*(?:$|[;&|])"
+            r"|\bgcloud\s+auth\s+print-(?:access|identity)-token\b"
+            r"|\baz\s+account\s+get-access-token\b"
+            r"|\bnpm\s+config\s+get\b[^;&|]*(?i:auth_?token)"
+            r"|\bdocker\b[^;&|]*\bexec\b[^;&|]*\b(?:env|printenv)\b"
+            r"|\b(?:python3?|node|ruby|perl|php|lua)\b[^|]*"
+            r"\s-(?:c|e|r)\b.*(?:os\.environ|process\.env|"
+            r"\bENV\b|%ENV|\$ENV|_ENV|getenv|open\s*\(\s*['\"]"
+            r"(?:\S*/)?\.env)"
+            r"|\b(?:nc|ncat|netcat|scp|rsync)\b[^;&|]*"
+            r"(?:\s|<)\s*['\"]?(?:\S*/)?\.env"
+            r"(?:\.(?!example\b|sample\b|template\b)"
+            r"[A-Za-z0-9_-]+)?(?:\s|;|$|'|\")"),
         "Fetching or uploading a secret would hand it to the "
         "model, the transcript or a remote host. It is never "
         "an agent action.",

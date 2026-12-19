@@ -268,7 +268,14 @@ _CODE_ASK_RE = re.compile(
     r"(?:karo|kar\s+do|banao)\b"
     r"|\b(?:fix|solve|correct)\b[^.?!]{0,20}"
     r"\b(?:bug|error|code|program)\b"
-    r"|\b(?:bug|error)\s+(?:fix|theek)\s+(?:karo|kar\s+do)\b",
+    r"|\b(?:bug|error)\s+(?:fix|theek)\s+(?:karo|kar\s+do)\b"
+    # FIX47-B: "regex banao email ke liye" / "sql query likho"
+    # twins — regex/query/script/function/class asks kept 512.
+    r"|\b(?:regex|regular\s+expression|sql\s+query|query|"
+    r"script|function|class|program|code)\s+"
+    r"(?:banao|bana\s+do|likho|likh\s+do)\b"
+    r"|\b(?:write|make|create|generate)\b[^.?!]{0,30}"
+    r"\b(?:regex|regular\s+expression|sql\s+query)\b",
     re.IGNORECASE)
 # Long-form asks (analyze/research/essay/report/…) also die at
 # 512 on a tiny model, then auto-continue stitches prose legs
@@ -330,7 +337,26 @@ _LONG_FORM_RE = re.compile(
     r"|\binterview\s+(?:ki\s+)?(?:questions?|taiyari|preparation|prep)\b"
     r"|\b(?:exam|revision|study)\s+notes\b"
     r"|\bexplain\s+(?!(?:in\s+)?(?:one|1|two|2|short|brief|"
-    r"simple)\b)\w+",
+    r"simple)\b)\w+"
+    # FIX47-B: "blog post likho", "questions/mcq banao",
+    # "samjhao photosynthesis" (verb-first), "project report
+    # banao", "homework karo" died at 512 while their twins
+    # got room.
+    r"|\b(?:blog\s+post|questions?|mcqs?|quiz\s+questions?|"
+    r"project\s+report|homework|assignment)\s+"
+    r"(?:likho|likh\s+do|banao|bana\s+do|karo|kar\s+do)\b"
+    r"|\bsamjhao\s+\w+"
+    r"|\b(?:make|create|write|prepare|generate)\b[^.?!]{0,30}"
+    r"\b(?:mcqs?|quiz\s+questions?|exam\s+questions?)\b",
+    re.IGNORECASE)
+# FIX47-B: an explicit short-form ask ("short me samjhao",
+# "ek line me batao", "brief me batao", "chhota jawab do")
+# keeps the small cap even when a long-form word rides along —
+# the user asked for short, the budget must not fight them.
+_SHORT_FORM_RE = re.compile(
+    r"\b(?:short|brief)\s+me(?:in)?\b|\bek\s+line\s+me(?:in)?\b"
+    r"|\bone\s+line\b|\bin\s+short\b|\bchhota\s+(?:jawab|answer)\b"
+    r"|\bsankshep\s+me(?:in)?\b",
     re.IGNORECASE)
 
 
@@ -341,7 +367,9 @@ def is_code_ask(text: str) -> bool:
 
 def is_long_form_ask(text: str) -> bool:
     """True when the ask plainly needs a longer-than-chat reply."""
-    return bool(text and _LONG_FORM_RE.search(text))
+    if not text or _SHORT_FORM_RE.search(text):
+        return False
+    return bool(_LONG_FORM_RE.search(text))
 
 
 def ollama_tiny_reply_budget(model_name: str,

@@ -102,8 +102,11 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
     (
         "shell-guard/chmod-system",
         # FIX9-JARVIS: chmod 777 /etc/passwd was allow-tier.
+        # FIX47-B: "chown x /etc" (no trailing path) was
+        # allow-tier while "chmod 777 /etc/passwd" asked.
         re.compile(r"\b(?:chmod|chown)\b[^;&|]*\s"
-                   r"/(?:etc|usr|var|bin|sbin|boot|root|sys|proc)/"),
+                   r"/(?:etc|usr|var|bin|sbin|boot|root|sys|proc)"
+                   r"(?:/|\s|;|$)"),
         "Changing permissions on system files can break the host — "
         "confirm the target.",
     ),
@@ -364,6 +367,22 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "Running a system command through an inline "
         "interpreter or elevating privileges can change the "
         "host — confirm the command first.",
+    ),
+    (
+        # FIX47-B: chroot/nsenter/unshare (host-escape twins),
+        # LD_PRELOAD injection, docker inspect (prints the
+        # container's env) and pip config list (may print an
+        # index URL with credentials) were allow-tier.
+        "shell-guard/escape-preload-inspect",
+        re.compile(
+            r"(?:^|[;&|]\s*)(?:sudo\s+)?"
+            r"(?:chroot|nsenter|unshare)\b"
+            r"|(?:^|[\s;&|])LD_PRELOAD\s*="
+            r"|\bdocker\b[^;&|]*\binspect\b"
+            r"|\bpip3?\s+config\s+list\b"),
+        "Escaping into another root/namespace, preloading a "
+        "library or printing container/package config can "
+        "expose the host — confirm first.",
     ),
 ]
 

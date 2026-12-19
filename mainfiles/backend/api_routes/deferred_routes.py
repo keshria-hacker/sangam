@@ -13,7 +13,7 @@ from datetime import UTC, datetime
 
 from fastapi import Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, StrictBool, model_validator
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -414,7 +414,8 @@ class TelemetryIn(BaseModel):
     kind: str = "otlp"
     endpoint: str = ""
     secret: str | None = None
-    enabled: bool = False
+    # FIX47-B: telemetry egress must not turn on from "yes"/1.
+    enabled: StrictBool = False
 
 
 @router.get("/telemetry/config")

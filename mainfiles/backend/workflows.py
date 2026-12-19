@@ -5741,6 +5741,10 @@ _SECRET_KEY_RE = re.compile(
     # FIX46-B: bare aadhar/biometric/voiceprint/
     # social_security parity with text/replay.
     r"aadhar|biometric|voice[_-]?print|social[_-]?security|"
+    r"(?<![a-z])pan(?![a-z])|licence|upi[_-]?id|retina|"
+    r"sessionid|idempotency[_-]?key|"
+    r"(?<![a-z])(?:cin|dna)(?![a-z])|health[_-]?record|"
+    r"diagnosis|prescription|"
     r"(?<![A-Za-z])(?:pin|otp)(?![A-Za-z]))",
     re.IGNORECASE)
 # P24-AUTO-AGENT: a numeric value under a secret name is still a

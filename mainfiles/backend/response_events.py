@@ -1004,6 +1004,11 @@ _SECRET_PATTERNS = [
     # known), bare biometric, voiceprint and social_security
     # leaked in text while replay/undo/export scrubbed some.
     re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:aadhar|biometric|voice[_-]?print|social[_-]?security)[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{3,}([\"']?)"),
+    # FIX47-B: bare pan/licence/upi_id/retina and
+    # idempotency_key leaked in text while dict
+    # scrubbers knew pan_number/driving_licence/
+    # iris_scan/idempotency_key. Mirrored exactly.
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:pan|licence|upi[_-]?id|retina|idempotency[_-]?key|cin|dna|health[_-]?record|diagnosis|prescription)[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{3,}([\"']?)"),
 ]
 
 
@@ -1216,7 +1221,9 @@ def normalize_finish_reason(reason: Any) -> FinishReason:  # noqa: PLR0911
                  "tool_call", "function_calls", "tool_result",
                  "pause_turn", "malformed_function_call",
                  "unexpected_tool_call", "waiting_for_tool",
-                 "requires_action", "action_required"}:
+                 "requires_action", "action_required",
+                 # FIX47-B: bare pause twin of pause_turn.
+                 "pause", "paused"}:
         return FinishReason.TOOL
     if value in {"cancelled", "canceled", "abort", "aborted",
                  "cancelled_by_user", "user_cancelled",
@@ -1224,7 +1231,10 @@ def normalize_finish_reason(reason: Any) -> FinishReason:  # noqa: PLR0911
                  # FIX45-B: disconnect/connection_lost.
                  "disconnect", "disconnected", "connection_lost",
                  "client_disconnected", "user_stopped",
-                 "generation_stopped", "terminated", "halted"}:
+                 "generation_stopped", "terminated", "halted",
+                 # FIX47-B: user_cancel / bare cancel twins.
+                 "user_cancel", "cancel", "cancel_by_user",
+                 "stop_by_user", "client_cancelled"}:
         return FinishReason.CANCELLED
     if value in {"content_filter", "safety", "blocked", "recitation",
                  "safety_filter", "refusal", "content_filtered",
@@ -1236,7 +1246,10 @@ def normalize_finish_reason(reason: Any) -> FinishReason:  # noqa: PLR0911
                  "prohibited_content", "blocklist", "spii",
                  "image_safety", "safety_block",
                  "blocked_content", "model_refusal",
-                 "sensitive_content", "no_image"}:
+                 "sensitive_content", "no_image",
+                 # FIX47-B: bare policy twin of content_policy.
+                 "policy", "policy_block", "guardrail",
+                 "guardrail_block", "jailbreak"}:
         return FinishReason.CONTENT_FILTER
     if value in {"error", "failed", "error_occurred",
                  "failed_to_generate", "failure", "exception",
@@ -1264,26 +1277,38 @@ def normalize_usage(raw: Any) -> UsageInfo | None:
     elif not isinstance(raw, dict):
         raw = {k: getattr(raw, k) for k in dir(raw) if not k.startswith("_")}
 
+    def _count(val: Any) -> int | None:
+        # FIX45-B: bool is an int subclass —
+        # prompt_tokens:true read as 1 token.
+        # FIX46-B: a negative count is wrong shape too,
+        # not -5 tokens billed/shown.
+        # FIX47-B: some local providers send counts as digit
+        # strings or integral floats ("10", 10.0) — the whole
+        # usage read as None, so tokens vanished from the UI.
+        # A non-integral float or an absurd count (>100M) is
+        # wrong shape for that field only, never billed/shown.
+        if isinstance(val, bool):
+            return None
+        if isinstance(val, int):
+            return val if 0 <= val <= 100_000_000 else None
+        if isinstance(val, float) and val.is_integer():
+            return int(val) if 0 <= val <= 100_000_000 else None
+        if isinstance(val, str) and re.fullmatch(r"\d{1,9}", val):
+            return int(val)
+        return None
+
     def first(*keys: str) -> int | None:
         for key in keys:
-            val = raw.get(key)
-            # FIX45-B: bool is an int subclass —
-            # prompt_tokens:true read as 1 token.
-            # FIX46-B: a negative count is wrong shape too,
-            # not -5 tokens billed/shown.
-            if isinstance(val, int) and not isinstance(val, bool) \
-                    and val >= 0:
-                return val
+            count = _count(raw.get(key))
+            if count is not None:
+                return count
         return None
 
     def _detail(details: Any, key: str) -> int | None:
         # FIX46-B: cached/reasoning detail counts took bool
         # (True -> 1) and negatives verbatim.
         if isinstance(details, dict):
-            val = details.get(key)
-            if isinstance(val, int) \
-                    and not isinstance(val, bool) and val >= 0:
-                return val
+            return _count(details.get(key))
         return None
 
     prompt_details = raw.get("prompt_tokens_details") or raw.get("input_tokens_details") or {}
@@ -1301,6 +1326,17 @@ def normalize_usage(raw: Any) -> UsageInfo | None:
         reasoning_tokens=_detail(completion_details,
                                  "reasoning_tokens"),
     )
+    # FIX47-B: a total smaller than input+output is wrong
+    # shape (stale/partial provider math) — the parts are the
+    # truth the user sees, so the total follows them. A larger
+    # total may legitimately include reasoning/cache legs.
+    if usage.input_tokens is not None \
+            and usage.output_tokens is not None \
+            and usage.total_tokens is not None \
+            and usage.total_tokens < usage.input_tokens \
+            + usage.output_tokens:
+        usage.total_tokens = usage.input_tokens \
+            + usage.output_tokens
     return usage if any(v is not None for v in usage.model_dump().values()) else None
 
 

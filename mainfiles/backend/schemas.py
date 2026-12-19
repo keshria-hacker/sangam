@@ -6,7 +6,7 @@ format can evolve independently.
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StringConstraints, field_validator, model_validator
 
 import json
 
@@ -149,8 +149,10 @@ class ChatStreamRequest(BaseModel):
         default=None, min_length=1, max_length=MAX_CHAT_WAV_BASE64, repr=False,
         description="One request-local PCM WAV encoded as base64. Requires an explicit OpenAI audio reply.",
     )
-    web_search: bool = False                   # True => augment the prompt with live web results
-    allow_tools: bool = True
+    # FIX47-B: web egress / tool access must not turn on
+    # from a truthy string/int ("yes"/1) — plain 422.
+    web_search: StrictBool = False                   # True => augment the prompt with live web results
+    allow_tools: StrictBool = True
     tool_names: list[Literal["calculate_arithmetic", "create_bar_chart", "create_line_chart"]] | None = Field(
         None, max_length=3,
     )

@@ -98,13 +98,38 @@ def _drop_repeated_tail(prefix: str, continuation: str) -> str:
         overlap = continuation[:size]
         if prefix.endswith(overlap) and ("\n" in overlap or size >= 24):
             return continuation[size:]
+    # FIX47-B: repeated punctuation tail ("Hello..." cut,
+    # then "...world" / "Wait," then " , then" / "word-"
+    # then "-wrap") duplicated the mark ("Hello......",
+    # "Wait, ,", "word--wrap"). The model re-emitted the
+    # exact mark the reply stopped on; drop the repeat.
+    if prefix.endswith("...") and continuation.startswith("..."):
+        return continuation[3:]
+    if prefix.endswith("…") and continuation.startswith("…"):
+        return continuation[1:]
+    if prefix.endswith("-") and not prefix.endswith("--") \
+            and re.match(r"-[A-Za-z]", continuation):
+        return continuation[1:]
+    _punct = re.match(r"\s*([,;:])(\s)", continuation)
+    if _punct and prefix.endswith(_punct.group(1)):
+        return _punct.group(2) + continuation[_punct.end():]
     # FIX45-B: a partial-line restart ("2. sec" cut, then
     # "2. second…" / "- item" then "- item two") duplicated
     # the cut fragment ("2. sec2. second"). A >=4-char overlap
     # carrying a space/punctuation is the model re-emitting
     # its tail; a bare shared word/number is never eaten.
-    for size in range(min(limit, 120), 3, -1):
+    # FIX47-B: a 3-char overlap carrying a space/apostrophe
+    # ("A B C" + "B C D", "don't" + "'t stop") is the same
+    # restart at single-letter scale.
+    for size in range(min(limit, 120), 1, -1):
         overlap = continuation[:size]
+        if size == 3 and not any(
+                ch in overlap for ch in (" ", "'")):
+            continue
+        if size == 2 and not (
+                "'" in overlap
+                and continuation[2:3] in (" ", ".", ",", "!")):
+            continue
         if prefix.endswith(overlap) and any(
                 not ch.isalnum() for ch in overlap) and \
                 overlap.strip():
@@ -130,12 +155,44 @@ def _drop_repeated_tail(prefix: str, continuation: str) -> str:
     return continuation
 
 
+def _partial_word_restart(prefix: str,
+                          continuation: str) -> str | None:
+    """FIX47-B: case-different partial-word restart.
+
+    "HELLO WOR" cut, continued "world again" glued as
+    "WORworld" — the FIX46 overlap check was case-exact.
+    When the prefix ends in a >=3-letter fragment at a word
+    boundary and the continuation's first word is that
+    fragment completed (any case), the fragment is replaced
+    by the completed word. A whole shared word ("very" +
+    "very good") is never eaten: the first word must be
+    longer than the fragment.
+    """
+    fragment = re.search(r"[A-Za-z]{3,}$", prefix)
+    if not fragment:
+        return None
+    start = fragment.start()
+    if start and (prefix[start - 1].isalnum()
+                  or prefix[start - 1] == "_"):
+        return None
+    first = re.match(r"[A-Za-z]+", continuation)
+    if not first or len(first.group(0)) <= len(fragment.group(0)):
+        return None
+    if first.group(0).lower().startswith(
+            fragment.group(0).lower()):
+        return prefix[:start] + continuation
+    return None
+
+
 def join_continuation(prefix: str, continuation: str) -> str:
     """Join a length-cut reply with its continuation, coherently."""
     if not prefix:
         return continuation
     if not continuation:
         return prefix
+    restarted = _partial_word_restart(prefix, continuation)
+    if restarted is not None:
+        return restarted
     if unclosed_fence_language(prefix) is not None:
         text = continuation
         # A reopened fence (```python ...) inside the still-open
