@@ -19,7 +19,7 @@ from backend.engineering_pipeline import list_stages_for
 from backend.run_history import scrub_replay_value
 from backend.single_call_once import KeyedIn, PreEffectRefusal, run_create_once
 from backend.spec_chain import CHAIN_BUSY
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Request
 from pydantic import Field
 from sqlalchemy import desc, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -140,7 +140,19 @@ async def get_pipeline_stages(pid: str, db: AsyncSession = Depends(get_db)):
 
 @router.post("/engineering/{pid}/advance")
 async def advance_stage(pid: str, payload: AdvanceIn,  # noqa: PLR0915 — claim + produce in one handler (helper precedent)
+                        request: Request,
                         db: AsyncSession = Depends(get_db)):
+    # FIX23-SEC: advancing into the subagent stage starts agent
+    # runs (one per chain task) — session-only for a PAT, like the
+    # chain task run. Recording other stages stays admin-lite.
+    if payload.stage == "subagent":
+        from ..account_security import request_is_pat
+
+        if request_is_pat(request):
+            raise HTTPException(
+                status_code=403,
+                detail="This API token cannot start the subagent "
+                       "stage. Sign in to do that.")
     pipe = await _get_pipe(db, pid)
     # P42-AUTO-AGENT: reserve the subagent stage's worst case
     # (one agent run per chain task, 12 iterations each) before

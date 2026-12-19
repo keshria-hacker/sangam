@@ -295,6 +295,26 @@ _PAT_BLOCKED_MUTATION_PATTERNS = (
     re.compile(r"^/engineering/[^/]+/chain/"
                r"(tasks/[^/]+/run|bugs/[^/]+/fix|review/[^/]+/fix)$"),
     re.compile(r"^/selfbuild/helpers/[^/]+/(apply|undo)$"),
+    # FIX23-SEC: still-open doors of the same kinds. An admin-lite
+    # PAT could bind any connected MCP tool to an artifact it made
+    # (the binding is the consent record) and then call that tool
+    # with arbitrary arguments — direct tool execution with
+    # self-supplied consent, the /mcp-servers precedent. It could
+    # delegate a background run to a saved agent (the
+    # /agents/{id}/run start under another name), steer a detached
+    # background turn (the agent-run steer precedent), retry a
+    # team specialist (execution restart), and grant another
+    # account access to a project (an authority grant, like
+    # minting a share link). Route-level guards refuse the
+    # shapes a path cannot see: a background turn with tools on,
+    # and an engineering advance into the subagent stage.
+    # Cancels/aborts/reads, ordinary detached chat turns and
+    # non-subagent pipeline stages unchanged.
+    re.compile(r"^/artifacts/[^/]+/mcp/(bindings|call)$"),
+    re.compile(r"^/agents/[^/]+/delegate$"),
+    re.compile(r"^/background-turns/[^/]+/steer$"),
+    re.compile(r"^/teams/retry-agent$"),
+    re.compile(r"^/projects/[^/]+/members(/[^/]+)?$"),
 )
 
 # Extra writes the "chat" scope allows on top of read.

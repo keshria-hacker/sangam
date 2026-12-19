@@ -501,6 +501,19 @@ _SECRET_PATTERNS = [
     re.compile(r"(?i)(\bbearer\s*[:=]\s*)[^\s]{4,}"),
     re.compile(r"(?i)(?<![A-Za-z0-9_])((?:pgpassword|dbpass|pass)\s*=\s*['\"]?)(?=[^\s]*\d)[^\s,'\";\\]{4,}"),
     re.compile(r"(?i)(\b(?:cvv|cvc|2fa code|auth code|login code|one[- ]time pin)\s*(?:is\s*)?[:=]?\s*)\d{3,8}\b"),
+    # FIX23-SEC: shapes that still rode through both lists — a
+    # space-spelled key label in colon form ("private key: 0x…",
+    # the FIX21 "private key is X" pattern cannot cross the
+    # colon and the generic label wants private_key/private-key),
+    # a seed/mnemonic phrase in "is" or "mnemonic phrase:" form
+    # (only "seed phrase:"/"mnemonic:" were known), and framework
+    # session cookies whose names carry no bare "session=" for
+    # the cookie patterns to anchor on (Laravel/Flask/WordPress/
+    # express:sess — only their digit runs were eaten, by the
+    # phone pattern, leaving the cookie value usable).
+    re.compile(r"(?i)(\b(?:secret|private|access|master|encryption|signing) key\s*[:=]\s*['\"]?)(?=[^\s]*\d)[^\s,'\";\\]{4,}"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])((?:seed|mnemonic)(?:[_\- ]?phrase)?\s*(?:is\s+|[:=]\s*))[a-z]+(?: [a-z]+){11,23}"),
+    re.compile(r"(?i)((?:laravel_session|flask_session|wordpress_logged_in_[A-Za-z0-9]+|express:sess)\s*=)[^\s;,]+"),
 ]
 
 
@@ -551,6 +564,11 @@ _PII_PATTERNS = [
     re.compile(r"(?<![0-9A-Za-z:])(?:[0-9A-Fa-f]{1,4}:){1,7}:(?:[0-9A-Fa-f]{1,4}(?::[0-9A-Fa-f]{1,4})*)?(?![0-9A-Fa-f:])"),
     re.compile(r"(?<![0-9A-Za-z:])::[0-9A-Fa-f]{1,4}(?::[0-9A-Fa-f]{1,4})*(?![0-9A-Fa-f:])"),
     re.compile(r"(?i)(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]{2,}@(?:okhdfcbank|okicici|okaxis|oksbi|okbizaxis|paytm|ybl|ibl|axl|upi|apl|waicici|wahdfcbank|waaxis|wasbi|jio|axisbank|hdfcbank|icici|kotak|yesbank|idfcbank|federal|indus|barodampay)\b"),
+    # FIX23-SEC: a labelled date of birth ("dob: 1990-01-15",
+    # "born on 15/01/1990") rode through — the phone pattern
+    # needs more digit groups than a date has. The label is
+    # required, so ordinary dates in logs survive.
+    re.compile(r"(?i)\b(?:dob|date of birth|birth ?date|born on)\s*(?:is\s*)?[:=]?\s*(?:\d{4}-\d{2}-\d{2}|\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|\d{1,2} [A-Za-z]{3,9} \d{4}|[A-Za-z]{3,9} \d{1,2},? \d{4})"),
 ]
 
 
