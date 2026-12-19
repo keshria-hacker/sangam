@@ -671,6 +671,28 @@ DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
             r"(?:\s|<)\s*['\"]?(?:\S*/)?(?:id_(?:rsa|ed25519|"
             r"ecdsa|dsa)(?!\.pub\b)|credentials(?:\.json)?|"
             r"key\.pem|private[-\w]*\.(?:pem|key)|[-\w]+\.key)"
+            r"(?:\s|;|$|'|\")"
+            # FIX49-B: uploading a credential file with
+            # curl/wget (-F file=@…, --data-binary @…,
+            # --upload-file, --post-file), openssl enc/pkcs8
+            # reading a private key, and grep on
+            # credentials.json were allow-tier (the cat/nc
+            # twins). cat cert.pem / openssl x509 stay allowed.
+            r"|\b(?:curl|wget)\b[^;&|]*@(?:\S*/)?"
+            r"(?:credentials(?:\.json)?|key\.pem|"
+            r"private[-\w]*\.(?:pem|key)|[-\w]+\.key|"
+            r"id_(?:rsa|ed25519|ecdsa|dsa)(?!\.pub\b))"
+            r"(?:\s|;|$|'|\")"
+            r"|\b(?:curl|wget)\b[^;&|]*--(?:upload-file|"
+            r"post-file|data-binary|body-file)[=\s]+['\"]?@?"
+            r"(?:\S*/)?(?:credentials(?:\.json)?|key\.pem|"
+            r"private[-\w]*\.(?:pem|key)|[-\w]+\.key)"
+            r"(?:\s|;|$|'|\")"
+            r"|\bopenssl\s+(?:enc|pkcs8|pkcs12)\b[^;&|]*-in\s+"
+            r"['\"]?\S+\.(?:pem|key)\b"
+            r"|\b(?:grep|egrep|rg)\b[^;&|]*\s['\"]?"
+            r"(?:\S*/)?(?:credentials(?:\.json)?|key\.pem|"
+            r"private[-\w]*\.(?:pem|key)|[-\w]+\.key)"
             r"(?:\s|;|$|'|\")"),
         "Fetching or uploading a secret would hand it to the "
         "model, the transcript or a remote host. It is never "

@@ -50,7 +50,7 @@ from backend.ledgers import (
 from backend.models import AgentRun, Chat, Message
 from fastapi import Depends, HTTPException
 from fastapi.responses import PlainTextResponse, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 from sqlalchemy import case, desc, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -224,8 +224,8 @@ class PreflightIn(BaseModel):
     memory_count: int = 0
     document_count: int = 0
     document_bytes: int = 0
-    web_search: bool = False
-    tools: bool = False
+    web_search: StrictBool = False  # FIX49-B
+    tools: StrictBool = False  # FIX49-B
 
 
 @router.post("/ledgers/egress/preflight")

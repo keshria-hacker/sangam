@@ -260,7 +260,35 @@ def clean_followups(chips: list[str], last_user: str,
              "aur detail chahiye", "continue karo",
              "aage batao", "code chalao", "galti fix karo",
              "error fix karo", "run karke dikhao",
-             "iska code do", "code samjhao"}
+             "iska code do", "code samjhao",
+             # FIX49-B: English plain twins of the Hinglish
+             # chips above were dropped for lack of a topic
+             # word ("Make a table" vs "Table banao",
+             # "Summarize this" vs "Summary do", "Tell me
+             # more" vs "Aur batao"), and so were study
+             # next steps (MCQ/exam/points/fark/fayde).
+             "give examples", "more examples",
+             "explain simply", "explain in hindi",
+             "explain in english", "make a table",
+             "make notes", "summarize this",
+             "summarise this", "tell me more",
+             "chhota summary do", "bada summary do",
+             "points me batao", "bullet points me do",
+             "flowchart banao", "mind map banao",
+             "mcq do", "important questions do",
+             "exam ke liye batao", "fark batao",
+             "comparison karo", "tulna karo",
+             "disadvantages batao", "fayde batao",
+             "nuksan batao", "history batao",
+             "itihas batao", "future batao",
+             "applications batao", "translate karo",
+             "anuvaad karo", "rewrite karo", "short karo",
+             "expand karo", "next batao", "repeat karo",
+             "yaad karne ki trick batao", "mnemonic batao",
+             "roz ki zindagi me example do",
+             "debug karo", "optimize karo",
+             "explain the code", "output batao",
+             "result batao", "code likho"}
     # FIX47-B: code chips only after a code reply — a model
     # chip "Explain this code simply" after a gravity answer
     # passed the plain gate and confused.
@@ -271,7 +299,12 @@ def clean_followups(chips: list[str], last_user: str,
                   # after a code reply.
                   "code chalao", "galti fix karo",
                   "error fix karo", "run karke dikhao",
-                  "iska code do", "code samjhao"}
+                  "iska code do", "code samjhao",
+                  # FIX49-B: debug/optimize/output/code-likho
+                  # chips likewise only after a code reply.
+                  "debug karo", "optimize karo",
+                  "explain the code", "output batao",
+                  "result batao", "code likho"}
     has_code = "```" in (last_assistant or "") \
         or "code" in _chip_words(last_user)
     asked = " ".join((last_user or "").lower().split()).strip(" ?.")

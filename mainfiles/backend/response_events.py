@@ -1013,6 +1013,11 @@ _SECRET_PATTERNS = [
     # tan/uan/esic/pf ids and blood_group leaked in text
     # while licence/upi_id/iris_scan/pan were scrubbed.
     re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:license|upi(?:[_-]?id)?|iris|tan|uan|esic|pf[_-]?number|blood[_-]?group)[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{3,}([\"']?)"),
+    # FIX49-B: bare epf/pf/gst/din/voter and
+    # registration_number/chassis/device_id/ip_address
+    # leaked while pf_number/gstin/cin/voter_id/
+    # vehicle_number/mac_address were scrubbed.
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:epf|pf|gst|din|voter|registration[_-]?number|chassis|device[_-]?id|ip[_-]?address)[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{3,}([\"']?)"),
 ]
 
 
@@ -1262,7 +1267,12 @@ def normalize_finish_reason(reason: Any) -> FinishReason:  # noqa: PLR0911
                  # safety spellings read UNKNOWN.
                  "harm", "self_harm", "image_prohibited_content",
                  "image_recitation", "image_other",
-                 "hate", "violence", "sexual", "harassment"}:
+                 "hate", "violence", "sexual", "harassment",
+                 # FIX49-B: copyright/plagiarism and the
+                 # hate/violence compound spellings.
+                 "copyright", "copyrighted_content",
+                 "plagiarism", "hate_speech",
+                 "violent_content"}:
         return FinishReason.CONTENT_FILTER
     if value in {"error", "failed", "error_occurred",
                  "failed_to_generate", "failure", "exception",
@@ -1285,7 +1295,12 @@ def normalize_finish_reason(reason: Any) -> FinishReason:  # noqa: PLR0911
                  "gateway_timeout", "malformed_response",
                  "too_many_tool_calls",
                  "missing_thought_signature",
-                 "invalid_request", "bad_request"}:
+                 "invalid_request", "bad_request",
+                 # FIX49-B: model/account error spellings read
+                 # UNKNOWN (a failed reply looked unfinished).
+                 "model_not_found", "model_unavailable",
+                 "not_found", "permission_denied",
+                 "authentication_error", "billing_error"}:
         return FinishReason.ERROR
     return FinishReason.UNKNOWN if value else FinishReason.STOP
 
@@ -1332,6 +1347,16 @@ def normalize_usage(raw: Any) -> UsageInfo | None:
             return _count(details.get(key))
         return None
 
+    # FIX49-B: some providers wrap the counts one level
+    # down ({"usage": {...}} / Gemini usageMetadata) — the
+    # whole usage read as None, tokens vanished from the UI.
+    if isinstance(raw, dict):
+        for _wrap in ("usage", "usageMetadata", "usage_metadata"):
+            _inner = raw.get(_wrap)
+            if isinstance(_inner, dict) and _inner:
+                raw = {**_inner, **{
+                    k: v for k, v in raw.items() if k != _wrap}}
+                break
     prompt_details = raw.get("prompt_tokens_details") or raw.get("input_tokens_details") or {}
     completion_details = raw.get("completion_tokens_details") or raw.get("output_tokens_details") or {}
     # FIX48-B: Gemini camelCase usage (promptTokenCount /

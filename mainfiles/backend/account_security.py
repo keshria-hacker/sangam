@@ -165,6 +165,15 @@ _PAT_ALWAYS_BLOCKED_PATTERNS = (
     # Stored catalogue/status reads unchanged.
     re.compile(r"^/models/advisor/providers$"),
     re.compile(r"^/decisions/engines$"),
+    # FIX49-B: the same live-probe doors under other names —
+    # /voice/engine probes the configured local speech engine,
+    # /voice/engine/test probes a caller-supplied loopback/LAN
+    # URL, and /motion/engines runs interpreter subprocess
+    # probes. Session-only for every scope; stored reads
+    # (/motion/templates) unchanged.
+    re.compile(r"^/voice/engine$"),
+    re.compile(r"^/voice/engine/test$"),
+    re.compile(r"^/motion/engines$"),
 )
 # Provider-key mutation/test and device management are session-only.
 _PAT_BLOCKED_MUTATION_PATTERNS = (

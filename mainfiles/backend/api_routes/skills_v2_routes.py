@@ -68,7 +68,7 @@ from backend.skills.recommend import (
 from backend.skills.registry import get_registry, reload_registry
 from fastapi import Depends, HTTPException, Query
 from fastapi.responses import JSONResponse, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -554,7 +554,7 @@ async def recommend_endpoint(payload: RecommendIn):
 # the install is a separate explicit POST /skills/stack-install.
 class StackSuggestIn(BaseModel):
     project_path: str | None = None
-    dry_run: bool = True
+    dry_run: StrictBool = True  # FIX49-B
 
 
 def _resolve_project_path(project_path: str | None) -> Path:

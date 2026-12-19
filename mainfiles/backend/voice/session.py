@@ -223,6 +223,10 @@ _SENSITIVE_TOKENS = frozenset({
     # (blacklist/grant twin), unmount (mount twin), eject,
     # mine (mining twin) were voice-approvable.
     "tweet", "whitelist", "unmount", "eject", "mine",
+    # FIX49-B: allowlist (whitelist twin) and warn
+    # (kick/ban moderation twin) were voice-approvable.
+    # follow/mute stay approvable by design.
+    "allowlist", "warn",
 })
 
 # FIX13-CHAT: inflected forms (deletes, deleting, deletion,
@@ -437,6 +441,12 @@ def is_sensitive_tool(tool: str | None) -> bool:
             "changedns", "openterminal", "accessterminal",
             "readclipboard", "writeclipboard", "filetaxes",
             "acceptterms", "agreeterms", "waiverights",
+            # FIX49-B: agree_to_terms / accept_the_terms
+            # tokenise with the filler word inside, so the
+            # agreeterms compound never matched; update_status
+            # is the post_status twin.
+            "agreetoterms", "agreetotheterms",
+            "accepttheterms", "updatestatus",
             "callperson", "answercall", "hangup", "divertcalls",
             "changeaddress", "updateaddress", "changename",
             "updateprofile", "verifyage", "confirmage",

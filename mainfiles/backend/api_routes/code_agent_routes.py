@@ -128,10 +128,10 @@ class CodeAgentIn(BaseModel):
     # P8-CODE-1: Ask/Plan/Bypass per run, monorepo scope, worktree isolation.
     permission_mode: str = "ask"
     scope: str = ""
-    isolate: bool = False
+    isolate: StrictBool = False  # FIX49-B
     planned_writes: list[str] | None = Field(default=None, max_length=64)
     fresh_review: bool = False
-    remember: bool = False
+    remember: StrictBool = False  # FIX49-B
     # P33-AUTO-AGENT: one key per user intent; a replay re-streams
     # the original run instead of running (and spending) again.
     idempotency_key: str | None = Field(default=None, max_length=128)

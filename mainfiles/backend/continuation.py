@@ -134,6 +134,21 @@ def _drop_repeated_tail(prefix: str, continuation: str) -> str:
     if _single and re.match(
             re.escape(_single.group(1)) + r"\s", continuation):
         return " " + continuation[2:]
+    # FIX49-B: single-digit restart ("1 2 3" + "3 4 5") is
+    # the single-letter twin; double-dot/double-dash repeats
+    # ("Wait.." + "..then") duplicated both marks. A bare
+    # number with no space boundary ("42" + "42…") is still
+    # never eaten.
+    _digit = re.search(r"(?:^|\s)(\d)$", prefix)
+    if _digit and re.match(
+            re.escape(_digit.group(1)) + r"\s", continuation):
+        return " " + continuation[2:]
+    if prefix.endswith("..") and not prefix.endswith("...") \
+            and continuation.startswith("..") \
+            and not continuation.startswith("..."):
+        return continuation[2:]
+    if prefix.endswith("--") and continuation.startswith("--"):
+        return continuation[2:]
     # FIX45-B: a partial-line restart ("2. sec" cut, then
     # "2. second…" / "- item" then "- item two") duplicated
     # the cut fragment ("2. sec2. second"). A >=4-char overlap
