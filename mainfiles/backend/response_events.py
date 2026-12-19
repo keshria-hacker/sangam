@@ -514,6 +514,22 @@ _SECRET_PATTERNS = [
     re.compile(r"(?i)(\b(?:secret|private|access|master|encryption|signing) key\s*[:=]\s*['\"]?)(?=[^\s]*\d)[^\s,'\";\\]{4,}"),
     re.compile(r"(?i)(?<![A-Za-z0-9_])((?:seed|mnemonic)(?:[_\- ]?phrase)?\s*(?:is\s+|[:=]\s*))[a-z]+(?: [a-z]+){11,23}"),
     re.compile(r"(?i)((?:laravel_session|flask_session|wordpress_logged_in_[A-Za-z0-9]+|express:sess)\s*=)[^\s;,]+"),
+    # FIX24-SEC: shapes that still rode through both lists —
+    # Tailscale tskey- and Airtable pat…. keys, BIP32 extended
+    # private keys (xprv…), Nostr nsec1…, Bitcoin WIF private
+    # keys (5/K/L + 50-51 base58, no 0/O/I/l), and labelled
+    # home codes (alarm/door/garage/safe/locker) in is/colon
+    # form. The home-code value must be numeric/combination
+    # shaped, so "alarm code is required" survives. Mirrored
+    # in the other scrub list.
+    re.compile(r"\btskey-(?:api|auth|client)-[A-Za-z0-9\-]{16,}\b"),
+    re.compile(r"\bpat[A-Za-z0-9]{14}\.[0-9a-f]{64}\b"),
+    re.compile(r"\b[xyzt]prv[1-9A-HJ-NP-Za-km-z]{100,}\b"),
+    re.compile(r"\bnsec1[02-9ac-hj-np-z]{58,}\b"),
+    re.compile(r"\b[5KL][1-9A-HJ-NP-Za-km-z]{50,51}\b"),
+    re.compile(r"(?i)(\b(?:alarm|door|garage|gate|safe|locker)(?:[-_ ]?(?:code|combination))?\s*(?:is\s*)?[:=]\s*)\d[\d\-]{2,11}\b"),
+    re.compile(r"(?i)(\b(?:alarm|door|garage|gate) code\s+is\s+)\d{3,8}\b"),
+    re.compile(r"(?i)(\b(?:safe|locker) combination\s+(?:is\s+)?)\d[\d\-]{2,11}\b"),
 ]
 
 

@@ -302,15 +302,25 @@ async def put_personalization(payload: PersonalizationIn, request: Request,
                               current_user=Depends(get_current_user)):
     # FIX13-SEC: custom CSS executes in the owner's browser; a PAT
     # must not plant or enable it (the settings-blob guard's twin).
+    # FIX24-SEC: the same twin covers the prompt-shaped fields
+    # (persistent instruction injection), geolocation/home
+    # location, voice input and the web-search provider — all
+    # session-only in the settings blob, so this route must not
+    # be the side door.
     from ..account_security import request_is_pat
 
-    if request_is_pat(request) and (
-            payload.custom_css is not None
-            or payload.custom_css_enabled is not None):
+    if request_is_pat(request) and any(
+            getattr(payload, field) is not None for field in (
+                "custom_css", "custom_css_enabled",
+                "follow_up_prompt", "autocomplete_prompt",
+                "web_search_provider", "browser_voice_input",
+                "geolocation_enabled", "home_location")):
         raise HTTPException(
             status_code=403,
-            detail="An API token cannot change custom CSS — the "
-                   "owner must change it in a signed-in session.")
+            detail="An API token cannot change custom CSS, "
+                   "prompts, location or search/voice settings — "
+                   "the owner must change them in a signed-in "
+                   "session.")
     from ..settings_blob import settings_write_lock
 
     async with settings_write_lock(current_user.id):

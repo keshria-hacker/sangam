@@ -261,6 +261,34 @@ def _apply_payload(agent: CustomAgent, payload: AgentIn) -> None:
         setattr(agent, key, value)
 
 
+def _pat_agent_guard(request, *, mcp_enabled=False,
+                     approval_policy="default") -> None:
+    """FIX24-SEC: a PAT may draft an ordinary agent for the owner
+    to review, but it may not expose one as an MCP server (the
+    endpoint executes the agent's tools for whoever holds a
+    credential) nor set the approval policy to automatic (no tool
+    ever asks — self-granted execution authority, the
+    requireApproval-settings precedent). Session-only shapes;
+    create/update/import/duplicate/restore all pass here."""
+    from ..account_security import request_is_pat
+
+    if not request_is_pat(request):
+        return
+    if mcp_enabled:
+        raise HTTPException(
+            status_code=403,
+            detail="An API token cannot expose an agent as an MCP "
+                   "server — the owner must switch that on in a "
+                   "signed-in session.")
+    if (approval_policy or "default").strip().lower() in (
+            "automatic", "auto", "never"):
+        raise HTTPException(
+            status_code=403,
+            detail="An API token cannot set an agent to run tools "
+                   "without asking — the owner must choose that "
+                   "in a signed-in session.")
+
+
 class KnowledgeSourceIn(BaseModel):
     kind: str = Field(max_length=16)  # file | project | notebook
     ref: str = Field(min_length=1, max_length=64)  # the source id
@@ -592,7 +620,8 @@ async def list_agents(db: AsyncSession = Depends(get_db),
 
 
 @router.post("/agents")
-async def create_agent(payload: AgentIn, db: AsyncSession = Depends(get_db),
+async def create_agent(payload: AgentIn, request: Request,
+                       db: AsyncSession = Depends(get_db),
                        current_user=Depends(get_current_user)):
     """Create a custom agent.
 
@@ -610,6 +639,8 @@ async def create_agent(payload: AgentIn, db: AsyncSession = Depends(get_db),
         raise HTTPException(
             status_code=422,
             detail=f"approval_policy must be one of {sorted(APPROVAL_POLICIES)}")
+    _pat_agent_guard(request, mcp_enabled=payload.mcp_enabled,
+                     approval_policy=payload.approval_policy)
     shown_once: dict = {}
 
     async def _produce():
@@ -1103,12 +1134,15 @@ async def get_agent(agent_id: str, db: AsyncSession = Depends(get_db),
 
 
 @router.put("/agents/{agent_id}")
-async def update_agent(agent_id: str, payload: AgentIn, db: AsyncSession = Depends(get_db),
+async def update_agent(agent_id: str, payload: AgentIn, request: Request,
+                       db: AsyncSession = Depends(get_db),
                        current_user=Depends(get_current_user)):
     # P44-AUTO-AGENT: read-bump-snapshot is one critical section —
     # concurrent updates used to land on the same config_version
     # and lose a snapshot. The read is inside the lock so each
     # writer bumps the version the previous writer committed.
+    _pat_agent_guard(request, mcp_enabled=payload.mcp_enabled,
+                     approval_policy=payload.approval_policy)
     async with _AGENT_MUTATION_LOCK:
         agent = await _get_owned(agent_id, current_user.id, db)
         _apply_payload(agent, payload)
@@ -1189,7 +1223,8 @@ async def import_agent_dry_run(payload: ImportIn,
 
 
 @router.post("/agents/import", status_code=201)
-async def import_agent(payload: ImportIn, db: AsyncSession = Depends(get_db),
+async def import_agent(payload: ImportIn, request: Request,
+                       db: AsyncSession = Depends(get_db),
                        current_user=Depends(get_current_user)):
     # P44-AUTO-AGENT: bundle validation is pre-effect (a refusal
     # burns no intent), then one claimed intent per import — a
@@ -1200,6 +1235,7 @@ async def import_agent(payload: ImportIn, db: AsyncSession = Depends(get_db),
     if clean is None:
         raise HTTPException(status_code=422,
                             detail="; ".join(report["errors"]) or "Invalid bundle")
+    _pat_agent_guard(request, approval_policy=clean["approval_policy"])
     shown_once: dict = {}
 
     async def _produce():
@@ -1240,7 +1276,7 @@ async def import_agent(payload: ImportIn, db: AsyncSession = Depends(get_db),
 
 
 @router.post("/agents/{agent_id}/duplicate", status_code=201)
-async def duplicate_agent(agent_id: str,
+async def duplicate_agent(agent_id: str, request: Request,
                           payload: KeyedIn | None = None,
                           db: AsyncSession = Depends(get_db),
                           current_user=Depends(get_current_user)):
@@ -1249,6 +1285,7 @@ async def duplicate_agent(agent_id: str,
     # import so concurrent copies get distinct names. A copy still
     # never inherits MCP exposure or a share link.
     src = await _get_owned(agent_id, current_user.id, db)
+    _pat_agent_guard(request, approval_policy=src.approval_policy)
     shown_once: dict = {}
 
     async def _produce():
@@ -1337,16 +1374,18 @@ async def list_agent_versions(agent_id: str, limit: int = 100,
 
 @router.post("/agents/{agent_id}/versions/{version}/restore")
 async def restore_agent_version(agent_id: str, version: int,
+                                request: Request,
                                 db: AsyncSession = Depends(get_db),
                                 current_user=Depends(get_current_user)):
     # P44-AUTO-AGENT: restore bumps config_version like update;
     # same critical section, read inside the lock.
     async with _AGENT_MUTATION_LOCK:
         return await _restore_agent_version_locked(
-            agent_id, version, db, current_user)
+            agent_id, version, db, current_user, request)
 
 
-async def _restore_agent_version_locked(agent_id, version, db, current_user):
+async def _restore_agent_version_locked(agent_id, version, db, current_user,
+                                        request=None):
     agent = await _get_owned(agent_id, current_user.id, db)
     row = await db.scalar(select(CustomAgentVersion).where(
         CustomAgentVersion.agent_id == agent.id,
@@ -1361,6 +1400,9 @@ async def _restore_agent_version_locked(agent_id, version, db, current_user):
     clean, _report = validate_bundle({"agent": snap}, set(ALL_TOOLS))
     if clean is None:
         raise HTTPException(status_code=422, detail="Version snapshot is invalid")
+    if request is not None:
+        _pat_agent_guard(request,
+                         approval_policy=clean["approval_policy"])
     agent.description = clean["description"]
     agent.system_prompt = clean["system_prompt"]
     agent.model_id = clean["model_id"]

@@ -110,6 +110,13 @@ _PAT_ALWAYS_BLOCKED_PREFIXES = (
 # - /settings/providers/{id}/models/refresh: a GET that fetches
 #   with the stored provider key and writes the model cache.
 _PAT_ALWAYS_BLOCKED_PATTERNS = (
+    # FIX24-SEC: the per-agent MCP endpoint lives outside /api, so
+    # no /api pattern ever saw it — an admin-lite PAT could call
+    # tools/call on any MCP-enabled agent with arbitrary arguments
+    # (direct tool execution, the artifact-MCP precedent of
+    # FIX23). Session-only for every scope; the read-only
+    # analytics MCP server is handled in pat_allows itself.
+    re.compile(r"^/mcp/agents(/|$)"),
     re.compile(r"^/devices(/|$)"),
     re.compile(r"^/connectors/[^/]+/(authorize|callback)$"),
     re.compile(r"^/chats/[^/]+/share$"),
@@ -315,6 +322,11 @@ _PAT_BLOCKED_MUTATION_PATTERNS = (
     re.compile(r"^/background-turns/[^/]+/steer$"),
     re.compile(r"^/teams/retry-agent$"),
     re.compile(r"^/projects/[^/]+/members(/[^/]+)?$"),
+    # FIX24-SEC: bulk memory deletion/ops ride a self-supplied
+    # confirm=true (the email-send precedent) — a leaked token
+    # could wipe filtered memory in one call. Single-memory
+    # writes stay ordinary admin-lite.
+    re.compile(r"^/memory/(forget|ops/apply)$"),
 )
 
 # Extra writes the "chat" scope allows on top of read.
@@ -370,6 +382,13 @@ def pat_allows(scopes: list[str], method: str, path: str) -> bool:
         return False
     if rel.startswith("/auth/"):
         return method == "GET" and rel == "/auth/me"
+    # FIX24-SEC: the analytics MCP server is read-only by
+    # construction and its route documents read-scope access, but
+    # its POST shape fell through to admin-lite-only. Any
+    # read-bearing scope may call it; a notify-only token may not
+    # (it holds no read grant).
+    if rel == "/mcp/analytics":
+        return bool({"read", "chat", "admin-lite"} & set(scopes))
     if method not in _SAFE_METHODS and any(
         pattern.match(rel) for pattern in _PAT_BLOCKED_MUTATION_PATTERNS
     ):
