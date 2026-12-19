@@ -199,7 +199,8 @@ async def create_artifact(payload: ArtifactIn, db: AsyncSession = Depends(get_db
         await db.commit()
         # P3-48: persist the reproduce manifest only after commit.
         if payload.reproduce is not None:
-            save_manifest(art.id, payload.reproduce)
+            # FIX23-SPEED: whole-store rewrite off the event loop.
+            await run_in_threadpool(save_manifest, art.id, payload.reproduce)
         return {"id": art.id, "version": ver.version}
 
     return await run_create_once(
@@ -306,7 +307,7 @@ async def create_chart_artifact_from_data(payload: ArtifactFromDataIn,
         # reproduce manifest is populated at generation time —
         # the rows are the recipe, and Reproduce rebuilds the
         # identical chart.
-        save_manifest(art.id, build_manifest(
+        await run_in_threadpool(save_manifest, art.id, build_manifest(
             kind="chart",
             params={"kind": payload.kind, "title": payload.title},
             source_text=_json.dumps(chart, ensure_ascii=False),
@@ -554,33 +555,46 @@ async def list_artifacts(db: AsyncSession = Depends(get_db),
     from sqlalchemy import func
 
     params = PaginationParams(limit=limit, offset=offset)
-    base = select(Artifact).where(Artifact.user_id == user.id)
+    conditions = [Artifact.user_id == user.id]
     if type:
-        base = base.where(Artifact.type == type)
+        conditions.append(Artifact.type == type)
     if term := q.strip():
         title_matches = Artifact.title.icontains(term, autoescape=True)
-        base = base.where(
+        conditions.append(
             or_(title_matches, current_artifact_text().icontains(term, autoescape=True))
             if search_content else title_matches
         )
     total = (await db.execute(
-        select(func.count()).select_from(base.subquery()))).scalar() or 0
+        select(func.count()).select_from(Artifact).where(
+            *conditions))).scalar() or 0
     # D-P4-A3-6 (F-P2-03): rows carry date + size. The size is the length
     # of the current version's content, computed in SQL over the existing
-    # current-version subquery — no schema change, no extra round trip.
-    size_expr = func.coalesce(func.length(current_artifact_text()), 0)
-    stmt = (
-        base.add_columns(size_expr.label("size_bytes"))
+    # current-version subquery — no schema change.
+    # FIX23-SPEED: page first, sizes second. With the size expression
+    # in the page query SQLite evaluated length(content) for every
+    # matching artifact before LIMIT (2,000 x 50 KB measured ~244 ms
+    # for a 50-row page); the same expression restricted to the
+    # page ids measures ~8 ms. Light columns too — the list never
+    # returns user_id/created_at.
+    rows = (await db.execute(
+        select(Artifact.id, Artifact.title, Artifact.type,
+               Artifact.language, Artifact.updated_at)
+        .where(*conditions)
         .order_by(desc(Artifact.updated_at), Artifact.id)
         .limit(params.limit)
-        .offset(params.offset)
-    )
-    rows = (await db.execute(stmt)).all()
+        .offset(params.offset))).all()
+    sizes: dict[str, int] = {}
+    if rows:
+        size_expr = func.coalesce(func.length(current_artifact_text()), 0)
+        sizes = dict((await db.execute(
+            select(Artifact.id, size_expr).where(
+                Artifact.id.in_([row[0] for row in rows])))).all())
     items = [
-        {"id": a.id, "title": a.title, "type": a.type, "language": a.language,
-         "updated_at": a.updated_at.isoformat() if a.updated_at else None,
-         "size_bytes": size_bytes}
-        for a, size_bytes in rows
+        {"id": row[0], "title": row[1], "type": row[2],
+         "language": row[3],
+         "updated_at": row[4].isoformat() if row[4] else None,
+         "size_bytes": sizes.get(row[0], 0)}
+        for row in rows
     ]
     return {"artifacts": items, "pagination": paginate(items, total, params)["pagination"]}
 
@@ -608,12 +622,14 @@ async def get_artifact(artifact_id: str, db: AsyncSession = Depends(get_db),
     art, ver = row
     if not ver and (version or revision_id is not None):
         raise HTTPException(status_code=404, detail="Version not found")
-    manifest = load_manifest(art.id)
+    # FIX23-SPEED: store reads off the event loop (cached parse,
+    # but a cold store is a whole-file parse).
+    manifest = await run_in_threadpool(load_manifest, art.id)
     # P3-55: surface the latest render-check verdict only when it was
     # run against this version — a stale verdict is never presented as
     # the current gate state.
     render_check = None
-    stored_check = load_render_check(art.id)
+    stored_check = await run_in_threadpool(load_render_check, art.id)
     if stored_check and stored_check.get("version") == (ver.version if ver else 1):
         render_check = stored_check
     return {"id": art.id, "title": art.title, "type": art.type,
@@ -656,7 +672,8 @@ async def render_check_artifact(artifact_id: str, db: AsyncSession = Depends(get
             label=f"artifact {artifact_id}")
     except BrowserUnavailableError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
-    record = save_render_check(artifact_id, latest.version, outcome)
+    record = await run_in_threadpool(
+        save_render_check, artifact_id, latest.version, outcome)
     return {"id": artifact_id, "version": latest.version,
             "revision_id": latest.id, "done": outcome["done"],
             "verdict": outcome["verdict"], "rounds": outcome["rounds"],
@@ -680,12 +697,13 @@ async def reproduce_artifact_endpoint(artifact_id: str, db: AsyncSession = Depen
     latest = (await db.execute(_artifact_versions(artifact_id).limit(1))).scalar_one_or_none()
     if latest is None:
         raise HTTPException(status_code=404, detail="Artifact has no saved version")
-    manifest = load_manifest(artifact_id)
+    manifest = await run_in_threadpool(load_manifest, artifact_id)
     if manifest is None:
         raise HTTPException(
             status_code=422,
             detail="No reproduce manifest is stored for this artifact.")
-    outcome = reproduce_artifact(art.type, latest.content or "", manifest)
+    outcome = await run_in_threadpool(
+        reproduce_artifact, art.type, latest.content or "", manifest)
     return {"id": artifact_id, "version": latest.version,
             "revision_id": latest.id, **outcome}
 
@@ -945,8 +963,8 @@ async def delete_artifact(artifact_id: str, db: AsyncSession = Depends(get_db),
         raise HTTPException(status_code=404, detail="Artifact not found")
     await db.delete(art)
     await db.commit()
-    delete_manifest(artifact_id)
-    delete_render_check(artifact_id)
+    await run_in_threadpool(delete_manifest, artifact_id)
+    await run_in_threadpool(delete_render_check, artifact_id)
     return {"ok": True}
 
 

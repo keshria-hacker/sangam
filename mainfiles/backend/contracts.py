@@ -566,11 +566,37 @@ class RunStore:
     for runs in flight. Completed runs are mirrored here by
     runs_routes.record_run so live and durable views agree on id,
     kind, state, tokens, and cost.
+
+    FIX23-SPEED: terminal records are bounded to the newest
+    ``MAX_TERMINAL`` — before, every run ever mirrored stayed for
+    the process life and the 5 s Runs poll scanned + sorted all of
+    them (20,000 records measured ~2 ms a poll and growing).
+    Non-terminal records are never evicted; an evicted terminal
+    run's durable AgentRun row is untouched (the live board pages
+    50, the WS snapshot 50, and get_run already reports agent time
+    as unknown when the live record is gone).
     """
+
+    MAX_TERMINAL = 2048
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._runs: dict[str, RunRecord] = {}
+
+    def _prune_locked(self) -> None:
+        """Caller holds the lock. Evict oldest terminal records
+        past the bound; the scan only runs once the store is
+        larger than the bound itself."""
+        if len(self._runs) <= self.MAX_TERMINAL:
+            return
+        terminal = [r for r in self._runs.values()
+                    if r.state.is_terminal]
+        excess = len(terminal) - self.MAX_TERMINAL
+        if excess <= 0:
+            return
+        terminal.sort(key=lambda r: r.updated_at)
+        for record in terminal[:excess]:
+            self._runs.pop(record.run_id, None)
 
     def create(self, kind: str, owner_id: str, title: str = "",
                run_id: str | None = None) -> RunRecord:
@@ -578,6 +604,7 @@ class RunStore:
                            kind=kind, owner_id=owner_id, title=title)
         with self._lock:
             self._runs[record.run_id] = record
+            self._prune_locked()
         try:
             from .run_events import publish_run_event  # noqa: PLC0415 — lazy: contracts stays dependency-light
 
@@ -595,6 +622,9 @@ class RunStore:
 
     def list_for_owner(self, owner_id: str) -> list[RunRecord]:
         with self._lock:
+            # Direct record.transition() callers bypass the store,
+            # so the poll path also enforces the bound.
+            self._prune_locked()
             return [r for r in self._runs.values() if r.owner_id == owner_id]
 
     def transition(self, run_id: str, new_state: RunState, **kwargs: Any) -> RunRecord:
@@ -603,6 +633,8 @@ class RunStore:
             if record is None:
                 raise KeyError(f"Unknown run {run_id}")
             record.transition(new_state, **kwargs)
+            if new_state.is_terminal:
+                self._prune_locked()
             return record
 
 

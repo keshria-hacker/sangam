@@ -52,11 +52,13 @@ import hashlib
 import json
 import logging
 import re
+import threading
+from collections import OrderedDict
 from datetime import UTC, datetime, time, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from sqlalchemy import case, delete, func, select
+from sqlalchemy import case, delete, func, or_, select, text, update
 from sqlalchemy.exc import IntegrityError
 
 from .telling_models import TellingEvent
@@ -534,13 +536,17 @@ async def acknowledge_all(
         TellingEvent.user_id == user_id,
         TellingEvent.status == "pending",
     ))).scalars().all()
+    # FIX23-SPEED: deliverability depends only on urgent-or-not-quiet,
+    # so the timezone window is computed once, not per row (the old
+    # per-event quiet_window cost ~17 us x every pending row).
+    quiet = in_quiet_hours(prefs, moment)
     count = 0
     for event in rows:
         if importance is not None and event.importance != importance:
             continue
         if not prefs["sources"].get(event.source, True):
             continue
-        if not _is_deliverable(event, prefs, moment):
+        if quiet and event.importance != "urgent":
             continue
         event.status = "acknowledged"
         event.acknowledged_at = _naive_utc(now)
@@ -1058,15 +1064,48 @@ async def collect_sources(
     return counts
 
 
-def event_out(event: TellingEvent) -> dict[str, Any]:
+# FIX23-SPEED: the 60 s strip poll re-scrubbed every pending
+# title/body through ~160 secret regexes (~0.2-1.3 ms per text;
+# 5,000 deliverable tellings measured ~12.7 s per digest). Stored
+# words are already scrubbed at write time (FIX9-JARVIS); the read
+# scrub stays as the legacy-row defence, but its result is a pure
+# function of the text, so cache it keyed by the text hash (the
+# original words are never retained) in a bounded LRU. A changed
+# telling is a different hash and is scrubbed fresh.
+_SCRUB_CACHE_MAX = 2048
+_scrub_cache: OrderedDict[bytes, str] = OrderedDict()
+_scrub_cache_lock = threading.Lock()
+
+
+def _scrub_cached(text: str) -> str:
+    if not text or len(text) > 4096:
+        from .agent_runtime.approval import _scrub_preview_text
+
+        return _scrub_preview_text(text or "")
+    key = hashlib.sha256(text.encode("utf-8", "surrogatepass")).digest()
+    with _scrub_cache_lock:
+        hit = _scrub_cache.get(key)
+        if hit is not None:
+            _scrub_cache.move_to_end(key)
+            return hit
     from .agent_runtime.approval import _scrub_preview_text
 
+    scrubbed = _scrub_preview_text(text)
+    with _scrub_cache_lock:
+        _scrub_cache[key] = scrubbed
+        _scrub_cache.move_to_end(key)
+        while len(_scrub_cache) > _SCRUB_CACHE_MAX:
+            _scrub_cache.popitem(last=False)
+    return scrubbed
+
+
+def event_out(event: TellingEvent) -> dict[str, Any]:
     return {
         "id": event.id,
         "source": event.source,
         "importance": event.importance,
-        "title": _scrub_preview_text(event.title or ""),
-        "body": _scrub_preview_text(event.body or ""),
+        "title": _scrub_cached(event.title or ""),
+        "body": _scrub_cached(event.body or ""),
         "surface": event.surface,
         "status": event.status,
         "repeat_count": event.repeat_count,
@@ -1090,13 +1129,127 @@ async def pending_events(db: Any, user_id: str) -> list[TellingEvent]:
 
 
 def _plain_lines(events: list[TellingEvent]) -> list[str]:
-    from .agent_runtime.approval import _scrub_preview_text
-
-    return [f"- {_scrub_preview_text(event.title or '')}"
-            + (f" — {_scrub_preview_text(event.body)}"
+    return [f"- {_scrub_cached(event.title or '')}"
+            + (f" — {_scrub_cached(event.body)}"
                if event.body else "")
             for event in events]
 
+
+async def _digest_pending(
+    db: Any, user_id: str, prefs: dict, moment: datetime,
+) -> tuple[list[TellingEvent], int, bool]:
+    """(deliverable rows, held count, quiet) for the digest poll.
+
+    FIX23-SPEED: the old digest hydrated every pending row whole,
+    filtered sources in Python, and ran the timezone quiet-window
+    twice per row — then discarded the held rows except for their
+    count. Deliverability is urgent-or-not-quiet, so: telling off
+    reads no rows at all (FIX3-CHAT silence preserved), source-off
+    filtering rides the query, and in quiet hours only urgent rows
+    hydrate while the held remainder is one SQL count. Payload
+    fields and ordering are unchanged.
+    """
+    quiet = in_quiet_hours(prefs, moment)
+    if not prefs["enabled"]:
+        return [], 0, quiet
+    conditions = [
+        TellingEvent.user_id == user_id,
+        TellingEvent.status == "pending",
+    ]
+    disabled = [source for source, on in prefs["sources"].items()
+                if not on]
+    if disabled:
+        conditions.append(or_(
+            TellingEvent.source.is_(None),
+            TellingEvent.source.notin_(disabled)))
+    held_count = 0
+    if quiet:
+        held_count = (await db.execute(
+            select(func.count()).select_from(TellingEvent).where(
+                *conditions,
+                or_(TellingEvent.importance.is_(None),
+                    TellingEvent.importance != "urgent")))).scalar() or 0
+        conditions.append(TellingEvent.importance == "urgent")
+    rows = (await db.execute(select(TellingEvent).where(
+        *conditions).order_by(TellingEvent.created_at))).scalars().all()
+    deliverable = sorted(rows, key=lambda e: (
+        -_RANK.get(e.importance, 0), e.created_at or datetime.min))
+    return deliverable, held_count, quiet
+
+
+async def digest_fingerprint(
+    db: Any, user_id: str, prefs: dict, blob: dict,
+    moment: datetime | None = None,
+) -> tuple[str, bool]:
+    """(ETag, speakable) for the digest poll, from light columns.
+
+    FIX23-SPEED: the 60 s poll built the whole payload (hydration
+    + scrub + serialise, seconds at a few thousand pending) only
+    to hash it for a 304. Title/body words change only through
+    ``tell()``, which bumps repeat_count + updated_at, so id +
+    every mutable/payload field + word lengths decide the payload
+    (the FIX21 background-turn fingerprint precedent). One SQL
+    aggregate concatenates the light fields in id order, so no
+    row hydrates in Python. Speakable is reported separately: a
+    pending speak sentence must never be 304'd away.
+    """
+    moment = _naive_utc(moment)
+    quiet = in_quiet_hours(prefs, moment)
+    material_rows = ""
+    speakable = False
+    if prefs["enabled"]:
+        disabled = [source for source, on in prefs["sources"].items()
+                    if not on]
+        params: dict[str, Any] = {
+            "user_id": user_id,
+            "speak_urgent": 1 if prefs["speak_urgent"] else 0,
+            "voice": 1 if blob.get("voiceAutoSpeak") and not quiet else 0,
+        }
+        source_clause = ""
+        if disabled:
+            names = []
+            for index, source in enumerate(disabled):
+                key = f"disabled_{index}"
+                params[key] = source
+                names.append(f":{key}")
+            source_clause = (
+                " AND (source IS NULL OR source NOT IN ("
+                + ", ".join(names) + "))")
+        row = (await db.execute(text(
+            "SELECT group_concat(x, char(10)), coalesce(sum(sp), 0)"
+            " FROM (SELECT"
+            " id || char(31) || coalesce(source, '')"
+            " || char(31) || coalesce(importance, '')"
+            " || char(31) || coalesce(length(title), 0)"
+            " || char(31) || coalesce(length(body), 0)"
+            " || char(31) || coalesce(surface, '')"
+            " || char(31) || coalesce(repeat_count, 0)"
+            " || char(31) || coalesce(escalated_at, '')"
+            " || char(31) || coalesce(spoken, 0)"
+            " || char(31) || coalesce(deliver_after, '')"
+            " || char(31) || coalesce(created_at, '')"
+            " || char(31) || coalesce(acknowledged_at, '')"
+            " || char(31) || coalesce(ack_via, '')"
+            " || char(31) || coalesce(shown_count, 0)"
+            " || char(31) || coalesce(updated_at, '') AS x,"
+            " CASE WHEN coalesce(spoken, 0) = 0 AND ("
+            " (importance = 'urgent' AND :speak_urgent = 1)"
+            " OR (importance IN ('needs-you', 'urgent')"
+            " AND :voice = 1)) THEN 1 ELSE 0 END AS sp"
+            " FROM telling_events"
+            " WHERE user_id = :user_id AND status = 'pending'"
+            + source_clause
+            + " ORDER BY id)"), params)).first()
+        if row is not None:
+            material_rows = row[0] or ""
+            speakable = bool(row[1])
+    head = json.dumps(
+        [prefs, bool(blob.get("voiceAutoSpeak")), quiet],
+        ensure_ascii=False, separators=(",", ":"), default=str,
+        sort_keys=True)
+    digest_hash = hashlib.sha256(head.encode())
+    digest_hash.update(material_rows.encode())
+    return '"' + digest_hash.hexdigest()[:32] + '"', speakable
 
 async def digest(
     db: Any, *, user_id: str, now: datetime | None = None,
@@ -1113,16 +1266,12 @@ async def digest(
         loaded_prefs, loaded_blob = await load_prefs(db, user_id)
         prefs = prefs or loaded_prefs
         blob = blob if blob is not None else loaded_blob
-    pending = await pending_events(db, user_id)
     # FIX3-CHAT: switching telling (or a source) off silences what is
     # already queued too — before, a pending urgent telling was still
-    # shown and spoken after he turned it off.
-    if not prefs["enabled"]:
-        pending = []
-    else:
-        pending = [e for e in pending if prefs["sources"].get(e.source, True)]
-    deliverable = [e for e in pending if _is_deliverable(e, prefs, moment)]
-    held = [e for e in pending if not _is_deliverable(e, prefs, moment)]
+    # shown and spoken after he turned it off. _digest_pending keeps
+    # that silence without hydrating the queue to discard it.
+    deliverable, held_count, quiet = await _digest_pending(
+        db, user_id, prefs, moment)
     needs = [e for e in deliverable if e.importance in ("needs-you", "urgent")]
     info = [e for e in deliverable if e.importance == "info"]
     fresh = [e for e in deliverable if not e.shown_count]
@@ -1133,16 +1282,28 @@ async def digest(
     # forever, on the weak laptop/phone path. Marking 0 -> 1 keeps
     # fresh_count and every payload field identical; the stored
     # count now caps at 1 instead of counting polls.
-    for event in fresh:
-        event.shown_count = 1
+    # FIX23-SPEED: one bulk UPDATE per 500 fresh rows instead of an
+    # ORM dirty-flush UPDATE per row; committed values are set on
+    # the in-session objects without re-dirtying them.
     if fresh:
-        await db.flush()
+        from sqlalchemy.orm.attributes import set_committed_value
+
+        fresh_ids = [e.id for e in fresh]
+        for start in range(0, len(fresh_ids), 500):
+            await db.execute(
+                update(TellingEvent).where(
+                    TellingEvent.id.in_(fresh_ids[start:start + 500]),
+                    or_(TellingEvent.shown_count.is_(None),
+                        TellingEvent.shown_count == 0))
+                .values(shown_count=1)
+                .execution_options(synchronize_session=False))
+        for event in fresh:
+            set_committed_value(event, "shown_count", 1)
 
     # Spoken rules: voice session active (voiceAutoSpeak) hears
     # needs-you/urgent outside quiet hours; urgent is also spoken
     # when he enabled speak_urgent, even in quiet hours. Each event
     # is spoken once (escalation resets the flag for the one re-tell).
-    quiet = in_quiet_hours(prefs, moment)
     voice_session = bool(blob.get("voiceAutoSpeak"))
     speakable = []
     for event in needs:
@@ -1154,9 +1315,7 @@ async def digest(
             speakable.append(event)
     speak_text = ""
     if speakable:
-        from .agent_runtime.approval import _scrub_preview_text
-
-        titles = "; ".join(_scrub_preview_text(event.title or "")
+        titles = "; ".join(_scrub_cached(event.title or "")
                            for event in speakable[:3])
         more = len(speakable) - 3
         speak_text = titles + (f"; and {more} more waiting for you." if more > 0 else ".")
@@ -1166,13 +1325,13 @@ async def digest(
         "quiet_now": quiet,
         "needs_you": [event_out(e) for e in needs],
         "info": [event_out(e) for e in info],
-        "held_count": len(held),
+        "held_count": held_count,
         "fresh_count": len(fresh),
         "counts": {
             "urgent": sum(1 for e in needs if e.importance == "urgent"),
             "needs_you": sum(1 for e in needs if e.importance == "needs-you"),
             "info": len(info),
-            "held": len(held),
+            "held": held_count,
         },
         "speak": {"text": speak_text,
                   "event_ids": [e.id for e in speakable]},
@@ -1194,8 +1353,11 @@ async def what_needs_me(
         pending = []
     else:
         pending = [e for e in pending if prefs["sources"].get(e.source, True)]
-    deliverable = [e for e in pending if _is_deliverable(e, prefs, moment)]
-    held = [e for e in pending if not _is_deliverable(e, prefs, moment)]
+    quiet = in_quiet_hours(prefs, moment)
+    deliverable = [e for e in pending
+                   if not quiet or e.importance == "urgent"]
+    held = [e for e in pending
+            if quiet and e.importance != "urgent"]
     sections: dict[str, list[TellingEvent]] = {
         "approvals": [e for e in deliverable if e.source == "approval"],
         "failures": [e for e in deliverable
@@ -1231,7 +1393,7 @@ async def what_needs_me(
         "summary": "\n".join(lines),
         "counts": {key: len(value) for key, value in sections.items()},
         "held_count": len(held),
-        "quiet_now": in_quiet_hours(prefs, moment),
+        "quiet_now": quiet,
         "items": [event_out(e) for e in deliverable],
     }
 
@@ -1249,7 +1411,9 @@ async def briefing_lines(
         pending = []
     else:
         pending = [e for e in pending if prefs["sources"].get(e.source, True)]
-    deliverable = [e for e in pending if _is_deliverable(e, prefs, moment)]
+    quiet = in_quiet_hours(prefs, moment)
+    deliverable = [e for e in pending
+                   if not quiet or e.importance == "urgent"]
     if not deliverable:
         return ["What needs you:", "- Nothing needs you right now.", ""], 0
     lines = ["What needs you:"] + _plain_lines(deliverable[:10])
