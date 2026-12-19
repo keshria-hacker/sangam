@@ -443,11 +443,22 @@ export async function renderStudioSection(container) {
       savedGenDraft = submittedGenDraft;
       syncGenDraft();
       let genPollDelay = 3000;
+      let genEtag = null; // FIX48-D: conditional poll (media/motion parity)
       const poll = async () => {
         if (!container.isConnected) return;
         if (document.hidden) { setTimeout(poll, genPollDelay); return; }
         try {
-          const data = await (await apiFetch(`/media-jobs/${encodeURIComponent(job.id)}`)).json();
+          const res = await apiFetch(`/media-jobs/${encodeURIComponent(job.id)}`, {
+            headers: genEtag ? { 'X-Sangam-If-None-Match': genEtag } : {},
+          });
+          if (res.status === 304) {
+            // Unchanged job: 0 B body, no DOM rewrite, same cadence.
+            genPollDelay = 3000;
+            setTimeout(poll, genPollDelay);
+            return;
+          }
+          genEtag = res.headers.get('etag') || genEtag;
+          const data = await res.json();
           const r = data.result || {};
           if (data.status === 'succeeded' && r.media_id) {
             const blob = await (await apiFetch(`/media/${encodeURIComponent(r.media_id)}`)).blob();

@@ -95,8 +95,11 @@ def test_strip_reveals_active_and_more():
 
 
 def test_muted_preview_uses_text_role_not_disabled():
-    assert ".studio-preview-muted{color:var(--text-tertiary);}" \
-        in STYLE
+    # FIX48-D: the preview no longer renders a muted element, so
+    # the dead .studio-preview-muted rule was trimmed; the live
+    # preview text roles stay token-driven (never disabled text).
+    assert ".studio-preview-muted" not in STYLE
+    assert ".studio-preview-reply{background:transparent" in STYLE
 
 
 def test_night_scheduler_plain_words():

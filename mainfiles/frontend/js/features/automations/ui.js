@@ -242,7 +242,7 @@ async function loadTriggers(bodyEl) {
     }
     wrap.innerHTML = (allTriggers.length > 50 ? `<p class="settings-hint">Showing the first 50 of ${allTriggers.length} triggers.</p>` : '') + triggers.map((t) => {
       const target = t.target_kind === 'automation'
-        ? `automation ${t.target_id || '—'}` : `agent task: ${(t.config?.task || '').slice(0, 60) || '—'}`;
+        ? `automation ${t.target_id || '—'}` : `agent task: ${(t.task_preview || '').slice(0, 60) || '—'}`;
       const schedule = t.kind === 'cron' ? (t.cron_expr || '—')
         : t.kind === 'webhook' ? `another app calls Sangam${t.webhook_token_set ? ' · secret set' : ' · no secret yet'}` : 'a program asks (API)';
       return `
@@ -275,7 +275,6 @@ async function loadTriggers(bodyEl) {
     restoreCardFocus(wrap, keptFocus);
     wrap.querySelectorAll('.hub-card').forEach((card) => {
       const id = card.dataset.id;
-      const trigger = triggers.find((x) => x.id === id);
       card.querySelector('[data-act="fire"]')?.addEventListener('click', async (e) => {
         const btn = e.currentTarget;
         cardBusy(card, true);
@@ -301,10 +300,14 @@ async function loadTriggers(bodyEl) {
         const enabled = toggle.checked;
         cardBusy(card, true);
         try {
+          // FIX48-D: list rows carry only a task preview; the
+          // toggle PUTs the whole trigger, so load it whole first.
+          const whole = await (await apiFetch(
+            `/run-triggers/${encodeURIComponent(id)}`)).json();
           await apiFetch(`/run-triggers/${encodeURIComponent(id)}`, {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ ...trigger, enabled }),
+            body: JSON.stringify({ ...whole, enabled }),
           });
           showToast({ type: 'success', title: enabled ? 'Trigger enabled' : 'Trigger paused' });
           await loadTriggers(bodyEl);
@@ -314,7 +317,18 @@ async function loadTriggers(bodyEl) {
           if (card.isConnected) cardBusy(card, false);
         }
       });
-      card.querySelector('[data-act="edit"]')?.addEventListener('click', () => openTriggerForm(bodyEl, trigger));
+      card.querySelector('[data-act="edit"]')?.addEventListener('click', async () => {
+        // FIX48-D: edit needs the whole config (the list carries a
+        // preview only); if it cannot load, do not open a form
+        // whose save would shrink the stored task.
+        try {
+          const whole = await (await apiFetch(
+            `/run-triggers/${encodeURIComponent(id)}`)).json();
+          void openTriggerForm(bodyEl, whole);
+        } catch (err) {
+          showToast({ type: 'error', title: 'Could not load this trigger to edit', message: err?.message });
+        }
+      });
       card.querySelector('[data-act="del"]')?.addEventListener('click', async () => {
         if (card.dataset.busy) return;
         card.dataset.busy = '1'; cardBusy(card, true);

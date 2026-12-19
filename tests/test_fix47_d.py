@@ -70,8 +70,8 @@ def _request(etag=None):
 def test_first_load_dead_css_gone_sidebar_fingerprint():
     total, _names = _first_load()
     assert total <= 455_000, total  # budget unchanged, never raised
-    assert total == 454_889, total
-    assert total < 455_000  # seam: A/C eager growth offset D trim; merged 454,889, headroom 111 honest thin
+    assert total == 454_512, total
+    assert total < 455_000  # seam: A/C eager growth offset D trim; FIX48-D dead-CSS trim: 454,512, headroom 488
     css = (_FE / "css/style.css").read_text(encoding="utf-8")
     for dead in (".agent-step{", ".agent-thought", ".ca-step{",
                  ".ca-tool-name", ".insp-prov", ".team-specialist{",

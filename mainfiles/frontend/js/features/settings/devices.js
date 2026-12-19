@@ -260,6 +260,11 @@ export async function renderDevicesSection(container, options = {}) {
   let submittedName = '';
   let writing = false;
   let pairingsRequest = 0;
+  // FIX48-D: identical poll answers skip the rebuild (the 3 s/15 s
+  // pairing poll re-created every row + listener and dropped focus
+  // from Approve/Revoke buttons even when nothing changed).
+  let lastPairingsRender = null;
+  let lastPairedRender = null;
   let countdown;
   let pollTimer;
   let currentPairingId = null;
@@ -484,6 +489,11 @@ export async function renderDevicesSection(container, options = {}) {
 
   function renderPairings(list) {
     const rows = (list || []).filter((p) => ['pending', 'requested', 'approved'].includes(p.status));
+    const signature = JSON.stringify(rows.map((p) => [
+      p.pairing_id, p.device_name, p.status, p.requested_ip,
+      p.requested_ua, p.code, p.expires_at]));
+    if (signature === lastPairingsRender) return;
+    lastPairingsRender = signature;
     if (!rows.length) {
       pairingsList.innerHTML = '<p class="settings-hint">No pairings waiting.</p>';
       return;
@@ -559,6 +569,11 @@ export async function renderDevicesSection(container, options = {}) {
 
   function renderPaired(list) {
     const rows = list || [];
+    const signature = JSON.stringify(rows.map((d) => [
+      d.id, d.device_name, d.created_at, d.expires_at,
+      d.last_used_at, d.revoked]));
+    if (signature === lastPairedRender) return;
+    lastPairedRender = signature;
     if (!rows.length) {
       pairedList.innerHTML = '<p class="settings-hint">No devices paired yet.</p>';
       return;
