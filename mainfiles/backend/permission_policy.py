@@ -66,7 +66,21 @@ _RM_TARGET = (
     r"|(?:\.\./)+\.\.(?:/(?:\*|\.|\.\*))?"
     r"|(?:\.\./)+(?:\*|\.\*)|\*"
     r"|/+home(?:/[^/\s'\"]+)?(?:/(?:\*|\.|\.\*)?)?"
-    r"|/+" + _SYSTEM_ROOTS + r"(?:/(?:\*|\.|\.\*)?)?)")
+    r"|/+" + _SYSTEM_ROOTS + r"(?:/(?:\*|\.|\.\*)?)?"
+    # FIX31-BACKEND: dot-segment spellings resolving onto a
+    # protected root were only ask-tier — /./etc, /etc/./,
+    # /tmp/../etc and /home/<a>/../<b> (another home) delete
+    # exactly what /etc and /home/<b> delete. Scoped children
+    # (/tmp/../build, ./build) stay allowed: the resolved final
+    # component must be the protected root itself.
+    r"|/+(?:\./)+(?:home(?:/[^/\s'\"]+)?|" + _SYSTEM_ROOTS + r")"
+    r"(?:/(?:\*|\.|\.\*)?)?"
+    r"|/+(?:home(?:/[^/\s'\"]+)?|" + _SYSTEM_ROOTS + r")/\./?"
+    r"|/+(?:[^/\s'\"]+/)+\.\./"
+    r"(?:home(?:/[^/\s'\"]+)?|" + _SYSTEM_ROOTS + r")"
+    r"(?:/(?:\*|\.|\.\*)?)?"
+    r"|/+home/[^/\s'\"]+/\.\./[^/\s'\"]+"
+    r"(?:/(?:\*|\.|\.\*)?)?)")
 _RM_FLAG = r"(?:-[a-zA-Z]*[rf][a-zA-Z]*\b|--recursive\b|--force\b)"
 _CHMOD_TARGET = (
     # FIX28-SEC: /home/<user>/. and /etc/. (the dot spelling of
@@ -88,7 +102,16 @@ _SYSTEM_WRITE_TARGET = (
     r"(?:/etc/|/root/|~[A-Za-z0-9_-]*/\.ssh/"
     r"|\$\{?HOME\}?/\.ssh/|/home/[^/\s'\"]+/\.ssh/"
     r"|(?:~[A-Za-z0-9_-]*|\$\{?HOME\}?)"
-    r"/\.(?:bashrc|zshrc|profile|bash_profile|zshenv)\b)")
+    r"/\.(?:bashrc|zshrc|profile|bash_profile|zshenv)\b"
+    # FIX31-BACKEND: persistence locations are the authorized_keys
+    # twin — an autostart entry, a user systemd unit or a cron
+    # spool file runs attacker code at every login/boot, and a
+    # /proc/sys write reconfigures the kernel. Scoped config
+    # writes (~/.config/app/…) stay allowed.
+    r"|(?:~[A-Za-z0-9_-]*|\$\{?HOME\}?|/home/[^/\s'\"]+)"
+    r"/\.(?:config/autostart|config/systemd/user|"
+    r"local/share/systemd/user)/"
+    r"|/var/spool/cron/|/proc/sysrq-trigger\b|/proc/sys/)")
 _GIT_FORCE = (r"(?:--force(?!-with-lease)\b"
               r"|(?<![-\w])-[a-zA-Z]*f[a-zA-Z]*\b)")
 # FIX27-SEC: HEAD:refs/heads/main is the default branch spelled
@@ -226,6 +249,50 @@ DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
             r"(?:main|master)(?![\w/-]))"),
         "Force-pushing the default branch rewrites shared history. "
         "Push to a feature branch, or force-push by hand after review.",
+    ),
+    (
+        # FIX31-BACKEND: rsync --delete onto a protected root is
+        # rm -rf of that root spelled as a mirror (an empty
+        # source empties /etc or ~), and moving a protected root
+        # away breaks the host the same way. The protected path
+        # must be the rsync destination (final argument) or the
+        # mv source, so mirroring /etc into ./backup and moving
+        # scoped paths stay allowed.
+        "destructive-bash/rsync-delete-root",
+        re.compile(
+            r"\brsync\b[^;&|]*--delete(?:-[a-z]+)?\b[^;&|]*"
+            r"\s['\"]?(?:/+|~[A-Za-z0-9_-]*/?"
+            r"|\$\{?HOME\}?/?|\.\.?/?"
+            r"|/+home(?:/[^/\s'\"]+)?/?"
+            r"|/+" + _SYSTEM_ROOTS + r"/?)"
+            r"['\"]?(?:\s*(?:;|$|&))"),
+        "Mirroring with --delete onto a root/home/system "
+        "directory deletes its contents. Mirror into a scoped "
+        "workspace path instead.",
+    ),
+    (
+        "destructive-bash/mv-root",
+        re.compile(
+            r"\bmv\b[^;&|]*\s['\"]?(?:/+|~[A-Za-z0-9_-]*"
+            r"|\$\{?HOME\}?|\.\.?"
+            r"|/+home(?:/[^/\s'\"]+)?"
+            r"|/+" + _SYSTEM_ROOTS + r")"
+            r"['\"]?\s+\S"),
+        "Moving a root/home/system directory away breaks the "
+        "host. Move a scoped workspace path instead.",
+    ),
+    (
+        # FIX31-BACKEND: shredding a credential file destroys the
+        # login it protects (the system-write twin); shredding a
+        # scoped file is ask-tier in the classifier.
+        "destructive-bash/shred-credential",
+        re.compile(
+            r"\bshred\b[^;&|]*\s['\"]?(?:"
+            r"(?:~[A-Za-z0-9_-]*|\$\{?HOME\}?|/home/[^/\s'\"]+)"
+            r"/\.ssh/|/etc/(?:shadow|passwd|sudoers)\b)"),
+        "Shredding a credential file destroys the login it "
+        "protects. Do it by hand outside Sangam if you really "
+        "mean it.",
     ),
 ]
 

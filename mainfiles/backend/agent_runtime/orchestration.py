@@ -325,13 +325,30 @@ def propose_from_eval(eval_before: dict, eval_after: dict,
     act (Settings), never this function's side effect.
     """
     def _score(e: dict) -> float:
-        try:
-            return float(e.get("score"))
-        except (TypeError, ValueError):
-            passed, cases = e.get("passed"), e.get("cases")
-            if isinstance(passed, (int, float)) and cases:
-                return float(passed) / float(cases)
-            return 0.0
+        # FIX31-BACKEND: a string cases count 500'd (float()
+        # outside the try), and inf/nan scores produced a
+        # nan delta that serialises as invalid JSON. Junk reads
+        # as no score, like a missing one.
+        import math
+
+        def _finite(value: object) -> float | None:
+            if isinstance(value, bool) or not isinstance(
+                    value, (int, float, str)):
+                return None
+            try:
+                number = float(value)
+            except ValueError:
+                return None
+            return number if math.isfinite(number) else None
+
+        score = _finite(e.get("score"))
+        if score is not None:
+            return score
+        passed = _finite(e.get("passed"))
+        cases = _finite(e.get("cases"))
+        if passed is not None and cases:
+            return passed / cases
+        return 0.0
 
     before, after = _score(eval_before or {}), _score(eval_after or {})
     return {"applied": False,

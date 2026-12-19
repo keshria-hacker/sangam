@@ -80,7 +80,10 @@ def _steering_for(run_id: str) -> SteeringQueue:
 
 
 class PlanIn(BaseModel):
-    tool_calls: list[dict] = Field(default_factory=list)
+    # FIX31-BACKEND: bounded like every other list input — an
+    # unbounded plan/flow/compact/hive list was body-cap sized
+    # work on the event loop.
+    tool_calls: list[dict] = Field(default_factory=list, max_length=500)
 
 
 @router.post("/agent/runtime/plan")
@@ -95,9 +98,9 @@ async def runtime_plan(payload: PlanIn):
 
 
 class ContractIn(BaseModel):
-    required: list[str] = Field(default_factory=list)
-    offered: list[str] = Field(default_factory=list)
-    executable: list[str] = Field(default_factory=list)
+    required: list[str] = Field(default_factory=list, max_length=500)
+    offered: list[str] = Field(default_factory=list, max_length=500)
+    executable: list[str] = Field(default_factory=list, max_length=500)
 
 
 @router.post("/agent/runtime/contract")
@@ -129,9 +132,9 @@ async def runtime_contract_check(payload: ContractCheckIn):
 
 
 class CompactIn(BaseModel):
-    messages: list[dict] = Field(default_factory=list)
-    read_files: list[str] = Field(default_factory=list)
-    modified_files: list[str] = Field(default_factory=list)
+    messages: list[dict] = Field(default_factory=list, max_length=2000)
+    read_files: list[str] = Field(default_factory=list, max_length=1000)
+    modified_files: list[str] = Field(default_factory=list, max_length=1000)
 
 
 @router.post("/agent/runtime/compact")
@@ -149,9 +152,9 @@ async def runtime_branches():
 
 
 class ResumeIn(BaseModel):
-    messages: list[dict] = Field(default_factory=list)
-    read_files: list[str] = Field(default_factory=list)
-    modified_files: list[str] = Field(default_factory=list)
+    messages: list[dict] = Field(default_factory=list, max_length=2000)
+    read_files: list[str] = Field(default_factory=list, max_length=1000)
+    modified_files: list[str] = Field(default_factory=list, max_length=1000)
 
 
 @router.post("/agent/runtime/branches/{branch_id}/resume")
@@ -289,7 +292,7 @@ async def runtime_verify(payload: VerifyIn):
 
 
 class FlowIn(BaseModel):
-    tasks: list[dict] = Field(default_factory=list)
+    tasks: list[dict] = Field(default_factory=list, max_length=2000)
 
 
 @router.post("/agent/runtime/flow")
@@ -303,7 +306,7 @@ async def runtime_flow(payload: FlowIn):
 
 
 class HiveIn(BaseModel):
-    inbox: list[dict] = Field(default_factory=list)
+    inbox: list[dict] = Field(default_factory=list, max_length=1000)
 
 
 @router.post("/agent/runtime/hive/drain")

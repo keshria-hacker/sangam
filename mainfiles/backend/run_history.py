@@ -376,6 +376,10 @@ _SECRET_KEY_HINTS = (
     "passwd", "passcode", "token", "authorization", "credential",
     "private_key", "verification_code", "otp", "pairing_code",
     "recovery_phrase", "backup_phrase", "csrf", "xsrf",
+    # FIX31-BACKEND: PKCE/OAuth credential names (approval
+    # preview parity).
+    "code_verifier", "codeverifier", "client_assertion",
+    "clientassertion", "device_code", "devicecode",
 )
 # FIX8-SEC: segment hints — "x-api-key" contains neither "api_key"
 # nor "apikey", and auth/bearer/session/cookie/webhook keys rode

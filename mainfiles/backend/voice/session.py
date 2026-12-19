@@ -161,6 +161,12 @@ _SENSITIVE_TOKENS = frozenset({
     # an mpin change. Bare "pin" stays voice-approvable
     # (pin_note); the pin compounds below are the credential.
     "beneficiary", "payee", "voucher", "coupon", "mpin",
+    # FIX31-BACKEND: external (MCP) money/destroy verbs still
+    # voice-approvable — void/wire/donate/recharge move money,
+    # shred/empty/deprovision destroy or remove access. Ordinary
+    # creates/reads (create_note, write_file) stay approvable.
+    "void", "wire", "donate", "recharge", "shred", "empty",
+    "deprovision", "expunge",
 })
 
 # FIX13-CHAT: inflected forms (deletes, deleting, deletion,

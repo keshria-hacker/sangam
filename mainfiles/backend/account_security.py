@@ -374,6 +374,18 @@ _PAT_BLOCKED_MUTATION_PATTERNS = (
     # reminders/run twin — firing the owner's reminder
     # notifications is a send, not an ordinary write.
     re.compile(r"^/life/reminders/notify-due$"),
+    # FIX31-BACKEND: still-open doors of the same kinds. An
+    # admin-lite PAT could run the staged team pipeline
+    # (plan -> spec -> execute -> verify -> fix, the /teams/run
+    # execution start under another name, with lookout_confirmed
+    # self-supplied past the block gate), and start a knowledge
+    # crawl by self-supplying approved=true — including
+    # allow_local=true, which bypasses the public-address SSRF
+    # check and fetches localhost/LAN pages into the owner's
+    # knowledge store. Reads, crawl cancel, pipeline goals and
+    # ordinary admin-lite writes unchanged.
+    re.compile(r"^/teams/pipeline$"),
+    re.compile(r"^/knowledge/crawl$"),
 )
 
 # Extra writes the "chat" scope allows on top of read.

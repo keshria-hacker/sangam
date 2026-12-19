@@ -65,7 +65,10 @@ _EXTRA_BLOCK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
     ),
     (
         "shell-guard/shutdown",
-        re.compile(r"\b(shutdown|reboot|poweroff|halt)\b"),
+        # FIX31-BACKEND: init/telinit 0/6 is shutdown/reboot
+        # under its other name.
+        re.compile(r"\b(shutdown|reboot|poweroff|halt)\b"
+                   r"|\b(?:init|telinit)\s+[06]\b"),
         "Shutting down or rebooting the host is irreversible from the "
         "agent. Do it by hand outside Sangam if you really mean it.",
     ),
@@ -139,8 +142,58 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
     (
         "shell-guard/docker-destructive",
         # FIX9-JARVIS: docker volume prune was allow-tier.
-        re.compile(r"\bdocker\b[^;&|]*\b(rm|rmi|prune|volume\s+rm)\b"),
+        # FIX31-BACKEND: compose down -v/--volumes deletes the
+        # volumes with the containers.
+        re.compile(r"\bdocker\b[^;&|]*\b(rm|rmi|prune|volume\s+rm)\b"
+                   r"|\bdocker(?:\s+compose|-compose)\b[^;&|]*"
+                   r"\bdown\b[^;&|]*(?:\s-v\b|--volumes\b)"),
         "Removing containers, images or volumes is hard to undo — confirm.",
+    ),
+    (
+        # FIX31-BACKEND: cloud/IaC destroy verbs were allow-tier
+        # (kubectl delete, terraform destroy, recursive bucket
+        # deletes, resource-group delete) — irreversible outside
+        # this host, so they force approval like docker prune.
+        "shell-guard/cloud-destroy",
+        re.compile(
+            r"\bkubectl\b[^;&|]*\bdelete\b"
+            r"|\bterraform\b[^;&|]*\bdestroy\b"
+            r"|\baws\b[^;&|]*\bs3\s+rm\b[^;&|]*--recursive\b"
+            r"|\bgsutil\b[^;&|]*\brm\b[^;&|]*\s-[a-z]*r"
+            r"|\baz\b[^;&|]*\bdelete\b"
+            r"|\bgcloud\b[^;&|]*\bdelete\b"
+            r"|\bhelm\b[^;&|]*\buninstall\b"),
+        "Deleting cloud/IaC resources is irreversible — confirm "
+        "the target and account first.",
+    ),
+    (
+        # FIX31-BACKEND: storage destroy verbs (LVM/ZFS/btrfs/
+        # snapper) and shredding any file were allow-tier.
+        "shell-guard/storage-destroy",
+        re.compile(
+            r"\b(?:lvremove|vgremove|pvremove)\b"
+            r"|\bzpool\b[^;&|]*\bdestroy\b"
+            r"|\bbtrfs\b[^;&|]*\bsubvolume\s+delete\b"
+            r"|\bsnapper\b[^;&|]*\bdelete\b"
+            r"|\bshred\b"),
+        "Destroying storage or shredding a file is irreversible "
+        "— confirm the target first.",
+    ),
+    (
+        # FIX31-BACKEND: persistence/admin changes (crontab
+        # install/remove, systemctl enable/disable/mask, user
+        # deletion, firewall flush/disable, mount/umount) were
+        # allow-tier.
+        "shell-guard/system-admin",
+        re.compile(
+            r"\bcrontab\b(?:\s+-[re]\b|\s+(?!-)\S)"
+            r"|\bsystemctl\b[^;&|]*\b(?:enable|disable|mask)\b"
+            r"|\b(?:userdel|groupdel)\b"
+            r"|\biptables\b[^;&|]*\s-F\b"
+            r"|\bufw\b[^;&|]*\bdisable\b"
+            r"|\b(?:mount|umount)\s+\S"),
+        "Changing persistence, users, firewall or mounts can "
+        "break or expose the host — confirm first.",
     ),
 ]
 

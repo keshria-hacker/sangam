@@ -117,6 +117,8 @@ _SECRET_KEY_RE = re.compile(
     r"connection[_-]?uri|service[_-]?account[_-]?key|"
     r"access[_-]?key[_-]?id|(?<![a-z])(?:iban|ssn)(?![a-z])|"
     r"account[_-]?number|routing[_-]?number|"
+    # FIX31-BACKEND: PKCE/OAuth credential names.
+    r"code[_-]?verifier|client[_-]?assertion|"
     r"social[_-]?security[_-]?number)", re.IGNORECASE)
 # FIX3-CHAT: a bare "key"/"auth" field is secret only when its value
 # is credential-shaped — setting_restore payloads legitimately carry

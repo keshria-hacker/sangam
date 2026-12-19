@@ -387,17 +387,44 @@ def compact(messages: list[dict], read_files: list[str] | None = None,
     counts — it never invents outcomes. File lists are deduplicated,
     sorted, and capped at 200 entries each.
     """
-    msgs = [m for m in (messages or []) if isinstance(m, dict)]
-    user_msgs = [str(m.get("content", "")) for m in msgs if m.get("role") == "user"]
-    asst_msgs = [str(m.get("content", "")) for m in msgs
-                 if m.get("role") == "assistant" and str(m.get("content", "")).strip()]
-    task = (user_msgs[0][:300] if user_msgs else "(no user task recorded)")
-    conclusion = (asst_msgs[-1][:300] if asst_msgs else "(no conclusion yet)")
-    tool_msgs = sum(1 for m in msgs if m.get("role") == "tool")
+    # FIX31-BACKEND: one pass keeping only the first user text
+    # and last assistant text (each truncated before retention) —
+    # the old shape stringified every message whole, so a
+    # body-cap transcript was copied several times on the loop.
+    # Non-text content is named, never repr'd whole. A junk
+    # max_chars degrades to the default instead of crashing.
+    if isinstance(max_chars, bool) or not isinstance(max_chars, int) \
+            or max_chars < 0:
+        max_chars = 2000
+    total = user_count = asst_count = tool_msgs = 0
+    task = conclusion = None
+    for message in messages or []:
+        if not isinstance(message, dict):
+            continue
+        total += 1
+        role = message.get("role")
+        if role == "tool":
+            tool_msgs += 1
+            continue
+        if role not in ("user", "assistant"):
+            continue
+        content = message.get("content", "")
+        text = content if isinstance(content, str) else (
+            "" if content is None else "(non-text content)")
+        if role == "user":
+            user_count += 1
+            if task is None:
+                task = text[:300]
+        elif text.strip():
+            asst_count += 1
+            conclusion = text[:300]
+    task = task if task is not None else "(no user task recorded)"
+    conclusion = conclusion if conclusion is not None \
+        else "(no conclusion yet)"
     summary = (
         f"Task: {task}\n"
-        f"Messages compacted: {len(msgs)} "
-        f"({len(user_msgs)} user, {len(asst_msgs)} assistant, {tool_msgs} tool)\n"
+        f"Messages compacted: {total} "
+        f"({user_count} user, {asst_count} assistant, {tool_msgs} tool)\n"
         f"Files read: {len(read_files or [])}; files modified: {len(modified_files or [])}\n"
         f"Latest conclusion: {conclusion}"
     )[:max_chars]
@@ -412,7 +439,7 @@ def compact(messages: list[dict], read_files: list[str] | None = None,
         summary=summary,
         read_files=_names(read_files),
         modified_files=_names(modified_files),
-        message_count=len(msgs))
+        message_count=total)
 
 
 class BranchStore:
