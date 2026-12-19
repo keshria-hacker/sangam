@@ -69,8 +69,10 @@ def test_length_limit_never_silent_or_promising_nothing():
     # still hidden while a reply is generating.
     assert (".msg:not(:last-child) .msg-truncated-notice "
             ".continue-reply-btn{display:inline-flex;}") in BLOCK
-    assert (".messages[data-generating] .msg-truncated-notice "
-            ".continue-reply-btn{display:none;}") in BLOCK
+    # FIX44-A: selector widened to the incomplete-code notice too.
+    assert (".messages[data-generating] :is(.msg-truncated-notice,"
+            ".msg-code-incomplete-notice) .continue-reply-btn"
+            "{display:none;}") in CSS
     # Auto-continue (local, no cost) + manual Continue both remain.
     assert "model?.provider === 'ollama'" in CHAT
     assert "autoContinueCount < 2" in CHAT

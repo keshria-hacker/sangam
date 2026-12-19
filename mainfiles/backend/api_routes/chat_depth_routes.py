@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from datetime import UTC, datetime
 
 from fastapi import Depends, HTTPException, Query, Request
@@ -509,6 +510,13 @@ async def follow_up_suggestions(chat_id: str, payload: FollowUpsIn,
     # never confusing suggestions about an unfinished answer; and
     # cached chips from before the plain-words gate are re-cleaned
     # instead of replaying the confusing ones forever.
+    # FIX44-A: incomplete code (unclosed fence, no length flag) —
+    # Continue/rewrite is the step; model/cached chips bypassed the
+    # heuristic gate and suggested running unfinished code.
+    if len(re.findall(r"^\s*(?:```|~~~)", last_assistant.content or "",
+                      flags=re.M)) % 2:
+        return {"suggestions": [], "source": "incomplete",
+                "message_id": last_assistant.id, "cached": False}
     if generation.get("truncated") is True:
         # The reply itself shows a plain length-limit notice with a
         # Continue reply button; a duplicate chip only confuses.

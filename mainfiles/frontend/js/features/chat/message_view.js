@@ -437,14 +437,27 @@ export function setThinkingPhase(node, phase, elapsedSec = null, opts = {}) {
     done: 'Done',
     stopped: 'Stopped',
   };
+  // FIX44-A: minutes past a minute, not "125.4s".
+  const secs = Number(elapsedSec);
+  const took = Number.isFinite(secs) && secs >= 60
+    ? `${Math.floor(secs / 60)}m ${Math.round(secs % 60)}s` : `${elapsedSec}s`;
   let text = labels[phase] || labels.connecting;
   if (phase === 'stopped' && elapsedSec !== null) {
-    text = `Stopped — ${elapsedSec}s`;
+    text = `Stopped — ${took}`;
   }
   if (phase === 'done' && elapsedSec !== null) {
     text = section.dataset.thinkingDisplay !== 'hide' && (section.pendingReasoning
       || section.querySelector('.msg-reasoning-content:not([hidden])'))
-      ? `Thought for ${elapsedSec}s` : `Done — ${elapsedSec}s`;
+      ? `Thought for ${took}` : `Done — ${took}`;
+  }
+  // FIX44-A: plain "Writing…" leaves at writing, not Done (shift).
+  if (phase === 'writing' && !section.dataset.userToggled
+      && section.dataset.thinkingDisplay !== 'expand'
+      && !section.pendingReasoning
+      && [...section.querySelectorAll('.msg-thinking-steps li')]
+        .every((li) => li.textContent.startsWith('Preparing your message')
+          || li.textContent.startsWith('Asking '))) {
+    section.hidden = true;
   }
   if (label) label.textContent = text;
   if (summary) summary.className = `msg-phase-status ${phase}`;
@@ -1854,7 +1867,7 @@ function wireMessageActions(node) {
   const setOpen = (open) => {
     if (open) closeOtherMessageMenus(node);
     menu.classList.toggle('hidden', !open);
-    if (open && window.innerWidth >= 641) {
+    if (open) { // FIX44-A: anchored/flipped on phones too
       const actions = trigger.parentElement;
       const width = menu.offsetWidth;
       const left = node.classList.contains('user')
@@ -2287,11 +2300,9 @@ function buildMessageNode(msg, {
   const sizeMatch = /:(\d+(?:\.\d+)?)([bm])\b/i.exec(msg.model || '');
   const smallModel = sizeMatch
     && (sizeMatch[2].toLowerCase() === 'm' || Number(sizeMatch[1]) <= 2);
-  // FIX42-A: this warning sat inside the actions row and wrapped
-  // it to 68px desktop / 139px phone. It is its own plain line
-  // above the actions, like the length-limit notice.
+  // FIX42-A: own plain line above actions.
   const truncatedHtml = (!msg.interrupted && msg.generation?.truncated !== true && codeIncomplete
-      ? `<div class="msg-code-incomplete-notice" role="status"><span class="msg-stopped" data-test-id="msg-code-incomplete"><strong>This code looks incomplete</strong> — it may not run. Ask the model to rewrite the whole file${smallModel ? '; a small local model may still make mistakes — a bigger model writes code more reliably' : ''}.</span></div>`
+      ? `<div class="msg-code-incomplete-notice" role="status"><span class="msg-stopped" data-test-id="msg-code-incomplete"><strong>This code looks incomplete</strong> — it may not run. Continue reply carries on from here, or ask the model to rewrite the whole file${smallModel ? '; a small local model may still make mistakes — a bigger model writes code more reliably' : ''}.</span>${msg.content.length <= 100_000 ? '<button type="button" class="continue-reply-btn" data-test-id="continue-reply-btn">Continue reply</button>' : ''}</div>`
       : '');
 
   node.innerHTML = `
