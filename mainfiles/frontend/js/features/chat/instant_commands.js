@@ -329,6 +329,30 @@ const CANDIDATE_RE = new RegExp(
   + '|todo[:\\s]+.+'
   + '|reminder (?:after|in) [0-9]+\\s*(?:minutes?|mins?|hours?|hrs?) .+'
   + '|set reminder (?:after|in) [0-9]+\\s*(?:minutes?|mins?|hours?|hrs?) .+'
+  // FIX45-E2E: percentage-of / marks-out-of / my-percentage /
+  // how-many-percent, profit/loss sold-for + bought-sold, bare
+  // EMI, attendance fraction, age calculator, count letters,
+  // bmi calculator, salary from yearly/monthly, dice roll,
+  // "10 into 3".
+  + '|(?:percentage|percent) of [0-9,]+(?:\\.[0-9]+)? out of .+'
+  + '|[0-9,]+(?:\\.[0-9]+)? marks out of .+'
+  + '|my (?:percentage|percent) [0-9,]+(?:\\.[0-9]+)?\\s*/\\s*.+'
+  + '|how many (?:percent|percentage) is .+'
+  + '|(?:profit|loss)(?: percent| percentage)? (?:on )?'
+  + '[0-9,]+(?:\\.[0-9]+)? sold for .+'
+  + '|bought (?:it )?for [0-9,]+(?:\\.[0-9]+)?(?: and)? sold .+'
+  + '|(?:monthly )?emi [0-9,]+(?:\\.[0-9]+)?(?: rupees)? '
+  + '[0-9]+(?:\\.[0-9]+)?\\s*(?:%|percent) .+'
+  + '|attendance [0-9,]+(?:\\.[0-9]+)?\\s*/\\s*[0-9,]+.+'
+  + '|(?:age calculator|calculate (?:my )?age) .+'
+  + '|count letters[:\\s]+.+'
+  + '|bmi calculator [0-9]+(?:\\.[0-9]+)? .+'
+  + '|monthly salary from [0-9,]+(?:\\.[0-9]+)? '
+  + '(?:yearly|annual|per year)'
+  + '|yearly salary from [0-9,]+(?:\\.[0-9]+)? '
+  + '(?:monthly|per month)'
+  + '|dice roll|die roll|roll the dice|roll the die'
+  + '|[0-9,]+(?:\\.[0-9]+)? into [0-9,]+(?:\\.[0-9]+)?'
   + '|(?:simple|compound) interest .+'
   + '|prime numbers between [0-9]{1,5} and [0-9]{1,5}'
   + '|sort (?:numbers )?.+'

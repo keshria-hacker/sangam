@@ -2305,6 +2305,123 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
             todo44.group(1).strip(" .").lower()):
         return {"command": "task",
                 "title": todo44.group(1).strip()[:200]}
+    # FIX45-E2E: next customer forms fell through to a tiny/no
+    # model although deterministic — percentage-of / marks-out-
+    # of-percentage / my-percentage fraction / how-many-percent,
+    # profit/loss bought-sold, bare EMI (no at/for), attendance
+    # fraction, age-calculator (frontend candidate existed,
+    # backend declined), count-letters bare, bmi-calculator
+    # bare numbers, monthly-salary-from-yearly, dice roll,
+    # "10 into 3" (Indian school multiplication). Strict whole-
+    # message grammar; look-alikes ("percentage in my story",
+    # "profit in business essay", "dice roll game story",
+    # "attendance 80/100 essay") still fall through.
+    _amt45 = r"([\d,]+(?:\.\d+)?)"
+    marks45 = re.fullmatch(
+        r"(?:(?:percentage|percent) of " + _amt45
+        + r" out of " + _amt45
+        + r"|" + _amt45 + r" marks out of " + _amt45
+        + r"(?: percentage| percent)?"
+        r"|my (?:percentage|percent) " + _amt45
+        + r"\s*/\s*" + _amt45
+        + r"|how many (?:percent|percentage) is " + _amt45
+        + r" (?:of|out of) " + _amt45 + r")", low)
+    if marks45:
+        _v = [float(x.replace(",", ""))
+              for x in marks45.groups() if x is not None]
+        if 0 <= _v[0] <= 10**6 and 0 < _v[1] <= 10**6:
+            return {"command": "marks_percent",
+                    "got": _v[0], "total": _v[1]}
+        return None
+    profit45 = re.fullmatch(
+        r"(?:(profit|loss)(?: percent| percentage)? (?:on )?"
+        + _amt45 + r" sold for " + _amt45
+        + r"|bought (?:it )?for " + _amt45
+        + r"(?: and)? sold (?:it )?for " + _amt45
+        + r"(?: (profit|loss)(?: percent| percentage)?)?)", low)
+    if profit45:
+        _g = profit45.groups()
+        kind45 = _g[0] or _g[5] or "profit"
+        _v = [float(x.replace(",", ""))
+              for x in _g if x is not None
+              and x not in ("profit", "loss")]
+        if 0 < _v[0] <= 10**9 and 0 <= _v[1] <= 10**9:
+            return {"command": "profit_calc", "kind": kind45,
+                    "cost": _v[0], "selling": _v[1]}
+        return None
+    emi45 = re.fullmatch(
+        r"(?:monthly )?emi " + _amt45
+        + r"(?: rupees)? " + _num + r"\s*(?:%|percent) "
+        + _num + r"\s*(years?|months?)", low)
+    if emi45:
+        principal45 = float(emi45.group(1).replace(",", ""))
+        rate45, span45 = float(emi45.group(2)), float(emi45.group(3))
+        months45 = span45 * 12 if emi45.group(4).startswith("year") \
+            else span45
+        if 0 < principal45 <= 10**9 and 0 <= rate45 <= 100 \
+                and 1 <= months45 <= 600 \
+                and months45 == int(months45):
+            return {"command": "emi_calc",
+                    "principal": principal45, "rate": rate45,
+                    "months": int(months45)}
+        return None
+    att45 = re.fullmatch(
+        r"attendance " + _amt45 + r"\s*/\s*" + _amt45
+        + r"(?: percentage| percent)?", low)
+    if att45:
+        _v = [float(x.replace(",", "")) for x in att45.groups()]
+        if 0 <= _v[0] <= 10**6 and 0 < _v[1] <= 10**6:
+            return {"command": "attendance_pct",
+                    "present": _v[0], "total": _v[1]}
+        return None
+    age45 = re.fullmatch(
+        r"(?:age calculator|calculate (?:my )?age)"
+        r"(?: born(?: on)?| from| dob)? "
+        r"(\d{4}-\d{2}-\d{2})", low)
+    if age45:
+        return {"command": "age_born", "date": age45.group(1)}
+    letters45 = re.fullmatch(
+        r"count letters[:\s]+([A-Za-z][A-Za-z'\-]{0,60})",
+        raw, flags=re.IGNORECASE)
+    if letters45:
+        return {"command": "letter_count",
+                "text": letters45.group(1).strip()}
+    bmi45 = re.fullmatch(
+        r"bmi calculator " + _num + r"(?:\s*kg)? " + _num
+        + r"\s*(cm|m|metres?|meters?)?", low)
+    if bmi45:
+        weight45 = float(bmi45.group(1))
+        height45 = float(bmi45.group(2))
+        # Bare second number: >3 can only be centimetres.
+        height_m45 = height45 / 100 if (
+            bmi45.group(3) == "cm"
+            or (bmi45.group(3) is None and height45 > 3)) \
+            else height45
+        if 10 <= weight45 <= 500 and 0.5 <= height_m45 <= 2.5:
+            return {"command": "bmi", "weight_kg": weight45,
+                    "height_m": height_m45}
+        return None
+    salary45 = re.fullmatch(
+        r"(?:monthly salary from " + _amt45
+        + r" (?:yearly|annual|per year)"
+        r"|yearly salary from " + _amt45
+        + r" (?:monthly|per month))", low)
+    if salary45:
+        _v = [float(x.replace(",", ""))
+              for x in salary45.groups() if x is not None]
+        if 0 < _v[0] <= 10**9:
+            return {"command": "salary_calc", "amount": _v[0],
+                    "to_monthly": salary45.group(1) is not None}
+        return None
+    if low in ("dice roll", "die roll", "roll the dice",
+               "roll the die"):
+        return {"command": "dice_roll"}
+    into45 = re.fullmatch(
+        _amt45 + r" into " + _amt45, low)
+    if into45:
+        return {"command": "calculate",
+                "expression": f"({into45.group(1).replace(',', '')})"
+                              f"*({into45.group(2).replace(',', '')})"}
     # FIX44-B: bare "interest" is simple interest (school form).
     interest_calc = re.fullmatch(
         r"(?:(simple|compound) )?interest (?:on )?(?:principal )?"
