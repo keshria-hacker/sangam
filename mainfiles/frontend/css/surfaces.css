@@ -1280,7 +1280,20 @@ details.sg-panel-collapse > summary,
 @media (pointer:coarse){
   .notifications-panel .btn-sm{min-height:44px;}
   .poster-swatch{width:44px;height:44px;}
+  /* FIX36-C: width is half the target. This sheet loads after
+     style.css, so its 40px desktop widths above silently overrode
+     the coarse 44px floor there — calendar day numbers and the
+     prev/next buttons measured 40x44 on phones, poster layer
+     buttons 40x40. Restore 44 both ways on coarse pointers. */
+  .calendar-daynum{min-width:44px;min-height:44px;}
+  [data-cal="prev"],[data-cal="next"]{min-width:44px;}
+  .poster-layer-btn{width:44px;height:44px;min-width:44px;min-height:44px;}
 }
+/* FIX36-C: at <=900px .library list rows are flex, so a details
+   disclosure inside a row shrink-wrapped to its summary text — the
+   "Auto" model row measured 31x44 on phones, a tap target barely
+   wider than the word. Disclosure rows take the full row width. */
+.library ul li>details{flex:1 1 100%;min-width:0;}
 /* 2. Saved outputs: the delete-old row sat unseparated under the
    empty state in a plain button. Destructive work gets its own
    labelled, separated group and the danger button. */

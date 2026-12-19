@@ -172,6 +172,12 @@ export function wireMoreGroup(tabList, moreBtn, getId) {
       setExpanded(false);
       const active = secondary.find((tab) => getId(tab) === activeId);
       moreBtn.classList.toggle('active', Boolean(active));
+      // FIX36-C: the accent colour + "More · Diagrams" words showed
+      // the current section visually, but nothing told assistive
+      // tech this button stands for the open section (the grouped
+      // tab itself is collapsed away). aria-current carries it.
+      if (active) moreBtn.setAttribute('aria-current', 'true');
+      else moreBtn.removeAttribute('aria-current');
       label.textContent = active ? `More · ${active.textContent.trim()}` : 'More';
       moreBtn.setAttribute('aria-label',
         active ? `${label.textContent} (${baseName})` : baseName);

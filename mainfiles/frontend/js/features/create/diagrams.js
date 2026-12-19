@@ -606,8 +606,8 @@ export async function renderDiagramsSection(bodyEl) {
       }
     } catch {
       if (!bodyEl.isConnected) return;
-      picker.innerHTML = `<p class="team-error">The diagram catalogue could not be loaded. You can still type a diagram below.</p>
-        <button class="btn-secondary btn-sm" type="button" data-diag-catalogue-retry>Try loading the catalogue again</button>`;
+      picker.innerHTML = `<p class="team-error">The diagram list could not be loaded. You can still type a diagram below.</p>
+        <button class="btn-secondary btn-sm" type="button" data-diag-catalogue-retry>Try loading the list again</button>`;
       const retry = picker.querySelector('[data-diag-catalogue-retry]');
       retry.addEventListener('click', async () => {
         if (retry.disabled) return;
