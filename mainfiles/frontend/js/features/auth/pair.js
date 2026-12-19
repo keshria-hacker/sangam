@@ -196,13 +196,19 @@ export function renderPairPage() {
       }
       return;
     }
+    // FIX20-SEC: the device name is typed by hand on this pre-auth
+    // page — it must land as text, never as markup (a name like
+    // '<img src=x onerror=...>' would otherwise run in the page
+    // that is about to receive the device session).
     body.innerHTML = `
       <p><strong>Waiting for approval on your laptop…</strong></p>
       <p class="auth-note">Open Settings → Devices on the laptop and approve
-        “${nameInput.value.trim() || guessDeviceName()}”. This page continues by itself.</p>
+        “<span data-pair-device-name></span>”. This page continues by itself.</p>
       <div class="auth-loading-spinner" aria-hidden="true">
         <div class="spinner-ring"></div><div class="spinner-dot"></div>
       </div>`;
+    body.querySelector('[data-pair-device-name]').textContent =
+      nameInput.value.trim() || guessDeviceName();
     polling = true;
     pollClaim(result.data.pairing_id, credential, 2000);
   });
