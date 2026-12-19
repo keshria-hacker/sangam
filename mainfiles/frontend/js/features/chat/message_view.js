@@ -112,7 +112,9 @@ function addCodeDocumentActions(response, chatId, messageId) {
     });
     // P8-CHAT-1: run Python blocks in the sandbox; edit a block in
     // place (previous reply kept as a version server-side).
-    if (['python', 'py'].includes(language.toLowerCase())) {
+    // FIX44-B: models label blocks python3/py3 too — the
+    // backend Run already accepts them, the button did not show.
+    if (['python', 'py', 'python3', 'py3'].includes(language.toLowerCase())) {
       const run = document.createElement('button');
       run.type = 'button';
       run.className = 'copy-code-btn run-code-btn';

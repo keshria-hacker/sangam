@@ -17,7 +17,8 @@ from datetime import UTC, datetime
 from backend.conditional_json import conditional_json
 from fastapi import BackgroundTasks, Depends, HTTPException, Request
 from fastapi.responses import PlainTextResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import (BaseModel, ConfigDict, Field,
+                      StrictBool, field_validator)
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -52,6 +53,15 @@ class OpIn(BaseModel):
     value: float | str | None = None
     expression: str | None = None
 
+    @field_validator("value", mode="before")
+    @classmethod
+    def _value_not_bool(cls, value):
+        # FIX44-B: value:true silently became 1.0 (bool is an
+        # int) — a wrong shape is a plain 422, not a number.
+        if isinstance(value, bool):
+            raise ValueError("value must be a number or text")
+        return value
+
 
 class ClaimIn(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
@@ -66,7 +76,10 @@ class RunIn(BaseModel):
     dataset_id: str
     ops: list[OpIn] = Field(default_factory=list)
     claim: ClaimIn | None = None
-    confirmed: bool = False
+    # FIX44-B: confirmed:"yes"/1 coerced to True and
+    # bypassed the over-threshold confirmation — the
+    # frontend sends a real boolean, anything else 422s.
+    confirmed: StrictBool = False
 
 
 def _dataset_out(row: DataAnalysisDataset, dataset_preview: dict) -> dict:

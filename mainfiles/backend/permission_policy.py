@@ -567,7 +567,20 @@ DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
             r"|\b(?:env|printenv|set|export\s+-p)\b[^;&]*\|"
             r"\s*(?:grep|egrep|rg)\b[^;&|]*"
             r"(?i:SECRET|TOKEN|PASSWORD|PASSWD|API_?KEY|"
-            r"PRIVATE|CREDENTIAL)"),
+            r"PRIVATE|CREDENTIAL)"
+            # FIX44-B: a bare env/printenv/export dump, reading
+            # a .env file (the .example template stays allowed)
+            # and reading shell history hand every secret to
+            # the model/transcript — the filtered-env twin.
+            r"|(?:^|[;&|]\s*)(?:env|printenv|export\s+-p)"
+            r"\s*(?:$|[;&|])"
+            r"|\b(?:cat|head|tail|less|more|base64|xxd|od|"
+            r"strings)\b[^;&|]*\s['\"]?(?:\S*/)?\.env"
+            r"(?:\.(?!example\b|sample\b|template\b)"
+            r"[A-Za-z0-9_-]+)?(?:\s|;|$|'|\")"
+            r"|\b(?:cat|head|tail|less|more|strings)\b[^;&|]*"
+            r"\s['\"]?(?:~[A-Za-z0-9_-]*|\$\{?HOME\}?|"
+            r"/home/[^/\s'\"]+)/\.(?:bash|zsh|sh|python)_history\b"),
         "Fetching or uploading a secret would hand it to the "
         "model, the transcript or a remote host. It is never "
         "an agent action.",

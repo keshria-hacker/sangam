@@ -143,6 +143,16 @@ _PAT_ALWAYS_BLOCKED_PATTERNS = (
     re.compile(r"^/websearch$"),
     re.compile(r"^/providers$"),
     re.compile(r"^/models/local-engines$"),
+    # FIX44-B: the same fetch doors under other names — /search
+    # is the focused web search (/websearch twin, quota spend),
+    # and connector search/item/health GETs call the owner's
+    # connected apps with stored OAuth tokens. Session-only;
+    # stored reads (/search/focus-presets, /connectors list,
+    # /connectors/{name}/audit) unchanged.
+    re.compile(r"^/search$"),
+    re.compile(r"^/connectors/search$"),
+    re.compile(r"^/connectors/[^/]+/(search|health)$"),
+    re.compile(r"^/connectors/[^/]+/items/[^/]+$"),
 )
 # Provider-key mutation/test and device management are session-only.
 _PAT_BLOCKED_MUTATION_PATTERNS = (

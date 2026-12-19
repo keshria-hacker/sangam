@@ -378,7 +378,10 @@ const CANDIDATE_RE = new RegExp(
   + '|days (?:left|remaining) in (?:this year|[0-9]{4})'
   + '|(?:even|odd) numbers up to [0-9]{1,5}'
   + '|factorial [0-9]{1,2}'
-  + '|split bill .+ (?:among|for) [0-9]{1,6}(?: people)?'
+  + '|split bill .+ (?:among|for|between) [0-9]{1,6}(?: people)?'
+  // FIX44-B: amount-first split and bare interest/todo forms.
+  + '|[0-9,]+(?:\.[0-9]+)? split (?:by|among|between) [0-9]{1,6}'
+  + '|interest on .+|todo[:\s]+.+|(?:add|create|make|new)(?: a)? todo[:\s]+.+'
   + '|electricity (?:bill|cost) units .+'
   + '|[0-9]{1,4} hours? [0-9]{1,3} minutes? in (?:minutes|hours)'
   + '|[0-9]+(?:\\.[0-9]+)? (?:thousand|lakh|crore) in numbers'

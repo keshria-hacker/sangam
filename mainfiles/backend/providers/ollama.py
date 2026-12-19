@@ -242,11 +242,19 @@ _CODE_ASK_RE = re.compile(
     r"\b(?:game|app|calculator|website|webpage|snake|tetris|"
     r"pong|todo|chatbot|login\s+page|landing\s+page|"
     r"portfolio|api|component|dashboard|form|"
-    r"sign[ -]?up\s+page|home\s?page|web\s+app)\b"
+    r"sign[ -]?up\s+page|home\s?page|web\s+app|"
+    # FIX44-B: "make a stopwatch" / "quiz banao" / "make tic
+    # tac toe" / "website bana do" kept the 512 cap while
+    # "calculator banao" worked — bana do is banao, and a
+    # stopwatch/quiz/timer/clock is the same small program.
+    r"stopwatch|timer|clock|quiz|tic[ -]?tac[ -]?toe|chess|"
+    r"weather\s+app|notes?\s+app|chat\s+app|music\s+player|"
+    r"password\s+generator|qr\s+code\s+generator)\b"
     r"|\b(?:snake|tetris|pong)\s+game\b"
     r"|\b(?:game|app|website|webpage|calculator|todo\s+app|"
-    r"login\s+page|landing\s+page|portfolio|api|component)\s+"
-    r"(?:please|banao|likho|chahiye|do|de)\b"
+    r"login\s+page|landing\s+page|portfolio|api|component|"
+    r"stopwatch|quiz|timer|clock)\s+"
+    r"(?:please|banao|bana\s+do|likho|chahiye|do|de)\b"
     r"|\b(?:game|app|website|code|program)\s+kaise\s+"
     r"(?:banaye|banayein|banau|banta)\b",
     re.IGNORECASE)
@@ -264,9 +272,26 @@ _LONG_FORM_RE = re.compile(
     # while the English twin got room.
     r"|\bdetail\s+me(?:in)?\s+(?:batao|samjhao|likho)\b"
     r"|\b(?:story|poem|essay|letter|kahani|kavita)\s+"
-    r"(?:likho|likh\s+do|banao)\b"
+    r"(?:likho|likh\s+do|banao|sunao)\b"
     r"|\b(?:lamba|bada)\s+(?:jawab|answer)\b"
-    r"|\bstep\s+by\s+step\s+(?:samjhao|batao)\b",
+    r"|\bstep\s+by\s+step\s+(?:samjhao|batao)\b"
+    # FIX44-B: "application likho" / "resume banao" / "kahani
+    # sunao" / "gravity samjhao detail me" / "detail answer" /
+    # "pros and cons" / "advantages and disadvantages" /
+    # "make a table of planets" died at 512 while essay/letter
+    # twins got room — same long reply, other words.
+    r"|\b(?:application|resume|cover\s+letter|speech|"
+    r"paragraph|article|blog|notice|invitation)\s+"
+    r"(?:likho|likh\s+do|banao|bana\s+do)\b"
+    r"|\b(?:write|make|create|draft)\b[^.?!]{0,30}"
+    r"\b(?:application|resume|speech|paragraph|article|"
+    r"blog\s+post|table|chart|list\s+of)\b"
+    r"|\bsamjhao\s+detail\s+me(?:in)?\b"
+    r"|\bdetail\s+(?:answer|jawab|explanation)\b"
+    r"|\bpros\s+and\s+cons\b"
+    r"|\badvantages\s+and\s+disadvantages\b"
+    r"|\bcompare\b[^.?!]{0,40}\b(?:and|with|vs\.?|versus)\b"
+    r"|\btable\s+(?:of|banao|bana\s+do)\b",
     re.IGNORECASE)
 
 

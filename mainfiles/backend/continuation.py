@@ -71,8 +71,28 @@ def _drop_repeated_tail(prefix: str, continuation: str) -> str:
     if prefix.endswith("\n"):
         last = prefix.rstrip("\n").rsplit("\n", 1)[-1]
         first, sep, rest = continuation.partition("\n")
-        if sep and len(last.strip()) >= 8 and first == last:
+        # FIX44-B: a repeated SHORT code line ("y=2", "count
+        # += 1", "}") was kept — the >=8-char floor duplicated
+        # it, changing what the program does. An exact whole
+        # line repeat at a line boundary is the model
+        # re-emitting its tail, whatever its length; a blank
+        # line repeat is kept (it may be deliberate spacing).
+        if sep and last.strip() and first == last:
             return rest
+        # FIX44-B: a reopened fence dropped above left the
+        # whole repeated block ("x=1\ny=2\n" then new code) —
+        # the overlap check below needs the repeat to be a
+        # suffix, and the leading newline broke that. Drop
+        # leading continuation lines that repeat the prefix's
+        # last lines in order.
+        prefix_lines = prefix.rstrip("\n").split("\n")
+        cont_lines = continuation.split("\n")
+        for size in range(min(len(prefix_lines),
+                              len(cont_lines) - 1), 0, -1):
+            if prefix_lines[-size:] == cont_lines[:size] and \
+                    any(line.strip()
+                        for line in cont_lines[:size]):
+                return "\n".join(cont_lines[size:])
     limit = min(len(prefix), len(continuation), 2000)
     for size in range(limit, 11, -1):
         overlap = continuation[:size]
@@ -128,17 +148,19 @@ def join_continuation(prefix: str, continuation: str) -> str:
         # all ("First sentence.second…", "Note:this") — one
         # space, like the colon mid-thought form. A digit cut
         # ("3." + "14") still glues.
+        # FIX44-B: a trailing space before the cut left
+        # "First. \n\nSecond" — the paragraph break replaces it.
         if tail.endswith((".", "!", "?", "।")) and (
                 head[0].isupper() or head[0] in "#>-*0123456789"):
-            return f"{prefix}\n\n{head}"
-        return f"{prefix} {head}"
+            return f"{tail}\n\n{head}"
+        return f"{tail} {head}"
     if tail.endswith((".", "!", "?", "।", ":", ";")) and head[:1] \
             and (head[0].isupper() or head[0] in "#>-*0123456789") \
             and not (len(tail) >= 2 and tail[-2].isdigit()
                      and head[0].isdigit()):
         if tail.endswith((".", "!", "?", "।")):
-            return f"{prefix}\n\n{head}"
-        return f"{prefix} {head}" if not text[:1].isspace() \
+            return f"{tail}\n\n{head}"
+        return f"{tail} {head}" if not text[:1].isspace() \
             else prefix + text
     return prefix + text
 

@@ -782,6 +782,12 @@ _SECRET_PATTERNS = [
     # readable. Mirrored exactly.
     re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:salt|entry[_-]?code|atm[_-]?code|tpin|epin|phone[_-]?pin[_-]?code|(?:seed|mnemonic|totp[_-]?seed)[_-]?value|keystore[_-]?(?:file|alias)|kms[_-]?key[_-]?id|auth[_-]?id|provisioning[_-]?uri|(?:service[_-]?role|server|consumer|client|storage|merchant|subscription|wrapping|emergency|registration|decryption|vault|cloudflare|heroku|render)[_-]?key|[a-z][a-z0-9]{0,20}[_-]pat|scratch[_-]?codes?|(?:client[_-]?)?assertion|activation[_-]?code|code[_-]?verifier|saml[_-]?response|recovery[_-]?words|(?:database|db|user|admin|login|account|wifi|wi[_-]?fi)[_-]?pass)[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{3,}([\"']?)"),
     re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:aadha+r[_-]?uid|passport[_-]?id|(?:health|insurance)[_-]?card[_-]?number|(?:ifsc|sort)[_-]?code[_-]?value|serial[_-]?number|iccid|imsi[_-]?code|sim[_-]?serial|esim[_-]?id|claim[_-]?number|(?:patient|medical)[_-]?id(?:[_-]?value)?|(?:face|touch|biometric)[_-]?id|(?:fingerprint|retina|voice|iris)[_-]?data|screen[_-]?lock)[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{3,}([\"']?)"),
+    # FIX44-B: labels one scrubber knew and another leaked
+    # (fingerprint/medical_record/pem_file/face_template/
+    # vehicle_number/credit_card/door codes/magic_link/
+    # tax_id/vat_number/security_question/deploy/anon/
+    # payment keys/bare pat/signing_certificate).
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:fingerprint|medical[_-]?record|pem[_-]?file|iccid[_-]?number|face[_-]?template|vehicle[_-]?number|(?:credit|debit)[_-]?card|(?:gate|safe|vault|alarm|garage|access|security|confirmation|invite|coupon|voucher|one[_-]?time|backup)[_-]?code|magic[_-]?link|tax[_-]?id|vat[_-]?number|security[_-]?question|gcp[_-]?service[_-]?account|amqp[_-]?url|(?:deploy|anon|payment)[_-]?key|pat|signing[_-]?certificate)[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{3,}([\"']?)"),
 ]
 
 

@@ -201,6 +201,20 @@ _SECRET_KEY_RE = re.compile(
     r"saml[_-]?response|recovery[_-]?words|"
     r"(?:database|db|user|admin|login|account|wifi)[_-]?pass|"
     r"entry[_-]?code|atm[_-]?code|(?<![A-Za-z])(?:tpin|epin)(?![A-Za-z])|code[_-]?verifier|serial[_-]?number|(?<![A-Za-z])iccid(?![A-Za-z])|claim[_-]?number|(?:patient|medical)[_-]?id|(?:face|touch|biometric)[_-]?id|screen[_-]?lock|"
+    # FIX44-B: fingerprint/medical_record/face_template/
+    # vehicle_number/credit_card/door codes/magic_link/
+    # tax_id/vat_number/security_question/deploy/anon/
+    # payment keys/bare pat/signing_certificate parity.
+    r"fingerprint|medical[_-]?record|pem[_-]?file|"
+    r"iccid[_-]?number|face[_-]?template|vehicle[_-]?number|"
+    r"(?:credit|debit)[_-]?card|"
+    r"(?:gate|safe|vault|alarm|garage|access|security|"
+    r"confirmation|invite|coupon|voucher|one[_-]?time|"
+    r"backup)[_-]?code|magic[_-]?link|tax[_-]?id|"
+    r"vat[_-]?number|security[_-]?question|"
+    r"gcp[_-]?service[_-]?account|amqp[_-]?url|"
+    r"(?:deploy|anon|payment)[_-]?key|"
+    r"(?<![A-Za-z])pat(?![A-Za-z])|signing[_-]?certificate|"
     r"(?<![a-z])(?:passport|psk)(?![a-z]))", re.IGNORECASE)
 # FIX3-CHAT: a bare "key"/"auth" field is secret only when its value
 # is credential-shaped — setting_restore payloads legitimately carry

@@ -217,6 +217,8 @@ _SENSITIVE_TOKENS = frozenset({
     # FIX38-BACKEND: expel (kick/ban twin) and encrypt
     # (decrypt twin) were voice-approvable.
     "expel", "encrypt",
+    # FIX44-B: bare hire (hire_candidate/hire_employee twins).
+    "hire",
 })
 
 # FIX13-CHAT: inflected forms (deletes, deleting, deletion,
@@ -529,7 +531,25 @@ def is_sensitive_tool(tool: str | None) -> bool:
             "hirecandidate", "startstream", "streamcamera",
             "callcontact", "disputetransaction",
             "downloadstatement", "embeddashboard",
-            "createembed")):
+            "createembed",
+            # FIX44-B: create/make image, edit/enhance photo,
+            # create audio, synthesize/dub/translate audio
+            # (generate/edit media twins), open camera (turn-on
+            # twin), find my phone (locate twin), sleep computer
+            # (shutdown twin), log out (sign-out twin), update
+            # system (update-software twin), call a taxi (book
+            # cab twin) and accept a friend request (accept
+            # invitation twin) tokenised to no sensitive token.
+            # Follow/mute, play/pause, volume, open app and
+            # ordinary create/edit note stay voice-approvable.
+            "createimage", "makeimage", "generatepicture",
+            "createpicture", "drawimage", "editphoto",
+            "enhancephoto", "createaudio", "makeaudio",
+            "synthesizevoice", "dubaudio", "translateaudio",
+            "createsong", "composemusic", "opencamera",
+            "findmyphone", "sleepcomputer", "logout",
+            "updatesystem", "calltaxi",
+            "acceptfriendrequest")):
         return True
     if joined in ("cancel_delegation", "cancel_night_item") or \
             joined.endswith(("_cancel_delegation",
