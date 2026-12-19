@@ -311,9 +311,39 @@ async def iter_json_sse(response: httpx.Response) -> AsyncIterator[dict]:
                     "[done]", "done", "[end]", "end", "done.",
                     "[done]."):
                 return
+            # FIX40-BACKEND: an "event: heartbeat" frame
+            # carrying only a timestamp yielded {"ts": ...}
+            # as a reply frame (the {"type": "ping", "ts": …}
+            # form was already plumbing); the event name says
+            # what the frame is.
+            if frame_event in (
+                    "ping", "keepalive", "keep-alive",
+                    "keep_alive", "heartbeat"):
+                try:
+                    _hb = json.loads("\n".join(data))
+                except ValueError:
+                    _hb = None
+                if isinstance(_hb, dict) and set(_hb) <= {
+                        "type", "ts", "timestamp", "time",
+                        "seq", "sequence"}:
+                    data.clear()
+                    size = 0
+                    continue
             frame = take()
             if frame is not None:
                 yield frame
+                # FIX40-BACKEND: a terminal event carrying a
+                # real payload ("event: done" + usage) yielded
+                # it and then let later frames into the reply;
+                # a {"type": "message_stop"/"done"/…} frame
+                # and an error frame did the same. The payload
+                # still yields (usage / message_stop consumers
+                # need it) — the stream ends after it.
+                if frame_event in _TERMINAL_EVENTS + ("error",) \
+                        or str(frame.get("type", "")).lower() in (
+                            "message_stop", "done", "complete",
+                            "completed", "stream_end", "error"):
+                    return
     if data:  # EOF without a trailing blank line: flush, don't drop.
         # FIX39-BACKEND: a terminal/ping event with an empty
         # payload at EOF yielded {} as a final reply frame

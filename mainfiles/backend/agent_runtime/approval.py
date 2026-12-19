@@ -294,7 +294,49 @@ _SECRET_KEY_JOINED = ("apikey", "privatekey", "accesstoken",
                       "secretquestionanswer", "fingerprintid",
                       "faceiddata", "irisscan", "palmprint",
                       "biometricdata", "healthid",
-                      "subscriptionkey")
+                      "subscriptionkey",
+                      # FIX40-BACKEND: *_number identity/financial
+                      # compounds, gift/redeem codes, backup/
+                      # challenge answers, biometric hash/
+                      # embedding/data, health/insurance cards,
+                      # workspace/project/team/user/customer/
+                      # seller/buyer/admin/tenant keys, coin
+                      # seeds and beneficiary/wallet addresses
+                      # whose text forms FIX40 scrubs — the tray
+                      # key list (and undo journal sharing it)
+                      # had not learned them. Order/invoice/
+                      # ticket/room/page/version/model numbers
+                      # and account_id/policy_id stay readable.
+                      "rationcardnumber", "drivinglicencenumber",
+                      "drivinglicensenumber",
+                      "medicalrecordnumber", "insurancenumber",
+                      "policynumber", "imeinumber", "simnumber",
+                      "creditcardnumber", "debitcardnumber",
+                      "voternumber", "voteridnumber",
+                      "epfnumber", "uannumber", "pfnumber",
+                      "esinumber", "tannumber", "cinnumber",
+                      "dinnumber", "transitnumber", "abanumber",
+                      "chequenumber", "checknumber",
+                      "loannumber", "mortgagenumber",
+                      "pensionnumber", "atmnumber",
+                      "pinnumber", "otpnumber", "mpinnumber",
+                      "cvcnumber", "beneficiaryaccount", "senderaccount",
+                      "receiveraccount", "gstinnumber",
+                      "totpnumber",
+                      "walletaddress", "bitcoinaddress",
+                      "ethereumaddress", "giftcode",
+                      "redeemcode", "redemptioncode",
+                      "backupanswer", "challengeanswer",
+                      "fingerprinthash", "faceembedding",
+                      "voiceembedding", "irisdata", "palmdata",
+                      "gaitdata", "dnadata", "genomedata",
+                      "healthcard", "insurancecard",
+                      "workspacekey", "projectkey",
+                      "organizationkey", "organisationkey",
+                      "teamkey", "userkey", "customerkey",
+                      "sellerkey", "buyerkey", "adminkey",
+                      "tenantkey", "bitcoinseed",
+                      "ethereumseed", "solanaseed", "pskvalue")
 # Secrets also hide inside plain strings: a command line
 # (--token=… / --password …), a URL query (?api_key=…), a header
 # line (Authorization: …, Cookie: …), URL userinfo.

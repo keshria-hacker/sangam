@@ -900,6 +900,22 @@ _SECRET_PATTERNS = [
     # Mirrored in the other scrub list.
     re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:[a-z][a-z0-9]{0,20}[_-])?(?:stability|heygen|tavily|exa|serper|brave|jina|voyage|pinecone|weaviate|qdrant|aws)[_-]?key[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{4,}([\"']?)"),
     re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?scratch[_-]?codes?[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{4,}([\"']?)"),
+    # FIX40-BACKEND: the *_number spelling of the FIX39 *_no
+    # identity/financial numbers rode through both lists
+    # (medical_record_number/policy_number/imei_number/
+    # credit_card_number; account_number/card_number were
+    # known), plus epf/uan/pf/esi/tan/cin/din/transit/aba/
+    # cheque/loan/mortgage/pension/atm numbers, pin/otp/mpin/
+    # cvc numbers, beneficiary/wallet/bitcoin/ethereum
+    # accounts+addresses, gift/redeem/redemption codes,
+    # backup/challenge answers, biometric hash/embedding/
+    # data forms, health/insurance cards, workspace/project/
+    # organisation/team/user/customer/seller/buyer/admin/
+    # tenant *_key, coin *_seed and psk_value. Ordinary
+    # order/invoice/ticket/room/page/version/model numbers,
+    # account_id/policy_id and promo/product/referral codes
+    # stay readable. Mirrored in the other scrub list.
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:ration[_-]?card[_-]?number|driving[_-]?licen[cs]e[_-]?number|medical[_-]?record[_-]?number|insurance[_-]?number|policy[_-]?number|imei[_-]?number|sim[_-]?number|(?:credit|debit)[_-]?card[_-]?number|voter(?:[_-]?id)?[_-]?number|(?:epf|uan|pf|esi|tan|cin|din|transit|aba|cheque|check|loan|mortgage|pension|atm|pin|otp|mpin|cvc|gstin|totp)[_-]?number|(?:beneficiary|sender|receiver)[_-]?account|(?:wallet|bitcoin|ethereum)[_-]?address|(?:gift|redeem|redemption)[_-]?code|(?:backup|challenge)[_-]?answer|fingerprint[_-]?hash|(?:face|voice)[_-]?embedding|(?:iris|palm|gait|dna|genome)[_-]?data|(?:health|insurance)[_-]?card|(?:workspace|project|organization|organisation|team|user|customer|seller|buyer|admin|tenant)[_-]?key|(?:bitcoin|ethereum|solana)[_-]?seed|psk[_-]?value)[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{3,}([\"']?)"),
 ]
 
 

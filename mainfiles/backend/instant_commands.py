@@ -2607,6 +2607,40 @@ def _parse_reminder(rest: str) -> dict[str, Any] | None:
         r"\bat\s+(\d{1,2}|one|two|three|four|five|six|seven|"
         r"eight|nine|ten|eleven|twelve)\s+o'clock\s*(am|pm)\b",
         r"at \1 \2", rest, flags=re.IGNORECASE)
+    # FIX40-BACKEND: "at 5 o clock pm" / "at five oclock pm"
+    # (the apostrophe-less spellings STT produces) saved
+    # due-less titled with the clock, "at 1730" / "at 0930" /
+    # "at 730" (compact/military clock) and "at 17h30" /
+    # "at 5h30pm" (h clock) did the same, while the
+    # apostrophe/colon forms worked. Rewrite each stated
+    # clock to the canonical form; an invalid compact clock
+    # ("at 2460") and an o-clock with no am/pm refuse whole
+    # downstream, and a title merely mentioning a number
+    # ("call 1730 friends", no "at") is untouched.
+    rest = re.sub(
+        r"\bat\s+(\d{1,2}|one|two|three|four|five|six|seven|"
+        r"eight|nine|ten|eleven|twelve)\s+o\s?clock\s*(am|pm)\b",
+        r"at \1 \2", rest, flags=re.IGNORECASE)
+    def _compact_clock(m: re.Match) -> str:
+        digits = m.group(1)
+        hour, minute = int(digits[:-2]), int(digits[-2:])
+        if hour > 23 or minute > 59:
+            return m.group(0)
+        # Zero-padded is the grammar's 24-hour form
+        # ("at 09:30" works, bare "at 9:30" is ambiguous);
+        # compact noon is 12:30 pm in that form.
+        if hour == 12:
+            return f"at 12:{minute:02d} pm"
+        return f"at {hour:02d}:{minute:02d}"
+    rest = re.sub(r"\bat\s+(\d{3,4})\b(?!\s*(?:am|pm)\b)",
+                  _compact_clock, rest, flags=re.IGNORECASE)
+    rest = re.sub(
+        r"\bat\s+(\d{1,2})h(\d{2})(?:\s*(am|pm))?\b",
+        lambda m: f"at {int(m.group(1)):02d}:{m.group(2)}"
+                  f"{m.group(3) or ''}"
+                  if not m.group(3) else
+                  f"at {m.group(1)}:{m.group(2)}{m.group(3)}",
+        rest, flags=re.IGNORECASE)
     rest = re.sub(
         r"\bat\s+(\d{1,2}(?::\d{2})?|(?:one|two|three|four|five|"
         r"six|seven|eight|nine|ten|eleven|twelve)"
@@ -3592,6 +3626,14 @@ _UNSUPPORTED_TIME_RE = re.compile(
     r"|\b(?:at\s+)?(?:\d{1,2}|one|two|three|four|five|six|"
     r"seven|eight|nine|ten|eleven|twelve)\s+o'clock\b"
     r"(?!\s*(?:am|pm)\b)"
+    # FIX40-BACKEND: the apostrophe-less o-clock spellings
+    # with no am/pm, and a compact clock that is not a time
+    # ("at 2460" — valid ones were rewritten above), saved
+    # due-less reminders titled with the stated time.
+    r"|\b(?:at\s+)?(?:\d{1,2}|one|two|three|four|five|six|"
+    r"seven|eight|nine|ten|eleven|twelve)\s+o\s?clock\b"
+    r"(?!\s*(?:am|pm)\b)"
+    r"|\bat\s+\d{3,4}\b"
     # FIX36-BACKEND: a unit-less span ("in 5 to call"), a vague
     # stated time ("later/soon to call", "call later", "in a
     # bit/while"), "before dinner" (after-dinner twin) and a

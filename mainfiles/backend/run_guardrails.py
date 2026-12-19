@@ -251,6 +251,24 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "publishing and package removal are hard to undo — "
         "confirm first.",
     ),
+    (
+        # FIX40-BACKEND: podman prune (docker twin, scoped
+        # form), disabling SELinux, loosening an SSH private
+        # key's permissions and installing packages from a
+        # plain-http index were allow-tier.
+        "shell-guard/podman-selinux-keyperm-http-index",
+        re.compile(
+            r"\bpodman\b[^;&|]*\b(?:rm|rmi|prune|"
+            r"volume\s+rm)\b"
+            r"|\bsetenforce\s+0\b"
+            r"|\bchmod\b[^;&|]*\s(?:777|666|644)\s+[^;&|]*"
+            r"\.ssh/id_[A-Za-z0-9_-]+(?!\.pub\b)"
+            r"|\bpip3?\s+install\b[^;&|]*"
+            r"--(?:index-url|extra-index-url)[=\s]+http://"),
+        "Pruning containers, disabling SELinux, loosening a "
+        "private key or installing from a plain-http index "
+        "can expose the host — confirm first.",
+    ),
 ]
 
 # Commands the classifier never flags, even when an ask pattern would
