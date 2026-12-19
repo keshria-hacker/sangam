@@ -881,6 +881,38 @@ def _parse_mermaid_sequence(lines: list[str], start: int, errors: list[dict], wa
     return doc, nodes, [], "LR", errors, warnings
 
 
+def _split_mermaid_statements(line: str) -> list[str]:
+    """Split one physical line into Mermaid statements on top-level
+    semicolons (FIX11-E2E). ``graph TD; A-->B`` and ``A-->B; B-->C``
+    are valid Mermaid; without this the header swallowed the rest of
+    its line and the import silently produced an empty/wrong diagram
+    with valid=True. Semicolons inside quotes or node brackets
+    (``A["a;b"]``) are label text, not separators."""
+    parts: list[str] = []
+    buf: list[str] = []
+    quote = ""
+    depth = 0
+    for ch in line:
+        if quote:
+            buf.append(ch)
+            if ch == quote:
+                quote = ""
+            continue
+        if ch in ("'", '"'):
+            quote = ch
+        elif ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth = max(0, depth - 1)
+        elif ch == ";" and depth == 0:
+            parts.append("".join(buf))
+            buf = []
+            continue
+        buf.append(ch)
+    parts.append("".join(buf))
+    return [part for part in parts if part.strip()]
+
+
 def _parse_mermaid(content: str):
     lines = content.splitlines()
     errors: list[dict] = []
@@ -899,7 +931,7 @@ def _parse_mermaid(content: str):
             if "}%%" not in stripped:
                 in_init = True
             continue
-        body.append(line)
+        body.extend(_split_mermaid_statements(line) or [line])
     first = next(
         (i for i, ln in enumerate(body) if ln.strip() and not ln.strip().startswith("%%")), None
     )

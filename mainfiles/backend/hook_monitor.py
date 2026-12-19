@@ -106,9 +106,16 @@ def cap_fields(payload: dict[str, Any]) -> dict[str, Any]:
     the small one, with the diff total capped at 512 KB."""
     out: dict[str, Any] = {}
     diff_total = 0
-    for key, value in (payload or {}).items():
+    if not isinstance(payload, dict):
+        return out
+    for key, value in payload.items():
         if not isinstance(value, str):
-            out[key] = value
+            # FIX25-BE: nested containers passed through uncapped —
+            # a hook payload could carry a multi-MB list/dict past
+            # every field cap. Only scalars ride along; containers
+            # are dropped (the queue stores previews, not payloads).
+            if value is None or isinstance(value, (bool, int, float)):
+                out[key] = value
             continue
         if key in DIFF_FIELDS:
             allowed = min(DIFF_FIELD_CAP, max(0, DIFF_TOTAL_CAP - diff_total))
@@ -138,12 +145,58 @@ class QueuedApproval:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "QueuedApproval":
-        return cls(id=str(data["id"]), session_id=data.get("session_id", ""),
-                   agent=data.get("agent", ""), tool=data.get("tool", ""),
-                   command_preview=data.get("command_preview", ""),
-                   status=data.get("status", "pending"),
-                   decision=data.get("decision", ""),
-                   created_at=float(data.get("created_at", time.time())))
+        if not isinstance(data, dict) or not data.get("id"):
+            raise ValueError("queued approval without an id")
+        status = data.get("status", "pending")
+        if status not in ("pending", "decided", "fallback", "expired"):
+            status = "pending"
+        decision = data.get("decision", "")
+        created_at = float(data.get("created_at", time.time()))
+        if created_at != created_at or created_at in (
+                float("inf"), float("-inf")):
+            raise ValueError("queued approval with non-finite created_at")
+        return cls(id=str(data["id"])[:128],
+                   session_id=str(data.get("session_id") or "")[:128],
+                   agent=str(data.get("agent") or "")[:64],
+                   tool=str(data.get("tool") or "")[:128],
+                   command_preview=str(
+                       data.get("command_preview") or "")[:FIELD_CAP],
+                   status=status,
+                   decision=decision if decision in ("allow", "deny") else "",
+                   created_at=created_at)
+
+
+#: FIX25-BE: decided/fallback history kept for recent lookups. The
+#: queue previously appended forever — the store file grew without
+#: bound and every locked mutation rewrote/ rescanned all of it
+#: (O(n) per enqueue, O(n^2) over a long-lived install).
+MAX_HISTORY = 1000
+
+
+def _prune(items: list[QueuedApproval]) -> list[QueuedApproval]:
+    """All pending (FIFO order intact) + newest MAX_HISTORY others."""
+    history = [q for q in items if q.status != "pending"]
+    if len(history) <= MAX_HISTORY:
+        return items
+    drop = {id(q) for q in history[:len(history) - MAX_HISTORY]}
+    return [q for q in items if id(q) not in drop]
+
+
+def _expire_stale(items: list[QueuedApproval],
+                  now: float | None = None) -> int:
+    """FIX26-SEC: a pending request older than the decision budget
+    can no longer reach its agent (it fell back to its terminal),
+    yet it stayed decidable forever and five stale heads blocked
+    every new request into fallback. Expire it in place; the
+    caller persists on mutation, reads filter through this too."""
+    moment = time.time() if now is None else now
+    expired = 0
+    for item in items:
+        if item.status == "pending" \
+                and moment - item.created_at > DECISION_BUDGET_S:
+            item.status = "expired"
+            expired += 1
+    return expired
 
 
 def _items_from_raw(raw: Any) -> list[QueuedApproval]:
@@ -152,10 +205,15 @@ def _items_from_raw(raw: Any) -> list[QueuedApproval]:
     The pre-fix ``__init__`` emptied the whole queue on ANY bad entry;
     that behaviour is preserved — a store file is all-or-nothing, and
     a half-parsed queue would silently drop approvals either way.
+    FIX25-BE: a corrupt ``created_at`` (``"soon"``, ``1e999``) raised
+    ValueError/OverflowError past every guard and crashed queue
+    construction/reload instead of starting empty.
     """
+    if not isinstance(raw, list):
+        return []
     try:
-        return [QueuedApproval.from_dict(item) for item in (raw or [])]
-    except (KeyError, TypeError, AttributeError):
+        return _prune([QueuedApproval.from_dict(item) for item in raw])
+    except (KeyError, TypeError, AttributeError, ValueError, OverflowError):
         return []
 
 
@@ -175,7 +233,8 @@ class ApprovalQueue:
             try:
                 raw = json.loads(self.store_path.read_text(encoding="utf-8"))
                 self._queue = _items_from_raw(raw)
-            except (json.JSONDecodeError, OSError, KeyError, TypeError):
+            except (json.JSONDecodeError, OSError, KeyError, TypeError,
+                    ValueError, RecursionError):
                 self._queue = []
 
     def _reload(self) -> None:
@@ -195,6 +254,7 @@ class ApprovalQueue:
 
     def pending(self) -> list[QueuedApproval]:
         self._reload()
+        _expire_stale(self._queue)
         return [q for q in self._queue if q.status == "pending"]
 
     def head(self) -> QueuedApproval | None:
@@ -210,17 +270,20 @@ class ApprovalQueue:
         ``self._queue`` when memory-only — one code path for both, so
         the overflow rule and the cap cannot drift between them.
         """
+        _expire_stale(items)
         if len([q for q in items if q.status == "pending"]) >= MAX_PENDING:
             overflow = QueuedApproval(
                 id=f"hq-{uuid.uuid4().hex[:12]}", session_id=session_id, agent=agent,
                 tool=tool, command_preview=(command_preview or "")[:FIELD_CAP],
                 status="fallback")
             items.append(overflow)
+            items[:] = _prune(items)
             return overflow
         item = QueuedApproval(
             id=f"hq-{uuid.uuid4().hex[:12]}", session_id=session_id, agent=agent,
             tool=tool, command_preview=(command_preview or "")[:FIELD_CAP])
         items.append(item)
+        items[:] = _prune(items)
         return item
 
     @staticmethod
@@ -230,6 +293,7 @@ class ApprovalQueue:
         the HEAD request only; stale clicks are refused and change
         nothing. ``decision`` is validated by the caller before this
         runs, so a bad decision never reaches the store file."""
+        _expire_stale(items)
         pending = [q for q in items if q.status == "pending"]
         head = pending[0] if pending else None
         if head is None:
@@ -240,6 +304,11 @@ class ApprovalQueue:
                               "the decision was not applied."}
         head.status = "decided"
         head.decision = decision
+        # Newest history last, so pruning never drops the decision
+        # a waiting agent is about to poll for.
+        items.remove(head)
+        items.append(head)
+        items[:] = _prune(items)
         return {"ok": True, "id": head.id, "decision": decision}
 
     def enqueue(self, session_id: str, agent: str, tool: str,
@@ -285,6 +354,7 @@ class ApprovalQueue:
 
     def get(self, approval_id: str) -> QueuedApproval | None:
         self._reload()
+        _expire_stale(self._queue)
         for item in self._queue:
             if item.id == approval_id:
                 return item
@@ -335,7 +405,7 @@ def relay_stdin_line(line: str, queue: ApprovalQueue | None) -> dict[str, Any]:
         if not isinstance(event, dict):
             return {"decision": "no-opinion", "reason": "not a JSON object"}
         return relay_event(event, queue)
-    except (json.JSONDecodeError, TypeError, ValueError):
+    except (json.JSONDecodeError, TypeError, ValueError, RecursionError):
         return {"decision": "no-opinion", "reason": "unparseable hook payload"}
 
 

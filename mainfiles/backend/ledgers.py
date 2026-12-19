@@ -418,6 +418,31 @@ async def gate_threshold(db, user_id: str, gate: str) -> float:
     return default
 
 
+async def gate_thresholds(db, user_id: str,
+                          gates: tuple[str, ...] = GATES) -> dict[str, float]:
+    """Every gate's threshold in one query (FIX13-PERF: the
+    calibration endpoint looped ``gate_threshold`` per gate).
+    Same values, clamping and never-raises contract."""
+    out = {gate: DEFAULT_THRESHOLDS.get(gate, 0.5) for gate in gates}
+    keys = {_GATE_STATE_KEY[g]: g for g in gates if g in _GATE_STATE_KEY}
+    if not keys or not user_id:
+        return out
+    try:
+        rows = (await db.execute(select(
+            LedgerState.key, LedgerState.value_json).where(
+            LedgerState.user_id == user_id,
+            LedgerState.key.in_(list(keys))))).all()
+        for key, value_json in rows:
+            value = _loads(value_json, None)
+            if isinstance(value, (int, float)) \
+                    and not isinstance(value, bool):
+                lo, hi = IMPROVABLE_KEYS[key]
+                out[keys[key]] = max(lo, min(hi, float(value)))
+    except Exception:  # noqa: BLE001 — a gate must never break its caller
+        logger.debug("gate_thresholds lookup failed", exc_info=True)
+    return out
+
+
 async def applied_text_guidance(db, user_id: str) -> list[str]:
     """Applied prompt/skill proposal texts, for chat guidance."""
     try:

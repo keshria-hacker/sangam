@@ -570,6 +570,17 @@ def create_approval_gate(approval_id: str, *, owner_id: str | None = None) -> di
     return gate
 
 
+def approval_gate_owner(approval_id: str) -> str | None:
+    """Owner of the live gate for ``approval_id``, or None.
+
+    Peek only — never consumes the gate. The decide endpoint uses
+    it to attribute a durable approval row that carries no run_id:
+    such a row is decidable only while its live gate is owned by
+    the caller (FIX30-BACKEND)."""
+    gate = _approval_gates.get(approval_id)
+    return gate["owner_id"] if gate is not None else None
+
+
 def resolve_approval(approval_id: str, approved: bool,
                      reason: str | None = None, *, owner_id: str | None = None,
                      edited_instruction: str | None = None) -> bool:
@@ -645,6 +656,23 @@ async def await_approval_gate(gate: dict, approval_id: str, *,
     """
     try:
         await asyncio.wait_for(gate["event"].wait(), timeout=timeout)
+    except asyncio.CancelledError:
+        # FIX27-SEC: a cancelled run left the durable row pending
+        # in the inbox/strip/telling — decidable later for work
+        # nobody waited for (the chat tray learned this in
+        # FIX26; the main tool gate and stage gate already close
+        # their rows, the wait_timer/diary_write/ask_user sites
+        # did not). Close it here, shielded and bounded, so
+        # every caller inherits it; the exactly-once transition
+        # means a decision that already landed still stands.
+        if db is not None:
+            from anyio import move_on_after
+
+            with move_on_after(1, shield=True):
+                await transition_approval_row(
+                    db, approval_id, "cancelled",
+                    "The run stopped during review.")
+        raise
     except TimeoutError:
         if gate.get("decision") is not None:
             return {"decision": bool(gate["decision"]),
@@ -873,8 +901,10 @@ async def run_agent(task: str, model_id: str, db: Any,
     # here never breaks the run.
     try:
         from .learnings import learnings_context  # noqa: PLC0415 — lazy: learnings import at call time keeps the loop importable without the store
-        _learnings = learnings_context(user_id=user_id or "",
-                                       project_id=project_id)
+        # FIX29-B: file scan off the event loop.
+        _learnings = await asyncio.to_thread(
+            learnings_context, user_id=user_id or "",
+            project_id=project_id)
         if _learnings:
             system += "\n" + _learnings
     except Exception as exc:  # noqa: BLE001 — injection never breaks a run
@@ -1001,7 +1031,7 @@ async def run_agent(task: str, model_id: str, db: Any,
     last_text = ""
     budget_warned = False
 
-    def _decision_hold_step(summary: str) -> AgentStep | None:
+    async def _decision_hold_step(summary: str) -> AgentStep | None:
         """Phase 3 P3-15 decision guard (D-P315-6): when the run touched
         files, check the change against recorded learnings. A conflict
         returns the step that holds finalisation; None passes silently.
@@ -1010,9 +1040,11 @@ async def run_agent(task: str, model_id: str, db: Any,
             return None
         try:
             from .learnings import check_change, format_conflicts  # noqa: PLC0415 — lazy: learnings import at call time keeps the loop importable without the store
-            verdict = check_change(touched_files, summary,
-                                   user_id=user_id or "",
-                                   project_id=project_id, run_id=run_id)
+            # FIX29-B: file scan off the event loop.
+            verdict = await asyncio.to_thread(
+                check_change, list(touched_files), summary,
+                user_id=user_id or "", project_id=project_id,
+                run_id=run_id)
         except Exception as exc:  # noqa: BLE001 — guard never breaks a run
             logger.warning("decision check failed: %s", exc)
             return None
@@ -1411,7 +1443,7 @@ async def run_agent(task: str, model_id: str, db: Any,
             # Phase 3 P3-15: the decision check runs at finalisation
             # (D-P315-6) — a conflict holds the run: no final answer,
             # no stop report; the user records an override and re-runs.
-            hold = _decision_hold_step(text)
+            hold = await _decision_hold_step(text)
             if hold is not None:
                 yield hold
                 yield AgentStep(
@@ -1980,7 +2012,11 @@ async def run_agent(task: str, model_id: str, db: Any,
                     if decision_gate is not None and decision_gate.open:
                         needs_approval = False
             if needs_approval:
-                import asyncio, uuid
+                # FIX29-B: no local `import asyncio` — it shadowed the
+                # module import for the whole run_agent scope, so the
+                # learnings thread hops above raised UnboundLocalError
+                # (swallowed as "injection failed").
+                import uuid
                 from anyio import move_on_after
 
                 approval_id = f"appr-{uuid.uuid4().hex[:12]}"
@@ -2211,7 +2247,7 @@ async def run_agent(task: str, model_id: str, db: Any,
     step = _stop_report_step()
     if step is not None:
         yield step
-    hold = _decision_hold_step(last_text)
+    hold = await _decision_hold_step(last_text)
     if hold is not None:
         yield hold
         yield AgentStep(

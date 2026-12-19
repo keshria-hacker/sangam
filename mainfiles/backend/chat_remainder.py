@@ -43,9 +43,27 @@ _MAX_JOBS = 50
 _jobs: dict[str, dict] = {}
 
 
+_WORD_RE = re.compile(r"\S+")
+
+
 def excerpt(content: str, limit: int = 160) -> str:
-    text = re.sub(r"\s+", " ", content or "").strip()
-    return text[:limit] + ("…" if len(text) > limit else "")
+    # FIX21-SPEED: only the first ``limit`` collapsed chars (plus
+    # whether more exist) are shown, so walk words lazily instead
+    # of regex-collapsing the whole message — a 50 KB reply cost
+    # ~8 ms here, x500 messages in the overview map. ``\S`` splits
+    # on exactly the whitespace ``re.sub(r"\s+", " ", ...)`` did,
+    # so the result is byte-identical (pinned in test_fix21_speed).
+    parts: list[str] = []
+    length = 0
+    for match in _WORD_RE.finditer(content or ""):
+        word = match.group()
+        if parts:
+            length += 1  # the joining space
+        parts.append(word)
+        length += len(word)
+        if length > limit:
+            return " ".join(parts)[:limit] + "…"
+    return " ".join(parts)
 
 
 def overview_card(index: int, message: Any, generation: dict) -> dict:

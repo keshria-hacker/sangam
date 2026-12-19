@@ -41,11 +41,15 @@ _HELP = (
     "- Remind me to call home in 2 hours (or tomorrow, or at 5 pm)\n"
     "- Set a timer for 5 minutes\n"
     "- Are you listening? (honest microphone status)\n"
-    "- Calculate 12 * 30\n"
+    "- Calculate 12 * 30 (also square/cube root, half/triple of 50, "
+    "average of 10, 20 and 30, dedh sau jod pachas, "
+    "das aur bees ka ausat, "
+    "samay kya hai, kal ki tareekh kya hai)\n"
+    "- Convert 5 km to miles\n"
     "- Speak replies aloud / Stop speaking replies\n"
     "- Stop (stops Sangam talking)\n"
-    "- Undo (undoes your last instant note, reminder or setting "
-    "change in this session)\n"
+    "- Undo (undoes your last instant note or reminder, even "
+    "after a reload)\n"
     "Anything else goes to your chosen model as usual."
 )
 
@@ -73,10 +77,8 @@ _LISTENING_ANSWER = (
 )
 
 _UNDO_ANSWER = (
-    "There is nothing from an instant command to undo in this "
-    "session. Undo on a result card still reverses that card's "
-    "change; a general undo for everything is not built yet, so "
-    "I have not undone anything."
+    "There is nothing to undo right now, so I have not undone "
+    "anything."
 )
 
 _OS_ANSWER = (
@@ -107,6 +109,946 @@ def _strip_prefix(text: str) -> str:
     return text.strip()
 
 
+_ONES = {"zero": 0, "one": 1, "two": 2, "three": 3, "four": 4,
+         "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
+         "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13,
+         "fourteen": 14, "fifteen": 15, "sixteen": 16,
+         "seventeen": 17, "eighteen": 18, "nineteen": 19}
+_TENS = {"twenty": 20, "thirty": 30, "forty": 40, "fifty": 50,
+         "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90}
+_SCALES = {"crore": 10_000_000, "lakh": 100_000,
+           "thousand": 1_000, "hundred": 100}
+
+
+def _word_number(tokens: list[str], i: int) -> tuple[int, int] | None:
+    """Parse an English number phrase at tokens[i] ('one hundred
+    and five', 'twenty-one', 'five lakh'); return (value, next_i)
+    or None. Strict: a malformed phrase ('five five') is not a
+    number, so ordinary chat is never hijacked."""
+    def under_hundred(j: int) -> tuple[int, int] | None:
+        if j < len(tokens) and tokens[j] in _TENS:
+            value, j = _TENS[tokens[j]], j + 1
+            if j < len(tokens) and tokens[j] in _ONES \
+                    and 1 <= _ONES[tokens[j]] <= 9:
+                value += _ONES[tokens[j]]
+                j += 1
+            return value, j
+        if j < len(tokens) and tokens[j] in _ONES:
+            return _ONES[tokens[j]], j + 1
+        return None
+
+    def under_thousand(j: int) -> tuple[int, int] | None:
+        head = under_hundred(j)
+        if head and head[0] < 10 and head[1] < len(tokens) \
+                and tokens[head[1]] == "hundred":
+            value, j = head[0] * 100, head[1] + 1
+            if j < len(tokens) and tokens[j] == "and":
+                j += 1
+            tail = under_hundred(j)
+            if tail:
+                value += tail[0]
+                j = tail[1]
+            return value, j
+        return head
+
+    total, j, seen = 0, i, False
+    for scale_word in ("crore", "lakh", "thousand"):
+        group = under_thousand(j)
+        if group and group[1] < len(tokens) \
+                and tokens[group[1]] == scale_word:
+            total += group[0] * _SCALES[scale_word]
+            j, seen = group[1] + 1, True
+            if j < len(tokens) and tokens[j] == "and":
+                j += 1
+    tail = under_thousand(j)
+    if tail:
+        total += tail[0]
+        j, seen = tail[1], True
+    if not seen or j == i:
+        return None
+    # A number word immediately after means the phrase was
+    # malformed ('five five', 'ten twenty') — refuse it whole.
+    if j < len(tokens) and (tokens[j] in _ONES or tokens[j] in _TENS
+                            or tokens[j] in _SCALES):
+        return None
+    return total, j
+
+
+def _normalise_word_numbers(low: str) -> str:
+    """'calculate five plus three' -> 'calculate 5 plus 3'.
+
+    FIX13-E2E: voice transcription spells numbers out, so spoken
+    sums fell through to the model and a no-model user got no
+    answer. Only inside a calculate/what-is arithmetic shape:
+    every token must be a number word, an operator word, percent
+    or of — anything else returns the input unchanged."""
+    match = re.fullmatch(
+        r"(calculate|compute|what is|what's)\s+(.+)", low)
+    # FIX23-E2E: bare "ten divided by four" is a whole-message
+    # spoken sum (every token checked below); it fell through.
+    prefix, body = (match.group(1), match.group(2)) if match \
+        else ("calculate", low)
+    tokens = body.replace("-", " ").split()
+    allowed = (set(_ONES) | set(_TENS) | set(_SCALES) |
+               {"and", "plus", "minus", "times", "divided",
+                "multiplied", "by", "to", "the", "power", "of",
+                "percent", "a", "an", "point"})
+    # FIX14-E2E: 'a thousand plus a hundred' has no ones/tens word,
+    # so the old guard rejected it whole; 'five point five' and a
+    # leading 'minus five' are equally ordinary spoken sums.
+    has_number = any(t in _ONES or t in _TENS or t == "point"
+                     for t in tokens) or any(
+        tokens[k] in ("a", "an") and k + 1 < len(tokens)
+        and tokens[k + 1] in _SCALES for k in range(len(tokens))) or (
+        tokens[:1] == ["minus"] and len(tokens) > 1)
+    if not tokens or not has_number \
+            or any(t not in allowed and not re.fullmatch(
+                r"-?[0-9][0-9,]*(?:\.[0-9]+)?%?", t) for t in tokens):
+        return low
+    out, i, negate = [], 0, False
+    while i < len(tokens):
+        if i == 0 and tokens[i] == "minus":
+            negate, i = True, 1
+            continue
+        if tokens[i] in ("a", "an") and i + 1 < len(tokens) \
+                and tokens[i + 1] in _SCALES:
+            tokens[i] = "one"
+        if tokens[i] in _ONES or tokens[i] in _TENS:
+            parsed = _word_number(tokens, i)
+            if parsed is None:
+                return low
+            value, i = str(parsed[0]), parsed[1]
+        elif re.fullmatch(r"[0-9][0-9,]*", tokens[i]):
+            value, i = tokens[i].replace(",", ""), i + 1
+        else:
+            out.append(tokens[i])
+            i += 1
+            continue
+        if i < len(tokens) and tokens[i] == "point":
+            digits, j = [], i + 1
+            while j < len(tokens) and (
+                    (tokens[j] in _ONES and _ONES[tokens[j]] <= 9)
+                    or re.fullmatch(r"[0-9]", tokens[j])):
+                digits.append(str(_ONES[tokens[j]])
+                              if tokens[j] in _ONES else tokens[j])
+                j += 1
+            if not digits:
+                return low
+            value = f"{value}." + "".join(digits)
+            i = j
+        out.append(("-" if negate else "") + value)
+        negate = False
+    if negate:
+        return low
+    return f"{prefix} " + " ".join(out)
+
+
+def _parse_spoken_arithmetic(low: str) -> dict[str, Any] | None:
+    low = _normalise_word_numbers(low)
+    # FIX12-E2E: spoken arithmetic is how voice users ask — "what
+    # is 15% of 200", "7 times 8", "100 divided by 4", "1,000 plus
+    # 500" all fell through to the model, so a no-model user got no
+    # answer to plain sums. Normalise spoken operators (only after
+    # a calculate/what-is prefix, numbers only) into the same exact
+    # calculator expression; anything else still falls through.
+    # FIX16-E2E: bare '15% of 200' (no what-is) is the same sum.
+    percent = re.fullmatch(
+        r"(?:(?:calculate|compute|what is|what's)\s+)?"
+        r"(-?[0-9][0-9,]*(?:\.[0-9]+)?)\s*(?:%|percent)\s+of\s+"
+        r"(-?[0-9][0-9,]*(?:\.[0-9]+)?)", low)
+    if percent:
+        a = percent.group(1).replace(",", "")
+        b = percent.group(2).replace(",", "")
+        return {"command": "calculate",
+                "expression": f"({a}/100)*{b}"}
+    # FIX17-E2E: word-number percent ('fifteen percent of 200',
+    # '15% of two hundred') and percent change ('10 percent
+    # increase on 200') fell through to the model; average/sum of
+    # a spoken list likewise. Strict whole-message shapes only.
+    word_percent = re.fullmatch(
+        r"(?:(?:calculate|compute|what is|what's)\s+)?(.+?)\s*"
+        r"(?:%|percent)\s+of\s+(.+)", low)
+    if word_percent:
+        a = _number_value(word_percent.group(1))
+        if a is None:
+            hindi = _hindi_number_phrase(word_percent.group(1).split())
+            a = _fmt_num(hindi) if hindi is not None else None
+        b = _number_value(word_percent.group(2))
+        if a is not None and b is not None:
+            return {"command": "calculate",
+                    "expression": f"({a}/100)*{b}"}
+    change = re.fullmatch(
+        r"(?:(?:calculate|compute|what is|what's)\s+)?(.+?)\s*"
+        r"(?:%|percent)\s+(increase|decrease|more|less)\s+"
+        r"(?:on|of|than)\s+(.+)", low)
+    if change:
+        a = _number_value(change.group(1))
+        b = _number_value(change.group(3))
+        if a is not None and b is not None:
+            sign = "+" if change.group(2) in ("increase", "more") else "-"
+            return {"command": "calculate",
+                    "expression": f"({b}){sign}(({a}/100)*({b}))"}
+    # FIX25-E2E: "product of 2 3 4" / "difference between 20 and
+    # 5" / bare "100 divided by 4" fell through to the model —
+    # the same plain-sums floor as sum/average/verb arithmetic.
+    listing = re.fullmatch(
+        r"(?:(?:calculate|compute|what is|what's)\s+)?(?:the\s+)?"
+        r"(average|mean|sum|total|product)\s+of\s+(.+)", low)
+    if listing:
+        parts = [part.strip() for part in re.split(
+            r",|\band\b", listing.group(2)) if part.strip()]
+        values = [_number_value(part) for part in parts]
+        if len(values) >= 2 and all(v is not None for v in values):
+            if listing.group(1) == "product":
+                expr = "*".join(f"({v})" for v in values)
+            else:
+                joined = "+".join(f"({v})" for v in values)
+                expr = (f"({joined})/{len(values)}"
+                        if listing.group(1) in ("average", "mean")
+                        else joined)
+            return {"command": "calculate", "expression": expr}
+    difference = re.fullmatch(
+        r"(?:(?:calculate|compute|what is|what's)\s+)?(?:the\s+)?"
+        r"difference\s+between\s+(.+?)\s+and\s+(.+)", low)
+    if difference:
+        a = _number_value(difference.group(1))
+        b = _number_value(difference.group(2))
+        if a is not None and b is not None:
+            hi, lo_v = (a, b) if float(a) >= float(b) else (b, a)
+            return {"command": "calculate",
+                    "expression": f"({hi})-({lo_v})"}
+        return None
+    # FIX26-E2E: bare "2 to the power of 10" (only the what-is
+    # form worked), money forms "20% off 500" / "10 percent tip
+    # on 1000" and "split 900 among 3 people" fell through to the
+    # model — plain everyday sums a no-model user lost. Strict
+    # whole-message, numbers only; look-alikes fall through.
+    # Bare only: the calculate/what-is form already worked and
+    # keeps its expression shape (FIX12 pin).
+    power = re.fullmatch(
+        r"(.+?)\s+(?:to the power(?: of)?|raised to"
+        r"(?: the power of)?)\s+(.+)", low)
+    if power:
+        a = _number_value(power.group(1))
+        b = _number_value(power.group(2))
+        if a is not None and b is not None:
+            return {"command": "calculate",
+                    "expression": f"({a})**({b})"}
+    money = re.fullmatch(
+        r"(?:(?:calculate|compute|what is|what's)\s+)?(.+?)\s*"
+        r"(?:%|percent)\s+(off|discount on|tip on)\s+(.+)", low)
+    if money:
+        a = _number_value(money.group(1))
+        b = _number_value(money.group(3))
+        if a is not None and b is not None:
+            expr = (f"({a}/100)*({b})" if money.group(2) == "tip on"
+                    else f"({b})-(({a}/100)*({b}))")
+            return {"command": "calculate", "expression": expr}
+    split = re.fullmatch(
+        r"(?:(?:calculate|compute|what is|what's)\s+)?"
+        r"(?:split\s+(.+?)\s+(?:among|between)\s+(.+?)"
+        r"|(.+?)\s+split\s+(?:among|between)\s+(.+?))"
+        r"(?:\s+(?:people|persons|friends))?", low)
+    if split:
+        total = _number_value(split.group(1) or split.group(3))
+        count = _number_value(split.group(2) or split.group(4))
+        if total is not None and count is not None \
+                and float(count) > 0:
+            return {"command": "calculate",
+                    "expression": f"({total})/({count})"}
+    # FIX27-E: everyday spoken sums a no-model user lost while
+    # sibling forms/tools existed — "12 x 8" (only what-is worked),
+    # fraction sums "1/2 + 1/3", "remainder of 17 divided by 5" /
+    # "17 mod 5", GST "18% gst on 1000" / "gst on 1000 at 18
+    # percent" (money tool has gst_add), simple/compound interest
+    # (money tool has interest), "how many minutes in 3 hours"
+    # (converter exists; only "3 hours in minutes" worked).
+    # Strict whole-message, numbers only; look-alikes fall through.
+    nxm = re.fullmatch(
+        r"(?:(?:calculate|compute|what is|what's)\s+)?"
+        r"(-?[0-9][0-9,]*(?:\.[0-9]+)?)\s*[x×]\s*"
+        r"(-?[0-9][0-9,]*(?:\.[0-9]+)?)", low)
+    if nxm:
+        return {"command": "calculate",
+                "expression": f"({nxm.group(1).replace(',', '')})*"
+                              f"({nxm.group(2).replace(',', '')})"}
+    fraction = re.fullmatch(
+        r"(?:(?:calculate|compute|what is|what's)\s+)?"
+        r"(-?[0-9]+)\s*/\s*([0-9]+)\s*([+\-*/])\s*"
+        r"(-?[0-9]+)\s*/\s*([0-9]+)", low)
+    if fraction and int(fraction.group(2)) and int(fraction.group(5)):
+        return {"command": "calculate",
+                "expression": f"({fraction.group(1)}/{fraction.group(2)})"
+                              f"{fraction.group(3)}"
+                              f"({fraction.group(4)}/{fraction.group(5)})"}
+    remainder = re.fullmatch(
+        r"(?:(?:calculate|compute|what is|what's)\s+)?(?:the\s+)?"
+        r"(?:remainder\s+(?:of\s+)?(.+?)\s+divided\s+by\s+(.+)"
+        r"|(.+?)\s+(?:mod|modulo)\s+(.+))", low)
+    if remainder:
+        a = _number_value(remainder.group(1) or remainder.group(3))
+        b = _number_value(remainder.group(2) or remainder.group(4))
+        if a is not None and b is not None and float(b) != 0:
+            return {"command": "calculate",
+                    "expression": f"({a})%({b})"}
+        return None
+    gst = re.fullmatch(
+        r"(?:(?:calculate|compute|what is|what's)\s+)?"
+        r"(?:(.+?)\s*(?:%|percent)\s+gst\s+on\s+(.+)"
+        r"|gst\s+on\s+(.+?)\s+at\s+(.+?)\s*(?:%|percent))", low)
+    if gst:
+        rate = _number_value(gst.group(1) or gst.group(4))
+        amount = _number_value(gst.group(2) or gst.group(3))
+        if rate is not None and amount is not None:
+            return {"command": "calculate",
+                    "expression": f"({rate}/100)*({amount})"}
+        return None
+    interest = re.fullmatch(
+        r"(?:(?:calculate|compute|what is|what's)\s+)?"
+        r"(simple|compound)\s+interest\s+on\s+(.+?)\s+at\s+(.+?)"
+        r"\s*(?:%|percent)(?:\s+per\s+(?:year|annum))?\s+for\s+(.+?)"
+        r"\s+years?", low)
+    if interest:
+        principal = _number_value(interest.group(2))
+        rate = _number_value(interest.group(3))
+        years = _number_value(interest.group(4))
+        if None not in (principal, rate, years):
+            if interest.group(1) == "simple":
+                expr = f"({principal})*({rate}/100)*({years})"
+            else:
+                expr = (f"({principal})*((1+({rate}/100))**({years}))"
+                        f"-({principal})")
+            return {"command": "calculate", "expression": expr}
+        return None
+    _units_words = (
+        r"(?:seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|weeks?"
+        r"|months?|years?|metres?|meters?|kilometres?|kilometers?"
+        r"|centimetres?|centimeters?|millimetres?|millimeters?"
+        r"|miles?|yards?|feet|foot|inches|inch|grams?|kilograms?"
+        r"|kg|g|mg|pounds?|lbs?|ounces?|litres?|liters?"
+        r"|millilitres?|milliliters?|ml|l|km|cm|mm|m)")
+    how_many = re.fullmatch(
+        rf"how many\s+({_units_words})\s+(?:in|are in)\s+"
+        rf"(-?[0-9][0-9,]*(?:\.[0-9]+)?)\s+({_units_words})", low)
+    if how_many:
+        # FIX36-E2E: "how many months in 2 years" reached the
+        # converter, which does not know years and refused a
+        # plain calendar fact. Exact calendar pairs only.
+        _small = how_many.group(1).strip().rstrip("s")
+        _big = how_many.group(3).strip().rstrip("s")
+        _amount = how_many.group(2).replace(",", "")
+        _calendar = {("month", "year"): f"({_amount})*12",
+                     ("year", "month"): f"({_amount})/12",
+                     ("day", "week"): f"({_amount})*7",
+                     ("week", "day"): f"({_amount})/7"}
+        if (_small, _big) in _calendar:
+            return {"command": "calculate",
+                    "expression": _calendar[(_small, _big)]}
+        return {"command": "convert", "explicit": True,
+                "text": f"{how_many.group(2).replace(',', '')} "
+                        f"{how_many.group(3).strip()} to "
+                        f"{how_many.group(1).strip()}"}
+    # FIX28-E: verb-first everyday sums fell through to the model —
+    # "increase 200 by 10 percent" / "decrease 200 by 10 percent"
+    # (only "10 percent increase on 200" worked), "discount 20
+    # percent on 500" / "tip 10 percent on 800" (only the
+    # percent-first forms worked), "factorial of 5" / "5 factorial",
+    # "gcd of 12 and 18" / "lcm of 4 and 6", "is 17 prime",
+    # "is 2028 a leap year", "days until 2027-01-01", "42 in roman
+    # numerals", "10 in binary" / "255 in hex". Strict whole-message,
+    # numbers only; look-alikes fall through.
+    verb_change = re.fullmatch(
+        r"(?:(?:calculate|compute|what is|what's)\s+)?"
+        r"(increase|decrease|raise|lower|reduce)\s+(.+?)\s+by\s+(.+?)"
+        r"\s*(?:%|percent)", low)
+    if verb_change:
+        base = _number_value(verb_change.group(2))
+        rate = _number_value(verb_change.group(3))
+        if base is not None and rate is not None:
+            sign = "+" if verb_change.group(1) in (
+                "increase", "raise") else "-"
+            return {"command": "calculate",
+                    "expression": f"({base}){sign}(({rate}/100)*({base}))"}
+        return None
+    verb_money = re.fullmatch(
+        r"(?:(?:calculate|compute|what is|what's)\s+)?"
+        r"(discount|tip)\s+(.+?)\s*(?:%|percent)\s+on\s+(.+)", low)
+    if verb_money:
+        rate = _number_value(verb_money.group(2))
+        amount = _number_value(verb_money.group(3))
+        if rate is not None and amount is not None:
+            expr = (f"({rate}/100)*({amount})"
+                    if verb_money.group(1) == "tip"
+                    else f"({amount})-(({rate}/100)*({amount}))")
+            return {"command": "calculate", "expression": expr}
+        return None
+    factorial = re.fullmatch(
+        r"(?:(?:calculate|compute|what is|what's)\s+)?"
+        r"(?:factorial\s+of\s+(.+)|(.+?)\s+factorial)", low)
+    if factorial:
+        value = _number_value(factorial.group(1) or factorial.group(2))
+        if value is not None and float(value).is_integer() \
+                and 0 <= int(float(value)) <= 20:
+            n = int(float(value))
+            expr = "*".join(f"({i})" for i in range(1, n + 1)) or "(1)"
+            return {"command": "calculate", "expression": expr}
+        return None
+    gcd_lcm = re.fullmatch(
+        r"(?:(?:calculate|compute|what is|what's)\s+)?(?:the\s+)?"
+        r"(gcd|hcf|lcm)\s+of\s+(.+?)\s+and\s+(.+)", low)
+    if gcd_lcm:
+        a = _number_value(gcd_lcm.group(2))
+        b = _number_value(gcd_lcm.group(3))
+        if a is not None and b is not None \
+                and float(a).is_integer() and float(b).is_integer() \
+                and int(float(a)) > 0 and int(float(b)) > 0:
+            return {"command": "gcd_lcm",
+                    "kind": "lcm" if gcd_lcm.group(1) == "lcm" else "gcd",
+                    "a": int(float(a)), "b": int(float(b))}
+        return None
+    prime = re.fullmatch(
+        r"(?:is\s+)?(.+?)\s+(?:a\s+)?prime(?:\s+number)?", low)
+    if prime:
+        value = _number_value(prime.group(1))
+        if value is not None and float(value).is_integer() \
+                and 0 <= int(float(value)) <= 10_000_000:
+            return {"command": "prime_check",
+                    "value": int(float(value))}
+        return None
+    leap = re.fullmatch(
+        r"(?:is\s+)?([0-9]{1,4})\s+(?:a\s+)?leap\s+year", low)
+    if leap:
+        return {"command": "leap_year", "year": int(leap.group(1))}
+    days_until = re.fullmatch(
+        r"(?:how\s+many\s+)?days\s+(?:until|till|to)\s+"
+        r"([0-9]{4}-[0-9]{2}-[0-9]{2})", low)
+    if days_until:
+        return {"command": "days_until", "end": days_until.group(1)}
+    roman = re.fullmatch(
+        r"(?:(?:calculate|compute|what is|what's)\s+)?"
+        r"(?:(.+?)\s+in\s+roman(?:\s+numerals?)?"
+        r"|roman(?:\s+numerals?)?\s+(?:of\s+)?(.+))", low)
+    if roman:
+        value = _number_value(roman.group(1) or roman.group(2))
+        if value is not None and float(value).is_integer() \
+                and 1 <= int(float(value)) <= 3999:
+            return {"command": "roman", "value": int(float(value))}
+        return None
+    base_conv = re.fullmatch(
+        r"(?:(?:calculate|compute|what is|what's)\s+)?"
+        r"(?:(.+?)\s+in\s+(binary|hex(?:adecimal)?)"
+        r"|(binary|hex(?:adecimal)?)\s+(?:of\s+)?(.+))", low)
+    if base_conv:
+        value = _number_value(base_conv.group(1) or base_conv.group(4))
+        kind = base_conv.group(2) or base_conv.group(3)
+        if value is not None and float(value).is_integer() \
+                and 0 <= int(float(value)) <= 10_000_000:
+            return {"command": "base_convert",
+                    "kind": "hex" if kind.startswith("hex") else "binary",
+                    "value": int(float(value))}
+        return None
+    bare = re.fullmatch(
+        r"(.+?)\s+(divided by|multiplied by|times|plus|minus)\s+(.+)",
+        low)
+    if bare and not re.search(
+            r"\b(calculate|compute|what|how|explain|tell)\b", low):
+        a = _number_value(bare.group(1))
+        b = _number_value(bare.group(3))
+        if a is not None and b is not None:
+            op = {"divided by": "/", "multiplied by": "*",
+                  "times": "*", "plus": "+", "minus": "-"}[bare.group(2)]
+            return {"command": "calculate",
+                    "expression": f"({a}){op}({b})"}
+    # FIX24-E2E: verb arithmetic ("divide 100 by 4", "multiply 6
+    # by 7", "subtract 5 from 20", "add 5 and 7") and a spaced
+    # list ("average of 10 20 30") fell through to the model.
+    verb = re.fullmatch(
+        r"(?:calculate|compute|what is|what's)?\s*"
+        r"(divide|multiply|subtract|add)\s+(.+?)\s+"
+        r"(by|from|and|to)\s+(.+)", low)
+    if verb:
+        a = _number_value(verb.group(2))
+        b = _number_value(verb.group(4))
+        pairs = {("divide", "by"): f"({a})/({b})",
+                 ("multiply", "by"): f"({a})*({b})",
+                 ("subtract", "from"): f"({b})-({a})",
+                 ("add", "and"): f"({a})+({b})",
+                 ("add", "to"): f"({b})+({a})"}
+        expr = pairs.get((verb.group(1), verb.group(3)))
+        if a is not None and b is not None and expr:
+            return {"command": "calculate", "expression": expr}
+        return None
+    if listing:
+        spaced = listing.group(2).split()
+        values = [_number_value(part) for part in spaced]
+        if len(values) >= 2 and all(v is not None for v in values):
+            if listing.group(1) == "product":
+                expr = "*".join(f"({v})" for v in values)
+            else:
+                joined = "+".join(f"({v})" for v in values)
+                expr = (f"({joined})/{len(values)}"
+                        if listing.group(1) in ("average", "mean")
+                        else joined)
+            return {"command": "calculate", "expression": expr}
+    spoken = re.fullmatch(
+        r"(?:calculate|compute|what is|what's)\s+(.+)", low)
+    if spoken and re.search(
+            r"\b(plus|minus|times|divided by|multiplied by|"
+            r"to the power(?: of)?)\b", spoken.group(1)):
+        expr = spoken.group(1)
+        expr = re.sub(r"(?<=\d),(?=\d)", "", expr)
+        for word, symbol in (("divided by", "/"),
+                             ("multiplied by", "*"),
+                             ("to the power of", "**"),
+                             ("to the power", "**"),
+                             ("times", "*"), ("plus", "+"),
+                             ("minus", "-")):
+            expr = re.sub(rf"\b{word}\b", symbol, expr)
+        expr = expr.strip()
+        if re.fullmatch(r"-?[0-9][0-9.+*/() %\-]*", expr) and \
+                re.search(r"[+*/%\-]", expr[1:]):
+            return {"command": "calculate", "expression": expr}
+    return None
+
+
+# FIX15-E2E: Hindi spoken sums ('das jod panch kitna hota hai',
+# 'दस जोड़ पांच') fell through to the model, so a no-model Hindi
+# voice user got no answer to a plain sum — the same defect class
+# as the English word-number rounds. Roman + Devanagari number
+# words to 100 plus sau/hazaar/lakh scales; strict whole-message
+# shape so ordinary Hindi chat is never hijacked.
+_HINDI_NUMBERS = {
+    "shunya": 0, "ek": 1, "do": 2, "teen": 3, "chaar": 4, "char": 4,
+    "paanch": 5, "panch": 5, "chhe": 6, "chhah": 6, "saat": 7,
+    "aath": 8, "nau": 9, "das": 10, "gyarah": 11, "barah": 12,
+    "terah": 13, "chaudah": 14, "pandrah": 15, "solah": 16,
+    "satrah": 17, "atharah": 18, "unnis": 19, "bees": 20,
+    # FIX16-E2E: 21-99 were mostly missing (only ikkees/baais),
+    # so 'ikkis jod das' fell through; common spellings included.
+    "ikkees": 21, "ikkis": 21, "baais": 22, "bais": 22,
+    "teis": 23, "chaubees": 24, "chaubis": 24, "pachis": 25,
+    "pachchees": 25, "chhabis": 26, "chhabbees": 26, "sattais": 27,
+    "atthais": 28, "untees": 29, "untis": 29, "tees": 30,
+    "iktis": 31, "iktees": 31, "battis": 32, "taintis": 33,
+    "chauntis": 34, "paintis": 35, "chhattis": 36, "saintis": 37,
+    "adtis": 38, "untalis": 39, "chaalees": 40, "iktalis": 41,
+    "bayalis": 42, "taintalis": 43, "chavalis": 44, "paintalis": 45,
+    "chhiyalis": 46, "saintalis": 47, "adtalis": 48, "unchas": 49,
+    "ikyavan": 51, "bavan": 52, "tirpan": 53, "chauvan": 54,
+    "pachpan": 55, "chhappan": 56, "sattavan": 57, "atthavan": 58,
+    "unsath": 59, "iksath": 61, "basath": 62, "tirsath": 63,
+    "chaunsath": 64, "painsath": 65, "chhiyasath": 66, "sadsath": 67,
+    "adsath": 68, "unhattar": 69, "ikhattar": 71, "bahattar": 72,
+    "tihattar": 73, "chauhattar": 74, "pachhattar": 75,
+    "chhihattar": 76, "sathattar": 77, "athhattar": 78, "unasi": 79,
+    "ikyasi": 81, "bayasi": 82, "tirasi": 83, "chaurasi": 84,
+    "pachasi": 85, "chhiyasi": 86, "satasi": 87, "athasi": 88,
+    "navasi": 89, "ikyanve": 91, "banve": 92, "tiranve": 93,
+    "chauranve": 94, "pachanve": 95, "chhiyanve": 96,
+    "satanve": 97, "athanve": 98, "ninyanve": 99,
+    "chalis": 40, "pachaas": 50, "pachas": 50, "saath": 60,
+    "sattar": 70, "assi": 80, "nabbe": 90, "sau": 100,
+    "hazaar": 1000, "hazar": 1000, "lakh": 100_000,
+    "शून्य": 0, "एक": 1, "दो": 2, "तीन": 3, "चार": 4, "पांच": 5,
+    "पाँच": 5, "छह": 6, "सात": 7, "आठ": 8, "नौ": 9, "दस": 10,
+    "ग्यारह": 11, "बारह": 12, "तेरह": 13, "चौदह": 14, "पंद्रह": 15,
+    "सोलह": 16, "सत्रह": 17, "अठारह": 18, "उन्नीस": 19, "बीस": 20,
+    "इक्कीस": 21, "बाईस": 22, "तेईस": 23, "चौबीस": 24, "पच्चीस": 25,
+    "छब्बीस": 26, "सत्ताईस": 27, "अट्ठाईस": 28, "उनतीस": 29,
+    "इकतीस": 31, "बत्तीस": 32, "तैंतीस": 33, "चौंतीस": 34,
+    "पैंतीस": 35, "छत्तीस": 36, "सैंतीस": 37, "अड़तीस": 38,
+    "उनतालीस": 39, "इकतालीस": 41, "बयालीस": 42, "तैंतालीस": 43,
+    "चौवालीस": 44, "पैंतालीस": 45, "छियालीस": 46, "सैंतालीस": 47,
+    "अड़तालीस": 48, "उनचास": 49, "इक्यावन": 51, "बावन": 52,
+    "तिरेपन": 53, "चौवन": 54, "पचपन": 55, "छप्पन": 56,
+    "सत्तावन": 57, "अट्ठावन": 58, "उनसठ": 59, "इकसठ": 61,
+    "बासठ": 62, "तिरेसठ": 63, "चौंसठ": 64, "पैसठ": 65,
+    "छियासठ": 66, "सड़सठ": 67, "अड़सठ": 68, "उनहत्तर": 69,
+    "इकहत्तर": 71, "बहत्तर": 72, "तिहत्तर": 73, "चौहत्तर": 74,
+    "पचहत्तर": 75, "छिहत्तर": 76, "सतहत्तर": 77, "अठहत्तर": 78,
+    "उनासी": 79, "इक्यासी": 81, "बयासी": 82, "तिरासी": 83,
+    "चौरासी": 84, "पचासी": 85, "छियासी": 86, "सत्तासी": 87,
+    "अट्ठासी": 88, "नवासी": 89, "इक्यानवे": 91, "बानवे": 92,
+    "तिरानवे": 93, "चौरानवे": 94, "पचानवे": 95, "छियानवे": 96,
+    "सत्तानवे": 97, "अट्ठानवे": 98, "निन्यानवे": 99,
+    "तीस": 30, "चालीस": 40, "पचास": 50, "साठ": 60, "सत्तर": 70,
+    "अस्सी": 80, "नब्बे": 90, "सौ": 100, "हज़ार": 1000, "हजार": 1000,
+    "लाख": 100_000,
+}
+_HINDI_OPERATORS = {
+    "jod": "+", "jodkar": "+", "जोड़": "+", "जोड़": "+", "जमा": "+",
+    "ghata": "-", "ghatao": "-", "घटा": "-", "घटाओ": "-",
+    "guna": "*", "गुणा": "*", "bhaag": "/", "भाग": "/",
+}
+_HINDI_TAIL = {"kitna", "hota", "hai", "hoga", "कितना", "होता", "है",
+               "होगा", "बताओ", "batao"}
+
+
+_HINDI_SCALES = {"sau": 100, "सौ": 100, "hazaar": 1000, "hazar": 1000,
+                 "हज़ार": 1000, "हजार": 1000, "lakh": 100_000,
+                 "लाख": 100_000, "crore": 10_000_000, "करोड़": 10_000_000}
+
+
+# FIX18-E2E: Hindi fraction words are how people actually say
+# amounts ('dedh sau' = 150, 'dhai hazaar' = 2500, 'sadhe teen
+# sau' = 350, 'sava sau' = 125, 'paune do sau' = 175); every one
+# fell through to the model (FIX17 honest-remaining).
+_HINDI_FRACTIONS = {"dedh": 1.5, "डेढ़": 1.5, "dhai": 2.5,
+                    "ढाई": 2.5, "sava": 1.25, "सवा": 1.25}
+
+
+def _fmt_num(value: float) -> str:
+    return str(int(value)) if float(value).is_integer() else str(value)
+
+
+# FIX29-E: number in words in the Indian system (lakh/crore) —
+# how a cheque or form is filled here, not million/billion.
+# FIX32-E2E: these tuples shadowed the _ONES/_TENS dicts above,
+# so every word-number parse (spoken sums, "timer for five
+# minutes", "remind me in five minutes/at five pm") crashed
+# with TypeError since FIX29 — the endpoint 500'd and chat fell
+# to the model. Distinct names; both tables live.
+_ONES_WORDS = ("zero", "one", "two", "three", "four", "five", "six",
+         "seven", "eight", "nine", "ten", "eleven", "twelve",
+         "thirteen", "fourteen", "fifteen", "sixteen",
+         "seventeen", "eighteen", "nineteen")
+_TENS_WORDS = ("", "", "twenty", "thirty", "forty", "fifty", "sixty",
+         "seventy", "eighty", "ninety")
+
+
+def _under_hundred_words(value: int) -> str:
+    if value < 20:
+        return _ONES_WORDS[value]
+    tens, ones = divmod(value, 10)
+    return _TENS_WORDS[tens] + (f"-{_ONES_WORDS[ones]}" if ones else "")
+
+
+def _indian_number_words(value: int) -> str:
+    if value == 0:
+        return "zero"
+    parts = []
+    for scale, name in ((10_000_000, "crore"), (100_000, "lakh"),
+                        (1_000, "thousand"), (100, "hundred")):
+        count, value = divmod(value, scale)
+        if count:
+            parts.append(f"{_under_hundred_words(count)} {name}")
+    if value:
+        parts.append(_under_hundred_words(value))
+    return " ".join(parts)
+
+
+def _hindi_number_phrase(tokens: list[str]) -> float | None:
+    """FIX17-E2E: compound Hindi numbers ('do sau pachas' = 250,
+    'ek hazaar do sau' = 1200, 'ek lakh pachaas hazaar') — the
+    single-token table made every compound sum fall through.
+    Strict: [unit scale]+ remainder, each scale once, descending.
+    FIX18-E2E: fraction prefix (dedh/dhai/sava/paune/sadhe)."""
+    if not tokens:
+        return None
+    if len(tokens) == 1:
+        if tokens[0] in _HINDI_FRACTIONS:
+            return _HINDI_FRACTIONS[tokens[0]]
+        return _HINDI_NUMBERS.get(tokens[0])
+    # Fraction prefix: [dedh|dhai|sava] [scale] [remainder], or
+    # 'sadhe <unit>' / 'paune <unit>' then optional scale/remainder.
+    frac, rest = None, tokens
+    if tokens[0] in _HINDI_FRACTIONS:
+        frac, rest = _HINDI_FRACTIONS[tokens[0]], tokens[1:]
+    elif tokens[0] in ("sadhe", "साढ़े", "paune", "पौने") \
+            and len(tokens) >= 2:
+        unit = _HINDI_NUMBERS.get(tokens[1])
+        if unit is None or not 1 <= unit <= 99:
+            return None
+        frac = unit + 0.5 if tokens[0] in ("sadhe", "साढ़े") \
+            else unit - 0.25
+        rest = tokens[2:]
+    if frac is not None:
+        if not rest:
+            return frac
+        if rest[0] in _HINDI_SCALES:
+            total = frac * _HINDI_SCALES[rest[0]]
+            if len(rest) == 1:
+                return total
+            remainder = _hindi_number_phrase(rest[1:])
+            if remainder is None or remainder >= _HINDI_SCALES[rest[0]]:
+                return None
+            return total + remainder
+        return None
+    total, i, last_scale = 0, 0, None
+    while i < len(tokens):
+        word = tokens[i]
+        if word in _HINDI_SCALES and i == 0:
+            total += _HINDI_SCALES[word]
+            last_scale = _HINDI_SCALES[word]
+            i += 1
+            continue
+        value = _HINDI_NUMBERS.get(word)
+        if value is None or value >= 100:
+            return None
+        if i + 1 < len(tokens) and tokens[i + 1] in _HINDI_SCALES:
+            scale = _HINDI_SCALES[tokens[i + 1]]
+            if last_scale is not None and scale >= last_scale:
+                return None
+            total += value * scale
+            last_scale = scale
+            i += 2
+            continue
+        if i != len(tokens) - 1:
+            return None
+        total += value
+        i += 1
+    return total
+
+
+def _parse_hindi_arithmetic(low: str) -> dict[str, Any] | None:
+    tokens = low.replace("-", " ").split()
+    if tokens and tokens[0] in ("calculate", "compute"):
+        tokens = tokens[1:]
+    while tokens and tokens[-1] in _HINDI_TAIL:
+        tokens.pop()
+    joined = " ".join(tokens)
+    # FIX18-E2E: Hindi average ('das aur bees ka ausat') and
+    # percent change ('200 par 10 percent vriddhi/kami') fell
+    # through (FIX17 honest-remaining); English forms already work.
+    ausat = re.fullmatch(
+        r"(.+?)\s+(?:ka|का)\s+(?:ausat|औसत)", joined)
+    if ausat:
+        parts = re.split(r"\s*(?:,|aur|और)\s*", ausat.group(1))
+        values = []
+        for part in parts:
+            value = _number_value(part)
+            if value is None:
+                hindi = _hindi_number_phrase(part.split())
+                value = _fmt_num(hindi) if hindi is not None else None
+            if value is None:
+                values = []
+                break
+            values.append(value)
+        if len(values) >= 2:
+            return {"command": "calculate",
+                    "expression": f"({'+'.join(values)})/{len(values)}"}
+        return None
+    change = re.fullmatch(
+        r"(.+?)\s+(?:par|पर)\s+(.+?)\s*(?:%|percent|pratishat|प्रतिशत)"
+        r"\s+(?:ki\s+|की\s+)?(vriddhi|kami|वृद्धि|कमी)", joined)
+    if change:
+        base = _number_value(change.group(1))
+        if base is None:
+            hindi = _hindi_number_phrase(change.group(1).split())
+            base = _fmt_num(hindi) if hindi is not None else None
+        pct = _number_value(change.group(2))
+        if pct is None:
+            hindi = _hindi_number_phrase(change.group(2).split())
+            pct = _fmt_num(hindi) if hindi is not None else None
+        if base is not None and pct is not None:
+            sign = "+" if change.group(3) in ("vriddhi", "वृद्धि") else "-"
+            return {"command": "calculate",
+                    "expression": f"({base}){sign}({base})*({pct})/100"}
+        return None
+    # FIX17-E2E: '50 ka aadha/dugna', '144 ka vargmool',
+    # '200 ka 10 percent' (digit or Hindi-word amounts).
+    ka = re.fullmatch(
+        r"(.+?)\s+(?:ka|का)\s+(aadha|aadhaa|आधा|dugna|दुगना|"
+        r"tiguna|तिगुना|vargmool|वर्गमूल)", " ".join(tokens))
+    if ka:
+        value = _number_value(ka.group(1))
+        if value is None:
+            hindi = _hindi_number_phrase(ka.group(1).split())
+            value = _fmt_num(hindi) if hindi is not None else None
+        if value is not None:
+            word = ka.group(2)
+            if word in ("vargmool", "वर्गमूल"):
+                return {"command": "square_root", "value": value}
+            op = ("/2" if word in ("aadha", "aadhaa", "आधा")
+                  else "*2" if word in ("dugna", "दुगना") else "*3")
+            return {"command": "calculate",
+                    "expression": f"({value}){op}"}
+        return None
+    ka_pct = re.fullmatch(
+        r"(.+?)\s+(?:ka|का)\s+(.+?)\s*(?:%|percent|pratishat|प्रतिशत)",
+        " ".join(tokens))
+    if ka_pct:
+        base = _number_value(ka_pct.group(1))
+        pct = _number_value(ka_pct.group(2))
+        if pct is None:
+            hindi = _hindi_number_phrase(ka_pct.group(2).split())
+            pct = _fmt_num(hindi) if hindi is not None else None
+        if base is not None and pct is not None:
+            return {"command": "calculate",
+                    "expression": f"({pct}/100)*({base})"}
+        return None
+    ops = [i for i, t in enumerate(tokens) if t in _HINDI_OPERATORS]
+    if len(ops) != 1:
+        return None
+    i = ops[0]
+    left = _hindi_number_phrase(tokens[:i])
+    right = _hindi_number_phrase(tokens[i + 1:])
+    if left is not None and right is not None:
+        return {"command": "calculate",
+                "expression": f"{_fmt_num(left)}"
+                              f"{_HINDI_OPERATORS[tokens[i]]}{_fmt_num(right)}"}
+    return None
+
+
+def _parse_square_root(low: str) -> dict[str, Any] | None:
+    """FIX15-E2E: 'what is the square root of 144' / 'square root of
+    one hundred forty four' fell through to the model."""
+    # FIX27-E: "sqrt 81" / "square root 144" (no "of") fell
+    # through while "square root of 144" worked.
+    match = re.fullmatch(
+        r"(?:calculate|compute|what is|what's)?\s*(?:the\s+)?"
+        r"(?:square root|sqrt)(?: of)?\s+(.+)", low)
+    if not match:
+        return None
+    rest = match.group(1).strip()
+    if re.fullmatch(r"-?[0-9][0-9,]*(?:\.[0-9]+)?", rest):
+        return {"command": "square_root",
+                "value": rest.replace(",", "")}
+    tokens = rest.replace("-", " ").split()
+    parsed = _word_number(tokens, 0)
+    if parsed and parsed[1] == len(tokens):
+        return {"command": "square_root", "value": str(parsed[0])}
+    return None
+
+
+def _number_value(rest: str) -> str | None:
+    """Digit or English word number as a plain string, else None."""
+    rest = rest.strip()
+    if re.fullmatch(r"-?[0-9][0-9,]*(?:\.[0-9]+)?", rest):
+        return rest.replace(",", "")
+    tokens = rest.replace("-", " ").split()
+    parsed = _word_number(tokens, 0)
+    if parsed and parsed[1] == len(tokens):
+        return str(parsed[0])
+    return None
+
+
+def _parse_root_and_parts(low: str) -> dict[str, Any] | None:
+    """FIX16-E2E: cube root / square / half / double fell through
+    to the model ('cube root of 27', '12 squared', 'half of
+    fifty'), so a no-model/voice user got no answer to plain
+    everyday maths — same class as FIX15 square root. Strict
+    whole-message shapes; look-alikes still fall through."""
+    match = re.fullmatch(
+        r"(?:calculate|compute|what is|what's)?\s*(?:the\s+)?"
+        r"cube root of\s+(.+)", low)
+    if match:
+        value = _number_value(match.group(1))
+        if value is not None:
+            return {"command": "cube_root", "value": value}
+        return None
+    # FIX25-E2E: "cube of 3" and the bare forms "12 squared" /
+    # "3 cubed" fell through (only "what is 12 squared" worked).
+    match = re.fullmatch(
+        r"(?:calculate|compute|what is|what's)?\s*(?:the\s+)?"
+        r"(square|cube) of\s+(.+)", low)
+    if match:
+        value = _number_value(match.group(2))
+        if value is not None:
+            expr = (f"({value})*({value})" if match.group(1) == "square"
+                    else f"({value})*({value})*({value})")
+            return {"command": "calculate", "expression": expr}
+        return None
+    match = re.fullmatch(
+        r"(?:(?:calculate|compute|what is|what's)\s+)?(.+)\s+"
+        r"(squared|cubed)", low)
+    if match:
+        value = _number_value(match.group(1))
+        if value is not None:
+            expr = (f"({value})*({value})"
+                    if match.group(2) == "squared"
+                    else f"({value})*({value})*({value})")
+            return {"command": "calculate", "expression": expr}
+        return None
+    match = re.fullmatch(
+        r"(?:calculate|compute|what is|what's)?\s*"
+        # FIX23-E2E: bare "double twenty one" (no "of") is the
+        # same spoken sum; it fell through to the model.
+        r"(half|double|triple|quarter)(?: of)?\s+(.+)", low)
+    if match:
+        value = _number_value(match.group(2))
+        if value is not None:
+            op = {"half": "/2", "double": "*2",
+                  "triple": "*3", "quarter": "/4"}[match.group(1)]
+            return {"command": "calculate",
+                    "expression": f"({value}){op}"}
+        return None
+    return None
+
+
+def _parse_convert(low: str) -> dict[str, Any] | None:
+    """FIX15-E2E: 'convert 5 km to miles' / 'five km to miles' —
+    the everyday unit converter exists, but voice/no-model chat
+    could not reach it. Whole-message shape only; the converter
+    itself refuses unknown/mismatched units plainly."""
+    # FIX18-E2E: Devanagari conversion ask ('५ किलोमीटर कितने
+    # मील होते हैं', '5 किलोमीटर को मील में बदलो') fell through
+    # (FIX17 honest-remaining). Known units only; unknown falls
+    # through rather than hijacking ordinary Hindi chat.
+    dev_units = {"किलोमीटर": "kilometre", "मीटर": "metre",
+                 "सेंटीमीटर": "centimetre", "मिलीमीटर": "millimetre",
+                 "मील": "mile", "गज": "yard", "फुट": "foot",
+                 "फ़ुट": "foot", "इंच": "inch", "किलोग्राम": "kilogram",
+                 "ग्राम": "gram", "पाउंड": "pound", "लीटर": "litre",
+                 "मिलीलीटर": "millilitre", "एकड़": "acre",
+                 "हेक्टेयर": "hectare"}
+    dev_conv = re.fullmatch(
+        r"(.+?)\s+(\S+)\s+(?:कितने|कितना)\s+(\S+)\s+"
+        r"(?:होते हैं|होता है|होंगे)", low) or re.fullmatch(
+        r"(.+?)\s+(\S+)\s+को\s+(\S+)\s+में\s+(?:बदलो|बदल दो)", low)
+    if dev_conv and dev_conv.group(2) in dev_units \
+            and dev_conv.group(3) in dev_units:
+        amount = _number_value(dev_conv.group(1))
+        if amount is None:
+            hindi = _hindi_number_phrase(dev_conv.group(1).split())
+            amount = _fmt_num(hindi) if hindi is not None else None
+        if amount is not None:
+            return {"command": "convert", "explicit": True,
+                    "text": f"{amount} {dev_units[dev_conv.group(2)]} to "
+                            f"{dev_units[dev_conv.group(3)]}"}
+        return None
+    # FIX17-E2E: Hindi conversion ask ('5 kilometre ko mile mein
+    # badlo', 'paanch kilometre kitne mile hote hain') fell through.
+    hindi_conv = re.fullmatch(
+        r"(.+?)\s+([a-z]+)\s+ko\s+([a-z]+)\s+"
+        r"(?:mein|me|main)\s+(?:badlo|badal do|convert karo)", low)
+    if not hindi_conv:
+        hindi_conv = re.fullmatch(
+            r"(.+?)\s+([a-z]+)\s+kitne\s+([a-z]+)\s+"
+            r"(?:hote hain|hota hai|honge)", low)
+    if hindi_conv:
+        amount = _number_value(hindi_conv.group(1))
+        if amount is None:
+            hindi = _hindi_number_phrase(hindi_conv.group(1).split())
+            amount = _fmt_num(hindi) if hindi is not None else None
+        if amount is not None:
+            return {"command": "convert", "explicit": True,
+                    "text": f"{amount} {hindi_conv.group(2)} to "
+                            f"{hindi_conv.group(3)}"}
+        return None
+    match = re.fullmatch(
+        r"(convert\s+)?(-?[0-9][0-9,]*(?:\.[0-9]+)?)\s*°?\s*"
+        r"([a-z][a-z0-9 /]*?)\s+(?:to|in)\s+°?\s*([a-z][a-z0-9 /]*)",
+        low)
+    if match:
+        return {"command": "convert", "explicit": bool(match.group(1)),
+                "text": f"{match.group(2).replace(',', '')} "
+                        f"{match.group(3).strip()} to "
+                        f"{match.group(4).strip()}"}
+    match = re.fullmatch(r"(convert\s+)?.+", low)
+    if match:
+        body = low[len(match.group(1)):] if match.group(1) else low
+        tokens = body.replace("-", " ").split()
+        parsed = _word_number(tokens, 0)
+        if parsed and parsed[1] < len(tokens) \
+                and " to " in " " + " ".join(tokens[parsed[1]:]) + " ":
+            rest = " ".join(tokens[parsed[1]:])
+            return {"command": "convert",
+                    "explicit": bool(match.group(1)),
+                    "text": f"{parsed[0]} {rest}"}
+    return None
+
+
 def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command, strict grammar
         text: str) -> dict[str, Any] | None:
     """Parse one deterministic command, or None (not a command).
@@ -122,18 +1064,74 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     # are the same commands with polite filler; the filler is not
     # part of the command. (Note/reminder text uses ``raw``.)
     low = re.sub(r"(?:\s+(?:please|now))+$", "", low).strip()
+    # FIX18-E2E: Devanagari digits ('५ किलोमीटर') are how a Hindi
+    # keyboard types numbers; normalise for matching only (raw
+    # note/reminder text is untouched).
+    low = low.translate(str.maketrans("०१२३४५६७८९", "0123456789"))
     if not low:
         return None
 
-    if low in ("instant help", "instant commands",
+    # FIX31-E2E: bare "help" / "what can you do" fell through —
+    # the first words a new no-model customer tries.
+    if low in ("instant help", "instant commands", "help",
+               "what can you do",
                "what can you do without a model",
                "what works without a model",
                "commands without a model"):
         return {"command": "help"}
+    # FIX32-E2E: the very first words a customer tries — "hi",
+    # "who are you", "thank you", "bye" — fell through to the
+    # model, so a no-model user got silence for a greeting.
+    # Whole-message only; "hello world program" still chats.
+    if low in ("hi", "hello", "hey", "hi there", "hello there",
+               "namaste", "good morning", "good afternoon",
+               "good evening"):
+        return {"command": "greeting", "kind": "hello"}
+    if low in ("who are you", "what is your name",
+               "what's your name", "tum kaun ho",
+               "tumhara naam kya hai", "mera naam kya hai"):
+        return {"command": "greeting", "kind": "identity"}
+    if low in ("how are you", "are you there", "are you online",
+               "are you working"):
+        return {"command": "greeting", "kind": "status"}
+    # FIX33-E2E: "thanks a lot" / "good night" fell through
+    # while "thank you"/"good evening" worked.
+    if low in ("thank you", "thanks", "thank you so much",
+               "thanks a lot", "thanks so much",
+               "dhanyavaad", "dhanyavad", "shukriya"):
+        return {"command": "greeting", "kind": "thanks"}
+    if low in ("bye", "goodbye", "good bye", "see you",
+               "see you later"):
+        return {"command": "greeting", "kind": "bye"}
+    if low in ("good night", "goodnight", "shubh ratri",
+               "शुभ रात्रि"):
+        return {"command": "greeting", "kind": "night"}
+    # FIX32-E2E: "dark mode" / "turn on dark mode" fell through
+    # though the theme setting is one switch (paper/ink).
+    # FIX33-E2E: "dark theme" is the same switch in the words
+    # the settings screen itself uses ("theme").
+    if low in ("dark mode", "turn on dark mode",
+               "switch to dark mode", "enable dark mode",
+               "make it dark", "dark theme",
+               "switch to dark theme", "turn on dark theme",
+               "enable dark theme", "dark mode on",
+               "dark theme on"):
+        return {"command": "theme", "value": "dark"}
+    if low in ("light mode", "turn on light mode",
+               "switch to light mode", "enable light mode",
+               "make it light", "turn off dark mode",
+               "light theme", "switch to light theme",
+               "turn on light theme", "enable light theme",
+               "turn off dark theme", "light mode on",
+               "light theme on", "dark mode off",
+               "dark theme off"):
+        return {"command": "theme", "value": "light"}
     if low in ("stop", "stop talking", "stop speaking",
                "be quiet", "quiet"):
         return {"command": "stop"}
-    if low in ("undo", "undo that", "undo it"):
+    if low in ("undo", "undo that", "undo it", "undo karo",
+               # FIX23-E2E: "undo last" is the ordinary spoken form.
+               "undo last", "undo the last one", "undo last action"):
         return {"command": "undo"}
     if low in ("are you listening", "can you hear me",
                "are you always listening", "mic status",
@@ -145,48 +1143,1326 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
             r"wake[ -]?word( please| status)?", low) or low in (
             "hey sangam", "wake up sangam", "wake word status"):
         return {"command": "wake_word"}
+    # FIX22-E2E: voice transcription spells numbers out, so
+    # "set a timer for five minutes" fell through to the model
+    # (same class as FIX13 spoken sums) — a no-model user got no
+    # timer. Word numbers use the strict _word_number grammar.
+    # FIX36-BACKEND: a compound/abbreviated timer ("1 hour 30
+    # minutes", "2 minutes 30 seconds", "5m", "1h") fell through
+    # to the model while the reminder compound span worked.
+    # FIX37-BACKEND: "timer for 1h30m" / "1h30" fell through
+    # while the reminder abbreviated span worked (the compound
+    # timer required a space between the parts), and "half
+    # hour" fell through while "half an hour" worked.
+    low = re.sub(r"\b(\d+)h(\d{1,2})\b", r"\1h \2m", low)
     match = re.fullmatch(
-        r"(?:set (?:a )?timer|timer) for (\d{1,4})\s*"
+        r"(?:set (?:a )?timer|timer)(?: for)? (\d+)\s*"
+        r"(hours?|hrs?|h|minutes?|mins?|m)(?:\s+(?:and\s+)?|\s*)"
+        r"(\d+)\s*(minutes?|mins?|m|seconds?|secs?|s)", low)
+    if match:
+        def _unit_seconds(unit: str) -> int:
+            return (3600 if unit.startswith(("hour", "hr", "h"))
+                    else 60 if unit.startswith(("min", "m")) else 1)
+        seconds = (int(match.group(1))
+                   * _unit_seconds(match.group(2))
+                   + int(match.group(3))
+                   * _unit_seconds(match.group(4)))
+        if _unit_seconds(match.group(2)) \
+                <= _unit_seconds(match.group(4)) \
+                or not 1 <= seconds <= 60 * 60 * 24:
+            return None
+        return {"command": "reminder", "title": "Timer",
+                "due": {"kind": "in_seconds", "seconds": seconds},
+                "timer_seconds": seconds}
+    match = re.fullmatch(
+        r"(?:set (?:a )?timer|timer)(?: for)? (\d+)\s*(h|m|s)", low)
+    if match:
+        seconds = int(match.group(1)) * {
+            "h": 3600, "m": 60, "s": 1}[match.group(2)]
+        if not 1 <= seconds <= 60 * 60 * 24:
+            return None
+        return {"command": "reminder", "title": "Timer",
+                "due": {"kind": "in_seconds", "seconds": seconds},
+                "timer_seconds": seconds}
+    match = re.fullmatch(
+        r"(?:set (?:a )?timer|timer)(?: for)? (.+?)\s*"
         r"(seconds?|secs?|minutes?|mins?|hours?|hrs?)", low)
     if match:
-        amount = int(match.group(1))
+        amount_text = match.group(1).strip()
         unit = match.group(2)
-        seconds = amount * (1 if unit.startswith("sec") else
-                            60 if unit.startswith("min") else 3600)
+        unit_seconds = (1 if unit.startswith("sec") else
+                        60 if unit.startswith("min") else 3600)
+        # FIX23-E2E: "timer for an hour" / "half an hour" are how
+        # people say it; both fell through to the model.
+        if amount_text in ("a", "an"):
+            seconds = unit_seconds
+        elif amount_text in ("half a", "half an", "half"):
+            seconds = unit_seconds // 2
+        elif amount_text in ("three quarters of an",
+                             "three quarters of a",
+                             "three quarters", "three quarter"):
+            # FIX39-BACKEND: "timer for three quarters of an
+            # hour" fell through while "quarter hour" worked.
+            seconds = unit_seconds * 3 // 4
+        elif amount_text in ("one and a half", "1 and a half",
+                             "an and a half", "a and a half"):
+            # FIX39-BACKEND: "timer for one and a half hours"
+            # fell through while the reminder span worked.
+            seconds = unit_seconds * 3 // 2
+        elif amount_text in ("quarter a", "quarter an",
+                             "quarter", "a quarter",
+                             "quarter of an", "quarter of a"):
+            # FIX38-BACKEND: "timer for quarter hour" / "a
+            # quarter hour" fell through while "half hour"
+            # worked (the reminder twin below saved due-less).
+            seconds = unit_seconds // 4
+        elif re.fullmatch(r"\d+\.\d+", amount_text):
+            # FIX38-BACKEND: "timer for 1.5 hours" fell through
+            # while "remind me in 1.5 hours" worked.
+            value = float(amount_text) * unit_seconds
+            seconds = int(value) if value == int(value) else -1
+        else:
+            if amount_text.isdigit():
+                amount = int(amount_text)
+            else:
+                tokens = amount_text.replace("-", " ").split()
+                parsed = _word_number(tokens, 0)
+                amount = parsed[0] if parsed and \
+                    parsed[1] == len(tokens) else -1
+            seconds = amount * unit_seconds
         if 1 <= seconds <= 60 * 60 * 24:
             return {"command": "reminder", "title": "Timer",
                     "due": {"kind": "in_seconds",
                             "seconds": seconds},
                     "timer_seconds": seconds}
         return None
+    # FIX30-E2E: "turn on voice replies" / "enable voice replies"
+    # fell through — the toggle only knew the word "spoken", but a
+    # customer says "voice replies" for the same switch.
     if re.fullmatch(
             r"(speak|read) (replies|responses|answers) aloud"
             r"( by default)?", low) or low in (
             "speak replies", "read replies aloud by default",
-            "turn on spoken replies", "spoken replies on"):
+            "turn on spoken replies", "spoken replies on",
+            "turn on voice replies", "voice replies on",
+            "enable voice replies", "enable spoken replies",
+            "speak your replies"):
         return {"command": "spoken_replies", "value": True}
     if re.fullmatch(
             r"(stop|don't|do not) (speak|speaking|read|reading)"
             r" (replies|responses|answers)( aloud)?", low) or low in (
             "turn off spoken replies", "spoken replies off",
-            "mute replies"):
+            "mute replies", "turn off voice replies",
+            "voice replies off", "disable voice replies",
+            "disable spoken replies"):
         return {"command": "spoken_replies", "value": False}
     if re.fullmatch(
             r"(what('s| is) the )?(time|current time)"
             r"( is it| now)?", low) or low in (
             "what time is it", "tell me the time",
             "can you tell me the time", "could you tell me the time",
-            "can you tell me what time it is"):
+            "can you tell me what time it is", "show me the time",
+            "show the time",
+            # FIX16-E2E: Hindi spoken time (Roman + Devanagari)
+            # fell through to the model — FIX15 honest remainder.
+            "samay kya hai", "kya samay hai", "samay batao",
+            "samay kya hua hai", "kitne baje hain", "kitne baje hai",
+            "समय क्या है", "क्या समय है", "समय बताओ",
+            "कितने बजे हैं", "कितने बजे है"):
         return {"command": "time"}
     if re.fullmatch(
             r"(what('s| is) )?(today'?s date|the date|today)"
             r"( is it)?", low) or low in (
             "what day is it", "what is the date today",
-            "what's the date today", "can you tell me the date"):
+            "what's the date today", "can you tell me the date",
+            # FIX12-E2E: the spoken forms a customer actually uses.
+            "date", "date today",
+            "what day is today", "which day is today",
+            # FIX26-E2E: "what day is it today" fell through.
+            "what day is it today", "which day is it today",
+            # FIX35-BACKEND: "what date is it today" fell through
+            # while "what day is it today" worked.
+            "what date is it today", "what date is it",
+            "which date is it today",
+            "tell me what day it is",
+            "what is today", "tell me the date",
+            # FIX32-E2E: apostrophe-less / polite date asks.
+            "tell me today's date", "tell me todays date",
+            "whats todays date", "what's todays date",
+            "day today", "which day", "what month is it",
+            "what year is it", "current year", "current month",
+            # FIX16-E2E: Hindi spoken date/day, same defect class.
+            "aaj ki tareekh kya hai", "aaj ki tarikh kya hai",
+            "tareekh batao", "aaj kaun sa din hai",
+            "aaj konsa din hai", "aaj kaunsi tareekh hai",
+            "आज की तारीख क्या है", "तारीख बताओ",
+            "आज कौन सा दिन है", "आज कौनसा दिन है"):
         return {"command": "date"}
+    # FIX17-E2E: tomorrow's date/day (EN + Hindi 'kal') fell
+    # through to the model; same instant floor as today.
+    if low in ("what date is tomorrow", "what is tomorrow's date",
+               "what is the date tomorrow", "what's the date tomorrow",
+               "tomorrow's date", "date tomorrow", "what day is tomorrow",
+               "what day is it tomorrow",
+               "which day is tomorrow", "tomorrow is which day",
+               "kal ki tareekh kya hai", "kal ki tarikh kya hai",
+               "kal kaun sa din hai", "kal konsa din hai",
+               "kal kaunsi tareekh hai",
+               "कल की तारीख क्या है", "कल कौन सा दिन है"):
+        return {"command": "date", "offset_days": 1}
+    # FIX22-E2E: day-after-tomorrow is the next ordinary spoken
+    # date ask; it fell through to the model.
+    # FIX23-E2E: yesterday is the same date floor, one day back.
+    if low in ("what day was yesterday", "what was yesterday's date",
+               "what was the date yesterday", "yesterday's date",
+               "date yesterday", "which day was yesterday"):
+        return {"command": "date", "offset_days": -1}
+    if low in ("what is the date day after tomorrow",
+               "what's the date day after tomorrow",
+               "what day is day after tomorrow",
+               "which day is day after tomorrow",
+               "day after tomorrow's date", "date day after tomorrow",
+               "day after tomorrow is which day"):
+        return {"command": "date", "offset_days": 2}
+    # FIX27-E: "days between 2026-01-01 and 2026-02-01" (the
+    # everyday dates tool does this) and "flip a coin" / "roll a
+    # dice" fell through to the model — a no-model user got
+    # nothing. Strict whole-message shapes only.
+    days_between = re.fullmatch(
+        r"(?:how many\s+)?days\s+between\s+"
+        r"(\d{4}-\d{2}-\d{2})\s+and\s+(\d{4}-\d{2}-\d{2})", low)
+    if days_between:
+        return {"command": "days_between",
+                "start": days_between.group(1),
+                "end": days_between.group(2)}
+    if low in ("flip a coin", "toss a coin", "coin flip",
+               "heads or tails"):
+        return {"command": "coin_flip"}
+    if low in ("roll a dice", "roll a die", "roll dice",
+               "throw a dice"):
+        return {"command": "dice_roll"}
+    # FIX29-E: everyday spoken asks fell through to the model —
+    # weekday of a date, EMI (the everyday money tool does it),
+    # a number in words (cheque writing, Indian lakh/crore),
+    # rupees-first split, random number in a range, round /
+    # absolute / reciprocal, and "how many seconds in a day"
+    # (unit convert needed a leading number). Strict shapes.
+    weekday = re.fullmatch(
+        r"(?:what|which) (?:day|weekday) (?:is|was|will be) "
+        r"(\d{4}-\d{2}-\d{2})|day of (?:the )?week "
+        r"(?:is |for )?(\d{4}-\d{2}-\d{2})", low)
+    if weekday:
+        return {"command": "weekday",
+                "date": weekday.group(1) or weekday.group(2)}
+    emi = re.fullmatch(
+        r"(?:monthly )?emi (?:for|on) ([\d,]+(?:\.\d+)?) "
+        r"(?:rupees )?(?:at|@) (\d+(?:\.\d+)?)\s*(?:%|percent) "
+        r"(?:interest )?for (\d+(?:\.\d+)?) (years?|months?)", low)
+    if emi:
+        principal = float(emi.group(1).replace(",", ""))
+        rate = float(emi.group(2))
+        span = float(emi.group(3))
+        months = span * 12 if emi.group(4).startswith("year") else span
+        if 0 < principal <= 10**12 and 0 <= rate <= 100 \
+                and months == int(months) and 1 <= months <= 600:
+            return {"command": "emi", "principal": principal,
+                    "rate": rate, "months": int(months)}
+        return None
+    words = re.fullmatch(
+        r"(?:spell )?([\d,]+)(?: rupees)? in words", low)
+    if words:
+        value = int(words.group(1).replace(",", ""))
+        if value <= 999_999_999:
+            return {"command": "number_words", "value": value}
+        return None
+    split_rupees = re.fullmatch(
+        r"([\d,]+(?:\.\d+)?) rupees split (?:among|between) "
+        r"(\d+)(?: people| persons| friends)?", low)
+    if split_rupees and int(split_rupees.group(2)) > 0:
+        amount = split_rupees.group(1).replace(",", "")
+        return {"command": "calculate",
+                "expression": f"({amount})/({split_rupees.group(2)})"}
+    random_range = re.fullmatch(
+        r"random number between (-?\d+) and (-?\d+)", low)
+    if random_range:
+        lo, hi = int(random_range.group(1)), int(random_range.group(2))
+        if lo > hi:
+            lo, hi = hi, lo
+        if hi - lo <= 10**9:
+            return {"command": "random_number", "lo": lo, "hi": hi}
+        return None
+    round_match = re.fullmatch(
+        r"round (-?\d+(?:\.\d+)?) to (\d+) decimal places?", low)
+    if round_match and int(round_match.group(2)) <= 10:
+        return {"command": "round_number",
+                "value": float(round_match.group(1)),
+                "places": int(round_match.group(2))}
+    absolute = re.fullmatch(
+        r"(?:absolute value|abs) of (-?\d+(?:\.\d+)?)", low)
+    if absolute:
+        return {"command": "absolute_value",
+                "value": float(absolute.group(1))}
+    reciprocal = re.fullmatch(
+        r"reciprocal of (-?\d+(?:\.\d+)?)", low)
+    if reciprocal and float(reciprocal.group(1)) != 0:
+        return {"command": "reciprocal",
+                "value": float(reciprocal.group(1))}
+    unit_span = re.fullmatch(
+        r"how many (seconds?|minutes?|hours?|days?|weeks?|months?) "
+        r"(?:are )?(?:in|are in) an? "
+        r"(minute|hour|day|week|month|year)", low)
+    if unit_span:
+        return {"command": "unit_span",
+                "small": unit_span.group(1).rstrip("s"),
+                "big": unit_span.group(2)}
+    # FIX33-E2E: everyday no-AI text/number tools fell through
+    # to the model — table of 7 (school homework), prime
+    # numbers up to 20, spell/reverse/uppercase/lowercase,
+    # count words, days in February 2028, bare "leap year
+    # 2028", "roman numeral for 42", morse code, BMI. All are
+    # plain deterministic tools (Epic 15 no-AI); strict
+    # whole-message grammar, look-alikes fall through.
+    table = re.fullmatch(
+        r"(?:multiplication )?table of (\d{1,3})"
+        r"|(\d{1,3}) times table", low)
+    if table:
+        return {"command": "times_table",
+                "value": int(table.group(1) or table.group(2))}
+    primes = re.fullmatch(
+        r"prime numbers (?:up to|till|until|below) (\d{1,4})", low)
+    if primes and 2 <= int(primes.group(1)) <= 1000:
+        return {"command": "prime_list",
+                "value": int(primes.group(1))}
+    spell = re.fullmatch(
+        r"(?:how do you )?spell ([a-z][a-z'\-]{0,40})", low)
+    if spell and spell.group(1) not in ("check", "checker"):
+        return {"command": "spell_word", "word": spell.group(1)}
+    # Text tools keep the customer's own case (raw, not low).
+    reverse = re.fullmatch(
+        r"reverse[:\s]+(\S{1,100})|reverse:\s*(.{1,200})",
+        raw, flags=re.IGNORECASE)
+    if reverse:
+        return {"command": "reverse_text",
+                "text": (reverse.group(1)
+                         or reverse.group(2)).strip()}
+    case_tool = re.fullmatch(
+        r"(uppercase|lowercase)[:\s]+(.{1,300})",
+        raw, flags=re.IGNORECASE)
+    if case_tool:
+        return {"command": "case_text",
+                "kind": case_tool.group(1).lower(),
+                "text": case_tool.group(2).strip()}
+    word_count = re.fullmatch(
+        r"(?:count words in|how many words in)[:\s]+(.{1,500})",
+        raw, flags=re.IGNORECASE)
+    if word_count:
+        return {"command": "word_count",
+                "text": word_count.group(1).strip()}
+    month_days = re.fullmatch(
+        r"(?:how many )?days in (january|february|march|april|"
+        r"may|june|july|august|september|october|november|"
+        r"december)(?: (\d{4}))?", low)
+    if month_days:
+        return {"command": "month_days",
+                "month": month_days.group(1),
+                "year": (int(month_days.group(2))
+                         if month_days.group(2) else None)}
+    leap_bare = re.fullmatch(r"leap year (\d{1,4})", low)
+    if leap_bare:
+        return {"command": "leap_year",
+                "year": int(leap_bare.group(1))}
+    roman_for = re.fullmatch(
+        r"roman numerals? for (\d{1,4})", low)
+    if roman_for and 1 <= int(roman_for.group(1)) <= 3999:
+        return {"command": "roman",
+                "value": int(roman_for.group(1))}
+    morse = re.fullmatch(
+        r"morse code for ([a-z0-9 ]{1,100})", low)
+    if morse and morse.group(1).strip():
+        return {"command": "morse_code",
+                "text": morse.group(1).strip()}
+    bmi = re.fullmatch(
+        r"bmi (?:for )?(\d+(?:\.\d+)?)\s*kg "
+        r"(?:and )?(\d+(?:\.\d+)?)\s*(cm|m|metres?|meters?)",
+        low)
+    if bmi:
+        weight = float(bmi.group(1))
+        height = float(bmi.group(2))
+        height_m = height / 100 if bmi.group(3) == "cm" else height
+        if 10 <= weight <= 500 and 0.5 <= height_m <= 2.5:
+            return {"command": "bmi", "weight_kg": weight,
+                    "height_m": height_m}
+        return None
+    # FIX34-E2E: ordinary school/shop/date asks fell through to
+    # the model — "is 100 a leap year" (only 4-digit years
+    # matched), "sqrt of 144" (only "square root of" / bare
+    # "sqrt 144"), "sum of 1 to 100", "discount of 20 percent
+    # on 1000" (only "20% off 1000"), named dates in
+    # days-between/weekday (only ISO), "number in words 123"
+    # (only "123 in words"), "dark mode on" (above), "what is
+    # pi". Strict whole-message grammar; look-alikes fall
+    # through.
+    sum_range = re.fullmatch(
+        r"sum of (?:numbers )?(?:from )?(-?\d+) to (-?\d+)", low)
+    if sum_range:
+        first, last = int(sum_range.group(1)), int(sum_range.group(2))
+        if first <= last and abs(first) <= 10**6 \
+                and abs(last) <= 10**6:
+            count = last - first + 1
+            return {"command": "calculate",
+                    "expression": f"({count})*({first}+{last})/2"}
+        return None
+    discount = re.fullmatch(
+        r"(?:discount of )?(\d+(?:\.\d+)?)\s*(?:%|percent) "
+        r"discount on ([\d,]+(?:\.\d+)?)"
+        r"|discount of (\d+(?:\.\d+)?)\s*(?:%|percent) "
+        r"on ([\d,]+(?:\.\d+)?)", low)
+    if discount:
+        pct = discount.group(1) or discount.group(3)
+        amount = (discount.group(2) or discount.group(4)) \
+            .replace(",", "")
+        if float(pct) <= 100:
+            return {"command": "calculate",
+                    "expression":
+                        f"({amount})-(({pct}/100)*({amount}))"}
+        return None
+    _months = {name: i + 1 for i, name in enumerate(
+        ("january", "february", "march", "april", "may", "june",
+         "july", "august", "september", "october", "november",
+         "december"))}
+    _named = (r"(?:(\d{1,2}) (january|february|march|april|may|"
+              r"june|july|august|september|october|november|"
+              r"december) (\d{4})|(january|february|march|april|"
+              r"may|june|july|august|september|october|november|"
+              r"december) (\d{1,2})(?:st|nd|rd|th)?,? (\d{4}))")
+
+    def _named_iso(groups, offset):
+        day = groups[offset] or groups[offset + 4]
+        month = groups[offset + 1] or groups[offset + 3]
+        year = groups[offset + 2] or groups[offset + 5]
+        return (f"{int(year):04d}-{_months[month]:02d}-"
+                f"{int(day):02d}")
+
+    named_between = re.fullmatch(
+        r"(?:how many )?days between " + _named + r" and "
+        + _named, low)
+    if named_between:
+        groups = named_between.groups()
+        return {"command": "days_between",
+                "start": _named_iso(groups, 0),
+                "end": _named_iso(groups, 6)}
+    named_weekday = re.fullmatch(
+        r"(?:weekday of|what day is|which day is) " + _named, low)
+    if named_weekday:
+        return {"command": "weekday",
+                "date": _named_iso(named_weekday.groups(), 0)}
+    words_prefix = re.fullmatch(
+        r"(?:number|amount) in words ([\d,]+)(?: rupees)?", low)
+    if words_prefix:
+        value = int(words_prefix.group(1).replace(",", ""))
+        if value <= 999_999_999:
+            return {"command": "number_words", "value": value}
+        return None
+    if low in ("what is pi", "value of pi", "pi value"):
+        return {"command": "constant", "kind": "pi"}
+    # FIX35-E2E: demo-day school/shop asks fell through to the
+    # model — geometry (area/perimeter/circumference),
+    # "percentage 45 out of 50", "is 17 even or odd",
+    # "is madam a palindrome", "word count <text>" prefix,
+    # BMI height-first, "remainder when 17 divided by 5",
+    # multiples, Fibonacci, dozen, profit/loss, plain
+    # interest, sin/cos/tan degrees. Strict whole-message
+    # grammar; look-alikes fall through.
+    _num = r"(\d+(?:\.\d+)?)"
+    geometry = (
+        (re.fullmatch(r"area of (?:a )?circle (?:with )?radius "
+                      + _num, low), "area_circle"),
+        (re.fullmatch(r"circumference of (?:a )?circle "
+                      r"(?:with )?radius " + _num, low),
+         "circumference"),
+        (re.fullmatch(r"area of (?:a )?square (?:with )?side "
+                      + _num, low), "area_square"),
+        (re.fullmatch(r"perimeter of (?:a )?square (?:with )?"
+                      r"side " + _num, low), "perimeter_square"),
+    )
+    for match_g, kind_g in geometry:
+        if match_g and 0 < float(match_g.group(1)) <= 10**6:
+            return {"command": "geometry", "kind": kind_g,
+                    "a": float(match_g.group(1)), "b": None}
+    geometry2 = (
+        (re.fullmatch(r"area of (?:a )?rectangle (?:with )?"
+                      r"length " + _num + r"(?: and)? width "
+                      + _num, low), "area_rectangle"),
+        (re.fullmatch(r"perimeter of (?:a )?rectangle "
+                      r"(?:with )?length " + _num
+                      + r"(?: and)? width " + _num, low),
+         "perimeter_rectangle"),
+        (re.fullmatch(r"area of (?:a )?triangle (?:with )?"
+                      r"base " + _num + r"(?: and)? height "
+                      + _num, low), "area_triangle"),
+    )
+    for match_g, kind_g in geometry2:
+        if match_g and all(
+                0 < float(v) <= 10**6 for v in match_g.groups()):
+            return {"command": "geometry", "kind": kind_g,
+                    "a": float(match_g.group(1)),
+                    "b": float(match_g.group(2))}
+    percentage = re.fullmatch(
+        r"(?:percentage|percent) " + _num + r" out of " + _num, low)
+    if percentage and float(percentage.group(2)) != 0:
+        return {"command": "calculate",
+                "expression": f"({percentage.group(1)}/"
+                              f"{percentage.group(2)})*100"}
+    even_odd = re.fullmatch(
+        r"(?:is )?(-?\d+) (?:even or odd|odd or even)"
+        r"|(?:even or odd|odd or even) (-?\d+)"
+        r"|is (-?\d+) (even|odd)", low)
+    if even_odd:
+        value = next(g for g in even_odd.groups()[:3] if g)
+        return {"command": "even_odd", "value": int(value)}
+    palindrome = re.fullmatch(
+        r"is ([a-z0-9][a-z0-9 ]{0,60}?) a palindrome"
+        r"|palindrome check[:\s]+([a-z0-9][a-z0-9 ]{0,60})", low)
+    if palindrome:
+        return {"command": "palindrome",
+                "text": (palindrome.group(1)
+                         or palindrome.group(2)).strip()}
+    # FIX38-E2E: "word count of hello world" counted "of".
+    word_count_prefix = re.fullmatch(
+        r"word count of[:\s]+(.{1,500})", raw, flags=re.IGNORECASE) \
+        or re.fullmatch(
+        r"word count[:\s]+(.{1,500})", raw, flags=re.IGNORECASE)
+    if word_count_prefix:
+        return {"command": "word_count",
+                "text": word_count_prefix.group(1).strip()}
+    bmi_h = re.fullmatch(
+        r"bmi (?:for )?height " + _num
+        + r"\s*(cm|m|metres?|meters?)(?: and)? weight "
+        + _num + r"\s*kg", low)
+    if bmi_h:
+        height = float(bmi_h.group(1))
+        height_m = height / 100 if bmi_h.group(2) == "cm" else height
+        weight = float(bmi_h.group(3))
+        if 10 <= weight <= 500 and 0.5 <= height_m <= 2.5:
+            return {"command": "bmi", "weight_kg": weight,
+                    "height_m": height_m}
+        return None
+    remainder = re.fullmatch(
+        r"remainder (?:when|of) (-?\d+) divided by (-?\d+)", low)
+    if remainder and int(remainder.group(2)) != 0:
+        return {"command": "calculate",
+                "expression": f"({remainder.group(1)})%"
+                              f"({remainder.group(2)})"}
+    multiples = re.fullmatch(
+        r"multiples of (\d{1,4}) (?:up to|till|until) (\d{1,6})",
+        low)
+    if multiples and int(multiples.group(1)) > 0 \
+            and int(multiples.group(2)) // int(
+                multiples.group(1)) <= 100:
+        return {"command": "multiples",
+                "step": int(multiples.group(1)),
+                "limit": int(multiples.group(2))}
+    fibonacci = re.fullmatch(
+        r"(?:first )?(\d{1,2}) fibonacci numbers?"
+        r"|fibonacci (?:numbers )?(?:up to|till) (\d{1,2})", low)
+    if fibonacci:
+        count = int(fibonacci.group(1) or fibonacci.group(2))
+        if 1 <= count <= 50:
+            return {"command": "fibonacci", "count": count}
+        return None
+    dozen = re.fullmatch(
+        r"(\d+(?:\.\d+)?) dozen(?: eggs)? is how many"
+        r"|how many (?:are )?in (\d+(?:\.\d+)?) dozen", low)
+    if dozen:
+        value = dozen.group(1) or dozen.group(2)
+        return {"command": "calculate",
+                "expression": f"({value})*12"}
+    profit_loss = re.fullmatch(
+        r"(profit|loss) if cost price " + _num
+        + r"(?: and)? selling price " + _num, low)
+    if profit_loss:
+        cost, selling = profit_loss.group(2), profit_loss.group(3)
+        expr = (f"({selling})-({cost})"
+                if profit_loss.group(1) == "profit"
+                else f"({cost})-({selling})")
+        return {"command": "calculate", "expression": expr}
+    plain_interest = re.fullmatch(
+        r"interest " + _num + r"\s*(?:%|percent) of " + _num, low)
+    if plain_interest:
+        return {"command": "calculate",
+                "expression": f"({plain_interest.group(1)}/100)*"
+                              f"({plain_interest.group(2)})"}
+    trig = re.fullmatch(
+        r"(sin|cos|tan) (-?\d+(?:\.\d+)?)(?: degrees?)?", low)
+    if trig:
+        return {"command": "trig", "kind": trig.group(1),
+                "degrees": float(trig.group(2))}
+    # FIX36-E2E: next demo-day school/shop asks fell through to
+    # the model — factors, volume/surface area, hypotenuse,
+    # speed/distance/time, sum of first n / bare "sum 1 to 100"
+    # (only "sum of" worked), largest/smallest, count
+    # vowels/letters, marks percentage, price after discount,
+    # next prime, "reverse the word X", capitalise. Strict
+    # whole-message grammar; look-alikes fall through.
+    factors = re.fullmatch(r"factors of (\d{1,9})", low)
+    if factors and int(factors.group(1)) >= 1:
+        return {"command": "factors",
+                "value": int(factors.group(1))}
+    solid1 = (
+        (re.fullmatch(r"volume of (?:a )?cube (?:with )?side "
+                      + _num, low), "volume_cube"),
+        (re.fullmatch(r"volume of (?:a )?sphere (?:with )?"
+                      r"radius " + _num, low), "volume_sphere"),
+        (re.fullmatch(r"surface area of (?:a )?cube (?:with )?"
+                      r"side " + _num, low), "surface_cube"),
+        (re.fullmatch(r"surface area of (?:a )?sphere (?:with )?"
+                      r"radius " + _num, low), "surface_sphere"),
+    )
+    for match_s, kind_s in solid1:
+        if match_s and 0 < float(match_s.group(1)) <= 10**6:
+            return {"command": "geometry", "kind": kind_s,
+                    "a": float(match_s.group(1)), "b": None}
+    solid2 = (
+        (re.fullmatch(r"volume of (?:a )?cylinder (?:with )?"
+                      r"radius " + _num + r"(?: and)? height "
+                      + _num, low), "volume_cylinder"),
+        (re.fullmatch(r"volume of (?:a )?cuboid (?:with )?"
+                      r"length " + _num + r"(?: and)? width "
+                      + _num + r"(?: and)? height " + _num, low),
+         "volume_cuboid"),
+        (re.fullmatch(r"hypotenuse of (?:a )?(?:right )?"
+                      r"triangle (?:with )?sides? " + _num
+                      + r"(?: and)? " + _num, low), "hypotenuse"),
+        (re.fullmatch(r"pythagoras hypotenuse " + _num
+                      + r"(?: and)? " + _num, low), "hypotenuse"),
+    )
+    for match_s, kind_s in solid2:
+        if match_s and all(
+                0 < float(v) <= 10**6 for v in match_s.groups()):
+            plan_s = {"command": "geometry", "kind": kind_s,
+                      "a": float(match_s.group(1)),
+                      "b": float(match_s.group(2))}
+            if kind_s == "volume_cuboid":
+                plan_s["c"] = float(match_s.group(3))
+            return plan_s
+    speed = re.fullmatch(
+        r"speed if distance " + _num
+        + r"(?:\s*(?:km|kilometres?|kilometers?|miles?|m))?"
+        + r"(?: and)? time " + _num
+        + r"(?:\s*(?:hours?|hrs?|minutes?|mins?|seconds?))?", low)
+    if speed and float(speed.group(2)) != 0:
+        return {"command": "calculate",
+                "expression": f"({speed.group(1)})/"
+                              f"({speed.group(2)})"}
+    distance = re.fullmatch(
+        r"distance if speed " + _num
+        + r"(?:\s*(?:kmph|km/h|mph|m/s))?(?: and)? time " + _num
+        + r"(?:\s*(?:hours?|hrs?|minutes?|mins?|seconds?))?", low)
+    if distance:
+        return {"command": "calculate",
+                "expression": f"({distance.group(1)})*"
+                              f"({distance.group(2)})"}
+    travel_time = re.fullmatch(
+        r"time if distance " + _num
+        + r"(?:\s*(?:km|kilometres?|kilometers?|miles?|m))?"
+        + r"(?: and)? speed " + _num
+        + r"(?:\s*(?:kmph|km/h|mph|m/s))?", low)
+    if travel_time and float(travel_time.group(2)) != 0:
+        return {"command": "calculate",
+                "expression": f"({travel_time.group(1)})/"
+                              f"({travel_time.group(2)})"}
+    sum_first = re.fullmatch(
+        r"sum of first (\d{1,7}) (?:natural )?numbers?", low)
+    if sum_first and int(sum_first.group(1)) >= 1:
+        n_first = int(sum_first.group(1))
+        return {"command": "calculate",
+                "expression": f"({n_first})*({n_first}+1)/2"}
+    sum_bare = re.fullmatch(r"sum (-?\d+) to (-?\d+)", low)
+    if sum_bare:
+        first, last = int(sum_bare.group(1)), int(sum_bare.group(2))
+        if first <= last and abs(first) <= 10**6 \
+                and abs(last) <= 10**6:
+            count = last - first + 1
+            return {"command": "calculate",
+                    "expression": f"({count})*({first}+{last})/2"}
+        return None
+    extreme = re.fullmatch(
+        r"(largest|biggest|greatest|smallest|lowest) of "
+        r"(-?\d+(?:\.\d+)?(?:[ ,]+(?:and )?-?\d+(?:\.\d+)?)+)",
+        low)
+    if extreme:
+        values = [float(v) for v in re.findall(
+            r"-?\d+(?:\.\d+)?", extreme.group(2))]
+        if 2 <= len(values) <= 50:
+            return {"command": "extreme",
+                    "kind": extreme.group(1), "values": values}
+        return None
+    vowels = re.fullmatch(
+        r"(?:count vowels in|how many vowels in|vowels in)"
+        r"[:\s]+([A-Za-z][A-Za-z'\-]{0,60})", raw, flags=re.IGNORECASE)
+    if vowels and any(ch.isalpha() for ch in vowels.group(1)):
+        return {"command": "vowel_count",
+                "text": vowels.group(1).strip()}
+    letters = re.fullmatch(
+        r"(?:count letters in|how many letters in|letters in)"
+        r"[:\s]+([A-Za-z][A-Za-z'\-]{0,60})", raw, flags=re.IGNORECASE)
+    if letters and any(ch.isalpha() for ch in letters.group(1)):
+        return {"command": "letter_count",
+                "text": letters.group(1).strip()}
+    marks = re.fullmatch(
+        r"marks " + _num + r" out of " + _num
+        + r"(?: percentage| percent)?"
+        r"|" + _num + r" out of " + _num
+        + r" (?:in )?(?:percentage|percent)", low)
+    if marks:
+        got = marks.group(1) or marks.group(3)
+        total = marks.group(2) or marks.group(4)
+        if float(total) != 0:
+            return {"command": "calculate",
+                    "expression": f"({got}/{total})*100"}
+        return None
+    price_after = re.fullmatch(
+        r"price after " + _num
+        + r"\s*(?:%|percent) discount on ([\d,]+(?:\.\d+)?)", low)
+    if price_after and float(price_after.group(1)) <= 100:
+        amount = price_after.group(2).replace(",", "")
+        return {"command": "calculate",
+                "expression": f"({amount})-"
+                              f"(({price_after.group(1)}/100)"
+                              f"*({amount}))"}
+    next_prime = re.fullmatch(
+        r"next prime (?:number )?(?:after|above) (\d{1,9})", low)
+    if next_prime:
+        return {"command": "next_prime",
+                "value": int(next_prime.group(1))}
+    reverse_word = re.fullmatch(
+        r"reverse the word[:\s]+(\S{1,100})", raw,
+        flags=re.IGNORECASE)
+    if reverse_word:
+        return {"command": "reverse_text",
+                "text": reverse_word.group(1).strip()}
+    capitalise = re.fullmatch(
+        r"(?:capitalise|capitalize|title case)[:\s]+(.{1,300})",
+        raw, flags=re.IGNORECASE)
+    if capitalise:
+        return {"command": "case_text", "kind": "capitalise",
+                "text": capitalise.group(1).strip()}
+    # FIX37-E2E: next demo-day stats/money/text asks fell
+    # through to the model — median/mode/range, simple and
+    # compound interest, primes between, sort, simplify
+    # fraction/ratio, consonants, first/last letter, remove
+    # spaces, fraction-of in words, date plus/minus days, BMI
+    # weight-first labelled. Strict whole-message grammar;
+    # look-alikes ("median income in india essay", "mode of
+    # transport in india history") still fall through.
+    _list = (r"(-?\d+(?:\.\d+)?"
+             r"(?:[ ,]+(?:and )?-?\d+(?:\.\d+)?)+)")
+    stats_list = re.fullmatch(
+        r"(median|mode|range) of " + _list, low)
+    if stats_list:
+        values = [float(v) for v in re.findall(
+            r"-?\d+(?:\.\d+)?", stats_list.group(2))]
+        if 2 <= len(values) <= 50:
+            return {"command": "stats_list",
+                    "kind": stats_list.group(1), "values": values}
+        return None
+    interest_calc = re.fullmatch(
+        r"(simple|compound) interest (?:on )?(?:principal )?"
+        r"([\d,]+(?:\.\d+)?)(?: rupees)?"
+        r"(?: at| rate) " + _num + r"\s*(?:%|percent)?"
+        r"(?: for| time) " + _num + r"(?: years?)?", low)
+    if interest_calc:
+        principal = float(interest_calc.group(2).replace(",", ""))
+        rate = float(interest_calc.group(3))
+        years = float(interest_calc.group(4))
+        if 0 < principal <= 10**9 and 0 <= rate <= 100 \
+                and 0 < years <= 100:
+            return {"command": "interest_calc",
+                    "kind": interest_calc.group(1),
+                    "principal": principal, "rate": rate,
+                    "years": years}
+        return None
+    prime_between = re.fullmatch(
+        r"prime numbers between (\d{1,5}) and (\d{1,5})", low)
+    if prime_between:
+        lo_n, hi_n = (int(prime_between.group(1)),
+                      int(prime_between.group(2)))
+        if lo_n < hi_n <= 10000:
+            return {"command": "prime_between",
+                    "lo": lo_n, "hi": hi_n}
+        return None
+    sort_numbers = re.fullmatch(
+        r"sort (?:numbers )?" + _list
+        + r"(?: (ascending|descending))?", low)
+    if sort_numbers:
+        values = [float(v) for v in re.findall(
+            r"-?\d+(?:\.\d+)?", sort_numbers.group(1))]
+        if 2 <= len(values) <= 50:
+            return {"command": "sort_numbers", "values": values,
+                    "descending":
+                        sort_numbers.group(2) == "descending"}
+        return None
+    simplify = re.fullmatch(
+        r"simplify (fraction|ratio) (-?\d{1,9})[/:](-?\d{1,9})",
+        low)
+    if simplify and int(simplify.group(3)) != 0:
+        return {"command": "simplify",
+                "kind": simplify.group(1),
+                "a": int(simplify.group(2)),
+                "b": int(simplify.group(3))}
+    consonants = re.fullmatch(
+        r"(?:count consonants in|how many consonants in|"
+        r"consonants in)[:\s]+([A-Za-z][A-Za-z'\-]{0,60})",
+        raw, flags=re.IGNORECASE)
+    if consonants:
+        return {"command": "consonant_count",
+                "text": consonants.group(1).strip()}
+    letter_edge = re.fullmatch(
+        r"(first|last) letter of ([A-Za-z][A-Za-z'\-]{0,60})",
+        raw, flags=re.IGNORECASE)
+    if letter_edge:
+        return {"command": "letter_edge",
+                "kind": letter_edge.group(1).lower(),
+                "text": letter_edge.group(2).strip()}
+    remove_spaces = re.fullmatch(
+        r"remove spaces from[:\s]+(.{1,300})", raw,
+        flags=re.IGNORECASE)
+    if remove_spaces:
+        return {"command": "remove_spaces",
+                "text": remove_spaces.group(1).strip()}
+    fraction_of = re.fullmatch(
+        r"(one|two|three|four) "
+        r"(half|halves|third|thirds|quarter|quarters|fourth|"
+        r"fourths|fifth|fifths|tenth|tenths) of "
+        r"([\d,]+(?:\.\d+)?)", low)
+    if fraction_of:
+        numerators = {"one": 1, "two": 2, "three": 3, "four": 4}
+        denominators = {"half": 2, "halves": 2, "third": 3,
+                        "thirds": 3, "quarter": 4, "quarters": 4,
+                        "fourth": 4, "fourths": 4, "fifth": 5,
+                        "fifths": 5, "tenth": 10, "tenths": 10}
+        num_f = numerators[fraction_of.group(1)]
+        den_f = denominators[fraction_of.group(2)]
+        if num_f < den_f:
+            amount = fraction_of.group(3).replace(",", "")
+            return {"command": "calculate",
+                    "expression": f"({num_f}/{den_f})*({amount})"}
+        return None
+    date_shift = re.fullmatch(
+        r"(?:add (\d{1,4}) days? to|subtract (\d{1,4}) days? "
+        r"from|(\d{1,4}) days? (after|before)) "
+        r"(\d{4}-\d{2}-\d{2})", low)
+    if date_shift:
+        days = int(date_shift.group(1) or date_shift.group(2)
+                   or date_shift.group(3))
+        sign = -1 if (date_shift.group(2)
+                      or date_shift.group(4) == "before") else 1
+        if days <= 3660:
+            return {"command": "date_shift",
+                    "days": sign * days,
+                    "date": date_shift.group(5)}
+        return None
+    bmi_w = re.fullmatch(
+        r"bmi weight " + _num + r"\s*kg(?: and)? height " + _num
+        + r"\s*(cm|m|metres?|meters?)", low)
+    if bmi_w:
+        weight = float(bmi_w.group(1))
+        height = float(bmi_w.group(2))
+        height_m = height / 100 if bmi_w.group(3) == "cm" \
+            else height
+        if 10 <= weight <= 500 and 0.5 <= height_m <= 2.5:
+            return {"command": "bmi", "weight_kg": weight,
+                    "height_m": height_m}
+        return None
+
+    # FIX38-E2E: next demo-day money/maths asks fell through —
+    # GST, EMI, profit/loss, percentage change / what-percent,
+    # even/odd between, labelled speed-distance-time,
+    # hypotenuse/diagonal, variance/std-dev, n-choose-r,
+    # age-from-birth-date, weekday-of, tomorrow/yesterday date.
+    # Strict whole-message grammar; look-alikes ("gst in india
+    # essay", "profit in my life story", "even numbers in my
+    # class please plan") still fall through.
+    _amt = r"([\d,]+(?:\.\d+)?)"
+    gst = re.fullmatch(
+        r"(?:gst " + _num + r"\s*(?:%|percent) on " + _amt
+        + r"|add " + _num + r"\s*(?:%|percent) gst to " + _amt
+        + r"|" + _num + r"\s*(?:%|percent) gst on " + _amt
+        + r"|gst on " + _amt + r" at " + _num
+        + r"\s*(?:%|percent)?)", low)
+    if gst:
+        g = [x for x in gst.groups() if x is not None]
+        rate, amount = ((float(g[0]), float(g[1].replace(",", "")))
+                        if gst.group(7) is None else
+                        (float(g[1]), float(g[0].replace(",", ""))))
+        if 0 <= rate <= 100 and 0 < amount <= 10**9:
+            return {"command": "gst_calc", "rate": rate,
+                    "amount": amount}
+        return None
+    emi = re.fullmatch(
+        r"(?:monthly )?emi (?:for )?(?:loan )?" + _amt
+        + r"(?: rupees)?(?: at| rate) " + _num
+        + r"\s*(?:%|percent)?(?: for| time) " + _num
+        + r"\s*(years?|months?)", low)
+    if emi:
+        principal = float(emi.group(1).replace(",", ""))
+        rate, span = float(emi.group(2)), float(emi.group(3))
+        months = span * 12 if emi.group(4).startswith("year") else span
+        if 0 < principal <= 10**9 and 0 <= rate <= 100 \
+                and 1 <= months <= 600 and months == int(months):
+            return {"command": "emi_calc", "principal": principal,
+                    "rate": rate, "months": int(months)}
+        return None
+    profit = re.fullmatch(
+        r"(profit|loss)(?: percent| percentage)? "
+        r"(?:cost price " + _amt + r" selling price " + _amt
+        + r"|selling price " + _amt + r" cost price " + _amt + r")",
+        low)
+    if profit:
+        vals = [float(x.replace(",", ""))
+                for x in profit.groups()[1:] if x is not None]
+        cost, selling = (vals if profit.group(2) is not None
+                         else vals[::-1])
+        if 0 < cost <= 10**9 and 0 <= selling <= 10**9:
+            return {"command": "profit_calc",
+                    "kind": profit.group(1), "cost": cost,
+                    "selling": selling}
+        return None
+    pct_change = re.fullmatch(
+        r"(?:percentage|percent) change from " + _amt
+        + r" to " + _amt, low)
+    if pct_change:
+        start = float(pct_change.group(1).replace(",", ""))
+        end = float(pct_change.group(2).replace(",", ""))
+        if start != 0:
+            return {"command": "pct_change", "start": start,
+                    "end": end}
+        return None
+    what_pct = re.fullmatch(
+        r"(?:what (?:percent|percentage) is " + _amt + r" of "
+        + _amt + r"|" + _amt + r" is what (?:percent|percentage) of "
+        + _amt + r")", low)
+    if what_pct:
+        vals = [float(x.replace(",", ""))
+                for x in what_pct.groups() if x is not None]
+        if vals[1] != 0:
+            return {"command": "what_percent", "part": vals[0],
+                    "whole": vals[1]}
+        return None
+    parity = re.fullmatch(
+        r"(even|odd) numbers between (\d{1,5}) and (\d{1,5})", low)
+    if parity:
+        lo_n, hi_n = int(parity.group(2)), int(parity.group(3))
+        if lo_n < hi_n <= 10000:
+            return {"command": "parity_between",
+                    "kind": parity.group(1), "lo": lo_n, "hi": hi_n}
+        return None
+    sdt = re.fullmatch(
+        r"(?:speed distance " + _amt + r"\s*km time " + _amt
+        + r"\s*hours?|distance speed " + _amt
+        + r"\s*(?:kmph|km/h) time " + _amt + r"\s*hours?"
+        + r"|time distance " + _amt + r"\s*km speed " + _amt
+        + r"\s*(?:kmph|km/h))", low)
+    if sdt:
+        vals = [float(x.replace(",", ""))
+                for x in sdt.groups() if x is not None]
+        kind = ("speed" if sdt.group(1) else
+                "distance" if sdt.group(3) else "time")
+        if all(v > 0 for v in vals):
+            return {"command": "sdt_calc", "kind": kind,
+                    "a": vals[0], "b": vals[1]}
+        return None
+    hyp = re.fullmatch(
+        r"(?:hypotenuse (?:base " + _amt + r" height " + _amt
+        + r"|sides " + _amt + r" and " + _amt + r")"
+        + r"|diagonal of rectangle length " + _amt
+        + r" width " + _amt + r")", low)
+    if hyp:
+        vals = [float(x.replace(",", ""))
+                for x in hyp.groups() if x is not None]
+        if all(0 < v <= 10**6 for v in vals):
+            return {"command": "geometry", "kind": "hypotenuse",
+                    "a": vals[0], "b": vals[1]}
+        return None
+    spread = re.fullmatch(
+        r"(standard deviation|variance) of " + _list, low)
+    if spread:
+        values = [float(v) for v in re.findall(
+            r"-?\d+(?:\.\d+)?", spread.group(2))]
+        if 2 <= len(values) <= 50:
+            return {"command": "spread_list",
+                    "kind": spread.group(1), "values": values}
+        return None
+    choose = re.fullmatch(
+        r"(?:(\d{1,3}) choose (\d{1,3})"
+        r"|combinations? (\d{1,3}) choose (\d{1,3})"
+        r"|permutations? of (\d{1,3}) taken (\d{1,3}))", low)
+    if choose:
+        vals = [int(x) for x in choose.groups() if x is not None]
+        if 0 <= vals[1] <= vals[0] <= 100:
+            return {"command": "choose_calc",
+                    "kind": ("permutation" if choose.group(5)
+                             else "combination"),
+                    "n": vals[0], "r": vals[1]}
+        return None
+    age_born = re.fullmatch(
+        r"(?:age of (?:a )?person born on|how old is (?:a person|"
+        r"someone) born on|age born on) (\d{4}-\d{2}-\d{2})", low)
+    if age_born:
+        return {"command": "age_born", "date": age_born.group(1)}
+    weekday_of = re.fullmatch(
+        r"weekday of (\d{4}-\d{2}-\d{2})", low)
+    if weekday_of:
+        return {"command": "weekday", "date": weekday_of.group(1)}
+    if low in ("tomorrow date", "date tomorrow",
+               "what is tomorrow's date", "whats tomorrow date"):
+        return {"command": "relative_date", "days": 1}
+    if low in ("yesterday date", "date yesterday",
+               "what was yesterday's date"):
+        return {"command": "relative_date", "days": -1}
+
+    # FIX39-E2E: next demo-day spoken asks fell through to the
+    # model — marks percentage, date offset from today, ratio,
+    # annual/monthly salary, fuel cost, time difference,
+    # divided-among, unit-less BMI (metres), fibonacci terms.
+    # Strict whole-message grammar; look-alikes ("marks in my
+    # life essay", "salary of my dreams essay", "date after my
+    # exam plan") still fall through.
+    marks_pct = re.fullmatch(
+        r"(?:(?:percentage|percent) of marks " + _amt
+        + r" out of " + _amt
+        + r"|" + _amt + r" out of " + _amt
+        + r" is what (?:percent|percentage)"
+        + r"|what (?:percentage|percent) is " + _amt
+        + r" out of " + _amt + r")", low)
+    if marks_pct:
+        vals = [float(x.replace(",", ""))
+                for x in marks_pct.groups() if x is not None]
+        if 0 <= vals[0] <= 10**6 and 0 < vals[1] <= 10**6:
+            return {"command": "marks_percent",
+                    "got": vals[0], "total": vals[1]}
+        return None
+    date_offset = re.fullmatch(
+        r"(?:date after (\d{1,4}) (days?|weeks?)"
+        r"|(\d{1,4}) (days?|weeks?) from (?:today|now)"
+        r"|what date is (\d{1,4}) (days?|weeks?) from "
+        r"(?:today|now)"
+        r"|date (\d{1,4}) (days?|weeks?) ago"
+        r"|(\d{1,4}) (days?|weeks?) ago date"
+        r"|date (\d{1,4}) (days?|weeks?) before today)", low)
+    if date_offset:
+        groups = date_offset.groups()
+        pairs = [(groups[i], groups[i + 1])
+                 for i in range(0, 12, 2) if groups[i] is not None]
+        count, unit = int(pairs[0][0]), pairs[0][1]
+        days = count * (7 if unit.startswith("week") else 1)
+        if groups[6] is not None or groups[8] is not None \
+                or groups[10] is not None:
+            days = -days
+        if 1 <= abs(days) <= 3660:
+            return {"command": "relative_date", "days": days}
+        return None
+    ratio = re.fullmatch(
+        r"(?:ratio of (\d{1,9}) and (\d{1,9})"
+        r"|(?:simplify )?ratio (\d{1,9}) to (\d{1,9}))", low)
+    if ratio:
+        vals = [int(x) for x in ratio.groups() if x is not None]
+        if vals[0] > 0 and vals[1] > 0:
+            return {"command": "ratio_calc",
+                    "a": vals[0], "b": vals[1]}
+        return None
+    salary = re.fullmatch(
+        r"(?:monthly salary from annual " + _amt
+        + r"|annual salary from monthly " + _amt
+        + r"|salary " + _amt + r" per year monthly"
+        + r"|salary " + _amt + r" per month (?:yearly|annual))",
+        low)
+    if salary:
+        vals = [float(x.replace(",", ""))
+                for x in salary.groups() if x is not None]
+        monthly = salary.group(1) is not None \
+            or salary.group(3) is not None
+        if 0 < vals[0] <= 10**9:
+            return {"command": "salary_calc",
+                    "amount": vals[0], "to_monthly": monthly}
+        return None
+    fuel = re.fullmatch(
+        r"(?:fuel|petrol|diesel) cost (?:for )?"
+        r"(?:distance )?" + _amt + r"\s*km mileage " + _amt
+        + r"(?:\s*kmpl)? price " + _amt, low)
+    if fuel:
+        dist, mileage, price = (
+            float(x.replace(",", "")) for x in fuel.groups())
+        if 0 < dist <= 10**6 and 0 < mileage <= 200 \
+                and 0 < price <= 10**5:
+            return {"command": "fuel_calc", "distance": dist,
+                    "mileage": mileage, "price": price}
+        return None
+    time_diff = re.fullmatch(
+        r"time difference between (\d{1,2}):(\d{2}) and "
+        r"(\d{1,2}):(\d{2})", low)
+    if time_diff:
+        h1, m1, h2, m2 = (int(x) for x in time_diff.groups())
+        if h1 < 24 and h2 < 24 and m1 < 60 and m2 < 60:
+            return {"command": "time_diff",
+                    "start": h1 * 60 + m1, "end": h2 * 60 + m2}
+        return None
+    divided = re.fullmatch(
+        _amt + r" divided among (\d{1,6})(?: people)?", low)
+    if divided:
+        amount = float(divided.group(1).replace(",", ""))
+        people = int(divided.group(2))
+        if 0 <= amount <= 10**9 and people > 0:
+            return {"command": "divided_among",
+                    "amount": amount, "people": people}
+        return None
+    bmi_plain = re.fullmatch(
+        r"bmi weight " + _num + r"(?:\s*kg)?(?: and)? height "
+        + _num + r"(?:\s*(cm|m|metres?|meters?))?", low)
+    if bmi_plain:
+        weight = float(bmi_plain.group(1))
+        height = float(bmi_plain.group(2))
+        unit = bmi_plain.group(3)
+        height_m = height / 100 if unit == "cm" or (
+            unit is None and height > 3) else height
+        if 10 <= weight <= 500 and 0.5 <= height_m <= 2.5:
+            return {"command": "bmi", "weight_kg": weight,
+                    "height_m": height_m}
+        return None
+    fib_terms = re.fullmatch(
+        r"fibonacci (\d{1,2}) (?:terms|numbers)", low)
+    if fib_terms:
+        count = int(fib_terms.group(1))
+        if 1 <= count <= 50:
+            return {"command": "fibonacci", "count": count}
+        return None
+
+    # FIX40-E2E: next demo-day inverse/labelled asks fell
+    # through to the model — discount percent from MRP/price,
+    # short-label profit/loss, selling/cost price from a
+    # profit/loss percent, percentage increase/decrease from
+    # X to Y, amount increased/decreased by a percent,
+    # attendance percent, next/last weekday date, today-plus
+    # days, days left in the year, even/odd numbers up to N,
+    # bare "factorial N", split bill, electricity units x
+    # rate, compound duration in minutes/hours, lakh/crore in
+    # numbers, character count, CGPA <-> percentage (x9.5,
+    # stated in the answer). Strict whole-message grammar;
+    # look-alikes ("discount in my shop story", "next monday
+    # meeting plan") still fall through.
+    discount_pct = None
+    for _pat, _rev in (
+            (r"(?:discount (?:percent|percentage)|how much "
+             r"discount) mrp " + _amt + r" (?:selling )?price "
+             + _amt, False),
+            (r"discount (?:selling )?price " + _amt
+             + r" mrp " + _amt, True)):
+        discount_pct = re.fullmatch(_pat, low)
+        if discount_pct:
+            _vals = [float(x.replace(",", ""))
+                     for x in discount_pct.groups()]
+            mrp_v, price_v = _vals[::-1] if _rev else _vals
+            if 0 < mrp_v <= 10**9 and 0 <= price_v <= 10**9:
+                return {"command": "discount_calc",
+                        "mrp": mrp_v, "price": price_v}
+            return None
+    profit_short = re.fullmatch(
+        r"(profit|loss)(?: percent| percentage)? (?:if )?cost "
+        + _amt + r" selling " + _amt, low)
+    if profit_short:
+        cost_v = float(profit_short.group(2).replace(",", ""))
+        selling_v = float(profit_short.group(3).replace(",", ""))
+        if 0 < cost_v <= 10**9 and 0 <= selling_v <= 10**9:
+            return {"command": "profit_calc",
+                    "kind": profit_short.group(1),
+                    "cost": cost_v, "selling": selling_v}
+        return None
+    price_inv = re.fullmatch(
+        r"(selling|cost) price (?:cost|selling) " + _amt
+        + r" (profit|loss) " + _num + r"\s*(?:%|percent)", low)
+    if price_inv:
+        base_v = float(price_inv.group(2).replace(",", ""))
+        pct_v = float(price_inv.group(4))
+        if 0 < base_v <= 10**9 and 0 <= pct_v <= 1000 and not (
+                price_inv.group(1) == "cost"
+                and price_inv.group(3) == "loss"
+                and pct_v >= 100):
+            return {"command": "price_inverse",
+                    "want": price_inv.group(1), "base": base_v,
+                    "kind": price_inv.group(3), "pct": pct_v}
+        return None
+    pct_dir = re.fullmatch(
+        r"(?:percentage|percent) (?:increase|decrease) from "
+        + _amt + r" to " + _amt, low)
+    if pct_dir:
+        start_v = float(pct_dir.group(1).replace(",", ""))
+        end_v = float(pct_dir.group(2).replace(",", ""))
+        if start_v != 0:
+            return {"command": "pct_change", "start": start_v,
+                    "end": end_v}
+        return None
+    pct_by = re.fullmatch(
+        _amt + r" (increased|decreased) by " + _num
+        + r"\s*(?:%|percent)", low)
+    if pct_by:
+        amount_v = float(pct_by.group(1).replace(",", ""))
+        pct_v = float(pct_by.group(3))
+        if 0 <= amount_v <= 10**9 and 0 <= pct_v <= 1000:
+            return {"command": "pct_by", "amount": amount_v,
+                    "kind": pct_by.group(2), "pct": pct_v}
+        return None
+    attendance = re.fullmatch(
+        r"(?:attendance " + _amt + r" out of " + _amt
+        + r"(?: percentage| percent)?|" + _amt
+        + r" present out of " + _amt
+        + r" attendance (?:percent|percentage))", low)
+    if attendance:
+        _vals = [float(x.replace(",", ""))
+                 for x in attendance.groups() if x is not None]
+        if 0 <= _vals[0] <= 10**6 and 0 < _vals[1] <= 10**6:
+            return {"command": "attendance_pct",
+                    "present": _vals[0], "total": _vals[1]}
+        return None
+    _weekdays = ("monday", "tuesday", "wednesday", "thursday",
+                 "friday", "saturday", "sunday")
+    weekday_rel = re.fullmatch(
+        r"(?:(next|last) (" + "|".join(_weekdays)
+        + r")(?: date)?|date of (next|last) ("
+        + "|".join(_weekdays) + r"))", low)
+    if weekday_rel:
+        direction = weekday_rel.group(1) or weekday_rel.group(3)
+        day_name = weekday_rel.group(2) or weekday_rel.group(4)
+        return {"command": "weekday_relative",
+                "direction": direction,
+                "weekday": _weekdays.index(day_name)}
+    today_plus = re.fullmatch(
+        r"(?:today plus (\d{1,4}) days?|add (\d{1,4}) days? "
+        r"to today|date (\d{1,4}) days? later)", low)
+    if today_plus:
+        count_v = int(next(g for g in today_plus.groups()
+                           if g is not None))
+        if 1 <= count_v <= 3660:
+            return {"command": "relative_date", "days": count_v}
+        return None
+    days_left = re.fullmatch(
+        r"days (?:left|remaining) in (?:this year|(\d{4}))",
+        low)
+    if days_left:
+        return {"command": "days_left_year",
+                "year": (int(days_left.group(1))
+                         if days_left.group(1) else None)}
+    parity_upto = re.fullmatch(
+        r"(even|odd) numbers up to (\d{1,5})", low)
+    if parity_upto:
+        hi_v = int(parity_upto.group(2))
+        if 1 <= hi_v <= 10000:
+            return {"command": "parity_between",
+                    "kind": parity_upto.group(1),
+                    "lo": 1, "hi": hi_v, "upto": True}
+        return None
+    factorial_bare = re.fullmatch(r"factorial (\d{1,2})", low)
+    if factorial_bare:
+        n_v = int(factorial_bare.group(1))
+        if 0 <= n_v <= 20:
+            expr = "*".join(f"({i})" for i in range(1, n_v + 1))
+            return {"command": "calculate",
+                    "expression": expr or "(1)"}
+        return None
+    split_bill = re.fullmatch(
+        r"split bill " + _amt + r" among (\d{1,6})"
+        r"(?: people)?", low)
+    if split_bill:
+        amount_v = float(split_bill.group(1).replace(",", ""))
+        people_v = int(split_bill.group(2))
+        if 0 <= amount_v <= 10**9 and people_v > 0:
+            return {"command": "divided_among",
+                    "amount": amount_v, "people": people_v}
+        return None
+    electricity = re.fullmatch(
+        r"electricity (?:bill|cost) units " + _amt
+        + r" rate " + _amt + r"(?: per unit)?", low)
+    if electricity:
+        units_v = float(electricity.group(1).replace(",", ""))
+        rate_v = float(electricity.group(2).replace(",", ""))
+        if 0 <= units_v <= 10**7 and 0 <= rate_v <= 10**5:
+            return {"command": "electricity_calc",
+                    "units": units_v, "rate": rate_v}
+        return None
+    duration = re.fullmatch(
+        r"(\d{1,4}) hours? (\d{1,3}) minutes? in "
+        r"(minutes|hours)", low)
+    if duration:
+        hours_v, mins_v = (int(duration.group(1)),
+                           int(duration.group(2)))
+        if mins_v < 60:
+            return {"command": "duration_calc",
+                    "hours": hours_v, "minutes": mins_v,
+                    "target": duration.group(3)}
+        return None
+    indian_scale = re.fullmatch(
+        _num + r" (thousand|lakh|crore) in numbers", low)
+    if indian_scale:
+        scale_v = {"thousand": 10**3, "lakh": 10**5,
+                   "crore": 10**7}[indian_scale.group(2)]
+        value_v = float(indian_scale.group(1))
+        if 0 <= value_v <= 10**6:
+            return {"command": "indian_scale",
+                    "value": value_v,
+                    "word": indian_scale.group(2),
+                    "scale": scale_v}
+        return None
+    char_count = re.fullmatch(
+        r"(?:character count|count characters in|how many "
+        r"characters in)[:\s]+(.{1,300})", raw,
+        flags=re.IGNORECASE)
+    if char_count:
+        return {"command": "char_count",
+                "text": char_count.group(1).strip()}
+    cgpa = re.fullmatch(
+        r"(?:cgpa to percentage " + _num
+        + r"|percentage to cgpa " + _num + r")", low)
+    if cgpa:
+        to_pct = cgpa.group(1) is not None
+        value_v = float(cgpa.group(1) or cgpa.group(2))
+        if (0 <= value_v <= 10 if to_pct
+                else 0 <= value_v <= 100):
+            return {"command": "cgpa_calc", "value": value_v,
+                    "to_percent": to_pct}
+        return None
     if low in ("what needs me", "what needs my attention",
                "anything need me", "does anything need me",
-               "what happened", "status digest"):
+               "what happened", "status digest",
+               # FIX14-E2E: the spoken forms with a time word fell
+               # through to the model ('what needs me today').
+               "what needs me today", "what needs me now",
+               "what needs my attention today",
+               "anything need me today", "briefing",
+               "morning briefing", "give me my briefing",
+               "what is due today", "what's due today",
+               # FIX16-E2E: Hindi briefing ask, same class.
+               "mujhe briefing do", "briefing do",
+               "aaj ki briefing do", "aaj kya karna hai",
+               "आज की ब्रीफिंग दो", "आज क्या करना है",
+               # FIX22-E2E: "give me briefing" (no "my") and
+               # "aaj ka briefing" fell through to the model.
+               "give me briefing", "give me a briefing",
+               "aaj ka briefing", "aaj ki briefing",
+               # FIX30-E2E: "brief me" / "today's briefing" /
+               # "daily briefing" / "anything for me" fell through
+               # — the shortest spoken briefing asks there are.
+               "brief me", "brief me please", "today's briefing",
+               "today briefing", "daily briefing", "daily brief",
+               "anything for me",
+               # FIX31-E2E: "anything urgent" / "any updates" are
+               # the same two-way telling ask.
+               "anything urgent", "any updates", "updates",
+               "anything new",
+               # FIX32-E2E: pending/overdue/today's-work asks are
+               # the same two-way telling question.
+               "what is pending", "pending tasks", "what is overdue",
+               "overdue tasks", "today's tasks", "todays tasks",
+               "tasks today", "reminders today",
+               "my reminders today", "what do i have today"):
         return {"command": "what_needs_me"}
     if re.fullmatch(
             r"(turn (the )?volume (up|down)|volume (up|down)|"
@@ -200,18 +2476,65 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     # validated again by the exact calculator before answering.
     # FIX8-CHAT: a leading minus ('calculate -5 + 3') and the spoken
     # times sign ('what is 2 x 3') are ordinary arithmetic.
+    # FIX10-CHAT: a leading bracket ('calculate (2+3)*4') is the
+    # same arithmetic; it fell to the model (or nothing offline).
+    spoken_calc = _parse_spoken_arithmetic(low)
+    if spoken_calc:
+        return spoken_calc
+    hindi_calc = _parse_hindi_arithmetic(low)
+    if hindi_calc:
+        return hindi_calc
+    square_root = _parse_square_root(low)
+    if square_root:
+        return square_root
+    root_parts = _parse_root_and_parts(low)
+    if root_parts:
+        return root_parts
+    convert = _parse_convert(low)
+    if convert:
+        return convert
     match = re.fullmatch(
         r"(?:calculate|compute|what is|what's)\s+"
-        r"(-?[0-9][0-9.+*/() %x×\-]*)", low)
+        r"(-?(?:[0-9]|\()[0-9,.+*/() %x×\-]*)", low)
     if match and re.search(r"[+*/%x×\-]", match.group(1)[1:]):
-        expression = re.sub(r"(?<=\d)\s*[x×]\s*(?=\d)", "*",
+        # FIX13-CHAT: "calculate 1,000 + 500" fell to the model;
+        # the spoken-percent form already accepted comma amounts.
+        expression = re.sub(r"(?<=\d),(?=\d)", "",
                             match.group(1).strip())
+        expression = re.sub(r"(?<=\d)\s*[x×]\s*(?=\d)", "*",
+                            expression)
+        return {"command": "calculate", "expression": expression}
+
+    # FIX32-E2E: a bare sum typed alone ("2+2", "17 * 6",
+    # "(2+3)*4") fell through to the model — the most basic
+    # calculator ask there is. Digits/operators only, a real
+    # operator required, ISO dates excluded whole.
+    # FIX33-E2E: the FIX32 bare-sum shape also hijacked
+    # incomplete sums ("12 x", "12 +") and zero-denominator
+    # fractions ("1/0 + 1/3") that FIX27 pins say must fall
+    # through — a bare sum must end in a digit/bracket and
+    # never divide by a literal zero.
+    if (re.fullmatch(r"-?\(?[0-9][0-9,.+*/() %x×\-]*", low)
+            and re.search(r"[+*/%x×]", low)
+            and re.search(r"[0-9)]$", low)
+            and not re.search(r"/\s*0(?![0-9.])", low)) or (
+            re.fullmatch(r"-?[0-9][0-9,. ()]*-[0-9][0-9,. ()]*", low)
+            and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", low)):
+        expression = re.sub(r"(?<=[0-9]),(?=[0-9])", "",
+                            low.strip().rstrip("="))
+        expression = re.sub(r"(?<=[0-9])\s*[x×]\s*(?=[0-9])", "*",
+                            expression)
         return {"command": "calculate", "expression": expression}
 
     # Note: keep the user's own words/case for the saved text.
     match = re.match(
+        # FIX23-E2E: "add a note buy milk" fell through.
         r"(note|make a note|take a note|take note|create a note|"
-        r"save a note|note that|remember that)"
+        # FIX26-E2E: "add note …" / "create note …" (no "a") fell
+        # through while "add task"/"add goal" worked bare.
+        r"save a note|save note|add a note|add note|create note|"
+        r"new note|"
+        r"make note|note that|remember that|remember(?=\s+(?:my|i)\s))"
         r"(?:\s+saying|\s+that)?([:\s]+)(.+)$",
         raw, flags=re.IGNORECASE)
     if match and match.group(3).strip(" ."):
@@ -222,12 +2545,160 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
         if ":" not in match.group(2) and "note" in match.group(1).lower():
             # FIX8-CHAT: 'note down …' / 'make a note of …' saved
             # the filler as the note text ('down buy milk').
+            # FIX11-CHAT: "note down that buy milk" / "make a note
+            # saying that …" saved the conjunction as note text.
+            compound = re.match(
+                r"(?:down|of|saying)[:\s]+that[:\s]+(.+)$",
+                text, flags=re.IGNORECASE)
             filler = re.match(
-                r"(?:about|on|regarding|down|of)\s+(.+)$",
+                # FIX9-JARVIS: "note down: buy milk" saved
+                # "down: buy milk" (colon after the filler).
+                r"(?:about|on|regarding|down|of)[:\s]+(.+)$",
                               text, flags=re.IGNORECASE)
-            if filler:
+            if compound:
+                text = compound.group(1).strip()
+            elif filler:
                 text = filler.group(1).strip()
+            elif re.search(r"\bsaying\s+that\b", raw, re.IGNORECASE) \
+                    and text.lower().startswith("that "):
+                text = text[5:].strip()
+        # FIX10-CHAT: 'note that' / 'note down' / 'note saying'
+        # saved the filler word itself as the note.
+        if ":" not in match.group(2) and text.strip(" .:").lower() in (
+                "that", "down", "saying", "about", "on", "regarding",
+                "of"):
+            return None
         return {"command": "note", "text": text[:2000]}
+
+    # FIX24-E2E: "add task buy milk" / "create a task to buy
+    # milk" fell through — a no-model user could note/remind but
+    # not task, though tasks are a first-class surface.
+    # FIX31-E2E: "new task buy milk" / "task: buy milk" fell
+    # through while "add task" worked. Colon form only for the
+    # bare noun, so "task forces are..." still falls through.
+    match = re.match(
+        r"(?:add|create|make|new)(?: a)? task(?: to)?[:\s]+(.+)$"
+        r"|task:\s*(.+)$",
+        raw, flags=re.IGNORECASE)
+    if match and (match.group(1) or match.group(2) or "").strip(" ."):
+        return {"command": "task",
+                "title": (match.group(1) or match.group(2))
+                .strip()[:200]}
+
+    # FIX25-E2E: "add goal learn piano" fell through — goals are
+    # a first-class surface like tasks (FIX24), same spoken floor.
+    match = re.match(
+        r"(?:add|create|make|set|new)(?: a)? goal(?: to)?[:\s]+(.+)$"
+        r"|goal:\s*(.+)$",
+        raw, flags=re.IGNORECASE)
+    if match and (match.group(1) or match.group(2) or "").strip(" ."):
+        return {"command": "goal",
+                "title": (match.group(1) or match.group(2))
+                .strip()[:200]}
+
+    # FIX25-E2E: "set alarm for 7 am" / "wake me at 7" fell
+    # through — an alarm is a reminder at a clock time, the most
+    # ordinary voice ask there is. Bare hour means morning (the
+    # reply states the exact due day/time, and undo removes it).
+    match = re.match(
+        r"(?:set (?:an? )?alarm(?: for| at)?|alarm(?: for| at)?|"
+        r"wake me(?: up)? at)\s+(\d{1,2})(?::(\d{2}))?\s*"
+        r"(am|pm|a\.m\.|p\.m\.)?(?:\s+to\s+(.+))?$",
+        raw, flags=re.IGNORECASE)
+    if match:
+        hour = int(match.group(1))
+        minute = int(match.group(2) or 0)
+        meridiem = (match.group(3) or "").lower().replace(".", "")
+        if minute > 59 or hour > 23 or (meridiem and not 1 <= hour <= 12):
+            return None
+        if meridiem == "pm" and hour != 12:
+            hour += 12
+        elif meridiem == "am" and hour == 12:
+            hour = 0
+        title = (match.group(4) or "").strip(" .") or (
+            "Wake up" if low.startswith("wake") else "Alarm")
+        return {"command": "reminder", "title": title[:200],
+                "due": {"kind": "next_at", "hour": hour,
+                        "minute": minute}}
+
+    # FIX25-E2E: "show my tasks" / "list my reminders" fell
+    # through — Sangam telling the customer their own work back
+    # is the two-way floor, no model needed.
+    # FIX30-E2E: bare "my tasks" / "my reminders" fell through
+    # while "show my tasks" worked — the possessive alone is the
+    # whole ask. "my tasks are hard" still falls through.
+    # FIX31-E2E: "open my tasks" / "open my goals" fell through
+    # (no such surface id; reading the list back is the ask), and
+    # "my calendar" / "what's on my calendar today" fell through
+    # while "show my calendar" opened it and bare "my tasks"
+    # worked (FIX30). Look-alikes still fall through.
+    # FIX32-E2E: "my schedule" / "events today" / "my documents"
+    # / "my workflows" / "my chats" fell through while "my
+    # calendar"/"my tasks" worked — same possessive ask.
+    if low in ("my schedule", "schedule today",
+               "what is my schedule today",
+               "what's my schedule today", "events today",
+               "my events", "show my events", "calendar today",
+               "what events today", "what events are today"):
+        return {"command": "open_surface",
+                "surface_id": "work.calendar"}
+    _my_surface = re.fullmatch(
+        r"(?:(?:show|list|open)(?: me)?(?: my)?|my)\s+"
+        r"(documents|workflows|automations|chats)", low)
+    if _my_surface:
+        return {"command": "open_surface", "surface_id": {
+            "documents": "create.documents",
+            "workflows": "work.workflows",
+            "automations": "work.automations",
+            "chats": "chat"}[_my_surface.group(1)]}
+    if low in ("my calendar", "what's on my calendar",
+               "what is on my calendar",
+               "what's on my calendar today",
+               "what is on my calendar today",
+               "what's on today", "what is on today"):
+        return {"command": "open_surface",
+                "surface_id": "work.calendar"}
+    match = re.fullmatch(
+        r"(?:(?:could you |can you )?(?:show|list|tell me|what are|open)(?: me)?(?: my)?|my)"
+        r"\s+(tasks|reminders|goals|notes)", low)
+    if match:
+        return {"command": "list_mine", "kind": match.group(1)}
+
+    # FIX31-E2E: "set a reminder for 5 pm to call home" fell
+    # through while "remind me at 5 pm to call" worked — the
+    # alarm/timer verb form applied to reminders.
+    match = re.match(
+        r"(?:set|create|add|make)(?: a)? reminder"
+        r"(?: for)?[:\s]+(.+)$", raw, flags=re.IGNORECASE)
+    if match and match.group(1).strip(" ."):
+        rest = match.group(1).strip()
+        clock = re.match(
+            r"(\d{1,2}(?::\d{2})?\s*(?:am|pm))\s+to\s+(.+)$",
+            rest, flags=re.IGNORECASE)
+        if clock:
+            rest = f"at {clock.group(1)} to {clock.group(2)}"
+        elif rest.lower().startswith("to "):
+            rest = rest[3:].strip()
+        if rest.strip(" ."):
+            return _parse_reminder(rest)
+        return None
+
+    # FIX32-E2E: "reminder: call home" / "reminder call home at
+    # 5 pm" / "reminder at 5 pm call home" fell through while
+    # "set a reminder…" worked — the bare noun form tasks/goals
+    # already had (FIX31). Plural/chat forms still fall through.
+    match = re.match(r"reminder[:\s]+(.+)$", raw,
+                     flags=re.IGNORECASE)
+    if match and match.group(1).strip(" ."):
+        rest = match.group(1).strip()
+        if rest.lower().split()[0] in ("app", "is", "are", "was"):
+            return None
+        clock = re.match(
+            r"at\s+(\d{1,2}(?::\d{2})?\s*(?:am|pm))\s+(.+)$",
+            rest, flags=re.IGNORECASE)
+        if clock and not clock.group(2).lower().startswith("to "):
+            rest = f"at {clock.group(1)} to {clock.group(2)}"
+        return _parse_reminder(rest)
 
     match = re.match(r"remind me (?:to\s+)?(.+)$", raw,
                      flags=re.IGNORECASE)
@@ -247,6 +2718,63 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     return None
 
 
+def _normalise_reminder_word_numbers(rest: str) -> str:
+    """FIX22-E2E: spoken reminders spell numbers out ("in five
+    minutes", "at five pm"); they fell through to the model, so a
+    no-model user got no reminder at all. Rewrite a word number
+    to digits only when a time unit or am/pm follows it — a title
+    like "call five friends" is untouched, and "in two weeks"
+    still reaches the unsupported-time refusal as "in 2 weeks"."""
+    units = {"second", "seconds", "sec", "secs", "minute", "minutes",
+             "min", "mins", "hour", "hours", "hr", "hrs", "day",
+             "days", "week", "weeks", "month", "months", "am", "pm"}
+    tokens = rest.split()
+    lowered = [t.lower().strip(".,!?") for t in tokens]
+    out, i = [], 0
+    while i < len(tokens):
+        # FIX38-BACKEND: "at five thirty pm" saved due-less
+        # titled "at five 30 pm" (only the minute word, before
+        # am/pm, was normalised) while "at five pm" and "at
+        # half past five pm" worked. A word hour + word minute
+        # before am/pm is the same stated clock; without am/pm
+        # after "at" it is the same ambiguous clock as "at
+        # 5:30" and refuses whole downstream. "call five
+        # thirty friends" (no at/am-pm) stays a title.
+        if lowered[i] in _ONES and 1 <= _ONES[lowered[i]] <= 12:
+            minute = None
+            end = i + 1
+            if end + 1 < len(tokens) and lowered[end] in (
+                    "oh", "zero") and lowered[end + 1] in _ONES \
+                    and _ONES[lowered[end + 1]] <= 9:
+                minute, end = _ONES[lowered[end + 1]], end + 2
+            elif end < len(tokens) and (
+                    lowered[end] in _TENS
+                    or lowered[end] in _ONES
+                    and 10 <= _ONES[lowered[end]] <= 19):
+                parsed_min = _word_number(lowered, end)
+                if parsed_min and 10 <= parsed_min[0] <= 59:
+                    minute, end = parsed_min
+            if minute is not None and (
+                    end < len(tokens)
+                    and lowered[end] in ("am", "pm")
+                    or i > 0 and lowered[i - 1] == "at"
+                    and (end == len(tokens)
+                         or lowered[end] == "to")):
+                out.append(f"{_ONES[lowered[i]]}:{minute:02d}")
+                i = end
+                continue
+        if lowered[i] in _ONES or lowered[i] in _TENS:
+            parsed = _word_number(lowered, i)
+            if parsed and parsed[1] < len(tokens) \
+                    and lowered[parsed[1]] in units:
+                out.append(str(parsed[0]))
+                i = parsed[1]
+                continue
+        out.append(tokens[i])
+        i += 1
+    return " ".join(out)
+
+
 def _parse_reminder(rest: str) -> dict[str, Any] | None:
     """'call home in 2 hours' / 'pay rent tomorrow at 9 am'.
 
@@ -254,10 +2782,154 @@ def _parse_reminder(rest: str) -> dict[str, Any] | None:
     no-time reminder. An unparseable time phrase is kept in the
     title and no due time is invented.
     """
+    # FIX22-E2E: normalise first so the recurring/unsupported
+    # guards below also see spelled-out times ("every five
+    # minutes" must still refuse as recurring).
+    # FIX39-BACKEND: "at five o'clock pm" / "at 5 o'clock pm"
+    # saved due-less titled with the clock (or refused whole
+    # in the leading form), "at five thirty in the evening"
+    # refused whole, and "in three quarters of an hour" /
+    # "in 1/2 hour" saved due-less titled with the span —
+    # while "at five pm", "at five thirty pm" and "in quarter
+    # hour" worked. Rewrite each stated clock/span to the
+    # canonical form the grammar already honours; without
+    # am/pm or a day part the o'clock clock stays ambiguous
+    # and refuses whole downstream, and a title merely
+    # mentioning the words (no "at"/"in") is untouched.
+    rest = re.sub(
+        r"\bat\s+(\d{1,2}|one|two|three|four|five|six|seven|"
+        r"eight|nine|ten|eleven|twelve)\s+o'clock\s*(am|pm)\b",
+        r"at \1 \2", rest, flags=re.IGNORECASE)
+    # FIX40-BACKEND: "at 5 o clock pm" / "at five oclock pm"
+    # (the apostrophe-less spellings STT produces) saved
+    # due-less titled with the clock, "at 1730" / "at 0930" /
+    # "at 730" (compact/military clock) and "at 17h30" /
+    # "at 5h30pm" (h clock) did the same, while the
+    # apostrophe/colon forms worked. Rewrite each stated
+    # clock to the canonical form; an invalid compact clock
+    # ("at 2460") and an o-clock with no am/pm refuse whole
+    # downstream, and a title merely mentioning a number
+    # ("call 1730 friends", no "at") is untouched.
+    rest = re.sub(
+        r"\bat\s+(\d{1,2}|one|two|three|four|five|six|seven|"
+        r"eight|nine|ten|eleven|twelve)\s+o\s?clock\s*(am|pm)\b",
+        r"at \1 \2", rest, flags=re.IGNORECASE)
+    def _compact_clock(m: re.Match) -> str:
+        digits = m.group(1)
+        hour, minute = int(digits[:-2]), int(digits[-2:])
+        if hour > 23 or minute > 59:
+            return m.group(0)
+        # Zero-padded is the grammar's 24-hour form
+        # ("at 09:30" works, bare "at 9:30" is ambiguous);
+        # compact noon is 12:30 pm in that form.
+        if hour == 12:
+            return f"at 12:{minute:02d} pm"
+        return f"at {hour:02d}:{minute:02d}"
+    rest = re.sub(r"\bat\s+(\d{3,4})\b(?!\s*(?:am|pm)\b)",
+                  _compact_clock, rest, flags=re.IGNORECASE)
+    rest = re.sub(
+        r"\bat\s+(\d{1,2})h(\d{2})(?:\s*(am|pm))?\b",
+        lambda m: f"at {int(m.group(1)):02d}:{m.group(2)}"
+                  f"{m.group(3) or ''}"
+                  if not m.group(3) else
+                  f"at {m.group(1)}:{m.group(2)}{m.group(3)}",
+        rest, flags=re.IGNORECASE)
+    rest = re.sub(
+        r"\bat\s+(\d{1,2}(?::\d{2})?|(?:one|two|three|four|five|"
+        r"six|seven|eight|nine|ten|eleven|twelve)"
+        r"(?:\s+(?:oh\s+\w+|ten|eleven|twelve|thirteen|fourteen|"
+        r"fifteen|sixteen|seventeen|eighteen|nineteen|twenty|"
+        r"thirty|forty|fifty)(?:[\s-](?:one|two|three|four|five|"
+        r"six|seven|eight|nine))?)?)"
+        r"\s+in the (morning|afternoon|evening|night)\b",
+        lambda m: "at " + m.group(1) + " " + (
+            "am" if m.group(2).lower() == "morning" else "pm"),
+        rest, flags=re.IGNORECASE)
+    rest = re.sub(
+        r"\bin\s+three quarters?(?:\s+of\s+an?)?\s+hours?\b",
+        "in 45 minutes",
+        rest, flags=re.IGNORECASE)
+    def _fraction_span(m: re.Match) -> str:
+        num, den = int(m.group(1)), int(m.group(2))
+        unit_minutes = 60 if m.group(3).lower().startswith(
+            "hour") else 1
+        if den == 0 or (num * unit_minutes) % den:
+            return m.group(0)
+        return "in %d minutes" % (num * unit_minutes // den)
+    rest = re.sub(
+        r"\bin\s+(\d+)\s*/\s*(\d+)\s+(hours?|minutes?)\b",
+        _fraction_span, rest, flags=re.IGNORECASE)
+    rest = _normalise_reminder_word_numbers(rest)
+    # FIX35-BACKEND: "at 5p.m. to call" saved a due-less reminder
+    # titled with the whole phrase — the dotted meridiem the
+    # alarm grammar already takes. Digit-anchored, so a title
+    # mentioning "p.m." as words is untouched.
+    rest = re.sub(r"(\d)\s*([ap])\.m\.", r"\1\2m", rest,
+                  flags=re.IGNORECASE)
+    # FIX35-BACKEND: "at 5.30pm" (dot clock, ordinary spoken
+    # form) fell through while "at 5:30pm" worked.
+    rest = re.sub(r"\b(\d{1,2})\.(\d{2})\s*([ap]m)\b",
+                  r"\1:\2\3", rest, flags=re.IGNORECASE)
+    # FIX37-BACKEND: "in 1h30 to call" saved a due-less
+    # reminder titled with the span ("in 1h 30m" worked) — the
+    # bare-minutes abbreviated span is the same stated time.
+    rest = re.sub(r"\bin\s+(\d+)h(\d{1,2})\b", r"in \1h \2m",
+                  rest, flags=re.IGNORECASE)
+    # FIX33-BACKEND: "remind me why the sky is blue" / "what time
+    # the meeting is" / "how to cook rice" is a question for the
+    # model, not a reminder to create — it saved a due-less
+    # reminder titled with the question. A stated task starting
+    # with a verb ("check what time…") is untouched.
+    if re.match(r"(?:why|what|when|where|who|whom|whose|how|which)\b",
+                rest.strip(), flags=re.IGNORECASE):
+        return None
+    # FIX33-BACKEND: "remind me about the meeting tomorrow" kept
+    # "about" in the title, and "about tomorrow" saved a
+    # reminder titled "about". The about is grammar, not task.
+    about = re.match(r"about\s+(.+)$", rest.strip(),
+                     flags=re.IGNORECASE)
+    if about:
+        rest = about.group(1).strip()
+    # FIX33-BACKEND: "after 5 minutes to call" / "call after 2
+    # hours" saved a due-less reminder with the time buried in
+    # the title — the "in N minutes" twin, honoured the same.
+    after = re.match(
+        r"after\s+(\d+)\s*(minutes?|mins?|hours?|hrs?)\s+to\s+(.+)$",
+        rest.strip(), flags=re.IGNORECASE) or re.match(
+        r"(.+?)\s+after\s+(\d+)\s*(minutes?|mins?|hours?|hrs?)$",
+        rest.strip().rstrip("."), flags=re.IGNORECASE)
+    if after:
+        if after.re.pattern.startswith("after"):
+            amount, unit, task = (int(after.group(1)),
+                                  after.group(2).lower(),
+                                  after.group(3).strip())
+        else:
+            task, amount, unit = (after.group(1).strip(),
+                                  int(after.group(2)),
+                                  after.group(3).lower())
+        if not task or amount <= 0:
+            return None
+        if _SECOND_TIME_RE.search(task):
+            return None
+        minutes = amount * 60 if unit.startswith(("hour", "hr")) \
+            else amount
+        return {"command": "reminder", "title": task[:200],
+                "due": {"kind": "in_minutes", "minutes": minutes}}
     # FIX8-CHAT: a recurring reminder ('every day at 9 am',
     # 'take medicine daily') cannot be honoured by a one-shot
     # entry; saving one silently loses the recurrence.
     if _RECURRING_RE.search(rest):
+        return None
+    # FIX10-CHAT: 'remind me tomorrow' has a time but no task; it
+    # saved a no-time reminder titled 'tomorrow'.
+    if rest.strip(" .").lower() in ("tomorrow", "today"):
+        return None
+    # FIX30-E2E: "remind me in -5 minutes to call" saved a due-less
+    # reminder titled "in -5 minutes to call" — a negative span is
+    # not a time; refuse whole like the zero span already does.
+    if re.search(r"\bin\s+-\d+\s*(?:seconds?|secs?|minutes?|mins?|"
+                 r"hours?|hrs?|days?|weeks?)\b", rest,
+                 flags=re.IGNORECASE):
         return None
     title = rest.rstrip(".").strip()
     # FIX7-JARVIS: "…in 30 minutes please" kept "please" in the
@@ -265,23 +2937,426 @@ def _parse_reminder(rest: str) -> dict[str, Any] | None:
     title = re.sub(r"\s+please$", "", title, flags=re.IGNORECASE)
     due: dict[str, Any] = {"kind": "none"}
 
-    # FIX6-JARVIS: leading time phrases ("remind me in 2 hours to
-    # call", "remind me tomorrow to call") saved a no-time
-    # reminder titled with the whole phrase. Same grammar, front.
+    # FIX23-E2E: "in an hour to…", "in half an hour to…",
+    # "tomorrow morning to…", "tonight to…" and "at half past
+    # five pm to…" are ordinary spoken reminders; every one fell
+    # through to the model (half past without am/pm was worse:
+    # saved due-less with the time buried in the title — now in
+    # _UNSUPPORTED_TIME_RE, refused whole). Day parts get the
+    # plain hour a person means: morning 9, afternoon 3,
+    # evening 6, night/tonight 8.
+    _DAY_PART_HOUR = {"morning": 9, "afternoon": 15,
+                      "evening": 18, "night": 20}
+    # FIX24-E2E: "remind me next monday to pay" / "next week to
+    # call" (and trailing twins) were refused whole as unsupported
+    # — ordinary spoken reminders a no-model user lost. Next
+    # <weekday> is that weekday in the coming week (never today);
+    # next week is seven days on, same time. Optional stated
+    # clock time honoured; a second time still refuses whole.
+    _WEEKDAY = {"monday": 0, "tuesday": 1, "wednesday": 2,
+                "thursday": 3, "friday": 4, "saturday": 5,
+                "sunday": 6}
     lead = re.match(
-        r"in\s+(\d{1,4})\s*(minutes?|mins?|hours?|hrs?|days?)"
+        r"next\s+(monday|tuesday|wednesday|thursday|friday|"
+        r"saturday|sunday|week)(?:\s+at\s+(\d{1,2})"
+        r"(?::(\d{2}))?\s*(am|pm)?)?\s+to\s+(.+)$",
+        title, flags=re.IGNORECASE)
+    trail = None
+    if not lead:
+        trail = re.search(
+            r"\s+next\s+(monday|tuesday|wednesday|thursday|"
+            r"friday|saturday|sunday|week)(?:\s+at\s+(\d{1,2})"
+            r"(?::(\d{2}))?\s*(am|pm)?)?$",
+            title, flags=re.IGNORECASE)
+    nxt = lead or trail
+    if nxt:
+        rest_title = (lead.group(5) if lead
+                      else title[:trail.start()]).strip()
+        hour = int(nxt.group(2)) if nxt.group(2) else 9
+        minute = int(nxt.group(3) or 0)
+        hour = _hour24(hour, nxt.group(4))
+        if hour is None or minute >= 60 or not rest_title:
+            return None
+        # FIX36-BACKEND: "call at 5 pm next monday" — the clock
+        # before the weekday is the stated time, not a second
+        # time to refuse whole.
+        if trail and not nxt.group(2):
+            clock = re.search(
+                r"\s+at\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$",
+                rest_title, flags=re.IGNORECASE)
+            if clock:
+                hour = _hour24(int(clock.group(1)), clock.group(3))
+                minute = int(clock.group(2) or 0)
+                rest_title = rest_title[:clock.start()].strip()
+                if hour is None or minute >= 60 or not rest_title:
+                    return None
+        if _SECOND_TIME_RE.search(rest_title):
+            return None
+        if nxt.group(1).lower() == "week":
+            due_next: dict[str, Any] = {
+                "kind": "in_days_at", "days": 7,
+                "hour": hour, "minute": minute}
+        else:
+            due_next = {"kind": "weekday_at",
+                        "weekday": _WEEKDAY[nxt.group(1).lower()],
+                        "hour": hour, "minute": minute}
+        return {"command": "reminder", "title": rest_title[:200],
+                "due": due_next}
+    # FIX26-E2E: "remind me on friday to pay rent" / "pay rent on
+    # friday" fell through (only "next friday" worked, FIX24).
+    # On <weekday> is the coming occurrence — today itself when
+    # the stated time is still ahead; the reply states the date.
+    lead_on = re.match(
+        r"on\s+(monday|tuesday|wednesday|thursday|friday|"
+        r"saturday|sunday)(?:\s+at\s+(\d{1,2})(?::(\d{2}))?"
+        r"\s*(am|pm)?)?\s+to\s+(.+)$",
+        title, flags=re.IGNORECASE)
+    trail_on = None
+    if not lead_on:
+        trail_on = re.search(
+            r"\s+on\s+(monday|tuesday|wednesday|thursday|friday|"
+            r"saturday|sunday)(?:\s+at\s+(\d{1,2})(?::(\d{2}))?"
+            r"\s*(am|pm)?)?$",
+            title, flags=re.IGNORECASE)
+    on_day = lead_on or trail_on
+    if on_day:
+        rest_title = (lead_on.group(5) if lead_on
+                      else title[:trail_on.start()]).strip()
+        hour = int(on_day.group(2)) if on_day.group(2) else 9
+        minute = int(on_day.group(3) or 0)
+        hour = _hour24(hour, on_day.group(4))
+        if hour is None or minute >= 60 or not rest_title:
+            return None
+        # FIX36-BACKEND: "call at 5 pm on monday" twin above.
+        if trail_on and not on_day.group(2):
+            clock = re.search(
+                r"\s+at\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$",
+                rest_title, flags=re.IGNORECASE)
+            if clock:
+                hour = _hour24(int(clock.group(1)), clock.group(3))
+                minute = int(clock.group(2) or 0)
+                rest_title = rest_title[:clock.start()].strip()
+                if hour is None or minute >= 60 or not rest_title:
+                    return None
+        if _SECOND_TIME_RE.search(rest_title):
+            return None
+        return {"command": "reminder", "title": rest_title[:200],
+                "due": {"kind": "weekday_at",
+                        "weekday": _WEEKDAY[on_day.group(1).lower()],
+                        "hour": hour, "minute": minute,
+                        "allow_today": True}}
+    # FIX37-BACKEND: bare-weekday forms fell through or worse
+    # saved due-less titled with the stated time — "monday to
+    # call" / "monday 5 pm to call" / "call monday 5pm" saved
+    # no-time, "on monday morning" / "next monday morning" /
+    # "monday at 5 pm" refused whole, while "on monday at
+    # 5 pm" and "tomorrow morning" worked. Same grammar: bare
+    # or "on" weekday is the coming occurrence (allow_today,
+    # the on-<weekday> rule), "next" is the coming week, a day
+    # part or clock states the hour.
+    _WD = (r"(monday|tuesday|wednesday|thursday|friday|"
+           r"saturday|sunday)")
+    _DP = r"(morning|afternoon|evening|night)"
+    lead_wd = re.match(
+        r"(next\s+|on\s+)?" + _WD +
+        r"(?:\s+" + _DP +
+        r"|(?:\s+at)?\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?)?"
         r"\s+to\s+(.+)$", title, flags=re.IGNORECASE)
+    trail_wd = None
+    if not lead_wd:
+        trail_wd = re.search(
+            r"\s+(next\s+|on\s+)?" + _WD +
+            r"(?:\s+" + _DP +
+            r"|(?:\s+at)?\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?)?$",
+            title, flags=re.IGNORECASE)
+    wd = lead_wd or trail_wd
+    if wd:
+        prefix = (wd.group(1) or "").strip().lower()
+        rest_title = (wd.group(7) if lead_wd
+                      else title[:trail_wd.start()]).strip()
+        if wd.group(3):
+            hour, minute = _DAY_PART_HOUR[wd.group(3).lower()], 0
+        elif wd.group(4):
+            hour = _hour24(int(wd.group(4)), wd.group(6))
+            minute = int(wd.group(5) or 0)
+        else:
+            hour, minute = 9, 0
+        if hour is None or minute >= 60 or not rest_title \
+                or _SECOND_TIME_RE.search(rest_title):
+            return None
+        due_wd: dict[str, Any] = {
+            "kind": "weekday_at",
+            "weekday": _WEEKDAY[wd.group(2).lower()],
+            "hour": hour, "minute": minute}
+        if prefix != "next":
+            due_wd["allow_today"] = True
+        return {"command": "reminder", "title": rest_title[:200],
+                "due": due_wd}
+    lead = re.match(
+        r"in\s+(half\s+an|half|quarter\s+of\s+an|quarter|"
+        r"a\s+quarter|an?\s+half|an|a)\s+(hour|minute|day)"
+        r"\s+to\s+(.+)$",
+        title, flags=re.IGNORECASE)
     if lead:
-        amount = int(lead.group(1))
-        unit = lead.group(2).lower()
-        minutes = amount * (1 if unit.startswith("min") else
-                            60 if unit.startswith(("hour", "hr"))
-                            else 60 * 24)
-        if not 1 <= minutes <= 60 * 24 * 366:
+        unit_minutes = {"hour": 60, "minute": 1, "day": 60 * 24}[
+            lead.group(2).lower()]
+        # FIX38-BACKEND: "in quarter hour to call" saved
+        # due-less titled with the span ("in half hour" worked).
+        span = lead.group(1).lower()
+        minutes = (unit_minutes // 4 if "quarter" in span
+                   else unit_minutes // 2 if "half" in span
+                   else unit_minutes)
+        if _SECOND_TIME_RE.search(lead.group(3)):
             return None
         return {"command": "reminder",
                 "title": lead.group(3).strip()[:200],
                 "due": {"kind": "in_minutes", "minutes": minutes}}
+    lead = re.match(
+        r"(tomorrow|today)\s+(morning|afternoon|evening|night)"
+        r"\s+to\s+(.+)$", title, flags=re.IGNORECASE)
+    if lead:
+        if _SECOND_TIME_RE.search(lead.group(3)):
+            return None
+        return {"command": "reminder",
+                "title": lead.group(3).strip()[:200],
+                "due": {"kind": "day_at",
+                        "day": lead.group(1).lower(),
+                        "hour": _DAY_PART_HOUR[lead.group(2).lower()],
+                        "minute": 0}}
+    lead = re.match(r"tonight\s+to\s+(.+)$", title,
+                    flags=re.IGNORECASE)
+    if lead:
+        if _SECOND_TIME_RE.search(lead.group(1)):
+            return None
+        return {"command": "reminder",
+                "title": lead.group(1).strip()[:200],
+                "due": {"kind": "day_at", "day": "today",
+                        "hour": 20, "minute": 0}}
+    # FIX34-BACKEND: noon/midnight, "this evening" and a
+    # decimal/week span are ordinary spoken reminders; every
+    # one fell through to the model (and "in a month" /
+    # "at 12 noon" were worse: saved due-less with the time
+    # buried in the title — now honoured or refused whole).
+    lead = re.match(
+        r"(?:(tomorrow|today)\s+)?at\s+(?:12\s+)?"
+        r"(noon|midnight)(?:\s+(tomorrow|today))?\s+to\s+(.+)$",
+        title, flags=re.IGNORECASE)
+    if lead:
+        if _SECOND_TIME_RE.search(lead.group(4)):
+            return None
+        hour = 12 if lead.group(2).lower() == "noon" else 0
+        day = lead.group(1) or lead.group(3)
+        due_noon: dict[str, Any] = (
+            {"kind": "day_at", "day": day.lower(),
+             "hour": hour, "minute": 0} if day else
+            {"kind": "next_at", "hour": hour, "minute": 0})
+        return {"command": "reminder",
+                "title": lead.group(4).strip()[:200],
+                "due": due_noon}
+    lead = re.match(
+        r"this\s+(morning|afternoon|evening|night)\s+to\s+(.+)$",
+        title, flags=re.IGNORECASE)
+    if lead:
+        if _SECOND_TIME_RE.search(lead.group(2)):
+            return None
+        return {"command": "reminder",
+                "title": lead.group(2).strip()[:200],
+                "due": {"kind": "day_at", "day": "today",
+                        "hour": _DAY_PART_HOUR[lead.group(1).lower()],
+                        "minute": 0}}
+    lead = re.match(
+        r"in\s+(\d+)\s+weeks?\s+to\s+(.+)$", title,
+        flags=re.IGNORECASE) or re.match(
+        r"in\s+a\s+week\s+to\s+(.+)$", title, flags=re.IGNORECASE)
+    if lead:
+        weeks = int(lead.group(1)) if lead.lastindex == 2 else 1
+        task = lead.group(lead.lastindex)
+        if not 1 <= weeks <= 52 or _SECOND_TIME_RE.search(task):
+            return None
+        return {"command": "reminder", "title": task.strip()[:200],
+                "due": {"kind": "in_minutes",
+                        "minutes": weeks * 7 * 24 * 60}}
+    lead = re.match(
+        r"in\s+(\d+)\.(\d+)\s*(hours?|hrs?|minutes?|mins?)"
+        r"\s+to\s+(.+)$", title, flags=re.IGNORECASE)
+    if lead:
+        value = float(f"{lead.group(1)}.{lead.group(2)}")
+        minutes = value * (60 if lead.group(3).lower().startswith(
+            ("hour", "hr")) else 1)
+        if minutes != int(minutes) or not 1 <= minutes <= 60 * 24 * 366 \
+                or _SECOND_TIME_RE.search(lead.group(4)):
+            return None
+        return {"command": "reminder",
+                "title": lead.group(4).strip()[:200],
+                "due": {"kind": "in_minutes", "minutes": int(minutes)}}
+    lead = re.match(
+        r"at\s+(half|quarter)\s+(past|to)\s+(\d{1,2})\s*(am|pm)"
+        r"\s+to\s+(.+)$", title, flags=re.IGNORECASE)
+    if lead:
+        hour = _hour24(int(lead.group(3)), lead.group(4))
+        if hour is None:
+            return None
+        minute = 30 if lead.group(1).lower() == "half" else 15
+        if lead.group(2).lower() == "to":
+            hour, minute = (hour - 1) % 24, 60 - minute
+        if _SECOND_TIME_RE.search(lead.group(5)):
+            return None
+        return {"command": "reminder",
+                "title": lead.group(5).strip()[:200],
+                "due": {"kind": "next_at", "hour": hour,
+                        "minute": minute}}
+
+    # FIX35-BACKEND: compound spans ("in 1 hour 30 minutes",
+    # "in an hour and a half", "in one and a half hours" — the
+    # last saved due-less with the span in the title) and an
+    # unambiguous 24-hour clock ("at 17:30"; "at 5:30" stays
+    # refused as ambiguous, "tomorrow at 17:30" already worked)
+    # fell through to the model.
+    lead = re.match(
+        r"in\s+(?:(\d+)\s*hours?\s+(?:and\s+)?(\d+)\s*minutes?"
+        r"|an\s+hour\s+and\s+a\s+half"
+        r"|one\s+and\s+a\s+half\s+hours?)\s+to\s+(.+)$",
+        title, flags=re.IGNORECASE)
+    if lead:
+        minutes = (int(lead.group(1)) * 60 + int(lead.group(2))
+                   if lead.group(1) else 90)
+        task = lead.group(3).strip()
+        if not 1 <= minutes <= 60 * 24 * 366 \
+                or _SECOND_TIME_RE.search(task):
+            return None
+        return {"command": "reminder", "title": task[:200],
+                "due": {"kind": "in_minutes", "minutes": minutes}}
+    lead = re.match(
+        r"at\s+(1[3-9]|2[0-3]|0\d):([0-5]\d)\s+to\s+(.+)$",
+        title, flags=re.IGNORECASE)
+    if lead:
+        if _SECOND_TIME_RE.search(lead.group(3)):
+            return None
+        return {"command": "reminder",
+                "title": lead.group(3).strip()[:200],
+                "due": {"kind": "next_at",
+                        "hour": int(lead.group(1)),
+                        "minute": int(lead.group(2))}}
+
+    # FIX36-BACKEND: clock-before-day leading forms ("at 5 pm
+    # tomorrow to call", "at 5 pm on monday to call", "tomorrow
+    # 5 pm to call") fell through while day-before-clock worked;
+    # compound minute/second, day/hour and week/day spans and
+    # abbreviated spans ("in 90m", "in 1h 30m") fell through or
+    # worse saved a due-less reminder titled with the span.
+    lead = re.match(
+        r"at\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s+"
+        r"(?:(tomorrow|today)|on\s+(monday|tuesday|wednesday|"
+        r"thursday|friday|saturday|sunday)|next\s+(monday|"
+        r"tuesday|wednesday|thursday|friday|saturday|sunday))"
+        r"\s+to\s+(.+)$", title, flags=re.IGNORECASE) or re.match(
+        r"(tomorrow|today)\s+(\d{1,2})(?::(\d{2}))\s*(am|pm)?"
+        r"\s+to\s+(.+)$", title, flags=re.IGNORECASE) or re.match(
+        r"(tomorrow|today)\s+(\d{1,2})\s*(am|pm)\s+to\s+(.+)$",
+        title, flags=re.IGNORECASE)
+    if lead:
+        groups = lead.groups()
+        if len(groups) == 7:  # at <clock> <day> to <task>
+            hour = _hour24(int(groups[0]), groups[2])
+            minute = int(groups[1] or 0)
+            task = groups[6].strip()
+            if hour is None or minute >= 60 or not task \
+                    or _SECOND_TIME_RE.search(task):
+                return None
+            if groups[3]:
+                due_lead36: dict[str, Any] = {
+                    "kind": "day_at", "day": groups[3].lower(),
+                    "hour": hour, "minute": minute}
+            elif groups[4]:
+                due_lead36 = {
+                    "kind": "weekday_at",
+                    "weekday": _WEEKDAY[groups[4].lower()],
+                    "hour": hour, "minute": minute,
+                    "allow_today": True}
+            else:
+                due_lead36 = {
+                    "kind": "weekday_at",
+                    "weekday": _WEEKDAY[groups[5].lower()],
+                    "hour": hour, "minute": minute}
+        else:  # <day> <clock> to <task>
+            hour = _hour24(int(groups[1]),
+                           groups[3] if len(groups) == 5 else groups[2])
+            minute = int(groups[2] or 0) if len(groups) == 5 else 0
+            task = groups[-1].strip()
+            if hour is None or minute >= 60 or not task \
+                    or _SECOND_TIME_RE.search(task):
+                return None
+            due_lead36 = {"kind": "day_at",
+                          "day": groups[0].lower(),
+                          "hour": hour, "minute": minute}
+        return {"command": "reminder", "title": task[:200],
+                "due": due_lead36}
+    lead = re.match(
+        r"in\s+(?:(\d+)\s*(?:minutes?|mins?)\s+(?:and\s+)?"
+        r"(\d+)\s*(?:seconds?|secs?)"
+        r"|(\d+)\s*days?\s+(?:and\s+)?(\d+)\s*(?:hours?|hrs?)"
+        r"|(\d+)\s*weeks?\s+(?:and\s+)?(\d+)\s*days?"
+        r"|(\d+)h(?:\s*(\d+)m)?|(\d+)(m|d|w))\s+to\s+(.+)$",
+        title, flags=re.IGNORECASE)
+    if lead:
+        g = lead.groups()
+        task = g[-1].strip()
+        if g[0] is not None:
+            seconds = int(g[0]) * 60 + int(g[1])
+            due_lead36 = {"kind": "in_seconds", "seconds": seconds}
+            valid = 1 <= seconds <= 60 * 60 * 24
+        elif g[2] is not None:
+            minutes = int(g[2]) * 60 * 24 + int(g[3]) * 60
+            due_lead36 = {"kind": "in_minutes", "minutes": minutes}
+            valid = 1 <= minutes <= 60 * 24 * 366
+        elif g[4] is not None:
+            minutes = (int(g[4]) * 7 + int(g[5])) * 60 * 24
+            due_lead36 = {"kind": "in_minutes", "minutes": minutes}
+            valid = 1 <= minutes <= 60 * 24 * 366
+        elif g[6] is not None:
+            minutes = int(g[6]) * 60 + int(g[7] or 0)
+            due_lead36 = {"kind": "in_minutes", "minutes": minutes}
+            valid = 1 <= minutes <= 60 * 24 * 366
+        else:
+            minutes = int(g[8]) * {"m": 1, "d": 60 * 24,
+                                    "w": 7 * 60 * 24}[g[9].lower()]
+            due_lead36 = {"kind": "in_minutes", "minutes": minutes}
+            valid = 1 <= minutes <= 60 * 24 * 366
+        if not valid or not task or _SECOND_TIME_RE.search(task):
+            return None
+        return {"command": "reminder", "title": task[:200],
+                "due": due_lead36}
+
+    # FIX6-JARVIS: leading time phrases ("remind me in 2 hours to
+    # call", "remind me tomorrow to call") saved a no-time
+    # reminder titled with the whole phrase. Same grammar, front.
+    lead = re.match(
+        r"in\s+(\d{1,3}(?:,\d{3})+|\d{1,4})\s*"
+        # FIX22-E2E: "in 30 seconds to check the oven" is an
+        # ordinary reminder (the timer grammar already took
+        # seconds); it fell through to the model.
+        r"(seconds?|secs?|minutes?|mins?|hours?|hrs?|days?)"
+        r"\s+to\s+(.+)$", title, flags=re.IGNORECASE)
+    if lead:
+        amount = int(lead.group(1).replace(',', ''))
+        unit = lead.group(2).lower()
+        if unit.startswith("sec"):
+            if not 1 <= amount <= 60 * 60 * 24:
+                return None
+            due_lead: dict[str, Any] = {"kind": "in_seconds",
+                                        "seconds": amount}
+        else:
+            minutes = amount * (1 if unit.startswith("min") else
+                                60 if unit.startswith(("hour", "hr"))
+                                else 60 * 24)
+            if not 1 <= minutes <= 60 * 24 * 366:
+                return None
+            due_lead = {"kind": "in_minutes", "minutes": minutes}
+        if _SECOND_TIME_RE.search(lead.group(3)):
+            return None  # FIX9-JARVIS compound stated times
+        return {"command": "reminder",
+                "title": lead.group(3).strip()[:200],
+                "due": due_lead}
     lead = re.match(
         r"(tomorrow|today)(?:\s+at\s+(\d{1,2})(?::(\d{2}))?"
         r"\s*(am|pm)?)?\s+to\s+(.+)$", title, flags=re.IGNORECASE)
@@ -291,6 +3366,8 @@ def _parse_reminder(rest: str) -> dict[str, Any] | None:
         hour = _hour24(hour, lead.group(4))
         if hour is None or minute >= 60:
             return None
+        if _SECOND_TIME_RE.search(lead.group(5)):
+            return None  # FIX9-JARVIS compound stated times
         return {"command": "reminder",
                 "title": lead.group(5).strip()[:200],
                 "due": {"kind": "day_at",
@@ -304,30 +3381,149 @@ def _parse_reminder(rest: str) -> dict[str, Any] | None:
         minute = int(lead.group(2) or 0)
         if hour is None or minute >= 60:
             return None
+        if _SECOND_TIME_RE.search(lead.group(4)):
+            return None  # FIX9-JARVIS compound stated times
         return {"command": "reminder",
                 "title": lead.group(4).strip()[:200],
                 "due": {"kind": "next_at", "hour": hour,
                         "minute": minute}}
 
     match = re.search(
-        r"\s+in\s+(\d{1,4})\s*(minutes?|mins?|hours?|hrs?|days?)$",
+        r"\s+in\s+(\d{1,3}(?:,\d{3})+|\d{1,4})\s*"
+        r"(seconds?|secs?|minutes?|mins?|hours?|hrs?|days?)$",
         title, flags=re.IGNORECASE)
     if match:
-        amount = int(match.group(1))
+        amount = int(match.group(1).replace(',', ''))
         unit = match.group(2).lower()
-        minutes = amount * (1 if unit.startswith("min") else
-                            60 if unit.startswith(("hour", "hr"))
-                            else 60 * 24)
-        if 1 <= minutes <= 60 * 24 * 366:
+        if unit.startswith("sec"):
+            valid = 1 <= amount <= 60 * 60 * 24
+            due = {"kind": "in_seconds", "seconds": amount}
+        else:
+            minutes = amount * (1 if unit.startswith("min") else
+                                60 if unit.startswith(("hour", "hr"))
+                                else 60 * 24)
+            valid = 1 <= minutes <= 60 * 24 * 366
             due = {"kind": "in_minutes", "minutes": minutes}
+        if valid:
             title = title[:match.start()].strip()
         else:
             # FIX6-JARVIS: a stated-but-invalid time saved a
             # no-time reminder that would never announce.
             return None
     if due["kind"] == "none":
+        # FIX34-BACKEND trailing twins of the leading forms
+        # above, plus "call at 5pm tomorrow" (the day after
+        # the clock time; "call tomorrow at 5pm" already
+        # worked).
         match = re.search(
-            r"\s+(tomorrow|today)(?:\s+at\s+"
+            r"\s+(?:(tomorrow|today)\s+)?at\s+(?:12\s+)?"
+            r"(noon|midnight)(?:\s+(tomorrow|today))?$",
+            title, flags=re.IGNORECASE)
+        if match:
+            hour = 12 if match.group(2).lower() == "noon" else 0
+            day = match.group(1) or match.group(3)
+            due = ({"kind": "day_at", "day": day.lower(),
+                    "hour": hour, "minute": 0} if day else
+                   {"kind": "next_at", "hour": hour, "minute": 0})
+            title = title[:match.start()].strip()
+    if due["kind"] == "none":
+        # FIX36-BACKEND: trailing clock-before-day ("call at
+        # 17:30 tomorrow" saved tomorrow 09:00 titled "call at
+        # 17:30"; "call at 5 pm on monday" / "call tomorrow
+        # 17:30" fell through / saved due-less). Same grammar
+        # as the leading forms above.
+        match = re.search(
+            r"\s+at\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s+"
+            r"(?:(tomorrow|today)|on\s+(monday|tuesday|wednesday|"
+            r"thursday|friday|saturday|sunday)|next\s+(monday|"
+            r"tuesday|wednesday|thursday|friday|saturday|sunday))$",
+            title, flags=re.IGNORECASE) or re.search(
+            r"\s+(tomorrow|today)\s+(\d{1,2})(?::(\d{2}))"
+            r"\s*(am|pm)?$", title, flags=re.IGNORECASE) or re.search(
+            r"\s+(tomorrow|today)\s+(\d{1,2})\s*(am|pm)$",
+            title, flags=re.IGNORECASE)
+        if match:
+            groups = match.groups()
+            if len(groups) == 6:
+                hour = _hour24(int(groups[0]), groups[2])
+                minute = int(groups[1] or 0)
+                if hour is None or minute >= 60:
+                    return None
+                if groups[3]:
+                    due = {"kind": "day_at",
+                           "day": groups[3].lower(),
+                           "hour": hour, "minute": minute}
+                elif groups[4]:
+                    due = {"kind": "weekday_at",
+                           "weekday": _WEEKDAY[groups[4].lower()],
+                           "hour": hour, "minute": minute,
+                           "allow_today": True}
+                else:
+                    due = {"kind": "weekday_at",
+                           "weekday": _WEEKDAY[groups[5].lower()],
+                           "hour": hour, "minute": minute}
+            else:
+                hour = _hour24(
+                    int(groups[1]),
+                    groups[3] if len(groups) == 4 else groups[2])
+                minute = (int(groups[2] or 0)
+                          if len(groups) == 4 else 0)
+                if hour is None or minute >= 60:
+                    return None
+                due = {"kind": "day_at", "day": groups[0].lower(),
+                       "hour": hour, "minute": minute}
+            title = title[:match.start()].strip()
+    if due["kind"] == "none":
+        # FIX36-BACKEND trailing twins of the compound/
+        # abbreviated leading spans above.
+        match = re.search(
+            r"\s+in\s+(?:(\d+)\s*(?:minutes?|mins?)\s+"
+            r"(?:and\s+)?(\d+)\s*(?:seconds?|secs?)"
+            r"|(\d+)\s*days?\s+(?:and\s+)?(\d+)\s*(?:hours?|hrs?)"
+            r"|(\d+)\s*weeks?\s+(?:and\s+)?(\d+)\s*days?"
+            r"|(\d+)h(?:\s*(\d+)m)?|(\d+)(m|d|w))$",
+            title, flags=re.IGNORECASE)
+        if match:
+            g = match.groups()
+            if g[0] is not None:
+                seconds = int(g[0]) * 60 + int(g[1])
+                due = {"kind": "in_seconds", "seconds": seconds}
+                valid = 1 <= seconds <= 60 * 60 * 24
+            elif g[2] is not None:
+                minutes = int(g[2]) * 60 * 24 + int(g[3]) * 60
+                due = {"kind": "in_minutes", "minutes": minutes}
+                valid = 1 <= minutes <= 60 * 24 * 366
+            elif g[4] is not None:
+                minutes = (int(g[4]) * 7 + int(g[5])) * 60 * 24
+                due = {"kind": "in_minutes", "minutes": minutes}
+                valid = 1 <= minutes <= 60 * 24 * 366
+            elif g[6] is not None:
+                minutes = int(g[6]) * 60 + int(g[7] or 0)
+                due = {"kind": "in_minutes", "minutes": minutes}
+                valid = 1 <= minutes <= 60 * 24 * 366
+            else:
+                minutes = int(g[8]) * {"m": 1, "d": 60 * 24,
+                                        "w": 7 * 60 * 24}[g[9].lower()]
+                due = {"kind": "in_minutes", "minutes": minutes}
+                valid = 1 <= minutes <= 60 * 24 * 366
+            if not valid:
+                return None
+            title = title[:match.start()].strip()
+    if due["kind"] == "none":
+        match = re.search(
+            r"\s+at\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)"
+            r"\s+(tomorrow|today)$", title, flags=re.IGNORECASE)
+        if match:
+            hour = _hour24(int(match.group(1)), match.group(3))
+            minute = int(match.group(2) or 0)
+            if hour is None or minute >= 60:
+                return None
+            due = {"kind": "day_at", "day": match.group(4).lower(),
+                   "hour": hour, "minute": minute}
+            title = title[:match.start()].strip()
+    if due["kind"] == "none":
+        match = re.search(
+            r"\s+(?:by\s+)?(tomorrow|today)(?:\s+at\s+"
             r"(\d{1,2})(?::(\d{2}))?\s*(am|pm)?)?$",
             title, flags=re.IGNORECASE)
         if match:
@@ -354,7 +3550,115 @@ def _parse_reminder(rest: str) -> dict[str, Any] | None:
                 title = title[:match.start()].strip()
             else:
                 return None  # stated time is invalid (FIX6-JARVIS)
+    if due["kind"] == "none":
+        # FIX35-BACKEND trailing twins of the compound-span and
+        # 24-hour leading forms above.
+        match = re.search(
+            r"\s+in\s+(?:(\d+)\s*hours?\s+(?:and\s+)?(\d+)\s*minutes?"
+            r"|an\s+hour\s+and\s+a\s+half"
+            r"|one\s+and\s+a\s+half\s+hours?)$",
+            title, flags=re.IGNORECASE)
+        if match:
+            minutes = (int(match.group(1)) * 60
+                       + int(match.group(2))
+                       if match.group(1) else 90)
+            if not 1 <= minutes <= 60 * 24 * 366:
+                return None
+            due = {"kind": "in_minutes", "minutes": minutes}
+            title = title[:match.start()].strip()
+    if due["kind"] == "none":
+        match = re.search(
+            r"\s+at\s+(1[3-9]|2[0-3]|0\d):([0-5]\d)$",
+            title, flags=re.IGNORECASE)
+        if match:
+            due = {"kind": "next_at", "hour": int(match.group(1)),
+                   "minute": int(match.group(2))}
+            title = title[:match.start()].strip()
+    if due["kind"] == "none":
+        # FIX23-E2E trailing twins of the leading forms above.
+        match = re.search(
+            r"\s+in\s+(half\s+an|half|quarter\s+of\s+an|"
+            r"quarter|a\s+quarter|an?\s+half|an|a)\s+"
+            r"(hour|minute|day)$",
+            title, flags=re.IGNORECASE)
+        if match:
+            unit_minutes = {"hour": 60, "minute": 1,
+                            "day": 60 * 24}[match.group(2).lower()]
+            span = match.group(1).lower()
+            minutes = (unit_minutes // 4 if "quarter" in span
+                       else unit_minutes // 2 if "half" in span
+                       else unit_minutes)
+            due = {"kind": "in_minutes", "minutes": minutes}
+            title = title[:match.start()].strip()
+    if due["kind"] == "none":
+        match = re.search(
+            r"\s+(tomorrow|today)\s+"
+            r"(morning|afternoon|evening|night)$",
+            title, flags=re.IGNORECASE)
+        if match:
+            due = {"kind": "day_at", "day": match.group(1).lower(),
+                   "hour": _DAY_PART_HOUR[match.group(2).lower()],
+                   "minute": 0}
+            title = title[:match.start()].strip()
+    if due["kind"] == "none":
+        match = re.search(r"\s+tonight$", title, flags=re.IGNORECASE)
+        if match:
+            due = {"kind": "day_at", "day": "today", "hour": 20,
+                   "minute": 0}
+            title = title[:match.start()].strip()
+    if due["kind"] == "none":
+        match = re.search(
+            r"\s+at\s+(half|quarter)\s+(past|to)\s+(\d{1,2})"
+            r"\s*(am|pm)$", title, flags=re.IGNORECASE)
+        if match:
+            hour = _hour24(int(match.group(3)), match.group(4))
+            if hour is None:
+                return None
+            minute = 30 if match.group(1).lower() == "half" else 15
+            if match.group(2).lower() == "to":
+                hour, minute = (hour - 1) % 24, 60 - minute
+            due = {"kind": "next_at", "hour": hour, "minute": minute}
+            title = title[:match.start()].strip()
+    if due["kind"] == "none":
+        match = re.search(
+            r"\s+this\s+(morning|afternoon|evening|night)$",
+            title, flags=re.IGNORECASE)
+        if match:
+            due = {"kind": "day_at", "day": "today",
+                   "hour": _DAY_PART_HOUR[match.group(1).lower()],
+                   "minute": 0}
+            title = title[:match.start()].strip()
+    if due["kind"] == "none":
+        match = re.search(r"\s+in\s+(\d+)\s+weeks?$", title,
+                          flags=re.IGNORECASE) or re.search(
+            r"\s+in\s+a\s+week$", title, flags=re.IGNORECASE)
+        if match:
+            weeks = int(match.group(1)) if match.lastindex else 1
+            if not 1 <= weeks <= 52:
+                return None
+            due = {"kind": "in_minutes",
+                   "minutes": weeks * 7 * 24 * 60}
+            title = title[:match.start()].strip()
+    if due["kind"] == "none":
+        match = re.search(
+            r"\s+in\s+(\d+)\.(\d+)\s*"
+            r"(hours?|hrs?|minutes?|mins?)$", title,
+            flags=re.IGNORECASE)
+        if match:
+            value = float(f"{match.group(1)}.{match.group(2)}")
+            minutes = value * (60 if match.group(3).lower()
+                               .startswith(("hour", "hr")) else 1)
+            if minutes != int(minutes) or not 1 <= minutes <= 60 * 24 * 366:
+                return None
+            due = {"kind": "in_minutes", "minutes": int(minutes)}
+            title = title[:match.start()].strip()
     if not title:
+        return None
+    # FIX9-JARVIS: two stated times ("call in 2 hours tomorrow",
+    # "call tomorrow in 2 hours", "call at 5 pm in 2 hours") kept
+    # one and buried the other in the title, so the reminder fired
+    # at a time he did not ask for. Compound belongs to the model.
+    if due["kind"] != "none" and _SECOND_TIME_RE.search(title):
         return None
     if due["kind"] == "none" and _UNSUPPORTED_TIME_RE.search(title):
         # FIX7-JARVIS: a stated time this grammar cannot honour
@@ -369,17 +3673,69 @@ def _parse_reminder(rest: str) -> dict[str, Any] | None:
 # Time phrases a person plainly stated that the instant grammar
 # does not parse. Weekday names only count with a time preposition
 # or at the end, so "call Friday's client" stays a plain reminder.
+_SECOND_TIME_RE = re.compile(
+    r"(?:\b(?:tomorrow|today)(?!'s)\b"
+    # FIX10-CHAT: \d+ not \d{1,4} — 'in 10000 days' slipped past
+    # every time pattern and saved a no-time reminder.
+    r"|\bin\s+\d+\s*(?:seconds?|secs?|minutes?|mins?|hours?|hrs?|days?)\b"
+    r"|\bat\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)\b"
+    # FIX11-CHAT: "by 5 pm tomorrow" / "at 5 in the evening
+    # tomorrow" / "this evening at 5 pm" kept one time and buried
+    # the other in the title, firing at an unasked time.
+    r"|\b(?:by|before|around|about)\s+\d{1,2}(?::\d{2})?\s*"
+    r"(?:am|pm)\b"
+    r"|\bat\s+\d{1,2}\s+in\s+the\s+(?:morning|afternoon|evening)\b"
+    r"|\b(?:this|next)\s+(?:morning|afternoon|evening|night)\b"
+    r"|\bday\s+after\b"
+    # FIX13-CHAT: a weekday / tonight / next-week / bare clock
+    # time / "later today" beside a parsed time fired at the
+    # parsed time with the stated one buried in the title.
+    r"|\b(?:monday|tuesday|wednesday|thursday|friday|saturday|"
+    r"sunday)(?!'s)\b|\btonight\b"
+    r"|\bnext\s+(?:week|month|year)\b"
+    r"|\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b"
+    r"|\blater\s+(?:today|tonight)\b|\blater\s*$"
+    r"|\b(?:half|quarter)\s+(?:past|to)\s+\d{1,2}\s*(?:am|pm)\b"
+    # FIX34-BACKEND: noon/midnight, a week span or a decimal
+    # span beside a parsed time is a second stated time.
+    r"|\b(?:noon|midnight)\b|\bin\s+(?:\d+|a)\s+weeks?\b"
+    r"|\bin\s+\d+\.\d+\s*(?:hours?|minutes?)\b"
+    r"|\bin\s+the\s+(?:morning|afternoon|evening)\b)",
+    re.IGNORECASE)
+
 _RECURRING_RE = re.compile(
     r"(?:\bevery\s+(?:day|morning|afternoon|evening|night|week|"
     r"month|weekday|monday|tuesday|wednesday|thursday|friday|"
     r"saturday|sunday)\b|\b(?:daily|weekly|monthly)\s*$"
-    r"|\b(?:daily|weekly|monthly)\s+at\b)",
+    r"|\b(?:daily|weekly|monthly)\s+at\b"
+    # FIX35-BACKEND: a leading recurrence ("weekly to call",
+    # "monthly to pay rent", "yearly to renew") saved a one-shot
+    # due-less reminder titled with the recurrence; yearly/
+    # annually trailing was not known at all. A task noun
+    # ("send weekly report") is untouched: leading only.
+    r"|^\s*(?:daily|weekly|monthly|yearly|annually)\b"
+    r"|\b(?:yearly|annually)(?:\s*$|\s+at\b)"
+    # FIX11-CHAT: each/every-N/twice-a-day recurrences saved a
+    # one-shot no-time reminder, losing the recurrence silently.
+    r"|\beach\s+(?:day|morning|afternoon|evening|night|week|month)\b"
+    r"|\bevery\s+\d+\s+(?:days?|weeks?|months?|hours?)\b"
+    r"|\b(?:once|twice|thrice|\d+\s+times)\s+a\s+"
+    r"(?:day|week|month)\b|\bon\s+weekdays\b"
+    # FIX13-CHAT: hourly / every-hour / every-N-minutes saved a
+    # one-shot no-time reminder, losing the recurrence silently.
+    r"|\bhourly\b|\bevery\s+(?:hour|minute)\b"
+    r"|\bevery\s+\d+\s+(?:seconds?|secs?|minutes?|mins?)\b)",
     re.IGNORECASE)
 
 _UNSUPPORTED_TIME_RE = re.compile(
     r"(?:\btonight\b|\bnext\s+(?:week|month|year)\b"
     r"|\bin\s+(?:a|an|one)\s+(?:minute|hour|day|week)\b"
     r"|\bin\s+\d+\s*(?:weeks?|months?|seconds?|secs?)\b"
+    # FIX34-BACKEND: "in a month" / "in a fortnight" saved a
+    # due-less reminder titled with the whole phrase (the
+    # in-a-week sibling already refused).
+    r"|\bin\s+(?:a|an|one)\s+(?:month|year|fortnight)\b"
+    r"|\bin\s+\d+\s*(?:years?|fortnights?)\b"
     r"|\bat\s+\d{1,2}:\d{2}\b(?!\s*(?:am|pm)\b)"
     r"|\b(?:tomorrow|today)\s+(?:morning|afternoon|evening|night)\b"
     r"|\bon\s+(?:monday|tuesday|wednesday|thursday|friday|"
@@ -394,6 +3750,12 @@ _UNSUPPORTED_TIME_RE = re.compile(
     r"|\bat\s+(?:noon|midnight)\b"
     r"|\bat\s+\d{1,2}(?::\d{2})?\s*$"
     r"|^at\s+\d{1,2}(?::\d{2})?\s+to\b"
+    # FIX37-BACKEND: "at five to call" / "call at five" saved
+    # due-less titled with the time ("at 5 to call" refused,
+    # "at five pm" parses) — a word hour with no am/pm is the
+    # same ambiguous stated time.
+    r"|\bat\s+(?:one|two|three|four|five|six|seven|eight|"
+    r"nine|ten|eleven|twelve)(?:\s+to\b|\s*$)"
     r"|\bat\s+\d{1,2}\s+in\s+the\s+(?:morning|afternoon|evening)\b"
     r"|\bnext\s+(?:monday|tuesday|wednesday|thursday|friday|"
     r"saturday|sunday|weekend)\b"
@@ -407,7 +3769,75 @@ _UNSUPPORTED_TIME_RE = re.compile(
     r"|\bin\s+(?:half\s+an|a\s+few|a\s+couple(?:\s+of)?)\s+"
     r"(?:minutes?|hours?)\b"
     r"|\bin\s+\d+\.\d+\s*(?:minutes?|hours?)\b"
-    r"|\bafter\s+(?:lunch|dinner|breakfast)\b)",
+    r"|\bafter\s+(?:lunch|dinner|breakfast)\b"
+    # FIX9-JARVIS: "on 5th" (ordinal date) and a stated time buried
+    # mid-title ("call in 2 hours and email mom" — the time is not
+    # at the end, so nothing was honoured) saved no-time reminders.
+    r"|\bon\s+(?:the\s+)?\d{1,2}(?:st|nd|rd|th)\b"
+    r"|\bin\s+\d+\s*(?:minutes?|mins?|hours?|hrs?|days?)\b"
+    r"|\bat\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)\b"
+    # FIX11-CHAT: spelled-out times ("in two hours", "at five
+    # pm"), month-first dates ("on Dec 12"), an incomplete
+    # "in 2", and "next day" / "day after tomorrow" all saved
+    # no-time reminders that would never announce.
+    r"|\bin\s+(?:two|three|four|five|six|seven|eight|nine|ten|"
+    r"eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty)\s+"
+    r"(?:minutes?|mins?|hours?|hrs?|days?|weeks?)\b"
+    r"|\bat\s+(?:one|two|three|four|five|six|seven|eight|nine|"
+    r"ten|eleven|twelve)(?::\d{2})?\s*(?:am|pm)\b"
+    r"|\bon\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|"
+    r"nov|dec)[a-z]*\s+\d{1,2}(?:st|nd|rd|th)?\b"
+    r"|\bin\s+\d+\s*$|\bnext\s+day\b"
+    r"|\bday\s+after\s+tomorrow\b"
+    # FIX13-CHAT: dot times, bare/this weekday, in-the-morning,
+    # after/around a clock time, years, numeric/ISO dates, a
+    # leading tomorrow/today with no "to", "in half hour" and
+    # "tomorrow 5 pm" all saved no-time reminders.
+    r"|\bat\s+\d{1,2}\.\d{2}\s*(?:am|pm)\b"
+    r"|\b(?:monday|tuesday|wednesday|thursday|friday|saturday|"
+    r"sunday)(?!'s)\s*$"
+    r"|\b(?:this|next)\s+(?:monday|tuesday|wednesday|thursday|"
+    r"friday|saturday|sunday)\b"
+    r"|\bin\s+the\s+(?:morning|afternoon|evening)\b"
+    r"|\bafter\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)\b"
+    r"|\b(?:around|about)\s+\d{1,2}(?::\d{2})?\s*$"
+    r"|\bin\s+\d+\s*years?\b|\bin\s+(?:a|an|one)\s+year\b"
+    r"|\bon\s+\d{1,2}/\d{1,2}(?:/\d{2,4})?\b"
+    r"|\bon\s+\d{4}-\d{2}-\d{2}\b"
+    r"|^(?:tomorrow|today)\s+(?!at\b|\d)"
+    r"|\bin\s+half\s+(?:an\s+)?hour\b"
+    # FIX23-E2E: "at half past five" (no am/pm) saved a due-less
+    # reminder titled with the whole phrase.
+    r"|\b(?:half|quarter)\s+(?:past|to)\s+(?:\d{1,2}|one|two|three|"
+    r"four|five|six|seven|eight|nine|ten|eleven|twelve)\b"
+    r"(?!\s*(?:am|pm)\b)"
+    r"|\b(?:tomorrow|today)\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)\b"
+    r"|\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\s+(?:tomorrow|today)\b"
+    # FIX35-BACKEND: "at 5 o'clock" / "call at five o'clock"
+    # saved a due-less reminder titled with the stated time —
+    # no am/pm, so ambiguous like bare "at 5": refuse whole.
+    r"|\b(?:at\s+)?(?:\d{1,2}|one|two|three|four|five|six|"
+    r"seven|eight|nine|ten|eleven|twelve)\s+o'clock\b"
+    r"(?!\s*(?:am|pm)\b)"
+    # FIX40-BACKEND: the apostrophe-less o-clock spellings
+    # with no am/pm, and a compact clock that is not a time
+    # ("at 2460" — valid ones were rewritten above), saved
+    # due-less reminders titled with the stated time.
+    r"|\b(?:at\s+)?(?:\d{1,2}|one|two|three|four|five|six|"
+    r"seven|eight|nine|ten|eleven|twelve)\s+o\s?clock\b"
+    r"(?!\s*(?:am|pm)\b)"
+    r"|\bat\s+\d{3,4}\b"
+    # FIX36-BACKEND: a unit-less span ("in 5 to call"), a vague
+    # stated time ("later/soon to call", "call later", "in a
+    # bit/while"), "before dinner" (after-dinner twin) and a
+    # bare dot clock ("at 5.30", no am/pm) saved due-less
+    # reminders titled with the stated time.
+    r"|\bin\s+\d+\s+to\b"
+    r"|^(?:later|soon)\s+to\b|\b(?:later|soon)\s*$"
+    r"|\blater\s+(?:today|tonight)\b"
+    r"|\bin\s+a\s+(?:bit|while)\b"
+    r"|\bbefore\s+(?:lunch|dinner|breakfast)\b"
+    r"|\bat\s+\d{1,2}\.\d{2}\b(?!\s*(?:am|pm)\b))",
     re.IGNORECASE)
 
 
@@ -446,6 +3876,25 @@ def _due_at(due: dict[str, Any],
             # past-due reminder that told immediately; next_at
             # already rolled forward — day_at now does too.
             local += timedelta(days=1)
+    elif kind == "weekday_at":
+        # FIX24-E2E: next <weekday> — strictly future occurrence.
+        local = now_local.replace(hour=int(due["hour"]),
+                                  minute=int(due["minute"]),
+                                  second=0, microsecond=0)
+        ahead = (int(due["weekday"]) - now_local.weekday()) % 7
+        # FIX26-E2E: "on friday" said on Friday before the time
+        # means today; "next friday" stays strictly future.
+        if ahead == 0 and due.get("allow_today") \
+                and local > now_local:
+            pass
+        else:
+            local += timedelta(days=ahead or 7)
+            if local <= now_local:
+                local += timedelta(days=7)
+    elif kind == "in_days_at":
+        local = (now_local + timedelta(days=int(due["days"]))).replace(
+            hour=int(due["hour"]), minute=int(due["minute"]),
+            second=0, microsecond=0)
     elif kind == "next_at":
         local = now_local.replace(hour=int(due["hour"]),
                                   minute=int(due["minute"]),
@@ -455,6 +3904,30 @@ def _due_at(due: dict[str, Any],
     else:
         return None
     return local.astimezone(UTC).replace(tzinfo=None)
+
+
+def _spoken_result(exact: str) -> str:
+    """FIX14-E2E: the calculator's exact fraction is right for a
+    tool result, wrong read aloud — '5.5 + 1 = 13/2'. A terminating
+    decimal is spoken as the decimal; a repeating one keeps the
+    exact fraction with a plain approximation beside it."""
+    from fractions import Fraction  # noqa: PLC0415 — lazy, rare path
+
+    try:
+        value = Fraction(exact)
+    except (ValueError, ZeroDivisionError):
+        return exact
+    if value.denominator == 1:
+        return str(value.numerator)
+    rest = value.denominator
+    for prime in (2, 5):
+        while rest % prime == 0:
+            rest //= prime
+    if rest == 1:
+        text = f"{float(value):.10f}".rstrip("0").rstrip(".")
+        return text
+    approx = f"{float(value):.4f}".rstrip("0").rstrip(".")
+    return f"{approx} (exactly {exact})"
 
 
 def _result(command: str, message: str, **extra: Any) -> dict:
@@ -477,13 +3950,73 @@ async def run_instant_command(  # noqa: PLR0911, PLR0912, PLR0915 — one branch
 
     if command == "help":
         return _result(command, _HELP)
+    if command == "greeting":
+        return _result(command, {
+            "hello": "Namaste! I am Sangam, your all-in-one "
+                     "workspace. Ask me anything, or say "
+                     "\u201chelp\u201d to see what works "
+                     "instantly, even without a model.",
+            "identity": "I am Sangam — your all-in-one "
+                        "workspace for chat, documents, tasks, "
+                        "calendar, automations and more, on "
+                        "this computer.",
+            "status": "I am here and working. Say \u201chelp\u201d "
+                      "for instant commands, or just ask.",
+            "thanks": "You are welcome. I am here whenever "
+                      "you need me.",
+            "bye": "Goodbye for now. Your work stays saved "
+                   "here in Sangam.",
+            "night": "Good night. Your work stays saved "
+                     "here in Sangam \u2014 see you tomorrow.",
+        }[plan["kind"]])
+    if command == "theme":
+        value = plan["value"]
+        return _result(
+            command,
+            "Dark mode is on (Ink theme)." if value == "dark"
+            else "Light mode is on (Paper theme).",
+            visible_action={"kind": "setting_changed",
+                            "key": "theme", "value": value},
+            undo_action={"kind": "setting", "key": "theme",
+                         "value": "light" if value == "dark"
+                         else "dark"})
     if command == "stop":
         return _result(
             command, "Stopped speaking.",
             visible_action={"kind": "stop_speaking"})
     if command == "undo":
-        # The frontend intercepts undo when it holds an instant
-        # undo handle; reaching here means there is none.
+        # FIX19-E2E: instant note/reminder creates are journaled
+        # (below), so "undo" works after a reload, in another tab
+        # or by voice — not only while the frontend still holds
+        # its session handle. Undo the newest pending journal
+        # entry; nothing pending stays an honest plain answer.
+        if db is not None:
+            from .undo_journal import (  # noqa: PLC0415 — lazy
+                UndoError,
+                list_entries,
+                undo_entry,
+            )
+
+            # Scope stays instant actions only: a spoken "undo"
+            # must not silently reverse an agent/manual journal
+            # entry (those keep their card/API undo paths).
+            entries = await list_entries(db, user_id, limit=50)
+            instant = [e for e in entries
+                       if e.get("actor") == "instant"]
+            last_error = None
+            for entry in instant:
+                try:
+                    result = await undo_entry(
+                        db, user_id, entry["id"], via="instant")
+                except UndoError as exc:
+                    # e.g. already deleted by hand — try the next
+                    # instant action instead of getting stuck.
+                    last_error = exc
+                    continue
+                return _result(command,
+                               f"Undone. {result['message']}")
+            if last_error is not None:
+                return _result(command, str(last_error))
         return _result(command, _UNDO_ANSWER)
     if command == "wake_word":
         return _result(command, _WAKE_ANSWER)
@@ -511,8 +4044,864 @@ async def run_instant_command(  # noqa: PLR0911, PLR0912, PLR0915 — one branch
             f"It is {moment:%I:%M %p} on this computer "
             f"({moment:%A, %d %B %Y}).").replace(" 0", " "))
     if command == "date":
+        offset = int(plan.get("offset_days") or 0)
+        day = moment + timedelta(days=offset)
+        label = ("Tomorrow is" if offset == 1 else
+                 "Day after tomorrow is" if offset == 2
+                 else "Yesterday was" if offset == -1
+                 else "Today is")
         return _result(command, (
-            f"Today is {moment:%A, %d %B %Y} on this computer."))
+            f"{label} {day:%A, %d %B %Y} on this computer."))
+    if command == "constant":
+        return _result(command, "Pi (π) is about 3.1415926536.")
+    if command == "days_between":
+        from datetime import date as _date  # noqa: PLC0415 — lazy
+
+        try:
+            first = _date.fromisoformat(plan["start"])
+            last = _date.fromisoformat(plan["end"])
+        except ValueError:
+            return _result(
+                command,
+                "That date does not exist — please check the "
+                "day and month and ask again.")
+        span = abs((last - first).days)
+        noun = "day" if span == 1 else "days"
+        return _result(
+            command,
+            f"There are {span} {noun} between "
+            f"{first:%d %B %Y} and {last:%d %B %Y}.")
+    if command == "gcd_lcm":
+        import math  # noqa: PLC0415 — lazy: rare path
+
+        a, b = int(plan["a"]), int(plan["b"])
+        if plan["kind"] == "lcm":
+            return _result(command,
+                           f"The LCM of {a} and {b} is {math.lcm(a, b)}.")
+        return _result(command,
+                       f"The GCD of {a} and {b} is {math.gcd(a, b)}.")
+    if command == "prime_check":
+        n = int(plan["value"])
+        is_prime = n >= 2 and all(
+            n % d for d in range(2, int(n ** 0.5) + 1))
+        return _result(command, f"Yes, {n} is a prime number."
+                       if is_prime else f"No, {n} is not a prime number.")
+    if command == "leap_year":
+        import calendar  # noqa: PLC0415 — lazy: rare path
+
+        year = int(plan["year"])
+        return _result(command, f"Yes, {year} is a leap year."
+                       if calendar.isleap(year)
+                       else f"No, {year} is not a leap year.")
+    if command == "days_until":
+        from datetime import date as _date  # noqa: PLC0415 — lazy
+
+        try:
+            end = _date.fromisoformat(plan["end"])
+        except ValueError:
+            return _result(
+                command,
+                "That date does not exist — please check the "
+                "day and month and ask again.")
+        span = (end - moment.date()).days
+        if span > 0:
+            noun = "day" if span == 1 else "days"
+            return _result(command, f"There are {span} {noun} until "
+                                    f"{end:%d %B %Y}.")
+        if span == 0:
+            return _result(command, f"{end:%d %B %Y} is today.")
+        noun = "day" if span == -1 else "days"
+        return _result(command, f"{end:%d %B %Y} was {-span} {noun} ago.")
+    if command == "roman":
+        n = int(plan["value"])
+        table = [(1000, "M"), (900, "CM"), (500, "D"), (400, "CD"),
+                 (100, "C"), (90, "XC"), (50, "L"), (40, "XL"),
+                 (10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I")]
+        out, rest = "", n
+        for value, glyph in table:
+            while rest >= value:
+                out += glyph
+                rest -= value
+        return _result(command, f"{n} in Roman numerals is {out}.")
+    if command == "base_convert":
+        n = int(plan["value"])
+        if plan["kind"] == "hex":
+            return _result(command,
+                           f"{n} in hexadecimal is {n:X}.")
+        return _result(command, f"{n} in binary is {n:b}.")
+    if command in ("coin_flip", "dice_roll"):
+        import secrets  # noqa: PLC0415 — OS random, never stored
+
+        if command == "coin_flip":
+            side = "Heads" if secrets.randbelow(2) == 0 else "Tails"
+            return _result(command, f"{side}.")
+        return _result(command,
+                       f"You rolled a {secrets.randbelow(6) + 1}.")
+    # FIX29-E: execution for the everyday spoken forms above.
+    if command == "weekday":
+        from datetime import date as _date  # noqa: PLC0415 — lazy
+
+        try:
+            day = _date.fromisoformat(plan["date"])
+        except ValueError:
+            return _result(
+                command,
+                "That date does not exist — please check the "
+                "day and month and ask again.")
+        return _result(command, f"{day:%d %B %Y} is a {day:%A}.")
+    if command == "emi":
+        principal = float(plan["principal"])
+        monthly_rate = float(plan["rate"]) / 1200
+        months = int(plan["months"])
+        if monthly_rate == 0:
+            emi_value = principal / months
+        else:
+            factor = (1 + monthly_rate) ** months
+            emi_value = principal * monthly_rate * factor / (factor - 1)
+        return _result(
+            command,
+            f"The monthly EMI for ₹{principal:,.0f} at "
+            f"{plan['rate']:g} percent for {months} months is "
+            f"₹{emi_value:,.2f}.")
+    if command == "number_words":
+        return _result(
+            command,
+            f"{plan['value']:,} in words is "
+            f"{_indian_number_words(int(plan['value']))}.")
+    if command == "random_number":
+        import secrets  # noqa: PLC0415 — OS random, never stored
+
+        lo, hi = int(plan["lo"]), int(plan["hi"])
+        return _result(
+            command,
+            f"Your random number between {lo} and {hi} is "
+            f"{lo + secrets.randbelow(hi - lo + 1)}.")
+    if command == "round_number":
+        places = int(plan["places"])
+        return _result(
+            command,
+            f"{plan['value']:g} rounded to {places} decimal "
+            f"{'place' if places == 1 else 'places'} is "
+            f"{round(float(plan['value']), places):.{places}f}.")
+    if command == "absolute_value":
+        value = float(plan["value"])
+        return _result(
+            command,
+            f"The absolute value of {value:g} is {abs(value):g}.")
+    if command == "reciprocal":
+        value = float(plan["value"])
+        return _result(
+            command,
+            f"The reciprocal of {value:g} is {1 / value:.6g}.")
+    if command == "unit_span":
+        small, big = plan["small"], plan["big"]
+        # FIX32-E2E: months/weeks are calendar units, not fixed
+        # seconds — answer plainly instead of fake precision.
+        if (small, big) in (("month", "year"), ("week", "year"),
+                            ("week", "month"), ("day", "month")):
+            answer = {("month", "year"): "There are 12 months "
+                      "in a year.",
+                      ("week", "year"): "There are about 52 "
+                      "weeks in a year (52 weeks and 1 day).",
+                      ("week", "month"): "A month has about "
+                      "4 weeks — 4 weeks and a few days, "
+                      "depending on the month.",
+                      ("day", "month"): "A month has 28 to 31 "
+                      "days, depending on the month."}[(small, big)]
+            return _result(command, answer)
+        seconds = {"second": 1, "minute": 60, "hour": 3600,
+                   "day": 86400, "week": 604800, "year": 31536000}
+        count = seconds[big] / seconds[small]
+        shown = f"{count:,.0f}" if count == int(count) else f"{count:g}"
+        note = " (365 days)" if big == "year" else ""
+        return _result(
+            command,
+            f"There are {shown} {small}s in a {big}{note}.")
+    # FIX33-E2E execution for the everyday text/number tools.
+    if command == "times_table":
+        n = int(plan["value"])
+        rows = ", ".join(f"{n} x {i} = {n * i}"
+                         for i in range(1, 11))
+        return _result(command, f"Table of {n}: {rows}.")
+    if command == "prime_list":
+        limit = int(plan["value"])
+        sieve = [True] * (limit + 1)
+        for d in range(2, int(limit ** 0.5) + 1):
+            if sieve[d]:
+                sieve[d * d::d] = [False] * len(sieve[d * d::d])
+        found = [str(i) for i in range(2, limit + 1) if sieve[i]]
+        return _result(
+            command,
+            f"Prime numbers up to {limit}: {', '.join(found)}.")
+    if command == "spell_word":
+        word = plan["word"]
+        return _result(
+            command,
+            f"{word} is spelled {'-'.join(word)}.")
+    if command == "reverse_text":
+        text = plan["text"]
+        return _result(
+            command, f"{text} reversed is {text[::-1]}.")
+    if command == "case_text":
+        text = plan["text"]
+        # FIX36-E2E: capitalise/title-case joins upper/lower.
+        changed = (text.upper() if plan["kind"] == "uppercase"
+                   else text.title()
+                   if plan["kind"] == "capitalise"
+                   else text.lower())
+        return _result(command, changed)
+    if command == "word_count":
+        count = len(plan["text"].split())
+        noun = "word" if count == 1 else "words"
+        return _result(command, f"That is {count} {noun}.")
+    if command == "month_days":
+        import calendar as _calendar  # noqa: PLC0415 — lazy
+
+        months = {name.lower(): i for i, name in
+                  enumerate(_calendar.month_name) if name}
+        month = months[plan["month"]]
+        year = int(plan["year"] or moment.year)
+        days = _calendar.monthrange(year, month)[1]
+        return _result(
+            command,
+            f"{plan['month'].title()} {year} has {days} days.")
+    if command == "morse_code":
+        codes = {
+            "a": ".-", "b": "-...", "c": "-.-.", "d": "-..",
+            "e": ".", "f": "..-.", "g": "--.", "h": "....",
+            "i": "..", "j": ".---", "k": "-.-", "l": ".-..",
+            "m": "--", "n": "-.", "o": "---", "p": ".--.",
+            "q": "--.-", "r": ".-.", "s": "...", "t": "-",
+            "u": "..-", "v": "...-", "w": ".--", "x": "-..-",
+            "y": "-.--", "z": "--..", "0": "-----",
+            "1": ".----", "2": "..---", "3": "...--",
+            "4": "....-", "5": ".....", "6": "-....",
+            "7": "--...", "8": "---..", "9": "----.",
+        }
+        words = [" ".join(codes[ch] for ch in word)
+                 for word in plan["text"].split()]
+        return _result(
+            command,
+            f"{plan['text'].upper()} in Morse code is "
+            f"{' / '.join(words)}.")
+    if command == "bmi":
+        weight = float(plan["weight_kg"])
+        height_m = float(plan["height_m"])
+        value = weight / (height_m * height_m)
+        band = ("underweight (below 18.5)" if value < 18.5 else
+                "in the healthy range (18.5-24.9)"
+                if value < 25 else
+                "in the overweight range (25-29.9)"
+                if value < 30 else
+                "in the obese range (30 or above)")
+        return _result(
+            command,
+            f"Your BMI is {value:.1f} ({weight:g} kg, "
+            f"{height_m * 100:g} cm) \\u2014 {band}. "
+            "This is a plain calculation, not medical advice.")
+    # FIX35-E2E execution for the demo-day tools above.
+    if command == "geometry":
+        import math  # noqa: PLC0415 — lazy: rare path
+
+        a, b, kind = plan["a"], plan["b"], plan["kind"]
+        if kind == "area_circle":
+            label, value = (f"Area of a circle with radius {a:g}",
+                            math.pi * a * a)
+        elif kind == "circumference":
+            label, value = (
+                f"Circumference of a circle with radius {a:g}",
+                2 * math.pi * a)
+        elif kind == "area_square":
+            label, value = (f"Area of a square with side {a:g}",
+                            a * a)
+        elif kind == "perimeter_square":
+            label, value = (
+                f"Perimeter of a square with side {a:g}", 4 * a)
+        elif kind == "area_rectangle":
+            label, value = (f"Area of a rectangle {a:g} by {b:g}",
+                            a * b)
+        elif kind == "perimeter_rectangle":
+            label, value = (
+                f"Perimeter of a rectangle {a:g} by {b:g}",
+                2 * (a + b))
+        elif kind == "volume_cube":
+            label, value = (f"Volume of a cube with side {a:g}",
+                            a ** 3)
+        elif kind == "volume_sphere":
+            label, value = (
+                f"Volume of a sphere with radius {a:g}",
+                4 / 3 * math.pi * a ** 3)
+        elif kind == "surface_cube":
+            label, value = (
+                f"Surface area of a cube with side {a:g}",
+                6 * a * a)
+        elif kind == "surface_sphere":
+            label, value = (
+                f"Surface area of a sphere with radius {a:g}",
+                4 * math.pi * a * a)
+        elif kind == "volume_cylinder":
+            label, value = (
+                f"Volume of a cylinder with radius {a:g} and "
+                f"height {b:g}", math.pi * a * a * b)
+        elif kind == "volume_cuboid":
+            c = plan["c"]
+            label, value = (
+                f"Volume of a cuboid {a:g} by {b:g} by {c:g}",
+                a * b * c)
+        elif kind == "hypotenuse":
+            label, value = (
+                f"Hypotenuse of a triangle with sides {a:g} "
+                f"and {b:g}", math.hypot(a, b))
+        else:
+            label, value = (
+                f"Area of a triangle with base {a:g} and "
+                f"height {b:g}", a * b / 2)
+        shown = (str(int(value)) if value == int(value)
+                 else f"{value:.2f}".rstrip("0").rstrip("."))
+        return _result(command, f"{label} is {shown}.")
+    if command == "even_odd":
+        value = int(plan["value"])
+        kind = "even" if value % 2 == 0 else "odd"
+        return _result(command, f"{value} is {kind}.")
+    if command == "palindrome":
+        text = plan["text"]
+        squashed = "".join(ch for ch in text.lower()
+                           if ch.isalnum())
+        yes = bool(squashed) and squashed == squashed[::-1]
+        return _result(
+            command,
+            f"Yes, {text} is a palindrome." if yes
+            else f"No, {text} is not a palindrome.")
+    if command == "multiples":
+        step, limit = int(plan["step"]), int(plan["limit"])
+        found = [str(n) for n in range(step, limit + 1, step)]
+        return _result(
+            command,
+            f"Multiples of {step} up to {limit}: "
+            f"{', '.join(found)}.")
+    if command == "fibonacci":
+        seq, x, y = [], 0, 1
+        for _ in range(int(plan["count"])):
+            seq.append(str(x))
+            x, y = y, x + y
+        return _result(
+            command,
+            f"First {plan['count']} Fibonacci numbers: "
+            f"{', '.join(seq)}.")
+    if command == "trig":
+        import math  # noqa: PLC0415 — lazy: rare path
+
+        fn = {"sin": math.sin, "cos": math.cos,
+              "tan": math.tan}[plan["kind"]]
+        value = fn(math.radians(float(plan["degrees"])))
+        shown = f"{value:.4f}".rstrip("0").rstrip(".")
+        if shown in ("-0", ""):
+            shown = "0"
+        return _result(
+            command,
+            f"{plan['kind']} {plan['degrees']:g} degrees "
+            f"is {shown}.")
+    # FIX36-E2E execution for the demo-day tools above.
+    if command == "factors":
+        value = int(plan["value"])
+        found = [str(d) for d in range(1, int(value ** 0.5) + 1)
+                 if value % d == 0]
+        found += [str(value // int(d)) for d in reversed(found)
+                  if int(d) * int(d) != value]
+        return _result(
+            command,
+            f"Factors of {value}: {', '.join(found)}.")
+    if command == "extreme":
+        values = plan["values"]
+        pick = (max(values) if plan["kind"] in (
+            "largest", "biggest", "greatest") else min(values))
+        shown = str(int(pick)) if pick == int(pick) else f"{pick:g}"
+        listed = ", ".join(
+            str(int(v)) if v == int(v) else f"{v:g}"
+            for v in values)
+        return _result(
+            command,
+            f"The {plan['kind']} of {listed} is {shown}.")
+    if command == "vowel_count":
+        text = plan["text"]
+        count = sum(1 for ch in text.lower() if ch in "aeiou")
+        noun = "vowel" if count == 1 else "vowels"
+        return _result(
+            command, f"That has {count} {noun}.")
+    if command == "letter_count":
+        text = plan["text"]
+        count = sum(1 for ch in text if ch.isalpha())
+        noun = "letter" if count == 1 else "letters"
+        return _result(
+            command, f"That has {count} {noun}.")
+    if command == "next_prime":
+        candidate = int(plan["value"]) + 1
+        while True:
+            if candidate >= 2 and all(
+                    candidate % d
+                    for d in range(2, int(candidate ** 0.5) + 1)):
+                break
+            candidate += 1
+        return _result(
+            command,
+            f"The next prime after {plan['value']} "
+            f"is {candidate}.")
+    # FIX37-E2E execution for the demo-day tools above.
+    if command == "stats_list":
+        values = sorted(plan["values"])
+        listed = ", ".join(
+            str(int(v)) if v == int(v) else f"{v:g}"
+            for v in plan["values"])
+        if plan["kind"] == "median":
+            mid = len(values) // 2
+            pick = values[mid] if len(values) % 2 else \
+                (values[mid - 1] + values[mid]) / 2
+            shown = str(int(pick)) if pick == int(pick) \
+                else f"{pick:g}"
+            return _result(
+                command, f"The median of {listed} is {shown}.")
+        if plan["kind"] == "range":
+            pick = values[-1] - values[0]
+            shown = str(int(pick)) if pick == int(pick) \
+                else f"{pick:g}"
+            return _result(
+                command, f"The range of {listed} is {shown}.")
+        counts = {v: plan["values"].count(v)
+                  for v in set(plan["values"])}
+        best = max(counts.values())
+        if best == 1:
+            return _result(
+                command,
+                f"No number repeats in {listed}, "
+                "so there is no mode.")
+        modes = sorted(v for v, c in counts.items() if c == best)
+        shown = ", ".join(
+            str(int(v)) if v == int(v) else f"{v:g}"
+            for v in modes)
+        noun = "mode" if len(modes) == 1 else "modes"
+        return _result(
+            command,
+            f"The {noun} of {listed} is {shown} "
+            f"(appears {best} times).")
+    if command == "interest_calc":
+        principal, rate, years = (plan["principal"],
+                                  plan["rate"], plan["years"])
+        if plan["kind"] == "simple":
+            interest = principal * rate * years / 100
+        else:
+            interest = principal * (
+                (1 + rate / 100) ** years - 1)
+        shown = (str(int(interest))
+                 if interest == int(interest)
+                 else f"{interest:.2f}".rstrip("0").rstrip("."))
+        total = principal + interest
+        shown_total = (str(int(total)) if total == int(total)
+                       else f"{total:.2f}".rstrip("0").rstrip("."))
+        return _result(
+            command,
+            f"{plan['kind'].title()} interest on "
+            f"{principal:g} at {rate:g} percent for "
+            f"{years:g} years is {shown}. "
+            f"Total amount is {shown_total}.")
+    if command == "prime_between":
+        lo_n, hi_n = plan["lo"], plan["hi"]
+        found = [str(n) for n in range(max(lo_n, 2), hi_n + 1)
+                 if all(n % d for d in range(2, int(n ** 0.5) + 1))]
+        return _result(
+            command,
+            f"Prime numbers between {lo_n} and {hi_n}: "
+            f"{', '.join(found) if found else 'none'}.")
+    if command == "sort_numbers":
+        ordered = sorted(plan["values"],
+                           reverse=plan["descending"])
+        shown = ", ".join(
+            str(int(v)) if v == int(v) else f"{v:g}"
+            for v in ordered)
+        direction = "descending" if plan["descending"] \
+            else "ascending"
+        return _result(
+            command, f"Sorted {direction}: {shown}.")
+    if command == "simplify":
+        import math  # noqa: PLC0415 — lazy: rare path
+
+        a, b = plan["a"], plan["b"]
+        if b < 0:
+            a, b = -a, -b
+        divisor = math.gcd(abs(a), b) or 1
+        sep = "/" if plan["kind"] == "fraction" else ":"
+        return _result(
+            command,
+            f"{plan['a']}{sep}{plan['b']} simplified is "
+            f"{a // divisor}{sep}{b // divisor}.")
+    if command == "consonant_count":
+        text = plan["text"]
+        count = sum(1 for ch in text.lower()
+                    if ch.isalpha() and ch not in "aeiou")
+        noun = "consonant" if count == 1 else "consonants"
+        return _result(
+            command, f"That has {count} {noun}.")
+    if command == "letter_edge":
+        text = plan["text"]
+        letter = text[0] if plan["kind"] == "first" else text[-1]
+        return _result(
+            command,
+            f"The {plan['kind']} letter of {text} is {letter}.")
+    if command == "remove_spaces":
+        return _result(
+            command, "".join(plan["text"].split()))
+    if command == "date_shift":
+        # FIX38-E2E: aliased — a bare local `timedelta` import
+        # shadowed the module name for the whole runner and
+        # crashed the plain date command (UnboundLocalError).
+        from datetime import date as _date  # noqa: PLC0415
+        from datetime import timedelta as _td  # noqa: PLC0415
+
+        try:
+            base = _date.fromisoformat(plan["date"])
+        except ValueError:
+            return _result(
+                command,
+                "That date does not exist — please check it.")
+        shifted = base + _td(days=plan["days"])
+        return _result(
+            command,
+            f"{abs(plan['days'])} days "
+            f"{'after' if plan['days'] >= 0 else 'before'} "
+            f"{base.strftime('%d %B %Y')} is "
+            f"{shifted.strftime('%d %B %Y')}.")
+
+    # FIX38-E2E execution for the demo-day tools above.
+    if command in ("gst_calc", "emi_calc", "profit_calc",
+                   "pct_change", "what_percent", "parity_between",
+                   "sdt_calc", "spread_list", "choose_calc",
+                   "age_born", "relative_date",
+                   # FIX39-E2E execution for the tools above.
+                   "marks_percent", "ratio_calc", "salary_calc",
+                   "fuel_calc", "time_diff", "divided_among",
+                   # FIX40-E2E execution for the tools above.
+                   "discount_calc", "price_inverse", "pct_by",
+                   "attendance_pct", "weekday_relative",
+                   "days_left_year", "electricity_calc",
+                   "duration_calc", "indian_scale", "char_count",
+                   "cgpa_calc"):
+        def _money(v):
+            return (str(int(v)) if v == int(v)
+                    else f"{v:.2f}".rstrip("0").rstrip("."))
+        if command == "gst_calc":
+            tax = plan["amount"] * plan["rate"] / 100
+            return _result(
+                command,
+                f"GST at {plan['rate']:g} percent on "
+                f"{_money(plan['amount'])} is {_money(tax)}. "
+                f"Total amount is {_money(plan['amount'] + tax)}.")
+        if command == "emi_calc":
+            monthly = plan["rate"] / 1200
+            n = plan["months"]
+            emi_v = (plan["principal"] / n if monthly == 0 else
+                     plan["principal"] * monthly
+                     * (1 + monthly) ** n
+                     / ((1 + monthly) ** n - 1))
+            return _result(
+                command,
+                f"Monthly EMI for a loan of "
+                f"{_money(plan['principal'])} at {plan['rate']:g} "
+                f"percent for {n} months is {_money(emi_v)}. "
+                f"Total payable is {_money(emi_v * n)}.")
+        if command == "profit_calc":
+            diff = plan["selling"] - plan["cost"]
+            if diff == 0:
+                return _result(
+                    command,
+                    "Selling price equals cost price, so there "
+                    "is no profit and no loss.")
+            kind = "Profit" if diff > 0 else "Loss"
+            pct = abs(diff) / plan["cost"] * 100
+            return _result(
+                command,
+                f"{kind} is {_money(abs(diff))} "
+                f"({_money(pct)} percent of cost price "
+                f"{_money(plan['cost'])}).")
+        if command == "pct_change":
+            change = (plan["end"] - plan["start"]) \
+                / abs(plan["start"]) * 100
+            word = "increase" if change >= 0 else "decrease"
+            return _result(
+                command,
+                f"From {_money(plan['start'])} to "
+                f"{_money(plan['end'])} is a "
+                f"{_money(abs(change))} percent {word}.")
+        if command == "what_percent":
+            pct = plan["part"] / plan["whole"] * 100
+            return _result(
+                command,
+                f"{_money(plan['part'])} is {_money(pct)} "
+                f"percent of {_money(plan['whole'])}.")
+        if command == "parity_between":
+            want = 0 if plan["kind"] == "even" else 1
+            found = [str(n) for n in
+                     range(plan["lo"], plan["hi"] + 1)
+                     if n % 2 == want]
+            if plan.get("upto"):
+                return _result(
+                    command,
+                    f"{plan['kind'].title()} numbers up to "
+                    f"{plan['hi']}: "
+                    f"{', '.join(found) if found else 'none'}.")
+            return _result(
+                command,
+                f"{plan['kind'].title()} numbers between "
+                f"{plan['lo']} and {plan['hi']}: "
+                f"{', '.join(found) if found else 'none'}.")
+        if command == "sdt_calc":
+            a, b = plan["a"], plan["b"]
+            if plan["kind"] == "speed":
+                return _result(
+                    command,
+                    f"Speed is {_money(a / b)} km per hour "
+                    f"({_money(a)} km in {_money(b)} hours).")
+            if plan["kind"] == "distance":
+                return _result(
+                    command,
+                    f"Distance is {_money(a * b)} km "
+                    f"({_money(a)} km per hour for "
+                    f"{_money(b)} hours).")
+            return _result(
+                command,
+                f"Time is {_money(a / b)} hours "
+                f"({_money(a)} km at {_money(b)} km per hour).")
+        if command == "spread_list":
+            vals = plan["values"]
+            mean_v = sum(vals) / len(vals)
+            var_v = sum((v - mean_v) ** 2 for v in vals) / len(vals)
+            value = var_v if plan["kind"] == "variance" \
+                else var_v ** 0.5
+            listed = ", ".join(_money(v) for v in vals)
+            return _result(
+                command,
+                f"The {plan['kind']} of {listed} is "
+                f"{_money(value)}.")
+        if command == "choose_calc":
+            import math  # noqa: PLC0415 — lazy: rare path
+
+            n, r = plan["n"], plan["r"]
+            value = (math.perm(n, r)
+                     if plan["kind"] == "permutation"
+                     else math.comb(n, r))
+            return _result(
+                command,
+                f"{n} choose {r} is {value}."
+                if plan["kind"] == "combination" else
+                f"Permutations of {n} taken {r} at a time "
+                f"is {value}.")
+        if command == "age_born":
+            from datetime import date as _date  # noqa: PLC0415
+
+            try:
+                born = _date.fromisoformat(plan["date"])
+            except ValueError:
+                return _result(
+                    command,
+                    "That date does not exist — please check it.")
+            today = moment.date()
+            if born > today:
+                return _result(
+                    command,
+                    "That birth date is in the future — "
+                    "please check it.")
+            years = today.year - born.year - (
+                (today.month, today.day) < (born.month, born.day))
+            return _result(
+                command,
+                f"Born on {born.strftime('%d %B %Y')}, the age "
+                f"today is {years} years.")
+        if command == "marks_percent":
+            pct = plan["got"] / plan["total"] * 100
+            return _result(
+                command,
+                f"{_money(plan['got'])} out of "
+                f"{_money(plan['total'])} is {_money(pct)} "
+                "percent.")
+        if command == "ratio_calc":
+            import math  # noqa: PLC0415 — lazy: rare path
+
+            divisor = math.gcd(plan["a"], plan["b"]) or 1
+            return _result(
+                command,
+                f"The ratio of {plan['a']} and {plan['b']} "
+                f"simplified is {plan['a'] // divisor}:"
+                f"{plan['b'] // divisor}.")
+        if command == "salary_calc":
+            if plan["to_monthly"]:
+                return _result(
+                    command,
+                    f"Annual salary {_money(plan['amount'])} is "
+                    f"{_money(plan['amount'] / 12)} per month.")
+            return _result(
+                command,
+                f"Monthly salary {_money(plan['amount'])} is "
+                f"{_money(plan['amount'] * 12)} per year.")
+        if command == "fuel_calc":
+            litres = plan["distance"] / plan["mileage"]
+            return _result(
+                command,
+                f"For {_money(plan['distance'])} km at mileage "
+                f"{_money(plan['mileage'])} km per litre, fuel "
+                f"needed is {_money(litres)} litres. Fuel cost "
+                f"at {_money(plan['price'])} per litre is "
+                f"{_money(litres * plan['price'])}.")
+        if command == "time_diff":
+            diff = plan["end"] - plan["start"]
+            overnight = diff < 0
+            if overnight:
+                diff += 24 * 60
+            hours, minutes = divmod(diff, 60)
+            parts = []
+            if hours:
+                parts.append(f"{hours} hour"
+                             f"{'s' if hours != 1 else ''}")
+            if minutes or not parts:
+                parts.append(f"{minutes} minute"
+                             f"{'s' if minutes != 1 else ''}")
+            return _result(
+                command,
+                f"The time difference is {' '.join(parts)}"
+                f"{' (next day)' if overnight else ''}.")
+        if command == "divided_among":
+            share = plan["amount"] / plan["people"]
+            return _result(
+                command,
+                f"{_money(plan['amount'])} divided among "
+                f"{plan['people']} is {_money(share)} each.")
+        if command == "discount_calc":
+            diff = plan["mrp"] - plan["price"]
+            if diff < 0:
+                return _result(
+                    command,
+                    f"Price {_money(plan['price'])} is above "
+                    f"MRP {_money(plan['mrp'])}, so there is "
+                    "no discount.")
+            pct = diff / plan["mrp"] * 100
+            return _result(
+                command,
+                f"Discount is {_money(diff)} ({_money(pct)} "
+                f"percent off MRP {_money(plan['mrp'])}; you "
+                f"pay {_money(plan['price'])}).")
+        if command == "price_inverse":
+            factor = 1 + (plan["pct"] / 100
+                          if plan["kind"] == "profit"
+                          else -plan["pct"] / 100)
+            if plan["want"] == "selling":
+                result_v = plan["base"] * factor
+                return _result(
+                    command,
+                    f"Selling price at {_money(plan['pct'])} "
+                    f"percent {plan['kind']} on cost price "
+                    f"{_money(plan['base'])} is "
+                    f"{_money(result_v)}.")
+            result_v = plan["base"] / factor
+            return _result(
+                command,
+                f"Cost price for selling price "
+                f"{_money(plan['base'])} at "
+                f"{_money(plan['pct'])} percent "
+                f"{plan['kind']} is {_money(result_v)}.")
+        if command == "pct_by":
+            factor = 1 + (plan["pct"] / 100
+                          if plan["kind"] == "increased"
+                          else -plan["pct"] / 100)
+            return _result(
+                command,
+                f"{_money(plan['amount'])} {plan['kind']} by "
+                f"{_money(plan['pct'])} percent is "
+                f"{_money(plan['amount'] * factor)}.")
+        if command == "attendance_pct":
+            pct = plan["present"] / plan["total"] * 100
+            return _result(
+                command,
+                f"Attendance {_money(plan['present'])} out "
+                f"of {_money(plan['total'])} is "
+                f"{_money(pct)} percent.")
+        if command == "weekday_relative":
+            today = moment.date()
+            if plan["direction"] == "next":
+                delta = (plan["weekday"] - today.weekday()) % 7
+                delta = delta or 7
+            else:
+                delta = -((today.weekday()
+                           - plan["weekday"]) % 7 or 7)
+            shifted = today + timedelta(days=delta)
+            return _result(
+                command,
+                f"{plan['direction'].title()} "
+                f"{shifted.strftime('%A')} is "
+                f"{shifted.strftime('%d %B %Y')}.")
+        if command == "days_left_year":
+            from datetime import date as _date  # noqa: PLC0415
+
+            today = moment.date()
+            year_v = plan["year"] or today.year
+            left = (_date(year_v, 12, 31) - today).days
+            if left < 0:
+                return _result(
+                    command, f"{year_v} has already ended.")
+            return _result(
+                command,
+                f"There are {left} days left in {year_v} "
+                f"after today ({today.strftime('%d %B %Y')}).")
+        if command == "electricity_calc":
+            return _result(
+                command,
+                f"{_money(plan['units'])} units at "
+                f"{_money(plan['rate'])} per unit is "
+                f"{_money(plan['units'] * plan['rate'])} "
+                "(before any fixed charges or taxes).")
+        if command == "duration_calc":
+            total_mins = plan["hours"] * 60 + plan["minutes"]
+            if plan["target"] == "minutes":
+                return _result(
+                    command,
+                    f"{plan['hours']} hours {plan['minutes']} "
+                    f"minutes is {total_mins} minutes.")
+            return _result(
+                command,
+                f"{plan['hours']} hours {plan['minutes']} "
+                f"minutes is {_money(total_mins / 60)} hours.")
+        if command == "indian_scale":
+            return _result(
+                command,
+                f"{_money(plan['value'])} {plan['word']} in "
+                f"numbers is "
+                f"{_money(plan['value'] * plan['scale'])}.")
+        if command == "char_count":
+            count_v = len(plan["text"])
+            return _result(
+                command,
+                f"That is {count_v} character"
+                f"{'s' if count_v != 1 else ''}.")
+        if command == "cgpa_calc":
+            if plan["to_percent"]:
+                return _result(
+                    command,
+                    f"CGPA {_money(plan['value'])} is about "
+                    f"{_money(plan['value'] * 9.5)} percent "
+                    "(using the common x9.5 conversion).")
+            return _result(
+                command,
+                f"{_money(plan['value'])} percent is about "
+                f"CGPA {_money(plan['value'] / 9.5)} "
+                "(using the common x9.5 conversion).")
+        shifted = moment.date() + timedelta(days=plan["days"])
+        if plan["days"] == 1:
+            word = "Tomorrow"
+        elif plan["days"] == -1:
+            word = "Yesterday"
+        elif plan["days"] > 0:
+            word = f"{plan['days']} days from today"
+        else:
+            word = f"{abs(plan['days'])} days ago"
+        return _result(
+            command,
+            f"{word} is {shifted.strftime('%A, %d %B %Y')}.")
     if command == "calculate":
         from .tools.calculator import calculate_arithmetic  # noqa: PLC0415 — lazy: keep instant import light
 
@@ -522,7 +4911,51 @@ async def run_instant_command(  # noqa: PLR0911, PLR0912, PLR0915 — one branch
             return _result(command, f"I cannot calculate that: {exc}")
         return _result(
             command,
-            f"{answer['expression']} = {answer['exact_result']}.")
+            f"{answer['expression']} = "
+            f"{_spoken_result(answer['exact_result'])}.")
+    if command == "square_root":
+        import math  # noqa: PLC0415 — lazy: rare path
+
+        value = float(plan["value"])
+        if value < 0:
+            return _result(
+                command,
+                "A negative number has no real square root, so "
+                "there is no plain answer to speak.")
+        root = math.sqrt(value)
+        shown_value = plan["value"]
+        if root == int(root):
+            shown = str(int(root))
+        else:
+            shown = f"{root:.4f}".rstrip("0").rstrip(".")
+        return _result(command,
+                       f"The square root of {shown_value} is {shown}.")
+    if command == "cube_root":
+        import math  # noqa: PLC0415 — lazy: rare path
+
+        value = float(plan["value"])
+        root = math.cbrt(value)
+        shown = (str(int(round(root)))
+                 if abs(root - round(root)) < 1e-9
+                 else f"{root:.4f}".rstrip("0").rstrip("."))
+        return _result(
+            command,
+            f"The cube root of {plan['value']} is {shown}.")
+    if command == "convert":
+        from .everyday import EverydayError, _units  # noqa: PLC0415 — lazy
+
+        try:
+            converted = _units(plan["text"])
+        except EverydayError as exc:
+            if plan.get("explicit"):
+                return _result(command, f"I cannot convert that: {exc}")
+            # Not an explicit convert ask — ordinary chat that
+            # merely looked like one goes to the model.
+            return {"handled": False, "model_used": False}
+        note = converted.get("note") or ""
+        return _result(
+            command,
+            f"{converted['output']}." + (f" {note}" if note else ""))
     if command == "open_surface":
         from .capability_manifest import SURFACES  # noqa: PLC0415 — lazy: keep instant import light
 
@@ -554,12 +4987,144 @@ async def run_instant_command(  # noqa: PLR0911, PLR0912, PLR0915 — one branch
                          body=clean_body, pinned=False)
         db.add(note)
         await db.flush()
+        # FIX19-E2E: journal the create in the same transaction —
+        # the promised "say undo" used to live only in frontend
+        # session memory, so after a reload it removed nothing.
+        from .undo_journal import (  # noqa: PLC0415 — lazy
+            journal_add,
+            note_snapshot,
+            state_fingerprint,
+        )
+
+        entry = await journal_add(
+            db, user_id, action="instant_note_create",
+            surface="work.notes",
+            label=f"Created note '{clean_title}'",
+            inverse_kind="note_delete",
+            payload={"note_id": note.id,
+                     "after_fingerprint":
+                         state_fingerprint(note_snapshot(note))},
+            actor="instant")
         return _result(
             command, f"Saved as a quick note: “{clean_title}”. "
                      "Say undo to remove it.",
             note=note_out(note),
             undo_action={"kind": "instant_note", "id": note.id,
+                         "journal_id": entry.id if entry else None,
                          "label": clean_title})
+    if command == "task":
+        # FIX24-E2E: instant add-task (see parse). Goal-less task,
+        # journaled so "say undo" removes it (task_delete inverse).
+        from .goal_models import Task, _new_id, task_out
+
+        title = plan["title"].strip()[:200]
+        if not title:
+            return _result(command, "I could not save that task: "
+                                    "it had no title.")
+        task = Task(id=_new_id("task"), user_id=user_id, title=title)
+        db.add(task)
+        await db.flush()
+        from .undo_journal import (
+            journal_add, state_fingerprint, task_snapshot)
+        entry = await journal_add(
+            db, user_id, action="instant_task_create",
+            surface="work.tasks",
+            label=f"Created task '{title}'",
+            inverse_kind="task_delete",
+            payload={"task_id": task.id,
+                     "after_fingerprint":
+                         state_fingerprint(task_snapshot(task))},
+            actor="instant")
+        return _result(
+            command, f"Task saved: “{title}”. Say undo to remove it.",
+            task=task_out(task),
+            undo_action={"kind": "instant_task", "id": task.id,
+                         "journal_id": entry.id if entry else None,
+                         "label": title})
+    if command == "goal":
+        # FIX25-E2E: instant add-goal (see parse), journaled so
+        # "say undo" removes it (goal_delete inverse exists).
+        from .goal_models import Goal, _new_id, goal_out
+
+        title = plan["title"].strip()[:200]
+        if not title:
+            return _result(command, "I could not save that goal: "
+                                    "it had no title.")
+        goal = Goal(id=_new_id("goal"), user_id=user_id, title=title)
+        db.add(goal)
+        await db.flush()
+        from .undo_journal import (
+            goal_snapshot, journal_add, state_fingerprint)
+        entry = await journal_add(
+            db, user_id, action="instant_goal_create",
+            surface="work.goals",
+            label=f"Created goal '{title}'",
+            inverse_kind="goal_delete",
+            payload={"goal_id": goal.id,
+                     "after_fingerprint":
+                         state_fingerprint(goal_snapshot(goal))},
+            actor="instant")
+        return _result(
+            command, f"Goal saved: “{title}”. Say undo to remove it.",
+            goal=goal_out(goal),
+            undo_action={"kind": "instant_goal", "id": goal.id,
+                         "journal_id": entry.id if entry else None,
+                         "label": title})
+    if command == "list_mine":
+        # FIX25-E2E: read the customer's own work back, owner-
+        # scoped, plain words; empty is said plainly too.
+        from sqlalchemy import select  # noqa: PLC0415 — lazy
+
+        kind = plan["kind"]
+        if kind == "tasks":
+            from .goal_models import Task
+
+            rows = (await db.execute(
+                select(Task).where(
+                    Task.user_id == user_id,
+                    Task.status != "done")
+                .order_by(Task.created_at.desc()).limit(10)
+            )).scalars().all()
+            titles = [r.title for r in rows]
+            noun, empty = "open tasks", "You have no open tasks."
+        elif kind == "goals":
+            from .goal_models import Goal
+
+            rows = (await db.execute(
+                select(Goal).where(Goal.user_id == user_id)
+                .order_by(Goal.created_at.desc()).limit(10)
+            )).scalars().all()
+            titles = [r.title for r in rows]
+            noun, empty = "goals", "You have no goals yet."
+        elif kind == "reminders":
+            from .life_models import LifeEntry
+
+            rows = (await db.execute(
+                select(LifeEntry).where(
+                    LifeEntry.user_id == user_id,
+                    LifeEntry.kind == "reminder",
+                    LifeEntry.done.is_(False))
+                .order_by(LifeEntry.created_at.desc()).limit(10)
+            )).scalars().all()
+            titles = [r.title for r in rows]
+            noun, empty = "reminders", "You have no reminders set."
+        else:
+            from .quick_notes import QuickNote
+
+            rows = (await db.execute(
+                select(QuickNote).where(
+                    QuickNote.user_id == user_id)
+                .order_by(QuickNote.updated_at.desc()).limit(10)
+            )).scalars().all()
+            titles = [r.title for r in rows]
+            noun, empty = "notes", "You have no notes yet."
+        if not titles:
+            return _result(command, empty, items=[])
+        listed = "; ".join(f"“{t}”" for t in titles)
+        return _result(
+            command,
+            f"Your {noun} ({len(titles)}): {listed}.",
+            items=titles)
     if command == "reminder":
         from .life_data import LifeEntry, entry_out, validate_entry  # noqa: PLC0415 — lazy: keep instant import light
 
@@ -574,6 +5139,24 @@ async def run_instant_command(  # noqa: PLR0911, PLR0912, PLR0915 — one branch
                           note="", due_at=due_at)
         db.add(entry)
         await db.flush()
+        # FIX19-E2E: journal like the note path — "say undo" must
+        # survive a reload, not only frontend session memory.
+        from .undo_journal import (  # noqa: PLC0415 — lazy
+            journal_add,
+            life_snapshot,
+            state_fingerprint,
+        )
+
+        journal_entry = await journal_add(
+            db, user_id, action="instant_reminder_create",
+            surface="work.life",
+            label=f"Created reminder '{title}'",
+            inverse_kind="life_delete",
+            payload={"entry_id": entry.id,
+                     "after_fingerprint":
+                         state_fingerprint(life_snapshot(entry))},
+            actor="instant")
+        journal_id = journal_entry.id if journal_entry else None
         if due_at is None:
             when = ("No time was given, so it is saved without a "
                     "due time and Sangam will not announce it. "
@@ -606,12 +5189,14 @@ async def run_instant_command(  # noqa: PLR0911, PLR0912, PLR0915 — one branch
                 "remove it.",
                 reminder=entry_out(entry),
                 undo_action={"kind": "instant_reminder",
-                             "id": entry.id, "label": title})
+                             "id": entry.id, "journal_id": journal_id,
+                             "label": title})
         return _result(
             command,
             f"Reminder saved: “{title}”. {when} Say undo to "
             "remove it.",
             reminder=entry_out(entry),
             undo_action={"kind": "instant_reminder",
-                         "id": entry.id, "label": title})
+                         "id": entry.id, "journal_id": journal_id,
+                         "label": title})
     return {"handled": False, "model_used": False}

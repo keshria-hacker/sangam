@@ -520,7 +520,7 @@ def resolve_surface(raw: str) -> str | None:
 # 'Sangam, please open…' — the deterministic floor must hear the
 # natural spoken forms, not only the bare imperative.
 _OPEN_PREFIX_RE = re.compile(
-    r"^\s*(?:hey\s+)?(?:sangam[,!\s]+)?(?:please\s+)?"
+    r"^\s*(?:please\s+)?(?:hey\s+)?(?:sangam[,!\s]+)?(?:please\s+)?"
     r"(?:(?:can|could|will|would)\s+you\s+(?:please\s+)?)?"
     + _OPEN_VERBS +
     r"\s+(?:the\s+|my\s+)?(?P<rest>.+?)\s*$",

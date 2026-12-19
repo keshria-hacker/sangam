@@ -43,66 +43,73 @@ def _is_stale(stamp: datetime | None, now: datetime) -> bool:
 
 async def reconcile_stale_jobs(db: Any) -> int:
     """Settle crash-orphaned media/crawl/automation rows. Commits;
-    returns how many rows were settled."""
+    returns how many rows were settled.
+
+    FIX12-PERF: id/stamp-only reads and chunked bulk conditional
+    updates (was a full-row load of every pending/running row —
+    media result/input JSON included — plus one UPDATE per row).
+    The conditional status guard is unchanged, so a job that
+    finished meanwhile still wins.
+    """
     from .crawl_models import CrawlJob
-    from .models import AutomationRun, MediaJob
+    from .models import AutomationRun, DataAnalysisRun, MediaJob
 
     now = datetime.now(UTC).replace(tzinfo=None)
     settled = 0
 
-    media_rows = list((await db.execute(
-        select(MediaJob).where(
-            MediaJob.status.in_(("pending", "running"))))).scalars().all())
-    for row in media_rows:
-        if not _is_stale(row.updated_at or row.created_at, now):
-            continue
-        result = await db.execute(
-            update(MediaJob)
-            .where(MediaJob.id == row.id,
-                   MediaJob.status.in_(("pending", "running")))
-            .values(
-                status="failed",
-                error=("This job was interrupted (Sangam stopped while "
-                       "it was running), so it did not finish. "
-                       "Use Retry to run it again."),
-                updated_at=datetime.now(UTC))
-            .execution_options(synchronize_session=False))
-        settled += 1 if result.rowcount == 1 else 0
+    async def _settle(model, status_where, stamp_cols, values) -> int:
+        rows = (await db.execute(
+            select(model.id, *stamp_cols).where(status_where))).all()
+        stale_ids = [
+            row.id for row in rows
+            if _is_stale(next(
+                (getattr(row, col.key) for col in stamp_cols
+                 if getattr(row, col.key) is not None), None), now)]
+        count = 0
+        for offset in range(0, len(stale_ids), 500):
+            result = await db.execute(
+                update(model)
+                .where(model.id.in_(stale_ids[offset:offset + 500]),
+                       status_where)
+                .values(**values)
+                .execution_options(synchronize_session=False))
+            count += result.rowcount or 0
+        return count
 
-    crawl_rows = list((await db.execute(
-        select(CrawlJob).where(CrawlJob.status == "running")
-    )).scalars().all())
-    for row in crawl_rows:
-        if not _is_stale(row.created_at, now):
-            continue
-        result = await db.execute(
-            update(CrawlJob)
-            .where(CrawlJob.id == row.id, CrawlJob.status == "running")
-            .values(
-                status="failed",
-                error=("This crawl was interrupted (Sangam stopped "
-                       "while it was running), so it did not finish. "
-                       "Pages already saved are kept; start the crawl "
-                       "again to continue."))
-            .execution_options(synchronize_session=False))
-        settled += 1 if result.rowcount == 1 else 0
-
-    run_rows = list((await db.execute(
-        select(AutomationRun).where(AutomationRun.status == "running")
-    )).scalars().all())
-    for row in run_rows:
-        if not _is_stale(row.created_at, now):
-            continue
-        result = await db.execute(
-            update(AutomationRun)
-            .where(AutomationRun.id == row.id,
-                   AutomationRun.status == "running")
-            .values(
-                status="interrupted",
-                detail=("Run was interrupted (Sangam stopped while it "
-                        "was running), so it did not finish."))
-            .execution_options(synchronize_session=False))
-        settled += 1 if result.rowcount == 1 else 0
+    settled += await _settle(
+        MediaJob, MediaJob.status.in_(("pending", "running")),
+        (MediaJob.updated_at, MediaJob.created_at),
+        {"status": "failed",
+         "error": ("This job was interrupted (Sangam stopped while "
+                   "it was running), so it did not finish. "
+                   "Use Retry to run it again."),
+         "updated_at": datetime.now(UTC)})
+    settled += await _settle(
+        CrawlJob, CrawlJob.status == "running",
+        (CrawlJob.created_at,),
+        {"status": "failed",
+         "error": ("This crawl was interrupted (Sangam stopped "
+                   "while it was running), so it did not finish. "
+                   "Pages already saved are kept; start the crawl "
+                   "again to continue.")})
+    settled += await _settle(
+        AutomationRun, AutomationRun.status == "running",
+        (AutomationRun.created_at,),
+        {"status": "interrupted",
+         "detail": ("Run was interrupted (Sangam stopped while it "
+                    "was running), so it did not finish.")})
+    # FIX11-PERF: data-analysis runs had no recovery at all — a
+    # crash mid-run left the row ``running`` forever and the
+    # workspace polled it every second, forever. Same stale window
+    # and conditional settle as the other kinds; rerun is one click.
+    settled += await _settle(
+        DataAnalysisRun, DataAnalysisRun.status == "running",
+        (DataAnalysisRun.updated_at, DataAnalysisRun.created_at),
+        {"status": "failed",
+         "error": ("This analysis was interrupted (Sangam stopped "
+                   "while it was running), so it did not finish. "
+                   "Use Rerun to run it again."),
+         "updated_at": datetime.now(UTC)})
 
     if settled:
         await db.commit()

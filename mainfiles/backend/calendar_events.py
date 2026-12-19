@@ -55,6 +55,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy import (
     and_,
+    delete as sa_delete,
     or_,
     select,
 )
@@ -119,9 +120,59 @@ from .calendar_models import CalendarEvent, CalendarSubscription  # noqa: F401,E
 # Time helpers
 # ---------------------------------------------------------------------------
 
+# FIX24-BACKEND: Outlook/Windows exports name zones the
+# Windows way ("India Standard Time"); every such event was
+# skipped as malformed on import. Map the common names to
+# their IANA equivalents (the CLDR windowsZones mapping).
+_WINDOWS_ZONES = {
+    "India Standard Time": "Asia/Kolkata",
+    "UTC": "UTC",
+    "GMT Standard Time": "Europe/London",
+    "W. Europe Standard Time": "Europe/Berlin",
+    "Central Europe Standard Time": "Europe/Budapest",
+    "Romance Standard Time": "Europe/Paris",
+    "E. Europe Standard Time": "Europe/Chisinau",
+    "FLE Standard Time": "Europe/Kyiv",
+    "Russian Standard Time": "Europe/Moscow",
+    "Turkey Standard Time": "Europe/Istanbul",
+    "Arab Standard Time": "Asia/Riyadh",
+    "Arabian Standard Time": "Asia/Dubai",
+    "Iran Standard Time": "Asia/Tehran",
+    "Afghanistan Standard Time": "Asia/Kabul",
+    "Pakistan Standard Time": "Asia/Karachi",
+    "Bangladesh Standard Time": "Asia/Dhaka",
+    "Myanmar Standard Time": "Asia/Yangon",
+    "SE Asia Standard Time": "Asia/Bangkok",
+    "Singapore Standard Time": "Asia/Singapore",
+    "China Standard Time": "Asia/Shanghai",
+    "Taipei Standard Time": "Asia/Taipei",
+    "Korea Standard Time": "Asia/Seoul",
+    "Tokyo Standard Time": "Asia/Tokyo",
+    "AUS Eastern Standard Time": "Australia/Sydney",
+    "New Zealand Standard Time": "Pacific/Auckland",
+    "South Africa Standard Time": "Africa/Johannesburg",
+    "Egypt Standard Time": "Africa/Cairo",
+    "E. South America Standard Time": "America/Sao_Paulo",
+    "Argentina Standard Time": "America/Buenos_Aires",
+    "Atlantic Standard Time": "America/Halifax",
+    "Eastern Standard Time": "America/New_York",
+    "Central Standard Time": "America/Chicago",
+    "Mountain Standard Time": "America/Denver",
+    "US Mountain Standard Time": "America/Phoenix",
+    "Pacific Standard Time": "America/Los_Angeles",
+    "Alaskan Standard Time": "America/Anchorage",
+    "Hawaiian Standard Time": "Pacific/Honolulu",
+}
+
+
+def canonical_zone_name(name: str | None) -> str:
+    text = (name or "UTC").strip() or "UTC"
+    return _WINDOWS_ZONES.get(text, text)
+
+
 def zone(name: str | None) -> ZoneInfo:
     try:
-        return ZoneInfo((name or "UTC").strip() or "UTC")
+        return ZoneInfo(canonical_zone_name(name))
     except (ZoneInfoNotFoundError, ValueError):
         raise CalendarError(f"Unknown timezone: {name!r}") from None
 
@@ -171,10 +222,15 @@ def validate_recurrence(raw: Any) -> dict | None:  # noqa: PLR0912 — one branc
     freq = str(raw.get("freq") or "").lower()
     if freq not in FREQS:
         raise CalendarError(f"recurrence.freq must be one of {', '.join(FREQS)}")
-    try:
-        interval = int(raw.get("interval") or 1)
-    except (TypeError, ValueError, OverflowError):
-        raise CalendarError("recurrence.interval must be an integer") from None
+    # FIX16: interval 0 was silently coerced to 1 (`or 1`) while
+    # -5 refused, and bool/float/str values truncated silently.
+    # An explicit interval must be a real integer in range (the
+    # ICS RRULE parser already refuses INTERVAL=0 as unsupported).
+    raw_interval = raw.get("interval", 1)
+    if isinstance(raw_interval, bool) \
+            or not isinstance(raw_interval, int):
+        raise CalendarError("recurrence.interval must be an integer")
+    interval = raw_interval
     if not 1 <= interval <= 366:
         raise CalendarError("recurrence.interval must be between 1 and 366")
     rule: dict[str, Any] = {"freq": freq, "interval": interval}
@@ -184,18 +240,18 @@ def validate_recurrence(raw: Any) -> dict | None:  # noqa: PLR0912 — one branc
             raise CalendarError("recurrence.by_weekday is only supported for weekly")
         if not isinstance(by_weekday, list) or len(by_weekday) > 100:
             raise CalendarError("recurrence.by_weekday must be integers 0-6")
-        try:
-            days = sorted({int(d) for d in by_weekday})
-        except (TypeError, ValueError, OverflowError):
-            raise CalendarError("recurrence.by_weekday must be integers 0-6") from None
+        if any(isinstance(d, bool) or not isinstance(d, int)
+               for d in by_weekday):
+            raise CalendarError("recurrence.by_weekday must be integers 0-6")
+        days = sorted(set(by_weekday))
         if any(d < 0 or d > 6 for d in days):
             raise CalendarError("recurrence.by_weekday entries must be 0 (Mon) to 6 (Sun)")
         rule["by_weekday"] = days
     if raw.get("count") is not None:
-        try:
-            count = int(raw["count"])
-        except (TypeError, ValueError, OverflowError):
-            raise CalendarError("recurrence.count must be an integer") from None
+        if isinstance(raw["count"], bool) \
+                or not isinstance(raw["count"], int):
+            raise CalendarError("recurrence.count must be an integer")
+        count = raw["count"]
         if not 1 <= count <= 1000:
             raise CalendarError("recurrence.count must be between 1 and 1000")
         rule["count"] = count
@@ -222,10 +278,12 @@ def validate_reminders(raw: Any) -> list[int]:
         raise CalendarError("reminder_minutes must be a list of minutes-before")
     if len(raw) > 1000:  # flood guard; dedupe below keeps semantics
         raise CalendarError(f"At most {MAX_REMINDERS} reminders per event")
-    try:
-        out = sorted({int(m) for m in raw})
-    except (TypeError, ValueError, OverflowError):
-        raise CalendarError("reminder_minutes must be integers") from None
+    # FIX24-BACKEND: int() read True as 1 minute, truncated
+    # 1.9 to 1, and accepted "30" — the FIX16 interval lesson.
+    if any(isinstance(m, bool) or not isinstance(m, int)
+           for m in raw):
+        raise CalendarError("reminder_minutes must be integers")
+    out = sorted(set(raw))
     if len(out) > MAX_REMINDERS:
         raise CalendarError(f"At most {MAX_REMINDERS} reminders per event")
     if any(m < 0 or m > MAX_REMINDER_MINUTES for m in out):
@@ -242,7 +300,8 @@ def normalise_event_payload(payload: dict, *, existing: CalendarEvent | None = N
     def pick(key, current):
         return payload[key] if key in payload and payload[key] is not None else current
 
-    tz_name = str(pick("timezone", existing.timezone if existing else "UTC") or "UTC")
+    tz_name = canonical_zone_name(
+        str(pick("timezone", existing.timezone if existing else "UTC") or "UTC"))
     zone(tz_name)  # validate
     all_day = bool(pick("all_day", existing.all_day if existing else False))
     title = str(pick("title", existing.title if existing else "") or "").strip()
@@ -291,6 +350,16 @@ def normalise_event_payload(payload: dict, *, existing: CalendarEvent | None = N
 
     if "recurrence" in payload:
         recurrence = validate_recurrence(payload["recurrence"])
+        # FIX16: an until date before the first occurrence saved
+        # happily and the event simply never repeated. Only an
+        # explicitly supplied rule is checked, so editing an old
+        # event whose series already ended stays possible.
+        if recurrence and recurrence.get("until"):
+            until_date = date.fromisoformat(recurrence["until"])
+            if until_date < starts.astimezone(zone(tz_name)).date():
+                raise CalendarError(
+                    "recurrence.until must not be before the "
+                    "event start date")
     elif existing is not None and existing.recurrence_json:
         recurrence = _safe_recurrence(existing.recurrence_json)
     else:
@@ -615,7 +684,17 @@ async def fire_due_reminders(db, *, user_id: str | None = None,
     # and is filtered by _safe_reminders/expand_event as before, so
     # firing behaviour is identical; checked_events now counts the
     # candidate rows actually checked, not the whole table.
-    query = select(CalendarEvent).where(
+    # FIX30-C: light columns — the tick hauled every candidate's
+    # description (1,000 x 20 KB in the bench) although firing reads
+    # title/location/times/zone/rule only; expand_event's occurrence
+    # dicts are internal here (start/end), so a namespace with a
+    # blank description is exact.
+    query = select(
+        CalendarEvent.id, CalendarEvent.user_id, CalendarEvent.title,
+        CalendarEvent.location, CalendarEvent.starts_at,
+        CalendarEvent.ends_at, CalendarEvent.timezone,
+        CalendarEvent.all_day, CalendarEvent.recurrence_json,
+        CalendarEvent.reminder_minutes_json).where(
         CalendarEvent.reminder_minutes_json.is_not(None),
         CalendarEvent.reminder_minutes_json != "",
         CalendarEvent.reminder_minutes_json != "[]",
@@ -626,7 +705,13 @@ async def fire_due_reminders(db, *, user_id: str | None = None,
         ))
     if user_id:
         query = query.where(CalendarEvent.user_id == user_id)
-    rows = (await db.execute(query)).scalars().all()
+    from types import SimpleNamespace  # noqa: PLC0415 — light-row stand-in
+
+    rows = [SimpleNamespace(
+        **row._mapping, description="", color="", source="",
+        external_uid=None, subscription_id=None, created_at=None,
+        updated_at=None)
+        for row in (await db.execute(query)).all()]
     # P46-PERF: a due reminder stays due until its event ends, so a
     # "1 day before" reminder was re-checked every minute for 24 h:
     # two SELECTs per due reminder per tick (its own existence check
@@ -713,12 +798,31 @@ async def start_calendar_reminder_loop() -> None:
 # ---------------------------------------------------------------------------
 
 def _unescape_ics(text: str) -> str:
-    return (text.replace("\\n", "\n").replace("\\N", "\n")
-            .replace("\\,", ",").replace("\\;", ";").replace("\\\\", "\\"))
+    # FIX24-BACKEND: chained replaces corrupted literal
+    # backslash sequences — a title holding the two characters
+    # "\n" (C:\new) exported escaped, then unescaped by first
+    # matching the second backslash + n as a newline. One
+    # left-to-right pass, unknown escapes kept verbatim.
+    def _one(match: re.Match) -> str:
+        char = match.group(1)
+        if char in "nN":
+            return "\n"
+        if char in ",;\\":
+            return char
+        return "\\" + char
+
+    return re.sub(r"\\(.)", _one, text, flags=re.DOTALL)
 
 
 def _escape_ics(text: str) -> str:
-    return (text.replace("\\", "\\\\").replace("\n", "\\n")
+    # FIX14-BACKEND: a bare CR was not escaped, so a title like
+    # "Real\rSUMMARY:Fake" exported a second SUMMARY line (our
+    # own parser splits on CR too — verified round-trip), and
+    # "x\rBEGIN:VEVENT" injected a whole event into the export
+    # and into CalDAV pushes. CR/CRLF become the escaped \\n.
+    return (str(text or "").replace("\\", "\\\\")
+            .replace("\r\n", "\\n").replace("\r", "\\n")
+            .replace("\n", "\\n")
             .replace(",", "\\,").replace(";", "\\;"))
 
 
@@ -727,10 +831,10 @@ def _parse_ics_datetime(value: str, params: dict) -> tuple[datetime, str, bool]:
     value = value.strip()
     if params.get("VALUE") == "DATE" or re.fullmatch(r"\d{8}", value):
         day = datetime.strptime(value, "%Y%m%d").date()
-        tz_name = params.get("TZID") or "UTC"
+        tz_name = canonical_zone_name(params.get("TZID"))
         return (datetime.combine(day, time.min, zone(tz_name)).astimezone(UTC),
                 tz_name, True)
-    tz_name = params.get("TZID") or "UTC"
+    tz_name = canonical_zone_name(params.get("TZID"))
     if value.endswith("Z"):
         dt = datetime.strptime(value, "%Y%m%dT%H%M%SZ").replace(tzinfo=UTC)
         return dt, tz_name if params.get("TZID") else "UTC", False
@@ -860,6 +964,13 @@ def _parse_ics_property(current: dict, line: str, in_alarm: bool,
                         f"event has more than {MAX_EXDATES} EXDATEs")
                 dt, _, _ = _parse_ics_datetime(chunk, params)
                 current["exdates"].append(iso_utc(dt))
+    elif name == "STATUS":
+        current["status"] = value.strip().upper()
+    elif name in ("RDATE", "RECURRENCE-ID"):
+        # FIX24-BACKEND: extra occurrence dates / per-occurrence
+        # overrides were silently dropped, so an imported series
+        # quietly lost occurrences. Report them unsupported.
+        unsupported.append(name)
 
 
 def parse_ics(text: str) -> dict:  # noqa: PLR0912, PLR0915 — one branch per iCal property
@@ -890,6 +1001,15 @@ def parse_ics(text: str) -> dict:  # noqa: PLR0912, PLR0915 — one branch per i
             continue
         if line == "END:VEVENT":
             if current is not None:
+                if current.get("status") == "CANCELLED":
+                    # FIX24-BACKEND: a cancelled event imported
+                    # as a live one. Skip it and say so; deleting
+                    # an already-imported copy on re-import is
+                    # not done here (reported, not silent).
+                    skipped += 1
+                    unsupported.append("STATUS:CANCELLED")
+                    current = None
+                    continue
                 try:
                     events.append(_finish_ics_event(current))
                 except (CalendarError, ValueError, KeyError, OverflowError):
@@ -956,6 +1076,8 @@ def _finish_ics_event(raw: dict) -> dict:
 
 
 def _fold(line: str) -> str:
+    # Lone surrogates in a corrupt row must not crash the export.
+    line = line.encode("utf-8", "replace").decode("utf-8")
     out = []
     while len(line.encode()) > 73:
         cut = 73
@@ -969,6 +1091,17 @@ def _fold(line: str) -> str:
 
 def _ics_dt(dt: datetime, tz_name: str, all_day: bool) -> tuple[str, str]:
     """(property suffix, value) for DTSTART/DTEND."""
+    # FIX14-BACKEND: TZID is interpolated into the property line;
+    # a corrupt timezone value must never break out of it (or
+    # crash the export) — anything that is not a plain zone name
+    # exports as UTC.
+    if not tz_name or not re.fullmatch(r"[A-Za-z0-9/_+.-]{1,64}", tz_name):
+        tz_name = "UTC"
+    else:
+        try:
+            zone(tz_name)
+        except CalendarError:
+            tz_name = "UTC"
     aware = dt.replace(tzinfo=UTC)
     if all_day:
         local = aware.astimezone(zone(tz_name))
@@ -985,7 +1118,8 @@ def export_ics(events: list[CalendarEvent]) -> str:
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     for ev in events:
         lines.append("BEGIN:VEVENT")
-        lines.append(f"UID:{ev.external_uid or f'sangam-{ev.id}@sangam'}")
+        lines.append(
+            f"UID:{_escape_ics(ev.external_uid or f'sangam-{ev.id}@sangam')}")
         lines.append(f"DTSTAMP:{stamp}")
         suffix, value = _ics_dt(ev.starts_at, ev.timezone, ev.all_day)
         lines.append(f"DTSTART{suffix}:{value}")
@@ -1035,6 +1169,30 @@ async def upsert_imported_events(db, user_id: str, payloads: list[dict], *,
     """
     imported = updated = 0
     seen_uids: set[str] = set()
+    # FIX13-PERF: preload every referenced row in chunked IN queries
+    # (measured: 100-event import was 200 queries new / 100 existing —
+    # one select per event, plus a db.get per own-export UID). The
+    # maps preserve the old semantics exactly, including a duplicate
+    # UID inside one payload updating the row its first copy made.
+    uids = [p.get("external_uid") for p in payloads if p.get("external_uid")]
+    by_uid: dict[str, CalendarEvent] = {}
+    for start in range(0, len(uids), 500):
+        rows = (await db.execute(select(CalendarEvent).where(
+            CalendarEvent.user_id == user_id,
+            CalendarEvent.external_uid.in_(uids[start:start + 500])))
+        ).scalars().all()
+        for row in rows:
+            by_uid.setdefault(row.external_uid, row)
+    own_ids = [u[7:-7] for u in uids
+               if u.startswith("sangam-") and u.endswith("@sangam")]
+    by_own_id: dict[str, CalendarEvent] = {}
+    for start in range(0, len(own_ids), 500):
+        rows = (await db.execute(select(CalendarEvent).where(
+            CalendarEvent.id.in_(own_ids[start:start + 500])))
+        ).scalars().all()
+        for row in rows:
+            if row.user_id == user_id:
+                by_own_id[row.id] = row
     for payload in payloads:
         uid = payload.get("external_uid")
         values = normalise_event_payload(
@@ -1043,9 +1201,7 @@ async def upsert_imported_events(db, user_id: str, payloads: list[dict], *,
         own_export = False
         if uid:
             seen_uids.add(uid)
-            existing = (await db.execute(select(CalendarEvent).where(
-                CalendarEvent.user_id == user_id,
-                CalendarEvent.external_uid == uid))).scalars().first()
+            existing = by_uid.get(uid)
             if existing is None and uid.startswith("sangam-") \
                     and uid.endswith("@sangam"):
                 # FIX8-CUSTOMER: our own export writes UID
@@ -1053,8 +1209,8 @@ async def upsert_imported_events(db, user_id: str, payloads: list[dict], *,
                 # carry no external_uid), so re-importing that export
                 # into the same account duplicated every event instead
                 # of deduping by UID as documented. Resolve the id.
-                own = await db.get(CalendarEvent, uid[7:-7])
-                if own is not None and own.user_id == user_id:
+                own = by_own_id.get(uid[7:-7])
+                if own is not None:
                     existing = own
                     own_export = True
         if existing is not None:
@@ -1069,9 +1225,12 @@ async def upsert_imported_events(db, user_id: str, payloads: list[dict], *,
                 existing.subscription_id = subscription_id
             updated += 1
         else:
-            db.add(CalendarEvent(
+            created = CalendarEvent(
                 user_id=user_id, external_uid=uid, source=source,
-                subscription_id=subscription_id, **values))
+                subscription_id=subscription_id, **values)
+            db.add(created)
+            if uid:
+                by_uid[uid] = created
             imported += 1
     await db.flush()
     return {"imported": imported, "updated": updated, "seen_uids": seen_uids}
@@ -1084,13 +1243,13 @@ async def sync_subscription(db, sub: CalendarSubscription, *,
     ``fetch`` is injectable for tests. Never raises: the outcome is
     recorded on the row (``last_error``) and returned honestly.
     """
-    from .ingest_url import IngestUrlError, validate_url  # noqa: PLC0415 — lazy: avoids import cycle / startup weight
+    from .ingest_url import IngestUrlError, validate_url_async  # noqa: PLC0415 — lazy: avoids import cycle / startup weight
 
     url = sub.url()
     if url.lower().startswith("webcal://"):
         url = "https://" + url[len("webcal://"):]
     try:
-        validate_url(url)  # SSRF guard: public hosts only, no credentials
+        await validate_url_async(url)  # SSRF guard: public hosts only, no credentials
         if fetch is not None:
             text = await fetch(url)
         else:
@@ -1111,13 +1270,18 @@ async def sync_subscription(db, sub: CalendarSubscription, *,
         result = await upsert_imported_events(
             db, sub.user_id, parsed["events"], source="subscription",
             subscription_id=sub.id)
-        stale = (await db.execute(select(CalendarEvent).where(
-            CalendarEvent.subscription_id == sub.id))).scalars().all()
-        removed = 0
-        for ev in stale:
-            if ev.external_uid and ev.external_uid not in result["seen_uids"]:
-                await db.delete(ev)
-                removed += 1
+        # FIX13-PERF: two columns + chunked bulk delete, not every
+        # stale row hydrated whole and ORM-deleted one by one.
+        stale = (await db.execute(select(
+            CalendarEvent.id, CalendarEvent.external_uid).where(
+            CalendarEvent.subscription_id == sub.id))).all()
+        stale_ids = [ev_id for ev_id, ev_uid in stale
+                     if ev_uid and ev_uid not in result["seen_uids"]]
+        for start in range(0, len(stale_ids), 500):
+            await db.execute(sa_delete(CalendarEvent).where(
+                CalendarEvent.id.in_(stale_ids[start:start + 500]))
+                .execution_options(synchronize_session=False))
+        removed = len(stale_ids)
         sub.last_synced_at = datetime.now(UTC).replace(tzinfo=None)
         sub.last_error = None
         await db.commit()
@@ -1140,11 +1304,11 @@ async def _fetch_ics(url: str) -> str:
         BodyTooLarge,
         pinned_stream,
         read_capped,
-        resolve_url,
+        resolve_url_async,
     )
     # P15-STRESS: pinned to the validated addresses, not re-resolved.
     async with pinned_stream(
-            resolve_url(url), "GET",
+            await resolve_url_async(url), "GET",
             headers={"Accept": "text/calendar"},
             timeout=15.0) as response:
         if response.status_code != 200:

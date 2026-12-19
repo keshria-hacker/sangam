@@ -35,6 +35,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import subprocess
 import sys
 import time
@@ -145,7 +146,11 @@ def config_protection_hook(tool_name: str, args: dict[str, Any],
     path = str(args.get("path") or "")
     basename = path.replace("\\", "/").rsplit("/", 1)[-1]
     for rule_id, pattern in CONFIG_DENYLIST_PATTERNS:
-        if pattern.match(basename):
+        # FIX27-SEC: the policy twin learned case variants in
+        # FIX5 (.ESLintrc), this hook did not — the chat executor
+        # path only runs the hook.
+        if pattern.match(basename) or re.match(
+                pattern.pattern, basename, re.IGNORECASE):
             return HookDecision(
                 block=True,
                 reason=f"Blocked by {rule_id}: editing {basename} is not "
@@ -359,38 +364,16 @@ def format_stop_report(checks: list[StopCheck]) -> str:
 # ---------------------------------------------------------------------------
 # Durable approvals (DB table; replaces ephemeral-only _approval_gates)
 # ---------------------------------------------------------------------------
-# The model lives here — not in models.py — because this worker may not
-# edit models.py. It registers on the shared Base metadata, so
-# ``init_db``'s ``Base.metadata.create_all`` creates the table once this
-# module has been imported (code_agent imports it, and every route that
-# runs the agent imports code_agent first).
-
-from .tolerant_types import TolerantText as Text  # FIX4-REL
-from sqlalchemy.orm import Mapped, mapped_column  # noqa: E402
-
-from .database import Base  # noqa: E402
+# FIX16-SPEED: the table lives in the light agent_approval_models
+# module so startup table registration does not compile this whole
+# hook-policy module; re-exported here unchanged for importers.
+from .agent_approval_models import AgentApproval  # noqa: E402,F401
 
 APPROVAL_STATUSES = ("pending", "approved", "denied", "timeout", "cancelled")
 _APPROVAL_ARGUMENT_FIELDS = frozenset({
     "path", "content", "command", "code", "language", "script", "args",
     "old_text", "new_text", "old_string", "new_string", "query",
 })
-
-
-class AgentApproval(Base):
-    """One durable approval decision for one agent tool call."""
-
-    __tablename__ = "agent_approvals"
-
-    id: Mapped[str] = mapped_column(Text, primary_key=True)
-    run_id: Mapped[str | None] = mapped_column(Text, nullable=True)
-    tool: Mapped[str] = mapped_column(Text)
-    args_json: Mapped[str] = mapped_column(Text, default="{}")
-    status: Mapped[str] = mapped_column(Text, default="pending")
-    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(
-        default=lambda: datetime.now(UTC))
-    decided_at: Mapped[datetime | None] = mapped_column(nullable=True)
 
 
 async def record_approval_row(db: Any, approval_id: str, tool: str,

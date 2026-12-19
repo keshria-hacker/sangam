@@ -4,6 +4,7 @@ declarative class that models.py builds ORM tables from.
 """
 import os
 from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 from typing import Any
 
 from sqlalchemy import event
@@ -1144,7 +1145,7 @@ def _register_models() -> None:
         gotify_models,  # P40-PERF: tables (was via gotify)
         habit_models,
         hook_models,  # P40-PERF: tables (was via hook_monitor)
-        hooks,  # FIX8-CUSTOMER: agent_approvals table (was import-order only)
+        agent_approval_models,  # FIX16-SPEED: agent_approvals table, light
         kb_sync_models,  # P41-PERF: tables (was via kb_sync; api-only before)
         hunt_models,  # P38-PERF: hunt tables (was via hunt_campaign)
         lan_pairing,
@@ -1161,7 +1162,7 @@ def _register_models() -> None:
         quality_loop_models,  # P39-PERF: quality tables (was via quality_loop)
         quick_note_models,  # P40-PERF: tables (was via quick_notes)
         run_snapshot_models,  # P40-PERF: tables (was via run_file_snapshots)
-        security_guardrails,  # FIX8-CUSTOMER: security_* tables (was import-order only)
+        security_models,  # FIX16-SPEED: security_* tables, light
         run_guardrail_models,  # P38-PERF: guardrail tables (was via run_guardrails, 85 KB)
         run_memory_models,  # P39-PERF: run-memory tables (was via run_memory)
         spec_chain_models,  # P39-PERF: spec-chain tables (was via spec_chain)
@@ -1341,9 +1342,37 @@ async def reset_db() -> None:
         await ensure_perf_indexes(conn)
 
 
+@asynccontextmanager
+async def shielded_session() -> AsyncGenerator[AsyncSession]:
+    """Own-session context manager with a disconnect-safe close.
+
+    FIX19-E2E: a client disconnect mid-request cancels the task;
+    the session close was cancelled with it, so SQLAlchemy
+    terminated the pooled aiosqlite connection and printed a
+    traceback in the owner's console. Shield the close so the
+    connection returns to the pool cleanly in the background;
+    cancellation itself still propagates. FIX21-E2E: the chat
+    stream's own sessions (stream_db/clarify_db) hit the same
+    traceback on reload mid-stream, so they use this too.
+    """
+    import asyncio
+
+    session = AsyncSessionLocal()
+    try:
+        yield session
+    finally:
+        close_task = asyncio.ensure_future(session.close())
+        try:
+            await asyncio.shield(close_task)
+        except asyncio.CancelledError:
+            close_task.add_done_callback(
+                lambda t: None if t.cancelled() else t.exception())
+            raise
+
+
 async def get_db() -> AsyncGenerator[AsyncSession]:
     """FastAPI dependency — yields a request-scoped async session."""
-    async with AsyncSessionLocal() as session:
+    async with shielded_session() as session:
         yield session
 
 

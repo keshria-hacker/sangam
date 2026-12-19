@@ -294,22 +294,18 @@ async def _record_attempt(  # noqa: PLR0913 — one attempt row is user + event 
     )
     db.add(attempt)
     await db.flush()
+    # FIX9-SPEED: bulk delete over a subquery — the stale id list
+    # was unbounded (a journal far past retention could exceed
+    # SQLite's variable limit in the IN list).
     stale = (
-        (
-            await db.execute(
-                select(GotifyDeliveryAttempt.id)
-                .where(
-                    GotifyDeliveryAttempt.user_id == user_id,
-                )
-                .order_by(desc(GotifyDeliveryAttempt.attempted_at), desc(GotifyDeliveryAttempt.id))
-                .offset(DELIVERY_RETENTION)
-            )
-        )
-        .scalars()
-        .all()
+        select(GotifyDeliveryAttempt.id)
+        .where(GotifyDeliveryAttempt.user_id == user_id)
+        .order_by(desc(GotifyDeliveryAttempt.attempted_at),
+                  desc(GotifyDeliveryAttempt.id))
+        .offset(DELIVERY_RETENTION)
     )
-    if stale:
-        await db.execute(delete(GotifyDeliveryAttempt).where(GotifyDeliveryAttempt.id.in_(stale)))
+    await db.execute(delete(GotifyDeliveryAttempt).where(
+        GotifyDeliveryAttempt.id.in_(stale)))
     return attempt
 
 

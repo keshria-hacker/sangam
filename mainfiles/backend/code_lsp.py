@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import ast
 import json
+import os
 import re
 from pathlib import Path
 from typing import Any
@@ -62,17 +63,32 @@ def _read(root: Path, rel: str) -> str:
 
 
 def _iter_code_files(root: Path):
+    # FIX26-B: sorted(rglob("*")) materialised every path in the
+    # workspace — venv/node_modules included, skipped only after
+    # enumeration — before the 500-file cap could bite. Prune
+    # skip-dirs during the walk and sort only code candidates;
+    # the yielded set/order (first MAX_FILES eligible in sorted
+    # order) is identical.
+    candidates: list[Path] = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if d not in _SKIP_DIRS]
+        for name in filenames:
+            path = Path(dirpath) / name
+            if path.suffix in CODE_SUFFIXES \
+                    and not is_secret_name(name):
+                candidates.append(path)
+    candidates.sort()
     count = 0
-    for path in sorted(root.rglob("*")):
+    for path in candidates:
         if count >= MAX_FILES:
             return
-        if any(part in _SKIP_DIRS for part in path.relative_to(root).parts):
+        try:
+            if path.is_file() \
+                    and path.stat().st_size <= MAX_FILE_BYTES:
+                count += 1
+                yield path
+        except OSError:
             continue
-        if path.is_file() and path.suffix in CODE_SUFFIXES \
-                and not is_secret_name(path.name) \
-                and path.stat().st_size <= MAX_FILE_BYTES:
-            count += 1
-            yield path
 
 
 def _range(line: int, col: int, end_col: int) -> dict:
@@ -196,8 +212,12 @@ def definitions(root: Path, rel: str = "", line: int = 0,
                 "note": "No identifier at that position."}
     found = []
     for path in _iter_code_files(root):
+        if len(found) >= MAX_RESULTS:
+            break  # FIX26-B: was break-inner only; kept parsing all files
         frel = str(path.relative_to(root))
         text = path.read_text(encoding="utf-8", errors="replace")
+        if word not in text:
+            continue  # a definition of `word` contains `word`
         for sym in symbols_for_text(frel, text):
             if sym["name"] == word or sym["qualname"] == word:
                 found.append({
@@ -264,6 +284,8 @@ def completion(root: Path, rel: str, line: int = 0, character: int = 0,
     for path in _iter_code_files(root):
         frel = str(path.relative_to(root))
         ftext = path.read_text(encoding="utf-8", errors="replace")
+        if prefix and prefix not in ftext:
+            continue  # a symbol starting with `prefix` contains it
         for sym in symbols_for_text(frel, ftext):
             if sym["name"].startswith(prefix) and sym["name"] != prefix:
                 items.setdefault(sym["name"], {

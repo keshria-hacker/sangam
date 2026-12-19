@@ -88,8 +88,24 @@ def _strip_links(text: str) -> str:
                 if close + 1 < n and text[close + 1] == "(":
                     pi = bisect.bisect_right(parens, close + 1)
                     if pi < len(parens):
+                        end = parens[pi]
+                        # FIX23-BACKEND: URLs with parentheses
+                        # (Wikipedia-style .../a_(b)) ended at the
+                        # first ")", leaking a stray ")" into the
+                        # exported text. Balance parens, capped so
+                        # bracket-heavy text stays near-linear.
+                        depth, scan = 1, close + 2
+                        limit = min(n, close + 2 + 2048)
+                        while scan < limit and depth:
+                            if text[scan] == "(":
+                                depth += 1
+                            elif text[scan] == ")":
+                                depth -= 1
+                                if not depth:
+                                    end = scan
+                            scan += 1
                         out.append(text[start + 1:close])
-                        i = parens[pi] + 1
+                        i = end + 1
                         continue
         out.append(text[i])
         i += 1
@@ -98,8 +114,16 @@ def _strip_links(text: str) -> str:
 
 def _clean_inline(text: str) -> str:
     text = _strip_links(text)
-    text = re.sub(r"(\*\*|__)(.{1,2000}?)\1", r"\2", text)
-    text = re.sub(r"(\*|_)(.{1,2000}?)\1", r"\2", text)
+    # FIX24-BACKEND: intraword underscores are not emphasis —
+    # "my_file_name" exported as "myfilename" and "2 * 3 * 4"
+    # lost its multiplication signs. Underscore emphasis needs
+    # word boundaries; asterisk emphasis cannot hug spaces.
+    text = re.sub(r"\*\*(?=\S)(.{1,2000}?)(?<=\S)\*\*", r"\1", text)
+    text = re.sub(r"(?<![\w])__(?=\S)(.{1,2000}?)(?<=\S)__(?![\w])",
+                  r"\1", text)
+    text = re.sub(r"\*(?=\S)([^*\n]{1,2000}?)(?<=\S)\*", r"\1", text)
+    text = re.sub(r"(?<![\w])_(?=\S)([^_\n]{1,2000}?)(?<=\S)_(?![\w])",
+                  r"\1", text)
     text = re.sub(r"`([^`]{1,2000})`", r"\1", text)
     return text.strip()
 
@@ -110,14 +134,19 @@ def _clean_inline(text: str) -> str:
 # exporters used to leak the raw syntax. Mirroring the preview exactly:
 # first definition wins, notes number by first reference, an undefined
 # reference stays literal, an unreferenced definition is dropped, and
-# code fences are never touched. References become a [[FNn]] token the
+# code fences are never touched. References become a private-use
+# token the
 # per-format writers turn into a real Word footnote, a linked HTML
 # superscript, or a plain [n]; Markdown export keeps the native syntax.
 _FOOTNOTE_DEF = re.compile(
     r"^ {0,3}\[\^([\w-]+)\]:[ \t]*([^\n]*(?:\n(?: {4}|\t)[^\n]*)*)",
     re.MULTILINE)
 _FOOTNOTE_REF = re.compile(r"\[\^([\w-]+)\]")
-_FOOTNOTE_TOKEN = re.compile(r"\[\[FN(\d+)\]\]")
+# FIX24-BACKEND: the token used to be literal bracketed
+# text, so a document merely mentioning it exported with a
+# phantom footnote superscript. Private-use markers cannot
+# collide with typed content.
+_FOOTNOTE_TOKEN = re.compile(r"\ue000FN(\d+)\ue001")
 
 
 def _footnote_parts(content: str) -> list[tuple[bool, str]]:
@@ -139,7 +168,7 @@ def _footnote_parts(content: str) -> list[tuple[bool, str]]:
 
 
 def _extract_footnotes(content: str) -> tuple[str, list[str]]:
-    """(content with [[FNn]] tokens, note texts in number order)."""
+    """(content with footnote tokens, note texts in number order)."""
     if "[^" not in content:
         return content, []
     parts = _footnote_parts(content)
@@ -161,7 +190,7 @@ def _extract_footnotes(content: str) -> tuple[str, list[str]]:
             return match.group(0)
         if label not in numbers:
             numbers[label] = len(numbers) + 1
-        return f"[[FN{numbers[label]}]]"
+        return f"\ue000FN{numbers[label]}\ue001"
 
     out = []
     for is_code, segment in parts:
@@ -183,7 +212,14 @@ def _footnote_brackets(text: str) -> str:
 def _split_table_row(line: str) -> list[str]:
     """Table row cells; \\| is a literal pipe inside a cell."""
     cells, cur, i = [], "", 0
-    body = line.strip().strip("|")
+    # FIX24-BACKEND: strip("|") ate empty first/last cells
+    # ("| | b |" lost its first column, shifting the row).
+    # Remove only the one outer pipe on each side.
+    body = line.strip()
+    if body.startswith("|"):
+        body = body[1:]
+    if body.endswith("|") and not body.endswith("\\|"):
+        body = body[:-1]
     while i < len(body):
         if body[i] == "\\" and i + 1 < len(body) and body[i + 1] in "|\\":
             cur += body[i + 1]
@@ -197,6 +233,22 @@ def _split_table_row(line: str) -> list[str]:
             i += 1
     cells.append(cur.strip())
     return cells
+
+
+def _bullet_text(stripped: str) -> str:
+    """Bullet payload keeping the task state.
+
+    FIX24-BACKEND: "- [x] done" and "- [ ] open" both exported
+    as plain bullets — done and open tasks were
+    indistinguishable in every format but Markdown.
+    """
+    match = re.match(r"^[-*+]\s+(?:\[([ xX])\]\s+)?(.*)$", stripped)
+    if not match:
+        return stripped
+    state, rest = match.group(1), match.group(2)
+    if state is None:
+        return rest
+    return f"[{'x' if state in 'xX' else ' '}] {rest}"
 
 
 def _blocks(content: str) -> list[tuple[str, object]]:
@@ -229,7 +281,7 @@ def _blocks(content: str) -> list[tuple[str, object]]:
         elif re.match(r"^([-*_])(\s*\1){2,}$", stripped):
             blocks.append(("rule", ""))
         elif re.match(r"^[-*+]\s+", stripped):
-            blocks.append(("bullet", _clean_inline(re.sub(r"^[-*+]\s+(\[[ xX]\]\s+)?", "", stripped))))
+            blocks.append(("bullet", _clean_inline(_bullet_text(stripped))))
         elif re.match(r"^\d+[.)]\s+", stripped):
             blocks.append(("number", _clean_inline(re.sub(r"^\d+[.)]\s+", "", stripped))))
         elif stripped:
@@ -274,7 +326,7 @@ def _rich_blocks(content: str) -> list[tuple[str, object]]:
         elif re.match(r"^([-*_])(\s*\1){2,}$", stripped):
             blocks.append(("rule", ""))
         elif re.match(r"^[-*+]\s+", stripped):
-            blocks.append(("bullet", re.sub(r"^[-*+]\s+(\[[ xX]\]\s+)?", "", stripped)))
+            blocks.append(("bullet", _bullet_text(stripped)))
         elif re.match(r"^\d+[.)]\s+", stripped):
             blocks.append(("number", re.sub(r"^\d+[.)]\s+", "", stripped)))
         elif stripped:
@@ -298,21 +350,32 @@ def _inline_runs(text: str, bold: bool = False, italic: bool = False,  # noqa: P
     plain = {"bold": bold, "italic": italic, "code": False,
              "href": None, "footnote": None}
     if depth > 4 or not any(mark in text for mark in
-                            ("*", "_", "`", "](", "[[FN")):
+                            ("*", "_", "`", "](", "\ue000FN")):
         return [{**plain, "text": text}] if text else []
     parts = []
-    if "[[FN" in text:
-        parts.append(r"\[\[FN(?P<fn>\d+)\]\]")
+    if "\ue000FN" in text:
+        parts.append(r"\ue000FN(?P<fn>\d+)\ue001")
     if "](" in text:
-        parts.append(r"!\[(?P<alt>[^\]]{0,500})\]\([^\s)]{0,2000}\)")
-        parts.append(r"\[(?P<label>[^\]]{1,500})\]\((?P<url>[^\s)]{1,2000})\)")
+        # FIX24-BACKEND: a parenthesised URL (Wikipedia-style
+        # .../a_(b)) truncated the rich-path href at the first
+        # ")" and leaked a stray ")" — the plain path was
+        # fixed in FIX23, this one was not. One balanced level.
+        url = r"(?:[^\s()]|\([^\s()]*\))"
+        parts.append(r"!\[(?P<alt>[^\]]{0,500})\]\(" + url + r"{0,2000}\)")
+        parts.append(r"\[(?P<label>[^\]]{1,500})\]\((?P<url>"
+                     + url + r"{1,2000})\)")
     if "**" in text or "__" in text:
-        parts.append(r"\*\*(?P<bold>.{1,2000}?)\*\*")
-        parts.append(r"__(?P<bold2>.{1,2000}?)__")
+        parts.append(r"\*\*(?=\S)(?P<bold>.{1,2000}?)(?<=\S)\*\*")
+        parts.append(
+            r"(?<![\w])__(?=\S)(?P<bold2>.{1,2000}?)(?<=\S)__(?![\w])")
     if "*" in text:
-        parts.append(r"(?<![\w*])\*(?P<ital>[^*\n]{1,2000}?)\*(?![\w*])")
+        # FIX24-BACKEND: "2 * 3 * 4" is multiplication, not
+        # emphasis hugging spaces.
+        parts.append(
+            r"(?<![\w*])\*(?=\S)(?P<ital>[^*\n]{1,2000}?)(?<=\S)\*(?![\w*])")
     if "_" in text:
-        parts.append(r"(?<![\w_])_(?P<ital2>[^_\n]{1,2000}?)_(?![\w_])")
+        parts.append(
+            r"(?<![\w_])_(?=\S)(?P<ital2>[^_\n]{1,2000}?)(?<=\S)_(?![\w_])")
     if "`" in text:
         parts.append(r"`(?P<code>[^`\n]{1,2000})`")
     pattern = re.compile("|".join(parts))
@@ -351,7 +414,7 @@ def _inline_html(text: str) -> str:
     out = []
     for run in _inline_runs(text):
         if run["footnote"]:
-            out.append(f"[[FN{run['footnote']}]]")
+            out.append(f"\ue000FN{run['footnote']}\ue001")
             continue
         piece = html_lib.escape(run["text"])
         if run["code"]:
@@ -571,7 +634,7 @@ def _docx_add_footnotes(doc, notes: list[str]) -> None:
 
 def _docx_fill(paragraph, text: str, notes: list[str]) -> None:
     """Paragraph text as real Word runs: bold/italic/code, hyperlinks,
-    and [[FNn]] tokens as footnote references (P21-OFFICE)."""
+    and footnote tokens as footnote references (P21-OFFICE)."""
     from docx.oxml import parse_xml  # noqa: PLC0415
     from docx.oxml.ns import nsdecls  # noqa: PLC0415
 
@@ -622,8 +685,7 @@ def _tracked_line(line: str) -> tuple[str | None, str]:
     if m:
         return f"Heading {min(len(m.group(1)), 3)}", _clean_inline(m.group(2))
     if re.match(r"^[-*+]\s+", stripped):
-        return "List Bullet", _clean_inline(
-            re.sub(r"^[-*+]\s+(\[[ xX]\]\s+)?", "", stripped))
+        return "List Bullet", _clean_inline(_bullet_text(stripped))
     if re.match(r"^\d+[.)]\s+", stripped):
         return "List Number", _clean_inline(
             re.sub(r"^\d+[.)]\s+", "", stripped))
@@ -860,18 +922,33 @@ def _num(value: str):
     # A text cell that looks like a formula must stay text in Excel
     # (formula injection — P11-STRESS), and non-finite numbers are
     # not valid cell values.
+    # FIX23-BACKEND: the formula guard ran before the number check,
+    # so every negative amount ("-500") exported as the text
+    # "'-500" and Excel sums silently skipped it. A plain number
+    # (sign included) is a number; only non-numeric formula shapes
+    # ("-2+2", "=SUM(..)", "@SUM(..)") stay guarded text. Leading
+    # zeros ("007", a PIN/ID) and integers past Excel's exact
+    # 15-digit precision also stay text instead of losing digits.
+    stripped = value.strip()
+    digits = stripped.lstrip("+-")
+    if digits.isdigit():
+        if (len(digits) > 1 and digits.startswith("0")) \
+                or len(digits) > 15:
+            return value
+        return int(stripped)
+    try:
+        number = float(stripped)
+    except ValueError:
+        number = None
+    if number is not None:
+        import math  # noqa: PLC0415 — export-local
+        if math.isfinite(number) and not re.fullmatch(
+                r"[+-]?0\d+(\.\d+)?", stripped):
+            return number
+        return value
     if value.lstrip(" \t\r\n")[:1] in ("=", "+", "-", "@"):
         return "'" + value
-    try:
-        return int(value)
-    except ValueError:
-        pass
-    try:
-        number = float(value)
-    except ValueError:
-        return value
-    import math  # noqa: PLC0415 — export-local
-    return number if math.isfinite(number) else value
+    return value
 
 
 def _to_pptx(title: str, content: str, artifact_type: str,

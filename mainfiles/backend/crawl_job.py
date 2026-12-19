@@ -40,6 +40,7 @@ import asyncio
 import json
 import re
 import uuid
+from collections import OrderedDict
 from datetime import UTC, datetime
 from html.parser import HTMLParser
 from urllib.parse import urljoin, urlparse
@@ -71,13 +72,20 @@ USER_AGENT = "Sangam/1.0 (+local-first)"
 #: page fetch. The route clears the flag when the crawl finishes.
 #: A flag that arrives after the crawl already finished lingers, but
 #: the job is terminal by then and can never re-run, so a stale entry
-#: is harmless.
-_CANCELLED_CRAWL_JOBS: set[str] = set()
+#: is harmless — but harmless entries still accumulated for the
+#: process life (FIX17-SPEED). Bounded LRU now; the cap is far
+#: above any plausible concurrent-crawl count, so eviction only
+#: ever drops long-stale flags for terminal jobs.
+_CANCELLED_CRAWL_JOBS: OrderedDict[str, None] = OrderedDict()
+_CANCELLED_CRAWL_JOBS_MAX = 4096
 
 
 def request_crawl_cancel(job_id: str) -> None:
     """Flag a running crawl for cooperative stop (SG-0429)."""
-    _CANCELLED_CRAWL_JOBS.add(job_id)
+    _CANCELLED_CRAWL_JOBS[job_id] = None
+    _CANCELLED_CRAWL_JOBS.move_to_end(job_id)
+    while len(_CANCELLED_CRAWL_JOBS) > _CANCELLED_CRAWL_JOBS_MAX:
+        _CANCELLED_CRAWL_JOBS.popitem(last=False)
 
 
 def is_crawl_cancelled(job_id: str) -> bool:
@@ -85,7 +93,7 @@ def is_crawl_cancelled(job_id: str) -> bool:
 
 
 def clear_crawl_cancel(job_id: str) -> None:
-    _CANCELLED_CRAWL_JOBS.discard(job_id)
+    _CANCELLED_CRAWL_JOBS.pop(job_id, None)
 
 
 #: P39-STRESS: in-process claim registry for in-flight crawls.
@@ -351,12 +359,12 @@ async def fetch_page_http(  # noqa: PLR0915 — one linear fetch pipeline
         return None
     target = None
     if not allow_local:
-        from .ingest_url import resolve_url  # noqa: PLC0415
+        from .ingest_url import resolve_url_async  # noqa: PLC0415
 
         try:
             # P15-STRESS: resolve once, pin robots + page fetches to
             # the validated addresses (no rebinding window).
-            target = resolve_url(url)
+            target = await resolve_url_async(url)
         except IngestUrlError:
             return None
     netloc = parsed.netloc
@@ -504,7 +512,7 @@ async def run_crawl(
     (a schema dict, see ``research.pipeline_upgrade.extract_schema``)
     adds typed JSON extraction per page as ``page["extracted"]``,
     alongside the Markdown/text output mode."""
-    from .ingest_url import IngestUrlError, validate_url
+    from .ingest_url import IngestUrlError, validate_url_async
 
     keywords = keywords or []
     seed_host = (urlparse(seed_url).hostname or "").lower()
@@ -599,7 +607,7 @@ async def run_crawl(
                         # which owns its validation.
                         if validate_discovered:
                             try:
-                                validate_url(link)
+                                await validate_url_async(link)
                             except IngestUrlError:
                                 continue
                     candidates.append((score_url(link, keywords, depth + 1), link, url, depth + 1))

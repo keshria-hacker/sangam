@@ -32,6 +32,7 @@ import mimetypes
 import re as _re
 import threading
 from pathlib import Path
+from stat import S_ISREG
 from typing import Any
 
 from fastapi.responses import FileResponse, Response
@@ -39,6 +40,25 @@ from fastapi.responses import FileResponse, Response
 from .config import BASE_DIR
 
 FRONTEND_DIR = BASE_DIR / "frontend"
+
+# FIX24-SPEED: the resolved frontend root, cached by the configured
+# path. static_file_response resolved it again on every asset
+# request (~52 per cold load, every revalidation after) although it
+# only changes if FRONTEND_DIR itself is repointed (tests do exactly
+# that, and the key check below picks it up). A symlink retarget of
+# the same path mid-process is the one case the old per-request
+# resolve saw sooner; the candidate path itself is still resolved
+# per request, so traversal checks are unchanged.
+_resolved_frontend: tuple[Path, Path] | None = None
+
+
+def _frontend_root() -> Path:
+    global _resolved_frontend  # noqa: PLW0603 — single-entry cache
+    cached = _resolved_frontend
+    if cached is None or cached[0] != FRONTEND_DIR:
+        cached = (FRONTEND_DIR, FRONTEND_DIR.resolve())
+        _resolved_frontend = cached
+    return cached[1]
 
 _GZIP_SUFFIXES = {".html", ".css", ".js", ".mjs", ".json", ".svg",
                   ".txt", ".xml", ".map", ".webmanifest"}
@@ -537,7 +557,7 @@ def _compressed(candidate: Path, mtime_ns: int, size: int) -> bytes:
     return compressed
 
 
-def static_file_response(
+def static_file_response(  # noqa: PLR0912 — one branch per serving rule
     rel_path: str,
     *,
     accept_encoding: str | None = None,
@@ -551,25 +571,38 @@ def static_file_response(
     tree. Extensionless paths fall back to index.html (SPA routes);
     a missing asset with an extension is None (honest 404 upstream).
     """
+    if "\x00" in rel_path:
+        # FIX18-BACKEND: resolve() raises ValueError on a NUL byte;
+        # GET /a%00b was a bare 500, not the honest 404.
+        return None
     candidate = (FRONTEND_DIR / rel_path).resolve()
     try:
-        candidate.relative_to(FRONTEND_DIR.resolve())
+        candidate.relative_to(_frontend_root())
     except ValueError:
         return None
+    # FIX24-SPEED: one stat answers existence, regular-file and the
+    # ETag/gzip fields below; the old shape paid is_file() + stat()
+    # (+ a second stat() on the binary path) per asset request.
     try:
-        is_file = candidate.is_file()
+        stat = candidate.stat()
+        if not S_ISREG(stat.st_mode):
+            stat = None
     except OSError:
         # FIX6-BB BB6-3: an over-long path component (>255 bytes)
-        # raises ENAMETOOLONG from is_file() instead of answering
-        # False — the SPA fallback returned a bare 500. Such a name
-        # cannot be a real asset; fall through to the missing-asset
-        # handling below (index for extensionless, None otherwise).
-        is_file = False
-    if not is_file:
+        # raises ENAMETOOLONG instead of answering False — the SPA
+        # fallback returned a bare 500. Such a name cannot be a
+        # real asset; fall through to the missing-asset handling
+        # below (index for extensionless, None otherwise).
+        stat = None
+    if stat is None:
         if "." in candidate.name:
             return None
         candidate = FRONTEND_DIR / "index.html"
-        if not candidate.is_file():
+        try:
+            stat = candidate.stat()
+        except OSError:
+            return None
+        if not S_ISREG(stat.st_mode):
             return None
     headers: dict[str, str] = {}
     if candidate.name == "index.html":
@@ -584,31 +617,32 @@ def static_file_response(
     if extra_headers:
         headers.update(extra_headers)
 
-    if candidate.suffix.lower() in _GZIP_SUFFIXES and accepts_gzip(accept_encoding):
-        stat = candidate.stat()
-        if _GZIP_MIN_BYTES <= stat.st_size <= _GZIP_MAX_BYTES:
-            etag = f'"{stat.st_mtime_ns:x}-{stat.st_size:x}-gz"'
-            headers.update({
-                "Content-Encoding": "gzip",
-                "Vary": "Accept-Encoding",
-                "ETag": etag,
-            })
-            if etag in {t.strip().removeprefix("W/")
-                        for t in (if_none_match or "").split(",")}:
-                return Response(status_code=304, headers=headers)
-            media_type = (mimetypes.guess_type(candidate.name)[0]
-                          or "text/plain")
-            return Response(
-                content=_compressed(candidate, stat.st_mtime_ns, stat.st_size),
-                media_type=media_type, headers=headers)
+    # FIX24-SPEED: parse If-None-Match once (both branches below
+    # rebuilt the same set).
+    etag_candidates = {t.strip().removeprefix("W/")
+                       for t in (if_none_match or "").split(",")}
+    if (candidate.suffix.lower() in _GZIP_SUFFIXES
+            and accepts_gzip(accept_encoding)
+            and _GZIP_MIN_BYTES <= stat.st_size <= _GZIP_MAX_BYTES):
+        etag = f'"{stat.st_mtime_ns:x}-{stat.st_size:x}-gz"'
+        headers.update({
+            "Content-Encoding": "gzip",
+            "Vary": "Accept-Encoding",
+            "ETag": etag,
+        })
+        if etag in etag_candidates:
+            return Response(status_code=304, headers=headers)
+        media_type = (mimetypes.guess_type(candidate.name)[0]
+                      or "text/plain")
+        return Response(
+            content=_compressed(candidate, stat.st_mtime_ns, stat.st_size),
+            media_type=media_type, headers=headers)
     # P39-MOBILE: binary assets (artwork, fonts) honour the same
     # conditional as text — FileResponse alone ignored If-None-Match
     # here, so every warm reload re-sent the artwork and fonts in
     # full (measured: the only 200s left on a warm phone reload).
-    stat = candidate.stat()
     etag = f'"{stat.st_mtime_ns:x}-{stat.st_size:x}"'
     headers["ETag"] = etag
-    if etag in {t.strip().removeprefix("W/")
-                for t in (if_none_match or "").split(",")}:
+    if etag in etag_candidates:
         return Response(status_code=304, headers=headers)
     return FileResponse(candidate, headers=headers)

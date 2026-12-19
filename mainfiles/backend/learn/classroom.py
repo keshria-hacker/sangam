@@ -8,6 +8,7 @@ concrete specifics (examples, numbers, mechanisms) — no hand-waving.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from dataclasses import dataclass
@@ -113,7 +114,10 @@ async def start_lesson(topic: str, model_id: str, db: Any, *, outline: list[dict
     scope_context = ""
     if scope is not None:
         file_ids = await resolve_scope_files(scope, db, user_id)
-        sources = retrieve_scoped_context(topic, file_ids)
+        # FIX26-B: scoped retrieval is embedding + Chroma + rerank;
+        # inline it froze the loop before the lesson even started.
+        sources = await asyncio.to_thread(
+            retrieve_scoped_context, topic, file_ids)
         scope_context = format_scope_context(scope, sources)
     if not topic:
         raise LearnError("Empty topic.")

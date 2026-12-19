@@ -489,12 +489,21 @@ def fidelity_check(original: list[dict], compressed: list[dict], owner: str) -> 
 
 
 # Compression totals per owner (for the Routes card / stats endpoint).
+# FIX17-SPEED: bounded LRU — one entry per distinct owner string
+# otherwise accumulated for the process life (the _affinity
+# precedent below).
+_COMPRESSION_TOTALS_MAX = 512
 _compression_totals: dict[str, dict[str, int]] = {}
 
 
 def _record_compression(owner: str, report: dict[str, Any]) -> None:
-    totals = _compression_totals.setdefault(owner, {
-        "requests": 0, "saved_chars": 0, "saved_est_tokens": 0})
+    totals = _compression_totals.pop(owner, None)
+    if totals is None:
+        totals = {"requests": 0, "saved_chars": 0,
+                  "saved_est_tokens": 0}
+    _compression_totals[owner] = totals  # refresh LRU recency
+    while len(_compression_totals) > _COMPRESSION_TOTALS_MAX:
+        _compression_totals.pop(next(iter(_compression_totals)))
     totals["requests"] += 1
     totals["saved_chars"] += int(report["saved_chars"])
     totals["saved_est_tokens"] += int(report["saved_est_tokens"])
@@ -534,21 +543,43 @@ def cache_key(owner: str, model: str, messages: list[dict],
     return hashlib.sha256(canonical.encode()).hexdigest()
 
 
+# FIX20-SPEED: count-bounded (256) was not byte-bounded — each
+# entry holds a full reply (text + streamed events), so 256 large
+# replies pinned 12.8 MB of text alone in the probe (256 x 50 KB)
+# and far more with real long answers. Same 16 MiB total-bytes
+# bound as the gateway idempotency store (FIX19-SPEED); a single
+# reply over the cap is not stored (its repeat re-runs).
+CACHE_MAX_BYTES = 16 * 1024 * 1024
+_CACHE_STATS_MAX = 512  # per-owner stats LRU (owner strings vary)
+
+
 class ResponseCache:
     def __init__(self) -> None:
         self._entries: OrderedDict[str, dict[str, Any]] = OrderedDict()
-        self._stats: dict[str, dict[str, int]] = {}
+        self._entries_bytes = 0
+        self._stats: OrderedDict[str, dict[str, int]] = OrderedDict()
 
     def _stat(self, owner: str) -> dict[str, int]:
-        return self._stats.setdefault(owner, {
-            "hits": 0, "misses": 0, "stores": 0, "saved_est_tokens": 0})
+        stat = self._stats.pop(owner, None)
+        if stat is None:
+            stat = {"hits": 0, "misses": 0, "stores": 0,
+                    "saved_est_tokens": 0}
+        self._stats[owner] = stat  # refresh LRU recency
+        while len(self._stats) > _CACHE_STATS_MAX:
+            self._stats.popitem(last=False)
+        return stat
+
+    def _drop(self, key: str) -> None:
+        entry = self._entries.pop(key, None)
+        if entry is not None:
+            self._entries_bytes -= int(entry.get("bytes", 0))
 
     def get(self, owner: str, key: str, *, now: float | None = None) -> dict[str, Any] | None:
         now = time.time() if now is None else now
         entry = self._entries.get(key)
         if entry is None or entry["owner"] != owner or entry["expires"] <= now:
             if entry is not None and entry["expires"] <= now:
-                del self._entries[key]
+                self._drop(key)
             self._stat(owner)["misses"] += 1
             return None
         self._entries.move_to_end(key)
@@ -560,20 +591,32 @@ class ResponseCache:
     def put(self, owner: str, key: str, model: str, payload: dict[str, Any],  # noqa: PLR0913 — cache entry fields
             ttl_seconds: float, *, now: float | None = None) -> None:
         now = time.time() if now is None else now
-        while len(self._entries) >= CACHE_MAX_ENTRIES:
-            self._entries.popitem(last=False)
+        try:
+            size = len(json.dumps(payload, ensure_ascii=False,
+                                  default=str).encode("utf-8"))
+        except (TypeError, ValueError):
+            size = CACHE_MAX_BYTES + 1
+        if size > CACHE_MAX_BYTES:
+            return  # too large to pin; the repeat simply re-runs
+        self._drop(key)
+        while self._entries and (
+                len(self._entries) >= CACHE_MAX_ENTRIES
+                or self._entries_bytes + size > CACHE_MAX_BYTES):
+            self._drop(next(iter(self._entries)))
         self._entries[key] = {
             "owner": owner, "model": model, "payload": payload,
             "created": now, "expires": now + ttl_seconds,
             "est_tokens": int(payload.get("est_tokens", 0)),
+            "bytes": size,
         }
+        self._entries_bytes += size
         self._stat(owner)["stores"] += 1
 
     def invalidate(self, owner: str, model: str | None = None) -> int:
         doomed = [k for k, v in self._entries.items()
                   if v["owner"] == owner and (model is None or v["model"] == model)]
         for key in doomed:
-            del self._entries[key]
+            self._drop(key)
         return len(doomed)
 
     def stats(self, owner: str) -> dict[str, Any]:
@@ -582,6 +625,7 @@ class ResponseCache:
 
     def clear(self) -> None:
         self._entries.clear()
+        self._entries_bytes = 0
         self._stats.clear()
 
 
@@ -636,6 +680,9 @@ def prompt_cache_kwargs(provider_id: str | None, owner: str, model: str,  # noqa
             "prompt_cache_system": provider_id == "anthropic"}
 
 
+# FIX14-SPEED: bounded LRU — one entry per distinct system-prompt
+# prefix previously accumulated for the process lifetime.
+_MAX_AFFINITY_ENTRIES = 512
 _affinity: dict[tuple[str, str], dict[str, Any]] = {}
 
 
@@ -650,8 +697,11 @@ def record_affinity(owner: str, messages: list[dict], model: str,
                     provider_id: str | None) -> None:
     prefix = _prefix_hash(messages)
     if owner and prefix and provider_id in PROMPT_CACHE_PROVIDERS:
+        _affinity.pop((owner, prefix), None)  # refresh LRU recency
         _affinity[(owner, prefix)] = {
             "model": model, "provider": provider_id, "at": time.time()}
+        while len(_affinity) > _MAX_AFFINITY_ENTRIES:
+            _affinity.pop(next(iter(_affinity)))
 
 
 def affinity_model(owner: str, messages: list[dict]) -> str | None:

@@ -40,6 +40,10 @@ def resolve_contained(root: Path, rel: str) -> Path:
     """Resolve ``rel`` inside ``root``; raise on escape (incl. symlinks)."""
     root = Path(root).resolve()
     rel = (rel or "").strip()
+    if "\x00" in rel:
+        # FIX18-BACKEND: Path.resolve() raises a bare ValueError on a
+        # NUL byte — every workspace route 500'd on path="a\0b".
+        raise WorkspaceError("path must not contain a null byte")
     if rel in ("", "."):
         return root
     if Path(rel).is_absolute():
@@ -56,6 +60,24 @@ def rel_of(root: Path, target: Path) -> str:
 
 def is_secret_name(name: str) -> bool:
     return bool(SECRET_NAME_RE.search(name))
+
+
+# FIX14-BACKEND: git pathspec magic/globs bypassed the secret-file
+# refusal — a whole-repo or "*.env" diff returned .env contents
+# verbatim, and commit_paths(["*.env"]) staged+committed it (the
+# basename check saw "*.env", not ".env"). User paths now ride as
+# :(literal) pathspecs, and every diff carries exclude pathspecs
+# mirroring SECRET_NAME_RE so secret contents never render, even
+# in a whole-repo diff. Names still list in status/tree.
+SECRET_PATHSPEC_EXCLUDES = tuple(
+    f":(exclude,glob,icase)**/{pattern}" for pattern in (
+        ".env", ".env.*", "*.pem", "*.key", "*.p12", "*.pfx",
+        "*.keystore", "id_rsa*", "id_ed25519*", "id_ecdsa*",
+        "*credentials*", "*secret*"))
+
+
+def literal_pathspec(path: str) -> str:
+    return f":(literal){path}"
 
 
 def _git(root: Path, args: list[str], timeout: float = 60.0) -> subprocess.CompletedProcess:
@@ -100,13 +122,23 @@ def workspace_tree(root: Path, scope: str = "", max_depth: int = 4) -> dict[str,
     entries: list[dict[str, Any]] = []
     truncated = False
 
-    def walk(directory: Path, depth: int) -> None:
+    # FIX33-D: scandir DirEntry caches type/stat from the directory
+    # read (Path.is_dir/is_file/stat paid a syscall each, per entry),
+    # and the relative path is tracked lexically down the walk —
+    # rel_of() re-resolved root+child (a stat chain) for every one
+    # of up to 600 entries. Symlinks keep the resolved rel_of path,
+    # exactly as before; non-symlink children of a resolved base
+    # resolve to their lexical path.
+    base_rel = "" if base == Path(root).resolve() else rel_of(root, base)
+
+    def walk(directory: Path, depth: int, prefix: str) -> None:
         nonlocal truncated
         if truncated or depth > max_depth:
             return
         try:
-            children = sorted(directory.iterdir(),
-                              key=lambda p: (not p.is_dir(), p.name.lower()))
+            with os.scandir(directory) as it:
+                children = sorted(
+                    it, key=lambda e: (not e.is_dir(), e.name.lower()))
         except OSError:
             return
         for child in children:
@@ -115,8 +147,11 @@ def workspace_tree(root: Path, scope: str = "", max_depth: int = 4) -> dict[str,
                 return
             if child.name in IGNORE_DIRS:
                 continue
-            rel = rel_of(root, child)
-            is_dir = child.is_dir() and not child.is_symlink()
+            is_link = child.is_symlink()
+            rel = (rel_of(root, Path(child.path)) if is_link
+                   else f"{prefix}/{child.name}" if prefix
+                   else child.name)
+            is_dir = child.is_dir() and not is_link
             entries.append({
                 "path": rel, "name": child.name, "depth": depth,
                 "type": "directory" if is_dir else "file",
@@ -125,9 +160,9 @@ def workspace_tree(root: Path, scope: str = "", max_depth: int = 4) -> dict[str,
                 "secret": is_secret_name(child.name),
             })
             if is_dir:
-                walk(child, depth + 1)
+                walk(Path(child.path), depth + 1, rel)
 
-    walk(base, 0)
+    walk(base, 0, base_rel)
     return {"scope": scope or ".", "entries": entries, "truncated": truncated,
             "is_git": is_git_repo(root)}
 
@@ -142,18 +177,27 @@ def file_preview(root: Path, rel: str) -> dict[str, Any]:
     # 500k chars); a huge file previews truncated and cannot be saved
     # over from the editor, so it needs no stale-save proof.
     size = target.stat().st_size
-    full = target.read_bytes() if size <= 2_000_000 else None
-    raw = (full if full is not None
-           else target.read_bytes()[: MAX_PREVIEW_CHARS * 2])[
-        : MAX_PREVIEW_CHARS * 2]
+    # FIX33-D: a huge file was read WHOLE then sliced to the
+    # preview cap (read_bytes()[:cap] — a 64 MB log cost 67 MB
+    # peak to show 60k chars; a 2 GB model file would OOM the
+    # editor preview). Read only the cap; small files still read
+    # whole for the stale-save hash. The capped read also closes
+    # the stat-then-grow race.
+    read_cap = 2_000_001 if size <= 2_000_000 else MAX_PREVIEW_CHARS * 2
+    with target.open("rb") as fh:
+        data = fh.read(read_cap)
+    # Grew past the hash cap between stat and read: no hash, as
+    # for any huge file; the preview slice is already in hand.
+    full = data if size <= 2_000_000 and len(data) <= 2_000_000 else None
+    raw = data[: MAX_PREVIEW_CHARS * 2]
     if b"\x00" in raw[:8192]:
         return {"path": rel, "binary": True, "content": "",
-                "size": target.stat().st_size}
+                "size": size}
     text = raw.decode("utf-8", "replace")
     return {"path": rel, "binary": False,
             "content": text[:MAX_PREVIEW_CHARS],
             "truncated": len(text) > MAX_PREVIEW_CHARS,
-            "size": target.stat().st_size,
+            "size": size,
             "lines": text.count("\n") + (1 if text else 0),
             # P15-CREATIVE: lets the editor prove the file has not
             # changed since it was opened before overwriting it.
@@ -168,7 +212,7 @@ def git_status(root: Path, scope: str = "") -> dict[str, Any]:
         resolve_contained(root, scope)
     args = ["status", "--porcelain=v2", "--branch"]
     if scope:
-        args += ["--", scope]
+        args += ["--", literal_pathspec(scope)]
     proc = _git(root, args)
     if proc.returncode != 0:
         raise WorkspaceError(f"git status failed: {proc.stderr.strip()[:300]}")
@@ -213,8 +257,8 @@ def git_diff(root: Path, scope: str = "", staged: bool = False,
     args = ["diff", "--stat=200", "--patch"]
     if staged:
         args.append("--cached")
-    if pathspec:
-        args += ["--", pathspec]
+    args += ["--", literal_pathspec(pathspec) if pathspec else ".",
+             *SECRET_PATHSPEC_EXCLUDES]
     proc = _git(root, args)
     if proc.returncode != 0:
         raise WorkspaceError(f"git diff failed: {proc.stderr.strip()[:300]}")
@@ -243,7 +287,7 @@ def git_log(root: Path, limit: int = 20, scope: str = "") -> dict[str, Any]:
     fmt = "%H%x1f%h%x1f%an%x1f%aI%x1f%s"
     args = ["log", f"-{limit}", f"--format={fmt}"]
     if scope:
-        args += ["--", scope]
+        args += ["--", literal_pathspec(scope)]
     proc = _git(root, args)
     if proc.returncode != 0:
         raise WorkspaceError(f"git log failed: {proc.stderr.strip()[:300]}")
@@ -444,10 +488,38 @@ def commit_paths(root: Path, message: str, paths: list[str]) -> dict[str, Any]:
         clean.append(path)
     if not clean:
         raise WorkspaceError("no paths listed — refusing to stage everything")
-    add = _git(root, ["add", "--", *clean])
+    # FIX14-BACKEND: a directory path ("." / a folder) expands to
+    # every changed file under it — check the expanded candidate
+    # set (working tree + already staged) for secret-like files
+    # BEFORE staging anything, so "." cannot commit .env.
+    literal = [literal_pathspec(path) for path in clean]
+    candidates: set[str] = set()
+    status = _git(root, ["status", "--porcelain=v1", "-z", "--", *literal])
+    if status.returncode == 0:
+        entries = status.stdout.split("\0")
+        index = 0
+        while index < len(entries):
+            entry = entries[index]
+            index += 1
+            if len(entry) < 4:
+                continue
+            candidates.add(entry[3:])
+            if entry[0] in "RC" or entry[1] in "RC":
+                index += 1  # rename/copy source path follows
+    staged = _git(root, ["diff", "--cached", "--name-only", "-z",
+                         "--", *literal])
+    if staged.returncode == 0:
+        candidates.update(p for p in staged.stdout.split("\0") if p)
+    for candidate in sorted(candidates):
+        if is_secret_name(Path(candidate).name):
+            raise WorkspaceError(
+                f"refusing to commit secret-like file: {candidate} "
+                "(list the files to commit explicitly)")
+    add = _git(root, ["add", "--", *literal])
     if add.returncode != 0:
         raise WorkspaceError(f"git add failed: {add.stderr.strip()[:300]}")
-    proc = _git(root, ["commit", "-m", message, "--", *clean], timeout=120)
+    proc = _git(root, ["commit", "-m", message, "--", *literal],
+                timeout=120)
     if proc.returncode != 0:
         raise WorkspaceError(
             f"git commit failed: {(proc.stdout + proc.stderr).strip()[:500]}")
@@ -551,7 +623,14 @@ def write_workspace_file(root: Path, rel: str, content: str,
     if "\x00" in (content or ""):
         raise WorkspaceError("only text files can be edited here")
     if expected_sha256 and target.is_file():
-        current = hashlib.sha256(target.read_bytes()).hexdigest()
+        # FIX33-D: stream the stale-save hash — the target may be
+        # a huge file the editor previewed truncated; reading it
+        # whole to compare hashes loaded it all into memory.
+        digest = hashlib.sha256()
+        with target.open("rb") as fh:
+            for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+                digest.update(chunk)
+        current = digest.hexdigest()
         if current != expected_sha256:
             raise WorkspaceError(
                 "this file changed since you opened it, so saving would "

@@ -146,8 +146,9 @@ def _local_checks() -> list[dict[str, Any]]:
         if skills:
             checks.append(_check(
                 "packs", "ok",
-                f"{len(skills)} skill(s) loaded from {len(roots)} "
-                "enabled pack root(s)."))
+                f"{len(skills)} skill{'s' if len(skills) != 1 else ''} "
+                f"loaded from {len(roots)} enabled pack "
+                f"root{'s' if len(roots) != 1 else ''}."))
         else:
             checks.append(_check(
                 "packs", "warn", "No skills loaded.",
@@ -169,7 +170,8 @@ def _local_checks() -> list[dict[str, Any]]:
             names = ", ".join(str(s.get("name", "?")) for s in servers)
             checks.append(_check(
                 "mcp_servers", "ok",
-                f"{len(servers)} MCP server(s) configured: {names}. "
+                f"{len(servers)} MCP server"
+                f"{'s' if len(servers) != 1 else ''} configured: {names}. "
                 "Reachability is not probed by doctor."))
     except Exception as exc:  # noqa: BLE001
         checks.append(_check("mcp_servers", "unknown",
@@ -186,7 +188,7 @@ _ENGINE_REMEDIATION = {
                       "faster-whisper), or pick another STT engine in "
                       "Voice settings.",
     "openai": "Set VOICE_OPENAI_BASE_URL (and VOICE_OPENAI_API_KEY if "
-              "your endpoint needs one), or leave it unset to use a "
+              "your server needs one), or leave it unset to use a "
               "local engine.",
     "local-speech": "Set VOICE_LOCAL_ENGINE_URL or voiceEngineBaseUrl "
                     "in Voice settings and start that engine, or leave "

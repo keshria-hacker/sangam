@@ -408,7 +408,28 @@ def rank_lan_addresses(candidates) -> list[str]:
     return [ip for ip, _ in sorted(merged.items(), key=score)]
 
 
+# FIX33-D: candidate enumeration (psutil + hostname resolution +
+# outbound probe) ran on the event loop several times per Devices
+# request (discovery called lan_ipv4_addresses twice, lan_info
+# again via _lan_problem). Addresses change on network switches,
+# not per request: a 5 s TTL keeps the QR honest and collapses
+# the repeats to one enumeration.
+_LAN_CANDIDATES_TTL = 5.0
+_lan_candidates_cache: tuple[float, list] | None = None
+
+
 def _lan_candidates() -> list[tuple[str, str | None, bool]]:
+    global _lan_candidates_cache  # noqa: PLW0603 — TTL cache
+    cached = _lan_candidates_cache
+    now = time.monotonic()
+    if cached is not None and now - cached[0] < _LAN_CANDIDATES_TTL:
+        return list(cached[1])
+    candidates = _lan_candidates_uncached()
+    _lan_candidates_cache = (now, candidates)
+    return list(candidates)
+
+
+def _lan_candidates_uncached() -> list[tuple[str, str | None, bool]]:
     candidates: list[tuple[str, str | None, bool]] = []
     # psutil (already a launcher dependency) gives real adapter names
     # on Windows/macOS/Linux; absent psutil the other sources still work.
@@ -675,12 +696,22 @@ def tls_serving() -> bool:
 
 
 def is_loopback_host(host: str | None) -> bool:
+    # FIX11-SEC: fail closed. A missing peer is not proof of
+    # loopback (the LAN gate exempted it, and is_trusted_loopback
+    # trusted it beside a localhost Host), and "127." is a prefix
+    # an attacker name can carry ("127.0.0.1.evil.example") — the
+    # same parse-never-prefix rule is_trusted_loopback already
+    # applied to the Host side. Real peers arrive as IP literals
+    # from uvicorn; "testclient" is TestClient's synthetic peer.
     if not host:
-        return True
+        return False
     host = host.strip().lower().strip("[]")
-    # "testclient" is Starlette TestClient's synthetic peer; real
-    # non-loopback peers arrive as IP literals from uvicorn.
-    return host in ("localhost", "::1", "testclient") or host.startswith("127.")
+    if host in ("localhost", "testclient"):
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
 
 
 def _host_header_name(host_header: str | None) -> str:
@@ -975,9 +1006,12 @@ _DOCS_PATHS = frozenset({
 
 def _is_docs_path(path: str) -> bool:
     # Trailing-slash spellings redirect to the canonical docs
-    # paths in FastAPI, so they are gated too.
-    return path in _DOCS_PATHS or path.rstrip("/") in (
-        "/docs", "/redoc")
+    # paths in FastAPI, so they are gated too. FIX11-SEC: decide
+    # on the canonical spelling (/./docs, /docs/. resolve to the
+    # docs surface at a normalising proxy/router).
+    from .http_path import normalize_http_path
+
+    return normalize_http_path(path) in _DOCS_PATHS
 
 
 class LanGateMiddleware:
@@ -1086,12 +1120,30 @@ class LanGateMiddleware:
 _FRONTEND_DIR = BASE_DIR / "frontend"
 _STATIC_PASSTHROUGH = ("/api", "/v1", "/docs", "/redoc", "/openapi.json", "/health", "/mcp")
 
+_ORIGIN_RE = re.compile(
+    r"https?://(?:[a-zA-Z0-9.-]+|\[[a-fA-F0-9:]+\])(?::[0-9]{1,5})?\Z")
+
+
+def valid_origin(origin: object) -> bool:
+    """True for a bare http(s) origin (scheme://host[:port]).
+
+    FIX11-SEC: operator origins are interpolated into the CSP
+    connect-src and the CORS allowlist. An entry carrying spaces,
+    a semicolon, a path or userinfo (``https://x; script-src *``)
+    is not an origin — it is CSP directive injection through
+    config, and a CORS entry that can never match a real Origin
+    header. Malformed entries are dropped, never widened (the
+    wildcard precedent)."""
+    return isinstance(origin, str) and bool(
+        _ORIGIN_RE.match(origin.strip()))
+
+
 def extra_origins_from_env() -> list:
-    """SANGAM_EXTRA_ORIGINS entries (wildcard entries dropped)."""
+    """SANGAM_EXTRA_ORIGINS entries (wildcard/malformed dropped)."""
     return [
         origin.strip()
         for origin in os.environ.get("SANGAM_EXTRA_ORIGINS", "").split(",")
-        if origin.strip() and "*" not in origin
+        if valid_origin(origin)
     ]
 
 
@@ -1118,6 +1170,9 @@ def app_content_security_policy(extra_origins=()) -> str:
     connect = ["'self'", "http://127.0.0.1:8001", "http://localhost:8001",
                "ws://127.0.0.1:8001", "ws://localhost:8001"]
     for origin in extra_origins:
+        if not valid_origin(origin):
+            continue  # FIX11-SEC: never interpolate raw config into CSP
+        origin = origin.strip()
         connect.append(origin)
         if origin.startswith("http://"):
             connect.append("ws://" + origin[len("http://"):])

@@ -28,7 +28,8 @@ to use from sync tests and from any event loop.
 from __future__ import annotations
 
 import threading
-from dataclasses import dataclass
+import uuid
+from dataclasses import dataclass, field
 
 from fastapi import HTTPException
 
@@ -53,6 +54,11 @@ class Slot:
 
     kind: str
     user_id: str
+    # FIX15-BACKEND: identity per acquisition. Slots were pure
+    # (kind, user) values, so releasing one slot twice decremented
+    # a second holder's count — the documented double-release
+    # no-op only held when nobody else held a slot.
+    slot_id: str = field(default_factory=lambda: uuid.uuid4().hex)
 
 
 class ConcurrencyLimiter:
@@ -72,6 +78,7 @@ class ConcurrencyLimiter:
         self._lock = threading.Lock()
         self._global: dict[str, int] = {kind: 0 for kind in self._limits}
         self._per_user: dict[str, dict[str, int]] = {kind: {} for kind in self._limits}
+        self._held: set[str] = set()
 
     def try_acquire(self, kind: str, user_id: str) -> Slot | None:
         """Take a slot if both caps allow; return ``None`` otherwise.
@@ -88,7 +95,9 @@ class ConcurrencyLimiter:
                 return None
             self._global[kind] += 1
             self._per_user[kind][user_id] = user_count + 1
-            return Slot(kind=kind, user_id=user_id)
+            slot = Slot(kind=kind, user_id=user_id)
+            self._held.add(slot.slot_id)
+            return slot
 
     def release(self, slot: Slot | None) -> None:
         """Return a slot. ``None`` and double releases are no-ops, so
@@ -96,6 +105,9 @@ class ConcurrencyLimiter:
         if slot is None:
             return
         with self._lock:
+            if slot.slot_id not in self._held:
+                return  # double/foreign release: a true no-op
+            self._held.discard(slot.slot_id)
             users = self._per_user[slot.kind]
             user_count = users.get(slot.user_id, 0)
             if user_count <= 0 or self._global[slot.kind] <= 0:
@@ -116,6 +128,7 @@ class ConcurrencyLimiter:
             for kind in self._limits:
                 self._global[kind] = 0
                 self._per_user[kind] = {}
+            self._held = set()
 
 
 #: Process-wide limiter used by the routes. Tests replace this attribute

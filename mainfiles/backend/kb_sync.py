@@ -46,6 +46,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from sqlalchemy import delete as _delete
 from sqlalchemy import select as _select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -129,27 +130,40 @@ def git_head_ref(root: Path) -> str:
     """``branch@shortsha`` (or detached sha) read from .git files —
     no subprocess, no fetch. Empty string when unreadable."""
     git = Path(root) / ".git"
+
+    def _capped(path: Path) -> str:
+        # FIX36-D: pointer/HEAD/ref files are one short line; a
+        # corrupt or hostile watched folder must not make Sangam
+        # read an arbitrarily large file whole to learn it.
+        with path.open(encoding="utf-8", errors="replace") as handle:
+            return handle.read(4096).strip()
+
     try:
         if git.is_file():  # worktree/submodule gitdir pointer
-            text = git.read_text(encoding="utf-8", errors="replace").strip()
+            text = _capped(git)
             if text.startswith("gitdir:"):
                 git = (Path(root) / text.split(":", 1)[1].strip()).resolve()
-        head = (git / "HEAD").read_text(encoding="utf-8", errors="replace").strip()
+        head = _capped(git / "HEAD")
         if head.startswith("ref:"):
             ref = head.split(":", 1)[1].strip()
             branch = ref.rsplit("/", 1)[-1]
             sha = ""
             ref_file = git / ref
             if ref_file.is_file():
-                sha = ref_file.read_text(encoding="utf-8", errors="replace").strip()
+                sha = _capped(ref_file)
             if not sha:
                 packed = git / "packed-refs"
                 if packed.is_file():
-                    for line in packed.read_text(
-                            encoding="utf-8", errors="replace").splitlines():
-                        if line.endswith(" " + ref):
-                            sha = line.split(" ", 1)[0].strip()
-                            break
+                    # FIX36-D: stream line by line — packed-refs
+                    # grows with every ref (12.7 MB / 200k refs in
+                    # the bench: 35 MB peak read+splitlines whole).
+                    with packed.open(
+                            encoding="utf-8", errors="replace") as handle:
+                        for raw_line in handle:
+                            line = raw_line.rstrip("\r\n")
+                            if line.endswith(" " + ref):
+                                sha = line.split(" ", 1)[0].strip()
+                                break
             return f"{branch}@{sha[:12]}" if sha else branch
         return head[:12]
     except OSError:
@@ -317,9 +331,26 @@ def _sorted_walk(root: Path):
         yield dirpath, dirnames, filenames
 
 
+async def _uploaded_records(db: AsyncSession, file_ids) -> dict:
+    """FIX11-PERF: preload UploadedFile rows for many watched files
+    in chunked reads (was one db.get per changed/removed file, up
+    to the 1,000-file sync cap)."""
+    from .models import UploadedFile
+
+    ids = [fid for fid in dict.fromkeys(file_ids) if fid]
+    records: dict[str, object] = {}
+    for start in range(0, len(ids), 500):
+        for record in (await db.execute(
+                _select(UploadedFile).where(
+                    UploadedFile.id.in_(ids[start:start + 500]),
+                ))).scalars().all():
+            records[record.id] = record
+    return records
+
+
 async def _ingest_scanned(
     db: AsyncSession, source: WatchedFolder, scanned: ScannedFile,
-    row: WatchedFile | None, index_fn,
+    row: WatchedFile | None, index_fn, record=None,
 ) -> tuple[str | None, str | None]:
     """Ingest one added/changed file. Returns ``(kind, error)`` where
     kind is ``"added"`` / ``"changed"`` on success and None on failure
@@ -332,7 +363,8 @@ async def _ingest_scanned(
             scanned.abs_path.suffix.lower().lstrip("."))
     except Exception as exc:  # noqa: BLE001 — one bad file must not fail the sync
         return None, f"{scanned.rel_path}: could not read ({exc})"
-    record = None if row is None else await db.get(UploadedFile, row.file_id)
+    if record is None and row is not None:
+        record = await db.get(UploadedFile, row.file_id)
     if record is None:
         # New file, or the UploadedFile row vanished out from under
         # the sync state (e.g. deleted elsewhere): (re-)create it.
@@ -372,6 +404,7 @@ async def _ingest_scanned(
 
 async def _remove_missing(
     db: AsyncSession, rel: str, row: WatchedFile, delete_fn,
+    record=None,
 ) -> str | None:
     """Delete one file that left the folder (chunks + row, D-P338-2).
     Returns an error string, or None."""
@@ -382,7 +415,8 @@ async def _remove_missing(
         await asyncio.to_thread(delete_fn, row.file_id)
     except Exception as exc:  # noqa: BLE001 — removal of one file must not fail the sync
         error = f"{rel}: could not remove chunks ({exc})"
-    record = await db.get(UploadedFile, row.file_id)
+    if record is None:
+        record = await db.get(UploadedFile, row.file_id)
     if record is not None:
         await db.delete(record)
     await db.delete(row)
@@ -469,6 +503,8 @@ async def sync_watched_folder(
         _select(WatchedFile).where(WatchedFile.source_id == source.id)
     )).scalars().all()
     by_rel = {row.rel_path: row for row in existing_rows}
+    records = await _uploaded_records(
+        db, [row.file_id for row in existing_rows])
     scanned_rels = {f.rel_path for f in scan.files}
     now = _now()
     for scanned in scan.files:
@@ -477,7 +513,8 @@ async def sync_watched_folder(
             summary["unchanged"] += 1
             continue
         outcome, error = await _ingest_scanned(
-            db, source, scanned, row, index_fn)
+            db, source, scanned, row, index_fn,
+            record=records.get(row.file_id) if row is not None else None)
         if error is not None:
             summary["errors"].append(error)
         elif outcome is not None:
@@ -488,7 +525,8 @@ async def sync_watched_folder(
     for rel, row in by_rel.items():
         if rel in scanned_rels:
             continue
-        error = await _remove_missing(db, rel, row, delete_fn)
+        error = await _remove_missing(
+            db, rel, row, delete_fn, record=records.get(row.file_id))
         if error is not None:
             summary["errors"].append(error)
         summary["removed"] += 1
@@ -610,23 +648,32 @@ async def delete_watched_folder_files(
 ) -> int:
     """Remove every file mirrored by *source* (chunks + rows, D-P338-8).
     Returns the number of files removed. The caller commits and
-    deletes the source row itself."""
+    deletes the source row itself.
+
+    FIX11-PERF: chunked bulk deletes + id-only reads (was a db.get
+    loading each file's extracted_text plus two ORM deletes per
+    file — ~90 SQL and every mirrored text for 30 files)."""
     from .models import UploadedFile  # noqa: PLC0415 — function-level (see sync_watched_folder)
     from .rag import delete_document_chunks  # noqa: PLC0415 — lazy (OPT-3)
 
     delete_fn = delete_fn or delete_document_chunks
-    rows = (await db.execute(
-        _select(WatchedFile).where(WatchedFile.source_id == source.id)
-    )).scalars().all()
-    for row in rows:
+    file_ids = list((await db.execute(
+        _select(WatchedFile.file_id).where(
+            WatchedFile.source_id == source.id)
+    )).scalars().all())
+    for file_id in file_ids:
         with suppress(Exception):  # noqa: BLE001 — best-effort chunk removal on source delete
-            await asyncio.to_thread(delete_fn, row.file_id)
-        record = await db.get(UploadedFile, row.file_id)
-        if record is not None:
-            await db.delete(record)
-        await db.delete(row)
+            await asyncio.to_thread(delete_fn, file_id)
+    for start in range(0, len(file_ids), 500):
+        chunk = file_ids[start:start + 500]
+        await db.execute(
+            _delete(UploadedFile).where(UploadedFile.id.in_(chunk))
+            .execution_options(synchronize_session=False))
+    await db.execute(
+        _delete(WatchedFile).where(WatchedFile.source_id == source.id)
+        .execution_options(synchronize_session=False))
     await db.flush()
-    return len(rows)
+    return len(file_ids)
 
 
 async def check_stale(db: AsyncSession, source: WatchedFolder, *,
@@ -985,7 +1032,11 @@ def parse_feed_entries(body: bytes) -> list[RemoteEntry]:
 
     # FIX7-SEC: refuse ENTITY declarations like the web_extract
     # feed parser — a remote feed never needs entity expansion.
-    if b"<!ENTITY" in body.upper():
+    from .xml_safety import has_entity_declaration  # noqa: PLC0415
+
+    # FIX10-SEC: encoding-aware — a UTF-16 feed slipped the raw
+    # byte check and still expanded in the parser.
+    if has_entity_declaration(body):
         raise WatchedFolderError(
             "That feed declares XML entities, which Sangam will "
             "not expand; previous mirror kept")
@@ -1064,6 +1115,7 @@ async def _sync_remote_entries(db: AsyncSession, source: WatchedFolder,  # noqa:
         _select(WatchedFile).where(WatchedFile.source_id == source.id)
     )).scalars().all()
     by_rel = {row.rel_path: row for row in rows}
+    records = await _uploaded_records(db, [row.file_id for row in rows])
     seen_rels = set()
     for entry in entries:
         seen_rels.add(entry.rel_path)
@@ -1075,7 +1127,7 @@ async def _sync_remote_entries(db: AsyncSession, source: WatchedFolder,  # noqa:
             summary["errors"].append(
                 f"{entry.rel_path}: content not fetched; will retry next sync")
             continue
-        record = None if row is None else await db.get(UploadedFile, row.file_id)
+        record = records.get(row.file_id) if row is not None else None
         created = record is None
         if created:
             record = UploadedFile(
@@ -1119,7 +1171,8 @@ async def _sync_remote_entries(db: AsyncSession, source: WatchedFolder,  # noqa:
     for rel, row in by_rel.items():
         if rel in seen_rels:
             continue
-        error = await _remove_missing(db, rel, row, delete_fn)
+        error = await _remove_missing(
+            db, rel, row, delete_fn, record=records.get(row.file_id))
         if error is not None:
             summary["errors"].append(error)
         summary["removed"] += 1
