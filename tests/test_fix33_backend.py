@@ -144,3 +144,26 @@ def test_fix33_spoken_decision_clear_forms():
     # Mixed/hedged still decides nothing.
     for text in ("yes no", "hmm yes", "maybe", "yes but wait"):
         assert parse_spoken_decision(text) is None, text
+
+
+def test_fix33_sse_whitespace_separator_and_indented_data():
+    import asyncio
+
+    import httpx
+
+    from backend.providers.base import iter_json_sse
+
+    async def collect(body: bytes):
+        response = httpx.Response(200, content=body)
+        return [frame async for frame in iter_json_sse(response)]
+
+    # A padded blank line is still the frame boundary.
+    assert asyncio.run(collect(
+        b'data: {"a": 1}\n \ndata: {"b": 2}\n\t\n')) == [
+            {"a": 1}, {"b": 2}]
+    # An indented data: line is still a data field.
+    assert asyncio.run(collect(
+        b'  data: {"a": 1}\n\n')) == [{"a": 1}]
+    # The plain shapes are unchanged.
+    assert asyncio.run(collect(
+        b'data: {"a": 1}\r\n\r\ndata: [DONE]\n\n')) == [{"a": 1}]
