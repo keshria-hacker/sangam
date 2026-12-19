@@ -4,7 +4,8 @@ The rule (same fixture on both layers): exact label match (3) > label
 starts with the query (2) > label contains the query (1) > match only in
 content, label does not contain the query (0). The backend half is
 ``label_match_score`` in ``api_routes/knowledge_routes.py``; the frontend
-half is ``searchMatchScore`` in ``js/shared/search.js``. The endpoint
+half is ``searchMatchScore`` in ``js/shared/search_rank.js``
+(FIX28-E split it out of search.js; palette-only, lazy). The endpoint
 assertions below live in ``tests/test_memory.py``
 (``test_knowledge_search_and_preview_read_visible_stored_memories``),
 which owns the seeded fixture; this file pins the pure rule.

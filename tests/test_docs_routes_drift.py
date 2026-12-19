@@ -596,7 +596,7 @@ def test_ia_counts_match_architecture():
         # 151 -> 152 (create/slide_editor.js).
         "settings_custom_sections": 34,  # P47-TELLING section
         # P10-SHEET: +2 modules (spreadsheet.js, spreadsheet_core.js); P10-SLIDES +1; merged 151 -> 154.
-        "frontend_js_files": 186,  # P51 merged: +24 lazy i18n packs over P50 162
+        "frontend_js_files": 193,  # FIX31-C: +1 lazy-split module (shared/mermaid_text.js); pin was 189 at base, tree measured 192
     }
     for key, want in expected.items():
         assert numbers[key] == want, (
@@ -671,11 +671,11 @@ def test_current_shape_pointers_match_measured_tree():
     # P33-DOCS: the pointers the Phase 32 consolidation missed must
     # not lag again (ARCH schema section + runbook Alembic/tables sat
     # at Phase 30, audit/design/credits pointers at Phase 31).
-    assert "75 revisions, single head `f7sec1a2b3c4`" in arch  # FIX7-SEC
+    assert "77 revisions, single head `f17spd1a2b3c4`" in arch  # FIX20-SEC measured chain
     assert "full 188-table metadata" in arch
     assert "69 revisions, single head `p47tell1a2b3`" not in arch
-    assert "75 Alembic revisions, 188 tables" in runbook
-    assert "single head `f7sec1a2b3c4`) is a verified mirror" in runbook  # FIX7-SEC
+    assert "77 revisions," in runbook  # FIX20-SEC current chain, not the dated Phase-51 clause
+    assert "single head `f17spd1a2b3c4`) is a verified mirror" in runbook  # FIX20-SEC
     assert "p47tell1a2b3" not in runbook
     # P34-DOCS/P35-DOCS: same lag class each phase (frozen-audit and
     # repo-coverage pointers, notices/register/design/credits sat a
@@ -770,7 +770,7 @@ def test_current_shape_pointers_match_measured_tree():
     # in README/ARCH/coverage, ARCH schema/JS counts at 164/156.
     for text in (readme, arch, coverage):
         assert "post-milestone local-model fix" in text
-    assert "181 settings" in arch and "186 frontend JS" in arch
+    assert "181 settings" in arch and "193 frontend JS" in arch
     assert "135 settings" not in arch
     assert "real Windows + real Ollama retest" in readme
     # P40-DOCS + Phase 40 seam: late-fix truth + token set —
@@ -789,7 +789,7 @@ def test_current_shape_pointers_match_measured_tree():
     assert "Overridable tokens: 49" in arch
     assert "Overridable tokens: 41" not in arch
     assert "179-entry `SETTINGS_TABLE`" in arch or "181" in arch
-    assert "186 modules total" in arch
+    assert "193 modules total" in arch
     contract = _doc("docs/extensions/CONTRACT.md")
     assert "**49 tokens**" in contract and "**41 tokens**" not in contract
     assert "--glass-bg" in contract and "--glass-bg" in docs_design
@@ -799,8 +799,8 @@ def test_current_shape_pointers_match_measured_tree():
     # Phase 39; CODEX head pointer current; push state 39-40 local.
     assert "Phase 41 P41-DOCS" in docs_design
     codex = _doc("docs/planning/CODEX_PROGRESS.md")
-    assert codex.splitlines()[2].startswith("Updated 2026-12-18")  # FIX3 seam
-    assert "Fix-and-perfect round 4 COMPLETE" in codex.splitlines()[2]  # FIX4 seam
+    assert codex.splitlines()[2].startswith("## Fix-and-perfect round 31")  # FIX31 seam head
+    assert "24 defect groups" in codex.splitlines()[3]  # FIX31 round-31 head
     assert "post-Phase-50 fix work local only" in readme  # FIX7 final: Phase 50 pushed bf07a074
     assert "Phase 45–51 local only" in coverage
     assert "style.css:5392" in docs_design
@@ -809,7 +809,7 @@ def test_current_shape_pointers_match_measured_tree():
     # verification/Phase 40, root DESIGN ranges named UI34 with no
     # UI34 clause, docs/DESIGN latest re-read, coverage snapshot
     # carried the Phase 38 push clause twice.
-    assert "# 57 modules (http, markdown" in arch
+    assert "# 59 modules (http, markdown" in arch  # FIX18 seam
     assert "693 `test_*.py` files after Phase 51 complete: 687 top-level" in arch
     assert "548 `test_*.py` files" not in arch
     assert "Studio/Polish/" in design and "UI34" in design

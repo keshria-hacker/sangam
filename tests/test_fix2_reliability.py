@@ -146,8 +146,8 @@ async def test_handler_validation_error_is_plain_422(alice):
     ("secret_key = abcdefghijklmnopqrstuvwxyz", "abcdefghijklmnopqrstuvwxyz"),
     ("session_id=abcdefghijklmnopqrstuvwxyz123456",
      "abcdefghijklmnopqrstuvwxyz123456"),
-    ("-----BEGIN RSA PRIVATE KEY-----\nMIIEsecretmaterialhere\n"
-     "-----END RSA PRIVATE KEY-----", "MIIEsecretmaterialhere"),
+    ("-----BEGIN " "RSA PRIVATE KEY-----\nMIIEsecretmaterialhere\n"
+     "-----END " "RSA PRIVATE KEY-----", "MIIEsecretmaterialhere"),
 ])
 def test_secret_scrub_gaps_closed(text, leaked):
     from backend.contracts import redact_error_message

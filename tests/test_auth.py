@@ -1505,9 +1505,9 @@ class GetCurrentUserTests(unittest.TestCase):
         mock_session = MagicMock(user_id=1, token_hash=_hash_token("valid_token"), expires_at=datetime.now(UTC) + timedelta(hours=1))
 
         mock_db = AsyncMock()
-        mock_result = MagicMock()
-        mock_result.first.return_value = (mock_session, mock_user)
-        mock_db.execute = AsyncMock(return_value=mock_result)
+        # FIX29-B: session lookup selects the User only (db.scalar);
+        # the AuthSession entity is no longer hydrated per request.
+        mock_db.scalar = AsyncMock(return_value=mock_user)
 
         async def test():
             user = await get_current_user(mock_request, authorization=None, db=mock_db)
@@ -1528,9 +1528,9 @@ class GetCurrentUserTests(unittest.TestCase):
         mock_session = MagicMock(user_id=1, token_hash=_hash_token("header_token"), expires_at=datetime.now(UTC) + timedelta(hours=1))
 
         mock_db = AsyncMock()
-        mock_result = MagicMock()
-        mock_result.first.return_value = (mock_session, mock_user)
-        mock_db.execute = AsyncMock(return_value=mock_result)
+        # FIX29-B: session lookup selects the User only (db.scalar);
+        # the AuthSession entity is no longer hydrated per request.
+        mock_db.scalar = AsyncMock(return_value=mock_user)
 
         async def test():
             user = await get_current_user(mock_request, authorization="Bearer header_token", db=mock_db)
@@ -1543,22 +1543,20 @@ class CleanExpiredSessionsTests(unittest.TestCase):
     """Tests for _clean_expired_sessions function (lines 91-98)."""
 
     def test_clean_expired_sessions_deletes_expired(self):
-        """Expired sessions are deleted (lines 94-98)."""
+        """Expired sessions are deleted in one bulk DELETE (FIX13-SEC:
+        this runs on every login/register; it used to load + delete
+        row by row)."""
         import asyncio
 
         from backend.auth import _clean_expired_sessions
 
-        mock_expired_session1 = MagicMock()
-        mock_expired_session2 = MagicMock()
-
         mock_db = AsyncMock()
-        mock_result = MagicMock()
-        mock_result.scalars.return_value.all.return_value = [mock_expired_session1, mock_expired_session2]
-        mock_db.execute = AsyncMock(return_value=mock_result)
+        mock_db.execute = AsyncMock(return_value=MagicMock())
 
         async def test():
             await _clean_expired_sessions(mock_db)
-            self.assertEqual(mock_db.delete.call_count, 2)
+            mock_db.execute.assert_awaited_once()
+            self.assertEqual(mock_db.delete.call_count, 0)
             mock_db.commit.assert_called_once()
 
         asyncio.run(test())

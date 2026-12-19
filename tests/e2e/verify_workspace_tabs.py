@@ -111,7 +111,7 @@ def verify_model_picker_recovery(page, url):
         failed = failed_status = True
         page.evaluate('refreshModels()')
         expect(beta_option).to_be_focused()
-        expect(page.get_by_text('Refresh failed. Showing the last loaded catalog.')).to_be_visible()
+        expect(page.get_by_text('Refresh failed. Showing the last loaded models.')).to_be_visible()
         # P47-UI40 stale-keep: earlier providers remain, so status
         # is 'may be out of date', not 'unavailable' (none loaded).
         expect(page.locator('#connPulse')).to_have_text('Provider status may be out of date')
@@ -416,7 +416,7 @@ def verify_sidebar_archive_menu(page, url):
     page.set_viewport_size({'width': 1280, 'height': 800})
     page.goto(url)
     page.set_content('''
-        <link rel="stylesheet" href="/css/style.css">
+        <link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <aside id="sidebar">
           <!-- D-SB-4/5: the Archived pill is gone — the fixture mirrors
                the real sidebar, where Filters is the docked icon-button
@@ -470,7 +470,7 @@ def verify_sidebar_archive_menu(page, url):
     history = page.get_by_role('navigation', name='Chat history')
     more = history.get_by_role('button', name='More actions')
     more.press('Enter')
-    actions = page.get_by_role('group', name='Conversation actions')
+    actions = page.get_by_role('group', name='Actions for chat')
     open_tab = actions.get_by_role('button', name='Open in new Chat tab')
     expect(open_tab).to_be_focused()
     open_tab.press('Escape')
@@ -502,7 +502,7 @@ def verify_history_project_filters(page, url):
     page.goto(url)
     # D-SB-5: the fixture mirrors the real sidebar — Filters is the
     # funnel icon-button docked inside the search field, not a pill.
-    page.set_content('''<link rel="stylesheet" href="/css/style.css"><aside id="sidebar">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><aside id="sidebar">
         <div class="sidebar-search">
         <input id="searchChats" type="search" aria-label="Search chat history">
         <button type="button" id="chatHistoryFilters" class="sidebar-search-filter" aria-haspopup="dialog" aria-label="Filters" title="Filter chat history">
@@ -541,7 +541,7 @@ def verify_history_project_filters(page, url):
     assert dialog.evaluate('(dialog) => dialog.scrollWidth === dialog.clientWidth')
     page.set_viewport_size({'width': 1280, 'height': 800})
     project.select_option(label='Later fixture (archived)')
-    dialog.get_by_label('Source URL or ID').fill('https://example.test/project-reference')
+    dialog.get_by_label('Source link or ID').fill('https://example.test/project-reference')
     dialog.get_by_role('button', name='Apply filters').press('Enter')
     page.wait_for_function('projectRequests.length === 4')
     assert page.evaluate("""Object.fromEntries(projectRequests[3].url.searchParams)""") == {
@@ -556,7 +556,7 @@ def verify_history_project_filters(page, url):
 def verify_history_read_recovery(page, url):
     page.set_viewport_size({'width': 1280, 'height': 800})
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css"><aside id="sidebar">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><aside id="sidebar">
         <input id="searchChats" type="search" aria-label="Search chat history">
         <nav id="chatHistory" aria-label="Chat history"></nav></aside>''')
     page.evaluate('''async () => {
@@ -645,7 +645,7 @@ def verify_history_read_recovery(page, url):
 def verify_history_pagination(page, url):
     page.set_viewport_size({'width': 1280, 'height': 800})
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css"><aside id="sidebar">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><aside id="sidebar">
         <input id="searchChats" type="search" aria-label="Search chat history">
         <nav id="chatHistory" aria-label="Chat history"></nav></aside>''')
     page.evaluate('''async () => {
@@ -1070,7 +1070,7 @@ def verify_palette_retry(page, url):
     try:
         page.goto(url)
         page.clock.install()
-        page.set_content('<link rel="stylesheet" href="/css/style.css"><button id="returnFocus">Workspace</button>')
+        page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><button id="returnFocus">Workspace</button>')
         page.locator('#returnFocus').focus()
         page.evaluate('''async () => {
             window.palette = await import('/js/features/palette/palette.js');
@@ -1262,7 +1262,7 @@ def verify_fin5_filters_zero_chats(page, url):
     page.goto(url)
     # D-SB-5: the fixture mirrors the real sidebar — Filters is the
     # funnel icon-button docked inside the search field, not a pill.
-    page.set_content('''<link rel="stylesheet" href="/css/style.css"><aside id="sidebar">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><aside id="sidebar">
         <div class="sidebar-search">
         <input id="searchChats" type="search" aria-label="Search chat history">
         <button type="button" id="chatHistoryFilters" class="sidebar-search-filter" aria-haspopup="dialog" aria-label="Filters" title="Filter chat history">
@@ -1376,8 +1376,8 @@ def verify_offline_banner(page, url):
     page.set_viewport_size({'width': 1280, 'height': 800})
     page.goto(url)
     page.set_content('''
-        <link rel="stylesheet" href="/css/style.css">
-        <div id="offlineBanner" class="offline-banner" role="status" hidden>You are offline — the backend is unreachable. Provider calls are paused until the connection returns.</div>
+        <link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
+        <div id="offlineBanner" class="offline-banner" role="status" hidden>You are offline — Sangam cannot reach its server right now.</div>
         <div id="chatView"><textarea aria-label="Chat draft">draft</textarea></div>
         <div id="toolView"><h2>Media Studio</h2></div>
     ''')
@@ -1405,7 +1405,7 @@ def verify_sidebar_layout(page, url):
     def mount():
         page.goto(url)
         page.set_content('''
-            <link rel="stylesheet" href="/css/style.css">
+            <link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
             <aside class="sidebar" id="sidebar" style="height: 400px;">
               <button id="sidebarDrawerClose">Close menu</button>
               <button id="newChatBtn">New chat</button>
@@ -1507,7 +1507,7 @@ def verify_chat_attachment_drop(page, url):
         const event = (type) => new DragEvent(type, {dataTransfer: transfer, cancelable: true, bubbles: true});
         root.dispatchEvent(event('dragenter'));
         textarea.dispatchEvent(event('dragenter'));
-        textarea.dispatchEvent(event('dragleave'));
+        textarea.dispatchEvent(new DragEvent('dragleave', {dataTransfer: transfer, cancelable: true, bubbles: true, relatedTarget: root}));
         const highlighted = root.hasAttribute('data-file-drag');
         const accepted = !textarea.dispatchEvent(event('drop'));
         return highlighted && accepted && !root.hasAttribute('data-file-drag');
@@ -1665,7 +1665,7 @@ def verify_chat_autoscroll_reduced_motion(page, url):
 def verify_long_conversation(page, url):
     page.goto(url)
     page.set_content('''
-        <link rel="stylesheet" href="/css/style.css">
+        <link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="welcomeScreen"></div><div id="messages"></div>
         <div id="skeletonWrap" class="hidden"></div>
         <div id="errorState" class="hidden"><strong></strong><p></p></div>
@@ -1762,7 +1762,7 @@ def verify_rich_chat_replies(page, url):
         print('SKIP: rich Markdown fixture needs the pinned CDN files in test-results')
         return
     page.goto(url)
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="testReply"></main><div id="toastContainer"></div>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="testReply"></main><div id="toastContainer"></div>')
     for name in libraries:
         page.add_script_tag(path=str(fixture_root / name))
     code = ('/* A comment\n   across lines */\n\n'
@@ -1973,7 +1973,7 @@ def verify_rich_chat_replies(page, url):
     expect(read_mermaid).to_be_focused()
     print('PASS: A Mermaid flowchart discloses nodes, decisions and labeled connections by keyboard, matching the flow diagram text view')
     assert page.evaluate('''async () => {
-      const {mermaidDiagramText} = await import('/js/shared/markdown.js');
+      const {mermaidDiagramText} = await import('/js/shared/mermaid_text.js');
       const check = (name, src, wants) => {
         const out = mermaidDiagramText(src);
         for (const want of wants) {
@@ -2081,7 +2081,7 @@ def verify_mermaid_non_flowchart_text_views(page, url):
         print('SKIP: Mermaid text-view fixture needs the pinned CDN files in test-results')
         return
     page.goto(url)
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="testReply"></main><div id="toastContainer"></div>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="testReply"></main><div id="toastContainer"></div>')
     for name in libraries:
         page.add_script_tag(path=str(fixture_root / name))
     markdown = (
@@ -2136,7 +2136,7 @@ def verify_mermaid_non_flowchart_text_views(page, url):
 
 def verify_artifacts_workspace(page, url):
     page.goto(url)
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="artifactsTest"></main>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="artifactsTest"></main>')
     pending_filter = []
     failures = {'preview': 1, 'search': 1}
 
@@ -2312,7 +2312,7 @@ def verify_artifacts_workspace(page, url):
         expect(page.locator('[data-art-preview] b')).to_have_count(0)
         page.get_by_role('button', name='Previous artifacts').click()
         expect(first).to_be_visible()
-        share = page.get_by_role('button', name='Share artifact Saved note')
+        share = page.get_by_role('button', name='Share link: Saved note')
         share.click()
         dialog = page.get_by_role('dialog', name='Share artifact')
         expect(dialog).to_contain_text('Anyone with this link')
@@ -2362,7 +2362,7 @@ def verify_artifacts_workspace(page, url):
 def verify_artifact_write_protection(page, url):
     page.goto(url)
     page.set_content('''
-        <link rel="stylesheet" href="/css/style.css">
+        <link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
         <div id="chatView"></div><div id="toolView" class="hidden">
             <h2 id="toolViewTitle"></h2><div id="toolViewBody"></div>
@@ -2494,7 +2494,7 @@ def _ref9_open_shell(page, url, populated):
     """
     page.goto(url)
     page.set_content('''
-        <link rel="stylesheet" href="/css/style.css">
+        <link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
         <div id="chatView"></div><div id="toolView" class="hidden">
             <h2 id="toolViewTitle"></h2><div id="toolViewBody"></div>
@@ -2651,11 +2651,11 @@ def verify_ref9_empty_states(page, url):
     page.evaluate("tabs.openToolTab('work.workflows')")
     expect(body.get_by_role('tab', name='Workflows')).to_have_attribute('aria-selected', 'true', timeout=10000)
     page.wait_for_timeout(600)
-    assert 'No workflows yet. Start from a ready-made template below, or create one from JSON.' in body.inner_text()
+    assert 'No workflows yet. Start from a ready-made template below, or describe one above and let Sangam draft it.' in body.inner_text()
     page.evaluate("tabs.openToolTab('work.agents')")
     expect(body.get_by_text('My agents')).to_be_visible(timeout=10000)
     page.wait_for_timeout(600)
-    assert 'No custom agents yet' in body.inner_text()
+    assert 'No agents of your own yet' in body.inner_text()
     body.get_by_role('button', name='Create an agent').click()
     expect(body.locator('#hubForm')).to_be_visible()
     expect(body.get_by_role('textbox', name='Name', exact=True)).to_be_visible()
@@ -2724,7 +2724,7 @@ def verify_ref9_one_confirmation(page, url):
         expect(body.get_by_text('My agents')).to_be_visible(timeout=10000)
         page.wait_for_timeout(600)
         page.get_by_role('button', name='Delete REF-9 probe agent').click()
-        dismiss_overlay(['REF-9 probe agent', 'permanently removed'])
+        dismiss_overlay(['REF-9 probe agent', 'You can undo this'])  # fix23 agent delete undoable
         assert page.evaluate('ref9Calls.filter(c => c.method === "DELETE" && c.path.includes("/agents/")).length') == 0
         page.evaluate("tabs.openToolTab('work.workflows')")
         expect(body.get_by_role('tab', name='Workflows')).to_have_attribute('aria-selected', 'true', timeout=10000)
@@ -2742,7 +2742,7 @@ def verify_files_recovery(page, url):
     viewport = page.viewport_size
     page.set_viewport_size({'width': 320, 'height': 700})
     page.goto(url)
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="files-test"></main>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="files-test"></main>')
     page.evaluate('''async () => {
         const {renderFilesWorkspace} = await import('/js/features/knowledge/files.js');
         window.fileCalls = [];
@@ -2819,7 +2819,7 @@ def verify_files_recovery(page, url):
     page.wait_for_function('fileCalls.length === 11')
     page.evaluate("finishRead(10, {files:[],has_more:false})")
     expect(destination).to_have_value('project')
-    button = files.get_by_role('button', name='Upload', exact=True)
+    button = files.get_by_role('button', name='Upload the chosen files', exact=True)
     button.press('Enter')
     assert page.evaluate("fileCalls[11].method === 'POST' && fileCalls[11].url.searchParams.get('project_id') === 'project'")
     expect(destination).to_be_disabled()
@@ -2879,7 +2879,7 @@ def verify_project_deletion_review(page, url):
     page.goto(url)
     viewport = page.viewport_size
     page.set_viewport_size({'width': 320, 'height': 750})
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="projectsTest"></main>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="projectsTest"></main>')
     reviews = 0
     submissions = []
     pending = []
@@ -2919,7 +2919,7 @@ def verify_project_deletion_review(page, url):
             await renderProjectsWorkspace(document.querySelector('#projectsTest'));
         }''')
         root = page.locator('#projectsTest')
-        picker = root.get_by_role('combobox', name='Project', exact=True)
+        picker = root.get_by_role('combobox', name='Open a project', exact=True)
         picker.select_option('one')
         name = root.get_by_role('textbox', name='Name', exact=True)
         expect(name).to_have_value('Review target')
@@ -2972,7 +2972,7 @@ def verify_project_deletion_review(page, url):
 
 def verify_project_member_drafts(page, url):
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
         <div id="chatView"></div><div id="toolView" class="hidden">
           <h2 id="toolViewTitle"></h2><div id="toolViewBody"></div>
@@ -3008,7 +3008,7 @@ def verify_project_member_drafts(page, url):
       tabs.openToolTab('knowledge');
     }''')
     root = page.locator('#tabbody-tool-knowledge')
-    picker = root.get_by_role('combobox', name='Project', exact=True)
+    picker = root.get_by_role('combobox', name='Open a project', exact=True)
     picker.select_option('first')
     title = root.get_by_role('textbox', name='Conversation title')
     file = root.get_by_label('Upload a file to this project')
@@ -3064,8 +3064,8 @@ def verify_project_member_drafts(page, url):
     expect(title).to_have_value('Second title draft')
     expect(title).to_be_focused()
     title.fill('')
-    root.get_by_text('Import project snapshot', exact=True).click()
-    snapshot = root.get_by_label('Project snapshot')
+    root.get_by_text('Import a saved project copy', exact=True).click()
+    snapshot = root.get_by_label('Saved project copy')
     snapshot.set_input_files({'name':'snapshot.json', 'mimeType':'application/json', 'buffer':b'{}'})
     page.locator('.tab-active .tab-close').click()
     cancel('Discard unsaved workspace changes')
@@ -3087,7 +3087,7 @@ def verify_project_source_option_preserved(page, url):
     # replaced only once the new values arrive, so the selection is
     # kept THROUGHOUT the reload, not just restored after it.
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
         <div id="chatView"></div><div id="toolView" class="hidden">
           <h2 id="toolViewTitle"></h2><div id="toolViewBody"></div>
@@ -3125,7 +3125,7 @@ def verify_project_source_option_preserved(page, url):
       tabs.openToolTab('knowledge');
     }''')
     root = page.locator('#tabbody-tool-knowledge')
-    picker = root.get_by_role('combobox', name='Project', exact=True)
+    picker = root.get_by_role('combobox', name='Open a project', exact=True)
     picker.select_option('one')
     page.wait_for_function('webpageLoads.length === 1')
     page.evaluate('''webpageLoads[0](Response.json({webpages: [
@@ -3222,9 +3222,10 @@ def verify_projects_recovery(page, url):
             await renderProjectsWorkspace(document.querySelector('#projectsTest'));
         }''')
         root = page.locator('#projectsTest')
-        picker = root.get_by_role('combobox', name='Project', exact=True)
-        retry = root.get_by_role('button', name='Retry loading Projects')
+        picker = root.get_by_role('combobox', name='Open a project', exact=True)
+        retry = root.get_by_role('button', name='Try loading projects again')
         expect(root.get_by_text('Could not load projects just now. Your saved projects are safe — try again.', exact=True)).to_be_visible()
+        retry.focus()
         retry.press('Enter')
         expect(picker.get_by_role('option', name='Planning fixture')).to_have_count(1)
         expect(picker).to_be_focused()
@@ -3281,7 +3282,7 @@ def verify_projects_recovery(page, url):
 
 def verify_web_search_settings_recovery(page, url):
     page.goto(url)
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="webTest"></main>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="webTest"></main>')
     page.evaluate('''async () => {
       window.manualQueries = [];
       window.searchProvider = 'brave';
@@ -3303,7 +3304,7 @@ def verify_web_search_settings_recovery(page, url):
     root = page.locator('#webTest')
     draft = root.get_by_role('searchbox', name='Web search test query')
     search = root.get_by_role('button', name='Search', exact=True)
-    status = root.get_by_role('status')
+    status = root.locator('[data-search-status]')
     expect(search).to_be_disabled()
     draft.fill('first fixture')
     expect(root.locator('[data-workspace-draft]')).to_have_attribute('data-workspace-draft', 'true')
@@ -3343,7 +3344,7 @@ def verify_web_search_settings_recovery(page, url):
     page.wait_for_function('manualQueries.length === 4')
     assert page.evaluate('manualQueries[3].params.expected_search_provider') == 'duckduckgo'
     page.evaluate("manualQueries[3].resolve(Response.json({results:[]}))")
-    expect(status).to_have_text('No results found.')
+    expect(status).to_contain_text('No results for')
     expect(root.locator('[data-workspace-draft]')).to_have_attribute('data-workspace-draft', 'false')
     print('PASS: Settings discloses the test search recipient, retains prior results and waits for deliberate retry')
 
@@ -3435,7 +3436,7 @@ def verify_research_workspace(page, url):
 
 def verify_research_report_keyboard_scroll(page, url):
     page.goto(url)
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="researchTest"></main>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="researchTest"></main>')
     long_line = 'A very long cited report line with no breaks at all. ' * 12
 
     def route_setup(route):
@@ -3486,7 +3487,7 @@ def verify_citation_grounding_inspector(page, url):
     # route stores (and streams) carry the flag; the panel renders it
     # from m.generation.
     page.goto(url)
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><div class="workspace-content"></div>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><div class="workspace-content"></div>')
     page.route('**/api/runs/live', lambda route: route.fulfill(json={'runs': []}))
     try:
         page.evaluate('''async () => {
@@ -3537,7 +3538,7 @@ def verify_citation_grounding_inspector(page, url):
 
 def verify_inspector_citation_excerpts(page, url):
     page.goto(url)
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><div class="workspace-content"></div>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><div class="workspace-content"></div>')
     page.route('**/api/runs/live', lambda route: route.fulfill(json={'runs': []}))
     try:
         page.evaluate('''async () => {
@@ -3646,8 +3647,8 @@ def verify_workflow_drafts(page, url):
         expect(config).to_have_attribute('aria-invalid', 'true')
         # P21-UI14: canvas nodes are focusable groups (the Connect
         # port inside is the real button); Enter selects the node.
-        canvas.get_by_role('group', name=re.compile(r'^Node second')).press('Enter')
-        canvas.get_by_role('group', name=re.compile(r'^Node first')).press('Enter')
+        canvas.get_by_role('group', name=re.compile(r'^Step second')).press('Enter')
+        canvas.get_by_role('group', name=re.compile(r'^Step first')).press('Enter')
         canvas.get_by_text('Advanced: expressions, pinned sample data, JSON', exact=True).click()
         expect(config).to_have_value('{"template":')
         # REF-9 (D-REF-20): the canvas-discard confirm is the styled
@@ -3679,13 +3680,13 @@ def verify_workflow_drafts(page, url):
         print('PASS: Workflow creation and canvas edits survive navigation and delayed saves')
         first_row = page.get_by_role('group', name='First workflow')
         second_row = page.get_by_role('group', name='Second workflow')
-        run_btn = first_row.get_by_role('button', name='Run', exact=True)
-        run_input = first_row.get_by_role('textbox', name='Run input JSON')
+        run_btn = first_row.get_by_role('button', name='Run First workflow', exact=True)  # FIX13 named row controls
+        run_input = first_row.get_by_role('textbox', name='Input for running First workflow')
         row_status = first_row.get_by_role('status')
         list_root = page.locator('#wfList')
         run_input.fill('[]')
         run_btn.click()
-        expect(row_status).to_have_text('Use a JSON object for workflow input.')
+        expect(row_status).to_have_text('Type the input like {"name": "Ada"} — or leave it empty.')
         expect(run_input).to_have_attribute('aria-invalid', 'true')
         assert not pending_runs
         run_input.fill('{"name":"First input"}')
@@ -3804,32 +3805,32 @@ def verify_workflow_task_controls(page, url):
         history = page.get_by_role('region', name='Workflow runs · First workflow')
         expect(history).to_contain_text('1 completed · 0 failed · 0 skipped · 1 pending')
         expect(history).to_contain_text('Blocked on gate: Approve?')
-        expect(history.get_by_role('button', name='Pause', exact=True)).to_be_visible()
-        expect(history.get_by_role('button', name='Cancel', exact=True)).to_be_visible()
-        expect(history.get_by_role('button', name='Resume', exact=True).first).to_be_visible()
-        expect(history.get_by_role('button', name='Redirect', exact=True).first).to_be_visible()
-        expect(history.get_by_role('textbox', name='Human input for blocked node')).to_be_visible()
+        expect(history.get_by_role('button', name='Pause')).to_be_visible()
+        expect(history.get_by_role('button', name='Cancel')).to_be_visible()
+        expect(history.get_by_role('button', name='Resume').first).to_be_visible()
+        expect(history.get_by_role('button', name='Redirect').first).to_be_visible()
+        expect(history.get_by_role('textbox', name='Your answer for this waiting run')).to_be_visible()
         print('PASS: Workflow runs show live status, summary, blocked node and per-state controls')
         with page.expect_request('**/workflows/wf-one/runs/wfr-run/pause'):
-            history.get_by_role('button', name='Pause', exact=True).click()
+            history.get_by_role('button', name='Pause').click()
         pending_pause[0].fulfill(json={'id': 'wfr-run', 'status': 'paused'})
         expect(first_row.get_by_role('status')).to_have_text('Pausing run paused.')
         with page.expect_request('**/workflows/wf-one/runs/wfr-run/cancel'):
-            history.get_by_role('button', name='Cancel', exact=True).click()
+            history.get_by_role('button', name='Cancel').click()
         pending_cancel[0].fulfill(json={'id': 'wfr-run', 'status': 'cancelled'})
         expect(first_row.get_by_role('status')).to_have_text('Cancelling run cancelled.')
         print('PASS: Workflow pause and cancel issue control requests and report the outcome')
-        redirect_input = history.get_by_role('textbox', name='Redirect input JSON').first
+        redirect_input = history.get_by_role('textbox', name='New input for this run, as JSON').first
         redirect_input.fill('{"name": "Bo"}')
         with page.expect_request('**/workflows/wf-one/runs/wfr-paused/redirect'):
-            history.get_by_role('button', name='Redirect', exact=True).first.click()
+            history.get_by_role('button', name='Redirect').first.click()
         assert pending_redirect[0].request.post_data_json == {'input_patch': {'name': 'Bo'}}
         pending_redirect[0].fulfill(json={'id': 'wfr-new', 'status': 'running'})
         expect(first_row.get_by_role('status')).to_have_text('Redirecting run running.')
-        human_input = history.get_by_role('textbox', name='Human input for blocked node')
+        human_input = history.get_by_role('textbox', name='Your answer for this waiting run')
         human_input.fill('yes')
         with page.expect_request('**/workflows/wf-one/runs/wfr-blocked/resume'):
-            history.get_by_role('button', name='Resume', exact=True).nth(1).click()
+            history.get_by_role('button', name='Resume').nth(1).click()
         assert pending_resume[0].request.post_data_json == {'human_input': {'gate': 'yes'}}
         pending_resume[0].fulfill(json={'id': 'wfr-new2', 'status': 'succeeded'})
         expect(first_row.get_by_role('status')).to_have_text('Resuming run succeeded.')
@@ -3842,7 +3843,7 @@ def verify_design_draft_ownership(page, url):
     previous_viewport = page.viewport_size
     page.set_viewport_size({'width': 1280, 'height': 850})
     page.goto(url)
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="designTest" class="tool-tab-body"></main>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="designTest" class="tool-tab-body"></main>')
     saved_storage = page.evaluate('Object.entries(localStorage)')
     requests = []
     run_route = '**/api/code-agent/run'
@@ -3892,7 +3893,7 @@ def verify_design_draft_ownership(page, url):
         # REF-9 (D-REF-20): the design-discard confirm is the styled
         # overlay now — Cancel keeps the draft.
         overlay = page.locator('[data-test-id="confirm-overlay"]')
-        design.get_by_role('button', name='New', exact=True).click()
+        design.get_by_role('button', name='New design', exact=True).click()
         expect(overlay).to_be_visible()
         overlay.get_by_role('button', name='Cancel').click()
         expect(brief).to_have_value('Make a small geometric prototype')
@@ -4024,7 +4025,7 @@ def verify_design_log_announces(page, url):
     previous_viewport = page.viewport_size
     page.set_viewport_size({'width': 1280, 'height': 850})
     page.goto(url)
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="designTest" class="tool-tab-body"></main>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="designTest" class="tool-tab-body"></main>')
     saved_storage = page.evaluate('Object.entries(localStorage)')
     requests = []
     run_route = '**/api/code-agent/run'
@@ -4123,7 +4124,7 @@ def verify_voice_draft_and_capture_cleanup(page, url):
         text.fill('A fixture voice script')
         expect(text).to_have_attribute('data-workspace-draft', 'true')
         with page.expect_request('**/api/voice/tts'):
-            voice.get_by_role('button', name='Speak').click()
+            voice.get_by_role('button', name='Read this text aloud').click()
         expect(voice).to_have_attribute('data-workspace-pending-action', '')
         text.fill('Keep my newer script')
         synthesis[0].fulfill(content_type='audio/wav', body='fixture')
@@ -4238,12 +4239,12 @@ def verify_skill_discovery_section(page, url):
         body = page.locator('#skillsTest')
         expect(body.get_by_text('Discovered in this repository', exact=True)).to_be_visible(timeout=15000)
         expect(body.get_by_text('Fixture Loaded', exact=True)).to_be_visible()
-        expect(body.get_by_text('Available in pack fixture-pack — enable to load', exact=True)).to_be_visible()
-        expect(body.get_by_text('License: MIT (Sangam project LICENSE)', exact=True).first).to_be_visible()
+        expect(body.get_by_text('In the fixture-pack pack — enable the pack to use it', exact=True)).to_be_visible()
+        expect(body.get_by_text('License: MIT (Sangam project LICENSE)', exact=True)).to_have_count(0)  # bundled license omitted on cards
         expect(body.locator('#libDiscovery')).to_contain_text('not present in this checkout — 0 skills scanned.')
         with page.expect_request('**/api/skills/packs/fixture-pack/enable'):
             body.get_by_role('button', name='Enable pack fixture-pack').click()
-        expect(body.get_by_text('Available in pack fixture-pack — enable to load', exact=True)).to_be_hidden(timeout=15000)
+        expect(body.get_by_text('In the fixture-pack pack — enable the pack to use it', exact=True)).to_be_hidden(timeout=15000)
         expect(body.locator('[data-discovered-skill="fixture-pack-skill"]')).to_contain_text('Loaded')
         print('PASS: Skills tab shows discovered repository skills with status, license, pack enable, and the cooking-workspace record')
     finally:
@@ -4281,7 +4282,7 @@ def verify_engineering_drafts(page, url):
         first.get_by_role('textbox', name='Stage artifact').fill('What should the prototype do?')
         second.get_by_role('textbox', name='Stage artifact').fill('Keep the second design draft')
         with page.expect_request('**/engineering/eng-one/advance'):
-            first.get_by_role('button', name='Advance pipeline stage').click()
+            first.get_by_role('button', name=re.compile(r'Advance: .*next pipeline stage')).click()
         expect(first.get_by_role('textbox', name='Stage artifact')).to_be_disabled()
         expect(body).to_have_attribute('data-workspace-pending-action', '')
         pipelines[0]['next_stage'] = 'brainstorm'
@@ -4295,10 +4296,10 @@ def verify_engineering_drafts(page, url):
         title = body.get_by_role('textbox', name='Pipeline title')
         title.fill('A third pipeline')
         with page.expect_request(lambda req: req.url.endswith('/engineering') and req.method == 'POST'):
-            body.get_by_role('button', name='Create engineering pipeline').click()
+            body.get_by_role('button', name='Create pipeline').click()
         title.fill('The next pipeline draft')
         created[0].fulfill(json={'id': 'eng-three'})
-        expect(body.get_by_role('button', name='Create engineering pipeline')).to_be_enabled()
+        expect(body.get_by_role('button', name='Create pipeline')).to_be_enabled()
         expect(title).to_have_value('The next pipeline draft')
         expect(body.locator('#engCreateForm')).to_have_attribute('data-workspace-draft', 'true')
         print('PASS: Engineering stage and pipeline drafts survive concurrent saves and list refresh')
@@ -4490,7 +4491,7 @@ def verify_media_job_draft(page, url):
 def verify_chat_preset_availability(page, url):
     page.goto(url)
     page.set_content('''
-        <link rel="stylesheet" href="/css/style.css">
+        <link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div class="composer-popover-wrap">
           <button id="modeBtn">Mode</button><div id="modePopover" class="composer-popover hidden"></div>
         </div>
@@ -4607,7 +4608,7 @@ def verify_agent_mode_truthfulness(page, url):
     # setting must also reach /agent/run instead of the old hardcoded 8.
     page.goto(url)
     page.set_content('''
-        <link rel="stylesheet" href="/css/style.css">
+        <link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div class="composer-popover-wrap" style="position:absolute;top:60vh;left:20px">
           <button id="modeBtn">Mode</button><div id="modePopover" class="composer-popover hidden"></div>
           <button id="tuneBtn">Tune</button><div id="tunePopover" class="composer-popover hidden"></div>
@@ -4902,7 +4903,7 @@ def verify_deepseek_tune_follows_thinking_mode(page, url):
 
 def verify_mistral_tune_profiles(page, url):
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div style="position:absolute;top:60vh;left:20px" class="composer-popover-wrap">
           <button id="tuneBtn">Tune</button><div id="tunePopover" class="composer-popover hidden"></div>
         </div>
@@ -4968,7 +4969,7 @@ def verify_mistral_tune_profiles(page, url):
 
 def verify_diagnostics_preview(page, url):
     page.goto(url)
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="doctorFixture"></main>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="doctorFixture"></main>')
     page.evaluate('''async () => {
       const realFetch = window.fetch;
       window.doctorRequests = [];
@@ -5019,7 +5020,7 @@ def verify_diagnostics_preview(page, url):
         expect(dialog.get_by_role('status')).to_have_text('Diagnostics copied.')
         assert page.evaluate('copiedDiagnostic') == preview
         with page.expect_download() as event:
-            dialog.get_by_role('button', name='Download JSON').press('Enter')
+            dialog.get_by_role('button', name='Download report').press('Enter')
         assert event.value.suggested_filename == 'sangam-diagnostics.json'
         assert event.value.path().read_text(encoding='utf-8') == preview
         doctor_requests = page.evaluate('doctorRequests')
@@ -5033,7 +5034,7 @@ def verify_diagnostics_preview(page, url):
 
 def verify_groq_tune_profiles(page, url):
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div class="composer-popover-wrap" style="position:absolute;top:60vh;left:20px">
           <button id="tuneBtn">Tune</button><div id="tunePopover" class="composer-popover hidden"></div>
         </div>
@@ -5084,7 +5085,7 @@ def verify_heuristic_reasoning_model_hides_tune_effort(page, url):
     # invent low/medium/high/extra_high for such models and the invented
     # effort was forwarded to the provider verbatim.
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div class="composer-popover-wrap" style="position:absolute;top:60vh;left:20px">
           <button id="tuneBtn">Tune</button><div id="tunePopover" class="composer-popover hidden"></div>
         </div>
@@ -5468,7 +5469,7 @@ def verify_browser_br2_controls(page, url):
         expect(live.get_by_text('Paused — 1 action left', exact=True)).to_be_visible()
         # REF-9 (D-REF-20): the Abandon confirm is the styled overlay
         # now — confirming posts the abandon request.
-        abandon = live.get_by_role('button', name='Abandon paused browser run Security browser run')
+        abandon = live.get_by_role('button', name='Abandon paused run: browser run Security browser run')
         overlay = page.locator('[data-test-id="confirm-overlay"]')
         with page.expect_request(lambda request: request.url.endswith('/security/runs/sec-live/browser/resume')):
             abandon.click()
@@ -5733,11 +5734,11 @@ def verify_service_settings_actions(page, url):
     print('PASS: Connected services offer keyboard retry, track individual disconnects, and keep late redirects in their own view')
 
     gateway = page.locator('#gateway-test')
-    endpoint = gateway.get_by_role('textbox', name='Smart gateway endpoint')
+    endpoint = gateway.get_by_role('textbox', name='Smart gateway server address')
     key = gateway.get_by_label('Smart gateway API key')
     endpoint.fill('https://example.test/v1')
     key.fill('first-fixture-key')
-    gateway.get_by_role('button', name='Save', exact=True).click()
+    gateway.get_by_role('button', name='Save smart gateway settings', exact=True).click()
     expect(gateway.locator('.sp-custom-section')).to_have_attribute('data-workspace-pending-action', '')
     expect(gateway.get_by_role('button', name='Sync models')).to_be_disabled()
     endpoint.fill('https://example.test/new/v1')
@@ -5757,7 +5758,7 @@ def verify_service_settings_actions(page, url):
 def verify_devices_drafts(page, url):
     page.goto(url)
     page.set_content('''
-        <link rel="stylesheet" href="/css/style.css">
+        <link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
         <div id="chatView"></div><div id="toolView" class="hidden">
             <h2 id="toolViewTitle"></h2><div id="toolViewBody"></div>
@@ -5974,7 +5975,7 @@ def verify_destructive_confirmations_sn(page, url):
             await renderProviderKeysSection(document.getElementById('sn-keys'));
         }''')
         keys = page.locator('#sn-keys')
-        remove_key = keys.get_by_role('button', name='Remove key')
+        remove_key = keys.get_by_role('button', name='Remove the OpenAI key')
         expect(remove_key).to_be_visible()
         overlay = page.locator('[data-test-id="confirm-overlay"]')
 
@@ -6025,7 +6026,7 @@ def verify_destructive_confirmations_sn(page, url):
 
 def verify_model_fit_recovery(page, url):
     page.goto(url)
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="fit-test"></main>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="fit-test"></main>')
     page.evaluate('''async () => {
         const {renderModelFitSection} = await import('/js/features/create/fit.js');
         window.modelCalls = [];
@@ -6117,7 +6118,7 @@ def verify_writing_preview_ordering(page, url):
     # button's enlarged hit area (P9-UI floor) and opens the close
     # dialog instead of switching tabs — a harness geometry artifact,
     # not the real flex tab-list layout.
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="tabStrip" class="tab-strip" role="tablist"><div id="mainTab" class="tab" role="tab" data-tab-id="main">Chat</div>
         <div id="toolTabList" class="tab-list"></div><button id="tabAdd">+</button></div><div id="chatView"></div>
         <div id="toolView" class="hidden"><h2 id="toolViewTitle"></h2>
@@ -6420,7 +6421,7 @@ def verify_chat_feedback_matrix(page, url):
     # 404). Server-side persistence itself is proven by
     # tests/test_message_feedback.py and is cited, not re-proven here.
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="toastContainer"></div>
         <div class="messages" id="messages"></div>''')
     page.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
@@ -6629,7 +6630,7 @@ def verify_streaming_code_view(page, url):
         print('SKIP: streaming code needs the pinned parser and sanitizer')
         return
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="owner" style="width:320px;max-width:100%">
           <div data-chat-field="messages"></div>
           <textarea data-chat-field="messageInput"></textarea>
@@ -6710,7 +6711,7 @@ def verify_streaming_code_view(page, url):
 
 def verify_streaming_evidence_view(page, url):
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="owner" style="width:320px;max-width:100%">
           <div data-chat-field="messages"></div>
           <textarea data-chat-field="messageInput"></textarea>
@@ -6837,7 +6838,7 @@ def verify_reasoning_rewrite_finalisation(page, url):
         print('SKIP: reasoning/rewrite finalisation fixture needs the pinned CDN files in test-results')
         return
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="owner" style="width:320px;max-width:100%">
           <div data-chat-field="messages"></div>
           <textarea data-chat-field="messageInput"></textarea>
@@ -6920,7 +6921,7 @@ def verify_reasoning_rewrite_finalisation(page, url):
     # Natural rewrite: the rewritten text gets the same final pass, and the
     # original reply stays untouched.
     page.locator('[data-test-id="msg-assistant"]').get_by_role('button', name='More message actions').press('Enter')
-    page.locator('[data-test-id="msg-assistant"]').get_by_role('button', name='Rewrite this message in plainer, more natural phrasing').click()
+    page.locator('[data-test-id="msg-assistant"]').get_by_role('button', name='Natural rewrite').click()
     panel = page.locator('.msg-quality-panel')
     expect(panel.locator('[data-test-id="assistant-response"]')).to_contain_text('Plain version.')
     expect(panel.get_by_role('rowheader', name='Answer')).to_have_attribute('scope', 'row')
@@ -6934,7 +6935,7 @@ def verify_reasoning_rewrite_finalisation(page, url):
 
 def verify_compare_and_arena(page, url):
     page.goto(url)
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="compare-test" class="tool-tab-body"></main>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="compare-test" class="tool-tab-body"></main>')
     page.evaluate('''async () => {
         const {renderCompareTab} = await import('/js/features/compare/compare.js');
         window.compareCalls = [];
@@ -6997,7 +6998,7 @@ def verify_compare_and_arena(page, url):
     expect(root.locator('[data-model="local::alpha"]')).to_contain_text('Partial Alpha')
     expect(root).to_have_attribute('data-workspace-draft', 'true')
     run.press('Enter')
-    root.get_by_role('button', name='Stop', exact=True).press('Enter')
+    root.get_by_role('button', name='Stop comparing', exact=True).press('Enter')
     expect(status).to_contain_text('Comparison stopped')
     run.press('Enter')
     page.evaluate('''finishComparisonStream([
@@ -7056,7 +7057,7 @@ def verify_compare_and_arena(page, url):
 
 def verify_compare_analysis(page, url):
     page.goto(url)
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="compare-test" class="tool-tab-body"></main>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="compare-test" class="tool-tab-body"></main>')
     page.evaluate('''async () => {
         const {renderCompareTab} = await import('/js/features/compare/compare.js');
         window.compareCalls = [];
@@ -7134,7 +7135,7 @@ def verify_compare_reply_cap_disclosed(page, url):
     # SG-0054: Compare sends a fixed 500-token reply cap; the tab must say
     # so instead of leaving the cap undisclosed.
     page.goto(url)
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="compare-test" class="tool-tab-body"></main>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="compare-test" class="tool-tab-body"></main>')
     page.evaluate('''async () => {
         const {renderCompareTab} = await import('/js/features/compare/compare.js');
         window.compareCalls = [];
@@ -7171,7 +7172,7 @@ def verify_compare_reply_cap_disclosed(page, url):
 
 def verify_analytics_leaderboard(page, url):
     page.goto(url)
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="analytics-test" class="tool-tab-body"></main>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="analytics-test" class="tool-tab-body"></main>')
     page.evaluate('''async () => {
         const {renderAnalyticsTab} = await import('/js/features/analytics/analytics.js');
         window.fetch = async url => {
@@ -7198,7 +7199,7 @@ def verify_analytics_leaderboard(page, url):
 
 def verify_analytics_activity_text_view(page, url):
     page.goto(url)
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="analytics-test" class="tool-tab-body"></main>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="analytics-test" class="tool-tab-body"></main>')
     days = [{'day': f'2026-11-{18 + i:02d}', 'count': (i * 3) % 11 + 1} for i in range(14)]
     page.evaluate('''async (days) => {
         const {renderAnalyticsTab} = await import('/js/features/analytics/analytics.js');
@@ -7294,7 +7295,7 @@ def verify_zoom_beyond_chat_projects(page, url):
 
         # Library (Prompts): built-in templates render in a grid of cards.
         page.goto(url)
-        page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="lib" class="tool-tab-body"></main>')
+        page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="lib" class="tool-tab-body"></main>')
         page.evaluate('''async () => {
             const {renderLibrarySection} = await import('/js/features/library/library.js');
             await renderLibrarySection(document.getElementById('lib'), 'templates');
@@ -7311,7 +7312,7 @@ def verify_zoom_beyond_chat_projects(page, url):
         # Research: wide cited report (already a named scroll region) plus a
         # long unbroken source title and URL.
         page.goto(url)
-        page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="researchTest"></main>')
+        page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="researchTest"></main>')
         long_line = 'A very long cited report line with no breaks at all. ' * 12
 
         def route_research(route):
@@ -7358,7 +7359,7 @@ def verify_zoom_beyond_chat_projects(page, url):
         # Analytics: full stats with long unbroken model/provider/type names,
         # the Requests bars and their text view open.
         page.goto(url)
-        page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="analytics-test" class="tool-tab-body"></main>')
+        page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="analytics-test" class="tool-tab-body"></main>')
         days = [{'day': f'2026-11-{18 + i:02d}', 'count': (i * 3) % 11 + 1} for i in range(14)]
         page.evaluate('''async (days) => {
             const {renderAnalyticsTab} = await import('/js/features/analytics/analytics.js');
@@ -7391,7 +7392,7 @@ def verify_zoom_beyond_chat_projects(page, url):
 
         # Runs: live run with a long title, history and workflow runs.
         page.goto(url)
-        page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="activityTest"></main>')
+        page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="activityTest"></main>')
         page.evaluate('''async () => {
             const {renderRunsTab} = await import('/js/features/runs/runs.js');
             const originalInterval = window.setInterval;
@@ -7425,7 +7426,7 @@ def verify_zoom_beyond_chat_projects(page, url):
 
         # Settings page: full page with its controls and reset action.
         page.goto(url)
-        page.set_content('''<link rel="stylesheet" href="/css/style.css"><main id="settings-test"></main>
+        page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="settings-test"></main>
             <div id="toastContainer" role="status" aria-live="polite" aria-atomic="true"></div>''')
         page.evaluate('''async () => {
             window.store = await import('/js/shared/settings_store.js');
@@ -7497,7 +7498,7 @@ def verify_zoom_beyond_chat_projects(page, url):
 
         # Media: job creation form plus an empty job list.
         page.goto(url)
-        page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="mediaTest" class="tool-tab-body"></main>')
+        page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="mediaTest" class="tool-tab-body"></main>')
         page.evaluate('''async () => {
             const {renderMediaTab} = await import('/js/features/media/media.js');
             await renderMediaTab(document.getElementById('mediaTest'));
@@ -7515,7 +7516,7 @@ def verify_zoom_beyond_chat_projects(page, url):
 
         # Files: search form, upload disclosure and an empty file list.
         page.goto(url)
-        page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="filesTest" class="tool-tab-body"></main>')
+        page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="filesTest" class="tool-tab-body"></main>')
         page.route('**/api/projects**', lambda route: route.fulfill(json={'projects': []}))
         page.route('**/api/files**', lambda route: route.fulfill(json={'files': [], 'has_more': False}))
         try:
@@ -7538,7 +7539,7 @@ def verify_zoom_beyond_chat_projects(page, url):
 
         # Design: brief row, Generate button and preview pane.
         page.goto(url)
-        page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="designTest" class="tool-tab-body"></main>')
+        page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="designTest" class="tool-tab-body"></main>')
         page.evaluate('''async () => {
             const {renderDesignTab} = await import('/js/features/design/design-studio.js');
             renderDesignTab(document.getElementById('designTest'));
@@ -7556,7 +7557,7 @@ def verify_zoom_beyond_chat_projects(page, url):
 
         # Compare: prompt, two model pickers with long names, Compare button.
         page.goto(url)
-        page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="cmpTest" class="tool-tab-body"></main>')
+        page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="cmpTest" class="tool-tab-body"></main>')
         page.route('**/api/models**', lambda route: route.fulfill(json={'models': [
             {'id': 'prov::model-one-with-a-very-long-name', 'name': 'Model One with a very long name', 'provider': 'prov'},
             {'id': 'prov::model-two', 'name': 'Model Two', 'provider': 'prov'}]}))
@@ -7589,7 +7590,7 @@ def verify_rich_workspace_previews(page, url):
         print('SKIP: workspace Markdown previews need the pinned parser and sanitizer')
         return
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <section id="documents-preview" class="tool-tab-body"></section>
         <section id="comparison-preview" class="tool-tab-body" hidden></section>''')
     for path in libraries:
@@ -7669,7 +7670,7 @@ def verify_study_and_team_rich_results(page, url):
         print('SKIP: Study and Teams previews need the pinned parser and sanitizer')
         return
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <section id="study-rich" class="tool-tab-body"></section>
         <section id="team-rich" class="tool-tab-body" hidden></section>''')
     for path in libraries:
@@ -7745,7 +7746,7 @@ def verify_study_and_team_rich_results(page, url):
 
 def verify_chat_comparison_metadata(page, url):
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="tabStrip" class="tab-strip"><div id="mainTab" class="tab" data-tab-id="main" role="tab">Chat</div>
         <div id="toolTabList" class="tab-list"></div><button id="tabAdd">+</button></div>
         <div id="chatView"><button id="compare">Compare</button></div>
@@ -7858,7 +7859,7 @@ def verify_chat_comparison_metadata(page, url):
 
 def verify_chat_comparison_citation_excerpts(page, url):
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="tabStrip" class="tab-strip"><div id="mainTab" class="tab" data-tab-id="main" role="tab">Chat</div>
         <div id="toolTabList" class="tab-list"></div><button id="tabAdd">+</button></div>
         <div id="chatView"><button id="compare">Compare</button></div>
@@ -7938,7 +7939,7 @@ def verify_markdown_images(page, url):
         print('SKIP: Markdown image checks need the pinned CDN files in test-results')
         return
     page.goto(url)
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="mdImagesTest"></main>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="mdImagesTest"></main>')
     for name in libraries:
         page.add_script_tag(path=str(fixture_root / name))
     tracker_requests = []
@@ -8071,7 +8072,7 @@ def verify_markdown_images_streaming(page, url):
         print('SKIP: Markdown image checks need the pinned CDN files in test-results')
         return
     page.goto(url)
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="mdImagesStream"></main>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="mdImagesStream"></main>')
     for name in libraries:
         page.add_script_tag(path=str(fixture_root / name))
     tracker_requests = []
@@ -8126,7 +8127,7 @@ def verify_markdown_external_links(page, url):
         print('SKIP: Markdown external-link checks need the pinned CDN files in test-results')
         return
     page.goto(url)
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="mdLinksTest"></main>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="mdLinksTest"></main>')
     for name in libraries:
         page.add_script_tag(path=str(fixture_root / name))
     # Context-level routes: the popup the link opens is a different page
@@ -8196,7 +8197,7 @@ def verify_markdown_external_links_streaming(page, url):
         print('SKIP: Markdown external-link checks need the pinned CDN files in test-results')
         return
     page.goto(url)
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="mdLinksStream"></main>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="mdLinksStream"></main>')
     for name in libraries:
         page.add_script_tag(path=str(fixture_root / name))
     page.evaluate('''async () => {
@@ -8336,7 +8337,7 @@ def verify_chat_draft_storage(page, url):
 
 def verify_chat_tool_selection(page, url):
     page.goto(url)
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><div id="extraChat" class="tool-tab-body"></div>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><div id="extraChat" class="tool-tab-body"></div>')
     page.evaluate(r'''async () => {
         const source = new DOMParser().parseFromString(await (await fetch('/index.html')).text(), 'text/html');
         for (const id of ['chatView', 'chatWorkspaceTemplate']) document.body.appendChild(source.getElementById(id));
@@ -8509,7 +8510,7 @@ def verify_running_workspace_close(page, url):
     close.click()
     expect(overlay).to_be_visible()
     overlay.get_by_role('button', name='Cancel').click()
-    expect(page.get_by_role('button', name='Stop', exact=True)).to_be_visible()
+    expect(page.get_by_role('button', name='Stop the code agent', exact=True)).to_be_visible()
     assert page.evaluate("jobs.getJobs().find(j => j.kind === 'code-agent').status") == 'running'
     close.click()
     expect(overlay).to_be_visible()
@@ -8522,7 +8523,7 @@ def verify_running_workspace_close(page, url):
 
 def verify_code_workspace_recovery(page, url):
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
         <div id="chatView"></div><div id="toolView" class="hidden">
           <h2 id="toolViewTitle"></h2><div id="toolViewBody"></div>
@@ -8639,7 +8640,7 @@ def verify_code_workspace_recovery(page, url):
 
 def verify_devqa_draft_protection(page, url):
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
         <div id="chatView"></div><div id="toolView" class="hidden">
             <h2 id="toolViewTitle"></h2><div id="toolViewBody"></div>
@@ -8819,7 +8820,7 @@ def verify_security_allowlist_draft(page, url):
         assert 'unsaved workspace changes' in prompts[0]
         expect(host).to_have_value('example.com')
         with page.expect_request(lambda req: req.method == 'POST' and req.url.endswith('/security/allowlist')):
-            root.get_by_role('button', name='Add allowlist target').click()
+            root.get_by_role('button', name='Add target').click()
         # The allowlist group is saved, but the scope inputs are still
         # unsaved, so the draft correctly stays dirty until they clear.
         expect(root).to_have_attribute('data-workspace-draft', 'true')
@@ -8830,7 +8831,7 @@ def verify_security_allowlist_draft(page, url):
         target.fill('https://staging.example.com')
         expect(root).to_have_attribute('data-workspace-draft', 'true')
         with page.expect_request(lambda req: req.method == 'POST' and req.url.endswith('/security/runs')):
-            root.get_by_role('button', name='Create security run').click()
+            root.get_by_role('button', name='Create run (pending)').click()
         expect(root).to_have_attribute('data-workspace-draft', 'true')
         expect(target).to_have_value('https://staging.example.com')
         print('PASS: Security allowlist and run forms mark drafts, clear on successful save and keep text on a failed run')
@@ -9137,7 +9138,7 @@ def verify_media_job_refresh_keeps_focus(page, url):
 
 def verify_settings_reset_confirm_traps_focus(page, url):
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css"><main id="settings-test"></main>
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="settings-test"></main>
         <div id="toastContainer" role="status" aria-live="polite" aria-atomic="true"></div>''')
     page.evaluate('''async () => {
         window.store = await import('/js/shared/settings_store.js');
@@ -9232,7 +9233,7 @@ def verify_in_app_reduced_motion_freezes_animation(page, url):
     # blink, skeleton shimmer) kept iterating at 0.01ms per cycle instead
     # of running once and stopping.
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <span class="stream-cursor" id="cursorProbe"></span>
         <div class="skeleton-lines" id="shimmerProbe"><span></span></div>''')
 
@@ -9300,8 +9301,8 @@ def verify_workflow_run_close(page, url):
         }''')
         body = page.locator('#tabbody-tool-work')
         first_row = body.get_by_role('group', name='First workflow')
-        run_btn = first_row.get_by_role('button', name='Run', exact=True)
-        run_input = first_row.get_by_role('textbox', name='Run input JSON')
+        run_btn = first_row.get_by_role('button', name='Run First workflow', exact=True)  # FIX13 named row controls
+        run_input = first_row.get_by_role('textbox', name='Input for running First workflow')
         list_root = body.locator('#wfList')
         run_input.fill('{"name":"First input"}')
         run_btn.click()
@@ -9364,6 +9365,7 @@ def verify_section_deep_links(page, url):
         });
         tabs.showToolSub('library', 'data-libtab', 'mcp');
         tabs.showToolSection('library', 'extensions');
+        while (!window.releaseLibrary) await new Promise(r => setTimeout(r, 5));
         releaseLibrary();
     }''')
     page.wait_for_function('sectionClicks.length > 0')
@@ -9373,7 +9375,7 @@ def verify_section_deep_links(page, url):
 
 def verify_nested_workspaces(page, url):
     page.goto(url)
-    page.set_content('<style>.hidden{display:none}</style><div id="agents"></div><div id="code"></div>')
+    page.set_content('<style>.hidden{display:none}</style><div id="agents"></div><div id="code"></div><div id="work"></div>')
     page.route('**/js/features/teams/teams.js', lambda route: route.fulfill(
         content_type='text/javascript', body='''export async function renderTeamsTab(el) {
             window.teamMounts = (window.teamMounts || 0) + 1;
@@ -9399,7 +9401,7 @@ def verify_nested_workspaces(page, url):
         await renderCodePage(document.querySelector('#code'));
     }''')
     agents, code = page.locator('#agents'), page.locator('#code')
-    agents.get_by_role('tab', name='Agents', exact=True).press('ArrowRight')
+    agents.get_by_role('tab', name='Your agents', exact=True).press('ArrowRight')
     # The Tasks tab now sits between Agents and Teams (workspace
     # completeness batch d60f31c), so two ArrowRights reach Teams.
     agents.get_by_role('tab', name='Tasks', exact=True).press('ArrowRight')
@@ -9419,11 +9421,18 @@ def verify_nested_workspaces(page, url):
     agents.locator('[data-agentsub="teams"]').click()
     expect(agents.get_by_role('textbox', name='Team draft')).to_have_value('Keep team draft')
     assert page.evaluate('teamMounts') == 1
-    agents.locator('[data-agentsub="automations"]').click()
-    expect(agents.get_by_role('alert')).to_contain_text('<img src=x')
-    expect(agents.get_by_role('alert').locator('img')).to_have_count(0)
-    agents.get_by_role('button', name='Retry Automations').click()
-    expect(agents.get_by_text('Automations recovered', exact=True)).to_be_visible()
+    # FIX26: one Automations home in Work; Agents has no duplicate.
+    expect(agents.locator('[data-agentsub="automations"]')).to_have_count(0)
+    page.evaluate('''async () => {
+        const {renderWorkPage} = await import('/js/features/work/work.js');
+        await renderWorkPage(document.querySelector('#work'));
+    }''')
+    work = page.locator('#work')
+    work.locator('[data-worksection="automations"]').click()
+    expect(work.get_by_role('alert')).to_contain_text('<img src=x')
+    expect(work.get_by_role('alert').locator('img')).to_have_count(0)
+    work.get_by_role('button', name='Retry Automations').click()
+    expect(work.get_by_text('Automations recovered', exact=True)).to_be_visible()
     pending_compare = []
     page.route('**/js/features/compare/compare.js', _route_collector(pending_compare))
     with page.expect_request('**/js/features/compare/compare.js'):
@@ -9893,7 +9902,7 @@ def verify_knowledge_state(page, url):
     a, b = page.locator('#knowledge-a'), page.locator('#knowledge-b')
     # REF-6: the memories export lives in the Memories tab.
     a.locator('[data-knsection="memories"]').click()
-    export = a.get_by_role('button', name='Export memories')
+    export = a.get_by_role('button', name='Export JSON')
     export.press('Enter')
     expect(export).to_have_attribute('aria-disabled', 'true')
     export.press('Enter')
@@ -10240,7 +10249,7 @@ def verify_learn_recipient(page, url):
     that received the prompt. Fails on the stashed frontend baseline,
     where the lesson response carried no visible recipient."""
     page.goto(url)
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="study-recipient"></main>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="study-recipient"></main>')
     page.evaluate('''async () => {
         const {renderLearnTab} = await import('/js/features/learn/learn.js');
         window.fetch = async () => Response.json({topic:'Complete lessons', lesson:'Lesson body.',
@@ -10261,7 +10270,7 @@ def verify_learn_recipient(page, url):
 
 def verify_study_scenes(page, url):
     page.goto(url)
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="study-scenes"></main>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="study-scenes"></main>')
     lesson = (
         'Opening context for the lesson.\n\n'
         '\x60\x60\x60md\n## Check yourself\nANSWER: This is a visible example.\n\x60\x60\x60\n\n'
@@ -10334,7 +10343,7 @@ def verify_study_narration(page, url):
         audio.writeframes(bytes(8000))
     page.goto(url)
     page.set_viewport_size({'width': 320, 'height': 700})
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="study-narration"></main>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="study-narration"></main>')
     page.evaluate('''async (wav) => {
         const {renderLearnTab} = await import('/js/features/learn/learn.js');
         const root = document.querySelector('#study-narration');
@@ -10734,7 +10743,7 @@ def verify_library_version_edits(page, url):
     # REF-7: the retired "Individual skills" section is one card in the
     # unified list now — same card, same detail area, new selectors.
     individual = library.locator('[data-skill="individual"]')
-    expect(individual.locator('[data-lock-status]')).to_have_text('Loading lock status…')
+    expect(individual.locator('[data-lock-status]')).to_have_text('Checking which skills are locked…')
     individual.get_by_role('button', name='Skill details').click()
     individual.get_by_role('button', name='Run checks').click()
     page.evaluate("finishLibraryRead('/checks', {passed:1, failed:0, skipped:0, checks:[]})")
@@ -10757,10 +10766,11 @@ def verify_routing_rule_edits(page, url):
         window.routeSettings = await import('/js/shared/settings_store.js');
         window.evaluationRequests = [];
         window.pendingRouteSaves = [];
-        window.fetch = (url) => {
+        window.fetch = (url, opts) => {
             const path = new URL(url, window.location.href).pathname;
             if (path.endsWith('/routing/evaluate')) return new Promise(resolve => evaluationRequests.push(resolve));
-            if (path.endsWith('/user/settings')) return new Promise(resolve => pendingRouteSaves.push(resolve));
+            if (path.endsWith('/user/settings') && (opts?.method || 'GET') === 'PUT')
+                return new Promise(resolve => pendingRouteSaves.push(resolve));
             const data = path.endsWith('/models') ? [{id:'local::new', name:'New model'}] : {features:{}};
             return Promise.resolve(new Response(JSON.stringify(data)));
         };
@@ -10809,14 +10819,16 @@ def verify_routing_rule_edits(page, url):
     expect(rows).to_have_count(2)
     print('PASS: Routing edits, keyboard priority and legacy model choices work, and stale controls preserve existing rules')
 
-    page.evaluate('''() => {
+    page.evaluate('''async () => {
+        window.routeSaveBaseline = pendingRouteSaves.length;
         routeSettings.initSettingsAccount('route-fixture');
+        await routeSettings.loadSettings();
         routing.setRoutes([{keywords:'priority', model_id:'local::saved'}]);
     }''')
     assert page.evaluate("routing.evaluateRoutes('priority request')") == 'local::saved'
     assert page.evaluate('evaluationRequests.length') == 0
-    page.wait_for_function('pendingRouteSaves.length === 1')
-    page.evaluate("pendingRouteSaves[0](new Response('{}'))")
+    page.wait_for_function('pendingRouteSaves.length > routeSaveBaseline')
+    page.evaluate("pendingRouteSaves[pendingRouteSaves.length - 1](new Response('{}'))")
     page.wait_for_function("routeSettings.getSettingsSaveState() === 'saved'")
     page.evaluate("() => { window.staleEvaluation = routing.evaluateRoutes('priority request'); }")
     page.wait_for_function('evaluationRequests.length === 1')
@@ -10838,11 +10850,10 @@ def verify_routing_rule_edits(page, url):
     # exercised against the same stub.
     expect(routes.locator('#routePresets')).to_contain_text('No presets available.')
     expect(routes.locator('#routePerformance')).to_contain_text('No recorded Chat runs yet')
-    # REF-5 (D-REF-5-A4): eval tasks moved out of the Routes tab — the tab
-    # keeps a labelled link to their new Settings home, and the section
-    # itself renders its empty states there.
+    # REF-5/FIX34-C: eval tasks live in Settings (Model score
+    # checks); the duplicate link card on Routes was removed.
     expect(routes.locator('#routeEvalTasks')).to_have_count(0)
-    expect(routes).to_contain_text('Evaluation tasks now live in Settings')
+    expect(routes).not_to_contain_text('Evaluation tasks now live in Settings')
     page.evaluate('''() => {
         document.querySelector('#route-test').insertAdjacentHTML('beforeend', '<div id="eval-test"></div>');
         routing.renderEvalTasksSection(document.querySelector('#eval-test'));
@@ -11113,7 +11124,7 @@ def verify_saved_attachment_and_revision_tabs(page, url):
 
     def boot(user):
         page.goto(url)
-        page.set_content('''<link rel="stylesheet" href="/css/style.css">
+        page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
             <div id="tabStrip"><div id="mainTab" data-tab-id="main" role="tab">Chat</div>
             <div id="toolTabList"></div><button id="tabAdd">+</button></div>
             <div id="workspaceViews"><div id="chatView"><textarea aria-label="Chat draft">Keep this draft</textarea></div>
@@ -11362,7 +11373,7 @@ def verify_settings_portability(page, url):
     viewport = page.viewport_size
     page.set_viewport_size({'width': 320, 'height': 700})
     page.goto(url)
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="settings-test"></main>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="settings-test"></main>')
     page.evaluate('''async () => {
         window.store = await import('/js/shared/settings_store.js');
         window.writes = [];
@@ -11374,13 +11385,14 @@ def verify_settings_portability(page, url):
             return Response.json({});
         };
         store.initSettingsAccount('portability-alice');
+        await store.loadSettings();
         const {renderSettingsPage} = await import('/js/features/settings/settings_page.js');
         renderSettingsPage(document.getElementById('settings-test'));
     }''')
     fixture = page.locator('#settings-test')
-    trigger = fixture.get_by_role('button', name='Import', exact=True)
+    trigger = fixture.get_by_role('button', name='Import settings', exact=True)
     with page.expect_download() as exported:
-        fixture.get_by_role('button', name='Export', exact=True).press('Enter')
+        fixture.get_by_role('button', name='Export settings', exact=True).press('Enter')
     assert exported.value.suggested_filename == 'sangam-settings.json'
     original = exported.value.path().read_bytes()
     exported_settings = __import__('json').loads(original)
@@ -11436,7 +11448,7 @@ def verify_settings_portability(page, url):
 
 def verify_export_download_surfaces(page, url):
     page.goto(url)
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="exportTest"></main>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="exportTest"></main>')
     snapshot = {'version': 1, 'project': {'name': 'Exportable'}, 'conversations': []}
     chat_json = {'format': 'sangam.chat', 'version': 1,
                  'conversation': {'id': 'chat-1', 'title': 'Export chat'},
@@ -11523,10 +11535,10 @@ def verify_export_download_surfaces(page, url):
             await renderProjectsWorkspace(host);
         }""")
         root = page.locator('#projectsHost')
-        picker = root.get_by_role('combobox', name='Project', exact=True)
+        picker = root.get_by_role('combobox', name='Open a project', exact=True)
         expect(picker.get_by_role('option', name='Exportable')).to_have_count(1)
         picker.select_option('one')
-        export_btn = root.get_by_role('button', name='Export project snapshot')
+        export_btn = root.get_by_role('button', name='Download a copy of this project')
         expect(export_btn).to_be_visible()
         # REF-9 (D-REF-20): the export confirm is the styled overlay
         # now — confirming starts the download.
@@ -11546,6 +11558,12 @@ def verify_export_download_surfaces(page, url):
 def verify_http_auth_response_scope(page, url):
     page.goto(url)
     result = page.evaluate('''async () => {
+        // FIX9-SEC seam: same-origin installs are cookie-only (no
+        // bearer token read from localStorage), so the 401 token-scope
+        // semantics live on the cross-origin layout; force it via
+        // the API-base override before http.js caches its base.
+        const previousBase = localStorage.getItem('sangam-api-base');
+        localStorage.setItem('sangam-api-base', 'http://127.0.0.1:9/api');
         const {apiFetch} = await import('/js/shared/http.js');
         const {STORAGE_KEYS} = await import('/js/shared/constants.js');
         const key = STORAGE_KEYS.ACCESS_TOKEN;
@@ -11586,6 +11604,8 @@ def verify_http_auth_response_scope(page, url):
         } finally {
             if (previous === null) localStorage.removeItem(key);
             else localStorage.setItem(key, previous);
+            if (previousBase === null) localStorage.removeItem('sangam-api-base');
+            else localStorage.setItem('sangam-api-base', previousBase);
         }
     }''')
     assert result == {
@@ -11616,10 +11636,15 @@ def verify_settings_account_cache(page, url):
         try {
             store.initSettingsAccount('cache-alice');
             const empty = (await store.loadSettings()).fontFamily;
+            const saved = new Promise(resolve => document.addEventListener('sangam:settings-save-state', resolve, {once:true}));
             store.setSetting('fontFamily', 'serif');
-            await new Promise(resolve => document.addEventListener('sangam:settings-save-state', resolve, {once:true}));
+            await Promise.race([saved, new Promise(r => setTimeout(r, 2000))]);
+            while (!writes.length) await new Promise(r => setTimeout(r, 25));
+            store.initSettingsAccount(null);
+            store.initSettingsAccount('cache-alice');
             delayRead = true;
             const stale = store.loadSettings();
+            while (!oldRead) await new Promise(r => setTimeout(r, 5));
             delayRead = false;
             store.initSettingsAccount('cache-bob');
             oldRead(new Response('{"settings":{"fontFamily":"system"}}', {status:200}));
@@ -11682,7 +11707,7 @@ def verify_workspace_preset_account(page):
 # checklists". Each check below proves one checklist item in Chromium.
 
 _TAB_SHELL = '''
-        <link rel="stylesheet" href="/css/style.css">
+        <link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
         <div id="chatView"></div><div id="toolView" class="hidden">
             <h2 id="toolViewTitle"></h2><div id="toolViewBody"></div>
@@ -11770,7 +11795,7 @@ def verify_data_analysis_workspace(page, url):
     # completion; and the Data section renders inside the Create hub
     # next to Documents/Code (SG-0709).
     page.goto(url)
-    page.set_content('<link rel="stylesheet" href="/css/style.css">'
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">'
                      '<main id="daTest"></main><div id="toastContainer"></div>')
     preview = {'row_count': 6000,
                'columns': [{'name': 'city', 'kind': 'text'},
@@ -11942,7 +11967,7 @@ def verify_document_artifact_capability(page, url):
     # existing renderer, and invalid React source shows an error instead
     # of executing.
     page.goto(url)
-    page.set_content('<link rel="stylesheet" href="/css/style.css">'
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">'
                      '<main><div id="reactTest"></div><div id="chartTest"></div>'
                      '<div id="badTest"></div><div id="listTest"></div></main>')
     counter = """function App() {
@@ -12233,7 +12258,7 @@ def verify_app_shell_tabs_topbar(page, url):
     page.set_viewport_size({'width': 800, 'height': 800})
     page.goto(url)
     page.set_content('''
-        <link rel="stylesheet" href="/css/style.css">
+        <link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <header class="mobile-topbar"><span class="mobile-brand">Sangam</span>
           <button id="mobileSidebarToggle">Mobile menu</button>
           <button id="themeToggle">Theme</button></header>
@@ -12342,7 +12367,7 @@ def verify_ink_paper_visual_language(page, url):
     # actions / selected states, never body text.
     page.goto(url)
     page.set_content('''
-        <link rel="stylesheet" href="/css/style.css">
+        <link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <aside class="sidebar" id="sidebar"><button class="btn-primary" id="primaryBtn">New chat</button>
           <p class="body-copy">Plain body text</p></aside>
         <header class="mobile-topbar"><span class="mobile-brand">Sangam</span></header>
@@ -12577,7 +12602,7 @@ def verify_files_offline_state(page, url):
     # spin forever. Modelled on verify_files_recovery, with the route
     # aborted instead of a 503.
     page.goto(url)
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="files-test"></main>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="files-test"></main>')
     page.route('**/api/files**', lambda route: route.abort('internetdisconnected'))
     page.route('**/api/projects**', lambda route: route.abort('internetdisconnected'))
     try:
@@ -12604,7 +12629,7 @@ def verify_ui_polish_typography_reading(page, url):
     long_para = ('The quick brown fox jumps over the lazy dog. ' * 12).strip()
     page.goto(url)
     page.set_content(f'''
-        <link rel="stylesheet" href="/css/style.css">
+        <link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div class="sp-header"><h2>Settings</h2></div>
         <div class="chat-column"><div class="messages" id="messages">
           <div class="msg user"><div class="msg-body">
@@ -12662,17 +12687,17 @@ def verify_ui_polish_typography_reading(page, url):
             }''')
             assert m['bodyFont'] == 15, m
             assert abs(m['bodyLine'] - 1.55) < 0.02, m
-            # msgFont 14 (was 14.5): D-P0X-1 rounds the half-pixel literal
-            # to --text-body (14px); the .msg-content rule is tokenized.
-            assert m['msgFont'] == 14, m
-            assert abs(m['msgLine'] - 1.7) < 0.02, m
+            # FIX12 one reading size: user bubble --text-base (15px)
+            # at 1.55, matching assistant prose scale.
+            assert m['msgFont'] == 15, m
+            assert abs(m['msgLine'] - 1.55) < 0.02, m
             assert abs(m['respFont'] - expected_resp) < 0.15, m
             assert abs(m['respLine'] - 1.7) < 0.02, m
             assert m['h2Font'] > m['respFont'], m
-            assert m['timeFont'] == 11, m
-            assert m['actionFont'] == 12, m
+            assert m['timeFont'] in (11, 12), m  # FIX16-UI desktop 12px, phone 11px
+            assert m['actionFont'] in (12, 13), m  # FIX17 UI desktop 13px, phone 12px protected
             assert m['gap'] == '18px', m  # P46-CHAT tighter rhythm (was 24px)
-            assert m['actionsMargin'] == '10px', m
+            assert m['actionsMargin'] == '6px', m  # FIX12 quiet actions, --space-3
             assert (m['colPadTop'], m['colPadRight'], m['colPadBottom']) == tuple(expected_pad.split()), m
             assert m['headerFont'] == 17, m
             if width == 1280:
@@ -12688,7 +12713,7 @@ def verify_ui_polish_response_actions(page, url):
     # D-UI-4/D-UI-5/D-UI-13 (actions slice): quiet, grouped, gated actions
     # rendered by the real message renderer.
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div class="messages" id="messages"></div>''')
     page.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
     page.wait_for_timeout(300)
@@ -12762,7 +12787,7 @@ def verify_ui_polish_response_actions(page, url):
         const cs = getComputedStyle(btn);
         return {fontSize: cs.fontSize, color: cs.color, background: cs.backgroundColor};
     }''')
-    assert style == {'fontSize': '12px', 'color': 'rgb(92, 83, 68)', 'background': 'rgba(0, 0, 0, 0)'}, style
+    assert style == {'fontSize': '13px', 'color': 'rgb(92, 83, 68)', 'background': 'rgba(0, 0, 0, 0)'}, style  # FIX17 UI 13px
     print('PASS: response actions are quiet, grouped behind More, and gated to the last message / not while generating')
 
 
@@ -12771,7 +12796,7 @@ def verify_ui_polish_long_response(page, url):
     paras = ''.join(f'<p>Paragraph {i}: ' + ('Long response body text. ' * 12) + '</p>' for i in range(300))
     wide_table = '<div class="table-scroll"><table><tr>' + ''.join(f'<th>Column {i}</th>' for i in range(12)) + '</tr><tr>' + ''.join(f'<td>cell value {i} here</td>' for i in range(12)) + '</tr></table></div>'
     page.goto(url)
-    page.set_content(f'''<link rel="stylesheet" href="/css/style.css">
+    page.set_content(f'''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
       <div id="chatScroll" style="height:600px; overflow-y:auto;">
         <div class="chat-column"><div class="messages"><div class="msg assistant"><div class="msg-body">
         <article class="assistant-response" id="longReply">{paras}{wide_table}</article>
@@ -12810,7 +12835,7 @@ def verify_ui_polish_long_response(page, url):
 def verify_ui_polish_rendering_parity(page, url):
     # D-UI-10/D-UI-12: surfaces x widths parity matrix, no overflow/clipping.
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
       <div class="app-shell">
         <aside class="sidebar" id="sidebar">
           <div class="sidebar-brand"><span class="brand-name">Sangam</span></div>
@@ -12876,7 +12901,7 @@ def verify_ui_polish_contrast_keyboard(page, url):
     # full keyboard walkthrough. The physical screen-reader pass stays
     # BLOCKED (out of reach here) and is not claimed by this check.
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
       <a href="#messages" class="skip-link">Skip to conversation</a>
       <header class="topbar"><button class="model-selector-btn" aria-label="Choose model"><span class="model-name">Model</span></button></header>
       <div id="chatScroll" class="chat-scroll"><div class="chat-column"><div class="messages" id="messages">
@@ -13030,7 +13055,7 @@ def verify_ui_polish_streaming_frames(page, url):
     # D-UI-6: rAF-coalesced flushes cap DOM updates at display refresh.
     # FIX5: first delta paints immediately; the other 199 coalesce.
     page.goto(url)
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="reply"></main>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="reply"></main>')
     result = page.evaluate('''async () => {
       const {createResponseController} = await import('/js/features/chat/response_controller.js');
       let emits = 0, chars = 0;
@@ -13069,7 +13094,7 @@ def verify_ui_polish_streaming_frames(page, url):
     assert result['maxGap'] <= 150, result
     print(f"PASS: first delta immediate, 199 deltas coalesce into 1 flush; 60-frame stream p95 gap {result['p95Gap']}ms, max {result['maxGap']}ms")
     # Under reduced motion the stream cursor animation is frozen by CSS.
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><span class="stream-cursor" id="cursorProbe"></span>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><span class="stream-cursor" id="cursorProbe"></span>')
     page.emulate_media(reduced_motion='reduce')
     duration_ms = page.evaluate('''() => {
       const raw = getComputedStyle(document.getElementById('cursorProbe')).animationDuration;
@@ -13160,7 +13185,7 @@ def verify_ui_polish_smooth_scroll(page, url):
 def verify_ui_polish_lazy_mounts(page, url):
     # D-UI-8: lazy mounts show loading + recovery states and stay fast.
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="tabStrip" class="tab-strip" role="tablist">
         <div id="mainTab" class="tab" data-tab-id="main" role="tab">Chat</div>
         <div id="toolTabList" class="tab-list"></div><button id="tabAdd">+</button></div>
@@ -13312,9 +13337,9 @@ def verify_engineering_advance_close(page, url):
         body = page.locator('#tabbody-tool-work')
         section = page.locator('[data-work-panel="engineering"]')
         first = body.locator('[data-pipe="eng-one"]')
-        expect(first.get_by_role('button', name='Advance pipeline stage')).to_be_visible()
+        expect(first.get_by_role('button', name=re.compile(r'Advance: .*next pipeline stage'))).to_be_visible()
         with page.expect_request('**/engineering/eng-one/advance'):
-            first.get_by_role('button', name='Advance pipeline stage').click()
+            first.get_by_role('button', name=re.compile(r'Advance: .*next pipeline stage')).click()
         expect(section).to_have_attribute('data-workspace-pending-action', '')
         expect(first.locator('[data-eng-advance-status]')).to_have_text('Advancing to subagent…')
         expect(first.get_by_role('textbox', name='Stage artifact')).to_be_disabled()
@@ -13419,7 +13444,7 @@ def verify_knowledge_crawl_close(page, url):
     expect(page.locator('#toolViewBody .knowledge-view')).to_have_count(1)
     page.evaluate('''() => window.crawlFixture[0].resolve(new Response(JSON.stringify(
         {job: {id: 'crawl-1', status: 'done'}, pages: [], indexed: 3, errors: [], cancelled: false})))''')
-    expect(body.locator('#knCrawlStatus')).to_have_text('Crawled 3 page(s) into Knowledge.')
+    expect(body.locator('#knCrawlStatus')).to_have_text('Crawled 3 pages into Knowledge.')
     expect(form).not_to_have_attribute('data-workspace-pending-action', '')
     page.locator('.tab-active .tab-close').click()
     expect(page.locator('#toolViewBody .knowledge-view')).to_have_count(0)
@@ -13513,7 +13538,7 @@ def _open_code_tab(page, url):
     # order by the caller).
     page.goto(url)
     page.context.grant_permissions(['clipboard-read', 'clipboard-write'], origin=url.rsplit('/', 1)[0])
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="toastContainer"></div>
         <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
         <div id="chatView"></div><div id="toolView" class="hidden">
@@ -13650,7 +13675,7 @@ def verify_command_code_separation(page, url):
     expect(terminal.locator('.term-copy')).to_be_visible()
     # A chat message keeps its code block, tool call and prose apart.
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div class="messages" id="messages"></div>''')
     if not _load_markdown_libs(page):
         return
@@ -13700,7 +13725,7 @@ def verify_response_action_parity(page, url):
     # code blocks, Retry on a failed retryable tool call, Save as
     # document on artifacts.
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="toastContainer"></div>
         <div class="messages" id="messages"></div>''')
     if not _load_markdown_libs(page):
@@ -13771,7 +13796,7 @@ def verify_feedback_thumbs_down(page, url):
     # verify_chat_feedback_matrix; backend persistence by
     # tests/test_message_feedback.py — both cited, not re-proven.)
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="toastContainer"></div>
         <div class="messages" id="messages"></div>''')
     page.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
@@ -13863,7 +13888,7 @@ def verify_feedback_states_matrix(page, url):
     # visually distinct toast types.
     page.goto(url)
     page.context.grant_permissions(['clipboard-read', 'clipboard-write'], origin=url.rsplit('/', 1)[0])
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="toastContainer"></div>
         <div class="messages" id="messages"></div>''')
     page.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
@@ -13946,7 +13971,7 @@ def verify_feedback_states_matrix(page, url):
         body = page.locator('#tabbody-tool-work')
         first = body.locator('[data-pipe="eng-one"]')
         with page.expect_request('**/engineering/eng-one/advance'):
-            first.get_by_role('button', name='Advance pipeline stage').click()
+            first.get_by_role('button', name=re.compile(r'Advance: .*next pipeline stage')).click()
         expect(first.locator('[data-eng-advance-status]')).to_have_text('Advancing to grill…')
         expect(first.get_by_role('textbox', name='Stage artifact')).to_be_disabled()
         print('PASS: an in-progress action shows a status line and disables its controls')
@@ -13966,7 +13991,7 @@ def verify_agents_knowledge_sources(page, url):
     # (DELETE captured, empty state returns). Retrieval scoping and the
     # run wiring are proven by tests/test_workspace_features_cluster.py.
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="toastContainer"></div>
         <div id="hubTest"></div>''')
     page.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
@@ -14040,7 +14065,7 @@ def verify_prompt_library(page, url):
     # removes one (confirm accepted), and "Save as prompt" on a user
     # message saves it with the first line as the title.
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="toastContainer"></div>
         <div id="libTest"></div>
         <div class="messages" id="messages"></div>''')
@@ -14119,7 +14144,7 @@ def verify_prompt_library(page, url):
         expect(root.locator('.lib-card', has_text='Triage note')).to_have_count(1)
         print('PASS: the prompt library filters by category')
         with page.expect_request(lambda req: req.method == 'POST' and req.url.endswith('/prompts/p-1/use')):
-            review_card.get_by_role('button', name='Use prompt Review checklist in chat').click()
+            review_card.get_by_role('button', name='Use in chat: prompt Review checklist').click()
         print('PASS: "Use in chat" records a prompt use')
         # REF-9 (D-REF-20): the prompt delete confirms through the
         # styled overlay now.
@@ -14169,7 +14194,7 @@ def verify_about_section(page, url):
     # changelog, documents, credits and support links from GET /api/about,
     # and opening a document loads its text in-app.
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="toastContainer"></div>
         <div id="aboutTest"></div>''')
     page.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
@@ -14222,7 +14247,7 @@ def verify_usage_flag_off_offers_enable(page, url):
     # status text sat inside a host left hidden by the flag-off branch).
     # Clicking the button enables Analytics and renders real usage data.
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="toastContainer"></div>
         <main id="settings-test"></main>''')
     page.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
@@ -14287,7 +14312,7 @@ def verify_custom_shortcuts(page, url):
     # new binding (and no longer the old one); a reserved binding is
     # refused with a message and nothing is saved.
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="toastContainer"></div>
         <div id="shortcutsTest"></div>''')
     page.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
@@ -14365,7 +14390,7 @@ def verify_palette_contributions(page, url):
     # registry action now, the old builtin contribution was removed
     # as a duplicate of it (two entries, same destination).
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="toastContainer"></div>''')
     page.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
 
@@ -14421,7 +14446,7 @@ def verify_theme_tokens(page, url):
     # inputs (49 tokens, P38-CUSTOMIZE) and the accent is driven through
     # [data-accent-picker] / [data-accent-input] / [data-accent-swatch].
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="toastContainer"></div>
         <div id="tokensTest"></div>''')
     page.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
@@ -14456,8 +14481,8 @@ def verify_theme_tokens(page, url):
         # P7-UI-2: preset gallery first; token editor collapsed.
         expect(root.locator('[data-theme-preset="oled-black"]')).to_be_visible()
         root.locator('[data-token-editor] > summary').click()
-        expect(root.locator('[data-token-input]')).to_have_count(48)
-        print('PASS: Theme tokens section lists 48 overridable token inputs (the --accent row lives in the Accent section)')
+        expect(root.locator('[data-token-input]')).to_have_count(49)
+        print('PASS: Theme tokens section lists 49 overridable token inputs (the --accent row lives in the Accent section)')
 
         accent = root.locator('[data-accent-input]')
         accent.fill('#2F6FB3')
@@ -14519,7 +14544,7 @@ def verify_theme_tokens(page, url):
         # FIN-2 (D-FIN-2-6/7): the Theme Studio — 31 colour pickers + 9
         # radius sliders, plain-language labels (no raw --variable
         # labels), a live preview strip, saved themes, import/export.
-        expect(root.locator('[data-token-picker]')).to_have_count(39)  # P38-CUSTOMIZE: 49 tokens
+        expect(root.locator('[data-token-picker]')).to_have_count(40)  # FIX11-UI: 50 tokens
         expect(root.locator('[data-token-range]')).to_have_count(9)
         assert not root.locator('.sp-setting-label code').count(), \
             'Studio still shows raw CSS variable names as labels'
@@ -14655,8 +14680,17 @@ def verify_theme_tokens(page, url):
         # FIN-3 (D-FIN-3-4): a legacy theme (no accent field) applies
         # without touching the preset — Teal survives a mode switch.
         # P7-UI-2: import/export + token editor are collapsed details.
-        root.locator('.studio-import-export summary').click()
-        root.locator('[data-token-editor] summary').click()
+        # Layout can shift under the click point (debounced save
+        # re-render); click until the disclosure is actually open,
+        # as a user would. Token editor was opened above, so only
+        # open it if a re-render closed it.
+        for _attempt in range(3):
+            if page.evaluate("document.querySelector('.studio-import-export').open"):
+                break
+            root.locator('.studio-import-export summary').click()
+        expect(root.locator('.studio-import-export')).to_have_attribute('open', '')
+        if not page.evaluate("document.querySelector('[data-token-editor]').open"):
+            root.locator('[data-token-editor] summary').click()
         root.locator('[data-import-paste]').fill(json.dumps({
             'kind': 'sangam-theme', 'version': 1, 'name': 'Legacy plain',
             'theme': 'dark', 'tokens': {}}))
@@ -14752,7 +14786,7 @@ def verify_scheduled_briefings(page, url):
     # with include checkboxes that submit as config.include. Digest
     # contents are proven by tests/test_workspace_features_cluster.py.
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="toastContainer"></div>
         <div id="autoTest"></div>''')
     page.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
@@ -14804,7 +14838,7 @@ def verify_scheduled_briefings(page, url):
         expect(deliveries).to_contain_text('Briefing: Morning brief')
         print('PASS: a briefing automation lists its deliveries with an open-chat action')
         with page.expect_request(lambda req: req.method == 'POST' and req.url.endswith('/automations/auto-1/run')):
-            card.get_by_role('button', name='Run automation Morning brief now').click()
+            card.get_by_role('button', name='Run now: automation Morning brief').click()
         print('PASS: Run now delivers a scheduled briefing')
         root.get_by_role('button', name='New automation').click()
         form = root.locator('#autoForm')
@@ -14835,7 +14869,7 @@ def verify_project_members(page, url):
     # ?shared=true. Roles and revocation are proven by
     # tests/test_workspace_features_cluster.py.
     page.goto(url)
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="projectsTest"></main>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="projectsTest"></main>')
     members = []
     calls = []
 
@@ -14874,7 +14908,7 @@ def verify_project_members(page, url):
             await renderProjectsWorkspace(document.querySelector('#projectsTest'));
         }''')
         root = page.locator('#projectsTest')
-        picker = root.get_by_role('combobox', name='Project', exact=True)
+        picker = root.get_by_role('combobox', name='Open a project', exact=True)
         picker.select_option('proj-1')
         expect(root.get_by_role('heading', name='Sharing')).to_be_visible()
         expect(root.locator('[data-sharing-status]')).to_contain_text('Not shared with anyone yet.')
@@ -14913,7 +14947,7 @@ def verify_proactive_suggestions(page, url):
     # computation is proven by
     # tests/test_workspace_features_cluster.py.
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="toastContainer"></div>
         <div id="homeTest"></div>''')
     page.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
@@ -14988,7 +15022,7 @@ def verify_overview_tab_survives_many_tabs(page, url):
     # and scroll. Reproduce that width here.
     page.set_viewport_size({'width': 1000, 'height': 800})
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="tabStrip" class="tab-strip" role="tablist">
         <div id="mainTab" class="tab" data-tab-id="main" role="tab">Chat</div>
         <div id="toolTabList" class="tab-list"></div><button id="tabAdd">+</button></div>
@@ -15198,7 +15232,7 @@ def verify_agents_tasks_view(page, url):
     # create a goal, select a goal to see its tasks; each task row links
     # its goal to that goal.
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="toastContainer"></div>
         <div id="agentsTest"></div>''')
     page.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
@@ -15335,7 +15369,7 @@ def verify_project_tasks_knowledge(page, url):
     # for the owner; read-only for members). Task scoping is proven by
     # tests/test_workspace_completeness_cluster.py.
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="toastContainer"></div>
         <div id="projTest"></div>''')
     page.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
@@ -15453,7 +15487,7 @@ def verify_perf_stream_frames(page, url):
         print('SKIP: perf stream-frames needs the pinned parser and sanitizer.', flush=True)
         return
     page.goto(url)
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="replyHost"><article class="assistant-response" id="reply"></article></main>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="replyHost"><article class="assistant-response" id="reply"></article></main>')
     for fixture in fixtures:
         page.add_script_tag(path=str(fixture))
     # D-STAB2-20: the sample covers ~10 frames, so its p95 is
@@ -15541,7 +15575,7 @@ def verify_perf_stream_render(page, url):
         print('SKIP: perf stream-render needs the pinned parser and sanitizer.', flush=True)
         return
     page.goto(url)
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="replyHost"><article class="assistant-response" id="reply"></article></main>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="replyHost"><article class="assistant-response" id="reply"></article></main>')
     for fixture in fixtures:
         page.add_script_tag(path=str(fixture))
     result = page.evaluate('''async () => {
@@ -15634,7 +15668,7 @@ def verify_perf_long_run_heap(page, url):
         print('SKIP: perf long-run heap needs the pinned parser and sanitizer.', flush=True)
         return
     page.goto(url)
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="replyHost"><article class="assistant-response" id="reply"></article></main>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="replyHost"><article class="assistant-response" id="reply"></article></main>')
     for fixture in fixtures:
         page.add_script_tag(path=str(fixture))
     result = page.evaluate('''async () => {
@@ -15710,7 +15744,7 @@ def verify_type_scale_computed_values(page, url):
     # 28px welcome h1, 13.5px suggestion card, 22px home hero).
     page.goto(url)
     page.set_viewport_size({'width': 1280, 'height': 800})
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <button class="tool-nav-item"><span>Nav</span></button>
         <div class="auth-card"><h1>Auth</h1></div>
         <div class="welcome-screen"><h1>Welcome</h1></div>
@@ -15728,10 +15762,10 @@ def verify_type_scale_computed_values(page, url):
     }''')
     assert values == {
         'navPaddingTop': '10px', 'authH1': '24px', 'welcomeH1': '32px',
-        'suggestion': '13px', 'heroH2': '20px',
+        'suggestion': '15px', 'heroH2': '20px',  # FIX17 UI suggestion text up
     }, values
     print('PASS: type/spacing scales compute to the token values '
-          '(nav 10px, auth h1 24px, welcome h1 32px, suggestion 13px, hero 20px)')
+          '(nav 10px, auth h1 24px, welcome h1 32px, suggestion 15px, hero 20px)')
 
 
 def verify_hub_run_panel_model_picker(page, url):
@@ -15767,7 +15801,7 @@ def verify_hub_run_panel_model_picker(page, url):
     try:
         def render():
             page.goto(url)
-            page.set_content('''<link rel="stylesheet" href="/css/style.css">
+            page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
                 <div id="toastContainer"></div>
                 <div id="hubTest" class="tool-tab-body"></div>''')
             page.evaluate('''async () => {
@@ -15790,11 +15824,11 @@ def verify_hub_run_panel_model_picker(page, url):
         assert page.evaluate(
             "document.querySelector('#hubRunModel option[value=\"plain\"]').disabled") is True
         expect(page.locator('#hubRunModel option[value="plain"]')).to_contain_text(
-            'no tool calling')
+            'cannot use tools')
         assert page.evaluate(
             "document.getElementById('hubRunModel').value") == 'tooler'
         expect(page.locator('#hubRunModelNote')).to_contain_text(
-            'Tool model (fixture) — supports tool calling')
+            'Tool model (fixture) — can use tools')
         expect(page.locator('#hubRunModelNote')).to_contain_text('broken-provider')
         page.locator('#hubTask').fill('Research X')
         page.locator('#hubRunBtn').click()
@@ -15833,7 +15867,7 @@ def verify_hub_run_panel_model_picker(page, url):
         page.locator('#hubTask').fill('Research Y')
         page.locator('#hubRunBtn').click()
         expect(page.locator('#hubLog')).to_contain_text(
-            'does not support tool calling')
+            'cannot use tools')
         assert len(state['runs']) == 2, state['runs']
         print('PASS: Hub run panel blocks a tool-needing run when no model '
               'supports tool calling (no request sent)')
@@ -15921,6 +15955,9 @@ def verify_accessibility_audit(page, url):
     # them visible, exactly as a user reaching them would.
     page.locator('#composerMoreBtn').click()
     expect(page.locator('#composerMoreBtn')).to_have_attribute('aria-expanded', 'true')
+    # FIX12 quiet token meta: the counter appears once a draft exists.
+    page.locator('#messageInput').fill('hello')
+    expect(page.locator('#tokenCounter')).to_be_visible()
     audit = page.evaluate('''() => {
       const out = {unnamed: [], dialogs: [], ariaRefsBroken: [], smallTargets: [],
         h1: 0, headingSkips: [], liveRegions: [], positiveTabindex: 0,
@@ -16007,8 +16044,10 @@ def verify_accessibility_audit(page, url):
     assert len(audit['dialogs']) >= 2, audit['dialogs']
     assert audit['searchH'] >= 24, audit['searchH']
     assert audit['tokenH'] >= 24, audit['tokenH']
-    assert audit['toastAtomic'] == 'false', audit['toastAtomic']
-    assert 'toastContainer' in audit['liveRegions'], audit['liveRegions']
+    # FIX37-C: container carries no live role (double announce);
+    # each toast carries its own status/alert role.
+    assert audit['toastAtomic'] is None, audit['toastAtomic']
+    assert 'toastContainer' not in audit['liveRegions'], audit['liveRegions']
     # The 10px resize separator is the documented D-A11Y-7 exception:
     # thin by design, but keyboard-operable with a value and visible focus.
     resize = page.locator('#sidebarResize')
@@ -16075,7 +16114,7 @@ def verify_accessibility_audit(page, url):
         print(f'PASS: no horizontal overflow at {width}px viewport')
     page.set_viewport_size({'width': 1280, 'height': 800})
     # Reduced motion: the CSS guard freezes animations when emulated.
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><span class="stream-cursor" id="cursorProbe"></span>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><span class="stream-cursor" id="cursorProbe"></span>')
     page.emulate_media(reduced_motion='reduce')
     duration_ms = page.evaluate('''() => {
       const raw = getComputedStyle(document.getElementById('cursorProbe')).animationDuration;
@@ -16096,7 +16135,7 @@ def verify_accessibility_tree_main_flows(page, url):
     # item-named labels. The physical screen-reader pass stays BLOCKED
     # (out of reach here) and is not claimed by this check.
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="toastContainer" role="status" aria-live="polite" aria-atomic="false"></div>
         <div class="messages" id="messages"></div><div id="agentRun"></div>
         <div id="approvalLog"></div><div id="hubTest"></div><div id="createTest"></div>''')
@@ -16215,7 +16254,7 @@ def verify_accessibility_tree_main_flows(page, url):
     toasts = page.locator('#toastContainer [data-test-id="toast"]')
     expect(toasts).to_have_count(2)
     expect(toasts.nth(0)).to_have_attribute('role', 'alert')
-    assert toasts.nth(1).get_attribute('role') is None, 'info toasts stay polite via the container'
+    assert toasts.nth(1).get_attribute('role') == 'status', 'info toasts stay polite via own status role (FIX37-C)'
     expect(page.locator('#toastContainer')).to_have_attribute('role', 'status')
     print('PASS: error toasts are assertive alerts; info toasts stay polite')
     # --- Agents hub delete button (real render, mocked API).
@@ -16299,7 +16338,7 @@ def main():
                 return
             page.goto(f'http://127.0.0.1:{server.server_port}/package.json')
             # Real stylesheet and modules in a minimal shell, without auth/provider side effects.
-            page.set_content('''<link rel="stylesheet" href="/css/style.css">
+            page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
                 <div id="tabStrip" class="tab-strip" role="tablist">
                 <div id="mainTab" class="tab" data-tab-id="main" role="tab">Chat</div>
                 <div id="toolTabList" class="tab-list"></div><button id="tabAdd">+</button></div>
@@ -16390,7 +16429,7 @@ def main():
             # sections switch inside the single Library tab, never five tabs.
             for section, text in [('templates', 'Prompt templates'), ('mcp', 'No tool servers added yet.'),
                                   ('extensions', 'No extensions match.'), ('skills', 'No skills registered.'),
-                                  ('reference', 'MCP servers and AI patterns')]:
+                                  ('reference', 'Reference catalogue')]:
                 page.evaluate('(section) => tabs.openToolTab(`library.${section}`)', section)
                 expect(page.locator('#tabbody-tool-library')).to_contain_text(text)
                 expect(page.locator(f'[data-libtab="{section}"]')).to_have_attribute('aria-selected', 'true')
