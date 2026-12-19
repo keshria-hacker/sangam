@@ -2110,6 +2110,17 @@ function buildMessageNode(msg, {
           }
           saving = true;
           adiv.setAttribute('aria-busy', 'true');
+          // FIX35-A: disabling the focused Save dropped focus to
+          // <body> for the whole branch/reply; hand it to this
+          // chat's composer first (scoped — a workspace tab has
+          // its own box, the global id is the pinned one).
+          const composerInput = node.closest('.chat-view')
+            ?.querySelector('#messageInput,[data-chat-field="messageInput"]')
+            || document.querySelector('#messageInput');
+          if (adiv.contains(document.activeElement)
+              || document.activeElement === ta) {
+            composerInput?.focus({ preventScroll: true });
+          }
           const controls = [ta, ...adiv.querySelectorAll('button')];
           for (const control of controls) control.disabled = true;
           let saved;
@@ -2127,7 +2138,7 @@ function buildMessageNode(msg, {
           if (!node.isConnected) {
             // FIX29-A: saving re-renders the message, so the edit
             // box (and its focus) is gone — focus fell to <body>.
-            document.querySelector('#messageInput')?.focus();
+            composerInput?.focus({ preventScroll: true });
             return;
           }
           if (saved) doCancel();

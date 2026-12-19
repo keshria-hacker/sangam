@@ -85,7 +85,9 @@ def test_edit_alt_enter_newline_and_save_focus():
     assert 'e.key === "Enter" && !e.shiftKey && !e.altKey' in block
     save = MSG[MSG.index("if (saved && editDraftKey)"):]
     save = save[:save.index("if (saved) doCancel();")]
-    assert "document.querySelector('#messageInput')?.focus();" in save
+    # FIX35-A: scoped to this chat's composer, handed over before
+    # the Save controls disable (was the pinned global id, after).
+    assert "composerInput?.focus({ preventScroll: true });" in save
 
 
 def test_thinking_toggle_target_32px():

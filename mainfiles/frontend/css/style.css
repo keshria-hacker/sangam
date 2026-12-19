@@ -1945,7 +1945,11 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
 /* P7-1: temporary (no-save) chat banner + queued follow-ups. */
 .chat-temporary-banner{margin:0; padding:var(--space-3) var(--space-6) 0; color:var(--text-secondary); font-size:var(--text-meta);}
 .chat-temporary-banner[hidden]{display:none;}
-.chat-queue{display:flex; flex-direction:column; gap:var(--space-2); padding:var(--space-3) var(--space-6) 0;}
+.chat-queue{display:flex; flex-direction:column; gap:var(--space-2); padding:var(--space-3) var(--space-6) 0; max-height:168px; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin;}
+/* FIX35-A: up to 10 follow-ups queue; uncapped, the phone composer
+   grew past half the screen (252px with only 2 queued). Cap at
+   about three rows and scroll the rest; controls never move. */
+@media (pointer:coarse){.chat-queue{max-height:196px;}}
 .chat-queue[hidden]{display:none;}
 .chat-queue-item{display:flex; align-items:center; gap:var(--space-4); background:var(--bg-elevated); border:1px solid var(--border-soft); border-radius:var(--radius-md); padding:var(--space-2) var(--space-4); font-size:var(--text-meta); color:var(--text-secondary);}
 .chat-queue-item span{flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
@@ -5578,6 +5582,7 @@ body[data-pref-composer-show-token-counter="false"] .token-counter{display:none}
 /* Send quiet while empty, still clickable (focuses the box). */
 .send-btn[data-empty="true"]{background:var(--bg-elevated-2);color:var(--text-secondary);box-shadow:none;cursor:text}
 .send-btn[data-empty="true"]:hover{background:var(--bg-hover);box-shadow:none}
+.send-btn[data-sending="true"]{opacity:.55;cursor:progress}
 
 /* P39-CHATFIX: calm composer + model box. Primary controls only in
    the row (model, mode, tools, tune, More); everything else is one
