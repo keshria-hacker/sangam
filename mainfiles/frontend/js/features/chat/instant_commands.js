@@ -597,6 +597,28 @@ const CANDIDATE_RE = new RegExp(
   + '|random number -?[0-9]{1,9} to -?[0-9]{1,9}'
   + '|coin toss karo|coin uchhalo|sikka uchhalo|dice roll karo|dice ghumao|pasa phenko'
   + '|.+ ko reverse karo'
+  // FIX48-B: nikalo/chhoot/byaj/umr/varg-ghan/pahada-sunao/
+  // jod-guna-bhag/ulta/days-until + analyze ko/ye forms were
+  // never sent by the candidate check.
+  + '|(?:in|ye|yeh) (?:numbers|data|marks|sales|scores|results|expenses)(?: ko)? (?:analysis|analyze|analyse|analize) karo[:\\s]+[0-9].+'
+  + '|(?:numbers|data|marks|sales|scores|results|expenses) ka (?:analysis|analyze|analyse|analize)[:\\s]+[0-9].+'
+  + '|(?:analysis|analyze|analyse|analize)[:\\s]+[0-9].+'
+  + '|kal konsa din hoga|waqt batao|date kya hai aaj ki|aaj ki tareekh|beeta kal kya date thi|yesterday date kya thi'
+  + '|(?:average|mean|median|sum|total) nikalo[:\\s]+[0-9].+|[0-9][0-9, ]* ka (?:average|mean|median|sum|total) nikalo'
+  + '|(?:gst nikalo|calculate gst|discount nikalo|chhoot nikalo|emi nikalo|emi for|byaj nikalo|interest nikalo|tip nikalo) .+'
+  + '|.+ par .+\\s*(?:%|percent) (?:gst kitna|chhoot|discount)|chhoot ke baad .+'
+  + '|(?:umr nikalo|umar nikalo|age nikalo|bmi nikalo|mera bmi|sqrt nikalo) .+'
+  + '|[0-9]{1,2} factorial nikalo|[0-9,]+(?:\\.[0-9]+)? ka (?:varg|ghan|vargmool)'
+  + '|[0-9,]+(?:\\.[0-9]+)? ki (?:ghaat|power) -?[0-9]{1,3}'
+  + '|[0-9]{1,3} ka pahada (?:sunao|batao|likho)|[0-9]{1,3} ki table'
+  + '|(?:jod karo|guna karo|bhag karo) .+'
+  + '|.+ me(?:in)? .+\\s*(?:%|percent) kitna(?: hota hai| hai| hoga)?'
+  + '|.+ [0-9]{1,3} (?:doston|dost|logo|logon) me(?:in)? baanto|bill split karo .+'
+  + '|random number do -?[0-9]{1,9} se -?[0-9]{1,9}'
+  + '|.+ ko ulta karo'
+  + '|[0-9]{1,2} (?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*(?: [0-9]{4})? (?:me(?:in)? kitne din bache|tak kitne din.*)'
+  + '|christmas tak kitne din.*|days until .+'
+  + '|word count (?:karo |kar do )?.+'
   + ')(?:\\s+(?:please|now))*[.!?]?\\s*$', 'i');
 
 /** True when the text could be an instant command (open-surface

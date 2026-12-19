@@ -878,7 +878,7 @@ async def add_message_pair(chat_id: str, payload: MessagePairIn,
 class BackgroundCommandIn(BaseModel):
     command: str = Field(min_length=1, max_length=2000)
     confirm_ask: StrictBool = False  # FIX45-B
-    resume_with_model: bool = False
+    resume_with_model: StrictBool = False  # FIX48-B
     model: str | None = Field(default=None, max_length=200)
 
 

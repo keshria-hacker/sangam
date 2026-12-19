@@ -113,6 +113,27 @@ def _drop_repeated_tail(prefix: str, continuation: str) -> str:
     _punct = re.match(r"\s*([,;:])(\s)", continuation)
     if _punct and prefix.endswith(_punct.group(1)):
         return _punct.group(2) + continuation[_punct.end():]
+    # FIX48-B: dash / sentence-mark repeats ("Wait—" +
+    # "—then", "Hello?" + "? world") duplicated the mark,
+    # a space before the comma ("Hello" + " , world") kept
+    # the stray space, and a single-letter restart
+    # ("A B C" + "C D E") duplicated the letter.
+    if prefix and prefix[-1] in "?!.;:—–" \
+            and continuation.startswith(prefix[-1]) \
+            and continuation[1:2] and (
+                continuation[1].isspace()
+                or continuation[1].isalnum()):
+        return continuation[1:]
+    _space_punct = re.match(r"\s+([,.;:!?])(\s|$)",
+                            continuation)
+    if _space_punct and prefix and (
+            prefix[-1].isalnum() or prefix[-1] in "\"'"):
+        return _space_punct.group(1) + continuation[
+            _space_punct.end() - len(_space_punct.group(2)):]
+    _single = re.search(r"(?:^|\s)([A-Za-z])$", prefix)
+    if _single and re.match(
+            re.escape(_single.group(1)) + r"\s", continuation):
+        return " " + continuation[2:]
     # FIX45-B: a partial-line restart ("2. sec" cut, then
     # "2. second…" / "- item" then "- item two") duplicated
     # the cut fragment ("2. sec2. second"). A >=4-char overlap

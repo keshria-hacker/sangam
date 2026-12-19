@@ -81,7 +81,7 @@ ProjectSourceKind = Literal["files", "documents", "notes", "webpages"]
 
 class ProjectSourceSettingsIn(BaseModel):
     source_priority: Literal["preferred", "normal", "low"] = "normal"
-    source_trusted: bool = False
+    source_trusted: StrictBool = False  # FIX48-B
 
 
 class ProjectSourceIn(BaseModel):
@@ -128,7 +128,7 @@ class ChatStreamRequest(BaseModel):
     project_source: ProjectSourceIn | None = None
     temperature: float | None = Field(default=0.7, ge=0.0, le=2.0, description="Null uses the provider default")
     max_tokens: int | None = Field(default=None, gt=0, le=128_000, description="Max tokens to generate (1-128k); null = provider default")
-    regenerate: bool = False                   # True => resend without re-persisting the user turn
+    regenerate: StrictBool = False  # FIX48-B                   # True => resend without re-persisting the user turn
     replace_response_id: str | None = Field(default=None, min_length=1, max_length=12)
     retry_attempt_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{12}$")
     expected_history_revision: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")

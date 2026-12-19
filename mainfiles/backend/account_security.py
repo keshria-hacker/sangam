@@ -157,6 +157,14 @@ _PAT_ALWAYS_BLOCKED_PATTERNS = (
     # llama server (wait_healthy) — the local-engines twin.
     # Stored model catalogue reads unchanged.
     re.compile(r"^/models/llama-cpp/status$"),
+    # FIX48-B: two more GETs that fetch/probe, so a read PAT
+    # could trigger them — /models/advisor/providers lists
+    # live provider models with stored keys and probes
+    # Ollama (the /providers twin), and /decisions/engines
+    # probes the local engine (the local-engines twin).
+    # Stored catalogue/status reads unchanged.
+    re.compile(r"^/models/advisor/providers$"),
+    re.compile(r"^/decisions/engines$"),
 )
 # Provider-key mutation/test and device management are session-only.
 _PAT_BLOCKED_MUTATION_PATTERNS = (
@@ -578,6 +586,14 @@ _PAT_BLOCKED_MUTATION_PATTERNS = (
     re.compile(r"^/hunt-campaigns/[^/]+/dry-run-plans/"
                r"[^/]+/execute$"),
     re.compile(r"^/workflows/external/(test|submit)$"),
+    # FIX48-B: applying an approved proposal rewrites the
+    # prompt / ledger state — approval itself is
+    # session-only, and re-running the approved thing was
+    # already session-only (FIX38-D); applying it was not.
+    # Proposal reads/drafts/reject-rollback unchanged
+    # (reject/rollback were already session-only).
+    re.compile(r"^/eval-suites/[^/]+/proposals/[^/]+/apply$"),
+    re.compile(r"^/ledgers/improvement/proposals/[^/]+/apply$"),
 )
 
 # Extra writes the "chat" scope allows on top of read.

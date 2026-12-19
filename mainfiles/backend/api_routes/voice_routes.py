@@ -63,7 +63,7 @@ from backend.voice_engine import (
 )
 from fastapi import Depends, Form, HTTPException, Request, UploadFile
 from fastapi.responses import Response
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
@@ -197,7 +197,7 @@ class TTSIn(BaseModel):
     # P3-76 (D-P3-76-3): save=true persists the audio as a media
     # attachment carrying its kind="audio" recipe; default keeps the
     # bare-bytes playback response unchanged.
-    save: bool = False
+    save: StrictBool = False  # FIX48-B
     # P8-MEDIA-1: server-side speech speed (0.5-2.0). Sent only to
     # engines that accept it; the response header says whether it
     # applied, so the UI never claims a speed the engine ignored.

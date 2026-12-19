@@ -104,6 +104,16 @@ ALLOWED_IMPORTS = frozenset({
     # deserialisation / a database file, plainly said below.
     "hmac", "keyword", "graphlib", "struct", "binascii",
     "zlib", "gzip", "bz2", "lzma", "ast",
+    # FIX48-B: pure-computation stdlib a small model reaches
+    # for next — colorsys/fnmatch/ipaddress/traceback/
+    # warnings/types.SimpleNamespace/weakref/reprlib/
+    # contextvars and __future__ annotations were
+    # refused, so ordinary correct code would not Run.
+    # codecs deliberately not added: decode() hits the
+    # child audit hook, so it would validate then fail.
+    "colorsys", "fnmatch", "ipaddress", "traceback",
+    "warnings", "types", "weakref", "reprlib",
+    "contextvars", "__future__",
 })
 
 # FIX47-B: a pure submodule of a system library —
@@ -290,6 +300,14 @@ def plain_code_run_problem(code: str) -> str | None:  # noqa: PLR0911 — one re
                 "Run sandbox in chat cannot read or write files. "
                 "Put example data directly in the code, or run "
                 "the code on your own computer.")
+        elif isinstance(node, ast.ClassDef) and node.keywords:
+            # FIX48-B: plain explanation said runnable while
+            # validate_code refused a metaclass after Run.
+            return (
+                "This class uses a metaclass, which the safe "
+                "Run sandbox in chat cannot run. Ask the model "
+                "for a plain class, or run the code on your "
+                "own computer.")
         elif isinstance(node, (ast.AsyncFunctionDef, ast.Await)):
             return (
                 "This code is async (async/await), which the safe "
@@ -580,6 +598,10 @@ _ALLOWED = {"math", "json", "re", "statistics", "itertools",
             # ALLOWED_SUBMODULES.
             "hmac", "keyword", "graphlib", "struct",
             "binascii", "zlib", "gzip", "bz2", "lzma", "ast",
+            # FIX48-B: keep in step with ALLOWED_IMPORTS.
+            "colorsys", "fnmatch", "ipaddress", "traceback",
+            "warnings", "types", "weakref", "reprlib",
+            "contextvars", "__future__",
             "urllib.parse"}
 _modules = {}
 for _name in _ALLOWED:

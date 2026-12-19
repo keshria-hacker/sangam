@@ -1109,7 +1109,7 @@ async def code_review_two_axis(payload: TwoAxisIn,
 
 class ShareIn(KeyedIn):
     visibility: str = Field(max_length=16)
-    rotate: bool = False
+    rotate: StrictBool = False  # FIX48-B
 
 
 @router.post("/agents/{agent_id}/share")

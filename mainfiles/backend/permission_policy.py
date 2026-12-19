@@ -469,7 +469,10 @@ DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
             r"|\baws\s+s3\s+rb\b[^;&|]*--force\b"
             r"|\baws\s+ec2\s+terminate-instances\b"
             r"|\bgcloud\s+projects\s+delete\b"
-            r"|\baz\s+group\s+delete\b"),
+            r"|\baz\s+group\s+delete\b"
+            # FIX48-B: gh repo delete is the project-delete
+            # twin (irreversible outside this host).
+            r"|\bgh\s+repo\s+delete\b"),
         "Tearing down infrastructure or pruning volumes is "
         "irreversible from the agent. Do it by hand outside "
         "Sangam if you really mean it.",
@@ -651,7 +654,24 @@ DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
             r"|\b(?:nc|ncat|netcat|scp|rsync)\b[^;&|]*"
             r"(?:\s|<)\s*['\"]?(?:\S*/)?\.env"
             r"(?:\.(?!example\b|sample\b|template\b)"
-            r"[A-Za-z0-9_-]+)?(?:\s|;|$|'|\")"),
+            r"[A-Za-z0-9_-]+)?(?:\s|;|$|'|\")"
+            # FIX48-B: credentials.json / key.pem / private.key
+            # reads, openssl printing a private key, and
+            # sending an SSH key out with nc/scp/rsync were
+            # allow/ask-tier (the .env / ~/.aws twins).
+            # cat cert.pem stays allowed.
+            r"|\b(?:cat|head|tail|less|more|base64|xxd|od|"
+            r"strings|sed|awk|cp|mv)\b[^;&|]*"
+            r"\s['\"]?(?:\S*/)?(?:credentials(?:\.json)?|"
+            r"key\.pem|private[-\w]*\.(?:pem|key)|"
+            r"[-\w]+\.key)(?:\s|;|$|'|\")"
+            r"|\bopenssl\s+(?:rsa|pkey|ec)\b[^;&|]*-in\s+"
+            r"['\"]?\S+\.(?:pem|key)\b"
+            r"|\b(?:nc|ncat|netcat|scp|rsync)\b[^;&|]*"
+            r"(?:\s|<)\s*['\"]?(?:\S*/)?(?:id_(?:rsa|ed25519|"
+            r"ecdsa|dsa)(?!\.pub\b)|credentials(?:\.json)?|"
+            r"key\.pem|private[-\w]*\.(?:pem|key)|[-\w]+\.key)"
+            r"(?:\s|;|$|'|\")"),
         "Fetching or uploading a secret would hand it to the "
         "model, the transcript or a remote host. It is never "
         "an agent action.",

@@ -359,7 +359,20 @@ _LONG_FORM_RE = re.compile(
     r"(?:likho|likh\s+do|banao|bana\s+do|karo|kar\s+do)\b"
     r"|\bsamjhao\s+\w+"
     r"|\b(?:make|create|write|prepare|generate)\b[^.?!]{0,30}"
-    r"\b(?:mcqs?|quiz\s+questions?|exam\s+questions?)\b",
+    r"\b(?:mcqs?|quiz\s+questions?|exam\s+questions?)\b"
+    # FIX48-B: "exam ke liye important questions", "mcq do
+    # history ke 20", "project banao", "teach me algebra" and
+    # trailing-"explain" asks died at 512 while questions-
+    # banao / explain-first twins got room.
+    r"|\b(?:important\s+)?(?:questions?|mcqs?)\b[^.?!]{0,30}"
+    r"\b(?:exam|history|science|maths?|physics|chemistry|"
+    r"biology|english|hindi|geography|civics)\b"
+    r"|\bexam\b[^.?!]{0,30}\b(?:questions?|mcqs?)\b"
+    r"|\bmcqs?\s+(?:do|de|batao)\b"
+    r"|\bproject\s+(?:banao|bana\s+do|likho)\b"
+    r"|\bteach\s+me\b"
+    r"|\b(?:how\s+does|difference\s+between)\b[^.?!]{0,60}"
+    r"\bexplain\b",
     re.IGNORECASE)
 # FIX47-B: an explicit short-form ask ("short me samjhao",
 # "ek line me batao", "brief me batao", "chhota jawab do")
@@ -368,7 +381,13 @@ _LONG_FORM_RE = re.compile(
 _SHORT_FORM_RE = re.compile(
     r"\b(?:short|brief)\s+me(?:in)?\b|\bek\s+line\s+me(?:in)?\b"
     r"|\bone\s+line\b|\bin\s+short\b|\bchhota\s+(?:jawab|answer)\b"
-    r"|\bsankshep\s+me(?:in)?\b",
+    r"|\bsankshep\s+me(?:in)?\b"
+    # FIX48-B: "sirf 2 line me essay" / "chhota sa paragraph"
+    # are explicit short asks too — the budget must not
+    # fight them with the long-form allowance.
+    r"|\bsirf\s+(?:\d+|ek|do|teen)\s+line\b"
+    r"|\b(?:chhota|chhoti|small|short)\s+(?:sa\s+|si\s+)?"
+    r"(?:paragraph|essay|jawab|answer|note|summary)\b",
     re.IGNORECASE)
 
 

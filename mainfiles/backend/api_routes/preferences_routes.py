@@ -15,7 +15,7 @@ import json
 
 from fastapi import Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -285,13 +285,13 @@ class PersonalizationIn(BaseModel):
     label_overrides: dict | None = None
     folder_defaults: dict | None = None
     custom_css: str | None = Field(default=None, max_length=20000)
-    custom_css_enabled: bool | None = None
+    custom_css_enabled: StrictBool | None = None  # FIX48-B
     follow_up_prompt: str | None = Field(default=None, max_length=2000)
     autocomplete_prompt: str | None = Field(default=None, max_length=2000)
     web_search_provider: str | None = Field(default=None, max_length=32)
-    browser_voice_input: bool | None = None
-    browser_voice_output: bool | None = None
-    geolocation_enabled: bool | None = None
+    browser_voice_input: StrictBool | None = None  # FIX48-B
+    browser_voice_output: StrictBool | None = None  # FIX48-B
+    geolocation_enabled: StrictBool | None = None  # FIX48-B
     home_location: str | None = Field(default=None, max_length=120)
     default_image_model: str | None = Field(default=None, max_length=200)
 
