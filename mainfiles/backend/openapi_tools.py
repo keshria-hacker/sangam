@@ -93,16 +93,16 @@ def validate_tool_url(url: str, *, allow_private: bool = False) -> str:
     return host
 
 
-def _resolve_tool_target(url: str, *, allow_private: bool = False):
+async def _resolve_tool_target(url: str, *, allow_private: bool = False):
     """Resolve + check once for a pinned fetch (P15-STRESS).
 
     Same rules/messages as validate_tool_url, but the returned
     target's addresses are the ones connected to — no second DNS
     resolution for a rebinding answer to exploit."""
-    from .ingest_url import IngestUrlError, resolve_url  # noqa: PLC0415
+    from .ingest_url import IngestUrlError, resolve_url_async  # noqa: PLC0415
 
     try:
-        return resolve_url(url, allow_private=allow_private)
+        return await resolve_url_async(url, allow_private=allow_private)
     except IngestUrlError as exc:
         message = str(exc)
         if "private or local" in message:
@@ -337,7 +337,7 @@ async def fetch_spec(url: str, *, allow_private: bool = False) -> Any:
     """SSRF-guarded spec fetch: no redirects, capped body."""
     from .ingest_url import pinned_stream  # noqa: PLC0415
 
-    target = _resolve_tool_target(url, allow_private=allow_private)
+    target = await _resolve_tool_target(url, allow_private=allow_private)
     try:
         async with pinned_stream(
                 target, "GET", timeout=FETCH_TIMEOUT,
@@ -411,7 +411,7 @@ async def call_operation(server: Any, operation: dict,  # noqa: PLR0912, PLR0915
     if urlparse(url).hostname != urlparse(base_url).hostname:
         return {"error": "operation URL escapes the server host; refused"}
     try:
-        target = _resolve_tool_target(
+        target = await _resolve_tool_target(
             url, allow_private=bool(server.allow_private_host))
     except OpenAPIError as exc:
         return {"error": str(exc)}

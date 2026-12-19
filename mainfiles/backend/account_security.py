@@ -392,6 +392,24 @@ _PAT_BLOCKED_MUTATION_PATTERNS = (
     # leaked admin-lite token could probe the key and repoint
     # default spend. Role-default reads stay ordinary.
     re.compile(r"^/settings/providers/[^/]+/auto-assign$"),
+    # FIX33-D: still-open fetch/execution doors of the same kinds.
+    # An admin-lite PAT could make Sangam fetch an arbitrary
+    # public URL into the owner's knowledge store (ingest-url),
+    # download an arbitrary binary into uploads
+    # (artifacts/import-external), render an arbitrary URL in
+    # the headless browser and spend a vision model on it
+    # (research/pixel-read), and run the PoC subprocess sandbox
+    # (security-review/poc-run) — the knowledge-crawl /
+    # calendar-sync / watched-folder-sync / security-browser
+    # precedents. Shape-guarded in their handlers: a notebook
+    # URL source (fetch-on-add) and a media fetch_url job
+    # (downloader subprocess). Reads and ordinary admin-lite
+    # writes (notebook file/chat/note sources, other media
+    # kinds) unchanged.
+    re.compile(r"^/knowledge/ingest-url$"),
+    re.compile(r"^/artifacts/import-external$"),
+    re.compile(r"^/research/pixel-read$"),
+    re.compile(r"^/security-review/poc-run$"),
 )
 
 # Extra writes the "chat" scope allows on top of read.

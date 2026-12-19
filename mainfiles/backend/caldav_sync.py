@@ -171,10 +171,10 @@ async def sync_account(db, account: CalDavAccount, *, transport=None) -> dict:
                         timeout=30.0, auth=auth, follow_redirects=False,
                         transport=transport) as client:
                     return await client.request(method, url, **kw)
-            from .ingest_url import pinned_request, resolve_configured_url  # noqa: PLC0415
+            from .ingest_url import pinned_request, resolve_configured_url_async  # noqa: PLC0415
 
             return await pinned_request(
-                resolve_configured_url(url), method, auth=auth,
+                await resolve_configured_url_async(url), method, auth=auth,
                 timeout=30.0, max_bytes=MAX_REPORT_BYTES + 1, **kw)
 
         async def put(self, url, **kw):

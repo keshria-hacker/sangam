@@ -242,9 +242,9 @@ async def render_page_tiles(
     render failure and IngestUrlError (a ValueError) on a rejected URL.
     """
     from .browser_agent import BrowserActionError, BrowserDriverUnavailable, run_browser_actions  # noqa: PLC0415 — lazy: browser import is heavy
-    from .ingest_url import resolve_url  # noqa: PLC0415 — same
+    from .ingest_url import resolve_url_async  # noqa: PLC0415 — same
 
-    target = resolve_url(url)
+    target = await resolve_url_async(url)
     host = target.host
     # Pin to a validated address, preferring IPv4 (Chromium's
     # host-resolver-rules MAP is happiest with it).

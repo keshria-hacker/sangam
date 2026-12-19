@@ -52,10 +52,10 @@ import uuid
 from datetime import UTC, datetime
 from typing import Literal
 
-from fastapi import Depends, HTTPException, Query
+from fastapi import Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import delete as sa_delete, desc, func, select, update
+from sqlalchemy import delete as sa_delete, desc, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
@@ -85,6 +85,7 @@ from ..note_graph import (
     extract_section,
     find_unrewritten_references,
     index_note_rows,
+    lower_title_index,
     rename_note_propagate,
     structural_expand_labelled,
 )
@@ -144,18 +145,43 @@ async def _rebuild_note_index_locked(db: AsyncSession, notebook_id: str) -> None
     Best-effort: index failure never blocks the note write itself.
     """
     try:
-        rows = (await db.execute(
-            select(NotebookNote).where(NotebookNote.notebook_id == notebook_id)
-        )).scalars().all()
-        notes_by_title = {r.title: r.id for r in rows}
+        # FIX33-D: titles for every note (light), content only
+        # for notes that can contain a link ([[wiki]] or
+        # [text](target) — the parser's two shapes), and the
+        # parse/resolve pass off the event loop with the
+        # case-insensitive title index built once. The old shape
+        # hauled every note whole and regex-parsed all of it on
+        # the loop on every note write.
+        title_rows = (await db.execute(
+            select(NotebookNote.id, NotebookNote.title).where(
+                NotebookNote.notebook_id == notebook_id)
+        )).all()
+        notes_by_title = {title: nid for nid, title in title_rows}
+        content_rows = (await db.execute(
+            select(NotebookNote.id, NotebookNote.content).where(
+                NotebookNote.notebook_id == notebook_id,
+                or_(NotebookNote.content.contains("[[", autoescape=True),
+                    NotebookNote.content.contains("](", autoescape=True)))
+        )).all()
+
+        def _link_rows() -> list[dict]:
+            lower_index = lower_title_index(notes_by_title)
+            out: list[dict] = []
+            for nid, content in content_rows:
+                out.extend(index_note_rows(
+                    {"id": nid, "notebook_id": notebook_id,
+                     "content": content or ""},
+                    notes_by_title, lower_index))
+            return out
+
+        link_rows = await asyncio.to_thread(_link_rows)
         await db.execute(
             NoteLinkIndex.__table__.delete().where(
                 NoteLinkIndex.notebook_id == notebook_id))
-        for r in rows:
-            for link_row in index_note_rows(
-                    {"id": r.id, "notebook_id": notebook_id,
-                     "content": r.content or ""}, notes_by_title):
-                db.add(NoteLinkIndex(**link_row))
+        for start in range(0, len(link_rows), 500):
+            await db.execute(
+                NoteLinkIndex.__table__.insert(),
+                link_rows[start:start + 500])
         await db.commit()
     except Exception:  # noqa: BLE001 — index is derived data, never fatal
         await db.rollback()
@@ -824,7 +850,7 @@ class SourceIn(KeyedIn):
 
 @router.post("/notebooks/{nb_id}/sources", status_code=201)
 async def add_notebook_source(
-    nb_id: str, payload: SourceIn,
+    nb_id: str, payload: SourceIn, request: Request,
     db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
 ):
     """P45-AUTO-AGENT: one claimed intent per add — a retry used
@@ -836,6 +862,18 @@ async def add_notebook_source(
     default-transform spend itself is budget-reserved in
     _run_default_transforms (a refusal skips the spend, never
     the source)."""
+    # FIX33-D: a URL source fetches the page into the owner's
+    # store on add (the knowledge ingest-url precedent) — a PAT
+    # may add file/chat/note sources, not aim Sangam's fetcher.
+    if payload.kind == "url" and payload.context_mode != "excluded":
+        from ..account_security import request_is_pat
+
+        if request_is_pat(request):
+            raise HTTPException(
+                status_code=403,
+                detail="An API token cannot add a URL source — "
+                       "the owner adds web pages in a signed-in "
+                       "session.")
     notebook = await _get_notebook(db, user.id, nb_id)
     # kind=file: ref must be an existing knowledge file_id.
     if payload.kind == "file" and await db.scalar(select(UploadedFile.id).where(

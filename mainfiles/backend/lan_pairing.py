@@ -408,7 +408,28 @@ def rank_lan_addresses(candidates) -> list[str]:
     return [ip for ip, _ in sorted(merged.items(), key=score)]
 
 
+# FIX33-D: candidate enumeration (psutil + hostname resolution +
+# outbound probe) ran on the event loop several times per Devices
+# request (discovery called lan_ipv4_addresses twice, lan_info
+# again via _lan_problem). Addresses change on network switches,
+# not per request: a 5 s TTL keeps the QR honest and collapses
+# the repeats to one enumeration.
+_LAN_CANDIDATES_TTL = 5.0
+_lan_candidates_cache: tuple[float, list] | None = None
+
+
 def _lan_candidates() -> list[tuple[str, str | None, bool]]:
+    global _lan_candidates_cache  # noqa: PLW0603 — TTL cache
+    cached = _lan_candidates_cache
+    now = time.monotonic()
+    if cached is not None and now - cached[0] < _LAN_CANDIDATES_TTL:
+        return list(cached[1])
+    candidates = _lan_candidates_uncached()
+    _lan_candidates_cache = (now, candidates)
+    return list(candidates)
+
+
+def _lan_candidates_uncached() -> list[tuple[str, str | None, bool]]:
     candidates: list[tuple[str, str | None, bool]] = []
     # psutil (already a launcher dependency) gives real adapter names
     # on Windows/macOS/Linux; absent psutil the other sources still work.

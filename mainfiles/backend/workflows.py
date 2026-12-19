@@ -1939,11 +1939,12 @@ async def _run_node(
             charset_from_content_type,
             decode_body,
             html_to_text,
-            validate_url,
         )
 
         url = render_template(config.get("url", ""), run_input, node_outputs).strip()
-        validate_url(url)  # raises IngestUrlError (a ValueError) on rejection
+        # FIX33-D: get_capped resolves+pins once (off-loop) and
+        # raises the same IngestUrlError; no separate blocking
+        # validate_url pass first.
         from .ingest_url import MAX_BODY_BYTES, BodyTooLarge, get_capped
 
         try:
@@ -2183,11 +2184,11 @@ async def _run_node(
                     MAX_BODY_BYTES,
                     pinned_stream,
                     read_capped,
-                    resolve_url,
+                    resolve_url_async,
                 )
 
                 async with pinned_stream(
-                        resolve_url(url), "GET",
+                        await resolve_url_async(url), "GET",
                         headers={"User-Agent": "Sangam/1.0 (+local-first)"},
                         timeout=http_fetch_timeout()) as resp:
                     if resp.status_code != 200:
@@ -2332,10 +2333,10 @@ async def _run_node(
             await asyncio.sleep(seconds)
         return {"waited_seconds": seconds}
     if ntype == "http_request":
-        from .ingest_url import MAX_BODY_BYTES, pinned_stream, read_capped, resolve_url
+        from .ingest_url import MAX_BODY_BYTES, pinned_stream, read_capped, resolve_url_async
 
         url = render_template(config.get("url", ""), run_input, node_outputs).strip()
-        target = resolve_url(url)  # SSRF guard + pin, same as fetch/crawl
+        target = await resolve_url_async(url)  # SSRF guard + pin, same as fetch/crawl
         headers = {str(k): render_template(str(v), run_input, node_outputs)
                    for k, v in (config.get("headers") or {}).items()}
         secret = await _integration_secret(db, user_id, config.get("integration_id"))
@@ -2436,10 +2437,10 @@ async def _run_node(
             return {"channel": "gotify", "status": attempt.get("status"),
                     "title": title}
         # ntfy / generic webhook: user-supplied URL, SSRF-guarded + pinned.
-        from .ingest_url import MAX_BODY_BYTES, pinned_request, resolve_url
+        from .ingest_url import MAX_BODY_BYTES, pinned_request, resolve_url_async
 
         url = render_template(config.get("url", ""), run_input, node_outputs).strip()
-        target = resolve_url(url)
+        target = await resolve_url_async(url)
         secret = await _integration_secret(db, user_id, config.get("integration_id"))
         headers = {"Title": title[:200]}
         if secret:
@@ -4182,15 +4183,33 @@ def _file_trigger_fingerprint(path, raw_path: str) -> tuple[str, dict]:
         # P27-AUTO-AGENT: top-level names only missed a change
         # in a subfolder. Walk recursively (bounded; symlinked
         # folders are not followed) with relative paths.
+        # FIX33-D: sorted(path.rglob("*")) materialised EVERY
+        # path in the tree before the 10,000-entry break could
+        # run — a watched folder with node_modules/.venv paid
+        # unbounded memory (30k files: 27.8 MB peak) on every
+        # 30 s poll tick. Stream the walk and keep only the
+        # smallest 10,000 relative paths (nsmallest's heap is
+        # bounded; relative order == full-path order under one
+        # root), then stat just those. Same entries, same
+        # fingerprint.
+        import heapq
+
+        def _rel_files():
+            for dirpath, dirnames, filenames in os.walk(path):
+                # Never descend symlinked folders (rglob shape).
+                dirnames[:] = [
+                    d for d in dirnames
+                    if not os.path.islink(os.path.join(dirpath, d))]
+                for name in filenames:
+                    full = os.path.join(dirpath, name)
+                    if os.path.islink(full) or not os.path.isfile(full):
+                        continue
+                    yield os.path.relpath(full, path).replace(os.sep, "/")
+
         entries = []
-        for entry in sorted(path.rglob("*")):
-            if len(entries) >= 10_000:
-                break
-            if entry.is_symlink() or not entry.is_file():
-                continue
-            stat = entry.stat()
-            entries.append((entry.relative_to(path).as_posix(),
-                            stat.st_mtime_ns, stat.st_size))
+        for rel in heapq.nsmallest(10_000, _rel_files()):
+            stat = (path / rel).stat()
+            entries.append((rel, stat.st_mtime_ns, stat.st_size))
         digest = hashlib.sha256(
             json.dumps(entries).encode()).hexdigest()[:16]
         return (f"file:v2:{digest}",
@@ -4201,7 +4220,13 @@ def _file_trigger_fingerprint(path, raw_path: str) -> tuple[str, dict]:
             # P27-AUTO-AGENT: mtime+size missed a same-size
             # edit with a restored mtime (copy/touch -r). Hash
             # small files; large ones keep the stat fingerprint.
-            digest = hashlib.sha256(path.read_bytes()).hexdigest()[:16]
+            # FIX33-D: stream the hash (stat-then-grow could load
+            # a grown file whole); digest identical.
+            hasher = hashlib.sha256()
+            with path.open("rb") as fh:
+                for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+                    hasher.update(chunk)
+            digest = hasher.hexdigest()[:16]
             return (f"file:v2:{digest}",
                     {"path": raw_path})
         return (f"file:v2:{stat.st_mtime_ns}:{stat.st_size}",

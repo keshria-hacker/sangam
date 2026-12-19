@@ -648,7 +648,6 @@ async def ingest_url(
         IngestUrlError,
         html_to_text,
         slug_from_url,
-        validate_url,
     )
     from ..rag import index_document
 
@@ -669,10 +668,10 @@ async def ingest_url(
             "deduped": True,
             "note": "URL already ingested; existing document returned.",
         }
-    try:
-        validate_url(url)
-    except IngestUrlError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    # FIX33-D: no separate validate_url pass — get_capped
+    # resolves+pins once (off-loop) and raises the same
+    # IngestUrlError mapped to 422 below; the old shape paid
+    # two blocking DNS resolutions per ingest.
     # P9-BACKEND: shared streaming capped fetch (was a duplicated
     # download-then-slice copy of ingest_url.fetch_page_text).
     from ..ingest_url import BodyTooLarge, get_capped
@@ -888,7 +887,8 @@ async def create_watched_folder(
         elif raw_kind in ("web", "feed"):
             # P8-EXT-1 watched web page / P8-CONN-1 feed: path stores
             # the URL and the SSRF guard validates it now and per sync.
-            kind = validate_source_kind(raw_kind, raw_path)
+            # FIX33-D: web/feed validation resolves DNS — off-loop.
+            kind = await asyncio.to_thread(validate_source_kind, raw_kind, raw_path)
             stored_path = raw_path
             default_name = raw_path
         else:
@@ -1115,7 +1115,7 @@ async def start_crawl(
     """
     import uuid as _uuid
 
-    from ..ingest_url import IngestUrlError, validate_url
+    from ..ingest_url import IngestUrlError, validate_url_async
 
     seed_url = (payload or {}).get("seed_url")
     seed_url = seed_url.strip() if isinstance(seed_url, str) else ""
@@ -1139,7 +1139,7 @@ async def start_crawl(
     allow_local = bool(payload.get("allow_local", False))
     if not allow_local and seed_url:
         try:
-            validate_url(seed_url)
+            await validate_url_async(seed_url)
         except IngestUrlError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
     try:

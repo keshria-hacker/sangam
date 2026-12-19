@@ -615,10 +615,11 @@ async def mdns_discovery(request: Request, db: AsyncSession = Depends(get_db),
         raise HTTPException(status_code=403,
                             detail="LAN mode is off. Turn it on in Settings → Devices first.")
     port = request.url.port or 8001
-    start_mdns(port, enabled=True, ips=lan_ipv4_addresses())
+    ips = lan_ipv4_addresses()
+    start_mdns(port, enabled=True, ips=ips)
     return {
         **mdns_status(),
-        "lan_ips": lan_ipv4_addresses(),
+        "lan_ips": ips,
         "port": port,
         "hostname": "sangam.local",
         "fallback": "QR re-scan in Settings → Devices remains the fallback "

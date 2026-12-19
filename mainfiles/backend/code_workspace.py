@@ -122,13 +122,23 @@ def workspace_tree(root: Path, scope: str = "", max_depth: int = 4) -> dict[str,
     entries: list[dict[str, Any]] = []
     truncated = False
 
-    def walk(directory: Path, depth: int) -> None:
+    # FIX33-D: scandir DirEntry caches type/stat from the directory
+    # read (Path.is_dir/is_file/stat paid a syscall each, per entry),
+    # and the relative path is tracked lexically down the walk —
+    # rel_of() re-resolved root+child (a stat chain) for every one
+    # of up to 600 entries. Symlinks keep the resolved rel_of path,
+    # exactly as before; non-symlink children of a resolved base
+    # resolve to their lexical path.
+    base_rel = "" if base == Path(root).resolve() else rel_of(root, base)
+
+    def walk(directory: Path, depth: int, prefix: str) -> None:
         nonlocal truncated
         if truncated or depth > max_depth:
             return
         try:
-            children = sorted(directory.iterdir(),
-                              key=lambda p: (not p.is_dir(), p.name.lower()))
+            with os.scandir(directory) as it:
+                children = sorted(
+                    it, key=lambda e: (not e.is_dir(), e.name.lower()))
         except OSError:
             return
         for child in children:
@@ -137,8 +147,11 @@ def workspace_tree(root: Path, scope: str = "", max_depth: int = 4) -> dict[str,
                 return
             if child.name in IGNORE_DIRS:
                 continue
-            rel = rel_of(root, child)
-            is_dir = child.is_dir() and not child.is_symlink()
+            is_link = child.is_symlink()
+            rel = (rel_of(root, Path(child.path)) if is_link
+                   else f"{prefix}/{child.name}" if prefix
+                   else child.name)
+            is_dir = child.is_dir() and not is_link
             entries.append({
                 "path": rel, "name": child.name, "depth": depth,
                 "type": "directory" if is_dir else "file",
@@ -147,9 +160,9 @@ def workspace_tree(root: Path, scope: str = "", max_depth: int = 4) -> dict[str,
                 "secret": is_secret_name(child.name),
             })
             if is_dir:
-                walk(child, depth + 1)
+                walk(Path(child.path), depth + 1, rel)
 
-    walk(base, 0)
+    walk(base, 0, base_rel)
     return {"scope": scope or ".", "entries": entries, "truncated": truncated,
             "is_git": is_git_repo(root)}
 
@@ -164,18 +177,27 @@ def file_preview(root: Path, rel: str) -> dict[str, Any]:
     # 500k chars); a huge file previews truncated and cannot be saved
     # over from the editor, so it needs no stale-save proof.
     size = target.stat().st_size
-    full = target.read_bytes() if size <= 2_000_000 else None
-    raw = (full if full is not None
-           else target.read_bytes()[: MAX_PREVIEW_CHARS * 2])[
-        : MAX_PREVIEW_CHARS * 2]
+    # FIX33-D: a huge file was read WHOLE then sliced to the
+    # preview cap (read_bytes()[:cap] — a 64 MB log cost 67 MB
+    # peak to show 60k chars; a 2 GB model file would OOM the
+    # editor preview). Read only the cap; small files still read
+    # whole for the stale-save hash. The capped read also closes
+    # the stat-then-grow race.
+    read_cap = 2_000_001 if size <= 2_000_000 else MAX_PREVIEW_CHARS * 2
+    with target.open("rb") as fh:
+        data = fh.read(read_cap)
+    # Grew past the hash cap between stat and read: no hash, as
+    # for any huge file; the preview slice is already in hand.
+    full = data if size <= 2_000_000 and len(data) <= 2_000_000 else None
+    raw = data[: MAX_PREVIEW_CHARS * 2]
     if b"\x00" in raw[:8192]:
         return {"path": rel, "binary": True, "content": "",
-                "size": target.stat().st_size}
+                "size": size}
     text = raw.decode("utf-8", "replace")
     return {"path": rel, "binary": False,
             "content": text[:MAX_PREVIEW_CHARS],
             "truncated": len(text) > MAX_PREVIEW_CHARS,
-            "size": target.stat().st_size,
+            "size": size,
             "lines": text.count("\n") + (1 if text else 0),
             # P15-CREATIVE: lets the editor prove the file has not
             # changed since it was opened before overwriting it.
@@ -601,7 +623,14 @@ def write_workspace_file(root: Path, rel: str, content: str,
     if "\x00" in (content or ""):
         raise WorkspaceError("only text files can be edited here")
     if expected_sha256 and target.is_file():
-        current = hashlib.sha256(target.read_bytes()).hexdigest()
+        # FIX33-D: stream the stale-save hash — the target may be
+        # a huge file the editor previewed truncated; reading it
+        # whole to compare hashes loaded it all into memory.
+        digest = hashlib.sha256()
+        with target.open("rb") as fh:
+            for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+                digest.update(chunk)
+        current = digest.hexdigest()
         if current != expected_sha256:
             raise WorkspaceError(
                 "this file changed since you opened it, so saving would "

@@ -6,9 +6,11 @@ there is no auto-send path and no model send tool.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 from datetime import datetime
+from types import SimpleNamespace
 
 from fastapi import Depends, HTTPException, Request
 from fastapi.responses import Response
@@ -113,7 +115,8 @@ async def create_email_account(request: Request,
             status_code=422,
             detail="An app password is required. " + APP_PASSWORD_GUIDANCE)
     try:
-        values = normalise_account_payload(payload)
+        # FIX33-D: host validation resolves DNS — off-loop.
+        values = await asyncio.to_thread(normalise_account_payload, payload)
     except EmailError as exc:
         _bad(exc)
     acct = EmailAccount(user_id=user.id, **values)
@@ -137,7 +140,15 @@ async def update_email_account(account_id: str, request: Request,
     acct = await _own_account(db, user, account_id)
     payload = await json_body(request)
     try:
-        values = normalise_account_payload(payload, existing=acct)
+        # FIX33-D: host validation resolves DNS — off-loop, on a
+        # plain snapshot (ORM rows are not thread-safe to lazy-load).
+        snapshot = SimpleNamespace(**{
+            f: getattr(acct, f) for f in (
+                "email_address", "imap_host", "imap_port", "smtp_host",
+                "smtp_port", "label", "username", "imap_security",
+                "smtp_security", "smtp_username", "from_name", "enabled")})
+        values = await asyncio.to_thread(
+            normalise_account_payload, payload, existing=snapshot)
     except EmailError as exc:
         _bad(exc)
     for key, value in values.items():
