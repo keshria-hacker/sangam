@@ -167,23 +167,31 @@ def plan_tool_calls(calls: list[dict | PlannedCall]) -> list[list[PlannedCall]]:
                     "refusing to run with a dropped dependency")
             if dep == call.id:
                 raise ValueError(f"tool call {call.id!r} reads itself")
-    # Longest-path layering (Kahn-style): layer = 1 + max(layer of deps).
+    # Longest-path layering (Kahn): layer = 1 + max(layer of deps).
+    # FIX25-BE: iterative — recursive depth() hit RecursionError on
+    # a long reads-chain instead of planning it (or refusing a cycle
+    # plainly); the route only translates ValueError.
     layer: dict[str, int] = {}
-
-    def depth(call_id: str, visiting: set[str]) -> int:
-        if call_id in layer:
-            return layer[call_id]
-        if call_id in visiting:
-            raise ValueError(f"tool-call dependency cycle involving {call_id!r}")
-        visiting.add(call_id)
-        deps = by_id[call_id].reads
-        value = 1 + max((depth(d, visiting) for d in deps), default=0)
-        visiting.discard(call_id)
-        layer[call_id] = value
-        return value
-
+    indegree = {c.id: len(c.reads) for c in planned}
+    dependents: dict[str, list[str]] = {c.id: [] for c in planned}
     for call in planned:
-        depth(call.id, set())
+        for dep in call.reads:
+            dependents[dep].append(call.id)
+    level = [c.id for c in planned if indegree[c.id] == 0]
+    depth_no = 1
+    while level:
+        nxt: list[str] = []
+        for call_id in level:
+            layer[call_id] = depth_no
+            for child in dependents[call_id]:
+                indegree[child] -= 1
+                if indegree[child] == 0:
+                    nxt.append(child)
+        level = nxt
+        depth_no += 1
+    if len(layer) != len(planned):
+        stuck = next(c.id for c in planned if c.id not in layer)
+        raise ValueError(f"tool-call dependency cycle involving {stuck!r}")
     groups: dict[int, list[PlannedCall]] = {}
     for call in planned:
         groups.setdefault(layer[call.id], []).append(call)

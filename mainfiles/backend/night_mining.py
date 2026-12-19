@@ -77,27 +77,49 @@ def redact(text: str) -> str:
 
 
 def _clean(text: Any, limit: int = 200) -> str:
-    return redact(" ".join(str(text or "").split()))[:limit].strip()
+    # FIX25-BE: collapse/redact only a bounded prefix — the result
+    # is truncated to ``limit`` anyway, so whitespace-collapsing a
+    # multi-MB body first was pure waste (and redact ran 3 regexes
+    # over all of it).
+    raw = str(text or "")[:max(limit * 8, 4096)]
+    return redact(" ".join(raw.split()))[:limit].strip()
 
 
 def _norm_title(title: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", (title or "").lower()).strip()
 
 
-def marker_lines(text: str) -> list[str]:
-    """Unfinished marker lines from a note/message body."""
+def marker_lines(text: str, limit: int = 50) -> list[str]:
+    """Unfinished marker lines from a note/message body.
+
+    FIX25-BE: stop once ``limit`` usable markers are found (callers
+    use at most 5) and never regex/clean an unbounded line. The old
+    scan split, matched and cleaned EVERY line of every body —
+    300 chat messages / 100 notes with tens of thousands of TODO
+    lines each built a huge list only to slice ``[:5]`` off it.
+    """
+    import io
+
     found: list[str] = []
-    for line in (text or "").splitlines():
+    for line in io.StringIO(text or ""):
+        if len(line) > 4096:
+            line = line[:4096]
         if _DONE_BOX.match(line):
             continue
         box = _CHECKBOX.match(line)
         if box:
-            found.append(box.group(1))
-            continue
-        match = _MARKER.match(line)
-        if match and match.group(1):
-            found.append(match.group(2))
-    return [item for item in (_clean(f) for f in found) if len(item) >= 4]
+            candidate = box.group(1)
+        else:
+            match = _MARKER.match(line)
+            if not (match and match.group(1)):
+                continue
+            candidate = match.group(2)
+        cleaned = _clean(candidate)
+        if len(cleaned) >= 4:
+            found.append(cleaned)
+            if len(found) >= max(1, limit):
+                break
+    return found
 
 
 def _age_reason(moment: datetime | None, now: datetime) -> tuple[int, str]:
@@ -225,7 +247,7 @@ async def mine_suggestions(  # noqa: PLR0912, PLR0915 — one pass per source
     ).order_by(QuickNote.updated_at.desc()).limit(100))).scalars().all()
     for note in notes:
         age_score, age = _age_reason(note.updated_at, moment)
-        for line in marker_lines(note.body or "")[:5]:
+        for line in marker_lines(note.body or "", limit=5):
             reason = "an unfinished line in your note"
             if note.title:
                 reason += f" “{_clean(note.title, 60)}”"
@@ -242,7 +264,7 @@ async def mine_suggestions(  # noqa: PLR0912, PLR0915 — one pass per source
     ).order_by(NotebookNote.created_at.desc()).limit(100))).scalars().all()
     for note in notebook_notes:
         age_score, age = _age_reason(note.created_at, moment)
-        for line in marker_lines(note.content or "")[:5]:
+        for line in marker_lines(note.content or "", limit=5):
             reason = "an unfinished line in your notebook note"
             if note.title:
                 reason += f" “{_clean(note.title, 60)}”"
@@ -261,7 +283,7 @@ async def mine_suggestions(  # noqa: PLR0912, PLR0915 — one pass per source
         .order_by(Message.created_at.desc()).limit(300))).all()
     for message, chat_title in rows:
         age_score, age = _age_reason(message.created_at, moment)
-        for line in marker_lines(message.content or "")[:3]:
+        for line in marker_lines(message.content or "", limit=3):
             reason = "you marked this unfinished in chat"
             if chat_title:
                 reason += f" “{_clean(chat_title, 60)}”"

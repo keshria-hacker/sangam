@@ -66,10 +66,28 @@ logger = logging.getLogger(__name__)
 # no-cache 3.8 ms @1 thread vs 3.5 ms @2; batch-100 348 ms @1 vs
 # 297 ms @2; the stock default (4 threads) is worst (~95 ms for the
 # padded-256 forward). Override with SANGAM_EMBED_THREADS.
-EMBED_THREADS = int(os.environ.get("SANGAM_EMBED_THREADS", "2") or 2)
+def _env_int(name: str, default: int, lo: int, hi: int) -> int:
+    """FIX25-BE: a typo'd env knob (``SANGAM_EMBED_THREADS=two``)
+    crashed this module at import, taking every embedding caller
+    down with it; an absurd cache size was an unbounded-memory
+    knob. Bad values fall back to the default, range is clamped."""
+    try:
+        value = int(os.environ.get(name, "") or default)
+    except (TypeError, ValueError):
+        return default
+    return max(lo, min(value, hi))
+
+
+EMBED_THREADS = _env_int("SANGAM_EMBED_THREADS", 2, 1, 64)
 # Per-text LRU cache size (entries). 1024 x 384 float32 ~= 1.6 MB of
 # vectors. 0 disables the cache (honest cold-query measurement).
-EMBED_CACHE_SIZE = int(os.environ.get("SANGAM_EMBED_CACHE_SIZE", "1024") or 1024)
+EMBED_CACHE_SIZE = _env_int("SANGAM_EMBED_CACHE_SIZE", 1024, 0, 65536)
+# FIX25-BE: cache keys are the full texts. A 100k-char query/chunk
+# retained as a key per entry made the "1.6 MB" cache unbounded in
+# practice. Texts past this length embed normally, just uncached
+# (the model truncates at 256 tokens anyway, so repeats of very
+# long texts are rare and cheap to redo relative to retention).
+EMBED_CACHE_MAX_TEXT_CHARS = 4096
 
 # Phase 3 P3-64: the embedding identity the embedding-consistency
 # guard (embedding_guard.py) compares against its recorded baseline.
@@ -81,6 +99,10 @@ EMBEDDING_MODEL_VERSION = "1"
 _np: Any = None
 _EF_CLASS: Any = None
 _ef_instance: Any = None
+# FIX25-BE: singleton construction race — two threads embedding
+# first at once each built an EF (and later an ONNX session); one
+# instance was silently overwritten/leaked.
+_ef_lock = threading.Lock()
 
 
 def _numpy() -> Any:
@@ -157,6 +179,8 @@ def _ef_class() -> Any:
             # L2-normalise), but each batch is padded to ITS max
             # length, not 256. Padding tokens are mask-0, so the
             # outputs are identical to stock (max diff 6.3e-09).
+            if not documents:
+                return np.zeros((0, 384), dtype=np.float32)
             all_embeddings = []
             for i in range(0, len(documents), batch_size):
                 batch = documents[i:i + batch_size]
@@ -186,24 +210,50 @@ def _ef_class() -> Any:
             return np.concatenate(all_embeddings)
 
         def __call__(self, input):
+            texts = list(input or [])
+            if not texts:
+                return []
             self._download_model_if_not_exists()
             if self._cache_size <= 0:
                 # Cache disabled: every call is a miss by definition.
-                self.cache_misses += len(input)
+                self.cache_misses += len(texts)
                 return [np.array(e, dtype=np.float32)
-                        for e in self._forward(list(input))]
+                        for e in self._forward(texts)]
             with self._lock:
-                missing = [t for t in input if t not in self._cache]
-                self.cache_hits += len(input) - len(missing)
-                self.cache_misses += len(missing)
+                # FIX25-BE: results are assembled from a local map,
+                # never re-read from the cache. A batch with more
+                # distinct texts than the cache holds (indexing a
+                # book: >1024 chunks) evicted its own early texts
+                # during insertion, then KeyError'd on the return
+                # lookup — the whole document failed to index.
+                # Duplicates also embed once now, and over-long
+                # texts are not retained as cache keys.
+                results: dict[str, Any] = {}
+                missing: list[str] = []
+                queued: set[str] = set()
+                for t in texts:
+                    if t in results or t in queued:
+                        self.cache_hits += 1
+                    elif len(t) <= EMBED_CACHE_MAX_TEXT_CHARS \
+                            and t in self._cache:
+                        self.cache_hits += 1
+                        self._cache.move_to_end(t)
+                        results[t] = self._cache[t]
+                    else:
+                        self.cache_misses += 1
+                        queued.add(t)
+                        missing.append(t)
                 if missing:
                     embs = self._forward(missing)
                     for t, e in zip(missing, embs, strict=True):
-                        self._cache[t] = e
-                        while len(self._cache) > self._cache_size:
-                            self._cache.popitem(last=False)
-                return [np.array(self._cache[t], dtype=np.float32)
-                        for t in input]
+                        results[t] = e
+                        if len(t) <= EMBED_CACHE_MAX_TEXT_CHARS:
+                            self._cache[t] = e
+                            self._cache.move_to_end(t)
+                            while len(self._cache) > self._cache_size:
+                                self._cache.popitem(last=False)
+                return [np.array(results[t], dtype=np.float32)
+                        for t in texts]
 
     _EF_CLASS = TunedMiniLM
     return _EF_CLASS
@@ -215,7 +265,9 @@ def get_embedding_function() -> Any:
     by the same turn's RAG call)."""
     global _ef_instance  # noqa: PLW0603 — process-wide lazy singleton (cf. rag._client)
     if _ef_instance is None:
-        _ef_instance = _ef_class()()
+        with _ef_lock:
+            if _ef_instance is None:
+                _ef_instance = _ef_class()()
     return _ef_instance
 
 
@@ -223,8 +275,9 @@ def reset_embedding_function_for_testing() -> None:
     """Drop the cached EF instance (tests point CHROMA_DB_PATH at tmp
     dirs / change env knobs). The ONNX session is released with it."""
     global _ef_instance, _EF_CLASS  # noqa: PLW0603 — process-wide lazy singleton (cf. rag._client)
-    _ef_instance = None
-    _EF_CLASS = None
+    with _ef_lock:
+        _ef_instance = None
+        _EF_CLASS = None
 
 
 def embed_texts(texts: list[str]) -> list[Any]:
