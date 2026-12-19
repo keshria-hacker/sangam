@@ -313,6 +313,35 @@ const CANDIDATE_RE = new RegExp(
   + '|weekday of [0-9]{4}-[0-9]{2}-[0-9]{2}'
   + '|(?:tomorrow|yesterday) date|date (?:tomorrow|yesterday)'
   + '|word count of .+'
+  // FIX39-E2E: marks percent, date offset, ratio, salary,
+  // fuel cost, time difference, divided-among, BMI metres,
+  // fibonacci terms.
+  + '|(?:percentage|percent) of marks .+'
+  + '|[0-9,]+(?:\\.[0-9]+)? out of [0-9,]+(?:\\.[0-9]+)? '
+  + 'is what (?:percent|percentage)'
+  + '|what (?:percentage|percent) is [0-9,]+(?:\\.[0-9]+)? '
+  + 'out of .+'
+  + '|date after [0-9]{1,4} (?:days?|weeks?)'
+  + '|[0-9]{1,4} (?:days?|weeks?) from (?:today|now)'
+  + '|what date is [0-9]{1,4} (?:days?|weeks?) from '
+  + '(?:today|now)'
+  + '|date [0-9]{1,4} (?:days?|weeks?) ago'
+  + '|[0-9]{1,4} (?:days?|weeks?) ago date'
+  + '|date [0-9]{1,4} (?:days?|weeks?) before today'
+  + '|ratio of [0-9]{1,9} and [0-9]{1,9}'
+  + '|(?:simplify )?ratio [0-9]{1,9} to [0-9]{1,9}'
+  + '|monthly salary from annual .+'
+  + '|annual salary from monthly .+'
+  + '|salary [0-9,]+(?:\\.[0-9]+)? per year monthly'
+  + '|salary [0-9,]+(?:\\.[0-9]+)? per month (?:yearly|annual)'
+  + '|(?:fuel|petrol|diesel) cost .+'
+  + '|time difference between [0-9]{1,2}:[0-9]{2} and '
+  + '[0-9]{1,2}:[0-9]{2}'
+  + '|[0-9,]+(?:\\.[0-9]+)? divided among [0-9]{1,6}'
+  + '(?: people)?'
+  + '|bmi weight [0-9]+(?:\\.[0-9]+)?(?:\\s*kg)?(?: and)? '
+  + 'height .+'
+  + '|fibonacci [0-9]{1,2} (?:terms|numbers)'
   + ')(?:\\s+(?:please|now))*[.!?]?\\s*$', 'i');
 
 /** True when the text could be an instant command (open-surface
