@@ -78,34 +78,44 @@ async def activity_feed(db, user_id: str, limit: int = 30) -> list[dict]:
     """Owner's recent activity, newest first. Titles/metadata only."""
     limit = max(1, min(limit, 100))
     items: list[dict] = []
-    notes = (await db.execute(select(QuickNote).where(
+    # FIX40-D: light columns — the feed shows title/time only,
+    # but every note/chat/calendar/egress row hauled its whole
+    # body/description/detail (100 notes x 20 KB = 6.2 MB peak
+    # traced in the bench for a title list).
+    notes = (await db.execute(select(
+        QuickNote.id, QuickNote.title, QuickNote.updated_at).where(
         QuickNote.user_id == user_id).order_by(
-        QuickNote.updated_at.desc()).limit(limit))).scalars().all()
+        QuickNote.updated_at.desc()).limit(limit))).all()
     items += [{"kind": "note", "title": n.title, "ref": n.id,
                "at": n.updated_at} for n in notes if n.updated_at]
     try:
         from .models import Chat  # noqa: PLC0415 — lazy: models is heavy
-        chats = (await db.execute(select(Chat).where(
+        chats = (await db.execute(select(
+            Chat.id, Chat.title, Chat.updated_at).where(
             Chat.owner_id == user_id).order_by(
-            Chat.updated_at.desc()).limit(limit))).scalars().all()
+            Chat.updated_at.desc()).limit(limit))).all()
         items += [{"kind": "chat", "title": c.title or "Chat", "ref": c.id,
                    "at": c.updated_at} for c in chats if c.updated_at]
     except Exception:  # noqa: BLE001 — feed degrades per source, never fails
         pass
     try:
         from .calendar_events import CalendarEvent  # noqa: PLC0415
-        events = (await db.execute(select(CalendarEvent).where(
+        events = (await db.execute(select(
+            CalendarEvent.id, CalendarEvent.title,
+            CalendarEvent.created_at).where(
             CalendarEvent.user_id == user_id).order_by(
-            CalendarEvent.created_at.desc()).limit(limit))).scalars().all()
+            CalendarEvent.created_at.desc()).limit(limit))).all()
         items += [{"kind": "calendar", "title": e.title, "ref": e.id,
                    "at": e.created_at} for e in events if e.created_at]
     except Exception:  # noqa: BLE001
         pass
     try:
         from .ledgers import EgressEvent  # noqa: PLC0415
-        rows = (await db.execute(select(EgressEvent).where(
+        rows = (await db.execute(select(
+            EgressEvent.destination_label, EgressEvent.run_kind,
+            EgressEvent.run_ref, EgressEvent.created_at).where(
             EgressEvent.user_id == user_id).order_by(
-            EgressEvent.created_at.desc()).limit(limit))).scalars().all()
+            EgressEvent.created_at.desc()).limit(limit))).all()
         for r in rows:
             at = r.created_at.replace(tzinfo=None) if r.created_at else None
             if at:

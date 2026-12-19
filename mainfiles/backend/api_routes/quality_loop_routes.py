@@ -38,7 +38,7 @@ from backend.quality_loop import (
 )
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import desc, literal_column, select
+from sqlalchemy import case, desc, func, literal_column, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..jsonutil import loads_or  # P30-PERF: corrupt-blob-safe stored JSON
@@ -584,20 +584,47 @@ async def list_measurements(
     user=Depends(get_current_user),
 ):
     """All recorded before/after measurements, newest first — each
-    with the dataset version it was measured against."""
-    rows = (
-        (
-            await db.execute(
-                select(QualityMeasurement)
-                .where(QualityMeasurement.user_id == user.id)
-                .order_by(desc(QualityMeasurement.created_at))
-                .limit(200)
-            )
-        )
-        .scalars()
-        .all()
-    )
-    return {"measurements": [_measurement_out(r) for r in rows]}
+    with the dataset version it was measured against.
+
+    FIX40-D: light list — the Quality panel reads label/dataset/
+    before.mean_score/after.mean_score/delta, but every row
+    hauled, parsed and shipped both score blobs whole including
+    per_entry (50 measurements x 200 entries = 23.8 MB in the
+    bench). Aggregates are extracted in SQL (json_valid guards
+    a corrupt blob to the old loads_or {} answer, as zeros);
+    per_entry is omitted, not emptied. The record response
+    still returns both blobs whole.
+    """
+    def _agg(col, key):
+        return case((func.json_valid(col) == 1,
+                     func.json_extract(col, f"$.{key}")), else_=None)
+
+    cols = [QualityMeasurement.id, QualityMeasurement.dataset_name,
+            QualityMeasurement.dataset_version, QualityMeasurement.label,
+            QualityMeasurement.delta, QualityMeasurement.created_at]
+    for col in (QualityMeasurement.before_json,
+                QualityMeasurement.after_json):
+        cols += [_agg(col, k) for k in
+                 ("scored", "mean_score", "passed", "pass_rate")]
+    rows = (await db.execute(
+        select(*cols)
+        .where(QualityMeasurement.user_id == user.id)
+        .order_by(desc(QualityMeasurement.created_at))
+        .limit(200))).all()
+
+    def _side(vals):
+        scored, mean, passed, rate = vals
+        return {"scored": int(scored or 0),
+                "mean_score": float(mean or 0.0),
+                "passed": int(passed or 0),
+                "pass_rate": float(rate or 0.0)}
+
+    return {"measurements": [{
+        "id": r[0], "dataset_name": r[1], "dataset_version": r[2],
+        "label": r[3], "before": _side(r[6:10]),
+        "after": _side(r[10:14]), "delta": r[4],
+        "created_at": r[5].isoformat() if r[5] else None,
+    } for r in rows]}
 
 
 # ---------------------------------------------------------------------------

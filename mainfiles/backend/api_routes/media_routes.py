@@ -46,6 +46,7 @@ from ..media_store import (  # noqa: F401 — re-exported identical objects
     read_media_items,
     resolve_media_json,
     save_media_file,
+    save_media_file_from_path,
 )
 from ..schemas import MediaAttachment
 from .common import router, validate_upload_file
