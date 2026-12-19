@@ -219,12 +219,48 @@ def tiny_local_plain_chat(model_name: str, prompt: str) -> bool:
 # and an explicit Tune limit still wins over both.
 TINY_CHAT_REPLY_TOKENS = 512
 TINY_CODE_REPLY_TOKENS = 2048
+# FIX42-B: the two code-ask regexes (budget here, complete-code
+# guidance in chat_stream_routes) had drifted apart and both
+# missed plain owner phrasings — "snake game please", "I want a
+# snake game", "game banao", "todo app", "algorithm for binary
+# search" all kept the 512 cap and got no guidance, so the reply
+# still stopped mid-file. One shared detector now; a false
+# positive only costs a longer allowance the model may not use,
+# while a false negative cuts the file. "who won the game
+# yesterday" stays plain chat (no ask verb, no code noun).
 _CODE_ASK_RE = re.compile(
-    r"\b(?:code|program|script|function|class|python|javascript|"
-    r"typescript|java|c\+\+|html|css|sql|single[ -]file)\b"
-    r"|\b(?:write|make|create|build|give|generate|develop)\b[^.?!]{0,40}"
-    r"\b(?:game|app|calculator|website|webpage|snake|tetris|pong)\b",
+    r"\b(?:code|coding|program|programming|script|function|class|"
+    r"algorithm|implement(?:ation)?|leetcode|python|javascript|"
+    r"typescript|java|c\+\+|c#|html|css|sql|pygame|tkinter|"
+    r"turtle|single[ -]file|debug)\b"
+    r"|\b(?:write|make|create|build|give|generate|develop|want|"
+    r"need|banao|likho|chahiye)\b[^.?!]{0,40}"
+    r"\b(?:game|app|calculator|website|webpage|snake|tetris|"
+    r"pong|todo|chatbot)\b"
+    r"|\b(?:snake|tetris|pong)\s+game\b"
+    r"|\b(?:game|app|website|webpage|calculator|todo\s+app)\s+"
+    r"(?:please|banao|likho|chahiye|do|de)\b",
     re.IGNORECASE)
+# Long-form asks (analyze/research/essay/report/…) also die at
+# 512 on a tiny model, then auto-continue stitches prose legs
+# that drift. They get the same one-reply room as code.
+_LONG_FORM_RE = re.compile(
+    r"\b(?:analyze|analyse|analysis|research|essay|report|"
+    r"summarize|summarise|summary|in\s+detail|detailed|"
+    r"step\s+by\s+step|full\s+(?:story|letter|explanation)|"
+    r"long\s+(?:story|essay|letter|answer|explanation))\b"
+    r"|\bwrite\b[^.?!]{0,30}\b(?:story|letter|poem|essay)\b",
+    re.IGNORECASE)
+
+
+def is_code_ask(text: str) -> bool:
+    """True when the ask is for code (shared budget + guidance)."""
+    return bool(text and _CODE_ASK_RE.search(text))
+
+
+def is_long_form_ask(text: str) -> bool:
+    """True when the ask plainly needs a longer-than-chat reply."""
+    return bool(text and _LONG_FORM_RE.search(text))
 
 
 def ollama_tiny_reply_budget(model_name: str,
@@ -241,20 +277,38 @@ def ollama_tiny_reply_budget(model_name: str,
     from ..continuation import unclosed_fence_language  # noqa: PLC0415
     latest_user = ""
     continuing_code = False
+    # FIX42-B: Analyze mode and Research (web material in the
+    # prompt) are long-form by construction, whatever the exact
+    # wording — the 512 cap cut their sections/citations.
+    long_form_context = False
     for message in messages or []:
         if not isinstance(message, dict):
             continue
         content = message.get("content")
         if not isinstance(content, str):
             continue
+        if message.get("role") == "system" and (
+                content.startswith("Analyze mode.")
+                or "complete, runnable program" in content):
+            long_form_context = True
+        if "[Web search reference material]" in content \
+                or "[Web search result]" in content:
+            long_form_context = True
         if message.get("role") == "assistant":
             continuing_code = \
                 unclosed_fence_language(content) is not None
         elif message.get("role") == "user":
+            # A continuation instruction is not the ask: keep the
+            # original wording so a long-form/code reply keeps its
+            # budget on the Continue leg too.
+            if content.lstrip().lower().startswith(
+                    "continue the previous response"):
+                continue
             latest_user = content
-            if not content.lstrip().lower().startswith("continue"):
-                continuing_code = False
-    if continuing_code or _CODE_ASK_RE.search(latest_user):
+            continuing_code = False
+    if continuing_code or long_form_context \
+            or is_code_ask(latest_user) \
+            or is_long_form_ask(latest_user):
         return TINY_CODE_REPLY_TOKENS
     return TINY_CHAT_REPLY_TOKENS
 

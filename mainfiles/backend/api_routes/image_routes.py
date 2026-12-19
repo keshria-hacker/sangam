@@ -217,9 +217,12 @@ async def generate_image_endpoint(
                                 detail=scrub_replay_value(str(exc))) from None
     elif _image_ops.get_engine() is None:
         raise HTTPException(status_code=503, detail=(
-            "No image engine available. Set IMAGE_OPENAI_API_KEY, "
-            "run a local OpenAI-compatible image server, or start "
-            "local diffusion locally."))
+            "No image engine available — image making is not set up "
+            "on this Sangam yet, so nothing was made. It needs "
+            "an image model: an OpenAI image key "
+            "(IMAGE_OPENAI_API_KEY in the server settings), a "
+            "local image server, or local diffusion. Set one "
+            "up, then try again."))
 
     async def _produce():
         _started = _time.monotonic()
@@ -466,9 +469,12 @@ async def _run_recipe_once(  # noqa: PLR0913 — recipe + intent inputs named
                 detail=scrub_replay_value(str(exc))) from None
     elif _image_ops.get_engine() is None:
         raise HTTPException(status_code=503, detail=(
-            "No image engine available. Set IMAGE_OPENAI_API_KEY, "
-            "run a local OpenAI-compatible image server, or start "
-            "local diffusion locally."))
+            "No image engine available — image making is not set up "
+            "on this Sangam yet, so nothing was made. It needs "
+            "an image model: an OpenAI image key "
+            "(IMAGE_OPENAI_API_KEY in the server settings), a "
+            "local image server, or local diffusion. Set one "
+            "up, then try again."))
 
     async def _produce():
         try:
@@ -663,8 +669,12 @@ def _engine_spend_or_422(label: str, *names: str) -> bool:
     engine = _image_ops.get_engine()
     if engine is None:
         raise HTTPException(status_code=422, detail=(
-            "No image engine available. Set IMAGE_OPENAI_API_KEY or "
-            "run a local OpenAI-compatible image server."))
+            "No image engine available — image making is not set up "
+            "on this Sangam yet, so nothing was made. It needs "
+            "an image model: an OpenAI image key "
+            "(IMAGE_OPENAI_API_KEY in the server settings), a "
+            "local image server, or local diffusion. Set one "
+            "up, then try again."))
     if not any(callable(getattr(engine, name, None)) for name in names):
         raise HTTPException(status_code=422, detail=(
             f"{label} is not supported by the "
@@ -711,8 +721,12 @@ async def upscale_image_endpoint(payload: ImageOpIn, current_user=Depends(get_cu
     engine = _image_ops.get_engine()
     if engine is None:
         raise HTTPException(status_code=422, detail=(
-            "No image engine available. Set IMAGE_OPENAI_API_KEY or "
-            "run a local OpenAI-compatible image server."))
+            "No image engine available — image making is not set up "
+            "on this Sangam yet, so nothing was made. It needs "
+            "an image model: an OpenAI image key "
+            "(IMAGE_OPENAI_API_KEY in the server settings), a "
+            "local image server, or local diffusion. Set one "
+            "up, then try again."))
     spend = callable(getattr(engine, "upscale", None))
     return await _op_once(
         current_user.id, scope="image-upscale", label="image upscale",
@@ -772,8 +786,12 @@ async def image_prompt_endpoint(payload: ImageOpIn, current_user=Depends(get_cur
     engine = _image_ops.get_engine()
     if engine is None:
         raise HTTPException(status_code=422, detail=(
-            "No image engine available. Set IMAGE_OPENAI_API_KEY or "
-            "run a local OpenAI-compatible image server."))
+            "No image engine available — image making is not set up "
+            "on this Sangam yet, so nothing was made. It needs "
+            "an image model: an OpenAI image key "
+            "(IMAGE_OPENAI_API_KEY in the server settings), a "
+            "local image server, or local diffusion. Set one "
+            "up, then try again."))
     method = "edits_multi" if refs else "edits"
     if not callable(getattr(engine, method, None)) and not (
             not refs and (callable(getattr(engine, "edit", None))

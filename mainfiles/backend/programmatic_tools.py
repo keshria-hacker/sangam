@@ -66,23 +66,60 @@ NEVER_PROGRAMMATIC = frozenset({
     "run_bash", "execute_code", "run_programmatic_tools",
 })
 
+# FIX42-B: pure-computation stdlib only. A typical small-model
+# program imports time/heapq/bisect/string/textwrap/calendar or
+# uses typing/dataclasses/enum — all were refused, so Run failed
+# on ordinary correct code ("code not working"). Window/file/
+# network/system libraries (pygame, tkinter, os, sys, pathlib,
+# requests, numpy…) stay refused with a plain reason; the child
+# audit hook + separate process still block every escape.
 ALLOWED_IMPORTS = frozenset({
     "math", "json", "re", "statistics", "itertools", "collections",
     "datetime", "decimal", "fractions", "random",
+    "heapq", "bisect", "string", "textwrap", "calendar", "time",
+    "typing", "dataclasses", "enum", "abc",
+})
+
+# Libraries whose whole job needs a window, files, network or the
+# operating system — the plain message says so instead of the
+# misleading "install that library" (os/sys ship with Python).
+_SYSTEM_IMPORTS = frozenset({
+    "os", "sys", "pathlib", "subprocess", "shutil", "socket",
+    "urllib", "http", "requests", "pygame", "tkinter", "turtle",
+    "ctypes", "threading", "multiprocessing", "io", "tempfile",
 })
 
 _BANNED_NAMES = frozenset({
     "open", "eval", "exec", "compile", "input", "globals", "locals",
-    "vars", "dir", "getattr", "setattr", "delattr", "hasattr",
-    "type", "object", "super", "memoryview", "breakpoint", "help",
+    "vars", "dir", "getattr", "setattr", "delattr",
+    "memoryview", "breakpoint", "help",
     "exit", "quit", "license", "credits", "copyright", "__import__",
-    "__builtins__", "__loader__", "__spec__", "__file__", "__name__",
+    "__builtins__", "__loader__", "__spec__", "__file__",
+})
+
+# Dunder methods a normal class defines. Defining them is safe;
+# *accessing* dunder attributes (x.__class__ …) stays banned,
+# except __name__ (a class/module name string, and the usual
+# `if __name__ == "__main__":` guard, now supported).
+_ALLOWED_DUNDER_METHODS = frozenset({
+    "__init__", "__str__", "__repr__", "__len__", "__iter__",
+    "__next__", "__contains__", "__getitem__", "__setitem__",
+    "__delitem__", "__eq__", "__ne__", "__lt__", "__le__",
+    "__gt__", "__ge__", "__add__", "__sub__", "__mul__",
+    "__truediv__", "__bool__", "__call__", "__hash__",
+    "__post_init__", "__enter__", "__exit__",
+})
+_ALLOWED_DECORATORS = frozenset({
+    "property", "staticmethod", "classmethod", "dataclass",
+    "abstractmethod", "setter", "getter", "deleter",
 })
 
 _ALLOWED_NODES = (
     ast.Module, ast.Expr, ast.Assign, ast.AugAssign, ast.AnnAssign,
     ast.If, ast.For, ast.While, ast.Break, ast.Continue,
-    ast.FunctionDef, ast.Return, ast.Try, ast.ExceptHandler,
+    ast.FunctionDef, ast.ClassDef, ast.Return, ast.Try,
+    ast.ExceptHandler, ast.Global, ast.Nonlocal, ast.Delete,
+    ast.Del, ast.Yield, ast.YieldFrom, ast.NamedExpr,
     ast.Import, ast.ImportFrom, ast.Call, ast.Name, ast.Load,
     ast.Store, ast.Constant, ast.BinOp, ast.UnaryOp, ast.BoolOp,
     ast.Compare, ast.IfExp, ast.List, ast.Tuple, ast.Dict, ast.Set,
@@ -104,7 +141,7 @@ class ProgrammaticError(ValueError):
     """Rejected program / approval problem; message is safe to return."""
 
 
-def plain_code_run_problem(code: str) -> str | None:
+def plain_code_run_problem(code: str) -> str | None:  # noqa: PLR0911 — one return per plain reason
     """FIX41-B: why this Python block cannot run here, in plain
     words with a next step — or None when the sandbox can run it.
 
@@ -131,20 +168,24 @@ def plain_code_run_problem(code: str) -> str | None:
             for name in names:
                 root = name.split(".")[0]
                 if root and root not in ALLOWED_IMPORTS:
+                    if root in _SYSTEM_IMPORTS:
+                        return (
+                            f"This code needs the '{root}' library, "
+                            "which uses a window, files, the network "
+                            "or your computer's system. The safe Run "
+                            "sandbox in chat has none of those, so "
+                            "it cannot run here. Copy or save the "
+                            "code and run it on your own computer, "
+                            "or ask the model for a plain text-only "
+                            "version that prints its result.")
                     return (
                         f"This code needs the '{root}' library, which "
-                        "the Sangam sandbox does not have (no window, "
-                        "files or network here), so it cannot run in "
-                        "chat. Copy or save the code and run it on "
-                        "your own computer, or ask the model for a "
-                        "plain text-only version that prints its result.")
-        elif isinstance(node, ast.ClassDef):
-            return (
-                "This code uses a class, which the Sangam sandbox "
-                "cannot run in chat. Copy or save the code and run "
-                "it on your own computer, or ask the model for a "
-                "simpler version using plain functions that prints "
-                "its result.")
+                        "the Sangam sandbox does not have, so it "
+                        "cannot run in chat. The code itself may be "
+                        "fine — copy or save it and run it on your "
+                        "own computer after installing that library, "
+                        "or ask the model for a version using only "
+                        "plain Python that prints its result.")
         elif isinstance(node, ast.Name) and node.id == "input":
             return (
                 "This code waits for typed input (input(...)), which "
@@ -152,13 +193,25 @@ def plain_code_run_problem(code: str) -> str | None:
                 "in chat. Ask the model for a version with example "
                 "values written in, or run the code on your own "
                 "computer.")
-        elif isinstance(node, ast.Name) and node.id == "__name__":
+        elif isinstance(node, ast.Name) and node.id == "open":
             return (
-                "This code checks __name__ (the usual "
-                "'if __name__ == \"__main__\"' ending), which the "
-                "Sangam sandbox cannot run in chat. Remove that "
-                "check with Edit code so the last lines run directly, "
-                "or run the code on your own computer.")
+                "This code opens a file (open(...)), and the safe "
+                "Run sandbox in chat cannot read or write files. "
+                "Put example data directly in the code, or run "
+                "the code on your own computer.")
+        elif isinstance(node, (ast.AsyncFunctionDef, ast.Await)):
+            return (
+                "This code is async (async/await), which the safe "
+                "Run sandbox in chat cannot run. Ask the model "
+                "for a plain version without async, or run the "
+                "code on your own computer.")
+        elif isinstance(node, ast.With):
+            return (
+                "This code uses a 'with' block (usually for "
+                "files), which the safe Run sandbox in chat "
+                "cannot run. Ask the model for a version with "
+                "the data written in the code, or run it on "
+                "your own computer.")
     return None
 
 
@@ -177,9 +230,24 @@ def validate_code(code: str) -> None:  # noqa: PLR0912 — one linear validation
             "to rewrite the whole file") from None
     for node in ast.walk(tree):
         if not isinstance(node, _ALLOWED_NODES):
+            # Plain words, never the AST node name (FIX42-B).
+            plain = {
+                "AsyncFunctionDef": "async code (async/await)",
+                "Await": "async code (async/await)",
+                "With": "a 'with' block (usually for files)",
+                "Match": "a match statement",
+            }.get(type(node).__name__,
+                  "a part of Python this sandbox does not support")
             raise ProgrammaticError(
-                f"{type(node).__name__} is not allowed in programmatic tool code")
-        if isinstance(node, ast.Name) and node.id in _BANNED_NAMES:
+                f"This code uses {plain}, which the safe Run "
+                "sandbox in chat cannot run. Ask the model for a "
+                "plainer version, or run the code on your own "
+                "computer.")
+        if isinstance(node, ast.Name) and (
+                node.id in _BANNED_NAMES
+                or (node.id.startswith("__")
+                    and node.id.endswith("__")
+                    and node.id != "__name__")):
             # FIX41-F: plain words for the common beginner cases.
             if node.id == "input":
                 raise ProgrammaticError(
@@ -187,40 +255,96 @@ def validate_code(code: str) -> None:  # noqa: PLR0912 — one linear validation
                     "the Run sandbox cannot do. Put the value in the "
                     "code itself, for example name = 'Asha', then Run "
                     "again — or run the file on your own computer.")
+            if node.id == "open":
+                raise ProgrammaticError(
+                    "This code opens a file (open()), and the safe "
+                    "Run sandbox in chat cannot read or write "
+                    "files. Put example data directly in the "
+                    "code, or run it on your own computer.")
             raise ProgrammaticError(
-                f"{node.id}() cannot run in the safe Run sandbox")
-        if isinstance(node, ast.Attribute) and node.attr.startswith("_"):
+                f"{node.id}() cannot run in the safe Run sandbox "
+                "in chat. Ask the model for a version without "
+                "it, or run the code on your own computer.")
+        if isinstance(node, ast.Attribute) \
+                and node.attr.startswith("__") \
+                and node.attr != "__name__":
+            # Dunder access is the escape hatch (x.__class__ …);
+            # a single underscore (self._balance) is ordinary code.
             raise ProgrammaticError(
-                f"attribute {node.attr!r} is not allowed (no private/dunder access)")
-        if isinstance(node, ast.arg) and node.arg.startswith("_"):
-            raise ProgrammaticError("argument names may not start with '_'")
-        if isinstance(node, ast.FunctionDef):
-            if node.decorator_list:
-                raise ProgrammaticError("decorators are not allowed")
-            if node.name.startswith("_"):
-                raise ProgrammaticError("function names may not start with '_'")
+                "This code reaches into Python internals "
+                f"({node.attr}), which the safe Run sandbox in "
+                "chat does not allow. Ask the model for a "
+                "plainer version, or run it on your own computer.")
+        if isinstance(node, (ast.FunctionDef, ast.ClassDef)):
+            for decorator in node.decorator_list:
+                name = decorator.id if isinstance(
+                    decorator, ast.Name) else \
+                    decorator.attr if isinstance(
+                        decorator, ast.Attribute) else \
+                    decorator.func.id if isinstance(
+                        decorator, ast.Call) and isinstance(
+                            decorator.func, ast.Name) else \
+                    decorator.func.attr if isinstance(
+                        decorator, ast.Call) and isinstance(
+                            decorator.func, ast.Attribute) else ""
+                if name not in _ALLOWED_DECORATORS:
+                    raise ProgrammaticError(
+                        "This code uses a decorator "
+                        f"(@{name or '…'}), which the safe Run "
+                        "sandbox in chat cannot run. Ask the "
+                        "model for a version without it, or run "
+                        "the code on your own computer.")
+            if node.name.startswith("__") \
+                    and node.name not in _ALLOWED_DUNDER_METHODS:
+                raise ProgrammaticError(
+                    f"This code defines {node.name}, which the "
+                    "safe Run sandbox in chat does not allow. "
+                    "Ask the model for a plainer version, or "
+                    "run it on your own computer.")
+        if isinstance(node, ast.ClassDef):
+            if node.keywords:
+                raise ProgrammaticError(
+                    "This class uses a metaclass, which the safe "
+                    "Run sandbox in chat cannot run. Ask the "
+                    "model for a plain class, or run the code "
+                    "on your own computer.")
+            for base in node.bases:
+                if not isinstance(base, (ast.Name, ast.Attribute,
+                                         ast.Subscript)):
+                    raise ProgrammaticError(
+                        "This class inherits in a way the safe "
+                        "Run sandbox in chat cannot run. Ask "
+                        "the model for a plain class, or run "
+                        "the code on your own computer.")
         if isinstance(node, ast.Import):
             for alias in node.names:
                 if alias.name.split(".")[0] not in ALLOWED_IMPORTS:
                     raise ProgrammaticError(
+                        plain_code_run_problem(
+                            f"import {alias.name}") or
                         f"This code needs the {alias.name} library, "
-                        "which the safe Run sandbox does not have "
-                        f"(it has: {', '.join(sorted(ALLOWED_IMPORTS))}). "
-                        "The code itself may be fine — run it on your "
-                        "own computer after installing that library.")
+                        "which the safe Run sandbox does not have.")
         if isinstance(node, ast.ImportFrom):
             if node.level or (node.module or "").split(".")[0] not in ALLOWED_IMPORTS:
                 raise ProgrammaticError(
-                    f"import from {node.module!r} is not allowed; "
-                    f"allowed: {', '.join(sorted(ALLOWED_IMPORTS))}")
+                    plain_code_run_problem(
+                        f"from {node.module or ''} import x") or
+                    "That import cannot run in the safe Run sandbox.")
             for alias in node.names:
                 if alias.name.startswith("_"):
-                    raise ProgrammaticError("private imports are not allowed")
+                    raise ProgrammaticError(
+                        "That import reaches into library "
+                        "internals, which the safe Run sandbox "
+                        "in chat does not allow.")
         if isinstance(node, ast.Constant) and isinstance(node.value, str) \
-                and "__" in node.value:
+                and "__" in node.value and node.value != "__main__":
             # Blocks format-string attribute traversal ("{0.__class__}")
-            # and dunder smuggling through string literals.
-            raise ProgrammaticError("string literals containing '__' are not allowed")
+            # and dunder smuggling through string literals. The one
+            # exception is the "__main__" guard string itself.
+            raise ProgrammaticError(
+                "This code contains a '__' text value reaching "
+                "into Python internals, which the safe Run "
+                "sandbox in chat does not allow.")
 
 
 def tool_tier(definition: Any) -> str:
@@ -296,7 +420,10 @@ def _send(obj):
     _real_stdout.flush()
 
 _ALLOWED = {"math", "json", "re", "statistics", "itertools",
-            "collections", "datetime", "decimal", "fractions", "random"}
+            "collections", "datetime", "decimal", "fractions",
+            "random", "heapq", "bisect", "string", "textwrap",
+            "calendar", "time", "typing", "dataclasses", "enum",
+            "abc"}
 _modules = {}
 for _name in _ALLOWED:
     try:
@@ -381,11 +508,30 @@ _builtins = {
     "isinstance": isinstance, "chr": chr, "ord": ord, "hex": hex,
     "bin": bin, "divmod": divmod, "pow": pow, "format": format,
     "repr": repr, "True": True, "False": False, "None": None,
+    # FIX42-B: ordinary Python a small model writes — classes
+    # (type/object/super/property/…), iter/next, bytes/complex,
+    # hasattr/callable. Dunder attribute access stays AST-banned,
+    # so type(x) cannot be walked to __subclasses__ etc.
+    "type": type, "object": object, "super": super,
+    "property": property, "staticmethod": staticmethod,
+    "classmethod": classmethod, "iter": iter, "next": next,
+    "bytes": bytes, "bytearray": bytearray, "complex": complex,
+    "frozenset": frozenset, "slice": slice, "callable": callable,
+    "hasattr": hasattr, "hash": hash, "id": id, "oct": oct,
     "Exception": Exception, "ValueError": ValueError,
     "TypeError": TypeError, "KeyError": KeyError,
     "IndexError": IndexError, "RuntimeError": RuntimeError,
     "ZeroDivisionError": ZeroDivisionError, "ToolError": ToolError,
+    "StopIteration": StopIteration, "ArithmeticError": ArithmeticError,
+    "OverflowError": OverflowError, "LookupError": LookupError,
+    "AttributeError": AttributeError, "NameError": NameError,
+    "ImportError": ImportError, "NotImplementedError": NotImplementedError,
+    "AssertionError": AssertionError, "RecursionError": RecursionError,
+    "MemoryError": MemoryError, "OSError": OSError,
+    "FileNotFoundError": FileNotFoundError,
+    "PermissionError": PermissionError,
     "__import__": _safe_import,
+    "__build_class__": __build_class__,
 }
 
 def _main():
@@ -393,7 +539,8 @@ def _main():
     payload = json.loads(first)
     code = payload["code"]
     tools = _Tools(payload.get("tools") or [])
-    namespace = {"__builtins__": _builtins, "tools": tools,
+    namespace = {"__builtins__": _builtins, "__name__": "__main__",
+                 "tools": tools,
                  "call_tool": lambda name, arguments=None, **kw: tools.call(name, arguments, **kw),
                  "result": None}
     # Point the process streams at the capture buffer so stray writes
@@ -430,6 +577,43 @@ def _main():
 
 _main()
 '''
+
+
+def plain_runtime_error(error: str) -> str:
+    """FIX42-B: a runtime failure in plain words + next step,
+    keeping the original detail. "NameError: name 'x' is not
+    defined" alone tells a beginner nothing."""
+    text = str(error or "program failed")[:1000]
+    kind, _, detail = text.partition(":")
+    hints = {
+        "NameError": "a name is used before it is defined — "
+                     "often a typo or a missing line above",
+        "ZeroDivisionError": "the code divides by zero",
+        "IndexError": "the code asks for a list position that "
+                      "does not exist",
+        "KeyError": "the code asks a dictionary for a key it "
+                    "does not have",
+        "TypeError": "a value of the wrong kind is used "
+                     "(for example adding text to a number)",
+        "ValueError": "a value is the right kind but not "
+                      "usable here (for example int('abc'))",
+        "AttributeError": "the code asks an object for "
+                          "something it does not have",
+        "RecursionError": "a function calls itself too many "
+                          "times without stopping",
+        "MemoryError": "the code tried to use too much memory",
+        "StopIteration": "the code asked for a next item when "
+                         "none was left",
+        "ImportError": "an import could not be loaded here",
+        "ModuleNotFoundError": "a library is not available here",
+    }
+    hint = hints.get(kind.strip())
+    if not hint:
+        return text
+    return (f"The code stopped because {hint}. "
+            f"({text.strip()}) Fix that line with Edit code, "
+            "or ask the model to rewrite the whole file, "
+            "then Run again.")
 
 
 def _preexec(timeout: float):  # pragma: no cover - runs in child
@@ -595,12 +779,20 @@ async def run_programmatic(  # noqa: PLR0912, PLR0913, PLR0915 — one linear va
                             "output": str(msg.get("output") or "")[:MAX_PRINT_CHARS],
                             "tool_calls": calls, "duration_ms": duration}
                 return {"ok": False,
-                        "error": str(msg.get("error") or "program failed")[:1000],
+                        "error": plain_runtime_error(
+                            str(msg.get("error") or "program failed")),
                         "output": str(msg.get("output") or "")[:MAX_PRINT_CHARS],
                         "tool_calls": calls, "duration_ms": duration}
         except TimeoutError:
             return {"ok": False,
-                    "error": f"program timed out after {timeout:g}s and was killed",
+                    "error": (f"This code ran too long (over "
+                              f"{timeout:g} seconds; timed out) and "
+                              "was stopped. "
+                              "It may have an endless loop "
+                              "(while True with no break) or a long "
+                              "sleep. Shorten it, or ask the model "
+                              "for a version that finishes and "
+                              "prints its result."),
                     "output": "", "tool_calls": calls,
                     "duration_ms": int((time.monotonic() - started) * 1000)}
         finally:

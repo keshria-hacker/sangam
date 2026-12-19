@@ -101,7 +101,7 @@ def test_code_run_python3_and_plain_errors():
         "print(2+3)", [], owner_id="1", timeout=5))
     assert out["ok"] and out["output"] == "5\n"
     for code, plain in (("n = input('name?')", "typed input"),
-                        ("import pygame", "pygame library")):
+                        ("import pygame", "'pygame' library")):
         try:
             validate_code(code)
         except ProgrammaticError as exc:

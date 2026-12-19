@@ -97,6 +97,67 @@ let chatWatchedScope = null;
 // the API cap. Cleared with the Sources panel's Clear button.
 let chatAttachedNoteIds = [];
 
+// FIX42-B: mirror of backend continuation.join_continuation —
+// the screen used to glue prefix+continuation raw while the
+// server saved the cleaned join, so a reopened code fence /
+// repeated tail showed (and Run used) broken code until reload,
+// and prose cut mid-word was saved with a blank line inside it.
+// Display must equal saved text.
+export function joinContinuation(prefix, continuation) {
+  if (!prefix) return continuation;
+  if (!continuation) return prefix;
+  const fenceLine = /^\s*(`{3,}|~{3,})\s*([A-Za-z0-9_+.-]*)\s*$/;
+  let openLang = null;
+  for (const line of prefix.split('\n')) {
+    const match = fenceLine.exec(line);
+    if (!match) continue;
+    openLang = openLang === null ? (match[2] || '') : null;
+  }
+  const dropRepeatedTail = (text) => {
+    if (prefix.endsWith('\n')) {
+      const last = prefix.replace(/\n+$/, '').split('\n').at(-1);
+      const [first, ...rest] = text.split('\n');
+      if (rest.length && last.trim().length >= 8 && first === last) {
+        return rest.join('\n');
+      }
+    }
+    const limit = Math.min(prefix.length, text.length, 2000);
+    for (let size = limit; size > 11; size -= 1) {
+      const overlap = text.slice(0, size);
+      if (prefix.endsWith(overlap)
+          && (overlap.includes('\n') || size >= 24)) {
+        return text.slice(size);
+      }
+    }
+    return text;
+  };
+  if (openLang !== null) {
+    let text = continuation;
+    const stripped = text.replace(/^\n+/, '');
+    const [first, ...rest] = stripped.split('\n');
+    const match = fenceLine.exec(first);
+    if (match && match[2]) text = rest.join('\n');
+    return prefix + dropRepeatedTail(text);
+  }
+  const text = dropRepeatedTail(continuation);
+  if (!text) return prefix;
+  if (prefix.endsWith('\n') || text.startsWith('\n')) {
+    if (/[.!?।]$/.test(prefix.trimEnd())) {
+      return `${prefix.replace(/\n+$/, '')}\n\n${text.replace(/^\n+/, '')}`;
+    }
+    return prefix.endsWith('\n')
+      ? prefix + text.replace(/^\n+/, '') : prefix + text;
+  }
+  const tail = prefix.trimEnd();
+  const head = text.trimStart();
+  if (/[.!?।:;]$/.test(tail) && head
+      && (/[A-Z]/.test(head[0]) || '#>-*0123456789'.includes(head[0]))) {
+    if (/[.!?।]$/.test(tail)) return `${prefix}\n\n${head}`;
+    return /^\s/.test(text) ? prefix + text : `${prefix} ${head}`;
+  }
+  return prefix + text;
+}
+
 // P4-G1 (G-17, D-P4G1-6): the offline boundary line's text, or null
 // when there is nothing honest to say. `configured` is the
 // /settings/providers list (linked + non-legacy only — a legacy key
@@ -5027,7 +5088,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           }
           import('../sidebar/sidebar.js').then((m) => m.loadChatList()).catch(() => {});
         }
-        if (resumeResponse) collected = `${resumeResponse.content}${collected}`; // FIX5: exact continuation, no blank line mid-sentence
+        if (resumeResponse) collected = joinContinuation(resumeResponse.content, collected); // FIX42-B: display == saved join
         const elapsedMs = Date.now() - genStartedAt;
         const elapsedSec = (elapsedMs / 1000).toFixed(1);
         const replySeconds = Number.isFinite(generation?.duration_ms) && generation.duration_ms >= 0

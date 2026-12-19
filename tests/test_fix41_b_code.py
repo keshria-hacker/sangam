@@ -93,8 +93,8 @@ def test_plain_code_run_problem_syntax_and_unsupported():
     assert "ask" in bad.lower()  # a next step, not a bare error
     game = plain_code_run_problem("import pygame\npygame.init()\n")
     assert game and "pygame" in game and "sandbox" in game
-    klass = plain_code_run_problem("class Snake:\n    pass\n")
-    assert klass and "class" in klass.lower()
+    # FIX42-B: classes run in the sandbox now (typical snake game).
+    assert plain_code_run_problem("class Snake:\n    pass\n") is None
     inp = plain_code_run_problem("name = input('who?')\n")
     assert inp and "input" in inp
     assert plain_code_run_problem("import random\nprint(random.randint(1, 6))\n") is None

@@ -275,6 +275,10 @@ const CANDIDATE_RE = new RegExp(
   // sort, simplify, consonants, first/last letter, remove
   // spaces, fraction-of, date-days, BMI weight-first.
   + '|(?:median|mode|range) of .+'
+  // FIX42-B: numeric Analyze is deterministic (backend grammar
+  // decides; look-alikes fall through to the model untouched).
+  + '|(?:analyze|analyse)(?: this)?(?: data| numbers| values|'
+  + ' sales| marks| scores| results)?[:\\s]+.+'
   + '|(?:simple|compound) interest .+'
   + '|prime numbers between [0-9]{1,5} and [0-9]{1,5}'
   + '|sort (?:numbers )?.+'

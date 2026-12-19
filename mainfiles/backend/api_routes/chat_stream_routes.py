@@ -3,7 +3,6 @@ api_routes/chat_stream_routes.py — the chat streaming pipeline (SSE).
 """
 import asyncio
 import json
-import re
 import time
 import uuid
 from dataclasses import replace
@@ -25,11 +24,6 @@ from ..capability_orchestration import derive_interpretations, should_clarify
 from ..config import settings
 from ..continuation import continuation_instruction, join_continuation
 from ..context_manager import DEFAULT_CONTEXT_SAFETY_MARGIN, create_context_manager
-
-# FIX41-F: code-ask detection for the complete-code guidance.
-_CODE_ASK_RE = re.compile(
-    r"\b(code|program|script|function|python|javascript|java|"
-    r"html|css|sql|snake game|pygame)\b", re.IGNORECASE)
 from ..database import get_db, shielded_session
 from ..jsonutil import loads_or
 from ..graph_provenance import AnswerProvenance
@@ -79,6 +73,7 @@ from ..summarizer import should_summarize, summarize_chat_for_account
 from ..providers.ollama import (
     OLLAMA_SAMPLING_PARAMETERS,
     ollama_accepts_chat_images,
+    is_code_ask,
     ollama_chat_capabilities,
     read_ollama_chat_details,
     tiny_local_plain_chat,
@@ -1695,15 +1690,23 @@ async def chat_stream(  # noqa: PLR0912
          if m.get("role") == "user" and isinstance(m.get("content"), str)),
         "")
     if payload.task_mode == "chat" and not payload.reply_media and \
-            _CODE_ASK_RE.search(_last_user_text):
+            is_code_ask(_last_user_text):
+        # FIX42-B: steer to a form the chat Run button can actually
+        # run (plain Python, example values, printed demo) unless
+        # the user named a window library — a pygame/input() game
+        # that Run refuses reads as "code not working".
         messages.insert(0, {
             "role": "system",
             "content": "The user asked for code. Give ONE complete, runnable program in a single "
                        "fenced code block labelled with its language (for example ```python). "
                        "Keep it as short and simple as possible so it finishes in this one reply "
                        "— never stop in the middle of the code. Prefer only the standard library; "
-                       "if an extra library is truly needed, name the install command. After the "
-                       "code, add 2-3 plain lines: how to run it and what it does.",
+                       "if an extra library is truly needed, name the install command. "
+                       "Unless the user asked for a window or a named library like pygame, "
+                       "write plain Python that runs as-is in this chat: no input(), no open(), "
+                       "no pygame/tkinter/turtle; put example values in the code and end with "
+                       "a small demo that prints the result, so the Run button shows it working. "
+                       "After the code, add 2-3 plain lines: how to run it and what it does.",
         })
     if project and project.instructions:
         messages.insert(0, {"role": "system", "content": (

@@ -155,8 +155,12 @@ def generate_images(
     engine = _get_engine()
     if engine is None:
         raise ImageGenError(
-            "No image engine available. Set IMAGE_OPENAI_API_KEY, run a local "
-            "OpenAI-compatible image server, or start local diffusion locally."
+            "No image engine available — image making is not set up "
+            "on this Sangam yet, so nothing was made. It needs "
+            "an image model: an OpenAI image key "
+            "(IMAGE_OPENAI_API_KEY in the server settings), a "
+            "local image server, or local diffusion. Set one "
+            "up, then try again."
         )
     expanded, plain, segments = prepare_prompt(
         prompt, wildcards_dir=wildcards_dir, seed=wildcard_seed,
