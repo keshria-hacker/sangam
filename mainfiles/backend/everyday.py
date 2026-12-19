@@ -221,8 +221,41 @@ def format_data(kind: str, action: str, text: str) -> dict:  # noqa: PLR0911 —
 
 
 def _load_json(text: str):
+    def _constant(name: str):
+        # FIX24-BACKEND: Python's json accepts NaN/Infinity, which
+        # are not JSON — "validate" blessed them and tidy/minify
+        # emitted them back as invalid JSON other tools reject.
+        raise EverydayError(
+            f"Not valid JSON: {name} is not a JSON value. "
+            "Use a number, or null if the value is missing.")
+
+    def _float(raw: str) -> float:
+        value = float(raw)
+        if not math.isfinite(value):
+            raise EverydayError(
+                "That JSON has a number too large for this tool "
+                f"({raw}).")
+        return value
+
+    def _object(pairs: list) -> dict:
+        # FIX24-BACKEND: a repeated key silently kept only the
+        # last value — the same column-loss the CSV path refuses.
+        out: dict = {}
+        for key, value in pairs:
+            if key in out:
+                raise EverydayError(
+                    f"That JSON repeats the key {key!r} — keeping "
+                    "only one would lose a value. Rename one and "
+                    "try again.")
+            out[key] = value
+        return out
+
     try:
-        return json.loads(text)
+        return json.loads(text, parse_constant=_constant,
+                          parse_float=_float,
+                          object_pairs_hook=_object)
+    except EverydayError:
+        raise
     except json.JSONDecodeError as exc:
         raise EverydayError(
             f"Not valid JSON: {exc.msg} at line {exc.lineno}, "
@@ -284,6 +317,9 @@ def _format_json(action: str, text: str) -> dict:
 
 
 def _read_csv(text: str) -> tuple[list[str], list[list[str]]]:
+    # FIX24-BACKEND: Excel writes a UTF-8 BOM; it used to become
+    # part of the first heading ("\ufeffname") in JSON output.
+    text = text.lstrip("\ufeff")
     try:
         rows = [row for row in csv.reader(io.StringIO(text)) if row]
     except csv.Error as exc:
@@ -340,8 +376,10 @@ def _format_xml(action: str, text: str) -> dict:
     try:
         # FIX23-BACKEND: keep comments — the default parser drops
         # them, so tidy/minify silently deleted <!-- notes -->.
+        # FIX24-BACKEND: same for processing instructions.
         parser = ET.XMLParser(
-            target=ET.TreeBuilder(insert_comments=True))
+            target=ET.TreeBuilder(insert_comments=True,
+                                  insert_pis=True))
         root = ET.fromstring(text, parser=parser)
     except ET.ParseError as exc:
         line, col = getattr(exc, "position", (0, 0))
@@ -600,13 +638,29 @@ def _money(value) -> float:
 
 
 def _check_amount(amount: float, rate_percent: float) -> tuple[float, float]:
+    if isinstance(amount, bool) or isinstance(rate_percent, bool):
+        raise EverydayError("Enter an amount above zero.")
     amount, rate_percent = float(amount), float(rate_percent)
     if not math.isfinite(amount) or amount <= 0 or amount > 1e12:
         raise EverydayError("Enter an amount above zero.")
+    # FIX24-BACKEND: a sub-paise amount (0.001) rounded to a
+    # 0.00 base/tax/total — the money silently vanished while
+    # the answer said ok (the split-expenses lesson, FIX21).
+    if _paise(amount) == 0:
+        raise EverydayError(
+            "Enter an amount of at least one paisa (0.01).")
     if not math.isfinite(rate_percent) or rate_percent < 0 \
             or rate_percent > 100:
         raise EverydayError("Rate must be between 0 and 100 percent.")
     return amount, rate_percent
+
+
+def _whole_months(months) -> int:
+    # FIX24-BACKEND: int() truncated 12.9 months to 12 and read
+    # True as 1; a fractional/bool length is a plain refusal.
+    if isinstance(months, bool) or not isinstance(months, int):
+        raise EverydayError("Months must be a whole number.")
+    return months
 
 
 def money_tool(  # noqa: PLR0911, PLR0912, PLR0913, PLR0915, PLR0917 — job table
@@ -624,6 +678,8 @@ def money_tool(  # noqa: PLR0911, PLR0912, PLR0913, PLR0915, PLR0917 — job tab
 
     action = (action or "").strip().lower()
     if action == "currency":
+        if isinstance(amount, bool) or isinstance(rate, bool):
+            raise EverydayError("Enter an amount of zero or more.")
         amount = float(amount)
         rate = float(rate)
         if not math.isfinite(amount) or amount < 0 or amount > 1e12:
@@ -634,7 +690,10 @@ def money_tool(  # noqa: PLR0911, PLR0912, PLR0913, PLR0915, PLR0917 — job tab
                 "fetch live rates, so it will not invent one.")
         src = (from_currency or "from").strip().upper()[:8]
         dst = (to_currency or "to").strip().upper()[:8]
-        return {"ok": True, "action": action, "amount": _money(amount),
+        # FIX24-BACKEND: the entered amount is shown as entered,
+        # not paise-rounded — 0.001 of a foreign currency showed
+        # as 0.0 beside a non-zero converted total.
+        return {"ok": True, "action": action, "amount": amount,
                 "rate": rate, "from_currency": src, "to_currency": dst,
                 "total": float(_paise(Decimal(str(amount))
                                        * Decimal(str(rate)))),
@@ -651,7 +710,7 @@ def money_tool(  # noqa: PLR0911, PLR0912, PLR0913, PLR0915, PLR0917 — job tab
         # at the start of each month and growth compounds monthly.
         # An estimate at the return the user enters — never a
         # promised return, and bank RD rules may differ.
-        months = int(months)
+        months = _whole_months(months)
         if months < 1 or months > 600:
             raise EverydayError(
                 "Saving length must be 1 to 600 months.")
@@ -686,7 +745,7 @@ def money_tool(  # noqa: PLR0911, PLR0912, PLR0913, PLR0915, PLR0917 — job tab
                         "not included, and a bank RD may work "
                         "slightly differently."}
     if action == "loan":
-        months = int(months)
+        months = _whole_months(months)
         if months < 1 or months > 600:
             raise EverydayError("Loan length must be 1 to 600 months.")
         monthly_rate = pct / 1200
@@ -723,7 +782,7 @@ def money_tool(  # noqa: PLR0911, PLR0912, PLR0913, PLR0915, PLR0917 — job tab
                         "floating rates are not included; a bank may "
                         "adjust the last payment by a few paise."}
     if action == "interest":
-        months = int(months)
+        months = _whole_months(months)
         if months < 1 or months > 1200:
             raise EverydayError("Time must be 1 to 1200 months.")
         total = _paise(amt * (1 + pct / 100) ** (Decimal(months) / 12))
@@ -756,8 +815,19 @@ def money_tool(  # noqa: PLR0911, PLR0912, PLR0913, PLR0915, PLR0917 — job tab
 
 # ----------------------------------------------------- P18: dates
 def _parse_day(raw: str, label: str) -> date:
+    text = (raw or "").strip()
     try:
-        return date.fromisoformat((raw or "").strip()[:10])
+        return date.fromisoformat(text)
+    except ValueError:
+        pass
+    # A full ISO datetime is still a clear day; trailing garbage
+    # is not (FIX24-BACKEND: "2026-12-14garbage" was silently
+    # truncated to the first 10 characters and accepted).
+    try:
+        from datetime import datetime  # noqa: PLC0415 — leaf helper
+        return datetime.fromisoformat(
+            text.replace("Z", "+00:00") if text.endswith("Z")
+            else text).date()
     except ValueError as exc:
         raise EverydayError(
             f"{label} must look like 2026-12-14.") from exc
@@ -780,15 +850,25 @@ def date_tool(  # noqa: PLR0912 — action table
     action = (action or "").strip().lower()
     first = _parse_day(start, "Start date")
     if action == "add":
+        counts = {}
         for value, label, cap in ((days, "days", 36600),
                                   (weeks, "weeks", 5200),
                                   (months, "months", 1200),
                                   (years, "years", 200)):
-            if abs(int(value)) > cap:
+            # FIX24-BACKEND: int() truncated 1.9 days to 1, read
+            # True as 1, and raised a bare ValueError on NaN.
+            if isinstance(value, bool) \
+                    or not isinstance(value, int):
+                raise EverydayError(
+                    f"{label.capitalize()} must be a whole number.")
+            if abs(value) > cap:
                 raise EverydayError(f"Too many {label} at once.")
+            counts[label] = value
         try:
-            result = _add_months(first, int(months) + 12 * int(years)) \
-                + timedelta(days=int(days) + 7 * int(weeks))
+            result = _add_months(
+                first, counts["months"] + 12 * counts["years"]) \
+                + timedelta(days=counts["days"]
+                            + 7 * counts["weeks"])
         except OverflowError as exc:
             # FIX23-BACKEND: 9999-12-31 + 1 day (or 0001-01-01 - 1)
             # raised OverflowError out of the plain-error contract.
@@ -807,23 +887,29 @@ def date_tool(  # noqa: PLR0912 — action table
         # Inclusive Mon-Fri count; bounded by the span cap below.
         if (hi - lo).days > 36600:
             raise EverydayError("Those dates are too far apart.")
-        while cursor <= hi:
+        while True:
             if cursor.weekday() < 5:
                 working += 1
+            if cursor >= hi:
+                # FIX24-BACKEND: incrementing past 9999-12-31
+                # raised OverflowError (500 shape) for a span
+                # ending at the last representable day.
+                break
             cursor += timedelta(days=1)
         age = None
         if span >= 0:
-            y = last.year - first.year
-            m = last.month - first.month
-            d = last.day - first.day
-            if d < 0:
-                m -= 1
-                prev = _add_months(date(last.year, last.month, 1), -1)
-                d += _calendar.monthrange(prev.year, prev.month)[1]
-            if m < 0:
-                y -= 1
-                m += 12
-            age = {"years": y, "months": m, "days": d}
+            # FIX24-BACKEND: the borrow-one-month arithmetic
+            # gave negative days (2026-01-31 -> 2026-03-01 was
+            # 0y 1m -2d). Anchor on whole clamped months added
+            # to the start, then count the remaining days.
+            total_months = (last.year - first.year) * 12 \
+                + last.month - first.month
+            if _add_months(first, total_months) > last:
+                total_months -= 1
+            anchor = _add_months(first, total_months)
+            y, m = divmod(total_months, 12)
+            age = {"years": y, "months": m,
+                   "days": (last - anchor).days}
         return {"ok": True, "action": action, "start": first.isoformat(),
                 "end": last.isoformat(), "days": span,
                 "weeks": abs(span) // 7, "extra_days": abs(span) % 7,
@@ -834,7 +920,10 @@ def date_tool(  # noqa: PLR0912 — action table
         # P23-CREATIVE-EVERYDAY: "5 working days from Monday" — the
         # deadline question. Weekends skipped; holidays honestly not
         # known, so the note says to check them.
-        count = int(days)
+        if isinstance(days, bool) or not isinstance(days, int):
+            raise EverydayError(
+                "Working days must be a whole number.")
+        count = days
         if abs(count) > 36600:
             raise EverydayError("Too many working days at once.")
         step = 1 if count > 0 else -1

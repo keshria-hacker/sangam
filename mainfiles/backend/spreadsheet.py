@@ -15416,7 +15416,20 @@ def export_csv(wb: dict, sheet_idx: int = 0) -> bytes:
             value = values.get(ref)
             fmt = sheet["cells"].get(ref, {}).get("fmt", "general")
             text = format_value(value, fmt) if fmt != "general" else _to_text(value)
-            line.append(_csv_safe(text))
+            # FIX24-BACKEND: the formula guard ran on the
+            # formatted text, so every negative amount exported
+            # as "'-500" text that Excel sums skip (the XLSX
+            # defect fixed in FIX23, still live in CSV). Guard
+            # only text values; a numeric/date value formatted
+            # for display is not a formula. A text value under
+            # a numeric format that formatted as a number is
+            # likewise a number now, not a formula shape.
+            if isinstance(value, str) and not (
+                    fmt in ("number", "currency", "percent")
+                    and re.fullmatch(
+                        r"-?₹?[\d,]+(\.\d+)?%?", text.strip())):
+                text = _csv_safe(text)
+            line.append(text)
         writer.writerow(line)
     return buf.getvalue().encode("utf-8")
 

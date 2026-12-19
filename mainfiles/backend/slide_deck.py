@@ -300,7 +300,14 @@ def layout_blocks(layout: str, title: str = "", points: str = "") -> list[dict]:
 def _md_row(line: str) -> list[str]:
     """One Markdown table row -> cells (\\| stays a literal pipe)."""
     cells, cur, i = [], "", 0
-    body = line.strip().strip("|")
+    # FIX24-BACKEND: strip("|") ate empty first/last cells
+    # ("| | b |" lost its first column, shifting the row).
+    # Remove only the one outer pipe on each side.
+    body = line.strip()
+    if body.startswith("|"):
+        body = body[1:]
+    if body.endswith("|") and not body.endswith("\\|"):
+        body = body[:-1]
     while i < len(body):
         if body[i] == "\\" and i + 1 < len(body) and body[i + 1] in "|\\":
             cur += body[i + 1]
@@ -354,7 +361,15 @@ def markdown_to_deck(content: str) -> dict:  # noqa: PLR0912 — headings/points
             if s.startswith("#") and not head:
                 head = s.lstrip("#").strip()
             elif re.match(r"^[-*+]\s+", s):
-                points.append("• " + re.sub(r"^[-*+]\s+(\[[ xX]\]\s+)?", "", s))
+                # FIX24-BACKEND: keep the task state (see
+                # document_export._bullet_text).
+                _task = re.match(
+                    r"^[-*+]\s+(?:\[([ xX])\]\s+)?(.*)$", s)
+                _rest = _task.group(2) if _task else s
+                if _task and _task.group(1) is not None:
+                    _rest = (f"[{'x' if _task.group(1) in 'xX' else ' '}] "
+                             + _rest)
+                points.append("• " + _rest)
             elif s:
                 points.append(s)
             i += 1

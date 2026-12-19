@@ -120,9 +120,59 @@ from .calendar_models import CalendarEvent, CalendarSubscription  # noqa: F401,E
 # Time helpers
 # ---------------------------------------------------------------------------
 
+# FIX24-BACKEND: Outlook/Windows exports name zones the
+# Windows way ("India Standard Time"); every such event was
+# skipped as malformed on import. Map the common names to
+# their IANA equivalents (the CLDR windowsZones mapping).
+_WINDOWS_ZONES = {
+    "India Standard Time": "Asia/Kolkata",
+    "UTC": "UTC",
+    "GMT Standard Time": "Europe/London",
+    "W. Europe Standard Time": "Europe/Berlin",
+    "Central Europe Standard Time": "Europe/Budapest",
+    "Romance Standard Time": "Europe/Paris",
+    "E. Europe Standard Time": "Europe/Chisinau",
+    "FLE Standard Time": "Europe/Kyiv",
+    "Russian Standard Time": "Europe/Moscow",
+    "Turkey Standard Time": "Europe/Istanbul",
+    "Arab Standard Time": "Asia/Riyadh",
+    "Arabian Standard Time": "Asia/Dubai",
+    "Iran Standard Time": "Asia/Tehran",
+    "Afghanistan Standard Time": "Asia/Kabul",
+    "Pakistan Standard Time": "Asia/Karachi",
+    "Bangladesh Standard Time": "Asia/Dhaka",
+    "Myanmar Standard Time": "Asia/Yangon",
+    "SE Asia Standard Time": "Asia/Bangkok",
+    "Singapore Standard Time": "Asia/Singapore",
+    "China Standard Time": "Asia/Shanghai",
+    "Taipei Standard Time": "Asia/Taipei",
+    "Korea Standard Time": "Asia/Seoul",
+    "Tokyo Standard Time": "Asia/Tokyo",
+    "AUS Eastern Standard Time": "Australia/Sydney",
+    "New Zealand Standard Time": "Pacific/Auckland",
+    "South Africa Standard Time": "Africa/Johannesburg",
+    "Egypt Standard Time": "Africa/Cairo",
+    "E. South America Standard Time": "America/Sao_Paulo",
+    "Argentina Standard Time": "America/Buenos_Aires",
+    "Atlantic Standard Time": "America/Halifax",
+    "Eastern Standard Time": "America/New_York",
+    "Central Standard Time": "America/Chicago",
+    "Mountain Standard Time": "America/Denver",
+    "US Mountain Standard Time": "America/Phoenix",
+    "Pacific Standard Time": "America/Los_Angeles",
+    "Alaskan Standard Time": "America/Anchorage",
+    "Hawaiian Standard Time": "Pacific/Honolulu",
+}
+
+
+def canonical_zone_name(name: str | None) -> str:
+    text = (name or "UTC").strip() or "UTC"
+    return _WINDOWS_ZONES.get(text, text)
+
+
 def zone(name: str | None) -> ZoneInfo:
     try:
-        return ZoneInfo((name or "UTC").strip() or "UTC")
+        return ZoneInfo(canonical_zone_name(name))
     except (ZoneInfoNotFoundError, ValueError):
         raise CalendarError(f"Unknown timezone: {name!r}") from None
 
@@ -228,10 +278,12 @@ def validate_reminders(raw: Any) -> list[int]:
         raise CalendarError("reminder_minutes must be a list of minutes-before")
     if len(raw) > 1000:  # flood guard; dedupe below keeps semantics
         raise CalendarError(f"At most {MAX_REMINDERS} reminders per event")
-    try:
-        out = sorted({int(m) for m in raw})
-    except (TypeError, ValueError, OverflowError):
-        raise CalendarError("reminder_minutes must be integers") from None
+    # FIX24-BACKEND: int() read True as 1 minute, truncated
+    # 1.9 to 1, and accepted "30" — the FIX16 interval lesson.
+    if any(isinstance(m, bool) or not isinstance(m, int)
+           for m in raw):
+        raise CalendarError("reminder_minutes must be integers")
+    out = sorted(set(raw))
     if len(out) > MAX_REMINDERS:
         raise CalendarError(f"At most {MAX_REMINDERS} reminders per event")
     if any(m < 0 or m > MAX_REMINDER_MINUTES for m in out):
@@ -248,7 +300,8 @@ def normalise_event_payload(payload: dict, *, existing: CalendarEvent | None = N
     def pick(key, current):
         return payload[key] if key in payload and payload[key] is not None else current
 
-    tz_name = str(pick("timezone", existing.timezone if existing else "UTC") or "UTC")
+    tz_name = canonical_zone_name(
+        str(pick("timezone", existing.timezone if existing else "UTC") or "UTC"))
     zone(tz_name)  # validate
     all_day = bool(pick("all_day", existing.all_day if existing else False))
     title = str(pick("title", existing.title if existing else "") or "").strip()
@@ -729,8 +782,20 @@ async def start_calendar_reminder_loop() -> None:
 # ---------------------------------------------------------------------------
 
 def _unescape_ics(text: str) -> str:
-    return (text.replace("\\n", "\n").replace("\\N", "\n")
-            .replace("\\,", ",").replace("\\;", ";").replace("\\\\", "\\"))
+    # FIX24-BACKEND: chained replaces corrupted literal
+    # backslash sequences — a title holding the two characters
+    # "\n" (C:\new) exported escaped, then unescaped by first
+    # matching the second backslash + n as a newline. One
+    # left-to-right pass, unknown escapes kept verbatim.
+    def _one(match: re.Match) -> str:
+        char = match.group(1)
+        if char in "nN":
+            return "\n"
+        if char in ",;\\":
+            return char
+        return "\\" + char
+
+    return re.sub(r"\\(.)", _one, text, flags=re.DOTALL)
 
 
 def _escape_ics(text: str) -> str:
@@ -750,10 +815,10 @@ def _parse_ics_datetime(value: str, params: dict) -> tuple[datetime, str, bool]:
     value = value.strip()
     if params.get("VALUE") == "DATE" or re.fullmatch(r"\d{8}", value):
         day = datetime.strptime(value, "%Y%m%d").date()
-        tz_name = params.get("TZID") or "UTC"
+        tz_name = canonical_zone_name(params.get("TZID"))
         return (datetime.combine(day, time.min, zone(tz_name)).astimezone(UTC),
                 tz_name, True)
-    tz_name = params.get("TZID") or "UTC"
+    tz_name = canonical_zone_name(params.get("TZID"))
     if value.endswith("Z"):
         dt = datetime.strptime(value, "%Y%m%dT%H%M%SZ").replace(tzinfo=UTC)
         return dt, tz_name if params.get("TZID") else "UTC", False
@@ -883,6 +948,13 @@ def _parse_ics_property(current: dict, line: str, in_alarm: bool,
                         f"event has more than {MAX_EXDATES} EXDATEs")
                 dt, _, _ = _parse_ics_datetime(chunk, params)
                 current["exdates"].append(iso_utc(dt))
+    elif name == "STATUS":
+        current["status"] = value.strip().upper()
+    elif name in ("RDATE", "RECURRENCE-ID"):
+        # FIX24-BACKEND: extra occurrence dates / per-occurrence
+        # overrides were silently dropped, so an imported series
+        # quietly lost occurrences. Report them unsupported.
+        unsupported.append(name)
 
 
 def parse_ics(text: str) -> dict:  # noqa: PLR0912, PLR0915 — one branch per iCal property
@@ -913,6 +985,15 @@ def parse_ics(text: str) -> dict:  # noqa: PLR0912, PLR0915 — one branch per i
             continue
         if line == "END:VEVENT":
             if current is not None:
+                if current.get("status") == "CANCELLED":
+                    # FIX24-BACKEND: a cancelled event imported
+                    # as a live one. Skip it and say so; deleting
+                    # an already-imported copy on re-import is
+                    # not done here (reported, not silent).
+                    skipped += 1
+                    unsupported.append("STATUS:CANCELLED")
+                    current = None
+                    continue
                 try:
                     events.append(_finish_ics_event(current))
                 except (CalendarError, ValueError, KeyError, OverflowError):
