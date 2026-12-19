@@ -739,6 +739,28 @@ _SECRET_PATTERNS = [
     # customer_id/account_id and sort_key/cache_key stay
     # readable. Mirrored in the other scrub list.
     re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:(?:user|auth|login|admin|account)[_-]?session|(?:api|session|face|voice|biometric|device)[_-]?hash|(?:device|browser|canvas)[_-]?fingerprint|puk|imei|imsi|mac[_-]?address|device[_-]?serial|(?:vin|chassis|engine|vehicle)[_-]?number|licen[cs]e[_-]?plate)[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{3,}([\"']?)"),
+    # FIX42-C: parity gaps the dict scrubbers (tray/undo/
+    # workflows) already knew but both text lists did not —
+    # *_credentials compounds (database_credentials=; bare
+    # credentials/api_credentials were known), credential
+    # *_hash compounds (otp_hash=/token_hash=; password_hash
+    # was known), *_value suffixes on known labels
+    # (credentials_value=/csrf_value=/jwt_value=/
+    # session_cookie_value=/pin_code_value=), and identity
+    # compounds (aadhaar_card_number=/pan_card_number=/
+    # voter_card_number=/green_card_number=/
+    # social_security_card=/national_insurance_number=/
+    # insurance_policy_number=/card_expiry_date=/
+    # bank_ifsc_code=/passport_expiry=/passport_number_value=/
+    # account_number_value=/license_number_value=/
+    # date_of_birth_value=/driving_license_number_value=).
+    # Ordinary content_hash/file_hash/checksum, order_number,
+    # tracking_number, customer_id/employee_id and
+    # sort_key/cache_key stay readable. Mirrored exactly.
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:[a-z][a-z0-9_-]{0,40}?[_-])?credentials(?:[_-]value)?[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{3,}([\"']?)"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:otp|totp|mfa|auth|token|pin|passcode|client|credential|secret|recovery|verification)[_-]?hash(?:[_-]value)?[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{3,}([\"']?)"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:session[_-]?cookie|csrf|xsrf|jwt|signature|pin[_-]?code)[_-]?value[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{3,}([\"']?)"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:aadha+r[_-]?card[_-]?number|pan[_-]?card[_-]?number|voter[_-]?card[_-]?number|green[_-]?card[_-]?number|social[_-]?security[_-]?card|national[_-]?insurance[_-]?number|insurance[_-]?policy[_-]?number|card[_-]?expiry[_-]?date|bank[_-]?ifsc[_-]?code|passport[_-]?expiry|passport[_-]?number[_-]?value|account[_-]?number[_-]?value|licen[cs]e[_-]?number[_-]?value|date[_-]?of[_-]?birth[_-]?value|driving[_-]?licen[cs]e[_-]?number[_-]?value|(?:cert|private|key|tls|ssl)[_-]?pem|pem)[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{3,}([\"']?)"),
 ]
 
 

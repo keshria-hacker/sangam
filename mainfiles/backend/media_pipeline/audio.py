@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import math
 import re
 import struct
 import wave
@@ -100,10 +101,24 @@ def audiobook_plan(text: str, seed: int = 0, chapters: list[dict] | None = None,
     manifest lists chapters in order with their spans and seeds — it
     is a plan, not audio; rendering happens through the TTS engine.
     """
+    # FIX42-C: wrong-shape chapters (title/text not text, a
+    # chapter that is not an object) crashed the plan route
+    # with a TypeError 500; the media-job bounds already
+    # refuse these shapes with plain words.
+    if not isinstance(text, str):
+        raise ValueError("audiobook text must be text")
     if chapters is None:
         chapters = [{"title": "", "text": text}]
+    if not isinstance(chapters, list):
+        raise ValueError("audiobook chapters must be a list")
     out_chapters = []
     for ci, chapter in enumerate(chapters):
+        if not isinstance(chapter, dict) \
+                or not isinstance(chapter.get("text", ""), str) \
+                or not isinstance(chapter.get("title", ""), str):
+            raise ValueError(
+                "each audiobook chapter needs title and text "
+                "as text")
         spans = []
         for si, chunk in enumerate(chunk_text(chapter.get("text", ""), max_chars)):
             spans.append({"text": chunk["text"], "cut": chunk["cut"],
@@ -153,7 +168,16 @@ def validate_segments(segments: object) -> list[dict]:
                             "Replace it with {start, end, text}."))
             continue
         start, end = seg.get("start"), seg.get("end")
-        if not isinstance(start, (int, float)) or not isinstance(end, (int, float)):
+        # FIX42-C: bool is an int subclass (start=true rendered
+        # as 1s) and NaN/inf passed every comparison, then the
+        # renderers crashed converting them — a 500 where the
+        # other bad timings get a plain diagnostic. Non-text
+        # text/speaker crashed .strip() the same way.
+        if isinstance(start, bool) or isinstance(end, bool) \
+                or not isinstance(start, (int, float)) \
+                or not isinstance(end, (int, float)) \
+                or not math.isfinite(start) \
+                or not math.isfinite(end):
             errs.append(err("bad-timing", f"segments[{i}] needs numeric start/end",
                             "Set start/end in seconds, e.g. 0.0 and 2.5."))
             continue
@@ -166,9 +190,15 @@ def validate_segments(segments: object) -> list[dict]:
                             f"segments[{i}] starts before the previous cue ends",
                             "Re-time the cues so they do not overlap."))
         prev_end = max(prev_end, end)
-        if not (seg.get("text") or "").strip():
+        if not isinstance(seg.get("text"), str) \
+                or not seg["text"].strip():
             errs.append(err("empty-text", f"segments[{i}].text is empty",
                             "Add the spoken text for this cue."))
+        if seg.get("speaker") is not None \
+                and not isinstance(seg.get("speaker"), str):
+            errs.append(err("bad-speaker",
+                            f"segments[{i}].speaker must be text",
+                            "Set speaker to a name, or leave it out."))
     return errs
 
 
@@ -264,8 +294,23 @@ def label_segments(segments: list[dict], turns: list[dict]) -> list[dict]:
     for seg in segments:
         best, best_overlap = None, 0.0
         for turn in turns:
-            overlap = max(0.0, min(seg["end"], turn.get("end", float("inf")))
-                          - max(seg["start"], turn.get("start", 0.0)))
+            # FIX42-C: a wrong-shape turn (start as text, a
+            # non-object, a non-text speaker) crashed the dub
+            # route comparing str with float; such a turn
+            # labels nothing instead.
+            if not isinstance(turn, dict):
+                continue
+            t_start = turn.get("start", 0.0)
+            t_end = turn.get("end", float("inf"))
+            if isinstance(t_start, bool) \
+                    or isinstance(t_end, bool) \
+                    or not isinstance(t_start, (int, float)) \
+                    or not isinstance(t_end, (int, float)) \
+                    or math.isnan(t_start) or math.isnan(t_end) \
+                    or not isinstance(turn.get("speaker"), str):
+                continue
+            overlap = max(0.0, min(seg["end"], t_end)
+                          - max(seg["start"], t_start))
             if overlap > best_overlap:
                 best, best_overlap = turn.get("speaker"), overlap
         out.append({**seg, "speaker": best})

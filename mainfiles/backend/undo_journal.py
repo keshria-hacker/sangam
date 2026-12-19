@@ -1752,21 +1752,36 @@ async def _requeue_night(db: AsyncSession, user_id: str,
             "re-queued. Turn it back on in night settings first.")
     from sqlalchemy import func as _func
 
+    # FIX42-C: claim cancelled -> queued conditionally, then
+    # count the cap. The read-check-write let two concurrent
+    # requeues of the same item both pass, and two requeues
+    # of different items both pass a cap with one slot left.
+    # The cap refusal raises UndoError, whose caller
+    # (undo_entry) rolls the claim back with the transaction.
+    item_id, title, night_date = item.id, item.title, item.night_date
+    claimed = await db.execute(
+        update(NightItem)
+        .where(NightItem.id == item_id,
+               NightItem.user_id == user_id,
+               NightItem.status == "cancelled")
+        .values(status="queued", detail="", finished_at=None,
+                updated_at=_now())
+        .execution_options(synchronize_session=False))
+    if claimed.rowcount != 1:
+        raise UndoError(
+            f"{title!r} is no longer cancelled, so there is "
+            "nothing to undo. Nothing was changed.")
     queued_count = (await db.execute(select(_func.count()).where(
         NightItem.user_id == user_id,
-        NightItem.night_date == item.night_date,
+        NightItem.night_date == night_date,
         NightItem.status != "cancelled",
-        NightItem.id != item.id))).scalar() or 0
+        NightItem.id != item_id))).scalar() or 0
     if queued_count >= night_prefs["max_items_per_night"]:
         raise UndoError(
             "That night is already at your task cap, so the "
             "cancelled task was not re-queued.")
-    item.status = "queued"
-    item.detail = ""
-    item.finished_at = None
-    item.updated_at = _now()
     await db.flush()
-    return f"{item.title!r} is queued for the night again."
+    return f"{title!r} is queued for the night again."
 
 
 async def _restore_agent(db: AsyncSession, user_id: str,

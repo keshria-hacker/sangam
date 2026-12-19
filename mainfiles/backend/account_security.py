@@ -533,6 +533,14 @@ _PAT_BLOCKED_MUTATION_PATTERNS = (
     # and ordinary admin-lite writes unchanged.
     re.compile(r"^/eval-suites/[^/]+/proposals/[^/]+/evaluate$"),
     re.compile(r"^/podcasts/[^/]+/render$"),
+    # FIX42-C: chunked TTS is the podcast-render twin — up to
+    # 20,000 chars at a 100-char floor is ~200 engine calls in
+    # one request (single /voice/tts stays ordinary admin-lite).
+    # The media-jobs shapes of the same kinds (motion scene
+    # code, audiobook spans, pipeline stages, video/music
+    # provider spend) are guarded in their handler, where the
+    # kind is known.
+    re.compile(r"^/voice/tts/chunked$"),
 )
 
 # Extra writes the "chat" scope allows on top of read.
