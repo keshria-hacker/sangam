@@ -1081,21 +1081,34 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     if low in ("how are you", "are you there", "are you online",
                "are you working"):
         return {"command": "greeting", "kind": "status"}
+    # FIX33-E2E: "thanks a lot" / "good night" fell through
+    # while "thank you"/"good evening" worked.
     if low in ("thank you", "thanks", "thank you so much",
+               "thanks a lot", "thanks so much",
                "dhanyavaad", "dhanyavad", "shukriya"):
         return {"command": "greeting", "kind": "thanks"}
     if low in ("bye", "goodbye", "good bye", "see you",
                "see you later"):
         return {"command": "greeting", "kind": "bye"}
+    if low in ("good night", "goodnight", "shubh ratri",
+               "शुभ रात्रि"):
+        return {"command": "greeting", "kind": "night"}
     # FIX32-E2E: "dark mode" / "turn on dark mode" fell through
     # though the theme setting is one switch (paper/ink).
+    # FIX33-E2E: "dark theme" is the same switch in the words
+    # the settings screen itself uses ("theme").
     if low in ("dark mode", "turn on dark mode",
                "switch to dark mode", "enable dark mode",
-               "make it dark"):
+               "make it dark", "dark theme",
+               "switch to dark theme", "turn on dark theme",
+               "enable dark theme"):
         return {"command": "theme", "value": "dark"}
     if low in ("light mode", "turn on light mode",
                "switch to light mode", "enable light mode",
-               "make it light", "turn off dark mode"):
+               "make it light", "turn off dark mode",
+               "light theme", "switch to light theme",
+               "turn on light theme", "enable light theme",
+               "turn off dark theme"):
         return {"command": "theme", "value": "light"}
     if low in ("stop", "stop talking", "stop speaking",
                "be quiet", "quiet"):
@@ -1322,6 +1335,84 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
         return {"command": "unit_span",
                 "small": unit_span.group(1).rstrip("s"),
                 "big": unit_span.group(2)}
+    # FIX33-E2E: everyday no-AI text/number tools fell through
+    # to the model — table of 7 (school homework), prime
+    # numbers up to 20, spell/reverse/uppercase/lowercase,
+    # count words, days in February 2028, bare "leap year
+    # 2028", "roman numeral for 42", morse code, BMI. All are
+    # plain deterministic tools (Epic 15 no-AI); strict
+    # whole-message grammar, look-alikes fall through.
+    table = re.fullmatch(
+        r"(?:multiplication )?table of (\d{1,3})"
+        r"|(\d{1,3}) times table", low)
+    if table:
+        return {"command": "times_table",
+                "value": int(table.group(1) or table.group(2))}
+    primes = re.fullmatch(
+        r"prime numbers (?:up to|till|until|below) (\d{1,4})", low)
+    if primes and 2 <= int(primes.group(1)) <= 1000:
+        return {"command": "prime_list",
+                "value": int(primes.group(1))}
+    spell = re.fullmatch(
+        r"(?:how do you )?spell ([a-z][a-z'\-]{0,40})", low)
+    if spell and spell.group(1) not in ("check", "checker"):
+        return {"command": "spell_word", "word": spell.group(1)}
+    # Text tools keep the customer's own case (raw, not low).
+    reverse = re.fullmatch(
+        r"reverse[:\s]+(\S{1,100})|reverse:\s*(.{1,200})",
+        raw, flags=re.IGNORECASE)
+    if reverse:
+        return {"command": "reverse_text",
+                "text": (reverse.group(1)
+                         or reverse.group(2)).strip()}
+    case_tool = re.fullmatch(
+        r"(uppercase|lowercase)[:\s]+(.{1,300})",
+        raw, flags=re.IGNORECASE)
+    if case_tool:
+        return {"command": "case_text",
+                "kind": case_tool.group(1).lower(),
+                "text": case_tool.group(2).strip()}
+    word_count = re.fullmatch(
+        r"(?:count words in|how many words in)[:\s]+(.{1,500})",
+        raw, flags=re.IGNORECASE)
+    if word_count:
+        return {"command": "word_count",
+                "text": word_count.group(1).strip()}
+    month_days = re.fullmatch(
+        r"(?:how many )?days in (january|february|march|april|"
+        r"may|june|july|august|september|october|november|"
+        r"december)(?: (\d{4}))?", low)
+    if month_days:
+        return {"command": "month_days",
+                "month": month_days.group(1),
+                "year": (int(month_days.group(2))
+                         if month_days.group(2) else None)}
+    leap_bare = re.fullmatch(r"leap year (\d{4})", low)
+    if leap_bare:
+        return {"command": "leap_year",
+                "year": int(leap_bare.group(1))}
+    roman_for = re.fullmatch(
+        r"roman numerals? for (\d{1,4})", low)
+    if roman_for and 1 <= int(roman_for.group(1)) <= 3999:
+        return {"command": "roman",
+                "value": int(roman_for.group(1))}
+    morse = re.fullmatch(
+        r"morse code for ([a-z0-9 ]{1,100})", low)
+    if morse and morse.group(1).strip():
+        return {"command": "morse_code",
+                "text": morse.group(1).strip()}
+    bmi = re.fullmatch(
+        r"bmi (?:for )?(\d+(?:\.\d+)?)\s*kg "
+        r"(?:and )?(\d+(?:\.\d+)?)\s*(cm|m|metres?|meters?)",
+        low)
+    if bmi:
+        weight = float(bmi.group(1))
+        height = float(bmi.group(2))
+        height_m = height / 100 if bmi.group(3) == "cm" else height
+        if 10 <= weight <= 500 and 0.5 <= height_m <= 2.5:
+            return {"command": "bmi", "weight_kg": weight,
+                    "height_m": height_m}
+        return None
     if low in ("what needs me", "what needs my attention",
                "anything need me", "does anything need me",
                "what happened", "status digest",
@@ -1402,8 +1493,15 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     # "(2+3)*4") fell through to the model — the most basic
     # calculator ask there is. Digits/operators only, a real
     # operator required, ISO dates excluded whole.
-    if re.fullmatch(r"-?\(?[0-9][0-9,.+*/() %x×\-]*", low) \
-            and re.search(r"[+*/%x×]", low) or (
+    # FIX33-E2E: the FIX32 bare-sum shape also hijacked
+    # incomplete sums ("12 x", "12 +") and zero-denominator
+    # fractions ("1/0 + 1/3") that FIX27 pins say must fall
+    # through — a bare sum must end in a digit/bracket and
+    # never divide by a literal zero.
+    if (re.fullmatch(r"-?\(?[0-9][0-9,.+*/() %x×\-]*", low)
+            and re.search(r"[+*/%x×]", low)
+            and re.search(r"[0-9)]$", low)
+            and not re.search(r"/\s*0(?![0-9.])", low)) or (
             re.fullmatch(r"-?[0-9][0-9,. ()]*-[0-9][0-9,. ()]*", low)
             and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", low)):
         expression = re.sub(r"(?<=[0-9]),(?=[0-9])", "",
@@ -2218,6 +2316,8 @@ async def run_instant_command(  # noqa: PLR0911, PLR0912, PLR0915 — one branch
                       "you need me.",
             "bye": "Goodbye for now. Your work stays saved "
                    "here in Sangam.",
+            "night": "Good night. Your work stays saved "
+                     "here in Sangam \u2014 see you tomorrow.",
         }[plan["kind"]])
     if command == "theme":
         value = plan["value"]
@@ -2465,6 +2565,85 @@ async def run_instant_command(  # noqa: PLR0911, PLR0912, PLR0915 — one branch
         return _result(
             command,
             f"There are {shown} {small}s in a {big}{note}.")
+    # FIX33-E2E execution for the everyday text/number tools.
+    if command == "times_table":
+        n = int(plan["value"])
+        rows = ", ".join(f"{n} x {i} = {n * i}"
+                         for i in range(1, 11))
+        return _result(command, f"Table of {n}: {rows}.")
+    if command == "prime_list":
+        limit = int(plan["value"])
+        sieve = [True] * (limit + 1)
+        for d in range(2, int(limit ** 0.5) + 1):
+            if sieve[d]:
+                sieve[d * d::d] = [False] * len(sieve[d * d::d])
+        found = [str(i) for i in range(2, limit + 1) if sieve[i]]
+        return _result(
+            command,
+            f"Prime numbers up to {limit}: {', '.join(found)}.")
+    if command == "spell_word":
+        word = plan["word"]
+        return _result(
+            command,
+            f"{word} is spelled {'-'.join(word)}.")
+    if command == "reverse_text":
+        text = plan["text"]
+        return _result(
+            command, f"{text} reversed is {text[::-1]}.")
+    if command == "case_text":
+        text = plan["text"]
+        changed = (text.upper() if plan["kind"] == "uppercase"
+                   else text.lower())
+        return _result(command, changed)
+    if command == "word_count":
+        count = len(plan["text"].split())
+        noun = "word" if count == 1 else "words"
+        return _result(command, f"That is {count} {noun}.")
+    if command == "month_days":
+        import calendar as _calendar  # noqa: PLC0415 — lazy
+
+        months = {name.lower(): i for i, name in
+                  enumerate(_calendar.month_name) if name}
+        month = months[plan["month"]]
+        year = int(plan["year"] or moment.year)
+        days = _calendar.monthrange(year, month)[1]
+        return _result(
+            command,
+            f"{plan['month'].title()} {year} has {days} days.")
+    if command == "morse_code":
+        codes = {
+            "a": ".-", "b": "-...", "c": "-.-.", "d": "-..",
+            "e": ".", "f": "..-.", "g": "--.", "h": "....",
+            "i": "..", "j": ".---", "k": "-.-", "l": ".-..",
+            "m": "--", "n": "-.", "o": "---", "p": ".--.",
+            "q": "--.-", "r": ".-.", "s": "...", "t": "-",
+            "u": "..-", "v": "...-", "w": ".--", "x": "-..-",
+            "y": "-.--", "z": "--..", "0": "-----",
+            "1": ".----", "2": "..---", "3": "...--",
+            "4": "....-", "5": ".....", "6": "-....",
+            "7": "--...", "8": "---..", "9": "----.",
+        }
+        words = [" ".join(codes[ch] for ch in word)
+                 for word in plan["text"].split()]
+        return _result(
+            command,
+            f"{plan['text'].upper()} in Morse code is "
+            f"{' / '.join(words)}.")
+    if command == "bmi":
+        weight = float(plan["weight_kg"])
+        height_m = float(plan["height_m"])
+        value = weight / (height_m * height_m)
+        band = ("underweight (below 18.5)" if value < 18.5 else
+                "in the healthy range (18.5-24.9)"
+                if value < 25 else
+                "in the overweight range (25-29.9)"
+                if value < 30 else
+                "in the obese range (30 or above)")
+        return _result(
+            command,
+            f"Your BMI is {value:.1f} ({weight:g} kg, "
+            f"{height_m * 100:g} cm) \\u2014 {band}. "
+            "This is a plain calculation, not medical advice.")
     if command == "calculate":
         from .tools.calculator import calculate_arithmetic  # noqa: PLC0415 — lazy: keep instant import light
 
