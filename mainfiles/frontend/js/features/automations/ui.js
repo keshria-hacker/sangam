@@ -825,7 +825,7 @@ async function openForm(bodyEl, auto) {
           <option value="weekdays"${triggerChoice === 'weekdays' ? ' selected' : ''}>Weekdays (Mon–Fri)</option>
           <option value="weekends"${triggerChoice === 'weekends' ? ' selected' : ''}>Weekends (Sat–Sun)</option>
           <option value="weekly"${triggerChoice === 'weekly' ? ' selected' : ''}>Weekly</option>
-          <option value="custom"${isCron ? ' selected' : ''}>Custom (cron)</option>
+          <option value="custom"${isCron ? ' selected' : ''}>Custom schedule code</option>
         </select>
       </label>
       <label id="autoTimeWrap" class="${dayParts ? '' : 'hidden'}">Time of day (optional)
@@ -834,8 +834,8 @@ async function openForm(bodyEl, auto) {
       </label>
       <label>Timezone (optional)<input type="text" name="timezone" value="${escapeHtml(cfg.timezone || '')}" class="provider-key-input" placeholder="Asia/Kolkata — empty means world time (UTC)">
         <small class="settings-hint">Times are read in this timezone.</small></label>
-      <label id="autoCronWrap" class="${isCron ? '' : 'hidden'}">Schedule code (cron)
-        <input type="text" name="cron" value="${escapeHtml(isCron ? trigger : '')}" class="provider-key-input" placeholder="0 9 * * *" aria-label="Schedule code (cron)">
+      <label id="autoCronWrap" class="${isCron ? '' : 'hidden'}">Schedule code
+        <input type="text" name="cron" value="${escapeHtml(isCron ? trigger : '')}" class="provider-key-input" placeholder="0 9 * * *" aria-label="Schedule code">
         <small class="settings-hint">5 parts: minute, hour, day of month, month, day of week — <code>0 9 * * *</code> means every day at 9am</small>
       </label>
       <label>Action
@@ -861,12 +861,12 @@ async function openForm(bodyEl, auto) {
           ${['calendar', 'email', 'tasks', 'workflows', 'files', 'chats'].map((section) => `
             <label class="popover-check"><input type="checkbox" name="briefing_include" value="${section}"${(cfg.include || ['calendar', 'email', 'tasks', 'workflows', 'files', 'chats']).includes(section) ? ' checked' : ''}> <span>${section === 'calendar' ? 'Today on your calendar' : section === 'email' ? 'Unread email' : section === 'tasks' ? 'Open tasks' : section === 'workflows' ? 'Workflow runs needing attention' : section === 'files' ? 'New files' : 'New chats'}</span></label>`).join('')}
         </fieldset>
-        <small class="settings-hint">Delivered as a chat message and saved under Deliveries. A digest of monitored updates — no model-written summary.</small>
+        <small class="settings-hint">Delivered as a chat message and saved under Deliveries. A plain list of updates — no model-written summary.</small>
       </div>
       <div id="autoBackupFields" class="${action === 'backup' ? '' : 'hidden'}">
         <label>Destination folder<input type="text" name="backup_destination" value="${escapeHtml(cfg.destination || '')}" class="provider-key-input" placeholder="Default backup folder"></label>
         <label>Keep newest<input type="number" name="backup_retention" min="1" max="100" value="${escapeHtml(String(cfg.retention || 7))}" class="provider-key-input"></label>
-        <small class="settings-hint">Snapshots the database and vector index, then proves the restore. Success and failure follow your backup notification events.</small>
+        <small class="settings-hint">Saves a copy of your data and checks it can be restored. You are told if it succeeds or fails.</small>
       </div>
       <fieldset class="hub-tools-field"><legend>Check first (optional) — run only on change</legend>
         <small class="settings-hint">A cheap check runs on schedule; the action — and any model spend — happens only when the checked value changes. The first check records a baseline.</small>

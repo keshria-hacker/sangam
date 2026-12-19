@@ -93,7 +93,7 @@ const CUSTOM_SECTIONS = [
     description: 'Send alerts to Telegram, Discord, Slack or email, each with its own events.',
     terms: 'telegram discord slack email ntfy topic push notifications channels alerts webhook bot smtp' },
   { id: 'backups', category: 'general', label: 'Backups', render: renderBackupsSection,
-    description: 'Snapshot the database and vector index to a folder and verify the restore.',
+    description: 'Save a copy of your data to a folder and check it can be restored.',
     terms: 'backup restore snapshot retention schedule database chroma folder' },
   { id: 'theme-tokens', category: 'appearance', label: 'Appearance', render: renderThemeTokensSection,
     description: 'Colours, corner roundness, preview, saved looks, import and export.',

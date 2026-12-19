@@ -1479,7 +1479,7 @@ export async function renderBackupsSection(container) {
   wrap.className = 'sp-custom-section';
   wrap.innerHTML = `
     <h3 class="sp-section-title"><i class="fa-solid fa-box-archive" aria-hidden="true"></i> Backups</h3>
-    <p class="settings-hint">Snapshot the database and vector index into a folder, then prove it restores. Schedule it with a Backup automation; run one now here. Old backups beyond the retention count are pruned (only Sangam backup folders).</p>
+    <p class="settings-hint">Save a copy of your data into a folder, then check it can be restored. Schedule it with a Backup automation, or run one now here. Older copies beyond the number you keep are removed (only Sangam backup folders).</p>
     <div class="sp-section-body" data-backups-body><p class="settings-hint">Loading…</p></div>
     <p role="status" data-backups-status></p>`;
   container.appendChild(wrap);
