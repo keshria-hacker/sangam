@@ -288,18 +288,48 @@ def _parse_spoken_arithmetic(low: str) -> dict[str, Any] | None:
             sign = "+" if change.group(2) in ("increase", "more") else "-"
             return {"command": "calculate",
                     "expression": f"({b}){sign}(({a}/100)*({b}))"}
+    # FIX25-E2E: "product of 2 3 4" / "difference between 20 and
+    # 5" / bare "100 divided by 4" fell through to the model —
+    # the same plain-sums floor as sum/average/verb arithmetic.
     listing = re.fullmatch(
         r"(?:(?:calculate|compute|what is|what's)\s+)?(?:the\s+)?"
-        r"(average|mean|sum|total)\s+of\s+(.+)", low)
+        r"(average|mean|sum|total|product)\s+of\s+(.+)", low)
     if listing:
         parts = [part.strip() for part in re.split(
             r",|\band\b", listing.group(2)) if part.strip()]
         values = [_number_value(part) for part in parts]
         if len(values) >= 2 and all(v is not None for v in values):
-            joined = "+".join(f"({v})" for v in values)
-            expr = (f"({joined})/{len(values)}"
-                    if listing.group(1) in ("average", "mean") else joined)
+            if listing.group(1) == "product":
+                expr = "*".join(f"({v})" for v in values)
+            else:
+                joined = "+".join(f"({v})" for v in values)
+                expr = (f"({joined})/{len(values)}"
+                        if listing.group(1) in ("average", "mean")
+                        else joined)
             return {"command": "calculate", "expression": expr}
+    difference = re.fullmatch(
+        r"(?:(?:calculate|compute|what is|what's)\s+)?(?:the\s+)?"
+        r"difference\s+between\s+(.+?)\s+and\s+(.+)", low)
+    if difference:
+        a = _number_value(difference.group(1))
+        b = _number_value(difference.group(2))
+        if a is not None and b is not None:
+            hi, lo_v = (a, b) if float(a) >= float(b) else (b, a)
+            return {"command": "calculate",
+                    "expression": f"({hi})-({lo_v})"}
+        return None
+    bare = re.fullmatch(
+        r"(.+?)\s+(divided by|multiplied by|times|plus|minus)\s+(.+)",
+        low)
+    if bare and not re.search(
+            r"\b(calculate|compute|what|how|explain|tell)\b", low):
+        a = _number_value(bare.group(1))
+        b = _number_value(bare.group(3))
+        if a is not None and b is not None:
+            op = {"divided by": "/", "multiplied by": "*",
+                  "times": "*", "plus": "+", "minus": "-"}[bare.group(2)]
+            return {"command": "calculate",
+                    "expression": f"({a}){op}({b})"}
     # FIX24-E2E: verb arithmetic ("divide 100 by 4", "multiply 6
     # by 7", "subtract 5 from 20", "add 5 and 7") and a spaced
     # list ("average of 10 20 30") fell through to the model.
@@ -323,10 +353,13 @@ def _parse_spoken_arithmetic(low: str) -> dict[str, Any] | None:
         spaced = listing.group(2).split()
         values = [_number_value(part) for part in spaced]
         if len(values) >= 2 and all(v is not None for v in values):
-            joined = "+".join(f"({v})" for v in values)
-            expr = (f"({joined})/{len(values)}"
-                    if listing.group(1) in ("average", "mean")
-                    else joined)
+            if listing.group(1) == "product":
+                expr = "*".join(f"({v})" for v in values)
+            else:
+                joined = "+".join(f"({v})" for v in values)
+                expr = (f"({joined})/{len(values)}"
+                        if listing.group(1) in ("average", "mean")
+                        else joined)
             return {"command": "calculate", "expression": expr}
     spoken = re.fullmatch(
         r"(?:calculate|compute|what is|what's)\s+(.+)", low)
@@ -637,22 +670,28 @@ def _parse_root_and_parts(low: str) -> dict[str, Any] | None:
         if value is not None:
             return {"command": "cube_root", "value": value}
         return None
+    # FIX25-E2E: "cube of 3" and the bare forms "12 squared" /
+    # "3 cubed" fell through (only "what is 12 squared" worked).
     match = re.fullmatch(
         r"(?:calculate|compute|what is|what's)?\s*(?:the\s+)?"
-        r"square of\s+(.+)", low)
+        r"(square|cube) of\s+(.+)", low)
     if match:
-        value = _number_value(match.group(1))
+        value = _number_value(match.group(2))
         if value is not None:
-            return {"command": "calculate",
-                    "expression": f"({value})*({value})"}
+            expr = (f"({value})*({value})" if match.group(1) == "square"
+                    else f"({value})*({value})*({value})")
+            return {"command": "calculate", "expression": expr}
         return None
     match = re.fullmatch(
-        r"(?:calculate|compute|what is|what's)\s+(.+)\s+squared", low)
+        r"(?:(?:calculate|compute|what is|what's)\s+)?(.+)\s+"
+        r"(squared|cubed)", low)
     if match:
         value = _number_value(match.group(1))
         if value is not None:
-            return {"command": "calculate",
-                    "expression": f"({value})*({value})"}
+            expr = (f"({value})*({value})"
+                    if match.group(2) == "squared"
+                    else f"({value})*({value})*({value})")
+            return {"command": "calculate", "expression": expr}
         return None
     match = re.fullmatch(
         r"(?:calculate|compute|what is|what's)?\s*"
@@ -994,6 +1033,49 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     if match and match.group(1).strip(" ."):
         return {"command": "task",
                 "title": match.group(1).strip()[:200]}
+
+    # FIX25-E2E: "add goal learn piano" fell through — goals are
+    # a first-class surface like tasks (FIX24), same spoken floor.
+    match = re.match(
+        r"(?:add|create|make|set)(?: a)? goal(?: to)?[:\s]+(.+)$",
+        raw, flags=re.IGNORECASE)
+    if match and match.group(1).strip(" ."):
+        return {"command": "goal",
+                "title": match.group(1).strip()[:200]}
+
+    # FIX25-E2E: "set alarm for 7 am" / "wake me at 7" fell
+    # through — an alarm is a reminder at a clock time, the most
+    # ordinary voice ask there is. Bare hour means morning (the
+    # reply states the exact due day/time, and undo removes it).
+    match = re.match(
+        r"(?:set (?:an? )?alarm(?: for| at)?|alarm(?: for| at)?|"
+        r"wake me(?: up)? at)\s+(\d{1,2})(?::(\d{2}))?\s*"
+        r"(am|pm|a\.m\.|p\.m\.)?(?:\s+to\s+(.+))?$",
+        raw, flags=re.IGNORECASE)
+    if match:
+        hour = int(match.group(1))
+        minute = int(match.group(2) or 0)
+        meridiem = (match.group(3) or "").lower().replace(".", "")
+        if minute > 59 or hour > 23 or (meridiem and not 1 <= hour <= 12):
+            return None
+        if meridiem == "pm" and hour != 12:
+            hour += 12
+        elif meridiem == "am" and hour == 12:
+            hour = 0
+        title = (match.group(4) or "").strip(" .") or (
+            "Wake up" if low.startswith("wake") else "Alarm")
+        return {"command": "reminder", "title": title[:200],
+                "due": {"kind": "next_at", "hour": hour,
+                        "minute": minute}}
+
+    # FIX25-E2E: "show my tasks" / "list my reminders" fell
+    # through — Sangam telling the customer their own work back
+    # is the two-way floor, no model needed.
+    match = re.fullmatch(
+        r"(?:show|list|tell me|what are)(?: me)?(?: my)?\s+"
+        r"(tasks|reminders|goals|notes)", low)
+    if match:
+        return {"command": "list_mine", "kind": match.group(1)}
 
     match = re.match(r"remind me (?:to\s+)?(.+)$", raw,
                      flags=re.IGNORECASE)
@@ -1777,6 +1859,90 @@ async def run_instant_command(  # noqa: PLR0911, PLR0912, PLR0915 — one branch
             undo_action={"kind": "instant_task", "id": task.id,
                          "journal_id": entry.id if entry else None,
                          "label": title})
+    if command == "goal":
+        # FIX25-E2E: instant add-goal (see parse), journaled so
+        # "say undo" removes it (goal_delete inverse exists).
+        from .goal_models import Goal, _new_id, goal_out
+
+        title = plan["title"].strip()[:200]
+        if not title:
+            return _result(command, "I could not save that goal: "
+                                    "it had no title.")
+        goal = Goal(id=_new_id("goal"), user_id=user_id, title=title)
+        db.add(goal)
+        await db.flush()
+        from .undo_journal import (
+            goal_snapshot, journal_add, state_fingerprint)
+        entry = await journal_add(
+            db, user_id, action="instant_goal_create",
+            surface="work.goals",
+            label=f"Created goal '{title}'",
+            inverse_kind="goal_delete",
+            payload={"goal_id": goal.id,
+                     "after_fingerprint":
+                         state_fingerprint(goal_snapshot(goal))},
+            actor="instant")
+        return _result(
+            command, f"Goal saved: “{title}”. Say undo to remove it.",
+            goal=goal_out(goal),
+            undo_action={"kind": "instant_goal", "id": goal.id,
+                         "journal_id": entry.id if entry else None,
+                         "label": title})
+    if command == "list_mine":
+        # FIX25-E2E: read the customer's own work back, owner-
+        # scoped, plain words; empty is said plainly too.
+        from sqlalchemy import select  # noqa: PLC0415 — lazy
+
+        kind = plan["kind"]
+        if kind == "tasks":
+            from .goal_models import Task
+
+            rows = (await db.execute(
+                select(Task).where(
+                    Task.user_id == user_id,
+                    Task.status != "done")
+                .order_by(Task.created_at.desc()).limit(10)
+            )).scalars().all()
+            titles = [r.title for r in rows]
+            noun, empty = "open tasks", "You have no open tasks."
+        elif kind == "goals":
+            from .goal_models import Goal
+
+            rows = (await db.execute(
+                select(Goal).where(Goal.user_id == user_id)
+                .order_by(Goal.created_at.desc()).limit(10)
+            )).scalars().all()
+            titles = [r.title for r in rows]
+            noun, empty = "goals", "You have no goals yet."
+        elif kind == "reminders":
+            from .life_models import LifeEntry
+
+            rows = (await db.execute(
+                select(LifeEntry).where(
+                    LifeEntry.user_id == user_id,
+                    LifeEntry.kind == "reminder",
+                    LifeEntry.done.is_(False))
+                .order_by(LifeEntry.created_at.desc()).limit(10)
+            )).scalars().all()
+            titles = [r.title for r in rows]
+            noun, empty = "reminders", "You have no reminders set."
+        else:
+            from .quick_notes import QuickNote
+
+            rows = (await db.execute(
+                select(QuickNote).where(
+                    QuickNote.user_id == user_id)
+                .order_by(QuickNote.updated_at.desc()).limit(10)
+            )).scalars().all()
+            titles = [r.title for r in rows]
+            noun, empty = "notes", "You have no notes yet."
+        if not titles:
+            return _result(command, empty, items=[])
+        listed = "; ".join(f"“{t}”" for t in titles)
+        return _result(
+            command,
+            f"Your {noun} ({len(titles)}): {listed}.",
+            items=titles)
     if command == "reminder":
         from .life_data import LifeEntry, entry_out, validate_entry  # noqa: PLC0415 — lazy: keep instant import light
 
