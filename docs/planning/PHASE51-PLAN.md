@@ -7,8 +7,14 @@
    README properly; make file/folder structure perfect, clear, neat;
    remove useless files/folders/documents carefully (preserve user
    data and history records that matter; delete only truly useless,
-   verify nothing breaks); THEN give owner FULL ZIP (this supersedes
-   no-ZIP for that delivery only).
+   verify nothing breaks); THEN give owner FULL ZIP containing .exe desktop app (owner
+   2026-12-20 00:09 IST: proper desktop window, browser must not
+   open; packaging authorised for that after-50 delivery,
+   PyInstaller+pywebview per DESKTOP_APP_REQUIREMENT, Windows exe;
+   VM is Linux — build what possible, verify honestly, if Windows
+   exe cannot be built here say plainly and give build-ready package
+   + exact one-line build on his Windows, do not fake). ZIP
+   supersedes no-ZIP for that delivery only.
 3. **Then Phase 51+**: update the phase programme from where phases
    stopped (Phase 50) with new requirements, then implement.
 4. **Engineer decision (recorded 23:31 IST)**: Phase 51+ order is
@@ -37,8 +43,8 @@
   apps, Craftwork Part 2, agentic dev tools. Mechanism/design only,
   paid = study only, copyleft = mechanism only, no branding, Python/JS
   stay, animated backgrounds/glow rejected (calm law).
-- Later phases: Jarvis two-way depth, desktop app packaging only when
-  owner says perfect, language expansion only when reopened.
+- Later phases: Jarvis two-way depth, language expansion only when
+  reopened. Desktop packaging authorised for after-50 ZIP delivery.
 
 ## Gates that stand
 Push/ZIP only on fresh owner word; flagged decisions his (voice cloning,
