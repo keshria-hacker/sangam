@@ -504,7 +504,7 @@ async function loadExternal(bodyEl) {
     <textarea id="wfExtPrompt" class="provider-key-input w-full font-mono" rows="6" spellcheck="false" autocapitalize="off"
       aria-label="Prompt graph JSON">{"1": {"class_type": "ExampleNode", "inputs": {}}}</textarea>
     <div class="kn-mem-controls">
-      <button class="btn-primary" type="button" data-wf-ext-submit ${status.configured ? '' : 'disabled title="Connect your graph server first"'}>Submit to my server</button>
+      <button class="btn-primary" type="button" data-wf-ext-submit ${status.configured ? '' : 'disabled title="Connect your graph server first"'}>Send to my server</button>
       <span class="settings-hint" role="status" data-wf-ext-job></span>
     </div>
     <div data-wf-ext-outputs></div>`;

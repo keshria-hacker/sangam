@@ -139,7 +139,7 @@ const CUSTOM_SECTIONS = [
   // P7-3: budgets + all-modality ledger. No analytics flag — budgets
   // are enforcement and must work with telemetry off.
   { id: 'budgets', category: 'usage', label: 'Budgets', render: renderBudgetsSection,
-    description: 'Set daily and monthly spend caps and see the full usage ledger.',
+    description: 'Set daily and monthly spending limits and see the full usage ledger.',
     terms: 'budget cap spend limit cost daily monthly hard soft ledger p95 cache csv' },
   { id: 'web-test', category: 'research', label: 'Test web search', render: renderWebSearchSection,
     description: 'Check the live web search connection with a sample query.', terms: 'web research search provider connectivity' },
@@ -304,9 +304,9 @@ const CUSTOM_CONTROLS = {
     ['Usage date range', 'Choose how many days of requests, tokens and cost to show.', '#analyticsDays', 'period history'],
   ],
   budgets: [
-    ['Daily hard cap', 'Refuse or ask before a call that would cross this daily USD cap.', '#budgetDailyHard', 'budget cap spend limit'],
-    ['Monthly hard cap', 'Refuse or ask before a call that would cross this monthly USD cap.', '#budgetMonthlyHard', 'budget cap spend limit'],
-    ['Save budgets', 'Save the budget caps and policies.', '#budgetSave', 'budget save'],
+    ['Daily stopping limit', 'Refuse or ask before a call that would cross this daily USD limit.', '#budgetDailyHard', 'budget cap spend limit hard'],
+    ['Monthly stopping limit', 'Refuse or ask before a call that would cross this monthly USD limit.', '#budgetMonthlyHard', 'budget cap spend limit hard'],
+    ['Save budgets', 'Save the budget limits and policies.', '#budgetSave', 'budget save'],
   ],
   presets: Object.entries(PRESETS).map(([id, { label, desc }]) => [
     `${label} preset`, desc, `[data-preset="${id}"]`, 'workspace defaults configuration',

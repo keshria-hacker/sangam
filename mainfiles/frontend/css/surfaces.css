@@ -1492,3 +1492,33 @@ details.sg-panel-collapse > summary,
   .tm-monitor-table th:nth-child(3),.tm-monitor-table td:nth-child(3),
   .tm-monitor-table th:nth-child(4),.tm-monitor-table td:nth-child(4){display:none;}
 }
+
+/* FIX46-C screens premium (probe_fix46_screens.py, 30 tools
+   1440/1024/768/390 + Settings + dark + seeded long names):
+   1. Disabled form controls had no system look: only .btn classes
+      dimmed, so a disabled Search mail / Pages input and the
+      unread-only checkbox (cursor:pointer from its label) looked
+      fully usable on Email/Calendar at every width. One disabled
+      state for fields, mirroring the FIX37-C button opacity so the
+      words stay readable; the label row stops inviting a tap.
+      (Form-state mechanism after Origin UI / Kibo UI patterns,
+      credited in docs/planning/fix46/FIX46-C.md; no branding.) */
+.tool-tab-body :is(input,select,textarea):disabled{
+  opacity:.75;cursor:not-allowed;background:var(--surface-sunken);}
+.tool-tab-body label:has(> input:disabled){
+  cursor:not-allowed;color:var(--text-tertiary);}
+.tool-tab-body label:has(> input:disabled) input{cursor:not-allowed;}
+/* 2. Phone action rows went ragged when a long label wrapped:
+      Voice transcript buttons measured 50px beside 44px siblings
+      at 390 (flex 1 1 8rem, text wrapping to two lines, row
+      align-items:end). Buttons in a wrapping action row stretch
+      to the row height and centre their words, so the row reads
+      as one deliberate strip. Desktop geometry unchanged. */
+@media (max-width:680px){
+  .tool-tab-body :is(.vs-controls,.sg-prompt-row,.motion-actions):not(:has(> label,> select,> input,> textarea))
+    > :is(.btn-secondary,.btn-primary,.btn){
+    align-self:stretch;text-align:center;
+    padding-inline:var(--space-5);}
+  .tool-tab-body .vs-controls:not(:has(> label,> select,> input,> textarea)){
+    display:grid;grid-template-columns:1fr 1fr;grid-auto-rows:1fr;}
+}

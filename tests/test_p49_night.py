@@ -257,7 +257,7 @@ def test_night_ui_surface_wiring():
                    "/cancel", "No suggestions right now",
                    "Nothing queued", "No morning report yet",
                    "Type a budget cap first", "Not tonight",
-                   "Cancel this task", "Your caps", "Morning report"):
+                   "Cancel this task", "Your limits", "Morning report"):
         assert needle in ui, needle
     # The cap box starts empty: no pre-filled spend anywhere.
     assert "input.value = caps" in ui  # caps form only
