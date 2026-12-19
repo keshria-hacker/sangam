@@ -30,6 +30,35 @@ import { getActiveJobs, getJobs, onJobsChange } from '../../core/jobs.js';
 import { onLiveEvent } from '../../shared/live_events.js';
 
 
+/* FIX31-D: Activity loading reserves matched a filled account
+ * (#liveRuns 9rem, #needsYou 3.5rem) while the settled empty
+ * panels measure 19px desktop — every empty open collapsed
+ * 113px+ and CLS measured 0.051 desktop / 0.071 phone. Reserve
+ * the remembered settled height for this width instead (the
+ * remembered-shape pattern from surface.js): first visit
+ * reserves the empty state, a filled account remembers its
+ * real height for the next open. */
+function activityShapeKey(name) {
+  return `sg-activity-${name}-${window.innerWidth <= 760 ? 'm' : 'd'}`;
+}
+function reserveActivityShape(el, name, fallbackPx) {
+  if (!el) return;
+  let h = fallbackPx;
+  try {
+    const saved = Number(localStorage.getItem(activityShapeKey(name)));
+    if (Number.isFinite(saved) && saved > 0) h = saved;
+  } catch { /* private mode: empty-state reserve */ }
+  el.style.minHeight = `${Math.min(640, Math.max(fallbackPx, h))}px`;
+}
+function settleActivityShape(el, name) {
+  if (!el) return;
+  el.style.minHeight = '';
+  try {
+    localStorage.setItem(activityShapeKey(name),
+      String(Math.round(el.getBoundingClientRect().height)));
+  } catch { /* shape lasts for this view only */ }
+}
+
 const liveSnapshots = new WeakMap();
 const historyViews = new WeakMap();
 const activeServerStates = new Set(['pending', 'running']);
@@ -294,6 +323,9 @@ export function renderRunsTab(bodyEl) {
         <button type="button" class="btn-secondary" data-runs-link="workflows">See workflow runs</button>
       </div>
     </section>`;
+  reserveActivityShape(bodyEl.querySelector('#liveRuns'), 'live',
+    window.innerWidth <= 760 ? 37 : 19);
+  reserveActivityShape(bodyEl.querySelector('#needsYou'), 'needs', 19);
   bodyEl.querySelector('#runsRefresh').addEventListener('click', () => loadAll(bodyEl));
   const history = { query: '', kind: '', offset: 0, controller: null, detailController: new AbortController() };
   historyViews.set(bodyEl, history);
@@ -1122,6 +1154,7 @@ async function loadNeedsYouOnce(bodyEl, state) {
     const approvals = Array.isArray(data.approvals) ? data.approvals : [];
     if (!approvals.length) {
       wrap.innerHTML = '<p class="settings-hint">Nothing needs your decision right now.</p>';
+      settleActivityShape(wrap, 'needs');
       return;
     }
     const focusedId = wrap.contains(document.activeElement)
@@ -1140,6 +1173,7 @@ async function loadNeedsYouOnce(bodyEl, state) {
         <button type="button" class="btn-primary btn-sm" data-approve="${escapeHtml(a.id)}" data-approved="true">Allow</button>
         <button type="button" class="btn-secondary btn-sm" data-approve="${escapeHtml(a.id)}" data-approved="false">Deny</button>
       </li>`).join('')}</ul>`;
+    settleActivityShape(wrap, 'needs');
     if (focusedId) {
       wrap.querySelector(`[data-approve="${CSS.escape(focusedId)}"]`)?.focus();
     }
@@ -1175,6 +1209,7 @@ async function loadNeedsYouOnce(bodyEl, state) {
     state.etag = null;
     wrap.innerHTML = `<p class="settings-hint" role="alert">Could not load approvals: ${escapeHtml(error?.message || error)}</p>`
       + '<button type="button" class="btn-secondary btn-sm" data-needs-retry>Try again</button>';
+    settleActivityShape(wrap, 'needs');
     wrap.querySelector('[data-needs-retry]')
       ?.addEventListener('click', () => void loadNeedsYou(bodyEl));
   }
@@ -1466,6 +1501,7 @@ function renderLive(bodyEl, snapshot) {
     return null;
   })();
   wrap.innerHTML = html;
+  if (snapshot.ready || snapshot.error) settleActivityShape(wrap, 'live');
   attachBrowserCancelButtons(wrap);
   attachBrowserPauseButtons(wrap);
   attachBrowserResumeButtons(wrap);

@@ -1360,3 +1360,74 @@ details.sg-panel-collapse > summary,
   .tool-tab-body input[type="range"]{min-height:44px;}
   .sp-search-clear{width:40px;height:44px;right:2px;}
 }
+
+/* FIX31-D: measured spills at 320px (probe_fix31_screens widths,
+   real backend + Chromium). Card grids already collapse to one
+   column on phones, but a card's min-content (a template <pre>
+   with unbreakable lines, a long Add button) blew the column out:
+   Templates cards measured 350px wide (L55 R405) in a 320px
+   viewport, MCP catalogue cards and their Add buttons spilled the
+   same way. Grid children may shrink; template text wraps. */
+.tool-tab-body :is(.lib-grid,.hub-grid,.sg-card-grid) > *{min-width:0;}
+.lib-template-body{overflow-wrap:anywhere;}
+/* Selects/inputs sized by their longest option spilled at 320px
+   (Agents Template-division select, Poster size/download selects);
+   the <=760px max-width rule now holds at every width. */
+.tool-tab-body select,.tool-tab-body input{max-width:100%;}
+.tool-tab-body label{min-width:0;}
+/* Poster actions: the >=641px nowrap row (FIX25) spilled at 768px
+   (Download JPG/SVG past the edge) — one row only where it fits. */
+@media (max-width:1100px){
+  .poster-top-actions{flex-wrap:wrap;}
+}
+.poster-field{min-width:0;}
+.poster-field :is(input,select){max-width:100%;}
+/* Code terminal filter: label + 12rem-minimum search spilled at
+   320px; the toolbar wraps and the search shrinks instead. */
+.term-toolbar{flex-wrap:wrap;}
+.term-search-label{min-width:0;flex:1 1 12rem;}
+.term-search{min-width:0;width:100%;}
+
+/* FIX31-D CLS (probe_fix31_screens cls/detail, shift sources):
+   Activity open measured CLS 0.051 desktop / 0.071 phone — the
+   loading reserves (#liveRuns 9rem, #needsYou 3.5rem, crew list
+   3.2rem) collapsed to 19px settled empty panels, pulling every
+   panel below up 113px. runs.js now reserves the remembered
+   settled height inline; the stylesheet reserves match the
+   settled empty state so nothing re-inflates after settle.
+   Settled measured: live 19px desktop / 37px phone, needs 19px,
+   crew 19px, ops strip 38px desktop / 42px phone / 56px at 320. */
+#liveRuns{min-height:0;}
+[data-crew-list]:empty{min-height:1.4rem;}
+#opsStrip{min-height:2.7rem;}
+@media (max-width:760px){
+  #opsStrip{min-height:3.2rem;}
+  [data-crew-list]:empty{min-height:1.4rem;}
+}
+@media (max-width:360px){
+  #opsStrip{min-height:4rem;}
+}
+/* Create/Work section job line: switching section changed the
+   one-line description to a two-line one (Documents job 37px,
+   Work desc likewise) and pushed the whole sub-body down 18-20px
+   (Documents CLS 0.030 desktop, Work sections 0.015-0.024 phone).
+   Reserve the two-line height so the body starts at the same
+   deliberate place on every section. */
+.create-subview-job,#workSectionDesc{min-height:2.6em;}
+@media (max-width:760px){
+  .create-subview-job,#workSectionDesc{min-height:3.4em;}
+}
+@media (max-width:360px){
+  .create-subview-job,#workSectionDesc{min-height:4.6em;}
+}
+/* FIX31-D round 2 (verify probe): MCP catalogue rows still
+   spilled at 320px — the command <code> is one unbreakable line
+   and .lib-row-main could not shrink below it, pushing Add past
+   the edge (R357). Poster actions span likewise could not
+   shrink below its Download-size select. */
+.lib-row > *{min-width:0;}
+.lib-row-main{min-width:0;}
+.lib-row code{overflow-wrap:anywhere;}
+.poster-top-actions{min-width:0;max-width:100%;}
+.poster-top-actions > *{min-width:0;}
+.poster-field select{width:100%;}
