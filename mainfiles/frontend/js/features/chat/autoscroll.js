@@ -74,6 +74,13 @@ export function createAutoscroll({ chatScroll, scrollBottomBtn, welcomeScreen })
     clearTimeout(settleTimer);
     scrollToBottom(false);
     finishScroll();
+    // FIX27-A: hiding the focused jump button dropped keyboard
+    // focus to <body>; land in the composer instead.
+    if (document.activeElement === scrollBottomBtn
+        || !document.activeElement || document.activeElement === document.body) {
+      chatScroll.parentElement?.querySelector(
+        '[data-chat-field="messageInput"], #messageInput')?.focus();
+    }
   }
 
   chatScroll.addEventListener('scroll', onScroll, { passive: true, signal: listeners.signal });

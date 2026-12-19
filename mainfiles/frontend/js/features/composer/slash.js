@@ -118,18 +118,26 @@ export function initSlashMenu(textarea, signal, { workspaceCommands } = {}) {
     }
   }
 
+  function syncFade() {
+    // FIX27-A: bottom fade only while more sits below.
+    menu.classList.toggle('menu-more-below',
+      menu.scrollHeight - menu.scrollTop - menu.clientHeight > 4);
+  }
+  menu.addEventListener('scroll', syncFade, { passive: true, signal });
+
   function render() {
     if (!items.length) { close(); return; }
     active = Math.max(0, Math.min(active, items.length - 1));
     menu.innerHTML = items.map((c, i) => `
       <button type="button" class="slash-item${i === active ? ' active' : ''}" role="option" tabindex="-1"
-        id="${menu.id}-option-${i}"${c.unavailable?.() ? ' aria-disabled="true"' : ''}
+        id="${menu.id}-option-${i}"${c.disabled || c.unavailable?.() ? ' aria-disabled="true"' : ''}
         aria-selected="${i === active}" data-cmd="${escapeHtml(c.cmd)}">
         <span><strong>/${escapeHtml(c.cmd)}</strong><small>${escapeHtml(c.unavailable?.() || c.desc)}</small></span>
         <span class="slash-item-label">${escapeHtml(c.label)}</span>
       </button>`).join('') +
       `<div class="slash-hint">↑↓ navigate · Enter or Tab select · Esc close</div>`;
     menu.classList.remove('hidden');
+    syncFade();
     // FIX11-UI: the textarea owns focus; name the highlighted option
     // for screen readers (24 tabbable options, no announcement before).
     textarea.setAttribute('aria-controls', menu.id);
@@ -145,7 +153,8 @@ export function initSlashMenu(textarea, signal, { workspaceCommands } = {}) {
   }
 
   async function runCommand(command) {
-    if (!command) return;
+    // FIX27-A: the hint explains; Enter on it must not send.
+    if (!command || command.disabled) return;
     // FIX7-CHAT: the caret may have moved since the menu opened
     // (click / arrows). Slicing from the stale token start to the
     // new caret deleted the draft between them — refuse instead.
@@ -199,8 +208,15 @@ export function initSlashMenu(textarea, signal, { workspaceCommands } = {}) {
     tokenStart = pos - match[1].length - 1;
     const query = match[1].toLowerCase();
     items = commands.filter((c) => c.cmd.startsWith(query));
+    // FIX27-A: no match closed silently and Enter sent "/zzzz";
+    // a hint row (like $) keeps the state visible.
+    if (!items.length) {
+      items = [{ cmd: query, label: 'No matching command', disabled: true,
+        desc: 'Esc closes — Enter then sends your message as written' }];
+    }
     // Land on the first command that can actually run.
     active = Math.max(0, items.findIndex((c) => !c.unavailable?.()));
+    menu.scrollTop = 0;
     render();
   }, { signal });
 

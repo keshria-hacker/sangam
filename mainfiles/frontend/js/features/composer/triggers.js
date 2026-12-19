@@ -109,6 +109,13 @@ export function initComposerTriggers(textarea, signal, {
       textarea.removeAttribute('aria-activedescendant');
     }
   }
+  function syncFade() {
+    // FIX27-A: bottom fade only while more sits below (see slash.js).
+    menu.classList.toggle('menu-more-below',
+      menu.scrollHeight - menu.scrollTop - menu.clientHeight > 4);
+  }
+  menu.addEventListener('scroll', syncFade, { passive: true, signal });
+
   function render() {
     if (!items.length) { close(); return; }
     active = Math.max(0, Math.min(active, items.length - 1));
@@ -121,6 +128,7 @@ export function initComposerTriggers(textarea, signal, {
       </button>`).join('')
       + '<div class="slash-hint">↑↓ navigate · Enter or Tab select · Esc close</div>';
     menu.classList.remove('hidden');
+    syncFade();
     textarea.setAttribute('aria-controls', menu.id);
     textarea.setAttribute('aria-activedescendant', `${menu.id}-option-${active}`);
     menu.querySelectorAll('.slash-item').forEach((btn) => {
@@ -180,10 +188,14 @@ export function initComposerTriggers(textarea, signal, {
         .map((m) => ({ id: m.id, label: `@${m.name || m.id}`,
           desc: AUTO_PLAIN[m.id] || getProviderInfo(m.provider).label,
           kind: 'model' }));
-      return [...models,
+      const found = [...models,
         { id: 'chat', label: '@chat', desc: 'Adds @chat — then type which chat you mean', kind: 'context' },
         { id: 'file', label: '@file', desc: 'Adds @file — then type which file you mean', kind: 'context' }]
         .filter((i) => hit(i.id) || i.kind === 'model');
+      // FIX27-A: no match closed silently, Enter sent "@token".
+      return found.length ? found
+        : [{ id: 'none', label: 'No matching model', kind: 'model', disabled: true,
+             desc: 'Esc closes — Enter then sends your message as written' }];
     }
     if (trigger === '#') {
       const folders = (await loadKnowledge()).filter((f) => hit(f.name)).slice(0, 8)
@@ -199,8 +211,11 @@ export function initComposerTriggers(textarea, signal, {
       return skills.length ? skills
         : [{ id: 'skill', label: '$skill', desc: 'No skills found — add one in Library', kind: 'skill', disabled: true }];
     }
-    return EMOJI.filter(([name]) => hit(name)).slice(0, 10)
+    const emoji = EMOJI.filter(([name]) => hit(name)).slice(0, 10)
       .map(([name, char]) => ({ id: char, label: `${char} :${name}:`, desc: name, kind: 'emoji' }));
+    return emoji.length ? emoji
+      : [{ id: 'none', label: 'No matching emoji', kind: 'emoji', disabled: true,
+           desc: 'Esc closes — Enter then sends your message as written' }];
   }
 
   textarea.addEventListener('input', async () => {
@@ -211,6 +226,7 @@ export function initComposerTriggers(textarea, signal, {
     items = await buildItems(found.trigger, found.query);
     if (current !== found) return; // superseded while loading
     active = Math.max(0, items.findIndex((item) => !item.disabled));
+    menu.scrollTop = 0;
     render();
   }, { signal });
 

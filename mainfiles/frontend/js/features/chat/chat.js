@@ -3847,6 +3847,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       showToast({ type: 'info', title: 'Choose a model that can retry this reply format' });
       return;
     }
+    // FIX27-A: the replaced reply node dropped focus to <body>;
+    // land in the composer once every refusal above has passed.
+    elements.messageInput?.focus();
     const replaceResponse = latest?.role === 'assistant' && latest.id && getActiveChatId() ? latest : null;
     const prompt = messages.findLast((message) => message.role === 'user');
     const options = {
@@ -5273,7 +5276,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     updateWorkspaceToolControl();
     if (!tokenCounter || !messageInput) return;
     const draft = composePrompt(messageInput.value, getAttachedFiles());
-    const draftTokens = estimateTextTokens(draft);
+    // FIX27-A: whitespace alone read "~1 token" beside a Send that
+    // says "type something first" — nothing typed, no estimate.
+    const draftTokens = draft.trim() ? estimateTextTokens(draft) : 0;
     // REF-13 (M-P26/C5): an empty draft reads "~0 tokens" with no explanation,
     // so the counter says so in place instead of leaving the user to guess.
     const details = [draftTokens === 1 ? '~1 token' : `~${draftTokens.toLocaleString()} tokens`];
@@ -5978,6 +5983,31 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       if (!containsFiles(event.dataTransfer)) return;
       event.preventDefault();
       handleFileSelection(event.dataTransfer.files);
+    }, { signal });
+    // FIX27-A: guard the window — a missed drop opened the file
+    // and left Sangam. Chat-surface drops attach; other surfaces
+    // keep their own drop zones.
+    const chatView = composerEl?.closest('.chat-view');
+    document.addEventListener('dragover', (event) => {
+      if (!containsFiles(event.dataTransfer)) return;
+      event.preventDefault();
+      if (chatView?.contains(event.target)) {
+        event.dataTransfer.dropEffect = 'copy';
+        composerEl?.setAttribute('data-file-drag', '');
+      } else {
+        composerEl?.removeAttribute('data-file-drag');
+      }
+    }, { signal });
+    document.addEventListener('dragleave', (event) => {
+      if (!event.relatedTarget) clearFileDrag();
+    }, { signal });
+    document.addEventListener('drop', (event) => {
+      if (!containsFiles(event.dataTransfer)) return;
+      event.preventDefault();
+      const onChat = chatView?.contains(event.target)
+        && !composerEl?.contains(event.target);
+      clearFileDrag();
+      if (onChat) handleFileSelection(event.dataTransfer.files);
     }, { signal });
     signal.addEventListener('abort', clearFileDrag, { once: true });
 

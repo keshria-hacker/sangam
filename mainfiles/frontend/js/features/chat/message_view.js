@@ -1802,6 +1802,9 @@ function wireMessageActions(node) {
   // FIX10-UI: aria-expanded named nothing it controlled.
   if (!menu.id) menu.id = `msg-more-menu-${++messageMenuNumber}`;
   trigger.setAttribute('aria-controls', menu.id);
+  const syncMenuFade = () => menu.classList.toggle('menu-more-below',
+    menu.scrollHeight - menu.scrollTop - menu.clientHeight > 4);
+  menu.addEventListener('scroll', syncMenuFade, { passive: true });
   const setOpen = (open) => {
     if (open) closeOtherMessageMenus(node);
     menu.classList.toggle('hidden', !open);
@@ -1813,10 +1816,22 @@ function wireMessageActions(node) {
         : Math.max(0, Math.min(trigger.offsetLeft,
             actions.offsetWidth - width));
       menu.style.left = `${left}px`;
+      // FIX27-A: bound below by the composer's top edge, not the
+      // viewport — the menu slid behind it. Flip/cap to fit.
+      menu.style.maxHeight = '';
       const rect = trigger.getBoundingClientRect();
-      menu.classList.toggle('msg-more-menu-up',
-        rect.bottom + menu.offsetHeight + 12 > window.innerHeight
-        && rect.top > menu.offsetHeight + 12);
+      const composer = node.closest('.chat-view')?.querySelector('.composer');
+      const belowBound = composer
+        ? composer.getBoundingClientRect().top - 8 : window.innerHeight - 8;
+      const below = belowBound - rect.bottom - 6;
+      const above = rect.top - 14;
+      const natural = Math.min(menu.scrollHeight + 2, 360,
+        window.innerHeight - 120);
+      const up = natural > below && above > below;
+      menu.classList.toggle('msg-more-menu-up', up);
+      menu.style.maxHeight = `${Math.max(120,
+        Math.min(360, up ? above : below))}px`;
+      syncMenuFade();
     }
     trigger.setAttribute('aria-expanded', String(open));
     if (open) openMessageMenu = { node, close: () => setOpen(false) };
@@ -2011,7 +2026,14 @@ function buildMessageNode(msg, {
         // restores the unsaved edit; Save/Cancel clear it.
         const editDraftKey = msg.id ? `id:${msg.id}` : null;
         ta.value = (editDraftKey && editDrafts.get(editDraftKey)) || origText;
+        // FIX27-A: fixed 80px edit slot for a 440px 20-line edit;
+        // grow like the composer, capped at 220px.
+        const growEdit = () => {
+          ta.style.height = 'auto';
+          ta.style.height = `${Math.min(Math.max(ta.scrollHeight, 80), 220)}px`;
+        };
         ta.addEventListener('input', () => {
+          growEdit();
           if (!editDraftKey) return;
           if (ta.value === origText) editDrafts.delete(editDraftKey);
           else editDrafts.set(editDraftKey, ta.value);
@@ -2030,6 +2052,7 @@ function buildMessageNode(msg, {
           + '<button class="msg-edit-cancel" aria-label="Cancel message editing">Cancel</button>'
           + '<button class="msg-edit-save" aria-label="Save message changes">Save</button>';
         ta.after(adiv);
+        growEdit();
         ta.focus();
         ta.setSelectionRange(ta.value.length, ta.value.length);
         let saving = false;

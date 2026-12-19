@@ -7026,7 +7026,10 @@ input[type="range"]{accent-color:var(--accent);}
    320px could cover the whole composer. Menu radius, chosen type,
    viewport cap, scrolls inside itself. */
 .slash-menu,.trigger-menu{border-radius:var(--radius-md);
-  max-height:min(320px,calc(100dvh - 180px));
+  max-height:min(320px,calc(100dvh - 180px));}
+/* FIX27-A: fade only while more sits below (JS class). */
+.slash-menu.menu-more-below,.trigger-menu.menu-more-below,
+.msg-more-menu.menu-more-below{
   mask-image:linear-gradient(180deg,#000 calc(100% - 24px),transparent);}
 .slash-item{font-size:var(--text-sm);line-height:1.45;min-height:40px;}
 /* Attachment chips sat 4px inside the composer's inner edge
@@ -7332,7 +7335,6 @@ input[type="range"]{accent-color:var(--accent);}
     z-index:var(--z-menu);display:flex;flex-direction:column;flex-wrap:nowrap;
     gap:var(--space-1);width:280px;
     max-height:min(360px,calc(100dvh - 120px));overflow-y:auto;
-    mask-image:linear-gradient(180deg,#000 calc(100% - 24px),transparent);
     padding:var(--space-3);background:var(--surface-raised);
     border:1px solid var(--border);border-radius:var(--radius-md);
     box-shadow:var(--shadow-3);}
