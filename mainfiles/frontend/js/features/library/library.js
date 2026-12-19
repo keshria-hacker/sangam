@@ -315,8 +315,19 @@ function plainExtensionName(name) {
   return bare ? bare[0].toUpperCase() + bare.slice(1) : String(name || '');
 }
 
+/* FIX31-D: plain kind words — the badge and filter showed the raw
+ * registry kind (mcp_server) while Reference already said
+ * "Tool server". Stored values unchanged. */
+const KIND_LABELS = {
+  tool: 'Tool', skill: 'Skill', provider: 'Provider',
+  capability: 'Capability', mcp_server: 'Tool server',
+};
+function kindLabel(kind) {
+  return KIND_LABELS[kind] || plainExtensionName(kind || 'unknown');
+}
+
 function kindBadge(kind) {
-  return `<span class="lib-kind">${escapeHtml(kind || 'unknown')}</span>`;
+  return `<span class="lib-kind">${escapeHtml(kindLabel(kind))}</span>`;
 }
 
 function toggleSwitch(ext) {
@@ -1479,7 +1490,7 @@ function renderExtensions(wrap, state) {
         value="${escapeHtml(state.extQuery || '')}">
       <select id="libKindFilter" class="provider-key-input" aria-label="Filter by kind">
         ${KIND_OPTIONS.filter((k) => k === 'all' || kinds.includes(k)).map((k) =>
-          `<option value="${k}"${k === kindFilter ? ' selected' : ''}>${k === 'all' ? 'All kinds' : k}</option>`).join('')}
+          `<option value="${k}"${k === kindFilter ? ' selected' : ''}>${k === 'all' ? 'All kinds' : escapeHtml(kindLabel(k))}</option>`).join('')}
       </select>
       <span class="settings-hint">${shown.length} of ${extensions.length}</span>
     </div>

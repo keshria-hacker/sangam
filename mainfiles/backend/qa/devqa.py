@@ -172,8 +172,8 @@ WORKFLOW_TEMPLATES: dict[str, dict] = {
     },
     "agent": {
         "label": "Agent with approval (starter)",
-        "desc": "Draft with the model, pause for your approval, then save. The "
-                "human_input node is the approval gate — nothing saves "
+        "desc": "Draft with the model, pause for your approval, then save. "
+                "The approval step is the gate — nothing saves "
                 "until you submit.",
         "definition": {
             "nodes": [
