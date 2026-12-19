@@ -2429,6 +2429,272 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
             return {"command": "cgpa_calc", "value": value_v,
                     "to_percent": to_pct}
         return None
+    # FIX41-E2E: next demo-day labelled asks fell through to
+    # the model — bare unit spans, chained plus/minus, HCF
+    # without "and", bare "7 table", rectangle sides without
+    # labels, EMI "for loan ... rate ... N months" (only
+    # "emi loan X at Y for Z" worked), time from distance/
+    # speed without units, price-with-GST / GST-included
+    # (reverse), tip-on-bill, monthly-salary-annual, petrol
+    # litres x rate, mileage from distance/fuel, age from a
+    # named/DD-MM-YYYY birth date, marks-percentage label
+    # first, offer price, ratio/fraction simplify suffix,
+    # fraction<->percent, decimal->percent, bare "2 power
+    # 10", temperature "100 f to c", rupees<->paise, pick a
+    # number, hello-sangam/your-name, pass-marks percent-of,
+    # word number "five hundred in numbers". Strict whole-
+    # message grammar; look-alikes ("emi in my life story",
+    # "gst in india essay", "table for dinner") fall through.
+    if low in ("hello sangam", "hi sangam", "hey sangam",
+               "namaste sangam"):
+        return {"command": "greeting", "kind": "hello"}
+    if low in ("your name", "sangam name"):
+        return {"command": "greeting", "kind": "identity"}
+    unit_bare = re.fullmatch(
+        r"(seconds?|minutes?|hours?|days?|weeks?|months?) in an? "
+        r"(minute|hour|day|week|month|year)", low)
+    if unit_bare:
+        return {"command": "unit_span",
+                "small": unit_bare.group(1).rstrip("s"),
+                "big": unit_bare.group(2)}
+    chain = re.fullmatch(
+        r"-?[\d,]+(?:\.\d+)?(?: (?:plus|minus) "
+        r"-?[\d,]+(?:\.\d+)?){2,9}", low)
+    if chain:
+        expr = re.sub(r"\s+(plus|minus)\s+",
+                      lambda m: "+" if m.group(1) == "plus"
+                      else "-", low).replace(",", "")
+        return {"command": "calculate",
+                "expression": re.sub(r"(\d+(?:\.\d+)?)",
+                                     r"(\1)", expr)}
+    hcf_bare = re.fullmatch(r"(gcd|hcf|lcm) of (\d{1,9}) (\d{1,9})",
+                            low)
+    if hcf_bare:
+        return {"command": "gcd_lcm",
+                "kind": "lcm" if hcf_bare.group(1) == "lcm"
+                else "gcd",
+                "a": int(hcf_bare.group(2)),
+                "b": int(hcf_bare.group(3))}
+    table_bare = re.fullmatch(r"(\d{1,3}) table|table (\d{1,3})",
+                              low)
+    if table_bare:
+        return {"command": "times_table",
+                "value": int(table_bare.group(1)
+                             or table_bare.group(2))}
+    rect_bare = re.fullmatch(
+        r"(area|perimeter) of (?:a )?rectangle " + _num + r" "
+        + _num, low)
+    if rect_bare and all(
+            0 < float(v) <= 10**6 for v in rect_bare.groups()[1:]):
+        return {"command": "geometry",
+                "kind": rect_bare.group(1) + "_rectangle",
+                "a": float(rect_bare.group(2)),
+                "b": float(rect_bare.group(3))}
+    emi_loan = re.fullmatch(
+        r"(?:monthly )?emi (?:for )?(?:a )?loan (?:of )?" + _amt
+        + r"(?: rupees)? (?:at|rate) " + _num
+        + r"\s*(?:%|percent)? (?:for )?" + _num
+        + r"\s*(years?|months?)", low)
+    if emi_loan:
+        principal = float(emi_loan.group(1).replace(",", ""))
+        rate, span = float(emi_loan.group(2)), float(emi_loan.group(3))
+        months = span * 12 if emi_loan.group(4).startswith("year") \
+            else span
+        if 0 < principal <= 10**9 and 0 <= rate <= 100 \
+                and 1 <= months <= 600 and months == int(months):
+            return {"command": "emi_calc", "principal": principal,
+                    "rate": rate, "months": int(months)}
+        return None
+    sdt_bare = re.fullmatch(
+        r"(speed|distance|time) (?:distance|speed|time) " + _amt
+        + r"(?:\s*(?:km|kmph|km/h|hours?))? "
+        r"(?:distance|speed|time) " + _amt
+        + r"(?:\s*(?:km|kmph|km/h|hours?))?", low)
+    if sdt_bare:
+        vals = [float(x.replace(",", ""))
+                for x in sdt_bare.groups()[1:]]
+        if all(v > 0 for v in vals):
+            return {"command": "sdt_calc",
+                    "kind": sdt_bare.group(1),
+                    "a": vals[0], "b": vals[1]}
+        return None
+    gst_price = re.fullmatch(
+        r"(?:price with gst " + _amt + r" " + _num
+        + r"\s*(?:%|percent)|gst included " + _amt + r" at "
+        + _num + r"\s*(?:%|percent))", low)
+    if gst_price:
+        included = gst_price.group(3) is not None
+        vals = [x for x in gst_price.groups() if x is not None]
+        amount = float(vals[0].replace(",", ""))
+        rate = float(vals[1])
+        if 0 <= rate <= 100 and 0 < amount <= 10**9:
+            return {"command": "gst_reverse" if included
+                    else "gst_calc",
+                    "rate": rate, "amount": amount}
+        return None
+    tip_bill = re.fullmatch(
+        _num + r"\s*(?:%|percent) tip on (?:bill )?" + _amt, low)
+    if tip_bill:
+        return {"command": "calculate",
+                "expression": f"({tip_bill.group(1)}/100)*"
+                              f"({tip_bill.group(2).replace(',', '')})"}
+    salary_bare = re.fullmatch(
+        r"(?:monthly salary " + _amt + r" (?:annual|yearly)"
+        r"|" + _amt + r" monthly in (?:yearly|annual)"
+        r"|annual salary " + _amt + r" monthly"
+        r"|" + _amt + r" (?:yearly|annual) in monthly)", low)
+    if salary_bare:
+        groups = salary_bare.groups()
+        vals = [float(x.replace(",", ""))
+                for x in groups if x is not None]
+        to_monthly = groups[2] is not None or groups[3] is not None
+        if 0 < vals[0] <= 10**9:
+            return {"command": "salary_calc", "amount": vals[0],
+                    "to_monthly": to_monthly}
+        return None
+    petrol = re.fullmatch(
+        r"(?:petrol|diesel|fuel) cost " + _amt
+        + r"\s*(?:litres?|liters?|l) rate " + _amt
+        + r"(?: per litre)?", low)
+    if petrol:
+        litres = float(petrol.group(1).replace(",", ""))
+        rate = float(petrol.group(2).replace(",", ""))
+        if 0 <= litres <= 10**6 and 0 <= rate <= 10**5:
+            return {"command": "electricity_calc",
+                    "units": litres, "rate": rate,
+                    "fuel": True}
+        return None
+    mileage = re.fullmatch(
+        r"(?:mileage distance " + _amt
+        + r"(?:\s*km)? fuel " + _amt + r"\s*(?:litres?|liters?|l)"
+        r"|fuel average " + _amt + r"\s*km " + _amt
+        + r"\s*(?:litres?|liters?|l))", low)
+    if mileage:
+        vals = [float(x.replace(",", ""))
+                for x in mileage.groups() if x is not None]
+        if 0 < vals[0] <= 10**7 and 0 < vals[1] <= 10**6:
+            return {"command": "mileage_calc",
+                    "distance": vals[0], "fuel": vals[1]}
+        return None
+    _months41 = ("january", "february", "march", "april", "may",
+                 "june", "july", "august", "september", "october",
+                 "november", "december")
+    age_named = re.fullmatch(
+        r"(?:age from date of birth|date of birth|age born on) "
+        r"(\d{1,2}) (" + "|".join(_months41) + r") (\d{4})", low)
+    if age_named:
+        month_v = _months41.index(age_named.group(2)) + 1
+        return {"command": "age_born",
+                "date": f"{age_named.group(3)}-{month_v:02d}-"
+                        f"{int(age_named.group(1)):02d}"}
+    age_dmy = re.fullmatch(
+        r"(?:age calculator|age from date of birth|"
+        r"date of birth) (\d{1,2})[/-](\d{1,2})[/-](\d{4})", low)
+    if age_dmy:
+        return {"command": "age_born",
+                "date": f"{age_dmy.group(3)}-"
+                        f"{int(age_dmy.group(2)):02d}-"
+                        f"{int(age_dmy.group(1)):02d}"}
+    marks_label = re.fullmatch(
+        r"(?:marks (?:percentage|percent)|percentage marks) "
+        + _amt + r" out of " + _amt, low)
+    if marks_label:
+        got = float(marks_label.group(1).replace(",", ""))
+        total = float(marks_label.group(2).replace(",", ""))
+        if 0 <= got <= 10**6 and 0 < total <= 10**6:
+            return {"command": "marks_percent",
+                    "got": got, "total": total}
+        return None
+    offer = re.fullmatch(
+        r"offer price mrp " + _amt + r" discount " + _num
+        + r"\s*(?:%|percent)", low)
+    if offer:
+        mrp_v = offer.group(1).replace(",", "")
+        return {"command": "calculate",
+                "expression": f"({mrp_v})-(({offer.group(2)}/100)"
+                              f"*({mrp_v}))"}
+    ratio_suffix = re.fullmatch(
+        r"ratio (\d{1,9}) (\d{1,9}) simplify", low)
+    if ratio_suffix:
+        return {"command": "ratio_calc",
+                "a": int(ratio_suffix.group(1)),
+                "b": int(ratio_suffix.group(2))}
+    frac_suffix = re.fullmatch(
+        r"(\d{1,9})/(\d{1,9}) simplify", low)
+    if frac_suffix and int(frac_suffix.group(2)) != 0:
+        return {"command": "fraction_calc", "kind": "simplify",
+                "a": int(frac_suffix.group(1)),
+                "b": int(frac_suffix.group(2))}
+    frac_pct = re.fullmatch(
+        r"(?:fraction to (?:percent|percentage) (\d{1,9})/(\d{1,9})"
+        r"|(\d{1,9})/(\d{1,9}) in (?:percent|percentage))", low)
+    if frac_pct:
+        vals = [int(x) for x in frac_pct.groups() if x is not None]
+        if vals[1] != 0:
+            return {"command": "fraction_calc", "kind": "percent",
+                    "a": vals[0], "b": vals[1]}
+        return None
+    dec_pct = re.fullmatch(
+        r"(\d+(?:\.\d+)?) in (?:percent|percentage)", low)
+    if dec_pct and float(dec_pct.group(1)) <= 100:
+        return {"command": "calculate",
+                "expression": f"({dec_pct.group(1)})*100"}
+    pct_frac = re.fullmatch(
+        _num + r"\s*(?:%|percent) (?:in|to) fraction", low)
+    if pct_frac and float(pct_frac.group(1)) <= 10000:
+        return {"command": "fraction_calc", "kind": "from_percent",
+                "a": float(pct_frac.group(1)), "b": 100}
+    power_bare = re.fullmatch(
+        r"(?:what is |calculate )?(\d+(?:\.\d+)?) power "
+        r"(\d{1,3})", low)
+    if power_bare and float(power_bare.group(1)) <= 10**6:
+        return {"command": "calculate",
+                "expression": f"({power_bare.group(1)})**"
+                              f"({power_bare.group(2)})"}
+    temp_short = re.fullmatch(
+        r"temperature (-?\d+(?:\.\d+)?)\s*([fc]) to ([fc])", low)
+    if temp_short and temp_short.group(2) != temp_short.group(3):
+        return {"command": "convert",
+                "text": f"{temp_short.group(1)} "
+                        f"{temp_short.group(2)} in "
+                        f"{temp_short.group(3)}",
+                "explicit": True}
+    paise = re.fullmatch(
+        r"(?:how many paise in " + _amt + r" rupees?"
+        r"|" + _amt + r" rupees? in paise"
+        r"|" + _amt + r" paise in rupees?)", low)
+    if paise:
+        groups = paise.groups()
+        vals = [float(x.replace(",", ""))
+                for x in groups if x is not None]
+        return {"command": "paise_calc", "amount": vals[0],
+                "to_rupees": groups[2] is not None}
+    pick_num = re.fullmatch(
+        r"pick a number (?:between )?(-?\d+) (?:to|and) (-?\d+)",
+        low)
+    if pick_num:
+        lo_n, hi_n = int(pick_num.group(1)), int(pick_num.group(2))
+        if lo_n > hi_n:
+            lo_n, hi_n = hi_n, lo_n
+        if hi_n - lo_n <= 10**9:
+            return {"command": "random_number",
+                    "lo": lo_n, "hi": hi_n}
+        return None
+    pass_marks = re.fullmatch(
+        r"pass marks " + _num + r"\s*(?:%|percent) of " + _amt,
+        low)
+    if pass_marks:
+        return {"command": "calculate",
+                "expression": f"({pass_marks.group(1)}/100)*"
+                              f"({pass_marks.group(2).replace(',', '')})"}
+    words_num = re.fullmatch(r"([a-z][a-z -]{1,60}?) in numbers",
+                             low)
+    if words_num:
+        tokens = words_num.group(1).replace("-", " ").split()
+        parsed = _word_number(tokens, 0)
+        if parsed and parsed[1] == len(tokens) \
+                and parsed[0] <= 999_999_999:
+            return {"command": "words_number", "value": parsed[0]}
     if low in ("what needs me", "what needs my attention",
                "anything need me", "does anything need me",
                "what happened", "status digest",
@@ -4583,7 +4849,8 @@ async def run_instant_command(  # noqa: PLR0911, PLR0912, PLR0915 — one branch
                    "attendance_pct", "weekday_relative",
                    "days_left_year", "electricity_calc",
                    "duration_calc", "indian_scale", "char_count",
-                   "cgpa_calc"):
+                   "cgpa_calc", "gst_reverse", "mileage_calc",
+                   "fraction_calc", "paise_calc", "words_number"):
         def _money(v):
             return (str(int(v)) if v == int(v)
                     else f"{v:.2f}".rstrip("0").rstrip("."))
@@ -4849,6 +5116,12 @@ async def run_instant_command(  # noqa: PLR0911, PLR0912, PLR0915 — one branch
                 f"There are {left} days left in {year_v} "
                 f"after today ({today.strftime('%d %B %Y')}).")
         if command == "electricity_calc":
+            if plan.get("fuel"):
+                return _result(
+                    command,
+                    f"{_money(plan['units'])} litres at "
+                    f"{_money(plan['rate'])} per litre is "
+                    f"{_money(plan['units'] * plan['rate'])}.")
             return _result(
                 command,
                 f"{_money(plan['units'])} units at "
@@ -4890,6 +5163,62 @@ async def run_instant_command(  # noqa: PLR0911, PLR0912, PLR0915 — one branch
                 f"{_money(plan['value'])} percent is about "
                 f"CGPA {_money(plan['value'] / 9.5)} "
                 "(using the common x9.5 conversion).")
+        if command == "gst_reverse":
+            base = plan["amount"] / (1 + plan["rate"] / 100)
+            return _result(
+                command,
+                f"{_money(plan['amount'])} including GST at "
+                f"{plan['rate']:g} percent is "
+                f"{_money(base)} plus GST "
+                f"{_money(plan['amount'] - base)}.")
+        if command == "mileage_calc":
+            return _result(
+                command,
+                f"Mileage is "
+                f"{_money(plan['distance'] / plan['fuel'])} "
+                f"km per litre ({_money(plan['distance'])} km "
+                f"on {_money(plan['fuel'])} litres).")
+        if command == "fraction_calc":
+            import math  # noqa: PLC0415 — lazy: rare path
+
+            if plan["kind"] == "percent":
+                return _result(
+                    command,
+                    f"{plan['a']}/{plan['b']} is "
+                    f"{_money(plan['a'] / plan['b'] * 100)} "
+                    "percent.")
+            if plan["kind"] == "from_percent":
+                num_v = plan["a"]
+                den_v = 100
+                if num_v == int(num_v):
+                    divisor = math.gcd(int(num_v), den_v) or 1
+                    frac = f"{int(num_v) // divisor}/" \
+                        f"{den_v // divisor}"
+                else:
+                    frac = f"{_money(num_v)}/100"
+                return _result(
+                    command,
+                    f"{_money(plan['a'])} percent in fraction "
+                    f"is {frac}.")
+            divisor = math.gcd(plan["a"], plan["b"]) or 1
+            return _result(
+                command,
+                f"{plan['a']}/{plan['b']} simplified is "
+                f"{plan['a'] // divisor}/{plan['b'] // divisor}.")
+        if command == "paise_calc":
+            if plan["to_rupees"]:
+                return _result(
+                    command,
+                    f"{_money(plan['amount'])} paise is "
+                    f"{_money(plan['amount'] / 100)} rupees.")
+            return _result(
+                command,
+                f"{_money(plan['amount'])} rupees is "
+                f"{_money(plan['amount'] * 100)} paise.")
+        if command == "words_number":
+            return _result(
+                command,
+                f"That is {plan['value']} in numbers.")
         shifted = moment.date() + timedelta(days=plan["days"])
         if plan["days"] == 1:
             word = "Tomorrow"

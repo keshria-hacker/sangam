@@ -117,8 +117,15 @@ def test_pure_helpers():
         search_tools,
     )
 
-    assert parse_followups('["A?", "B?", "a?"]') == ["A?", "B?"]
-    assert parse_followups("- One\n2. Two\n") == ["One", "Two"]
+    # FIX41-E2E: chips must be sendable questions/requests —
+    # a small model's statements ("Pune", "I said Pune.") and
+    # JSON became confusing chips for the owner.
+    assert parse_followups(
+        '["What is A?", "What is B?", "what is a?"]') == [
+            "What is A?", "What is B?"]
+    assert parse_followups(
+        "- Give one example\n2. Tell me two\n") == [
+            "Give one example", "Tell me two"]
     chips = heuristic_followups("hi", "## Costs\nText. Want the breakdown?")
     assert chips and len(chips) <= 4
 
