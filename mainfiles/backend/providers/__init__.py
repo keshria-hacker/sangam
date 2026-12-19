@@ -398,7 +398,8 @@ async def _provider_reachable(config: ProviderConfig, api_key: str) -> bool:
         return False
 
 
-async def default_model_id(db: Any, *, user_id: str | None = None) -> str | None:
+async def default_model_id(db: Any, *, user_id: str | None = None,
+                           models: list[ModelInfo] | None = None) -> str | None:
     """Pick first available model (prefers Ollama).
 
     P3-28 (#31 open-notebook, ADAPT): a stored auto-assigned language
@@ -407,7 +408,12 @@ async def default_model_id(db: Any, *, user_id: str | None = None) -> str | None
     before. Any lookup failure falls back silently — the default must
     never break chat.
     """
-    models = await list_models(db, user_id=user_id)
+    # FIX47-D: callers that already fetched the catalogue (monitor
+    # poll, gateway model list) pass it in — deriving the default
+    # must not probe every provider a second time. The role-default
+    # lookup below is unchanged, so the answer is identical.
+    if models is None:
+        models = await list_models(db, user_id=user_id)
     if not models:
         return None
     if db is not None and user_id:

@@ -299,10 +299,11 @@ async def list_provider_status(db: Any, *, user_id: str | None = None) -> list[d
     return await providers.list_provider_status(db, user_id=user_id)
 
 
-async def default_model_id(db: Any, *, user_id: str | None = None) -> str | None:
+async def default_model_id(db: Any, *, user_id: str | None = None,
+                           models: list[ModelInfo] | None = None) -> str | None:
     """Pick first available model (prefers Ollama)."""
     from . import providers
-    return await providers.default_model_id(db, user_id=user_id)
+    return await providers.default_model_id(db, user_id=user_id, models=models)
 
 
 async def get_db_keys(db: Any, *, user_id: str | None = None) -> dict[str, str]:

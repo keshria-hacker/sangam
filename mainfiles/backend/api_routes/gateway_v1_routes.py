@@ -60,6 +60,7 @@ from backend.gateway import (
     resolve_model,
     response_format_instruction,
     save_aliases,
+    validate_alias_targets,
     validate_aliases,
 )
 from backend.ratelimit_redis import get_rate_limit_store
@@ -1002,15 +1003,9 @@ async def gateway_put_aliases(payload: dict[str, Any],
                               db: AsyncSession = Depends(get_db),
                               user=Depends(get_current_user)):
     aliases = validate_aliases(payload.get("aliases", payload))
-    # Every target must resolve now — a dangling alias is a typo, caught here.
-    for alias, target in aliases.items():
-        try:
-            await resolve_model(db, user.id, target)
-        except GatewayError as exc:
-            raise GatewayError(
-                400, f"Alias {alias!r} points at {target!r}, which does not "
-                f"resolve: {exc.message}",
-                code="invalid_aliases", param="aliases") from None
+    # Every target must resolve now — a dangling alias is a typo,
+    # caught here. FIX47-D: one shared catalogue for all targets.
+    await validate_alias_targets(db, user.id, aliases)
     return {"aliases": await save_aliases(db, user.id, aliases)}
 
 

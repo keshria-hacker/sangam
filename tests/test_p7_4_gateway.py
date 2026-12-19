@@ -89,7 +89,7 @@ def _stub_catalog(monkeypatch):
     async def fake_list_models(db, incomplete=None, user_id=None):
         return list(catalog)
 
-    async def fake_default(db, user_id=None):
+    async def fake_default(db, user_id=None, models=None):
         return "ollama::llama3.1"
 
     async def fake_stream(  # noqa: PLR0917 — mirrors llm.stream_completion
