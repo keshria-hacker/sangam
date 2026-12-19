@@ -543,33 +543,41 @@ async def remember_run(run_id: str, user_id: str, task: str | None = None,
                 except (ValueError, TypeError, RecursionError):
                     steps = []
     files = _touched_files(steps or [])
-    already = [row for row in list_learnings(user_id=user_id)
-               if row.get("source") == source]
-    if already:
-        return {"run_id": run_id, "stored": [],
-                "skipped": [{"reason": "already stored for this run",
-                             "learning_id": row.get("filename", "")}
-                            for row in already]}
-    candidates = extract_run_lessons(task or "", steps or [], run_id)
-    stored: list[dict] = []
-    skipped: list[dict] = []
-    for candidate in candidates:
-        try:
-            saved = save_learning(
-                candidate["title"], candidate["body"],
-                kind=candidate["kind"], scope="personal",
-                scope_id=user_id, decided_by=user_id,
-                applies_to=files,
-                reason=f"Recorded from run {run_id}.",
-                source=source)
-        except ValueError as exc:
-            skipped.append({"title": candidate["title"],
-                            "reason": str(exc)[:200]})
-            continue
-        stored.append({"id": saved.get("filename", ""),
-                       "title": saved.get("title", ""),
-                       "kind": saved.get("kind", "")})
-    return {"run_id": run_id, "stored": stored, "skipped": skipped}
+
+    def _store() -> dict:
+        # FIX29-B: the learnings scan + saves are synchronous file
+        # IO; one thread hop for the whole step (was on the loop).
+        already = [row for row in list_learnings(user_id=user_id)
+                   if row.get("source") == source]
+        if already:
+            return {"run_id": run_id, "stored": [],
+                    "skipped": [{"reason": "already stored for this run",
+                                 "learning_id": row.get("filename", "")}
+                                for row in already]}
+        candidates = extract_run_lessons(task or "", steps or [], run_id)
+        stored: list[dict] = []
+        skipped: list[dict] = []
+        for candidate in candidates:
+            try:
+                saved = save_learning(
+                    candidate["title"], candidate["body"],
+                    kind=candidate["kind"], scope="personal",
+                    scope_id=user_id, decided_by=user_id,
+                    applies_to=files,
+                    reason=f"Recorded from run {run_id}.",
+                    source=source)
+            except ValueError as exc:
+                skipped.append({"title": candidate["title"],
+                                "reason": str(exc)[:200]})
+                continue
+            stored.append({"id": saved.get("filename", ""),
+                           "title": saved.get("title", ""),
+                           "kind": saved.get("kind", "")})
+        return {"run_id": run_id, "stored": stored, "skipped": skipped}
+
+    import asyncio  # noqa: PLC0415 — lazy, like the imports above
+
+    return await asyncio.to_thread(_store)
 
 
 # ---------------------------------------------------------------------------

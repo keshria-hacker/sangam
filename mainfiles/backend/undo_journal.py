@@ -563,13 +563,18 @@ async def list_entries(db: AsyncSession, user_id: str, *,
         limit = max(1, min(int(limit or 50), 200))
     except (TypeError, ValueError, OverflowError):
         limit = 50
-    stmt = select(UndoJournalEntry).where(
-        UndoJournalEntry.user_id == user_id)
+    # FIX29-B: entry_out shows no payload, but full entities hauled
+    # every payload_json snapshot (a deleted chat's messages ride
+    # there) for a 50-row list. Light columns only; output identical.
+    entry = UndoJournalEntry
+    stmt = select(entry.id, entry.action, entry.surface, entry.label,
+                  entry.inverse_kind, entry.status, entry.actor,
+                  entry.error, entry.created_at, entry.undone_at).where(
+        entry.user_id == user_id)
     if pending_only:
-        stmt = stmt.where(UndoJournalEntry.status == "pending")
+        stmt = stmt.where(entry.status == "pending")
     rows = (await db.execute(stmt.order_by(
-        desc(UndoJournalEntry.created_at),
-        desc(UndoJournalEntry.id)).limit(limit))).scalars().all()
+        desc(entry.created_at), desc(entry.id)).limit(limit))).all()
     return [entry_out(row) for row in rows]
 
 

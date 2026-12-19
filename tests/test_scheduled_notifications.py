@@ -250,7 +250,10 @@ def test_restart_recovery_records_one_attention_notification(tmp_path, monkeypat
 def test_backfill_pre_batch_automation(tmp_path, monkeypatch):
     client = _api_client(tmp_path, monkeypatch)
     h = _auth(client)
-    auto_id = _make_automation(client, h, "chat", name="Old auto")
+    # FIX29-B: chat automations require a message at create now;
+    # this call predated that validation and never reached reconcile.
+    auto_id = _make_automation(client, h, "chat", name="Old auto",
+                               config={"message": "Hello"})
 
     async def _backdate():
         from backend.database import AsyncSessionLocal

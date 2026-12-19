@@ -322,14 +322,16 @@ async def get_current_user(
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Sign in is required")
 
     token_hash = _hash_token(token)
-    result = await db.execute(
-        select(AuthSession, User)
-        .join(User, User.id == AuthSession.user_id)
+    # FIX29-B: only the User is returned — selecting the AuthSession
+    # entity too hydrated it (and dragged its columns) on every
+    # authenticated request for nothing.
+    user = await db.scalar(
+        select(User)
+        .join(AuthSession, User.id == AuthSession.user_id)
         .where(AuthSession.token_hash == token_hash, AuthSession.expires_at > datetime.now(UTC))
     )
-    record = result.first()
-    if record is not None:
-        return record[1]
+    if user is not None:
+        return user
 
     # P7-2 personal API token: Authorization header only (never the
     # cookie — a PAT in a cookie would dodge the CSRF double-submit
