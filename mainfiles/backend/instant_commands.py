@@ -1198,6 +1198,17 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
             seconds = unit_seconds
         elif amount_text in ("half a", "half an", "half"):
             seconds = unit_seconds // 2
+        elif amount_text in ("three quarters of an",
+                             "three quarters of a",
+                             "three quarters", "three quarter"):
+            # FIX39-BACKEND: "timer for three quarters of an
+            # hour" fell through while "quarter hour" worked.
+            seconds = unit_seconds * 3 // 4
+        elif amount_text in ("one and a half", "1 and a half",
+                             "an and a half", "a and a half"):
+            # FIX39-BACKEND: "timer for one and a half hours"
+            # fell through while the reminder span worked.
+            seconds = unit_seconds * 3 // 2
         elif amount_text in ("quarter a", "quarter an",
                              "quarter", "a quarter",
                              "quarter of an", "quarter of a"):
@@ -2465,6 +2476,46 @@ def _parse_reminder(rest: str) -> dict[str, Any] | None:
     # FIX22-E2E: normalise first so the recurring/unsupported
     # guards below also see spelled-out times ("every five
     # minutes" must still refuse as recurring).
+    # FIX39-BACKEND: "at five o'clock pm" / "at 5 o'clock pm"
+    # saved due-less titled with the clock (or refused whole
+    # in the leading form), "at five thirty in the evening"
+    # refused whole, and "in three quarters of an hour" /
+    # "in 1/2 hour" saved due-less titled with the span —
+    # while "at five pm", "at five thirty pm" and "in quarter
+    # hour" worked. Rewrite each stated clock/span to the
+    # canonical form the grammar already honours; without
+    # am/pm or a day part the o'clock clock stays ambiguous
+    # and refuses whole downstream, and a title merely
+    # mentioning the words (no "at"/"in") is untouched.
+    rest = re.sub(
+        r"\bat\s+(\d{1,2}|one|two|three|four|five|six|seven|"
+        r"eight|nine|ten|eleven|twelve)\s+o'clock\s*(am|pm)\b",
+        r"at \1 \2", rest, flags=re.IGNORECASE)
+    rest = re.sub(
+        r"\bat\s+(\d{1,2}(?::\d{2})?|(?:one|two|three|four|five|"
+        r"six|seven|eight|nine|ten|eleven|twelve)"
+        r"(?:\s+(?:oh\s+\w+|ten|eleven|twelve|thirteen|fourteen|"
+        r"fifteen|sixteen|seventeen|eighteen|nineteen|twenty|"
+        r"thirty|forty|fifty)(?:[\s-](?:one|two|three|four|five|"
+        r"six|seven|eight|nine))?)?)"
+        r"\s+in the (morning|afternoon|evening|night)\b",
+        lambda m: "at " + m.group(1) + " " + (
+            "am" if m.group(2).lower() == "morning" else "pm"),
+        rest, flags=re.IGNORECASE)
+    rest = re.sub(
+        r"\bin\s+three quarters?(?:\s+of\s+an?)?\s+hours?\b",
+        "in 45 minutes",
+        rest, flags=re.IGNORECASE)
+    def _fraction_span(m: re.Match) -> str:
+        num, den = int(m.group(1)), int(m.group(2))
+        unit_minutes = 60 if m.group(3).lower().startswith(
+            "hour") else 1
+        if den == 0 or (num * unit_minutes) % den:
+            return m.group(0)
+        return "in %d minutes" % (num * unit_minutes // den)
+    rest = re.sub(
+        r"\bin\s+(\d+)\s*/\s*(\d+)\s+(hours?|minutes?)\b",
+        _fraction_span, rest, flags=re.IGNORECASE)
     rest = _normalise_reminder_word_numbers(rest)
     # FIX35-BACKEND: "at 5p.m. to call" saved a due-less reminder
     # titled with the whole phrase — the dotted meridiem the

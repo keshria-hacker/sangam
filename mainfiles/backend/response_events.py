@@ -873,6 +873,22 @@ _SECRET_PATTERNS = [
     re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:(?:[a-z][a-z0-9_-]{0,40}?)?(?:seed[_-]?phrase|seed[_-]?words|recovery[_-]?words|mnemonic)|crypto[_-]?seed|bip39[_-]?mnemonic)[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{4,}([\"']?)"),
     re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:card[_-]?cvc|gift[_-]?card[_-]?(?:number|pin)|iban[_-]?code|swift[_-]?bic)[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{3,}([\"']?)"),
     re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:licen[cs]e|activation|product|serial|recovery|security|consumer|app|client|server|service|account|api|access|private|signing|encryption|master|secret)[_-]?key[_-](?:text|data|string|material|content|value|hex)[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{4,}([\"']?)"),
+    # FIX39-BACKEND: parity gaps in the FIX38 class — the *_no
+    # spelling of identity/financial numbers (aadhaar_no/pan_no/
+    # ssn_no/bank_account_no/account_no/routing_no/iban_no;
+    # passport_no/credit_card_no were known), cvv_code/cvc_code
+    # (cvv_number/card_cvc were known), secret_question_answer,
+    # session_id_value/cookie_id, biometric identifiers
+    # (fingerprint_id/face_id_data/iris_scan/palm_print/
+    # biometric_data; templates/voice_print were known),
+    # medical/insurance/policy/imei/sim numbers,
+    # seed_phrase_value/license_key_code (the *_value/_code
+    # suffix broke the known labels), subscription_key,
+    # password_hash_value and a bare passport label. Ordinary
+    # sort_key/cache_key/status_code/account_id/policy_id/
+    # passport_type/insurance_type stay readable.
+    # Mirrored in the other scrub list.
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:aadha+r[_-]?no|pan[_-]?no|ssn[_-]?no|social[_-]?security[_-]?no|bank[_-]?account[_-]?no|account[_-]?no|routing[_-]?no|iban[_-]?no|ration[_-]?card[_-]?no|driving[_-]?licen[cs]e[_-]?no|medical[_-]?record[_-]?no|insurance[_-]?no|policy[_-]?no|imei[_-]?no|sim[_-]?no|cvv[_-]?code|cvc[_-]?code|secret[_-]?question[_-]?answer|session[_-]?id[_-]?value|cookie[_-]?id|fingerprint[_-]?id|face[_-]?id[_-]?data|iris[_-]?scan|palm[_-]?print|biometric[_-]?data|health[_-]?id|seed[_-]?phrase[_-]?value|license[_-]?key[_-]?code|subscription[_-]?key|password[_-]?hash[_-]?value|passport|psk)[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{3,}([\"']?)"),
 ]
 
 

@@ -142,7 +142,7 @@ DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         # FIX29-SEC: cryptsetup luksFormat / sgdisk --zap /
         # pvcreate on a device destroy its contents the same way.
         re.compile(r"\b(?:mkfs|mke2fs|mkswap)\b"
-                   r"|\bcryptsetup\b[^;&|]*\bluksFormat\b"
+                   r"|\bcryptsetup\b[^;&|]*\bluks(?:Format|Erase)\b"
                    r"|\bsgdisk\b[^;&|]*--zap"
                    r"|\b(?:pvcreate|vgcreate)\b[^;&|]*\s/dev/"
                    # FIX34-BACKEND: fdisk/parted on a device
@@ -266,7 +266,13 @@ DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
             r"(?:" + _GIT_FORCE + r"[^;&|]*" + _GIT_DEFAULT
             + r"|" + _GIT_DEFAULT + r"[^;&|]*" + _GIT_FORCE
             + r"|\+(?:HEAD:)?(?:refs/heads/)?"
-            r"(?:main|master)(?![\w/-]))"),
+            r"(?:main|master)(?![\w/-])"
+            # FIX39-BACKEND: deleting the default branch on the
+            # remote (--delete main / :main) is the force-push
+            # twin; deleting a feature branch stays ask-tier.
+            r"|(?:--delete|-d)\s+(?:refs/heads/)?"
+            r"(?:main|master)(?![\w/-])"
+            r"|\s:(?:refs/heads/)?(?:main|master)(?![\w/-]))"),
         "Force-pushing the default branch rewrites shared history. "
         "Push to a feature branch, or force-push by hand after review.",
     ),
@@ -422,6 +428,12 @@ DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
             # aws s3 rm <key>) stay ask-tier.
             r"|\bkubectl\s+delete\s+(?:deployment|deploy|"
             r"statefulset|daemonset|pvc|persistentvolumeclaim)\b"
+            # FIX39-BACKEND: kubectl delete all/pv and pulumi
+            # destroy are the namespace/terraform-destroy twins
+            # (delete pod stays ask-tier).
+            r"|\bkubectl\s+delete\s+(?:all|pv|"
+            r"persistentvolume)\b"
+            r"|\bpulumi\s+destroy\b"
             r"|\bhelm\s+(?:uninstall|delete)\b"
             r"|\bdocker\s+(?:rm|rmi)\b[^;&|]*\$\(\s*docker\s+"
             r"(?:ps|images)\b"
@@ -457,10 +469,17 @@ DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "destructive-bash/credential-read",
         re.compile(
             r"\b(?:cat|head|tail|less|more|base64|xxd|od|strings)"
-            r"\b[^;&|]*\s['\"]?(?:/etc/shadow\b"
+            r"\b[^;&|]*\s['\"]?(?:/etc/(?:shadow|gshadow)\b"
             r"|(?:~[A-Za-z0-9_-]*|\$\{?HOME\}?|/home/[^/\s'\"]+)"
             r"/\.ssh/id_[A-Za-z0-9_-]+(?![A-Za-z0-9_-])"
-            r"(?!\.pub\b))"),
+            r"(?!\.pub\b)"
+            # FIX39-BACKEND: the other credential files a read
+            # hands to the model/transcript — cloud/kube/
+            # docker/gh credentials and .netrc (the id_rsa
+            # twin). The .pub half and ordinary reads stay.
+            r"|(?:~[A-Za-z0-9_-]*|\$\{?HOME\}?|/home/[^/\s'\"]+)"
+            r"/(?:\.aws/credentials|\.netrc|\.kube/config|"
+            r"\.docker/config\.json|\.config/gh/hosts\.yml)\b)"),
         "Reading a credential file would hand the secret to "
         "the model and the transcript. It is never an agent "
         "action.",

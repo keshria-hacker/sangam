@@ -5636,6 +5636,23 @@ _SECRET_KEY_RE = re.compile(
     r"(?:biometric|fingerprint|face)[_-]?template|"
     r"voice[_-]?print|retina[_-]?scan|kerberos[_-]?keytab|"
     r"private[_-]?value|"
+    # FIX39-BACKEND: *_no identity/financial numbers, cvv/cvc
+    # codes, secret-question answer, cookie_id, biometric
+    # identifiers, medical/insurance/policy/imei/sim numbers,
+    # subscription_key, bare passport and psk rode through the
+    # bundle/history key check. account_id/policy_id stay.
+    r"aadha+r[_-]?no|pan[_-]?no|ssn[_-]?no|"
+    r"social[_-]?security[_-]?no|bank[_-]?account[_-]?no|"
+    r"account[_-]?no|routing[_-]?no|iban[_-]?no|"
+    r"ration[_-]?card[_-]?no|driving[_-]?licen[cs]e[_-]?no|"
+    r"medical[_-]?record[_-]?no|insurance[_-]?no|"
+    r"policy[_-]?no|imei[_-]?no|sim[_-]?no|"
+    r"cvv[_-]?code|cvc[_-]?code|"
+    r"secret[_-]?question[_-]?answer|cookie[_-]?id|"
+    r"fingerprint[_-]?id|face[_-]?id[_-]?data|"
+    r"iris[_-]?scan|palm[_-]?print|biometric[_-]?data|"
+    r"health[_-]?id|subscription[_-]?key|"
+    r"(?<![A-Za-z])(?:passport|psk)(?![A-Za-z])|"
     r"(?<![A-Za-z])(?:pin|otp)(?![A-Za-z]))",
     re.IGNORECASE)
 # P24-AUTO-AGENT: a numeric value under a secret name is still a
