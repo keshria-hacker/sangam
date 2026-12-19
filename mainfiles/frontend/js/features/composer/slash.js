@@ -105,12 +105,14 @@ export function initSlashMenu(textarea, signal, { workspaceCommands } = {}) {
   let items = [];
   let active = 0;
   let tokenStart = -1; // index in the textarea value where the "/" token starts
+  let tokenEnd = -1; // caret index the token ends at; any other caret is stale
 
   function close() {
     menu.classList.add('hidden');
     menu.innerHTML = '';
     items = [];
     tokenStart = -1;
+    tokenEnd = -1;
     // FIX11-UI: hand the textarea its plain name back.
     if (textarea.getAttribute('aria-controls') === menu.id) {
       textarea.removeAttribute('aria-controls');
@@ -162,6 +164,13 @@ export function initSlashMenu(textarea, signal, { workspaceCommands } = {}) {
     // (click / arrows). Slicing from the stale token start to the
     // new caret deleted the draft between them — refuse instead.
     const caret = textarea.selectionStart ?? textarea.value.length;
+    // FIX37-A: the token must end exactly at a collapsed caret.
+    // ArrowLeft/click/selection left the menu open and Enter ran
+    // the command on a truncated token ("keep /chat" -> "keep t").
+    if (caret !== tokenEnd || textarea.selectionEnd !== caret) {
+      close();
+      return;
+    }
     const token = tokenStart >= 0 ? textarea.value.slice(tokenStart, caret) : '';
     if (!/^\/[a-zA-Z0-9-]*$/.test(token)
         || (tokenStart > 0 && !/\s/.test(textarea.value[tokenStart - 1]))) {
@@ -205,6 +214,7 @@ export function initSlashMenu(textarea, signal, { workspaceCommands } = {}) {
     const match = /(?:^|\s)\/([a-zA-Z0-9-]*)$/.exec(beforeCursor);
     if (!match) { close(); return; }
     tokenStart = pos - match[1].length - 1;
+    tokenEnd = pos;
     const query = match[1].toLowerCase();
     items = commands.filter((c) => c.cmd.startsWith(query));
     // FIX27-A: no match closed silently and Enter sent "/zzzz";
@@ -217,6 +227,17 @@ export function initSlashMenu(textarea, signal, { workspaceCommands } = {}) {
     active = Math.max(0, items.findIndex((c) => !c.unavailable?.()));
     menu.scrollTop = 0;
     render();
+  }, { signal });
+
+  // FIX37-A: moving the caret/selection away from the token end
+  // (arrows, click, Ctrl+A, Home) closes the menu at once, so a
+  // later Enter sends the draft instead of running a stale command
+  // or being swallowed. Typing keeps the caret at tokenEnd.
+  document.addEventListener('selectionchange', () => {
+    if (menu.classList.contains('hidden')) return;
+    if (document.activeElement !== textarea
+        || textarea.selectionStart !== tokenEnd
+        || textarea.selectionEnd !== tokenEnd) close();
   }, { signal });
 
   textarea.addEventListener('keydown', (e) => {
