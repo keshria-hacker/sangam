@@ -1448,6 +1448,11 @@ async function openForm(bodyEl, agent) {
     }
   });
   wrap.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'nearest' });
+  // FIX48-C: opening scrolled the form into view but left focus on
+  // the New agent/Edit trigger, which scrolls off-screen (measured
+  // focusY -191 at 320) — keyboard/SR users were left behind while
+  // every other create form focuses its first field.
+  form.querySelector('input[name="name"]')?.focus({ preventScroll: true });
 }
 
 const activeRunPanels = new WeakMap();

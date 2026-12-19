@@ -1005,7 +1005,10 @@
 [data-motion-storyboard] img{width:100%;border-radius:var(--radius-12);display:block;}
 [data-motion-history] > div{display:flex;gap:var(--space-4);align-items:center;margin-bottom:var(--space-3);}
 @media (max-width:760px){
-  .image-gen-controls{grid-template-columns:1fr 1fr;}
+  /* FIX48-C: two fixed columns squeezed the three selects to 97px
+     at 320 ("Sangam's image maker" truncated); auto-fit wraps to
+     one usable column on narrow phones, two when they fit. */
+  .image-gen-controls{grid-template-columns:repeat(auto-fit,minmax(min(10rem,100%),1fr));}
   .image-gen-controls .btn-primary{grid-column:1/-1;justify-self:end;}
   .image-ops-files,[data-le-fields]{grid-template-columns:1fr;}
   .vs-controls .btn-primary{flex:1 1 auto;}

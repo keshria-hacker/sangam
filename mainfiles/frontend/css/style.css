@@ -3115,6 +3115,15 @@ label.settings-hint > select, label.settings-hint > textarea{max-width:100%;}
 .provider-status-row .provider-state{font-size:var(--text-meta); color:var(--text-tertiary);}
 .provider-status-row .provider-state.online{color:var(--success);}
 .provider-status-row .provider-state.local{color:var(--warning);}
+/* FIX48-C: the key field is flex:1/min-width:0, so on phones the
+   name + state + Save squeezed it to 38-70px at 320/390 (measured,
+   all 9 providers) instead of wrapping. A usable basis wraps it to
+   its own line; desktop keeps growing to the same width. */
+.provider-status-row > .provider-key-input{flex:1 1 12rem;}
+/* FIX48-C: .studio-name-input's min-width:12em lost to the later
+   .provider-key-input{min-width:0} (equal specificity) — the theme
+   name field measured 93px at 320. Scope it so the minimum holds. */
+.studio-row > .studio-name-input{min-width:min(12em,100%);}
 
 .provider-key-input{
   flex:1; min-width:0;
@@ -5708,6 +5717,12 @@ body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="no
   .kn-mem-controls :is(input:not([type="checkbox"]):not([type="radio"]),select,textarea){flex:1 1 10rem;min-width:0;}
   .vs-controls{flex-wrap:wrap;}
   .vs-controls :is(input:not([type="checkbox"]):not([type="radio"]),select,textarea){flex:1 1 10rem;min-width:0;}
+  /* FIX48-C: toolbar search squeezed to 51px at 320 (Extensions)
+     beside the kind filter + count; wrap to a usable width. */
+  .sg-toolbar > input[type="search"]{flex:1 1 12rem;min-width:0;}
+  /* FIX48-C: a textarea's wrapping label is the flex item, so the
+     field rule above never widened it (DevQA approach 109px). */
+  .kn-mem-controls > label:has(> textarea){flex:1 1 12rem;min-width:0;}
 }
 /* FIX2-SCREENS: layout shift on first open (measured CLS Home
    0.39 desktop / 0.71 mobile, Library Skills 0.56/0.58, Night
