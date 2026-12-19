@@ -261,7 +261,10 @@ async def list_gateway_models(db: Any, user_id: str) -> list[dict[str, Any]]:
     # auto variants present in the catalogue are already listed above;
     # plain "auto" resolves to Sangam's default model when one exists.
     try:
-        default = await llm.default_model_id(db, user_id=user_id)
+        # FIX47-D: derive from the catalogue already fetched —
+        # default_model_id alone probed every provider again.
+        default = await llm.default_model_id(
+            db, user_id=user_id, models=catalog)
     except Exception:  # noqa: BLE001
         default = None
     if default:
@@ -289,10 +292,27 @@ async def list_gateway_models(db: Any, user_id: str) -> list[dict[str, Any]]:
     return entries
 
 
-async def _default_or_error(db: Any, user_id: str, what: str) -> str:
+# FIX47-D: one resolution context per batch. Validating N gateway
+# aliases re-ran resolve_model N times, and each run probed every
+# linked provider for the catalogue (plus alias/agent/workspace/
+# combo reads) — 10 aliases = 10 catalogue rounds on one save.
+# The context memoises each read; a single resolve creates its
+# own, so answers are identical, just fetched once.
+async def _ctx_value(ctx: dict, key: str, loader: Any) -> Any:
+    if key not in ctx:
+        ctx[key] = await loader()
+    return ctx[key]
+
+
+async def _default_or_error(db: Any, user_id: str, what: str,
+                            ctx: dict | None = None) -> str:
     default = None
     try:
-        default = await llm.default_model_id(db, user_id=user_id)
+        if ctx is not None and "catalog" in ctx:
+            default = await llm.default_model_id(
+                db, user_id=user_id, models=ctx["catalog"])
+        else:
+            default = await llm.default_model_id(db, user_id=user_id)
     except Exception:  # noqa: BLE001
         default = None
     if not default:
@@ -306,7 +326,7 @@ async def _default_or_error(db: Any, user_id: str, what: str) -> str:
 
 async def resolve_model(  # noqa: PLR0912, PLR0911 — one linear resolution order; splitting would scatter it
         db: Any, user_id: str, requested: str,
-        *, _depth: int = 0) -> ResolvedModel:
+        *, _depth: int = 0, _ctx: dict | None = None) -> ResolvedModel:
     """Resolve a caller-supplied model id to an underlying Sangam model.
 
     Order: user alias → agent/ → workspace/ → combo/ → auto → exact
@@ -323,10 +343,13 @@ async def resolve_model(  # noqa: PLR0912, PLR0911 — one linear resolution ord
             400, f"{EMBEDDING_MODEL_ID} is an embeddings model; use POST /v1/embeddings",
             code="not_a_chat_model", param="model")
 
+    ctx = _ctx if _ctx is not None else {}
     if _depth == 0:
-        aliases = await load_aliases(db, user_id)
+        aliases = await _ctx_value(
+            ctx, "aliases", lambda: load_aliases(db, user_id))
         if name in aliases:
-            resolved = await resolve_model(db, user_id, aliases[name], _depth=1)
+            resolved = await resolve_model(
+                db, user_id, aliases[name], _depth=1, _ctx=ctx)
             resolved.requested = name
             resolved.kind = "alias"
             resolved.extra["sangam_alias_target"] = aliases[name]
@@ -338,10 +361,11 @@ async def resolve_model(  # noqa: PLR0912, PLR0911 — one linear resolution ord
         if lowered.startswith(prefix):
             key = name[len(prefix):].strip()
             if kind == "agent":
-                for agent in await _agents(db, user_id):
+                for agent in await _ctx_value(
+                        ctx, "agents", lambda: _agents(db, user_id)):
                     if key in (agent.id, slugify(agent.name)):
                         model_id = agent.model_id or await _default_or_error(
-                            db, user_id, f"Agent {agent.name!r}")
+                            db, user_id, f"Agent {agent.name!r}", ctx)
                         system = (agent.system_prompt or "").strip() or None
                         try:
                             from .api_routes.agents_routes import (  # noqa: PLC0415 — route module; avoid import cycle at startup
@@ -361,16 +385,18 @@ async def resolve_model(  # noqa: PLR0912, PLR0911 — one linear resolution ord
                             requested=name, model_id=model_id, kind="agent",
                             display_name=agent.name, system_prompt=system)
             elif kind == "workspace":
-                for project in await _workspaces(db, user_id):
+                for project in await _ctx_value(
+                        ctx, "workspaces", lambda: _workspaces(db, user_id)):
                     if key in (project.id, slugify(project.name)):
                         model_id = project.default_model or await _default_or_error(
-                            db, user_id, f"Workspace {project.name!r}")
+                            db, user_id, f"Workspace {project.name!r}", ctx)
                         return ResolvedModel(
                             requested=name, model_id=model_id, kind="workspace",
                             display_name=project.name,
                             system_prompt=(project.instructions or "").strip() or None)
             else:
-                for combo in await load_user_combos(db, user_id):
+                for combo in await _ctx_value(
+                        ctx, "combos", lambda: load_user_combos(db, user_id)):
                     if key == slugify(combo["name"]) or key == combo["name"]:
                         # First step answers; the combo chain is the
                         # fallback chain llm.py already resolves from it.
@@ -383,11 +409,12 @@ async def resolve_model(  # noqa: PLR0912, PLR0911 — one linear resolution ord
                 "GET /v1/models lists what this key can use.",
                 code="model_not_found", param="model")
 
-    catalog = await _catalog(db, user_id)
+    catalog = await _ctx_value(
+        ctx, "catalog", lambda: _catalog(db, user_id))
     if lowered == "auto":
         return ResolvedModel(
             requested=name, kind="auto", display_name="Sangam default model",
-            model_id=await _default_or_error(db, user_id, "auto"))
+            model_id=await _default_or_error(db, user_id, "auto", ctx))
     for model in catalog:
         if model.id == name:
             return ResolvedModel(requested=name, model_id=model.id, kind="model",
@@ -425,6 +452,29 @@ async def resolve_model(  # noqa: PLR0912, PLR0911 — one linear resolution ord
         "alias this account can use; add provider keys or local models "
         "in Settings → Models to widen it.",
         code="model_not_found", param="model")
+
+
+async def resolve_models(db: Any, user_id: str,
+                         targets: Any) -> list[ResolvedModel]:
+    """Resolve many ids sharing one catalogue/context (FIX47-D)."""
+    ctx: dict = {}
+    return [await resolve_model(db, user_id, target, _ctx=ctx)
+            for target in targets]
+
+
+async def validate_alias_targets(db: Any, user_id: str,
+                                 aliases: dict[str, str]) -> None:
+    """Every alias target must resolve — one shared context, and
+    the refusal still names the offending alias (FIX47-D)."""
+    ctx: dict = {}
+    for alias, target in aliases.items():
+        try:
+            await resolve_model(db, user_id, target, _ctx=ctx)
+        except GatewayError as exc:
+            raise GatewayError(
+                400, f"Alias {alias!r} points at {target!r}, which does not "
+                f"resolve: {exc.message}",
+                code="invalid_aliases", param="aliases") from None
 
 
 # ---------------------------------------------------------------------------

@@ -40,6 +40,7 @@ let historySearchRequest;
 let historySearchTimer;
 let archivedView = false;
 let historyFilters = {};
+let lastHistoryRender = null; // FIX47-D: identical-render skip
 const mobileSidebarLayout = window.matchMedia('(max-width: 900px)');
 const sidebarPreference = 'sangam-sidebar-layout';
 const sidebarMin = 220;
@@ -614,13 +615,35 @@ export function renderChatHistory(filter) {
   var container = elements.chatHistory;
   if (!container) return;
 
-  const focused = document.activeElement;
-  const focusedChat = container.contains(focused) && focused.closest('[data-chat-id]');
-  container.innerHTML = '';
   const matchingSearch = historySearch.query === q && historySearch.archived === archivedView
     && !historySearch.accountSignal?.aborted;
   const status = useSearchResults ? (matchingSearch ? historySearch.status : 'loading') : historyListStatus;
   const allChats = useSearchResults ? (matchingSearch ? historySearch.chats : []) : getChats();
+  // FIX47-D: callers re-render on every turn end / title update /
+  // list reload; rebuilding hundreds of rows (and their listeners)
+  // for an identical list churned DOM and focus. Fingerprint
+  // every input the rows depend on — query, filters, status,
+  // active chat, pins, cursor, day bucket, row fields — and skip
+  // the rebuild when nothing shown would change. Focus and any
+  // inline rename in progress survive untouched.
+  const fingerprint = JSON.stringify([
+    q, archivedView, historyFilters, status, historyListStatus,
+    getActiveChatId(), getPinnedIds(),
+    useSearchResults ? historySearch.cursor : historyListCursor,
+    new Date().toDateString(),
+    allChats.map((c) => [c.id, c.title, c.summary, c.group_name,
+      c.updated_at]),
+  ]);
+  if (lastHistoryRender?.container === container
+      && lastHistoryRender.fingerprint === fingerprint
+      && container.childNodes.length) {
+    syncFilterButton();
+    return;
+  }
+  lastHistoryRender = { container, fingerprint };
+  const focused = document.activeElement;
+  const focusedChat = container.contains(focused) && focused.closest('[data-chat-id]');
+  container.innerHTML = '';
   if (status === 'error') {
     appendHistoryStatus(container, 'Your chat history could not load. Your chats are safe on this computer.', useSearchResults ? searchHistory : loadChatList);
   } else if (status === 'loading') {

@@ -57,7 +57,7 @@ from backend.team_pipeline import (
 )
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field, StrictBool
-from sqlalchemy import desc, func, select
+from sqlalchemy import case, desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 
@@ -188,21 +188,45 @@ async def list_goal_artifacts(
     db: AsyncSession = Depends(get_db),
     user=Depends(get_current_user),
 ):
-    """List the caller's goal artifacts, newest first."""
+    """List the caller's goal artifacts, newest first.
+
+    FIX47-D: light list — every row hauled, parsed and shipped
+    checkpoints_json + evidence_json whole (50 artifacts in the
+    bench: 1.09 MB) although no screen reads them from the list.
+    Counts ride instead (SQL json length; a corrupt/non-array
+    blob counts 0, matching goal_artifact_to_dict's fallback);
+    checkpoints/evidence are omitted, not emptied. Detail,
+    export and create still return them whole."""
     _require_teams()
-    rows = (
-        (
-            await db.execute(
-                select(TeamGoalArtifact)
-                .where(TeamGoalArtifact.user_id == user.id)
-                .order_by(desc(TeamGoalArtifact.created_at))
-                .limit(50)
-            )
-        )
-        .scalars()
-        .all()
-    )
-    return {"artifacts": [goal_artifact_to_dict(r) for r in rows]}
+
+    def _count(column):
+        # json_valid first: json_type raises on a corrupt blob,
+        # and CASE short-circuits in SQLite.
+        return case(
+            (func.json_valid(column)
+             & (func.json_type(column) == "array"),
+             func.json_array_length(column)),
+            else_=0)
+
+    rows = (await db.execute(
+        select(TeamGoalArtifact.id, TeamGoalArtifact.run_ref,
+               TeamGoalArtifact.goal,
+               _count(TeamGoalArtifact.checkpoints_json)
+               .label("checkpoint_count"),
+               _count(TeamGoalArtifact.evidence_json)
+               .label("evidence_count"),
+               TeamGoalArtifact.created_at,
+               TeamGoalArtifact.updated_at)
+        .where(TeamGoalArtifact.user_id == user.id)
+        .order_by(desc(TeamGoalArtifact.created_at))
+        .limit(50))).all()
+    return {"artifacts": [{
+        "id": r.id, "run_ref": r.run_ref, "goal": r.goal,
+        "checkpoint_count": int(r.checkpoint_count or 0),
+        "evidence_count": int(r.evidence_count or 0),
+        "created_at": r.created_at.isoformat() if r.created_at else None,
+        "updated_at": r.updated_at.isoformat() if r.updated_at else None,
+    } for r in rows]}
 
 
 @router.post("/teams/pipeline/goals", status_code=201)

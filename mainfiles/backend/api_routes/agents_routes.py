@@ -28,7 +28,12 @@ from backend.run_history import (
     replay_stream_events,
     step_to_dict,
 )
-from backend.conditional_json import conditional_json
+from backend.conditional_json import (
+    conditional_json,
+    light_fingerprint_etag,
+    not_modified,
+    presented_etags,
+)
 from fastapi import Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field, field_validator
@@ -2332,6 +2337,56 @@ async def list_delegated_runs(request: Request,
                               current_user=Depends(get_current_user)):
     from ..models import AgentRun
 
+    # FIX47-D: fingerprint light first when the client presents a
+    # validator. The 5 s poll hauled every row's error whole (20 x
+    # 50 KB in the bench: 1.0 MB body, ~3.9 MB peak) and hashed it
+    # just to earn its 304. Length + head/tail of the text columns
+    # plus every scalar fingerprint the payload; unchanged answers
+    # 304 without error/title leaving SQLite, changed serves the
+    # identical body below. First poll (no validator) is one query
+    # as before, its ETag derived from the same light fields.
+    def _light(text_value):
+        value = text_value or ""
+        return [len(value), value[:64], value[-64:]]
+
+    def _etag(light_rows):
+        return light_fingerprint_etag([
+            [r[0], _light(r[1]), r[2], _light(r[3]), r[4], r[5],
+             _light(r[6]), r[7]] for r in light_rows])
+
+    if request is not None and presented_etags(request):
+        light = (await db.execute(select(
+            AgentRun.id,
+            func.substr(AgentRun.title, 1, 64)
+            .label("title_head"),
+            AgentRun.status,
+            func.substr(AgentRun.model, 1, 64).label("model_head"),
+            AgentRun.tokens, AgentRun.cost_usd,
+            func.substr(AgentRun.error, 1, 64).label("error_head"),
+            AgentRun.created_at,
+            func.length(func.coalesce(AgentRun.title, ""))
+            .label("title_len"),
+            func.substr(AgentRun.title, -64).label("title_tail"),
+            func.length(func.coalesce(AgentRun.model, ""))
+            .label("model_len"),
+            func.substr(AgentRun.model, -64).label("model_tail"),
+            func.length(func.coalesce(AgentRun.error, ""))
+            .label("error_len"),
+            func.substr(AgentRun.error, -64).label("error_tail"),
+        ).where(
+            AgentRun.user_id == current_user.id,
+            AgentRun.kind == "delegated").order_by(
+            AgentRun.created_at.desc()).limit(20))).all()
+        etag = light_fingerprint_etag([[
+            r.id, [r.title_len, r.title_head or "", r.title_tail or ""],
+            r.status,
+            [r.model_len, r.model_head or "", r.model_tail or ""],
+            r.tokens, r.cost_usd,
+            [r.error_len, r.error_head or "", r.error_tail or ""],
+            r.created_at] for r in light])
+        unchanged = not_modified(request, etag)
+        if unchanged is not None:
+            return unchanged
     # FIX19-SPEED: light columns — this 5 s poll never returns
     # steps_json, but the full entity hauled it (Text) for 20 runs
     # on every tick. error stays: it is part of the payload.
@@ -2349,4 +2404,7 @@ async def list_delegated_runs(request: Request,
         "model": r.model, "tokens": r.tokens, "cost_usd": r.cost_usd,
         "error": r.error,
         "created_at": r.created_at.isoformat() if r.created_at else None,
-    } for r in rows]})
+    } for r in rows]}, etag=_etag([
+        (r.id, r.title, r.status, r.model, r.tokens, r.cost_usd,
+         r.error, r.created_at) for r in rows])
+        if request is not None else None)

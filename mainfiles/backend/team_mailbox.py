@@ -53,6 +53,7 @@ only.
 from __future__ import annotations
 
 import json
+import time
 import uuid
 from datetime import UTC, datetime
 from typing import Any
@@ -337,28 +338,66 @@ def _context_pct(tokens: int | None, context_window: int | None) -> float | None
     return round(min(100.0, 100.0 * max(0, int(tokens)) / context_window), 1)
 
 
+# FIX47-D: the 5 s monitor poll probed every linked provider (plus
+# Ollama) TWICE per tick to earn its 304 — default_model_id ran its
+# own list_models round, then the context windows ran another.
+# One catalogue snapshot (default + windows) per user, fresh for
+# 30 s (the GET /models fresh window), serves both monitors; the
+# rows themselves still read live every poll, so state/tokens are
+# never stale. A provider key added mid-window shows in the
+# monitor's context % within 30 s. Bounded like the other
+# catalogue caches; a failed probe is not cached.
+_MONITOR_CATALOG_TTL_SECONDS = 30.0
+_MONITOR_CATALOG_MAX = 8
+_monitor_catalog_cache: dict[str, tuple[float, str | None, dict[str, int]]] = {}
+
+
+def reset_monitor_catalog_cache() -> None:
+    """Forget cached monitor catalogues (tests)."""
+    _monitor_catalog_cache.clear()
+
+
+async def _monitor_catalog(
+        db: Any, user_id: str) -> tuple[str | None, dict[str, int]]:
+    cached = _monitor_catalog_cache.get(user_id)
+    if cached is not None and \
+            time.monotonic() - cached[0] < _MONITOR_CATALOG_TTL_SECONDS:
+        return cached[1], cached[2]
+    try:
+        from .llm import default_model_id, list_models
+
+        models = await list_models(db, user_id=user_id)
+    except Exception:  # noqa: BLE001 — catalog failure means unknown
+        return None, {}
+    windows: dict[str, int] = {}
+    for info in models:
+        if info.context_window and info.id not in windows:
+            windows[info.id] = int(info.context_window)
+    try:
+        default = await default_model_id(
+            db, user_id=user_id, models=models)
+    except Exception:  # noqa: BLE001 — default model is best-effort
+        default = None
+    if len(_monitor_catalog_cache) >= _MONITOR_CATALOG_MAX \
+            and user_id not in _monitor_catalog_cache:
+        _monitor_catalog_cache.clear()
+    _monitor_catalog_cache[user_id] = (time.monotonic(), default, windows)
+    return default, windows
+
+
 async def _model_context_windows(
         db: Any, model_ids: Any, user_id: str) -> dict[str, int]:
-    """Context windows for many model ids from ONE catalogue build.
+    """Context windows for many model ids from the monitor snapshot.
 
-    FIX11-PERF: the monitor polls called ``list_models`` once per
-    agent row (20 workers = 20 catalogue rebuilds every poll).
-    First truthy window per id wins, exactly as the per-row scan
-    behaved; catalogue failure means unknown, never a guess."""
+    FIX11-PERF: one catalogue build for the whole poll, not one
+    per agent row. First truthy window per id wins, exactly as
+    the per-row scan behaved; catalogue failure means unknown,
+    never a guess."""
     wanted = {m for m in model_ids if m}
     if not wanted:
         return {}
-    windows: dict[str, int] = {}
-    try:
-        from .llm import list_models
-
-        for info in await list_models(db, user_id=user_id):
-            if info.id in wanted and info.context_window \
-                    and info.id not in windows:
-                windows[info.id] = int(info.context_window)
-    except Exception:  # noqa: BLE001 — catalog failure means unknown
-        return {}
-    return windows
+    _default, windows = await _monitor_catalog(db, user_id)
+    return {m: windows[m] for m in wanted if m in windows}
 
 
 async def _model_context_window(db: Any, model_id: str | None,
@@ -429,12 +468,8 @@ async def monitor_rows_for_team(db: Any, *, user_id: str, team_id: str,
     team = get_team(team_id)
     if team is None:
         raise TeamMailboxError(f"Team not found: {team_id}", status=404)
-    try:
-        from .llm import default_model_id
-
-        default_model = await default_model_id(db, user_id=user_id)
-    except Exception:  # noqa: BLE001 — default model is best-effort
-        default_model = None
+    # FIX47-D: default + windows from the one cached snapshot.
+    default_model, _windows = await _monitor_catalog(db, user_id)
     # FIX11-PERF: one 50-run scan (light columns — steps_json stays
     # in the DB), one override read and one catalogue build for the
     # whole poll. Before, each specialist re-ran all three and the

@@ -134,11 +134,14 @@ def test_team_monitor_batches_queries_and_catalogue(tmp_path, monkeypatch):
         calls["list_models"] += 1
         return [SimpleNamespace(id="mock::m", context_window=1000)]
 
-    async def fake_default(db, user_id=None):
+    async def fake_default(db, user_id=None, models=None):
         return "mock::m"
 
     monkeypatch.setattr(llm, "list_models", fake_list_models)
     monkeypatch.setattr(llm, "default_model_id", fake_default)
+    from backend.team_mailbox import reset_monitor_catalog_cache
+
+    reset_monitor_catalog_cache()
 
     async def run():
         async with AsyncSessionLocal() as db:
