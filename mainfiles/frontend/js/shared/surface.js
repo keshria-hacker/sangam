@@ -276,8 +276,20 @@ const loadingState = new WeakMap();
 const labelsOf = (root) => [...root.querySelectorAll('[data-sg-loading="1"] .sr-only')]
   .map((sr) => sr.textContent.trim()).filter(Boolean);
 function reconcileLoading(root) {
-  for (const region of root.querySelectorAll('[data-sg-busy]')) {
-    if (!region.querySelector('[data-sg-loading] .sg-skeleton-line')) {
+  // FIX41-D: a loading hint whose panel is the surface root itself
+  // (Files) set aria-busy on the root, which querySelectorAll never
+  // returns — busy stuck true after settling (measured Files +
+  // Settings Privacy). A skeleton left inside a closed disclosure
+  // or hidden subtree also held busy forever; only visible
+  // skeletons count as still loading.
+  const regions = [...root.querySelectorAll('[data-sg-busy]')];
+  if (root.dataset?.sgBusy) regions.push(root);
+  for (const region of regions) {
+    const stillLoading = [...region.querySelectorAll(
+      '[data-sg-loading] .sg-skeleton-line')]
+      .some((line) => !line.closest('[hidden]')
+        && !line.closest('details:not([open])'));
+    if (!stillLoading) {
       region.removeAttribute('aria-busy');
       delete region.dataset.sgBusy;
     }
@@ -340,8 +352,14 @@ function fixLoading(root) {
       + '<span class="sg-skeleton sg-skeleton-inline" aria-hidden="true">'
       + '<span class="sg-skeleton-line"></span>'.repeat(2) + '</span>';
     el.querySelector('.sr-only').textContent = text;
-    const region = el.closest(PANEL_SELECTOR) || el.closest('[role="region"]')
-      || el.parentElement;
+    // FIX41-D: the region must live inside the observed surface.
+    // A bare loading hint fell back to #toolViewBody (role=region,
+    // outside the tab container), so reconcile never saw it and
+    // aria-busy stuck true on the whole main region (Files).
+    const panel = el.closest(PANEL_SELECTOR);
+    const regionEl = el.closest('[role="region"]');
+    const region = (panel && root.contains(panel)) ? panel
+      : (regionEl && root.contains(regionEl)) ? regionEl : root;
     if (region && !region.hasAttribute('aria-busy')) {
       region.dataset.sgBusy = '1';
       region.setAttribute('aria-busy', 'true');

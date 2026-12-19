@@ -978,7 +978,9 @@ function buildChatItem(chat, isPinned) {
   item.setAttribute('role', 'button');
   item.setAttribute('tabindex', '0');
   item.setAttribute('title', chat.title);
-  item.setAttribute('aria-label', 'Open chat: ' + chat.title);
+  // FIX41-D: rename was double-click or menu only; F2 is the
+  // keyboard twin (same as spreadsheet sheets), named in the label.
+  item.setAttribute('aria-label', 'Open chat: ' + chat.title + '. Press F2 to rename.');
 
   var iconClass = isPinned ? 'fa-solid fa-thumbtack' : 'fa-regular fa-message';
   // Phase 5: show the rolling summary as a subtitle when available.
@@ -1018,6 +1020,12 @@ function buildChatItem(chat, isPinned) {
         && e.target.closest('.chat-item-menu-btn')) {
       e.preventDefault();
       item.focus();
+      return;
+    }
+    if (e.type === 'keydown' && e.key === 'F2'
+        && !e.target.closest('.chat-item-menu-btn')) {
+      e.preventDefault();
+      startInlineRename(chat.id);
       return;
     }
     if (e.type === 'keydown' && e.key !== 'Enter' && e.key !== ' ') return;

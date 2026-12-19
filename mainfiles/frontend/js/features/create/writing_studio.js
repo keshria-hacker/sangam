@@ -339,7 +339,7 @@ export async function renderWritingStudio(bodyEl) {
         title, authors, year, venue, type,
       })).json();
       out.innerHTML = `
-        <pre class="writing-output">${escapeHtml(data.bibtex)}</pre>
+        <pre class="writing-output writing-code">${escapeHtml(data.bibtex)}</pre>
         <div class="writing-actions">
           <button class="btn-secondary btn-sm" type="button" data-ws-cite-copy>Copy BibTeX</button>
         </div>`;

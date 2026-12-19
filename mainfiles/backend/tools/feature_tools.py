@@ -4334,7 +4334,7 @@ async def delete_life_entry_handler(entry_id: str) -> dict[str, Any]:
 
 delete_life_entry_tool = ToolDefinition(
     name="delete_life_entry",
-    description="Delete one of the user's life entries (reminder, expense, shopping item...). Undo can bring it back. Requires user approval.",
+    description="Delete one of the user's life entries (reminder, expense, shopping item…). Undo can bring it back. Requires user approval.",
     parameters={"type": "object", "properties": {
         "entry_id": {"type": "string"}},
         "required": ["entry_id"], "additionalProperties": False},

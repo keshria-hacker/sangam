@@ -57,7 +57,7 @@ const CODE_LANGUAGES = [
 // One line per editable type that needs it, shown above the editor.
 const EDITOR_HINTS = {
   sheet: 'Spreadsheet — click a cell and type. Start with = for a formula, like =SUM(B2:B5). Export as Excel or CSV when done. No AI needed.',
-  slides: 'Slides — drag slides to reorder, drag blocks to move them, double-click text to type. Present, or export as PowerPoint or PDF. No AI needed.',
+  slides: 'Slides — drag slides to reorder (or use the arrow buttons), drag blocks to move them (arrow keys work too), double-click text to type (or press Enter on it). Present, or export as PowerPoint or PDF. No AI needed.',
   doc: 'Document — write plainly; # makes a heading, - a list, - [ ] a checklist (Markdown). The preview on the right updates as you type.',
   diagram: 'Flowchart lines — A[Start] for a box, A --> B for an arrow, C{Decision?} for a decision. The preview on the right updates as you type.',
   spec: 'Spec document — the plan and task list for a piece of work, written in Markdown. The preview on the right updates as you type.',

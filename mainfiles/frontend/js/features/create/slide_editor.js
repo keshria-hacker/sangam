@@ -18,6 +18,11 @@ const THEMES = {
   chalk: { label: 'Chalkboard', bg: '#1C1A17', ink: '#EFE7D8', accent: '#DFA66B' },
   plain: { label: 'Plain white', bg: '#FFFFFF', ink: '#1A1A1A', accent: '#8A4B12' },
 };
+// FIX41-D: the chalk and oil Krishna artworks share one label, so
+// both pickers showed two identical options. Name the medium, the
+// same words Settings uses for the welcome artwork choice.
+const artworkName = (a) => a.id.endsWith('-chalk') ? `${a.label} — dry chalk`
+  : a.id.endsWith('-oil') ? `${a.label} — oil` : a.label;
 const LAYOUTS = [
   ['title', 'Title slide'],
   ['title-points', 'Title and points'],
@@ -204,7 +209,7 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
         <button type="button" class="btn-secondary btn-sm" data-act="add-picture" ${readOnly ? 'disabled' : ''}><i class="fa-solid fa-image" aria-hidden="true"></i> Add picture</button>
         <label class="settings-hint">Sangam artwork
           <select class="provider-key-input" data-artwork-picker ${readOnly ? 'disabled' : ''}>
-            ${ARTWORK.map((a) => `<option value="${a.id}">${escapeHtml(a.label)}</option>`).join('')}
+            ${ARTWORK.map((a) => `<option value="${a.id}">${escapeHtml(artworkName(a))}</option>`).join('')}
           </select></label>
         <button type="button" class="btn-secondary btn-sm" data-act="add-artwork" ${readOnly ? 'disabled' : ''}>Add artwork</button>
         <label class="settings-hint">Shape
@@ -251,7 +256,7 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
         </span>
       </div>
       <div class="slide-workspace">
-        <ol class="slide-list" aria-label="Slides — drag to reorder"></ol>
+        <ol class="slide-list" aria-label="Slides. Drag to reorder, or use the arrow buttons on each slide."></ol>
         <div class="slide-stage">
           <div class="slide-canvas" role="group" aria-label="Slide canvas. Drag blocks to move them, or Tab to a block: arrow keys move it, Enter edits its words."></div>
           <p class="settings-hint slide-count" role="status"></p>
@@ -285,7 +290,7 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
     if (!thumb) return;
     const move = before.move
       ? thumb.querySelector(`[data-move="${before.move}"]:not([disabled])`) : null;
-    (move || thumb).focus({ preventScroll: true });
+    (move || thumb.querySelector('[data-slide-main]'))?.focus({ preventScroll: true });
   }
   function restoreCanvasFocus(blockId) {
     if (!blockId) return;
@@ -303,9 +308,13 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
           move: active.dataset?.move || null } : null;
     listEl.innerHTML = deck.slides.map((s, i) => `
       <li class="slide-thumb${i === current ? ' selected' : ''}" draggable="${readOnly ? 'false' : 'true'}"
-          data-index="${i}" data-slide-id="${s.id}" tabindex="0" aria-current="${i === current}" aria-label="Slide ${i + 1}${i === current ? ', current' : ''}. Drag to reorder, or use the arrow buttons.">
-        <span class="slide-thumb-num">${i + 1}</span>
-        <span class="slide-thumb-stage" style="background:${theme().bg}">${slideHtml(s, theme())}</span>
+          data-index="${i}" data-slide-id="${s.id}">
+        <button type="button" class="slide-thumb-main" data-slide-main
+          ${i === current ? 'aria-current="true"' : ''}
+          aria-label="Slide ${i + 1}${i === current ? ', current' : ''}. Drag to reorder, or use the arrow buttons.">
+          <span class="slide-thumb-num">${i + 1}</span>
+          <span class="slide-thumb-stage" style="background:${theme().bg}">${slideHtml(s, theme())}</span>
+        </button>
         <span class="slide-thumb-move">
           <button type="button" data-move="-1" aria-label="Move slide ${i + 1} up" ${readOnly || i === 0 ? `disabled title="${readOnly ? 'This deck is read-only' : 'Already the first slide'}"` : ''}><i class="fa-solid fa-arrow-up" aria-hidden="true"></i></button>
           <button type="button" data-move="1" aria-label="Move slide ${i + 1} down" ${readOnly || i === deck.slides.length - 1 ? `disabled title="${readOnly ? 'This deck is read-only' : 'Already the last slide'}"` : ''}><i class="fa-solid fa-arrow-down" aria-hidden="true"></i></button>
@@ -313,12 +322,8 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
       </li>`).join('');
     listEl.querySelectorAll('.slide-thumb').forEach((el) => {
       const i = Number(el.dataset.index);
-      el.addEventListener('click', (e) => {
-        if (e.target.closest('[data-move]')) return;
+      el.querySelector('[data-slide-main]').addEventListener('click', () => {
         current = i; selectedId = null; render();
-      });
-      el.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); current = i; selectedId = null; render(); }
       });
       el.querySelectorAll('[data-move]').forEach((btn) => btn.addEventListener('click', () => {
         moveSlide(i, i + Number(btn.dataset.move));
