@@ -908,6 +908,32 @@ async def delete_model_skills(model_id: str,
     return {"ok": True}
 
 
+async def _route_candidates(db: AsyncSession, user_id: str) -> list[dict]:
+    """FIX28-B: routing scores name/description/tags/skills/prompts
+    only, but both route endpoints hydrated every agent whole and
+    ran agent_to_dict over it — system_prompt (Text) and the tool
+    list hauled+parsed per agent to rank five suggestions. Light
+    columns + agent_to_dict's exact list parsing for the three
+    scored list fields; suggestions are identical."""
+    def _lst(raw):
+        try:
+            value = json.loads(raw) if raw else []
+        except (ValueError, TypeError):
+            value = []
+        return value if isinstance(value, list) else []
+
+    rows = (await db.execute(select(
+        CustomAgent.id, CustomAgent.name, CustomAgent.description,
+        CustomAgent.tags, CustomAgent.skill_names,
+        CustomAgent.suggested_prompts).where(
+        CustomAgent.user_id == user_id))).all()
+    return [{"id": row.id, "name": row.name,
+             "description": row.description, "tags": _lst(row.tags),
+             "skill_names": _lst(row.skill_names),
+             "suggested_prompts": _lst(row.suggested_prompts)}
+            for row in rows]
+
+
 class DryRouteIn(BaseModel):
     task: str = Field(min_length=1, max_length=2000)
 
@@ -918,13 +944,21 @@ async def route_dry_run(payload: DryRouteIn,
                         current_user=Depends(get_current_user)):
     """Dry-route preview: who would run this, with what model, tools,
     skills and budget — without running anything."""
-    rows = (await db.scalars(select(CustomAgent).where(
-        CustomAgent.user_id == current_user.id))).all()
-    suggestions = route_agents(payload.task,
-                               [agent_to_dict(a) for a in rows])
+    suggestions = route_agents(
+        payload.task, await _route_candidates(db, current_user.id))
     preview = None
+    agent = None
     if suggestions:
-        agent = next(a for a in rows if a.id == suggestions[0]["agent_id"])
+        # Only the chosen agent's preview fields are fetched (light
+        # columns; system_prompt/share token stay in the DB).
+        agent = (await db.execute(select(
+            CustomAgent.id, CustomAgent.name, CustomAgent.model_id,
+            CustomAgent.tool_names, CustomAgent.skill_names,
+            CustomAgent.approval_policy, CustomAgent.max_steps,
+            CustomAgent.cost_budget).where(
+            CustomAgent.id == suggestions[0]["agent_id"],
+            CustomAgent.user_id == current_user.id))).first()
+    if suggestions and agent is not None:
         model_id = agent.model_id or await llm.default_model_id(
             db, user_id=current_user.id)
         try:
@@ -1200,10 +1234,8 @@ class RouteIn(BaseModel):
 async def route_task(payload: RouteIn, db: AsyncSession = Depends(get_db),
                      current_user=Depends(get_current_user)):
     """Which of my agents fits this task? Suggest-only, with reasons."""
-    rows = (await db.scalars(select(CustomAgent).where(
-        CustomAgent.user_id == current_user.id))).all()
     return {"suggestions": route_agents(
-        payload.task, [agent_to_dict(a) for a in rows])}
+        payload.task, await _route_candidates(db, current_user.id))}
 
 
 @router.post("/agents/import/dry-run")
