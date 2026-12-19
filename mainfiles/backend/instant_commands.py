@@ -1492,6 +1492,135 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
         return None
     if low in ("what is pi", "value of pi", "pi value"):
         return {"command": "constant", "kind": "pi"}
+    # FIX35-E2E: demo-day school/shop asks fell through to the
+    # model — geometry (area/perimeter/circumference),
+    # "percentage 45 out of 50", "is 17 even or odd",
+    # "is madam a palindrome", "word count <text>" prefix,
+    # BMI height-first, "remainder when 17 divided by 5",
+    # multiples, Fibonacci, dozen, profit/loss, plain
+    # interest, sin/cos/tan degrees. Strict whole-message
+    # grammar; look-alikes fall through.
+    _num = r"(\d+(?:\.\d+)?)"
+    geometry = (
+        (re.fullmatch(r"area of (?:a )?circle (?:with )?radius "
+                      + _num, low), "area_circle"),
+        (re.fullmatch(r"circumference of (?:a )?circle "
+                      r"(?:with )?radius " + _num, low),
+         "circumference"),
+        (re.fullmatch(r"area of (?:a )?square (?:with )?side "
+                      + _num, low), "area_square"),
+        (re.fullmatch(r"perimeter of (?:a )?square (?:with )?"
+                      r"side " + _num, low), "perimeter_square"),
+    )
+    for match_g, kind_g in geometry:
+        if match_g and 0 < float(match_g.group(1)) <= 10**6:
+            return {"command": "geometry", "kind": kind_g,
+                    "a": float(match_g.group(1)), "b": None}
+    geometry2 = (
+        (re.fullmatch(r"area of (?:a )?rectangle (?:with )?"
+                      r"length " + _num + r"(?: and)? width "
+                      + _num, low), "area_rectangle"),
+        (re.fullmatch(r"perimeter of (?:a )?rectangle "
+                      r"(?:with )?length " + _num
+                      + r"(?: and)? width " + _num, low),
+         "perimeter_rectangle"),
+        (re.fullmatch(r"area of (?:a )?triangle (?:with )?"
+                      r"base " + _num + r"(?: and)? height "
+                      + _num, low), "area_triangle"),
+    )
+    for match_g, kind_g in geometry2:
+        if match_g and all(
+                0 < float(v) <= 10**6 for v in match_g.groups()):
+            return {"command": "geometry", "kind": kind_g,
+                    "a": float(match_g.group(1)),
+                    "b": float(match_g.group(2))}
+    percentage = re.fullmatch(
+        r"(?:percentage|percent) " + _num + r" out of " + _num, low)
+    if percentage and float(percentage.group(2)) != 0:
+        return {"command": "calculate",
+                "expression": f"({percentage.group(1)}/"
+                              f"{percentage.group(2)})*100"}
+    even_odd = re.fullmatch(
+        r"(?:is )?(-?\d+) (?:even or odd|odd or even)"
+        r"|(?:even or odd|odd or even) (-?\d+)"
+        r"|is (-?\d+) (even|odd)", low)
+    if even_odd:
+        value = next(g for g in even_odd.groups()[:3] if g)
+        return {"command": "even_odd", "value": int(value)}
+    palindrome = re.fullmatch(
+        r"is ([a-z0-9][a-z0-9 ]{0,60}?) a palindrome"
+        r"|palindrome check[:\s]+([a-z0-9][a-z0-9 ]{0,60})", low)
+    if palindrome:
+        return {"command": "palindrome",
+                "text": (palindrome.group(1)
+                         or palindrome.group(2)).strip()}
+    word_count_prefix = re.fullmatch(
+        r"word count[:\s]+(.{1,500})", raw, flags=re.IGNORECASE)
+    if word_count_prefix:
+        return {"command": "word_count",
+                "text": word_count_prefix.group(1).strip()}
+    bmi_h = re.fullmatch(
+        r"bmi (?:for )?height " + _num
+        + r"\s*(cm|m|metres?|meters?)(?: and)? weight "
+        + _num + r"\s*kg", low)
+    if bmi_h:
+        height = float(bmi_h.group(1))
+        height_m = height / 100 if bmi_h.group(2) == "cm" else height
+        weight = float(bmi_h.group(3))
+        if 10 <= weight <= 500 and 0.5 <= height_m <= 2.5:
+            return {"command": "bmi", "weight_kg": weight,
+                    "height_m": height_m}
+        return None
+    remainder = re.fullmatch(
+        r"remainder (?:when|of) (-?\d+) divided by (-?\d+)", low)
+    if remainder and int(remainder.group(2)) != 0:
+        return {"command": "calculate",
+                "expression": f"({remainder.group(1)})%"
+                              f"({remainder.group(2)})"}
+    multiples = re.fullmatch(
+        r"multiples of (\d{1,4}) (?:up to|till|until) (\d{1,6})",
+        low)
+    if multiples and int(multiples.group(1)) > 0 \
+            and int(multiples.group(2)) // int(
+                multiples.group(1)) <= 100:
+        return {"command": "multiples",
+                "step": int(multiples.group(1)),
+                "limit": int(multiples.group(2))}
+    fibonacci = re.fullmatch(
+        r"(?:first )?(\d{1,2}) fibonacci numbers?"
+        r"|fibonacci (?:numbers )?(?:up to|till) (\d{1,2})", low)
+    if fibonacci:
+        count = int(fibonacci.group(1) or fibonacci.group(2))
+        if 1 <= count <= 50:
+            return {"command": "fibonacci", "count": count}
+        return None
+    dozen = re.fullmatch(
+        r"(\d+(?:\.\d+)?) dozen(?: eggs)? is how many"
+        r"|how many (?:are )?in (\d+(?:\.\d+)?) dozen", low)
+    if dozen:
+        value = dozen.group(1) or dozen.group(2)
+        return {"command": "calculate",
+                "expression": f"({value})*12"}
+    profit_loss = re.fullmatch(
+        r"(profit|loss) if cost price " + _num
+        + r"(?: and)? selling price " + _num, low)
+    if profit_loss:
+        cost, selling = profit_loss.group(2), profit_loss.group(3)
+        expr = (f"({selling})-({cost})"
+                if profit_loss.group(1) == "profit"
+                else f"({cost})-({selling})")
+        return {"command": "calculate", "expression": expr}
+    plain_interest = re.fullmatch(
+        r"interest " + _num + r"\s*(?:%|percent) of " + _num, low)
+    if plain_interest:
+        return {"command": "calculate",
+                "expression": f"({plain_interest.group(1)}/100)*"
+                              f"({plain_interest.group(2)})"}
+    trig = re.fullmatch(
+        r"(sin|cos|tan) (-?\d+(?:\.\d+)?)(?: degrees?)?", low)
+    if trig:
+        return {"command": "trig", "kind": trig.group(1),
+                "degrees": float(trig.group(2))}
     if low in ("what needs me", "what needs my attention",
                "anything need me", "does anything need me",
                "what happened", "status digest",
@@ -2971,6 +3100,80 @@ async def run_instant_command(  # noqa: PLR0911, PLR0912, PLR0915 — one branch
             f"Your BMI is {value:.1f} ({weight:g} kg, "
             f"{height_m * 100:g} cm) \\u2014 {band}. "
             "This is a plain calculation, not medical advice.")
+    # FIX35-E2E execution for the demo-day tools above.
+    if command == "geometry":
+        import math  # noqa: PLC0415 — lazy: rare path
+
+        a, b, kind = plan["a"], plan["b"], plan["kind"]
+        if kind == "area_circle":
+            label, value = (f"Area of a circle with radius {a:g}",
+                            math.pi * a * a)
+        elif kind == "circumference":
+            label, value = (
+                f"Circumference of a circle with radius {a:g}",
+                2 * math.pi * a)
+        elif kind == "area_square":
+            label, value = (f"Area of a square with side {a:g}",
+                            a * a)
+        elif kind == "perimeter_square":
+            label, value = (
+                f"Perimeter of a square with side {a:g}", 4 * a)
+        elif kind == "area_rectangle":
+            label, value = (f"Area of a rectangle {a:g} by {b:g}",
+                            a * b)
+        elif kind == "perimeter_rectangle":
+            label, value = (
+                f"Perimeter of a rectangle {a:g} by {b:g}",
+                2 * (a + b))
+        else:
+            label, value = (
+                f"Area of a triangle with base {a:g} and "
+                f"height {b:g}", a * b / 2)
+        shown = (str(int(value)) if value == int(value)
+                 else f"{value:.2f}".rstrip("0").rstrip("."))
+        return _result(command, f"{label} is {shown}.")
+    if command == "even_odd":
+        value = int(plan["value"])
+        kind = "even" if value % 2 == 0 else "odd"
+        return _result(command, f"{value} is {kind}.")
+    if command == "palindrome":
+        text = plan["text"]
+        squashed = "".join(ch for ch in text.lower()
+                           if ch.isalnum())
+        yes = bool(squashed) and squashed == squashed[::-1]
+        return _result(
+            command,
+            f"Yes, {text} is a palindrome." if yes
+            else f"No, {text} is not a palindrome.")
+    if command == "multiples":
+        step, limit = int(plan["step"]), int(plan["limit"])
+        found = [str(n) for n in range(step, limit + 1, step)]
+        return _result(
+            command,
+            f"Multiples of {step} up to {limit}: "
+            f"{', '.join(found)}.")
+    if command == "fibonacci":
+        seq, x, y = [], 0, 1
+        for _ in range(int(plan["count"])):
+            seq.append(str(x))
+            x, y = y, x + y
+        return _result(
+            command,
+            f"First {plan['count']} Fibonacci numbers: "
+            f"{', '.join(seq)}.")
+    if command == "trig":
+        import math  # noqa: PLC0415 — lazy: rare path
+
+        fn = {"sin": math.sin, "cos": math.cos,
+              "tan": math.tan}[plan["kind"]]
+        value = fn(math.radians(float(plan["degrees"])))
+        shown = f"{value:.4f}".rstrip("0").rstrip(".")
+        if shown in ("-0", ""):
+            shown = "0"
+        return _result(
+            command,
+            f"{plan['kind']} {plan['degrees']:g} degrees "
+            f"is {shown}.")
     if command == "calculate":
         from .tools.calculator import calculate_arithmetic  # noqa: PLC0415 — lazy: keep instant import light
 

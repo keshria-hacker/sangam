@@ -226,6 +226,27 @@ const CANDIDATE_RE = new RegExp(
   + '|(?:number|amount) in words [0-9,]+(?: rupees)?'
   + '|(?:dark|light) (?:mode|theme) (?:on|off)'
   + '|what is pi|value of pi|pi value'
+  // FIX35-E2E: demo geometry/percentage/even-odd/palindrome/
+  // word-count/BMI-height-first/remainder/multiples/fibonacci/
+  // dozen/profit/interest/trig were never sent.
+  + '|(?:area|perimeter|circumference) of (?:a )?'
+  + '(?:circle|square|rectangle|triangle) .+'
+  + '|(?:percentage|percent) [0-9]+(?:\\.[0-9]+)? out of .+'
+  + '|(?:is )?-?[0-9]+ (?:even or odd|odd or even)'
+  + '|(?:even or odd|odd or even) -?[0-9]+|is -?[0-9]+ (?:even|odd)'
+  + '|is [a-z0-9][a-z0-9 ]{0,60}? a palindrome'
+  + '|palindrome check[:\\s]+.+|word count[:\\s]+.{1,500}'
+  + '|bmi (?:for )?height [0-9]+(?:\\.[0-9]+)?\\s*'
+  + '(?:cm|m|metres?|meters?)(?: and)? weight .+'
+  + '|remainder (?:when|of) -?[0-9]+ divided by -?[0-9]+'
+  + '|multiples of [0-9]{1,4} (?:up to|till|until) [0-9]{1,6}'
+  + '|(?:first )?[0-9]{1,2} fibonacci numbers?'
+  + '|fibonacci (?:numbers )?(?:up to|till) [0-9]{1,2}'
+  + '|[0-9]+(?:\\.[0-9]+)? dozen(?: eggs)? is how many'
+  + '|how many (?:are )?in [0-9]+(?:\\.[0-9]+)? dozen'
+  + '|(?:profit|loss) if cost price .+ selling price .+'
+  + '|interest [0-9]+(?:\\.[0-9]+)?\\s*(?:%|percent) of .+'
+  + '|(?:sin|cos|tan) -?[0-9]+(?:\\.[0-9]+)?(?: degrees?)?'
   + ')(?:\\s+(?:please|now))*[.!?]?\\s*$', 'i');
 
 /** True when the text could be an instant command (open-surface
