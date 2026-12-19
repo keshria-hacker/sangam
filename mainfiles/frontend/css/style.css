@@ -7532,3 +7532,32 @@ input[type="range"]{accent-color:var(--accent);}
   .toast-text strong{white-space:nowrap;overflow:hidden;
     text-overflow:ellipsis;}
 }
+
+/* FIX25-UI: premium placement (docs/planning/fix25/). Measured
+   before at 1440px: the model menu opened with the selected model
+   clipped to a sliver below the fold (row 764-810 in a menu ending
+   782); the sidebar rename field was 173x21 at 12px inside a 36px
+   row whose title is 14px; the Search-chats input was 28px tall
+   inside its 40px field and the model search 29px inside its row,
+   so the clickable/focusable area was smaller than the field the
+   eye sees; the scroll-to-latest button centred on the main area
+   (x860) sat 5px off the composer/message axis (x855, the column
+   centres minus the chat scrollbar). Desktop >=641px only; phone
+   composer 374x134 untouched. */
+@media (min-width:641px){
+  /* 1. Rename field on the row rhythm: 32px, control type, row
+     height unmoved (padding gives the 4px back). */
+  .chat-item:has(.chat-rename-input){padding-block:2px;}
+  /* flex:1 from the base rule squashes it inside the column
+     text container (measured 22px); the field owns its height. */
+  .chat-item .chat-rename-input{flex:none;width:100%;height:32px;
+    font-size:var(--text-sm);border-radius:var(--radius-sm);}
+  /* 2. Search inputs fill their field: the whole 40px search box
+     is the input, not a 28px strip inside it. Same for the model
+     menu search row (36px input, row height held by padding). */
+  .sidebar-search input{align-self:stretch;}
+  .model-dropdown-search{padding-block:var(--space-3);}
+  .model-dropdown-search input{min-height:36px;}
+  /* 3. Scroll-to-latest on the composer axis. */
+  .scroll-bottom-btn{left:calc(50% - 5px);}
+}
