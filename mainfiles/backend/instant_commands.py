@@ -48,8 +48,8 @@ _HELP = (
     "- Convert 5 km to miles\n"
     "- Speak replies aloud / Stop speaking replies\n"
     "- Stop (stops Sangam talking)\n"
-    "- Undo (undoes your last instant note, reminder or setting "
-    "change in this session)\n"
+    "- Undo (undoes your last instant note or reminder, even "
+    "after a reload)\n"
     "Anything else goes to your chosen model as usual."
 )
 
@@ -77,10 +77,8 @@ _LISTENING_ANSWER = (
 )
 
 _UNDO_ANSWER = (
-    "There is nothing from an instant command to undo in this "
-    "session. Undo on a result card still reverses that card's "
-    "change; a general undo for everything is not built yet, so "
-    "I have not undone anything."
+    "There is nothing to undo right now, so I have not undone "
+    "anything."
 )
 
 _OS_ANSWER = (
@@ -1282,8 +1280,38 @@ async def run_instant_command(  # noqa: PLR0911, PLR0912, PLR0915 — one branch
             command, "Stopped speaking.",
             visible_action={"kind": "stop_speaking"})
     if command == "undo":
-        # The frontend intercepts undo when it holds an instant
-        # undo handle; reaching here means there is none.
+        # FIX19-E2E: instant note/reminder creates are journaled
+        # (below), so "undo" works after a reload, in another tab
+        # or by voice — not only while the frontend still holds
+        # its session handle. Undo the newest pending journal
+        # entry; nothing pending stays an honest plain answer.
+        if db is not None:
+            from .undo_journal import (  # noqa: PLC0415 — lazy
+                UndoError,
+                list_entries,
+                undo_entry,
+            )
+
+            # Scope stays instant actions only: a spoken "undo"
+            # must not silently reverse an agent/manual journal
+            # entry (those keep their card/API undo paths).
+            entries = await list_entries(db, user_id, limit=50)
+            instant = [e for e in entries
+                       if e.get("actor") == "instant"]
+            last_error = None
+            for entry in instant:
+                try:
+                    result = await undo_entry(
+                        db, user_id, entry["id"], via="instant")
+                except UndoError as exc:
+                    # e.g. already deleted by hand — try the next
+                    # instant action instead of getting stuck.
+                    last_error = exc
+                    continue
+                return _result(command,
+                               f"Undone. {result['message']}")
+            if last_error is not None:
+                return _result(command, str(last_error))
         return _result(command, _UNDO_ANSWER)
     if command == "wake_word":
         return _result(command, _WAKE_ANSWER)
@@ -1401,11 +1429,30 @@ async def run_instant_command(  # noqa: PLR0911, PLR0912, PLR0915 — one branch
                          body=clean_body, pinned=False)
         db.add(note)
         await db.flush()
+        # FIX19-E2E: journal the create in the same transaction —
+        # the promised "say undo" used to live only in frontend
+        # session memory, so after a reload it removed nothing.
+        from .undo_journal import (  # noqa: PLC0415 — lazy
+            journal_add,
+            note_snapshot,
+            state_fingerprint,
+        )
+
+        entry = await journal_add(
+            db, user_id, action="instant_note_create",
+            surface="work.notes",
+            label=f"Created note '{clean_title}'",
+            inverse_kind="note_delete",
+            payload={"note_id": note.id,
+                     "after_fingerprint":
+                         state_fingerprint(note_snapshot(note))},
+            actor="instant")
         return _result(
             command, f"Saved as a quick note: “{clean_title}”. "
                      "Say undo to remove it.",
             note=note_out(note),
             undo_action={"kind": "instant_note", "id": note.id,
+                         "journal_id": entry.id if entry else None,
                          "label": clean_title})
     if command == "reminder":
         from .life_data import LifeEntry, entry_out, validate_entry  # noqa: PLC0415 — lazy: keep instant import light
@@ -1421,6 +1468,24 @@ async def run_instant_command(  # noqa: PLR0911, PLR0912, PLR0915 — one branch
                           note="", due_at=due_at)
         db.add(entry)
         await db.flush()
+        # FIX19-E2E: journal like the note path — "say undo" must
+        # survive a reload, not only frontend session memory.
+        from .undo_journal import (  # noqa: PLC0415 — lazy
+            journal_add,
+            life_snapshot,
+            state_fingerprint,
+        )
+
+        journal_entry = await journal_add(
+            db, user_id, action="instant_reminder_create",
+            surface="work.life",
+            label=f"Created reminder '{title}'",
+            inverse_kind="life_delete",
+            payload={"entry_id": entry.id,
+                     "after_fingerprint":
+                         state_fingerprint(life_snapshot(entry))},
+            actor="instant")
+        journal_id = journal_entry.id if journal_entry else None
         if due_at is None:
             when = ("No time was given, so it is saved without a "
                     "due time and Sangam will not announce it. "
@@ -1453,12 +1518,14 @@ async def run_instant_command(  # noqa: PLR0911, PLR0912, PLR0915 — one branch
                 "remove it.",
                 reminder=entry_out(entry),
                 undo_action={"kind": "instant_reminder",
-                             "id": entry.id, "label": title})
+                             "id": entry.id, "journal_id": journal_id,
+                             "label": title})
         return _result(
             command,
             f"Reminder saved: “{title}”. {when} Say undo to "
             "remove it.",
             reminder=entry_out(entry),
             undo_action={"kind": "instant_reminder",
-                         "id": entry.id, "label": title})
+                         "id": entry.id, "journal_id": journal_id,
+                         "label": title})
     return {"handled": False, "model_used": False}

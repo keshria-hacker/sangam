@@ -1342,9 +1342,28 @@ async def reset_db() -> None:
 
 
 async def get_db() -> AsyncGenerator[AsyncSession]:
-    """FastAPI dependency — yields a request-scoped async session."""
-    async with AsyncSessionLocal() as session:
+    """FastAPI dependency — yields a request-scoped async session.
+
+    FIX19-E2E: a client disconnect mid-request cancels the task;
+    the session close was cancelled with it, so SQLAlchemy
+    terminated the pooled aiosqlite connection and printed a
+    traceback in the owner's console. Shield the close so the
+    connection returns to the pool cleanly in the background;
+    cancellation itself still propagates.
+    """
+    import asyncio
+
+    session = AsyncSessionLocal()
+    try:
         yield session
+    finally:
+        close_task = asyncio.ensure_future(session.close())
+        try:
+            await asyncio.shield(close_task)
+        except asyncio.CancelledError:
+            close_task.add_done_callback(
+                lambda t: None if t.cancelled() else t.exception())
+            raise
 
 
 def reset_engine_for_testing():
