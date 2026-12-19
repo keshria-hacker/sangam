@@ -5306,6 +5306,14 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
   function appendSuggestionChip(node, kind, userText) {
     const body = node.querySelector('.msg-body');
     if (!body || body.querySelector('.chat-suggestion')) return;
+    // FIX43-A: relevance gate. The server decision fired "Open in
+    // Code Agent" under a plain table reply (no code anywhere) —
+    // a random row the owner called confusing. Code chip only when
+    // the reply actually carries code; artifact chip only for a
+    // reply long enough to be a document.
+    const replyText = body.querySelector('.assistant-response')?.textContent || '';
+    if (kind === 'code' && !body.querySelector('.code-block')) return;
+    if (kind !== 'code' && replyText.trim().length < 600) return;
     const row = document.createElement('div');
     row.className = 'chat-suggestion';
     row.setAttribute('role', 'group');

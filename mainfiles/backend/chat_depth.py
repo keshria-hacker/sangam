@@ -234,6 +234,7 @@ def clean_followups(chips: list[str], last_user: str,
              "how do i run this code?",
              "give a small example to test it", "continue this reply"}
     asked = " ".join((last_user or "").lower().split()).strip(" ?.")
+    asked_words = _chip_words(last_user)
     out: list[str] = []
     seen: set[str] = set()
     for raw in chips or []:
@@ -242,6 +243,14 @@ def clean_followups(chips: list[str], last_user: str,
             continue
         key = chip.lower().strip(" ?.")
         if key in seen or key == asked:
+            continue
+        # FIX43-A: a chip that only repeats the ask ("Explain this
+        # code simply" after "explain this code") is not a next
+        # step — it read as the app not listening.
+        chip_words = _chip_words(chip)
+        chip_verb = chip.lower().split()[0].strip("?.") if chip.split() else ""
+        if (chip_words and asked_words and chip_words <= asked_words
+                and chip_verb in asked.lower().split()):
             continue
         if key not in plain and not (_chip_words(chip) & topic):
             continue
@@ -299,8 +308,14 @@ def heuristic_followups(last_user: str, last_assistant: str) -> list[str]:
             and not reply.lstrip().startswith("#")):
         return []
     if "```" in reply:
-        return ["Explain this code simply", "How do I run this code?",
-                "Give a small example to test it"]
+        # FIX43-A: code that stopped inside its fence is incomplete;
+        # run/explain chips about it confuse — Continue/rewrite is
+        # the one clear next step (the reply itself says so).
+        if len(re.findall(r"^\s*(?:```|~~~)", reply, flags=re.M)) % 2:
+            return []
+        return clean_followups(
+            ["Explain this code simply", "How do I run this code?",
+             "Give a small example to test it"], user, reply)
     if len(reply) < 40 and not reply.lstrip().startswith("#"):
         return []
     chips: list[str] = []
@@ -315,8 +330,16 @@ def heuristic_followups(last_user: str, last_assistant: str) -> list[str]:
             heading = re.sub(r"^\d+[.)]\s*", "", heading)
             heading = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", heading)
             heading = " ".join(heading.split()).strip(" :.-")
+            # FIX43-A: no chip for a heading the user already asked
+            # to be told/explained by name — they just got that
+            # answer. ("analyze shop profit" still earns one.)
+            already_told = (_chip_words(heading) <= _chip_words(user)
+                            and bool({"tell", "explain", "describe",
+                                      "detail", "details", "more"}
+                                     & set(user.lower().split())))
             if (3 <= len(heading) <= 40 and "?" not in heading
-                    and heading.lower() not in _GENERIC_HEADINGS):
+                    and heading.lower() not in _GENERIC_HEADINGS
+                    and not already_told):
                 chips.append(f"Tell me more about {heading}")
             if len(chips) >= 2:
                 break
