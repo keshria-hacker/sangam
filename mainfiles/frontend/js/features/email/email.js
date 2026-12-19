@@ -821,6 +821,14 @@ export async function renderEmailPage(bodyEl) {
         }
       });
     editor.scrollIntoView({ block: 'nearest' });
+    // FIX48-C: Compose scrolled the editor into view but left focus
+    // on the Compose button, off-screen (measured focusY -843 at
+    // 320). Land on the first field that still needs words.
+    const toField = editor.querySelector('[name="to"]');
+    const subjectField = editor.querySelector('[name="subject"]');
+    const bodyField = editor.querySelector('[name="body"]');
+    (toField?.value.trim() ? (subjectField?.value.trim() ? bodyField : subjectField)
+      : toField)?.focus({ preventScroll: true });
     return true;
   }
 
@@ -890,6 +898,10 @@ export async function renderEmailPage(bodyEl) {
         <p class="settings-hint" data-email-connect-status role="status"></p>
       </form>`;
     connectOpenedSnapshot = connectSnapshot();
+    // FIX48-C: same lost-focus gap as Compose — bring the form and
+    // the keyboard to the first field.
+    wrap.scrollIntoView({ block: 'nearest' });
+    wrap.querySelector('[name="email_address"]')?.focus({ preventScroll: true });
     wrap.querySelector('[data-email="cancel-connect"]')
       .addEventListener('click', async () => {
         if (!(await confirmDiscardConnect())) return;
