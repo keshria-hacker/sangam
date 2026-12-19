@@ -7650,3 +7650,86 @@ body[data-pref-show-message-times="true"] .msg.user .msg-meta{display:flex;}
 .sg-preset-card .kn-chip{margin-top:auto;}
 .sg-preset-card:not(:has(.kn-chip))::after{content:"";height:27px;}
 @media (pointer:coarse){.file-chip-preview{min-height:44px;}}
+
+/* FIX50-A: menus/thinking/rich-reply premium audit (probe_fix50_a.py
+   1440/1024/768/390/320, dark/oled, forced-colors; measured before in
+   docs/planning/fix50/FIX50-A.md). Resting composer untouched
+   (788x100 desktop, 374x102 phone, 304x102 at 320), assistant output
+   stays transparent, overflow 0 before and after. */
+/* 1. Phone More sub-popovers (Mode/Tools/Tune) expanded in flow
+   inside the 360px-capped panel: options were cut mid-row at the
+   panel edge (Mode list bottom 939 in an 844 viewport, Tune 965;
+   320: 738/784 in 640) with no scroll cue, and the Tune select was
+   clipped at the popover's right edge by its nowrap label. When a
+   sub-popover is open the panel grows upward instead; Tune rows
+   wrap so label and control both fit. Orphan Tune/Activity rows
+   span the menu instead of floating at half width. */
+@media (max-width:640px){
+  .composer-more:has(.composer-popover:not(.hidden)){
+    max-height:min(84dvh,640px);}
+  .composer-more #tuneBtn,.composer-more #runsBtn{grid-column:1/-1;}
+  .composer-more .tune-row{flex-wrap:wrap;gap:var(--space-3) var(--space-6);}
+  .composer-more .tune-row label{white-space:normal;min-width:0;}
+  .composer-more .tune-row select{max-width:100%;min-width:0;}
+}
+/* 2. Coarse-pointer floors the menus missed: message More rows
+   38px, model provider filter chips 32px, Tune selects 36px and
+   its Auto button 24px, search-depth radio labels 17px tall. */
+@media (pointer:coarse){
+  .msg-more-menu .msg-action-btn{min-height:44px;}
+  .model-provider-filters button{min-height:44px;}
+  .composer-more .composer-popover select{min-height:44px;}
+  .composer-more .tune-temp button{min-height:44px;min-width:44px;}
+  .composer-more .tune-temp label{display:inline-flex;align-items:center;
+    gap:var(--space-3);min-height:44px;}
+  .composer-more [data-search-depth-fieldset] label{
+    display:inline-flex;align-items:center;gap:var(--space-3);
+    min-height:44px;padding-inline-end:var(--space-4);}
+}
+/* 3. Task lists showed bullet AND checkbox, and wrapped lines fell
+   back under the bullet. One marker (the checkbox), hanging indent
+   so wrapped text aligns with the first line's text. */
+.assistant-response li:has(>input[type="checkbox"]){
+  list-style:none;position:relative;padding-inline-start:26px;}
+.assistant-response li>input[type="checkbox"]{
+  position:absolute;inset-inline-start:0;top:.32em;margin:0;
+  width:16px;height:16px;accent-color:var(--accent);}
+/* 4. Thinking was the last box inside the transparent reply: a
+   purple-filled bordered panel with a 17px uppercase summary
+   (owner: thinking confuses). Quiet text on the background like
+   the rest of the reply, a real 32px summary target (44 coarse),
+   plain-case label; the open steps keep a hairline rail. */
+.msg-reasoning details{background:transparent;border:none;
+  border-radius:0;padding:0;}
+.msg-reasoning details:hover{background:transparent;}
+.msg-reasoning summary{min-height:32px;text-transform:none;
+  letter-spacing:normal;font-size:var(--text-meta);
+  color:var(--text-tertiary);}
+.msg-reasoning details[open] summary{color:var(--text-secondary);}
+.msg-reasoning summary i{color:var(--text-tertiary);}
+.msg-reasoning-content{border-inline-start:2px solid var(--border);
+  padding-inline-start:var(--space-6);margin-inline-start:7px;}
+@media (pointer:coarse){.msg-reasoning summary{min-height:44px;}}
+/* 5. Keyboard keys read as plain words (no border, no fill).
+   A quiet key cap on Sangam tokens, readable in dark/oled. */
+.assistant-response kbd,.msg-reasoning-content kbd{
+  font-family:var(--font-mono);font-size:.85em;line-height:1;
+  padding:2px 6px;border:1px solid var(--border-strong);
+  border-bottom-width:2px;border-radius:var(--radius-xs);
+  background:var(--bg-surface);color:var(--text-primary);
+  white-space:nowrap;}
+/* 6. A long code language name pushed Copy/Run/More onto a second
+   header row on phones (header 77px at 390/320). The language
+   ellipsises in its lane; actions stay on the one slim strip. */
+.code-block-controls{flex-wrap:nowrap;}
+.code-lang{flex:1 1 auto;min-width:0;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap;}
+.code-block-controls .copy-code-btn,
+.code-block-controls .code-more-wrap{flex:0 0 auto;}
+/* 7. Forced colors: filled buttons lost their boundary (Continue
+   and Send measured border 0, white on white). System button
+   border keeps them findable; chips/segments already bordered. */
+@media (forced-colors:active){
+  .continue-reply-btn,.send-btn{border:1px solid ButtonText;}
+  .assistant-response kbd{border-color:ButtonText;}
+}
