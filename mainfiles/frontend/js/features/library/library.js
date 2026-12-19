@@ -17,7 +17,7 @@
 import { apiFetch, apiGet, apiPost, apiPut, apiDelete } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { getFeatures } from '../../shared/features.js';
-import { escapeHtml, prefersReducedMotion, setWorkspaceDraftStatus, syncRovingTabStops } from '../../shared/utils.js';
+import { escapeHtml, prefersReducedMotion, setWorkspaceDraftStatus, syncRovingTabStops, plural } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { wireSectionTabs } from '../../shared/section_tabs.js';
 import { fillPromptVariables, renderPromptVariables } from '../../shared/prompt_variables.js';
@@ -117,7 +117,7 @@ async function changeExtension(host, name, enabled) {
     });
     showToast({ type: 'success', title: `${name} ${enabled ? 'enabled' : 'disabled'}` });
   } catch (err) {
-    showToast({ type: 'error', title: 'Toggle failed', message: err?.message || String(err) });
+    showToast({ type: 'error', title: 'Could not turn it on or off', message: err?.message || String(err) });
   } finally {
     pendingChanges.delete(name);
     syncExtensionControls();
@@ -237,7 +237,7 @@ function renderTab(bodyEl, state) {
   const wrap = document.createElement('div');
   host.replaceChildren(wrap);
   if (needsExtensions && state.loading) {
-    wrap.innerHTML = '<p class="settings-hint">Loading…</p>';
+    wrap.innerHTML = '<p class="settings-hint" role="status">Loading the library…</p>';
   } else if (needsExtensions && state.loadError) {
     const error = document.createElement('p');
     error.className = 'settings-hint';
@@ -309,17 +309,30 @@ function syncSwitchTabStops(el, preferred) {
  * search still matches it.
  */
 function plainExtensionName(name) {
-  const bare = String(name || '').replace(/^[a-z_]+:/, '').replace(/[_-]+/g, ' ').trim();
+  const bare = String(name || '')
+    .replace(/^(?:[a-z][a-z_-]*|skill[-_ ]pack|tool[-_ ]pack)\s*:\s*/i, '')
+    .replace(/[_-]+/g, ' ').trim();
   return bare ? bare[0].toUpperCase() + bare.slice(1) : String(name || '');
 }
 
+/* FIX31-D: plain kind words — the badge and filter showed the raw
+ * registry kind (mcp_server) while Reference already said
+ * "Tool server". Stored values unchanged. */
+const KIND_LABELS = {
+  tool: 'Tool', skill: 'Skill', provider: 'Provider',
+  capability: 'Capability', mcp_server: 'Tool server',
+};
+function kindLabel(kind) {
+  return KIND_LABELS[kind] || plainExtensionName(kind || 'unknown');
+}
+
 function kindBadge(kind) {
-  return `<span class="lib-kind">${escapeHtml(kind || 'unknown')}</span>`;
+  return `<span class="lib-kind">${escapeHtml(kindLabel(kind))}</span>`;
 }
 
 function toggleSwitch(ext) {
   return `<label class="switch" title="${ext.enabled ? 'Disable' : 'Enable'}">
-    <input type="checkbox" data-toggle-ext="${escapeHtml(ext.name)}" aria-label="${ext.enabled ? 'Disable' : 'Enable'} ${escapeHtml(plainExtensionName(ext.name))}"${ext.enabled ? ' checked' : ''}>
+    <input type="checkbox" data-toggle-ext="${escapeHtml(ext.name)}" aria-label="${escapeHtml(plainExtensionName(ext.name))} on"${ext.enabled ? ' checked' : ''}>
     <span class="switch-track"><span class="switch-thumb"></span></span>
   </label>`;
 }
@@ -399,12 +412,13 @@ function wireVersionEditor(edit, { key, saved, submit, label, allowEmpty = true 
 function renderSkills(wrap, state) {
   // P7-UI-1: catalogue first; creation collapses below the list.
   wrap.innerHTML = `
+    <h3 class="sr-only">Skills</h3>
     <p class="settings-hint">Reusable instructions agents can follow. Enable a pack to load its skills.</p>
     <div class="lib-toolbar">
       <label>Search skills <input type="search" class="provider-key-input" data-search-skills placeholder="Search skills…" aria-label="Search skills"></label>
       <span class="settings-hint" role="status" data-search-status></span>
     </div>
-    <div class="lib-grid" id="libSkillList"><p class="settings-hint">Loading skills…</p></div>
+    <div class="lib-grid" id="libSkillList"><p class="settings-hint" role="status">Loading skills…</p></div>
     <details class="sg-panel sg-panel-collapse" id="libNewSkill">
       <summary>New skill</summary>
       <div class="field-stack">
@@ -413,13 +427,13 @@ function renderSkills(wrap, state) {
         <label>Description <input class="provider-key-input" id="libScaffoldDesc" placeholder="What this skill does and when to use it" aria-label="New skill description"></label>
         <button class="btn-primary btn-sm" id="libScaffoldBtn" type="button">Create skill draft</button>
         <p class="settings-hint" role="status" id="libScaffoldStatus"></p>
-        <pre class="lib-skill-md hidden" id="libScaffoldPreview"></pre>
+        <pre class="lib-skill-md hidden" id="libScaffoldPreview" tabindex="0" role="region" aria-label="Skill draft preview"></pre>
       </div>
     </details>
     <div class="lib-section" id="libSkillProposals">
       <h3><i class="fa-solid fa-lightbulb" aria-hidden="true"></i> Extracted skill proposals</h3>
       <p class="settings-hint">Patterns proposed from finished team runs. Approving only drafts the skill file.</p>
-      <div id="libProposalList"><p class="settings-hint">Loading proposals…</p></div>
+      <div id="libProposalList"><p class="settings-hint" role="status">Loading proposals…</p></div>
     </div>
     <div class="lib-section">
       <h3><i class="fa-solid fa-file-import" aria-hidden="true"></i> Imported drafts</h3>
@@ -427,14 +441,14 @@ function renderSkills(wrap, state) {
     </div>
     <div class="lib-section" id="libSkillsV2">
       <h3><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Skill recommendations and repository inventory</h3>
-      <div id="libRecommend" class="lib-section"><p class="settings-hint">Loading recommendations…</p></div>
+      <div id="libRecommend" class="lib-section"><p class="settings-hint" role="status">Loading recommendations…</p></div>
       <div id="libStackSuggest" class="lib-section">
         <h4>Suggested skills for this workspace</h4>
-        <p class="settings-hint">Suggest-only — nothing installs until you click Install.</p>
+        <p class="settings-hint">Suggest-only — nothing installs until you choose Install.</p>
         <button class="btn-secondary btn-sm" id="libStackDetectBtn" type="button">Check my tools</button>
         <div id="libStackResult" role="status"></div>
       </div>
-      <div id="libDiscovery" class="lib-section"><p class="settings-hint">Loading discovered skills…</p></div>
+      <div id="libDiscovery" class="lib-section"><p class="settings-hint" role="status">Loading discovered skills…</p></div>
       <details class="advanced-section" data-lib-advanced>
         <summary>Advanced skill tools</summary>
         <div class="lib-section">
@@ -610,6 +624,10 @@ function wireStackSuggest(wrap, state) {
  * + client risk scan + server scan + version pin) is unchanged. */
 function wireSkillCardActions(card, skillId) {
   const detail = card.querySelector('[data-detail]');
+  // FIX10-UI: Preview aria-expanded names the detail area.
+  if (detail && !detail.id) detail.id = `lib-skill-detail-${skillId}`;
+  const previewCtl = card.querySelector('[data-preview]');
+  if (detail && previewCtl) previewCtl.setAttribute('aria-controls', detail.id);
   const path = `/skills/${encodeURIComponent(skillId)}`;
   let revision = 0;
   const previewBtn = card.querySelector('[data-preview]');
@@ -629,7 +647,7 @@ function wireSkillCardActions(card, skillId) {
     const selected = ++revision;
     const isCurrent = () => detail.isConnected && selected === revision;
     detail.setAttribute('aria-busy', 'true');
-    detail.innerHTML = '<p class="settings-hint">Loading…</p>';
+    detail.innerHTML = '<p class="settings-hint" role="status">Loading details…</p>';
     try {
       const data = await (await apiFetch(path)).json();
       if (!isCurrent()) return;
@@ -640,14 +658,14 @@ function wireSkillCardActions(card, skillId) {
         <div class="lib-preview">
           ${skillMetadata(data)}
           <h4>SKILL.md</h4>
-          <pre class="lib-skill-md">${escapeHtml(skillMd.slice(0, 3000))}${skillMd.length > 3000 ? '\n…(truncated)' : ''}</pre>
+          <pre class="lib-skill-md" tabindex="0" role="region" aria-label="SKILL.md preview">${escapeHtml(skillMd.slice(0, 3000))}${skillMd.length > 3000 ? '\n…(truncated)' : ''}</pre>
           <h4>Risk scan (client-side, kept as-is)</h4>
           ${risks.length ? `
             <ul class="lib-risks">
               ${risks.map((r) => `<li class="lib-risk-${r.level}"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> ${escapeHtml(r.msg)}</li>`).join('')}
             </ul>` : '<p class="settings-hint">No risks detected.</p>'}
           <h4>Server-side scan</h4>
-          <div data-server-scan><p class="settings-hint">Loading server scan…</p></div>
+          <div data-server-scan><p class="settings-hint" role="status">Checking this skill on the server…</p></div>
           <h4>Version pin</h4>
           <div class="lib-version-pin">
             <input class="provider-key-input" data-pin-version data-version-input placeholder="Pin version (e.g. 1.2.0)" aria-label="Skill pin version">
@@ -939,7 +957,7 @@ function skillCardHtml(c, discoverById) {
       <div class="lib-card-head"><strong>${escapeHtml(c.name)}</strong>${kindBadge(c.cat || 'skill')}</div>
       <p class="lib-desc" title="${escapeHtml(c.desc || '')}">${escapeHtml(c.desc || 'No description.')}</p>
       ${statusLine}
-      <p class="settings-hint" data-lock-status>Loading lock status…</p>
+      <p class="settings-hint" data-lock-status role="status">Checking which skills are locked…</p>
       <div class="lib-card-foot">
         <span class="settings-hint">v${escapeHtml(c.ext?.version || c.version || '?')}</span>
         <button class="btn-secondary btn-sm" data-preview data-skill-action type="button" aria-expanded="false" aria-label="Preview ${escapeHtml(c.name)}">Preview</button>
@@ -972,7 +990,7 @@ function packCardHtml(p, ext, real, discoverById) {
       <p class="settings-hint">Available v${escapeHtml(p.available_version || p.version || '?')} · Pinned <span data-saved-version></span>${members.length ? ` · Members (${members.length}): ${escapeHtml(memberText)}` : ''}</p>
       <div class="lib-card-foot">
         <label class="switch" title="${p.enabled ? 'Disable' : 'Enable'}">
-          <input type="checkbox" data-pack-toggle="${escapeHtml(p.name)}" aria-label="${p.enabled ? 'Disable' : 'Enable'} ${escapeHtml(p.name)} skill pack"${p.enabled ? ' checked' : ''}>
+          <input type="checkbox" data-pack-toggle="${escapeHtml(p.name)}" aria-label="${escapeHtml(p.name)} skill pack on"${p.enabled ? ' checked' : ''}>
           <span class="switch-track"><span class="switch-thumb"></span></span>
         </label>
         <span class="settings-hint">${p.enabled ? 'Enabled — skills loaded' : 'Disabled'}</span>
@@ -1007,8 +1025,8 @@ function renderDiscoverySummary(discEl, { skills, packs, discovery, discoveryFai
   const orphans = list.filter((s) => !skillIds.has(s.id) && !packMemberIds.has(s.id));
   const statusLabel = (s) => {
     if (s.status === 'loaded') return 'Loaded';
-    if (s.status === 'unparseable') return `Unparseable: ${s.reason || 'registry parser rejected the file'}`;
-    return s.pack ? `Available in pack ${s.pack} — enable to load` : 'Available — not loaded';
+    if (s.status === 'unparseable') return `Could not be read: ${s.reason || 'the file is not in a form Sangam can use'}`;
+    return s.pack ? `In the ${s.pack} pack — enable the pack to use it` : 'Available — not switched on';
   };
   discEl.innerHTML = `
     <h4>Discovered in this repository</h4>
@@ -1020,9 +1038,9 @@ function renderDiscoverySummary(discEl, { skills, packs, discovery, discoveryFai
           <p class="lib-desc" title="${escapeHtml(s.description || '')}">${escapeHtml(s.description || '')}</p>
           <p class="settings-hint">${escapeHtml(s.origin === 'pack' ? `Pack: ${s.pack || ''}` : s.origin === 'cooking' ? 'External cooking workspace' : 'Built-in')}</p>
           <p class="settings-hint">${escapeHtml(statusLabel(s))}</p>
-          <p class="settings-hint">License: ${escapeHtml(s.license || 'UNKNOWN')}</p>
+          <p class="settings-hint">Licence: ${escapeHtml(s.license || 'not stated')}</p>
           <div class="lib-card-foot">
-            ${s.status === 'discovered' && s.pack ? `<button class="btn-secondary btn-sm" type="button" data-discover-enable="${escapeHtml(s.pack)}">Enable pack ${escapeHtml(s.pack)}</button>` : ''}
+            ${s.status === 'discovered' && s.pack ? `<button class="btn-secondary btn-sm" type="button" data-discover-enable="${escapeHtml(s.pack)}" aria-label="Enable pack ${escapeHtml(s.pack)}">Enable pack ${escapeHtml(s.pack)}</button>` : ''}
           </div>
         </div>`).join('')}
     </div>` : ''}
@@ -1149,7 +1167,7 @@ function renderMcp(wrap, state) {
     Pick one below, or add your own. Nothing runs until you approve exactly what will run on this machine.</p>
     <div data-mcp-mine><p class="settings-hint" role="status">Loading your servers…</p></div>
     <h3 class="lib-subhead">Add a tool server</h3>
-    <div data-mcp-catalogue><p class="settings-hint" role="status">Loading catalogue…</p></div>
+    <div data-mcp-catalogue><p class="settings-hint" role="status">Loading tool servers…</p></div>
     <details class="lib-details">
       <summary>Add a custom tool server</summary>
       <form data-mcp-custom class="lib-form" novalidate>
@@ -1196,7 +1214,7 @@ function renderMcp(wrap, state) {
           <span class="lib-status ${srv.connected ? 'on' : 'off'}">${srv.connected ? `Connected · ${srv.tool_count} tools` : srv.enabled ? 'On, not connected' : 'Off'}</span>
           ${srv.enabled
             ? `<button class="btn-secondary btn-sm" data-mcp-action data-mcp-disable="${escapeHtml(srv.id)}" aria-label="Turn off tool server ${escapeHtml(srv.name)}">Turn off</button>`
-            : `<button class="btn-secondary btn-sm" data-mcp-action data-mcp-enable="${escapeHtml(srv.id)}" aria-label="Approve and connect tool server ${escapeHtml(srv.name)}">Approve &amp; connect</button>`}
+            : `<button class="btn-secondary btn-sm" data-mcp-action data-mcp-enable="${escapeHtml(srv.id)}" aria-label="Approve &amp; connect: tool server ${escapeHtml(srv.name)}">Approve &amp; connect</button>`}
           <button class="btn-secondary btn-sm" data-mcp-action data-mcp-delete="${escapeHtml(srv.id)}" aria-label="Remove tool server ${escapeHtml(srv.name)}">Remove</button>
         </div>`).join('')}</div>`
         : '<p class="settings-hint">No tool servers added yet.</p>';
@@ -1399,10 +1417,10 @@ function capabilityControl(ext, state) {
   if (FEATURE_MANAGED_CAPABILITIES.has(flag)) {
     const on = Boolean(state.features?.[flag]);
     return `<span class="lib-status ${on ? 'on' : 'off'}" data-capability-flag="${escapeHtml(flag)}">${on ? 'On' : 'Off'}</span>
-      <button type="button" class="btn-secondary btn-sm" data-lib-features-link data-card-link aria-label="Manage ${escapeHtml(plainExtensionName(ext.name))} in Settings, Features">Settings → Features</button>`;
+      <button type="button" class="btn-secondary btn-sm" data-lib-features-link data-card-link aria-label="Settings → Features: manage ${escapeHtml(plainExtensionName(ext.name))}">Settings → Features</button>`;
   }
   return `<span class="lib-status on">Always on</span>
-    <span class="settings-hint">Not toggleable</span>`;
+    <span class="settings-hint">Always available</span>`;
 }
 
 /** Re-read the enforced flag state into the visible capability statuses. */
@@ -1422,7 +1440,7 @@ function refreshCapabilityStatuses(wrap, state) {
 /** REF-7: a skill row in Extensions is a link to its one home (Skills),
  * never a second toggle. */
 function skillListLink(ext) {
-  return `<button type="button" class="btn-secondary btn-sm" data-lib-skills-link data-card-link aria-label="View ${escapeHtml(plainExtensionName(ext.name))} in Skills">View in Skills</button>`;
+  return `<button type="button" class="btn-secondary btn-sm" data-lib-skills-link data-card-link aria-label="View in Skills: ${escapeHtml(plainExtensionName(ext.name))}">View in Skills</button>`;
 }
 
 // P14-UI7: repeated card links (View in Skills x12, Settings ->
@@ -1464,13 +1482,15 @@ function renderExtensions(wrap, state) {
   const shown = extensions.filter((e) => (kindFilter === 'all' || e.kind === kindFilter)
     && (!q || `${e.name} ${e.kind} ${e.description || ''}`.toLowerCase().includes(q)));
   wrap.innerHTML = `
+    <h3>Extensions</h3>
+    <p class="settings-hint">Extra abilities Sangam can use. Switch one off and it stops being offered; nothing is deleted.</p>
     <div class="sg-toolbar">
       <input type="search" class="provider-key-input flex-1" data-ext-search
         placeholder="Search extensions…" aria-label="Search extensions"
         value="${escapeHtml(state.extQuery || '')}">
       <select id="libKindFilter" class="provider-key-input" aria-label="Filter by kind">
         ${KIND_OPTIONS.filter((k) => k === 'all' || kinds.includes(k)).map((k) =>
-          `<option value="${k}"${k === kindFilter ? ' selected' : ''}>${k === 'all' ? 'All kinds' : k}</option>`).join('')}
+          `<option value="${k}"${k === kindFilter ? ' selected' : ''}>${k === 'all' ? 'All kinds' : escapeHtml(kindLabel(k))}</option>`).join('')}
       </select>
       <span class="settings-hint">${shown.length} of ${extensions.length}</span>
     </div>
@@ -1620,7 +1640,7 @@ async function loadMyPrompts(container) {
       <select class="provider-key-input" data-prompt-category aria-label="Filter by category">
         <option value="">All categories</option>
       </select>
-      <button type="button" class="btn-secondary btn-sm" data-prompt-new>New prompt</button>
+      <button type="button" class="btn-primary btn-sm" data-prompt-new>New prompt</button>
     </div>
     <form class="hub-form" data-prompt-form novalidate hidden>
       <h4 data-prompt-form-title>New prompt</h4>
@@ -1698,7 +1718,7 @@ async function loadMyPrompts(container) {
           <pre class="lib-template-body">${escapeHtml(p.body.slice(0, 160))}${p.body.length > 160 ? '…' : ''}</pre>
           <div class="lib-card-meta settings-hint">Used ${Number(p.use_count || 0)}×${(p.tags || []).length ? ` · ${escapeHtml(p.tags.join(', '))}` : ''}${(p.variables || []).length ? ` · variables: ${escapeHtml(p.variables.map((v) => v.name).join(', '))}` : ''}</div>
           <div class="lib-card-foot">
-            <button class="btn-secondary btn-sm" data-prompt-use data-prompt-action aria-label="Use prompt ${escapeHtml(p.title)} in chat">Use in chat</button>
+            <button class="btn-secondary btn-sm" data-prompt-use data-prompt-action aria-label="Use in chat: prompt ${escapeHtml(p.title)}">Use in chat</button>
             <button class="btn-secondary btn-sm" data-prompt-copy data-prompt-action aria-label="Copy prompt ${escapeHtml(p.title)}">Copy</button>
             <button class="btn-secondary btn-sm" data-prompt-edit data-prompt-action aria-label="Edit prompt ${escapeHtml(p.title)}">Edit</button>
             <button class="btn-secondary btn-sm hub-danger" data-prompt-del data-prompt-action title="Delete prompt" aria-label="Delete prompt ${escapeHtml(p.title)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
@@ -1853,15 +1873,16 @@ async function loadMyPrompts(container) {
 // Entries are reference only — they never install themselves.
 function renderReference(wrap, state) {
   wrap.innerHTML = `
-    <p class="settings-hint">MCP servers and AI patterns, with risk notes. Reference only — nothing installs.</p>
+    <h3>Reference catalogue</h3>
+    <p class="settings-hint">Extra tool servers and AI patterns other people use, with risk notes and what Sangam already does instead. Reference only — nothing installs.</p>
     <div class="sg-toolbar">
       <input type="search" class="provider-key-input flex-1" data-ref-q
         placeholder="Search the catalogue…" aria-label="Catalogue search">
       <span class="sg-segmented" role="group" aria-label="Catalogue kind">
-        <button type="button" class="sg-segment" data-ref-kind="all" aria-pressed="true">All</button>
-        <button type="button" class="sg-segment" data-ref-kind="mcp_server" aria-pressed="false">MCP servers</button>
-        <button type="button" class="sg-segment" data-ref-kind="llm_pattern" aria-pressed="false">Patterns</button>
-        <button type="button" class="sg-segment" data-ref-kind="reference_note" aria-pressed="false">Notes</button>
+        <button type="button" class="sg-segment" data-ref-kind="all" aria-pressed="true" aria-label="Catalogue kind: All">All</button>
+        <button type="button" class="sg-segment" data-ref-kind="mcp_server" aria-pressed="false" aria-label="Catalogue kind: Tool servers">Tool servers</button>
+        <button type="button" class="sg-segment" data-ref-kind="llm_pattern" aria-pressed="false" aria-label="Catalogue kind: AI patterns">AI patterns</button>
+        <button type="button" class="sg-segment" data-ref-kind="reference_note" aria-pressed="false" aria-label="Catalogue kind: Notes">Notes</button>
       </span>
     </div>
     <div class="sg-card-grid" data-ref-list></div>`;
@@ -1879,7 +1900,7 @@ function renderReference(wrap, state) {
     list.innerHTML = shown.map((e) => `
       <article class="sg-card">
         <div class="sg-card-head"><strong>${escapeHtml(e.name)}</strong>
-          <span class="kn-chip">${escapeHtml(e.kind)}</span></div>
+          <span class="kn-chip">${escapeHtml({ mcp_server: 'Tool server', llm_pattern: 'AI pattern', reference_note: 'Note' }[e.kind] || e.kind)}</span></div>
         <p class="sg-card-text" title="${escapeHtml(e.description)}">${escapeHtml(e.description)}</p>
         <dl class="sg-card-meta">
           <dt>Risk</dt><dd>${escapeHtml(e.risk)}</dd>
@@ -1895,7 +1916,7 @@ function renderReference(wrap, state) {
     const q = input.value.trim();
     // P45-UI38: shown entries stay while reloading; blanking to
     // Loading then failing read as an empty catalogue.
-    if (!loadedOnce) list.innerHTML = '<p class="settings-hint">Loading…</p>';
+    if (!loadedOnce) list.innerHTML = '<p class="settings-hint" role="status">Loading the catalogue…</p>';
     try {
       const data = await (await apiFetch(`/knowledge/catalogue?q=${encodeURIComponent(q)}`)).json();
       if (!wrap.isConnected || seq !== catalogueSeq) return;
@@ -1942,7 +1963,7 @@ function renderToolCatalog(wrap) {
   section.className = 'lib-section';
   section.innerHTML = `
     <h3>Tool catalog</h3>
-    <p class="settings-hint" data-catalog-meta>Loading…</p>
+    <p class="settings-hint" data-catalog-meta role="status">Loading the catalogue…</p>
     <div class="kn-mem-controls">
       <input type="search" enterkeyhint="search" class="provider-key-input flex-1" data-catalog-q
         placeholder="Search tools…" aria-label="Tool catalog search">
@@ -1957,7 +1978,7 @@ function renderToolCatalog(wrap) {
   let catalogLoaded = false;
   const draw = () => {
     if (!catalogLoaded) {
-      list.innerHTML = '<p class="settings-hint">Loading…</p>';
+      list.innerHTML = '<p class="settings-hint" role="status">Loading the catalogue…</p>';
       return;
     }
     const q = input.value.trim().toLowerCase();
@@ -2002,7 +2023,7 @@ function renderToolCatalog(wrap) {
       if (!wrap.isConnected) return;
       section.querySelector('[data-fixtures-meta]').textContent =
         `Practice fixtures from recorded verified sessions: ${fx.fixture_count ?? (fx.fixtures || []).length}`
-        + ((fx.skipped || []).length ? ` (${fx.skipped.length} recording(s) skipped)` : '');
+        + ((fx.skipped || []).length ? ` (${plural(fx.skipped.length, 'recording')} skipped)` : '');
     } catch { /* fixtures line is best-effort */ }
   })();
 }
@@ -2021,13 +2042,13 @@ function renderTemplates(wrap) {
         <button class="btn-secondary btn-sm" data-copy-tpl="${escapeHtml(t.name)}" data-tpl-action aria-label="Copy template ${escapeHtml(t.name)}">
           <i class="fa-regular fa-copy" aria-hidden="true"></i> Copy
         </button>
-        <button class="btn-secondary btn-sm" data-use-tpl="${escapeHtml(t.name)}" data-tpl-action aria-label="Use template ${escapeHtml(t.name)} in chat">
+        <button class="btn-secondary btn-sm" data-use-tpl="${escapeHtml(t.name)}" data-tpl-action aria-label="Use in chat: template ${escapeHtml(t.name)}">
           <i class="fa-regular fa-comment" aria-hidden="true"></i> Use in chat
         </button>
       </div>
     </div>`;
   wrap.innerHTML = `
-    <div class="lib-section" id="libMyPrompts"><h3>My prompts</h3><div class="loading">Loading…</div></div>
+    <div class="lib-section" id="libMyPrompts"><h3>My prompts</h3><div class="loading" role="status">Loading your prompts…</div></div>
     <div class="lib-section"><h3>Document templates</h3>
       <div class="lib-grid">${ARTIFACT_TEMPLATES.map(card).join('')}</div></div>
     <div class="lib-section"><h3>Prompt templates</h3>

@@ -9,7 +9,7 @@
 // sources are refused by the backend honestly (no live bucket source
 // configured). Folders must live inside the workspace root.
 import { apiDelete, apiGet, apiPatch, apiPost } from '../../shared/http.js';
-import { escapeHtml, syncRovingTabStops } from '../../shared/utils.js';
+import { escapeHtml, syncRovingTabStops, plural } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 
 // P30-UI23: validation marks and focuses the blamed field.
@@ -46,10 +46,10 @@ function sourceCard(source) {
     <h4>${escapeHtml(source.name || source.path)}</h4>
     <p class="settings-hint">${escapeHtml(source.path)}</p>
     <p class="settings-hint" data-wf-card-status>${escapeHtml(statusLine(source))}</p>
-    <p class="settings-hint">Files mirrored: ${source.files_count ?? 0} · ${source.enabled ? 'Enabled' : 'Disabled'} · kind: ${escapeHtml(source.kind || 'folder')}${source.source_ref ? ` · ${escapeHtml(source.source_ref)}` : ''}${source.remote_path ? ` · folder: ${escapeHtml(source.remote_path)}` : ''}${source.has_token ? ' · token saved' : ''} · auto-poll: ${source.poll_interval_minutes ? `every ${source.poll_interval_minutes} min` : 'off'}</p>
-    ${source.stale ? `<p class="settings-hint" data-wf-stale role="status">Stale: ${source.stale_count} file(s) added, changed or vanished since the last sync. Re-sync to update Knowledge.</p>` : ''}
-    <button type="button" class="btn-secondary btn-sm" data-wf-sync="${escapeHtml(source.id)}" data-wf-action aria-label="${source.stale ? 'Re-sync' : 'Sync'} ${escapeHtml(source.name || source.path)}" ${source.enabled ? '' : 'disabled'}>${source.stale ? 'Re-sync' : 'Sync now'}</button>
-    <button type="button" class="btn-secondary btn-sm" data-wf-check="${escapeHtml(source.id)}" data-wf-action aria-label="Check ${escapeHtml(source.name || source.path)} for changes">Check for changes</button>
+    <p class="settings-hint">${source.files_count ?? 0} files copied in · ${source.enabled ? 'On' : 'Off'} · ${escapeHtml(source.kind || 'folder')}${source.source_ref ? ` · ${escapeHtml(source.source_ref)}` : ''}${source.remote_path ? ` · folder: ${escapeHtml(source.remote_path)}` : ''}${source.has_token ? ' · access key saved' : ''} · checks for changes: ${source.poll_interval_minutes ? `every ${source.poll_interval_minutes} minutes` : 'only when you ask'}</p>
+    ${source.stale ? `<p class="settings-hint" data-wf-stale role="status">Out of date: ${plural(source.stale_count, 'file')} ${source.stale_count === 1 ? 'was' : 'were'} added, changed or removed since the last copy. Re-sync to update Knowledge.</p>` : ''}
+    <button type="button" class="btn-secondary btn-sm" data-wf-sync="${escapeHtml(source.id)}" data-wf-action aria-label="${source.stale ? 'Re-sync' : 'Sync now'}: ${escapeHtml(source.name || source.path)}" ${source.enabled ? '' : 'disabled'}>${source.stale ? 'Re-sync' : 'Sync now'}</button>
+    <button type="button" class="btn-secondary btn-sm" data-wf-check="${escapeHtml(source.id)}" data-wf-action aria-label="Check for changes: ${escapeHtml(source.name || source.path)}">Check for changes</button>
     <button type="button" class="btn-secondary btn-sm" data-wf-toggle="${escapeHtml(source.id)}" data-wf-enabled="${source.enabled ? '1' : '0'}" data-wf-action aria-label="${source.enabled ? 'Disable' : 'Enable'} watched folder ${escapeHtml(source.name || source.path)}">${source.enabled ? 'Disable' : 'Enable'}</button>
     <button type="button" class="btn-secondary btn-sm" data-wf-delete="${escapeHtml(source.id)}" data-wf-action aria-label="Delete watched folder ${escapeHtml(source.name || source.path)}">Delete</button>
   </article>`;
@@ -61,13 +61,13 @@ export async function renderWatchedFoldersWorkspace(body) {
       <p class="settings-hint">Mirror a folder, a local git repository, or a
       markdown wiki inside the workspace — or a web page, an RSS/Atom feed,
       or a GitHub repository — into Knowledge.
-      A watched page is re-fetched on sync and re-ingested only when its
-      text changed. A sync ingests only
+      A watched page is read again when you sync, and saved again only when
+      its words changed. A sync reads only
       added or changed files, removes files deleted from the source, and leaves
-      unchanged files alone. Set an auto-poll interval to sync in the
-      background, or use Check for changes to mark a source stale without
-      syncing. Bucket sources are not available — no live bucket source is
-      configured.</p>
+      unchanged files alone. Set how often Sangam should check by itself in the
+      background, or use Check for changes to mark a source as out of date
+      without syncing. Cloud bucket sources are not available — none is
+      connected.</p>
       <form data-wf-form class="field-stack" novalidate>
         <label><span data-wf-path-label>Folder path (inside the workspace)</span>
           <input class="provider-key-input" name="path" data-wf-path maxlength="1024" required
@@ -222,7 +222,7 @@ export async function renderWatchedFoldersWorkspace(body) {
       statusEl.textContent = 'Deleting watched folder…';
       try {
         const { files_removed } = await asJson(await apiDelete(`/knowledge/watched-folders/${id}`));
-        statusEl.textContent = `Watched folder deleted; ${files_removed} mirrored file(s) removed from Knowledge.`;
+        statusEl.textContent = `Watched folder deleted; ${plural(files_removed, 'mirrored file')} removed from Knowledge.`;
       } catch (err) {
         statusEl.textContent = `Could not delete watched folder: ${err?.message || String(err)}`;
       }

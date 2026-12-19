@@ -7,11 +7,11 @@
  * Activity Tray stays in sync via jobs.js (abort + progress updates).
  */
 
-import { apiFetch, apiPost, parseSSE } from '../../shared/http.js';
+import { apiFetch, apiPost, parseSSE, plainApiMessage } from '../../shared/http.js';
 import { getFeatures } from '../../shared/features.js';
 import * as jobsMod from '../../core/jobs.js';
 import { showToast } from '../../shared/toast.js';
-import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
+import { escapeHtml, setWorkspaceDraftStatus, plural } from '../../shared/utils.js';
 import { renderRichMarkdown } from '../../shared/markdown.js';
 
 // P25-UI18: validation marks and focuses the blamed field (the
@@ -61,7 +61,7 @@ export async function renderTeamsTab(bodyEl) {
           <label class="settings-hint">Agent
             <select id="tmAgent" class="provider-key-input" aria-label="Mailbox agent"></select>
           </label>
-          <button class="btn-secondary btn-sm" id="tmRefresh" type="button">Refresh</button>
+          <button class="btn-secondary btn-sm" id="tmRefresh" type="button" aria-label="Refresh teams">Refresh</button>
         </div>
         <div class="tm-mailbox">
           <h4>Mailbox</h4>
@@ -109,9 +109,9 @@ export async function renderTeamsTab(bodyEl) {
         </label>
         <div class="lib-prompt-controls">
           <button class="btn-secondary btn-sm" id="teamRosterDryRun" type="button">Preview import</button>
-          <button class="btn-primary btn-sm" id="teamRosterImport" type="button" disabled>Import roster</button>
+          <button class="btn-primary btn-sm" id="teamRosterImport" type="button" disabled aria-describedby="teamRosterPreview">Import roster</button>
         </div>
-        <div id="teamRosterPreview"><p class="settings-hint">No import previewed yet. Paste a roster above and preview it to see what would be created, what already exists, and what is unknown.</p></div>
+        <div id="teamRosterPreview"><p class="settings-hint">No import previewed yet. Paste a roster above and preview it — Import turns on after that, once you can see what would be created, what already exists, and what is unknown.</p></div>
       </section>
       <section class="teams-debate" aria-label="Debate">
         <h3>Debate</h3>
@@ -332,7 +332,7 @@ async function wireTeamMailboxBoard(bodyEl) {
       const rows = data.agents || [];
       const modelList = await loadModels();
       monitorEl.innerHTML = rows.length ? `<table class="tm-monitor-table">
-        <thead><tr><th>Agent</th><th>State</th><th>Tokens</th><th>Context</th><th>Model</th><th></th></tr></thead>
+        <thead><tr><th scope="col">Agent</th><th scope="col">State</th><th scope="col">Tokens</th><th scope="col">Context</th><th scope="col">Model</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
         <tbody>${rows.map((row) => `
           <tr data-tm-agent-row="${escapeHtml(row.agent_id)}">
             <td><strong>${escapeHtml(row.role || row.agent_id)}</strong></td>
@@ -520,7 +520,7 @@ async function wireTeamRosters(bodyEl) {
         <p>${escapeHtml(t.description || '')}</p>
         <div class="settings-hint">${(t.members || []).map((m) => escapeHtml(m.name)).join(', ')}</div>
         <div class="hub-actions">
-          <button class="btn-secondary btn-sm" data-team-template-instantiate><i class="fa-solid fa-plus" aria-hidden="true"></i> Instantiate team</button>
+          <button class="btn-secondary btn-sm" data-team-template-instantiate><i class="fa-solid fa-plus" aria-hidden="true"></i> Create this team</button>
         </div>
       </div>`).join('') : '<p class="settings-hint">No team templates available.</p>';
     list.querySelectorAll('[data-team-template-instantiate]').forEach((btn) => {
@@ -530,9 +530,9 @@ async function wireTeamRosters(bodyEl) {
         btn.disabled = true;
         try {
           const data = await (await apiFetch(`/team-templates/${encodeURIComponent(slug)}/instantiate`, { method: 'POST' })).json();
-          showToast({ type: 'success', title: `Team "${slug}" ready`, message: `${data.created.length} agent(s) created, ${data.already_existed.length} already existed.` });
+          showToast({ type: 'success', title: `Team "${slug}" ready`, message: `${plural(data.created.length, 'agent')} created, ${data.already_existed.length} already existed.` });
         } catch (err) {
-          showToast({ type: 'error', title: 'Could not instantiate team', message: err?.message });
+          showToast({ type: 'error', title: 'Could not create this team', message: err?.message });
         } finally {
           btn.disabled = false;
         }
@@ -550,7 +550,7 @@ async function wireTeamRosters(bodyEl) {
       })).json();
       input.value = JSON.stringify(roster, null, 2);
       resetPreview('Exported your agents as a roster. Preview before importing it anywhere.');
-      showToast({ type: 'success', title: 'Roster exported', message: `${(roster.agents || []).length} agent(s) in the roster.` });
+      showToast({ type: 'success', title: 'Roster exported', message: `${plural((roster.agents || []).length, 'agent')} in the roster.` });
     } catch (err) {
       showToast({ type: 'error', title: 'Export failed', message: err?.message });
     }
@@ -592,7 +592,7 @@ async function wireTeamRosters(bodyEl) {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ roster: previewedRoster, preview_token: previewToken }),
       })).json();
-      showToast({ type: 'success', title: `Roster "${data.roster_name}" imported`, message: `${data.created.length} agent(s) created, ${data.already_existed.length} already existed.` });
+      showToast({ type: 'success', title: `Roster "${data.roster_name}" imported`, message: `${plural(data.created.length, 'agent')} created, ${data.already_existed.length} already existed.` });
       resetPreview('Import complete. Paste another roster to import more.');
     } catch (err) {
       showToast({ type: 'error', title: 'Import failed', message: err?.message });
@@ -698,7 +698,7 @@ async function wireDebate(bodyEl) {
             showToast({ type: 'success', title: 'Debate finished' });
             finish('done');
           } else if (job.status === 'failed') {
-            status.textContent = `Debate failed: ${job.error || 'unknown error'}`;
+            status.textContent = `Debate failed: ${job.error || 'Sangam did not say why. Try again.'}`;
             showToast({ type: 'error', title: 'Debate failed', message: job.error || '' });
             finish('failed', job.error || 'Debate failed');
           } else {
@@ -731,8 +731,8 @@ function cardFor(container, agentId, role) {
       <strong>${escapeHtml(role || agentId)}</strong>
       <span class="team-card-status" data-status role="status">working…</span>
       <span class="team-card-actions">
-        <button class="btn-secondary btn-sm" data-stop type="button">Stop</button>
-        <button class="btn-secondary btn-sm hidden" data-retry type="button">Retry</button>
+        <button class="btn-secondary btn-sm" data-stop type="button" aria-label="Stop ${escapeHtml(role || agentId)}">Stop</button>
+        <button class="btn-secondary btn-sm hidden" data-retry type="button" aria-label="Retry ${escapeHtml(role || agentId)}">Retry</button>
       </span>
     </div>
     <div class="team-card-body" data-body role="region" aria-label="${escapeHtml(role || agentId)} response" tabindex="0"></div>`;
@@ -882,7 +882,7 @@ async function runTeam(bodyEl, teamId, task, runBtn, stopAllBtn, setAbort) {
       body: JSON.stringify({ team_id: teamId, task, idempotency_key: teamIntent.key }),
       signal: abort.signal,
     });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (!res.ok) throw new Error(plainApiMessage(res.status));
     const handleEvent = (ev) => {
       switch (ev.type) {
         case 'deduplicated':
@@ -934,7 +934,7 @@ async function runTeam(bodyEl, teamId, task, runBtn, stopAllBtn, setAbort) {
             const output = card.querySelector('[data-body]');
             const partial = outputs.get(ev.agent_id);
             if (partial) renderRichMarkdown(output, partial);
-            showSpecialistError(output, ev.error || 'Unknown error');
+            showSpecialistError(output, ev.error || 'Sangam did not say why. Try again.');
             card.querySelector('[data-stop]').classList.add('hidden');
             card.querySelector('[data-retry]').classList.remove('hidden');
           }

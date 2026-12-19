@@ -17,8 +17,11 @@ import { escapeHtml } from '../../shared/utils.js';
 import { getActiveChatId } from '../../core/state.js';
 import { toggleTheme } from '../settings/appearance.js';
 import {
-  SEARCH_MIN_LENGTH, SEARCH_MIN_LENGTH_PROMPT, dedupeContentSearchActions, rankContentSearchActions, searchNoResults,
+  SEARCH_MIN_LENGTH, SEARCH_MIN_LENGTH_PROMPT, searchNoResults,
 } from '../../shared/search.js';
+import {
+  dedupeContentSearchActions, rankContentSearchActions,
+} from '../../shared/search_rank.js';
 
 let flags = {};
 let paletteEl = null;
@@ -293,7 +296,7 @@ function ensurePalette() {
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Tab' || paletteEl.classList.contains('hidden')) return;
     const focusable = Array.from(paletteEl.querySelectorAll(
-      'input:not([disabled]), button:not([disabled])')).filter((el) => el.offsetParent !== null || el === document.activeElement);
+      'input:not([disabled]), button:not([disabled]):not([tabindex="-1"])')).filter((el) => el.offsetParent !== null || el === document.activeElement);
     if (!focusable.length) return;
     const first = focusable[0];
     const last = focusable[focusable.length - 1];
@@ -338,8 +341,10 @@ function renderList(query = '') {
     return;
   }
   input.setAttribute('aria-activedescendant', `palette-option-${selectedIndex}`);
+  // FIX11-UI: options are not Tab stops (61 measured) — the input
+  // owns focus, arrows move aria-activedescendant, click still runs.
   list.innerHTML = visibleActions.map((a, i) => `
-    <button class="palette-item${i === selectedIndex ? ' selected' : ''}" type="button"
+    <button class="palette-item${i === selectedIndex ? ' selected' : ''}" type="button" tabindex="-1"
             id="palette-option-${i}" data-idx="${i}" role="option" aria-selected="${i === selectedIndex}">
       <span>${escapeHtml(a.label)}</span>
       ${a.hint ? `<kbd>${escapeHtml(a.hint)}</kbd>` : ''}
@@ -557,7 +562,14 @@ export function isPaletteOpen() {
   return !!paletteEl && !paletteEl.classList.contains('hidden');
 }
 
+let paletteInitialized = false;
+
 export async function initPalette() {
+  // FIX20-E2E: the early Ctrl+P stub in app.js and the eager import
+  // can both reach initPalette; a second listener would toggle the
+  // palette open-then-closed on every press.
+  if (paletteInitialized) return;
+  paletteInitialized = true;
   // Register the shortcut FIRST, before awaiting loadFlags() below: a
   // Ctrl+P pressed while the flags fetch was still in flight used to
   // vanish silently — no listener existed yet, so the palette never

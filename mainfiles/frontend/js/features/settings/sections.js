@@ -7,7 +7,7 @@
  * - 'voice'     → voice settings (delegates to voice.js)
  * - 'workspace' → feature toggles
  */
-import { apiFetch, apiPost } from '../../shared/http.js';
+import { apiFetch, apiPost, plainApiMessage } from '../../shared/http.js';
 import { getFeatures, updateFeaturesCache } from '../../shared/features.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml, prefersReducedMotion, setWorkspaceDraftStatus, webLink } from '../../shared/utils.js';
@@ -57,7 +57,7 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
     if (!Array.isArray(keys)) keys = [];
   } catch {
     keys = [];
-    showToast({ type: 'info', title: 'Provider keys', message: 'Backend unavailable — showing manual entry boxes.' });
+    showToast({ type: 'info', title: 'Provider keys', message: 'Sangam could not load your saved keys just now — you can still type a key below.' });
   }
   if (!wrap.isConnected) return;
 
@@ -73,29 +73,29 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
     // resolved and never masked — the viewer re-enters a key to use
     // the provider. Refresh is hidden: there is no key to refresh with.
     const legacy = Boolean(k.legacy);
-    const state = legacy ? 'Legacy key — re-enter to use' : (linked ? (k.masked_key || 'Linked') : 'Not linked');
+    const state = legacy ? 'Old key — type it again to use it' : (linked ? (k.masked_key || 'Connected') : 'Not connected');
     // P7-5: the key pool — every key with its honest state. A 429
     // benches one key (cooldown), a bad/exhausted key goes terminal
     // until re-enabled or replaced; siblings keep serving.
     const pool = Array.isArray(k.keys) ? k.keys : [];
     const poolRows = pool.map((entry) => {
       const locks = Array.isArray(entry.model_lockouts) ? entry.model_lockouts : [];
-      let entryState = entry.state || 'healthy';
+      let entryState = {healthy:'Working',cooldown:'Resting',terminal:'Stopped'}[entry.state] || entry.state || 'Working';
       if (entryState === 'cooldown' && entry.cooldown_seconds_remaining != null) {
-        entryState = `cooldown (${Math.ceil(entry.cooldown_seconds_remaining / 60)}m left)`;
+        entryState = `Resting — this key hit its limit (${Math.ceil(entry.cooldown_seconds_remaining / 60)} min left)`;
       } else if (entryState === 'terminal') {
-        entryState = `terminal: ${entry.terminal_reason || 'unusable'} — re-enable or replace`;
+        entryState = `Stopped: ${entry.terminal_reason || 'this key cannot be used'} — turn it back on or replace it`;
       }
       const lockText = locks.length
-        ? ` · locked: ${locks.map((l) => `${l.model_id} (${l.reason})`).join(', ')}` : '';
+        ? ` · paused for: ${locks.map((l) => `${l.model_id} (${l.reason})`).join(', ')}` : '';
       const name = entry.label ? `${entry.label} · ${entry.masked_key}` : entry.masked_key;
       return `
       <div class="provider-status-row provider-pool-row" data-pool-provider="${escapeHtml(pid)}" data-key-id="${escapeHtml(entry.id)}">
         <span class="provider-label">${escapeHtml(name)}</span>
         <span class="provider-state ${entry.state === 'healthy' ? 'online' : 'offline'}" style="font-family:var(--font-mono);">${escapeHtml(entryState + lockText)}</span>
-        ${(entry.state !== 'healthy' || locks.length) ? `<button class="btn-secondary btn-sm reenable-key-btn" data-provider="${escapeHtml(pid)}" data-key-id="${escapeHtml(entry.id)}">Re-enable</button>` : ''}
-        <button class="btn-secondary btn-sm replace-pool-key-btn" title="Replace this key with the pasted key" data-provider="${escapeHtml(pid)}" data-key-id="${escapeHtml(entry.id)}">Replace</button>
-        <button class="icon-btn remove-pool-key-btn" title="Remove this key" aria-label="Remove this key" data-provider="${escapeHtml(pid)}" data-key-id="${escapeHtml(entry.id)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
+        ${(entry.state !== 'healthy' || locks.length) ? `<button class="btn-secondary btn-sm reenable-key-btn" data-provider="${escapeHtml(pid)}" data-key-id="${escapeHtml(entry.id)}">Turn back on</button>` : ''}
+        <button class="btn-secondary btn-sm replace-pool-key-btn" title="Replace this key with the one you pasted" aria-label="Replace this ${escapeHtml(providerLabel(pid))} key with the one you pasted" data-provider="${escapeHtml(pid)}" data-key-id="${escapeHtml(entry.id)}">Replace</button>
+        <button class="icon-btn remove-pool-key-btn" title="Remove this key" aria-label="Remove this ${escapeHtml(providerLabel(pid))} key" data-provider="${escapeHtml(pid)}" data-key-id="${escapeHtml(entry.id)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
       </div>`;
     }).join('');
     return `
@@ -105,11 +105,11 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
         <span class="provider-state ${linked ? 'online' : 'offline'}" style="font-family:var(--font-mono);">${escapeHtml(state)}</span>
         <input type="password" autocomplete="off" class="provider-key-input" placeholder="${linked ? 'Paste a new key to replace it…' : 'Paste API key…'}"
                data-provider="${escapeHtml(pid)}" aria-label="${escapeHtml(providerLabel(pid))} API key">
-        <button class="btn-secondary btn-sm save-key-btn" title="${linked ? 'Replace primary key' : 'Save key'}" aria-label="${linked ? 'Replace primary key' : 'Save key'}" data-provider="${escapeHtml(pid)}">${linked ? 'Replace' : 'Save'}</button>
-        ${(linked && !legacy) ? `<button class="btn-secondary btn-sm add-key-btn" title="Add the pasted key to this provider's pool — keys rotate when one is rate-limited" data-provider="${escapeHtml(pid)}">Add key</button>` : ''}
-        ${linked ? `<button class="icon-btn remove-key-btn" title="Remove key" aria-label="Remove key" data-provider="${escapeHtml(pid)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>` : ''}
-        ${(linked && !legacy) ? `<button class="icon-btn refresh-models-btn" title="Fetch models from API" aria-label="Refresh models" data-provider="${escapeHtml(pid)}"><i class="fa-solid fa-rotate" aria-hidden="true"></i></button>` : ''}
-        ${(linked && !legacy) ? `<button class="icon-btn auto-assign-btn" title="Auto-assign defaults — test the key, then set the language and embedding models" aria-label="Auto-assign defaults" data-provider="${escapeHtml(pid)}"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i></button>` : ''}
+        <button class="btn-secondary btn-sm save-key-btn" title="${linked ? 'Replace primary key' : 'Save key'}" aria-label="${linked ? `Replace the main ${providerLabel(pid)} key` : `Save the ${providerLabel(pid)} key`}" data-provider="${escapeHtml(pid)}">${linked ? 'Replace' : 'Save'}</button>
+        ${(linked && !legacy) ? `<button class="btn-secondary btn-sm add-key-btn" title="Keep this as an extra key — Sangam switches to it when the main key hits its limit" aria-label="Add key: an extra ${escapeHtml(providerLabel(pid))} key" data-provider="${escapeHtml(pid)}">Add key</button>` : ''}
+        ${linked ? `<button class="icon-btn remove-key-btn" title="Remove key" aria-label="Remove the ${escapeHtml(providerLabel(pid))} key" data-provider="${escapeHtml(pid)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>` : ''}
+        ${(linked && !legacy) ? `<button class="icon-btn refresh-models-btn" title="Ask ${escapeHtml(providerLabel(pid))} which models it offers" aria-label="Refresh ${escapeHtml(providerLabel(pid))} models" data-provider="${escapeHtml(pid)}"><i class="fa-solid fa-rotate" aria-hidden="true"></i></button>` : ''}
+        ${(linked && !legacy) ? `<button class="icon-btn auto-assign-btn" title="Test this key and pick sensible default models for you" aria-label="Pick default models for ${escapeHtml(providerLabel(pid))}" data-provider="${escapeHtml(pid)}"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i></button>` : ''}
       </div>${poolRows}`;
   }).join('');
   for (const input of list.querySelectorAll('input[data-provider]')) {
@@ -293,9 +293,9 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
         } else {
           const assigned = data.assigned || {};
           const language = assigned.language_model || 'none';
-          const embedding = assigned.embedding_source === 'provider' ? assigned.embedding_model : 'local embedding';
+          const embedding = assigned.embedding_source === 'provider' ? assigned.embedding_model : 'on this device';
           showToast({ type: 'success', title: `Defaults assigned for ${providerLabel(pid)}`,
-            message: `Language: ${language}; embedding: ${embedding}.` });
+            message: `Language: ${language}; search matching: ${embedding}.` });
         }
         await loadProvidersAndModels();
       } catch (err) {
@@ -350,7 +350,7 @@ export async function renderConnectorsSection(container) {
           ${c.connected ? `<span class="conn-search"><input class="provider-key-input" type="search"
               data-conn-q="${escapeHtml(c.name)}" placeholder="Search ${escapeHtml(c.label)}…"
               aria-label="Search ${escapeHtml(c.label)}">
-            <button type="button" class="btn-secondary conn-search-btn" data-name="${escapeHtml(c.name)}">Search</button></span>
+            <button type="button" class="btn-secondary conn-search-btn" data-name="${escapeHtml(c.name)}" aria-label="Search ${escapeHtml(c.label)}">Search</button></span>
             <span data-conn-results="${escapeHtml(c.name)}"></span>` : ''}
           ${c.connected
             ? `<button type="button" class="btn-secondary conn-disconnect" data-name="${escapeHtml(c.name)}"
@@ -403,8 +403,8 @@ export async function renderConnectorsSection(container) {
         box.innerHTML = (data.results || []).length
           ? data.results.map((r) => `<span class="settings-hint">${escapeHtml(r.title)}
               <button type="button" class="btn-secondary btn-sm" data-conn-import="${escapeHtml(name)}"
-                data-item-id="${escapeHtml(r.id)}">Import</button></span>`).join('')
-          : '<span class="settings-hint">No results.</span>';
+                data-item-id="${escapeHtml(r.id)}" aria-label="Import ${escapeHtml(r.title)} into Knowledge">Import</button></span>`).join('')
+          : `<span class="settings-hint">No matches for “${escapeHtml(q)}”. Check the spelling, or try fewer words.</span>`;
       } catch (err) {
         box.innerHTML = `<span class="settings-hint">Search failed. ${escapeHtml(err?.message || String(err))}</span>`;
       } finally {
@@ -466,7 +466,7 @@ export function renderWebSearchSection(container) {
         </div>
       </form>
       <p class="settings-hint" data-search-status role="status"></p>
-      <p class="settings-hint" data-search-result-label></p>
+      <p class="settings-hint" data-search-result-label role="status"></p>
       <div class="settings-search-results" data-search-results></div>
     </div>`;
   container.appendChild(wrap);
@@ -522,7 +522,7 @@ export function renderWebSearchSection(container) {
       lastQuery = query;
       resultLabel.textContent = `Results for “${query}”`;
       results.innerHTML = entries;
-      status.textContent = results.childElementCount ? 'Search complete.' : 'No results found.';
+      status.textContent = results.childElementCount ? 'Search complete.' : `No results for “${query}”. Check the spelling, or try fewer words.`;
     } catch (error) {
       if (!wrap.isConnected) return;
       status.textContent = error.message || 'Search failed. Try again.';
@@ -552,11 +552,11 @@ export function renderGatewaySection(container) {
         <button class="btn-secondary btn-sm" type="button" data-endpoint="https://api.openai.com/v1">OpenAI</button>
       </div>
       <div class="flex-row-gap-wrap">
-        <input class="provider-key-input gateway-endpoint-input" data-or-endpoint placeholder="Gateway endpoint (https://…/v1)" aria-label="Smart gateway endpoint">
+        <input class="provider-key-input gateway-endpoint-input" data-or-endpoint placeholder="Gateway server address (https://…/v1)" aria-label="Smart gateway server address">
         <input class="provider-key-input gateway-key-input" data-or-key type="password" autocomplete="off" placeholder="API key" aria-label="Smart gateway API key">
       </div>
       <div class="gateway-actions">
-        <button class="btn-primary btn-sm" type="button" data-or-save>Save</button>
+        <button class="btn-primary btn-sm" type="button" data-or-save aria-label="Save smart gateway settings">Save</button>
         <button class="btn-secondary btn-sm" type="button" data-or-sync>Sync models</button>
         <span class="settings-hint" data-or-status role="status"></span>
       </div>
@@ -607,7 +607,7 @@ export function renderGatewaySection(container) {
     const endpoint = endpointInput.value.trim();
     const apiKey = keyInput.value.trim();
     if (!endpoint && !apiKey) {
-      showToast({ type: 'info', message: 'Enter an endpoint or API key first.' });
+      showToast({ type: 'info', message: 'Enter a server address or an access key first.' });
       markInvalid(endpointInput);
       return;
     }
@@ -822,7 +822,7 @@ export function renderDoctorSection(container) {
   return import('../home/home.js').then((m) => {
     const body = wrap.querySelector('[data-doctor-body]');
     body.innerHTML = '';
-    if (m.renderDoctor) return m.renderDoctor(body);
+    if (m.renderDoctor) return m.renderDoctor(body, { embedded: true });
     else body.innerHTML = '<p class="settings-hint">Doctor unavailable.</p>';
   }).catch(() => {
     wrap.querySelector('[data-doctor-body]').innerHTML =
@@ -875,7 +875,7 @@ export function renderAboutSection(container) {
       <p class="settings-hint" data-about-credits>Third-party notices, adapted-code credits and licences: <button type="button" class="btn-secondary btn-sm" data-about-credits-open>Open Third-party notices</button></p>
       <h4>Support</h4>
       <p class="settings-hint" data-about-support>${escapeHtml(support.note || 'Sangam is self-hosted. Support is the in-app documentation above and the project repository.')}</p>
-      ${repo ? `<p><a href="${escapeHtml(repo)}" target="_blank" rel="noopener noreferrer">Project repository</a></p>` : ''}`;
+      ${repo ? `<p><a class="btn-secondary btn-sm" href="${escapeHtml(repo)}" target="_blank" rel="noopener noreferrer" aria-label="Project repository (opens in a new tab)">Project repository</a></p>` : ''}`;
     // D-POL-2 (R-56): the Credits button opens the same document as the
     // "Third-party notices" entry in the Documentation list above — it
     // must not duplicate that button's data-about-doc hook (the About
@@ -889,7 +889,7 @@ export function renderAboutSection(container) {
         const title = body.querySelector('[data-about-doc-title]');
         const text = body.querySelector('[data-about-doc-text]');
         title.textContent = button.textContent;
-        text.textContent = 'Loading…';
+        text.textContent = 'Loading this document…';
         view.hidden = false;
         view.open = true;
         try {
@@ -1010,7 +1010,7 @@ export function renderQualityPreview(container) {
         const what = (data.what_changed || []).map((change) => `<li>${escapeHtml(change.pattern)} “${escapeHtml(change.before)}” → “${escapeHtml(change.after || '(removed)')}”</li>`).join('');
         const changed = cleaned !== text;
         out.innerHTML = changed
-          ? `<h4>Preview</h4><pre class="lib-skill-md" tabindex="0" aria-label="Preview text">${escapeHtml(cleaned)}</pre>${what ? `<h4>Suggested changes</h4><ul>${what}</ul>` : ''}`
+          ? `<h4>Preview</h4><pre role="region" class="lib-skill-md" tabindex="0" aria-label="Preview text">${escapeHtml(cleaned)}</pre>${what ? `<h4>Suggested changes</h4><ul>${what}</ul>` : ''}`
           : '';
         status.textContent = changed ? 'Preview ready.' : 'No edits suggested.';
       }
@@ -1218,7 +1218,7 @@ export async function renderGotifySection(container) {
         <label><input type="checkbox" data-gotify-event="${escapeHtml(event)}" ${events[event] ? 'checked' : ''}> ${escapeHtml(label)}</label>`).join('')}
     </fieldset>
     <div class="qp-actions">
-      <button class="btn-primary btn-sm" type="button" data-gotify-save>Save</button>
+      <button class="btn-primary btn-sm" type="button" data-gotify-save aria-label="Save Gotify push settings">Save</button>
       <button class="btn-secondary btn-sm" type="button" data-gotify-test ${settings.configured ? '' : 'disabled'}>Send test</button>
       ${settings.configured ? '<button class="btn-secondary btn-sm" type="button" data-gotify-remove>Remove channel</button>' : ''}
     </div>
@@ -1304,7 +1304,7 @@ export async function renderGotifySection(container) {
       if (!wrap.isConnected) return;
       status.textContent = data.ok
         ? `Test notification sent (HTTP ${data.http_status}). Check your phone.`
-        : `Test failed: ${data.error || 'unknown error'}`;
+        : `Test failed: ${data.error || 'Sangam did not say why. Check the settings and try again.'}`;
       void loadDeliveries();
     } catch (error) {
       if (wrap.isConnected) status.textContent = `Test failed: ${error.message}`;
@@ -1403,7 +1403,7 @@ export async function renderNotifyChannelsSection(container) {
         ${events.map((event) => `<label><input type="checkbox" data-channel-event="${escapeHtml(event)}" ${ch.events?.[event] ? 'checked' : ''}> ${escapeHtml(ch.event_labels?.[event] || event)}</label>`).join('')}
         </fieldset>`).join('')}
       <div class="qp-actions">
-        <button class="btn-primary btn-sm" type="button" data-channel-save>Save</button>
+        <button class="btn-primary btn-sm" type="button" data-channel-save aria-label="Save ${escapeHtml(ch.label)} channel settings">Save</button>
         <button class="btn-secondary btn-sm" type="button" data-channel-test ${ch.configured ? '' : 'disabled'}>Send test</button>
         ${ch.configured ? '<button class="btn-secondary btn-sm" type="button" data-channel-remove>Remove channel</button>' : ''}
       </div>
@@ -1441,7 +1441,7 @@ export async function renderNotifyChannelsSection(container) {
           method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
         });
         const saved = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(saved.detail || `HTTP ${response.status}`);
+        if (!response.ok) throw new Error(plainApiMessage(response.status, saved.detail));
         showToast({ type: 'success', title: 'Notification channels', message: `${channel} settings saved.` });
         wrap.remove();
         await renderNotifyChannelsSection(container);
@@ -1455,7 +1455,7 @@ export async function renderNotifyChannelsSection(container) {
         const d = await (await apiPost(`/notifications/channels/${channel}/test`, {})).json();
         if (!wrap.isConnected) return;
         status.textContent = d.ok ? `${channel} test sent${d.http_status != null ? ` (HTTP ${d.http_status})` : ''}.`
-          : `${channel} test failed: ${d.error || 'unknown error'}`;
+          : `${channel} test failed: ${d.error || 'Sangam did not say why. Check the settings and try again.'}`;
         void loadDeliveries();
       } catch (error) { if (wrap.isConnected) status.textContent = `${channel} test failed: ${error.message}`; }
     });
@@ -1479,7 +1479,7 @@ export async function renderBackupsSection(container) {
   wrap.className = 'sp-custom-section';
   wrap.innerHTML = `
     <h3 class="sp-section-title"><i class="fa-solid fa-box-archive" aria-hidden="true"></i> Backups</h3>
-    <p class="settings-hint">Snapshot the database and vector index into a folder, then prove it restores. Schedule it with a Backup automation; run one now here. Old backups beyond the retention count are pruned (only Sangam backup folders).</p>
+    <p class="settings-hint">Save a copy of your data into a folder, then check it can be restored. Schedule it with a Backup automation, or run one now here. Older copies beyond the number you keep are removed (only Sangam backup folders).</p>
     <div class="sp-section-body" data-backups-body><p class="settings-hint">Loading…</p></div>
     <p role="status" data-backups-status></p>`;
   container.appendChild(wrap);
@@ -1518,10 +1518,10 @@ export async function renderBackupsSection(container) {
         }),
       });
       const result = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(result.detail || `HTTP ${response.status}`);
+      if (!response.ok) throw new Error(plainApiMessage(response.status, result.detail));
       const message = result.ok
         ? `Backup complete${result.verified ? ' and restore verified' : ''}: ${result.path}`
-        : `Backup failed: ${result.error || 'unknown error'}`;
+        : `Backup failed: ${result.error || 'Sangam did not say why. Try again.'}`;
       wrap.remove();
       await renderBackupsSection(container);
       const freshStatus = container.querySelector('[data-backups-status]');

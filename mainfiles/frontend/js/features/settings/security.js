@@ -15,7 +15,7 @@
  */
 import { apiDelete, apiGet, apiPost, apiPut } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
-import { escapeHtml } from '../../shared/utils.js';
+import { escapeHtml, plural } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 
 
@@ -205,7 +205,7 @@ export async function renderSecuritySection(container) {
             <p class="settings-hint" role="alert">Copy this token now — it will not be shown again.</p>
             <div class="provider-status-row">
               <code data-created-token style="font-family:var(--font-mono);word-break:break-all;">${escapeHtml(created.token)}</code>
-              <button class="btn-secondary btn-sm" type="button" data-copy-token>Copy</button>
+              <button class="btn-secondary btn-sm" type="button" data-copy-token aria-label="Copy the new token">Copy</button>
             </div>`;
           slot.querySelector('[data-copy-token]')?.addEventListener('click', () => {
             void copyText(created.token, status, 'Token');
@@ -275,7 +275,7 @@ export async function renderSecuritySection(container) {
       <div class="provider-status-row">
         <span>Base URL</span>
         <code data-gateway-base style="font-family:var(--font-mono);word-break:break-all;">${escapeHtml(gateway.base_url)}</code>
-        <button class="btn-secondary btn-sm" type="button" data-copy-base>Copy</button>
+        <button class="btn-secondary btn-sm" type="button" data-copy-base aria-label="Copy the base URL">Copy</button>
       </div>
       <p class="settings-hint">${escapeHtml(String(gateway.model_count))} models available to this key · spent today ${money(spend.daily?.spent_usd)} · this month ${money(spend.monthly?.spent_usd)} · ${escapeHtml(String(gateway.usage_30d?.calls ?? 0))} calls in 30 days · limit ${escapeHtml(String(gateway.rate_limit_per_minute))} requests/minute per key. Caps live in Settings → Usage → Budgets.</p>
       <div data-sangam-key-created></div>
@@ -320,7 +320,7 @@ export async function renderSecuritySection(container) {
             <p class="settings-hint" role="alert">Copy your Sangam key now — it will not be shown again. Paste it as the API key in your other tool, with the base URL above.</p>
             <div class="provider-status-row">
               <code data-created-sangam-key style="font-family:var(--font-mono);word-break:break-all;">${escapeHtml(created.token)}</code>
-              <button class="btn-secondary btn-sm" type="button" data-copy-sangam-key>Copy</button>
+              <button class="btn-secondary btn-sm" type="button" data-copy-sangam-key aria-label="Copy your Sangam key">Copy</button>
             </div>`;
           slot.querySelector('[data-copy-sangam-key]')?.addEventListener('click', () => {
             void copyText(created.token, status, 'Sangam key');
@@ -397,7 +397,7 @@ export async function renderSecuritySection(container) {
     if (totp.enabled) {
       area.innerHTML = `
         <p>Two-factor authentication is <strong>on</strong>.
-           <span class="settings-hint">${escapeHtml(String(totp.recovery_codes_remaining))} recovery code(s) left.</span></p>
+           <span class="settings-hint">${escapeHtml(plural(totp.recovery_codes_remaining, 'recovery code'))} left.</span></p>
         <p class="settings-hint">To turn it off, enter your password and a current authenticator code (or a recovery code).</p>
         <div class="provider-status-row">
           <label for="totp-disable-password">Password</label>
@@ -474,7 +474,7 @@ export async function renderSecuritySection(container) {
           <div class="provider-status-row">
             <span>Secret</span>
             <code data-totp-secret style="font-family:var(--font-mono);word-break:break-all;">${escapeHtml(enroll.secret)}</code>
-            <button class="btn-secondary btn-sm" type="button" data-copy-secret>Copy</button>
+            <button class="btn-secondary btn-sm" type="button" data-copy-secret aria-label="Copy the authenticator secret">Copy</button>
           </div>
           <div class="provider-status-row">
             <label for="totp-verify-code">6-digit code</label>

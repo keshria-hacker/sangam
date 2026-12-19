@@ -106,7 +106,7 @@ function renderGallery(bodyEl, hostedGallery) {
   if (!g.length) {
     grid.innerHTML = galleryReadFailed
       ? '<div class="no-results">Saved gallery could not be read in this browser. New images you generate will still appear here.</div>'
-      : '<div class="no-results">No images yet — generate one above.</div>';
+      : '<div class="no-results">No images yet — describe one above and press Generate image.</div>';
     return;
   }
   const totalImages = getGallery().length + hostedGallery.length;
@@ -351,10 +351,19 @@ export async function renderImageTab(bodyEl) {
     <div class="image-studio">
       <div class="image-studio-form">
         <textarea id="studioPrompt" rows="3" maxlength="2000" placeholder="Describe the image…" aria-label="Image prompt"></textarea>
-        <select id="studioEngine" class="provider-key-input" aria-label="Image generation engine" disabled>
-          <option value="configured">Configured engine</option>
+        <div class="image-gen-row image-gen-controls">
+        <select id="studioEngine" class="provider-key-input" aria-label="Where the image is made" disabled>
+          <option value="configured">Sangam's image maker</option>
           <option value="openrouter">OpenRouter</option>
         </select>
+          <select id="studioStyle" class="provider-key-input" aria-label="Style" disabled aria-busy="true"><option value="none">Loading styles…</option></select>
+          <select id="studioSize" class="provider-key-input" aria-label="Size">
+            <option value="1024x1024">Square 1024</option>
+            <option value="1792x1024">Wide 1792×1024</option>
+            <option value="1024x1792">Tall 1024×1792</option>
+          </select>
+          <button class="btn-primary" id="studioGenerate" type="button" disabled aria-describedby="studioAvailability" >Generate image</button>
+        </div>
         <div id="studioHosted" hidden>
           <div class="image-gen-row">
             <input id="studioOpenRouterKey" class="provider-key-input" type="password" autocomplete="off"
@@ -370,26 +379,16 @@ export async function renderImageTab(bodyEl) {
           </div>
           <p id="studioHostedStatus" class="settings-hint" role="status"></p>
         </div>
-        <div class="image-gen-row">
-          <select id="studioStyle" class="provider-key-input" aria-label="Style" disabled aria-busy="true"><option value="none">Loading styles…</option></select>
-          <select id="studioSize" class="provider-key-input" aria-label="Size">
-            <option value="1024x1024">Square 1024</option>
-            <option value="1792x1024">Wide 1792×1024</option>
-            <option value="1024x1792">Tall 1024×1792</option>
-          </select>
-          <button class="btn-primary" id="studioGenerate" type="button" disabled>Generate</button>
-        </div>
         <div class="image-gen-status hidden" id="studioStatus" role="status">Generating… this can take a minute.</div>
         <div class="image-gen-row image-avail-row">
-          <p class="settings-hint" id="studioAvailability" role="status">Checking the image engine…</p>
+          <p class="settings-hint" id="studioAvailability" role="status">Checking if image making is ready…</p>
           <button class="btn-secondary btn-sm" id="studioStatusRetry" type="button" hidden>Check again</button>
         </div>
       </div>
       <details class="advanced-section"><summary>Edit a photo — rotate, flip, resize (works without AI)</summary>
       <div class="image-ops">
-        <h3 class="gallery-title">Edit a photo</h3>
-        <p class="settings-hint">Pick a source image file, then run an operation. If the configured engine does not support an operation, you get a plain capability message — never a fake image. Making a picture bigger without an engine is a plain resize on this device, not AI upscaling.</p>
-        <div class="image-gen-row">
+        <p class="settings-hint">Pick a source image file, then run an operation. If an edit cannot be done here, Sangam says so plainly — never a fake image. Making a picture bigger on this device is a plain resize, not AI sharpening.</p>
+        <div class="image-ops-files">
           <label>Source image <input type="file" id="opsSource" accept="image/*" aria-label="Source image"></label>
           <label>Mask (area to repaint) <input type="file" id="opsMask" accept="image/png" aria-label="Mask image"></label>
           <label>Extra references (image prompt) <input type="file" id="opsRefs" accept="image/*" multiple aria-label="Reference images"></label>
@@ -420,39 +419,52 @@ export async function renderImageTab(bodyEl) {
           <button class="btn-secondary btn-sm" type="button" id="opsCompare">Compare two photos</button>
         </div>
         <p class="settings-hint">These run on this device — no AI or key needed:</p>
-        <div class="image-gen-row">
-          <button class="btn-secondary btn-sm" type="button" id="opsRotate">Rotate 90°</button>
-          <button class="btn-secondary btn-sm" type="button" id="opsFlip">Flip sideways</button>
-          <button class="btn-secondary btn-sm" type="button" id="opsGray">Black and white</button>
-          <button class="btn-secondary btn-sm" type="button" id="opsResize">Resize to 800×600</button>
-          <button class="btn-secondary btn-sm" type="button" id="opsBrighter">Brighter</button>
-          <button class="btn-secondary btn-sm" type="button" id="opsContrast">More contrast</button>
-          <button class="btn-secondary btn-sm" type="button" id="opsVivid">Vivid colour</button>
-          <button class="btn-secondary btn-sm" type="button" id="opsSharpen">Sharpen</button>
-          <button class="btn-secondary btn-sm" type="button" id="opsBlur">Blur a little</button>
-          <button class="btn-secondary btn-sm" type="button" id="opsSquare">Square crop</button>
-          <button class="btn-secondary btn-sm" type="button" id="opsPixel">Pixel art</button>
-          <button class="btn-secondary btn-sm" type="button" id="opsSepia">Sepia</button>
-          <button class="btn-secondary btn-sm" type="button" id="opsInvert">Invert colours</button>
-          <button class="btn-secondary btn-sm" type="button" id="opsBorder">White border</button>
-          <button class="btn-secondary btn-sm" type="button" id="opsRounded">Rounded corners</button>
-          <button class="btn-secondary btn-sm" type="button" id="opsFitSquare">Fit square (no crop)</button>
-          <button class="btn-secondary btn-sm" type="button" id="opsJpg">Smaller JPG</button>
-          <button class="btn-secondary btn-sm" type="button" id="opsDuotone">Duotone</button>
-          <button class="btn-secondary btn-sm" type="button" id="opsVignette">Vignette</button>
-          <button class="btn-secondary btn-sm" type="button" id="opsSketch">Pencil sketch</button>
-          <button class="btn-secondary btn-sm" type="button" id="opsPoster">Poster colours</button>
-          <button class="btn-secondary btn-sm" type="button" id="opsFixDull">Fix dull photo</button>
-          <button class="btn-secondary btn-sm" type="button" id="opsTrim">Trim plain edges</button>
-          <button class="btn-secondary btn-sm" type="button" id="opsWarmer">Warmer</button>
-          <button class="btn-secondary btn-sm" type="button" id="opsCooler">Cooler</button>
-          <button class="btn-secondary btn-sm" type="button" id="opsScan">Scan look</button>
-          <button class="btn-secondary btn-sm" type="button" id="opsPassport">Passport size</button>
-          <button class="btn-secondary btn-sm" type="button" id="opsMirror">Mirror art</button>
-          <button class="btn-secondary btn-sm" type="button" id="opsHalftone">Newspaper dots</button>
-          <button class="btn-secondary btn-sm" type="button" id="opsGrid">Drawing grid</button>
-          <button class="btn-secondary btn-sm" type="button" id="opsContact">Contact sheet copies</button>
-          <button class="btn-secondary btn-sm" type="button" id="opsWatermark">Add text to photo</button>
+        <div class="image-ops-group" role="group" aria-label="Turn, size and finish">
+          <h4 class="image-ops-group-title">Turn, size and finish</h4>
+          <div class="image-gen-row">
+            <button class="btn-secondary btn-sm" type="button" id="opsRotate">Rotate 90°</button>
+            <button class="btn-secondary btn-sm" type="button" id="opsFlip">Flip sideways</button>
+            <button class="btn-secondary btn-sm" type="button" id="opsResize">Resize to 800×600</button>
+            <button class="btn-secondary btn-sm" type="button" id="opsSquare">Square crop</button>
+            <button class="btn-secondary btn-sm" type="button" id="opsFitSquare">Fit square (no crop)</button>
+            <button class="btn-secondary btn-sm" type="button" id="opsPassport">Passport size</button>
+            <button class="btn-secondary btn-sm" type="button" id="opsTrim">Trim plain edges</button>
+            <button class="btn-secondary btn-sm" type="button" id="opsBorder">White border</button>
+            <button class="btn-secondary btn-sm" type="button" id="opsRounded">Rounded corners</button>
+            <button class="btn-secondary btn-sm" type="button" id="opsJpg">Smaller JPG</button>
+            <button class="btn-secondary btn-sm" type="button" id="opsWatermark">Add text to photo</button>
+          </div>
+        </div>
+        <div class="image-ops-group" role="group" aria-label="Colour and light">
+          <h4 class="image-ops-group-title">Colour and light</h4>
+          <div class="image-gen-row">
+            <button class="btn-secondary btn-sm" type="button" id="opsGray">Black and white</button>
+            <button class="btn-secondary btn-sm" type="button" id="opsBrighter">Brighter</button>
+            <button class="btn-secondary btn-sm" type="button" id="opsContrast">More contrast</button>
+            <button class="btn-secondary btn-sm" type="button" id="opsVivid">Vivid colour</button>
+            <button class="btn-secondary btn-sm" type="button" id="opsSharpen">Sharpen</button>
+            <button class="btn-secondary btn-sm" type="button" id="opsBlur">Blur a little</button>
+            <button class="btn-secondary btn-sm" type="button" id="opsSepia">Sepia</button>
+            <button class="btn-secondary btn-sm" type="button" id="opsInvert">Invert colours</button>
+            <button class="btn-secondary btn-sm" type="button" id="opsDuotone">Duotone</button>
+            <button class="btn-secondary btn-sm" type="button" id="opsVignette">Vignette</button>
+            <button class="btn-secondary btn-sm" type="button" id="opsWarmer">Warmer</button>
+            <button class="btn-secondary btn-sm" type="button" id="opsCooler">Cooler</button>
+            <button class="btn-secondary btn-sm" type="button" id="opsFixDull">Fix dull photo</button>
+            <button class="btn-secondary btn-sm" type="button" id="opsScan">Scan look</button>
+          </div>
+        </div>
+        <div class="image-ops-group" role="group" aria-label="Looks and patterns">
+          <h4 class="image-ops-group-title">Looks and patterns</h4>
+          <div class="image-gen-row">
+            <button class="btn-secondary btn-sm" type="button" id="opsPixel">Pixel art</button>
+            <button class="btn-secondary btn-sm" type="button" id="opsSketch">Pencil sketch</button>
+            <button class="btn-secondary btn-sm" type="button" id="opsPoster">Poster colours</button>
+            <button class="btn-secondary btn-sm" type="button" id="opsMirror">Mirror art</button>
+            <button class="btn-secondary btn-sm" type="button" id="opsHalftone">Newspaper dots</button>
+            <button class="btn-secondary btn-sm" type="button" id="opsGrid">Drawing grid</button>
+            <button class="btn-secondary btn-sm" type="button" id="opsContact">Contact sheet copies</button>
+          </div>
         </div>
         <p class="settings-hint">Smaller JPG converts to JPG (clear areas become white) so the file is easier to share. Phone photos are turned the right way up automatically.</p>
         <div class="image-gen-status hidden" id="opsStatus" role="status"></div>
@@ -490,6 +502,7 @@ export async function renderImageTab(bodyEl) {
   let catalogKey = null;
   let opsEnabled = false;
   let generating = false;
+  let checkingStatus = true;
   let operationPending = false;
   let operationSubmitted = false;
   const usesOpenRouter = () => engineEl.value === 'openrouter';
@@ -515,14 +528,14 @@ export async function renderImageTab(bodyEl) {
     const safeBase = secureImageApiBase();
     hostedPanel.hidden = !hosted;
     styleEl.hidden = sizeEl.hidden = availability.hidden = hosted;
-    retryStatus.hidden = hosted || available;
+    retryStatus.hidden = hosted || available || checkingStatus;
     engineEl.disabled = !studioEnabled;
     loadModelsBtn.disabled = !studioEnabled || !safeBase || !keyEl.value.trim() || Boolean(catalogRequest);
     loadModelsBtn.textContent = catalogBase === safeBase && catalogKey ? 'Refresh models' : 'Load models';
     keyEl.disabled = !safeBase;
     modelEl.disabled = !catalogBase || catalogBase !== safeBase || Boolean(catalogRequest);
     goBtn.disabled = !canGenerate() || generating;
-    goBtn.textContent = hosted ? 'Generate with OpenRouter' : 'Generate';
+    goBtn.textContent = hosted ? 'Generate with OpenRouter' : 'Generate image';
     if (hosted && !safeBase) hostedStatus.textContent = 'Use HTTPS or a local Sangam server to enter an OpenRouter API key.';
   }
 
@@ -599,10 +612,11 @@ export async function renderImageTab(bodyEl) {
   });
 
   async function refreshStatus() {
+    checkingStatus = true;
     retryStatus.disabled = true;
     studioEnabled = opsEnabled = false;
     updateOpsButtons();
-    availability.textContent = 'Checking the image engine…';
+    availability.textContent = 'Checking if image making is ready…';
     available = false;
     updateGenerationControls();
     try {
@@ -631,6 +645,7 @@ export async function renderImageTab(bodyEl) {
         ? 'Image generation is disabled. Enable it in Settings and check again.'
         : 'Could not check the image engine. Check again to retry.';
     } finally {
+      checkingStatus = false;
       retryStatus.disabled = false;
       updateGenerationControls();
       updateOpsButtons();

@@ -24,7 +24,7 @@ export async function renderModelsWorkspace(body) {
       <div class="artifact-pages">
         <label>Search models <input class="provider-key-input" type="search"></label>
         <label>Provider <select class="provider-key-input"><option value="">All providers</option></select></label>
-        <button type="button" class="btn-secondary" data-refresh>Refresh catalogue</button>
+        <button type="button" class="btn-secondary" data-refresh>Refresh models</button>
       </div>
       <p role="status"></p>
       <ul aria-label="Available models"></ul>
@@ -61,9 +61,9 @@ export async function renderModelsWorkspace(body) {
       ? `${filtered.length.toLocaleString()} available model${filtered.length === 1 ? '' : 's'}`
         + (filtered.length > limit
           ? ` Showing ${Math.min(limit, filtered.length)} of ${filtered.length.toLocaleString()}.` : '')
-      : term || select.value ? 'No matching models.' : 'No selectable models.';
+      : term || select.value ? 'No matching models.' : 'No models to choose yet.';
     status.textContent = (catalogError
-      ? successfullyLoaded ? `${catalogError} Showing the last loaded catalog. ${result}` : catalogError
+      ? successfullyLoaded ? `${catalogError} Showing the last loaded models. ${result}` : catalogError
       : partial ? `Some providers could not refresh. ${result}`
         : successfullyLoaded ? result : 'Loading models…') + filterClearedNote;
     list.replaceChildren();
@@ -102,6 +102,7 @@ export async function renderModelsWorkspace(body) {
     const revision = ++refreshRevision;
     const refreshHadFocus = document.activeElement === refresh;
     refresh.disabled = true;
+    refresh.title = 'Refreshing models…';
     status.textContent = 'Loading models…';
     const providerRequest = apiFetch('/providers').then((response) => response.json()).catch(() => null);
     // P3-69: fit marks load alongside the catalog; failure is silent
@@ -117,7 +118,7 @@ export async function renderModelsWorkspace(body) {
     void providerRequest.then((statuses) => {
       if (revision !== refreshRevision) return;
       providerList.replaceChildren();
-      const labels = { online: 'Connected', local: 'Local runtime' };
+      const labels = { online: 'Connected', local: 'On this computer' };
       const entries = Array.isArray(statuses)
         ? statuses.map((provider) => `${provider.label || provider.id} · ${labels[provider.state] || 'Status unavailable'}`)
         : ['Provider status unavailable.'];
@@ -146,6 +147,7 @@ export async function renderModelsWorkspace(body) {
       catalogError = `Could not load models. ${error.message}`;
     } finally {
       refresh.disabled = false;
+      refresh.title = '';
       display();
       if (refreshHadFocus && document.activeElement === document.body) refresh.focus();
     }

@@ -18,9 +18,9 @@
  * #runsLiveStatus region — see diffLiveRuns; a bare 5s poll refresh
  * announces nothing.
  */
-import { apiDelete, apiFetch, apiGet, apiPost, getApiBaseUrl, parseSSE } from '../../shared/http.js';
+import { apiDelete, apiFetch, apiGet, apiPost, getApiBaseUrl, parseSSE, plainApiMessage } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
-import { escapeHtml, formatBytes } from '../../shared/utils.js';
+import { escapeHtml, formatBytes, plural } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { finalizeMarkdownRender, renderMarkdown } from '../../shared/markdown.js';
 import { renderCodePreview, renderDiagram, saveRenderedDiagram } from '../../shared/artifact_preview.js';
@@ -29,6 +29,35 @@ import { renderReactArtifact } from '../../shared/react_artifact.js';
 import { getActiveJobs, getJobs, onJobsChange } from '../../core/jobs.js';
 import { onLiveEvent } from '../../shared/live_events.js';
 
+
+/* FIX31-D: Activity loading reserves matched a filled account
+ * (#liveRuns 9rem, #needsYou 3.5rem) while the settled empty
+ * panels measure 19px desktop — every empty open collapsed
+ * 113px+ and CLS measured 0.051 desktop / 0.071 phone. Reserve
+ * the remembered settled height for this width instead (the
+ * remembered-shape pattern from surface.js): first visit
+ * reserves the empty state, a filled account remembers its
+ * real height for the next open. */
+function activityShapeKey(name) {
+  return `sg-activity-${name}-${window.innerWidth <= 760 ? 'm' : 'd'}`;
+}
+function reserveActivityShape(el, name, fallbackPx) {
+  if (!el) return;
+  let h = fallbackPx;
+  try {
+    const saved = Number(localStorage.getItem(activityShapeKey(name)));
+    if (Number.isFinite(saved) && saved > 0) h = saved;
+  } catch { /* private mode: empty-state reserve */ }
+  el.style.minHeight = `${Math.min(640, Math.max(fallbackPx, h))}px`;
+}
+function settleActivityShape(el, name) {
+  if (!el) return;
+  el.style.minHeight = '';
+  try {
+    localStorage.setItem(activityShapeKey(name),
+      String(Math.round(el.getBoundingClientRect().height)));
+  } catch { /* shape lasts for this view only */ }
+}
 
 const liveSnapshots = new WeakMap();
 const historyViews = new WeakMap();
@@ -48,6 +77,7 @@ function signedDownloadUrl(path) {
 export async function renderArtifactsTab(bodyEl) {
   bodyEl.innerHTML = `
     <section class="library">
+      <h3 class="sr-only">Saved outputs</h3>
       <form class="artifact-filters" aria-label="Filter saved outputs">
         <label>Search saved outputs
           <input class="provider-key-input" type="search" name="query" maxlength="150">
@@ -72,14 +102,18 @@ export async function renderArtifactsTab(bodyEl) {
         <label><input type="checkbox" name="content"> Include saved content</label>
         <button type="submit" class="btn-secondary">Search</button>
         <button type="reset" class="btn-secondary">Clear filters</button>
+        <button type="button" class="btn-secondary" data-refresh>Refresh list</button>
       </form>
-      <button type="button" class="btn" data-refresh>Refresh list</button>
       <div data-artifact-panel role="region" aria-label="Saved outputs"></div>
-      <div>
-        <label for="pruneDays">Delete saved outputs not updated in</label>
-        <input id="pruneDays" type="number" min="1" value="90" required aria-label="Days before old saved outputs are deleted" class="runs-prune-days">
-        <span>days</span>
-        <button type="button" class="btn" id="pruneArtifacts" >Delete old saved outputs</button>
+      <div class="runs-prune">
+        <h4>Tidy up old saved outputs</h4>
+        <p class="settings-hint">Deleting is permanent and asks first. Only outputs not updated for longer than this are removed.</p>
+        <div class="runs-prune-row">
+          <label for="pruneDays">Delete saved outputs not updated in</label>
+          <input id="pruneDays" type="number" min="1" value="90" required aria-label="Days before old saved outputs are deleted" class="runs-prune-days">
+          <span>days</span>
+          <button type="button" class="btn-danger" id="pruneArtifacts">Delete old saved outputs</button>
+        </div>
       </div>
     </section>`;
   const form = bodyEl.querySelector('.artifact-filters');
@@ -117,7 +151,7 @@ export async function renderArtifactsTab(bodyEl) {
       try {
         const data = await (await apiPost('/artifacts/retention/prune', { days })).json();
         if (!artifactPanel.isConnected) return;
-        showToast({ type: 'info', title: `Deleted ${data.deleted} saved output(s) older than ${days} days` });
+        showToast({ type: 'info', title: `Deleted ${plural(data.deleted, 'saved output')} older than ${days} days` });
         await load();
       } catch (err) {
         if (artifactPanel.isConnected) showToast({ type: 'error', title: 'Could not delete old saved outputs', message: err?.message || String(err) });
@@ -144,8 +178,13 @@ async function loadOpsStrip(bodyEl) {
     const cpu = d.cpu || {}; const mem = d.memory || {}; const disk = d.disk || {};
     // P14-UI7: plain first — load average and core count are
     // developer depth, kept in the tooltip one hover deeper.
+    // FIX37-C: health itself was tooltip-only too, so a sick
+    // computer looked the same as a healthy one without hover.
+    // It now reads in the line, in plain words.
+    const healthWord = { ok: 'good', healthy: 'good' }[d.health?.status]
+      || d.health?.status || 'unknown';
     const html = `<p class="settings-hint" data-ops-strip title="Health ${escapeHtml(d.health?.status || 'unknown')}${cpu.load_1m != null ? ` · load ${escapeHtml(String(cpu.load_1m))}${cpu.cores ? ` / ${escapeHtml(String(cpu.cores))} cores` : ''}` : ''}">
-      This computer · processor ${escapeHtml(pct(cpu.used_percent))} busy
+      This computer · health ${escapeHtml(healthWord)} · processor ${escapeHtml(pct(cpu.used_percent))} busy
       · memory ${escapeHtml(pct(mem.used_percent))} used (${escapeHtml(gb(mem.available_bytes))} free)
       · storage ${escapeHtml(pct(disk.used_percent))} used (${escapeHtml(gb(disk.free_bytes))} free)</p>`;
     if (strip.dataset.opsHtml !== html) {
@@ -176,12 +215,12 @@ export function renderRunsTab(bodyEl) {
             <button type="button" class="btn-secondary btn-sm" id="runsRefresh" aria-label="Refresh runs">Refresh</button>
           </div>
         </div>
-        <div id="liveRuns" role="region" aria-labelledby="liveRunsTitle"><p class="settings-hint">Loading…</p></div>
+        <div id="liveRuns" role="region" aria-labelledby="liveRunsTitle"><p class="settings-hint" role="status">Loading what is running…</p></div>
         <div id="opsStrip" role="region" aria-label="Computer resources"><p class="settings-hint" role="status">Loading computer resources…</p></div>
       </div>
       <div class="sg-panel">
         <div class="sg-panel-head"><h3 class="sg-panel-title" id="needsYouTitle">Needs you</h3></div>
-        <div id="needsYou" role="region" aria-labelledby="needsYouTitle"><p class="settings-hint">Loading…</p></div>
+        <div id="needsYou" role="region" aria-labelledby="needsYouTitle"><p class="settings-hint" role="status">Loading what needs you…</p></div>
       </div>
       <div class="sg-panel">
         <div class="sg-panel-head"><h3 class="sg-panel-title" id="crewTitle">Crew runs</h3></div>
@@ -289,6 +328,9 @@ export function renderRunsTab(bodyEl) {
         <button type="button" class="btn-secondary" data-runs-link="workflows">See workflow runs</button>
       </div>
     </section>`;
+  reserveActivityShape(bodyEl.querySelector('#liveRuns'), 'live',
+    window.innerWidth <= 760 ? 37 : 19);
+  reserveActivityShape(bodyEl.querySelector('#needsYou'), 'needs', 19);
   bodyEl.querySelector('#runsRefresh').addEventListener('click', () => loadAll(bodyEl));
   const history = { query: '', kind: '', offset: 0, controller: null, detailController: new AbortController() };
   historyViews.set(bodyEl, history);
@@ -357,7 +399,7 @@ export function renderRunsTab(bodyEl) {
       const note = list.length > 20
         ? `<p class="settings-hint">Showing the first 20 of ${list.length} approaches.</p>` : '';
       approachesResults.innerHTML = warning + note + (list.length
-        ? `<ol>${list.slice(0, 20).map((a) => `<li><strong>${cut(a.goal, 200)}</strong> — ${cut(a.what_worked, 300)}<br><span class="settings-hint">From run ${escapeHtml(String(a.source_run_id || ''))} · reused ${Number(a.reuse_count) || 0} time(s)${a.last_outcome ? ` · last outcome: ${escapeHtml(String(a.last_outcome))}` : ''}${a.needs_review ? ' · flagged for review' : ''}${a.reflector_note ? `<br>${cut(a.reflector_note, 300)}` : ''}</span><br><label class="settings-hint">Reuse on run <input type="text" class="provider-key-input" data-reuse-run="${escapeHtml(String(a.id || ''))}" placeholder="run id" maxlength="64"></label> <button type="button" class="btn-secondary btn-sm" data-reuse-approach="${escapeHtml(String(a.id || ''))}">Mark reused</button> <span role="status" data-reuse-status="${escapeHtml(String(a.id || ''))}"></span></li>`).join('')}</ol>`
+        ? `<ol>${list.slice(0, 20).map((a) => `<li><strong>${cut(a.goal, 200)}</strong> — ${cut(a.what_worked, 300)}<br><span class="settings-hint">From run ${escapeHtml(String(a.source_run_id || ''))} · reused ${plural(Number(a.reuse_count) || 0, 'time')}${a.last_outcome ? ` · last outcome: ${escapeHtml(String(a.last_outcome))}` : ''}${a.needs_review ? ' · flagged for review' : ''}${a.reflector_note ? `<br>${cut(a.reflector_note, 300)}` : ''}</span><br><label class="settings-hint">Reuse on run <input type="text" class="provider-key-input" data-reuse-run="${escapeHtml(String(a.id || ''))}" placeholder="run id" maxlength="64"></label> <button type="button" class="btn-secondary btn-sm" data-reuse-approach="${escapeHtml(String(a.id || ''))}">Mark reused</button> <span role="status" data-reuse-status="${escapeHtml(String(a.id || ''))}"></span></li>`).join('')}</ol>`
         : '<p class="settings-hint">No similar approach found.</p>');
     } catch (err) {
       if (seq !== approachesSeq) return;
@@ -466,7 +508,7 @@ export function renderRunsTab(bodyEl) {
   const qualityEl = bodyEl.querySelector('#qualityLoop');
   if (qualityEl) {
     const loadQuality = () => {
-      qualityEl.innerHTML = '<p class="settings-hint">Loading…</p>';
+      qualityEl.innerHTML = '<p class="settings-hint" role="status">Loading the quality summary…</p>';
       import('./quality.js').then((m) => m.renderQualityPanel(qualityEl)).catch(() => {
         if (!qualityEl.isConnected) return;
         qualityEl.innerHTML = '<p class="settings-hint" role="alert">Quality loop could not load.</p>'
@@ -579,11 +621,11 @@ async function splitCrewTask(bodyEl, form) {
       return;
     }
     if (form.elements.subtasks.value !== subtasksAtStart) {
-      crewStatusText(bodyEl, `Split into ${subtasks.length} sub-task(s), but kept your typed sub-tasks — clear them and split again to use the model's list.`);
+      crewStatusText(bodyEl, `Split into ${plural(subtasks.length, 'sub-task')}, but kept your typed sub-tasks — clear them and split again to use the model's list.`);
       return;
     }
     form.elements.subtasks.value = subtasks.join('\n');
-    crewStatusText(bodyEl, `Split into ${subtasks.length} sub-task(s) — edit them, then start the crew run.`);
+    crewStatusText(bodyEl, `Split into ${plural(subtasks.length, 'sub-task')} — edit them, then start the crew run.`);
   } catch (err) {
     crewStatusText(bodyEl, `Split failed: ${err?.message || err}`);
   } finally {
@@ -629,7 +671,7 @@ async function submitCrewRun(bodyEl, form) {
     view.intent = null;
     crewStatusText(bodyEl, crew.deduplicated
       ? `That crew already started (${crew.status}) — not started twice.`
-      : `Crew ${crew.status === 'done' ? 'finished' : crew.status} — ${crew.workers?.length || 0} worker(s).`);
+      : `Crew ${crew.status === 'done' ? 'finished' : crew.status} — ${plural(crew.workers?.length || 0, 'worker')}.`);
     await loadCrews(bodyEl);
     // A deduplicated placeholder (crew still decomposing, no row
     // yet) carries a detail note instead of a loadable record.
@@ -736,7 +778,7 @@ async function submitTeamRun(bodyEl, form) {
     // P32-UI25: lines that did not parse were silently dropped, so
     // the run judged fewer goals than the user wrote.
     if (criteria.unparsedCriteria) {
-      teamStatusText(bodyEl, `${criteria.unparsedCriteria} evidence-goal line(s) were not used because they are not in "Step -> verify: check" form — fix or remove them, then start again.`);
+      teamStatusText(bodyEl, `${plural(criteria.unparsedCriteria, 'evidence-goal line')} were not used because they are not in "Step -> verify: check" form — fix or remove them, then start again.`);
       form.elements.criteria.focus();
       return;
     }
@@ -756,7 +798,7 @@ async function submitTeamRun(bodyEl, form) {
       lookout_confirmed: form.elements.lookout_confirmed.checked,
     })).json();
     const verdicts = Array.isArray(summary.verdicts) ? summary.verdicts : [];
-    teamStatusText(bodyEl, `Team run ${summary.status || 'finished'} — fix loop ${Number(summary.fix_iterations) || 0} of ${Number(summary.fix_bound) || 0}, ${verdicts.length} verdict(s).`);
+    teamStatusText(bodyEl, `Team run ${summary.status || 'finished'} — fix loop ${Number(summary.fix_iterations) || 0} of ${Number(summary.fix_bound) || 0}, ${plural(verdicts.length, 'verdict')}.`);
     const result = bodyEl.querySelector('[data-team-result]');
     if (result) {
       result.innerHTML = summary.run_id
@@ -808,7 +850,7 @@ async function loadCrews(bodyEl) {
       const done = workers.filter((w) => w.status === 'done').length;
       return `<li data-crew-item="${escapeHtml(crew.id)}">
         <button type="button" class="btn-secondary btn-sm" data-crew-open="${escapeHtml(crew.id)}">${escapeHtml(crew.task || 'Crew run')}</button>
-        ${stateBadge(crew.status)} ${done}/${workers.length} worker(s) done
+        ${stateBadge(crew.status)} ${done}/${plural(workers.length, 'worker')} done
         ${crew.partial ? `<span class="settings-hint">partial — ${escapeHtml(crew.partial_reason || '')}</span>` : ''}
       </li>`;
     }).join('')}</ul>`;
@@ -952,7 +994,7 @@ function crewWorkerHtml(crew, worker) {
     ${worker.result ? `<p>${escapeHtml(worker.result)}</p>` : ''}
     ${worker.error ? `<p class="settings-hint">Error: ${escapeHtml(worker.error)}</p>` : ''}
     ${notes.length ? `<p class="settings-hint">Review notes (${notes.length}): ${notes.map((n) => `${escapeHtml(n.file)}:${escapeHtml(String(n.line))}`).join(', ')}</p>` : ''}
-    ${worker.reruns ? `<p class="settings-hint">Re-ran ${worker.reruns} time(s) after review notes.</p>` : ''}
+    ${worker.reruns ? `<p class="settings-hint">Re-ran ${plural(worker.reruns, 'time')} after review notes.</p>` : ''}
     ${canReview ? `<form class="artifact-filters" aria-label="Review notes for worker ${worker.index + 1}" data-crew-review-form>
       <label>File
         <input type="text" name="file" class="provider-key-input" maxlength="500" required value="${escapeHtml(files[0])}">
@@ -1117,6 +1159,7 @@ async function loadNeedsYouOnce(bodyEl, state) {
     const approvals = Array.isArray(data.approvals) ? data.approvals : [];
     if (!approvals.length) {
       wrap.innerHTML = '<p class="settings-hint">Nothing needs your decision right now.</p>';
+      settleActivityShape(wrap, 'needs');
       return;
     }
     const focusedId = wrap.contains(document.activeElement)
@@ -1135,6 +1178,7 @@ async function loadNeedsYouOnce(bodyEl, state) {
         <button type="button" class="btn-primary btn-sm" data-approve="${escapeHtml(a.id)}" data-approved="true">Allow</button>
         <button type="button" class="btn-secondary btn-sm" data-approve="${escapeHtml(a.id)}" data-approved="false">Deny</button>
       </li>`).join('')}</ul>`;
+    settleActivityShape(wrap, 'needs');
     if (focusedId) {
       wrap.querySelector(`[data-approve="${CSS.escape(focusedId)}"]`)?.focus();
     }
@@ -1150,7 +1194,7 @@ async function loadNeedsYouOnce(bodyEl, state) {
         try {
           const res = await apiPost(`/approvals/${encodeURIComponent(button.dataset.approve)}/decide`, { approved });
           const data = await res.json().catch(() => ({}));
-          if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+          if (!res.ok) throw new Error(plainApiMessage(res.status, data.detail));
           showToast({ type: 'success', title: approved ? 'Allowed' : 'Denied', message: data.live_run_woken ? 'The waiting run was woken.' : 'Recorded — the run is gone, so nothing was woken.' });
           await loadNeedsYou(bodyEl);
           if (!wrap.contains(document.activeElement)) {
@@ -1170,6 +1214,7 @@ async function loadNeedsYouOnce(bodyEl, state) {
     state.etag = null;
     wrap.innerHTML = `<p class="settings-hint" role="alert">Could not load approvals: ${escapeHtml(error?.message || error)}</p>`
       + '<button type="button" class="btn-secondary btn-sm" data-needs-retry>Try again</button>';
+    settleActivityShape(wrap, 'needs');
     wrap.querySelector('[data-needs-retry]')
       ?.addEventListener('click', () => void loadNeedsYou(bodyEl));
   }
@@ -1192,7 +1237,7 @@ async function resumeRun(bodyEl, runId, button) {
   try {
     const res = await apiPost(`/runs/${encodeURIComponent(runId)}/resume`, {});
     const payload = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(payload.detail || `HTTP ${res.status}`);
+    if (!res.ok) throw new Error(plainApiMessage(res.status, payload.detail));
     const { kind, task, agent_name: agentName, model } = payload;
     let url;
     let body;
@@ -1220,7 +1265,7 @@ async function resumeRun(bodyEl, runId, button) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     });
-    if (!stream.ok) throw new Error(`HTTP ${stream.status}`);
+    if (!stream.ok) throw new Error(plainApiMessage(stream.status));
     let failure = '';
     let completed = false;
     for await (const { data } of parseSSE(stream.body)) {
@@ -1247,7 +1292,7 @@ async function cancelRun(bodyEl, runId, button) {
   try {
     const res = await apiPost(`/runs/${encodeURIComponent(runId)}/cancel`, {});
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+    if (!res.ok) throw new Error(plainApiMessage(res.status, data.detail));
     showToast({ type: 'info', title: 'Run cancelled' });
     await loadHistory(bodyEl);
   } catch (err) {
@@ -1428,13 +1473,13 @@ function renderLive(bodyEl, snapshot) {
     const pauseButton = run.browser_running && run.run_id
       ? ` <button type="button" class="btn-secondary btn-sm" data-browser-pause="${escapeHtml(run.run_id)}" aria-label="Pause browser run ${title}"${run.browser_pause_requested ? ' disabled' : ''}>${run.browser_pause_requested ? 'Pausing…' : 'Pause browser run'}</button>` : '';
     const pausedLine = run.browser_paused && run.run_id
-      ? ` <span class="lib-kind" role="status">Paused — ${Number(run.browser_paused_remaining) || 0} action${Number(run.browser_paused_remaining) === 1 ? '' : 's'} left</span> <button type="button" class="btn-secondary btn-sm" data-browser-resume="${escapeHtml(run.run_id)}" aria-label="Resume browser run ${title}">Resume browser run</button> <button type="button" class="btn-secondary btn-sm" data-browser-abandon="${escapeHtml(run.run_id)}" aria-label="Abandon paused browser run ${title}">Abandon paused run</button>` : '';
+      ? ` <span class="lib-kind" role="status">Paused — ${Number(run.browser_paused_remaining) || 0} action${Number(run.browser_paused_remaining) === 1 ? '' : 's'} left</span> <button type="button" class="btn-secondary btn-sm" data-browser-resume="${escapeHtml(run.run_id)}" aria-label="Resume browser run ${title}">Resume browser run</button> <button type="button" class="btn-secondary btn-sm" data-browser-abandon="${escapeHtml(run.run_id)}" aria-label="Abandon paused run: browser run ${title}">Abandon paused run</button>` : '';
     // SG-0652 (D-BR2-3): downloads for this run, listed inline from
     // the owner-checked list endpoint (same-origin links, never a
     // server path). Offered while the run is in flight or paused;
     // the Security page runs list is the durable home.
     const downloadsToggle = (run.browser_running || run.browser_paused) && run.run_id
-      ? ` <button type="button" class="btn-secondary btn-sm" data-browser-downloads-toggle="${escapeHtml(run.run_id)}" aria-expanded="false" aria-label="Show browser downloads for ${title}">Browser downloads</button><div data-browser-downloads="${escapeHtml(run.run_id)}" role="region" aria-label="Browser downloads for ${title}" hidden></div>` : '';
+      ? ` <button type="button" class="btn-secondary btn-sm" data-browser-downloads-toggle="${escapeHtml(run.run_id)}" aria-expanded="false" aria-controls="browser-downloads-${escapeHtml(run.run_id)}" aria-label="Show browser downloads for ${title}">Browser downloads</button><div data-browser-downloads="${escapeHtml(run.run_id)}" id="browser-downloads-${escapeHtml(run.run_id)}" role="region" aria-label="Browser downloads for ${title}" hidden></div>` : '';
     return `${title} ${stateBadge(run.state === 'needs-you' ? 'needs attention' : run.state)}
       · ${escapeHtml(run.kind || 'run')}${run.tokens > 0 ? ` · ${Number(run.tokens).toLocaleString()} tokens` : ''}
       ${run.cost_usd > 0 ? ` · $${Number(run.cost_usd).toFixed(4)}` : ''}
@@ -1444,7 +1489,7 @@ function renderLive(bodyEl, snapshot) {
   if (snapshot.error) html += `<p class="settings-hint" role="status">Could not refresh server runs: ${escapeHtml(snapshot.error)}</p>`;
   if (runs.length) html += listHtml(runs, '', renderRun);
   else if (snapshot.ready && !snapshot.error) html += '<p class="settings-hint">No live runs right now. Finished runs are in Run history below.</p>';
-  else if (!snapshot.error) html += '<p class="settings-hint">Loading…</p>';
+  else if (!snapshot.error) html += '<p class="settings-hint" role="status">Loading…</p>';
   if (html === snapshot.html) return;
   snapshot.html = html;
   wrap.dataset.empty = String(snapshot.ready && !snapshot.error && !runs.length);
@@ -1461,6 +1506,7 @@ function renderLive(bodyEl, snapshot) {
     return null;
   })();
   wrap.innerHTML = html;
+  if (snapshot.ready || snapshot.error) settleActivityShape(wrap, 'live');
   attachBrowserCancelButtons(wrap);
   attachBrowserPauseButtons(wrap);
   attachBrowserResumeButtons(wrap);
@@ -1583,7 +1629,7 @@ function attachBrowserDownloadsToggles(wrap) {
       button.setAttribute('aria-expanded', String(open));
       if (!open) { panel.hidden = true; return; }
       panel.hidden = false;
-      panel.innerHTML = '<p class="settings-hint">Loading downloads…</p>';
+      panel.innerHTML = '<p class="settings-hint" role="status">Loading downloads…</p>';
       try {
         const data = await (await apiGet(`/security/runs/${encodeURIComponent(runId)}/downloads`)).json();
         if (!panel.isConnected) return;
@@ -1800,7 +1846,7 @@ function attachBoardControls(boardEl, { id, run, board, steps, signal, reload })
                   ? { plan_annotations: planAnnotations } : {}) };
         const res = await apiPost(`/approvals/${encodeURIComponent(waiting.approval_id)}/decide`, body);
         const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+        if (!res.ok) throw new Error(plainApiMessage(res.status, data.detail));
         showToast({ type: 'success', title: mode === 'reject' ? 'Rejected — run stopped' : 'Approved', message: data.live_run_woken ? 'The waiting run was woken.' : 'Recorded.' });
         await reload();
       } catch (err) {
@@ -1890,7 +1936,7 @@ async function loadRunDetails(details, id, signal) {
     const reviewVerdict = run.review_verdict && typeof run.review_verdict === 'object' ? run.review_verdict : null;
     const reviewFindings = Array.isArray(reviewVerdict?.findings) ? reviewVerdict.findings : [];
     const reviewLine = reviewVerdict ? `<p>Fresh-context review: ${escapeHtml(String(reviewVerdict.verdict))}`
-      + (reviewFindings.length ? ` — ${reviewFindings.length} finding(s): ${reviewFindings.slice(0, 3).map((f) => escapeHtml(`${f?.severity || ''}: ${f?.text || ''}`.slice(0, 160))).join('; ')}` : ' — no findings recorded')
+      + (reviewFindings.length ? ` — ${plural(reviewFindings.length, 'finding')}: ${reviewFindings.slice(0, 3).map((f) => escapeHtml(`${f?.severity || ''}: ${f?.text || ''}`.slice(0, 160))).join('; ')}` : ' — no findings recorded')
       + '</p>' : '';
     const reviewActions = `<p><button type="button" class="btn-secondary" data-run-fresh-review="${escapeHtml(id)}">Fresh review</button> `
       + `<button type="button" class="btn-secondary" data-run-remember="${escapeHtml(id)}">Remember lessons</button> `
@@ -1906,7 +1952,7 @@ async function loadRunDetails(details, id, signal) {
     const snapshotFiles = Array.isArray(snapshot?.files) ? snapshot.files : [];
     const hasCheckpoint = run.has_conversation_checkpoint === true;
     const restoreBlock = (snapshotCount > 0 || hasCheckpoint) ? `<h4>Restore to before this run</h4>`
-      + `<p>${snapshotCount ? `${snapshotCount} file(s) snapshotted before this run's first edit${snapshotFiles.length ? `: ${snapshotFiles.slice(0, 5).map((f) => escapeHtml(String(f?.path || ''))).join(', ')}${snapshotFiles.length > 5 ? `, +${snapshotFiles.length - 5} more` : ''}` : ''}.` : 'This run changed no files.'}`
+      + `<p>${snapshotCount ? `${plural(snapshotCount, 'file')} snapshotted before this run's first edit${snapshotFiles.length ? `: ${snapshotFiles.slice(0, 5).map((f) => escapeHtml(String(f?.path || ''))).join(', ')}${snapshotFiles.length > 5 ? `, +${snapshotFiles.length - 5} more` : ''}` : ''}.` : 'This run changed no files.'}`
       + `${hasCheckpoint ? ' A saved conversation checkpoint exists for this run.' : ' No saved conversation checkpoint for this run.'}</p>`
       + `<p><label><input type="radio" name="restore-scope-${escapeHtml(id)}" value="code" checked> Files only</label> `
       + `<label><input type="radio" name="restore-scope-${escapeHtml(id)}" value="conversation"> Conversation only</label> `
@@ -1918,7 +1964,7 @@ async function loadRunDetails(details, id, signal) {
     const verifyVerdict = run.verification_verdict && typeof run.verification_verdict === 'object' ? run.verification_verdict : null;
     const verifyFindings = Array.isArray(verifyVerdict?.findings) ? verifyVerdict.findings : [];
     const verifyLine = verifyVerdict ? `<p>Run verification: ${escapeHtml(String(verifyVerdict.verdict))}`
-      + (verifyFindings.length ? ` — ${verifyFindings.length} finding(s): ${verifyFindings.slice(0, 3).map((f) => escapeHtml(`${f?.rule || ''}${f?.file ? ` (${f.file}${f?.line ? `:${f.line}` : ''})` : ''}: ${f?.detail || f?.evidence || ''}`.slice(0, 160))).join('; ')}` : ' — no findings recorded')
+      + (verifyFindings.length ? ` — ${plural(verifyFindings.length, 'finding')}: ${verifyFindings.slice(0, 3).map((f) => escapeHtml(`${f?.rule || ''}${f?.file ? ` (${f.file}${f?.line ? `:${f.line}` : ''})` : ''}: ${f?.detail || f?.evidence || ''}`.slice(0, 160))).join('; ')}` : ' — no findings recorded')
       + (verifyVerdict.diff_truncated ? ' (partial diff)' : '')
       + (verifyVerdict.ci && verifyVerdict.ci.status ? ` — CI: ${escapeHtml(String(verifyVerdict.ci.status))}` : '')
       + '</p>' : '';
@@ -1931,10 +1977,10 @@ async function loadRunDetails(details, id, signal) {
     const turnLines = Array.isArray(runSummary?.turn_summaries) ? runSummary.turn_summaries : [];
     const memoryLine = runSummary ? `<h4>Run summary</h4><p>${escapeHtml(String(runSummary.summary_text || '').slice(0, 1000))}</p>`
       + (runSummary.llm_summary ? `<p>LLM summary: ${escapeHtml(String(runSummary.llm_summary).slice(0, 1000))}</p>` : '')
-      + (turnLines.length ? `<ol>${turnLines.map((t) => `<li>Turn ${Number(t?.turn_index ?? 0) + 1} · ${escapeHtml(String(t?.outcome || ''))} · ${Number(t?.step_count ?? 0)} step(s)${Array.isArray(t?.tools_used) && t.tools_used.length ? ` · ${t.tools_used.map((tool) => escapeHtml(String(tool))).join(', ')}` : ''}${t?.goal_fragment ? ` — ${escapeHtml(String(t.goal_fragment).slice(0, 160))}` : ''}</li>`).join('')}</ol>` : '')
+      + (turnLines.length ? `<ol>${turnLines.map((t) => `<li>Turn ${Number(t?.turn_index ?? 0) + 1} · ${escapeHtml(String(t?.outcome || ''))} · ${plural(Number(t?.step_count ?? 0), 'step')}${Array.isArray(t?.tools_used) && t.tools_used.length ? ` · ${t.tools_used.map((tool) => escapeHtml(String(tool))).join(', ')}` : ''}${t?.goal_fragment ? ` — ${escapeHtml(String(t.goal_fragment).slice(0, 160))}` : ''}</li>`).join('')}</ol>` : '')
       + (runSummary.reflector_note ? `<p>${escapeHtml(String(runSummary.reflector_note).slice(0, 500))}</p>` : '') : '';
     const approachLine = approach ? `<h4>Successful approach from this run</h4><p>${escapeHtml(String(approach.what_worked || '').slice(0, 500))}</p>`
-      + `<p>Reused ${Number(approach.reuse_count) || 0} time(s)${approach.last_outcome ? ` · last outcome: ${escapeHtml(String(approach.last_outcome))}` : ''}${approach.needs_review ? ' · flagged for review — its recent reuses keep failing' : ''}</p>` : '';
+      + `<p>Reused ${plural(Number(approach.reuse_count) || 0, 'time')}${approach.last_outcome ? ` · last outcome: ${escapeHtml(String(approach.last_outcome))}` : ''}${approach.needs_review ? ' · flagged for review — its recent reuses keep failing' : ''}</p>` : '';
     // Phase 3 P3-65: the team-pipeline record for this run — structured
     // reviewer verdicts (with findings + evidence), the fix-loop count
     // and bound, and the durable goal artifact with its checkpoints.
@@ -1943,7 +1989,7 @@ async function loadRunDetails(details, id, signal) {
     const teamVerdicts = Array.isArray(run.team_verdicts) ? run.team_verdicts : [];
     const teamGoal = run.team_goal_artifact && typeof run.team_goal_artifact === 'object' ? run.team_goal_artifact : null;
     const teamLine = (teamFix || teamVerdicts.length) ? `<h4>Team pipeline</h4>`
-      + (teamFix ? `<p>Status ${escapeHtml(String(teamFix.status))} · fix loop ${Number(teamFix.iterations) || 0} of ${Number(teamFix.bound) || 0}${Array.isArray(teamFix.unmet_goals) && teamFix.unmet_goals.length ? ` · ${teamFix.unmet_goals.length} unmet evidence goal(s): ${teamFix.unmet_goals.slice(0, 3).map((g) => escapeHtml(String(g?.step || '')).slice(0, 120)).join('; ')}` : ''}</p>` : '')
+      + (teamFix ? `<p>Status ${escapeHtml(String(teamFix.status))} · fix loop ${Number(teamFix.iterations) || 0} of ${Number(teamFix.bound) || 0}${Array.isArray(teamFix.unmet_goals) && teamFix.unmet_goals.length ? ` · ${plural(teamFix.unmet_goals.length, 'unmet evidence goal')}: ${teamFix.unmet_goals.slice(0, 3).map((g) => escapeHtml(String(g?.step || '')).slice(0, 120)).join('; ')}` : ''}</p>` : '')
       + (teamVerdicts.length ? `<ol>${teamVerdicts.map((v) => `<li>${escapeHtml(String(v?.verdict || ''))} (${escapeHtml(String(v?.stage || ''))} · ${escapeHtml(String(v?.reviewer_role || ''))})${Array.isArray(v?.findings) && v.findings.length ? ` — ${v.findings.slice(0, 3).map((f) => escapeHtml(`${f?.severity || ''}: ${f?.claim || ''} (evidence: ${f?.evidence || 'no_evidence'})`.slice(0, 180))).join('; ')}` : ' — no findings'}</li>`).join('')}</ol>` : '') : '';
     // Phase 4 P4-E1: the latest restore recorded on the run (the
     // step list below shows labels only, so a restore would otherwise
@@ -1964,7 +2010,7 @@ async function loadRunDetails(details, id, signal) {
         if (!hunks.length) {
           return `<p>${escapeHtml(String(file?.path || ''))} — ${escapeHtml(file?.state === 'ok' ? 'no differences from before this run.' : String(file?.reason || 'not reviewable.'))}</p>`;
         }
-        return `<p><strong>${escapeHtml(String(file.path))}</strong> — ${hunks.length} hunk(s)${file.hunks_truncated ? ' (first 50 shown)' : ''}</p>`
+        return `<p><strong>${escapeHtml(String(file.path))}</strong> — ${plural(hunks.length, 'hunk')}${file.hunks_truncated ? ' (first 50 shown)' : ''}</p>`
           + hunks.map((hunk) => {
             const lines = (Array.isArray(hunk?.lines) ? hunk.lines : []).map((line) => {
               const sign = line?.type === 'add' ? '+' : line?.type === 'del' ? '-' : ' ';
@@ -2026,7 +2072,7 @@ async function loadRunDetails(details, id, signal) {
         try {
           const res = await apiPost(`/runs/${encodeURIComponent(id)}/remember`, {});
           const stored = Array.isArray(res?.stored) ? res.stored.length : 0;
-          showToast({ type: 'info', title: stored ? `Remembered ${stored} lesson(s)` : 'No lessons to remember from this run' });
+          showToast({ type: 'info', title: stored ? `Remembered ${plural(stored, 'lesson')}` : 'No lessons to remember from this run' });
         } catch (err) {
           showToast({ type: 'error', title: 'Remember failed', message: err?.message || String(err) });
         } finally {
@@ -2072,7 +2118,7 @@ async function loadRunDetails(details, id, signal) {
           const skipped = Array.isArray(res?.files?.skipped) ? res.files.skipped.length : 0;
           const msg = scope === 'conversation'
             ? (res?.conversation_restored ? 'Conversation rewound to before this run.' : 'No conversation checkpoint to rewind.')
-            : `Restored ${done} file(s)${skipped ? `, ${skipped} skipped` : ''}${res?.conversation_restored ? ' · conversation rewound' : ''}.`;
+            : `Restored ${plural(done, 'file')}${skipped ? `, ${skipped} skipped` : ''}${res?.conversation_restored ? ' · conversation rewound' : ''}.`;
           showToast({ type: 'info', title: 'Restore complete', message: msg });
           if (resultEl) resultEl.textContent = msg;
           details.dataset.loaded = '';
@@ -2540,8 +2586,8 @@ async function loadArtifacts(bodyEl, { offset = 0, paging = false, filters = {} 
         <span class="settings-hint artifact-meta">${meta}</span>
         <button type="button" class="btn" data-art-view="${escapeHtml(a.id)}" aria-expanded="false" aria-label="Preview artifact ${escapeHtml(a.title)}">Preview</button>
         <button type="button" class="btn-secondary btn-sm" data-art-download="${escapeHtml(a.id)}" aria-label="Download artifact ${escapeHtml(a.title)}">Download</button>
-        <button type="button" class="btn-secondary btn-sm" data-art-share="${escapeHtml(a.id)}" aria-label="Share artifact ${escapeHtml(a.title)}" aria-haspopup="dialog">Share link</button>
-        <button type="button" class="btn-secondary btn-sm" data-art-open="${escapeHtml(a.id)}" aria-label="Open artifact ${escapeHtml(a.title)} in Documents">Open in Documents</button>
+        <button type="button" class="btn-secondary btn-sm" data-art-share="${escapeHtml(a.id)}" aria-label="Share link: ${escapeHtml(a.title)}" aria-haspopup="dialog">Share link</button>
+        <button type="button" class="btn-secondary btn-sm" data-art-open="${escapeHtml(a.id)}" aria-label="Open in Documents: ${escapeHtml(a.title)}">Open in Documents</button>
         <button type="button" class="btn-secondary btn-sm hub-danger" data-art-delete="${escapeHtml(a.id)}" aria-label="Delete artifact ${escapeHtml(a.title)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
         <div data-art-preview="${escapeHtml(a.id)}" role="region"
              aria-label="Artifact preview for ${escapeHtml(a.title)}" tabindex="-1" hidden>

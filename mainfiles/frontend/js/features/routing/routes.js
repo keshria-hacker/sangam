@@ -8,7 +8,7 @@
  * Stored in settings (no backend table needed for Phase 5).
  */
 import { getSetting, getSettingsAccount, getSettingsSaveState, setSetting } from '../../shared/settings_store.js';
-import { apiFetch } from '../../shared/http.js';
+import { apiFetch, plainApiMessage } from '../../shared/http.js';
 import { getFeatures } from '../../shared/features.js';
 import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { showToast } from '../../shared/toast.js';
@@ -152,7 +152,7 @@ export async function renderRoutesTab(bodyEl) {
 
       <section class="routes-section">
         <h4>Provider quota</h4>
-        <p class="settings-hint">Quota exactly as each provider reports it — from rate-limit response headers, or its key endpoint where one exists. Unknown means the provider has not reported quota yet; Sangam never estimates it.</p>
+        <p class="settings-hint">Quota exactly as each provider reports it — from rate-limit response headers, or its key address where one exists. Unknown means the provider has not reported quota yet; Sangam never estimates it.</p>
         <div id="quotaTelemetry"><p class="settings-hint">Loading…</p></div>
         <button class="btn-secondary btn-sm" id="quotaRefresh" type="button">Refresh quota</button>
       </section>
@@ -181,11 +181,9 @@ export async function renderRoutesTab(bodyEl) {
         <p class="settings-hint">The cap excludes models whose estimated run cost exceeds it from preset selection.</p>
       </section>
 
-      <section class="routes-section">
-        <h4>Evaluation tasks</h4>
-        <p class="settings-hint">Evaluation tasks now live in Settings → Providers &amp; routing → Evaluation tasks, where you approve them and see the scores.</p>
-        <button class="btn-secondary btn-sm" id="evalTasksOpen" type="button">Open Evaluation tasks</button>
-      </section>
+      <!-- FIX34-C: no Evaluation-tasks link card here — the Model
+           score checks section is on this same Settings page, so the
+           card duplicated its heading and pointed at itself. -->
 
       <section class="routes-section">
         <h4>Usage</h4>
@@ -214,11 +212,6 @@ export async function renderRoutesTab(bodyEl) {
     } catch { showToast({ type: 'info', message: 'Could not refresh quota.' }); }
     event.target.disabled = false;
   });
-  // REF-5 (D-REF-5-A4): eval tasks moved out — this is a labelled link to
-  // their new home, not a second copy.
-  bodyEl.querySelector('#evalTasksOpen')?.addEventListener('click', () => {
-    import('../tabs/tabs.js').then((m) => m.showToolSection('settings', 'eval-tasks')).catch(() => {});
-  });
   // UI-simplify: Quota was a second, smaller copy of Settings → Usage.
   // The numbers stay here on the card; the full view lives in Settings.
   bodyEl.querySelector('#quotaOpen')?.addEventListener('click', () => {
@@ -239,7 +232,7 @@ function renderRouteList(bodyEl) {
       <span class="route-kw">${escapeHtml(r.keywords)}</span>
       <i class="fa-solid fa-arrow-right" aria-hidden="true"></i>
       <span class="route-model">${escapeHtml(r.model_id)}</span>
-      <label class="switch"><input type="checkbox" data-i="${i}" aria-label="Enable rule for ${escapeHtml(r.keywords)}"${ruleEnabled(r) ? ' checked' : ''}>
+      <label class="switch"><input type="checkbox" data-i="${i}" aria-label="Rule for ${escapeHtml(r.keywords)} on"${ruleEnabled(r) ? ' checked' : ''}>
         <span class="switch-track"><span class="switch-thumb"></span></span></label>
       ${iconAction('edit', 'Edit rule', 'fa-pen')}
       ${iconAction('earlier', 'Move rule earlier', 'fa-arrow-up', i === 0)}
@@ -370,8 +363,8 @@ function showRouteForm(bodyEl, selection) {
   form.innerHTML = `
     <input class="provider-key-input" data-route-kw placeholder="Comma-separated keywords" aria-label="Keywords" required>
     <select class="provider-key-input" data-route-model aria-label="Model" required disabled></select>
-    <fieldset data-requires-models disabled><button class="btn-primary btn-sm" type="submit">Save</button></fieldset>
-    <button class="btn-secondary btn-sm" type="button" data-route-cancel>Cancel</button>
+    <fieldset data-requires-models disabled><button class="btn-primary btn-sm" type="submit" aria-label="Save routing rule">Save</button></fieldset>
+    <button class="btn-secondary btn-sm" type="button" data-route-cancel aria-label="Cancel routing rule">Cancel</button>
     ${modelLoadStatus}
     <p class="settings-hint" role="alert" data-route-error hidden></p>`;
   list.before(form);
@@ -456,9 +449,9 @@ function showComboForm(bodyEl) {
     </div>
     <fieldset data-requires-models disabled>
       <button class="btn-secondary btn-sm" type="button" data-combo-add-step>Add step</button>
-      <button class="btn-primary btn-sm" type="submit">Save</button>
+      <button class="btn-primary btn-sm" type="submit" aria-label="Save model combo">Save</button>
     </fieldset>
-    <button class="btn-secondary btn-sm" type="button" data-combo-cancel>Cancel</button>
+    <button class="btn-secondary btn-sm" type="button" data-combo-cancel aria-label="Cancel model combo">Cancel</button>
     ${modelLoadStatus}`;
   list.before(form);
   const nameInput = form.querySelector('[data-combo-name]');
@@ -535,8 +528,8 @@ function showAliasForm(bodyEl) {
   form.innerHTML = `
     <input class="provider-key-input" data-alias-name placeholder="Alias (e.g. fast)" aria-label="Alias name" required pattern="[a-z0-9][a-z0-9._-]{0,63}">
     <select class="provider-key-input" data-alias-target aria-label="Alias target model" required disabled></select>
-    <fieldset data-requires-models disabled><button class="btn-primary btn-sm" type="submit">Save</button></fieldset>
-    <button class="btn-secondary btn-sm" type="button" data-alias-cancel>Cancel</button>
+    <fieldset data-requires-models disabled><button class="btn-primary btn-sm" type="submit" aria-label="Save model alias">Save</button></fieldset>
+    <button class="btn-secondary btn-sm" type="button" data-alias-cancel aria-label="Cancel model alias">Cancel</button>
     ${modelLoadStatus}`;
   list.before(form);
   const nameInput = form.querySelector('[data-alias-name]');
@@ -776,7 +769,7 @@ function loadEvalTasks(bodyEl) {
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
           if (res.status !== 409) evalTaskIntents.delete(taskId);
-          throw new Error(data?.detail || `HTTP ${res.status}`);
+          throw new Error(plainApiMessage(res.status, data?.detail));
         }
         evalTaskIntents.delete(taskId);
         showToast({ type: 'success', title: data.deduplicated

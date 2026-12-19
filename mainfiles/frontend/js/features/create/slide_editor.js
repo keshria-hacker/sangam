@@ -126,13 +126,22 @@ const safeNum = (value, fallback) => {
   const number = Number(value);
   return Number.isFinite(number) ? number : fallback;
 };
+// FIX22-SEC: escapeHtml does not stop CSS injection — a fill/color
+// of "red;position:fixed;inset:0;background:url(https://…)" broke
+// out of its one declaration into a full-screen overlay plus a
+// tracker fetch, against this editor's "nothing is fetched"
+// promise. Only plain hex colours (what the colour input and the
+// layouts produce) may pass; anything else falls back to theme.
+const safeColour = (value, fallback) => (
+  typeof value === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(value.trim())
+    ? value.trim() : fallback);
 
 function blockHtml(block, theme) {
   const style = `left:${safeNum(block.x, 0)}%;top:${safeNum(block.y, 0)}%;`
     + `width:${safeNum(block.w, 10)}%;height:${safeNum(block.h, 10)}%`;
   if (block.kind === 'shape') {
     const radius = block.shape === 'ellipse' ? '50%' : '2px';
-    return `<div class="slide-block slide-shape" data-block="${escapeHtml(block.id)}" style="${style};background:${escapeHtml(block.fill || theme.accent)};border-radius:${radius}" aria-label="Shape"></div>`;
+    return `<div class="slide-block slide-shape" data-block="${escapeHtml(block.id)}" style="${style};background:${safeColour(block.fill, theme.accent)};border-radius:${radius}" aria-label="Shape"></div>`;
   }
   if (block.kind === 'image') {
     const crop = block.crop || {};
@@ -142,7 +151,16 @@ function blockHtml(block, theme) {
       ? ` style="position:relative;width:${100 / fw}%;height:${100 / fh}%;`
         + `left:${-100 * safeNum(crop.l, 0) / fw}%;top:${-100 * safeNum(crop.t, 0) / fh}%;object-fit:fill"`
       : '';
-    return `<div class="slide-block" data-block="${escapeHtml(block.id)}" style="${style}"><img class="slide-picture" src="${escapeHtml(block.src || '')}" alt="${escapeHtml(block.alt || 'Picture')}" draggable="false"${imgStyle}></div>`;
+    // FIX21-SEC: only embedded raster pictures render. A deck is
+    // model-made or imported content; an https src would fetch a
+    // tracker the moment the deck opens (this editor promises
+    // nothing is fetched, and its own inserts are data:image/jpeg).
+    const src = /^data:image\/(png|jpeg|gif|webp);base64,/i.test(block.src || '')
+      ? block.src : '';
+    if (!src) {
+      return `<div class="slide-block slide-picture-missing" data-block="${escapeHtml(block.id)}" style="${style}" role="img" aria-label="${escapeHtml(block.alt || 'Picture')}"><span>${escapeHtml(block.alt || 'Picture')} (picture not embedded in this deck, so it is not loaded)</span></div>`;
+    }
+    return `<div class="slide-block" data-block="${escapeHtml(block.id)}" style="${style}"><img class="slide-picture" src="${escapeHtml(src)}" alt="${escapeHtml(block.alt || 'Picture')}" draggable="false"${imgStyle}></div>`;
   }
   if (block.kind === 'table') {
     const rows = Array.isArray(block.rows) && block.rows.length ? block.rows : [['']];
@@ -154,7 +172,7 @@ function blockHtml(block, theme) {
     return `<div class="slide-block" data-block="${escapeHtml(block.id)}" style="${style}"><table class="slide-table" style="font-size:${size};color:${theme.ink}">${body}</table></div>`;
   }
   const size = `${safeNum(block.size, 20) / 12.8}cqw`;
-  return `<div class="slide-block slide-text" data-block="${escapeHtml(block.id)}" style="${style};font-size:${size};font-weight:${block.bold ? '700' : '400'};text-align:${['left', 'center', 'right'].includes(block.align) ? block.align : 'left'};color:${escapeHtml(block.color || theme.ink)}">${escapeHtml(block.text || '')}</div>`;
+  return `<div class="slide-block slide-text" data-block="${escapeHtml(block.id)}" style="${style};font-size:${size};font-weight:${block.bold ? '700' : '400'};text-align:${['left', 'center', 'right'].includes(block.align) ? block.align : 'left'};color:${safeColour(block.color, theme.ink)}">${escapeHtml(block.text || '')}</div>`;
 }
 
 function slideHtml(slide, theme) {
@@ -179,8 +197,9 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
           </select></label>
         <button type="button" class="btn-secondary btn-sm" data-act="add-slide" ${readOnly ? 'disabled' : ''}><i class="fa-solid fa-plus" aria-hidden="true"></i> Add slide</button>
         <button type="button" class="btn-secondary btn-sm" data-act="duplicate-slide" ${readOnly ? 'disabled' : ''}>Duplicate slide</button>
-        <button type="button" class="btn-secondary btn-sm" data-act="delete-slide" ${readOnly ? 'disabled' : ''}>Delete slide</button>
-        <span class="slide-toolbar-sep" aria-hidden="true"></span>
+        <button type="button" class="btn-secondary btn-sm hub-danger" data-act="delete-slide" ${readOnly ? 'disabled' : ''}>Delete slide</button>
+        <button type="button" class="btn-primary btn-sm slide-present-btn" data-act="present"><i class="fa-solid fa-play" aria-hidden="true"></i> Present</button>
+        <span class="slide-toolbar-break" aria-hidden="true"></span>
         <button type="button" class="btn-secondary btn-sm" data-act="add-text" ${readOnly ? 'disabled' : ''}><i class="fa-solid fa-font" aria-hidden="true"></i> Add text</button>
         <button type="button" class="btn-secondary btn-sm" data-act="add-picture" ${readOnly ? 'disabled' : ''}><i class="fa-solid fa-image" aria-hidden="true"></i> Add picture</button>
         <label class="settings-hint">Sangam artwork
@@ -199,11 +218,10 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
           <select class="provider-key-input" data-theme-picker ${readOnly ? 'disabled' : ''}>
             ${Object.entries(THEMES).map(([v, t]) => `<option value="${v}">${t.label}</option>`).join('')}
           </select></label>
-        <label class="settings-hint">Layout
+        <label class="settings-hint">This slide layout
           <select class="provider-key-input" data-apply-layout ${readOnly ? 'disabled' : ''}>
             ${LAYOUTS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}
           </select></label>
-        <button type="button" class="btn-primary btn-sm" data-act="present"><i class="fa-solid fa-play" aria-hidden="true"></i> Present</button>
         <input type="file" accept="image/*" data-picture-file hidden aria-label="Choose a picture">
       </div>
       <div class="slide-block-tools" data-block-tools hidden>
@@ -221,7 +239,7 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
           <button type="button" class="btn-secondary btn-sm" data-bact="add-column">Add column</button>
           <button type="button" class="btn-secondary btn-sm" data-bact="remove-row">Remove row</button>
           <button type="button" class="btn-secondary btn-sm" data-bact="remove-column">Remove column</button>
-          <span class="settings-hint">Double-click the table to type in it — one row per line, cells separated by |</span>
+          <span class="settings-hint">Double-click the table, or Tab to it and press Enter, to type in it — one row per line, cells separated by |</span>
         </span>
         <span data-crop-tools hidden>
           <span class="settings-hint">Crop picture:</span>
@@ -235,7 +253,7 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
       <div class="slide-workspace">
         <ol class="slide-list" aria-label="Slides — drag to reorder"></ol>
         <div class="slide-stage">
-          <div class="slide-canvas" aria-label="Slide canvas. Drag blocks to move them, or Tab to a block: arrow keys move it, Enter edits its words."></div>
+          <div class="slide-canvas" role="group" aria-label="Slide canvas. Drag blocks to move them, or Tab to a block: arrow keys move it, Enter edits its words."></div>
           <p class="settings-hint slide-count" role="status"></p>
           <label class="slide-notes-label">Speaker notes
             <textarea class="slide-notes" rows="3" placeholder="Notes only you see while presenting…" ${readOnly ? 'readonly' : ''}></textarea>
@@ -289,8 +307,8 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
         <span class="slide-thumb-num">${i + 1}</span>
         <span class="slide-thumb-stage" style="background:${theme().bg}">${slideHtml(s, theme())}</span>
         <span class="slide-thumb-move">
-          <button type="button" data-move="-1" aria-label="Move slide ${i + 1} up" ${readOnly || i === 0 ? 'disabled' : ''}><i class="fa-solid fa-arrow-up" aria-hidden="true"></i></button>
-          <button type="button" data-move="1" aria-label="Move slide ${i + 1} down" ${readOnly || i === deck.slides.length - 1 ? 'disabled' : ''}><i class="fa-solid fa-arrow-down" aria-hidden="true"></i></button>
+          <button type="button" data-move="-1" aria-label="Move slide ${i + 1} up" ${readOnly || i === 0 ? `disabled title="${readOnly ? 'This deck is read-only' : 'Already the first slide'}"` : ''}><i class="fa-solid fa-arrow-up" aria-hidden="true"></i></button>
+          <button type="button" data-move="1" aria-label="Move slide ${i + 1} down" ${readOnly || i === deck.slides.length - 1 ? `disabled title="${readOnly ? 'This deck is read-only' : 'Already the last slide'}"` : ''}><i class="fa-solid fa-arrow-down" aria-hidden="true"></i></button>
         </span>
       </li>`).join('');
     listEl.querySelectorAll('.slide-thumb').forEach((el) => {
@@ -713,7 +731,7 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
       // PowerPoint/PDF exports embed it like an uploaded photo.
       const width = art.widths.includes(768) ? 768 : art.widths[0];
       const res = await fetch(artworkUrl(id, width));
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) throw new Error('That artwork could not be loaded.');
       const url = URL.createObjectURL(await res.blob());
       const img = new Image();
       img.onload = () => {

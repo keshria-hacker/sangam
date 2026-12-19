@@ -17,16 +17,16 @@
  * check with no evidence says so, and an unlabelled call is counted,
  * never guessed. All numbers come from GET/POST /quality-loop/*.
  */
-import { apiFetch, apiPost } from '../../shared/http.js';
+import { apiFetch, apiPost, plainApiMessage } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
-import { escapeHtml } from '../../shared/utils.js';
+import { escapeHtml, plural } from '../../shared/utils.js';
 
 
 // P29-UI22: success is only toasted after a checked reply;
 // validation marks/focuses the blamed field; submits fire once.
 async function jsonOrThrow(res) {
   const data = await res.json().catch(() => ({}));
-  if (!res.ok || data?.detail) throw new Error(data?.detail || `HTTP ${res.status}`);
+  if (!res.ok || data?.detail) throw new Error(plainApiMessage(res.status, data?.detail));
   return data;
 }
 
@@ -50,7 +50,7 @@ function checkRows(checks) {
   if (!Array.isArray(checks) || !checks.length) return '<p class="settings-hint">No checks recorded.</p>';
   return `<ul>${checks.map((check) => {
     const criterion = check?.criterion || {};
-    const label = `${escapeHtml(String(criterion.type || 'check'))}`
+    const label = `${escapeHtml(criterionLabel(criterion.type))}`
       + (criterion.value !== undefined ? ` (${escapeHtml(String(criterion.value).slice(0, 80))})` : '');
     const state = check?.no_evidence
       ? 'no evidence'
@@ -93,7 +93,7 @@ function capabilityRows(graph) {
   const caps = Array.isArray(graph?.capabilities) ? graph.capabilities : [];
   if (!caps.length) return '<p class="settings-hint">No capabilities yet — capabilities are derived from finished runs, so none appear until a run is recorded.</p>';
   return `<ul>${caps.map((cap) => `<li><strong>${escapeHtml(String(cap.kind || cap.id))}</strong>`
-    + ` · ${Number(cap.run_count) || 0} run(s)`
+    + ` · ${plural(cap.run_count, 'run')}`
     + (Array.isArray(cap.tools) && cap.tools.length ? ` · tools: ${cap.tools.map((t) => escapeHtml(String(t))).join(', ')}` : ' · no tools recorded')
     + (Array.isArray(cap.models) && cap.models.length ? ` · models: ${cap.models.map((m) => escapeHtml(String(m))).join(', ')}` : '')
     + ` · traces: ${escapeHtml(String((cap.trace_refs || []).length))}</li>`).join('')}</ul>`;
@@ -112,6 +112,19 @@ const CRITERION_TYPES = [
   'expected_content', 'max_steps', 'min_steps', 'max_tokens',
   'max_cost_usd', 'required_outcome', 'forbidden_tool', 'required_tool',
 ];
+// FIX33-C: the picker showed raw stored names (expected_content,
+// max_steps...). Plain words first; stored values unchanged.
+const CRITERION_LABELS = {
+  expected_content: 'Reply contains',
+  max_steps: 'Most steps allowed',
+  min_steps: 'Fewest steps required',
+  max_tokens: 'Most tokens allowed',
+  max_cost_usd: 'Highest cost allowed (US dollars)',
+  required_outcome: 'Required outcome',
+  forbidden_tool: 'Tool that must not be used',
+  required_tool: 'Tool that must be used',
+};
+const criterionLabel = (t) => CRITERION_LABELS[t] || String(t || 'check');
 const INT_CRITERION_TYPES = new Set(['max_steps', 'min_steps', 'max_tokens']);
 const NUMBER_CRITERION_TYPES = new Set(['max_steps', 'min_steps', 'max_tokens', 'max_cost_usd']);
 
@@ -121,7 +134,7 @@ function criterionRowHtml(criterion) {
   const type = criterion?.type || 'expected_content';
   const value = criterion?.value ?? '';
   return `<div data-criterion-row>
-    <select name="type" class="provider-key-input" aria-label="Criterion type">${CRITERION_TYPES.map((t) => `<option value="${t}"${t === type ? ' selected' : ''}>${t}</option>`).join('')}</select>
+    <select name="type" class="provider-key-input" aria-label="Criterion type">${CRITERION_TYPES.map((t) => `<option value="${t}"${t === type ? ' selected' : ''}>${criterionLabel(t)}</option>`).join('')}</select>
     <input type="text" name="value" class="provider-key-input" maxlength="200" required placeholder="value" aria-label="Criterion value" value="${escapeHtml(String(value))}">
     <button type="button" class="btn-secondary" data-quality-remove-criterion aria-label="Remove criterion">Remove</button>
   </div>`;
@@ -135,14 +148,14 @@ function readCriteriaRows(groupEl) {
     const valueInput = row.querySelector('input[name="value"]');
     const raw = (valueInput?.value || '').trim();
     if (!raw) {
-      const err = new Error(`Criterion ${type || '(no type)'} needs a value.`);
+      const err = new Error(`The "${criterionLabel(type)}" check needs a value.`);
       err.field = valueInput;
       throw err;
     }
     if (NUMBER_CRITERION_TYPES.has(type)) {
       const num = INT_CRITERION_TYPES.has(type) ? Number.parseInt(raw, 10) : Number(raw);
       if (!Number.isFinite(num) || num < 0 || (INT_CRITERION_TYPES.has(type) && !Number.isInteger(num))) {
-        const err = new Error(`Criterion ${type} needs a non-negative ${INT_CRITERION_TYPES.has(type) ? 'integer' : 'number'} value.`);
+        const err = new Error(`The "${criterionLabel(type)}" check needs a non-negative ${INT_CRITERION_TYPES.has(type) ? 'whole number' : 'number'} value.`);
         err.field = valueInput;
         throw err;
       }
@@ -179,7 +192,7 @@ export async function renderQualityPanel(container) {
     ]);
     // A failed part used to render as an honest-looking empty list.
     for (const res of [graphRes, dsRes, mRes, toolsRes]) {
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) throw new Error(plainApiMessage(res.status));
     }
     graph = await graphRes.json();
     datasets = (await dsRes.json()).datasets || [];
@@ -208,11 +221,11 @@ export async function renderQualityPanel(container) {
         <input type="text" name="capability" class="provider-key-input" maxlength="64" required placeholder="code-agent" list="quality-capability-list" aria-label="Capability">
         <datalist id="quality-capability-list">${capabilityOptions}</datalist>
       </label>
-      <div data-criteria-group aria-label="Criteria">${criterionRowHtml()}</div>
+      <div data-criteria-group role="group" aria-label="Criteria">${criterionRowHtml()}</div>
       <!-- P4-A4 (F-P2-28): the current version's criteria load here when a
            capability is picked — the form is no longer add-only. -->
       <p class="settings-hint" data-quality-criteria-status role="status"></p>
-      <button type="button" class="btn-secondary" data-quality-add-criterion data-quality-criteria-target="criteria" aria-label="Add another criterion">Add criterion</button>
+      <button type="button" class="btn-secondary" data-quality-add-criterion data-quality-criteria-target="criteria" >Add criterion</button>
       <button type="submit" class="btn-secondary">Save criteria (new version)</button>
       <p class="settings-hint" data-quality-form-error role="alert"></p>
     </form>
@@ -250,11 +263,11 @@ export async function renderQualityPanel(container) {
         <input type="text" name="label" class="provider-key-input" maxlength="200" required placeholder="prompt change, before → after">
       </label>
       <label>Before criteria</label>
-      <div data-before-criteria-group aria-label="Before criteria">${criterionRowHtml()}</div>
-      <button type="button" class="btn-secondary" data-quality-add-criterion data-quality-criteria-target="before" aria-label="Add another before criterion">Add before criterion</button>
+      <div data-before-criteria-group role="group" aria-label="Before criteria">${criterionRowHtml()}</div>
+      <button type="button" class="btn-secondary" data-quality-add-criterion data-quality-criteria-target="before" >Add before criterion</button>
       <label>After criteria</label>
-      <div data-after-criteria-group aria-label="After criteria">${criterionRowHtml()}</div>
-      <button type="button" class="btn-secondary" data-quality-add-criterion data-quality-criteria-target="after" aria-label="Add another after criterion">Add after criterion</button>
+      <div data-after-criteria-group role="group" aria-label="After criteria">${criterionRowHtml()}</div>
+      <button type="button" class="btn-secondary" data-quality-add-criterion data-quality-criteria-target="after" >Add after criterion</button>
       <button type="submit" class="btn-secondary">Record measurement</button>
       <p class="settings-hint" data-quality-form-error role="alert"></p>
     </form>
@@ -268,7 +281,7 @@ export async function renderQualityPanel(container) {
         + ` · delta ${delta >= 0 ? '+' : ''}${Math.round(delta * 100)}%</li>`;
     }).join('')}</ul>` : '<p class="settings-hint">No before/after measurements yet. A measurement re-scores one pinned dataset version with the old and the new criteria and records the delta with the version.</p>'}
     <h4>Tool costs</h4>
-    ${tools.length ? `<details class="advanced-section"><summary>${tools.filter((t) => t.cost_tier && t.cost_tier !== 'free').length} tool(s) declare a non-free cost tier; ${tools.filter((t) => t.safety_level === 'destructive').length} declare destructive — full list (${tools.length} tools)</summary><ul>${tools.map((t) => `<li><strong>${escapeHtml(String(t.name))}</strong> · ${escapeHtml(String(t.cost_tier))} / ${escapeHtml(String(t.safety_level))}</li>`).join('')}</ul></details>` : '<p class="settings-hint">No tools registered.</p>'}`;
+    ${tools.length ? `<details class="advanced-section"><summary>${plural(tools.filter((t) => t.cost_tier && t.cost_tier !== 'free').length, 'tool')} declare a non-free cost tier; ${tools.filter((t) => t.safety_level === 'destructive').length} declare destructive — full list (${plural(tools.length, 'tool')})</summary><ul>${tools.map((t) => `<li><strong>${escapeHtml(String(t.name))}</strong> · ${escapeHtml(String(t.cost_tier))} / ${escapeHtml(String(t.safety_level))}</li>`).join('')}</ul></details>` : '<p class="settings-hint">No tools registered.</p>'}`;
   const collectForm = container.querySelector('[data-quality-collect]');
   collectForm?.addEventListener('submit', async (event) => {
     event.preventDefault();
@@ -283,7 +296,7 @@ export async function renderQualityPanel(container) {
     try {
       await jsonOrThrow(await apiPost('/quality-loop/datasets', { name, created_from: 'manual' }));
       const collected = await jsonOrThrow(await apiPost(`/quality-loop/datasets/${encodeURIComponent(name)}/collect`, {}));
-      showToast({ type: 'success', title: `Dataset ${name} v${collected?.version || 1}`, message: `${collected?.added || 0} low-scoring trace(s) collected` });
+      showToast({ type: 'success', title: `Dataset ${name} v${collected?.version || 1}`, message: `${plural(collected?.added || 0, 'low-scoring trace')} collected` });
       await renderQualityPanel(container);
     } catch (err) {
       showToast({ type: 'error', title: 'Dataset collect failed', message: err?.message || String(err) });
@@ -442,7 +455,7 @@ export async function renderQualityPanel(container) {
         const res = await apiFetch(`/quality-loop/datasets/${encodeURIComponent(name)}/versions/${version}`);
         const data = await res.json();
         if (seq !== datasetViewSeq || !detailEl.isConnected) return;
-        if (!res.ok) throw new Error(data?.detail || `HTTP ${res.status}`);
+        if (!res.ok) throw new Error(plainApiMessage(res.status, data?.detail));
         const ds = data?.dataset || {};
         const entries = Array.isArray(ds.entries) ? ds.entries : [];
         detailEl.innerHTML = `<h4>Dataset ${escapeHtml(String(ds.name || name))} · v${Number(ds.version || version)}</h4>`
@@ -476,13 +489,13 @@ export async function renderQualityPanel(container) {
     try {
       const res = await apiFetch(`/quality-loop/compare-models?dataset=${encodeURIComponent(dataset)}&version=${version}`);
       const data = await res.json();
-      if (!res.ok) throw new Error(data?.detail || `HTTP ${res.status}`);
+      if (!res.ok) throw new Error(plainApiMessage(res.status, data?.detail));
       const rows = Array.isArray(data.per_model) ? data.per_model : [];
       if (resultEl) {
         resultEl.innerHTML = rows.length
-          ? `<ul>${rows.map((r) => `<li><strong>${escapeHtml(String(r.model))}</strong> · ${Number(r.calls) || 0} call(s) · mean ${Math.round(Number(r.mean_score || 0) * 100)}% · pass rate ${Math.round(Number(r.pass_rate || 0) * 100)}%</li>`).join('')}</ul>`
-            + `<p class="settings-hint">${Number(data.unlabelled) || 0} unlabelled call(s) excluded (of ${Number(data.total) || 0} total).</p>`
-          : `<p class="settings-hint">No labelled calls in ${escapeHtml(dataset)} v${version} — ${Number(data.unlabelled) || 0} unlabelled call(s) counted, none compared.</p>`;
+          ? `<ul>${rows.map((r) => `<li><strong>${escapeHtml(String(r.model))}</strong> · ${plural(r.calls, 'call')} · mean ${Math.round(Number(r.mean_score || 0) * 100)}% · pass rate ${Math.round(Number(r.pass_rate || 0) * 100)}%</li>`).join('')}</ul>`
+            + `<p class="settings-hint">${plural(data.unlabelled, 'unlabelled call')} excluded (of ${Number(data.total) || 0} total).</p>`
+          : `<p class="settings-hint">No labelled calls in ${escapeHtml(dataset)} v${version} — ${plural(data.unlabelled, 'unlabelled call')} counted, none compared.</p>`;
       }
     } catch (err) {
       if (resultEl) resultEl.innerHTML = `<p class="settings-hint">Compare failed: ${escapeHtml(err?.message || String(err))}</p>`;

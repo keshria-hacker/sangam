@@ -1,5 +1,20 @@
 let nextSectionTabListId = 0;
 
+/* FIX25-SCREENS: a scrolling strip must show where you are. Opening
+ * Calendar/Email on a phone (or a grouped section anywhere) left the
+ * active tab — and the More toggle naming it — off the right edge
+ * (measured x454/x607 in a 390px strip; expanded desktop strip put
+ * "Quality & checks" at x1404/1440). Reveal by scrolling ONLY the
+ * strip sideways, never the page. */
+function revealInStrip(tabList, tab) {
+  if (!tab || tabList.scrollWidth <= tabList.clientWidth) return;
+  if (tab.checkVisibility && !tab.checkVisibility()) return;
+  const strip = tabList.getBoundingClientRect();
+  const rect = tab.getBoundingClientRect();
+  if (rect.left < strip.left + 8) tabList.scrollLeft -= strip.left + 8 - rect.left;
+  else if (rect.right > strip.right - 8) tabList.scrollLeft += rect.right - (strip.right - 8);
+}
+
 /** Wire tabs whose content loads on activation. Each panel keeps its own mount.
  * Manual activation is the default: arrow keys move focus only, and Enter /
  * Space / click activates — the APG recommendation when a panel is slow to
@@ -70,6 +85,7 @@ export function wireSectionTabs(tabList, host, key, activate, options = {}) {
   // each section's place; a first visit starts at its top, a return
   // restores it.
   const scrollBySection = new Map();
+  requestAnimationFrame(() => revealInStrip(tabList, selected));
   return {
     panel: (id) => panels.get(id),
     select(id) {
@@ -91,6 +107,7 @@ export function wireSectionTabs(tabList, host, key, activate, options = {}) {
         panels.get(tab.dataset[key]).hidden = !active;
       }
       if (scroller) scroller.scrollTop = scrollBySection.get(id) || 0;
+      revealInStrip(tabList, next);
       setTabStop(selected);
       if (moveFocus) selected.focus();
       // Top-level section strips name the screen (document title);
@@ -116,14 +133,29 @@ export function wireSectionTabs(tabList, host, key, activate, options = {}) {
  *  Returns sync(activeId), called by the owner's show(). */
 export function wireMoreGroup(tabList, moreBtn, getId) {
   const secondary = [...tabList.querySelectorAll('[data-tab-group="more"]')];
+  // FIX10-UI: aria-expanded must name the grouped tabs it controls.
+  for (const tab of secondary) {
+    if (!tab.id) tab.id = `sg-more-tab-${++nextSectionTabListId}-${getId(tab)}`;
+  }
+  if (secondary.length) {
+    moreBtn.setAttribute('aria-controls', secondary.map((t) => t.id).join(' '));
+  }
   const label = moreBtn.querySelector('[data-more-label]') || moreBtn;
+  // FIX33-C: label-in-name (WCAG 2.5.3) — when a grouped section is
+  // active the button reads "More · Diagrams" but its aria-label
+  // stayed "More Create sections", so saying the visible words did
+  // not activate it. Keep the owner's base name and prefix the
+  // visible text when it changes.
+  const baseName = moreBtn.getAttribute('aria-label') || 'More sections';
   const setExpanded = (open) => {
     tabList.dataset.expanded = String(open);
     moreBtn.setAttribute('aria-expanded', String(open));
   };
   setExpanded(false);
   moreBtn.addEventListener('click', () => {
-    setExpanded(tabList.dataset.expanded !== 'true');
+    const open = tabList.dataset.expanded !== 'true';
+    setExpanded(open);
+    if (open) requestAnimationFrame(() => revealInStrip(tabList, secondary[0]));
   });
   tabList.addEventListener('keydown', (event) => {
     if (event.key === 'Escape' && tabList.dataset.expanded === 'true') {
@@ -140,7 +172,16 @@ export function wireMoreGroup(tabList, moreBtn, getId) {
       setExpanded(false);
       const active = secondary.find((tab) => getId(tab) === activeId);
       moreBtn.classList.toggle('active', Boolean(active));
+      // FIX36-C: the accent colour + "More · Diagrams" words showed
+      // the current section visually, but nothing told assistive
+      // tech this button stands for the open section (the grouped
+      // tab itself is collapsed away). aria-current carries it.
+      if (active) moreBtn.setAttribute('aria-current', 'true');
+      else moreBtn.removeAttribute('aria-current');
       label.textContent = active ? `More · ${active.textContent.trim()}` : 'More';
+      moreBtn.setAttribute('aria-label',
+        active ? `${label.textContent} (${baseName})` : baseName);
+      if (active) requestAnimationFrame(() => revealInStrip(tabList, moreBtn));
     },
   };
 }

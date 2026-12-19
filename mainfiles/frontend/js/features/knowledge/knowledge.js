@@ -8,7 +8,7 @@
  *   4. MCP tools link (enable/disable lives in Library)
  *   5. Memory browser
  */
-import { apiFetch } from '../../shared/http.js';
+import { apiFetch, plainApiMessage } from '../../shared/http.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { finishJob, startJob } from '../../core/jobs.js';
 import { setKnownWorkspaceFiles } from '../../shared/markdown.js';
@@ -17,7 +17,7 @@ import { getSettingsAccount } from '../../shared/settings_store.js';
 import { previewKnowledgeResult } from './search_preview.js';
 import { mountMemoryEditor } from './memory_editor.js';
 import { SEARCH_MIN_LENGTH, SEARCH_MIN_LENGTH_PROMPT, searchNoResults } from '../../shared/search.js';
-import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
+import { escapeHtml, setWorkspaceDraftStatus, plural, webLink } from '../../shared/utils.js';
 import { showToast } from '../../shared/toast.js';
 
 // P38-AUTO-AGENT: one idempotency key per user intent, scoped to
@@ -26,6 +26,27 @@ import { showToast } from '../../shared/toast.js';
 // definitive answer — a deliberate re-run still runs, a lost
 // response retried by hand re-shows the original instead of
 // spending again. Copied per lazy module (learn.js precedent).
+// FIX9-SPEED: code-graph payloads (domains ~7 MB, diagnosis,
+// review) answer conditional 304s, but this view never sent the
+// ETag, so every open re-shipped the whole body (the FIX8
+// recorded remainder). Cache etag + parsed data per path for
+// this account; a 304 reuses the parsed copy, any change ships
+// the full body in the same response.
+const graphPayloadCache = new Map();
+async function graphJson(path) {
+  const account = getSettingsAccount();
+  const cached = graphPayloadCache.get(path);
+  const usable = cached && cached.account === account ? cached : null;
+  const res = await apiFetch(path, {
+    headers: usable ? { 'X-Sangam-If-None-Match': usable.etag } : {},
+  });
+  if (res.status === 304 && usable) return usable.data;
+  const data = await res.json();
+  const etag = res.headers.get('etag');
+  if (etag) graphPayloadCache.set(path, { etag, data, account });
+  else graphPayloadCache.delete(path);
+  return data;
+}
 const intentKeys = new Map();
 function intentKey(slot, scope) {
   const current = intentKeys.get(slot);
@@ -80,7 +101,7 @@ const SECTIONS = [
   { id: 'crawl', group: 'more', label: 'Import a website', desc: 'Save a whole public site into Knowledge — only with your approval.' },
   // P3-38: watched folders — incremental KB sync (manual Sync now +
   // sync-on-create; no background watcher).
-  { id: 'sync', group: 'more', label: 'Watched folders', desc: 'Mirror a folder into Knowledge — only added or changed files are re-ingested.' },
+  { id: 'sync', group: 'more', label: 'Watched folders', desc: 'Mirror a folder into Knowledge — only added or changed files are read again.' },
 ];
 
 // Each mounted Knowledge workspace owns its graph and outstanding reads.
@@ -180,7 +201,7 @@ export async function renderKnowledgeTab(bodyEl) {
             <option value="procedural">How-tos</option>
           </select>
           <button class="btn-secondary" id="knTidy"><i class="fa-solid fa-broom" aria-hidden="true"></i> Clean up old memories</button>
-          <button class="btn-secondary" id="knExport" type="button" aria-label="Export memories" title="Download all visible memories as JSON"><i class="fa-solid fa-download" aria-hidden="true"></i> Export JSON</button>
+          <button class="btn-secondary" id="knExport" type="button" title="Download all visible memories as JSON"><i class="fa-solid fa-download" aria-hidden="true"></i> Export JSON</button>
         </div>
         <div id="knMemories" class="kn-mem-list"></div>
         <h4 class="kn-mem-label">Pinned facts</h4>
@@ -203,7 +224,7 @@ export async function renderKnowledgeTab(bodyEl) {
       </section>
       <section class="kn-section" data-study-section>
         <h3><i class="fa-solid fa-graduation-cap" aria-hidden="true"></i> Learn</h3>
-        <div id="knStudyBody"><p class="settings-hint">Loading…</p></div>
+        <div id="knStudyBody"><p class="settings-hint" role="status">Loading…</p></div>
       </section>
       <section class="kn-section">
         <h3><i class="fa-solid fa-globe" aria-hidden="true"></i> Add from URL</h3>
@@ -229,7 +250,7 @@ export async function renderKnowledgeTab(bodyEl) {
       </section>
       <section class="kn-section">
         <h3><i class="fa-solid fa-book" aria-hidden="true"></i> Notebooks</h3>
-        <p class="settings-hint">Retrieval honours each source's context mode.</p>
+        <p class="settings-hint">Notes and sources you add here can be used in chat answers, the way you set each source.</p>
         <div class="kn-mem-controls">
           <input type="text" id="nbName" class="provider-key-input" placeholder="Notebook name" aria-label="Notebook name">
           <input type="text" id="nbDesc" class="provider-key-input flex-1" placeholder="Description (optional)" aria-label="Notebook description">
@@ -625,7 +646,7 @@ export async function renderKnowledgeTab(bodyEl) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ content: text, kind: 'semantic', importance: 1.0, room: 'default', drawer: 'pinned' }),
       });
-      if (!res.ok) throw new Error(`Pin failed (${res.status})`);
+      if (!res.ok) throw new Error(plainApiMessage(res.status));
       input.value = '';
       status.textContent = 'Fact pinned.';
       showToast({ type: 'success', title: 'Fact pinned' });
@@ -793,7 +814,7 @@ async function showDomainView(bodyEl) {
   panel.classList.remove('hidden');
   panel.innerHTML = '<p class="settings-hint" role="status">Loading domain view…</p>';
   try {
-    const data = await (await apiFetch('/code-graph/domains')).json();
+    const data = await graphJson('/code-graph/domains');
     const cols = (data.view?.columns || []).map((col) => {
       const d = col.domain || {};
       const allNodes = col.nodes || [];
@@ -892,14 +913,14 @@ async function runGraphReview(bodyEl) {
   knowledgeStates.get(bodyEl).teachView = 'review';
   panel.innerHTML = '<p class="settings-hint" role="status">Reviewing graph…</p>';
   try {
-    const report = await (await apiFetch('/code-graph/review')).json();
+    const report = await graphJson('/code-graph/review');
     const findings = (report.findings || []).map((f) => `<li>
         <strong>${escapeHtml(f.type)}</strong> <small>(${escapeHtml(f.severity || '')})</small>
         <p>${escapeHtml(f.detail || '')}</p>
         ${f.node ? `<p><code>${escapeHtml(f.node)}</code></p>` : ''}
       </li>`).join('');
     const gaps = (report.gaps || []).map((g) => `<li><strong>${escapeHtml(g.type)}</strong><p>${escapeHtml(g.detail || '')}</p></li>`).join('');
-    panel.innerHTML = `<h4>Graph review — ${report.clean ? 'clean' : `${escapeHtml(String(report.counts?.findings ?? 0))} finding(s)`}</h4>
+    panel.innerHTML = `<h4>Graph review — ${report.clean ? 'clean' : `${plural(report.counts?.findings ?? 0, 'finding')}`}</h4>
       <p class="settings-hint">${escapeHtml(report.absence_note || '')}</p>
       ${findings ? `<ul class="kn-review">${findings}</ul>` : '<p>No findings — the graph is internally consistent.</p>'}
       ${gaps ? `<h5>Gaps (checked, not proven)</h5><ul>${gaps}</ul>` : ''}`;
@@ -919,7 +940,7 @@ async function runArchitectureDiagnosis(bodyEl) {
   knowledgeStates.get(bodyEl).teachView = 'diagnosis';
   panel.innerHTML = '<p class="settings-hint" role="status">Diagnosing architecture…</p>';
   try {
-    const report = await (await apiFetch('/code-graph/diagnosis')).json();
+    const report = await graphJson('/code-graph/diagnosis');
     const sum = report.summary || {};
     const cycles = (report.cycles || []).map((c) => `<li>
         <strong>Dependency cycle</strong> <small>(${escapeHtml(String(c.size))} files)</small>
@@ -933,13 +954,13 @@ async function runArchitectureDiagnosis(bodyEl) {
       </li>`).join('');
     const hotspots = (report.hotspots?.symbols || []).slice(0, 8).map((h) => `<li>
         <strong>Hotspot</strong> <code>${escapeHtml(h.symbol)}</code>
-        <p class="settings-hint">${escapeHtml(String(h.callers))} caller(s) · ${escapeHtml(String(h.callees))} callee(s) · <code>${escapeHtml(h.file)}:${escapeHtml(String(h.line ?? ''))}</code></p>
+        <p class="settings-hint">${plural(h.callers, 'caller')} · ${plural(h.callees, 'callee')} · <code>${escapeHtml(h.file)}:${escapeHtml(String(h.line ?? ''))}</code></p>
       </li>`).join('');
     const pairs = (report.coupling?.pairs || []).slice(0, 8).map((pr) => `<li>
         <strong>Coupled pair</strong> <code>${escapeHtml(pr.from_file)}</code> → <code>${escapeHtml(pr.to_file)}</code>
-        <p class="settings-hint">weight ${escapeHtml(String(pr.weight))} (${escapeHtml(String(pr.imports))} import(s), ${escapeHtml(String(pr.calls))} call(s))</p>
+        <p class="settings-hint">weight ${escapeHtml(String(pr.weight))} (${plural(pr.imports, 'import')}, ${plural(pr.calls, 'call')})</p>
       </li>`).join('');
-    panel.innerHTML = `<h4>Architecture diagnosis — ${escapeHtml(String(sum.cycles ?? 0))} cycle(s), ${escapeHtml(String(sum.layer_breaks ?? 0))} layer break(s)</h4>
+    panel.innerHTML = `<h4>Architecture diagnosis — ${plural(sum.cycles ?? 0, 'cycle')}, ${plural(sum.layer_breaks ?? 0, 'layer break')}</h4>
       <p><strong>Conclusion:</strong> ${escapeHtml(report.explainer?.conclusion || '')}</p>
       <p class="settings-hint">${escapeHtml(String(sum.files ?? 0))} files · ${escapeHtml(String(sum.symbols ?? 0))} symbols · layers ${escapeHtml((report.layer_breaks?.layers || []).join(' > '))} · ${escapeHtml(report.limitations?.note || '')}</p>
       <ul class="kn-review">${cycles}${breaks}${hotspots}${pairs || '<li>No coupling found in the resolved graph.</li>'}</ul>
@@ -977,7 +998,7 @@ function showPrWalkthrough(bodyEl) {
       const marks = (walk.marks || []).map((m) => `<li><strong>Marked component</strong> <code>${escapeHtml(m.label || m.component_id)}</code> <small>${escapeHtml((m.files || []).join(', '))}</small></li>`).join('');
       const steps = (walk.steps || []).map((st) => `<li>
           <strong>${escapeHtml(String(st.step))}. <code>${escapeHtml(st.file)}</code></strong>
-          <small>component ${escapeHtml(st.component_label || '—')} · up to ${escapeHtml(String(st.max_caller_count))} transitive caller(s)</small>
+          <small>component ${escapeHtml(st.component_label || '—')} · up to ${plural(st.max_caller_count, 'transitive caller')}</small>
           ${(st.mentioned_symbols || []).map((sym) => `<p><code>${escapeHtml(sym)}</code></p>`).join('')}
           ${(st.risk_notes || []).map((n) => `<p class="settings-hint">${escapeHtml(n)}</p>`).join('')}
           ${st.note ? `<p class="settings-hint">${escapeHtml(st.note)}</p>` : ''}
@@ -1053,12 +1074,16 @@ function renderStats(bodyEl) {
     const capped = GRAPH_CAPS[t] && count >= GRAPH_CAPS[t];
     const label = `${count}${capped ? '+' : ''} ${count === 1 ? SINGULAR[t] : t}`
       + (t === 'code' || capped ? ' in view' : '');
-    const title = t === 'code'
-      ? ' title="Code nodes in this view — turn on “Include code graph” to show them"'
-      : capped ? ` title="Showing the first ${GRAPH_CAPS[t]} — you may have more"` : '';
+    const note = t === 'code'
+      ? 'Code nodes in this view — turn on “Include code graph” to show them'
+      : capped ? `Showing the first ${GRAPH_CAPS[t]} — you may have more` : '';
+    const title = note ? ` title="${note}"` : '';
+    // FIX37-C: the explanation was title-only (hover) — touch and
+    // screen-reader users got "0 code in view" with no reason.
+    const srNote = note ? `<span class="sr-only"> (${note})</span>` : '';
     return `
     <span class="kn-chip" style="--chip-color:${TYPE_COLORS[t]}"${title}>
-      <i class="fa-solid fa-circle" aria-hidden="true"></i> ${label}
+      <i class="fa-solid fa-circle" aria-hidden="true"></i> ${label}${srNote}
     </span>`;
   }).join('');
 }
@@ -1599,11 +1624,11 @@ async function runEnricher(bodyEl, nodeId, enricherId, btn) {
       if (!seenEdges.has(key)) { seenEdges.add(key); state.graphData.edges.push(e); addedEdges += 1; }
     }
     const msg = addedNodes || addedEdges
-      ? `Added ${addedNodes} node(s), ${addedEdges} connection(s).`
+      ? `Added ${plural(addedNodes, 'node')}, ${plural(addedEdges, 'connection')}.`
       // The delta can name neighbours the graph already holds (the
       // base graph loads every symbol/relation it can fit): report
       // that honestly instead of the delta's counts.
-      : `Already in the graph (${(data.nodes || []).length} neighbour(s) found).`;
+      : `Already in the graph (${plural((data.nodes || []).length, 'neighbour')} found).`;
     showToast({ type: 'success', title: msg });
     renderDetail(bodyEl);
     layoutAndRender(bodyEl);
@@ -1667,7 +1692,7 @@ function renderDetail(bodyEl) {
     ${enrichers.length ? `<h5>Expand</h5>
       <div>${enrichers.map((e) => `
         <button class="btn-secondary" type="button" data-enricher="${escapeHtml(e.id)}" title="${escapeHtml(e.description || '')}">${escapeHtml(e.label)}</button>`).join('')}</div>
-      <p class="settings-hint" data-kn-enrich-status></p>` : ''}`;
+      <p class="settings-hint" data-kn-enrich-status role="status"></p>` : ''}`;
 
   panel.querySelector('#knDetailClose').addEventListener('click', () => {
     const closedId = state.selectedNode?.id;
@@ -1767,7 +1792,10 @@ async function doSearch(bodyEl) {
     const results = data.results || [];
     if (!results.length) {
       // REF-8: one empty-state wording across the overlapping searches.
-      box.innerHTML = `<div class="kn-search-empty" role="status">${searchNoResults(q)}</div>`;
+      // FIX23-SEC: the query is typed text landing in innerHTML —
+      // escape it here (the other searches use textContent, so the
+      // shared wording itself stays plain).
+      box.innerHTML = `<div class="kn-search-empty" role="status">${escapeHtml(searchNoResults(q))}</div>`;
     } else {
       const byType = Object.create(null);
       for (const r of results) {
@@ -1848,7 +1876,7 @@ async function loadMemories(bodyEl) {
   const isCurrent = () => box.isConnected && state.memoryRequest === request;
   const kind = bodyEl.querySelector('#knMemKind').value;
   const view = bodyEl.querySelector('#knMemView')?.value || 'list';
-  box.innerHTML = '<p class="settings-hint">Loading…</p>';
+  box.innerHTML = '<p class="settings-hint" role="status">Loading memories…</p>';
   try {
     if (view === 'rooms') {
       await loadMemoryRooms(bodyEl, box, isCurrent);
@@ -1868,9 +1896,9 @@ async function loadMemories(bodyEl) {
         <span class="kn-mem-content">${escapeHtml((m.content || '').slice(0, 160))}</span>
         ${m.room && m.room !== 'default' ? `<span class="kn-mem-room" title="Group / folder">${escapeHtml(m.room)}/${escapeHtml(m.drawer || 'general')}</span>` : ''}
         ${m.importance != null ? `<span class="kn-mem-imp" title="Importance">${Number(m.importance).toFixed(2)}</span>` : ''}
-        <button class="icon-btn kn-mem-edit" title="Edit" aria-label="Edit memory"><i class="fa-solid fa-pen" aria-hidden="true"></i></button>
-        <button class="icon-btn kn-mem-move" title="Move to group/folder" aria-label="Move memory"><i class="fa-solid fa-folder-open" aria-hidden="true"></i></button>
-        <button class="icon-btn kn-mem-del" title="Forget" aria-label="Forget memory"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
+        <button class="icon-btn kn-mem-edit" title="Edit" aria-label="Edit memory: ${escapeHtml((m.content || '').slice(0, 60))}"><i class="fa-solid fa-pen" aria-hidden="true"></i></button>
+        <button class="icon-btn kn-mem-move" title="Move to group/folder" aria-label="Move memory: ${escapeHtml((m.content || '').slice(0, 60))}"><i class="fa-solid fa-folder-open" aria-hidden="true"></i></button>
+        <button class="icon-btn kn-mem-del" title="Forget" aria-label="Forget memory: ${escapeHtml((m.content || '').slice(0, 60))}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
       </div>`).join('');
     box.querySelectorAll('.kn-mem-edit').forEach((btn, i) => {
       btn.addEventListener('click', () => knowledgeStates.get(bodyEl).editMemory(items[i]));
@@ -1880,7 +1908,7 @@ async function loadMemories(bodyEl) {
     });
     wireForgetButtons(bodyEl, box, () => loadMemories(bodyEl));
   } catch {
-    if (isCurrent()) box.innerHTML = '<p class="settings-hint">Could not load memories.</p>';
+    if (isCurrent()) box.innerHTML = '<p class="settings-hint" role="alert">Memories could not be loaded just now. Your saved memories are safe — open this section again to retry.</p>';
   }
 }
 
@@ -1888,21 +1916,21 @@ async function loadMemories(bodyEl) {
 async function loadPinnedFacts(bodyEl) {
   const box = bodyEl.querySelector('#knPinned');
   if (!box) return;
-  box.innerHTML = '<p class="settings-hint">Loading…</p>';
+  box.innerHTML = '<p class="settings-hint" role="status">Loading…</p>';
   try {
     const items = await (await apiFetch('/memory/rooms/default/pinned?limit=50')).json();
     if (!box.isConnected) return;
     if (!items.length) {
-      box.innerHTML = '<p class="settings-hint">No pinned facts yet.</p>';
+      box.innerHTML = '<p class="settings-hint">No pinned facts yet. Pin a memory and it stays here, easy to find.</p>';
       return;
     }
     box.innerHTML = items.map((m) => `
       <div class="kn-mem" data-id="${escapeHtml(m.id)}">
         <span class="kn-chip" style="--chip-color:${TYPE_COLORS.memory}">pinned</span>
         <span class="kn-mem-content">${escapeHtml((m.content || '').slice(0, 160))}</span>
-        <button class="icon-btn kn-pin-edit" title="Edit" aria-label="Edit pinned fact"><i class="fa-solid fa-pen" aria-hidden="true"></i></button>
-        <button class="icon-btn kn-pin-unpin" title="Unpin (keep as an ordinary memory)" aria-label="Unpin fact"><i class="fa-solid fa-thumbtack" aria-hidden="true"></i></button>
-        <button class="icon-btn kn-pin-del" title="Forget" aria-label="Forget pinned fact"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
+        <button class="icon-btn kn-pin-edit" title="Edit" aria-label="Edit pinned fact: ${escapeHtml((m.content || '').slice(0, 60))}"><i class="fa-solid fa-pen" aria-hidden="true"></i></button>
+        <button class="icon-btn kn-pin-unpin" title="Unpin (keep as an ordinary memory)" aria-label="Unpin fact: ${escapeHtml((m.content || '').slice(0, 60))}"><i class="fa-solid fa-thumbtack" aria-hidden="true"></i></button>
+        <button class="icon-btn kn-pin-del" title="Forget" aria-label="Forget pinned fact: ${escapeHtml((m.content || '').slice(0, 60))}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
       </div>`).join('');
     box.querySelectorAll('.kn-pin-edit').forEach((btn, i) => {
       btn.addEventListener('click', () => knowledgeStates.get(bodyEl).editMemory(items[i]));
@@ -2023,7 +2051,7 @@ async function loadMemoryRooms(bodyEl, box, isCurrent) {
                 <span class="kn-room-count">${d.count}</span>
               </summary>
               <div class="kn-drawer-mems" data-room="${escapeHtml(room.name)}" data-drawer="${escapeHtml(d.name)}">
-                <p class="settings-hint">Loading…</p>
+                <p class="settings-hint" role="status">Loading…</p>
               </div>
             </details>`).join('')}
         </div>
@@ -2051,8 +2079,8 @@ async function loadMemoryRooms(bodyEl, box, isCurrent) {
             <div class="kn-mem" data-id="${escapeHtml(m.id)}">
               <span class="kn-chip" style="--chip-color:${TYPE_COLORS.memory}">${escapeHtml(kindLabel(m.kind))}</span>
               <span class="kn-mem-content">${escapeHtml((m.content || '').slice(0, 120))}</span>
-              <button class="icon-btn kn-mem-edit" title="Edit" aria-label="Edit memory"><i class="fa-solid fa-pen" aria-hidden="true"></i></button>
-              <button class="icon-btn kn-mem-del" title="Forget" aria-label="Forget memory"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
+              <button class="icon-btn kn-mem-edit" title="Edit" aria-label="Edit memory: ${escapeHtml((m.content || '').slice(0, 60))}"><i class="fa-solid fa-pen" aria-hidden="true"></i></button>
+              <button class="icon-btn kn-mem-del" title="Forget" aria-label="Forget memory: ${escapeHtml((m.content || '').slice(0, 60))}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
             </div>`).join('');
           memsEl.querySelectorAll('.kn-mem-edit').forEach((btn, i) => {
             btn.addEventListener('click', () => knowledgeStates.get(bodyEl).editMemory({
@@ -2228,7 +2256,7 @@ async function retrieveDocuments(bodyEl) {
     const data = await (await apiFetch(`/knowledge/retrieve?q=${encodeURIComponent(q)}`)).json();
     const results = data.results || [];
     if (!results.length) {
-      box.innerHTML = '<p class="settings-hint">No matching documents. Upload a document or ingest a page first.</p>';
+      box.innerHTML = '<p class="settings-hint">No matching documents. Upload a document or save a web page first.</p>';
       return;
     }
     box.innerHTML = results.map((r) => {
@@ -2313,9 +2341,12 @@ function wirePageIngestion(bodyEl) {
         .map((h) => `<li>${escapeHtml(h.text)}</li>`).join('');
       // P18-EXTRACT: feed entries and spreadsheet-ready tables.
       const entries = (data.entries || []).slice(0, 20).map((entry) => {
-        const safe = /^https?:\/\//.test(entry.url || '');
-        const title = safe
-          ? `<a href="${escapeHtml(entry.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(entry.title || 'Untitled')}</a>`
+        // FIX21-SEC: a scheme regex let https://trusted@evil
+        // through — the entry title hid the real host. webLink
+        // rejects userinfo like every other outbound link.
+        const safeUrl = webLink(entry.url);
+        const title = safeUrl
+          ? `<a href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(entry.title || 'Untitled')}</a>`
           : escapeHtml(entry.title || 'Untitled');
         return `<li>${title}${entry.published ? ` <span class="settings-hint">${escapeHtml(String(entry.published).slice(0, 16))}</span>` : ''}</li>`;
       }).join('');
@@ -2399,7 +2430,7 @@ function wirePageIngestion(bodyEl) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ url }),
       })).json();
-      showToast({ type: 'success', title: 'Page ingested' });
+      showToast({ type: 'success', title: 'Web page saved' });
       if (!form.isConnected) return;
       if (input.value.trim() === url) input.value = '';
       updateDraft();
@@ -2457,7 +2488,7 @@ function wireCrawl(bodyEl) {
       if (urlInput.value.trim() === seedUrl) urlInput.value = '';
       approvedInput.checked = false;
       updateDraft();
-      status.textContent = `Crawled ${data.indexed ?? 0} page(s) into Knowledge`
+      status.textContent = `Crawled ${plural(data.indexed, 'page')} into Knowledge`
         + (data.cancelled ? ' (cancelled — pages already fetched were kept).' : '.');
       loadGraph(bodyEl);
     } catch (err) {
@@ -2516,8 +2547,8 @@ function initMemoryResearch(bodyEl) {
         body: JSON.stringify({ path: bodyEl.querySelector('#mrPackPath').value.trim() }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
-      box.innerHTML = `<p class="settings-hint">Packed ${data.files.length} files, about ${data.total_tokens_estimate} tokens (estimate) in ${data.chunk_count} chunk(s). ${data.filtered.length} file(s) left out for safety.</p>`;
+      if (!res.ok) throw new Error(plainApiMessage(res.status, data.detail));
+      box.innerHTML = `<p class="settings-hint">Packed ${plural(data.files.length, 'file')}, about ${data.total_tokens_estimate} tokens (estimate) in ${plural(data.chunk_count, 'chunk')}. ${plural(data.filtered.length, 'file')} left out for safety.</p>`;
     } catch (err) {
       box.innerHTML = `<p class="settings-hint">Pack failed: ${escapeHtml(err?.message || String(err))}</p>`;
     }
@@ -2533,7 +2564,7 @@ async function loadObservations(bodyEl) {
   const request = Symbol();
   state.observationRequest = request;
   const isCurrent = () => box.isConnected && state.observationRequest === request;
-  box.innerHTML = '<p class="settings-hint">Loading…</p>';
+  box.innerHTML = '<p class="settings-hint" role="status">Loading…</p>';
   try {
     const data = await (await apiFetch('/memory/observations?limit=20')).json();
     if (!isCurrent()) return;
@@ -2542,7 +2573,7 @@ async function loadObservations(bodyEl) {
       box.innerHTML = '<p class="settings-hint">No observations yet. Save a belief above with its evidence, and it will appear here with a proof count.</p>';
       return;
     }
-    box.innerHTML = items.map((o) => `<div class="kn-mem-row"><span class="kn-chip">${escapeHtml(o.kind)}</span><span class="kn-mem-content">${escapeHtml(o.claim)}<br>Proof: ${o.proof_count} evidence item(s) · strength ${o.strength}</span></div>`).join('');
+    box.innerHTML = items.map((o) => `<div class="kn-mem-row"><span class="kn-chip">${escapeHtml(o.kind)}</span><span class="kn-mem-content">${escapeHtml(o.claim)}<br>Proof: ${plural(o.proof_count, 'evidence item')} · strength ${o.strength}</span></div>`).join('');
   } catch {
     if (isCurrent()) box.innerHTML = '<p class="settings-hint">Could not load observations.</p>';
   }
@@ -2550,7 +2581,7 @@ async function loadObservations(bodyEl) {
 
 async function loadMemoryNotes(bodyEl) {
   const box = bodyEl.querySelector('#mrNotesList');
-  box.innerHTML = '<p class="settings-hint">Loading…</p>';
+  box.innerHTML = '<p class="settings-hint" role="status">Loading…</p>';
   try {
     const data = await (await apiFetch('/memory/notes')).json();
     const items = data.notes || [];

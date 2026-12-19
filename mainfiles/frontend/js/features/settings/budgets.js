@@ -8,7 +8,7 @@
  * prices are shown as unknown — never a guessed number.
  */
 import { apiFetch } from '../../shared/http.js';
-import { escapeHtml } from '../../shared/utils.js';
+import { escapeHtml, plural } from '../../shared/utils.js';
 import { showToast } from '../../shared/toast.js';
 
 function markInvalid(field) {
@@ -59,7 +59,7 @@ function spendLine(label, spend, soft, hard) {
     hard != null ? `hard ${money(hard)}` : null,
   ].filter(Boolean).join(' · ') || 'no cap';
   const unknown = spend.unknown_cost_entries
-    ? ` (${count(spend.unknown_cost_entries)} call(s) with unknown cost — spend is a lower bound)`
+    ? ` (${plural(spend.unknown_cost_entries, 'call')} with unknown cost — spend is a lower bound)`
     : '';
   return `<div><dt>${label}</dt><dd>${money(spend.spent_usd)} of ${caps}${unknown}</dd></div>`;
 }

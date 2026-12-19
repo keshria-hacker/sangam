@@ -64,16 +64,16 @@ async function renderModelCatalogSection(host) {
 const CUSTOM_SECTIONS = [
   { id: 'profile', category: 'general', label: 'Profile & password', render: renderProfileSection,
     description: 'Display name, avatar, bio, change password, default and pinned models.',
-    terms: 'profile display name avatar bio password change default model pinned models account' },
+    terms: 'profile display name avatar photo bio password change default model pinned models account your name picture' },
   { id: 'language', category: 'general', label: 'Language', render: renderLanguageSection,
     description: 'Choose your language — all 22 scheduled languages of India, with honest translation coverage.',
-    terms: 'language hindi bangla bengali tamil telugu marathi gujarati kannada malayalam punjabi odia assamese urdu sanskrit nepali sindhi konkani maithili dogri santali kashmiri manipuri bodo bhasha rtl direction' },
+    terms: 'language reply language answer language hindi bangla bengali tamil telugu marathi gujarati kannada malayalam punjabi odia assamese urdu sanskrit nepali sindhi konkani maithili dogri santali kashmiri manipuri bodo bhasha rtl direction' },
   { id: 'personalization', category: 'general', label: 'Personalization', render: renderPersonalizationSection,
     description: 'Your variables, button words, + menu, folder defaults, task wording, search provider, browser voice, location, styling and your data.',
     terms: 'personalization variables labels rename plus menu start here hide features picker folder defaults custom css rtl urdu language direction location geolocation browser voice stt tts search provider export import my data download' },
   { id: 'retrieval-tuning', category: 'knowledge', label: 'Search tuning', render: renderRetrievalTuningSection,
     description: 'How Sangam finds passages in your files, with a live preview.',
-    terms: 'retrieval tuning topk reranker bm25 threshold chunk overlap rag template preview search' },
+    terms: 'retrieval tuning passages fetched topk reranker bm25 keyword meaning threshold chunk overlap rag template preview search documents split' },
   { id: 'about', category: 'general', label: 'About Sangam', render: renderAboutSection,
     description: 'Version, changelog, documentation, credits and support links.',
     terms: 'about version changelog credits documentation support notices' },
@@ -93,7 +93,7 @@ const CUSTOM_SECTIONS = [
     description: 'Send alerts to Telegram, Discord, Slack or email, each with its own events.',
     terms: 'telegram discord slack email ntfy topic push notifications channels alerts webhook bot smtp' },
   { id: 'backups', category: 'general', label: 'Backups', render: renderBackupsSection,
-    description: 'Snapshot the database and vector index to a folder and verify the restore.',
+    description: 'Save a copy of your data to a folder and check it can be restored.',
     terms: 'backup restore snapshot retention schedule database chroma folder' },
   { id: 'theme-tokens', category: 'appearance', label: 'Appearance', render: renderThemeTokensSection,
     description: 'Colours, corner roundness, preview, saved looks, import and export.',
@@ -174,18 +174,70 @@ const CATEGORY_GROUPS = {
     { id: 'gateway', label: 'One key', sections: ['gateway'],
       schemaKeys: ['gatewayAliases'] },
     { id: 'routing', label: 'Automatic choice', sections: ['routes', 'eval-tasks'],
-      schemaKeys: ['routingRules', 'modelCombos', 'modelAliases', 'routingCostCapUsd'] },
-    { id: 'catalog', label: 'All models', sections: ['model-catalog'] },
+      // FIX13-UISET: every visible models key has a browse home.
+      // Before, only the JSON keys were listed here, so 8 plain
+      // settings (cache, compression, relay…) were reachable only
+      // by search — present in the schema, absent from the page.
+      schemaKeys: ['routingRules', 'modelCombos', 'modelAliases', 'routingCostCapUsd',
+        'contextCompression', 'responseCache', 'responseCacheTtlMinutes',
+        'promptCacheAffinity', 'contextRelay'] },
+    { id: 'catalog', label: 'All models', sections: ['model-catalog'],
+      schemaKeys: ['systemModel', 'titleTagsPrompt', 'defaultImageModel'] },
     { id: 'local', label: 'Local models', sections: ['model-fit'] },
     { id: 'diagnostics', label: 'Connection check', sections: ['doctor'] },
   ],
   general: [
     { id: 'basics', label: 'Basics', sections: ['about', 'shortcuts'],
-      schemaKeys: ['customShortcuts'] },
+      // FIX13-UISET: same browse-home rule for General — landing
+      // page, opening views and Home recents were search-only.
+      schemaKeys: ['customShortcuts', 'landingMode', 'homeRecentChats',
+        'calendarDefaultView', 'filesDefaultSort', 'designPreviewWidth'] },
     { id: 'personalization', label: 'Personalization', sections: ['language', 'personalization', 'profile'] },
-    { id: 'notifications', label: 'Notifications', sections: ['gotify', 'notify-channels'] },
+    { id: 'notifications', label: 'Notifications', sections: ['gotify', 'notify-channels'],
+      schemaKeys: ['whatsNewOnLogin', 'updateToasts'] },
     { id: 'presets', label: 'Presets', sections: ['presets', 'setup-presets'] },
     { id: 'backups', label: 'Backups', sections: ['backups'] },
+  ],
+};
+
+// FIX13-UISET: the two long categories were one ungrouped scroll
+// (Chat 63 rows, Appearance 36) — every control in a deliberate
+// group under a plain heading, common things first, developer
+// depth last. Keys only; no setting added, removed or re-valued.
+const ROW_GROUPS = {
+  chat: [
+    ['Reading messages', ['showMessageTimes', 'showMessageAvatars', 'displayUsername',
+      'messageSpacing', 'chatBubble', 'assistantBubble', 'widescreenMode', 'chatColumnWidth',
+      'codeLinesWrap', 'collapseCodeBlocks', 'fadeStreamingText', 'autoScrollResponses',
+      'chatDirection', 'renderUserMarkdown', 'renderAssistantMarkdown']],
+    ['Message actions', ['messageActionsVisibility', 'messageActionLabels', 'copyMessageFormat',
+      'copyFormattedText', 'autoCopyResponse', 'quoteStyle', 'floatingQuickActions',
+      'customQuickActions', 'keepFollowUpPrompts', 'insertFollowUpToInput']],
+    ['Message box', ['composerSendKey', 'composerSize', 'composerPlaceholder',
+      'composerTransparency', 'composerTint', 'composerDensity', 'composerRadius',
+      'showInputSelections']],
+    ['Buttons in the message box', ['composerShowAttach', 'composerShowSources',
+      'composerShowMode', 'composerShowTools', 'composerShowTune', 'composerShowBackground',
+      'composerShowTemporary', 'composerShowActivity', 'composerShowTokenCounter']],
+    ['New chats & replies', ['defaultMode', 'showThinking', 'temporaryChatByDefault',
+      'accountSystemPrompt', 'defaultTemperature', 'defaultMaxTokens', 'defaultTopP',
+      'defaultFrequencyPenalty', 'chatHoverPreviews', 'displayChatTitleInTab']],
+    ['Automatic helpers', ['titleAutoGeneration', 'tagsAutoGeneration',
+      'followUpAutoGeneration', 'promptAutocomplete', 'followUpPrompt', 'autocompletePrompt']],
+    ['Pasting & attaching', ['pasteLargeTextAsFile', 'pasteLargeTextThreshold',
+      'imageCompression', 'imageMaxWidth']],
+  ],
+  appearance: [
+    ['Look', ['theme', 'accentColor', 'density', 'uiScale', 'cornerStyle', 'codeTheme']],
+    ['Text', ['fontFamily', 'customFontFamily', 'displayFontFamily', 'monoFontFamily',
+      'fontSize', 'lineHeight', 'letterSpacing']],
+    ['Bars & panels', ['tabBarStyle', 'tabBarOpacity', 'sidebarBorder', 'sidebarWidth',
+      'sidebarStartsOpen', 'artifactOpenMode', 'panelSide', 'panelWidth', 'inspectorWidth']],
+    ['Background', ['chatBackground', 'chatBackgroundImage', 'chatBackgroundOpacity',
+      'chatBackgroundBlur', 'backgroundScope']],
+    ['Welcome screen', ['welcomeGreeting', 'welcomeArt', 'welcomeShloka']],
+    ['Comfort & access', ['reduceMotion', 'accessibilityMode', 'hapticFeedback',
+      'announcementBanner', 'announcementBannerType', 'customCssEnabled']],
   ],
 };
 
@@ -215,7 +267,7 @@ const CUSTOM_CONTROLS = {
     `input[data-provider="${id}"]`, 'credential token',
   ]),
   gateway: [
-    ['Smart gateway endpoint', 'Set the server address Sangam uses to reach the gateway.', '[data-or-endpoint]', 'base URL server address'],
+    ['Smart gateway server address', 'Set the server address Sangam uses to reach the gateway.', '[data-or-endpoint]', 'base URL server address endpoint'],
     ['Gateway access key', 'Set the key Sangam sends to the configured gateway.', '[data-or-key]', 'smart gateway API key credential'],
     ['Sync gateway models', 'Refresh the models listed by the gateway.', '[data-or-sync]'],
   ],
@@ -279,6 +331,15 @@ function catLabel(id) {
   return c ? t(`cat_${c.id}`) === `cat_${c.id}` ? c.label : t(`cat_${c.id}`) : id;
 }
 
+// FIX13-UISET: a refused value used to revert silently — the row
+// looked saved, nothing said why not. Refuse out loud, mark the
+// field, and name the allowed range where there is one.
+function rejectValue(def, el, message) {
+  el.setAttribute?.('aria-invalid', 'true');
+  el.addEventListener?.('input', () => el.removeAttribute('aria-invalid'), { once: true });
+  showToast({ type: 'error', title: `"${def.label}" not saved`, message });
+}
+
 /** Build the control element for one setting definition. */
 function buildControl(def, onChange) {
   const val = getSetting(def.key);
@@ -334,6 +395,16 @@ function buildControl(def, onChange) {
     el.setAttribute('aria-label', def.label);
     el.addEventListener('change', () => {
       const n = Number(el.value);
+      // Empty used to become 0 and save; out-of-range used to save
+      // too (validation never checked min/max). Both refuse now.
+      if (el.value.trim() === '' || !Number.isFinite(n)
+        || (def.min != null && n < def.min) || (def.max != null && n > def.max)) {
+        rejectValue(def, el, def.min != null && def.max != null
+          ? `Enter a number from ${def.min} to ${def.max}.`
+          : 'Enter a number.');
+        el.value = getSetting(def.key);
+        return;
+      }
       if (!setSetting(def.key, n)) { el.value = getSetting(def.key); }
       else onChange();
     });
@@ -372,6 +443,15 @@ function buildControl(def, onChange) {
   if (def.placeholder) el.placeholder = def.placeholder;
   el.setAttribute('aria-label', def.label);
   el.addEventListener('change', () => {
+    // JSON rows: broken JSON used to save and then be ignored by
+    // every reader — refuse it here, where the person can fix it.
+    if (/^\s*[[{]/.test(String(def.default)) && el.value.trim()) {
+      try { JSON.parse(el.value); } catch {
+        rejectValue(def, el, 'That is not valid JSON, so nothing was changed. Check brackets and quotes.');
+        el.value = getSetting(def.key) ?? '';
+        return;
+      }
+    }
     if (!setSetting(def.key, el.value)) { el.value = getSetting(def.key); }
     else onChange();
   });
@@ -498,6 +578,7 @@ export function renderSettingsPage(bodyEl) {
         <div class="sp-search">
           <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
           <input type="search" id="spSearchInput" class="provider-key-input" placeholder="Search settings…" aria-label="Search settings" aria-controls="spList">
+          <button type="button" id="spSearchClear" class="sp-search-clear" aria-label="Clear settings search" hidden><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
         </div>
         <nav class="sp-cats" id="spCats" aria-label="Settings categories"></nav>
       </aside>
@@ -505,15 +586,15 @@ export function renderSettingsPage(bodyEl) {
         <div class="sp-header">
           <h2 id="spTitle">General</h2>
           <div class="sp-actions">
-            <button class="btn-secondary btn-sm" id="spExport" type="button" title="Download settings as JSON"><i class="fa-solid fa-download" aria-hidden="true"></i> Export</button>
-            <button class="btn-secondary btn-sm" id="spImportBtn" type="button" title="Import settings from JSON"><i class="fa-solid fa-upload" aria-hidden="true"></i> Import</button>
+            <button class="btn-secondary btn-sm" id="spExport" type="button" title="Download a copy of your settings (JSON file)"><i class="fa-solid fa-download" aria-hidden="true"></i> Export settings</button>
+            <button class="btn-secondary btn-sm" id="spImportBtn" type="button" title="Bring back settings from a copy you exported"><i class="fa-solid fa-upload" aria-hidden="true"></i> Import settings</button>
             <input type="file" id="spImportFile" accept="application/json" hidden>
             <button class="btn-secondary btn-sm sp-danger" id="spResetAll" type="button" title="Reset all settings to their defaults"><i class="fa-solid fa-rotate-left" aria-hidden="true"></i> Reset all settings</button>
           </div>
         </div>
         <div class="sp-save-row">
           <p id="spSaveStatus" role="status" tabindex="-1"></p>
-          <button type="button" class="btn-secondary btn-sm" id="spRetrySave" hidden>Retry save</button>
+          <button type="button" class="btn-secondary btn-sm" id="spRetrySave" hidden>Try saving again</button>
         </div>
         <p id="spSearchStatus" class="sr-only" role="status"></p>
         <div class="sp-list" id="spList"></div>
@@ -650,6 +731,8 @@ export function renderSettingsPage(bodyEl) {
     }
     query = '';
     searchInput.value = '';
+    const clearBtn = bodyEl.querySelector('#spSearchClear');
+    if (clearBtn) clearBtn.hidden = true;
     renderCats();
     renderList(sectionId);
     if (!sectionId) return;
@@ -775,6 +858,11 @@ export function renderSettingsPage(bodyEl) {
           chip.className = 'sp-subnav-chip' + (g.id === group.id ? ' active' : '');
           chip.dataset.settingsGroup = g.id;
           chip.textContent = g.label;
+          // FIX33-C: on phones the General > Notifications chip shared
+          // its exact name with the top-bar notifications bell — two
+          // different destinations, one name. Name the category too;
+          // the visible words stay inside the name.
+          chip.setAttribute('aria-label', `${catLabel(activeCategory)}: ${g.label}`);
           if (g.id === group.id) chip.setAttribute('aria-current', 'page');
           chip.addEventListener('click', () => {
             activeGroup[activeCategory] = g.id;
@@ -787,8 +875,32 @@ export function renderSettingsPage(bodyEl) {
         rowsEl.append(nav);
       }
     }
-    for (const def of defs) {
-      rowsEl.appendChild(settingRow(def));
+    const rowGroups = !query && ROW_GROUPS[activeCategory];
+    if (rowGroups) {
+      const byKey = new Map(defs.map((d) => [d.key, d]));
+      const placed = new Set();
+      for (const [heading, keys] of rowGroups) {
+        const rows = keys.filter((k) => byKey.has(k));
+        if (!rows.length) continue;
+        const h = document.createElement('h3');
+        h.className = 'sp-row-group';
+        h.textContent = heading;
+        rowsEl.appendChild(h);
+        for (const k of rows) { rowsEl.appendChild(settingRow(byKey.get(k))); placed.add(k); }
+      }
+      // A future key with no group still shows — never search-only.
+      const rest = defs.filter((d) => !placed.has(d.key));
+      if (rest.length) {
+        const h = document.createElement('h3');
+        h.className = 'sp-row-group';
+        h.textContent = 'More';
+        rowsEl.appendChild(h);
+        for (const def of rest) rowsEl.appendChild(settingRow(def));
+      }
+    } else {
+      for (const def of defs) {
+        rowsEl.appendChild(settingRow(def));
+      }
     }
     // UI-simplify: the raw JSON rows for routing are an advanced escape
     // hatch, not the way to edit routes — the Routes UI below is the
@@ -928,8 +1040,14 @@ export function renderSettingsPage(bodyEl) {
     });
   }
 
+  const searchClear = bodyEl.querySelector('#spSearchClear');
+  searchClear.addEventListener('click', () => {
+    showCategory(activeCategory);
+    searchInput.focus();
+  });
   searchInput.addEventListener('input', () => {
     query = searchInput.value.trim();
+    searchClear.hidden = !query;
     renderCats();
     renderList();
   });

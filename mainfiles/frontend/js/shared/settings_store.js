@@ -23,6 +23,12 @@ let saving = false;
 let saveState = 'idle';
 let removeLegacyAfterSave = false;
 let settingsEtag = null; // P40-PERF: conditional sync poll
+// FIX10-E2E: edits made before the first loadSettings() completes
+// (login carries the welcome language via setSetting before
+// startApplication loads). They must not make loadSettings skip the
+// server, nor save the whole defaults object over the account's
+// saved settings — that reset theme/etc. on every fresh login.
+let preLoadEdits = new Map();
 const MAX_SAVE_RETRIES = 3;
 
 export function initSettingsAccount(username) {
@@ -41,6 +47,7 @@ export function initSettingsAccount(username) {
   saving = false;
   removeLegacyAfterSave = false;
   settingsEtag = null;
+  preLoadEdits = new Map();
   loaded = false;
   settings = { ...getAllDefaults() };
   setSaveState('idle');
@@ -70,6 +77,7 @@ document.addEventListener('sangam:thinking-display-changed', (e) => {
   const v = e.detail?.value;
   if (!v || settings.showThinking === v) return;
   settings.showThinking = v;
+  if (!loaded) preLoadEdits.set('showThinking', v);
   cacheSettings();
   document.dispatchEvent(new CustomEvent('sangam:settings-changed', { detail: { key: 'showThinking', value: v } }));
   queueSettingsSave();
@@ -123,6 +131,7 @@ export function setSetting(key, value) {
     return false;
   }
   settings[key] = value;
+  if (!loaded) preLoadEdits.set(key, value);
   cacheSettings();
   document.dispatchEvent(new CustomEvent('sangam:settings-changed', { detail: { key, value } }));
   queueSettingsSave();
@@ -135,6 +144,7 @@ export function resetSetting(key) {
 
 export function resetAllSettings() {
   settings = { ...getAllDefaults() };
+  if (!loaded) preLoadEdits = new Map(Object.entries(settings));
   cacheSettings();
   document.dispatchEvent(new CustomEvent('sangam:settings-changed', { detail: { key: '*' } }));
   queueSettingsSave();
@@ -165,6 +175,9 @@ function scheduleSave(delay = 800) {
 
 async function saveNow() {
   if (!accountController || saving || savedRevision === revision) return;
+  // FIX10-E2E: never PUT the pre-load defaults object over the
+  // account's saved settings; loadSettings flushes once merged.
+  if (!loaded) { scheduleSave(800); return; }
   const signal = accountController.signal;
   const submitted = revision;
   saving = true;
@@ -208,9 +221,10 @@ async function saveNow() {
 }
 
 /** Merge validated server settings into the store; returns changed keys. */
-function mergeServerSettings(serverSettings) {
+function mergeServerSettings(serverSettings, skipKeys = null) {
   const changed = [];
   for (const [k, v] of Object.entries(serverSettings)) {
+    if (skipKeys?.has(k)) continue;
     if (validate(k, v) && settings[k] !== v) {
       settings[k] = v;
       changed.push(k);
@@ -285,14 +299,15 @@ export function startSettingsSync() {
 
 /** Load settings: server first, cache fallback. */
 export async function loadSettings() {
-  if (!accountController || revision !== savedRevision) return getAllSettings();
+  if (!accountController) return getAllSettings();
+  if (loaded) return getAllSettings();
   const signal = accountController.signal;
   const loadRevision = revision;
   // Cache first for instant paint
   try {
     const cached = JSON.parse(localStorage.getItem(cacheKey) || '{}');
     for (const [k, v] of Object.entries(cached)) {
-      if (validate(k, v)) settings[k] = v;
+      if (!preLoadEdits.has(k) && validate(k, v)) settings[k] = v;
     }
   } catch {}
   // Then server (source of truth)
@@ -303,13 +318,18 @@ export async function loadSettings() {
       signal,
       headers: settingsEtag ? { 'X-Sangam-If-None-Match': settingsEtag } : {},
     });
-    if (res.status === 304) { loaded = true; return getAllSettings(); }
+    if (res.status === 304) {
+      loaded = true;
+      preLoadEdits = new Map();
+      if (revision !== savedRevision) scheduleSave(0);
+      return getAllSettings();
+    }
     settingsEtag = res.headers.get('etag') || settingsEtag;
     const data = await res.json();
-    if (signal.aborted || revision !== loadRevision) return getAllSettings();
+    if (signal.aborted) return getAllSettings();
     serverSettings = data.settings || {};
     serverRead = true;
-    mergeServerSettings(serverSettings);
+    mergeServerSettings(serverSettings, preLoadEdits);
     syncThinkingDisplayPref();
     cacheSettings();
   } catch (e) {
@@ -322,7 +342,13 @@ export async function loadSettings() {
   if (serverRead && revision === loadRevision && Object.keys(serverSettings).length === 0) {
     await migrateLegacyBlob(signal, loadRevision);
   }
-  if (!signal.aborted) loaded = true;
+  if (!signal.aborted) {
+    loaded = true;
+    preLoadEdits = new Map();
+    // Flush any pre-load edit (e.g. welcome language) now that the
+    // saved settings are merged underneath it.
+    if (revision !== savedRevision) scheduleSave(0);
+  }
   return { ...settings };
 }
 

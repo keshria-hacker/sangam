@@ -3,9 +3,9 @@
  *
  * Separate entry from the Create Hub templates. Uses /api/voice/* endpoints.
  */
-import { apiFetch } from '../../shared/http.js';
+import { apiFetch, plainApiMessage } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
-import { setWorkspaceDraftStatus } from '../../shared/utils.js';
+import { setWorkspaceDraftStatus, plural } from '../../shared/utils.js';
 import { finishJob, startJob, stopJob } from '../../core/jobs.js';
 // P27-UI20: mark + focus the blamed field (toast/status words stay);
 // typing or picking clears it. Copied per lazy module, as rounds 17-19.
@@ -27,22 +27,23 @@ export function renderVoiceStudio(bodyEl) {
         <h3>Read text aloud</h3>
         <textarea id="vsTtsText" rows="4" aria-label="Text to read aloud" placeholder="Type the words to hear them spoken…"></textarea>
         <div class="vs-controls">
-          <select id="vsVoice" class="provider-key-input" aria-label="Voice"><option value="">Default</option></select>
+          <label class="settings-hint">Reading voice
+            <select id="vsVoice" class="provider-key-input" aria-label="Reading voice"><option value="">Default voice</option></select></label>
           <label class="settings-hint">Speed
             <select id="vsSpeed" class="provider-key-input" aria-label="Speech speed">
               <option value="0.75">0.75×</option><option value="1" selected>1×</option>
               <option value="1.25">1.25×</option><option value="1.5">1.5×</option>
             </select></label>
-          <button class="btn-primary" id="vsSpeak" type="button">Speak</button>
-          <button class="btn-secondary" id="vsStop" type="button">Stop</button>
           <button class="btn-secondary" id="vsClean" type="button">Clean for reading</button>
+          <button class="btn-secondary" id="vsStop" type="button" disabled title="Nothing is being read aloud yet" aria-label="Stop reading aloud">Stop</button>
+          <button class="btn-primary" id="vsSpeak" type="button" aria-label="Read aloud: read this text aloud">Read aloud</button>
         </div>
         <p class="settings-hint" id="vsCount" role="status"></p>
         <p class="settings-hint hidden" id="vsVoiceNote" role="status"></p>
-        <p class="settings-hint">Clean for reading removes markdown and links so they are not read aloud. One reading holds up to 8,000 characters.</p>
+        <p class="settings-hint">Clean for reading removes formatting marks and links so they are not read aloud. One reading holds up to 8,000 characters.</p>
         <p id="vsTtsStatus" role="status"></p>
         <audio id="vsAudio" controls class="hidden"></audio>
-        <div class="vs-controls">
+        <div class="vs-controls vs-download-row hidden">
           <a id="vsDownloadAudio" class="btn-secondary hidden" download="sangam-voice.wav">Download audio</a>
         </div>
       </section>
@@ -71,7 +72,7 @@ export function renderVoiceStudio(bodyEl) {
           <button class="btn-secondary" id="vsDownloadTranscript" type="button">Download transcript (.txt)</button>
           <button class="btn-secondary" id="vsDownloadSubtitles" type="button">Download subtitles (.srt)</button>
         </div>
-        <p class="settings-hint">Notetaker: this records your microphone. System audio is only capturable when you share a tab or screen and tick "share audio" in the browser picker — Sangam cannot hear your speakers on its own. The audio is deleted once the transcript is written; only the text stays.</p>
+        <p class="settings-hint">This records your microphone. To capture sound from a tab or screen, share it and tick "share audio" when asked — Sangam cannot hear your speakers on its own. The recording is deleted once the words are written; only the text stays.</p>
         <label class="settings-hint"><input type="checkbox" id="vsShareAudio"> Also capture shared tab/screen audio (browser will ask you to pick)</label>
       </section>
 
@@ -85,7 +86,11 @@ export function renderVoiceStudio(bodyEl) {
   const textEl = bodyEl.querySelector('#vsTtsText');
   const ttsStatus = bodyEl.querySelector('#vsTtsStatus');
   const speakBtn = bodyEl.querySelector('#vsSpeak');
+  const stopBtn = bodyEl.querySelector('#vsStop');
+  const syncStopTitle = () => { stopBtn.title = stopBtn.disabled
+    ? 'Nothing is being read aloud yet' : 'Stop reading aloud'; };
   const audioEl = bodyEl.querySelector('#vsAudio');
+  audioEl.addEventListener('ended', () => { stopBtn.disabled = true; syncStopTitle(); });
   let audioUrl = '';
   let synthesis;
   let transcription;
@@ -129,7 +134,7 @@ export function renderVoiceStudio(bodyEl) {
         body: JSON.stringify({ action: 'speakable', text: submittedText }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      if (!res.ok) throw new Error(plainApiMessage(res.status, data.detail));
       if (textEl.value !== submittedText) {
         // P40-UI33: words typed while cleaning are never wiped.
         ttsStatus.textContent = 'That clean was for your earlier words, so your newer words are kept as typed. Press Clean again to clean them.';
@@ -174,6 +179,7 @@ export function renderVoiceStudio(bodyEl) {
   const downloadAudio = bodyEl.querySelector('#vsDownloadAudio');
   function releaseAudio() {
     downloadAudio.classList.add('hidden');
+    downloadAudio.closest('.vs-download-row')?.classList.add('hidden');
     downloadAudio.removeAttribute('href');
     if (!audioUrl) return;
     audioEl.pause();
@@ -201,6 +207,7 @@ export function renderVoiceStudio(bodyEl) {
     const request = new AbortController();
     synthesis = request;
     speakBtn.disabled = true;
+    stopBtn.disabled = false; syncStopTitle();
     ttsStatus.textContent = 'Preparing audio…';
     syncRequests();
     try {
@@ -211,7 +218,7 @@ export function renderVoiceStudio(bodyEl) {
             speed: Number(bodyEl.querySelector('#vsSpeed')?.value || 1) }),
         signal: request.signal,
       });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) throw new Error(plainApiMessage(res.status));
       const blob = await res.blob();
       if (disposed || request.signal.aborted) return;
       releaseAudio();
@@ -226,6 +233,7 @@ export function renderVoiceStudio(bodyEl) {
       downloadAudio.href = audioUrl;
       downloadAudio.download = `sangam-voice.${ext}`;
       downloadAudio.classList.remove('hidden');
+      downloadAudio.closest('.vs-download-row')?.classList.remove('hidden');
       completed = submitted;
       syncDraft();
       ttsStatus.textContent = 'Audio ready.';
@@ -237,19 +245,24 @@ export function renderVoiceStudio(bodyEl) {
         window.speechSynthesis.cancel();
         const utter = new SpeechSynthesisUtterance(text);
         utter.rate = Number(bodyEl.querySelector('#vsSpeed')?.value || 1);
+        utter.onend = utter.onerror = () => { stopBtn.disabled = true; syncStopTitle(); };
         window.speechSynthesis.speak(utter);
         completed = submitted; syncDraft();
-        ttsStatus.textContent = 'No voice engine connected, so your browser is reading this aloud. Connect a voice engine in Settings for downloadable audio.';
+        ttsStatus.textContent = 'No voice service is connected, so your browser is reading this aloud. Connect one in Settings to download the audio.';
       } else if (!disposed && !request.signal.aborted) {
-        ttsStatus.textContent = `Could not prepare audio. ${err.message} Connect a voice engine in Settings, or use a browser with built-in speech.`;
+        ttsStatus.textContent = `Could not prepare audio. ${err.message} Connect a voice service in Settings, or use a browser with built-in speech.`;
       }
     } finally {
       synthesis = null;
       speakBtn.disabled = false;
+      // Stop stays live only while audio is playing or the browser
+      // is reading; a finished/failed request has nothing to stop.
+      if (!audioUrl && !window.speechSynthesis?.speaking) stopBtn.disabled = true; syncStopTitle();
       syncRequests();
     }
   });
-  bodyEl.querySelector('#vsStop').addEventListener('click', () => {
+  stopBtn.addEventListener('click', () => {
+    stopBtn.disabled = true; syncStopTitle();
     if ('speechSynthesis' in window) window.speechSynthesis.cancel();
     if (synthesis) {
       synthesis.abort();
@@ -411,13 +424,13 @@ export function renderVoiceStudio(bodyEl) {
         body: JSON.stringify({ action: 'transcript', text: submittedTranscript }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      if (!res.ok) throw new Error(plainApiMessage(res.status, data.detail));
       if (output.value !== submittedTranscript) {
         recStatus.textContent = 'That tidy was for your earlier words, so your newer words are kept as typed. Press Tidy again to tidy them.';
         return;
       }
       output.value = data.output;
-      recStatus.textContent = `Transcript tidied: ${data.fillers_removed} filler sound(s) and ${data.repeats_removed} repeat(s) removed. Check names and numbers.`;
+      recStatus.textContent = `Transcript tidied: ${plural(data.fillers_removed, 'filler sound')} and ${plural(data.repeats_removed, 'repeat')} removed. Check names and numbers.`;
     } catch (err) {
       recStatus.textContent = `Could not tidy the transcript. ${err.message}`;
     } finally {
@@ -457,7 +470,7 @@ export function renderVoiceStudio(bodyEl) {
         body: JSON.stringify({ action: 'subtitles', text: output.value }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      if (!res.ok) throw new Error(plainApiMessage(res.status, data.detail));
       const url = URL.createObjectURL(new Blob([data.output], { type: 'text/plain' }));
       const link = document.createElement('a');
       link.href = url; link.download = 'subtitles.srt'; link.click();
@@ -481,7 +494,7 @@ export function renderVoiceStudio(bodyEl) {
       const stats = await res.json();
       if (!disposed && el) {
         el.textContent = stats.sessions
-          ? `${stats.words} words dictated in ${stats.sessions} session(s) · ${stats.words_per_minute} words/min · ${stats.streak_days}-day streak. Counted on this device; never sent anywhere.`
+          ? `${stats.words} words dictated in ${plural(stats.sessions, 'session')} · ${stats.words_per_minute} words/min · ${stats.streak_days}-day streak. Counted on this device; never sent anywhere.`
           : 'No dictation yet. Hold the mic button in the composer to talk, release to transcribe.';
       }
     } catch {

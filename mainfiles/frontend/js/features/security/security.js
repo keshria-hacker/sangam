@@ -37,13 +37,13 @@ function errText(err) {
 export async function renderSecurityPage(bodyEl) {
   bodyEl.innerHTML = `
     <section class="library">
-      <p class="settings-hint" aria-label="Security steps">1 Allow &rarr; 2 Create &rarr; 3 Approve &rarr; 4 Report</p>
+      <p class="settings-hint">1 Allow &rarr; 2 Create &rarr; 3 Approve &rarr; 4 Report</p>
       <p class="settings-hint">Test only systems you own: add the target to the allowlist, create a run (it stays pending), then approve it. High-risk catalog tools are disabled by default and are data only — Sangam does not install or run them for you.</p>
       <h3>Allowlist</h3>
       <form id="secAllowForm" class="field-stack">
         <label>Host pattern <input type="text" id="secAllowHost" placeholder="example.com or *.example.com" aria-label="Allowlist host pattern" required></label>
         <label>Note <input type="text" id="secAllowNote" placeholder="My own staging site" aria-label="Allowlist note"></label>
-        <button type="submit" class="btn" aria-label="Add allowlist target">Add target</button>
+        <button type="submit" class="btn" aria-label="Add target: add to the allowlist">Add target</button>
       </form>
       <div id="secAllowList" role="region" aria-label="Allowlist targets"><p class="settings-hint" role="status">Loading allowed targets…</p></div>
       <h3>Scope check</h3>
@@ -71,7 +71,7 @@ export async function renderSecurityPage(bodyEl) {
         </label>
         <label><input type="checkbox" id="secBrowserAuto"> Approve browser automation for this run</label>
         <label><input type="checkbox" id="secBrowserSec"> Approve browser security-test for this run</label>
-        <button type="submit" class="btn" aria-label="Create security run">Create run (pending)</button>
+        <button type="submit" class="btn" aria-label="Create run (pending): create a security run">Create run (pending)</button>
       </form>
       <h3>Past checks</h3>
       <div id="secRuns" role="region" aria-label="Past security checks"><p class="settings-hint" role="status">Loading past checks…</p></div>
@@ -180,7 +180,7 @@ export async function renderSecurityPage(bodyEl) {
           const f = await (await apiGet(`/security/runs/${r.id}/findings`)).json();
           findingsHtml = (f.findings || []).map((x) => `
             <li>${escapeHtml(x.title)} [${escapeHtml(x.severity)}] — ${escapeHtml(x.status)}${x.validation_verdict ? ` (${escapeHtml(x.validation_verdict)})` : ''}
-            <button type="button" class="btn" data-validate="${escapeHtml(x.id)}" aria-label="Validate finding ${escapeHtml(x.title)} as PASS">Validate PASS</button></li>`).join('');
+            <button type="button" class="btn" data-validate="${escapeHtml(x.id)}" aria-label="Validate PASS: finding ${escapeHtml(x.title)}">Validate PASS</button></li>`).join('');
         } catch { findingsHtml = ''; }
         // SG-0656 (D-BR2-5): the handoff for a detected barrier — kind
         // + blocked URL + what the user can do next. Credentials are
@@ -242,7 +242,7 @@ export async function renderSecurityPage(bodyEl) {
           <h4>${escapeHtml(r.target)}</h4>
           <p>Status: ${escapeHtml(r.status)} · Phase: ${escapeHtml(r.phase)} · Tool: ${escapeHtml(r.tool_class)} · Isolation: ${escapeHtml(r.isolation || 'not run yet')}</p>
           ${r.isolation_warning ? `<p class="settings-hint"><strong>Isolation warning:</strong> ${escapeHtml(r.isolation_warning)}</p>` : ''}
-          ${r.status === 'pending' ? `<button type="button" class="btn" data-approve="${escapeHtml(r.id)}" aria-label="Approve run for ${escapeHtml(r.target)}">Approve &amp; run</button>` : ''}
+          ${r.status === 'pending' ? `<button type="button" class="btn" data-approve="${escapeHtml(r.id)}" aria-label="Approve &amp; run: run for ${escapeHtml(r.target)}">Approve &amp; run</button>` : ''}
           ${next ? `<button type="button" class="btn" data-phase="${escapeHtml(r.id)}" data-next="${escapeHtml(next)}" aria-label="Advance to ${escapeHtml(next)}">Advance to ${escapeHtml(next)}</button>` : ''}
           <button type="button" class="btn" data-report="${escapeHtml(r.id)}" aria-label="Build report for ${escapeHtml(r.target)}">Build report</button>
           <ul>${findingsHtml}</ul>
@@ -251,8 +251,8 @@ export async function renderSecurityPage(bodyEl) {
           ${judgeHtml ? `<div data-judge="${escapeHtml(r.id)}" role="region" aria-label="Browser judge verdict for ${escapeHtml(r.target)}">${judgeHtml}</div>` : ''}
           ${replayHtml ? `<div data-replay="${escapeHtml(r.id)}" role="region" aria-label="Browser replay report for ${escapeHtml(r.target)}">${replayHtml}</div>` : ''}
           <div data-downloads="${escapeHtml(r.id)}" role="region" aria-label="Downloads for ${escapeHtml(r.target)}">
-            <button type="button" class="btn" data-show-downloads="${escapeHtml(r.id)}" aria-expanded="false" aria-label="Show downloads for ${escapeHtml(r.target)}">Show downloads</button>
-            <div data-downloads-list="${escapeHtml(r.id)}" hidden></div>
+            <button type="button" class="btn" data-show-downloads="${escapeHtml(r.id)}" aria-expanded="false" aria-controls="security-downloads-${escapeHtml(r.id)}" aria-label="Show downloads for ${escapeHtml(r.target)}">Show downloads</button>
+            <div data-downloads-list="${escapeHtml(r.id)}" id="security-downloads-${escapeHtml(r.id)}" hidden></div>
           </div>
         </article>`;
       })).then((parts) => parts.join(''));
@@ -333,7 +333,7 @@ export async function renderSecurityPage(bodyEl) {
       out.innerHTML = data.allowed
         ? `<p class="settings-hint">In scope: ${escapeHtml(target)} matches the scope file. A run still needs its own per-run approval.</p>`
         : `<p class="settings-hint">OUT OF SCOPE: ${escapeHtml(target)} does not match the scope file. A run against it would be rejected, not warned about.</p>`;
-    } catch (e) { out.innerHTML = `<p class="settings-hint">Scope check failed: ${escapeHtml(e?.message || 'unknown error')}</p>`; }
+    } catch (e) { out.innerHTML = `<p class="settings-hint">Scope check failed: ${escapeHtml(e?.message || 'Sangam did not say why. Try again.')}</p>`; }
   });
 
   bodyEl.querySelector('#secAllowForm').addEventListener('submit', async (e) => {

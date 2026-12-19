@@ -4,7 +4,7 @@
  * voice, engines, location, your own styling, and your data.
  * Plain labels first; developer depth behind "Show details".
  */
-import { apiFetch, apiPost, apiPut } from '../../shared/http.js';
+import { apiFetch, apiPost, apiPut, plainApiMessage } from '../../shared/http.js';
 import { getSetting, setSetting } from '../../shared/settings_store.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml } from '../../shared/utils.js';
@@ -45,7 +45,7 @@ export async function renderPersonalizationSection(container) {
   let data;
   try {
     const res = await apiFetch('/user/personalization');
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (!res.ok) throw new Error(plainApiMessage(res.status));
     data = await res.json();
   } catch (err) {
     // P29-UI22: a failed load must not render blank fields — Save
@@ -64,7 +64,7 @@ export async function renderPersonalizationSection(container) {
   let searchFailed = false;
   try {
     const res = await apiFetch('/websearch/providers');
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (!res.ok) throw new Error(plainApiMessage(res.status));
     search = await res.json();
   } catch { searchFailed = true; }
   const vars = Object.entries(data.variables || {}).map(([k, v]) => `${k} = ${v}`).join('\n');
@@ -212,9 +212,9 @@ export async function renderPersonalizationSection(container) {
             ? ' <span class="settings-note">(hidden below, so not shown)</span>' : ''}</span>
           <span>
             <button type="button" class="btn-secondary btn-sm" data-p-picker-up="${id}"
-              ${i === 0 ? 'disabled' : ''} aria-label="Move ${escapeHtml(featureTitle(id))} up">Move up</button>
+              ${i === 0 ? 'disabled' : ''} aria-label="Move up: ${escapeHtml(featureTitle(id))}">Move up</button>
             <button type="button" class="btn-secondary btn-sm" data-p-picker-down="${id}"
-              ${i === start.length - 1 ? 'disabled' : ''} aria-label="Move ${escapeHtml(featureTitle(id))} down">Move down</button>
+              ${i === start.length - 1 ? 'disabled' : ''} aria-label="Move down: ${escapeHtml(featureTitle(id))}">Move down</button>
             <button type="button" class="btn-secondary btn-sm" data-p-picker-remove="${id}"
               aria-label="Remove ${escapeHtml(featureTitle(id))} from Start here">Remove</button>
           </span>
@@ -369,7 +369,7 @@ export async function renderPersonalizationSection(container) {
     });
     if (badVarLines.length || seenVars.size > 32) {
       showToast({ type: 'error', title: 'Not saved', message: badVarLines.length
-        ? `Variable line(s) ${badVarLines.join(', ')} could not be read — use one name = value per line, each name once.`
+        ? `${badVarLines.length === 1 ? 'Variable line' : 'Variable lines'} ${badVarLines.join(', ')} could not be read — use one name = value per line, each name once.`
         : 'At most 32 variables can be saved. Remove some lines first.' });
       markInvalid(q('[data-p-vars]'));
       return;
@@ -384,7 +384,7 @@ export async function renderPersonalizationSection(container) {
     });
     if (badFolderLines.length || seenFolders.size > 32) {
       showToast({ type: 'error', title: 'Not saved', message: badFolderLines.length
-        ? `Folder line(s) ${badFolderLines.join(', ')} could not be read — use Folder | model | instructions, each folder once.`
+        ? `${badFolderLines.length === 1 ? 'Folder line' : 'Folder lines'} ${badFolderLines.join(', ')} could not be read — use Folder | model | instructions, each folder once.`
         : 'At most 32 folders can be saved. Remove some lines first.' });
       markInvalid(q('[data-p-folders]'));
       return;
@@ -421,7 +421,7 @@ export async function renderPersonalizationSection(container) {
           default_image_model: q('[data-p-image-model]').value,
       });
       const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(body.detail || `Save failed (${res.status})`);
+      if (!res.ok) throw new Error(plainApiMessage(res.status, body.detail));
       // Mirror into the settings store so the app applies it live.
       setSetting('userVariables', JSON.stringify(body.variables || {}));
       setSetting('labelOverrides', JSON.stringify(body.label_overrides || {}));
@@ -445,7 +445,7 @@ export async function renderPersonalizationSection(container) {
     ev.currentTarget.disabled = true;
     try {
       const res = await apiFetch('/user/data-export');
-      if (!res.ok) throw new Error(`Download failed (${res.status})`);
+      if (!res.ok) throw new Error(plainApiMessage(res.status));
       const blob = await res.blob();
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
@@ -472,7 +472,7 @@ export async function renderPersonalizationSection(container) {
       const parsed = JSON.parse(await file.text());
       const res = await apiPost('/user/data-import', { settings: parsed.settings || {} });
       const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(body.detail || `Import failed (${res.status})`);
+      if (!res.ok) throw new Error(plainApiMessage(res.status, body.detail));
       out.textContent = `Restored: ${body.applied.join(', ') || 'nothing'}`
         + (body.skipped?.length ? `. Skipped (not importable): ${body.skipped.join(', ')}` : '');
     } catch (err) { out.textContent = `Import failed: ${err.message}`; }

@@ -23,7 +23,23 @@ import { lockBodyScroll, unlockBodyScroll } from './utils.js';
 
 let confirmNumber = 0;
 
+// FIX37-C: callers disable the opener before confirming (double-click
+// guard), and disabling the focused button drops focus to <body>
+// before the dialog opens — so the trap captured <body> and Escape/
+// Cancel left keyboard users at the top of the page (measured on
+// Templates + Calendar delete). Remember the last focused control
+// so the opener is known even after it is disabled.
+let lastFocused = null;
+document.addEventListener('focusin', (event) => {
+  if (event.target && event.target !== document.body) {
+    lastFocused = event.target;
+  }
+});
+
 export function showConfirmDialog({ title, message, confirmLabel = 'Delete', cancelLabel = 'Cancel', danger = true }) {
+  const opener = (document.activeElement
+    && document.activeElement !== document.body)
+    ? document.activeElement : lastFocused;
   return new Promise((resolve) => {
     const overlay = document.createElement('div');
     overlay.className = 'confirm-overlay';
@@ -60,6 +76,16 @@ export function showConfirmDialog({ title, message, confirmLabel = 'Delete', can
       overlay.remove();
       unlockBodyScroll();
       resolve(value);
+      // The caller re-enables the opener in its await continuation
+      // (a microtask); restore on the next tick, and only if focus
+      // was actually lost — never steal a focus the caller moved.
+      setTimeout(() => {
+        if (opener?.isConnected && !opener.disabled
+            && (!document.activeElement
+              || document.activeElement === document.body)) {
+          opener.focus();
+        }
+      }, 0);
     };
     overlay.addEventListener('click', (event) => {
       if (event.target === overlay) close(false);

@@ -14,7 +14,7 @@ const PANEL_SELECTOR = [
 ].join(',');
 const EMPTY_SELECTOR = [
   '.sg-empty', '.analytics-empty', '.memory-empty', '.hub-empty',
-  '.ds-preview-empty', '.kn-search-empty',
+  '.kn-search-empty',
 ].join(',');
 const PROSE_SELECTOR = '.settings-hint, .sp-setting-desc';
 // P14-UI7: creation verbs only. Utility verbs (search/check/record/
@@ -84,7 +84,8 @@ function fixLabels(root) {
       field.setAttribute('aria-label', name && !title.includes(name) ? `${title} ${name}` : title);
     } else if (name && (field.tagName !== 'INPUT'
       || ['text', 'search', 'url', 'email', 'number', ''].includes(field.type))) {
-      field.setAttribute('aria-label', field.tagName === 'SELECT' ? name : `${name} text`);
+      field.setAttribute('aria-label',
+        field.tagName === 'SELECT' || field.type === 'number' ? name : `${name} text`);
     }
   }
 }
@@ -201,6 +202,10 @@ function fixProse(root) {
       const open = restSpan.hidden;
       restSpan.hidden = !open;
       toggle.textContent = open ? 'Hide details' : 'Show details';
+      // FIX18-CONTENT: the name must start with the visible words
+      // in both states (it kept saying "Show details" when open).
+      toggle.setAttribute('aria-label',
+        `${open ? 'Hide' : 'Show'} details: ${lead.replace(/…$/, '').slice(0, 80)}`);
       toggle.setAttribute('aria-expanded', String(open));
     });
     el.replaceChildren(leadSpan, document.createTextNode(' '), toggle, restSpan);
@@ -379,6 +384,23 @@ function fixFieldSemantics(root) {
     if (type === 'search' && !field.hasAttribute('enterkeyhint')) {
       field.setAttribute('enterkeyhint', 'search');
     }
+    // FIX34-C: phone keyboards match the field (measured 30+ number
+    // fields with no inputmode across tools + every Settings page;
+    // type=number alone gives some phones no decimal point).
+    if (!field.hasAttribute('inputmode')) {
+      if (type === 'number') {
+        const step = field.getAttribute('step');
+        field.setAttribute('inputmode',
+          step && step !== '1' ? 'decimal' : 'numeric');
+      } else if (type === 'email' || type === 'url' || type === 'tel'
+          || type === 'search') {
+        field.setAttribute('inputmode', type);
+      } else if (type === 'text' && /\burl\b|server address|website/i.test(hint)) {
+        field.setAttribute('inputmode', 'url');
+      } else if (type === 'text' && /e-?mail/i.test(hint)) {
+        field.setAttribute('inputmode', 'email');
+      }
+    }
     field.dataset.sgSemantics = '1';
   }
 }
@@ -395,11 +417,170 @@ function fixClampedTitles(root) {
   }
 }
 
+
+/* FIX29-C: long card text rests at 6 lines with a Show more/less
+ * button. Measured before: one 20,925-char tool description made a
+ * 12,951px Reference/Extensions card and stretched its row mates
+ * into empty cards the same height; Skills pack member lists made
+ * 957px cards. Short text is untouched; the full text stays in the
+ * DOM for screen readers and search. */
+function fixLongCardText(root) {
+  for (const el of root.querySelectorAll(CLAMP_SELECTOR)) {
+    if (el.dataset.sgLongText) continue;
+    if (el.closest('button, a, summary')) continue;
+    if (el.querySelector('button, a, input, select, textarea')) continue;
+    const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
+    if (text.length <= 420) continue;
+    el.dataset.sgLongText = '1';
+    el.classList.add('sg-clamped');
+    if (!el.id) el.id = `sg-long-${Math.random().toString(36).slice(2, 9)}`;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'sg-more-btn';
+    btn.textContent = 'Show more';
+    btn.setAttribute('aria-expanded', 'false');
+    btn.setAttribute('aria-controls', el.id);
+    // FIX33-C: measured 5 identical "Show more" buttons on Library
+    // Extensions (2 on Skills) — a screen-reader button list could
+    // not tell them apart. Name the card the text belongs to; the
+    // visible words stay first (label-in-name).
+    // (el itself often carries a *card* class, so start at its parent)
+    const card = el.parentElement?.closest('article, [class*="card"], li, section');
+    const heading = card?.querySelector('h2, h3, h4, strong');
+    const context = (heading?.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+    const name = (open) => (context
+      ? `${open ? 'Show less' : 'Show more'}: ${context}`
+      : (open ? 'Show less' : 'Show more'));
+    btn.setAttribute('aria-label', name(false));
+    btn.addEventListener('click', () => {
+      const open = el.classList.toggle('sg-open');
+      btn.setAttribute('aria-expanded', String(open));
+      btn.textContent = open ? 'Show less' : 'Show more';
+      btn.setAttribute('aria-label', name(open));
+    });
+    el.after(btn);
+  }
+}
+
+/* FIX9-UI: DESIGN law is title + aria-label on icon-only controls;
+   measured 16-18 title-less icon buttons on Skills/Extensions.
+   Mirror the accessible name into title, tracking it so a toggle
+   whose name flips (Disable -> Enable) never keeps a stale title. */
+function fixIconTitles(root) {
+  for (const el of root.querySelectorAll('button')) {
+    const visibleText = [...el.childNodes]
+      .filter((n) => !(n.nodeType === 1 && n.classList.contains('sr-only')))
+      .map((n) => n.textContent || '').join('').trim();
+    if (visibleText) continue;
+    const label = el.getAttribute('aria-label');
+    if (!label) continue;
+    if (!el.title || el.title === el.dataset.sgIconTitle) {
+      el.title = label;
+      el.dataset.sgIconTitle = label;
+    }
+  }
+}
+
+/* FIX9-UI: links that open a new tab say so for screen readers. */
+function fixNewTabNotes(root) {
+  for (const el of root.querySelectorAll('a[target="_blank"]')) {
+    if (el.dataset.sgNewTab) continue;
+    el.dataset.sgNewTab = '1';
+    if (/new tab|new window/i.test(el.textContent || '')) continue;
+    const note = document.createElement('span');
+    note.className = 'sr-only';
+    note.textContent = ' (opens in new tab)';
+    el.appendChild(note);
+  }
+}
+
+/* FIX10-UI: mark required fields before submit (22 measured). */
+function fixRequiredMarks(root) {
+  for (const field of root.querySelectorAll(
+    'input[required], select[required], textarea[required]')) {
+    // FIX40-C: mark even while disabled — a field disabled at first
+    // render (delegate Agent select) enables without a DOM mutation
+    // the observer can see, so it stayed unmarked forever.
+    if (field.dataset.sgRequiredMark) continue;
+    const label = (field.id
+      && root.ownerDocument.querySelector(`label[for="${CSS.escape(field.id)}"]`))
+      || field.closest('label');
+    if (!label) {
+      // No label to mark: the name itself says required.
+      const name = field.getAttribute('aria-label') || '';
+      if (name && !/required/i.test(name)) {
+        field.setAttribute('aria-label', `${name} (required)`);
+        field.dataset.sgRequiredMark = '1';
+      }
+      continue;
+    }
+    if (/[*]|required/i.test(label.textContent || '')) continue;
+    field.dataset.sgRequiredMark = '1';
+    const mark = document.createElement('span');
+    mark.className = 'sg-required-mark';
+    mark.setAttribute('aria-hidden', 'true');
+    mark.textContent = ' *';
+    const firstText = [...label.childNodes]
+      .find((n) => n.nodeType === 3 && n.textContent.trim());
+    if (firstText) firstText.after(mark);
+    else label.prepend(mark);
+  }
+}
+
+/* FIX39-C: identical records (two agents/projects/prompts with the
+   same name, seeded census at 320) produced identical button names —
+   a screen-reader button list could not tell Run/Edit/Delete apart.
+   Suffix duplicates in DOM order ("Run X (1 of 2)"); visible words
+   stay first (label-in-name) and unique names are untouched. Tabs
+   and menu items keep their own group semantics. */
+function fixDuplicateNames(root) {
+  const els = [...root.querySelectorAll('button, a[href]')]
+    .filter((el) => !el.closest('[hidden], .hidden, [aria-hidden="true"]')
+      && !['tab', 'menuitem', 'option'].includes(el.getAttribute('role')));
+  const baseOf = (el) => {
+    const label = el.getAttribute('aria-label') || '';
+    if (el.dataset.sgDupBase && label.startsWith(el.dataset.sgDupBase)) {
+      return el.dataset.sgDupBase;
+    }
+    return (label || el.textContent || '').trim().replace(/\s+/g, ' ');
+  };
+  const groups = new Map();
+  for (const el of els) {
+    const base = baseOf(el);
+    if (base.length < 3) continue;
+    if (!groups.has(base)) groups.set(base, []);
+    groups.get(base).push(el);
+  }
+  for (const [base, list] of groups) {
+    list.forEach((el, i) => {
+      if (list.length < 2) {
+        if (el.dataset.sgDupBase) {
+          delete el.dataset.sgDupBase;
+          if (el.getAttribute('aria-label')?.startsWith(base)) {
+            el.setAttribute('aria-label', base);
+          }
+        }
+        return;
+      }
+      el.dataset.sgDupBase = base;
+      const name = `${base} (${i + 1} of ${list.length})`;
+      if (el.getAttribute('aria-label') !== name) {
+        el.setAttribute('aria-label', name);
+      }
+    });
+  }
+}
+
 export function enhanceSurface(root) {
   if (!root || !root.querySelectorAll) return;
   fixLabels(root);
+  fixRequiredMarks(root);
   fixFieldSemantics(root);
+  fixLongCardText(root);
   fixClampedTitles(root);
+  fixDuplicateNames(root);
+  fixIconTitles(root);
+  fixNewTabNotes(root);
   fixLoading(root);
   fixProse(root);
   fixDuplicateTitle(root);

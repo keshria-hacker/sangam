@@ -40,12 +40,15 @@
 import { getSetting, setSetting } from '../../shared/settings_store.js';
 import { getDefault } from '../../shared/settings_schema.js';
 import {
-  THEME_TOKENS,
-  THEME_TOKEN_GROUPS,
   isValidTokenValue,
   parseStoredThemeTokens,
   validateThemeTokens,
 } from '../../shared/theme_tokens.js';
+// FIX18-SPEED: presentation catalogue is Settings-lazy, not first-load.
+import {
+  THEME_TOKENS,
+  THEME_TOKEN_GROUPS,
+} from '../../shared/theme_tokens_catalogue.js';
 import {
   ACCENT_PRESETS,
   MAX_THEME_IMPORT_BYTES,
@@ -140,12 +143,12 @@ export function renderThemeTokensSection(container) {
   const wrap = document.createElement('div');
   wrap.className = 'sp-custom-section';
   wrap.innerHTML = `
-    <h3 class="sp-section-title"><i class="fa-solid fa-palette" aria-hidden="true"></i> Appearance</h3>
+    <h3 class="sp-section-title"><i class="fa-solid fa-palette" aria-hidden="true"></i> Colours and corners</h3>
     <div data-preset-gallery></div>
     <div data-quick-mix></div>
     ${disclosureHtml({ summary: 'accepted colour formats',
       bodyHtml: '<p class="settings-hint">Colours: #rgb, #rrggbb, rgb(), hsl(). Corner roundness: px or rem. Clearing a value restores the preset.</p>' })}
-    <div class="studio-preview" data-studio-preview aria-label="Theme preview">
+    <div class="studio-preview" data-studio-preview role="group" aria-label="Theme preview">
       <span class="btn-primary studio-preview-btn" aria-hidden="true">Accent button</span>
       <div class="studio-preview-card">Card <span class="studio-preview-muted">muted text</span></div>
       <div class="studio-preview-bubble">Chat bubble</div>
@@ -178,9 +181,9 @@ export function renderThemeTokensSection(container) {
       <div class="studio-row">
         <label class="studio-label" for="studio-tabbar-strength">Strength</label>
         <input type="range" id="studio-tabbar-strength" data-tabbar-strength min="0" max="100" step="5"
-          aria-label="Tab bar strength" class="studio-range">
+          aria-label="Tab bar strength" aria-describedby="studio-tabbar-strength-hint" class="studio-range">
         <span class="settings-hint studio-tabbar-value" data-tabbar-strength-value></span>
-        <span class="settings-hint" data-tabbar-strength-hint>Strength applies to Solid bar and Soft colour tint.</span>
+        <span class="settings-hint" id="studio-tabbar-strength-hint" data-tabbar-strength-hint>Strength applies to Solid bar and Soft colour tint.</span>
       </div>
       <div class="studio-tabbar-preview" aria-hidden="true">
         <div class="tab-strip">
@@ -635,7 +638,7 @@ export function renderThemeTokensSection(container) {
 
   function importThemeText(text) {
     if (text.length > MAX_THEME_IMPORT_BYTES) {
-      showImportStatus('Choose a theme file under 256 KiB.', true);
+      showImportStatus('Choose a theme file under 256 KB.', true);
       return;
     }
     const parsed = parseThemeImport(text);
@@ -839,6 +842,10 @@ export function renderThemeTokensSection(container) {
     });
     const mix = wrap.querySelector('[data-quick-mix]');
     const density = getSetting('density') || 'comfortable';
+    const storedTokens = readStoredMap();
+    const currentCorners = QUICK_CORNERS.find((c) =>
+      ['--radius-md', '--radius-lg', '--radius-xl']
+        .every((name) => (storedTokens[name] || '') === (c.tokens[name] || '')))?.id;
     mix.innerHTML = `
       <div class="sg-quick-mix">
         <span class="sg-quick-mix-label">Quick mix</span>
@@ -849,7 +856,8 @@ export function renderThemeTokensSection(container) {
         </span>
         <span class="sg-segmented" role="group" aria-label="Corners">
           ${QUICK_CORNERS.map((c) => `
-            <button type="button" class="sg-segment" data-quick-corners="${c.id}">${c.label}</button>`).join('')}
+            <button type="button" class="sg-segment" data-quick-corners="${c.id}"
+              aria-pressed="${currentCorners === c.id}">${c.label}</button>`).join('')}
         </span>
       </div>`;
     mix.querySelectorAll('[data-quick-density]').forEach((btn) => {
@@ -921,7 +929,7 @@ export function renderThemeTokensSection(container) {
     importFile.value = '';
     if (!file) return;
     try {
-      if (file.size > MAX_THEME_IMPORT_BYTES) throw new Error('Choose a theme file under 256 KiB.');
+      if (file.size > MAX_THEME_IMPORT_BYTES) throw new Error('Choose a theme file under 256 KB.');
       importThemeText(await file.text());
     } catch (error) {
       showImportStatus(error.message, true);

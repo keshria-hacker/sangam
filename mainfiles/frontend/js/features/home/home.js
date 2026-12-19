@@ -447,19 +447,19 @@ function copyText(text, label) {
     .catch(() => showToast({ type: 'warning', message: 'Copy failed — select the text manually.' }));
 }
 
-export async function renderDoctor(bodyEl, { focusRecheck = false } = {}) {
+export async function renderDoctor(bodyEl, { focusRecheck = false, embedded = false } = {}) {
   bodyEl.innerHTML = `
     <div class="doctor-view">
       <div class="doctor-head" style="flex-wrap:wrap">
-        <div>
+        ${embedded ? '' : `<div>
           <h2>Doctor</h2>
           <p class="home-sub">Health checks for your Sangam setup. Each failure has a fix.</p>
-        </div>
+        </div>`}
         <div style="display:flex;gap:var(--space-4);flex-wrap:wrap">
         <button type="button" class="btn-secondary" data-doctor-recheck>
           <i class="fa-solid fa-rotate-right" aria-hidden="true"></i> Check again
         </button>
-        <button type="button" class="btn-secondary" id="docReviewDiag" aria-haspopup="dialog" disabled title="Available once the checks finish">
+        <button type="button" class="btn-secondary" id="docReviewDiag" aria-haspopup="dialog" aria-expanded="false" disabled title="Available once the checks finish">
           <i class="fa-solid fa-clipboard" aria-hidden="true"></i> Review diagnostics
         </button>
         </div>
@@ -470,32 +470,32 @@ export async function renderDoctor(bodyEl, { focusRecheck = false } = {}) {
   const checksEl = bodyEl.querySelector('#docChecks');
   const review = bodyEl.querySelector('#docReviewDiag');
   const recheck = bodyEl.querySelector('[data-doctor-recheck]');
-  recheck.addEventListener('click', () => void renderDoctor(bodyEl, { focusRecheck: true }));
+  recheck.addEventListener('click', () => void renderDoctor(bodyEl, { focusRecheck: true, embedded }));
   if (focusRecheck) recheck.focus();
   const checks = [];
   let providerCounts = null;
 
-  // 1. Backend reachable
+  // 1. Sangam is running
   let health = null;
   try {
     health = await (await apiFetch('/health')).json();
-    checks.push({ name: 'Backend reachable', status: 'ok',
+    checks.push({ name: 'Sangam is running', status: 'ok',
       detail: `${health.app || 'Sangam'} v${health.version || '?'} · API ${health.api_version || 'v1'}` });
   } catch {
-    checks.push({ name: 'Backend reachable', status: 'fail',
+    checks.push({ name: 'Sangam is running', status: 'fail',
       detail: 'Sangam itself could not be reached. Start Sangam the way you usually do, then check again.',
       fix: { label: 'Copy start command', cmd: './start.sh' } });
   }
 
-  // 2. Database (from /health)
+  // 2. Your saved data (from /health)
   if (health?.database) {
     const ok = health.database === 'connected';
-    checks.push({ name: 'Database', status: ok ? 'ok' : 'fail',
-      detail: ok ? 'Connected — your chats and files are stored safely.' : `Database reported: ${String(health.database)}`,
+    checks.push({ name: 'Your saved data', status: ok ? 'ok' : 'fail',
+      detail: ok ? 'Connected — your chats and files are stored safely.' : 'Your saved data could not be reached. Restart Sangam, then check again.',
       fix: null });
   }
 
-  // 3. Providers + keys
+  // 3. AI models + keys
   try {
     const providers = await (await apiFetch('/providers')).json();
     if (!Array.isArray(providers)) throw new Error('Invalid provider catalog');
@@ -503,15 +503,15 @@ export async function renderDoctor(bodyEl, { focusRecheck = false } = {}) {
     const local = providers.filter((p) => p?.state === 'local');
     providerCounts = { online: online.length, local: local.length };
     if (online.length || local.length) {
-      checks.push({ name: 'Providers', status: 'ok',
+      checks.push({ name: 'AI models', status: 'ok',
         detail: `${online.length} online${local.length ? `, ${local.length} local` : ''}: ${[...online, ...local].slice(0, 8).map((p) => p.label || p.id).join(', ')}${online.length + local.length > 8 ? `, and ${online.length + local.length - 8} more` : ''}` });
     } else {
-      checks.push({ name: 'Providers', status: 'warn',
+      checks.push({ name: 'AI models', status: 'warn',
         detail: 'No model connected yet. Chat needs a key or a local model; everything else still works.',
         fix: { label: 'Open Settings', settings: true } });
     }
   } catch {
-    checks.push({ name: 'Providers', status: 'fail', detail: 'Could not check which models are connected. Check again in a moment.' });
+    checks.push({ name: 'AI models', status: 'fail', detail: 'Could not check which models are connected. Check again in a moment.' });
   }
 
   // 4. Ollama (from /health)
@@ -522,20 +522,20 @@ export async function renderDoctor(bodyEl, { focusRecheck = false } = {}) {
       fix: v === 'connected' ? null : { label: 'Copy start command', cmd: 'ollama serve' } });
   } else {
     checks.push({ name: 'Ollama (local models)', status: 'info',
-      detail: 'Not checked from the browser. If you use local models, make sure Ollama is running.',
+      detail: 'Not checked here. If you use models on this computer, make sure Ollama is running.',
       fix: { label: 'Copy start command', cmd: 'ollama serve' } });
   }
 
   // 5. Disk space — cannot check from the browser
   checks.push({ name: 'Disk space', status: 'info',
-    detail: 'Not checked from the browser. Sangam needs some free space where it is installed for chats, files and downloads.',
+    detail: 'Not checked here. Sangam needs some free space where it is installed for chats, files and downloads.',
     fix: null });
 
   // 6. Migrations — via /health database check + alembic stamp hint
   checks.push({ name: 'Saved-data format', status: health?.database === 'connected' ? 'ok' : 'info',
     detail: health?.database === 'connected'
       ? 'Your saved data is in the format this version of Sangam expects.'
-      : 'Not checked from the browser while the database cannot be reached.',
+      : 'Not checked while your saved data cannot be reached.',
     fix: null });
 
   // 7. Server readiness (P3-73): providers, engines, tools with
@@ -543,13 +543,22 @@ export async function renderDoctor(bodyEl, { focusRecheck = false } = {}) {
   try {
     const doc = await (await apiFetch('/system/doctor')).json();
     for (const c of doc.checks || []) {
-      checks.push({ name: `Server: ${c.name}`,
+      // FIX34-C: stored check names are snake_case (mcp_servers,
+      // faster_whisper) — say them in plain words.
+      const plainName = String(c.name || '') === 'mcp_servers'
+        ? 'Tool servers (MCP)'
+        : String(c.name || '').replace(/_/g, ' ');
+      checks.push({ name: `Sangam check: ${plainName}`,
         status: c.status === 'ok' ? 'ok' : c.status === 'error' ? 'fail' : 'warn',
-        detail: (c.detail || 'No detail reported.') + (c.fix_hint ? ` Fix: ${c.fix_hint}` : '') });
+        // A leaked Python import error names faster_whisper; the
+        // engine's plain name uses a hyphen.
+        detail: ((c.detail || 'No detail reported.')
+          + (c.fix_hint ? ` Fix: ${c.fix_hint}` : ''))
+          .replace(/faster_whisper/g, 'faster-whisper') });
     }
   } catch {
-    checks.push({ name: 'Server readiness', status: 'warn',
-      detail: 'Could not load the extra server checks. The checks above still stand; check again in a moment.' });
+    checks.push({ name: 'Extra Sangam checks', status: 'warn',
+      detail: 'Could not load the extra checks. The checks above still stand; check again in a moment.' });
   }
 
   if (!review.isConnected) return;
@@ -596,16 +605,17 @@ export async function renderDoctor(bodyEl, { focusRecheck = false } = {}) {
 function showDiagnostics(trigger, report) {
   const dialog = document.createElement('dialog');
   dialog.className = 'file-preview-dialog diagnostics-dialog';
+  dialog.id = 'docDiagDialog';
   dialog.setAttribute('aria-label', 'Diagnostics preview');
   dialog.innerHTML = `
     <h2>Diagnostics preview</h2>
     <p class="settings-hint">This report contains version numbers, check results and provider counts.</p>
-    <pre tabindex="0" aria-label="Diagnostics JSON"></pre>
+    <pre role="region" tabindex="0" aria-label="Diagnostics report text"></pre>
     <p role="status" class="settings-hint"></p>
     <div class="confirm-actions">
       <button type="button" class="btn-secondary" data-close autofocus>Close</button>
       <button type="button" class="btn-secondary" data-copy>Copy diagnostics</button>
-      <button type="button" class="btn-primary" data-download>Download JSON</button>
+      <button type="button" class="btn-primary" data-download>Download report</button>
     </div>`;
   const text = JSON.stringify(report, null, 2);
   dialog.querySelector('pre').textContent = text;
@@ -626,8 +636,14 @@ function showDiagnostics(trigger, report) {
   });
   dialog.addEventListener('close', () => {
     dialog.remove();
+    trigger.removeAttribute('aria-controls');
+    trigger.setAttribute('aria-expanded', 'false');
     if (trigger.isConnected) trigger.focus();
   }, { once: true });
   trigger.closest('.doctor-view').append(dialog);
+  // FIX34-C: aria-controls only while the dialog exists (it pointed
+  // at a not-yet-created id before the first click).
+  trigger.setAttribute('aria-controls', 'docDiagDialog');
+  trigger.setAttribute('aria-expanded', 'true');
   dialog.showModal();
 }

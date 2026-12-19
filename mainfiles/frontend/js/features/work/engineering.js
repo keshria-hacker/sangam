@@ -56,7 +56,7 @@ export async function renderEngineeringPage(bodyEl) {
         <form id="engCreateForm" class="field-stack">
           <label>Title <input type="text" id="engTitleInput" placeholder="Feature name" aria-label="Pipeline title" required></label>
           <label>Goal <input type="text" id="engGoalInput" placeholder="What are we building?" aria-label="Pipeline goal"></label>
-          <button type="submit" class="btn-primary" aria-label="Create engineering pipeline">Create pipeline</button>
+          <button type="submit" class="btn-primary" aria-label="Create pipeline: create an engineering pipeline">Create pipeline</button>
         </form>
       </details>
     </section>
@@ -178,7 +178,7 @@ export async function renderEngineeringPage(bodyEl) {
           <label>Define a term (one per line: Term — definition) <textarea id="grillTermsInput" aria-label="Grill terms"></textarea></label>
           <label>Decision (optional) <input type="text" id="grillDecisionInput" aria-label="Grill decision"></label>
           <button type="submit" class="btn-secondary btn-sm" aria-label="Answer grill question">Answer</button>
-          <button type="button" class="btn-secondary btn-sm" id="grillFinishButton" aria-label="Finish grill">Finish grill — write glossary + ADR notes</button>
+          <button type="button" class="btn-secondary btn-sm" id="grillFinishButton" aria-label="Finish grill — write glossary + ADR notes">Finish grill — write glossary + ADR notes</button>
         </form>
         <p id="grillStatus" class="settings-hint" role="status"></p>
       </div>
@@ -192,7 +192,7 @@ export async function renderEngineeringPage(bodyEl) {
         <form id="diagnoseAdvanceForm" class="field-stack">
           <label>Evidence <textarea id="diagnoseEvidenceInput" placeholder="Failing output for reproduce; observation for instrument; test result for regression" aria-label="Diagnose evidence" required></textarea></label>
           <label><input type="checkbox" id="diagnosePassedInput" checked> <span id="diagnosePassedLabel">This step went red (the failing output above proves it)</span></label>
-          <button type="submit" class="btn-secondary btn-sm" aria-label="Advance diagnose phase">Advance phase</button>
+          <button type="submit" class="btn-secondary btn-sm" aria-label="Advance phase: advance the diagnose phase">Advance phase</button>
         </form>
         <p id="diagnoseDetail" class="settings-hint" role="status"></p>
       </div>
@@ -206,7 +206,7 @@ export async function renderEngineeringPage(bodyEl) {
         <button type="submit" class="btn-secondary btn-sm" aria-label="Write handoff">Write handoff</button>
       </form>
       <p id="handoffStatus" class="settings-hint" role="status"></p>
-      <pre id="handoffPreview" class="lib-skill-md" aria-label="Handoff preview"></pre>
+      <pre role="region" id="handoffPreview" class="lib-skill-md" tabindex="0" aria-label="Handoff preview"></pre>
       </div>
     </section>`;
 
@@ -276,7 +276,7 @@ export async function renderEngineeringPage(bodyEl) {
                 <strong>${escapeHtml(s.stage)}</strong>
                 ${s.verdict ? `<span class="lib-kind">${escapeHtml(s.verdict)}</span>` : ''}
                 <span class="settings-hint">${escapeHtml(s.source || '')}</span>
-                <pre class="lib-skill-md">${escapeHtml((s.artifact || '').slice(0, 1000))}</pre>
+                <pre class="lib-skill-md" tabindex="0" role="region" aria-label="Stage artifact">${escapeHtml((s.artifact || '').slice(0, 1000))}</pre>
               </div>`).join('') || '<p class="settings-hint">No stages yet.</p>'}
           </div>
           ${p.next_stage ? `
@@ -296,7 +296,7 @@ export async function renderEngineeringPage(bodyEl) {
                 ${(p.stages || []).map((s) => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.stage)}</option>`).join('')}
               </select>
             </label>` : ''}
-            <button type="submit" class="btn-secondary btn-sm" aria-label="Advance pipeline stage">Advance: ${escapeHtml(p.next_stage)}</button>
+            <button type="submit" class="btn-secondary btn-sm" aria-label="Advance: ${escapeHtml(p.next_stage)} (next pipeline stage)">Advance: ${escapeHtml(p.next_stage)}</button>
           </form>` : '<p class="settings-hint">Pipeline finished.</p>'}
           <p class="settings-hint" data-eng-advance-status role="status"></p>
         </div>`).join('') || '<p class="settings-hint">No pipelines yet.</p>';
@@ -545,7 +545,7 @@ export async function renderEngineeringPage(bodyEl) {
           <p class="lib-desc">${(s.artifacts || []).map((a) => escapeHtml(a.title)).join(' · ') || 'No published artifacts.'}</p>
           ${s.pipeline_id ? `
           <button type="button" class="btn-secondary btn-sm" data-converge="${escapeHtml(s.pipeline_id)}" aria-label="Run convergence check">Run convergence check</button>
-          <pre class="lib-skill-md" data-converge-report aria-label="Convergence report"></pre>` : ''}
+          <pre role="region" class="lib-skill-md" data-converge-report tabindex="0" aria-label="Convergence report"></pre>` : ''}
         </div>`;
       }).join('') || '<p class="settings-hint">No specs in this project yet.</p>';
       await loadBugs();

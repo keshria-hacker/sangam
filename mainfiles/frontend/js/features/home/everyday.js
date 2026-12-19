@@ -38,18 +38,18 @@ export async function renderEverydaySection(container) {
       <div class="sg-prompt-row">
         <button type="button" class="btn-secondary btn-sm" data-qn-export>Export notes</button>
         <label class="btn-secondary btn-sm">Import notes
-          <input type="file" data-qn-import accept="application/json,.json" hidden></label>
+          <input type="file" data-qn-import accept="application/json,.json" class="sr-only"></label>
       </div>
       <div data-qn-undo></div>
       <div data-qn-list>${skeletonRows(rememberedCount('home-notes', 2), 'sg-skel-note', 'Loading notes…')}</div>
       <h3>Recent activity</h3>
       <div data-activity>${skeletonRows(rememberedCount('home-activity', 2), 'sg-skel-row', 'Loading activity…')}</div>
       <details class="sg-panel sg-panel-collapse">
-        <summary>Sync &amp; export (optional)</summary>
-        <p class="settings-hint">CalDAV keeps your calendar in two-way sync
-          with a server you choose. Telemetry export sends only activity
-          metadata (never message text) to a collector you choose, only
-          when you turn it on and press Export.</p>
+        <summary>Calendar sync &amp; activity sharing (optional)</summary>
+        <p class="settings-hint">Calendar sync (CalDAV) keeps your calendar the same
+          here and on a server you choose. Activity sharing (telemetry)
+          sends only counts and timings — never message text — to a
+          collector you choose, only when you turn it on and press Export.</p>
         <div data-caldav></div>
         <div data-telemetry></div>
       </details>
@@ -266,7 +266,7 @@ export async function renderEverydaySection(container) {
       message: 'Notes from this file will be added. Notes already here '
         + 'stay and are not duplicated; nothing is deleted. Imported '
         + 'notes are private — no share links come with them.',
-      confirmLabel: 'Import',
+      confirmLabel: 'Import', danger: false,
     })) return;
     try {
       const payload = JSON.parse(await file.text());
@@ -334,7 +334,7 @@ export async function renderEverydaySection(container) {
       host.innerHTML = `<h4>CalDAV calendar sync</h4>` + (accounts.map((a) => `
         <p>${escapeHtml(a.name)} · ${escapeHtml(a.username)} @ ${escapeHtml(a.collection_url)}
           ${a.last_error ? `<span class="settings-hint">Last error: ${escapeHtml(a.last_error)}</span>` : ''}
-          <button type="button" class="btn-secondary btn-sm" data-sync="${escapeHtml(a.id)}" aria-label="Sync ${escapeHtml(a.name)} now">Sync now</button>
+          <button type="button" class="btn-secondary btn-sm" data-sync="${escapeHtml(a.id)}" aria-label="Sync now: ${escapeHtml(a.name)}">Sync now</button>
           <button type="button" class="btn-secondary btn-sm" data-del="${escapeHtml(a.id)}" aria-label="Remove CalDAV account ${escapeHtml(a.name)}">Remove</button></p>`).join('')
         || '<p class="settings-hint">No CalDAV calendar connected.</p>') + `
         <div class="sg-prompt-row">
@@ -404,7 +404,7 @@ export async function renderEverydaySection(container) {
         }
       }));
     } catch {
-      host.innerHTML = `<p class="settings-hint" role="alert">CalDAV could not be loaded just now.
+      host.innerHTML = `<p class="settings-hint" role="alert">Calendar sync could not be loaded just now.
         <button type="button" class="btn-secondary btn-sm" data-caldav-retry>Try again</button></p>`;
       host.querySelector('[data-caldav-retry]')?.addEventListener('click', () => loadCaldav());
     }
@@ -415,18 +415,18 @@ export async function renderEverydaySection(container) {
     const tel = q('[data-telemetry]');
     try {
       const cfg = await (await apiFetch('/telemetry/config')).json();
-      tel.innerHTML = `<h4>Telemetry export (off by default)</h4>
+      tel.innerHTML = `<h4>Send activity measurements (telemetry, off by default)</h4>
         <div class="sg-prompt-row">
-          <select data-tel-kind class="provider-key-input" aria-label="Export kind">
+          <select data-tel-kind class="provider-key-input" aria-label="How measurements are sent">
             <option value="otlp"${cfg.kind === 'otlp' ? ' selected' : ''}>OpenTelemetry (OTLP)</option>
             <option value="langfuse"${cfg.kind === 'langfuse' ? ' selected' : ''}>Langfuse</option>
           </select>
           <input type="url" data-tel-url class="provider-key-input" value="${escapeHtml(cfg.endpoint || '')}"
-            placeholder="https://collector.example/v1/traces" aria-label="Collector endpoint">
+            placeholder="https://collector.example/v1/traces" aria-label="Collector address">
           <input type="password" data-tel-secret class="provider-key-input"
             placeholder="${cfg.secret_set ? 'Secret saved (encrypted)' : 'Secret (optional)'}" aria-label="Collector secret">
           <label class="kn-toggle"><input type="checkbox" data-tel-on${cfg.enabled ? ' checked' : ''}> On</label>
-          <button type="button" class="btn-secondary btn-sm" data-tel-save>Save</button>
+          <button type="button" class="btn-secondary btn-sm" data-tel-save aria-label="Save settings: activity-sharing settings">Save settings</button>
           <button type="button" class="btn-secondary btn-sm" data-tel-export>Export now</button>
         </div>
         ${cfg.last_error ? `<p class="settings-hint">Last error: ${escapeHtml(cfg.last_error)}</p>` : ''}`;
@@ -456,13 +456,13 @@ export async function renderEverydaySection(container) {
         btn.disabled = true;
         try {
           const res = await (await apiPost('/telemetry/export', {})).json();
-          showToast({ type: res.ok ? 'success' : 'error', title: 'Telemetry export',
+          showToast({ type: res.ok ? 'success' : 'error', title: 'Activity measurements',
             message: res.ok ? `Sent metadata for ${res.events} events.` : (res.error || 'Failed') });
         } catch (e) { showToast({ type: 'error', title: 'Export failed', message: e.message }); }
         finally { btn.disabled = false; }
       });
     } catch {
-      tel.innerHTML = `<p class="settings-hint" role="alert">Telemetry settings could not be loaded just now.
+      tel.innerHTML = `<p class="settings-hint" role="alert">Activity-sharing settings could not be loaded just now.
         <button type="button" class="btn-secondary btn-sm" data-tel-retry>Try again</button></p>`;
       tel.querySelector('[data-tel-retry]')?.addEventListener('click', () => loadTelemetry());
     }

@@ -10,7 +10,7 @@
  * Every change serializes the workbook and hands it to onChange, so
  * the existing artifact save/version/draft flow owns persistence.
  */
-import { escapeHtml } from '../../shared/utils.js';
+import { escapeHtml, plural } from '../../shared/utils.js';
 import {
   buildConditionalRule, buildDefinedName, buildValidationRule,
   chartData, chartSvg,
@@ -128,10 +128,14 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
         <button type="button" class="btn-secondary btn-sm" data-sheet-act="delete-col">Delete column</button>
         <button type="button" class="btn-secondary btn-sm" data-sheet-act="fill-down" title="Copy the top cell down (Ctrl+D)">Fill down</button>
         <button type="button" class="btn-secondary btn-sm" data-sheet-act="fill-right" title="Copy the left cell right (Ctrl+R)">Fill right</button>
-        <button type="button" class="btn-secondary btn-sm" data-sheet-act="undo" title="Undo (Ctrl+Z)">Undo</button>
+        <button type="button" class="btn-secondary btn-sm sheet-undo" data-sheet-act="undo" title="Undo (Ctrl+Z)">Undo</button>
+      </div>
+      <details class="sheet-more-tools">
+        <summary>More tools <span class="settings-hint">import, charts, sort, filter, print, rules, find</span></summary>
+      <div class="sheet-toolbar sheet-import-row" role="toolbar" aria-label="Import">
         <label class="btn-secondary btn-sm sheet-import-label">
           Import CSV, Excel or ODS
-          <input type="file" class="sheet-import" accept=".csv,.tsv,.xlsx,.ods" hidden>
+          <input type="file" class="sheet-import sr-only" accept=".csv,.tsv,.xlsx,.ods">
         </label>
       </div>
       <div class="sheet-toolbar sheet-toolbar-2" role="toolbar" aria-label="Charts, sort and print">
@@ -206,6 +210,7 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
           title="Replace in typed values only — formulas are not changed">Replace all</button>
         <span class="settings-hint">Typed values only — formulas are not changed.</span>
       </div>
+      </details>
       <div class="sheet-formula-bar">
         <span class="sheet-ref" aria-hidden="true">A1</span>
         <label class="sheet-formula-label" for="">Formula</label>
@@ -430,7 +435,7 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
       <div class="sheet-scroll">
         <table class="sheet-grid" role="grid" aria-label="Spreadsheet grid"></table>
       </div>
-      <div class="sheet-charts" aria-label="Charts"></div>
+      <div class="sheet-charts" role="group" aria-label="Charts"></div>
       <div class="sheet-more" hidden>
         <button type="button" class="btn-secondary btn-sm" data-sheet-act="more-rows">Show more rows</button>
       </div>
@@ -449,6 +454,17 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
   const statusEl = container.querySelector('.sheet-status');
   const tabsEl = container.querySelector('.sheet-tabs');
   const rulesPanel = container.querySelector('.sheet-rules-panel');
+  // FIX10-UI: the three rule toggles carried aria-expanded with no
+  // aria-controls; point each at its panel.
+  for (const [act, panel] of [['highlight-rules', rulesPanel],
+      ['checking-rules', container.querySelector('.sheet-checking-panel')],
+      ['named-ranges', container.querySelector('.sheet-names-panel')]]) {
+    const btn = container.querySelector(`[data-sheet-act="${act}"]`);
+    if (btn && panel) {
+      if (!panel.id) panel.id = `sheet-${act}-panel`;
+      btn.setAttribute('aria-controls', panel.id);
+    }
+  }
   const ruleEl = (name) => rulesPanel.querySelector(`.sheet-rule-${name}`);
   let editingRule = null;  // index into sheet().conditional, or null
   const checkingPanel = container.querySelector(
@@ -669,11 +685,11 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
         + `${escapeHtml(conditionalDescription(rule))}`
         + `${rule.stop_if_true ? ' (stops lower rules)' : ''}</span>
         <button type="button" class="btn-secondary btn-sm" `
-        + `data-rule-edit="${index}"${editable && !readOnly ? '' : ' disabled'} `
+        + `data-rule-edit="${index}"${editable && !readOnly ? '' : ' disabled'} aria-label="Edit highlight rule ${index + 1}" `
         + `title="${editable ? 'Edit this rule'
           : 'This imported rule is too detailed for the simple editor — it keeps working, and you can delete it'}">Edit</button>
         <button type="button" class="btn-secondary btn-sm" `
-        + `data-rule-delete="${index}"${readOnly ? ' disabled' : ''} `
+        + `data-rule-delete="${index}"${readOnly ? ' disabled' : ''} aria-label="Delete highlight rule ${index + 1}" `
         + `title="Delete this rule; Undo brings it back">Delete</button>
       </div>`;
     }).join('');
@@ -902,11 +918,11 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
         + `${escapeHtml(rule.range)} must be `
         + `${escapeHtml(validationDescription(rule))}${empty}${warn}</span>
         <button type="button" class="btn-secondary btn-sm" `
-        + `data-valid-edit="${index}"${editable && !readOnly ? '' : ' disabled'} `
+        + `data-valid-edit="${index}"${editable && !readOnly ? '' : ' disabled'} aria-label="Edit checking rule ${index + 1} for ${escapeHtml(rule.range)}" `
         + `title="${editable ? 'Edit this rule'
           : 'This imported rule is too detailed for the simple editor — it keeps working, and you can delete it'}">Edit</button>
         <button type="button" class="btn-secondary btn-sm" `
-        + `data-valid-delete="${index}"${readOnly ? ' disabled' : ''} `
+        + `data-valid-delete="${index}"${readOnly ? ' disabled' : ''} aria-label="Delete checking rule ${index + 1} for ${escapeHtml(rule.range)}" `
         + `title="Delete this rule; Undo brings it back">Delete</button>
       </div>`;
     }).join('');
@@ -1025,13 +1041,13 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
         <span class="settings-hint">${index + 1}. `
         + `${escapeHtml(definedNameDescription(entry))}</span>
         <button type="button" class="btn-secondary btn-sm" `
-        + `data-name-chart="${index}"${readOnly ? ' disabled' : ''} `
+        + `data-name-chart="${index}"${readOnly ? ' disabled' : ''} aria-label="Chart named range ${index + 1}" `
         + `title="Add a chart of the cells this name points at">Chart</button>
         <button type="button" class="btn-secondary btn-sm" `
-        + `data-name-edit="${index}"${readOnly ? ' disabled' : ''} `
+        + `data-name-edit="${index}"${readOnly ? ' disabled' : ''} aria-label="Edit named range ${index + 1}" `
         + `title="Edit this name">Edit</button>
         <button type="button" class="btn-secondary btn-sm" `
-        + `data-name-delete="${index}"${readOnly ? ' disabled' : ''} `
+        + `data-name-delete="${index}"${readOnly ? ' disabled' : ''} aria-label="Delete named range ${index + 1}" `
         + `title="Delete this name; Undo brings it back">Delete</button>
       </div>`)).join('')
       + (names.length > shown.length
@@ -1304,7 +1320,7 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
           ${styleParts.length ? `style="${styleParts.join(';')}"` : ''}
           ${cellTitle ? `title="${escapeHtml(cellTitle)}"` : ''}
           tabindex="${active ? '0' : '-1'}">
-          <span class="sheet-cell-text${numeric && !merge ? ' sheet-num' : ''}${isError ? ' sheet-error' : ''}${spilled ? ' sheet-spill' : ''}">${cond.icon ? iconSvg(cond.icon) : ''}${hideValue ? '' : escapeHtml(text)}${cell?.note ? ' <span aria-label="has a note">•</span>' : ''}</span>
+          <span class="sheet-cell-text${numeric && !merge ? ' sheet-num' : ''}${isError ? ' sheet-error' : ''}${spilled ? ' sheet-spill' : ''}">${cond.icon ? iconSvg(cond.icon) : ''}${hideValue ? '' : escapeHtml(text)}${cell?.note ? ' <span role="img" aria-label="has a note">•</span>' : ''}</span>
           ${active && !readOnly ? '<span class="sheet-fill-handle" title="Drag to fill" aria-hidden="true"></span>' : ''}
         </td>`;
       }
@@ -1346,12 +1362,12 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
     const layoutNotes = [];
     if (current.hidden_rows?.length || current.hidden_cols?.length) {
       layoutNotes.push(
-        `Hidden: ${current.hidden_rows?.length || 0} row(s), `
-        + `${current.hidden_cols?.length || 0} column(s) — `
+        `Hidden: ${plural(current.hidden_rows?.length, 'row')}, `
+        + `${plural(current.hidden_cols?.length, 'column')} — `
         + 'Show hidden rows/columns brings them back');
     }
     if (current.merges?.length) {
-      layoutNotes.push(`${current.merges.length} merged area(s)`);
+      layoutNotes.push(plural(current.merges.length, 'merged area'));
     }
     if (current.conditional?.length) {
       const shown = current.conditional.slice(0, 3)
@@ -1364,12 +1380,12 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
     }
     if (current.validations?.length) {
       layoutNotes.push(
-        `${current.validations.length} checking rule(s) — `
+        `${plural(current.validations.length, 'checking rule')} — `
         + 'the Checking rules button edits them');
     }
     if (wb.names?.length) {
       layoutNotes.push(
-        `${wb.names.length} named range(s) — `
+        `${plural(wb.names.length, 'named range')} — `
         + 'the Named ranges button edits them');
     }
     const activeRef = makeRef(sel.row, sel.col);
@@ -1390,7 +1406,8 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
     }
     if (Object.keys(invalid).length) {
       layoutNotes.push(
-        `${Object.keys(invalid).length} cell(s) do not match `
+        `${plural(Object.keys(invalid).length, 'cell')} `
+        + `${Object.keys(invalid).length === 1 ? 'does' : 'do'} not match `
         + 'their checking rule');
     }
     const summary = (nums.length
@@ -1404,7 +1421,7 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
         ? ` · Print area${current.print_areas.length > 1 ? 's' : ''} ${
           current.print_areas.join(', ')}` : '')
       + ((current.freeze_rows || current.freeze_cols)
-        ? ` · Frozen: ${current.freeze_rows} row(s), ${current.freeze_cols} column(s)` : '')
+        ? ` · Frozen: ${plural(current.freeze_rows, 'row')}, ${plural(current.freeze_cols, 'column')}` : '')
       + (layoutNotes.length
         ? `${nums.length || filter ? ' · ' : ''}${layoutNotes.join(' · ')}`
         : '');
@@ -1434,7 +1451,8 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
     tabsEl.innerHTML = wb.sheets.map((s, i) => `
       <button type="button" role="tab" class="sheet-tab${i === sheetIdx ? ' active' : ''}"
         aria-selected="${i === sheetIdx}" data-sheet-tab="${i}"
-        title="${s.hidden ? 'Hidden in the file it came from; double-click to rename' : 'Double-click to rename'}">${escapeHtml(s.name)}${s.hidden ? ' (hidden)' : ''}</button>`).join('')
+        aria-label="${escapeHtml(s.name)}${s.hidden ? ' (hidden)' : ''}${readOnly ? '' : ' — press F2 or double-click to rename'}"
+        title="${s.hidden ? 'Hidden in the file it came from; ' : ''}${readOnly ? 'Sheet' : 'Press F2 or double-click to rename'}">${escapeHtml(s.name)}${s.hidden ? ' (hidden)' : ''}</button>`).join('')
       + (wb.sheets.length > 1 && !readOnly
         ? '<button type="button" class="btn-secondary btn-sm" data-sheet-act="delete-sheet">Delete sheet</button>' : '');
   }
@@ -2116,7 +2134,7 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
       const count = target[key].length;
       delete target[key];
       commit(next);
-      flashStatus = `${count} ${label} rule(s) removed — `
+      flashStatus = `${plural(count, `${label} rule`)} removed — `
         + 'Undo brings them back.';
       render();
     } else if (act === 'show-hidden') {
@@ -2428,8 +2446,10 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
     () => syncValidForm(validEl('operator').value));
   syncValidForm();
 
-  tabsEl.addEventListener('dblclick', (event) => {
-    const tab = event.target.closest('[data-sheet-tab]');
+  // FIX40-C: rename was double-click only (title-only hint) — no
+  // keyboard or touch path, and focus fell to <body> after saving.
+  // F2 on the focused tab renames; focus returns to the tab.
+  const renameSheetTab = (tab) => {
     if (!tab || readOnly) return;
     const idx = Number(tab.dataset.sheetTab);
     const input = document.createElement('input');
@@ -2439,19 +2459,33 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
     tab.replaceChildren(input);
     input.focus();
     input.select();
-    const done = (save) => {
+    let finished = false;
+    const done = (save, refocus = false) => {
+      if (finished) return;
+      finished = true;
       if (save && input.value.trim()) {
         const next = JSON.parse(serializeWorkbook(wb));
         next.sheets[idx].name = input.value.trim().slice(0, 31);
         commit(next);
       } else render();
+      if (refocus) tabsEl.querySelector(`[data-sheet-tab="${idx}"]`)?.focus();
     };
     input.addEventListener('keydown', (e) => {
       e.stopPropagation();
-      if (e.key === 'Enter') done(true);
-      if (e.key === 'Escape') done(false);
+      if (e.key === 'Enter') done(true, true);
+      if (e.key === 'Escape') done(false, true);
     });
     input.addEventListener('blur', () => done(true));
+  };
+  tabsEl.addEventListener('dblclick', (event) => {
+    renameSheetTab(event.target.closest('[data-sheet-tab]'));
+  });
+  tabsEl.addEventListener('keydown', (event) => {
+    if (event.key !== 'F2') return;
+    const tab = event.target.closest('[data-sheet-tab]');
+    if (!tab) return;
+    event.preventDefault();
+    renameSheetTab(tab);
   });
 
   container.querySelector('.sheet-import').addEventListener('change', async (event) => {

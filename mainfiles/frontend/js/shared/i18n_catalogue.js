@@ -6,10 +6,11 @@
  * sat/ks/mni/brx core; ar/es legacy core) lives in
  * ./i18n_packs/<code>.js and loads on demand when that language is
  * chosen — first load no longer ships 24 packs nobody picked.
- * PACK_META carries each pack's translated-key count and greeting
- * so coverage and the language picker stay honest without loading
- * every pack; regenerate with scripts/generate_i18n_meta.mjs after
- * editing any pack (its --check pins this file to the packs).
+ * PACK_META (translated-key count + greeting per pack) lives in
+ * ./i18n_pack_meta.js since FIX28-E — only the Settings language
+ * picker reads it, so it stays out of first load. Regenerate with
+ * scripts/generate_i18n_meta.mjs after editing any pack (its
+ * --check pins both files to the packs).
  */
 export const EN = {
   "new_chat": "New chat",
@@ -63,7 +64,7 @@ export const EN = {
   "notifications": "Notifications",
   "greeting": "Hello",
   "welcome_title": "Where should we start?",
-  "welcome_sub": "Ask anything. Switch models mid-conversation without losing context.",
+  "welcome_sub": "Ask anything. You can switch models in the middle of a chat — Sangam remembers the conversation.",
   "welcome_art_caption": "Sri Krishna teaching the Bhagavad Gita",
   "welcome_motif_caption": "A diya for new beginnings",
   "welcome_tagline": "Sangam means a confluence — many languages, many models, one place.",
@@ -74,7 +75,7 @@ export const EN = {
   "welcome_signin_btn": "Sign in",
   "welcome_begin": "Begin",
   "welcome_back": "Back to welcome",
-  "welcome_tap_hint": "Tap anywhere or press Enter to continue",
+  "welcome_tap_hint": "Click or tap anywhere, or press Enter, to continue",
   "sign_in": "Sign in",
   "sign_out": "Sign out",
   "create_account": "Create account",
@@ -134,7 +135,7 @@ export const EN = {
   "suggestion_summarize": "Summarize a document for me",
   "suggestion_explain": "Explain a tricky topic simply",
   "link_provider": "Connect a model to chat",
-  "link_provider_hint": "Add an API key in Settings or start Ollama for a free local model. Until then, notes, documents and automations already work without AI — and you can type a draft below; it is saved.",
+  "link_provider_hint": "Connect a model in Settings with its key (API key), or start Ollama for a free model on this computer. Notes, documents and automations already work without AI — and a draft you type below is saved.",
   "offline_banner": "You are offline — Sangam cannot reach its server right now.",
   "scroll_latest": "Scroll to latest",
   "find_in_chat": "Find in chat",
@@ -165,107 +166,4 @@ export const EN = {
   "chats_count.other": "{count} chats",
 };
 
-export const CATALOGUE_KEYS = ["new_chat","settings","send","stop","close","cancel","delete","save","search","home","chat","agents","knowledge","create","code","learn","library","insights","message_sangam","skip_to_conversation","toggle_theme","command_palette","collapse_sidebar","expand_sidebar","work","overview","calendar","email","workflows","reminders","money","shopping","places","health","add","edit","done","today","overdue","export","import","publish","share","revoke","history","run","search_chats","account","notifications","greeting","welcome_title","welcome_sub","welcome_art_caption","welcome_motif_caption","welcome_tagline","welcome_language","welcome_create_account","welcome_sign_in","welcome_create","welcome_signin_btn","welcome_begin","welcome_back","welcome_tap_hint","sign_in","sign_out","create_account","username","password","confirm_password","forgot_password","private_workspace","sign_in_desc","session_on_device","reset_password","connecting","language","choose_language","language_hint","search_languages","reply_language","reply_auto","reply_follow","fully_translated","partly_translated","back","retry","loading","yes","no","confirm","copy","copied","rename","archive","refresh","open_settings","open_menu","close_menu","filters","chat_history","personal_workspace","local_account","usage","keyboard_shortcuts","privacy_data","tools","tune","background","temporary","activity","attach_files","knowledge_sources","dictate","generate_image","choose_model","search_models","my_sources_only","suggestion_model","suggestion_code","suggestion_summarize","suggestion_explain","link_provider","link_provider_hint","offline_banner","scroll_latest","find_in_chat","chat_instructions","branches","compare_conversations","temporary_banner","error_dropped","error_not_sent","show_details","commands","open_new_tab","saved","something_wrong","cat_general","cat_appearance","cat_chat","cat_writing","cat_models","cat_usage","cat_agents","cat_knowledge","cat_research","cat_voice_output","cat_privacy","cat_devices","chats_count.one","chats_count.other"];
-
-export const PACK_META = {
-  "en": {
-    "translated": 151,
-    "greeting": "Hello"
-  },
-  "hi": {
-    "translated": 151,
-    "greeting": "नमस्ते"
-  },
-  "bn": {
-    "translated": 151,
-    "greeting": "নমস্কার"
-  },
-  "ta": {
-    "translated": 151,
-    "greeting": "வணக்கம்"
-  },
-  "te": {
-    "translated": 151,
-    "greeting": "నమస్కారం"
-  },
-  "mr": {
-    "translated": 151,
-    "greeting": "नमस्कार"
-  },
-  "gu": {
-    "translated": 151,
-    "greeting": "નમસ્તે"
-  },
-  "kn": {
-    "translated": 151,
-    "greeting": "ನಮಸ್ಕಾರ"
-  },
-  "ml": {
-    "translated": 151,
-    "greeting": "നമസ്കാരം"
-  },
-  "pa": {
-    "translated": 151,
-    "greeting": "ਸਤਿ ਸ੍ਰੀ ਅਕਾਲ"
-  },
-  "or": {
-    "translated": 151,
-    "greeting": "ନମସ୍କାର"
-  },
-  "as": {
-    "translated": 151,
-    "greeting": "নমস্কাৰ"
-  },
-  "ur": {
-    "translated": 151,
-    "greeting": "آداب"
-  },
-  "sa": {
-    "translated": 38,
-    "greeting": "नमस्ते"
-  },
-  "ne": {
-    "translated": 38,
-    "greeting": "नमस्ते"
-  },
-  "sd": {
-    "translated": 38,
-    "greeting": "سلام"
-  },
-  "kok": {
-    "translated": 38,
-    "greeting": "नमस्कार"
-  },
-  "mai": {
-    "translated": 38,
-    "greeting": "प्रणाम"
-  },
-  "doi": {
-    "translated": 38,
-    "greeting": "नमस्ते"
-  },
-  "sat": {
-    "translated": 38,
-    "greeting": "ᱡᱚᱦᱟᱨ"
-  },
-  "ks": {
-    "translated": 38,
-    "greeting": "آداب"
-  },
-  "mni": {
-    "translated": 38,
-    "greeting": "খুরুমজরি"
-  },
-  "brx": {
-    "translated": 38,
-    "greeting": "खुलुमबाय"
-  },
-  "ar": {
-    "translated": 54,
-    "greeting": "مرحباً"
-  },
-  "es": {
-    "translated": 54,
-    "greeting": "Hola"
-  }
-};
+export const CATALOGUE_KEYS = Object.keys(EN);

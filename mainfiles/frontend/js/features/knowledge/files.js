@@ -48,7 +48,7 @@ export async function renderFilesWorkspace(body) {
       <p class="settings-hint" aria-live="polite" data-project-status></p>
       <form class="artifact-pages" data-file-search>
         <label>Search files <input class="provider-key-input" type="search" maxlength="150" placeholder="Search files…" aria-label="Search files"></label>
-        <button class="btn-secondary">Search files</button>
+        <button class="btn-secondary" type="submit" aria-label="Search files now">Search</button>
       </form>
       <p class="settings-hint">Searches filenames and file text.</p>
       <details>
@@ -61,32 +61,32 @@ export async function renderFilesWorkspace(body) {
               <option value="">No project</option>
             </select>
           </label>
-          <button class="btn-secondary" type="submit" disabled>Upload</button>
+          <button class="btn-secondary" type="submit" disabled title="Choose files first" aria-label="Upload the chosen files">Upload</button>
         </form>
         <p id="${destinationHintId}" class="settings-hint" data-upload-destination aria-live="polite"></p>
         <p aria-live="polite" data-upload-status></p>
       </details>
       <details data-search-index>
-        <summary>Search index</summary>
-        <p class="settings-hint">How your files are split for search and chat answers. Refreshing re-splits files with your current chunk settings; a file that fails keeps its old search entries.</p>
-        <p aria-live="polite" data-index-summary>Open to check the search index.</p>
+        <summary>How files are prepared for search</summary>
+        <p class="settings-hint">Sangam splits your files into small pieces so search and chat can find the right part. Refreshing prepares them again with your current settings; a file that fails keeps its old pieces.</p>
+        <p aria-live="polite" data-index-summary>Open to check how your files are prepared.</p>
         <div class="artifact-pages">
           <button class="btn-secondary" type="button" data-index-refresh-needed disabled>Refresh files that need it</button>
           <button class="btn-secondary" type="button" data-index-refresh-all disabled>Refresh all files</button>
-          <button class="btn-secondary" type="button" data-index-stop hidden>Stop</button>
+          <button class="btn-secondary" type="button" data-index-stop hidden aria-label="Stop adding files to search">Stop</button>
           <button class="btn-secondary" type="button" data-index-resume hidden>Resume refreshing</button>
           <button class="btn-secondary" type="button" data-index-retry-failed hidden>Retry failed files</button>
         </div>
-        <progress data-index-progress hidden aria-label="Refreshing the search index"></progress>
+        <progress data-index-progress hidden aria-label="Preparing files for search again"></progress>
         <p aria-live="polite" data-index-status></p>
       </details>
       <p role="status" data-file-status></p>
       <p aria-live="polite" data-file-action-status></p>
       <button class="btn-secondary" type="button" data-file-retry hidden>Retry loading files</button>
       <ul aria-label="Uploaded files"></ul>
-      <nav class="artifact-pages" aria-label="File pages">
-        <button class="btn-secondary" type="button" data-previous disabled>Previous files</button>
-        <button class="btn-secondary" type="button" data-next disabled>Next files</button>
+      <nav class="artifact-pages" aria-label="File pages" hidden>
+        <button class="btn-secondary" type="button" data-previous disabled title="You are on the first page">Previous files</button>
+        <button class="btn-secondary" type="button" data-next disabled title="No more files after this page">Next files</button>
       </nav>
     </section>`;
   const section = body.querySelector('section');
@@ -146,6 +146,9 @@ export async function renderFilesWorkspace(body) {
     const targetId = uploadTarget?.id ?? scope.value;
     const missing = targetId !== '' && !projectNames.has(targetId);
     uploadButton.disabled = uploading || missing || !fileInput.files.length;
+    uploadButton.title = uploading ? 'Uploading is already running'
+      : missing ? 'Choose an upload destination first'
+      : !fileInput.files.length ? 'Choose files first' : '';
     uploadProject.value = targetId;
     if (missing) uploadProject.setAttribute('aria-invalid', 'true');
     else uploadProject.removeAttribute('aria-invalid');
@@ -296,6 +299,9 @@ export async function renderFilesWorkspace(body) {
     const viewUrl = `${getApiBaseUrl()}/files/${encodeURIComponent(file.id)}/view`;
     const preview = document.createElement('pre');
     preview.className = 'lib-skill-md';
+    preview.tabIndex = 0;
+    preview.setAttribute('role', 'region');
+    preview.setAttribute('aria-label', 'File preview text');
     preview.hidden = true;
     const viewer = document.createElement('div');
     viewer.hidden = true;
@@ -597,7 +603,9 @@ export async function renderFilesWorkspace(body) {
         : activeQuery ? searchNoResults(activeQuery) : projectId ? 'No files linked to this project.' : 'No uploaded files.';
       hasNextPage = Boolean(data.has_more);
       previous.disabled = page === 0;
+      previous.title = page === 0 ? 'You are on the first page' : '';
       next.disabled = sort.value === 'newest' ? !pageStarts[page + 1] : !hasNextPage;
+      next.title = next.disabled ? 'No more files after this page' : '';
       // R-55: no pager for an empty list.
       // D-P4-A3 (F-P2-17): no pager on a single page either — page 0
       // with no next page known. Later pages keep Previous; a next page
@@ -812,7 +820,12 @@ export async function renderFilesWorkspace(body) {
 
   function syncIndexButtons(needsWork = null) {
     refreshNeeded.disabled = reindexRunning || needsWork === 0;
+    // FIX34-C: a disabled button says why (hover + tooltip).
+    refreshNeeded.title = reindexRunning
+      ? 'Refreshing is already running'
+      : needsWork === 0 ? 'Every file is already up to date' : '';
     refreshAll.disabled = reindexRunning;
+    refreshAll.title = reindexRunning ? 'Refreshing is already running' : '';
     indexStop.hidden = !reindexRunning;
     indexResume.hidden = reindexRunning || !reindexResumeState;
     indexRetryFailed.hidden = reindexRunning || !reindexFailed.length;

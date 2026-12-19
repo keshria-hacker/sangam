@@ -114,8 +114,21 @@ export function noteVoiceReply(text) {
   const clean = cleanForSpeech(text);
   if (clean.length <= 280) { setVoiceCaption(clean); return; }
   // FIX5: truncate at a word boundary, not mid-word.
-  const cut = clean.lastIndexOf(' ', 280);
-  setVoiceCaption(`${clean.slice(0, cut > 40 ? cut : 280)}…`);
+  let cut = clean.lastIndexOf(' ', 280);
+  if (cut <= 40) cut = 280;
+  // FIX9-CHAT: never split a surrogate pair (emoji) at the cut.
+  const code = clean.charCodeAt(cut - 1);
+  if (code >= 0xD800 && code <= 0xDBFF) cut -= 1;
+  setVoiceCaption(`${clean.slice(0, cut)}…`);
+}
+
+// FIX9-CHAT: ctx.close()/resume() return undefined in some
+// browsers — .catch on undefined crashed barge-in before it fired.
+function settleCtxPromise(result) {
+  try { result?.catch?.(() => {}); } catch { /* noop */ }
+}
+function closeCtx(ctx) {
+  try { settleCtxPromise(ctx?.close?.()); } catch { /* noop */ }
 }
 
 // --- Speak-to-interrupt monitor -------------------------------------
@@ -152,7 +165,7 @@ async function startBargeMonitor() {
   // FIX4-CHAT-VOICE: a context created outside a user gesture can
   // start suspended — the analyser then reads silence forever and
   // speak-to-interrupt silently never fires.
-  void ctx.resume?.().catch(() => {});
+  try { settleCtxPromise(ctx.resume?.()); } catch { /* noop */ }
   let analyser;
   try {
     // FIX8-CHAT: source/analyser setup throwing left the mic
@@ -163,23 +176,27 @@ async function startBargeMonitor() {
     analyser.fftSize = 512;
     source.connect(analyser);
   } catch {
-    void ctx.close?.().catch(() => {});
+    closeCtx(ctx);
     stopBargeMonitor();
     return;
   }
   const samples = new Float32Array(analyser.fftSize);
   bargeLoudChecks = 0;
   bargeTimer = window.setInterval(() => {
-    analyser.getFloatTimeDomainData(samples);
+    try {
+      analyser.getFloatTimeDomainData(samples);
+    } catch {
+      // FIX9-CHAT: a dead analyser threw every 100 ms forever,
+      // mic open, monitor dead. Stop cleanly; tap Interrupt works.
+      stopBargeMonitor();
+      return;
+    }
     let sum = 0;
     for (const v of samples) sum += v * v;
     const rms = Math.sqrt(sum / samples.length);
     if (Date.now() - speakingSince > BARGE_GRACE_MS && rms > BARGE_RMS) {
       bargeLoudChecks += 1;
-      if (bargeLoudChecks >= BARGE_CHECKS) {
-        void ctx.close().catch(() => {});
-        bargeIn();
-      }
+      if (bargeLoudChecks >= BARGE_CHECKS) bargeIn();
     } else {
       bargeLoudChecks = 0;
     }
@@ -191,7 +208,7 @@ function stopBargeMonitor() {
   if (bargeTimer) { window.clearInterval(bargeTimer); bargeTimer = null; }
   if (bargeStream) {
     bargeStream.getTracks().forEach((t) => t.stop());
-    void bargeStream.__ctx?.close?.().catch(() => {});
+    closeCtx(bargeStream.__ctx);
     bargeStream = null;
   }
   bargeLoudChecks = 0;

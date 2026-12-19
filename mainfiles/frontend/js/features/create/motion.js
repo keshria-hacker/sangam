@@ -75,8 +75,8 @@ function renderStepsEditor(container, steps, onSteps) {
       <input type="text" class="provider-key-input" data-motion-step-title
         placeholder="Step title" aria-label="Step ${i + 1} title">
       <input type="number" class="provider-key-input" data-motion-step-t
-        min="0" step="0.5" placeholder="t (s)" aria-label="Step ${i + 1} time in seconds">
-      <button class="btn-secondary btn-sm" type="button" data-motion-step-remove>Remove</button>
+        min="0" step="0.5" placeholder="Seconds" aria-label="Step ${i + 1} time in seconds">
+      <button class="btn-secondary btn-sm" type="button" data-motion-step-remove aria-label="Remove step ${i + 1}">Remove</button>
     </div>`);
     row.querySelector('[data-motion-step-title]').value = step.title || '';
     row.querySelector('[data-motion-step-t]').value = step.t ?? 0;
@@ -136,7 +136,7 @@ function renderResult(container, result) {
   player.preload = 'metadata';
   player.src = video.url;
   player.setAttribute('data-motion-video', '');
-  player.style.maxWidth = '100%';
+  player.className = 'media-result-video';
   container.appendChild(player);
   const meta = el('<p class="settings-hint"></p>');
   meta.textContent = `Engine: ${result.engine || 'unknown'} · ${video.duration_s ?? '?'}s · `
@@ -201,16 +201,16 @@ export async function renderMotionSection(bodyEl) {
       </div>
       <p class="settings-hint" data-motion-engines>Checking engines…</p>
       <button class="btn-secondary btn-sm" type="button" data-motion-load-retry hidden>Try checking again</button>
-      <label>Template
+      <label class="motion-field">Template
         <select class="provider-key-input" data-motion-template aria-label="Starter template">
           <option value="">Blank scene…</option>
         </select>
       </label>
-      <label>Title
+      <label class="motion-field">Title
         <input type="text" class="provider-key-input" data-motion-title
           placeholder="Fourier series builds a square wave" aria-label="Scene title">
       </label>
-      <label>Scene code
+      <label class="motion-field">Scene code
         <textarea class="provider-key-input" data-motion-code rows="18"
           spellcheck="false" aria-label="Manim scene code"
           placeholder="from manim import *\n\n\nclass MyScene(Scene):\n    def construct(self):\n        ..."></textarea>
@@ -221,16 +221,16 @@ export async function renderMotionSection(bodyEl) {
         <div data-motion-steps></div>
         <button class="btn-secondary btn-sm" type="button" data-motion-add-step>Add step</button>
       </div>
-      <label>Quality
+      <label class="motion-field motion-quality">Quality
         <select class="provider-key-input" data-motion-quality aria-label="Render quality">
           <option value="low">Low (480p, fastest)</option>
           <option value="medium" selected>Medium (720p)</option>
           <option value="high">High (1080p)</option>
         </select>
       </label>
-      <div>
-        <button class="btn" type="button" data-motion-render>Render video</button>
-        <button class="btn-secondary" type="button" data-motion-send-chat disabled>Send video to chat</button>
+      <div class="motion-actions">
+        <button class="btn-primary" type="button" data-motion-render>Render video</button>
+        <button class="btn-secondary" type="button" data-motion-send-chat disabled title="Render a video first — then you can send it to chat">Send video to chat</button>
       </div>
       <p class="settings-hint" data-motion-status role="status"></p>
       <button class="btn-secondary btn-sm" type="button" data-motion-poll-retry hidden>Check the render again</button>
@@ -247,6 +247,15 @@ export async function renderMotionSection(bodyEl) {
   const qualitySelect = bodyEl.querySelector('[data-motion-quality]');
   const renderBtn = bodyEl.querySelector('[data-motion-render]');
   const sendChatBtn = bodyEl.querySelector('[data-motion-send-chat]');
+  // FIX39-C: a disabled Send with no reason read as broken; the
+  // title says what unlocks it and clears once it can be used.
+  const setSendChatDisabled = (v) => {
+    sendChatBtn.disabled = v;
+    sendChatBtn.title = v
+      ? (sendChatBtn.textContent.trim() === 'Sent to chat'
+        ? 'Already sent to chat' : 'Render a video first — then you can send it to chat')
+      : '';
+  };
   const statusLine = bodyEl.querySelector('[data-motion-status]');
   const resultBox = bodyEl.querySelector('[data-motion-result]');
   const historyBox = bodyEl.querySelector('[data-motion-history]');
@@ -290,7 +299,7 @@ export async function renderMotionSection(bodyEl) {
     const mine = ++showSeq;
     currentJob = job;
     currentResult = null;
-    sendChatBtn.disabled = true;
+    setSendChatDisabled(true);
     try {
       const data = await (await apiGet(`/media-jobs/${encodeURIComponent(job.id)}`)).json();
       if (mine !== showSeq || disposed) return;
@@ -301,10 +310,10 @@ export async function renderMotionSection(bodyEl) {
         renderResult(resultBox, result);
         const alreadySent = sentForJobId === job.id && sentChatId;
         sendChatBtn.textContent = alreadySent ? 'Sent to chat' : 'Send video to chat';
-        sendChatBtn.disabled = Boolean(alreadySent);
+        setSendChatDisabled(Boolean(alreadySent));
         syncStaleNote();
       } else if (data.status === 'failed') {
-        statusLine.textContent = `Render failed: ${data.error || 'unknown error'}`;
+        statusLine.textContent = `Render failed: ${data.error || 'Sangam did not say why. Try again.'}`;
         resultBox.innerHTML = '';
       } else {
         statusLine.textContent = `Job ${data.status}…`;
@@ -478,7 +487,7 @@ export async function renderMotionSection(bodyEl) {
     statusLine.textContent = 'Starting render…';
     resultBox.innerHTML = '';
     currentResult = null;
-    sendChatBtn.disabled = true;
+    setSendChatDisabled(true);
     try {
       const created = await (await apiPost('/media-jobs', {
         kind: 'motion',
@@ -514,7 +523,7 @@ export async function renderMotionSection(bodyEl) {
       showToast({ type: 'error', title: 'No model available to open a chat.' });
       return;
     }
-    sendChatBtn.disabled = true;
+    setSendChatDisabled(true);
     try {
       // The video belongs to the rendered scene, so its title does
       // too — not whatever the title box says now. A retry after a
@@ -557,8 +566,8 @@ export async function renderMotionSection(bodyEl) {
     } finally {
       // Stay disabled once sent (a second click made a second chat);
       // re-enable only for a retry of an unsent video.
-      sendChatBtn.disabled = !currentResult
-        || (sentForJobId === jobToSend.id && messageSentForJobId === jobToSend.id);
+      setSendChatDisabled(!currentResult
+        || (sentForJobId === jobToSend.id && messageSentForJobId === jobToSend.id));
     }
   });
 

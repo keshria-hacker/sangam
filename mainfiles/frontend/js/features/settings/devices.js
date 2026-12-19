@@ -22,9 +22,9 @@
  *   on a non-loopback host. (A fully global banner would need an
  *   app.js hook, which is out of this batch's scope.)
  */
-import { apiDelete, apiGet, apiPost } from '../../shared/http.js';
+import { apiDelete, apiGet, apiPost, plainApiMessage } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
-import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
+import { escapeHtml, setWorkspaceDraftStatus, plural } from '../../shared/utils.js';
 import { getSetting, setSetting } from '../../shared/settings_store.js';
 
 
@@ -138,7 +138,7 @@ export async function renderDevicesSection(container, options = {}) {
   const renderUnreachable = () => {
     body.innerHTML = `<div class="devices-unreachable">
       <p>Can't reach your Sangam — connect to the same Wi-Fi as your laptop.</p>
-      <button type="button" class="btn-secondary" data-devices-retry>Retry</button>
+      <button type="button" class="btn-secondary" data-devices-retry aria-label="Retry loading devices">Retry</button>
     </div>`;
     body.querySelector('[data-devices-retry]').addEventListener('click', (event) => {
       if (event.currentTarget.disabled) return;
@@ -214,7 +214,7 @@ export async function renderDevicesSection(container, options = {}) {
     <h4>Link your phone</h4>
     <div data-link-card></div>
     <p class="settings-hint" data-device-status role="status"></p>
-    <h4>Pairings waiting for you <button type="button" class="btn-secondary btn-sm" data-pairings-refresh>Refresh</button></h4>
+    <h4>Pairings waiting for you <button type="button" class="btn-secondary btn-sm" data-pairings-refresh aria-label="Refresh pairings waiting for you">Refresh</button></h4>
     <div data-pairings-list></div>
     <h4>Paired devices</h4>
     <div data-paired-list></div>
@@ -511,7 +511,7 @@ export async function renderDevicesSection(container, options = {}) {
         try {
           const resp = await apiPost(`/devices/pairing/${btn.dataset.approvePairing}/approve`, {}, false);
           const data = await resp.json();
-          if (!resp.ok) throw new Error(data.detail || `Approve failed (${resp.status})`);
+          if (!resp.ok) throw new Error(plainApiMessage(resp.status, data.detail));
           if (!wrap.isConnected) return;
           showToast({ type: 'success', message: 'Pairing approved. The phone is signing in.' });
           await refreshPairings();
@@ -525,7 +525,7 @@ export async function renderDevicesSection(container, options = {}) {
         try {
           const resp = await apiPost(`/devices/pairing/${btn.dataset.denyPairing}/deny`, {}, false);
           const data = await resp.json();
-          if (!resp.ok) throw new Error(data.detail || `Deny failed (${resp.status})`);
+          if (!resp.ok) throw new Error(plainApiMessage(resp.status, data.detail));
           if (!wrap.isConnected) return;
           showToast({ type: 'info', message: 'Pairing denied.' });
           await refreshPairings();
@@ -579,7 +579,7 @@ export async function renderDevicesSection(container, options = {}) {
       bindWrite(btn, 'Revoking device…', async () => {
         try {
           const resp = await apiDelete(`/devices/${btn.dataset.revokeDevice}`, false);
-          if (!resp.ok) throw new Error(`Revoke failed (${resp.status})`);
+          if (!resp.ok) throw new Error(plainApiMessage(resp.status));
           if (!wrap.isConnected) return;
           showToast({ type: 'success', message: 'Device revoked. Its token stops working immediately.' });
           const r = await fetchJson('/devices');
@@ -599,9 +599,9 @@ export async function renderDevicesSection(container, options = {}) {
         try {
           const resp = await apiPost('/devices/revoke-all', {}, false);
           const data = await resp.json();
-          if (!resp.ok) throw new Error(data.detail || `Revoke all failed (${resp.status})`);
+          if (!resp.ok) throw new Error(plainApiMessage(resp.status, data.detail));
           if (!wrap.isConnected) return;
-          showToast({ type: 'success', message: `Revoked ${data.revoked || 0} device(s).` });
+          showToast({ type: 'success', message: `Revoked ${plural(data.revoked, 'device')}.` });
           const r = await fetchJson('/devices');
           if (r.ok && wrap.isConnected) renderPaired(r.data?.devices || []);
         } catch (e) {
@@ -635,7 +635,7 @@ export async function renderDevicesSection(container, options = {}) {
       try {
         const resp = await apiPost('/devices/cert/regenerate', {}, false);
         const data = await resp.json();
-        if (!resp.ok) throw new Error(data.detail || `Regenerate failed (${resp.status})`);
+        if (!resp.ok) throw new Error(plainApiMessage(resp.status, data.detail));
         if (!wrap.isConnected) return;
         clearInterval(countdown);
         wrap.removeAttribute('data-settings-retain');
@@ -742,7 +742,7 @@ export async function renderDevicesSection(container, options = {}) {
           Or open <code>${escapeHtml(data.lan_url)}/pair</code> on the phone and type the code:</p>
         <div class="pair-code" data-pair-code>${escapeHtml(data.code)}</div>
         <p class="settings-hint" data-pair-countdown>Code expires at ${escapeHtml(fmtTime(data.expires_at))}</p>
-        <p class="settings-hint" data-pair-live-note></p>
+        <p class="settings-hint" data-pair-live-note role="status"></p>
         <p class="settings-hint">Exact address in the QR (type it on the phone if scanning
           fails):<br><code class="cert-fingerprint">${escapeHtml(data.pair_url || data.payload)}</code></p>
         <p class="settings-hint">Certificate fingerprint: <code>${fingerprint
@@ -807,7 +807,7 @@ export async function renderDevicesSection(container, options = {}) {
       try {
         const resp = await apiPost('/devices/pairing/start', { device_name: draft || 'Phone' }, false);
         const data = await resp.json();
-        if (!resp.ok) throw new Error(data.detail || `Pairing failed (${resp.status})`);
+        if (!resp.ok) throw new Error(plainApiMessage(resp.status, data.detail));
         if (!wrap.isConnected) return;
         submittedName = draft;
         syncDraft();

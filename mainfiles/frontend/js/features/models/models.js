@@ -111,8 +111,7 @@ export async function loadProvidersAndModels(force = false) {
   // selectModel path below still covers the no-default case.
   try {
     const saved = String(getSetting('defaultModel') || '');
-    const local = saved.match(/^ollama::ollama\/(.+)$/)
-      || saved.match(/^ollama\/(.+)$/);
+    const local = saved.match(/^ollama(?:::|\/|:)(?:ollama\/)?(.+)$/);
     if (local) warmLocalModel({ provider: 'ollama', name: local[1] });
   } catch { /* warm-up is best-effort */ }
   catalogRequest?.abort();
@@ -162,7 +161,7 @@ export async function loadProvidersAndModels(force = false) {
     if (!models.length) {
       if (partial) {
         if (getSelectedModel()) selectionRequired = true;
-        clearSelectedModel('Choose a model', 'Some provider catalogs are unavailable');
+        clearSelectedModel('Choose a model', 'Some providers could not load their models');
         renderProviderFilters();
         renderModelList(elements.modelSearch?.value);
       } else {
@@ -272,6 +271,9 @@ function setModelButtonName(name) {
   if (!button) return;
   button.querySelector('.model-name').textContent = name;
   button.setAttribute('aria-label', `Model: ${name}. Click to switch models or providers.`);
+  // FIX35-C: at 320px the name ellipsises (107px in a 48px slot);
+  // the tooltip must carry the full name, not only generic words.
+  button.title = `Model: ${name} — click to switch models or providers.`;
 }
 
 function clearSelectedModel(name, description) {
@@ -406,6 +408,9 @@ function modelGroupLabel(providerId, info) {
   return `${info.label} · ${info.statusLabel}`;
 }
 
+const syncListFade = (list) => list?.classList.toggle('menu-more-below',
+  list.scrollHeight - list.scrollTop - list.clientHeight > 4);
+
 export function renderModelList(filter = '') {
   const list = elements.modelList;
   if (!list) return;
@@ -421,9 +426,9 @@ export function renderModelList(filter = '') {
   list.innerHTML = '';
   if (catalogState === 'stale' || catalogState === 'error' || catalogState === 'partial') {
     const notice = catalogState === 'partial' ? PARTIAL_CATALOG_NOTICE
-      : catalogState === 'stale' ? catalogRefreshFailed ? 'Refresh failed. Showing the last loaded catalog.' : 'Showing the last loaded catalog while it refreshes.' : 'The model catalog could not load.';
+      : catalogState === 'stale' ? catalogRefreshFailed ? 'Refresh failed. Showing the last loaded models.' : 'Showing the last loaded models while they refresh.' : 'Models could not load.';
     list.innerHTML = `<p role="status" class="no-results">${notice}</p>
-      <button type="button" class="btn-secondary" data-retry-models>Retry model catalog</button>`;
+      <button type="button" class="btn-secondary" data-retry-models>Try loading models again</button>`;
     list.querySelector('[data-retry-models]').addEventListener('click', () => {
       elements.modelSearch.focus();
       void loadProvidersAndModels(true);
@@ -432,7 +437,7 @@ export function renderModelList(filter = '') {
 
   const models = getModels();
   if (models.length && catalogState === 'loading') {
-    list.insertAdjacentHTML('afterbegin', '<p role="status" class="no-results">Refreshing model catalog…</p>');
+    list.insertAdjacentHTML('afterbegin', '<p role="status" class="no-results">Refreshing models…</p>');
   }
   if (!models.length) {
     restoreFocus();
@@ -443,7 +448,7 @@ export function renderModelList(filter = '') {
     if (catalogState === 'error' || catalogState === 'partial') {
       return;
     }
-    list.innerHTML = `<div class="no-results">No selectable models yet.<br><button class="btn-secondary" type="button" id="openProviderSettingsBtn">Link a provider key or start Ollama</button></div>`;
+    list.innerHTML = `<div class="no-results">No models to choose from yet. Connect a model in Settings, or start Ollama for a free model on this computer.<br><button class="btn-secondary" type="button" id="openProviderSettingsBtn">Open Settings to connect a model</button></div>`;
     $('#openProviderSettingsBtn')?.addEventListener('click', () => {
       closeModelDropdown();
       import('../settings/open.js').then((m) => m.openSettings());
@@ -460,6 +465,7 @@ export function renderModelList(filter = '') {
     },
   });
   restoreFocus();
+  syncListFade(list);
 }
 
 function appendModelChoices(list, filter, { selectedId, providerFilter = 'all', choose, choices = null }) {
@@ -516,7 +522,9 @@ function appendModelChoices(list, filter, { selectedId, providerFilter = 'all', 
       const deeper = [m.description, capabilities.length
         ? `Can: ${capabilities.map((c) => c.toLowerCase()).join(', ')}` : '',
         ctxStr ? `${ctxStr} context` : ''].filter(Boolean).join(' · ');
-      if (deeper) opt.title = deeper;
+      // FIX35-C: a long model name ellipsises in its row; the tooltip
+      // starts with the full name, then the deeper detail.
+      opt.title = deeper ? `${m.name || m.id} — ${deeper}` : (m.name || m.id);
       opt.setAttribute('aria-label',
         `${m.name || m.id}. ${plain}.${m.id === selectedId ? ' Selected.' : ''}${deeper ? ` ${deeper}` : ''}`);
       opt.innerHTML = `
@@ -570,6 +578,7 @@ export function wireWorkspaceModelPicker(trigger, { selectedId, choose, signal }
     trigger.dataset.modelId = id || '';
     trigger.textContent = label;
     trigger.setAttribute('aria-label', `Model: ${label}`);
+    trigger.title = `Model: ${label} — click to switch models.`;
     if (dialog?.open) render();
   }
 
@@ -582,11 +591,11 @@ export function wireWorkspaceModelPicker(trigger, { selectedId, choose, signal }
     const choices = [...getModels()].sort((a, b) =>
       (_pinned.includes(b.id) ? 1 : 0) - (_pinned.includes(a.id) ? 1 : 0));
     list.replaceChildren();
-    const status = catalogState === 'loading' ? (choices.length ? 'Refreshing model catalog…' : 'Loading models…')
-      : catalogState === 'stale' ? catalogRefreshFailed ? 'Refresh failed. Showing the last loaded catalog.' : 'Showing the last loaded catalog while it refreshes.'
+    const status = catalogState === 'loading' ? (choices.length ? 'Refreshing models…' : 'Loading models…')
+      : catalogState === 'stale' ? catalogRefreshFailed ? 'Refresh failed. Showing the last loaded models.' : 'Showing the last loaded models while they refresh.'
         : catalogState === 'partial' ? PARTIAL_CATALOG_NOTICE
-          : catalogState === 'error' ? 'The model catalog could not load.'
-          : choices.length ? '' : 'No selectable models. Link a provider in Settings or start Ollama.';
+          : catalogState === 'error' ? 'Models could not load.'
+          : choices.length ? '' : 'No models to choose yet. Link a provider in Settings or start Ollama.';
     if (status) {
       const note = document.createElement('p');
       note.className = 'settings-hint';
@@ -598,7 +607,7 @@ export function wireWorkspaceModelPicker(trigger, { selectedId, choose, signal }
       const retry = document.createElement('button');
       retry.type = 'button';
       retry.className = 'btn-secondary';
-      retry.textContent = 'Retry model catalog';
+      retry.textContent = 'Try loading models again';
       retry.addEventListener('click', () => {
         search.focus();
         void loadProvidersAndModels(true);
@@ -614,6 +623,7 @@ export function wireWorkspaceModelPicker(trigger, { selectedId, choose, signal }
         },
       });
     }
+    syncListFade(list);
     if (focused) {
       const option = focusedId && [...list.querySelectorAll('[data-model-id]')]
         .find((item) => item.dataset.modelId === focusedId);
@@ -638,6 +648,8 @@ export function wireWorkspaceModelPicker(trigger, { selectedId, choose, signal }
     list = dialog.querySelector('.model-list');
     dialog.querySelector('button').addEventListener('click', () => dialog?.close());
     search.addEventListener('input', render);
+    list.addEventListener('scroll', () => syncListFade(list),
+      { passive: true });
     dialog.addEventListener('keydown', (event) => {
       if (event.key === 'Escape') event.stopPropagation();
       else navigateModelChoices(event, search, list);
@@ -772,19 +784,51 @@ function updateProviderLabels() {
   }
 }
 
+// FIX31-A: cap above the anchor (dvh cap: y=-40 at 1440x500).
+function fitModelDropdown() {
+  const d = elements.modelDropdown, host = elements.modelSelector;
+  if (!d || !host?.classList.contains('open')) return;
+  const composer = d.closest('.composer');
+  d.style.bottom = window.innerWidth >= 641 && composer
+    ? `${host.getBoundingClientRect().top
+        - composer.getBoundingClientRect().top + host.offsetHeight + 8}px`
+    : '';
+  d.style.maxHeight = `${Math.max(160, Math.min(440,
+    d.getBoundingClientRect().bottom - 14))}px`;
+}
+
 /**
  * Open model dropdown.
  */
 export function openModelDropdown() {
+  // FIX23-UI: one composer surface at a time — announce so chat.js
+  // closes More + Sources instead of stacking under this menu.
+  window.dispatchEvent(new CustomEvent('sangam:composer-surface-open',
+    { detail: { surface: 'model' } }));
   // FIX6-SPEED: opening the picker is a strong "about to chat"
   // signal — re-warm the selected local model (expiry-gated in
   // warmLocalModel, single-flighted on the backend).
   warmLocalModel(getSelectedModel());
   elements.modelSelector.classList.add('open');
+  fitModelDropdown();
   elements.modelSelectorBtn.setAttribute('aria-expanded', 'true');
   elements.modelSearch.value = '';
   elements.modelSearchClear?.classList.add('hidden');
   renderModelList();
+  // FIX25-UI: the selected model must be visible when the menu
+  // opens — measured clipped to a sliver below the fold (its group
+  // sits under the Auto picks), so the check on the current model
+  // was nowhere to be seen. Scroll the list lane the minimum
+  // amount; never scroll the page behind the menu.
+  const list = elements.modelList;
+  const selected = list?.querySelector('.model-option.selected');
+  if (list && selected) {
+    const lane = list.getBoundingClientRect();
+    const row = selected.getBoundingClientRect();
+    if (row.bottom > lane.bottom) list.scrollTop += row.bottom - lane.bottom + 6;
+    else if (row.top < lane.top) list.scrollTop -= lane.top - row.top + 6;
+  }
+  syncListFade(list);
   elements.modelSearch.focus();
   document.addEventListener('click', outsideModelDropdown, true);
 }
@@ -864,12 +908,12 @@ export async function renderProviderStatusList() {
     let healthBadge = '';
     if (cs) {
       if (cs.circuit === 'open') {
-        healthBadge = `<span class="provider-health provider-health-open" title="Circuit open — cooling down">cooldown</span>`;
+        healthBadge = `<span class="provider-health provider-health-open" title="Paused after errors — cooling down before Sangam tries it again">Cooling down</span>`;
       } else if (cs.circuit === 'half_open') {
-        healthBadge = `<span class="provider-health provider-health-half" title="Testing recovery">recovering</span>`;
+        healthBadge = `<span class="provider-health provider-health-half" title="Testing whether it works again">Checking again</span>`;
       }
       if (cs.quota && cs.quota.remaining === 0) {
-        healthBadge += ` <span class="provider-health provider-health-quota" title="Hourly quota exhausted">quota</span>`;
+        healthBadge += ` <span class="provider-health provider-health-quota" title="Hourly limit reached">Hourly limit used</span>`;
       }
     }
     return `
@@ -892,6 +936,14 @@ export function initModelSelector() {
   // Refresh model list when Smart gateway (or another source) syncs new models
   window.addEventListener('sangam:models-changed', () => { loadProvidersAndModels(true); });
 
+  elements.modelList?.addEventListener('scroll',
+    () => syncListFade(elements.modelList), { passive: true });
+  window.addEventListener('resize', fitModelDropdown);
+  elements.modelSelectorBtn?.addEventListener('keydown', (e) => {
+    if (!['ArrowDown', 'ArrowUp'].includes(e.key)) return;
+    e.preventDefault();
+    if (!elements.modelSelector.classList.contains('open')) openModelDropdown();
+  });
   elements.modelSelectorBtn?.addEventListener('click', (e) => {
     e.stopPropagation();
     elements.modelSelector.classList.contains('open') ? closeModelDropdown() : openModelDropdown();

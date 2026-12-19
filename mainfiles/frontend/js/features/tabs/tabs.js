@@ -31,7 +31,11 @@ import {
   discardWorkspaceDocumentDrafts, hasWorkspaceDocumentDrafts,
 } from '../create/document_drafts.js';
 import { resolveFeature, getFeatureRenderer, featuresByGroup, GROUP_LABELS, prefetchFeature } from './features.js';
-import { observeSurface } from '../../shared/surface.js';
+// FIX10-PERF: shared/surface.js (7.7 KB gz) is only needed when a
+// non-chat tab first mounts, so it is dynamic-imported in mountTab
+// (in parallel with the tab's own renderer) instead of riding the
+// first load. mountTab awaits it before rendering, so the surface
+// observer is still installed before the first mutation paints.
 import { t as tr } from '../../shared/i18n.js';
 import { escapeHtml } from '../../shared/utils.js';
 
@@ -451,7 +455,7 @@ function openTabPicker(fromEnd = false) {
   picker.innerHTML = `
     <div class="tab-picker-search">
       <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
-      <input type="search" data-picker-search-input placeholder="Search all features…"
+      <input type="search" data-picker-search-input enterkeyhint="search" autocapitalize="none" spellcheck="false" placeholder="Search all features…"
         aria-label="Search all features" autocomplete="off">
     </div>
     <div class="tab-picker-list" data-picker-list>
@@ -470,10 +474,10 @@ function openTabPicker(fromEnd = false) {
           <i class="fa-solid ${def.icon}" aria-hidden="true"></i><span class="tab-picker-page-text"><span>${esc(def.i18nKey ? tr(def.i18nKey) : def.title)}</span>${pageNames(tool) ? `<small>${esc(pageNames(tool))}</small>` : ''}</span>
         </button>`).join('')}
       ${current ? groupHtml(current, `In ${GROUP_LABELS[current.dest] || current.dest}`) : ''}
-      <button type="button" class="tab-picker-all" data-picker-all aria-expanded="false">
+      <button type="button" class="tab-picker-all" data-picker-all aria-expanded="false" aria-controls="tabPickerOthers">
         <i class="fa-solid fa-chevron-down" aria-hidden="true"></i><span>All features</span>
       </button>
-      <div data-picker-others hidden>
+      <div data-picker-others id="tabPickerOthers" hidden>
         ${others.map((g) => groupHtml(g, GROUP_LABELS[g.dest] || g.dest)).join('')}
       </div>
       <p class="tab-picker-empty" data-picker-empty role="status" hidden>No feature matches. Try another word, or press Ctrl+P.</p>
@@ -487,7 +491,11 @@ function openTabPicker(fromEnd = false) {
   const buttonRect = addButton.getBoundingClientRect();
   picker.style.maxHeight = `${Math.max(0, Math.min(innerHeight * 0.7, innerHeight - buttonRect.bottom - 12))}px`;
   picker.style.top = `${buttonRect.bottom + 6}px`;
-  picker.style.left = `${Math.max(8, Math.min(buttonRect.right - picker.offsetWidth, innerWidth - picker.offsetWidth - 8))}px`;
+  // FIX19-UI: anchor the picker's left edge to the "+" trigger
+  // (right-aligning put it at x89 over the sidebar at 1440px while
+  // the trigger sat at x373 — a menu detached from its button).
+  // Clamp only when the trigger is near the right edge.
+  picker.style.left = `${Math.max(8, Math.min(buttonRect.left, innerWidth - picker.offsetWidth - 8))}px`;
   addButton.setAttribute('aria-expanded', 'true');
   addButton.setAttribute('aria-controls', picker.id);
 
@@ -567,7 +575,10 @@ function openTabPicker(fromEnd = false) {
   const choose = (event, open) => {
     closeTabPicker();
     const id = open();
-    if (event.detail === 0 && id) document.getElementById(`tab-${id}`)?.focus({ preventScroll: true });
+    // FIX33-A: only keyboard picks (detail 0) landed focus; a mouse
+    // pick removed the focused picker row and dropped focus to
+    // <body>. Land on the new tab either way.
+    if (id) document.getElementById(`tab-${id}`)?.focus({ preventScroll: true });
   };
   picker.querySelector('[data-new-chat-workspace]').addEventListener('click', (event) => {
     choose(event, () => openChatWorkspace());
@@ -597,10 +608,10 @@ function openTabPicker(fromEnd = false) {
   else searchInput.focus();
 }
 
-// OPT-8: the feature-flag cache lives in shared/features.js now — the old
-// local getFeatures() had no callers and its cache was never invalidated.
-// Re-exported so existing importers keep working.
-export { getFeatures, invalidateFeatureCache } from '../../shared/features.js';
+// OPT-8: the feature-flag cache lives in shared/features.js.
+// FIX9-SPEED: the re-export of getFeatures/invalidateFeatureCache
+// from here had no importers and dragged shared/features.js into
+// the first-load graph; feature modules import it directly.
 
 let draggedTabId = null;
 let closeTabActions = null;
@@ -706,8 +717,11 @@ function openTabActions(tab, anchor, x, y) {
   }
   document.body.appendChild(menu);
   const rect = anchor.getBoundingClientRect();
-  menu.style.left = `${Math.max(0, Math.min(x ?? rect.left, innerWidth - menu.offsetWidth))}px`;
-  menu.style.top = `${Math.max(0, Math.min(y ?? rect.bottom, innerHeight - menu.offsetHeight))}px`;
+  // FIX13-UITABS: one 6px gap under the tab (keyboard-opened) and an
+  // 8px viewport margin, like the tab picker — the menu used to sit
+  // flush against the strip / screen edge.
+  menu.style.left = `${Math.max(8, Math.min(x ?? rect.left, innerWidth - menu.offsetWidth - 8))}px`;
+  menu.style.top = `${Math.max(8, Math.min(y ?? rect.bottom + 6, innerHeight - menu.offsetHeight - 8))}px`;
   const buttons = [...menu.querySelectorAll('button')];
   menu.addEventListener('keydown', (event) => moveMenuFocus(event, buttons, close));
   menu.addEventListener('focusout', (event) => {
@@ -733,7 +747,11 @@ function updateTabLabel(tab, element) {
   const mount = document.getElementById(`tabbody-${tab.id}`);
   const dirty = hasUnsavedDocument(mount);
   const note = hasUnsavedNote(mount);
-  const workspace = hasWorkspaceDraft(mount) || hasRestorableChatDraft(tab);
+  // FIX13-UITABS: Boolean() is load-bearing — hasRestorableChatDraft
+  // returns undefined for ordinary tabs, and toggleAttribute(name,
+  // undefined) TOGGLES the attribute on, so every tool tab wore a
+  // false "unsaved" dot (measured on Overview/Settings/Library/…).
+  const workspace = Boolean(hasWorkspaceDraft(mount) || hasRestorableChatDraft(tab));
   const beside = tab.id === besideTabId;
   element.toggleAttribute('data-unsaved-document', dirty);
   element.toggleAttribute('data-unsaved-note', note);
@@ -908,6 +926,12 @@ function initTabKeyboard() {
     tabs[next].focus();
     // Activate on focus (automatic activation)
     tabs[next].click();
+    // FIX11-UI: activating Chat restores the saved composer caret,
+    // which threw an arrow-key journey out of the strip (Home landed
+    // in the composer). Arrow/Home/End navigation keeps focus on the
+    // tab (strip re-renders on switch, so re-query); a mouse click
+    // or Enter still restores the caret place.
+    strip.querySelectorAll('[role="tab"]')[next]?.focus();
   });
 }
 
@@ -1296,8 +1320,17 @@ async function mountTab(tab) {
   // Settings and feature tabs) get the shared composition layer —
   // one-line explanations + Show details, one primary per panel,
   // designed empty/loading states. Chat and attachment views keep
-  // their own internals untouched.
-  if (tab.tool !== CHAT_WORKSPACE && !tab.attachment) observeSurface(container);
+  // their own internals untouched. FIX10-PERF: the layer loads
+  // lazily (see the import note at the top); the promise starts now
+  // so it fetches in parallel with the tab renderer, and renderTool
+  // awaits it before rendering so composition still precedes paint.
+  // A failed load degrades to the uncomposed surface, never a
+  // tab that cannot open.
+  const surfaceReady = (tab.tool !== CHAT_WORKSPACE && !tab.attachment)
+    ? import('../../shared/surface.js')
+      .then((m) => m.observeSurface(container))
+      .catch(() => {})
+    : null;
   if (tab.tool === CHAT_WORKSPACE) {
     try {
       const { mountChatWorkspace } = await import('../chat/chat.js');
@@ -1348,6 +1381,8 @@ async function mountTab(tab) {
     try {
       const render = tab.attachment ? (await import('../chat/attachment_view.js')).renderChatAttachment
         : tab.isFeature ? await getFeatureRenderer(tab.featId) : renderers[tab.tool];
+      // FIX10-PERF: observer installed before the render mutations.
+      if (surfaceReady) await surfaceReady;
       if (!container.isConnected) return;
       if (typeof render !== 'function') throw new Error('This workspace is temporarily unavailable.');
       loading.remove();
@@ -1602,7 +1637,7 @@ function initPanelDivider() {
   divider.setAttribute('aria-label', 'Resize side panel');
   divider.setAttribute('aria-valuemin', '30');
   divider.setAttribute('aria-valuemax', '70');
-  divider.title = 'Drag to resize the side panel. Arrow keys work too; double-click resets.';
+  divider.title = 'Drag to resize the side panel. Arrow keys work too; Enter or double-click resets.';
   workspace.append(divider);
   const apply = (share, persist) => {
     const clamped = Math.min(70, Math.max(30, Math.round(share)));
@@ -1638,6 +1673,7 @@ function initPanelDivider() {
     else if (event.key === 'ArrowRight') apply(panelShare() - step * towardPanel, true);
     else if (event.key === 'Home') apply(30, true);
     else if (event.key === 'End') apply(70, true);
+    else if (event.key === 'Enter') apply(50, true); // FIX40-C: dblclick reset, keyboard twin
     else return;
     event.preventDefault();
   });
@@ -1711,8 +1747,10 @@ export function initTabs() {
   initTabKeyboard();
   const addButton = $('#tabAdd');
   addButton?.setAttribute('aria-haspopup', 'dialog');  // P8 picker is a dialog with search + buttons
-  addButton?.addEventListener('click', (e) => {
-    e.stopPropagation();
+  addButton?.addEventListener('click', () => {
+    // No stopPropagation: other menus' outside-click close (profile)
+    // must see this click, or two menus stay open at once. The
+    // picker's own document handler already ignores #tabAdd.
     openTabPicker();
   });
   addButton?.addEventListener('keydown', (event) => {

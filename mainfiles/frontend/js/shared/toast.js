@@ -17,7 +17,26 @@ const VISIBLE_TOASTS = new Map(); // dedupKey -> toast element
  * @param {string} [options.message] - Toast message
  * @param {number} [options.duration=4200] - Auto-dismiss duration in ms
  */
-export function showToast({ type = 'info', title = '', message = '', duration = 4200 }) {
+// FIX19-CONTENT: an Error object (or raw "HTTP 500") handed over
+// made reading time NaN — instant dismissal, class name shown.
+function plainToastText(value) {
+  let text = value instanceof Error ? value.message : String(value ?? '');
+  text = text.replace(/^(?:ApiError|Error|TypeError|RangeError):\s*/, '');
+  if (/^HTTP \d{3}$/.test(text.trim())
+      || ['Internal Server Error', 'Internal server error',
+        'Request validation failed', 'Failed to fetch'].includes(text.trim())) {
+    return 'Something went wrong in Sangam. Try again.';
+  }
+  return text;
+}
+
+export function showToast({ type = 'info', title = '', message = '', duration }) {
+  title = plainToastText(title);
+  message = plainToastText(message);
+  // FIX18-CONTENT: a long error vanished in the same 4.2s as "Saved".
+  duration ??= Math.min(12000, Math.max(4200,
+    2500 + (title.length + message.length) * 45));
+  if (!Number.isFinite(duration)) duration = 4200;
   const container = $(`#${TOAST_CONTAINER_ID}`);
   if (!container) {
     console.warn('Toast container not found');
@@ -38,16 +57,18 @@ export function showToast({ type = 'info', title = '', message = '', duration = 
     // P3-47 (D-P47-3): stable test hook — probes select by
     // [data-test-id="toast"], never by the styling class.
     dataset: { dedup: dedupKey, testId: 'toast' },
-    // D-A11Y-6: error toasts announce assertively; info/success stay
-    // polite via the container's role="status".
-    ...(type === 'error' || type === 'warning' ? { role: 'alert' } : {}),
+    // D-A11Y-6 + FIX37-C: each toast announces once, on itself —
+    // error/warning assertively, info/success politely. The
+    // container used to be role="status" around role="alert"
+    // error toasts, so screen readers could announce them twice.
+    role: (type === 'error' || type === 'warning') ? 'alert' : 'status',
   }, `
     <span class="toast-icon" aria-hidden="true"><i class="fa-solid ${TOAST_ICONS[type] || TOAST_ICONS.info}" aria-hidden="true"></i></span>
     <div class="toast-text">
       ${title ? `<strong>${escapeHtml(title)}</strong>` : ''}
       ${message ? `<span>${escapeHtml(message)}</span>` : ''}
     </div>
-    <button class="toast-close" type="button" aria-label="Dismiss notification"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+    <button class="toast-close" type="button" title="Dismiss notification" aria-label="Dismiss notification"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
     <div class="toast-bar"></div>
   `);
 
@@ -55,6 +76,7 @@ export function showToast({ type = 'info', title = '', message = '', duration = 
   // focus to <body>. Remember where focus was when the toast arrived
   // and hand it back if dismissal removes the focused element.
   const returnFocus = document.activeElement;
+  toast._returnFocus = returnFocus;
   container.appendChild(toast);
   VISIBLE_TOASTS.set(dedupKey, toast);
 
@@ -63,7 +85,14 @@ export function showToast({ type = 'info', title = '', message = '', duration = 
   while (container.children.length > MAX_VISIBLE) {
     const oldest = container.firstElementChild;
     if (oldest?.dataset?.dedup) VISIBLE_TOASTS.delete(oldest.dataset.dedup);
+    // FIX19-CONTENT: evicting the focused toast must return focus.
+    const evictHadFocus = oldest?.contains(document.activeElement);
+    const evictReturn = oldest?._returnFocus;
     oldest?.remove();
+    if (evictHadFocus && evictReturn?.isConnected
+        && evictReturn !== document.body) {
+      evictReturn.focus({ preventScroll: true });
+    }
   }
 
   const remove = () => {
@@ -110,7 +139,10 @@ export function showToast({ type = 'info', title = '', message = '', duration = 
   toast.addEventListener('mouseenter', pause);
   toast.addEventListener('mouseleave', resume);
   toast.addEventListener('focusin', pause);
-  toast.addEventListener('focusout', resume);
+  // FIX19-CONTENT: focus moving inside must not re-arm dismissal.
+  toast.addEventListener('focusout', (event) => {
+    if (!toast.contains(event.relatedTarget)) resume();
+  });
 }
 
 /**

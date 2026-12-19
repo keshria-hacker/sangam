@@ -28,10 +28,12 @@ export function getApiBaseUrl() {
 }
 
 
-/**
- * Get the current auth token from localStorage.
- */
+// FIX9-SEC
+export function apiIsCrossOrigin() {
+  try { return new URL(getApiBaseUrl(), location.href).origin !== location.origin; } catch { return false; }
+}
 function getAuthToken() {
+  if (!apiIsCrossOrigin()) return null;
   return localStorage.getItem(STORAGE_KEYS.ACCESS_TOKEN);
 }
 
@@ -77,6 +79,36 @@ export class ApiError extends Error {
   }
 }
 
+// P18-UI11/FIX18-CONTENT: generic server wording ("Request
+// validation failed", "Internal Server Error", a bare status text,
+// any 5xx detail) must not reach beginners verbatim — on the
+// streaming path either, which used to bypass this. A specific
+// authored 4xx detail still wins; the raw detail stays on
+// error.detail for developer depth.
+export function plainApiMessage(status, detail, statusText) {
+  const GENERIC = {
+    400: 'That request could not be understood. Check it and try again.',
+    403: 'You do not have permission to do that.',
+    404: 'That could not be found. It may have been deleted.',
+    409: 'That changed while you were working. Reload and try again.',
+    413: 'That is too large to send.',
+    422: 'Some of that could not be accepted. Check the fields and try again.',
+    429: 'Too many requests just now. Wait a moment and try again.',
+    500: 'Something went wrong in Sangam. Try again.',
+    502: 'Sangam could not reach a service it needs. Try again.',
+    503: 'Sangam is not ready for that yet. Try again in a moment.',
+  };
+  const raw = typeof detail?.message === 'string' ? detail.message : detail;
+  const generic = status >= 500
+    || typeof raw !== 'string' || !raw.trim()
+    || ['Request validation failed', 'Internal Server Error',
+      'Internal server error', 'Not found', 'Not Found',
+      'Method Not Allowed', statusText].includes(raw.trim());
+  return generic
+    ? (GENERIC[status] || 'Something went wrong in Sangam. Try again.')
+    : raw;
+}
+
 /**
  * Check if response is OK, otherwise throw ApiError with details.
  */
@@ -97,37 +129,7 @@ async function handleResponse(response, authorization, signal) {
         && authorization === `Bearer ${activeToken}`) {
       localStorage.removeItem(STORAGE_KEYS.ACCESS_TOKEN);
     }
-    // P18-UI11: generic server wording reaches beginners verbatim
-    // ("Request validation failed", "Internal Server Error", a bare
-    // status text). Say it plainly; a specific detail from the route
-    // still wins. The status stays on the error for developer depth.
-    const GENERIC = {
-      400: 'That request could not be understood. Check it and try again.',
-      403: 'You do not have permission to do that.',
-      404: 'That could not be found. It may have been deleted.',
-      409: 'That changed while you were working. Reload and try again.',
-      413: 'That is too large to send.',
-      422: 'Some of that could not be accepted. Check the fields and try again.',
-      429: 'Too many requests just now. Wait a moment and try again.',
-      500: 'Something went wrong in Sangam. Try again.',
-      502: 'Sangam could not reach a service it needs. Try again.',
-      503: 'Sangam is not ready for that yet. Try again in a moment.',
-    };
-    const raw = typeof detail?.message === 'string' ? detail.message : detail;
-    // FIX3-SCREENS-SMOOTH: a 5xx detail is server-internal wording
-    // ("simulated raw detail" in probes; stack-flavoured text in
-    // life) and reached beginners verbatim on every Work screen.
-    // 5xx always speaks plainly; the detail stays on error.detail
-    // for developer depth. Authored 4xx messages still win.
-    const generic = response.status >= 500
-      || typeof raw !== 'string' || !raw.trim()
-      || ['Request validation failed', 'Internal Server Error',
-        'Internal server error', 'Not found', 'Not Found',
-        'Method Not Allowed', response.statusText].includes(raw.trim());
-    const message = generic
-      ? (GENERIC[response.status]
-        || `Something went wrong (error ${response.status}). Try again.`)
-      : raw;
+    const message = plainApiMessage(response.status, detail, response.statusText);
     if (response.status === 401 && ['device_revoked', 'device_expired', 'lan_disabled'].includes(detail)) {
       window.dispatchEvent(new CustomEvent('sangam:device-auth', { detail }));
     }
@@ -159,7 +161,7 @@ export async function apiFetch(path, options = {}, throwOnError = true) {
   } catch (error) {
     if (error instanceof ApiError) throw error;
     // Network error
-    throw new ApiError(`Can't reach Sangam. Is it still running? (${error.message})`, 0);
+    throw new ApiError("Can't reach Sangam. Is it still running? Check the connection, then try again.", 0, error.message);
   }
 }
 
@@ -246,8 +248,9 @@ export async function streamChatCompletion(body, signal, contentType = 'applicat
     } catch {
       // ignore
     }
-    const message = typeof detail === 'string' ? detail : detail?.message || String(detail);
-    throw new ApiError(message, response.status, detail);
+    throw new ApiError(
+      plainApiMessage(response.status, detail, response.statusText),
+      response.status, detail);
   }
 
   return response.body;

@@ -6,7 +6,7 @@
  * `learning` feature flag is on.
  */
 
-import { apiGet, apiPost } from '../../shared/http.js';
+import { apiGet, apiPost, plainApiMessage } from '../../shared/http.js';
 import { getFeatures } from '../../shared/features.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
@@ -99,7 +99,7 @@ export function renderLearnTab(bodyEl) {
         </div>
       </div>
       <div class="learn-roundtable hidden" id="learnRoundtable"></div>
-      <div class="learn-deck hidden" id="learnSlides" tabindex="-1" aria-label="Slide deck"></div>
+      <div class="learn-deck hidden" id="learnSlides" tabindex="-1" role="group" aria-label="Slide deck"></div>
       <div class="learn-pbl hidden" id="learnPbl"></div>
       <div class="learn-scenario hidden" id="learnScenario"></div>
       <div class="learn-scenes hidden" id="learnScenes"></div>
@@ -1149,7 +1149,7 @@ export function openSkillImporter(hostEl) {
     }
     loadContent(async (signal) => {
       const response = await fetch(url, { signal });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      if (!response.ok) throw new Error(plainApiMessage(response.status));
       return response.text();
     }, 'Skill loaded from URL.', () => urlInput.value.trim() === value);
   });

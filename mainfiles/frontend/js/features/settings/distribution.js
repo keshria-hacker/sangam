@@ -13,7 +13,7 @@
  */
 import { apiDelete, apiGet, apiPost, apiPut } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
-import { escapeHtml, syncRovingTabStops } from '../../shared/utils.js';
+import { escapeHtml, syncRovingTabStops, plural } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 
 // P38-AUTO-AGENT: one idempotency key per user intent, scoped to
@@ -72,7 +72,7 @@ export async function renderDistributionSection(container) {
   wrap.className = 'sp-custom-section';
   wrap.innerHTML = `
     <h3 class="sp-section-title"><i class="fa-solid fa-share-nodes" aria-hidden="true"></i> Sharing &amp; distribution</h3>
-    <p class="settings-hint">Publish a page, embed a chat on your own site, share agents, prompts and notebooks as files, and turn your thumbs-up/down corrections into evals. Every public surface is revocable and capped — nothing exposes your account, files or memory.</p>
+    <p class="settings-hint">Publish a page, put a chat on your own site, share agents, prompts and notebooks as files, and turn your thumbs-up/down corrections into test sets. You can turn any of these off again — nothing here exposes your account, files or memory.</p>
     <div class="sp-section-body" data-dist-body><p class="settings-hint" role="status">Loading sharing settings…</p></div>
     <p role="status" data-dist-status></p>`;
   container.appendChild(wrap);
@@ -121,7 +121,7 @@ export async function renderDistributionSection(container) {
         <option value="720">Expires in 30 days</option>
         <option value="0">Never expires</option>
       </select>
-      <button class="btn-secondary btn-sm" data-pub-create ${sourceOptions ? '' : 'disabled'}>Publish</button>
+      <button class="btn-secondary btn-sm" data-pub-create ${sourceOptions ? '' : 'disabled title="Create an artifact or note first"'}>Publish</button>
     </div>
     ${(artifacts.length >= 100 || notes.length >= 100)
       ? '<p class="settings-hint">Showing the first 100 artifacts and notes to publish.</p>' : ''}
@@ -142,26 +142,27 @@ export async function renderDistributionSection(container) {
     <p><button class="btn-secondary btn-sm" data-revoke-all>Revoke everything (all pages + widgets)</button></p>
 
     <h4>Embed chat on your site</h4>
-    <p class="settings-hint">Bound to a chat-scoped API token (revoke the token and the widget stops), only from origins you list, with daily message/spend caps. No tools, files or memory are reachable from the widget.</p>
+    <p class="settings-hint">Uses a chat-only key from Security (delete the key and the widget stops), works only on websites you list, and has daily message and spend limits. The widget cannot reach your tools, files or memory.</p>
     <div class="sp-row">
       <input data-emb-name placeholder="Widget name" aria-label="Widget name" maxlength="100">
       <select data-emb-token aria-label="API token">${chatTokens.map((t) =>
         `<option value="${escapeHtml(t.id)}">${escapeHtml(t.name)} (${escapeHtml(t.prefix)}…)</option>`).join('')
-        || '<option value="">Create a chat-scoped token in Security first</option>'}</select>
+        || '<option value="">Create a chat-only key in Security first</option>'}</select>
       <select data-emb-agent aria-label="Agent (optional)"><option value="">Plain chat (default model)</option>
         ${agents.map((a) => `<option value="${escapeHtml(a.id)}">${escapeHtml(a.name)}</option>`).join('')}</select>
     </div>
     <div class="sp-row">
-      <input data-emb-origins placeholder="Allowed origins, comma-separated — https://example.com" aria-label="Allowed origins" style="flex:1">
+      <input data-emb-origins placeholder="Websites allowed, comma-separated — https://example.com" aria-label="Websites allowed" style="flex:1">
       <input data-emb-limit type="number" value="100" min="1" aria-label="Daily message limit" title="Daily message limit">
       <input data-emb-cap type="number" value="1" min="0" step="0.1" aria-label="Daily spend cap in USD" title="Daily spend cap (USD, worst-case)">
-      <button class="btn-secondary btn-sm" data-emb-create ${chatTokens.length ? '' : 'disabled'}>Create widget</button>
+      <button class="btn-secondary btn-sm" data-emb-create ${chatTokens.length ? '' : 'disabled aria-describedby="embCreateHint"'}>Create widget</button>
     </div>
+    ${chatTokens.length ? '' : '<p class="settings-hint" id="embCreateHint">Create widget turns on after you make a chat-only key in Security.</p>'}
     <div data-emb-result></div>
     <div data-emb-list>${widgets.map((w) => `
       <div class="provider-status-row">
         <span class="provider-label">${escapeHtml(w.name)}</span>
-        <span class="provider-state">${w.revoked ? 'revoked' : `${w.enabled ? 'on' : 'off'} · ${escapeHtml(w.origins.join(', '))} · today ${w.today.messages}/${w.daily_message_limit} msgs`}</span>
+        <span class="provider-state">${w.revoked ? 'revoked' : `${w.enabled ? 'on' : 'off'} · ${escapeHtml(w.origins.join(', '))} · today ${w.today.messages}/${w.daily_message_limit} messages`}</span>
         ${w.revoked ? '' : `<button class="btn-secondary btn-sm" data-dist-action data-emb-usage="${escapeHtml(w.id)}" aria-label="Last 7 days for widget ${escapeHtml(w.name)}">Last 7 days</button>
         <button class="btn-secondary btn-sm" data-dist-action data-emb-toggle="${escapeHtml(w.id)}" data-enabled="${w.enabled}" aria-label="Turn ${w.enabled ? 'off' : 'on'} widget ${escapeHtml(w.name)}">${w.enabled ? 'Turn off' : 'Turn on'}</button>
         <button class="btn-secondary btn-sm" data-dist-action data-emb-revoke="${escapeHtml(w.id)}" aria-label="Revoke widget ${escapeHtml(w.name)}">Revoke</button>`}
@@ -172,11 +173,11 @@ export async function renderDistributionSection(container) {
     <div class="sp-row">
       <button class="btn-secondary btn-sm" data-pkg-export>Export package</button>
       <label class="btn-secondary btn-sm">Import package
-        <input type="file" accept="application/json,.json" data-pkg-import hidden></label>
+        <input type="file" accept="application/json,.json" data-pkg-import class="sr-only"></label>
     </div>
 
-    <h4>Annotation evals</h4>
-    <p class="settings-hint">Your thumbs-up/down ratings and corrections become eval cases. Build a dataset, approve it (approval is what allows model spend), then run it against models.</p>
+    <h4>Test sets from your ratings</h4>
+    <p class="settings-hint">Your thumbs-up/down ratings and corrections become test cases. Build a set (a dataset), approve it — approval is what allows model spend — then run it against models.</p>
     <div class="sp-row">
       <input data-eval-name placeholder="Dataset name (optional)" aria-label="Dataset name" maxlength="120">
       <button class="btn-secondary btn-sm" data-eval-build>Build from my ratings</button>
@@ -189,7 +190,7 @@ export async function renderDistributionSection(container) {
         <button class="btn-secondary btn-sm" data-dist-action data-eval-run="${escapeHtml(d.id)}" aria-label="Run dataset ${escapeHtml(d.name)}">Run</button>`
         : `<button class="btn-secondary btn-sm" data-dist-action data-eval-approve="${escapeHtml(d.id)}" aria-label="Approve dataset ${escapeHtml(d.name)}">Approve</button>`}
         <button class="btn-secondary btn-sm" data-dist-action data-eval-delete="${escapeHtml(d.id)}" aria-label="Delete dataset ${escapeHtml(d.name)}">Delete</button>
-      </div>`).join('') || '<p class="settings-hint">No datasets yet — rate some replies first.</p>'}</div>
+      </div>`).join('') || '<p class="settings-hint">No test sets yet — rate some replies first.</p>'}</div>
     <div data-eval-result></div>`;
 
   // P17-UI10: each named list is one Tab stop (arrows move within).
@@ -227,7 +228,7 @@ export async function renderDistributionSection(container) {
     }));
   body.querySelectorAll('[data-pub-revoke]').forEach((btn) =>
     btn.addEventListener('click', () => once(btn, async () => {
-    if (!await showConfirmDialog({ title: 'Revoke link?', message: 'Anyone with this link will immediately lose access.' })) return;
+    if (!await showConfirmDialog({ title: 'Revoke link?', message: 'Anyone with this link will immediately lose access.', confirmLabel: 'Revoke link' })) return;
     try { await jsonOrThrow(await apiDelete(`/distribution/pages/${btn.dataset.pubRevoke}`)); refresh(); }
     catch (err) { fail(err); }
     })));
@@ -262,10 +263,10 @@ export async function renderDistributionSection(container) {
   }));
   body.querySelector('[data-revoke-all]')?.addEventListener('click',
     (event) => once(event.currentTarget, async () => {
-    if (!await showConfirmDialog({ title: 'Revoke everything?', message: 'Every published page link and embed widget stops working immediately.' })) return;
+    if (!await showConfirmDialog({ title: 'Revoke everything?', message: 'Every published page link and embedded chat stops working immediately.', confirmLabel: 'Revoke everything' })) return;
     try {
       const data = await jsonOrThrow(await apiPost('/distribution/revoke-all', { pages: true, embeds: true }));
-      say(`Revoked ${data.pages_revoked} page(s) and ${data.embeds_revoked} widget(s).`);
+      say(`Revoked ${data.pages_revoked} ${data.pages_revoked === 1 ? 'page' : 'pages'} and ${data.embeds_revoked} ${data.embeds_revoked === 1 ? 'widget' : 'widgets'}.`);
       refresh();
     } catch (err) { fail(err); }
     }));
@@ -316,7 +317,7 @@ export async function renderDistributionSection(container) {
     })));
   body.querySelectorAll('[data-emb-revoke]').forEach((btn) =>
     btn.addEventListener('click', () => once(btn, async () => {
-    if (!await showConfirmDialog({ title: 'Revoke widget?', message: 'The embedded chat will stop working everywhere immediately.' })) return;
+    if (!await showConfirmDialog({ title: 'Revoke widget?', message: 'The embedded chat will stop working everywhere immediately.', confirmLabel: 'Revoke widget' })) return;
     try { await jsonOrThrow(await apiDelete(`/distribution/embeds/${btn.dataset.embRevoke}`)); refresh(); }
     catch (err) { fail(err); }
     })));
@@ -346,7 +347,7 @@ export async function renderDistributionSection(container) {
       intentSettled('pkg-import');
       say(data.deduplicated
         ? 'Already imported — not imported twice.'
-        : `Imported ${data.created.length} item(s)${data.skipped.length ? `, skipped ${data.skipped.length}` : ''}${data.checksum_verified ? ' (checksum verified)' : ''}.`);
+        : `Imported ${plural(data.created.length, 'item')}${data.skipped.length ? `, skipped ${data.skipped.length}` : ''}${data.checksum_verified ? ' (checksum verified)' : ''}.`);
     } catch (err) { fail(err); } finally {
       // Re-picking the same file must fire change again.
       event.target.value = '';
@@ -375,7 +376,7 @@ export async function renderDistributionSection(container) {
     })));
   body.querySelectorAll('[data-eval-delete]').forEach((btn) =>
     btn.addEventListener('click', () => once(btn, async () => {
-    if (!await showConfirmDialog({ title: 'Delete dataset?', message: 'Its cases and results are deleted. Your ratings stay.' })) return;
+    if (!await showConfirmDialog({ title: 'Delete dataset?', message: 'Its cases and results are deleted. Your ratings stay.', confirmLabel: 'Delete dataset' })) return;
     try { await jsonOrThrow(await apiDelete(`/distribution/eval-loop/datasets/${btn.dataset.evalDelete}`)); refresh(); }
     catch (err) { fail(err); }
     })));

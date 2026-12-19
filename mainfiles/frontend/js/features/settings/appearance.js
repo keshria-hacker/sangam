@@ -29,7 +29,7 @@ export function applyAppearance() {
   // Browser chrome follows the paper/ink ground (was static near-black
   // over the light paper theme on phones).
   document.querySelector('meta[name="theme-color"]')?.setAttribute(
-    'content', effective === 'light' ? '#F3EDE0' : '#1C1A17');
+    'content', effective === 'light' ? '#F3EDE0' : effective === 'oled' ? '#000000' : '#1C1A17');
   root.dataset.accent = getSetting('accentColor');
   root.dataset.fontFamily = getSetting('fontFamily');
 
@@ -231,7 +231,7 @@ async function checkVersionNotices() {
   // WB-STARTUP: /api/version needs auth; calling it on the welcome
   // screen produced a 401 console error on every cold open. Wait
   // until a session exists (applyAppearance runs again after login).
-  if (!localStorage.getItem(STORAGE_KEYS.ACCESS_TOKEN)) return;
+  if (!localStorage.getItem(STORAGE_KEYS.ACCESS_TOKEN) && !document.cookie.includes('sangam_csrf=')) return;
   versionChecked = true;
   try {
     const res = await apiFetch('/version', {}, false);

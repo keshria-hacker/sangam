@@ -25,7 +25,7 @@ export function createProjectPlan(section, onDraftChanged) {
     <p data-progress></p>
     <p role="status"></p>
     <div class="project-plan-actions">
-      <button type="button" class="btn-secondary" data-add-task>Add task</button>
+      <button type="button" class="btn-secondary" data-add-task aria-label="Add task to project plan">Add task</button>
       <button type="button" class="btn-secondary" data-add-milestone>Add milestone</button>
       <button type="button" class="btn-secondary" data-plan-retry hidden>Reload plan</button>
     </div>

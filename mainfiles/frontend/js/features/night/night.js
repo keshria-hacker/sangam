@@ -70,7 +70,7 @@ export async function renderNightWork(bodyEl) {
     <div class="agent-hub night-work">
       <div class="hub-header">
         <h3><i class="fa-solid fa-moon" aria-hidden="true"></i> Night work</h3>
-        <p class="settings-hint">Queue work for while you sleep, inside budget caps you set. Sangam suggests ideas from your own unfinished work — a suggestion queues nothing and spends nothing until you confirm it and type its cap yourself. Nothing is published, sent or turned on at night; a step that needs you waits for your approval in the morning report.</p>
+        <p class="settings-hint">Inside the budget caps you set, Sangam suggests ideas from your own unfinished work — a suggestion queues nothing and spends nothing until you confirm it and type its cap yourself. Nothing is published, sent or turned on at night; a step that needs you waits for your approval in the morning report.</p>
         <p class="settings-hint" data-night-scheduler role="status"></p>
       </div>
       <div class="lib-section">
@@ -107,7 +107,7 @@ export async function renderNightWork(bodyEl) {
   function noteScheduler(enabled) {
     schedulerLine.textContent = enabled
       ? 'The background scheduler is on, so queued tasks start at their time while Sangam is open.'
-      : 'The background scheduler is off (SANGAM_RUN_TRIGGERS is not 1), so queued tasks only run when you press “Run due tasks now” while Sangam is open.';
+      : 'Queued tasks only run when you press “Run due tasks now” while Sangam is open — nothing runs by itself in the background.';
   }
 
   async function queueTask({ title, task, capInput, button, dedupeKey }) {
@@ -324,7 +324,7 @@ export async function renderNightWork(bodyEl) {
           const ran = Array.isArray(result.ran) ? result.ran.length : 0;
           showToast({ type: 'info', title: 'Night queue checked',
             message: ran
-              ? `${ran} due task(s) ran, inside your caps.`
+              ? `${ran} due task${ran === 1 ? '' : 's'} ran, inside your caps.`
               : 'No due tasks to run right now.' });
           await Promise.all([loadQueue(), loadReport()]);
         } catch (error) {
@@ -396,7 +396,7 @@ export async function renderNightWork(bodyEl) {
     const wrap = el('div');
     wrap.append(el('h4', '', titleText));
     if (!rows.length) {
-      wrap.append(el('p', 'settings-hint', 'Nothing here.'));
+      wrap.append(el('p', 'settings-hint', `Nothing ${titleText.toLowerCase()} from last night.`));
       return wrap;
     }
     const list = el('ul');

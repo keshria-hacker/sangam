@@ -14,7 +14,7 @@ export async function previewKnowledgeResult(type, id, {
   dialog.setAttribute('aria-label', title);
   dialog.innerHTML = `
     <h2></h2><p role="status">Loading preview…</p>
-    <pre tabindex="0" aria-label="Saved text" hidden></pre>
+    <pre role="region" tabindex="0" aria-label="Saved text" hidden></pre>
     <form method="dialog">
       <button type="button" class="btn-secondary" data-preview-retry hidden>Retry preview</button>
       <button class="btn-secondary" autofocus>Close preview</button>

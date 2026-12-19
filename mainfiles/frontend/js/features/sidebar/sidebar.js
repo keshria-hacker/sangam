@@ -10,7 +10,7 @@ import { escapeHtml, bucketFor } from '../../shared/utils.js';
 import { CHAT_BUCKETS } from '../../shared/constants.js';
 import { SEARCH_MIN_LENGTH, SEARCH_MIN_LENGTH_PROMPT, searchNoResults } from '../../shared/search.js';
 import {
-  getChats, setChats, getActiveChatId, beginChatHistoryLoad,
+  getChats, setChats, getActiveChatId, beginChatHistoryLoad, getIsGenerating,
 } from '../../core/state.js';
 import { closeProfilePopup } from '../auth/auth.js';
 import { focusChatWorkspace, getActiveTabId, openChatWorkspace, switchTab } from '../tabs/tabs.js';
@@ -230,10 +230,15 @@ function initSidebarLayout() {
   // No lostpointercapture finish: document pointerup/cancel ends the
   // drag even when capture is dropped mid-drag.
   handle.addEventListener('keydown', (event) => {
-    const widths = { ArrowLeft: sidebarWidth - 12, ArrowRight: sidebarWidth + 12, Home: sidebarMin, End: sidebarMax };
+    // FIX40-C: Enter resets to the default width (double-click twin below).
+    const widths = { ArrowLeft: sidebarWidth - 12, ArrowRight: sidebarWidth + 12, Home: sidebarMin, End: sidebarMax, Enter: 280 };
     if (!Object.hasOwn(widths, event.key)) return;
     event.preventDefault();
     updateSidebarWidth(widths[event.key]);
+    saveSidebarLayout();
+  });
+  handle.addEventListener('dblclick', () => {
+    updateSidebarWidth(280);
     saveSidebarLayout();
   });
 }
@@ -403,20 +408,26 @@ function showContextMenu(chatId, x, y, trigger) {
     _contextMenuEl.setAttribute('aria-label', 'Conversation actions');
     document.body.appendChild(_contextMenuEl);
   }
+  const chatTitle = [...historySearch.chats, ...getChats()]
+    .find((entry) => entry.id === chatId)?.title || 'this chat';
+  _contextMenuEl.setAttribute('aria-label', `Actions for chat: ${chatTitle}`);
   const isPinned = getPinnedIds().includes(chatId);
   const archive = !archivedView;
   _contextMenuEl.innerHTML = [
     '<button data-action="open-tab"><i class="fa-solid fa-up-right-from-square" aria-hidden="true"></i> Open in new Chat tab</button>',
-    '<button data-action="rename"><i class="fa-solid fa-pen" aria-hidden="true"></i> Rename</button>',
+    `<button data-action="rename" aria-label="Rename chat: ${escapeHtml(chatTitle)}"><i class="fa-solid fa-pen" aria-hidden="true"></i> Rename</button>`,
     '<button data-action="group"><i class="fa-solid fa-folder" aria-hidden="true"></i> Move to group</button>',
     '<button data-action="share"><i class="fa-solid fa-share-from-square" aria-hidden="true"></i> Share or export</button>',
     `<button data-action="archive"><i class="fa-solid fa-box-archive" aria-hidden="true"></i> ${archive ? 'Archive' : 'Restore from archive'}</button>`,
     '<button data-action="pin"><i class="fa-solid fa-thumbtack" aria-hidden="true"></i> ' + (isPinned ? 'Unpin' : 'Pin') + '</button>',
     '<div class="ctx-menu-divider"></div>',
-    '<button data-action="delete" class="ctx-menu-danger"><i class="fa-solid fa-trash" aria-hidden="true"></i> Delete</button>'
+    `<button data-action="delete" class="ctx-menu-danger" aria-label="Delete chat: ${escapeHtml(chatTitle)}"><i class="fa-solid fa-trash" aria-hidden="true"></i> Delete</button>`
   ].join('');
   _contextMenuEl.classList.add('show');
-  _contextMenuEl.style.left = Math.max(8, Math.min(x, window.innerWidth - _contextMenuEl.offsetWidth - 8)) + 'px';
+  // FIX13-UITABS: x is the trigger's right edge; align the menu's
+  // right edge to it using the menu's real width (the old caller
+  // guessed 160px, so the wider menu landed at a random offset).
+  _contextMenuEl.style.left = Math.max(8, Math.min(x - _contextMenuEl.offsetWidth, window.innerWidth - _contextMenuEl.offsetWidth - 8)) + 'px';
   _contextMenuEl.style.top = Math.max(8, Math.min(y, window.innerHeight - _contextMenuEl.offsetHeight - 8)) + 'px';
   const buttons = [..._contextMenuEl.querySelectorAll('button')];
   buttons[0]?.focus({ preventScroll: true });
@@ -481,11 +492,13 @@ function closeContextMenu() {
 function startInlineRename(chatId) {
   var item = elements.chatHistory.querySelector('[data-chat-id="' + chatId + '"]');
   if (!item) return;
-  var span = item.querySelector('span');
+  var span = item.querySelector('.chat-item-title');
   var currentTitle = span ? span.textContent : '';
   var input = document.createElement('input');
   input.type = 'text';
   input.className = 'chat-rename-input';
+  // FIX33-A: the rename box had no accessible name.
+  input.setAttribute('aria-label', 'Rename chat: ' + currentTitle.trim());
   input.value = currentTitle;
   input.maxLength = 200;
   if (span) span.replaceWith(input);
@@ -504,8 +517,14 @@ function startInlineRename(chatId) {
       renameChat(chatId, val);
     }
     var restoredSpan = document.createElement('span');
+    restoredSpan.className = 'chat-item-title';
     restoredSpan.textContent = save && val ? val : currentTitle;
+    // FIX33-A: removing the focused input dropped focus to <body>
+    // on Enter/Escape; return it to the chat row. A blur finish
+    // (click elsewhere) keeps the focus the user just chose.
+    var hadFocus = document.activeElement === input;
     input.replaceWith(restoredSpan);
+    if (hadFocus) item.focus({ preventScroll: true });
   }
 
   input.addEventListener('keydown', function(e) {
@@ -790,6 +809,7 @@ async function searchHistory() {
 }
 
 function openHistoryFilters(trigger) {
+  trigger.setAttribute('aria-expanded', 'true');
   const dialog = document.createElement('dialog');
   dialog.className = 'file-preview-dialog chat-history-filter-dialog';
   dialog.setAttribute('aria-labelledby', 'chatHistoryFiltersTitle');
@@ -805,6 +825,7 @@ function openHistoryFilters(trigger) {
     </div>`;
     dialog.querySelector('[data-close]').addEventListener('click', () => dialog.close());
     dialog.addEventListener('close', () => {
+      trigger.setAttribute('aria-expanded', 'false');
       dialog.remove();
       if (trigger.isConnected) trigger.focus();
     });
@@ -820,15 +841,15 @@ function openHistoryFilters(trigger) {
            history-list mode, not a filter — so it is read separately on
            submit and never lands in historyFilters / the /chats query. -->
       <label class="chat-history-filter-archived"><input type="checkbox" data-archived-toggle> Show archived</label>
-      <label>Model ID <input name="model" maxlength="200" autofocus></label>
-      <label>Conversation group <input name="group_name" maxlength="80"></label>
+      <label>Model name or ID <input name="model" maxlength="200" autofocus></label>
+      <label>Group name <input name="group_name" maxlength="80"></label>
       <label>Project <select name="project_id"><option value="">All projects</option></select></label>
       <p class="settings-hint" aria-live="polite" data-project-list-status></p>
       <button type="button" class="btn-secondary" data-project-list-retry hidden>Retry loading projects</button>
       <label>Message tag <input name="tag" maxlength="40"></label>
-      <label>Source URL or ID <input name="source" maxlength="500"></label>
-      <label>Updated on or after (UTC) <input name="updated_since" type="date"></label>
-      <label>Updated on or before (UTC) <input name="updated_through" type="date"></label>
+      <label>Source link or ID <input name="source" maxlength="500"></label>
+      <label>Updated on or after (world time, UTC) <input name="updated_since" type="date"></label>
+      <label>Updated on or before (world time, UTC) <input name="updated_through" type="date"></label>
       <p role="status"></p>
       <div>
         <button type="button" data-clear class="btn-secondary">Clear filters</button>
@@ -895,6 +916,7 @@ function openHistoryFilters(trigger) {
   dialog.querySelector('[data-clear]').addEventListener('click', () => apply({}));
   dialog.querySelector('[data-cancel]').addEventListener('click', () => dialog.close());
   dialog.addEventListener('close', () => {
+    trigger.setAttribute('aria-expanded', 'false');
     lifetime.abort();
     dialog.remove();
     if (trigger.isConnected) trigger.focus();
@@ -963,16 +985,23 @@ function buildChatItem(chat, isPinned) {
   var summaryHtml = chat.summary
     ? '<span class="chat-item-summary">' + escapeHtml(chat.summary.slice(0, 80)) + (chat.summary.length > 80 ? '…' : '') + '</span>'
     : '';
+  // FIX13-UITABS: title + summary stack in one text column (the
+  // summary used to sit BESIDE the title in the flex row, truncating
+  // both to fragments), and the duplicate thumbtack is gone — a
+  // pinned row's icon already is the thumbtack, and the hover pin on
+  // unpinned rows promised an action that does not exist there.
   item.innerHTML = [
     '<i class="' + iconClass + ' chat-icon" aria-hidden="true"></i>',
-    '<span>' + escapeHtml(chat.title) + '</span>',
-    summaryHtml,
-    '<span class="chat-item-pin"><i class="fa-solid fa-thumbtack" aria-hidden="true"></i></span>',
+    '<span class="chat-item-text"><span class="chat-item-title">' + escapeHtml(chat.title) + '</span>' + summaryHtml + '</span>',
     // FIX8-UIUX: name the chat in the row action.
     '<button type="button" class="chat-item-menu-btn" tabindex="-1" title="More actions" aria-label="More actions for ' + escapeHtml(chat.title) + '"><i class="fa-solid fa-ellipsis" aria-hidden="true"></i></button>'
   ].join('');
 
   var openHandler = function(e) {
+    // FIX33-A: keys typed in the inline rename box bubbled to the
+    // row — Space/Enter "opened" the chat (and Space never landed
+    // in the title). The rename input owns its keys.
+    if (e.target.closest?.('.chat-rename-input')) return;
     if (e.type === 'keydown' && ['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)
         && !e.target.closest('.chat-item-menu-btn')) {
       e.preventDefault();
@@ -997,18 +1026,45 @@ function buildChatItem(chat, isPinned) {
       e.preventDefault();
       const trigger = e.target.closest('.chat-item-menu-btn');
       const rect = trigger.getBoundingClientRect();
-      showContextMenu(chat.id, rect.right - 160, rect.bottom + 4, trigger);
+      showContextMenu(chat.id, rect.right, rect.bottom + 6, trigger);
       return;
     }
     e.preventDefault();
-    openChat(chat.id);
+    // FIX33-A: opening a chat left focus on the sidebar row (typing
+    // went nowhere) and left an active search filter hiding every
+    // other chat. Once loaded, clear that filter and land in the
+    // composer — desktop only, so phones get no keyboard summon,
+    // and only if focus has not moved on during the load.
+    var wasSearching = Boolean(elements.searchChats?.value.trim());
+    void Promise.resolve(openChat(chat.id)).then((opened) => {
+      // FIX34-A: refused while a reply streams — keep the search
+      // filter and focus exactly where they were.
+      if (opened === false) return;
+      if (wasSearching && elements.searchChats?.value.trim()) {
+        elements.searchChats.value = '';
+        clearTimeout(historySearchTimer);
+        historySearchRequest?.abort();
+        historySearch = { query: '', status: 'idle', chats: [] };
+        renderChatHistory('');
+      }
+      var active = document.activeElement;
+      if (window.innerWidth > 900
+          && (active === item || active === elements.searchChats
+            || active === document.body
+            // The history re-render restores focus to the row's
+            // replacement node; that is still the row just opened.
+            || active?.dataset?.chatId === chat.id)) {
+        document.getElementById('messageInput')
+          ?.focus({ preventScroll: true });
+      }
+    }).catch(() => {});
     if (window.innerWidth <= 900) closeMobileSidebar();
   };
   item.addEventListener('click', openHandler);
   item.addEventListener('keydown', openHandler);
 
   item.addEventListener('dblclick', function(e) {
-    if (e.target.closest('.chat-item-menu-btn, .chat-item-pin')) return;
+    if (e.target.closest('.chat-item-menu-btn')) return;
     startInlineRename(chat.id);
   });
 
@@ -1018,10 +1074,16 @@ function buildChatItem(chat, isPinned) {
 export async function openChat(chatId) {
   closeProfilePopup();
   if ((getActiveTabId() !== 'main' || getActiveChatId() !== chatId) && focusChatWorkspace(chatId)) return;
+  const chatModule = await getChatModule();
+  // FIX34 seam: mode-aware guard before anything aborts/switches.
+  if (chatModule.plainReplyInFlight() && chatId !== getActiveChatId()) {
+    showToast({ type: 'info', title: 'Wait for this reply to finish',
+      message: 'Opening another chat now would lose this reply. Press Stop first if you want to leave.' });
+    return false;
+  }
   const load = beginChatHistoryLoad();
   switchTab('main');
   document.dispatchEvent(new CustomEvent('sangam:chat-switched'));
-  const chatModule = await getChatModule();
   return chatModule.openConversation(chatId, load);
 }
 
@@ -1035,9 +1097,18 @@ async function callChatModule(fnName, ...args) {
 // confirmation overlay (shared/confirm.js) — the old #confirmOverlay
 // singleton is gone, so there is no second implementation to drift.
 export async function deleteChat(chatId) {
+  // FIX34-A: deleting the chat whose reply is streaming aborted
+  // it into a deleted row; refuse until it finishes or is stopped.
+  if (getIsGenerating() && chatId === getActiveChatId()) {
+    showToast({ type: 'info', title: 'Wait for this reply to finish',
+      message: 'Press Stop first, then delete this chat.' });
+    return;
+  }
   const approved = await showConfirmDialog({
     title: 'Delete chat?',
-    message: 'This conversation will be permanently removed.',
+    // FIX23-E2E: delete is journaled now — say so plainly.
+    message: 'You can undo this from the undo list, '
+      + 'unless the chat is very large.',
     confirmLabel: 'Delete',
   });
   if (!approved) return;
@@ -1062,8 +1133,16 @@ export async function deleteChat(chatId) {
 export function initSidebar() {
   initElements();
 
-  elements.newChatBtn?.addEventListener('click', function() { closeProfilePopup(); callChatModule('startNewChat'); });
-  elements.mobileNewChat?.addEventListener('click', function() { closeProfilePopup(); callChatModule('startNewChat'); closeMobileSidebar(); });
+  // FIX34-A: New chat mid-reply would lose the unsaved turn
+  // (startNewChat refuses too, as the backstop for shortcuts);
+  // saying so here keeps the phone drawer open on the reply.
+  var newChatGuarded = async function() {
+    closeProfilePopup();
+    const started = await callChatModule('startNewChat');
+    return started !== false;
+  };
+  elements.newChatBtn?.addEventListener('click', function() { void newChatGuarded(); });
+  elements.mobileNewChat?.addEventListener('click', async function() { if (await newChatGuarded()) closeMobileSidebar(); });
   initSidebarLayout();
   elements.sidebarToggle?.addEventListener('click', () => setSidebarOpen(!sidebarOpen));
   elements.mobileSidebarToggle?.addEventListener('click', () => {
@@ -1082,6 +1161,25 @@ export function initSidebar() {
   });
   elements.searchChats?.addEventListener('keydown', (event) => {
     if (event.key === 'Enter' && !event.isComposing && !event.repeat) searchHistory();
+    // FIX30-D: ArrowDown steps from the search box into the first
+    // result row (the roving history list takes over from there);
+    // Escape clears the search and restores the full list in place.
+    if (event.key === 'ArrowDown' && !event.isComposing) {
+      const first = elements.chatHistory?.querySelector('.chat-item');
+      if (first) {
+        event.preventDefault();
+        syncHistoryTabStops(elements.chatHistory, first.dataset.chatId);
+        first.focus();
+      }
+    }
+    if (event.key === 'Escape' && elements.searchChats.value) {
+      event.preventDefault();
+      elements.searchChats.value = '';
+      clearTimeout(historySearchTimer);
+      historySearchRequest?.abort();
+      historySearch = { query: '', status: 'idle', chats: [] };
+      renderChatHistory('');
+    }
   });
   elements.filterButton?.addEventListener('click', (event) => openHistoryFilters(event.currentTarget));
 

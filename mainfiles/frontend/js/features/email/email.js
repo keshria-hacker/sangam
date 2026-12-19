@@ -8,7 +8,7 @@
  */
 import { apiFetch } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
-import { escapeHtml, syncRovingTabStops } from '../../shared/utils.js';
+import { escapeHtml, syncRovingTabStops, plural } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 
 // P27-UI20: mark + focus the blamed field (toast/status words stay);
@@ -69,8 +69,8 @@ export async function renderEmailPage(bodyEl) {
         <h3 class="email-title">Email</h3>
         <div class="email-nav">
           <select data-email-account aria-label="Account"></select>
-          <button type="button" class="btn-secondary btn-sm" data-email="sync">Sync</button>
-          <button type="button" class="btn-secondary btn-sm" data-email="triage-all">Triage inbox</button>
+          <button type="button" class="btn-secondary btn-sm" data-email="sync">Get new mail</button>
+          <button type="button" class="btn-secondary btn-sm" data-email="triage-all" title="Sort your inbox into urgent, action needed, money, travel and more">Sort inbox</button>
           <button type="button" class="btn-primary btn-sm" data-email="compose">Compose</button>
           <button type="button" class="btn-secondary btn-sm" data-email="connect">Connect account</button>
         </div>
@@ -82,11 +82,11 @@ export async function renderEmailPage(bodyEl) {
         <section class="email-list-panel" aria-label="Messages">
           <div class="email-filters">
             <select data-email-folder aria-label="Folder"></select>
-            <input type="search" data-email-q placeholder="Search mail… (from:, subject:, unseen)"
+            <input type="search" data-email-q placeholder="Search mail by sender, subject or words…"
               aria-label="Search mail">
             <button type="button" class="btn-secondary btn-sm" data-email="server-search"
               title="Ask the mail server, including older mail not synced yet">Search server</button>
-            <select data-email-category aria-label="Triage category">
+            <select data-email-category aria-label="Sort category">
               <option value="">All categories</option>
               ${CATEGORIES.map((c) => `<option value="${c}">${c.replace('_', ' ')}</option>`).join('')}
             </select>
@@ -103,7 +103,7 @@ export async function renderEmailPage(bodyEl) {
               data-email-bulk-clear>Clear selection</button>
           </div>
           <p class="settings-hint" data-email-list-status role="status"></p>
-          <div data-email-list><p class="settings-hint">Loading…</p></div>
+          <div data-email-list><p class="settings-hint" role="status">Loading your mail…</p></div>
           <p class="settings-hint" data-email-count></p>
           <button type="button" class="btn-secondary btn-sm"
             data-email="load-more" hidden>Load more messages</button>
@@ -150,11 +150,11 @@ export async function renderEmailPage(bodyEl) {
     const hasAccount = state.accounts.length > 0;
     for (const action of ['sync', 'triage-all', 'server-search']) {
       const btn = bodyEl.querySelector(`[data-email="${action}"]`);
-      if (btn) btn.disabled = !hasAccount;
+      if (btn) { btn.disabled = !hasAccount; btn.title = hasAccount ? (btn.dataset.email === 'triage-all' ? 'Sort your inbox into urgent, action needed, money, travel and more' : '') : 'Connect a mail account first'; }
     }
     for (const sel of ['[data-email-folder]', '[data-email-q]', '[data-email-category]', '[data-email-unread]']) {
       const el = bodyEl.querySelector(sel);
-      if (el) el.disabled = !hasAccount;
+      if (el) { el.disabled = !hasAccount; el.title = hasAccount ? '' : 'Connect a mail account first'; }
     }
     const connectBtn = bodyEl.querySelector('[data-email="connect"]');
     const composeBtn = bodyEl.querySelector('[data-email="compose"]');
@@ -162,11 +162,21 @@ export async function renderEmailPage(bodyEl) {
       connectBtn.className = `${hasAccount ? 'btn-secondary' : 'btn-primary'} btn-sm`;
       composeBtn.className = `${hasAccount ? 'btn-primary' : 'btn-secondary'} btn-sm`;
     }
-    $('[data-email-account]').innerHTML = state.accounts.length
+    const accountSel = $('[data-email-account]');
+    accountSel.innerHTML = state.accounts.length
       ? state.accounts.map((a) => `<option value="${a.id}"
           ${a.id === state.accountId ? 'selected' : ''}>${
           escapeHtml(a.label || a.email_address)}</option>`).join('')
       : '<option value="">No account connected</option>';
+    // FIX25: a long address still clips in the select — the full
+    // words ride in its title; with no account the reader must not
+    // say "Select a message" when there is nothing to select.
+    accountSel.title = accountSel.selectedOptions[0]?.textContent || '';
+    if (!hasAccount && !state.selected) {
+      $('[data-email-reader]').innerHTML = '<p class="settings-hint">'
+        + 'Connect an account to read mail here. '
+        + 'Drafts below work without one.</p>';
+    }
   }
 
   async function loadFolders() {
@@ -245,7 +255,7 @@ export async function renderEmailPage(bodyEl) {
     if (!state.messages.length) {
       list.innerHTML = `<p class="settings-hint">${state.unreadOnly
         ? 'No unread messages here.'
-        : 'No messages. Press Sync to fetch the latest mail.'}</p>`;
+        : 'No messages yet. Press Get new mail to fetch the latest.'}</p>`;
       countEl.textContent = '';
       moreBtn.hidden = true;
       return;
@@ -360,10 +370,10 @@ export async function renderEmailPage(bodyEl) {
       <div class="email-nav">
         <button type="button" class="btn-primary btn-sm" data-email="reply">Reply draft</button>
         <button type="button" class="btn-secondary btn-sm" data-email="ai-reply">AI reply draft</button>
-        <button type="button" class="btn-secondary btn-sm" data-email="ai-triage">AI triage</button>
+        <button type="button" class="btn-secondary btn-sm" data-email="ai-triage">Sort with AI</button>
         <button type="button" class="btn-secondary btn-sm" data-email="toggle-seen">${m.seen ? 'Mark unread' : 'Mark read'}</button>
       </div>
-      <p class="settings-hint" data-email-reader-status></p>`;
+      <p class="settings-hint" data-email-reader-status role="status"></p>`;
     reader.querySelectorAll('[data-email-att]').forEach((btn) => {
       btn.addEventListener('click', async () => {
         if (btn.disabled) return;
@@ -406,7 +416,7 @@ export async function renderEmailPage(bodyEl) {
             { use_model: true });
           showToast({ type: 'success',
             title: out.triage?.category
-              ? `Triaged: ${out.triage.category} (${out.triage.source || 'rules'})`
+              ? `Sorted: ${String(out.triage.category).replaceAll('_', ' ')}`
               : 'Triaged' });
           if (out.triage?.note) {
             reader.querySelector('[data-email-reader-status]').textContent =
@@ -626,7 +636,7 @@ export async function renderEmailPage(bodyEl) {
       title: 'Send this email?',
       message: `“${draft.subject || '(no subject)'}” will be sent to `
         + `${(Array.isArray(draft.to) ? draft.to : []).join(', ')} now. This cannot be undone.`,
-      confirmLabel: 'Send now',
+      confirmLabel: 'Send now', danger: false,
     });
     if (!ok) return;
     try {
@@ -694,12 +704,12 @@ export async function renderEmailPage(bodyEl) {
           <select name="account_id">
             ${state.accounts.map((a) => `<option value="${a.id}"
               ${(draft?.account_id || state.accountId) === a.id ? 'selected' : ''}>${
-              escapeHtml(a.email_address)}${a.smtp_configured ? '' : ' (no SMTP)'}</option>`).join('')}
+              escapeHtml(a.email_address)}${a.smtp_configured ? '' : ' (sending not set up)'}</option>`).join('')}
           </select></label>
         <label>To <input name="to" required
           value="${escapeHtml((draft?.to || []).join(', '))}"
           placeholder="name@example.com, …"></label>
-        <label>Cc <input name="cc"
+        <label>Cc (send a copy to) <input name="cc"
           value="${escapeHtml((draft?.cc || []).join(', '))}"></label>
         <label>Subject <input name="subject"
           value="${escapeHtml(draft?.subject || '')}"></label>
@@ -711,7 +721,7 @@ export async function renderEmailPage(bodyEl) {
           <button type="submit" class="btn-primary btn-sm">Save draft</button>
           <button type="button" class="btn-secondary btn-sm" data-email="cancel-editor">Cancel</button>
         </div>
-        <p class="settings-hint" data-email-editor-status></p>
+        <p class="settings-hint" data-email-editor-status role="status"></p>
       </form>`;
     editorOpenedSnapshot = editorSnapshot();
     editor.querySelector('[data-email="cancel-editor"]')
@@ -826,28 +836,28 @@ export async function renderEmailPage(bodyEl) {
         <h4>Connect an email account</h4>
         <p class="settings-hint">${escapeHtml(state.guidance)}</p>
         <label>Email address <input name="email_address" type="email" required
-          placeholder="you@example.com"></label>
+          autocomplete="email" placeholder="you@example.com"></label>
         <label>App password <input name="password" type="password" required
           autocomplete="off" placeholder="App password (stored encrypted)"></label>
-        <label>IMAP host <input name="imap_host" required
+        <label>Incoming mail server (IMAP host) <input name="imap_host" required
           placeholder="imap.example.com"></label>
         <div class="email-nav">
-          <label>IMAP port <select name="imap_port">
+          <label>Incoming port (IMAP) <select name="imap_port">
             <option value="993" selected>993</option>
             <option value="143">143</option></select></label>
-          <label>IMAP security <select name="imap_security">
+          <label>Incoming security (IMAP) <select name="imap_security">
             <option value="ssl" selected>SSL/TLS</option>
             <option value="starttls">STARTTLS</option></select></label>
         </div>
-        <label>SMTP host (for sending; optional)
+        <label>Outgoing mail server for sending (SMTP host, optional)
           <input name="smtp_host" placeholder="smtp.example.com"></label>
         <div class="email-nav">
-          <label>SMTP port <select name="smtp_port">
+          <label>Outgoing port (SMTP) <select name="smtp_port">
             <option value="587" selected>587</option>
             <option value="465">465</option>
             <option value="2525">2525</option>
             <option value="25">25</option></select></label>
-          <label>SMTP security <select name="smtp_security">
+          <label>Outgoing security (SMTP) <select name="smtp_security">
             <option value="starttls" selected>STARTTLS</option>
             <option value="ssl">SSL/TLS</option></select></label>
         </div>
@@ -856,7 +866,7 @@ export async function renderEmailPage(bodyEl) {
           <button type="submit" class="btn-primary btn-sm">Connect</button>
           <button type="button" class="btn-secondary btn-sm" data-email="cancel-connect">Cancel</button>
         </div>
-        <p class="settings-hint" data-email-connect-status></p>
+        <p class="settings-hint" data-email-connect-status role="status"></p>
       </form>`;
     connectOpenedSnapshot = connectSnapshot();
     wrap.querySelector('[data-email="cancel-connect"]')
@@ -933,8 +943,11 @@ export async function renderEmailPage(bodyEl) {
   // in the reader, still reply-able as if it belonged here.
   function clearReader() {
     state.selected = null;
-    $('[data-email-reader]').innerHTML =
-      '<p class="settings-hint">Select a message to read it.</p>';
+    $('[data-email-reader]').innerHTML = `<p class="settings-hint">${
+      state.accounts.length
+        ? 'Select a message to read it.'
+        : 'Connect an account to read mail here. Drafts below work without one.'
+    }</p>`;
   }
   $('[data-email-account]').addEventListener('change', async (e) => {
     state.accountId = e.target.value;
@@ -1039,7 +1052,7 @@ export async function renderEmailPage(bodyEl) {
           `/email/accounts/${encodeURIComponent(state.accountId)}/search`,
           { query, folder: state.folder, limit: 100 });
         showToast({ type: 'success',
-          title: `Server found ${Number(out.matched) || 0} message(s), ${Number(out.created) || 0} newly saved`,
+          title: `Server found ${plural(out.matched, 'message')}, ${Number(out.created) || 0} newly saved`,
           message: 'Your search words stay in the box; the list below is filtered by them.' });
         // P39-UI32: the typed query (and anything typed while the
         // server searched) used to be wiped here.
