@@ -449,15 +449,25 @@ async def dataset_view(  # noqa: PLR0913, PLR0917 — FastAPI route: 4 query fil
     on the run's date). Only the caller's own runs appear; another
     account's annotations are never joined in.
     """
+    # FIX41-C: light run columns, and annotations scoped to
+    # the 200 listed runs — the old query hauled EVERY
+    # workbench annotation the account ever made (note up to
+    # 2,000 chars each; 20k rows = ~79 MB traced peak for a
+    # 20-entry answer) though only listed runs can join.
     runs = (await db.execute(
-        select(WorkbenchRun).where(WorkbenchRun.user_id == current_user.id)
+        select(WorkbenchRun.id, WorkbenchRun.prompt_text,
+               WorkbenchRun.results_json, WorkbenchRun.created_at)
+        .where(WorkbenchRun.user_id == current_user.id)
         .order_by(desc(WorkbenchRun.created_at), desc(WorkbenchRun.id)).limit(200)
-    )).scalars().all()
+    )).all()
     annotations = (await db.execute(
-        select(RunAnnotation).where(and_(
+        select(RunAnnotation.target_id, RunAnnotation.model,
+               RunAnnotation.rating, RunAnnotation.note)
+        .where(and_(
             RunAnnotation.user_id == current_user.id,
-            RunAnnotation.target_type == "workbench_run"))
-    )).scalars().all()
+            RunAnnotation.target_type == "workbench_run",
+            RunAnnotation.target_id.in_([r.id for r in runs])))
+    )).all() if runs else []
     by_leg = {(a.target_id, a.model): a for a in annotations}
 
     def _parse_date(value: str | None):

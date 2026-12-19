@@ -370,15 +370,22 @@ async def benchmark_model(
 @router.get("/models/benchmarks")
 async def list_benchmarks(db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
     # FIX7-SEC: own runs only (legacy NULL-owner rows stay hidden).
+    # FIX41-C: light list — no screen reads the prompt from
+    # the list (the benchmark screen shows model/timing),
+    # but every row hauled/shipped it whole (8,000 chars;
+    # 50 rows = 410 KB). Omitted, not emptied.
     res = await db.execute(
-        select(ModelBenchmark)
+        select(ModelBenchmark.id, ModelBenchmark.model_id,
+               ModelBenchmark.ttft_s, ModelBenchmark.tokens,
+               ModelBenchmark.duration_s, ModelBenchmark.tok_per_s,
+               ModelBenchmark.token_source, ModelBenchmark.created_at)
         .where(ModelBenchmark.user_id == user.id)
         .order_by(ModelBenchmark.created_at.desc()).limit(50)
     )
-    rows = res.scalars().all()
+    rows = res.all()
     return {"benchmarks": [
         {
-            "id": r.id, "model_id": r.model_id, "prompt": r.prompt,
+            "id": r.id, "model_id": r.model_id,
             "ttft_s": r.ttft_s, "tokens": r.tokens, "duration_s": r.duration_s,
             "tok_per_s": r.tok_per_s, "token_source": r.token_source,
             "created_at": r.created_at.isoformat() if r.created_at else None,

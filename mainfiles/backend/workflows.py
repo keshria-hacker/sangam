@@ -5678,6 +5678,17 @@ _SECRET_KEY_RE = re.compile(
     r"(?:workspace|project|organization|organisation|team|"
     r"user|customer|seller|buyer|admin|tenant)[_-]?key|"
     r"(?:bitcoin|ethereum|solana)[_-]?seed|psk[_-]?value|"
+    # FIX41-C: session/hash/fingerprint/device/vehicle
+    # compounds rode through the bundle/history key check
+    # (their text forms are scrubbed by FIX41-C).
+    # order_id/customer_id stay readable.
+    r"(?:user|auth|login|admin|account)[_-]?session|"
+    r"(?:api|session|face|voice|biometric|device)[_-]?hash|"
+    r"(?:device|browser|canvas)[_-]?fingerprint|"
+    r"(?<![A-Za-z])(?:imei|imsi)(?![A-Za-z])|"
+    r"mac[_-]?address|device[_-]?serial|"
+    r"(?:vin|chassis|engine|vehicle)[_-]?number|"
+    r"licen[cs]e[_-]?plate|"
     r"(?<![A-Za-z])(?:pin|otp)(?![A-Za-z]))",
     re.IGNORECASE)
 # P24-AUTO-AGENT: a numeric value under a secret name is still a
