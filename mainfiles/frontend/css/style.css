@@ -532,10 +532,8 @@ label:has(>input.sr-only[type="file"]):focus-within{outline:3px solid var(--focu
 .btn:hover{background:var(--bg-hover); border-color:var(--border-strong);}
 .btn:active{background:var(--bg-active);}
 .btn:disabled{opacity:.55; cursor:not-allowed;}
-/* FIX19-CONTENT: busy buttons use aria-disabled (so focus is kept)
-   but looked fully enabled outside two screens — clicks silently did
-   nothing. Same dimmed look as :disabled; unavailable menu options
-   keep their own readable styling below. */
+/* FIX19-CONTENT: busy aria-disabled buttons looked enabled and
+   silently ignored clicks; dim them like :disabled. */
 button[aria-disabled="true"]:not(.popover-option):not(.slash-item){opacity:.55; cursor:wait;}
 .btn-secondary{
   background:var(--bg-elevated-2); border:1px solid var(--border); color:var(--text-primary);

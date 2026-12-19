@@ -17,10 +17,8 @@ const VISIBLE_TOASTS = new Map(); // dedupKey -> toast element
  * @param {string} [options.message] - Toast message
  * @param {number} [options.duration=4200] - Auto-dismiss duration in ms
  */
-// FIX19-CONTENT: callers sometimes hand over an Error object (or a
-// raw "HTTP 500" / "ApiError: …" string). An object made the reading
-// time NaN, so the toast dismissed itself at once and showed the
-// error's class name. Normalise to plain words here, once.
+// FIX19-CONTENT: an Error object (or raw "HTTP 500") handed over
+// made reading time NaN — instant dismissal, class name shown.
 function plainToastText(value) {
   let text = value instanceof Error ? value.message : String(value ?? '');
   text = text.replace(/^(?:ApiError|Error|TypeError|RangeError):\s*/, '');
@@ -85,8 +83,7 @@ export function showToast({ type = 'info', title = '', message = '', duration })
   while (container.children.length > MAX_VISIBLE) {
     const oldest = container.firstElementChild;
     if (oldest?.dataset?.dedup) VISIBLE_TOASTS.delete(oldest.dataset.dedup);
-    // FIX19-CONTENT: evicting the focused toast dropped keyboard
-    // focus to <body>; hand it back like a normal dismissal does.
+    // FIX19-CONTENT: evicting the focused toast must return focus.
     const evictHadFocus = oldest?.contains(document.activeElement);
     const evictReturn = oldest?._returnFocus;
     oldest?.remove();
@@ -140,8 +137,7 @@ export function showToast({ type = 'info', title = '', message = '', duration })
   toast.addEventListener('mouseenter', pause);
   toast.addEventListener('mouseleave', resume);
   toast.addEventListener('focusin', pause);
-  // FIX19-CONTENT: focus moving inside the toast (text -> Dismiss)
-  // fired focusout and re-armed dismissal under the reader.
+  // FIX19-CONTENT: focus moving inside must not re-arm dismissal.
   toast.addEventListener('focusout', (event) => {
     if (!toast.contains(event.relatedTarget)) resume();
   });
