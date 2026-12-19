@@ -5,7 +5,7 @@
 import { getApiBaseUrl, apiFetch, apiPost, streamChatCompletion, parseSSE, ApiError, plainApiMessage } from '../../shared/http.js';
 import { showToast, showError } from '../../shared/toast.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
-import { copyTextToClipboard, debounce, escapeHtml, formatTime, nowTime, formatBytes, extOf, setWorkspaceDraftStatus } from '../../shared/utils.js';
+import { copyTextToClipboard, debounce, escapeHtml, formatTime, nowTime, formatBytes, extOf, replaceTextareaRange, setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { ensureKnownWorkspaceFiles, renderMarkdown, updateStreamMarkdown, clearStreamCache } from '../../shared/markdown.js';
 import { createResponseController } from './response_controller.js';
 import { clearPendingSubmittedDraft, clearPendingSubmittedDraftsForChat, getDraftRecoveryPreference,
@@ -903,9 +903,10 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       showToast({ type: 'info', title: 'The quote would exceed the message limit' });
       return;
     }
-    input.value += `${separator}${quote}\n\n`;
-    input.focus();
-    input.setSelectionRange(input.value.length, input.value.length);
+    // FIX36-A: undoable append — Ctrl+Z removes the quote and
+    // keeps the draft that was there before it.
+    replaceTextareaRange(input, input.value.length, input.value.length,
+      `${separator}${quote}\n\n`);
     autoResizeTextarea();
   }
 
@@ -6181,8 +6182,8 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return;
       if (e.altKey && !e.ctrlKey && !e.metaKey) {
         e.preventDefault();
-        e.target.setRangeText('\n', e.target.selectionStart,
-          e.target.selectionEnd, 'end');
+        replaceTextareaRange(e.target, e.target.selectionStart,
+          e.target.selectionEnd, '\n');
         e.target.dispatchEvent(new Event('input', { bubbles: true }));
         return;
       }
