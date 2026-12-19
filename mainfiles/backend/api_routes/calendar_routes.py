@@ -331,9 +331,19 @@ async def import_calendar(request: Request,
 @router.get("/calendar/subscriptions")
 async def list_subscriptions(db: AsyncSession = Depends(get_db),
                              user=Depends(get_current_user)):
-    rows = (await db.execute(select(CalendarSubscription).where(
+    # FIX49-D: light list — subscription_out never shows the
+    # encrypted private iCal URL, but the full entity hauled its
+    # ciphertext for every row (100 x 20 KB in the bench: ~2.3 MB
+    # peak for a 15 KB payload). It never leaves SQLite now.
+    # Payload identical; create/sync unchanged.
+    rows = (await db.execute(select(
+        CalendarSubscription.id, CalendarSubscription.name,
+        CalendarSubscription.url_host, CalendarSubscription.enabled,
+        CalendarSubscription.last_synced_at,
+        CalendarSubscription.last_error,
+        CalendarSubscription.created_at).where(
         CalendarSubscription.user_id == user.id)
-        .order_by(CalendarSubscription.created_at))).scalars().all()
+        .order_by(CalendarSubscription.created_at))).all()
     return {"subscriptions": [subscription_out(s) for s in rows]}
 
 

@@ -125,7 +125,6 @@ document.addEventListener('sangam:settings-changed', (e) => {
     if (all && THINKING_DISPLAY_VALUES.has(all.showThinking)) setThinkingDisplayPref(all.showThinking);
   }
 });
-export const [getBackendReachable, setBackendReachable] = createSignal(null);
 export const [getMaxTokens, setMaxTokens, subscribeMaxTokens] = createSignal('auto');
 export const [getReasoningEffort, setReasoningEffort, subscribeReasoningEffort] = createSignal('none');
 export const [getTemperature, setTemperature, subscribeTemperature] = createSignal(0.7);
@@ -135,9 +134,6 @@ export const [getTemperature, setTemperature, subscribeTemperature] = createSign
 // persisted via /user/settings. One-time migration runs in
 // settings_store.initSettingsStore().
 
-// Provider metadata cache
-export const [getProviderMeta, setProviderMeta] = createSignal({});
-
 /**
  * Get provider metadata (label, state, color) for a provider ID.
  *
@@ -146,9 +142,10 @@ export const [getProviderMeta, setProviderMeta] = createSignal({});
  * its label is "Mock", not the bare id.
  */
 export function getProviderInfo(providerId) {
-  const meta = getProviderMeta()[providerId];
-  if (meta) return meta;
-
+  // FIX49-D: the provider-meta signal was never written (its
+  // setter had no caller), so this always fell through to the
+  // built-in label/state below; the dead signal is gone and
+  // the answer is byte-identical.
   if (providerId === 'mock') {
     return { label: 'Mock', state: 'local', color: PROVIDER_COLORS[providerId] || '#9AA1AC' };
   }

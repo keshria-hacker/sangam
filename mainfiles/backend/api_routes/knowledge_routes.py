@@ -941,10 +941,29 @@ async def list_watched_folders(
     user=Depends(get_current_user),
 ):
     """The caller's watched folders, each with its sync-status row."""
+    # FIX49-D: light list — has_token is computed in SQL; the
+    # GitHub token ciphertext never leaves SQLite on a list load
+    # (100 x 20 KB in the bench: ~2.4 MB peak, 46 KB payload).
+    # Payload identical; detail/create/sync unchanged.
     sources = (await db.execute(
-        select(WatchedFolder).where(WatchedFolder.user_id == user.id)
+        select(WatchedFolder.id, WatchedFolder.name,
+               WatchedFolder.path, WatchedFolder.enabled,
+               WatchedFolder.last_synced_at, WatchedFolder.last_added,
+               WatchedFolder.last_changed, WatchedFolder.last_removed,
+               WatchedFolder.last_unchanged,
+               WatchedFolder.last_skipped, WatchedFolder.files_seen,
+               WatchedFolder.last_error, WatchedFolder.kind,
+               WatchedFolder.poll_interval_minutes,
+               WatchedFolder.stale_count,
+               WatchedFolder.last_checked_at, WatchedFolder.source_ref,
+               WatchedFolder.remote_branch, WatchedFolder.remote_path,
+               (WatchedFolder.token_encrypted.is_not(None)
+                & (func.length(WatchedFolder.token_encrypted) > 0))
+               .label("has_token"),
+               WatchedFolder.created_at)
+        .where(WatchedFolder.user_id == user.id)
         .order_by(WatchedFolder.created_at, WatchedFolder.id)
-    )).scalars().all()
+    )).all()
     # FIX7-SPEED: one GROUP BY count for every source instead of a
     # COUNT query per folder (20 folders measured 22 SQL statements
     # for this list; now 2 + auth). Counts/order/fields identical;

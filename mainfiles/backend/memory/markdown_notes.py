@@ -126,6 +126,45 @@ def write_memory_note(
             "findings": scan["findings"]}
 
 
+_NOTE_HEAD_CAP = 262_144
+
+
+def _read_note_head(path: Path) -> str:
+    """The bounded head list_memory_notes needs, read in chunks.
+
+    FIX49-D: the list read a flat 262,144 chars per note for a
+    300-char preview (100 notes x 200 KB in the bench: 20 MB
+    read, ~104 ms, on the event loop). Reading stops as soon
+    as the answer is determined — frontmatter closed (or
+    absent) and 300 stripped body chars in hand — which for an
+    ordinary note is the first 8 KB chunk. The cap and the
+    result are unchanged: a note whose frontmatter never
+    closes, or whose body is mostly leading whitespace, still
+    reads to the same cap, because its preview is not decided
+    until then.
+    """
+    chunks: list[str] = []
+    total = 0
+    with path.open(encoding="utf-8", errors="replace") as fh:
+        while total < _NOTE_HEAD_CAP:
+            chunk = fh.read(min(8192, _NOTE_HEAD_CAP - total))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            total += len(chunk)
+            text = "".join(chunks)
+            if len(text) < 4:
+                continue
+            if not text.startswith("---\n"):
+                if len(text.strip()) >= 300:
+                    break
+                continue
+            end = text.find("\n---", 4)
+            if end != -1 and len(text[end + 4:].strip()) >= 300:
+                break
+    return "".join(chunks)
+
+
 def list_memory_notes(owner_id: str | None = None) -> list[dict]:
     """All notes in the directory, newest first, with frontmatter.
 
@@ -140,8 +179,7 @@ def list_memory_notes(owner_id: str | None = None) -> list[dict]:
     notes = []
     for path in sorted(directory.glob("*.md"), reverse=True):
         try:
-            with path.open(encoding="utf-8", errors="replace") as fh:
-                text = fh.read(262_144)
+            text = _read_note_head(path)
         except OSError:
             continue
         fields, body = _frontmatter(text)

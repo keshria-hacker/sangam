@@ -47,7 +47,7 @@ from typing import Annotated, Any
 
 from backend.hive import BREAKER_LEVELS, Breaker
 from backend.json_store import atomic_update
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, StringConstraints, field_validator
 from starlette.concurrency import run_in_threadpool
@@ -771,15 +771,26 @@ async def _stored_debate_job(job_id: str, user_id: str) -> dict | None:
 
 
 @router.get("/teams/debate/jobs/{job_id}")
-async def debate_job(job_id: str, user: Any = Depends(get_current_user)):
+async def debate_job(job_id: str, request: Request = None,
+                     user: Any = Depends(get_current_user)):
+    # FIX49-D: conditional poll — the Teams screen re-checks a
+    # running debate every 2 s and re-downloaded the identical
+    # answer each tick (90 B running; the whole transcript on a
+    # repeat done poll). Unchanged answers 304/0 B now; any
+    # status/result change ships the full body in the same
+    # response (the studio/monitor precedent).
+    from ..conditional_json import conditional_json
+
     job = _DEBATE_JOBS.get(job_id)
     if job is None or job.get("user_id") != user.id:
         stored = await _stored_debate_job(job_id, user.id)
         if stored is None:
             raise HTTPException(404, "Unknown debate job.")
-        return stored
-    return {"job_id": job_id, "status": job["status"], "result": job["result"], "error": job["error"],
-            "recipient": job.get("recipient")}
+        return conditional_json(request, stored)
+    return conditional_json(request, {
+        "job_id": job_id, "status": job["status"],
+        "result": job["result"], "error": job["error"],
+        "recipient": job.get("recipient")})
 
 
 @router.get("/teams/debate/jobs/{job_id}/report")
