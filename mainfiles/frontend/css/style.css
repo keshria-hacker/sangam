@@ -7485,3 +7485,50 @@ input[type="range"]{accent-color:var(--accent);}
   .composer-more .composer-popover .btn-sm{min-height:36px;
     font-size:var(--text-sm);}
 }
+
+/* FIX24-UI: premium placement (docs/planning/fix24/). Measured
+   before (probe_fix24_ui.py / probe_fix24b_ui.py, 1440x900):
+   attaching 5 files kept 2 chips and failed 3 ("Too many
+   concurrent upload requests (limit 2 per user...)") because
+   uploads fired all at once; the budget dialog put Compact
+   (y577, left) and Close (y629, right) on two ragged rows; the
+   message-edit row was 29px/12px buttons floating mid-row with
+   the hint after them; the shortcuts modal clipped 39 rows at
+   85vh with no scroll (rows past ~17 unreachable) and plain-text
+   keys 4px off the title edge; a long filename wrapped the toast
+   title to three lines (320x114). The shortcuts scroll fix is
+   width-independent (clipped on phones too, visible layout
+   unmoved); the rest is desktop >=641px, phone composer
+   374x134 untouched. */
+.shortcuts-grid{overflow-y:auto;min-height:0;}
+@media (min-width:641px){
+  /* 1. Budget dialog: one footer row, Compact left, Close right. */
+  .chat-budget-dialog form{gap:var(--space-4);}
+  .chat-budget-dialog .chat-budget-compact{margin-right:auto;}
+  /* 2. Message edit: hint quiet left, Cancel then Save (primary
+     in the corner, like every dialog) on the edit-box edge,
+     36px/13px control rhythm. */
+  .msg.user .msg-edit-actions{align-items:center;}
+  .msg.user .msg-edit-actions .settings-hint{margin-right:auto;}
+  .msg.user .msg-edit-actions button{min-height:36px;
+    font-size:var(--text-sm);border-radius:var(--radius-sm);}
+  /* 3. Shortcuts: key pills (the .kbd standard), keys on the
+     title edge, bottom fade says the list scrolls. */
+  .shortcut-row{padding-inline:0;}
+  .shortcut-row kbd{font-family:var(--font-mono);
+    font-size:var(--text-xs);background:var(--bg-elevated-2);
+    border:1px solid var(--border);border-bottom-width:2px;
+    border-radius:var(--radius-xs);
+    padding:var(--space-px) var(--space-3);
+    color:var(--text-secondary);}
+  .shortcuts-grid{mask-image:linear-gradient(180deg,
+    var(--text-primary) calc(100% - 24px),transparent);}
+  /* 4. Attachment chips one width: "Waiting to upload…" made
+     queued chips 206px beside 169px uploading ones, and every
+     status change rewrapped the row. Uniform cards, name
+     ellipsises inside. */
+  .file-chip{width:212px;}
+  /* 5. Toast title one line; the message below carries detail. */
+  .toast-text strong{white-space:nowrap;overflow:hidden;
+    text-overflow:ellipsis;}
+}
