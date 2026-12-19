@@ -132,9 +132,14 @@ async def list_background_turns(chat_id: str, db: AsyncSession = Depends(get_db)
     # field + content length decides the payload; an unchanged
     # poll answers 304 without hauling or serialising any content
     # (before, the full body was built and hashed to earn the
-    # 304). A changed poll loads the full rows as before, under
-    # the fingerprint validator. Chat existence is a light id
-    # check for the same reason.
+    # 304). Chat existence is a light id check for the same
+    # reason.
+    # FIX44-D: a changed poll shipped every turn's content whole
+    # (50 x 20k in the bench: 1.01 MB, 243 ms) for a bar that
+    # shows the queued/running label and a toast on finish.
+    # Content is the 201-char preview + content_truncated (the
+    # bar adds the ellipsis); the detail/create/steer/cancel
+    # responses still return the turn whole.
     chat_id_owned = await db.scalar(select(Chat.id).where(
         Chat.id == chat_id, visible_chat_scope(current_user.id)))
     if chat_id_owned is None:
@@ -165,15 +170,27 @@ async def list_background_turns(chat_id: str, db: AsyncSession = Depends(get_db)
         if etag in presented or "*" in presented:
             return Response(status_code=304, headers={
                 "ETag": etag, "Cache-Control": "private, no-cache"})
-    rows = list(await db.scalars(
-        select(BackgroundTurn).where(
-            BackgroundTurn.chat_id == chat_id_owned,
-            BackgroundTurn.user_id == current_user.id)
+    rows = (await db.execute(select(
+        BackgroundTurn.id, BackgroundTurn.chat_id,
+        BackgroundTurn.model,
+        func.substr(BackgroundTurn.content, 1, 201).label("content"),
+        (func.length(func.coalesce(BackgroundTurn.content, "")) > 200)
+        .label("content_truncated"),
+        BackgroundTurn.use_tools, BackgroundTurn.status,
+        BackgroundTurn.steer_json, BackgroundTurn.result_message_id,
+        BackgroundTurn.error, BackgroundTurn.created_at,
+        BackgroundTurn.started_at, BackgroundTurn.finished_at).where(
+        BackgroundTurn.chat_id == chat_id_owned,
+        BackgroundTurn.user_id == current_user.id)
         .order_by(BackgroundTurn.created_at.desc(), BackgroundTurn.id.desc())
-        .limit(50)))
-    return conditional_json(
-        request, {"turns": [turn_out(t) for t in reversed(rows)]},
-        etag=etag)
+        .limit(50))).all()
+    turns = []
+    for row in reversed(rows):
+        out = turn_out(row)
+        out["content"] = row.content or ""
+        out["content_truncated"] = bool(row.content_truncated)
+        turns.append(out)
+    return conditional_json(request, {"turns": turns}, etag=etag)
 
 
 async def _own_turn(db: AsyncSession, turn_id: str, user_id: str) -> BackgroundTurn:

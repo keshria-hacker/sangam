@@ -198,11 +198,6 @@ export function formatDate(value, options = { dateStyle: 'medium' }) {
   try { return new Intl.DateTimeFormat(getLanguageMeta().locale, options).format(d); }
   catch { return d.toLocaleDateString(); }
 }
-export function formatRelative(value, unit = 'day') {
-  try { return new Intl.RelativeTimeFormat(getLanguageMeta().locale, { numeric: 'auto' }).format(value, unit); }
-  catch { return String(value); }
-}
-
 /** BCP-47 tag for browser speech recognition / synthesis. */
 export function speechLocale(code = lang) { return getLanguageMeta(code).locale; }
 

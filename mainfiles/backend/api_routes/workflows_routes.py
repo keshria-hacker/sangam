@@ -54,7 +54,7 @@ from ..auth import get_current_user
 from ..automations import parse_schedule
 from ..contracts import PaginationParams, redact_error_message
 from ..database import get_db
-from ..jsonutil import loads_or
+from ..jsonutil import dumps_prefix, loads_or
 from ..models import UserPreference, Workflow, WorkflowRun, WorkflowRunEvent
 from ..security import (EncryptionError, decrypt_webhook_secret,
                         encrypt_webhook_secret, is_encrypted_webhook_secret,
@@ -216,12 +216,12 @@ def _run_out(run: WorkflowRun, definition: dict | None = None,
         # FIX42-E: light list steps carry the 401-char JSON
         # preview the history view slices to 400 anyway (+1
         # keeps its ellipsis exact); input/output whole stay on
-        # the detail/run response. Serialising whole then
-        # slicing is bounded by the stored node result, which
-        # the list already parsed for summary/steps.
+        # the detail/run response.
+        # FIX44-D: the prefix is streamed, not serialised whole
+        # then sliced — a megabyte node output cost a megabyte
+        # string per step per listed run to keep 401 chars.
         try:
-            return json.dumps(value, ensure_ascii=False,
-                              default=str)[:401]
+            return dumps_prefix(value, 401, ensure_ascii=False)
         except (TypeError, ValueError):
             return str(value)[:401]
 
@@ -1063,7 +1063,17 @@ async def list_runs(workflow_id: str, limit: int = 100,
         .order_by(desc(WorkflowRun.started_at))
         .limit(max(1, min(limit, 500)))
     )).all()
-    return {"runs": [_run_out(r, definition, light=True) for r in rows]}
+    # FIX44-D: parsing every listed run's node results and
+    # building its step previews is CPU work (100 runs x 200 KB
+    # in the bench: ~1.4 s) — it ran on the event loop, freezing
+    # chat streaming and every poll behind a history open.
+    import asyncio  # noqa: PLC0415
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    plain = [SimpleNamespace(**row._mapping) for row in rows]
+    runs = await asyncio.to_thread(
+        lambda: [_run_out(r, definition, light=True) for r in plain])
+    return {"runs": runs}
 
 
 @router.get("/workflows/{workflow_id}/runs/{run_id}")

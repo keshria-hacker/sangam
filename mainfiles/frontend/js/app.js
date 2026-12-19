@@ -5,7 +5,7 @@
 
 import { initAppState, getModels, getActiveChatId, getAttachedFiles, getChatHistoryLoad, getMessages, getIsGenerating, getLastUserText } from './core/state.js';
 import { initElements as initChatElements, initChatEvents, handleSend, regenerate, runGeneration, stopGeneration, autoResizeTextarea, scrollToBottom, buildMessageNode, renderMessages, focusMessage, openConversation as openDefaultChatConversation, startNewChat as chatStartNewChat } from './features/chat/chat.js';
-import { initElements as initModelsElements, loadProvidersAndModels, renderModelList, renderProviderFilters, renderProviderStatusList, renderConnPulse, selectModel, openModelDropdown, closeModelDropdown, initModelSelector } from './features/models/models.js';
+import { initElements as initModelsElements, loadProvidersAndModels, renderModelList, renderProviderFilters, renderConnPulse, selectModel, openModelDropdown, closeModelDropdown, initModelSelector } from './features/models/models.js';
 import { openSettings } from './features/settings/open.js';
 import { applyAppearance, initAppearance } from './features/settings/appearance.js';
 import { initElements as initAuthElements, initializeAuth, setStartApplicationCallback, initAuth, logout } from './features/auth/auth.js';
@@ -40,93 +40,17 @@ let elements = {};
  * Initialize all DOM element references across modules.
  */
 function initDOM() {
-  // Shared elements
+  // FIX44-D: only the refs app.js itself reads — each module
+  // inits its own; the old map duplicated ~60 lookups nobody read.
   elements = {
-    sidebar: $('#sidebar'),
-    sidebarScrim: $('#sidebarScrim'),
-    mobileSidebarToggle: $('#mobileSidebarToggle'),
-    newChatBtn: $('#newChatBtn'),
-    mobileNewChat: $('#mobileNewChat'),
-    searchChats: $('#searchChats'),
-    chatHistory: $('#chatHistory'),
-    // D-SB-10: #themeToggle was a dead reference — the sidebar-footer
-    // theme button is gone (D-SB-2); the mobile topbar toggle is
-    // class-bound by appearance.js, not read from here.
-    fontSizeSegmented: $('#fontSizeSegmented'),
-    chatWidthSegmented: $('#chatWidthSegmented'),
-    codeThemeSelect: $('#codeThemeSelect'),
-    animationToggle: $('#animationToggle'),
-    toastContainer: $('#toastContainer'),
     modelSelector: $('#modelSelector'),
-    modelSelectorBtn: $('#modelSelectorBtn'),
-    modelDropdown: $('#modelDropdown'),
-    modelSearch: $('#modelSearch'),
-    modelSearchClear: $('#modelSearchClear'),
-    modelList: $('#modelList'),
-    modelProviderFilters: $('#modelProviderFilters'),
-    connPulse: $('#connPulse'),
-    onboardingHint: $('#onboardingHint'),
-    profileAvatar: $('#profileAvatar'),
-    profileName: $('#profileName'),
-    providerStatusList: $('#providerStatusList'),
-    chatScroll: $('#chatScroll'),
-    chatColumn: $('#chatColumn'),
     welcomeScreen: $('#welcomeScreen'),
-    messages: $('#messages'),
-    skeletonWrap: $('#skeletonWrap'),
     errorState: $('#errorState'),
     errorDetailToggle: $('#errorDetailToggle'),
-    retryBtn: $('#retryBtn'),
-    scrollBottomBtn: $('#scrollBottomBtn'),
     backendDownState: $('#backendDownState'),
-    fileChips: $('#fileChips'),
-    attachBtn: $('#attachBtn'),
-    fileInput: $('#fileInput'),
     messageInput: $('#messageInput'),
-    sendBtn: $('#sendBtn'),
-    // Phase 8 B4: temp/token/reasoning pills removed — Tune popover owns them.
-    authOverlay: $('#authOverlay'),
-    authLoading: $('#authLoading'),
-    authLoadingText: $('#authLoadingText'),
-    authLoadingSub: $('#authLoadingSub'),
-    authLoadingRetry: $('#authLoadingRetry'),
-    authLoadingErrmsg: $('#authLoadingErrmsg'),
-    authRetryBtn: $('#authRetryBtn'),
-    authForm: $('#authForm'),
-    authTitle: $('#authTitle'),
-    authDescription: $('#authDescription'),
-    authUsername: $('#authUsername'),
-    authPassword: $('#authPassword'),
-    authConfirmWrap: $('#authConfirmWrap'),
-    authConfirmPassword: $('#authConfirmPassword'),
-    authError: $('#authError'),
-    authSubmit: $('#authSubmit'),
-    authNote: $('#authNote'),
-    authForgotLink: $('#authForgotLink'),
-    authForgotBtn: $('#authForgotBtn'),
-    authForgotForm: $('#authForgotForm'),
-    authForgotUsername: $('#authForgotUsername'),
-    authForgotError: $('#authForgotError'),
-    authForgotSubmit: $('#authForgotSubmit'),
-    authTokenBox: $('#authTokenBox'),
-    authTokenText: $('#authTokenText'),
-    authCopyToken: $('#authCopyToken'),
-    authContinueReset: $('#authContinueReset'),
-    authResetForm: $('#authResetForm'),
-    authResetToken: $('#authResetToken'),
-    authResetPassword: $('#authResetPassword'),
-    authResetConfirm: $('#authResetConfirm'),
-    authResetError: $('#authResetError'),
-    authResetSuccess: $('#authResetSuccess'),
-    authResetSubmit: $('#authResetSubmit'),
-    authForgotBack: $('#authForgotBack'),
-    authResetBack: $('#authResetBack'),
     shortcutsOverlay: $('#shortcutsOverlay'),
     closeShortcuts: $('#closeShortcuts'),
-    backendUrlInput: $('#backendUrlInput'),
-    testBackendBtn: $('#testBackendBtn'),
-    logoutBtn: $('#logoutBtn'),
-    providerKeyManager: $('#providerKeyManager'),
   };
 
   // Initialize modules with their element references
@@ -460,7 +384,6 @@ function setupGlobalNamespace() {
     loadProvidersAndModels,
     renderModelList,
     renderProviderFilters,
-    renderProviderStatusList,
     renderConnPulse,
     selectModel,
     openModelDropdown,
