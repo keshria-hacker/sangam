@@ -616,11 +616,15 @@ async def create_campaign(payload: CampaignIn,
 @router.get("/hunt-campaigns")
 async def list_campaigns(db: AsyncSession = Depends(get_db),
                          user=Depends(get_current_user)):
+    # FIX28-B: light columns — the list never shows report_json,
+    # but the full entity hauled it (Text) for every campaign.
     rows = (await db.execute(
-        select(HuntCampaign)
+        select(HuntCampaign.id, HuntCampaign.name,
+               HuntCampaign.scope_json, HuntCampaign.status,
+               HuntCampaign.current_stage, HuntCampaign.run_id)
         .where(HuntCampaign.user_id == user.id)
         .order_by(HuntCampaign.created_at.desc())
-    )).scalars().all()
+    )).all()
     return {"campaigns": [
         {"id": row.id, "name": row.name, "scope": _scope_of(row),
          "status": row.status, "current_stage": row.current_stage,

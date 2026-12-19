@@ -55,7 +55,7 @@ from typing import Literal
 from fastapi import Depends, HTTPException, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import delete as sa_delete, desc, select, update
+from sqlalchemy import delete as sa_delete, desc, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
@@ -263,46 +263,100 @@ async def _get_note(db: AsyncSession, user_id: str, nb_id: str, note_id: str) ->
 # ------------------------------------------------------------ source texts
 
 async def _full_source_text(
-    db: AsyncSession, source: NotebookSource, q: str
+    db: AsyncSession, source: NotebookSource, q: str,
+    prefix_chars: int | None = None,
 ) -> tuple[str | None, str | None]:
     """(full text, note). Text None means 'no retrievable text' — the
-    caller lists the ref with the note instead of inventing content."""
+    caller lists the ref with the note instead of inventing content.
+
+    FIX28-B: ``prefix_chars`` returns the exact prefix of that text
+    (availability semantics unchanged) without hauling the whole
+    extracted text / chat transcript / note into Python when the
+    caller's token budget or 500-char summary fallback can only use
+    the head of it."""
     if source.kind == "file" or (source.kind == "url" and source.file_id):
         file_id = source.ref if source.kind == "file" else source.file_id
         unavailable = ("No retrievable text for this file source." if source.kind == "file"
                        else "URL source was ingested but its document is unavailable.")
-        row = await db.scalar(select(UploadedFile).where(
-            UploadedFile.id == file_id, rag_visible_to(source.user_id),
-        ))
-        if row is None:
-            return None, unavailable
+        if prefix_chars is None:
+            row = await db.scalar(select(UploadedFile).where(
+                UploadedFile.id == file_id, rag_visible_to(source.user_id),
+            ))
+            if row is None:
+                return None, unavailable
+            row_id, extracted = row.id, row.extracted_text
+        else:
+            found = (await db.execute(select(
+                UploadedFile.id,
+                func.substr(UploadedFile.extracted_text, 1, prefix_chars),
+                func.length(func.coalesce(UploadedFile.extracted_text, "")),
+            ).where(
+                UploadedFile.id == file_id, rag_visible_to(source.user_id),
+            ))).first()
+            if found is None:
+                return None, unavailable
+            row_id, extracted = found[0], (found[1] if found[2] else None)
         if q:
             try:
                 from ..rag import retrieve_relevant_chunks
                 # FIX26-B: embedding + Chroma inline froze the loop
                 # per file source; same call in a worker thread.
                 chunks = await asyncio.to_thread(
-                    retrieve_relevant_chunks, q, [row.id], top_k=10)
+                    retrieve_relevant_chunks, q, [row_id], top_k=10)
                 texts = [c.get("text", "") for c in chunks if c.get("text")]
                 if texts:
-                    return "\n\n".join(texts), None
+                    joined = "\n\n".join(texts)
+                    return (joined[:prefix_chars]
+                            if prefix_chars is not None else joined), None
             except Exception:  # noqa: BLE001 — fall back to stored text
                 pass
-        if row.extracted_text:
-            return row.extracted_text, None
+        if extracted:
+            return extracted, None
         return None, unavailable
     if source.kind == "chat":
-        chat = await db.scalar(select(Chat).where(Chat.id == source.ref, visible_chat_scope(source.user_id)))
-        if chat is None:
+        chat_id = await db.scalar(select(Chat.id).where(
+            Chat.id == source.ref, visible_chat_scope(source.user_id)))
+        if chat_id is None:
             return None, "Chat not found; its messages are unavailable."
-        rows = (await db.execute(
-            select(Message).where(Message.chat_id == chat.id)
+        if prefix_chars is None:
+            rows = (await db.execute(
+                select(Message.role, Message.content)
+                .where(Message.chat_id == chat_id)
+                .order_by(Message.created_at, Message.id)
+            )).all()
+            if not rows:
+                return None, "Chat has no messages."
+            return "\n".join(f"{role}: {content}" for role, content in rows), None
+        parts: list[str] = []
+        total = 0
+        stream = await db.stream(
+            select(Message.role,
+                   func.substr(Message.content, 1, prefix_chars))
+            .where(Message.chat_id == chat_id)
             .order_by(Message.created_at, Message.id)
-        )).scalars().all()
-        if not rows:
+            .execution_options(yield_per=50))
+        try:
+            async for role, content in stream:
+                piece = f"{role}: {content}"
+                parts.append(piece)
+                total += len(piece) + 1
+                if total > prefix_chars:
+                    break
+        finally:
+            await stream.close()
+        if not parts:
             return None, "Chat has no messages."
-        return "\n".join(f"{m.role}: {m.content}" for m in rows), None
+        return "\n".join(parts)[:prefix_chars], None
     if source.kind == "note":
+        if prefix_chars is not None:
+            # FIX4-SEC owner check in the WHERE (see below).
+            found = (await db.execute(select(
+                func.substr(NotebookNote.content, 1, prefix_chars),
+            ).where(NotebookNote.id == source.ref,
+                    NotebookNote.user_id == source.user_id))).first()
+            if found is None:
+                return None, "Note not found."
+            return found[0] or "", None
         row = await db.get(NotebookNote, source.ref)
         # FIX4-SEC: owner check on dereference, like the file/chat
         # branches above — a source row pointing at another
@@ -393,7 +447,9 @@ async def _run_default_transforms(
     )).scalars().all()
     if not defaults:
         return []
-    full_text, _note = await _full_source_text(db, source, q="")
+    # FIX28-B: only the first 12,000 chars are ever used below.
+    full_text, _note = await _full_source_text(
+        db, source, q="", prefix_chars=12000)
     if not full_text:
         return []
     from backend.llm import default_model_id  # noqa: PLC0415
@@ -469,12 +525,18 @@ async def _context_entries(
     used = 0
 
     def _fit(text: str, mode: str) -> tuple[str | None, str | None]:
-        """Truncate ``text`` to the remaining budget. Returns
-        (fitted text or None, note or None)."""
+        return _fit_known(text, len(text))
+
+    def _fit_known(text: str, total_len: int) -> tuple[str | None, str | None]:
+        """Truncate to the remaining budget. ``text`` may be a prefix
+        of a ``total_len``-char original (FIX28-B): a fitting text is
+        always fetched whole (its length is < 4x the remaining
+        budget + 4), and a truncated one only needs its head, so the
+        result is identical to fitting the whole text."""
         nonlocal used
         if budget <= 0:
             return None, "omitted: token budget exhausted"
-        est = _estimate_tokens(text)
+        est = max(1, total_len // 4)
         if used + est <= budget:
             used += est
             return text, None
@@ -495,12 +557,36 @@ async def _context_entries(
         .order_by(NotebookSource.created_at, NotebookSource.id)
     )).scalars().all()
     entries: list[dict] = []
+    wanted = set(source_ids) if source_ids is not None else None
     for source in sources:
-        if source_ids is not None and source.id not in source_ids:
+        if wanted is not None and source.id not in wanted:
             continue
         if source.context_mode == "excluded":
             continue
-        full_text, unavailable = await _full_source_text(db, source, q)
+        # FIX28-B: fetch only what the entry can use. A summary
+        # source with stored summary_text never needs its full text
+        # (the old path hauled it — and ran RAG chunk retrieval for
+        # file sources — then threw it away); the extractive
+        # fallback needs 500 chars; a full source needs at most the
+        # remaining budget's worth of chars (+4 so a fitting text is
+        # provably whole). Availability notes are unchanged.
+        full_total = 0
+        if source.context_mode == "summary" and source.summary_text:
+            full_text, unavailable = None, None
+        elif source.context_mode == "summary":
+            full_text, unavailable = await _full_source_text(
+                db, source, q, prefix_chars=500)
+        else:
+            remaining = budget - used
+            cap = remaining * 4 + 4 if remaining > 0 else 4
+            full_text, unavailable = await _full_source_text(
+                db, source, q, prefix_chars=cap)
+            if full_text is not None:
+                # len == cap means the total is at least cap, so it
+                # cannot fit the remaining budget; _fit_known
+                # truncates from the head exactly as fitting the
+                # whole text did. len < cap means it is whole.
+                full_total = len(full_text)
         if source.context_mode == "summary":
             if source.summary_text:
                 fitted, note = _fit(source.summary_text, "summary")
@@ -531,7 +617,7 @@ async def _context_entries(
                                 "origin": "direct", "note": unavailable})
         else:  # full
             if full_text is not None:
-                fitted, note = _fit(full_text, "full")
+                fitted, note = _fit_known(full_text, full_total)
                 entry = {"source_id": source.id, "kind": source.kind,
                          "ref": source.ref, "mode": "full",
                          "origin": "direct"}
@@ -544,15 +630,40 @@ async def _context_entries(
                 entries.append({"source_id": source.id, "kind": source.kind,
                                 "ref": source.ref, "mode": "full",
                                 "origin": "direct", "note": unavailable})
+    # FIX28-B: lengths first, content only for notes that can still
+    # contribute text. The old path hauled every note whole (50
+    # notes x 100 KB in the bench) although the default 8,000-token
+    # budget keeps ~32 KB total and later notes are listed omitted.
+    # The simulation mirrors _fit_known's used/budget evolution, so
+    # the needed set and every entry are identical.
     notes = (await db.execute(
-        select(NotebookNote).where(
-            NotebookNote.user_id == user_id,
-            NotebookNote.notebook_id == notebook.id)
+        select(NotebookNote.id, NotebookNote.title,
+               func.length(func.coalesce(NotebookNote.content, "")))
+        .where(NotebookNote.user_id == user_id,
+               NotebookNote.notebook_id == notebook.id)
         .order_by(NotebookNote.created_at, NotebookNote.id)
-    )).scalars().all()
-    for note in notes:
-        fitted, note_text = _fit(note.content or "", "full")
-        entry = {"note_id": note.id, "kind": "note", "ref": note.title,
+    )).all()
+    cap = (budget - used) * 4 + 4 if budget > used else 4
+    needed: list[str] = []
+    simulated = used
+    for note_id, _title, length in notes:
+        if budget <= 0 or simulated >= budget:
+            break
+        needed.append(note_id)
+        est = max(1, length // 4)
+        simulated = simulated + est if simulated + est <= budget else budget
+    contents: dict[str, str] = {}
+    for start in range(0, len(needed), 500):
+        contents.update((await db.execute(
+            select(NotebookNote.id,
+                   func.substr(NotebookNote.content, 1, cap))
+            .where(NotebookNote.id.in_(needed[start:start + 500])))).all())
+    for note_id, title, length in notes:
+        if note_id in contents:
+            fitted, note_text = _fit_known(contents[note_id] or "", length)
+        else:
+            fitted, note_text = None, "omitted: token budget exhausted"
+        entry = {"note_id": note_id, "kind": "note", "ref": title,
                  "mode": "full", "origin": "direct"}
         if fitted is not None:
             entry["text"] = fitted

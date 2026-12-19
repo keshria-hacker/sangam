@@ -295,10 +295,14 @@ async def create_run(payload: RunIn, background_tasks: BackgroundTasks,
 
 
 @router.get("/data-analysis/runs")
-async def list_runs(db: AsyncSession = Depends(get_db),
+async def list_runs(limit: int = 100, db: AsyncSession = Depends(get_db),
                     user=Depends(get_current_user)):
     # FIX11-PERF: spec_json is not shown in the list; don't load it
     # for every run ever made.
+    # FIX28-B: bounded newest-first like workflow/media run lists —
+    # runs accumulate per execution and each row's steps/method/
+    # result JSON was hauled and parsed for the whole history
+    # (500 runs x 20 KB result in the bench). ?limit= up to 500.
     rows = (await db.execute(
         select(DataAnalysisRun.id, DataAnalysisRun.dataset_id,
                DataAnalysisRun.status, DataAnalysisRun.steps_json,
@@ -306,7 +310,8 @@ async def list_runs(db: AsyncSession = Depends(get_db),
                DataAnalysisRun.result_sha256, DataAnalysisRun.error,
                DataAnalysisRun.created_at)
         .where(DataAnalysisRun.user_id == user.id)
-        .order_by(desc(DataAnalysisRun.created_at)))).all()
+        .order_by(desc(DataAnalysisRun.created_at))
+        .limit(max(1, min(limit, 500))))).all()
     return {"runs": [_run_out(row) for row in rows]}
 
 

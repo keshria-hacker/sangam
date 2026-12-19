@@ -852,10 +852,27 @@ async def create_workflow(payload: WorkflowCreateIn, request: Request,
 
 @router.get("/workflows")
 async def list_workflows(db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
+    # FIX28-B: light columns — _wf_out shows only whether a webhook
+    # token is set, but the full entity hauled the token and the
+    # webhook secret for every workflow on every list load.
     rows = (await db.execute(
-        select(Workflow).where(Workflow.user_id == user.id).order_by(desc(Workflow.created_at))
-    )).scalars().all()
-    return {"workflows": [_wf_out(w) for w in rows]}
+        select(Workflow.id, Workflow.name, Workflow.definition_json,
+               Workflow.version, Workflow.trigger, Workflow.enabled,
+               (Workflow.webhook_token.is_not(None)
+                & (Workflow.webhook_token != "")).label("webhook_token_set"),
+               Workflow.next_run, Workflow.created_at)
+        .where(Workflow.user_id == user.id)
+        .order_by(desc(Workflow.created_at))
+    )).all()
+    return {"workflows": [{
+        "id": row.id, "name": row.name,
+        "definition": loads_or(row.definition_json, {}),
+        "version": row.version, "trigger": row.trigger,
+        "enabled": row.enabled,
+        "webhook_token_set": bool(row.webhook_token_set),
+        "next_run": row.next_run.isoformat() if row.next_run else None,
+        "created_at": row.created_at.isoformat() if row.created_at else None,
+    } for row in rows]}
 
 
 @router.get("/workflows/{workflow_id}")
