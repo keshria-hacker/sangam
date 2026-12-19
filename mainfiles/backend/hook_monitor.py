@@ -182,6 +182,23 @@ def _prune(items: list[QueuedApproval]) -> list[QueuedApproval]:
     return [q for q in items if id(q) not in drop]
 
 
+def _expire_stale(items: list[QueuedApproval],
+                  now: float | None = None) -> int:
+    """FIX26-SEC: a pending request older than the decision budget
+    can no longer reach its agent (it fell back to its terminal),
+    yet it stayed decidable forever and five stale heads blocked
+    every new request into fallback. Expire it in place; the
+    caller persists on mutation, reads filter through this too."""
+    moment = time.time() if now is None else now
+    expired = 0
+    for item in items:
+        if item.status == "pending" \
+                and moment - item.created_at > DECISION_BUDGET_S:
+            item.status = "expired"
+            expired += 1
+    return expired
+
+
 def _items_from_raw(raw: Any) -> list[QueuedApproval]:
     """Parse a stored queue list; corrupt content starts empty (D-OPT9-3).
 
@@ -237,6 +254,7 @@ class ApprovalQueue:
 
     def pending(self) -> list[QueuedApproval]:
         self._reload()
+        _expire_stale(self._queue)
         return [q for q in self._queue if q.status == "pending"]
 
     def head(self) -> QueuedApproval | None:
@@ -252,6 +270,7 @@ class ApprovalQueue:
         ``self._queue`` when memory-only — one code path for both, so
         the overflow rule and the cap cannot drift between them.
         """
+        _expire_stale(items)
         if len([q for q in items if q.status == "pending"]) >= MAX_PENDING:
             overflow = QueuedApproval(
                 id=f"hq-{uuid.uuid4().hex[:12]}", session_id=session_id, agent=agent,
@@ -274,6 +293,7 @@ class ApprovalQueue:
         the HEAD request only; stale clicks are refused and change
         nothing. ``decision`` is validated by the caller before this
         runs, so a bad decision never reaches the store file."""
+        _expire_stale(items)
         pending = [q for q in items if q.status == "pending"]
         head = pending[0] if pending else None
         if head is None:
@@ -334,6 +354,7 @@ class ApprovalQueue:
 
     def get(self, approval_id: str) -> QueuedApproval | None:
         self._reload()
+        _expire_stale(self._queue)
         for item in self._queue:
             if item.id == approval_id:
                 return item

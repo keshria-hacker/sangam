@@ -511,11 +511,32 @@ async def acknowledge(
     if event is None or event.user_id != user_id:
         return None
     if event.status != "acknowledged":
-        event.status = "acknowledged"
-        event.acknowledged_at = _naive_utc(now)
-        event.ack_via = via[:32]
-        event.updated_at = _naive_utc(now)
+        # FIX26-SEC: conditional on the importance that was read —
+        # a telling upgraded to urgent between the strip render
+        # and this ack (budget hard cap, reminder a day overdue)
+        # was acknowledged unseen at its new level. The upgraded
+        # row stays pending and this returns it as it now stands.
+        moment = _naive_utc(now)
+        result = await db.execute(
+            update(TellingEvent)
+            .where(TellingEvent.id == event_id,
+                   TellingEvent.user_id == user_id,
+                   TellingEvent.status == "pending",
+                   TellingEvent.importance == event.importance)
+            .values(status="acknowledged", acknowledged_at=moment,
+                    ack_via=via[:32], updated_at=moment)
+            .execution_options(synchronize_session=False))
         await db.flush()
+        if result.rowcount:
+            event.status = "acknowledged"
+            event.acknowledged_at = moment
+            event.ack_via = via[:32]
+            event.updated_at = moment
+        else:
+            try:
+                await db.refresh(event)
+            except Exception:  # noqa: BLE001 — row pruned mid-ack
+                return None
     return event
 
 
@@ -548,11 +569,23 @@ async def acknowledge_all(
             continue
         if quiet and event.importance != "urgent":
             continue
-        event.status = "acknowledged"
-        event.acknowledged_at = _naive_utc(now)
-        event.ack_via = via[:32]
-        event.updated_at = _naive_utc(now)
-        count += 1
+        # FIX26-SEC: same importance guard as acknowledge() — a
+        # row upgraded since the read is not dismissed unseen.
+        result = await db.execute(
+            update(TellingEvent)
+            .where(TellingEvent.id == event.id,
+                   TellingEvent.user_id == user_id,
+                   TellingEvent.status == "pending",
+                   TellingEvent.importance == event.importance)
+            .values(status="acknowledged", acknowledged_at=moment,
+                    ack_via=via[:32], updated_at=moment)
+            .execution_options(synchronize_session=False))
+        if result.rowcount:
+            event.status = "acknowledged"
+            event.acknowledged_at = moment
+            event.ack_via = via[:32]
+            event.updated_at = moment
+            count += 1
     await db.flush()
     return count
 
@@ -608,14 +641,32 @@ async def escalate_due(
 
     due = [row for row in rows
            if _base(row) + ESCALATE_AFTER[row.importance] <= moment]
+    # FIX26-SEC: claim each escalation conditionally — two polls
+    # racing (strip + phone) both read escalated_at NULL and both
+    # re-told, breaking re-told-once. Only the winner returns it.
+    won = []
     for row in due:
-        row.escalated_at = moment
-        row.repeat_count = (row.repeat_count or 1) + 1
-        row.spoken = False
-        row.updated_at = moment
-    if due:
+        result = await db.execute(
+            update(TellingEvent)
+            .where(TellingEvent.id == row.id,
+                   TellingEvent.user_id == user_id,
+                   TellingEvent.status == "pending",
+                   TellingEvent.escalated_at.is_(None),
+                   TellingEvent.importance == row.importance)
+            .values(escalated_at=moment,
+                    repeat_count=func.coalesce(
+                        TellingEvent.repeat_count, 1) + 1,
+                    spoken=False, updated_at=moment)
+            .execution_options(synchronize_session=False))
+        if result.rowcount:
+            row.escalated_at = moment
+            row.repeat_count = (row.repeat_count or 1) + 1
+            row.spoken = False
+            row.updated_at = moment
+            won.append(row)
+    if won:
         await db.flush()
-    return due
+    return won
 
 
 async def _resolve_stale_approvals(db: Any, user_id: str, pending_ids: set[str],

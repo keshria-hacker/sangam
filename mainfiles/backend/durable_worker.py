@@ -187,7 +187,8 @@ async def execute_task(db: Any, *, task_id: str, user_id: str,  # noqa: PLR0912,
             payload, model_id)
     except ValueError as exc:
         new_status = await fail_task(
-            db, task_id=task_id, user_id=user_id, error=str(exc))
+            db, task_id=task_id, user_id=user_id, error=str(exc),
+            worker_id=worker_id)
         return {"ok": False, "reason": "empty_task", "task_id": task_id,
                 "task_status": new_status}
     if not model:
@@ -200,7 +201,8 @@ async def execute_task(db: Any, *, task_id: str, user_id: str,  # noqa: PLR0912,
     if not model:
         new_status = await fail_task(
             db, task_id=task_id, user_id=user_id,
-            error="No model available for durable task execution.")
+            error="No model available for durable task execution.",
+            worker_id=worker_id)
         return {"ok": False, "reason": "no_model", "task_id": task_id,
                 "task_status": new_status}
 
@@ -225,12 +227,12 @@ async def execute_task(db: Any, *, task_id: str, user_id: str,  # noqa: PLR0912,
         initial_messages=initial_messages, task_row=row)
     if status == "done":
         done = await complete_task(db, task_id=task_id, user_id=user_id,
-                                   run_id=run_id)
+                                   run_id=run_id, worker_id=worker_id)
         return {"ok": bool(done), "run_id": run_id, "status": "done",
                 "task_id": task_id}
     new_status = await fail_task(
         db, task_id=task_id, user_id=user_id,
-        error=error or "Agent run failed.")
+        error=error or "Agent run failed.", worker_id=worker_id)
     return {"ok": False, "reason": "run_error", "run_id": run_id,
             "task_id": task_id, "task_status": new_status,
             "error": error}

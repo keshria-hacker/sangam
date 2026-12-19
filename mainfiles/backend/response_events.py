@@ -553,6 +553,22 @@ _SECRET_PATTERNS = [
     re.compile(r"\bATCTT3xFfGN0[A-Za-z0-9_\-]{20,}"),
     re.compile(r"\bEAAG[A-Za-z0-9]{20,}"),
     re.compile(r"\bKGAT_[A-Za-z0-9]{20,}"),
+    # FIX26-SEC: shapes that still rode through both lists — a
+    # one-time code stated before its label ("483920 is your
+    # OTP"), "your code is N" / "use code N to sign in" /
+    # "confirmation code:" / "otp for login is N" forms, a
+    # seed/recovery-words phrase (only seed/mnemonic phrase were
+    # known), and device PIN labels (mpin, screen-lock/unlock/
+    # Windows Hello pin). Numeric-code values only, so "your
+    # code is ready" and "unlock code is required" survive.
+    # Mirrored in the other scrub list.
+    re.compile(r"(?i)\b\d{4,8}(?:\s+is your (?:otp|one[- ]time (?:code|pin|password)|verification code|login code|auth(?:entication)? code|security code|confirmation code)\b)"),
+    re.compile(r"(?i)(\b(?:your|the) (?:otp|one[- ]time (?:code|pin|password)|verification code|login code|confirmation code|code) is\s*[:=]?\s*)\d{4,8}\b"),
+    re.compile(r"(?i)(\buse code\s+)\d{4,8}(\s+to (?:sign in|log in|verify|confirm)\b)"),
+    re.compile(r"(?i)(\bconfirmation code\s*(?:is\s*)?[:=]?\s*)\d{4,8}\b"),
+    re.compile(r"(?i)(\b(?:otp|one[- ]time code) for (?:login|sign[- ]in|verification)\s+is\s*[:=]?\s*)\d{4,8}\b"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])((?:seed|recovery) words\s*(?:is\s+|[:=]\s*))[a-z]+(?: [a-z]+){11,23}"),
+    re.compile(r"(?i)(\b(?:mpin|screen[- ]lock pin|unlock code|windows hello pin|phone pin)\s*(?:is\s*)?[:=]?\s*)\d{4,8}\b"),
 ]
 
 
@@ -606,6 +622,10 @@ _PII_PATTERNS = [
     # bank/app handles only, so user@host and code decorators
     # survive.
     re.compile(r"\b[A-Z]{5}[0-9]{4}[A-Z]\b"),
+    # FIX26-SEC: GSTIN (state + PAN + entity + Z + check) rode
+    # through — the PAN pattern needs a word boundary the GSTIN
+    # prefix/suffix deny it.
+    re.compile(r"\b[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]\b"),
     # FIX21-SEC: IPv6 (full and ::-compressed forms). The :: or
     # 7-colon shape is required, so times (12:34:56) and MAC
     # addresses (5 colons) survive.

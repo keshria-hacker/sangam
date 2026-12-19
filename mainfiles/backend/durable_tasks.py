@@ -261,25 +261,36 @@ async def claim_specific_task(db: Any, *, task_id: str, user_id: str,
 
 
 async def complete_task(db: Any, *, task_id: str, user_id: str,
-                        run_id: str | None = None) -> bool:
+                        run_id: str | None = None,
+                        worker_id: str | None = None) -> bool:
     """Mark a claimed task done (optionally linking its AgentRun).
     Returns False when the row is missing, foreign, or not claimed
     (a task is only completable from ``claimed`` — a queued task
     cannot be completed without a claim). P37-STRESS: conditional,
-    so a cancel that landed first is never overwritten to done."""
+    so a cancel that landed first is never overwritten to done.
+    FIX26-SEC: with ``worker_id``, the claim must still be that
+    worker's — a stale worker whose claim was reconciled and
+    re-claimed could otherwise complete (or fail) the new
+    worker's run out from under it."""
     row = await get_task(db, task_id=task_id, user_id=user_id)
     if row is None or row.status != "claimed":
+        return False
+    if worker_id is not None and row.claimed_by != worker_id:
         return False
     values: dict = {"status": "done", "claimed_at": None,
                     "claimed_by": None}
     if run_id:
         values["run_id"] = run_id
+    where = [DurableTask.status == "claimed"]
+    if worker_id is not None:
+        where.append(DurableTask.claimed_by == worker_id)
     return await _conditional_transition(
-        db, row, where=[DurableTask.status == "claimed"], values=values)
+        db, row, where=where, values=values)
 
 
 async def fail_task(db: Any, *, task_id: str, user_id: str,
-                    error: str) -> str | None:
+                    error: str,
+                    worker_id: str | None = None) -> str | None:
     """Record a failure for a claimed task.
 
     Returns the new status: ``"queued"`` when attempts remain (the
@@ -294,6 +305,8 @@ async def fail_task(db: Any, *, task_id: str, user_id: str,
     row = await get_task(db, task_id=task_id, user_id=user_id)
     if row is None or row.status != "claimed":
         return None
+    if worker_id is not None and row.claimed_by != worker_id:
+        return None  # FIX26-SEC: not this worker's claim any more
     attempts = row.attempts + 1
     if attempts >= row.max_attempts:
         status, next_retry_at = "failed", None
@@ -301,10 +314,13 @@ async def fail_task(db: Any, *, task_id: str, user_id: str,
         status = "queued"
         next_retry_at = datetime.now(UTC) + timedelta(
             seconds=_retry_delay_s(attempts))
+    where = [DurableTask.status == "claimed",
+             DurableTask.attempts == row.attempts]
+    if worker_id is not None:
+        where.append(DurableTask.claimed_by == worker_id)
     won = await _conditional_transition(
         db, row,
-        where=[DurableTask.status == "claimed",
-               DurableTask.attempts == row.attempts],
+        where=where,
         values={"status": status, "attempts": attempts,
                 "last_error": (error or "")[:2000] or None,
                 "claimed_at": None, "claimed_by": None,
@@ -363,8 +379,13 @@ async def reconcile_stale_tasks(*, stale_after_s: int = 3600) -> int:
             result = await db.execute(
                 update(DurableTask)
                 .where(DurableTask.status == "claimed",
-                       DurableTask.claimed_at.is_not(None),
-                       DurableTask.claimed_at <= cutoff)
+                       # FIX26-SEC: a claimed row with NULL
+                       # claimed_at (corrupt/legacy — a live claim
+                       # always stamps it atomically) was never
+                       # reconciled and stayed claimed forever
+                       # (night/undo NULL-stamp precedent).
+                       or_(DurableTask.claimed_at.is_(None),
+                           DurableTask.claimed_at <= cutoff))
                 .values(
                     status="queued",
                     last_error=("Task was interrupted by an "
