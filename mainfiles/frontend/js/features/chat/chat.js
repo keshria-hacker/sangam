@@ -4066,7 +4066,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     return true;
   }
 
-  function continueResponse(response) {
+  function continueResponse(response, autoContinueCount = 0) {
     const interrupted = interruptedReplies.get(response);
     if (getIsGenerating()) {
       showToast({ type: 'info', title: 'Wait for this reply to finish',
@@ -4115,6 +4115,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         ? { toolNames: readModelToolSelection(response.generation.tool_names) } : {}),
       replyMedia: response.generation?.reply_media,
       pendingDraftId: pending?.id,
+      autoContinueCount,
     });
   }
 
@@ -4126,7 +4127,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     taskMode = (isPinned ? getMode() : elements.taskMode?.value) === 'analyze' ? 'analyze' : 'chat',
     routingMode = isPinned ? getMode() : elements.taskMode?.value,
     allowTools = true, toolNames = null, source, retryAttemptId, replyMedia, audioInput, audioDraft, pendingDraftId,
-    model = getWorkspaceModel(), budgetConfirmed = false,
+    model = getWorkspaceModel(), budgetConfirmed = false, autoContinueCount = 0,
   }) {
     const history = getChatHistoryLoad();
     if (history.status !== 'ready' || needsLatestHistory() || getIsGenerating()) return;
@@ -4185,6 +4186,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     }
 
     const genStartedAt = Date.now();
+    // FIX41-B: set when this reply stops at the length limit and
+    // auto-continue is safe (see the final-message branch below).
+    let autoContinueMsg = null;
 
     elements.errorState?.classList.add('hidden');
     // P51-FIX: a new attempt is running — the previous failure's
@@ -4997,6 +5001,20 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           ? generation.duration_ms / 1000 : elapsedMs / 1000;
         const finalMsg = { id: interrupted ? null : responseMessageId, role: 'assistant', content: collected, model: model.id, created_at: new Date().toISOString(), response_time: replySeconds, tool_calls: toolCalls, citations: citations, artifacts: artifacts, media: savedMedia };
         if (generation) finalMsg.generation = generation;
+        // FIX41-B (owner 18:36: replies stop at the length limit
+        // generally): auto-continue where safe — a local model
+        // (no cost), Auto reply limit (an explicit Tune limit is
+        // the user's word and keeps the manual Continue button),
+        // saved reply, at most twice. Anything else keeps the
+        // plain label + Continue reply button.
+        if (!interrupted && !aborted && !temporaryMode && finalMsg.id
+            && generation?.truncated === true
+            && generation.max_tokens == null
+            && model?.provider === 'ollama'
+            && autoContinueCount < 2
+            && collected.length <= 100_000 && !replyMedia) {
+          autoContinueMsg = finalMsg;
+        }
         if (interrupted) {
           interruptedReplies.set(finalMsg, recoveryOptions);
         } else {
@@ -5113,6 +5131,17 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       setIsGenerating(false);
       setAbortController(null);
       setSendButtonState(false);
+    }
+    // FIX41-B: carry on at once (before the queued-follow-up poll
+    // can send the next message past an unfinished reply). Stop
+    // stays available during the continuation, as usual.
+    if (autoContinueMsg && genId === _genCounter && !getIsGenerating()
+        && getMessages().at(-1) === autoContinueMsg
+        && getActiveChatId()
+        && (genChatId === null || getActiveChatId() === genChatId)) {
+      showToast({ type: 'info', title: 'Reply hit the length limit — continuing it for you' });
+      void continueResponse(autoContinueMsg, autoContinueCount + 1);
+      return;
     }
     await new Promise((r) => setTimeout(r, 16));
     autoscroll?.scrollToBottomIfNearBottom();

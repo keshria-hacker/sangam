@@ -421,7 +421,14 @@ async def run_code_block(payload: CodeRunIn,
         raise HTTPException(
             status_code=422,
             detail=f"Unknown code engine {engine!r}. Use sandbox or jupyter.")
-    from ..programmatic_tools import ProgrammaticError, run_programmatic
+    from ..programmatic_tools import (
+        ProgrammaticError, plain_code_run_problem, run_programmatic)
+    # FIX41-B: syntax-check before Run and explain plainly — a
+    # truncated small-model file or a pygame/class/input program
+    # gets what is wrong + the next step, not a bare sandbox error.
+    problem = plain_code_run_problem(payload.code)
+    if problem:
+        raise HTTPException(status_code=422, detail=problem)
     try:
         result = await run_programmatic(payload.code, [],
                                         owner_id=current_user.id,

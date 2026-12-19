@@ -1,0 +1,98 @@
+"""FIX41-B: coherent Continue for a reply cut at the length limit.
+
+Owner laptop 2026-12-19: a gemma3:1b snake game stopped mid-code;
+Continue joined with a blank line (splitting the cut line) and a
+small model happily reopened the code fence or repeated its last
+lines, so the joined file could not run. The instruction and the
+join are code-aware now: inside an unclosed fence the continuation
+is glued exactly where the text stopped, a reopened fence and a
+repeated tail are dropped, and prose keeps its paragraph break.
+"""
+from __future__ import annotations
+
+import re
+
+_FENCE_LINE = re.compile(r"^\s*(`{3,}|~{3,})\s*([A-Za-z0-9_+.-]*)\s*$")
+
+
+def unclosed_fence_language(text: str) -> str | None:
+    """Language tag of a still-open code fence, else None.
+
+    A bare closing fence toggles the state; an opener carries its
+    language. Returns "" for an unclosed fence with no language.
+    """
+    open_lang: str | None = None
+    for line in (text or "").splitlines():
+        match = _FENCE_LINE.match(line)
+        if not match:
+            continue
+        if open_lang is None:
+            open_lang = match.group(2) or ""
+        else:
+            open_lang = None
+    return open_lang
+
+
+def continuation_instruction(prefix: str) -> str:
+    """The user-turn instruction that asks for the continuation."""
+    if unclosed_fence_language(prefix) is not None:
+        return (
+            "Continue the previous response from exactly where it "
+            "stopped. It stopped inside a code block: carry on "
+            "inside that same code block from the last character, "
+            "finish the code, then close the code fence. Do not "
+            "repeat any existing text, do not restart the program, "
+            "and do not open a new code fence."
+        )
+    return (
+        "Continue the previous response from where it stopped. "
+        "Do not repeat the existing text and do not restart it."
+    )
+
+
+def _drop_repeated_tail(prefix: str, continuation: str) -> str:
+    """Drop a continuation head that repeats the prefix tail.
+
+    Small models often re-emit their last line or two before
+    carrying on; glued verbatim that duplicates code (and can
+    break indentation). Only a substantial overlap (>= 12 chars
+    and containing a newline or ending a line) is dropped, so a
+    coincidental shared word is never eaten.
+    """
+    if prefix.endswith("\n"):
+        last = prefix.rstrip("\n").rsplit("\n", 1)[-1]
+        first, sep, rest = continuation.partition("\n")
+        if sep and len(last.strip()) >= 8 and first == last:
+            return rest
+    limit = min(len(prefix), len(continuation), 2000)
+    for size in range(limit, 11, -1):
+        overlap = continuation[:size]
+        if prefix.endswith(overlap) and ("\n" in overlap or size >= 24):
+            return continuation[size:]
+    return continuation
+
+
+def join_continuation(prefix: str, continuation: str) -> str:
+    """Join a length-cut reply with its continuation, coherently."""
+    if not prefix:
+        return continuation
+    if not continuation:
+        return prefix
+    if unclosed_fence_language(prefix) is not None:
+        text = continuation
+        # A reopened fence (```python ...) inside the still-open
+        # block is a restart marker, not code: drop that line.
+        # A bare ``` is kept — it closes the block, as asked.
+        first, sep, rest = text.lstrip("\n").partition("\n")
+        match = _FENCE_LINE.match(first)
+        if match and match.group(2):
+            text = rest if sep else ""
+        text = _drop_repeated_tail(prefix, text)
+        # Glue exactly where it stopped: a blank line here splits
+        # the cut line (range(\n\n10)) into a syntax error.
+        return prefix + text
+    return f"{prefix}\n\n{continuation.lstrip(chr(10))}"
+
+
+__all__ = ["continuation_instruction", "join_continuation",
+           "unclosed_fence_language"]

@@ -112,21 +112,22 @@ class LiteLLMAdapter:
                 import json as _json  # noqa: PLC0415
 
                 from backend.providers.ollama import (  # noqa: PLC0415
-                    ollama_num_ctx)
-                kwargs["num_ctx"] = ollama_num_ctx(
-                    model.removeprefix("ollama_chat/"),
-                    [*messages,
-                     {"content": _json.dumps(tools or [])}])
+                    ollama_num_ctx, ollama_tiny_reply_budget)
                 # FIX7-BB: unbounded generation let the 0.5B model
                 # ramble for ~10 min in one automation run (run-now
                 # blocked 599 s). Cap tiny local models per call;
-                # the loop can still take another step.
-                from backend.providers.ollama import (  # noqa: PLC0415
-                    ollama_model_size_b)
-                size = ollama_model_size_b(
-                    model.removeprefix("ollama_chat/"))
-                if size is not None and size <= 2.0:
-                    kwargs["max_tokens"] = 512
+                # the loop can still take another step. FIX41-B:
+                # same code-aware budget as chat — a code ask
+                # through the tool loop was cut at 512 too — and
+                # num_ctx reserves room for the whole reply.
+                budget = ollama_tiny_reply_budget(
+                    model.removeprefix("ollama_chat/"), messages)
+                kwargs["num_ctx"] = ollama_num_ctx(
+                    model.removeprefix("ollama_chat/"),
+                    [*messages,
+                     {"content": _json.dumps(tools or [])}], budget)
+                if budget is not None:
+                    kwargs["max_tokens"] = budget
         return await litellm.acompletion(
             model=model,
             messages=messages,
