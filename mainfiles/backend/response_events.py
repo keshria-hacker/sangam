@@ -837,6 +837,27 @@ _SECRET_PATTERNS = [
     re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:[a-z][a-z0-9_-]{0,40}?)?(?:service[_-]?role|mac|registration)[_-]?key[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{4,}([\"']?)"),
     re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?[a-z][a-z0-9_-]{0,40}?[_-]pat[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{4,}([\"']?)"),
     re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:(?:totp|otp|mfa|2fa|authenticator|wallet|metamask|recovery|master)[_-]?seed|dsn(?:[_-]?(?:url|uri))?)[\"']?\s*[:=]\s*[\"']?)[^\s'\"]{4,}([\"']?)"),
+    # FIX38-D: shapes that still rode through both lists — AI/
+    # media provider *_key prefixes the lists did not name
+    # (nvidia_key=/bedrock_key=/vertex_key=/together_key=/
+    # fireworks_key=/cerebras_key=/fal_key=/runway_key=/
+    # assemblyai_key=/deepgram_key= — openai/anthropic/gemini/
+    # groq were known), network-auth keys (radius_key=/
+    # kerberos_key=/ldap_key=/oidc_key=/oauth_key=/ipsec_key=),
+    # a totp_uri/otpauth_url (the URI carries the TOTP secret),
+    # multi-segment seed-phrase labels (metamask_seed_phrase=/
+    # wallet_seed_phrase=/crypto_seed=/bip39_mnemonic=), a
+    # rabbitmq_url (the amqp_url twin), card_cvc/gift_card_pin
+    # (card_cvv/cvv2 were known), and text-suffixed *_key
+    # compounds (license_key_text= — the secret_text precedent).
+    # Ordinary bookkeeping (sort_key/cache_key/primary_key/
+    # public_key/status_code/token_count/promo_code) survives.
+    # Mirrored in the other scrub list.
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:[a-z][a-z0-9]{0,20}[_-])?(?:nvidia|bedrock|vertex|together|fireworks|cerebras|sambanova|novita|deepinfra|hyperbolic|lambda|modal|runpod|vast|linode|vultr|digitalocean|hetzner|ovh|scaleway|alibaba|baidu|tencent|moonshot|zhipu|minimax|stepfun|qwen|glm|kimi|fal|runway|pika|luma|kling|hailuo|suno|udio|assemblyai|deepgram|gladia|cartesia|radius|kerberos|ldap|oidc|oauth|pkce|mtls|ipsec|ike|s3|gcs|blob|queue|table|firestore|anon|live|prod|production|staging|sandbox|origin|epic|gog|der|bigquery)[_-]?key[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{4,}([\"']?)"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:totp[_-]?(?:uri|url)|otpauth[_-]?(?:url|uri)|provisioning[_-]?uri|rabbitmq[_-]?(?:url|uri)|connection[_-]?str)[\"']?\s*[:=]\s*[\"']?)[^\s'\"]{4,}([\"']?)"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:(?:[a-z][a-z0-9_-]{0,40}?)?(?:seed[_-]?phrase|seed[_-]?words|recovery[_-]?words|mnemonic)|crypto[_-]?seed|bip39[_-]?mnemonic)[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{4,}([\"']?)"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:card[_-]?cvc|gift[_-]?card[_-]?(?:number|pin)|iban[_-]?code|swift[_-]?bic)[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{3,}([\"']?)"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:licen[cs]e|activation|product|serial|recovery|security|consumer|app|client|server|service|account|api|access|private|signing|encryption|master|secret)[_-]?key[_-](?:text|data|string|material|content|value|hex)[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{4,}([\"']?)"),
 ]
 
 

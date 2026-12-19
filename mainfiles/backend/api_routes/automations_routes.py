@@ -331,16 +331,29 @@ async def list_briefings(automation_id: str, limit: int = 50,
                          db: AsyncSession = Depends(get_db),
                          user=Depends(get_current_user)):
     """List the delivered briefings for the caller's automation (SG-0724)."""
-    auto = await db.get(Automation, automation_id)
-    if not auto or auto.user_id != user.id:
+    # FIX38-D: light list — the deliveries screen shows
+    # content[:200] and links the chat, but every row shipped
+    # the whole digest (50 x 20 KB in the bench: 1.0 MB) and the
+    # ownership check hauled the full automation entity.
+    # substr 201 keeps the ellipsis decision exact; the full
+    # briefing lives in its chat.
+    owned = await db.scalar(select(Automation.id).where(
+        Automation.id == automation_id,
+        Automation.user_id == user.id))
+    if owned is None:
         raise HTTPException(status_code=404, detail="Automation not found")
     rows = (await db.execute(
-        select(BriefingDelivery).where(
+        select(BriefingDelivery.id, BriefingDelivery.automation_id,
+               BriefingDelivery.title,
+               func.substr(BriefingDelivery.content, 1, 201)
+               .label("content"),
+               BriefingDelivery.chat_id, BriefingDelivery.created_at)
+        .where(
             BriefingDelivery.automation_id == automation_id,
             BriefingDelivery.user_id == user.id)
         .order_by(desc(BriefingDelivery.created_at))
         .limit(max(1, min(limit, 200)))
-    )).scalars().all()
+    )).all()
     return {"briefings": [
         {"id": b.id, "automation_id": b.automation_id, "title": b.title,
          "content": b.content, "chat_id": b.chat_id,

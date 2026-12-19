@@ -50,8 +50,8 @@ from backend.ledgers import (
 from backend.models import AgentRun, Chat, Message
 from fastapi import Depends, HTTPException
 from fastapi.responses import PlainTextResponse, Response
-from pydantic import BaseModel
-from sqlalchemy import desc, select, update
+from pydantic import BaseModel, Field
+from sqlalchemy import case, desc, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .common import router
@@ -362,11 +362,40 @@ async def _transition_proposal(db, row, from_statuses, to_status,
 @router.get("/ledgers/improvement/proposals")
 async def list_proposals(limit: int = 100, db: AsyncSession = Depends(get_db),
                          user=Depends(get_current_user)):
-    rows = (await db.scalars(select(ImprovementProposal).where(
-        ImprovementProposal.user_id == user.id)
+    # FIX38-D: light list — no screen lists proposals, but every
+    # row hauled, parsed and shipped eval_cases whole (100
+    # proposals in the bench: 5.4 MB). eval_cases is omitted,
+    # not emptied, with its count from SQL (corrupt/non-array
+    # degrades to 0, as proposal_out's parse did); change and
+    # eval_result stay, and create/mine/approve/apply responses
+    # still return the whole record.
+    cases = ImprovementProposal.eval_cases_json
+    case_count = case(
+        (func.json_valid(cases) == 1,
+         case((func.json_type(cases) == "array",
+               func.json_array_length(cases)), else_=0)),
+        else_=0)
+    rows = (await db.execute(
+        select(ImprovementProposal.id, ImprovementProposal.title,
+               ImprovementProposal.source,
+               ImprovementProposal.change_json,
+               case_count.label("eval_case_count"),
+               ImprovementProposal.eval_result_json,
+               ImprovementProposal.status,
+               ImprovementProposal.created_at,
+               ImprovementProposal.updated_at)
+        .where(ImprovementProposal.user_id == user.id)
         .order_by(desc(ImprovementProposal.created_at))
         .limit(max(1, min(limit, 500))))).all()
-    return {"proposals": [proposal_out(r) for r in rows]}
+    return {"proposals": [{
+        "id": r.id, "title": r.title, "source": r.source,
+        "change": _loads(r.change_json, {}),
+        "eval_case_count": int(r.eval_case_count or 0),
+        "eval_result": _loads(r.eval_result_json, {}),
+        "status": r.status,
+        "created_at": r.created_at.isoformat() if r.created_at else None,
+        "updated_at": r.updated_at.isoformat() if r.updated_at else None,
+    } for r in rows]}
 
 
 @router.post("/ledgers/improvement/mine", status_code=201)
@@ -408,17 +437,25 @@ async def mine(db: AsyncSession = Depends(get_db),
 
 
 class ProposalIn(BaseModel):
-    title: str
-    key: str
+    title: str = Field(max_length=200)
+    key: str = Field(max_length=64)
     to: float | None = None
-    to_text: str | None = None  # P8-GAP-2 prompt/skill text proposals
-    eval_cases: list[dict] = []
+    # P8-GAP-2 prompt/skill text proposals (stored capped at
+    # MAX_PROPOSAL_TEXT; FIX38-D bounds the wire shape too).
+    to_text: str | None = Field(default=None, max_length=10_000)
+    eval_cases: list[dict] = Field(default_factory=list,
+                                   max_length=200)
 
 
 @router.post("/ledgers/improvement/proposals", status_code=201)
 async def create_proposal(payload: ProposalIn,
                           db: AsyncSession = Depends(get_db),
                           user=Depends(get_current_user)):
+    # FIX38-D: eval_cases was unbounded in count and size; the
+    # list no longer ships it, but it is stored and re-scored.
+    if len(json.dumps(payload.eval_cases)) > 100_000:
+        raise HTTPException(status_code=422,
+                            detail="eval_cases is too large")
     if payload.key in IMPROVABLE_TEXT_KEYS:
         text = (payload.to_text or "").strip()[:MAX_PROPOSAL_TEXT]
         if not text:

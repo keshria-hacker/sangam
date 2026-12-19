@@ -467,6 +467,22 @@ _PAT_BLOCKED_MUTATION_PATTERNS = (
     # admin-lite writes unchanged.
     re.compile(r"^/teams/debate/run$"),
     re.compile(r"^/memory/embedding-reembed$"),
+    # FIX38-D: still-open spend/compute doors of the same kinds.
+    # An admin-lite PAT could run an approved eval suite / task /
+    # dataset (cases x models model spend; approval itself is
+    # session-only, re-running the approved thing was not — the
+    # debate precedent), benchmark a model or batch-infer up to
+    # 50 prompts with allow_remote=true self-supplied past the
+    # local-only gate, and start/rerun a data-analysis run with
+    # confirmed=true self-supplied past the large-dataset gate
+    # (bulk local compute over the owner's CSV). Creating eval
+    # suites/tasks/datasets, reading results, and ordinary
+    # admin-lite writes unchanged.
+    re.compile(r"^/eval-suites/[^/]+/run$"),
+    re.compile(r"^/evals/tasks/[^/]+/run$"),
+    re.compile(r"^/distribution/eval-loop/datasets/[^/]+/run$"),
+    re.compile(r"^/models/(benchmark|batch-inference)$"),
+    re.compile(r"^/data-analysis/runs(/[^/]+/rerun)?$"),
 )
 
 # Extra writes the "chat" scope allows on top of read.
