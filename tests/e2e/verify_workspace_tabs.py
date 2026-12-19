@@ -541,7 +541,7 @@ def verify_history_project_filters(page, url):
     assert dialog.evaluate('(dialog) => dialog.scrollWidth === dialog.clientWidth')
     page.set_viewport_size({'width': 1280, 'height': 800})
     project.select_option(label='Later fixture (archived)')
-    dialog.get_by_label('Source URL or ID').fill('https://example.test/project-reference')
+    dialog.get_by_label('Source link or ID').fill('https://example.test/project-reference')
     dialog.get_by_role('button', name='Apply filters').press('Enter')
     page.wait_for_function('projectRequests.length === 4')
     assert page.evaluate("""Object.fromEntries(projectRequests[3].url.searchParams)""") == {
@@ -4282,7 +4282,7 @@ def verify_engineering_drafts(page, url):
         first.get_by_role('textbox', name='Stage artifact').fill('What should the prototype do?')
         second.get_by_role('textbox', name='Stage artifact').fill('Keep the second design draft')
         with page.expect_request('**/engineering/eng-one/advance'):
-            first.get_by_role('button', name='Advance pipeline stage').click()
+            first.get_by_role('button', name=re.compile(r'Advance: .*next pipeline stage')).click()
         expect(first.get_by_role('textbox', name='Stage artifact')).to_be_disabled()
         expect(body).to_have_attribute('data-workspace-pending-action', '')
         pipelines[0]['next_stage'] = 'brainstorm'
@@ -13337,9 +13337,9 @@ def verify_engineering_advance_close(page, url):
         body = page.locator('#tabbody-tool-work')
         section = page.locator('[data-work-panel="engineering"]')
         first = body.locator('[data-pipe="eng-one"]')
-        expect(first.get_by_role('button', name='Advance pipeline stage')).to_be_visible()
+        expect(first.get_by_role('button', name=re.compile(r'Advance: .*next pipeline stage'))).to_be_visible()
         with page.expect_request('**/engineering/eng-one/advance'):
-            first.get_by_role('button', name='Advance pipeline stage').click()
+            first.get_by_role('button', name=re.compile(r'Advance: .*next pipeline stage')).click()
         expect(section).to_have_attribute('data-workspace-pending-action', '')
         expect(first.locator('[data-eng-advance-status]')).to_have_text('Advancing to subagent…')
         expect(first.get_by_role('textbox', name='Stage artifact')).to_be_disabled()
@@ -13971,7 +13971,7 @@ def verify_feedback_states_matrix(page, url):
         body = page.locator('#tabbody-tool-work')
         first = body.locator('[data-pipe="eng-one"]')
         with page.expect_request('**/engineering/eng-one/advance'):
-            first.get_by_role('button', name='Advance pipeline stage').click()
+            first.get_by_role('button', name=re.compile(r'Advance: .*next pipeline stage')).click()
         expect(first.locator('[data-eng-advance-status]')).to_have_text('Advancing to grill…')
         expect(first.get_by_role('textbox', name='Stage artifact')).to_be_disabled()
         print('PASS: an in-progress action shows a status line and disables its controls')
