@@ -1167,7 +1167,7 @@ function renderMcp(wrap, state) {
     Pick one below, or add your own. Nothing runs until you approve exactly what will run on this machine.</p>
     <div data-mcp-mine><p class="settings-hint" role="status">Loading your servers…</p></div>
     <h3 class="lib-subhead">Add a tool server</h3>
-    <div data-mcp-catalogue><p class="settings-hint" role="status">Loading catalogue…</p></div>
+    <div data-mcp-catalogue><p class="settings-hint" role="status">Loading tool servers…</p></div>
     <details class="lib-details">
       <summary>Add a custom tool server</summary>
       <form data-mcp-custom class="lib-form" novalidate>
