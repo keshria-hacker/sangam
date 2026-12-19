@@ -161,6 +161,19 @@ export function initFormatToolbar(textarea, signal) {
     event.preventDefault(); event.stopPropagation();
     setOpen(false); textarea.focus();
   }, { signal });
+  // FIX32-A: opening the bar focuses the message box, so Escape
+  // there must close it too (it only worked inside the bar). A
+  // running reply and open menus keep their own Escape first.
+  textarea.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || bar.hidden
+        || event.isComposing || event.keyCode === 229) return;
+    const stop = composer.querySelector('#stopBtn,.chat-stop-btn');
+    if (stop && !stop.classList.contains('hidden')) return;
+    if ([...composer.querySelectorAll('[role="menu"],[role="listbox"]')]
+        .some((el) => el.checkVisibility())) return;
+    event.preventDefault(); event.stopPropagation();
+    setOpen(false);
+  }, { signal });
   composer.addEventListener('sangam:toggle-format-bar',
     () => setOpen(bar.hidden), { signal });
 

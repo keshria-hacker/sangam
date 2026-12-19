@@ -1126,6 +1126,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     stopBtn.title = 'Stop generating';
 
     if (generating) {
+      hideFollowupChips();
       sendStarting = false;
       // P38-COMPOSER: hiding the focused button drops focus to the
       // page body; hand it to the message box so typing continues.
@@ -2969,6 +2970,16 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     }, { signal });
   }
 
+  // FIX32-A: chips belong to the reply above them; once a new turn
+  // starts they leave, instead of sitting through the next stream.
+  function hideFollowupChips() {
+    chipsFor = null;
+    if (elements.followups) {
+      elements.followups.hidden = true;
+      elements.followups.replaceChildren();
+    }
+  }
+
   async function loadFollowupChips(chatId) {
     const box = elements.followups;
     if (!box || getActiveChatId() !== chatId || temporaryMode) return;
@@ -3038,6 +3049,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         });
       }
       box.scrollLeft = 0; syncFollowFade();
+      // FIX32-A: chips land in the flow under the reply; keep them
+      // in view only for a reader already following the bottom.
+      autoscroll?.scrollToBottomIfNearBottom();
     } catch { chipsFor = null; /* chips optional; retry on reopen */ }
   }
 
@@ -3194,6 +3208,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
             // FIX5: it already ran — show the exchange even if the
             // user typed more meanwhile; only clear untouched words.
             showFailedTurn(null);
+            hideFollowupChips();
             elements.errorState?.classList.add('hidden');
             if (elements.messageInput?.value === draft) {
               elements.messageInput.value = '';

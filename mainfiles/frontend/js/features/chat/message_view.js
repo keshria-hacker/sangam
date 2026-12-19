@@ -2074,6 +2074,12 @@ function buildMessageNode(msg, {
           + '<button class="msg-edit-cancel" aria-label="Cancel message editing">Cancel</button>'
           + '<button class="msg-edit-save" aria-label="Save message changes">Save</button>';
         ta.after(adiv);
+        // FIX32-A: empty Save was clickable and only toasted; the
+        // button now tells the truth before the click.
+        const saveBtn = adiv.querySelector(".msg-edit-save");
+        const syncSave = () => { saveBtn.disabled = !ta.value.trim(); };
+        ta.addEventListener('input', syncSave);
+        syncSave();
         growEdit();
         ta.focus();
         ta.setSelectionRange(ta.value.length, ta.value.length);
@@ -2113,6 +2119,7 @@ function buildMessageNode(msg, {
             showToast({ type: 'error', title: 'Could not edit prompt', message: error?.message || String(error) });
           } finally {
             for (const control of controls) control.disabled = false;
+            syncSave();
             adiv.removeAttribute('aria-busy');
             saving = false;
           }

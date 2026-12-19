@@ -337,6 +337,11 @@ if (location.protocol === 'file:') {
 
         <!-- Messages render here -->
         <div class="messages" id="messages" tabindex="-1" role="log" aria-label="Conversation" aria-live="polite" aria-relevant="additions"></div>
+        <!-- FIX32-A: follow-up chips live in the message flow
+             under the reply they belong to, not inside the
+             composer (they grew it 100->142px desktop and
+             134->280px on phones). -->
+        <div class="chat-followups" data-chat-field="chatFollowups" hidden></div>
 
         <!-- Loading skeleton (chat switch) -->
         <div class="skeleton-wrap hidden" id="skeletonWrap">
@@ -389,7 +394,6 @@ if (location.protocol === 'file:') {
         <p class="chat-temporary-banner" data-chat-field="chatTemporaryBanner" role="status" hidden data-i18n="temporary_banner">Temporary chat — nothing in this conversation is saved.</p>
         <div class="chat-queue" data-chat-field="chatQueue" hidden></div>
         <div class="chat-background-bar" data-chat-field="chatBackgroundBar" hidden></div>
-        <div class="chat-followups" data-chat-field="chatFollowups" hidden></div>
 
         <div class="composer-row">
           <textarea
@@ -542,6 +546,7 @@ if (location.protocol === 'file:') {
               <p class="welcome-sub" data-i18n="welcome_sub">Ask anything. You can switch models in the middle of a chat — Sangam remembers the conversation.</p>
             </div>
             <div class="messages" data-chat-field="messages" aria-live="polite" aria-relevant="additions"></div>
+            <div class="chat-followups" data-chat-field="chatFollowups" hidden></div>
             <p class="settings-hint hidden" data-chat-field="skeletonWrap" role="status">Loading conversation…</p>
             <div class="error-state hidden" data-chat-field="errorState" role="alert">
               <div><strong>Could not load the reply</strong><p></p><span class="error-detail"></span></div>
@@ -559,7 +564,6 @@ if (location.protocol === 'file:') {
             <p class="chat-temporary-banner" data-chat-field="chatTemporaryBanner" role="status" hidden data-i18n="temporary_banner">Temporary chat — nothing in this conversation is saved.</p>
             <div class="chat-queue" data-chat-field="chatQueue" hidden></div>
             <div class="chat-background-bar" data-chat-field="chatBackgroundBar" hidden></div>
-        <div class="chat-followups" data-chat-field="chatFollowups" hidden></div>
             <div class="composer-row">
               <button type="button" class="icon-btn composer-attach" data-chat-field="attachBtn" aria-label="Attach files" data-i18n-aria="attach_files">
                 <i class="fa-solid fa-plus" aria-hidden="true"></i>
