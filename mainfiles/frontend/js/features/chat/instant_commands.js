@@ -118,6 +118,18 @@ const CANDIDATE_RE = new RegExp(
   + '|.+ (?:to the power(?: of)?|raised to(?: the power of)?) .+'
   + '|.+\\s*(?:%|percent)\\s+(?:off|discount on|tip on) .+'
   + '|split .+ (?:among|between) .+|.+ split (?:among|between) .+'
+  // FIX27-E: sqrt, NxM, fraction sums, remainder/mod, GST,
+  // simple/compound interest, how-many-units, days-between and
+  // coin/dice were never sent by the candidate check.
+  + '|(?:sqrt|square root) .+|[0-9][0-9,.]*\\s*[x×]\\s*[0-9][0-9,.]*'
+  + '|[0-9]+\\s*/\\s*[0-9]+\\s*[+\\-*/]\\s*[0-9]+\\s*/\\s*[0-9]+'
+  + '|(?:the )?remainder .+|.+ (?:mod|modulo) .+'
+  + '|.+\\s*(?:%|percent)\\s+gst on .+|gst on .+'
+  + '|(?:simple|compound) interest on .+'
+  + '|how many [a-z ]+ (?:in|are in) .+'
+  + '|(?:how many )?days between [0-9-]+ and [0-9-]+'
+  + '|flip a coin|toss a coin|coin flip|heads or tails'
+  + '|roll a dice|roll a die|roll dice|throw a dice'
   + ')(?:\\s+(?:please|now))*[.!?]?\\s*$', 'i');
 
 /** True when the text could be an instant command (open-surface

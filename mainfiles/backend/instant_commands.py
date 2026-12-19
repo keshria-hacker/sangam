@@ -356,6 +356,85 @@ def _parse_spoken_arithmetic(low: str) -> dict[str, Any] | None:
                 and float(count) > 0:
             return {"command": "calculate",
                     "expression": f"({total})/({count})"}
+    # FIX27-E: everyday spoken sums a no-model user lost while
+    # sibling forms/tools existed — "12 x 8" (only what-is worked),
+    # fraction sums "1/2 + 1/3", "remainder of 17 divided by 5" /
+    # "17 mod 5", GST "18% gst on 1000" / "gst on 1000 at 18
+    # percent" (money tool has gst_add), simple/compound interest
+    # (money tool has interest), "how many minutes in 3 hours"
+    # (converter exists; only "3 hours in minutes" worked).
+    # Strict whole-message, numbers only; look-alikes fall through.
+    nxm = re.fullmatch(
+        r"(?:(?:calculate|compute|what is|what's)\s+)?"
+        r"(-?[0-9][0-9,]*(?:\.[0-9]+)?)\s*[x×]\s*"
+        r"(-?[0-9][0-9,]*(?:\.[0-9]+)?)", low)
+    if nxm:
+        return {"command": "calculate",
+                "expression": f"({nxm.group(1).replace(',', '')})*"
+                              f"({nxm.group(2).replace(',', '')})"}
+    fraction = re.fullmatch(
+        r"(?:(?:calculate|compute|what is|what's)\s+)?"
+        r"(-?[0-9]+)\s*/\s*([0-9]+)\s*([+\-*/])\s*"
+        r"(-?[0-9]+)\s*/\s*([0-9]+)", low)
+    if fraction and int(fraction.group(2)) and int(fraction.group(5)):
+        return {"command": "calculate",
+                "expression": f"({fraction.group(1)}/{fraction.group(2)})"
+                              f"{fraction.group(3)}"
+                              f"({fraction.group(4)}/{fraction.group(5)})"}
+    remainder = re.fullmatch(
+        r"(?:(?:calculate|compute|what is|what's)\s+)?(?:the\s+)?"
+        r"(?:remainder\s+(?:of\s+)?(.+?)\s+divided\s+by\s+(.+)"
+        r"|(.+?)\s+(?:mod|modulo)\s+(.+))", low)
+    if remainder:
+        a = _number_value(remainder.group(1) or remainder.group(3))
+        b = _number_value(remainder.group(2) or remainder.group(4))
+        if a is not None and b is not None and float(b) != 0:
+            return {"command": "calculate",
+                    "expression": f"({a})%({b})"}
+        return None
+    gst = re.fullmatch(
+        r"(?:(?:calculate|compute|what is|what's)\s+)?"
+        r"(?:(.+?)\s*(?:%|percent)\s+gst\s+on\s+(.+)"
+        r"|gst\s+on\s+(.+?)\s+at\s+(.+?)\s*(?:%|percent))", low)
+    if gst:
+        rate = _number_value(gst.group(1) or gst.group(4))
+        amount = _number_value(gst.group(2) or gst.group(3))
+        if rate is not None and amount is not None:
+            return {"command": "calculate",
+                    "expression": f"({rate}/100)*({amount})"}
+        return None
+    interest = re.fullmatch(
+        r"(?:(?:calculate|compute|what is|what's)\s+)?"
+        r"(simple|compound)\s+interest\s+on\s+(.+?)\s+at\s+(.+?)"
+        r"\s*(?:%|percent)(?:\s+per\s+(?:year|annum))?\s+for\s+(.+?)"
+        r"\s+years?", low)
+    if interest:
+        principal = _number_value(interest.group(2))
+        rate = _number_value(interest.group(3))
+        years = _number_value(interest.group(4))
+        if None not in (principal, rate, years):
+            if interest.group(1) == "simple":
+                expr = f"({principal})*({rate}/100)*({years})"
+            else:
+                expr = (f"({principal})*((1+({rate}/100))**({years}))"
+                        f"-({principal})")
+            return {"command": "calculate", "expression": expr}
+        return None
+    _units_words = (
+        r"(?:seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|weeks?"
+        r"|months?|years?|metres?|meters?|kilometres?|kilometers?"
+        r"|centimetres?|centimeters?|millimetres?|millimeters?"
+        r"|miles?|yards?|feet|foot|inches|inch|grams?|kilograms?"
+        r"|kg|g|mg|pounds?|lbs?|ounces?|litres?|liters?"
+        r"|millilitres?|milliliters?|ml|l|km|cm|mm|m)")
+    how_many = re.fullmatch(
+        rf"how many\s+({_units_words})\s+(?:in|are in)\s+"
+        rf"(-?[0-9][0-9,]*(?:\.[0-9]+)?)\s+({_units_words})", low)
+    if how_many:
+        return {"command": "convert", "explicit": True,
+                "text": f"{how_many.group(2).replace(',', '')} "
+                        f"{how_many.group(3).strip()} to "
+                        f"{how_many.group(1).strip()}"}
     bare = re.fullmatch(
         r"(.+?)\s+(divided by|multiplied by|times|plus|minus)\s+(.+)",
         low)
@@ -666,9 +745,11 @@ def _parse_hindi_arithmetic(low: str) -> dict[str, Any] | None:
 def _parse_square_root(low: str) -> dict[str, Any] | None:
     """FIX15-E2E: 'what is the square root of 144' / 'square root of
     one hundred forty four' fell through to the model."""
+    # FIX27-E: "sqrt 81" / "square root 144" (no "of") fell
+    # through while "square root of 144" worked.
     match = re.fullmatch(
         r"(?:calculate|compute|what is|what's)?\s*(?:the\s+)?"
-        r"square root of\s+(.+)", low)
+        r"(?:square root(?: of)?|sqrt)\s+(.+)", low)
     if not match:
         return None
     rest = match.group(1).strip()
@@ -966,6 +1047,23 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
                "day after tomorrow's date", "date day after tomorrow",
                "day after tomorrow is which day"):
         return {"command": "date", "offset_days": 2}
+    # FIX27-E: "days between 2026-01-01 and 2026-02-01" (the
+    # everyday dates tool does this) and "flip a coin" / "roll a
+    # dice" fell through to the model — a no-model user got
+    # nothing. Strict whole-message shapes only.
+    days_between = re.fullmatch(
+        r"(?:how many\s+)?days\s+between\s+"
+        r"(\d{4}-\d{2}-\d{2})\s+and\s+(\d{4}-\d{2}-\d{2})", low)
+    if days_between:
+        return {"command": "days_between",
+                "start": days_between.group(1),
+                "end": days_between.group(2)}
+    if low in ("flip a coin", "toss a coin", "coin flip",
+               "heads or tails"):
+        return {"command": "coin_flip"}
+    if low in ("roll a dice", "roll a die", "roll dice",
+               "throw a dice"):
+        return {"command": "dice_roll"}
     if low in ("what needs me", "what needs my attention",
                "anything need me", "does anything need me",
                "what happened", "status digest",
@@ -1803,6 +1901,31 @@ async def run_instant_command(  # noqa: PLR0911, PLR0912, PLR0915 — one branch
                  else "Today is")
         return _result(command, (
             f"{label} {day:%A, %d %B %Y} on this computer."))
+    if command == "days_between":
+        from datetime import date as _date  # noqa: PLC0415 — lazy
+
+        try:
+            first = _date.fromisoformat(plan["start"])
+            last = _date.fromisoformat(plan["end"])
+        except ValueError:
+            return _result(
+                command,
+                "That date does not exist — please check the "
+                "day and month and ask again.")
+        span = abs((last - first).days)
+        noun = "day" if span == 1 else "days"
+        return _result(
+            command,
+            f"There are {span} {noun} between "
+            f"{first:%d %B %Y} and {last:%d %B %Y}.")
+    if command in ("coin_flip", "dice_roll"):
+        import secrets  # noqa: PLC0415 — OS random, never stored
+
+        if command == "coin_flip":
+            side = "Heads" if secrets.randbelow(2) == 0 else "Tails"
+            return _result(command, f"{side}.")
+        return _result(command,
+                       f"You rolled a {secrets.randbelow(6) + 1}.")
     if command == "calculate":
         from .tools.calculator import calculate_arithmetic  # noqa: PLC0415 — lazy: keep instant import light
 
