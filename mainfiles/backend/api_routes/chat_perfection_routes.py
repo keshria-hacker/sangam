@@ -404,10 +404,14 @@ async def run_code_block(payload: CodeRunIn,
             status_code=404,
             detail="Code execution is disabled by the operator "
                    "(CODE_EXECUTION_ENABLED=false).")
-    if payload.language.strip().lower() not in ("python", "py", ""):
+    # FIX41-F: models label blocks python3/py3 too — same Python.
+    if payload.language.strip().lower() not in (
+            "python", "python3", "py", "py3", ""):
         raise HTTPException(
             status_code=422,
-            detail=f"Only Python blocks can run here (not {payload.language}).")
+            detail=(f"This Run button runs Python only, not "
+                    f"{payload.language}. Copy the code to run it "
+                    "in that language's own tool."))
     engine = (payload.engine or settings.CODE_EXECUTION_ENGINE or "sandbox").lower()
     timeout = max(1, min(int(settings.CODE_EXECUTION_TIMEOUT_S or 10), 120))
     if engine == "jupyter":

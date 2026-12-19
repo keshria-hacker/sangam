@@ -3,6 +3,7 @@ api_routes/chat_stream_routes.py — the chat streaming pipeline (SSE).
 """
 import asyncio
 import json
+import re
 import time
 import uuid
 from dataclasses import replace
@@ -24,6 +25,11 @@ from ..capability_orchestration import derive_interpretations, should_clarify
 from ..config import settings
 from ..continuation import continuation_instruction, join_continuation
 from ..context_manager import DEFAULT_CONTEXT_SAFETY_MARGIN, create_context_manager
+
+# FIX41-F: code-ask detection for the complete-code guidance.
+_CODE_ASK_RE = re.compile(
+    r"\b(code|program|script|function|python|javascript|java|"
+    r"html|css|sql|snake game|pygame)\b", re.IGNORECASE)
 from ..database import get_db, shielded_session
 from ..jsonutil import loads_or
 from ..graph_provenance import AnswerProvenance
@@ -1668,10 +1674,36 @@ async def chat_stream(  # noqa: PLR0912
     if output_guidance:
         messages.insert(0, {"role": "system", "content": output_guidance})
     if payload.task_mode == "analyze":
+        # FIX41-F (owner: "analyze not working"): one vague sentence
+        # gave a small local model nothing to follow, so Analyze
+        # looked identical to Chat. Give it a plain, visible shape
+        # the user can check, and require the arithmetic shown.
         messages.insert(0, {
             "role": "system",
-            "content": "Analyze the question using the available evidence. State material assumptions, "
-                       "check relevant calculations, and identify uncertainty or missing information before drawing conclusions.",
+            "content": "Analyze mode. Answer in plain words with exactly these short sections: "
+                       "'What we know' (the facts from the question), 'Calculation' (show each "
+                       "number step by step; if no numbers, write 'No calculation needed'), "
+                       "'What it means' (the conclusion), and 'Missing or unsure' (anything "
+                       "not given or uncertain; write 'Nothing missing' if complete). "
+                       "Use only the information given; do not invent numbers. Keep it short.",
+        })
+    # FIX41-F (owner: code incomplete / "code not working properly"):
+    # when the ask is for code, require one complete runnable block
+    # that fits in one reply instead of a long program cut mid-way.
+    _last_user_text = next(
+        (m.get("content") or "" for m in reversed(messages)
+         if m.get("role") == "user" and isinstance(m.get("content"), str)),
+        "")
+    if payload.task_mode == "chat" and not payload.reply_media and \
+            _CODE_ASK_RE.search(_last_user_text):
+        messages.insert(0, {
+            "role": "system",
+            "content": "The user asked for code. Give ONE complete, runnable program in a single "
+                       "fenced code block labelled with its language (for example ```python). "
+                       "Keep it as short and simple as possible so it finishes in this one reply "
+                       "— never stop in the middle of the code. Prefer only the standard library; "
+                       "if an extra library is truly needed, name the install command. After the "
+                       "code, add 2-3 plain lines: how to run it and what it does.",
         })
     if project and project.instructions:
         messages.insert(0, {"role": "system", "content": (

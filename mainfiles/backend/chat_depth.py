@@ -173,7 +173,78 @@ def extractive_summary(messages: list[Any], focus: str = "") -> str:
 
 
 # ------------------------------------------------------------- follow-ups
-_QUESTION_RE = re.compile(r"[^.!?\n]{8,140}\?")
+# FIX41-F (owner 2026-12-19: "suggestions confusing"): chips are the
+# USER's next words, in plain language, about THIS reply — or no
+# chips at all. The old heuristic copied the assistant's own
+# questions verbatim ("How can I help you today?", "Do you want me
+# to add score?") and added jargon generics ("trade-offs") even
+# after "hi"; model chips were unfiltered, so a small model could
+# suggest long, meta or off-topic text. Both paths now pass one
+# plain-words + relevance gate; fewer/no chips beats confusing ones.
+_CHIP_STOP = frozenset(
+    "the a an and or of to in is are was were be for on with as at by "
+    "this that it its i you me my we our what how why when where which "
+    "can could should would do does did give tell explain show write "
+    "make please simple simply example examples more about from into "
+    "than then there here have has had not but if so".split())
+_CHIP_META_RE = re.compile(
+    r"^(as an ai|i (?:suggest|recommend|can help)|here (?:are|is)|"
+    r"suggested follow|follow[- ]?up)", re.IGNORECASE)
+_CHIP_ASSISTANT_Q_RE = re.compile(
+    r"^(do you want|would you like|shall i|should i|want me to|"
+    r"how can i help|is there anything|let me know|feel free)",
+    re.IGNORECASE)
+_GREETING_RE = re.compile(
+    r"^(hi|hello|hey|namaste|good (?:morning|afternoon|evening)|"
+    r"thanks|thank you|ok|okay|bye)[!. ]*$", re.IGNORECASE)
+
+
+def _chip_words(text: str) -> set[str]:
+    return {w for w in re.findall(r"[a-z0-9]{3,}", (text or "").lower())
+            if w not in _CHIP_STOP}
+
+
+def _clean_chip(chip: str) -> str | None:
+    text = " ".join(str(chip or "").split()).strip(" \t\"'-*•#>`")
+    if not 2 <= len(text) <= 90 or len(text.split()) > 14:
+        return None
+    if any(mark in text for mark in ("```", "http", "[", "]", "{", "}")):
+        return None
+    if _CHIP_META_RE.match(text) or _CHIP_ASSISTANT_Q_RE.match(text):
+        return None
+    return text
+
+
+def clean_followups(chips: list[str], last_user: str,
+                    last_assistant: str) -> list[str]:
+    """Keep only plain, short chips that are about this exchange.
+
+    A chip passes when it shares a real topic word with the user's
+    ask or the reply, or is one of the plain generic next steps
+    below. Duplicates of the user's own ask are dropped."""
+    topic = _chip_words(last_user) | _chip_words(
+        re.sub(r"```.*?```", " ", last_assistant or "", flags=re.S)[:4000])
+    plain = {"give me a simple example", "explain this in simpler words",
+             "what should i do next?", "explain this code simply",
+             "how do i run this code?",
+             "give a small example to test it", "continue this reply"}
+    asked = " ".join((last_user or "").lower().split()).strip(" ?.")
+    out: list[str] = []
+    seen: set[str] = set()
+    for raw in chips or []:
+        chip = _clean_chip(raw)
+        if not chip:
+            continue
+        key = chip.lower().strip(" ?.")
+        if key in seen or key == asked:
+            continue
+        if key not in plain and not (_chip_words(chip) & topic):
+            continue
+        seen.add(key)
+        out.append(chip)
+        if len(out) >= 3:
+            break
+    return out
 
 
 def plain_followup_chip(chip: str) -> bool:
@@ -211,31 +282,38 @@ def plain_followup_chip(chip: str) -> bool:
 
 
 def heuristic_followups(last_user: str, last_assistant: str) -> list[str]:
-    """Deterministic follow-up chips from the last reply's headings,
-    in the user's own voice ("Tell me more about X"). The reply's
-    own questions are assistant-voice ("Want an example?") — as a
-    chip the user would send, they read as confusing, so they are
-    not used. Nothing generic either: an empty list (no chips
-    shown) beats an irrelevant suggestion.
-    Used when no model is configured/answers — labelled heuristic."""
-    chips: list[str] = []
-    for line in (last_assistant or "").splitlines():
-        heading = line.strip().lstrip("#").strip().strip("*")
-        if line.strip().startswith("#") and 3 <= len(heading) <= 60:
-            chip = f"Tell me more about {heading}"
-            if chip not in chips:
-                chips.append(chip)
-        if len(chips) >= MAX_FOLLOWUPS:
-            break
-    # FIX41-A: no generic filler chips. They read as confusing,
-    # irrelevant suggestions (owner, 2026-12-19); when the reply
-    # itself offers no clear next question, show nothing.
-    return chips[:MAX_FOLLOWUPS]
+    """Plain deterministic chips, or none when nothing fits.
 
+    Greetings and very short replies get no chips (a suggestion
+    after "hi" only confuses); code replies get run/explain steps;
+    other substantive replies get at most three plain next steps,
+    naming a heading when the reply has one."""
+    user = (last_user or "").strip()
+    reply = (last_assistant or "").strip()
+    if not reply or (_GREETING_RE.match(user) and len(reply) < 80
+            and not reply.lstrip().startswith("#")):
+        return []
+    if "```" in reply:
+        return ["Explain this code simply", "How do I run this code?",
+                "Give a small example to test it"]
+    if len(reply) < 40 and not reply.lstrip().startswith("#"):
+        return []
+    chips: list[str] = []
+    for line in reply.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("#"):
+            heading = stripped.lstrip("#").strip().strip("*")
+            if 3 <= len(heading) <= 40 and "?" not in heading:
+                chips.append(f"Tell me more about {heading}")
+            if len(chips) >= 2:
+                break
+    return clean_followups(chips, user, reply)
 
 def parse_followups(text: str) -> list[str]:
     """Parse a model reply into chips: JSON list preferred, else
-    one-per-line with bullets/numbering stripped. Bounded + deduped."""
+    one-per-line with bullets/numbering stripped. Meta, assistant-
+    question, markdown and over-long chips are dropped here;
+    relevance to the exchange is gated by clean_followups."""
     chips: list[str] = []
     raw = (text or "").strip()
     start, end = raw.find("["), raw.rfind("]")
@@ -251,25 +329,22 @@ def parse_followups(text: str) -> list[str]:
     if not chips:
         for line in raw.splitlines():
             cleaned = re.sub(r"^\s*(?:[-*•]|\d+[.)])\s*", "", line).strip().strip('"')
-            if plain_followup_chip(cleaned):
+            if cleaned:
                 chips.append(cleaned)
-    # FIX41-A: plain, clear, specific only — long, vague, generic
-    # or code/markdown-like suggestions are dropped, not shown.
-    vague = {"give me a concrete example", "what are the trade-offs?",
-             "summarise this in 3 bullet points",
-             "summarize this in 3 bullet points",
-             "what should i do next?", "tell me more", "go deeper",
-             "explain more"}
+    out: list[str] = []
     seen: set[str] = set()
-    out = []
-    for chip in chips:
-        key = chip.lower()
-        if (key not in seen and key not in vague and len(chip) <= 90
+    for raw_chip in chips:
+        chip = _clean_chip(raw_chip)
+        vague = {"give me a concrete example", "what are the trade-offs?",
+                 "summarise this in 3 bullet points",
+                 "summarize this in 3 bullet points",
+                 "what should i do next?", "tell me more", "go deeper",
+                 "explain more"}
+        if (chip and chip.lower() not in seen
+                and chip.lower() not in vague and len(chip) <= 90
                 and len(chip.split()) <= 12
-                and plain_followup_chip(chip)
-                and not any(c in chip for c in "`*_#<>")
-                and "http://" not in key and "https://" not in key):
-            seen.add(key)
+                and plain_followup_chip(chip)):
+            seen.add(chip.lower())
             out.append(chip)
     return out[:MAX_FOLLOWUPS]
 

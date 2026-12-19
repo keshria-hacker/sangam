@@ -34,6 +34,7 @@ from ..chat_depth import (
     cancel_turn_task,
     context_breakdown,
     extractive_summary,
+    clean_followups,
     heuristic_followups,
     parse_followups,
     reconcile_background_turns,
@@ -502,18 +503,27 @@ async def follow_up_suggestions(chat_id: str, payload: FollowUpsIn,
             generation = parsed
     except (ValueError, RecursionError):
         generation = {}
-    cached = generation.get("followups")
-    # FIX41-E2E: cached chips from before the plain-chip rule
-    # (e.g. '{"answer": "Pune"}') must not keep showing.
-    cached_chips = parse_followups(json.dumps(
-        cached.get("suggestions"))) if isinstance(cached, dict) \
-        and isinstance(cached.get("suggestions"), list) else []
-    if not payload.refresh and cached_chips:
-        return {"suggestions": cached_chips,
-                "source": cached.get("source", "model"),
-                "message_id": last_assistant.id, "cached": True}
     last_user = next((m.content for m in reversed(messages)
                       if m.role == "user"), "")
+    # FIX41-F: a length-truncated reply gets ONE clear next step,
+    # never confusing suggestions about an unfinished answer; and
+    # cached chips from before the plain-words gate are re-cleaned
+    # instead of replaying the confusing ones forever.
+    if generation.get("truncated") is True:
+        # The reply itself shows a plain length-limit notice with a
+        # Continue reply button; a duplicate chip only confuses.
+        return {"suggestions": [], "source": "truncated",
+                "message_id": last_assistant.id, "cached": False}
+    cached = generation.get("followups")
+    if not payload.refresh and isinstance(cached, dict) \
+            and isinstance(cached.get("suggestions"), list) and cached["suggestions"]:
+        cleaned = clean_followups(
+            parse_followups(json.dumps(cached["suggestions"])), last_user,
+            last_assistant.content or "")
+        if cleaned:
+            return {"suggestions": cleaned,
+                    "source": cached.get("source", "model"),
+                    "message_id": last_assistant.id, "cached": True}
     # P8-PREF-1: honour the follow-up toggle, system model, and the
     # user's follow-up wording template.
     _blob: dict = {}
@@ -548,9 +558,13 @@ async def follow_up_suggestions(chat_id: str, payload: FollowUpsIn,
             text = await _collect_completion(
                 model_id, [{"role": "user", "content": prompt}], db,
                 current_user.id)
-            suggestions = parse_followups(text)
-            if suggestions:
+            suggestions = clean_followups(
+                parse_followups(text), last_user,
+                last_assistant.content or "")
+            if len(suggestions) >= 2:
                 source = "model"
+            else:
+                suggestions = []
         except Exception:  # noqa: BLE001 — heuristic fallback below
             suggestions = []
     if not suggestions:

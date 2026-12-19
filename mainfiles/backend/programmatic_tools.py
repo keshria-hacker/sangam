@@ -180,7 +180,15 @@ def validate_code(code: str) -> None:  # noqa: PLR0912 — one linear validation
             raise ProgrammaticError(
                 f"{type(node).__name__} is not allowed in programmatic tool code")
         if isinstance(node, ast.Name) and node.id in _BANNED_NAMES:
-            raise ProgrammaticError(f"name {node.id!r} is not available in the sandbox")
+            # FIX41-F: plain words for the common beginner cases.
+            if node.id == "input":
+                raise ProgrammaticError(
+                    "This code asks for typed input (input()), which "
+                    "the Run sandbox cannot do. Put the value in the "
+                    "code itself, for example name = 'Asha', then Run "
+                    "again — or run the file on your own computer.")
+            raise ProgrammaticError(
+                f"{node.id}() cannot run in the safe Run sandbox")
         if isinstance(node, ast.Attribute) and node.attr.startswith("_"):
             raise ProgrammaticError(
                 f"attribute {node.attr!r} is not allowed (no private/dunder access)")
@@ -195,8 +203,11 @@ def validate_code(code: str) -> None:  # noqa: PLR0912 — one linear validation
             for alias in node.names:
                 if alias.name.split(".")[0] not in ALLOWED_IMPORTS:
                     raise ProgrammaticError(
-                        f"import of {alias.name!r} is not allowed; "
-                        f"allowed: {', '.join(sorted(ALLOWED_IMPORTS))}")
+                        f"This code needs the {alias.name} library, "
+                        "which the safe Run sandbox does not have "
+                        f"(it has: {', '.join(sorted(ALLOWED_IMPORTS))}). "
+                        "The code itself may be fine — run it on your "
+                        "own computer after installing that library.")
         if isinstance(node, ast.ImportFrom):
             if node.level or (node.module or "").split(".")[0] not in ALLOWED_IMPORTS:
                 raise ProgrammaticError(

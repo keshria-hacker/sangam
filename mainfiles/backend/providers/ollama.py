@@ -124,7 +124,7 @@ def ollama_num_ctx(model_name: str, messages: list[dict],
 
     chars = sum(_chars(m) for m in messages or []
                 if isinstance(m, dict))
-    needed = chars // 3 + 256 + (max_tokens or 512)
+    needed = chars // 3 + 256 + (max_tokens or 2048)
     size = ollama_model_size_b(model_name)
     cap = 8192 if size is not None and size <= 2.0 else 32768
     # Floor 4096 = Ollama's own default and the preload tier, so
