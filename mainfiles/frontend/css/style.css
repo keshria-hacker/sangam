@@ -7749,3 +7749,65 @@ body[data-pref-show-message-times="true"] .msg.user .msg-meta{display:flex;}
   .composer-controls .send-btn,
   .composer-controls :is(#stopBtn,.chat-stop-btn){order:9;}
 }
+
+/* FIX48-A: chat/output/customization premium (docs/planning/fix48/).
+   Measured before (probe_fix48_a, 1440/390/320): design controls
+   started at x=598/680/725/741/772/794/828 (wrap flow, no lane),
+   sliders 129px with empty space beside them, 320px composer model
+   name 31px ("Mo..."), phone More menu icons/chevrons hidden and
+   its checkbox row offset 6px from its neighbour, phone user
+   bubble a full-width sheet. Composer 788x100 / 374x102 untouched;
+   assistant output stays transparent on the ground. */
+/* 1. Design your Sangam: one label lane, one control-name lane,
+   every segmented group starting on the same line (desktop).
+   Phones already stack; only the slider fills its row there. */
+@media (min-width:641px){
+  .design-group{display:grid;grid-template-columns:9.5em minmax(0,1fr);
+    align-items:center;column-gap:var(--space-5);row-gap:var(--space-3);}
+  .design-group-label{align-self:start;padding-top:var(--space-3);}
+  .design-control{grid-column:2;display:grid;
+    grid-template-columns:9em minmax(0,auto) auto;align-items:center;
+    column-gap:var(--space-3);justify-self:start;justify-content:start;width:100%;}
+  .design-control .sg-segmented{justify-self:start;}
+  .design-control .studio-range{width:16em;max-width:100%;}
+}
+@media (max-width:640px){
+  .design-control .studio-range{flex:1 1 auto;width:auto;min-width:0;}
+  .design-control .settings-hint{flex:none;margin:0;}
+}
+/* 2. Very narrow phones: the model name is the control a beginner
+   reads first, so it gets the space — icon buttons step 44->40px
+   (still a full touch target) and gaps close, while the controls
+   row keeps its 44px height so the composer does not shrink. */
+@media (max-width:380px){
+  .composer-controls:has(>[data-format-toggle]){gap:0;min-height:44px;}
+  .composer-controls:has(>[data-format-toggle]) :is(.icon-btn,.send-btn){
+    width:40px;min-width:40px;height:40px;min-height:40px;}
+  body .composer-controls:has(>[data-format-toggle])>[data-format-toggle].pill-control{
+    min-width:40px;min-height:40px;}
+  .composer-controls:has(>[data-format-toggle]) .composer-more-btn{
+    min-height:40px;padding-left:var(--space-2);padding-right:var(--space-2);}
+  .composer-controls:has(>[data-format-toggle]) .model-selector-btn{
+    gap:var(--space-1);padding-left:var(--space-2);padding-right:var(--space-2);}
+}
+/* 3. Phone More menu: a menu keeps its icon lane and its submenu
+   chevrons (the narrow-composer icon hiding was for the bar, not
+   the menu), and the sources checkbox row sits on the same line
+   and type size as every other row. */
+@media (max-width:640px){
+  .composer-controls .composer-more .pill-control>i{display:inline-block;}
+  .composer-more .pill-control{column-gap:var(--space-2);}
+  .composer-more .pill-control>i:first-child{width:18px;flex:0 0 18px;
+    text-align:center;}
+  .composer-more .pill-control>i:last-child:not(:first-child){
+    margin-left:auto;color:var(--text-tertiary);}
+  .composer-more .settings-hint{margin:0;min-height:44px;align-self:stretch;
+    padding:var(--space-2) var(--space-3);font-size:var(--text-body);
+    color:var(--text-primary);}
+  .composer-more .settings-hint input[type="checkbox"]{flex:0 0 auto;}
+}
+/* 4. Phone user bubble: a bubble, not a sheet — the same right-hand
+   lane as desktop (75% there, 88% on a narrow screen). */
+@media (max-width:640px){
+  .msg.user .msg-content{max-width:88%;}
+}
