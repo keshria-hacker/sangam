@@ -32,7 +32,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from anyio import CancelScope
-from sqlalchemy import case, select, update
+from sqlalchemy import case, update
 
 from .contracts import RunState, run_store
 from .database import AsyncSessionLocal
@@ -203,23 +203,20 @@ async def reconcile_interrupted_agent_runs() -> int:
     """
     try:
         async with AsyncSessionLocal() as db:
-            rows = (await db.execute(
-                select(AgentRun.id).where(AgentRun.status == _RUNNING)
-            )).scalars().all()
-            reconciled = 0
-            for run_id in rows:
-                # P38-STRESS: conditional per row; only wins counted.
-                result = await db.execute(
-                    update(AgentRun)
-                    .where(AgentRun.id == run_id,
-                           AgentRun.status == _RUNNING)
-                    .values(
-                        status="interrupted",
-                        error=("Run was interrupted by an application "
-                               "restart; review its checkpointed steps or "
-                               "resume it to run the task again."))
-                    .execution_options(synchronize_session=False))
-                reconciled += result.rowcount
+            # FIX20-SPEED: one conditional UPDATE (P38-STRESS
+            # guard kept as the WHERE predicate; rowcount counts
+            # only wins) — was one UPDATE per running row (200
+            # stale = 201 queries, measured).
+            result = await db.execute(
+                update(AgentRun)
+                .where(AgentRun.status == _RUNNING)
+                .values(
+                    status="interrupted",
+                    error=("Run was interrupted by an application "
+                           "restart; review its checkpointed steps or "
+                           "resume it to run the task again."))
+                .execution_options(synchronize_session=False))
+            reconciled = result.rowcount or 0
             await db.commit()
             return reconciled
     except Exception:
