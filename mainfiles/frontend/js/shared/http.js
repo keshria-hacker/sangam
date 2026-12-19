@@ -88,6 +88,7 @@ export class ApiError extends Error {
 export function plainApiMessage(status, detail, statusText) {
   const GENERIC = {
     400: 'That request could not be understood. Check it and try again.',
+    401: 'Your sign-in has ended. Sign in again, then retry — your message is kept.',
     403: 'You do not have permission to do that.',
     404: 'That could not be found. It may have been deleted.',
     409: 'That changed while you were working. Reload and try again.',
@@ -230,6 +231,7 @@ export async function apiPostForm(path, formData, throwOnError = true) {
  * @returns {Promise<ReadableStream>} SSE stream
  */
 export async function streamChatCompletion(body, signal, contentType = 'application/json') {
+  const sentToken = getAuthToken();
   const response = await apiFetch('/chat/stream', {
     method: 'POST',
     headers: {
@@ -247,6 +249,17 @@ export async function streamChatCompletion(body, signal, contentType = 'applicat
       detail = err.detail || detail;
     } catch {
       // ignore
+    }
+    // FIX46-A: the stream path bypassed handleResponse, so a 401
+    // (sign-in superseded/expired) kept a dead token and never
+    // raised the device-auth signal other calls raise.
+    if (response.status === 401 && !signal?.aborted) {
+      if (sentToken && getAuthToken() === sentToken) {
+        localStorage.removeItem(STORAGE_KEYS.ACCESS_TOKEN);
+      }
+      if (['device_revoked', 'device_expired', 'lan_disabled'].includes(detail)) {
+        window.dispatchEvent(new CustomEvent('sangam:device-auth', { detail }));
+      }
     }
     throw new ApiError(
       plainApiMessage(response.status, detail, response.statusText),

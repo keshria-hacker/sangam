@@ -582,10 +582,20 @@ def main():  # noqa: PLR0912, PLR0915
                 # broken. K18 suggestion chip click. K19 length-
                 # limit truncated + continue/resume. K20 no-model
                 # analyze honest plain.
-                _, reg3 = api2(real.url, "/api/auth/login",
-                               {"username": USER, "password": PW})
-                tok3, csrf3 = (reg3.get("access_token"),
-                               reg3.get("csrf_token"))
+                # FIX46-A (K18 root cause): a fresh API login
+                # SUPERSEDES the browser session (deliberate
+                # single-session), so the next UI ask died 401
+                # pre-provider — no Ollama call, draft kept.
+                # Reuse the browser's own token for API legs.
+                tok3 = page.evaluate(
+                    "localStorage.getItem('sangam-access-token')")
+                csrf3 = None
+                if not tok3:
+                    _, reg3 = api2(real.url, "/api/auth/login",
+                                   {"username": USER,
+                                    "password": PW})
+                    tok3, csrf3 = (reg3.get("access_token"),
+                                   reg3.get("csrf_token"))
 
                 def stream(body):
                     st, raw = api2(real.url, "/api/chat/stream", body,
