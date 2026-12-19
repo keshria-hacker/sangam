@@ -798,6 +798,19 @@ export function openModelDropdown() {
   elements.modelSearch.value = '';
   elements.modelSearchClear?.classList.add('hidden');
   renderModelList();
+  // FIX25-UI: the selected model must be visible when the menu
+  // opens — measured clipped to a sliver below the fold (its group
+  // sits under the Auto picks), so the check on the current model
+  // was nowhere to be seen. Scroll the list lane the minimum
+  // amount; never scroll the page behind the menu.
+  const list = elements.modelList;
+  const selected = list?.querySelector('.model-option.selected');
+  if (list && selected) {
+    const lane = list.getBoundingClientRect();
+    const row = selected.getBoundingClientRect();
+    if (row.bottom > lane.bottom) list.scrollTop += row.bottom - lane.bottom + 6;
+    else if (row.top < lane.top) list.scrollTop -= lane.top - row.top + 6;
+  }
   elements.modelSearch.focus();
   document.addEventListener('click', outsideModelDropdown, true);
 }

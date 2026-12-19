@@ -2882,24 +2882,44 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       }
       document.body.appendChild(bar);
     }, { signal });
-    // Chat hover previews in history lists.
+    // Chat hover previews in history lists. FIX25-UI: the preview
+    // fired instantly on every row (flicker while scanning the
+    // sidebar), repeated titles that already fit ("Short #19 ·
+    // Model: mock::smoke-test" — a raw model id), and stayed up
+    // over the row's context menu and rename field. Now it waits
+    // a beat, only appears when the title is actually cut off or
+    // the chat has tags, names the model in plain words, and
+    // never shows while a menu or rename is open.
+    let hoverPreviewTimer = null;
     document.addEventListener('mouseover', (event) => {
       document.querySelector('.chat-hover-preview')?.remove();
+      clearTimeout(hoverPreviewTimer);
       if (getSetting('chatHoverPreviews') === false) return;
       const item = event.target.closest?.('[data-chat-id]');
-      if (!item) return;
+      if (!item || item.contains(event.relatedTarget)) return;
       const chat = getChats?.().find((c) => c.id === item.dataset.chatId);
       if (!chat) return;
-      const preview = document.createElement('div');
-      preview.className = 'chat-hover-preview';
-      const rect = item.getBoundingClientRect();
-      preview.style.left = `${rect.right + 10}px`;
-      preview.style.top = `${rect.top}px`;
-      preview.textContent = [chat.title,
-        chat.key_topics?.length ? `Tags: ${chat.key_topics.join(', ')}` : '',
-        chat.model ? `Model: ${chat.model}` : ''].filter(Boolean).join(' · ');
-      document.body.appendChild(preview);
-      item.addEventListener('mouseleave', () => preview.remove(), { once: true });
+      const titleEl = item.querySelector('.chat-item-title');
+      const truncated = titleEl && titleEl.scrollWidth > titleEl.clientWidth + 1;
+      if (!truncated && !chat.key_topics?.length) return;
+      hoverPreviewTimer = setTimeout(() => {
+        if (!item.isConnected || item.querySelector('.chat-rename-input')
+            || document.querySelector('.chat-context-menu.show')) return;
+        const preview = document.createElement('div');
+        preview.className = 'chat-hover-preview';
+        const rect = item.getBoundingClientRect();
+        preview.style.left = `${rect.right + 10}px`;
+        preview.style.top = `${rect.top}px`;
+        const modelName = chat.model
+          ? getModels().find((m) => m.id === chat.model)?.name : '';
+        preview.textContent = [chat.title,
+          chat.key_topics?.length ? `Tags: ${chat.key_topics.join(', ')}` : '',
+          modelName ? `Model: ${modelName}` : ''].filter(Boolean).join(' · ');
+        document.body.appendChild(preview);
+        item.addEventListener('mouseleave', () => preview.remove(), { once: true });
+      }, 600);
+      item.addEventListener('mouseleave',
+        () => clearTimeout(hoverPreviewTimer), { once: true });
     }, { signal });
     // Collapse-code-blocks: click a collapsed block to expand it.
     elements.messages?.addEventListener('click', (event) => {
