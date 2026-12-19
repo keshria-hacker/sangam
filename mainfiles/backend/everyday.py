@@ -218,6 +218,13 @@ def _load_json(text: str):
             f"column {exc.colno}.") from exc
     except RecursionError as exc:
         raise EverydayError("That JSON is nested too deeply.") from exc
+    except ValueError as exc:
+        # FIX22-BACKEND: a 5,000-digit integer is valid JSON text
+        # but past Python's int-conversion limit — plain refusal,
+        # not a 500 out of the {ok, error} contract.
+        raise EverydayError(
+            "That JSON has a number with too many digits "
+            "for this tool.") from exc
 
 
 def _format_json(action: str, text: str) -> dict:
@@ -510,10 +517,18 @@ def _paise(value):
     is now Decimal from the entered text form, rounded half-up
     once, and totals are sums of the rounded parts.
     """
-    from decimal import ROUND_HALF_UP, Decimal  # noqa: PLC0415
+    from decimal import ROUND_HALF_UP, Decimal, InvalidOperation  # noqa: PLC0415
 
-    return Decimal(str(value)).quantize(
-        Decimal("0.01"), rounding=ROUND_HALF_UP)
+    try:
+        return Decimal(str(value)).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP)
+    except InvalidOperation as exc:
+        # FIX22-BACKEND: interest at the allowed extremes
+        # (1e12 at 100% for 1200 months) overflowed Decimal's
+        # quantize precision and 500'd; SIP already refused plainly.
+        raise EverydayError(
+            "That estimate is too large — check the amount, "
+            "rate and time.") from exc
 
 
 def _money(value) -> float:
@@ -619,7 +634,13 @@ def money_tool(  # noqa: PLR0911, PLR0912, PLR0913, PLR0915, PLR0917 — job tab
         # P27: the EMI is rounded to paise first; totals are that
         # EMI times months, so the figures a person multiplies
         # agree exactly. The balance walk uses the rounded EMI.
-        payment = _paise(exact_payment)
+        # FIX22-BACKEND: round UP to the paisa — half-up could
+        # round below the exact EMI (at 1e12/100%/600mo, below
+        # the monthly interest itself), so the shown balance
+        # grew to 2.8e19 instead of reaching zero.
+        from decimal import ROUND_CEILING  # noqa: PLC0415
+        payment = exact_payment.quantize(
+            Decimal("0.01"), rounding=ROUND_CEILING)
         yearly, balance = [], amt
         for month in range(1, months + 1):
             balance = balance * (1 + monthly_rate) - payment
@@ -2010,10 +2031,13 @@ _SHARED_MODES = {"title", "upper", "lower", "sentence", "sort",
 # --------------------------------------- P27: fuel / electricity / marks
 def _plain_number(value, places: int = 2) -> str:
     """Trimmed plain number for everyday output (no trailing 0)."""
-    from decimal import Decimal  # noqa: PLC0415
+    from decimal import Decimal, InvalidOperation  # noqa: PLC0415
 
-    rounded = Decimal(str(value)).quantize(
-        Decimal(1).scaleb(-places))
+    try:
+        rounded = Decimal(str(value)).quantize(
+            Decimal(1).scaleb(-places))
+    except InvalidOperation as exc:
+        raise EverydayError("That number is too large.") from exc
     text = f"{rounded:,.{places}f}".rstrip("0").rstrip(".")
     return text or "0"
 
@@ -4219,6 +4243,12 @@ def _numbers(text: str) -> dict:
             raise EverydayError(
                 f"'{token}' is not a number — type numbers "
                 f"only, like: 4, 8, 15, 16.") from None
+        # FIX22-BACKEND: Decimal("nan") parsed, then the abs()
+        # comparison raised InvalidOperation as a 500.
+        if not value.is_finite():
+            raise EverydayError(
+                f"'{token}' is not a number — type numbers "
+                f"only, like: 4, 8, 15, 16.")
         if abs(value) > 10 ** 12:
             raise EverydayError("Those numbers look too large.")
         values.append(value)
@@ -14699,7 +14729,18 @@ def text_tool(action: str, text: str = "", mode: str = "",
                   "duck_eggs", "spirulina",
                   "moringa_powder", "chironji",
                   "camel_milk"):
-        return _code_text_tool(action, text, mode, other)
+        try:
+            return _code_text_tool(action, text, mode, other)
+        except EverydayError:
+            raise
+        except (ValueError, ArithmeticError) as exc:
+            # FIX22-BACKEND: a 5,000-digit number in number_words /
+            # percent / ratio / roman hit Python's int-conversion
+            # limit (ValueError) and 500'd. These are input tools:
+            # an unworkable number is a plain refusal.
+            raise EverydayError(
+                "That number is too large for this tool — "
+                "check it and try again.") from exc
     raise EverydayError(
         "Choose count, change case, tidy lines, link name, make a "
         "table, encode, decode, fingerprint, compare, clean "
