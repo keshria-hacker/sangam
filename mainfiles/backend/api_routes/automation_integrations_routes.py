@@ -17,7 +17,7 @@ from datetime import datetime, UTC
 
 from fastapi import Depends, HTTPException
 from pydantic import StrictBool
-from sqlalchemy import desc, select, update
+from sqlalchemy import desc, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
@@ -120,12 +120,33 @@ async def create_integration(payload: IntegrationIn,
 @router.get("/automation-integrations")
 async def list_integrations(db: AsyncSession = Depends(get_db),
                             user=Depends(get_current_user)):
+    # FIX48-D: light list — the full entity hauled every row's
+    # secret ciphertext into memory just to answer secret_set
+    # (100 rows x 20 KB legacy ciphertext in the bench: ~2.2 MB
+    # peak for a 24 KB payload). The boolean is computed in SQL;
+    # the ciphertext never leaves SQLite on a list load. Payload
+    # identical; detail/create/update unchanged.
     rows = (await db.execute(
-        select(AutomationIntegration).where(
-            AutomationIntegration.user_id == user.id)
+        select(AutomationIntegration.id, AutomationIntegration.type,
+               AutomationIntegration.name, AutomationIntegration.target,
+               AutomationIntegration.trigger_id,
+               AutomationIntegration.enabled,
+               (AutomationIntegration.secret_encrypted.is_not(None)
+                & (func.length(
+                    AutomationIntegration.secret_encrypted) > 0))
+               .label("secret_set"),
+               AutomationIntegration.created_at,
+               AutomationIntegration.updated_at)
+        .where(AutomationIntegration.user_id == user.id)
         .order_by(desc(AutomationIntegration.created_at))
-    )).scalars().all()
-    return {"integrations": [_integration_out(r) for r in rows]}
+    )).all()
+    return {"integrations": [{
+        "id": r.id, "type": r.type, "name": r.name,
+        "target": r.target, "trigger_id": r.trigger_id,
+        "enabled": r.enabled, "secret_set": bool(r.secret_set),
+        "created_at": r.created_at.isoformat() if r.created_at else None,
+        "updated_at": r.updated_at.isoformat() if r.updated_at else None,
+    } for r in rows]}
 
 
 @router.get("/automation-integrations/{integration_id}")

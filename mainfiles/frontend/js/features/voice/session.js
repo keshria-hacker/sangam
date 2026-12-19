@@ -265,6 +265,12 @@ export function initVoiceSession() {
     const { id, label, sensitive } = e.detail || {};
     if (!id || announcedApprovals.has(id)) return;
     announcedApprovals.add(id);
+    // FIX48-D: bound the session set (telling-spoken precedent);
+    // only recent approvals can be re-offered, and the approval
+    // card itself remains the backstop.
+    while (announcedApprovals.size > 512) {
+      announcedApprovals.delete(announcedApprovals.values().next().value);
+    }
     const prompt = sensitive
       ? `Approval needed: ${label || 'a request'}. This one needs your tap on Allow or Deny.`
       : `Approval needed: ${label || 'a request'}. Say yes or no, or tap Allow or Deny.`;

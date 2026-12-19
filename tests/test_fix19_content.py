@@ -77,8 +77,12 @@ def test_busy_buttons_look_busy_and_noscript():
     assert 'button[aria-disabled="true"]:not(.popover-option)' in css
     assert ".slash-item[aria-disabled=\"true\"]" in css
     # Code line numbers: tertiary text at 0.6 opacity was below AA.
-    block = css.split(".hljs-ln-code:before", 1)[1].split("}", 1)[0]
+    # FIX48-D: the dead .hljs-ln block is gone; the live gutter is
+    # .code-line-number (secondary text, no opacity dimming).
+    assert ".hljs-ln" not in css
+    block = css.split(".code-block .code-line-number{", 1)[1].split("}", 1)[0]
     assert "opacity" not in block
+    assert "color:var(--text-secondary)" in block
     assert "<noscript>" in read("index.html")
     assert "Sangam needs JavaScript" in read("index.html")
 

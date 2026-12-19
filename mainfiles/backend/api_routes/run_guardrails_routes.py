@@ -27,7 +27,7 @@ from backend.run_board import EDITED_PREFIX
 from backend.run_events import publish_run_event
 from fastapi import Depends, HTTPException, Request
 from pydantic import BaseModel, Field, StrictBool
-from sqlalchemy import desc, func, select, update
+from sqlalchemy import case, desc, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
@@ -340,11 +340,48 @@ async def create_trigger(payload: TriggerIn, request: Request,
 @router.get("/run-triggers")
 async def list_triggers(db: AsyncSession = Depends(get_db),
                         user=Depends(get_current_user)):
+    # FIX48-D: light list — every row hauled, parsed and shipped
+    # its whole config_json (unbounded dict; 100 triggers in the
+    # bench: 2.54 MB payload) plus the webhook token hash, for a
+    # screen showing the first 50 cards with task[:60]. ``config``
+    # is omitted, not emptied/truncated (a truncated config PUT
+    # back would silently shrink the task); ``task_preview`` is
+    # the exact 60 chars the card shows, cut in SQL, and the
+    # toggle/edit paths load the chosen trigger whole from the
+    # detail route first. Detail/create/update unchanged.
+    _cfg = RunTrigger.config_json
+    task_preview = func.substr(case(
+        (func.json_valid(_cfg) == 1,
+         case((func.json_type(_cfg, "$.task") == "text",
+               func.json_extract(_cfg, "$.task")), else_=None)),
+        else_=None), 1, 60).label("task_preview")
     rows = (await db.execute(
-        select(RunTrigger).where(RunTrigger.user_id == user.id)
+        select(RunTrigger.id, RunTrigger.name, RunTrigger.kind,
+               RunTrigger.target_kind, RunTrigger.target_id,
+               task_preview, RunTrigger.cron_expr, RunTrigger.enabled,
+               RunTrigger.concurrency_policy, RunTrigger.catchup_policy,
+               (RunTrigger.webhook_token_hash.is_not(None)
+                & (RunTrigger.webhook_token_hash != ""))
+               .label("webhook_token_set"),
+               RunTrigger.last_fired_at, RunTrigger.next_fire_at,
+               RunTrigger.created_at)
+        .where(RunTrigger.user_id == user.id)
         .order_by(desc(RunTrigger.created_at))
-    )).scalars().all()
-    return {"triggers": [_trigger_out(r) for r in rows]}
+    )).all()
+    return {"triggers": [{
+        "id": r.id, "name": r.name, "kind": r.kind,
+        "target_kind": r.target_kind, "target_id": r.target_id,
+        "task_preview": r.task_preview or "",
+        "cron_expr": r.cron_expr, "enabled": r.enabled,
+        "concurrency_policy": r.concurrency_policy,
+        "catchup_policy": r.catchup_policy,
+        "webhook_token_set": bool(r.webhook_token_set),
+        "last_fired_at": (r.last_fired_at.isoformat()
+                          if r.last_fired_at else None),
+        "next_fire_at": (r.next_fire_at.isoformat()
+                         if r.next_fire_at else None),
+        "created_at": r.created_at.isoformat() if r.created_at else None,
+    } for r in rows]}
 
 
 @router.get("/run-triggers/{trigger_id}")

@@ -131,7 +131,6 @@ html{transition:background var(--dur-med) var(--ease);}
 
   /* Surface hierarchy — semantic aliases so raised/sunken layers stay
      consistent across the chrome, cards, popovers and dialogs (§7). */
-  --surface-page:var(--bg-base);        /* page ground */
   --surface-panel:var(--bg-surface);    /* app chrome: sidebar, topbar */
   --surface-raised:var(--bg-elevated);  /* cards, popovers, dropdowns, modals */
   --surface-sunken:var(--bg-elevated-2);/* wells, active rows, inset fields */
@@ -210,8 +209,6 @@ html{transition:background var(--dur-med) var(--ease);}
   --hljs-attr:#005cc5;
   --hljs-variable:#9A4A08;
   --hljs-built_in:#005cc5;
-  --hljs-meta:#57606A;
-  --hljs-doctag:#B4233A;
 }
 
 /* ---------- INK — dark theme ---------- */
@@ -288,8 +285,6 @@ html{transition:background var(--dur-med) var(--ease);}
   --hljs-attr:#79c0ff;
   --hljs-variable:#ffa657;
   --hljs-built_in:#ffa657;
-  --hljs-meta:#8b949e;
-  --hljs-doctag:#ff7b72;
 }
 
 /* ---------- Reset & base ---------- */
@@ -374,9 +369,6 @@ a{color:var(--accent);}
    radius lives here, so the Studio follows the theme it edits. */
 .sp-section-subtitle{font-size:var(--text-sm); font-weight:700; color:var(--text-primary); margin:var(--space-4) 0;}
 .studio-preview{display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-4); padding:var(--space-6); background:var(--bg-surface); border:1px solid var(--border-soft); border-radius:var(--radius-md); margin-bottom:var(--space-6);}
-.studio-preview-card{background:var(--bg-elevated); color:var(--text-primary); border:1px solid var(--border-soft); border-radius:var(--radius-lg); padding:var(--space-4) var(--space-6);}
-.studio-preview-muted{color:var(--text-tertiary);} /* FIX25: disabled token measured 4.03:1 as preview text; tertiary is the muted-text role */
-.studio-preview-bubble{background:var(--bg-elevated-2); color:var(--text-primary); border-radius:var(--radius-md); padding:var(--space-4) var(--space-6);}
 .studio-preview-code{background:var(--code-block-bg); color:var(--text-secondary); border-radius:var(--radius-sm); padding:var(--space-4) var(--space-6); font-family:var(--font-mono); font-size:var(--text-sm); margin:0;}
 /* D-POL-2 (R-46): Theme Studio derived values read as chips. */
 [data-accent-derived]{display:flex; flex-wrap:wrap; gap:var(--space-3);}
@@ -2066,32 +2058,6 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
   text-align:end;color:var(--text-secondary);user-select:none;pointer-events:none;}
 .code-block .code-line-number::before{content:attr(data-line);}
 
-/* Line highlighting support */
-.code-block.has-line-highlights pre code {
-  /* We'll use a pseudo-element approach for highlighting specific lines */
-  counter-reset: line;
-}
-.code-block.has-line-highlights pre code .hljs-ln:before,
-.code-block.has-line-highlights pre code .hljs-ln-code:before {
-  counter-increment: line;
-  content: counter(line);
-  display: inline-block;
-  width: 2.5rem;
-  text-align: right;
-  margin-right: var(--space-8);
-  color: var(--text-tertiary);
-  user-select: none;
-  pointer-events: none;
-}
-
-/* Highlighted lines - using CSS custom property for line numbers */
-.code-block.has-line-highlights pre code .hljs-ln.highlighted {
-  background: rgba(var(--accent-rgb), 0.1);
-  border-left: 2px solid var(--accent);
-  margin-left: calc(var(--space-1) * -1);
-  padding-left: var(--space-7); /* compensate for border */
-}
-
 /* Force hljs background transparent so .code-block bg shows through */
 .code-block code.hljs{background:transparent;}
 .code-block .hljs,
@@ -2997,7 +2963,6 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
 .toggle-pill:hover > i:first-child,
 .composer-attach:hover,
 .composer-attach:active{color:var(--accent);}
-#tokenDropdown{min-width:105px;}
 
 /* Token counter */
 .token-counter{
