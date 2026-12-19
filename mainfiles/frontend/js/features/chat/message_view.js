@@ -2018,6 +2018,9 @@ function buildMessageNode(msg, {
         });
         contentEl.replaceWith(ta);
         editBtn.classList.add("hidden");
+        // FIX26-A: actions leave while editing (More can
+        // delete the message being edited).
+        node.classList.add("msg-editing");
 
         var adiv = document.createElement("div");
         adiv.className = "msg-edit-actions";
@@ -2081,6 +2084,7 @@ function buildMessageNode(msg, {
             ? renderMarkdown(origText) : escapeHtml(origText);
           ta.replaceWith(rst);
           editBtn.classList.remove("hidden");
+          node.classList.remove("msg-editing");
           adiv.remove();
           editBtn.focus();
         }

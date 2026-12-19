@@ -7561,3 +7561,39 @@ input[type="range"]{accent-color:var(--accent);}
   /* 3. Scroll-to-latest on the composer axis. */
   .scroll-bottom-btn{left:calc(50% - 5px);}
 }
+
+/* FIX26-A: chat/composer placement (docs/planning/fix26/).
+   Desktop >=641px geometry; dot badge + edit state move
+   nothing on phones (374x134 untouched). */
+/* 1. The active-option dot is a corner badge, not a flex item:
+   states never move other controls (REFERENCE-SPECS). */
+.composer-more-btn{position:relative;}
+.composer-more-dot{position:absolute;top:5px;right:5px;}
+/* 2. Editing replaces the bubble in its own lane, and the message
+   actions leave until Cancel/Save ends the edit. */
+.msg.msg-editing .msg-actions{display:none;}
+@media (min-width:641px){
+  .msg.user .msg-edit-textarea{width:min(75%,40rem);}
+  .msg.user .msg-edit-actions{width:min(75%,40rem);
+    justify-content:flex-end;}
+}
+/* 3. Density moves the whole row: compact 32px, roomy 38px.
+   Coarse pointers keep their 44px floor. */
+@media (min-width:641px) and (pointer:fine){
+  body[data-pref-composer-density="compact"] .composer-controls
+    :is(.icon-btn,.send-btn,#stopBtn,.chat-stop-btn){
+    width:32px;height:32px;}
+  body[data-pref-composer-density="compact"] .composer-controls
+    .model-selector-btn{height:32px;}
+  body[data-pref-composer-density="compact"] .composer-controls
+    .pill-control{min-height:32px;}
+  body[data-pref-composer-density="compact"] .composer-meta
+    .token-counter{height:32px;min-height:32px;}
+  body[data-pref-composer-density="roomy"] .composer-controls
+    :is(.icon-btn,.send-btn,#stopBtn,.chat-stop-btn){
+    width:38px;height:38px;}
+  body[data-pref-composer-density="roomy"] .composer-controls
+    .model-selector-btn{height:38px;}
+  body[data-pref-composer-density="roomy"] .composer-meta
+    .token-counter{height:38px;min-height:38px;}
+}
