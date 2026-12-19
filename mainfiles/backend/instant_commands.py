@@ -2641,6 +2641,127 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
         if height46.group(3).startswith("m"):
             _cm = f"({_cm})/100"
         return {"command": "calculate", "expression": _cm}
+    # FIX46-E2E: next customer forms fell through to a tiny/no
+    # model although deterministic — amount-first GST ("1000
+    # with 18% gst", "1000 plus gst 18 percent"), bare simplify
+    # fraction/ratio + fraction-of-a-number, distance/time
+    # speed forms, rectangle area "5 by 4", bill split among
+    # people, BMI with attached units / weight-height order,
+    # Hinglish percentage + discount ("600 mein se 450 ka
+    # percentage", "mera percentage 450/600 hai", "1000 par 20
+    # percent discount kitna"). Strict whole-message grammar;
+    # look-alikes ("gst story 1000", "simplify my life",
+    # "bill split story", "mera percentage in life") fall through.
+    gst46 = re.fullmatch(
+        r"(?:" + _amt45 + r"(?: rupees)? (?:with|plus|including) "
+        + _num + r"\s*(?:%|percent) gst"
+        r"|" + _amt45 + r"(?: rupees)? (?:plus|with) gst "
+        + _num + r"\s*(?:%|percent)?)", low)
+    if gst46:
+        _g = [x for x in gst46.groups() if x is not None]
+        amount46 = float(_g[0].replace(",", ""))
+        rate46 = float(_g[1])
+        if 0 <= rate46 <= 100 and 0 < amount46 <= 10**9:
+            return {"command": "gst_calc", "rate": rate46,
+                    "amount": amount46}
+        return None
+    simp46 = re.fullmatch(
+        r"(?:simplify (-?\d{1,9})\s*/\s*(-?\d{1,9})"
+        r"|(?:simplify )?ratio (-?\d{1,9})\s*:\s*(-?\d{1,9})"
+        r"(?: simplify)?)", low)
+    if simp46:
+        _g = [x for x in simp46.groups() if x is not None]
+        if int(_g[1]) != 0:
+            return {"command": "simplify",
+                    "kind": "ratio" if simp46.group(3) else "fraction",
+                    "a": int(_g[0]), "b": int(_g[1])}
+        return None
+    frac46 = re.fullmatch(
+        r"(?:what is )?(-?\d{1,9})\s*/\s*(-?\d{1,9}) of "
+        + _amt45, low)
+    if frac46 and int(frac46.group(2)) != 0:
+        return {"command": "calculate",
+                "expression": f"({frac46.group(1)})/"
+                              f"({frac46.group(2)})*"
+                              f"({frac46.group(3).replace(',', '')})"}
+    sdt46 = re.fullmatch(
+        r"(?:distance (?:at )?" + _amt45
+        + r"\s*(?:kmph|km/h|km per hour) for " + _amt45
+        + r"\s*hours?"
+        r"|time (?:to cover )?" + _amt45 + r"\s*km at " + _amt45
+        + r"\s*(?:kmph|km/h|km per hour))", low)
+    if sdt46:
+        _g = [float(x.replace(",", ""))
+              for x in sdt46.groups() if x is not None]
+        if all(v > 0 for v in _g):
+            return {"command": "sdt_calc",
+                    "kind": "distance" if sdt46.group(1) else "time",
+                    "a": _g[0], "b": _g[1]}
+        return None
+    rect46 = re.fullmatch(
+        r"area of rectangle " + _amt45
+        + r"\s*(?:by|x|×|\*)\s*" + _amt45, low)
+    if rect46:
+        _g = [float(x.replace(",", "")) for x in rect46.groups()]
+        if all(0 < v <= 10**6 for v in _g):
+            return {"command": "geometry",
+                    "kind": "area_rectangle",
+                    "a": _g[0], "b": _g[1]}
+        return None
+    bill46 = re.fullmatch(
+        r"(?:bill|total bill) " + _amt45
+        + r"(?: rupees)? split (?:among |between )?(\d{1,3})"
+        r"(?: people| persons| friends)?", low)
+    if bill46:
+        amount46 = float(bill46.group(1).replace(",", ""))
+        people46 = int(bill46.group(2))
+        if 0 < amount46 <= 10**9 and people46 > 0:
+            return {"command": "calculate",
+                    "expression": f"({amount46:g})/({people46})"}
+        return None
+    bmi46 = re.fullmatch(
+        r"(?:my bmi|bmi) " + _num + r"\s*kg " + _num
+        + r"\s*(cm|m|metres?|meters?)"
+        r"|weight " + _num + r"(?:\s*kg)? height " + _num
+        + r"\s*(cm|m|metres?|meters?)? bmi", low)
+    if bmi46:
+        _g = [x for x in bmi46.groups() if x is not None]
+        weight46, height46 = float(_g[0]), float(_g[1])
+        unit46 = _g[2] if len(_g) > 2 else None
+        height_m46 = height46 / 100 if (
+            unit46 == "cm"
+            or (unit46 is None and height46 > 3)) else height46
+        if 10 <= weight46 <= 500 and 0.5 <= height_m46 <= 2.5:
+            return {"command": "bmi", "weight_kg": weight46,
+                    "height_m": height_m46}
+        return None
+    hindi46 = re.fullmatch(
+        r"(?:" + _amt45 + r" mein se " + _amt45
+        + r" ka (?:percentage|percent)(?: kitna(?: hai)?)?"
+        r"|mera (?:percentage|percent) " + _amt45
+        + r"\s*/\s*" + _amt45 + r"(?: hai)?)", low)
+    if hindi46:
+        _g = [float(x.replace(",", ""))
+              for x in hindi46.groups() if x is not None]
+        got46, total46 = ((_g[1], _g[0]) if hindi46.group(1)
+                          else (_g[0], _g[1]))
+        if 0 <= got46 <= 10**6 and 0 < total46 <= 10**6:
+            return {"command": "marks_percent",
+                    "got": got46, "total": total46}
+        return None
+    disc46 = re.fullmatch(
+        _amt45 + r"(?: rupees)? par " + _num
+        + r"\s*(?:%|percent) discount(?: kitna(?: hoga| hai)?)?",
+        low)
+    if disc46:
+        amount46 = float(disc46.group(1).replace(",", ""))
+        rate46 = float(disc46.group(2))
+        if 0 <= rate46 <= 100 and 0 < amount46 <= 10**9:
+            return {"command": "calculate",
+                    "expression": f"({amount46:g})-"
+                                  f"(({rate46:g}/100)*"
+                                  f"({amount46:g}))"}
+        return None
     # FIX44-B: bare "interest" is simple interest (school form).
     interest_calc = re.fullmatch(
         r"(?:(simple|compound) )?interest (?:on )?(?:principal )?"
