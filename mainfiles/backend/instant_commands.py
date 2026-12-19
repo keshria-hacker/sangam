@@ -503,7 +503,7 @@ def _parse_spoken_arithmetic(low: str) -> dict[str, Any] | None:
                     "value": int(float(value))}
         return None
     leap = re.fullmatch(
-        r"(?:is\s+)?([0-9]{4})\s+(?:a\s+)?leap\s+year", low)
+        r"(?:is\s+)?([0-9]{1,4})\s+(?:a\s+)?leap\s+year", low)
     if leap:
         return {"command": "leap_year", "year": int(leap.group(1))}
     days_until = re.fullmatch(
@@ -884,7 +884,7 @@ def _parse_square_root(low: str) -> dict[str, Any] | None:
     # through while "square root of 144" worked.
     match = re.fullmatch(
         r"(?:calculate|compute|what is|what's)?\s*(?:the\s+)?"
-        r"(?:square root(?: of)?|sqrt)\s+(.+)", low)
+        r"(?:square root|sqrt)(?: of)?\s+(.+)", low)
     if not match:
         return None
     rest = match.group(1).strip()
@@ -1101,14 +1101,17 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
                "switch to dark mode", "enable dark mode",
                "make it dark", "dark theme",
                "switch to dark theme", "turn on dark theme",
-               "enable dark theme"):
+               "enable dark theme", "dark mode on",
+               "dark theme on"):
         return {"command": "theme", "value": "dark"}
     if low in ("light mode", "turn on light mode",
                "switch to light mode", "enable light mode",
                "make it light", "turn off dark mode",
                "light theme", "switch to light theme",
                "turn on light theme", "enable light theme",
-               "turn off dark theme"):
+               "turn off dark theme", "light mode on",
+               "light theme on", "dark mode off",
+               "dark theme off"):
         return {"command": "theme", "value": "light"}
     if low in ("stop", "stop talking", "stop speaking",
                "be quiet", "quiet"):
@@ -1387,7 +1390,7 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
                 "month": month_days.group(1),
                 "year": (int(month_days.group(2))
                          if month_days.group(2) else None)}
-    leap_bare = re.fullmatch(r"leap year (\d{4})", low)
+    leap_bare = re.fullmatch(r"leap year (\d{1,4})", low)
     if leap_bare:
         return {"command": "leap_year",
                 "year": int(leap_bare.group(1))}
@@ -1413,6 +1416,78 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
             return {"command": "bmi", "weight_kg": weight,
                     "height_m": height_m}
         return None
+    # FIX34-E2E: ordinary school/shop/date asks fell through to
+    # the model — "is 100 a leap year" (only 4-digit years
+    # matched), "sqrt of 144" (only "square root of" / bare
+    # "sqrt 144"), "sum of 1 to 100", "discount of 20 percent
+    # on 1000" (only "20% off 1000"), named dates in
+    # days-between/weekday (only ISO), "number in words 123"
+    # (only "123 in words"), "dark mode on" (above), "what is
+    # pi". Strict whole-message grammar; look-alikes fall
+    # through.
+    sum_range = re.fullmatch(
+        r"sum of (?:numbers )?(?:from )?(-?\d+) to (-?\d+)", low)
+    if sum_range:
+        first, last = int(sum_range.group(1)), int(sum_range.group(2))
+        if first <= last and abs(first) <= 10**6 \
+                and abs(last) <= 10**6:
+            count = last - first + 1
+            return {"command": "calculate",
+                    "expression": f"({count})*({first}+{last})/2"}
+        return None
+    discount = re.fullmatch(
+        r"(?:discount of )?(\d+(?:\.\d+)?)\s*(?:%|percent) "
+        r"discount on ([\d,]+(?:\.\d+)?)"
+        r"|discount of (\d+(?:\.\d+)?)\s*(?:%|percent) "
+        r"on ([\d,]+(?:\.\d+)?)", low)
+    if discount:
+        pct = discount.group(1) or discount.group(3)
+        amount = (discount.group(2) or discount.group(4)) \
+            .replace(",", "")
+        if float(pct) <= 100:
+            return {"command": "calculate",
+                    "expression":
+                        f"({amount})-(({pct}/100)*({amount}))"}
+        return None
+    _months = {name: i + 1 for i, name in enumerate(
+        ("january", "february", "march", "april", "may", "june",
+         "july", "august", "september", "october", "november",
+         "december"))}
+    _named = (r"(?:(\d{1,2}) (january|february|march|april|may|"
+              r"june|july|august|september|october|november|"
+              r"december) (\d{4})|(january|february|march|april|"
+              r"may|june|july|august|september|october|november|"
+              r"december) (\d{1,2})(?:st|nd|rd|th)?,? (\d{4}))")
+
+    def _named_iso(groups, offset):
+        day = groups[offset] or groups[offset + 4]
+        month = groups[offset + 1] or groups[offset + 3]
+        year = groups[offset + 2] or groups[offset + 5]
+        return (f"{int(year):04d}-{_months[month]:02d}-"
+                f"{int(day):02d}")
+
+    named_between = re.fullmatch(
+        r"(?:how many )?days between " + _named + r" and "
+        + _named, low)
+    if named_between:
+        groups = named_between.groups()
+        return {"command": "days_between",
+                "start": _named_iso(groups, 0),
+                "end": _named_iso(groups, 6)}
+    named_weekday = re.fullmatch(
+        r"(?:weekday of|what day is|which day is) " + _named, low)
+    if named_weekday:
+        return {"command": "weekday",
+                "date": _named_iso(named_weekday.groups(), 0)}
+    words_prefix = re.fullmatch(
+        r"(?:number|amount) in words ([\d,]+)(?: rupees)?", low)
+    if words_prefix:
+        value = int(words_prefix.group(1).replace(",", ""))
+        if value <= 999_999_999:
+            return {"command": "number_words", "value": value}
+        return None
+    if low in ("what is pi", "value of pi", "pi value"):
+        return {"command": "constant", "kind": "pi"}
     if low in ("what needs me", "what needs my attention",
                "anything need me", "does anything need me",
                "what happened", "status digest",
@@ -2442,6 +2517,8 @@ async def run_instant_command(  # noqa: PLR0911, PLR0912, PLR0915 — one branch
                  else "Today is")
         return _result(command, (
             f"{label} {day:%A, %d %B %Y} on this computer."))
+    if command == "constant":
+        return _result(command, "Pi (π) is about 3.1415926536.")
     if command == "days_between":
         from datetime import date as _date  # noqa: PLC0415 — lazy
 
