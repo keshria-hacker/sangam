@@ -108,3 +108,39 @@ def test_fix33_undo_journal_scrubs_secret_dict_key_and_keeps_counts():
     assert scrub_payload({"max_tokens": 100}) == {"max_tokens": 100}
     # A real numeric secret still goes.
     assert scrub_payload({"pin": 1234})["pin"] != 1234
+
+
+def test_fix33_voice_sensitive_money_authority_egress_verbs():
+    from backend.voice.session import is_sensitive_tool
+
+    for tool in (
+            "add_payment_method", "capture_payment", "freeze_account",
+            "unfreeze_funds", "hold_funds", "release_funds",
+            "download_backup", "backup_database", "rebase_branch",
+            "make_call", "demote_user", "root_access", "switch_user",
+            "become_user", "extract_data", "migrate_data",
+            "kick_member", "add_member", "add_seat", "change_plan",
+            "disarm_alarm", "open_garage", "start_car",
+            "fax_document", "decrypt_file", "import_key",
+            "issue_certificate", "verify_identity", "open_account",
+            "import_contacts", "sync_contacts", "start_mining",
+            "start_service", "stop_service", "alert_users",
+            "page_oncall"):
+        assert is_sensitive_tool(tool), tool
+    for tool in ("create_note", "web_search", "read_file",
+                 "list_notes", "create_task", "update_note",
+                 "pin_note", "cancel_delegation", "cancel_night_item"):
+        assert not is_sensitive_tool(tool), tool
+
+
+def test_fix33_spoken_decision_clear_forms():
+    from backend.voice.session import parse_spoken_decision
+
+    for text in ("yes yes", "okay sure", "yeah okay", "affirmative",
+                 "haan", "theek hai", "kar do"):
+        assert parse_spoken_decision(text) is True, text
+    for text in ("no no", "nah", "negative", "nahi", "mat karo"):
+        assert parse_spoken_decision(text) is False, text
+    # Mixed/hedged still decides nothing.
+    for text in ("yes no", "hmm yes", "maybe", "yes but wait"):
+        assert parse_spoken_decision(text) is None, text

@@ -191,6 +191,14 @@ _SENSITIVE_TOKENS = frozenset({
     "mount", "partition", "demolish", "nuke", "provision",
     "onboard", "offboard", "expire", "reissue", "bypass",
     "dispatch", "deliver", "seize", "confiscate", "blacklist",
+    # FIX33-BACKEND: external (MCP) verbs still voice-approvable
+    # — rebase (history rewrite), demote (authority twin of
+    # promote), decrypt/import-key material, fax (send twin),
+    # mining (spend), disarm/unfreeze, kick a member, and the
+    # payment noun (add_payment_method). Ordinary creates/reads
+    # and start/stop stay voice-approvable.
+    "rebase", "demote", "decrypt", "fax", "mining", "disarm",
+    "unfreeze", "kick", "payment",
 })
 
 # FIX13-CHAT: inflected forms (deletes, deleting, deletion,
@@ -287,7 +295,25 @@ def is_sensitive_tool(tool: str | None) -> bool:
             # redemption, recovery-code regeneration and
             # logout-everywhere tokenise to no sensitive token.
             "changepin", "setpin", "updatepin", "upipin",
-            "giftcard", "regeneraterecovery", "logoutall")):
+            "giftcard", "regeneraterecovery", "logoutall",
+            # FIX33-BACKEND: money/authority/egress compounds
+            # tokenising to no sensitive token — capture/hold/
+            # release funds, freeze an account, root access,
+            # switch/become user, extract/migrate data, download
+            # a backup, add a member/seat, change plan, open the
+            # garage, start the car, make a call, verify
+            # identity, open an account, import/sync contacts,
+            # issue a certificate, start/stop a service
+            # (restart twin), alert/page people.
+            "capturepayment", "holdfunds", "releasefunds",
+            "freezeaccount", "freezefunds", "rootaccess",
+            "switchuser", "becomeuser", "extractdata",
+            "migratedata", "downloadbackup", "backupdatabase",
+            "addmember", "addseat", "changeplan", "opengarage",
+            "startcar", "makecall", "verifyidentity",
+            "openaccount", "importcontacts", "synccontacts",
+            "issuecertificate", "importkey", "startservice",
+            "stopservice", "alertusers", "pageoncall")):
         return True
     if joined in ("cancel_delegation", "cancel_night_item") or \
             joined.endswith(("_cancel_delegation",
@@ -352,6 +378,12 @@ _APPROVE = frozenset({
     "yup", "okay do it", "please do it", "yes go ahead please",
     "sure go ahead", "yes approve it", "ok approve",
     "yes please thank you",
+    # FIX33-BACKEND: equally clear forms decided nothing —
+    # doubled/paired affirmatives and the Hindi forms a spoken
+    # turn in Hinglish actually produces.
+    "yes yes", "okay sure", "sure okay", "yeah okay",
+    "affirmative", "haan", "haan please", "theek hai",
+    "bilkul", "kar do", "kar do please",
 })
 _DENY = frozenset({
     "no", "nope", "deny", "denied", "stop", "cancel", "do not",
@@ -366,6 +398,9 @@ _DENY = frozenset({
     # FIX13-CHAT: equally clear forms decided nothing.
     "do not do it", "no don't do it", "please don't", "stop please",
     "deny please", "reject please", "no stop", "never",
+    # FIX33-BACKEND: equally clear forms decided nothing.
+    "no no", "nah", "negative", "nahi", "nahin", "mat karo",
+    "nahi please",
 })
 
 
