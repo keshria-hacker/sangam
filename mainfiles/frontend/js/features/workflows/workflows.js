@@ -271,8 +271,8 @@ export async function renderWorkflowsTab(bodyEl) {
       created = submitted;
       syncDraft();
       status.textContent = data.deduplicated
-        ? 'Already created — not created twice. The secret webhook code was shown once with the first answer.'
-        : `Created. Webhook: ${data.webhook_url} (token shown once — copy it now).`;
+        ? 'Already created — not created twice. The secret code for its web address was shown once with the first answer.'
+        : `Created. Special web address for other apps (webhook): ${data.webhook_url} (secret code shown once — copy it now).`;
       showToast({ type: 'success', title: 'Workflow created' });
       // P33-UI26: do not reload templates/external here — re-rendering
       // the graph-server section wiped a typed prompt graph.

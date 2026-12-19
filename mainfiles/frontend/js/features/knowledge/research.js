@@ -105,7 +105,7 @@ export async function renderResearchWorkspace(body) {
       <label>Recent research <select class="provider-key-input" data-jobs><option value="">Choose past research</option></select></label>
       <button type="button" class="btn-secondary btn-sm" data-jobs-more hidden>Load older research</button>
       <span class="settings-hint" data-jobs-status role="status"></span>
-      <button type="button" class="btn-secondary btn-sm" data-jobs-delete disabled title="Choose past research first">Delete chosen research</button>
+      <button type="button" class="btn-secondary btn-sm hub-danger" data-jobs-delete disabled title="Choose past research first">Delete chosen research</button>
       <button type="button" class="btn-secondary btn-sm" data-jobs-retry hidden>Try loading research history again</button>
       <p role="status"></p>
       <section data-results aria-label="Research results"></section>

@@ -99,7 +99,8 @@ def test_plain_words_schedule_local_webhook():
     assert "local: 'On this computer'" in catalog
     assert "Local runtime" not in catalog
     workflows = _read("js/features/workflows/workflows.js")
-    assert "The secret webhook code was shown once" in workflows
+    # FIX42-D: plainer still — "web address" first, webhook named after.
+    assert "The secret code for its web address was shown once" in workflows
 
 
 def test_card_wall_intrinsic_size_measured():

@@ -159,7 +159,7 @@ export async function renderRoutesTab(bodyEl) {
 
       <section class="routes-section">
         <h4>Context efficiency</h4>
-        <p class="settings-hint">Lossless compression of large tool output and repeated blocks (exactly reversible, raw originals retrievable), an exact-match cache for identical deterministic requests, prompt-cache affinity where the provider supports it, and a handoff summary when a reply switches model. Compression and the cache are off until you turn them on.</p>
+        <p class="settings-hint">These save time and cost on long conversations: long tool output is shrunk in a way Sangam can undo exactly (the original is kept), an identical question can reuse its earlier reply, a conversation stays with one model where that helps, and a short summary is handed over if the model changes. The first two are off until you turn them on.</p>
         <div id="efficiencyToggles"></div>
         <div id="efficiencyStats"><p class="settings-hint">Loading…</p></div>
         <button class="btn-secondary btn-sm" id="efficiencyCacheClear" type="button">Clear response cache</button>
@@ -870,11 +870,13 @@ async function loadQuota(bodyEl) {
 
 // P7-7 context efficiency: toggles write the same settings keys the
 // backend reads; stats are the measured in-process counters.
+// FIX42-D: plain words first (DESIGN law) — the old labels were pure
+// jargon with no hint what turning them on does for the person.
 const EFFICIENCY_TOGGLES = [
-  ['contextCompression', 'Lossless context compression', false],
-  ['responseCache', 'Exact-match response cache (temperature 0, no tools)', false],
-  ['promptCacheAffinity', 'Prompt-cache affinity', true],
-  ['contextRelay', 'Context relay handoff on fallback', true],
+  ['contextCompression', 'Shrink long tool output without losing anything', false],
+  ['responseCache', 'Reuse an identical reply instead of asking again', false],
+  ['promptCacheAffinity', 'Keep the same model for a conversation when possible', true],
+  ['contextRelay', 'Hand over a summary when the model changes', true],
 ];
 
 function renderEfficiency(bodyEl) {

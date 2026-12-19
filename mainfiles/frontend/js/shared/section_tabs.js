@@ -85,7 +85,28 @@ export function wireSectionTabs(tabList, host, key, activate, options = {}) {
   // each section's place; a first visit starts at its top, a return
   // restores it.
   const scrollBySection = new Map();
-  requestAnimationFrame(() => revealInStrip(tabList, selected));
+  // FIX42-D: one rAF was not enough — measured Library > Prompts on a
+  // 390px phone with the active tab clipped at x300..405 (strip ends
+  // ~370): the strip was still hidden or the icon font had not landed
+  // when the frame fired, so reveal saw a narrower strip and never
+  // ran again. Reveal on the frame, when fonts settle, and whenever
+  // the strip first gains size — but stop once the person scrolls
+  // the strip themselves, so we never fight their place.
+  let stripTouched = false;
+  tabList.addEventListener('pointerdown', () => { stripTouched = true; }, { passive: true });
+  tabList.addEventListener('wheel', () => { stripTouched = true; }, { passive: true });
+  const revealInitial = () => { if (!stripTouched) revealInStrip(tabList, selected); };
+  requestAnimationFrame(revealInitial);
+  document.fonts?.ready?.then(revealInitial).catch(() => {});
+  if (typeof ResizeObserver === 'function') {
+    // Keep watching: measured reveal ran, then the page padding
+    // settled (strip 350px -> 310px) and clipped the active tab
+    // again with no further frame. Resizing re-reveals the active
+    // tab until the person scrolls the strip themselves.
+    const ro = new ResizeObserver(revealInitial);
+    ro.observe(tabList);
+    if (selected) ro.observe(selected);
+  }
   return {
     panel: (id) => panels.get(id),
     select(id) {
@@ -93,6 +114,7 @@ export function wireSectionTabs(tabList, host, key, activate, options = {}) {
       if (!next) return;
       if (next === selected) {
         setTabStop(selected);
+        revealInStrip(tabList, selected);
         return;
       }
       const previous = panels.get(selected.dataset[key]);
