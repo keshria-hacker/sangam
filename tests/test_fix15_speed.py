@@ -366,5 +366,5 @@ def test_first_load_unchanged_within_budget():
     source_gz = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                     for p in files)
     # Seam: chatbox+UI CSS growth this round, measured merged.
-    assert source_gz == 447_293, source_gz  # re-based fix19 seam merged measured
+    assert source_gz == 448_434, source_gz  # re-based fix20 seam merged measured
     assert source_gz <= 455_000

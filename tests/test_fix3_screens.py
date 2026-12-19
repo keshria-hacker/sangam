@@ -96,7 +96,7 @@ def test_settings_reopen_keeps_typed_search():
 
 
 def test_server_error_detail_never_reaches_the_screen():
-    assert "const generic = response.status >= 500" in HTTP
+    assert "const generic = status >= 500" in HTTP
 
 
 def test_focused_toast_dismissal_returns_focus():

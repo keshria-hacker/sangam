@@ -67,7 +67,7 @@ def test_first_load_real_headroom():
     files = _eager_files()
     source_gz = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                     for p in files)
-    assert source_gz == 447_293, source_gz  # fix19 seam merged measured
+    assert source_gz == 448_434, source_gz  # fix20 seam merged measured
     assert source_gz < 450_000, source_gz   # real headroom target
     assert source_gz <= 455_000             # budget unchanged
     names = {p.name for p in files}

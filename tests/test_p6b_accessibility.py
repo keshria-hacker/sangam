@@ -15,7 +15,7 @@ import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-CSS = (ROOT / "mainfiles/frontend/css/style.css").read_text(encoding="utf-8")
+CSS = (ROOT / "mainfiles/frontend/css/style.css").read_text(encoding="utf-8") + (ROOT / "mainfiles/frontend/css/surfaces.css").read_text(encoding="utf-8")  # fix20 seam: surface rules live in surfaces.css
 INDEX = (ROOT / "mainfiles/frontend/index.html").read_text(encoding="utf-8")
 
 

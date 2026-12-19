@@ -63,7 +63,7 @@ def _eager_files() -> list[Path]:
 def test_first_load_pin_unchanged():
     source_gz = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                     for p in _eager_files())
-    assert source_gz == 447_293, source_gz  # fix19 seam merged measured
+    assert source_gz == 448_434, source_gz  # fix20 seam merged measured
     assert source_gz <= 455_000             # budget unchanged
 
 
