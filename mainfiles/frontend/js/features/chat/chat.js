@@ -362,7 +362,19 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     }
   }
 
-  async function openConversation(chatId, load = beginChatHistoryLoad(), { preserveModel = false } = {}) {
+  async function openConversation(chatId, load, { preserveModel = false } = {}) {
+    // FIX34-A: leaving mid-reply aborted the generation silently
+    // and the turn was never saved (the chat row is only created
+    // when the first reply lands) — the conversation simply
+    // vanished. Refuse plainly, like Temporary/Regenerate do;
+    // Stop first if leaving is really wanted. The history load
+    // begins only after this check: beginning it aborts the reply.
+    if (getIsGenerating() && chatId !== getActiveChatId()) {
+      showToast({ type: 'info', title: 'Wait for this reply to finish',
+        message: 'Opening another chat now would lose this reply. Press Stop first if you want to leave.' });
+      return false;
+    }
+    load = load ?? beginChatHistoryLoad();
     if (getChatHistoryLoad() !== load) return;
     // SG-0249: populate the file-link registry (once per page
     // session, fire-and-forget) so generated file mentions in this
@@ -1131,16 +1143,19 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       // P38-COMPOSER: hiding the focused button drops focus to the
       // page body; hand it to the message box so typing continues.
       const refocus = document.activeElement === sendBtn;
-      sendBtn.classList.add('hidden');
       stopBtn.classList.remove('hidden');
-      if (refocus) elements.messageInput?.focus({ preventScroll: true });
+      // FIX34-A: sync decides Send visibility — hidden while the
+      // box is empty, shown as Queue beside Stop once words exist.
+      syncComposerSendState();
+      if (refocus && sendBtn.classList.contains('hidden')) {
+        elements.messageInput?.focus({ preventScroll: true });
+      }
       if (isPinned) document.title = 'Generating… — Sangam';
     } else {
       const refocus = document.activeElement === stopBtn;
-      sendBtn.classList.remove('hidden');
       stopBtn.classList.add('hidden');
-      if (refocus) elements.messageInput?.focus({ preventScroll: true });
       syncComposerSendState();
+      if (refocus) elements.messageInput?.focus({ preventScroll: true });
       // P51-UI44: follow-up chips after the reply, not only on reopen.
       if (getActiveChatId()) void loadFollowupChips(getActiveChatId());
       if (isPinned) {
@@ -1175,12 +1190,28 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
   function syncComposerSendState() {
     const btn = elements.sendBtn;
     if (!btn) return;
-    const empty = !elements.messageInput?.value.trim() && getAttachedFiles().length === 0;
+    const hasText = Boolean(elements.messageInput?.value.trim());
+    const empty = !hasText && getAttachedFiles().length === 0;
     btn.dataset.empty = String(empty);
+    // FIX34-A: while a reply streams, Send used to vanish and only
+    // Stop remained — queueing a follow-up needed Enter (desktop)
+    // or Shift+Enter (phone, where Enter is a new line), with no
+    // tappable control at all. Once words exist, Send sits beside
+    // Stop as Queue; the meta flex absorbs its width, so no other
+    // control moves and the composer height is unchanged.
+    const generating = getIsGenerating();
+    const queueing = generating && hasText;
+    btn.classList.toggle('hidden', generating && !hasText);
+    if (btn.classList.contains('hidden') && document.activeElement === btn) {
+      elements.messageInput?.focus({ preventScroll: true });
+    }
     // Not aria-disabled: that reads as unclickable to automation and
     // some assistive tech, but the quiet button must stay clickable
     // to move focus into the box. The name says the truth instead.
-    btn.setAttribute('aria-label', empty ? 'Send message — type something first' : t('send'));
+    const label = queueing ? 'Queue message — sends after this reply'
+      : empty ? 'Send message — type something first' : t('send');
+    btn.setAttribute('aria-label', label);
+    btn.title = label;
   }
 
   // P38-COMPOSER: the parts of composer customization CSS cannot
@@ -1326,9 +1357,13 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       if (attachmentPreviewDialog === dialog) attachmentPreviewDialog = undefined;
       dialog.remove();
       if (getChatHistoryLoad() !== history) return;
-      const replacement = editing ? elements.fileChips?.querySelector(
+      // FIX34-A: an upload finishing while the preview is open
+      // rebuilds the chips, disconnecting the trigger; the
+      // replacement lookup was editing-only, so a plain preview
+      // dropped focus to the composer instead of its chip.
+      const replacement = elements.fileChips?.querySelector(
         `[data-file-draft-id="${CSS.escape(file.localId)}"] .file-chip-preview`,
-      ) : null;
+      );
       (trigger.isConnected ? trigger : replacement || elements.messageInput)?.focus();
     }, { once: true });
     if (editing) {
@@ -2419,7 +2454,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
   // under any current draft) instead of being discarded when the
   // queue is cleared for a new/temporary chat; the caller then
   // remembers them as that chat's draft.
-  function restoreQueuedText(texts) {
+  function restoreQueuedText(texts, { focus = true } = {}) {
     const words = texts.filter(Boolean);
     if (!words.length || !elements.messageInput) return;
     const draft = elements.messageInput.value;
@@ -2427,11 +2462,11 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       ? `${draft.replace(/\s+$/, '')}\n\n${words.join('\n\n')}`
       : words.join('\n\n');
     autoResizeTextarea();
-    elements.messageInput.focus({ preventScroll: true });
+    if (focus) elements.messageInput.focus({ preventScroll: true });
   }
 
-  function clearQueue({ restore = false } = {}) {
-    if (restore && queuedMessages.length) restoreQueuedText(queuedMessages);
+  function clearQueue({ restore = false, focus = true } = {}) {
+    if (restore && queuedMessages.length) restoreQueuedText(queuedMessages, { focus });
     queuedMessages = [];
     if (queueDrainTimer) { clearInterval(queueDrainTimer); queueDrainTimer = null; }
     renderQueue();
@@ -5482,6 +5517,16 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
   function stopGeneration() {
     const ac = getAbortController();
     if (!ac || elements.stopBtn?.disabled) return;
+    // FIX34-A: Stop means stop — queued follow-ups used to drain
+    // and send the instant the stopped reply unwound, starting a
+    // new generation the user had just cancelled. Their words go
+    // back to the message box instead; sending again is a choice.
+    // No focus steal: Escape/mouse-stop already land in the box,
+    // and a voice interrupt keeps its own controls.
+    if (queuedMessages.length) {
+      clearQueue({ restore: true, focus: false });
+      scheduleDraftSnapshot();
+    }
     // P47-UI40: stopping must look stopped at once — a hung provider
     // unwinds slowly, and an unchanged Stop button reads as dead.
     if (elements.stopBtn) {
@@ -5507,7 +5552,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
   async function startNewChatWithText(text) {
     const reset = startNewChat({ restoreDraft: false });
     const history = getChatHistoryLoad();
-    await reset;
+    // FIX34-A: a refused reset (reply still streaming) must not
+    // overwrite the composer with the prefilled text.
+    if (await reset === false) return;
     if (getChatHistoryLoad() !== history) return;
     elements.messageInput.value = text || '';
     autoResizeTextarea();
@@ -5518,6 +5565,15 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
    * Start a new chat.
    */
   async function startNewChat({ preserveDraft = false, restoreDraft = true } = {}) {
+    // FIX34-A: New chat mid-reply aborted silently and the turn
+    // was never saved — no sidebar row, no reply, the sent prompt
+    // resurfaced as a draft in the new chat. Refuse plainly (the
+    // Temporary toggle already does); Stop first to leave.
+    if (getIsGenerating()) {
+      showToast({ type: 'info', title: 'Wait for this reply to finish',
+        message: 'Starting a new chat now would lose this reply. Press Stop first if you want to leave.' });
+      return false;
+    }
     releaseInlineChatAudio(findRoot());
     showFailedTurn(null);
     rememberConversationScroll();
