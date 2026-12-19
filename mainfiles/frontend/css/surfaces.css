@@ -1559,3 +1559,42 @@ input:disabled,select:disabled,textarea:disabled{opacity:.55;cursor:not-allowed;
   input,select,textarea,.abar-fill{transition:none;}
   .btn-primary:active,.btn-secondary:active{transform:none;}
 }
+
+/* FIX46-J reference UI libraries Part 2 (docs/planning/fix46/FIX46-J.md):
+   mechanism only, Sangam tokens, no upstream code/branding, lazy sheet
+   so first-load pin untouched. AI-chat patterns: approval as a quiet
+   hairline strip on the background (not a filled box), context/usage
+   numbers tabular so they never jitter while streaming, suggestion
+   chips wrap in full instead of truncating to an ellipsis (a cut-off
+   suggestion reads as a mystery button), citation titles wrap on
+   phones, tool summary keeps a visible keyboard ring, composer caret
+   and selection carry the accent, streaming cursor goes still under
+   reduced motion. */
+.approval-strip{background:transparent;}
+.composer-usage,.token-counter,.think-elapsed,.citation-badge{
+  font-variant-numeric:tabular-nums;}
+.chat-followup-chip{max-width:min(420px,85vw);white-space:normal;text-align:start;
+  line-height:1.45;overflow:visible;text-overflow:clip;
+  transition:background var(--dur-fast) var(--ease),
+  color var(--dur-fast) var(--ease),border-color var(--dur-fast) var(--ease);}
+.chat-followup-chip:active{transform:translateY(1px);}
+.chat-followup-chip:disabled{opacity:.55;cursor:not-allowed;
+  transform:none;}
+.tool-call summary:focus-visible{outline:2px solid var(--focus-ring);
+  outline-offset:1px;border-radius:var(--radius-sm);}
+.tool-call details[open]>summary,.tool-call[open]>summary{
+  color:var(--text-secondary);}
+.composer-textarea{caret-color:var(--accent);}
+.composer-textarea::selection,.msg-content::selection{
+  background:rgba(var(--accent-rgb),.28);}
+.file-chip-remove:focus-visible{outline:2px solid var(--focus-ring);
+  outline-offset:1px;}
+@media (max-width:640px){
+  .citation-title{white-space:normal;overflow:visible;
+    text-overflow:clip;overflow-wrap:anywhere;}
+}
+@media (prefers-reduced-motion:reduce){
+  .stream-cursor{animation:none;opacity:.7;}
+  .chat-followup-chip{transition:none;}
+  .chat-followup-chip:active{transform:none;}
+}
