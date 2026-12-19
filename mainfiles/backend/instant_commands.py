@@ -1925,7 +1925,12 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     analyze_nums = re.fullmatch(
         r"(?:(?:analyze|analyse)(?:\s+(?:this|the|my))?"
         r"(?:\s+(data|numbers|values|sales|marks|scores|"
-        r"results|expenses))?|data\s+analysis(?:\s+of)?)"
+        r"results|expenses))?|data\s+(?:analysis|analyze|analyse)"
+        # FIX44-E2E: "data analyze ...", "statistics/stats/
+        # summary [of] 10 20 30" fell through while "analyze
+        # ..." / "data analysis ..." worked (owner: analyze
+        # not working). Same strict whole-message grammar.
+        r"(?:\s+of)?|(?:statistics|stats|summary)(?:\s+of)?)"
         r"\s*[:\-]?\s+(.+)", low)
     if analyze_nums:
         # FIX43-B: the FIX42 grammar still lost ordinary forms —
@@ -1947,6 +1952,16 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
                 out_of = None
                 rest = analyze_nums.group(2).strip()
         rest = rest.strip("[]()")
+        # FIX44-E2E: "analyze 10,20,30" / "analyze numbers:
+        # 10,20,30" fell through — the number token ate the
+        # whole comma list as one grouped number. A bare comma
+        # list whose groups are not all 3-digit grouping
+        # ("1,000" stays one number) is a list of values.
+        if re.fullmatch(r"-?\d+(?:\.\d+)?"
+                        r"(?:,-?\d+(?:\.\d+)?)+", rest) and not all(
+                len(g.lstrip("-").split(".")[0]) == 3
+                for g in rest.split(",")[1:]):
+            rest = rest.replace(",", " ")
         rest = rest.replace(" and ", " ")
         # FIX44-B: ordinary stated forms still fell through or,
         # worse, read wrong — "q1 100 q2 150" split the label
@@ -2114,10 +2129,183 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
             return {"command": "analyze_numbers",
                     "topic": " ".join(topic_words) or None,
                     "pairs": pairs, "out_of": out_of}
-    # FIX44-B: "interest on 10000 at 10% for 2 years" / "simple
-    # interest 10000 10% 2 years" fell through while the
-    # "simple interest on … at …" spelling worked. Bare
-    # "interest" is simple interest (the school form).
+    # FIX44-E2E: next customer forms fell through to a tiny/no
+    # model although deterministic (owner round-40 retest:
+    # analyze/other features not working) — marks fraction /
+    # "i got X out of Y", add-GST word order, price-after-
+    # discount / mrp-discount, share/divide among, loan-EMI /
+    # emi-calculator word order, cgpa value-first, attendance
+    # present-first / percentage-first, circumference and
+    # rectangle-diagonal bare sides, speed from km-in-hours,
+    # multiply-and, how-much-is plus/minus/times, trailing
+    # "=", count-words, coin toss, table-for, today-date,
+    # age-from/born, todo. Strict whole-message grammar;
+    # look-alikes ("marks in my story", "share my feelings",
+    # "todo list app essay") still fall through.
+    _amt44 = r"([\d,]+(?:\.\d+)?)"
+    marks44 = re.fullmatch(
+        r"(?:marks " + _amt44 + r"\s*/\s*" + _amt44
+        + r"(?: percentage| percent)?|"
+        + _amt44 + r"\s*/\s*" + _amt44
+        + r" (?:percentage|percent|marks percentage)|"
+        r"(?:i )?(?:got|scored) " + _amt44 + r" out of " + _amt44
+        + r"(?: marks)?(?: percentage| percent)?)", low)
+    if marks44:
+        _v = [float(x.replace(",", ""))
+              for x in marks44.groups() if x is not None]
+        if 0 <= _v[0] <= 10**6 and 0 < _v[1] <= 10**6:
+            return {"command": "marks_percent",
+                    "got": _v[0], "total": _v[1]}
+        return None
+    gst44 = re.fullmatch(
+        r"add gst " + _num + r"\s*(?:%|percent) to " + _amt44, low)
+    if gst44:
+        rate44 = float(gst44.group(1))
+        amount44 = float(gst44.group(2).replace(",", ""))
+        if 0 <= rate44 <= 100 and 0 < amount44 <= 10**9:
+            return {"command": "gst_calc", "rate": rate44,
+                    "amount": amount44}
+        return None
+    disc44 = re.fullmatch(
+        r"(?:(?:final )?price after " + _num
+        + r"\s*(?:%|percent) discount (?:on )?" + _amt44
+        + r"|mrp " + _amt44 + r" discount " + _num
+        + r"\s*(?:%|percent)(?: off)?"
+        + r"|discounted price " + _amt44 + r" " + _num
+        + r"\s*(?:%|percent) off)", low)
+    if disc44:
+        _g = [x for x in disc44.groups() if x is not None]
+        if disc44.group(1) is not None:
+            pct44, base44 = float(_g[0]), float(
+                _g[1].replace(",", ""))
+        else:
+            base44, pct44 = float(_g[0].replace(",", "")), float(_g[1])
+        if 0 < base44 <= 10**9 and 0 <= pct44 <= 100:
+            return {"command": "calculate",
+                    "expression": f"({base44})-(({pct44}/100)*({base44}))"}
+        return None
+    share44 = re.fullmatch(
+        r"(?:share|divide)(?: bill)? " + _amt44
+        + r" (?:among|between) (\d{1,6})(?: people)?", low)
+    if share44:
+        amount44 = float(share44.group(1).replace(",", ""))
+        people44 = int(share44.group(2))
+        if 0 <= amount44 <= 10**9 and people44 > 0:
+            return {"command": "divided_among",
+                    "amount": amount44, "people": people44}
+        return None
+    emi44 = re.fullmatch(
+        r"(?:loan emi|emi calculator) " + _amt44
+        + r"(?: rupees)?(?: at| rate)? " + _num
+        + r"\s*(?:%|percent)?(?: for| time)? " + _num
+        + r"\s*(years?|months?)", low)
+    if emi44:
+        principal44 = float(emi44.group(1).replace(",", ""))
+        rate44, span44 = float(emi44.group(2)), float(emi44.group(3))
+        months44 = span44 * 12 if emi44.group(4).startswith("year") \
+            else span44
+        if 0 < principal44 <= 10**9 and 0 <= rate44 <= 100 \
+                and 1 <= months44 <= 600 \
+                and months44 == int(months44):
+            return {"command": "emi_calc",
+                    "principal": principal44, "rate": rate44,
+                    "months": int(months44)}
+        return None
+    cgpa44 = re.fullmatch(
+        r"(?:cgpa " + _num + r" (?:to|in) percentage|"
+        + _num + r" cgpa (?:to|in) percentage)", low)
+    if cgpa44:
+        value44 = float(cgpa44.group(1) or cgpa44.group(2))
+        if 0 <= value44 <= 10:
+            return {"command": "cgpa_calc", "value": value44,
+                    "to_percent": True}
+        return None
+    att44 = re.fullmatch(
+        r"(?:attendance (?:percentage|percent) " + _amt44
+        + r" out of " + _amt44 + r"|" + _amt44
+        + r" present out of " + _amt44
+        + r"(?: attendance)?(?: percentage| percent)?|"
+        r"attendance " + _amt44 + r" present out of " + _amt44
+        + r"(?: percentage| percent)?|"
+        + _amt44 + r" out of " + _amt44 + r" attendance)", low)
+    if att44:
+        _v = [float(x.replace(",", ""))
+              for x in att44.groups() if x is not None]
+        if 0 <= _v[0] <= 10**6 and 0 < _v[1] <= 10**6:
+            return {"command": "attendance_pct",
+                    "present": _v[0], "total": _v[1]}
+        return None
+    circ44 = re.fullmatch(
+        r"circumference(?: of (?:a )?circle)? radius " + _amt44, low)
+    if circ44:
+        radius44 = float(circ44.group(1).replace(",", ""))
+        if 0 < radius44 <= 10**6:
+            return {"command": "geometry",
+                    "kind": "circumference",
+                    "a": radius44, "b": None}
+        return None
+    diag44 = re.fullmatch(
+        r"diagonal of rectangle " + _amt44 + r" " + _amt44, low)
+    if diag44:
+        _v = [float(x.replace(",", "")) for x in diag44.groups()]
+        if all(0 < v <= 10**6 for v in _v):
+            return {"command": "geometry", "kind": "hypotenuse",
+                    "a": _v[0], "b": _v[1]}
+        return None
+    speed44 = re.fullmatch(
+        r"(?:speed " + _amt44 + r"\s*km in " + _amt44
+        + r"\s*hours?|" + _amt44 + r"\s*km in " + _amt44
+        + r"\s*hours? speed)", low)
+    if speed44:
+        _v = [float(x.replace(",", ""))
+              for x in speed44.groups() if x is not None]
+        if all(v > 0 for v in _v):
+            return {"command": "sdt_calc", "kind": "speed",
+                    "a": _v[0], "b": _v[1]}
+        return None
+    arith44 = re.fullmatch(
+        r"(?:how much is |what is )?" + _amt44
+        + r" (plus|minus|times) " + _amt44, low)
+    if arith44 and low.startswith(("how much", "what is")):
+        _op = {"plus": "+", "minus": "-",
+               "times": "*"}[arith44.group(2)]
+        return {"command": "calculate",
+                "expression": f"({arith44.group(1).replace(',', '')})"
+                              f"{_op}({arith44.group(3).replace(',', '')})"}
+    mult44 = re.fullmatch(
+        r"multiply " + _amt44 + r" (?:and|by) " + _amt44, low)
+    if mult44:
+        return {"command": "calculate",
+                "expression": f"({mult44.group(1).replace(',', '')})"
+                              f"*({mult44.group(2).replace(',', '')})"}
+    if low in ("coin toss", "toss coin", "toss the coin"):
+        return {"command": "coin_flip"}
+    if low in ("today date", "todays date"):
+        return {"command": "date"}
+    table44 = re.fullmatch(
+        r"multiplication table for (\d{1,4})", low)
+    if table44:
+        return {"command": "times_table",
+                "value": int(table44.group(1))}
+    age44 = re.fullmatch(
+        r"(?:age from|my age born on|age born|born on) "
+        r"(\d{4}-\d{2}-\d{2})(?: age)?", low)
+    if age44:
+        return {"command": "age_born", "date": age44.group(1)}
+    words44 = re.fullmatch(
+        r"count words(?: in)?[:\s]+(.{1,300})", raw,
+        flags=re.IGNORECASE)
+    if words44:
+        return {"command": "word_count",
+                "text": words44.group(1).strip()}
+    todo44 = re.match(r"todo[:\s]+(.+)$", raw,
+                      flags=re.IGNORECASE)
+    if todo44 and not re.match(
+            r"(?:list|app)\b",
+            todo44.group(1).strip(" .").lower()):
+        return {"command": "task",
+                "title": todo44.group(1).strip()[:200]}
+    # FIX44-B: bare "interest" is simple interest (school form).
     interest_calc = re.fullmatch(
         r"(?:(simple|compound) )?interest (?:on )?(?:principal )?"
         r"([\d,]+(?:\.\d+)?)(?: rupees)?"
@@ -3463,13 +3651,18 @@ def _parse_reminder(rest: str) -> dict[str, Any] | None:
     # FIX33-BACKEND: "after 5 minutes to call" / "call after 2
     # hours" saved a due-less reminder with the time buried in
     # the title — the "in N minutes" twin, honoured the same.
+    # FIX44-E2E: "reminder after 10 minutes drink water" /
+    # "reminder in 10 minutes drink water" (no "to") saved a
+    # due-less reminder titled with the span, or refused —
+    # the "after/in N minutes to ..." twin.
     after = re.match(
-        r"after\s+(\d+)\s*(minutes?|mins?|hours?|hrs?)\s+to\s+(.+)$",
+        r"(?:after|in)\s+(\d+)\s*(minutes?|mins?|hours?|hrs?)"
+        r"\s+(?:to\s+)?(.+)$",
         rest.strip(), flags=re.IGNORECASE) or re.match(
         r"(.+?)\s+after\s+(\d+)\s*(minutes?|mins?|hours?|hrs?)$",
         rest.strip().rstrip("."), flags=re.IGNORECASE)
     if after:
-        if after.re.pattern.startswith("after"):
+        if after.re.pattern.startswith(("(?:after", "after")):
             amount, unit, task = (int(after.group(1)),
                                   after.group(2).lower(),
                                   after.group(3).strip())
