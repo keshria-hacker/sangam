@@ -98,6 +98,17 @@ def _drop_repeated_tail(prefix: str, continuation: str) -> str:
         overlap = continuation[:size]
         if prefix.endswith(overlap) and ("\n" in overlap or size >= 24):
             return continuation[size:]
+    # FIX45-B: a partial-line restart ("2. sec" cut, then
+    # "2. second…" / "- item" then "- item two") duplicated
+    # the cut fragment ("2. sec2. second"). A >=4-char overlap
+    # carrying a space/punctuation is the model re-emitting
+    # its tail; a bare shared word/number is never eaten.
+    for size in range(min(limit, 120), 3, -1):
+        overlap = continuation[:size]
+        if prefix.endswith(overlap) and any(
+                not ch.isalnum() for ch in overlap) and \
+                overlap.strip():
+            return continuation[size:]
     return continuation
 
 

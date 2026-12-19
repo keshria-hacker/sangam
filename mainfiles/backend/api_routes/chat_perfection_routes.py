@@ -25,7 +25,7 @@ from datetime import UTC, datetime, timedelta
 
 from fastapi import Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, Response
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from sqlalchemy import func, literal_column, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -877,7 +877,7 @@ async def add_message_pair(chat_id: str, payload: MessagePairIn,
 
 class BackgroundCommandIn(BaseModel):
     command: str = Field(min_length=1, max_length=2000)
-    confirm_ask: bool = False
+    confirm_ask: StrictBool = False  # FIX45-B
     resume_with_model: bool = False
     model: str | None = Field(default=None, max_length=200)
 

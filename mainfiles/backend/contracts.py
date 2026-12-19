@@ -788,6 +788,11 @@ _SECRET_PATTERNS = [
     # tax_id/vat_number/security_question/deploy/anon/
     # payment keys/bare pat/signing_certificate).
     re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:fingerprint|medical[_-]?record|pem[_-]?file|iccid[_-]?number|face[_-]?template|vehicle[_-]?number|(?:credit|debit)[_-]?card|(?:gate|safe|vault|alarm|garage|access|security|confirmation|invite|coupon|voucher|one[_-]?time|backup)[_-]?code|magic[_-]?link|tax[_-]?id|vat[_-]?number|security[_-]?question|gcp[_-]?service[_-]?account|amqp[_-]?url|(?:deploy|anon|payment)[_-]?key|pat|signing[_-]?certificate)[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{3,}([\"']?)"),
+    # FIX45-B: saml_assertion/bluetooth_key leaked in text,
+    # driver_license/ration_card/cin_number/bitcoin_address/
+    # presigned_url/signed_url/login_code/2fa_code leaked in
+    # replay — parity across every scrubber.
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:saml[_-]?assertion|bluetooth[_-]?key|driver[_-]?licen[cs]e|ration[_-]?card|cin[_-]?number|bitcoin[_-]?address|presigned[_-]?url|signed[_-]?url|login[_-]?code|2fa[_-]?code|two[_-]?factor[_-]?code)[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{3,}([\"']?)"),
 ]
 
 
@@ -816,7 +821,8 @@ _PLAIN_SCRUB_TRIGGER_RE = re.compile(
     r"kerberos|keytab|voice|retina|template|imei|imsi|mac|vin|plate|chassis|"
     r"entry|atm|tpin|epin|kms|uid|health|insurance|ifsc|provisioning|"
     r"assertion|scratch|verifier|saml|iccid|esim|claim|patient|medical|"
-    r"face|touch|screen|lock|member|policy|[a-z]{24,}")
+    r"face|touch|screen|lock|member|policy|ration|bitcoin|"
+    r"presigned|bluetooth|driver|[a-z]{24,}")
 _PLAIN_TEXT_RE = re.compile(r"[a-z ]*")
 _PLAIN_IDENT_RE = re.compile(r"[a-z][a-z0-9_.-]{0,63}")
 

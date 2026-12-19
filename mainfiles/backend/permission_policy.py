@@ -580,7 +580,26 @@ DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
             r"[A-Za-z0-9_-]+)?(?:\s|;|$|'|\")"
             r"|\b(?:cat|head|tail|less|more|strings)\b[^;&|]*"
             r"\s['\"]?(?:~[A-Za-z0-9_-]*|\$\{?HOME\}?|"
-            r"/home/[^/\s'\"]+)/\.(?:bash|zsh|sh|python)_history\b"),
+            r"/home/[^/\s'\"]+)/\.(?:bash|zsh|sh|python)_history\b"
+            # FIX45-B: declare -x / compgen -e / /proc environ
+            # are the bare-env dump under other names; copying
+            # a credential file, uploading a .env with curl/
+            # wget, and tar-piping ~/.ssh to nc are the
+            # credential-read/upload twins with no cat in them.
+            r"|(?:^|[;&|]\s*)(?:declare\s+-x|compgen\s+-e)"
+            r"\s*(?:$|[;&|])"
+            r"|\b(?:cat|head|tail|less|more|strings)\b[^;&|]*"
+            r"\s['\"]?/proc/(?:self|\d+)/environ\b"
+            r"|\b(?:cp|mv|tar|zip|rsync|scp)\b[^;&|]*"
+            r"(?:~[A-Za-z0-9_-]*|\$\{?HOME\}?|/home/[^/\s'\"]+)"
+            r"/\.(?:ssh|aws|gnupg)(?:/|\s|$)"
+            r"|\b(?:curl|wget)\b[^;&|]*@(?:\S*/)?\.env"
+            r"(?:\.(?!example\b|sample\b|template\b)"
+            r"[A-Za-z0-9_-]+)?(?:\s|;|$|'|\")"
+            r"|\b(?:curl|wget)\b[^;&|]*--(?:data-binary|"
+            r"post-file|upload-file)[=\s]+['\"]?@?(?:\S*/)?"
+            r"\.env(?:\.(?!example\b|sample\b|template\b)"
+            r"[A-Za-z0-9_-]+)?(?:\s|;|$|'|\")"),
         "Fetching or uploading a secret would hand it to the "
         "model, the transcript or a remote host. It is never "
         "an agent action.",

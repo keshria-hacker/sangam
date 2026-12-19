@@ -25,7 +25,7 @@ import hashlib
 import re
 
 from fastapi import Depends, Header, HTTPException, Request, Response
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, StrictBool, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
@@ -94,7 +94,7 @@ class ImageGenIn(KeyedIn):
     expand_prompt: bool = False
     metadata: bool = False
     # P7-3: confirm past an "ask" budget cap (see budgets.py D-P73-4).
-    budget_confirmed: bool = False
+    budget_confirmed: StrictBool = False  # FIX45-B
 
 
 @router.get("/image/status")

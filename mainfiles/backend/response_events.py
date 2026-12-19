@@ -995,6 +995,11 @@ _SECRET_PATTERNS = [
     # tax_id/vat_number/security_question/deploy/anon/
     # payment keys/bare pat/signing_certificate).
     re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:fingerprint|medical[_-]?record|pem[_-]?file|iccid[_-]?number|face[_-]?template|vehicle[_-]?number|(?:credit|debit)[_-]?card|(?:gate|safe|vault|alarm|garage|access|security|confirmation|invite|coupon|voucher|one[_-]?time|backup)[_-]?code|magic[_-]?link|tax[_-]?id|vat[_-]?number|security[_-]?question|gcp[_-]?service[_-]?account|amqp[_-]?url|(?:deploy|anon|payment)[_-]?key|pat|signing[_-]?certificate)[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{3,}([\"']?)"),
+    # FIX45-B: saml_assertion/bluetooth_key leaked in text,
+    # driver_license/ration_card/cin_number/bitcoin_address/
+    # presigned_url/signed_url/login_code/2fa_code leaked in
+    # replay — parity across every scrubber.
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:saml[_-]?assertion|bluetooth[_-]?key|driver[_-]?licen[cs]e|ration[_-]?card|cin[_-]?number|bitcoin[_-]?address|presigned[_-]?url|signed[_-]?url|login[_-]?code|2fa[_-]?code|two[_-]?factor[_-]?code)[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{3,}([\"']?)"),
 ]
 
 
@@ -1023,7 +1028,8 @@ _PLAIN_SCRUB_TRIGGER_RE = re.compile(
     r"kerberos|keytab|voice|retina|template|imei|imsi|mac|vin|plate|chassis|"
     r"entry|atm|tpin|epin|kms|uid|health|insurance|ifsc|provisioning|"
     r"assertion|scratch|verifier|saml|iccid|esim|claim|patient|medical|"
-    r"face|touch|screen|lock|member|policy|[a-z]{24,}")
+    r"face|touch|screen|lock|member|policy|ration|bitcoin|"
+    r"presigned|bluetooth|driver|[a-z]{24,}")
 _PLAIN_TEXT_RE = re.compile(r"[a-z ]*")
 _PLAIN_IDENT_RE = re.compile(r"[a-z][a-z0-9_.-]{0,63}")
 
@@ -1178,21 +1184,38 @@ def normalize_finish_reason(reason: Any) -> FinishReason:  # noqa: PLR0911
                  "hit_token_limit", "limit_reached", "max_length",
                  "length_limit", "too_long", "over_length",
                  "exceeded_max_tokens", "max_token", "token_cap",
-                 "output_truncated", "response_truncated"}:
+                 "output_truncated", "response_truncated",
+                 # FIX45-B: context_window / window_exceeded /
+                 # budget_exceeded read UNKNOWN (length-cut
+                 # looked finished).
+                 "context_window", "window_exceeded",
+                 "budget_exceeded", "max_context",
+                 "generation_limit", "reply_too_long"}:
         return FinishReason.LENGTH
     if value in {"tool_calls", "tool_use", "function_call", "tool",
                  "tool_call", "function_calls", "tool_result"}:
         return FinishReason.TOOL
     if value in {"cancelled", "canceled", "abort", "aborted",
                  "cancelled_by_user", "user_cancelled",
-                 "aborted_by_user", "interrupted", "stopped_by_user"}:
+                 "aborted_by_user", "interrupted", "stopped_by_user",
+                 # FIX45-B: disconnect/connection_lost.
+                 "disconnect", "disconnected", "connection_lost",
+                 "client_disconnected"}:
         return FinishReason.CANCELLED
     if value in {"content_filter", "safety", "blocked", "recitation",
                  "safety_filter", "refusal", "content_filtered",
-                 "blocked_by_safety", "filtered", "moderation"}:
+                 "blocked_by_safety", "filtered", "moderation",
+                 # FIX45-B: refused/content_policy/harmful.
+                 "refused", "content_policy", "harmful",
+                 "policy_violation", "unsafe"}:
         return FinishReason.CONTENT_FILTER
     if value in {"error", "failed", "error_occurred",
-                 "failed_to_generate", "failure", "exception"}:
+                 "failed_to_generate", "failure", "exception",
+                 # FIX45-B: timeout/rate-limit/quota are errors,
+                 # not an unknown (possibly finished) stop.
+                 "timeout", "timed_out", "rate_limit",
+                 "rate_limited", "quota", "quota_exceeded",
+                 "overloaded", "unavailable"}:
         return FinishReason.ERROR
     return FinishReason.UNKNOWN if value else FinishReason.STOP
 
@@ -1208,7 +1231,9 @@ def normalize_usage(raw: Any) -> UsageInfo | None:
     def first(*keys: str) -> int | None:
         for key in keys:
             val = raw.get(key)
-            if isinstance(val, int):
+            # FIX45-B: bool is an int subclass —
+            # prompt_tokens:true read as 1 token.
+            if isinstance(val, int) and not isinstance(val, bool):
                 return val
         return None
 

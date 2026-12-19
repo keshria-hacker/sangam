@@ -153,6 +153,10 @@ _PAT_ALWAYS_BLOCKED_PATTERNS = (
     re.compile(r"^/connectors/search$"),
     re.compile(r"^/connectors/[^/]+/(search|health)$"),
     re.compile(r"^/connectors/[^/]+/items/[^/]+$"),
+    # FIX45-B: /models/llama-cpp/status probes the local
+    # llama server (wait_healthy) — the local-engines twin.
+    # Stored model catalogue reads unchanged.
+    re.compile(r"^/models/llama-cpp/status$"),
 )
 # Provider-key mutation/test and device management are session-only.
 _PAT_BLOCKED_MUTATION_PATTERNS = (

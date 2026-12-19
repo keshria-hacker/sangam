@@ -100,8 +100,11 @@ _SYSTEM_IMPORTS = frozenset({
 
 _BANNED_NAMES = frozenset({
     "open", "eval", "exec", "compile", "input", "globals", "locals",
-    "vars", "dir", "getattr", "setattr", "delattr",
-    "memoryview", "breakpoint", "help",
+    # FIX45-B: dir()/memoryview() are plain inspection of
+    # objects the program itself made (hasattr twin);
+    # vars() stays banned (module vars is the namespace).
+    "vars", "getattr", "setattr", "delattr",
+    "breakpoint", "help",
     "exit", "quit", "license", "credits", "copyright", "__import__",
     "__builtins__", "__loader__", "__spec__", "__file__",
 })
@@ -117,6 +120,19 @@ _ALLOWED_DUNDER_METHODS = frozenset({
     "__gt__", "__ge__", "__add__", "__sub__", "__mul__",
     "__truediv__", "__bool__", "__call__", "__hash__",
     "__post_init__", "__enter__", "__exit__",
+    # FIX45-B: ordinary operator/descriptor dunders a normal
+    # class defines — __new__ (super().__new__ in every
+    # textbook), __get__/__set_name__ descriptors,
+    # __init_subclass__, __format__/__index__ and the
+    # arithmetic operators were refused as "internals".
+    "__new__", "__get__", "__set__", "__delete__",
+    "__set_name__", "__init_subclass__", "__class_getitem__",
+    "__format__", "__index__", "__round__", "__trunc__",
+    "__floor__", "__ceil__", "__pos__", "__neg__", "__abs__",
+    "__invert__", "__mod__", "__pow__", "__floordiv__",
+    "__matmul__", "__lshift__", "__rshift__", "__and__",
+    "__or__", "__xor__", "__radd__", "__rsub__", "__rmul__",
+    "__iadd__", "__isub__", "__imul__",
 })
 _ALLOWED_DECORATORS = frozenset({
     "property", "staticmethod", "classmethod", "dataclass",
@@ -248,11 +264,28 @@ def validate_code(code: str) -> None:  # noqa: PLR0912 — one linear validation
         id(node.func) for node in ast.walk(tree)
         if isinstance(node, ast.Call)
         and isinstance(node.func, ast.Name)
-        and node.func.id in ("getattr", "setattr")
+        # FIX45-B: delattr(obj, "x") is the setattr twin.
+        and node.func.id in ("getattr", "setattr", "delattr")
         and len(node.args) >= 2
         and isinstance(node.args[1], ast.Constant)
         and isinstance(node.args[1].value, str)
         and not node.args[1].value.startswith("_")}
+    # FIX45-B: a decorator the program itself defines or
+    # imports from an allowed library (@deco, @contextmanager,
+    # @f.register) is an ordinary function call; only an
+    # unknown/banned decorator name stays refused.
+    _defined_names = set()
+    for _node in ast.walk(tree):
+        if isinstance(_node, (ast.FunctionDef, ast.ClassDef)):
+            _defined_names.add(_node.name)
+        elif isinstance(_node, ast.Name) and isinstance(
+                _node.ctx, ast.Store):
+            _defined_names.add(_node.id)
+        elif isinstance(_node, ast.alias):
+            _defined_names.add(
+                _node.asname or _node.name.split(".")[0])
+        elif isinstance(_node, ast.arg):
+            _defined_names.add(_node.arg)
     for node in ast.walk(tree):
         if not isinstance(node, _ALLOWED_NODES):
             # Plain words, never the AST node name (FIX42-B).
@@ -296,7 +329,14 @@ def validate_code(code: str) -> None:  # noqa: PLR0912 — one linear validation
                 "it, or run the code on your own computer.")
         if isinstance(node, ast.Attribute) \
                 and node.attr.startswith("__") \
-                and node.attr != "__name__":
+                and node.attr not in (
+                    "__name__", "__doc__", "__qualname__",
+                    "__module__") \
+                and node.attr not in _ALLOWED_DUNDER_METHODS:
+            # FIX45-B: super().__init__() / A().__str__() /
+            # f.__doc__ are ordinary Python; the escape
+            # dunders (__class__/__globals__/__dict__/
+            # __subclasses__/__code__/__bases__) stay banned.
             # Dunder access is the escape hatch (x.__class__ …);
             # a single underscore (self._balance) is ordinary code.
             raise ProgrammaticError(
@@ -316,7 +356,14 @@ def validate_code(code: str) -> None:  # noqa: PLR0912 — one linear validation
                     decorator.func.attr if isinstance(
                         decorator, ast.Call) and isinstance(
                             decorator.func, ast.Attribute) else ""
-                if name not in _ALLOWED_DECORATORS:
+                _root = decorator
+                while isinstance(_root, (ast.Call, ast.Attribute)):
+                    _root = _root.func if isinstance(
+                        _root, ast.Call) else _root.value
+                _root_name = _root.id if isinstance(
+                    _root, ast.Name) else ""
+                if name not in _ALLOWED_DECORATORS and \
+                        _root_name not in _defined_names:
                     raise ProgrammaticError(
                         "This code uses a decorator "
                         f"(@{name or '…'}), which the safe Run "
@@ -564,6 +611,9 @@ _builtins = {
     "ascii": ascii, "Ellipsis": Ellipsis,
     "NotImplemented": NotImplemented,
     "getattr": getattr, "setattr": setattr,
+    # FIX45-B: delattr/dir/memoryview validated-allowed now;
+    # they must exist in the child too.
+    "delattr": delattr, "dir": dir, "memoryview": memoryview,
     "TimeoutError": TimeoutError, "SyntaxError": SyntaxError,
     "IndentationError": IndentationError,
     "UnboundLocalError": UnboundLocalError,

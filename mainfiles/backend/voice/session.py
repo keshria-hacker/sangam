@@ -549,7 +549,23 @@ def is_sensitive_tool(tool: str | None) -> bool:
             "createsong", "composemusic", "opencamera",
             "findmyphone", "sleepcomputer", "logout",
             "updatesystem", "calltaxi",
-            "acceptfriendrequest")):
+            "acceptfriendrequest",
+            # FIX45-B: camera_on/location_on (open-camera/
+            # share-location twins), firewall_off/antivirus_off
+            # (disable-firewall twin), developer_mode/
+            # usb_debugging/sideload_app (root/jailbreak
+            # twins), release_version (publish twin),
+            # update_app (update-system twin), airplane_mode/
+            # hotspot_on/vpn_off toggles tokenised to no
+            # sensitive token. Lights/music/timers stay
+            # voice-approvable.
+            "cameraon", "turnonlocation", "enablelocation",
+            "locationon", "firewalloff", "turnofffirewall",
+            "antivirusoff", "disableantivirus",
+            "developermode", "usbdebugging", "sideloadapp",
+            "releaseversion", "publishversion", "updateapp",
+            "airplanemode", "hotspoton", "enablehotspot",
+            "vpnoff", "disablevpn")):
         return True
     if joined in ("cancel_delegation", "cancel_night_item") or \
             joined.endswith(("_cancel_delegation",

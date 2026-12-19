@@ -37,7 +37,7 @@ from pathlib import Path
 
 from fastapi import HTTPException
 from fastapi.concurrency import run_in_threadpool
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 
 from ..agent_runtime.approval import CHANNEL
 from ..agent_runtime.drivers import detect_all, detect_runtime
@@ -223,7 +223,7 @@ async def runtime_tray():
 
 
 class DecideIn(BaseModel):
-    approved: bool
+    approved: StrictBool  # FIX45-B
     source: str = Field(default="chat", max_length=50)
     reason: str = Field(default="", max_length=2000)
 
@@ -242,7 +242,7 @@ async def runtime_decide(approval_id: str, payload: DecideIn):
 class SandboxIn(BaseModel):
     workspace: str
     run_id: str = "preview"
-    confirm: bool = False
+    confirm: StrictBool = False  # FIX45-B
 
 
 @router.post("/agent/runtime/sandbox")
@@ -269,7 +269,7 @@ async def runtime_sandbox(payload: SandboxIn):
 class VerifyIn(BaseModel):
     workspace: str
     command: list[str] | None = None
-    confirm: bool = False
+    confirm: StrictBool = False  # FIX45-B
 
 
 @router.post("/agent/runtime/sandbox/verify")

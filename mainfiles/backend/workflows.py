@@ -5734,6 +5734,10 @@ _SECRET_KEY_RE = re.compile(
     r"gcp[_-]?service[_-]?account|amqp[_-]?url|"
     r"(?:deploy|anon|payment)[_-]?key|"
     r"(?<![A-Za-z])pat(?![A-Za-z])|signing[_-]?certificate|"
+    r"saml[_-]?assertion|bluetooth[_-]?key|"
+    r"driver[_-]?licen[cs]e|ration[_-]?card|cin[_-]?number|"
+    r"bitcoin[_-]?address|presigned[_-]?url|signed[_-]?url|"
+    r"login[_-]?code|2fa[_-]?code|two[_-]?factor[_-]?code|"
     r"(?<![A-Za-z])(?:pin|otp)(?![A-Za-z]))",
     re.IGNORECASE)
 # P24-AUTO-AGENT: a numeric value under a secret name is still a

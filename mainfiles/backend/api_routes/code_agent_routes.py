@@ -26,7 +26,7 @@ from backend.run_history import (
 from backend.tools.builtin import _get_workspace_root
 from fastapi import Depends, Request
 from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, StrictBool, field_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
@@ -965,7 +965,7 @@ async def code_agent_code_map(payload: CodeMapIn):
 
 
 class ApprovalIn(BaseModel):
-    approved: bool
+    approved: StrictBool  # FIX45-B
 
 
 @router.post("/agent/approve/{approval_id}")
@@ -1163,7 +1163,7 @@ async def commit_draft_route(scope: str = "", user=Depends(get_current_user)):
 class CommitIn(BaseModel):
     message: str
     paths: list[str] = Field(max_length=200)
-    confirm: bool = False
+    confirm: StrictBool = False  # FIX45-B
 
 
 @router.post("/code-agent/git/commit")
@@ -1190,7 +1190,7 @@ class PrCreateIn(BaseModel):
     title: str
     body: str = ""
     base: str = "main"
-    confirm: bool = False
+    confirm: StrictBool = False  # FIX45-B
 
 
 @router.post("/code-agent/git/pr")

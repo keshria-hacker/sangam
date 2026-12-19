@@ -19,7 +19,7 @@ from backend.run_guardrails import (
 )
 from backend.single_call_once import KeyedIn, run_create_once
 from fastapi import Depends, HTTPException, Request
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, StrictBool, field_validator
 from sqlalchemy import case, desc, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -42,7 +42,9 @@ class AutomationIn(KeyedIn):
     trigger: str  # hourly|daily|weekly|weekdays|weekends[@HH:MM]|cron
     action: str  # agent|chat|briefing|backup|dependency-brief
     config: dict = {}  # {task, model, check, max_runs, ...}
-    enabled: bool = True
+    # FIX45-B: enabled:"yes"/1 coerced to an active
+    # automation; wrong shape is a plain 422.
+    enabled: StrictBool = True
     expires_at: str | None = None  # ISO datetime or YYYY-MM-DD (end of day UTC)
 
 

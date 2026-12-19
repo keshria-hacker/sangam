@@ -466,6 +466,20 @@ const CANDIDATE_RE = new RegExp(
   + '|[0-9,]+(?:\\.[0-9]+)? paise in rupees?'
   + '|pick a number .+'
   + '|pass marks .+'
+  // FIX45-B: tip/discount-on-at, amount-par-percent, bare gcd,
+  // ka square-root/table/total, max/min-of, aaj-ki-date and
+  // unit-first convert were never sent by the candidate check.
+  + '|(?:tip|discount) on .+ at .+\\s*(?:%|percent)'
+  + '|.+ par .+\\s*(?:%|percent) (?:discount|tip|gst)'
+  + '|(?:the )?(?:gcd|hcf|lcm) [0-9, ]+'
+  + '|[0-9,]+(?:\\.[0-9]+)? ka (?:square root|sqrt)'
+  + '|[0-9]{1,3} ka table'
+  + '|[0-9][0-9, ]* ka (?:total|sum|average|mean)'
+  + '|(?:max|min) of .+'
+  + '|aaj ki date kya hai|aaj date kya hai|aaj ki date batao'
+  + '|what is today date|what is todays date|today ki date kya hai'
+  + '|(?:celsius|fahrenheit|kelvin) to (?:celsius|fahrenheit|kelvin) .+'
+  + '|analysis of[:\\s]+[0-9].+'
   + '|[a-z][a-z -]{1,60} in numbers'
   + ')(?:\\s+(?:please|now))*[.!?]?\\s*$', 'i');
 

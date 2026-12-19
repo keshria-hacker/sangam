@@ -325,6 +325,27 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "infrastructure changes or destroying data is hard "
         "to undo — confirm the target first.",
     ),
+    (
+        # FIX45-B: pip uninstall (apt-remove twin), service
+        # restart (systemctl-stop twin), suspend/hibernate
+        # (shutdown twin), journal vacuum (log destroy),
+        # outbound nc/ssh/ftp/telnet to a remote host and
+        # nmap scanning were allow-tier.
+        "shell-guard/uninstall-service-power-remote",
+        re.compile(
+            r"\bpip3?\b[^;&|]*\buninstall\b"
+            r"|\bservice\b[^;&|]*\b(?:restart|start)\b"
+            r"|\bsystemctl\b[^;&|]*\brestart\b"
+            r"|(?:^|[;&|]\s*)(?:suspend|hibernate|pm-suspend|"
+            r"pm-hibernate)\b"
+            r"|\bjournalctl\b[^;&|]*--vacuum"
+            r"|\b(?:nc|ncat|netcat)\s+(?:-\S+\s+)*\S+\s+\d+"
+            r"|(?:^|[;&|]\s*)(?:ssh|ftp|telnet)\s+\S+"
+            r"|\bnmap\b"),
+        "Removing packages, restarting services, sleeping the "
+        "host or reaching a remote host is hard to undo — "
+        "confirm the target first.",
+    ),
 ]
 
 # Commands the classifier never flags, even when an ask pattern would

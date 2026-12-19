@@ -231,7 +231,7 @@ TINY_CODE_REPLY_TOKENS = 2048
 _CODE_ASK_RE = re.compile(
     r"\b(?:code|coding|program|programming|script|function|class|"
     r"algorithm|implement(?:ation)?|leetcode|python|javascript|"
-    r"typescript|java|c\+\+|c#|html|css|sql|pygame|tkinter|"
+    r"typescript|java|c\+\+|c#|html|css|sql|database|pygame|tkinter|"
     r"turtle|single[ -]file|debug)\b"
     # FIX43-B: "create a login page" / "build a landing page" /
     # "make a portfolio" / "make an api" / "react component
@@ -249,11 +249,14 @@ _CODE_ASK_RE = re.compile(
     # stopwatch/quiz/timer/clock is the same small program.
     r"stopwatch|timer|clock|quiz|tic[ -]?tac[ -]?toe|chess|"
     r"weather\s+app|notes?\s+app|chat\s+app|music\s+player|"
+    # FIX45-B: "chatbot banao" / "database design karo" kept
+    # the 512 cap (chatbot was only in the verb-first list).
+    r"chatbot|database|"
     r"password\s+generator|qr\s+code\s+generator)\b"
     r"|\b(?:snake|tetris|pong)\s+game\b"
     r"|\b(?:game|app|website|webpage|calculator|todo\s+app|"
     r"login\s+page|landing\s+page|portfolio|api|component|"
-    r"stopwatch|quiz|timer|clock)\s+"
+    r"stopwatch|quiz|timer|clock|chatbot)\s+"
     r"(?:please|banao|bana\s+do|likho|chahiye|do|de)\b"
     r"|\b(?:game|app|website|code|program)\s+kaise\s+"
     r"(?:banaye|banayein|banau|banta)\b",
@@ -291,7 +294,20 @@ _LONG_FORM_RE = re.compile(
     r"|\bpros\s+and\s+cons\b"
     r"|\badvantages\s+and\s+disadvantages\b"
     r"|\bcompare\b[^.?!]{0,40}\b(?:and|with|vs\.?|versus)\b"
-    r"|\btable\s+(?:of|banao|bana\s+do)\b",
+    r"|\btable\s+(?:of|banao|bana\s+do)\b"
+    # FIX45-B: "email likho" / "bhashan/nibandh likho" /
+    # "assignment likho" / "notes/study/diet/business plan
+    # banao" / bare "photosynthesis samjhao" died at 512
+    # while letter/essay/detail-me twins got room.
+    r"|\b(?:email|bhashan|nibandh|assignment|prarthna\s+patra)"
+    r"\s+(?:likho|likh\s+do|banao|bana\s+do)\b"
+    r"|\b(?:write|draft|compose)\b[^.?!]{0,30}\bemail\b"
+    r"|\b(?:notes|study\s+plan|diet\s+plan|workout\s+plan|"
+    r"business\s+plan|project\s+plan)\s+"
+    r"(?:banao|bana\s+do|likho|banaye|banayein)\b"
+    r"|\b(?:make|create|write)\b[^.?!]{0,30}"
+    r"\b(?:study|diet|workout|business)\s+plan\b"
+    r"|\b\w+\s+samjhao\b",
     re.IGNORECASE)
 
 
