@@ -713,7 +713,7 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
       // PowerPoint/PDF exports embed it like an uploaded photo.
       const width = art.widths.includes(768) ? 768 : art.widths[0];
       const res = await fetch(artworkUrl(id, width));
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) throw new Error('That artwork could not be loaded.');
       const url = URL.createObjectURL(await res.blob());
       const img = new Image();
       img.onload = () => {

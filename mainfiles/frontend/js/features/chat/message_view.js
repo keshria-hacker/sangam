@@ -7,7 +7,7 @@ artifacts). No streaming or event logic lives here — that is chat.js.
 */
 import { copyTextToClipboard, escapeHtml, formatTime, webLink } from '../../shared/utils.js';
 import { showToast } from '../../shared/toast.js';
-import { apiDelete, apiFetch, apiPatch, apiPost, getApiBaseUrl } from '../../shared/http.js';
+import { apiDelete, apiFetch, apiPatch, apiPost, getApiBaseUrl, plainApiMessage } from '../../shared/http.js';
 import { addResponseOutline, finalizeMarkdownRender, renderMarkdown } from '../../shared/markdown.js';
 import { validArtifactId, validArtifactRevisionId } from '../../shared/artifact_ids.js';
 import { PROVIDER_COLORS } from '../../shared/constants.js';
@@ -2360,7 +2360,7 @@ function buildMessageNode(msg, {
     form.append('file', new Blob([text || ''], { type: 'text/markdown' }), `sangam-answer-${stamp}.md`);
     try {
       const res = await apiFetch('/files', { method: 'POST', body: form });
-      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || `Save failed (${res.status})`);
+      if (!res.ok) throw new Error(plainApiMessage(res.status, (await res.json().catch(() => ({}))).detail));
       const originalSaveHtml = saveBtn.innerHTML;
       saveBtn.innerHTML = '<i class="fa-solid fa-check" aria-hidden="true"></i> Saved';
       // FIX5: Saved is a moment, not a life sentence — re-enable
@@ -2409,7 +2409,7 @@ function buildMessageNode(msg, {
         }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.detail || `Workflow creation failed (${res.status})`);
+      if (!res.ok) throw new Error(plainApiMessage(res.status, data.detail));
       delete wfBtn.dataset.intentKey;
       showToast({ type: 'success', title: data.deduplicated ? 'Already created' : 'Workflow created', message: `"${name}" is ready in Work → Workflows.` });
       if (node.getClientRects().length && getActiveTabId() === initiatingTab) showToolSection('work', 'workflows');
@@ -2497,7 +2497,7 @@ function buildMessageNode(msg, {
         body: JSON.stringify({ text: text || '' }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.detail || `Quality check failed (${res.status})`);
+      if (!res.ok) throw new Error(plainApiMessage(res.status, data.detail));
       const r = data.readability || {};
       const pre = data.adhd_pre_send_check || {};
       const fmt = (hits) => (hits || []).map((h) => `<li>${escapeHtml(h.pattern || h.rule || '')} (line ${h.line}): “${escapeHtml(h.quote || '')}” — ${escapeHtml(h.fix || h.suggestion || '')}</li>`).join('');
@@ -2535,7 +2535,7 @@ function buildMessageNode(msg, {
         body: JSON.stringify({ text: text || '' }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.detail || `Rewrite failed (${res.status})`);
+      if (!res.ok) throw new Error(plainApiMessage(res.status, data.detail));
       if (!data.rewritten?.trim()) throw new Error('The rewrite came back empty.');
       const changes = (data.changes || []).map((c) => `<li>${escapeHtml(c.pattern)}: “${escapeHtml(c.before)}” → “${escapeHtml(c.after)}”</li>`).join('');
       panel.innerHTML = `<div class="quality-rewrite"><p><strong>Natural rewrite (readability only):</strong></p>`

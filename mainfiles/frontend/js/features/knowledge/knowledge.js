@@ -8,7 +8,7 @@
  *   4. MCP tools link (enable/disable lives in Library)
  *   5. Memory browser
  */
-import { apiFetch } from '../../shared/http.js';
+import { apiFetch, plainApiMessage } from '../../shared/http.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { finishJob, startJob } from '../../core/jobs.js';
 import { setKnownWorkspaceFiles } from '../../shared/markdown.js';
@@ -646,7 +646,7 @@ export async function renderKnowledgeTab(bodyEl) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ content: text, kind: 'semantic', importance: 1.0, room: 'default', drawer: 'pinned' }),
       });
-      if (!res.ok) throw new Error(`Pin failed (${res.status})`);
+      if (!res.ok) throw new Error(plainApiMessage(res.status));
       input.value = '';
       status.textContent = 'Fact pinned.';
       showToast({ type: 'success', title: 'Fact pinned' });
@@ -2537,7 +2537,7 @@ function initMemoryResearch(bodyEl) {
         body: JSON.stringify({ path: bodyEl.querySelector('#mrPackPath').value.trim() }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      if (!res.ok) throw new Error(plainApiMessage(res.status, data.detail));
       box.innerHTML = `<p class="settings-hint">Packed ${plural(data.files.length, 'file')}, about ${data.total_tokens_estimate} tokens (estimate) in ${plural(data.chunk_count, 'chunk')}. ${plural(data.filtered.length, 'file')} left out for safety.</p>`;
     } catch (err) {
       box.innerHTML = `<p class="settings-hint">Pack failed: ${escapeHtml(err?.message || String(err))}</p>`;

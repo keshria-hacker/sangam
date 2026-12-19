@@ -2,7 +2,7 @@
  * Code Agent tab — autonomous coding agent UI (Sangam-native).
  * Task input + live execution log (thoughts, tool calls, results).
  */
-import { apiFetch, apiPost, parseSSE } from '../../shared/http.js';
+import { apiFetch, apiPost, parseSSE, plainApiMessage } from '../../shared/http.js';
 import * as jobsMod from '../../core/jobs.js';
 import { showToast } from '../../shared/toast.js';
 import { wireSectionTabs } from '../../shared/section_tabs.js';
@@ -219,7 +219,7 @@ async function renderCodeAgentView(bodyEl) {
       ? await apiPost(path, payload)
       : await apiFetch(path);
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+    if (!res.ok) throw new Error(plainApiMessage(res.status, data.detail));
     return data;
   };
   // P12-CAPABILITY: the human editor used to lose work quietly —
@@ -485,7 +485,7 @@ async function renderCodeAgentView(bodyEl) {
     try {
       const res = await apiPost('/runs/estimate', { task: 'coding' });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      if (!res.ok) throw new Error(plainApiMessage(res.status, data.detail));
       if (data.refused || !data.model_id) {
         estimateOut.textContent = `No provider fits: ${data.reason || 'selection refused'}.`;
         return;
@@ -593,7 +593,7 @@ async function renderCodeAgentView(bodyEl) {
           run_id: runId, decision, annotations,
         });
         const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+        if (!res.ok) throw new Error(plainApiMessage(res.status, data.detail));
         if (data.status === 'rejected') {
           status.textContent = 'Plan rejected. Nothing was built.';
           card.querySelectorAll('textarea, input').forEach((el) => { el.disabled = true; });
@@ -671,7 +671,7 @@ async function renderCodeAgentView(bodyEl) {
         body: JSON.stringify({ task, max_iterations: maxIterations, tdd_mode: tddMode, mode: runMode, lifecycle: lifecycleMode, ponytail_mode: ponytailMode, require_approval: requireApproval, approval_gates: lifecycleMode ? selectedGates() : undefined, permission_mode: bodyEl.querySelector('#caPermission')?.value || 'ask', scope: bodyEl.querySelector('#caScope')?.value.trim() || '', isolate: Boolean(bodyEl.querySelector('#caIsolate')?.checked), idempotency_key: runIntent.key }),
         signal: controller.signal,
       });
-      if (!res.ok && res.status !== 200) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok && res.status !== 200) throw new Error(plainApiMessage(res.status));
       let completed = false;
       let ended = false;
       let lastError = '';
@@ -829,7 +829,7 @@ async function renderCodeAgentView(bodyEl) {
   async function wsJson(url, options) {
     const res = await apiFetch(url, options);
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+    if (!res.ok) throw new Error(plainApiMessage(res.status, data.detail));
     return data;
   }
   void (async () => {

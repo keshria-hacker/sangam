@@ -4,7 +4,7 @@
  * Exports renderCreateHub(bodyEl). Parent wires it as a tab renderer.
  * Backend: /api/artifacts (CRUD + version history).
  */
-import { apiFetch, apiGet, apiPost, apiPut, apiDelete } from '../../shared/http.js';
+import { apiFetch, apiGet, apiPost, apiPut, apiDelete, plainApiMessage } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml, formatTime, debounce } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
@@ -801,7 +801,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
           });
           if (!res.ok) {
             const err = await res.json().catch(() => ({}));
-            throw new Error(err.detail || `Export failed (HTTP ${res.status})`);
+            throw new Error(plainApiMessage(res.status, err.detail));
           }
           const blob = await res.blob();
           const disposition = res.headers.get('Content-Disposition') || '';
@@ -1063,7 +1063,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
               headers: { 'X-Idempotency-Key': importKey } });
             if (!res.ok) {
               const err = await res.json().catch(() => ({}));
-              throw new Error(err.detail || `Import failed (HTTP ${res.status})`);
+              throw new Error(plainApiMessage(res.status, err.detail));
             }
             const data = await res.json();
             showToast({ type: 'success', title: `Imported ${data.title}` });

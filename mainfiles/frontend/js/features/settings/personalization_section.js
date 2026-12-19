@@ -4,7 +4,7 @@
  * voice, engines, location, your own styling, and your data.
  * Plain labels first; developer depth behind "Show details".
  */
-import { apiFetch, apiPost, apiPut } from '../../shared/http.js';
+import { apiFetch, apiPost, apiPut, plainApiMessage } from '../../shared/http.js';
 import { getSetting, setSetting } from '../../shared/settings_store.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml } from '../../shared/utils.js';
@@ -45,7 +45,7 @@ export async function renderPersonalizationSection(container) {
   let data;
   try {
     const res = await apiFetch('/user/personalization');
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (!res.ok) throw new Error(plainApiMessage(res.status));
     data = await res.json();
   } catch (err) {
     // P29-UI22: a failed load must not render blank fields — Save
@@ -64,7 +64,7 @@ export async function renderPersonalizationSection(container) {
   let searchFailed = false;
   try {
     const res = await apiFetch('/websearch/providers');
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (!res.ok) throw new Error(plainApiMessage(res.status));
     search = await res.json();
   } catch { searchFailed = true; }
   const vars = Object.entries(data.variables || {}).map(([k, v]) => `${k} = ${v}`).join('\n');
@@ -421,7 +421,7 @@ export async function renderPersonalizationSection(container) {
           default_image_model: q('[data-p-image-model]').value,
       });
       const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(body.detail || `Save failed (${res.status})`);
+      if (!res.ok) throw new Error(plainApiMessage(res.status, body.detail));
       // Mirror into the settings store so the app applies it live.
       setSetting('userVariables', JSON.stringify(body.variables || {}));
       setSetting('labelOverrides', JSON.stringify(body.label_overrides || {}));
@@ -445,7 +445,7 @@ export async function renderPersonalizationSection(container) {
     ev.currentTarget.disabled = true;
     try {
       const res = await apiFetch('/user/data-export');
-      if (!res.ok) throw new Error(`Download failed (${res.status})`);
+      if (!res.ok) throw new Error(plainApiMessage(res.status));
       const blob = await res.blob();
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
@@ -472,7 +472,7 @@ export async function renderPersonalizationSection(container) {
       const parsed = JSON.parse(await file.text());
       const res = await apiPost('/user/data-import', { settings: parsed.settings || {} });
       const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(body.detail || `Import failed (${res.status})`);
+      if (!res.ok) throw new Error(plainApiMessage(res.status, body.detail));
       out.textContent = `Restored: ${body.applied.join(', ') || 'nothing'}`
         + (body.skipped?.length ? `. Skipped (not importable): ${body.skipped.join(', ')}` : '');
     } catch (err) { out.textContent = `Import failed: ${err.message}`; }

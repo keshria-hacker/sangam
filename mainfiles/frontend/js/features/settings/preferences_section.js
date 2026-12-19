@@ -3,7 +3,7 @@
  * default/pinned models, retrieval tuning panel with live preview.
  * Values persist through the typed settings store / profile API.
  */
-import { apiDelete, apiFetch, apiPost, apiPostForm } from '../../shared/http.js';
+import { apiDelete, apiFetch, apiPost, apiPostForm, plainApiMessage } from '../../shared/http.js';
 import { getSetting, setSetting } from '../../shared/settings_store.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml, plural } from '../../shared/utils.js';
@@ -28,7 +28,7 @@ export async function renderProfileSection(container, preserved = null) {
   let profile;
   try {
     const res = await apiFetch('/user/profile');
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (!res.ok) throw new Error(plainApiMessage(res.status));
     profile = await res.json();
   } catch (err) {
     // P29-UI22: a failed load must not render blank fields — Save
@@ -109,7 +109,7 @@ export async function renderProfileSection(container, preserved = null) {
           profileBio: container.querySelector('[data-profile-bio]').value,
         }),
       });
-      if (!res.ok) throw new Error(`Save failed (${res.status})`);
+      if (!res.ok) throw new Error(plainApiMessage(res.status));
       const saved = await res.json();
       setSetting('displayName', saved.displayName);
       setSetting('profileAvatar', saved.profileAvatar);
@@ -187,7 +187,7 @@ export async function renderProfileSection(container, preserved = null) {
         new_password: container.querySelector('[data-pw-new]').value,
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.detail || `Change failed (${res.status})`);
+      if (!res.ok) throw new Error(plainApiMessage(res.status, data.detail));
       container.querySelector('[data-pw-current]').value = '';
       container.querySelector('[data-pw-new]').value = '';
       const confirmEl = container.querySelector('[data-pw-confirm]');

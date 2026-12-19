@@ -2,7 +2,7 @@
  * Chat feature - Message handling, streaming, and chat management.
  */
 
-import { getApiBaseUrl, apiFetch, apiPost, streamChatCompletion, parseSSE, ApiError } from '../../shared/http.js';
+import { getApiBaseUrl, apiFetch, apiPost, streamChatCompletion, parseSSE, ApiError, plainApiMessage } from '../../shared/http.js';
 import { showToast, showError } from '../../shared/toast.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { copyTextToClipboard, debounce, escapeHtml, formatTime, nowTime, formatBytes, extOf, setWorkspaceDraftStatus } from '../../shared/utils.js';
@@ -2453,7 +2453,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       }, false);
       if (!response.ok || !response.body) {
         const body = await response.json().catch(() => ({}));
-        throw new Error(body.detail || `Temporary chat failed (${response.status})`);
+        throw new Error(plainApiMessage(response.status, body.detail));
       }
       setThinkingPhase(node, 'thinking');
       // FIX5-CHAT-VOICE: paint the article in place (like the main
@@ -3460,7 +3460,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
             }
             return;
           }
-          if (!res.ok) throw new Error(data.detail || `Council run failed (${res.status})`);
+          if (!res.ok) throw new Error(plainApiMessage(res.status, data.detail));
           const tally = data.tally || {};
           const totals = Object.entries(tally.totals || {}).map(([opt, w]) => `- ${opt}: ${Number(w).toFixed(2)} / ${tally.denominator ?? ''}`).join('\n');
           const minority = (tally.dealbreakers || []).length

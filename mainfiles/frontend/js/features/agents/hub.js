@@ -3,7 +3,7 @@
  *
  * Exports renderAgentHub(bodyEl). Parent wires it as a tab renderer.
  */
-import { apiFetch, getApiBaseUrl, parseSSE } from '../../shared/http.js';
+import { apiFetch, getApiBaseUrl, parseSSE, plainApiMessage } from '../../shared/http.js';
 import { getSetting } from '../../shared/settings_store.js';
 import { startJob, finishJob } from '../../core/jobs.js';
 import { showToast } from '../../shared/toast.js';
@@ -940,7 +940,7 @@ function openBuilder4(bodyEl) {
         });
         if (!res.ok) {
           settleAgentIntent(scope);
-          throw new Error((await res.json().catch(() => ({}))).detail || `Create failed (${res.status})`);
+          throw new Error(plainApiMessage(res.status, (await res.json().catch(() => ({}))).detail));
         }
         const data = await res.json().catch(() => ({}));
         settleAgentIntent(scope);

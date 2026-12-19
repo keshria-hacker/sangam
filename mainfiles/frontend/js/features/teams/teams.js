@@ -7,7 +7,7 @@
  * Activity Tray stays in sync via jobs.js (abort + progress updates).
  */
 
-import { apiFetch, apiPost, parseSSE } from '../../shared/http.js';
+import { apiFetch, apiPost, parseSSE, plainApiMessage } from '../../shared/http.js';
 import { getFeatures } from '../../shared/features.js';
 import * as jobsMod from '../../core/jobs.js';
 import { showToast } from '../../shared/toast.js';
@@ -882,7 +882,7 @@ async function runTeam(bodyEl, teamId, task, runBtn, stopAllBtn, setAbort) {
       body: JSON.stringify({ team_id: teamId, task, idempotency_key: teamIntent.key }),
       signal: abort.signal,
     });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (!res.ok) throw new Error(plainApiMessage(res.status));
     const handleEvent = (ev) => {
       switch (ev.type) {
         case 'deduplicated':

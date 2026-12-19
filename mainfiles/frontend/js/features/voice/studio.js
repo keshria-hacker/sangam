@@ -3,7 +3,7 @@
  *
  * Separate entry from the Create Hub templates. Uses /api/voice/* endpoints.
  */
-import { apiFetch } from '../../shared/http.js';
+import { apiFetch, plainApiMessage } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { setWorkspaceDraftStatus, plural } from '../../shared/utils.js';
 import { finishJob, startJob, stopJob } from '../../core/jobs.js';
@@ -134,7 +134,7 @@ export function renderVoiceStudio(bodyEl) {
         body: JSON.stringify({ action: 'speakable', text: submittedText }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      if (!res.ok) throw new Error(plainApiMessage(res.status, data.detail));
       if (textEl.value !== submittedText) {
         // P40-UI33: words typed while cleaning are never wiped.
         ttsStatus.textContent = 'That clean was for your earlier words, so your newer words are kept as typed. Press Clean again to clean them.';
@@ -218,7 +218,7 @@ export function renderVoiceStudio(bodyEl) {
             speed: Number(bodyEl.querySelector('#vsSpeed')?.value || 1) }),
         signal: request.signal,
       });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) throw new Error(plainApiMessage(res.status));
       const blob = await res.blob();
       if (disposed || request.signal.aborted) return;
       releaseAudio();
@@ -424,7 +424,7 @@ export function renderVoiceStudio(bodyEl) {
         body: JSON.stringify({ action: 'transcript', text: submittedTranscript }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      if (!res.ok) throw new Error(plainApiMessage(res.status, data.detail));
       if (output.value !== submittedTranscript) {
         recStatus.textContent = 'That tidy was for your earlier words, so your newer words are kept as typed. Press Tidy again to tidy them.';
         return;
@@ -470,7 +470,7 @@ export function renderVoiceStudio(bodyEl) {
         body: JSON.stringify({ action: 'subtitles', text: output.value }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      if (!res.ok) throw new Error(plainApiMessage(res.status, data.detail));
       const url = URL.createObjectURL(new Blob([data.output], { type: 'text/plain' }));
       const link = document.createElement('a');
       link.href = url; link.download = 'subtitles.srt'; link.click();

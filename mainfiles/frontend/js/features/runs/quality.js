@@ -17,7 +17,7 @@
  * check with no evidence says so, and an unlabelled call is counted,
  * never guessed. All numbers come from GET/POST /quality-loop/*.
  */
-import { apiFetch, apiPost } from '../../shared/http.js';
+import { apiFetch, apiPost, plainApiMessage } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml } from '../../shared/utils.js';
 
@@ -26,7 +26,7 @@ import { escapeHtml } from '../../shared/utils.js';
 // validation marks/focuses the blamed field; submits fire once.
 async function jsonOrThrow(res) {
   const data = await res.json().catch(() => ({}));
-  if (!res.ok || data?.detail) throw new Error(data?.detail || `HTTP ${res.status}`);
+  if (!res.ok || data?.detail) throw new Error(plainApiMessage(res.status, data?.detail));
   return data;
 }
 
@@ -179,7 +179,7 @@ export async function renderQualityPanel(container) {
     ]);
     // A failed part used to render as an honest-looking empty list.
     for (const res of [graphRes, dsRes, mRes, toolsRes]) {
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) throw new Error(plainApiMessage(res.status));
     }
     graph = await graphRes.json();
     datasets = (await dsRes.json()).datasets || [];
@@ -442,7 +442,7 @@ export async function renderQualityPanel(container) {
         const res = await apiFetch(`/quality-loop/datasets/${encodeURIComponent(name)}/versions/${version}`);
         const data = await res.json();
         if (seq !== datasetViewSeq || !detailEl.isConnected) return;
-        if (!res.ok) throw new Error(data?.detail || `HTTP ${res.status}`);
+        if (!res.ok) throw new Error(plainApiMessage(res.status, data?.detail));
         const ds = data?.dataset || {};
         const entries = Array.isArray(ds.entries) ? ds.entries : [];
         detailEl.innerHTML = `<h4>Dataset ${escapeHtml(String(ds.name || name))} · v${Number(ds.version || version)}</h4>`
@@ -476,7 +476,7 @@ export async function renderQualityPanel(container) {
     try {
       const res = await apiFetch(`/quality-loop/compare-models?dataset=${encodeURIComponent(dataset)}&version=${version}`);
       const data = await res.json();
-      if (!res.ok) throw new Error(data?.detail || `HTTP ${res.status}`);
+      if (!res.ok) throw new Error(plainApiMessage(res.status, data?.detail));
       const rows = Array.isArray(data.per_model) ? data.per_model : [];
       if (resultEl) {
         resultEl.innerHTML = rows.length

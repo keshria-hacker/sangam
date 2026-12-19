@@ -8,7 +8,7 @@
  * Stored in settings (no backend table needed for Phase 5).
  */
 import { getSetting, getSettingsAccount, getSettingsSaveState, setSetting } from '../../shared/settings_store.js';
-import { apiFetch } from '../../shared/http.js';
+import { apiFetch, plainApiMessage } from '../../shared/http.js';
 import { getFeatures } from '../../shared/features.js';
 import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { showToast } from '../../shared/toast.js';
@@ -776,7 +776,7 @@ function loadEvalTasks(bodyEl) {
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
           if (res.status !== 409) evalTaskIntents.delete(taskId);
-          throw new Error(data?.detail || `HTTP ${res.status}`);
+          throw new Error(plainApiMessage(res.status, data?.detail));
         }
         evalTaskIntents.delete(taskId);
         showToast({ type: 'success', title: data.deduplicated

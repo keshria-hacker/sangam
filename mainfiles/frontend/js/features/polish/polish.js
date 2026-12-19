@@ -70,6 +70,9 @@ function settleIntent(scope, error) {
 }
 
 const FOCI = ['all', 'academic', 'news', 'code', 'docs', 'discussion', 'images', 'videos'];
+const FOCUS_LABELS = { all: 'All', academic: 'Academic', news: 'News',
+  code: 'Code', docs: 'Documents', discussion: 'Discussion',
+  images: 'Images', videos: 'Videos' };
 
 // ------------------------------------------------------------------ search
 export function initSearchEntry() {
@@ -94,7 +97,7 @@ async function openSearchOverlay(query, focus) {
       </div>
       <div data-search-foci role="group" aria-label="Focus preset" class="search-overlay-foci">
         ${FOCI.map((f) => `<button type="button" class="btn-secondary btn-sm"
-          data-focus="${f}" aria-pressed="${f === focus}">${f}</button>`).join(' ')}
+          data-focus="${f}" aria-pressed="${f === focus}">${FOCUS_LABELS[f]}</button>`).join(' ')}
       </div>
       <p role="status" id="searchOverlayStatus" data-search-status>Searching…</p>
       <button class="btn-secondary btn-sm" type="button" data-search-retry hidden>Try again</button>
@@ -149,9 +152,8 @@ async function openSearchOverlay(query, focus) {
       const data = await (await apiGet(
         `/search?q=${encodeURIComponent(q)}&focus=${currentFocus}`)).json();
       if (!overlay.isConnected || seq !== runSeq) return;
-      status.textContent = `${plural(data.results.length, 'web result')} · focus ${data.focus_label}`
-        + (data.effective_query !== data.query ? ` · searched: ${data.effective_query}` : '')
-        + ` · provider ${data.provider}`;
+      status.textContent = `${plural(data.results.length, 'web result')} · ${data.focus_label}`
+        + (data.effective_query !== data.query ? ` · searched: ${data.effective_query}` : '');
       mediaBox.replaceChildren();
       resultsBox.replaceChildren();
       const media = Array.isArray(data.media) ? data.media : [];
@@ -184,6 +186,12 @@ async function openSearchOverlay(query, focus) {
         mediaBox.appendChild(grid);
       }
       const list = document.createElement('ul');
+      if (!data.results.length) {
+        const note = document.createElement('p');
+        note.className = 'settings-hint';
+        note.textContent = 'No web results for this search. Try different words, or choose All above.';
+        resultsBox.appendChild(note);
+      }
       for (const item of data.results) {
         const li = document.createElement('li');
         const href = webLink(item.url);

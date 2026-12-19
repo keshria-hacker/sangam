@@ -85,7 +85,7 @@ export class ApiError extends Error {
 // streaming path either, which used to bypass this. A specific
 // authored 4xx detail still wins; the raw detail stays on
 // error.detail for developer depth.
-function plainApiMessage(status, detail, statusText) {
+export function plainApiMessage(status, detail, statusText) {
   const GENERIC = {
     400: 'That request could not be understood. Check it and try again.',
     403: 'You do not have permission to do that.',
