@@ -498,6 +498,21 @@ _PAT_BLOCKED_MUTATION_PATTERNS = (
     re.compile(r"^/compare(/stream)?$"),
     re.compile(r"^/learn/roundtable$"),
     re.compile(r"^/group-chats/[^/]+/turn$"),
+    # FIX40-D: still-open multi-model/engine spend doors of the
+    # same kinds. An admin-lite PAT could ask 2-4 models in
+    # parallel (chats/{id}/multi-ask — the compare precedent
+    # under another name), run the prompt workbench through the
+    # same compare seam at up to 128k tokens a leg
+    # (prompt-ide/runs), run the two-axis code review (two
+    # parallel model passes), and execute a media node graph
+    # with no node cap (media/graph/run — every image_generate/
+    # tts node spends its engine). Side-ask/append-exchange,
+    # prompt-ide annotations/versions, graph validate, reads
+    # and ordinary admin-lite writes unchanged.
+    re.compile(r"^/chats/[^/]+/multi-ask$"),
+    re.compile(r"^/prompt-ide/runs$"),
+    re.compile(r"^/agents/code-review/two-axis$"),
+    re.compile(r"^/media/graph/run$"),
 )
 
 # Extra writes the "chat" scope allows on top of read.

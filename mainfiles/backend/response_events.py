@@ -900,6 +900,22 @@ _SECRET_PATTERNS = [
     # Mirrored in the other scrub list.
     re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:[a-z][a-z0-9]{0,20}[_-])?(?:stability|heygen|tavily|exa|serper|brave|jina|voyage|pinecone|weaviate|qdrant|aws)[_-]?key[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{4,}([\"']?)"),
     re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?scratch[_-]?codes?[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{4,}([\"']?)"),
+    # FIX40-D: dev/platform *_key prefixes the lists did not
+    # name (clerk_key=/discord_key=/telegram_key=/slack_key=/
+    # github_key=/gitlab_key=/docker_key=/npm_key=/pypi_key=/
+    # vercel_key=/netlify_key=/sentry_key=/datadog_key=/
+    # mongodb_key=/redis_key=/csrf_key=/otp_key=/totp_key=/
+    # wallet_key=/hf_key=/ollama_key=/lmstudio_key=/
+    # sagemaker_key=/ec2_key=/rds_key=/dynamo_key=/
+    # snowflake_key=/databricks_key=/kafka_key=/rabbitmq_key=/
+    # elastic_key=/solr_key=/algolia_key=/typesense_key=/
+    # meilisearch_key=/chroma_key=/faiss_key=/milvus_key=/
+    # lancedb_key=/turso_key=/planetscale_key=/neon_key=/
+    # railway_key=/fly_key=/deno_key=/bun_key=). Ordinary
+    # bookkeeping (sort_key/cache_key/primary_key/public_key/
+    # monkey=/donkey=/hockey=) survives.
+    # Mirrored in the other scrub list.
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:[a-z][a-z0-9]{0,20}[_-])?(?:clerk|discord|telegram|slack|github|gitlab|docker|npm|pypi|vercel|netlify|sentry|datadog|mongodb|redis|csrf|otp|totp|wallet|hf|ollama|lmstudio|sagemaker|ec2|rds|dynamo|snowflake|databricks|kafka|rabbitmq|elastic|solr|algolia|typesense|meilisearch|chroma|faiss|milvus|lancedb|turso|planetscale|neon|railway|fly|deno|bun)[_-]?key[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{4,}([\"']?)"),
 ]
 
 

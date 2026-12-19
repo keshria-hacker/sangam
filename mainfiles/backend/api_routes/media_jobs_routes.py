@@ -338,7 +338,7 @@ def _video_frame_inventory(video_path, user_id: str,
     from pathlib import Path
 
     from ..vision.video import extract_frames, probe_video
-    from .media_routes import save_media_file
+    from .media_routes import save_media_file_from_path
 
     probe = probe_video(video_path)
     frames: list[dict] = []
@@ -347,8 +347,8 @@ def _video_frame_inventory(video_path, user_id: str,
                                    out_dir=tmp)
         for frame in extracted:
             png = Path(frame["file"])
-            att = save_media_file(
-                png.read_bytes(), f"video-frame-{frame['timestamp_s']:.3f}.png",
+            att = save_media_file_from_path(
+                png, f"video-frame-{frame['timestamp_s']:.3f}.png",
                 "image/png", owner_id=user_id)
             analysis = frame["analysis"]
             frames.append({
@@ -906,19 +906,22 @@ def _load_edit_inputs(media_ids: list[str], operation: str, user_id: str):
     return paths
 
 
+# FIX40-D: local-edit/fetch/storyboard persist streamed — each
+# read the whole rendered/downloaded video into RAM beside the
+# stored copy (the FIX39-D motion precedent, same helper).
 def _run_local_edit(inp: dict, user_id: str) -> dict:
     import tempfile
     from pathlib import Path
 
     from ..local_media_edit import OPERATIONS, run_operation
-    from .media_routes import save_media_file
+    from .media_routes import save_media_file_from_path
 
     operation = inp.get("operation") or ""
     media_ids = inp.get("media_ids") or ([inp["media_id"]] if inp.get("media_id") else [])
     paths = _load_edit_inputs(list(media_ids), operation, user_id)
     with tempfile.TemporaryDirectory(prefix="sangam-local-edit-") as tmp:
         done = run_operation(operation, paths, Path(tmp), inp.get("edit_options"))
-        att = save_media_file(Path(done["path"]).read_bytes(),
+        att = save_media_file_from_path(done["path"],
                               done["filename"], done["mime_type"],
                               owner_id=user_id)
     return {"media_id": att.id, "url": att.url, "mime_type": att.mime_type,
@@ -935,13 +938,13 @@ def _run_fetch_url(inp: dict, user_id: str) -> dict:
     from urllib.parse import urlparse
 
     from ..media_fetch import fetch_url
-    from .media_routes import save_media_file
+    from .media_routes import save_media_file_from_path
 
     with tempfile.TemporaryDirectory(prefix="sangam-fetch-") as tmp:
         done = fetch_url(inp.get("url") or "", Path(tmp),
                          mode=inp.get("fetch_mode") or "video",
                          max_height=inp.get("max_height") or 720)
-        att = save_media_file(Path(done["path"]).read_bytes(),
+        att = save_media_file_from_path(done["path"],
                               done["filename"], done["mime_type"],
                               owner_id=user_id)
     return {"media_id": att.id, "url": att.url, "mime_type": att.mime_type,
@@ -957,12 +960,12 @@ def _run_storyboard(inp: dict, user_id: str) -> dict:
     from pathlib import Path
 
     from ..storyboard_video import render_storyboard
-    from .media_routes import save_media_file
+    from .media_routes import save_media_file_from_path
 
     with tempfile.TemporaryDirectory(prefix="sangam-storyboard-") as tmp:
         done = render_storyboard(inp.get("scenes") or [], Path(tmp),
                                  title=inp.get("title") or "")
-        att = save_media_file(Path(done["path"]).read_bytes(),
+        att = save_media_file_from_path(done["path"],
                               done["filename"], done["mime_type"],
                               owner_id=user_id)
     return {"media_id": att.id, "url": att.url, "mime_type": att.mime_type,

@@ -81,16 +81,18 @@ class EvalRunIn(BaseModel):
         return models
 
 
-def _task_out(task: EvalTask, result_count: int = 0) -> dict:
-    return {
+def _task_out(task, result_count: int = 0, *, light: bool = False) -> dict:
+    out = {
         "id": task.id,
         "name": task.name,
-        "prompt": task.prompt,
-        "expected_contains": task.expected_contains,
         "approved": bool(task.approved),
         "result_count": result_count,
         "created_at": task.created_at.isoformat() if task.created_at else None,
     }
+    if not light:
+        out["prompt"] = task.prompt
+        out["expected_contains"] = task.expected_contains
+    return out
 
 
 async def _get_owned_task(db: AsyncSession, task_id: str, user_id: str) -> EvalTask:
@@ -126,12 +128,16 @@ async def list_eval_tasks(
     user=Depends(get_current_user),
 ):
     """List the signed-in user's evaluation tasks (newest first)."""
+    # FIX40-D: light list — the screen shows name/approved/run
+    # count and never the prompt (8,000 chars) or expected text,
+    # but every row hauled and shipped both whole (200 tasks =
+    # 1.73 MB in the bench). Omitted, not emptied; create/approve
+    # responses still return them whole.
     # FIX31-C: light columns, and the result counts are scoped to
     # the listed page — the GROUP BY scanned every result the user
     # ever recorded (20,000 rows in the bench) to count 200 tasks.
     rows = (await db.execute(
-        select(EvalTask.id, EvalTask.name, EvalTask.prompt,
-               EvalTask.expected_contains, EvalTask.approved,
+        select(EvalTask.id, EvalTask.name, EvalTask.approved,
                EvalTask.created_at)
         .where(EvalTask.user_id == user.id)
         .order_by(desc(EvalTask.created_at))
@@ -146,7 +152,8 @@ async def list_eval_tasks(
             .group_by(EvalResult.task_id)
         )).all()
         counts = dict(counted)
-    return {"tasks": [_task_out(t, counts.get(t.id, 0)) for t in rows]}
+    return {"tasks": [_task_out(t, counts.get(t.id, 0), light=True)
+                      for t in rows]}
 
 
 @router.post("/evals/tasks/{task_id}/approve")
