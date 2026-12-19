@@ -16,14 +16,16 @@ A blob whose version is newer than this build, or whose version marker
 is not an integer, cannot be migrated: GET serves schema defaults and
 leaves the stored blob untouched rather than guessing or destroying it.
 """
+import hashlib
 import json
 
 from fastapi import Depends, HTTPException, Request
 from pydantic import BaseModel
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
-from ..conditional_json import conditional_json
+from backend.conditional_json import conditional_body, conditional_json, presented_etags
 from ..database import get_db
 from ..models import UserPreference
 from ..schema_migration import (
@@ -39,7 +41,7 @@ class SettingsIn(BaseModel):
 
 
 @router.get("/user/settings")
-async def get_user_settings(db: AsyncSession = Depends(get_db),
+async def get_user_settings(db: AsyncSession = Depends(get_db),  # noqa: PLR0911 — one return per blob state
                             user=Depends(get_current_user),
                             request: Request = None):
     """Return the user's settings blob, migrated to the current version.
@@ -49,25 +51,40 @@ async def get_user_settings(db: AsyncSession = Depends(get_db),
     response carries the additive ``migrated`` flag and ``migration``
     report; the frontend reads only ``settings``.
     """
-    pref = await db.get(UserPreference, user.id)
-    if not pref or not pref.settings_json:
+    # FIX22-SPEED: fingerprint the raw blob first. The 30 s sync
+    # poll used to parse + migrate + canonical-serialise the whole
+    # blob (up to the 100 KB cap, custom CSS included) just to earn
+    # its 304; the payload is a pure function of the raw blob, so
+    # its hash is a strong validator and an unchanged poll now
+    # answers 304 before any of that work. A migration response
+    # keeps the pre-migration blob's validator, so the next poll
+    # (stored blob now migrated) still gets one full body with
+    # migrated=False before settling into 304s.
+    raw = await db.scalar(select(UserPreference.settings_json).where(
+        UserPreference.user_id == user.id))
+    etag = '"' + hashlib.sha256(
+        (raw or "").encode()).hexdigest()[:32] + '"'
+    if request is not None and etag in presented_etags(request):
+        return conditional_body(request, b"", etag=etag)
+    if not raw:
         return conditional_json(request, {"settings": {}, "migrated": False,
-                                     "migration": None})
+                                     "migration": None}, etag=etag)
     try:
-        stored = json.loads(pref.settings_json)
+        stored = json.loads(raw)
     except (ValueError, TypeError, RecursionError):
         return conditional_json(request, {"settings": {}, "migrated": False,
-                                     "migration": None})
+                                     "migration": None}, etag=etag)
     if not isinstance(stored, dict):
         return conditional_json(request, {"settings": {}, "migrated": False,
-                                     "migration": None})
+                                     "migration": None}, etag=etag)
     try:
         migrated, report = migrate_settings(stored)
     except ValueError as exc:
         # Unmigratable (e.g. a future version): serve defaults and leave
         # the stored blob untouched — never guess, never destroy.
-        return {"settings": {}, "migrated": False,
-                "migration": {"error": str(exc)}}
+        return conditional_json(
+            request, {"settings": {}, "migrated": False,
+                      "migration": {"error": str(exc)}}, etag=etag)
     if report["changed"]:
         # P32-PERF/STRESS: this GET is a writer (one-time migration),
         # so it takes the same per-user write lock as PUT and every
@@ -79,6 +96,12 @@ async def get_user_settings(db: AsyncSession = Depends(get_db),
         from backend.settings_blob import settings_write_lock
 
         async with settings_write_lock(user.id):
+            pref = await db.get(UserPreference, user.id)
+            if pref is None:
+                return conditional_json(
+                    request, {"settings": migrated,
+                              "migrated": report["changed"],
+                              "migration": report}, etag=etag)
             await db.refresh(pref)
             try:
                 fresh = json.loads(pref.settings_json or "{}")
@@ -90,7 +113,8 @@ async def get_user_settings(db: AsyncSession = Depends(get_db),
                 except ValueError as exc:
                     return conditional_json(
                     request, {"settings": {}, "migrated": False,
-                              "migration": {"error": str(exc)}})
+                              "migration": {"error": str(exc)}},
+                    etag=etag)
                 if report["changed"]:
                     pref.settings_json = json.dumps(migrated)
                     await db.commit()
@@ -99,7 +123,7 @@ async def get_user_settings(db: AsyncSession = Depends(get_db),
     # body on the phone's LAN link.
     return conditional_json(
         request, {"settings": migrated, "migrated": report["changed"],
-                  "migration": report})
+                  "migration": report}, etag=etag)
 
 
 #: FIX13-SEC: settings a PAT may not change. LAN flags expose the
