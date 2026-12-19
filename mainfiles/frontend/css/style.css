@@ -535,10 +535,16 @@ label:has(>input.sr-only[type="file"]):focus-within{outline:3px solid var(--focu
 }
 .btn:hover{background:var(--bg-hover); border-color:var(--border-strong);}
 .btn:active{background:var(--bg-active);}
-.btn:disabled{opacity:.55; cursor:not-allowed;}
+/* FIX37-C: disabled buttons measured 3.13-3.40:1 (opacity .55
+   blended) at 13px — exempt from WCAG, but a beginner must still
+   read "Generate image" / "Delete chosen research" to learn what
+   is unavailable. .75/.8 (primary/danger need the extra step
+   over their saturated ground) measures ~4.8-6.0:1, still dimmed
+   beside the enabled button, with not-allowed cursor. */
+.btn:disabled{opacity:.75; cursor:not-allowed;}
 /* FIX19-CONTENT: busy aria-disabled buttons looked enabled and
    silently ignored clicks; dim them like :disabled. */
-button[aria-disabled="true"]:not(.popover-option):not(.slash-item){opacity:.55; cursor:wait;}
+button[aria-disabled="true"]:not(.popover-option):not(.slash-item){opacity:.75; cursor:wait;}
 .btn-secondary{
   background:var(--bg-elevated-2); border:1px solid var(--border); color:var(--text-primary);
   padding:var(--space-4) var(--space-9); border-radius:var(--radius-sm); font-size:var(--text-sm); font-weight:500; flex:0 0 auto;
@@ -546,7 +552,7 @@ button[aria-disabled="true"]:not(.popover-option):not(.slash-item){opacity:.55; 
 }
 .btn-secondary:hover{background:var(--bg-hover); border-color:var(--border-strong);}
 .btn-secondary:active{background:var(--bg-active);}
-.btn-secondary:disabled{opacity:.55; cursor:not-allowed;}
+.btn-secondary:disabled{opacity:.75; cursor:not-allowed;}
 .btn-primary{
   background:var(--accent); color:var(--on-accent); border:none; padding:var(--space-4) var(--space-9);
   border-radius:var(--radius-sm); font-size:var(--text-sm); font-weight:600; cursor:pointer;
@@ -554,7 +560,7 @@ button[aria-disabled="true"]:not(.popover-option):not(.slash-item){opacity:.55; 
 }
 .btn-primary:hover{filter:brightness(1.1);}
 .btn-primary:active{filter:brightness(.95);}
-.btn-primary:disabled{opacity:.55; cursor:not-allowed;}
+.btn-primary:disabled{opacity:.8; cursor:not-allowed;}
 
 /* ---------- smart gateway section ---------- */
 .gateway-endpoint-row{display:flex; flex-direction:column; gap:var(--space-4); align-items:stretch;}
@@ -829,7 +835,7 @@ button[aria-disabled="true"]:not(.popover-option):not(.slash-item){opacity:.55; 
 }
 .btn-danger:hover{background:var(--danger-strong);}
 .btn-danger:active{transform:scale(.97);}
-.btn-danger:disabled{opacity:.55; cursor:not-allowed;}
+.btn-danger:disabled{opacity:.8; cursor:not-allowed;}
 .btn-danger:focus-visible{outline:3px solid var(--focus-ring); outline-offset:2px;}
 
 /* Icon button */

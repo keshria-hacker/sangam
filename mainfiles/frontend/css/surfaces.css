@@ -79,9 +79,14 @@
    on row hover/focus and whenever the row differs from its default (the
    changed-dot is visible). It carries a visible "Reset" label, not just
    an icon + title tooltip. */
-.sp-reset-btn{opacity:0;pointer-events:none;}
-.sp-setting-row:hover .sp-reset-btn,.sp-setting-row:focus-within .sp-reset-btn{opacity:1;pointer-events:auto;}
-.sp-setting-row:has(.sp-changed-dot:not(.hidden)) .sp-reset-btn{opacity:1;pointer-events:auto;}
+/* FIX37-C: opacity:0 alone left every at-default Reset in the tab
+   order and screen-reader list — dozens of invisible no-op stops
+   (measured op0.00 on Settings). visibility:hidden removes it
+   until hover, row focus, or a changed value makes it meaningful;
+   the reserved slot keeps the control column aligned. */
+.sp-reset-btn{opacity:0;visibility:hidden;pointer-events:none;}
+.sp-setting-row:hover .sp-reset-btn,.sp-setting-row:focus-within .sp-reset-btn{opacity:1;visibility:visible;pointer-events:auto;}
+.sp-setting-row:has(.sp-changed-dot:not(.hidden)) .sp-reset-btn{opacity:1;visibility:visible;pointer-events:auto;}
 .sp-reset-btn:hover{opacity:1;}
 .sp-multiselect{display:flex; flex-direction:column; gap:var(--space-3);}
 .sp-check{display:flex; align-items:center; gap:var(--space-4); font-size:var(--text-sm); color:var(--text-secondary); cursor:pointer;}
@@ -1294,6 +1299,20 @@ details.sg-panel-collapse > summary,
    "Auto" model row measured 31x44 on phones, a tap target barely
    wider than the word. Disclosure rows take the full row width. */
 .library ul li>details{flex:1 1 100%;min-width:0;}
+/* FIX37-C long content (filled probe, 390/320): a long project name
+   made its Open button spill to R506/R592 (btn-sm is nowrap), and
+   an agent card's 8 actions ran off-screen to R651 because
+   .hub-actions never wrapped (Automations alone had the wrap).
+   Project names wrap inside the row; card actions wrap everywhere. */
+[data-project-list] li{min-width:0;}
+[data-project-list] li>button{max-width:100%;white-space:normal;
+  overflow-wrap:anywhere;text-align:start;}
+.hub-actions{flex-wrap:wrap;}
+@media (pointer:coarse){
+  /* Icon-only / short small buttons measured 39-42px wide (Pin,
+     Delete prompt/agent) against the 44px floor height already had. */
+  .btn-sm{min-width:44px;}
+}
 /* 2. Saved outputs: the delete-old row sat unseparated under the
    empty state in a plain button. Destructive work gets its own
    labelled, separated group and the danger button. */

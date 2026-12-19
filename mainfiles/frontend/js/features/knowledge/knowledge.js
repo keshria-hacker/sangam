@@ -1074,12 +1074,16 @@ function renderStats(bodyEl) {
     const capped = GRAPH_CAPS[t] && count >= GRAPH_CAPS[t];
     const label = `${count}${capped ? '+' : ''} ${count === 1 ? SINGULAR[t] : t}`
       + (t === 'code' || capped ? ' in view' : '');
-    const title = t === 'code'
-      ? ' title="Code nodes in this view — turn on “Include code graph” to show them"'
-      : capped ? ` title="Showing the first ${GRAPH_CAPS[t]} — you may have more"` : '';
+    const note = t === 'code'
+      ? 'Code nodes in this view — turn on “Include code graph” to show them'
+      : capped ? `Showing the first ${GRAPH_CAPS[t]} — you may have more` : '';
+    const title = note ? ` title="${note}"` : '';
+    // FIX37-C: the explanation was title-only (hover) — touch and
+    // screen-reader users got "0 code in view" with no reason.
+    const srNote = note ? `<span class="sr-only"> (${note})</span>` : '';
     return `
     <span class="kn-chip" style="--chip-color:${TYPE_COLORS[t]}"${title}>
-      <i class="fa-solid fa-circle" aria-hidden="true"></i> ${label}
+      <i class="fa-solid fa-circle" aria-hidden="true"></i> ${label}${srNote}
     </span>`;
   }).join('');
 }

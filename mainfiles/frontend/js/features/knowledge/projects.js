@@ -115,7 +115,7 @@ export async function renderProjectsWorkspace(body) {
           <ul data-task-list></ul>
           <form data-task-create>
             <label>New task <input class="provider-key-input" maxlength="200" required placeholder="Task title"></label>
-            <button type="submit" class="btn-secondary">Add task</button>
+            <button type="submit" class="btn-secondary" aria-label="Add task to project tasks">Add task</button>
           </form>
           <p data-task-status role="status"></p>
         </section>

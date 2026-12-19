@@ -57,9 +57,11 @@ export function showToast({ type = 'info', title = '', message = '', duration })
     // P3-47 (D-P47-3): stable test hook — probes select by
     // [data-test-id="toast"], never by the styling class.
     dataset: { dedup: dedupKey, testId: 'toast' },
-    // D-A11Y-6: error toasts announce assertively; info/success stay
-    // polite via the container's role="status".
-    ...(type === 'error' || type === 'warning' ? { role: 'alert' } : {}),
+    // D-A11Y-6 + FIX37-C: each toast announces once, on itself —
+    // error/warning assertively, info/success politely. The
+    // container used to be role="status" around role="alert"
+    // error toasts, so screen readers could announce them twice.
+    role: (type === 'error' || type === 'warning') ? 'alert' : 'status',
   }, `
     <span class="toast-icon" aria-hidden="true"><i class="fa-solid ${TOAST_ICONS[type] || TOAST_ICONS.info}" aria-hidden="true"></i></span>
     <div class="toast-text">
