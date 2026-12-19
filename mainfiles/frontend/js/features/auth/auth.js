@@ -2,9 +2,8 @@
  * Auth feature - Authentication overlay, login, register, password reset.
  */
 
-import { getApiBaseUrl, apiFetch, apiPost, apiIsCrossOrigin } from '../../shared/http.js';
-import { showToast, showError } from '../../shared/toast.js';
-import { escapeHtml } from '../../shared/utils.js';
+import { getApiBaseUrl, apiFetch, apiIsCrossOrigin } from '../../shared/http.js';
+import { showToast } from '../../shared/toast.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { STORAGE_KEYS } from '../../shared/constants.js';
 import { initSettingsAccount, setSetting } from '../../shared/settings_store.js';

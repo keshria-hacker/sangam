@@ -4,7 +4,7 @@
  * toggle: one setSidebarOpen — desktop persists, mobile drawer transient.
  */
 
-import { getApiBaseUrl, apiFetch, apiDelete } from '../../shared/http.js';
+import { apiFetch } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml, bucketFor } from '../../shared/utils.js';
 import { CHAT_BUCKETS } from '../../shared/constants.js';

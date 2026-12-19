@@ -152,21 +152,24 @@ export function parseStoredShortcuts(stored) {
   return validateShortcutsMap(parsed);
 }
 
-/** Effective bindings: stored overrides merged over the defaults. */
+/** Effective bindings: stored overrides over defaults.
+ * FIX45-D: memoised on the stored string (one frozen entry) —
+ * this runs on every keydown; a rebind is a new string. */
+let _effectiveCache = null;
 export function getEffectiveShortcuts(stored) {
+  if (_effectiveCache && _effectiveCache.stored === stored) {
+    return _effectiveCache.effective;
+  }
   const effective = {};
   for (const action of SHORTCUT_ACTIONS) effective[action.id] = action.defaultBinding;
   const parsed = parseStoredShortcuts(stored);
   if (parsed.ok) Object.assign(effective, parsed.map);
+  Object.freeze(effective);
+  _effectiveCache = { stored, effective, parsedEntries: null };
   return effective;
 }
 
-/**
- * True when a keydown event matches a canonical binding. `ctrl` matches
- * Ctrl or Cmd, as the hard-coded handlers always did.
- */
-export function bindingMatchesEvent(binding, event) {
-  const parsed = parseBinding(binding);
+function _matchesParsed(parsed, event) {
   if (!parsed) return false;
   const key = event.key?.toLowerCase?.() ?? '';
   if (key !== parsed.key) return false;
@@ -177,11 +180,23 @@ export function bindingMatchesEvent(binding, event) {
   return true;
 }
 
+/**
+ * True when a keydown event matches a canonical binding. `ctrl` matches
+ * Ctrl or Cmd, as the hard-coded handlers always did.
+ */
+export function bindingMatchesEvent(binding, event) {
+  return _matchesParsed(parseBinding(binding), event);
+}
+
 /** The action id whose effective binding matches the event, or null. */
 export function matchShortcutEvent(event, stored) {
-  const effective = getEffectiveShortcuts(stored);
-  for (const [actionId, binding] of Object.entries(effective)) {
-    if (bindingMatchesEvent(binding, event)) return actionId;
+  getEffectiveShortcuts(stored);
+  if (!_effectiveCache.parsedEntries) {
+    _effectiveCache.parsedEntries = Object.entries(_effectiveCache.effective)
+      .map(([actionId, binding]) => [actionId, parseBinding(binding)]);
+  }
+  for (const [actionId, parsed] of _effectiveCache.parsedEntries) {
+    if (_matchesParsed(parsed, event)) return actionId;
   }
   return null;
 }

@@ -4,12 +4,12 @@
  */
 
 import { initAppState, getModels, getActiveChatId, getAttachedFiles, getChatHistoryLoad, getMessages, getIsGenerating, getLastUserText } from './core/state.js';
-import { initElements as initChatElements, initChatEvents, handleSend, regenerate, runGeneration, stopGeneration, autoResizeTextarea, scrollToBottom, buildMessageNode, renderMessages, focusMessage, openConversation as openDefaultChatConversation, startNewChat as chatStartNewChat } from './features/chat/chat.js';
+import { initElements as initChatElements, initChatEvents, handleSend, regenerate, stopGeneration, autoResizeTextarea, scrollToBottom, focusMessage, openConversation as openDefaultChatConversation, startNewChat as chatStartNewChat } from './features/chat/chat.js';
 import { initElements as initModelsElements, loadProvidersAndModels, renderModelList, renderProviderFilters, renderConnPulse, selectModel, openModelDropdown, closeModelDropdown, initModelSelector } from './features/models/models.js';
 import { openSettings } from './features/settings/open.js';
 import { applyAppearance, initAppearance } from './features/settings/appearance.js';
-import { initElements as initAuthElements, initializeAuth, setStartApplicationCallback, initAuth, logout } from './features/auth/auth.js';
-import { initTabs, openToolTab, showTool, showToolSub, registerTabRenderer, takeRememberedChatId, getChatWorkspaceActions, getActiveTabId, openChatWorkspace } from './features/tabs/tabs.js';
+import { initElements as initAuthElements, initializeAuth, setStartApplicationCallback, initAuth } from './features/auth/auth.js';
+import { initTabs, openToolTab, showToolSub, registerTabRenderer, takeRememberedChatId, getChatWorkspaceActions, getActiveTabId, openChatWorkspace } from './features/tabs/tabs.js';
 import { trapFocus } from './shared/focus_trap.js';
 import { ensureLang, resolveInitialLang, setLang } from './shared/i18n.js';
 import { getSetting } from './shared/settings_store.js';

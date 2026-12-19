@@ -29,7 +29,11 @@ from pathlib import Path
 
 from backend.api_routes.common import router
 from backend.auth import get_current_user
-from backend.conditional_json import conditional_json
+from backend.conditional_json import (
+    conditional_json,
+    light_fingerprint_etag,
+    not_modified,
+)
 from backend.crew import (
     DEFAULT_MAX_ITERATIONS,
     MAX_WORKERS,
@@ -43,7 +47,7 @@ from backend.crew import (
     save_workers,
     worker_diff,
 )
-from backend.database import get_db
+from backend.database import AsyncSessionLocal, get_db
 from backend.llm import default_model_id
 from backend.models import AgentRun
 from backend.run_guardrails import (
@@ -61,7 +65,7 @@ from backend.tools.builtin import _get_workspace_root
 from backend.worktrees import ReviewComment, WorktreeError, annotate_diff, list_worktrees
 from fastapi import Depends, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import desc, literal_column, select
+from sqlalchemy import desc, func, literal_column, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 # ---------------------------------------------------------------------------
@@ -472,13 +476,46 @@ async def list_crew_runs(db: AsyncSession = Depends(get_db),
 async def get_crew_run(crew_id: str, request: Request = None,
                        user=Depends(get_current_user)):
     """One crew: coordinator, workers with worktrees, merge, budget."""
-    crew = await _crew_or_404(crew_id, user.id)
     # P44-PERF: the Runs tab polls a running crew's detail every 5 s;
     # the payload carries every worker's result + captured diff, and
     # between worker transitions it does not change. Revalidate by
     # ETag (P40 pattern): unchanged answers 304/0 B and the tab keeps
     # its render (review-note drafts and focus untouched).
-    return conditional_json(request, crew.to_dict())
+    # FIX45-D: fingerprint from light columns first — the old path
+    # hauled workers_json + synthesis whole, parsed the workers,
+    # re-serialised and hashed on every tick to earn the 304
+    # (424 KB payload in the bench: ~15 ms, 1.2 MB peak, per
+    # unchanged poll). Every writer bumps updated_at; length +
+    # head/tail of each heavy column ride along. A changed poll
+    # serves to_dict() whole, byte-identical.
+    etag = None
+    if request is not None:
+        async with AsyncSessionLocal() as db:
+            light = (await db.execute(select(
+                CrewRun.id, CrewRun.coordinator_run_id, CrewRun.repo,
+                CrewRun.task, CrewRun.status,
+                CrewRun.synthesis_source, CrewRun.tokens,
+                CrewRun.cost_usd, CrewRun.token_budget,
+                CrewRun.cost_budget_usd, CrewRun.decomposition,
+                CrewRun.keep_worktrees, CrewRun.partial,
+                CrewRun.partial_reason, CrewRun.error,
+                CrewRun.created_at, CrewRun.updated_at,
+                func.length(func.coalesce(CrewRun.workers_json, "")),
+                func.substr(CrewRun.workers_json, 1, 128),
+                func.substr(CrewRun.workers_json, -128),
+                func.length(func.coalesce(CrewRun.synthesis, "")),
+                func.substr(CrewRun.synthesis, 1, 128),
+                func.substr(CrewRun.synthesis, -128)).where(
+                CrewRun.id == crew_id,
+                CrewRun.user_id == user.id))).one_or_none()
+        if light is None:
+            raise HTTPException(status_code=404, detail="Crew not found")
+        etag = light_fingerprint_etag(light)
+        unchanged = not_modified(request, etag)
+        if unchanged is not None:
+            return unchanged
+    crew = await _crew_or_404(crew_id, user.id)
+    return conditional_json(request, crew.to_dict(), etag=etag)
 
 
 # ---------------------------------------------------------------------------

@@ -40,7 +40,11 @@ from sqlalchemy import case, desc, func, literal_column, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
-from backend.conditional_json import conditional_json
+from backend.conditional_json import (
+    conditional_json,
+    light_fingerprint_etag,
+    not_modified,
+)
 from ..contracts import RunState, run_store
 from ..database import AsyncSessionLocal, get_db
 from ..jsonutil import loads_or
@@ -1359,12 +1363,39 @@ async def list_media_jobs(limit: int = 100, db: AsyncSession = Depends(get_db),
 async def get_media_job(job_id: str, request: Request = None,
                         db: AsyncSession = Depends(get_db),
                         user=Depends(get_current_user)):
+    # P41-PERF: the studio watcher polls this every 2 s; unchanged
+    # job state revalidates to 304/0 B (result_json can be large).
+    # FIX45-D: fingerprint from light columns first — the old path
+    # hauled input/result whole, parsed both, re-serialised and
+    # hashed the body on every tick to earn the 304 (2 MB result
+    # in the bench: ~129 ms, 6.3 MB peak, per unchanged poll).
+    # Every writer bumps updated_at; length + head/tail of each
+    # heavy column ride along. A changed poll serves _job_out
+    # whole, byte-identical.
+    etag = None
+    if request is not None:
+        light = (await db.execute(select(
+            MediaJob.id, MediaJob.kind, MediaJob.status,
+            MediaJob.error, MediaJob.created_at, MediaJob.updated_at,
+            func.length(func.coalesce(MediaJob.input_json, "")),
+            func.substr(MediaJob.input_json, 1, 128),
+            func.substr(MediaJob.input_json, -128),
+            func.length(func.coalesce(MediaJob.result_json, "")),
+            func.substr(MediaJob.result_json, 1, 128),
+            func.substr(MediaJob.result_json, -128)).where(
+            MediaJob.id == job_id,
+            MediaJob.user_id == user.id))).one_or_none()
+        if light is None:
+            raise HTTPException(
+                status_code=404, detail="Media job not found")
+        etag = light_fingerprint_etag(light)
+        unchanged = not_modified(request, etag)
+        if unchanged is not None:
+            return unchanged
     job = await db.get(MediaJob, job_id)
     if not job or job.user_id != user.id:
         raise HTTPException(status_code=404, detail="Media job not found")
-    # P41-PERF: the studio watcher polls this every 2 s; unchanged
-    # job state revalidates to 304/0 B (result_json can be large).
-    return conditional_json(request, _job_out(job))
+    return conditional_json(request, _job_out(job), etag=etag)
 
 
 @router.post("/media-jobs/{job_id}/approve")
