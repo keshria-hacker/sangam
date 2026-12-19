@@ -198,7 +198,8 @@ def _wf_out(wf: Workflow) -> dict:
     }
 
 
-def _run_out(run: WorkflowRun, definition: dict | None = None) -> dict:
+def _run_out(run: WorkflowRun, definition: dict | None = None,
+             *, light: bool = False) -> dict:
     # D-STAB6-3: corrupt run JSON degrades to {} — the run stays
     # listed/pollable with its other fields intact.
     node_results = loads_or(run.node_results_json, {})
@@ -228,11 +229,20 @@ def _run_out(run: WorkflowRun, definition: dict | None = None) -> dict:
         "finished_at": (node_results.get(nid) or {}).get("finished_at"),
         "pinned": bool((node_results.get(nid) or {}).get("pinned")),
     } for nid in ordered]
-    return {
-        "id": run.id, "workflow_id": run.workflow_id, "status": run.status,
+    # FIX36-D: the run-history list renders steps/summary/blocked
+    # only, but every listed run also shipped input + output +
+    # node_results — the same step inputs/outputs a second and
+    # third time (100 runs in the bench: 3.07 MB). Light list rows
+    # omit those three, not emptied; detail/run responses keep
+    # the whole record.
+    heavy = {} if light else {
         "input": loads_or(run.input_json, {}),
         "output": loads_or(run.output_json, {}),
         "node_results": node_results,
+    }
+    return {
+        "id": run.id, "workflow_id": run.workflow_id, "status": run.status,
+        **heavy,
         "steps": steps,
         # D-WF-8 (SG-0645): derived final summary — completed/failed/
         # skipped/awaiting_input/pending counts + the blocked node.
@@ -1017,12 +1027,18 @@ async def list_runs(workflow_id: str, limit: int = 100,
     wf = await _get_owned_workflow(db, user, workflow_id)
     definition = _definition_of(wf)
     # P9-BACKEND: bounded (newest first) — runs accumulate per execution.
+    # FIX36-D: light columns too — input/output JSON never leaves
+    # SQLite for the list (see _run_out light).
     rows = (await db.execute(
-        select(WorkflowRun).where(WorkflowRun.workflow_id == workflow_id)
+        select(WorkflowRun.id, WorkflowRun.workflow_id,
+               WorkflowRun.status, WorkflowRun.node_results_json,
+               WorkflowRun.error, WorkflowRun.replay_of,
+               WorkflowRun.started_at, WorkflowRun.finished_at)
+        .where(WorkflowRun.workflow_id == workflow_id)
         .order_by(desc(WorkflowRun.started_at))
         .limit(max(1, min(limit, 500)))
-    )).scalars().all()
-    return {"runs": [_run_out(r, definition) for r in rows]}
+    )).all()
+    return {"runs": [_run_out(r, definition, light=True) for r in rows]}
 
 
 @router.get("/workflows/{workflow_id}/runs/{run_id}")

@@ -557,6 +557,19 @@ _SECRET_PATTERNS = [
     re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:[a-z][a-z0-9]{0,20}[_-])?(?:pat|snmp[_-]?community|kerberos[_-]?keytab)[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{4,}([\"']?)"),
     re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:[a-z][a-z0-9]{0,20}[_-])?webhook[\"']?\s*[:=]\s*[\"']?)[^\s'\"]{4,}([\"']?)"),
     re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:license|licence|activation|product|serial|gift[_-]?card|voucher|coupon)[_-]?code[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{4,}([\"']?)"),
+    # FIX36-D: shapes that still rode through both lists — AI
+    # provider *_key prefixes the lists did not name (gemini_key=/
+    # groq_key=/mistral_key=/cohere_key=/deepseek_key=/
+    # perplexity_key=/xai_key=/openrouter_key=/huggingface_key=/
+    # replicate_key=/elevenlabs_key= — openai/anthropic were
+    # known), disk-encryption keys (bitlocker_key=/filevault_key=/
+    # luks_key=/volume_key=), a puk_code (sim_puk was known), a
+    # tacacs_key (snmp_community was known), and hotspot/wifi
+    # code labels. Ordinary bookkeeping (sort_key/cache_key/
+    # primary_key/public_key/status_code/token_count/promo_code)
+    # survives. Mirrored in the other scrub list.
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:[a-z][a-z0-9]{0,20}[_-])?(?:gemini|groq|mistral|cohere|deepseek|perplexity|xai|openrouter|huggingface|replicate|elevenlabs|bitlocker|filevault|luks|volume|tacacs|hotspot)[_-]?key[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{4,}([\"']?)"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:puk|wifi|wi-fi|hotspot)[_-]?code[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{3,}([\"']?)"),
 ]
 
 
