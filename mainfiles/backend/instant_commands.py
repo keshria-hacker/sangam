@@ -753,11 +753,22 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
             r"wake[ -]?word( please| status)?", low) or low in (
             "hey sangam", "wake up sangam", "wake word status"):
         return {"command": "wake_word"}
+    # FIX22-E2E: voice transcription spells numbers out, so
+    # "set a timer for five minutes" fell through to the model
+    # (same class as FIX13 spoken sums) — a no-model user got no
+    # timer. Word numbers use the strict _word_number grammar.
     match = re.fullmatch(
-        r"(?:set (?:a )?timer|timer) for (\d{1,4})\s*"
+        r"(?:set (?:a )?timer|timer)(?: for)? (.+?)\s*"
         r"(seconds?|secs?|minutes?|mins?|hours?|hrs?)", low)
     if match:
-        amount = int(match.group(1))
+        amount_text = match.group(1).strip()
+        if amount_text.isdigit():
+            amount = int(amount_text)
+        else:
+            tokens = amount_text.replace("-", " ").split()
+            parsed = _word_number(tokens, 0)
+            amount = parsed[0] if parsed and parsed[1] == len(tokens) \
+                else -1
         unit = match.group(2)
         seconds = amount * (1 if unit.startswith("sec") else
                             60 if unit.startswith("min") else 3600)
@@ -817,6 +828,15 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
                "kal kaunsi tareekh hai",
                "कल की तारीख क्या है", "कल कौन सा दिन है"):
         return {"command": "date", "offset_days": 1}
+    # FIX22-E2E: day-after-tomorrow is the next ordinary spoken
+    # date ask; it fell through to the model.
+    if low in ("what is the date day after tomorrow",
+               "what's the date day after tomorrow",
+               "what day is day after tomorrow",
+               "which day is day after tomorrow",
+               "day after tomorrow's date", "date day after tomorrow",
+               "day after tomorrow is which day"):
+        return {"command": "date", "offset_days": 2}
     if low in ("what needs me", "what needs my attention",
                "anything need me", "does anything need me",
                "what happened", "status digest",
@@ -830,7 +850,11 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
                # FIX16-E2E: Hindi briefing ask, same class.
                "mujhe briefing do", "briefing do",
                "aaj ki briefing do", "aaj kya karna hai",
-               "आज की ब्रीफिंग दो", "आज क्या करना है"):
+               "आज की ब्रीफिंग दो", "आज क्या करना है",
+               # FIX22-E2E: "give me briefing" (no "my") and
+               # "aaj ka briefing" fell through to the model.
+               "give me briefing", "give me a briefing",
+               "aaj ka briefing", "aaj ki briefing"):
         return {"command": "what_needs_me"}
     if re.fullmatch(
             r"(turn (the )?volume (up|down)|volume (up|down)|"
@@ -930,6 +954,32 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     return None
 
 
+def _normalise_reminder_word_numbers(rest: str) -> str:
+    """FIX22-E2E: spoken reminders spell numbers out ("in five
+    minutes", "at five pm"); they fell through to the model, so a
+    no-model user got no reminder at all. Rewrite a word number
+    to digits only when a time unit or am/pm follows it — a title
+    like "call five friends" is untouched, and "in two weeks"
+    still reaches the unsupported-time refusal as "in 2 weeks"."""
+    units = {"second", "seconds", "sec", "secs", "minute", "minutes",
+             "min", "mins", "hour", "hours", "hr", "hrs", "day",
+             "days", "week", "weeks", "month", "months", "am", "pm"}
+    tokens = rest.split()
+    lowered = [t.lower().strip(".,!?") for t in tokens]
+    out, i = [], 0
+    while i < len(tokens):
+        if lowered[i] in _ONES or lowered[i] in _TENS:
+            parsed = _word_number(lowered, i)
+            if parsed and parsed[1] < len(tokens) \
+                    and lowered[parsed[1]] in units:
+                out.append(str(parsed[0]))
+                i = parsed[1]
+                continue
+        out.append(tokens[i])
+        i += 1
+    return " ".join(out)
+
+
 def _parse_reminder(rest: str) -> dict[str, Any] | None:
     """'call home in 2 hours' / 'pay rent tomorrow at 9 am'.
 
@@ -937,6 +987,10 @@ def _parse_reminder(rest: str) -> dict[str, Any] | None:
     no-time reminder. An unparseable time phrase is kept in the
     title and no due time is invented.
     """
+    # FIX22-E2E: normalise first so the recurring/unsupported
+    # guards below also see spelled-out times ("every five
+    # minutes" must still refuse as recurring).
+    rest = _normalise_reminder_word_numbers(rest)
     # FIX8-CHAT: a recurring reminder ('every day at 9 am',
     # 'take medicine daily') cannot be honoured by a one-shot
     # entry; saving one silently loses the recurrence.
@@ -957,21 +1011,31 @@ def _parse_reminder(rest: str) -> dict[str, Any] | None:
     # reminder titled with the whole phrase. Same grammar, front.
     lead = re.match(
         r"in\s+(\d{1,3}(?:,\d{3})+|\d{1,4})\s*"
-        r"(minutes?|mins?|hours?|hrs?|days?)"
+        # FIX22-E2E: "in 30 seconds to check the oven" is an
+        # ordinary reminder (the timer grammar already took
+        # seconds); it fell through to the model.
+        r"(seconds?|secs?|minutes?|mins?|hours?|hrs?|days?)"
         r"\s+to\s+(.+)$", title, flags=re.IGNORECASE)
     if lead:
         amount = int(lead.group(1).replace(',', ''))
         unit = lead.group(2).lower()
-        minutes = amount * (1 if unit.startswith("min") else
-                            60 if unit.startswith(("hour", "hr"))
-                            else 60 * 24)
-        if not 1 <= minutes <= 60 * 24 * 366:
-            return None
+        if unit.startswith("sec"):
+            if not 1 <= amount <= 60 * 60 * 24:
+                return None
+            due_lead: dict[str, Any] = {"kind": "in_seconds",
+                                        "seconds": amount}
+        else:
+            minutes = amount * (1 if unit.startswith("min") else
+                                60 if unit.startswith(("hour", "hr"))
+                                else 60 * 24)
+            if not 1 <= minutes <= 60 * 24 * 366:
+                return None
+            due_lead = {"kind": "in_minutes", "minutes": minutes}
         if _SECOND_TIME_RE.search(lead.group(3)):
             return None  # FIX9-JARVIS compound stated times
         return {"command": "reminder",
                 "title": lead.group(3).strip()[:200],
-                "due": {"kind": "in_minutes", "minutes": minutes}}
+                "due": due_lead}
     lead = re.match(
         r"(tomorrow|today)(?:\s+at\s+(\d{1,2})(?::(\d{2}))?"
         r"\s*(am|pm)?)?\s+to\s+(.+)$", title, flags=re.IGNORECASE)
@@ -1005,16 +1069,21 @@ def _parse_reminder(rest: str) -> dict[str, Any] | None:
 
     match = re.search(
         r"\s+in\s+(\d{1,3}(?:,\d{3})+|\d{1,4})\s*"
-        r"(minutes?|mins?|hours?|hrs?|days?)$",
+        r"(seconds?|secs?|minutes?|mins?|hours?|hrs?|days?)$",
         title, flags=re.IGNORECASE)
     if match:
         amount = int(match.group(1).replace(',', ''))
         unit = match.group(2).lower()
-        minutes = amount * (1 if unit.startswith("min") else
-                            60 if unit.startswith(("hour", "hr"))
-                            else 60 * 24)
-        if 1 <= minutes <= 60 * 24 * 366:
+        if unit.startswith("sec"):
+            valid = 1 <= amount <= 60 * 60 * 24
+            due = {"kind": "in_seconds", "seconds": amount}
+        else:
+            minutes = amount * (1 if unit.startswith("min") else
+                                60 if unit.startswith(("hour", "hr"))
+                                else 60 * 24)
+            valid = 1 <= minutes <= 60 * 24 * 366
             due = {"kind": "in_minutes", "minutes": minutes}
+        if valid:
             title = title[:match.start()].strip()
         else:
             # FIX6-JARVIS: a stated-but-invalid time saved a
@@ -1074,7 +1143,7 @@ _SECOND_TIME_RE = re.compile(
     r"(?:\b(?:tomorrow|today)(?!'s)\b"
     # FIX10-CHAT: \d+ not \d{1,4} — 'in 10000 days' slipped past
     # every time pattern and saved a no-time reminder.
-    r"|\bin\s+\d+\s*(?:minutes?|mins?|hours?|hrs?|days?)\b"
+    r"|\bin\s+\d+\s*(?:seconds?|secs?|minutes?|mins?|hours?|hrs?|days?)\b"
     r"|\bat\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)\b"
     # FIX11-CHAT: "by 5 pm tomorrow" / "at 5 in the evening
     # tomorrow" / "this evening at 5 pm" kept one time and buried
@@ -1109,7 +1178,7 @@ _RECURRING_RE = re.compile(
     # FIX13-CHAT: hourly / every-hour / every-N-minutes saved a
     # one-shot no-time reminder, losing the recurrence silently.
     r"|\bhourly\b|\bevery\s+(?:hour|minute)\b"
-    r"|\bevery\s+\d+\s+(?:minutes?|mins?)\b)",
+    r"|\bevery\s+\d+\s+(?:seconds?|secs?|minutes?|mins?)\b)",
     re.IGNORECASE)
 
 _UNSUPPORTED_TIME_RE = re.compile(
@@ -1341,7 +1410,9 @@ async def run_instant_command(  # noqa: PLR0911, PLR0912, PLR0915 — one branch
     if command == "date":
         offset = int(plan.get("offset_days") or 0)
         day = moment + timedelta(days=offset)
-        label = "Tomorrow is" if offset == 1 else "Today is"
+        label = ("Tomorrow is" if offset == 1 else
+                 "Day after tomorrow is" if offset == 2
+                 else "Today is")
         return _result(command, (
             f"{label} {day:%A, %d %B %Y} on this computer."))
     if command == "calculate":
