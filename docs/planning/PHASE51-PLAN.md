@@ -50,3 +50,4 @@
 Push/ZIP only on fresh owner word; flagged decisions his (voice cloning,
 FaceSwap, own-app analytics, OS tweaking); no API keys in chat;
 owner laptop/phone retest is the real proof; no zero-defect claim.
+ Desktop window: custom minimal title bar with minimize/maximize/close (cross) buttons in deliberate place, too-much-minimal interface like VS Code / Claude desktop / ChatGPT desktop, premium calm (owner 2026-12-20 00:10 IST).
