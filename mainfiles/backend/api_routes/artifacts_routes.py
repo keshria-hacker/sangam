@@ -723,8 +723,12 @@ async def update_artifact(artifact_id: str, payload: ArtifactUpdate,
     async def _produce():
         now = datetime.now(UTC)
         changes: dict[str, datetime | str] = {"updated_at": now}
-        if payload.title:
-            changes["title"] = payload.title[:200]
+        if payload.title is not None:
+            # FIX21-BACKEND: "   " is truthy, so a blank rename
+            # saved a blank title. Refuse it plainly, save nothing.
+            if not payload.title.strip():
+                raise PreEffectRefusal(422, "Enter an artifact title.")
+            changes["title"] = payload.title.strip()[:200]
         if payload.language is not None:
             changes["language"] = payload.language
         stmt = update(Artifact).where(

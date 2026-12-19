@@ -72,6 +72,126 @@ from backend.protocol_routers import GeminiError, gateway_router, gemini_router,
 from .common import router as api_router
 
 
+# FIX21-BACKEND: Idempotency-Key claim/wait. The replay store alone
+# was check-then-act: two concurrent requests with one key both
+# missed the lookup and both spent; a streaming retry bypassed the
+# lookup entirely and spent again; and the key was not scoped by
+# endpoint, so /v1/responses could replay a chat.completion body.
+# One in-flight claim per (user, endpoint, key): a same-body twin
+# waits, then replays the stored answer (or executes itself if the
+# first attempt failed and stored nothing); a different body under
+# the same key is a plain 409 even while the first is running. A
+# streamed answer cannot be replayed, so its completion leaves a
+# tombstone: a later retry with that key is told plainly to use a
+# new key instead of silently spending a second time.
+import contextvars as _contextvars
+
+_IDEMPOTENCY_ENDPOINT: _contextvars.ContextVar[str] = \
+    _contextvars.ContextVar("sangam_idempotency_endpoint", default="")
+_IDEMPOTENCY_INFLIGHT: dict[tuple[str, str, str],
+                            tuple[str, "asyncio.Event"]] = {}
+_STREAMED_TOMBSTONE = b'{"__sangam_streamed_response__": true}'
+
+
+def _idempotency_key_of(request: Request) -> str:
+    return (request.headers.get("idempotency-key") or "").strip()
+
+
+def _idempotency_body_hash(payload: dict) -> str:
+    return hashlib.sha256(
+        json.dumps(payload, sort_keys=True, default=str).encode()
+    ).hexdigest()
+
+
+async def _idempotent_execute(request: Request, user, endpoint: str,
+                              execute, *, anthropic: bool = False):
+    """Run ``execute()`` exactly once per Idempotency-Key intent."""
+    key = _idempotency_key_of(request)
+    if not key:
+        return await execute()
+    try:
+        payload = await request.json()
+    except Exception:
+        payload = None
+    if not isinstance(payload, dict):
+        # The handler itself raises the plain invalid-JSON error;
+        # there is no body to claim against.
+        return await execute()
+
+    def _conflict(message: str):
+        if anthropic:
+            return AnthropicError(409, message)
+        return GatewayError(409, message, code="idempotency_key_reuse")
+
+    if len(key) > 200:
+        if anthropic:
+            raise AnthropicError(400, "Idempotency-Key is too long")
+        raise GatewayError(400, "Idempotency-Key is too long",
+                           code="invalid_idempotency_key")
+    body_hash = _idempotency_body_hash(payload)
+    claim_key = (user.id, endpoint, key)
+    while True:
+        replay = _idempotency_lookup(
+            request, user.id, payload, endpoint=endpoint,
+            anthropic=anthropic)
+        if replay is not None:
+            return replay
+        inflight = _IDEMPOTENCY_INFLIGHT.get(claim_key)
+        if inflight is None:
+            break
+        if inflight[0] != body_hash:
+            raise _conflict(
+                "Idempotency-Key was already used with a different "
+                "request body")
+        try:
+            await asyncio.wait_for(inflight[1].wait(), timeout=600)
+        except TimeoutError:
+            raise _conflict(
+                "A request with this Idempotency-Key is still "
+                "running. Retry in a moment to get its result, or "
+                "use a new key for a new request.") from None
+    event = asyncio.Event()
+    _IDEMPOTENCY_INFLIGHT[claim_key] = (body_hash, event)
+
+    def _release() -> None:
+        if _IDEMPOTENCY_INFLIGHT.get(claim_key, (None, None))[1] is event:
+            _IDEMPOTENCY_INFLIGHT.pop(claim_key, None)
+        event.set()
+
+    token = _IDEMPOTENCY_ENDPOINT.set(endpoint)
+    try:
+        response = await execute()
+    except BaseException:
+        _release()
+        raise
+    finally:
+        _IDEMPOTENCY_ENDPOINT.reset(token)
+    if isinstance(response, StreamingResponse):
+        original = response.body_iterator
+
+        async def _claimed_stream():
+            try:
+                async for chunk in original:
+                    yield chunk
+            finally:
+                # The work ran (or the caller went away mid-run):
+                # leave the tombstone so a retry cannot re-spend.
+                _idempotency_store_tombstone(
+                    user.id, endpoint, key, body_hash)
+                _release()
+
+        response.body_iterator = _claimed_stream()
+        return response
+    try:
+        if isinstance(response, JSONResponse) \
+                and response.status_code < 300:
+            _idempotency_store(request, user.id, payload, response,
+                               endpoint=endpoint)
+    finally:
+        _release()
+    return response
+
+
 async def gateway_user(
     request: Request,
     authorization: str | None = Header(default=None),
@@ -365,9 +485,16 @@ async def _collect(stream: Any) -> dict[str, Any]:
 
 
 @gateway_router.post("/chat/completions")
-async def gateway_chat_completions(  # noqa: PLR0915, PLR0912 — one linear request pipeline
+async def gateway_chat_completions(
         request: Request, db: AsyncSession = Depends(get_db),
         user=Depends(gateway_user)):
+    return await _idempotent_execute(
+        request, user, "chat",
+        lambda: _gateway_chat_completions_execute(request, db, user))
+
+
+async def _gateway_chat_completions_execute(  # noqa: PLR0915, PLR0912 — one linear request pipeline
+        request: Request, db: AsyncSession, user):
     try:
         payload = await request.json()
     except Exception:
@@ -376,10 +503,6 @@ async def gateway_chat_completions(  # noqa: PLR0915, PLR0912 — one linear req
     if not isinstance(payload, dict):
         raise GatewayError(400, "Request body must be a JSON object",
                            code="invalid_json")
-    if not payload.get("stream"):
-        replay = _idempotency_lookup(request, user.id, payload)
-        if replay is not None:
-            return replay
     headers = await _rate_limit(request, user.id, "chat")
     resolved = await resolve_model(db, user.id, str(payload.get("model") or ""))
     resolved, headers = await _apply_affinity(
@@ -653,6 +776,16 @@ def _sse(event: str, data: dict[str, Any]) -> str:
 async def gateway_messages(request: Request,
                            db: AsyncSession = Depends(get_db),
                            user=Depends(anthropic_user)):
+    # FIX21-BACKEND: /messages ignored Idempotency-Key entirely, so
+    # a retried request spent twice. Same claim/replay as chat.
+    return await _idempotent_execute(
+        request, user, "messages",
+        lambda: _gateway_messages_execute(request, db, user),
+        anthropic=True)
+
+
+async def _gateway_messages_execute(request: Request,
+                                    db: AsyncSession, user):
     try:
         payload = await request.json()
     except Exception:
@@ -903,7 +1036,8 @@ from backend.gateway_formats import (  # noqa: E402
 #: Idempotency-Key replay store: (user_id, key) -> (expires, body_hash,
 #: status, content). Bounded, in-memory: a restart forgets, which is
 #: honest for a 10-minute dedup window on a single-person local app.
-_IDEMPOTENCY: dict[tuple[str, str], tuple[float, str, int, bytes]] = {}
+_IDEMPOTENCY: dict[tuple[str, str, str],
+                   tuple[float, str, int, bytes]] = {}
 _IDEMPOTENCY_TTL = 600.0
 # FIX19-SPEED: the store was bounded by entry count only (512), but
 # each entry holds a full response body — 512 large completions
@@ -916,37 +1050,51 @@ _IDEMPOTENCY_MAX_BYTES = 16 * 1024 * 1024
 
 
 def _idempotency_lookup(request: Request, user_id: str,
-                        payload: dict) -> JSONResponse | None:
-    key = (request.headers.get("idempotency-key") or "").strip()
+                        payload: dict, *, endpoint: str | None = None,
+                        anthropic: bool = False) -> JSONResponse | None:
+    key = _idempotency_key_of(request)
     if not key:
         return None
     if len(key) > 200:
         raise GatewayError(400, "Idempotency-Key is too long",
                            code="invalid_idempotency_key")
-    body_hash = hashlib.sha256(
-        json.dumps(payload, sort_keys=True, default=str).encode()).hexdigest()
+    if endpoint is None:
+        endpoint = _IDEMPOTENCY_ENDPOINT.get()
+    body_hash = _idempotency_body_hash(payload)
     now = time.monotonic()
     for stale in [k for k, v in _IDEMPOTENCY.items() if v[0] < now]:
         _IDEMPOTENCY.pop(stale, None)
-    hit = _IDEMPOTENCY.get((user_id, key))
+    hit = _IDEMPOTENCY.get((user_id, endpoint, key))
     if hit is None:
         return None
     if hit[1] != body_hash:
-        raise GatewayError(
-            409, "Idempotency-Key was already used with a different "
-            "request body", code="idempotency_key_reuse")
+        message = ("Idempotency-Key was already used with a "
+                   "different request body")
+        if anthropic:
+            raise AnthropicError(409, message)
+        raise GatewayError(409, message, code="idempotency_key_reuse")
+    if hit[3] == _STREAMED_TOMBSTONE:
+        message = ("This Idempotency-Key already ran and its answer "
+                   "was streamed, so it cannot be replayed. Use a "
+                   "new key if you want to run it again.")
+        if anthropic:
+            raise AnthropicError(409, message)
+        raise GatewayError(409, message, code="idempotency_key_reuse")
     return JSONResponse(status_code=hit[2],
                         content=json.loads(hit[3]),
                         headers={"X-Sangam-Idempotent-Replay": "true"})
 
 
 def _idempotency_store(request: Request, user_id: str, payload: dict,
-                       response: JSONResponse) -> JSONResponse:
-    key = (request.headers.get("idempotency-key") or "").strip()
+                       response: JSONResponse, *,
+                       endpoint: str | None = None) -> JSONResponse:
+    key = _idempotency_key_of(request)
+    if endpoint is None:
+        endpoint = _IDEMPOTENCY_ENDPOINT.get()
     if key and len(key) <= 200:
         body = bytes(response.body)
         if len(body) <= _IDEMPOTENCY_MAX_BYTES:
-            _IDEMPOTENCY.pop((user_id, key), None)
+            _IDEMPOTENCY.pop((user_id, endpoint, key), None)
             total = sum(len(v[3]) for v in _IDEMPOTENCY.values())
             while _IDEMPOTENCY and (
                     len(_IDEMPOTENCY) >= _IDEMPOTENCY_MAX_ENTRIES
@@ -954,13 +1102,25 @@ def _idempotency_store(request: Request, user_id: str, payload: dict,
                 oldest = next(iter(_IDEMPOTENCY))
                 total -= len(_IDEMPOTENCY[oldest][3])
                 _IDEMPOTENCY.pop(oldest, None)
-            body_hash = hashlib.sha256(
-                json.dumps(payload, sort_keys=True,
-                           default=str).encode()).hexdigest()
-            _IDEMPOTENCY[(user_id, key)] = (
-                time.monotonic() + _IDEMPOTENCY_TTL, body_hash,
+            _IDEMPOTENCY[(user_id, endpoint, key)] = (
+                time.monotonic() + _IDEMPOTENCY_TTL,
+                _idempotency_body_hash(payload),
                 response.status_code, body)
     return response
+
+
+def _idempotency_store_tombstone(user_id: str, endpoint: str, key: str,
+                                 body_hash: str) -> None:
+    """Remember a streamed run so its key cannot re-spend (FIX21)."""
+    if not key or len(key) > 200:
+        return
+    _IDEMPOTENCY.pop((user_id, endpoint, key), None)
+    while _IDEMPOTENCY and \
+            len(_IDEMPOTENCY) >= _IDEMPOTENCY_MAX_ENTRIES:
+        _IDEMPOTENCY.pop(next(iter(_IDEMPOTENCY)), None)
+    _IDEMPOTENCY[(user_id, endpoint, key)] = (
+        time.monotonic() + _IDEMPOTENCY_TTL, body_hash, 200,
+        _STREAMED_TOMBSTONE)
 
 
 async def _prepare_translated(request: Request, db: AsyncSession, user,
@@ -1033,15 +1193,18 @@ async def _json_payload(request: Request) -> dict:
 
 
 @gateway_router.post("/responses")
-async def gateway_responses(request: Request,  # noqa: PLR0915 — one linear request pipeline
+async def gateway_responses(request: Request,
                             db: AsyncSession = Depends(get_db),
                             user=Depends(gateway_user)):
+    return await _idempotent_execute(
+        request, user, "responses",
+        lambda: _gateway_responses_execute(request, db, user))
+
+
+async def _gateway_responses_execute(request: Request,  # noqa: PLR0915 — one linear request pipeline
+                                     db: AsyncSession, user):
     payload = await _json_payload(request)
     translated = translate_responses(payload)
-    if not translated["params"]["stream"]:
-        replay = _idempotency_lookup(request, user.id, payload)
-        if replay is not None:
-            return replay
     resolved, headers, make_stream = await _prepare_translated(
         request, db, user, translated, "responses")
     response_id = f"resp_{uuid.uuid4().hex[:24]}"

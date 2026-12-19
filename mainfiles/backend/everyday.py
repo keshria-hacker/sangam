@@ -394,21 +394,39 @@ def split_expenses(people: list, expenses: list,
     for i, expense in enumerate(expenses, start=1):
         if not isinstance(expense, dict):
             raise EverydayError(f"Expense {i} is not readable.")
-        payer = " ".join(str(expense.get("payer") or "").split())
+        # FIX21-BACKEND: names are truncated to 60 above; the payer
+        # was not, so a long-named payer was told they are "not in
+        # the people list" when they plainly were.
+        payer = " ".join(str(expense.get("payer") or "").split())[:60]
         if payer not in balance:
             raise EverydayError(
                 f"Expense {i}: “{payer or '(nobody)'}” is not in the "
                 "people list.")
+        raw_amount = expense.get("amount")
+        # FIX21-BACKEND: True read as 1.00, and a sub-paise amount
+        # (0.001) rounded to zero and silently vanished from the
+        # split while the answer said ok.
+        if isinstance(raw_amount, bool):
+            raise EverydayError(f"Expense {i} needs an amount.")
         try:
-            amount = float(expense.get("amount"))
+            amount = float(raw_amount)
         except (TypeError, ValueError) as exc:
             raise EverydayError(f"Expense {i} needs an amount.") from exc
         if not math.isfinite(amount) or amount <= 0 or amount > 1e12:
             raise EverydayError(f"Expense {i} amount is out of range.")
+        if round(amount * 100) < 1:
+            raise EverydayError(
+                f"Expense {i} amount is too small to split "
+                "(under one paisa/cent).")
         among_raw = expense.get("among") or names
+        # FIX21-BACKEND: a string "among" was iterated character by
+        # character — "AB" silently split between A and B.
+        if not isinstance(among_raw, list):
+            raise EverydayError(
+                f"Expense {i}: who shares it must be a list of names.")
         among: list[str] = []
         for person in among_raw:
-            name = " ".join(str(person or "").split())
+            name = " ".join(str(person or "").split())[:60]
             if name not in balance:
                 raise EverydayError(
                     f"Expense {i}: “{name}” is not in the people list.")

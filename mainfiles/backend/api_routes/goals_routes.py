@@ -93,16 +93,23 @@ async def _get_task(db: AsyncSession, user_id: str, task_id: str) -> Task:
     return row
 
 
+# FIX21-BACKEND: description was unbounded — a 2 MB goal
+# description saved whole and rode every goals-list response
+# (200 rows). Generous cap, plain refusal, nothing half-saved.
+MAX_DESCRIPTION = 10_000
+
+
 class GoalIn(BaseModel):
     title: str = Field(min_length=1, max_length=200)
-    description: str = ""
+    description: str = Field(default="", max_length=MAX_DESCRIPTION)
     parent_id: str | None = None
 
 
 class GoalUpdateIn(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=200)
-    description: str | None = None
-    status: str | None = None
+    description: str | None = Field(default=None,
+                                    max_length=MAX_DESCRIPTION)
+    status: str | None = Field(default=None, max_length=32)
 
 
 @router.post("/goals", status_code=201)
@@ -205,22 +212,23 @@ async def update_goal(
 
 class TaskIn(BaseModel):
     title: str = Field(min_length=1, max_length=200)
-    description: str = ""
+    description: str = Field(default="", max_length=MAX_DESCRIPTION)
     parent_id: str | None = None
-    priority: str = "medium"
-    assignee_team: str | None = None
-    work_ref_type: str | None = None
-    work_ref_id: str | None = None
+    priority: str = Field(default="medium", max_length=32)
+    assignee_team: str | None = Field(default=None, max_length=120)
+    work_ref_type: str | None = Field(default=None, max_length=64)
+    work_ref_id: str | None = Field(default=None, max_length=200)
 
 
 class TaskUpdateIn(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=200)
-    description: str | None = None
-    status: str | None = None
-    priority: str | None = None
-    assignee_team: str | None = None
-    work_ref_type: str | None = None
-    work_ref_id: str | None = None
+    description: str | None = Field(default=None,
+                                    max_length=MAX_DESCRIPTION)
+    status: str | None = Field(default=None, max_length=32)
+    priority: str | None = Field(default=None, max_length=32)
+    assignee_team: str | None = Field(default=None, max_length=120)
+    work_ref_type: str | None = Field(default=None, max_length=64)
+    work_ref_id: str | None = Field(default=None, max_length=200)
 
 
 def _check_work_ref(payload_work_ref_type: str | None) -> None:

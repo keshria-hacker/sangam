@@ -261,6 +261,10 @@ async def create_chat(request: Request, db: AsyncSession = Depends(get_db), curr
         title = body.get("title", "New chat")
         if not isinstance(title, str):
             raise PreEffectRefusal(422,"Title must be text.")
+        # FIX21-BACKEND: a whitespace-only title saved a blank row
+        # in the sidebar (rename already refuses blank). Creation
+        # keeps the never-lose-work rule: fall back to the default.
+        title = title.strip() or "New chat"
         model_id = body.get("model")
         project_id = body.get("project_id")
         project = None
