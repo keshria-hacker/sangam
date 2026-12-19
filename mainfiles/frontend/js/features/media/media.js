@@ -68,7 +68,7 @@ function renderCreatePanel(bodyEl, panel, goTrack) {
       <section class="sg-panel sg-prompt-panel">
         <div class="sg-panel-head"><h3 class="sg-panel-title">New media job</h3></div>
         <textarea id="mjText" class="sg-prompt-box" rows="3"
-          placeholder="Describe it — a video, an image, music, text to voice, or an audio media id to transcribe…"
+          placeholder="Describe it — a video, an image, music, text to voice, or a recording to write out as text…"
           aria-label="Media job input"></textarea>
         <div class="sg-prompt-row">
           <select id="mjKind" class="provider-key-input" aria-label="Media job kind">
@@ -108,7 +108,7 @@ function renderCreatePanel(bodyEl, panel, goTrack) {
     const kind = kindInput.value;
     const text = textInput.value.trim();
     if (!text) {
-      status.textContent = kind === 'transcribe' ? 'Enter an audio media ID.' : 'Enter text or a prompt.';
+      status.textContent = kind === 'transcribe' ? 'Paste the code shown under the recording in the gallery.' : 'Enter text or a prompt.';
       markInvalid(textInput);
       return;
     }
@@ -175,9 +175,9 @@ function renderLocalEditPanel(bodyEl, panel, goTrack) {
         <div class="sg-prompt-row">
           <select data-le-op class="provider-key-input" aria-label="Edit to do"></select>
         </div>
-        <label class="settings-hint">Which media? Paste its ID from the gallery below — several, separated by commas, to join them
+        <label class="settings-hint">Which media? Copy the code shown under it in the gallery below — several codes, separated by commas, to join them
           <input data-le-ids class="provider-key-input" type="text"
-                 placeholder="e.g. a1b2c3d4e5f6" aria-label="Media to edit, by ID">
+                 placeholder="e.g. mj-a1b2c3d4e5f6" aria-label="Media to edit, by its gallery code">
         </label>
         <div data-le-fields></div>
         <div class="sg-prompt-row">
@@ -247,7 +247,7 @@ function renderLocalEditPanel(bodyEl, panel, goTrack) {
     if (runBtn.disabled) return;
     const mediaIds = panel.querySelector('[data-le-ids]').value
       .split(/[,\s]+/).map((v) => v.trim()).filter(Boolean);
-    if (!mediaIds.length) { status.textContent = 'Paste the ID of the media to edit — it is shown under each gallery item.'; markInvalid(panel.querySelector('[data-le-ids]')); return; }
+    if (!mediaIds.length) { status.textContent = 'Paste the code of the media to edit — it is shown under each gallery item.'; markInvalid(panel.querySelector('[data-le-ids]')); return; }
     const editOptions = {};
     fieldsBox.querySelectorAll('[data-le-field]').forEach((input) => {
       if (input.value !== '') editOptions[input.dataset.leField] = Number(input.value);
@@ -491,7 +491,7 @@ async function loadJobs(bodyEl) {
       if (j.status === 'succeeded' && r.images) resultHtml = r.images.map((im) => `<img src="${escapeHtml(im.url || '')}" alt="Generated image" class="media-result-img">`).join('');
       if (j.status === 'failed' && j.error) resultHtml = `<br>Error: ${escapeHtml(j.error.slice(0, 200))}`;
       if (j.status === 'cancelled') resultHtml = `<br>Cancelled — completed work was kept.`;
-      return `<article class="sg-card" data-job-id="${escapeHtml(j.id)}"><div class="sg-card-head"><strong>${escapeHtml(j.kind)}</strong><span class="kn-chip">${escapeHtml(j.status)}</span></div><div class="sg-card-body">${resultHtml}</div><div class="sg-card-foot">
+      return `<article class="sg-card" data-job-id="${escapeHtml(j.id)}"><div class="sg-card-head"><strong>${escapeHtml(j.kind)}</strong><span class="kn-chip">${escapeHtml(j.status)}</span></div><div class="sg-card-body">${resultHtml}</div><div class="sg-card-foot"><span class="settings-hint">Code: <code>${escapeHtml(j.id)}</code></span>
         ${['failed', 'cancelled'].includes(j.status)
           ? `<button class="btn-secondary btn-sm mj-retry-btn" type="button" data-job-id="${escapeHtml(j.id)}" aria-label="Retry ${escapeHtml(j.kind)} job ${escapeHtml(j.id)}">Retry</button>` : ''}
         <button class="btn-secondary btn-sm mj-refresh-btn" type="button" data-job-id="${escapeHtml(j.id)}" aria-label="Refresh ${escapeHtml(j.kind)} job ${escapeHtml(j.id)}">Refresh</button></div></article>`;

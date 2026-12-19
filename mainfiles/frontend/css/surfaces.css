@@ -1211,3 +1211,47 @@
   .poster-top-actions .poster-field{text-align:left;}
   .poster-top-actions [data-poster-png-scale]{width:9.5rem;}
 }
+
+/* FIX26-C: non-chat screens measured defects (probe_fix26_screens +
+   probe_fix26b_screens, real backend + Chromium 1440/390/320;
+   docs/planning/fix26/). Phone was already 44px-clean except the
+   calendar steppers' width; desktop had sub-40 outliers against
+   the 40px control system, settled-empty Activity panels kept
+   their loading reserves as blank space, and the Files section
+   summaries read as plain headings with no disclosure cue. */
+/* 1. Desktop outliers up to the 40px system (44px coarse). */
+.profile-popup-item{min-height:40px;}
+.sidebar-search input{min-height:40px;}
+.sidebar-search-filter{min-width:40px;height:40px;}
+.sg-segment,.sp-subnav-chip,.sg-prose-toggle{min-height:40px;}
+.advanced-section > summary,
+details.sg-panel-collapse > summary,
+.ds-guide > summary{display:flex;align-items:center;min-height:40px;}
+.sidebar-empty-hint-link{display:inline-flex;align-items:center;min-height:40px;}
+@media (pointer:coarse){
+  .profile-popup-item,.sg-segment,.sp-subnav-chip,
+  .tool-tab-body .sg-prose-toggle{min-height:44px;}
+  .sidebar-search-filter{min-width:44px;height:44px;}
+  [data-cal="prev"],[data-cal="next"]{min-width:44px;}
+}
+/* 2. Activity reserves are for the loading line only: once the
+   empty state settles (a plain hint, no role=status) the panel
+   takes its real height instead of holding 9rem of blank. */
+#liveRuns:has(>p[role="status"]:only-child){min-height:9rem;}
+#liveRuns:has(>p:not([role="status"]):only-child){min-height:0;}
+#needsYou:has(>p:not([role="status"]):only-child){min-height:0;}
+[data-crew-list]:not(:empty){min-height:0;}
+/* 3. Files: the two section summaries are disclosures, and now
+   look like it — chevron, weight, full 44px row. File-row
+   summaries inside the list keep their own look. */
+.files-workspace > details > summary{
+  display:flex;align-items:center;gap:var(--space-4);
+  min-height:44px;font-weight:600;cursor:pointer;list-style:none;}
+.files-workspace > details > summary::-webkit-details-marker{display:none;}
+.files-workspace > details > summary::before{
+  content:"›";font-size:var(--text-body);line-height:1;
+  color:var(--text-tertiary);transition:transform var(--dur-fast) var(--ease);}
+.files-workspace > details[open] > summary::before{transform:rotate(90deg);}
+.files-workspace > details > summary:focus-visible{
+  outline:2px solid var(--focus-ring);outline-offset:2px;
+  border-radius:var(--radius-sm);}

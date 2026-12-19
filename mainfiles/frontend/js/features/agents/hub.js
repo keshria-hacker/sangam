@@ -635,7 +635,7 @@ export async function renderAgentHub(bodyEl) {
       </div>
       <div class="sg-panel">
         <div class="sg-panel-head"><h3 class="sg-panel-title">Monday routines</h3></div>
-        <p class="settings-hint">Creates a disabled Monday 09:00 UTC automation. Enable it in Automations.</p>
+        <p class="settings-hint">Creates a disabled Monday 09:00 UTC automation. Enable it in Work › Automations.</p>
         <div class="hub-grid" id="hubRoutineTemplates"><p class="settings-hint" role="status">Loading routines…</p></div>
       </div>
       <div id="hubGroupChat"></div>
@@ -856,7 +856,7 @@ async function loadRoutineTemplates(bodyEl) {
         btn.disabled = true;
         try {
           const data = await (await apiFetch(`/routine-templates/${encodeURIComponent(slug)}/instantiate`, { method: 'POST' })).json();
-          showToast({ type: 'success', title: data.created ? `Routine "${data.name}" added (disabled)` : `Routine "${data.name}" already exists`, message: 'Enable it in Automations when you are ready.' });
+          showToast({ type: 'success', title: data.created ? `Routine "${data.name}" added (disabled)` : `Routine "${data.name}" already exists`, message: 'Enable it in Work › Automations when you are ready.' });
         } catch (err) {
           showToast({ type: 'error', title: 'Could not add routine', message: err?.message });
         } finally { btn.disabled = false; }
@@ -1819,7 +1819,6 @@ const AGENT_SUBVIEWS = [
   // feature tab (feature-tab count stays 25).
   { id: 'prompt-ide', label: 'Prompt IDE', icon: 'fa-flask' },
   { id: 'runs',      label: 'Agent runs', icon: 'fa-clock-rotate-left' },
-  { id: 'automations', label: 'Automations', icon: 'fa-clock' },
   { id: 'approvals', label: 'Approvals', icon: 'fa-shield-halved' },
 ];
 
@@ -1869,10 +1868,6 @@ async function renderAgentSubview(container, id) {
       await renderPromptIdeTab(container);
     } else if (id === 'runs') {
       await renderRunsHistory(container);
-    } else if (id === 'automations') {
-      const { renderAutomations } = await import('../automations/ui.js');
-      if (!container.isConnected) return;
-      await renderAutomations(container);
     } else if (id === 'approvals') {
       renderApprovalsView(container);
     }

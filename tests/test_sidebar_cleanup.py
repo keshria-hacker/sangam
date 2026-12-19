@@ -199,7 +199,10 @@ def test_filters_dialog_fields_stack_vertically():
     fields were unreachable by mouse. The override below must outrank
     it, or the "Show archived" checkbox is unclickable."""
     css = _read("css/style.css")
-    assert ".file-preview-dialog.chat-history-filter-dialog form:not([hidden]){display:grid" in css
+    # FIX26-C: fix22 folded this into the shared :is() field-dialog
+    # rule; same outranking grid, new selector spelling.
+    assert ".file-preview-dialog:is(.chat-history-filter-dialog" in css
+    assert "form:not([hidden]){display:grid" in css
 
 
 def test_new_chat_has_no_kbd_chip_and_profile_has_a_separator():

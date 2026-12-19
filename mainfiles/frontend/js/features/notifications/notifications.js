@@ -241,12 +241,14 @@ export function initNotifications() {
   };
   for (const bell of bells) bell.addEventListener('click', toggle);
   panel.querySelector('[data-notifications-close]')?.addEventListener('click', close);
-  // FIN-5 (M-P53): inbox cross-link — briefings live in Agents ›
+  // FIN-5 (M-P53): inbox cross-link — briefings live in Work ›
   // Automations, where each briefing automation has its Deliveries list.
+  // FIX26-C: that is the one Automations home; the Agents page no
+  // longer carries a second copy of the same screen.
   panel.querySelector('[data-notifications-briefings]')?.addEventListener('click', () => {
     close();
-    import('../tabs/tabs.js').then(({ showToolSub }) =>
-      showToolSub('agents', 'data-agentsub', 'automations'))
+    import('../tabs/tabs.js').then(({ showToolSection }) =>
+      showToolSection('work', 'automations'))
       .catch(() => showToast({ type: 'error', title: 'Could not open briefing deliveries', message: 'Reload Sangam and try again.' }));
   });
   // P3-66: push-channel cross-link — opens Settings (General, where the

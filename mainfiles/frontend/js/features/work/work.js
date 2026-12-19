@@ -18,7 +18,7 @@ import { wireSectionTabs, wireMoreGroup } from '../../shared/section_tabs.js';
 // row, the rest behind More. Plain labels; ids unchanged (deep links,
 // palette and section activators keep working).
 const SECTIONS = [
-  { id: 'agents',    group: 'primary', label: 'Agents',    desc: 'Run agents and teams, compare models, schedule automations.' },
+  { id: 'agents',    group: 'primary', label: 'Agents',    desc: 'Run agents and teams, and compare models.' },
   { id: 'code',      group: 'primary', label: 'Code',      desc: 'Describe a coding task, then review the changes.' },
   { id: 'workflows', group: 'primary', label: 'Workflows', desc: 'Build step-by-step workflows and run them.' },
   { id: 'activity',  group: 'primary', label: 'Activity',  desc: 'What is running now, and what finished.' },

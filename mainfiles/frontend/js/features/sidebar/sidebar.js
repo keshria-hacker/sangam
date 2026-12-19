@@ -797,6 +797,7 @@ async function searchHistory() {
 }
 
 function openHistoryFilters(trigger) {
+  trigger.setAttribute('aria-expanded', 'true');
   const dialog = document.createElement('dialog');
   dialog.className = 'file-preview-dialog chat-history-filter-dialog';
   dialog.setAttribute('aria-labelledby', 'chatHistoryFiltersTitle');
@@ -812,6 +813,7 @@ function openHistoryFilters(trigger) {
     </div>`;
     dialog.querySelector('[data-close]').addEventListener('click', () => dialog.close());
     dialog.addEventListener('close', () => {
+      trigger.setAttribute('aria-expanded', 'false');
       dialog.remove();
       if (trigger.isConnected) trigger.focus();
     });
@@ -902,6 +904,7 @@ function openHistoryFilters(trigger) {
   dialog.querySelector('[data-clear]').addEventListener('click', () => apply({}));
   dialog.querySelector('[data-cancel]').addEventListener('click', () => dialog.close());
   dialog.addEventListener('close', () => {
+    trigger.setAttribute('aria-expanded', 'false');
     lifetime.abort();
     dialog.remove();
     if (trigger.isConnected) trigger.focus();
