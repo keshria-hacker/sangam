@@ -610,7 +610,8 @@ async def _context_entries(
         sources_query.order_by(
             NotebookSource.created_at, NotebookSource.id))).all()
     entries: list[dict] = []
-    for source in sources:
+    summary_heads: dict[str, str] = {}
+    for index, source in enumerate(sources):
         # FIX28-B: fetch only what the entry can use. A summary
         # source with stored summary_text never needs its full text
         # (the old path hauled it — and ran RAG chunk retrieval for
@@ -639,10 +640,41 @@ async def _context_entries(
             if source.summary_len:
                 head = ""
                 if budget > used:
-                    head = await db.scalar(select(func.substr(
-                        NotebookSource.summary_text, 1,
-                        (budget - used) * 4 + 4)).where(
-                        NotebookSource.id == source.id)) or ""
+                    if source.id not in summary_heads:
+                        # FIX50-D: batch a run of consecutive
+                        # summary heads into one query (exact
+                        # per-source caps from simulating _fit_known
+                        # over the run; FIX46's per-source fetch was
+                        # 1+N queries — 22 measured for 20 summaries).
+                        # Peak stays budget-bounded: fitting heads
+                        # sum to the budget, and a truncating head
+                        # is the last one fetched.
+                        caps: dict[str, int] = {}
+                        simulated = used
+                        for ahead in sources[index:]:
+                            if ahead.context_mode != "summary" \
+                                    or not ahead.summary_len:
+                                break
+                            if budget <= simulated:
+                                break
+                            caps[ahead.id] = \
+                                (budget - simulated) * 4 + 4
+                            est = max(1, ahead.summary_len // 4)
+                            if simulated + est <= budget:
+                                simulated += est
+                            else:
+                                simulated = budget
+                                break
+                        head_case = case(*[
+                            (NotebookSource.id == sid,
+                             func.substr(
+                                 NotebookSource.summary_text, 1, cap))
+                            for sid, cap in caps.items()], else_="")
+                        summary_heads.update(dict((await db.execute(
+                            select(NotebookSource.id, head_case).where(
+                                NotebookSource.id.in_(list(caps)))
+                        )).all()))
+                    head = summary_heads.pop(source.id, "") or ""
                 fitted, note = _fit_known(head, source.summary_len)
                 entry = {"source_id": source.id, "kind": source.kind,
                          "ref": source.ref, "mode": "summary",
@@ -1129,28 +1161,74 @@ async def _structural_entries(
              if not any(t != other and t in other for other in all_terms)]
     if not terms:
         return [], summary
+    # FIX50-D: light columns + a streamed seed scan. Every note
+    # entity was hauled whole (200 x 20 KB in the bench: ~4.4 MB
+    # peak) and lower-cased on the loop to find seeds, although
+    # expansion needs only id/title/content-length (token trim)
+    # and at most STRUCTURAL_MAX_NOTES neighbours' text. The scan
+    # streams in small batches (exact Python lower() semantics,
+    # each batch dropped before the next); content is fetched
+    # afterwards only for surviving structural documents, capped
+    # at what the 2,000-token fitting below can ever ship.
     notes = (await db.execute(
-        select(NotebookNote).where(
-            NotebookNote.user_id == user_id,
-            NotebookNote.notebook_id == notebook.id)
+        select(NotebookNote.id, NotebookNote.title,
+               func.length(func.coalesce(NotebookNote.content, ""))
+               .label("content_len"))
+        .where(NotebookNote.user_id == user_id,
+               NotebookNote.notebook_id == notebook.id)
         .order_by(NotebookNote.created_at, NotebookNote.id)
-    )).scalars().all()
-    seeds = [r.id for r in notes
-             if any(t in (r.title or "").lower()
-                    or t in (r.content or "").lower() for t in terms)]
+    )).all()
+    seed_ids = {r.id for r in notes
+                if any(term in (r.title or "").lower() for term in terms)}
+    result = await db.stream(
+        select(NotebookNote.id, NotebookNote.content)
+        .where(NotebookNote.user_id == user_id,
+               NotebookNote.notebook_id == notebook.id)
+        .order_by(NotebookNote.created_at, NotebookNote.id)
+        .execution_options(yield_per=5))
+    try:
+        async for row in result:
+            if row.id in seed_ids:
+                continue
+            lowered = (row.content or "").lower()
+            if any(term in lowered for term in terms):
+                seed_ids.add(row.id)
+    finally:
+        await result.close()
+    seeds = [r.id for r in notes if r.id in seed_ids]
     if not seeds:
         return [], summary
     idx = (await db.execute(
-        select(NoteLinkIndex).where(NoteLinkIndex.notebook_id == notebook.id)
-    )).scalars().all()
+        select(NoteLinkIndex.source_note_id,
+               NoteLinkIndex.target_note_id)
+        .where(NoteLinkIndex.notebook_id == notebook.id)
+    )).all()
     expanded = structural_expand_labelled(
-        {r.id: {"id": r.id, "title": r.title, "content": r.content or ""}
+        {r.id: {"id": r.id, "title": r.title,
+                "content_len": int(r.content_len or 0)}
          for r in notes},
         [{"source_note_id": r.source_note_id,
           "target_note_id": r.target_note_id} for r in idx],
         seeds=seeds)
-    summary["seeds"] = [next(r.title for r in notes if r.id == s)
-                        for s in expanded["seeds"]]
+    titles = {r.id: r.title for r in notes}
+    summary["seeds"] = [titles[s] for s in expanded["seeds"]]
+    wanted = [doc["note_id"] for doc in expanded["documents"]
+              if doc["relation"] != "seed"]
+    heads: dict[str, str] = {}
+    if wanted:
+        # A fitting text is < 8,004 chars (2,000 tokens); a
+        # truncated one ships at most its first 8,000. The exact
+        # length already rode the light query (doc tokens), so
+        # the fitting decision below is unchanged.
+        heads = dict((await db.execute(
+            select(NotebookNote.id,
+                   func.substr(NotebookNote.content, 1, 8004))
+            .where(NotebookNote.id.in_(wanted),
+                   NotebookNote.user_id == user_id,
+                   NotebookNote.notebook_id == notebook.id))).all())
+    for doc in expanded["documents"]:
+        if doc["relation"] != "seed":
+            doc["content"] = heads.get(doc["note_id"]) or ""
     summary["trimmed"] = expanded["trimmed"]
     remaining = STRUCTURAL_MAX_TOKENS
     entries: list[dict] = []
@@ -1161,7 +1239,7 @@ async def _structural_entries(
                  "ref": doc["title"], "mode": "full",
                  "origin": "structural", "relation": doc["relation"],
                  "depth": doc["depth"], "seed_note_id": doc["seed_note_id"]}
-        est = _estimate_tokens(doc["content"])
+        est = doc["tokens"]  # == _estimate_tokens(whole content)
         if est <= remaining:
             entry["text"] = doc["content"]
             remaining -= est
@@ -1984,18 +2062,37 @@ async def expand_note_graph(
     periphery is trimmed first, seeds are never trimmed."""
     notebook = await _get_notebook(db, user.id, nb_id)
     await _get_note(db, user.id, nb_id, note_id)
+    # FIX50-D: light columns first (id/title/content-length);
+    # every note in the notebook was hauled whole (200 x 20 KB
+    # in the bench: ~4.5 MB peak) although graph order + token
+    # trimming need only lengths, and trimmed-away periphery is
+    # never shipped. Content is fetched in one query only for
+    # the surviving documents. Payload identical.
     rows = (await db.execute(
-        select(NotebookNote).where(NotebookNote.notebook_id == notebook.id)
-    )).scalars().all()
+        select(NotebookNote.id, NotebookNote.title,
+               func.length(func.coalesce(NotebookNote.content, ""))
+               .label("content_len"))
+        .where(NotebookNote.notebook_id == notebook.id))).all()
     idx = (await db.execute(
-        select(NoteLinkIndex).where(NoteLinkIndex.notebook_id == notebook.id)
-    )).scalars().all()
-    return expand_retrieval(
-        {r.id: {"id": r.id, "title": r.title, "content": r.content or ""}
+        select(NoteLinkIndex.source_note_id,
+               NoteLinkIndex.target_note_id)
+        .where(NoteLinkIndex.notebook_id == notebook.id))).all()
+    expanded = expand_retrieval(
+        {r.id: {"id": r.id, "title": r.title,
+                "content_len": int(r.content_len or 0)}
          for r in rows},
         [{"source_note_id": r.source_note_id,
           "target_note_id": r.target_note_id} for r in idx],
         seeds=[note_id], depth=depth, max_tokens=max_tokens)
+    wanted = [doc["note_id"] for doc in expanded["documents"]]
+    if wanted:
+        contents = dict((await db.execute(
+            select(NotebookNote.id, NotebookNote.content)
+            .where(NotebookNote.id.in_(wanted),
+                   NotebookNote.notebook_id == notebook.id))).all())
+        for doc in expanded["documents"]:
+            doc["content"] = contents.get(doc["note_id"]) or ""
+    return expanded
 
 
 # --------------------------------------------------------------- transforms

@@ -23,7 +23,7 @@ import json
 import zipfile
 from datetime import UTC, datetime, timedelta
 
-from fastapi import Depends, File, HTTPException, Query, UploadFile
+from fastapi import Depends, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from sqlalchemy import func, literal_column, select, update
@@ -32,6 +32,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .. import llm
 from ..auth import get_current_user
 from ..chat_depth import _collect_completion
+from ..conditional_json import conditional_json
 from ..chat_perfection import (
     AVATAR_MAX_BYTES, message_versions,
     parse_generation, push_version, render_chat_text, replace_code_block,
@@ -921,7 +922,8 @@ async def start_background_command_route(
 
 @router.get("/chats/{chat_id}/background-command/{job_id}")
 async def background_command_status(
-        chat_id: str, job_id: str, db: AsyncSession = Depends(get_db),
+        chat_id: str, job_id: str, request: Request = None,
+        db: AsyncSession = Depends(get_db),
         current_user=Depends(get_current_user)):
     from ..chat_remainder import get_job, job_out
 
@@ -930,4 +932,6 @@ async def background_command_status(
     if job is None:
         raise HTTPException(status_code=404,
                             detail="Background command not found")
-    return job_out(job)
+    # FIX50-D: 1.5 s poll; an unchanged running answer is
+    # 304/0 B, any status/error change ships whole at once.
+    return conditional_json(request, job_out(job))

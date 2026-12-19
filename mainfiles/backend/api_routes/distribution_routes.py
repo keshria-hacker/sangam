@@ -564,15 +564,27 @@ async def create_embed(payload: EmbedIn, request: Request,
 @router.get("/distribution/embeds")
 async def list_embeds(db: AsyncSession = Depends(get_db),
                       user=Depends(get_current_user)):
+    # FIX50-D: light columns — _widget_out never reads key_hash,
+    # but the full entity (and the usage rows' ids/day) hauled
+    # it for every widget on every list load. Payload identical.
     rows = (await db.execute(
-        select(EmbedWidget).where(EmbedWidget.user_id == user.id)
-        .order_by(desc(EmbedWidget.created_at)).limit(100))).scalars().all()
+        select(EmbedWidget.id, EmbedWidget.name,
+               EmbedWidget.agent_id, EmbedWidget.model_id,
+               EmbedWidget.pat_id, EmbedWidget.origins_json,
+               EmbedWidget.daily_message_limit,
+               EmbedWidget.daily_usd_cap, EmbedWidget.max_tokens,
+               EmbedWidget.enabled, EmbedWidget.revoked_at,
+               EmbedWidget.created_at)
+        .where(EmbedWidget.user_id == user.id)
+        .order_by(desc(EmbedWidget.created_at)).limit(100))).all()
     today = _now().date().isoformat()
     usage = {}
     if rows:
-        found = (await db.execute(select(EmbedUsage).where(
-            EmbedUsage.widget_id.in_([w.id for w in rows]),
-            EmbedUsage.day == today))).scalars().all()
+        found = (await db.execute(
+            select(EmbedUsage.widget_id, EmbedUsage.messages,
+                   EmbedUsage.est_cost_usd)
+            .where(EmbedUsage.widget_id.in_([w.id for w in rows]),
+                   EmbedUsage.day == today))).all()
         usage = {u.widget_id: u for u in found}
     return {"widgets": [_widget_out(w, usage.get(w.id)) for w in rows]}
 

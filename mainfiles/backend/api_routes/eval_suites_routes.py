@@ -572,12 +572,34 @@ async def get_suite(suite_id: str, db: AsyncSession = Depends(get_db),
                     user=Depends(get_current_user)):
     suite = await _owned_suite(db, suite_id, user.id)
     cases = await _suite_cases(db, suite.id)
+    # FIX50-D: light columns for the two embedded lists —
+    # _run_out never reads system_override and _proposal_out
+    # never reads prior_text, but every listed row hauled both
+    # whole (50 + 50 rows x 20 KB in the bench: ~2.5 MB peak
+    # for a 26 KB payload). Payload identical; run/proposal
+    # actions still load their row whole.
     runs = list((await db.execute(
-        select(EvalSuiteRun).where(EvalSuiteRun.suite_id == suite.id)
-        .order_by(desc(EvalSuiteRun.created_at)).limit(50))).scalars().all())
+        select(EvalSuiteRun.id, EvalSuiteRun.suite_id,
+               EvalSuiteRun.suite_version, EvalSuiteRun.cases_hash,
+               EvalSuiteRun.variant_label, EvalSuiteRun.kind,
+               EvalSuiteRun.models_json, EvalSuiteRun.judge_model,
+               EvalSuiteRun.summary_json, EvalSuiteRun.created_at)
+        .where(EvalSuiteRun.suite_id == suite.id)
+        .order_by(desc(EvalSuiteRun.created_at)).limit(50))).all())
     proposals = list((await db.execute(
-        select(EvalSuiteProposal).where(EvalSuiteProposal.suite_id == suite.id)
-        .order_by(desc(EvalSuiteProposal.created_at)).limit(50))).scalars().all())
+        select(EvalSuiteProposal.id, EvalSuiteProposal.suite_id,
+               EvalSuiteProposal.prompt_id, EvalSuiteProposal.title,
+               EvalSuiteProposal.rationale,
+               EvalSuiteProposal.candidate_text,
+               EvalSuiteProposal.source, EvalSuiteProposal.status,
+               EvalSuiteProposal.baseline_run_id,
+               EvalSuiteProposal.candidate_run_id,
+               EvalSuiteProposal.gate_verdict,
+               EvalSuiteProposal.override_reason,
+               EvalSuiteProposal.snapshot_version,
+               EvalSuiteProposal.created_at)
+        .where(EvalSuiteProposal.suite_id == suite.id)
+        .order_by(desc(EvalSuiteProposal.created_at)).limit(50))).all())
     return {"suite": _suite_out(suite, len(cases)),
             "cases": [_case_out(c) for c in cases],
             "runs": [_run_out(r) for r in runs],

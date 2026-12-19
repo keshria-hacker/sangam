@@ -262,8 +262,10 @@ def test_notebook_summary_sources_skip_full_fetch():
             _reset(seen)
             entries = await _context_entries(
                 db, "u1", notebook, q="query", budget_tokens=8000)
-            # sources + notes-length only: no per-file fetch, no RAG.
-            assert seen["n"] == 2
+            # sources + one batched summary-head fetch + notes
+            # length only: no per-file fetch, no RAG, no N+1
+            # (FIX50-D; FIX46's per-source head fetch measured 22).
+            assert seen["n"] == 3
             assert [e["text"] for e in entries] == [
                 f"summary {i}" for i in range(20)]
 
@@ -375,11 +377,13 @@ def test_hunt_campaign_list_skips_report_json():
             await db.commit()
             _reset(seen)
             out = await list_campaigns(db=db, user=USER)
+            # FIX50-D: scope omitted from the list (detail whole).
             assert out == {"campaigns": [{
-                "id": "hc1", "name": "c1", "scope": {"target": "example"},
+                "id": "hc1", "name": "c1",
                 "status": "active", "current_stage": "new",
                 "run_id": "run1"}]}
-            assert not any("report_json" in s for s in seen["statements"])
+            assert not any("report_json" in s or "scope_json" in s
+                           for s in seen["statements"])
 
     asyncio.run(run())
 

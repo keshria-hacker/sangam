@@ -618,15 +618,21 @@ async def list_campaigns(db: AsyncSession = Depends(get_db),
                          user=Depends(get_current_user)):
     # FIX28-B: light columns — the list never shows report_json,
     # but the full entity hauled it (Text) for every campaign.
+    # FIX50-D: scope_json joined the haul — no screen reads the
+    # list at all (the hunt panel loads the chosen campaign
+    # whole from detail), but every row hauled, parsed and
+    # shipped its full scope (100 campaigns in the bench:
+    # 2.05 MB payload). ``scope`` is omitted, not emptied; the
+    # detail route still returns it whole.
     rows = (await db.execute(
         select(HuntCampaign.id, HuntCampaign.name,
-               HuntCampaign.scope_json, HuntCampaign.status,
+               HuntCampaign.status,
                HuntCampaign.current_stage, HuntCampaign.run_id)
         .where(HuntCampaign.user_id == user.id)
         .order_by(HuntCampaign.created_at.desc())
     )).all()
     return {"campaigns": [
-        {"id": row.id, "name": row.name, "scope": _scope_of(row),
+        {"id": row.id, "name": row.name,
          "status": row.status, "current_stage": row.current_stage,
          "run_id": row.run_id}
         for row in rows

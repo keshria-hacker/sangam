@@ -187,21 +187,8 @@ export function formatNumber(value, options) {
   try { return new Intl.NumberFormat(getLanguageMeta().locale, options).format(value); }
   catch { return String(value); }
 }
-export function formatDate(value, options = { dateStyle: 'medium' }) {
-  const d = value instanceof Date ? value : new Date(value);
-  if (Number.isNaN(d.getTime())) return '';
-  try { return new Intl.DateTimeFormat(getLanguageMeta().locale, options).format(d); }
-  catch { return d.toLocaleDateString(); }
-}
 /** BCP-47 tag for browser speech recognition / synthesis. */
 export function speechLocale(code = lang) { return getLanguageMeta(code).locale; }
-
-/** Reply language: 'follow' tracks the interface language live;
- * 'auto' still matches the language the person writes in. */
-export function effectiveReplyLanguage(setting, uiLang = lang) {
-  if (setting === 'follow') return uiLang;
-  return setting || 'auto';
-}
 
 /** Label the DOM. Elements opt in with data-i18n (text),
  * data-i18n-aria, data-i18n-placeholder, data-i18n-title. */
