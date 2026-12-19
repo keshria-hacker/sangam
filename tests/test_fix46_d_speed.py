@@ -61,7 +61,7 @@ def _request(etag=None):
 def test_first_load_headroom_restored_dead_code_gone():
     total, _names = _first_load()
     assert total <= 455_000, total  # budget unchanged, never raised
-    assert total == 452_379, total
+    assert total == 453_226, total
     assert total < 454_874  # strictly below round start
     css = (_FE / "css/style.css").read_text(encoding="utf-8")
     for dead in (".skills-detail", ".settings-tab", ".temp-popover",

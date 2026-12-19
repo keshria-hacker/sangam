@@ -1501,8 +1501,7 @@ details.sg-panel-collapse > summary,
       fully usable on Email/Calendar at every width. One disabled
       state for fields, mirroring the FIX37-C button opacity so the
       words stay readable; the label row stops inviting a tap.
-      (Form-state mechanism after Origin UI / Kibo UI patterns,
-      credited in docs/planning/fix46/FIX46-C.md; no branding.) */
+      (Form-state mechanism credited in docs/planning/fix46/FIX46-C.md.) */
 .tool-tab-body :is(input,select,textarea):disabled{
   opacity:.75;cursor:not-allowed;background:var(--surface-sunken);}
 .tool-tab-body label:has(> input:disabled){
