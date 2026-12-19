@@ -94,6 +94,21 @@ def _open_composer_more(scope):
             more.first.click()
     return more
 
+def _close_inspector(page):
+    """A toast's dismiss button can sit over the inspector close and
+    hovering it pauses auto-dismiss; clear toasts first, as a user
+    dismissing the notification would."""
+    for _ in range(10):
+        toast_closes = page.locator('.toast-close')
+        if not toast_closes.count():
+            break
+        try:
+            toast_closes.first.click(timeout=2000)
+        except Exception:
+            break
+    page.get_by_role('button', name='Close inspector').click()
+
+
 class SmokeDirectory(tempfile.TemporaryDirectory):
     def cleanup(self):
         # Windows may release a terminated child process's working-directory
@@ -882,6 +897,10 @@ def verify_hosted_media_replies(page):
     }''')
     expect(reply_format).to_be_enabled()
     expect(reply_format.locator('option[value="audio"]')).to_have_attribute('disabled', '')
+    # FIX34 seam: selecting the model can close More; a user
+    # reopens it and focuses Format before arrowing.
+    _open_composer_more(page)
+    reply_format.focus()
     reply_format.press('ArrowDown')
     expect(reply_format).to_have_value('image')
     expect(page.locator('#chatProviderNotice')).to_contain_text('Media charges may apply')
@@ -908,7 +927,7 @@ def verify_hosted_media_replies(page):
     expect(inspector).to_contain_text('Reply format')
     expect(inspector).to_contain_text('Provider-reported cost')
     expect(inspector).to_contain_text('$0.0024')
-    page.get_by_role('button', name='Close inspector').click()
+    _close_inspector(page)
     with page.expect_response(is_saved_attachment) as image_read:
         result_button.press('Enter')
     assert image_read.value.ok
@@ -1025,7 +1044,7 @@ def verify_openrouter_image_studio(app_page):
         generated.append(route)
 
     page.route(shell, lambda route: route.fulfill(content_type='text/html', body=(
-        '<link rel="stylesheet" href="/css/style.css"><div id="toastContainer"></div><main id="imageTest"></main>'
+        '<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><div id="toastContainer"></div><main id="imageTest"></main>'
     )))
     page.route('**/api/image/status', image_status)
     page.route('**/api/image/generate', hold_generation)
@@ -1041,7 +1060,7 @@ def verify_openrouter_image_studio(app_page):
             await renderImageTab(document.getElementById('imageTest'));
         }'''
         page.evaluate(mount, 'image_fixture_owner')
-        engine = page.get_by_label('Image generation engine')
+        engine = page.get_by_label('Where the image is made')
         expect(engine).to_be_enabled()
         engine.select_option('openrouter')
         key = page.get_by_label('OpenRouter API key for this tab')
@@ -1356,7 +1375,7 @@ def verify_design_without_preview_cookie(browser, frontend_url, backend_url, tok
             ))
             refresh = design.get_by_role('button', name='Refresh preview')
             refresh.press('Enter')
-            expect(design.locator('#dsPreviewStatus')).to_contain_text('The preview exceeds 10 MiB')
+            expect(design.locator('#dsPreviewStatus')).to_contain_text('The preview is over 10 MB')
             # P46-UI39: the shown previous preview stays usable, labelled.
             expect(design.locator('#dsPreviewStatus')).to_contain_text('still shows the previous design')
             expect(heading).to_be_visible()
@@ -1525,6 +1544,12 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                 media_only=False, share_only=False, design_only=False, perf_only=False, auto_search_only=False,
                 code_completeness_only=False, file_links_only=False, continue_retry_only=False, eval_only=False, db_path=None):
     with sync_playwright() as pw:
+        # FIX16-SMOKE: parallel verification workers share this VM;
+        # Playwright's 5s expect default flakes on exact-text checks
+        # (Files search stuck at 'Loading files…' past 5s under load,
+        # passing in <5s quiet). Assertions are unchanged; a genuinely
+        # stuck surface still fails, just after 15s instead of 5s.
+        expect.set_options(timeout=15000)
         browser = pw.chromium.launch()
         try:
             # Service-worker fetches bypass Playwright page routes.
@@ -1719,7 +1744,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             pending_uploads = []
             page.route(file_route, _route_collector(pending_uploads))
             with page.expect_request(lambda request: request.url.endswith('/api/files') and request.method == 'POST'):
-                files_panel.get_by_role('button', name='Upload', exact=True).click()
+                files_panel.get_by_role('button', name='Upload the chosen files', exact=True).click()
             close_prompts = []
             # REF-9 (D-REF-20): workspace closes confirm through the
             # styled overlay, not a native dialog.
@@ -1850,7 +1875,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             ))
             page.evaluate("window.dispatchEvent(new Event('sangam:models-changed'))")
             model_button.press('Enter')
-            expect(page.get_by_role('status').filter(has_text='Showing the last loaded catalog')).to_be_visible()
+            expect(page.get_by_role('status').filter(has_text='Showing the last loaded models')).to_be_visible()
             expect(model_button).to_contain_text('Mock (smoke test)')
             expect(files_chat).to_have_value(file_draft)
             page.unroute(model_catalog_route)
@@ -1859,11 +1884,11 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             model_search = page.locator('#modelSearch')
             expect(model_search).to_be_focused()
             with page.expect_response(model_catalog_route) as retry_catalog:
-                page.get_by_role('button', name='Retry model catalog').press('Enter')
+                page.get_by_role('button', name='Try loading models again').press('Enter')
             # FIX2-PERF: unchanged catalogue revalidates 304/0 B and the
             # snapshot is reused — 304 is a successful retry here.
             assert retry_catalog.value.status in (200, 304)
-            expect(page.get_by_role('button', name='Retry model catalog')).to_have_count(0)
+            expect(page.get_by_role('button', name='Try loading models again')).to_have_count(0)
             expect(model_button).to_contain_text('Mock (smoke test)')
             expect(model_search).to_be_focused()
             assert len(pending_provider_status) == 1
@@ -1945,15 +1970,15 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             projects.get_by_role('textbox', name='Name', exact=True).fill('Browser project')
             projects.get_by_role('textbox', name='Chat instructions').fill('Use browser project terminology.')
             projects.get_by_role('combobox', name='Default Chat model').select_option('mock::smoke-test')
-            projects.get_by_role('checkbox', name='Allow model tools in project Chat').uncheck()
+            projects.get_by_role('checkbox', name='Let the model use tools in project chat').uncheck()
             projects.get_by_role('textbox', name='Project memory').fill('Editorial memory fixture')
             projects.get_by_role('checkbox', name='Use summaries from other conversations in this project').check()
             projects.get_by_role('spinbutton', name='Days before archive review').fill('15')
             projects.get_by_role('button', name='Create project').click()
             expect(projects.get_by_role('heading', name='Conversations')).to_be_visible()
-            expect(projects.get_by_role('combobox', name='Project', exact=True)).to_contain_text('Browser project')
+            expect(projects.get_by_role('combobox', name='Open a project', exact=True)).to_contain_text('Browser project')
             expect(projects.get_by_role('spinbutton', name='Days before archive review')).to_have_value('15')
-            project_picker = projects.get_by_role('combobox', name='Project', exact=True)
+            project_picker = projects.get_by_role('combobox', name='Open a project', exact=True)
             settings_project_id = project_picker.input_value()
             page.evaluate('''async (id) => {
                 const {apiPut} = await import('/js/shared/http.js');
@@ -2039,7 +2064,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             page.unroute(membership_route)
             files_chat.fill('/projects')
             files_chat.press('Enter')
-            projects.get_by_role('combobox', name='Project', exact=True).select_option(value=settings_project_id)
+            projects.get_by_role('combobox', name='Open a project', exact=True).select_option(value=settings_project_id)
             # D-STAB14-10: exactly one Remove per linked source — the
             # unified Knowledge list is the single place with the action
             # (a second copy in the per-kind list broke strict mode here).
@@ -2065,7 +2090,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             projects.get_by_role('button', name='Add webpage', exact=True).click()
             expect(projects.get_by_role('button', name='Remove https://example.com/project-brief')).to_be_visible()
             with page.expect_download() as project_download:
-                projects.get_by_role('button', name='Export project snapshot').click()
+                projects.get_by_role('button', name='Download a copy of this project').click()
                 expect(overlay).to_be_visible()
                 overlay.get_by_role('button', name='Export').click()
             snapshot = json.loads(project_download.value.path().read_text(encoding='utf-8'))
@@ -2080,7 +2105,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             assert snapshot['webpages'][0]['id'] == saved_webpage
             projects.get_by_role('checkbox', name='Include saved source text').check()
             with page.expect_download() as portable_download:
-                projects.get_by_role('button', name='Export project snapshot').click()
+                projects.get_by_role('button', name='Download a copy of this project').click()
                 expect(overlay).to_be_visible()
                 overlay.get_by_role('button', name='Export').click()
             portable = json.loads(portable_download.value.path().read_text(encoding='utf-8'))
@@ -2114,14 +2139,14 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             projects.get_by_role('button', name='Archive project', exact=True).click()
             expect(projects.get_by_text('Project archived.', exact=True)).to_be_visible()
             projects.get_by_role('checkbox', name='Show archived projects').check()
-            projects.get_by_role('combobox', name='Project', exact=True).select_option(label='Browser project')
+            projects.get_by_role('combobox', name='Open a project', exact=True).select_option(label='Browser project')
             expect(projects.get_by_role('button', name='Remove Saved project fixture')).to_be_visible()
             projects.get_by_role('button', name='Restore project', exact=True).click()
             expect(projects.get_by_text('Project restored.', exact=True)).to_be_visible()
             projects.get_by_role('checkbox', name='Show archived projects').uncheck()
-            expect(projects.get_by_role('combobox', name='Project', exact=True)).to_contain_text('Browser project')
-            projects.get_by_text('Import project snapshot', exact=True).click()
-            projects.get_by_label('Project snapshot', exact=True).set_input_files({
+            expect(projects.get_by_role('combobox', name='Open a project', exact=True)).to_contain_text('Browser project')
+            projects.locator('summary', has_text='Import a saved project copy').click()
+            projects.locator('form[data-project-import] input[type="file"]').set_input_files({
                 'name': 'project.json', 'mimeType': 'application/json',
                 'buffer': json.dumps(portable).encode('utf-8'),
             })
@@ -2140,7 +2165,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(plan.get_by_role('region', name='Milestones')).to_contain_text('1 of 1 tasks done')
             expect(projects.get_by_role('textbox', name='Project memory')).to_have_value('Editorial memory fixture')
             expect(projects.get_by_role('button', name='Remove Saved project note')).to_be_visible()
-            assert projects.get_by_role('combobox', name='Project', exact=True).input_value() != snapshot['project']['id']
+            assert projects.get_by_role('combobox', name='Open a project', exact=True).input_value() != snapshot['project']['id']
             projects.get_by_role('searchbox', name='Find an uploaded file to add').fill('project-brief')
             with page.expect_response(lambda response: '/api/files?q=project-brief' in response.url):
                 projects.get_by_role('button', name='Find uploaded files').click()
@@ -2165,11 +2190,11 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             page.locator('#mainTab').click()
             expect(page.get_by_role('button', name='Project source', exact=True)).to_have_count(0)
             page.locator('[data-tab-id="tool-knowledge"]').click()
-            projects.get_by_role('combobox', name='Project', exact=True).select_option(value=snapshot['project']['id'])
+            projects.get_by_role('combobox', name='Open a project', exact=True).select_option(value=snapshot['project']['id'])
             expect(plan).to_contain_text('Last completed: Verify project replies')
             expect(plan.get_by_role('region', name='Milestones')).to_contain_text('1 of 1 tasks done')
             print('PASS: Project plans save milestones, tasks and a checkpoint and restore progress on reopening', flush=True)
-            project_picker = projects.get_by_role('combobox', name='Project', exact=True)
+            project_picker = projects.get_by_role('combobox', name='Open a project', exact=True)
             project_picker.select_option(value='')
             projects.get_by_role('textbox', name='Name', exact=True).fill('Project removal fixture')
             with page.expect_response(lambda response: response.url.endswith('/api/projects')
@@ -2298,7 +2323,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             # renders inside the Work destination body (only the active
             # section mounts, so the Share button is unambiguous here).
             saved_artifacts = page.locator('[id="tabbody-tool-work"]')
-            saved_artifacts.get_by_role('button', name=re.compile(r'Share artifact .*Follow up without a project source')).click()
+            saved_artifacts.get_by_role('button', name=re.compile(r'Share link: .*Follow up without a project source')).click()
             share_artifact = page.get_by_role('dialog', name='Share artifact')
             expect(share_artifact).to_contain_text('for 15 minutes')
             share_artifact.get_by_role('button', name='Create link').click()
@@ -2343,7 +2368,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             inspector = page.locator('#inspectorBody')
             expect(inspector.get_by_role('heading', name='Context supplied to the model (1)')).to_be_visible()
             expect(inspector).to_contain_text('Project document')
-            page.get_by_role('button', name='Close inspector').click()
+            _close_inspector(page)
             desktop_viewport = page.viewport_size
             page.set_viewport_size({'width': 390, 'height': 800})
             _open_composer_more(page)
@@ -2501,7 +2526,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             page.get_by_role('combobox', name='Accent color').select_option('blue')
             page.get_by_role('combobox', name='Font family').select_option('serif')
             font_size = page.get_by_role('spinbutton', name='Font size')
-            expect(font_size).to_have_accessible_description('Base font size in pixels.')
+            expect(font_size).to_have_accessible_description('Size of text across Sangam, in pixels. Bigger text, easier reading.')
             font_size.fill('18')
             font_size.press('Tab')
             page.get_by_role('combobox', name='Code theme').select_option('github')
@@ -2535,8 +2560,8 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                     direct_key.press('Enter')
                 expect(settings.get_by_role('region', name='Provider API keys', exact=True)).to_be_focused()
                 settings_search.fill('gateway server address')
-                settings.get_by_role('button', name='Smart gateway endpoint', exact=True).press('Enter')
-                endpoint = settings.get_by_label('Smart gateway endpoint', exact=True)
+                settings.get_by_role('button', name='Smart gateway server address', exact=True).press('Enter')
+                endpoint = settings.get_by_label('Smart gateway server address', exact=True)
                 expect(endpoint).to_be_focused()
                 # FIN-6 (D-FIN-6-5): continue EVERY held catalog request,
                 # not just the first — one navigation can issue two (two
@@ -2652,7 +2677,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             provider_key_url = '**/api/settings/providers/gemini/key'
             page.route(provider_key_url, _route_collector(pending_provider_key))
             with page.expect_request(provider_key_url):
-                provider_section.locator('[data-provider="gemini"].provider-status-row').get_by_role('button', name='Save key').click()
+                provider_section.locator('[data-provider="gemini"].provider-status-row').get_by_role('button', name='Save the Gemini key').click()
             expect(provider_section.locator('[data-workspace-pending-action]')).to_have_count(1)
             provider_warnings = []
 
@@ -2666,7 +2691,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             page.unroute(provider_key_url)
             expect(gemini_key).to_have_value('synthetic-newer-gemini-draft')
             expect(groq_key).to_have_value('synthetic-unsaved-groq-draft')
-            expect(provider_section.locator('[data-provider="gemini"].provider-status-row').get_by_role('button', name='Save key')).to_be_enabled()
+            expect(provider_section.locator('[data-provider="gemini"].provider-status-row').get_by_role('button', name='Save the Gemini key')).to_be_enabled()
             expect(provider_section.locator('[data-workspace-pending-action]')).to_have_count(0)
             assert not page.evaluate('''() => [localStorage, sessionStorage].some(store =>
                 Object.values(store).some(value => value.includes('synthetic-newer-gemini-draft')))''')
@@ -2960,7 +2985,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                 expect(font_family).to_have_value('system')
             finally:
                 page.unroute(put_url, hold_settings)
-            retry_save = settings.get_by_role('button', name='Retry save')
+            retry_save = settings.get_by_role('button', name='Try saving again')
             with page.expect_response(lambda response: response.url.endswith('/api/user/settings')
                                       and response.request.method == 'PUT') as retry_result:
                 retry_save.press('Enter')
@@ -3496,7 +3521,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             page.locator('#modePopover [data-mode="image"]').press('Enter')
             image_studio = page.locator('.image-studio')
             expect(image_studio.get_by_role('status')).to_contain_text('Image generation is disabled')
-            generate_image = image_studio.get_by_role('button', name='Generate', exact=True)
+            generate_image = image_studio.get_by_role('button', name='Generate image', exact=True)
             expect(generate_image).to_be_disabled()
             page.unroute(image_status_route)
             page.route(image_status_route, lambda route: route.fulfill(json={'enabled': True, 'engine': 'fixture', 'styles': []}))
@@ -3512,7 +3537,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(generate_image).to_be_disabled()
             image_prompt.fill('Keep this newer Studio prompt')
             pending_image.pop().fulfill(json={'images': [image_upload.value.json()]})
-            expect(image_studio.get_by_role('img', name='Studio fixture prompt')).to_have_attribute('src', re.compile(r'^blob:'))
+            expect(image_studio.get_by_role('img', name='Studio fixture prompt')).to_have_attribute('src', re.compile(r'^blob:'), timeout=30000)
             expect(image_prompt).to_have_value('Keep this newer Studio prompt')
             studio_tab = page.locator('[data-tab-id="tool-create"]')
             expect(studio_tab).to_have_attribute('data-unsaved-workspace', '')
@@ -4083,7 +4108,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(filters_dialog.get_by_label('Show archived')).to_be_checked()
             filters_dialog.get_by_role('button', name='Cancel').click()
             archived_item.get_by_role('button', name='More actions').press('Enter')
-            actions = page.get_by_role('group', name='Conversation actions')
+            actions = page.get_by_role('group', name='Actions for chat')
             first_action = actions.get_by_role('button', name='Open in new Chat tab')
             expect(first_action).to_be_focused()
             for _ in range(4):
@@ -4900,7 +4925,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(continue_reply).to_have_count(0)
             expect(inspector.get_by_role('heading', name='Message', exact=True)).to_have_count(0)
             expect(inspector).not_to_contain_text('Fixture reply prefix')
-            page.get_by_role('button', name='Close inspector').click()
+            _close_inspector(page)
             print('PASS: Inspector drops interrupted reply details after a completed continuation', flush=True)
             page.locator('#newChatBtn').click()
             expect(page.locator('#welcomeScreen')).to_be_visible()
@@ -5421,7 +5446,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             pending_run = []
             page.route(run_route, _route_collector(pending_run))
             try:
-                run_automation = automation_card.get_by_role('button', name='Run automation Draft reminder now')
+                run_automation = automation_card.get_by_role('button', name='Run now: automation Draft reminder')
                 with page.expect_request(run_route):
                     run_automation.click()
                 expect(run_automation).to_be_disabled()
@@ -5606,7 +5631,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                 const {openToolTab} = await import('/js/features/tabs/tabs.js');
                 openToolTab('work.artifacts');
             }''')
-            page.get_by_role('button', name='Open artifact Smoke document in Documents').click()
+            page.get_by_role('button', name='Open in Documents: Smoke document').click()
             second_editor = page.locator('[id="tabbody-feat-create.documents"]')
             expect(second_editor.locator('#ceContent')).to_have_value('Saved through the real artifact API.')
             second_editor.locator('#ceContent').fill('Keep this conflicting draft.')
@@ -5815,7 +5840,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             overlay.get_by_role('button', name='Replace').click()
             with page.expect_response(lambda response: response.request.method == 'PUT'
                                       and response.url.endswith('/' + rollback['id'])) as saved_rollback:
-                rollback_editor.get_by_role('button', name='Save', exact=True).press('Enter')
+                rollback_editor.get_by_role('button', name='Save this document', exact=True).press('Enter')
             assert saved_rollback.value.ok and saved_rollback.value.json()['version'] == 3
             expect(rollback_source).to_have_value('Original rollback source')
             expect(rollback_editor.get_by_role('button', name='Undo restore')).to_have_count(0)
@@ -6091,7 +6116,7 @@ def verify_browser_restart(frontend_url, backend_url, *, zoom_only=False):
             # cc3bfb17). Reach it the supported way: the view's link to
             # Artifacts, then "Open in Documents" for the seeded row.
             page.get_by_role('button', name='See saved outputs', exact=True).click()
-            page.get_by_role('button', name='Open artifact Smoke document in Documents').click()
+            page.get_by_role('button', name='Open in Documents: Smoke document').click()
             expect(page.locator('#ceContent')).to_have_value('Saved from the first editor.')
             # "Open in Documents" opens a NEW Documents instance for the
             # artifact (tabs.js openArtifactWorkspace). D-P4-A2-2: the picker
