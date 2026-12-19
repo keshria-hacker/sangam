@@ -15825,11 +15825,11 @@ def verify_hub_run_panel_model_picker(page, url):
         assert page.evaluate(
             "document.querySelector('#hubRunModel option[value=\"plain\"]').disabled") is True
         expect(page.locator('#hubRunModel option[value="plain"]')).to_contain_text(
-            'no tool calling')
+            'cannot use tools')
         assert page.evaluate(
             "document.getElementById('hubRunModel').value") == 'tooler'
         expect(page.locator('#hubRunModelNote')).to_contain_text(
-            'Tool model (fixture) — supports tool calling')
+            'Tool model (fixture) — can use tools')
         expect(page.locator('#hubRunModelNote')).to_contain_text('broken-provider')
         page.locator('#hubTask').fill('Research X')
         page.locator('#hubRunBtn').click()
@@ -15868,7 +15868,7 @@ def verify_hub_run_panel_model_picker(page, url):
         page.locator('#hubTask').fill('Research Y')
         page.locator('#hubRunBtn').click()
         expect(page.locator('#hubLog')).to_contain_text(
-            'does not support tool calling')
+            'cannot use tools')
         assert len(state['runs']) == 2, state['runs']
         print('PASS: Hub run panel blocks a tool-needing run when no model '
               'supports tool calling (no request sent)')
