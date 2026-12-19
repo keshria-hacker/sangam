@@ -71,10 +71,24 @@ _RM_FLAG = r"(?:-[a-zA-Z]*[rf][a-zA-Z]*\b|--recursive\b|--force\b)"
 _CHMOD_TARGET = (
     # FIX28-SEC: /home/<user>/. and /etc/. (the dot spelling of
     # a protected root) bypassed the bare-root list.
-    r"(?:/+(?:\.)?|~[A-Za-z0-9_-]*(?:/\.)?|\$(?:HOME|\{HOME\})(?:/\.)?"
-    r"|\./?|\.\./?"
-    r"|/+home(?:/[^/\s'\"]+)?(?:/\.)?"
-    r"|/+" + _SYSTEM_ROOTS + r"(?:/\.)?)")
+    # FIX29-SEC: the /*-glob spelling of every protected root
+    # (/*, /etc/*, ~/*, $HOME/*, ./*, ../*) was only ask-tier —
+    # the rm target list knew /*, the chmod list did not.
+    r"(?:/+(?:\.|\*)?|~[A-Za-z0-9_-]*(?:/(?:\.|\*)|/)?"
+    r"|\$(?:HOME|\{HOME\})(?:/(?:\.|\*)|/)?"
+    r"|\.(?:/(?:\.|\*)|/)?|\.\.(?:/(?:\.|\*)|/)?"
+    r"|/+home(?:/[^/\s'\"]+)?(?:/(?:\.|\*)|/)?"
+    r"|/+" + _SYSTEM_ROOTS + r"(?:/(?:\.|\*)|/)?)")
+# FIX29-SEC: writing onto a system or credential file is the
+# device-write twin — echo >> ~/.ssh/authorized_keys plants a
+# login key, > /etc/passwd or ~/.bashrc breaks/persists, and
+# none of it was even ask-tier. Scoped writes (./out,
+# ~/.config/app/config) and reads (cat /etc/passwd) stay allowed.
+_SYSTEM_WRITE_TARGET = (
+    r"(?:/etc/|/root/|~[A-Za-z0-9_-]*/\.ssh/"
+    r"|\$\{?HOME\}?/\.ssh/|/home/[^/\s'\"]+/\.ssh/"
+    r"|(?:~[A-Za-z0-9_-]*|\$\{?HOME\}?)"
+    r"/\.(?:bashrc|zshrc|profile|bash_profile|zshenv)\b)")
 _GIT_FORCE = (r"(?:--force(?!-with-lease)\b"
               r"|(?<![-\w])-[a-zA-Z]*f[a-zA-Z]*\b)")
 # FIX27-SEC: HEAD:refs/heads/main is the default branch spelled
@@ -100,7 +114,12 @@ DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
     (
         "destructive-bash/mkfs",
         # FIX28-SEC: mke2fs/mkswap are mkfs under other names.
-        re.compile(r"\b(?:mkfs|mke2fs|mkswap)\b"),
+        # FIX29-SEC: cryptsetup luksFormat / sgdisk --zap /
+        # pvcreate on a device destroy its contents the same way.
+        re.compile(r"\b(?:mkfs|mke2fs|mkswap)\b"
+                   r"|\bcryptsetup\b[^;&|]*\bluksFormat\b"
+                   r"|\bsgdisk\b[^;&|]*--zap"
+                   r"|\b(?:pvcreate|vgcreate)\b[^;&|]*\s/dev/"),
         "Formatting a filesystem is irreversible from the agent. "
         "Run it by hand outside Sangam if you really mean it.",
     ),
@@ -136,6 +155,21 @@ DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "workspace file instead.",
     ),
     (
+        # FIX29-SEC: redirect/tee/cp onto a system or credential
+        # file (see _SYSTEM_WRITE_TARGET) — planting an SSH key
+        # or overwriting /etc/passwd / a shell rc file.
+        "destructive-bash/system-write",
+        re.compile(
+            r"(?:>>?\s*['\"]?" + _SYSTEM_WRITE_TARGET
+            + r"|\btee\b[^;&|]*\s['\"]?" + _SYSTEM_WRITE_TARGET
+            + r"|\b(?:cp|mv|install)\b[^;&|]*\s['\"]?"
+            + _SYSTEM_WRITE_TARGET
+            + r"[^\s'\"]*['\"]?(?:;|$|&))"),
+        "Writing onto a system or credential file can plant a "
+        "login key or break the host. Write inside the workspace "
+        "instead.",
+    ),
+    (
         "destructive-bash/fork-bomb",
         # FIX7-JARVIS: a named bomb (bomb(){ bomb|bomb& };bomb)
         # bypassed the colon-only pattern.
@@ -165,11 +199,15 @@ DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         # scoped find ./build -delete stays allowed.
         # FIX28-SEC: find <root> -exec rm … is -delete spelled
         # as an exec; only the -delete form was denied.
+        # FIX29-SEC: find ./. , ./.. and ../.. spell the current/
+        # parent directory the ./ and ../ forms already deny, and
+        # -exec shred/truncate destroys matches like -exec rm.
         re.compile(r"\bfind\b\s+(?:/+|~[A-Za-z0-9_-]*/?|\$\{?HOME\}?/?"
-                   r"|\.\.?/?(?=\s)"
+                   r"|\.\.?/?(?=\s)|\./\.\.?/?(?=\s)"
+                   r"|(?:\.\./)+\.\.(?=\s)"
                    r"|/+(?:etc|usr|var|home|root|opt|boot)\b[^;&|]*?)"
                    r"[^;&|]*(?:\s-delete\b|\s-exec(?:dir)?\s+"
-                   r"(?:sudo\s+)?rm\b)"),
+                   r"(?:sudo\s+)?(?:rm|shred|truncate)\b)"),
         "Deleting everything under a root/home/system directory is "
         "irreversible. Scope the delete to a workspace path.",
     ),
