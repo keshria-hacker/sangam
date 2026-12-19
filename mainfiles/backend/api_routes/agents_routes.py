@@ -555,13 +555,19 @@ def format_agent_knowledge_context(sources: list[dict]) -> str:
 async def list_knowledge_sources(agent_id: str, db: AsyncSession = Depends(get_db),
                                  current_user=Depends(get_current_user)):
     """List the knowledge sources attached to the caller's agent."""
-    agent = await _get_owned(agent_id, current_user.id, db)
+    # FIX44-D: id-only ownership + light columns (the whole agent
+    # and each source's user_id hauled for a five-field list).
+    owned_id = await _owned_agent_id(db, agent_id, current_user.id)
     rows = (await db.execute(
-        select(CustomAgentKnowledgeSource)
-        .where(CustomAgentKnowledgeSource.agent_id == agent.id,
+        select(CustomAgentKnowledgeSource.id,
+               CustomAgentKnowledgeSource.agent_id,
+               CustomAgentKnowledgeSource.kind,
+               CustomAgentKnowledgeSource.ref,
+               CustomAgentKnowledgeSource.created_at)
+        .where(CustomAgentKnowledgeSource.agent_id == owned_id,
                CustomAgentKnowledgeSource.user_id == current_user.id)
         .order_by(CustomAgentKnowledgeSource.created_at, CustomAgentKnowledgeSource.id)
-    )).scalars().all()
+    )).all()
     return {"knowledge_sources": [_knowledge_source_out(r) for r in rows]}
 
 
@@ -736,10 +742,31 @@ async def _model_bound_skills(db: AsyncSession, user_id: str,
     return parse_json_list(row.skill_names) if row else []
 
 
+async def _owned_agent_id(db: AsyncSession, agent_id: str,
+                          user_id: str) -> str:
+    """Ownership check that hauls the id only (FIX44-D: the diary
+    and knowledge-source lists loaded the whole agent — system
+    prompt included — just to prove it exists). Same 404 as
+    ``_get_owned`` for another account's agent."""
+    owned = await db.scalar(select(CustomAgent.id).where(
+        CustomAgent.id == agent_id, CustomAgent.user_id == user_id))
+    if owned is None:
+        raise HTTPException(status_code=404, detail="Agent not found")
+    return owned
+
+
 async def _diary_entries(db: AsyncSession, agent_id: str, user_id: str,
                          limit: int = 50) -> list:
-    return list((await db.scalars(
-        select(CustomAgentDiaryEntry).where(
+    # FIX44-D: light columns, body substr-capped at the 4,000
+    # write bound in SQL (legacy rows) — user_id never hauled.
+    return list((await db.execute(
+        select(CustomAgentDiaryEntry.id,
+               CustomAgentDiaryEntry.agent_id,
+               CustomAgentDiaryEntry.kind,
+               CustomAgentDiaryEntry.title,
+               func.substr(CustomAgentDiaryEntry.body, 1, 4000)
+               .label("body"),
+               CustomAgentDiaryEntry.created_at).where(
             CustomAgentDiaryEntry.agent_id == agent_id,
             CustomAgentDiaryEntry.user_id == user_id)
         .order_by(CustomAgentDiaryEntry.created_at.desc(),
@@ -1144,8 +1171,8 @@ class DiaryIn(KeyedIn):
 @router.get("/agents/{agent_id}/diary")
 async def list_diary(agent_id: str, db: AsyncSession = Depends(get_db),
                      current_user=Depends(get_current_user)):
-    agent = await _get_owned(agent_id, current_user.id, db)
-    entries = await _diary_entries(db, agent.id, current_user.id)
+    owned_id = await _owned_agent_id(db, agent_id, current_user.id)
+    entries = await _diary_entries(db, owned_id, current_user.id)
     return {"entries": [_diary_out(e) for e in entries]}
 
 

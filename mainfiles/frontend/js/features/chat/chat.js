@@ -2866,6 +2866,13 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       }
       backgroundKnownStatus.set(turn.id, turn.status);
     }
+    // FIX44-D: forget turns that left the 50-turn page — the map
+    // otherwise kept one entry per background turn for the whole
+    // session. Current turns keep theirs (finish toasts + bar).
+    const currentTurnIds = new Set(turns.map((t) => t.id));
+    for (const id of backgroundKnownStatus.keys()) {
+      if (!currentTurnIds.has(id)) backgroundKnownStatus.delete(id);
+    }
     renderBackgroundBar(turns);
     const active = turns.some((t) => ['queued', 'running'].includes(t.status));
     if (active && !backgroundPollTimer) {
@@ -2892,7 +2899,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       const label = document.createElement('span');
       const steerNote = turn.pending_steer?.length
         ? ` · steering queued: ${turn.pending_steer.join('; ')}` : '';
-      label.textContent = `${turn.status === 'running' ? 'Background reply running' : 'Background reply queued'}: ${turn.content}${steerNote}`;
+      label.textContent = `${turn.status === 'running' ? 'Background reply running' : 'Background reply queued'}: ${turn.content}${turn.content_truncated ? '…' : ''}${steerNote}`;
       label.title = label.textContent;
       const steer = document.createElement('button');
       steer.type = 'button';

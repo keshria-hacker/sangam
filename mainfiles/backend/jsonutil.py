@@ -58,6 +58,26 @@ def loads_or(raw: Any, default: Any) -> Any:
     return parsed
 
 
+def dumps_prefix(value: Any, cap: int, *,
+                 ensure_ascii: bool = True) -> str:
+    """``json.dumps(value, default=str)[:cap]`` without building
+    the whole serialisation first (FIX44-D: workflow step
+    previews serialised whole node inputs/outputs — megabytes —
+    to keep 401 chars). The encoder streams; accumulation stops
+    once the cap is covered, so the result is the exact prefix
+    whenever dumps would have succeeded within the cap."""
+    encoder = json.JSONEncoder(ensure_ascii=ensure_ascii,
+                               default=str)
+    parts: list[str] = []
+    size = 0
+    for chunk in encoder.iterencode(value):
+        parts.append(chunk)
+        size += len(chunk)
+        if size >= cap:
+            break
+    return "".join(parts)[:cap]
+
+
 def _shrink_strings(value: Any, max_str: int) -> Any:
     if isinstance(value, str):
         return value if len(value) <= max_str else value[:max_str]

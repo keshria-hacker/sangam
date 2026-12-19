@@ -92,7 +92,6 @@ export function initElements() {
     modelProviderFilters: $('#modelProviderFilters'),
     connPulse: $('#connPulse'),
     onboardingHint: $('#onboardingHint'),
-    providerStatusList: $('#providerStatusList'),
   };
 }
 
@@ -139,15 +138,13 @@ export async function loadProvidersAndModels(force = false) {
       // P47-UI40: a failed refresh keeps the providers already
       // shown, labelled as possibly out of date — wiping them read
       // as "no providers exist" (fake-empty).
-      renderProviderStatusList();
       renderConnPulse();
       return;
     }
     if (request.signal.aborted) return;
     providerState = 'ready';
     setProviders(providers);
-    renderProviderStatusList();
-    renderConnPulse();
+      renderConnPulse();
   }
   void loadProviderStatus();
 
@@ -233,7 +230,6 @@ function handleNoModels() {
   clearSelectedModel('No model yet', '');
   renderProviderFilters();
   renderModelList();
-  renderProviderStatusList();
   renderConnPulse();
   wireOnboardingSync();
   syncOnboardingHint();
@@ -871,59 +867,6 @@ export function renderConnPulse() {
     const dotColor = providerState === 'ready' && (online + local || hasLocalTestModel) ? 'var(--success)' : 'var(--text-tertiary)';
     elements.connPulse.innerHTML = `<span class="pulse-dot" aria-hidden="true" style="background:${dotColor}"></span> ${statusText}`;
   }
-}
-
-/**
- * Render provider status list in sidebar.
- */
-export async function renderProviderStatusList() {
-  const list = elements.providerStatusList;
-  if (!list) return;
-
-  const providers = getProviders();
-  if (!providers.length) {
-    // OPT-7 (D-OPT7-4): "No reachable providers." reads as "nothing can
-    // answer" when the local test model is in fact listed and working.
-    const text = providerState === 'unreachable' ? 'Could not reach Sangam.'
-      : providerState === 'error' ? 'Could not check provider status.'
-      : getModels().length ? 'No live providers linked. The local test model is available in the model list.'
-      : 'No reachable providers.';
-    list.innerHTML = `<div class="no-results">${text}</div>`;
-    return;
-  }
-
-  // Phase 7: fetch circuit breaker + quota states
-  let chainStates = {};
-  try {
-    const data = await (await apiFetch('/providers/status')).json();
-    chainStates = data.providers || {};
-  } catch { /* ignore */ }
-  if (providers !== getProviders() || !list.isConnected) return;
-
-  const staleNote = providerState === 'unreachable' || providerState === 'error'
-    ? '<div class="no-results" role="alert">Could not refresh provider status — the list below may be out of date.</div>'
-    : '';
-  list.innerHTML = staleNote + providers.map((p) => {
-    const cs = chainStates[p.id];
-    let healthBadge = '';
-    if (cs) {
-      if (cs.circuit === 'open') {
-        healthBadge = `<span class="provider-health provider-health-open" title="Paused after errors — cooling down before Sangam tries it again">Cooling down</span>`;
-      } else if (cs.circuit === 'half_open') {
-        healthBadge = `<span class="provider-health provider-health-half" title="Testing whether it works again">Checking again</span>`;
-      }
-      if (cs.quota && cs.quota.remaining === 0) {
-        healthBadge += ` <span class="provider-health provider-health-quota" title="Hourly limit reached">Hourly limit used</span>`;
-      }
-    }
-    return `
-    <div class="provider-status-row">
-      <span class="provider-dot" style="--dot-color:${PROVIDER_COLORS[p.id] || '#9AA1AC'}"></span>
-      <span class="provider-label">${escapeHtml(p.label || p.id)}</span>
-      <span class="provider-state ${escapeHtml(p.state || '')}">${getProviderInfo(p.id).statusLabel}</span>
-      ${healthBadge}
-    </div>`;
-  }).join('');
 }
 
 /**

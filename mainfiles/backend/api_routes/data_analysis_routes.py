@@ -323,30 +323,59 @@ async def list_runs(limit: int = 100, db: AsyncSession = Depends(get_db),
     # 4.5 MB in the bench). Steps keep only their status (the
     # progress a history list shows); method/result are omitted,
     # not emptied. Detail/create/rerun responses stay whole.
+    # FIX44-D: the statuses are extracted in SQL — steps_json
+    # itself (each step's whole result) still hauled and parsed
+    # per listed run just to read one word per step (200 runs x
+    # 6 steps x 20 KB result in the bench: 956 ms, 24 MB peak).
+    # Corrupt/non-object steps degrade to {} and non-object step
+    # entries are skipped, exactly as the parse did; a status of
+    # any JSON type round-trips via its json_type companion.
     rows = (await db.execute(
         select(DataAnalysisRun.id, DataAnalysisRun.dataset_id,
-               DataAnalysisRun.status, DataAnalysisRun.steps_json,
+               DataAnalysisRun.status,
                DataAnalysisRun.result_sha256, DataAnalysisRun.error,
                DataAnalysisRun.created_at)
         .where(DataAnalysisRun.user_id == user.id)
         .order_by(desc(DataAnalysisRun.created_at))
         .limit(max(1, min(limit, 500))))).all()
-    runs = []
-    for row in rows:
-        steps = loads_or(row.steps_json, {})
-        if not isinstance(steps, dict):
-            steps = {}
-        runs.append({
-            "id": row.id, "dataset_id": row.dataset_id,
-            "status": row.status,
-            "steps": {name: {"status": step.get("status")}
-                      for name, step in steps.items()
-                      if isinstance(step, dict)},
-            "result_sha256": row.result_sha256, "error": row.error,
-            "created_at": (row.created_at.isoformat()
-                           if row.created_at else None),
-        })
-    return {"runs": runs}
+    steps_by_run: dict[str, dict] = {row.id: {} for row in rows}
+    if rows:
+        from sqlalchemy import text as _text  # noqa: PLC0415
+
+        placeholders = ", ".join(f":r{i}" for i in range(len(rows)))
+        status_rows = (await db.execute(_text(
+            "SELECT r.id, entry.key, "
+            "json_extract(entry.value, '$.status'), "
+            "json_type(entry.value, '$.status') "
+            "FROM data_analysis_runs AS r, json_each("
+            "CASE WHEN json_valid(r.steps_json) = 1 THEN "
+            "CASE WHEN json_type(r.steps_json) = 'object' "
+            "THEN r.steps_json ELSE '{}' END "
+            "ELSE '{}' END) AS entry "
+            f"WHERE r.id IN ({placeholders}) "
+            "AND entry.type = 'object'"),
+            {f"r{i}": row.id for i, row in enumerate(rows)})).all()
+        for run_id, name, value, value_type in status_rows:
+            if value_type in ("object", "array"):
+                try:
+                    value = json.loads(value)
+                except (ValueError, TypeError):
+                    value = None
+            elif value_type == "true":
+                value = True
+            elif value_type == "false":
+                value = False
+            elif value_type in (None, "null"):
+                value = None
+            steps_by_run[run_id][name] = {"status": value}
+    return {"runs": [{
+        "id": row.id, "dataset_id": row.dataset_id,
+        "status": row.status,
+        "steps": steps_by_run[row.id],
+        "result_sha256": row.result_sha256, "error": row.error,
+        "created_at": (row.created_at.isoformat()
+                       if row.created_at else None),
+    } for row in rows]}
 
 
 @router.get("/data-analysis/runs/{run_id}")

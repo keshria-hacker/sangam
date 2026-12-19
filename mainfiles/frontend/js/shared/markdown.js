@@ -475,6 +475,10 @@ const MD_IMAGE_OWN_ATTACHMENT =
 // next streamed token triggers (without it the diff would revert the image
 // to its placeholder).
 const approvedMarkdownImageSrcs = new Set();
+// FIX44-D: bounded — every approval kept its full src string for
+// the whole session (a gated data: image is >2 MB of text).
+// Oldest approvals fall out past the cap and simply gate again.
+const MAX_APPROVED_MARKDOWN_IMAGES = 128;
 
 function markdownImageAlt(img) {
   const alt = img.getAttribute('alt');
@@ -573,6 +577,10 @@ function ensureMarkdownImageWiring() {
     if (!src) return;
     event.preventDefault();
     approvedMarkdownImageSrcs.add(src);
+    while (approvedMarkdownImageSrcs.size > MAX_APPROVED_MARKDOWN_IMAGES) {
+      approvedMarkdownImageSrcs.delete(
+        approvedMarkdownImageSrcs.values().next().value);
+    }
     const alt = button.dataset.mdImageAlt || '';
     const figure = makeMarkdownImageFigure(makeLoadedMarkdownImage(src, alt));
     button.replaceWith(figure);
