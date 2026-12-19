@@ -275,8 +275,10 @@ def default_run_after(telling_prefs: dict, now: datetime) -> datetime:
     # equal-times rule (telling.quiet_window twin).
     def _hhmm(value: object) -> tuple[int, int] | None:
         if isinstance(value, str):
-            match = re.fullmatch(r"([0-9]|[01]\d|2[0-3]):([0-5]\d)",
-                                 value.strip())
+            # FIX37-BACKEND: single-digit minute twin (telling).
+            match = re.fullmatch(
+                r"([0-9]|[01]\d|2[0-3]):([0-5]\d|[0-9])",
+                value.strip())
             if match:
                 return int(match.group(1)), int(match.group(2))
         return None

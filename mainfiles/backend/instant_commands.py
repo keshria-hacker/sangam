@@ -1150,10 +1150,15 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     # FIX36-BACKEND: a compound/abbreviated timer ("1 hour 30
     # minutes", "2 minutes 30 seconds", "5m", "1h") fell through
     # to the model while the reminder compound span worked.
+    # FIX37-BACKEND: "timer for 1h30m" / "1h30" fell through
+    # while the reminder abbreviated span worked (the compound
+    # timer required a space between the parts), and "half
+    # hour" fell through while "half an hour" worked.
+    low = re.sub(r"\b(\d+)h(\d{1,2})\b", r"\1h \2m", low)
     match = re.fullmatch(
         r"(?:set (?:a )?timer|timer)(?: for)? (\d+)\s*"
-        r"(hours?|hrs?|h|minutes?|mins?|m)\s+(?:and\s+)?(\d+)\s*"
-        r"(minutes?|mins?|m|seconds?|secs?|s)", low)
+        r"(hours?|hrs?|h|minutes?|mins?|m)(?:\s+(?:and\s+)?|\s*)"
+        r"(\d+)\s*(minutes?|mins?|m|seconds?|secs?|s)", low)
     if match:
         def _unit_seconds(unit: str) -> int:
             return (3600 if unit.startswith(("hour", "hr", "h"))
@@ -1191,7 +1196,7 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
         # people say it; both fell through to the model.
         if amount_text in ("a", "an"):
             seconds = unit_seconds
-        elif amount_text in ("half a", "half an"):
+        elif amount_text in ("half a", "half an", "half"):
             seconds = unit_seconds // 2
         else:
             if amount_text.isdigit():
@@ -2152,6 +2157,11 @@ def _parse_reminder(rest: str) -> dict[str, Any] | None:
     # form) fell through while "at 5:30pm" worked.
     rest = re.sub(r"\b(\d{1,2})\.(\d{2})\s*([ap]m)\b",
                   r"\1:\2\3", rest, flags=re.IGNORECASE)
+    # FIX37-BACKEND: "in 1h30 to call" saved a due-less
+    # reminder titled with the span ("in 1h 30m" worked) — the
+    # bare-minutes abbreviated span is the same stated time.
+    rest = re.sub(r"\bin\s+(\d+)h(\d{1,2})\b", r"in \1h \2m",
+                  rest, flags=re.IGNORECASE)
     # FIX33-BACKEND: "remind me why the sky is blue" / "what time
     # the meeting is" / "how to cook rice" is a question for the
     # model, not a reminder to create — it saved a due-less
@@ -2322,8 +2332,55 @@ def _parse_reminder(rest: str) -> dict[str, Any] | None:
                         "weekday": _WEEKDAY[on_day.group(1).lower()],
                         "hour": hour, "minute": minute,
                         "allow_today": True}}
+    # FIX37-BACKEND: bare-weekday forms fell through or worse
+    # saved due-less titled with the stated time — "monday to
+    # call" / "monday 5 pm to call" / "call monday 5pm" saved
+    # no-time, "on monday morning" / "next monday morning" /
+    # "monday at 5 pm" refused whole, while "on monday at
+    # 5 pm" and "tomorrow morning" worked. Same grammar: bare
+    # or "on" weekday is the coming occurrence (allow_today,
+    # the on-<weekday> rule), "next" is the coming week, a day
+    # part or clock states the hour.
+    _WD = (r"(monday|tuesday|wednesday|thursday|friday|"
+           r"saturday|sunday)")
+    _DP = r"(morning|afternoon|evening|night)"
+    lead_wd = re.match(
+        r"(next\s+|on\s+)?" + _WD +
+        r"(?:\s+" + _DP +
+        r"|(?:\s+at)?\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?)?"
+        r"\s+to\s+(.+)$", title, flags=re.IGNORECASE)
+    trail_wd = None
+    if not lead_wd:
+        trail_wd = re.search(
+            r"\s+(next\s+|on\s+)?" + _WD +
+            r"(?:\s+" + _DP +
+            r"|(?:\s+at)?\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?)?$",
+            title, flags=re.IGNORECASE)
+    wd = lead_wd or trail_wd
+    if wd:
+        prefix = (wd.group(1) or "").strip().lower()
+        rest_title = (wd.group(7) if lead_wd
+                      else title[:trail_wd.start()]).strip()
+        if wd.group(3):
+            hour, minute = _DAY_PART_HOUR[wd.group(3).lower()], 0
+        elif wd.group(4):
+            hour = _hour24(int(wd.group(4)), wd.group(6))
+            minute = int(wd.group(5) or 0)
+        else:
+            hour, minute = 9, 0
+        if hour is None or minute >= 60 or not rest_title \
+                or _SECOND_TIME_RE.search(rest_title):
+            return None
+        due_wd: dict[str, Any] = {
+            "kind": "weekday_at",
+            "weekday": _WEEKDAY[wd.group(2).lower()],
+            "hour": hour, "minute": minute}
+        if prefix != "next":
+            due_wd["allow_today"] = True
+        return {"command": "reminder", "title": rest_title[:200],
+                "due": due_wd}
     lead = re.match(
-        r"in\s+(half\s+an|an|a)\s+(hour|minute|day)\s+to\s+(.+)$",
+        r"in\s+(half\s+an|half|an|a)\s+(hour|minute|day)\s+to\s+(.+)$",
         title, flags=re.IGNORECASE)
     if lead:
         unit_minutes = {"hour": 60, "minute": 1, "day": 60 * 24}[
@@ -2801,7 +2858,7 @@ def _parse_reminder(rest: str) -> dict[str, Any] | None:
     if due["kind"] == "none":
         # FIX23-E2E trailing twins of the leading forms above.
         match = re.search(
-            r"\s+in\s+(half\s+an|an|a)\s+(hour|minute|day)$",
+            r"\s+in\s+(half\s+an|half|an|a)\s+(hour|minute|day)$",
             title, flags=re.IGNORECASE)
         if match:
             unit_minutes = {"hour": 60, "minute": 1,
@@ -2970,6 +3027,12 @@ _UNSUPPORTED_TIME_RE = re.compile(
     r"|\bat\s+(?:noon|midnight)\b"
     r"|\bat\s+\d{1,2}(?::\d{2})?\s*$"
     r"|^at\s+\d{1,2}(?::\d{2})?\s+to\b"
+    # FIX37-BACKEND: "at five to call" / "call at five" saved
+    # due-less titled with the time ("at 5 to call" refused,
+    # "at five pm" parses) — a word hour with no am/pm is the
+    # same ambiguous stated time.
+    r"|\bat\s+(?:one|two|three|four|five|six|seven|eight|"
+    r"nine|ten|eleven|twelve)(?:\s+to\b|\s*$)"
     r"|\bat\s+\d{1,2}\s+in\s+the\s+(?:morning|afternoon|evening)\b"
     r"|\bnext\s+(?:monday|tuesday|wednesday|thursday|friday|"
     r"saturday|sunday|weekend)\b"

@@ -121,7 +121,10 @@ DEFAULT_PREFS: dict[str, Any] = {
 # or a hand-edited blob holds) was refused/corrupt while
 # "07:00" worked; both are the same quiet time, stored
 # zero-padded by validate_prefs.
-_TIME_RE = re.compile(r"^([0-9]|[01]\d|2[0-3]):([0-5]\d)$")
+# FIX37-BACKEND: a single-digit minute ("7:5") was refused/
+# corrupt while "7:05" worked — the minute twin of the
+# single-digit hour above; stored zero-padded the same way.
+_TIME_RE = re.compile(r"^([0-9]|[01]\d|2[0-3]):([0-5]\d|[0-9])$")
 
 
 def _naive_utc(now: datetime | None) -> datetime:
@@ -171,7 +174,7 @@ def validate_prefs(payload: Any) -> dict[str, Any]:
             # equality/storage never depend on spelling.
             prefs[key] = (None if value is None else
                           f"{int(value.strip().split(':')[0]):02d}:"
-                          f"{value.strip().split(':')[1]}")
+                          f"{int(value.strip().split(':')[1]):02d}")
     if (prefs["quiet_start"] is None) != (prefs["quiet_end"] is None):
         raise ValueError("Set both quiet-hours times, or neither.")
     if prefs["quiet_start"] is not None \

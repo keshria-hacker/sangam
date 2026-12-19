@@ -5595,6 +5595,25 @@ _SECRET_KEY_RE = re.compile(
     r"(?:mother[_-]?)?maiden[_-]?name|credentials?[_-]?file|"
     r"aws[_-]?credentials|gift[_-]?card|serial[_-]?key|"
     r"certificate[_-]?key|key[_-]?file|security[_-]?question|"
+    # FIX37-BACKEND: mnemonic_words/*_seed, otp_value/
+    # authenticator_code, safe_combination, oauth/grant/device/
+    # user/sms/whatsapp/telegram/signal codes, api_credentials,
+    # hint/recovery answers, bank_account_number/acct_number/
+    # passport_no/voter_card/birth_date, conn_string/db_url and
+    # wrapping/emergency/registration/vendor *_key rode through
+    # the bundle/history key check. sort_key/status_code stay.
+    r"mnemonic[_-]?words|(?:signing|encryption|ledger|trezor|"
+    r"bip39)[_-]?seed|seed[_-]?backup|otp[_-]?value|"
+    r"authenticator[_-]?code|safe[_-]?combination|"
+    r"combination[_-]?code|"
+    r"(?:oauth|authorization|grant|device|user|sms|whatsapp|"
+    r"telegram|signal)[_-]?code|api[_-]?credentials|"
+    r"secret[_-]?question|hint[_-]?answer|recovery[_-]?answer|"
+    r"bank[_-]?account[_-]?number|acct[_-]?number|"
+    r"passport[_-]?no|voter[_-]?card|birth[_-]?date|"
+    r"conn[_-]?string|db[_-]?(?:url|uri)|"
+    r"(?:wrapping|emergency|registration|cloudflare|heroku|"
+    r"render)[_-]?key|key[_-]?material|paper[_-]?key|"
     r"(?<![A-Za-z])(?:pin|otp)(?![A-Za-z]))",
     re.IGNORECASE)
 # P24-AUTO-AGENT: a numeric value under a secret name is still a
@@ -5790,7 +5809,8 @@ def _scrub_secrets(value: Any, path: str, scrubbed: list[str],
     return value
 
 
-def _redact_for_history(value: Any, _depth: int = 0) -> Any:
+def _redact_for_history(value: Any, _depth: int = 0,
+                        _memo: dict | None = None) -> Any:
     """Copy of a value safe to persist in run history (P11-AUTO-AGENT).
 
     Secret-named keys (any depth) become "[redacted]"; secret-bearing
@@ -5803,6 +5823,16 @@ def _redact_for_history(value: Any, _depth: int = 0) -> Any:
     # already depth-caps). Past the cap, withhold whole.
     if _depth > 64:
         return "[redacted]"
+    # FIX37-BACKEND: shared sub-structure re-scrubbed
+    # exponentially (undo-journal twin); memoise completed
+    # containers by identity+depth.
+    if _memo is None:
+        _memo = {}
+    _memo_key = None
+    if isinstance(value, (dict, list, tuple, set, frozenset)):
+        _memo_key = (id(value), _depth)
+        if _memo_key in _memo:
+            return _memo[_memo_key]
     if isinstance(value, dict):
         out = {}
         for key, item in value.items():
@@ -5819,10 +5849,17 @@ def _redact_for_history(value: Any, _depth: int = 0) -> Any:
                     or (isinstance(item, (dict, list, tuple, set, frozenset)) and item)):
                 out[clean_key] = "[redacted]"
             else:
-                out[clean_key] = _redact_for_history(item, _depth + 1)
+                out[clean_key] = _redact_for_history(
+                    item, _depth + 1, _memo)
+        if _memo_key is not None:
+            _memo[_memo_key] = out
         return out
     if isinstance(value, (list, tuple, set, frozenset)):
-        return [_redact_for_history(item, _depth + 1) for item in value]
+        out_list = [_redact_for_history(item, _depth + 1, _memo)
+                    for item in value]
+        if _memo_key is not None:
+            _memo[_memo_key] = out_list
+        return out_list
     if isinstance(value, (bytes, bytearray)):
         return f"[{len(value)} bytes]"
     if isinstance(value, str) and value.strip():

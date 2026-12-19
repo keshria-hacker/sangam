@@ -209,6 +209,11 @@ _SENSITIVE_TOKENS = frozenset({
     # FIX36-BACKEND: sudo/chmod/chown (shell/permission twins)
     # and deny (reject/accept twin) were voice-approvable.
     "sudo", "chmod", "chown", "deny",
+    # FIX37-BACKEND: debit/reserve (pay/book twins), unblock
+    # (block twin), reject (deny twin) and jailbreak were
+    # voice-approvable. Ordinary creates/reads, lights/timers/
+    # music and follow/mute stay voice-approvable.
+    "debit", "reserve", "unblock", "reject", "jailbreak",
 })
 
 # FIX13-CHAT: inflected forms (deletes, deleting, deletion,
@@ -399,7 +404,31 @@ def is_sensitive_tool(tool: str | None) -> bool:
             "castscreen", "streamvideo", "gopublic",
             "setvisibility", "changevisibility",
             "addcollaborator", "spyon", "presentscreen",
-            "makeprivate")):
+            "makeprivate",
+            # FIX37-BACKEND: eval/compile code (execute twin),
+            # start/stop a server (service twin), arm a system
+            # (arm-alarm twin), stop recording (start-recording
+            # twin), download contacts (egress), locate/ring a
+            # device (locate-user/find-phone twins), update/
+            # flash firmware, root a device, change DNS
+            # (update-dns twin), open/access a terminal,
+            # read/write the clipboard, file taxes, accept/
+            # agree terms, waive rights, call/answer/hang-up/
+            # divert calls, change name/address, update a
+            # profile, verify/confirm age, scan a passport
+            # (scan-id twin) and short a stock tokenised to no
+            # sensitive token.
+            "evalcode", "compilecode", "startserver",
+            "stopserver", "armsystem", "stoprecording",
+            "downloadcontacts", "locatedevice", "ringdevice",
+            "updatefirmware", "flashfirmware", "rootdevice",
+            "changedns", "openterminal", "accessterminal",
+            "readclipboard", "writeclipboard", "filetaxes",
+            "acceptterms", "agreeterms", "waiverights",
+            "callperson", "answercall", "hangup", "divertcalls",
+            "changeaddress", "updateaddress", "changename",
+            "updateprofile", "verifyage", "confirmage",
+            "scanpassport", "shortstock")):
         return True
     if joined in ("cancel_delegation", "cancel_night_item") or \
             joined.endswith(("_cancel_delegation",
@@ -496,6 +525,17 @@ _APPROVE = frozenset({
     "okay sure do it", "absolutely yes", "definitely",
     "definitely yes", "certainly", "yes certainly",
     "go ahead and do it",
+    # FIX37-BACKEND: equally clear forms decided nothing.
+    # Hedged forms ("maybe yes", "yes but wait", "fine",
+    # "alright", "not sure", "hold on") still decide nothing.
+    "yes please do it thanks", "ok do it please",
+    "please go ahead", "approved thanks",
+    "yes thank you proceed", "haan kar do please",
+    "okay kar do", "ji bilkul", "sahi hai kar do",
+    "proceed with it", "yes do it now", "confirmed please",
+    "i confirm", "i agree", "agree please", "yes i agree",
+    "accept it", "yes accept", "permit please",
+    "authorize it", "i authorize", "yes authorized",
 })
 _DENY = frozenset({
     "no", "nope", "deny", "denied", "stop", "cancel", "do not",
@@ -528,6 +568,14 @@ _DENY = frozenset({
     "band kar do", "nahi band karo", "no stop it",
     "please stop", "halt", "abort", "abort it",
     "cancel everything", "please do not do that",
+    # FIX37-BACKEND: equally clear forms decided nothing.
+    "no please dont", "dont do it please", "nahi karo",
+    "ruko please", "cancel kar do",
+    "rehne do", "no thanks cancel", "yes reject",
+    "disallow", "do not allow", "never allow",
+    "stop please now", "halt please", "abort please",
+    "cancel now", "no never", "kabhi nahi",
+    "nahi bilkul nahi",
 })
 
 
