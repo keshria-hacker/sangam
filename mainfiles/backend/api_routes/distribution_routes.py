@@ -217,9 +217,21 @@ async def publish_page(payload: PublishIn, request: Request,
 @router.get("/distribution/pages")
 async def list_pages(db: AsyncSession = Depends(get_db),
                      user=Depends(get_current_user)):
+    # FIX20-SPEED: light columns — the list never returns content;
+    # _page_out only reads its first 20,000 chars for the text
+    # direction, so substr in SQL instead of hauling every full
+    # snapshot (200 pages x 50 KB seeded: ~2.8 s median here).
     rows = (await db.execute(
-        select(PublishedPage).where(PublishedPage.user_id == user.id)
-        .order_by(desc(PublishedPage.created_at)).limit(200))).scalars().all()
+        select(PublishedPage.id, PublishedPage.kind,
+               PublishedPage.source_id, PublishedPage.title,
+               PublishedPage.description, PublishedPage.content_type,
+               func.substr(PublishedPage.content, 1, 20000)
+               .label("content"),
+               PublishedPage.expires_at, PublishedPage.revoked_at,
+               PublishedPage.view_count, PublishedPage.created_at,
+               PublishedPage.updated_at)
+        .where(PublishedPage.user_id == user.id)
+        .order_by(desc(PublishedPage.created_at)).limit(200))).all()
     return {"pages": [_page_out(p) for p in rows]}
 
 
@@ -1794,21 +1806,25 @@ async def revoke_all_distribution(payload: RevokeAllIn,
                                   user=Depends(get_current_user)):
     """Kill switch: revoke every live page and/or embed at once."""
     counts = {"pages_revoked": 0, "embeds_revoked": 0}
+    # FIX20-SPEED: one conditional UPDATE each — the old shape
+    # loaded every live page/widget whole (snapshot content
+    # included, unbounded) to set two fields.
     if payload.pages:
-        rows = (await db.execute(select(PublishedPage).where(
-            PublishedPage.user_id == user.id,
-            PublishedPage.revoked_at.is_(None)))).scalars().all()
-        for page in rows:
-            page.revoked_at = _now()
-        counts["pages_revoked"] = len(rows)
+        result = await db.execute(
+            update(PublishedPage).where(
+                PublishedPage.user_id == user.id,
+                PublishedPage.revoked_at.is_(None))
+            .values(revoked_at=_now())
+            .execution_options(synchronize_session=False))
+        counts["pages_revoked"] = result.rowcount or 0
     if payload.embeds:
-        rows = (await db.execute(select(EmbedWidget).where(
-            EmbedWidget.user_id == user.id,
-            EmbedWidget.revoked_at.is_(None)))).scalars().all()
-        for widget in rows:
-            widget.revoked_at = _now()
-            widget.enabled = False
-        counts["embeds_revoked"] = len(rows)
+        result = await db.execute(
+            update(EmbedWidget).where(
+                EmbedWidget.user_id == user.id,
+                EmbedWidget.revoked_at.is_(None))
+            .values(revoked_at=_now(), enabled=False)
+            .execution_options(synchronize_session=False))
+        counts["embeds_revoked"] = result.rowcount or 0
     await db.commit()
     return {"ok": True, **counts}
 
