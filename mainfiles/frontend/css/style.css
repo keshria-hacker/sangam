@@ -7441,3 +7441,47 @@ input[type="range"]{accent-color:var(--accent);}
     min-height:52px;}
   .sidebar-empty-hint-link{padding-inline:0;margin-inline:0;}
 }
+
+/* FIX23-UI: composer surfaces premium placement (docs/planning/fix23/).
+   Desktop >=641px; phone composer 374x134 untouched. Measured before
+   (probe_fix23_ui.py / probe_fix23b_ui.py, 1440x900): Sources+More+
+   Model stacked open at once; Sources panel appeared 141ms-3.2s
+   after its click; Mode rows ragged 54/71/88/105px (descriptions
+   wrapping 1-4 lines, sheet scroll 834px in a 391px box); model
+   menu shrank 440->196px on a no-match search, moving the search
+   field 244px while typing; search-clear 28x20 beside 46px rows;
+   provider filters 28px; budget dialog h3 at UA 16.38px with list
+   text indented 21px off the title edge; sources/slash panels 1px
+   inside the composer edge with inner text 5px off the text axis;
+   Tune selects 34px and Reset 36px/12px beside 38px menu rows. */
+@media (min-width:641px){
+  /* 1. One description rhythm: two lines maximum, full text stays
+     in the DOM for assistive tech; rows settle at 54/71px. */
+  .composer-more :is(.popover-option,.popover-check) small{
+    display:-webkit-box;-webkit-box-orient:vertical;
+    -webkit-line-clamp:2;line-clamp:2;overflow:hidden;}
+  /* 2. The model menu holds its height while searching: the list
+     lane keeps a floor, so no-match cannot move the search field.
+     Clear and filter chips join the menu's control rhythm. */
+  .model-list{min-height:min(300px,40dvh);}
+  .model-dropdown-search .search-clear{min-width:32px;min-height:32px;
+    display:inline-flex;align-items:center;justify-content:center;
+    flex:0 0 auto;}
+  .model-provider-filters button{min-height:32px;}
+  /* 3. Budget dialog on the chosen type scale, one left edge. */
+  .chat-budget-dialog h3{font-size:var(--text-body);
+    margin:var(--space-7) 0 var(--space-3);}
+  .chat-budget-dialog p{margin:0 0 var(--space-4);}
+  .chat-budget-dialog ul{margin:0;padding-inline-start:var(--space-9);}
+  .chat-budget-dialog li{margin-bottom:var(--space-2);}
+  /* 4. Floating panels share the composer outer edge (461/788 at
+     1440px, not 462/786); sources inner text joins the 21px
+     composer text axis. */
+  .nb-source-picker{left:-1px;right:-1px;
+    padding-inline:calc(var(--space-6) + var(--space-4));}
+  .slash-menu,.trigger-menu{left:-1px;}
+  /* 5. Tune controls on the 36px control height, Reset readable. */
+  .composer-more .composer-popover select{min-height:36px;}
+  .composer-more .composer-popover .btn-sm{min-height:36px;
+    font-size:var(--text-sm);}
+}
