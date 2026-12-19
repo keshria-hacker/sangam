@@ -21,7 +21,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 FE = ROOT / "mainfiles" / "frontend"
 CSS = (FE / "css" / "style.css").read_text(encoding="utf-8")
-BLOCK = CSS[CSS.index("FIX19-UI: premium placement"):]
+BLOCK = CSS[CSS.index("FIX19-UI: premium placement"):
+            CSS.index("FIX20-UI: premium placement")]  # FIX32 seam: later rounds append max-width media after this block
 TABS = (FE / "js/features/tabs/tabs.js").read_text(encoding="utf-8")
 
 
