@@ -7636,3 +7636,36 @@ input[type="range"]{accent-color:var(--accent);}
 /* FIX28-A: fades only while more sits beyond the edge. */
 .model-list.menu-more-below,.composer-more.menu-more-below,.composer-more :is(#modePopover,#tunePopover).menu-more-below{mask-image:linear-gradient(180deg,#000 calc(100% - 24px),transparent);}
 @media (min-width:641px){.chat-followups.menu-more-right{mask-image:linear-gradient(90deg,#000 calc(100% - 56px),transparent);}}
+
+/* FIX32-A: chat/composer premium placement (docs/planning/fix32/).
+   Measured before (probe_fix32_chat.py, 1440x900 / 390x844):
+   follow-up chips inside the composer grew it 100->142px desktop
+   (stream CLS 0.025) and 134->280px on phones (chips wrapped to
+   four rows, 146px tall); chips also stayed up through the next
+   reply. They now sit in the message flow under their reply, one
+   scrolling row at every width, so the composer never moves when
+   suggestions land. Input text was 15px under 16px replies
+   (REFERENCE-SPECS: input >= message); attachment chips were
+   212x67px for a name and a size. */
+/* 1. Chips in flow: one row, message-column edge, fade while more
+   sits past the right edge (was desktop-only). */
+.chat-followups{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;
+  padding:var(--space-4) 0 var(--space-2);}
+.chat-followups::-webkit-scrollbar{display:none;}
+.chat-followup-chip{flex:0 0 auto;max-inline-size:min(320px,85%);
+  background:var(--bg-surface);border-color:var(--border);
+  font-size:var(--text-sm);}
+.chat-followups.menu-more-right{mask-image:linear-gradient(90deg,#000 calc(100% - 56px),transparent);}
+/* 2. Typed words at reply size on desktop; the 36px one-line slot
+   holds, so the resting composer stays 788x100. */
+@media (min-width:641px){
+  .composer-textarea{font-size:max(var(--text-prose),calc(16px * var(--font-scale)));}
+}
+/* 3. Edit box matches the user bubble it replaces (was fixed 14px
+   even at the large font setting); empty Save reads disabled. */
+.msg.user .msg-edit-textarea{font-size:calc(var(--text-body) * var(--font-scale));}
+.msg.user .msg-edit-save:disabled{opacity:.45;cursor:default;filter:none;}
+/* 4. Attachment chip: name+size in one deliberate card, not a
+   67px block; remove target and phone floor unchanged. */
+.file-chip{padding:var(--space-3) var(--space-3) var(--space-3) var(--space-5);}
+.file-chip-info{line-height:1.35;}
