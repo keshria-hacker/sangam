@@ -23,7 +23,7 @@ from ..auth import get_current_user
 from ..capability_orchestration import derive_interpretations, should_clarify
 from ..config import settings
 from ..context_manager import DEFAULT_CONTEXT_SAFETY_MARGIN, create_context_manager
-from ..database import AsyncSessionLocal, get_db
+from ..database import get_db, shielded_session
 from ..jsonutil import loads_or
 from ..graph_provenance import AnswerProvenance
 from ..memory import (
@@ -1393,7 +1393,7 @@ async def chat_stream(  # noqa: PLR0912
             options = derive_interpretations(
                 payload.messages[-1].content, guidance,
                 history=payload.messages[:-1])
-            async with AsyncSessionLocal() as clarify_db:
+            async with shielded_session() as clarify_db:
                 committed = False
                 try:
                     yield sse_event(chat.id, event="chat_id")
@@ -1822,7 +1822,7 @@ async def chat_stream(  # noqa: PLR0912
     async def event_generator():  # noqa: PLR0912
         # Use a dedicated session so the outer request-scoped `db` is free for
         # concurrent requests — prevents race conditions with connection pool.
-        async with AsyncSessionLocal() as stream_db:
+        async with shielded_session() as stream_db:
             collected = ""
             committed = False
             # SG-0303 (D-RV-5): citation-grounding verdict for this turn
