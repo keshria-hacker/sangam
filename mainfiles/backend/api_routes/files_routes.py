@@ -211,7 +211,7 @@ async def file_passage(  # noqa: PLR0913, PLR0917 — FastAPI handler parameters
     if chunk_index is None and not element_id:
         raise HTTPException(
             status_code=422,
-            detail="Give a chunk_index or element_id to open a passage.")
+            detail="Choose which part of the document to open first.")
     record = await _load_visible_upload(db, file_id, user.id)
     indexed = await run_in_threadpool(
         get_indexed_chunk, record.id, chunk_index, element_id)

@@ -40,7 +40,7 @@ function renderRows(recs) {
       <span class="fit-label ${r.fits ? 'fit-ok' : 'fit-no'}">${escapeHtml(r.fits_label)}</span>
       <span>speed: ${escapeHtml(r.speed_class)} · quality: ${escapeHtml(r.quality_class)} · context: ${escapeHtml(String(r.context))}</span>
       ${r.bottleneck && r.bottleneck !== 'none' ? `<span>bottleneck: ${escapeHtml(r.bottleneck)}</span>` : ''}
-      ${r.runnable === false ? '<span>Embeddings model — not runnable as a chat model.</span>' : ''}
+      ${r.runnable === false ? '<span>Search-matching model (embeddings) — it cannot chat.</span>' : ''}
       ${r.license ? `<span>Licence: ${escapeHtml(r.license)}</span>` : ''}
       ${r.recommended_quant ? `<span>Best quant that fits: ${escapeHtml(r.recommended_quant)} · fastest: ${escapeHtml(r.fastest_quant || '')}</span>` : ''}
       ${r.fits_multi_gpu ? '<span>Fits split across multiple GPUs.</span>' : ''}
@@ -71,7 +71,7 @@ function renderCookbookRows(recs) {
       <strong>${escapeHtml(r.name)}</strong>
       <span>${escapeHtml(r.quant)} · ${escapeHtml(String(r.est_memory_gb))} GB est.</span>
       <span class="fit-label ${r.fits ? 'fit-ok' : 'fit-no'}">${escapeHtml(r.fits_label)}</span>
-      ${r.runnable === false ? '<span>Embeddings model — not runnable as a chat model.</span>'
+      ${r.runnable === false ? '<span>Search-matching model (embeddings) — it cannot chat.</span>'
         : r.ollama_model
           ? `<button class="btn-secondary btn-sm" type="button" data-fit-action data-cookbook-download="${escapeHtml(r.ollama_model)}" aria-label="Download ${escapeHtml(r.name)}">Download</button>
              <button class="btn-secondary btn-sm" type="button" data-fit-action data-cookbook-serve="${escapeHtml(r.ollama_model)}" aria-label="Serve &amp; test: ${escapeHtml(r.name)}">Serve &amp; test</button>
@@ -148,7 +148,7 @@ export function renderModelFitSection(container) {
             <option value="chat">Chat</option>
             <option value="code">Code</option>
             <option value="reasoning">Reasoning</option>
-            <option value="embeddings">Embeddings</option>
+            <option value="embeddings">Search matching (embeddings)</option>
           </select>
         </label>
         <label>Minimum context (tokens)

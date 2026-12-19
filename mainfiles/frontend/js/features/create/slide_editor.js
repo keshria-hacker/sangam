@@ -142,7 +142,16 @@ function blockHtml(block, theme) {
       ? ` style="position:relative;width:${100 / fw}%;height:${100 / fh}%;`
         + `left:${-100 * safeNum(crop.l, 0) / fw}%;top:${-100 * safeNum(crop.t, 0) / fh}%;object-fit:fill"`
       : '';
-    return `<div class="slide-block" data-block="${escapeHtml(block.id)}" style="${style}"><img class="slide-picture" src="${escapeHtml(block.src || '')}" alt="${escapeHtml(block.alt || 'Picture')}" draggable="false"${imgStyle}></div>`;
+    // FIX21-SEC: only embedded raster pictures render. A deck is
+    // model-made or imported content; an https src would fetch a
+    // tracker the moment the deck opens (this editor promises
+    // nothing is fetched, and its own inserts are data:image/jpeg).
+    const src = /^data:image\/(png|jpeg|gif|webp);base64,/i.test(block.src || '')
+      ? block.src : '';
+    if (!src) {
+      return `<div class="slide-block slide-picture-missing" data-block="${escapeHtml(block.id)}" style="${style}" role="img" aria-label="${escapeHtml(block.alt || 'Picture')}"><span>${escapeHtml(block.alt || 'Picture')} (picture not embedded in this deck, so it is not loaded)</span></div>`;
+    }
+    return `<div class="slide-block" data-block="${escapeHtml(block.id)}" style="${style}"><img class="slide-picture" src="${escapeHtml(src)}" alt="${escapeHtml(block.alt || 'Picture')}" draggable="false"${imgStyle}></div>`;
   }
   if (block.kind === 'table') {
     const rows = Array.isArray(block.rows) && block.rows.length ? block.rows : [['']];

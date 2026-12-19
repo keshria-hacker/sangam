@@ -799,8 +799,8 @@ def test_current_shape_pointers_match_measured_tree():
     # Phase 39; CODEX head pointer current; push state 39-40 local.
     assert "Phase 41 P41-DOCS" in docs_design
     codex = _doc("docs/planning/CODEX_PROGRESS.md")
-    assert codex.splitlines()[2].startswith("## Fix-and-perfect round 19")  # FIX20-SEC: seam moved head, pin lagged
-    assert "30 defect groups" in codex.splitlines()[3]  # FIX20-SEC round-19 head
+    assert codex.splitlines()[2].startswith("## Fix-and-perfect round 20")  # FIX21-SEC: seam moved head, pin lagged
+    assert "28 defect groups" in codex.splitlines()[3]  # FIX21-SEC round-20 head
     assert "post-Phase-50 fix work local only" in readme  # FIX7 final: Phase 50 pushed bf07a074
     assert "Phase 45–51 local only" in coverage
     assert "style.css:5392" in docs_design

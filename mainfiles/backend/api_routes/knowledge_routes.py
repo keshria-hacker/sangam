@@ -675,13 +675,13 @@ async def ingest_url(
             url, max_bytes=MAX_BODY_BYTES,
             headers={"User-Agent": "Sangam/1.0 (+local-first)"})
     except BodyTooLarge:
-        raise HTTPException(status_code=413, detail="Page exceeds 2 MB ingestion limit") from None
+        raise HTTPException(status_code=413, detail="That page is over 2 MB, too large to save into Knowledge.") from None
     except IngestUrlError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except httpx.HTTPError:
         raise HTTPException(status_code=502, detail="Could not fetch URL") from None
     if status in (301, 302, 303, 307, 308):
-        raise HTTPException(status_code=422, detail="Redirects are not followed for ingestion")
+        raise HTTPException(status_code=422, detail="That address sends Sangam somewhere else, so the page was not saved. Open the final page address and add that one.")
     if status != 200:
         raise HTTPException(status_code=502, detail=f"URL returned HTTP {status}")
     content_type = (headers.get("content-type") or "").lower()

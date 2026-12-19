@@ -1374,8 +1374,14 @@ async def get_note_backlinks(
     )).scalars().all()
     if idx_rows:
         ids = {r.source_note_id for r in idx_rows}
+        # FIX21-SEC: scope to this notebook and owner — fetching by
+        # id alone would surface another notebook's note if an index
+        # row ever pointed outside it.
         rows = (await db.execute(
-            select(NotebookNote).where(NotebookNote.id.in_(ids))
+            select(NotebookNote).where(
+                NotebookNote.id.in_(ids),
+                NotebookNote.notebook_id == notebook.id,
+                NotebookNote.user_id == user.id)
             .order_by(NotebookNote.created_at, NotebookNote.id)
         )).scalars().all()
         return {"note_id": target.id, "title": target.title,

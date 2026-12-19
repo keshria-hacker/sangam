@@ -343,6 +343,21 @@ def _default_ci_fetcher(repo: str, commit: str, timeout: float) -> dict:
     """One GitHub combined-status request. Never raises: any failure
     (no network, no token, 404, bad JSON) is an unavailable CI, not
     a verdict."""
+    # FIX21-SEC: repo/commit arrive from the request body and were
+    # interpolated raw into the fixed-host URL — "../../user"
+    # normalised out of /repos/ and the env token rode along.
+    # Only a real owner/name and a plain ref/sha may reach it.
+    import re as _re
+
+    if not _re.fullmatch(
+            r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/(?![.]{1,2}$)"
+            r"[A-Za-z0-9._-]{1,100}", repo or "") or not _re.fullmatch(
+            r"[A-Za-z0-9][A-Za-z0-9._/-]{0,199}", commit or "") \
+            or ".." in (commit or "") or "//" in (commit or ""):
+        return {"available": False, "status": "unknown", "state": "",
+                "url": "",
+                "detail": "CI check needs a GitHub owner/name and a "
+                          "plain commit or branch name."}
     url = (f"https://api.github.com/repos/{repo}/commits/{commit}/status")
     headers = {"Accept": "application/vnd.github+json",
                "User-Agent": "sangam-run-verification"}
