@@ -8,7 +8,7 @@
  * the object form showToast({ message }).
  */
 import { apiFetch } from '../../shared/http.js';
-import { escapeHtml, setWorkspaceDraftStatus, syncRovingTabStops } from '../../shared/utils.js';
+import { escapeHtml, setWorkspaceDraftStatus, syncRovingTabStops, plural } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { showToast } from '../../shared/toast.js';
 
@@ -420,7 +420,7 @@ async function retrieveNotebook(panel, path) {
       return;
     }
     const summary = data.structural?.enabled
-      ? `<p class="settings-hint" id="nbStructuralSummary">Structural context added: ${data.structural.added} note(s) via links (seeds: ${escapeHtml((data.structural.seeds || []).join(', ') || 'none')})</p>`
+      ? `<p class="settings-hint" id="nbStructuralSummary">Structural context added: ${plural(data.structural.added, 'note')} via links (seeds: ${escapeHtml((data.structural.seeds || []).join(', ') || 'none')})</p>`
       : '';
     box.innerHTML = summary + entries.map((e) => `
       <div class="nb-row">
@@ -537,7 +537,7 @@ async function viewNote(panel, path, noteId) {
           body: JSON.stringify({ title: newTitle }),
         })).json();
         const dangling = data.dangling || [];
-        previewBox.textContent = `Rename to "${newTitle}": will rewrite links in ${data.updates_count} note(s); ${dangling.length} dangling reference(s)${dangling.length ? ` — e.g. ${dangling[0].raw} in ${dangling[0].note_title}` : ''}.`;
+        previewBox.textContent = `Rename to "${newTitle}": will rewrite links in ${plural(data.updates_count, 'note')}; ${plural(dangling.length, 'dangling reference')}${dangling.length ? ` — e.g. ${dangling[0].raw} in ${dangling[0].note_title}` : ''}.`;
       } catch (err) {
         previewBox.textContent = `Rename preview failed: ${errMessage(err)}`;
       }
@@ -616,7 +616,7 @@ async function viewNote(panel, path, noteId) {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ title: newTitle }),
         })).json();
-        showToast({ type: 'success', message: `Renamed — links rewritten in ${data.links_rewritten_in} note(s).` });
+        showToast({ type: 'success', message: `Renamed — links rewritten in ${plural(data.links_rewritten_in, 'note')}.` });
         await viewNote(panel, path, noteId);
         await loadNotes(panel, path);
       } catch (err) {
@@ -725,7 +725,7 @@ async function seedTransformLibrary(panel, path) {
     })).json();
     clearIntentKey(scope);
     const created = (data.created || []).length;
-    showToast({ type: 'success', message: data.deduplicated || !created ? 'Built-in transforms already seeded' : `Seeded ${created} built-in transform(s)` });
+    showToast({ type: 'success', message: data.deduplicated || !created ? 'Built-in transforms already seeded' : `Seeded ${plural(created, 'built-in transform')}` });
     await loadTransformLibrary(panel, path);
   } catch (err) {
     showToast({ type: 'error', message: `Seed failed: ${errMessage(err)}` });

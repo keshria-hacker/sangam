@@ -3,9 +3,9 @@
  *
  * Separate entry from the Create Hub templates. Uses /api/voice/* endpoints.
  */
-import { apiFetch } from '../../shared/http.js';
+import { apiFetch, plainApiMessage } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
-import { setWorkspaceDraftStatus } from '../../shared/utils.js';
+import { setWorkspaceDraftStatus, plural } from '../../shared/utils.js';
 import { finishJob, startJob, stopJob } from '../../core/jobs.js';
 // P27-UI20: mark + focus the blamed field (toast/status words stay);
 // typing or picking clears it. Copied per lazy module, as rounds 17-19.
@@ -134,7 +134,7 @@ export function renderVoiceStudio(bodyEl) {
         body: JSON.stringify({ action: 'speakable', text: submittedText }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      if (!res.ok) throw new Error(plainApiMessage(res.status, data.detail));
       if (textEl.value !== submittedText) {
         // P40-UI33: words typed while cleaning are never wiped.
         ttsStatus.textContent = 'That clean was for your earlier words, so your newer words are kept as typed. Press Clean again to clean them.';
@@ -218,7 +218,7 @@ export function renderVoiceStudio(bodyEl) {
             speed: Number(bodyEl.querySelector('#vsSpeed')?.value || 1) }),
         signal: request.signal,
       });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) throw new Error(plainApiMessage(res.status));
       const blob = await res.blob();
       if (disposed || request.signal.aborted) return;
       releaseAudio();
@@ -424,13 +424,13 @@ export function renderVoiceStudio(bodyEl) {
         body: JSON.stringify({ action: 'transcript', text: submittedTranscript }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      if (!res.ok) throw new Error(plainApiMessage(res.status, data.detail));
       if (output.value !== submittedTranscript) {
         recStatus.textContent = 'That tidy was for your earlier words, so your newer words are kept as typed. Press Tidy again to tidy them.';
         return;
       }
       output.value = data.output;
-      recStatus.textContent = `Transcript tidied: ${data.fillers_removed} filler sound(s) and ${data.repeats_removed} repeat(s) removed. Check names and numbers.`;
+      recStatus.textContent = `Transcript tidied: ${plural(data.fillers_removed, 'filler sound')} and ${plural(data.repeats_removed, 'repeat')} removed. Check names and numbers.`;
     } catch (err) {
       recStatus.textContent = `Could not tidy the transcript. ${err.message}`;
     } finally {
@@ -470,7 +470,7 @@ export function renderVoiceStudio(bodyEl) {
         body: JSON.stringify({ action: 'subtitles', text: output.value }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      if (!res.ok) throw new Error(plainApiMessage(res.status, data.detail));
       const url = URL.createObjectURL(new Blob([data.output], { type: 'text/plain' }));
       const link = document.createElement('a');
       link.href = url; link.download = 'subtitles.srt'; link.click();
@@ -494,7 +494,7 @@ export function renderVoiceStudio(bodyEl) {
       const stats = await res.json();
       if (!disposed && el) {
         el.textContent = stats.sessions
-          ? `${stats.words} words dictated in ${stats.sessions} session(s) · ${stats.words_per_minute} words/min · ${stats.streak_days}-day streak. Counted on this device; never sent anywhere.`
+          ? `${stats.words} words dictated in ${plural(stats.sessions, 'session')} · ${stats.words_per_minute} words/min · ${stats.streak_days}-day streak. Counted on this device; never sent anywhere.`
           : 'No dictation yet. Hold the mic button in the composer to talk, release to transcribe.';
       }
     } catch {

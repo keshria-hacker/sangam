@@ -9,7 +9,7 @@
  * Triggers: 'hourly' | 'daily' | 'weekly' | cron expression (5 fields).
  * Actions: 'agent' (config: {task, model}) | 'chat' (config: {message}).
  */
-import { apiFetch } from '../../shared/http.js';
+import { apiFetch, plainApiMessage } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml, prefersReducedMotion, setWorkspaceDraftStatus, syncRovingTabStops } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
@@ -282,7 +282,7 @@ async function loadTriggers(bodyEl) {
         try {
           const fireRes = await apiFetch(`/run-triggers/${encodeURIComponent(id)}/fire`, { method: 'POST' });
           const result = await fireRes.json().catch(() => ({}));
-          if (!fireRes.ok) throw new Error(result.detail || result.reason || `HTTP ${fireRes.status}`);
+          if (!fireRes.ok) throw new Error(plainApiMessage(fireRes.status, result.detail || result.reason));
           if (!result.fired) throw new Error(result.reason || 'The trigger did not fire.');
           showToast({ type: 'success', title: 'Trigger fired', message: `Run ${result.runs?.[0] || ''} started.` });
           await loadTriggers(bodyEl);
@@ -478,7 +478,7 @@ async function openTriggerForm(bodyEl, trigger) {
       });
       if (!wasEdit && res.ok) runIntentKeys.delete(createScope);
       const result = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(result.detail || `HTTP ${res.status}`);
+      if (!res.ok) throw new Error(plainApiMessage(res.status, result.detail));
       if (result.id) editId = result.id;
       const changed = form.isConnected && formFingerprint(form) !== submitted;
       showToast({ type: 'success', title: wasEdit ? 'Trigger saved' : 'Trigger created',
@@ -1226,7 +1226,7 @@ async function loadIntegrations(bodyEl) {
           });
           if (res.ok) runIntentKeys.delete(testScope);
           const result = await res.json().catch(() => ({}));
-          if (!res.ok) throw new Error(result.detail || `HTTP ${res.status}`);
+          if (!res.ok) throw new Error(plainApiMessage(res.status, result.detail));
           showToast({ type: result.posted ? 'success' : 'error', title: result.deduplicated ? 'Test already posted — not posted again' : (result.posted ? 'Test posted' : 'Test failed'), message: result.error || '' });
           await loadIntegrations(bodyEl);
         } catch (err) {
@@ -1408,7 +1408,7 @@ async function openIntegrationForm(bodyEl, integration) {
       });
       if (!wasEdit && res.ok) runIntentKeys.delete(createScope);
       const result = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(result.detail || `HTTP ${res.status}`);
+      if (!res.ok) throw new Error(plainApiMessage(res.status, result.detail));
       if (result.id) editId = result.id;
       const changed = form.isConnected && formFingerprint(form) !== submitted;
       showToast({ type: 'success', title: wasEdit ? 'Integration saved' : 'Integration created',

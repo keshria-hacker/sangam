@@ -8,7 +8,7 @@
  *   4. MCP tools link (enable/disable lives in Library)
  *   5. Memory browser
  */
-import { apiFetch } from '../../shared/http.js';
+import { apiFetch, plainApiMessage } from '../../shared/http.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { finishJob, startJob } from '../../core/jobs.js';
 import { setKnownWorkspaceFiles } from '../../shared/markdown.js';
@@ -17,7 +17,7 @@ import { getSettingsAccount } from '../../shared/settings_store.js';
 import { previewKnowledgeResult } from './search_preview.js';
 import { mountMemoryEditor } from './memory_editor.js';
 import { SEARCH_MIN_LENGTH, SEARCH_MIN_LENGTH_PROMPT, searchNoResults } from '../../shared/search.js';
-import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
+import { escapeHtml, setWorkspaceDraftStatus, plural } from '../../shared/utils.js';
 import { showToast } from '../../shared/toast.js';
 
 // P38-AUTO-AGENT: one idempotency key per user intent, scoped to
@@ -646,7 +646,7 @@ export async function renderKnowledgeTab(bodyEl) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ content: text, kind: 'semantic', importance: 1.0, room: 'default', drawer: 'pinned' }),
       });
-      if (!res.ok) throw new Error(`Pin failed (${res.status})`);
+      if (!res.ok) throw new Error(plainApiMessage(res.status));
       input.value = '';
       status.textContent = 'Fact pinned.';
       showToast({ type: 'success', title: 'Fact pinned' });
@@ -1620,11 +1620,11 @@ async function runEnricher(bodyEl, nodeId, enricherId, btn) {
       if (!seenEdges.has(key)) { seenEdges.add(key); state.graphData.edges.push(e); addedEdges += 1; }
     }
     const msg = addedNodes || addedEdges
-      ? `Added ${addedNodes} node(s), ${addedEdges} connection(s).`
+      ? `Added ${plural(addedNodes, 'node')}, ${plural(addedEdges, 'connection')}.`
       // The delta can name neighbours the graph already holds (the
       // base graph loads every symbol/relation it can fit): report
       // that honestly instead of the delta's counts.
-      : `Already in the graph (${(data.nodes || []).length} neighbour(s) found).`;
+      : `Already in the graph (${plural((data.nodes || []).length, 'neighbour')} found).`;
     showToast({ type: 'success', title: msg });
     renderDetail(bodyEl);
     layoutAndRender(bodyEl);
@@ -2478,7 +2478,7 @@ function wireCrawl(bodyEl) {
       if (urlInput.value.trim() === seedUrl) urlInput.value = '';
       approvedInput.checked = false;
       updateDraft();
-      status.textContent = `Crawled ${data.indexed ?? 0} page(s) into Knowledge`
+      status.textContent = `Crawled ${plural(data.indexed, 'page')} into Knowledge`
         + (data.cancelled ? ' (cancelled — pages already fetched were kept).' : '.');
       loadGraph(bodyEl);
     } catch (err) {
@@ -2537,8 +2537,8 @@ function initMemoryResearch(bodyEl) {
         body: JSON.stringify({ path: bodyEl.querySelector('#mrPackPath').value.trim() }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
-      box.innerHTML = `<p class="settings-hint">Packed ${data.files.length} files, about ${data.total_tokens_estimate} tokens (estimate) in ${data.chunk_count} chunk(s). ${data.filtered.length} file(s) left out for safety.</p>`;
+      if (!res.ok) throw new Error(plainApiMessage(res.status, data.detail));
+      box.innerHTML = `<p class="settings-hint">Packed ${plural(data.files.length, 'file')}, about ${data.total_tokens_estimate} tokens (estimate) in ${plural(data.chunk_count, 'chunk')}. ${plural(data.filtered.length, 'file')} left out for safety.</p>`;
     } catch (err) {
       box.innerHTML = `<p class="settings-hint">Pack failed: ${escapeHtml(err?.message || String(err))}</p>`;
     }
@@ -2563,7 +2563,7 @@ async function loadObservations(bodyEl) {
       box.innerHTML = '<p class="settings-hint">No observations yet. Save a belief above with its evidence, and it will appear here with a proof count.</p>';
       return;
     }
-    box.innerHTML = items.map((o) => `<div class="kn-mem-row"><span class="kn-chip">${escapeHtml(o.kind)}</span><span class="kn-mem-content">${escapeHtml(o.claim)}<br>Proof: ${o.proof_count} evidence item(s) · strength ${o.strength}</span></div>`).join('');
+    box.innerHTML = items.map((o) => `<div class="kn-mem-row"><span class="kn-chip">${escapeHtml(o.kind)}</span><span class="kn-mem-content">${escapeHtml(o.claim)}<br>Proof: ${plural(o.proof_count, 'evidence item')} · strength ${o.strength}</span></div>`).join('');
   } catch {
     if (isCurrent()) box.innerHTML = '<p class="settings-hint">Could not load observations.</p>';
   }

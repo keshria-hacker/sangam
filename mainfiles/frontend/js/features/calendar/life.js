@@ -310,7 +310,7 @@ export async function renderLifeSection(container) {
         message: 'Entries from this file will be added to your lists. '
           + 'Anything already here stays, and entries already present '
           + 'are skipped — nothing is deleted or replaced.',
-        confirmLabel: 'Import',
+        confirmLabel: 'Import', danger: false,
       })) return;
       try {
         const payload = JSON.parse(await file.text());

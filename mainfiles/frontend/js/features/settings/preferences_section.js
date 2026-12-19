@@ -3,10 +3,10 @@
  * default/pinned models, retrieval tuning panel with live preview.
  * Values persist through the typed settings store / profile API.
  */
-import { apiDelete, apiFetch, apiPost, apiPostForm } from '../../shared/http.js';
+import { apiDelete, apiFetch, apiPost, apiPostForm, plainApiMessage } from '../../shared/http.js';
 import { getSetting, setSetting } from '../../shared/settings_store.js';
 import { showToast } from '../../shared/toast.js';
-import { escapeHtml } from '../../shared/utils.js';
+import { escapeHtml, plural } from '../../shared/utils.js';
 import { getModels } from '../../core/state.js';
 import { getApiBaseUrl } from '../../shared/http.js';
 
@@ -28,7 +28,7 @@ export async function renderProfileSection(container, preserved = null) {
   let profile;
   try {
     const res = await apiFetch('/user/profile');
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (!res.ok) throw new Error(plainApiMessage(res.status));
     profile = await res.json();
   } catch (err) {
     // P29-UI22: a failed load must not render blank fields — Save
@@ -109,7 +109,7 @@ export async function renderProfileSection(container, preserved = null) {
           profileBio: container.querySelector('[data-profile-bio]').value,
         }),
       });
-      if (!res.ok) throw new Error(`Save failed (${res.status})`);
+      if (!res.ok) throw new Error(plainApiMessage(res.status));
       const saved = await res.json();
       setSetting('displayName', saved.displayName);
       setSetting('profileAvatar', saved.profileAvatar);
@@ -187,13 +187,13 @@ export async function renderProfileSection(container, preserved = null) {
         new_password: container.querySelector('[data-pw-new]').value,
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.detail || `Change failed (${res.status})`);
+      if (!res.ok) throw new Error(plainApiMessage(res.status, data.detail));
       container.querySelector('[data-pw-current]').value = '';
       container.querySelector('[data-pw-new]').value = '';
       const confirmEl = container.querySelector('[data-pw-confirm]');
       if (confirmEl) confirmEl.value = '';
       showToast({ type: 'success', title: 'Password changed',
-        message: `${data.other_sessions_revoked || 0} other session(s) signed out; `
+        message: `${plural(data.other_sessions_revoked, 'other session')} signed out; `
           + 'paired devices and API tokens were revoked — re-pair your phone '
           + 'and re-create tokens you still need.' });
     } catch (err) { showToast({ type: 'error', title: 'Password not changed', message: err.message }); }

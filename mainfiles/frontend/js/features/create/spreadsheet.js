@@ -10,7 +10,7 @@
  * Every change serializes the workbook and hands it to onChange, so
  * the existing artifact save/version/draft flow owns persistence.
  */
-import { escapeHtml } from '../../shared/utils.js';
+import { escapeHtml, plural } from '../../shared/utils.js';
 import {
   buildConditionalRule, buildDefinedName, buildValidationRule,
   chartData, chartSvg,
@@ -1362,12 +1362,12 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
     const layoutNotes = [];
     if (current.hidden_rows?.length || current.hidden_cols?.length) {
       layoutNotes.push(
-        `Hidden: ${current.hidden_rows?.length || 0} row(s), `
-        + `${current.hidden_cols?.length || 0} column(s) — `
+        `Hidden: ${plural(current.hidden_rows?.length, 'row')}, `
+        + `${plural(current.hidden_cols?.length, 'column')} — `
         + 'Show hidden rows/columns brings them back');
     }
     if (current.merges?.length) {
-      layoutNotes.push(`${current.merges.length} merged area(s)`);
+      layoutNotes.push(plural(current.merges.length, 'merged area'));
     }
     if (current.conditional?.length) {
       const shown = current.conditional.slice(0, 3)
@@ -1380,12 +1380,12 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
     }
     if (current.validations?.length) {
       layoutNotes.push(
-        `${current.validations.length} checking rule(s) — `
+        `${plural(current.validations.length, 'checking rule')} — `
         + 'the Checking rules button edits them');
     }
     if (wb.names?.length) {
       layoutNotes.push(
-        `${wb.names.length} named range(s) — `
+        `${plural(wb.names.length, 'named range')} — `
         + 'the Named ranges button edits them');
     }
     const activeRef = makeRef(sel.row, sel.col);
@@ -1406,7 +1406,8 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
     }
     if (Object.keys(invalid).length) {
       layoutNotes.push(
-        `${Object.keys(invalid).length} cell(s) do not match `
+        `${plural(Object.keys(invalid).length, 'cell')} `
+        + `${Object.keys(invalid).length === 1 ? 'does' : 'do'} not match `
         + 'their checking rule');
     }
     const summary = (nums.length
@@ -1420,7 +1421,7 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
         ? ` · Print area${current.print_areas.length > 1 ? 's' : ''} ${
           current.print_areas.join(', ')}` : '')
       + ((current.freeze_rows || current.freeze_cols)
-        ? ` · Frozen: ${current.freeze_rows} row(s), ${current.freeze_cols} column(s)` : '')
+        ? ` · Frozen: ${plural(current.freeze_rows, 'row')}, ${plural(current.freeze_cols, 'column')}` : '')
       + (layoutNotes.length
         ? `${nums.length || filter ? ' · ' : ''}${layoutNotes.join(' · ')}`
         : '');
@@ -2132,7 +2133,7 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
       const count = target[key].length;
       delete target[key];
       commit(next);
-      flashStatus = `${count} ${label} rule(s) removed — `
+      flashStatus = `${plural(count, `${label} rule`)} removed — `
         + 'Undo brings them back.';
       render();
     } else if (act === 'show-hidden') {

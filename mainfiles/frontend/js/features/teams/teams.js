@@ -7,11 +7,11 @@
  * Activity Tray stays in sync via jobs.js (abort + progress updates).
  */
 
-import { apiFetch, apiPost, parseSSE } from '../../shared/http.js';
+import { apiFetch, apiPost, parseSSE, plainApiMessage } from '../../shared/http.js';
 import { getFeatures } from '../../shared/features.js';
 import * as jobsMod from '../../core/jobs.js';
 import { showToast } from '../../shared/toast.js';
-import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
+import { escapeHtml, setWorkspaceDraftStatus, plural } from '../../shared/utils.js';
 import { renderRichMarkdown } from '../../shared/markdown.js';
 
 // P25-UI18: validation marks and focuses the blamed field (the
@@ -530,7 +530,7 @@ async function wireTeamRosters(bodyEl) {
         btn.disabled = true;
         try {
           const data = await (await apiFetch(`/team-templates/${encodeURIComponent(slug)}/instantiate`, { method: 'POST' })).json();
-          showToast({ type: 'success', title: `Team "${slug}" ready`, message: `${data.created.length} agent(s) created, ${data.already_existed.length} already existed.` });
+          showToast({ type: 'success', title: `Team "${slug}" ready`, message: `${plural(data.created.length, 'agent')} created, ${data.already_existed.length} already existed.` });
         } catch (err) {
           showToast({ type: 'error', title: 'Could not create this team', message: err?.message });
         } finally {
@@ -550,7 +550,7 @@ async function wireTeamRosters(bodyEl) {
       })).json();
       input.value = JSON.stringify(roster, null, 2);
       resetPreview('Exported your agents as a roster. Preview before importing it anywhere.');
-      showToast({ type: 'success', title: 'Roster exported', message: `${(roster.agents || []).length} agent(s) in the roster.` });
+      showToast({ type: 'success', title: 'Roster exported', message: `${plural((roster.agents || []).length, 'agent')} in the roster.` });
     } catch (err) {
       showToast({ type: 'error', title: 'Export failed', message: err?.message });
     }
@@ -592,7 +592,7 @@ async function wireTeamRosters(bodyEl) {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ roster: previewedRoster, preview_token: previewToken }),
       })).json();
-      showToast({ type: 'success', title: `Roster "${data.roster_name}" imported`, message: `${data.created.length} agent(s) created, ${data.already_existed.length} already existed.` });
+      showToast({ type: 'success', title: `Roster "${data.roster_name}" imported`, message: `${plural(data.created.length, 'agent')} created, ${data.already_existed.length} already existed.` });
       resetPreview('Import complete. Paste another roster to import more.');
     } catch (err) {
       showToast({ type: 'error', title: 'Import failed', message: err?.message });
@@ -882,7 +882,7 @@ async function runTeam(bodyEl, teamId, task, runBtn, stopAllBtn, setAbort) {
       body: JSON.stringify({ team_id: teamId, task, idempotency_key: teamIntent.key }),
       signal: abort.signal,
     });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (!res.ok) throw new Error(plainApiMessage(res.status));
     const handleEvent = (ev) => {
       switch (ev.type) {
         case 'deduplicated':

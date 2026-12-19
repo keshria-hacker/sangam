@@ -10,7 +10,7 @@
  * - speaking: audio element paused + released, speechSynthesis cancelled
  * - late responses ignored via request token
  */
-import { apiFetch } from '../../shared/http.js';
+import { apiFetch, plainApiMessage } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { getSetting } from '../../shared/settings_store.js';
 
@@ -111,7 +111,7 @@ export async function speak(text, node = null) {
           ...(speed && speed !== 1 ? { speed } : {}) }),
         signal: controller.signal,
       });
-      if (!res.ok) throw new Error(`TTS ${res.status}`);
+      if (!res.ok) throw new Error(plainApiMessage(res.status));
       const buf = await res.arrayBuffer();
       if (!buf.byteLength) throw new Error('empty audio');
       return { buf, type: res.headers.get('content-type') || 'audio/wav' };
@@ -739,8 +739,7 @@ async function sendForTranscription(retryBlob = null) {
     const res = await apiFetch('/voice/stt', { method: 'POST', body: form }, false);
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
-      throw new Error(typeof err?.detail === 'string' && err.detail
-        ? err.detail : `Transcription failed (${res.status})`);
+      throw new Error(plainApiMessage(res.status, err?.detail));
     }
     const { text } = await res.json();
     // FIX9-CHAT: a non-string transcript must never be inserted

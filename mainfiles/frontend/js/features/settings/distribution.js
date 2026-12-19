@@ -13,7 +13,7 @@
  */
 import { apiDelete, apiGet, apiPost, apiPut } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
-import { escapeHtml, syncRovingTabStops } from '../../shared/utils.js';
+import { escapeHtml, syncRovingTabStops, plural } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 
 // P38-AUTO-AGENT: one idempotency key per user intent, scoped to
@@ -346,7 +346,7 @@ export async function renderDistributionSection(container) {
       intentSettled('pkg-import');
       say(data.deduplicated
         ? 'Already imported — not imported twice.'
-        : `Imported ${data.created.length} item(s)${data.skipped.length ? `, skipped ${data.skipped.length}` : ''}${data.checksum_verified ? ' (checksum verified)' : ''}.`);
+        : `Imported ${plural(data.created.length, 'item')}${data.skipped.length ? `, skipped ${data.skipped.length}` : ''}${data.checksum_verified ? ' (checksum verified)' : ''}.`);
     } catch (err) { fail(err); } finally {
       // Re-picking the same file must fire change again.
       event.target.value = '';

@@ -9,7 +9,7 @@
  * report: "unknown" stays "unknown".
  */
 import { apiGet, apiPost, apiDelete } from '../../shared/http.js';
-import { escapeHtml, setWorkspaceDraftStatus, syncRovingTabStops } from '../../shared/utils.js';
+import { escapeHtml, setWorkspaceDraftStatus, syncRovingTabStops, plural } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 
 // P38-AUTO-AGENT: one idempotency key per user intent, scoped to
@@ -98,7 +98,7 @@ function renderEngineRows(engines) {
   return `<div class="fit-ranked">${Object.values(engines).map((e) => `
     <div class="fit-row">
       <strong>${escapeHtml(e.label)}</strong>
-      <span class="fit-label ${e.reachable ? 'fit-ok' : 'fit-no'}">${escapeHtml(e.reachable ? `Reachable · ${e.model_count} model(s)` : e.status.replaceAll('_', ' '))}</span>
+      <span class="fit-label ${e.reachable ? 'fit-ok' : 'fit-no'}">${escapeHtml(e.reachable ? `Reachable · ${plural(e.model_count, 'model')}` : e.status.replaceAll('_', ' '))}</span>
       ${e.base_url ? `<span>${escapeHtml(e.base_url)}</span>` : ''}
       ${e.reachable ? (e.models || []).map((m) => `
         <span>${escapeHtml(m.id)} — ${escapeHtml(fitMarkLabel(m.fit))}${m.fit?.est_memory_gb != null ? ` · ~${escapeHtml(String(m.fit.est_memory_gb))} GB` : ''}${m.fit?.notice ? ` · ${escapeHtml(m.fit.notice)}` : ''}</span>`).join('')
@@ -491,10 +491,10 @@ export function renderModelFitSection(container) {
       const rows = data.models || [];
       const ollama = data.local_providers?.ollama;
       const localNote = ollama?.reachable
-        ? `Local Ollama is reachable (${ollama.models} model(s) installed).`
+        ? `Local Ollama is reachable (${plural(ollama.models, 'model')} installed).`
         : 'Local Ollama is not reachable — benchmarks are unavailable until it is running.';
       providersStatus.textContent = rows.length
-        ? `${rows.length} model(s) from your providers. ${localNote}`
+        ? `${plural(rows.length, 'model')} from your providers. ${localNote}`
         : `No models from linked providers. ${localNote}`;
       providersOut.innerHTML = rows.length ? renderProviderRows(rows) : '';
     } catch (error) {
@@ -679,7 +679,7 @@ export function renderModelFitSection(container) {
       const data = await (await apiPost('/models/hf/inspect', { repo })).json();
       hfRepoInspected = data.repo;
       hfStatus.textContent = data.files.length
-        ? `${data.files.length} GGUF quant(s) in ${data.repo}. ${data.note}`
+        ? `${plural(data.files.length, 'GGUF quant')} in ${data.repo}. ${data.note}`
         : data.note;
       hfOut.innerHTML = renderHfRows(data);
       syncRovingTabStops(hfOut, '[data-fit-action]');
@@ -723,6 +723,7 @@ export function renderModelFitSection(container) {
       title: `Download ${filename} (${sizeText})?`,
       message: `${notice || ''} The file downloads to Sangam's local models folder, resumes if interrupted, and is verified before use.`,
       confirmLabel: mark === 'too_big' ? 'Download anyway' : 'Download',
+      danger: false,
     });
     if (!approved) return;
     btn.setAttribute('aria-disabled', 'true');

@@ -18,7 +18,7 @@
  * #runsLiveStatus region — see diffLiveRuns; a bare 5s poll refresh
  * announces nothing.
  */
-import { apiDelete, apiFetch, apiGet, apiPost, getApiBaseUrl, parseSSE } from '../../shared/http.js';
+import { apiDelete, apiFetch, apiGet, apiPost, getApiBaseUrl, parseSSE, plainApiMessage } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml, formatBytes } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
@@ -1150,7 +1150,7 @@ async function loadNeedsYouOnce(bodyEl, state) {
         try {
           const res = await apiPost(`/approvals/${encodeURIComponent(button.dataset.approve)}/decide`, { approved });
           const data = await res.json().catch(() => ({}));
-          if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+          if (!res.ok) throw new Error(plainApiMessage(res.status, data.detail));
           showToast({ type: 'success', title: approved ? 'Allowed' : 'Denied', message: data.live_run_woken ? 'The waiting run was woken.' : 'Recorded — the run is gone, so nothing was woken.' });
           await loadNeedsYou(bodyEl);
           if (!wrap.contains(document.activeElement)) {
@@ -1192,7 +1192,7 @@ async function resumeRun(bodyEl, runId, button) {
   try {
     const res = await apiPost(`/runs/${encodeURIComponent(runId)}/resume`, {});
     const payload = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(payload.detail || `HTTP ${res.status}`);
+    if (!res.ok) throw new Error(plainApiMessage(res.status, payload.detail));
     const { kind, task, agent_name: agentName, model } = payload;
     let url;
     let body;
@@ -1220,7 +1220,7 @@ async function resumeRun(bodyEl, runId, button) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     });
-    if (!stream.ok) throw new Error(`HTTP ${stream.status}`);
+    if (!stream.ok) throw new Error(plainApiMessage(stream.status));
     let failure = '';
     let completed = false;
     for await (const { data } of parseSSE(stream.body)) {
@@ -1247,7 +1247,7 @@ async function cancelRun(bodyEl, runId, button) {
   try {
     const res = await apiPost(`/runs/${encodeURIComponent(runId)}/cancel`, {});
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+    if (!res.ok) throw new Error(plainApiMessage(res.status, data.detail));
     showToast({ type: 'info', title: 'Run cancelled' });
     await loadHistory(bodyEl);
   } catch (err) {
@@ -1800,7 +1800,7 @@ function attachBoardControls(boardEl, { id, run, board, steps, signal, reload })
                   ? { plan_annotations: planAnnotations } : {}) };
         const res = await apiPost(`/approvals/${encodeURIComponent(waiting.approval_id)}/decide`, body);
         const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+        if (!res.ok) throw new Error(plainApiMessage(res.status, data.detail));
         showToast({ type: 'success', title: mode === 'reject' ? 'Rejected — run stopped' : 'Approved', message: data.live_run_woken ? 'The waiting run was woken.' : 'Recorded.' });
         await reload();
       } catch (err) {

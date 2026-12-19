@@ -7,7 +7,7 @@
  * - 'voice'     → voice settings (delegates to voice.js)
  * - 'workspace' → feature toggles
  */
-import { apiFetch, apiPost } from '../../shared/http.js';
+import { apiFetch, apiPost, plainApiMessage } from '../../shared/http.js';
 import { getFeatures, updateFeaturesCache } from '../../shared/features.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml, prefersReducedMotion, setWorkspaceDraftStatus, webLink } from '../../shared/utils.js';
@@ -1441,7 +1441,7 @@ export async function renderNotifyChannelsSection(container) {
           method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
         });
         const saved = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(saved.detail || `HTTP ${response.status}`);
+        if (!response.ok) throw new Error(plainApiMessage(response.status, saved.detail));
         showToast({ type: 'success', title: 'Notification channels', message: `${channel} settings saved.` });
         wrap.remove();
         await renderNotifyChannelsSection(container);
@@ -1518,7 +1518,7 @@ export async function renderBackupsSection(container) {
         }),
       });
       const result = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(result.detail || `HTTP ${response.status}`);
+      if (!response.ok) throw new Error(plainApiMessage(response.status, result.detail));
       const message = result.ok
         ? `Backup complete${result.verified ? ' and restore verified' : ''}: ${result.path}`
         : `Backup failed: ${result.error || 'Sangam did not say why. Try again.'}`;

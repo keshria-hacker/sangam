@@ -8,7 +8,7 @@
  * has not confirmed it.
  */
 import { apiFetch, apiPost } from '../../shared/http.js';
-import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
+import { escapeHtml, setWorkspaceDraftStatus, plural } from '../../shared/utils.js';
 import { showToast } from '../../shared/toast.js';
 
 // FIX7-SCREENS: the local-edit and ref2 panels both ask what this
@@ -315,8 +315,8 @@ function renderTrackPanel(bodyEl, panel, goCreate) {
         const items = data.items || [];
         box.innerHTML = items.length
           ? `<p class="settings-hint">${data.count > items.length
-              ? `Showing ${items.length} of ${data.count} matching item(s):`
-              : `${data.count} matching item(s):`}</p>`
+              ? `Showing ${items.length} of ${plural(data.count, 'matching item')}:`
+              : `${plural(data.count, 'matching item')}:`}</p>`
             + items.map((i) => `<p class="settings-hint">${escapeHtml(i.kind)} · ${escapeHtml(i.status)} · ${escapeHtml(i.title)}</p>`).join('')
           : '<p class="settings-hint">No history matches that search.</p>';
       } catch {

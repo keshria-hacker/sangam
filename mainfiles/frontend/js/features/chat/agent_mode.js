@@ -4,7 +4,7 @@
  * thought/tool steps as cards, final answer as the message body.
  * The calling Chat view owns the request and its cancellation signal.
  */
-import { apiFetch, parseSSE } from '../../shared/http.js';
+import { apiFetch, parseSSE, plainApiMessage } from '../../shared/http.js';
 import { getSetting } from '../../shared/settings_store.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml } from '../../shared/utils.js';
@@ -142,7 +142,7 @@ export async function runAgentGeneration({ content, model, messagesEl, scrollToB
           signal,
         });
         const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+        if (!res.ok) throw new Error(plainApiMessage(res.status, data.detail));
         status.textContent = data.status === 'rejected'
           ? 'Plan rejected. Nothing was done.'
           : 'Approved — starting the plan you reviewed.';

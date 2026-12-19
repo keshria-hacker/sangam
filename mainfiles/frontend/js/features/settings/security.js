@@ -15,7 +15,7 @@
  */
 import { apiDelete, apiGet, apiPost, apiPut } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
-import { escapeHtml } from '../../shared/utils.js';
+import { escapeHtml, plural } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 
 
@@ -397,7 +397,7 @@ export async function renderSecuritySection(container) {
     if (totp.enabled) {
       area.innerHTML = `
         <p>Two-factor authentication is <strong>on</strong>.
-           <span class="settings-hint">${escapeHtml(String(totp.recovery_codes_remaining))} recovery code(s) left.</span></p>
+           <span class="settings-hint">${escapeHtml(plural(totp.recovery_codes_remaining, 'recovery code'))} left.</span></p>
         <p class="settings-hint">To turn it off, enter your password and a current authenticator code (or a recovery code).</p>
         <div class="provider-status-row">
           <label for="totp-disable-password">Password</label>

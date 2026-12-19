@@ -17,7 +17,7 @@
 import { apiFetch, apiGet, apiPost, apiPut, apiDelete } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { getFeatures } from '../../shared/features.js';
-import { escapeHtml, prefersReducedMotion, setWorkspaceDraftStatus, syncRovingTabStops } from '../../shared/utils.js';
+import { escapeHtml, prefersReducedMotion, setWorkspaceDraftStatus, syncRovingTabStops, plural } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { wireSectionTabs } from '../../shared/section_tabs.js';
 import { fillPromptVariables, renderPromptVariables } from '../../shared/prompt_variables.js';
@@ -2008,7 +2008,7 @@ function renderToolCatalog(wrap) {
       if (!wrap.isConnected) return;
       section.querySelector('[data-fixtures-meta]').textContent =
         `Practice fixtures from recorded verified sessions: ${fx.fixture_count ?? (fx.fixtures || []).length}`
-        + ((fx.skipped || []).length ? ` (${fx.skipped.length} recording(s) skipped)` : '');
+        + ((fx.skipped || []).length ? ` (${plural(fx.skipped.length, 'recording')} skipped)` : '');
     } catch { /* fixtures line is best-effort */ }
   })();
 }

@@ -11,9 +11,9 @@
  * editor remains for exact definitions; every path validates through
  * the same engine (cycles are a 422, shown inline).
  */
-import { apiFetch } from '../../shared/http.js';
+import { apiFetch, plainApiMessage } from '../../shared/http.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
-import { escapeHtml, prefersReducedMotion, setWorkspaceDraftStatus, syncRovingTabStops } from '../../shared/utils.js';
+import { escapeHtml, prefersReducedMotion, setWorkspaceDraftStatus, syncRovingTabStops, plural } from '../../shared/utils.js';
 import { showToast } from '../../shared/toast.js';
 import { rememberedCount, rememberCount, skeletonCards, skeletonRows } from '../../shared/surface.js';
 
@@ -265,7 +265,7 @@ export async function renderWorkflowsTab(bodyEl) {
           idempotency_key: intentKey(`wf-create:${submitted}`) }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      if (!res.ok) throw new Error(plainApiMessage(res.status, data.detail));
       if (!bodyEl.isConnected) return;
       clearIntentKey(`wf-create:${submitted}`);
       created = submitted;
@@ -301,7 +301,7 @@ export async function renderWorkflowsTab(bodyEl) {
           idempotency_key: intentKey(`wf-bundle:${bundle.checksum || JSON.stringify(bundle)}`) }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      if (!res.ok) throw new Error(plainApiMessage(res.status, data.detail));
       clearIntentKey(`wf-bundle:${bundle.checksum || JSON.stringify(bundle)}`);
       status.textContent = data.deduplicated
         ? `Already imported “${data.name}” — not imported twice.`
@@ -349,7 +349,7 @@ export async function renderWorkflowsTab(bodyEl) {
           idempotency_key: intentKey(`ai-draft:${description}`) }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      if (!res.ok) throw new Error(plainApiMessage(res.status, data.detail));
       clearIntentKey(`ai-draft:${description}`);
       const steps = (data.definition.nodes || []).map((n) => n.id).join(' → ');
       const changed = input.value.trim() !== description;
@@ -428,7 +428,7 @@ async function loadTemplates(bodyEl) {
             body: JSON.stringify({ idempotency_key: intentKey(`wf-template:${btn.dataset.template}`) }),
           });
           const wf = await res.json();
-          if (!res.ok) throw new Error(wf.detail || `HTTP ${res.status}`);
+          if (!res.ok) throw new Error(plainApiMessage(res.status, wf.detail));
           clearIntentKey(`wf-template:${btn.dataset.template}`);
           showToast({ type: 'success', title: wf.deduplicated
             ? `Already created “${wf.name}” — not created twice`
@@ -546,7 +546,7 @@ async function loadExternal(bodyEl) {
         body: JSON.stringify({ base_url: url }),
       });
       const saved = await res.json();
-      if (!res.ok) throw new Error(saved.detail || `HTTP ${res.status}`);
+      if (!res.ok) throw new Error(plainApiMessage(res.status, saved.detail));
       say(test.reachable ? `Connected to ${saved.base_url}.` : `Saved ${saved.base_url}, but it is not answering yet: ${test.detail}`);
       await loadExternal(bodyEl);
       // No busy reset here: loadExternal re-rendered fresh controls,
@@ -570,7 +570,7 @@ async function loadExternal(bodyEl) {
         method: 'PUT', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ base_url: '' }),
       });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) throw new Error(plainApiMessage(res.status));
     } catch (err) {
       say(`Could not disconnect: ${err?.message || err}. It is still configured.`);
       setExternalBusy(false);
@@ -599,7 +599,7 @@ async function loadExternal(bodyEl) {
         body: JSON.stringify({ prompt }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      if (!res.ok) throw new Error(plainApiMessage(res.status, data.detail));
       submittedId = data.prompt_id;
       jobEl.textContent = `Queued on your server (${data.prompt_id}). Polling…`;
       let finished = false;
@@ -746,7 +746,7 @@ async function loadWorkflows(bodyEl) {
           const summary = `Version ${data.current_version}. Previous: v${latest.version} `
             + `(+${d.added_nodes.length}/-${d.removed_nodes.length} nodes, `
             + `${d.changed_nodes.length} changed since). Restore it?`;
-          if (await showConfirmDialog({ title: 'Restore previous version?', message: summary, confirmLabel: 'Restore' })) {
+          if (await showConfirmDialog({ title: 'Restore previous version?', message: summary, confirmLabel: 'Restore', danger: false })) {
             await apiFetch(`/workflows/${encodeURIComponent(id)}/versions/${encodeURIComponent(latest.id)}/restore`,
               { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
             setRunStatus(state, id, 'Restored. The version you replaced is kept in History.');
@@ -780,8 +780,8 @@ async function loadWorkflows(bodyEl) {
           // the queued ones.
           if (!data.refused) clearIntentKey(scope);
           setRunStatus(state, id, data.refused
-            ? `Queued ${data.count} run(s); ${data.refused} not started — ${data.refused_reason || 'daily cap reached'}. See Activity.`
-            : `Queued ${data.count} run(s). See Activity.`);
+            ? `Queued ${plural(data.count, 'run')}; ${data.refused} not started — ${data.refused_reason || 'daily cap reached'}. See Activity.`
+            : `Queued ${plural(data.count, 'run')}. See Activity.`);
         } catch (err) { setRunStatus(state, id, `Bulk run failed: ${err?.message || err}`); }
         finally { release(); }
       });
@@ -901,7 +901,7 @@ async function pollRun(bodyEl, workflow, runId) {
     let data;
     try {
       const res = await apiFetch(`/workflows/${encodeURIComponent(workflowId)}/runs/${encodeURIComponent(runId)}`);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) throw new Error(plainApiMessage(res.status));
       data = await res.json();
     } catch {
       if (bodyEl.isConnected && state.selection?.id === workflowId) {
@@ -1078,7 +1078,7 @@ async function loadRuns(bodyEl, workflow, { restoreReplay = false } = {}) {
           body: JSON.stringify(body || {}),
         });
         const payload = await res.json();
-        if (!res.ok) throw new Error(payload.detail || `HTTP ${res.status}`);
+        if (!res.ok) throw new Error(plainApiMessage(res.status, payload.detail));
         if (scope) clearIntentKey(scope);
         setRunStatus(state, workflowId, `${verb} ${payload.status}.`);
         if (payload.id && payload.status === 'running') void pollRun(bodyEl, workflow, payload.id);
@@ -1154,7 +1154,7 @@ async function loadRuns(bodyEl, workflow, { restoreReplay = false } = {}) {
             { method: 'GET' },
             false,
           );
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          if (!res.ok) throw new Error(plainApiMessage(res.status));
           const blob = await res.blob();
           const url = URL.createObjectURL(blob);
           const a = document.createElement('a');
@@ -1933,7 +1933,7 @@ async function openCanvas(bodyEl, workflowId) {
             idempotency_key: intentKey(testScope) }),
         });
         const data = await res.json();
-        if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+        if (!res.ok) throw new Error(plainApiMessage(res.status, data.detail));
         clearIntentKey(testScope);
         out.textContent = data.status === 'succeeded'
           ? `Works — gave: ${JSON.stringify(data.output).slice(0, 200)}`
@@ -2071,7 +2071,7 @@ async function openCanvas(bodyEl, workflowId) {
           { method: 'POST', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ definition: def }) });
         const data = await res.json();
-        if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+        if (!res.ok) throw new Error(plainApiMessage(res.status, data.detail));
         planSets = { rerun: new Set(data.plan.rerun || []), reuse: new Set(data.plan.reuse || []) };
         showStatus(`Re-run plan vs last run: re-running ${(data.plan.rerun || []).join(', ') || 'nothing'}; `
           + `reusing ${(data.plan.reuse || []).join(', ') || 'nothing'}`
@@ -2117,7 +2117,7 @@ async function openCanvas(bodyEl, workflowId) {
             idempotency_key: intentKey(playScope) }),
         });
         const data = await res.json();
-        if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+        if (!res.ok) throw new Error(plainApiMessage(res.status, data.detail));
         clearIntentKey(playScope);
         playground.outputs = data.outputs || {};
         playground.results = data.node_results || {};
@@ -2204,7 +2204,7 @@ async function openCanvas(bodyEl, workflowId) {
             idempotency_key: intentKey(`ai-${mode}:${ask}:${JSON.stringify(def)}`) }),
         });
         const data = await res.json();
-        if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+        if (!res.ok) throw new Error(plainApiMessage(res.status, data.detail));
         clearIntentKey(`ai-${mode}:${ask}:${JSON.stringify(def)}`);
         if (mode === 'edit') {
           def.nodes = data.definition.nodes || [];
@@ -2270,7 +2270,7 @@ async function openCanvas(bodyEl, workflowId) {
           }),
         });
         const data = await res.json();
-        if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+        if (!res.ok) throw new Error(plainApiMessage(res.status, data.detail));
         if (!ownsCanvas()) return;
         wf.version = data.version;
         saved = submitted;
@@ -2299,7 +2299,7 @@ async function openCanvas(bodyEl, workflowId) {
           body: JSON.stringify({ input: {}, idempotency_key: intentKey(scope) }),
         });
         const data = await res.json();
-        if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+        if (!res.ok) throw new Error(plainApiMessage(res.status, data.detail));
         clearIntentKey(scope);
         if (!ownsCanvas()) return;
         lastResults = data.node_results || null;

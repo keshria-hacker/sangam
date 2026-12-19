@@ -8,7 +8,7 @@
  */
 import { apiFetch } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
-import { escapeHtml, syncRovingTabStops } from '../../shared/utils.js';
+import { escapeHtml, syncRovingTabStops, plural } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 
 // P27-UI20: mark + focus the blamed field (toast/status words stay);
@@ -626,7 +626,7 @@ export async function renderEmailPage(bodyEl) {
       title: 'Send this email?',
       message: `“${draft.subject || '(no subject)'}” will be sent to `
         + `${(Array.isArray(draft.to) ? draft.to : []).join(', ')} now. This cannot be undone.`,
-      confirmLabel: 'Send now',
+      confirmLabel: 'Send now', danger: false,
     });
     if (!ok) return;
     try {
@@ -1039,7 +1039,7 @@ export async function renderEmailPage(bodyEl) {
           `/email/accounts/${encodeURIComponent(state.accountId)}/search`,
           { query, folder: state.folder, limit: 100 });
         showToast({ type: 'success',
-          title: `Server found ${Number(out.matched) || 0} message(s), ${Number(out.created) || 0} newly saved`,
+          title: `Server found ${plural(out.matched, 'message')}, ${Number(out.created) || 0} newly saved`,
           message: 'Your search words stay in the box; the list below is filtered by them.' });
         // P39-UI32: the typed query (and anything typed while the
         // server searched) used to be wiped here.

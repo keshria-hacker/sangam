@@ -532,6 +532,9 @@ label:has(>input.sr-only[type="file"]):focus-within{outline:3px solid var(--focu
 .btn:hover{background:var(--bg-hover); border-color:var(--border-strong);}
 .btn:active{background:var(--bg-active);}
 .btn:disabled{opacity:.55; cursor:not-allowed;}
+/* FIX19-CONTENT: busy aria-disabled buttons looked enabled and
+   silently ignored clicks; dim them like :disabled. */
+button[aria-disabled="true"]:not(.popover-option):not(.slash-item){opacity:.55; cursor:wait;}
 .btn-secondary{
   background:var(--bg-elevated-2); border:1px solid var(--border); color:var(--text-primary);
   padding:var(--space-4) var(--space-9); border-radius:var(--radius-sm); font-size:var(--text-sm); font-weight:500; flex:0 0 auto;
@@ -2130,7 +2133,6 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
   text-align: right;
   margin-right: var(--space-8);
   color: var(--text-tertiary);
-  opacity: 0.6;
   user-select: none;
   pointer-events: none;
 }
@@ -4507,6 +4509,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .slash-item span { display: flex; flex-direction: column; }
 .slash-item small { color: var(--text-tertiary); font-size: var(--text-meta); }
 .slash-item-label { font-size: var(--text-meta); color: var(--text-tertiary); flex-shrink: 0; }
+.slash-item[aria-disabled="true"]{cursor:default; color:var(--text-secondary);}
 .slash-hint { font-size: var(--text-xs); color: var(--text-tertiary); padding: var(--space-3) var(--space-5) var(--space-1); }
 .insp-evidence { margin-top: var(--space-5); }
 .insp-evidence h5 { margin: 0 0 var(--space-3); font-size: var(--text-meta); text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-tertiary); }

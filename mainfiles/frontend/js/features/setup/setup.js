@@ -44,7 +44,7 @@
  *   a model, Doctor to check the connection) instead of terminal
  *   commands alone.
  */
-import { apiFetch } from '../../shared/http.js';
+import { apiFetch, plainApiMessage } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { showToolSection } from '../tabs/tabs.js';
 import { escapeHtml } from '../../shared/utils.js';
@@ -389,7 +389,7 @@ export async function maybeShowFirstRunSetup() {
             body: JSON.stringify({ api_key: key }),
           });
           const result = await test.json().catch(() => ({}));
-          if (!test.ok) throw new Error(result.detail || `Key test failed (${test.status})`);
+          if (!test.ok) throw new Error(plainApiMessage(test.status, result.detail));
           if (result.key_invalid) {
             status.innerHTML = `That key was rejected by ${escapeHtml(labelFor(pid))}. It was <strong>not saved</strong> — check for a missing character, or get a new key.${keyLinkFor(pid, labelFor(pid))}`;
             markInvalid(keyInput);
@@ -404,7 +404,7 @@ export async function maybeShowFirstRunSetup() {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ api_key: key }),
           });
-          if (!save.ok) throw new Error((await save.json().catch(() => ({}))).detail || `Save failed (${save.status})`);
+          if (!save.ok) throw new Error(plainApiMessage(save.status, (await save.json().catch(() => ({}))).detail));
           // Reload the model catalogue so the composer enables at once.
           window.dispatchEvent(new CustomEvent('sangam:models-changed'));
           showToast({ type: 'success', title: 'Provider connected', message: 'You can start chatting.' });

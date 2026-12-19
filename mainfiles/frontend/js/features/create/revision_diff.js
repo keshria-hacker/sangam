@@ -1,4 +1,4 @@
-import { apiFetch } from '../../shared/http.js';
+import { apiFetch, plainApiMessage } from '../../shared/http.js';
 import { validArtifactRevisionId } from '../../shared/artifact_preview.js';
 
 export function wireRevisionDiff(panel, artifact) {
@@ -285,7 +285,7 @@ export function wireChangeReview(panel, artifact, { onUseDraft, onClose } = {}) 
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
-        throw new Error(err.detail || `Export failed (HTTP ${res.status})`);
+        throw new Error(plainApiMessage(res.status, err.detail));
       }
       const blob = await res.blob();
       const disposition = res.headers.get('Content-Disposition') || '';

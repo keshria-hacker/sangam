@@ -26,6 +26,12 @@ export const $ = (selector) => document.querySelector(selector);
 /**
  * Escape HTML special characters to prevent XSS.
  */
+/** "1 file" / "3 files" — never the lazy "file(s)" in user copy. */
+export function plural(count, one, many = `${one}s`) {
+  const n = Number(count) || 0;
+  return `${n.toLocaleString('en-IN')} ${n === 1 ? one : many}`;
+}
+
 export function escapeHtml(str) {
   return String(str ?? '').replace(/[&<>"']/g, (c) => ({
     '&': '&amp;',
