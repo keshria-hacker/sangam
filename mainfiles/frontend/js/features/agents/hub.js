@@ -2062,7 +2062,9 @@ async function renderTasksView(container) {
       if (goal.description) {
         const desc = document.createElement('span');
         desc.className = 'settings-hint';
-        desc.textContent = goal.description;
+        // FIX43-D: list description is a 201-char preview.
+        desc.textContent = goal.description
+          + (goal.description_truncated ? '…' : '');
         item.append(' ', desc);
       }
       return item;

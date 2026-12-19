@@ -5,7 +5,8 @@
  * builder or PACK_META (./i18n_pack_meta.js, generated). The
  * welcome screen keeps its own compact language table.
  */
-import { CATALOGUE_KEYS, LANGUAGES, getLang, t } from './i18n.js';
+import { CATALOGUE_KEYS, getLang, t } from './i18n.js';
+import { LANGUAGES } from './i18n_languages.js';
 import { PACK_META } from './i18n_pack_meta.js';
 
 /** Honest coverage: catalogue keys translated vs the English source. */

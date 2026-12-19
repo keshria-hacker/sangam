@@ -35,7 +35,7 @@ def test_sw_revalidates_conditionally():
 
 
 def test_phone_artwork_capped_at_768():
-    art = _read("js/shared/artwork.js")
+    art = _read("js/shared/artwork_core.js")  # FIX43-D split
     assert "window.innerWidth <= 480" in art
     assert "Math.min(window.devicePixelRatio || 1, 2)" in art
     welcome = _read("js/features/auth/welcome.js")

@@ -30,7 +30,7 @@ import {
 import {
   discardWorkspaceDocumentDrafts, hasWorkspaceDocumentDrafts,
 } from '../create/document_drafts.js';
-import { resolveFeature, getFeatureRenderer, featuresByGroup, GROUP_LABELS, prefetchFeature } from './features.js';
+import { resolveFeature, getFeatureRenderer, featuresByGroup, GROUP_LABELS, prefetchFeature, loadFeatureDescriptions } from './features.js';
 // FIX10-PERF: shared/surface.js (7.7 KB gz) is only needed when a
 // non-chat tab first mounts, so it is dynamic-imported in mountTab
 // (in parallel with the tab's own renderer) instead of riding the
@@ -370,13 +370,26 @@ function moveMenuFocus(event, buttons, close) {
   buttons[next]?.focus();
 }
 
-function openTabPicker(fromEnd = false) {
+let pickerOpening = false;
+
+async function openTabPicker(fromEnd = false) {
   const addButton = $('#tabAdd');
   if (!addButton) return;
   if ($('#tabPicker')) {
     closeTabPicker(true);
     return;
   }
+  // FIX43-D: picker descriptions are a lazy catalogue; warm it on
+  // hover/focus (below) so this await is normally already done.
+  // The guard keeps a double-click from opening two pickers.
+  if (pickerOpening) return;
+  pickerOpening = true;
+  try {
+    await loadFeatureDescriptions();
+  } finally {
+    pickerOpening = false;
+  }
+  if ($('#tabPicker') || !addButton.isConnected) return;
 
   const picker = document.createElement('div');
   picker.id = 'tabPicker';
@@ -430,8 +443,8 @@ function openTabPicker(fromEnd = false) {
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => (
     { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const featureBtn = (f) => `
-      <button type="button" data-tab-tool="${f.id}" title="${esc(f.desc)}"
-        data-picker-search="${esc(`${f.title} ${f.desc} ${f.keywords || ''} ${GROUP_LABELS[f.dest] || ''}`.toLowerCase())}">
+      <button type="button" data-tab-tool="${f.id}" title="${esc(f.desc || '')}"
+        data-picker-search="${esc(`${f.title} ${f.desc || ''} ${f.keywords || ''} ${GROUP_LABELS[f.dest] || ''}`.toLowerCase())}">
         <i class="fa-solid ${f.icon}" aria-hidden="true"></i><span>${esc(f.title)}</span>
       </button>`;
   const groupHtml = ({ dest, feats }, heading) => `
@@ -440,8 +453,8 @@ function openTabPicker(fromEnd = false) {
   // Start-here shortcuts reuse the feature rows but a distinct attribute,
   // so the grouped map keeps exactly one [data-tab-tool] per feature.
   const startBtn = (f) => `
-      <button type="button" data-picker-start="${f.id}" title="${esc(f.desc)}"
-        data-picker-search="${esc(`${f.title} ${f.desc} ${f.keywords || ''} ${GROUP_LABELS[f.dest] || ''}`.toLowerCase())}">
+      <button type="button" data-picker-start="${f.id}" title="${esc(f.desc || '')}"
+        data-picker-search="${esc(`${f.title} ${f.desc || ''} ${f.keywords || ''} ${GROUP_LABELS[f.dest] || ''}`.toLowerCase())}">
         <i class="fa-solid ${f.icon}" aria-hidden="true"></i><span>${esc(f.title)}</span>
       </button>`;
   const pageNames = (tool) => {
@@ -1753,6 +1766,8 @@ export function initTabs() {
     // picker's own document handler already ignores #tabAdd.
     openTabPicker();
   });
+  addButton?.addEventListener('pointerover', () => { void loadFeatureDescriptions(); });
+  addButton?.addEventListener('focusin', () => { void loadFeatureDescriptions(); });
   addButton?.addEventListener('keydown', (event) => {
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
     event.preventDefault();

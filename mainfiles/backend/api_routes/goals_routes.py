@@ -35,6 +35,8 @@ from ..goal_models import (
     Goal,
     Task,
     TASK_LIST_COLUMNS,
+    goal_list_columns,
+    goal_list_out,
     goal_out,
     goal_tree,
     set_goal_status,
@@ -154,7 +156,9 @@ async def list_goals(
     # was unbounded), and task counts come from one grouped query for
     # the page instead of one query per goal (weak-laptop friendly).
     limit, offset = _page(limit, offset)
-    stmt = select(Goal).where(Goal.user_id == user.id)
+    # FIX43-D: light columns (see goal_models.goal_list_columns);
+    # the q search below still matches description in SQL.
+    stmt = select(*goal_list_columns()).where(Goal.user_id == user.id)
     if needle := q.strip():
         stmt = stmt.where(or_(
             Goal.title.icontains(needle, autoescape=True),
@@ -164,7 +168,7 @@ async def list_goals(
     goals = (await db.execute(
         stmt.order_by(desc(Goal.created_at), desc(Goal.id))
         .limit(limit).offset(offset)
-    )).scalars().all()
+    )).all()
     counts: dict[str, tuple[int, int]] = {}
     if goals:
         rows = (await db.execute(
@@ -177,7 +181,7 @@ async def list_goals(
         counts = {gid: (n, int(open_n or 0)) for gid, n, open_n in rows}
     out = []
     for g in goals:
-        item = goal_out(g)
+        item = goal_list_out(g)
         item["task_count"], item["open_task_count"] = counts.get(g.id, (0, 0))
         out.append(item)
     return {"goals": out, "total": total,

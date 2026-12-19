@@ -32,10 +32,10 @@ def test_plain_labels_ids_unchanged():
     for jargon in ("title: 'Runs'", "title: 'Dev & QA'", "title: 'Artifacts'",
                    "title: 'MCP Servers'", "title: 'Media jobs'", "title: 'Pipeline'"):
         assert jargon not in features
-    # Old terms stay findable as keywords.
-    for kw in ("keywords: 'runs", "keywords: 'dev qa", "keywords: 'mcp",
-               "keywords: 'artifacts", "keywords: 'pipeline"):
-        assert kw in features
+    # Old terms stay findable as keywords (FIX43-D lazy catalogue).
+    catalogue = _read("features/tabs/features_catalogue.js")
+    for kw in ('"runs', '"dev qa', '"mcp', '"artifacts', '"pipeline'):
+        assert kw in catalogue
     # Group headings are plain workspace names, no slogans.
     assert "bring to life" not in features and "plug things in" not in features
 

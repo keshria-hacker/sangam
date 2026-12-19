@@ -13,6 +13,7 @@ import { getSetting, getSettingsAccount } from '../../shared/settings_store.js';
 import { bindingMatchesEvent, getEffectiveShortcuts } from '../../shared/shortcuts.js';
 import { listPaletteCommands } from './contributions.js';
 import { FEATURES, GROUP_LABELS } from '../tabs/features.js';
+import { FEATURE_DESCRIPTIONS } from '../tabs/features_catalogue.js';
 import { escapeHtml } from '../../shared/utils.js';
 import { getActiveChatId } from '../../core/state.js';
 import { toggleTheme } from '../settings/appearance.js';
@@ -142,7 +143,7 @@ function buildActions() {
     actions.push({
       id: `open-feature-${f.id}`, label: `Open ${f.title}`,
       hint: GROUP_LABELS[f.dest] || f.dest,
-      keywords: `${f.desc} ${f.keywords || ''}`,
+      keywords: `${FEATURE_DESCRIPTIONS[f.id]?.[0] || ''} ${FEATURE_DESCRIPTIONS[f.id]?.[1] || ''}`,
       run: () => import('../tabs/tabs.js').then((m) => m.openToolTab(f.id)),
     });
   }

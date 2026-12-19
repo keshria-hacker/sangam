@@ -96,9 +96,9 @@ export async function renderEverydaySection(container) {
           </span>
           <span data-qn-editor hidden>
             <input type="text" data-qn-edit-title class="provider-key-input"
-              value="${escapeHtml(n.title)}" aria-label="Note title">
+              aria-label="Note title">
             <textarea data-qn-edit-body rows="4" class="sg-prompt-box"
-              aria-label="Note text">${escapeHtml(n.body || '')}</textarea>
+              aria-label="Note text"></textarea>
             <button type="button" class="btn-primary btn-sm" data-act="save" aria-label="Save note ${escapeHtml(n.title)}">Save note</button>
             <button type="button" class="btn-secondary btn-sm" data-act="cancel" aria-label="Cancel editing note ${escapeHtml(n.title)}">Cancel</button>
           </span>
@@ -139,6 +139,14 @@ export async function renderEverydaySection(container) {
             if (btn.disabled) return;
             try {
               if (btn.dataset.act === 'edit') {
+                // FIX43-D: the hidden editor no longer duplicates
+                // every note body in the DOM (20,000-char cap);
+                // it is filled from the note when editing starts.
+                // A restored draft already fills + shows it, and
+                // its Edit button is hidden then, so this never
+                // overwrites typed words.
+                card.querySelector('[data-qn-edit-title]').value = note.title;
+                card.querySelector('[data-qn-edit-body]').value = note.body || '';
                 card.querySelector('[data-qn-editor]').hidden = false;
                 card.querySelector('[data-qn-actions]').hidden = true;
                 card.querySelector('[data-qn-text]').hidden = true;

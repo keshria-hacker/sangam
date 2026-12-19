@@ -55,7 +55,7 @@ def test_new_devotional_entries_in_manifest():
     devotional = [e[0] for e in _manifest_entries() if e[1] == "devotional"]
     assert devotional == ALL_DEVOTIONAL
     # Empty scenes stay the main/default theme; Devotional is secondary.
-    manifest = _read(JS / "shared" / "artwork.js")
+    manifest = _read(JS / "shared" / "artwork_core.js")  # FIX43-D split
     assert "DEFAULT_BACKGROUND = 'scene-lotus-dawn'" in manifest
     groups = [e[1] for e in _manifest_entries()]
     assert groups.index("devotional") > max(

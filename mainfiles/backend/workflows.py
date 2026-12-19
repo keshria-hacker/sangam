@@ -5455,28 +5455,45 @@ def check_template_refs(definition: dict) -> list[str]:
     return warnings
 
 
-def definition_diff(old: dict, new: dict) -> dict:
-    """Deterministic node/edge diff between two definitions."""
+def make_definition_differ(new: dict):
+    """A ``definition_diff(old, new)`` with the new side precomputed.
+
+    FIX43-D: the versions list diffs up to 50 stored definitions
+    against the same current one; the old shape re-extracted and
+    re-serialised every current node for every version. The
+    returned callable produces byte-identical diffs."""
     def nodes_of(d):
         return {n["id"]: n for n in (d or {}).get("nodes") or []
                 if isinstance(n, dict) and n.get("id")}
     def edges_of(d):
         return {(e.get("from"), e.get("to")) for e in (d or {}).get("edges") or []
                 if isinstance(e, dict)}
-    old_n, new_n = nodes_of(old), nodes_of(new)
-    changed = []
-    for nid in sorted(old_n.keys() & new_n.keys()):
-        if json.dumps(old_n[nid], sort_keys=True) != json.dumps(new_n[nid], sort_keys=True):
-            fields = sorted(k for k in set(old_n[nid]) | set(new_n[nid])
-                            if old_n[nid].get(k) != new_n[nid].get(k))
-            changed.append({"id": nid, "fields": fields})
-    return {
-        "added_nodes": sorted(new_n.keys() - old_n.keys()),
-        "removed_nodes": sorted(old_n.keys() - new_n.keys()),
-        "changed_nodes": changed,
-        "added_edges": [list(e) for e in sorted(edges_of(new) - edges_of(old))],
-        "removed_edges": [list(e) for e in sorted(edges_of(old) - edges_of(new))],
-    }
+    new_n, new_e = nodes_of(new), edges_of(new)
+    new_dumps = {nid: json.dumps(node, sort_keys=True)
+                 for nid, node in new_n.items()}
+
+    def differ(old: dict) -> dict:
+        old_n, old_e = nodes_of(old), edges_of(old)
+        changed = []
+        for nid in sorted(old_n.keys() & new_n.keys()):
+            if json.dumps(old_n[nid], sort_keys=True) != new_dumps[nid]:
+                fields = sorted(k for k in set(old_n[nid]) | set(new_n[nid])
+                                if old_n[nid].get(k) != new_n[nid].get(k))
+                changed.append({"id": nid, "fields": fields})
+        return {
+            "added_nodes": sorted(new_n.keys() - old_n.keys()),
+            "removed_nodes": sorted(old_n.keys() - new_n.keys()),
+            "changed_nodes": changed,
+            "added_edges": [list(e) for e in sorted(new_e - old_e)],
+            "removed_edges": [list(e) for e in sorted(old_e - new_e)],
+        }
+
+    return differ
+
+
+def definition_diff(old: dict, new: dict) -> dict:
+    """Deterministic node/edge diff between two definitions."""
+    return make_definition_differ(new)(old)
 
 
 BUNDLE_FORMAT = "sangam-workflow-bundle"

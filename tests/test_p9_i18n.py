@@ -38,7 +38,7 @@ def _catalogue():
 
 
 def _registry():
-    src = (_ROOT / "mainfiles/frontend/js/shared/i18n.js").read_text(encoding="utf-8")
+    src = (_ROOT / "mainfiles/frontend/js/shared/i18n_languages.js").read_text(encoding="utf-8")  # FIX43-D lazy registry
     rows = re.findall(
         r"\{ code: '(\w+)', native: '([^']+)', english: '([^']+)', script: '(\w+)',"
         r" dir: '(\w+)', locale: '([\w-]+)', scheduled: (true|false) \}", src)
