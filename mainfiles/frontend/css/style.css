@@ -7423,6 +7423,7 @@ input[type="range"]{accent-color:var(--accent);}
 }
 @media (min-width:641px) and (pointer:fine){
   .format-bar-btn{min-width:32px;min-height:32px;padding:var(--space-2);}
+}
 /* FIX21-UI: screens premium placement (docs/planning/fix21/).
    Desktop only; phone untouched. Measured before at 1440px:
    tab-picker page rows (Work/Create/Knowledge) squeezed a title

@@ -79,7 +79,7 @@ const outputStyleOptions = OUTPUT_STYLE_OPTIONS.map(({ v, l }) => `<option value
 
 function focusFirstControl(panel) {
   const control = Array.from(panel.querySelectorAll('input:enabled, select:enabled, button:enabled, summary'))
-    .find((element) => element.getClientRects().length > 0);
+    .find((element) => !element.classList.contains('popover-back') && element.getClientRects().length > 0);
   control?.focus();
 }
 
