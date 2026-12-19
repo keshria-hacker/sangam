@@ -45,7 +45,7 @@ from backend.workflows import (  # noqa: F401
 )
 from fastapi import BackgroundTasks, Body, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, StrictBool
 from sqlalchemy import desc, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -372,7 +372,7 @@ class WorkflowIn(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     definition: dict
     trigger: str = "manual"
-    enabled: bool = True
+    enabled: StrictBool = True
 
 
 class WorkflowCreateIn(WorkflowIn, KeyedIn):

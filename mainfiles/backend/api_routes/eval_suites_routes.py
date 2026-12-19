@@ -22,7 +22,7 @@ from typing import Annotated, Any
 
 from fastapi import Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field, StringConstraints, field_validator
+from pydantic import BaseModel, Field, StringConstraints, field_validator, StrictBool
 from sqlalchemy import delete as sa_delete, desc, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -109,7 +109,7 @@ class RunIn(_KeyedIn):
     variant_label: str = Field(default="", max_length=80)
     system_override: str = Field(default="", max_length=8000)
     judge_model: str = Field(default="", max_length=200)
-    confirm_judge_egress: bool = False
+    confirm_judge_egress: StrictBool = False
     max_tokens: int = Field(default=500, gt=0, le=8000)
 
 
@@ -148,13 +148,13 @@ class DraftIn(_KeyedIn):
     prompt_id: str = Field(min_length=1, max_length=12)
     run_id: str = Field(min_length=1, max_length=12)
     model: str = Field(default="", max_length=200)
-    confirm_egress: bool = False
+    confirm_egress: StrictBool = False
 
 
 class EvaluateIn(_KeyedIn):
     model: str = Field(min_length=1, max_length=200)
     judge_model: str = Field(default="", max_length=200)
-    confirm_judge_egress: bool = False
+    confirm_judge_egress: StrictBool = False
 
 
 class ApplyIn(BaseModel):

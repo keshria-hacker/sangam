@@ -441,6 +441,9 @@ _SECRET_KEY_HINTS = (
     "cin_number", "bitcoin_address", "presigned_url",
     "signed_url", "login_code", "2fa_code",
     "two_factor_code", "saml_assertion", "bluetooth_key",
+    # FIX46-B: replay-only leaks (pwd/social_security/
+    # voiceprint; text knew pwd, undo/export the rest).
+    "pwd", "social_security", "voiceprint", "biometric",
 )
 # FIX8-SEC: segment hints — "x-api-key" contains neither "api_key"
 # nor "apikey", and auth/bearer/session/cookie/webhook keys rode

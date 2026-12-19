@@ -12,7 +12,7 @@ from typing import Literal
 
 from fastapi import Depends, HTTPException, Query, Response
 from fastapi.responses import JSONResponse, StreamingResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
@@ -526,7 +526,7 @@ class MemoryForgetIn(BaseModel):
     kind: Literal["episodic", "semantic", "procedural"] | None = None
     room: str | None = Field(default=None, max_length=64)
     older_than_days: int | None = Field(default=None, ge=1)
-    confirm: bool = False
+    confirm: StrictBool = False
 
 
 @router.post("/memory/forget")

@@ -8,7 +8,7 @@ imports this module so the endpoints mount under ``/api``.
 from __future__ import annotations
 
 from fastapi import HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 
 from ..extensions import ExtensionKind, initialize_extensions, is_initialized
 from ..extensions.contract import CONTRACT_VERSION
@@ -25,7 +25,7 @@ class ExtensionOut(BaseModel):
     version: str = Field(description="Semantic version MAJOR.MINOR.PATCH")
     kind: str = Field(description="Extension kind: tool | skill | provider | capability | mcp_server")
     description: str = ""
-    enabled: bool = True
+    enabled: StrictBool = True
 
 
 class ExtensionListOut(BaseModel):
@@ -37,7 +37,7 @@ class ExtensionListOut(BaseModel):
 
 class ExtensionToggleOut(BaseModel):
     name: str
-    enabled: bool
+    enabled: StrictBool
 
 
 def _ensure_initialized() -> None:

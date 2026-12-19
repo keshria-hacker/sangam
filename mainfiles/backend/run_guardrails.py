@@ -346,6 +346,25 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "host or reaching a remote host is hard to undo — "
         "confirm the target first.",
     ),
+    (
+        # FIX46-B: inline-interpreter system/exec calls
+        # (python3 -c os.system, node -e child_process,
+        # perl/ruby/php -e system, awk system()) and
+        # doas/pkexec (sudo twins) were allow-tier. A plain
+        # python3 -c 'print(1)' stays allowed.
+        "shell-guard/inline-exec-elevate",
+        re.compile(
+            r"\b(?:python3?|perl|ruby|node|php)\b[^|]*"
+            r"\s-(?:c|e|r)\b.*"
+            r"(?:os\.system|subprocess|child_process|"
+            r"system\s*\(|exec\s*\(|popen|spawn|"
+            r"shell_exec|passthru)"
+            r"|\bawk\b[^;&|]*system\s*\("
+            r"|(?:^|[\s;&|])(?:doas|pkexec)\b"),
+        "Running a system command through an inline "
+        "interpreter or elevating privileges can change the "
+        "host — confirm the command first.",
+    ),
 ]
 
 # Commands the classifier never flags, even when an ask pattern would

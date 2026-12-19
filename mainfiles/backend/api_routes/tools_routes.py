@@ -22,7 +22,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -50,7 +50,7 @@ from .common import router
 class ProgrammaticRunIn(BaseModel):
     code: str = Field(max_length=20_000)
     approved_tools: list[str] = Field(default_factory=list, max_length=100)
-    confirm_elevated: bool = False
+    confirm_elevated: StrictBool = False
     timeout_seconds: float = Field(default=10.0, ge=1, le=30)
 
 
@@ -62,11 +62,11 @@ class OpenAPIImportIn(BaseModel):
     auth_type: str = Field(default="none", pattern="^(none|bearer|api_key_header|api_key_query|basic)$")
     auth_name: str = Field(default="", max_length=100)
     auth_secret: str = Field(default="", max_length=4000)
-    allow_private_host: bool = False
+    allow_private_host: StrictBool = False
 
 
 class OpenAPIServerPatch(BaseModel):
-    enabled: bool | None = None
+    enabled: StrictBool | None = None
     name: str | None = Field(default=None, max_length=120)
     auth_type: str | None = Field(
         default=None, pattern="^(none|bearer|api_key_header|api_key_query|basic)$")
@@ -75,7 +75,7 @@ class OpenAPIServerPatch(BaseModel):
 
 
 class OperationPatch(BaseModel):
-    enabled: bool
+    enabled: StrictBool
 
 
 class CallIn(BaseModel):

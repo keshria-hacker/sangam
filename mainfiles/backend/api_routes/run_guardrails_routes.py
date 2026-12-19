@@ -25,7 +25,7 @@ from backend.plan_annotation import apply_annotations
 from backend.run_board import EDITED_PREFIX
 from backend.run_events import publish_run_event
 from fastapi import Depends, HTTPException, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 from sqlalchemy import desc, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -241,7 +241,7 @@ class TriggerIn(KeyedIn):
     target_id: str | None = None
     config: dict = {}
     cron_expr: str | None = None
-    enabled: bool = False  # off by default — never fires until turned on
+    enabled: StrictBool = False  # off by default — never fires until turned on
     concurrency_policy: str = "skip"
     catchup_policy: str = "skip"
 
@@ -504,7 +504,7 @@ class PlanAnnotationIn(BaseModel):
 
 
 class DecideIn(BaseModel):
-    approved: bool
+    approved: StrictBool
     # FIX30-BACKEND: bounded — the reason is stored verbatim on the
     # durable row and the edited instruction rides to the waiting
     # stage as direction; both were unbounded (body-cap sized).

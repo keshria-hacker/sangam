@@ -104,7 +104,7 @@ from backend.security_guardrails import SecurityFinding
 from backend.security_poc import run_poc_review
 from backend.security_scan import scan_code
 from fastapi import Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -197,7 +197,7 @@ class DryRunPlanIn(BaseModel):
 
 
 class DryRunExecuteIn(BaseModel):
-    execute: bool = False
+    execute: StrictBool = False
 
 
 class RagRecallIn(BaseModel):

@@ -16,6 +16,7 @@ import uuid
 from datetime import datetime, UTC
 
 from fastapi import Depends, HTTPException
+from pydantic import StrictBool
 from sqlalchemy import desc, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -41,7 +42,7 @@ class IntegrationIn(KeyedIn):
     # Update: omit/empty to keep the stored secret.
     secret: str | None = None
     trigger_id: str | None = None
-    enabled: bool = True
+    enabled: StrictBool = True
 
 
 def _integration_out(row: AutomationIntegration) -> dict:

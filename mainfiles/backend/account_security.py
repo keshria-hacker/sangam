@@ -568,6 +568,16 @@ _PAT_BLOCKED_MUTATION_PATTERNS = (
     # provider spend) are guarded in their handler, where the
     # kind is known.
     re.compile(r"^/voice/tts/chunked$"),
+    # FIX46-B: still-open execution/fetch doors. An
+    # admin-lite PAT could execute a hunt dry-run plan by
+    # self-supplying execute=true (destructive ops — the
+    # approval-confirm precedent) and probe/queue an
+    # arbitrary graph-server URL (workflows/external/test
+    # + submit — the ingest-url/fetch precedent). Plan
+    # reads, external job poll and ordinary writes unchanged.
+    re.compile(r"^/hunt-campaigns/[^/]+/dry-run-plans/"
+               r"[^/]+/execute$"),
+    re.compile(r"^/workflows/external/(test|submit)$"),
 )
 
 # Extra writes the "chat" scope allows on top of read.

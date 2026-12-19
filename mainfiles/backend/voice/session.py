@@ -565,7 +565,19 @@ def is_sensitive_tool(tool: str | None) -> bool:
             "developermode", "usbdebugging", "sideloadapp",
             "releaseversion", "publishversion", "updateapp",
             "airplanemode", "hotspoton", "enablehotspot",
-            "vpnoff", "disablevpn")):
+            "vpnoff", "disablevpn",
+            # FIX46-B: add_fingerprint (remove twin),
+            # call_number (dial twin), download/open
+            # attachment (download-file twin), stop_car
+            # (start twin), open_window (close twin),
+            # copy_file (move twin), allow_notifications
+            # (grant twin)
+            # tokenised to no sensitive token. Lights/
+            # music/timers/notes stay voice-approvable.
+            "addfingerprint", "enrollfingerprint",
+            "callnumber", "downloadattachment",
+            "openattachment", "stopcar", "openwindow",
+            "copyfile", "allownotifications")):
         return True
     if joined in ("cancel_delegation", "cancel_night_item") or \
             joined.endswith(("_cancel_delegation",

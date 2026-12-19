@@ -1000,6 +1000,10 @@ _SECRET_PATTERNS = [
     # presigned_url/signed_url/login_code/2fa_code leaked in
     # replay — parity across every scrubber.
     re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:saml[_-]?assertion|bluetooth[_-]?key|driver[_-]?licen[cs]e|ration[_-]?card|cin[_-]?number|bitcoin[_-]?address|presigned[_-]?url|signed[_-]?url|login[_-]?code|2fa[_-]?code|two[_-]?factor[_-]?code)[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{3,}([\"']?)"),
+    # FIX46-B: bare aadhar (the common spelling; aadhaar was
+    # known), bare biometric, voiceprint and social_security
+    # leaked in text while replay/undo/export scrubbed some.
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:aadhar|biometric|voice[_-]?print|social[_-]?security)[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{3,}([\"']?)"),
 ]
 
 
@@ -1170,9 +1174,18 @@ def normalize_finish_reason(reason: Any) -> FinishReason:  # noqa: PLR0911
     value = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", raw_value)
     value = value.lower().replace("-", "_").replace(" ", "_")
     value = re.sub(r"_+", "_", value).strip("_")
+    # FIX46-B: enum/dotted spellings ("FinishReason.LENGTH",
+    # "finish_reason.length", "STOP.") read UNKNOWN.
+    value = value.rstrip(".")
+    for _prefix in ("finish_reason.", "finishreason_",
+                    "finish_reason_"):
+        if value.startswith(_prefix):
+            value = value[len(_prefix):]
+            break
     if value in {"stop", "end_turn", "done", "complete", "completed",
                  "eos", "end_of_turn", "stop_sequence", "finished",
-                 "end", "normal", "success"}:
+                 "end", "normal", "success", "eos_token",
+                 "stop_token", "end_of_sequence", "finished_ok"}:
         return FinishReason.STOP
     if value in {"length", "max_tokens", "max_output_tokens", "token_limit",
                  "max_completion_tokens", "output_limit", "output_token_limit",
@@ -1190,24 +1203,40 @@ def normalize_finish_reason(reason: Any) -> FinishReason:  # noqa: PLR0911
                  # looked finished).
                  "context_window", "window_exceeded",
                  "budget_exceeded", "max_context",
-                 "generation_limit", "reply_too_long"}:
+                 "generation_limit", "reply_too_long",
+                 # FIX46-B: max_new_tokens & friends.
+                 "max_new_tokens", "max_tokens_exceeded",
+                 "token_budget_exceeded", "context_limit",
+                 "input_too_long", "prompt_too_long",
+                 "length_limit_reached", "output_limit_reached",
+                 "completion_limit", "num_predict",
+                 "max_generation_tokens"}:
         return FinishReason.LENGTH
     if value in {"tool_calls", "tool_use", "function_call", "tool",
-                 "tool_call", "function_calls", "tool_result"}:
+                 "tool_call", "function_calls", "tool_result",
+                 "pause_turn", "malformed_function_call",
+                 "unexpected_tool_call", "waiting_for_tool",
+                 "requires_action", "action_required"}:
         return FinishReason.TOOL
     if value in {"cancelled", "canceled", "abort", "aborted",
                  "cancelled_by_user", "user_cancelled",
                  "aborted_by_user", "interrupted", "stopped_by_user",
                  # FIX45-B: disconnect/connection_lost.
                  "disconnect", "disconnected", "connection_lost",
-                 "client_disconnected"}:
+                 "client_disconnected", "user_stopped",
+                 "generation_stopped", "terminated", "halted"}:
         return FinishReason.CANCELLED
     if value in {"content_filter", "safety", "blocked", "recitation",
                  "safety_filter", "refusal", "content_filtered",
                  "blocked_by_safety", "filtered", "moderation",
                  # FIX45-B: refused/content_policy/harmful.
                  "refused", "content_policy", "harmful",
-                 "policy_violation", "unsafe"}:
+                 "policy_violation", "unsafe",
+                 # FIX46-B: Gemini/Anthropic safety spellings.
+                 "prohibited_content", "blocklist", "spii",
+                 "image_safety", "safety_block",
+                 "blocked_content", "model_refusal",
+                 "sensitive_content", "no_image"}:
         return FinishReason.CONTENT_FILTER
     if value in {"error", "failed", "error_occurred",
                  "failed_to_generate", "failure", "exception",
@@ -1215,7 +1244,14 @@ def normalize_finish_reason(reason: Any) -> FinishReason:  # noqa: PLR0911
                  # not an unknown (possibly finished) stop.
                  "timeout", "timed_out", "rate_limit",
                  "rate_limited", "quota", "quota_exceeded",
-                 "overloaded", "unavailable"}:
+                 "overloaded", "unavailable",
+                 # FIX46-B: provider error spellings.
+                 "insufficient_quota", "server_error",
+                 "internal_error", "service_unavailable",
+                 "bad_gateway", "connection_error",
+                 "network_error", "stream_error",
+                 "premature_close", "deadline_exceeded",
+                 "eof"}:
         return FinishReason.ERROR
     return FinishReason.UNKNOWN if value else FinishReason.STOP
 
@@ -1233,7 +1269,20 @@ def normalize_usage(raw: Any) -> UsageInfo | None:
             val = raw.get(key)
             # FIX45-B: bool is an int subclass —
             # prompt_tokens:true read as 1 token.
-            if isinstance(val, int) and not isinstance(val, bool):
+            # FIX46-B: a negative count is wrong shape too,
+            # not -5 tokens billed/shown.
+            if isinstance(val, int) and not isinstance(val, bool) \
+                    and val >= 0:
+                return val
+        return None
+
+    def _detail(details: Any, key: str) -> int | None:
+        # FIX46-B: cached/reasoning detail counts took bool
+        # (True -> 1) and negatives verbatim.
+        if isinstance(details, dict):
+            val = details.get(key)
+            if isinstance(val, int) \
+                    and not isinstance(val, bool) and val >= 0:
                 return val
         return None
 
@@ -1243,8 +1292,14 @@ def normalize_usage(raw: Any) -> UsageInfo | None:
         input_tokens=first("input_tokens", "prompt_tokens"),
         output_tokens=first("output_tokens", "completion_tokens"),
         total_tokens=first("total_tokens"),
-        cached_input_tokens=prompt_details.get("cached_tokens") if isinstance(prompt_details, dict) else None,
-        reasoning_tokens=completion_details.get("reasoning_tokens") if isinstance(completion_details, dict) else None,
+        # FIX46-B: Anthropic cache_read_input_tokens is the
+        # cached count under its own name.
+        cached_input_tokens=_detail(prompt_details, "cached_tokens")
+        if _detail(prompt_details, "cached_tokens") is not None
+        else first("cache_read_input_tokens",
+                   "cached_input_tokens"),
+        reasoning_tokens=_detail(completion_details,
+                                 "reasoning_tokens"),
     )
     return usage if any(v is not None for v in usage.model_dump().values()) else None
 

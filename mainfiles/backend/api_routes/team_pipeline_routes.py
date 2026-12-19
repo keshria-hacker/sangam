@@ -56,7 +56,7 @@ from backend.team_pipeline import (
     verdict_to_dict,
 )
 from fastapi import Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -114,7 +114,7 @@ class PipelineRunIn(BaseModel):
     fix_bound: int = Field(default=3, ge=1, le=10)
     persistent: bool = False
     criteria: list[CriterionIn] | None = None
-    lookout_confirmed: bool = False
+    lookout_confirmed: StrictBool = False
     model: str | None = None
 
 

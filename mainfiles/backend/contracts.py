@@ -793,6 +793,10 @@ _SECRET_PATTERNS = [
     # presigned_url/signed_url/login_code/2fa_code leaked in
     # replay — parity across every scrubber.
     re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:saml[_-]?assertion|bluetooth[_-]?key|driver[_-]?licen[cs]e|ration[_-]?card|cin[_-]?number|bitcoin[_-]?address|presigned[_-]?url|signed[_-]?url|login[_-]?code|2fa[_-]?code|two[_-]?factor[_-]?code)[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{3,}([\"']?)"),
+    # FIX46-B: bare aadhar (the common spelling; aadhaar was
+    # known), bare biometric, voiceprint and social_security
+    # leaked in text while replay/undo/export scrubbed some.
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:aadhar|biometric|voice[_-]?print|social[_-]?security)[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{3,}([\"']?)"),
 ]
 
 

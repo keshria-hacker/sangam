@@ -599,7 +599,36 @@ DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
             r"|\b(?:curl|wget)\b[^;&|]*--(?:data-binary|"
             r"post-file|upload-file)[=\s]+['\"]?@?(?:\S*/)?"
             r"\.env(?:\.(?!example\b|sample\b|template\b)"
-            r"[A-Za-z0-9_-]+)?(?:\s|;|$|'|\")"),
+            r"[A-Za-z0-9_-]+)?(?:\s|;|$|'|\")"
+            # FIX46-B: bare declare/typeset -x/compgen -v/
+            # readonly -p/export/set are the env dump under
+            # other names; .npmrc/.pypirc reads, gh auth
+            # token, kubectl config view, grep/sed/awk on
+            # .env, cp/mv of .env, wget --body-file and
+            # bash -c env are the credential twins with no
+            # cat in them. export FOO=bar / set -o /
+            # cat .env.example stay allowed.
+            r"|(?:^|[;&|]\s*)(?:declare|typeset\s+-x|"
+            r"compgen\s+(?:-v|-A\s+variable)|readonly\s+-p|"
+            r"export|set)\s*(?:$|[;&|])"
+            r"|\b(?:cat|head|tail|less|more|strings)\b[^;&|]*"
+            r"\s['\"]?(?:~[A-Za-z0-9_-]*|\$\{?HOME\}?|"
+            r"/home/[^/\s'\"]+)/\.(?:npmrc|pypirc)\b"
+            r"|\bgh\s+auth\s+token\b"
+            r"|\bkubectl\s+config\s+view\b"
+            r"|\b(?:grep|egrep|rg|sed|awk)\b[^;&|]*"
+            r"\s['\"]?(?:\S*/)?\.env"
+            r"(?:\.(?!example\b|sample\b|template\b)"
+            r"[A-Za-z0-9_-]+)?(?:\s|;|$|'|\")"
+            r"|\b(?:cp|mv)\b[^;&|]*\s['\"]?(?:\S*/)?\.env"
+            r"(?:\.(?!example\b|sample\b|template\b)"
+            r"[A-Za-z0-9_-]+)?(?:\s|;|$|'|\")"
+            r"|\bwget\b[^;&|]*--body-file[=\s]+['\"]?"
+            r"(?:\S*/)?\.env(?:\.(?!example\b|sample\b|"
+            r"template\b)[A-Za-z0-9_-]+)?(?:\s|;|$|'|\")"
+            r"|\b(?:bash|sh|zsh)\s+-c\s+['\"]?\s*"
+            r"(?:env|printenv|export\s+-p|declare\s+-x|set)"
+            r"\s*(?:['\"]|;|$)"),
         "Fetching or uploading a secret would hand it to the "
         "model, the transcript or a remote host. It is never "
         "an agent action.",

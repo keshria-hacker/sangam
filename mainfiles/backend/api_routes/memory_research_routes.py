@@ -71,7 +71,7 @@ from backend.research.pipeline_upgrade import (
     score_claim_confidence,
 )
 from fastapi import Depends, HTTPException, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -270,7 +270,7 @@ async def preview_memory_ops(payload: OpsPreviewIn,
 
 class OpsApplyIn(BaseModel):
     decisions: list[dict] = Field(default_factory=list)
-    confirm: bool = False
+    confirm: StrictBool = False
 
 
 @router.post("/memory/ops/apply")

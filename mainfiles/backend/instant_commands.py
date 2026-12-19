@@ -2051,7 +2051,12 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
         rest = re.sub(
             r"\s+(?:average|mean|total|sum|median|mode|range|"
             r"highest|lowest|maximum|minimum|max|min|graph|"
-            r"chart|trend|analysis)$", "", rest)
+            # FIX46-B: trailing percentage/variance/standard
+            # deviation fell through while trailing average
+            # worked — the full analysis reports them all.
+            r"chart|trend|analysis|percentage|percent|variance|"
+            r"standard deviation|std dev|deviation|summary|"
+            r"statistics|stats|insights?|report)$", "", rest)
         # Repeated "80 out of 100, 90 out of 100" (the trailing
         # one was already lifted into out_of above).
         if out_of is not None:
@@ -2500,6 +2505,142 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
         return {"command": "calculate",
                 "expression": f"({into45.group(1).replace(',', '')})"
                               f"*({into45.group(2).replace(',', '')})"}
+    # FIX46-B: next twins fell through — numbers-first analyze
+    # ("100 200 300 analyze karo"), trailing square/cube root,
+    # "5 cube", "2^10", "5!", amount-with-gst, "kal ki date",
+    # trailing average/total, "percentage 450/600", "marks
+    # percentage 450 600", "bill split 1000 4", monthly<->yearly
+    # salary word order, bare profit/loss + cp/sp, "attendance
+    # percentage 80 100", "unit conversion …", feet+inches.
+    # Strict whole-message grammar; look-alikes still fall
+    # through to the model.
+    analyze46 = re.fullmatch(
+        r"(-?[\d,]+(?:\.\d+)?(?:[\s,]+-?[\d,]+(?:\.\d+)?)+)"
+        r"\s+(?:ka\s+)?(?:analysis|analyze|analyse)"
+        r"(?:\s+karo)?", low)
+    if analyze46:
+        _vals = [float(x.replace(",", ""))
+                 for x in re.findall(r"-?[\d,]+(?:\.\d+)?",
+                                     analyze46.group(1))]
+        if 2 <= len(_vals) <= 50:
+            return {"command": "analyze_numbers", "topic": None,
+                    "pairs": [(None, v) for v in _vals],
+                    "out_of": None}
+        return None
+    root46 = re.fullmatch(
+        _amt45 + r" (square|cube) root", low)
+    if root46:
+        return {"command": "square_root"
+                if root46.group(2) == "square" else "cube_root",
+                "value": root46.group(1).replace(",", "")}
+    cube46 = re.fullmatch(_amt45 + r" (?:cube|cubed)", low)
+    if cube46:
+        _v = cube46.group(1).replace(",", "")
+        return {"command": "calculate",
+                "expression": f"({_v})*({_v})*({_v})"}
+    pow46 = re.fullmatch(
+        r"(-?[\d,]+(?:\.\d+)?)\s*\^\s*(-?\d{1,3})", low)
+    if pow46:
+        return {"command": "calculate",
+                "expression": f"({pow46.group(1).replace(',', '')})"
+                              f"**({pow46.group(2)})"}
+    fact46 = re.fullmatch(r"(\d{1,2})!", raw.strip())  # low strips "!"
+    if fact46 and int(fact46.group(1)) <= 20:
+        _n = int(fact46.group(1))
+        return {"command": "calculate", "expression":
+                "*".join(f"({i})" for i in range(1, _n + 1))
+                or "(1)"}
+    gst46 = re.fullmatch(
+        _amt45 + r" (?:with|plus|including) " + _num
+        + r"\s*(?:%|percent) gst", low)
+    if gst46:
+        return {"command": "gst_calc",
+                "rate": float(gst46.group(2)),
+                "amount": float(gst46.group(1).replace(",", ""))}
+    if low in ("kal ki date", "kal ki tareekh",
+               "kal ki tarikh", "kal date"):
+        return {"command": "relative_date", "days": 1}
+    trail46 = re.fullmatch(
+        r"(-?[\d,]+(?:\.\d+)?(?:[\s,]+-?[\d,]+(?:\.\d+)?)+)"
+        r"\s+(average|mean|total|sum)", low)
+    if trail46:
+        _vals = [x.replace(",", "") for x in re.findall(
+            r"-?[\d,]+(?:\.\d+)?", trail46.group(1))]
+        if 2 <= len(_vals) <= 50:
+            _expr = "+".join(f"({v})" for v in _vals)
+            if trail46.group(2) in ("average", "mean"):
+                _expr = f"({_expr})/{len(_vals)}"
+            return {"command": "calculate", "expression": _expr}
+        return None
+    marks46 = re.fullmatch(
+        r"(?:(?:percentage|percent) " + _amt45 + r"\s*/\s*"
+        + _amt45 + r"|marks (?:percentage|percent) " + _amt45
+        + r" " + _amt45 + r")", low)
+    if marks46:
+        _v = [float(x.replace(",", ""))
+              for x in marks46.groups() if x is not None]
+        if 0 <= _v[0] <= 10**6 and 0 < _v[1] <= 10**6:
+            return {"command": "marks_percent",
+                    "got": _v[0], "total": _v[1]}
+        return None
+    split46 = re.fullmatch(
+        r"(?:bill split|split bill) " + _amt45 + r" (\d{1,3})"
+        r"(?: people| persons?)?", low)
+    if split46 and int(split46.group(2)) > 0:
+        return {"command": "divided_among",
+                "amount": float(split46.group(1).replace(",", "")),
+                "people": int(split46.group(2))}
+    salary46 = re.fullmatch(
+        r"(?:(monthly) to (?:yearly|annual) salary " + _amt45
+        + r"|(yearly|annual) to monthly salary " + _amt45 + r")",
+        low)
+    if salary46:
+        _v = [float(x.replace(",", ""))
+              for x in salary46.groups()
+              if x is not None and x not in ("monthly", "yearly",
+                                             "annual")]
+        if 0 < _v[0] <= 10**9:
+            return {"command": "salary_calc", "amount": _v[0],
+                    "to_monthly": salary46.group(1) is None}
+        return None
+    profit46 = re.fullmatch(
+        r"(?:(profit|loss)(?: percent| percentage)? " + _amt45
+        + r" " + _amt45
+        + r"|(profit|loss)(?: percent| percentage)? cp " + _amt45
+        + r" sp " + _amt45 + r")", low)
+    if profit46:
+        _g = profit46.groups()
+        _v = [float(x.replace(",", ""))
+              for x in _g if x is not None
+              and x not in ("profit", "loss")]
+        if 0 < _v[0] <= 10**9 and 0 <= _v[1] <= 10**9:
+            return {"command": "profit_calc",
+                    "kind": _g[0] or _g[3],
+                    "cost": _v[0], "selling": _v[1]}
+        return None
+    att46 = re.fullmatch(
+        r"attendance (?:percentage|percent) " + _amt45
+        + r" " + _amt45, low)
+    if att46:
+        _v = [float(x.replace(",", "")) for x in att46.groups()]
+        if 0 <= _v[0] <= 10**6 and 0 < _v[1] <= 10**6:
+            return {"command": "attendance_pct",
+                    "present": _v[0], "total": _v[1]}
+        return None
+    conv46 = re.fullmatch(
+        r"(?:unit conversion|convert units?)[:\s]+(.+)", low)
+    if conv46:
+        return {"command": "convert", "explicit": True,
+                "text": conv46.group(1).strip()}
+    height46 = re.fullmatch(
+        r"(?:height )?([\d.]+) (?:feet|ft) ([\d.]+) "
+        r"(?:inches|inch|in) (?:in|to) (cm|centimetres?|"
+        r"centimeters?|m|metres?|meters?)", low)
+    if height46:
+        _cm = f"({height46.group(1)})*30.48+({height46.group(2)})*2.54"
+        if height46.group(3).startswith("m"):
+            _cm = f"({_cm})/100"
+        return {"command": "calculate", "expression": _cm}
     # FIX44-B: bare "interest" is simple interest (school form).
     interest_calc = re.fullmatch(
         r"(?:(simple|compound) )?interest (?:on )?(?:principal )?"

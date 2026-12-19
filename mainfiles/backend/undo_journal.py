@@ -219,6 +219,9 @@ _SECRET_KEY_RE = re.compile(
     r"driver[_-]?licen[cs]e|ration[_-]?card|cin[_-]?number|"
     r"bitcoin[_-]?address|presigned[_-]?url|signed[_-]?url|"
     r"login[_-]?code|2fa[_-]?code|two[_-]?factor[_-]?code|"
+    # FIX46-B: bare aadhar/biometric/voiceprint/
+    # social_security parity with text/replay.
+    r"aadhar|biometric|voice[_-]?print|social[_-]?security|"
     r"(?<![a-z])(?:passport|psk)(?![a-z]))", re.IGNORECASE)
 # FIX3-CHAT: a bare "key"/"auth" field is secret only when its value
 # is credential-shaped — setting_restore payloads legitimately carry
