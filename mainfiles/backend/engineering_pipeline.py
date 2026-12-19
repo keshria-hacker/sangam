@@ -98,6 +98,29 @@ async def list_stages(db: AsyncSession, pipeline_id: str) -> list[EngineeringSta
     return list(rows.scalars().all())
 
 
+async def list_stages_for(
+        db: AsyncSession,
+        pipeline_ids: list[str]) -> dict[str, list[EngineeringStage]]:
+    """Stages for many pipelines in one query (FIX20-SPEED).
+
+    The pipeline list asked ``list_stages`` once per pipeline
+    (100 pipelines = 101 queries, measured); stages are grouped
+    here in the same per-pipeline position order.
+    """
+    grouped: dict[str, list[EngineeringStage]] = {
+        pid: [] for pid in pipeline_ids}
+    if not pipeline_ids:
+        return grouped
+    rows = await db.execute(
+        select(EngineeringStage).where(
+            EngineeringStage.pipeline_id.in_(pipeline_ids)
+        ).order_by(EngineeringStage.pipeline_id,
+                   EngineeringStage.position))
+    for stage in rows.scalars().all():
+        grouped[stage.pipeline_id].append(stage)
+    return grouped
+
+
 def pipeline_out(pipe: EngineeringPipeline, stages: list[EngineeringStage]) -> dict:
     return {
         "id": pipe.id, "title": pipe.title, "goal": pipe.goal,

@@ -15,6 +15,7 @@ from api.py registers them AND registers the pipeline tables):
 """
 from __future__ import annotations
 
+from backend.engineering_pipeline import list_stages_for
 from backend.run_history import scrub_replay_value
 from backend.single_call_once import KeyedIn, PreEffectRefusal, run_create_once
 from backend.spec_chain import CHAIN_BUSY
@@ -116,11 +117,11 @@ async def list_pipelines(db: AsyncSession = Depends(get_db)):
                | (EngineeringPipeline.user_id == owner))
         .order_by(desc(EngineeringPipeline.created_at)))
     pipes = rows.scalars().all()
-    out = []
-    for pipe in pipes:
-        stages = await list_stages(db, pipe.id)
-        out.append(pipeline_out(pipe, stages))
-    return out
+    # FIX20-SPEED: one stages query for the whole list (was one
+    # per pipeline — 101 queries for 100 pipelines, measured).
+    stages_by_pipe = await list_stages_for(db, [p.id for p in pipes])
+    return [pipeline_out(pipe, stages_by_pipe[pipe.id])
+            for pipe in pipes]
 
 
 @router.get("/engineering/{pid}")
