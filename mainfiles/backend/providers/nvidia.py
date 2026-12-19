@@ -149,58 +149,149 @@ class NVIDIAProvider(BaseProvider):
                 client.stream("POST", endpoint, json=payload, headers=headers) as response,
             ):
                 response.raise_for_status()
-                async for line in iter_bounded_lines(response, SSE_FRAME_MAX_BYTES):  # P14-STRESS bounded line
-                        if not line:
+                # FIX43-B: this parser only accepted the exact
+                # "data: " spelling, so "data:{...}" (no space),
+                # a capitalised/indented field, a BOM, a ping
+                # frame, JSON split across data: lines, or
+                # "[DONE] " all dropped/errored — every other
+                # provider already handles these spellings in
+                # iter_json_sse. Same frame rules here, keeping
+                # this provider's terminal-marker contract.
+                _data_lines: list[str] = []
+                _event_name = ""
+
+                def _frame_items():
+                    """Items to yield for the accumulated frame."""
+                    nonlocal yielded_content, saw_terminal
+                    message = "\n".join(_data_lines)
+                    _data_lines.clear()
+                    lowered = message.strip().lower()
+                    if lowered in ("[done]", "done", "[end]",
+                                   "end", "done.", "[done].") \
+                            or lowered.startswith("[done] "):
+                        saw_terminal = True
+                        return ([ProviderStreamChunk(terminal=True)]
+                                if include_metadata else [])
+                    if not lowered or lowered in (
+                            "ping", "keepalive", "keep-alive",
+                            "keep_alive", "heartbeat"):
+                        return []
+                    try:
+                        chunk = json.loads(message)
+                    except json.JSONDecodeError as exc:
+                        raise RuntimeError(
+                            "NVIDIA NIM returned a malformed "
+                            "JSON stream chunk") from exc
+                    if not isinstance(chunk, dict):
+                        raise RuntimeError(
+                            "NVIDIA NIM returned a malformed "
+                            "stream chunk")
+                    if chunk.get("error"):
+                        raise RuntimeError(str(chunk["error"]))
+                    choices = chunk.get("choices") or []
+                    if not isinstance(choices, list):
+                        raise RuntimeError(
+                            "NVIDIA NIM returned a malformed "
+                            "stream chunk")
+                    choice = choices[0] if choices else {}
+                    if not isinstance(choice, dict):
+                        raise RuntimeError(
+                            "NVIDIA NIM returned a malformed "
+                            "stream chunk")
+                    delta = choice.get("delta") or {}
+                    if not isinstance(delta, dict):
+                        raise RuntimeError(
+                            "NVIDIA NIM returned a malformed "
+                            "stream chunk")
+                    content = delta.get("content")
+                    if not isinstance(content, str):
+                        content = None
+                    reasoning = delta.get("reasoning_content")
+                    reasoning = (reasoning if isinstance(
+                        reasoning, str) else None)
+                    raw_finish = choice.get("finish_reason")
+                    usage = normalize_usage(chunk.get("usage"))
+                    if content:
+                        yielded_content = True
+                    if include_metadata:
+                        if content or reasoning or raw_finish \
+                                or usage:
+                            return [ProviderStreamChunk(
+                                text=content or None,
+                                reasoning=reasoning,
+                                finish_reason=(
+                                    normalize_finish_reason(
+                                        raw_finish)
+                                    if raw_finish else None),
+                                usage=usage,
+                                metadata=(
+                                    {"provider_finish_reason":
+                                     str(raw_finish)}
+                                    if raw_finish else None),
+                                terminal=raw_finish is not None,
+                            )]
+                        return []
+                    return [content] if content else []
+
+                async for raw_line in iter_bounded_lines(
+                        response, SSE_FRAME_MAX_BYTES):
+                    line = raw_line.lstrip("\ufeff")
+                    field = line.lstrip(" \t")
+                    if field[:5].lower() == "data:":
+                        payload = field[5:]
+                        if payload.startswith(" "):
+                            payload = payload[1:]
+                        lowered = payload.strip().lower()
+                        if lowered in ("[done]", "done", "[end]",
+                                       "end", "done.",
+                                       "[done].") or \
+                                lowered.startswith("[done] "):
+                            if _data_lines:
+                                for _item in _frame_items():
+                                    yield _item
+                            saw_terminal = True
+                            if include_metadata:
+                                yield ProviderStreamChunk(
+                                    terminal=True)
+                            break
+                        if lowered in ("ping", "keepalive",
+                                       "keep-alive", "keep_alive",
+                                       "heartbeat"):
                             continue
-                        if line.startswith("data: "):
-                            data = line[6:]
-                            if data == "[DONE]":
-                                saw_terminal = True
-                                if include_metadata:
-                                    yield ProviderStreamChunk(terminal=True)
+                        if _event_name in (
+                                "ping", "keepalive", "keep-alive",
+                                "keep_alive", "heartbeat") \
+                                and payload.strip() in ("{}", ""):
+                            continue
+                        _data_lines.append(payload)
+                    elif field[:6].lower() == "event:":
+                        _event_name = field[6:].strip().lower()
+                        if _event_name == "error":
+                            continue
+                    elif not line.strip():
+                        frame_event, _event_name = _event_name, ""
+                        if frame_event in (
+                                "done", "complete", "completed",
+                                "end", "finished", "message_stop",
+                                "stream_end", "close") and (
+                                not _data_lines or "\n".join(
+                                    _data_lines).strip()
+                                in ("{}", "")):
+                            _data_lines.clear()
+                            saw_terminal = True
+                            if include_metadata:
+                                yield ProviderStreamChunk(
+                                    terminal=True)
+                            break
+                        if _data_lines:
+                            for _item in _frame_items():
+                                yield _item
+                            if saw_terminal:
                                 break
-                            try:
-                                chunk = json.loads(data)
-                                if not isinstance(chunk, dict):
-                                    raise RuntimeError(
-                                        "NVIDIA NIM returned a malformed stream chunk")
-                                if chunk.get("error"):
-                                    raise RuntimeError(str(chunk["error"]))
-                                choices = chunk.get("choices") or []
-                                if not isinstance(choices, list):
-                                    raise RuntimeError(
-                                        "NVIDIA NIM returned a malformed stream chunk")
-                                choice = choices[0] if choices else {}
-                                if not isinstance(choice, dict):
-                                    raise RuntimeError(
-                                        "NVIDIA NIM returned a malformed stream chunk")
-                                delta = choice.get("delta") or {}
-                                if not isinstance(delta, dict):
-                                    raise RuntimeError(
-                                        "NVIDIA NIM returned a malformed stream chunk")
-                                content = delta.get("content")
-                                if not isinstance(content, str):
-                                    content = None
-                                reasoning = delta.get("reasoning_content")
-                                reasoning = reasoning if isinstance(reasoning, str) else None
-                                raw_finish = choice.get("finish_reason")
-                                usage = normalize_usage(chunk.get("usage"))
-                                if content:
-                                    yielded_content = True
-                                if include_metadata:
-                                    if content or reasoning or raw_finish or usage:
-                                        yield ProviderStreamChunk(
-                                            text=content or None,
-                                            reasoning=reasoning,
-                                            finish_reason=normalize_finish_reason(raw_finish) if raw_finish else None,
-                                            usage=usage,
-                                            metadata={"provider_finish_reason": str(raw_finish)} if raw_finish else None,
-                                            terminal=raw_finish is not None,
-                                        )
-                                elif content:
-                                    yield content
-                            except json.JSONDecodeError as exc:
-                                raise RuntimeError("NVIDIA NIM returned a malformed JSON stream chunk") from exc
+                else:
+                    if _data_lines:
+                        for _item in _frame_items():
+                            yield _item
             if include_metadata and not saw_terminal:
                 raise RuntimeError("NVIDIA NIM response stream ended before its terminal marker")
             if not yielded_content:

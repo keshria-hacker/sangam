@@ -97,12 +97,19 @@ def _strip_prefix(text: str) -> str:
     """Drop a leading 'Sangam,' / 'please' so spoken forms match.
 
     FIX8-CHAT: 'Sangam, please …' and 'hey Sangam …' are how people
-    actually speak to it; both prefixes may stack."""
-    for _ in range(3):
+    actually speak to it; both prefixes may stack.
+    FIX43-B: 'can/could/would you (please) …' is the same polite
+    prefix — "can you remind me…" / "could you analyze…" fell
+    through while the "please …" twin worked, so a no-model user
+    got nothing for the most ordinary spoken form."""
+    for _ in range(4):
         stripped = re.sub(r"^(?:hey\s+)?sangam[,!\s]+", "", text,
                           flags=re.IGNORECASE)
         stripped = re.sub(r"^please\s+", "", stripped,
                           flags=re.IGNORECASE)
+        stripped = re.sub(
+            r"^(?:can|could|would)\s+you\s+(?:please\s+)?", "",
+            stripped, flags=re.IGNORECASE)
         if stripped == text:
             break
         text = stripped
@@ -1155,10 +1162,15 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     # timer required a space between the parts), and "half
     # hour" fell through while "half an hour" worked.
     low = re.sub(r"\b(\d+)h(\d{1,2})\b", r"\1h \2m", low)
+    # FIX43-B: "timer for 10 minutes to check the oven" fell
+    # through while the bare timer worked — the stated task is
+    # the timer's title, not a reason to lose the timer.
+    _timer_task = r"(?:\s+(?:to|for)\s+(.+))?"
     match = re.fullmatch(
         r"(?:set (?:a )?timer|timer)(?: for)? (\d+)\s*"
         r"(hours?|hrs?|h|minutes?|mins?|m)(?:\s+(?:and\s+)?|\s*)"
-        r"(\d+)\s*(minutes?|mins?|m|seconds?|secs?|s)", low)
+        r"(\d+)\s*(minutes?|mins?|m|seconds?|secs?|s)"
+        + _timer_task, low)
     if match:
         def _unit_seconds(unit: str) -> int:
             return (3600 if unit.startswith(("hour", "hr", "h"))
@@ -1171,22 +1183,26 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
                 <= _unit_seconds(match.group(4)) \
                 or not 1 <= seconds <= 60 * 60 * 24:
             return None
-        return {"command": "reminder", "title": "Timer",
+        return {"command": "reminder",
+                "title": (match.group(5) or "Timer").strip()[:200],
                 "due": {"kind": "in_seconds", "seconds": seconds},
                 "timer_seconds": seconds}
     match = re.fullmatch(
-        r"(?:set (?:a )?timer|timer)(?: for)? (\d+)\s*(h|m|s)", low)
+        r"(?:set (?:a )?timer|timer)(?: for)? (\d+)\s*(h|m|s)"
+        + _timer_task, low)
     if match:
         seconds = int(match.group(1)) * {
             "h": 3600, "m": 60, "s": 1}[match.group(2)]
         if not 1 <= seconds <= 60 * 60 * 24:
             return None
-        return {"command": "reminder", "title": "Timer",
+        return {"command": "reminder",
+                "title": (match.group(3) or "Timer").strip()[:200],
                 "due": {"kind": "in_seconds", "seconds": seconds},
                 "timer_seconds": seconds}
     match = re.fullmatch(
         r"(?:set (?:a )?timer|timer)(?: for)? (.+?)\s*"
-        r"(seconds?|secs?|minutes?|mins?|hours?|hrs?)", low)
+        r"(seconds?|secs?|minutes?|mins?|hours?|hrs?)"
+        + _timer_task, low)
     if match:
         amount_text = match.group(1).strip()
         unit = match.group(2)
@@ -1231,7 +1247,9 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
                     parsed[1] == len(tokens) else -1
             seconds = amount * unit_seconds
         if 1 <= seconds <= 60 * 60 * 24:
-            return {"command": "reminder", "title": "Timer",
+            return {"command": "reminder",
+                    "title": (match.group(3) or "Timer")
+                    .strip()[:200],
                     "due": {"kind": "in_seconds",
                             "seconds": seconds},
                     "timer_seconds": seconds}
@@ -1875,50 +1893,97 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     # ("analyze my life story", "analyze sales report essay")
     # still falls through to the model.
     analyze_nums = re.fullmatch(
-        r"(?:analyze|analyse)(?:\s+this)?"
-        r"(?:\s+(?:data|numbers|values|sales|marks|scores|"
-        r"results))?\s*[:\-]?\s+(.+)", low)
+        r"(?:analyze|analyse)\s*[:\-]?\s+(.+)", low)
     if analyze_nums:
-        rest = analyze_nums.group(1).replace(" and ", " ")
+        # FIX43-B: the FIX42 grammar still lost ordinary forms —
+        # a topic before labelled pairs ("analyze expenses rent
+        # 10000 food 5000", "monthly sales jan 100 feb 150"),
+        # "jan: 100" / "jan=100" labels, %/currency values, a
+        # bracketed list, "the/my data" — and "jan-100" was read
+        # as jan = -100 (sign flip). Normalise each stated form
+        # to label/value tokens; strict whole-message grammar
+        # still sends stray-word asks to the model.
+        rest = analyze_nums.group(1).strip()
+        out_of = None
+        _out_of = re.search(
+            r"\s+out of\s+(\d[\d,]*(?:\.\d+)?)\s*$", rest)
+        if _out_of:
+            out_of = float(_out_of.group(1).replace(",", ""))
+            rest = rest[:_out_of.start()].strip()
+            if out_of <= 0:
+                out_of = None
+                rest = analyze_nums.group(1).strip()
+        rest = rest.strip("[]()")
+        rest = rest.replace(" and ", " ")
+        # Currency/percent dressing on a value is not a label.
+        rest = re.sub(r"(?:₹|\$|\brs\.?|\binr)\s*"
+                      r"(-?\d[\d,]*(?:\.\d+)?)", r"\1", rest)
+        rest = re.sub(r"(-?\d[\d,]*(?:\.\d+)?)\s*"
+                      r"(?:%|percent|rupees?|rs\.?)(?=\s|$|,|;)",
+                      r"\1", rest)
+        # label: value / label=value / label-value (the hyphen
+        # is a separator here, never a minus sign).
+        rest = re.sub(r"([a-z]+)\s*[:=]\s*(-?\d)", r"\1 \2",
+                      rest)
+        # A topic colon ("scores: maths 80 …", "this data:
+        # jan 100 …") is a separator, not a stray symbol.
+        rest = re.sub(r"([a-z]+):\s+", r"\1 ", rest)
+        rest = re.sub(r"([a-z]+)-(\d)", r"\1 \2", rest)
         tokens = re.findall(
             r"-?\d[\d,]*(?:\.\d+)?|[a-z]+", rest)
-        # Every character must be a token/separator — a stray
-        # symbol or word the tokenizer skipped means not ours.
         if re.sub(r"-?\d[\d,]*(?:\.\d+)?|[a-z]+|[\s,;]+", "",
                   rest):
             tokens = []
-        pairs: list[tuple[str | None, float]] = []
-        topic = None
-        index = 0
-        valid = bool(tokens)
-        while valid and index < len(tokens):
-            token = tokens[index]
-            if re.fullmatch(r"-?\d[\d,]*(?:\.\d+)?", token):
-                pairs.append((None, float(
-                    token.replace(",", ""))))
-                index += 1
-            elif index + 1 < len(tokens) and re.fullmatch(
-                    r"-?\d[\d,]*(?:\.\d+)?", tokens[index + 1]):
-                # A lone leading word before a plain number list
-                # is the topic ("analyze profit 100 200"); a word
-                # before each number is its label (jan/feb/…).
-                rest_are_numbers = all(
-                    re.fullmatch(r"-?\d[\d,]*(?:\.\d+)?", t)
-                    for t in tokens[index + 1:])
-                if not pairs and topic is None \
-                        and rest_are_numbers \
-                        and len(tokens) - index > 2:
-                    topic = token
+
+        def _analyze_pairs(toks):
+            pairs = []
+            index = 0
+            while index < len(toks):
+                token = toks[index]
+                if re.fullmatch(r"-?\d[\d,]*(?:\.\d+)?", token):
+                    pairs.append((None, float(
+                        token.replace(",", ""))))
                     index += 1
-                else:
+                elif index + 1 < len(toks) and re.fullmatch(
+                        r"-?\d[\d,]*(?:\.\d+)?",
+                        toks[index + 1]):
                     pairs.append((token, float(
-                        tokens[index + 1].replace(",", ""))))
+                        toks[index + 1].replace(",", ""))))
                     index += 2
-            else:
-                valid = False
-        if valid and 2 <= len(pairs) <= 50:
+                else:
+                    return None
+            return pairs
+
+        # A topic is up to two leading words ("expenses",
+        # "monthly sales", "the data"); filler words name no
+        # topic. Smallest topic that parses wins, so labelled
+        # pairs keep their labels.
+        _filler = {"this", "the", "my", "data", "numbers",
+                   "values", "results"}
+        _candidates = []
+        for topic_len in (0, 1, 2):
+            if topic_len and (len(tokens) <= topic_len or any(
+                    re.fullmatch(r"-?\d[\d,]*(?:\.\d+)?", tok)
+                    for tok in tokens[:topic_len])):
+                continue
+            pairs = _analyze_pairs(tokens[topic_len:])
+            if pairs and 2 <= len(pairs) <= 50:
+                # All-labelled or all-unlabelled is the stated
+                # shape; a mixed read ("temperature 30 32" as
+                # temperature=30, then 32) means the first word
+                # was the topic, so prefer the topic reading.
+                mixed = (any(label for label, _v in pairs)
+                         and any(label is None
+                                 for label, _v in pairs))
+                _candidates.append((mixed, topic_len, pairs))
+        if _candidates:
+            _candidates.sort(key=lambda c: (c[0], c[1]))
+            _mixed, topic_len, pairs = _candidates[0]
+            topic_words = [w for w in tokens[:topic_len]
+                           if w not in _filler]
             return {"command": "analyze_numbers",
-                    "topic": topic, "pairs": pairs}
+                    "topic": " ".join(topic_words) or None,
+                    "pairs": pairs, "out_of": out_of}
     interest_calc = re.fullmatch(
         r"(simple|compound) interest (?:on )?(?:principal )?"
         r"([\d,]+(?:\.\d+)?)(?: rupees)?"
@@ -2919,26 +2984,35 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     # through — an alarm is a reminder at a clock time, the most
     # ordinary voice ask there is. Bare hour means morning (the
     # reply states the exact due day/time, and undo removes it).
+    # FIX43-B: "wake me up tomorrow at 7 am" / "set alarm
+    # tomorrow at 7" / "wake me at 7 am tomorrow" fell through
+    # while the same alarm without "tomorrow" worked.
     match = re.match(
-        r"(?:set (?:an? )?alarm(?: for| at)?|alarm(?: for| at)?|"
-        r"wake me(?: up)? at)\s+(\d{1,2})(?::(\d{2}))?\s*"
-        r"(am|pm|a\.m\.|p\.m\.)?(?:\s+to\s+(.+))?$",
+        r"(?:set (?:an? )?alarm|alarm|wake me(?: up)?)"
+        r"(?:\s+(tomorrow))?(?:\s+(?:for|at))?\s+"
+        r"(\d{1,2})(?::(\d{2}))?\s*"
+        r"(am|pm|a\.m\.|p\.m\.)?(?:\s+(tomorrow))?"
+        r"(?:\s+to\s+(.+))?$",
         raw, flags=re.IGNORECASE)
     if match:
-        hour = int(match.group(1))
-        minute = int(match.group(2) or 0)
-        meridiem = (match.group(3) or "").lower().replace(".", "")
+        hour = int(match.group(2))
+        minute = int(match.group(3) or 0)
+        meridiem = (match.group(4) or "").lower().replace(".", "")
         if minute > 59 or hour > 23 or (meridiem and not 1 <= hour <= 12):
             return None
         if meridiem == "pm" and hour != 12:
             hour += 12
         elif meridiem == "am" and hour == 12:
             hour = 0
-        title = (match.group(4) or "").strip(" .") or (
+        title = (match.group(6) or "").strip(" .") or (
             "Wake up" if low.startswith("wake") else "Alarm")
+        due = ({"kind": "day_at", "day": "tomorrow",
+                "hour": hour, "minute": minute}
+               if match.group(1) or match.group(5)
+               else {"kind": "next_at", "hour": hour,
+                     "minute": minute})
         return {"command": "reminder", "title": title[:200],
-                "due": {"kind": "next_at", "hour": hour,
-                        "minute": minute}}
+                "due": due}
 
     # FIX25-E2E: "show my tasks" / "list my reminders" fell
     # through — Sangam telling the customer their own work back
@@ -2987,7 +3061,7 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     # through while "remind me at 5 pm to call" worked — the
     # alarm/timer verb form applied to reminders.
     match = re.match(
-        r"(?:set|create|add|make)(?: a)? reminder"
+        r"(?:set|create|add|make|new)(?: a)? reminder"
         r"(?: for)?[:\s]+(.+)$", raw, flags=re.IGNORECASE)
     if match and match.group(1).strip(" ."):
         rest = match.group(1).strip()
@@ -3017,6 +3091,10 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
             rest, flags=re.IGNORECASE)
         if clock and not clock.group(2).lower().startswith("to "):
             rest = f"at {clock.group(1)} to {clock.group(2)}"
+        elif rest.lower().startswith("to "):
+            # FIX43-B: "reminder to call home at 5 pm" saved
+            # the title "to call home".
+            rest = rest[3:].strip()
         return _parse_reminder(rest)
 
     match = re.match(r"remind me (?:to\s+)?(.+)$", raw,
@@ -3205,10 +3283,34 @@ def _parse_reminder(rest: str) -> dict[str, Any] | None:
     # FIX33-BACKEND: "remind me about the meeting tomorrow" kept
     # "about" in the title, and "about tomorrow" saved a
     # reminder titled "about". The about is grammar, not task.
-    about = re.match(r"about\s+(.+)$", rest.strip(),
+    about = re.match(r"(?:about|of)\s+(.+)$", rest.strip(),
                      flags=re.IGNORECASE)
     if about:
+        # FIX43-B: "remind me of the meeting tomorrow" kept
+        # "of" in the title — the about twin.
         rest = about.group(1).strip()
+    # FIX43-B: "remind me tomorrow call home" / "add reminder
+    # tomorrow call home" fell through while "tomorrow to
+    # call" worked — the leading day needs no "to". A stated
+    # clock/day-part after the day keeps its own grammar.
+    _lead_day = re.match(
+        r"(tomorrow|today|tonight)\s+(.+)$", rest.strip(),
+        flags=re.IGNORECASE)
+    if _lead_day and not re.match(
+            r"(?:to|at|morning|afternoon|evening|night)\b",
+            _lead_day.group(2), flags=re.IGNORECASE):
+        rest = (f"{_lead_day.group(1)} to "
+                f"{_lead_day.group(2)}")
+    # Same no-"to" twin after a day part / stated clock:
+    # "tomorrow morning call home", "tomorrow at 5 pm call".
+    rest = re.sub(
+        r"^((?:tomorrow|today)\s+(?:morning|afternoon|evening|"
+        r"night))\s+(?!to\b)(.+)$", r"\1 to \2", rest.strip(),
+        flags=re.IGNORECASE)
+    rest = re.sub(
+        r"^((?:tomorrow|today)\s+at\s+\d{1,2}(?::\d{2})?\s*"
+        r"(?:am|pm))\s+(?!to\b)(.+)$", r"\1 to \2", rest.strip(),
+        flags=re.IGNORECASE)
     # FIX33-BACKEND: "after 5 minutes to call" / "call after 2
     # hours" saved a due-less reminder with the time buried in
     # the title — the "in N minutes" twin, honoured the same.
@@ -4842,6 +4944,17 @@ async def run_instant_command(  # noqa: PLR0911, PLR0912, PLR0915 — one branch
         else:
             meaning = (f"It starts and ends at the same value "
                        f"({_shown(first[1])}).")
+        # FIX43-B: a stated "out of N" (marks/attendance) is
+        # shown as percentages, not silently dropped.
+        out_of = plan.get("out_of")
+        if out_of:
+            percents = ", ".join(
+                f"{_named(pair)} = "
+                f"{_shown(pair[1] / out_of * 100)}%"
+                for pair in pairs)
+            meaning += (f" Out of {_shown(out_of)}: "
+                        f"{percents}; average "
+                        f"{_shown(average / out_of * 100)}%.")
         return _result(
             command,
             f"What we know{topic}: {len(values)} numbers — "

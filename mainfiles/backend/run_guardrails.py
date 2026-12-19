@@ -269,6 +269,31 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "private key or installing from a plain-http index "
         "can expose the host — confirm first.",
     ),
+    (
+        # FIX43-B: kernel/firewall/persistence/install admin
+        # twins were allow-tier — sysctl writes (read-only
+        # sysctl key / -a stays allowed), ip6tables flush and
+        # iptables policy change (iptables -F twin), chattr/
+        # setcap, at/batch/systemd-run scheduling (crontab
+        # twin) and installing a local .deb/.rpm file (runs
+        # its maintainer scripts; ordinary pip/apt install
+        # from a repository stays allowed).
+        "shell-guard/kernel-firewall-persistence-local-install",
+        re.compile(
+            r"\bsysctl\b[^;&|]*(?:\s-w\b|\s[\w.]+\s*=)"
+            r"|\bip6tables\b[^;&|]*\s-F\b"
+            r"|\biptables\b[^;&|]*\s-P\b"
+            r"|\bchattr\b[^;&|]*\s\+[a-zA-Z]"
+            r"|\bsetcap\b"
+            r"|(?:^|[;&|]\s*)(?:at\s+(?:now|\d|noon|midnight)"
+            r"|batch\b|systemd-run\b)"
+            r"|\bdpkg\b[^;&|]*(?:\s-i\b|--install\b)"
+            r"|\brpm\b[^;&|]*\s-[a-zA-Z]*i[a-zA-Z]*\b"
+            r"[^;&|]*\.rpm\b"),
+        "Changing kernel/firewall settings, scheduling work "
+        "or installing a local package can break or expose "
+        "the host — confirm first.",
+    ),
 ]
 
 # Commands the classifier never flags, even when an ask pattern would

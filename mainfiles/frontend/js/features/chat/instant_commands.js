@@ -19,7 +19,10 @@ import { apiDelete, apiPost } from '../../shared/http.js';
 import { getSetting } from '../../shared/settings_store.js';
 
 const CANDIDATE_RE = new RegExp(
-  '^(?:please\\s+)?(?:hey\\s+)?(?:sangam[,!\\s]+)?(?:please\\s+)?(?:'
+  // FIX43-B: "can/could you remind/analyze/…" was never sent
+  // while the backend (and "please …") handled it.
+  '^(?:please\\s+)?(?:hey\\s+)?(?:sangam[,!\\s]+)?(?:please\\s+)?'
+  + '(?:(?:can|could|would)\\s+you\\s+(?:please\\s+)?)?(?:'
   + 'instant (?:help|commands)|what can you do without a model'
   + '|what works without a model|commands without a model'
   + '|stop(?: talking| speaking)?|be quiet|quiet'
@@ -34,6 +37,8 @@ const CANDIDATE_RE = new RegExp(
   // nothing offline) even though the backend handles them.
   + '|(?:set (?:a )?timer|timer)(?: for)? (?:[0-9]{1,4}|[a-z]+(?:[ -][a-z]+){0,3})'
   + '\\s*(?:seconds?|secs?|minutes?|mins?|hours?|hrs?)'
+  // FIX43-B: timer with a stated task ("…to check the oven").
+  + '(?:\\s+(?:to|for)\\s+.+)?'
   + '|(?:speak|read) (?:replies|responses|answers) aloud(?: by default)?'
   + '|speak replies|turn on spoken replies|spoken replies on'
   // FIX30-E2E: "voice replies" toggle forms were never sent.
@@ -116,7 +121,7 @@ const CANDIDATE_RE = new RegExp(
   + '|(?:the )?(?:square|cube) of .+|.+ (?:squared|cubed)'
   + '|(?:the )?(?:product of|difference between) .+'
   + '|.+ (?:divided by|multiplied by|times|plus|minus) .+'
-  + '|(?:set (?:an? )?alarm|alarm|wake me(?: up)? at) .+'
+  + '|(?:set (?:an? )?alarm|alarm|wake me(?: up)?)(?: tomorrow)?(?: for| at)? .+'
   + '|(?:add|create|make|set)(?: a)? goal(?: to)?[:\\s]+.+'
   + '|(?:show|list|tell me|what are)(?: me)?(?: my)? (?:tasks|reminders|goals|notes)'
   // FIX30-E2E: bare "my tasks" / "my reminders" never sent.
@@ -170,7 +175,7 @@ const CANDIDATE_RE = new RegExp(
   + '|what(?:\'s| is) on my calendar(?: today)?'
   + '|open(?: my)? (?:tasks|reminders|goals|notes)'
   + '|(?:new (?:task|goal|note)|task:|goal:)[:\\s]+.+'
-  + '|(?:set|create|add|make)(?: a)? reminder(?: for)?[:\\s]+.+'
+  + '|(?:set|create|add|make|new)(?: a)? reminder(?: for)?[:\\s]+.+'
   // FIX32-E2E: greeting/identity/thanks/bye, theme, bare sum,
   // schedule/my-surfaces, pending, bare reminder, remember-my.
   + '|hi|hello|hey|hi there|hello there|namaste'

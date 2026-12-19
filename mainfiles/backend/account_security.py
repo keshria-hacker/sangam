@@ -130,6 +130,19 @@ _PAT_ALWAYS_BLOCKED_PATTERNS = (
     # (gateway aliases, external config) unchanged.
     re.compile(r"^/gateway/status$"),
     re.compile(r"^/workflows/external/status$"),
+    # FIX43-B: three more GETs that fetch, so a read PAT could
+    # trigger them — /websearch runs a live search with the
+    # stored provider choice/key (quota spend), /providers
+    # probes every provider endpoint with stored keys, and
+    # /models/local-engines probes every known local engine
+    # (localhost/LAN fetch). Session-only for every scope;
+    # stored-state reads (/websearch/providers,
+    # /providers/status, /routing/health, the /models
+    # catalogue) unchanged, and a chat PAT can still search
+    # inside the chat stream it was issued for.
+    re.compile(r"^/websearch$"),
+    re.compile(r"^/providers$"),
+    re.compile(r"^/models/local-engines$"),
 )
 # Provider-key mutation/test and device management are session-only.
 _PAT_BLOCKED_MUTATION_PATTERNS = (

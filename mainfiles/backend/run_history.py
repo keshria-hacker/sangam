@@ -383,6 +383,45 @@ _SECRET_KEY_HINTS = (
     # FIX32-BACKEND: security-answer / maiden-name keys.
     "security_answer", "securityanswer", "maiden_name",
     "maidenname",
+    # FIX43-B: replay was far weaker key-wise than undo/
+    # workflows — identity/financial/biometric compounds and
+    # *_key/*_pat/*_pass credential names rode back out
+    # verbatim in a replayed step. Ordinary bookkeeping keys
+    # are protected in _SECRET_KEY_SAFE below.
+    "card_number", "cardnumber", "account_number",
+    "routing_number", "routing_code", "bank_account",
+    "wallet_address", "wallet_seed", "seed_phrase",
+    "backup_codes", "recovery_code", "recovery_words",
+    "signing_key", "encryption_key", "decryption_key",
+    "license_key", "ssh_key", "gpg_key", "pgp_key",
+    "server_key", "service_role", "consumer_key",
+    "client_key", "storage_key", "merchant_key",
+    "subscription_key", "vault_key", "key_material",
+    "paper_key", "connection_string", "database_url",
+    "redis_url", "mongodb_uri", "conn_string", "db_url",
+    "provisioning_uri", "scratch_code", "activation_code",
+    "saml_response", "authenticator_code", "gift_card",
+    "door_code", "lock_code", "safe_combination",
+    "combination_code", "biometric_template",
+    "fingerprint_hash", "face_embedding", "voice_print",
+    "health_id", "insurance_number", "policy_number",
+    "medical_record", "aadhaar", "aadhar", "pan_card",
+    "pan_number", "passport_number", "voter_id",
+    "driving_license", "driving_licence", "date_of_birth",
+    "birth_date", "card_expiry", "passport_expiry",
+    "mac_address", "license_plate", "licence_plate",
+    "device_serial", "serial_number", "chassis_number",
+    "engine_number", "vin_number", "imei_number",
+    "sim_number", "bank_ifsc", "swift_code", "sort_code",
+    "database_pass", "db_pass", "user_pin", "card_pin",
+    "bank_pin", "transaction_pin", "unlock_pin",
+    "pattern_lock", "screen_lock", "hint_answer",
+    "passphrase_hint", "keystore", "kubeconfig",
+    "certificate_key", "key_file", "private_pem",
+    "auth_id", "entry_code", "atm_code", "claim_number",
+    "patient_id", "medical_id", "face_id", "touch_id",
+    "signature", "api_hash", "session_hash", "face_hash",
+    "voice_hash", "device_fingerprint",
 )
 # FIX8-SEC: segment hints — "x-api-key" contains neither "api_key"
 # nor "apikey", and auth/bearer/session/cookie/webhook keys rode
@@ -390,12 +429,30 @@ _SECRET_KEY_HINTS = (
 # so "author_name" is not an "auth" hit.
 _SECRET_KEY_SEGMENTS = frozenset({
     "auth", "bearer", "session", "cookie", "webhook", "secret",
-    "password", "passwd", "passcode", "token", "credential",
-    "otp", "csrf", "xsrf", "apikey",
+    "password", "passwd", "passcode", "passphrase", "token",
+    "credential", "otp", "csrf", "xsrf", "apikey",
+    # FIX43-B: segment twins of the labels above (pin/cvv/
+    # iban/ssn/passport/imei/puk/totp/jwt/pem/psk/salt/seed/
+    # mnemonic/biometric/pat/assertion/dsn/gstin/ifsc/dob…).
+    # Segments, so "author_name"/"monkey"/"keyboard" are not
+    # hits; ordinary *_key bookkeeping is safe-listed below.
+    "pin", "mpin", "tpin", "epin", "cvv", "cvc", "iban", "ssn",
+    "passport", "imei", "imsi", "iccid", "mac", "vin", "puk",
+    "totp", "mfa", "jwt", "pem", "psk", "salt", "pepper",
+    "passkey", "mnemonic", "seed", "biometric", "fingerprint",
+    "retina", "iris", "pat", "assertion", "saml", "dsn",
+    "gstin", "ifsc", "dob", "key", "xprv", "kubeconfig",
+    "keystore",
 })
 _SECRET_KEY_SAFE = frozenset({
     "tokens", "total_tokens", "token_cap", "token_count",
     "tokens_used", "input_tokens", "output_tokens",
+    # FIX43-B: ordinary *_key bookkeeping stays readable
+    # (the "key" segment above is for credential *_key).
+    "sort_key", "cache_key", "public_key", "primary_key",
+    "foreign_key", "partition_key", "row_key", "key_count",
+    "key_name", "status_code", "promo_code", "order_number",
+    "tracking_number", "customer_id", "account_id",
     # P38: benchmark provenance labels, not credentials.
     "token_source", "token_source_note",
 })

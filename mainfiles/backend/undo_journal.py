@@ -190,6 +190,17 @@ _SECRET_KEY_RE = re.compile(
     r"(?:workspace|project|organization|organisation|team|"
     r"user|customer|seller|buyer|admin|tenant)[_-]?key|"
     r"(?:bitcoin|ethereum|solana)[_-]?seed|psk[_-]?value|"
+    # FIX43-B: provisioning_uri, service_role/server *_key,
+    # *_pat, scratch/activation codes, (client_)assertion,
+    # saml_response, recovery_words and database_pass rode
+    # through journaling (text lists learned them too).
+    r"provisioning[_-]?uri|(?:service[_-]?role|server|consumer|"
+    r"client|storage|merchant|decryption|vault)[_-]?key|"
+    r"[a-z][a-z0-9]{0,20}[_-]pat|scratch[_-]?codes?|"
+    r"activation[_-]?code|(?:client[_-]?)?assertion|"
+    r"saml[_-]?response|recovery[_-]?words|"
+    r"(?:database|db|user|admin|login|account|wifi)[_-]?pass|"
+    r"entry[_-]?code|atm[_-]?code|(?<![A-Za-z])(?:tpin|epin)(?![A-Za-z])|code[_-]?verifier|serial[_-]?number|(?<![A-Za-z])iccid(?![A-Za-z])|claim[_-]?number|(?:patient|medical)[_-]?id|(?:face|touch|biometric)[_-]?id|screen[_-]?lock|"
     r"(?<![a-z])(?:passport|psk)(?![a-z]))", re.IGNORECASE)
 # FIX3-CHAT: a bare "key"/"auth" field is secret only when its value
 # is credential-shaped — setting_restore payloads legitimately carry
