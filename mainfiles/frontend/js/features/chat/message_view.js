@@ -1805,6 +1805,19 @@ function wireMessageActions(node) {
   const setOpen = (open) => {
     if (open) closeOtherMessageMenus(node);
     menu.classList.toggle('hidden', !open);
+    if (open && window.innerWidth >= 641) {
+      const actions = trigger.parentElement;
+      const width = menu.offsetWidth;
+      const left = node.classList.contains('user')
+        ? actions.offsetWidth - width
+        : Math.max(0, Math.min(trigger.offsetLeft,
+            actions.offsetWidth - width));
+      menu.style.left = `${left}px`;
+      const rect = trigger.getBoundingClientRect();
+      menu.classList.toggle('msg-more-menu-up',
+        rect.bottom + menu.offsetHeight + 12 > window.innerHeight
+        && rect.top > menu.offsetHeight + 12);
+    }
     trigger.setAttribute('aria-expanded', String(open));
     if (open) openMessageMenu = { node, close: () => setOpen(false) };
     else if (openMessageMenu?.node === node) openMessageMenu = null;

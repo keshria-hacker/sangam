@@ -780,6 +780,16 @@ export function openModelDropdown() {
   // warmLocalModel, single-flighted on the backend).
   warmLocalModel(getSelectedModel());
   elements.modelSelector.classList.add('open');
+  if (elements.modelDropdown) {
+    const composer = elements.modelDropdown.closest('.composer');
+    const host = elements.modelSelector;
+    elements.modelDropdown.style.bottom =
+      window.innerWidth >= 641 && composer
+        ? `${host.getBoundingClientRect().top
+            - composer.getBoundingClientRect().top
+            + host.offsetHeight + 8}px`
+        : '';
+  }
   elements.modelSelectorBtn.setAttribute('aria-expanded', 'true');
   elements.modelSearch.value = '';
   elements.modelSearchClear?.classList.add('hidden');
