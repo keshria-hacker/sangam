@@ -80,7 +80,7 @@ def test_budgets_zero_cap_is_a_cap_not_no_cap():
     # 0 means spend nothing; it must never silently become no cap.
     assert "value > 0 ? value : null" not in BUDGETS
     assert "must be 0 or more" in BUDGETS
-    assert "soft cap cannot be more than the hard cap" in BUDGETS
+    assert "warning limit cannot be more than the stopping limit" in BUDGETS
 
 
 def test_budgets_partial_load_and_retry():

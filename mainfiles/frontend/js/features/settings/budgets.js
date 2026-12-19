@@ -106,21 +106,21 @@ export async function renderBudgetsSection(host, notice = '') {
   const totals = usage?.totals || {};
   const latency = usage?.latency_ms || {};
   body.innerHTML = `
-    <p class="settings-hint">Caps are checked before every model call using a
-      worst-case estimate (full prompt + maximum reply). A soft cap warns; a
-      hard cap refuses the call before it can spend, or asks you first.
-      Leave a cap empty for no limit. Models with unknown prices are recorded
+    <p class="settings-hint">Limits are checked before every model call using a
+      worst-case estimate (full prompt + maximum reply). A warning limit
+      only warns; a stopping limit refuses the call before it can spend,
+      or asks you first. Leave a limit empty for no limit. Models with unknown prices are recorded
       as unknown cost, never guessed.</p>
     <dl class="analytics-usage">
       ${spendLine('Spent today (UTC)', status.spend?.daily, policy.daily_soft_usd, policy.daily_hard_usd)}
       ${spendLine('Spent this month (UTC)', status.spend?.monthly, policy.monthly_soft_usd, policy.monthly_hard_usd)}
     </dl>
     <div class="settings-grid">
-      ${capInput('budgetDailySoft', 'Daily soft cap (USD)', policy.daily_soft_usd)}
-      ${capInput('budgetDailyHard', 'Daily hard cap (USD)', policy.daily_hard_usd)}
-      ${capInput('budgetMonthlySoft', 'Monthly soft cap (USD)', policy.monthly_soft_usd)}
-      ${capInput('budgetMonthlyHard', 'Monthly hard cap (USD)', policy.monthly_hard_usd)}
-      <label class="settings-field">When a hard cap would be crossed
+      ${capInput('budgetDailySoft', 'Daily warning limit (USD)', policy.daily_soft_usd)}
+      ${capInput('budgetDailyHard', 'Daily stopping limit (USD)', policy.daily_hard_usd)}
+      ${capInput('budgetMonthlySoft', 'Monthly warning limit (USD)', policy.monthly_soft_usd)}
+      ${capInput('budgetMonthlyHard', 'Monthly stopping limit (USD)', policy.monthly_hard_usd)}
+      <label class="settings-field">When a stopping limit would be crossed
         <select id="budgetOnHard" class="provider-key-input">
           <option value="refuse" ${policy.on_hard_cap !== 'ask' ? 'selected' : ''}>Refuse the call</option>
           <option value="ask" ${policy.on_hard_cap === 'ask' ? 'selected' : ''}>Ask me first</option>
@@ -133,13 +133,13 @@ export async function renderBudgetsSection(host, notice = '') {
         </select></label>
     </div>
     <details class="advanced-section">
-      <summary>Per-provider and per-model hard caps (JSON)</summary>
+      <summary>Per-provider and per-model stopping limits (JSON)</summary>
       <p class="settings-hint">Example: {"openai": {"daily_hard_usd": 2}} — keys are
         provider ids or full model ids.</p>
-      <label class="settings-field">Per-provider caps
+      <label class="settings-field">Per-provider limits
         <textarea id="budgetPerProvider" class="provider-key-input" rows="3"
           spellcheck="false">${escapeHtml(JSON.stringify(policy.per_provider || {}, null, 2))}</textarea></label>
-      <label class="settings-field">Per-model caps
+      <label class="settings-field">Per-model limits
         <textarea id="budgetPerModel" class="provider-key-input" rows="3"
           spellcheck="false">${escapeHtml(JSON.stringify(policy.per_model || {}, null, 2))}</textarea></label>
     </details>
@@ -162,7 +162,7 @@ export async function renderBudgetsSection(host, notice = '') {
     ${ledgerTable('Usage by modality', usage.by_modality, 'Modality', 'modality')}
     ${ledgerTable('Usage by provider', usage.by_provider, 'Provider', 'provider')}
     ${ledgerTable('Usage by model', usage.by_model, 'Model', 'model')}`
-    : '<p class="settings-hint settings-error-hint">Usage totals could not load just now. Your caps above are still editable.</p>'}`;
+    : '<p class="settings-hint settings-error-hint">Usage totals could not load just now. Your limits above are still editable.</p>'}`;
 
   body.querySelector('#budgetCsv').addEventListener('click', async (ev) => {
     const csvBtn = ev.currentTarget;
@@ -191,7 +191,7 @@ export async function renderBudgetsSection(host, notice = '') {
       perProvider = JSON.parse(body.querySelector('#budgetPerProvider').value || '{}');
       if (!perProvider || typeof perProvider !== 'object' || Array.isArray(perProvider)) throw new Error();
     } catch {
-      statusEl.textContent = 'Per-provider caps must be a JSON object, like {"openai": {"daily_hard_usd": 2}}.';
+      statusEl.textContent = 'Per-provider limits must be a JSON object, like {"openai": {"daily_hard_usd": 2}}.';
       markInvalid(body.querySelector('#budgetPerProvider'));
       return;
     }
@@ -199,19 +199,19 @@ export async function renderBudgetsSection(host, notice = '') {
       perModel = JSON.parse(body.querySelector('#budgetPerModel').value || '{}');
       if (!perModel || typeof perModel !== 'object' || Array.isArray(perModel)) throw new Error();
     } catch {
-      statusEl.textContent = 'Per-model caps must be a JSON object.';
+      statusEl.textContent = 'Per-model limits must be a JSON object.';
       markInvalid(body.querySelector('#budgetPerModel'));
       return;
     }
     const capFields = [
-      ['budgetDailySoft', 'Daily soft cap'], ['budgetDailyHard', 'Daily hard cap'],
-      ['budgetMonthlySoft', 'Monthly soft cap'], ['budgetMonthlyHard', 'Monthly hard cap'],
+      ['budgetDailySoft', 'Daily warning limit'], ['budgetDailyHard', 'Daily stopping limit'],
+      ['budgetMonthlySoft', 'Monthly warning limit'], ['budgetMonthlyHard', 'Monthly stopping limit'],
     ];
     const caps = {};
     for (const [id, label] of capFields) {
       caps[id] = readCap(body, id);
       if (caps[id] === undefined) {
-        statusEl.textContent = `${label} must be 0 or more, or empty for no cap.`;
+        statusEl.textContent = `${label} must be 0 or more, or empty for no limit.`;
         markInvalid(body.querySelector(`#${id}`));
         return;
       }
@@ -221,7 +221,7 @@ export async function renderBudgetsSection(host, notice = '') {
       ['budgetMonthlySoft', 'budgetMonthlyHard', 'Monthly'],
     ]) {
       if (caps[softId] != null && caps[hardId] != null && caps[softId] > caps[hardId]) {
-        statusEl.textContent = `${windowLabel} soft cap cannot be more than the hard cap.`;
+        statusEl.textContent = `${windowLabel} warning limit cannot be more than the stopping limit.`;
         markInvalid(body.querySelector(`#${softId}`));
         return;
       }

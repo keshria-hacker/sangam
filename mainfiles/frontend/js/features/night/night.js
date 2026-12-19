@@ -70,12 +70,12 @@ export async function renderNightWork(bodyEl) {
     <div class="agent-hub night-work">
       <div class="hub-header">
         <h3><i class="fa-solid fa-moon" aria-hidden="true"></i> Night work</h3>
-        <p class="settings-hint">Inside the budget caps you set, Sangam suggests ideas from your own unfinished work — a suggestion queues nothing and spends nothing until you confirm it and type its cap yourself. Nothing is published, sent or turned on at night; a step that needs you waits for your approval in the morning report.</p>
+        <p class="settings-hint">Inside the spending limits you set, Sangam suggests ideas from your own unfinished work — a suggestion queues nothing and spends nothing until you confirm it and type its limit yourself. Nothing is published, sent or turned on at night; a step that needs you waits for your approval in the morning report.</p>
         <p class="settings-hint" data-night-scheduler role="status"></p>
       </div>
       <div class="lib-section">
-        <h4>Your caps</h4>
-        <div data-night-caps><p class="settings-hint" role="status">Loading your caps…</p></div>
+        <h4>Your limits</h4>
+        <div data-night-caps><p class="settings-hint" role="status">Loading your limits…</p></div>
       </div>
       <div class="lib-section">
         <h4>Suggested for tonight</h4>
@@ -128,7 +128,7 @@ export async function renderNightWork(bodyEl) {
         dedupe_key: dedupeKey || '',
       });
       showToast({ type: 'success', title: 'Queued for tonight',
-        message: data.note || `Inside your caps (cap ${money(cap)}).` });
+        message: data.note || `Inside your limits (limit ${money(cap)}).` });
       await Promise.all([loadQueue(), loadSuggestions()]);
       return true;
     } catch (error) {
@@ -185,11 +185,11 @@ export async function renderNightWork(bodyEl) {
         fields[key] = input;
         form.append(label);
       }
-      const save = el('button', 'btn-primary btn-sm', 'Save caps');
+      const save = el('button', 'btn-primary btn-sm', 'Save limits');
       save.type = 'submit';
       form.append(save);
       form.append(el('p', 'settings-hint',
-        'Caps are ceilings checked before any model call, never after. Lowering a cap parks work that no longer fits as “needs you” instead of spending.'));
+        'Limits are ceilings checked before any model call, never after. Lowering a limit parks work that no longer fits as “needs you” instead of spending.'));
       form.addEventListener('submit', async (event) => {
         event.preventDefault();
         if (save.disabled) return;
@@ -202,11 +202,11 @@ export async function renderNightWork(bodyEl) {
             max_budget_usd_per_night: Number(fields.max_budget_usd_per_night.value),
           } });
           caps = saved.settings;
-          showToast({ type: 'success', title: 'Caps saved',
-            message: 'Night work stays inside these caps.' });
+          showToast({ type: 'success', title: 'Limits saved',
+            message: 'Night work stays inside these limits.' });
           await loadSuggestions();
         } catch (error) {
-          showToast({ type: 'error', title: 'Caps not saved',
+          showToast({ type: 'error', title: 'Limits not saved',
             message: error.message });
         } finally {
           save.disabled = false;
@@ -214,7 +214,7 @@ export async function renderNightWork(bodyEl) {
       });
       capsWrap.replaceChildren(form);
     } catch (error) {
-      sectionError(capsWrap, 'your caps', error, () => void loadCaps());
+      sectionError(capsWrap, 'your limits', error, () => void loadCaps());
     }
   }
 
@@ -324,7 +324,7 @@ export async function renderNightWork(bodyEl) {
           const ran = Array.isArray(result.ran) ? result.ran.length : 0;
           showToast({ type: 'info', title: 'Night queue checked',
             message: ran
-              ? `${ran} due task${ran === 1 ? '' : 's'} ran, inside your caps.`
+              ? `${ran} due task${ran === 1 ? '' : 's'} ran, inside your limits.`
               : 'No due tasks to run right now.' });
           await Promise.all([loadQueue(), loadReport()]);
         } catch (error) {
@@ -420,13 +420,13 @@ export async function renderNightWork(bodyEl) {
         .reduce((sum, n) => sum + (Number(n) || 0), 0);
       if (!total) {
         reportWrap.replaceChildren(el('p', 'settings-hint',
-          'No morning report yet — nothing has been queued for a night so far. After a night with queued work, Sangam tells you here what finished, what needs you, and what caps were committed.'));
+          'No morning report yet — nothing has been queued for a night so far. After a night with queued work, Sangam tells you here what finished, what needs you, and what limits were committed.'));
         return;
       }
       const parts = [el('p', '', report.summary || 'Morning report.')];
       const budget = report.budget || {};
       parts.push(el('p', 'settings-hint',
-        `Caps committed by started agent tasks: ${money(budget.cap_committed_usd)} `
+        `Limits committed by started agent tasks: ${money(budget.cap_committed_usd)} `
         + `(${budget.agent_items_started || 0} started, `
         + `${budget.model_invoked_items || 0} called a model). `
         + (budget.note || '')));
