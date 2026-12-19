@@ -1630,11 +1630,26 @@ function wireBranchButton(node, message, branchMessage) {
   if (!button || !branchMessage) return;
   button.addEventListener('click', async () => {
     if (button.disabled || !message.id) return;
+    // FIX36-A: disabling the focused button, then opening the
+    // branch (which rebuilds the transcript), left focus on
+    // <body> in the new chat. Land in its composer instead
+    // (fine pointer only — no phone keyboard summon); on failure
+    // the button itself is the place to return to.
+    const composer = node.closest('.chat-view')
+      ?.querySelector('.composer-textarea');
     button.disabled = true;
     try {
-      await branchMessage(message);
+      const opened = await branchMessage(message);
+      if (opened && composer?.isConnected
+          && window.matchMedia('(pointer: fine)').matches) {
+        composer.focus({ preventScroll: true });
+      } else if (button.isConnected) {
+        button.disabled = false;
+        button.focus({ preventScroll: true });
+      }
     } catch (error) {
       showToast({ type: 'error', title: 'Could not branch conversation', message: error?.message || String(error) });
+      if (button.isConnected) button.focus({ preventScroll: true });
     } finally {
       button.disabled = false;
     }
@@ -2364,15 +2379,36 @@ function buildMessageNode(msg, {
         : '<p class="settings-hint">This version is empty.</p>';
       wireFinalResponse(node, chatId, msg);
     };
-    prev.addEventListener('click', () => { viewing = Math.max(0, viewing - 1); show(); });
-    next.addEventListener('click', () => { viewing = Math.min(versions.length, viewing + 1); show(); });
+    // FIX36-A: reaching either end disables the focused pager
+    // button and focus fell to <body>; hand it to the sibling
+    // that can still move (mouse users keep their place too).
+    prev.addEventListener('click', () => {
+      const hadFocus = document.activeElement === prev;
+      viewing = Math.max(0, viewing - 1); show();
+      if (hadFocus && prev.disabled) next.focus();
+    });
+    next.addEventListener('click', () => {
+      const hadFocus = document.activeElement === next;
+      viewing = Math.min(versions.length, viewing + 1); show();
+      if (hadFocus && next.disabled) prev.focus();
+    });
     restore.addEventListener('click', async () => {
+      // FIX36-A: disabling the focused restore (and the pager)
+      // dropped focus to <body>; More keeps the place during the
+      // restore, then the composer takes it after the reload
+      // rebuilds this node (fine pointer only).
+      const hadFocus = document.activeElement === restore;
+      if (hadFocus) moreBtn?.focus({ preventScroll: true });
       restore.disabled = true;
       prev.disabled = next.disabled = true; // no navigating mid-restore
       try {
         await apiPost(`/chats/${encodeURIComponent(chatId)}/messages/${encodeURIComponent(msg.id)}/restore`,
                       { version_index: viewing });
         refreshAfterPanel();
+        if (hadFocus && window.matchMedia('(pointer: fine)').matches) {
+          node.closest('.chat-view')?.querySelector('.composer-textarea')
+            ?.focus({ preventScroll: true });
+        }
       } catch (error) {
         showToast({ type: 'error', title: 'Could not restore that version', message: error.message });
         restore.disabled = false;

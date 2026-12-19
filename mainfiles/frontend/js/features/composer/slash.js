@@ -12,7 +12,7 @@
  * highlighted command instead of sending the message.
  */
 import { showToast } from '../../shared/toast.js';
-import { escapeHtml } from '../../shared/utils.js';
+import { escapeHtml, replaceTextareaRange } from '../../shared/utils.js';
 import { modeUnavailableReason } from './popovers.js';
 
 
@@ -176,22 +176,18 @@ export function initSlashMenu(textarea, signal, { workspaceCommands } = {}) {
       showToast({ type: 'info', title: `/${command.cmd} is not available yet`, message: unavailable });
       return;
     }
-    const value = textarea.value;
-    const before = tokenStart >= 0 ? value.slice(0, tokenStart) : value;
-    const after = value.slice(textarea.selectionStart ?? value.length);
+    const caretPos = textarea.selectionStart ?? textarea.value.length;
+    const tokenFrom = tokenStart >= 0 ? tokenStart : caretPos;
     // P3-23: prompt-insert commands (e.g. /figure) replace the "/token"
     // with their scaffold text at the cursor instead of running an action.
     if (typeof command.insert === 'string') {
-      textarea.value = before + command.insert + after;
-      const pos = before.length + command.insert.length;
-      textarea.setSelectionRange(pos, pos);
+      replaceTextareaRange(textarea, tokenFrom, caretPos, command.insert);
       textarea.dispatchEvent(new Event('input', { bubbles: true }));
       close();
       textarea.focus();
       return;
     }
-    textarea.value = before + after;
-    textarea.setSelectionRange(before.length, before.length);
+    replaceTextareaRange(textarea, tokenFrom, caretPos, '');
     textarea.dispatchEvent(new Event('input', { bubbles: true }));
     close();
     textarea.focus();

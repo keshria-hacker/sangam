@@ -11,7 +11,7 @@
  * - `:emoji` inserts the emoji character.
  * Keyboard mirrors the slash menu: ↑↓, Enter/Tab select, Esc close.
  */
-import { escapeHtml } from '../../shared/utils.js';
+import { escapeHtml, replaceTextareaRange } from '../../shared/utils.js';
 import { apiFetch } from '../../shared/http.js';
 import { getModels, getProviderInfo } from '../../core/state.js';
 
@@ -152,11 +152,8 @@ export function initComposerTriggers(textarea, signal, {
       close();
       return false;
     }
-    const before = value.slice(0, current.start);
-    const after = value.slice(pos);
-    textarea.value = before + text + after;
-    const next = before.length + text.length;
-    textarea.setSelectionRange(next, next);
+    // FIX36-A: undoable edit, not a .value assignment.
+    replaceTextareaRange(textarea, current.start, pos, text);
     textarea.dispatchEvent(new Event('input', { bubbles: true }));
     textarea.focus();
     return true;

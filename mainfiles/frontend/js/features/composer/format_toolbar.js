@@ -8,7 +8,7 @@
  * (or its shortcut) opens it — the composer stays calm by default.
  */
 
-import { syncRovingTabStops } from '../../shared/utils.js';
+import { replaceTextareaRange, syncRovingTabStops } from '../../shared/utils.js';
 
 const ACTIONS = [
   { id: 'bold', label: 'Bold', icon: 'fa-bold', hint: 'Ctrl+B' },
@@ -178,9 +178,20 @@ export function initFormatToolbar(textarea, signal) {
     () => setOpen(bar.hidden), { signal });
 
   function run(action) {
-    const result = applyFormat(textarea.value, textarea.selectionStart,
+    const before = textarea.value;
+    const result = applyFormat(before, textarea.selectionStart,
                                textarea.selectionEnd, action);
-    textarea.value = result.text;
+    // FIX36-A: replace only the changed middle as a real edit so
+    // Ctrl+Z unwraps the formatting instead of doing nothing.
+    let head = 0;
+    while (head < before.length && head < result.text.length
+        && before[head] === result.text[head]) head += 1;
+    let tail = 0;
+    while (tail < before.length - head && tail < result.text.length - head
+        && before[before.length - 1 - tail]
+          === result.text[result.text.length - 1 - tail]) tail += 1;
+    replaceTextareaRange(textarea, head, before.length - tail,
+      result.text.slice(head, result.text.length - tail));
     textarea.focus();
     textarea.setSelectionRange(result.start, result.end);
     textarea.dispatchEvent(new Event('input', { bubbles: true }));

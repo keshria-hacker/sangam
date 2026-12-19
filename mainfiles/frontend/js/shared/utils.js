@@ -87,6 +87,34 @@ export async function copyTextToClipboard(text) {
 }
 
 /**
+ * FIX36-A: replace a textarea range as a real edit, so Ctrl+Z
+ * undoes it. Assigning .value (and setRangeText) silently killed
+ * the undo stack: an emoji/slash/format/quote insertion could not
+ * be undone and earlier typing was no longer undoable either.
+ * execCommand('insertText') is the one route browsers record in
+ * the native undo history (verified Chromium: undo+redo restore
+ * text and selection); fall back to setRangeText where it fails.
+ * Fires 'input' natively on the execCommand route; callers that
+ * also dispatch it are idempotent (resize/draft-save).
+ */
+export function replaceTextareaRange(textarea, start, end, text) {
+  const value = String(text ?? '');
+  textarea.focus({ preventScroll: true });
+  textarea.setSelectionRange(start, end);
+  let done = false;
+  try {
+    done = value
+      ? document.execCommand('insertText', false, value)
+      : document.execCommand('delete', false, null);
+  } catch { done = false; }
+  if (!done || textarea.value.slice(start, start + value.length) !== value) {
+    textarea.setRangeText(value, start, end, 'end');
+  }
+  const caret = start + value.length;
+  textarea.setSelectionRange(caret, caret);
+}
+
+/**
  * Plain words for a tool name (owner law: plain language first,
  * developer depth one click deeper). Approval prompts and the agent
  * run log showed raw names like "create_automation" to beginners;

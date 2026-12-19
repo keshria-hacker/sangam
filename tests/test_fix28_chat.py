@@ -78,7 +78,9 @@ def test_fades_only_while_more_beyond_edge():
 
 def test_alt_enter_inserts_newline_never_sends():
     assert "if (e.altKey && !e.ctrlKey && !e.metaKey) {" in CHAT
-    assert "e.target.setRangeText('\\n', e.target.selectionStart," in CHAT
+    # FIX36-A: same newline, now an undoable edit (setRangeText
+    # recorded no undo step).
+    assert "replaceTextareaRange(e.target, e.target.selectionStart," in CHAT
     assert "const sends = !e.altKey && (e.ctrlKey || e.metaKey" in CHAT
 
 

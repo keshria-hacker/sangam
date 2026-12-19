@@ -7,6 +7,7 @@
  */
 import { apiPost } from '../../shared/http.js';
 import { getSetting } from '../../shared/settings_store.js';
+import { replaceTextareaRange } from '../../shared/utils.js';
 
 
 export function initGhostCompletion(textarea, signal, { getModel } = {}) {
@@ -100,10 +101,7 @@ export function initGhostCompletion(textarea, signal, { getModel } = {}) {
           || textarea.selectionEnd !== textarea.value.length) return;
       e.preventDefault(); e.stopImmediatePropagation();
       const pos = textarea.selectionStart ?? textarea.value.length;
-      textarea.value = textarea.value.slice(0, pos) + ghost
-        + textarea.value.slice(pos);
-      const next = pos + ghost.length;
-      textarea.setSelectionRange(next, next);
+      replaceTextareaRange(textarea, pos, pos, ghost);
       clear();
       textarea.dispatchEvent(new Event('input', { bubbles: true }));
     } else if (e.key === 'Escape') {
