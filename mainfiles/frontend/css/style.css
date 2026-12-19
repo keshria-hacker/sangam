@@ -7356,3 +7356,71 @@ input[type="range"]{accent-color:var(--accent);}
     border-radius:var(--radius-10);}
   .composer-meta .token-counter{height:28px;min-height:28px;}
 }
+
+/* FIX21-CHAT: composer premium perfection (docs/planning/fix21/).
+   Before (probe_fix21_chat.py): composer 462-1250 vs message edge
+   461-1249 at 1440px, 704 vs 702 at 1024px; Mode/Tools/Tune
+   expanded in flow in More (393->520px jump, clipped options,
+   13.33px type, card-in-card); model menu 380px, slash 560px;
+   Format bar 45px; focus a double frame. >=641px only; phone
+   374x134 untouched, Back row hidden there. */
+.popover-back{display:none;}
+@media (min-width:901px){
+  /* 1. One grid, exact at wide and constrained widths. */
+  .composer-wrap{padding-inline:calc(var(--space-8) - 1px)
+    calc(var(--space-8) + var(--space-4) + 1px);}
+  .composer{width:min(calc(var(--chat-max-w) - var(--space-8) * 2),
+    calc(100% - 2px));}
+}
+@media (min-width:641px){
+  /* 2. Mode/Tools/Tune drill in over More: no jump, sheet
+     scrolls inside itself, Back/Escape return to the list. */
+  .composer-more .composer-popover{position:absolute;inset:0;z-index:2;
+    overflow:auto;overscroll-behavior:contain;margin:0;
+    padding:var(--space-3);background:var(--surface-raised);
+    border:none;border-radius:var(--radius-md);box-shadow:none;}
+  .composer-more :is(#modePopover,#tunePopover){
+    mask-image:linear-gradient(180deg,#000 calc(100% - 24px),transparent);}
+  .popover-back{position:sticky;top:calc(var(--space-3) * -1);z-index:1;
+    display:flex;align-items:center;gap:var(--space-4);width:100%;
+    min-height:38px;padding:var(--space-2) var(--space-4);
+    background:var(--surface-raised);border:none;
+    border-radius:var(--radius-sm);font:inherit;
+    font-size:var(--text-body);font-weight:600;
+    color:var(--text-primary);cursor:pointer;text-align:left;}
+  .popover-back:hover{background:var(--bg-hover);}
+  .popover-back i{font-size:11px;color:var(--text-tertiary);}
+  /* 3. Chosen sheet type, not browser-default 13.33px. */
+  .composer-more .popover-option,.composer-more .popover-check{
+    font:inherit;padding:var(--space-4) var(--space-5);}
+  .composer-more :is(.popover-option,.popover-check) strong{
+    font-size:var(--text-body);}
+  .composer-more :is(.popover-option,.popover-check) small{
+    font-size:var(--text-meta);line-height:1.4;}
+  .composer-more .composer-popover fieldset{
+    border:1px solid var(--border-soft);border-radius:var(--radius-sm);
+    margin:var(--space-2) 0;padding:var(--space-3) var(--space-5);}
+  .composer-more .composer-popover select{
+    min-height:34px;font-size:var(--text-sm);}
+  /* 4. Reference menu widths: model 360px, slash 440px. */
+  .model-dropdown{width:min(360px,calc(100vw - 24px));}
+  .model-option{padding-inline-end:var(--space-7);}
+  .model-group-label{padding-top:var(--space-4);}
+  .slash-menu,.trigger-menu{width:min(440px,100%);}
+  .slash-item{min-height:44px;}
+  .slash-item>span:first-child{min-width:0;}
+  .slash-item small{white-space:nowrap;overflow:hidden;
+    text-overflow:ellipsis;}
+  /* 5. Format bar a slim strip (44px coarse floor kept). */
+  .format-bar{padding-block:var(--space-1);}
+  /* 6. Quiet focus: AA border stays, 2px ring names focus. */
+  .composer:focus-within{box-shadow:var(--shadow-2),
+    0 0 0 2px rgba(var(--accent-rgb),.12);}
+  /* Token digits do not jitter the row. */
+  .composer-meta .token-counter{font-variant-numeric:tabular-nums;}
+  /* Chip name: chosen type, full-height lane. */
+  .file-chip-name{font:inherit;min-height:32px;line-height:32px;}
+}
+@media (min-width:641px) and (pointer:fine){
+  .format-bar-btn{min-width:32px;min-height:32px;padding:var(--space-2);}
+}

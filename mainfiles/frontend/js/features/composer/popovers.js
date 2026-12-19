@@ -736,6 +736,16 @@ function renderToolsButton() {
   }
 }
 
+// FIX21-CHAT: Mode/Tools/Tune open as a drill-in sheet over the
+// More menu (desktop), so each carries a Back row to the menu list;
+// Escape already did this for keyboards. Hidden on phones, where
+// the sub-popovers still expand in flow (owner: mobile okay).
+const popoverBackRow = (btnId, label) => `
+        <button type="button" class="popover-back" data-popover-back="${btnId}"
+          aria-label="Back to More options">
+          <i class="fa-solid fa-arrow-left" aria-hidden="true"></i><span>${label}</span>
+        </button>`;
+
 function closeAllPopovers() {
   document.querySelectorAll('#modePopover, #toolsPopover, #tunePopover').forEach((p) => p.classList.add('hidden'));
   document.getElementById('modeBtn')?.setAttribute('aria-expanded', 'false');
@@ -799,7 +809,7 @@ export function initPopovers() {
     const wasHidden = modePop.classList.contains('hidden');
     closeAllPopovers();
     if (wasHidden) {
-      modePop.innerHTML = MODES.map((m) => {
+      modePop.innerHTML = popoverBackRow('modeBtn', 'Mode') + MODES.map((m) => {
         const unavailable = modeUnavailableReason(m.id);
         return `
         <button type="button" class="popover-option${m.id === currentMode ? ' selected' : ''}" data-mode="${m.id}" aria-pressed="${m.id === currentMode}" aria-disabled="${Boolean(unavailable)}">
@@ -863,7 +873,7 @@ export function initPopovers() {
       const description = allowed ? 'One-shot: searches the web for the next Chat reply only, then turns off.'
         : getSetting('webSearchEnabled') === false ? 'Enable web search in Research settings.'
           : 'This mode uses its own tools.';
-      toolsPop.innerHTML = `
+      toolsPop.innerHTML = popoverBackRow('toolsBtn', 'Tools') + `
         <label class="popover-check">
           <input type="checkbox" data-tool="web_search" aria-label="Web search" aria-describedby="webSearchHint"${isToolEnabled('web_search') ? ' checked' : ''}${allowed ? '' : ' disabled'}>
           <i class="fa-solid fa-globe" aria-hidden="true"></i>
@@ -954,7 +964,7 @@ export function initPopovers() {
       const outsideChatHint = getMode() === 'council'
         ? 'Council is a one-off multi-model discussion, not a team. It uses fixed settings: classic panel (Skeptic, Builder, Pragmatist), temperature 0.7 for all lenses, Round 1 up to 400 words, final up to 100 words, 2/3 consensus bar, no chairman.'
         : `Agent mode uses provider-default temperature and reply limit. Fixed: up to ${agentSteps} tool steps; tools web search, read/list files, run code, code map.`;
-      tunePop.innerHTML = `
+      tunePop.innerHTML = popoverBackRow('tuneBtn', 'Tune') + `
         ${runsOutsideChat ? `<p class="settings-hint">${outsideChatHint}</p>` : ''}
         <div class="tune-row"><label for="tuneEffort">Thinking depth (reasoning effort)</label>
           <select id="tuneEffort"></select></div>
@@ -1060,6 +1070,12 @@ export function initPopovers() {
     }
   });
 
+  document.addEventListener('click', (e) => {
+    const back = e.target.closest?.('[data-popover-back]');
+    if (!back) return;
+    closeAllPopovers();
+    document.getElementById(back.dataset.popoverBack)?.focus();
+  });
   document.addEventListener('click', (e) => {
     if (!e.target.closest('.composer-popover') && !e.target.closest('#modeBtn,#toolsBtn,#tuneBtn')) {
       closeAllPopovers();
