@@ -103,6 +103,15 @@ const CANDIDATE_RE = new RegExp(
   + '|(?:the )?(?:average|mean|sum|total) of .+'
   + '|save note[:\\s]+.+|(?:add|create|make)(?: a)? task(?: to)?[:\\s]+.+'
   + '|what date is tomorrow|what is tomorrow\'?s date'
+  // FIX25-E2E: squared/cubed, cube-of, bare divided-by, product/
+  // difference, alarm/wake, add-goal, show-my-work were never
+  // sent by the candidate check.
+  + '|(?:the )?(?:square|cube) of .+|.+ (?:squared|cubed)'
+  + '|(?:the )?(?:product of|difference between) .+'
+  + '|.+ (?:divided by|multiplied by|times|plus|minus) .+'
+  + '|(?:set (?:an? )?alarm|alarm|wake me(?: up)? at) .+'
+  + '|(?:add|create|make|set)(?: a)? goal(?: to)?[:\\s]+.+'
+  + '|(?:show|list|tell me|what are)(?: me)?(?: my)? (?:tasks|reminders|goals|notes)'
   + ')(?:\\s+(?:please|now))*[.!?]?\\s*$', 'i');
 
 /** True when the text could be an instant command (open-surface
@@ -176,6 +185,7 @@ export async function tryInstantCommand(text) {
   }
   if (result.undo_action?.kind === 'instant_note'
       || result.undo_action?.kind === 'instant_task'
+      || result.undo_action?.kind === 'instant_goal'
       || result.undo_action?.kind === 'instant_reminder') {
     lastUndo = result.undo_action;
   }
@@ -194,7 +204,8 @@ async function runInstantUndo() {
         `/undo/${encodeURIComponent(undo.journal_id)}`, {}, false);
       if (!res.ok) throw new Error('undo refused');
       const noun = undo.kind === 'instant_note' ? 'note'
-        : undo.kind === 'instant_task' ? 'task' : 'reminder';
+        : undo.kind === 'instant_task' ? 'task'
+        : undo.kind === 'instant_goal' ? 'goal' : 'reminder';
       return { message: `Undone — removed the ${noun} “${undo.label}”.`,
         command: 'undo' };
     }
