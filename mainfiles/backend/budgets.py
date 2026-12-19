@@ -73,7 +73,7 @@ import time
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import Integer, func, select
+from sqlalchemy import Integer, case, func, select, text
 
 # P39-PERF: tables live in the light budget_models module (startup
 # registration must not compile this module); re-exported
@@ -733,13 +733,6 @@ async def record_usage_own_session(user_id: str | None, **kwargs: Any) -> bool:
 # Analytics over the ledger
 # ---------------------------------------------------------------------------
 
-def _percentile(sorted_values: list[float], pct: float) -> float | None:
-    if not sorted_values:
-        return None
-    rank = max(1, math.ceil(pct / 100 * len(sorted_values)))
-    return sorted_values[min(rank, len(sorted_values)) - 1]
-
-
 async def usage_analytics(db: Any, user_id: str, *, days: int = 30,
                           now: datetime | None = None) -> dict[str, Any]:
     """Owner-scoped aggregates: totals, per-modality/provider/model,
@@ -747,12 +740,60 @@ async def usage_analytics(db: Any, user_id: str, *, days: int = 30,
     days = max(1, min(int(days), 365))
     now = now or datetime.now(UTC)
     since = now - timedelta(days=days)
-    rows = (await db.execute(
-        select(UsageLedgerEntry).where(
-            UsageLedgerEntry.user_id == user_id,
-            UsageLedgerEntry.created_at >= since,
-        ).order_by(UsageLedgerEntry.created_at)
-    )).scalars().all()
+    entry = UsageLedgerEntry
+    # FIX21-SPEED: aggregate in SQL grouped by the dimensions the
+    # report splits on (modality/provider/model/status/day) instead
+    # of hydrating every ledger row in the window — unbounded, up
+    # to 365 days of calls — and folding them in Python. The
+    # grouped rows (distinct combinations, not calls) are then
+    # combined with the same rules; latency percentiles are three
+    # ordered point queries instead of hauling every latency.
+    day = func.date(entry.created_at)
+    grouped = (await db.execute(
+        select(
+            entry.modality, entry.provider, entry.model, entry.status,
+            day.label("day"),
+            func.count().label("calls"),
+            func.coalesce(func.sum(entry.input_tokens), 0),
+            func.coalesce(func.sum(entry.output_tokens), 0),
+            func.coalesce(func.sum(entry.cached_input_tokens), 0),
+            func.sum(entry.estimated_cost_usd),
+            func.count(entry.estimated_cost_usd),
+            func.sum(case(
+                (entry.cached_input_tokens.is_not(None)
+                 & (entry.cached_input_tokens != 0)
+                 & entry.input_price_per_token_usd.is_not(None)
+                 & (entry.input_price_per_token_usd != 0),
+                 entry.cached_input_tokens
+                 * entry.input_price_per_token_usd),
+                else_=0.0)),
+            func.sum(case(
+                (entry.cached_input_tokens.is_not(None)
+                 & (entry.cached_input_tokens != 0)
+                 & entry.input_price_per_token_usd.is_not(None)
+                 & (entry.input_price_per_token_usd != 0), 1),
+                else_=0)),
+            func.sum(case(
+                (entry.worst_case_cost_usd.is_not(None)
+                 & entry.estimated_cost_usd.is_not(None)
+                 & (entry.status == "ok"),
+                 entry.worst_case_cost_usd - entry.estimated_cost_usd),
+                else_=0.0)),
+            func.sum(case(
+                (entry.worst_case_cost_usd.is_not(None)
+                 & entry.estimated_cost_usd.is_not(None)
+                 & (entry.status == "ok"), 1),
+                else_=0)),
+        ).where(
+            entry.user_id == user_id,
+            entry.created_at >= since,
+        ).group_by(entry.modality, entry.provider, entry.model,
+                   entry.status, day)
+        # First-seen order keeps the by-* tie order the old
+        # created_at-ordered fold produced.
+        .order_by(func.min(entry.created_at), entry.modality,
+                   entry.provider, entry.model, entry.status, day)
+    )).all()
 
     def blank() -> dict[str, Any]:
         return {"calls": 0, "errors": 0, "refused": 0,
@@ -764,58 +805,45 @@ async def usage_analytics(db: Any, user_id: str, *, days: int = 30,
     by_modality: dict[str, dict] = {}
     by_provider: dict[str, dict] = {}
     by_model: dict[str, dict] = {}
-    latencies: list[float] = []
     per_day: dict[str, dict] = {}
     cache_savings_upper = 0.0
     cache_savings_samples = 0
     estimate_savings = 0.0
     estimate_samples = 0
 
-    for row in rows:
-        groups = [totals,
-                  by_modality.setdefault(row.modality, blank())]
-        if row.provider:
-            groups.append(by_provider.setdefault(row.provider, blank()))
-        if row.model:
-            groups.append(by_model.setdefault(row.model, blank()))
-        day = row.created_at.date().isoformat() if row.created_at else "?"
+    for (modality, provider, model, status, day_key, calls,
+         input_tokens, output_tokens, cached_tokens, cost,
+         cost_samples, cache_savings, cache_samples,
+         estimate, estimate_count) in grouped:
+        groups = [totals, by_modality.setdefault(modality, blank())]
+        if provider:
+            groups.append(by_provider.setdefault(provider, blank()))
+        if model:
+            groups.append(by_model.setdefault(model, blank()))
+        day_name = day_key or "?"
         day_group = per_day.setdefault(
-            day, {"day": day, "calls": 0, "cost_usd": 0.0,
-                  "unknown_cost_calls": 0})
+            day_name, {"day": day_name, "calls": 0, "cost_usd": 0.0,
+                       "unknown_cost_calls": 0})
+        unknown = calls - cost_samples if status != "refused" else 0
         for group in groups:
-            group["calls"] += 1
-            if row.status == "error":
-                group["errors"] += 1
-            elif row.status == "refused":
-                group["refused"] += 1
-            group["input_tokens"] += row.input_tokens or 0
-            group["output_tokens"] += row.output_tokens or 0
-            group["cached_input_tokens"] += row.cached_input_tokens or 0
-            if row.estimated_cost_usd is not None:
-                group["cost_usd"] += row.estimated_cost_usd
-                group["cost_samples"] += 1
-            elif row.status != "refused":
-                group["unknown_cost_calls"] += 1
-        day_group["calls"] += 1
-        if row.estimated_cost_usd is not None:
-            day_group["cost_usd"] += row.estimated_cost_usd
-        elif row.status != "refused":
-            day_group["unknown_cost_calls"] += 1
-        if row.latency_ms is not None and row.status == "ok":
-            latencies.append(float(row.latency_ms))
-        if row.cached_input_tokens and row.input_price_per_token_usd:
-            # Upper bound: cached tokens valued at the full input
-            # price; the provider's actual cache discount is not
-            # reported to Sangam, so this is labelled as a bound.
-            cache_savings_upper += (row.cached_input_tokens
-                                    * row.input_price_per_token_usd)
-            cache_savings_samples += 1
-        if (row.worst_case_cost_usd is not None
-                and row.estimated_cost_usd is not None
-                and row.status == "ok"):
-            estimate_savings += (row.worst_case_cost_usd
-                                 - row.estimated_cost_usd)
-            estimate_samples += 1
+            group["calls"] += calls
+            if status == "error":
+                group["errors"] += calls
+            elif status == "refused":
+                group["refused"] += calls
+            group["input_tokens"] += int(input_tokens or 0)
+            group["output_tokens"] += int(output_tokens or 0)
+            group["cached_input_tokens"] += int(cached_tokens or 0)
+            group["cost_usd"] += float(cost or 0.0)
+            group["cost_samples"] += int(cost_samples or 0)
+            group["unknown_cost_calls"] += unknown
+        day_group["calls"] += calls
+        day_group["cost_usd"] += float(cost or 0.0)
+        day_group["unknown_cost_calls"] += unknown
+        cache_savings_upper += float(cache_savings or 0.0)
+        cache_savings_samples += int(cache_samples or 0)
+        estimate_savings += float(estimate or 0.0)
+        estimate_samples += int(estimate_count or 0)
 
     def finish(group: dict) -> dict:
         group = dict(group)
@@ -823,7 +851,31 @@ async def usage_analytics(db: Any, user_id: str, *, days: int = 30,
             if group["cost_samples"] else None
         return group
 
-    latencies.sort()
+    # Percentiles in one ordered pass: row_number + count window,
+    # keeping only the p50/p95/p99 ranks (the _percentile rank
+    # rule: max(1, ceil(pct/100 * n)), capped at n).
+    latency_rows = (await db.execute(text(
+        "SELECT latency_ms, rn, n FROM ("
+        "  SELECT latency_ms, "
+        "         row_number() OVER (ORDER BY latency_ms) AS rn, "
+        "         count(*) OVER () AS n "
+        "  FROM usage_ledger "
+        "  WHERE user_id = :user_id AND created_at >= :since "
+        "    AND latency_ms IS NOT NULL AND status = 'ok') "
+        "WHERE rn IN (min(n, (50 * n + 99) / 100), "
+        "             min(n, (95 * n + 99) / 100), "
+        "             min(n, (99 * n + 99) / 100))"),
+        {"user_id": user_id, "since": since})).all()
+    latency_samples = int(latency_rows[0][2]) if latency_rows else 0
+    by_rank = {int(rn): float(value) for value, rn, _n in latency_rows}
+
+    def _latency_percentile(pct: int) -> float | None:
+        if not latency_samples:
+            return None
+        rank = min(latency_samples,
+                   max(1, math.ceil(pct / 100 * latency_samples)))
+        return by_rank.get(rank)
+
     return {
         "days": days,
         "since": since.isoformat(),
@@ -842,10 +894,10 @@ async def usage_analytics(db: Any, user_id: str, *, days: int = 30,
                                key=lambda kv: -kv[1]["calls"])],
         "per_day": [per_day[k] for k in sorted(per_day)],
         "latency_ms": {
-            "samples": len(latencies),
-            "p50": _percentile(latencies, 50),
-            "p95": _percentile(latencies, 95),
-            "p99": _percentile(latencies, 99),
+            "samples": latency_samples,
+            "p50": _latency_percentile(50),
+            "p95": _latency_percentile(95),
+            "p99": _latency_percentile(99),
         },
         "error_rate": (round(totals["errors"] / totals["calls"], 6)
                        if totals["calls"] else None),
@@ -864,7 +916,6 @@ async def usage_analytics(db: Any, user_id: str, *, days: int = 30,
             "samples": estimate_samples,
         },
     }
-
 
 def monotonic_ms(start: float) -> float:
     return round((time.monotonic() - start) * 1000, 3)

@@ -32,7 +32,7 @@ from backend.conditional_json import conditional_json
 from fastapi import Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.background import BackgroundTask
 
@@ -49,7 +49,6 @@ from ..agent_depth import (
     export_bundle,
     parse_json_list,
     route_agents,
-    run_stats,
     skill_context,
     validate_bundle,
 )
@@ -1374,16 +1373,78 @@ async def _restore_agent_version_locked(agent_id, version, db, current_user):
 @router.get("/agents/{agent_id}/stats")
 async def agent_stats(agent_id: str, db: AsyncSession = Depends(get_db),
                       current_user=Depends(get_current_user)):
-    agent = await _get_owned(agent_id, current_user.id, db)
-    # FIX15-SPEED: stats read status/steps/tokens/cost/created
-    # only — full rows hauled title/model/error text for 500 runs.
-    rows = (await db.execute(select(
-        AgentRun.status, AgentRun.steps_json, AgentRun.tokens,
-        AgentRun.cost_usd, AgentRun.created_at).where(
-        AgentRun.user_id == current_user.id,
-        AgentRun.agent_id == agent.id)
-        .order_by(AgentRun.created_at.desc()).limit(500))).all()
-    return {"agent_id": agent.id, **run_stats(list(rows))}
+    # FIX21-SPEED: existence/ownership needs the id only (the full
+    # agent row hauls its system prompt), and the rollup is SQL
+    # aggregates over the latest 500 runs — before, every run's
+    # steps_json was hauled and JSON-parsed in Python just to count
+    # step kinds (500 runs x ~15 KB of steps). The json_valid /
+    # json_type guard keeps corrupt or non-list steps at zero,
+    # exactly as run_stats' parse-and-isinstance check did; a
+    # non-object step counts nowhere (step.type guard:
+    # json_extract on a scalar step value is malformed JSON).
+    owned = await db.scalar(select(CustomAgent.id).where(
+        CustomAgent.id == agent_id,
+        CustomAgent.user_id == current_user.id))
+    if owned is None:
+        raise HTTPException(status_code=404, detail="Agent not found")
+    latest = (
+        select(AgentRun.id, AgentRun.status, AgentRun.tokens,
+               AgentRun.cost_usd, AgentRun.created_at)
+        .where(AgentRun.user_id == current_user.id,
+               AgentRun.agent_id == agent_id)
+        .order_by(AgentRun.created_at.desc()).limit(500)
+        .subquery())
+    agg = (await db.execute(select(
+        func.count(),
+        func.coalesce(func.sum(case(
+            (latest.c.status == "done", 1), else_=0)), 0),
+        func.coalesce(func.sum(case(
+            (latest.c.status.in_(("error", "interrupted")), 1),
+            else_=0)), 0),
+        func.coalesce(func.sum(case(
+            (latest.c.status.in_(("cancelled", "denied")), 1),
+            else_=0)), 0),
+        func.coalesce(func.sum(case(
+            (latest.c.status == "running", 1), else_=0)), 0),
+        func.coalesce(func.sum(latest.c.tokens), 0),
+        func.coalesce(func.sum(latest.c.cost_usd), 0.0),
+        func.max(latest.c.created_at),
+    ).select_from(latest))).one()
+    kind_rows = (await db.execute(text(
+        # IN-subquery, not a JOIN: SQLite flattening a join
+        # evaluates json_each on corrupt steps_json rows before
+        # the CASE guard can exclude them (malformed JSON error).
+        "SELECT CASE WHEN step.type = 'object' "
+        "THEN json_extract(step.value, '$.kind') END, count(*) "
+        "FROM agent_runs, "
+        "json_each(CASE WHEN json_valid(agent_runs.steps_json) "
+        "THEN CASE WHEN json_type(agent_runs.steps_json) = 'array' "
+        "THEN agent_runs.steps_json ELSE '[]' END "
+        "ELSE '[]' END) AS step "
+        "WHERE agent_runs.id IN ("
+        "  SELECT id FROM agent_runs "
+        "  WHERE user_id = :user_id AND agent_id = :agent_id "
+        "  ORDER BY created_at DESC LIMIT 500) "
+        "GROUP BY 1"),
+        {"user_id": current_user.id, "agent_id": agent_id})).all()
+    kinds = {kind: int(count) for kind, count in kind_rows}
+    (total, done, errors, cancelled, running, tokens, cost,
+     last) = agg
+    finished = int(done) + int(errors) + int(cancelled)
+    return {
+        "agent_id": agent_id,
+        "runs": int(total), "done": int(done),
+        "errors": int(errors), "cancelled": int(cancelled),
+        "running": int(running),
+        "success_rate": round(int(done) / finished, 3)
+        if finished else None,
+        "tokens": int(tokens or 0),
+        "cost_usd": round(float(cost or 0.0), 4),
+        "tool_calls": kinds.get("tool_call", 0),
+        "approvals_asked": kinds.get("approval_needed", 0),
+        "error_steps": kinds.get("error", 0),
+        "last_run_at": last.isoformat() if last else None,
+    }
 
 
 @router.post("/agents/{agent_id}/run")

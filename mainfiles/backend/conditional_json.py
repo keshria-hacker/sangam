@@ -47,22 +47,33 @@ def _canonical_body(payload: dict | list) -> bytes:
         separators=(",", ":")).encode()
 
 
+def presented_etags(request: Request) -> set[str]:
+    """The validators a client presented, normalised."""
+    presented = (
+        request.headers.get("x-sangam-if-none-match")
+        or request.headers.get("if-none-match") or "")
+    return {part.strip().removeprefix("W/")
+            for part in presented.split(",") if part.strip()}
+
+
 def conditional_body(request: Request, body: bytes,
-                     extra_headers: dict | None = None) -> Response:
+                     extra_headers: dict | None = None,
+                     etag: str | None = None) -> Response:
     """Pre-serialised JSON ``body`` with a strong ETag over the exact
     bytes, or 304/0 B when the client's conditional matches
     (P50-PERF: chat-detail reload, whose body is built chunk-wise
     and is not a plain dict). Freshness is unchanged: any byte
     change is a different ETag and the full body in the same
     response."""
-    etag = '"' + hashlib.sha256(body).hexdigest()[:32] + '"'
+    # FIX21-SPEED: a caller that can fingerprint its payload from
+    # light columns (background-turn poll) may pass that validator
+    # so an unchanged poll never builds the body at all; the
+    # default stays a strong hash of the exact bytes served.
+    if etag is None:
+        etag = '"' + hashlib.sha256(body).hexdigest()[:32] + '"'
     headers = {"ETag": etag, "Cache-Control": "private, no-cache",
                **(extra_headers or {})}
-    presented = (
-        request.headers.get("x-sangam-if-none-match")
-        or request.headers.get("if-none-match") or "")
-    candidates = {part.strip().removeprefix("W/")
-                  for part in presented.split(",") if part.strip()}
+    candidates = presented_etags(request)
     if etag in candidates or "*" in candidates:
         return Response(status_code=304, headers=headers)
     return Response(content=body, media_type="application/json",
@@ -70,7 +81,8 @@ def conditional_body(request: Request, body: bytes,
 
 
 def conditional_json(request: Request | None, payload: dict | list,
-                     extra_headers: dict | None = None) -> Any:
+                     extra_headers: dict | None = None,
+                     etag: str | None = None) -> Any:
     """``payload`` as a JSON response with ETag, or 304 when the
     client's conditional matches. Plain payload when ``request`` is
     None (direct callers/tests). P49-PERF: list payloads (chat
@@ -79,4 +91,4 @@ def conditional_json(request: Request | None, payload: dict | list,
     if request is None:
         return payload
     return conditional_body(request, _canonical_body(payload),
-                            extra_headers)
+                            extra_headers, etag=etag)

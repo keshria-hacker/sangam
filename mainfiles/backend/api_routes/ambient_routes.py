@@ -360,12 +360,29 @@ async def repeated_tasks(db: AsyncSession = Depends(get_db),
     Proposals only: turning one into a skill still goes through the
     existing draft/review path; nothing is auto-created.
     """
-    messages = (await db.execute(
-        select(Message.content)
+    # FIX21-SPEED: the miner reads only the first 200 collapsed
+    # chars of each ask, so haul a 4,000-char prefix (500 full
+    # messages could be 500 pasted documents). A prefix that
+    # already collapses to 200+ chars decides the card exactly;
+    # the rare almost-all-whitespace message is fetched whole.
+    rows = (await db.execute(
+        select(Message.id,
+               func.substr(Message.content, 1, 4000).label("prefix"),
+               func.length(Message.content).label("content_len"))
         .join(Chat, Message.chat_id == Chat.id)
         .where(Message.role == "user", Chat.owner_id == user.id)
         .order_by(desc(Message.created_at)).limit(500)
-    )).scalars().all()
+    )).all()
+    messages = [row.prefix or "" for row in rows]
+    need_full = [row.id for row in rows
+                 if (row.content_len or 0) > 4000
+                 and len(" ".join((row.prefix or "").split())) < 200]
+    if need_full:
+        full = dict((await db.execute(select(
+            Message.id, Message.content).where(
+            Message.id.in_(need_full)))).all())
+        messages = [full.get(row.id, text_)
+                    for row, text_ in zip(rows, messages, strict=True)]
     titles = (await db.execute(
         select(AgentRun.title).where(AgentRun.user_id == user.id)
         .order_by(desc(AgentRun.created_at)).limit(200)
