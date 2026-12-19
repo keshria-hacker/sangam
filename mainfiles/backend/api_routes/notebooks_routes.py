@@ -701,14 +701,25 @@ async def _context_entries(
 
 # ---------------------------------------------------------------- notebooks
 
+# FIX39-D: description was unbounded on write and rode every
+# notebooks-list row whole (100 x 20 KB = 2.01 MB bench) for a
+# list showing name + description as a hint line. Capped at
+# 2,000 on write (the project instructions/memory bound) and
+# substr-capped in SQL on the list for legacy rows; the detail
+# route stays whole.
+MAX_NOTEBOOK_DESCRIPTION = 2_000
+
+
 class NotebookIn(KeyedIn):
     name: str = Field(min_length=1, max_length=200)
-    description: str = ""
+    description: str = Field(default="",
+                             max_length=MAX_NOTEBOOK_DESCRIPTION)
 
 
 class NotebookUpdateIn(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=200)
-    description: str | None = None
+    description: str | None = Field(
+        default=None, max_length=MAX_NOTEBOOK_DESCRIPTION)
     # P50-AUTO CAS: when given, the save only lands if the row
     # still carries this updated_at; a concurrent save wins and
     # this one answers a plain 409 instead of overwriting it.
@@ -751,10 +762,17 @@ async def create_notebook(
 async def list_notebooks(
     db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
 ):
+    # FIX39-D: light columns — description substr-capped at the
+    # write bound in SQL (legacy rows), user_id never shipped.
     rows = (await db.execute(
-        select(Notebook).where(Notebook.user_id == user.id)
+        select(Notebook.id, Notebook.name,
+               func.substr(Notebook.description, 1,
+                           MAX_NOTEBOOK_DESCRIPTION)
+               .label("description"),
+               Notebook.created_at, Notebook.updated_at)
+        .where(Notebook.user_id == user.id)
         .order_by(desc(Notebook.created_at), desc(Notebook.id))
-    )).scalars().all()
+    )).all()
     return {"notebooks": [_nb_out(r) for r in rows]}
 
 

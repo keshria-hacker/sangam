@@ -47,7 +47,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from .media_store import save_media_file
+from .media_store import save_media_file_from_path
 from .vision.video import probe_video
 
 # ---------------------------------------------------------------------------
@@ -604,15 +604,17 @@ def persist_motion_result(rendered: dict, owner_id: str, *,
     code actually went to (SG-0139 intent, local engine).
     """
     try:
-        video_bytes = Path(rendered["video_path"]).read_bytes()
-        video_att = save_media_file(
-            video_bytes, f"motion-{job_id or 'scene'}.mp4", "video/mp4",
+        # FIX39-D: streamed copy — the whole video/frames no
+        # longer sit in RAM beside the stored copy.
+        video_att = save_media_file_from_path(
+            rendered["video_path"],
+            f"motion-{job_id or 'scene'}.mp4", "video/mp4",
             owner_id=owner_id)
         frames = []
         for frame in rendered["storyboard"]:
-            png_bytes = Path(frame["file"]).read_bytes()
-            att = save_media_file(
-                png_bytes, f"motion-frame-{frame['step']:02d}.png",
+            att = save_media_file_from_path(
+                frame["file"],
+                f"motion-frame-{frame['step']:02d}.png",
                 "image/png", owner_id=owner_id)
             frames.append({
                 "step": frame["step"], "title": frame["title"],

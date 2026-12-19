@@ -483,6 +483,21 @@ _PAT_BLOCKED_MUTATION_PATTERNS = (
     re.compile(r"^/distribution/eval-loop/datasets/[^/]+/run$"),
     re.compile(r"^/models/(benchmark|batch-inference)$"),
     re.compile(r"^/data-analysis/runs(/[^/]+/rerun)?$"),
+    # FIX39-D: still-open multi-model spend doors of the same
+    # kinds. An admin-lite PAT could run a council deliberation
+    # (3 calls per lens + chairman — the debate precedent under
+    # another name), compare 2-4 models at up to 128k output
+    # tokens each (the batch-inference precedent), run a learn
+    # roundtable (3 classmates x rounds + teacher summary), and
+    # fire a group-chat turn (up to 6 speakers x 4096 tokens).
+    # Council dry-route/lenses, compare analyze/synthesize/
+    # review (single call or none), arena vote, group redo
+    # (one speaker), reads and ordinary admin-lite writes
+    # unchanged.
+    re.compile(r"^/teams/council/deliberate$"),
+    re.compile(r"^/compare(/stream)?$"),
+    re.compile(r"^/learn/roundtable$"),
+    re.compile(r"^/group-chats/[^/]+/turn$"),
 )
 
 # Extra writes the "chat" scope allows on top of read.
