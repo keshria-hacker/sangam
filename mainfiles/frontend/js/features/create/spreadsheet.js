@@ -1655,8 +1655,13 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
     // Paste arrives through the paste event below.
     if (key === 'ArrowDown') { event.preventDefault(); move(sel.row + 1, sel.col, event.shiftKey); }
     else if (key === 'ArrowUp') { event.preventDefault(); move(sel.row - 1, sel.col, event.shiftKey); }
-    else if (key === 'ArrowRight') { event.preventDefault(); move(sel.row, sel.col + 1, event.shiftKey); }
-    else if (key === 'ArrowLeft') { event.preventDefault(); move(sel.row, sel.col - 1, event.shiftKey); }
+    // RTL: columns mirror, so ArrowRight goes to the cell on the
+    // right (the previous column). Tab stays logical-next.
+    else if (key === 'ArrowRight' || key === 'ArrowLeft') {
+      event.preventDefault();
+      const rtl = getComputedStyle(grid).direction === 'rtl' ? -1 : 1;
+      move(sel.row, sel.col + (key === 'ArrowRight' ? rtl : -rtl), event.shiftKey);
+    }
     else if (key === 'Tab') {
       event.preventDefault();
       move(sel.row, sel.col + (event.shiftKey ? -1 : 1));

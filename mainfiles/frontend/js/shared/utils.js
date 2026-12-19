@@ -419,8 +419,13 @@ export function syncRovingTabStops(container, selector, preferred) {
     const group = items();
     const index = group.indexOf(current);
     if (index < 0) return;
-    const target = (e.key === 'ArrowDown' || e.key === 'ArrowRight') ? group[index + 1]
-      : (e.key === 'ArrowUp' || e.key === 'ArrowLeft') ? group[index - 1]
+    // RTL: horizontal arrows follow the eye, not the DOM order
+    // (section_tabs already does this; roving groups did not).
+    const rtl = getComputedStyle(container).direction === 'rtl';
+    const fwd = rtl ? 'ArrowLeft' : 'ArrowRight';
+    const back = rtl ? 'ArrowRight' : 'ArrowLeft';
+    const target = (e.key === 'ArrowDown' || e.key === fwd) ? group[index + 1]
+      : (e.key === 'ArrowUp' || e.key === back) ? group[index - 1]
       : e.key === 'Home' ? group[0]
       : e.key === 'End' ? group.at(-1)
       : null;
