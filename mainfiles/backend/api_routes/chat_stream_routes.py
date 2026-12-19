@@ -1081,7 +1081,14 @@ async def chat_stream(  # noqa: PLR0912
                 except Exception:  # noqa: BLE001 — tuning must never break chat
                     pass
                 try:
-                    _corrective = retrieve_corrective_chunks(
+                    # FIX26-B: embedding + Chroma + BM25 tokenize is
+                    # synchronous CPU/IO; inline it froze every other
+                    # chat/phone poll for the whole retrieval (and
+                    # twice on a weak-grade retry). Same call, worker
+                    # thread — the module-global name stays the patch
+                    # point tests use.
+                    _corrective = await asyncio.to_thread(
+                        retrieve_corrective_chunks,
                         last_user_msg, [file.id for file in files],
                         top_k=_tuning_top_k,
                         explicit_file_ids=explicit_file_ids

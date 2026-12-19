@@ -525,17 +525,22 @@ async def retrieve_knowledge(
     # P3-25 (#88 RAG-Anything): multimodal retrieval — hybrid results
     # enriched with belongs_to chains + interpretations, modality-aware
     # reranked, section-coherent. Same grade / fallback contract.
+    # FIX26-B: retrieval (embedding + Chroma + tokenize/rerank) is
+    # synchronous CPU/IO in every mode; inline it froze chat/phone
+    # polls for the whole search, twice on a weak-grade retry.
     if not ids:
         results = []
     elif mode == "keyword":
         from ..rag import retrieve_keyword_chunks
 
-        results = retrieve_keyword_chunks(q, ids, top_k=top_k)
+        results = await asyncio.to_thread(
+            retrieve_keyword_chunks, q, ids, top_k=top_k)
     elif mode == "vector":
         from ..hybrid_retrieval import make_citation
         from ..rag import retrieve_relevant_chunks
 
-        results = retrieve_relevant_chunks(q, ids, top_k=top_k)
+        results = await asyncio.to_thread(
+            retrieve_relevant_chunks, q, ids, top_k=top_k)
         for r in results:
             dist = r.get("score")
             r["score"] = round(1.0 / (1.0 + dist), 4) \
@@ -543,7 +548,8 @@ async def retrieve_knowledge(
             r["source"] = "vector"
             r["citation"] = make_citation(r, query=q)
     else:
-        results = retrieve_multimodal_chunks(q, ids, top_k=top_k)
+        results = await asyncio.to_thread(
+            retrieve_multimodal_chunks, q, ids, top_k=top_k)
     grade, top_score = grade_results(results, threshold=grade_threshold, query=q)
     if llm_grade and results:
         try:
@@ -560,7 +566,8 @@ async def retrieve_knowledge(
     if grade == "weak" and ids and mode == "hybrid":
         rewritten = rewrite_query(q)
         if rewritten != q:
-            retried = retrieve_multimodal_chunks(rewritten, ids, top_k=top_k)
+            retried = await asyncio.to_thread(
+                retrieve_multimodal_chunks, rewritten, ids, top_k=top_k)
             if retried:
                 results = retried
                 used_query = rewritten

@@ -329,16 +329,37 @@ def docs_symbol_links(root: Path, graph: dict, limit: int = 200) -> list[dict]:
     if isinstance(symbols, dict):
         symbols = list(symbols.values())
     names = {str(s.get("name")) for s in symbols if s.get("name")}
+    # FIX26-B: sorted(names) was rebuilt per doc and every name got
+    # its own regex search over up to 200k chars — 100 docs x
+    # thousands of symbols = millions of searches. Word-shaped
+    # names (the symbol norm) resolve against the doc's word set in
+    # one pass; only names with non-word characters keep the exact
+    # regex. Output order (doc order, then sorted name) and the
+    # limit cut are unchanged. The doc prefix is read bounded
+    # instead of whole-file-then-slice.
+    ordered = [name for name in sorted(names) if len(name) >= 3]
+    word_names = {name for name in ordered
+                  if re.fullmatch(r"\w+", name, re.UNICODE)}
     links = []
     for doc in sorted(Path(root).rglob("*.md"))[:100]:
         if any(part.startswith(".") for part in doc.parts):
             continue
         try:
-            text = doc.read_text(encoding="utf-8", errors="ignore")[:200_000]
+            with doc.open(encoding="utf-8", errors="ignore") as handle:
+                text = handle.read(200_000)
         except OSError:
             continue
-        for name in sorted(names):
-            if len(name) >= 3 and re.search(rf"\b{re.escape(name)}\b", text):
+        # Small name sets: substring gate (C memmem) + exact regex
+        # beats tokenising the doc; large sets use the word set.
+        words = (set(re.findall(r"\w+", text))
+                 if len(ordered) > 64 else None)
+        for name in ordered:
+            if words is not None and name in word_names:
+                hit = name in words
+            else:
+                hit = name in text and bool(
+                    re.search(rf"\b{re.escape(name)}\b", text))
+            if hit:
                 links.append({"doc": str(doc.relative_to(root)),
                               "symbol": name})
                 if len(links) >= limit:
