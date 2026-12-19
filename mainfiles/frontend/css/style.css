@@ -7423,4 +7423,14 @@ input[type="range"]{accent-color:var(--accent);}
 }
 @media (min-width:641px) and (pointer:fine){
   .format-bar-btn{min-width:32px;min-height:32px;padding:var(--space-2);}
+/* FIX21-UI: screens premium placement (docs/planning/fix21/).
+   Desktop only; phone untouched. Measured before at 1440px:
+   tab-picker page rows (Work/Create/Knowledge) squeezed a title
+   plus description into the 40px single-line row height; the
+   sidebar empty-state link text sat 5px left of the hint text
+   above it (negative margin + inline padding). */
+@media (min-width:641px){
+  .tab-picker-menu .tab-picker-list button:has(.tab-picker-page-text small){
+    min-height:52px;}
+  .sidebar-empty-hint-link{padding-inline:0;margin-inline:0;}
 }

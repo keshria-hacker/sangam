@@ -1113,3 +1113,62 @@
 .tool-tab-body [data-le-ids],.tool-tab-body [data-draft-search]{
   display:block;width:min(28rem,100%);box-sizing:border-box;
   margin-top:var(--space-2);}
+
+/* FIX21-UI: screens premium placement (docs/planning/fix21/).
+   Desktop/tablet only (>=641px); phone geometry the owner called
+   okay is untouched. Measured before (probe_fix21_ui.py, real
+   backend + Chromium 1440/1024/390): Create section tabs sat at
+   y81 while Work tabs sat at y61 (switching jumped 20px); at
+   1024 the Create tab strip wrapped its More tab alone onto a
+   second row; Settings header actions wrapped Reset alone onto
+   a second row and sub-nav chips wrapped Backups alone; the
+   Media prompt box was 16px on a sunken tan surface beside 13px
+   raised fields; checkbox label rows were 32px beside 40px
+   buttons in the same row; Documents template cards were 101px
+   with the Saved heading tight under the grid; the New blank
+   menu rows were 36px beside 40px tab-picker rows. */
+@media (min-width:641px){
+  /* 1. One tab-strip top edge: .create-page/.agents-page/.code-page
+     padded 20px inside the tool body, Work padded 0. */
+  .tool-tab-body .create-page,.tool-tab-body .agents-page,
+  .tool-tab-body .code-page{padding-top:0;}
+  /* 2. Grouped section tabs never wrap (the .library-tabs wrap in
+     this sheet outranked the grouped nowrap in style.css): one
+     row that scrolls, and tighter tab padding at laptop widths
+     so every Create tab fits at 1024 without scrolling. */
+  .tool-tab-body .library-tabs.sg-tabs-grouped{flex-wrap:nowrap;
+    overflow-x:auto;scrollbar-width:none;}
+  .tool-tab-body .library-tabs.sg-tabs-grouped::-webkit-scrollbar{display:none;}
+  /* 4. Media prompt is the primary input: composer type (15px)
+     on the raised input surface, not 16px sunken tan. Checkbox/
+     radio label rows join the 40px control rhythm so a checkbox
+     beside a 40px button shares its centre line. */
+  .tool-tab-body .sg-prompt-box{font-size:var(--text-base);
+    background:var(--surface-raised);}
+  .tool-tab-body label:has(> input[type="checkbox"]),
+  .tool-tab-body label:has(> input[type="radio"]){min-height:40px;}
+  /* 5. Template cards: 101px of mostly empty card -> compact
+     deliberate card; Saved heading gets section air. */
+  .tool-tab-body .create-tpl{padding-block:var(--space-6);
+    gap:var(--space-3);}
+  #createListWrap > .hub-section-title{margin-top:var(--space-10);}
+  /* 7. New blank menu rows join the 40px menu rhythm. */
+  .create-new-menu button{min-height:40px;}
+}
+@media (min-width:641px) and (max-width:1150px){
+  .tool-tab-body .library-tab{padding-inline:var(--space-5);}
+}
+/* 3. Settings at laptop width: header actions and sub-nav chips
+   stay on one deliberate row (tighter padding, chips scroll)
+   instead of wrapping one orphan control onto a second row. */
+@media (min-width:641px){
+@container (max-width:820px){
+  .sp-actions{flex-wrap:nowrap;}
+  .sp-actions .btn-sm{padding-inline:var(--space-5);white-space:nowrap;}
+  .sp-actions .sp-danger{margin-left:var(--space-4);}
+  .sp-subnav{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;
+    mask-image:linear-gradient(90deg,#000 calc(100% - 40px),transparent);}
+  .sp-subnav-chip{padding-inline:var(--space-5);}
+  .sp-subnav::-webkit-scrollbar{display:none;}
+}
+}
