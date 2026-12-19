@@ -613,15 +613,30 @@ export function openBackgroundCommand({ chatId, modelId, onDone }) {
           model: modelId || null })).json();
       confirmedFor = null;
       status.textContent = 'Running in the background. The result will appear in this chat. You can close this panel.';
-      const { apiGet } = await import('../../shared/http.js');
+      const { apiFetch } = await import('../../shared/http.js');
       let polls = 0;
       let checkFailures = 0;
+      let jobEtag = null;
       const poll = async () => {
         polls += 1;
         try {
-          const now = await (await apiGet(
-            `/chats/${encodeURIComponent(chatId)}/background-command/${encodeURIComponent(job.job_id)}`)).json();
+          // FIX50-D: conditional 1.5 s poll — unchanged running
+          // answer is 304/0 B; keep polling at the same cadence.
+          const res = await apiFetch(
+            `/chats/${encodeURIComponent(chatId)}/background-command/${encodeURIComponent(job.job_id)}`,
+            { headers: jobEtag ? { 'X-Sangam-If-None-Match': jobEtag } : {} });
           checkFailures = 0;
+          if (res.status === 304) {
+            if (polls >= 40) {
+              status.textContent = 'It is still running. The result will appear in this chat when it finishes.';
+              onDone?.();
+              return;
+            }
+            setTimeout(poll, 1500);
+            return;
+          }
+          jobEtag = res.headers.get('etag') || jobEtag;
+          const now = await res.json();
           if (now.status === 'running') {
             if (polls >= 40) {
               status.textContent = 'It is still running. The result will appear in this chat when it finishes.';

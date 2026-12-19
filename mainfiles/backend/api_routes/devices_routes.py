@@ -56,6 +56,7 @@ from ..auth import (
     _issue_token,
     get_current_user,
 )
+from ..conditional_json import conditional_json
 from ..contracts import redact_error_message
 from ..database import get_db
 from ..lan_pairing import (
@@ -409,7 +410,9 @@ async def start_pairing(payload: PairingStartIn, request: Request,
 
 
 @router.get("/devices/pairing")
-async def list_pairings(db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
+async def list_pairings(request: Request = None,
+                        db: AsyncSession = Depends(get_db),
+                        user=Depends(get_current_user)):
     await _hydrate_pairings_for_user(db, user.id)
     out = []
     for pairing in sorted(PAIRINGS.values(), key=lambda p: p.created_at, reverse=True):
@@ -419,7 +422,10 @@ async def list_pairings(db: AsyncSession = Depends(get_db), user=Depends(get_cur
         row = pairing.public()
         row["code"] = pairing.code  # host-only endpoint
         out.append(row)
-    return {"pairings": out}
+    # FIX50-D: the Devices screen polls this + /devices every
+    # 3-15 s; unchanged answers are 304/0 B now (sweep above
+    # still runs, so an expiry flips the ETag in the same tick).
+    return conditional_json(request, {"pairings": out})
 
 
 @router.get("/devices/pairing/{pairing_id}")
@@ -568,12 +574,20 @@ def _device_row(device: PairedDevice) -> dict:
 
 
 @router.get("/devices")
-async def list_devices(db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
-    result = await db.execute(select(PairedDevice)
-                              .where(PairedDevice.user_id == user.id)
-                              .order_by(PairedDevice.created_at.desc())
-                              .limit(500))  # P31-PERF: bounded list
-    return {"devices": [_device_row(d) for d in result.scalars().all()]}
+async def list_devices(request: Request = None,
+                       db: AsyncSession = Depends(get_db),
+                       user=Depends(get_current_user)):
+    # FIX50-D: light columns (the token hash was hauled for
+    # every device on every 3-15 s poll) + conditional answer.
+    result = await db.execute(
+        select(PairedDevice.id, PairedDevice.device_name,
+               PairedDevice.created_at, PairedDevice.expires_at,
+               PairedDevice.last_used_at, PairedDevice.revoked_at)
+        .where(PairedDevice.user_id == user.id)
+        .order_by(PairedDevice.created_at.desc())
+        .limit(500))  # P31-PERF: bounded list
+    return conditional_json(
+        request, {"devices": [_device_row(d) for d in result.all()]})
 
 
 @router.delete("/devices/{device_id}")

@@ -299,6 +299,17 @@ def _approx_tokens(text: str) -> int:
     return max(1, len(text) // 4)
 
 
+def _note_tokens(note: dict) -> int:
+    # FIX50-D: a caller may pass ``content_len`` (from SQL length())
+    # instead of hauling every note's content whole just to count
+    # tokens for graph trimming; the count is identical and the
+    # caller fetches content only for the surviving documents.
+    length = note.get("content_len")
+    if isinstance(length, int):
+        return max(1, length // 4)
+    return _approx_tokens(note.get("content", "") or "")
+
+
 def expand_retrieval(notes_by_id: dict[str, dict], rows: list[dict],
                      seeds: list[str], depth: int = 2,
                      max_tokens: int = 4000) -> dict:
@@ -331,7 +342,7 @@ def expand_retrieval(notes_by_id: dict[str, dict], rows: list[dict],
             break
     docs = [{"note_id": nid, "title": notes_by_id[nid].get("title", ""),
              "content": notes_by_id[nid].get("content", ""),
-             "tokens": _approx_tokens(notes_by_id[nid].get("content", "")),
+             "tokens": _note_tokens(notes_by_id[nid]),
              "seed": nid in seeds} for nid in order]
     total = sum(d["tokens"] for d in docs)
     trimmed = False
@@ -354,7 +365,7 @@ def _structural_doc(note: dict, relation: str, depth: int,
                     seed_note_id: str) -> dict:
     return {"note_id": note["id"], "title": note.get("title", ""),
             "content": note.get("content", ""),
-            "tokens": _approx_tokens(note.get("content", "")),
+            "tokens": _note_tokens(note),
             "relation": relation, "depth": depth,
             "seed_note_id": seed_note_id}
 

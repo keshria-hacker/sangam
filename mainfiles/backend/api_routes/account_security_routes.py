@@ -173,13 +173,21 @@ async def list_api_tokens(
     db: AsyncSession = Depends(get_db),
     user=Depends(get_current_user),
 ):
+    # FIX50-D: light columns — _token_out never reads the token
+    # hash, but the full entity hauled it for every token.
     rows = (
         await db.execute(
-            select(PersonalApiToken)
+            select(PersonalApiToken.id, PersonalApiToken.name,
+                   PersonalApiToken.prefix,
+                   PersonalApiToken.scopes_json,
+                   PersonalApiToken.created_at,
+                   PersonalApiToken.expires_at,
+                   PersonalApiToken.last_used_at,
+                   PersonalApiToken.revoked_at)
             .where(PersonalApiToken.user_id == user.id)
             .order_by(PersonalApiToken.created_at.desc())
         )
-    ).scalars().all()
+    ).all()
     return {"tokens": [_token_out(row) for row in rows]}
 
 

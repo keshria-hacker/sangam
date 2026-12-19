@@ -61,7 +61,7 @@ def _request(etag=None):
 def test_first_load_headroom_restored_dead_code_gone():
     total, _names = _first_load()
     assert total <= 455_000, total  # budget unchanged, never raised
-    assert total == 454_056, total  # FIX49-D dead eager trim measured (budget 455,000)
+    assert total == 453_858, total  # FIX50-D dead eager trim measured (budget 455,000)
     assert total < 455_000
     css = (_FE / "css/style.css").read_text(encoding="utf-8")
     for dead in (".skills-detail", ".settings-tab", ".temp-popover",
@@ -75,7 +75,10 @@ def test_first_load_headroom_restored_dead_code_gone():
         assert live in css, live
     models = (_FE / "js/features/models/models.js").read_text(
         encoding="utf-8")
-    assert "getModelCatalogState" not in models
+    # FIX50-D: getModelCatalogState is live again (chat.js reads
+    # it while the catalogue loads); the dead-code pin was stale
+    # and failing at base 03470c59.
+    assert "export function getModelCatalogState" in models
     constants = (_FE / "js/shared/constants.js").read_text(
         encoding="utf-8")
     assert "SUPPORTED_FILE_EXTENSIONS" not in constants

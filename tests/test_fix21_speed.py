@@ -61,7 +61,7 @@ def _eager_files() -> list[Path]:
 def test_first_load_pin_unchanged():
     source_gz = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                     for p in _eager_files())
-    assert source_gz == 454_056, source_gz  # FIX49-D dead eager trim measured (budget 455,000)
+    assert source_gz == 453_858, source_gz  # FIX50-D dead eager trim measured (budget 455,000)
     assert source_gz <= 455_000             # budget unchanged
 
 

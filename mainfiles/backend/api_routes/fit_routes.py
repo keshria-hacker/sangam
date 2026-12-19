@@ -44,7 +44,7 @@ import uuid
 from pathlib import Path
 
 import httpx
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Request
 from pydantic import BaseModel, Field, StrictBool
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -53,6 +53,7 @@ from starlette.concurrency import run_in_threadpool
 from .. import llm
 from .. import local_engines as _le
 from ..auth import get_current_user
+from ..conditional_json import conditional_json
 from ..config import settings
 from ..database import get_db
 from ..http_client import async_client  # P9-PERF: shared SSL context
@@ -482,14 +483,17 @@ async def ollama_pull(payload: OllamaPullIn, user=Depends(get_current_user)):
 
 
 @router.get("/models/ollama/pulls/{pull_id}")
-async def ollama_pull_status(pull_id: str, user=Depends(get_current_user)):
+async def ollama_pull_status(pull_id: str, request: Request = None,
+                             user=Depends(get_current_user)):
     with _PULL_LOCK:
         rec = _PULLS.get(pull_id)
         # SG-0010 (D-UIP2-1): a pull id is a per-account poll handle —
         # another account gets the same 404 as an unknown id.
         if not rec or rec.get("user_id") != user.id:
             raise HTTPException(status_code=404, detail="Unknown pull id")
-        return {k: v for k, v in rec.items() if k != "user_id"}
+        payload = {k: v for k, v in rec.items() if k != "user_id"}
+    # FIX50-D: 3 s poll; unchanged status/detail is 304/0 B.
+    return conditional_json(request, payload)
 
 
 @router.delete("/models/ollama/{model:path}")

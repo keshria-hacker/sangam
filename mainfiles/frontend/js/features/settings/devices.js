@@ -22,7 +22,7 @@
  *   on a non-loopback host. (A fully global banner would need an
  *   app.js hook, which is out of this batch's scope.)
  */
-import { apiDelete, apiGet, apiPost, plainApiMessage } from '../../shared/http.js';
+import { apiDelete, apiFetch, apiGet, apiPost, plainApiMessage } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml, setWorkspaceDraftStatus, plural } from '../../shared/utils.js';
 import { getSetting, setSetting } from '../../shared/settings_store.js';
@@ -116,10 +116,20 @@ function showDevicesConfirm({ title, message, confirmLabel, onConfirm }) {
   dialog.showModal();
 }
 
+const fetchEtags = new Map();
 async function fetchJson(path) {
   // Returns { ok, status, data } without throwing on HTTP errors.
   // Network failures still throw (caller maps them to the unreachable panel).
-  const resp = await apiGet(path, false);
+  // FIX50-D: conditional poll — an unchanged pairing/device list
+  // answers 304/0 B; callers keep the render they already have.
+  const etag = fetchEtags.get(path);
+  const resp = await apiFetch(path, {
+    method: 'GET',
+    headers: etag ? { 'X-Sangam-If-None-Match': etag } : {},
+  }, false);
+  if (resp.status === 304) return { ok: true, status: 304, data: null, unchanged: true };
+  const nextEtag = resp.headers.get('etag');
+  if (nextEtag) fetchEtags.set(path, nextEtag); else fetchEtags.delete(path);
   let data = null;
   try { data = await resp.json(); } catch { data = null; }
   return { ok: resp.ok, status: resp.status, data };
@@ -552,13 +562,13 @@ export async function renderDevicesSection(container, options = {}) {
     try {
       const [r, d] = await Promise.all([fetchJson('/devices/pairing'), fetchJson('/devices')]);
       if (!wrap.isConnected || request !== pairingsRequest) return true;
-      if (r.ok) {
+      if (r.ok && !r.unchanged) {
         renderPairings(r.data?.pairings || []);
         syncQrLiveState(r.data?.pairings || []);
       }
       // P7-2b: a just-claimed phone must appear (revocable) without
       // reopening Settings.
-      if (d.ok) renderPaired(d.data?.devices || []);
+      if (d.ok && !d.unchanged) renderPaired(d.data?.devices || []);
       return r.ok && d.ok;
     } catch {
       // Polling keeps the last list and retries; a manual Refresh
@@ -598,7 +608,7 @@ export async function renderDevicesSection(container, options = {}) {
           if (!wrap.isConnected) return;
           showToast({ type: 'success', message: 'Device revoked. Its token stops working immediately.' });
           const r = await fetchJson('/devices');
-          if (r.ok && wrap.isConnected) renderPaired(r.data?.devices || []);
+          if (r.ok && !r.unchanged && wrap.isConnected) renderPaired(r.data?.devices || []);
         } catch (e) {
           if (wrap.isConnected) showToast({ type: 'error', message: `Could not revoke device: ${e.message || e}` });
         }
@@ -618,7 +628,7 @@ export async function renderDevicesSection(container, options = {}) {
           if (!wrap.isConnected) return;
           showToast({ type: 'success', message: `Revoked ${plural(data.revoked, 'device')}.` });
           const r = await fetchJson('/devices');
-          if (r.ok && wrap.isConnected) renderPaired(r.data?.devices || []);
+          if (r.ok && !r.unchanged && wrap.isConnected) renderPaired(r.data?.devices || []);
         } catch (e) {
           if (wrap.isConnected) showToast({ type: 'error', message: `Could not revoke devices: ${e.message || e}` });
         }
@@ -660,7 +670,7 @@ export async function renderDevicesSection(container, options = {}) {
         showToast({ type: 'success', message: data.warning || 'Certificate regenerated.' });
         renderCert(data);
         const r = await fetchJson('/devices');
-        if (r.ok && wrap.isConnected) renderPaired(r.data?.devices || []);
+        if (r.ok && !r.unchanged && wrap.isConnected) renderPaired(r.data?.devices || []);
         await refreshPairings();
       } catch (e) {
         if (wrap.isConnected) showToast({ type: 'error', message: `Could not regenerate certificate: ${e.message || e}` });

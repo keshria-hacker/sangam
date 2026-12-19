@@ -8,7 +8,7 @@
  * CSRF token via apiFetch. Never shows a VRAM number the backend did not
  * report: "unknown" stays "unknown".
  */
-import { apiGet, apiPost, apiDelete } from '../../shared/http.js';
+import { apiFetch, apiGet, apiPost, apiDelete } from '../../shared/http.js';
 import { escapeHtml, setWorkspaceDraftStatus, syncRovingTabStops, plural } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 
@@ -538,7 +538,17 @@ export function renderModelFitSection(container) {
     action.polling = true;
     pullRetry.setAttribute('aria-disabled', 'true');
     try {
-      const { status, detail } = await (await apiGet(`/models/ollama/pulls/${encodeURIComponent(action.id)}`)).json();
+      // FIX50-D: conditional 3 s poll — unchanged is 304/0 B and
+      // the downloading line simply stays, cadence unchanged.
+      const res = await apiFetch(`/models/ollama/pulls/${encodeURIComponent(action.id)}`, {
+        headers: action.etag ? { 'X-Sangam-If-None-Match': action.etag } : {},
+      });
+      if (res.status === 304) {
+        setTimeout(() => pollDownload(action), 3000);
+        return;
+      }
+      action.etag = res.headers.get('etag') || action.etag;
+      const { status, detail } = await res.json();
       if (document.activeElement === pullRetry) pull.focus();
       pullRetry.hidden = true;
       if (status === 'success') {
