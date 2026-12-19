@@ -1097,6 +1097,25 @@ export function initSidebar() {
   });
   elements.searchChats?.addEventListener('keydown', (event) => {
     if (event.key === 'Enter' && !event.isComposing && !event.repeat) searchHistory();
+    // FIX30-D: ArrowDown steps from the search box into the first
+    // result row (the roving history list takes over from there);
+    // Escape clears the search and restores the full list in place.
+    if (event.key === 'ArrowDown' && !event.isComposing) {
+      const first = elements.chatHistory?.querySelector('.chat-item');
+      if (first) {
+        event.preventDefault();
+        syncHistoryTabStops(elements.chatHistory, first.dataset.chatId);
+        first.focus();
+      }
+    }
+    if (event.key === 'Escape' && elements.searchChats.value) {
+      event.preventDefault();
+      elements.searchChats.value = '';
+      clearTimeout(historySearchTimer);
+      historySearchRequest?.abort();
+      historySearch = { query: '', status: 'idle', chats: [] };
+      renderChatHistory('');
+    }
   });
   elements.filterButton?.addEventListener('click', (event) => openHistoryFilters(event.currentTarget));
 
