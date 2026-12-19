@@ -1440,8 +1440,9 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     # 2028", "roman numeral for 42", morse code, BMI. All are
     # plain deterministic tools (Epic 15 no-AI); strict
     # whole-message grammar, look-alikes fall through.
+    # FIX43-E2E: "multiplication table 9" (no "of") fell through.
     table = re.fullmatch(
-        r"(?:multiplication )?table of (\d{1,3})"
+        r"(?:multiplication )?table (?:of )?(\d{1,3})"
         r"|(\d{1,3}) times table", low)
     if table:
         return {"command": "times_table",
@@ -1753,6 +1754,9 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
                       + r"(?: and)? " + _num, low), "hypotenuse"),
         (re.fullmatch(r"pythagoras hypotenuse " + _num
                       + r"(?: and)? " + _num, low), "hypotenuse"),
+        # FIX43-E2E: bare "pythagoras 3 4" / "hypotenuse 3 4".
+        (re.fullmatch(r"(?:pythagoras|hypotenuse) " + _num
+                      + r"(?: and)? " + _num, low), "hypotenuse"),
     )
     for match_s, kind_s in solid2:
         if match_s and all(
@@ -1804,8 +1808,12 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
             return {"command": "calculate",
                     "expression": f"({count})*({first}+{last})/2"}
         return None
+    # FIX43-E2E: "highest/maximum/minimum of ..." and
+    # "lowest number of ..." fell through though largest/
+    # smallest worked; numeric compare did too.
     extreme = re.fullmatch(
-        r"(largest|biggest|greatest|smallest|lowest) of "
+        r"(largest|biggest|greatest|highest|maximum|smallest|"
+        r"lowest|minimum)(?: number)? of "
         r"(-?\d+(?:\.\d+)?(?:[ ,]+(?:and )?-?\d+(?:\.\d+)?)+)",
         low)
     if extreme:
@@ -1815,6 +1823,23 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
             return {"command": "extreme",
                     "kind": extreme.group(1), "values": values}
         return None
+    compare_nums = re.fullmatch(
+        r"(?:compare (-?\d+(?:\.\d+)?) (?:and|with|to) "
+        r"(-?\d+(?:\.\d+)?)|which is (bigger|larger|greater|"
+        r"smaller|less) (-?\d+(?:\.\d+)?) or "
+        r"(-?\d+(?:\.\d+)?))", low)
+    if compare_nums:
+        if compare_nums.group(1) is not None:
+            kind_c = "largest"
+            pair_c = [float(compare_nums.group(1)),
+                      float(compare_nums.group(2))]
+        else:
+            kind_c = ("largest" if compare_nums.group(3) in (
+                "bigger", "larger", "greater") else "smallest")
+            pair_c = [float(compare_nums.group(4)),
+                      float(compare_nums.group(5))]
+        return {"command": "extreme", "kind": kind_c,
+                "values": pair_c}
     vowels = re.fullmatch(
         r"(?:count vowels in|how many vowels in|vowels in)"
         r"[:\s]+([A-Za-z][A-Za-z'\-]{0,60})", raw, flags=re.IGNORECASE)
@@ -1892,8 +1917,16 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     # promises. Strict whole-message grammar: any stray word
     # ("analyze my life story", "analyze sales report essay")
     # still falls through to the model.
+    # FIX43-E2E: "analyze the numbers ...", "analyze my
+    # expenses ...", "data analysis [of] ..." and a topic word
+    # before labelled pairs ("analyze expenses rent 10000
+    # food 5000") still fell through — owner: analyze not
+    # working. Same strict whole-message grammar.
     analyze_nums = re.fullmatch(
-        r"(?:analyze|analyse)\s*[:\-]?\s+(.+)", low)
+        r"(?:(?:analyze|analyse)(?:\s+(?:this|the|my))?"
+        r"(?:\s+(?:data|numbers|values|sales|marks|scores|"
+        r"results|expenses))?|data\s+analysis(?:\s+of)?)"
+        r"\s*[:\-]?\s+(.+)", low)
     if analyze_nums:
         # FIX43-B: the FIX42 grammar still lost ordinary forms —
         # a topic before labelled pairs ("analyze expenses rent
@@ -1988,7 +2021,7 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
         r"(simple|compound) interest (?:on )?(?:principal )?"
         r"([\d,]+(?:\.\d+)?)(?: rupees)?"
         r"(?: at| rate) " + _num + r"\s*(?:%|percent)?"
-        r"(?: for| time) " + _num + r"(?: years?)?", low)
+        r"(?: for| time)? " + _num + r"(?: years?)?", low)
     if interest_calc:
         principal = float(interest_calc.group(2).replace(",", ""))
         rate = float(interest_calc.group(3))
@@ -2410,8 +2443,9 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
                     "kind": price_inv.group(3), "pct": pct_v}
         return None
     pct_dir = re.fullmatch(
-        r"(?:percentage|percent) (?:increase|decrease) from "
-        + _amt + r" to " + _amt, low)
+        r"(?:(?:percentage|percent) (?:increase|decrease)|"
+        r"growth) from " + _amt + r" to " + _amt
+        + r"(?: percent)?", low)
     if pct_dir:
         start_v = float(pct_dir.group(1).replace(",", ""))
         end_v = float(pct_dir.group(2).replace(",", ""))
@@ -2486,8 +2520,9 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
             return {"command": "calculate",
                     "expression": expr or "(1)"}
         return None
+    # FIX43-E2E: "split bill 1200 for 3" fell through.
     split_bill = re.fullmatch(
-        r"split bill " + _amt + r" among (\d{1,6})"
+        r"split bill " + _amt + r" (?:among|for) (\d{1,6})"
         r"(?: people)?", low)
     if split_bill:
         amount_v = float(split_bill.group(1).replace(",", ""))
@@ -4835,7 +4870,8 @@ async def run_instant_command(  # noqa: PLR0911, PLR0912, PLR0915 — one branch
     if command == "extreme":
         values = plan["values"]
         pick = (max(values) if plan["kind"] in (
-            "largest", "biggest", "greatest") else min(values))
+            "largest", "biggest", "greatest", "highest",
+            "maximum") else min(values))
         shown = str(int(pick)) if pick == int(pick) else f"{pick:g}"
         listed = ", ".join(
             str(int(v)) if v == int(v) else f"{v:g}"

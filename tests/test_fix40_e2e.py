@@ -160,7 +160,7 @@ def test_frontend_candidate_wired():
                    "today plus [0-9]{1,4} days?",
                    "days (?:left|remaining) in",
                    "(?:even|odd) numbers up to [0-9]{1,5}",
-                   "split bill .+ among",
+                   "split bill .+ (?:among|for)",  # FIX43 widened
                    "electricity (?:bill|cost) units .+",
                    "(?:thousand|lakh|crore) in numbers",
                    "cgpa to percentage .+"):
