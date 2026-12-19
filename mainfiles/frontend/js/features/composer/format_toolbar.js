@@ -145,6 +145,11 @@ export function initFormatToolbar(textarea, signal) {
     if (open) textarea.focus();
   }
   toggle.addEventListener('click', () => setOpen(bar.hidden), { signal });
+  bar.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || bar.hidden) return;
+    event.preventDefault(); event.stopPropagation();
+    setOpen(false); textarea.focus();
+  }, { signal });
   composer.addEventListener('sangam:toggle-format-bar',
     () => setOpen(bar.hidden), { signal });
 

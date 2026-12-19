@@ -128,6 +128,7 @@ export function initComposerTriggers(textarea, signal, {
       </button>`).join('')
       + '<div class="slash-hint">↑↓ navigate · Enter or Tab select · Esc close</div>';
     menu.classList.remove('hidden');
+    menu.querySelector('.slash-item.active')?.scrollIntoView({ block: 'nearest' });
     syncFade();
     textarea.setAttribute('aria-controls', menu.id);
     textarea.setAttribute('aria-activedescendant', `${menu.id}-option-${active}`);
@@ -232,6 +233,7 @@ export function initComposerTriggers(textarea, signal, {
 
   textarea.addEventListener('keydown', (e) => {
     if (e.isComposing || e.keyCode === 229 || menu.classList.contains('hidden')) return;
+    if (e.altKey) return;
     if (e.key === 'ArrowDown') {
       e.preventDefault(); e.stopImmediatePropagation();
       active = (active + 1) % items.length; render();

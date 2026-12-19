@@ -1843,6 +1843,13 @@ function wireMessageActions(node) {
     if (restoreFocus) trigger.focus();
   };
   trigger.addEventListener('click', () => setOpen(menu.classList.contains('hidden')));
+  trigger.addEventListener('keydown', (event) => {
+    if (!['ArrowDown', 'ArrowUp'].includes(event.key)) return;
+    event.preventDefault();
+    if (menu.classList.contains('hidden')) setOpen(true);
+    const items = [...menu.querySelectorAll('button:not([disabled]):not(.hidden)')];
+    (event.key === 'ArrowDown' ? items[0] : items.at(-1))?.focus();
+  });
   menu.addEventListener('click', dismiss);
   menu.addEventListener('keydown', (event) => {
     if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;

@@ -137,6 +137,7 @@ export function initSlashMenu(textarea, signal, { workspaceCommands } = {}) {
       </button>`).join('') +
       `<div class="slash-hint">↑↓ navigate · Enter or Tab select · Esc close</div>`;
     menu.classList.remove('hidden');
+    menu.querySelector('.slash-item.active')?.scrollIntoView({ block: 'nearest' });
     syncFade();
     // FIX11-UI: the textarea owns focus; name the highlighted option
     // for screen readers (24 tabbable options, no announcement before).
@@ -225,12 +226,20 @@ export function initSlashMenu(textarea, signal, { workspaceCommands } = {}) {
     // isComposing is already false; Enter there confirms the
     // candidate, it does not run a slash command.
     if (e.isComposing || e.keyCode === 229 || menu.classList.contains('hidden')) return;
+    if (e.altKey) return;
     if (e.key === 'ArrowDown') {
       e.preventDefault(); e.stopImmediatePropagation();
       active = (active + 1) % items.length; render();
     } else if (e.key === 'ArrowUp') {
       e.preventDefault(); e.stopImmediatePropagation();
       active = (active - 1 + items.length) % items.length; render();
+    } else if (['Home', 'End', 'PageDown', 'PageUp'].includes(e.key)) {
+      e.preventDefault(); e.stopImmediatePropagation();
+      const page = Math.max(1, Math.floor(menu.clientHeight / 48));
+      active = { Home: 0, End: items.length - 1 }[e.key]
+        ?? Math.max(0, Math.min(items.length - 1,
+          active + (e.key === 'PageDown' ? page : -page)));
+      render();
     } else if (e.key === 'Enter' || e.key === 'Tab') {
       e.preventDefault(); e.stopImmediatePropagation();
       runCommand(items[active]);
