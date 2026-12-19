@@ -247,6 +247,30 @@ const CANDIDATE_RE = new RegExp(
   + '|(?:profit|loss) if cost price .+ selling price .+'
   + '|interest [0-9]+(?:\\.[0-9]+)?\\s*(?:%|percent) of .+'
   + '|(?:sin|cos|tan) -?[0-9]+(?:\\.[0-9]+)?(?: degrees?)?'
+  // FIX36-E2E: factors/volume/surface/hypotenuse/speed/sum/
+  // largest/vowels/letters/marks/discount-price/next-prime/
+  // reverse-the-word/capitalise were never sent.
+  + '|factors of [0-9]{1,9}'
+  + '|(?:volume|surface area) of (?:a )?'
+  + '(?:cube|sphere|cylinder|cuboid) .+'
+  + '|hypotenuse of (?:a )?(?:right )?triangle .+'
+  + '|pythagoras hypotenuse .+'
+  + '|(?:speed|distance|time) if .+'
+  + '|sum of first [0-9]{1,7} (?:natural )?numbers?'
+  + '|sum -?[0-9]+ to -?[0-9]+'
+  + '|(?:largest|biggest|greatest|smallest|lowest) of .+'
+  + '|(?:count vowels in|how many vowels in|vowels in)[:\\s]+.+'
+  + '|(?:count letters in|how many letters in|letters in)[:\\s]+.+'
+  + '|marks [0-9]+(?:\\.[0-9]+)? out of .+'
+  + '|[0-9]+(?:\\.[0-9]+)? out of [0-9]+(?:\\.[0-9]+)? '
+  + '(?:in )?(?:percentage|percent)'
+  + '|price after [0-9]+(?:\\.[0-9]+)?\\s*(?:%|percent) '
+  + 'discount on .+'
+  + '|next prime (?:number )?(?:after|above) [0-9]{1,9}'
+  + '|reverse the word[:\\s]+\\S{1,100}'
+  + '|(?:capitalise|capitalize|title case)[:\\s]+.{1,300}'
+  + '|how many (?:months?|years?|days?|weeks?) (?:in|are in) '
+  + '[0-9]+(?:\\.[0-9]+)? (?:months?|years?|days?|weeks?)'
   + ')(?:\\s+(?:please|now))*[.!?]?\\s*$', 'i');
 
 /** True when the text could be an instant command (open-surface

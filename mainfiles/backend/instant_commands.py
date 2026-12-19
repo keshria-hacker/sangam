@@ -431,6 +431,19 @@ def _parse_spoken_arithmetic(low: str) -> dict[str, Any] | None:
         rf"how many\s+({_units_words})\s+(?:in|are in)\s+"
         rf"(-?[0-9][0-9,]*(?:\.[0-9]+)?)\s+({_units_words})", low)
     if how_many:
+        # FIX36-E2E: "how many months in 2 years" reached the
+        # converter, which does not know years and refused a
+        # plain calendar fact. Exact calendar pairs only.
+        _small = how_many.group(1).strip().rstrip("s")
+        _big = how_many.group(3).strip().rstrip("s")
+        _amount = how_many.group(2).replace(",", "")
+        _calendar = {("month", "year"): f"({_amount})*12",
+                     ("year", "month"): f"({_amount})/12",
+                     ("day", "week"): f"({_amount})*7",
+                     ("week", "day"): f"({_amount})/7"}
+        if (_small, _big) in _calendar:
+            return {"command": "calculate",
+                    "expression": _calendar[(_small, _big)]}
         return {"command": "convert", "explicit": True,
                 "text": f"{how_many.group(2).replace(',', '')} "
                         f"{how_many.group(3).strip()} to "
@@ -1621,6 +1634,156 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     if trig:
         return {"command": "trig", "kind": trig.group(1),
                 "degrees": float(trig.group(2))}
+    # FIX36-E2E: next demo-day school/shop asks fell through to
+    # the model — factors, volume/surface area, hypotenuse,
+    # speed/distance/time, sum of first n / bare "sum 1 to 100"
+    # (only "sum of" worked), largest/smallest, count
+    # vowels/letters, marks percentage, price after discount,
+    # next prime, "reverse the word X", capitalise. Strict
+    # whole-message grammar; look-alikes fall through.
+    factors = re.fullmatch(r"factors of (\d{1,9})", low)
+    if factors and int(factors.group(1)) >= 1:
+        return {"command": "factors",
+                "value": int(factors.group(1))}
+    solid1 = (
+        (re.fullmatch(r"volume of (?:a )?cube (?:with )?side "
+                      + _num, low), "volume_cube"),
+        (re.fullmatch(r"volume of (?:a )?sphere (?:with )?"
+                      r"radius " + _num, low), "volume_sphere"),
+        (re.fullmatch(r"surface area of (?:a )?cube (?:with )?"
+                      r"side " + _num, low), "surface_cube"),
+        (re.fullmatch(r"surface area of (?:a )?sphere (?:with )?"
+                      r"radius " + _num, low), "surface_sphere"),
+    )
+    for match_s, kind_s in solid1:
+        if match_s and 0 < float(match_s.group(1)) <= 10**6:
+            return {"command": "geometry", "kind": kind_s,
+                    "a": float(match_s.group(1)), "b": None}
+    solid2 = (
+        (re.fullmatch(r"volume of (?:a )?cylinder (?:with )?"
+                      r"radius " + _num + r"(?: and)? height "
+                      + _num, low), "volume_cylinder"),
+        (re.fullmatch(r"volume of (?:a )?cuboid (?:with )?"
+                      r"length " + _num + r"(?: and)? width "
+                      + _num + r"(?: and)? height " + _num, low),
+         "volume_cuboid"),
+        (re.fullmatch(r"hypotenuse of (?:a )?(?:right )?"
+                      r"triangle (?:with )?sides? " + _num
+                      + r"(?: and)? " + _num, low), "hypotenuse"),
+        (re.fullmatch(r"pythagoras hypotenuse " + _num
+                      + r"(?: and)? " + _num, low), "hypotenuse"),
+    )
+    for match_s, kind_s in solid2:
+        if match_s and all(
+                0 < float(v) <= 10**6 for v in match_s.groups()):
+            plan_s = {"command": "geometry", "kind": kind_s,
+                      "a": float(match_s.group(1)),
+                      "b": float(match_s.group(2))}
+            if kind_s == "volume_cuboid":
+                plan_s["c"] = float(match_s.group(3))
+            return plan_s
+    speed = re.fullmatch(
+        r"speed if distance " + _num
+        + r"(?:\s*(?:km|kilometres?|kilometers?|miles?|m))?"
+        + r"(?: and)? time " + _num
+        + r"(?:\s*(?:hours?|hrs?|minutes?|mins?|seconds?))?", low)
+    if speed and float(speed.group(2)) != 0:
+        return {"command": "calculate",
+                "expression": f"({speed.group(1)})/"
+                              f"({speed.group(2)})"}
+    distance = re.fullmatch(
+        r"distance if speed " + _num
+        + r"(?:\s*(?:kmph|km/h|mph|m/s))?(?: and)? time " + _num
+        + r"(?:\s*(?:hours?|hrs?|minutes?|mins?|seconds?))?", low)
+    if distance:
+        return {"command": "calculate",
+                "expression": f"({distance.group(1)})*"
+                              f"({distance.group(2)})"}
+    travel_time = re.fullmatch(
+        r"time if distance " + _num
+        + r"(?:\s*(?:km|kilometres?|kilometers?|miles?|m))?"
+        + r"(?: and)? speed " + _num
+        + r"(?:\s*(?:kmph|km/h|mph|m/s))?", low)
+    if travel_time and float(travel_time.group(2)) != 0:
+        return {"command": "calculate",
+                "expression": f"({travel_time.group(1)})/"
+                              f"({travel_time.group(2)})"}
+    sum_first = re.fullmatch(
+        r"sum of first (\d{1,7}) (?:natural )?numbers?", low)
+    if sum_first and int(sum_first.group(1)) >= 1:
+        n_first = int(sum_first.group(1))
+        return {"command": "calculate",
+                "expression": f"({n_first})*({n_first}+1)/2"}
+    sum_bare = re.fullmatch(r"sum (-?\d+) to (-?\d+)", low)
+    if sum_bare:
+        first, last = int(sum_bare.group(1)), int(sum_bare.group(2))
+        if first <= last and abs(first) <= 10**6 \
+                and abs(last) <= 10**6:
+            count = last - first + 1
+            return {"command": "calculate",
+                    "expression": f"({count})*({first}+{last})/2"}
+        return None
+    extreme = re.fullmatch(
+        r"(largest|biggest|greatest|smallest|lowest) of "
+        r"(-?\d+(?:\.\d+)?(?:[ ,]+(?:and )?-?\d+(?:\.\d+)?)+)",
+        low)
+    if extreme:
+        values = [float(v) for v in re.findall(
+            r"-?\d+(?:\.\d+)?", extreme.group(2))]
+        if 2 <= len(values) <= 50:
+            return {"command": "extreme",
+                    "kind": extreme.group(1), "values": values}
+        return None
+    vowels = re.fullmatch(
+        r"(?:count vowels in|how many vowels in|vowels in)"
+        r"[:\s]+([A-Za-z][A-Za-z'\-]{0,60})", raw, flags=re.IGNORECASE)
+    if vowels and any(ch.isalpha() for ch in vowels.group(1)):
+        return {"command": "vowel_count",
+                "text": vowels.group(1).strip()}
+    letters = re.fullmatch(
+        r"(?:count letters in|how many letters in|letters in)"
+        r"[:\s]+([A-Za-z][A-Za-z'\-]{0,60})", raw, flags=re.IGNORECASE)
+    if letters and any(ch.isalpha() for ch in letters.group(1)):
+        return {"command": "letter_count",
+                "text": letters.group(1).strip()}
+    marks = re.fullmatch(
+        r"marks " + _num + r" out of " + _num
+        + r"(?: percentage| percent)?"
+        r"|" + _num + r" out of " + _num
+        + r" (?:in )?(?:percentage|percent)", low)
+    if marks:
+        got = marks.group(1) or marks.group(3)
+        total = marks.group(2) or marks.group(4)
+        if float(total) != 0:
+            return {"command": "calculate",
+                    "expression": f"({got}/{total})*100"}
+        return None
+    price_after = re.fullmatch(
+        r"price after " + _num
+        + r"\s*(?:%|percent) discount on ([\d,]+(?:\.\d+)?)", low)
+    if price_after and float(price_after.group(1)) <= 100:
+        amount = price_after.group(2).replace(",", "")
+        return {"command": "calculate",
+                "expression": f"({amount})-"
+                              f"(({price_after.group(1)}/100)"
+                              f"*({amount}))"}
+    next_prime = re.fullmatch(
+        r"next prime (?:number )?(?:after|above) (\d{1,9})", low)
+    if next_prime:
+        return {"command": "next_prime",
+                "value": int(next_prime.group(1))}
+    reverse_word = re.fullmatch(
+        r"reverse the word[:\s]+(\S{1,100})", raw,
+        flags=re.IGNORECASE)
+    if reverse_word:
+        return {"command": "reverse_text",
+                "text": reverse_word.group(1).strip()}
+    capitalise = re.fullmatch(
+        r"(?:capitalise|capitalize|title case)[:\s]+(.{1,300})",
+        raw, flags=re.IGNORECASE)
+    if capitalise:
+        return {"command": "case_text", "kind": "capitalise",
+                "text": capitalise.group(1).strip()}
     if low in ("what needs me", "what needs my attention",
                "anything need me", "does anything need me",
                "what happened", "status digest",
@@ -3048,7 +3211,10 @@ async def run_instant_command(  # noqa: PLR0911, PLR0912, PLR0915 — one branch
             command, f"{text} reversed is {text[::-1]}.")
     if command == "case_text":
         text = plan["text"]
+        # FIX36-E2E: capitalise/title-case joins upper/lower.
         changed = (text.upper() if plan["kind"] == "uppercase"
+                   else text.title()
+                   if plan["kind"] == "capitalise"
                    else text.lower())
         return _result(command, changed)
     if command == "word_count":
@@ -3125,6 +3291,34 @@ async def run_instant_command(  # noqa: PLR0911, PLR0912, PLR0915 — one branch
             label, value = (
                 f"Perimeter of a rectangle {a:g} by {b:g}",
                 2 * (a + b))
+        elif kind == "volume_cube":
+            label, value = (f"Volume of a cube with side {a:g}",
+                            a ** 3)
+        elif kind == "volume_sphere":
+            label, value = (
+                f"Volume of a sphere with radius {a:g}",
+                4 / 3 * math.pi * a ** 3)
+        elif kind == "surface_cube":
+            label, value = (
+                f"Surface area of a cube with side {a:g}",
+                6 * a * a)
+        elif kind == "surface_sphere":
+            label, value = (
+                f"Surface area of a sphere with radius {a:g}",
+                4 * math.pi * a * a)
+        elif kind == "volume_cylinder":
+            label, value = (
+                f"Volume of a cylinder with radius {a:g} and "
+                f"height {b:g}", math.pi * a * a * b)
+        elif kind == "volume_cuboid":
+            c = plan["c"]
+            label, value = (
+                f"Volume of a cuboid {a:g} by {b:g} by {c:g}",
+                a * b * c)
+        elif kind == "hypotenuse":
+            label, value = (
+                f"Hypotenuse of a triangle with sides {a:g} "
+                f"and {b:g}", math.hypot(a, b))
         else:
             label, value = (
                 f"Area of a triangle with base {a:g} and "
@@ -3174,6 +3368,51 @@ async def run_instant_command(  # noqa: PLR0911, PLR0912, PLR0915 — one branch
             command,
             f"{plan['kind']} {plan['degrees']:g} degrees "
             f"is {shown}.")
+    # FIX36-E2E execution for the demo-day tools above.
+    if command == "factors":
+        value = int(plan["value"])
+        found = [str(d) for d in range(1, int(value ** 0.5) + 1)
+                 if value % d == 0]
+        found += [str(value // int(d)) for d in reversed(found)
+                  if int(d) * int(d) != value]
+        return _result(
+            command,
+            f"Factors of {value}: {', '.join(found)}.")
+    if command == "extreme":
+        values = plan["values"]
+        pick = (max(values) if plan["kind"] in (
+            "largest", "biggest", "greatest") else min(values))
+        shown = str(int(pick)) if pick == int(pick) else f"{pick:g}"
+        listed = ", ".join(
+            str(int(v)) if v == int(v) else f"{v:g}"
+            for v in values)
+        return _result(
+            command,
+            f"The {plan['kind']} of {listed} is {shown}.")
+    if command == "vowel_count":
+        text = plan["text"]
+        count = sum(1 for ch in text.lower() if ch in "aeiou")
+        noun = "vowel" if count == 1 else "vowels"
+        return _result(
+            command, f"That has {count} {noun}.")
+    if command == "letter_count":
+        text = plan["text"]
+        count = sum(1 for ch in text if ch.isalpha())
+        noun = "letter" if count == 1 else "letters"
+        return _result(
+            command, f"That has {count} {noun}.")
+    if command == "next_prime":
+        candidate = int(plan["value"]) + 1
+        while True:
+            if candidate >= 2 and all(
+                    candidate % d
+                    for d in range(2, int(candidate ** 0.5) + 1)):
+                break
+            candidate += 1
+        return _result(
+            command,
+            f"The next prime after {plan['value']} "
+            f"is {candidate}.")
     if command == "calculate":
         from .tools.calculator import calculate_arithmetic  # noqa: PLC0415 — lazy: keep instant import light
 
