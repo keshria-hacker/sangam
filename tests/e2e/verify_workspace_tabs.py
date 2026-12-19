@@ -9401,7 +9401,7 @@ def verify_nested_workspaces(page, url):
         await renderCodePage(document.querySelector('#code'));
     }''')
     agents, code = page.locator('#agents'), page.locator('#code')
-    agents.get_by_role('tab', name='Agents', exact=True).press('ArrowRight')
+    agents.get_by_role('tab', name='Your agents', exact=True).press('ArrowRight')
     # The Tasks tab now sits between Agents and Teams (workspace
     # completeness batch d60f31c), so two ArrowRights reach Teams.
     agents.get_by_role('tab', name='Tasks', exact=True).press('ArrowRight')
