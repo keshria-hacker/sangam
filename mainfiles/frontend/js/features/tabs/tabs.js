@@ -1637,7 +1637,7 @@ function initPanelDivider() {
   divider.setAttribute('aria-label', 'Resize side panel');
   divider.setAttribute('aria-valuemin', '30');
   divider.setAttribute('aria-valuemax', '70');
-  divider.title = 'Drag to resize the side panel. Arrow keys work too; double-click resets.';
+  divider.title = 'Drag to resize the side panel. Arrow keys work too; Enter or double-click resets.';
   workspace.append(divider);
   const apply = (share, persist) => {
     const clamped = Math.min(70, Math.max(30, Math.round(share)));
@@ -1673,6 +1673,7 @@ function initPanelDivider() {
     else if (event.key === 'ArrowRight') apply(panelShare() - step * towardPanel, true);
     else if (event.key === 'Home') apply(30, true);
     else if (event.key === 'End') apply(70, true);
+    else if (event.key === 'Enter') apply(50, true); // FIX40-C: dblclick reset, keyboard twin
     else return;
     event.preventDefault();
   });

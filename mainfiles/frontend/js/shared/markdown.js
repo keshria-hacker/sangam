@@ -1363,6 +1363,7 @@ function enhanceDiagrams(container) {
         preview.innerHTML = await renderMermaidSvg(source);
         const svg = preview.querySelector('svg');
         if (!svg) throw new Error('Diagram did not render.');
+        svg.setAttribute('aria-hidden', 'true'); // FIX40-C: region label + source carry it
         const width = svg.viewBox.baseVal.width;
         if (width > 0) svg.style.inlineSize = `${Math.min(2400, Math.ceil(width))}px`;
         status.textContent = '';

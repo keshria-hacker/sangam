@@ -498,7 +498,10 @@ function fixNewTabNotes(root) {
 function fixRequiredMarks(root) {
   for (const field of root.querySelectorAll(
     'input[required], select[required], textarea[required]')) {
-    if (field.disabled || field.dataset.sgRequiredMark) continue;
+    // FIX40-C: mark even while disabled — a field disabled at first
+    // render (delegate Agent select) enables without a DOM mutation
+    // the observer can see, so it stayed unmarked forever.
+    if (field.dataset.sgRequiredMark) continue;
     const label = (field.id
       && root.ownerDocument.querySelector(`label[for="${CSS.escape(field.id)}"]`))
       || field.closest('label');

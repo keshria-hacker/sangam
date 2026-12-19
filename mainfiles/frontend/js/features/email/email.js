@@ -836,7 +836,7 @@ export async function renderEmailPage(bodyEl) {
         <h4>Connect an email account</h4>
         <p class="settings-hint">${escapeHtml(state.guidance)}</p>
         <label>Email address <input name="email_address" type="email" required
-          placeholder="you@example.com"></label>
+          autocomplete="email" placeholder="you@example.com"></label>
         <label>App password <input name="password" type="password" required
           autocomplete="off" placeholder="App password (stored encrypted)"></label>
         <label>Incoming mail server (IMAP host) <input name="imap_host" required
