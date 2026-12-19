@@ -1799,13 +1799,20 @@ function wireCustomActions(node, msg) {
 }
 
 // P50-UI43: one More menu open; outside press closes it.
+// FIX38-A: "outside" meant outside the whole message node, so
+// pressing the same message's text or another of its action
+// buttons left the menu hanging open over the conversation.
+// Outside the menu and its trigger is the real boundary (the
+// trigger's own click then toggles, as before).
 let openMessageMenu = null;
 let messageMenuNumber = 0;
 function closeOtherMessageMenus(except) {
   if (openMessageMenu && openMessageMenu.node !== except) openMessageMenu.close();
 }
 document.addEventListener('pointerdown', (event) => {
-  if (openMessageMenu && !openMessageMenu.node.contains(event.target)) {
+  if (openMessageMenu
+      && !openMessageMenu.menu.contains(event.target)
+      && !openMessageMenu.trigger.contains(event.target)) {
     openMessageMenu.close();
   }
 });
@@ -1849,7 +1856,7 @@ function wireMessageActions(node) {
       syncMenuFade();
     }
     trigger.setAttribute('aria-expanded', String(open));
-    if (open) openMessageMenu = { node, close: () => setOpen(false) };
+    if (open) openMessageMenu = { node, menu, trigger, close: () => setOpen(false) };
     else if (openMessageMenu?.node === node) openMessageMenu = null;
   };
   const dismiss = () => {

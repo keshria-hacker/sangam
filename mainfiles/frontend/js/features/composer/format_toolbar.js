@@ -32,6 +32,33 @@ const ACTIONS = [
 export function applyFormat(text, start, end, action) {
   const selected = text.slice(start, end);
   const wrap = (before, after, placeholder) => {
+    // FIX38-A: italic's single '*' is a prefix of bold's '**', so
+    // the generic checks below read **bold** as italic-wrapped and
+    // Ctrl+I stripped the bold instead of adding italic
+    // (**bold me** -> *bold me*, whole selection and inner word
+    // alike). Star-run parity decides: an odd run carries italic
+    // (toggle it off), an even run is bold only (add italic).
+    if (before === '*') {
+      const lead = selected.match(/^\*+/)?.[0].length || 0;
+      const trail = selected.match(/\*+$/)?.[0].length || 0;
+      if (lead % 2 === 1 && trail % 2 === 1
+          && selected.length > lead + trail) {
+        const body = selected.slice(1, -1);
+        return { text: text.slice(0, start) + body + text.slice(end),
+                 start, end: start + body.length };
+      }
+      const runBefore = text.slice(0, start).match(/\*+$/)?.[0].length || 0;
+      const runAfter = text.slice(end).match(/^\*+/)?.[0].length || 0;
+      if (selected && runBefore % 2 === 1 && runAfter % 2 === 1) {
+        return { text: text.slice(0, start - 1) + selected
+                   + text.slice(end + 1),
+                 start: start - 1, end: end - 1 };
+      }
+      const body = selected || placeholder;
+      return { text: text.slice(0, start) + '*' + body + '*'
+                 + text.slice(end),
+               start: start + 1, end: start + 1 + body.length };
+    }
     // Selection includes the markers: **word** selected whole.
     if (selected.length > before.length + after.length
         && selected.startsWith(before) && selected.endsWith(after)) {
@@ -73,6 +100,28 @@ export function applyFormat(text, start, end, action) {
     case 'code': return wrap('`', '`', 'code');
     case 'code-block': return wrap('\n```\n', '\n```\n', 'code');
     case 'link': {
+      // FIX38-A: Link toggles like Bold/Italic. Pressing it again
+      // nested a second link — whole selection gave
+      // [[click here](url)](url), and the url span Link itself
+      // selects gave [click here]([url](url)). A selection that
+      // is the whole link, its label, its url, or a caret inside
+      // it unwraps back to the plain label.
+      for (const m of text.matchAll(/\[([^\]\n]*)\]\(([^)\n]*)\)/g)) {
+        const wholeEnd = m.index + m[0].length;
+        const labelStart = m.index + 1;
+        const labelEnd = labelStart + m[1].length;
+        const urlStart = labelEnd + 2;
+        const urlEnd = urlStart + m[2].length;
+        const hit = (start === m.index && end === wholeEnd)
+          || (start === labelStart && end === labelEnd)
+          || (start === urlStart && end === urlEnd)
+          || (start === end && start > m.index && start < wholeEnd);
+        if (hit) {
+          return { text: text.slice(0, m.index) + m[1]
+                     + text.slice(wholeEnd),
+                   start: m.index, end: m.index + m[1].length };
+        }
+      }
       // FIX7-CHAT: a selected URL is the target.
       if (/^https?:\/\/\S+$/.test(selected.trim())) {
         const url = selected.trim();
