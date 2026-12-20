@@ -1144,7 +1144,10 @@ def _sections(cleaned, spelled, tens, ones):
                "chaupai number|pauri number|gate|door|lift|"
                "hall|lab|classroom|office|shop|stall|kiosk|"
                "booth|line|scene|round|match|game|set|tip|"
-               "case|method|stanza|couplet|hymn|psalm|gatha")
+               "case|method|stanza|couplet|hymn|psalm|gatha|"
+               # P51B23-A: bare house/sector stayed words
+               # beside "house number five"/"room five".
+               "house|sector number|sector")
     cleaned = _sub(
         rf"\b({section})\s+({'|'.join(tens)})\s+"
         rf"({'|'.join(ones)})\b",
@@ -1720,13 +1723,22 @@ def _quantity_chem_pi(cleaned: str) -> str:
         rf"\b({'|'.join(frac)})\s+{unit}\b",
         lambda m: f"{frac[m.group(1).lower()]} {m.group(2)}",
         cleaned, flags=re.IGNORECASE)
+    # P51B23-A: "saadhe paanch ghante" landed "Saadhe 5
+    # ghante" and "sawa paanch ghante" "Sawa 5 ghante" —
+    # half-converted beside sava/paune quantities and
+    # saadhe/sawa baje clock times. Unit-anchored, so
+    # bare "saadhe paanch" stays words.
     cleaned = _sub(
-        rf"\bsava\s+{unit}\b", "1\u00bc \\1", cleaned,
-        flags=re.IGNORECASE)
+        rf"\b(?:sava|sawa|savaa)\s+{unit}\b",
+        "1\u00bc \\1", cleaned, flags=re.IGNORECASE)
     hi = "|".join(_HI_NUMS)
     cleaned = _sub(
-        rf"\bsava\s+({hi})\s+{unit}\b",
+        rf"\b(?:sava|sawa|savaa)\s+({hi})\s+{unit}\b",
         lambda m: f"{_HI_NUMS[m.group(1).lower()]}\u00bc "
+        f"{m.group(2)}", cleaned, flags=re.IGNORECASE)
+    cleaned = _sub(
+        rf"\b(?:saadhe|saade|sadhe|sade)\s+({hi})\s+{unit}\b",
+        lambda m: f"{_HI_NUMS[m.group(1).lower()]}\u00bd "
         f"{m.group(2)}", cleaned, flags=re.IGNORECASE)
     cleaned = _sub(
         rf"\bpaune\s+({hi})\s+{unit}\b",
