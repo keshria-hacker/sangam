@@ -162,7 +162,7 @@ def test_current_logo_in_titlebar_and_splash(tmp_path):
     assert '<img src="/assets/icon-512.png"' in TITLEBAR_JS
     assert "__SANGAM_LOGO" not in SPLASH_HTML
     html = shell._splash_html(_ROOT)
-    assert html.count("data:image/png;base64,") == 2
+    assert html.count("data:image/png;base64,") == 1  # embedded once, shared CSS var
     assert splash_html("https://evil.example/x.png") == SPLASH_HTML
     # The .ico is a real multi-size icon, not SVG markup.
     ico = (_ROOT / "desktop" / "Sangam.ico").read_bytes()

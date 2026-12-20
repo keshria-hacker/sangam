@@ -80,9 +80,10 @@ class _FakeUser32:
         self._next += 1
         return self._next
 
-    def SendMessageW(self, hwnd, msg, wparam, lparam):  # noqa: N802
-        self.messages.append((hwnd, msg, wparam, lparam))
-        return 777  # previous handle: pywebview/.NET owns it
+    def SendMessageTimeoutW(self, hwnd, msg, wparam, lparam,  # noqa: N802
+                            flags, timeout, result):
+        self.messages.append((hwnd, msg, wparam, lparam, flags, timeout))
+        return 1  # sent; previous handle rides in result, .NET-owned
 
     def DestroyIcon(self, handle):  # noqa: N802
         self.destroyed.append(handle)
@@ -115,9 +116,10 @@ def test_exact_dpi_icons_sent_to_window_not_smallest_entry():
     assert [(c[2], c[3]) for c in user32.loads] == [(24, 24), (48, 48)]
     assert all(c[1] == 1 and c[4] == 0x10 for c in user32.loads)
     # WM_SETICON ICON_SMALL then ICON_BIG with the loaded handles.
+    # SMTO_ABORTIFHUNG (0x0002), 500ms cap: never a synchronous hang.
     assert user32.messages == [
-        (4242, 0x80, 0, 1001),
-        (4242, 0x80, 1, 1002),
+        (4242, 0x80, 0, 1001, 0x0002, 500),
+        (4242, 0x80, 1, 1002, 0x0002, 500),
     ]
     assert user32.destroyed == []  # live handles + .NET's previous kept
 

@@ -1,8 +1,10 @@
 # Desktop shell only — Sangam's own packages stay in ../requirements.txt.
-# pywebview: the native window (WebView2 on Windows). Pin a floor, not an
-# exact version, so security fixes flow; the shell uses only the stable
-# create_window / js_api / events surface.
-pywebview>=5.0
+# pywebview: the native window (WebView2 on Windows). Floor 5.0, ceiling
+# below 7: the owner's build resolved 6.2.1, and the shell is verified
+# against the 5.x/6.x create_window / js_api / events surface only. An
+# unpinned major bump (7.x) could change that surface silently and ship
+# an untested window to the owner, so it is refused until verified here.
+pywebview>=5.0,<7
 # PyInstaller is a build-time tool (makes Sangam.exe on Windows, the
 # Linux binary on Linux). It is not needed to run Sangam.
 pyinstaller>=6.0
