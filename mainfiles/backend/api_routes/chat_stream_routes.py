@@ -1063,6 +1063,13 @@ async def chat_stream(  # noqa: PLR0912
     # P7-18: corrective-retrieval outcome for the abstention ledger
     # (recorded post-commit; None when no retrieval ran this turn).
     rag_gate_info: dict | None = None
+    # P51B3-A: Thinking file step honesty (the P51B2-A research
+    # lesson, files edition) — it claimed "Read N attached files"
+    # from the id list alone, even when no file was visible, none
+    # had readable text, or retrieval refused the evidence.
+    _files_read = 0          # files whose text reached the model
+    _files_checked = 0       # visible files actually looked at
+    _files_no_evidence = False
     if effective_file_ids:
         result = await db.execute(select(UploadedFile).where(
             UploadedFile.id.in_(effective_file_ids), rag_visible_to(current_user.id),
@@ -1072,6 +1079,7 @@ async def chat_stream(  # noqa: PLR0912
         # watched files after) so caps below are deterministic.
         _pool_order = {fid: i for i, fid in enumerate(effective_file_ids)}
         files.sort(key=lambda f: _pool_order.get(f.id, len(_pool_order)))
+        _files_checked = len(files)
         if files and messages:
             last_user_msg = messages[-1]["content"]
             stage_timings.start("retrieval_ms")
@@ -1128,12 +1136,15 @@ async def chat_stream(  # noqa: PLR0912
             finally:
                 stage_timings.stop("retrieval_ms")
             if _rag_refused:
+                _files_no_evidence = True
                 file_context = (
                     "[Insufficient evidence] The attached files do not "
                     "contain evidence that answers this question "
                     f"(retrieval grade: {_corrective['grade']}). Say so "
                     "plainly and do not invent an answer from the files.")
             elif rag_chunks:
+                _files_read = len({c.get("file_id") or c["filename"]
+                                   for c in rag_chunks})
                 file_context = "\n\n".join(
                     f"--- From {c['filename']} ---\n{c['text']}" for c in rag_chunks
                 )
@@ -1173,6 +1184,8 @@ async def chat_stream(  # noqa: PLR0912
                 # is exactly today's behaviour for every pool that
                 # existed before scoping.
                 fallback_files = files[:10]
+                _files_read = sum(1 for f in fallback_files
+                                  if f.extracted_text)
                 file_context = "\n\n".join(
                     f"--- {f.filename} ---\n{f.extracted_text[:20_000]}" for f in fallback_files if f.extracted_text
                 )
@@ -2231,11 +2244,24 @@ async def chat_stream(  # noqa: PLR0912
                         "message": _search_msg,
                     }), event="status")
                 if effective_file_ids:
-                    _n = len(effective_file_ids)
+                    # P51B3-A: say what really happened (above).
+                    if _files_read:
+                        _n = _files_read
+                        _read_msg = (f"Read {_n} attached/source "
+                                     f"file{'s' if _n != 1 else ''}")
+                    elif _files_no_evidence:
+                        _n = _files_checked
+                        _read_msg = (
+                            f"Checked {_n} attached/source "
+                            f"file{'s' if _n != 1 else ''} — no "
+                            "passage answered this question")
+                    else:
+                        _read_msg = (
+                            "Attached files could not be read for "
+                            "this reply — answering without them")
                     yield sse_event(json.dumps({
                         "stage": "reading",
-                        "message": f"Read {_n} attached/source "
-                                   f"file{'s' if _n != 1 else ''}",
+                        "message": _read_msg,
                     }), event="status")
                 if payload.task_mode == "analyze":
                     yield sse_event(json.dumps({

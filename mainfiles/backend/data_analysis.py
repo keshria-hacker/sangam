@@ -68,7 +68,11 @@ _DATE_FORMATS = ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y", "%d.%m.%Y",
 _NUMBER_CLEAN_RE = re.compile(
     r"^(?:rs\.?|inr|[$€£¥₹])?\s*"
     r"([-+]?[0-9][0-9,]*(?:\.[0-9]*)?(?:[eE][-+]?[0-9]+)?)"
-    r"\s*(%|/-|lakh|lac|crore)?$",
+    # P51B3-A: "500 rupees" / "12.5 lakh rupees" / "500 rs" typed
+    # text, so a shop sheet's amount column found no stats. The
+    # rupee word after a number (or lakh/crore) is unambiguous.
+    r"\s*(%|/-|(?:lakh|lac|crore)(?:\s+(?:rupees?|rs\.?))?"
+    r"|rupees?|rs\.?)?$",
     re.IGNORECASE)
 # P51B2-A: amounts a shop/sales sheet really writes — "1.5 lakh",
 # "2 crore", "Rs. 500", "500/-", "₹-500", "-₹200", "(₹300)".
@@ -140,7 +144,11 @@ def _parse_number(raw: str) -> float | None:
     # normalize_numbers op (its /100 choice must not be silent).
     if not isinstance(raw, str):
         return None
-    text = raw.strip()
+    # P51B3-A: Devanagari digits with Indian grouping ("१,०००")
+    # failed while plain "१००" parsed (float() knows the digits,
+    # the clean regex does not). Same digits, written in Hindi.
+    text = raw.strip().translate(
+        {0x0966 + i: str(i) for i in range(10)})
     negative = text.startswith("(") and text.endswith(")")
     if negative:
         text = text[1:-1].strip()
@@ -157,8 +165,10 @@ def _parse_number(raw: str) -> float | None:
     except ValueError:
         return None
     suffix = (match.group(2) or "").lower()
-    if suffix in _NUMBER_MULTIPLIERS:
-        value *= _NUMBER_MULTIPLIERS[suffix]
+    for word, mult in _NUMBER_MULTIPLIERS.items():
+        if suffix.startswith(word):
+            value *= mult
+            break
     if negative:
         value = -abs(value)
     return value if math.isfinite(value) else None

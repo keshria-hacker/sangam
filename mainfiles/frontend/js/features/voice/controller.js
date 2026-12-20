@@ -543,13 +543,18 @@ function startBrowserDictation() {
     let interim = '';
     // FIX4-CHAT-VOICE: e.results is cumulative — re-appending every
     // final on each event duplicated words ("hello hello").
+    // P51B3-A: final segments often arrive without a trailing
+    // space — gluing them made "hello"+"world" one word in the
+    // editable prompt. Join segments with one space.
+    const joinSeg = (a, b) => (!a || /\s$/.test(a) || !b
+      || /^\s/.test(b) ? a + b : `${a} ${b}`);
     for (let i = e.resultIndex || 0; i < e.results.length; i += 1) {
       const result = e.results[i];
-      if (result.isFinal) finalText += result[0].transcript;
-      else interim += result[0].transcript;
+      if (result.isFinal) finalText = joinSeg(finalText, result[0].transcript);
+      else interim = joinSeg(interim, result[0].transcript);
     }
     document.dispatchEvent(new CustomEvent('sangam:dictation-interim',
-      { detail: { text: (finalText + interim).trim() } }));
+      { detail: { text: joinSeg(finalText, interim).trim() } }));
   };
   rec.onerror = (e) => {
     // FIX7-CHAT: a stale recognition's error (aborted, then a new

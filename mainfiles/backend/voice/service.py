@@ -401,12 +401,25 @@ def _normalize_language(language: str | None) -> str | None:
     """
     if not isinstance(language, str) or not language.strip():
         return None
-    code = language.strip().lower()
+    code = language.strip().lower().replace("_", "-")
     _WORDS = {
         "english": "en", "french": "fr", "german": "de", "spanish": "es",
         "italian": "it", "portuguese": "pt", "dutch": "nl",
+        # P51B3-A: Hindi is this user's first dictation language —
+        # "hindi" stayed a word while "english" became "en", and
+        # "en-US" never equalled "en", so an English prompt was
+        # reported as not-English (english_prompt false).
+        "hindi": "hi", "urdu": "ur", "bengali": "bn", "tamil": "ta",
+        "telugu": "te", "marathi": "mr", "gujarati": "gu",
+        "kannada": "kn", "malayalam": "ml", "punjabi": "pa",
     }
-    return _WORDS.get(code, code)
+    if code in _WORDS:
+        return _WORDS[code]
+    # Region/script suffix is not a different language here.
+    primary = code.split("-")[0]
+    if 2 <= len(primary) <= 3 and primary.isalpha():
+        return primary
+    return code
 
 
 def detect_audio_language(audio: bytes, filename: str = "audio.webm") -> dict:

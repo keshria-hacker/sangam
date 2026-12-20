@@ -208,8 +208,12 @@ _GREETING_RE = re.compile(
 
 
 def _chip_words(text: str) -> set[str]:
-    return {w for w in re.findall(r"[a-z0-9]{3,}", (text or "").lower())
-            if w not in _CHIP_STOP}
+    # P51B3-A: Devanagari topic words were invisible ([a-z0-9]
+    # only), so every Hindi chip failed the relevance gate and
+    # a Hindi reply never earned suggestions.
+    words = re.findall(r"[a-z0-9]{3,}", (text or "").lower())
+    words += re.findall(r"[\u0900-\u097f]{2,}", text or "")
+    return {w for w in words if w not in _CHIP_STOP}
 
 
 def _clean_chip(chip: str) -> str | None:
@@ -288,7 +292,12 @@ def clean_followups(chips: list[str], last_user: str,
              "roz ki zindagi me example do",
              "debug karo", "optimize karo",
              "explain the code", "output batao",
-             "result batao", "code likho"}
+             "result batao", "code likho",
+             # P51B3-A: Devanagari plain next steps, same standing
+             # as their Hinglish/English twins.
+             "एक आसान उदाहरण दो", "और आसान शब्दों में समझाओ",
+             "इस कोड को आसान शब्दों में समझाओ",
+             "यह कोड कैसे चलाऊँ", "छोटा उदाहरण देकर दिखाओ"}
     # FIX47-B: code chips only after a code reply — a model
     # chip "Explain this code simply" after a gravity answer
     # passed the plain gate and confused.
@@ -304,8 +313,11 @@ def clean_followups(chips: list[str], last_user: str,
                   # chips likewise only after a code reply.
                   "debug karo", "optimize karo",
                   "explain the code", "output batao",
-                  "result batao", "code likho"}
-    has_code = "```" in (last_assistant or "") \
+                  "result batao", "code likho",
+                  "इस कोड को आसान शब्दों में समझाओ",
+                  "यह कोड कैसे चलाऊँ", "छोटा उदाहरण देकर दिखाओ"}
+    has_code = bool(re.search(r"^\s*(?:```|~~~)", last_assistant or "",
+                              flags=re.M)) \
         or "code" in _chip_words(last_user)
     asked = " ".join((last_user or "").lower().split()).strip(" ?.")
     asked_words = _chip_words(last_user)
@@ -358,6 +370,14 @@ def plain_followup_chip(chip: str) -> bool:
     # confusion the owner reported, so they fall back to the
     # heuristic chips instead.
     words = re.findall(r"[A-Za-z']+", text)
+    # P51B3-A: a Hindi chip ("गुरुत्वाकर्षण का उदाहरण दो") has no
+    # Latin words and was dropped as not plain. Devanagari words
+    # ending in a request verb are the user's own next words.
+    hindi = re.findall(r"[\u0900-\u097f]+", text)
+    if len(hindi) >= 2 and hindi[-1] in {
+            "दो", "बताओ", "समझाओ", "करो", "दिखाओ", "लिखो",
+            "बनाओ", "चलाऊँ", "चाहिए"}:
+        return True
     if len(words) < 2:
         return False
     if "?" in text:
@@ -400,12 +420,32 @@ def heuristic_followups(last_user: str, last_assistant: str) -> list[str]:
     if not reply or (_GREETING_RE.match(user) and len(reply) < 80
             and not reply.lstrip().startswith("#")):
         return []
-    if "```" in reply:
+    if re.search(r"^\s*(?:```|~~~)", reply, flags=re.M):
         # FIX43-A: code that stopped inside its fence is incomplete;
         # run/explain chips about it confuse — Continue/rewrite is
         # the one clear next step (the reply itself says so).
-        if len(re.findall(r"^\s*(?:```|~~~)", reply, flags=re.M)) % 2:
+        # P51B3-A: ~~~ code earned no chips at all, and a ````
+        # example wrapping ``` counted odd = "incomplete".
+        # Fence-aware: closes only on same char, >= length, no tag.
+        _open = ""
+        for _line in reply.splitlines():
+            _m = re.match(r"^\s*(`{3,}|~{3,})\s*([A-Za-z0-9_+.-]*)\s*$",
+                          _line)
+            if not _m:
+                continue
+            if not _open:
+                _open = _m.group(1)
+            elif (_m.group(1)[0] == _open[0]
+                    and len(_m.group(1)) >= len(_open)
+                    and not _m.group(2)):
+                _open = ""
+        if _open:
             return []
+        if re.search(r"[\u0900-\u097f]", user):
+            return clean_followups(
+                ["इस कोड को आसान शब्दों में समझाओ",
+                 "यह कोड कैसे चलाऊँ",
+                 "छोटा उदाहरण देकर दिखाओ"], user, reply)
         return clean_followups(
             ["Explain this code simply", "How do I run this code?",
              "Give a small example to test it"], user, reply)
@@ -445,6 +485,13 @@ def heuristic_followups(last_user: str, last_assistant: str) -> list[str]:
             re.findall(r"[a-z]+", user.lower())):
         chips = ["Give me a simple example",
                  "Explain this in simpler words"]
+    # P51B3-A: the Hindi twin — a long Hindi explanation earned
+    # no chips while its English twin did.
+    if not chips and len(reply) >= 240 and {
+            "समझाओ", "क्या", "कैसे", "बताओ", "क्यों"} & set(
+            re.findall(r"[\u0900-\u097f]+", user)):
+        chips = ["एक आसान उदाहरण दो",
+                 "और आसान शब्दों में समझाओ"]
     return clean_followups(chips, user, reply)
 
 def parse_followups(text: str) -> list[str]:

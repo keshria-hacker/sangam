@@ -2309,8 +2309,17 @@ function buildMessageNode(msg, {
   // stopped) says so and names the next step, instead of looking
   // finished until Run fails. Small local models get the honest
   // quality note; a bigger model writes code more reliably.
-  const fenceCount = (msg.content.match(/^\s*(```|~~~)/gm) || []).length;
-  const codeIncomplete = fenceCount % 2 === 1;
+  // P51B3-A: fence-aware — a ```` example wrapping ``` is
+  // complete code, not incomplete (odd fence-line count).
+  let _openFence = '';
+  for (const _line of String(msg.content || '').split('\n')) {
+    const _m = /^\s*(`{3,}|~{3,})\s*([A-Za-z0-9_+.-]*)\s*$/.exec(_line);
+    if (!_m) continue;
+    if (!_openFence) _openFence = _m[1];
+    else if (_m[1][0] === _openFence[0] && _m[1].length >= _openFence.length
+        && !_m[2]) _openFence = '';
+  }
+  const codeIncomplete = Boolean(_openFence);
   const sizeMatch = /:(\d+(?:\.\d+)?)([bm])\b/i.exec(msg.model || '');
   const smallModel = sizeMatch
     && (sizeMatch[2].toLowerCase() === 'm' || Number(sizeMatch[1]) <= 2);

@@ -121,6 +121,23 @@ let chatAttachedNoteIds = [];
 // repeated tail showed (and Run used) broken code until reload,
 // and prose cut mid-word was saved with a blank line inside it.
 // Display must equal saved text.
+// P51B3-A: fence-aware incomplete-code check. Counting fence
+// lines called a complete ````markdown example wrapping a
+// ```python block "incomplete" (odd count) — Continue offered
+// and suggestion chips hidden for finished code. A fence only
+// closes on the same character, at least as long, no language.
+export function hasUnclosedCodeFence(text) {
+  let open = '';
+  for (const line of String(text || '').split('\n')) {
+    const match = /^\s*(`{3,}|~{3,})\s*([A-Za-z0-9_+.-]*)\s*$/.exec(line);
+    if (!match) continue;
+    if (!open) open = match[1];
+    else if (match[1][0] === open[0] && match[1].length >= open.length
+        && !match[2]) open = '';
+  }
+  return Boolean(open);
+}
+
 export function joinContinuation(prefix, continuation) {
   if (!prefix) return continuation;
   if (!continuation) return prefix;
@@ -3287,7 +3304,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     if (!last || last.role !== 'assistant' || getIsGenerating()
         || last.interrupted || last.generation?.truncated === true
         // FIX45-A: unfinished code gets Continue, not chips.
-        || ((last.content || '').match(/^\s*(```|~~~)/gm) || []).length % 2 === 1
+        || hasUnclosedCodeFence(last.content)
         || (last.content || '').trim().length < 80) {
       box.hidden = true;
       return;
@@ -4409,8 +4426,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     // place — resumeResponse carries the prefix, replaceResponse
     // makes the server replace that reply instead of duplicating it.
     // FIX44-A: incomplete code continues like a length cut.
-    const incompleteCode = ((response.content || '')
-      .match(/^\s*(```|~~~)/gm) || []).length % 2 === 1;
+    const incompleteCode = hasUnclosedCodeFence(response.content);
     if ((response.generation?.truncated !== true && !incompleteCode) || temporaryMode
         || getChatHistoryLoad().status !== 'ready' || needsLatestHistory()
         || getIsGenerating() || !getLastUserText()) {
@@ -4551,14 +4567,17 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         <article class="assistant-response" data-test-id="assistant-response" aria-busy="true"></article>
       </div>`;
     messagesEl?.appendChild(typingNode);
-    if (resumeResponse && previousReplyNode) {
-      // P51B2-A: Continue in place (Claude/ChatGPT) — the old
-      // incomplete fragment hides while its joined continuation
-      // streams in this node; every failure/stop path below
-      // restores it, success removes it as before.
+    if (previousReplyNode && (resumeResponse || replaceResponse)) {
+      // P51B2-A Continue / P51B3-A Regenerate in place
+      // (Claude/ChatGPT): the old reply hides while the new one
+      // streams in this node — regenerate used to stack the new
+      // reply below the old, then swap. Every failure/stop path
+      // below restores it; success removes it as before.
       previousReplyNode.hidden = true;
-      const seedEl = typingNode.querySelector('.assistant-response');
-      if (seedEl) updateStreamMarkdown(seedEl, resumeResponse.content, true);
+      if (resumeResponse) {
+        const seedEl = typingNode.querySelector('.assistant-response');
+        if (seedEl) updateStreamMarkdown(seedEl, resumeResponse.content, true);
+      }
     }
     scrollToBottom(true);
 
@@ -4692,7 +4711,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       autoscroll?.noteNewContent();
     };
     const restorePreviousReply = () => {
-      if (resumeResponse && previousReplyNode) previousReplyNode.hidden = false;
+      if (previousReplyNode) previousReplyNode.hidden = false;
     };
     let generation = null;
     let replySaved = false;
@@ -5370,6 +5389,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           // handled by models module
         }
       } else if (askedForClarification && !aborted) {
+        restorePreviousReply();
         completePendingDraft(pendingDraftId);
         if (newChatId && !getActiveChatId()) {
           chatUsesSavedMemory = newChatMemory ?? (getSetting('newChatUsesSavedMemory') !== false);
@@ -5505,7 +5525,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         showToast({ type: 'info', title: aborted ? 'Generation stopped' : 'No reply received' });
       }
     } catch (_err) {
-      restorePreviousReply();
+      // P51B3-A: a finalisation error left the typing node (and
+      // a hidden old reply) on screen forever.
+      typingNode.remove(); restorePreviousReply();
       streamError = { message: _err?.message || String(_err) };
       if (!isStale() && restorePendingSubmittedDraft(genChatId, pendingDraftId)) {
         clearInterruptedReply(genChatId, tabId);
