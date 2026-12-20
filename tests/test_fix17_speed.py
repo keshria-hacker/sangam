@@ -370,5 +370,5 @@ def test_first_load_unchanged_within_budget():
         "js/vendor/highlight/github-dark.min.css", "manifest.json")]
     source_gz = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                     for p in files)
-    assert source_gz == 454_946, source_gz  # re-based p51b12 seam measured
+    assert source_gz == 454_951, source_gz  # p51b13-c: manifest tile icon name +5 gz
     assert source_gz <= 455_000
