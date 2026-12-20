@@ -1336,6 +1336,52 @@ def _literal(raw: str):  # noqa: PLR0911 — one return per accepted shape
     return raw
 
 
+# P51B8-B: a shop sheet writes "1,00,000" / "₹1,000" / "1 lakh" /
+# "10%" — Analyze reads those as numbers, but the sheet silently
+# SUMmed them to 0 and "=A1*1000" over "10%" was #VALUE!. The cell
+# keeps its written text in the grid (like leading-zero codes);
+# formulas read the unambiguous Indian number. Percent is /100,
+# as in Excel. Devanagari digits fold to ASCII first.
+_INDIAN_NUMBER_RE = re.compile(
+    r"^(?:rs\.?|inr|[$€£¥₹])?\s*"
+    r"([-+]?[0-9][0-9,]*(?:\.[0-9]*)?(?:[eE][-+]?[0-9]+)?)"
+    r"\s*(%|/-|(?:lakh|lac|crore)(?:\s+(?:rupees?|rs\.?))?"
+    r"|rupees?|rs\.?)?$",
+    re.IGNORECASE)
+_INDIAN_MULTIPLIERS = {"lakh": 100_000, "lac": 100_000,
+                       "crore": 10_000_000}
+
+
+def _indian_number(text: str) -> float | None:
+    folded = text.strip().translate(
+        {0x0966 + i: str(i) for i in range(10)})
+    negative = folded.startswith("(") and folded.endswith(")")
+    if negative:
+        folded = folded[1:-1].strip()
+    sign = 1.0
+    if folded[:1] in "+-":
+        sign = -1.0 if folded[0] == "-" else 1.0
+        folded = folded[1:].strip()
+    match = _INDIAN_NUMBER_RE.match(folded)
+    if match is None:
+        return None
+    try:
+        value = float(match.group(1).replace(",", "")) * sign
+    except ValueError:
+        return None
+    suffix = (match.group(2) or "").lower()
+    if suffix == "%":
+        value /= 100
+    else:
+        for word, mult in _INDIAN_MULTIPLIERS.items():
+            if suffix.startswith(word):
+                value *= mult
+                break
+    if negative:
+        value = -abs(value)
+    return value if math.isfinite(value) else None
+
+
 def _to_number(value):  # noqa: PLR0911 — one return per accepted shape
     if isinstance(value, _CellError):
         # An error element from a tolerant array
@@ -1359,6 +1405,10 @@ def _to_number(value):  # noqa: PLR0911 — one return per accepted shape
         if len(text.lstrip("+-")) > 1_000:
             raise _CellError("#VALUE!")
         return int(text)
+    if isinstance(value, str):
+        indian = _indian_number(value)
+        if indian is not None:
+            return indian
     raise _CellError("#VALUE!")
 
 
@@ -1381,6 +1431,10 @@ def _agg_number(value):
             return _to_number(value)
         except _CellError:
             return None
+    if isinstance(value, str):
+        # P51B8-B: Indian money/percent/lakh text counts in a
+        # total instead of silently dropping to 0.
+        return _indian_number(value)
     return None
 
 

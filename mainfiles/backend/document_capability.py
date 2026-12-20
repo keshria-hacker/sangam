@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import os
 import re
+import unicodedata
 from collections import Counter
 from difflib import SequenceMatcher
 from pathlib import Path
@@ -184,8 +185,12 @@ def _sentences(text: str) -> list[str]:
         protected = re.sub(
             r"\b(Dr|Mr|Mrs|Ms|Prof|Sr|Jr|St|vs|e\.g|i\.e)\.",
             lambda m: m.group(1) + "\x00", paragraph)
+        # P51B8-B: the lookahead named only A-Z + Devanagari, so a
+        # Bengali/Tamil/Telugu document was one giant "sentence" and
+        # synthesis cited the whole text. Any letter starts the
+        # next sentence (abbreviations stay protected above).
         parts = [part.replace("\x00", ".") for part in re.split(
-            r"(?<=[.!?।])\s+(?=[A-Z0-9\"'\u0900-\u097F])", protected)]
+            r"(?<=[.!?।])\s+(?=[^\W_\d]|\d|[\"'])", protected)]
         for part in parts:
             part = " ".join(part.split())
             while len(part) > MAX_SENTENCE_CHARS:
@@ -209,10 +214,26 @@ def _words(text: str) -> list[str]:
     # "बिल्ली" fragmented to ब/ल/ल and Hindi scoring matched stray
     # letters (an irrelevant sentence was cited). Keep the marks
     # with their letter; the danda (।) stays a separator.
-    return re.findall(
-        r"[^\W\d_][\w'\-\u0300-\u036f\u0900-\u0903"
-        r"\u093a-\u094f\u0951-\u0957\u0962-\u0963]*",
-        text.lower(), flags=re.UNICODE)
+    # P51B8-B: that fix named only Devanagari ranges, so Bengali,
+    # Tamil, Telugu, Kannada, Malayalam, Punjabi, Gujarati and
+    # Odia words still fragmented the same way. A word is a
+    # letter followed by letters/digits/underscore/'/-/combining
+    # marks (Unicode category M) in any script.
+    words: list[str] = []
+    current: list[str] = []
+    for char in text.lower():
+        if current:
+            if (char.isalnum() or char in "_'-"
+                    or unicodedata.category(char).startswith("M")):
+                current.append(char)
+                continue
+            words.append("".join(current))
+            current = []
+        if char.isalpha():
+            current = [char]
+    if current:
+        words.append("".join(current))
+    return words
 
 
 def split_sections(text: str) -> list[dict]:

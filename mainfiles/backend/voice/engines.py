@@ -147,7 +147,15 @@ class KokoroTTSEngine:
             try:
                 from kokoro import KPipeline  # type: ignore[import-not-found]
             except ImportError as exc:
-                type(self)._load_error = f"kokoro not installed: {exc}"
+                # P51B8-B: status showed the raw module error
+                # ("No module named 'kokoro'") to customers.
+                type(self)._load_error = (
+                    "Local speech is not set up on this Sangam yet "
+                    "(an extra component is missing), so this "
+                    "engine cannot speak. Use another speech "
+                    "engine, or finish the local speech setup, "
+                    "then try again.")
+                logger.warning("kokoro not installed: %s", exc)
                 type(self)._load_failed_at = time.monotonic()
                 return False
             try:
@@ -233,7 +241,13 @@ class FasterWhisperSTTEngine:
             try:
                 from faster_whisper import WhisperModel  # type: ignore[import-not-found]
             except ImportError as exc:
-                type(self)._load_error = f"faster-whisper not installed: {exc}"
+                type(self)._load_error = (
+                    "Local listening is not set up on this Sangam "
+                    "yet (an extra component is missing), so this "
+                    "engine cannot hear dictation. Use another "
+                    "speech engine, or finish the local speech "
+                    "setup, then try again.")
+                logger.warning("faster-whisper not installed: %s", exc)
                 type(self)._load_failed_at = time.monotonic()
                 return False
             try:
@@ -518,7 +532,9 @@ def describe_engines() -> list[EngineStatus]:
     base = settings.VOICE_OPENAI_BASE_URL
     out.append(EngineStatus(
         "openai", "tts+stt", oa.is_available(),
-        "" if base else "VOICE_OPENAI_BASE_URL not set",
+        "" if base else (
+            "No online speech service is connected yet. Add one "
+            "in Voice settings, then try again."),
     ))
     # P3-9: local speech engine (VoiceStudio local-API shape). Only
     # probed when a base URL is configured, so the common no-engine
@@ -529,8 +545,8 @@ def describe_engines() -> list[EngineStatus]:
         "local-speech", "tts+stt",
         bool(local and local.is_available()),
         "" if local_base else (
-            "No local engine configured: set VOICE_LOCAL_ENGINE_URL or "
-            "voiceEngineBaseUrl in Voice settings"
+            "No local speech engine is connected yet. Add its "
+            "address in Voice settings, then try again."
         ),
     ))
     return out

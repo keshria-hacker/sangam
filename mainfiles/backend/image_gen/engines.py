@@ -730,8 +730,14 @@ def describe_image_engines() -> list[dict]:
         available = engine.is_available() if engine else False
         detail = ""
         if name in ("comfyui", "a1111"):
+            # P51B8-B: status named the env var to set
+            # ("set IMAGE_COMFYUI_URL") — jargon, no next step
+            # a customer can take in the app.
             detail = ("configured local server" if available
-                      else f"not configured (set IMAGE_{name.upper()}_URL)")
+                      else "This local image server is not "
+                           "connected yet. Connect it in Image "
+                           "settings, or use another image "
+                           "engine.")
         if name == "local-diffusion":
             detail = "experimental Gradio driver"
             if isinstance(engine, LocalDiffusionEngine) and engine._load_error:
