@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -50,7 +51,7 @@ from backend.json_store import atomic_write_text
 from .checklist import MIN_CHECKLIST_ITEMS, parse_validation_checklist
 from .packs import PACKS_LOCK_FILE, PACKS_ROOT, SKILLS_CONFIG_ROOT
 
-LOCK_FILE = SKILLS_CONFIG_ROOT / "skills-lock.json"
+LOCK_FILE = Path(os.environ.get("SANGAM_SKILLS_LOCK_PATH") or SKILLS_CONFIG_ROOT / "skills-lock.json")  # frozen desktop: SangamData
 USER_SKILLS_ROOT = SKILLS_CONFIG_ROOT
 
 MAX_NAME_LEN = 64

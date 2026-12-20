@@ -149,6 +149,12 @@ let besideTabId = null;
 // are plain Appearance settings (persisted, resettable); dragging the
 // divider writes panelWidth back through the same store.
 const panelSide = () => (getSetting('panelSide') === 'left' ? 'left' : 'right');
+// P51B11-C: the grid mirrors in RTL, so a "right" panel physically
+// sits left (and vice versa). Divider drag/arrow maths must use the
+// physical side or they run backwards in Urdu/Arabic (measured:
+// mouse +80px moved the divider -80px, both panel sides).
+const panelPhysicallyLeft = () => (panelSide() === 'left')
+  !== (document.documentElement.dir === 'rtl');
 const panelShare = () => {
   const value = Number(getSetting('panelWidth'));
   return Number.isFinite(value) ? Math.min(70, Math.max(30, Math.round(value))) : 50;
@@ -1672,20 +1678,20 @@ function initPanelDivider() {
     const rect = workspace.getBoundingClientRect();
     const move = (e) => {
       const fromStart = ((e.clientX - rect.left) / rect.width) * 100;
-      apply(panelSide() === 'left' ? fromStart : 100 - fromStart, false);
+      apply(panelPhysicallyLeft() ? fromStart : 100 - fromStart, false);
     };
     const up = (e) => {
       document.removeEventListener('pointermove', move);
       document.removeEventListener('pointerup', up);
       const fromStart = ((e.clientX - rect.left) / rect.width) * 100;
-      apply(panelSide() === 'left' ? fromStart : 100 - fromStart, true);
+      apply(panelPhysicallyLeft() ? fromStart : 100 - fromStart, true);
     };
     document.addEventListener('pointermove', move);
     document.addEventListener('pointerup', up);
   });
   divider.addEventListener('keydown', (event) => {
     const step = event.shiftKey ? 10 : 2;
-    const towardPanel = panelSide() === 'left' ? -1 : 1;
+    const towardPanel = panelPhysicallyLeft() ? -1 : 1;
     if (event.key === 'ArrowLeft') apply(panelShare() + step * towardPanel, true);
     else if (event.key === 'ArrowRight') apply(panelShare() - step * towardPanel, true);
     else if (event.key === 'Home') apply(30, true);

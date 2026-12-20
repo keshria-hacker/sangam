@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -27,9 +28,9 @@ logger = logging.getLogger(__name__)
 
 PACKS_ROOT = Path(__file__).resolve().parent / "packs"
 SKILLS_CONFIG_ROOT = Path(__file__).resolve().parents[2] / "config" / "skills"
-PACK_STATE_FILE = SKILLS_CONFIG_ROOT / ".pack_state.json"
+PACK_STATE_FILE = Path(os.environ.get("SANGAM_SKILL_PACK_STATE_PATH") or SKILLS_CONFIG_ROOT / ".pack_state.json")  # frozen desktop: SangamData
 # Batch 5: pack name -> pinned version (local only, never fetched).
-PACKS_LOCK_FILE = SKILLS_CONFIG_ROOT / "packs-lock.json"
+PACKS_LOCK_FILE = Path(os.environ.get("SANGAM_SKILL_PACKS_LOCK_PATH") or SKILLS_CONFIG_ROOT / "packs-lock.json")  # frozen desktop: SangamData
 
 
 @dataclass

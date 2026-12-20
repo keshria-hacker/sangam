@@ -14,6 +14,7 @@ table via the normal key flow; only the endpoint URL lives here.
 from __future__ import annotations
 
 import json
+import os
 import threading
 from pathlib import Path
 
@@ -23,7 +24,7 @@ DEFAULT_LOCAL_ENDPOINT = "http://localhost:20128/v1"
 DEFAULT_CLOUD_ENDPOINT = ""
 
 _BASE_DIR = Path(__file__).resolve().parent.parent          # <root>/mainfiles
-_CONFIG_PATH = _BASE_DIR / "gateway.json"
+_CONFIG_PATH = Path(os.environ.get("SANGAM_GATEWAY_CONFIG_PATH") or _BASE_DIR / "gateway.json")  # frozen desktop: SangamData
 # Legacy installs wrote the endpoint to the old-named file; keep it readable.
 _LEGACY_CONFIG_PATH = _BASE_DIR / "omniroute.json"
 

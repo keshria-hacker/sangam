@@ -825,6 +825,113 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "history data or weakening host security is hard to "
         "undo — confirm the recipient/target first.",
     ),
+    (
+        # P51B11-E: the next email/spend/publish/delete twins,
+        # all allow-tier at base — transactional-email APIs
+        # beyond the b9/b10 providers (ZeptoMail, SMTP2GO,
+        # Elastic Email, MailerSend, Loops, Customer.io,
+        # Iterable; email never auto-sends), push/notify
+        # sends (OneSignal, Novu trigger), yagmail send,
+        # payment APIs beyond Stripe/PayPal/Razorpay
+        # (Checkout.com, Adyen, Mollie, Cashfree, Instamojo,
+        # Wise transfers), trading order APIs beyond
+        # Alpaca/Binance-spot (Kraken, Bybit, KuCoin,
+        # Binance futures, Upstox, Kite), social publish/
+        # send APIs (Facebook feed, X tweets, Discord
+        # channel messages, Slack chat.postMessage,
+        # Instagram media, LinkedIn posts, YouTube upload),
+        # publish/deploy twins (wrangler pages deploy,
+        # gh pr create / glab mr create), local-cluster
+        # teardown (minikube/kind delete), stripping macOS
+        # quarantine (the csrutil/spctl twin) and recursive
+        # chown. Reads stay allowed: GET list endpoints,
+        # pr/mr list, minikube status, kind get clusters,
+        # xattr listing and single-file chown are untouched.
+        "shell-guard/email-spend-publish-delete-b11",
+        re.compile(
+            r"\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:api\.zeptomail\.com/[^;&|]*/email"
+            r"|api\.smtp2go\.com/[^;&|]*/email/send"
+            r"|api\.elasticemail\.com/[^;&|]*/emails"
+            r"|api\.mailersend\.com/[^;&|]*/email\b"
+            r"|api\.loops\.so/api/[^;&|]*/transactional"
+            r"|api\.customer\.io/[^;&|]*/send/email"
+            r"|api\.iterable\.com/api/email/target"
+            r"|onesignal\.com/api/[^;&|]*/notifications"
+            r"|api\.novu\.co/[^;&|]*/events/trigger)"
+            r"[^;&|]*(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)[^;&|]*"
+            r"(?:api\.zeptomail\.com/[^;&|]*/email"
+            r"|api\.smtp2go\.com/[^;&|]*/email/send"
+            r"|api\.elasticemail\.com/[^;&|]*/emails"
+            r"|api\.mailersend\.com/[^;&|]*/email\b"
+            r"|api\.loops\.so/api/[^;&|]*/transactional"
+            r"|api\.customer\.io/[^;&|]*/send/email"
+            r"|api\.iterable\.com/api/email/target"
+            r"|onesignal\.com/api/[^;&|]*/notifications"
+            r"|api\.novu\.co/[^;&|]*/events/trigger)"
+            r"|\byagmail\b[^;&|]*\.send\s*\("
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:api\.checkout\.com/payments"
+            r"|checkout(?:-test)?\.adyen\.com/[^;&|]*/payments"
+            r"|api\.mollie\.com/[^;&|]*/payments"
+            r"|(?:sandbox\.|api\.)?cashfree\.com/pg/orders"
+            r"|api\.instamojo\.com/[^;&|]*/payment_requests"
+            r"|api\.wise\.com/[^;&|]*/transfers"
+            r"|api\.kraken\.com/[^;&|]*/private/AddOrder"
+            r"|api\.bybit\.com/[^;&|]*/order/create"
+            r"|api\.kucoin\.com/api/[^;&|]*/orders"
+            r"|fapi\.binance\.com/fapi/[^;&|]*/order\b"
+            r"|api\.upstox\.com/[^;&|]*/order/place"
+            r"|api\.kite\.trade/orders)"
+            r"[^;&|]*(?:\s-d\s|--data\b|-X\s*POST\b)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:\s-d\s|--data\b|-X\s*POST\b)[^;&|]*"
+            r"(?:api\.checkout\.com/payments"
+            r"|checkout(?:-test)?\.adyen\.com/[^;&|]*/payments"
+            r"|api\.mollie\.com/[^;&|]*/payments"
+            r"|(?:sandbox\.|api\.)?cashfree\.com/pg/orders"
+            r"|api\.instamojo\.com/[^;&|]*/payment_requests"
+            r"|api\.wise\.com/[^;&|]*/transfers"
+            r"|api\.kraken\.com/[^;&|]*/private/AddOrder"
+            r"|api\.bybit\.com/[^;&|]*/order/create"
+            r"|api\.kucoin\.com/api/[^;&|]*/orders"
+            r"|fapi\.binance\.com/fapi/[^;&|]*/order\b"
+            r"|api\.upstox\.com/[^;&|]*/order/place"
+            r"|api\.kite\.trade/orders)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:graph\.facebook\.com/[^;&|]*/feed\b"
+            r"|api\.twitter\.com/[^;&|]*/tweets\b"
+            r"|discord\.com/api/[^;&|]*/channels/[^/\s]+/messages"
+            r"|slack\.com/api/chat\.postMessage"
+            r"|graph\.instagram\.com/[^;&|]*/media\b"
+            r"|api\.linkedin\.com/[^;&|]*/ugcPosts"
+            r"|googleapis\.com/upload/youtube/"
+            r"|googleapis\.com/youtube/[^;&|]*uploadType=)"
+            r"[^;&|]*(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)[^;&|]*"
+            r"(?:graph\.facebook\.com/[^;&|]*/feed\b"
+            r"|api\.twitter\.com/[^;&|]*/tweets\b"
+            r"|discord\.com/api/[^;&|]*/channels/[^/\s]+/messages"
+            r"|slack\.com/api/chat\.postMessage"
+            r"|graph\.instagram\.com/[^;&|]*/media\b"
+            r"|api\.linkedin\.com/[^;&|]*/ugcPosts"
+            r"|googleapis\.com/upload/youtube/"
+            r"|googleapis\.com/youtube/[^;&|]*uploadType=)"
+            r"|\bwrangler\s+pages\s+deploy\b"
+            r"|\bgh\s+pr\s+create\b|\bglab\s+mr\s+create\b"
+            r"|\bminikube\s+delete\b"
+            r"|\bkind\s+delete\s+cluster\b"
+            r"|\bxattr\b[^;&|]*\s-d\s+com\.apple\.quarantine\b"
+            r"|\bchown\b[^;&|]*(?:\s-R\b|--recursive\b)"),
+        "Sending email or a message, spending through a "
+        "payment/trading API, publishing a post or deploy, "
+        "deleting a local cluster or weakening host "
+        "security is hard to undo — confirm the "
+        "recipient/target first.",
+    ),
 ]
 
 # P51B2-C: safe mentions (one echo/grep/cat segment, no

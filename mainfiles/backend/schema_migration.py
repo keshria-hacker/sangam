@@ -543,6 +543,8 @@ _LOOK_OPTIONS = {
     "homeRecentChats": ("3", "5", "8"),
     # P51B6-C mirror: quote-in-draft style.
     "quoteStyle": ("quote", "plain"),
+    # P51B11-C mirror: message text direction.
+    "chatDirection": ("auto", "ltr", "rtl"),
 }
 _LOOK_NUMBER_RANGES = {
     "fontSize": (11, 20), "uiScale": (0.9, 1.5), "sidebarWidth": (220, 420),

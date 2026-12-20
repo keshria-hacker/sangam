@@ -11,12 +11,13 @@ Code Agent's prompt when relevant to the task.
 from __future__ import annotations
 
 import json
+import os
 import threading
 from pathlib import Path
 
 from .json_store import atomic_write_text
 
-_PATH = Path(__file__).resolve().parent / "instincts.json"
+_PATH = Path(os.environ.get("SANGAM_INSTINCTS_PATH") or Path(__file__).resolve().parent / "instincts.json")  # frozen desktop: SangamData
 _lock = threading.RLock()
 
 # Seed instincts — generally useful coding patterns

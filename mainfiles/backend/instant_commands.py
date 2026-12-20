@@ -5332,9 +5332,11 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     # kitna hota hai", "sava lakh matlab kitna", "ढाई लाख कितना
     # होता है" — while "1.5 lakh kitna hota hai" worked. The
     # Hindi number phrase already values them exactly.
+    # P51B11-B: the सौ/sau scale ("dedh sau kitna hota hai",
+    # "डेढ़ सौ कितना होता है") fell through likewise.
     frac_scale = re.fullmatch(
-        r"(.+?) (thousand|hazaar|hazar|lakh|crore|हजार|हज़ार|"
-        r"लाख|करोड़) "
+        r"(.+?) (thousand|hazaar|hazar|lakh|crore|sau|हजार|हज़ार|"
+        r"लाख|करोड़|सौ) "
         r"(?:kitna(?: hota hai| hai| hoga)?|matlab kitna|"
         r"कितना(?: होता है| है| होगा)?|in numbers|means how much)",
         low)
@@ -5344,14 +5346,16 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
         scale_word = frac_scale.group(2)
         scale_v = {"thousand": 10**3, "hazaar": 10**3,
                    "hazar": 10**3, "हजार": 10**3, "हज़ार": 10**3,
-                   "lakh": 10**5, "लाख": 10**5,
+                   "lakh": 10**5, "लाख": 10**5, "sau": 100,
+                   "सौ": 100,
                    "crore": 10**7, "करोड़": 10**7}[scale_word]
         if phrase is not None and 0 <= phrase / scale_v <= 10**6:
             return {"command": "indian_scale",
                     "value": phrase / scale_v,
                     "word": {"हजार": "thousand", "हज़ार": "thousand",
                              "hazaar": "thousand",
-                             "hazar": "thousand",
+                             "hazar": "thousand", "sau": "hundred",
+                             "सौ": "hundred",
                              "लाख": "lakh",
                              "करोड़": "crore"}.get(scale_word,
                                                   scale_word),
@@ -5403,6 +5407,9 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
                "parso ka din batao",
                # P51B6-B: date twins of the parso day forms.
                "parso kya date hai", "parso kya date hogi",
+               # P51B11-B: "parso kaun sa din hai" fell
+               # through while the hoga/konsa twins worked.
+               "parso kaun sa din hai",
                "parso kaun sa din hoga"):
         return {"command": "relative_date", "days": 2}
     analyze50 = re.fullmatch(

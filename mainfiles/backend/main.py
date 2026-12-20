@@ -9,6 +9,7 @@ import time
 import uuid
 from collections.abc import Callable
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
@@ -88,12 +89,16 @@ _add_log_sink(
     backtrace=False,
 )
 # Also log to file with rotation for persistence
+# Frozen desktop points SANGAM_LOG_DIR at SangamData/logs: BASE_DIR
+# is the bundle _internal folder there (program folder, lost on
+# update, possibly read-only).
+_LOG_DIR = Path(os.environ.get("SANGAM_LOG_DIR") or BASE_DIR / "logs")
 try:
-    (BASE_DIR / "logs").mkdir(parents=True, exist_ok=True)
+    _LOG_DIR.mkdir(parents=True, exist_ok=True)
 except Exception:  # noqa: BLE001 — read-only install still serves
     pass
 _add_log_sink(
-    BASE_DIR / "logs" / "app.log",
+    _LOG_DIR / "app.log",
     rotation="10 MB",
     retention="7 days",
     compression="gz",
@@ -502,8 +507,14 @@ def create_app() -> FastAPI:
         EXTENSION_REGISTRATION_SKIPPED.clear()
         # Ensure required directories exist
         settings.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-        (BASE_DIR / "history").mkdir(parents=True, exist_ok=True)
-        (BASE_DIR / "logs").mkdir(parents=True, exist_ok=True)
+        # Best effort: frozen, BASE_DIR is the program folder and may
+        # be read-only; user stores live in SangamData via env, so a
+        # failed mkdir here must not stop Sangam opening.
+        for _dir in (BASE_DIR / "history", _LOG_DIR):
+            try:
+                _dir.mkdir(parents=True, exist_ok=True)
+            except OSError:
+                pass
         await init_db()
         # Model gateway: legacy installs stored the configured gateway
         # API key under the old provider id; migrate it once so the

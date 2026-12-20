@@ -862,6 +862,14 @@ _SECRET_PATTERNS = [
     re.compile(r"\bpdl_(?:live|sdbx)_apikey_[A-Za-z0-9_\-]{20,}"),
     re.compile(r"\bsntry[us]_[A-Za-z0-9_\-]{32,}"),
     re.compile(r"\bAAAA[A-Za-z0-9_\-]{7}:APA91b[A-Za-z0-9_\-]{20,}"),
+    # P51B11-E: bare shapes that still rode through both
+    # lists — Checkout.com sk_sbox_ secret, Cashfree
+    # cfsk_ma_prod/test, Mollie test_ key (live_ was known),
+    # Bitbucket ATBB app password. Mirrored exactly.
+    re.compile(r"\bsk_sbox_[A-Za-z0-9]{16,}"),
+    re.compile(r"\bcfsk_ma_(?:prod|test)_[A-Za-z0-9]{16,}"),
+    re.compile(r"\btest_(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{24,}"),
+    re.compile(r"\bATBB[A-Za-z0-9]{20,}"),
     re.compile(r"(?i)(\b(?:password|passwd|passphrase|api[ _\-]?key|access[ _\-]?token|client[ _\-]?secret|secret|token)\s*(?:->|\u2192|[-\u2013\u2014])\s*)(?=[^\s]*\d)[^\s]{4,}"),
     re.compile(r"(?i)(?<![A-Za-z0-9_])((?:recovery|backup) phrase\s*(?:is\s+|[:=]\s*))[a-z]+(?: [a-z]+){11,23}"),
     re.compile(r"(?i)(?<![A-Za-z0-9_])(key\s*[:=]\s*['\"]?)(?=[^\s,'\";]*\d)[^\s,'\";]{16,}"),

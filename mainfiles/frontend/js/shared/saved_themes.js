@@ -92,6 +92,10 @@ export const LOOK_OPTIONS = {
   homeRecentChats: ['3', '5', '8'],
   // P51B6-C: how a quote lands in the draft is part of the look too.
   quoteStyle: ['quote', 'plain'],
+  // P51B11-C: message text direction is pure display; it escaped
+  // the look, so Paper read Current with messages flipped RTL and
+  // saved themes dropped it.
+  chatDirection: ['auto', 'ltr', 'rtl'],
 };
 export const LOOK_NUMBER_RANGES = {
   fontSize: [11, 20], uiScale: [0.9, 1.5], sidebarWidth: [220, 420],

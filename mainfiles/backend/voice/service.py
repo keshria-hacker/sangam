@@ -200,6 +200,21 @@ def tts_speed_supported() -> bool:
     return bool(engine) and _accepts(engine.synthesize, "speed")  # type: ignore[union-attr]
 
 
+def _no_tts_message() -> str:
+    """Plain no-engine state with a next step (P51B11-B:
+    chunked TTS said only "No TTS engine available.")."""
+    local_base = configured_base_url()
+    if local_base:
+        return (
+            f"Local speech engine at {local_base} is unreachable. "
+            "Check the engine is running, then Test connection "
+            "in Voice settings.")
+    return (
+        "No TTS engine available — spoken replies are not set "
+        "up on this Sangam yet, so nothing was spoken. Set up "
+        "a local speech engine in Settings, then try again.")
+
+
 def synthesize(text: str, voice_id: str | None = None,
                speed: float | None = None) -> tuple[bytes, str]:
     """Text -> (wav_bytes, mime). Raises VoiceError on any failure."""
@@ -212,17 +227,7 @@ def synthesize(text: str, voice_id: str | None = None,
         )
     engine = _tts()
     if engine is None:
-        local_base = configured_base_url()
-        if local_base:
-            raise VoiceError(
-                f"Local speech engine at {local_base} is unreachable. "
-                "Check the engine is running, then Test connection in Voice settings."
-            )
-        raise VoiceError(
-            "No TTS engine available — spoken replies are not set up on "
-            "this Sangam yet, so nothing was spoken. Set up a local "
-            "speech engine in Settings, then try again."
-        )
+        raise VoiceError(_no_tts_message())
     # FIX9-CHAT: a non-finite/absurd speed never reaches an engine.
     import math as _math
 
@@ -492,7 +497,7 @@ def synthesize_chunked(text: str, voice_id: str | None = None,
     chunks = chunk_text(cleaned, max_chars=max_chars)
     engine = _tts()
     if engine is None:
-        raise VoiceError("No TTS engine available.")
+        raise VoiceError(_no_tts_message())
     parts, mime = [], None
     for chunk in chunks:
         # FIX10-CHAT: same plain-failure floor as synthesize() —

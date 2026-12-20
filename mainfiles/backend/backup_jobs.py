@@ -63,7 +63,11 @@ def backup_out(row: BackupRun) -> dict:
 
 
 def default_destination() -> Path:
-    return BASE_DIR / "history" / "backups"
+    # Frozen desktop points this at SangamData/history/backups:
+    # BASE_DIR is the bundle _internal folder there, so the default
+    # put backups inside the program folder (lost on update).
+    override = os.environ.get("SANGAM_BACKUP_DIR", "").strip()
+    return Path(override) if override else BASE_DIR / "history" / "backups"
 
 
 def live_db_path() -> Path | None:

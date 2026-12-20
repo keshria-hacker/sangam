@@ -72,14 +72,22 @@ _EMAIL_RE = re.compile(
 _HINDI_MONTHS = (
     r"जनवरी|फ़रवरी|फरवरी|मार्च|अप्रैल|मई|जून|जुलाई|अगस्त|"
     r"सितंबर|सितम्बर|अक्टूबर|अक्तूबर|नवंबर|नवम्बर|दिसंबर|दिसम्बर")
+_EN_MONTHS = (
+    r"(?:January|February|March|April|May|June|July|August|"
+    r"September|October|November|December|Jan|Feb|Mar|Apr|Jun|"
+    r"Jul|Aug|Sept|Sep|Oct|Nov|Dec)\.?")
 _DATE_RE = re.compile(
-    r"\b(?:\d{4}-\d{2}-\d{2}|\d{1,2}/\d{1,2}/\d{4}|"
-    r"(?:January|February|March|April|May|June|July|August|September|October|November|December)"
-    r"\s+\d{1,2},\s+\d{4}|\d{1,2}\s+(?:January|February|March|April|May|June|July|August|"
-    r"September|October|November|December)\s+\d{4}"
+    r"\b(?:\d{4}-\d{2}-\d{2}|\d{1,2}[/\-.]\d{1,2}[/\-.]\d{4}|"
+    # P51B11-B: abbreviated/ordinal month dates ("15 Aug 2026",
+    # "15th August 2026", "Aug 15th, 2026") and the Indian
+    # dash/dot forms ("15-08-2026") extracted as nothing while
+    # Analyze and the sheet already read them; a comma after
+    # the Hindi month ("15 अगस्त, 2026") likewise.
+    + _EN_MONTHS + r"\s+\d{1,2}(?:st|nd|rd|th)?,?\s+\d{4}"
+    r"|\d{1,2}(?:st|nd|rd|th)?\s+" + _EN_MONTHS + r",?\s+\d{4}"
     # P51B5-B: a Hindi date ("15 अगस्त 2026") extracted as
     # nothing while its English twin worked.
-    r"|\d{1,2}\s+(?:" + _HINDI_MONTHS + r")\s+\d{4}"
+    r"|\d{1,2}\s+(?:" + _HINDI_MONTHS + r"),?\s+\d{4}"
     r"|(?:" + _HINDI_MONTHS + r")\s+\d{1,2},?\s+\d{4})\b"
 )
 # P51B7-C: the shape alone extracted impossible calendar dates
@@ -89,6 +97,9 @@ _MONTH_NUMBERS = {
     "january": 1, "february": 2, "march": 3, "april": 4, "may": 5,
     "june": 6, "july": 7, "august": 8, "september": 9, "october": 10,
     "november": 11, "december": 12,
+    "jan": 1, "feb": 2, "mar": 3, "apr": 4, "jun": 6, "jul": 7,
+    "aug": 8, "sep": 9, "sept": 9, "oct": 10, "nov": 11,
+    "dec": 12,
     "जनवरी": 1, "फ़रवरी": 2, "फरवरी": 2, "मार्च": 3, "अप्रैल": 4,
     "मई": 5, "जून": 6, "जुलाई": 7, "अगस्त": 8, "सितंबर": 9,
     "सितम्बर": 9, "अक्टूबर": 10, "अक्तूबर": 10, "नवंबर": 11,
@@ -140,7 +151,8 @@ _AMOUNT = r"\d(?:[\d,]*\d)?(?:\.\d{1,2})?"
 # (only Hindi word numbers were, below). रुपए is the other
 # common spelling of रुपये.
 _HINDI_SCALE = r"(?:लाख|करोड़|हजार|हज़ार)"
-_HINDI_RUPEE = r"(?:रुपये|रुपए|रुपया)"
+# P51B11-B: रूपये/रूपए (the other common spelling) missed.
+_HINDI_RUPEE = r"(?:रुपये|रुपए|रुपया|रूपये|रूपए)"
 _MONEY_RE = re.compile(
     r"(?:\$|£|€|₹|\b(?:USD|INR|Rs)\.?\s?)\s?" + _AMOUNT +
     r"(?:\s?(?:lakh|lakhs|crore|crores)(?:\s?rupees?)?"
@@ -158,7 +170,11 @@ _MONEY_RE = re.compile(
     # "1,00,000/-" extracted as nothing, while Analyze and the
     # sheet already read it as the amount it plainly is.
     r"|\b" + _AMOUNT + r"/-(?:\s?" + _HINDI_RUPEE + r")?"
-    r"|" + _HINDI_RUPEE + r"\s?" + _AMOUNT + r"/-",
+    r"|" + _HINDI_RUPEE + r"\s?" + _AMOUNT + r"/-"
+    # P51B11-B: "रुपया 500" / "रूपये 500" (rupee word first,
+    # no invoice slash) extracted as nothing.
+    r"|" + _HINDI_RUPEE + r"\s?" + _AMOUNT +
+    r"(?:\s?" + _HINDI_SCALE + r")?",
     re.IGNORECASE)
 # P51B5-B: "10 प्रतिशत" / "10 percent" extracted as nothing.
 _HINDI_WORD_NUM = (
@@ -169,7 +185,10 @@ _HINDI_WORD_NUM = (
 # states an amount) extracted as nothing while digit forms worked.
 _MONEY_WORD_RE = re.compile(
     _HINDI_WORD_NUM + r"(?:\s+" + _HINDI_WORD_NUM + r")*"
-    r"\s+(?:लाख|करोड़|हजार|हज़ार)?\s*(?:रुपये|रुपए|रुपया|रु\.)")
+    # P51B11-B: "पाँच लाख" (word number + scale, no rupee
+    # word) extracted as nothing while digit "1 लाख" counted.
+    r"\s+(?:(?:लाख|करोड़|हजार|हज़ार)(?:\s+" + _HINDI_RUPEE + r")?"
+    r"|" + _HINDI_RUPEE + r"|रु\.)")
 # P51B10-B: Hindi fraction amounts — "डेढ़ लाख रुपये" (1.5 lakh),
 # "ढाई हजार", "सवा लाख", "आधा लाख", "पौने दो लाख" (1.75 lakh),
 # "साढ़े तीन हजार", "सवा दो लाख" (2.25 lakh) — extracted as
@@ -182,6 +201,13 @@ _MONEY_FRACTION_RE = re.compile(
     r"(?:(?:डेढ़|ढाई|आधा|सवा(?:\s+" + _HINDI_WORD_NUM + r")?)\s+"
     r"|(?:पौने|साढ़े)\s+" + _HINDI_WORD_NUM + r"\s+)"
     + _HINDI_SCALE + r"(?:\s+" + _HINDI_RUPEE + r")?"
+    # P51B11-B: fraction + सौ ("डेढ़ सौ रुपये" = 150) extracted
+    # as the contained "सौ रुपये" — a smaller amount than
+    # stated; "पौने तीन सौ रुपये" as "तीन सौ रुपये" (larger).
+    # सौ needs the rupee word (a bare hundred is a quantity).
+    r"|(?:(?:डेढ़|ढाई|आधा|सवा(?:\s+" + _HINDI_WORD_NUM + r")?)\s+"
+    r"|(?:पौने|साढ़े)\s+" + _HINDI_WORD_NUM + r"\s+)"
+    r"सौ\s+" + _HINDI_RUPEE +
     r"|(?:डेढ़|ढाई|सवा|आधा)\s+" + _HINDI_RUPEE)
 _PERCENT_RE = re.compile(
     r"\b\d+(?:\.\d+)?\s?(?:%|percent\b|प्रतिशत)"

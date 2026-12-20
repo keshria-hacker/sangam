@@ -41,6 +41,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import os
 import shutil
 import subprocess
 import sys
@@ -794,6 +795,15 @@ class DraftSaveIn(BaseModel):
     assertions: list[str] = Field(default_factory=list)
 
 
+def _skill_drafts_root() -> Path:
+    """Draft skills folder; frozen desktop points it at SangamData
+    (the bundle _internal/config is program folder, lost on update)."""
+    override = os.environ.get("SANGAM_SKILL_DRAFTS_ROOT", "").strip()
+    if override:
+        return Path(override)
+    return Path(__file__).resolve().parents[2] / "config" / "skill-drafts"
+
+
 @router.post("/drafts/save")
 async def save_skill_draft(payload: DraftSaveIn):
     from ..skills.creator import draft_skill
@@ -801,7 +811,7 @@ async def save_skill_draft(payload: DraftSaveIn):
     safe = "".join(c if c.isalnum() or c in "-_" else "-" for c in payload.name)[:80]
     if not safe:
         raise HTTPException(422, "draft name must contain a usable slug")
-    drafts_root = Path(__file__).resolve().parents[2] / "config" / "skill-drafts"
+    drafts_root = _skill_drafts_root()
     try:
         md = draft_skill(drafts_root / safe, payload.name, payload.description,
                          payload.body, category=payload.category,
@@ -830,7 +840,7 @@ class ScaffoldIn(BaseModel):
 
 @router.post("/scaffold")
 async def scaffold_skill_endpoint(payload: ScaffoldIn):
-    drafts_root = Path(__file__).resolve().parents[2] / "config" / "skill-drafts"
+    drafts_root = _skill_drafts_root()
     safe = "".join(c if c.isalnum() or c in "-_" else "-" for c in payload.name)[:80]
     if not safe or safe != payload.name:
         raise HTTPException(
