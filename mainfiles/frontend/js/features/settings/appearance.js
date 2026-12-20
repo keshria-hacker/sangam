@@ -132,8 +132,16 @@ export function applyPreferences() {
   const img = String(getSetting('chatBackgroundImage') || '').trim();
   if (art && art.group !== 'welcome') {
     const artUrl = new URL(backgroundVariant(art.id), document.baseURI).href;
+    const artPos = `${art.focal[0]}% ${art.focal[1]}%`;
     document.body.style.setProperty('--chat-bg-image', `url("${artUrl}")`);
-    document.body.style.setProperty('--chat-bg-position', `${art.focal[0]}% ${art.focal[1]}%`);
+    document.body.style.setProperty('--chat-bg-position', artPos);
+    // P51B22-C: cache the resolved variant so the pre-paint script
+    // in index.html can paint scene/god artwork before boot (it
+    // only trusts the cache when the saved id still matches).
+    try {
+      localStorage.setItem('sangam:bg-art',
+        JSON.stringify([art.id, artUrl, artPos]));
+    } catch { /* private mode: boot still paints it */ }
   } else if (/^(https?:|data:image\/|\/)/.test(img)) {
     document.body.style.setProperty('--chat-bg-image', `url("${img.replace(/"/g, '')}")`);
     document.body.style.removeProperty('--chat-bg-position');

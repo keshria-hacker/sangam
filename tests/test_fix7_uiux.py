@@ -36,7 +36,7 @@ def test_field_boundaries_reach_nontext_contrast():
 
 def test_auth_primary_targets_44():
     assert ".auth-submit{min-height:44px;}" in CSS
-    assert ".auth-forgot-link .auth-link-btn{min-height:44px;}" in CSS
+    assert ".auth-forgot-link .auth-link-btn{min-height:44px;" in CSS  # P51B22-C dead dup removed
 
 
 def test_format_pill_hit_halo_and_format_bar_targets():

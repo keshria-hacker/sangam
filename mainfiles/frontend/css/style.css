@@ -297,7 +297,9 @@ input[type="range"],input[type="color"]{background:none; border:none; padding:0;
 input[type="range"]{min-height:32px;}
 input:focus,select:focus,textarea:focus{outline:none; border-color:var(--accent);}
 [aria-invalid="true"]{border-color:var(--danger)!important;}
-a{color:var(--accent);}
+/* P51B22-C: links take the text-safe accent variant (accent
+   itself measured 3.86-4.18:1 on worst-case artwork). */
+a{color:var(--accent-soft);}
 ::selection{background:rgba(var(--accent-rgb),.16);}
 
 /* Scrollbars */
@@ -810,11 +812,6 @@ button:active, .model-option:active, .suggestion-card:active,
 .sidebar-resize:focus-visible::after,
 .sidebar.is-resizing .sidebar-resize::after{background:rgba(var(--accent-rgb),.55);}
 .sidebar.is-resizing{transition:none;}
-/* "Sidebar edge line" setting (body[data-pref-sidebar-border], applied
-   by appearance.js applyPreferences): soft = the default hairline
-   above; hidden removes it; clear strengthens it. Colour only, so a
-   closed sidebar (border-right:none) and the mobile drawer shadow
-   are untouched, and resizing works in every mode. */
 body[data-pref-sidebar-border="hidden"] .app-shell .sidebar{border-right-color:transparent;}
 body[data-pref-sidebar-border="clear"] .app-shell .sidebar{border-right-color:var(--border);}
 
@@ -1924,7 +1921,6 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
 .code-block pre{margin:0; overflow-x:auto;}
 .code-block-controls{display:flex; flex-wrap:wrap; justify-content:flex-end; gap:var(--space-3); padding:var(--space-3) var(--space-4);}
 .code-block-controls [hidden]{display:none;}
-.code-document-status:empty{display:none;}
 .code-document-status{flex-basis:100%; text-align:end; overflow-wrap:anywhere;}
 .code-block pre{max-height:22rem;}
 .code-block.code-expanded pre{max-height:none;}
@@ -2141,7 +2137,6 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
   border-radius:var(--radius-sm); padding:var(--space-4) var(--space-6); font-size:var(--text-meta);
   transition:background var(--dur-fast) var(--ease);
 }
-.msg-reasoning details:hover{background:color-mix(in srgb, var(--reasoning-soft) 60%, var(--bg-elevated));}
 .msg-reasoning summary{
   cursor:pointer; font-weight:600; color:var(--text-secondary);
   font-size:var(--text-xs); text-transform:uppercase; letter-spacing:.03em;
@@ -3428,7 +3423,6 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
   .model-selector-btn{max-width:100%; overflow:hidden;}
   .model-provider{display:none;}
   .model-selector-btn .status-dot{margin-left:auto;}
-  .icon-btn{width:40px; height:40px;}
   .icon-btn.ghost{width:36px; height:36px;}
   /* Q2: the model name stays readable on phones — truncated with an
      ellipsis when long, never hidden down to bare dots. The provider
@@ -3439,12 +3433,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
   .composer-wrap{padding:0 var(--space-5) var(--space-6);}
   .composer{border-radius:18px; padding:var(--space-3) var(--space-4) var(--space-2);}
   .composer-controls{gap:var(--space-3); padding-left:var(--space-1); padding-right:var(--space-1);}
-  /* D-P4-A1-4 (supersedes D-POL-2, R-45): the one-row horizontal
-     scroller hid Tune / Runs / the token counter behind an invisible
-     scroll at 390px — no cue, hidden scrollbar. The footer wraps
-     instead; wrap only takes effect where the row does not fit, so
-     wider widths keep one row, and no control is hidden. */
-  .composer-controls{flex-wrap:wrap; overflow-x:visible;}
+    .composer-controls{flex-wrap:wrap; overflow-x:visible;}
   .composer-controls>*{flex:none;}
   .welcome-screen h1{font-size:var(--text-display);}
   .welcome-keyhints{font-size:var(--text-label); gap:var(--space-2);}
@@ -4477,7 +4466,7 @@ body[data-pref-code-lines-wrap="true"] .code-block pre code{white-space:pre-wrap
    assistant in a white/black card and the user in a huge brown box
    */
 body[data-pref-chat-bubble="true"] .msg.user .msg-content{
-  background:color-mix(in srgb,var(--accent) 16%,var(--user-bubble));
+  background:color-mix(in srgb,var(--accent) 7%,var(--user-bubble));
   border-color:var(--border-strong);}
 body[data-pref-fade-streaming-text="true"] .msg.streaming .msg-body{animation:pref-fade .45s ease;}
 @keyframes pref-fade{from{opacity:.35}to{opacity:1}}
@@ -4492,11 +4481,11 @@ body[data-pref-accessibility-mode="true"] input[type="checkbox"],body[data-pref-
 body[data-pref-chat-background="gradient"] .chat-view::before{background:radial-gradient(60% 50% at 50% 0%,rgba(var(--accent-rgb),.18),transparent 70%);}
 body[data-pref-chat-background="dots"] .chat-view::before{background-image:radial-gradient(color-mix(in srgb,var(--border-strong) 45%,transparent) 1px,transparent 1px);background-size:22px 22px;}
 body[data-pref-chat-background="grid"] .chat-view::before{background-image:linear-gradient(color-mix(in srgb,var(--border-soft) 70%,transparent) 1px,transparent 1px),linear-gradient(90deg,color-mix(in srgb,var(--border-soft) 70%,transparent) 1px,transparent 1px);background-size:28px 28px;}
-/* P51B19-C/B20-C: artwork+user-image scrim 72% at .55 cap
-   (secondary >=4.5 worst-case; image kept 58% at full opacity). */
+/* P51B22-C: artwork+user-image scrim 78% at .55 cap (72% left
+   dark tertiary 4.43 and status text <4.5 worst-case). */
 body[data-pref-chat-background="image"] .chat-view::before,
 body[data-pref-chat-background^="scene-"] .chat-view::before,
-body[data-pref-chat-background^="god-"] .chat-view::before{background-image:linear-gradient(color-mix(in srgb,var(--bg-base) 72%,transparent),color-mix(in srgb,var(--bg-base) 72%,transparent)),var(--chat-bg-image,none);background-size:cover;background-position:var(--chat-bg-position,center);opacity:calc(var(--chat-bg-opacity) * .55);}
+body[data-pref-chat-background^="god-"] .chat-view::before{background-image:linear-gradient(color-mix(in srgb,var(--bg-base) 78%,transparent),color-mix(in srgb,var(--bg-base) 78%,transparent)),var(--chat-bg-image,none);background-size:cover;background-position:var(--chat-bg-position,center);opacity:calc(var(--chat-bg-opacity) * .55);}
 .announcement-banner{padding:var(--space-4) var(--space-7);font-size:var(--text-sm);text-align:center;background:var(--info-soft);color:var(--text-primary);border-bottom:1px solid var(--border);}
 .announcement-banner[data-type="warning"]{background:var(--warning-soft);}
 .announcement-banner[data-type="success"]{background:var(--success-soft);}
@@ -5083,7 +5072,7 @@ input[type="color"]{min-height:32px;}
 .toast.warning .toast-icon{color:var(--warning); background:var(--warning-soft);}
 .toast.warning .toast-bar{background:var(--warning);}
 .slide-present-bar{flex-wrap:wrap;justify-content:center;}
-@media (pointer:coarse){.toast-close,.tab .tab-close,.poster-layer-btn,.chat-group-export-btn{width:40px;height:40px;min-width:40px;min-height:40px;}.tab{min-height:40px;}.tab-add{width:40px;height:40px;}}
+@media (pointer:coarse){.toast-close,.tab .tab-close,.poster-layer-btn,.chat-group-export-btn{width:40px;height:40px;min-width:40px;min-height:40px;}}
 
 /* P22-UI15 keyboard blocks, touch resize, screen-capped menus. */
 .slide-block:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px}
@@ -5146,10 +5135,6 @@ body[data-pref-composer-show-token-counter="false"] .token-counter{display:none}
   justify-content:flex-end;font-size:var(--text-meta);color:var(--text-tertiary)}
 .composer-controls>[data-format-toggle]{flex:none}
 @media (max-width:640px){
-  /* FIX3-WB: the model selector shrinks (name ellipsises) so Send
-     stays on the first controls row instead of wrapping alone. */
-  .composer-controls .model-selector{flex:1 1 0;min-width:0}
-  .composer-controls .model-selector-btn{width:100%}
 }
 .composer-meta .token-counter{border-color:transparent;background:transparent;
   color:var(--text-tertiary);min-height:24px;padding:0 var(--space-2)}
@@ -5208,7 +5193,7 @@ body[data-pref-background-scope="everywhere"][data-pref-chat-background="gradien
 body[data-pref-background-scope="everywhere"][data-pref-chat-background="dots"]::before{background-image:radial-gradient(color-mix(in srgb,var(--border-strong) 45%,transparent) 1px,transparent 1px);background-size:22px 22px;}
 body[data-pref-background-scope="everywhere"][data-pref-chat-background="grid"]::before{background-image:linear-gradient(color-mix(in srgb,var(--border-soft) 70%,transparent) 1px,transparent 1px),linear-gradient(90deg,color-mix(in srgb,var(--border-soft) 70%,transparent) 1px,transparent 1px);background-size:28px 28px;}
 body[data-pref-background-scope="everywhere"]:is([data-pref-chat-background="image"],[data-pref-chat-background^="scene-"],[data-pref-chat-background^="god-"])::before{
-  background-image:linear-gradient(color-mix(in srgb,var(--bg-base) 72%,transparent),color-mix(in srgb,var(--bg-base) 72%,transparent)),var(--chat-bg-image,none);
+  background-image:linear-gradient(color-mix(in srgb,var(--bg-base) 78%,transparent),color-mix(in srgb,var(--bg-base) 78%,transparent)),var(--chat-bg-image,none);
   background-size:cover;background-position:var(--chat-bg-position,center);
   opacity:calc(var(--chat-bg-opacity) * .55);
 }
@@ -5225,7 +5210,6 @@ body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="no
    */
 @media (pointer:coarse){
   .icon-btn,.tab-add,.toast-close,.sidebar-drawer-close,.sidebar-search-filter{min-width:44px;min-height:44px;}
-  .tab{min-height:44px;}
 
   .tab .tab-close::after{inset:-6px;}
   .sp-cat,.btn-sm,.pill-control{min-height:44px;}
@@ -5728,11 +5712,6 @@ li.thinking-step-done .thinking-step-text{color:var(--text-tertiary);}
 @media (max-width:760px){
   #knStats{flex:1 1 100%;}
 }
-/* Files mount: generic 110dvh reserve (672px) overshot the settled
-   empty Files panel (about 343px desktop / 563px mobile after the
-   status line stopped skeletonising), so Ask/Add sections bounced
-   into view (desktop CLS 0.048-0.082). Reserve the settled height
-   for Files only; other mounts have nothing below them. */
 [data-kn-mount="files"]:has(>p:only-child){min-height:35.5rem;}
 @media (min-width:761px){
   [data-kn-mount="files"]:has(>p:only-child){min-height:21.5rem;}
@@ -5893,7 +5872,6 @@ select,textarea{
 /* Sign-in measured 40px tall and Forgot password 40px at 360px;
    the primary action on the first screen meets the 44px floor. */
 .auth-submit{min-height:44px;}
-.auth-forgot-link .auth-link-btn{min-height:44px;}
 /* The composer Format pill is deliberately 28px tall on phones so
    the collapsed composer stays one calm row (owner-approved);
    give it a 44px hit area with a halo instead of growing the row,
@@ -5993,14 +5971,6 @@ input[type="range"]{accent-color:var(--accent);}
 .palette-item.selected,.model-option.selected,
 .sg-segment[aria-pressed="true"]{
   box-shadow:inset 0 0 0 1px var(--border-control,var(--border-strong));}
-/* FIX11-UI: toasts sat on the chrome (measured y=14 covering the
-   phone topbar 0-55px and tab strip to 106px; dismiss overlapped
-   the notifications bell 33x19px). They now land below the chrome
-   so tabs, bell and new-tab stay tappable while a notice shows. */
-.toast-container{top:60px;}
-@media (max-width:900px){
-  .toast-container{top:calc(112px + env(safe-area-inset-top));}
-}
 /* FIX11-UI: sidebar resize focus was a 2px 55%-accent line
    (~2.2:1 on paper); full accent, 3px, like the panel divider. */
 .sidebar-resize:focus-visible::after{width:3px;background:var(--accent);}
@@ -6156,11 +6126,6 @@ input[type="range"]{accent-color:var(--accent);}
 .suggestion-card{gap:var(--space-5);padding:var(--space-6) var(--space-7);}
 .suggestion-card i{width:32px;height:32px;flex:0 0 32px;border-radius:var(--radius-10);}
 
-/* 4. Message type: the owner's own words were the smallest text in
-   the chat (13.1px user bubble vs 16px assistant prose vs 14px
-   composer). One reading size for both sides; assistant headings
-   step down from billboard (h2 measured 32px over 16px body) to a
-   document scale; tables/inline code/quote lose the heavy tan. */
 .msg.user .msg-content{
   font-size:calc(var(--text-base) * var(--font-scale));line-height:1.55;
   padding:var(--space-5) var(--space-8);border-radius:18px;}
@@ -6495,7 +6460,6 @@ input[type="range"]{accent-color:var(--accent);}
 .profile-popup-item{min-height:40px;gap:var(--space-6);
   padding:var(--space-4) var(--space-5);font-size:var(--text-sm);margin:0;}
 .profile-popup-divider{margin:var(--space-3) var(--space-5);}
-@media (pointer:coarse){.profile-popup-item{min-height:44px;}}
 
 .pair-card-page [data-pair-body]{display:flex;flex-direction:column;}
 .pair-card-page .auth-field{margin-top:var(--space-10);}
@@ -6693,11 +6657,6 @@ input[type="range"]{accent-color:var(--accent);}
   .suggestion-card{line-height:1.45;}
 }
 
-/* FIX17-UI: premium placement pass (probe_fix17_ui.py, 1440px).
-   Desktop/tablet only (>=641px); phone geometry the owner called
-   okay is untouched. Reference patterns: greeting+composer read as
-   one group, menus anchor chevrons to the menu edge, hover states
-   exist on every control, message chrome says each fact once. */
 @media (min-width:641px){
   
   .chat-scroll:has(.welcome-screen:not(.hidden)) .chat-column{
@@ -6719,13 +6678,7 @@ input[type="range"]{accent-color:var(--accent);}
     font-size:var(--text-body);color:var(--text-primary);}
   .composer-more .pill-control>i:last-child:not(:first-child){
     margin-left:auto;color:var(--text-tertiary);}
-  /* 4. Message meta said the duration twice ("3.0s" beside the
-     author and "Done - 3.2s" under it) and the invisible
-     hover-only clock (52px, opacity 0) left a hole between
-     author and response time. The thinking line owns the
-     duration; the clock collapses until hover/focus so no
-     invisible box holds layout. */
-  .msg:has(.msg-phase-status) .msg-response-time{display:none;}
+    .msg:has(.msg-phase-status) .msg-response-time{display:none;}
   .msg .msg-time{max-width:0;overflow:hidden;white-space:nowrap;
     transition:opacity 150ms ease,max-width 150ms ease;}
   .msg:hover .msg-time,.msg:focus-within .msg-time{max-width:7em;}
@@ -7069,11 +7022,6 @@ input[type="range"]{accent-color:var(--accent);}
     flex:0 0 auto;}
 }
 
-/* FIX39-C: chat media had no size reserve — a generated/attached
-   image (src set after an auth fetch, or lazy) landed at natural
-   size and shoved the reply text below it (CLS), and a tall image
-   could fill the whole phone screen. Reserve a calm 4:3 box at a
-   readable width; the picture fits inside it, never cropped. */
 .msg-media .media-item img{display:block;width:min(480px,100%);
   aspect-ratio:4/3;object-fit:contain;background:var(--bg-surface);
   border:1px solid var(--border-soft);border-radius:var(--radius-sm);}
@@ -7625,7 +7573,7 @@ body{display:flex;flex-direction:column}
 .announcement-banner button{min-width:40px;min-height:40px}
 @media (max-width:640px){.announcement-banner button{min-width:44px;min-height:44px}}
 @media print{body{display:block}}
-.announcement-banner{display:flex;align-items:center;justify-content:center;gap:var(--space-5);padding-block:var(--space-2)}
+.announcement-banner{display:flex;align-items:center;justify-content:center;gap:var(--space-5);padding-block:var(--space-2);max-height:25dvh;overflow-y:auto;overflow-wrap:anywhere}
 .announcement-banner button{margin:0;flex:none}
 
 .toast-container{top:calc(var(--chrome-bottom,43px) + 17px)}

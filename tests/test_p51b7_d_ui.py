@@ -71,7 +71,7 @@ def test_whole_look_every_key_has_a_control():
             + re.findall(r"(\w+): \[", numbers)
             + re.findall(r"'(\w+)'", booleans)
             + re.findall(r"'(\w+)'", strings))
-    assert len(look) == 61, look  # P51B11-C: + chatDirection
+    assert len(look) == 62, look  # P51B11-C chatDirection, P51B19-C banner
     studio = (FE / "js/features/settings/theme_tokens.js").read_text(
         encoding="utf-8")
     groups = studio[studio.index("const DESIGN_GROUPS"):

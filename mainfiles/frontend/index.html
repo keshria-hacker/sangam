@@ -69,6 +69,48 @@ if(k){const s=JSON.parse(localStorage[k]),b=document.body,
  if(s.reduceMotion)b.toggleAttribute('data-reduce-motion',true);
  const im=s.chatBackgroundImage||'';
  if(s.chatBackground==='image'&&/^(https?:|data:image\/|\/)/.test(im))P('--chat-bg-image','url("'+im.replace(/"/g,'')+'")');
+ /* P51B22-C: last of the saved look first — browser chrome colour,
+    code theme, custom fonts/tokens/CSS, banner, scene artwork
+    (resolved variant cached by appearance.js; id must match). */
+ const eff=r.dataset.theme;
+ document.querySelector('meta[name="theme-color"]')?.setAttribute(
+  'content',eff==='light'?'#F3EDE0':eff==='oled'?'#000000':'#1C1A17');
+ const ct=!s.codeTheme||s.codeTheme==='auto'||t==='contrast'
+  ?(eff==='light'?'github':'github-dark'):s.codeTheme;
+ if(/^[a-z-]+$/.test(ct)){const h=document.getElementById('hljs-theme');
+  if(h)h.href='js/vendor/highlight/'+ct+'.min.css';
+  b.dataset.codeTheme=ct;}
+ for(const[key,varn,fb]of[['customFontFamily','--font-body',
+   'ui-sans-serif, system-ui, sans-serif'],['displayFontFamily',
+   '--font-display','ui-sans-serif, system-ui, sans-serif'],
+  ['monoFontFamily','--font-mono','ui-monospace, monospace']]){
+  const f=String(s[key]||'').replace(/[^a-zA-Z0-9 \-]/g,'')
+   .trim().slice(0,80);
+  if(f)P(varn,"'"+f+"', "+fb);}
+ try{for(const[n,v]of Object.entries(
+   JSON.parse(s.customThemeTokens||'{}')))
+  if(/^--[a-z0-9-]+$/.test(n)&&typeof v==='string'&&v.length<200
+   &&!/[;{}<>]|url\(|expression/i.test(v))
+   r.style.setProperty(n,v);}catch(e){}
+ if(s.customCssEnabled&&s.customCss){
+  const css=String(s.customCss).slice(0,8000).split(/(?<=})/)
+   .filter(c=>c.trim()&&!c.includes('<')
+    &&!/@import|url\s*\(|expression\s*\(|javascript:|vbscript:|behavior\s*:|-moz-binding|@font-face|@charset/i.test(c))
+   .join('').trim();
+  if(css){const st=document.createElement('style');
+   st.id='sangam-custom-css';st.textContent=css;
+   document.head.appendChild(st);}}
+ const bt=String(s.announcementBanner||'').trim();
+ if(bt&&sessionStorage.getItem('sangam:banner-dismissed')!==bt){
+  const bn=document.createElement('div');
+  bn.id='announcementBanner';bn.className='announcement-banner';
+  bn.setAttribute('role','status');
+  bn.dataset.type=s.announcementBannerType||'info';
+  bn.textContent=bt;b.prepend(bn);}
+ try{const bg=JSON.parse(localStorage.getItem('sangam:bg-art')||'null');
+  if(bg&&bg[0]===s.chatBackground){
+   P('--chat-bg-image','url("'+String(bg[1]).replace(/"/g,'')+'")');
+   P('--chat-bg-position',bg[2]);}}catch(e){}
 }}catch(e){}
 </script>
 <noscript><div style="padding:2rem;font-family:sans-serif;line-height:1.5"><h1>Sangam needs JavaScript</h1><p>Turn JavaScript on in this browser, then reload this page. Nothing was changed.</p></div></noscript>
