@@ -454,7 +454,21 @@ _SECRET_PATTERNS = [
         r"|(?:ck|cs)_(?:live|test)_[A-Za-z0-9]{16,}"
         r"|pdl_(?:live|sdbx)_apikey_[A-Za-z0-9_-]{20,}"
         r"|sntry[us]_[A-Za-z0-9_-]{32,}"
-        r"|AAAA[A-Za-z0-9_-]{7}:APA91b[A-Za-z0-9_-]{20,}")),
+        r"|AAAA[A-Za-z0-9_-]{7}:APA91b[A-Za-z0-9_-]{20,}"
+        # P51B12-E: the b11 shapes (Checkout/Cashfree/
+        # Mollie-test/Bitbucket) never reached this gate,
+        # and Square/Braintree/Telnyx/Mollie-live/bare
+        # sk_<40>/Mailgun key-<hex> passed it too.
+        r"|sk_sbox_[A-Za-z0-9]{16,}"
+        r"|cfsk_ma_(?:prod|test)_[A-Za-z0-9]{16,}"
+        r"|test_(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{24,}"
+        r"|ATBB[A-Za-z0-9]{20,}"
+        r"|sq0(?:atp|csp)-[A-Za-z0-9_-]{16,}"
+        r"|access_token\$[A-Za-z0-9$._-]{10,}"
+        r"|KEY[0-9A-Fa-f]{48,}"
+        r"|live_(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{24,}"
+        r"|sk_[A-Za-z0-9]{40,}"
+        r"|key-[0-9a-f]{32}\b")),
     ("bearer-token", re.compile(
         r"(?i)Bearer\s+[A-Za-z0-9\-._~+/=]{20,}")),
 ]

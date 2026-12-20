@@ -1406,15 +1406,18 @@ def _literal(raw: str):  # noqa: PLR0911 — one return per accepted shape
 _INDIAN_NUMBER_RE = re.compile(
     # P51B11-B: rupee word first ("रुपया 500") and the
     # रूपये/रूपए spelling were #VALUE!.
+    # P51B12-B: roman "rupaye 500" was #VALUE! (Analyze too).
     r"^(?:rs\.?|inr|रु\.?|रुपये|रुपए|रुपया|रूपये|रूपए|"
-    r"[$€£¥₹])?\s*"
+    r"rupaye|rupya|rupay|[$€£¥₹])?\s*"
     r"([-+]?[0-9][0-9,]*(?:\.[0-9]*)?(?:[eE][-+]?[0-9]+)?)"
     r"\s*(%|/-|(?:lakh|lac|crore|लाख|करोड़|हजार|हज़ार)"
-    r"(?:\s+(?:rupees?|rs\.?|रुपये|रुपए|रुपया|रूपये|रूपए))?"
+    r"(?:\s+(?:rupees?|rupaye|rupya|rupay|rs\.?|रुपये|रुपए|रुपया|रूपये|रूपए))?"
     # P51B10-B: bank "500 Dr" / "1,000 Cr" cells were #VALUE!
     # (Analyze reads them now); Dr is the negative balance
     # sign, Cr positive — never a crore multiplier.
-    r"|rupees?|rs\.?|रुपये|रुपए|रुपया|रूपये|रूपए|रु\.?|"
+    # P51B12-B: "500 rupaye" / "500 dollars" were #VALUE!.
+    r"|rupees?|rupaye|rupya|rupay|dollars?|euros?|pounds?|"
+    r"rs\.?|रुपये|रुपए|रुपया|रूपये|रूपए|रु\.?|"
     r"dr\.?|cr\.?)?$",
     re.IGNORECASE)
 _INDIAN_MULTIPLIERS = {"lakh": 100_000, "lac": 100_000,
@@ -1437,12 +1440,15 @@ def _indian_number(text: str) -> float | None:
     # "dedh lakh") were #VALUE! while "1.5 लाख" counted; the
     # fraction reader is Analyze's, so both surfaces agree.
     from .data_analysis import (  # noqa: PLC0415
-        _fraction_amount, _word_amount)
+        _fraction_amount, _paise_amount, _word_amount)
     fraction = _fraction_amount(folded)
     if fraction is None:
         # P51B11-B: word-number cells ("पाँच लाख",
         # "paanch lakh", "डेढ़ सौ") likewise.
         fraction = _word_amount(folded)
+    if fraction is None:
+        # P51B12-B: paise cells ("500 paise" = 5 rupees).
+        fraction = _paise_amount(folded)
     if fraction is not None:
         value = fraction * sign
         if negative:

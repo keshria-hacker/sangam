@@ -1421,7 +1421,11 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
             "आज कौन सा दिन है", "आज कौनसा दिन है",
             # P51B7-C: same ask, words in the other order.
             "आज का दिन कौन सा है", "आज दिन कौन सा है",
-            "aaj kitni tarikh hai", "आज कितनी तारीख है"):
+            "aaj kitni tarikh hai", "आज कितनी तारीख है",
+            # P51B12-B: "aaj kaun si tarikh hai" fell through
+            # while "aaj kaunsi tareekh hai" worked.
+            "aaj kaun si tarikh hai", "aaj kaun si tareekh hai",
+            "आज कौन सी तारीख है"):
         return {"command": "date"}
     # FIX17-E2E: tomorrow's date/day (EN + Hindi 'kal') fell
     # through to the model; same instant floor as today.
@@ -1461,7 +1465,11 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
                # Hinglish "parso …" worked.
                "परसों कौन सा दिन है", "परसों कौन सा दिन होगा",
                "परसों की तारीख क्या है", "परसों क्या तारीख है",
-               "parso kitni tarikh hai", "परसों कितनी तारीख है"):
+               "parso kitni tarikh hai", "परसों कितनी तारीख है",
+               # P51B12-B: "parso kya din hoga" fell through
+               # while "kal kya din hoga" worked.
+               "parso kya din hoga", "parso kya din hai",
+               "parso kaun sa din hoga", "परसों क्या दिन होगा"):
         return {"command": "date", "offset_days": 2}
     # FIX27-E: "days between 2026-01-01 and 2026-02-01" (the
     # everyday dates tool does this) and "flip a coin" / "roll a
@@ -3161,7 +3169,7 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
         # P51B10-B: "2 kilo me kitne gram", "5 feet me kitne
         # inch", "2 ghante me kitne second", "1 hafte me kitne
         # din" fell through while the km/litre forms worked.
-        r"meters|मीटर|kg|kilo|किलो|litre|litres|लीटर|feet|foot|"
+        r"meters|मीटर|kg|kilo|किलो|litre|litres|liter|liters|लीटर|cm|centimeter|centimeters|सेंटीमीटर|feet|foot|"
         r"फुट|फ़ुट|ghante|ghanta|minute|minutes|hafte|hafta|din) "
         r"(?:me|mein|में) (?:kitne|कितने) "
         r"(meter|meters|मीटर|cm|centimeter|सेंटीमीटर|gram|grams|"
@@ -3181,6 +3189,51 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
                 "text": f"{unit48h.group(1)} "
                         f"{_units48h.get(unit48h.group(2), unit48h.group(2))} to "
                         f"{_units48h.get(unit48h.group(3), unit48h.group(3))}"}
+    # P51B12-B: fraction/word unit amounts ("aadha kilo me
+    # kitne gram", "dedh liter me kitne ml", "do ghante me
+    # kitne minute", "aadha ghanta kitne minute") fell
+    # through while digit forms answered instantly.
+    unit_word48h = re.fullmatch(
+        r"(aadha|dedh|dhai|आधा|डेढ़|ढाई|sava|सवा|paune|पौने|"
+        r"sadhe|साढ़े|ek|do|teen|chaar|paanch|एक|दो|तीन|चार|पाँच)"
+        r"(?: (do|teen|chaar|दो|तीन|चार))?"
+        r" (kilo|kg|किलो|liter|litre|लीटर|ghante|ghanta|घंटे|घंटा|"
+        r"hafte|hafta|हफ़्ते|हफ्ते|din|दिन)"
+        r"(?: (?:me|mein|में))? (?:kitne|कितने) "
+        r"(gram|ग्राम|ml|मिलीलीटर|minute|मिनट|second|सेकंड|"
+        r"ghante|घंटे|din|दिन)"
+        r"(?: hote hain| होते हैं| हैं| hai)?", low)
+    if unit_word48h:
+        _head48h = {"aadha": 0.5, "आधा": 0.5, "dedh": 1.5,
+                    "डेढ़": 1.5, "dhai": 2.5, "ढाई": 2.5,
+                    "ek": 1, "एक": 1, "do": 2, "दो": 2,
+                    "teen": 3, "तीन": 3, "chaar": 4, "चार": 4,
+                    "paanch": 5, "पाँच": 5}
+        _off48h = {"sava": 0.25, "सवा": 0.25, "paune": -0.25,
+                   "पौने": -0.25, "sadhe": 0.5, "साढ़े": 0.5}
+        _small48h = {"do": 2, "दो": 2, "teen": 3, "तीन": 3,
+                     "chaar": 4, "चार": 4}
+        _h48h, _m48h = unit_word48h.group(1), unit_word48h.group(2)
+        if _h48h in _off48h:
+            _v48h = ((_small48h[_m48h] if _m48h else 1)
+                     + _off48h[_h48h])
+        elif _m48h:
+            return None
+        else:
+            _v48h = _head48h[_h48h]
+        _from48h = {"kilo": "kg", "किलो": "kg", "liter": "litre",
+                    "लीटर": "litre", "ghante": "hour",
+                    "ghanta": "hour", "घंटे": "hour",
+                    "घंटा": "hour", "hafte": "week",
+                    "hafta": "week", "हफ़्ते": "week",
+                    "हफ्ते": "week", "din": "day", "दिन": "day"}
+        _to48h = {"ग्राम": "gram", "मिलीलीटर": "ml",
+                  "मिनट": "minute", "सेकंड": "second",
+                  "घंटे": "hour", "दिन": "day"}
+        return {"command": "convert", "explicit": True,
+                "text": f"{_v48h:g} "
+                        f"{_from48h.get(unit_word48h.group(3), unit_word48h.group(3))} to "
+                        f"{_to48h.get(unit_word48h.group(4), unit_word48h.group(4))}"}
     pow48 = re.fullmatch(
         _amt45 + r" ki (?:ghaat|power) (-?\d{1,3})", low)
     if pow48:
@@ -4706,16 +4759,28 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
                         f"{temp_short.group(2)} in "
                         f"{temp_short.group(3)}",
                 "explicit": True}
+    # P51B12-B: Hindi/Hinglish paise twins ("500 rupaye me
+    # kitne paise", "500 रुपये में कितने पैसे होते हैं", "500
+    # paise me kitne rupaye") fell through to the model while
+    # the English forms answered instantly.
     paise = re.fullmatch(
         r"(?:how many paise in " + _amt + r" rupees?"
         r"|" + _amt + r" rupees? in paise"
+        r"|" + _amt + r" (?:rupees?|rupaye|rupya|rupay|रुपये|रुपए)"
+        r" (?:me|mein|में) (?:kitne|कितने) (?:paise|पैसे)"
+        r"(?: (?:hote hain|hote hai|hain|hai|होते हैं|हैं|है))?"
+        r"|" + _amt + r" (?:paise|पैसे)"
+        r" (?:me|mein|में) (?:kitne|कितने)"
+        r" (?:rupees?|rupaye|rupya|rupay|रुपये|रुपए)"
+        r"(?: (?:hote hain|hote hai|hain|hai|होते हैं|हैं|है))?"
         r"|" + _amt + r" paise in rupees?)", low)
     if paise:
         groups = paise.groups()
         vals = [float(x.replace(",", ""))
                 for x in groups if x is not None]
         return {"command": "paise_calc", "amount": vals[0],
-                "to_rupees": groups[2] is not None}
+                "to_rupees": groups[3] is not None
+                or groups[4] is not None}
     pick_num = re.fullmatch(
         r"pick a number (?:between )?(-?\d+) (?:to|and) (-?\d+)",
         low)

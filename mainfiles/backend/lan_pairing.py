@@ -49,6 +49,7 @@ import threading
 import time
 import uuid
 from datetime import UTC, datetime, timedelta
+from pathlib import Path as _Path
 
 from .tolerant_types import TolerantString as String  # FIX4-REL
 from sqlalchemy.orm import Mapped, mapped_column
@@ -71,7 +72,9 @@ PAIRING_BURN_LIMIT = 10           # failed presentations burn one pairing
 POLL_LIMIT = 60                   # claim polls per pairing per minute
 POLL_WINDOW_S = 60
 
-CERT_DIR = BASE_DIR / "config" / "lan-cert"
+# Frozen desktop points this at SangamData (the bundle's
+# _internal/config is the program folder, replaced on update).
+CERT_DIR = _Path(os.environ.get("SANGAM_LAN_CERT_DIR") or BASE_DIR / "config" / "lan-cert")
 CERT_FILE = CERT_DIR / "cert.pem"
 KEY_FILE = CERT_DIR / "key.pem"
 
@@ -509,7 +512,10 @@ def lan_only_virtual() -> bool:
 # beginner would never know) binds the Wi-Fi too. The LanGate still
 # enforces the Settings toggle on every non-loopback request, so the
 # marker alone exposes nothing; turning LAN off removes it.
-LAN_MARKER_FILE = BASE_DIR / "config" / "lan-enabled"
+LAN_MARKER_FILE = _Path(
+    os.environ.get("SANGAM_LAN_MARKER_PATH") or BASE_DIR / "config" / "lan-enabled"
+)
+_LEGACY_LAN_MARKER_FILE = BASE_DIR / "config" / "lan-enabled"
 
 
 def sync_lan_marker(enabled: bool) -> None:
@@ -520,6 +526,12 @@ def sync_lan_marker(enabled: bool) -> None:
             LAN_MARKER_FILE.write_text("1\n", encoding="utf-8")
         else:
             LAN_MARKER_FILE.unlink(missing_ok=True)
+        # Frozen installs before batch 12 recorded the toggle in the
+        # program folder and the shell still honours that marker as a
+        # read fallback — remove it on every toggle so turning LAN
+        # off really turns it off and the state lives in one place.
+        if _LEGACY_LAN_MARKER_FILE != LAN_MARKER_FILE:
+            _LEGACY_LAN_MARKER_FILE.unlink(missing_ok=True)
     except OSError:
         pass  # best-effort; --lan remains the manual route
 

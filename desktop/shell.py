@@ -120,12 +120,22 @@ def lan_marker(root: Path) -> Path:
     """Settings -> Devices LAN toggle marker (backend writes it).
 
     Checkout: mainfiles/config/lan-enabled (start.py's path). Frozen:
-    the backend's BASE_DIR is the bundle's _internal folder, so the
-    marker lands in _internal/config/lan-enabled.
+    SangamData/config/lan-enabled — the marker is user state, and the
+    old _internal/config home was inside the program folder, so
+    replacing the folder on update silently turned LAN pairing off
+    (and a read-only install could not record the toggle at all).
+    backend_env points the backend at the same file.
     """
     if is_frozen():
-        return root / "_internal" / "config" / "lan-enabled"
+        return data_home(root, frozen=True) / "config" / "lan-enabled"
     return root / "mainfiles" / "config" / "lan-enabled"
+
+
+def _legacy_lan_marker(root: Path) -> Path:
+    """Pre-batch-12 frozen marker home (program folder). Read-only
+    fallback so an existing install keeps LAN on after updating;
+    the backend removes it on the next toggle (lan_pairing)."""
+    return root / "_internal" / "config" / "lan-enabled"
 
 
 def lan_requested(root: Path, argv: list[str] | None = None, env: dict | None = None) -> bool:
@@ -135,7 +145,11 @@ def lan_requested(root: Path, argv: list[str] | None = None, env: dict | None = 
     env = os.environ if env is None else env
     if "--no-lan" in argv:
         return False
-    return "--lan" in argv or env.get("SANGAM_LAN") == "1" or lan_marker(root).exists()
+    if "--lan" in argv or env.get("SANGAM_LAN") == "1" or lan_marker(root).exists():
+        return True
+    # Existing frozen installs recorded the toggle in the program
+    # folder; honour it until the backend's next toggle migrates it.
+    return is_frozen() and _legacy_lan_marker(root).exists()
 
 
 # ---------------------------------------------------------------- ports
@@ -346,6 +360,14 @@ def backend_env(
         _set_unless_real("SANGAM_BACKUP_DIR",
                        str(data / "history" / "backups"))
         _set_unless_real("SANGAM_LOG_DIR", str(data / "logs"))
+        # Batch 12: the LAN toggle marker and the LAN TLS cert/key
+        # were the last user stores still in _internal/config (the
+        # program folder): replacing the folder on update silently
+        # turned phone pairing off and threw the cert away.
+        _set_unless_real("SANGAM_LAN_MARKER_PATH",
+                       str(data / "config" / "lan-enabled"))
+        _set_unless_real("SANGAM_LAN_CERT_DIR",
+                       str(data / "config" / "lan-cert"))
     return env
 
 
@@ -943,8 +965,21 @@ def clamp_to_screens(state: dict, screens) -> dict:
             continue
         if w > 0 and h > 0:
             rects.append((x, y, w, h))
-    if not rects or state.get("x") is None or state.get("y") is None:
+    if not rects:
         return state
+    if state.get("x") is None or state.get("y") is None:
+        # First launch (or remember-window off): the OS centres the
+        # window, but the default/saved SIZE was never checked
+        # against the screen — on a 1366x768 laptop at 175% scaling
+        # (~780x439 logical) the 1280x820 default opened wider and
+        # taller than the screen with minimize/maximize/close and
+        # the composer off-screen. Cap the size to the largest
+        # attached screen; position stays the OS's choice.
+        _sx, _sy, sw, sh = max(rects, key=lambda r: r[2] * r[3])
+        out = dict(state)
+        out["width"] = min(int(state["width"]), sw)
+        out["height"] = min(int(state["height"]), sh)
+        return out
     x, y = int(state["x"]), int(state["y"])
     w, h = int(state["width"]), int(state["height"])
     for sx, sy, sw, sh in rects:
@@ -1005,32 +1040,47 @@ def effective_min_size(screens) -> tuple[int, int]:
             rects.append((w, h))
     if not rects:
         return MIN_WIDTH, MIN_HEIGHT
-    widest = max(w for w, _h in rects)
-    tallest = max(h for _w, h in rects)
-    # Floor keeps a bogus tiny screen report from making the
-    # window unusable, but never above the screen itself.
-    return (min(widest, max(480, min(MIN_WIDTH, widest))),
-            min(tallest, max(360, min(MIN_HEIGHT, tallest))))
+    # Per-screen candidates, best area wins: taking the widest
+    # width and tallest height across DIFFERENT monitors (a wide
+    # short ultrawide beside a narrow tall portrait screen) gave a
+    # minimum that fit neither screen. The floor keeps a bogus
+    # tiny screen report from making the window unusable, but
+    # never above the screen itself.
+    candidates = [
+        (min(w, max(480, min(MIN_WIDTH, w))),
+         min(h, max(360, min(MIN_HEIGHT, h))))
+        for w, h in rects
+    ]
+    return max(candidates, key=lambda c: c[0] * c[1])
 
 
 def merge_closing_state(previous: dict, geometry: dict, *, maximized: bool,
-                        remember: bool = True) -> dict:
+                        remember: bool = True, fullscreen: bool = False) -> dict:
     """State to save on close.
 
     Closing while maximized must keep the pre-maximize size/position
     as the restore geometry — saving the maximized rectangle makes
-    "restore" after relaunch a full-screen-sized window. When the
-    user turned remember-window off, only the maximized flag (an
-    explicit start choice via prefs, not geometry) is dropped too:
-    next launch is the calm default.
+    "restore" after relaunch a full-screen-sized window. Full
+    screen is the same trap (the closing geometry is the whole
+    monitor) and so is closing while minimized, where Windows
+    reports the -32000 sentinel position and a taskbar-button size.
+    When the user turned remember-window off, only the maximized
+    flag (an explicit start choice via prefs, not geometry) is
+    dropped too: next launch is the calm default.
     """
     if not remember:
         return {"width": DEFAULT_WIDTH, "height": DEFAULT_HEIGHT,
                 "x": None, "y": None, "maximized": False}
-    if maximized:
+    implausible = (
+        (geometry.get("x") is not None and geometry["x"] <= -10000)
+        or (geometry.get("y") is not None and geometry["y"] <= -10000)
+        or (geometry.get("width") or 0) < 320
+        or (geometry.get("height") or 0) < 240
+    )
+    if maximized or fullscreen or implausible:
         return {"width": previous["width"], "height": previous["height"],
                 "x": previous.get("x"), "y": previous.get("y"),
-                "maximized": True}
+                "maximized": bool(maximized)}
     return {"width": geometry.get("width", previous["width"]),
             "height": geometry.get("height", previous["height"]),
             "x": geometry.get("x"), "y": geometry.get("y"),
@@ -1092,7 +1142,7 @@ def clamp_geometry(  # noqa: PLR0913,PLR0917 - geometry is four numbers
 
 
 
-def _is_loopback_host(host: str) -> bool:
+def _is_loopback_host(host: str) -> bool:  # noqa: PLR0911 - spelling cases
     """True for every spelling a browser resolves to this machine."""
     if not host:
         return False
@@ -1121,7 +1171,17 @@ def _is_loopback_host(host: str) -> bool:
         # connects to the embedded IPv4 address on dual-stack
         # sockets, but ipaddress does not call it loopback.
         mapped = getattr(addr, "ipv4_mapped", None)
-        return bool(mapped and (mapped.is_loopback or mapped.is_unspecified))
+        if mapped and (mapped.is_loopback or mapped.is_unspecified):
+            return True
+        # 6to4 (2002:7f00:1::) and NAT64 well-known prefix
+        # (64:ff9b::7f00:1) embed the IPv4 they translate to; an
+        # embedded loopback is this machine, never a real remote
+        # host, so refusing it costs no legitimate link.
+        embedded = getattr(addr, "sixtofour", None)
+        if embedded is None and addr in ipaddress.ip_network("64:ff9b::/96"):
+            embedded = ipaddress.IPv4Address(int(addr) & 0xFFFFFFFF)
+        return bool(embedded and (embedded.is_loopback
+                                  or embedded.is_unspecified))
     # inet_aton spellings browsers accept for IPv4: 127.1, a single
     # decimal/hex/octal number, dotted octal parts.
     try:
@@ -1364,7 +1424,20 @@ class WindowBridge:
         # browser end up disagreeing about where a link goes.
         if any(ord(ch) <= 0x20 or ord(ch) == 0x7F for ch in url):
             return False
-        parsed = urlparse(url)
+        # WHATWG URL parsing treats a backslash as a slash in
+        # http/https URLs, so the browser reads
+        # http://127.0.0.1:8001\@evil.example/ as host
+        # 127.0.0.1:8001 (Sangam itself!) while urlparse read the
+        # host as evil.example and let it open in the browser.
+        # Normalise the same way before judging; the opener still
+        # receives the original, which the browser reads identically.
+        try:
+            parsed = urlparse(url.replace("\\", "/"))
+        except ValueError:
+            # Invalid bracketed host (http://[::ffff:127.1]/):
+            # urlparse raises — the bridge must refuse plainly,
+            # never raise into JS.
+            return False
         if parsed.scheme not in ("http", "https") or not parsed.netloc:
             return False
         # Sangam itself must never open in the browser — including
@@ -1375,7 +1448,10 @@ class WindowBridge:
         # sub.localhost, percent-encoded hosts, 127.1, 0.0.0.0,
         # [::], and inet_aton forms (2130706433, 0x7f000001,
         # 0177.0.0.1) all reach the same backend.
-        host = _url_unquote(parsed.hostname or "").lower().rstrip(".")
+        try:
+            host = _url_unquote(parsed.hostname or "").lower().rstrip(".")
+        except ValueError:
+            return False
         if not host:
             return False
         try:
@@ -1753,12 +1829,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
         if not prefs["remember_window"]:
             geometry = {"width": DEFAULT_WIDTH, "height": DEFAULT_HEIGHT,
                         "x": None, "y": None, "maximized": False}
-            geometry = clamp_to_screens(
-                {**geometry, "x": 0, "y": 0}, screens) if screens else geometry
-            if screens:
-                geometry["x"] = geometry["y"] = None
-        else:
-            geometry = clamp_to_screens(geometry, screens)
+        geometry = clamp_to_screens(geometry, screens)
         bridge.maximized = bool(geometry["maximized"] or prefs["start_maximized"])
 
         webview.settings["ALLOW_DOWNLOADS"] = True
@@ -1845,7 +1916,8 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
             save_window_state(
                 state_dir,
                 merge_closing_state(previous, geo, maximized=bridge.maximized,
-                                    remember=bridge.prefs["remember_window"]),
+                                    remember=bridge.prefs["remember_window"],
+                                    fullscreen=bridge.fullscreen),
             )
             if backend_proc is not None:
                 stop_backend(backend_proc)

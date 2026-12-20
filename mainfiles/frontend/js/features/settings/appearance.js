@@ -169,8 +169,17 @@ export function applyPreferences() {
     document.body.style.removeProperty('--chat-bg-position');
   }
   applyAnnouncementBanner();
+  syncChromeBottom();
   applyPersonalization();
   checkVersionNotices();
+}
+
+// P51B12-C: fixed toast top assumed default chrome; banners and the
+// largest type look move the tab strip, so publish its real bottom.
+function syncChromeBottom() {
+  const tab = document.getElementById('tabStrip');
+  if (tab) document.documentElement.style.setProperty(
+    '--chrome-bottom', `${Math.round(tab.getBoundingClientRect().bottom)}px`);
 }
 
 // P8-PREF-1: language/direction, own button words, opt-in own CSS.
@@ -273,6 +282,13 @@ export function initAppearance() {
   checkVersionNotices();
   if (wired) return;
   wired = true;
+  // Banner dismiss/offline/LAN changes resize the shell, not settings.
+  if (window.ResizeObserver) {
+    const ro = new ResizeObserver(syncChromeBottom);
+    for (const el of document.querySelectorAll('.app-shell,#tabStrip')) {
+      ro.observe(el);
+    }
+  }
   // D-SB-2: the theme toggle is the mobile-topbar button only now (the
   // sidebar-footer #themeToggle is gone) — class-bound so it keeps
   // working; #themeToggle is not referenced anywhere any more.

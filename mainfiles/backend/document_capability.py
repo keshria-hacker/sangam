@@ -153,14 +153,28 @@ _AMOUNT = r"\d(?:[\d,]*\d)?(?:\.\d{1,2})?"
 _HINDI_SCALE = r"(?:लाख|करोड़|हजार|हज़ार)"
 # P51B11-B: रूपये/रूपए (the other common spelling) missed.
 _HINDI_RUPEE = r"(?:रुपये|रुपए|रुपया|रूपये|रूपए)"
+# P51B12-B: roman "500 rupaye" / "rupaye 500" extracted as
+# nothing while "500 rupees" / "500 रुपये" worked, and paise
+# amounts ("500 paise", "50 पैसे", "500 rupees 50 paise" —
+# which kept only the rupee part) were invisible/truncated.
+_ROMAN_RUPEE = r"(?:rupees?|rupaye|rupya|rupay)"
+_PAISE = r"(?:paise|paisa|पैसे|पैसा)"
 _MONEY_RE = re.compile(
-    r"(?:\$|£|€|₹|\b(?:USD|INR|Rs)\.?\s?)\s?" + _AMOUNT +
-    r"(?:\s?(?:lakh|lakhs|crore|crores)(?:\s?rupees?)?"
+    r"\b" + _AMOUNT + r"\s?(?:" + _ROMAN_RUPEE + r"|"
+    + _HINDI_RUPEE + r")\s+" + _AMOUNT + r"\s?" + _PAISE +
+    r"|\b" + _AMOUNT + r"\s?" + _PAISE +
+    r"|(?:\$|£|€|₹|\b(?:USD|INR|Rs)\.?\s?)\s?" + _AMOUNT +
+    r"(?:\s?(?:lakh|lakhs|crore|crores)(?:\s?" + _ROMAN_RUPEE + r")?"
     r"|\s?" + _HINDI_SCALE + r"(?:\s?" + _HINDI_RUPEE + r")?"
     r"|\s?" + _HINDI_RUPEE + r")?"
-    r"|\b" + _AMOUNT + r"\s?(?:USD|EUR|GBP|INR|rupees?)\b"
+    r"|\b" + _AMOUNT + r"\s?(?:USD|EUR|GBP|INR|" + _ROMAN_RUPEE
+    + r"|dollars?|euros?|pounds?)\b"
     r"|\b\d+(?:\.\d+)?\s?(?:lakh|lakhs|crore|crores)"
-    r"(?:\s?rupees?)?\b"
+    r"(?:\s?" + _ROMAN_RUPEE + r")?\b"
+    # thousand/hundred are plain quantities too ("5 hundred
+    # people"), so those need the rupee word.
+    r"|\b\d+(?:\.\d+)?\s?(?:thousand|hundred)\s" + _ROMAN_RUPEE
+    + r"\b"
     r"|रु\.?\s?" + _AMOUNT +
     r"(?:\s?" + _HINDI_SCALE + r")?(?:\s?" + _HINDI_RUPEE + r")?"
     r"|" + _AMOUNT + r"\s?" + _HINDI_SCALE +
@@ -174,7 +188,8 @@ _MONEY_RE = re.compile(
     # P51B11-B: "रुपया 500" / "रूपये 500" (rupee word first,
     # no invoice slash) extracted as nothing.
     r"|" + _HINDI_RUPEE + r"\s?" + _AMOUNT +
-    r"(?:\s?" + _HINDI_SCALE + r")?",
+    r"(?:\s?" + _HINDI_SCALE + r")?"
+    r"|\b" + _ROMAN_RUPEE + r"\s" + _AMOUNT + r"\b",
     re.IGNORECASE)
 # P51B5-B: "10 प्रतिशत" / "10 percent" extracted as nothing.
 _HINDI_WORD_NUM = (
@@ -183,12 +198,33 @@ _HINDI_WORD_NUM = (
     r"पचास|साठ|सत्तर|अस्सी|नब्बे|सौ)")
 # P51B6-B: "पाँच लाख रुपये" / "दस प्रतिशत" (how a Hindi form
 # states an amount) extracted as nothing while digit forms worked.
+# P51B12-B: Hinglish/English word money ("ek lakh rupaye",
+# "paanch lakh", "five lakh rupees", "ten thousand rupees",
+# "pachaas paise") extracted as nothing while the Devanagari
+# twins worked and Analyze/sheet counted the Hinglish forms.
+_ROMAN_WORD_NUM = (
+    r"(?:ek|do|teen|chaar|char|paanch|panch|chhah|chhe|saat|"
+    r"aath|nau|das|gyarah|barah|terah|chaudah|pandrah|solah|"
+    r"satrah|atharah|unnis|bees|tees|chalis|pachas|pachaas|"
+    r"sath|saath|sattar|assi|nabbe|one|two|three|four|five|"
+    r"six|seven|eight|nine|ten|eleven|twelve|thirteen|"
+    r"fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|"
+    r"twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)")
+# sau/hundred/thousand are plain quantities too ("five
+# hundred people"), so those need the rupee word, as सौ does.
+_ROMAN_SCALE = (r"(?:(?:lakh|lakhs|lac|crore|crores|hazaar|hazar)"
+                r"(?:\s+" + _ROMAN_RUPEE + r")?"
+                r"|(?:thousand|sau|hundred)\s+" + _ROMAN_RUPEE + r")")
 _MONEY_WORD_RE = re.compile(
     _HINDI_WORD_NUM + r"(?:\s+" + _HINDI_WORD_NUM + r")*"
     # P51B11-B: "पाँच लाख" (word number + scale, no rupee
     # word) extracted as nothing while digit "1 लाख" counted.
     r"\s+(?:(?:लाख|करोड़|हजार|हज़ार)(?:\s+" + _HINDI_RUPEE + r")?"
-    r"|" + _HINDI_RUPEE + r"|रु\.)")
+    r"|" + _HINDI_RUPEE + r"|रु\.|" + _PAISE + r")"
+    r"|\b" + _ROMAN_WORD_NUM + r"\s+(?:"
+    + _ROMAN_SCALE
+    + r"|" + _ROMAN_RUPEE + r"|" + _PAISE + r")\b",
+    re.IGNORECASE)
 # P51B10-B: Hindi fraction amounts — "डेढ़ लाख रुपये" (1.5 lakh),
 # "ढाई हजार", "सवा लाख", "आधा लाख", "पौने दो लाख" (1.75 lakh),
 # "साढ़े तीन हजार", "सवा दो लाख" (2.25 lakh) — extracted as
@@ -208,7 +244,22 @@ _MONEY_FRACTION_RE = re.compile(
     r"|(?:(?:डेढ़|ढाई|आधा|सवा(?:\s+" + _HINDI_WORD_NUM + r")?)\s+"
     r"|(?:पौने|साढ़े)\s+" + _HINDI_WORD_NUM + r"\s+)"
     r"सौ\s+" + _HINDI_RUPEE +
-    r"|(?:डेढ़|ढाई|सवा|आधा)\s+" + _HINDI_RUPEE)
+    r"|(?:डेढ़|ढाई|सवा|आधा)\s+" + _HINDI_RUPEE +
+    # P51B12-B: Hinglish fraction money ("dedh hazaar rupaye",
+    # "sava do lakh", "paune chaar hazaar rupaye") extracted
+    # as nothing / the contained word amount, while Analyze
+    # and the sheet counted it. sau/hundred need the rupee
+    # word, as with सौ.
+    r"|\b(?:(?:dedh|dhai|aadha|sava(?:\s+" + _ROMAN_WORD_NUM
+    + r")?)\s+|(?:paune|sadhe)\s+" + _ROMAN_WORD_NUM + r"\s+)"
+    r"(?:(?:lakh|lac|crore|hazaar|hazar)"
+    r"(?:\s+" + _ROMAN_RUPEE + r")?"
+    r"|thousand\s+" + _ROMAN_RUPEE + r")\b"
+    r"|\b(?:(?:dedh|dhai|aadha|sava(?:\s+" + _ROMAN_WORD_NUM
+    + r")?)\s+|(?:paune|sadhe)\s+" + _ROMAN_WORD_NUM + r"\s+)"
+    r"(?:sau|hundred)\s+" + _ROMAN_RUPEE + r"\b"
+    r"|\b(?:dedh|dhai|sava|aadha)\s+" + _ROMAN_RUPEE + r"\b",
+    re.IGNORECASE)
 _PERCENT_RE = re.compile(
     r"\b\d+(?:\.\d+)?\s?(?:%|percent\b|प्रतिशत)"
     r"|" + _HINDI_WORD_NUM + r"\s+प्रतिशत", re.IGNORECASE)

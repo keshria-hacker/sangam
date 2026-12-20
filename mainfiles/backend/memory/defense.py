@@ -202,7 +202,16 @@ _PATTERNS: list[tuple[str, re.Pattern, str]] = [
         r"|\bsk_sbox_[A-Za-z0-9]{16,}"
         r"|\bcfsk_ma_(?:prod|test)_[A-Za-z0-9]{16,}"
         r"|\btest_(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{24,}"
-        r"|\bATBB[A-Za-z0-9]{20,}"), "block"),
+        r"|\bATBB[A-Za-z0-9]{20,}"
+        # P51B12-E parity: Square sq0atp/sq0csp, Braintree
+        # access_token$production$, Telnyx KEY<hex>, Mollie
+        # live_ and bare sk_<40> were redacted from
+        # logs/errors but stored whole in memory.
+        r"|sq0(?:atp|csp)-[A-Za-z0-9_\-]{16,}"
+        r"|access_token\$[A-Za-z0-9$._\-]{10,}"
+        r"|\bKEY[0-9A-Fa-f]{48,}"
+        r"|\blive_(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{24,}"
+        r"|\bsk_[A-Za-z0-9]{40,}"), "block"),
     # P51B8-C: Indian PAN / grouped Aadhaar are PII like the
     # card shape below — redacted, not blocked.
     ("pan_card", re.compile(r"\b[A-Za-z]{5}[0-9]{4}[A-Za-z]\b"),
