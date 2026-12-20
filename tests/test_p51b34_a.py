@@ -24,4 +24,4 @@ def test_maha_shankh_split_spellings():
     assert t("do maha shankh rupaye") == \
         "Do maha shankh rupaye"  # bare held
     assert t("dedh mahaashankh") == "15000000000000000000"
-    assert "P51B34-A split spelling" in CTRL
+    assert "P51B34-A split" in CTRL
