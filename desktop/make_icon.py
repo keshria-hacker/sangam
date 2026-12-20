@@ -29,6 +29,19 @@ small/black/blurry taskbar icon) found the remaining causes:
   the theme filter (``brightness(0)``) would turn a baked tile
   solid black.
 
+Batch 8 (owner still reporting the taskbar icon) found the delivery
+fault the ladder alone could not fix: pywebview hands the .ico to
+``System.Drawing.Icon(path)``, whose constructor returns *the
+smallest image in the file* (16px), and the taskbar upscales that
+one bitmap — a small blur no matter how good the larger entries
+are. ``desktop/shell.py`` now loads exact-DPI small/big icons with
+LoadImage + WM_SETICON. This generator also stops writing every
+entry as PNG: Microsoft's guidance is PNG only for the 256px entry,
+classic 32-bit BMP/DIB for the rest, and .NET Framework's
+System.Drawing mishandles PNG frames in icons (ToBitmap throws /
+legacy defaults) while every loader reads DIB entries. Entries
+below 256 are DIB now; 256 stays PNG.
+
 Every size is rendered individually from the *cropped* mark in
 ``mainfiles/frontend/assets/icon-512.png`` (the high-res current
 logo; cropping here means the icon is correct whether or not
@@ -43,6 +56,8 @@ The generated files are checked in; the build never runs this.
 
 from __future__ import annotations
 
+import io
+import struct
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFilter
@@ -156,15 +171,63 @@ def render_full_bleed(size: int, mark: Image.Image, fill: float) -> Image.Image:
     return img.resize((size, size), Image.LANCZOS).convert("RGB")
 
 
+def _dib_entry(img: Image.Image) -> bytes:
+    """One classic ICO entry: BITMAPINFOHEADER + BGRA XOR mask +
+    1bpp AND mask, both bottom-up. Alpha lives in the XOR mask's
+    fourth byte (32bpp icons); the AND mask marks fully
+    transparent pixels for loaders that ignore alpha."""
+    size = img.width
+    rgba = img.convert("RGBA")
+    xor = bytearray()
+    for y in range(size - 1, -1, -1):
+        for x in range(size):
+            r, g, b, a = rgba.getpixel((x, y))
+            xor += bytes((b, g, r, a))
+    row_bytes = ((size + 31) // 32) * 4  # AND rows pad to 32 bits
+    and_mask = bytearray()
+    for y in range(size - 1, -1, -1):
+        row = bytearray(row_bytes)
+        for x in range(size):
+            if rgba.getpixel((x, y))[3] < 128:
+                row[x // 8] |= 0x80 >> (x % 8)
+        and_mask += row
+    header = struct.pack(
+        "<IiiHHIIiiII", 40, size, size * 2, 1, 32, 0,
+        len(xor) + len(and_mask), 0, 0, 0, 0,
+    )
+    return header + bytes(xor) + bytes(and_mask)
+
+
+def write_ico(path: Path, images: dict[int, Image.Image]) -> None:
+    """Write the .ico: DIB entries below 256px, PNG at 256px
+    (Microsoft's icon guidance; PNG frames at small sizes are the
+    ones .NET Framework's System.Drawing mishandles)."""
+    sizes = sorted(images)
+    payloads = []
+    for size in sizes:
+        if size >= 256:
+            buf = io.BytesIO()
+            images[size].save(buf, format="PNG")
+            payloads.append(buf.getvalue())
+        else:
+            payloads.append(_dib_entry(images[size]))
+    offset = 6 + 16 * len(sizes)
+    out = bytearray(struct.pack("<HHH", 0, 1, len(sizes)))
+    for size, payload in zip(sizes, payloads, strict=True):
+        out += struct.pack(
+            "<BBBBHHII", size % 256, size % 256, 0, 0, 1, 32,
+            len(payload), offset,
+        )
+        offset += len(payload)
+    for payload in payloads:
+        out += payload
+    path.write_bytes(bytes(out))
+
+
 def main() -> int:
     mark = cropped_mark()
     images = {size: render(size, mark) for size in SIZES}
-    images[256].save(
-        TARGET,
-        format="ICO",
-        sizes=[(s, s) for s in SIZES],
-        append_images=[images[s] for s in SIZES if s != 256],
-    )
+    write_ico(TARGET, images)
     print(f"Wrote {TARGET} ({TARGET.stat().st_size} bytes, sizes {sorted(SIZES)})")
     # Glyph height 60% of canvas: its corners stay inside the
     # maskable safe-zone circle (radius 40% of canvas).
