@@ -1,5 +1,8 @@
 # Sangam continuation handoff
 
+## Phase 51 batch 22 (2026-12-20, 8 agents all merged, ZIP 23:00-24:00 IST next)
+A dictation speed fix regex cache + depth; B plain-words project/artifact/memory; C artwork AA probe633/633 banner cap pre-paint; D spec destination spellings + frozen current-code proof fresh SangamData register/login/chat/code42/restart; E security; F docs/ZIP exclusion simulation clean; G installer concurrency/junction/verification 90 tests Windows-unproven; H tabs368 journeys37 e2e14/14 J13 root-cause shielded session close fixed. Seam 93 passed + first-load pin 454,469/455,000. Counts 729/4/0. Next final ZIP build from tracked files + fresh-unzip verify + frozen seam proof. Records P51B22-A..H.md.
+
 ## Phase 51 batch 21 (2026-12-20, 8 agents ALL merged incl D frozen, ZIP 23:00-24:00 IST)
 Owner approved again 20:17 IST, D ran: spec bundling bypasses FIXED (Windows-normalised, config allowlist providers+5 skills, frontend tracked shape, symlink/collect guards, clean tree exactly 374 tracked files), FROZEN Linux proof fresh SangamData ready 31.4s welcome/register201/login/chat/code-run42/restart16.1s login, planted secrets excluded, --check browser-not-open. G installer edge depth 35 tests Windows-unproven. H tabs368 journeys37/37 e2e14/14 snake stop compiles Thinking real mic all widths, REPL echo fix. A/B/C/E/F depth, Learn fake grading fixed, docs/handover/links122/ZIP exclusion simulation clean. Seam 71 passed + first-load pin 454,845/455,000. Counts 729/4/0. ZIP after fresh-unzip proper testing. Records P51B21-A..H.md (no P51B20-G.md exists, G20 evidence commit+README+tests).
 
