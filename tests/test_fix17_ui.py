@@ -35,8 +35,15 @@ def test_block_desktop_only_and_brace_balanced():
 
 
 def test_welcome_group_anchored_to_composer():
-    assert ".chat-scroll:has(.welcome-screen:not(.hidden)) " \
-        ".chat-column{\n    justify-content:flex-end;}" in BLOCK
+    # P51B7-D superseded the bottom anchor: measured 386px void above
+    # the logo at 1280x900 read as broken, not calm. Welcome +
+    # composer now centre as one group (reference pattern); the
+    # fix17 flex-end rule remains but the later block wins.
+    assert "P51B7-D premium measured pass" in CSS
+    assert ".chat-view:has(.welcome-screen:not(.hidden)) .chat-scroll{" \
+        in CSS
+    assert "margin-top:auto;" in CSS
+    assert "margin-bottom:auto;" in CSS
     assert "font-size:calc(var(--text-base) * var(--font-scale));}" \
         in BLOCK
     assert ".welcome-keyhints{font-size:var(--text-meta);}" in BLOCK
