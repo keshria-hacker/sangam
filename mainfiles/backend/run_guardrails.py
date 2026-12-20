@@ -2275,6 +2275,29 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "Capturing, voiding or refunding a PayPal "
         "authorization moves money — confirm first.",
     ),
+    (
+        # P51B33-E: PayPal dispute accept-claim/make-offer
+        # (concedes/offers money) and vault payment/setup-token
+        # create POSTs were allow-tier beside the b32 capture
+        # twin (probed live). Reads stay allowed.
+        "shell-guard/message-spend-b33",
+        re.compile(
+            r"\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"api(?:-m)?\.paypal\.com/[^;&|]*/"
+            r"(?:customer/disputes/[^/\s]+/"
+            r"(?:accept-claim|make-offer)"
+            r"|vault/(?:payment-tokens|setup-tokens))\b"
+            r"[^;&|]*(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)[^;&|]*"
+            r"api(?:-m)?\.paypal\.com/[^;&|]*/"
+            r"(?:customer/disputes/[^/\s]+/"
+            r"(?:accept-claim|make-offer)"
+            r"|vault/(?:payment-tokens|setup-tokens))\b"),
+        "Accepting a PayPal dispute claim, making an offer, "
+        "or vaulting a payment method moves money — "
+        "confirm first.",
+    ),
 ]
 
 # P51B2-C: safe mentions (one echo/grep/cat segment, no
