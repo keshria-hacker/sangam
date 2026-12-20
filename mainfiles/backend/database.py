@@ -161,14 +161,45 @@ class _EngineProxy:
 engine = _EngineProxy()
 
 
+class _ShieldedAsyncSession(AsyncSession):
+    """AsyncSession whose close survives task cancellation.
+
+    P51B22-H (J13 hunt): the intermittent pool-terminate Traceback
+    in the backend log (P51B21-H, 2 of 4 E2E runs) comes from a
+    session close cancelled mid-flight (client disconnect / reload
+    / stop): SQLAlchemy invalidates the pooled aiosqlite
+    connection, terminate's graceful close is cancelled, and the
+    force-close path has no aiosqlite ``stop()`` to call on the
+    pinned aiosqlite 0.20, so the pool logs the traceback.
+    shielded_session() already protected get_db and the chat
+    stream's own sessions (FIX19/FIX21), but ~160 direct
+    ``AsyncSessionLocal()`` sites remained unshielded. Shielding
+    close here protects every session the factory makes;
+    cancellation still propagates immediately, the close finishes
+    in the background and the connection returns to the pool
+    cleanly instead of being terminated.
+    """
+
+    async def close(self) -> None:
+        import asyncio
+
+        close_task = asyncio.ensure_future(super().close())
+        try:
+            await asyncio.shield(close_task)
+        except asyncio.CancelledError:
+            close_task.add_done_callback(
+                lambda t: None if t.cancelled() else t.exception())
+            raise
+
+
 class _SessionFactoryProxy:
     """Proxy that lazily binds to the engine on first use."""
 
     def __call__(self, **kwargs):
-        return async_sessionmaker(bind=get_engine(), class_=AsyncSession, expire_on_commit=False)(**kwargs)
+        return async_sessionmaker(bind=get_engine(), class_=_ShieldedAsyncSession, expire_on_commit=False)(**kwargs)
 
     def __getattr__(self, name):
-        return getattr(async_sessionmaker(bind=get_engine(), class_=AsyncSession, expire_on_commit=False), name)
+        return getattr(async_sessionmaker(bind=get_engine(), class_=_ShieldedAsyncSession, expire_on_commit=False), name)
 
 
 AsyncSessionLocal = _SessionFactoryProxy()
