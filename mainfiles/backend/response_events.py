@@ -635,6 +635,16 @@ _SECRET_PATTERNS = [
     re.compile(r"\boa_(?:prod|sand)_[A-Za-z0-9_\-]{20,}"),
     re.compile(r"\bdb-(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{28,}"),
     re.compile(r"\bKEY[0-9a-f]{48}\b"),
+    # P51B23-E parity: DeepL <uuid>:fx, Deno ddp_, Airtable
+    # pat<id>.<hex>, Postman PMAK-, Cal cal_live_, Dub dub_
+    # rode through every list (cal_live_ code-gate only).
+    # Plain uuids, dub-step and pattern words survive.
+    re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:fx\b"),
+    re.compile(r"\bddp_(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{20,}"),
+    re.compile(r"\bpat(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{14,}\.[0-9a-f]{32,}\b"),
+    re.compile(r"\bPMAK-[0-9a-f]{24,}-[0-9a-f]{32,}\b"),
+    re.compile(r"\bcal_live_(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{20,}"),
+    re.compile(r"\bdub_(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{20,}"),
     re.compile(r"\bsecret-token:[A-Za-z0-9_\-]{20,}"),
     # P51B7-E: bare shapes that rode through — Google's new
     # AQ. Gemini key, Databricks dapi PAT, Brevo xkeysib-,

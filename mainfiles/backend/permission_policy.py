@@ -1341,7 +1341,18 @@ DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
             r"|\.gnuplot_history\b"
             r"|/etc/wireguard/[^;&|]*\.conf\b"
             r"|\.consul-token\b|\.nomad-token\b"
-            r"|\.boundary-token\b)"),
+            r"|\.boundary-token\b)"
+            # P51B23-E: remaining REPL/DB histories (mongosh/
+            # duckdb/clickhouse/pry/scala/php/lua/groovysh —
+            # the shell-history twin) and Atuin key/history
+            # (shell history + encryption key). Listing the
+            # atuin dir and .lesshst stay allowed.
+            r"|\b(?:cat|head|tail|strings|base64|xxd|od|cp|mv)\b"
+            r"[^;&|]*(?:\.mongosh_history\b|\.duckdb_history\b"
+            r"|\.clickhouse-client-history\b|\.pry_history\b"
+            r"|\.scala_history\b|\.php_history\b"
+            r"|\.lua_history\b|groovysh\.history\b"
+            r"|atuin/(?:key|history\.db)\b)"),
         "Fetching or uploading a secret would hand it to the "
         "model, the transcript or a remote host. It is never "
         "an agent action.",
