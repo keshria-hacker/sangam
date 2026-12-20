@@ -1667,9 +1667,23 @@ class _JsDispatcher:
         self._lock = threading.Lock()
         self._items: list = []
         self._worker: threading.Thread | None = None
+        self._closed = False
+
+    def close(self) -> None:
+        # P51B28-D: closing drops queued cosmetic scripts and
+        # refuses new ones — the worker evaluating JS into a
+        # dying window is the same parked-Invoke noise the
+        # trailing-throttle cancel (P51B27-D) removed. A script
+        # already inside evaluate_js cannot be recalled; it is
+        # daemon-thread cosmetic work and dies with the process.
+        with self._lock:
+            self._closed = True
+            self._items.clear()
 
     def submit(self, window, script: str, key: str | None = None) -> bool:
         with self._lock:
+            if self._closed:
+                return False
             if key is not None:
                 for i, (w, _s, k) in enumerate(self._items):
                     if w is window and k == key:
@@ -2297,6 +2311,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
             # run) already tracks the settled ordinary rectangle.
             _trail_icon.cancel()  # P51B27-D
             _trail_geometry.cancel()
+            _JS_DISPATCHER.close()  # P51B28-D
             geo = bridge.restore_geometry or geometry
             previous = bridge.restore_geometry or geometry
             save_window_state(
