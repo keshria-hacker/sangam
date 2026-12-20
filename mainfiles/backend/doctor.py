@@ -53,14 +53,21 @@ def _overall(checks: list[dict[str, Any]]) -> str:
 async def _db_checks(db: Any) -> list[dict[str, Any]]:
     """Provider-key and automation checks. Degrade to unknown, never 500."""
     checks: list[dict[str, Any]] = []
+    # P51B12-B: doctor is shown on Home, but these checks
+    # still named env vars (DATABASE_URL / WORKSPACE_ROOT /
+    # MCP_SERVERS_JSON) and leaked raw exception text. Plain
+    # next steps now, like the voice checks batch 10 cleaned.
     if db is None:
         return [
             _check("providers", "unknown", "No database session available.",
-                   "Restart the server; if this persists, check DATABASE_URL."),
+                   "Restart Sangam; if this keeps happening, your "
+                   "saved data could not be opened."),
             _check("keys", "unknown", "No database session available.",
-                   "Restart the server; if this persists, check DATABASE_URL."),
+                   "Restart Sangam; if this keeps happening, your "
+                   "saved data could not be opened."),
             _check("automations", "unknown", "No database session available.",
-                   "Restart the server; if this persists, check DATABASE_URL."),
+                   "Restart Sangam; if this keeps happening, your "
+                   "saved data could not be opened."),
         ]
     try:
         from sqlalchemy import select
@@ -100,15 +107,20 @@ async def _db_checks(db: Any) -> list[dict[str, Any]]:
         checks.append(_check(
             "automations", "ok",
             f"{len(auto_rows)} automation(s), {enabled} enabled."))
-    except Exception as exc:  # noqa: BLE001 — doctor never 500s
+    except Exception:  # noqa: BLE001 — doctor never 500s
         checks.extend([
-            _check("providers", "unknown", f"Could not read providers: {exc}",
-                   "Check the server log and DATABASE_URL."),
-            _check("keys", "unknown", f"Could not read keys: {exc}",
-                   "Check the server log and DATABASE_URL."),
+            _check("providers", "unknown",
+                   "Your saved providers could not be read.",
+                   "Restart Sangam; if this keeps happening, your "
+                   "saved data could not be opened."),
+            _check("keys", "unknown",
+                   "Your saved keys could not be read.",
+                   "Restart Sangam; if this keeps happening, your "
+                   "saved data could not be opened."),
             _check("automations", "unknown",
-                   f"Could not read automations: {exc}",
-                   "Check the server log and DATABASE_URL."),
+                   "Your automations could not be read.",
+                   "Restart Sangam; if this keeps happening, your "
+                   "saved data could not be opened."),
         ])
     return checks
 
@@ -126,17 +138,15 @@ def _local_checks() -> list[dict[str, Any]]:
         elif exists:
             checks.append(_check(
                 "workspace", "error", f"Workspace root {root} is not writable.",
-                "Fix permissions on the workspace directory, or set "
-                "WORKSPACE_ROOT to a writable directory and restart."))
+                "Make this folder writable, then restart Sangam."))
         else:
             checks.append(_check(
                 "workspace", "error", f"Workspace root {root} does not exist.",
-                "Create the directory, or set WORKSPACE_ROOT to an "
-                "existing directory and restart."))
-    except Exception as exc:  # noqa: BLE001
+                "Create this folder, then restart Sangam."))
+    except Exception:  # noqa: BLE001
         checks.append(_check("workspace", "unknown",
-                             f"Could not inspect workspace: {exc}",
-                             "Check WORKSPACE_ROOT in the server configuration."))
+                             "Your workspace folder could not be checked.",
+                             "Restart Sangam and try again."))
     # Skill packs
     try:
         from .skills.packs import enabled_pack_skill_roots
@@ -154,18 +164,18 @@ def _local_checks() -> list[dict[str, Any]]:
                 "packs", "warn", "No skills loaded.",
                 "Install a skill pack from the Library, or check that "
                 "enabled packs still exist on disk."))
-    except Exception as exc:  # noqa: BLE001
+    except Exception:  # noqa: BLE001
         checks.append(_check("packs", "unknown",
-                             f"Could not inspect skill packs: {exc}",
-                             "Check the server log; skill loading failed."))
+                             "Skill packs could not be checked.",
+                             "Restart Sangam and try again."))
     # MCP servers (configured, not probed — probing would spawn processes)
     try:
         servers = settings.mcp_server_configs()
         if not servers:
             checks.append(_check(
                 "mcp_servers", "warn", "No MCP servers configured.",
-                "Set MCP_SERVERS_JSON in the server configuration to add "
-                "an MCP server, or leave it empty if none are needed."))
+                "Add a tool server in Settings, or leave this "
+                "empty if you do not need one."))
         else:
             names = ", ".join(str(s.get("name", "?")) for s in servers)
             checks.append(_check(
@@ -173,11 +183,10 @@ def _local_checks() -> list[dict[str, Any]]:
                 f"{len(servers)} MCP server"
                 f"{'s' if len(servers) != 1 else ''} configured: {names}. "
                 "Reachability is not probed by doctor."))
-    except Exception as exc:  # noqa: BLE001
+    except Exception:  # noqa: BLE001
         checks.append(_check("mcp_servers", "unknown",
-                             f"Could not parse MCP configuration: {exc}",
-                             "Fix MCP_SERVERS_JSON — it must be a JSON list "
-                             "of {name, command} objects."))
+                             "Your tool-server settings could not be read.",
+                             "Check them in Settings, then restart Sangam."))
     return checks
 
 
@@ -224,10 +233,10 @@ def _engine_checks() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
                 + ("available." if status.available
                    else f"unavailable: {status.detail or 'not configured'}"),
                 None if status.available else remediation))
-    except Exception as exc:  # noqa: BLE001 — doctor never 500s
+    except Exception:  # noqa: BLE001 — doctor never 500s
         checks.append(_check(
-            "voice", "unknown", f"Could not inspect voice engines: {exc}",
-            "Check the server log; voice engine probing failed."))
+            "voice", "unknown", "Voice engines could not be checked.",
+            "Restart Sangam and try again."))
     # Tool registry readiness.
     try:
         from .tools.registry import registry
@@ -237,10 +246,10 @@ def _engine_checks() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
             f"{len(enabled)} tool(s) enabled in the registry.",
             None if enabled else
             "No tools are enabled; check Library > Extensions."))
-    except Exception as exc:  # noqa: BLE001
+    except Exception:  # noqa: BLE001
         checks.append(_check(
-            "tools", "unknown", f"Could not inspect tools: {exc}",
-            "Check the server log; tool registry failed to load."))
+            "tools", "unknown", "Tools could not be checked.",
+            "Restart Sangam and try again."))
     return checks, matrix
 
 

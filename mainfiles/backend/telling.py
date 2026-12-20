@@ -165,6 +165,40 @@ def parse_quiet_time(value: Any) -> time | None:
     # trailing-dot "7am.". Normalise to those spellings;
     # "13 o'clock" / "25 o'clock pm" stay corrupt downstream.
     lowered = text.lower().rstrip(".")
+    # P51B12-B: Hindi quiet times ("रात 10 बजे", "subah 7
+    # baje", "shaam 7:30 baje", Devanagari digits "१०:००")
+    # were refused/corrupt while "10pm" / "22:00" worked, so
+    # a Hindi user setting quiet hours by voice/API got
+    # tellings at night. Period word fixes am/pm; रात 12 बजे
+    # is midnight, दोपहर 12 बजे is noon.
+    lowered = lowered.translate(
+        {0x0966 + i: str(i) for i in range(10)})
+    _periods = {"subah": "am", "सुबह": "am", "dopahar": "pm",
+                "दोपहर": "pm", "shaam": "pm", "शाम": "pm",
+                "raat": "pm", "रात": "pm"}
+    _hindi = re.match(
+        r"^(subah|सुबह|dopahar|दोपहर|shaam|शाम|raat|रात)\s+"
+        r"(\d{1,2})(?:[:.](\d{2}))?\s*(?:baje|बजे)$", lowered) \
+        or re.match(
+            r"^(\d{1,2})(?:[:.](\d{2}))?\s*(?:baje|बजे)\s+"
+            r"(subah|सुबह|dopahar|दोपहर|shaam|शाम|raat|रात)$",
+            lowered)
+    if _hindi:
+        _groups = _hindi.groups()
+        if _groups[0] in _periods:
+            _period, _hour_s, _min_s = _groups
+        else:
+            _hour_s, _min_s, _period = _groups
+        _hour = int(_hour_s)
+        if not 1 <= _hour <= 12:
+            return None
+        if _periods[_period] == "pm" and _hour != 12:
+            _hour += 12
+        elif _period in ("raat", "रात") and _hour == 12:
+            _hour = 0
+        elif _periods[_period] == "am" and _hour == 12:
+            _hour = 0
+        return time(_hour, int(_min_s or 0))
     if lowered in ("noon", "12 noon"):
         return time(12, 0)
     if lowered in ("midnight", "12 midnight"):

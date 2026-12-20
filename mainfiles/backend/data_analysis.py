@@ -83,8 +83,11 @@ _HINDI_DATE_RE = re.compile(
 _NUMBER_CLEAN_RE = re.compile(
     # P51B11-B: rupee word first ("रुपया 500", "रूपये 500")
     # and the रूपये/रूपए spelling typed text.
+    # P51B12-B: roman "rupaye 500" / "500 rupaye" (the way
+    # Hinglish is actually typed) typed text while "500
+    # rupees" and "500 रुपये" counted.
     r"^(?:rs\.?|inr|रु\.?|रुपये|रुपए|रुपया|रूपये|रूपए|"
-    r"[$€£¥₹])?\s*"
+    r"rupaye|rupya|rupay|[$€£¥₹])?\s*"
     r"([-+]?[0-9][0-9,]*(?:\.[0-9]*)?(?:[eE][-+]?[0-9]+)?)"
     # P51B3-A: "500 rupees" / "12.5 lakh rupees" / "500 rs" typed
     # text, so a shop sheet's amount column found no stats. The
@@ -95,8 +98,11 @@ _NUMBER_CLEAN_RE = re.compile(
     # never read as a crore multiplier. parse_csv states the
     # signing in the dataset assumptions.
     r"\s*(%|/-|(?:lakh|lac|crore|लाख|करोड़|हजार|हज़ार)"
-    r"(?:\s+(?:rupees?|rs\.?|रुपये|रुपए|रुपया|रूपये|रूपए))?"
-    r"|rupees?|rs\.?|रुपये|रुपए|रुपया|रूपये|रूपए|रु\.?|dr\.?|cr\.?)?$",
+    r"(?:\s+(?:(?:rupees?|rupaye|rupya|rupay)|rs\.?|रुपये|रुपए|रुपया|रूपये|रूपए))?"
+    # P51B12-B: "500 dollars" / "500 euros" typed text while
+    # "$500" / "€500" counted.
+    r"|(?:rupees?|rupaye|rupya|rupay|dollars?|euros?|pounds?)"
+    r"|rs\.?|रुपये|रुपए|रुपया|रूपये|रूपए|रु\.?|dr\.?|cr\.?)?$",
     re.IGNORECASE)
 # P51B10-B: Hindi fraction amounts typed as text ("डेढ़ लाख",
 # "ढाई हजार रुपये", "पौने दो लाख", Hinglish "dedh lakh") typed
@@ -128,7 +134,7 @@ _FRACTION_AMOUNT_RE = re.compile(
     r"(?:\s+(\S+))?"
     r"(?:\s+(lakh|lac|crore|hazaar|hazar|thousand|sau|hundred|"
     r"लाख|करोड़|हजार|हज़ार|सौ))?"
-    r"(?:\s+(?:rupees?|rs\.?|रुपये|रुपए|रुपया|रूपये|रूपए))?$",
+    r"(?:\s+(?:(?:rupees?|rupaye|rupya|rupay)|rs\.?|रुपये|रुपए|रुपया|रूपये|रूपए))?$",
     re.IGNORECASE)
 
 
@@ -165,7 +171,7 @@ def _fraction_amount(text: str) -> float | None:
         # Bare "dedh rupees" still needs the rupee word, which
         # the regex consumed; a bare fraction word alone is
         # not an amount.
-        if not re.search(r"(?:rupees?|rs\.?|रुपये|रुपए|रुपया|रूपये|रूपए)$",
+        if not re.search(r"(?:rupees?|rupaye|rupya|rupay|rs\.?|रुपये|रुपए|रुपया|रूपये|रूपए)$",
                          text.strip(), re.IGNORECASE):
             return None
         return value
@@ -187,11 +193,21 @@ _WORD_NUMBERS = {
     "pachas": 50, "pachaas": 50, "पचास": 50,
     "sath": 60, "saath": 60, "साठ": 60,
     "sattar": 70, "सत्तर": 70, "assi": 80, "अस्सी": 80,
-    "nabbe": 90, "नब्बे": 90}
+    "nabbe": 90, "नब्बे": 90,
+    # P51B12-B: English word amounts ("five lakh", "ten
+    # thousand", "one hundred") typed text / #VALUE! while
+    # the Hinglish twins counted.
+    "one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
+    "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
+    "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14,
+    "fifteen": 15, "sixteen": 16, "seventeen": 17,
+    "eighteen": 18, "nineteen": 19, "twenty": 20,
+    "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60,
+    "seventy": 70, "eighty": 80, "ninety": 90}
 _WORD_AMOUNT_RE = re.compile(
     r"^(\S+)\s+(lakh|lac|crore|hazaar|hazar|thousand|sau|"
     r"hundred|लाख|करोड़|हजार|हज़ार|सौ)"
-    r"(?:\s+(?:rupees?|rs\.?|रुपये|रुपए|रुपया|रूपये|रूपए))?$",
+    r"(?:\s+(?:(?:rupees?|rupaye|rupya|rupay)|rs\.?|रुपये|रुपए|रुपया|रूपये|रूपए))?$",
     re.IGNORECASE)
 
 
@@ -203,6 +219,35 @@ def _word_amount(text: str) -> float | None:
     if value is None:
         return None
     return value * _FRACTION_SCALES[match.group(2).lower()]
+
+
+# P51B12-B: paise amounts ("500 paise", "50 पैसे", "pachaas
+# paise", "500 rupees 50 paise") typed text / #VALUE! in the
+# sheet while rupee amounts counted. Paise are hundredths of
+# a rupee, so the value is in rupees (500 paise = 5), stated
+# in parse_csv's assumptions like the Dr/Cr signing.
+_PAISE_WORD = r"(?:paise|paisa|पैसे|पैसा)"
+_RUPEE_WORD = (r"(?:rupees?|rupaye|rupya|rupay|rs\.?|रुपये|"
+               r"रुपए|रुपया|रूपये|रूपए)")
+_PAISE_RE = re.compile(
+    r"^(?:([0-9][0-9,]*(?:\.[0-9]*)?)\s+" + _RUPEE_WORD
+    + r"\s+([0-9][0-9,]*(?:\.[0-9]*)?)\s+" + _PAISE_WORD
+    + r"|([0-9][0-9,]*(?:\.[0-9]*)?)\s+" + _PAISE_WORD
+    + r"|(\S+)\s+" + _PAISE_WORD + r")$",
+    re.IGNORECASE)
+
+
+def _paise_amount(text: str) -> float | None:
+    match = _PAISE_RE.match(text.strip())
+    if not match:
+        return None
+    if match.group(1) is not None:
+        return (float(match.group(1).replace(",", ""))
+                + float(match.group(2).replace(",", "")) / 100)
+    if match.group(3) is not None:
+        return float(match.group(3).replace(",", "")) / 100
+    value = _WORD_NUMBERS.get(match.group(4).lower())
+    return None if value is None else value / 100
 # P51B2-A: amounts a shop/sales sheet really writes — "1.5 lakh",
 # "2 crore", "Rs. 500", "500/-", "₹-500", "-₹200", "(₹300)".
 # Multipliers are unambiguous; % still stays explicit (above).
@@ -291,6 +336,8 @@ def _parse_number(raw: str) -> float | None:
     fraction = _fraction_amount(text)
     if fraction is None:
         fraction = _word_amount(text)
+    if fraction is None:
+        fraction = _paise_amount(text)
     if fraction is not None:
         value = fraction * sign
         if negative:
@@ -410,6 +457,15 @@ def parse_csv(csv_text: str) -> Dataset:
         assumptions.append(
             "Bank Dr/Cr amounts read with their balance sign: "
             "Dr (debit) negative, Cr (credit) positive.")
+    # P51B12-B: state the paise conversion the same way, so
+    # "500 paise" reading as 5 is never a surprise.
+    if any(isinstance(v, str) and re.search(
+            r"(?:paise|paisa|पैसे|पैसा)\s*$", v.strip(),
+            re.IGNORECASE)
+            for row in parsed for v in row.values()):
+        assumptions.append(
+            "Paise amounts read in rupees: 100 paise = 1 rupee "
+            "(500 paise = 5).")
     for name in header:
         values = [row[name] for row in parsed if row[name] is not None]
         numeric = all(isinstance(v, str) and _parse_number(v) is not None
