@@ -1179,7 +1179,9 @@ def _plausible_geometry(geometry: dict | None) -> bool:
     Minimized/fullscreen-sentinel reports (Windows -32000 position,
     taskbar-button or zero size) are not geometry worth restoring.
     """
-    if not geometry:
+    if not isinstance(geometry, dict) or not geometry:
+        # P51B38-D: a non-dict bridge value (list/str/int) raised
+        # AttributeError on .get, in on_closing before terminate.
         return False
     # P51B36-D: a non-numeric bridge value ("wide"/"left") raised
     # TypeError here, in on_closing before terminate/lock release.
