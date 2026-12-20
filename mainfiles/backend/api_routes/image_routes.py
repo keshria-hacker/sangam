@@ -748,7 +748,7 @@ async def inpaint_image_endpoint(payload: ImageOpIn, current_user=Depends(get_cu
     mask = (await _decode_b64_async(payload.mask_b64, "mask_b64")
             if payload.mask_b64 else None)
     if not payload.prompt:
-        raise HTTPException(status_code=422, detail="prompt is required for inpaint")
+        raise HTTPException(status_code=422, detail="Describe what to fill in first.")
     if mask is None:
         raise HTTPException(status_code=422, detail=(
             "Inpaint needs a mask image (PNG) marking the area "
@@ -769,7 +769,7 @@ async def outpaint_image_endpoint(payload: ImageOpIn, current_user=Depends(get_c
     mask = (await _decode_b64_async(payload.mask_b64, "mask_b64")
             if payload.mask_b64 else None)
     if not payload.prompt:
-        raise HTTPException(status_code=422, detail="prompt is required for outpaint")
+        raise HTTPException(status_code=422, detail="Describe what to add around it first.")
     spend = _engine_spend_or_422("Outpaint", "edits", "edit", "outpaint")
     return await _op_once(
         current_user.id, scope="image-outpaint",
@@ -784,7 +784,7 @@ async def image_prompt_endpoint(payload: ImageOpIn, current_user=Depends(get_cur
     _require_image_gen()
     img = await _decode_b64_async(payload.image_b64, "image_b64")
     if not payload.prompt:
-        raise HTTPException(status_code=422, detail="prompt is required for image-prompt")
+        raise HTTPException(status_code=422, detail="Describe the image first.")
     refs = [await _decode_b64_async(r, "references_b64")
             for r in payload.references_b64]
     # P38 pre-effect: no engine / unsupported op refuses before the
