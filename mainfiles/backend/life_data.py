@@ -162,6 +162,45 @@ _UNIT_ALIASES = {
     "km/h": "kmh", "kmph": "kmh", "m/s": "ms", "sqft.": "sqft",
     "sq ft": "sqft", "sq m": "sqm", "m2": "sqm", "ft2": "sqft",
     "litre": "l", "liter": "l", "metre": "m", "meter": "m",
+    # P51B20-B: full unit names as a person/model writes them
+    # ("mile", "kilometre", "pound", "celsius") were refused
+    # with an abbreviation dump while "mi"/"km"/"lb" worked.
+    "kilometre": "km", "kilometer": "km", "kilometres": "km",
+    "kilometers": "km", "mile": "mi", "miles": "mi",
+    "metres": "m", "meters": "m", "centimetre": "cm",
+    "centimeter": "cm", "centimetres": "cm",
+    "centimeters": "cm", "millimetre": "mm",
+    "millimeter": "mm", "millimetres": "mm",
+    "millimeters": "mm", "inch": "in", "inches": "in",
+    "foot": "ft", "feet": "ft", "yard": "yd", "yards": "yd",
+    "kilogram": "kg", "kilograms": "kg", "kilo": "kg",
+    "kilos": "kg", "gram": "g", "grams": "g", "gramme": "g",
+    "milligram": "mg", "milligrams": "mg", "pound": "lb",
+    "pounds": "lb", "lbs": "lb", "ounce": "oz",
+    "ounces": "oz", "tonnes": "tonne", "quintals": "quintal",
+    "litres": "l", "liters": "l", "millilitre": "ml",
+    "milliliter": "ml", "millilitres": "ml",
+    "milliliters": "ml", "gallon": "gal", "gallons": "gal",
+    "second": "s", "seconds": "s", "sec": "s", "secs": "s",
+    "minute": "min", "minutes": "min", "mins": "min",
+    "hour": "h", "hours": "h", "hr": "h", "hrs": "h",
+    "days": "day", "celsius": "c", "centigrade": "c",
+    "fahrenheit": "f", "kelvin": "k",
+    "square metre": "sqm", "square meter": "sqm",
+    "square metres": "sqm", "square meters": "sqm",
+    "square foot": "sqft", "square feet": "sqft",
+    "square kilometre": "sqkm", "square kilometer": "sqkm",
+    "acres": "acre", "hectares": "hectare",
+    "km per hour": "kmh", "kilometres per hour": "kmh",
+    "kilometers per hour": "kmh", "miles per hour": "mph",
+    "metres per second": "ms", "meters per second": "ms",
+    "byte": "b", "bytes": "b", "kilobyte": "kb",
+    "kilobytes": "kb", "megabyte": "mb", "megabytes": "mb",
+    "gigabyte": "gb", "gigabytes": "gb", "terabyte": "tb",
+    "terabytes": "tb", "teaspoon": "tsp", "teaspoons": "tsp",
+    "tablespoon": "tbsp", "tablespoons": "tbsp",
+    "cups": "cup", "fluid ounce": "floz",
+    "fluid ounces": "floz",
 }
 
 
@@ -171,10 +210,12 @@ def convert_unit(value: float, from_unit: str, to_unit: str) -> float:
     # -500 C converted to a negative Kelvin. Plain refusals.
     if isinstance(value, bool) or not math.isfinite(value):
         raise ValueError("enter a number to convert")
-    src = _UNIT_ALIASES.get(from_unit.strip().lower(),
-                            from_unit.strip().lower())
-    dst = _UNIT_ALIASES.get(to_unit.strip().lower(),
-                            to_unit.strip().lower())
+    def _unit(raw: str) -> str:
+        text = " ".join(str(raw or "").strip().lower()
+                        .replace("-", " ").split()).rstrip(".")
+        return _UNIT_ALIASES.get(text, text)
+
+    src, dst = _unit(from_unit), _unit(to_unit)
     if src in _TEMP_UNITS or dst in _TEMP_UNITS:
         if src not in _TEMP_UNITS or dst not in _TEMP_UNITS:
             raise ValueError("temperature only converts to temperature")
@@ -188,9 +229,16 @@ def convert_unit(value: float, from_unit: str, to_unit: str) -> float:
                   "k": celsius + 273.15}[dst]
     else:
         if src not in _UNITS or dst not in _UNITS:
-            raise ValueError(f"unknown unit; known: {', '.join(sorted(_UNITS))}, c, f, k")
+            bad = from_unit if src not in _UNITS else to_unit
+            raise ValueError(
+                f"“{str(bad).strip()[:32]}” is not a unit Sangam "
+                "knows — try km, mile, kg, pound, litre or "
+                "celsius.")
         if _UNITS[src][0] != _UNITS[dst][0]:
-            raise ValueError(f"cannot convert {_UNITS[src][0]} to {_UNITS[dst][0]}")
+            raise ValueError(
+                f"Those measure different things ({_UNITS[src][0]} "
+                f"and {_UNITS[dst][0]}) — pick two units of the "
+                "same kind.")
         result = value * _UNITS[src][1] / _UNITS[dst][1]
     if not math.isfinite(result):
         raise ValueError("that conversion is too large to show")

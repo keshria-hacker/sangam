@@ -127,6 +127,11 @@ async def _get_owned_run(db: AsyncSession, run_id: str, user_id: str):
 async def create_dataset(payload: DatasetIn, db: AsyncSession = Depends(get_db),
                          user=Depends(get_current_user)):
     """Create a dataset from pasted CSV and return its preview (SG-0706)."""
+    # P51B20-B: a spaces-only name saved as "" — a dataset the
+    # person cannot identify in their list (workflow precedent).
+    if not payload.name.strip():
+        raise HTTPException(status_code=422,
+                            detail="Enter a dataset name.")
     try:
         # FIX11-PERF: parsing up to 1 MB of CSV is CPU work.
         dataset = await asyncio.to_thread(parse_csv, payload.csv_text)

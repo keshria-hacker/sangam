@@ -31,7 +31,9 @@ import urllib.parse
 import xml.etree.ElementTree as ET
 from datetime import date, timedelta
 
-from .habit_models import Habit, HabitCheckin  # noqa: F401 — P37-PERF: tables live in the light module; re-exported identical
+from .colours import colour_rgb
+from .habit_models import Habit, HabitCheckin
+from .natural_dates import parse_natural_date  # noqa: F401 — P37-PERF: tables live in the light module; re-exported identical
 from .line_diff import unified_diff as _fast_unified_diff
 
 MAX_PDF_FILES = 20
@@ -463,20 +465,28 @@ def split_expenses(people: list, expenses: list,
     """Who owes whom, in exact minor units (paise/cents)."""
     names: list[str] = []
     full_names: list[str] = []
+    # P51B20-B: "Asha" and "asha" are one person, not two — the
+    # case-variant pair split a bill with a phantom person and
+    # produced a transfer from asha to Asha, while a payer typed
+    # in another case was told they are not in the list.
+    by_fold: dict[str, str] = {}
     for person in people or []:
         full = " ".join(str(person or "").split())
         name = full[:60]
         # FIX23-BACKEND: two different long names sharing their
         # first 60 characters silently merged into one person,
         # so balances/transfers were for the wrong people.
-        if name and name in names and full not in full_names:
+        if name and name.casefold() in by_fold \
+                and full.casefold() not in {
+                    f.casefold() for f in full_names}:
             raise EverydayError(
                 "Two names in the people list look the same once "
                 "shortened — use shorter, distinct names so each "
                 "person stays separate.")
-        if name and name not in names:
+        if name and name.casefold() not in by_fold:
             names.append(name)
             full_names.append(full)
+            by_fold[name.casefold()] = name
     if len(names) < 2:
         raise EverydayError("Add at least two people to split between.")
     if len(names) > 50:
@@ -495,8 +505,10 @@ def split_expenses(people: list, expenses: list,
         # was not, so a long-named payer was told they are "not in
         # the people list" when they plainly were.
         payer_full = " ".join(str(expense.get("payer") or "").split())
-        payer = payer_full[:60]
-        if payer in balance and payer_full not in full_names \
+        payer = by_fold.get(payer_full[:60].casefold(),
+                            payer_full[:60])
+        if payer in balance and payer_full.casefold() not in {
+                f.casefold() for f in full_names} \
                 and len(payer_full) > 60:
             raise EverydayError(
                 f"Expense {i}: the payer name only matches a person "
@@ -530,8 +542,9 @@ def split_expenses(people: list, expenses: list,
         among: list[str] = []
         for person in among_raw:
             full = " ".join(str(person or "").split())
-            name = full[:60]
-            if name in balance and full not in full_names \
+            name = by_fold.get(full[:60].casefold(), full[:60])
+            if name in balance and full.casefold() not in {
+                    f.casefold() for f in full_names} \
                     and len(full) > 60:
                 raise EverydayError(
                     f"Expense {i}: a name only matches a person "
@@ -828,9 +841,16 @@ def _parse_day(raw: str, label: str) -> date:
         return datetime.fromisoformat(
             text.replace("Z", "+00:00") if text.endswith("Z")
             else text).date()
-    except ValueError as exc:
-        raise EverydayError(
-            f"{label} must look like 2026-12-14.") from exc
+    except ValueError:
+        pass
+    # P51B20-B: "20/12/2026" / "20 Dec 2026" / "20 disambar
+    # 2026" are dates a person writes; only ISO was accepted.
+    natural = parse_natural_date(text)
+    if natural is not None:
+        return natural
+    raise EverydayError(
+        f"{label} was not understood — try 20 Dec 2026 or "
+        "2026-12-20.")
 
 
 def _add_months(day: date, months: int) -> date:
@@ -14986,6 +15006,11 @@ def text_tool(action: str, text: str = "", mode: str = "",
 
 # ---------------------------------------------------- P18: colour
 def _parse_colour(raw: str) -> tuple[int, int, int]:
+    # P51B20-B: colour words ("red", "sky blue") are how a
+    # person asks; they were refused with hex/rgb/hsl jargon.
+    named = colour_rgb(raw or "")
+    if named is not None:
+        return named
     value = (raw or "").strip().lower()
     match = re.fullmatch(r"#?([0-9a-f]{3}|[0-9a-f]{6})", value)
     if match:
@@ -15009,8 +15034,8 @@ def _parse_colour(raw: str) -> tuple[int, int, int]:
                 hue % 360 / 360, light / 100, sat / 100)
             return round(r * 255), round(g * 255), round(b * 255)
     raise EverydayError(
-        "Colour must look like #ff8800, rgb(255, 136, 0) or "
-        "hsl(32, 100%, 50%).")
+        "That colour was not understood — try a name like red "
+        "or sky blue, or a code like #ff8800.")
 
 
 def _luminance(rgb: tuple[int, int, int]) -> float:

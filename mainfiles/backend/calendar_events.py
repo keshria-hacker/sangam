@@ -60,6 +60,8 @@ from sqlalchemy import (
     select,
 )
 
+from .colours import normalise_colour
+from .natural_dates import parse_natural_datetime
 from .security import encrypt_field
 
 logger = logging.getLogger("sangam.calendar")
@@ -165,21 +167,45 @@ _WINDOWS_ZONES = {
 }
 
 
+# P51B20-B: plain zone words a person/model writes ("IST",
+# "India", "Kolkata") were refused while "Asia/Kolkata" worked.
+# IST is read as India time — this is an India-first,
+# single-person Sangam; the stored zone says Asia/Kolkata
+# plainly so the reading is never hidden.
+_PLAIN_ZONES = {
+    "ist": "Asia/Kolkata", "india": "Asia/Kolkata",
+    "kolkata": "Asia/Kolkata", "calcutta": "Asia/Kolkata",
+    "delhi": "Asia/Kolkata", "new delhi": "Asia/Kolkata",
+    "bharat": "Asia/Kolkata", "gmt": "UTC", "utc": "UTC",
+    "london": "Europe/London", "dubai": "Asia/Dubai",
+    "singapore": "Asia/Singapore", "tokyo": "Asia/Tokyo",
+    "sydney": "Australia/Sydney", "new york": "America/New_York",
+    "los angeles": "America/Los_Angeles",
+}
+
+
 def canonical_zone_name(name: str | None) -> str:
     text = (name or "UTC").strip() or "UTC"
-    return _WINDOWS_ZONES.get(text, text)
+    if text in _WINDOWS_ZONES:
+        return _WINDOWS_ZONES[text]
+    return _PLAIN_ZONES.get(text.lower(), text)
 
 
 def zone(name: str | None) -> ZoneInfo:
     try:
         return ZoneInfo(canonical_zone_name(name))
     except (ZoneInfoNotFoundError, ValueError):
-        raise CalendarError(f"Unknown timezone: {name!r}") from None
+        raise CalendarError(
+            f"“{name}” is not a timezone Sangam knows — try "
+            "Asia/Kolkata, IST or UTC.") from None
 
 
 def parse_instant(value: Any, tz_name: str = "UTC") -> datetime:
-    """Parse an ISO instant to aware UTC. Naive input is read as wall
-    time in ``tz_name``; a bare date is midnight in that zone."""
+    """Parse an instant to aware UTC. Naive input is read as wall
+    time in ``tz_name``; a bare date is midnight in that zone.
+    P51B20-B: plain-words dates ("21 Dec 2026 9am", "21/12/2026",
+    "21 disambar 2026") parse too — they were refused with ISO
+    jargon while documents/Analyze read the same words."""
     if isinstance(value, datetime):
         dt = value
     elif isinstance(value, str) and value.strip():
@@ -187,9 +213,15 @@ def parse_instant(value: Any, tz_name: str = "UTC") -> datetime:
         try:
             dt = datetime.fromisoformat(text)
         except ValueError:
-            raise CalendarError(f"Not an ISO-8601 datetime: {value!r}") from None
+            natural = parse_natural_datetime(text)
+            if natural is None:
+                raise CalendarError(
+                    f"“{value.strip()[:60]}” was not understood as "
+                    "a date/time — try 21 Dec 2026 9:00 am or "
+                    "2026-12-21 09:00.") from None
+            dt = natural
     else:
-        raise CalendarError("A datetime is required")
+        raise CalendarError("Choose a date and time.")
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=zone(tz_name))
     try:
@@ -214,11 +246,63 @@ def _naive_utc(dt: datetime) -> datetime:
 # Validation / normalisation of an event payload
 # ---------------------------------------------------------------------------
 
+_WEEKDAY_WORDS = {
+    "monday": 0, "tuesday": 1, "wednesday": 2, "thursday": 3,
+    "friday": 4, "saturday": 5, "sunday": 6,
+    "mon": 0, "tue": 1, "wed": 2, "thu": 3, "fri": 4,
+    "sat": 5, "sun": 6, "somvaar": 0, "mangalvaar": 1,
+    "budhvaar": 2, "guruvaar": 3, "shukravaar": 4,
+    "shanivaar": 5, "ravivaar": 6,
+}
+
+
+def _natural_recurrence(raw: str) -> dict | None:
+    """P51B20-B: "every Monday" / "daily" / "every 2 weeks" as a
+    person/model writes it; the object form stays canonical."""
+    text = " ".join(raw.strip().lower().split())
+    if text in ("", "none", "once", "no repeat", "does not repeat"):
+        return None
+    simple = {"daily": "daily", "every day": "daily",
+              "har roz": "daily", "weekly": "weekly",
+              "every week": "weekly", "monthly": "monthly",
+              "every month": "monthly", "yearly": "yearly",
+              "annually": "yearly", "every year": "yearly"}
+    if text in simple:
+        return {"freq": simple[text], "interval": 1}
+    match = re.fullmatch(
+        r"every (\d{1,3}) (day|days|week|weeks|month|months|"
+        r"year|years)", text)
+    if match:
+        interval = int(match.group(1))
+        if not 1 <= interval <= 366:
+            return None
+        freq = {"day": "daily", "days": "daily",
+                "week": "weekly", "weeks": "weekly",
+                "month": "monthly", "months": "monthly",
+                "year": "yearly", "years": "yearly"}[match.group(2)]
+        return {"freq": freq, "interval": interval}
+    match = re.fullmatch(r"(?:every |on )?([a-z]+)", text)
+    if match:
+        word = match.group(1)
+        if word not in _WEEKDAY_WORDS and word.endswith("s"):
+            word = word[:-1]
+        if word in _WEEKDAY_WORDS:
+            return {"freq": "weekly", "interval": 1,
+                    "by_weekday": [_WEEKDAY_WORDS[word]]}
+    raise CalendarError(
+        "That repeat was not understood — try daily, weekly, "
+        "every Monday, monthly or every 2 weeks.")
+
+
 def validate_recurrence(raw: Any) -> dict | None:  # noqa: PLR0912 — one branch per rule field
     if raw is None:
         return None
+    if isinstance(raw, str):
+        return _natural_recurrence(raw)
     if not isinstance(raw, dict):
-        raise CalendarError("recurrence must be an object or null")
+        raise CalendarError(
+            "That repeat was not understood — try daily, weekly, "
+            "every Monday, monthly or every 2 weeks.")
     freq = str(raw.get("freq") or "").lower()
     if freq not in FREQS:
         raise CalendarError(f"recurrence.freq must be one of {', '.join(FREQS)}")
@@ -258,10 +342,16 @@ def validate_recurrence(raw: Any) -> dict | None:  # noqa: PLR0912 — one branc
     if raw.get("until"):
         until = str(raw["until"]).strip()
         try:
-            date.fromisoformat(until[:10])
+            until_date = date.fromisoformat(until[:10])
         except ValueError:
-            raise CalendarError("recurrence.until must be an ISO date") from None
-        rule["until"] = until[:10]
+            # P51B20-B: "31 Dec 2026" is a repeat-until date too.
+            from .natural_dates import parse_natural_date
+            until_date = parse_natural_date(until)
+            if until_date is None:
+                raise CalendarError(
+                    "The repeat-until date was not understood — "
+                    "try 31 Dec 2026 or 2026-12-31.") from None
+        rule["until"] = until_date.isoformat()
     exdates = raw.get("exdates") or []
     if exdates:
         if not isinstance(exdates, list) or len(exdates) > MAX_EXDATES:
@@ -306,16 +396,16 @@ def normalise_event_payload(payload: dict, *, existing: CalendarEvent | None = N
     all_day = bool(pick("all_day", existing.all_day if existing else False))
     title = str(pick("title", existing.title if existing else "") or "").strip()
     if not title:
-        raise CalendarError("title is required")
+        raise CalendarError("Enter an event title.")
     if len(title) > 200:
-        raise CalendarError("title must be at most 200 characters")
+        raise CalendarError("The event title is too long (200 characters at most).")
 
     if "starts_at" in payload and payload["starts_at"]:
         starts = parse_instant(payload["starts_at"], tz_name)
     elif existing is not None:
         starts = existing.starts_at.replace(tzinfo=UTC)
     else:
-        raise CalendarError("starts_at is required")
+        raise CalendarError("Choose when the event starts.")
     if "ends_at" in payload and payload["ends_at"]:
         ends = parse_instant(payload["ends_at"], tz_name)
     elif existing is not None:
@@ -346,7 +436,7 @@ def normalise_event_payload(payload: dict, *, existing: CalendarEvent | None = N
         starts = datetime.combine(start_date, time.min, z).astimezone(UTC)
         ends = datetime.combine(end_date, time.min, z).astimezone(UTC)
     elif ends <= starts:
-        raise CalendarError("ends_at must be after starts_at")
+        raise CalendarError("The event must end after it starts.")
 
     if "recurrence" in payload:
         recurrence = validate_recurrence(payload["recurrence"])
@@ -370,9 +460,14 @@ def normalise_event_payload(payload: dict, *, existing: CalendarEvent | None = N
         reminders = _safe_reminders(existing.reminder_minutes_json)
     else:
         reminders = []
-    color = str(pick("color", existing.color if existing else "") or "")
-    if color and not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
-        raise CalendarError("color must be a #rrggbb hex colour")
+    color_raw = str(pick("color", existing.color if existing else "") or "")
+    # P51B20-B: "red" / "#f00" are colours a person writes; they
+    # were refused with hex jargon. Stored canonical #rrggbb.
+    color = normalise_colour(color_raw) if color_raw.strip() else ""
+    if color_raw.strip() and color is None:
+        raise CalendarError(
+            f"“{color_raw.strip()[:40]}” is not a colour Sangam "
+            "knows — try red, sky blue or #ff0000.")
     return {
         "title": title,
         "description": str(pick("description", existing.description if existing else "") or "")[:10000],
