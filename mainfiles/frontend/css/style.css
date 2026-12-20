@@ -5899,13 +5899,13 @@ select,textarea{
   a{color:var(--print-ink);text-decoration:underline;}
 }
 
-/* FIX10-UI: filled-message controls measured 32px on touch. */
+/* FIX10-UI: touch targets. */
 @media (pointer:coarse){
   .copy-code-btn,.code-block-controls button{min-height:44px;}
   .slide-thumb-move button{min-width:44px;min-height:44px;}
   input[type="range"]{min-height:44px;}
 }
-/* FIX10-UI: explicit code-theme choice wins over app theme. */
+/* FIX10-UI: code-theme choice wins. */
 body[data-code-theme="github"]{
   --code-block-bg:#F1EAD9;--code-block-border-hover:rgba(0,0,0,.16);
   --code-block-header-bg:rgba(0,0,0,.035);--code-block-header-border:rgba(0,0,0,.07);
@@ -5922,7 +5922,7 @@ body[data-code-theme="github-dark"]{
   --hljs-number:#79c0ff;--hljs-comment:#8b949e;--hljs-title:#d2a8ff;
   --hljs-type:#ffa657;--hljs-attr:#79c0ff;--hljs-variable:#ffa657;
   }
-/* P51B23-C cross code theme flips success/danger/focus/accent. */
+/* P51B23-C cross code theme flips. */
 :root[data-theme="dark"] body[data-code-theme="github"] .code-block,
 :root[data-theme="oled"] body[data-code-theme="github"] .code-block{
   --text-primary:#262019;--text-secondary:#4A4234;--text-tertiary:#5C5344;
@@ -5933,6 +5933,7 @@ body[data-code-theme="github-dark"]{
   --accent:#8A4B12;--accent-rgb:138,75,18;--on-accent:#FFF9F0; /* P51B29-C */
   --info:#235A90;--danger-strong:#A63636;--reasoning:#6240B0; /* P51B30-C */
   --on-danger:#FFF9F8;--danger-rgb:160,44,44; /* P51B31-C */
+  --bg-hover:#EFE7D6;--bg-active:#E9DFCB; /* P51B32-C */
 }
 :root[data-theme="light"] body[data-code-theme="github-dark"] .code-block{
   --text-primary:#EFE7D8;--text-secondary:#B4AA97;--text-tertiary:#B0A58F;
@@ -5943,11 +5944,11 @@ body[data-code-theme="github-dark"]{
   --accent:#DFA66B;--accent-rgb:223,166,107;--on-accent:#241A12;
   --info:#6EA8E6;--danger-strong:#F28A8A;--reasoning:#A78BFA;
   --on-danger:#3A1515;--danger-rgb:240,127,127;
+  --bg-hover:#302B23;--bg-active:#353027;
 }
 /* FIX10-UI: required mark (surface pass). */
 .sg-required-mark{color:var(--danger);font-weight:600;}
-/* FIX45-C: persistent plain words under an invalid field (the
-   toast fades; the red border alone never said why). */
+/* FIX45-C: plain words under an invalid field. */
 .sg-field-error{display:block;flex:1 1 100%;color:var(--danger);
   font-size:var(--text-sm);line-height:1.4;margin-top:var(--space-2);}
 /* FIX10-UI: notebook picker on Sangam tokens. */
