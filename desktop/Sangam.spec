@@ -53,9 +53,33 @@ datas = [
 # list errs generous (size is already dominated by these libraries).
 from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 
+# collect_submodules imports the package in THIS spec process, so
+# mainfiles/ must be on sys.path here — pathex below only affects
+# Analysis. Without this line collect_submodules("backend") failed,
+# the old bare `except: pass` hid it, and the frozen exe launched
+# with "No module named 'backend'" (owner's Windows build,
+# 2026-12-20). The shell also imports backend.main directly now,
+# so static analysis bundles it even if collection ever regresses.
+sys.path.insert(0, str(MAINFILES))
+sys.path.insert(0, str(ROOT))
+
 hiddenimports = []
+_backend_modules = collect_submodules("backend")
+if "backend.main" not in _backend_modules:
+    raise SystemExit(
+        "Sangam build stopped: the backend package was not found "
+        f"under {MAINFILES}. Unzip the full Sangam folder again, "
+        "then rebuild."
+    )
+hiddenimports += _backend_modules
+# String-loaded drivers static analysis cannot see: SQLAlchemy loads
+# the aiosqlite DBAPI by dialect name ("sqlite+aiosqlite://"), so the
+# frozen app imported backend fine then died in lifespan with
+# "No module named 'aiosqlite'" (Linux frozen launch, 2026-12-20).
+hiddenimports += ["aiosqlite", "sqlalchemy.dialects.sqlite", "greenlet"]
+print(f"[Sangam build] Backend package: {len(_backend_modules)} modules.",
+      flush=True)
 for package in (
-    "backend",          # uvicorn imports backend.main:app by string
     "uvicorn",
     "litellm",
     "chromadb",

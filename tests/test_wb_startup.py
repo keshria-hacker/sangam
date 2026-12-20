@@ -201,7 +201,7 @@ def test_frontend_server_revalidates_every_asset():
             "/js/core/state.js": "no-cache",
             "/css/style.css?v=8": "no-cache",
             "/sw.js": "no-cache",
-            "/favicon.ico": "no-cache",
+            "/assets/logo.png": "no-cache",
         }
         for path, expected in expectations.items():
             conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)

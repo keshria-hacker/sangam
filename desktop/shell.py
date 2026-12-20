@@ -75,6 +75,7 @@ MIN_WIDTH = 860
 MIN_HEIGHT = 560
 READY_TIMEOUT_SECONDS = 180.0  # cold start is import-bound (start.py)
 BACKEND_FLAG = "--sangam-backend"  # internal: frozen exe re-invokes itself
+SANDBOX_FLAG = "--sangam-sandbox"  # internal: code-Run sandbox child
 
 
 # ---------------------------------------------------------------- paths
@@ -380,8 +381,49 @@ def run_backend_mode(argv: list[str]) -> int:
     args = parser.parse_args(argv)
     import uvicorn  # noqa: PLC0415 - lazy: shell stays light
 
-    uvicorn.run("backend.main:app", host=args.host, port=args.port, log_level="warning")
+    # Import the app object directly, never by string: PyInstaller's
+    # static analysis follows a real import and bundles the backend
+    # package, while uvicorn's import_from_string("backend.main:app")
+    # is invisible to it and the frozen exe died at launch with
+    # "No module named 'backend'" (owner's Windows build, 2026-12-20).
+    from backend.main import app  # noqa: PLC0415
+
+    uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
     return 0
+
+
+def _plain_startup_error(exc: BaseException) -> None:
+    """Show a plain-words dialog instead of a raw traceback.
+
+    Windowed PyInstaller builds pop the full traceback in a system
+    dialog, which tells the owner nothing useful. Write the detail
+    to the backend log and say, in plain words, where it is.
+    """
+    detail = f"{type(exc).__name__}: {exc}"
+    log_hint = "SangamData/logs/desktop-backend.log"
+    try:
+        import traceback
+
+        log_path = ensure_data_dirs(app_root()) / "logs" / "desktop-backend.log"
+        with log_path.open("a", encoding="utf-8") as fh:
+            fh.write("\nSangam desktop failed to start:\n")
+            traceback.print_exception(exc, file=fh)
+    except Exception:
+        pass
+    message = (
+        "Sangam could not start.\n\n"
+        f"{detail}\n\n"
+        f"The full detail is saved in {log_hint} next to Sangam. "
+        "Send that log file for help."
+    )
+    print(message, file=sys.stderr)
+    if os.name == "nt":
+        try:
+            import ctypes
+
+            ctypes.windll.user32.MessageBoxW(None, message, "Sangam", 0x10)
+        except Exception:
+            pass
 
 
 # ------------------------------------------------- single instance lock
@@ -610,8 +652,20 @@ def _splash_status(window, text: str) -> None:
 
 def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915 - one launch sequence
     argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] == SANDBOX_FLAG:
+        # Code-Run sandbox child: exec the backend's child runner
+        # (same protocol as `python -I -c` in a checkout).
+        from backend.programmatic_tools import _CHILD_RUNNER
+
+        exec(compile(_CHILD_RUNNER, "<sangam-sandbox>", "exec"),
+             {"__name__": "__main__"})
+        return 0
     if argv and argv[0] == BACKEND_FLAG:
-        return run_backend_mode(argv[1:])
+        try:
+            return run_backend_mode(argv[1:])
+        except Exception as exc:  # plain dialog, never a traceback pop-up
+            _plain_startup_error(exc)
+            return 1
 
     parser = argparse.ArgumentParser(
         prog="Sangam", description="Sangam desktop app — its own window, the browser does not open."
@@ -805,6 +859,9 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915 - one launch se
             storage_path=str(state_dir / "webview"),
             icon=icon,
         )
+    except Exception as exc:  # plain dialog, never a traceback pop-up
+        _plain_startup_error(exc)
+        return 1
     finally:
         if backend_proc is not None:
             stop_backend(backend_proc)

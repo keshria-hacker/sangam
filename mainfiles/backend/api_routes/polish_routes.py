@@ -165,8 +165,8 @@ async def opensearch_description(request: Request):
         f'  <Url type="application/x-suggestions+json" rel="suggestions"'
         f' template="{origin_attr}/api/opensearch-suggest'
         '?q={searchTerms}"/>\n'
-        f'  <Image height="16" width="16" type="image/x-icon">'
-        f"{xml_escape(origin)}/favicon.ico</Image>\n"
+        f'  <Image height="16" width="16" type="image/png">'
+        f"{xml_escape(origin)}/assets/logo.png</Image>\n"
         "  <InputEncoding>UTF-8</InputEncoding>\n"
         "</OpenSearchDescription>\n")
     return Response(content=xml,

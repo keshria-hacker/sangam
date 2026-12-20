@@ -17,9 +17,9 @@
  *   in the same load.
  * - Versioned cache; old caches purged on activate.
  */
-const CACHE = 'sangam-v4';
+const CACHE = 'sangam-v5';
 const STATIC_PATTERNS = [
-  /\/css\//, /\/js\//, /\/assets\//, /favicon\.ico$/,
+  /\/css\//, /\/js\//, /\/assets\//,
 ];
 
 self.addEventListener('install', (event) => {

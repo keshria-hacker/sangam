@@ -476,3 +476,67 @@ def test_desktop_icon_is_a_real_multi_size_windows_ico():
     shell_src = (_ROOT / "desktop" / "shell.py").read_text(encoding="utf-8")
     assert '"Sangam.ico"' in shell_src
     assert '"favicon.ico"' not in shell_src
+
+
+def test_frozen_backend_import_is_direct_not_by_string():
+    """Owner defect 2026-12-20: exe launched, died 'No module named
+    backend' — uvicorn imported backend.main:app by string, invisible
+    to PyInstaller. The shell must import the app object directly and
+    the spec must put mainfiles/ on sys.path before collecting, loudly."""
+    shell_src = (_ROOT / "desktop" / "shell.py").read_text(encoding="utf-8")
+    assert "from backend.main import app" in shell_src
+    assert 'uvicorn.run("backend.main:app"' not in shell_src
+    assert "_plain_startup_error" in shell_src  # no traceback pop-up
+    spec = (_ROOT / "desktop" / "Sangam.spec").read_text(encoding="utf-8")
+    assert "sys.path.insert(0, str(MAINFILES))" in spec
+    assert spec.index("sys.path.insert(0, str(MAINFILES))") < spec.index(
+        "_backend_modules = collect_submodules")
+    assert '"backend.main" not in _backend_modules' in spec  # loud, not pass
+    # String-loaded DB driver must be a hidden import (frozen launch
+    # died in lifespan without it, Linux proof 2026-12-20).
+    assert '"aiosqlite"' in spec
+
+
+def test_desktop_icon_is_current_in_app_logo_and_old_favicon_gone():
+    """Owner 2026-12-20: icon was the very old three-node logo; use the
+    current in-app logo (assets/logo.png / icon-512.png). The stale
+    SVG-as-.ico favicon is removed, index points at the real logo."""
+    assert not (_ROOT / "mainfiles/frontend/favicon.ico").exists()
+    index = (_ROOT / "mainfiles/frontend/index.html").read_text(encoding="utf-8")
+    assert 'rel="icon" type="image/png" href="assets/logo.png"' in index
+    # Compare in a subprocess: the suite stubs PIL in-process.
+    import subprocess
+    code = (
+        "from PIL import Image;"
+        f"ico=Image.open(r'{_ROOT / 'desktop' / 'Sangam.ico'}');"
+        "largest=ico.ico.getimage((256,256)).convert('RGBA');"
+        f"cur=Image.open(r'{_ROOT / 'mainfiles/frontend/assets/icon-512.png'}')"
+        ".convert('RGBA').resize((256,256),Image.LANCZOS);"
+        "d=sum(abs(a-b) for a,b in zip(largest.tobytes()[::997],"
+        "cur.tobytes()[::997]));"
+        "print(d); raise SystemExit(0 if d<2000 else 1)"
+    )
+    assert subprocess.run([sys.executable, "-c", code]).returncode == 0
+
+
+def test_frozen_code_run_sandbox_reinvokes_exe():
+    """Frozen launch 2026-12-20: code Run spawned `Sangam.exe -I -c …`
+    and died on the shell's argparse. Frozen sandbox must re-invoke
+    the exe with --sangam-sandbox; checkout keeps python -I -c."""
+    shell_src = (_ROOT / "desktop" / "shell.py").read_text(encoding="utf-8")
+    assert 'SANDBOX_FLAG = "--sangam-sandbox"' in shell_src
+    assert "_CHILD_RUNNER" in shell_src
+    tools = (_ROOT / "mainfiles/backend/programmatic_tools.py").read_text(
+        encoding="utf-8")
+    assert '"--sangam-sandbox"' in tools
+    assert 'getattr(sys, "frozen", False)' in tools
+
+
+def test_titlebar_is_one_chrome_style_merged_tab_row():
+    """Owner 2026-12-20: desktop like Chrome — tabs in the top row,
+    minimize/maximize/close at the right end of the SAME row, one
+    merged bar, no duplicate title bar + tab bar."""
+    from desktop.titlebar import TITLEBAR_JS
+    assert "insertBefore(tabStrip" in TITLEBAR_JS  # real strip moved
+    assert "sg-tabs-hidden" in TITLEBAR_JS  # welcome/login: no tabs
+    assert "#sangam-titlebar #tabStrip" in TITLEBAR_JS

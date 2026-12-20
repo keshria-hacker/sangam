@@ -2,10 +2,12 @@
 
 The desktop window is frameless (no OS title bar), so the shell injects
 this bar into every page the window shows — the splash first, then the
-real Sangam UI. It is deliberately quiet, like VS Code / Claude /
-ChatGPT desktop: a slim 40px strip, the word "Sangam" on the left, a
-drag region across the middle, and minimize / maximize / close on the
-right in the Windows position and size (46x40 each).
+real Sangam UI. Like Chrome, there is ONE top row: the Sangam mark,
+then Sangam's own tabs (the real #tabStrip element, moved into this
+bar — never a copy, so tab behaviour is unchanged), then minimize /
+maximize / close at the right end of the same row (46x40 each). No
+separate title bar above a separate tab bar. On welcome/login (app
+shell inert) the tab slot hides and the bar is just mark + controls.
 
 Theme-aware by construction: inside Sangam the bar paints itself from
 Sangam's own CSS tokens (--bg-surface, --text-primary, --bg-hover,
@@ -53,8 +55,16 @@ TITLEBAR_JS = r"""
     '-webkit-user-select:none;background:var(--bg-surface,#F8F3E8);',
     'color:var(--text-primary,#262019);border-bottom:1px solid var(--border,transparent);',
     "font-family:var(--font-body,'Inter',ui-sans-serif,system-ui,sans-serif)}",
-    '#sangam-titlebar .sg-drag{flex:1;display:flex;align-items:center;gap:8px;',
-    'padding:0 14px;min-width:0}',
+    '#sangam-titlebar .sg-drag{flex:none;display:flex;align-items:center;gap:8px;',
+    'padding:0 8px 0 14px;min-width:0}',
+    /* Chrome-style merged row: the real tab strip lives in this bar. */
+    '#sangam-titlebar #tabStrip{flex:1;min-width:0;height:var(--sangam-titlebar-h);',
+    'padding:4px 4px 0;border-bottom:none;background:transparent !important;',
+    'align-items:flex-end;overflow:hidden}',
+    '#sangam-titlebar #tabStrip .tab-list{overflow-x:auto;scrollbar-width:none}',
+    '#sangam-titlebar #tabStrip .tab-list::-webkit-scrollbar{display:none}',
+    'html.sangam-desktop.sg-tabs-hidden #sangam-titlebar #tabStrip{display:none}',
+    'html.sangam-desktop.sg-tabs-hidden #sangam-titlebar .sg-drag{flex:1}',
     '#sangam-titlebar .sg-mark{width:18px;height:18px;flex:none;border-radius:5px;',
     'display:flex;align-items:center;justify-content:center;',
     'background:var(--accent,#8A4B12);color:var(--on-accent,#FFF9F0);',
@@ -104,6 +114,25 @@ TITLEBAR_JS = r"""
     '<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M0 0l10 10M10 0L0 10" ' +
     'stroke="currentColor" stroke-width="1"/></svg></button></div>';
   document.body.appendChild(bar);
+
+  // Move Sangam's real tab strip into the title bar (Chrome-style one
+  // merged row). Moving the node keeps every listener/state; the old
+  // location is left empty, so there is never a duplicate tab bar.
+  var tabStrip = document.getElementById('tabStrip');
+  if (tabStrip) {
+    bar.insertBefore(tabStrip, bar.querySelector('.sg-controls'));
+    var syncTabs = function () {
+      var shell = document.querySelector('.app-shell');
+      var inApp = !!shell && !shell.hasAttribute('inert') &&
+        getComputedStyle(shell).display !== 'none';
+      document.documentElement.classList.toggle('sg-tabs-hidden', !inApp);
+    };
+    syncTabs();
+    new MutationObserver(syncTabs).observe(document.body, {
+      attributes: true, subtree: true,
+      attributeFilter: ['inert', 'class', 'style', 'hidden']
+    });
+  }
 
   var maxBtn = bar.querySelector('#sg-max');
   var ICON_MAX = maxBtn.innerHTML;

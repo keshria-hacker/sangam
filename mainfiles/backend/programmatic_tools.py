@@ -982,12 +982,25 @@ async def run_programmatic(  # noqa: PLR0912, PLR0913, PLR0915 — one linear va
         if os.name == "posix":
             kwargs["preexec_fn"] = _preexec(timeout)
             kwargs["start_new_session"] = True
+        # Frozen desktop build: sys.executable is Sangam.exe, which
+        # does not understand `python -I -c` (code Run died with the
+        # shell's argparse error, frozen launch 2026-12-20). The exe
+        # re-invokes itself with --sangam-sandbox (desktop/shell.py),
+        # which execs this same child runner.
+        if getattr(sys, "frozen", False):
+            _cmd = [sys.executable, "--sangam-sandbox"]
+            _env = {k: os.environ[k] for k in
+                    ("SystemRoot", "WINDIR", "PATH", "TEMP", "TMP")
+                    if k in os.environ}
+        else:
+            _cmd = [sys.executable, "-I", "-c", _CHILD_RUNNER]
+            _env = {}
         proc = await asyncio.create_subprocess_exec(
-            sys.executable, "-I", "-c", _CHILD_RUNNER,
+            *_cmd,
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
-            cwd=tmp, env={}, limit=256 * 1024, **kwargs)
+            cwd=tmp, env=_env, limit=256 * 1024, **kwargs)
         try:
             assert proc.stdin is not None and proc.stdout is not None
             proc.stdin.write((json.dumps(

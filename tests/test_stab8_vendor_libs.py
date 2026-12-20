@@ -192,4 +192,4 @@ def test_service_worker_has_no_cdn_patterns_and_bumped_cache():
     text = SERVICE_WORKER.read_text(encoding="utf-8")
     for origin in ("cdnjs", "jsdelivr", "googleapis"):
         assert origin not in text, f"sw.js still mentions {origin}"
-    assert "const CACHE = 'sangam-v4';" in text
+    assert "const CACHE = 'sangam-v5';" in text
