@@ -12,7 +12,7 @@ from typing import Literal
 
 from fastapi import Depends, HTTPException, Query, Response
 from fastapi.responses import JSONResponse, StreamingResponse
-from pydantic import BaseModel, ConfigDict, Field, StrictBool
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
@@ -36,9 +36,29 @@ from .common import router
 from .memory_access import require_visible_memory, visible_memory_filters
 
 
+# P51B22-B: plain words for a memory kind ("fact", "event",
+# "how-to") map to the stored vocabulary; the jargon names
+# stay accepted in any case. Junk still refuses naming choices.
+_MEMORY_KIND_WORDS = {
+    "fact": "semantic", "facts": "semantic",
+    "event": "episodic", "events": "episodic",
+    "experience": "episodic",
+    "how-to": "procedural", "how to": "procedural",
+    "skill": "procedural", "procedure": "procedural",
+}
+
+
+def _clean_memory_kind(value):
+    if isinstance(value, str):
+        kind = " ".join(value.strip().lower().split())
+        return _MEMORY_KIND_WORDS.get(kind, kind)
+    return value
+
 class MemoryIn(BaseModel):
     content: str = Field(min_length=1, max_length=2000)
     kind: Literal["episodic", "semantic", "procedural"] = "semantic"
+    _kind_words = field_validator("kind", mode="before")(
+        classmethod(lambda cls, v: _clean_memory_kind(v)))
     importance: float | None = Field(default=None, ge=0.0, le=1.0)
     room: str = Field(default="default", max_length=64)
     drawer: str = Field(default="general", max_length=64)
@@ -369,6 +389,8 @@ class MemoryImportRow(BaseModel):
 
     content: str = Field(min_length=1, max_length=2000)
     kind: Literal["episodic", "semantic", "procedural"] = "semantic"
+    _kind_words = field_validator("kind", mode="before")(
+        classmethod(lambda cls, v: _clean_memory_kind(v)))
     importance: float | None = Field(default=None, ge=0.0, le=1.0)
     room: str = Field(default="default", max_length=64)
     drawer: str = Field(default="general", max_length=64)
@@ -717,6 +739,12 @@ async def check_memory_candidate(payload: MemoryCheckIn,
     Deterministic negation/number check; abstains when unclear."""
     from ..memory.depth import contradiction_check
 
+    if not payload.content.strip():
+        # P51B22-B: a blank candidate got a "no-clear-conflict"
+        # verdict, as if it had been checked. Name the blank.
+        raise HTTPException(
+            status_code=422,
+            detail="Write the memory text first, then check it.")
     records = await _all_visible_records(db, user.id)
     return contradiction_check(payload.content, records)
 

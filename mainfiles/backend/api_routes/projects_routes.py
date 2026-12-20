@@ -861,24 +861,36 @@ async def create_project_task(project_id: str, payload: ProjectTaskIn,
             await lock_owned_project(db, project_id, user.id)
         except HTTPException as exc:
             raise PreEffectRefusal(exc.status_code, exc.detail) from exc
-        if payload.status not in TASK_STATUSES:
+        # P51B22-B: plain words ("In Progress", "urgent",
+        # "completed") map to the stored vocabulary, the same
+        # words the goal/task routes learned in P51B21-B; this
+        # project-task path was missed and refused them.
+        status = " ".join((payload.status or "").strip().lower().split())
+        status = {"in progress": "in_progress",
+                  "in review": "in_review", "to do": "todo",
+                  "completed": "done", "complete": "done",
+                  "finished": "done",
+                  "canceled": "cancelled"}.get(status, status)
+        if status not in TASK_STATUSES:
             raise PreEffectRefusal(
-                422, f"Unknown task status: {payload.status}")
+                422, f"Unknown task status: {payload.status}. "
+                     f"Use one of: {', '.join(TASK_STATUSES)}.")
         if not payload.title.strip():
             raise PreEffectRefusal(422, "Enter a task title.")
         # FIX16: priority was unvalidated here and on the goal/task
         # routes ("bogus" saved and shown); one vocabulary.
-        if (payload.priority or "medium").strip().lower() \
-                not in TASK_PRIORITIES:
+        priority = (payload.priority or "medium").strip().lower()
+        priority = {"urgent": "high", "important": "high",
+                    "normal": "medium",
+                    "minor": "low"}.get(priority, priority)
+        if priority not in TASK_PRIORITIES:
             raise PreEffectRefusal(
                 422, "Task priority must be low, medium or high.")
         row = Task(id=_new_task_id_base("task"), user_id=user.id,
                    project_id=project_id,
                    title=payload.title.strip(),
                    description=payload.description or "",
-                   status=payload.status,
-                   priority=(payload.priority or "medium")
-                   .strip().lower())
+                   status=status, priority=priority)
         db.add(row)
         await db.commit()
         await db.refresh(row)

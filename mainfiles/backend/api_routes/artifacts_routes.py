@@ -162,6 +162,23 @@ def _validate_artifact_content(art_type: str, content: str,
     return content
 
 
+# P51B22-B: plain words a person types for an artifact kind
+# ("Document", "spreadsheet", "presentation") map to the stored
+# type; case/spacing never refuse. Junk still refuses plainly.
+_ARTIFACT_TYPE_WORDS = {
+    "document": "doc", "text": "doc", "markdown": "doc",
+    "spreadsheet": "sheet", "excel": "sheet", "table": "sheet",
+    "presentation": "slides", "deck": "slides",
+    "webpage": "html", "web page": "html", "website": "html",
+    "drawing": "diagram", "flowchart": "diagram",
+    "graph": "chart",
+}
+
+
+def _clean_artifact_type(value: str) -> str:
+    kind = " ".join((value or "").strip().lower().split())
+    return _ARTIFACT_TYPE_WORDS.get(kind, kind)
+
 async def _validate_artifact_content_async(
         art_type: str, content: str, *, creating: bool) -> str:
     """FIX16-SPEED: large artifact validation off the event loop.
@@ -185,8 +202,12 @@ async def create_artifact(payload: ArtifactIn, db: AsyncSession = Depends(get_db
                           user=Depends(get_current_user)):
     from ..artifact_capability import ARTIFACT_TYPES
 
+    payload.type = _clean_artifact_type(payload.type)
     if payload.type not in ARTIFACT_TYPES:
-        raise HTTPException(status_code=422, detail=f"Unknown artifact type: {payload.type!r}.")
+        raise HTTPException(
+            status_code=422,
+            detail=f"Unknown artifact type: {payload.type!r}. "
+                   f"Use one of: {', '.join(ARTIFACT_TYPES)}.")
     payload.content = await _validate_artifact_content_async(
         payload.type, payload.content, creating=True)
     # P49-PERF: exactly-once sibling — validation above is pure and
@@ -560,7 +581,7 @@ async def list_artifacts(db: AsyncSession = Depends(get_db),
     params = PaginationParams(limit=limit, offset=offset)
     conditions = [Artifact.user_id == user.id]
     if type:
-        conditions.append(Artifact.type == type)
+        conditions.append(Artifact.type == _clean_artifact_type(type))
     if term := q.strip():
         title_matches = Artifact.title.icontains(term, autoescape=True)
         conditions.append(
