@@ -168,6 +168,10 @@ def startup_banner(env: dict | None = None) -> str:
         port = (values.get("SANGAM_BOUND_PORT") or "8001").strip() or "8001"
         scheme = "https" if values.get("SANGAM_TLS") == "1" else "http"
         open_url = f"{scheme}://{host}:{port}"
+    if values.get("SANGAM_DESKTOP") == "1":
+        # Desktop shell (desktop/shell.py): Sangam is already in its
+        # own window — never tell the user to open a browser.
+        return "Sangam is running in its desktop window."
     return (f"Sangam is running — open {open_url} in your browser. "
             "Keep this window open while you use Sangam; "
             "press Ctrl+C here to stop it.")

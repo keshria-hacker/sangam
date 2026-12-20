@@ -55,6 +55,8 @@ temp/
 # --- Generated build and tooling output ---
 build/
 dist/
+venv-desktop/
+SangamData/
 .cache/
 .ruff_cache/
 .tox/

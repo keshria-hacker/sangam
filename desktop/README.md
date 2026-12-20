@@ -1,0 +1,141 @@
+# Sangam desktop app
+
+Sangam in its own window — double-click the icon, Sangam opens.
+**The browser does not open.** No terminal window, no address to type,
+no Python setup for the person using it.
+
+This is the end-stage shell from
+`docs/planning/DESKTOP_APP_REQUIREMENT.md` (option C: PyInstaller +
+pywebview). The existing Sangam backend and frontend run unchanged
+inside it; web mode (`start.py` / `start.bat`) still works exactly as
+before for development.
+
+## Build Sangam.exe on Windows — one line
+
+Open the Sangam folder, open a terminal there, and run this one line:
+
+```
+desktop\build-desktop.bat
+```
+
+That is all. The first build creates a build environment, installs
+Sangam's packages plus the desktop packages, and builds the app. It
+takes a while the first time (Sangam is a big program) and needs
+internet for the package downloads. When it finishes you get:
+
+```
+dist\Sangam\Sangam.exe
+```
+
+Double-click `Sangam.exe` — Sangam opens in its own window with its
+own minimal title bar (minimize / maximize / close, top right, like
+VS Code). To give Sangam to someone, zip the **whole** `dist\Sangam`
+folder; they unzip it anywhere and double-click `Sangam.exe`. Nothing
+else to install. (Windows 10/11 already includes the WebView2 runtime
+the window uses; on a very old Windows without it, Microsoft's free
+"WebView2 Runtime" installer is the one extra step.)
+
+PowerShell users can run `.\desktop\build-desktop.ps1` instead — same
+build.
+
+**Honest limit:** PyInstaller does not cross-compile. `Sangam.exe`
+must be built on Windows; a Linux or Mac machine cannot produce it.
+That is why the build is one line on your own laptop.
+
+## Build on Linux
+
+```
+desktop/build-desktop.sh
+```
+
+Produces `dist/Sangam/Sangam`. Linux also needs a webview backend for
+the window: GTK/WebKit (`python3-gi` + `gir1.2-webkit2-4.1` on
+Debian/Ubuntu) or PyQt6 + PyQt6-WebEngine. Windows needs none of this.
+
+## Run from source (no packaging)
+
+With Sangam's normal environment active:
+
+```
+python -m pip install -r desktop/requirements-desktop.txt
+python -m desktop
+```
+
+Useful flags: `--lan` / `--no-lan` (phone linking, same decision as
+`start.py`), `--port 8001` (preferred backend port), `--check`
+(prints the launch plan, opens nothing).
+
+## How it works
+
+- The shell starts the **same backend** `start.py` starts
+  (`backend.main:app`), which already serves the Sangam frontend
+  itself — so there is one local server, on `127.0.0.1:8001` when
+  free. If another app holds 8001, Sangam quietly uses a free port
+  instead of closing your other app.
+- A splash window shows instantly ("Starting Sangam…") while the
+  backend warms up, then swaps to Sangam. Never a dead white window.
+- The window is frameless with Sangam's own slim title bar: drag it
+  to move, double-click to maximize, drag any edge to resize. The bar
+  paints from Sangam's own theme, so light/dark/custom designs
+  recolour it too. Window size/position are remembered.
+- Login, theme and customization persist between launches (the
+  webview storage lives with your Sangam data, not in a temp folder).
+- Opening Sangam again while it is running opens a second window on
+  the **same** backend — never a second copy fighting over your data.
+- Links that leave Sangam open in your browser **only when you click
+  them**. Sangam itself never opens a browser, and if the desktop
+  window package is missing the shell stops with a plain message
+  instead of falling back to a browser.
+
+## Your data
+
+In the packaged app, everything that matters lives in a `SangamData`
+folder **next to `Sangam.exe`**: database (`history/sangam.db`),
+uploads, local models, knowledge-base store, workspace, and logs
+(`SangamData/logs/desktop-backend.log` — the place to look if Sangam
+ever fails to start). The `.env` file with your `MASTER_KEY` also
+sits next to the exe. **Keep `SangamData` and `.env` together** — the
+key decrypts your stored provider API keys.
+
+Updating = replace the program files with the new build's, keep
+`SangamData` and `.env`. Deleting the app folder deletes your data
+with it, so back up `SangamData` like any important folder.
+
+Running from a source checkout moves nothing: data stays exactly
+where `start.py` puts it today.
+
+## Phone linking (QR) from the desktop app
+
+Works the same way: turn on Settings → Devices → LAN mode, restart
+Sangam, scan the QR (phone and laptop on the same Wi-Fi). Windows may
+ask once to allow Sangam through the firewall — allow it on Private
+networks only.
+
+One honest difference from web mode: the desktop app always serves
+plain HTTP, because a self-signed certificate cannot be shown inside
+the app window without a certificate-error page. On this computer
+that is fine (loopback is a trusted secure context). For the phone it
+means LAN traffic is not encrypted, same as web mode without a
+certificate. If encrypted LAN matters, use web mode with its
+certificate for phone sessions.
+
+## Known limits (v1, stated plainly)
+
+- **Unsigned build:** Windows SmartScreen will warn ("Windows
+  protected your PC") the first time, because the exe has no paid
+  code-signing certificate. Choose "More info → Run anyway". Signing
+  is a cost/identity decision, not a code problem.
+- **Size:** the app folder is large (roughly 0.7–1.5 GB class)
+  because Sangam's Python libraries are large. It will never be a
+  small download.
+- **No auto-update yet:** download/unzip the new build and keep your
+  `SangamData` + `.env` (see above).
+- A few runtime files the backend writes relative to its bundle
+  (LAN marker/certificate, gateway/feature-flag state) live inside
+  the program folder's `_internal` in v1; the database, uploads,
+  models and keys — the irreplaceable parts — are already in
+  `SangamData`. Keep the app folder somewhere you can write to
+  (your own folders, not `Program Files`).
+- Downloads, file pickers, mic/camera and notifications behave per
+  WebView2 rules and deserve a real feature sweep on Windows; the
+  shell enables downloads and keeps everything else in-window.
