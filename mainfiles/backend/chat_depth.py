@@ -229,7 +229,15 @@ _GENERIC_HEADINGS = frozenset({
     "properties", "structure", "working", "principle",
     "principles", "laws", "rules", "units", "diagram",
     "विशेषताएं", "संरचना", "कार्यविधि", "नियम", "इकाई",
-    "इतिहास", "सिद्धांत", "गुण", "चित्र"})
+    "इतिहास", "सिद्धांत", "गुण", "चित्र",
+    # P51B13-A: more furniture earned "Tell me more about
+    # Important/Derivation/नोट" while Summary is skipped.
+    "important", "remember", "derivation", "proof",
+    "explanation", "discussion", "observation", "observations",
+    "key takeaways", "takeaways", "highlights", "central idea",
+    "theme", "moral", "chapter summary",
+    "conclusion and summary", "नोट", "महत्वपूर्ण बिंदु",
+    "व्याख्या", "चर्चा", "अवलोकन", "मुख्य विचार"})
 _GREETING_RE = re.compile(
     r"^(hi|hello|hey|namaste|good (?:morning|afternoon|evening)|"
     r"thanks|thank you|ok|okay|bye)[!. ]*$", re.IGNORECASE)
@@ -458,11 +466,23 @@ def clean_followups(chips: list[str], last_user: str,
         # dropped while their twins passed.
         r"answer key|solution (?:batao|do)|trick (?:batao|do)|"
         r"doubt session|one page notes|yaad kaise|"
-        r"exam (?:mein|me) kaise|revision karwao)\b"
+        r"exam (?:mein|me) kaise|revision karwao|"
+        # P51B13-A: revision/weightage/syllabus/rapid-fire/
+        # one-word/fill-blanks/true-false/match/label/practical/
+        # viva-taiyaar/resume/caption/hashtag/thumbnail/hook/
+        # script/voiceover/subtitle next steps dropped.
+        r"revision (?:karo|karwao)|weightage|syllabus|"
+        r"rapid fire|one word (?:mein|me) batao|"
+        r"fill in the blanks|true false|match the following|"
+        r"(?:diagram )?label karo|practical file|"
+        r"viva (?:ke liye|taiyaar)|resume points|caption|"
+        r"hashtags?|thumbnail|hook batao|"
+        r"script (?:likho|banao)|voiceover|subtitles?)\b"
         r"|(?:मुझे प्रश्न पूछो|प्रश्न पूछो|उदाहरण दो|तालिका बनाओ|"
         r"नोट्स बनाओ|प्रश्न बनाओ|आसान भाषा|बच्चों की तरह|"
         r"रटने की ट्रिक|लाभ और हानि|विस्तार से बताओ|"
-        r"चित्र बनाओ|परीक्षा में कैसे|"
+        r"चित्र बनाओ|परीक्षा में कैसे|उदाहरण सहित|"
+        r"रिवीजन (?:कराओ|करो)|"
         r"अनुवाद करो|सारांश दो)")  # no word-boundary: vowel signs are not word chars
     code_transform = re.compile(
         r"\b(?:debug|optimize|optimise|comments?)\b[^.]*\bcode\b"
@@ -541,6 +561,7 @@ def plain_followup_chip(chip: str) -> bool:
             # P51B12-A: "परीक्षा में कैसे लिखूं" dropped as not
             # plain while "Exam mein kaise likhu" is the twin.
             "लिखूं", "करूं", "पढूं", "पढ़ूं", "समझूं",
+            "कराओ",  # P51B13-A: "रिवीजन कराओ" not plain
             # P51B9-A: "मुझे प्रश्न पूछो" dropped as not plain.
             "पूछो", "बताइए", "समझाइए"}:
         return True

@@ -156,7 +156,7 @@ export function hasUnclosedCodeFence(text) {
   return Boolean(open);
 }
 
-export function joinContinuation(prefix, continuation) {
+export function joinContinuation(prefix, continuation) { // P51B9-A P51B11-A
   if (!prefix) return continuation;
   if (!continuation) return prefix;
   // FIX47-B mirror: case-different partial-word restart
@@ -341,8 +341,8 @@ export function joinContinuation(prefix, continuation) {
     const match = fenceLine.exec(first);
     if (match && match[2]) text = rest.join('\n');
     text = dropRepeatedTail(text);
-    // P51B11-A mirror: closing fence on its own line.
     if (fenceLine.test(text.trim()) && !prefix.endsWith('\n')) return `${prefix}\n${text.trim()}`;
+    if (/^\s{2,}\S/.test(text) && !prefix.endsWith('\n')) return `${prefix}\n${text}`;
     return prefix + text;
   }
   const text = dropRepeatedTail(continuation);
@@ -361,8 +361,6 @@ export function joinContinuation(prefix, continuation) {
   if (/^(?:[A-Z]\.){2,}$/.test(token) && /^[A-Z]\./.test(head)) {
     return `${tail}${head}`;
   }
-  // P51B9-A mirror: abbreviation before a number, URL dot glue,
-  // percent/operator/closing/number word spacing.
   if (/^[\p{Lu}\d]/u.test(head) && (/^(?:[A-Z]\.)+$/.test(token)
       || /^(?:Dr|Mr|Mrs|Ms|Prof|St|Sr|Jr|vs|approx|fig|no|etc|Rs|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\.$/i.test(token))) {
     return `${tail} ${head}`;
@@ -370,8 +368,11 @@ export function joinContinuation(prefix, continuation) {
   if (tail.endsWith('.') && /^[\p{L}\p{N}]/u.test(head)
       && (token.includes('://') || token.includes('@')
         || /^www\./i.test(token))) return `${tail}${head}`;
-  // P51B10-A mirror: list-number/mailto/filename/operator cuts.
+  if (/^\d+\.$/.test(tail) && /^\d/.test(head)) return `${tail}${head}`;
   if (/(?:^|\n)\d{1,3}[.)]$/.test(tail) && /^[\p{L}\p{N}]/u.test(head)) return `${tail} ${head}`;
+  if (tail.endsWith(' /') && /^\w/.test(head)) return `${tail} ${head}`;
+  if (/^(?:[-*+]|\w+[.)]|\(\w+\))\s/.test(head) && /(?:^|\n)\s*(?:[-*+]|\w+[.)]|\(\w+\))\s/.test(tail)) return `${tail}\n${text.replace(/^\n/, '')}`;
+  if (/^\s{2,}\S/.test(text) && (tail.endsWith(':') || /^(?:return|pass|print)\b/.test(head))) return `${tail}\n${text}`;
   if (tail.endsWith(':') && /^(?:mailto|tel):$/i.test(token)) return `${tail}${head}`;
   if (/^[A-Za-z0-9_-]+\.$/.test(token) && /^(?:txt|pdf|py|js|html|css|json|csv|md|docx|xlsx|png|jpg|jpeg|zip)(?:\s|$|[.,;:!?])/i.test(head)) return `${tail}${head}`;
   if (!/^\s/.test(text) && /^[\p{L}\p{N}]/u.test(head)
@@ -379,7 +380,6 @@ export function joinContinuation(prefix, continuation) {
         || (/\d$/.test(tail) && /^[A-Za-z]+/.test(head)
           && (head.match(/^[A-Za-z]+/)[0].length >= 3
             || token.includes('.'))))) return `${tail} ${head}`;
-  // P51B11-A mirror: dash/list-item/bullet/filename/list-comma glue.
   if (/[—–]$/.test(tail) && /^[\p{L}\p{N}]/u.test(head) && !/^\s/.test(text)) return `${tail} ${head}`;
   if (/(?:^|\n)\s*(?:[-*+]|\d+[.)])\s+\S/.test(tail) && /^(?:[-*+]\s|\d+[.)]\s)/.test(head) && !/^\s/.test(text)) return `${tail}\n${head}`;
   if (/(?:^|\n)\s*[-*+]$/.test(tail) && /^[\p{L}\p{N}]/u.test(head) && !/^\s/.test(text)) return `${tail} ${head}`;
@@ -390,8 +390,7 @@ export function joinContinuation(prefix, continuation) {
   if (lastLine.startsWith('>') && head.startsWith('>') && !/^\s/.test(text)) return `${tail}\n${head}`;
   if (/^#{1,6}\s+\S/.test(lastLine) && (/^[\p{Lu}\d]/u.test(head) || /^(?:[-*+]\s|\d+[.)]\s|#{1,6}\s|>)/.test(head)) && !/^\s/.test(text)) return `${tail}\n\n${head}`;
   if (/^(?:-{3,}|\*{3,}|_{3,})$/.test(lastLine) && /^[\p{L}\p{N}#]/u.test(head) && !/^\s/.test(text)) return `${tail}\n\n${head}`;
-  if (/^[\p{L}\p{N}]/u.test(head) && !/^\s/.test(text) && (/\*\*[^*]+\*\*$/.test(tail) || /(?<!\*)\*[^*]+\*$/.test(tail) || /`[^`]+`$/.test(tail) || /\p{Extended_Pictographic}$/u.test(tail))) return `${tail} ${head}`;
-  // P51B7-B mirror: list/heading after a colon starts its line.
+  if (/^[\p{L}\p{N}]/u.test(head) && !/^\s/.test(text) && (/\*\*[^*]+\*\*$/.test(tail) || /(?<!\*)\*[^*]+\*$/.test(tail) || /`[^`]+`$/.test(tail) || /(?:~~[^~]+~~|\$\$?[^$]+\$\$?|"[^"]+"|'[^']+')$/.test(tail) || /\p{Extended_Pictographic}$/u.test(tail))) return `${tail} ${head}`;
   if (tail.endsWith(':')
       && /^(?:[-*+]\s|\d+[.)]\s|#{1,6}\s)/.test(head)) {
     return `${tail}\n${head}`;

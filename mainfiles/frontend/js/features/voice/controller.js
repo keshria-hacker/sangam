@@ -608,15 +608,66 @@ function cleanBrowserDictation(raw) {
     .replace(/\bcapital\s+(?:letter\s+)?([a-z])\b/gi, (m, l) => l.toUpperCase())
     .replace(/\bsmall\s+(?:letter\s+)?([A-Za-z])\b/gi, (m, l) => l.toLowerCase())
     .replace(/^(?:dash dash|double dash)\s+(?=[a-z][\w-]*)/i, '--');
+  const rx = (p, f = 'gi') => new RegExp(p, f);
+  const hiH = {}; 'ek do teen chaar paanch chhe saat aath nau das gyarah barah'.split(' ').forEach((w,i)=>{hiH[w]=i+1;});
+  const hiHRe = Object.keys(hiH).join('|');
+  s = s.replace(/\b(dhai|dedh)\s+baje\b/gi, (m, w) => `${w.toLowerCase() === 'dhai' ? '2:30' : '1:30'} baje`)
+    .replace(rx(`\\b(?:saadhe|saade|sadhe)\\s+(${hiHRe})\\s+baje\\b`), (m, h) => `${hiH[h.toLowerCase()]}:30 baje`)
+    .replace(rx(`\\b(?:sava|sawa)\\s+(${hiHRe})\\s+baje\\b`), (m, h) => `${hiH[h.toLowerCase()]}:15 baje`)
+    .replace(rx(`\\bpaune\\s+(${hiHRe})\\s+baje\\b`), (m, h) => `${(hiH[h.toLowerCase()] - 2 + 12) % 12 + 1}:45 baje`);
+  const devH = { 'पाँच':5 }; 'एक दो तीन चार पांच छह सात आठ नौ दस ग्यारह बारह'.split(' ').forEach((w,i)=>{devH[w]=i+1;});
+  const devRe = Object.keys(devH).join('|');
+  s = s.replace(/(ढाई|डेढ़)\s+बजे/g, (m, w) => `${w === 'ढाई' ? '2:30' : '1:30'} बजे`)
+    .replace(rx(`साढ़े\\s+(${devRe})\\s+बजे`, 'g'), (m, h) => `${devH[h]}:30 बजे`)
+    .replace(rx(`सवा\\s+(${devRe})\\s+बजे`, 'g'), (m, h) => `${devH[h]}:15 बजे`)
+    .replace(rx(`पौने\\s+(${devRe})\\s+बजे`, 'g'), (m, h) => `${(devH[h] - 2 + 12) % 12 + 1}:45 बजे`)
+    .replace(rx(`\\bhalf past\\s+(${hrRe}|\\d{1,2})\\b`), (m, h) => `${enN[h.toLowerCase()] ?? h}:30`)
+    .replace(rx(`\\bquarter past\\s+(${hrRe}|\\d{1,2})\\b`), (m, h) => `${enN[h.toLowerCase()] ?? h}:15`)
+    .replace(rx(`\\bquarter to\\s+(${hrRe}|\\d{1,2})\\b`), (m, h) => `${((enN[h.toLowerCase()] ?? +h) - 2 + 12) % 12 + 1}:45`);
+  const clockM = { five:5, ten:10, fifteen:15, twenty:20, 'twenty five':25 };
+  const clockMRe = Object.keys(clockM).sort((a, b) => b.length - a.length).join('|');
+  s = s.replace(rx(`\\b(${clockMRe}|\\d{1,2})\\s+minutes? past\\s+(${hrRe}|\\d{1,2})\\b`), (m, mi, h) => `${enN[h.toLowerCase()] ?? h}:${String(clockM[mi.toLowerCase()] ?? +mi).padStart(2, '0')}`)
+    .replace(rx(`\\b(${clockMRe}|\\d{1,2})\\s+minutes? to\\s+(${hrRe}|\\d{1,2})\\b`), (m, mi, h) => `${((enN[h.toLowerCase()] ?? +h) - 2 + 12) % 12 + 1}:${String(60 - (clockM[mi.toLowerCase()] ?? +mi)).padStart(2, '0')}`);
+  const unitTens = {}; 'twenty thirty forty fifty sixty seventy eighty ninety'.split(' ').forEach((w,i)=>{unitTens[w]=(i+2)*10;});
+  const spelledN = { ...enN, ...unitTens };
+  const unitTensRe = Object.keys(unitTens).join('|'), spelledRe = Object.keys(spelledN).join('|');
+  for (const [pat, mark] of 'square kilomet(?:er|re)s?=km²;square centimet(?:er|re)s?=cm²;square met(?:er|re)s?=m²;cubic centimet(?:er|re)s?=cm³;cubic met(?:er|re)s?=m³;kilograms?=kg;milligrams?=mg;grams?=g;kilomet(?:er|re)s?=km;centimet(?:er|re)s?=cm;millimet(?:er|re)s?=mm;met(?:er|re)s?=m;millilit(?:er|re)s?=ml;lit(?:er|re)s?=L;feet|foot=ft;inches|inch=in'.split(';').map((x)=>x.split('='))) {
+    s = s.replace(rx(`(?<=\\d\\s)(?:${pat})\\b`), mark)
+      .replace(rx(`\\b(${unitTensRe})\\s+(one|two|three|four|five|six|seven|eight|nine)\\s+(?:${pat})\\b`), (m, t, o) => `${unitTens[t.toLowerCase()] + enN[o.toLowerCase()]} ${mark}`)
+      .replace(rx(`\\b(${spelledRe})\\s+(?:${pat})\\b`), (m, n) => `${spelledN[n.toLowerCase()]} ${mark}`);
+  }
+  const ordN = {}; 'first,second,third,fourth,fifth,sixth,seventh,eighth,ninth,tenth,eleventh,twelfth,thirteenth,fourteenth,fifteenth,sixteenth,seventeenth,eighteenth,nineteenth,twentieth,twenty first,twenty second,twenty third,twenty fourth,twenty fifth,twenty sixth,twenty seventh,twenty eighth,twenty ninth,thirtieth,thirty first'.split(',').forEach((w,i)=>{ordN[w]=i+1;});
+  const ordRe = Object.keys(ordN).sort((a, b) => b.length - a.length).join('|');
+  const monthRe = 'january|february|march|april|may|june|july|august|september|october|november|december';
+  s = s.replace(rx(`\\b(${ordRe})\\s+(${monthRe})\\b`), (m, o, mo) => `${ordN[o.toLowerCase()]} ${mo[0].toUpperCase()}${mo.slice(1).toLowerCase()}`)
+    .replace(rx(`\\b(${monthRe})\\s+(${ordRe})\\b`), (m, mo, o) => `${mo[0].toUpperCase()}${mo.slice(1).toLowerCase()} ${ordN[o.toLowerCase()]}`)
+    .replace(rx(`\\b(chapter|page number|question number|class|unit|lesson|exercise)\\s+(${spelledRe})\\b`), (m, sec, n) => `${sec} ${spelledN[n.toLowerCase()]}`);
+  s = s.replace(rx(`\\b(sin|cos|tan|cot|sec|cosec)\\s+(?:square|squared)\\s+(${grkRe}|[α-ω]|[A-Za-z])(?![A-Za-z])`), (m, f, g) => `${f.toLowerCase()}² ${grk[g.toLowerCase()] || g}`)
+    .replace(/\blog base\s+(\d+|zero|one|two|three|four|five|six|seven|eight|nine|ten)\b/gi, (m, n) => `log${String(enN[n.toLowerCase()] ?? n).split('').map((d) => '₀₁₂₃₄₅₆₇₈₉'[+d]).join('')}`)
+    .replace(/\bnatural log of\s+(?=[A-Za-z(])/gi, 'ln ')
+    .replace(rx(`\\b(square|cube) root of\\s+(${enRe})\\b`), (m, w, n) => `${w.toLowerCase() === 'square' ? '√' : '∛'}${enN[n.toLowerCase()]}`)
+    .replace(rx(`\\broot\\s+(${enRe})\\b(?=\\s+(?:plus|minus|equals)\\b|$)`), (m, n) => `√${enN[n.toLowerCase()]}`)
+    .replace(rx(`\\b(plus|minus|equals)\\s+root\\s+(${enRe})\\b`), (m, o, n) => `${o} √${enN[n.toLowerCase()]}`)
+    .replace(rx(`\\b(${enRe})\\s+raise to(?: the)?(?: power)?\\s+(${enRe})\\b`), (m, a, b) => `${enN[a.toLowerCase()]} ^ ${enN[b.toLowerCase()]}`)
+    .replace(/(?<![A-Za-z])([A-Za-z])\s+(union|intersection)\s+([A-Za-z])(?![A-Za-z])/gi, (m, a, o, b) => `${a} ${o.toLowerCase() === 'union' ? '∪' : '∩'} ${b}`)
+    .replace(/(?<![A-Za-z])([A-Za-z])\s+(?:does not belong to|not belongs to)\s+(?:set\s+)?([A-Za-z])(?![A-Za-z])/gi, '$1 ∉ $2')
+    .replace(/(?<![A-Za-z])([A-Za-z])\s+belongs to\s+(?:set\s+)?([A-Za-z])(?![A-Za-z])/gi, '$1 ∈ $2')
+    .replace(/\b(for all|there exists)\s+([A-Za-z])(?![A-Za-z])/gi, (m,w,v)=>`${w.toLowerCase()==='for all'?'∀':'∃'}${v}`)
+    .replace(/\b([A-Za-z]{1,3})\s+(parallel|perpendicular)(?:\s+to)?\s+([A-Za-z]{1,3})\b/gi, (m, a, o, b) => `${a} ${o.toLowerCase() === 'parallel' ? '∥' : '⊥'} ${b}`)
+    .replace(rx(`\\b([A-Za-z])\\s+tends to\\s+(infinity|${enRe}|\\d+)\\b`), (m, v, n) => `${v} → ${n.toLowerCase() === 'infinity' ? '∞' : (enN[n.toLowerCase()] ?? n)}`)
+    .replace(/\binfinity\s+(?=(?:plus|minus|equals)\b)/gi, '∞ ')
+    .replace(/\b(plus|minus|equals)\s+infinity\b/gi, '$1 ∞')
+    .replace(/\bd\s*([A-Za-z])\s+by\s+d\s*([A-Za-z])\b/gi, 'd$1/d$2')
+    .replace(/\bintegral of\s+(?=[A-Za-z(])/gi, '∫ ');
   // P51B10-A mirror: spelled maths beside a maths word.
   const nums = {}; 'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty'.split(' ').forEach((w, i) => { nums[w] = String(i); });
   Object.assign(nums, { thirty: '30', forty: '40', fifty: '50', sixty: '60', seventy: '70', eighty: '80', ninety: '90', hundred: '100' }); // P51B11-A
   const numRe = Object.keys(nums).join('|');
   const opRe = 'plus|minus|times|into|divided by|equals?|equal to|point|squared|cubed|factorial|percent|degrees?|to the power(?: of)?|mod|modulo'; // P51B11-A
   s = s.replace(new RegExp(`\\bone hundred\\s+(?=(?:${opRe})\\b)`, 'gi'), '100 '); // P51B11-A
-  const tens = { twenty:20, thirty:30, forty:40, fifty:50, sixty:60, seventy:70, eighty:80, ninety:90 };
-  s = s.replace(new RegExp(`\\b(${Object.keys(tens).join('|')})\\s+(one|two|three|four|five|six|seven|eight|nine)\\s+(?=(?:${opRe})\\b)`, 'gi'), (m, t, o) => `${tens[t.toLowerCase()] + enN[o.toLowerCase()]} `)
-    .replace(new RegExp(`\\b(${opRe})\\s+(${Object.keys(tens).join('|')})\\s+(one|two|three|four|five|six|seven|eight|nine)\\b`, 'gi'), (m, op, t, o) => `${op} ${tens[t.toLowerCase()] + enN[o.toLowerCase()]}`);
+  s = s.replace(new RegExp(`\\bone\\s+(${Object.keys(unitTens).join('|')})\\s+(one|two|three|four|five|six|seven|eight|nine)\\s+(?=(?:${opRe})\\b)`, 'gi'), (m, t, o) => `${100 + unitTens[t.toLowerCase()] + enN[o.toLowerCase()]} `);
+  s = s.replace(new RegExp(`\\b(${Object.keys(unitTens).join('|')})\\s+(one|two|three|four|five|six|seven|eight|nine)\\s+(?=(?:${opRe})\\b)`, 'gi'), (m, t, o) => `${unitTens[t.toLowerCase()] + enN[o.toLowerCase()]} `)
+    .replace(new RegExp(`\\b(${opRe})\\s+(${Object.keys(unitTens).join('|')})\\s+(one|two|three|four|five|six|seven|eight|nine)\\b`, 'gi'), (m, op, t, o) => `${op} ${unitTens[t.toLowerCase()] + enN[o.toLowerCase()]}`);
   s = s.replace(new RegExp(`\\b(${numRe})\\s+(?=(?:${opRe})\\b)`, 'gi'), (m, w) => `${nums[w.toLowerCase()]} `)
     .replace(new RegExp(`\\b(${opRe})\\s+(${numRe})\\b`, 'gi'), (m, o, w) => `${o} ${nums[w.toLowerCase()]}`)
     .replace(/(?<=\d)\s+point\s+(?=\d)/gi, '.');
@@ -732,6 +783,7 @@ function cleanBrowserDictation(raw) {
   s = s.replace(/([A-Za-z] [+-] [A-Za-z])\s+whole\s+(square|squared|cube|cubed)\b/gi, (m, e, w) => `(${e})${w.toLowerCase().startsWith('square') ? '²' : '³'}`)
     .replace(/([α-ω])\s+(plus|minus)\s+([α-ω])/gi, (m, a, o, b) => `${a} ${o.toLowerCase() === 'plus' ? '+' : '-'} ${b}`)
     .replace(/([α-ω])\s+(plus|minus)\s+(?=\w)/gi, (m, a, o) => `${a} ${o.toLowerCase() === 'plus' ? '+' : '-'} `)
+    .replace(/([∞√]\d*)\s+(plus|minus)\s+/gi, (m, a, o) => `${a} ${o.toLowerCase() === 'plus' ? '+' : '-'} `)
     .replace(/([A-Za-z\d²³])\s+(plus|minus)\s+([α-ω])/gi, (m, a, o, b) => `${a} ${o.toLowerCase() === 'plus' ? '+' : '-'} ${b}`);
   s = s.replace(/\b(january|february|march|april|may|june|july|august|september|october|november|december|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/gi, (m) => m[0].toUpperCase() + m.slice(1).toLowerCase()); // P51B11-A
   s = s.replace(/[ \t]+([.,!?:;।…])(?!=)/g, '$1').replace(/[ \t]+%(?!\s+[A-Za-z0-9])/g, '%') // P51B11-A: mod % keeps space
@@ -745,6 +797,7 @@ function cleanBrowserDictation(raw) {
       (m, a, b) => a + b.toUpperCase());
   const first = /^\S+/.exec(s); // P51B11-A: no capital inside an address
   if (first && (first[0].includes('@') || first[0].includes('://') || /^www\./i.test(first[0]))) s = s[0].toLowerCase() + s.slice(1);
+  if (/^small\s/i.test(String(raw || '').trim()) || /^E\s+\^/.test(s) || /^D[a-z]\/d[a-z]\b/.test(s)) s = s[0].toLowerCase() + s.slice(1);
   return s;
 }
 

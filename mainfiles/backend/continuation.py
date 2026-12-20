@@ -300,11 +300,45 @@ def _markdown_block_join(tail: str, head: str,
             re.search(r"\*\*[^*]+\*\*$", tail)
             or re.search(r"(?<!\*)\*[^*]+\*$", tail)
             or re.search(r"`[^`]+`$", tail)
+            # P51B13-A: closing strike/math/quote glued next word.
+            or re.search(r"~~[^~]+~~$", tail)
+            or re.search(r"\$\$[^$]+\$\$$", tail)
+            or re.search(r"\$[^$\n]+\$$", tail)
+            or re.search(r'"[^"]+"$', tail)
+            or re.search(r"'[^']+'$", tail)
             or (tail[-1:] and (0x1F000 <= ord(tail[-1]) <= 0x1FAFF
                                or 0x2600 <= ord(tail[-1]) <= 0x27BF))):
         return f"{tail} {head}"
         return None
 
+
+
+def _list_indent_join(tail: str, head: str,
+                      text: str) -> str | None:
+    # P51B13-A: a bare decimal cut ("3." + "14 is pi") was
+    # read as a numbered list and spaced apart.
+    if re.fullmatch(r"\d+\.", tail) and head[:1].isdigit():
+        return f"{tail}{head}"
+    if re.search(r"(?:^|\n)\d{1,3}[.)]$", tail) \
+            and head[:1].isalnum():
+        return f"{tail} {head}"
+    if tail.endswith(" /") and head[:1].isalnum() \
+            and not text[:1].isspace():
+        return f"{tail} {head}"  # P51B13-A: "Hello /world"
+    # P51B13-A: letter/parenthesised/nested list items glued
+    # onto the previous item ("a) Firstb) Second",
+    # "  - nested  - next"); indent is kept on its own line.
+    if re.search(r"(?:^|\n)\s*(?:[-*+]|\d+[.)]|[A-Za-z][.)]|"
+                 r"\([A-Za-z0-9]+\))\s+\S", tail) \
+            and re.match(r"(?:[-*+]\s|\d+[.)]\s|[A-Za-z][.)]\s|"
+                         r"\([A-Za-z0-9]+\)\s)", head):
+        return f"{tail}\n{text.lstrip(chr(10))}"
+    if re.match(r"(?:\t| {2,})\S", text) and (
+            tail.endswith(":")
+            or re.match(r"(?:return|pass|print|if|for|while)\b",
+                        head)):
+        return f"{tail}\n{text}"  # P51B13-A indented code line
+    return None
 
 
 def join_continuation(prefix: str, continuation: str) -> str:
@@ -357,6 +391,12 @@ def join_continuation(prefix: str, continuation: str) -> str:
         if _FENCE_LINE.match(text.strip()) \
                 and not prefix.endswith("\n"):
             return prefix + "\n" + text.strip()
+        # P51B13-A: an indented next code line glued onto the
+        # cut line ("def f():" + "    return 1" in one line,
+        # a syntax error) — indent proves a new line.
+        if re.match(r"(?:\t| {2,})\S", text) \
+                and not prefix.endswith(("\n", " ")):
+            return prefix + "\n" + text
         # Glue exactly where it stopped: a blank line here splits
         # the cut line (range(\n\n10)) into a syntax error.
         return prefix + text
@@ -410,9 +450,9 @@ def join_continuation(prefix: str, continuation: str) -> str:
     # P51B10-A: a numbered-list cut ("1." + "First") gained a
     # paragraph break; a mailto/filename cut spaced apart
     # ("mailto:" + "a@b.com", "file." + "txt").
-    if re.search(r"(?:^|\n)\d{1,3}[.)]$", tail) \
-            and head[:1].isalnum():
-        return f"{tail} {head}"
+    _listed = _list_indent_join(tail, head, text)  # P51B13-A
+    if _listed is not None:
+        return _listed
     if tail.endswith(":") and re.match(
             r"(?:mailto|tel):$", _token, flags=re.IGNORECASE):
         return f"{tail}{head}"
