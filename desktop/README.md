@@ -46,7 +46,12 @@ are packaging leftovers, not the app, and must not be opened.
 
 **Honest limit:** PyInstaller does not cross-compile. `Sangam.exe`
 must be built on Windows; a Linux or Mac machine cannot produce it.
-That is why the build is one line on your own laptop.
+That is why the build is one line on your own laptop. The frozen
+app was proved on Linux in Phase 51 batch 21 (fresh `SangamData`:
+welcome, create account, login, chat, code run, restart keeps the
+account, planted private files kept out of the bundle, and the
+browser does not open) — the Windows window itself is proved by
+your build above.
 
 ## Install on Windows, and find Sangam in Windows Search
 
@@ -103,7 +108,7 @@ handled throughout.
 **Honest status: Windows-unproven.** These scripts
 (`desktop/install/`, Phase 51 batch 20, hardened in batch 21)
 are covered by contract tests on Linux (`tests/test_p51b20_g.py`
-and `tests/test_p51b21_g.py`: per-user paths only, no admin,
+and `tests/test_p51b21_g.py`, 35 tests: per-user paths only, no admin,
 both shortcuts, Settings → Apps registration, data kept on
 update and uninstall, paths with spaces/brackets, partial-
 install preflight and repair, quiet uninstall keeping data)

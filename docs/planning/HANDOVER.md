@@ -1,8 +1,8 @@
 # Sangam — complete handover
 
 Written 2026-12-20 (Phase 51 batch 18, agent F); updated batches 19,
-20 and 21 (agent F) at HEAD `b22693dd`
-(branch `integration/full-program`, 2,799 commits). This file is the
+20, 21 and 22 (agent F) at HEAD `1731978d`
+(branch `integration/full-program`, 2,816 commits). This file is the
 complete handover for another AI agent (or a new session) to refine
 Sangam and return the work to Muse/the coordinator. It does not
 replace the records below — it points at them and states the rules.
@@ -54,7 +54,7 @@ Consequences that shape every decision:
   at writing). The 4 Partials stay Partial honestly (§7).
 - Phases 15–50 complete; fix-and-perfect rounds 1–50 complete;
   after-round-50 docs/cleanup/ZIP delivered; **Phase 51 in progress**
-  (batches 1–20 merged at `b22693dd`, batch 21 running at writing).
+  (batches 1–21 merged at `1731978d`, batch 22 running at writing).
   Phase 51 order (engineer decision, delegated): **features working
   perfect first, then full customization** (`PHASE51-PLAN.md`).
   Owner's Phase 51 specifics: ChatGPT/Claude-style expandable
@@ -71,34 +71,43 @@ Consequences that shape every decision:
   111 route modules in `mainfiles/backend/api_routes/`, 188 tables,
   197 frontend JS files (excludes `sw.js`), 77 Alembic revisions
   (single head `f17spd1a2b3c4`), first-load pin
-  454,961 / 455,000 B gz (batch 20 seam), 1,354 `/api` routes
-  (README/ARCHITECTURE §13.2). Test files 1,059.
+  454,845 / 455,000 B gz (batch 21 seam, 155 B headroom), 1,354
+  `/api` routes (README/ARCHITECTURE §13.2). Test files 1,066.
   Suite evidence is delta-verified/reconciled, never a single green
   full run (split-run artifacts in this VM) — state it that way.
-- Desktop/frozen proof is the known open leg: agent D was blocked
-  by a system execution-risk notice in batches 16, 17, 18, 19 and
-  20 (5th time; owner approved proceeding; still blocked). No
-  desktop/frozen proof is claimed for those batches; last frozen
-  proof is batch 15. Windows install/search **landed in batch 20**
-  (agent G, after being blocked in batch 19): `desktop/install/`
-  holds `install-sangam.bat`/`.ps1` + `uninstall-sangam.bat`/`.ps1`
-  — per-user, no admin, Start-menu + Desktop shortcuts (Windows
+- Desktop/frozen proof **landed in batch 21**: agent D, blocked by
+  a system execution-risk notice in batches 16–20, ran after the
+  owner approved again (2026-12-20 20:17 IST). The spec bundling
+  bypasses are **fixed** (`desktop/Sangam.spec`): Windows-normalised
+  matching (case, trailing dot/space, NTFS alternate streams),
+  `config/` is an allowlist (`providers.yaml` + the 5 shipped
+  skills only), the frontend ships only its tracked shape,
+  symlinked folders cannot smuggle files in, and collected package
+  data refuses secret names; on a clean tree the bundle set equals
+  the git-tracked frontend+config set exactly (374 files). Frozen
+  Linux first-open was **proved** with a fresh `SangamData`: ready
+  in 31.4s cold, welcome, register 201, login, chat stream,
+  code-run `print(6 * 7)` → `42`, restart ready in 16.1s with login
+  again (persistence), planted secret/private files excluded, and
+  `--check` reporting the browser will NOT open. GUI window
+  rendering and the Windows `.exe` remain unproven here (no
+  display/WebView in this VM; never fake a Windows exe from Linux).
+  Windows install/search landed in batch 20 and was hardened in
+  batch 21 (agent G): `desktop/install/` holds
+  `install-sangam.bat`/`.ps1` + `uninstall-sangam.bat`/`.ps1` —
+  per-user, no admin, Start-menu + Desktop shortcuts (Windows
   Search finds Sangam), Settings → Apps registration,
-  data-preserving update/uninstall, contract tests 16/16 on Linux
-  (`tests/test_p51b20_g.py`) — **Windows-unproven**: not yet run on
-  a real Windows machine, so §5 documents the expected flow, not a
-  proved one. Spec
-  bundling bypasses found by a read-only batch-18 probe were
-  confirmed again in batch 19 and are NOT yet fixed: case-variant
-  private-skill folders and user-local
-  db/envrc/pfx/p12/id_rsa/credentials.json files would bundle
-  (`desktop/Sangam.spec` `_tree_datas`: the shipped-skill check is
-  case-sensitive and the suffix denylist has no
-  .db/.pfx/.p12/envrc/id_rsa/credentials.json) — fix and prove
-  before any ZIP claim. Batch 20 verification (agent H): tabs
-  368 PASS, journeys 37/37, e2e 14/14 on run 2, snake complete
-  (finish=stop, code compiles), Thinking real steps, mic beside
-  Send, transparent output; seam tests 47 passed + pin.
+  data-preserving update/uninstall, paths with spaces/brackets,
+  partial-install preflight + repair, quiet mode, plain
+  stage-honest errors, contract tests 35 passed on Linux
+  (`tests/test_p51b20_g.py` + `tests/test_p51b21_g.py`) —
+  **Windows-unproven**: not yet run on a real Windows machine, so
+  §5 documents the expected flow, not a proved one. Batch 21
+  verification (agent H): tabs 368 PASS, journeys 37/37, e2e 14/14
+  on run 4, snake complete (finish=stop, code compiles), Thinking
+  real steps, mic beside Send at all widths, transparent output;
+  seam tests 71 passed + pin. A/B/C/E depth also merged (including
+  a Learn fake-grading fix).
   Owner plan at writing: ZIP 2026-12-20 23:00–24:00 IST **only
   after proper testing** (frozen first-open, journeys, tabs,
   snake, Thinking, voice mic, installer, fresh unzip) — see the
@@ -117,7 +126,7 @@ Consequences that shape every decision:
 |---|---|---|
 | Backend | Python + FastAPI modular monolith, async SQLAlchemy + SQLite, Alembic mirror chain | `mainfiles/backend/` (`api_routes/` 111 modules, `models.py`, `database.py`, `auth.py`, `llm.py`, `providers/`, `tools/`, `memory/`, `rag.py`) |
 | Frontend | Vanilla JS, **no build step**, vendored libraries, no CDN; lazy `surfaces.css` keeps first load under budget | `mainfiles/frontend/` (197 JS files, `js/features/tabs/`, `css/style.css` tokens) |
-| Desktop shell | PyInstaller + pywebview, same backend/frontend in its own window (WebView2 on Windows), Chrome-style merged 40px tab + minimize/maximize/close row, current in-app logo icon, `SangamData`; per-user Windows installer (batch 20, Windows-unproven) | `desktop/` (`sangam_desktop.py`, `shell.py`, `titlebar.py`, `Sangam.spec`, `build-desktop.bat`, `install/`) |
+| Desktop shell | PyInstaller + pywebview, same backend/frontend in its own window (WebView2 on Windows), Chrome-style merged 40px tab + minimize/maximize/close row, current in-app logo icon, `SangamData`; per-user Windows installer (batch 20, hardened batch 21, Windows-unproven); frozen Linux first-open proved batch 21 | `desktop/` (`sangam_desktop.py`, `shell.py`, `titlebar.py`, `Sangam.spec`, `build-desktop.bat`, `install/`) |
 | Launcher | One-command browser mode: creates `.env`/`venv`, installs once, backend `:8001`, frontend `:5500`, browser auto-opens | `start.py` / `start.bat` / `start.sh`, `scripts/serve_frontend.py` |
 | Model access | LiteLLM + native adapters (OpenAI-compatible, Anthropic, Gemini, NVIDIA NIM, Groq, Mistral, DeepSeek, Together, OpenRouter), Ollama local; one Sangam key gateway (`/v1/*`, `/v1beta/*`, `/mcp/*`) | `mainfiles/backend/providers/`, `gateway_routes.py` |
 | Vector store | ChromaDB (hybrid vector + BM25 retrieval) | `mainfiles/backend/rag.py`, `memory/` |
@@ -247,11 +256,11 @@ unzip the new ZIP fresh, rebuild, and keep the old
 `SangamData` + `.env` together (they hold the data and the key
 that decrypts stored provider keys).
 
-**ZIP manifest plan (batch 20, agent F; re-simulated batch 21 —
-plan, not a built ZIP).**
+**ZIP manifest plan (batch 20, agent F; re-simulated batches 21
+and 22 — plan, not a built ZIP).**
 Build the source ZIP from **git-tracked files only** at the named
-seam commit (e.g. `git archive <seam>`; 3,406 tracked files at
-`b22693dd`), never by zipping a working folder — a working folder
+seam commit (e.g. `git archive <seam>`; 3,423 tracked files at
+`1731978d`), never by zipping a working folder — a working folder
 is exactly how venvs, databases and keys leak. Then verify the
 archive listing against these exclusions before it is sent; any
 hit stops the delivery:
@@ -280,14 +289,18 @@ check in a clean folder (unzip → one Windows line → exe opens,
 welcome → account → chat) or, from Linux, fresh-unzip + frozen
 Linux first-open stated as exactly that; (4) report ZIP size and
 entry count, and the seam commit it was built from. Exclusion
-simulation re-run batch 21 against `git ls-files` at `b22693dd`
-(3,406 tracked, case-insensitive patterns for every row above):
+simulation re-run batch 22 against `git ls-files` at `1731978d`
+(3,423 tracked, case-insensitive patterns for every row above):
 hits are exactly the two named exceptions — `.env.example`
 (empty values) and `mainfiles/uploads/.gitkeep` — nothing else.
 
-**Windows install + search (built batch 20 — verify on Windows).**
+**Windows install + search (built batch 20, hardened batch 21 —
+verify on Windows).**
 `desktop/install/install-sangam.bat` + uninstall scripts landed
-in batch 20 (contract tests 16/16 on Linux, Windows-unproven) so Sangam
+in batch 20 and gained edge-case depth in batch 21 (paths with
+spaces/brackets, partial-install preflight + repair, quiet mode,
+plain stage-honest errors; contract tests 35 passed on Linux,
+Windows-unproven) so Sangam
 installs like Claude/Muse desktop: install into a per-user
 location, Start-menu + desktop shortcuts, Sangam findable from
 Windows Search by typing its name, an uninstall entry that
@@ -303,8 +316,8 @@ evidence. Pointer: `desktop/README.md` (Install on Windows).
 
 - Main branch `integration/full-program` in `~/workspace/sangam`.
   Parallel agents work in **their own worktree + branch** off the
-  named base commit (e.g. `~/workspace/sangam-p51b21-f`, branch
-  `p51b21-f`, from `b22693dd`) and touch only that worktree.
+  named base commit (e.g. `~/workspace/sangam-p51b22-f`, branch
+  `p51b22-f`, from `1731978d`) and touch only that worktree.
 - **Never stage `.venv-linux`** (or any runtime data, §3). Stage
   named files, not `git add -A` blindly.
 - Preserve existing work: no destructive resets, force pushes,
@@ -466,18 +479,21 @@ feature-by-feature the same way (REQ-B).
 
 ## 12. Next steps (at writing)
 
-1. Finish Phase 51 batch 21 (all agents), coordinator seam merge,
-   first-load pin re-based to measured truth, seam tests. The
-   blocked D (desktop/frozen, batches 16–20) leg stays outstanding
-   until it can actually run — tell the owner immediately in plain
-   words if approval is needed, keep every unblocked part running.
-2. Fix the spec bundling bypasses (§2), then frozen/desktop
-   first-open + main-journey verification and the batch-20
-   installer flow (install → Search → open → update/uninstall
-   keeps data) on real Windows before any ZIP claim; then the owner-ordered
-   ZIP (planned 2026-12-20 23:00–24:00 IST) built and checked
-   against the manifest plan in §5, with the plain user steps
-   there. No push without his fresh word.
+1. Finish Phase 51 batch 22 (all agents), coordinator seam merge,
+   first-load pin re-based to measured truth, seam tests. If any
+   part is blocked needing the owner's approval, tell him
+   immediately in plain words, keep every unblocked part running.
+2. ZIP readiness (owner plan: 2026-12-20 23:00–24:00 IST, only
+   after proper testing): frozen Linux first-open is proved
+   (batch 21, §2) and the exclusion simulation is clean at
+   `1731978d` (§5); still outstanding before any ZIP claim are
+   the fresh-unzip check, the desktop notices/SBOM gate (§5),
+   and — on real Windows, by the owner — the one-line build,
+   GUI/taskbar, and the installer flow (install → Search → open
+   → update/uninstall keeps data). Then the owner-ordered ZIP
+   built from git-tracked files at the named seam, checked
+   against §5, size/entry count/seam reported, with the plain
+   user steps there. No push without his fresh word.
 3. Continue Phase 51 premium-perfect depth: features working
    perfect (chat/Thinking/voice dictation, analyze, code complete,
    documents/office, automation, media, mobile QR) with customer

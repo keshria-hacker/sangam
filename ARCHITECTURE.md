@@ -1,6 +1,6 @@
 # Sangam — Architecture & Implementation Guide
 
-Latest milestone (Phase 51 batch 20 merged, batch 21 running, 2026-12-20, HEAD `b22693dd`, 2,799 commits): counts 729/4/0, first-load pin 454,961 / 455,000 B gz, 1,354 `/api` routes / 111 route modules / 188 tables / 197 frontend JS / 1,059 test files (measured by `scripts/count_docs_numbers.py`), EPICS.md 19 epics/90 stories/761 points, local only, no push without owner word. Current state, gates and handover: `docs/planning/HANDOVER.md`; all 122 given links: `docs/planning/ALL_GIVEN_LINKS.md`; continuation truth: `docs/planning/RESUME.md` head. Dated milestones below keep their own numbers.
+Latest milestone (Phase 51 batch 21 merged, batch 22 running, 2026-12-20, HEAD `1731978d`, 2,816 commits): counts 729/4/0, first-load pin 454,845 / 455,000 B gz, 1,354 `/api` routes / 111 route modules / 188 tables / 197 frontend JS / 1,066 test files (measured by `scripts/count_docs_numbers.py`), EPICS.md 19 epics/90 stories/761 points, local only, no push without owner word. Current state, gates and handover: `docs/planning/HANDOVER.md`; all 122 given links: `docs/planning/ALL_GIVEN_LINKS.md`; continuation truth: `docs/planning/RESUME.md` head. Dated milestones below keep their own numbers.
 
 ## Table of Contents
 
