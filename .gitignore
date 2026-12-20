@@ -160,3 +160,16 @@ mainfiles/config/lan-cert/
 
 # P23-LINK: LAN-mode launcher marker (machine-local)
 mainfiles/config/lan-enabled
+
+# Downloaded local models (GB-size GGUF) + runtime stores in the
+# checkout layout: user data, never source (config.py LOCAL_MODELS_DIR,
+# setup_presets STORE_PATH, learnings/memory-notes/selfbuild dirs).
+mainfiles/models/
+*.gguf
+mainfiles/setup_presets.json
+mainfiles/sangam-learnings/
+mainfiles/sangam-memory-notes/
+mainfiles/.sangam-selfbuild/
+sangam-learnings/
+sangam-memory-notes/
+.sangam-selfbuild/

@@ -153,10 +153,23 @@ TITLEBAR_JS = r"""
       document.documentElement.classList.toggle('sg-tabs-hidden', !inApp);
     };
     syncTabs();
-    new MutationObserver(syncTabs).observe(document.body, {
-      attributes: true, subtree: true,
-      attributeFilter: ['inert', 'class', 'style', 'hidden']
-    });
+    /* Observe ONLY the two elements that decide tab visibility.
+       The old observer watched every class/style/hidden change in
+       the whole document subtree, so streaming chat (constant class
+       churn) ran syncTabs + getComputedStyle per mutation batch —
+       title-bar bookkeeping taxing the exact moment the app must
+       feel fastest. Sign-in toggles inert on .app-shell and the
+       hidden class on #authOverlay; nothing else can change the
+       answer. */
+    var tabObserver = new MutationObserver(syncTabs);
+    var shellEl = document.querySelector('.app-shell');
+    if (shellEl) {
+      tabObserver.observe(shellEl, {attributes: true, attributeFilter: ['inert']});
+    }
+    var authOverlay = document.getElementById('authOverlay');
+    if (authOverlay) {
+      tabObserver.observe(authOverlay, {attributes: true, attributeFilter: ['class']});
+    }
   }
 
   var maxBtn = bar.querySelector('#sg-max');
@@ -198,9 +211,14 @@ TITLEBAR_JS = r"""
   // (the Windows title-bar-menu convention, Sangam's own items).
   // Toggles persist through the bridge; labels say when each applies.
   var menu = null;
-  var closeMenu = function () {
+  var menuReturnFocus = null;
+  var closeMenu = function (restoreFocus) {
     if (menu) { menu.remove(); menu = null; }
     document.removeEventListener('pointerdown', menuOutside, true);
+    if (restoreFocus && menuReturnFocus && menuReturnFocus.focus) {
+      menuReturnFocus.focus();
+    }
+    menuReturnFocus = null;
   };
   var menuOutside = function (ev) {
     if (menu && !menu.contains(ev.target)) closeMenu();
@@ -224,9 +242,13 @@ TITLEBAR_JS = r"""
       items.forEach(function (item) {
         var btn = document.createElement('button');
         btn.type = 'button';
-        btn.setAttribute('role', 'menuitemcheckbox');
+        /* Only the three real toggles are checkboxes; Full screen /
+           Minimize / Close are plain actions and must not announce
+           a checked state they do not have. */
+        var isToggle = item[0] in prefs;
+        btn.setAttribute('role', isToggle ? 'menuitemcheckbox' : 'menuitem');
         var on = item[0] === 'fullscreen' ? !!window.__sgFullscreen : !!prefs[item[0]];
-        btn.setAttribute('aria-checked', String(on));
+        if (isToggle) btn.setAttribute('aria-checked', String(on));
         btn.innerHTML = '<span class="sg-check" aria-hidden="true">' +
           (on ? '\u2713' : '') + '</span><span></span>' +
           (item[2] ? '<span class="sg-hint"></span>' : '');
@@ -242,13 +264,37 @@ TITLEBAR_JS = r"""
           } else if (item[0] === 'close') {
             closeMenu(); api().close_window();
           } else {
-            api().set_desktop_pref(item[0], !prefs[item[0]]).then(openMenu);
+            /* Update in place: reopening the menu rebuilt it and
+               threw keyboard focus back to the first item after
+               every toggle. */
+            api().set_desktop_pref(item[0], !prefs[item[0]]).then(function (next) {
+              prefs = next;
+              var nowOn = !!prefs[item[0]];
+              btn.setAttribute('aria-checked', String(nowOn));
+              btn.querySelector('.sg-check').textContent = nowOn ? '\u2713' : '';
+            });
           }
         });
         menu.appendChild(btn);
       });
       document.body.appendChild(menu);
       document.addEventListener('pointerdown', menuOutside, true);
+      menuReturnFocus = document.activeElement;
+      menu.addEventListener('keydown', function (ev) {
+        var btns = Array.prototype.slice.call(menu.querySelectorAll('button'));
+        var i = btns.indexOf(document.activeElement);
+        if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+          ev.preventDefault();
+          var next = btns[(i + (ev.key === 'ArrowDown' ? 1 : -1) + btns.length) % btns.length];
+          if (next) next.focus();
+        } else if (ev.key === 'Home') {
+          ev.preventDefault(); if (btns[0]) btns[0].focus();
+        } else if (ev.key === 'End') {
+          ev.preventDefault(); if (btns.length) btns[btns.length - 1].focus();
+        } else if (ev.key === 'Tab') {
+          closeMenu(false);  // Tab leaves the menu, never traps in it
+        }
+      });
       var first = menu.querySelector('button');
       if (first) first.focus();
     });
@@ -263,7 +309,7 @@ TITLEBAR_JS = r"""
   // live here, never in the rebindable web shortcut set): Chrome tab
   // keys + F11. Ctrl+W closes the active tab, never the whole app.
   document.addEventListener('keydown', function (ev) {
-    if (ev.key === 'Escape' && menu) { ev.preventDefault(); closeMenu(); return; }
+    if (ev.key === 'Escape' && menu) { ev.preventDefault(); closeMenu(true); return; }
     if (ev.key === 'F11') {
       ev.preventDefault();
       if (api()) api().toggle_fullscreen().then(function (fs) {
@@ -283,23 +329,39 @@ TITLEBAR_JS = r"""
     var tabs = Array.prototype.slice.call(
       bar.querySelectorAll('#tabStrip [role="tab"]'));
     var key = ev.key.toLowerCase();
+    var tabsVisible = !document.documentElement.classList.contains('sg-tabs-hidden');
     if (key === 't' && !ev.shiftKey) {
+      /* Always swallow Ctrl+T in the desktop window: on welcome /
+         login there is no tab to open, and letting it fall through
+         hands the key to the webview default. */
+      ev.preventDefault();
       var add = document.getElementById('tabAdd');
-      if (add && !document.documentElement.classList.contains('sg-tabs-hidden')) {
-        ev.preventDefault(); add.click();
-      }
+      if (add && tabsVisible) add.click();
     } else if (key === 'w' && !ev.shiftKey) {
+      /* Ctrl+W closes the active tab, never the app. On the pinned
+         Chat tab (no close button) it is a deliberate no-op —
+         Chrome would close the window; Sangam must not lose the
+         whole app to one keystroke. Swallow it either way. */
+      ev.preventDefault();
       var active = bar.querySelector('#tabStrip [role="tab"][aria-selected="true"]');
       var closeBtn = active && active.querySelector('.tab-close');
-      if (closeBtn) { ev.preventDefault(); closeBtn.click(); }
-    } else if (ev.key === 'Tab' && tabs.length) {
+      if (closeBtn && tabsVisible) closeBtn.click();
+    } else if ((ev.key === 'PageDown' || ev.key === 'PageUp') && tabs.length && tabsVisible) {
+      ev.preventDefault();
+      var cur = tabs.findIndex(function (t) {
+        return t.getAttribute('aria-selected') === 'true';
+      });
+      var step = ev.key === 'PageDown' ? 1 : -1;
+      var targetTab = tabs[(cur + step + tabs.length) % tabs.length];
+      if (targetTab) targetTab.click();
+    } else if (ev.key === 'Tab' && tabs.length && tabsVisible) {
       ev.preventDefault();
       var i = tabs.findIndex(function (t) {
         return t.getAttribute('aria-selected') === 'true';
       });
       var next = tabs[(i + (ev.shiftKey ? -1 : 1) + tabs.length) % tabs.length];
       if (next) next.click();
-    } else if (/^[1-9]$/.test(ev.key) && tabs.length) {
+    } else if (/^[1-9]$/.test(ev.key) && tabs.length && tabsVisible) {
       ev.preventDefault();
       var target = ev.key === '9' ? tabs[tabs.length - 1] : tabs[Number(ev.key) - 1];
       if (target) target.click();
@@ -312,6 +374,7 @@ TITLEBAR_JS = r"""
     [['Ctrl', 'T', 'Open a new tab (desktop)'],
      ['Ctrl', 'W', 'Close the current tab (desktop)'],
      ['Ctrl', 'Tab', 'Next tab (desktop)'],
+     ['Ctrl', 'PgDn', 'Next tab (desktop)'],
      ['F11', '', 'Full screen (desktop)']].forEach(function (row) {
       var div = document.createElement('div');
       div.className = 'shortcut-row';
@@ -338,6 +401,13 @@ TITLEBAR_JS = r"""
       api().window_geometry().then(function (geo) {
         if (!geo) return;
         var pending = null;
+        var latest = null;
+        var flush = function () {
+          pending = null;
+          if (latest && api()) {
+            api().resize_to(latest[0], latest[1], latest[2], latest[3], dir);
+          }
+        };
         var move = function (e) {
           var dx = e.screenX - startX, dy = e.screenY - startY;
           var w = geo.width, h = geo.height, x = geo.x, y = geo.y;
@@ -345,19 +415,23 @@ TITLEBAR_JS = r"""
           if (dir.indexOf('s') >= 0) h = geo.height + dy;
           if (dir.indexOf('w') >= 0) { w = geo.width - dx; x = geo.x + dx; }
           if (dir.indexOf('n') >= 0) { h = geo.height - dy; y = geo.y + dy; }
-          if (pending) return;
-          pending = requestAnimationFrame(function () {
-            pending = null;
-            if (api()) api().resize_to(Math.round(w), Math.round(h),
-                                       Math.round(x), Math.round(y));
-          });
+          /* Latest wins: the old code dropped every move that
+             arrived while a frame was pending and never flushed on
+             release, so a fast drag ended short of where the user
+             let go. Keep the newest geometry and flush it on up. */
+          latest = [Math.round(w), Math.round(h), Math.round(x), Math.round(y)];
+          if (!pending) pending = requestAnimationFrame(flush);
         };
         var up = function () {
           window.removeEventListener('pointermove', move, true);
           window.removeEventListener('pointerup', up, true);
+          window.removeEventListener('pointercancel', up, true);
+          if (pending) cancelAnimationFrame(pending);
+          flush();
         };
         window.addEventListener('pointermove', move, true);
         window.addEventListener('pointerup', up, true);
+        window.addEventListener('pointercancel', up, true);
       });
     });
   });
