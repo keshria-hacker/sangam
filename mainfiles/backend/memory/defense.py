@@ -344,6 +344,35 @@ _PATTERNS: list[tuple[str, re.Pattern, str]] = [
         r"|\bmercury_production_[0-9a-f]{32,}\b"
         r"|\b[A-Za-z0-9]{6,}\.[A-Za-z0-9_\-]{4,}:(?=[A-Za-z0-9_\-]*\d)(?=[A-Za-z0-9_\-]*[A-Za-z])[A-Za-z0-9_\-]{16,}\b"
         r"|\bAccountKey=[A-Za-z0-9+/=]{20,}\b"
+        # P51B20-E parity: the b20 shapes (PayPal A21AA,
+        # MercadoPago APP_USR-, Mercury sandbox, Grafana
+        # glc_eyJ, bare Fly fm1_/fm2_, Brevo xsmtpsib-,
+        # Amazon amzn/Atza|/Atzr|, Axiom xaat-, tpuf_,
+        # pnu_, FLWSECK without -X, sk_<hex32>) rode
+        # through every list; Cal.com cal_live_, RunPod
+        # rpa_, W&B wandb_v1_, Trigger.dev tr_prod/tr_dev,
+        # Mapbox sk.eyJ and Terraform atlasv1 were
+        # redacted from logs/errors but stored whole here.
+        r"|\bA21AA[A-Za-z0-9_-]{20,}"
+        r"|\bAPP_USR-[A-Za-z0-9_-]{20,}"
+        r"|\bmercury_sandbox_[0-9a-f]{32,}\b"
+        r"|\bglc_eyJ[A-Za-z0-9_-]{20,}"
+        r"|\bfm[12]_[A-Za-z0-9_-]{20,}"
+        r"|\bxsmtpsib-[A-Za-z0-9_-]{20,}"
+        r"|\bamzn1\.oa2-cs\.v1\.[0-9a-f]{32,}\b"
+        r"|\bamzn\.mws\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b"
+        r"|\bAtz[ar]\|[A-Za-z0-9_-]{20,}"
+        r"|\bxaat-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b"
+        r"|\btpuf_[A-Za-z0-9_-]{20,}"
+        r"|\bpnu_[A-Za-z0-9_-]{20,}"
+        r"|\bFLWSECK(?:_TEST)?-[0-9a-f]{32,}\b"
+        r"|\bsk_[0-9a-f]{32,}\b"
+        r"|\bcal_live_[0-9a-f]{20,}"
+        r"|\brpa_[A-Za-z0-9]{20,}"
+        r"|\bwandb_v1_[A-Za-z0-9_-]{20,}"
+        r"|\btr_(?:prod|dev|staging)_[A-Za-z0-9]{20,}"
+        r"|\bsk\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{10,}"
+        r"|\b[A-Za-z0-9_-]{10,}\.atlasv1\.[A-Za-z0-9_-]{20,}"
         ), "block"),
     # P51B8-C: Indian PAN / grouped Aadhaar are PII like the
     # card shape below — redacted, not blocked.

@@ -1247,7 +1247,49 @@ DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
             r"|\bykman\s+oath\s+accounts\s+code\b"
             r"|\bturso\s+auth\s+token\b"
             r"|\baz\s+cognitiveservices\s+account\s+keys"
-            r"\s+list\b"),
+            r"\s+list\b"
+            # P51B20-E: the next credential twins — Aiven
+            # CLI credentials, borg repo keys, R/nvim/
+            # PowerShell histories (the shell-history twin),
+            # Aptos config and Cosmos validator keys,
+            # Atomic capital spelling, Sparrow/Wasabi
+            # wallet stores; plus fetching/decrypting a
+            # secret through its own CLI (AWS/GCloud KMS
+            # decrypt — the gpg decrypt twin, Azure Key
+            # Vault download, OCI/IBM/Scaleway secret
+            # fetch, gcloud config-helper and Databricks
+            # auth token print a live token, rage/keybase
+            # decrypt, helm get values prints values, and
+            # env-printing CLIs: vercel env pull, heroku
+            # config, netlify env:get, railway variables).
+            # Name listing (fly/supabase secrets list,
+            # vercel env ls, ls of the dirs, kms list-keys,
+            # whoami/status) stays allowed.
+            r"|\b(?:cat|head|tail|strings|base64|xxd|od|cp|mv)\b"
+            r"[^;&|]*(?:\.config/aiven/aiven-credentials\.json"
+            r"|\.config/borg/keys/"
+            r"|\.Rhistory\b|nvim/shada/"
+            r"|PSReadLine/ConsoleHost_history\.txt"
+            r"|\.aptos/config\.yaml"
+            r"|\.(?:gaia|tendermint)/config/"
+            r"priv_validator_key\.json"
+            r"|\.config/Atomic/"
+            r"|\.sparrow/wallets/|\.wasabi/client/Wallets/)"
+            r"|\baws\s+kms\s+decrypt\b"
+            r"|\bgcloud\s+kms\s+decrypt\b"
+            r"|\baz\s+keyvault\s+secret\s+download\b"
+            r"|\boci\s+vault\s+secret\s+get-secret-bundle\b"
+            r"|\bibmcloud\s+secrets-manager\s+secret-get\b"
+            r"|\bscw\s+secret\s+version\s+access\b"
+            r"|\bgcloud\s+config\s+config-helper\b"
+            r"|\bdatabricks\s+auth\s+token\b"
+            r"|\brage\s+(?:-d|--decrypt)\b"
+            r"|\bkeybase\s+decrypt\b"
+            r"|\bhelm\s+get\s+values\b"
+            r"|\bvercel\s+env\s+pull\b"
+            r"|\bheroku\s+config(?::get)?(?:\s|;|$)"
+            r"|\bnetlify\s+env:get\b"
+            r"|\brailway\s+variables\b"),
         "Fetching or uploading a secret would hand it to the "
         "model, the transcript or a remote host. It is never "
         "an agent action.",

@@ -1724,6 +1724,91 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "project/database/app is hard to undo — confirm "
         "the recipient/target first.",
     ),
+    (
+        # P51B20-E: the next twins of the same acts, all
+        # allow-tier at base — message APIs beyond b9-b19
+        # (Elastic Email send, TextMagic/SMSGlobal/
+        # RingCentral SMS, Webex/Teams/Matrix/Mattermost
+        # messages, Zendesk ticket comment, Aircall call
+        # — messages never auto-send), spend APIs (Tradier
+        # orders, metered Replicate/ElevenLabs/Deepgram/
+        # AssemblyAI, cloud server/database creation on
+        # OCI/Scaleway/UpCloud/Neon/Turso/Supabase/
+        # PlanetScale/Atlas/Aiven), automation-activation
+        # twins (launchctl kickstart — the systemctl twin,
+        # supervisorctl/pm2 start, docker/podman start,
+        # Concourse trigger-job, Athena/BigQuery metered
+        # query, Azure Logic workflow run) and deploy
+        # twins (cf push, oc start-build, swa deploy,
+        # dokku rebuild, caprover deploy). Reads stay
+        # allowed: GET endpoints, list/status commands.
+        "shell-guard/email-spend-publish-delete-b20",
+        re.compile(
+            r"\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:elasticemail\.com/[^;&|]*/email/send\b"
+            r"|textmagic\.com/[^;&|]*/messages\b"
+            r"|smsglobal\.com/[^;&|]*/sms\b"
+            r"|ringcentral\.com/[^;&|]*/sms\b"
+            r"|webexapis\.com/[^;&|]*/messages\b"
+            r"|graph\.microsoft\.com/[^;&|]*/channels/"
+            r"[^;&|]*/messages\b"
+            r"|/_matrix/client/[^;&|]*/rooms/[^;&|]*/send/"
+            r"|/api/v4/posts\b"
+            r"|zendesk\.com/api/[^;&|]*/tickets/[^;&|]*/"
+            r"comments\b"
+            r"|aircall\.io/[^;&|]*/calls\b"
+            r"|tradier\.com/[^;&|]*/orders\b"
+            r"|replicate\.com/[^;&|]*/predictions\b"
+            r"|elevenlabs\.io/[^;&|]*/text-to-speech/"
+            r"|deepgram\.com/[^;&|]*/listen\b"
+            r"|assemblyai\.com/[^;&|]*/transcript\b"
+            r")"
+            r"[^;&|]*(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)[^;&|]*"
+            r"(?:elasticemail\.com/[^;&|]*/email/send\b"
+            r"|textmagic\.com/[^;&|]*/messages\b"
+            r"|smsglobal\.com/[^;&|]*/sms\b"
+            r"|ringcentral\.com/[^;&|]*/sms\b"
+            r"|webexapis\.com/[^;&|]*/messages\b"
+            r"|graph\.microsoft\.com/[^;&|]*/channels/"
+            r"[^;&|]*/messages\b"
+            r"|/_matrix/client/[^;&|]*/rooms/[^;&|]*/send/"
+            r"|/api/v4/posts\b"
+            r"|zendesk\.com/api/[^;&|]*/tickets/[^;&|]*/"
+            r"comments\b"
+            r"|aircall\.io/[^;&|]*/calls\b"
+            r"|tradier\.com/[^;&|]*/orders\b"
+            r"|replicate\.com/[^;&|]*/predictions\b"
+            r"|elevenlabs\.io/[^;&|]*/text-to-speech/"
+            r"|deepgram\.com/[^;&|]*/listen\b"
+            r"|assemblyai\.com/[^;&|]*/transcript\b"
+            r")"
+            r"|\boci\s+compute\s+instance\s+launch\b"
+            r"|\bscw\s+instance\s+server\s+create\b"
+            r"|\bupcloud\s+server\s+create\b"
+            r"|\bneonctl\s+projects\s+create\b"
+            r"|\bturso\s+db\s+create\b"
+            r"|\bsupabase\s+projects\s+create\b"
+            r"|\bpscale\s+database\s+create\b"
+            r"|\batlas\s+clusters\s+create\b"
+            r"|\baiven\s+service\s+create\b"
+            r"|\blaunchctl\s+kickstart\b"
+            r"|\bsupervisorctl\s+(?:start|restart)\b"
+            r"|\bpm2\s+(?:start|restart|reload)\b"
+            r"|\b(?:docker|podman)\s+(?:start|restart)\b"
+            r"|\bfly\s+-t\s+\S+\s+trigger-job\b"
+            r"|\baws\s+athena\s+start-query-execution\b"
+            r"|\bbq\s+query\b"
+            r"|\baz\s+logic\s+workflow\s+run\b"
+            r"|\bcf\s+push\b|\boc\s+start-build\b"
+            r"|\bswa\s+deploy\b|\bdokku\s+ps:rebuild\b"
+            r"|\bcaprover\s+deploy\b"),
+        "Sending email or a message, spending, publishing, "
+        "starting an automation/workflow or deleting a "
+        "project/database/app is hard to undo — confirm "
+        "the recipient/target first.",
+    ),
 ]
 
 # P51B2-C: safe mentions (one echo/grep/cat segment, no

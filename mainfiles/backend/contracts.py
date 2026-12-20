@@ -358,6 +358,30 @@ _SECRET_PATTERNS = [
     re.compile(r"\bmercury_production_[0-9a-f]{32,}\b"),
     re.compile(r"\b[A-Za-z0-9]{6,}\.[A-Za-z0-9_\-]{4,}:(?=[A-Za-z0-9_\-]*\d)(?=[A-Za-z0-9_\-]*[A-Za-z])[A-Za-z0-9_\-]{16,}\b"),
     re.compile(r"\bAccountKey=[A-Za-z0-9+/=]{20,}\b"),
+    # P51B20-E: bare shapes that rode through every list —
+    # PayPal A21AA access token (E21AA was known),
+    # MercadoPago APP_USR-, Mercury sandbox twin,
+    # Grafana Cloud glc_eyJ, bare Fly fm1_/fm2_ macaroon
+    # (only the FlyV1-prefixed form was known), Brevo
+    # xsmtpsib- SMTP key, Amazon amzn1.oa2-cs/amzn.mws/
+    # Atza|/Atzr| tokens, Axiom xaat-<uuid>, Turbopuffer
+    # tpuf_, Prefect pnu_, Flutterwave FLWSECK without
+    # the -X suffix, and sk_<hex32> (the sk_ mixed-case
+    # floor missed all-lower hex). Mirrored in all four.
+    re.compile(r"\bA21AA[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"\bAPP_USR-[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"\bmercury_sandbox_[0-9a-f]{32,}\b"),
+    re.compile(r"\bglc_eyJ[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"\bfm[12]_[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"\bxsmtpsib-[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"\bamzn1\.oa2-cs\.v1\.[0-9a-f]{32,}\b"),
+    re.compile(r"\bamzn\.mws\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b"),
+    re.compile(r"\bAtz[ar]\|[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"\bxaat-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b"),
+    re.compile(r"\btpuf_[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"\bpnu_[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"\bFLWSECK(?:_TEST)?-[0-9a-f]{32,}\b"),
+    re.compile(r"\bsk_[0-9a-f]{32,}\b"),
     # P51B7-E: bare shapes that rode through — Google's new
     # AQ. Gemini key, Databricks dapi PAT, Brevo xkeysib-,
     # PostHog phx_ personal key, LaunchDarkly sdk- and
