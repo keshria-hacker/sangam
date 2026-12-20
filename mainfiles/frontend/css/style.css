@@ -527,7 +527,7 @@ label:has(>input.sr-only[type="file"]):focus-within{outline:3px solid var(--focu
 }
 .btn:hover{background:var(--bg-hover); border-color:var(--border-strong);}
 .btn:active{background:var(--bg-active);}
-/* FIX37-C: disabled buttons measured 3.13-3.40:1 (opacity .55 blended) at 13px — exempt from WCAG, but a beginne */
+/* FIX37-C: disabled buttons measured 3.13-3.40:1 (opacity .55 blended) at 13px — exempt from WCAG, but must stay readable. */
 .btn:disabled{opacity:.75; cursor:not-allowed;}
 /* FIX19-CONTENT: busy aria-disabled buttons looked enabled and
    silently ignored clicks; dim them like :disabled. */
@@ -5306,7 +5306,14 @@ body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="no
    on coarse pointers. One floor, coarse pointers only; desktop and
    the compact composer are unchanged. */
 @media (pointer:coarse){
-  .send-btn,.composer-attach,#stopBtn,.chat-stop-btn{width:44px;height:44px;min-width:44px;min-height:44/* P40-UI33-MOBILE: the P39 phone floors missed chat-owned targets (recorded leftover: send 40px — a later base r */n{min-width:44px;min-height:44px;}
+  .send-btn,.composer-attach,#stopBtn,.chat-stop-btn{width:44px;height:44px;min-width:44px;min-height:44px;}
+  .scroll-bottom-btn{width:44px;height:44px;}
+  .sidebar-empty-hint-link{min-height:44px;display:inline-flex;align-items:center;}
+  .toast-close{width:44px;height:44px;min-width:44px;min-height:44px;}
+  .chat-item-menu-btn{width:44px;height:44px;}
+  .switch{min-height:44px;align-items:center;}
+  .btn-primary,.btn-secondary,.btn-danger{min-height:44px;}
+  .msg-actions button{min-width:44px;min-height:44px;}
   /* The P39 16px form floor lost on specificity to class rules like
      .vs-section textarea (measured 14px on the voice box, so phone
      browsers still zoomed). The floor is functional, like the
@@ -5569,7 +5576,18 @@ li.thinking-step-done .thinking-step-text{color:var(--text-tertiary);}
    a one-line empty state. Reserves are minimums only. */
 .home-recent .loading,.home-cards .loading{height:auto;min-height:3.5rem;}
 #homeEveryday{min-height:24rem;}
-#homeStarts{min-heigh/* FIX2-SCREENS: layout shift on first open (measured CLS Home 0.39 desktop / 0.71 mobile, Library Skills 0.56/0. */]{min-height:28rem;}
+#homeStarts{min-height:15.5rem;}
+#libRecommend{min-height:10.5rem;}
+#libDiscovery{min-height:21rem;}
+[data-night-caps]{min-height:25rem;}
+[data-night-suggestions]{min-height:8rem;}
+[data-night-queue]{min-height:7rem;}
+[data-night-report]{min-height:5rem;}
+[data-cal-body]{min-height:40rem;}
+@media (max-width:430px){
+  #homeEveryday{min-height:25rem;}
+  #homeStarts{min-height:45rem;}
+  [data-cal-body]{min-height:28rem;}
 }
 /* FIX2-SCREENS: remaining phone slivers after the row fix — bare
    selects clipped to 42-62px (Agents, Studio episodes, Code
@@ -6630,12 +6648,13 @@ input[type="range"]{accent-color:var(--accent);}
 
 /* FIX15-CHATBOX: premium reference perfection, round 15 */
 
-/* 1. Breathing room + one axis. Measured before (1280x900):
-   composer padding 8px, control/send/bottom insets 9px against a
-   13px top text inset — cramped and asymmetric next to the
-   reference 12-16px. 12px sides / 10px bottom puts controls and
-/* 1. Breathing room + one axis. Measured before (1280x900): composer padding 8px, control/send/bottom insets 9px */lies;
-     the input is the primary text on screen, never below 15px. */
+/* 1. Breathing room + one axis: 12px sides / 10px bottom puts
+   controls and Send on a 13px inset, text/model on one 21px axis.
+   Composer-density choices keep their own padding. */
+@media (min-width:641px){
+  body:not([data-pref-composer-density="compact"]):not([data-pref-composer-density="roomy"]) .composer{
+    padding:var(--space-5) var(--space-6) var(--space-5);}
+  /* Typed words never below 15px. */
   .composer-textarea{font-size:max(15px,calc(var(--text-base) * var(--font-scale)));
     line-height:1.5;min-height:36px;padding:var(--space-3) var(--space-4) var(--space-2);}
   .composer-controls{gap:var(--space-3);padding-top:var(--space-3);}
@@ -7701,3 +7720,9 @@ body{display:flex;flex-direction:column}
 @media print{body{display:block}}
 .announcement-banner{display:flex;align-items:center;justify-content:center;gap:var(--space-5);padding-block:var(--space-2)}
 .announcement-banner button{margin:0;flex:none}
+
+/* P51B12-C: toast/drawer follow real chrome (probe_p51b12_c_ui). */
+.toast-container{top:calc(var(--chrome-bottom,43px) + 17px)}
+@media (max-width:900px){
+.toast-container{top:calc(var(--chrome-bottom,104px) + 8px)}
+.sidebar{position:absolute;top:0;bottom:0}}
