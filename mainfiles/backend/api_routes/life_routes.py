@@ -152,7 +152,7 @@ async def patch_life_entry(entry_id: str, payload: LifePatchIn,
     if payload.title is not None:
         title = " ".join(payload.title.split())[:200]
         if not title:
-            raise HTTPException(status_code=422, detail="title is required")
+            raise HTTPException(status_code=422, detail="Write a title first.")
         entry.title = title
     if payload.note is not None:
         entry.note = payload.note.strip()

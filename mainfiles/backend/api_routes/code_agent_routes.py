@@ -169,7 +169,7 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
     from fastapi import HTTPException  # noqa: PLC0415 — one import for this function's raise sites
     task = (payload.task or "").strip()
     if not task:
-        raise HTTPException(status_code=422, detail="Task is required")
+        raise HTTPException(status_code=422, detail="Write the task first.")
 
     model_id = payload.model or await llm.default_model_id(db, user_id=user.id)
     if not model_id:
@@ -696,7 +696,7 @@ async def chat_agent_run(payload: ChatAgentIn, db: AsyncSession = Depends(get_db
 
     message = (payload.message or "").strip()
     if not message:
-        raise HTTPException(status_code=422, detail="Message is required")
+        raise HTTPException(status_code=422, detail="Write a message first.")
 
     model_id = payload.model or await llm.default_model_id(db, user_id=user.id)
     if not model_id:
