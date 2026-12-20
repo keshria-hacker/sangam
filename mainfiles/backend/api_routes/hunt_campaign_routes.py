@@ -672,8 +672,8 @@ async def advance_campaign(  # noqa: PLR0912, PLR0911, PLR0915 — one branch pe
     if campaign_id in _ADVANCING:
         raise HTTPException(
             status_code=409,
-            detail="This campaign is already advancing; wait for that "
-                   "stage to land, then retry.")
+            detail="This hunt is already moving to its next step — wait "
+                   "for that to finish, then try again.")
     _ADVANCING.add(campaign_id)
     try:
         return await _advance_claimed(db, campaign, payload, user)
@@ -706,8 +706,8 @@ async def _advance_claimed(db, campaign, payload, user):  # noqa: PLR0912, PLR09
         await db.rollback()
         raise HTTPException(
             status_code=409,
-            detail="This campaign changed while advancing; reload "
-                   "and retry.")
+            detail="This hunt changed while it was moving — reload it "
+                   "and try again.")
     await db.commit()
     await db.refresh(campaign)
     if payload.pause:
@@ -715,7 +715,7 @@ async def _advance_claimed(db, campaign, payload, user):  # noqa: PLR0912, PLR09
     if campaign.status == "paused" and not payload.resume:
         raise HTTPException(
             status_code=422,
-            detail="This campaign is paused — tick resume to carry on "
+            detail="This hunt is paused — tick resume to carry on "
                    "from its last finished stage")
     if campaign.status == "done":
         raise HTTPException(status_code=422,
@@ -726,7 +726,8 @@ async def _advance_claimed(db, campaign, payload, user):  # noqa: PLR0912, PLR09
     target = payload.to_stage.strip()
     if target not in CAMPAIGN_STAGES:
         raise HTTPException(status_code=422,
-                            detail=f"unknown stage: {target!r}")
+                            detail=f"That step is not known: {target!r} — choose one "
+                                "of the hunt steps")
     try:
         validate_transition(campaign.current_stage, target)
     except ValueError as exc:
@@ -744,8 +745,8 @@ async def _advance_claimed(db, campaign, payload, user):  # noqa: PLR0912, PLR09
         if len(endpoints) > _MAX_ENDPOINTS_PER_ADVANCE:
             raise HTTPException(
                 status_code=422,
-                detail=f"at most {_MAX_ENDPOINTS_PER_ADVANCE} endpoints "
-                       "per advance; split the sync")
+                detail=f"Add at most {_MAX_ENDPOINTS_PER_ADVANCE} places to "
+                       "check at a time — split them into smaller groups")
         scope = _scope_of(campaign)
         # FIX15-SPEED: validate in order, then one batched upsert.
         # On a refusal the endpoints already validated are still
@@ -764,8 +765,8 @@ async def _advance_claimed(db, campaign, payload, user):  # noqa: PLR0912, PLR09
                 if not scope_allows_endpoint(scope, kind, identifier):
                     raise HTTPException(  # noqa: TRY301 — as above
                         status_code=422,
-                        detail=f"endpoint {identifier!r} is outside the "
-                               "campaign scope and was not added")
+                        detail=f"{identifier!r} is outside what this hunt is "
+                               "allowed to check, so it was not added")
                 items.append((kind, identifier,
                               str(endpoint.get("detail") or "")[:2000]))
         except HTTPException:
@@ -1039,8 +1040,8 @@ async def add_brain_endpoint(campaign_id: str, payload: BrainIn,
     if not scope_allows_endpoint(scope, payload.kind, payload.identifier):
         raise HTTPException(
             status_code=422,
-            detail=f"endpoint {payload.identifier!r} is outside the "
-                   "campaign scope and was not added")
+            detail=f"{payload.identifier!r} is outside what this hunt is "
+                   "allowed to check, so it was not added")
     row, created = await _upsert_brain(db, campaign, payload.kind,
                                        payload.identifier, payload.detail)
     return {**_brain_dict(row), "created": created}
@@ -1058,7 +1059,7 @@ async def add_finding(campaign_id: str, payload: FindingIn,
                                          "unvalidated"):
         raise HTTPException(
             status_code=422,
-            detail=f"unknown validation_status: "
+            detail=f"That checking state is not known: "
                    f"{payload.validation_status!r}")
     row, created = await _upsert_finding(db, campaign, {
         "title": payload.title, "rule": payload.rule,
