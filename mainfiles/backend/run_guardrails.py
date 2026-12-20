@@ -2362,6 +2362,27 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "Creating a PayPal product or minting a PayPal token "
         "sends data out — confirm first.",
     ),
+    (
+        # P51B37-E: PayPal OAuth token, partner-referral create and
+        # identity generate-token POSTs were allow-tier beside the
+        # b36 token-service twin (probed live). Reads stay allowed.
+        "shell-guard/message-spend-b37",
+        re.compile(
+            r"\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"api(?:-m)?\.paypal\.com/[^;&|]*/"
+            r"(?:oauth2/token"
+            r"|customer/partner-referrals"
+            r"|identity/generate-token)\b"
+            r"[^;&|]*(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)[^;&|]*"
+            r"api(?:-m)?\.paypal\.com/[^;&|]*/"
+            r"(?:oauth2/token"
+            r"|customer/partner-referrals"
+            r"|identity/generate-token)\b"),
+        "Minting a PayPal token or creating a partner referral "
+        "sends data out — confirm first.",
+    ),
 ]
 
 # P51B2-C: safe mentions (one echo/grep/cat segment, no
