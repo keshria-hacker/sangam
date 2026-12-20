@@ -1767,8 +1767,12 @@ def _quantity_chem_pi(cleaned: str) -> str:
     # P51B26-A: "dedh hazaar"/"saadhe teen lakh" stayed words
     # beside "dedh sau" -> 150. Same fraction words anchored by
     # hazaar/lakh; bare "do hazaar rupaye" still stays words.
+    # P51B27-A: crore/arab fractions likewise ("dedh crore"
+    # stayed words beside "dedh lakh" -> 150000).
     for _scale_word, _scale in (("hazaar", 1000),
-                                ("lakh", 100000)):
+                                ("lakh", 100000),
+                                ("crore", 10000000),
+                                ("arab", 1000000000)):
         _frac = {"aadha": 0.5, "adha": 0.5, "paav": 0.25,
                  "paune": 0.75, "sava": 1.25, "sawa": 1.25,
                  "dedh": 1.5, "dhai": 2.5}
