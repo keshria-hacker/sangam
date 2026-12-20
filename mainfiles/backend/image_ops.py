@@ -317,7 +317,7 @@ def resize_local(image_bytes: bytes, width: int, height: int) -> tuple[list[Gene
 
 
 def adjust_local(image_bytes: bytes, kind: str,
-                 percent: int) -> tuple[list[GeneratedImage], str]:
+                 percent: float) -> tuple[list[GeneratedImage], str]:
     """Brightness/contrast/colour/sharpness by a signed percent
     (Pillow ImageEnhance; deterministic, no AI)."""
     from PIL import ImageEnhance  # noqa: PLC0415 — lazy Pillow
@@ -328,11 +328,15 @@ def adjust_local(image_bytes: bytes, kind: str,
                  "sharpness": ImageEnhance.Sharpness}
     if kind not in enhancers:
         raise UnsupportedOp(f"Unknown adjustment: {kind!r}.")
-    if not -90 <= percent <= 200:
+    # SWARM-E: a JSON caller sending 20.0/12.5 crashed on the
+    # %d label with a raw ValueError instead of adjusting.
+    if isinstance(percent, bool) \
+            or not isinstance(percent, (int, float)) \
+            or not -90 <= percent <= 200:
         raise UnsupportedOp("Adjustment must be between -90% and +200%.")
     img = _open_rgb(image_bytes)
     out = enhancers[kind](img).enhance(1 + percent / 100)
-    return _encode_png(out), f"local {kind} {percent:+d}%"
+    return _encode_png(out), f"local {kind} {percent:+g}%"
 
 
 def blur_local(image_bytes: bytes,
@@ -987,9 +991,25 @@ def watermark_local(image_bytes: bytes,
 _ROTATE_RE = _re.compile(
     r"^\s*rotate\s+(?P<deg>\d+(?:\.\d+)?)\s*(?:°|deg(?:rees?)?)?\s*"
     r"(?P<dir>clockwise|counter-?clockwise|counter|left|right)?\s*$")
-_FLIP_RE = _re.compile(r"^\s*flip\s+(?P<dir>horizontally|horizontal|vertically|vertical)\s*$")
+# SWARM-E: "rotate left/right", "turn it upside down" and the
+# Hinglish/Devanagari "photo ko ulta karo" / "फोटो उल्टा करो"
+# were sent to a generation provider while "rotate 90" worked
+# locally. Left/right is the quarter turn a person means.
+_ROTATE_WORD_RE = _re.compile(
+    r"^\s*(?:rotate|turn)(?:\s+it)?\s+(?P<dir>left|right)\s*$"
+    r"|^\s*(?:turn(?:\s+it)?\s+|rotate\s+)?upside\s+down\s*$"
+    r"|^\s*(?:photo|tasveer|image|picture)?\s*(?:ko\s+)?"
+    r"(?:ulta|उल्टा)\s+(?:karo|करो)\s*$"
+    r"|^\s*(?:फोटो|तस्वीर)\s+उल्टा\s+करो\s*$")
+_FLIP_RE = _re.compile(
+    r"^\s*flip\s+(?P<dir>horizontally|horizontal|vertically|vertical)\s*$"
+    # SWARM-E: "flip it" / "mirror it" (the selfie fix) likewise.
+    r"|^\s*(?:flip|mirror)\s+(?:it|the\s+(?:photo|image|picture)"
+    r"|photo|image|picture)\s*$")
 _GRAY_RE = _re.compile(
-    r"^\s*(?:make\s+(?:it\s+)?)?(?:black\s+and\s+white|grayscale|greyscale)\s*$")
+    r"^\s*(?:make\s+(?:it\s+)?)?(?:black\s+(?:and|&|-)\s*white"
+    r"|b\s*&\s*w|grayscale|greyscale)\s*$"
+    r"|^\s*(?:photo\s+)?(?:kala\s+safed|काला\s+सफेद)\s+(?:karo|करो)\s*$")
 _CROP_RE = _re.compile(
     r"^\s*crop(?:\s+to)?\s+(?P<w>\d+)\s*[x×]\s*(?P<h>\d+)\s*$")
 _RESIZE_RE = _re.compile(
@@ -1000,13 +1020,26 @@ _RESIZE_RE = _re.compile(
 _ADJUST_RE = _re.compile(
     r"^\s*(?:make\s+(?:it\s+)?)?(?P<kind>brightness|contrast|"
     r"colou?r|saturation|sharpness)\s*(?P<pct>[+-]?\d+)\s*%\s*$")
+# SWARM-E: "increase brightness by 20%" / "reduce contrast" /
+# "brightness badhao" / "photo bright karo" / "चमक बढ़ाओ" were
+# provider-sent while "brightness +20%" / "brighter" worked.
+_ADJUST_VERB_RE = _re.compile(
+    r"^\s*(?P<verb>increase|raise|boost|decrease|reduce|lower)\s+"
+    r"(?:the\s+)?(?P<kind>brightness|contrast|colou?r|"
+    r"saturation|sharpness)"
+    r"(?:\s+(?:by\s+)?(?P<pct>\d+)\s*%)?\s*$")
+_BRIGHT_HINDI_RE = _re.compile(
+    r"^\s*(?:brightness\s+badhao|photo\s+bright\s+karo|"
+    r"bright\s+karo|चमक\s+बढ़ाओ|रोशनी\s+बढ़ाओ)\s*$")
 _PRESET_RE = _re.compile(
     r"^\s*(?:make\s+(?:it\s+)?)?(?P<preset>brighter|darker|"
     r"more\s+contrast|less\s+contrast|vivid(?:\s+colou?r)?|"
+    r"more\s+colou?rful|less\s+colou?rful|"
     r"more\s+colou?r|less\s+colou?r|sharpen|softer)"
-    r"(?:\s+(?:by\s+)?(?P<pct>[+-]?\d+)\s*%)?\s*$")
+    r"(?:\s+it)?(?:\s+(?:by\s+)?(?P<pct>[+-]?\d+)\s*%)?\s*$")
 _BLUR_RE = _re.compile(
-    r"^\s*blur(?:\s+(?:a\s+little|slightly))?(?:\s+(?P<r>\d+(?:\.\d+)?))?\s*$")
+    r"^\s*blur(?:\s+(?:it|the\s+(?:photo|image|picture)|"
+    r"a\s+little|slightly))?(?:\s+(?P<r>\d+(?:\.\d+)?))?\s*$")
 _ASPECT_RE = _re.compile(
     r"^\s*crop(?:\s+to)?\s+(?:(?P<square>square)|(?P<w>\d+)\s*:\s*(?P<h>\d+))\s*$")
 _CONVERT_RE = _re.compile(
@@ -1060,7 +1093,9 @@ _SCAN_RE = _re.compile(
     r"(?:document\s+)?scan(?:ned)?(?:\s+(?:look|effect))?\s*$")
 # P28-CREATIVE-EVERYDAY: passport-size photo (size only).
 _PASSPORT_RE = _re.compile(
-    r"^\s*(?:make\s+(?:it\s+)?)?passport(?:\s+photo)?\s+size\s*$")
+    r"^\s*(?:make\s+(?:it\s+)?)?passport(?:\s+photo)?\s+size"
+    r"(?:\s+photo)?\s*$"
+    r"|^\s*(?:make\s+(?:a\s+)?)?passport\s+photo\s*$")
 # P29-CREATIVE-EVERYDAY: mirror-half symmetry art.
 _MIRROR_RE = _re.compile(
     r"^\s*(?:make\s+)?mirror(?:\s+(?P<side>left|right)\s+half"
@@ -1081,7 +1116,8 @@ _CONTACT_RE = _re.compile(
 _WARM_COOL_RE = _re.compile(
     r"^\s*(?:make\s+(?:it\s+|the\s+(?:photo|picture|image)\s+)?)?"
     r"(?P<dir>warmer|warm|cooler|cool)"
-    r"(?:\s+(?:photo|picture|image|colou?rs?|tones?))?\s*$")
+    r"(?:\s+(?:photo|picture|image|colou?rs?|tones?))?\s*$"
+    r"|^\s*(?P<dir2>warm|cool)\s+it\s+(?:up|down)\s*$")
 
 _PRESETS = {
     "brighter": ("brightness", 20), "darker": ("brightness", -20),
@@ -1089,7 +1125,11 @@ _PRESETS = {
     "vivid": ("colour", 30), "vivid colour": ("colour", 30),
     "vivid color": ("colour", 30),
     "more colour": ("colour", 30), "more color": ("colour", 30),
+    "more colourful": ("colour", 30),
+    "more colorful": ("colour", 30),
     "less colour": ("colour", -30), "less color": ("colour", -30),
+    "less colourful": ("colour", -30),
+    "less colorful": ("colour", -30),
     "sharpen": ("sharpness", 50), "softer": ("sharpness", -50),
 }
 
@@ -1129,9 +1169,15 @@ def parse_edit_instruction(  # noqa: PLR0911, PLR0912, PLR0915 — vocabulary ta
         if direction in ("counterclockwise", "counter", "left"):
             degrees = -degrees % 360
         return "rotate", {"degrees": degrees}
-    match = _FLIP_RE.match(text)
+    match = _ROTATE_WORD_RE.match(text)
     if match:
         direction = match.group("dir")
+        degrees = 270.0 if direction == "left" else \
+            90.0 if direction == "right" else 180.0
+        return "rotate", {"degrees": degrees}
+    match = _FLIP_RE.match(text)
+    if match:
+        direction = match.group("dir") or "horizontal"
         return "flip", {"direction": "horizontal" if direction.startswith("horiz") else "vertical"}
     if _GRAY_RE.match(text):
         return "grayscale", {}
@@ -1141,6 +1187,9 @@ def parse_edit_instruction(  # noqa: PLR0911, PLR0912, PLR0915 — vocabulary ta
     match = _RESIZE_RE.match(text)
     if match:
         return "resize", {"width": int(match.group("w")), "height": int(match.group("h"))}
+    if _re.match(r"^\s*(?:make\s+(?:it\s+)?|crop\s+(?:it\s+)?to\s+)"
+                 r"square\s*$", text):
+        return "crop_aspect", {"ratio_w": 1, "ratio_h": 1}
     match = _ASPECT_RE.match(text)
     if match:
         if match.group("square"):
@@ -1155,6 +1204,18 @@ def parse_edit_instruction(  # noqa: PLR0911, PLR0912, PLR0915 — vocabulary ta
         if not -90 <= percent <= 200:
             raise UnsupportedOp("Adjustment must be between -90% and +200%.")
         return "adjust", {"kind": kind, "percent": percent}
+    match = _ADJUST_VERB_RE.match(text)
+    if match:
+        kind = match.group("kind")
+        kind = "colour" if kind in ("color", "colour", "saturation") else kind
+        percent = int(match.group("pct")) if match.group("pct") else 20
+        if match.group("verb") in ("decrease", "reduce", "lower"):
+            percent = -abs(percent)
+        if not -90 <= percent <= 200:
+            raise UnsupportedOp("Adjustment must be between -90% and +200%.")
+        return "adjust", {"kind": kind, "percent": percent}
+    if _BRIGHT_HINDI_RE.match(text):
+        return "adjust", {"kind": "brightness", "percent": 20}
     match = _PRESET_RE.match(text)
     if match:
         kind, default = _PRESETS[" ".join(match.group("preset").split())]
@@ -1230,8 +1291,9 @@ def parse_edit_instruction(  # noqa: PLR0911, PLR0912, PLR0915 — vocabulary ta
         return "mirror_half", {"side": match.group("side") or "left"}
     match = _WARM_COOL_RE.match(text)
     if match:
+        direction = match.group("dir") or match.group("dir2")
         return "warm_cool", {
-            "direction": "warm" if match.group("dir").startswith("warm")
+            "direction": "warm" if direction.startswith("warm")
             else "cool"}
     match = _BORDER_RE.match(text)
     if match:

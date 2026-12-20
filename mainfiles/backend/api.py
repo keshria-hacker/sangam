@@ -126,6 +126,7 @@ from . import (  # noqa: F401, I001 — registration order is load-bearing
     mcp_catalogue_models,  # P41-PERF: table (was via mcp_catalogue)
     model_fit_models,  # P39-PERF: benchmark table (was via model_fit)
     note_graph_models,  # P40-PERF: note_link_index table (was via note_graph)
+    night_models,  # SWARM-B: night tables (was via notifications_routes)
     notify_models,  # P40-PERF: notify tables (was transitive via notifications)
     phone_approval_models,  # P40-PERF: tables (was via phone_approval)
     polish_models,  # P39-PERF: polish tables (was via polish_cluster)
@@ -140,6 +141,8 @@ from . import (  # noqa: F401, I001 — registration order is load-bearing
     team_pipeline_models,  # P38-PERF: team tables (was via team_pipeline)
     typed_decision_models,  # P41-PERF: table (was transitive via crew/code_agent)
     telemetry_models,  # P40-PERF: tables (was via telemetry_export)
+    telling_models,  # SWARM-B: telling table (was via notifications_routes)
+    undo_journal_models,  # SWARM-B: undo table (was via notifications_routes)
     workflow_models,  # P41-PERF: table (was via workflows, 266 KB)
 )
 from .learn import pbl_models as _learn_pbl_tables  # noqa: F401
@@ -443,7 +446,13 @@ if not _lazy_routes_enabled():
 # P27-PERF lazy route module (see lazy_routes.py); eager if SANGAM_LAZY_ROUTES=0.
 if not _lazy_routes_enabled():
     from .api_routes import typed_decisions_routes  # noqa: F401 — P3-68 typed decisions
-from .api_routes import notifications_routes  # noqa: F401 — SG-0647 scheduled-task notification inbox
+# SWARM-B-PERF lazy route module (see lazy_routes.py); eager if
+# SANGAM_LAZY_ROUTES=0. SG-0647 inbox + telling/undo/night (21 routes,
+# ~286 ms cumulative import measured 2026-12-20): the bell poll is
+# after sign-in, not first paint, and the background preload covers
+# it; its tables register above via the light *_models modules.
+if not _lazy_routes_enabled():
+    from .api_routes import notifications_routes  # noqa: F401 — SG-0647
 # P28-PERF lazy route module (see lazy_routes.py); eager if SANGAM_LAZY_ROUTES=0.
 if not _lazy_routes_enabled():
     from .api_routes import calendar_routes  # noqa: F401 — P7-8 calendar core

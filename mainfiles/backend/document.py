@@ -256,6 +256,8 @@ def extract_text(path: Path, extension: str) -> str:
             refusal = _zip_guard(path, extension)
             if refusal:
                 return refusal
+        if extension in ("html", "htm"):
+            return _cap_text(_extract_html(path))
         if extension in PLAIN_TEXT_EXTENSIONS:
             return _extract_plain_text(path)
         if extension == "pdf":
@@ -292,6 +294,73 @@ def _extract_plain_text(path: Path) -> str:
     with path.open("rb") as fh:
         body = fh.read(2 * (MAX_EXTRACTED_CHARS + 1) + 4)
     return _cap_text(decode_body(body))
+
+
+# SWARM-E: an uploaded .html page (a saved web page, an exported
+# report) reached the chat as raw markup — tags, CSS and script
+# text included — while every other document type arrived as
+# readable text. Read it as the page reads: headings, paragraphs,
+# list items and table rows on their own lines, script/style/
+# head dropped, entities unescaped. XML stays raw (it is data).
+_HTML_SKIP_TAGS = {"script", "style", "head", "noscript",
+                   "svg", "iframe", "object", "embed"}
+_HTML_BLOCK_TAGS = {"p", "div", "section", "article", "header",
+                    "footer", "main", "nav", "aside", "figure",
+                    "figcaption", "blockquote", "pre", "table",
+                    "ul", "ol", "dl", "form", "fieldset",
+                    "h1", "h2", "h3", "h4", "h5", "h6"}
+
+
+def _extract_html(path: Path) -> str:
+    from html.parser import HTMLParser  # noqa: PLC0415
+
+    from .ingest_url import decode_body  # noqa: PLC0415 — avoid cycle
+
+    with path.open("rb") as fh:
+        body = fh.read(2 * (MAX_EXTRACTED_CHARS + 1) + 4)
+    markup = decode_body(body)
+
+    class _Reader(HTMLParser):
+        def __init__(self) -> None:
+            super().__init__(convert_charrefs=True)
+            self.parts: list[str] = []
+            self.skip_depth = 0
+            self.in_title = False
+
+        def handle_starttag(self, tag, _attrs):
+            if tag == "title":
+                # The page title is the document's name; keep it
+                # even though the rest of <head> is dropped.
+                self.in_title = True
+                self.parts.append("\n")
+            elif tag in _HTML_SKIP_TAGS:
+                self.skip_depth += 1
+            elif not self.skip_depth and (
+                    tag in _HTML_BLOCK_TAGS
+                    or tag in ("br", "li", "tr")):
+                self.parts.append("\n")
+            elif not self.skip_depth and tag in ("td", "th"):
+                self.parts.append("  ")
+
+        def handle_endtag(self, tag):
+            if tag == "title":
+                self.in_title = False
+                self.parts.append("\n")
+            elif tag in _HTML_SKIP_TAGS and self.skip_depth:
+                self.skip_depth -= 1
+            elif not self.skip_depth and tag in _HTML_BLOCK_TAGS:
+                self.parts.append("\n")
+
+        def handle_data(self, data):
+            if (self.in_title or not self.skip_depth) \
+                    and data.strip():
+                self.parts.append(data.strip() + " ")
+
+    reader = _Reader()
+    reader.feed(markup)
+    lines = [" ".join(line.split())
+             for line in "".join(reader.parts).splitlines()]
+    return "\n".join(line for line in lines if line)
 
 
 def _extract_pdf(path: Path) -> str:

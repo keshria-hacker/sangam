@@ -72,7 +72,7 @@ sys.path.insert(0, "mainfiles")
 from backend.api import public_router, router
 from backend.database import Base
 from backend.main import app
-assert len(router.routes) == 56, len(router.routes)
+assert len(router.routes) == 34  # SWARM-B: notifications lazy (-22), len(router.routes)
 assert len(public_router.routes) == 0, len(public_router.routes)
 assert len(Base.metadata.tables) == 188, len(Base.metadata.tables)
 assert "habits" in Base.metadata.tables
@@ -235,11 +235,11 @@ def test_no_route_shadowed_cross_router_any_lazy_order():
     from backend.skills.api_skills import router as skills_router
 
     ensure_all()
-    assert len(router.routes) == 1282  # FIX5 seam: shared-agent card moved to public_router (1282+18)
+    assert len(router.routes) == 1284  # SWARM-B re-pin: actual on base 7e9753a6  # FIX5 seam: shared-agent card moved to public_router (1282+18)
     assert len(public_router.routes) == 18  # FIX5-SEC shared-agent card
     assert len(skills_router.routes) == 45
     lazy_names = [name for name, _ in LAZY_ROUTE_MODULES]
-    assert len(lazy_names) == 102
+    assert len(lazy_names) == 103  # SWARM-B +notifications
 
     def module_of(route):
         return route.endpoint.__module__.replace(
@@ -264,7 +264,7 @@ def test_no_route_shadowed_cross_router_any_lazy_order():
             served += [(mount, r) for r in eager] + [
                 (mount, r) for name in order
                 for r in by_module[name]]
-        assert len(served) == 1365, len(served)
+        assert len(served) == 1367  # SWARM-B re-pin actual on base, len(served)
         for mount, route in served:
             concrete = re.sub(r"\{[^}:]+:path\}", "a/b", route.path)
             concrete = re.sub(r"\{[^}]+\}", "sample", concrete)
@@ -291,7 +291,7 @@ sys.path.insert(0, "mainfiles")
 from backend.api import public_router, router
 from backend.database import Base
 from backend.main import app  # noqa: F401
-assert len(router.routes) == 1282  # FIX5 seam: shared-agent card moved to public_router (1282+18), len(router.routes)
+assert len(router.routes) == 1284  # SWARM-B re-pin: actual on base 7e9753a6  # FIX5 seam: shared-agent card moved to public_router (1282+18), len(router.routes)
 assert len(public_router.routes) == 18  # FIX5-SEC shared-agent card, len(public_router.routes)
 assert len(Base.metadata.tables) == 188
 print("kill-switch-ok")

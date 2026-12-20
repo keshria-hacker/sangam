@@ -4223,6 +4223,28 @@ class _Evaluator:
             return _guard(_to_text(left) + _to_text(right))
         if op in ("=", "<>", "<", "<=", ">", ">="):
             return self.compare(op, left, right)
+        # SWARM-E: an Indian date cell ("15/08/2026", "15 Aug
+        # 2026") read fine in YEAR/TEXT but "=A2-A1" (days
+        # between) and "=A1+7" (next week) were #VALUE!, while
+        # the ISO twin counted. Date text the sheet already
+        # understands is a date in arithmetic too; impossible
+        # dates still refuse (_indian_date returns None).
+        if op in ("+", "-"):
+            if isinstance(left, str) and not isinstance(right, str):
+                parsed = _indian_date(left)
+                if parsed is not None:
+                    left = parsed
+            if isinstance(right, str) and not isinstance(left, str):
+                parsed = _indian_date(right)
+                if parsed is not None:
+                    right = parsed
+            if isinstance(left, str) and isinstance(right, str) \
+                    and op == "-":
+                parsed_left = _indian_date(left)
+                parsed_right = _indian_date(right)
+                if parsed_left is not None \
+                        and parsed_right is not None:
+                    left, right = parsed_left, parsed_right
         if isinstance(left, date) and op in ("+", "-") and not isinstance(right, date):
             days = _to_number(right)
             try:

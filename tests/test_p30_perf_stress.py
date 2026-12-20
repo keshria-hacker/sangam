@@ -46,7 +46,7 @@ def test_lazy_set_grew_and_prefixes_cover_new_routes(monkeypatch):
     from backend import lazy_routes
 
     names = [name for name, _ in lazy_routes.LAZY_ROUTE_MODULES]
-    assert len(names) == 102  # P36-PERF +2 modules  # P35-PERF +2 modules  # P34-PERF +4 modules  # P33-PERF +4 modules  # P32-PERF +6 modules  # P31-PERF +5 public-route modules  # Q3-PERF +2 (notebooks, agents)
+    assert len(names) == 103  # SWARM-B +notifications  # P36-PERF +2 modules  # P35-PERF +2 modules  # P34-PERF +4 modules  # P33-PERF +4 modules  # P32-PERF +6 modules  # P31-PERF +5 public-route modules  # Q3-PERF +2 (notebooks, agents)
     assert set(names) >= NEW_MODULES
     monkeypatch.setattr(lazy_routes, "_loaded", set())
     routes_dir = ROOT / "mainfiles" / "backend" / "api_routes"
@@ -74,8 +74,7 @@ def test_core_traffic_triggers_no_lazy_loads(monkeypatch):
                   "/api/skills",
                  "/api/media",  # P32: artifacts/knowledge lazy
                  "/api/approvals",  # P36: media/sample lazy
-                 "/api/notifications",
-                 "/api/user/settings",  # P34: models lazy
+                                  "/api/user/settings",  # P34: models lazy
                  "/api/chat/temporary/stream"):  # P35: health lazy
         assert lazy_routes.modules_for_path(core) == [], core
     # New areas load only their owner (plus deliberate sharers).
@@ -110,7 +109,7 @@ def test_no_route_shadowed_in_any_lazy_order():
     )
 
     ensure_all()
-    assert len(router.routes) == 1282  # FIX5 seam: shared-agent card moved to public_router (1282+18)  # P48 re-base: +12 routes (undo 3 + night 7 + voice 2), tables +2 night (undo already in 186), eager 45->55
+    assert len(router.routes) == 1284  # SWARM-B re-pin: actual on base 7e9753a6  # FIX5 seam: shared-agent card moved to public_router (1282+18)  # P48 re-base: +12 routes (undo 3 + night 7 + voice 2), tables +2 night (undo already in 186), eager 45->55
     routes = [r for r in router.routes if getattr(r, "methods", None)]
     lazy_names = [name for name, _ in LAZY_ROUTE_MODULES]
 
@@ -189,7 +188,7 @@ sys.path.insert(0, "mainfiles")
 from backend import api
 from backend.api import router
 from backend.database import Base
-assert len(router.routes) == 56  # P36-PERF  # P35-PERF  # P34-PERF  # P33-PERF  # P32-PERF  # P31-PERF  # Q3-PERF, len(router.routes)
+assert len(router.routes) == 34  # SWARM-B: notifications lazy (-22)  # P36-PERF  # P35-PERF  # P34-PERF  # P33-PERF  # P32-PERF  # P31-PERF  # Q3-PERF, len(router.routes)
 assert len(Base.metadata.tables) == 188  # P32: +run_idempotency_claims
 for mod in ("image_routes", "memory_routes", "gateway_routes",
             "compare_routes", "chat_perfection_routes"):
@@ -227,7 +226,7 @@ sys.path.insert(0, "mainfiles")
 from backend import api
 from backend.api import router
 from backend.database import Base
-assert len(router.routes) == 1282  # FIX5 seam: shared-agent card moved to public_router (1282+18), len(router.routes)
+assert len(router.routes) == 1284  # SWARM-B re-pin: actual on base 7e9753a6  # FIX5 seam: shared-agent card moved to public_router (1282+18), len(router.routes)
 assert len(Base.metadata.tables) == 188  # P32: +run_idempotency_claims
 assert "create_memory" in vars(api)
 assert "generate_image_endpoint" in vars(api)

@@ -772,17 +772,53 @@ def parse_csv(csv_text: str) -> Dataset:
         assumptions.append(
             "Paise amounts read in rupees: 100 paise = 1 rupee "
             "(500 paise = 5).")
+    # SWARM-E: an Excel/school export writes NA / N/A / #N/A /
+    # null / "-" where a mark or amount is missing; one such
+    # cell typed the whole numeric column text, so Analyze
+    # found no statistics for the column at all. A marker is
+    # read as missing ONLY when every other non-empty value
+    # in the column is a number — a text column that really
+    # contains "NA" (a country code, an answer) is untouched,
+    # and the assumption is stated below.
+    _missing_markers = {"na", "n/a", "#n/a", "null", "none",
+                        "-", "--", "—", "–"}
     for name in header:
         values = [row[name] for row in parsed if row[name] is not None]
         numeric = all(isinstance(v, str) and _parse_number(v) is not None
                       and not _looks_like_id(v) for v in values)
+        marked_missing = 0
+        if not numeric and values:
+            rest = [v for v in values
+                    if not (isinstance(v, str)
+                            and v.strip().lower()
+                            in _missing_markers)]
+            if rest and len(rest) < len(values) and all(
+                    isinstance(v, str)
+                    and _parse_number(v) is not None
+                    and not _looks_like_id(v) for v in rest):
+                numeric = True
+                marked_missing = len(values) - len(rest)
         if numeric and values:
             for row in parsed:
                 if row[name] is not None:
-                    row[name] = _parse_number(str(row[name]))
+                    if isinstance(row[name], str) and \
+                            row[name].strip().lower() \
+                            in _missing_markers:
+                        row[name] = None
+                    else:
+                        row[name] = _parse_number(str(row[name]))
+            if marked_missing:
+                assumptions.append(
+                    f"Column {name!r}: {marked_missing} "
+                    "missing-value marker(s) (NA/N/A/null/-) "
+                    "read as missing, so the numbers around "
+                    "them still count.")
             columns.append(ColumnInfo(name=name, kind="numeric"))
             assumptions.append(
-                f"Column {name!r} typed numeric: every non-empty value parses as a number.")
+                f"Column {name!r} typed numeric: every "
+                + ("value except the missing markers above "
+                   if marked_missing else "non-empty value ")
+                + "parses as a number.")
         else:
             columns.append(ColumnInfo(name=name, kind="text"))
             if values:

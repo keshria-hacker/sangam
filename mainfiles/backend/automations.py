@@ -100,22 +100,72 @@ _TIME_WORD = r"(\d{1,2})(?::([0-5]\d))?\s*(am|pm)?"
 _NATURAL_DAY_RE = re.compile(
     r"^(daily|every day|each day|weekdays|every weekday|"
     r"weekends|every weekend|every morning|every evening|"
-    r"every night)(?:\s+at)?\s+" + _TIME_WORD + r"$")
+    r"every afternoon|every night|nightly)(?:\s+at)?\s+"
+    + _TIME_WORD + r"$")
+# SWARM-E: "9am every day" / "at 9:00 daily" — the same stated
+# schedule, time first, was refused while "daily 9am" worked.
+_NATURAL_TIME_FIRST_RE = re.compile(
+    r"^(?:at\s+)?" + _TIME_WORD
+    + r"\s+(daily|every day|each day|weekdays|every weekday|"
+    r"weekends|every weekend|nightly)$")
 _NATURAL_WEEKDAY_RE = re.compile(
-    r"^(?:every\s+|weekly\s+)?([a-z\u0900-\u097f]+?)s?"
+    r"^(?:every\s+|weekly\s+(?:on\s+)?)?([a-z\u0900-\u097f]+?)s?"
     r"(?:\s+at)?\s+" + _TIME_WORD + r"$")
+# SWARM-E: "every Monday and Friday at 9" / "every Mon, Wed, Fri
+# at 9am" / "every Saturday and Sunday at 10am" were refused —
+# the wall-clock shape already carries several weekdays.
+_NATURAL_WEEKDAYS_RE = re.compile(
+    r"^(?:every\s+|weekly\s+(?:on\s+)?)?"
+    r"([a-z\u0900-\u097f]+(?:\s*(?:,|and|&)\s*"
+    r"[a-z\u0900-\u097f]+)+?)s?(?:\s+at)?\s+"
+    + _TIME_WORD + r"$")
 _NATURAL_MONTHLY_RE = re.compile(
-    r"^(?:monthly|every month)(?:\s+on)?\s+"
+    r"^(?:monthly|every month)(?:\s+on)?\s+(?:the\s+)?"
     r"(\d{1,2})(?:st|nd|rd|th)?(?:\s+at)?\s+" + _TIME_WORD + r"$")
+# SWARM-E: "on 1st of every month at 9" / "first day of every
+# month at 9" — the monthly schedule said the other way round.
+_NATURAL_MONTHLY_OF_RE = re.compile(
+    r"^(?:on\s+)?(?:the\s+)?"
+    r"(\d{1,2})(?:st|nd|rd|th)?(?:\s+day)?\s+of\s+"
+    r"(?:every|each)\s+month(?:\s+at)?\s+" + _TIME_WORD + r"$")
+_NATURAL_MONTHLY_FIRST_RE = re.compile(
+    r"^first\s+day\s+of\s+(?:every|each)\s+month"
+    r"(?:\s+at)?\s+" + _TIME_WORD + r"$")
 _NATURAL_EVERY_RE = re.compile(
-    r"^every\s+(\d{1,4})\s+(hours?|hrs?|minutes?|mins?)$")
+    r"^every\s+(?:(\d{1,4})\s+(hours?|hrs?|minutes?|mins?)"
+    r"|(hour|minute))$")
 # Hindi: "har roz subah 7 baje", "roz shaam 7:30 baje",
 # "har somvaar subah 9 baje" (period word optional).
+# SWARM-E: Devanagari/Hinglish twins "प्रत्येक दिन सुबह 9 बजे",
+# "हर दिन सुबह 9 बजे", "har din subah 9 baje" and the weekly
+# "har hafte somvaar ko 9 baje" were refused while "har roz…"
+# worked.
 _NATURAL_HINDI_RE = re.compile(
-    r"^(?:har\s+|हर\s+)?(roz|रोज़|रोज|[a-z\u0900-\u097f]+)"
+    r"^(?:har\s+(?:hafte\s+)?|हर\s+(?:हफ्ते\s+)?|प्रत्येक\s+)?"
+    r"(roz|रोज़|रोज|din|दिन|[a-z\u0900-\u097f]+)(?:\s+ko)?"
     r"(?:\s+(subah|shaam|sham|raat|dopahar|"
     r"सुबह|शाम|रात|दोपहर))?"
     r"\s+(\d{1,2})(?::([0-5]\d))?\s+(?:baje|बजे)$")
+# SWARM-E: time-first Hindi, "subah 7 baje roz" / "shaam 6 baje
+# har roz" — same stated schedule, said the other way round.
+_NATURAL_HINDI_TIME_FIRST_RE = re.compile(
+    r"^(subah|shaam|sham|raat|dopahar|सुबह|शाम|रात|दोपहर)?\s*"
+    r"(\d{1,2})(?::([0-5]\d))?\s+(?:baje|बजे)\s+"
+    r"(?:har\s+|हर\s+|प्रत्येक\s+)?(roz|रोज़|रोज|din|दिन)$")
+# SWARM-E: exact synonyms of the established bare triggers
+# ("daily" = same time tomorrow, "hourly"/"weekly" elapsed).
+# "every day" was refused while "daily" worked.
+_BARE_TRIGGER_SYNONYMS = {"every day": "daily",
+                          "each day": "daily",
+                          "every week": "weekly",
+                          "every hour": "hourly"}
+
+
+def _canonical_trigger(trigger: Any) -> Any:
+    if isinstance(trigger, str):
+        return _BARE_TRIGGER_SYNONYMS.get(
+            " ".join(trigger.strip().lower().split()), trigger)
+    return trigger
 _HINDI_PERIOD_PM = {"shaam", "sham", "raat", "dopahar",
                     "शाम", "रात", "दोपहर"}
 
@@ -144,7 +194,10 @@ def _natural_schedule(trigger: Any) -> tuple | None:
     text = " ".join(trigger.strip().lower().rstrip(".").split())
     match = _NATURAL_EVERY_RE.match(text)
     if match:
-        count, unit = int(match.group(1)), match.group(2)
+        # "every hour" / "every minute" state the interval
+        # plainly, like "every 1 hour" already did.
+        count = int(match.group(1)) if match.group(1) else 1
+        unit = match.group(2) or match.group(3)
         if unit.startswith(("hour", "hr")):
             if not 1 <= count <= 168:
                 return None
@@ -152,7 +205,8 @@ def _natural_schedule(trigger: Any) -> tuple | None:
         if not 1 <= count <= 1440:
             return None
         return ("elapsed", timedelta(minutes=count))
-    match = _NATURAL_MONTHLY_RE.match(text)
+    match = (_NATURAL_MONTHLY_RE.match(text)
+             or _NATURAL_MONTHLY_OF_RE.match(text))
     if match:
         clock = _clock(match.group(2), match.group(3),
                        match.group(4))
@@ -160,6 +214,13 @@ def _natural_schedule(trigger: Any) -> tuple | None:
         if clock is None or not 1 <= day <= 31:
             return None
         return ("wall", None, day, clock[0], clock[1])
+    match = _NATURAL_MONTHLY_FIRST_RE.match(text)
+    if match:
+        clock = _clock(match.group(1), match.group(2),
+                       match.group(3))
+        if clock is None:
+            return None
+        return ("wall", None, 1, clock[0], clock[1])
     match = _NATURAL_DAY_RE.match(text)
     if match:
         kind = match.group(1)
@@ -167,7 +228,9 @@ def _natural_schedule(trigger: Any) -> tuple | None:
         if meridiem is None and kind in ("every morning",):
             meridiem = "am"
         elif meridiem is None and kind in ("every evening",
-                                           "every night"):
+                                           "every afternoon",
+                                           "every night",
+                                           "nightly"):
             meridiem = "pm"
         clock = _clock(match.group(2), match.group(3), meridiem)
         if clock is None:
@@ -175,10 +238,29 @@ def _natural_schedule(trigger: Any) -> tuple | None:
         wanted = (range(5) if "weekday" in kind
                   else (5, 6) if "weekend" in kind else range(7))
         return ("wall", wanted, None, clock[0], clock[1])
+    match = _NATURAL_TIME_FIRST_RE.match(text)
+    if match:
+        clock = _clock(match.group(1), match.group(2),
+                       match.group(3))
+        if clock is None:
+            return None
+        kind = match.group(4)
+        wanted = (range(5) if "weekday" in kind
+                  else (5, 6) if "weekend" in kind else range(7))
+        return ("wall", wanted, None, clock[0], clock[1])
+    match = _NATURAL_HINDI_TIME_FIRST_RE.match(text)
+    if match:
+        period = match.group(1)
+        meridiem = ("pm" if period in _HINDI_PERIOD_PM
+                    else "am" if period else None)
+        clock = _clock(match.group(2), match.group(3), meridiem)
+        if clock is None:
+            return None
+        return ("wall", range(7), None, clock[0], clock[1])
     match = _NATURAL_HINDI_RE.match(text)
     if match and ("baje" in text or "बजे" in text):
         who, period = match.group(1), match.group(2)
-        if who in ("roz", "रोज़", "रोज"):
+        if who in ("roz", "रोज़", "रोज", "din", "दिन"):
             wanted: Any = range(7)
         elif who in _WEEKDAY_WORDS:
             wanted = (_WEEKDAY_WORDS[who],)
@@ -191,6 +273,21 @@ def _natural_schedule(trigger: Any) -> tuple | None:
                            meridiem)
             if clock is None:
                 return None
+            return ("wall", wanted, None, clock[0], clock[1])
+    match = _NATURAL_WEEKDAYS_RE.match(text)
+    if match:
+        words = [word.strip().rstrip("s")
+                 for word in re.split(r"\s*(?:,|and|&)\s*",
+                                      match.group(1))
+                 if word.strip()]
+        if words and all(word in _WEEKDAY_WORDS
+                         for word in words):
+            clock = _clock(match.group(2), match.group(3),
+                           match.group(4))
+            if clock is None:
+                return None
+            wanted = tuple(sorted({_WEEKDAY_WORDS[word]
+                                   for word in words}))
             return ("wall", wanted, None, clock[0], clock[1])
     match = _NATURAL_WEEKDAY_RE.match(text)
     if match and match.group(1) in _WEEKDAY_WORDS:
@@ -214,7 +311,7 @@ def validate_automation(trigger: str, action: str) -> str | None:
                 "@HH:MM UTC), or a cron expression like "
                 "\"0 9 * * *\", with action "
                 "agent/chat/briefing/backup/dependency-brief.")
-    trigger = trigger.strip()
+    trigger = _canonical_trigger(trigger.strip())
     valid_triggers = {"hourly", "weekly"}
     if trigger.lower() not in valid_triggers \
             and not _is_day_trigger(trigger) \
@@ -548,7 +645,7 @@ def parse_schedule(trigger: str, now: datetime | None = None,
     if now.tzinfo is None:
         now = now.replace(tzinfo=UTC)
     if isinstance(trigger, str):
-        trigger = trigger.strip()
+        trigger = _canonical_trigger(trigger.strip())
     # P51B5-B: word triggers are case-insensitive ("Daily@9:00"
     # validates, so it must also schedule).
     lowered = trigger.lower() if isinstance(trigger, str) else trigger

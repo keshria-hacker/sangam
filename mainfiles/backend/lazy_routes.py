@@ -524,6 +524,17 @@ LAZY_ROUTE_MODULES: tuple[tuple[str, tuple[str, ...]], ...] = (
                       "media/*/export")),
     ("media_jobs_routes", ("media-jobs", "media-gen/status",
                            "media-edit/capabilities")),
+    # SWARM-B-PERF: notifications inbox + telling/undo/night.
+    # Prefixes are exact/literal/wildcard-shaped so the shared
+    # segment's other owners (ops notifications/channels, gotify
+    # notifications/gotify) never co-load it, and its
+    # /notifications/{id}/read shape cannot shadow either literal.
+    # Bell poll loads it on first hit (or the background preload
+    # does); tables stay eager in api.py.
+    ("notifications_routes", ("notifications$",
+                              "notifications/reconcile",
+                              "notifications/*/read",
+                              "telling", "undo", "night")),
 )
 
 # P34-PERF: pairs whose registration order is load-bearing. The

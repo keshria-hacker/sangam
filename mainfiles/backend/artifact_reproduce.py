@@ -40,7 +40,6 @@ from pydantic import BaseModel, Field
 
 from .artifact_capability import ARTIFACT_TYPES, regenerate_content
 from .config import APP_VERSION, BASE_DIR
-from .document_capability import DocumentCapabilityError
 from .json_store import atomic_update, read_json_cached
 from .line_diff import unified_diff  # P28-PERF: bounded diff
 
@@ -266,6 +265,9 @@ def reproduce_artifact(
             ),
             "diff_summary": None,
         }
+    # SWARM-B-PERF: call-time import (see artifact_capability).
+    from .document_capability import DocumentCapabilityError
+
     try:
         rebuilt = regenerate_content(
             artifact_type,

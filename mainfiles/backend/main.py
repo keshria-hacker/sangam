@@ -206,6 +206,22 @@ def _desktop_warm_delay(seconds: float) -> float:
     return seconds if _os.environ.get("SANGAM_DESKTOP") == "1" else 0.0
 
 
+def _warm_delay(web_seconds: float, desktop_seconds: float) -> float:
+    """SWARM-B: stagger non-critical warm-ups in web mode too.
+
+    Desktop keeps its longer hang-fix delays; web mode previously
+    started code-graph scan + local-model preload in the same
+    second as first paint / router materialisation, competing for
+    the GIL with the first requests. Critical warm-ups (router,
+    deferred reconciles, Ollama status probe) stay immediate.
+    SANGAM_WARM_DELAY still overrides the desktop extra delay."""
+    import os as _os
+
+    if _os.environ.get("SANGAM_DESKTOP") == "1":
+        return web_seconds + _desktop_warm_delay(desktop_seconds)
+    return web_seconds
+
+
 def _warm_first_chat_paths(delay_seconds: float = 1.0) -> None:
     """Warm the first chat turn's lazy imports in the background.
 
@@ -489,6 +505,93 @@ def _frontend_file_response(rel_path: str, request: Request | None = None):
     return response
 
 
+def _register_extensions() -> None:
+    """SWARM-B: every extension-registry projection, best-effort.
+
+    Was nine synchronous import+register blocks inside lifespan
+    before the yield (~0.18 s measured under load, more on a weak
+    laptop), delaying readiness for a registry nothing at first
+    paint, sign-in or /health needs. Lifespan now runs this in a
+    background thread right after the yield (inline in TEST_MODE /
+    SANGAM_DEFERRED_STARTUP=0, the deferred-startup precedent);
+    /health reports ``startup.extensions_ready`` honestly until it
+    finishes, and skipped registrations still surface by name."""
+    # Foundation F1/F2: unify tools + skills into the extension registry.
+    # Best-effort — the API works even if extension init fails.
+    try:
+        from .extensions import initialize_extensions
+        initialize_extensions()
+        logger.debug("Extensions initialized")
+    except Exception as exc:  # noqa: BLE001
+        _startup_warning("extensions", exc)
+        _record_skipped_extension("extensions", exc)
+    # Memory++: project long-term memory into the extension registry.
+    try:
+        from .memory import register_memory_extension
+        if register_memory_extension():
+            logger.debug("Memory extension registered")
+    except Exception as exc:  # noqa: BLE001
+        _startup_warning("memory", exc)
+        _record_skipped_extension("memory", exc)
+    # Voice: project voice I/O into the extension registry.
+    try:
+        from .voice import register_voice_extension
+        if register_voice_extension():
+            logger.debug("Voice extension registered")
+    except Exception as exc:  # noqa: BLE001
+        _startup_warning("voice", exc)
+        _record_skipped_extension("voice", exc)
+    # Image generation: project into the extension registry.
+    try:
+        from .image_gen import register_image_gen_extension
+        if register_image_gen_extension():
+            logger.debug("Image-gen extension registered")
+    except Exception as exc:  # noqa: BLE001
+        _startup_warning("image generation", exc)
+        _record_skipped_extension("image-gen", exc)
+    # Skill packs: project bundled packs into the extension registry.
+    try:
+        from .skills.packs import register_pack_extensions
+        count = register_pack_extensions()
+        if count:
+            logger.info("Skill packs ready: {}", count)
+    except Exception as exc:  # noqa: BLE001
+        _startup_warning("skill packs", exc)
+        _record_skipped_extension("skill packs", exc)
+    # Multi-agent teams: project into the extension registry.
+    try:
+        from .teams import register_teams_extension
+        if register_teams_extension():
+            logger.debug("Teams extension registered")
+    except Exception as exc:  # noqa: BLE001
+        _startup_warning("teams", exc)
+        _record_skipped_extension("teams", exc)
+    # Learning mode: project into the extension registry.
+    try:
+        from .learn import register_learn_extension
+        if register_learn_extension():
+            logger.debug("Learn extension registered")
+    except Exception as exc:  # noqa: BLE001
+        _startup_warning("learning mode", exc)
+        _record_skipped_extension("learn", exc)
+    # Response quality: project into the extension registry.
+    try:
+        from .response_quality import register_quality_extension
+        if register_quality_extension():
+            logger.debug("Response-quality extension registered")
+    except Exception as exc:  # noqa: BLE001
+        _startup_warning("response quality", exc)
+        _record_skipped_extension("response-quality", exc)
+    # Analytics: project into the extension registry.
+    try:
+        from .analytics import register_analytics_extension
+        if register_analytics_extension():
+            logger.debug("Analytics extension registered")
+    except Exception as exc:  # noqa: BLE001
+        _startup_warning("analytics", exc)
+        _record_skipped_extension("analytics", exc)
+
+
 def create_app() -> FastAPI:
     """Create and configure the FastAPI application.
 
@@ -529,6 +632,8 @@ def create_app() -> FastAPI:
         # in tests; without this the list would accumulate across
         # startups and blame this boot for an earlier boot's failure).
         EXTENSION_REGISTRATION_SKIPPED.clear()
+        _lifespan_t0 = time.perf_counter()
+        app.state.startup_timings = {"extensions_ready": False}
         # Ensure required directories exist
         settings.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
         # Best effort: frozen, BASE_DIR is the program folder and may
@@ -563,80 +668,29 @@ def create_app() -> FastAPI:
                     await _s.commit()
         except Exception as exc:  # noqa: BLE001
             logger.debug(f"Gateway key migration skipped: {exc}")
-        # Foundation F1/F2: unify tools + skills into the extension registry.
-        # Best-effort — the API works even if extension init fails.
-        try:
-            from .extensions import initialize_extensions
-            initialize_extensions()
-            logger.debug("Extensions initialized")
-        except Exception as exc:  # noqa: BLE001
-            _startup_warning("extensions", exc)
-            _record_skipped_extension("extensions", exc)
-        # Memory++: project long-term memory into the extension registry.
-        try:
-            from .memory import register_memory_extension
-            if register_memory_extension():
-                logger.debug("Memory extension registered")
-        except Exception as exc:  # noqa: BLE001
-            _startup_warning("memory", exc)
-            _record_skipped_extension("memory", exc)
-        # Voice: project voice I/O into the extension registry.
-        try:
-            from .voice import register_voice_extension
-            if register_voice_extension():
-                logger.debug("Voice extension registered")
-        except Exception as exc:  # noqa: BLE001
-            _startup_warning("voice", exc)
-            _record_skipped_extension("voice", exc)
-        # Image generation: project into the extension registry.
-        try:
-            from .image_gen import register_image_gen_extension
-            if register_image_gen_extension():
-                logger.debug("Image-gen extension registered")
-        except Exception as exc:  # noqa: BLE001
-            _startup_warning("image generation", exc)
-            _record_skipped_extension("image-gen", exc)
-        # Skill packs: project bundled packs into the extension registry.
-        try:
-            from .skills.packs import register_pack_extensions
-            count = register_pack_extensions()
-            if count:
-                logger.info("Skill packs ready: {}", count)
-        except Exception as exc:  # noqa: BLE001
-            _startup_warning("skill packs", exc)
-            _record_skipped_extension("skill packs", exc)
-        # Multi-agent teams: project into the extension registry.
-        try:
-            from .teams import register_teams_extension
-            if register_teams_extension():
-                logger.debug("Teams extension registered")
-        except Exception as exc:  # noqa: BLE001
-            _startup_warning("teams", exc)
-            _record_skipped_extension("teams", exc)
-        # Learning mode: project into the extension registry.
-        try:
-            from .learn import register_learn_extension
-            if register_learn_extension():
-                logger.debug("Learn extension registered")
-        except Exception as exc:  # noqa: BLE001
-            _startup_warning("learning mode", exc)
-            _record_skipped_extension("learn", exc)
-        # Response quality: project into the extension registry.
-        try:
-            from .response_quality import register_quality_extension
-            if register_quality_extension():
-                logger.debug("Response-quality extension registered")
-        except Exception as exc:  # noqa: BLE001
-            _startup_warning("response quality", exc)
-            _record_skipped_extension("response-quality", exc)
-        # Analytics: project into the extension registry.
-        try:
-            from .analytics import register_analytics_extension
-            if register_analytics_extension():
-                logger.debug("Analytics extension registered")
-        except Exception as exc:  # noqa: BLE001
-            _startup_warning("analytics", exc)
-            _record_skipped_extension("analytics", exc)
+        # SWARM-B: extension registration off the readiness path
+        # (see _register_extensions). Inline only where determinism
+        # matters (tests / kill switch), exactly like deferred
+        # startup below.
+        import asyncio as _asyncio_ext
+        import os as _os_ext
+
+        app.state.startup_timings["db_ready_ms"] = round(
+            (time.perf_counter() - _lifespan_t0) * 1000)
+        if (_os_ext.environ.get("TEST_MODE") == "1"
+                or _os_ext.environ.get("SANGAM_DEFERRED_STARTUP") == "0"):
+            _register_extensions()
+            app.state.startup_timings["extensions_ready"] = True
+            app.state.extension_registration_task = None
+        else:
+            async def _register_extensions_bg() -> None:
+                await _asyncio_ext.to_thread(_register_extensions)
+                app.state.startup_timings["extensions_ready"] = True
+                app.state.startup_timings["extensions_ms"] = round(
+                    (time.perf_counter() - _lifespan_t0) * 1000)
+
+            app.state.extension_registration_task = (
+                _asyncio_ext.create_task(_register_extensions_bg()))
         # P41-PERF: deferred startup. The MCP connect, the scheduler
         # loops (each sleeps 30-60 s before its first tick; the
         # workflow/trigger loops are opt-in), the crash reconciles
@@ -890,7 +944,7 @@ def create_app() -> FastAPI:
             if _os.environ.get("TEST_MODE") != "1":
                 from .code_graph import request_background_build
 
-                _cg_delay = _desktop_warm_delay(30.0)
+                _cg_delay = _warm_delay(10.0, 20.0)
                 if _cg_delay:
                     import threading as _threading_cg
 
@@ -920,7 +974,7 @@ def create_app() -> FastAPI:
                 from .providers.ollama import warm_saved_default_local_model
 
                 async def _delayed_model_warm() -> None:
-                    _mw_delay = _desktop_warm_delay(25.0)
+                    _mw_delay = _warm_delay(5.0, 20.0)
                     if _mw_delay:
                         await _asyncio.sleep(_mw_delay)
                     await warm_saved_default_local_model()
@@ -935,6 +989,9 @@ def create_app() -> FastAPI:
         # to open came out as http://[REDACTED]:8001.
         # FIX7-SUBMIT: exactly one banner line on the console (the old
         # logger.info twin printed "Sangam is running" twice).
+        app.state.startup_timings["ready_ms"] = round(
+            (time.perf_counter() - _lifespan_t0) * 1000)
+        logger.debug("Startup timings: {}", app.state.startup_timings)
         print(startup_banner(), flush=True)
         yield
         # P41-PERF: stop the deferred startup + every loop it started.
@@ -943,6 +1000,9 @@ def create_app() -> FastAPI:
         for _loop_task in app.state.deferred_loop_tasks:
             _loop_task.cancel()
         _ollama_task.cancel()
+        _ext_task = getattr(app.state, "extension_registration_task", None)
+        if _ext_task is not None:
+            _ext_task.cancel()
         # Cleanup auto-started Ollama process (if any)
         from .llm import _cleanup_ollama
         _cleanup_ollama()
@@ -1432,6 +1492,14 @@ def create_app() -> FastAPI:
         except Exception:
             checks["circuit_breakers"] = "unavailable"
 
+        # SWARM-B: honest startup phase/timings for readiness
+        # diagnosis (extensions may still be registering in the
+        # background; that never flips status to degraded).
+        try:
+            checks["startup"] = dict(
+                request.app.state.startup_timings)
+        except Exception:  # noqa: BLE001 — health must never 500
+            checks["startup"] = {}
         status_code = 200 if checks["status"] == "healthy" else 503
         return JSONResponse(content=checks, status_code=status_code)
 
