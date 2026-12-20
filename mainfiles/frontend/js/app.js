@@ -13,11 +13,30 @@ import { initTabs, openToolTab, showToolSub, registerTabRenderer, takeRemembered
 import { trapFocus } from './shared/focus_trap.js';
 import { ensureLang, resolveInitialLang, setLang } from './shared/i18n.js';
 import { getSetting } from './shared/settings_store.js';
-import { bindingDisplayParts, getEffectiveShortcuts, matchShortcutEvent } from './shared/shortcuts.js';
+// P51B6-E: the shortcut matcher + offline banner are not needed for
+// the welcome/chat first paint, so they load right after boot instead
+// of blocking it (first-load had crossed the 455,000 B gz budget).
+// Loading starts in initGlobalListeners (pre-auth), so both are ready
+// long before the user can press a shortcut or lose connectivity;
+// Escape stays hard-coded in the key handler below either way.
+let shortcutsModule = null;
+let shortcutsPromise = null;
+function loadShortcuts() {
+  if (!shortcutsPromise) {
+    shortcutsPromise = import('./shared/shortcuts.js')
+      .then((m) => { shortcutsModule = m; return m; })
+      .catch(() => { shortcutsPromise = null; return null; });
+  }
+  return shortcutsPromise;
+}
+function matchShortcut(e) {
+  return shortcutsModule
+    ? shortcutsModule.matchShortcutEvent(e, getSetting('customShortcuts'))
+    : null;
+}
 // FIX13-PERF: builtin_contributions.js is comment-only since
 // D-REF-21; not imported (was a wasted first-load request).
 import { registerNavHandler } from './core/nav.js';
-import { initOfflineBanner } from './shared/offline.js';
 import { initPopovers } from './features/composer/popovers.js';
 // P26-PERF: the Inspector panel module is lazy-loaded on first use
 // (Ctrl+Shift+I here; inspect actions and the palette already
@@ -111,10 +130,11 @@ let releaseShortcutsTrap = null;
 function refreshShortcutsModal() {
   const overlay = elements.shortcutsOverlay;
   if (!overlay) return;
-  const effective = getEffectiveShortcuts(getSetting('customShortcuts'));
+  if (!shortcutsModule) { loadShortcuts().then((m) => { if (m && !overlay.classList.contains('hidden')) refreshShortcutsModal(); }); return; }
+  const effective = shortcutsModule.getEffectiveShortcuts(getSetting('customShortcuts'));
   overlay.querySelectorAll('[data-shortcut-action]').forEach((row) => {
     const actionId = row.dataset.shortcutAction;
-    const parts = bindingDisplayParts(effective[actionId]);
+    const parts = shortcutsModule.bindingDisplayParts(effective[actionId]);
     if (!parts.length) return;
     row.querySelectorAll('kbd').forEach((kbd) => kbd.remove());
     const label = row.querySelector('span');
@@ -138,8 +158,10 @@ function closeShortcutsModal() {
 }
 
 function initGlobalListeners() {
-  // SG-0150: shell-wide offline indicator (see shared/offline.js).
-  initOfflineBanner();
+  // SG-0150: shell-wide offline indicator (see shared/offline.js),
+  // lazy-loaded with the shortcut matcher (P51B6-E, first-load budget).
+  import('./shared/offline.js').then((m) => m.initOfflineBanner()).catch(() => {});
+  loadShortcuts();
   // Keyboard shortcuts (SG-0175, D-EXT-5): the bindings are rebindable
   // actions — `matchShortcutEvent` resolves the pressed keys against the
   // effective map (`customShortcuts` setting over the defaults in
@@ -148,7 +170,7 @@ function initGlobalListeners() {
   document.addEventListener('keydown', (e) => {
     if (document.querySelector('dialog[open]')) return;
     const workspace = getChatWorkspaceActions(e.target);
-    const action = matchShortcutEvent(e, getSetting('customShortcuts'));
+    const action = matchShortcut(e);
     // New chat (REF-10, D-REF-16-F / M-P23): Ctrl+K on an already-empty
     // chat says so instead of silently resetting (pinned Chat tab) or
     // opening another Chat tab (chat workspace). From a tool tab it still
@@ -587,7 +609,13 @@ export async function startApplication() {
     let paletteReady = false;
     document.addEventListener('keydown', (e) => {
       if (paletteReady) return;
-      const action = matchShortcutEvent(e, getSetting('customShortcuts'));
+      // P51B6-E: matcher may still be loading in the first moments;
+      // the default palette/search bindings still work (a rebind
+      // takes over as soon as the module lands, milliseconds later).
+      const action = matchShortcut(e) || (!shortcutsModule && (e.ctrlKey || e.metaKey)
+        ? (e.key?.toLowerCase() === 'p' && !e.shiftKey ? 'open-palette'
+          : e.key?.toLowerCase() === 'f' && e.shiftKey ? 'search-content' : null)
+        : null);
       if (action !== 'open-palette' && action !== 'search-content') return;
       e.preventDefault();
       import('./features/palette/palette.js').then((m) => {

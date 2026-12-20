@@ -12687,9 +12687,10 @@ def verify_ui_polish_typography_reading(page, url):
             }''')
             assert m['bodyFont'] == 15, m
             assert abs(m['bodyLine'] - 1.55) < 0.02, m
-            # FIX12 one reading size: user bubble --text-base (15px)
-            # at 1.55, matching assistant prose scale.
-            assert m['msgFont'] == 15, m
+            # P51B6-C premium audit: user bubble --text-prose, the
+            # same reading size as assistant prose at every width
+            # (16px desktop, 15.475px phone; was 15px FIX12).
+            assert abs(m['msgFont'] - m['respFont']) < 0.15, m
             assert abs(m['msgLine'] - 1.55) < 0.02, m
             assert abs(m['respFont'] - expected_resp) < 0.15, m
             assert abs(m['respLine'] - 1.7) < 0.02, m

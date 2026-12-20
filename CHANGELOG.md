@@ -1,5 +1,8 @@
 # Sangam changelog
 
+## Phase 51 batch 6 (2026-12-20, features perfect + customization + owner logo/taskbar/design corrections, no push/ZIP)
+Chat/thinking/voice Hindi depth, features/Hinglish/scrub parity, whole-look display keys + truthful swatches + cropped filled logo, premium design audit (composer 96px, one sidebar grid, user prose 16px), desktop title-bar mark + no written name in top row + per-size taskbar ICO on chalk tile (16px 1->42 solid px) + plain startup errors + clean tree. Owner logo/taskbar/design-quality faults owned plainly. E errored; seam salvaged its first-load fix (base was 456,309 B gz over the 455,000 budget; merged 453,394). Seam: merges clean, isolated 222 passed/1 skipped, tabs 368 PASS, customer 37/37, frozen Linux build + backend first-open proved. Counts 729/4/0. Detail: docs/planning/phase51/P51B6-A..E.md and RESUME.md batch 6 entry.
+
 ## Phase 51 batch 5 (2026-12-20, features perfect + customization, 5 agents A-E, no push/ZIP)
 Chat/thinking/voice, features, security, customization whole-look, desktop/structure/frozen depth — 36 defect groups fixed, frozen first-open probe 13/13, seam tests 36 passed + 1 skipped isolated. Counts 729/4/0. Detail: docs/planning/phase51/P51B5-A..E.md and RESUME.md batch 5 entry.
 
