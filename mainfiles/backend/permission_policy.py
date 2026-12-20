@@ -977,7 +977,22 @@ DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
             r"|\bgpg\b[^;&|]*--(?:export|delete)-secret-subkeys?\b"
             r"|\b(?:sqlite3|cat|head|tail|strings|base64|xxd|od|"
             r"cp|mv)\b[^;&|]*(?:Login\\? Data|logins\.json|"
-            r"key4\.db|Web\\? Data)(?:\s|;|$|'|\")"),
+            r"key4\.db|Web\\? Data)(?:\s|;|$|'|\")"
+            # P51B12-E: the next credential-store twins —
+            # security dump-keychain prints every keychain
+            # item (the find-generic-password twin), browser
+            # Cookies/cookies.sqlite and VS Code state.vscdb
+            # hold session tokens (the Login Data twin), and
+            # gcloud legacy_credentials adc.json is a stored
+            # refresh token. Certificate listing, vault/pass
+            # name listing and ordinary sqlite reads stay
+            # allowed.
+            r"|\bsecurity\s+dump-keychain\b"
+            r"|\b(?:sqlite3|cat|head|tail|strings|base64|xxd|od|"
+            r"cp|mv)\b[^;&|]*(?:(?:Default|Profile\s*\d+)/Cookies|"
+            r"cookies\.sqlite|state\.vscdb)(?:\s|;|$|'|\")"
+            r"|\b(?:cat|head|tail|strings|base64|xxd|od|cp|mv)\b"
+            r"[^;&|]*legacy_credentials/"),
         "Fetching or uploading a secret would hand it to the "
         "model, the transcript or a remote host. It is never "
         "an agent action.",

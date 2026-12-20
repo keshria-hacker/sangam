@@ -215,6 +215,15 @@ _PAT_ALWAYS_BLOCKED_PATTERNS = (
     # for every locked skill (the routing-benchmark compute
     # twin). Stored skill reads unchanged.
     re.compile(r"^/skills/(checks|lock)$"),
+    # P51B12-E: the same filesystem-scan GETs under their
+    # other names — /skills/config-audit walks every skill
+    # config, /skills/registry-audit hashes every skill
+    # against the manifest (its POST refresh was already
+    # session-only; the GET scan was not) and
+    # /skills/discover walks every SKILL.md source, so a
+    # read PAT could trigger them repeatedly (the
+    # checks/lock twin). Stored skill reads unchanged.
+    re.compile(r"^/skills/(config-audit|registry-audit|discover)$"),
 )
 # Provider-key mutation/test and device management are session-only.
 _PAT_BLOCKED_MUTATION_PATTERNS = (
@@ -692,6 +701,12 @@ _PAT_BLOCKED_MUTATION_PATTERNS = (
     # tree-walk build through either. Cached graph reads
     # and ordinary admin-lite writes unchanged.
     re.compile(r"^/knowledge/code-map/(analysis|change-impact)$"),
+    # P51B12-E: POST /redteam/run runs the whole guardrail
+    # probe corpus (the routing-benchmark compute twin,
+    # already session-only as a GET) — a leaked admin-lite
+    # token could trigger it repeatedly. Probe metadata
+    # reads stay ordinary.
+    re.compile(r"^/redteam/run$"),
 )
 
 # Extra writes the "chat" scope allows on top of read.

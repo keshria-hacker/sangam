@@ -932,6 +932,117 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "security is hard to undo — confirm the "
         "recipient/target first.",
     ),
+    (
+        # P51B12-E: the next email/spend/publish/delete twins,
+        # all allow-tier at base — email/message APIs beyond
+        # the b9-b11 providers (Mailtrap, Campaign Monitor,
+        # Vonage, Plivo, Telnyx, WhatsApp graph messages, FCM
+        # push, Braze, Google Chat/Feishu webhooks; email and
+        # messages never auto-send), trading/payment APIs
+        # beyond b10/b11 (OKX, Gate, Deribit, Angel One, Dhan,
+        # BitPay, NOWPayments, Juspay) and paid cluster/
+        # instance creation (Lightsail, GKE, AKS), social
+        # publish APIs (Reddit submit, Mastodon statuses,
+        # Bluesky createRecord, Medium, dev.to, WordPress
+        # posts, Threads), deploy twins (tofu/terragrunt
+        # apply+destroy — the terraform twin, deployctl, sst,
+        # skaffold, nomad job run, eas update), secret writes
+        # (gh/glab secret+variable set, cloud secret-manager
+        # writes, vault kv put), kubectl rollout restart and
+        # compose down (service-stop twins). Reads stay
+        # allowed: GET endpoints, tofu plan, skaffold build,
+        # nomad job status, gh secret list, compose ps and
+        # cluster list/show are untouched.
+        "shell-guard/email-spend-publish-delete-b12",
+        re.compile(
+            r"\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:send\.api\.mailtrap\.io/api/send"
+            r"|api\.createsend\.com/[^;&|]*/transactional/[^;&|]*/send"
+            r"|rest\.nexmo\.com/sms"
+            r"|api\.plivo\.com/[^;&|]*/Message\b"
+            r"|api\.telnyx\.com/[^;&|]*/messages\b"
+            r"|graph\.facebook\.com/[^;&|]*/messages\b"
+            r"|fcm\.googleapis\.com/[^;&|]*/messages:send"
+            r"|api\.braze\.com/messages/send"
+            r"|chat\.googleapis\.com/[^;&|]*/spaces/[^/\s]+/messages"
+            r"|open\.feishu\.cn/open-apis/bot/[^;&|]*/hook/)"
+            r"[^;&|]*(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)[^;&|]*"
+            r"(?:send\.api\.mailtrap\.io/api/send"
+            r"|api\.createsend\.com/[^;&|]*/transactional/[^;&|]*/send"
+            r"|rest\.nexmo\.com/sms"
+            r"|api\.plivo\.com/[^;&|]*/Message\b"
+            r"|api\.telnyx\.com/[^;&|]*/messages\b"
+            r"|graph\.facebook\.com/[^;&|]*/messages\b"
+            r"|fcm\.googleapis\.com/[^;&|]*/messages:send"
+            r"|api\.braze\.com/messages/send"
+            r"|chat\.googleapis\.com/[^;&|]*/spaces/[^/\s]+/messages"
+            r"|open\.feishu\.cn/open-apis/bot/[^;&|]*/hook/)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:api\.okx\.com/[^;&|]*/trade/order"
+            r"|api\.gateio\.ws/[^;&|]*/spot/orders"
+            r"|deribit\.com/api/[^;&|]*/private/(?:buy|sell)"
+            r"|apiconnect\.angelone\.in/[^;&|]*/placeOrder"
+            r"|api\.dhan\.co/[^;&|]*/orders\b"
+            r"|bitpay\.com/invoices\b"
+            r"|api\.nowpayments\.io/[^;&|]*/payment\b"
+            r"|api\.juspay\.in/orders\b"
+            r"|(?:secure\.)?payu\.in/_payment\b)"
+            r"[^;&|]*(?:\s-d\s|--data\b|-X\s*POST\b)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:\s-d\s|--data\b|-X\s*POST\b)[^;&|]*"
+            r"(?:api\.okx\.com/[^;&|]*/trade/order"
+            r"|api\.gateio\.ws/[^;&|]*/spot/orders"
+            r"|deribit\.com/api/[^;&|]*/private/(?:buy|sell)"
+            r"|apiconnect\.angelone\.in/[^;&|]*/placeOrder"
+            r"|api\.dhan\.co/[^;&|]*/orders\b"
+            r"|bitpay\.com/invoices\b"
+            r"|api\.nowpayments\.io/[^;&|]*/payment\b"
+            r"|api\.juspay\.in/orders\b"
+            r"|(?:secure\.)?payu\.in/_payment\b)"
+            r"|\baws\s+lightsail\s+create-instances\b"
+            r"|\bgcloud\s+container\s+clusters\s+create\b"
+            r"|\baz\s+aks\s+create\b"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:oauth\.reddit\.com/api/submit"
+            r"|/api/v1/statuses\b"
+            r"|bsky\.social/xrpc/com\.atproto\.repo\.createRecord"
+            r"|api\.medium\.com/[^;&|]*/posts\b"
+            r"|dev\.to/api/articles\b"
+            r"|wp-json/wp/v2/posts\b"
+            r"|graph\.threads\.net/[^;&|]*/threads\b)"
+            r"[^;&|]*(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)[^;&|]*"
+            r"(?:oauth\.reddit\.com/api/submit"
+            r"|/api/v1/statuses\b"
+            r"|bsky\.social/xrpc/com\.atproto\.repo\.createRecord"
+            r"|api\.medium\.com/[^;&|]*/posts\b"
+            r"|dev\.to/api/articles\b"
+            r"|wp-json/wp/v2/posts\b"
+            r"|graph\.threads\.net/[^;&|]*/threads\b)"
+            r"|\b(?:tofu|terragrunt)\b[^;&|]*\b(?:apply|destroy)\b"
+            r"|\bdeployctl\s+deploy\b|\bsst\s+deploy\b"
+            r"|\bskaffold\s+(?:run|deploy)\b"
+            r"|\bnomad\s+job\s+run\b"
+            r"|\beas\s+update\b"
+            r"|\bgh\s+(?:secret|variable)\s+set\b"
+            r"|\bglab\s+variable\s+set\b"
+            r"|\baws\s+secretsmanager\s+"
+            r"(?:put-secret-value|create-secret)\b"
+            r"|\bgcloud\s+secrets\s+versions\s+add\b"
+            r"|\baz\s+keyvault\s+secret\s+set\b"
+            r"|\bvault\s+kv\s+put\b"
+            r"|\bkubectl\b[^;&|]*\brollout\s+restart\b"
+            r"|\b(?:docker|podman)(?:\s+compose|-compose)\b"
+            r"[^;&|]*\bdown\b"),
+        "Sending email or a message, spending through a "
+        "payment/trading API or paid cloud creation, "
+        "publishing a post, deploying, writing a secret or "
+        "stopping services is hard to undo — confirm the "
+        "recipient/target first.",
+    ),
 ]
 
 # P51B2-C: safe mentions (one echo/grep/cat segment, no
