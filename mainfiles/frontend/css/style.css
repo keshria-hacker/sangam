@@ -5926,12 +5926,12 @@ body[data-code-theme="github-dark"]{
 :root[data-theme="dark"] body[data-code-theme="github"] .code-block,
 :root[data-theme="oled"] body[data-code-theme="github"] .code-block{
   --text-primary:#262019;--text-secondary:#4A4234;--text-tertiary:#5C5344;
-  --success:#176324;--danger:#A02C2C;--focus-ring:var(--text-primary);
+  --success:#176324;--danger:#A02C2C;--warning:#7F4F12;--border:#DFD3BC;--border-strong:#C4B28F;--focus-ring:var(--text-primary); /* P51B26-C */
   --accent-soft:color-mix(in srgb,var(--accent)40%,#262019);
 }
 :root[data-theme="light"] body[data-code-theme="github-dark"] .code-block{
   --text-primary:#EFE7D8;--text-secondary:#B4AA97;--text-tertiary:#B0A58F;
-  --success:#54C07E;--danger:#F07F7F;--focus-ring:var(--text-primary);
+  --success:#54C07E;--danger:#F07F7F;--warning:#E2A13E;--border:#3D382E;--border-strong:#554E3E;--focus-ring:var(--text-primary);
   --accent-soft:color-mix(in srgb,var(--accent)40%,#EFE7D8);
 }
 /* FIX10-UI: required mark (surface pass). */
