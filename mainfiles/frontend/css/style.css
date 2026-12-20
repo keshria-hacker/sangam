@@ -5930,6 +5930,7 @@ body[data-code-theme="github-dark"]{
   --bg-tertiary:#E9DFCB;--surface-panel:#F8F3E8;--panel-bg:#F8F3E8; /* P51B38-C */
   --surface-sunken:#E9DFCB;--panel-border:#EAE0CC;--quote-border:#C4B28F;--shadow-1:0 1px 2px rgba(45,40,30,.06);--shadow-2:0 6px 18px rgba(45,40,30,.09); /* P51B39-C */
   --shadow-3:0 20px 48px rgba(45,40,30,.14);--panel-shadow:var(--shadow-1);--shadow-lg:var(--shadow-3); /* P51B40-C */
+  color-scheme:light; /* P51B41-C: native scrollbar/controls follow the code block, not the outer theme */
 }
 :root[data-theme="light"] body[data-code-theme="github-dark"] .code-block{
   --text-primary:#EFE7D8;--text-secondary:#B4AA97;--text-tertiary:#B0A58F;
@@ -5949,6 +5950,7 @@ body[data-code-theme="github-dark"]{
   --bg-tertiary:#353027;--surface-panel:#23201B;--panel-bg:#23201B;
   --surface-sunken:#353027;--panel-border:#2E2A22;--quote-border:#554E3E;--shadow-1:0 1px 2px rgba(0,0,0,.32);--shadow-2:0 8px 24px rgba(0,0,0,.42);
   --shadow-3:0 22px 60px rgba(0,0,0,.55);--panel-shadow:var(--shadow-1);--shadow-lg:var(--shadow-3);
+  color-scheme:dark;
 }
 /* FIX10-UI */
 .sg-required-mark{color:var(--danger);font-weight:600;}
