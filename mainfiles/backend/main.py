@@ -182,6 +182,28 @@ def startup_banner(env: dict | None = None) -> str:
             "press Ctrl+C here to stop it.")
 
 
+def _desktop_warm_delay(seconds: float) -> float:
+    """Extra warm-up delay in the desktop app.
+
+    Owner 2026-12-20 23:07 IST: Sangam.exe white "not responding".
+    At lifespan yield five warm jobs (router materialisation, lazy
+    preload, code-graph scan, Chroma/tiktoken, Ollama model preload)
+    plus deferred startup all hit the CPU in the same seconds
+    WebView2 must first-paint the 454 KB frontend; on a weak laptop
+    the renderer starves and Windows ghosts the window. In desktop
+    mode (SANGAM_DESKTOP=1, set by the shell) warm-ups wait for
+    first paint + sign-in; web mode keeps its measured timings.
+    SANGAM_WARM_DELAY overrides the added seconds (0 disables)."""
+    import os as _os
+
+    try:
+        override = float(_os.environ.get("SANGAM_WARM_DELAY") or "")
+        return max(0.0, override)
+    except ValueError:
+        pass
+    return seconds if _os.environ.get("SANGAM_DESKTOP") == "1" else 0.0
+
+
 def _warm_first_chat_paths(delay_seconds: float = 1.0) -> None:
     """Warm the first chat turn's lazy imports in the background.
 
@@ -632,6 +654,10 @@ def create_app() -> FastAPI:
         app.state.deferred_loop_tasks = []
 
         async def _deferred_startup() -> None:
+            _ds_delay = _desktop_warm_delay(6.0)
+            if _ds_delay:
+                await _asyncio.sleep(_ds_delay)
+
             def _import_heavy() -> None:
                 import importlib as _importlib
 
@@ -804,6 +830,11 @@ def create_app() -> FastAPI:
         # Best-effort — startup never fails on it. Kept on app.state
         # so the task is not garbage-collected mid-flight.
         def _warm_in_background() -> None:
+            _delay = _desktop_warm_delay(4.0)
+            if _delay:
+                import time as _time_warm
+
+                _time_warm.sleep(_delay)
             try:
                 _warmed = _warm_included_routers(app)
                 if _warmed:
@@ -848,7 +879,15 @@ def create_app() -> FastAPI:
             import os as _os
             if _os.environ.get("TEST_MODE") != "1":
                 from .code_graph import request_background_build
-                request_background_build()
+
+                _cg_delay = _desktop_warm_delay(30.0)
+                if _cg_delay:
+                    import threading as _threading_cg
+
+                    _threading_cg.Timer(
+                        _cg_delay, request_background_build).start()
+                else:
+                    request_background_build()
                 logger.debug("Code-graph background build started")
         except Exception as exc:  # noqa: BLE001
             _startup_warning("code-graph warm-up", exc)
@@ -862,14 +901,22 @@ def create_app() -> FastAPI:
             if (_os.environ.get("TEST_MODE") != "1"
                     and _os.environ.get("SANGAM_FIRST_CHAT_WARM") != "0"):
                 app.state.first_chat_warm_task = _asyncio.create_task(
-                    _asyncio.to_thread(_warm_first_chat_paths))
+                    _asyncio.to_thread(
+                        _warm_first_chat_paths,
+                        1.0 + _desktop_warm_delay(19.0)))
                 # FIX6-SPEED: preload the saved default local model
                 # now, at backend start — earlier than the frontend
                 # app-open warm by a whole page load + sign-in.
                 from .providers.ollama import warm_saved_default_local_model
 
+                async def _delayed_model_warm() -> None:
+                    _mw_delay = _desktop_warm_delay(25.0)
+                    if _mw_delay:
+                        await _asyncio.sleep(_mw_delay)
+                    await warm_saved_default_local_model()
+
                 app.state.local_model_warm_task = _asyncio.create_task(
-                    warm_saved_default_local_model())
+                    _delayed_model_warm())
         except Exception as exc:  # noqa: BLE001
             _startup_warning("first-chat warm-up", exc)
         # print(), not logger: the banner is user-facing console

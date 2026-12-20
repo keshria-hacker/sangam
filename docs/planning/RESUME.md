@@ -1,3 +1,6 @@
+## Phase 51 hang fix + deadline (2026-12-20 23:07 IST)
+Owner photo: Sangam.exe white screen "not responding". Owner deadline: fix entirely non-stop till 2026-12-21 18:00 IST, NO ZIP right now; ZIP only near deadline after proof unless owner asks earlier. Hang root causes fixed in shell/backend (async JS injection, throttled geometry, non-blocking close, below-normal backend priority, thread caps, staggered desktop warm-ups, startup phase log). Windows GUI retest is owner proof; never claim fixed for him from Linux. Counts 729/4/0.
+
 # Sangam continuation handoff
 
 ## Phase 51 batch 23 FINAL + ZIP (2026-12-20, A/B/C/D/E/G/H merged, F blocked, ZIP 23:00-24:00 IST)

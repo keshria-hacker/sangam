@@ -58,6 +58,7 @@ import signal
 import socket
 import subprocess
 import sys
+import threading
 import time
 import unicodedata
 import urllib.request
@@ -460,6 +461,13 @@ def backend_env(
                        str(data / "config" / "lan-enabled"))
         _set_unless_real("SANGAM_LAN_CERT_DIR",
                        str(data / "config" / "lan-cert"))
+    # Cap native thread pools in the backend child: uncapped
+    # BLAS/OpenMP/tokenizer pools spawn a thread per core during
+    # warm-up and saturate a weak laptop while WebView2 first-paints.
+    for _cap in ("OMP_NUM_THREADS", "MKL_NUM_THREADS",
+                 "OPENBLAS_NUM_THREADS", "NUMEXPR_NUM_THREADS",
+                 "TOKENIZERS_PARALLELISM"):
+        env.setdefault(_cap, "false" if _cap == "TOKENIZERS_PARALLELISM" else "2")
     return env
 
 
@@ -565,7 +573,15 @@ def start_backend(root: Path, *, host: str, port: int, popen: Callable = subproc
         # signals the group; the shell's finally always calls it.
         kwargs["start_new_session"] = True
     if os.name == "nt":
-        kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        # BELOW_NORMAL: the backend's import/warm-up storm must never
+        # starve the window/WebView2 renderer on a weak laptop — that
+        # starvation is the white "Sangam.exe is not responding"
+        # window the owner photographed (2026-12-20 23:07 IST). The
+        # GUI keeps normal priority and always wins the CPU first.
+        kwargs["creationflags"] = (
+            getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            | getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0x00004000)
+        )
     if is_frozen():
         log_path = ensure_data_dirs(root) / "logs" / "desktop-backend.log"
         try:
@@ -1618,12 +1634,47 @@ class WindowBridge:
 # ----------------------------------------------------------------- main
 
 
+def _startup_log(state_dir: Path, phase: str) -> None:
+    """Timestamped startup phase line (best effort, never raises).
+
+    The 2026-12-20 white-window report had no timings to reason
+    from; the next log must prove which phase ate startup."""
+    try:
+        logs = state_dir / "logs"
+        logs.mkdir(parents=True, exist_ok=True)
+        stamp = time.strftime("%Y-%m-%d %H:%M:%S")
+        with (logs / "desktop-startup.log").open("a", encoding="utf-8") as fh:
+            fh.write(f"{stamp} {phase}\n")
+    except Exception:
+        pass
+
+
+def _eval_js_async(window, script: str) -> None:
+    """Fire-and-forget JS injection; never blocks the caller.
+
+    pywebview's evaluate_js on Windows waits on a semaphore with NO
+    timeout until WebView2 runs the script and the completion
+    continuation runs on the GUI synchronization context. Called
+    from a GUI/event path — or from the bootstrap thread while the
+    renderer is CPU-starved — it can wait forever, freezing the
+    window ("not responding") or stalling startup before load_url.
+    Every shell injection is cosmetic (title bar, splash status,
+    maximized icon), so it runs on a daemon thread and the result
+    is discarded."""
+    def _run() -> None:
+        with contextlib.suppress(Exception):
+            window.evaluate_js(script)
+
+    threading.Thread(target=_run, daemon=True,
+                     name="sangam-js-inject").start()
+
+
 def _splash_status(window, text: str, kind: str = "progress") -> None:
-    with contextlib.suppress(Exception):
-        window.evaluate_js(
-            "window.__sangamSplashStatus && "
-            f"window.__sangamSplashStatus({json.dumps(text)}, {json.dumps(kind)})"
-        )
+    _eval_js_async(
+        window,
+        "window.__sangamSplashStatus && "
+        f"window.__sangamSplashStatus({json.dumps(text)}, {json.dumps(kind)})",
+    )
 
 
 def _splash_html(root: Path, *, frozen: bool | None = None) -> str:
@@ -1881,6 +1932,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
 
     root = app_root()
     state_dir = data_home(root)
+    _startup_log(state_dir, "shell start")
     lan = lan_requested(root, argv)
     host = "0.0.0.0" if lan else "127.0.0.1"
 
@@ -1935,6 +1987,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
         if lock.claim(port):
             try:
                 ensure_master_key(root)
+                _startup_log(state_dir, f"backend spawn port={port}")
                 backend_proc = start_backend(root, host=host, port=port)
                 lock.set_backend_pid(backend_proc.pid)
             except Exception as exc:
@@ -2012,6 +2065,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
         icon = _window_icon(root)
 
         def on_shown():
+            _startup_log(state_dir, "window shown")
             # Exact-size taskbar/caption icons (see
             # apply_windows_window_icon): pywebview's own form icon
             # is the .ico's smallest (16px) entry, upscaled blurry
@@ -2031,34 +2085,30 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
             except Exception:
                 current = ""
             if current.startswith(app_url):
-                try:
-                    window.evaluate_js(TITLEBAR_JS)
-                    window.evaluate_js(
-                        "window.__sangamSetMaximized && "
-                        f"window.__sangamSetMaximized({str(bridge.maximized).lower()});"
-                        "window.__sangamSetFullscreen && "
-                        f"window.__sangamSetFullscreen({str(bridge.fullscreen).lower()})"
-                    )
-                except Exception:
-                    pass
+                _eval_js_async(
+                    window,
+                    TITLEBAR_JS
+                    + ";window.__sangamSetMaximized && "
+                    f"window.__sangamSetMaximized({str(bridge.maximized).lower()});"
+                    "window.__sangamSetFullscreen && "
+                    f"window.__sangamSetFullscreen({str(bridge.fullscreen).lower()})",
+                )
             else:
                 # Splash page: its maximize icon must match a window that
                 # starts maximized, not claim "Maximize" while maximized.
-                with contextlib.suppress(Exception):
-                    window.evaluate_js(
-                        "window.__sangamSplashSetMaximized && "
-                        f"window.__sangamSplashSetMaximized({str(bridge.maximized).lower()})"
-                    )
+                _eval_js_async(
+                    window,
+                    "window.__sangamSplashSetMaximized && "
+                    f"window.__sangamSplashSetMaximized({str(bridge.maximized).lower()})",
+                )
 
         def on_maximized():
             bridge.maximized = True
-            with contextlib.suppress(Exception):
-                window.evaluate_js("window.__sangamSetMaximized && window.__sangamSetMaximized(true)")
+            _eval_js_async(window, "window.__sangamSetMaximized && window.__sangamSetMaximized(true)")
 
         def on_restored():
             bridge.maximized = False
-            with contextlib.suppress(Exception):
-                window.evaluate_js("window.__sangamSetMaximized && window.__sangamSetMaximized(false)")
+            _eval_js_async(window, "window.__sangamSetMaximized && window.__sangamSetMaximized(false)")
 
         def on_closing():
             geo = bridge.window_geometry() or {}
@@ -2072,7 +2122,13 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
                                     fullscreen=bridge.fullscreen),
             )
             if backend_proc is not None:
-                stop_backend(backend_proc)
+                # on_closing runs ON the GUI thread (pywebview
+                # should_lock event): waiting here for the backend
+                # (5s + taskkill 10s) froze the window into
+                # "not responding" on close. Signal only; main()'s
+                # finally waits after webview.start returns.
+                with contextlib.suppress(Exception):
+                    backend_proc.terminate()
             lock.release()
 
         def on_moved(*_args):
@@ -2080,6 +2136,8 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
             # exact-DPI icon now, not at the next page load (the
             # same-DPI case is a cached no-op inside).
             apply_windows_window_icon(window, icon)
+
+        _geometry_gate = {"last": 0.0, "busy": False}
 
         def on_geometry_changed(*_args):
             # Maximizing through the OS (Win+Up, drag to the top edge,
@@ -2089,7 +2147,20 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
             # ordinary (not maximized/fullscreen) geometry instead.
             if bridge.maximized or bridge.fullscreen:
                 return
-            geo = bridge.window_geometry()
+            # resized/moved fire per pixel during a drag and each
+            # handler thread does 4 Invoke round-trips into the GUI;
+            # unthrottled they pile up and lag the window into
+            # "not responding". Single-flight + 250ms throttle: the
+            # restore geometry only needs the settled rectangle.
+            now = time.monotonic()
+            if _geometry_gate["busy"] or now - _geometry_gate["last"] < 0.25:
+                return
+            _geometry_gate["busy"] = True
+            _geometry_gate["last"] = now
+            try:
+                geo = bridge.window_geometry()
+            finally:
+                _geometry_gate["busy"] = False
             if _plausible_geometry(geo):
                 bridge.restore_geometry = geo
 
@@ -2124,6 +2195,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
                     progress_fn=lambda text: _splash_status(window, text),
                 )
                 if status == "ready":
+                    _startup_log(state_dir, "backend ready, loading page")
                     window.load_url(app_url)
                     return
                 if status == "backend_exited":
