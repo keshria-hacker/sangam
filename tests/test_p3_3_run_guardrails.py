@@ -882,10 +882,15 @@ async def test_run_agent_blocks_destructive_under_automatic(
                 run_id="run-guard-1"):
             steps.append(step)
     assert executed == [], "a blocked command must never reach the executor"
+    # P51B9-E: the policy blacklist now also denies shutdown
+    # (destructive-bash/power-off), so either block wording is
+    # correct — what matters is blocked + never executed.
     denied = [s for s in steps if s.kind == "tool_result"
-              and "Blocked by shell guard" in s.content]
+              and ("Blocked by shell guard" in s.content
+                   or "Denied by policy" in s.content)]
     assert denied, f"no block step in {[ (s.kind, s.content[:80]) for s in steps ]}"
-    assert "shell-guard/shutdown" in denied[0].content
+    assert ("shell-guard/shutdown" in denied[0].content
+            or "power-off" in denied[0].content)
 
     monkeypatch.setattr(
         code_agent, "_llm_with_tools",

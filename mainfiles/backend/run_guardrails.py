@@ -634,6 +634,87 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "over a credential is hard to undo — confirm the "
         "target first.",
     ),
+    (
+        # P51B9-E: the same email/publish/spend/delete acts
+        # spelled as HTTPS API calls or the next cloud CLIs,
+        # all allow-tier — transactional-email APIs (SendGrid
+        # mail/send, Mailgun messages with form data; email
+        # never auto-sends), payment APIs (Stripe charges/
+        # subscriptions/refunds/payouts, PayPal orders with a
+        # POST body), chat webhooks/bots (Slack/Discord
+        # webhook, Telegram send*, Twilio message/call
+        # create), GitHub release creation via API, cloud
+        # teardown CLIs (CloudFormation/DynamoDB/IAM/EKS/ECS,
+        # Firebase functions/firestore delete, wrangler
+        # delete, Argo CD app delete, Vault/Consul/etcd
+        # delete), npm owner/dist-tag removal, interpreter
+        # recursive-delete calls (shutil.rmtree / fs.rmSync
+        # recursive / FileUtils.rm_rf) and ssh-keygen writing
+        # over an existing identity key. Reads stay allowed:
+        # GET list endpoints, status/describe/list CLIs and
+        # ordinary file writes are untouched.
+        "shell-guard/api-email-spend-publish-delete-b9",
+        re.compile(
+            r"\b(?:curl|wget|http|https|httpie)\b[^;&|]*"
+            r"api\.sendgrid\.com/v3/mail/send\b"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"api\.mailgun\.net/[^;&|]*/messages\b[^;&|]*"
+            r"(?:\s-F\s|\s-d\s|--data\b|-X\s*POST\b)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:\s-F\s|\s-d\s|--data\b|-X\s*POST\b)"
+            r"[^;&|]*api\.mailgun\.net/[^;&|]*/messages\b"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:api\.stripe\.com/v1/(?:charges|payment_intents|"
+            r"refunds|payouts|transfers|subscriptions|invoices/[^/\s]+/pay)"
+            r"|api-m\.paypal\.com/v2/checkout/orders)"
+            r"[^;&|]*(?:\s-d\s|--data\b|-X\s*POST\b)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:\s-d\s|--data\b|-X\s*POST\b)[^;&|]*"
+            r"(?:api\.stripe\.com/v1/(?:charges|payment_intents|"
+            r"refunds|payouts|transfers|subscriptions)"
+            r"|api-m\.paypal\.com/v2/checkout/orders)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:hooks\.slack\.com/(?:services|triggers)/"
+            r"|discord(?:app)?\.com/api/webhooks/"
+            r"|api\.telegram\.org/bot[^/\s]+/send\w+"
+            r"|api\.twilio\.com/[^;&|]*/(?:Messages|Calls)(?:\.json)?\b"
+            r"[^;&|]*(?:\s-d\s|--data\b|-X\s*POST\b))"
+            r"|\btwilio\b[^;&|]*:(?:messages|calls):create\b"
+            r"|\bstripe\s+(?:subscriptions|payment_links|"
+            r"checkout\s+sessions)\s+create\b"
+            r"|\bstripe\s+invoices\s+pay\b"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:-X\s*POST\b|--request\s+POST\b)[^;&|]*"
+            r"api\.github\.com/repos/[^;&|]*/releases\b"
+            r"|\bgh\s+api\b[^;&|]*(?:-X\s*POST\b|--method\s+POST\b)"
+            r"[^;&|]*/releases\b"
+            r"|\baws\s+cloudformation\s+delete-stack\b"
+            r"|\baws\s+dynamodb\s+delete-table\b"
+            r"|\baws\s+iam\s+delete-(?:user|role|policy|"
+            r"access-key|group)\b"
+            r"|\baws\s+(?:eks|ecs)\s+delete-(?:cluster|service)\b"
+            r"|\baws\s+elasticache\s+delete-cache-cluster\b"
+            r"|\bfirebase\s+(?:functions:delete|firestore:delete)\b"
+            r"|\bwrangler\s+delete\b"
+            r"|\bargocd\s+app\s+delete\b"
+            r"|\bvault\s+(?:kv\s+(?:delete|destroy|metadata\s+delete)"
+            r"|secrets\s+disable)\b"
+            r"|\bconsul\s+kv\s+delete\b"
+            r"|\betcdctl\s+(?:del|delete)\b"
+            r"|\bnpm\s+(?:owner\s+rm|dist-tag\s+rm|deprecate)\b"
+            r"|\bshutil\.rmtree\s*\("
+            r"|\b(?:rmSync|rmdirSync)\s*\([^)]*recursive\s*:\s*true"
+            r"|\bFileUtils\.rm_rf\b"
+            r"|\bssh-keygen\b(?![^;&|]*\s-y\b)[^;&|]*\s-f\s*['\"]?(?:\S*[\\/])?"
+            r"id_(?:rsa|ed25519|ecdsa|dsa)(?!\.pub\b)"
+            r"(?:\s|;|$|'|\")"
+            r"|\baiosmtplib\b[^;&|]*\.send_message\s*\("
+            r"|\bsend_mail\s*\("),
+        "Sending email or a message, publishing a release, "
+        "spending through a payment API, deleting cloud data "
+        "or writing over an identity key is hard to undo — "
+        "confirm the recipient/target first.",
+    ),
 ]
 
 # P51B2-C: safe mentions (one echo/grep/cat segment, no
