@@ -1779,9 +1779,11 @@ def _quantity_chem_pi(cleaned: str) -> str:
     # P51B33-A: mahaashankh (100 shankh) likewise.
     # P51B34-A: ASR splits it ("maha shankh"/"mahashankh") —
     # those stayed words beside "dedh mahaashankh".
+    # P51B35-A: ASR writes crore as "karod"/"karor" (करोड़) —
+    # "dedh karod" stayed words beside "dedh crore".
     for _scale_word, _scale in (("hazaar", 1000),
                                 ("lakh", 100000),
-                                ("crore", 10000000),
+                                ("(?:crore|karod|karor)", 10000000),
                                 ("arab", 1000000000),
                                 ("kharab", 100000000000),
                                 ("neel", 10000000000000),
