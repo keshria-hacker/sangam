@@ -66,7 +66,14 @@ _DATE_RE = re.compile(
     r"\s+\d{1,2},\s+\d{4}|\d{1,2}\s+(?:January|February|March|April|May|June|July|August|"
     r"September|October|November|December)\s+\d{4})\b"
 )
-_MONEY_RE = re.compile(r"(?:\$|USD\s?|£|€)\s?\d[\d,]*(?:\.\d{1,2})?\b|\b\d[\d,]*(?:\.\d{1,2})?\s?(?:USD|EUR|GBP)\b")
+# P51B4-B: money was $/£/€ only — ₹1,00,000, Rs 2,500 and
+# 1.5 lakh extracted as nothing, and "10% है" missed because \b
+# after % needs a word character next. Indian money is first-class.
+_MONEY_RE = re.compile(
+    r"(?:\$|USD\s?|£|€|₹|Rs\.?\s?|INR\s?)\s?\d[\d,]*(?:\.\d{1,2})?"
+    r"(?:\s?(?:lakh|lakhs|crore|crores))?"
+    r"|\b\d[\d,]*(?:\.\d{1,2})?\s?(?:USD|EUR|GBP|INR|rupees?)\b"
+    r"|\b\d+(?:\.\d+)?\s?(?:lakh|lakhs|crore|crores)\b")
 _PERCENT_RE = re.compile(r"\b\d+(?:\.\d+)?\s?%")
 _NUMBER_RE = re.compile(r"-?\b\d[\d,]*(?:\.\d+)?\b")
 _HEADING_MD_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
@@ -90,7 +97,11 @@ def _sentences(text: str) -> list[str]:
         paragraph = paragraph.strip()
         if not paragraph:
             continue
-        parts = re.split(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(])", paragraph)
+        # P51B4-B: Hindi sentences end with the danda (।) and the
+        # next sentence starts with Devanagari, not [A-Z] — a Hindi
+        # document was one giant "sentence" and summarised to empty.
+        parts = re.split(
+            r"(?<=[.!?।])\s+(?=[A-Z0-9\"'\u0900-\u097F])", paragraph)
         for part in parts:
             part = " ".join(part.split())
             while len(part) > MAX_SENTENCE_CHARS:
@@ -107,7 +118,11 @@ def _sentences(text: str) -> list[str]:
 
 
 def _words(text: str) -> list[str]:
-    return re.findall(r"[A-Za-z][A-Za-z0-9_'-]*", text.lower())
+    # P51B4-B: ASCII-only words scored every Hindi sentence 0, so
+    # the summary came back empty with a success status. Unicode
+    # letters (with their combining marks) are words too.
+    return re.findall(r"[^\W\d_][\w'-]*", text.lower(),
+                      flags=re.UNICODE)
 
 
 def split_sections(text: str) -> list[dict]:
@@ -249,11 +264,30 @@ def summarize(text: str, style: str = "medium", format: str = "paragraph") -> di
         raise DocumentCapabilityError("Nothing to summarise: the document text is empty.")
     _check_size(text)
     if len(text) > PROCESS_CHUNK_CHARS:
+        # P51B4-B: cut chunks at a sentence end, not mid-word — a
+        # fragment chunk summary ("...in the quarter" with no
+        # period) merged with the next chunk's first sentence into
+        # a sentence that exists nowhere in the source.
+        chunks = []
+        start = 0
+        while start < len(text):
+            end = min(start + PROCESS_CHUNK_CHARS, len(text))
+            if end < len(text):
+                cut = max(text.rfind(". ", start, end),
+                          text.rfind("। ", start, end),
+                          text.rfind("\n", start, end))
+                if cut > start:
+                    end = cut + 1
+            chunks.append(text[start:end])
+            start = end
         chunk_summaries = [
-            summarize(text[i:i + PROCESS_CHUNK_CHARS], "short", "paragraph")["summary"]
-            for i in range(0, len(text), PROCESS_CHUNK_CHARS)
+            summarize(chunk, "short", "paragraph")["summary"]
+            for chunk in chunks
         ]
-        combined = " ".join(chunk_summaries)
+        # P51B4-B: identical chunk summaries (a repeated report)
+        # combined into a text whose re-split sentences were
+        # fragments not present in the source.
+        combined = " ".join(dict.fromkeys(chunk_summaries))
         result = summarize(combined, style, format)
         result["chunked"] = True
         result["source_chars"] = len(text)
@@ -264,7 +298,14 @@ def summarize(text: str, style: str = "medium", format: str = "paragraph") -> di
         if word not in _STOPWORDS:
             freq[word] = freq.get(word, 0) + 1
     scored = []
+    seen_sentences: set[str] = set()
     for index, sentence in enumerate(sentences):
+        # P51B4-B: the same sentence repeated in the source was
+        # picked again and again ("Hello world." x5 as a summary).
+        key = " ".join(sentence.lower().split())
+        if key in seen_sentences:
+            continue
+        seen_sentences.add(key)
         words = [w for w in _words(sentence) if w not in _STOPWORDS]
         if not words:
             continue

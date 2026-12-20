@@ -71,6 +71,7 @@ from backend.single_call_once import (
 )
 
 from .common import public_router, router
+from ..media_store import safe_media_filename
 
 # Phase 1: artifact type -> download file extension / media type.
 _ARTIFACT_DOWNLOAD = {
@@ -457,7 +458,9 @@ def _fetch_external(url: str) -> tuple[str, str, bytes]:
     if content_type not in _EXTERNAL_TYPES:
         raise ValueError(f"Unsupported content type for import: {content_type or 'unknown'}.")
     name = urllib.parse.unquote(Path(parsed.path).name) or f"external.{_EXTERNAL_TYPES[content_type]}"
-    name = re.sub(r"[^a-zA-Z0-9._-]", "_", name) or f"external.{_EXTERNAL_TYPES[content_type]}"
+    name = safe_media_filename(name)  # P51B4-B: keep Hindi names
+    if name == "file.bin":
+        name = f"external.{_EXTERNAL_TYPES[content_type]}"
     return content_type, name, body
 
 class ImportExternalIn(KeyedIn):

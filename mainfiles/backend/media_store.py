@@ -19,6 +19,7 @@ from __future__ import annotations
 import base64
 import json
 import re
+import unicodedata
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -99,8 +100,23 @@ def save_media_file(
         owner_id=owner_id, recipe=recipe)
 
 
+def safe_media_filename(filename: str) -> str:
+    """P51B4-B: a Hindi filename became "___________.png" — the
+    customer's own name for their photo/audio was silently erased
+    by an ASCII-only filter (a word-char filter also strips vowel
+    signs). Keep letters/marks/numbers of every script; replace
+    only path separators and punctuation. The stored file itself
+    is always <id>.<ext>, so this name is display metadata."""
+    name = Path(str(filename or "")).name
+    kept = "".join(
+        ch if (ch in "._-" or unicodedata.category(ch)[0] in "LMN")
+        else "_" for ch in name)
+    kept = kept.strip(" .") or "file.bin"
+    return kept[:180]
+
+
 def _media_target(filename: str, mime_type: str):
-    safe_name = re.sub(r"[^a-zA-Z0-9._-]", "_", Path(filename).name) or "file.bin"
+    safe_name = safe_media_filename(filename)
     extension = (safe_name.rsplit(".", 1)[-1] if "." in safe_name else "").lower()
     kind = ALLOWED_MEDIA.get(extension, ("image", [mime_type]))[0]
     media_id = uuid.uuid4().hex[:12]

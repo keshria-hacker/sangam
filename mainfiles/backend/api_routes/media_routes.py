@@ -34,6 +34,7 @@ from ..media_store import (  # noqa: F401 — re-exported identical objects
     MEDIA_DIR_NAME,
     _gridded_png,
     _matches_image_header,
+    safe_media_filename,
     _media_dir,
     _sidecar_path,
     _stored_media_file,
@@ -265,7 +266,7 @@ async def import_media(payload: MediaImportIn, current_user=Depends(get_current_
         raise HTTPException(status_code=422, detail="Imported media is empty or too large")
     meta = payload.attachment if isinstance(payload.attachment, dict) else {}
     filename = meta.get("filename") if isinstance(meta.get("filename"), str) else ""
-    safe_name = re.sub(r"[^a-zA-Z0-9._-]", "_", Path(filename).name) or "file.bin"
+    safe_name = safe_media_filename(filename)
     extension = (safe_name.rsplit(".", 1)[-1] if "." in safe_name else "").lower()
     allowed = ALLOWED_MEDIA.get(extension)
     if allowed is None:

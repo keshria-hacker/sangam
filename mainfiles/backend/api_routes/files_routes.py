@@ -34,6 +34,7 @@ from .common import (
     validate_upload_file,
 )
 from ..project_access import lock_owned_project
+from ..media_store import safe_media_filename
 
 logger = logging.getLogger(__name__)
 
@@ -383,7 +384,7 @@ async def rename_owned_upload(
     ))
     if record is None:
         raise HTTPException(status_code=404, detail="Uploaded file not found")
-    new_name = re.sub(r"[^a-zA-Z0-9._-]", "_", Path(payload.filename or "").name)
+    new_name = safe_media_filename(payload.filename or "")  # P51B4-B: keep Hindi names
     if not new_name or new_name == ".":
         raise HTTPException(status_code=400, detail="A valid filename is required")
     new_ext = (new_name.rsplit(".", 1)[-1] if "." in new_name else "").lower()

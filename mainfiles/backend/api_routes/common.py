@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..database import chat_fts_ready, email_fts_ready, files_fts_ready
 from ..models import Chat, Message, UserPreference
+from ..media_store import safe_media_filename
 from ..response_events import ResponseEvent
 
 # ``__init__`` exposes them; api.py (the facade) mounts them.
@@ -448,8 +449,9 @@ async def validate_upload_file(  # noqa: PLR0912, PLR0913 — one consolidated
     REF-11 (D-REF-11-A6): one pipeline, so the same file gets the same
     verdict in both places. Steps, in order:
 
-    1. filename sanitise (``[a-zA-Z0-9._-]``, anything else becomes
-       ``_``); an empty/``.`` name is 400 "A valid filename is required".
+    1. filename sanitise (letters/marks/numbers of any script plus
+       ``._-`` kept, anything else becomes ``_``); an empty/``.``
+       name is 400 "A valid filename is required".
     2. extension allowlist → 415 ``Unsupported {kind} type: .{ext}.
        {surface} accepts {accepted}.`` plus the optional ``hint``.
     3. strict Content-Length pre-check (D-STAB6-4, now on both
@@ -483,7 +485,10 @@ async def validate_upload_file(  # noqa: PLR0912, PLR0913 — one consolidated
     if not filename or filename == ".":
         raise HTTPException(status_code=400, detail="A valid filename is required")
     # Prevent path traversal via ..\ or ../ sequences in the filename.
-    filename = re.sub(r"[^a-zA-Z0-9._-]", "_", filename)
+    # P51B4-B: keep the customer's own script in the name (a Hindi
+    # filename used to become "___________.png"); separators and
+    # punctuation still become "_" so traversal stays impossible.
+    filename = safe_media_filename(filename)
 
     extension = (filename.rsplit(".", 1)[-1] if "." in filename else "").lower()
     if extension not in allowed_extensions:
