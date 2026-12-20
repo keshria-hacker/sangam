@@ -559,7 +559,7 @@ async def forget_memories(payload: MemoryForgetIn, db: AsyncSession = Depends(ge
     from datetime import datetime, timedelta, timezone
 
     if not payload.confirm:
-        raise HTTPException(status_code=422, detail="confirm must be true to bulk-forget memories")
+        raise HTTPException(status_code=422, detail="Tick confirm first — forgetting many memories cannot be undone.")
     if payload.kind is None and payload.room is None and payload.older_than_days is None:
         raise HTTPException(status_code=422, detail="Choose at least one filter first (kind, room, or older than days).")
     if payload.older_than_days is not None \
