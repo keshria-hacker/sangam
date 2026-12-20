@@ -1703,10 +1703,17 @@ class _JsDispatcher:
         # behind a thread that is already on its way out
         # (splash/maximized state silently never landing).
         if self._worker is None or not self._worker.is_alive():
-            self._worker = threading.Thread(
-                target=self._run, daemon=True,
-                name="sangam-js-inject")
-            self._worker.start()
+            # P51B32-D: thread-start failure (resource pressure)
+            # must not propagate into the pywebview maximized/
+            # splash event chain; items stay queued and the next
+            # submit retries the start.
+            try:
+                self._worker = threading.Thread(
+                    target=self._run, daemon=True,
+                    name="sangam-js-inject")
+                self._worker.start()
+            except Exception:
+                self._worker = None
 
     def _run(self) -> None:
         while True:
