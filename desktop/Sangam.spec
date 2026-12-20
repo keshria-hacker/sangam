@@ -84,6 +84,13 @@ for package in (
     "litellm",
     "chromadb",
     "webview",          # pywebview platform backends load by name
+    # P51-E frozen first-open: tiktoken discovers encodings via the
+    # tiktoken_ext plugin package (entry-point style); without it
+    # the frozen app logged "Unknown encoding cl100k_base" on every
+    # chat turn and context building failed. onnxruntime is
+    # chromadb's embedding runtime, loaded by name.
+    "tiktoken_ext",
+    "onnxruntime",
 ):
     try:
         hiddenimports += collect_submodules(package)

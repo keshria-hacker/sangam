@@ -45,6 +45,9 @@ CHAT_GATED = {
     "queue_for_night",  # P48-NIGHT schedule+spend
     "set_telling_preferences",  # P50-JARVIS telling-rule gate
     "update_automation", "run_automation_now",  # P51-JARVIS
+    # P51-E: shell/code/git are ask-tier, have no undo, and can
+    # delete/publish/spend/send — they wait for Allow in chat.
+    "run_bash", "execute_code", "git_commit",
 }
 
 

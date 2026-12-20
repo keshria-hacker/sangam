@@ -163,13 +163,29 @@ def pick_port(
 
 
 def backend_ready(port: int, timeout: float = 2.0) -> bool:
+    """True only when *Sangam's* backend answers on the port.
+
+    P51-E: any HTTP 200 counted, so a foreign app that happened to
+    serve /api/auth/status (or grabbed the picked port in the
+    pick→bind race) made the shell declare ready / a second launch
+    attach its window to a stranger's page. Sangam's auth status
+    has a fixed shape (registration_open + authenticated booleans);
+    require it, with a bounded read.
+    """
     try:
         with urllib.request.urlopen(
             f"http://127.0.0.1:{port}/api/auth/status", timeout=timeout
         ) as resp:
-            return resp.status == 200
+            if resp.status != 200:
+                return False
+            payload = json.loads(resp.read(65536).decode("utf-8"))
     except Exception:
         return False
+    return (
+        isinstance(payload, dict)
+        and isinstance(payload.get("registration_open"), bool)
+        and isinstance(payload.get("authenticated"), bool)
+    )
 
 
 def wait_for_backend(  # noqa: PLR0913,PLR0917 - injectable seams for tests
