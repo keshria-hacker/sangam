@@ -2254,6 +2254,27 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "Executing a PayPal payment or billing agreement "
         "moves money — confirm first.",
     ),
+    (
+        # P51B32-E: PayPal authorization capture/void/reauthorize
+        # (v2 + v1) and sale-refund POSTs were allow-tier beside
+        # the b31 execute twin (probed live). Reads allowed.
+        "shell-guard/message-spend-b32",
+        re.compile(
+            r"\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"api(?:-m)?\.paypal\.com/[^;&|]*/"
+            r"(?:payments/authorizations?/[^/\s]+/"
+            r"(?:capture|void|reauthorize)"
+            r"|payments/sale/[^/\s]+/refund)\b"
+            r"[^;&|]*(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)[^;&|]*"
+            r"api(?:-m)?\.paypal\.com/[^;&|]*/"
+            r"(?:payments/authorizations?/[^/\s]+/"
+            r"(?:capture|void|reauthorize)"
+            r"|payments/sale/[^/\s]+/refund)\b"),
+        "Capturing, voiding or refunding a PayPal "
+        "authorization moves money — confirm first.",
+    ),
 ]
 
 # P51B2-C: safe mentions (one echo/grep/cat segment, no
