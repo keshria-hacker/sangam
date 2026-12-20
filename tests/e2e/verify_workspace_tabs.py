@@ -13285,10 +13285,15 @@ def verify_ui_polish_lazy_mounts(page, url):
         print(f'PASS: first mount of {dest} lands in {elapsed}ms')
     # Re-showing a mounted tab is instant and shows no loader (mount-once).
     page.locator('#mainTab').click()
-    started = time.time()
-    page.evaluate("tabs.openToolTab('library.templates')")
+    # Measure in-page: Python wall-clock here also counted the fixed
+    # 50ms sleep plus two CDP round-trips, so under parallel-agent load
+    # it read 176ms for an instant mount-once re-show (P51B21-H).
+    reshow_ms = page.evaluate('''() => {
+        const t = performance.now();
+        tabs.openToolTab('library.templates');
+        return Math.round(performance.now() - t);
+    }''')
     page.wait_for_timeout(50)
-    reshow_ms = int((time.time() - started) * 1000)
     assert reshow_ms < 100, reshow_ms
     # The status count is scoped to the Templates section panel: other
     # mounted Library sections carry their own [role="status"] live

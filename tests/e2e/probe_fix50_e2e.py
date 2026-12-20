@@ -481,7 +481,7 @@ def main():  # noqa: PLR0912, PLR0915
             be2.stop()
             browser.close()
         _log = be.log_text()
-        _tb = _log[_log.rfind("Traceback"):_log.rfind("Traceback") + 800] \
+        _tb = _log[_log.rfind("Traceback"):_log.rfind("Traceback") + 4000] \
             if "Traceback" in _log else ""
         check("J13 main backend log: no Traceback; no page "
               "errors recorded",
@@ -489,7 +489,9 @@ def main():  # noqa: PLR0912, PLR0915
         be.stop()
     passed = sum(1 for c in CHECKS if c["ok"])
     print(f"TOTAL {passed}/{len(CHECKS)}", flush=True)
+    # ZIP gating reads the exit code: a 12/14 run exited 0 (P51B21-H).
+    return 0 if passed == len(CHECKS) else 1
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

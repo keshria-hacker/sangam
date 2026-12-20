@@ -180,7 +180,13 @@ def overflow(page):
 
 def sign_in_ui(page, furl, create=False):
     page.goto(furl, wait_until="domcontentloaded", timeout=60000)
-    page.wait_for_timeout(1500)
+    # Wait for the welcome screen itself, not a fixed sleep: under
+    # parallel-agent load 1500ms captured the shell before Namaste
+    # rendered and C02 flaked (P51B21-H).
+    with suppress(Exception):
+        page.wait_for_selector("#authBegin", state="visible",
+                               timeout=20000)
+    page.wait_for_timeout(500)
     welcome = body_text(page)
     with suppress(Exception):
         page.locator("#authBegin").click(timeout=4000)

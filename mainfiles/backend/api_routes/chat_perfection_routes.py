@@ -17,6 +17,7 @@ keeps one via append-exchange.
 """
 from __future__ import annotations
 
+import ast
 import asyncio
 import io
 import json
@@ -400,6 +401,38 @@ async def code_execution_admin(current_user=Depends(get_current_user)):
     }
 
 
+def _repl_echo_transform(code: str) -> str:
+    """P51B21-H: show a trailing bare expression's value, REPL-style.
+
+    Small models answer "print(6*7) exactly" with a bare ``6*7``
+    block; Run then showed "(no output)" and the customer saw a
+    broken feature (E2E J07, 3/3 runs). The Jupyter engine already
+    echoes the last expression; the sandbox now matches: a final
+    non-constant expression statement is assigned to ``result``,
+    which the panel already renders as "Result: …". Anything else
+    (prints, assignments, a trailing string) runs unchanged.
+    """
+    try:
+        tree = ast.parse(code)
+    except SyntaxError:
+        return code
+    if not tree.body:
+        return code
+    last = tree.body[-1]
+    if not isinstance(last, ast.Expr) \
+            or isinstance(last.value, ast.Constant):
+        return code
+    segment = ast.get_source_segment(code, last)
+    if not segment:
+        return code
+    lines = code.splitlines()
+    head = "\n".join(lines[:last.lineno - 1])
+    tail = "\n".join(lines[last.end_lineno:])
+    indent = " " * last.col_offset
+    rewritten = f"{indent}result = ({segment.strip()})"
+    return "\n".join(part for part in (head, rewritten, tail) if part)
+
+
 @router.post("/chat/code-run")
 async def run_code_block(payload: CodeRunIn,
                          current_user=Depends(get_current_user)):
@@ -445,7 +478,8 @@ async def run_code_block(payload: CodeRunIn,
     if problem:
         raise HTTPException(status_code=422, detail=problem)
     try:
-        result = await run_programmatic(payload.code, [],
+        result = await run_programmatic(
+            _repl_echo_transform(payload.code), [],
                                         owner_id=current_user.id,
                                         timeout=timeout)
     except ProgrammaticError as exc:
