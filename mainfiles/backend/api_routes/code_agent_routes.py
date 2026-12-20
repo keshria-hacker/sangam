@@ -1175,7 +1175,7 @@ async def commit_route(payload: CommitIn, user=Depends(get_current_user)):
     from ..code_workspace import commit_paths
     if not payload.confirm:
         raise HTTPException(status_code=422, detail=(
-            "confirm=true is required — committing is an explicit action"))
+            "Tick confirm first — committing is an explicit action"))
     return await run_in_threadpool(
         _ws_call, commit_paths, payload.message, payload.paths)
 
@@ -1202,7 +1202,7 @@ async def pr_create_route(payload: PrCreateIn, user=Depends(get_current_user)):
     from ..code_workspace import pr_create
     if not payload.confirm:
         raise HTTPException(status_code=422, detail=(
-            "confirm=true is required — creating a PR pushes the branch"))
+            "Tick confirm first — creating a PR pushes the branch"))
     return await run_in_threadpool(
         _ws_call, pr_create, payload.title, payload.body, payload.base)
 
