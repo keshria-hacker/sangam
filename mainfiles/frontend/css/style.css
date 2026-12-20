@@ -15,10 +15,6 @@ html{transition:background var(--dur-med) var(--ease);}
   --radius-lg:20px;
   --radius-xl:26px;
 
-  /* Radius steps the curated scale has no step for (D-STAB10-3) — 2px-grid
-     steps, same philosophy as the --space-N scale (D-P0X-2): --radius-4 for
-     inline code/chip elements, --radius-10/--radius-12 for card/panel
-     surfaces. --radius-pill is the semantic pill/badge token. */
   --radius-4:4px;
   --radius-10:10px;
   --radius-12:12px;
@@ -89,9 +85,6 @@ html{transition:background var(--dur-med) var(--ease);}
      than document prose, tokenised in the FIX13 seam). */
   --text-chat-h1:1.625rem; --text-chat-h2:1.375rem; --text-chat-h3:1.125rem;
   --text-chat-h4:1rem; --text-chat-h5:.9375rem; --text-chat-h6:.875rem;
-  /* Spacing scale (SG-0031, D-P0X-2) — 2px grid: --space-N = N×2px.
-     --space-px is the hairline exception for border-adjacent 1px values.
-     Odd literals round half-up to the nearest even step (±1px). */
   --space-px:1px;
   --space-1:calc(2px*var(--u));
   --space-2:calc(4px*var(--u));
@@ -770,10 +763,6 @@ button[aria-disabled="true"]:not(.popover-option):not(.slash-item){opacity:.75; 
 .icon-btn.ghost:hover{background:var(--bg-hover);}
 .icon-btn.ghost:active{background:var(--bg-active);}
 
-/* Icon family contract (P16-REF3, DESIGN.md "Icons"): glyphs keep
-   their natural box inside flex rows — a squeezed icon reads as a
-   different, heavier glyph beside its siblings. Size and colour
-   come from the surrounding text tokens, never utilities/inline. */
 i.fa-solid,i.fa-regular,i.fa-brands{flex:none;}
 
 /* Touch-friendly active states */
@@ -1570,10 +1559,6 @@ server auto-selected for the Code path or the artifact workspace. */
 .assistant-response ol ol { list-style-type: lower-alpha; }
 .assistant-response ol ol ol { list-style-type: lower-roman; }
 .assistant-response li::marker { color: var(--text-tertiary); }
-
-/* NOTE: <ol start="N"> is honored natively by the browser — no custom
-   counter needed. (A previous counter-based attempt depended on a --start
-   variable that was never set, so it always rendered 1,2,3…) */
 
 /* Blockquote styling - refined with nested support */
 .assistant-response blockquote {
