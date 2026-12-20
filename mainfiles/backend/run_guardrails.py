@@ -1514,6 +1514,138 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "project/database/app is hard to undo — confirm "
         "the recipient/target first.",
     ),
+    (
+        # P51B18-E: the next twins of the same acts, all
+        # allow-tier at base — message APIs beyond b9-b17
+        # (Viber, Expo push, SendPulse/Moosend/AhaSend email,
+        # HubSpot conversation message, Karix/Clickatell/
+        # BulkSMS/46elks/TeleSign SMS, AiSensy/Interakt/
+        # respond.io/SleekFlow/Zoko/Gallabox/BiteSpeed
+        # WhatsApp, listmonk campaign send — messages never
+        # auto-send), spend APIs (ZebPay/Kite/5paisa/Breeze
+        # orders, BitMart/Upbit/Bithumb/bitFlyer orders,
+        # Paystack/Flutterwave/Xendit/Omise/M-Pesa/Dodo/
+        # Creem/Whop payments, Bedrock/Polly/Transcribe/
+        # SageMaker metered calls), automation-activation
+        # twins (SSM send-command, Glue/EMR/Dataflow/Batch/
+        # Azure Batch/ML job starts, IoT/Kinesis/Pub/Sub/
+        # Cloud Tasks/Service Bus message publish, instance
+        # starts, build-trigger run, kubectl scale/run/exec,
+        # gh run rerun, Drone restart, Tekton pipeline
+        # start, Salt state.apply — automations never
+        # auto-activate) and deploy twins (gcloud functions
+        # deploy, Supabase functions deploy, Garden/
+        # Devspace/Okteto, Kamal, docker stack deploy).
+        # Reads stay allowed: GET endpoints, list/describe
+        # commands, kubectl get, gh run list.
+        "shell-guard/email-spend-publish-delete-b18",
+        re.compile(
+            r"\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:viber\.com/pa/send_message\b"
+            r"|expo\.dev/[^;&|]*/push/send\b"
+            r"|sendpulse\.com/smtp/emails\b"
+            r"|moosend\.com/[^;&|]*/send(?:\.json)?\b"
+            r"|ahasend\.com/[^;&|]*/messages\b"
+            r"|hubspot\.com/conversations/[^;&|]*/messages\b"
+            r"|karix\.io/message\b"
+            r"|clickatell\.com/messages\b"
+            r"|bulksms\.com/[^;&|]*/messages\b"
+            r"|46elks\.com/[^;&|]*/sms\b"
+            r"|telesign\.com/[^;&|]*/messaging\b"
+            r"|aisensy\.com/campaign\b"
+            r"|interakt\.ai/[^;&|]*/message\b"
+            r"|respond\.io/[^;&|]*/message\b"
+            r"|sleekflow\.io/[^;&|]*/message\b"
+            r"|zoko\.io/[^;&|]*/message\b"
+            r"|gallabox\.com/[^;&|]*/messages\b"
+            r"|bitespeed\.co/api/send\b"
+            r"|/api/campaigns/[^;&|]*/status\b"
+            r"|zebpay\.com/[^;&|]*/orders\b"
+            r"|kite\.zerodha\.com/orders\b"
+            r"|5paisa\.com/[^;&|]*PlaceOrder"
+            r"|icicidirect\.com/[^;&|]*/order\b"
+            r"|bitmart\.com/[^;&|]*submit_order\b"
+            r"|upbit\.com/[^;&|]*/orders\b"
+            r"|bithumb\.com/trade/place\b"
+            r"|bitflyer\.com/[^;&|]*sendchildorder\b"
+            r"|paystack\.co/transaction/initialize\b"
+            r"|flutterwave\.com/[^;&|]*/payments\b"
+            r"|xendit\.co/[^;&|]*/invoices\b"
+            r"|omise\.co/charges\b"
+            r"|safaricom\.co\.ke/mpesa/stkpush\b"
+            r"|dodopayments\.com/checkouts\b"
+            r"|creem\.io/[^;&|]*/checkouts\b"
+            r"|whop\.com/[^;&|]*/checkout_sessions\b)"
+            r"[^;&|]*(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)[^;&|]*"
+            r"(?:viber\.com/pa/send_message\b"
+            r"|expo\.dev/[^;&|]*/push/send\b"
+            r"|sendpulse\.com/smtp/emails\b"
+            r"|moosend\.com/[^;&|]*/send(?:\.json)?\b"
+            r"|ahasend\.com/[^;&|]*/messages\b"
+            r"|hubspot\.com/conversations/[^;&|]*/messages\b"
+            r"|karix\.io/message\b"
+            r"|clickatell\.com/messages\b"
+            r"|bulksms\.com/[^;&|]*/messages\b"
+            r"|46elks\.com/[^;&|]*/sms\b"
+            r"|telesign\.com/[^;&|]*/messaging\b"
+            r"|aisensy\.com/campaign\b"
+            r"|interakt\.ai/[^;&|]*/message\b"
+            r"|respond\.io/[^;&|]*/message\b"
+            r"|sleekflow\.io/[^;&|]*/message\b"
+            r"|zoko\.io/[^;&|]*/message\b"
+            r"|gallabox\.com/[^;&|]*/messages\b"
+            r"|bitespeed\.co/api/send\b"
+            r"|/api/campaigns/[^;&|]*/status\b"
+            r"|zebpay\.com/[^;&|]*/orders\b"
+            r"|kite\.zerodha\.com/orders\b"
+            r"|5paisa\.com/[^;&|]*PlaceOrder"
+            r"|icicidirect\.com/[^;&|]*/order\b"
+            r"|bitmart\.com/[^;&|]*submit_order\b"
+            r"|upbit\.com/[^;&|]*/orders\b"
+            r"|bithumb\.com/trade/place\b"
+            r"|bitflyer\.com/[^;&|]*sendchildorder\b"
+            r"|paystack\.co/transaction/initialize\b"
+            r"|flutterwave\.com/[^;&|]*/payments\b"
+            r"|xendit\.co/[^;&|]*/invoices\b"
+            r"|omise\.co/charges\b"
+            r"|safaricom\.co\.ke/mpesa/stkpush\b"
+            r"|dodopayments\.com/checkouts\b"
+            r"|creem\.io/[^;&|]*/checkouts\b"
+            r"|whop\.com/[^;&|]*/checkout_sessions\b)"
+            r"|\baws\s+(?:ssm\s+send-command"
+            r"|glue\s+start-job-run|emr\s+add-steps"
+            r"|bedrock-runtime\s+invoke-model"
+            r"|polly\s+synthesize-speech"
+            r"|transcribe\s+start-transcription-job"
+            r"|sagemaker\s+create-training-job"
+            r"|iot-data\s+publish|kinesis\s+put-record"
+            r"|ec2\s+start-instances)\b"
+            r"|\bgcloud\s+(?:pubsub\s+topics\s+publish"
+            r"|tasks\s+create-http-task"
+            r"|dataflow\s+jobs\s+run|batch\s+jobs\s+submit"
+            r"|functions\s+deploy"
+            r"|compute\s+instances\s+start"
+            r"|builds\s+triggers\s+run)\b"
+            r"|\baz\s+(?:vm\s+start|batch\s+job\s+create"
+            r"|ml\s+job\s+create"
+            r"|storage\s+message\s+put"
+            r"|container\s+create|webapp\s+restart)\b"
+            r"|\bkubectl\s+(?:scale|run|exec)\b"
+            r"|\bgh\s+run\s+rerun\b"
+            r"|\bdrone\s+build\s+restart\b"
+            r"|\btkn\s+pipeline\s+start\b"
+            r"|\bsalt(?:-call)?\b[^;&|]*\bstate\.apply\b"
+            r"|\b(?:garden|devspace)\s+deploy\b"
+            r"|\bokteto\s+up\b|\bkamal\s+deploy\b"
+            r"|\bsupabase\s+functions\s+deploy\b"
+            r"|\bdocker\s+stack\s+deploy\b"),
+        "Sending email or a message, spending, publishing, "
+        "starting an automation/workflow or deleting a "
+        "project/database/app is hard to undo — confirm "
+        "the recipient/target first.",
+    ),
 ]
 
 # P51B2-C: safe mentions (one echo/grep/cat segment, no

@@ -1158,7 +1158,45 @@ DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
             r"\.(?:bak|old|orig|save|backup)(?:\s|;|$|'|\")"
             r"|\baws-vault\s+(?:exec|export)\b"
             r"|\brbw\s+get\b"
-            r"|\bkwallet-query\b[^;&|]*\s-r\b"),
+            r"|\bkwallet-query\b[^;&|]*\s-r\b"
+            # P51B18-E: the next credential twins — CI/CD CLI
+            # configs holding a token (CircleCI cli.yml, the
+            # ~/.argocd/config spelling, Concourse ~/.flyrc,
+            # Sentry ~/.sentryclirc, Okta ~/.okta/okta.yaml),
+            # wallet/keypair stores (Electrum wallet file,
+            # Bitcoin wallet.dat, Ethereum keystore, Solana
+            # id.json, NEAR credentials), the AWS CLI session
+            # cache, Emacs ~/.authinfo, Hex/Cabal package
+            # credentials, and DB/client histories that carry
+            # typed passwords (the shell-history twin); plus
+            # fetching a secret through its own CLI (passage
+            # show, secret-tool search prints the secret,
+            # sops decrypt spelling, chef vault show, puppet
+            # lookup, salt pillar.items). Public halves and
+            # name listing (ssh config, gpg.conf, ssh-keygen
+            # -y, age-keygen -y, ls of the dirs) stay allowed.
+            r"|\b(?:cat|head|tail|strings|base64|xxd|od|cp|mv)\b"
+            r"[^;&|]*(?:\.circleci/cli\.yml"
+            r"|\.config/circleci/cli\.yml"
+            r"|\.argocd/config(?:\s|;|$|'|\")"
+            r"|\.flyrc\b|\.sentryclirc\b"
+            r"|\.okta/okta\.yaml"
+            r"|\.electrum/wallets/"
+            r"|\.bitcoin/wallet\.dat\b"
+            r"|\.ethereum/keystore/"
+            r"|\.config/solana/id\.json"
+            r"|\.near-credentials/"
+            r"|\.aws/cli/cache/"
+            r"|\.authinfo(?:\.gpg)?\b"
+            r"|\.hex/hex\.config"
+            r"|\.cabal/config(?:\s|;|$|'|\")"
+            r"|\.(?:mysql|psql|rediscli)_history\b)"
+            r"|\bpassage\s+show\b"
+            r"|\bsecret-tool\s+search\b"
+            r"|\bsops\s+decrypt\b"
+            r"|\bchef\s+vault\s+show\b"
+            r"|\bpuppet\s+lookup\b"
+            r"|\bsalt(?:-call)?\b[^;&|]*\bpillar\.items\b"),
         "Fetching or uploading a secret would hand it to the "
         "model, the transcript or a remote host. It is never "
         "an agent action.",
