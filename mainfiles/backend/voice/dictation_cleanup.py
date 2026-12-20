@@ -1784,6 +1784,7 @@ def _quantity_chem_pi(cleaned: str) -> str:
     # P51B36-A: ASR drops/doubles vowels: "hazar"/"laakh" likewise.
     # P51B37-A: doubled vowels "araab"/"kharaab" likewise.
     # P51B38-A: trailing vowel "padmaa"/"shankha" likewise.
+    # P51B39-A: "maha shankha"/"mahashankha" likewise.
     for _scale_word, _scale in (("(?:hazaar|hazar)", 1000),
                                 ("(?:lakh|laakh)", 100000),
                                 ("(?:crore|karod|karor)", 10000000),
@@ -1792,7 +1793,7 @@ def _quantity_chem_pi(cleaned: str) -> str:
                                 ("neel", 10000000000000),
                                 ("(?:padma|padmaa)", 1000000000000000),
                                 ("(?:shankh|shankha)", 100000000000000000),
-                                ("(?:mahaashankh|mahashankh|maha shankh)",
+                                ("(?:mahaashankh|mahashankh|maha shankh|maha shankha|mahashankha|mahaashankha)",
                                  10000000000000000000)):
         _frac = {"aadha": 0.5, "adha": 0.5, "paav": 0.25,
                  "paune": 0.75, "sava": 1.25, "sawa": 1.25,
