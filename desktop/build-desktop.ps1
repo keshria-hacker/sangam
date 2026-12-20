@@ -104,6 +104,15 @@ if (-not (Test-Path $VenvPython)) {
     Fail "The build environment was not created. The error is in the log above."
 }
 
+# An existing venv from an older attempt can carry a Python the
+# pinned packages cannot build with — the system-python check above
+# never sees it. Check the interpreter that will actually build.
+$VenvVersion = (& $VenvPython -c "import sys; print('%d.%d' % sys.version_info[:2])" 2>$null)
+Write-Log "Build environment Python: $VenvVersion"
+if ($VenvVersion -notin @("3.11", "3.12")) {
+    Fail "The existing venv-desktop uses Python $VenvVersion, which cannot build Sangam. Delete the venv-desktop folder, then run this again."
+}
+
 Invoke-Step "Installing Sangam packages (first build takes a while)" $VenvPython @("-m", "pip", "install", "--upgrade", "pip")
 Invoke-Step "Installing Sangam packages" $VenvPython @("-m", "pip", "install", "-r", "requirements.txt")
 Invoke-Step "Installing desktop packages" $VenvPython @("-m", "pip", "install", "-r", "desktop\requirements-desktop.txt")

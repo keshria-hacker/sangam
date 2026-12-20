@@ -148,11 +148,12 @@ certificate for phone sessions.
   small download.
 - **No auto-update yet:** download/unzip the new build and keep your
   `SangamData` + `.env` (see above).
-- A few runtime files the backend writes relative to its bundle
-  (LAN marker/certificate, gateway/feature-flag state) live inside
-  the program folder's `_internal` in v1; the database, uploads,
-  models and keys — the irreplaceable parts — are already in
-  `SangamData`. Keep the app folder somewhere you can write to
+- A few runtime files the backend still writes relative to its
+  bundle (LAN marker/certificate, gateway and extension state,
+  setup presets, the app log and backups) live inside the program
+  folder's `_internal` in v1; the database, uploads, models, keys
+  and the other user stores — the irreplaceable parts — are already
+  in `SangamData`. Keep the app folder somewhere you can write to
   (your own folders, not `Program Files`).
 - Downloads, file pickers, mic/camera and notifications behave per
   WebView2 rules and deserve a real feature sweep on Windows; the

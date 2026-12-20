@@ -67,9 +67,8 @@ TITLEBAR_JS = r"""
     'html.sangam-desktop.sg-tabs-hidden #sangam-titlebar #tabStrip{display:none}',
     'html.sangam-desktop.sg-tabs-hidden #sangam-titlebar .sg-drag{flex:1}',
     '#sangam-titlebar .sg-mark{width:18px;height:18px;flex:none;border-radius:5px;',
-    'display:flex;align-items:center;justify-content:center;',
-    'background:var(--accent,#8A4B12);color:var(--on-accent,#FFF9F0);',
-    'font-size:11px;font-weight:700;line-height:1}',
+    'display:flex;align-items:center;justify-content:center;overflow:hidden}',
+    '#sangam-titlebar .sg-mark img{width:18px;height:18px;display:block}',
     '#sangam-titlebar .sg-name{font-size:13px;font-weight:600;letter-spacing:.01em;',
     'white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
     '#sangam-titlebar .sg-controls{display:flex;align-items:stretch;flex:none}',
@@ -92,7 +91,7 @@ TITLEBAR_JS = r"""
     '.sg-resize[data-dir="se"]{bottom:0;right:0;width:10px;height:10px;cursor:nwse-resize}',
     '.sg-resize[data-dir="ne"]{top:0;right:0;width:10px;height:10px;cursor:nesw-resize}',
     '.sg-resize[data-dir="sw"]{bottom:0;left:0;width:10px;height:10px;cursor:nesw-resize}',
-    'html.sangam-maximized .sg-resize{display:none}',
+    'html.sangam-maximized .sg-resize,html.sangam-fullscreen .sg-resize{display:none}',
     /* Chrome-style: empty row space drags the window, dblclick maximises. */
     '#sangam-titlebar .sg-spacer{flex:1;min-width:24px;align-self:stretch}',
     /* Inactive window: chrome quiets down (Windows/Chrome convention),
@@ -122,7 +121,8 @@ TITLEBAR_JS = r"""
   bar.setAttribute('aria-label', 'Sangam window controls');
   bar.innerHTML =
     '<div class="sg-drag pywebview-drag-region">' +
-    '<span class="sg-mark" aria-hidden="true">S</span>' +
+    '<span class="sg-mark" aria-hidden="true">' +
+    '<img src="/assets/logo.png" alt=""></span>' +
     '<span class="sg-name">Sangam</span></div>' +
     '<div class="sg-controls">' +
     '<button type="button" id="sg-min" aria-label="Minimize" title="Minimize">' +
@@ -178,6 +178,10 @@ TITLEBAR_JS = r"""
     '<svg viewBox="0 0 10 10" aria-hidden="true">' +
     '<rect x="2.5" y="0.5" width="7" height="7" fill="none" stroke="currentColor"/>' +
     '<path d="M0.5 2.5v7h7" fill="none" stroke="currentColor"/></svg>';
+  window.__sangamSetFullscreen = function (fs) {
+    window.__sgFullscreen = !!fs;
+    document.documentElement.classList.toggle('sangam-fullscreen', !!fs);
+  };
   window.__sangamSetMaximized = function (maximized) {
     document.documentElement.classList.toggle('sangam-maximized', !!maximized);
     maxBtn.innerHTML = maximized ? ICON_RESTORE : ICON_MAX;
@@ -185,17 +189,21 @@ TITLEBAR_JS = r"""
     maxBtn.title = maximized ? 'Restore' : 'Maximize';
   };
 
+  var swallow = function (promise) {
+    if (promise && promise.catch) promise.catch(function () {});
+    return promise;
+  };
   bar.querySelector('#sg-min').addEventListener('click', function () {
-    if (api()) api().minimize_window();
+    if (api()) swallow(api().minimize_window());
   });
   maxBtn.addEventListener('click', function () {
-    if (api()) api().toggle_maximize().then(window.__sangamSetMaximized);
+    if (api()) swallow(api().toggle_maximize().then(window.__sangamSetMaximized));
   });
   bar.querySelector('#sg-close').addEventListener('click', function () {
-    if (api()) api().close_window();
+    if (api()) swallow(api().close_window());
   });
   var toggleMax = function () {
-    if (api()) api().toggle_maximize().then(window.__sangamSetMaximized);
+    if (api()) swallow(api().toggle_maximize().then(window.__sangamSetMaximized));
   };
   bar.querySelector('.sg-drag').addEventListener('dblclick', toggleMax);
   var spacerEl = bar.querySelector('.sg-spacer');
@@ -212,7 +220,9 @@ TITLEBAR_JS = r"""
   // Toggles persist through the bridge; labels say when each applies.
   var menu = null;
   var menuReturnFocus = null;
+  var menuToken = 0;
   var closeMenu = function (restoreFocus) {
+    menuToken++;
     if (menu) { menu.remove(); menu = null; }
     document.removeEventListener('pointerdown', menuOutside, true);
     if (restoreFocus && menuReturnFocus && menuReturnFocus.focus) {
@@ -226,7 +236,20 @@ TITLEBAR_JS = r"""
   var openMenu = function () {
     closeMenu();
     if (!api()) return;
-    api().get_desktop_prefs().then(function (prefs) {
+    /* Two quick right-clicks raced the async prefs fetch and built
+       two menus; the orphan could never be closed. Only the latest
+       open may build. Return-focus is captured now, not after the
+       fetch (by then focus may already be inside the menu).
+       Fullscreen truth comes from the bridge: the JS flag resets
+       on page reload while the window stays full screen. */
+    var token = ++menuToken;
+    var returnFocus = document.activeElement;
+    var fsPromise = api().is_fullscreen
+      ? api().is_fullscreen() : Promise.resolve(!!window.__sgFullscreen);
+    Promise.all([api().get_desktop_prefs(), fsPromise]).then(function (pair) {
+      if (token !== menuToken) return;
+      var prefs = pair[0];
+      window.__sangamSetFullscreen(!!pair[1]);
       menu = document.createElement('div');
       menu.id = 'sg-window-menu';
       menu.setAttribute('role', 'menu');
@@ -256,30 +279,30 @@ TITLEBAR_JS = r"""
         if (item[2]) btn.children[2].textContent = item[2];
         btn.addEventListener('click', function () {
           if (item[0] === 'fullscreen') {
-            api().toggle_fullscreen().then(function (fs) {
-              window.__sgFullscreen = !!fs; closeMenu();
-            });
+            swallow(api().toggle_fullscreen().then(function (fs) {
+              window.__sangamSetFullscreen(!!fs); closeMenu();
+            }));
           } else if (item[0] === 'minimize') {
-            closeMenu(); api().minimize_window();
+            closeMenu(); swallow(api().minimize_window());
           } else if (item[0] === 'close') {
-            closeMenu(); api().close_window();
+            closeMenu(); swallow(api().close_window());
           } else {
             /* Update in place: reopening the menu rebuilt it and
                threw keyboard focus back to the first item after
                every toggle. */
-            api().set_desktop_pref(item[0], !prefs[item[0]]).then(function (next) {
+            swallow(api().set_desktop_pref(item[0], !prefs[item[0]]).then(function (next) {
               prefs = next;
               var nowOn = !!prefs[item[0]];
               btn.setAttribute('aria-checked', String(nowOn));
               btn.querySelector('.sg-check').textContent = nowOn ? '\u2713' : '';
-            });
+            }));
           }
         });
         menu.appendChild(btn);
       });
       document.body.appendChild(menu);
       document.addEventListener('pointerdown', menuOutside, true);
-      menuReturnFocus = document.activeElement;
+      menuReturnFocus = returnFocus;
       menu.addEventListener('keydown', function (ev) {
         var btns = Array.prototype.slice.call(menu.querySelectorAll('button'));
         var i = btns.indexOf(document.activeElement);
@@ -297,7 +320,7 @@ TITLEBAR_JS = r"""
       });
       var first = menu.querySelector('button');
       if (first) first.focus();
-    });
+    }).catch(function () {});
   };
   bar.addEventListener('contextmenu', function (ev) {
     if (ev.target.closest('[role="tab"], .tab-add')) return;  // tabs keep their menu
@@ -309,19 +332,23 @@ TITLEBAR_JS = r"""
   // live here, never in the rebindable web shortcut set): Chrome tab
   // keys + F11. Ctrl+W closes the active tab, never the whole app.
   document.addEventListener('keydown', function (ev) {
-    if (ev.key === 'Escape' && menu) { ev.preventDefault(); closeMenu(true); return; }
+    if (ev.key === 'Escape' && menu) {
+      ev.preventDefault(); ev.stopPropagation(); closeMenu(true); return;
+    }
     if (ev.key === 'F11') {
-      ev.preventDefault();
-      if (api()) api().toggle_fullscreen().then(function (fs) {
-        window.__sgFullscreen = !!fs;
-      });
+      ev.preventDefault(); ev.stopPropagation();
+      if (api()) swallow(api().toggle_fullscreen().then(function (fs) {
+        window.__sangamSetFullscreen(!!fs);
+      }));
       return;
     }
     if (ev.key === 'Escape' && window.__sgFullscreen) {
-      ev.preventDefault();
-      if (api()) api().toggle_fullscreen().then(function (fs) {
-        window.__sgFullscreen = !!fs;
-      });
+      /* Capture-phase: without stopPropagation the app ALSO closed
+         its modal on the same Escape that exited full screen. */
+      ev.preventDefault(); ev.stopPropagation();
+      if (api()) swallow(api().toggle_fullscreen().then(function (fs) {
+        window.__sangamSetFullscreen(!!fs);
+      }));
       return;
     }
     var mod = ev.ctrlKey || ev.metaKey;
@@ -334,7 +361,7 @@ TITLEBAR_JS = r"""
       /* Always swallow Ctrl+T in the desktop window: on welcome /
          login there is no tab to open, and letting it fall through
          hands the key to the webview default. */
-      ev.preventDefault();
+      ev.preventDefault(); ev.stopPropagation();
       var add = document.getElementById('tabAdd');
       if (add && tabsVisible) add.click();
     } else if (key === 'w' && !ev.shiftKey) {
@@ -342,12 +369,12 @@ TITLEBAR_JS = r"""
          Chat tab (no close button) it is a deliberate no-op —
          Chrome would close the window; Sangam must not lose the
          whole app to one keystroke. Swallow it either way. */
-      ev.preventDefault();
+      ev.preventDefault(); ev.stopPropagation();
       var active = bar.querySelector('#tabStrip [role="tab"][aria-selected="true"]');
       var closeBtn = active && active.querySelector('.tab-close');
       if (closeBtn && tabsVisible) closeBtn.click();
     } else if ((ev.key === 'PageDown' || ev.key === 'PageUp') && tabs.length && tabsVisible) {
-      ev.preventDefault();
+      ev.preventDefault(); ev.stopPropagation();
       var cur = tabs.findIndex(function (t) {
         return t.getAttribute('aria-selected') === 'true';
       });
@@ -355,14 +382,14 @@ TITLEBAR_JS = r"""
       var targetTab = tabs[(cur + step + tabs.length) % tabs.length];
       if (targetTab) targetTab.click();
     } else if (ev.key === 'Tab' && tabs.length && tabsVisible) {
-      ev.preventDefault();
+      ev.preventDefault(); ev.stopPropagation();
       var i = tabs.findIndex(function (t) {
         return t.getAttribute('aria-selected') === 'true';
       });
       var next = tabs[(i + (ev.shiftKey ? -1 : 1) + tabs.length) % tabs.length];
       if (next) next.click();
     } else if (/^[1-9]$/.test(ev.key) && tabs.length && tabsVisible) {
-      ev.preventDefault();
+      ev.preventDefault(); ev.stopPropagation();
       var target = ev.key === '9' ? tabs[tabs.length - 1] : tabs[Number(ev.key) - 1];
       if (target) target.click();
     }
@@ -396,19 +423,24 @@ TITLEBAR_JS = r"""
     document.body.appendChild(handle);
     handle.addEventListener('pointerdown', function (ev) {
       if (!api() || document.documentElement.classList.contains('sangam-maximized')) return;
+      if (ev.button !== undefined && ev.button !== 0) return;
+      if (document.documentElement.classList.contains('sangam-fullscreen')) return;
       ev.preventDefault();
+      var pointerId = ev.pointerId;
       var startX = ev.screenX, startY = ev.screenY;
-      api().window_geometry().then(function (geo) {
+      swallow(api().window_geometry().then(function (geo) {
         if (!geo) return;
         var pending = null;
         var latest = null;
         var flush = function () {
           pending = null;
           if (latest && api()) {
-            api().resize_to(latest[0], latest[1], latest[2], latest[3], dir);
+            swallow(api().resize_to(latest[0], latest[1], latest[2], latest[3], dir));
           }
         };
         var move = function (e) {
+          if (e.pointerId !== undefined && pointerId !== undefined &&
+              e.pointerId !== pointerId) return;
           var dx = e.screenX - startX, dy = e.screenY - startY;
           var w = geo.width, h = geo.height, x = geo.x, y = geo.y;
           if (dir.indexOf('e') >= 0) w = geo.width + dx;
@@ -432,22 +464,28 @@ TITLEBAR_JS = r"""
         window.addEventListener('pointermove', move, true);
         window.addEventListener('pointerup', up, true);
         window.addEventListener('pointercancel', up, true);
-      });
+      }));
     });
   });
 
   // Links that leave Sangam open in the user's browser only when the
   // user clicks them; Sangam itself never leaves this window.
-  document.addEventListener('click', function (ev) {
+  var externalLink = function (ev) {
     var link = ev.target.closest ? ev.target.closest('a[href]') : null;
-    if (!link) return;
+    if (!link || link.hasAttribute('download')) return;
     var url;
     try { url = new URL(link.href, window.location.href); } catch (e) { return; }
     if ((url.protocol === 'http:' || url.protocol === 'https:') &&
         url.origin !== window.location.origin) {
       ev.preventDefault();
-      if (api()) api().open_external(url.href);
+      if (api()) swallow(api().open_external(url.href));
     }
+  };
+  document.addEventListener('click', externalLink, true);
+  /* Middle-click fires auxclick, not click: without this it handed
+     the outside link to the webview default instead of the browser. */
+  document.addEventListener('auxclick', function (ev) {
+    if (ev.button === 1) externalLink(ev);
   }, true);
   var nativeOpen = window.open;
   window.open = function (url) {
@@ -456,7 +494,7 @@ TITLEBAR_JS = r"""
         var parsed = new URL(url, window.location.href);
         if (parsed.origin !== window.location.origin &&
             (parsed.protocol === 'http:' || parsed.protocol === 'https:')) {
-          if (api()) api().open_external(parsed.href);
+          if (api()) swallow(api().open_external(parsed.href));
           return null;
         }
       } catch (e) { /* fall through to native behaviour */ }
@@ -470,7 +508,7 @@ TITLEBAR_JS = r"""
 # import-bound, seconds-scale — never a dead white window). Same title
 # bar, same controls; the status line is updated from Python through
 # window.__sangamSplashStatus(text).
-SPLASH_HTML = r"""<!DOCTYPE html>
+_SPLASH_TEMPLATE = r"""<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -502,8 +540,8 @@ SPLASH_HTML = r"""<!DOCTYPE html>
     border-bottom:1px solid var(--border)}
   #sangam-titlebar .sg-drag{flex:1;display:flex;align-items:center;gap:8px;padding:0 14px}
   #sangam-titlebar .sg-mark{width:18px;height:18px;border-radius:5px;display:flex;
-    align-items:center;justify-content:center;background:var(--accent);
-    color:var(--on-accent);font-size:11px;font-weight:700}
+    align-items:center;justify-content:center;overflow:hidden}
+  #sangam-titlebar .sg-mark img{width:18px;height:18px;display:block}
   #sangam-titlebar .sg-name{font-size:13px;font-weight:600}
   #sangam-titlebar .sg-controls{display:flex}
   #sangam-titlebar button{width:46px;height:40px;border:none;background:transparent;
@@ -513,9 +551,9 @@ SPLASH_HTML = r"""<!DOCTYPE html>
   #sangam-titlebar svg{width:10px;height:10px}
   main{height:100%;display:flex;flex-direction:column;align-items:center;
     justify-content:center;gap:14px;padding:24px;text-align:center}
-  .logo{width:64px;height:64px;border-radius:18px;background:var(--accent);
-    color:var(--on-accent);display:flex;align-items:center;justify-content:center;
-    font-size:32px;font-weight:700}
+  .logo{width:64px;height:64px;border-radius:18px;overflow:hidden;
+    display:flex;align-items:center;justify-content:center}
+  .logo img{width:64px;height:64px;display:block}
   h1{margin:0;font-size:26px;font-weight:700;letter-spacing:-.01em}
   p{margin:0;font-size:14px;color:var(--text-secondary);max-width:420px;line-height:1.55}
   .spinner{width:26px;height:26px;border-radius:50%;margin-top:6px;
@@ -528,7 +566,7 @@ SPLASH_HTML = r"""<!DOCTYPE html>
 <body>
 <div id="sangam-titlebar" role="toolbar" aria-label="Sangam window controls">
   <div class="sg-drag pywebview-drag-region">
-    <span class="sg-mark" aria-hidden="true">S</span>
+    <span class="sg-mark" aria-hidden="true">__SANGAM_LOGO_MARK__</span>
     <span class="sg-name">Sangam</span>
   </div>
   <div class="sg-controls">
@@ -544,7 +582,7 @@ SPLASH_HTML = r"""<!DOCTYPE html>
   </div>
 </div>
 <main>
-  <div class="logo" aria-hidden="true">S</div>
+  <div class="logo" aria-hidden="true">__SANGAM_LOGO__</div>
   <h1>Sangam</h1>
   <p id="sg-status" role="status" aria-live="polite">Starting Sangam&hellip;</p>
   <div class="spinner" id="sg-spinner" aria-hidden="true"></div>
@@ -556,27 +594,29 @@ SPLASH_HTML = r"""<!DOCTYPE html>
 <script>
   function sgApi(){ return (window.pywebview && window.pywebview.api) || null; }
   document.getElementById('sg-min').addEventListener('click', function(){
-    if (sgApi()) sgApi().minimize_window();
+    if (sgApi()) sgApi().minimize_window().catch(function(){});
   });
   var sgMax = document.getElementById('sg-max');
   var sgIconMax = sgMax.innerHTML;
+  var sgIconRestore = '<svg viewBox="0 0 10 10" aria-hidden="true"><rect x="2.5" y="0.5" width="7" height="7" fill="none" stroke="currentColor"/><path d="M0.5 2.5v7h7" fill="none" stroke="currentColor"/></svg>';
+  window.__sangamSplashSetMaximized = function (maximized) {
+    sgMax.innerHTML = maximized ? sgIconRestore : sgIconMax;
+    sgMax.setAttribute('aria-label', maximized ? 'Restore' : 'Maximize');
+    sgMax.title = maximized ? 'Restore' : 'Maximize';
+  };
   sgMax.addEventListener('click', function(){
-    if (sgApi()) sgApi().toggle_maximize().then(function (maximized) {
-      sgMax.innerHTML = maximized
-        ? '<svg viewBox="0 0 10 10" aria-hidden="true"><rect x="2.5" y="0.5" width="7" height="7" fill="none" stroke="currentColor"/><path d="M0.5 2.5v7h7" fill="none" stroke="currentColor"/></svg>'
-        : sgIconMax;
-      sgMax.setAttribute('aria-label', maximized ? 'Restore' : 'Maximize');
-      sgMax.title = maximized ? 'Restore' : 'Maximize';
-    });
+    if (sgApi()) sgApi().toggle_maximize()
+      .then(window.__sangamSplashSetMaximized)
+      .catch(function(){});
   });
   document.querySelector('.sg-drag').addEventListener('dblclick', function(){
     sgMax.click();
   });
   document.getElementById('sg-close-main').addEventListener('click', function(){
-    if (sgApi()) sgApi().close_window();
+    if (sgApi()) sgApi().close_window().catch(function(){});
   });
   document.getElementById('sg-close').addEventListener('click', function(){
-    if (sgApi()) sgApi().close_window();
+    if (sgApi()) sgApi().close_window().catch(function(){});
   });
   window.__sangamSplashStatus = function (text, kind) {
     var el = document.getElementById('sg-status');
@@ -594,3 +634,22 @@ SPLASH_HTML = r"""<!DOCTYPE html>
 </body>
 </html>
 """
+
+
+def splash_html(logo_data_uri: str | None = None) -> str:
+    """Splash page with the current Sangam logo embedded.
+
+    ``SPLASH_HTML`` keeps a text fallback; the shell passes the real
+    ``assets/logo.png`` as a data URI (the splash has no server yet,
+    so a relative <img> could not load)."""
+    if logo_data_uri and logo_data_uri.startswith("data:image/png;base64,"):
+        img = f'<img src="{logo_data_uri}" alt="">'
+        return (_SPLASH_TEMPLATE
+                .replace("__SANGAM_LOGO_MARK__", img)
+                .replace("__SANGAM_LOGO__", img))
+    return (_SPLASH_TEMPLATE
+            .replace("__SANGAM_LOGO_MARK__", "S")
+            .replace("__SANGAM_LOGO__", "S"))
+
+
+SPLASH_HTML = splash_html()

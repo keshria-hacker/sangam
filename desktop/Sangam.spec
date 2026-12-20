@@ -79,11 +79,27 @@ hiddenimports += _backend_modules
 hiddenimports += ["aiosqlite", "sqlalchemy.dialects.sqlite", "greenlet"]
 print(f"[Sangam build] Backend package: {len(_backend_modules)} modules.",
       flush=True)
+# Required: without these the frozen app cannot start at all, so a
+# collection failure must stop the build plainly — the old bare
+# `except: pass` shipped a bundle that died on first open.
+for package in ("uvicorn", "webview"):
+    try:
+        collected = collect_submodules(package)
+    except Exception as exc:
+        raise SystemExit(
+            f"Sangam build stopped: required package {package!r} could "
+            f"not be collected ({exc}). Reinstall the packages, then "
+            "rebuild."
+        ) from exc
+    if not collected:
+        raise SystemExit(
+            f"Sangam build stopped: required package {package!r} was "
+            "not found. Reinstall the packages, then rebuild."
+        )
+    hiddenimports += collected
 for package in (
-    "uvicorn",
     "litellm",
     "chromadb",
-    "webview",          # pywebview platform backends load by name
     # P51-E frozen first-open: tiktoken discovers encodings via the
     # tiktoken_ext plugin package (entry-point style); without it
     # the frozen app logged "Unknown encoding cl100k_base" on every
@@ -94,8 +110,12 @@ for package in (
 ):
     try:
         hiddenimports += collect_submodules(package)
-    except Exception:
-        pass  # optional in this environment; build log will say more
+    except Exception as exc:
+        # Optional-but-degrading: never silent — the build log must
+        # say which feature family will be missing in the bundle.
+        print(f"[Sangam build] WARNING: optional package {package!r} "
+              f"not collected ({exc}); related features may fail in "
+              "the packaged app.", flush=True)
 for package in ("litellm", "chromadb", "webview"):
     try:
         datas += collect_data_files(package)
@@ -139,9 +159,12 @@ if IS_WINDOWS:
             "again, then rebuild."
         )
     icon = str(candidate)
-    # Also bundle it so the running window can use the same icon
-    # (shell.py looks in _internal/Sangam.ico when frozen).
-    datas.append((str(candidate), "."))
+# Bundle the icon on EVERY platform so the running window can use it
+# (shell.py looks in _internal/Sangam.ico when frozen); previously
+# only Windows bundled it, so Linux/macOS frozen windows had no icon.
+_ico = ROOT / "desktop" / "Sangam.ico"
+if _ico.exists() and (str(_ico), ".") not in datas:
+    datas.append((str(_ico), "."))
 
 # Stage markers: if packaging stops, desktop-build.log shows
 # exactly which stage it reached (analysis vs the final copy into

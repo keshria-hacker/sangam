@@ -65,6 +65,9 @@ mainfiles/config/skills/.pack_state.json
 mainfiles/models/
 **/*.gguf
 mainfiles/setup_presets.json
+**/.sangam-browser-replays/
+**/.sangam-browser-profiles/
+**/.sangam-security-runs/
 **/sangam-learnings/
 **/sangam-memory-notes/
 **/.sangam-selfbuild/
