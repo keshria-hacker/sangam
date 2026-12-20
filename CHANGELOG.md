@@ -1,5 +1,8 @@
 # Sangam changelog
 
+## Phase 51 batch 13D+14 (2026-12-20, premium perfect depth, 5 agents A-E, owner approved, no push/ZIP)
+Hindi dictation/chips/Continue joins + plain Thinking labels; compound/sade/decimal-hazaar money + instant twins; fold-width Send clip fixed probe 30/30; desktop restore-failure never Done + only shipped skills bundle + frozen first-open proved (GUI unproven VM); message/publish/spend/backup-delete ask twins + credential/scrub parity. Seam clean, first-load 454,500/455,000 B gz, seam tests 30 passed isolated. Counts 729/4/0.
+
 ## Phase 51 batch 13 (2026-12-20, premium perfect depth, A/B/C/E merged, D blocked, no push/ZIP)
 Dictation clock/unit/ordinal/trig forms + chips + Continue joins + plain Thinking labels; word numbers/month dates/percent-words/invoice-only across documents-Analyze-sheet + instant twins + plain no-engine states; owner current logo inner mark enlarged, PWA tile + ICO ladder measured solid-ink up, probe 9/9; email/payment ask twins + credential/scrub parity. D desktop/frozen blocked by execution-risk notice pending owner approval, no frozen proof claimed this batch. Seam clean, first-load 454,969/455,000 B gz, seam tests 55 passed isolated. Counts 729/4/0.
 
