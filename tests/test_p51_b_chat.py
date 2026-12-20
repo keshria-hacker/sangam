@@ -64,10 +64,10 @@ def test_dictation_english_prompt_editable_never_autosent():
 def test_whisper_translate_task_and_openai_translations():
     engines = (ROOT / "mainfiles/backend/voice/engines.py").read_text()
     assert 'task="translate" if translate_to_english' in engines
-    assert "'translations' if translate_to_english" in engines
+    assert 'endpoint = "translations" if translate else "transcriptions"' in engines  # P51 seam: B+C union
     route = (ROOT / "mainfiles/backend/api_routes/voice_routes.py").read_text()
     assert "translate_to_english: bool = Form(default=False)" in route
-    assert '"english_prompt": True' in route
+    assert 'out["english_prompt"] = True' in route
 
 
 def test_replace_second_code_block_not_corrupted():

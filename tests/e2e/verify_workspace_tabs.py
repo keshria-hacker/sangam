@@ -16185,7 +16185,7 @@ def verify_accessibility_tree_main_flows(page, url):
     expect(page.locator('#messages').get_by_role('button', name='Edit message')).to_be_visible()
     phase_status = page.locator('#messages .msg-phase-status')
     expect(phase_status).to_have_attribute('aria-live', 'polite')
-    expect(phase_status).to_have_text('Done — 12s')
+    expect(phase_status).to_have_text('Thought for 12s')  # P51 owner order: Thought-for-Xs settle
     print('PASS: message nodes expose articles/actions without live content; phase status announces completion')
     # --- Agent mode (real run): status announces, article never live.
     page.evaluate('''async () => {
