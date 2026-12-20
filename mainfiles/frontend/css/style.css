@@ -7748,3 +7748,24 @@ h4{font-size:var(--text-body);font-weight:600;line-height:1.4;}
   .composer-controls .model-name{max-width:none;min-width:0;
     overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 }
+
+/* P51B8-D measured (probe_p51b8_d_ui.py, record in
+   docs/planning/phase51/P51B8-D.md): toast top was 16px at every
+   width covering the tab strip (FIX11 below-chrome offset undone
+   by a later tidy block); 320px Send right edge 323px, clipped;
+   model/More menu text 11px under the 12px meta floor. */
+.toast-container{top:60px;}
+@media (max-width:900px){
+  .toast-container{top:calc(112px + env(safe-area-inset-top));}
+}
+.model-option .model-option-meta small{font-size:var(--text-meta);}
+.model-group-label{font-size:var(--text-meta);}
+.composer-more-group{font-size:var(--text-meta);}
+@media (max-width:340px){
+  .composer{padding-inline:var(--space-3);}
+  .composer-wrap{padding-inline:var(--space-2);}
+  .composer-controls:has(>[data-format-toggle]) .model-selector{
+    flex-basis:54px;min-width:54px;}
+  .composer-controls:has(>[data-format-toggle]) .composer-more-btn{
+    min-width:40px;padding-inline:var(--space-1);}
+}
