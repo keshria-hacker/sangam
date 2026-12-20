@@ -714,6 +714,12 @@ _PAT_BLOCKED_MUTATION_PATTERNS = (
     # (FIX19), converge was not. Reading the convergence
     # report and ordinary chain writes unchanged.
     re.compile(r"^/engineering/[^/]+/chain/converge$"),
+    # P51B20-E: POST /skills/verify recomputes lockfile
+    # hashes for every locked skill — the GET /skills/lock
+    # hash-verification scan (session-only since P51B10-E)
+    # under a mutation spelling. Per-skill checks/scan and
+    # stored skill reads stay ordinary.
+    re.compile(r"^/skills/verify$"),
 )
 
 # Extra writes the "chat" scope allows on top of read.
