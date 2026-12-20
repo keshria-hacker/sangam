@@ -3330,11 +3330,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .auth-copy-btn{background:transparent;border:1px solid var(--border);border-radius:var(--radius-sm);padding:var(--space-4) var(--space-6);font-size:var(--text-meta);cursor:pointer;color:var(--text-secondary);transition:border-color var(--dur-fast) var(--ease),color var(--dur-fast) var(--ease)}
 .auth-copy-btn:hover{border-color:var(--accent);color:var(--accent)}
 .auth-success{color:var(--success)!important;font-size:var(--text-sm)!important}
-/* P9-WELCOME + P9-FLOW — first screen is pure welcome: empty chalk
-   scene behind, framed Krishna artwork the heart, Namaste/shloka,
-   language, one gentle Begin; click/tap/Enter shows sign-in, back
-   returns. No gradients, no glow. Returning: smaller, briefer.
-   Greeting off (Appearance): plain sign-in card directly. */
+/* P9-WELCOME + P9-FLOW — first screen is pure welcome: empty chalk */
 .auth-overlay{overflow-y:auto}
 .auth-overlay>*{margin:auto;position:relative} /* tall card scrolls from its top, never clipped */
 .auth-overlay--welcome-scene::before{content:'';position:absolute;inset:0;background:url('../assets/welcome/scene-lotus-dawn-768.webp') center/cover no-repeat;opacity:.3;pointer-events:none}
@@ -4335,11 +4331,7 @@ details.sg-panel-collapse[open] > summary{margin-bottom:var(--space-6);}
   .tab-strip{scrollbar-width:thin}
   .code-block,.msg-content table{display:block;overflow-x:auto;max-width:100%}
 }
-/* ---------- P7-UI-2 de-nest + decomposition ----------
-   Grouped strips (Knowledge/Create): one row, never wraps; secondary
-   tabs hide behind More. Lanes: prompt first, gallery below. Cards:
-   structured catalogues (Extensions/Reference). Settings sub-nav and
-   preset gallery. Tokens only; both themes + mobile. */
+/* ---------- P7-UI-2 de-nest + decomposition ---------- */
 .sg-tabs-grouped{flex-wrap:nowrap; overflow-x:auto; scrollbar-width:thin;}
 .sg-tabs-grouped .library-tab{flex:0 0 auto; white-space:nowrap;}
 .sg-tabs-grouped [data-tab-group="more"]{display:none;}
@@ -4857,11 +4849,7 @@ a.btn-secondary,a.btn-primary{display:inline-flex; align-items:center;}
   .welcome-keyhints{display:none;}
 
   .pill-control{padding-left:var(--space-5); padding-right:var(--space-5);}
-  /* Q2 mobile composer calm: controls still wrap and none is hidden
-     (D-P4-A1-4 stands), but the decorative icon + chevron beside each
-     plain label step aside on narrow screens — the label a beginner
-     reads stays, and the pills pack into fewer rows. 44px coarse
-     targets are untouched. Desktop is unchanged. */
+  /* Q2 mobile composer calm: controls still wrap and none is hidden */
   .composer-controls .pill-control > i{display:none;}
   .composer-controls .pill-control{gap:var(--space-2); padding-left:var(--space-3); padding-right:var(--space-3);}
   .composer-controls .query-mode-toggle{padding-left:var(--space-3); padding-right:var(--space-3); gap:var(--space-2);}
@@ -5179,11 +5167,7 @@ body[data-pref-composer-show-token-counter="false"] .token-counter{display:none}
 .chat-failed-turn{display:inline-flex;align-items:center;gap:var(--space-3);background:transparent;border:none;color:var(--text-secondary);font-size:var(--text-meta);padding:var(--space-2) var(--space-3);cursor:pointer;text-decoration:underline;text-underline-offset:3px}
 .chat-failed-turn:hover{color:var(--text-primary)}
 @media(max-width:640px){
-  /* One calm row on phones: model + More keep their words, the
-     mode/tools/tune pills go icon-only (title + aria-label remain).
-     FIX3-WB: Format keeps its word too — the Q2 rule above already
-     hides pill icons on phones, so hiding this span as well left an
-     empty 14px pill with neither icon nor label. */
+  /* One calm row on phones: model + More keep their words, the */
   .composer-controls{flex-wrap:wrap}
   .composer-controls>.pill-control:not(.composer-more-btn):not([data-format-toggle])>span{display:none}
   .composer-controls .model-provider{display:none}
@@ -6186,11 +6170,7 @@ input[type="range"]{accent-color:var(--accent);}
    every control. Desktop/tablet (>=641px) unless noted; the phone
    layout the owner called okay is protected. */
 
-/* 1. One alignment grid: message text sat at x381-1169 while the
-   composer sat at x370-1190 and the compare bar ended at x1268 —
-   three grids on one screen. Composer outer edge now equals the
-   message content edge (column max minus its inline padding) and
-   the compare bar joins the same edge with full-size buttons. */
+/* 1. One alignment grid: message text sat at x381-1169 while the */
 @media (min-width:641px){
   /* The scroll area loses its 8px scrollbar width; reserve the same
      gutter beside the composer so both centre on one axis. Padding,
@@ -6354,11 +6334,7 @@ input[type="range"]{accent-color:var(--accent);}
   body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="none"]) .sidebar{
     background:var(--surface-panel);}
 }
-/* FIX13-UIWELCOME: welcome/login/account placement + premium pass.
-   Standard studied (no branding copied): Claude sign-in split
-   composition, 16/24/32 spacing, 16/8 radii; ChatGPT auth one
-   centred card, 4-24 spacing, 8/10/16 radii, barely-there shadow.
-   Paper+chalk kept. Before/after: docs/planning/fix13/. */
+/* FIX13-UIWELCOME: welcome/login/account placement + premium pass. */
 .auth-card,.auth-alt-form{width:min(100%,440px);padding:var(--space-16);
   border-radius:var(--radius-lg);box-shadow:var(--shadow-2);}
 .auth-card--welcome{width:min(100%,980px);padding:var(--space-18) var(--space-20);}

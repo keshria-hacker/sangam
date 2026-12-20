@@ -1,5 +1,8 @@
 # Sangam changelog
 
+## Phase 51 batch 24 (2026-12-20, no ZIP — deadline 2026-12-21 18:00 IST)
+Hang-fix regression depth (bounded JS dispatcher, trailing throttles, closing without GUI Invoke, warm stagger), dictation sau/adha, plain blank refusals, danger cross-theme, Vonage ask, 122 links re-verified. Tabs 368, journeys 37, frozen first-open proved; snake 0.5b length-loop variance honest. First-load 454,418/455,000. Counts 729/4/0.
+
 ## Phase 51 hang fix (2026-12-20 23:07 IST owner photo, no ZIP — deadline 2026-12-21 18:00 IST)
 Sangam.exe white "not responding" root-caused: pywebview evaluate_js waits with no timeout (shell injections now fire-and-forget), resized/moved handler pile-up throttled, closing no longer waits on GUI thread, backend child below-normal priority + capped thread pools, desktop warm-up storm staggered after first paint, startup phase log added. Counts 729/4/0.
 

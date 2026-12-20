@@ -1,3 +1,6 @@
+## Phase 51 batch 24 (2026-12-20, A-G, no push/ZIP — deadline 2026-12-21 18:00 IST)
+Hang-fix regression D: bounded ordered coalescing JS dispatcher (no thread pile-up/out-of-order icon), trailing moved/geometry throttle, closing without GUI Invoke, Ollama refresher staggered, TEST_MODE warm guard. A saadhe/sawa/paune sau + adha dictation mirror; B plain blank research/memory; C danger cross-code-theme flip + copy-failed; E Vonage/Nexmo ask; F 122 links re-verified. G tabs 368, journeys 37/0, H probe 11/12 (snake 0.5b length-loop variance honest), frozen fresh SangamData ready 4.3s register/login/code42/restart. Seam merged onto parallel swarm main; first-load 454,418/455,000. Counts 729/4/0. Records P51B24-A..G.md.
+
 ## Phase 51 hang fix + deadline (2026-12-20 23:07 IST)
 Owner photo: Sangam.exe white screen "not responding". Owner deadline: fix entirely non-stop till 2026-12-21 18:00 IST, NO ZIP right now; ZIP only near deadline after proof unless owner asks earlier. Hang root causes fixed in shell/backend (async JS injection, throttled geometry, non-blocking close, below-normal backend priority, thread caps, staggered desktop warm-ups, startup phase log). Windows GUI retest is owner proof; never claim fixed for him from Linux. Counts 729/4/0.
 
