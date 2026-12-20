@@ -1417,7 +1417,9 @@ _INDIAN_NUMBER_RE = re.compile(
     r"^(?:rs\.?|inr|रु\.?|रुपये|रुपए|रुपया|रूपये|रूपए|"
     r"rupaye|rupya|rupay|[$€£¥₹])?\s*"
     r"([-+]?[0-9][0-9,]*(?:\.[0-9]*)?(?:[eE][-+]?[0-9]+)?)"
-    r"\s*(%|/-|(?:lakh|lac|crore|लाख|करोड़|हजार|हज़ार)"
+    # P51B14-B: "1.5 hazaar" was #VALUE! while "1.5 lakh"
+    # counted (Analyze/documents likewise).
+    r"\s*(%|/-|(?:lakh|lac|crore|hazaar|hazar|लाख|करोड़|हजार|हज़ार)"
     r"(?:\s+(?:rupees?|rupaye|rupya|rupay|rs\.?|रुपये|रुपए|रुपया|रूपये|रूपए))?"
     # P51B10-B: bank "500 Dr" / "1,000 Cr" cells were #VALUE!
     # (Analyze reads them now); Dr is the negative balance
@@ -1430,7 +1432,8 @@ _INDIAN_NUMBER_RE = re.compile(
 _INDIAN_MULTIPLIERS = {"lakh": 100_000, "lac": 100_000,
                        "crore": 10_000_000, "लाख": 100_000,
                        "करोड़": 10_000_000, "हजार": 1_000,
-                       "हज़ार": 1_000}
+                       "हज़ार": 1_000, "hazaar": 1_000,
+                       "hazar": 1_000}
 
 
 def _indian_number(text: str) -> float | None:

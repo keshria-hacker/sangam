@@ -106,7 +106,10 @@ _NUMBER_CLEAN_RE = re.compile(
     # balance sign (debit negative, credit positive); it is
     # never read as a crore multiplier. parse_csv states the
     # signing in the dataset assumptions.
-    r"\s*(%|/-|(?:lakh|lac|crore|लाख|करोड़|हजार|हज़ार)"
+    # P51B14-B: "1.5 hazaar rupaye" typed text while "1.5
+    # lakh" / "1.5 हजार" counted — the roman hazaar spelling
+    # was missing from the digit-scale suffix.
+    r"\s*(%|/-|(?:lakh|lac|crore|hazaar|hazar|लाख|करोड़|हजार|हज़ार)"
     r"(?:\s+(?:(?:rupees?|rupaye|rupya|rupay)|rs\.?|रुपये|रुपए|रुपया|रूपये|रूपए))?"
     # P51B12-B: "500 dollars" / "500 euros" typed text while
     # "$500" / "€500" counted.
@@ -121,8 +124,12 @@ _NUMBER_CLEAN_RE = re.compile(
 _FRACTION_WORDS = {"dedh": 1.5, "डेढ़": 1.5, "dhai": 2.5,
                    "ढाई": 2.5, "aadha": 0.5, "आधा": 0.5}
 _FRACTION_OFFSETS = {"paune": -0.25, "पौने": -0.25,
-                     "sadhe": 0.5, "साढ़े": 0.5, "sava": 0.25,
-                     "सवा": 0.25}
+                     # P51B14-B: "sade teen lakh" / "saadhe teen
+                     # lakh" (how साढ़े is actually typed) typed
+                     # text, and documents read the contained
+                     # "teen lakh" — a smaller amount than stated.
+                     "sadhe": 0.5, "sade": 0.5, "saadhe": 0.5,
+                     "साढ़े": 0.5, "sava": 0.25, "सवा": 0.25}
 _SMALL_WORD_NUMBERS = {
     "ek": 1, "एक": 1, "do": 2, "दो": 2, "teen": 3, "तीन": 3,
     "chaar": 4, "char": 4, "चार": 4, "paanch": 5, "panch": 5,
@@ -139,7 +146,7 @@ _FRACTION_SCALES = {"lakh": 100_000, "lac": 100_000,
                     "हजार": 1_000, "हज़ार": 1_000}
 _FRACTION_AMOUNT_RE = re.compile(
     r"^(dedh|dhai|aadha|डेढ़|ढाई|आधा|sava|सवा|paune|पौने|"
-    r"sadhe|साढ़े)"
+    r"sadhe|sade|saadhe|साढ़े)"
     r"(?:\s+(\S+))?"
     r"(?:\s+(lakh|lac|crore|hazaar|hazar|thousand|sau|hundred|"
     r"लाख|करोड़|हजार|हज़ार|सौ))?"
@@ -290,8 +297,76 @@ def _word_number(head: str) -> float | None:
     return None
 
 
+def _compound_amount(text: str) -> float | None:
+    """Descending scale sums: "do lakh pachaas hazaar" (250000),
+    "1 lakh 50 thousand rupees", "ek crore pachaas lakh",
+    "दो लाख पचास हजार रुपये" — P51B14-B: these typed text /
+    #VALUE! and documents split them into two smaller amounts,
+    while each single-scale part counted. Strict: at least two
+    parts, scales strictly descending, a rupee tail or a
+    lakh/crore/hazaar head, so plain quantities never count."""
+    tokens = text.strip().lower().replace("-", " ").split()
+    rupee_tail = bool(tokens) and tokens[-1] in (
+        "rupees", "rupee", "rupaye", "rupya", "rupay", "rs",
+        "rs.", "रुपये", "रुपए", "रुपया", "रूपये", "रूपए")
+    if rupee_tail:
+        tokens = tokens[:-1]
+    parts: list[tuple[float, float]] = []
+    i = 0
+    while i < len(tokens):
+        head = tokens[i]
+        value: float | None = None
+        used = 1
+        if head in _FRACTION_WORDS:
+            value = _FRACTION_WORDS[head]
+        elif head in _FRACTION_OFFSETS:
+            small = (_SMALL_WORD_NUMBERS.get(tokens[i + 1])
+                     if i + 1 < len(tokens) else None)
+            if small is None:
+                if head not in ("sava", "सवा"):
+                    return None
+                value = 1 + _FRACTION_OFFSETS[head]
+            else:
+                value = small + _FRACTION_OFFSETS[head]
+                used = 2
+        else:
+            try:
+                value = float(head.replace(",", ""))
+            except ValueError:
+                if head in _TENS_WORDS and i + 1 < len(tokens):
+                    value = _word_number(
+                        " ".join(tokens[i:i + 2]))
+                    if value is not None:
+                        used = 2
+                if value is None:
+                    value = _word_number(head)
+            if value is None:
+                return None
+        i += used
+        if i < len(tokens) and tokens[i] in _FRACTION_SCALES:
+            parts.append((value, _FRACTION_SCALES[tokens[i]]))
+            i += 1
+        else:
+            # A trailing bare number ("... paanch sau pachaas
+            # rupaye") only with the rupee word stated.
+            if not rupee_tail or i != len(tokens):
+                return None
+            parts.append((value, 1))
+    if len(parts) < 2:
+        return None
+    scales = [scale for _, scale in parts]
+    if any(a <= b for a, b in zip(scales, scales[1:])):
+        return None
+    if not rupee_tail and scales[0] < 1_000:
+        return None
+    return sum(value * scale for value, scale in parts)
+
+
 def _word_amount(text: str) -> float | None:
     stripped = text.strip()
+    compound = _compound_amount(stripped)
+    if compound is not None:
+        return compound
     match = _WORD_AMOUNT_RE.match(stripped)
     if match:
         value = _word_number(match.group(1))
@@ -363,7 +438,8 @@ def _paise_amount(text: str) -> float | None:
 _NUMBER_MULTIPLIERS = {"lakh": 100_000, "lac": 100_000,
                        "crore": 10_000_000, "लाख": 100_000,
                        "करोड़": 10_000_000, "हजार": 1_000,
-                       "हज़ार": 1_000}
+                       "हज़ार": 1_000, "hazaar": 1_000,
+                       "hazar": 1_000}
 
 
 class DataAnalysisError(ValueError):

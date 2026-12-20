@@ -263,8 +263,9 @@ async def totp_enroll(
     except EncryptionError:
         raise HTTPException(
             status_code=503,
-            detail="MASTER_KEY is not configured, so the authenticator "
-            "secret cannot be stored safely.",
+            # P51B14-B: plain words, not the env-var name.
+            detail="Sangam's master key is not set up yet, so "
+            "the authenticator secret cannot be stored safely.",
         ) from None
     if credential is None:
         credential = TotpCredential(user_id=user.id, secret_encrypted=encrypted)
