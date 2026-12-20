@@ -1,5 +1,8 @@
 # Sangam changelog
 
+## Phase 51 batch 34 (2026-12-21, no ZIP — deadline 2026-12-21 18:00 IST)
+A-G: maha-shankh split-spelling dictation, plain tick-confirm words, sunken-grounds cross-theme flip, throttle timer-cancel suppressed, PayPal dispute-message/billing-plan ask, 122 docs re-based, verification probe 13/14 x2 (snake 2/3 compiles each, finish=stop 6/6). Tabs 368, journeys 14/14 J13 clean, frozen fresh-copy first-open re-proved. First-load 454,875/455,000. Counts 729/4/0.
+
 ## Phase 51 batch 33 (2026-12-21, no ZIP — deadline 2026-12-21 18:00 IST)
 Batch-32 seam verified first at bbb6f404 (tabs 368, journeys 14/14, probe 14/14 snake 3/3, frozen fresh first-open, first-load 454,836). A-G: mahaashankh dictation, plain tick-confirm words, surface cross-theme flip, throttle timer-start suppressed, PayPal dispute/vault ask, 122 docs re-based, verification probe 14/14 (snake 3/3 compiles, finish=stop x3). Tabs 368, journeys 14/14 J13 clean, frozen fresh-copy first-open re-proved. First-load 454,818/455,000. Counts 729/4/0.
 
