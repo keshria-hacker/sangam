@@ -71,12 +71,13 @@ def test_closing_does_not_wait_for_backend():
 
 def test_geometry_handler_throttled():
     src = (ROOT / "desktop/shell.py").read_text(encoding="utf-8")
-    assert "_geometry_gate" in src
+    assert "_geometry_throttle" in src  # P51B24-D trailing
 
 
 def test_desktop_warm_delay(monkeypatch):
     from backend.main import _desktop_warm_delay
 
+    monkeypatch.delenv("TEST_MODE", raising=False)  # P51B24-D guard
     monkeypatch.delenv("SANGAM_DESKTOP", raising=False)
     monkeypatch.delenv("SANGAM_WARM_DELAY", raising=False)
     assert _desktop_warm_delay(19.0) == 0.0
