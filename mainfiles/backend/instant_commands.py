@@ -910,8 +910,17 @@ def _parse_hindi_arithmetic(low: str) -> dict[str, Any] | None:
     if len(ops) != 1:
         return None
     i = ops[0]
-    left = _hindi_number_phrase(tokens[:i])
-    right = _hindi_number_phrase(tokens[i + 1:])
+    # P51B7-C: "2 जमा 3" fell through — operands were Hindi words
+    # only, while people type digits with a Hindi operator word.
+    def _operand(part):
+        value = _hindi_number_phrase(part)
+        if value is None and len(part) == 1:
+            digit = _number_value(part[0])
+            value = float(digit) if digit is not None else None
+        return value
+
+    left = _operand(tokens[:i])
+    right = _operand(tokens[i + 1:])
     if left is not None and right is not None:
         return {"command": "calculate",
                 "expression": f"{_fmt_num(left)}"
@@ -1149,7 +1158,7 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     # model, so a no-model user got silence for a greeting.
     # Whole-message only; "hello world program" still chats.
     if low in ("hi", "hello", "hey", "hi there", "hello there",
-               "namaste", "good morning", "good afternoon",
+               "namaste", "नमस्ते", "good morning", "good afternoon",
                "good evening"):
         return {"command": "greeting", "kind": "hello"}
     if low in ("who are you", "what is your name",
@@ -1163,7 +1172,9 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     # while "thank you"/"good evening" worked.
     if low in ("thank you", "thanks", "thank you so much",
                "thanks a lot", "thanks so much",
-               "dhanyavaad", "dhanyavad", "shukriya"):
+               "dhanyavaad", "dhanyavad", "shukriya",
+               # P51B7-C: Devanagari twins fell through to the model.
+               "धन्यवाद", "शुक्रिया", "बहुत धन्यवाद"):
         return {"command": "greeting", "kind": "thanks"}
     if low in ("bye", "goodbye", "good bye", "see you",
                "see you later"):
@@ -1379,7 +1390,9 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
             "आज की तारीख क्या है", "तारीख बताओ",
             # P51B5-B: the same ask without "की" fell through.
             "आज क्या तारीख है", "आज तारीख क्या है",
-            "आज कौन सा दिन है", "आज कौनसा दिन है"):
+            "आज कौन सा दिन है", "आज कौनसा दिन है",
+            # P51B7-C: same ask, words in the other order.
+            "आज का दिन कौन सा है", "आज दिन कौन सा है"):
         return {"command": "date"}
     # FIX17-E2E: tomorrow's date/day (EN + Hindi 'kal') fell
     # through to the model; same instant floor as today.

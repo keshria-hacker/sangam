@@ -393,13 +393,13 @@ def media_file_response(
     which only the chat attachment route does, under chat scope.
     """
     if not _MEDIA_ID.fullmatch(media_id or ""):
-        raise HTTPException(status_code=400, detail="Invalid media id")
+        raise HTTPException(status_code=400, detail="That media link is not valid. Open the item again from your media history.")
     attachment = load_media_attachment(media_id, user_id=user_id, require_owner=require_owner)
     if attachment is None:
-        raise HTTPException(status_code=404, detail="Media not found")
+        raise HTTPException(status_code=404, detail="That media item was not found — it may have been deleted. Check your media history.")
     stored = _stored_media_file(attachment)
     if stored is None:
-        raise HTTPException(status_code=404, detail="Media file missing")
+        raise HTTPException(status_code=404, detail="That media item is listed but its file is missing, so it cannot be opened. It may have been removed from disk.")
     return FileResponse(
         path=stored, media_type=attachment.mime_type, filename=attachment.filename,
         headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},

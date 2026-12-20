@@ -200,14 +200,14 @@ async def _get_pairing(db: AsyncSession, pairing_id: str, user_id: str) -> Pairi
     pairing = PAIRINGS.get(pairing_id)
     if pairing is not None:
         if pairing.user_id != user_id:
-            raise HTTPException(status_code=404, detail="Pairing not found")
+            raise HTTPException(status_code=404, detail="That pairing code was not found — it may have expired or already been used. Start a fresh pairing code and scan that one.")
         pairing.sweep()
         if pairing.status == "expired":
             await _persist_pairing(db, pairing)
         return pairing
     pairing = await _hydrate_pairing(db, pairing_id, user_id)
     if pairing is None:
-        raise HTTPException(status_code=404, detail="Pairing not found")
+        raise HTTPException(status_code=404, detail="That pairing code was not found — it may have expired or already been used. Start a fresh pairing code and scan that one.")
     return pairing
 
 

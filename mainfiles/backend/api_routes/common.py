@@ -44,6 +44,10 @@ def content_disposition(filename: str, disposition: str = "attachment") -> str:
     name = name.strip() or "download"
     ascii_name = name.encode("ascii", "ignore").decode("ascii")
     ascii_name = re.sub(r'[^A-Za-z0-9._ -]', "_", ascii_name).strip(" .")
+    # P51B7-C: a Hindi name ("टेस्ट.pdf") left only the extension,
+    # so the fallback filename was literally "pdf" with no name.
+    if ascii_name and "." not in ascii_name.strip(".") and "." in name:
+        ascii_name = ""
     if not ascii_name:
         ascii_name = "download"
         if "." in name:
