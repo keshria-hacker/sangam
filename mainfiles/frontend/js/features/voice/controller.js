@@ -570,7 +570,7 @@ function cleanBrowserDictation(raw) {
   s = s.replace(/\bhalf\s+(?=(?:plus|minus|equals|of)\b)/gi, '½ ').replace(/\b(plus|minus|equals)\s+half\b/gi, '$1 ½')
     .replace(/\bquote\s+(.+?)\s+unquote\b/gi, '“$1”')
     .replace(/\b(half|quarter)\s+(kilo|kg|litre|liter|gram|g)\b/gi, (m,f,u)=>`${f.toLowerCase()==='half'?'½':'¼'} ${u}`); // P51B15-A
-  const hiN = { ek:1,do:2,teen:3,chaar:4,paanch:5,chhe:6,chhah:6,cheh:6,saat:7,aath:8,nau:9,das:10,gyarah:11,barah:12,terah:13,chaudah:14,pandrah:15,solah:16,satrah:17,atharah:18,unnees:19,bees:20,tees:30,chalees:40,chaalis:40,pachaas:50,sau:100 };
+  const hiN = { ek:1,do:2,teen:3,chaar:4,paanch:5,chhe:6,chhah:6,cheh:6,saat:7,aath:8,nau:9,das:10,dus:10,gyarah:11,barah:12,terah:13,chaudah:14,pandrah:15,solah:16,satrah:17,atharah:18,unnees:19,bees:20,tees:30,chalees:40,chaalis:40,pachaas:50,sau:100 }; 'ikkees:21,ikkis:21,baees:22,baais:22,teeis:23,teis:23,chaubees:24,chaubis:24,pachchees:25,pachis:25,chhabbees:26,chhabis:26,sattaees:27,sattais:27,atthaeis:28,atthais:28,untees:29,untis:29,ikattees:31,battees:32,taintees:33,chauntees:34,paintees:35,chhattees:36,saintees:37,adtees:38,untaalees:39,iktaalees:41,bayaalees:42,taintaalees:43,chavaalees:44,paintaalees:45,chhiyaalees:46,saintaalees:47,artaalees:48,unchaas:49,ikyaavan:51,ikkaavan:51,baavan:52,tirpan:53,chauvan:54,pachpan:55,chhappan:56,sattavan:57,atthavan:58,unsath:59,iksath:61,baasath:62,tirsath:63,chaunsath:64,painsath:65,chhiyaasath:66,sarsath:67,arsath:68,unhattar:69,sattar:70,ikhattar:71,bahattar:72,tihattar:73,chauhattar:74,pachhattar:75,chhihattar:76,sathattar:77,athhattar:78,unnaasi:79,assi:80,ikyaasi:81,bayaasi:82,tiraasi:83,chauraasi:84,pachaasi:85,chhiyaasi:86,sattaasi:87,athaasi:88,nawaasi:89,nabbe:90,navve:90,ikyaanve:91,baanve:92,tiraanve:93,chauraanve:94,pachaanve:95,chhiyaanve:96,sattaanve:97,athaanve:98,ninyaanve:99'.split(',').forEach((e)=>{const [w,v]=e.split(':');hiN[w]=+v;}); // P51B17-A 21-99
   const enN = {}; 'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty'.split(' ').forEach((w, i) => { enN[w] = i; });
   const hiRe = Object.keys(hiN).join('|'), enRe = Object.keys(enN).join('|');
   const hiOps = { jod:'+', ghata:'-', guna:'×', bhaag:'÷', upon:'/' };
@@ -586,6 +586,7 @@ function cleanBrowserDictation(raw) {
     .replace(/(?<=\d)\s+by\s+(?=\d+\s+(?:plus|minus|equals|pi)\b)/gi, '/')
     .replace(new RegExp(`\\b(plus|minus|equals)\\s+(${enRe})\\s+by\\s+(${enRe})\\b`, 'gi'), (m, o, a, b) => `${o} ${enN[a.toLowerCase()]}/${enN[b.toLowerCase()]}`);
   s = s.replace(new RegExp(`\\b(${hiRe})\\s+bata\\s+(${hiRe})\\b(?=\\s+(?:hissa|part)\\b)`, 'gi'), (m,a,b)=>`${hiN[a.toLowerCase()]}/${hiN[b.toLowerCase()]}`).replace(new RegExp(`\\b(${hiRe})\\s+bata\\s+(${hiRe})\\b`, 'gi'), (m,a,b)=>b.toLowerCase()==='do'?m:`${hiN[a.toLowerCase()]}/${hiN[b.toLowerCase()]}`); // P51B16-A bata
+  s = s.replace(new RegExp(`\\b(${hiRe})\\s+(?:ratio|is to)\\s+(${hiRe})\\b`, 'gi'), (m,a,b)=>`${hiN[a.toLowerCase()]}:${hiN[b.toLowerCase()]}`); // P51B17-A Hindi ratio
   for (let p = ''; p !== s;) { p = s; s = s.replace(/(?<=\d)\s+is to\s+(?=\d)/gi, ':'); }
   s = s.replace(new RegExp(`\\b(${enRe})\\s+is to\\s+(${enRe})\\b`, 'gi'), (m, a, b) => `${enN[a.toLowerCase()]}:${enN[b.toLowerCase()]}`);
   const mins = { "o clock":0, "o'clock":0, five:5, ten:10, fifteen:15, twenty:20, 'twenty five':25, thirty:30, 'thirty five':35, forty:40, 'forty five':45, fifty:50, 'fifty five':55 };
@@ -617,6 +618,7 @@ function cleanBrowserDictation(raw) {
     .replace(rx(`\\b(?:saadhe|saade|sadhe|sade)\\s+(${hiHRe})\\s+baje\\b`), (m, h) => `${hiH[h.toLowerCase()]}:30 baje`)
     .replace(rx(`\\b(?:sava|sawa)\\s+(${hiHRe})\\s+baje\\b`), (m, h) => `${hiH[h.toLowerCase()]}:15 baje`)
     .replace(rx(`\\bpaune\\s+(${hiHRe})\\s+baje\\b`), (m, h) => `${(hiH[h.toLowerCase()] - 2 + 12) % 12 + 1}:45 baje`)
+    .replace(rx(`\\b(${hiHRe})\\s+baj(?:kar|\\s+ke)\\s+(${hiRe}|\\d{1,2})\\s+minutes?\\b`), (m,h,mi)=>{const v=hiN[mi.toLowerCase()]??+mi;return v<60?`${hiH[h.toLowerCase()]}:${String(v).padStart(2,'0')}`:m;}) // P51B17-A bajkar
     .replace(rx(`\\b(${hiHRe})\\s+baje\\b`), (m, h) => `${hiH[h.toLowerCase()]}:00 baje`); // P51B14-A plain hour
   const devH = { 'पाँच':5 }; 'एक दो तीन चार पांच छह सात आठ नौ दस ग्यारह बारह'.split(' ').forEach((w,i)=>{devH[w]=i+1;});
   const devRe = Object.keys(devH).join('|');
@@ -634,7 +636,8 @@ function cleanBrowserDictation(raw) {
     .replace(rx(`\\b(${clockMRe}|\\d{1,2})\\s+minutes? to\\s+(${hrRe}|\\d{1,2})\\b`), (m, mi, h) => `${((enN[h.toLowerCase()] ?? +h) - 2 + 12) % 12 + 1}:${String(60 - (clockM[mi.toLowerCase()] ?? +mi)).padStart(2, '0')}`);
   const qU = '(kilo|gram|litre|liter|ghanta|ghante|minutes?)'; // P51B14-A quantity/chem/pi
   const qF = { aadha:'½', aadhi:'½', aadhe:'½', paav:'¼', pauna:'¾', dedh:'1½', dhai:'2½' }; // P51B15-A
-  s = s.replace(rx(`\\b(${Object.keys(qF).join('|')})\\s+${qU}\\b`), (m, f, u) => `${qF[f.toLowerCase()]} ${u}`)
+  s = s.replace(/\b(aadha|aadhi|paav)\s+percent\b/gi, (m,f)=>f.toLowerCase()==='paav'?'¼%':'½%') // P51B17-A
+    .replace(rx(`\\b(${Object.keys(qF).join('|')})\\s+${qU}\\b`), (m, f, u) => `${qF[f.toLowerCase()]} ${u}`)
     .replace(rx(`\\bsava\\s+${qU}\\b`), '1¼ $1')
     .replace(rx(`\\bsava\\s+(${hiRe})\\s+${qU}\\b`), (m, n, u) => `${hiN[n.toLowerCase()]}¼ ${u}`)
     .replace(rx(`\\bpaune\\s+(${hiRe})\\s+${qU}\\b`), (m, n, u) => `${hiN[n.toLowerCase()] - 1}¾ ${u}`)
@@ -649,7 +652,7 @@ function cleanBrowserDictation(raw) {
   const unitTens = {}; 'twenty thirty forty fifty sixty seventy eighty ninety'.split(' ').forEach((w,i)=>{unitTens[w]=(i+2)*10;});
   const spelledN = { ...enN, ...unitTens };
   const unitTensRe = Object.keys(unitTens).join('|'), spelledRe = Object.keys(spelledN).join('|');
-  for (const [pat, mark] of 'km per hour=km/h;kilomet(?:er|re)s? per hour=km/h;met(?:er|re)s? per second=m/s;m per second=m/s;cm per second=cm/s;square kilomet(?:er|re)s?=km²;square centimet(?:er|re)s?=cm²;square met(?:er|re)s?=m²;cubic centimet(?:er|re)s?=cm³;cubic met(?:er|re)s?=m³;kilograms?=kg;milligrams?=mg;grams?=g;kilomet(?:er|re)s?=km;centimet(?:er|re)s?=cm;millimet(?:er|re)s?=mm;met(?:er|re)s?=m;millilit(?:er|re)s?=ml;lit(?:er|re)s?=L;kilos?=kg;feet|foot=ft;inches|inch=in;kilowatts?=kW;watts?=W;volts?=V;amperes?=A;hertz=Hz;newtons?=N;joules?=J;calories=cal;tonnes?=tonne;tons?=tonne;quintals?=quintal;acres?=acre;hectares?=ha;kg=kg;km=km;cm=cm;mm=mm;ml=ml;mg=mg;g=g'.split(';').map((x)=>x.split('='))) {
+  for (const [pat, mark] of 'km per hour=km/h;kilomet(?:er|re)s? per hour=km/h;met(?:er|re)s? per second=m/s;m per second=m/s;cm per second=cm/s;square kilomet(?:er|re)s?=km²;square centimet(?:er|re)s?=cm²;square met(?:er|re)s?=m²;cubic centimet(?:er|re)s?=cm³;cubic met(?:er|re)s?=m³;kilograms?=kg;milligrams?=mg;grams?=g;kilomet(?:er|re)s?=km;centimet(?:er|re)s?=cm;millimet(?:er|re)s?=mm;met(?:er|re)s?=m;millilit(?:er|re)s?=ml;lit(?:er|re)s?=L;kilos?=kg;feet|foot=ft;inches|inch=in;kilowatts?=kW;watts?=W;volts?=V;amperes?=A;hertz=Hz;newtons?=N;joules?=J;calories=cal;tonnes?=tonne;tons?=tonne;quintals?=quintal;acres?=acre;hectares?=ha;milliseconds?=ms;microseconds?=µs;nanoseconds?=ns;kilobytes?=KB;megabytes?=MB;gigabytes?=GB;terabytes?=TB;pixels?=px;pascals?=Pa;ohms?=Ω;kelvins?=K;candelas?=cd;moles?=mol;lux=lux;centilit(?:er|re)s?=cl;decilit(?:er|re)s?=dl;kg=kg;km=km;cm=cm;mm=mm;ml=ml;mg=mg;g=g'.split(';').map((x)=>x.split('='))) {
     s = s.replace(rx(`(?<=\\d\\s)(?:${pat})\\b`), mark)
       .replace(rx(`\\b(?:(one|two|three|four|five|six|seven|eight|nine)\\s+)?hundred\\s+(?:${pat})\\b`), (m,n)=>`${100*(enN[(n||'one').toLowerCase()]||1)} ${mark}`) // P51B15-A
       .replace(rx(`\\b(${unitTensRe})\\s+(one|two|three|four|five|six|seven|eight|nine)\\s+(?:${pat})\\b`), (m, t, o) => `${unitTens[t.toLowerCase()] + enN[o.toLowerCase()]} ${mark}`)
@@ -657,9 +660,10 @@ function cleanBrowserDictation(raw) {
   }
   s = s.replace(rx(`\\b(${hiRe})\\s+(kilo|gram|litre|liter)\\b`), (m, n, u) => `${hiN[n.toLowerCase()]} ${{ kilo:'kg', gram:'g' }[u.toLowerCase()] || 'L'}`); // P51B14-A
   // P51B15-A mirror: Hindi unit/percent + durations stayed words.
-  s = s.replace(rx(`\\b(${hiRe})\\s+degrees?\\s+celsius\\b`), (m,n)=>`${hiN[n.toLowerCase()]}°C`).replace(rx(`\\b(${hiRe})\\s+degrees?\\b`), (m,n)=>`${hiN[n.toLowerCase()]}°`) // P51B16-A
+  s = s.replace(rx(`\\b(${hiRe})\\s+degrees?\\s+(celsius|fahrenheit)\\b`), (m,n,u)=>`${hiN[n.toLowerCase()]}°${u.toLowerCase()==='celsius'?'C':'F'}`) // P51B17-A
+    .replace(rx(`\\b(${hiRe})\\s+(square|cubic)\\s+(kilomet(?:er|re)s?|met(?:er|re)s?|centimet(?:er|re)s?)\\b`), (m,n,w,u)=>`${hiN[n.toLowerCase()]} ${{k:'km',m:'m',c:'cm'}[u[0].toLowerCase()]}${w.toLowerCase()==='square'?'²':'³'}`).replace(rx(`\\b(${hiRe})\\s+degrees?\\b`), (m,n)=>`${hiN[n.toLowerCase()]}°`) // P51B16-A
     .replace(rx(`\\b(${hiRe})\\s+(?:kilomet(?:er|re)s?|km)\\s+per\\s+hour\\b`), (m,n)=>`${hiN[n.toLowerCase()]} km/h`)
-    .replace(rx(`\\b(${hiRe})\\s+(kilomet(?:er|re)s?|met(?:er|re)s?|centimet(?:er|re)s?|millimet(?:er|re)s?|milligrams?|feet|foot|inches|inch|tonnes?|tons?|quintals?|volts?|amperes?|kilowatts?|watts?|hertz|newtons?|joules?|calories|calorie|acres?|hectares?)\\b`), (m,n,u)=>`${hiN[n.toLowerCase()]} ${{kilometer:'km',kilometre:'km',meter:'m',metre:'m',centimeter:'cm',centimetre:'cm',millimeter:'mm',millimetre:'mm',milligram:'mg',feet:'ft',foot:'ft',inch:'in',tonne:'tonne',ton:'tonne',quintal:'quintal',volt:'V',ampere:'A',kilowatt:'kW',watt:'W',hertz:'Hz',newton:'N',joule:'J',calorie:'cal',calories:'cal',acre:'acre',hectare:'ha'}[u.toLowerCase().replace(/s$/,'')]||'cal'}`)
+    .replace(rx(`\\b(${hiRe})\\s+(kilomet(?:er|re)s?|met(?:er|re)s?|centimet(?:er|re)s?|millimet(?:er|re)s?|milligrams?|feet|foot|inches|inch|tonnes?|tons?|quintals?|volts?|amperes?|kilowatts?|watts?|hertz|newtons?|joules?|calories|calorie|acres?|hectares?|milliseconds?|microseconds?|nanoseconds?|kilobytes?|megabytes?|gigabytes?|terabytes?|pixels?|pascals?|ohms?|kelvins?|candelas?|moles?|lux|millilit(?:er|re)s?|centilit(?:er|re)s?|decilit(?:er|re)s?)\\b`), (m,n,u)=>`${hiN[n.toLowerCase()]} ${{kilometer:'km',kilometre:'km',meter:'m',metre:'m',centimeter:'cm',centimetre:'cm',millimeter:'mm',millimetre:'mm',milligram:'mg',feet:'ft',foot:'ft',inch:'in',tonne:'tonne',ton:'tonne',quintal:'quintal',volt:'V',ampere:'A',kilowatt:'kW',watt:'W',hertz:'Hz',newton:'N',joule:'J',calorie:'cal',calories:'cal',acre:'acre',hectare:'ha',millisecond:'ms',microsecond:'µs',nanosecond:'ns',kilobyte:'KB',megabyte:'MB',gigabyte:'GB',terabyte:'TB',pixel:'px',pascal:'Pa',ohm:'Ω',kelvin:'K',candela:'cd',mole:'mol',lux:'lux',millilitre:'ml',milliliter:'ml',centilitre:'cl',decilitre:'dl'}[u.toLowerCase().replace(/s$/,'')]||'cal'}`) // P51B17-A units
     .replace(rx(`\\b(${hiRe})\\s+percent\\b`), (m,n)=>`${hiN[n.toLowerCase()]}%`)
     .replace(rx(`\\b(${hiRe})\\s+(minutes?|seconds?|ghanta|ghante)\\b`), (m,n,u)=>`${hiN[n.toLowerCase()]} ${u}`)
     .replace(rx(`\\b(${hiRe})\\s+(din|hafta|hafte|mahina|mahine|saal)(?=\\s+(?:mein|me|baad|pehle|lagega|laga|lagte|hai|hoga|se)\\b|\\s*$|[.,!?])`), (m,n,u)=>`${hiN[n.toLowerCase()]} ${u}`)
@@ -672,6 +676,7 @@ function cleanBrowserDictation(raw) {
   s = s.replace(rx(`\\b(${ordRe})\\s+(${monthRe})\\b`), (m, o, mo) => `${ordN[o.toLowerCase()]} ${mo[0].toUpperCase()}${mo.slice(1).toLowerCase()}`)
     .replace(rx(`\\b(${monthRe})\\s+(${ordRe})\\b`), (m, mo, o) => `${mo[0].toUpperCase()}${mo.slice(1).toLowerCase()} ${ordN[o.toLowerCase()]}`)
     .replace(rx(`\\b(${hiRe})\\s+(${monthRe})\\b`), (m,n,mo)=>`${hiN[n.toLowerCase()]} ${mo[0].toUpperCase()}${mo.slice(1).toLowerCase()}`) // P51B15-A
+    .replace(rx(`\\b(${monthRe})\\s+(${hiRe})\\b`), (m,mo,n)=>hiN[n.toLowerCase()]<=31?`${mo[0].toUpperCase()}${mo.slice(1).toLowerCase()} ${hiN[n.toLowerCase()]}`:m) // P51B17-A month+Hindi
     .replace(rx(`\\bclass\\s+(${ordRe})\\b`), (m, o) => `class ${ordN[o.toLowerCase()]}`)
     .replace(rx(`\\b(${ordRe})\\s+class\\b`), (m, o) => `class ${ordN[o.toLowerCase()]}`)
     .replace(rx(`\\b(${ordRe})\\s+board\\b`), (m, o) => `${ordN[o.toLowerCase()]}th board`)
@@ -679,12 +684,13 @@ function cleanBrowserDictation(raw) {
     .replace(rx(`\\b(january|february|march|april|june|july|august|september|october|november|december)\\s+(twenty|thirty)\\s+(one|two|three|four|five|six|seven|eight|nine)\\b`), (m,mo,t,o)=>unitTens[t.toLowerCase()]+enN[o.toLowerCase()]<=31?`${mo[0].toUpperCase()}${mo.slice(1).toLowerCase()} ${unitTens[t.toLowerCase()]+enN[o.toLowerCase()]}`:m)
     .replace(rx(`(?<!twenty )(?<!thirty )\\b(${spelledRe})\\s+(january|february|march|april|june|july|august|september|october|november|december)\\b`), (m,n,mo)=>spelledN[n.toLowerCase()]>=1&&spelledN[n.toLowerCase()]<=31?`${spelledN[n.toLowerCase()]} ${mo[0].toUpperCase()}${mo.slice(1).toLowerCase()}`:m)
     .replace(rx(`\\b(january|february|march|april|june|july|august|september|october|november|december)\\s+(${spelledRe})\\b(?!\\s+(?:one|two|three|four|five|six|seven|eight|nine)\\b)`), (m,mo,n)=>spelledN[n.toLowerCase()]>=1&&spelledN[n.toLowerCase()]<=31?`${mo[0].toUpperCase()}${mo.slice(1).toLowerCase()} ${spelledN[n.toLowerCase()]}`:m)
-    .replace(rx(`\\b(chapter|page number|question number|roll number|seat number|room number|bus number|train number|gate number|page|question|part|section|topic|step|rule|example|figure|table|diagram|class|unit|lesson|exercise|volume|formula|standard|grade|level|stage|phase|platform|floor|rank)\\s+(${unitTensRe})\\s+(one|two|three|four|five|six|seven|eight|nine)\\b`), (m,sec,t,o)=>`${sec} ${unitTens[t.toLowerCase()]+enN[o.toLowerCase()]}`)
-    .replace(rx(`\\b(chapter|page number|question number|roll number|seat number|room number|bus number|train number|gate number|page|question|part|section|topic|step|rule|example|figure|table|diagram|class|unit|lesson|exercise|volume|formula|standard|grade|level|stage|phase|platform|floor|rank)\\s+(${spelledRe})\\b`), (m, sec, n) => `${sec} ${spelledN[n.toLowerCase()]}`);
+    .replace(rx(`\\b(chapter|page number|question number|roll number|seat number|room number|bus number|train number|gate number|page|question|part|section|topic|step|rule|example|figure|table|diagram|class|unit|lesson|exercise|volume|formula|standard|grade|level|stage|phase|platform|floor|rank|house number|row|seat|berth|coach|division|book|graph|experiment|ward)\\s+(${unitTensRe})\\s+(one|two|three|four|five|six|seven|eight|nine)\\b`), (m,sec,t,o)=>`${sec} ${unitTens[t.toLowerCase()]+enN[o.toLowerCase()]}`)
+    .replace(rx(`\\b(chapter|page number|question number|roll number|seat number|room number|bus number|train number|gate number|page|question|part|section|topic|step|rule|example|figure|table|diagram|class|unit|lesson|exercise|volume|formula|standard|grade|level|stage|phase|platform|floor|rank|house number|row|seat|berth|coach|division|book|graph|experiment|ward)\\s+(${spelledRe})\\b`), (m, sec, n) => `${sec} ${spelledN[n.toLowerCase()]}`);
   s = s.replace(rx(`\\b(sin|cos|tan|cot|sec|cosec)\\s+(?:square|squared)\\s+(${grkRe}|[α-ω]|[A-Za-z])(?![A-Za-z])`), (m, f, g) => `${f.toLowerCase()}² ${grk[g.toLowerCase()] || g}`)
     .replace(/\blog base\s+(\d+|zero|one|two|three|four|five|six|seven|eight|nine|ten)\b/gi, (m, n) => `log${String(enN[n.toLowerCase()] ?? n).split('').map((d) => '₀₁₂₃₄₅₆₇₈₉'[+d]).join('')}`)
     .replace(/\bnatural log of\s+(?=[A-Za-z(])/gi, 'ln ')
-    .replace(rx(`\\b(square|cube) root of\\s+(${enRe})\\b`), (m, w, n) => `${w.toLowerCase() === 'square' ? '√' : '∛'}${enN[n.toLowerCase()]}`)
+    .replace(/\b(sin|cos|tan|cot|sec|cosec)\s+inverse\b/gi, (m,f)=>`${f.toLowerCase()}⁻¹`) // P51B17-A
+    .replace(rx(`\\b(square|cube) root(?: of)?\\s+(${enRe})\\b`), (m, w, n) => `${w.toLowerCase() === 'square' ? '√' : '∛'}${enN[n.toLowerCase()]}`)
     .replace(rx(`\\broot\\s+(${enRe})\\b(?=\\s+(?:plus|minus|equals)\\b|$)`), (m, n) => `√${enN[n.toLowerCase()]}`)
     .replace(rx(`\\b(plus|minus|equals)\\s+root\\s+(${enRe})\\b`), (m, o, n) => `${o} √${enN[n.toLowerCase()]}`)
     .replace(rx(`\\b(${enRe})\\s+raise to(?: the)?(?: power)?\\s+(${enRe})\\b`), (m, a, b) => `${enN[a.toLowerCase()]} ^ ${enN[b.toLowerCase()]}`)
@@ -716,7 +722,7 @@ function cleanBrowserDictation(raw) {
     [/(?<=\w)\s+double colon\s+(?=\w)/gi, '::'], // P51B11-A first: colon rule ate it
     [/\bunderscore underscore\s+(\w+)\s+underscore underscore\b/gi, '__$1__'],
     [/(?<=[\w)])\s+to the power(?: of)? minus\s+(?=[\w(])/gi, ' ^ -'],
-    [/\bnew paragraph\b/gi, '\n\n'], [/\bnew line\b/gi, '\n'],
+    [/\bnew paragraph\b/gi, '\n\n'], [/\b(?:new|next) line\b/gi, '\n'], // P51B17-A
     [/\bquestion mark\b/gi, '?'], [/\bexclamation (?:mark|point)\b/gi, '!'],
     [/\bfull stop\b/gi, '.'], [/(?<!first)(?<!second)(?<!third)(?<!fourth)(?<!fifth)(?<!sixth)(?<!seventh)(?<!eighth)(?<!class)(?<!school)(?<!free)(?<!last)(?<!next)(?<=\w)\s+period(?=\s|$)/gi, '.'], // P51B15-A
     [/(?<=\w)\s+comma(?=\s|$)/gi, ','],

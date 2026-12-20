@@ -723,14 +723,17 @@ export function toolActivityLabel(name) {
     || raw.replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
       .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
       .replace(/[_-]+/g, ' ').trim().toLowerCase()
-      .replace(/\b(pdf|url|csv|api|sql|json|xml|html|https|http|ocr|tts|stt|mcp|sms|otp|gst|emi|docx|pptx|xlsx|qr|ip|id|css|ui|os|cpu|gpu|ram|usb|png|jpg|jpeg|svg|mp3|mp4|pc|db|js|ai)(\d)?\b/g,
+      .replace(/\b(pdf|url|csv|api|sql|json|xml|html|https|http|ocr|tts|stt|mcp|sms|otp|gst|emi|docx|pptx|xlsx|qr|ip|id|css|ui|os|cpu|gpu|ram|usb|png|jpg|jpeg|svg|mp3|mp4|pc|db|js|ai|aws|gps|ios|rss|pin|sim|upi|nfc|vpn|dns|ssh|smtp|pan)(\d)?\b/g,
         (w, a, d) => a.toUpperCase() + (d || ''))
-      .replace(/\b(you tube|whats app|o auth|wi fi|i phone|youtube|whatsapp|oauth|wifi|iphone)\b/g,
+      .replace(/\b(you tube|whats app|o auth|wi fi|i phone|git hub|chat gpt|linked in|vs code|mac os|youtube|whatsapp|oauth|wifi|iphone|github|chatgpt|linkedin|paytm|aadhaar|vscode|macos)\b/g,
         (w) => ({ youtube: 'YouTube', whatsapp: 'WhatsApp',
-          oauth: 'OAuth', wifi: 'WiFi', iphone: 'iPhone' })[w.replace(' ', '')])
+          oauth: 'OAuth', wifi: 'WiFi', iphone: 'iPhone', github: 'GitHub', chatgpt: 'ChatGPT', linkedin: 'LinkedIn', paytm: 'Paytm', aadhaar: 'Aadhaar', vscode: 'VS Code', macos: 'macOS' })[w.replace(' ', '')])
       .replace(/([a-z])3 d\b/g, '$1 3D')
-      .replace(/\b3 d\b/g, '3D'); // P51B16-A acronym/brand labels
-  return (l && (l.startsWith('iPhone') ? l
+      .replace(/\b3 d\b/g, '3D')
+      .replace(/\bi pv6\b/g, 'IPv6').replace(/\bwi fi(\d)\b/g, 'WiFi $1')
+      .replace(/([a-z])(\d) fa\b/g, '$1 $2FA').replace(/\bIOS\b/g, 'iOS').replace(/\bmac OS\b/g, 'macOS')
+      .replace(/\b(s3|ec2)\b/g, (w) => w.toUpperCase()); // P51B16-A acronym/brand labels, P51B17-A
+  return (l && (/^(?:iPhone|iOS|macOS)/.test(l) ? l
     : l[0].toUpperCase() + l.slice(1))) || null;
 }
 

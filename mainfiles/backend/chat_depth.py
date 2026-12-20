@@ -257,7 +257,12 @@ _GENERIC_HEADINGS = frozenset({
     "महत्व",
     # P51B16-A: Analysis/Exercises/Revision/विशेषताएँ
     # earned "Tell me more about Analysis" furniture chips.
-    "analysis", "exercises", "revision", "विशेषताएँ"})
+    "analysis", "exercises", "revision", "विशेषताएँ",
+    # P51B17-A: Answers/Materials/Safety/Tips/Facts/Data/
+    # Vocabulary/Grammar/Translation furniture earned chips.
+    "answers", "materials", "safety", "warning", "tips",
+    "tricks", "facts", "information", "data", "vocabulary",
+    "grammar", "translation"})
 _GREETING_RE = re.compile(
     r"^(hi|hello|hey|namaste|good (?:morning|afternoon|evening)|"
     r"thanks|thank you|ok|okay|bye)[!. ]*$", re.IGNORECASE)
@@ -528,7 +533,16 @@ def clean_followups(chips: list[str], last_user: str,
         r"(?:one|ek) line (?:mein|me) (?:batao|jawab)|"
         r"table bana kar|formula list|interview style|"
         r"(?:phd|research) (?:level|style)|similarities|"
-        r"cause (?:and )?effect|saransh (?:do|batao))\b"
+        r"cause (?:and )?effect|saransh (?:do|batao)|"
+        # P51B17-A: Assamese/two-three-lines/visual-bana-kar/
+        # comparison/level/exam-view/practical transforms
+        # dropped while their twins passed.
+        r"assamese (?:mein|me) batao|"
+        r"(?:two|three|do|teen) lines? (?:mein|me) batao|"
+        r"(?:flowchart|diagram|chart) bana kar|"
+        r"comparison batao|"
+        r"(?:beginner|advanced) level|exam point of view|"
+        r"practical (?:mein|me) batao)\b"
         r"|(?:मुझे प्रश्न पूछो|प्रश्न पूछो|उदाहरण दो|तालिका बनाओ|"
         r"माइंड मैप बनाओ|तालिका में बताओ|"
         r"नोट्स बनाओ|प्रश्न बनाओ|आसान भाषा|बच्चों की तरह|"
@@ -539,7 +553,9 @@ def clean_followups(chips: list[str], last_user: str,
         # P51B16-A: Hindi conclusion/definition/key-points/
         # short/simple-language/hard-words transforms dropped.
         r"निष्कर्ष बताओ|परिभाषा बताओ|महत्वपूर्ण बिंदु|"
-        r"संक्षेप में बताओ|सरल भाषा में बताओ|कठिन शब्द)")  # no word-boundary: vowel signs are not word chars
+        r"संक्षेप में बताओ|सरल भाषा में बताओ|कठिन शब्द|"
+        # P51B17-A: Hindi summary/pros-cons/picture transforms.
+        r"सारांश बताओ|लाभ हानि|चित्र बनाकर)")  # no word-boundary: vowel signs are not word chars
     code_transform = re.compile(
         r"\b(?:debug|optimize|optimise|comments?)\b[^.]*\bcode\b"
         r"|\bcode\b[^.]*\b(?:debug|optimize|optimise|comments?)\b")

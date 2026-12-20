@@ -383,11 +383,15 @@ def _list_indent_join(tail: str, head: str,
         # pairs glued while their bold twins took a line.
         _num = (r"(?:\d+|[A-Za-z]|one|two|three|four|five|"
                 r"six|seven|eight|nine|ten)")
+        # P51B17-A: dash-labelled sections glued too
+        # ("Step 1 - openStep 2 - close").
         _tail_label = re.search(
-            rf"(?:^|\n)\s*(?:\*\*)?({_label})\s+{_num}\s*[:.)]",
+            rf"(?:^|\n)\s*(?:\*\*)?({_label})\s+{_num}"
+            r"(?:\s*[:.)]|\s+[-–—])",
             tail)
         _head_label = re.match(
-            rf"(?:\*\*)?({_label})\s+{_num}\s*[:.)]", head)
+            rf"(?:\*\*)?({_label})\s+{_num}"
+            r"(?:\s*[:.)]|\s+[-–—])", head)
         if (_tail_label and _head_label and (
                 _tail_label.group(1).lower()
                 == _head_label.group(1).lower())
@@ -402,7 +406,18 @@ def _list_indent_join(tail: str, head: str,
                 or re.search(r"(?:^|\n)\s*(?:Q|Question):", tail)
                 and re.match(r"(?:A|Answer):", head)
                 or re.search(r"(?:^|\n)\s*Note:", tail)
-                and re.match(r"Warning:", head)):
+                and re.match(r"Warning:", head)
+                # P51B17-A: Ans:/numbered-colon/First-Second
+                # sections glued ("Ans: thisAns: that",
+                # "1: open2: close", "First, doSecond, do").
+                or re.search(r"(?:^|\n)\s*Ans:", tail)
+                and re.match(r"Ans:", head)
+                or re.search(r"(?:^|\n)\s*\d{1,3}:\s", tail)
+                and re.match(r"\d{1,3}:\s", head)
+                or re.search(
+                    r"(?:^|\n)\s*(?:First|Firstly)[,:]?\s", tail)
+                and re.match(r"(?:Second|Secondly)[,:]?\s",
+                             head)):
             _joined = f"{tail}\n{head}"
     return _joined
 
@@ -415,6 +430,12 @@ def _code_statement_join(prefix: str, text: str) -> bool:
     # keyword head after a value tail, proves a new line;
     # a split word/expression ("pri"+"nt(1)",
     # "foo("+"bar)") still glues exactly.
+    # P51B17-A: import/JS-declaration statements glued too
+    # ("import osimport sys", "let x = 1let y = 2"), and a
+    # return/pass tail glued the next statement
+    # ("return xy = 2"). A keyword head after a word tail, or
+    # any statement head after a return/pass/break/continue
+    # line, proves the new line; split words still glue.
     return bool(text and not prefix.endswith(("\n", " ", "\t"))
                 and (prefix[-1:] in ")]};"
                      and re.match(r"[A-Za-z_#]", text)
@@ -422,7 +443,20 @@ def _code_statement_join(prefix: str, text: str) -> bool:
                      and re.match(
                          r"(?:[A-Za-z_]\w*\s*=(?!=)|return\b|"
                          r"if\b|for\b|while\b|def\b|class\b|"
-                         r"import\b|from\b|print\b)", text)))
+                         r"import\b|from\b|print\b)", text)
+                     or (prefix[-1:].isalnum()
+                         or prefix[-1:] in "_'\"")
+                     and re.match(
+                         r"(?:import|from|let|var|const)\s+\w",
+                         text)
+                     or re.search(
+                         r"(?:^|\n)\s*(?:return\b.*|pass|break|"
+                         r"continue)$", prefix)
+                     and re.match(
+                         r"(?:[A-Za-z_]\w*\s*=(?!=)|return\b|"
+                         r"if\b|for\b|while\b|def\b|class\b|"
+                         r"import\b|from\b|print\b|let\b|var\b|"
+                         r"const\b)", text)))
 
 
 def _fence_join(prefix: str, continuation: str) -> str:
