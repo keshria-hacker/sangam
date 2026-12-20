@@ -2031,6 +2031,25 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "project/database/app is hard to undo — confirm "
         "the recipient/target first.",
     ),
+    (
+        # P51B24-E: Vonage (Nexmo's current brand) message /
+        # verify / voice-call doors were allow-tier beside the
+        # covered rest.nexmo.com/sms twin — messages never
+        # auto-send, verify sends an OTP + spends, calls spend.
+        # Reads (GET list/status) stay allowed, pinned in test.
+        "shell-guard/message-spend-b24",
+        re.compile(
+            r"\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"api\.(?:vonage|nexmo)\.com/[^;&|]*/"
+            r"(?:messages|verify|calls)\b"
+            r"[^;&|]*(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)[^;&|]*"
+            r"api\.(?:vonage|nexmo)\.com/[^;&|]*/"
+            r"(?:messages|verify|calls)\b"),
+        "Sending a message, an OTP or starting a call is "
+        "hard to undo — confirm the recipient first.",
+    ),
 ]
 
 # P51B2-C: safe mentions (one echo/grep/cat segment, no
