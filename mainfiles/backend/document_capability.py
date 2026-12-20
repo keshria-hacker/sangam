@@ -88,8 +88,18 @@ _MONEY_RE = re.compile(
     r"|\b\d+(?:\.\d+)?\s?(?:lakh|lakhs|crore|crores)"
     r"(?:\s?rupees?)?\b", re.IGNORECASE)
 # P51B5-B: "10 प्रतिशत" / "10 percent" extracted as nothing.
+_HINDI_WORD_NUM = (
+    r"(?:एक|दो|तीन|चार|पाँच|पांच|छह|छः|सात|आठ|नौ|दस|ग्यारह|बारह|"
+    r"तेरह|चौदह|पंद्रह|सोलह|सत्रह|अठारह|उन्नीस|बीस|तीस|चालीस|"
+    r"पचास|साठ|सत्तर|अस्सी|नब्बे|सौ)")
+# P51B6-B: "पाँच लाख रुपये" / "दस प्रतिशत" (how a Hindi form
+# states an amount) extracted as nothing while digit forms worked.
+_MONEY_WORD_RE = re.compile(
+    _HINDI_WORD_NUM + r"(?:\s+" + _HINDI_WORD_NUM + r")*"
+    r"\s+(?:लाख|करोड़|हजार|हज़ार)?\s*(?:रुपये|रुपया|रु\.)")
 _PERCENT_RE = re.compile(
-    r"\b\d+(?:\.\d+)?\s?(?:%|percent\b|प्रतिशत)", re.IGNORECASE)
+    r"\b\d+(?:\.\d+)?\s?(?:%|percent\b|प्रतिशत)"
+    r"|" + _HINDI_WORD_NUM + r"\s+प्रतिशत", re.IGNORECASE)
 _NUMBER_RE = re.compile(r"-?\b\d[\d,]*(?:\.\d+)?\b")
 _HEADING_MD_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
 _HEADING_NUMBERED_RE = re.compile(r"^(\d+(?:\.\d+)*)\s+(\S.*)$")
@@ -379,10 +389,14 @@ def extract_entities(text: str) -> dict:
                 seen.append(value)
         return seen
 
+    money = unique(_MONEY_RE)
+    for value in unique(_MONEY_WORD_RE):
+        if value not in money:
+            money.append(value)
     return {
         "dates": unique(_DATE_RE),
         "emails": unique(_EMAIL_RE),
-        "money": unique(_MONEY_RE),
+        "money": money,
         "percentages": unique(_PERCENT_RE),
     }
 
@@ -397,7 +411,9 @@ def _field_value(field: dict, text: str, lines: list[str],
     cost 2.6 s CPU for 50 fields on a 1.8M-char document)."""
     name = field["name"]
     ftype = field["type"]
-    label = name.replace("_", " ").lower()
+    # P51B6-B: a schema label ("नाम") was dropped by
+    # validate_schema, so Hindi-labelled fields never matched.
+    label = (field.get("label") or name.replace("_", " ")).lower()
     # Prefer lines that mention the field name, then fall back to the whole text.
     anchored = "\n".join(line for line, low in zip(lines, lowered, strict=True)
                           if label in low)
@@ -461,7 +477,16 @@ def validate_schema(schema: dict) -> list[dict]:
         if ftype not in _FIELD_TYPES:
             raise DocumentCapabilityError(f"Unknown field type: {ftype!r} (text/number/date/email/money/percent).")
         seen.add(name)
-        normalized.append({"name": name, "type": ftype})
+        label = field.get("label")
+        if label is not None and (not isinstance(label, str)
+                                  or not label.strip()
+                                  or len(label.strip()) > 64):
+            raise DocumentCapabilityError(
+                f"Invalid field label: {label!r}.")
+        entry = {"name": name, "type": ftype}
+        if label:
+            entry["label"] = label.strip()
+        normalized.append(entry)
     return normalized
 
 

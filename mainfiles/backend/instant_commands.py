@@ -1390,6 +1390,9 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
                "which day is tomorrow", "tomorrow is which day",
                "kal ki tareekh kya hai", "kal ki tarikh kya hai",
                "kal kaun sa din hai", "kal konsa din hai",
+               # P51B6-B: future-tense twin fell through.
+               "kal kaun sa din hoga", "kal konsa din hoga",
+               "kal kya din hoga",
                "kal kaunsi tareekh hai",
                "कल की तारीख क्या है", "कल कौन सा दिन है"):
         return {"command": "date", "offset_days": 1}
@@ -4697,19 +4700,72 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     # "(2+3)*4") fell through to the model — the most basic
     # calculator ask there is. Digits/operators only, a real
     # operator required, ISO dates excluded whole.
+    # P51B6-B: Hinglish sum tails/verbs fell through while the
+    # bare sum worked ("2+2 kitna hota hai", "5 guna 4",
+    # "100 ko 4 se bhaag do", "jod karo 2 aur 3"). Strict
+    # whole-message shapes; division by literal zero refuses.
+    hinglish_sum = re.fullmatch(
+        r"(\d+(?:\.\d+)?)\s+(guna|bhaag|jod|ghata)\s+"
+        r"(\d+(?:\.\d+)?)(?:\s+kitna(?: hota hai| hai)?)?", low)
+    if hinglish_sum:
+        op = {"guna": "*", "bhaag": "/", "jod": "+",
+              "ghata": "-"}[hinglish_sum.group(2)]
+        if op == "/" and float(hinglish_sum.group(3)) == 0:
+            return None
+        return {"command": "calculate",
+                "expression": f"{hinglish_sum.group(1)}{op}"
+                              f"{hinglish_sum.group(3)}"}
+    hinglish_div = re.fullmatch(
+        r"(\d+(?:\.\d+)?)\s+ko\s+(\d+(?:\.\d+)?)\s+se\s+"
+        r"(?:bhaag|divide)(?:\s+(?:do|karo|kar do))?", low)
+    if hinglish_div:
+        if float(hinglish_div.group(2)) == 0:
+            return None
+        return {"command": "calculate",
+                "expression": f"{hinglish_div.group(1)}/"
+                              f"{hinglish_div.group(2)}"}
+    hinglish_verb = re.fullmatch(
+        r"(jod|ghata|guna|bhaag)\s+(?:karo|kar do)\s+"
+        r"(\d+(?:\.\d+)?)\s+(?:aur|and)\s+(\d+(?:\.\d+)?)", low)
+    if hinglish_verb:
+        op = {"guna": "*", "bhaag": "/", "jod": "+",
+              "ghata": "-"}[hinglish_verb.group(1)]
+        if op == "/" and float(hinglish_verb.group(3)) == 0:
+            return None
+        return {"command": "calculate",
+                "expression": f"{hinglish_verb.group(2)}{op}"
+                              f"{hinglish_verb.group(3)}"}
+    din_offset = re.fullmatch(
+        r"(?:aaj se\s+)?(\d{1,4})\s+din\s+(baad|pehle|pahle)"
+        r"(?:\s+kya\s+(?:date|tareekh|tarikh)(?:\s+(?:hogi|thi|hai))?)?"
+        r"|(\d{1,4})\s+din\s+(baad|pehle|pahle)\s+"
+        r"(?:kya\s+)?(?:date|tareekh|tarikh)(?:\s+(?:hogi|thi|hai))?",
+        low)
+    if din_offset:
+        count = int(din_offset.group(1) or din_offset.group(3))
+        direction = din_offset.group(2) or din_offset.group(4)
+        if 1 <= count <= 3660:
+            return {"command": "relative_date",
+                    "days": count if direction == "baad" else -count}
+        return None
     # FIX33-E2E: the FIX32 bare-sum shape also hijacked
     # incomplete sums ("12 x", "12 +") and zero-denominator
     # fractions ("1/0 + 1/3") that FIX27 pins say must fall
     # through — a bare sum must end in a digit/bracket and
     # never divide by a literal zero.
-    if (re.fullmatch(r"-?\(?[0-9][0-9,.+*/() %x×\-]*", low)
-            and re.search(r"[+*/%x×]", low)
-            and re.search(r"[0-9)]$", low)
-            and not re.search(r"/\s*0(?![0-9.])", low)) or (
-            re.fullmatch(r"-?[0-9][0-9,. ()]*-[0-9][0-9,. ()]*", low)
-            and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", low)):
+    # P51B6-B: "2+2 kitna hota hai" / "2+2 calculate karo" /
+    # "2+2=" are the same bare sum with a spoken tail.
+    low_sum = re.sub(
+        r"\s*(?:kitna(?: hota hai| hai| hoga)?|calculate karo|"
+        r"calculate kar do|batao|=)$", "", low)
+    if (re.fullmatch(r"-?\(?[0-9][0-9,.+*/() %x×\-]*", low_sum)
+            and re.search(r"[+*/%x×]", low_sum)
+            and re.search(r"[0-9)]$", low_sum)
+            and not re.search(r"/\s*0(?![0-9.])", low_sum)) or (
+            re.fullmatch(r"-?[0-9][0-9,. ()]*-[0-9][0-9,. ()]*", low_sum)
+            and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", low_sum)):
         expression = re.sub(r"(?<=[0-9]),(?=[0-9])", "",
-                            low.strip().rstrip("="))
+                            low_sum.strip().rstrip("="))
         expression = re.sub(r"(?<=[0-9])\s*[x×]\s*(?=[0-9])", "*",
                             expression)
         return {"command": "calculate", "expression": expression}
@@ -4717,7 +4773,10 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     # Note: keep the user's own words/case for the saved text.
     match = re.match(
         # FIX23-E2E: "add a note buy milk" fell through.
-        r"(note|make a note|take a note|take note|create a note|"
+        # P51B6-B: "note likho: …" saved "likho: …" as the
+        # note text; "नोट लिखो …" fell through entirely.
+        r"(note likho|note karo|note kar do|नोट लिखो|नोट करो|"
+        r"note|make a note|take a note|take note|create a note|"
         # FIX26-E2E: "add note …" / "create note …" (no "a") fell
         # through while "add task"/"add goal" worked bare.
         r"save a note|save note|add a note|add note|create note|"
@@ -4910,6 +4969,38 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
             rest = rest[3:].strip()
         return _parse_reminder(rest)
 
+    # P51B6-B: Hinglish reminder ("kal subah 7 baje yaad
+    # dilana dawai leni hai") fell through while its English
+    # twin worked. Translate the stated day/clock to the
+    # canonical grammar; title stays the user's words.
+    hinglish_rem = re.match(
+        r"(?:(kal|aaj|parso)\s+)?"
+        r"(?:(subah|shaam|sham|raat|dopahar)\s+)?"
+        r"(\d{1,2})(?::(\d{2}))?\s+baje\s+"
+        r"(?:yaad\s+(?:dilana|dilao|dila\s+dena|dila\s+do)|"
+        r"reminder\s+(?:lagao|laga\s+do|set\s+karo))[:\s]+(.+)$",
+        raw, flags=re.IGNORECASE)
+    if hinglish_rem and hinglish_rem.group(5).strip(" ."):
+        day_word = (hinglish_rem.group(1) or "").lower()
+        part = (hinglish_rem.group(2) or "").lower()
+        hour = int(hinglish_rem.group(3))
+        minute = hinglish_rem.group(4)
+        if 1 <= hour <= 12:
+            meridiem = "am" if part in ("", "subah") else "pm"
+            clock = f"{hour}:{minute} {meridiem}" if minute \
+                else f"{hour} {meridiem}"
+            if day_word == "parso":
+                hour24 = hour % 12 + (12 if meridiem == "pm" else 0)
+                return {"command": "reminder",
+                        "title": hinglish_rem.group(5).strip(),
+                        "due": {"kind": "in_days_at", "days": 2,
+                                "hour": hour24,
+                                "minute": int(minute or 0)}}
+            day = {"kal": "tomorrow ", "aaj": ""}.get(day_word, "")
+            return _parse_reminder(
+                f"{hinglish_rem.group(5).strip()} {day}at {clock}")
+        return None
+
     # FIX44-B: "remind me please to call home at 5 pm" saved
     # the title "please to call home".
     match = re.match(
@@ -4992,7 +5083,10 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
                "samay batao abhi", "abhi kya samay hai"):
         return {"command": "time"}
     if low in ("parso konsa din hoga", "parso konsa din hai",
-               "parso ka din batao"):
+               "parso ka din batao",
+               # P51B6-B: date twins of the parso day forms.
+               "parso kya date hai", "parso kya date hogi",
+               "parso kaun sa din hoga"):
         return {"command": "relative_date", "days": 2}
     analyze50 = re.fullmatch(
         r"(?:vishleshan (?:karo|kar do|kar)[:\s]+"

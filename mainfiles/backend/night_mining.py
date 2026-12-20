@@ -70,10 +70,26 @@ _TASK_STATUS_PLAIN = {
 
 
 def redact(text: str) -> str:
-    """Hide emails/keys before mined text is shown anywhere."""
+    """Hide emails/keys before mined text is shown anywhere.
+
+    P51B6-B: this private copy was weaker than the canonical
+    scrubber — Aadhaar/PAN/UPI/card/OTP/CVV rode through into
+    mined suggestions. Delegate to redact_secrets_and_pii so
+    every surface scrubs identically (parity), keeping the
+    local patterns as a second pass.
+    """
+    from .response_events import redact_secrets_and_pii
+
+    # Local patterns first (their [email/secret hidden] labels
+    # are the shown words), canonical second for the shapes
+    # the local copy missed; canonical markers are renamed to
+    # the same shown words.
     out = _EMAIL.sub("[email hidden]", text or "")
     out = _SECRET.sub("[secret hidden]", out)
-    return _LONG_TOKEN.sub("[secret hidden]", out)
+    out = _LONG_TOKEN.sub("[secret hidden]", out)
+    out = redact_secrets_and_pii(out)
+    return out.replace("***REDACTED***", "[secret hidden]") \
+        .replace("[REDACTED]", "[secret hidden]")
 
 
 def _clean(text: Any, limit: int = 200) -> str:
