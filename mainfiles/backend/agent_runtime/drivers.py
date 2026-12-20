@@ -33,9 +33,12 @@ def detect_runtime(name: str) -> dict:
     return {"name": name, "available": binary is not None,
             "binary": binary or "",
             "supervised": True,
-            "note": ("Binary present; spawning is host-operator initiated, "
-                     "never from an API request." if binary else
-                     "Binary not found on PATH; this runtime cannot be supervised here.")}
+            # P51B17-B: the runtime state named PATH/binary
+            # jargon — plain words instead.
+            "note": ("Installed on this computer; Sangam only "
+                     "starts it when the owner asks." if binary else
+                     "Not installed on this computer yet, so "
+                     "Sangam cannot use it here.")}
 
 
 def detect_all() -> list[dict]:

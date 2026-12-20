@@ -499,11 +499,16 @@ def _parse_spoken_arithmetic(low: str) -> dict[str, Any] | None:
             return {"command": "gst_calc", "rate": float(rate),
                     "amount": float(amount)}
         return None
+    # P51B17-B: "500 rupaye me se 10 percent chhoot ke baad
+    # kitna dena padega" and "1000 par 10 percent chhoot ke
+    # baad keemat kitni hogi" fell through while the par /
+    # kitna forms answered.
     discount_tail = re.fullmatch(
-        r"(.+?)\s+(?:par|me|mein|पर|में)\s+(.+?)\s*"
+        r"(.+?)\s+(?:par|me\s+se|me|mein|पर|में)\s+(.+?)\s*"
         r"(?:%|percent|pratishat|प्रतिशत)\s+"
         r"(?:discount|chhoot|chhut|छूट)\s+ke\s+baad\s+"
-        r"kitna(?:\s+(?:dena\s+)?(?:hoga|hai|padega))?", low)
+        r"(?:kitna(?:\s+(?:dena\s+)?(?:hoga|hai|padega))?"
+        r"|keemat\s+kitni(?:\s+(?:hogi|hai))?)", low)
     if discount_tail:
         amount = _number_value(re.sub(
             r"\s+(?:rupees?|rupaye|रुपये|रुपए)$", "",
@@ -558,7 +563,9 @@ def _parse_spoken_arithmetic(low: str) -> dict[str, Any] | None:
     # with no rate or no period still falls through (never
     # fabricated).
     byaj = re.fullmatch(
-        r"(.+?)\s+(?:par|पर)\s+(.+?)\s*"
+        # P51B17-B: "5000 ka 12 percent byaj ek saal me
+        # kitna" fell through while the par form answered.
+        r"(.+?)\s+(?:par|ka|पर)\s+(.+?)\s*"
         r"(?:%|percent|pratishat|प्रतिशत)\s+"
         r"(?:saalana\s+)?(?:byaj|byaaj|ब्याज)\s+(.+?)\s+"
         r"(?:saal|saalon|years?|वर्ष)"
@@ -592,6 +599,68 @@ def _parse_spoken_arithmetic(low: str) -> dict[str, Any] | None:
                 and 0 < float(amount) <= 10**9:
             return {"command": "gst_calc", "rate": float(rate),
                     "amount": float(amount)}
+        return None
+    # P51B17-B: percent change between two stated values —
+    # "500 se 600 kitne percent badha", "600 se 500 kitne
+    # percent kam hua", "500 se 600 tak kitne percent ki
+    # badhotri hui" — fell through while "10 percent
+    # increase on 200" answered. Both values stated, so the
+    # change is exact; a zero base still routes onward.
+    pct_change = re.fullmatch(
+        r"(.+?)\s+se\s+(.+?)(?:\s+tak)?\s+kitn[ae]\s+"
+        r"(?:%|percent|pratishat|प्रतिशत)\s+(?:ki\s+)?"
+        r"(badha|badhi|badhotri|ghata|kam)"
+        r"(?:\s+(?:hua|hui|hoga|hai))?", low)
+    if pct_change:
+        base17 = _money_operand(pct_change.group(1))
+        new17 = _money_operand(pct_change.group(2))
+        if base17 is not None and new17 is not None \
+                and float(base17) > 0:
+            # "kitne percent kam" asks the size of the fall,
+            # so it answers positive, not a negative percent.
+            if pct_change.group(3) in ("ghata", "kam"):
+                expr17 = (f"(({base17})-({new17}))"
+                          f"/({base17})*100")
+            else:
+                expr17 = (f"(({new17})-({base17}))"
+                          f"/({base17})*100")
+            return {"command": "calculate",
+                    "expression": expr17}
+        return None
+    # P51B17-B: a stated percent added to / taken from a
+    # stated amount without the GST/chhoot word — "500 me
+    # 10 percent jodkar kitna hoga", "500 ka 10 percent
+    # badha kar kitna", "500 me se 10 percent ghata kar
+    # kitna bachega" — fell through while the GST/chhoot
+    # twins answered.
+    pct_jod_ghata = re.fullmatch(
+        r"(.+?)\s+(?:me\s+se|me(?:in)?|ka)\s+(.+?)\s*"
+        r"(?:%|percent|pratishat|प्रतिशत)\s+"
+        r"(jodkar|jod\s+kar|badha\s+kar|ghata\s+kar|"
+        r"kam\s+kar(?:ke)?|ghata\s+karke)\s+kitna"
+        r"(?:\s+(?:hoga|hai|bachega|bacha))?", low)
+    if pct_jod_ghata:
+        amount17 = _money_operand(pct_jod_ghata.group(1))
+        rate17 = _money_operand(pct_jod_ghata.group(2))
+        if amount17 is not None and rate17 is not None:
+            sign17 = ("+" if pct_jod_ghata.group(3).startswith(
+                ("jod", "badha")) else "-")
+            return {"command": "calculate",
+                    "expression": f"({amount17}){sign17}"
+                                  f"(({rate17}/100)*({amount17}))"}
+        return None
+    # P51B17-B: dozen/darjan — "ek darjan me kitne hote
+    # hain", "do darjan ande kitne hue" — fell through
+    # while every other exact count answered.
+    darjan = re.fullmatch(
+        r"(.+?)\s+(?:darjan|dozen)(?:\s+ande)?"
+        r"(?:\s+me(?:in)?)?\s+kitne"
+        r"(?:\s+(?:hote\s+hain|hue|hain|hai))?", low)
+    if darjan:
+        count17 = _money_operand(darjan.group(1))
+        if count17 is not None and float(count17) > 0:
+            return {"command": "calculate",
+                    "expression": f"({count17})*12"}
         return None
     # P51B14-B: "1000 ka 18 percent GST jodkar kitna hoga"
     # and "1000 me se 10 percent kam kitna bachega" fell
@@ -867,6 +936,7 @@ _HINDI_NUMBERS = {
     "shunya": 0, "ek": 1, "do": 2, "teen": 3, "chaar": 4, "char": 4,
     "paanch": 5, "panch": 5, "chhe": 6, "chhah": 6, "saat": 7,
     "aath": 8, "nau": 9, "das": 10, "gyarah": 11, "barah": 12,
+    "baarah": 12,  # P51B17-B: "baarah guna aath" fell through
     "terah": 13, "chaudah": 14, "pandrah": 15, "solah": 16,
     "satrah": 17, "atharah": 18, "unnis": 19, "bees": 20,
     # FIX16-E2E: 21-99 were mostly missing (only ikkees/baais),
@@ -1222,11 +1292,14 @@ def _parse_hindi_arithmetic(low: str) -> dict[str, Any] | None:
                     "expression": f"({value}){op}"}
         return None
     ka_pct = re.fullmatch(
-        r"(.+?)\s+(?:ka|का)\s+(.+?)\s*(?:%|percent|pratishat|प्रतिशत)"
+        # P51B17-B: "500 rupaye ke 20 percent kitne hue" /
+        # "das hazaar ke paanch percent kitne" fell through
+        # while the ka form answered — ke is the same ask.
+        r"(.+?)\s+(?:ka|ke|का|के)\s+(.+?)\s*(?:%|percent|pratishat|प्रतिशत)"
         # P51B14-B: "500 rupaye ka 10 percent kitna" fell
         # through while "500 ka 10 percent" answered — the
         # rupee word and the kitna tail were not accepted.
-        r"(?:\s+kitna(?:\s+(?:hota\s+hai|hoga|hai))?)?",
+        r"(?:\s+kitn[ae](?:\s+(?:hota\s+hai|hoga|hai|hue|huye))?)?",
         " ".join(tokens))
     if ka_pct:
         base = _number_value(re.sub(
@@ -1248,6 +1321,45 @@ def _parse_hindi_arithmetic(low: str) -> dict[str, Any] | None:
         if base is not None and pct is not None:
             return {"command": "calculate",
                     "expression": f"({pct}/100)*({base})"}
+        return None
+    # P51B17-B: the difference ask — "500 aur 300 ka antar",
+    # "paanch sau aur teen sau me antar kitna", "500 aur 300
+    # ke beech antar kitna hai" — and the ghata-kar
+    # subtraction "500 me se 200 ghata kar kitna bacha" fell
+    # through while "difference between 500 and 300" and
+    # "500 me se 200 ghatao" answered.
+    def _antar_operand(part):
+        value = _hindi_number_phrase(part.split())
+        if value is None:
+            digit = _number_value(part)
+            value = float(digit) if digit is not None else None
+        return value
+
+    antar = re.fullmatch(
+        r"(.+?)\s+(?:aur|और)\s+(.+?)\s+"
+        r"(?:ka|ke\s+beech|me(?:in)?)\s+antar", joined)
+    if antar:
+        left17 = _antar_operand(antar.group(1))
+        right17 = _antar_operand(antar.group(2))
+        if left17 is not None and right17 is not None:
+            hi17, lo17 = ((left17, right17)
+                          if left17 >= right17
+                          else (right17, left17))
+            return {"command": "calculate",
+                    "expression": f"{_fmt_num(hi17)}-"
+                                  f"{_fmt_num(lo17)}"}
+        return None
+    ghata_kar = re.fullmatch(
+        r"(.+?)\s+me(?:in)?\s+se\s+(.+?)\s+"
+        r"(?:ghata\s+kar|kam\s+karo|ghatao)"
+        r"(?:\s+kitna\s+(?:bacha|bachega|hai))?", joined)
+    if ghata_kar:
+        left17 = _antar_operand(ghata_kar.group(1))
+        right17 = _antar_operand(ghata_kar.group(2))
+        if left17 is not None and right17 is not None:
+            return {"command": "calculate",
+                    "expression": f"{_fmt_num(left17)}-"
+                                  f"{_fmt_num(right17)}"}
         return None
     # P51B10-B: "do aur teen kitna hota hai" / "दो और तीन कितना
     # होता है" fell through — aur/और between two number phrases
@@ -3581,8 +3693,13 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
         return {"command": "calculate",
                 "expression": f"({_years48h[saal_word48h.group(1)]})"
                               f"*(12)"}
+    # P51B17-B: "1 kilometre me kitne metre", "500 gram me
+    # kitne kilo" and "1 litre me kitne millilitre" fell
+    # through while the kilometer/meter/ml spellings and
+    # the kilo->gram direction answered.
     unit48h = re.fullmatch(
-        _num + r"\s*(km|kilometer|kilometers|किलोमीटर|meter|"
+        _num + r"\s*(km|kilometer|kilometers|kilometre|kilometres|"
+        r"किलोमीटर|meter|metre|metres|gram|grams|"
         # P51B10-B: "2 kilo me kitne gram", "5 feet me kitne
         # inch", "2 ghante me kitne second", "1 hafte me kitne
         # din" fell through while the km/litre forms worked.
@@ -3590,13 +3707,17 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
         r"फुट|फ़ुट|ghante|ghanta|minute|minutes|hafte|hafta|din) "
         # P51B14-B: "2.5 kilo kitne gram" (no "me") fell
         # through while "2 kilo me kitne gram" answered.
-        r"(?:(?:me|mein|में) )?(?:kitne|कितने) "
-        r"(meter|meters|मीटर|cm|centimeter|सेंटीमीटर|gram|grams|"
-        r"ग्राम|ml|millilitre|मिलीलीटर|inch|inches|इंच|second|"
-        r"seconds|din|ghante|minute|minutes)"
-        r"(?: hote hain| होते हैं| हैं| hai)?", low)
+        r"(?:(?:me|mein|में) )?(?:kitne|kitna|कितने) "
+        r"(meter|meters|metre|metres|मीटर|cm|centimeter|सेंटीमीटर|"
+        r"gram|grams|ग्राम|ml|millilitre|millilitres|मिलीलीटर|"
+        r"inch|inches|इंच|second|seconds|din|ghante|minute|"
+        r"minutes|kilo|kg|kilogram|kilograms)"
+        r"(?: hote hain| hota hai| होते हैं| हैं| hai)?", low)
     if unit48h:
         _units48h = {"किलोमीटर": "km", "मीटर": "meter",
+                     "kilometre": "km", "kilometres": "km",
+                     "metre": "meter", "metres": "meter",
+                     "millilitre": "ml", "millilitres": "ml",
                      "किलो": "kg", "kilo": "kg", "लीटर": "litre",
                      "सेंटीमीटर": "cm", "ग्राम": "gram",
                      "मिलीलीटर": "ml", "फुट": "foot",
@@ -3619,11 +3740,16 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
         r"sadhe|sade|saadhe|साढ़े|ek|do|teen|chaar|paanch|"
         r"एक|दो|तीन|चार|पाँच)"
         r"(?: (do|teen|chaar|दो|तीन|चार))?"
+        # P51B17-B: "ek minute me kitne second", "do litre
+        # me kitne millilitre", "teen kilometre me kitne
+        # metre" fell through while the digit twins answered.
         r" (kilo|kg|किलो|liter|litre|लीटर|ghante|ghanta|घंटे|घंटा|"
-        r"hafte|hafta|हफ़्ते|हफ्ते|din|दिन)"
+        r"hafte|hafta|हफ़्ते|हफ्ते|din|दिन|minute|minutes|"
+        r"kilometre|kilometres|kilometer|kilometers|km)"
         r"(?: (?:me|mein|में))? (?:kitne|कितने) "
-        r"(gram|ग्राम|ml|मिलीलीटर|minute|मिनट|second|सेकंड|"
-        r"ghante|घंटे|din|दिन)"
+        r"(gram|ग्राम|ml|millilitre|millilitres|मिलीलीटर|minute|"
+        r"मिनट|second|seconds|सेकंड|ghante|घंटे|din|दिन|"
+        r"metre|metres|meter|meters)"
         r"(?: hote hain| होते हैं| हैं| hai)?", low)
     if unit_word48h:
         _head48h = {"aadha": 0.5, "आधा": 0.5, "dedh": 1.5,
@@ -3659,7 +3785,9 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
                   "मिनट": "minute", "सेकंड": "second",
                   "घंटे": "hour", "दिन": "day",
                   "din": "day", "ghante": "hour",
-                  "ghanta": "hour"}
+                  "ghanta": "hour", "millilitre": "ml",
+                  "millilitres": "ml", "metre": "meter",
+                  "metres": "meter"}
         return {"command": "convert", "explicit": True,
                 "text": f"{_v48h:g} "
                         f"{_from48h.get(unit_word48h.group(3), unit_word48h.group(3))} to "

@@ -68,7 +68,11 @@ _DATE_FORMATS = ("%Y-%m-%d",
                  "%d %b %Y", "%d %B %Y", "%b %d, %Y", "%B %d, %Y",
                  # P51B10-B: "15-Aug-2026" (the bank/Excel export
                  # form) charted as categories, not dates.
-                 "%d-%b-%Y", "%d-%B-%Y")
+                 "%d-%b-%Y", "%d-%B-%Y",
+                 # P51B17-B: "15/Aug/2026" charted as
+                 # categories while "15-Aug-2026" made a
+                 # date line.
+                 "%d/%b/%Y", "%d/%B/%Y")
 # P51B10-B: a Hindi date column ("15 अगस्त 2026") likewise.
 _HINDI_MONTH_NUMBERS = {
     "जनवरी": 1, "फ़रवरी": 2, "फरवरी": 2, "मार्च": 3,
@@ -85,8 +89,10 @@ _HINDI_MONTH_NUMBERS = {
 # P51B13-B: the dash form ("15-जनवरी-2026" / "15-janvari-2026",
 # the bank/Excel shape) likewise charted as categories.
 _HINDI_DATE_RE = re.compile(
-    r"^(?:(\d{1,2})[\s\-]+(\S+?),?[\s\-]+(\d{4})"
-    r"|(\S+)[\s\-]+(\d{1,2}),?[\s\-]+(\d{4}))$")
+    # P51B17-B: the slash form ("15/agast/2026",
+    # "15/अगस्त/2026") likewise charted as categories.
+    r"^(?:(\d{1,2})[\s\-/]+([^\s\-/]+),?[\s\-/]+(\d{4})"
+    r"|([^\s\-/]+)[\s\-/]+(\d{1,2}),?[\s\-/]+(\d{4}))$")
 # FIX24-BACKEND: ₹ was missing from the currency symbols, so
 # rupee amounts — the common case for this user — never
 # normalised while $/€/£/¥ amounts did.
@@ -1417,6 +1423,10 @@ def _parse_date(value: object) -> datetime | None:
     text = re.sub(r"(\d{1,2})(?:st|nd|rd|th)\b", r"\1", text,
                   flags=re.IGNORECASE)
     text = re.sub(r"([A-Za-z]{3,9}),\s+(\d{4})$", r"\1 \2", text)
+    # P51B17-B: "15 sept 2026" charted as categories while
+    # "15 sep 2026" made a date line and documents/sheet
+    # read both — strptime's %b does not know "sept".
+    text = re.sub(r"\bsept\b", "sep", text, flags=re.IGNORECASE)
     for fmt in _DATE_FORMATS:
         try:
             return datetime.strptime(text, fmt)
