@@ -1048,9 +1048,11 @@ export function enhanceCodeBlocks(container) {
           }, 1600);
         } catch (err) {
           copyBtn.innerHTML = '<i class="fa-solid fa-xmark" aria-hidden="true"></i>';
+          copyBtn.classList.add('copy-failed');
           copyBtn.setAttribute('aria-label', 'Copy failed');
 
           setTimeout(() => {
+            copyBtn.classList.remove('copy-failed');
             copyBtn.innerHTML = '<i class="fa-regular fa-copy" aria-hidden="true"></i>';
             copyBtn.setAttribute('aria-label', 'Copy code');
           }, 1600);

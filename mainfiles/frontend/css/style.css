@@ -1915,6 +1915,7 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
 .copy-code-btn:hover{background:var(--code-block-btn-hover-bg); color:var(--text-primary); border-color:var(--text-tertiary);}
 /* P51B23-C: beat equal-specificity toolbar rule below. */
 .code-block-controls .copy-code-btn.copied{color:var(--success);}
+.code-block-controls .copy-code-btn.copy-failed{color:var(--danger);}
 .code-block pre{margin:0; overflow-x:auto;}
 .code-block-controls{display:flex; flex-wrap:wrap; justify-content:flex-end; gap:var(--space-3); padding:var(--space-3) var(--space-4);}
 .code-block-controls [hidden]{display:none;}
@@ -5925,17 +5926,16 @@ body[data-code-theme="github-dark"]{
   --hljs-number:#79c0ff;--hljs-comment:#8b949e;--hljs-title:#d2a8ff;
   --hljs-type:#ffa657;--hljs-attr:#79c0ff;--hljs-variable:#ffa657;
   }
-/* P51B23-C: cross code theme flips success/focus/accent too
-   (was text only; Run/focus/success measured 1.26-2.53). */
+/* P51B23-C cross code theme flips success/danger/focus/accent. */
 :root[data-theme="dark"] body[data-code-theme="github"] .code-block,
 :root[data-theme="oled"] body[data-code-theme="github"] .code-block{
   --text-primary:#262019;--text-secondary:#4A4234;--text-tertiary:#5C5344;
-  --success:#176324;--focus-ring:var(--text-primary);
+  --success:#176324;--danger:#A02C2C;--focus-ring:var(--text-primary);
   --accent-soft:color-mix(in srgb,var(--accent)40%,#262019);
 }
 :root[data-theme="light"] body[data-code-theme="github-dark"] .code-block{
   --text-primary:#EFE7D8;--text-secondary:#B4AA97;--text-tertiary:#B0A58F;
-  --success:#54C07E;--focus-ring:var(--text-primary);
+  --success:#54C07E;--danger:#F07F7F;--focus-ring:var(--text-primary);
   --accent-soft:color-mix(in srgb,var(--accent)40%,#EFE7D8);
 }
 /* FIX10-UI: required mark (surface pass). */
