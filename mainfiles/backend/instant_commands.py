@@ -529,6 +529,30 @@ def _parse_spoken_arithmetic(low: str) -> dict[str, Any] | None:
             return {"command": "gst_calc", "rate": float(rate),
                     "amount": float(amount)}
         return None
+    # P51B15-B: the GST-inclusive ask in Hinglish — "1180
+    # rupaye me 18 percent GST kitna hai" / "1180 rupaye GST
+    # sahit hai 18 percent par asal keemat kitni" — fell
+    # through while "gst included 1180 at 18 percent"
+    # answered. Rate stated, sum exact.
+    gst_sahit = re.fullmatch(
+        r"(.+?)\s+(?:rupaye\s+)?me(?:in)?\s+(.+?)\s*"
+        r"(?:%|percent|pratishat)\s+gst\s+kitna"
+        r"(?:\s+(?:hai|hoga))?", low) or re.fullmatch(
+        r"(.+?)\s+(?:rupaye\s+)?gst\s+sahit\s+hai\s+(.+?)\s*"
+        r"(?:%|percent|pratishat)\s+par\s+asal\s+keemat\s+"
+        r"kitni(?:\s+(?:hai|hogi))?", low)
+    if gst_sahit:
+        amount = _number_value(re.sub(
+            r"\s+(?:rupees?|rupaye|रुपये|रुपए)$", "",
+            gst_sahit.group(1)))
+        rate = _number_value(gst_sahit.group(2))
+        if amount is not None and rate is not None \
+                and 0 <= float(rate) <= 100 \
+                and 0 < float(amount) <= 10**9:
+            return {"command": "gst_reverse",
+                    "rate": float(rate),
+                    "amount": float(amount)}
+        return None
     pct_kam = re.fullmatch(
         r"(.+?)\s+me(?:in)?\s+se\s+(.+?)\s*"
         r"(?:%|percent|pratishat)\s+kam\s+kitna\s+"
@@ -909,6 +933,20 @@ def _hindi_number_phrase(tokens: list[str]) -> float | None:
     elif tokens[0] in ("sadhe", "sade", "saadhe", "साढ़े",
                        "paune", "पौने") \
             and len(tokens) >= 2:
+        # P51B15-B: "paune sau kitna hota hai" / "paune lakh
+        # kitna hota hai" fell through while "sava sau" /
+        # "sava lakh" answered — paune before a bare scale
+        # is three-quarters of it.
+        if tokens[0] in ("paune", "पौने") \
+                and tokens[1] in _HINDI_SCALES:
+            frac, rest = 0.75, tokens[1:]
+            total = frac * _HINDI_SCALES[rest[0]]
+            if len(rest) == 1:
+                return total
+            remainder = _hindi_number_phrase(rest[1:])
+            if remainder is None or remainder >= _HINDI_SCALES[rest[0]]:
+                return None
+            return total + remainder
         unit = _HINDI_NUMBERS.get(tokens[1])
         if unit is None or not 1 <= unit <= 99:
             return None
@@ -999,11 +1037,93 @@ def _parse_hindi_arithmetic(low: str) -> dict[str, Any] | None:
             return {"command": "calculate",
                     "expression": f"({base}){sign}({base})*({pct})/100"}
         return None
+    # P51B15-B: scale-to-scale asks — "1 lakh me kitne
+    # hazaar hote hain", "ek lakh me kitne hazaar hote
+    # hain" (which the converter answered with a bogus
+    # unknown-unit "me" refusal), "1 crore me kitne lakh",
+    # "10 lakh me kitne crore" — fell through / mis-answered
+    # while "1 lakh kitna hota hai" answered. Both scales
+    # named, so the ratio is exact.
+    scale_conv = re.fullmatch(
+        r"(.+?)\s+(sau|hundred|hazaar|hazar|thousand|lakh|lac|"
+        r"crore|सौ|हजार|हज़ार|लाख|करोड़)\s+me(?:in)?\s+kitne\s+"
+        r"(sau|hundred|hazaar|hazar|thousand|lakh|lac|crore|सौ|"
+        r"हजार|हज़ार|लाख|करोड़)(?:\s+(?:hote\s+hain|hota\s+hai|"
+        r"honge|hai))?", joined)
+    if scale_conv:
+        scales15 = {"sau": 100, "hundred": 100, "सौ": 100,
+                    "hazaar": 1_000, "hazar": 1_000,
+                    "thousand": 1_000, "हजार": 1_000,
+                    "हज़ार": 1_000, "lakh": 100_000,
+                    "lac": 100_000, "लाख": 100_000,
+                    "crore": 10_000_000, "करोड़": 10_000_000}
+        amount15 = _hindi_number_phrase(
+            f"{scale_conv.group(1)} {scale_conv.group(2)}".split())
+        if amount15 is None:
+            digit15 = _number_value(scale_conv.group(1))
+            if digit15 is not None:
+                amount15 = (float(digit15)
+                            * scales15[scale_conv.group(2)])
+        if amount15 is not None and amount15 >= 0:
+            return {"command": "calculate",
+                    "expression": f"({ _fmt_num(amount15)})/"
+                                  f"({scales15[scale_conv.group(3)]})"}
+        return None
+    # P51B15-B: "das me se teen gaya kitna bacha" / "10 me
+    # se 3 gaya" — the spoken subtraction — fell through
+    # while "das me se teen kam" style percent forms and
+    # "paanch aur teen" (plus) answered. Both sides must
+    # parse as numbers.
+    gaya = re.fullmatch(
+        r"(.+?)\s+me(?:in)?\s+se\s+(.+?)\s+gaya"
+        r"(?:\s+kitna\s+(?:bacha|bachega|hai))?", joined)
+    if gaya:
+        def _gaya_operand(part):
+            value = _hindi_number_phrase(part.split())
+            if value is None:
+                digit = _number_value(part)
+                value = float(digit) if digit is not None else None
+            return value
+        left15 = _gaya_operand(gaya.group(1))
+        right15 = _gaya_operand(gaya.group(2))
+        if left15 is not None and right15 is not None:
+            return {"command": "calculate",
+                    "expression": f"{_fmt_num(left15)}-"
+                                  f"{_fmt_num(right15)}"}
+        return None
+    # P51B15-B: "200 ka chautha hissa kitna hai" / "200 ka
+    # teesra hissa" fell through while "200 ka aadha"
+    # answered — the named fraction of a number.
+    hissa = re.fullmatch(
+        r"(.+?)\s+(?:ka|का)\s+(dusra|दूसरा|teesra|तीसरा|"
+        r"chautha|चौथा|paanchva|panchva|पाँचवाँ|chhatha|छठा|"
+        r"saatva|सातवाँ|aathva|आठवाँ|nauva|नौवाँ|dasva|दसवाँ)"
+        r"\s+(?:hissa|हिस्सा)(?:\s+kitna(?:\s+(?:hai|hoga))?)?",
+        joined)
+    if hissa:
+        value = _number_value(hissa.group(1))
+        if value is None:
+            hindi = _hindi_number_phrase(hissa.group(1).split())
+            value = _fmt_num(hindi) if hindi is not None else None
+        if value is not None:
+            denom = {"dusra": 2, "दूसरा": 2, "teesra": 3,
+                     "तीसरा": 3, "chautha": 4, "चौथा": 4,
+                     "paanchva": 5, "panchva": 5, "पाँचवाँ": 5,
+                     "chhatha": 6, "छठा": 6, "saatva": 7,
+                     "सातवाँ": 7, "aathva": 8, "आठवाँ": 8,
+                     "nauva": 9, "नौवाँ": 9, "dasva": 10,
+                     "दसवाँ": 10}[hissa.group(2)]
+            return {"command": "calculate",
+                    "expression": f"({value})/{denom}"}
+        return None
     # FIX17-E2E: '50 ka aadha/dugna', '144 ka vargmool',
     # '200 ka 10 percent' (digit or Hindi-word amounts).
     ka = re.fullmatch(
+        # P51B15-B: "teen ka varg" / "5 ka varg kitna hota
+        # hai" fell through while "9 ka vargmool" answered.
         r"(.+?)\s+(?:ka|का)\s+(aadha|aadhaa|आधा|dugna|दुगना|"
-        r"tiguna|तिगुना|vargmool|वर्गमूल)", " ".join(tokens))
+        r"tiguna|तिगुना|vargmool|वर्गमूल|varg|वर्ग)",
+        " ".join(tokens))
     if ka:
         value = _number_value(ka.group(1))
         if value is None:
@@ -1013,6 +1133,9 @@ def _parse_hindi_arithmetic(low: str) -> dict[str, Any] | None:
             word = ka.group(2)
             if word in ("vargmool", "वर्गमूल"):
                 return {"command": "square_root", "value": value}
+            if word in ("varg", "वर्ग"):
+                return {"command": "calculate",
+                        "expression": f"({value})*({value})"}
             op = ("/2" if word in ("aadha", "aadhaa", "आधा")
                   else "*2" if word in ("dugna", "दुगना") else "*3")
             return {"command": "calculate",

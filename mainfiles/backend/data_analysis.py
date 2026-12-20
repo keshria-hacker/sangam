@@ -109,7 +109,12 @@ _NUMBER_CLEAN_RE = re.compile(
     # P51B14-B: "1.5 hazaar rupaye" typed text while "1.5
     # lakh" / "1.5 हजार" counted — the roman hazaar spelling
     # was missing from the digit-scale suffix.
-    r"\s*(%|/-|(?:lakh|lac|crore|hazaar|hazar|लाख|करोड़|हजार|हज़ार)"
+    # P51B15-B: "Rs 2 thousand" / "₹2 thousand rupees" typed
+    # text and documents truncated them to "Rs 2" / "₹2" — a
+    # smaller amount than stated — while "2 thousand rupees"
+    # and "Rs 2 lakh" counted. The currency prefix makes the
+    # scale unambiguous.
+    r"\s*(%|/-|(?:lakh|lac|crore|hazaar|hazar|thousand|hundred|लाख|करोड़|हजार|हज़ार)"
     r"(?:\s+(?:(?:rupees?|rupaye|rupya|rupay)|rs\.?|रुपये|रुपए|रुपया|रूपये|रूपए))?"
     # P51B12-B: "500 dollars" / "500 euros" typed text while
     # "$500" / "€500" counted.
@@ -174,9 +179,19 @@ def _fraction_amount(text: str) -> float | None:
         if not middle:
             return None
         if middle in _FRACTION_SCALES and not scale_word:
-            if head not in ("sava", "सवा"):
+            # P51B15-B: "paune sau" (75) / "paune lakh" /
+            # "पौने सौ रुपये" typed text / #VALUE! and
+            # documents read the contained "सौ रुपये" (a
+            # larger amount than stated), while the sava
+            # twin ("sava sau" = 125) counted everywhere.
+            # Paune before a bare scale is three-quarters
+            # of it, as sava is one-and-a-quarter.
+            if head in ("sava", "सवा"):
+                value = 1 + _FRACTION_OFFSETS[head]
+            elif head in ("paune", "पौने"):
+                value = 0.75
+            else:
                 return None
-            value = 1 + _FRACTION_OFFSETS[head]
             scale_word = middle
         elif middle in _SMALL_WORD_NUMBERS:
             value = (_SMALL_WORD_NUMBERS[middle]
@@ -314,6 +329,21 @@ def _compound_amount(text: str) -> float | None:
     parts: list[tuple[float, float]] = []
     i = 0
     while i < len(tokens):
+        # P51B15-B: the Indian-English invoice form joins the
+        # parts with "and" ("five hundred and fifty rupees",
+        # "one lakh and fifty thousand rupees") and Hindi
+        # with aur/और ("paanch sau aur pachaas rupaye",
+        # "पाँच सौ और पचास रुपये") — typed text / #VALUE!,
+        # and documents kept only the smaller second part,
+        # while the same sum without the joining word
+        # counted. The connector only joins two scale parts;
+        # the descending-scale and rupee-tail rules below
+        # still decide, so plain quantities never count.
+        if tokens[i] in ("and", "aur", "और"):
+            if not parts or i == len(tokens) - 1:
+                return None
+            i += 1
+            continue
         head = tokens[i]
         value: float | None = None
         used = 1
@@ -323,9 +353,13 @@ def _compound_amount(text: str) -> float | None:
             small = (_SMALL_WORD_NUMBERS.get(tokens[i + 1])
                      if i + 1 < len(tokens) else None)
             if small is None:
-                if head not in ("sava", "सवा"):
+                if head in ("sava", "सवा"):
+                    value = 1 + _FRACTION_OFFSETS[head]
+                elif head in ("paune", "पौने") and i + 1 < len(tokens) \
+                        and tokens[i + 1] in _FRACTION_SCALES:
+                    value = 0.75
+                else:
                     return None
-                value = 1 + _FRACTION_OFFSETS[head]
             else:
                 value = small + _FRACTION_OFFSETS[head]
                 used = 2
@@ -399,8 +433,35 @@ def _percent_amount(text: str) -> float | None:
     except ValueError:
         value = _word_number(head)
         if value is None:
-            return None
+            # P51B15-B: a fraction percent ("sade teen
+            # percent" = 3.5%, "dedh percent", "aadha
+            # percent", "paune do percent", "साढ़े तीन
+            # प्रतिशत") was #VALUE! in the sheet and
+            # documents read the contained "teen percent"
+            # (a smaller rate than stated), while "500 ka
+            # sade teen percent" already answered instantly
+            # and "das percent" counted.
+            value = _fraction_value(head)
+            if value is None:
+                return None
     return value / 100
+
+
+def _fraction_value(head: str) -> float | None:
+    """A bare Hindi fraction value: dedh=1.5, sade teen=3.5,
+    paune do=1.75, sava=1.25, aadha=0.5 (roman or Devanagari)."""
+    tokens = head.strip().lower().split()
+    if len(tokens) == 1:
+        if tokens[0] in _FRACTION_WORDS:
+            return _FRACTION_WORDS[tokens[0]]
+        if tokens[0] in ("sava", "सवा"):
+            return 1.25
+        return None
+    if len(tokens) == 2 and tokens[0] in _FRACTION_OFFSETS:
+        small = _SMALL_WORD_NUMBERS.get(tokens[1])
+        if small is not None:
+            return small + _FRACTION_OFFSETS[tokens[0]]
+    return None
 
 
 # P51B12-B: paise amounts ("500 paise", "50 पैसे", "pachaas
@@ -411,12 +472,25 @@ def _percent_amount(text: str) -> float | None:
 _PAISE_WORD = r"(?:paise|paisa|पैसे|पैसा)"
 _RUPEE_WORD = (r"(?:rupees?|rupaye|rupya|rupay|rs\.?|रुपये|"
                r"रुपए|रुपया|रूपये|रूपए)")
+# P51B15-B: the same sum said in words — "paanch rupaye
+# pachaas paise", "पाँच रुपये पचास पैसे", "five rupees fifty
+# paise", "500 rupaye pachaas paise", "500 rupees and 50
+# paise" — typed text / #VALUE! and documents split it into
+# two amounts, while the digit form counted. Either side may
+# be digits or a word number; "and"/aur/और may join them.
 _PAISE_RE = re.compile(
-    r"^(?:([0-9][0-9,]*(?:\.[0-9]*)?)\s+" + _RUPEE_WORD
-    + r"\s+([0-9][0-9,]*(?:\.[0-9]*)?)\s+" + _PAISE_WORD
+    r"^(?:(.+?)\s+" + _RUPEE_WORD
+    + r"\s+(?:(?:and|aur|और)\s+)?(.+?)\s+" + _PAISE_WORD
     + r"|([0-9][0-9,]*(?:\.[0-9]*)?)\s+" + _PAISE_WORD
     + r"|(\S+)\s+" + _PAISE_WORD + r")$",
     re.IGNORECASE)
+
+
+def _digit_or_word(text: str) -> float | None:
+    try:
+        return float(text.replace(",", ""))
+    except ValueError:
+        return _word_number(text)
 
 
 def _paise_amount(text: str) -> float | None:
@@ -424,8 +498,15 @@ def _paise_amount(text: str) -> float | None:
     if not match:
         return None
     if match.group(1) is not None:
-        return (float(match.group(1).replace(",", ""))
-                + float(match.group(2).replace(",", "")) / 100)
+        rupees = _digit_or_word(match.group(1).strip())
+        if rupees is None:
+            # "five hundred rupees fifty paise": the rupee
+            # side may itself be a scale amount.
+            rupees = _word_amount(match.group(1).strip())
+        paise = _digit_or_word(match.group(2).strip())
+        if rupees is None or paise is None:
+            return None
+        return rupees + paise / 100
     if match.group(3) is not None:
         return float(match.group(3).replace(",", "")) / 100
     value = _WORD_NUMBERS.get(match.group(4).lower())
@@ -439,7 +520,8 @@ _NUMBER_MULTIPLIERS = {"lakh": 100_000, "lac": 100_000,
                        "crore": 10_000_000, "लाख": 100_000,
                        "करोड़": 10_000_000, "हजार": 1_000,
                        "हज़ार": 1_000, "hazaar": 1_000,
-                       "hazar": 1_000}
+                       "hazar": 1_000, "thousand": 1_000,
+                       "hundred": 100}
 
 
 class DataAnalysisError(ValueError):

@@ -96,10 +96,14 @@ _DATE_RE = re.compile(
     + r",?[\s\-]\d{4}"
     # P51B5-B: a Hindi date ("15 अगस्त 2026") extracted as
     # nothing while its English twin worked.
-    r"|\d{1,2}[\s\-]+(?:" + _HINDI_MONTHS + r"|"
-    + _HINGLISH_MONTHS + r"),?[\s\-]+\d{4}"
+    # P51B15-B: the ordinal on a Hindi/Hinglish month date
+    # ("15th agast 2026", "15th अगस्त 2026", "agast 15th
+    # 2026") extracted as nothing while Analyze and the
+    # sheet already read it and "15th August 2026" worked.
+    r"|\d{1,2}(?:st|nd|rd|th)?[\s\-]+(?:" + _HINDI_MONTHS
+    + r"|" + _HINGLISH_MONTHS + r"),?[\s\-]+\d{4}"
     r"|(?:" + _HINDI_MONTHS + r"|" + _HINGLISH_MONTHS
-    + r")\s+\d{1,2},?\s+\d{4})\b",
+    + r")\s+\d{1,2}(?:st|nd|rd|th)?,?\s+\d{4})\b",
     re.IGNORECASE
 )
 # P51B7-C: the shape alone extracted impossible calendar dates
@@ -179,8 +183,13 @@ _MONEY_RE = re.compile(
     r"\b" + _AMOUNT + r"\s?(?:" + _ROMAN_RUPEE + r"|"
     + _HINDI_RUPEE + r")\s+" + _AMOUNT + r"\s?" + _PAISE +
     r"|\b" + _AMOUNT + r"\s?" + _PAISE +
+    # P51B15-B: "₹1.5 hazaar" / "Rs 2 thousand" / "₹2
+    # thousand rupees" truncated to "₹1.5" / "Rs 2" / "₹2" —
+    # a smaller amount than stated — while Analyze read the
+    # hazaar form and "Rs 2 lakh" counted whole.
     r"|(?:\$|£|€|₹|\b(?:USD|INR|Rs)\.?\s?)\s?" + _AMOUNT +
-    r"(?:\s?(?:lakh|lakhs|crore|crores)(?:\s?" + _ROMAN_RUPEE + r")?"
+    r"(?:\s?(?:lakh|lakhs|crore|crores|hazaar|hazar|thousand|hundred)"
+    r"(?:\s?" + _ROMAN_RUPEE + r")?"
     r"|\s?" + _HINDI_SCALE + r"(?:\s?" + _HINDI_RUPEE + r")?"
     r"|\s?" + _HINDI_RUPEE + r")?"
     r"|\b" + _AMOUNT + r"\s?(?:USD|EUR|GBP|INR|" + _ROMAN_RUPEE
@@ -208,7 +217,13 @@ _MONEY_RE = re.compile(
     # no invoice slash) extracted as nothing.
     r"|" + _HINDI_RUPEE + r"\s?" + _AMOUNT +
     r"(?:\s?" + _HINDI_SCALE + r")?"
-    r"|\b" + _ROMAN_RUPEE + r"\s" + _AMOUNT + r"\b",
+    r"|\b" + _ROMAN_RUPEE + r"\s" + _AMOUNT + r"\b"
+    # P51B15-B: digit parts joined by and/aur ("1 lakh and
+    # 50 thousand rupees") split into two amounts.
+    r"|\b" + _AMOUNT
+    + r"\s?(?:lakh|lakhs|crore|crores|hazaar|hazar|thousand|hundred)"
+    r"\s+(?:and|aur)\s+" + _AMOUNT
+    + r"(?:\s?(?:thousand|hundred))?\s" + _ROMAN_RUPEE + r"\b",
     re.IGNORECASE)
 # P51B5-B: "10 प्रतिशत" / "10 percent" extracted as nothing.
 # P51B13-B: the non-round Hindi numbers (पच्चीस = 25) were
@@ -266,7 +281,44 @@ _ROMAN_SCALE = (r"(?:(?:lakh|lakhs|lac|crore|crores|hazaar|hazar)"
                 r"(?:\s+" + _ROMAN_RUPEE + r")?"
                 r"|(?:thousand|sau|hundred)\s+" + _ROMAN_RUPEE + r")")
 _MONEY_WORD_RE = re.compile(
-    _HINDI_WORD_NUM + r"(?:\s+" + _HINDI_WORD_NUM + r")*"
+    # P51B15-B: parts joined by and/aur/और — the
+    # Indian-English invoice form ("five hundred and fifty
+    # rupees", "one lakh and fifty thousand rupees", "two
+    # thousand and twenty six rupees") and its Hindi twin
+    # ("paanch sau aur pachaas rupaye", "पाँच सौ और पचास
+    # रुपये") — kept only the smaller second part, while
+    # the same sum without the joining word counted whole.
+    # The rupee word must close it, so a plain quantity
+    # ("five hundred and fifty people") never counts.
+    # These compound alternatives come first: finditer
+    # takes the first alternative that matches at a
+    # position, so a simple alt would consume the first
+    # part and the wider span would never be found.
+    r"\b" + _ROMAN_WORD_AMOUNT
+    + r"\s+(?:lakh|lakhs|lac|crore|crores|hazaar|hazar|thousand|sau|hundred)"
+    r"\s+(?:and|aur)\s+" + _ROMAN_WORD_AMOUNT
+    + r"(?:\s+(?:thousand|sau|hundred))?\s+" + _ROMAN_RUPEE
+    + r"(?:\s+(?:only|matra))?\b"
+    r"|" + _HINDI_WORD_NUM
+    + r"\s+(?:लाख|करोड़|हजार|हज़ार|सौ)\s+और\s+" + _HINDI_WORD_NUM
+    + r"(?:\s+(?:हजार|हज़ार|सौ))?\s+" + _HINDI_RUPEE
+    + r"(?:\s+(?:मात्र|only))?"
+    # P51B15-B: rupee+paise said in words ("paanch rupaye
+    # pachaas paise", "five rupees fifty paise", "500
+    # rupaye pachaas paise", "500 rupees and 50 paise",
+    # "पाँच रुपये पचास पैसे") split into two amounts while
+    # the digit form counted as one.
+    r"|\b(?:\d+(?:\.\d+)?|" + _ROMAN_WORD_AMOUNT
+    + r"(?:\s+(?:sau|hundred|thousand|hazaar|hazar|lakh|lac|crore))?)\s+"
+    + _ROMAN_RUPEE + r"\s+(?:(?:and|aur)\s+)?"
+    r"(?:\d+(?:\.\d+)?|" + _ROMAN_WORD_AMOUNT + r")\s+"
+    + _PAISE + r"\b"
+    r"|(?:\d+(?:\.\d+)?|" + _HINDI_WORD_NUM
+    + r"(?:\s+(?:सौ|हजार|हज़ार|लाख|करोड़))?)\s+"
+    + _HINDI_RUPEE + r"\s+(?:और\s+)?"
+    r"(?:\d+(?:\.\d+)?|" + _HINDI_WORD_NUM + r")\s+"
+    r"(?:पैसे|पैसा)"
+    r"|" + _HINDI_WORD_NUM + r"(?:\s+" + _HINDI_WORD_NUM + r")*"
     # P51B11-B: "पाँच लाख" (word number + scale, no rupee
     # word) extracted as nothing while digit "1 लाख" counted.
     r"\s+(?:(?:लाख|करोड़|हजार|हज़ार)(?:\s+" + _HINDI_RUPEE + r")?"
@@ -300,39 +352,69 @@ _MONEY_WORD_RE = re.compile(
 # or rupee word must follow, so "सवा लाख लोग" (a headcount, no
 # rupee word, scale present — same reading as digit "1 लाख")
 # matches the digit form's existing behaviour.
+# P51B15-B: paune before a bare scale ("paune sau rupaye"
+# = 75, "paune lakh", "पौने सौ रुपये") extracted as nothing
+# or the contained "सौ रुपये" (larger than stated), while
+# the sava twin counted; and a fraction amount closed by
+# only/मात्र ("sade teen lakh rupaye only", "साढ़े तीन लाख
+# रुपये मात्र") also reported the contained smaller reading
+# beside it, because only the inner span carried the tail.
 _MONEY_FRACTION_RE = re.compile(
-    r"(?:(?:डेढ़|ढाई|आधा|सवा(?:\s+" + _HINDI_WORD_NUM + r")?)\s+"
-    r"|(?:पौने|साढ़े)\s+" + _HINDI_WORD_NUM + r"\s+)"
+    r"(?:(?:डेढ़|ढाई|आधा|सवा(?:\s+" + _HINDI_WORD_NUM + r")?"
+    r"|पौने(?:\s+" + _HINDI_WORD_NUM + r")?)\s+"
+    r"|साढ़े\s+" + _HINDI_WORD_NUM + r"\s+)"
     + _HINDI_SCALE + r"(?:\s+" + _HINDI_RUPEE + r")?"
+    r"(?:\s+(?:मात्र|only))?"
     # P51B11-B: fraction + सौ ("डेढ़ सौ रुपये" = 150) extracted
     # as the contained "सौ रुपये" — a smaller amount than
     # stated; "पौने तीन सौ रुपये" as "तीन सौ रुपये" (larger).
     # सौ needs the rupee word (a bare hundred is a quantity).
-    r"|(?:(?:डेढ़|ढाई|आधा|सवा(?:\s+" + _HINDI_WORD_NUM + r")?)\s+"
-    r"|(?:पौने|साढ़े)\s+" + _HINDI_WORD_NUM + r"\s+)"
-    r"सौ\s+" + _HINDI_RUPEE +
-    r"|(?:डेढ़|ढाई|सवा|आधा)\s+" + _HINDI_RUPEE +
+    r"|(?:(?:डेढ़|ढाई|आधा|सवा(?:\s+" + _HINDI_WORD_NUM + r")?"
+    r"|पौने(?:\s+" + _HINDI_WORD_NUM + r")?)\s+"
+    r"|साढ़े\s+" + _HINDI_WORD_NUM + r"\s+)"
+    r"सौ\s+" + _HINDI_RUPEE + r"(?:\s+(?:मात्र|only))?"
+    r"|(?:डेढ़|ढाई|सवा|आधा)\s+" + _HINDI_RUPEE
+    + r"(?:\s+(?:मात्र|only))?" +
     # P51B12-B: Hinglish fraction money ("dedh hazaar rupaye",
     # "sava do lakh", "paune chaar hazaar rupaye") extracted
     # as nothing / the contained word amount, while Analyze
     # and the sheet counted it. sau/hundred need the rupee
     # word, as with सौ.
     r"|\b(?:(?:dedh|dhai|aadha|sava(?:\s+" + _ROMAN_WORD_NUM
-    + r")?)\s+|(?:paune|sadhe|sade|saadhe)\s+" + _ROMAN_WORD_NUM + r"\s+)"
+    + r")?|paune(?:\s+" + _ROMAN_WORD_NUM + r")?)\s+"
+    r"|(?:sadhe|sade|saadhe)\s+" + _ROMAN_WORD_NUM + r"\s+)"
     r"(?:(?:lakh|lac|crore|hazaar|hazar)"
     r"(?:\s+" + _ROMAN_RUPEE + r")?"
-    r"|thousand\s+" + _ROMAN_RUPEE + r")\b"
+    r"|thousand\s+" + _ROMAN_RUPEE + r")"
+    r"(?:\s+(?:only|matra|मात्र))?\b"
     r"|\b(?:(?:dedh|dhai|aadha|sava(?:\s+" + _ROMAN_WORD_NUM
-    + r")?)\s+|(?:paune|sadhe|sade|saadhe)\s+" + _ROMAN_WORD_NUM + r"\s+)"
-    r"(?:sau|hundred)\s+" + _ROMAN_RUPEE + r"\b"
-    r"|\b(?:dedh|dhai|sava|aadha)\s+" + _ROMAN_RUPEE + r"\b",
+    + r")?|paune(?:\s+" + _ROMAN_WORD_NUM + r")?)\s+"
+    r"|(?:sadhe|sade|saadhe)\s+" + _ROMAN_WORD_NUM + r"\s+)"
+    r"(?:sau|hundred)\s+" + _ROMAN_RUPEE
+    + r"(?:\s+(?:only|matra|मात्र))?\b"
+    r"|\b(?:dedh|dhai|sava|aadha)\s+" + _ROMAN_RUPEE
+    + r"(?:\s+(?:only|matra|मात्र))?\b",
     re.IGNORECASE)
 # P51B13-B: percent said in words — "ten percent", "das
 # percent", "10 pratishat", "twenty five percent" — extracted
 # as nothing while "10 percent" and "दस प्रतिशत" counted.
+# P51B15-B: a fraction percent ("sade teen percent",
+# "dedh percent", "aadha percent", "paune do percent",
+# "साढ़े तीन प्रतिशत", "डेढ़ प्रतिशत") extracted as nothing
+# or the contained "teen percent" — a smaller rate than
+# stated — while "das percent" counted and the instant
+# command already valued "500 ka sade teen percent".
 _PERCENT_RE = re.compile(
     r"\b\d+(?:\.\d+)?\s?(?:%|percent\b|pratishat\b|प्रतिशत)"
+    r"|(?:डेढ़|ढाई|आधा|सवा(?:\s+" + _HINDI_WORD_NUM + r")?"
+    r"|पौने(?:\s+" + _HINDI_WORD_NUM + r")?"
+    r"|साढ़े\s+" + _HINDI_WORD_NUM + r")"
+    r"\s+(?:प्रतिशत|percent\b|pratishat\b)"
     r"|" + _HINDI_WORD_NUM + r"\s+(?:प्रतिशत|percent\b|pratishat\b)"
+    r"|\b(?:dedh|dhai|aadha|sava(?:\s+" + _ROMAN_WORD_NUM + r")?"
+    r"|paune(?:\s+" + _ROMAN_WORD_NUM + r")?"
+    r"|(?:sadhe|sade|saadhe)\s+" + _ROMAN_WORD_NUM + r")"
+    r"\s+(?:percent|pratishat|प्रतिशत)\b"
     r"|\b" + _ROMAN_WORD_AMOUNT
     + r"\s+(?:percent|pratishat|प्रतिशत)\b", re.IGNORECASE)
 _NUMBER_RE = re.compile(r"-?\b\d[\d,]*(?:\.\d+)?\b")
@@ -694,7 +776,19 @@ def _money_spans(text: str) -> list[tuple[int, int, str]]:
         if merged:
             p_start, p_end, p_value = merged[-1]
             gap = (text or "")[p_end:start]
-            if (gap and not gap.strip()
+            # P51B15-B: digit parts joined by and/aur ("1 lakh
+            # and 50 thousand rupees") split into two amounts
+            # — the simple alternative consumed "1 lakh"
+            # first. An and/aur gap only joins when the
+            # second part closes with the rupee word (the
+            # invoice form), so two amounts merely listed
+            # with "and" stay separate.
+            joined = bool(re.fullmatch(
+                r"\s+(?:and|aur|और)\s+", gap, re.IGNORECASE)) \
+                and bool(re.search(
+                    r"(?:rupees?|rupaye|रुपये|रुपए)$", value,
+                    re.IGNORECASE))
+            if ((gap and not gap.strip() or joined)
                     and rank(p_value) > rank(value) > 0
                     and not re.search(
                         r"(?:rupees?|rupaye|रुपये|रुपए|only|मात्र)$",

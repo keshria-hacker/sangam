@@ -304,8 +304,11 @@ async def totp_verify(
     except EncryptionError:
         raise HTTPException(
             status_code=503,
-            detail="The stored authenticator secret cannot be decrypted "
-            "(MASTER_KEY changed?). Enrol again.",
+            # P51B15-B: the verify twin of the enrolment
+            # message fixed in batch 14 still named the raw
+            # environment variable to the customer.
+            detail="The stored authenticator secret can no longer "
+            "be read. Enrol again to set up a new one.",
         ) from None
     counter = match_totp_counter(secret, payload.code, last_counter=credential.last_counter)
     if counter is None:
