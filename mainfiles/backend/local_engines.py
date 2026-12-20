@@ -98,7 +98,8 @@ ENGINE_SPECS: list[dict] = [
     {"id": "mlx", "label": "MLX (mlx-lm)", "setting": "MLX_BASE_URL",
      "kind": "openai", "fingerprint": ("/health", ("status",)),
      "require_fingerprint": True,
-     "hint": "On Apple Silicon run `mlx_lm.server` (port 8080) or set MLX_BASE_URL."},
+     "hint": "On Apple Silicon, run `mlx_lm.server` (port 8080) "
+     "and Sangam will find it here."},
     {"id": "docker-model-runner", "label": "Docker Model Runner",
      "setting": "DOCKER_MODEL_RUNNER_BASE_URL", "kind": "openai",
      "hint": "Enable Docker Model Runner in Docker Desktop and pull a model (`docker model pull`); it serves an OpenAI-compatible API on port 12434."},
@@ -367,7 +368,9 @@ async def _probe_one(spec: dict, hardware: dict, timeout: float = 2.5) -> dict:
                  "fingerprint": "not_checked"}
     if base is None:
         out.update(status="not_applicable",
-                   error="MLX runs on Apple Silicon only; set MLX_BASE_URL to probe a remote MLX server.")
+                   # P51B15-B: plain state, no env-var name.
+                   error="MLX runs on Apple Silicon only, so it is "
+                         "not available on this computer.")
         return out
     models_url = (f"{base}/api/tags" if spec["kind"] == "ollama"
                   else f"{base}/models")

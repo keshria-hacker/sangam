@@ -301,6 +301,24 @@ export function deriveAccentTokens(accent, dark) {
   return { accentSoft: deriveAccentSoft(rgb, dark), onAccent: deriveOnAccent(rgb) };
 }
 
+/* P51B15-C: pale/black custom accents made the rgba(accent) focus
+ * ring invisible (1.05:1); walk lightness to >=3.5:1. */
+export function deriveFocusRing(accentRgb, bgRgb) {
+  if (contrastRatio(accentRgb, bgRgb) >= 3.5) {
+    return rgbToHex(...accentRgb);
+  }
+  const [h, s, l] = rgbToHsl(accentRgb[0], accentRgb[1], accentRgb[2]);
+  const darken = relativeLuminance(...bgRgb) > 0.18;
+  for (let step = 2; step <= 100; step += 2) {
+    const shifted = Math.min(100, Math.max(0, l + (darken ? -step : step)));
+    const rgb = hslToRgb(h, s, shifted);
+    if (contrastRatio(rgb, bgRgb) >= 3.5 || shifted === 0 || shifted === 100) {
+      return rgbToHex(...rgb);
+    }
+  }
+  return rgbToHex(...accentRgb);
+}
+
 /**
  * Apply validated token overrides to the document root as inline custom
  * properties. Pass the raw stored setting string; invalid entries are
@@ -325,7 +343,9 @@ export function applyThemeTokens(stored) {
   // explicitly override; explicit values above already won. The effective
   // theme is the resolved data-theme attribute (appearance.js sets it
   // before calling here; contrast resolves to dark).
-  const derived = deriveAccentTokens(map['--accent'], root.getAttribute('data-theme') === 'dark');
+  const themeName = root.getAttribute('data-theme');
+  const dark = themeName === 'dark' || themeName === 'oled';
+  const derived = deriveAccentTokens(map['--accent'], dark);
   if (derived) {
     if (!Object.prototype.hasOwnProperty.call(map, '--accent-soft')) {
       root.style.setProperty('--accent-soft', derived.accentSoft);
@@ -335,6 +355,14 @@ export function applyThemeTokens(stored) {
     }
     const accentRgb = parseColorToRgb(map['--accent']);
     root.style.setProperty('--accent-rgb', accentRgb.slice(0, 3).join(', '));
+    if (!Object.prototype.hasOwnProperty.call(map, '--focus-ring')) {
+      const bg = parseColorToRgb(map['--bg-base'] || '');
+      const bgRgb = bg && bg[3] >= 1 ? bg.slice(0, 3)
+        : themeName === 'oled' ? [0, 0, 0]
+        : dark ? [28, 26, 23] : [243, 237, 224];
+      root.style.setProperty('--focus-ring',
+        deriveFocusRing(accentRgb.slice(0, 3), bgRgb));
+    }
   } else {
     root.style.removeProperty('--accent-rgb');
   }

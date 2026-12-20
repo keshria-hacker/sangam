@@ -83,8 +83,28 @@ def _tree_datas(src, dest):
         if not path.is_file() or path.is_symlink():
             continue
         rel = f"{dest}/{path.relative_to(src).as_posix()}"
-        if rel in _NEVER_BUNDLE or any(
-            rel.startswith(blocked + "/") for blocked in _NEVER_BUNDLE
+        # Case-insensitive: the Windows filesystem is, so a build
+        # machine's Gateway.json / LAN-ENABLED IS the user-local
+        # gateway.json / lan-enabled the backend reads — the exact-
+        # case check bundled both. Same for dev test pages
+        # (test_probe.HTML) and secret/debug files that are
+        # gitignored precisely because they must never ship
+        # (.env*, *.key/*.pem, logs/backups) wherever they sit in
+        # the tree; no tracked frontend/config file matches these.
+        rel_lower = rel.lower()
+        name_lower = path.name.lower()
+        if (
+            name_lower == ".env"
+            or name_lower.startswith(".env.")
+            or path.suffix.lower() in (
+                ".key", ".pem", ".log", ".bak", ".tmp", ".orig", ".debug",
+            )
+        ):
+            print(f"[Sangam build] Not bundling user-local {rel}",
+                  flush=True)
+            continue
+        if rel_lower in _NEVER_BUNDLE or any(
+            rel_lower.startswith(blocked + "/") for blocked in _NEVER_BUNDLE
         ):
             print(f"[Sangam build] Not bundling user-local {rel}",
                   flush=True)
@@ -100,13 +120,14 @@ def _tree_datas(src, dest):
         # Gitignored frontend dev/test pages on the build machine
         # (mainfiles/frontend/test_*.html, js/test_*.js) are not
         # part of the app and must not ship in the bundle.
-        if dest == "frontend" and path.name.startswith("test_") \
-                and path.suffix in (".html", ".js"):
+        if dest == "frontend" and name_lower.startswith("test_") \
+                and path.suffix.lower() in (".html", ".js"):
             print(f"[Sangam build] Not bundling dev-only {rel}",
                   flush=True)
             continue
-        if "__pycache__" in path.parts or path.suffix in (".pyc", ".pyo") \
-                or path.name in (".DS_Store", "Thumbs.db"):
+        if "__pycache__" in (part.lower() for part in path.parts) \
+                or path.suffix.lower() in (".pyc", ".pyo") \
+                or name_lower in (".ds_store", "thumbs.db"):
             continue
         out.append((str(path), str(Path(dest) / path.relative_to(src).parent)))
     return out

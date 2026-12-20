@@ -1054,6 +1054,22 @@ def effective_min_size(screens) -> tuple[int, int]:
     return max(candidates, key=lambda c: c[0] * c[1])
 
 
+def _plausible_geometry(geometry: dict | None) -> bool:
+    """True for a real ordinary window rectangle.
+
+    Minimized/fullscreen-sentinel reports (Windows -32000 position,
+    taskbar-button or zero size) are not geometry worth restoring.
+    """
+    if not geometry:
+        return False
+    return not (
+        (geometry.get("x") is not None and geometry["x"] <= -10000)
+        or (geometry.get("y") is not None and geometry["y"] <= -10000)
+        or (geometry.get("width") or 0) < 320
+        or (geometry.get("height") or 0) < 240
+    )
+
+
 def merge_closing_state(previous: dict, geometry: dict, *, maximized: bool,
                         remember: bool = True, fullscreen: bool = False) -> dict:
     """State to save on close.
@@ -1071,13 +1087,13 @@ def merge_closing_state(previous: dict, geometry: dict, *, maximized: bool,
     if not remember:
         return {"width": DEFAULT_WIDTH, "height": DEFAULT_HEIGHT,
                 "x": None, "y": None, "maximized": False}
-    implausible = (
-        (geometry.get("x") is not None and geometry["x"] <= -10000)
-        or (geometry.get("y") is not None and geometry["y"] <= -10000)
-        or (geometry.get("width") or 0) < 320
-        or (geometry.get("height") or 0) < 240
-    )
-    if maximized or fullscreen or implausible:
+    if maximized or fullscreen or not _plausible_geometry(geometry):
+        # Previous can itself be polluted (captured while minimized
+        # before this guard existed): fall back to the calm default
+        # rather than saving a zero/sentinel rectangle.
+        if not _plausible_geometry(previous):
+            previous = {"width": DEFAULT_WIDTH, "height": DEFAULT_HEIGHT,
+                        "x": None, "y": None}
         return {"width": previous["width"], "height": previous["height"],
                 "x": previous.get("x"), "y": previous.get("y"),
                 "maximized": bool(maximized)}
@@ -1325,7 +1341,7 @@ class WindowBridge:
                 self.maximized = False
             else:
                 geo = self.window_geometry()
-                if geo:
+                if _plausible_geometry(geo):
                     self.restore_geometry = geo
                 self.window.maximize()
                 self.maximized = True
@@ -1383,11 +1399,18 @@ class WindowBridge:
         if self.window is None:
             return None
         try:
+            # Truthful, never masked: a minimized window can report
+            # 0x0, and substituting the default size here defeated
+            # merge_closing_state's implausible-geometry guard, so
+            # closing minimized overwrote the saved size/place with
+            # 1280x820 at 0,0. None (not yet laid out) still defaults.
+            width = self.window.width
+            height = self.window.height
             return {
                 "x": int(self.window.x or 0),
                 "y": int(self.window.y or 0),
-                "width": int(self.window.width or DEFAULT_WIDTH),
-                "height": int(self.window.height or DEFAULT_HEIGHT),
+                "width": DEFAULT_WIDTH if width is None else int(width),
+                "height": DEFAULT_HEIGHT if height is None else int(height),
             }
         except Exception:
             return None
@@ -1489,18 +1512,24 @@ def _splash_status(window, text: str, kind: str = "progress") -> None:
         )
 
 
-def _splash_html(root: Path) -> str:
+def _splash_html(root: Path, *, frozen: bool | None = None) -> str:
     """Splash with the CURRENT Sangam logo (assets/icon-512.png), the
     same mark the app and the .ico use — never a generic letter.
     icon-512 first: its padding is stable, so the splash crop
     geometry is correct whether or not logo.png is pre-cropped.
     The splash has no server yet, so the logo rides as a data URI;
-    missing files fall back to the plain splash."""
-    for candidate in (
-        root / "mainfiles" / "frontend" / "assets" / "icon-512.png",
-        root / "_internal" / "frontend" / "assets" / "icon-512.png",
-        root / "mainfiles" / "frontend" / "assets" / "logo.png",
-        root / "_internal" / "frontend" / "assets" / "logo.png",
+    missing files fall back to the plain splash.
+
+    Frozen, the bundled _internal copy wins: a stale mainfiles/
+    folder sitting beside the exe (source unzipped over an old
+    install, exe copied into a checkout) must not serve its old
+    logo on the first screen while the app itself is current."""
+    frozen = is_frozen() if frozen is None else frozen
+    homes = ("_internal", "mainfiles") if frozen else ("mainfiles", "_internal")
+    for candidate in tuple(
+        root / home / "frontend" / "assets" / name
+        for name in ("icon-512.png", "logo.png")
+        for home in homes
     ):
         try:
             raw = candidate.read_bytes()
@@ -1546,7 +1575,7 @@ def _ico_is_valid(path: Path) -> bool:
     return True
 
 
-def _window_icon(root: Path) -> str | None:
+def _window_icon(root: Path, *, frozen: bool | None = None) -> str | None:
     """Path to a genuine .ico for the window, else None.
 
     Real Windows .ico only — the old frontend favicon was SVG
@@ -1554,11 +1583,20 @@ def _window_icon(root: Path) -> str | None:
     OS/pywebview as an icon (it broke the first Windows build,
     2026-12-20). A corrupt/truncated Sangam.ico (interrupted
     unzip) must not stop Sangam opening at all: launch without
-    an icon instead of failing in webview.start."""
-    for candidate in (
-        root / "desktop" / "Sangam.ico",   # source checkout
-        root / "_internal" / "Sangam.ico",  # frozen build bundle
-    ):
+    an icon instead of failing in webview.start.
+
+    Frozen, the bundled _internal icon wins: the checkout path was
+    checked first, so a stale desktop/Sangam.ico beside the exe
+    (old source folder, update overlaid on it) put the OLD mark
+    back on the taskbar even though the bundle carried the
+    current enlarged-inner-logo ladder."""
+    frozen = is_frozen() if frozen is None else frozen
+    candidates = (
+        (root / "_internal" / "Sangam.ico", root / "desktop" / "Sangam.ico")
+        if frozen
+        else (root / "desktop" / "Sangam.ico", root / "_internal" / "Sangam.ico")
+    )
+    for candidate in candidates:
         if _ico_is_valid(candidate):
             return str(candidate)
     return None
@@ -1938,7 +1976,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
             if bridge.maximized or bridge.fullscreen:
                 return
             geo = bridge.window_geometry()
-            if geo:
+            if _plausible_geometry(geo):
                 bridge.restore_geometry = geo
 
         window.events.loaded += on_loaded

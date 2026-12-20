@@ -320,8 +320,10 @@ def create_backup(*, destination: Path, retention: int = DEFAULT_RETENTION,
     source_db = Path(db_path) if db_path else live_db_path()
     source_chroma = Path(chroma_dir) if chroma_dir else live_chroma_dir()
     if source_db is None:
-        raise ValueError("No SQLite database file is configured (in-memory or "
-                         "non-SQLite DATABASE_URL) — nothing to snapshot.")
+        # P51B15-B: plain state — this error reaches the
+        # customer, and named a raw environment variable.
+        raise ValueError("There is no database file to back up in "
+                         "this setup — nothing to snapshot.")
     if not source_db.is_file():
         raise ValueError(f"Database file not found: {source_db}")
     dest_resolved = destination.resolve()

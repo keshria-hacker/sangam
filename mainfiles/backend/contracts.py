@@ -255,6 +255,21 @@ _SECRET_PATTERNS = [
     re.compile(r"\bBSA(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{24,}"),
     re.compile(r"\bos_v2_app_[A-Za-z0-9_-]{20,}"),
     re.compile(r"\bser\.(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{24,}"),
+    # P51B15-E: bare shapes that rode through both lists —
+    # Apify apify_api_, Honeycomb hcaik_/hcaxi_,
+    # LaunchDarkly sdk-<uuid> (the sdk-<alnum> form was
+    # known, the UUID form was not), Dropbox sl.,
+    # dbt dbtc_/dbtu_, Luma luma-<uuid>, Instagram IGQVJ
+    # and Browserbase bb_live_ (the live_ pattern's word
+    # boundary hid it). Mirrored exactly.
+    re.compile(r"\bapify_api_[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"\bhc(?:aik|axi)_[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"\bsdk-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b"),
+    re.compile(r"\bsl\.(?=[A-Za-z0-9_\-]*\d)[A-Za-z0-9_\-]{40,}"),
+    re.compile(r"\bdbt[cu]_[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"\bluma-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b"),
+    re.compile(r"\bIGQVJ[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"\bbb_live_[A-Za-z0-9_\-]{16,}"),
     # P51B7-E: bare shapes that rode through — Google's new
     # AQ. Gemini key, Databricks dapi PAT, Brevo xkeysib-,
     # PostHog phx_ personal key, LaunchDarkly sdk- and

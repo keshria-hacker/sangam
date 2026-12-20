@@ -208,9 +208,10 @@ def check_pack_updates(installed, feed_url: str | None = None) -> PackUpdateRepo
         return PackUpdateReport(
             updates=[PackUpdate(n, v, v, False, in_feed=False) for n, v in installed_list],
             feed_url=None, feed_ok=False,
-            error=("no pack feed configured: set SANGAM_PACK_FEED_URL to a "
-                   "registry feed URL (remaining product step — no remote "
-                   "registry exists in the codebase yet)"),
+            # P51B15-B: plain state — no env-var name, and
+            # honest that no update source exists yet.
+            error=("No pack update source is set up yet, so Sangam "
+                   "cannot check for pack updates."),
         )
     try:
         feed = parse_feed(fetch_feed(url))

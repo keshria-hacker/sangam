@@ -234,7 +234,24 @@ _PATTERNS: list[tuple[str, re.Pattern, str]] = [
         r"|\b[0-9a-f]{24}:[0-9a-f]{64}\b"
         r"|\bpa-(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{24,}"
         r"|\bpscale_(?:tkn|pw|oauth)_[A-Za-z0-9_-]{20,}"
-        r"|\bNR(?:AK|AA)-[A-Z0-9]{20,}"), "block"),
+        r"|\bNR(?:AK|AA)-[A-Z0-9]{20,}"
+        # P51B15-E parity: Apify/Honeycomb/LaunchDarkly
+        # sdk-<uuid>/Dropbox sl./dbt/Luma/Instagram/
+        # Browserbase rode through every list; WooCommerce
+        # ck_/cs_<40hex>, HubSpot pat-na and PubNub
+        # pub/sub/sec-c were redacted from logs/errors but
+        # stored whole here.
+        r"|\bapify_api_[A-Za-z0-9_-]{20,}"
+        r"|\bhc(?:aik|axi)_[A-Za-z0-9_-]{20,}"
+        r"|\bsdk-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b"
+        r"|\bsl\.(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{40,}"
+        r"|\bdbt[cu]_[A-Za-z0-9_-]{20,}"
+        r"|\bluma-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b"
+        r"|\bIGQVJ[A-Za-z0-9_-]{20,}"
+        r"|\bbb_live_[A-Za-z0-9_-]{16,}"
+        r"|\b(?:ck|cs)_[0-9a-f]{40}\b"
+        r"|\bpat-(?:na|eu|ap)\d-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b"
+        r"|\b(?:pub|sub|sec)-c-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b"), "block"),
     # P51B8-C: Indian PAN / grouped Aadhaar are PII like the
     # card shape below — redacted, not blocked.
     ("pan_card", re.compile(r"\b[A-Za-z]{5}[0-9]{4}[A-Za-z]\b"),
