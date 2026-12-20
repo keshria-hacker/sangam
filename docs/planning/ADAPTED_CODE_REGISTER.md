@@ -1,6 +1,7 @@
 # Adapted-code register (SG-0119)
 
-Complete per-path map of copied or adapted code (rows A1–A136 through
+Complete per-path map of copied or adapted code (rows A1–A136, 134 rows —
+A9/A10 were never assigned, through
 Phase 29 P29-REF; P18-PLAN/P19-PLAN extend A128 and P18/P20/P21-EXTRACT extend
 A129, the remaining Phase 18–51 batches (other than P29-REF) and the
 2026-12-16 verification/Q1–Q3 refinement are Sangam-original with no new row).

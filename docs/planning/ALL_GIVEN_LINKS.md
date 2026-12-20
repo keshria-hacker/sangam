@@ -1,10 +1,11 @@
 # Sangam — all given links/projects (122)
 
 Written 2026-12-20 (Phase 51 batch 18, agent F); re-verified batches
-19–22 (agent F) and again 2026-12-20 by swarm H (docs/handover)
-at base HEAD `7e9753a6`: 122 numbered rows sequential (#1–#122,
-checked by script), #117–#122 name-only. No given link was added
-in batches 19–23 or the hang fix; the count stays 122.
+19–22 (agent F), swarm H and swarm I (see
+`SWARM_I_REFERENCE_AUDIT.md`) at HEAD `7e9753a6`: 122 numbered rows
+sequential, every URL in this file present verbatim in the owner
+source list, #117–#122 name-only. No given link was added in
+batches 19–23 or the hang fix; the count stays 122.
 This is the complete in-repo record of every link/project the owner
 gave for Sangam, so no given reference is forgotten. **122 given =
 116 numbered links (#1–#116, source file below) + 6 UI-reference
@@ -173,7 +174,7 @@ honestly, not reconstructed.
 
 | # | Name | Link | Note / used & credited |
 |---:|---|---|---|
-| 100 | the post post | https://www.instagram.com/p/Dg91HizlewX/ | the post. REQ-A; register/credits pointer (see rule above). |
+| 100 | @python4dev post | https://www.instagram.com/p/Dg91HizlewX/ | @python4dev, 5 GitHub repos (#101–#105). REQ-A; register/credits pointer (see rule above). |
 | 101 | orca | https://github.com/stablyai/orca | already #6 in Part 1. Duplicate of #6 (orca re-given 2026-12-15); counted once, no new work. Credit: register A47. |
 | 102 | Strata | https://github.com/Niko1221/Strata | REQ-A; register/credits pointer (see rule above). |
 | 103 | awesome-design-md | https://github.com/VoltAgent/awesome-design-md | Credit: register A130 (design-guide import/lint/export, mechanism only). |
@@ -183,48 +184,48 @@ honestly, not reconstructed.
 
 | # | Name | Link | Note / used & credited |
 |---:|---|---|---|
-| 106 | @one.good.click post | https://www.instagram.com/reel/Dg28nLDPAVL/ | @one.good.click, "Ideogram 4.6 Dev" — verified real: open-weights precise-edit model, code Apache-2.0, weights non-commercial/<$1M revenue; see sangam-requirements/REQ-E-IDEOGRAM.md. Requirements: `requirements/REQ-E-IDEOGRAM.md`. |
+| 106 | @one.good.click post | https://www.instagram.com/reel/Dg28nLDPAVL/ | @one.good.click, "Ideogram 4.6 Dev" — verified real: open-weights precise-edit model, code Apache-2.0, weights non-commercial/<$1M revenue; see docs/planning/requirements/REQ-E-IDEOGRAM.md. Requirements: `requirements/REQ-E-IDEOGRAM.md`. |
 ### PART 7: Instagram @rammcodes_ DeskDive (2026-12-17)
 
 | # | Name | Link | Note / used & credited |
 |---:|---|---|---|
-| 107 | @rammcodes_ post | https://www.instagram.com/p/DhAxdRRomvV/ | @rammcodes_, DeskDive — repo https://github.com/lymvista/DeskDive; see sangam-requirements/REQ-D-DESKDIVE.md. Requirements: `requirements/REQ-D-DESKDIVE.md`. |
+| 107 | @rammcodes_ post | https://www.instagram.com/p/DhAxdRRomvV/ | @rammcodes_, DeskDive — repo https://github.com/lymvista/DeskDive; see docs/planning/requirements/REQ-D-DESKDIVE.md. Requirements: `requirements/REQ-D-DESKDIVE.md`. |
 ### PART 8: Instagram @one.good.click, CLI-Anything agent-native software (2026-12-17)
 
 | # | Name | Link | Note / used & credited |
 |---:|---|---|---|
-| 108 | @one.good.click post | https://www.instagram.com/reel/DgcmRUYv_pf/ | @one.good.click, "CLI-Anything" — verified real: HKUDS agent-native CLI generator + CLI-Hub, Apache-2.0, Blender preview/live-preview/trajectory demo; see sangam-requirements/REQ-F-CLI-ANYTHING.md. Requirements: `requirements/REQ-F-CLI-ANYTHING.md`. |
+| 108 | @one.good.click post | https://www.instagram.com/reel/DgcmRUYv_pf/ | @one.good.click, "CLI-Anything" — verified real: HKUDS agent-native CLI generator + CLI-Hub, Apache-2.0, Blender preview/live-preview/trajectory demo; see docs/planning/requirements/REQ-F-CLI-ANYTHING.md. Requirements: `requirements/REQ-F-CLI-ANYTHING.md`. |
 | 109 | CLI-Anything | https://github.com/HKUDS/CLI-Anything | Repo for #108. Requirements: `requirements/REQ-F-CLI-ANYTHING.md`. |
 ### PART 9: Instagram @gittrend.io rust-anything (2026-12-17)
 
 | # | Name | Link | Note / used & credited |
 |---:|---|---|---|
-| 110 | @gittrend.io post | https://www.instagram.com/reel/Df8kTuNGXIM/ | @gittrend.io, rust-anything — repo https://github.com/erkamyaman/rust-anything, MIT; record/replay-verified porting technique only, Python/JS stay; see sangam-requirements/REQ-G-RUST-ANYTHING.md. Requirements: `requirements/REQ-G-RUST-ANYTHING.md`. |
+| 110 | @gittrend.io post | https://www.instagram.com/reel/Df8kTuNGXIM/ | @gittrend.io, rust-anything — repo https://github.com/erkamyaman/rust-anything, MIT; record/replay-verified porting technique only, Python/JS stay; see docs/planning/requirements/REQ-G-RUST-ANYTHING.md. Requirements: `requirements/REQ-G-RUST-ANYTHING.md`. |
 ### PART 10: Instagram @one.good.click, FFrames video vibe coding (2026-12-17)
 
 | # | Name | Link | Note / used & credited |
 |---:|---|---|---|
-| 111 | @one.good.click post | https://www.instagram.com/reel/DgmltpTvfTh/ | @one.good.click, "FFrames" — verified real: repo https://github.com/dmtrKovalenko/fframes, MIT, Rust/SVG/Skia prompt→live-preview→iterate motion graphics; 30x speed claim is a 4K SVG stress test, ordinary renders ~8x, edit loop slower; see sangam-requirements/REQ-H-FFRAMES.md. Requirements: `requirements/REQ-H-FFRAMES.md`. |
+| 111 | @one.good.click post | https://www.instagram.com/reel/DgmltpTvfTh/ | @one.good.click, "FFrames" — verified real: repo https://github.com/dmtrKovalenko/fframes, MIT, Rust/SVG/Skia prompt→live-preview→iterate motion graphics; 30x speed claim is a 4K SVG stress test, ordinary renders ~8x, edit loop slower; see docs/planning/requirements/REQ-H-FFRAMES.md. Requirements: `requirements/REQ-H-FFRAMES.md`. |
 ### PART 11: Instagram @rammcodes_ SleepyToken (2026-12-17)
 
 | # | Name | Link | Note / used & credited |
 |---:|---|---|---|
-| 112 | @rammcodes_ post | https://www.instagram.com/p/Dg9ji9OIeaS/ | @rammcodes_, SleepyToken — repo https://github.com/erkamyaman/sleepytoken, MIT, macOS/Linux/Windows; overnight quota pattern adapted only inside approval/budget caps, never silent spend beyond caps; see sangam-requirements/REQ-I-SLEEPYTOKEN.md. Requirements: `requirements/REQ-I-SLEEPYTOKEN.md`. |
+| 112 | @rammcodes_ post | https://www.instagram.com/p/Dg9ji9OIeaS/ | @rammcodes_, SleepyToken — repo https://github.com/erkamyaman/sleepytoken, MIT, macOS/Linux/Windows; overnight quota pattern adapted only inside approval/budget caps, never silent spend beyond caps; see docs/planning/requirements/REQ-I-SLEEPYTOKEN.md. Requirements: `requirements/REQ-I-SLEEPYTOKEN.md`. |
 ### PART 12: Instagram @rammcodes_ Visualize (2026-12-17)
 
 | # | Name | Link | Note / used & credited |
 |---:|---|---|---|
-| 113 | @rammcodes_ post | https://www.instagram.com/p/Dg0TM3iI-09/ | @rammcodes_, Visualize — repo https://github.com/Aaryan1524/Visualize, MIT; one-line prompt to voice-guided 3D cutaway/tactile explainer, checks structure not domain truth; see sangam-requirements/REQ-J-VISUALIZE.md. Requirements: `requirements/REQ-J-VISUALIZE.md`. |
+| 113 | @rammcodes_ post | https://www.instagram.com/p/Dg0TM3iI-09/ | @rammcodes_, Visualize — repo https://github.com/Aaryan1524/Visualize, MIT; one-line prompt to voice-guided 3D cutaway/tactile explainer, checks structure not domain truth; see docs/planning/requirements/REQ-J-VISUALIZE.md. Requirements: `requirements/REQ-J-VISUALIZE.md`. |
 ### PART 13: Instagram @rammcodes_ unslop-anything (2026-12-17)
 
 | # | Name | Link | Note / used & credited |
 |---:|---|---|---|
-| 114 | @rammcodes_ post | https://www.instagram.com/p/DgcCJMOIQ7T/ | @rammcodes_, unslop-anything — repo https://github.com/erkamyaman/unslop-anything, MIT; friction-first AI-slop detector, 33 rules at post time, 57 on live main; extend Sangam's existing slop gate, no branding; see sangam-requirements/REQ-K-UNSLOP.md. Requirements: `requirements/REQ-K-UNSLOP.md`. |
+| 114 | @rammcodes_ post | https://www.instagram.com/p/DgcCJMOIQ7T/ | @rammcodes_, unslop-anything — repo https://github.com/erkamyaman/unslop-anything, MIT; friction-first AI-slop detector, 33 rules at post time, 57 on live main; extend Sangam's existing slop gate, no branding; see docs/planning/requirements/REQ-K-UNSLOP.md. Requirements: `requirements/REQ-K-UNSLOP.md`. |
 ### PART 14: Instagram @theopenstack, "Open Ultron" Jarvis voice assistant (2026-12-17)
 
 | # | Name | Link | Note / used & credited |
 |---:|---|---|---|
-| 115 | @theopenstack post | https://www.instagram.com/reel/Dg0WiJ6yRqf/ | @theopenstack, "ULTRON" — verified real: FatihMakes Mark-series Jarvis, CC BY-NC 4.0 personal/non-commercial only, Gemini Live default with optional local engine, Gmail/Calendar are paid Academy plugins not in free repo; NOT the unrelated Apache-2.0 codeWithNitish01/OpenUltron; see sangam-requirements/REQ-L-OPEN-ULTRON.md. Requirements: `requirements/REQ-L-OPEN-ULTRON.md`. |
+| 115 | @theopenstack post | https://www.instagram.com/reel/Dg0WiJ6yRqf/ | @theopenstack, "ULTRON" — verified real: FatihMakes Mark-series Jarvis, CC BY-NC 4.0 personal/non-commercial only, Gemini Live default with optional local engine, Gmail/Calendar are paid Academy plugins not in free repo; NOT the unrelated Apache-2.0 codeWithNitish01/OpenUltron; see docs/planning/requirements/REQ-L-OPEN-ULTRON.md. Requirements: `requirements/REQ-L-OPEN-ULTRON.md`. |
 | 116 | Mark-LVIII | https://github.com/FatihMakes/Mark-LVIII | Repo for #115. Requirements: `requirements/REQ-L-OPEN-ULTRON.md`. |
 
 ## #117–#122 — UI-reference posts given 2026-12-19 (name-only)
