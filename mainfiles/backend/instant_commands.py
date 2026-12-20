@@ -1407,7 +1407,9 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
                "kal kaun sa din hoga", "kal konsa din hoga",
                "kal kya din hoga",
                "kal kaunsi tareekh hai",
-               "कल की तारीख क्या है", "कल कौन सा दिन है"):
+               "कल की तारीख क्या है", "कल कौन सा दिन है",
+               # P51B8-B: Hindi future-tense twins fell through.
+               "कल कौन सा दिन होगा", "कल क्या दिन होगा"):
         return {"command": "date", "offset_days": 1}
     # FIX22-E2E: day-after-tomorrow is the next ordinary spoken
     # date ask; it fell through to the model.
@@ -1421,7 +1423,11 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
                "what day is day after tomorrow",
                "which day is day after tomorrow",
                "day after tomorrow's date", "date day after tomorrow",
-               "day after tomorrow is which day"):
+               "day after tomorrow is which day",
+               # P51B8-B: Hindi परसों twins fell through while
+               # Hinglish "parso …" worked.
+               "परसों कौन सा दिन है", "परसों कौन सा दिन होगा",
+               "परसों की तारीख क्या है", "परसों क्या तारीख है"):
         return {"command": "date", "offset_days": 2}
     # FIX27-E: "days between 2026-01-01 and 2026-02-01" (the
     # everyday dates tool does this) and "flip a coin" / "roll a
@@ -4718,10 +4724,12 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     # "100 ko 4 se bhaag do", "jod karo 2 aur 3"). Strict
     # whole-message shapes; division by literal zero refuses.
     hinglish_sum = re.fullmatch(
-        r"(\d+(?:\.\d+)?)\s+(guna|bhaag|jod|ghata)\s+"
+        # P51B8-B: "5 jama 3" fell through while "10 ghata 4"
+        # worked — jama is the same spoken plus as jod.
+        r"(\d+(?:\.\d+)?)\s+(guna|bhaag|jod|jama|ghata)\s+"
         r"(\d+(?:\.\d+)?)(?:\s+kitna(?: hota hai| hai)?)?", low)
     if hinglish_sum:
-        op = {"guna": "*", "bhaag": "/", "jod": "+",
+        op = {"guna": "*", "bhaag": "/", "jod": "+", "jama": "+",
               "ghata": "-"}[hinglish_sum.group(2)]
         if op == "/" and float(hinglish_sum.group(3)) == 0:
             return None
@@ -4788,7 +4796,11 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
         # FIX23-E2E: "add a note buy milk" fell through.
         # P51B6-B: "note likho: …" saved "likho: …" as the
         # note text; "नोट लिखो …" fell through entirely.
-        r"(note likho|note karo|note kar do|नोट लिखो|नोट करो|"
+        # P51B8-B: "note banao …" saved "banao …" as the note
+        # text and "नोट बनाओ …" fell through — banao/बनाओ is
+        # the same make-a-note verb as likho/लिखो.
+        r"(note likho|note karo|note kar do|note banao|"
+        r"नोट लिखो|नोट करो|नोट बनाओ|"
         r"note|make a note|take a note|take note|create a note|"
         # FIX26-E2E: "add note …" / "create note …" (no "a") fell
         # through while "add task"/"add goal" worked bare.
@@ -4826,7 +4838,10 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
         # saved the filler word itself as the note.
         if ":" not in match.group(2) and text.strip(" .:").lower() in (
                 "that", "down", "saying", "about", "on", "regarding",
-                "of"):
+                # P51B8-B: bare "note banao" saved a note titled
+                # "banao" — the verb alone is not note text.
+                "of", "banao", "likho", "karo", "बनाओ", "लिखो",
+                "करो"):
             return None
         return {"command": "note", "text": text[:2000]}
 
@@ -5012,6 +5027,42 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
             day = {"kal": "tomorrow ", "aaj": ""}.get(day_word, "")
             return _parse_reminder(
                 f"{hinglish_rem.group(5).strip()} {day}at {clock}")
+        return None
+
+    # P51B8-B: Hindi-script twin of the Hinglish reminder above
+    # ("मुझे कल सुबह 7 बजे याद दिलाओ पानी पीना है") fell through
+    # while "kal subah 7 baje yaad dilana …" worked. Same
+    # translation; title stays the user's words, Devanagari
+    # digits fold.
+    hindi_rem = re.match(
+        r"(?:मुझे\s+)?(?:(कल|आज|परसों)\s+)?"
+        r"(?:(सुबह|शाम|रात|दोपहर)\s+)?"
+        r"([0-9\u0966-\u096f]{1,2})"
+        r"(?::([0-9\u0966-\u096f]{2}))?\s+बजे\s+"
+        r"(?:मुझे\s+)?याद\s+(?:दिलाओ|दिलाना|दिला\s+देना|"
+        r"दिला\s+दो)[:\s]+(.+)$",
+        raw)
+    if hindi_rem and hindi_rem.group(5).strip(" ।."):
+        _fold = {0x0966 + i: str(i) for i in range(10)}
+        day_word = hindi_rem.group(1) or ""
+        part = hindi_rem.group(2) or ""
+        hour = int(hindi_rem.group(3).translate(_fold))
+        minute = (hindi_rem.group(4).translate(_fold)
+                  if hindi_rem.group(4) else None)
+        if 1 <= hour <= 12 and (minute is None
+                                or int(minute) <= 59):
+            meridiem = "am" if part in ("", "सुबह") else "pm"
+            clock = f"{hour}:{minute} {meridiem}" if minute \
+                else f"{hour} {meridiem}"
+            title = hindi_rem.group(5).strip()
+            if day_word == "परसों":
+                hour24 = hour % 12 + (12 if meridiem == "pm" else 0)
+                return {"command": "reminder", "title": title,
+                        "due": {"kind": "in_days_at", "days": 2,
+                                "hour": hour24,
+                                "minute": int(minute or 0)}}
+            day = {"कल": "tomorrow ", "आज": ""}.get(day_word, "")
+            return _parse_reminder(f"{title} {day}at {clock}")
         return None
 
     # FIX44-B: "remind me please to call home at 5 pm" saved
