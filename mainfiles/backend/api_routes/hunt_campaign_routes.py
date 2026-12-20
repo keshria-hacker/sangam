@@ -863,8 +863,8 @@ async def _advance_claimed(db, campaign, payload, user):  # noqa: PLR0912, PLR09
             await _build_chain_for_campaign(db, campaign, links)
         await _record_stage(
             db, campaign, target,
-            f"chain: {len(links)} link(s) chained." if links
-            else "chain: no links supplied; stage recorded.")
+            f"chain: {len(links)} links joined." if links
+            else "chain: no links given; step saved.")
         return await _campaign_detail(db, campaign)
 
     if target == "report":
@@ -874,9 +874,9 @@ async def _advance_claimed(db, campaign, payload, user):  # noqa: PLR0912, PLR09
         await db.commit()
         await _record_stage(
             db, campaign, target,
-            f"report: canonical report rendered with "
-            f"{len(report['findings'])} finding(s) and "
-            f"{len(report['chains'])} chain(s).")
+            f"report: final report made with "
+            f"{len(report['findings'])} problems and "
+            f"{len(report['chains'])} joined paths.")
         return await _campaign_detail(db, campaign)
 
     if target == "dupcheck":
@@ -884,8 +884,8 @@ async def _advance_claimed(db, campaign, payload, user):  # noqa: PLR0912, PLR09
         dupes = sum(1 for r in results if r["duplicate"])
         await _record_stage(
             db, campaign, target,
-            f"dupcheck: {dupes} duplicate(s) of {len(results)} "
-            "finding(s).")
+            f"dupcheck: {dupes} repeats among {len(results)} "
+            "problems checked.")
         return await _campaign_detail(db, campaign)
 
     if target == "submit":
@@ -907,8 +907,8 @@ async def _advance_claimed(db, campaign, payload, user):  # noqa: PLR0912, PLR09
         await db.commit()
         await _record_stage(
             db, campaign, target,
-            f"submit: {submitted} reportable finding(s) submitted; "
-            "gated findings were never reported.")
+            f"submit: {submitted} ready problems sent; "
+            "held-back problems were never sent.")
         return await _campaign_detail(db, campaign)
 
     if target == "learn":
@@ -923,7 +923,7 @@ async def _advance_claimed(db, campaign, payload, user):  # noqa: PLR0912, PLR09
                                      str(data.get("detail") or ""))
         await _record_stage(
             db, campaign, target,
-            f"learn: recorded approach ({record['id']}); campaign done.")
+            f"learn: saved what was tried ({record['id']}); hunt done.")
         campaign.status = "done"
         campaign.updated_at = datetime.now(UTC)
         await db.commit()
