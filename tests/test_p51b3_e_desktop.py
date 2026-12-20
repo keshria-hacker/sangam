@@ -173,7 +173,9 @@ def test_titlebar_js_depth_guards():
     assert "is_fullscreen" in js                 # reload truth
     assert "__sangamSetFullscreen" in js
     assert "auxclick" in js                      # middle-click external
-    assert "hasAttribute('download')" in js
+    # P51B5-E: download attr must NOT exempt external links (the
+    # webview navigated Sangam's only window away to the download).
+    assert "hasAttribute('download')" not in js
     assert "ev.stopPropagation()" in js          # Escape/F11/keys
     assert "ev.button !== 0" in js               # right-click resize
     assert ".catch(function () {})" in js or "swallow(" in js

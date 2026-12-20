@@ -154,10 +154,26 @@ if IS_WINDOWS:
             "Sangam build stopped: desktop\\Sangam.ico is missing. "
             "Unzip the full Sangam folder again, then rebuild."
         )
-    with candidate.open("rb") as _fh:
-        _header = _fh.read(6)
-    # ICO magic: reserved 0, type 1 (icon), then image count >= 1.
-    if len(_header) < 6 or _header[:4] != b"\x00\x00\x01\x00" or _header[4] < 1:
+    _raw = candidate.read_bytes()
+    # ICO magic + structural completeness: header alone passed a
+    # truncated icon whose image data was missing, which then died
+    # in Pillow halfway through packaging. Every entry's image must
+    # lie inside the file (same rule as shell._ico_is_valid).
+    _count = int.from_bytes(_raw[4:6], "little") if len(_raw) >= 6 else 0
+    _valid = (
+        len(_raw) >= 6 and _raw[:4] == b"\x00\x00\x01\x00" and _count >= 1
+        and len(_raw) >= 6 + 16 * _count
+        and all(
+            1 <= int.from_bytes(_raw[14 + 16 * _i:18 + 16 * _i], "little")
+            and 6 + 16 * _count
+            <= int.from_bytes(_raw[18 + 16 * _i:22 + 16 * _i], "little")
+            and int.from_bytes(_raw[18 + 16 * _i:22 + 16 * _i], "little")
+            + int.from_bytes(_raw[14 + 16 * _i:18 + 16 * _i], "little")
+            <= len(_raw)
+            for _i in range(_count)
+        )
+    )
+    if not _valid:
         raise SystemExit(
             "Sangam build stopped: desktop\\Sangam.ico is not a "
             "valid Windows icon file. Unzip the full Sangam folder "

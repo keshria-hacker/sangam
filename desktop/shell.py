@@ -54,10 +54,12 @@ import ipaddress
 import json
 import os
 import shutil
+import signal
 import socket
 import subprocess
 import sys
 import time
+import unicodedata
 import urllib.request
 import webbrowser
 from collections.abc import Callable
@@ -410,6 +412,12 @@ def start_backend(root: Path, *, host: str, port: int, popen: Callable = subproc
     cmd = backend_command(host, port)
     env = backend_env(root, host=host, port=port)
     kwargs: dict = {"cwd": str(root), "env": env}
+    if os.name != "nt":
+        # Own session/process group: closing Sangam must stop the
+        # backend AND anything it spawned (sandbox, engines), not
+        # orphan grandchildren holding the DB/port. stop_backend
+        # signals the group; the shell's finally always calls it.
+        kwargs["start_new_session"] = True
     if os.name == "nt":
         kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     if is_frozen():
@@ -426,18 +434,46 @@ def start_backend(root: Path, *, host: str, port: int, popen: Callable = subproc
 
 
 def stop_backend(proc, timeout: float = 5.0) -> None:
-    """Terminate the backend child we own; never raises."""
+    """Terminate the backend child we own; never raises.
+
+    POSIX: the backend runs in its own process group
+    (start_backend), so signal the GROUP — terminate() alone left
+    backend-spawned children orphaned on the data folder. The group
+    is only signalled when the child really leads it (never our own
+    group). Windows: taskkill /T on the timeout path takes the tree
+    down when the backend itself will not stop."""
     if proc is None:
         return
     try:
-        if proc.poll() is None:
+        if proc.poll() is not None:
+            return
+        pid = getattr(proc, "pid", None)
+        group = None
+        if os.name != "nt" and isinstance(pid, int) and pid > 1:
+            with contextlib.suppress(OSError):
+                if os.getpgid(pid) == pid and pid != os.getpgid(0):
+                    group = pid
+        if group is not None:
+            with contextlib.suppress(OSError):
+                os.killpg(group, signal.SIGTERM)
+        else:
             proc.terminate()
-            try:
-                proc.wait(timeout=timeout)
-            except subprocess.TimeoutExpired:
-                proc.kill()
+        try:
+            proc.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            if group is not None:
+                with contextlib.suppress(OSError):
+                    os.killpg(group, signal.SIGKILL)
+            elif os.name == "nt" and isinstance(pid, int) and pid > 0:
                 with contextlib.suppress(Exception):
-                    proc.wait(timeout=timeout)
+                    subprocess.run(
+                        ["taskkill", "/PID", str(pid), "/T", "/F"],
+                        capture_output=True, timeout=10, check=False,
+                    )
+            else:
+                proc.kill()
+            with contextlib.suppress(Exception):
+                proc.wait(timeout=timeout)
     except Exception:
         pass
 
@@ -650,11 +686,20 @@ class InstanceLock:
         """Record our backend child in the lock we own (best effort)."""
         if not self.owned:
             return
+        try:
+            before = self.path.read_text(encoding="utf-8")
+        except OSError:
+            return
         record = self.record()
         if record is None or record["pid"] != os.getpid():
             return
         record["backend_pid"] = int(backend_pid)
         with contextlib.suppress(OSError):
+            # Only replace the exact lock we read: if it was
+            # reclaimed and a successor claimed in between, replacing
+            # would overwrite the successor's lock with our stale one.
+            if self.path.read_text(encoding="utf-8") != before:
+                return
             tmp = _unique_tmp(self.path)
             tmp.write_text(json.dumps(record), encoding="utf-8")
             tmp.replace(self.path)
@@ -738,8 +783,14 @@ class InstanceLock:
             return
         self.owned = False
         try:
-            record = json.loads(self.path.read_text(encoding="utf-8"))
-            if int(record.get("pid", -1)) == os.getpid():
+            before = self.path.read_text(encoding="utf-8")
+            record = json.loads(before)
+            if int(record.get("pid", -1)) != os.getpid():
+                return
+            # Exact-bytes guard (same as stale reclaim in claim()):
+            # a successor may have claimed between our read and the
+            # unlink; deleting ITS lock makes two owners.
+            if self.path.read_text(encoding="utf-8") == before:
                 self.path.unlink(missing_ok=True)
         except Exception:
             pass
@@ -960,6 +1011,15 @@ def _is_loopback_host(host: str) -> bool:
     """True for every spelling a browser resolves to this machine."""
     if not host:
         return False
+    # Browsers IDNA-map the host before resolving: ideographic /
+    # fullwidth dots (localhost\u3002, sub\u3002localhost) become
+    # label separators and fullwidth letters (\uff4cocalhost)
+    # become ASCII. urlparse keeps them verbatim, so normalise the
+    # same way here or those spellings walk Sangam into the browser.
+    host = unicodedata.normalize("NFKC", host)
+    for dot in ("\u3002", "\uff0e", "\uff61"):
+        host = host.replace(dot, ".")
+    host = host.rstrip(".")
     if host == "localhost" or host.endswith(".localhost"):
         return True
     try:
@@ -967,7 +1027,13 @@ def _is_loopback_host(host: str) -> bool:
     except ValueError:
         addr = None
     if addr is not None:
-        return addr.is_loopback or addr.is_unspecified
+        if addr.is_loopback or addr.is_unspecified:
+            return True
+        # IPv4-mapped IPv6 ([::ffff:127.0.0.1], [::ffff:7f00:1])
+        # connects to the embedded IPv4 address on dual-stack
+        # sockets, but ipaddress does not call it loopback.
+        mapped = getattr(addr, "ipv4_mapped", None)
+        return bool(mapped and (mapped.is_loopback or mapped.is_unspecified))
     # inet_aton spellings browsers accept for IPv4: 127.1, a single
     # decimal/hex/octal number, dotted octal parts.
     try:
@@ -1020,6 +1086,15 @@ class WindowBridge:
     def toggle_maximize(self) -> bool:
         """Returns the new maximized state (drives the restore icon)."""
         if self.window is None:
+            return self.maximized
+        if self.fullscreen:
+            # The merged row stays visible in full screen, so its
+            # maximize button is clickable there. Maximizing UNDER
+            # full screen corrupted both states (restore icon lying,
+            # exit-fullscreen landing maximized). The button means
+            # "leave this state": exit full screen, keep maximized
+            # truthful underneath.
+            self.toggle_fullscreen()
             return self.maximized
         try:
             if self.maximized:
@@ -1192,6 +1267,31 @@ def _splash_html(root: Path) -> str:
     return SPLASH_HTML
 
 
+def _ico_is_valid(path: Path) -> bool:
+    """True only for a structurally complete .ico.
+
+    Header magic alone passed a truncated icon (interrupted unzip:
+    valid 6-byte header, image data missing), which then failed in
+    webview.start / Pillow at first open. Every directory entry's
+    image must lie inside the file."""
+    try:
+        raw = path.read_bytes()
+    except OSError:
+        return False
+    if len(raw) < 6 or raw[:4] != b"\x00\x00\x01\x00":
+        return False
+    count = int.from_bytes(raw[4:6], "little")
+    if count < 1 or len(raw) < 6 + 16 * count:
+        return False
+    for i in range(count):
+        entry = raw[6 + 16 * i: 22 + 16 * i]
+        size = int.from_bytes(entry[8:12], "little")
+        offset = int.from_bytes(entry[12:16], "little")
+        if size < 1 or offset < 6 + 16 * count or offset + size > len(raw):
+            return False
+    return True
+
+
 def _window_icon(root: Path) -> str | None:
     """Path to a genuine .ico for the window, else None.
 
@@ -1205,13 +1305,7 @@ def _window_icon(root: Path) -> str | None:
         root / "desktop" / "Sangam.ico",   # source checkout
         root / "_internal" / "Sangam.ico",  # frozen build bundle
     ):
-        try:
-            with candidate.open("rb") as fh:
-                header = fh.read(6)
-        except OSError:
-            continue
-        # ICO magic: reserved 0, type 1 (icon), image count >= 1.
-        if len(header) == 6 and header[:4] == b"\x00\x00\x01\x00" and header[4] >= 1:
+        if _ico_is_valid(candidate):
             return str(candidate)
     return None
 
