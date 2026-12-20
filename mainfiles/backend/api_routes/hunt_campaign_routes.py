@@ -524,7 +524,8 @@ def _scan_code_or_422(payload: dict) -> dict:
     if not isinstance(code, str) or not code.strip():
         raise HTTPException(
             status_code=422,
-            detail="stage needs payload.code: the own code to scan")
+            detail="Add the code to scan first — this stage checks "
+            "your own code")
     if len(code) > _MAX_CODE_CHARS:
         raise HTTPException(
             status_code=422,
@@ -666,7 +667,8 @@ async def advance_campaign(  # noqa: PLR0912, PLR0911, PLR0915 — one branch pe
             > _MAX_ADVANCE_PAYLOAD_CHARS:
         raise HTTPException(
             status_code=422,
-            detail="advance payload is too large; split the stage work")
+            detail="That is too much for one stage — split it into "
+            "smaller parts and try again")
     if campaign_id in _ADVANCING:
         raise HTTPException(
             status_code=409,
@@ -713,8 +715,8 @@ async def _advance_claimed(db, campaign, payload, user):  # noqa: PLR0912, PLR09
     if campaign.status == "paused" and not payload.resume:
         raise HTTPException(
             status_code=422,
-            detail="campaign is paused; pass resume=true to resume it "
-                   "from its last completed stage")
+            detail="This campaign is paused — tick resume to carry on "
+                   "from its last finished stage")
     if campaign.status == "done":
         raise HTTPException(status_code=422,
                             detail="campaign is done; it cannot advance")
@@ -737,7 +739,8 @@ async def _advance_claimed(db, campaign, payload, user):  # noqa: PLR0912, PLR09
         endpoints = data.get("endpoints") or []
         if not isinstance(endpoints, list):
             raise HTTPException(status_code=422,
-                                detail="payload.endpoints must be a list")
+                                detail="The endpoints need to be a list — check that "
+                                "part and try again")
         if len(endpoints) > _MAX_ENDPOINTS_PER_ADVANCE:
             raise HTTPException(
                 status_code=422,
@@ -1250,7 +1253,7 @@ async def execute_dry_run_plan(campaign_id: str, plan_id: str,
     plan = await db.get(HuntDryRunPlan, plan_id)
     if plan is None or plan.campaign_id != campaign.id \
             or plan.user_id != user.id:
-        raise HTTPException(status_code=404, detail="dry-run plan not found")
+        raise HTTPException(status_code=404, detail="preview plan not found")
     if plan.status == "executed":
         raise HTTPException(status_code=422,
                             detail="plan already executed; a plan runs once")
