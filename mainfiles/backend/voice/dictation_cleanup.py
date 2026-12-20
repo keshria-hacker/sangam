@@ -1785,12 +1785,13 @@ def _quantity_chem_pi(cleaned: str) -> str:
     # P51B37-A: doubled vowels "araab"/"kharaab" likewise.
     # P51B38-A: trailing vowel "padmaa"/"shankha" likewise.
     # P51B39-A: "maha shankha"/"mahashankha" likewise.
+    # P51B40-A: trailing vowel "araba"/"kharaba"/"neela" likewise.
     for _scale_word, _scale in (("(?:hazaar|hazar)", 1000),
                                 ("(?:lakh|laakh)", 100000),
                                 ("(?:crore|karod|karor)", 10000000),
-                                ("(?:arab|araab)", 1000000000),
-                                ("(?:kharab|kharaab)", 100000000000),
-                                ("neel", 10000000000000),
+                                ("(?:arab|araab|araba)", 1000000000),
+                                ("(?:kharab|kharaab|kharaba)", 100000000000),
+                                ("(?:neel|neela)", 10000000000000),
                                 ("(?:padma|padmaa)", 1000000000000000),
                                 ("(?:shankh|shankha)", 100000000000000000),
                                 ("(?:mahaashankh|mahashankh|maha shankh|maha shankha|mahashankha|mahaashankha)",
