@@ -7724,3 +7724,8 @@ body{display:flex;flex-direction:column}
 body .composer-controls:has(>[data-format-toggle]){flex-wrap:wrap}
 .composer-controls:has(>[data-format-toggle]) .model-selector{flex:1 1 96px}
 .composer-controls #micBtn{margin-left:auto}}
+
+/* P51B15-C: picker list scrolls in capped menu; fold chips wrap. */
+.tab-picker-list{min-height:0}
+.tab-picker-search{flex:none}
+@media (max-width:311px){.model-provider-filters{flex-wrap:wrap;overflow-x:visible}}
