@@ -39,7 +39,7 @@ def test_saved_sidebar_width_hydrates_from_settings_cache():
     assert "s.sidebarWidth" in html
 
 
-def test_first_load_exact_454592_under_budget():
+def test_first_load_exact_454621_under_budget():
     import_re = re.compile(
         r"(?:^|\n)\s*import\s+(?:[^'\"]*?\sfrom\s*)?['\"](\.[^'\"]+)['\"]"
         r"|export\s+[^'\"]*?\sfrom\s*['\"](\.[^'\"]+)['\"]")
@@ -60,7 +60,7 @@ def test_first_load_exact_454592_under_budget():
         "js/vendor/highlight/github-dark.min.css", "manifest.json")]
     total = sum(len(gzip.compress(p.read_bytes(), compresslevel=9,
                                   mtime=0)) for p in files)
-    assert total == 454592, total
+    assert total == 454621, total
     assert total < 455000
     assert len(files) == 44
 

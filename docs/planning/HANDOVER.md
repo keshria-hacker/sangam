@@ -78,7 +78,7 @@ Consequences that shape every decision:
   111 route modules in `mainfiles/backend/api_routes/`, 188 tables,
   197 frontend JS files (excludes `sw.js`), 77 Alembic revisions
   (single head `f17spd1a2b3c4`), first-load pin
-  454,592 / 455,000 B gz (batch 26), 1,354
+  454,621 / 455,000 B gz (batch 27), 1,354
   `/api` routes (README/ARCHITECTURE §13.2). Test files 1,066.
   Suite evidence is delta-verified/reconciled, never a single green
   full run (split-run artifacts in this VM) — state it that way.
