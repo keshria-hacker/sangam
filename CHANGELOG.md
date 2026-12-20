@@ -1,5 +1,8 @@
 # Sangam changelog
 
+## Phase 51 batch 30 (2026-12-21, no ZIP — deadline 2026-12-21 18:00 IST)
+A-G: neel dictation, plain blank filename/filter words, info/danger-strong/reasoning cross-theme flip, throttle cancel waits in-flight, PayPal subscription/plan/refund ask, 122 docs re-based, verification probe 13/14 (snake 2/3 compiles, finish=stop x3). Tabs 368, journeys 14/14 J13 clean, frozen fresh-copy first-open re-proved. First-load 454,824/455,000. Counts 729/4/0.
+
 ## Phase 51 batch 29 (2026-12-21, no ZIP — deadline 2026-12-21 18:00 IST)
 J13 fixed at root: double-cancel pool-terminate Traceback (journeys 13/14 in b28) — aiosqlite 0.22.1 + terminate guard + shielded heartbeat; journeys 14/14. A-G: plain blank words, accent cross-theme flip, dispatcher close re-check, PayPal payout/invoice ask, 122 docs re-based, verification probe 12/14 (snake 0.5b variance, finish=stop x3). Tabs 368, frozen fresh-copy first-open re-proved. First-load 454,756/455,000. Counts 729/4/0.
 
