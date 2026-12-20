@@ -55,8 +55,32 @@ MEDIA_TYPES = {
 }
 
 
+def _clean_text(text) -> str:
+    """P51B4-B: characters no document format can carry.
+
+    Control bytes (\x00, \x0b, ...) made the office XML invalid so
+    Word/Excel refused the whole file, and a lone surrogate (which
+    small models and broken imports do produce) crashed generation
+    with a raw UnicodeEncodeError. Drop the invisible controls,
+    show a replacement mark for a broken character — the readable
+    words around them always survive.
+    """
+    out = []
+    for ch in str(text or ""):
+        code = ord(ch)
+        if ch in "\t\n\r":
+            out.append(ch)
+        elif code < 0x20 or code == 0x7F or code in (0xFFFE, 0xFFFF):
+            continue
+        elif 0xD800 <= code <= 0xDFFF:
+            out.append("\uFFFD")
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
 def _esc(text: str) -> str:
-    return _xml_escape(str(text or ""))
+    return _xml_escape(_clean_text(text))
 
 
 # P51B3-B: no silent loss at the document door. Callers (people and
@@ -83,8 +107,8 @@ def _cell_text(value) -> str:
     if isinstance(value, (dict, list)):
         import json as _json
 
-        return _json.dumps(value, ensure_ascii=False)
-    return str(value)
+        return _clean_text(_json.dumps(value, ensure_ascii=False))
+    return _clean_text(value)
 
 
 def _norm_sections(sections) -> list[dict]:
@@ -213,9 +237,23 @@ def generate_xlsx(title: str, rows: list[list] | None = None,
             return f'<c r="{ref}"/>'
         if isinstance(v, bool):
             return f'<c r="{ref}" t="b"><v>{1 if v else 0}</v></c>'
+        if isinstance(v, float) and v != v or \
+                isinstance(v, float) and v in (float("inf"), float("-inf")):
+            # P51B4-B: <v>nan</v> is not a number Excel accepts — the
+            # file was refused whole. Keep the word visible as text.
+            return f'<c r="{ref}" t="s"><v>{sidx(str(v))}</v></c>'
         if isinstance(v, (int, float)):
             return f'<c r="{ref}"><v>{v!r}</v></c>'
-        return f'<c r="{ref}" t="s"><v>{sidx(_cell_text(v))}</v></c>'
+        text = _cell_text(v)
+        if len(text) > 32767:
+            # Excel's hard per-cell limit: past it Excel silently
+            # truncates on open. Refuse plainly instead of losing
+            # the customer's words without a word said.
+            raise ValueError(
+                f"one spreadsheet cell has {len(text):,} characters; "
+                "Excel keeps at most 32,767 in a cell. Split that "
+                "text across cells or use a Word/PDF document.")
+        return f'<c r="{ref}" t="s"><v>{sidx(text)}</v></c>'
 
     sheet_rows = []
     for ri, row in enumerate(all_rows, start=1):
@@ -264,8 +302,9 @@ def generate_xlsx(title: str, rows: list[list] | None = None,
 # ------------------------------------------------------------------ pptx
 def _slide_xml(lines: list[str]) -> str:
     paras = "".join(
-        f"<a:p><a:r><a:t>{_esc(line)}</a:t></a:r></a:p>"
-        for line in lines if line)
+        f"<a:p><a:r><a:t>{_esc(part)}</a:t></a:r></a:p>"
+        for line in lines if line
+        for part in str(line).split("\n") if part)
     return (
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
         '<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" '
@@ -289,16 +328,28 @@ def generate_pptx(title: str, sections: list[dict] | None = None,
     # the deck title); rows get their own slide instead of vanishing.
     secs = _norm_sections(sections)
     slide_lines: list[list[str]] = []
+    # P51B4-B: one slide per section still overflowed when a single
+    # section was long (2,000 words) or the rows were many (200) —
+    # everything past the slide edge was invisible. Chunk the words
+    # and rows across continuation slides so all of it can be seen.
     for i, sec in enumerate(secs):
         head = sec.get("heading") or ""
         body = sec.get("body") or ""
-        line = f"{head}: {body}".strip(": ") if head and body \
-            else (head or body)
-        slide_lines.append(([title] if i == 0 else []) + [line])
+        words = body.split()
+        chunks = [" ".join(words[j:j + 90])
+                  for j in range(0, len(words), 90)] or [""]
+        for k, chunk in enumerate(chunks):
+            label = head if k == 0 else (f"{head} (continued)"
+                                         if head else "")
+            line = f"{label}: {chunk}".strip(": ") if label and chunk \
+                else (label or chunk)
+            first = [title] if i == 0 and k == 0 else []
+            slide_lines.append(first + [line])
     row_lines = ["\t".join(_cell_text(c) for c in row)
                  for row in _norm_rows(rows)]
-    if row_lines:
-        slide_lines.append(([] if slide_lines else [title]) + row_lines)
+    for j in range(0, len(row_lines), 12):
+        slide_lines.append(
+            ([] if slide_lines else [title]) + row_lines[j:j + 12])
     if not slide_lines:
         slide_lines = [[title]]
     n = len(slide_lines)
@@ -749,7 +800,7 @@ GENERATORS = {
 # "Unsupported format". Rows become a table where the format has one.
 
 def _plain_lines(title, sections, rows):
-    lines = [title or "Document", ""]
+    lines = [_clean_text(title) or "Document", ""]
     for sec in _norm_sections(sections):
         if sec.get("heading"):
             lines += [sec["heading"], ""]
@@ -761,10 +812,13 @@ def _plain_lines(title, sections, rows):
 
 
 def generate_md(title, sections=None, rows=None) -> bytes:
-    out = [f"# {title or 'Document'}", ""]
+    # P51B4-B: a newline in a title/heading became a new injected
+    # heading in the markdown; headings are one line.
+    flat = lambda s: " ".join(_clean_text(s).split())
+    out = [f"# {flat(title) or 'Document'}", ""]
     for sec in _norm_sections(sections):
         if sec.get("heading"):
-            out += [f"## {sec['heading']}", ""]
+            out += [f"## {flat(sec['heading'])}", ""]
         if sec.get("body"):
             out += [sec["body"], ""]
     rows = [r for r in _norm_rows(rows) if r]
@@ -787,7 +841,14 @@ def generate_txt(title, sections=None, rows=None) -> bytes:
 def generate_html(title, sections=None, rows=None) -> bytes:
     from html import escape as _h
 
-    parts = ["<!DOCTYPE html>", '<html lang="en">', "<head>",
+    # P51B4-B: a Hindi document declared lang="en" (screen readers
+    # pronounce it as English) and single line breaks collapsed in
+    # the browser. Declare the real language, keep the breaks.
+    whole = _clean_text(title) + " ".join(
+        s.get("heading", "") + s.get("body", "")
+        for s in _norm_sections(sections))
+    lang = "hi" if any("\u0900" <= c <= "\u097F" for c in whole) else "en"
+    parts = ["<!DOCTYPE html>", f'<html lang="{lang}">', "<head>",
              '<meta charset="utf-8">',
              f"<title>{_h(title or 'Document')}</title>", "</head>",
              "<body>", f"<h1>{_h(title or 'Document')}</h1>"]
@@ -797,7 +858,9 @@ def generate_html(title, sections=None, rows=None) -> bytes:
         if sec.get("body"):
             for para in str(sec["body"]).split("\n\n"):
                 if para.strip():
-                    parts.append(f"<p>{_h(para.strip())}</p>")
+                    parts.append(
+                        "<p>" + _h(para.strip()).replace("\n", "<br>")
+                        + "</p>")
     rows = [r for r in _norm_rows(rows) if r]
     if rows:
         parts.append("<table>")
@@ -824,7 +887,11 @@ def generate_csv(title, sections=None, rows=None) -> bytes:
 
     def cell(value):
         text = _cell_text(value)
-        if text.lstrip("\t\r")[:1] in ("=", "+", "-", "@"):
+        # P51B4-B: the formula guard also caught real numbers, so
+        # -5 landed as the text '-5 and SUM ignored it. Only words
+        # need guarding; a number is a number.
+        if isinstance(value, str) and \
+                text.lstrip("\t\r")[:1] in ("=", "+", "-", "@"):
             return "'" + text
         return text
 
@@ -843,6 +910,7 @@ def generate_document(fmt: str, title: str,
                       sections: list[dict] | None = None,
                       rows: list[list] | None = None) -> bytes:
     fmt = normalize_format(fmt)
+    title = _clean_text(title)
     if fmt in ("md", "txt", "html", "csv"):
         return {"md": generate_md, "txt": generate_txt,
                 "html": generate_html, "csv": generate_csv}[fmt](
@@ -868,6 +936,13 @@ def generate_document(fmt: str, title: str,
 def _replace_in_paragraph_runs(root: _ET.Element, para_tag: str,
                                text_tag: str, find: str,
                                replace: str) -> int:
+    # P51B4-B: a replacement containing a newline used to land as a
+    # raw newline inside <w:t>/<a:t>, which Word/PowerPoint do not
+    # show as a break — the lines silently ran together. Emit real
+    # break elements between text elements in the same run.
+    parents = {child: parent for parent in root.iter()
+               for child in parent}
+    ns = text_tag[1:text_tag.index("}")]
     count = 0
     for para in root.iter(para_tag):
         runs = list(para.iter(text_tag))
@@ -877,10 +952,21 @@ def _replace_in_paragraph_runs(root: _ET.Element, para_tag: str,
         if find not in merged:
             continue
         count += merged.count(find)
-        new_text = merged.replace(find, replace)
-        runs[0].text = new_text
-        if new_text != new_text.strip():
-            runs[0].set(_XML_SPACE, "preserve")
+        new_text = _clean_text(merged.replace(find, replace))
+        chunks = new_text.split("\n")
+        runs[0].text = chunks[0]
+        runs[0].set(_XML_SPACE, "preserve")
+        if len(chunks) > 1:
+            parent = parents.get(runs[0])
+            if parent is not None:
+                at = list(parent).index(runs[0]) + 1
+                for chunk in chunks[1:]:
+                    parent.insert(at, _ET.Element(f"{{{ns}}}br"))
+                    node = _ET.Element(text_tag)
+                    node.set(_XML_SPACE, "preserve")
+                    node.text = chunk
+                    parent.insert(at + 1, node)
+                    at += 2
         for extra in runs[1:]:
             extra.text = ""
     return count
@@ -926,16 +1012,24 @@ def _open_edit_zip(data: bytes) -> zipfile.ZipFile:
     return zin
 
 
-def _edit_zip_xml(data: bytes, part_names: list[str], find: str,
+def _edit_zip_xml(data: bytes, part_names, find: str,
                   replace: str, tags: tuple[str, str]) -> tuple[bytes, int]:
     para_tag, text_tag = tags
     zin = _open_edit_zip(data)
     names = zin.namelist()
-    targets = [n for n in part_names if n in names]
+    # P51B4-B: part_names may be a predicate over the archive's real
+    # parts — headers/footers/footnotes and speaker notes carry the
+    # customer's words too, and a deck can have more than 99 slides.
+    # Editing only the body/slides reported success while the old
+    # words stayed visible in those parts.
+    if callable(part_names):
+        targets = [n for n in names if part_names(n)]
+    else:
+        targets = [n for n in part_names if n in names]
     if not targets:
         raise ValueError(
             "document has no editable text part "
-            f"(looked for: {', '.join(part_names)})")
+            "(is this really that kind of document?)")
     edited: dict[str, bytes] = {}
     total = 0
     for part in targets:
@@ -957,27 +1051,43 @@ def _edit_zip_xml(data: bytes, part_names: list[str], find: str,
 
 
 def _edit_xlsx(data: bytes, find: str, replace: str) -> tuple[bytes, int]:
+    # P51B4-B: many real spreadsheets keep text as inline strings in
+    # the worksheets (and number-only sheets have no sharedStrings
+    # part at all). Editing only shared strings reported 0 / raised
+    # "no shared strings" while the words sat visible in the cells.
     zin = _open_edit_zip(data)
-    part = "xl/sharedStrings.xml"
-    if part not in zin.namelist():
-        raise ValueError("spreadsheet has no shared strings to edit")
+    names = zin.namelist()
+    if "xl/workbook.xml" not in names:
+        raise ValueError(
+            "document has no editable text part "
+            "(is this really an Excel spreadsheet?)")
     ns = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
-    root = parse_xml_no_entities(zin.read(part))
+    parts = [n for n in names
+             if n == "xl/sharedStrings.xml"
+             or (n.startswith("xl/worksheets/") and n.endswith(".xml"))]
+    edited: dict[str, bytes] = {}
     total = 0
-    for t in root.iter(f"{ns}t"):
-        text = t.text or ""
-        if find in text:
-            total += text.count(find)
-            t.text = text.replace(find, replace)
+    for part in parts:
+        root = parse_xml_no_entities(zin.read(part))
+        changed = 0
+        for t in root.iter(f"{ns}t"):
+            text = t.text or ""
+            if find in text:
+                changed += text.count(find)
+                t.text = _clean_text(text.replace(find, replace))
+                t.set(_XML_SPACE, "preserve")
+        if changed:
+            total += changed
+            edited[part] = _ET.tostring(
+                root, encoding="UTF-8", xml_declaration=True)
     if total == 0:
         # No match: return the input bytes untouched (see _edit_zip_xml).
         return bytes(data), 0
-    edited = _ET.tostring(root, encoding="UTF-8", xml_declaration=True)
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zout:
         for item in zin.infolist():
-            zout.writestr(item, edited if item.filename == part
-                          else zin.read(item.filename))
+            zout.writestr(item, edited.get(item.filename,
+                                           zin.read(item.filename)))
     return buf.getvalue(), total
 
 
@@ -1015,12 +1125,23 @@ def edit_document(fmt: str, data: bytes, find: str,
         count = text.count(find)
         return text.replace(find, replace).encode("utf-8"), count
     if fmt == "docx":
-        return _edit_zip_xml(bytes(data), ["word/document.xml"], find,
-                             replace, (f"{_W}p", f"{_W}t"))
+        import re as _re
+
+        return _edit_zip_xml(
+            bytes(data),
+            lambda n: bool(_re.fullmatch(
+                r"word/(document|header\d+|footer\d+|footnotes|"
+                r"endnotes|comments)\.xml", n)),
+            find, replace, (f"{_W}p", f"{_W}t"))
     if fmt == "pptx":
-        slides = [f"ppt/slides/slide{i}.xml" for i in range(1, 100)]
-        return _edit_zip_xml(bytes(data), slides, find, replace,
-                             (f"{_A}p", f"{_A}t"))
+        import re as _re
+
+        return _edit_zip_xml(
+            bytes(data),
+            lambda n: bool(_re.fullmatch(
+                r"ppt/(slides/slide\d+|notesSlides/notesSlide\d+)\.xml",
+                n)),
+            find, replace, (f"{_A}p", f"{_A}t"))
     if fmt == "xlsx":
         return _edit_xlsx(bytes(data), find, replace)
     if fmt == "pdf":
