@@ -98,7 +98,7 @@ def run(furl, burl):
             keys = p.evaluate("""() => [...new Set(
               [...document.querySelectorAll('[data-design-key]')]
               .map((b) => b.dataset.designKey))]""")
-            need = ["assistantBubble", "chatBubble", "showMessageAvatars",
+            need = ["chatBubble", "showMessageAvatars",
                     "showMessageTimes", "welcomeArt", "welcomeGreeting",
                     "welcomeShloka", "sidebarStartsOpen", "tabBarStyle",
                     "codeTheme", "composerShowAttach", "composerShowMode",

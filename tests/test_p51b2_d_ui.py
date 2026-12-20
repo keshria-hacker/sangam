@@ -39,19 +39,20 @@ def test_settings_category_switch_starts_at_top():
 
 
 def test_design_groups_carry_message_welcome_and_box_buttons():
-    for key in ("chatBubble", "assistantBubble", "showMessageAvatars",
+    for key in ("chatBubble", "showMessageAvatars",
                 "showMessageTimes", "welcomeArt", "welcomeGreeting",
                 "welcomeShloka", "sidebarStartsOpen", "tabBarStyle",
                 "codeTheme") + COMPOSER_TOGGLES:
         assert f"['{key}'" in STUDIO, key
-    # Transparent-output law: the default stays replies on background.
-    assert "['assistantBubble', 'Sangam replies'" in STUDIO
-    assert "[true, 'On background']" in STUDIO
+    # Transparent-output law (P51B3-D): replies stay on the background;
+    # the dead "In a bubble" choice was removed, the note stays.
+    assert "In a bubble" not in STUDIO
+    assert "no white box, no black box" in STUDIO
 
 
 def test_design_groups_rerender_when_new_keys_change_elsewhere():
     listener = STUDIO.split("sangam:settings-changed")[1]
-    for key in ("chatBubble", "assistantBubble", "welcomeArt",
+    for key in ("chatBubble", "welcomeArt",
                 "composerShowAttach", "codeTheme"):
         assert f"'{key}'" in listener, key
 
