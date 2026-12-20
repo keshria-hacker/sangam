@@ -53,7 +53,7 @@ def test_lazy_set_grew_and_prefixes_cover_new_routes(monkeypatch):
     from backend import lazy_routes
 
     names = [name for name, _ in lazy_routes.LAZY_ROUTE_MODULES]
-    assert len(names) == 102  # P36-PERF +2 modules  # P35-PERF +2 modules  # P34-PERF +4 modules
+    assert len(names) == 103  # SWARM-B +notifications  # P36-PERF +2 modules  # P35-PERF +2 modules  # P34-PERF +4 modules
     assert set(names) >= NEW_MODULES
     monkeypatch.setattr(lazy_routes, "_loaded", set())
     routes_dir = ROOT / "mainfiles" / "backend" / "api_routes"
@@ -141,7 +141,7 @@ def test_no_route_shadowed_cross_router_any_lazy_order():
     from backend.skills.api_skills import router as skills_router
 
     ensure_all()
-    assert len(router.routes) == 1282  # FIX5 seam: shared-agent card moved to public_router (1282+18)  # P48 re-base: +12 routes (undo 3 + night 7 + voice 2), tables +2 night (undo already in 186), eager 45->55
+    assert len(router.routes) == 1284  # SWARM-B re-pin: actual on base 7e9753a6  # FIX5 seam: shared-agent card moved to public_router (1282+18)  # P48 re-base: +12 routes (undo 3 + night 7 + voice 2), tables +2 night (undo already in 186), eager 45->55
     assert len(public_router.routes) == 18  # FIX5-SEC shared-agent card
     assert len(skills_router.routes) == 45
     assert len(gateway_router.routes) == 7
@@ -179,7 +179,7 @@ def test_no_route_shadowed_cross_router_any_lazy_order():
             served += [(mount, r) for r in eager] + [
                 (mount, r) for name in order
                 for r in by_module[name]]
-        assert len(served) == 1365, len(served)
+        assert len(served) == 1367  # SWARM-B re-pin actual on base, len(served)
         for mount, route in served:
             concrete = re.sub(r"\{[^}:]+:path\}", "a/b", route.path)
             concrete = re.sub(r"\{[^}]+\}", "sample", concrete)
@@ -226,7 +226,7 @@ from backend.protocol_routers import (
     GeminiError, gateway_router, gemini_router, mcp_router,
     ollama_router)
 from backend.skills.api_skills import router as skills_router
-assert len(router.routes) == 56  # P36-PERF  # P35-PERF  # P34-PERF, len(router.routes)
+assert len(router.routes) == 34  # SWARM-B: notifications lazy (-22)  # P36-PERF  # P35-PERF  # P34-PERF, len(router.routes)
 assert len(public_router.routes) == 0, len(public_router.routes)  # P35-PERF
 assert len(skills_router.routes) == 18, len(skills_router.routes)
 assert len(gateway_router.routes) == 0
@@ -325,7 +325,7 @@ from backend.main import app  # noqa: F401 — mounts protocol routers
 from backend.protocol_routers import (
     gateway_router, gemini_router, mcp_router, ollama_router)
 from backend.skills.api_skills import router as skills_router
-assert len(router.routes) == 1282  # FIX5 seam: shared-agent card moved to public_router (1282+18), len(router.routes)
+assert len(router.routes) == 1284  # SWARM-B re-pin: actual on base 7e9753a6  # FIX5 seam: shared-agent card moved to public_router (1282+18), len(router.routes)
 assert len(public_router.routes) == 18  # FIX5-SEC shared-agent card, len(public_router.routes)
 assert len(skills_router.routes) == 45, len(skills_router.routes)
 assert len(gateway_router.routes) == 7

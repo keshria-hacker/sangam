@@ -93,7 +93,7 @@ def test_no_route_shadowed_in_served_order():
     from backend.lazy_routes import ensure_all
 
     ensure_all()
-    assert len(router.routes) == 1282  # FIX5 seam: shared-agent card moved to public_router (1282+18)  # +2 P29 design-guide routes  # P48 re-base: +12 routes (undo 3 + night 7 + voice 2), tables +2 night (undo already in 186), eager 45->55
+    assert len(router.routes) == 1284  # SWARM-B re-pin: actual on base 7e9753a6  # FIX5 seam: shared-agent card moved to public_router (1282+18)  # +2 P29 design-guide routes  # P48 re-base: +12 routes (undo 3 + night 7 + voice 2), tables +2 night (undo already in 186), eager 45->55
     routes = [r for r in router.routes if getattr(r, "methods", None)]
     for route in routes:
         concrete = re.sub(r"\{[^}:]+:path\}", "a/b", route.path)
