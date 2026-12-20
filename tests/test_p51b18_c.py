@@ -45,11 +45,10 @@ def test_accent_soft_never_an_opaque_ground():
 
 
 def test_image_background_has_scrim_in_chat_scope():
+    # P51B20-C: image shares the artwork rule (72% scrim, .55 cap);
+    # B18's 58% at full opacity measured secondary 1.86-2.32:1.
     rule = ('body[data-pref-chat-background="image"] '
-            '.chat-view::before{background-image:linear-gradient('
-            'color-mix(in srgb,var(--bg-base) 58%,transparent),'
-            'color-mix(in srgb,var(--bg-base) 58%,transparent)),'
-            'var(--chat-bg-image,none);')
+            '.chat-view::before,')
     assert rule in CSS
 
 

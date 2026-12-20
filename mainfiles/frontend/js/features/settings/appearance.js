@@ -153,6 +153,11 @@ export function applyPreferences() {
   const inspPx = Number(getSetting('inspectorWidth')) || 300;
   document.body.style.setProperty('--inspector-width',
     `${Math.min(560, Math.max(240, Math.round(inspPx)))}px`);
+  // P51B20-C: panel share on body too (pre-painted from cache), so
+  // the split grid is right before the tabs renderer runs.
+  const panelPx = Number(getSetting('panelWidth'));
+  document.body.style.setProperty('--panel-share',
+    `${Number.isFinite(panelPx) ? Math.min(70, Math.max(30, Math.round(panelPx))) : 50}%`);
   // P9-WELCOME artwork backgrounds: perfect variant for this viewport,
   // fetched only when chosen (this runs after sign-in, never first-load).
   const art = artworkById(getSetting('chatBackground'));

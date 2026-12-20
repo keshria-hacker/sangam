@@ -62,6 +62,7 @@ if(k){const s=JSON.parse(localStorage[k]),b=document.body,
  if(+s.chatColumnWidth>0){const px=C(s.chatColumnWidth,560,1600);
   P('--chat-column-width',px);P('--chat-max-w',px);}
  if(+s.sidebarWidth)P('--sidebar-w',C(s.sidebarWidth,220,420));
+ if(+s.panelWidth)P('--panel-share',Math.min(70,Math.max(30,Math.round(s.panelWidth)))+'%');
 }}catch(e){}
 </script>
 <noscript><div style="padding:2rem;font-family:sans-serif;line-height:1.5"><h1>Sangam needs JavaScript</h1><p>Turn JavaScript on in this browser, then reload this page. Nothing was changed.</p></div></noscript>
