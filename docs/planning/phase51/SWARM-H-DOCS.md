@@ -79,3 +79,17 @@ Brought current to batch 23 + hang fix + new deadline:
 - ARCHITECTURE.md / CODEX_PROGRESS.md not rewritten this batch
   (coordinator seam records; ARCHITECTURE §13.2 route count
   1,354 already matches README/HANDOVER).
+
+## 122-links audit (owner reminder, same day)
+
+Re-audited against HANDOVER §11: 122 rows sequential, 116 URLs /
+115 unique (orca #6 = #101 the only repeated URL, counted once),
+#117–#122 name-only, duplicates section complete (PersonalJarvis
+= Dodaios A74, orca A47, photo repeats, Diagram Design re-send,
+#117–#122 internal repeats), credits register A1–A136 (134 rows,
+A9/A10 never assigned — now stated in ALL_GIVEN_LINKS + HANDOVER),
+A131–A136 with NOTICES §5 FIX46-F…K rows. Frontend branding grep
+(distinctive given names, vendor excluded): no user-visible
+branding; "Voice" tab / generic "Voice Studio" heading only,
+remaining mentions are code-comment provenance. HANDOVER §11 now
+records this audit so the next agent does not re-derive it.

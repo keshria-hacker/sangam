@@ -497,6 +497,29 @@ combined. Big-app references (ChatGPT/Claude/Muse/Grok/Gemini/
 DeepSeek/Copilot/Codex, Open WebUI, locally-uncensored) are studied
 feature-by-feature the same way (REQ-B).
 
+Audit re-run 2026-12-20 (swarm H, owner reminder — do not forget
+the given projects): `ALL_GIVEN_LINKS.md` holds exactly 122
+numbered rows #1–#122 sequential; 116 rows carry a URL (115
+unique — the one repeated URL is orca, #6 = #101, counted once)
+and #117–#122 are name-only (no URL in repo records, none
+invented). Duplicates counted once: PersonalJarvis = Dodaios
+(#52 = #59, credit A74), orca x2 (A47), 4 original-photo repeats
+inside #1–#89, Diagram Design re-send folded into #36, and the
+#117–#122 internal repeats (Motion Primitives, SmoothUI, Tailark,
+MeltKit, Open Design, Superset = Paradev) each credited once —
+full list in `ALL_GIVEN_LINKS.md` §Duplicates. Credits: register
+`ADAPTED_CODE_REGISTER.md` rows A1–A136 (134 rows; A9/A10 were
+never assigned), #117–#122 = A131–A136 with matching
+`THIRD_PARTY_NOTICES.md` §5 FIX46-F…K rows. No-branding check:
+grep of `mainfiles/frontend` (JS/HTML/CSS, vendor excluded) for
+distinctive given-project names found **no user-visible
+branding** — the tab is titled "Voice" (generic "Voice Studio"
+section heading only), and the remaining name mentions
+(open-webui, winutil, Dify, VoiceStudio engine shape) are
+code-comment provenance, never rendered copy. When the owner
+gives more links, append the next number verbatim and update
+this file, `ALL_GIVEN_LINKS.md` and the count together.
+
 ## 12. Next steps (at writing)
 
 1. Keep fixing non-stop to the owner deadline **2026-12-21

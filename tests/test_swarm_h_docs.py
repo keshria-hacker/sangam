@@ -58,3 +58,14 @@ def test_key_relative_links_resolve():
             target = url.split("#")[0]
             if target:
                 assert (path.parent / target).exists(), (name, url)
+
+
+def test_122_audit_recorded_in_handover():
+    h = _text("HANDOVER.md")
+    for s in ("122", "PersonalJarvis = Dodaios", "orca", "A131–A136",
+              "no user-visible", "A9/A10"):
+        assert s in h, s
+    rows = re.findall(r"^\| (\d+) \| [^|]+ \| (https?://[^ |]+)", _text("ALL_GIVEN_LINKS.md"), re.M)
+    urls = [u for _, u in rows]
+    assert len(urls) == 116 and len(set(urls)) == 115
+    assert urls.count("https://github.com/stablyai/orca") == 2

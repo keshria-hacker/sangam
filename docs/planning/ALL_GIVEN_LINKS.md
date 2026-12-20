@@ -25,7 +25,8 @@ honestly, not reconstructed.
   what genuinely improves Sangam (mechanism/design, or code only
   after understanding it and only where the licence allows).
 - **Credit** what was taken in `docs/planning/ADAPTED_CODE_REGISTER.md`
-  (rows A1–A136) and `THIRD_PARTY_NOTICES.md` §5 /
+  (rows A1–A136, 134 rows — A9/A10 never assigned) and
+  `THIRD_PARTY_NOTICES.md` §5 /
   `THIRD_PARTY_CREDITS.md`; **no other project name or branding
   appears inside Sangam** (UI, copy, or code identifiers).
 - Paid/proprietary = design study only, never copy assets.
