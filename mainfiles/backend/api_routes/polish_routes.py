@@ -102,7 +102,7 @@ async def notify_ingress(payload: NotifyIn, db: AsyncSession = Depends(get_db),
     """
     title = payload.title.strip()
     if not title:
-        raise HTTPException(status_code=422, detail="title is required")
+        raise HTTPException(status_code=422, detail="Write a title first.")
     if not 1 <= payload.priority <= 10:
         raise HTTPException(status_code=422, detail="priority must be 1-10")
     event_type = payload.event_type or "system_alert"
@@ -223,7 +223,7 @@ async def focused_search_route(q: str, focus: str = "all",
     """Focused web search: preset-transformed query (disclosed) plus a
     media lane when the provider supplies one."""
     if not q.strip():
-        raise HTTPException(status_code=422, detail="Query (q) is required")
+        raise HTTPException(status_code=422, detail="Write what to search for first.")
     if len(q) > 1000:
         # P40-NIGHT: an unbounded q reached the search provider and
         # surfaced as a 502; cap it plainly like other query inputs.
@@ -399,7 +399,7 @@ async def group_turn(group_id: str, payload: GroupTurnIn,
     """Send one user message; participants reply in speaking order."""
     group = await _own_group(db, user.id, group_id)
     if not payload.content.strip():
-        raise HTTPException(status_code=422, detail="content is required")
+        raise HTTPException(status_code=422, detail="Write a message first.")
     if payload.only:
         known = {p["id"] for p in loads_or(group.participants_json, [])}
         unknown = [s for s in payload.only if s not in known]

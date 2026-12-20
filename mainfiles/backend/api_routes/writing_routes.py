@@ -176,7 +176,7 @@ async def rewrite_text(
             detail=f"tone must be one of {', '.join(REWRITE_TONES)}",
         )
     if not payload.text.strip():
-        raise HTTPException(status_code=400, detail="text is required")
+        raise HTTPException(status_code=400, detail="Write some text first.")
     shown_once: dict = {}
 
     async def _produce():
@@ -207,7 +207,7 @@ async def rewrite_comments(
             detail=f"persona must be one of {', '.join(COMMENT_PERSONAS)}",
         )
     if not payload.code.strip():
-        raise HTTPException(status_code=400, detail="code is required")
+        raise HTTPException(status_code=400, detail="Paste some code first.")
     shown_once: dict = {}
 
     async def _produce():
