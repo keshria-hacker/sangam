@@ -1776,6 +1776,7 @@ def _quantity_chem_pi(cleaned: str) -> str:
     # P51B31-A: padma (100 neel) likewise ("dedh padma"
     # stayed words beside "dedh neel" -> 15000000000000).
     # P51B32-A: shankh (100 padma) likewise.
+    # P51B33-A: mahaashankh (100 shankh) likewise.
     for _scale_word, _scale in (("hazaar", 1000),
                                 ("lakh", 100000),
                                 ("crore", 10000000),
@@ -1783,7 +1784,8 @@ def _quantity_chem_pi(cleaned: str) -> str:
                                 ("kharab", 100000000000),
                                 ("neel", 10000000000000),
                                 ("padma", 1000000000000000),
-                                ("shankh", 100000000000000000)):
+                                ("shankh", 100000000000000000),
+                                ("mahaashankh", 10000000000000000000)):
         _frac = {"aadha": 0.5, "adha": 0.5, "paav": 0.25,
                  "paune": 0.75, "sava": 1.25, "sawa": 1.25,
                  "dedh": 1.5, "dhai": 2.5}
