@@ -468,7 +468,32 @@ _SECRET_PATTERNS = [
         r"|KEY[0-9A-Fa-f]{48,}"
         r"|live_(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{24,}"
         r"|sk_[A-Za-z0-9]{40,}"
-        r"|key-[0-9a-f]{32}\b")),
+        r"|key-[0-9a-f]{32}\b"
+        # P51B13-E: canonical shapes that never reached
+        # this gate — bare telegram bot token (only the
+        # bot<id>: spelling was known), SendGrid SG.,
+        # Twilio SK<32hex>, npm_/pypi-, JWT, Discord/Slack
+        # webhook URLs, age secret key, Vault hv[sb].,
+        # Tailscale tskey-, DB URI userinfo password, and
+        # the b13 memory shapes (LangSmith, Doppler, Fly
+        # macaroon, GitLab gldt-, Mailchimp).
+        r"|\b\d{8,10}:AA[A-Za-z0-9_-]{30,}"
+        r"|SG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}"
+        r"|\bSK[0-9a-f]{32}\b"
+        r"|npm_[A-Za-z0-9]{20,}|pypi-[A-Za-z0-9_-]{20,}"
+        r"|eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}"
+        r"\.[A-Za-z0-9_-]{10,}"
+        r"|discord(?:app)?\.com/api/webhooks/\d+/[A-Za-z0-9_-]{10,}"
+        r"|hooks\.slack\.com/(?:services|triggers)/[A-Za-z0-9/-]{10,}"
+        r"|AGE-SECRET-KEY-1[A-Z0-9]{20,}"
+        r"|\bhv[sb]\.[A-Za-z0-9_-]{20,}"
+        r"|\btskey-(?:api|auth|client)-[A-Za-z0-9-]{16,}"
+        r"|://[^/\s:@]+:[^/\s@]+@"
+        r"|\blsv2_(?:pt|sk)_[0-9a-f_]{20,}"
+        r"|\bdp\.(?:st|sa|pt|ct|scim|audit)\.[A-Za-z0-9._-]{20,}"
+        r"|\bFlyV1\s+fm[12]_[A-Za-z0-9_-]{16,}"
+        r"|\bgldt-[A-Za-z0-9_-]{16,}"
+        r"|\b[0-9a-f]{32}-us\d{1,2}\b")),
     ("bearer-token", re.compile(
         r"(?i)Bearer\s+[A-Za-z0-9\-._~+/=]{20,}")),
 ]

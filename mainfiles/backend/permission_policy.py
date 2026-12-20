@@ -992,7 +992,26 @@ DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
             r"cp|mv)\b[^;&|]*(?:(?:Default|Profile\s*\d+)/Cookies|"
             r"cookies\.sqlite|state\.vscdb)(?:\s|;|$|'|\")"
             r"|\b(?:cat|head|tail|strings|base64|xxd|od|cp|mv)\b"
-            r"[^;&|]*legacy_credentials/"),
+            r"[^;&|]*legacy_credentials/"
+            # P51B13-E: the next credential twins — cargo's
+            # credentials file (the .npmrc/.pypirc twin),
+            # doppler/infisical secret get/export/download
+            # (the vault kv get twin), glab --show-token,
+            # heroku/fly auth token and docker-credential-*
+            # get (the gh auth token twin), and disk erase
+            # spellings (diskutil erase*/secureErase, tmutil
+            # delete — the mkfs/dd-device twins). Name
+            # listing (doppler secrets, glab auth status,
+            # diskutil list/info) stays allowed.
+            r"|\b(?:cat|head|tail|strings|base64|xxd|od|cp|mv)\b"
+            r"[^;&|]*\.cargo/credentials(?:\.toml)?(?:\s|;|$|'|\")"
+            r"|\bdoppler\s+secrets\s+(?:get|download)\b"
+            r"|\binfisical\s+(?:secrets\s+get|export)\b"
+            r"|\bglab\b[^;&|]*--show-token\b"
+            r"|\bheroku\s+auth:token\b|\bfly(?:ctl)?\s+auth\s+token\b"
+            r"|\bdocker-credential-[\w-]+\s+get\b"
+            r"|\bdiskutil\s+(?:erase\w*|secureErase)\b"
+            r"|\btmutil\s+delete\b"),
         "Fetching or uploading a secret would hand it to the "
         "model, the transcript or a remote host. It is never "
         "an agent action.",
