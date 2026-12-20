@@ -298,7 +298,7 @@ input[type="range"]{min-height:32px;}
 input:focus,select:focus,textarea:focus{outline:none; border-color:var(--accent);}
 [aria-invalid="true"]{border-color:var(--danger)!important;}
 a{color:var(--accent);}
-::selection{background:rgba(var(--accent-rgb),.3);}
+::selection{background:rgba(var(--accent-rgb),.16);}
 
 /* Scrollbars */
 *{scrollbar-width:thin; scrollbar-color:var(--scrollbar) transparent;}
@@ -4333,7 +4333,7 @@ details.sg-panel-collapse[open] > summary{margin-bottom:var(--space-6);}
      textarea takes its own row, actions wrap below it. */
   .composer-row{flex-wrap:wrap}
   .composer-textarea{flex:1 1 100%;order:-1}
-  .composer-row .send-btn{margin-left:auto}
+  .composer-row .send-btn{margin-inline-start:auto}
   input,select,textarea{font-size:var(--text-input-mobile)}
   .icon-btn{width:44px;height:44px}
   .send-btn,.composer-attach,#stopBtn,.chat-stop-btn{width:44px;height:44px}
@@ -4480,14 +4480,12 @@ body[data-pref-accessibility-mode="true"] input[type="checkbox"],body[data-pref-
 .chat-view{position:relative;}
 .chat-view::before{content:"";position:absolute;inset:0;pointer-events:none;opacity:var(--chat-bg-opacity);filter:blur(var(--chat-bg-blur));z-index:var(--z-base);}
 body[data-pref-chat-background="gradient"] .chat-view::before{background:radial-gradient(60% 50% at 50% 0%,rgba(var(--accent-rgb),.22),transparent 70%);}
-body[data-pref-chat-background="dots"] .chat-view::before{background-image:radial-gradient(var(--border-strong) 1px,transparent 1px);background-size:22px 22px;}
-body[data-pref-chat-background="grid"] .chat-view::before{background-image:linear-gradient(var(--border-soft) 1px,transparent 1px),linear-gradient(90deg,var(--border-soft) 1px,transparent 1px);background-size:28px 28px;}
+body[data-pref-chat-background="dots"] .chat-view::before{background-image:radial-gradient(color-mix(in srgb,var(--border-strong) 45%,transparent) 1px,transparent 1px);background-size:22px 22px;}
+body[data-pref-chat-background="grid"] .chat-view::before{background-image:linear-gradient(color-mix(in srgb,var(--border-soft) 70%,transparent) 1px,transparent 1px),linear-gradient(90deg,color-mix(in srgb,var(--border-soft) 70%,transparent) 1px,transparent 1px);background-size:28px 28px;}
 body[data-pref-chat-background="image"] .chat-view::before{background-image:linear-gradient(color-mix(in srgb,var(--bg-base) 58%,transparent),color-mix(in srgb,var(--bg-base) 58%,transparent)),var(--chat-bg-image,none);background-size:cover;background-position:center;}
-/* P9-WELCOME artwork backgrounds — hand-drawn chalk, subtle scrim
-   under content, readable in dark and light. Image var is set only
-   after sign-in for the chosen artwork, sized for the viewport. */
+/* P51B19-C: artwork scrim 72% (secondary >=4.5 worst-case). */
 body[data-pref-chat-background^="scene-"] .chat-view::before,
-body[data-pref-chat-background^="god-"] .chat-view::before{background-image:var(--chat-bg-image,none);background-size:cover;background-position:var(--chat-bg-position,center);opacity:calc(var(--chat-bg-opacity) * .55);}
+body[data-pref-chat-background^="god-"] .chat-view::before{background-image:linear-gradient(color-mix(in srgb,var(--bg-base) 72%,transparent),color-mix(in srgb,var(--bg-base) 72%,transparent)),var(--chat-bg-image,none);background-size:cover;background-position:var(--chat-bg-position,center);opacity:calc(var(--chat-bg-opacity) * .55);}
 .announcement-banner{padding:var(--space-4) var(--space-7);font-size:var(--text-sm);text-align:center;background:var(--info-soft);color:var(--text-primary);border-bottom:1px solid var(--border);}
 .announcement-banner[data-type="warning"]{background:var(--warning-soft);}
 .announcement-banner[data-type="success"]{background:var(--success-soft);}
@@ -5191,20 +5189,18 @@ body[data-pref-composer-show-token-counter="false"] .token-counter{display:none}
   .composer-controls .model-provider{display:none}
 }
 
-/* P39-CHATFIX: background artwork EVERYWHERE (Abhishek 2026-12-16:
-   "must show everywhere — all tabs/panels/sidebar, not just chat").
-   */
+/* P39-CHATFIX: background artwork EVERYWHERE (owner 2026-12-16). */
 body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="none"])::before{
   content:"";position:fixed;inset:0;pointer-events:none;z-index:var(--z-base);
   opacity:var(--chat-bg-opacity);filter:blur(var(--chat-bg-blur));
 }
 body[data-pref-background-scope="everywhere"][data-pref-chat-background="gradient"]::before{background:radial-gradient(60% 50% at 50% 0%,rgba(var(--accent-rgb),.22),transparent 70%);}
-body[data-pref-background-scope="everywhere"][data-pref-chat-background="dots"]::before{background-image:radial-gradient(var(--border-strong) 1px,transparent 1px);background-size:22px 22px;}
-body[data-pref-background-scope="everywhere"][data-pref-chat-background="grid"]::before{background-image:linear-gradient(var(--border-soft) 1px,transparent 1px),linear-gradient(90deg,var(--border-soft) 1px,transparent 1px);background-size:28px 28px;}
+body[data-pref-background-scope="everywhere"][data-pref-chat-background="dots"]::before{background-image:radial-gradient(color-mix(in srgb,var(--border-strong) 45%,transparent) 1px,transparent 1px);background-size:22px 22px;}
+body[data-pref-background-scope="everywhere"][data-pref-chat-background="grid"]::before{background-image:linear-gradient(color-mix(in srgb,var(--border-soft) 70%,transparent) 1px,transparent 1px),linear-gradient(90deg,color-mix(in srgb,var(--border-soft) 70%,transparent) 1px,transparent 1px);background-size:28px 28px;}
 body[data-pref-background-scope="everywhere"]:is([data-pref-chat-background="image"],[data-pref-chat-background^="scene-"],[data-pref-chat-background^="god-"])::before{
-  background-image:linear-gradient(color-mix(in srgb,var(--bg-base) 58%,transparent),color-mix(in srgb,var(--bg-base) 58%,transparent)),var(--chat-bg-image,none);
+  background-image:linear-gradient(color-mix(in srgb,var(--bg-base) 72%,transparent),color-mix(in srgb,var(--bg-base) 72%,transparent)),var(--chat-bg-image,none);
   background-size:cover;background-position:var(--chat-bg-position,center);
-  opacity:calc(var(--chat-bg-opacity) * .8);
+  opacity:calc(var(--chat-bg-opacity) * .55);
 }
 body[data-pref-background-scope="everywhere"] .app-shell{position:relative;z-index:var(--z-raised);}
 body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="none"]) .chat-view::before{content:none;}
@@ -5416,7 +5412,7 @@ li.thinking-step-done .thinking-step-text{color:var(--text-tertiary);}
    rest live behind More. */
 
 .composer-controls .icon-btn{width:32px; height:32px; color:var(--text-secondary);}
-.composer-controls .send-btn{margin-left:auto; width:34px; height:34px;}
+.composer-controls .send-btn{margin-inline-start:auto; width:34px; height:34px;}
 .composer-controls .model-provider{display:none;}
 .composer-controls .model-selector-btn{
   background:transparent; border-color:transparent; box-shadow:none;
@@ -6022,7 +6018,7 @@ input[type="range"]{accent-color:var(--accent);}
 .composer-controls{gap:var(--space-2);padding:var(--space-2) 0 0;}
 .composer-controls .model-selector{order:0;}
 /* Quiet meta, pushed right; Send is the last thing in the corner. */
-.composer-meta{flex:0 1 auto;margin-left:auto;min-width:0;}
+.composer-meta{flex:0 1 auto;margin-inline-start:auto;min-width:0;}
 .composer-provider{white-space:nowrap;overflow:hidden;
   text-overflow:ellipsis;min-width:0;}
 .composer-controls .send-btn,.composer-controls :is(#stopBtn,.chat-stop-btn){
@@ -6110,7 +6106,7 @@ input[type="range"]{accent-color:var(--accent);}
   .composer-controls .model-selector{flex:0 1 auto;max-width:46%;}
   .composer-controls .model-selector-btn{width:auto;max-width:100%;}
   .composer-controls>[data-format-toggle]{order:6;}
-  .composer-meta{order:7;margin-left:auto;}
+  .composer-meta{order:7;margin-inline-start:auto;}
   .composer-controls .send-btn,
   .composer-controls :is(#stopBtn,.chat-stop-btn){order:8;}
   .composer-controls > .pill-control{border-color:transparent;background:transparent;}
@@ -6119,7 +6115,7 @@ input[type="range"]{accent-color:var(--accent);}
    Send; end with Send like 481px+ (<=400px phone untouched). */
 @media (min-width:401px) and (max-width:480px){
   .composer-controls>[data-format-toggle]{order:6;}
-  .composer-meta{order:7;margin-left:auto;}
+  .composer-meta{order:7;margin-inline-start:auto;}
   .composer-controls .send-btn,
   .composer-controls :is(#stopBtn,.chat-stop-btn){order:8;}
 }
@@ -7351,7 +7347,7 @@ body[data-pref-show-message-times="true"] .msg.user .msg-meta{display:flex;}
   .code-block-controls .run-code-btn{min-width:56px;}
 }
 @media (min-width:401px) and (max-width:640px){
-  .composer-controls .composer-meta{order:6;margin-left:auto;}
+  .composer-controls .composer-meta{order:6;margin-inline-start:auto;}
   .composer-controls>[data-format-toggle]{order:7;}
   .composer-controls .composer-more-btn{order:8;}
   .composer-controls .send-btn,
@@ -7637,7 +7633,8 @@ body{display:flex;flex-direction:column}
 @media (max-width:311px){
 body .composer-controls:has(>[data-format-toggle]){flex-wrap:wrap}
 .composer-controls:has(>[data-format-toggle]) .model-selector{flex:1 1 96px}
-.composer-controls #micBtn{margin-left:auto}}
+.composer-controls #micBtn{margin-inline-start:auto}
+.composer-controls .send-btn{margin-inline-start:0}}
 
 /* P51B15-C: picker list scrolls in capped menu; fold chips wrap. */
 .tab-picker-list{min-height:0}

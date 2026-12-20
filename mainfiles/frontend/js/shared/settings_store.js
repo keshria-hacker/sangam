@@ -50,6 +50,7 @@ export function initSettingsAccount(username) {
   preLoadEdits = new Map();
   loaded = false;
   settings = { ...getAllDefaults() };
+  if (cacheKey) hydrateCache(cacheKey);
   setSaveState('idle');
 }
 
@@ -61,6 +62,22 @@ function cacheSettings() {
 // P43-PERF: validation runs against the generated eager core
 // (Map lookup); verdicts identical to the schema-driven version.
 const validate = validateSettingValue;
+
+// P51B19-C: hydrate the saved look from device cache now — defaults
+// applied at boot clobbered the pre-paint (CLS 0.62, slow fetch).
+function hydrateCache(key) {
+  try {
+    for (const [k, v] of Object.entries(
+        JSON.parse(localStorage.getItem(key) || '{}'))) {
+      if (validate(k, v)) settings[k] = v;
+    }
+  } catch {}
+}
+try {
+  const first = Object.keys(localStorage)
+    .find((k) => k.startsWith('sangam:settings-cache:'));
+  if (first) hydrateCache(first);
+} catch {}
 
 export { validateSettingValue };
 

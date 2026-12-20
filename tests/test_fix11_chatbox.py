@@ -47,7 +47,7 @@ def test_send_is_last_in_the_corner():
         'class="composer-meta"', 'id="composerMoreBtn"',
         'id="micBtn"', 'id="sendBtn"')]
     assert order == sorted(order), order
-    assert ".composer-meta{flex:0 1 auto;margin-left:auto;" in SECTION
+    assert ".composer-meta{flex:0 1 auto;margin-inline-start:auto;" in SECTION
     # Format joins the options, never appended after Send.
     assert "controls.insertBefore(toggle, anchor)" in FORMAT_JS
     assert "controls?.appendChild(toggle);" in FORMAT_JS  # fallback only

@@ -28,7 +28,7 @@ def test_fold_width_composer_wraps_send_onscreen():
     assert "@media (max-width:311px)" in block
     assert "flex-wrap:wrap" in block
     assert ".model-selector{flex:1 1 96px}" in block
-    assert "#micBtn{margin-left:auto}" in block
+    assert "#micBtn{margin-inline-start:auto}" in block
     # The nowrap phone row it overrides is still there for >=312px,
     # so the owner-approved 320/390 layouts do not move.
     assert ".composer-controls:has(>[data-format-toggle]){flex-wrap:nowrap;" in CSS

@@ -37,7 +37,7 @@ def test_send_corner_401_to_480():
     block = STYLE[STYLE.index("@media (min-width:401px) and (max-width:480px){"):]
     block = block[:block.index("\n}\n")]
     assert ".composer-controls>[data-format-toggle]{order:6;}" in block
-    assert ".composer-meta{order:7;margin-left:auto;}" in block
+    assert ".composer-meta{order:7;margin-inline-start:auto;}" in block
     assert ":is(#stopBtn,.chat-stop-btn){order:8;}" in block
     # <=400px phone layout is not touched by this block.
     assert "max-width:400px" not in block
