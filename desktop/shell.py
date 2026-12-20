@@ -1180,11 +1180,15 @@ def _plausible_geometry(geometry: dict | None) -> bool:
     """
     if not geometry:
         return False
+    # P51B36-D: a non-numeric bridge value ("wide"/"left") raised
+    # TypeError here, in on_closing before terminate/lock release.
+    def _num(v):
+        return isinstance(v, (int, float)) and not isinstance(v, bool)
     return not (
-        (geometry.get("x") is not None and geometry["x"] <= -10000)
-        or (geometry.get("y") is not None and geometry["y"] <= -10000)
-        or (geometry.get("width") or 0) < 320
-        or (geometry.get("height") or 0) < 240
+        (_num(geometry.get("x")) and geometry["x"] <= -10000)
+        or (_num(geometry.get("y")) and geometry["y"] <= -10000)
+        or not _num(geometry.get("width")) or geometry["width"] < 320
+        or not _num(geometry.get("height")) or geometry["height"] < 240
     )
 
 
