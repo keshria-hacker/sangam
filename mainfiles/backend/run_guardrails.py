@@ -2165,6 +2165,38 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "or sending email is hard to undo — confirm the "
         "recipient first.",
     ),
+    (
+        # P51B28-E: Stripe/Razorpay invoices, Razorpay
+        # subscriptions, Cashfree pg/links, MSG91 WhatsApp
+        # outbound and PayPal checkout orders POSTs were
+        # allow-tier beside covered charges/orders/payment-
+        # link twins (probed live). Reads stay allowed.
+        "shell-guard/message-spend-b28",
+        re.compile(
+            r"\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:api\.stripe\.com/[^;&|]*/invoices\b"
+            r"|api\.razorpay\.com/[^;&|]*/"
+            r"(?:subscriptions|invoices)\b"
+            r"|(?:api|sandbox)\.cashfree\.com/pg/links\b"
+            r"|api\.msg91\.com/[^;&|]*/whatsapp/"
+            r"whatsapp-outbound-message\b"
+            r"|api(?:-m)?\.paypal\.com/[^;&|]*/checkout/"
+            r"orders\b)"
+            r"[^;&|]*(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)[^;&|]*"
+            r"(?:api\.stripe\.com/[^;&|]*/invoices\b"
+            r"|api\.razorpay\.com/[^;&|]*/"
+            r"(?:subscriptions|invoices)\b"
+            r"|(?:api|sandbox)\.cashfree\.com/pg/links\b"
+            r"|api\.msg91\.com/[^;&|]*/whatsapp/"
+            r"whatsapp-outbound-message\b"
+            r"|api(?:-m)?\.paypal\.com/[^;&|]*/checkout/"
+            r"orders\b)"),
+        "Creating an invoice/subscription/payment link, "
+        "sending a WhatsApp message or a PayPal order is "
+        "hard to undo — confirm the recipient first.",
+    ),
 ]
 
 # P51B2-C: safe mentions (one echo/grep/cat segment, no
