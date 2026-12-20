@@ -1744,7 +1744,11 @@ class _TrailingThrottle:
     def __init__(self, interval: float, fn) -> None:
         self._interval = interval
         self._fn = fn
-        self._lock = threading.Lock()
+        # P51B30-D: RLock, fn runs under it (below), so cancel()
+        # cannot return while a trailing/leading run is between
+        # its cancelled-check and fn() — that gap let geometry/
+        # icon work land after close had already returned.
+        self._lock = threading.RLock()
         self._last = 0.0
         self._timer: threading.Timer | None = None
         self._cancelled = False
@@ -1768,15 +1772,11 @@ class _TrailingThrottle:
             wait = self._interval - (now - self._last)
             if wait <= 0:
                 self._last = now
-                run = True
-            else:
-                run = False
-                if self._timer is None:
-                    self._timer = threading.Timer(wait, self._trailing)
-                    self._timer.daemon = True
-                    self._timer.start()
-        if run:
-            self._fn()
+                self._fn()  # under RLock: see P51B30-D above
+            elif self._timer is None:
+                self._timer = threading.Timer(wait, self._trailing)
+                self._timer.daemon = True
+                self._timer.start()
 
     def _trailing(self) -> None:
         with self._lock:
@@ -1784,7 +1784,7 @@ class _TrailingThrottle:
             if self._cancelled:
                 return
             self._last = time.monotonic()
-        self._fn()
+            self._fn()  # under RLock: cancel waits for in-flight
 
 
 def _eval_js_async(window, script: str, key: str | None = None) -> None:
