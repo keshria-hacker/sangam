@@ -405,16 +405,34 @@ def main():  # noqa: PLR0912, PLR0915
                     """() => document.querySelector(
                       '[data-theme-preset="sangam-dark"]')
                       ?.getAttribute('aria-pressed')==='true'""")
+                # P51B22-H: settings save is debounced (800ms) +
+                # PUT; under parallel load 2.5s was not always
+                # enough and reload raced the save (server stale
+                # values then overwrote the local cache). Wait
+                # for the real saved state before reloading —
+                # the persistence assertion below is unchanged.
+                with suppress(Exception):
+                    page.wait_for_function(
+                        """() => /Settings saved/
+                          .test(document.body.innerText)""",
+                        timeout=20000)
             page.reload(wait_until="domcontentloaded")
             page.wait_for_timeout(3500)
             if page.locator("#authOverlay").is_visible():
                 f8.sign_in_ui(page, furl)
                 page.wait_for_timeout(2500)
             open_appearance()
-            persisted = page.evaluate(
-                """() => document.querySelector(
-                  '[data-theme-preset="sangam-dark"]')
-                  ?.getAttribute('aria-pressed')==='true'""")
+            # Poll: settings load + gallery render can lag the
+            # fixed waits under load (P51B22-H J09 flake).
+            persisted = False
+            for _ in range(20):
+                persisted = page.evaluate(
+                    """() => document.querySelector(
+                      '[data-theme-preset="sangam-dark"]')
+                      ?.getAttribute('aria-pressed')==='true'""")
+                if persisted:
+                    break
+                page.wait_for_timeout(1000)
             check("J09 customization preset applies + persists "
                   "across reload",
                   preset_seen and bool(applied) and bool(persisted),
