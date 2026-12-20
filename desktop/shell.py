@@ -48,6 +48,8 @@ from __future__ import annotations
 import argparse
 import base64
 import contextlib
+import csv
+import io
 import json
 import os
 import shutil
@@ -63,9 +65,9 @@ from urllib.parse import quote as _url_quote
 from urllib.parse import urlparse
 
 try:  # package import (python -m desktop) and frozen entry both work
-    from .titlebar import SPLASH_HTML, TITLEBAR_JS
+    from .titlebar import SPLASH_HTML, TITLEBAR_JS, splash_html
 except ImportError:  # pragma: no cover - direct script execution
-    from titlebar import SPLASH_HTML, TITLEBAR_JS  # type: ignore[no-redef]
+    from titlebar import SPLASH_HTML, TITLEBAR_JS, splash_html  # type: ignore[no-redef]
 
 APP_NAME = "Sangam"
 PREFERRED_PORT = 8001  # same backend port as start.py (LAN QR parity)
@@ -283,6 +285,26 @@ def backend_env(
         env.setdefault("WORKSPACE_ROOT", str(data / "workspace"))
         env.setdefault("CHROMA_DB_PATH", str(data / ".chromadb"))
         env.setdefault("SANGAM_FEATURE_FLAGS_PATH", str(data / "feature_flags.json"))
+        # Stores whose defaults are BASE_DIR/history/... would land in
+        # the bundle's _internal folder frozen (lost when the program
+        # folder is replaced on update, unwritable in a read-only
+        # install). Point every env-overridable one at SangamData.
+        env.setdefault("SANGAM_ARTIFACT_RENDER_CHECK_STORE",
+                       str(data / "history" / "artifact_render_check.json"))
+        env.setdefault("SANGAM_ARTIFACT_REPRODUCE_STORE",
+                       str(data / "history" / "artifact_reproduce.json"))
+        env.setdefault("SANGAM_HOOK_QUEUE_PATH",
+                       str(data / "history" / "hook_queue.json"))
+        env.setdefault("SANGAM_PHONE_APPROVAL_PATH",
+                       str(data / "history" / "phone_approval_tokens.json"))
+        # Browser replay/profile defaults are CWD-relative; the frozen
+        # backend's CWD is the program folder, not SangamData.
+        env.setdefault("SANGAM_BROWSER_PROFILE_ROOT",
+                       str(data / "browser-profile"))
+        env.setdefault("SANGAM_BROWSER_REPLAY_ROOT",
+                       str(data / "browser-replays"))
+        env.setdefault("SANGAM_SECURITY_WORKSPACE_ROOT",
+                       str(data / "security-runs"))
     return env
 
 
@@ -322,7 +344,13 @@ def ensure_master_key(root: Path, *, frozen: bool | None = None) -> Path:
         name, sep, value = stripped.partition("=")
         if not sep or name.strip() != "MASTER_KEY":
             return None
-        return value.strip().strip("\"'")
+        value = value.strip()
+        # dotenv treats an unquoted trailing comment as no value:
+        # MASTER_KEY= # fill me  is EMPTY, not the key "# fill me"
+        # (treating it as a real key left encryption broken).
+        if value.startswith("#"):
+            return ""
+        return value.strip("\"'")
 
     assignments = [(i, value_of(line)) for i, line in enumerate(lines)]
     assignments = [(i, v) for i, v in assignments if v is not None]
@@ -340,7 +368,14 @@ def ensure_master_key(root: Path, *, frozen: bool | None = None) -> Path:
             ]
         else:
             lines.append(f"MASTER_KEY={new_key}")
-    env_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    # Atomic replace: a crash mid-write must not leave a truncated
+    # .env (the MASTER_KEY in it decrypts every stored provider key).
+    tmp = env_file.with_name(env_file.name + ".tmp")
+    tmp.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    if os.name != "nt":
+        with contextlib.suppress(OSError):
+            tmp.chmod(0o600)  # holds MASTER_KEY; owner-only on POSIX
+    tmp.replace(env_file)
     return env_file
 
 
@@ -381,6 +416,8 @@ def stop_backend(proc, timeout: float = 5.0) -> None:
                 proc.wait(timeout=timeout)
             except subprocess.TimeoutExpired:
                 proc.kill()
+                with contextlib.suppress(Exception):
+                    proc.wait(timeout=timeout)
     except Exception:
         pass
 
@@ -445,6 +482,19 @@ def _plain_startup_error(exc: BaseException) -> None:
 # ------------------------------------------------- single instance lock
 
 
+def _tasklist_has_pid(csv_text: str, pid: int) -> bool:
+    """Exact PID match in `tasklist /FO CSV /NH` output.
+
+    The old probe was `str(pid) in stdout`: pid 123 matched pid 1234
+    (and any memory-usage number containing 123), so a dead owner's
+    lock looked alive forever and Sangam would attach to nothing.
+    """
+    for row in csv.reader(io.StringIO(csv_text)):
+        if len(row) >= 2 and row[1].strip() == str(pid):
+            return True
+    return False
+
+
 def _pid_alive(pid: int) -> bool:  # noqa: PLR0911 - platform probes
     if pid <= 0:
         return False
@@ -452,13 +502,13 @@ def _pid_alive(pid: int) -> bool:  # noqa: PLR0911 - platform probes
         # os.kill(pid, 0) is not a liveness probe on Windows.
         try:
             out = subprocess.run(
-                ["tasklist", "/FI", f"PID eq {pid}", "/NH"],
+                ["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"],
                 capture_output=True,
                 text=True,
                 timeout=10,
                 check=False,
             ).stdout
-            return str(pid) in out
+            return _tasklist_has_pid(out, pid)
         except Exception:
             return False
     try:
@@ -491,15 +541,60 @@ class InstanceLock:
         A stale lock (dead pid, or backend no longer answering) is not
         an instance — the caller starts fresh and overwrites it.
         """
-        try:
-            record = json.loads(self.path.read_text(encoding="utf-8"))
-            pid = int(record["pid"])
-            port = int(record["port"])
-        except Exception:
+        record = self.record()
+        if record is None:
             return None
+        pid, port = record["pid"], record["port"]
         if pid == os.getpid() or not pid_alive(pid):
             return None
         return port if ready_fn(port) else None
+
+    def record(self) -> dict | None:
+        """Validated lock record, or None when missing/corrupt."""
+        try:
+            raw = json.loads(self.path.read_text(encoding="utf-8"))
+            pid = int(raw["pid"])
+            port = int(raw["port"])
+        except Exception:
+            return None
+        if pid <= 0 or not (1 <= port <= 65535):
+            return None
+        out = {"pid": pid, "port": port}
+        try:
+            backend_pid = int(raw.get("backend_pid") or 0)
+        except Exception:
+            backend_pid = 0
+        if backend_pid > 0:
+            out["backend_pid"] = backend_pid
+        return out
+
+    def backend_dead(
+        self, *, pid_alive: Callable[[int], bool] = _pid_alive
+    ) -> bool:
+        """True when the lock owner's backend child is known dead.
+
+        The owner window can outlive its backend (crash after start);
+        a second launch attaching to that port would wait on the
+        splash forever. Only a recorded backend pid proves it — an
+        absent one means "still starting", never "dead".
+        """
+        record = self.record()
+        if not record or "backend_pid" not in record:
+            return False
+        return not pid_alive(record["backend_pid"])
+
+    def set_backend_pid(self, backend_pid: int) -> None:
+        """Record our backend child in the lock we own (best effort)."""
+        if not self.owned:
+            return
+        record = self.record()
+        if record is None or record["pid"] != os.getpid():
+            return
+        record["backend_pid"] = int(backend_pid)
+        with contextlib.suppress(OSError):
+            tmp = self.path.with_name(self.path.name + ".tmp")
+            tmp.write_text(json.dumps(record), encoding="utf-8")
+            tmp.replace(self.path)
 
     def claim(self, port: int) -> bool:
         """Atomically claim the instance lock; False if another live
@@ -519,12 +614,21 @@ class InstanceLock:
                 fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
             except FileExistsError:
                 try:
-                    record = json.loads(self.path.read_text(encoding="utf-8"))
-                    holder = int(record["pid"])
+                    before = self.path.read_text(encoding="utf-8")
+                    holder = int(json.loads(before)["pid"])
                 except Exception:
-                    holder = -1
+                    before, holder = None, -1
                 if holder > 0 and holder != os.getpid() and _pid_alive(holder):
                     return False
+                # Stale reclaim: only unlink the exact bytes we judged
+                # stale. If another launch reclaimed first and wrote
+                # its fresh lock, deleting it would make two owners.
+                try:
+                    if before is not None and \
+                            self.path.read_text(encoding="utf-8") != before:
+                        return False
+                except OSError:
+                    pass
                 with contextlib.suppress(OSError):
                     self.path.unlink()
                 continue
@@ -570,6 +674,11 @@ def load_window_state(state_dir: Path) -> dict:
         state["maximized"] = bool(saved.get("maximized"))
     state["width"] = max(MIN_WIDTH, min(state["width"], 7680))
     state["height"] = max(MIN_HEIGHT, min(state["height"], 4320))
+    # A corrupt/hand-edited x/y (e.g. 10**18) must not restore the
+    # window somewhere unreachable when screen info is unavailable.
+    for key in ("x", "y"):
+        if state[key] is not None:
+            state[key] = max(-7680, min(state[key], 15360))
     return state
 
 
@@ -602,7 +711,9 @@ def save_desktop_prefs(state_dir: Path, prefs: dict) -> dict:
     clean = {k: bool(prefs.get(k, v)) for k, v in DESKTOP_PREF_DEFAULTS.items()}
     try:
         state_dir.mkdir(parents=True, exist_ok=True)
-        (state_dir / "desktop-prefs.json").write_text(json.dumps(clean), encoding="utf-8")
+        tmp = state_dir / "desktop-prefs.json.tmp"
+        tmp.write_text(json.dumps(clean), encoding="utf-8")
+        tmp.replace(state_dir / "desktop-prefs.json")
     except OSError:
         pass
     return clean
@@ -672,7 +783,9 @@ def merge_closing_state(previous: dict, geometry: dict, *, maximized: bool,
 def save_window_state(state_dir: Path, state: dict) -> None:
     try:
         state_dir.mkdir(parents=True, exist_ok=True)
-        (state_dir / "desktop-window.json").write_text(json.dumps(state), encoding="utf-8")
+        tmp = state_dir / "desktop-window.json.tmp"
+        tmp.write_text(json.dumps(state), encoding="utf-8")
+        tmp.replace(state_dir / "desktop-window.json")
     except OSError:
         pass  # geometry memory must never block closing
 
@@ -734,6 +847,11 @@ class WindowBridge:
         self.window = None
         self.maximized = False
         self.fullscreen = False
+        self.app_port: int | None = None  # Sangam's own backend port
+        # Geometry from just before maximizing: closing while
+        # maximized must restore THIS, not the launch geometry (the
+        # user may have resized since launch).
+        self.restore_geometry: dict | None = None
         self._opener = opener or webbrowser.open
         self.prefs = {**DESKTOP_PREF_DEFAULTS, **(prefs or {})}
         self._prefs_sink = prefs_sink
@@ -744,19 +862,28 @@ class WindowBridge:
     def minimize_window(self) -> bool:
         if self.window is None:
             return False
-        self.window.minimize()
+        try:
+            self.window.minimize()
+        except Exception:
+            return False
         return True
 
     def toggle_maximize(self) -> bool:
         """Returns the new maximized state (drives the restore icon)."""
         if self.window is None:
             return self.maximized
-        if self.maximized:
-            self.window.restore()
-            self.maximized = False
-        else:
-            self.window.maximize()
-            self.maximized = True
+        try:
+            if self.maximized:
+                self.window.restore()
+                self.maximized = False
+            else:
+                geo = self.window_geometry()
+                if geo:
+                    self.restore_geometry = geo
+                self.window.maximize()
+                self.maximized = True
+        except Exception:
+            return self.maximized  # state stays truthful, JS never sees a raise
         return self.maximized
 
     def toggle_fullscreen(self) -> bool:
@@ -792,10 +919,17 @@ class WindowBridge:
                 self._prefs_sink(dict(self.prefs))
         return dict(self.prefs)
 
+    def is_fullscreen(self) -> bool:
+        """Truth after a page reload (the JS flag alone resets)."""
+        return self.fullscreen
+
     def close_window(self) -> bool:
         if self.window is None:
             return False
-        self.window.destroy()
+        try:
+            self.window.destroy()
+        except Exception:
+            return False
         return True
 
     def window_geometry(self) -> dict | None:
@@ -818,25 +952,45 @@ class WindowBridge:
             "n", "s", "e", "w", "ne", "nw", "se", "sw"
         ):
             return False
+        if any(isinstance(v, bool) for v in (width, height, x, y)):
+            return False
         try:
             width, height, x, y = clamp_geometry(
                 int(width), int(height), int(x), int(y), direction=direction
             )
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             return False
-        self.window.move(x, y)
-        self.window.resize(width, height)
+        try:
+            self.window.move(x, y)
+            self.window.resize(width, height)
+        except Exception:
+            return False
         return True
 
     def open_external(self, url) -> bool:
         """User-clicked outside link -> the user's browser. Sangam
         itself is never opened this way; non-http(s) is refused."""
-        if not isinstance(url, str):
+        if not isinstance(url, str) or len(url) > 8192:
             return False
         parsed = urlparse(url)
         if parsed.scheme not in ("http", "https") or not parsed.netloc:
             return False
-        self._opener(url)
+        # Sangam itself must never open in the browser — including
+        # via a localhost alias of its own loopback port (the JS
+        # origin check sees a different origin string and lets it
+        # through; the bridge is the last line).
+        host = (parsed.hostname or "").lower()
+        if self.app_port and host in ("127.0.0.1", "localhost", "::1"):
+            try:
+                port = parsed.port or (443 if parsed.scheme == "https" else 80)
+            except ValueError:
+                return False
+            if port == self.app_port:
+                return False
+        try:
+            self._opener(url)
+        except Exception:
+            return False
         return True
 
 
@@ -851,7 +1005,26 @@ def _splash_status(window, text: str, kind: str = "progress") -> None:
         )
 
 
-def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915 - one launch sequence
+def _splash_html(root: Path) -> str:
+    """Splash with the CURRENT Sangam logo (assets/logo.png), the
+    same mark the app and the .ico use — never a generic letter.
+    The splash has no server yet, so the logo rides as a data URI;
+    missing file falls back to the plain splash."""
+    for candidate in (
+        root / "mainfiles" / "frontend" / "assets" / "logo.png",
+        root / "_internal" / "frontend" / "assets" / "logo.png",
+    ):
+        try:
+            raw = candidate.read_bytes()
+        except OSError:
+            continue
+        if raw.startswith(b"\x89PNG") and len(raw) <= 512_000:
+            uri = "data:image/png;base64," + base64.b64encode(raw).decode()
+            return splash_html(uri)
+    return SPLASH_HTML
+
+
+def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911 - one launch sequence
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv and argv[0] == SANDBOX_FLAG:
         # Code-Run sandbox child: exec the backend's child runner
@@ -877,9 +1050,18 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915 - one launch se
     parser.add_argument(
         "--no-lan", action="store_true", help="this computer only, even if LAN mode is on"
     )
+    def _valid_port(text: str) -> int:
+        # --port 0 bound an ephemeral backend port the shell then
+        # waited on forever; --port 99999 tracebacked in bind.
+        value = int(text)
+        if not (1 <= value <= 65535):
+            raise argparse.ArgumentTypeError(
+                f"port must be between 1 and 65535, got {value}")
+        return value
+
     parser.add_argument(
         "--port",
-        type=int,
+        type=_valid_port,
         default=PREFERRED_PORT,
         help=f"preferred backend port (default {PREFERRED_PORT})",
     )
@@ -921,10 +1103,13 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915 - one launch se
         state_dir.mkdir(parents=True, exist_ok=True)
         if is_frozen():
             ensure_data_dirs(root)
-        ensure_master_key(root)
     except Exception as exc:  # e.g. read-only program folder
         _plain_startup_error(exc)
         return 1
+    # ensure_master_key runs only in the lock owner below: two
+    # simultaneous first launches generating different keys raced,
+    # and the backend could read key A while the file ended with
+    # key B — every stored provider key unreadable next launch.
 
     lock = InstanceLock(state_dir)
     attached_port = lock.existing_backend_port()
@@ -934,10 +1119,15 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915 - one launch se
         # window must not stop the backend the first window owns.
         port = attached_port
     else:
-        port = pick_port(args.port, host="127.0.0.1")
+        # Probe the interface the backend will actually bind: with
+        # LAN on (0.0.0.0), a foreign app on the LAN address only
+        # passed the old 127.0.0.1 probe and the backend died on bind.
+        port = pick_port(args.port, host=host)
         if lock.claim(port):
             try:
+                ensure_master_key(root)
                 backend_proc = start_backend(root, host=host, port=port)
+                lock.set_backend_pid(backend_proc.pid)
             except Exception as exc:
                 lock.release()
                 _plain_startup_error(exc)
@@ -950,6 +1140,11 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915 - one launch se
             attached_port = lock.existing_backend_port(
                 ready_fn=lambda _p: True
             )
+            if attached_port is not None and lock.backend_dead():
+                _plain_startup_error(RuntimeError(
+                    "the other Sangam window's backend has stopped. "
+                    "Close that window, then open Sangam again"))
+                return 1
             if attached_port is None:
                 _plain_startup_error(
                     RuntimeError("another Sangam window is starting")
@@ -960,6 +1155,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915 - one launch se
     prefs = load_desktop_prefs(state_dir)
     bridge = WindowBridge(prefs=prefs,
                           prefs_sink=lambda p: save_desktop_prefs(state_dir, p))
+    bridge.app_port = port
     geometry = load_window_state(state_dir)
     if not prefs["remember_window"]:
         geometry = {"width": DEFAULT_WIDTH, "height": DEFAULT_HEIGHT,
@@ -978,7 +1174,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915 - one launch se
 
     window = webview.create_window(
         APP_NAME,
-        html=SPLASH_HTML,
+        html=_splash_html(root),
         js_api=bridge,
         width=geometry["width"],
         height=geometry["height"],
@@ -1010,10 +1206,20 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915 - one launch se
                 window.evaluate_js(TITLEBAR_JS)
                 window.evaluate_js(
                     "window.__sangamSetMaximized && "
-                    f"window.__sangamSetMaximized({str(bridge.maximized).lower()})"
+                    f"window.__sangamSetMaximized({str(bridge.maximized).lower()});"
+                    "window.__sangamSetFullscreen && "
+                    f"window.__sangamSetFullscreen({str(bridge.fullscreen).lower()})"
                 )
             except Exception:
                 pass
+        else:
+            # Splash page: its maximize icon must match a window that
+            # starts maximized, not claim "Maximize" while maximized.
+            with contextlib.suppress(Exception):
+                window.evaluate_js(
+                    "window.__sangamSplashSetMaximized && "
+                    f"window.__sangamSplashSetMaximized({str(bridge.maximized).lower()})"
+                )
 
     def on_maximized():
         bridge.maximized = True
@@ -1027,9 +1233,12 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915 - one launch se
 
     def on_closing():
         geo = bridge.window_geometry() or {}
+        # Pre-maximize geometry captured at maximize time wins over
+        # the launch geometry (user may have resized since launch).
+        previous = bridge.restore_geometry or geometry
         save_window_state(
             state_dir,
-            merge_closing_state(geometry, geo, maximized=bridge.maximized,
+            merge_closing_state(previous, geo, maximized=bridge.maximized,
                                 remember=bridge.prefs["remember_window"]),
         )
         if backend_proc is not None:
@@ -1066,6 +1275,14 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915 - one launch se
                     "Sangam stopped while starting. Close this window and "
                     "open Sangam again. If it keeps happening, the log "
                     "SangamData/logs/desktop-backend.log says why.",
+                    "error",
+                )
+                return
+            if backend_proc is None and lock.backend_dead():
+                _splash_status(
+                    window,
+                    "The other Sangam window's backend has stopped. "
+                    "Close both windows and open Sangam again.",
                     "error",
                 )
                 return

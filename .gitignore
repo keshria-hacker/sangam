@@ -173,3 +173,8 @@ mainfiles/.sangam-selfbuild/
 sangam-learnings/
 sangam-memory-notes/
 .sangam-selfbuild/
+# CWD-relative runtime stores (browser replay/profile, security runs):
+# user data, never source — same rule as the SangamData stores above.
+.sangam-browser-replays/
+.sangam-browser-profiles/
+.sangam-security-runs/
