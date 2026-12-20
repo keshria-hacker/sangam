@@ -53,6 +53,7 @@ import {
   ACCENT_PRESETS,
   LOOK_KEYS,
   MAX_THEME_IMPORT_BYTES,
+  MAX_THEME_NAME_LENGTH,
   SAVED_THEMES_VERSION,
   checkThemeContrastPairs,
   colorToPickerHex,
@@ -114,7 +115,7 @@ function slugify(name) {
 const THEME_PRESETS = [
   { id: 'paper-light', description: 'Warm paper — the Sangam default, matching the chalk artwork.', label: 'Paper (default)', theme: 'light', accent: 'amber',
     tokens: {}, swatches: ['#F4F1EA', '#FFFFFF', '#96501A', '#2B2118'],
-    look: { density: 'comfortable', cornerStyle: 'soft', fontFamily: 'default', fontSize: 14, lineHeight: 'comfortable', composerSize: 'compact', composerRadius: 'soft', reduceMotion: false } },
+    look: { density: 'comfortable', cornerStyle: 'soft', fontFamily: 'default', fontSize: 14, lineHeight: 'comfortable', composerSize: 'compact', composerRadius: 'soft' } },
   { id: 'sangam-dark', description: 'Warm ink paper, for evenings.', label: 'Ink evening', theme: 'dark', accent: 'amber',
     tokens: {}, swatches: ['#171512', '#221E19', '#D99A62', '#F2EAD9'],
     look: { density: 'comfortable', cornerStyle: 'soft', fontFamily: 'default', fontSize: 14, lineHeight: 'comfortable' } },
@@ -521,6 +522,7 @@ export function renderThemeTokensSection(container) {
         setSetting('customThemeTokens', JSON.stringify(theme.tokens));
         showToast({ type: 'success', title: `Theme "${theme.name}" applied` });
         render();
+        savedEl.querySelector(`[data-saved-apply="${theme.id}"]`)?.focus();
       });
     });
     savedEl.querySelectorAll('[data-saved-duplicate]').forEach((btn) => {
@@ -532,9 +534,13 @@ export function renderThemeTokensSection(container) {
         // about refusing a *chosen* duplicate name, not about blocking
         // duplication itself); the new name is shown in the list.
         const taken = new Set(storeNow.themes.map((t) => t.name.toLowerCase()));
-        let name = `${theme.name} copy`;
+        // P51B3-D: a 64-character name + " copy" broke the name limit,
+        // so duplicating a longest-allowed theme always failed. Trim
+        // the base so the copy suffix always fits.
+        const fit = (suffix) => `${theme.name.slice(0, MAX_THEME_NAME_LENGTH - suffix.length).trimEnd()}${suffix}`;
+        let name = fit(' copy');
         let n = 2;
-        while (taken.has(name.toLowerCase())) name = `${theme.name} copy (${n++})`;
+        while (taken.has(name.toLowerCase())) name = fit(` copy (${n++})`);
         const next = { version: SAVED_THEMES_VERSION, themes: [...storeNow.themes, {
           id: newSavedThemeId(), name, theme: theme.theme, tokens: { ...theme.tokens },
           // D-FIN-3-4: a duplicate carries the accent preset too.
@@ -546,6 +552,7 @@ export function renderThemeTokensSection(container) {
         if (!err) {
           showToast({ type: 'success', title: `Theme duplicated as "${name}"` });
           render();
+          savedEl.querySelector(`[data-saved-duplicate="${theme.id}"]`)?.focus();
         } else {
           showSavedError(err);
         }
@@ -785,6 +792,7 @@ export function renderThemeTokensSection(container) {
         const next = readStoredMap();
         delete next[btn.dataset.tokenReset];
         writeTokens(next);
+        body.querySelector(`[data-token-reset="${CSS.escape(btn.dataset.tokenReset)}"]`)?.focus();
       });
     });
     body.querySelectorAll('[data-group-reset]').forEach((btn) => {
@@ -795,20 +803,38 @@ export function renderThemeTokensSection(container) {
         for (const name of names) delete next[name];
         if (writeTokens(next)) {
           showToast({ type: 'success', title: `${GROUP_LABELS.get(groupId)} reset to preset` });
+          body.querySelector(`[data-group-reset="${groupId}"]`)?.focus();
         }
       });
     });
   }
 
 
+  // P51B3-D: a ready look is the whole look. Presets used to set only
+  // a subset, so "Paper (default)" left background artwork, welcome,
+  // message-box buttons and panel widths wherever they were — and
+  // still read "Current". Every look key now starts from its Sangam
+  // default and the preset overrides its own choices, except comfort:
+  // reduceMotion/accessibilityMode are the user's to keep (a preset
+  // may still ask for calmer motion, never switch comfort off).
+  function presetLook(preset) {
+    const look = {};
+    for (const key of LOOK_KEYS) {
+      if (key === 'accessibilityMode' || key === 'reduceMotion') continue;
+      look[key] = getDefault(key);
+    }
+    return { ...look, ...(preset.look || {}) };
+  }
+
   function presetIsCurrent(preset) {
     const stored = readStoredMap();
     const keys = Object.keys(preset.tokens);
     return (getSetting('theme') || 'light') === preset.theme
       && (getSetting('accentColor') || 'amber') === preset.accent
+      && (getSetting('tabBarStyle') || 'transparent') === 'transparent'
       && Object.keys(stored).length === keys.length
       && keys.every((k) => stored[k] === preset.tokens[k])
-      && Object.entries(preset.look || {}).every(([k, v]) => getSetting(k) === v);
+      && Object.entries(presetLook(preset)).every(([k, v]) => getSetting(k) === v);
   }
 
   function renderPresetGallery() {
@@ -830,7 +856,7 @@ export function renderThemeTokensSection(container) {
             ${presetIsCurrent(preset) ? '<span class="kn-chip">Current</span>' : ''}
           </button>`).join('')}
       </div>
-      <p class="settings-hint">A ready look sets mode, accent, text and spacing together. If you made your own colours, Sangam asks before replacing them — save your theme first to keep it.</p>`;
+      <p class="settings-hint">A ready look sets the whole design together — mode, accent, background, text, spacing, message box and panels — and keeps your motion and touch-area choices. Save your current theme first if you want to keep your own design.</p>`;
     host.querySelectorAll('[data-theme-preset]').forEach((btn) => {
       btn.addEventListener('click', async () => {
         const preset = THEME_PRESETS.find((x) => x.id === btn.dataset.themePreset);
@@ -849,10 +875,13 @@ export function renderThemeTokensSection(container) {
         }
         setSetting('theme', preset.theme);
         setSetting('accentColor', preset.accent);
-        for (const [k, v] of Object.entries(preset.look || {})) setSetting(k, v);
+        setSetting('tabBarStyle', getDefault('tabBarStyle'));
+        setSetting('tabBarOpacity', getDefault('tabBarOpacity'));
+        for (const [k, v] of Object.entries(presetLook(preset))) setSetting(k, v);
         writeTokens({ ...preset.tokens });
         showToast({ type: 'success', title: `Look: ${preset.label}` });
         render();
+        wrap.querySelector(`[data-theme-preset="${preset.id}"]`)?.focus();
       });
     });
 
@@ -872,7 +901,6 @@ export function renderThemeTokensSection(container) {
       ['codeTheme', 'Code colours', [['auto', 'Follow look'], ['github', 'Light'], ['github-dark', 'Dark']]],
     ]],
     ['Messages', [
-      ['assistantBubble', 'Sangam replies', [[true, 'On background'], [false, 'In a bubble']]],
       ['chatBubble', 'Your messages', [[false, 'Soft'], [true, 'Stronger bubble']]],
       ['showMessageAvatars', 'Pictures beside messages', [[false, 'Off'], [true, 'On']]],
       ['showMessageTimes', 'Message times', [[false, 'Off'], [true, 'On']]],
@@ -932,6 +960,7 @@ export function renderThemeTokensSection(container) {
         <span class="sg-segmented" role="group" aria-labelledby="design-${key}">
           ${options.map(([v, l]) => `<button type="button" class="sg-segment" data-design-key="${key}" data-design-value="${escapeHtml(String(v))}" aria-pressed="${getSetting(key) === v}">${escapeHtml(l)}</button>`).join('')}
         </span></span>`).join('')}
+      ${label === 'Messages' ? '<span class="design-control"><span class="design-control-name">Sangam replies</span><span class="settings-hint">On the background — no white box, no black box.</span></span>' : ''}
       ${label === 'Text' ? `<span class="design-control"><label class="design-control-name" for="design-font-size">Text size</label>
         <input type="range" id="design-font-size" data-design-font-size min="11" max="20" step="1" value="${fontSize}" class="studio-range" aria-label="Text size in pixels">
         <span class="settings-hint" data-design-font-size-value>${fontSize}px</span></span>
@@ -947,6 +976,9 @@ export function renderThemeTokensSection(container) {
         const raw = btn.dataset.designValue;
         setSetting(btn.dataset.designKey, raw === 'true' ? true : raw === 'false' ? false : raw);
         render();
+        // Re-rendering rebuilds the button; keep keyboard focus on it
+        // instead of dropping the user back to the top of the page.
+        host.querySelector(`[data-design-key="${btn.dataset.designKey}"][data-design-value="${raw}"]`)?.focus();
       });
     });
     const size = host.querySelector('[data-design-font-size]');
@@ -983,7 +1015,9 @@ export function renderThemeTokensSection(container) {
     const exported = themeExportObject({
       name: 'My theme', theme: getSetting('theme') || 'dark', tokens: readStoredMap(),
       accent: getSetting('accentColor') || 'amber',
-      tabBar: { style: getSetting('tabBarStyle') || 'transparent', opacity: Number(getSetting('tabBarOpacity')) || 0 },
+      tabBar: { style: getSetting('tabBarStyle') || 'transparent',
+        opacity: Number.isFinite(Number(getSetting('tabBarOpacity')))
+          ? Math.min(1, Math.max(0, Number(getSetting('tabBarOpacity')))) : 1 },
       look: Object.fromEntries(LOOK_KEYS.map((k) => [k, getSetting(k)])),
     });
     downloadText(JSON.stringify(exported, null, 2), 'sangam-theme-my-theme.json', 'application/json');
@@ -993,7 +1027,9 @@ export function renderThemeTokensSection(container) {
     const exported = themeExportObject({
       name: 'My theme', theme: getSetting('theme') || 'dark', tokens: readStoredMap(),
       accent: getSetting('accentColor') || 'amber',
-      tabBar: { style: getSetting('tabBarStyle') || 'transparent', opacity: Number(getSetting('tabBarOpacity')) || 0 },
+      tabBar: { style: getSetting('tabBarStyle') || 'transparent',
+        opacity: Number.isFinite(Number(getSetting('tabBarOpacity')))
+          ? Math.min(1, Math.max(0, Number(getSetting('tabBarOpacity')))) : 1 },
       look: Object.fromEntries(LOOK_KEYS.map((k) => [k, getSetting(k)])),
     });
     try {
@@ -1060,7 +1096,7 @@ export function renderThemeTokensSection(container) {
   wrap.querySelector('[data-appearance-reset-all]').addEventListener('click', async () => {
     const ok = await showConfirmDialog({
       title: 'Reset design to the Sangam default?',
-      message: 'Resets mode, accent and your own colours, text, spacing and corners, tab bar, sidebar and panels, background artwork, message box, motion and comfort choices to the Sangam default. Your saved themes and chats are kept.',
+      message: 'Resets mode, accent and your own colours, text, spacing and corners, messages, tab bar, sidebar and panels, background artwork, welcome screen, message box, motion and comfort choices to the Sangam default. Your saved themes and chats are kept.',
       confirmLabel: 'Reset design',
       danger: false,
     });
@@ -1077,6 +1113,8 @@ export function renderThemeTokensSection(container) {
       'composerShowMode', 'composerShowTools', 'composerShowTune', 'composerShowBackground',
       'composerShowTemporary', 'composerShowActivity', 'composerShowTokenCounter',
       'messageSpacing', 'widescreenMode', 'chatColumnWidth', 'chatBubble',
+      'assistantBubble', 'showMessageAvatars', 'showMessageTimes',
+      'messageActionsVisibility', 'messageActionLabels', 'codeLinesWrap',
       'customCssEnabled', 'customThemeTokens']) {
       setSetting(key, getDefault(key));
     }
