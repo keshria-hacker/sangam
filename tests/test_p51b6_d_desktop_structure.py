@@ -48,9 +48,11 @@ def test_titlebar_logo_big_sharp_and_theme_filtered():
     assert "width:18px;height:18px" not in js  # the tiny old box
     # Theme-aware: reuses the app token, black fallback on light.
     assert "filter:var(--logo-filter,brightness(0))" in js
-    # Retina: current high-res asset in srcset, current logo as src.
-    assert 'src="/assets/logo.png"' in js
-    assert "/assets/icon-512.png 2x" in js
+    # Current high-res mark as the sole desktop source: icon-512's
+    # padding is stable, so the crop geometry holds whether or not
+    # logo.png is pre-cropped for the in-app surfaces.
+    assert 'src="/assets/icon-512.png"' in js
+    assert "/assets/logo.png" not in js
     # Dragging the mark drags the window, not an HTML image ghost.
     assert 'draggable="false"' in js
     assert "-webkit-user-drag:none" in js
@@ -174,3 +176,52 @@ def test_runtime_stores_never_pollute_the_tree():
     # Source that merely shares a name is not hidden.
     assert (_ROOT / "mainfiles" / "backend" / "hive.py").exists()
     assert (_ROOT / "mainfiles" / "backend" / "skills" / "versioning.py").exists()
+
+
+def test_no_written_name_in_top_row():
+    # Owner: logo / tabs / controls only, minimal Chrome-like row.
+    # The name survives as accessible name + tooltip, not visible text.
+    js = TITLEBAR_JS
+    assert "sg-name" not in js
+    assert ">Sangam</span>" not in js
+    assert 'aria-label="Sangam" title="Sangam"' in js
+    assert "aria-label', 'Sangam window controls'" in js
+    # Soft state change, reference motion range, no layout jump.
+    assert "transition:background-color .12s ease" in js
+    html = splash_html("data:image/png;base64,AAAA")
+    bar = html.split("</div>", 1)[0]
+    assert "sg-name" not in html
+    assert 'aria-label="Sangam" title="Sangam"' in html
+    assert "<h1>Sangam</h1>" in html  # splash heading stays; row has no name
+    assert bar.count("Sangam") >= 1  # aria/title only in the row
+
+
+def test_taskbar_ico_legible_at_every_size():
+    # Owner: taskbar icon was a small black blur. Every size is now
+    # rendered from the cropped current mark on a chalk tile.
+    # Inspect in a subprocess: the suite stubs PIL in-process.
+    import subprocess
+
+    code = (
+        "from PIL import Image;"
+        f"ico=Image.open(r'{_ROOT / 'desktop' / 'Sangam.ico'}');"
+        "assert sorted(ico.info['sizes'])==[(16,16),(24,24),(32,32),"
+        "(48,48),(64,64),(128,128),(256,256)], ico.info['sizes'];"
+        "floors={16:30,24:60,32:100};"
+        "[exec(\"ico.size=(s,s); im=ico.convert('RGBA'); px=list(im.getdata());"
+        "opaque=sum(1 for p in px if p[3]>200);"
+        "dark=sum(1 for p in px if p[3]>200 and sum(p[:3])/3<80);"
+        "light=sum(1 for p in px if p[3]>200 and sum(p[:3])/3>200);"
+        "assert opaque>s*s*0.9,(s,opaque);"
+        "assert dark>=floors.get(s,200),(s,dark);"
+        "assert light>dark,(s,light,dark)\") "
+        "for s in (16,24,32,48,64,128,256)];"
+        "print('ico legible')"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", code], check=False, capture_output=True, text=True
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    # Generator is checked in and derives from icon-512 cropped.
+    gen = (_ROOT / "desktop" / "make_icon.py").read_text(encoding="utf-8")
+    assert "icon-512.png" in gen and "getbbox" in gen

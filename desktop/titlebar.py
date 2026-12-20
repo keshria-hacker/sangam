@@ -56,7 +56,7 @@ TITLEBAR_JS = r"""
     'color:var(--text-primary,#262019);border-bottom:1px solid var(--border,transparent);',
     "font-family:var(--font-body,'Inter',ui-sans-serif,system-ui,sans-serif)}",
     '#sangam-titlebar .sg-drag{flex:none;display:flex;align-items:center;gap:8px;',
-    'padding:0 8px 0 10px;min-width:0}',
+    'padding:0 2px 0 10px;min-width:0}',
     /* Chrome-style merged row: the real tab strip lives in this bar. */
     '#sangam-titlebar #tabStrip{flex:1;min-width:0;box-sizing:border-box;',
     'height:var(--sangam-titlebar-h);',
@@ -67,24 +67,28 @@ TITLEBAR_JS = r"""
     'html.sangam-desktop.sg-tabs-hidden #sangam-titlebar #tabStrip{display:none}',
     'html.sangam-desktop.sg-tabs-hidden #sangam-titlebar .sg-drag{flex:1}',
     /* The logo canvas is mostly transparent padding: the mark itself
-       occupies only ~56% of logo.png, so an 18px box showed a ~10px
+       occupies only ~56% of icon-512.png, so an 18px box showed a ~10px
        glyph (owner: very small, black, blurry). A 28px box in the 40px
-       bar with the 256px source rendered at 42px and cropped by the
-       box shows the glyph at ~24px, oversampled ~6x so it stays sharp
-       on retina. filter reuses the app's --logo-filter token (black on
-       light, inverted white on dark) — without it the near-black mark
-       was invisible on the dark bar. */
+       bar with the 512px source rendered at 42px and cropped by the
+       box shows the glyph at ~24px, oversampled ~12x so it stays sharp
+       on retina. icon-512 (not logo.png) is the desktop source: its
+       padding is stable, so this geometry is correct whether or not
+       logo.png is pre-cropped for the in-app surfaces. filter reuses
+       the app's --logo-filter token (black on light, inverted white
+       on dark) — without it the near-black mark was invisible on the
+       dark bar. No written name in the row (owner): logo, tabs and
+       window controls only, like Chrome; the name lives in the
+       mark's aria-label/title and the toolbar label. */
     '#sangam-titlebar .sg-mark{width:28px;height:28px;flex:none;border-radius:7px;',
     'display:flex;align-items:center;justify-content:center;overflow:hidden}',
     '#sangam-titlebar .sg-mark img{width:42px;height:42px;flex:none;display:block;',
     'filter:var(--logo-filter,brightness(0));-webkit-user-drag:none;',
     'transform:translateY(1px)}',
-    '#sangam-titlebar .sg-name{font-size:13px;font-weight:600;letter-spacing:.01em;',
-    'white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
     '#sangam-titlebar .sg-controls{display:flex;align-items:stretch;flex:none}',
     '#sangam-titlebar button{width:46px;height:var(--sangam-titlebar-h);border:none;',
     'background:transparent;color:inherit;cursor:pointer;display:flex;',
-    'align-items:center;justify-content:center;padding:0;border-radius:0}',
+    'align-items:center;justify-content:center;padding:0;border-radius:0;',
+    'transition:background-color .12s ease}',
     '#sangam-titlebar button:hover{background:var(--bg-hover,rgba(0,0,0,.06))}',
     '#sangam-titlebar button:active{background:var(--bg-active,rgba(0,0,0,.1))}',
     '#sangam-titlebar button:focus-visible{outline:2px solid var(--accent,#8A4B12);',
@@ -132,11 +136,9 @@ TITLEBAR_JS = r"""
   bar.setAttribute('aria-label', 'Sangam window controls');
   bar.innerHTML =
     '<div class="sg-drag pywebview-drag-region">' +
-    '<span class="sg-mark" aria-hidden="true">' +
-    '<img src="/assets/logo.png" srcset="/assets/logo.png 1x, ' +
-    '/assets/icon-512.png 2x" width="42" height="42" draggable="false" alt="" ' +
-    'onerror="this.parentNode.textContent=\'S\'"></span>' +
-    '<span class="sg-name">Sangam</span></div>' +
+    '<span class="sg-mark" role="img" aria-label="Sangam" title="Sangam">' +
+    '<img src="/assets/icon-512.png" width="42" height="42" draggable="false" alt="" ' +
+    'onerror="this.parentNode.textContent=\'S\'"></span></div>' +
     '<div class="sg-controls">' +
     '<button type="button" id="sg-min" aria-label="Minimize" title="Minimize">' +
     '<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M0 5h10" ' +
@@ -576,10 +578,10 @@ _SPLASH_TEMPLATE = r"""<!DOCTYPE html>
     align-items:center;justify-content:center;overflow:hidden}
   #sangam-titlebar .sg-mark img{width:42px;height:42px;flex:none;display:block;
     filter:var(--logo-filter);-webkit-user-drag:none;transform:translateY(1px)}
-  #sangam-titlebar .sg-name{font-size:13px;font-weight:600}
   #sangam-titlebar .sg-controls{display:flex}
   #sangam-titlebar button{width:46px;height:40px;border:none;background:transparent;
-    color:inherit;cursor:pointer;display:flex;align-items:center;justify-content:center}
+    color:inherit;cursor:pointer;display:flex;align-items:center;justify-content:center;
+    transition:background-color .12s ease}
   #sangam-titlebar button:hover{background:var(--bg-hover)}
   #sangam-titlebar #sg-close:hover{background:#E81123;color:#fff}
   #sangam-titlebar svg{width:10px;height:10px}
@@ -604,8 +606,7 @@ _SPLASH_TEMPLATE = r"""<!DOCTYPE html>
 <body>
 <div id="sangam-titlebar" role="toolbar" aria-label="Sangam window controls">
   <div class="sg-drag pywebview-drag-region">
-    <span class="sg-mark" aria-hidden="true">__SANGAM_LOGO_MARK__</span>
-    <span class="sg-name">Sangam</span>
+    <span class="sg-mark" role="img" aria-label="Sangam" title="Sangam">__SANGAM_LOGO_MARK__</span>
   </div>
   <div class="sg-controls">
     <button type="button" id="sg-min" aria-label="Minimize" title="Minimize">
@@ -693,7 +694,7 @@ def splash_html(logo_data_uri: str | None = None) -> str:
     """Splash page with the current Sangam logo embedded.
 
     ``SPLASH_HTML`` keeps a text fallback; the shell passes the real
-    ``assets/logo.png`` as a data URI (the splash has no server yet,
+    ``assets/icon-512.png`` as a data URI (the splash has no server yet,
     so a relative <img> could not load)."""
     if logo_data_uri and logo_data_uri.startswith("data:image/png;base64,"):
         img = f'<img src="{logo_data_uri}" draggable="false" alt="">'

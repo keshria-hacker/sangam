@@ -1268,11 +1268,15 @@ def _splash_status(window, text: str, kind: str = "progress") -> None:
 
 
 def _splash_html(root: Path) -> str:
-    """Splash with the CURRENT Sangam logo (assets/logo.png), the
+    """Splash with the CURRENT Sangam logo (assets/icon-512.png), the
     same mark the app and the .ico use — never a generic letter.
+    icon-512 first: its padding is stable, so the splash crop
+    geometry is correct whether or not logo.png is pre-cropped.
     The splash has no server yet, so the logo rides as a data URI;
-    missing file falls back to the plain splash."""
+    missing files fall back to the plain splash."""
     for candidate in (
+        root / "mainfiles" / "frontend" / "assets" / "icon-512.png",
+        root / "_internal" / "frontend" / "assets" / "icon-512.png",
         root / "mainfiles" / "frontend" / "assets" / "logo.png",
         root / "_internal" / "frontend" / "assets" / "logo.png",
     ):
@@ -1280,7 +1284,7 @@ def _splash_html(root: Path) -> str:
             raw = candidate.read_bytes()
         except OSError:
             continue
-        # A truncated/corrupt logo.png (interrupted unzip) must
+        # A truncated/corrupt logo file (interrupted unzip) must
         # fall back to the text mark, not a broken-image glyph on
         # the very first screen: require the PNG signature, an
         # IHDR chunk and the closing IEND.

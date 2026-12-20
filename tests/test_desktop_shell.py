@@ -500,23 +500,29 @@ def test_frozen_backend_import_is_direct_not_by_string():
 def test_desktop_icon_is_current_in_app_logo_and_old_favicon_gone():
     """Owner 2026-12-20: icon was the very old three-node logo; use the
     current in-app logo (assets/logo.png / icon-512.png). The stale
-    SVG-as-.ico favicon is removed, index points at the real logo."""
+    SVG-as-.ico favicon is removed, index points at the real logo.
+    Batch 6 follow-up: taskbar icon was a small black blur, so the
+    .ico is now the cropped current mark on a chalk tile, rendered
+    per size by desktop/make_icon.py from icon-512.png — it no
+    longer pixel-matches the whole padded canvas, by design."""
     assert not (_ROOT / "mainfiles/frontend/favicon.ico").exists()
     index = (_ROOT / "mainfiles/frontend/index.html").read_text(encoding="utf-8")
     assert 'rel="icon" type="image/png" href="assets/logo.png"' in index
-    # Compare in a subprocess: the suite stubs PIL in-process.
+    gen = (_ROOT / "desktop" / "make_icon.py").read_text(encoding="utf-8")
+    assert "icon-512.png" in gen and "getbbox" in gen
+    # Inspect in a subprocess: the suite stubs PIL in-process.
     import subprocess
     code = (
         "from PIL import Image;"
         f"ico=Image.open(r'{_ROOT / 'desktop' / 'Sangam.ico'}');"
-        "largest=ico.ico.getimage((256,256)).convert('RGBA');"
-        f"cur=Image.open(r'{_ROOT / 'mainfiles/frontend/assets/icon-512.png'}')"
-        ".convert('RGBA').resize((256,256),Image.LANCZOS);"
-        "d=sum(abs(a-b) for a,b in zip(largest.tobytes()[::997],"
-        "cur.tobytes()[::997]));"
-        "print(d); raise SystemExit(0 if d<2000 else 1)"
+        "assert sorted(ico.info['sizes'])==[(16,16),(24,24),(32,32),"
+        "(48,48),(64,64),(128,128),(256,256)];"
+        "ico.size=(16,16); im=ico.convert('RGBA');"
+        "dark=sum(1 for px in im.getdata() if px[3]>200 and sum(px[:3])/3<80);"
+        "light=sum(1 for px in im.getdata() if px[3]>200 and sum(px[:3])/3>200);"
+        "print(dark,light); raise SystemExit(0 if dark>=30 and light>dark else 1)"
     )
-    assert subprocess.run([sys.executable, "-c", code]).returncode == 0
+    assert subprocess.run([sys.executable, "-c", code], check=False).returncode == 0
 
 
 def test_frozen_code_run_sandbox_reinvokes_exe():
