@@ -259,7 +259,7 @@ async def runtime_sandbox(payload: SandboxIn):
                 "would_create_worktree": await run_in_threadpool(
                     _is_git_repo, ws),
                 "workspace": str(ws),
-                "detail": "Preview only: pass confirm=true to create the "
+                "detail": "Preview only: tick confirm to create the "
                           "per-run worktree (or fall back with a warning)."}
     context = await run_in_threadpool(
         default_execution_context, ws, payload.run_id)
@@ -282,7 +282,7 @@ async def runtime_verify(payload: VerifyIn):
         return {"mode": "preview", "executed": False,
                 "command": payload.command or detected["command"],
                 "source": "caller-supplied" if payload.command else detected["source"],
-                "detail": "Preview only: pass confirm=true to run the "
+                "detail": "Preview only: tick confirm to run the "
                           "project's own test command under the sandbox."}
     # FIX25-BE: the verify gate runs a subprocess with a 300 s
     # timeout; inline on the event loop it froze the whole app
