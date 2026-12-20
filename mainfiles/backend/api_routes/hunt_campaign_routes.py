@@ -529,12 +529,12 @@ def _scan_code_or_422(payload: dict) -> dict:
     if len(code) > _MAX_CODE_CHARS:
         raise HTTPException(
             status_code=422,
-            detail=f"code exceeds {_MAX_CODE_CHARS} characters")
+            detail=f"That code is too long — keep it under {_MAX_CODE_CHARS} characters")
     language = payload.get("language")
     if language is not None and str(language).lower() not in (
             "python", "py", "javascript", "js", "typescript", "ts", "auto"):
         raise HTTPException(status_code=422,
-                            detail=f"unknown language: {language!r}")
+                            detail=f"That language is not known: {language!r} — choose Python, JavaScript, TypeScript or auto")
     if str(language or "").lower() == "auto":
         language = None
     return {"code": code, "language": language,
@@ -595,7 +595,7 @@ async def create_campaign(payload: CampaignIn,
     db.add(HuntCampaignStage(
         id=_new_id("hcs"), campaign_id=campaign.id, user_id=user.id,
         stage="new", status="done",
-        detail=f"Campaign created with scope {scope['kind']}: "
+        detail=f"Hunt created for {scope['kind']}: "
                f"{scope['target']}",
     ))
     # The campaign run: stage steps are checkpointed onto it, so the
@@ -898,8 +898,8 @@ async def _advance_claimed(db, campaign, payload, user):  # noqa: PLR0912, PLR09
         if untriaged:
             raise HTTPException(
                 status_code=422,
-                detail=f"{len(untriaged)} finding(s) are untriaged; "
-                       "run triage before submitting")
+                detail=f"{len(untriaged)} finding(s) still need checking; "
+                       "check them before submitting")
         submitted = 0
         for finding in findings:
             if finding.status == "reportable":
@@ -949,7 +949,7 @@ async def _advance_claimed(db, campaign, payload, user):  # noqa: PLR0912, PLR09
                 pass
         return await _campaign_detail(db, campaign)
 
-    raise HTTPException(status_code=422, detail=f"unhandled stage {target!r}")
+    raise HTTPException(status_code=422, detail=f"That step cannot be run here: {target!r}")
 
 
 async def _build_chain_for_campaign(db: AsyncSession,
@@ -964,7 +964,7 @@ async def _build_chain_for_campaign(db: AsyncSession,
     missing = [link for link in link_ids if link not in by_id]
     if missing:
         raise HTTPException(status_code=422,
-                            detail=f"unknown finding link(s): {missing}")
+                            detail=f"Those findings could not be found: {missing}")
     try:
         chain = build_chain([_finding_dict(by_id[link]) for link in link_ids])
     except ValueError as exc:
