@@ -218,6 +218,10 @@ def _chip_words(text: str) -> set[str]:
 
 def _clean_chip(chip: str) -> str | None:
     text = " ".join(str(chip or "").split()).strip(" \t\"'-*•#>`")
+    # P51B4-A: a model chip "1. Explain gravity" / "(2) Give an
+    # example" reached the user numbered — clicking sent the
+    # number too. Numbering is list furniture, not the ask.
+    text = re.sub(r"^(?:\(\d+\)|\d+[.)])\s+", "", text)
     if not 2 <= len(text) <= 90 or len(text.split()) > 14:
         return None
     if any(mark in text for mark in ("```", "http", "[", "]", "{", "}")):
@@ -481,7 +485,10 @@ def heuristic_followups(last_user: str, last_assistant: str) -> list[str]:
     # steps about THIS reply, only for an explain-style ask.
     if not chips and len(reply) >= 240 and {
             "explain", "samjhao", "what", "why", "how", "kya",
-            "kaise", "describe", "batao"} & set(
+            # P51B4-A: "gravity samjha do" / "bata do" are the
+            # same explain ask — they earned no chips at all.
+            "kaise", "describe", "batao", "samjha", "bata",
+            "samjhaiye", "bataiye"} & set(
             re.findall(r"[a-z]+", user.lower())):
         chips = ["Give me a simple example",
                  "Explain this in simpler words"]
@@ -513,7 +520,7 @@ def parse_followups(text: str) -> list[str]:
             chips = []
     if not chips:
         for line in raw.splitlines():
-            cleaned = re.sub(r"^\s*(?:[-*•]|\d+[.)])\s*", "", line).strip().strip('"')
+            cleaned = re.sub(r"^\s*(?:[-*•]|\(\d+\)|\d+[.)])\s*", "", line).strip().strip('"')
             if cleaned:
                 chips.append(cleaned)
     out: list[str] = []

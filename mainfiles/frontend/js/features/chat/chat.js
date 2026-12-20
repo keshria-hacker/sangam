@@ -51,6 +51,21 @@ const PREVIEW_BYTES = 4096;
 // FIX47-A: auto chat titles are plain words, never raw markdown —
 // "## Plan Text with `code` and a [link](…)" in the sidebar reads as
 // a defect. Renames are untouched; only creation titles pass here.
+// P51B4-A: the Connecting step must say where the model really
+// is. Only Ollama counted as local, so a local gateway/custom
+// provider and the built-in test model read "online", and Auto
+// (a selector, not a provider) read "Connecting to Auto online".
+export function connectingStep(model) {
+  if (['auto', 'combo', 'alias'].includes(model?.provider)) {
+    return 'Asking Sangam to pick a model for this reply…';
+  }
+  const local = model?.provider === 'ollama'
+    || getProviderDisplayInfo(model?.provider).state === 'local';
+  return local
+    ? `Connecting to ${model.name} on this computer…`
+    : `Connecting to ${model.name} online…`;
+}
+
 export function plainChatTitle(content) {
   const plain = String(content || '')
     .replace(/```[\w-]*\n?/g, ' ')
@@ -144,8 +159,10 @@ export function joinContinuation(prefix, continuation) {
   // FIX47-B mirror: case-different partial-word restart
   // ("HELLO WOR" + "world again") — replace the fragment
   // with the completed word; a whole shared word is kept.
-  const fragment = /[A-Za-z]{3,}$/.exec(prefix);
-  const firstWord = /^[A-Za-z]+/.exec(continuation);
+  // P51B4-A: a Hindi reply cut mid-word ("खीं" + "खींचता है")
+  // glued the fragment twice — Devanagari fragments restart too.
+  const fragment = /(?:[A-Za-z]{3,}|[\u0900-\u097f]{2,})$/.exec(prefix);
+  const firstWord = /^(?:[A-Za-z]+|[\u0900-\u097f]+)/.exec(continuation);
   if (fragment && firstWord
       && firstWord[0].length > fragment[0].length
       && firstWord[0].toLowerCase()
@@ -2829,12 +2846,12 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     // FIX5-CHAT-VOICE: temporary replies get the same honest
     // Thinking panel as saved chat (real steps inside).
     setThinkingPhase(node, 'connecting', null, { thinkingState: { getThinkingDisplay } });
-    addThinkingStatus(node, model.provider === 'ollama'
-      ? `Connecting to ${model.name} on this computer…`
-      : `Connecting to ${model.name} online…`);
+    addThinkingStatus(node, connectingStep(model));
     const startedAt = Date.now();
     scrollToBottom(true);
     let failed = null;
+    let firstTokenAt = null;
+    let truncated = false;
     const tune = workspaceTune?.read(); // FIX8-CHAT: Tune honoured here
     try {
       const response = await apiFetch('/chat/temporary/stream', {
@@ -2847,6 +2864,12 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
             ? (tune?.temperature ?? getTemperature()) : null,
           max_tokens: replyLimitForModel(model,
             tune?.tokens ?? (isPinned ? getMaxTokens() : 'auto')),
+          // P51B4-A: Tune's reasoning effort was read for
+          // temperature but never sent here, so a reasoning
+          // model in Temporary chat never reasoned visibly.
+          reasoning_effort: getModelReasoningEfforts(model)
+            .includes(tune?.effort ?? getReasoningEffort())
+            ? (tune?.effort ?? getReasoningEffort()) : null,
           messages: getMessages().slice(0, -1).slice(-200)
             .filter(({ role, content }) => (role === 'user' || role === 'assistant')
               && typeof content === 'string' && content.trim())
@@ -2867,6 +2890,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       // yanked a reader who had scrolled up.
       let paintFrame = null;
       let writing = false;
+      let reasoningText = '';
       const paintTemporary = () => {
         paintFrame = null;
         const article = node.querySelector('article.assistant-response');
@@ -2877,7 +2901,23 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       try {
         for await (const { event, data } of parseSSE(response.body, { acceptFinalFrame: true })) {
           if (controller.signal.aborted || getChatHistoryLoad() !== history) break;
-          if (event === 'token') {
+          if (event === 'reasoning') {
+            // P51B4-A: real reasoning was dropped on this lane —
+            // Thinking showed only Connecting/Writing while the
+            // model reasoned. Show it like the saved-chat lane.
+            try {
+              const parsed = JSON.parse(data);
+              if (typeof parsed.text === 'string' && parsed.text) {
+                if (!reasoningText) addThinkingStatus(node,
+                  'The model is reasoning — its real reasoning is below…');
+                reasoningText += parsed.text;
+                showReasoningInNode(node, reasoningText,
+                  { thinkingState: { getThinkingDisplay } });
+              }
+            } catch { /* keep streaming */ }
+          } else if (event === 'truncated') {
+            truncated = true;
+          } else if (event === 'token') {
             try {
               const parsed = JSON.parse(data);
               // FIX7-CHAT: a non-string token entered the reply as
@@ -2886,6 +2926,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
             } catch { /* keep streaming */ }
             if (!writing && reply.content.trim()) {
               writing = true;
+              firstTokenAt = Date.now();
               setThinkingPhase(node, 'writing');
               addThinkingStatus(node, 'Writing the reply…');
               paintTemporary();
@@ -2904,7 +2945,17 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     } catch (error) {
       if (!controller.signal.aborted) failed = error;
     } finally {
-      const elapsed = ((Date.now() - startedAt) / 1000).toFixed(1);
+      // P51B4-A: "Thought for Xs" counted writing time here,
+      // unlike the saved-chat lane (time to first visible token).
+      const elapsed = (((firstTokenAt ?? Date.now()) - startedAt) / 1000).toFixed(1);
+      if (truncated && reply.content.trim()
+          && !controller.signal.aborted && !failed) {
+        addThinkingStatus(node, 'Stopped at the length limit — '
+          + 'this reply is incomplete. Ask for the next part in '
+          + 'a new message.');
+        showToast({ type: 'info', title: 'Stopped at the length limit',
+          message: 'This reply is incomplete — ask for the next part in a new message.' });
+      }
       if (controller.signal.aborted) {
         reply.interrupted = true;
         setThinkingPhase(node, 'stopped', elapsed);
@@ -4616,9 +4667,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
 
     // P51-B: one Thinking panel from the first moment; connecting is a step inside.
     setThinkingPhase(typingNode, 'connecting', null, { thinkingState: { getThinkingDisplay } });
-    addThinkingStatus(typingNode, model.provider === 'ollama'
-      ? `Connecting to ${model.name} on this computer…`
-      : `Connecting to ${model.name} online…`);
+    addThinkingStatus(typingNode, connectingStep(model));
     startElapsedTimer();
 
     const promptMessages = previousReply ? getMessages().slice(0, -1) : getMessages();

@@ -223,14 +223,17 @@ def _partial_word_restart(prefix: str,
     "very good") is never eaten: the first word must be
     longer than the fragment.
     """
-    fragment = re.search(r"[A-Za-z]{3,}$", prefix)
+    # P51B4-A: a Hindi reply cut mid-word ("खीं" continued
+    # "खींचता है") glued the fragment twice ("खींखींचता") —
+    # Devanagari fragments restart the same way.
+    fragment = re.search(r"(?:[A-Za-z]{3,}|[\u0900-\u097f]{2,})$", prefix)
     if not fragment:
         return None
     start = fragment.start()
     if start and (prefix[start - 1].isalnum()
                   or prefix[start - 1] == "_"):
         return None
-    first = re.match(r"[A-Za-z]+", continuation)
+    first = re.match(r"(?:[A-Za-z]+|[\u0900-\u097f]+)", continuation)
     if not first or len(first.group(0)) <= len(fragment.group(0)):
         return None
     if first.group(0).lower().startswith(

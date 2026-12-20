@@ -3154,6 +3154,10 @@ class TemporaryChatIn(BaseModel):
     messages: list[ChatMessageIn] = Field(min_length=1, max_length=200)
     temperature: float | None = Field(default=0.7, ge=0.0, le=2.0)
     max_tokens: int | None = Field(default=None, gt=0, le=128_000)
+    # P51B4-A: Tune's reasoning effort reaches this lane too —
+    # without it a reasoning model never reasoned in Temporary
+    # chat and Thinking could not show what it was doing.
+    reasoning_effort: str | None = Field(default=None, max_length=32)
 
 
 @router.post("/chat/temporary/stream")
@@ -3202,6 +3206,7 @@ async def temporary_chat_stream(
                         payload.model, wire, db,
                         temperature=payload.temperature if payload.temperature is not None else 0.7,
                         max_tokens=payload.max_tokens,
+                        reasoning_effort=payload.reasoning_effort,
                         user_id=current_user.id,
                     ), idle_timeout=PROVIDER_IDLE_TIMEOUT_SECONDS):
                 if _is_heartbeat:
@@ -3216,6 +3221,17 @@ async def temporary_chat_stream(
                         "kept above — send again to continue.",
                         event="error")
                     return
+                # P51B4-A: real reasoning and a length cut were
+                # silently dropped here — Thinking showed only
+                # Connecting/Writing and a cut reply looked
+                # complete. Forward both, like the saved lane.
+                reasoning = getattr(chunk, "reasoning", None)
+                if isinstance(reasoning, str) and reasoning:
+                    yield sse_event(json.dumps({"text": reasoning}),
+                                    event="reasoning")
+                if str(getattr(chunk, "finish_reason", "") or "").lower() == "length":
+                    yield sse_event(json.dumps({"truncated": True}),
+                                    event="truncated")
                 text = chunk if isinstance(chunk, str) else getattr(chunk, "text", None)
                 if text:
                     yield sse_event(json.dumps({"text": text}), event="token")

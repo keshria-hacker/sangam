@@ -444,7 +444,9 @@ function insertDictated(el, text) {
     const end = typeof el.selectionEnd === 'number' ? el.selectionEnd : start;
     const before = el.value.slice(0, start);
     const after = el.value.slice(end);
-    const lead = before && !/[\s]$/.test(before) ? ' ' : '';
+    // P51B4-A: dictated punctuation hugs the word before it.
+    const lead = before && !/[\s]$/.test(before)
+      && !/^[.,!?;:।%)\]]/.test(text) ? ' ' : '';
     const trail = after && !/^[\s.,!?;:]/.test(after) ? ' ' : '';
     el.value = before + lead + text + trail + after;
     const caret = (before + lead + text).length;
@@ -546,8 +548,10 @@ function startBrowserDictation() {
     // P51B3-A: final segments often arrive without a trailing
     // space — gluing them made "hello"+"world" one word in the
     // editable prompt. Join segments with one space.
+    // P51B4-A: a segment starting with punctuation ("hello" +
+    // ", world") gained a space before the comma in the prompt.
     const joinSeg = (a, b) => (!a || /\s$/.test(a) || !b
-      || /^\s/.test(b) ? a + b : `${a} ${b}`);
+      || /^\s/.test(b) || /^[.,!?;:।%)\]]/.test(b) ? a + b : `${a} ${b}`);
     for (let i = e.resultIndex || 0; i < e.results.length; i += 1) {
       const result = e.results[i];
       if (result.isFinal) finalText = joinSeg(finalText, result[0].transcript);

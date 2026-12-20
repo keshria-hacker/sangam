@@ -155,7 +155,7 @@ def test_error_guidance_not_fooled_by_substrings():
 
 def test_temporary_stream_paints_coalesced_not_per_token():
     src = _read("features/chat/chat.js")
-    block = src.split("async function runTemporaryGeneration", 1)[1][:4500]  # FIX8: Tune fields added
+    block = src.split("async function runTemporaryGeneration", 1)[1][:6000]  # FIX8/P51B4-A: Tune + reasoning fields added
     assert "requestAnimationFrame" in block
 
 
