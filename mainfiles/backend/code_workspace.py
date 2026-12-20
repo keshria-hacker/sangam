@@ -702,6 +702,13 @@ _SECRET_PATTERNS = [
         r"|\bPMAK-[0-9a-f]{24,}-[0-9a-f]{32,}\b"
         r"|\bcal_live_(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{20,}"
         r"|\bdub_(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{20,}"
+        # SWARM-G parity: Inngest signkey-prod/test-, the
+        # Zhipu <32hex>.<16> key and a bare JWT (MiniMax
+        # keys are JWTs) were redacted from logs/errors
+        # but stored whole here / passed the code gate.
+        r"|\bsignkey-(?:prod|test)-[A-Za-z0-9_\-]{16,}"
+        r"|\b[0-9a-f]{32}\.[A-Za-z0-9]{16}\b"
+        r"|\beyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}"
         r"|\bsecret-token:[A-Za-z0-9_\-]{20,}"
         r"|://:[^/\s@]+@")),
     ("bearer-token", re.compile(

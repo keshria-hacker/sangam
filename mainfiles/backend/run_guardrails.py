@@ -2031,6 +2031,73 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "project/database/app is hard to undo — confirm "
         "the recipient/target first.",
     ),
+    (
+        # SWARM-G security: next twins, allow-tier at base
+        # 7e9753a6 — message APIs (MagicBell notifications,
+        # DoubleTick WhatsApp; messages never auto-send),
+        # metered model/media/speech spend (Moonshot/Kimi,
+        # BigModel/Zhipu, MiniMax, DashScope, SiliconFlow,
+        # Nebius, Baseten predict, fal, Pika, Suno,
+        # Speechmatics jobs, StepFun, Qianfan, Lambda,
+        # Sarvam speech/translate; b22/b23 covered the
+        # earlier vendors + cloud doors), and automation
+        # activation (Trigger.dev/Inngest/Activepieces
+        # webhook fire, mage run, luigi --module task —
+        # the airflow/prefect/kestra twin). Reads stay
+        # allowed: models/list/status are pinned in test.
+        "shell-guard/email-spend-publish-delete-swarm-g",
+        re.compile(
+            r"\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:api\.magicbell\.com/notifications\b"
+            r"|api\.doubletick\.io/[^;&|]*/message"
+            r"|api\.sarvam\.ai/(?:text-to-speech|speech-to-text|translate)\b"
+            r"|api\.moonshot\.(?:ai|cn)/[^;&|]*/chat/completions\b"
+            r"|open\.bigmodel\.cn/[^;&|]*/chat/completions\b"
+            r"|api\.minimax\.(?:io|chat)/[^;&|]*/(?:chatcompletion|t2a|video_generation)"
+            r"|dashscope(?:-intl)?\.aliyuncs\.com/[^;&|]*/(?:chat/completions|text-generation|multimodal-generation)"
+            r"|api\.siliconflow\.(?:com|cn)/[^;&|]*/(?:chat/completions|embeddings|images/generations)"
+            r"|api\.studio\.nebius\.com/[^;&|]*/chat/completions\b"
+            r"|(?:[A-Za-z0-9\-]+\.)?api\.baseten\.co/[^;&|]*/predict\b"
+            r"|(?:queue\.)?fal\.run/"
+            r"|api\.pika\.art/(?:[^;&|]*/)?generate"
+            r"|api\.sunoapi\.org/[^;&|]*/generate"
+            r"|asr\.api\.speechmatics\.com/[^;&|]*/jobs\b"
+            r"|api\.stepfun\.com/[^;&|]*/chat/completions\b"
+            r"|qianfan\.baidubce\.com/[^;&|]*/chat/completions\b"
+            r"|api\.lambdalabs\.com/[^;&|]*/chat/completions\b"
+            r"|api\.trigger\.dev/[^;&|]*/trigger\b"
+            r"|inn\.gs/e/"
+            r"|api\.activepieces\.com/[^;&|]*/webhooks/)"
+            r"[^;&|]*(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)[^;&|]*"
+            r"(?:api\.magicbell\.com/notifications\b"
+            r"|api\.doubletick\.io/[^;&|]*/message"
+            r"|api\.sarvam\.ai/(?:text-to-speech|speech-to-text|translate)\b"
+            r"|api\.moonshot\.(?:ai|cn)/[^;&|]*/chat/completions\b"
+            r"|open\.bigmodel\.cn/[^;&|]*/chat/completions\b"
+            r"|api\.minimax\.(?:io|chat)/[^;&|]*/(?:chatcompletion|t2a|video_generation)"
+            r"|dashscope(?:-intl)?\.aliyuncs\.com/[^;&|]*/(?:chat/completions|text-generation|multimodal-generation)"
+            r"|api\.siliconflow\.(?:com|cn)/[^;&|]*/(?:chat/completions|embeddings|images/generations)"
+            r"|api\.studio\.nebius\.com/[^;&|]*/chat/completions\b"
+            r"|(?:[A-Za-z0-9\-]+\.)?api\.baseten\.co/[^;&|]*/predict\b"
+            r"|(?:queue\.)?fal\.run/"
+            r"|api\.pika\.art/(?:[^;&|]*/)?generate"
+            r"|api\.sunoapi\.org/[^;&|]*/generate"
+            r"|asr\.api\.speechmatics\.com/[^;&|]*/jobs\b"
+            r"|api\.stepfun\.com/[^;&|]*/chat/completions\b"
+            r"|qianfan\.baidubce\.com/[^;&|]*/chat/completions\b"
+            r"|api\.lambdalabs\.com/[^;&|]*/chat/completions\b"
+            r"|api\.trigger\.dev/[^;&|]*/trigger\b"
+            r"|inn\.gs/e/"
+            r"|api\.activepieces\.com/[^;&|]*/webhooks/)"
+            r"|\bmage\s+run\b"
+            r"|\bluigi\s+--module\b"),
+        "Sending email or a message, spending, publishing, "
+        "starting an automation/workflow or deleting a "
+        "project/database/app is hard to undo — confirm "
+        "the recipient/target first.",
+    ),
 ]
 
 # P51B2-C: safe mentions (one echo/grep/cat segment, no

@@ -1352,7 +1352,29 @@ DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
             r"|\.clickhouse-client-history\b|\.pry_history\b"
             r"|\.scala_history\b|\.php_history\b"
             r"|\.lua_history\b|groovysh\.history\b"
-            r"|atuin/(?:key|history\.db)\b)"),
+            r"|atuin/(?:key|history\.db)\b)"
+            # SWARM-G: next credential twins, allow-tier at
+            # base 7e9753a6 — remaining REPL histories
+            # (sbt/ghci/ocaml/utop/guile/sbcl/clj/amm/kotlin,
+            # dbshell/mongo, ipython history.sqlite), the
+            # Bitwarden CLI/other-spelling vault data.json
+            # (.config/Bitwarden was known), Jupyter runtime
+            # kernel files + server config (live token
+            # inside), sgptrc and ~/.llm/keys.json (the
+            # .config/llm twin). Listing dirs stays allowed.
+            r"|\b(?:cat|head|tail|strings|base64|xxd|od|cp|mv)\b"
+            r"[^;&|]*(?:\.sbt_history\b|\.ghci_history\b"
+            r"|\.ocaml_history\b|\.utop_history\b"
+            r"|\.guile_history\b|\.sbcl_history\b"
+            r"|\.clj_history\b|\.amm_history\b"
+            r"|\.kotlin_history\b|\.dbshell\b"
+            r"|\.mongo_history\b"
+            r"|\.ipython/[^;&|]*/history\.sqlite\b"
+            r"|(?:\.bitwarden|\.local/share/Bitwarden)/data\.json\b"
+            r"|jupyter/runtime/kernel-[^;&|]*\.json\b"
+            r"|\.jupyter/jupyter_(?:server|notebook)_config\.py\b"
+            r"|\.config/sgpt/\.sgptrc\b"
+            r"|\.llm/keys\.json\b)"),
         "Fetching or uploading a secret would hand it to the "
         "model, the transcript or a remote host. It is never "
         "an agent action.",
