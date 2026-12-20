@@ -71,12 +71,30 @@ export const LOOK_OPTIONS = {
   artifactOpenMode: ['beside', 'tab'],
   messageSpacing: ['compact', 'comfortable', 'roomy'],
   widescreenMode: ['narrow', 'default', 'wide', 'full'],
+  // P51-D: the whole look means the whole look — background artwork,
+  // composer tint, code theme and message-action look ride along too.
+  // The background *image URL* never does (it is the user's own link,
+  // not a look to export); 'image' alone keeps the applier's image.
+  composerTint: ['none', 'warm', 'accent'],
+  backgroundScope: ['everywhere', 'chat'],
+  codeTheme: ['auto', 'github', 'github-dark'],
+  messageActionsVisibility: ['latest', 'always', 'hover'],
+  messageActionLabels: ['words', 'icons'],
+  chatBackground: ['none', 'scene-lotus-dawn', 'scene-diya',
+    'scene-peacock-feather', 'scene-temple-himalaya', 'scene-ganga-ghat',
+    'scene-banyan', 'scene-marigold-bells', 'scene-yamuna-flute',
+    'scene-tulsi-sandhya', 'god-hanuman', 'god-kali', 'god-saraswati',
+    'god-shri-ram', 'god-vishnu', 'god-shiv', 'god-ganesh', 'god-durga',
+    'god-lakshmi', 'gradient', 'dots', 'grid', 'image'],
 };
 export const LOOK_NUMBER_RANGES = {
   fontSize: [11, 20], uiScale: [0.9, 1.5], sidebarWidth: [220, 420],
   panelWidth: [30, 70], chatBackgroundOpacity: [0, 1],
+  inspectorWidth: [240, 560], chatColumnWidth: [0, 1600],
+  chatBackgroundBlur: [0, 24],
 };
-export const LOOK_BOOLEAN_KEYS = ['reduceMotion', 'chatBubble'];
+export const LOOK_BOOLEAN_KEYS = ['reduceMotion', 'chatBubble',
+  'accessibilityMode', 'codeLinesWrap'];
 export const LOOK_KEYS = [...Object.keys(LOOK_OPTIONS),
   ...Object.keys(LOOK_NUMBER_RANGES), ...LOOK_BOOLEAN_KEYS];
 function checkLook(value) {

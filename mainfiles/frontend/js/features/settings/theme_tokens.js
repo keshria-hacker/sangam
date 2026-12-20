@@ -451,7 +451,7 @@ export function renderThemeTokensSection(container) {
     }).join('');
     savedEl.innerHTML = `
       <h4 class="sp-section-subtitle">Saved themes</h4>
-      <p class="settings-hint">Applying a saved theme restores colours, mode, accent, tab bar, text, spacing, message box and panels — the whole look you saved.</p>
+      <p class="settings-hint">Applying a saved theme restores colours, mode, accent, tab bar, background artwork, text, spacing, message box and panels — the whole look you saved. A background image link itself stays yours and is not carried in the theme.</p>
       ${store.themes.length ? rows : '<p class="settings-hint" data-saved-empty>No saved themes yet — design one above and save it here.</p>'}
       <div class="studio-row">
         <input type="text" data-saved-name placeholder="Name for the current theme" aria-label="Name for the current theme"
@@ -868,21 +868,28 @@ export function renderThemeTokensSection(container) {
       ['fontFamily', 'Font', [['default', 'Sangam'], ['system', 'System'], ['serif', 'Serif']]],
       ['lineHeight', 'Line spacing', [['compact', 'Compact'], ['comfortable', 'Comfortable'], ['roomy', 'Roomy'], ['extra', 'Extra']]],
       ['letterSpacing', 'Letter spacing', [['normal', 'Normal'], ['wide', 'Wide'], ['wider', 'Wider']]],
+      ['codeLinesWrap', 'Wrap long code lines', [[true, 'Wrap'], [false, 'Scroll']]],
     ]],
     ['Space & corners', [
       ['density', 'Spacing', [['compact', 'Compact'], ['comfortable', 'Comfortable'], ['roomy', 'Roomy']]],
       ['cornerStyle', 'Corners', [['sharp', 'Sharp'], ['soft', 'Soft'], ['round', 'Round']]],
       ['messageSpacing', 'Between messages', [['compact', 'Compact'], ['comfortable', 'Comfortable'], ['roomy', 'Roomy']]],
+      ['messageActionsVisibility', 'Message actions', [['latest', 'Latest only'], ['always', 'Always'], ['hover', 'On hover']]],
+      ['messageActionLabels', 'Action labels', [['icons', 'Icon only'], ['words', 'Icon and word']]],
     ]],
     ['Message box', [
       ['composerSize', 'Size', [['compact', 'Compact'], ['comfortable', 'Comfortable'], ['roomy', 'Roomy']]],
       ['composerRadius', 'Corners', [['square', 'Squarer'], ['soft', 'Soft'], ['round', 'Round']]],
       ['composerTransparency', 'See-through', [['solid', 'Solid'], ['soft', 'Soft'], ['clear', 'Clearer']]],
+      ['composerTint', 'Tint', [['none', 'None'], ['warm', 'Warm paper'], ['accent', 'Accent']]],
+      ['composerDensity', 'Button spacing', [['compact', 'Compact'], ['comfortable', 'Comfortable'], ['roomy', 'Roomy']]],
     ]],
     ['Bars & panels', [
       ['sidebarBorder', 'Sidebar edge', [['hidden', 'Hidden'], ['soft', 'Soft'], ['clear', 'Clear']]],
       ['panelSide', 'Side panel', [['left', 'Left'], ['right', 'Right']]],
       ['artifactOpenMode', 'Files open', [['beside', 'Beside chat'], ['tab', 'Full tab']]],
+      ['widescreenMode', 'Chat width', [['narrow', 'Narrow'], ['default', 'Default'], ['wide', 'Wide'], ['full', 'Full']]],
+      ['backgroundScope', 'Background shows', [['everywhere', 'Everywhere'], ['chat', 'Only in chat']]],
     ]],
     ['Motion & comfort', [
       ['reduceMotion', 'Reduce motion', [[true, 'Calm'], [false, 'Normal']]],
@@ -893,6 +900,7 @@ export function renderThemeTokensSection(container) {
     const host = wrap.querySelector('[data-design-groups]');
     if (!host) return;
     const fontSize = Number(getSetting('fontSize')) || 14;
+    const uiScale = Number(getSetting('uiScale')) || 1;
     const bgPct = Math.round((Number(getSetting('chatBackgroundOpacity')) || 0) * 100);
     host.innerHTML = `<div class="design-groups">${DESIGN_GROUPS.map(([label, controls]) => `
       <div class="design-group"><span class="design-group-label">${escapeHtml(label)}</span>
@@ -903,7 +911,10 @@ export function renderThemeTokensSection(container) {
         </span></span>`).join('')}
       ${label === 'Text' ? `<span class="design-control"><label class="design-control-name" for="design-font-size">Text size</label>
         <input type="range" id="design-font-size" data-design-font-size min="11" max="20" step="1" value="${fontSize}" class="studio-range" aria-label="Text size in pixels">
-        <span class="settings-hint" data-design-font-size-value>${fontSize}px</span></span>` : ''}
+        <span class="settings-hint" data-design-font-size-value>${fontSize}px</span></span>
+        <span class="design-control"><label class="design-control-name" for="design-ui-scale">Interface size</label>
+        <input type="range" id="design-ui-scale" data-design-ui-scale min="0.9" max="1.5" step="0.05" value="${uiScale}" class="studio-range" aria-label="Interface size">
+        <span class="settings-hint" data-design-ui-scale-value>${Math.round(uiScale * 100)}%</span></span>` : ''}
       ${label === 'Motion & comfort' ? `<span class="design-control"><label class="design-control-name" for="design-bg-strength">Background strength</label>
         <input type="range" id="design-bg-strength" data-design-bg-strength min="0" max="100" step="5" value="${bgPct}" class="studio-range" aria-label="Background artwork strength">
         <span class="settings-hint" data-design-bg-value>${bgPct}%</span></span>` : ''}
@@ -920,6 +931,12 @@ export function renderThemeTokensSection(container) {
       host.querySelector('[data-design-font-size-value]').textContent = `${size.value}px`;
       suppressRenderOnce = true;
       setSetting('fontSize', Number(size.value));
+    });
+    const scale = host.querySelector('[data-design-ui-scale]');
+    scale?.addEventListener('input', () => {
+      host.querySelector('[data-design-ui-scale-value]').textContent = `${Math.round(Number(scale.value) * 100)}%`;
+      suppressRenderOnce = true;
+      setSetting('uiScale', Number(scale.value));
     });
     const bg = host.querySelector('[data-design-bg-strength]');
     bg?.addEventListener('input', () => {
@@ -1052,7 +1069,7 @@ export function renderThemeTokensSection(container) {
       return;
     }
     const key = e.detail?.key;
-    if (['customThemeTokens', 'savedThemes', 'theme', 'accentColor', 'density', 'tabBarStyle', 'tabBarOpacity', 'fontFamily', 'lineHeight', 'letterSpacing', 'cornerStyle', 'messageSpacing', 'composerSize', 'composerRadius', 'composerTransparency', 'sidebarBorder', 'panelSide', 'artifactOpenMode', 'reduceMotion', 'accessibilityMode', '*'].includes(key)) render();
+    if (['customThemeTokens', 'savedThemes', 'theme', 'accentColor', 'density', 'tabBarStyle', 'tabBarOpacity', 'fontFamily', 'lineHeight', 'letterSpacing', 'cornerStyle', 'messageSpacing', 'composerSize', 'composerRadius', 'composerTransparency', 'composerTint', 'composerDensity', 'sidebarBorder', 'panelSide', 'artifactOpenMode', 'widescreenMode', 'backgroundScope', 'messageActionsVisibility', 'messageActionLabels', 'codeLinesWrap', 'uiScale', 'reduceMotion', 'accessibilityMode', '*'].includes(key)) render();
   });
 
   render();

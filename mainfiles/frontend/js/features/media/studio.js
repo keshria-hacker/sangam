@@ -322,7 +322,13 @@ export async function renderStudioSection(container) {
       const staged = (data.jobs || []).filter((j) => j.input && j.input.pipeline);
       jobs.dataset.hasJobs = staged.length ? '1' : '';
       if (!staged.length) {
-        jobs.innerHTML = '<p class="settings-hint">No creations yet — start one above.</p>';
+        jobs.innerHTML = '<p class="settings-hint">No creations yet — start one above.</p>'
+          + '<button type="button" class="btn-secondary btn-sm sg-empty-action" data-studio-start>Write what to make</button>';
+        jobs.querySelector('[data-studio-start]')?.addEventListener('click', () => {
+          const box = container.querySelector('#studioText');
+          box?.scrollIntoView({ block: 'center' });
+          box?.focus();
+        });
         return;
       }
       jobs.innerHTML = staged.map((j) => `

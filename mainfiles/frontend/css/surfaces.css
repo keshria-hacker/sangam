@@ -1775,3 +1775,13 @@ body[data-reduce-motion] .icon-btn.recording{animation:none;}
 @media (forced-colors:active){
   .calendar-cell-today{outline:2px solid Highlight;outline-offset:-2px;}
 }
+
+/* P51-D premium pass (measured probe_fix46_screens deep, 1280+390):
+   library/reference card descriptions overflowed their box sideways
+   (client 279px, scroll 371px) on long unbroken tool words; empty
+   states gain their one action with calm spacing. No new colour,
+   shadow or motion — text wraps inside the card it belongs to. */
+.tool-tab-body .lib-card p,.tool-tab-body .hub-card p,
+.tool-tab-body .sg-card-text,.tool-tab-body .lib-card .settings-hint,
+.tool-tab-body .hub-card .settings-hint{overflow-wrap:anywhere;}
+.sg-empty-action{margin-top:var(--space-4);}
