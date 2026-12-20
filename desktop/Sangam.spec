@@ -57,6 +57,12 @@ _NEVER_BUNDLE = {
     "config/omniroute.json", "config/gateway.json",
     "config/extensions_state.json", "config/setup_presets.json",
     "config/skills/.pack_state.json",
+    # Batch 11: same user-local class, previously bundled whenever
+    # present on the build machine — skill pack pins, the skills
+    # lock (install sources/hashes), unpublished skill drafts and
+    # skill backups are the builder's data, not the app's.
+    "config/skills/packs-lock.json", "config/skills/skills-lock.json",
+    "config/skill-drafts", "config/skill-backups",
 }
 
 

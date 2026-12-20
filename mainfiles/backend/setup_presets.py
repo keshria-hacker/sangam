@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -46,7 +47,7 @@ PRESET_FORMAT = "sangam-setup-preset"
 PRESET_VERSION = 1
 PRESET_DIR = Path(__file__).resolve().parent / "setup_presets"
 BASE_DIR = Path(__file__).resolve().parents[1]
-STORE_PATH = BASE_DIR / "setup_presets.json"
+STORE_PATH = Path(os.environ.get("SANGAM_SETUP_PRESETS_PATH") or BASE_DIR / "setup_presets.json")  # frozen desktop: SangamData
 
 #: Tag marking the SavedPrompt row a preset owns (by title + tag).
 PRESET_TAG = "setup-preset"

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from pathlib import Path
 from typing import Any
 
@@ -26,7 +27,10 @@ logger = logging.getLogger(__name__)
 
 # mainfiles/backend/extensions/registry.py -> parents[2] == mainfiles/
 BASE_DIR = Path(__file__).resolve().parents[2]
-DEFAULT_STATE_PATH = BASE_DIR / "extensions_state.json"
+# Env override: the frozen desktop build points this at SangamData
+# (BASE_DIR is the bundle _internal folder there — user state written
+# into the program folder is lost on update / fails read-only).
+DEFAULT_STATE_PATH = Path(os.environ.get("SANGAM_EXTENSIONS_STATE_PATH") or BASE_DIR / "extensions_state.json")
 
 
 class ExtensionRegistry:

@@ -318,6 +318,34 @@ def backend_env(
                        str(data / "browser-replays"))
         _set_unless_real("SANGAM_SECURITY_WORKSPACE_ROOT",
                        str(data / "security-runs"))
+        # Batch 11: stores whose defaults are BASE_DIR/... or
+        # config/... had no env redirect at all, so frozen they
+        # wrote into _internal (the program folder): extension
+        # enable/disable state, gateway endpoint, setup-preset undo
+        # snapshots, skill pack state/pins, skills lock, skill
+        # drafts, instincts, default backups and the app log were
+        # all lost when the program folder was replaced on update
+        # (and failed outright in a read-only install). Each module
+        # now honours an env override; point them all at SangamData.
+        _set_unless_real("SANGAM_EXTENSIONS_STATE_PATH",
+                       str(data / "extensions_state.json"))
+        _set_unless_real("SANGAM_GATEWAY_CONFIG_PATH",
+                       str(data / "gateway.json"))
+        _set_unless_real("SANGAM_SETUP_PRESETS_PATH",
+                       str(data / "setup_presets.json"))
+        _set_unless_real("SANGAM_SKILL_PACK_STATE_PATH",
+                       str(data / "config" / "skills" / ".pack_state.json"))
+        _set_unless_real("SANGAM_SKILL_PACKS_LOCK_PATH",
+                       str(data / "config" / "skills" / "packs-lock.json"))
+        _set_unless_real("SANGAM_SKILLS_LOCK_PATH",
+                       str(data / "config" / "skills" / "skills-lock.json"))
+        _set_unless_real("SANGAM_SKILL_DRAFTS_ROOT",
+                       str(data / "config" / "skill-drafts"))
+        _set_unless_real("SANGAM_INSTINCTS_PATH",
+                       str(data / "instincts.json"))
+        _set_unless_real("SANGAM_BACKUP_DIR",
+                       str(data / "history" / "backups"))
+        _set_unless_real("SANGAM_LOG_DIR", str(data / "logs"))
     return env
 
 
@@ -956,6 +984,35 @@ def clamp_to_screens(state: dict, screens) -> dict:
     return out
 
 
+def effective_min_size(screens) -> tuple[int, int]:
+    """Window minimum that fits the attached screens.
+
+    MIN_WIDTH x MIN_HEIGHT (860x560) is in logical pixels: a
+    1366x768 laptop at 175% scaling offers only ~780x439 logical,
+    so a hard 860x560 minimum forced the window wider/taller than
+    the screen and the minimize/maximize/close controls (right
+    end of the merged row) sat off-screen with no way to reach
+    them. The minimum shrinks to the largest attached screen
+    (never below a usable 480x360); unknown screens keep the
+    standard minimum."""
+    rects = []
+    for scr in screens or []:
+        try:
+            w, h = int(scr[2]), int(scr[3])
+        except Exception:
+            continue
+        if w > 0 and h > 0:
+            rects.append((w, h))
+    if not rects:
+        return MIN_WIDTH, MIN_HEIGHT
+    widest = max(w for w, _h in rects)
+    tallest = max(h for _w, h in rects)
+    # Floor keeps a bogus tiny screen report from making the
+    # window unusable, but never above the screen itself.
+    return (min(widest, max(480, min(MIN_WIDTH, widest))),
+            min(tallest, max(360, min(MIN_HEIGHT, tallest))))
+
+
 def merge_closing_state(previous: dict, geometry: dict, *, maximized: bool,
                         remember: bool = True) -> dict:
     """State to save on close.
@@ -1102,8 +1159,48 @@ def _own_machine_hosts() -> set[str]:
     return hosts
 
 
+def _embedded_ip_host(host: str) -> str | None:
+    """IP embedded as the leading labels of a wildcard-DNS name.
+
+    ``127.0.0.1.nip.io`` and ``127-0-0-1.sslip.io`` resolve to the
+    embedded address — a clicked link in that shape on Sangam's
+    port is Sangam itself, yet it passed the loopback/LAN guard
+    and opened Sangam in the browser. Returns the embedded IPv4
+    string, else None."""
+    labels = host.split(".")
+    # Dotted form anywhere in the name (127.0.0.1.nip.io and
+    # app.127.0.0.1.nip.io both resolve to the embedded address).
+    for i in range(len(labels) - 4):
+        dotted = ".".join(labels[i:i + 4])
+        try:
+            ipaddress.IPv4Address(dotted)
+        except ValueError:
+            continue
+        return dotted
+    for label in labels:
+        dashed = label.replace("-", ".")
+        if dashed.count(".") == 3:
+            try:
+                ipaddress.IPv4Address(dashed)
+            except ValueError:
+                continue
+            return dashed
+    return None
+
+
+# Public names documented to resolve to 127.0.0.1.
+_LOOPBACK_DNS_NAMES = ("lvh.me", "localtest.me")
+
+
 def _is_own_machine_host(host: str) -> bool:
-    return _is_loopback_host(host) or host in _own_machine_hosts()
+    if _is_loopback_host(host) or host in _own_machine_hosts():
+        return True
+    if host in _LOOPBACK_DNS_NAMES or any(
+        host.endswith("." + name) for name in _LOOPBACK_DNS_NAMES
+    ):
+        return True
+    embedded = _embedded_ip_host(host)
+    return bool(embedded and _is_own_machine_host(embedded))
 
 
 # ------------------------------------------------------------ JS bridge
@@ -1125,6 +1222,10 @@ class WindowBridge:
         self.maximized = False
         self.fullscreen = False
         self.app_port: int | None = None  # Sangam's own backend port
+        # Effective window minimum (shrinks on small/high-scaling
+        # screens, see effective_min_size); main() sets it.
+        self.min_width = MIN_WIDTH
+        self.min_height = MIN_HEIGHT
         # Geometry from just before maximizing: closing while
         # maximized must restore THIS, not the launch geometry (the
         # user may have resized since launch).
@@ -1242,7 +1343,8 @@ class WindowBridge:
             return False
         try:
             width, height, x, y = clamp_geometry(
-                int(width), int(height), int(x), int(y), direction=direction
+                int(width), int(height), int(x), int(y), direction=direction,
+                min_width=self.min_width, min_height=self.min_height,
             )
         except (TypeError, ValueError, OverflowError):
             return False
@@ -1644,13 +1746,18 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
                               prefs_sink=lambda p: save_desktop_prefs(state_dir, p))
         bridge.app_port = port
         geometry = load_window_state(state_dir)
+        screens = []
+        with contextlib.suppress(Exception):
+            screens = [(s.x, s.y, s.width, s.height) for s in webview.screens]
+        bridge.min_width, bridge.min_height = effective_min_size(screens)
         if not prefs["remember_window"]:
             geometry = {"width": DEFAULT_WIDTH, "height": DEFAULT_HEIGHT,
                         "x": None, "y": None, "maximized": False}
+            geometry = clamp_to_screens(
+                {**geometry, "x": 0, "y": 0}, screens) if screens else geometry
+            if screens:
+                geometry["x"] = geometry["y"] = None
         else:
-            screens = []
-            with contextlib.suppress(Exception):
-                screens = [(s.x, s.y, s.width, s.height) for s in webview.screens]
             geometry = clamp_to_screens(geometry, screens)
         bridge.maximized = bool(geometry["maximized"] or prefs["start_maximized"])
 
@@ -1667,7 +1774,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
             height=geometry["height"],
             x=geometry["x"],
             y=geometry["y"],
-            min_size=(MIN_WIDTH, MIN_HEIGHT),
+            min_size=(bridge.min_width, bridge.min_height),
             frameless=True,
             easy_drag=False,  # drag only from the title bar strip
             shadow=True,
