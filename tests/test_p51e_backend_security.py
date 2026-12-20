@@ -125,3 +125,14 @@ def test_sqlite_parent_dir_created_for_fresh_data_folder(tmp_path):
     # In-memory / non-sqlite URLs are untouched, never raise.
     _ensure_sqlite_parent_dir("sqlite+aiosqlite://")
     _ensure_sqlite_parent_dir("postgresql+asyncpg://u:p@host/db")
+
+
+def test_spec_collects_tiktoken_plugin_and_onnxruntime():
+    # Frozen first-open: without tiktoken_ext the bundle logged
+    # "Unknown encoding cl100k_base" per chat turn.
+    from pathlib import Path
+
+    spec = (Path(__file__).resolve().parent.parent
+            / "desktop" / "Sangam.spec").read_text(encoding="utf-8")
+    assert '"tiktoken_ext"' in spec
+    assert '"onnxruntime"' in spec
