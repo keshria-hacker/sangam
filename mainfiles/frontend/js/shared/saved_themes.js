@@ -86,6 +86,8 @@ export const LOOK_OPTIONS = {
     'scene-tulsi-sandhya', 'god-hanuman', 'god-kali', 'god-saraswati',
     'god-shri-ram', 'god-vishnu', 'god-shiv', 'god-ganesh', 'god-durga',
     'god-lakshmi', 'gradient', 'dots', 'grid', 'image'],
+  // P51B2-D: message/welcome look rides along too.
+  welcomeArt: ['chalk', 'oil', 'motif'],
 };
 export const LOOK_NUMBER_RANGES = {
   fontSize: [11, 20], uiScale: [0.9, 1.5], sidebarWidth: [220, 420],
@@ -94,7 +96,15 @@ export const LOOK_NUMBER_RANGES = {
   chatBackgroundBlur: [0, 24],
 };
 export const LOOK_BOOLEAN_KEYS = ['reduceMotion', 'chatBubble',
-  'accessibilityMode', 'codeLinesWrap'];
+  'accessibilityMode', 'codeLinesWrap',
+  // P51B2-D: replies on background/bubble, message pictures/times,
+  // welcome greeting/shloka, sidebar start, message-box buttons.
+  'assistantBubble', 'showMessageAvatars', 'showMessageTimes',
+  'welcomeGreeting', 'welcomeShloka', 'sidebarStartsOpen',
+  'composerShowAttach', 'composerShowSources', 'composerShowMode',
+  'composerShowTools', 'composerShowTune', 'composerShowBackground',
+  'composerShowTemporary', 'composerShowActivity',
+  'composerShowTokenCounter'];
 export const LOOK_KEYS = [...Object.keys(LOOK_OPTIONS),
   ...Object.keys(LOOK_NUMBER_RANGES), ...LOOK_BOOLEAN_KEYS];
 function checkLook(value) {

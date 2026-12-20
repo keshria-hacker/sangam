@@ -537,6 +537,8 @@ _LOOK_OPTIONS = {
         "scene-tulsi-sandhya", "god-hanuman", "god-kali", "god-saraswati",
         "god-shri-ram", "god-vishnu", "god-shiv", "god-ganesh", "god-durga",
         "god-lakshmi", "gradient", "dots", "grid", "image"),
+    # P51B2-D mirror: message/welcome look.
+    "welcomeArt": ("chalk", "oil", "motif"),
 }
 _LOOK_NUMBER_RANGES = {
     "fontSize": (11, 20), "uiScale": (0.9, 1.5), "sidebarWidth": (220, 420),
@@ -545,7 +547,16 @@ _LOOK_NUMBER_RANGES = {
     "chatBackgroundBlur": (0, 24),
 }
 _LOOK_BOOLEAN_KEYS = ("reduceMotion", "chatBubble",
-                      "accessibilityMode", "codeLinesWrap")
+                      "accessibilityMode", "codeLinesWrap",
+                      # P51B2-D mirror of saved_themes.js widening.
+                      "assistantBubble", "showMessageAvatars",
+                      "showMessageTimes", "welcomeGreeting",
+                      "welcomeShloka", "sidebarStartsOpen",
+                      "composerShowAttach", "composerShowSources",
+                      "composerShowMode", "composerShowTools",
+                      "composerShowTune", "composerShowBackground",
+                      "composerShowTemporary", "composerShowActivity",
+                      "composerShowTokenCounter")
 
 
 def _is_valid_look(value) -> bool:
