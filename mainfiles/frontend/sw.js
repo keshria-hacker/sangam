@@ -1,26 +1,40 @@
 /**
  * Sangam service worker — fresh-first (Phase 5), cheap revalidation
- * (P39-MOBILE).
+ * (P39-MOBILE), never on the critical path (SWARM-A hang fix).
  *
- * - API calls (/api/*): network-only, never cached.
- * - Static assets (css/js/fonts/icons/artwork): NETWORK-first so UI
- *   updates are visible after a normal reload — no stale pinning —
- *   but revalidation is conditional: the cached copy's ETag is sent
- *   back (X-Sangam-If-None-Match; the real header is forbidden
- *   in fetch and the browser strips it) and a 304 answer serves the cached bytes.
- *   Before P39-MOBILE this fetched with cache:'no-cache' and, on the
- *   phone/LAN path, every reload re-downloaded everything (measured
- *   in Chromium mobile emulation: warm reload = 93 requests, all
- *   200, ~2.35 MB decoded) even though the server had ETags ready.
- *   Now an unchanged reload costs one small 304 per asset and the
- *   same freshness guarantee: any changed file still comes fresh
- *   in the same load.
+ * - API calls (/api/*): not intercepted at all. The old worker
+ *   respondWith(fetch(...)) put a service-worker hop in front of
+ *   every API call, including streaming chat; the browser default
+ *   is identical minus the hop.
+ * - Static assets (css/js/assets) and the app-shell navigation
+ *   ('/' only): NETWORK-first so UI updates are visible after a
+ *   normal reload — no stale pinning — but revalidation is
+ *   conditional: the cached copy's ETag is sent back
+ *   (X-Sangam-If-None-Match; the real If-None-Match header is
+ *   forbidden in fetch and the browser strips it) and a 304 answer
+ *   serves the cached bytes.
+ * - Nothing else is intercepted. The old isStatic test had a
+ *   same-origin tautology that routed every same-origin GET
+ *   (downloads, pair page, exports) through freshFirst.
+ * - The response never waits for the cache write: cache.put runs
+ *   under waitUntil after the response is returned. The old
+ *   Awaiting cache.put stalled every returning-user asset on
+ *   Cache Storage, which on the desktop WebView2 profile could
+ *   hang the whole first paint behind a white screen.
+ * - When a cached copy exists, the network wait is bounded
+ *   (FETCH_TIMEOUT_MS): a slow/hung backend serves the cached
+ *   bytes and the fetch finishes in the background to refresh
+ *   the cache. With no cached copy there is nothing to fall back
+ *   to, so the fetch is awaited unbounded (first load).
  * - Versioned cache; old caches purged on activate.
+ * - Desktop (pywebview) never registers this worker and removes
+ *   any existing registration — see js/shared/service_worker.js.
  */
 const CACHE = 'sangam-v5';
 const STATIC_PATTERNS = [
   /\/css\//, /\/js\//, /\/assets\//,
 ];
+const FETCH_TIMEOUT_MS = 3000;
 
 self.addEventListener('install', (event) => {
   // Skip waiting so updates apply promptly
@@ -35,7 +49,7 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-async function freshFirst(request) {
+async function freshFirst(request, keepAlive) {
   const cache = await caches.open(CACHE);
   const cached = await cache.match(request);
   const etag = cached && cached.headers.get('etag');
@@ -44,7 +58,7 @@ async function freshFirst(request) {
   // it), so the ETag travels in a Sangam header the static server
   // reads as the conditional (frontend_static via lan_pairing/main).
   if (etag) headers.set('X-Sangam-If-None-Match', etag);
-  const resp = await fetch(request.url, {
+  const fetchPromise = fetch(request.url, {
     method: 'GET',
     headers,
     credentials: 'same-origin',
@@ -53,11 +67,35 @@ async function freshFirst(request) {
     // (WB-STARTUP stale-module pinning).
     cache: 'no-store',
   });
-  if (resp.status === 304 && cached) return cached;
-  if (resp && resp.status === 200) {
-    // Cache only successful same-origin responses (caller checked).
-    await cache.put(request, resp.clone());
+  // Cache only successful responses, after the caller has the
+  // response — never awaited on the response path.
+  const storeInBackground = (resp) => {
+    if (resp && resp.status === 200) {
+      keepAlive(cache.put(request, resp.clone()).catch(() => {}));
+    }
+  };
+  if (!cached) {
+    const resp = await fetchPromise;
+    storeInBackground(resp);
+    return resp;
   }
+  const winner = await Promise.race([
+    fetchPromise.then((resp) => ({ resp }), (err) => ({ err })),
+    new Promise((resolve) => setTimeout(() => resolve(null), FETCH_TIMEOUT_MS)),
+  ]);
+  if (!winner) {
+    // Network too slow: serve cached now, refresh cache when the
+    // fetch eventually lands (304 = already fresh, nothing to do).
+    keepAlive(fetchPromise.then((resp) => {
+      if (resp && resp.status === 200) return cache.put(request, resp.clone());
+      return null;
+    }).catch(() => {}));
+    return cached;
+  }
+  if (winner.err) return cached;
+  const resp = winner.resp;
+  if (resp.status === 304) return cached;
+  storeInBackground(resp);
   return resp;
 }
 
@@ -65,21 +103,31 @@ self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET' || request.headers.has('range')) return;
   const url = new URL(request.url);
+  if (url.origin !== self.location.origin) return;
+  // Never intercept API traffic (streaming included).
+  if (url.pathname.startsWith('/api/')) return;
 
-  // Never cache API traffic (also never fail offline on it)
-  if (url.pathname.startsWith('/api/')) {
-    event.respondWith(fetch(request, { cache: 'no-store' }));
-    return;
-  }
+  const isStatic = STATIC_PATTERNS.some((re) => re.test(url.pathname));
+  const isAppShell = request.mode === 'navigate'
+    && (url.pathname === '/' || url.pathname === '/index.html');
+  if (!isStatic && !isAppShell) return;
 
-  const isStatic = STATIC_PATTERNS.some((re) => re.test(url.href)) ||
-    url.origin === self.location.origin;
-
-  if (isStatic && url.origin === self.location.origin) {
-    event.respondWith(
-      freshFirst(request).catch(() =>
-        caches.match(request).then((cached) => cached || Response.error()))
-    );
-  }
-  // Cross-origin / non-static: default browser behavior.
+  // waitUntil must be registered while the event is being
+  // dispatched; the deferred settles when the background cache
+  // work (if any) finishes, or as soon as the response is ready
+  // when there is none.
+  let settleBackground;
+  const background = new Promise((resolve) => { settleBackground = resolve; });
+  event.waitUntil(background);
+  let backgroundKept = false;
+  const keepAlive = (promise) => {
+    backgroundKept = true;
+    promise.then(settleBackground, settleBackground);
+  };
+  event.respondWith(
+    freshFirst(request, keepAlive)
+      .catch(() => caches.match(request)
+        .then((cached) => cached || Response.error()))
+      .finally(() => { if (!backgroundKept) settleBackground(); })
+  );
 });

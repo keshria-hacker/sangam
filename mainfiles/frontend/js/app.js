@@ -453,6 +453,26 @@ function initDeviceAuthPanel() {
   });
 }
 
+// SWARM-A: flip surfaces.css after sign-in at idle / first
+// interaction, not pre-auth (style recalc in first paint).
+let surfacesFlipped = false;
+function flipSurfaceStyles() {
+  if (surfacesFlipped) return;
+  surfacesFlipped = true;
+  for (const t of ['pointerdown', 'keydown'])
+    document.removeEventListener(t, flipSurfaceStyles, true);
+  const surfaceStyles = document.getElementById('surfaceStyles');
+  if (surfaceStyles) surfaceStyles.media = 'all';
+}
+function scheduleSurfaceStyles() {
+  if (surfacesFlipped) return;
+  for (const t of ['pointerdown', 'keydown'])
+    document.addEventListener(t, flipSurfaceStyles, true);
+  if (window.requestIdleCallback)
+    window.requestIdleCallback(flipSurfaceStyles, { timeout: 1200 });
+  else setTimeout(flipSurfaceStyles, 800);
+}
+
 /**
  * Main bootstrap function - called after auth succeeds.
  */
@@ -498,16 +518,10 @@ export async function startApplication() {
     setLang(initialLang);
   } catch {}
 
-  // PWA: register the service worker. Failure is recorded (Devices
-  // diagnostics reads it) instead of swallowed — over LAN HTTP there
-  // is no secure context, so registration legitimately fails there.
-  if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('/sw.js').catch((err) => {
-      window.__sangamSwError = String(err && err.message || err);
-    });
-  } else {
-    window.__sangamSwError = 'service workers unsupported in this browser';
-  }
+  // SW: lazy chunk, idle setup (web registers, desktop removes).
+  import('./shared/service_worker.js')
+    .then((m) => m.initServiceWorker()).catch(() => {});
+  scheduleSurfaceStyles();
   initDeviceAuthPanel();
 
   // Initialize toast system
@@ -661,11 +675,6 @@ async function init() {
     renderPairPage();
     return;
   }
-  // Surface styles (Settings/Knowledge/Create/Library) load async so
-  // they never block the welcome/chat first paint; flip the print-
-  // media sheet on now, before any surface tab can open (FIX13 seam).
-  const surfaceStyles = document.getElementById('surfaceStyles');
-  if (surfaceStyles) surfaceStyles.media = 'all';
 
   // Initialize DOM references
   initDOM();
