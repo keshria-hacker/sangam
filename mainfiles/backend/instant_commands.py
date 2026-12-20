@@ -707,7 +707,8 @@ _HINDI_NUMBERS = {
 _HINDI_OPERATORS = {
     "jod": "+", "jodkar": "+", "जोड़": "+", "जोड़": "+", "जमा": "+",
     "ghata": "-", "ghatao": "-", "घटा": "-", "घटाओ": "-",
-    "guna": "*", "गुणा": "*", "bhaag": "/", "भाग": "/",
+    "guna": "*", "गुणा": "*", "bhaag": "/", "bhag": "/",
+    "भाग": "/",
 }
 _HINDI_TAIL = {"kitna", "hota", "hai", "hoga", "कितना", "होता", "है",
                "होगा", "बताओ", "batao"}
@@ -1392,7 +1393,8 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
             "आज क्या तारीख है", "आज तारीख क्या है",
             "आज कौन सा दिन है", "आज कौनसा दिन है",
             # P51B7-C: same ask, words in the other order.
-            "आज का दिन कौन सा है", "आज दिन कौन सा है"):
+            "आज का दिन कौन सा है", "आज दिन कौन सा है",
+            "aaj kitni tarikh hai", "आज कितनी तारीख है"):
         return {"command": "date"}
     # FIX17-E2E: tomorrow's date/day (EN + Hindi 'kal') fell
     # through to the model; same instant floor as today.
@@ -1408,6 +1410,10 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
                "kal kya din hoga",
                "kal kaunsi tareekh hai",
                "कल की तारीख क्या है", "कल कौन सा दिन है",
+               # P51B9-B: "kal kitni tarikh hai" fell through
+               # while "kal ki tarikh kya hai" worked.
+               "kal kitni tarikh hai", "kal kitni tareekh hai",
+               "कल कितनी तारीख है",
                # P51B8-B: Hindi future-tense twins fell through.
                "कल कौन सा दिन होगा", "कल क्या दिन होगा"):
         return {"command": "date", "offset_days": 1}
@@ -1427,7 +1433,8 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
                # P51B8-B: Hindi परसों twins fell through while
                # Hinglish "parso …" worked.
                "परसों कौन सा दिन है", "परसों कौन सा दिन होगा",
-               "परसों की तारीख क्या है", "परसों क्या तारीख है"):
+               "परसों की तारीख क्या है", "परसों क्या तारीख है",
+               "parso kitni tarikh hai", "परसों कितनी तारीख है"):
         return {"command": "date", "offset_days": 2}
     # FIX27-E: "days between 2026-01-01 and 2026-02-01" (the
     # everyday dates tool does this) and "flip a coin" / "roll a
@@ -3078,6 +3085,52 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
         if ka48.group(2) == "ghan":
             _expr48 += f"*({_v48})"
         return {"command": "calculate", "expression": _expr48}
+    # P51B9-B: Hindi-script twins fell through while Hinglish
+    # worked — "२५ का वर्ग" (digits fold, words did not),
+    # "1000 रुपये पर 18% GST कितना होगा", "2 घंटे में कितने
+    # मिनट होते हैं", "1 km me kitne meter hote hain".
+    ka48h = re.fullmatch(_amt45 + r" का (वर्ग|घन)", low)
+    if ka48h:
+        _v48h = ka48h.group(1).replace(",", "")
+        _expr48h = f"({_v48h})*({_v48h})"
+        if ka48h.group(2) == "घन":
+            _expr48h += f"*({_v48h})"
+        return {"command": "calculate", "expression": _expr48h}
+    gst48h = re.fullmatch(
+        _amt45 + r"(?: रुपये| रुपए)? पर " + _num
+        + r"\s*(?:%|प्रतिशत) gst(?: कितना(?: होगा| है)?)?", low)
+    if gst48h:
+        _amt48h = gst48h.group(1).replace(",", "")
+        return {"command": "calculate",
+                "expression": f"({gst48h.group(2)}/100)*({_amt48h})"}
+    span48h = re.fullmatch(
+        _num + r" (घंटे|घंटा|दिन) में कितने (मिनट|घंटे)"
+        r"(?: होते हैं| होते है| हैं| है)?", low)
+    if span48h:
+        _factor48h = {("घंटे", "मिनट"): 60, ("घंटा", "मिनट"): 60,
+                      ("दिन", "घंटे"): 24, ("दिन", "मिनट"): 1440}
+        _key48h = (span48h.group(2), span48h.group(3))
+        if _key48h in _factor48h:
+            return {"command": "calculate",
+                    "expression": f"({span48h.group(1)})*"
+                                  f"({_factor48h[_key48h]})"}
+        return None
+    unit48h = re.fullmatch(
+        _num + r"\s*(km|kilometer|kilometers|किलोमीटर|meter|"
+        r"meters|मीटर|kg|किलो|litre|litres|लीटर) "
+        r"(?:me|mein|में) (?:kitne|कितने) "
+        r"(meter|meters|मीटर|cm|centimeter|सेंटीमीटर|gram|grams|"
+        r"ग्राम|ml|millilitre|मिलीलीटर)"
+        r"(?: hote hain| होते हैं| हैं| hai)?", low)
+    if unit48h:
+        _units48h = {"किलोमीटर": "km", "मीटर": "meter",
+                     "किलो": "kg", "लीटर": "litre",
+                     "सेंटीमीटर": "cm", "ग्राम": "gram",
+                     "मिलीलीटर": "ml"}
+        return {"command": "convert", "explicit": True,
+                "text": f"{unit48h.group(1)} "
+                        f"{_units48h.get(unit48h.group(2), unit48h.group(2))} to "
+                        f"{_units48h.get(unit48h.group(3), unit48h.group(3))}"}
     pow48 = re.fullmatch(
         _amt45 + r" ki (?:ghaat|power) (-?\d{1,3})", low)
     if pow48:
@@ -5062,6 +5115,44 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
                                 "hour": hour24,
                                 "minute": int(minute or 0)}}
             day = {"कल": "tomorrow ", "आज": ""}.get(day_word, "")
+            return _parse_reminder(f"{title} {day}at {clock}")
+        return None
+
+    # P51B9-B: verb-first reminder twins fell through —
+    # "yaad dilao kal subah 7 baje paani peena hai" and
+    # "मुझे याद दिलाओ कल सुबह 7 बजे पानी पीना है" (the
+    # day/clock-first forms above worked). Same translation;
+    # title stays the user's words, title-less still refuses.
+    verb_rem = re.match(
+        r"(?:yaad\s+(?:dilao|dilana|dila\s+dena|dila\s+do)|"
+        r"मुझे\s+याद\s+(?:दिलाओ|दिलाना|दिला\s+देना|दिला\s+दो)|"
+        r"याद\s+(?:दिलाओ|दिलाना|दिला\s+देना|दिला\s+दो))[:\s]+"
+        r"(?:(kal|aaj|parso|कल|आज|परसों)\s+)?"
+        r"(?:(subah|shaam|sham|raat|dopahar|सुबह|शाम|रात|दोपहर)\s+)?"
+        r"([0-9\u0966-\u096f]{1,2})"
+        r"(?::([0-9\u0966-\u096f]{2}))?\s+(?:baje|बजे)[:\s]+(.+)$",
+        raw, flags=re.IGNORECASE)
+    if verb_rem and verb_rem.group(5).strip(" ।."):
+        _fold = {0x0966 + i: str(i) for i in range(10)}
+        day_word = (verb_rem.group(1) or "").lower()
+        part = (verb_rem.group(2) or "").lower()
+        hour = int(verb_rem.group(3).translate(_fold))
+        minute = (verb_rem.group(4).translate(_fold)
+                  if verb_rem.group(4) else None)
+        if 1 <= hour <= 12 and (minute is None
+                                or int(minute) <= 59):
+            meridiem = "am" if part in ("", "subah", "सुबह") else "pm"
+            clock = f"{hour}:{minute} {meridiem}" if minute \
+                else f"{hour} {meridiem}"
+            title = verb_rem.group(5).strip()
+            if day_word in ("parso", "परसों"):
+                hour24 = hour % 12 + (12 if meridiem == "pm" else 0)
+                return {"command": "reminder", "title": title,
+                        "due": {"kind": "in_days_at", "days": 2,
+                                "hour": hour24,
+                                "minute": int(minute or 0)}}
+            day = {"kal": "tomorrow ", "कल": "tomorrow "}.get(
+                day_word, "")
             return _parse_reminder(f"{title} {day}at {clock}")
         return None
 

@@ -134,12 +134,27 @@ def _valid_dates(text: str) -> list[str]:
 # amount. Case-insensitive currency words; an amount ends in a
 # digit, never a comma.
 _AMOUNT = r"\d(?:[\d,]*\d)?(?:\.\d{1,2})?"
+# P51B9-B: Hindi-script money ("500 रुपये", "1 लाख रुपये",
+# "10 हजार", "रु. 500") extracted as nothing while the English/
+# Hinglish twins worked — digit forms were never named here
+# (only Hindi word numbers were, below). रुपए is the other
+# common spelling of रुपये.
+_HINDI_SCALE = r"(?:लाख|करोड़|हजार|हज़ार)"
+_HINDI_RUPEE = r"(?:रुपये|रुपए|रुपया)"
 _MONEY_RE = re.compile(
     r"(?:\$|£|€|₹|\b(?:USD|INR|Rs)\.?\s?)\s?" + _AMOUNT +
-    r"(?:\s?(?:lakh|lakhs|crore|crores)(?:\s?rupees?)?)?"
+    r"(?:\s?(?:lakh|lakhs|crore|crores)(?:\s?rupees?)?"
+    r"|\s?" + _HINDI_SCALE + r"(?:\s?" + _HINDI_RUPEE + r")?"
+    r"|\s?" + _HINDI_RUPEE + r")?"
     r"|\b" + _AMOUNT + r"\s?(?:USD|EUR|GBP|INR|rupees?)\b"
     r"|\b\d+(?:\.\d+)?\s?(?:lakh|lakhs|crore|crores)"
-    r"(?:\s?rupees?)?\b", re.IGNORECASE)
+    r"(?:\s?rupees?)?\b"
+    r"|रु\.?\s?" + _AMOUNT +
+    r"(?:\s?" + _HINDI_SCALE + r")?(?:\s?" + _HINDI_RUPEE + r")?"
+    r"|" + _AMOUNT + r"\s?" + _HINDI_SCALE +
+    r"(?:\s?" + _HINDI_RUPEE + r")?"
+    r"|" + _AMOUNT + r"\s?(?:" + _HINDI_RUPEE + r"|रु\.)",
+    re.IGNORECASE)
 # P51B5-B: "10 प्रतिशत" / "10 percent" extracted as nothing.
 _HINDI_WORD_NUM = (
     r"(?:एक|दो|तीन|चार|पाँच|पांच|छह|छः|सात|आठ|नौ|दस|ग्यारह|बारह|"
@@ -149,7 +164,7 @@ _HINDI_WORD_NUM = (
 # states an amount) extracted as nothing while digit forms worked.
 _MONEY_WORD_RE = re.compile(
     _HINDI_WORD_NUM + r"(?:\s+" + _HINDI_WORD_NUM + r")*"
-    r"\s+(?:लाख|करोड़|हजार|हज़ार)?\s*(?:रुपये|रुपया|रु\.)")
+    r"\s+(?:लाख|करोड़|हजार|हज़ार)?\s*(?:रुपये|रुपए|रुपया|रु\.)")
 _PERCENT_RE = re.compile(
     r"\b\d+(?:\.\d+)?\s?(?:%|percent\b|प्रतिशत)"
     r"|" + _HINDI_WORD_NUM + r"\s+प्रतिशत", re.IGNORECASE)
@@ -182,9 +197,23 @@ def _sentences(text: str) -> list[str]:
         # every abbreviation, so the summary held the fragment
         # "Dr." and dropped "Mr." — protect known abbreviations
         # (and e.g./i.e.) while splitting, restore them after.
+        # P51B9-B: "The price is Rs. 500 only." split after
+        # "Rs." (and No./Approx./etc./dept. likewise), so the
+        # summary kept "The price is Rs." and dropped the
+        # amount. Money/number/month abbreviations are not
+        # sentence ends.
         protected = re.sub(
-            r"\b(Dr|Mr|Mrs|Ms|Prof|Sr|Jr|St|vs|e\.g|i\.e)\.",
+            r"\b(Dr|Mr|Mrs|Ms|Prof|Sr|Jr|St|vs|e\.g|i\.e|Rs|No|"
+            r"Approx|approx|"
+            r"Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\.",
             lambda m: m.group(1) + "\x00", paragraph)
+        # etc./dept./govt./fig./vol. can end a sentence, so
+        # protect them only before a lowercase/digit
+        # continuation ("etc. are fruits", "dept. head").
+        protected = re.sub(
+            r"\b(etc|dept|Dept|govt|Govt|fig|Fig|vol)\."
+            r"(?=\s+[a-z0-9])",
+            lambda m: m.group(1) + "\x00", protected)
         # P51B8-B: the lookahead named only A-Z + Devanagari, so a
         # Bengali/Tamil/Telugu document was one giant "sentence" and
         # synthesis cited the whole text. Any letter starts the
