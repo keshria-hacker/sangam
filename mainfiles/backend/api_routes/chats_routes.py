@@ -1078,8 +1078,12 @@ async def branch_chat(
     db: AsyncSession = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
-    content = payload.content.strip() if payload.content is not None else None
-    if content == "":
+    # P51B2-A: keep the edited prompt exactly as typed (leading
+    # indentation of pasted code, trailing newline) — stripping
+    # saved a different prompt than the one the reply answered.
+    # Only emptiness is judged on the stripped form.
+    content = payload.content
+    if content is not None and not content.strip():
         raise HTTPException(status_code=422, detail="The edited prompt is empty.")
     if not llm._resolve_model(payload.model):
         raise HTTPException(status_code=400, detail="Select an available model.")
@@ -1088,11 +1092,19 @@ async def branch_chat(
     )
     if source is None:
         raise HTTPException(status_code=404, detail="Chat not found")
-    cutoff = next((index for index, message in enumerate(source.messages)
+    # P51B2-A: same-timestamp messages keep insertion order
+    # (rowid, as chat detail does) — the relationship's
+    # created_at-only order scrambled imported/seeded transcripts,
+    # so a branch could copy messages in the wrong order and cut
+    # at the wrong place.
+    ordered_messages = list(await db.scalars(
+        select(Message).where(Message.chat_id == chat_id)
+        .order_by(Message.created_at, text("rowid"))))
+    cutoff = next((index for index, message in enumerate(ordered_messages)
                    if message.id == payload.message_id), None)
     if cutoff is None:
         raise HTTPException(status_code=409, detail="The message changed. Reopen the conversation to refresh it.")
-    source_message = source.messages[cutoff]
+    source_message = ordered_messages[cutoff]
     if content is not None and source_message.role != "user":
         raise HTTPException(status_code=409, detail="Only a user prompt can be edited.")
 
@@ -1110,7 +1122,7 @@ async def branch_chat(
 
     async def _produce():
         now = datetime.now(UTC)
-        title = content if content is not None else source.title
+        title = content.strip() if content is not None else source.title
         branch = Chat(title=f"Branch · {title[:60]}", model=payload.model,
                       instructions=source.instructions, group_name=source.group_name, project_id=source.project_id,
                       owner_id=current_user.id,
@@ -1124,14 +1136,19 @@ async def branch_chat(
         await db.flush()
         copied_count = cutoff if content is not None else cutoff + 1
         copies = {}
-        for message in source.messages[:copied_count]:
+        for index, message in enumerate(ordered_messages[:copied_count]):
             copy = Message(
                 chat_id=branch.id, role=message.role, content=message.content,
                 model=message.model, file_ids=message.file_ids, response_time=message.response_time,
                 media_json=message.media_json, tool_calls_json=message.tool_calls_json,
                 citations_json=message.citations_json, artifacts_json=message.artifacts_json,
                 generation_json=message.generation_json, labels_json=message.labels_json,
-                created_at=message.created_at,
+                # P51B2-A: copies kept identical timestamps, so a
+                # same-second user/assistant pair could reload in
+                # either order in the branch. A microsecond per
+                # position keeps the copied order stable forever.
+                created_at=(message.created_at + timedelta(microseconds=index)
+                            if message.created_at else now + timedelta(microseconds=index)),
             )
             copies[message.id] = copy
             db.add(copy)
@@ -1168,7 +1185,8 @@ async def branch_chat(
                            for message_id, copy in copied_replies.items())
         if content is not None:
             db.add(Message(chat_id=branch.id, role="user", content=content,
-                           file_ids=source_message.file_ids, media_json=source_message.media_json, created_at=now))
+                           file_ids=source_message.file_ids, media_json=source_message.media_json,
+                           created_at=now + timedelta(microseconds=copied_count + 1)))
         await db.commit()
         return {
             "id": branch.id,

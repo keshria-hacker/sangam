@@ -40,6 +40,7 @@ import json
 import math
 import re
 import statistics
+from datetime import datetime
 from dataclasses import dataclass, field
 from .tools.charts import MAX_CHART_ROWS  # single home: tools/charts.py (SG-0591, D-CQ-5)
 
@@ -55,10 +56,27 @@ MAX_CHART_VALUE = 1e12
 CLEAN_OPS = ("trim", "dedup", "drop_empty", "fill_missing", "normalize_numbers")
 STAT_OPS = ("mean", "median", "min", "max", "sum", "count")
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+# P51B2-A: Indian spreadsheets write 01/12/2026 (day first),
+# 01-12-2026 and 1 Dec 2026 — only ISO dates charted as a line,
+# the rest read as categories. Day-first is this user's locale;
+# a value that cannot be day-first (12/31/2026) is not guessed.
+_DATE_FORMATS = ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y", "%d.%m.%Y",
+                 "%d %b %Y", "%d %B %Y", "%b %d, %Y", "%B %d, %Y")
 # FIX24-BACKEND: ₹ was missing from the currency symbols, so
 # rupee amounts — the common case for this user — never
 # normalised while $/€/£/¥ amounts did.
-_NUMBER_CLEAN_RE = re.compile(r"^[$€£¥₹\s,]*([-+]?[0-9][0-9,]*(?:\.[0-9]*)?(?:[eE][-+]?[0-9]+)?)\s*(%?)$")
+_NUMBER_CLEAN_RE = re.compile(
+    r"^(?:rs\.?|inr|[$€£¥₹])?\s*"
+    r"([-+]?[0-9][0-9,]*(?:\.[0-9]*)?(?:[eE][-+]?[0-9]+)?)"
+    r"\s*(%|/-|lakh|lac|crore)?$",
+    re.IGNORECASE)
+# P51B2-A: amounts a shop/sales sheet really writes — "1.5 lakh",
+# "2 crore", "Rs. 500", "500/-", "₹-500", "-₹200", "(₹300)".
+# Multipliers are unambiguous; % still stays explicit (above).
+# Only full words: "1m" is a metre and "500 cr" can mean credit,
+# so short suffixes are never guessed into money.
+_NUMBER_MULTIPLIERS = {"lakh": 100_000, "lac": 100_000,
+                       "crore": 10_000_000}
 
 
 class DataAnalysisError(ValueError):
@@ -126,13 +144,21 @@ def _parse_number(raw: str) -> float | None:
     negative = text.startswith("(") and text.endswith(")")
     if negative:
         text = text[1:-1].strip()
+    # Sign may sit before the currency ("-₹200") as well as after.
+    sign = 1.0
+    if text[:1] in "+-":
+        sign = -1.0 if text[0] == "-" else 1.0
+        text = text[1:].strip()
     match = _NUMBER_CLEAN_RE.match(text)
     if match is None or match.group(2) == "%":
         return None
     try:
-        value = float(match.group(1).replace(",", ""))
+        value = float(match.group(1).replace(",", "")) * sign
     except ValueError:
         return None
+    suffix = (match.group(2) or "").lower()
+    if suffix in _NUMBER_MULTIPLIERS:
+        value *= _NUMBER_MULTIPLIERS[suffix]
     if negative:
         value = -abs(value)
     return value if math.isfinite(value) else None
@@ -640,15 +666,17 @@ def _apply_normalize_numbers(dataset: Dataset) -> tuple[Dataset, dict]:
         for name, value in row.items():
             if not isinstance(value, str):
                 continue
-            match = _NUMBER_CLEAN_RE.match(value.strip())
-            if match is None:
-                continue
-            number = _parse_number(match.group(1).replace(",", ""))
+            # P51B2-A: go through _parse_number itself — reading
+            # only the digits turned "1.5 lakh" into 1.5 and left
+            # "(500)" / "-₹200" unnormalised in a mixed column.
+            text = value.strip()
+            if text.endswith("%"):
+                base = _parse_number(text[:-1].strip())
+                number = None if base is None else base / 100.0
+            else:
+                number = _parse_number(text)
             if number is None:
-                unparseable += 1
                 continue
-            if match.group(2) == "%":
-                number = number / 100.0
             new_row[name] = number
             changed += 1
         rows.append(new_row)
@@ -860,9 +888,21 @@ def verify_claim(dataset: Dataset, claim: dict) -> dict:
 # Automatic chart selection (SG-0704)
 # ---------------------------------------------------------------------------
 
+def _parse_date(value: object) -> datetime | None:
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    for fmt in _DATE_FORMATS:
+        try:
+            return datetime.strptime(text, fmt)
+        except ValueError:
+            continue
+    return None
+
+
 def _is_date_like(values: list) -> bool:
     text = [v for v in values if v is not None]
-    return bool(text) and all(isinstance(v, str) and _DATE_RE.match(v.strip()) for v in text)
+    return bool(text) and all(_parse_date(v) is not None for v in text)
 
 
 def recommend_chart(dataset: Dataset) -> dict:
@@ -881,9 +921,14 @@ def recommend_chart(dataset: Dataset) -> dict:
     first_numeric = numeric[0]
     title = f"{first_numeric} by {dataset.columns[0].name}"
     if text and _is_date_like([row[text[0]] for row in dataset.rows]):
+        # P51B2-A: a line chart in sheet order zig-zags when rows
+        # are newest-first (the common export); plot in date order.
+        dated = sorted(
+            (row for row in dataset.rows
+             if row.get(first_numeric) is not None),
+            key=lambda row: _parse_date(row[text[0]]) or datetime.min)
         rows = [{"label": str(row[text[0]]), "value": row[first_numeric]}
-                for row in dataset.rows[:MAX_CHART_ROWS]
-                if row.get(first_numeric) is not None]
+                for row in dated[:MAX_CHART_ROWS]]
         return {"kind": "line",
                 "reason": f"Column {text[0]!r} holds dates and {first_numeric!r} "
                           "is numeric, so values are plotted in order as a line.",

@@ -241,6 +241,26 @@ class ProgrammaticError(ValueError):
     """Rejected program / approval problem; message is safe to return."""
 
 
+def _locally_defined_names(tree: ast.AST) -> set[str]:
+    """Names the program itself binds (assignment, parameter,
+    def/class, import alias, except/match capture)."""
+    defined: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.ClassDef)):
+            defined.add(node.name)
+        elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+            defined.add(node.id)
+        elif isinstance(node, ast.alias):
+            defined.add(node.asname or node.name.split(".")[0])
+        elif isinstance(node, ast.arg):
+            defined.add(node.arg)
+        elif isinstance(node, ast.ExceptHandler) and node.name:
+            defined.add(node.name)
+        elif isinstance(node, (ast.MatchAs, ast.MatchStar)) and node.name:
+            defined.add(node.name)
+    return defined
+
+
 def plain_code_run_problem(code: str) -> str | None:  # noqa: PLR0911 — one return per plain reason
     """FIX41-B: why this Python block cannot run here, in plain
     words with a next step — or None when the sandbox can run it.
@@ -261,6 +281,7 @@ def plain_code_run_problem(code: str) -> str | None:  # noqa: PLR0911 — one re
             "incomplete — small local models often make this mistake. "
             "Ask the model to rewrite the whole file in one go, or "
             "fix that line with Edit code, then Run again.")
+    _defined = _locally_defined_names(tree)
     for node in ast.walk(tree):
         if isinstance(node, (ast.Import, ast.ImportFrom)):
             names = [a.name for a in node.names] if isinstance(
@@ -301,14 +322,16 @@ def plain_code_run_problem(code: str) -> str | None:  # noqa: PLR0911 — one re
                         "own computer, or ask the model for a "
                         "version using only plain Python that "
                         "prints its result.")
-        elif isinstance(node, ast.Name) and node.id == "input":
+        elif isinstance(node, ast.Name) and node.id == "input" \
+                and "input" not in _defined:
             return (
                 "This code waits for typed input (input(...)), which "
                 "the Sangam sandbox cannot give it, so it cannot run "
                 "in chat. Ask the model for a version with example "
                 "values written in, or run the code on your own "
                 "computer.")
-        elif isinstance(node, ast.Name) and node.id == "open":
+        elif isinstance(node, ast.Name) and node.id == "open" \
+                and "open" not in _defined:
             return (
                 "This code opens a file (open(...)), and the safe "
                 "Run sandbox in chat cannot read or write files. "
@@ -374,18 +397,7 @@ def validate_code(code: str) -> None:  # noqa: PLR0912 — one linear validation
     # imports from an allowed library (@deco, @contextmanager,
     # @f.register) is an ordinary function call; only an
     # unknown/banned decorator name stays refused.
-    _defined_names = set()
-    for _node in ast.walk(tree):
-        if isinstance(_node, (ast.FunctionDef, ast.ClassDef)):
-            _defined_names.add(_node.name)
-        elif isinstance(_node, ast.Name) and isinstance(
-                _node.ctx, ast.Store):
-            _defined_names.add(_node.id)
-        elif isinstance(_node, ast.alias):
-            _defined_names.add(
-                _node.asname or _node.name.split(".")[0])
-        elif isinstance(_node, ast.arg):
-            _defined_names.add(_node.arg)
+    _defined_names = _locally_defined_names(tree)
     for node in ast.walk(tree):
         if not isinstance(node, _ALLOWED_NODES):
             # Plain words, never the AST node name (FIX42-B).
@@ -401,9 +413,17 @@ def validate_code(code: str) -> None:  # noqa: PLR0912 — one linear validation
                 "sandbox in chat cannot run. Ask the model for a "
                 "plainer version, or run the code on your own "
                 "computer.")
+        # P51B2-A: a name the program itself binds is its own
+        # variable, not the builtin — `input = "hello"`,
+        # `help = "..."`, `def f(open): ...` were refused as if
+        # they called input()/open()/help(). Dunder names stay
+        # banned even when bound; the child audit hook and
+        # restricted builtins still block every real escape.
         if isinstance(node, ast.Name) and id(node) not in \
                 _plain_attr_calls and (
-                node.id in _BANNED_NAMES
+                (node.id in _BANNED_NAMES
+                 and not (node.id in _defined_names
+                          and not node.id.startswith("__")))
                 or (node.id.startswith("__")
                     and node.id.endswith("__")
                     # FIX44-B: __slots__/__all__ are plain data

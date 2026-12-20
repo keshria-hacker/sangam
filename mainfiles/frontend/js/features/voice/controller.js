@@ -362,6 +362,7 @@ let lastBlob = null; // kept on STT failure for retry
 let dictTarget = null; // P16-REF2: field dictation lands in
 let dictCallback = null; // P47-VOICE: one-shot transcript consumer
 let browserRec = null; // P47-VOICE: browser voice-typing session
+let browserStopWanted = false; // P51B2-A: user stop vs browser auto-end
 let dictCancelled = false; // Escape during transcription: insert nothing, send nothing
 let dictStarting = false; // FIX2-CHAT: getUserMedia in flight (state still idle)
 let dictStartToken = 0;
@@ -463,6 +464,16 @@ function deliverTranscript(text) {
   const clean = String(text || '').trim();
   document.dispatchEvent(new CustomEvent('sangam:dictation-transcribed',
     { detail: { text: clean } }));
+  if (!clean) {
+    // P51B2-A: silence used to vanish silently — and a waiting
+    // one-shot callback (voice approval) was stranded for the
+    // next dictation to inherit. Say so plainly, settle clean.
+    dictCallback = null;
+    dictTarget = null;
+    showToast({ type: 'info', title: "Didn't hear anything",
+      message: 'Nothing was written or sent. Tap the microphone and speak again.' });
+    return;
+  }
   if (dictCallback) {
     const cb = dictCallback;
     dictCallback = null;
@@ -522,7 +533,11 @@ function startBrowserDictation() {
   const uiLang = getSetting('language') || 'en';
   rec.lang = (uiLang === 'en' || uiLang === 'hi') ? 'en-IN' : uiLang;
   rec.interimResults = true;
-  rec.continuous = false;
+  // P51B2-A: dictation is a voice note, not one breath — a pause
+  // to think must not end it (ChatGPT/Claude keep listening until
+  // you tap stop). Browsers still auto-end after silence; onend
+  // below restarts until the user stops or the 5-minute cap hits.
+  rec.continuous = true;
   let finalText = '';
   rec.onresult = (e) => {
     let interim = '';
@@ -541,6 +556,10 @@ function startBrowserDictation() {
     // dictation started) idled the NEW session, cleared its
     // callback, or delivered old words to a new approval.
     if (browserRec !== rec) return;
+    // P51B2-A: a thinking pause is not an error — no-speech just
+    // means the browser will end and onend restarts listening.
+    if (e.error === 'no-speech' && !browserStopWanted
+        && (Date.now() - recordStart) / 1000 < MAX_RECORD_SECONDS) return;
     browserRec = null;
     setDictState('idle');
     // FIX4-CHAT-VOICE: words already heard are the user's — an
@@ -560,12 +579,19 @@ function startBrowserDictation() {
   };
   rec.onend = () => {
     if (browserRec !== rec) return;
+    // P51B2-A: browser auto-end (silence) restarts the same
+    // dictation; only the user's stop, discard, or the cap ends it.
+    if (!browserStopWanted && dictState === 'recording'
+        && (Date.now() - recordStart) / 1000 < MAX_RECORD_SECONDS) {
+      try { rec.start(); return; } catch { /* settle below */ }
+    }
     browserRec = null;
     setDictState('idle');
     recordDictationStats(finalText, (Date.now() - recordStart) / 1000);
     deliverTranscript(finalText);
   };
   recordStart = Date.now();
+  browserStopWanted = false;
   setDictState('recording');
   try { rec.start(); } catch { browserRec = null; setDictState('idle'); return false; }
   return true;
@@ -695,6 +721,7 @@ export async function toggleRecording() {
 export function stopRecording(discard = false) {
   if (dictStarting) { dictStartToken++; dictStarting = false; }
   if (browserRec) {
+    browserStopWanted = true;
     const rec = browserRec;
     if (discard) { browserRec = null; dictCallback = null; dictTarget = null; setDictState('idle'); }
     try { discard ? rec.abort() : rec.stop(); } catch { /* already stopped */ }
@@ -759,7 +786,7 @@ async function sendForTranscription(retryBlob = null) {
       const err = await res.json().catch(() => ({}));
       throw new Error(plainApiMessage(res.status, err?.detail));
     }
-    const { text } = await res.json();
+    const { text, translation_note: translationNote } = await res.json();
     // FIX9-CHAT: a non-string transcript must never be inserted
     // as "[object Object]" — and auto-sent in a voice session.
     if (typeof text !== 'string') {
@@ -771,6 +798,13 @@ async function sendForTranscription(retryBlob = null) {
     if (token !== dictToken || dictCancelled) return;
     lastBlob = null; // success — drop the blob (delete-after-transcribe)
     recordDictationStats(text, (Date.now() - recordStart) / 1000);
+    // P51B2-A: when the engine could not translate, the server
+    // says so in translation_note — it was silently dropped, so
+    // Hindi words landed while the mic promised an English prompt.
+    if (typeof translationNote === 'string' && translationNote.trim()) {
+      showToast({ type: 'info', title: 'Words shown as heard',
+        message: translationNote.trim() });
+    }
     deliverTranscript(text);
   } catch (err) {
     // FIX4-CHAT-VOICE: a cancelled/superseded transcription fails

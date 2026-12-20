@@ -30,7 +30,7 @@ def test_thinking_one_headline_real_steps():
     assert "Writing the reply…" in CHAT
     assert "Tool finished:" in CHAT and "model is reasoning" in CHAT
     # Backend real activity steps, never invented reasoning.
-    assert "Searched the web for this question" in STREAM
+    assert "Searched the web — found" in STREAM  # P51B2-A honest outcome
     assert "attached/source" in STREAM and "Analyzing step by step" in STREAM
     # Premium smooth + transparent + reduced motion.
     assert "thinkingShimmer" in CSS and "thinkingExpand" in CSS
@@ -67,7 +67,7 @@ def test_whisper_translate_task_and_openai_translations():
     assert 'endpoint = "translations" if translate else "transcriptions"' in engines  # P51 seam: B+C union
     route = (ROOT / "mainfiles/backend/api_routes/voice_routes.py").read_text()
     assert "translate_to_english: bool = Form(default=False)" in route
-    assert 'out["english_prompt"] = True' in route
+    assert 'out["english_prompt"] = bool(' in route  # P51B2-A honest claim
 
 
 def test_replace_second_code_block_not_corrupted():

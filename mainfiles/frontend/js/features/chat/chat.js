@@ -4551,11 +4551,21 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         <article class="assistant-response" data-test-id="assistant-response" aria-busy="true"></article>
       </div>`;
     messagesEl?.appendChild(typingNode);
+    if (resumeResponse && previousReplyNode) {
+      // P51B2-A: Continue in place (Claude/ChatGPT) — the old
+      // incomplete fragment hides while its joined continuation
+      // streams in this node; every failure/stop path below
+      // restores it, success removes it as before.
+      previousReplyNode.hidden = true;
+      const seedEl = typingNode.querySelector('.assistant-response');
+      if (seedEl) updateStreamMarkdown(seedEl, resumeResponse.content, true);
+    }
     scrollToBottom(true);
 
     var _thinkStartTime = Date.now();
     var sawFirstToken = false;
     var sawReasoning = false; // FIX5: reasoning is a reply arriving
+    var hasStartedWriting = false; // P51B2-A: visible words, not whitespace tokens
     var _thinkTimer = null;
     var _waitNotesShown = new Set();
     function startElapsedTimer() {
@@ -4567,17 +4577,17 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         // FIX2-CHAT: >= with once-flags — a throttled background-tab
         // interval can jump past the exact second and the honest
         // waiting note would never appear.
-        if (elapsed >= 8 && !sawFirstToken && !sawReasoning && !_waitNotesShown.has(8)) {
+        if (elapsed >= 8 && !hasStartedWriting && !sawReasoning && !_waitNotesShown.has(8)) {
           _waitNotesShown.add(8);
           addThinkingStatus(typingNode,
             "Still waiting for the model — a local model can take a while to load the first time, and a busy online model can queue.");
         }
-        if (elapsed >= 25 && !sawFirstToken && !sawReasoning && !_waitNotesShown.has(25)) {
+        if (elapsed >= 25 && !hasStartedWriting && !sawReasoning && !_waitNotesShown.has(25)) {
           _waitNotesShown.add(25);
           addThinkingStatus(typingNode,
             "Still working after 25 seconds. A small local model on a busy laptop can be slow to start; Sangam keeps it loaded afterwards so the next message is faster.");
         }
-        if (elapsed >= 60 && !sawFirstToken && !sawReasoning && !_waitNotesShown.has(60)) {
+        if (elapsed >= 60 && !hasStartedWriting && !sawReasoning && !_waitNotesShown.has(60)) {
           _waitNotesShown.add(60);
           addThinkingStatus(typingNode,
             "Over a minute with no reply yet. You can keep waiting, or press Stop and pick another model (or Auto) — your message stays in the box.");
@@ -4671,18 +4681,24 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       const responseEl = typingNode.querySelector('.assistant-response');
       if (responseEl) {
         const startedAt = streamMetrics?.startRender(responseEl);
-        updateStreamMarkdown(responseEl, collected, true);
+        // P51B2-A: Continue grows the SAME reply in place — paint
+        // prefix + continuation joined exactly as it will save,
+        // not a second fragment below the incomplete reply.
+        updateStreamMarkdown(responseEl,
+          resumeResponse ? joinContinuation(resumeResponse.content, collected) : collected, true);
         streamMetrics?.finishRender(startedAt, responseEl);
       }
       autoscroll?.scrollToBottomIfNearBottom();
       autoscroll?.noteNewContent();
+    };
+    const restorePreviousReply = () => {
+      if (resumeResponse && previousReplyNode) previousReplyNode.hidden = false;
     };
     let generation = null;
     let replySaved = false;
     let historyConflict = false;
     let askedForClarification = false;
    let reasoningContent = '';
-   let hasStartedWriting = false;
    let firstTokenAt = null;
    let newChatId = null;
    let newChatMemory;
@@ -4804,10 +4820,21 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           // fast local model no longer forces a full markdown
           // re-render per token on a weak laptop.
           if (streamRenderFrame === null && streamPaintTimer === null) {
-            streamRenderFrame = requestAnimationFrame(paintStream);
-            // FIX7-CHAT: rAF never fires in a hidden tab — paint on
-            // a timer there so the reply is current when shown.
-            streamPaintTimer = setTimeout(paintStream, 300);
+            // P51B2-A: a long reply re-parses its whole markdown on
+            // every paint, so per-frame painting turns quadratic and
+            // janks a weak laptop (long code especially). Short
+            // replies paint per frame; long ones coalesce to a
+            // still-smooth ~10-20 paints/s. Final flush is unchanged.
+            const paintDelay = collected.length > 24000 ? 100
+              : collected.length > 8000 ? 50 : 0;
+            if (paintDelay) {
+              streamPaintTimer = setTimeout(paintStream, paintDelay);
+            } else {
+              streamRenderFrame = requestAnimationFrame(paintStream);
+              // FIX7-CHAT: rAF never fires in a hidden tab — paint on
+              // a timer there so the reply is current when shown.
+              streamPaintTimer = setTimeout(paintStream, 300);
+            }
           }
         },
         reasoningDelta: (text) => {
@@ -4950,7 +4977,8 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           // provider death), a disabled Stop left no way out.
           if (!typingNode.parentElement) messagesEl?.appendChild(typingNode);
           const responseEl = typingNode.querySelector('.assistant-response');
-          if (responseEl && collected) updateStreamMarkdown(responseEl, collected);
+          if (responseEl && collected) updateStreamMarkdown(responseEl,
+            resumeResponse ? joinContinuation(resumeResponse.content, collected) : collected);
         },
       });
 
@@ -5209,15 +5237,15 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       // Superseded (newer generation started) or chat switched mid-stream:
       // drop the orphaned node without mutating the current chat's state.
       if (isStale()) {
-        typingNode.remove();
+        typingNode.remove(); restorePreviousReply();
         if (!streamError && !aborted && (replySaved || askedForClarification || collected.trim())) {
           completePendingDraft(pendingDraftId);
         }
       } else if (replaceResponse && aborted) {
-        typingNode.remove();
+        typingNode.remove(); restorePreviousReply();
         showToast({ type: 'info', title: 'Regeneration stopped' });
       } else if (canLoadSaved) {
-        typingNode.remove();
+        typingNode.remove(); restorePreviousReply();
         if (newChatId && !getActiveChatId()) {
           chatUsesSavedMemory = newChatMemory ?? (getSetting('newChatUsesSavedMemory') !== false);
           setActiveChatId(newChatId);
@@ -5225,7 +5253,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         completePendingDraft(pendingDraftId);
         showHistoryConflict('The conversation was saved and part of the stream was interrupted. Load the conversation to see what was saved.');
       } else if (historyConflict && streamError) {
-        typingNode.remove();
+        typingNode.remove(); restorePreviousReply();
         const pending = pendingForChat(genChatId, pendingDraftId);
         showHistoryConflict(streamError.message || String(streamError),
           regenerate ? '' : (pending?.text ?? audioDraft ?? content),
@@ -5235,7 +5263,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           clearPendingDraft(pending.id);
         } else if (pending) restorePendingSubmittedDraft(genChatId, pending.id);
       } else if (streamError && !canRecoverPrefix) {
-        typingNode.remove();
+        typingNode.remove(); restorePreviousReply();
         if (userMessage?.role === 'user' && !previousReply && getMessages().at(-1) === userMessage) {
           interruptedReplies.set(userMessage, recoveryOptions);
           snapshotInterruptedState();
@@ -5410,14 +5438,15 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           setThinkingPhase(typingNode, 'stopped', elapsedSec);
         }
         if (!interrupted) {
-          // P47-UI40: the chip counts thinking, not writing —
-          // "Thought for Xs" is time to the first visible token;
-          // without reasoning it stays an honest total "Done — Xs".
+          // P47-UI40/P51B2-A: the chip counts thinking, not
+          // writing — "Thought for Xs" is time to the first
+          // visible token for EVERY reply. Without reasoning it
+          // used to show total time, so a slow-written snake game
+          // claimed minutes of "thought" that never happened.
           const thinkSeconds = firstTokenAt
             ? Math.max(0, (firstTokenAt - genStartedAt) / 1000) : elapsedMs / 1000;
-          const chipSeconds = reasoningContent
-            ? (thinkSeconds >= 10 ? String(Math.round(thinkSeconds)) : thinkSeconds.toFixed(1))
-            : elapsedSec;
+          const chipSeconds = thinkSeconds >= 10
+            ? String(Math.round(thinkSeconds)) : thinkSeconds.toFixed(1);
           setThinkingPhase(typingNode, 'done', chipSeconds);
           // FIX5-CHAT-VOICE: no settle delay — the final node keeps
           // the Thinking chip (transplanted), so actions, queue and
@@ -5453,7 +5482,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           if (pendingAnswerWidgets.length && !interrupted) {
             for (const widget of pendingAnswerWidgets) appendAnswerWidget(finalNode, widget);
           }
-        } else typingNode.remove();
+        } else typingNode.remove(); restorePreviousReply();
         if (aborted) showToast({ type: 'info', title: 'Generation stopped. Partial reply is available in this session.' });
         else if (canRecoverPrefix) showToast({ type: 'info', title: 'Reply interrupted — the partial reply is kept above. Continue reply carries on from it.',
           message: streamError?.message && !streamInterrupted ? String(streamError.message) : '' });
@@ -5472,10 +5501,11 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         if (!aborted && restorePendingSubmittedDraft(genChatId, pendingDraftId)) {
           clearInterruptedReply(genChatId, tabId);
         }
-        typingNode.remove();
+        typingNode.remove(); restorePreviousReply();
         showToast({ type: 'info', title: aborted ? 'Generation stopped' : 'No reply received' });
       }
     } catch (_err) {
+      restorePreviousReply();
       streamError = { message: _err?.message || String(_err) };
       if (!isStale() && restorePendingSubmittedDraft(genChatId, pendingDraftId)) {
         clearInterruptedReply(genChatId, tabId);

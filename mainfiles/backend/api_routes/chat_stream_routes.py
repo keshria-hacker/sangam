@@ -869,6 +869,7 @@ async def chat_stream(  # noqa: PLR0912
     # surface as a notice inside the stream instead.
     web_context = ""
     web_results: list[websearch.SearchResult] = []
+    web_search_failed = False  # P51B2-A: honest Thinking step below
     # SG-0286/SG-0287: automatic current-information detection. When
     # the client did not request search, the detector decides on the
     # last user message; audio turns never auto-search (the audio
@@ -903,6 +904,7 @@ async def chat_stream(  # noqa: PLR0912
                 web_context = websearch.format_context(last_user, results)
                 web_results = results
         except Exception:  # noqa: BLE001 — let Chat proceed when search is unavailable
+            web_search_failed = True
             web_context = "[Web search was unavailable for this reply.]"
 
     if chat is None:
@@ -2209,9 +2211,24 @@ async def chat_stream(  # noqa: PLR0912
                 # local and online models alike — activity only,
                 # never invented reasoning.
                 if search_allowed:
+                    # P51B2-A: the step must say what really happened.
+                    # It used to claim "Searched the web" even when
+                    # search failed or found nothing — a fake step in
+                    # a panel whose whole promise is real steps only.
+                    if web_search_failed:
+                        _search_msg = ("Web search was unavailable for "
+                                       "this reply — answering without it")
+                    elif web_results:
+                        _n = len(web_results)
+                        _search_msg = (f"Searched the web — found {_n} "
+                                       f"source{'s' if _n != 1 else ''} "
+                                       "for this question")
+                    else:
+                        _search_msg = ("Searched the web — no sources "
+                                       "found for this question")
                     yield sse_event(json.dumps({
                         "stage": "searched",
-                        "message": "Searched the web for this question",
+                        "message": _search_msg,
                     }), event="status")
                 if effective_file_ids:
                     _n = len(effective_file_ids)
