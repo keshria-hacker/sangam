@@ -241,7 +241,7 @@
 .kn-prov-extracted{background:var(--success-bg); color:var(--success);}
 .kn-prov-inferred{background:var(--warning-bg); color:var(--warning);}
 .kn-prov-ambiguous{background:var(--danger-bg); color:var(--danger);}
-.kn-node{stroke:var(--surface-raised); stroke-width:2;} .kn-node-hit{fill:transparent; cursor:pointer;} .kn-node:focus-visible{stroke:var(--accent); stroke-width:3; outline:none;}
+.kn-node{stroke:var(--surface-raised); stroke-width:2;} .kn-node-hit{fill:transparent; cursor:pointer;} .kn-node:focus-visible{stroke:var(--focus-ring); stroke-width:3; outline:none;}
 .kn-node.selected{stroke:var(--text-primary); stroke-width:3;}
 .kn-label{fill:var(--text-secondary); font-size:var(--text-xs); pointer-events:none;}
 .kn-loading{fill:var(--text-tertiary); font-size:var(--text-input-mobile);}
@@ -415,7 +415,7 @@
 .slide-thumb.selected{border-color:var(--accent); box-shadow:0 0 0 1px var(--accent);}
 .slide-thumb.drop-target{border-color:var(--accent); border-style:dashed;}
 .slide-thumb-main{display:block; width:100%; padding:0; border:none; background:transparent; color:inherit; font:inherit; text-align:left; cursor:pointer;}
-.slide-thumb-main:focus-visible{outline:2px solid var(--accent); outline-offset:2px;}
+.slide-thumb-main:focus-visible{outline:2px solid var(--focus-ring); outline-offset:2px;}
 .slide-thumb-num{font-size:var(--text-meta); color:var(--text-tertiary);}
 .slide-thumb-stage{position:relative; display:block; aspect-ratio:16/9; overflow:hidden; border-radius:var(--radius-sm); container-type:inline-size; pointer-events:none;}
 .slide-thumb-move{display:flex; gap:var(--space-2); margin-top:var(--space-2);}
@@ -543,7 +543,7 @@
 .sheet-cell:focus-visible{box-shadow:inset 0 0 0 2px var(--accent), inset 0 0 0 4px var(--focus-ring);}
 .sheet-fill-handle{position:absolute; right:-1px; bottom:-1px; width:9px; height:9px;
   background:var(--accent); border:1px solid var(--surface-raised); cursor:crosshair; z-index:var(--z-raised-2);}
-.sheet-cell-editor{width:100%; height:100%; box-sizing:border-box; border:none; outline:2px solid var(--accent);
+.sheet-cell-editor{width:100%; height:100%; box-sizing:border-box; border:none; outline:2px solid var(--focus-ring);
   outline-offset:-2px; padding:var(--space-2) var(--space-4); font:inherit;
   background:var(--input-bg); color:var(--text-primary);}
 .sheet-foot{display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-4);}
