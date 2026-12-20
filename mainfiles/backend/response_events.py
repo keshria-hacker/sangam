@@ -618,6 +618,24 @@ _SECRET_PATTERNS = [
     re.compile(r"\bmfa\.[A-Za-z0-9_\-]{20,}"),
     re.compile(r"\bxoxe-1-[A-Za-z0-9\-]{10,}"),
     re.compile(r"\bprivate_(?=[A-Za-z0-9_\-]*\d)[A-Za-z0-9_\-]{24,}"),
+    # P51B22-E parity: LangSmith lsv2_pt_/lsv2_sk_, Pushbullet
+    # o. token, ntfy tk_, New Relic NRAL-/NRAA- (NRAK- was
+    # known; NRJS- browser key is a public half, left), Plaid
+    # access-<env>-<uuid>, Revolut oa_prod_/oa_sand_,
+    # Databento db- rode through every list; Telnyx KEY<hex48>
+    # passed both redactors (memory/code knew it), Mercury
+    # secret-token: passed the code gate. Public halves left:
+    # Langfuse pk-lf-, reCAPTCHA 6L, Square sq0idp-,
+    # Flutterwave FLWPUBK-, Mailgun pubkey-, Stripe pk_live_.
+    re.compile(r"\blsv2_(?:pt|sk)_[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"\bo\.(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{30,}\b"),
+    re.compile(r"\btk_(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{20,}"),
+    re.compile(r"\bNR(?:AL|AA)-[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"\baccess-(?:sandbox|development|production)-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b"),
+    re.compile(r"\boa_(?:prod|sand)_[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"\bdb-(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{28,}"),
+    re.compile(r"\bKEY[0-9a-f]{48}\b"),
+    re.compile(r"\bsecret-token:[A-Za-z0-9_\-]{20,}"),
     # P51B7-E: bare shapes that rode through — Google's new
     # AQ. Gemini key, Databricks dapi PAT, Brevo xkeysib-,
     # PostHog phx_ personal key, LaunchDarkly sdk- and

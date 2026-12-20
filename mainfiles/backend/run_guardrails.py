@@ -1890,6 +1890,108 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "project/database/app is hard to undo — confirm "
         "the recipient/target first.",
     ),
+    (
+        # P51B22-E: the next twins of the same acts, all
+        # allow-tier at base — message APIs beyond b9-b21
+        # (ClickSend/SMSAPI SMS, Bird messages, Mailtrap
+        # send, Pushover/Pushbullet/ntfy push — messages
+        # never auto-send), spend APIs (the big metered
+        # model APIs themselves — OpenAI/Anthropic/Gemini/
+        # Groq/xAI/DeepSeek/OpenRouter/Perplexity/Cerebras/
+        # SambaNova/DeepInfra/Novita/Hyperbolic/AI21 chat,
+        # Voyage/Jina embeddings, Ideogram/Leonardo/BFL
+        # generation, PlayHT TTS, DeepL translate; b21
+        # covered Together/Fireworks/Mistral/Cohere),
+        # automation-activation twins (brew services and
+        # nssm/sc/net start — the systemctl/supervisorctl
+        # twins, buildkite-agent pipeline upload/start,
+        # Azure function invoke, Windmill script run,
+        # Jenkins build, CircleCI pipeline trigger,
+        # gitlab-runner run) and deploy/create twins
+        # (Heroku create, arc/mina deploy, doctl apps
+        # update). Reads stay allowed: GET model/account
+        # endpoints, list/status/query commands.
+        "shell-guard/email-spend-publish-delete-b22",
+        re.compile(
+            r"\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:api\.clicksend\.com/[^;&|]*/sms/send\b"
+            r"|api\.smsapi\.com/sms\.do\b"
+            r"|api\.bird\.com/[^;&|]*/messages\b"
+            r"|api\.mailtrap\.io/api/send/"
+            r"|api\.pushover\.net/[^;&|]*/messages\.json\b"
+            r"|api\.pushbullet\.com/[^;&|]*/pushes\b"
+            r"|ntfy\.sh/[^;&|]*"
+            r"|api\.openai\.com/[^;&|]*/(?:chat/completions|responses|embeddings|images/generations|audio/(?:speech|transcriptions))\b"
+            r"|api\.anthropic\.com/[^;&|]*/messages\b"
+            r"|generativelanguage\.googleapis\.com/[^;&|]*:(?:generateContent|embedContent)\b"
+            r"|api\.groq\.com/[^;&|]*/chat/completions\b"
+            r"|api\.x\.ai/[^;&|]*/chat/completions\b"
+            r"|api\.deepseek\.com/(?:[^;&|]*/)?chat/completions\b"
+            r"|openrouter\.ai/api/[^;&|]*/chat/completions\b"
+            r"|api\.perplexity\.ai/chat/completions\b"
+            r"|api\.cerebras\.ai/[^;&|]*/chat/completions\b"
+            r"|api\.sambanova\.ai/[^;&|]*/chat/completions\b"
+            r"|api\.deepinfra\.com/[^;&|]*/chat/completions\b"
+            r"|api\.novita\.ai/[^;&|]*/chat/completions\b"
+            r"|api\.hyperbolic\.xyz/[^;&|]*/chat/completions\b"
+            r"|api\.ai21\.com/[^;&|]*/chat/completions\b"
+            r"|api\.voyageai\.com/[^;&|]*/embeddings\b"
+            r"|api\.jina\.ai/[^;&|]*/(?:embeddings|rerank)\b"
+            r"|api\.ideogram\.ai/generate\b"
+            r"|cloud\.leonardo\.ai/[^;&|]*/generations\b"
+            r"|api\.bfl\.ai/[^;&|]*/flux"
+            r"|api\.play\.ht/[^;&|]*/tts\b"
+            r"|api\.deepl\.com/[^;&|]*/translate\b"
+            r")"
+            r"[^;&|]*(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)[^;&|]*"
+            r"(?:api\.clicksend\.com/[^;&|]*/sms/send\b"
+            r"|api\.smsapi\.com/sms\.do\b"
+            r"|api\.bird\.com/[^;&|]*/messages\b"
+            r"|api\.mailtrap\.io/api/send/"
+            r"|api\.pushover\.net/[^;&|]*/messages\.json\b"
+            r"|api\.pushbullet\.com/[^;&|]*/pushes\b"
+            r"|ntfy\.sh/[^;&|]*"
+            r"|api\.openai\.com/[^;&|]*/(?:chat/completions|responses|embeddings|images/generations|audio/(?:speech|transcriptions))\b"
+            r"|api\.anthropic\.com/[^;&|]*/messages\b"
+            r"|generativelanguage\.googleapis\.com/[^;&|]*:(?:generateContent|embedContent)\b"
+            r"|api\.groq\.com/[^;&|]*/chat/completions\b"
+            r"|api\.x\.ai/[^;&|]*/chat/completions\b"
+            r"|api\.deepseek\.com/(?:[^;&|]*/)?chat/completions\b"
+            r"|openrouter\.ai/api/[^;&|]*/chat/completions\b"
+            r"|api\.perplexity\.ai/chat/completions\b"
+            r"|api\.cerebras\.ai/[^;&|]*/chat/completions\b"
+            r"|api\.sambanova\.ai/[^;&|]*/chat/completions\b"
+            r"|api\.deepinfra\.com/[^;&|]*/chat/completions\b"
+            r"|api\.novita\.ai/[^;&|]*/chat/completions\b"
+            r"|api\.hyperbolic\.xyz/[^;&|]*/chat/completions\b"
+            r"|api\.ai21\.com/[^;&|]*/chat/completions\b"
+            r"|api\.voyageai\.com/[^;&|]*/embeddings\b"
+            r"|api\.jina\.ai/[^;&|]*/(?:embeddings|rerank)\b"
+            r"|api\.ideogram\.ai/generate\b"
+            r"|cloud\.leonardo\.ai/[^;&|]*/generations\b"
+            r"|api\.bfl\.ai/[^;&|]*/flux"
+            r"|api\.play\.ht/[^;&|]*/tts\b"
+            r"|api\.deepl\.com/[^;&|]*/translate\b"
+            r")"
+            r"|\bbrew\s+services\s+(?:start|restart)\b"
+            r"|\bnssm\s+(?:start|restart)\b"
+            r"|\bsc\s+start\b|\bnet\s+start\b"
+            r"|\bbuildkite-agent\s+(?:pipeline\s+upload|start)\b"
+            r"|\baz\s+functionapp\s+function\s+invoke\b"
+            r"|\bwindmill\s+script\s+run\b"
+            r"|\bjenkins-cli\s+build\b"
+            r"|\bcircleci\s+pipeline\s+trigger\b"
+            r"|\bgitlab-runner\s+run\b"
+            r"|\bheroku\s+create\b"
+            r"|\b(?:arc|mina)\s+deploy\b"
+            r"|\bdoctl\s+apps\s+update\b"),
+        "Sending email or a message, spending, publishing, "
+        "starting an automation/workflow or deleting a "
+        "project/database/app is hard to undo — confirm "
+        "the recipient/target first.",
+    ),
 ]
 
 # P51B2-C: safe mentions (one echo/grep/cat segment, no
