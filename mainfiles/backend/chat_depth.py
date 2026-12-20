@@ -213,7 +213,15 @@ _GENERIC_HEADINGS = frozenset({
     "faq", "references", "bibliography", "appendix",
     "glossary", "भूमिका", "उपसंहार", "प्रश्न", "विषय सूची",
     # P51B10-A: formula/step furniture earned "about Formula".
-    "formula", "formulae", "सूत्र", "चरण", "अध्याय"})
+    "formula", "formulae", "सूत्र", "चरण", "अध्याय",
+    # P51B11-A: section furniture still earned "Tell me more
+    # about Definition/Types/Advantages/परिभाषा" while
+    # Conclusion/निष्कर्ष are skipped.
+    "important points", "definition", "meaning", "types",
+    "advantages", "disadvantages", "applications", "questions",
+    "exercise", "practice", "homework", "activity", "objective",
+    "objectives", "learning outcomes", "परिभाषा", "प्रकार",
+    "लाभ", "हानि", "उपयोग", "अभ्यास", "प्रश्नावली"})
 _GREETING_RE = re.compile(
     r"^(hi|hello|hey|namaste|good (?:morning|afternoon|evening)|"
     r"thanks|thank you|ok|okay|bye)[!. ]*$", re.IGNORECASE)
@@ -419,7 +427,24 @@ def clean_followups(chips: list[str], last_user: str,
         r"(?:presentation|slides|ppt|pdf|cheat sheet) "
         r"(?:banao|make|do)|make (?:a )?(?:presentation|slides)|"
         r"with a (?:diagram|flowchart|chart)|diagram se samjhao|"
-        r"ratne ki trick)\b"
+        r"ratne ki trick|"
+        # P51B11-A: sensible next steps still dropped one exact
+        # phrase at a time (graph/ek-line/points-mein, important
+        # questions, test/homework, derivation/proof, doubt,
+        # language-mein-batao, viva, tips, media transforms).
+        r"graph (?:banao|do)|ek line (?:mein|me) (?:batao|summary)|"
+        r"summary ek line|short (?:mein|me) batao|"
+        r"points (?:mein|me) batao|(?:daily life (?:se )?example|example daily life)|"
+        r"important questions|test lo|mera test|homework|"
+        r"assignment (?:likho|banao|do)|"
+        r"(?:audio|video script|reel script|poster|image) "
+        r"(?:banao|mein batao|me batao|do)|"
+        r"(?:code|python) (?:mein|me) (?:dikhao|likho|batao)|"
+        r"deriv(?:e|ation)|proof|prove karo|theorem|"
+        r"doubt (?:clear|hai)|mera doubt|"
+        r"(?:hindi|english|hinglish|urdu) (?:mein|me) batao|"
+        r"baccho ko kaise|bachon ko kaise|viva questions|"
+        r"one liner|tips do|shortcuts? batao)\b"
         r"|(?:मुझे प्रश्न पूछो|प्रश्न पूछो|उदाहरण दो|तालिका बनाओ|"
         r"नोट्स बनाओ|प्रश्न बनाओ|आसान भाषा|बच्चों की तरह|"
         r"रटने की ट्रिक|लाभ और हानि|विस्तार से बताओ|"
@@ -525,7 +550,9 @@ def plain_followup_chip(chip: str) -> bool:
             "batao", "samjhao", "karo", "chalao", "likho",
             "banao", "do", "dikhao", "bhejo", "lo", "karwao",
             # P51B10-A: "Aage kya seekhu" dropped as not plain.
-            "seekhu", "padhu", "pucho"}:
+            "seekhu", "padhu", "pucho",
+            # P51B11-A: "Baccho ko kaise samjhau" dropped.
+            "samjhau"}:
         return True
     # P51B9-A: a Hinglish question chip ("Galtiyan kahan hoti
     # hain") is the user's next words, dropped as not plain
@@ -544,6 +571,7 @@ def plain_followup_chip(chip: str) -> bool:
     # aaya" are plain next steps a person would send.
     if text.lower().strip(" ?.").replace("'", "") in {
             "quiz me", "pros and cons", "samajh nahi aaya",
+            "mera doubt hai",  # P51B11-A
             "more detail please", "more details please",
             "please tell me more"}:
         return True

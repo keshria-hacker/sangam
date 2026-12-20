@@ -340,7 +340,10 @@ export function joinContinuation(prefix, continuation) {
     const [first, ...rest] = stripped.split('\n');
     const match = fenceLine.exec(first);
     if (match && match[2]) text = rest.join('\n');
-    return prefix + dropRepeatedTail(text);
+    text = dropRepeatedTail(text);
+    // P51B11-A mirror: closing fence on its own line.
+    if (fenceLine.test(text.trim()) && !prefix.endsWith('\n')) return `${prefix}\n${text.trim()}`;
+    return prefix + text;
   }
   const text = dropRepeatedTail(continuation);
   if (!text) return prefix;
@@ -372,10 +375,16 @@ export function joinContinuation(prefix, continuation) {
   if (tail.endsWith(':') && /^(?:mailto|tel):$/i.test(token)) return `${tail}${head}`;
   if (/^[A-Za-z0-9_-]+\.$/.test(token) && /^(?:txt|pdf|py|js|html|css|json|csv|md|docx|xlsx|png|jpg|jpeg|zip)(?:\s|$|[.,;:!?])/i.test(head)) return `${tail}${head}`;
   if (!/^\s/.test(text) && /^[\p{L}\p{N}]/u.test(head)
-      && (/%$|[)\]}”’]$/.test(tail) || /\s(?:==|!=|<=|>=|\+=|-=|\*=|\/=|\*\*|\/\/|[=+<>])$/.test(tail)
+      && (/%$|[)\]}”’]$/.test(tail) || /\s(?:==|!=|<=|>=|\+=|-=|\*=|\/=|\*\*|\/\/|&&|\|\||<<|>>|[=+<>&|^])$/.test(tail)
         || (/\d$/.test(tail) && /^[A-Za-z]+/.test(head)
           && (head.match(/^[A-Za-z]+/)[0].length >= 3
             || token.includes('.'))))) return `${tail} ${head}`;
+  // P51B11-A mirror: dash/list-item/bullet/filename/list-comma glue.
+  if (/[—–]$/.test(tail) && /^[\p{L}\p{N}]/u.test(head) && !/^\s/.test(text)) return `${tail} ${head}`;
+  if (/(?:^|\n)\s*(?:[-*+]|\d+[.)])\s+\S/.test(tail) && /^(?:[-*+]\s|\d+[.)]\s)/.test(head) && !/^\s/.test(text)) return `${tail}\n${head}`;
+  if (/(?:^|\n)\s*[-*+]$/.test(tail) && /^[\p{L}\p{N}]/u.test(head) && !/^\s/.test(text)) return `${tail} ${head}`;
+  if (/\.(?:txt|pdf|py|js|html|css|json|csv|md|docx|xlsx|png|jpg|jpeg|zip)$/i.test(token) && /^[A-Za-z]{3,}/.test(head) && !/^\s/.test(text)) return `${tail} ${head}`;
+  if (tail.endsWith(',') && tail.split('\n').at(-1).includes(', ') && /^\d/.test(head) && !/^\s/.test(text)) return `${tail} ${head}`;
   // P51B7-B mirror: list/heading after a colon starts its line.
   if (tail.endsWith(':')
       && /^(?:[-*+]\s|\d+[.)]\s|#{1,6}\s)/.test(head)) {

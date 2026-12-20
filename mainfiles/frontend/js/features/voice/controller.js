@@ -565,16 +565,25 @@ function cleanBrowserDictation(raw) {
     s = s.replace(new RegExp(`\\b${mark}\\s+(.+?)\\s+${mark}(?=\\s|$)`, 'gi'),
       (m, inner) => `${o}${inner}${c}`);
   }
+  // P51B11-A mirror: fractions/quote-unquote.
+  for (const [f, m] of [['one half','½'],['one quarter','¼'],['one fourth','¼'],['three quarters','¾'],['three fourths','¾'],['three fourth','¾'],['one third','⅓'],['two thirds','⅔']]) s = s.replace(new RegExp(`\\b${f}\\b`, 'gi'), m);
+  s = s.replace(/\bhalf\s+(?=(?:plus|minus|equals|of)\b)/gi, '½ ').replace(/\b(plus|minus|equals)\s+half\b/gi, '$1 ½')
+    .replace(/\bquote\s+(.+?)\s+unquote\b/gi, '“$1”');
   // P51B10-A mirror: spelled maths beside a maths word.
   const nums = {}; 'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty'.split(' ').forEach((w, i) => { nums[w] = String(i); });
-  Object.assign(nums, { thirty: '30', forty: '40', fifty: '50', sixty: '60', seventy: '70', eighty: '80', ninety: '90' });
+  Object.assign(nums, { thirty: '30', forty: '40', fifty: '50', sixty: '60', seventy: '70', eighty: '80', ninety: '90', hundred: '100' }); // P51B11-A
   const numRe = Object.keys(nums).join('|');
-  const opRe = 'plus|minus|times|into|divided by|equals?|equal to|point|squared|cubed|factorial|percent|degrees?';
+  const opRe = 'plus|minus|times|into|divided by|equals?|equal to|point|squared|cubed|factorial|percent|degrees?|to the power(?: of)?|mod|modulo'; // P51B11-A
+  s = s.replace(new RegExp(`\\bone hundred\\s+(?=(?:${opRe})\\b)`, 'gi'), '100 '); // P51B11-A
   s = s.replace(new RegExp(`\\b(${numRe})\\s+(?=(?:${opRe})\\b)`, 'gi'), (m, w) => `${nums[w.toLowerCase()]} `)
     .replace(new RegExp(`\\b(${opRe})\\s+(${numRe})\\b`, 'gi'), (m, o, w) => `${o} ${nums[w.toLowerCase()]}`)
     .replace(/(?<=\d)\s+point\s+(?=\d)/gi, '.');
   for (let prev = ''; prev !== s;) { prev = s; s = s.replace(new RegExp(`(?<=\\.\\d)\\s+(${numRe})\\b`, 'gi'), (m, w) => nums[w.toLowerCase()].length === 1 ? nums[w.toLowerCase()] : m); }
+  s = s.replace(/(^|\b(?:plus|minus|equals|times)\s+)point\s+(\d)(?=\s+(?:plus|minus|equals|times)\b|$)/gi, '$10.$2'); // P51B11-A
   const spoken = [
+    [/(?<=\w)\s+double colon\s+(?=\w)/gi, '::'], // P51B11-A first: colon rule ate it
+    [/\bunderscore underscore\s+(\w+)\s+underscore underscore\b/gi, '__$1__'],
+    [/(?<=[\w)])\s+to the power(?: of)? minus\s+(?=[\w(])/gi, ' ^ -'],
     [/\bnew paragraph\b/gi, '\n\n'], [/\bnew line\b/gi, '\n'],
     [/\bquestion mark\b/gi, '?'], [/\bexclamation (?:mark|point)\b/gi, '!'],
     [/\bfull stop\b/gi, '.'], [/(?<=\w)\s+period(?=\s|$)/gi, '.'],
@@ -655,12 +664,28 @@ function cleanBrowserDictation(raw) {
     [/\binfinity (?:sign|symbol)\b/gi, '∞'],
     [/\bellipsis\b/gi, '…'],
     [/\bbullet point\s+(?=\w)/gi, '- '],
+    // P51B11-A mirror: letter maths/signs/arrow/mod.
+    [/(?<=\w)\s+at\s+(?=[\w-]+\.(?:com|in|org|net|edu|gov|io|co)\b)/gi, '@'],
+    [/(?<![A-Za-z])([A-Za-z])\s+squared\b/gi, '$1²'], [/(?<![A-Za-z])([A-Za-z])\s+cubed\b/gi, '$1³'],
+    [/(?<=[²³½¼¾⅓⅔])\s+plus\s+(?=[\d½¼¾⅓⅔])/gi, '+'], [/(?<=[²³½¼¾⅓⅔])\s+minus\s+(?=[\d½¼¾⅓⅔])/gi, '-'],
+    [/(?<=[²³½¼¾⅓⅔])\s+plus\s+(?=[A-Za-z](?![A-Za-z]))/gi, ' + '], [/(?<=[²³½¼¾⅓⅔])\s+minus\s+(?=[A-Za-z](?![A-Za-z]))/gi, ' - '],
+    [/(?<![A-Za-z])([A-Za-z])\s+plus\s+(\d)/gi, '$1 + $2'], [/(?<![A-Za-z])([A-Za-z])\s+minus\s+(\d)/gi, '$1 - $2'],
+    [/(?<=\d)\s+plus\s+([A-Za-z])(?![A-Za-z])/gi, ' + $1'], [/(?<=\d)\s+minus\s+([A-Za-z])(?![A-Za-z])/gi, ' - $1'],
+    [/(?<=[A-Za-z])\s+divided by\s+(?=\w)/gi, ' ÷ '],
+    [/(?<![A-Za-z])([A-Za-z])\s+(?:times|into)\s+([A-Za-z])(?![A-Za-z])/gi, '$1 × $2'],
+    [/(?<=\d)\s+(?:mod|modulo)\s+(?=\d)/gi, ' % '],
+    [/(?<![A-Za-z])([A-Za-z])\s+(?:mod|modulo)\s+([A-Za-z])(?![A-Za-z])/gi, '$1 % $2'],
+    [/(?<![A-Za-z])([A-Za-z\d])\s+arrow\s+(?=[A-Za-z\d](?![A-Za-z]))/gi, '$1 → '],
+    [/\bnegative\s+(\d)/gi, '-$1'], [/\bnegative\s+([A-Za-z])(?![A-Za-z])/gi, '-$1'],
+    [/(?<![A-Za-z])([A-Za-z])\s+minus\s+(-[A-Za-z])(?![A-Za-z])/gi, '$1 - $2'],
+    [/\b(temperature|temp)\s+minus\s+(?=\d)/gi, '$1 -'], [/^minus\s+(?=\d)/gi, '-'],
     [/पूर्ण विराम/g, '।'], [/प्रश्न चिह्न/g, '?'],
     [/अल्प विराम/g, ','], [/अर्ध विराम/g, ';'],
     [/विस्मयादिबोधक चिह्न/g, '!'],
   ];
   for (const [re, rep] of spoken) s = s.replace(re, rep);
-  s = s.replace(/[ \t]+([.,!?:;।%…])(?!=)/g, '$1') // P51B10-A: != space
+  s = s.replace(/\b(january|february|march|april|may|june|july|august|september|october|november|december|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/gi, (m) => m[0].toUpperCase() + m.slice(1).toLowerCase()); // P51B11-A
+  s = s.replace(/[ \t]+([.,!?:;।…])(?!=)/g, '$1').replace(/[ \t]+%(?!\s+[A-Za-z0-9])/g, '%') // P51B11-A: mod % keeps space
     .replace(/[ \t]{2,}/g, ' ').replace(/ *\n */g, '\n').trim()
     .replace(/“\s+/g, '“').replace(/\s+”/g, '”')
     .replace(/‘\s+/g, '‘').replace(/\s+’/g, '’')
@@ -669,6 +694,8 @@ function cleanBrowserDictation(raw) {
     .replace(/(?<!for )(?<!For )(?<!print )(?<!Print )(?<!return )(?<!Return )(?<!\= )\bi(?='|\s|$|[.,!?;:](?![A-Za-z]))(?!\s+(?:in|equals|plus|minus)\b)(?!\+\+|--)/g, 'I') // P51B10-A
     .replace(/(^|[.!?।]\s+“|[.!?।]\s+|\n|^“|^- |\n- )([a-z])/g,
       (m, a, b) => a + b.toUpperCase());
+  const first = /^\S+/.exec(s); // P51B11-A: no capital inside an address
+  if (first && (first[0].includes('@') || first[0].includes('://') || /^www\./i.test(first[0]))) s = s[0].toLowerCase() + s.slice(1);
   return s;
 }
 

@@ -30,6 +30,9 @@ _SPOKEN: list[tuple[str, str]] = [
     (r"(?<=\w)\s+comma(?=\s|$)", ","),
     # P51B6-A: "semi colon" became "Semi:" — the colon rule ate
     # its tail. The pair is one spoken mark, matched first.
+    # P51B11-A: "std double colon cout" half-converted to
+    # "Std double: cout" — the pair is one mark, matched first.
+    (r"(?<=\w)\s+double colon\s+(?=\w)", "::"),
     (r"\bsemi[ -]?colon\b", ";"),
     (r"(?<=\w)\s+colon(?=\s|$)", ":"),
     (r"\bopen quote\b", "“"),
@@ -66,6 +69,15 @@ _SPOKEN: list[tuple[str, str]] = [
     # and "c colon back slash users" landed "C: back/users".
     (r"(?<=:)\s+slash\s+slash\s+(?=\w)", "//"),
     (r"(?<=[A-Za-z]:)\s+back ?slash\s+(?=\w)", r"\\"),
+    # P51B11-A: "underscore underscore init underscore
+    # underscore" landed "Underscore_init_underscore".
+    (r"\bunderscore underscore\s+(\w+)\s+underscore underscore\b",
+     r"__\1__"),
+    # P51B11-A: "rahul at gmail dot com" kept the word "at"
+    # while "at the rate" converted — a plain "at" before a
+    # dotted domain is the @ of an email address.
+    (r"(?<=\w)\s+at\s+(?=[\w-]+\.(?:com|in|org|net|edu|gov|io|co)\b)",
+     "@"),
     (r"(?<=\w)\s+underscore\s+(?=\w)", "_"),
     (r"(?<=\w)\s+hyphen\s+(?=\w)", "-"),
     (r"(?<=\w)\s+(?:back ?slash)\s+(?=\w)", r"\\"),
@@ -73,13 +85,35 @@ _SPOKEN: list[tuple[str, str]] = [
     (r"\bhash sign\s+(?=\w)", "#"),
     (r"(?<=[\d)\]}])\s+squared\b", "\u00b2"),  # P51B10-A: (a+b) squared
     (r"(?<=[\d)\]}])\s+cubed\b", "\u00b3"),
+    # P51B11-A: letter variables stayed words ("x squared plus
+    # y squared = r squared") while digit squares converted.
+    (r"(?<![A-Za-z])([A-Za-z])\s+squared\b", "\\1²"),
+    (r"(?<![A-Za-z])([A-Za-z])\s+cubed\b", "\\1³"),
     (r"(?<=\d)\s+plus sign\s+(?=\d)", "+"),
     # P51B8-A: spoken maths/comparison/currency stayed words
     # ("2 plus 2 equal to 4", "50 percent", "dollar sign 100",
     # "x greater than y"). Operand-guarded, so content phrases
     # ("plus points", "percentile") stay words.
-    (r"(?<=[\d²³])\s+plus\s+(?=\d)", "+"),  # P51B9-A after squared/cubed
-    (r"(?<=[\d²³])\s+minus\s+(?=\d)", "-"),  # P51B9-A after squared/cubed
+    (r"(?<=[\d²³½¼¾⅓⅔])\s+plus\s+(?=[\d½¼¾⅓⅔])", "+"),
+    (r"(?<=[\d²³½¼¾⅓⅔])\s+minus\s+(?=[\d½¼¾⅓⅔])", "-"),
+    # P51B11-A: "x² plus y²" / "x plus 2" / "2 plus x" glued
+    # half in words — a square/fraction or a lone letter is
+    # an operand too. Content phrases stay words.
+    (r"(?<=[²³½¼¾⅓⅔])\s+plus\s+(?=[A-Za-z](?![A-Za-z]))", " + "),
+    (r"(?<=[²³½¼¾⅓⅔])\s+minus\s+(?=[A-Za-z](?![A-Za-z]))", " - "),
+    (r"(?<![A-Za-z])([A-Za-z])\s+plus\s+(\d)", r"\1 + \2"),
+    (r"(?<![A-Za-z])([A-Za-z])\s+minus\s+(\d)", r"\1 - \2"),
+    (r"(?<=\d)\s+plus\s+([A-Za-z])(?![A-Za-z])", r" + \1"),
+    (r"(?<=\d)\s+minus\s+([A-Za-z])(?![A-Za-z])", r" - \1"),
+    # P51B11-A: word operands divided/times stayed words
+    # ("distance divided by time", "a times b") while the
+    # equals beside them converted — half a formula.
+    (r"(?<=[A-Za-z])\s+divided by\s+(?=\w)", " \u00f7 "),
+    (r"(?<![A-Za-z])([A-Za-z])\s+(?:times|into)\s+([A-Za-z])(?![A-Za-z])",
+     "\\1 × \\2"),
+    (r"(?<=\d)\s+(?:mod|modulo)\s+(?=\d)", " % "),
+    (r"(?<![A-Za-z])([A-Za-z])\s+(?:mod|modulo)\s+([A-Za-z])(?![A-Za-z])",
+     r"\1 % \2"),
     (r"(?<=\d)\s+(?:times|multiplied by)\s+(?=\d)", "×"),
     (r"(?<=\d)\s+divided by\s+(?=\d)", "÷"),
     # P51B10-A: code operators half-converted ("x not = 5",
@@ -95,7 +129,22 @@ _SPOKEN: list[tuple[str, str]] = [
     (r"(?<=[\w)])\s+(?:is\s+)?less than equal to\s+(?=[\w(])", " \u2264 "),
     (r"(?<=[\w)])\s+(?:is\s+)?approximately equal to\s+(?=[\w(])", " \u2248 "),
     (r"\bplus minus\s+(?=[\d(])", "\u00b1"),
+    # P51B11-A: "to the power minus 3" kept the word minus.
+    (r"(?<=[\w)])\s+to the power(?: of)? minus\s+(?=[\w(])", " ^ -"),
     (r"(?<=[\w)])\s+to the power(?: of)?\s+(?=[\w(])", " ^ "),
+    # P51B11-A: "x arrow y" stayed words; lone operands only,
+    # so "press arrow key" as content is untouched.
+    (r"(?<![A-Za-z])([A-Za-z\d])\s+arrow\s+(?=[A-Za-z\d](?![A-Za-z]))",
+     "\\1 \u2192 "),
+    # P51B11-A: signs stayed words ("negative five plus
+    # three" -> "Negative 5+3", "minus 10 degrees" ->
+    # "Minus 10°"). A sign before a number/lone letter only.
+    (r"\bnegative\s+(\d)", r"-\1"),
+    (r"\bnegative\s+([A-Za-z])(?![A-Za-z])", r"-\1"),
+    (r"(?<![A-Za-z])([A-Za-z])\s+minus\s+(-[A-Za-z])(?![A-Za-z])",
+     r"\1 - \2"),
+    (r"\b(temperature|temp)\s+minus\s+(?=\d)", r"\1 -"),
+    (r"^minus\s+(?=\d)", "-"),
     (r"\bsquare root of\s+(?=[\w(])", "\u221a"),
     (r"\bcube root of\s+(?=[\w(])", "\u221b"),
     (r"(?<=\d)\s+factorial\b", "!"),
@@ -209,6 +258,81 @@ def parse_custom_words(raw: str | dict | None) -> dict[str, str]:
     return out
 
 
+def _fractions_and_quote(cleaned: str) -> str:
+    # P51B11-A: fractions half-converted ("one half plus one
+    # fourth" -> "One half plus 1 fourth"). Fraction phrases
+    # land as one mark before number words are touched; a
+    # bare "half" only beside a maths word ("half hour" and
+    # "half day" stay words).
+    for _frac, _mark in (("one half", "\u00bd"),
+                         ("one quarter", "\u00bc"),
+                         ("one fourth", "\u00bc"),
+                         ("three quarters", "\u00be"),
+                         ("three fourths", "\u00be"),
+                         ("three fourth", "\u00be"),
+                         ("one third", "\u2153"),
+                         ("two thirds", "\u2154")):
+        cleaned = re.sub(rf"\b{_frac}\b", _mark, cleaned,
+                         flags=re.IGNORECASE)
+    cleaned = re.sub(
+        r"\bhalf\s+(?=(?:plus|minus|equals|of)\b)", "\u00bd ",
+        cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(
+        r"\b(plus|minus|equals)\s+half\b", "\\1 \u00bd", cleaned,
+        flags=re.IGNORECASE)
+    # P51B11-A: "quote hello unquote" stayed words while the
+    # open/close-quote twins converted.
+    cleaned = re.sub(r"\bquote\s+(.+?)\s+unquote\b",
+                     lambda m: "\u201c" + m.group(1) + "\u201d",
+                     cleaned, flags=re.IGNORECASE)
+    return cleaned
+
+
+def _spelled_maths(cleaned: str) -> str:
+    # P51B10-A: spelled maths half-converted ("two plus two
+    # = four"). Number words convert only beside a maths word.
+    _nums = {w: str(i) for i, w in enumerate(
+        "zero one two three four five six seven eight nine ten "
+        "eleven twelve thirteen fourteen fifteen sixteen "
+        "seventeen eighteen nineteen twenty".split())}
+    _nums.update(thirty="30", forty="40", fifty="50", sixty="60",
+                 seventy="70", eighty="80", ninety="90",
+                 hundred="100")  # P51B11-A: "hundred percent"
+    _num = "|".join(_nums)
+    _op = (r"plus|minus|times|into|divided by|equals?|equal to|"
+           r"point|squared|cubed|factorial|percent|degrees?|"
+           r"to the power(?: of)?|mod|modulo")  # P51B11-A
+    # P51B11-A: "one hundred percent" would land "One 100%".
+    cleaned = re.sub(rf"\bone hundred\s+(?=(?:{_op})\b)", "100 ",
+                     cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(rf"\b({_num})\s+(?=(?:{_op})\b)",
+                     lambda m: _nums[m.group(1).lower()] + " ",
+                     cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(rf"\b({_op})\s+({_num})\b",
+                     lambda m: m.group(1) + " "
+                     + _nums[m.group(2).lower()],
+                     cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"(?<=\d)\s+point\s+(?=\d)", ".", cleaned)
+    # Decimal tail digits: "3 point one four" -> 3.14.
+    while True:
+        _dec = re.sub(rf"(?<=\.\d)\s+({_num})\b",
+                      lambda m: _nums[m.group(1).lower()]
+                      if len(_nums[m.group(1).lower()]) == 1
+                      else " " + m.group(1),
+                      cleaned, flags=re.IGNORECASE)
+        if _dec == cleaned:
+            break
+        cleaned = _dec
+    # P51B11-A: a leading "point five" landed "Point 5"; as a
+    # maths phrase it is 0.5 ("point 5 batao" is a Hinglish
+    # list item and stays words).
+    cleaned = re.sub(
+        r"(^|\b(?:plus|minus|equals|times)\s+)point\s+(\d)"
+        r"(?=\s+(?:plus|minus|equals|times)\b|$)",
+        r"\g<1>0.\2", cleaned, flags=re.IGNORECASE)
+    return cleaned
+
+
 def clean_dictation(text: str, *, custom_words: dict | None = None) -> dict:
     """Tidy one transcript. Returns {text, raw_text, changed}."""
     raw = text or ""
@@ -233,37 +357,19 @@ def clean_dictation(text: str, *, custom_words: dict | None = None) -> dict:
             rf"\b{_mark}\s+(.+?)\s+{_mark}(?=\s|$)",
             lambda m, o=_open, c=_close: f"{o}{m.group(1)}{c}",
             cleaned, flags=re.IGNORECASE)
-    # P51B10-A: spelled maths half-converted ("two plus two
-    # = four"). Number words convert only beside a maths word.
-    _nums = {w: str(i) for i, w in enumerate(
-        "zero one two three four five six seven eight nine ten "
-        "eleven twelve thirteen fourteen fifteen sixteen "
-        "seventeen eighteen nineteen twenty".split())}
-    _nums.update(thirty="30", forty="40", fifty="50", sixty="60",
-                 seventy="70", eighty="80", ninety="90")
-    _num = "|".join(_nums)
-    _op = (r"plus|minus|times|into|divided by|equals?|equal to|"
-           r"point|squared|cubed|factorial|percent|degrees?")
-    cleaned = re.sub(rf"\b({_num})\s+(?=(?:{_op})\b)",
-                     lambda m: _nums[m.group(1).lower()] + " ",
-                     cleaned, flags=re.IGNORECASE)
-    cleaned = re.sub(rf"\b({_op})\s+({_num})\b",
-                     lambda m: m.group(1) + " "
-                     + _nums[m.group(2).lower()],
-                     cleaned, flags=re.IGNORECASE)
-    cleaned = re.sub(r"(?<=\d)\s+point\s+(?=\d)", ".", cleaned)
-    # Decimal tail digits: "3 point one four" -> 3.14.
-    while True:
-        _dec = re.sub(rf"(?<=\.\d)\s+({_num})\b",
-                      lambda m: _nums[m.group(1).lower()]
-                      if len(_nums[m.group(1).lower()]) == 1
-                      else " " + m.group(1),
-                      cleaned, flags=re.IGNORECASE)
-        if _dec == cleaned:
-            break
-        cleaned = _dec
+    cleaned = _fractions_and_quote(cleaned)
+    cleaned = _spelled_maths(cleaned)
     for pattern, replacement in _SPOKEN:
         cleaned = re.sub(pattern, replacement, cleaned, flags=re.IGNORECASE)
+    # P51B11-A: month/weekday names stayed lowercase mid-
+    # sentence ("meeting on 5 january", "monday ko school")
+    # while a sentence-start twin capitalised.
+    cleaned = re.sub(
+        r"\b(january|february|march|april|may|june|july|august|"
+        r"september|october|november|december|monday|tuesday|"
+        r"wednesday|thursday|friday|saturday|sunday)\b",
+        lambda m: m.group(1).capitalize(), cleaned,
+        flags=re.IGNORECASE)
     # Your words win over everything, longest heard form first.
     # FIX8-CHAT: one pass, so a written form is never re-matched by
     # another entry ('automation' -> 'ai workflow' then 'ai' ->
@@ -285,7 +391,10 @@ def clean_dictation(text: str, *, custom_words: dict | None = None) -> dict:
             lambda m: words[m.group(0).lower()], cleaned,
             flags=re.IGNORECASE)
     # Tidy spacing the substitutions left behind.
-    cleaned = re.sub(r"[ \t]+([.,!?:;।%…])(?!=)", r"\1", cleaned)  # P51B10-A: != space
+    cleaned = re.sub(r"[ \t]+([.,!?:;।…])(?!=)", r"\1", cleaned)  # P51B10-A: != space
+    # P51B11-A: the % hug ate the mod operator's space
+    # ("5 % 2" -> "5% 2"); a percent still hugs its number.
+    cleaned = re.sub(r"[ \t]+%(?!\s+[A-Za-z0-9])", "%", cleaned)
     cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
     cleaned = re.sub(r" *\n *", "\n", cleaned).strip()
     # FIX8-CHAT: spoken quotes hug their words ('“sangam”', not
@@ -329,5 +438,11 @@ def clean_dictation(text: str, *, custom_words: dict | None = None) -> dict:
     # P51B8-A: a Hindi danda ends a sentence too ("ठीक है। phir…").
     cleaned = re.sub(r"(^|[.!?।]\s+“|[.!?।]\s+|\n|^“|^- |\n- )([a-z])",  # P51B9-A bullet item cap
                      _capitalise, cleaned)
+    # P51B11-A: that capital landed inside an address dictated
+    # first ("Example@gmail.com", "Https://…", "Www.…").
+    _first = re.match(r"\S+", cleaned)
+    if _first and ("@" in _first.group(0) or "://" in _first.group(0)
+                   or _first.group(0).lower().startswith("www.")):
+        cleaned = cleaned[:1].lower() + cleaned[1:]
     return {"text": cleaned, "raw_text": raw,
             "changed": cleaned != raw.strip()}

@@ -45,7 +45,7 @@ def test_dictation_url_drive_maths_currency():
 
     text = lambda t: clean_dictation(t)["text"]  # noqa: E731
     assert text("http colon slash slash example dot com kholo") == \
-        "Http://example.com kholo"
+        "http://example.com kholo"  # P51B11-A: scheme lowercase
     assert text("c colon back slash users back slash abhishek") == \
         "C:\\users\\abhishek"
     assert text("2 plus 2 equal to 4") == "2+2 = 4"

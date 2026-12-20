@@ -686,6 +686,17 @@ const TOOL_ACTIVITY = {
   cancel_night_item: ['Cancelling that night task', 'work.night'],
   get_telling_preferences: ['Checking how I tell you things', null],
   set_telling_preferences: ['Changing how I tell you things', null],
+  // P51B11-A: jargon tools read raw in Thinking.
+  run_bash: ['Running a command', null],
+  run_programmatic_tools: ['Doing those steps together', null],
+  execute_code: ['Running your code', null],
+  calculate_arithmetic: ['Working out the maths', null],
+  code_map: ['Reading how your code fits together', null],
+  everyday_tool: ['Using a small tool', null],
+  list_undoable: ['Checking what you can undo', null],
+  undo_action: ['Undoing that for you', null],
+  list_extensions: ['Checking your extensions', null],
+  run_automation_now: ['Running your automation', null],
 };
 
 export function toolActivityLabel(name) {

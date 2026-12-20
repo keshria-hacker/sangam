@@ -312,6 +312,13 @@ def join_continuation(prefix: str, continuation: str) -> str:
         if match and match.group(2):
             text = rest if sep else ""
         text = _drop_repeated_tail(prefix, text)
+        # P51B11-A: a closing fence glued onto the last code
+        # line ("print(1)```") never closes the block, so the
+        # finished code rendered as still-open. The fence is
+        # its own line; code itself still glues exactly.
+        if _FENCE_LINE.match(text.strip()) \
+                and not prefix.endswith("\n"):
+            return prefix + "\n" + text.strip()
         # Glue exactly where it stopped: a blank line here splits
         # the cut line (range(\n\n10)) into a syntax error.
         return prefix + text
@@ -380,10 +387,37 @@ def join_continuation(prefix: str, continuation: str) -> str:
             tail.endswith(("%", ")", "]", "}", "\u201d", "\u2019"))
             # P51B10-A: operator cuts glued ("a ==" + "b").
             or re.search(r"\s(?:==|!=|<=|>=|\+=|-=|\*=|/=|"
-                         r"\*\*|//|[=+<>])$", tail)
+                         r"\*\*|//|&&|\|\||<<|>>|[=+<>&|^])$", tail)
             or (tail[-1:].isdigit() and re.match(r"[A-Za-z]+", head)
                 and (len(re.match(r"[A-Za-z]+", head).group(0)) >= 3
                      or "." in _token))):
+        return f"{tail} {head}"
+    # P51B11-A: an em/en-dash cut glued the next word on
+    # ("Hello —" + "world"), a finished list item glued the
+    # next item onto its line ("- First item" + "- Second"),
+    # a bare bullet glued its text ("Steps:\n-" + "Do this"),
+    # a complete filename glued the next word ("file.txt" +
+    # "now"), and a list comma glued its next number
+    # ("[1, 2," + "3]") while a grouping comma ("1," +
+    # "00,000") still glues.
+    if tail.endswith(("—", "–")) and head[:1].isalnum() \
+            and not text[:1].isspace():
+        return f"{tail} {head}"
+    if re.search(r"(?:^|\n)\s*(?:[-*+]|\d+[.)])\s+\S", tail) \
+            and re.match(r"(?:[-*+]\s|\d+[.)]\s)", head) \
+            and not text[:1].isspace():
+        return f"{tail}\n{head}"
+    if re.search(r"(?:^|\n)\s*[-*+]$", tail) \
+            and head[:1].isalnum() and not text[:1].isspace():
+        return f"{tail} {head}"
+    if re.search(r"\.(?:txt|pdf|py|js|html|css|json|csv|md|"
+                 r"docx|xlsx|png|jpg|jpeg|zip)$", _token,
+                 flags=re.IGNORECASE) \
+            and re.match(r"[A-Za-z]{3,}", head) \
+            and not text[:1].isspace():
+        return f"{tail} {head}"
+    if tail.endswith(",") and ", " in tail.rsplit("\n", 1)[-1] \
+            and head[:1].isdigit() and not text[:1].isspace():
         return f"{tail} {head}"
     # P51B7-B: a list/heading after a colon cut glued onto the
     # same line ("Items: - one", "Steps: 1. First"), so the
