@@ -547,6 +547,39 @@ _SECRET_PATTERNS = [
         r"|\b1/\d{10,}:[0-9a-f]{32}\b"
         r"|\bgl(?:pat|dt|soat|rt|cbt|agent|wt|oas)-[A-Za-z0-9_\-]{16,}"
         r"|\b(?:ak|as)-(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{24,}"
+        # P51B17-E parity: the b17 shapes passed the gate
+        # (see memory/defense.py for the list), and a bare
+        # DSN userinfo token (Sentry https://<hex>@host —
+        # the canonical scrub knew it, the gate only knew
+        # the empty-user redis://:pass@ form).
+        r"|://[A-Za-z0-9_\-]{20,}@"
+        r"|\beyJrIjoi[A-Za-z0-9_\-]{20,}"
+        r"|\bcio(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{32}\b"
+        r"|\boy2(?=[a-z0-9]*\d)[a-z0-9]{43}\b"
+        r"|\bAAAA[A-Za-z0-9_\-]{20,}%3D[A-Za-z0-9_\-]{4,}"
+        r"|\bAQ[VW](?=[A-Za-z0-9_\-]*\d)[A-Za-z0-9_\-]{40,}"
+        r"|\bapi-[0-9a-f]{32,}\b"
+        r"|\bst\.[0-9a-f]{32}\.[0-9a-f]{16}\.[0-9a-f]{32}\b"
+        r"|\bbkua_[0-9a-f]{32,}\b"
+        r"|\bCCIPAT_[A-Za-z0-9_\-]{20,}"
+        r"|\bsq[apu]_[0-9a-f]{32,}\b"
+        r"|\b00(?=[A-Za-z0-9_\-]*\d)[A-Za-z0-9_\-]{40}\b"
+        r"|\bsecret-token-(?:test|live)-[A-Za-z0-9_\-]{16,}"
+        r"|\bpk_(?:prod|test)_[A-Za-z0-9]{24,}"
+        r"|\bos_v2_org_[A-Za-z0-9_\-]{20,}"
+        r"|\bPT[0-9a-f]{32}\b"
+        r"|\bAAAA[A-Za-z0-9_\-]{7,}:APA91b[A-Za-z0-9_\-]{20,}"
+        r"|\bkey_[0-9a-f]{32,}\b"
+        r"|\bstandard_[0-9a-f]{64}\b"
+        r"|\bsk(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{100,}\b"
+        r"|\bIST\.eyJ[A-Za-z0-9_\-]{20,}"
+        r"|\bwaka_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b"
+        r"|\b[0-2]/\d{10,}:[0-9a-f]{32}\b"
+        r"|\b[A-Za-z0-9]{6}\.[A-Za-z0-9]{6}:[A-Za-z0-9_\-]{20,}"
+        r"|\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:[0-9a-f]{32,}\b"
+        r"|\b[\w\-]+:(?:production|development)\.[0-9a-f]{32,}\b"
+        r"|\bsk_(?=[A-Za-z0-9]*\d)(?=[A-Za-z0-9]*[A-Z])(?=[A-Za-z0-9]*[a-z])[A-Za-z0-9]{32,}\b"
+        r"|\bS=s\d+:U=[A-Za-z0-9]+:E=[0-9a-f]+:C=[0-9a-f]+:P=\d+:A=[\w\-]+:V=\d+:H=[0-9a-f]{32,}\b"
         r"|://:[^/\s@]+@")),
     ("bearer-token", re.compile(
         r"(?i)Bearer\s+[A-Za-z0-9\-._~+/=]{20,}")),

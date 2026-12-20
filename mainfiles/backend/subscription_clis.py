@@ -114,9 +114,11 @@ def ask_subscription_cli(cli_id: str, prompt: str, cwd: Path | None = None,
         raise SubscriptionCliError("Prompt must be 1-32000 characters.")
     binary = shutil.which(spec["binary"])
     if not binary:
+        # P51B17-B: the not-installed state named PATH —
+        # plain words and the next step instead.
         raise SubscriptionCliError(
-            f"{spec['label']} is not installed on this machine "
-            f"({spec['binary']} not on PATH). {spec['hint']}")
+            f"{spec['label']} is not installed on this "
+            f"computer yet. {spec['hint']}")
     argv = [binary, *spec["argv"](prompt)]
     try:
         proc = runner(argv, capture_output=True, text=True,

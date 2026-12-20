@@ -200,8 +200,10 @@ _MONTH_NAME_NUMBERS = {
 # "Aug 15th, 2026", "15 August, 2026", "15 अगस्त, 2026")
 # were #VALUE! in YEAR/DATEVALUE.
 _MONTH_NAME_DATE_RE = re.compile(
-    r"^(?:(\d{1,2})(?:st|nd|rd|th)?[\s\-]([^\s\-,]+),?[\s\-](\d{4})"
-    r"|([^\s\-]+)\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4}))$",
+    # P51B17-B: "15/Aug/2026" / "15/agast/2026" were
+    # #VALUE! in YEAR/DATEVALUE while the dash twins worked.
+    r"^(?:(\d{1,2})(?:st|nd|rd|th)?[\s\-/]([^\s\-/,]+),?[\s\-/](\d{4})"
+    r"|([^\s\-/]+)[\s/]+(\d{1,2})(?:st|nd|rd|th)?,?[\s/]+(\d{4}))$",
     re.IGNORECASE)
 
 

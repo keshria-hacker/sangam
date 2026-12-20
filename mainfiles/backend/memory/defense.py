@@ -273,7 +273,45 @@ _PATTERNS: list[tuple[str, re.Pattern, str]] = [
         r"|\b1/\d{10,}:[0-9a-f]{32}\b"
         r"|\bgl(?:pat|dt|soat|rt|cbt|agent|wt|oas)-[A-Za-z0-9_\-]{16,}"
         r"|\b(?:ak|as)-(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{24,}"
-        r"|\b(?:pub|sub|sec)-c-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b"), "block"),
+        # P51B17-E parity: the b17 shapes (Grafana eyJr,
+        # crates cio, NuGet oy2, X AAAA..%3D, LinkedIn
+        # AQV/AQW, api-<hex>, Infisical st., Buildkite
+        # bkua_, CircleCI CCIPAT_, Sonar sq[apu]_, Okta
+        # 00<40>, Stytch secret-token-, Courier pk_prod_,
+        # OneSignal os_v2_org_, SignalWire PT<hex>, legacy
+        # FCM, key_<hex>, Appwrite standard_, Sanity
+        # sk<100+>, Wix IST.eyJ, WakaTime waka-, Asana
+        # 0//2/, Ably, fal, Unleash, sk_<32 mixed>,
+        # Evernote) rode through every list or were stored
+        # whole here.
+        r"|\b(?:pub|sub|sec)-c-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b"
+        r"|\beyJrIjoi[A-Za-z0-9_\-]{20,}"
+        r"|\bcio(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{32}\b"
+        r"|\boy2(?=[a-z0-9]*\d)[a-z0-9]{43}\b"
+        r"|\bAAAA[A-Za-z0-9_\-]{20,}%3D[A-Za-z0-9_\-]{4,}"
+        r"|\bAQ[VW](?=[A-Za-z0-9_\-]*\d)[A-Za-z0-9_\-]{40,}"
+        r"|\bapi-[0-9a-f]{32,}\b"
+        r"|\bst\.[0-9a-f]{32}\.[0-9a-f]{16}\.[0-9a-f]{32}\b"
+        r"|\bbkua_[0-9a-f]{32,}\b"
+        r"|\bCCIPAT_[A-Za-z0-9_\-]{20,}"
+        r"|\bsq[apu]_[0-9a-f]{32,}\b"
+        r"|\b00(?=[A-Za-z0-9_\-]*\d)[A-Za-z0-9_\-]{40}\b"
+        r"|\bsecret-token-(?:test|live)-[A-Za-z0-9_\-]{16,}"
+        r"|\bpk_(?:prod|test)_[A-Za-z0-9]{24,}"
+        r"|\bos_v2_org_[A-Za-z0-9_\-]{20,}"
+        r"|\bPT[0-9a-f]{32}\b"
+        r"|\bAAAA[A-Za-z0-9_\-]{7,}:APA91b[A-Za-z0-9_\-]{20,}"
+        r"|\bkey_[0-9a-f]{32,}\b"
+        r"|\bstandard_[0-9a-f]{64}\b"
+        r"|\bsk(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{100,}\b"
+        r"|\bIST\.eyJ[A-Za-z0-9_\-]{20,}"
+        r"|\bwaka_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b"
+        r"|\b[0-2]/\d{10,}:[0-9a-f]{32}\b"
+        r"|\b[A-Za-z0-9]{6}\.[A-Za-z0-9]{6}:[A-Za-z0-9_\-]{20,}"
+        r"|\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:[0-9a-f]{32,}\b"
+        r"|\b[\w\-]+:(?:production|development)\.[0-9a-f]{32,}\b"
+        r"|\bsk_(?=[A-Za-z0-9]*\d)(?=[A-Za-z0-9]*[A-Z])(?=[A-Za-z0-9]*[a-z])[A-Za-z0-9]{32,}\b"
+        r"|\bS=s\d+:U=[A-Za-z0-9]+:E=[0-9a-f]+:C=[0-9a-f]+:P=\d+:A=[\w\-]+:V=\d+:H=[0-9a-f]{32,}\b"), "block"),
     # P51B8-C: Indian PAN / grouped Aadhaar are PII like the
     # card shape below — redacted, not blocked.
     ("pan_card", re.compile(r"\b[A-Za-z]{5}[0-9]{4}[A-Za-z]\b"),

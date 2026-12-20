@@ -1448,6 +1448,72 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "project/database/app is hard to undo — confirm "
         "the recipient/target first.",
     ),
+    (
+        # P51B17-E: the next twins of the same acts, all
+        # allow-tier at base — message APIs beyond b9-b16
+        # (Loops transactional, APNs push, Rocket.Chat
+        # postMessage, Textlocal/Fast2SMS, Tidio reply —
+        # messages never auto-send), spend APIs (Crypto.com
+        # create-order, Airwallex payment intent), automation-
+        # activation twins (CodeBuild start-build, Cloud
+        # Build submit, Cloud Run jobs execute, Workflows
+        # run, Batch submit-job, ECS run-task, SNS publish,
+        # SQS send-message, EventBridge put-events, Azure
+        # containerapp job start, kubectl create job,
+        # Woodpecker pipelines, Gitea/Forgejo workflow
+        # dispatches, TeamCity buildQueue, AWX job-template
+        # launch — automations never auto-activate), deploy
+        # twins (docker/podman compose up — the tilt up
+        # precedent) and delete twins (Wrangler D1/R2 bucket
+        # delete, eksctl delete cluster). Reads stay allowed:
+        # GET endpoints and list/get commands.
+        "shell-guard/email-spend-publish-delete-b17",
+        re.compile(
+            r"\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:loops\.so/api/[^;&|]*/transactional\b"
+            r"|push\.apple\.com/3/device\b"
+            r"|/api/v1/chat\.postMessage\b"
+            r"|textlocal\.in/send\b"
+            r"|fast2sms\.com/[^;&|]*/bulk"
+            r"|tidio\.co/[^;&|]*/reply\b"
+            r"|crypto\.com/[^;&|]*/create-order\b"
+            r"|airwallex\.com/[^;&|]*/payment_intents/create\b"
+            r"|/api/repos/[^;&|]*/pipelines\b"
+            r"|/actions/workflows/[^;&|]*/dispatches\b"
+            r"|/app/rest/buildQueue\b"
+            r"|/job_templates/[^;&|]*/launch\b)"
+            r"[^;&|]*(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)[^;&|]*"
+            r"(?:loops\.so/api/[^;&|]*/transactional\b"
+            r"|push\.apple\.com/3/device\b"
+            r"|/api/v1/chat\.postMessage\b"
+            r"|textlocal\.in/send\b"
+            r"|fast2sms\.com/[^;&|]*/bulk"
+            r"|tidio\.co/[^;&|]*/reply\b"
+            r"|crypto\.com/[^;&|]*/create-order\b"
+            r"|airwallex\.com/[^;&|]*/payment_intents/create\b"
+            r"|/api/repos/[^;&|]*/pipelines\b"
+            r"|/actions/workflows/[^;&|]*/dispatches\b"
+            r"|/app/rest/buildQueue\b"
+            r"|/job_templates/[^;&|]*/launch\b)"
+            r"|\baws\s+(?:codebuild\s+start-build"
+            r"|batch\s+submit-job|ecs\s+run-task"
+            r"|sns\s+publish|sqs\s+send-message"
+            r"|events\s+put-events)\b"
+            r"|\bgcloud\s+(?:builds\s+submit"
+            r"|run\s+jobs\s+execute|workflows\s+run)\b"
+            r"|\baz\s+containerapp\s+job\s+start\b"
+            r"|\bkubectl\s+create\s+job\b"
+            r"|\b(?:docker|podman)(?:\s+|-)compose\s+up\b"
+            r"|\bwrangler\s+(?:d1\s+delete"
+            r"|r2\s+bucket\s+delete)\b"
+            r"|\beksctl\s+delete\s+cluster\b"),
+        "Sending email or a message, spending, publishing, "
+        "starting an automation/workflow or deleting a "
+        "project/database/app is hard to undo — confirm "
+        "the recipient/target first.",
+    ),
 ]
 
 # P51B2-C: safe mentions (one echo/grep/cat segment, no

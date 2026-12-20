@@ -319,6 +319,41 @@ export function deriveFocusRing(accentRgb, bgRgb) {
   return rgbToHex(...accentRgb);
 }
 
+/* P51B17-C: guard the ring across base+surface+elevated grounds. */
+export function deriveFocusRingForGrounds(accentRgb, grounds) {
+  const score = (rgb) => Math.min(
+    ...grounds.map((g) => contrastRatio(rgb, g)));
+  if (score(accentRgb) >= 3.5) return rgbToHex(...accentRgb);
+  const [h, sat, l] = rgbToHsl(accentRgb[0], accentRgb[1], accentRgb[2]);
+  let best = null;
+  for (let L = 0; L <= 100; L += 1) {
+    const rgb = hslToRgb(h, sat, L);
+    const sc = score(rgb);
+    const d = Math.abs(L - l);
+    if (!best || sc > best.sc + 0.001
+        || (Math.abs(sc - best.sc) <= 0.001 && d < best.d)) {
+      best = { rgb, sc, d };
+    }
+  }
+  return rgbToHex(...best.rgb);
+}
+
+function focusGrounds(map, themeName) {
+  const defaults = themeName === 'oled'
+    ? [[0, 0, 0], [5, 5, 5], [10, 10, 10]]
+    : (themeName === 'dark'
+      ? [[28, 26, 23], [35, 32, 27], [42, 38, 32]]
+      : [[243, 237, 224], [248, 243, 232], [252, 249, 241]]);
+  const names = ['--bg-base', '--bg-surface', '--bg-elevated'];
+  let anyCustom = false;
+  const grounds = names.map((name, i) => {
+    const parsed = parseColorToRgb(map[name] || '');
+    if (parsed && parsed[3] >= 1) { anyCustom = true; return parsed.slice(0, 3); }
+    return defaults[i];
+  });
+  return { grounds, anyCustom };
+}
+
 /**
  * Apply validated token overrides to the document root as inline custom
  * properties. Pass the raw stored setting string; invalid entries are
@@ -360,22 +395,28 @@ export function applyThemeTokens(stored) {
       const bgRgb = bg && bg[3] >= 1 ? bg.slice(0, 3)
         : themeName === 'oled' ? [0, 0, 0]
         : dark ? [28, 26, 23] : [243, 237, 224];
-      root.style.setProperty('--focus-ring',
-        deriveFocusRing(accentRgb.slice(0, 3), bgRgb));
+      const fg = focusGrounds(map, themeName);
+      root.style.setProperty('--focus-ring', fg.anyCustom
+        ? deriveFocusRingForGrounds(accentRgb.slice(0, 3), fg.grounds)
+        : deriveFocusRing(accentRgb.slice(0, 3), bgRgb));
     }
   } else {
     root.style.removeProperty('--accent-rgb');
     /* P51B16-C: custom --bg-base alone left the derived focus
-     * ring at 1.52-2.32:1; guard it (explicit ring still wins). */
+     * ring at 1.52-2.32:1; guard it (explicit ring still wins).
+     * P51B17-C: menu grounds alone left it at 1.75-2.2:1. */
     const bg = parseColorToRgb(map['--bg-base'] || '');
-    if (bg && bg[3] >= 1
+    const fg = focusGrounds(map, themeName);
+    if (fg.anyCustom
         && !Object.prototype.hasOwnProperty.call(map, '--focus-ring')
         && typeof getComputedStyle === 'function') {
       const accent = parseColorToRgb(
         getComputedStyle(root).getPropertyValue('--accent'));
       if (accent && accent[3] >= 1) {
-        root.style.setProperty('--focus-ring', deriveFocusRing(
-          accent.slice(0, 3), bg.slice(0, 3)));
+        root.style.setProperty('--focus-ring',
+          bg && bg[3] >= 1 && !map['--bg-surface'] && !map['--bg-elevated']
+            ? deriveFocusRing(accent.slice(0, 3), bg.slice(0, 3))
+            : deriveFocusRingForGrounds(accent.slice(0, 3), fg.grounds));
       }
     }
   }

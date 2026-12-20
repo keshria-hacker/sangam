@@ -131,19 +131,23 @@ _DATE_RE = re.compile(
     # dash/dot forms ("15-08-2026") extracted as nothing while
     # Analyze and the sheet already read them; a comma after
     # the Hindi month ("15 अगस्त, 2026") likewise.
-    + _EN_MONTHS + r"\s+\d{1,2}(?:st|nd|rd|th)?,?\s+\d{4}"
-    r"|\d{1,2}(?:st|nd|rd|th)?[\s\-]" + _EN_MONTHS
-    + r",?[\s\-]\d{4}"
+    # P51B17-B: "15/Aug/2026" (the slash form of the bank
+    # date) extracted as nothing in documents, charted as
+    # categories in Analyze and #VALUE! in the sheet, while
+    # "15-Aug-2026" worked everywhere.
+    + _EN_MONTHS + r"[\s/]+\d{1,2}(?:st|nd|rd|th)?,?[\s/]+\d{4}"
+    r"|\d{1,2}(?:st|nd|rd|th)?[\s\-/]" + _EN_MONTHS
+    + r",?[\s\-/]\d{4}"
     # P51B5-B: a Hindi date ("15 अगस्त 2026") extracted as
     # nothing while its English twin worked.
     # P51B15-B: the ordinal on a Hindi/Hinglish month date
     # ("15th agast 2026", "15th अगस्त 2026", "agast 15th
     # 2026") extracted as nothing while Analyze and the
     # sheet already read it and "15th August 2026" worked.
-    r"|\d{1,2}(?:st|nd|rd|th)?[\s\-]+(?:" + _HINDI_MONTHS
-    + r"|" + _HINGLISH_MONTHS + r"),?[\s\-]+\d{4}"
+    r"|\d{1,2}(?:st|nd|rd|th)?[\s\-/]+(?:" + _HINDI_MONTHS
+    + r"|" + _HINGLISH_MONTHS + r"),?[\s\-/]+\d{4}"
     r"|(?:" + _HINDI_MONTHS + r"|" + _HINGLISH_MONTHS
-    + r")\s+\d{1,2}(?:st|nd|rd|th)?,?\s+\d{4}"
+    + r")[\s/]+\d{1,2}(?:st|nd|rd|th)?,?[\s/]+\d{4}"
     # P51B16-B: day in words (see _DAY_WORD_VALUES).
     r"|" + _DAY_WORD + r"[\s\-]+(?:" + _EN_MONTHS
     + r"|" + _HINDI_MONTHS + r"|" + _HINGLISH_MONTHS

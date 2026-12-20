@@ -287,6 +287,47 @@ _SECRET_PATTERNS = [
     re.compile(r"\bsq0atp-[A-Za-z0-9_\-]{20,}"),
     re.compile(r"\bE21AA[A-Za-z0-9_\-]{20,}"),
     re.compile(r"\b(?=[A-Za-z0-9_\-]*\d)[A-Za-z0-9_\-]{24,28}\.[A-Za-z0-9_\-]{6}\.[A-Za-z0-9_\-]{27,}"),
+    # P51B17-E: bare shapes that rode through every list —
+    # Grafana eyJr service-account, crates.io cio, NuGet
+    # oy2, X/Twitter AAAA..%3D bearer, LinkedIn AQV/AQW,
+    # LaunchDarkly/SMTP2GO api-<hex>, Infisical st.,
+    # Buildkite bkua_, CircleCI CCIPAT_, Sonar sq[apu]_,
+    # Okta 00<40>, Stytch secret-token-, Courier pk_prod_,
+    # OneSignal os_v2_org_, SignalWire PT<hex>, legacy FCM
+    # AAAA..:APA91b, Runway/Retell key_<hex>, Appwrite
+    # standard_, Sanity sk<100+>, Wix IST.eyJ, WakaTime
+    # waka-<uuid>, Asana 0//2/ (1/ was known), Ably
+    # app.key:secret, fal uuid:hex, Unleash
+    # *:production.<hex>, WorkOS-class sk_<32 mixed> (the
+    # sk_ floor was 40) and Evernote S=..:H=<hex>.
+    # Mirrored exactly.
+    re.compile(r"\beyJrIjoi[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"\bcio(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{32}\b"),
+    re.compile(r"\boy2(?=[a-z0-9]*\d)[a-z0-9]{43}\b"),
+    re.compile(r"\bAAAA[A-Za-z0-9_\-]{20,}%3D[A-Za-z0-9_\-]{4,}"),
+    re.compile(r"\bAQ[VW](?=[A-Za-z0-9_\-]*\d)[A-Za-z0-9_\-]{40,}"),
+    re.compile(r"\bapi-[0-9a-f]{32,}\b"),
+    re.compile(r"\bst\.[0-9a-f]{32}\.[0-9a-f]{16}\.[0-9a-f]{32}\b"),
+    re.compile(r"\bbkua_[0-9a-f]{32,}\b"),
+    re.compile(r"\bCCIPAT_[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"\bsq[apu]_[0-9a-f]{32,}\b"),
+    re.compile(r"\b00(?=[A-Za-z0-9_\-]*\d)[A-Za-z0-9_\-]{40}\b"),
+    re.compile(r"\bsecret-token-(?:test|live)-[A-Za-z0-9_\-]{16,}"),
+    re.compile(r"\bpk_(?:prod|test)_[A-Za-z0-9]{24,}"),
+    re.compile(r"\bos_v2_org_[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"\bPT[0-9a-f]{32}\b"),
+    re.compile(r"\bAAAA[A-Za-z0-9_\-]{7,}:APA91b[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"\bkey_[0-9a-f]{32,}\b"),
+    re.compile(r"\bstandard_[0-9a-f]{64}\b"),
+    re.compile(r"\bsk(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{100,}\b"),
+    re.compile(r"\bIST\.eyJ[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"\bwaka_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b"),
+    re.compile(r"\b[0-2]/\d{10,}:[0-9a-f]{32}\b"),
+    re.compile(r"\b[A-Za-z0-9]{6}\.[A-Za-z0-9]{6}:[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:[0-9a-f]{32,}\b"),
+    re.compile(r"\b[\w\-]+:(?:production|development)\.[0-9a-f]{32,}\b"),
+    re.compile(r"\bsk_(?=[A-Za-z0-9]*\d)(?=[A-Za-z0-9]*[A-Z])(?=[A-Za-z0-9]*[a-z])[A-Za-z0-9]{32,}\b"),
+    re.compile(r"\bS=s\d+:U=[A-Za-z0-9]+:E=[0-9a-f]+:C=[0-9a-f]+:P=\d+:A=[\w\-]+:V=\d+:H=[0-9a-f]{32,}\b"),
     # P51B7-E: bare shapes that rode through — Google's new
     # AQ. Gemini key, Databricks dapi PAT, Brevo xkeysib-,
     # PostHog phx_ personal key, LaunchDarkly sdk- and

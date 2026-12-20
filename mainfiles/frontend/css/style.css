@@ -586,7 +586,7 @@ button[aria-disabled="true"]:not(.popover-option):not(.slash-item){opacity:.75; 
 .ds-guide-row{display:flex; flex-wrap:wrap; gap:var(--space-3); align-items:center; margin-top:var(--space-4);}
 .ds-guide-findings{margin:var(--space-4) 0 0; padding-left:var(--space-8); color:var(--text-secondary); font-size:var(--text-sm);}
 .ds-guide-findings li{margin-top:var(--space-2);}
-.ds-preview-viewport:focus-visible{outline:2px solid var(--accent); outline-offset:-2px;}
+.ds-preview-viewport:focus-visible{outline:2px solid var(--focus-ring); outline-offset:-2px;}
 .ds-frame{display:block; width:var(--ds-preview-width,100%); height:100%; min-height:400px; margin-inline:auto; border:none; background:var(--surface-raised);}
 
 /* ---------- Agent mode ---------- */
@@ -638,7 +638,7 @@ button[aria-disabled="true"]:not(.popover-option):not(.slash-item){opacity:.75; 
   background:var(--input-bg); border:1px solid var(--border-soft); border-radius:var(--radius-sm);
   padding:var(--space-5) var(--space-6); font-size:var(--text-body); color:var(--text-primary); resize:vertical; min-height:70px;
 }
-.ca-input-row textarea:focus{outline:none; border-color:var(--accent);}
+.ca-input-row textarea:focus:not(:focus-visible){outline:none; border-color:var(--accent);}
 .ca-controls{display:flex; gap:var(--space-5); align-items:center; flex-wrap:wrap;}
 /* P3-11: approval-gate fieldset on the Code Agent view (shown only
    with the lifecycle checkbox) and the live run board in the Runs
@@ -1667,7 +1667,7 @@ server auto-selected for the Code path or the artifact workspace. */
   margin: 0; /* Handled by .code-block wrapper */
 }
 .assistant-response pre[data-stream-code]{max-inline-size:100%; max-block-size:22rem; overflow:auto;}
-.assistant-response pre[data-stream-code]:focus-visible{outline:2px solid var(--accent); outline-offset:-2px;}
+.assistant-response pre[data-stream-code]:focus-visible{outline:2px solid var(--focus-ring); outline-offset:-2px;}
 
 /* Minimum touch targets for finger-sized controls inside messages.
    Inline content keeps compact sizing: the copy-code button stays 32px and
@@ -1732,19 +1732,19 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
 
 .assistant-response .table-scroll table, .msg-reasoning-content .table-scroll table { min-width: 100%; }
 .assistant-response .table-scroll, .msg-reasoning-content .table-scroll{max-width:100%; overflow-x:auto;}
-.assistant-response .table-scroll:focus-visible, .msg-reasoning-content .table-scroll:focus-visible{outline:2px solid var(--accent); outline-offset:-2px;}
+.assistant-response .table-scroll:focus-visible, .msg-reasoning-content .table-scroll:focus-visible{outline:2px solid var(--focus-ring); outline-offset:-2px;}
 .assistant-response .math-display, .msg-reasoning-content .math-display{display:block; max-width:100%; overflow-x:auto; white-space:nowrap;}
 .assistant-response .math-inline, .msg-reasoning-content .math-inline{display:inline-block; max-width:100%; overflow-x:auto; white-space:nowrap;}
-.assistant-response .math-inline:focus-visible, .msg-reasoning-content .math-inline:focus-visible{outline:2px solid var(--accent); outline-offset:-2px;}
+.assistant-response .math-inline:focus-visible, .msg-reasoning-content .math-inline:focus-visible{outline:2px solid var(--focus-ring); outline-offset:-2px;}
 .assistant-response .math-display > .katex-display, .msg-reasoning-content .math-display > .katex-display{min-inline-size:max-content;}
-.assistant-response .math-display:focus-visible, .msg-reasoning-content .math-display:focus-visible{outline:2px solid var(--accent); outline-offset:-2px;}
+.assistant-response .math-display:focus-visible, .msg-reasoning-content .math-display:focus-visible{outline:2px solid var(--focus-ring); outline-offset:-2px;}
 .assistant-response .copy-latex-btn, .msg-reasoning-content .copy-latex-btn{margin-inline:var(--space-2); vertical-align:middle;}
 .diagrams-preview svg{max-width:100%; height:auto; background:#fff; color:#222;}
 .mermaid-diagram .diagrams-preview{max-inline-size:100%; overflow-x:auto;}
 .mermaid-diagram .diagrams-preview svg{display:block; max-inline-size:none;}
-.mermaid-diagram .diagrams-preview:focus-visible{outline:2px solid var(--accent); outline-offset:-2px;}
+.mermaid-diagram .diagrams-preview:focus-visible{outline:2px solid var(--focus-ring); outline-offset:-2px;}
 .mermaid-diagram details pre{max-inline-size:100%; overflow-x:auto;}
-.mermaid-diagram details pre:focus-visible{outline:2px solid var(--accent); outline-offset:-2px;}
+.mermaid-diagram details pre:focus-visible{outline:2px solid var(--focus-ring); outline-offset:-2px;}
 .mermaid-diagram-text .mermaid-diagram-descr{white-space:pre-wrap;}
 .mermaid-diagram [role="status"]{margin:0;}
 .diagrams-preview svg text{fill:#222; font:var(--text-body) sans-serif;}
@@ -1767,7 +1767,7 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
 .insp-ev-item .citation-preview summary{cursor:pointer;}
 .insp-ev-item .citation-preview p{white-space:pre-wrap;}
 .chat-compare-evidence .citation-preview p{white-space:pre-wrap; overflow-wrap:anywhere;}
-.citation-item:focus{outline:2px solid var(--accent);}
+.citation-item:focus{outline:2px solid var(--focus-ring);}
 /* P4-G1 (G-08): jump-to-passage viewer — the cited chunk highlighted
    inside its neighbouring context, existing accent token only. */
 .citation-passage-dialog .passage-view mark{background:color-mix(in srgb, var(--accent) 28%, transparent); color:inherit; border-radius:var(--radius-xs); padding:0 var(--space-1);}
@@ -1823,7 +1823,7 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
 .files-workspace ul[aria-busy="true"]{opacity:.55;}
 [data-artifact-panel] li,#runHistory li{flex-wrap:wrap; overflow-wrap:anywhere;}
 [data-art-preview],[data-run-detail]{flex:1 0 100%; min-inline-size:0; max-inline-size:100%;}
-[data-art-preview]:focus-visible{outline:2px solid var(--accent); outline-offset:-2px;}
+[data-art-preview]:focus-visible{outline:2px solid var(--focus-ring); outline-offset:-2px;}
 [data-preview-close]{margin-block-start:var(--space-4);}
 .privacy-overview-grid{display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr)); gap:var(--space-6); margin-block:var(--space-6);}
 .privacy-overview-grid section{min-width:0; overflow-wrap:anywhere; border:1px solid var(--border); border-radius:var(--radius-md); padding:var(--space-6);}
@@ -2039,7 +2039,7 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
 .response-bar-chart thead th:nth-child(2){width:21%;}
 .response-line-chart{min-inline-size:0;max-inline-size:100%;}
 .chart-line-scroll{max-inline-size:100%;overflow-x:auto;direction:ltr;}
-.chart-line-scroll:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
+.chart-line-scroll:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px;}
 .response-line-chart svg{display:block;width:100%;min-width:480px;height:auto;}
 .response-line-chart svg text{fill:var(--text-secondary);font-size:var(--text-sm);}
 .chart-line-guide{stroke:var(--border-soft);}
@@ -2125,7 +2125,7 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
   border-radius:var(--radius-sm); padding:var(--space-5) var(--space-6); font-size:var(--text-body); color:var(--text-primary);
   font-family:var(--font-body); line-height:1.5; min-height:80px; box-sizing:border-box; margin-top:var(--space-3);
 }
-.msg.user .msg-edit-textarea:focus{outline:none; border-color:var(--accent); box-shadow:0 0 0 2px rgba(var(--accent-rgb),.12);}
+.msg.user .msg-edit-textarea:focus:not(:focus-visible){outline:none; border-color:var(--accent); box-shadow:0 0 0 2px rgba(var(--accent-rgb),.12);}
 .msg.user .msg-edit-actions{display:flex; gap:var(--space-3); margin-top:var(--space-4);}
 .msg.user .msg-edit-actions button{padding:var(--space-3) var(--space-7); border-radius:var(--radius-xs); font-size:var(--text-meta); font-weight:500; cursor:pointer; transition:background 150ms ease;}
 .msg.user .msg-edit-save{background:var(--accent); color:var(--on-accent); border:none;}
@@ -2280,7 +2280,7 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
    showing where the work happens — one calm marigold outline that
    settles away, never a glow or a loop (DESIGN.md motion law). */
 .surface-highlight {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 3px;
   border-radius: var(--radius-sm);
   transition: outline-color 300ms ease;
@@ -2792,7 +2792,7 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
 }
 .send-btn:hover{background:color-mix(in srgb, var(--accent) 86%, var(--bg-surface)); box-shadow:0 2px 6px rgba(var(--accent-rgb),.3);}
 .send-btn:active{transform:scale(.92);}
-.send-btn:focus-visible{outline:none; box-shadow:var(--shadow-2), 0 0 0 3px rgba(var(--accent-rgb),.65);}
+.send-btn:focus-visible{outline:none; box-shadow:var(--shadow-2), 0 0 0 3px var(--focus-ring);}
 .send-btn:disabled{background:var(--bg-elevated-2); color:var(--text-disabled); cursor:not-allowed; box-shadow:none;}
 
 /* Stop button — replaces the send button while generating (see chat.js setSendButtonState) */
@@ -2806,7 +2806,7 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
 }
 :is(#stopBtn, .chat-stop-btn):hover{background:var(--danger-strong); box-shadow:0 2px 6px rgba(var(--danger-rgb),.3);}
 :is(#stopBtn, .chat-stop-btn):active{transform:scale(.92);}
-:is(#stopBtn, .chat-stop-btn):focus-visible{outline:none; box-shadow:var(--shadow-2), 0 0 0 3px rgba(var(--danger-rgb),.6);}
+:is(#stopBtn, .chat-stop-btn):focus-visible{outline:none; box-shadow:var(--shadow-2), 0 0 0 3px var(--focus-ring);}
 
 .composer-controls{display:flex; align-items:center; gap:var(--space-4); padding:var(--space-2) var(--space-1) 0; flex-wrap:wrap; position:relative;}
 
@@ -2830,7 +2830,7 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
 }
 .pill-control:hover{background:var(--bg-hover); border-color:var(--text-tertiary);}
 .pill-control:active{background:var(--bg-active); border-color:var(--accent);}
-.pill-control:focus-visible{border-color:var(--accent); box-shadow:0 0 0 3px rgba(var(--accent-rgb),.55); outline:none;}
+.pill-control:focus-visible{border-color:var(--accent); box-shadow:0 0 0 3px var(--focus-ring); outline:none;}
 .pill-control i{font-size:var(--text-xs); transition:color var(--dur-fast) var(--ease);}
 .pill-control b{color:var(--text-primary); font-weight:600;}
 .toggle-pill{cursor:pointer; user-select:none;}
@@ -3138,7 +3138,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
   background:var(--input-bg); border:1px solid var(--border-soft); border-radius:var(--radius-sm);
   padding:var(--space-5) var(--space-6); font-size:var(--text-body); color:var(--text-primary); resize:vertical; min-height:64px;
 }
-.teams-controls textarea:focus{outline:none; border-color:var(--accent);}
+.teams-controls textarea:focus:not(:focus-visible){outline:none; border-color:var(--accent);}
 .teams-controls .btn-primary{align-self:flex-end;}
 .team-synthesis h4,.team-specialists h4{font-size:var(--text-xs); text-transform:uppercase; letter-spacing:.05em; color:var(--text-tertiary); margin:0 0 var(--space-4);}
 .team-synthesis{padding-bottom:var(--space-3); border-bottom:1px solid var(--border-soft);}
@@ -3172,7 +3172,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .tm-card strong{overflow-wrap:anywhere;}
 .tm-monitor-table{width:100%; border-collapse:collapse; font-size:var(--text-sm);}
 .tm-monitor-table th,.tm-monitor-table td{padding:var(--space-3); border-bottom:1px solid var(--border-soft); text-align:left; vertical-align:middle;}
-.team-card-body:focus-visible{outline:2px solid var(--accent); outline-offset:-2px;}
+.team-card-body:focus-visible{outline:2px solid var(--focus-ring); outline-offset:-2px;}
 .provider-health{font-size:var(--text-xs); padding:var(--space-1) var(--space-3); border-radius:var(--radius-pill);}
 
 /* ---------- Compare / Arena ---------- */
@@ -3192,7 +3192,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .cmp-status{font-size:var(--text-xs); color:var(--text-tertiary);}
 .cmp-card-body{padding:var(--space-4) var(--space-6); font-size:var(--text-sm); max-height:400px; overflow-y:auto; white-space:pre-wrap; flex:1; min-height:120px;}
 .cmp-card-body.assistant-response{white-space:normal;}
-.cmp-card-body:focus-visible{outline:2px solid var(--accent); outline-offset:-2px;}
+.cmp-card-body:focus-visible{outline:2px solid var(--focus-ring); outline-offset:-2px;}
 .cmp-card-foot{padding:var(--space-4) var(--space-6); border-top:1px solid var(--border-soft); display:flex; justify-content:flex-end;}
 .cmp-card-foot.hidden{display:none;}
 .cmp-arena{border-top:1px solid var(--border-soft); padding-top:var(--space-6);}
@@ -3214,7 +3214,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
   background:var(--input-bg); border:1px solid var(--border-soft); border-radius:var(--radius-sm);
   padding:var(--space-5) var(--space-6); font-size:var(--text-body); color:var(--text-primary); resize:vertical; min-height:56px;
 }
-.learn-answer textarea:focus{outline:none; border-color:var(--accent);}
+.learn-answer textarea:focus:not(:focus-visible){outline:none; border-color:var(--accent);}
 .learn-answer .btn-secondary{align-self:flex-end;}
 .learn-feedback{border-top:1px solid var(--border-soft); padding-top:var(--space-5); font-size:var(--text-body); line-height:1.6;}
 .learn-feedback h4{font-size:var(--text-xs); text-transform:uppercase; letter-spacing:.05em; color:var(--text-tertiary); margin:0 0 var(--space-4);}
@@ -3342,7 +3342,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .auth-card p{margin:0;color:var(--text-secondary);font-size:var(--text-sm);line-height:1.5}
 .auth-card label{margin-top:var(--space-3);color:var(--text-secondary);font-size:var(--text-meta);font-weight:600}
 .auth-card input{width:100%;box-sizing:border-box;margin-top:var(--space-3);border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--input-bg);color:var(--text-primary);padding:var(--space-6) var(--space-6);font:var(--text-body) var(--font-body)}
-.auth-card input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 2px rgba(var(--accent-rgb),.12);}
+.auth-card input:focus:not(:focus-visible){outline:none;border-color:var(--accent);box-shadow:0 0 0 2px rgba(var(--accent-rgb),.12);}
 .auth-submit{margin-top:var(--space-4);border:0;border-radius:var(--radius-sm);background:var(--accent);color:var(--on-accent);padding:var(--space-6) var(--space-7);font-weight:700;cursor:pointer;transition:filter var(--dur-fast) var(--ease);}
 
 .auth-error{color:var(--danger)!important}
@@ -3355,7 +3355,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .auth-alt-form p{margin:0;color:var(--text-secondary);font-size:var(--text-sm);line-height:1.5}
 .auth-alt-form label{margin-top:var(--space-3);color:var(--text-secondary);font-size:var(--text-meta);font-weight:600}
 .auth-alt-form input{width:100%;box-sizing:border-box;margin-top:var(--space-3);border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--input-bg);color:var(--text-primary);padding:var(--space-6) var(--space-6);font:var(--text-body) var(--font-body)}
-.auth-alt-form input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 2px rgba(var(--accent-rgb),.12);}
+.auth-alt-form input:focus:not(:focus-visible){outline:none;border-color:var(--accent);box-shadow:0 0 0 2px rgba(var(--accent-rgb),.12);}
 .auth-token-box{margin-top:var(--space-2);padding:var(--space-7);background:var(--bg-elevated-2);border:1px solid var(--border);border-radius:var(--radius-sm);display:flex;flex-direction:column;gap:var(--space-5)}
 .auth-token-box p{margin:0;font-size:var(--text-meta);color:var(--text-secondary)}
 .auth-token-box code{display:block;padding:var(--space-5);background:var(--bg-base);border:1px dashed var(--border);border-radius:var(--radius-sm);font:var(--text-meta)/1.5 var(--font-mono);color:var(--accent);word-break:break-all;user-select:all}
@@ -3783,7 +3783,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .learn-roundtable-turn{border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-5);}
 .learn-roundtable-turn strong{font-size:var(--text-sm);}
 .learn-roundtable-summary{margin-top:var(--space-5); font-size:var(--text-body); line-height:1.6;}
-.learn-deck:focus{outline:2px solid var(--accent); outline-offset:2px;}
+.learn-deck:focus{outline:2px solid var(--focus-ring); outline-offset:2px;}
 .learn-deck-slide{border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-6); background:var(--surface-raised);}
 .learn-deck-slide h5{font-size:var(--text-base); margin:0 0 var(--space-3);}
 .learn-deck-nav{display:flex; gap:var(--space-4); margin-top:var(--space-4);}
@@ -5006,7 +5006,7 @@ html[data-script="nastaliq"] button,html[data-script="nastaliq"] input{line-heig
 .poster-stage-frame{margin-inline:auto; position:relative;}
 .poster-stage{--poster-scale:1; position:absolute; inset:0 auto auto 0; transform-origin:top left;
   overflow:hidden; touch-action:none; outline-offset:2px;}
-.poster-stage:focus-visible{outline:2px solid var(--accent);}
+.poster-stage:focus-visible{outline:2px solid var(--focus-ring);}
 .poster-stage-scroll:focus-visible{outline:2px solid var(--focus-ring);outline-offset:-2px;}
 .poster-stage-transparent{background:repeating-conic-gradient(var(--bg-elevated-2) 0% 25%, var(--bg-elevated) 0% 50%) 0 0/24px 24px;}
 .poster-stage-empty{position:absolute; inset:0; display:flex; align-items:center;
@@ -5141,8 +5141,8 @@ body[data-pref-composer-show-temporary="false"] [data-chat-field="chatTemporaryB
 body[data-pref-composer-show-activity="false"] .composer-popover-wrap:has(>#runsBtn),
 body[data-pref-composer-show-token-counter="false"] .token-counter{display:none}
 /* Send quiet while empty, still clickable (focuses the box). */
-.send-btn[data-empty="true"]{background:var(--bg-elevated-2);color:var(--text-secondary);box-shadow:none;cursor:text}
-.send-btn[data-empty="true"]:hover{background:var(--bg-hover);box-shadow:none}
+.send-btn[data-empty="true"]:not(:focus-visible){background:var(--bg-elevated-2);color:var(--text-secondary);box-shadow:none;cursor:text}
+.send-btn[data-empty="true"]:hover:not(:focus-visible){background:var(--bg-hover);box-shadow:none}
 .send-btn[data-sending="true"]{opacity:.55;cursor:progress}
 
 /* P39-CHATFIX: calm composer + model box. Primary controls only in
@@ -6441,8 +6441,8 @@ input[type="range"]{accent-color:var(--accent);}
 .auth-card input,.auth-alt-form input{margin:0;min-height:48px;
   padding:var(--space-6) var(--space-7);border-radius:var(--radius-10);
   font-size:var(--text-base);line-height:1.4;}
-.auth-card input:focus,.auth-alt-form input:focus,
-.auth-welcome-langrow select:focus{outline:none;border-color:var(--accent);
+.auth-card input:focus:not(:focus-visible),.auth-alt-form input:focus:not(:focus-visible),
+.auth-welcome-langrow select:focus:not(:focus-visible){outline:none;border-color:var(--accent);
   box-shadow:0 0 0 3px rgba(var(--accent-rgb),.16);}
 .auth-field .auth-note{font-size:var(--text-meta)!important;line-height:1.5;}
 
