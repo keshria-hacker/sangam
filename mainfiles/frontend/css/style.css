@@ -355,11 +355,7 @@ a{color:var(--accent);}
 .studio-preview .studio-preview-btn{display:inline-flex; align-items:center; cursor:default;} /* FIX42-D: preview, not a button — no pointer */
 .studio-preview-badge{background:var(--accent); color:var(--on-accent); border-radius:var(--radius-pill); padding:var(--space-2) var(--space-4); font-size:var(--text-sm); font-weight:600;}
 .studio-warning{color:var(--warning); font-weight:600;}
-/* FIN-3 (D-FIN-3-1/2): the Accent section — free picker + hex/rgb field
-   + preset swatches. A swatch shows its preset's own shade: the dot
-   colour is a custom-property definition (token definitions, never a
-   hardcoded usage), light shade by default, dark shade under
-   [data-theme="dark"]. The pressed swatch is the active preset. */
+
 .studio-accent{margin-top:var(--space-6); border-top:1px solid var(--border-soft); padding-top:var(--space-4);}
 .studio-accent-row{align-items:center;}
 .studio-accent-swatches{display:inline-flex; flex-wrap:wrap; gap:var(--space-2);}
@@ -4116,11 +4112,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .insp-ev-item span { color: var(--text-tertiary); margin-left: var(--space-3); }
 
 /* ---------- UI-simplify Batch A ---------- */
-/* Shared "Advanced / More" pattern for later batches: use a plain
-   <details class="advanced-section"><summary>Advanced</summary>…</details>.
-   No JS and no further CSS edits needed — the browser handles open/close,
-   and every capability inside stays reachable (one click on the summary).
-   Do NOT use this class to remove a capability; it only collapses it. */
+
 .advanced-section{border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-5) var(--space-7); margin-top:var(--space-6); background:var(--surface-raised);}
 .advanced-section > summary{cursor:pointer; font-size:var(--text-sm); font-weight:600; color:var(--text-secondary); list-style-position:inside;}
 .advanced-section[open] > summary{margin-bottom:var(--space-5); color:var(--text-primary);}
@@ -4923,11 +4915,7 @@ a.btn-secondary,a.btn-primary{display:inline-flex; align-items:center;}
   border:solid var(--on-accent); border-width:0 2px 2px 0; transform:rotate(45deg);
 }
 
-/* ===== P9-I18N: script font stacks + language picker =====
-   Offline-first: system fonts only, never a CDN. Each stack names the
-   common Windows/macOS/Android/Linux faces for the script, then falls
-   back to the platform sans; a device without the script still gets
-   correct Unicode via browser fallback. Latin keeps Inter/Sora. */
+
 html[data-script="devanagari"]{--font-body:'Nirmala UI','Mangal','Devanagari MT','Noto Sans Devanagari','Hind',ui-sans-serif,system-ui,sans-serif;--font-display:'Nirmala UI','Noto Sans Devanagari',ui-sans-serif,system-ui,sans-serif;}
 html[data-script="bengali"]{--font-body:'Nirmala UI','Shonar Bangla','Bangla MN','Noto Sans Bengali','Hind Siliguri',ui-sans-serif,system-ui,sans-serif;--font-display:'Nirmala UI','Noto Sans Bengali',ui-sans-serif,system-ui,sans-serif;}
 html[data-script="tamil"]{--font-body:'Nirmala UI','Latha','Tamil MN','Noto Sans Tamil','Catamaran',ui-sans-serif,system-ui,sans-serif;--font-display:'Nirmala UI','Noto Sans Tamil',ui-sans-serif,system-ui,sans-serif;}
@@ -5296,12 +5284,7 @@ body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="no
   img,video,canvas,table{max-width:100%;}
 }
 
-/* P40-UI33-MOBILE: the P39 phone floors missed chat-owned targets
-   (recorded leftover: send 40px — a later base rule beat the 44px
-   phone rule — scroll-to-latest 36px, sidebar hint link 36px, toast
-   close 32px wide, chat menu 40px) and primary buttons stayed 40px
-   on coarse pointers. One floor, coarse pointers only; desktop and
-   the compact composer are unchanged. */
+
 @media (pointer:coarse){
   .send-btn,.composer-attach,#stopBtn,.chat-stop-btn{width:44px;height:44px;min-width:44px;min-height:44px;}
   .scroll-bottom-btn{width:44px;height:44px;}
@@ -5372,12 +5355,7 @@ body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="no
   .files-workspace summary{min-height:44px;}
 }
 
-/* ---------- P46-CHAT: calm chat experience ----------
-   Abhishek's Phase 44 retest: double Thinking animation, counters
-   in the header, cluttered toolbar/composer, wasted space. One
-   expandable Thinking panel, one quiet control row, tighter
-   rhythm. Customization prefs (composer size/density/show-*)
-   still apply on top of these defaults. */
+
 
 /* Thinking/activity panel: plain summary, one pulsing dot while
    waiting, still while writing; steps on a quiet left rail. */
@@ -5565,12 +5543,7 @@ li.thinking-step-done .thinking-step-text{color:var(--text-tertiary);}
   /* FIX48-C: textarea label is the flex item; widen it. */
   .kn-mem-controls > label:has(> textarea){flex:1 1 12rem;min-width:0;}
 }
-/* FIX2-SCREENS: layout shift on first open (measured CLS Home
-   0.39 desktop / 0.71 mobile, Library Skills 0.56/0.58, Night
-   0.24/0.33, Calendar 0.25/0.20, Reference mobile 0.24). Async
-   sections reserve close to their settled fresh height so content
-   below does not jump; the 200px Home loading block collapsed to
-   a one-line empty state. Reserves are minimums only. */
+
 .home-recent .loading,.home-cards .loading{height:auto;min-height:3.5rem;}
 #homeEveryday{min-height:24rem;}
 #homeStarts{min-height:15.5rem;}
@@ -5773,11 +5746,7 @@ li.thinking-step-done .thinking-step-text{color:var(--text-tertiary);}
    shifting Drafts 6px (CLS 0.116 from that alone, desktop). */
 @media (min-width:761px){.email-layout{min-height:26.45rem;}}
 
-/* FIX5-SCREENS (fix-and-perfect round 5): CLS toward <0.05, measured
-   fresh-page desktop 1280 + mobile 390, normal and 700ms-delayed API.
-   The big win is in surface.js (enhance before paint); these are the
-   remaining measured bounces. Reserves are loading-state or settled
-   minimums, so settled screens keep no large blank tail. */
+
 /* Knowledge header (mobile): stats chips arrived with width and
    wrapped to a new row, pushing tabs + panel down 58px (slow-API
    CLS 0.041). Give the stats their own row from first paint; the
@@ -6157,11 +6126,7 @@ input[type="range"]{accent-color:var(--accent);}
    backend + Chromium 1920..480 + short windows, internal shots).
    Phone (<=480px) layout the owner called okay is untouched. */
 
-/* 1. Scroll-to-latest sat ON the composer (bottom:14px of the whole
-   chat view; measured y850-886 over a composer at y773-890, covering
-   Format). It now floats above the composer; autoscroll.js sets the
-   exact offset from the composer-wrap height as it grows (chips,
-   follow-ups, multiline), this is the pre-JS resting place. */
+
 .scroll-bottom-btn{bottom:calc(100px + var(--space-6));}
 @media (max-width:640px){.scroll-bottom-btn{bottom:calc(142px + var(--space-6));}}
 
@@ -6582,11 +6547,7 @@ input[type="range"]{accent-color:var(--accent);}
    css/surfaces.css (async, FIX13 seam). */
 
 /* FIX14-UI: premium reference-based placement (docs/planning/f */
-/* Profile popup: FIX13-UITABS (260px column width, 36px menu rows)
-   and FIX13-UIWELCOME (248px, 40px rows) conflicted; the seam's
-   brace accident silently picked UITABS on desktop and UIWELCOME on
-   phones. One deliberate rhythm now: column width, menu rows,
-   44px on coarse pointers; UIWELCOME header/avatar/padding stay. */
+
 .profile-popup,.profile-popup-card{width:min(260px,calc(100vw - 20px));}
 .profile-popup-item{min-height:36px;}
 @media (pointer:coarse){.profile-popup-item{min-height:44px;}}
@@ -6765,23 +6726,13 @@ input[type="range"]{accent-color:var(--accent);}
    one group, menus anchor chevrons to the menu edge, hover states
    exist on every control, message chrome says each fact once. */
 @media (min-width:641px){
-  /* 1. Welcome group floated mid-screen: greeting y325, hints end
-     y578, composer y790 — a 212px void between the group and the
-     box it belongs to. Anchor the group to the composer (calm
-     paper above, like the reference centred group), and starters
-     were 12.1px text in 58px cards: body size now. Key hints
-     11px -> 12px. */
+  
   .chat-scroll:has(.welcome-screen:not(.hidden)) .chat-column{
     justify-content:flex-end;}
   .suggestion-card{
     font-size:calc(var(--text-base) * var(--font-scale));}
   .welcome-keyhints{font-size:var(--text-meta);}
-  /* 2. Composer labelled pills had no hover: the desktop
-     transparent-background rule (same specificity, later) killed
-     .pill-control:hover, so More/Format stayed transparent while
-     model/attach/sources filled. One hover for the whole row.
-     The model status dot also sat between name and chevron
-     ("Mock - v"); a status mark leads its label. */
+  
   .composer-controls>.pill-control:hover{
     background:var(--bg-hover);color:var(--text-primary);}
   .composer-controls .model-selector-btn .status-dot{
@@ -6970,12 +6921,7 @@ input[type="range"]{accent-color:var(--accent);}
 @media (min-width:641px) and (pointer:fine){
   .format-bar-btn{min-width:32px;min-height:32px;padding:var(--space-2);}
 }
-/* FIX21-UI: screens premium placement (docs/planning/fix21/).
-   Desktop only; phone untouched. Measured before at 1440px:
-   tab-picker page rows (Work/Create/Knowledge) squeezed a title
-   plus description into the 40px single-line row height; the
-   sidebar empty-state link text sat 5px left of the hint text
-   above it (negative margin + inline padding). */
+
 @media (min-width:641px){
   .tab-picker-menu .tab-picker-list button:has(.tab-picker-page-text small){
     min-height:52px;}
