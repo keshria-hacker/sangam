@@ -937,6 +937,7 @@ export function renderThemeTokensSection(container) {
       ['floatingQuickActions', 'Selection actions', [[true, 'Show'], [false, 'Hide']]],
       ['displayUsername', 'Your name on messages', [[false, '“You”'], [true, 'My name']]],
       ['quoteStyle', 'Quote into draft as', [['quote', 'Quote marks'], ['plain', 'Plain words']]],
+      ['chatDirection', 'Message direction', [['auto', 'Automatic'], ['ltr', 'Left to right'], ['rtl', 'Right to left']]],
     ]],
     ['Space & corners', [
       ['density', 'Spacing', [['compact', 'Compact'], ['comfortable', 'Comfortable'], ['roomy', 'Roomy']]],
@@ -1136,7 +1137,7 @@ export function renderThemeTokensSection(container) {
   wrap.querySelector('[data-appearance-reset-all]').addEventListener('click', async () => {
     const ok = await showConfirmDialog({
       title: 'Reset design to the Sangam default?',
-      message: 'Resets mode, accent and your own colours, text, spacing and corners, messages, tab bar, sidebar and panels, background artwork, welcome screen, message box, motion and comfort choices to the Sangam default. Your saved themes and chats are kept.',
+      message: 'Resets mode, accent and your own colours, text, spacing and corners, messages, tab bar, sidebar and panels, background artwork, welcome screen, message box, announcement banner, motion and comfort choices to the Sangam default. Your saved themes and chats are kept.',
       confirmLabel: 'Reset design',
       danger: false,
     });
@@ -1148,6 +1149,10 @@ export function renderThemeTokensSection(container) {
     for (const key of [...new Set([...LOOK_KEYS, 'theme', 'accentColor',
       'tabBarStyle', 'tabBarOpacity', 'chatBackgroundImage',
       'composerPlaceholder', 'hapticFeedback', 'customCssEnabled',
+      // P51B11-C: the banner is the user's own words (like the
+      // message-box words above) — reset clears it, a saved theme
+      // never exports it.
+      'announcementBanner', 'announcementBannerType',
       'customThemeTokens'])]) {
       setSetting(key, getDefault(key));
     }
