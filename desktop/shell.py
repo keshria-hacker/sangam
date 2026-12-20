@@ -1772,11 +1772,19 @@ class _TrailingThrottle:
             wait = self._interval - (now - self._last)
             if wait <= 0:
                 self._last = now
-                self._fn()  # under RLock: see P51B30-D above
+                self._run()  # under RLock: see P51B30-D above
             elif self._timer is None:
                 self._timer = threading.Timer(wait, self._trailing)
                 self._timer.daemon = True
                 self._timer.start()
+
+    def _run(self) -> None:
+        # P51B31-D: a failing geometry/icon capture must not
+        # propagate into the pywebview resized/moved event chain
+        # (leading) or kill the timer thread with a traceback
+        # (trailing); the next event re-captures anyway.
+        with contextlib.suppress(Exception):
+            self._fn()
 
     def _trailing(self) -> None:
         with self._lock:
@@ -1784,7 +1792,7 @@ class _TrailingThrottle:
             if self._cancelled:
                 return
             self._last = time.monotonic()
-            self._fn()  # under RLock: cancel waits for in-flight
+            self._run()  # under RLock: cancel waits for in-flight
 
 
 def _eval_js_async(window, script: str, key: str | None = None) -> None:
