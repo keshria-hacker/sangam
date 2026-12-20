@@ -1732,6 +1732,9 @@ def _quantity_chem_pi(cleaned: str) -> str:
     cleaned = _sub(
         rf"\b(?:sava|sawa|savaa)\s+{unit}\b",
         "1\u00bc \\1", cleaned, flags=re.IGNORECASE)
+    cleaned = _sub(  # P51B26-A paune kilo beside pauna kilo
+        rf"\bpaune\s+{unit}\b",
+        "\u00be \\1", cleaned, flags=re.IGNORECASE)
     hi = "|".join(_HI_NUMS)
     cleaned = _sub(
         rf"\b(?:sava|sawa|savaa)\s+({hi})\s+{unit}\b",
@@ -1745,8 +1748,8 @@ def _quantity_chem_pi(cleaned: str) -> str:
         rf"\bpaune\s+({hi})\s+{unit}\b",
         lambda m: f"{_HI_NUMS[m.group(1).lower()] - 1}\u00be "
         f"{m.group(2)}", cleaned, flags=re.IGNORECASE)
-    sau = {"aadha": 50, "adha": 50, "paav": 25, "sava": 125,
-           "sawa": 125, "dedh": 150, "dhai": 250}
+    sau = {"aadha": 50, "adha": 50, "paav": 25, "paune": 75,
+           "sava": 125, "sawa": 125, "dedh": 150, "dhai": 250}
     cleaned = _sub(
         rf"\b({'|'.join(sau)})\s+sau\b",
         lambda m: str(sau[m.group(1).lower()]), cleaned,
@@ -1761,6 +1764,27 @@ def _quantity_chem_pi(cleaned: str) -> str:
             lambda m, _a=_add: str(
                 _HI_NUMS[m.group(1).lower()] * 100 + _a),
             cleaned, flags=re.IGNORECASE)
+    # P51B26-A: "dedh hazaar"/"saadhe teen lakh" stayed words
+    # beside "dedh sau" -> 150. Same fraction words anchored by
+    # hazaar/lakh; bare "do hazaar rupaye" still stays words.
+    for _scale_word, _scale in (("hazaar", 1000),
+                                ("lakh", 100000)):
+        _frac = {"aadha": 0.5, "adha": 0.5, "paav": 0.25,
+                 "paune": 0.75, "sava": 1.25, "sawa": 1.25,
+                 "dedh": 1.5, "dhai": 2.5}
+        cleaned = _sub(
+            rf"\b({'|'.join(_frac)})\s+{_scale_word}\b",
+            lambda m, _f=_frac, _sc=_scale: str(
+                int(_f[m.group(1).lower()] * _sc)),
+            cleaned, flags=re.IGNORECASE)
+        for _pat, _addf in ((r"saadhe|saade|sadhe|sade", 0.5),
+                            (r"sava|sawa|savaa", 0.25),
+                            (r"paune", -0.25)):
+            cleaned = _sub(
+                rf"\b(?:{_pat})\s+({hi})\s+{_scale_word}\b",
+                lambda m, _a=_addf, _sc=_scale: str(int(
+                    (_HI_NUMS[m.group(1).lower()] + _a) * _sc)),
+                cleaned, flags=re.IGNORECASE)
     # P51B18-A: "do sau minute" landed "Do 100 minute" and
     # "teen sau kilo" "Teen 100 kg" — the multiplier before sau
     # was dropped beside plain "sau minute" -> 100. A unit or

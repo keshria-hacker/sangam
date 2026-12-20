@@ -645,10 +645,15 @@ function cleanBrowserDictation(raw) {
     .replace(rx(`\\b(?:sava|sawa|savaa)\\s+(${hiRe})\\s+${qU}\\b`), (m, n, u) => `${hiN[n.toLowerCase()]}¼ ${u}`)
     .replace(rx(`\\b(?:saadhe|saade|sadhe|sade)\\s+(${hiRe})\\s+${qU}\\b`), (m, n, u) => `${hiN[n.toLowerCase()]}½ ${u}`) // P51B23-A saadhe/sawa quantity
     .replace(rx(`\\bpaune\\s+(${hiRe})\\s+${qU}\\b`), (m, n, u) => `${hiN[n.toLowerCase()] - 1}¾ ${u}`)
-    .replace(/\b(aadha|adha|paav|sava|sawa|dedh|dhai)\s+sau\b/gi, (m, f) => ({ aadha:50, adha:50, paav:25, sava:125, sawa:125, dedh:150, dhai:250 })[f.toLowerCase()])
+    .replace(/\b(aadha|adha|paav|paune|sava|sawa|dedh|dhai)\s+sau\b/gi, (m, f) => ({ aadha:50, adha:50, paav:25, paune:75, sava:125, sawa:125, dedh:150, dhai:250 })[f.toLowerCase()])
     .replace(rx(`\\b(?:saadhe|saade|sadhe|sade)\\s+(${hiRe})\\s+sau\\b`), (m,n)=>`${hiN[n.toLowerCase()]*100+50}`) // P51B24-A saadhe sau
     .replace(rx(`\\b(?:sava|sawa|savaa)\\s+(${hiRe})\\s+sau\\b`), (m,n)=>`${hiN[n.toLowerCase()]*100+25}`)
     .replace(rx(`\\bpaune\\s+(${hiRe})\\s+sau\\b`), (m,n)=>`${hiN[n.toLowerCase()]*100-25}`)
+    .replace(rx(`\\bpaune\\s+${qU}\\b`), '¾ $1') // P51B26-A paune kilo/hazaar/lakh
+    .replace(/\b(aadha|adha|paav|paune|sava|sawa|dedh|dhai)\s+(hazaar|lakh)\b/gi, (m,f,w)=>`${Math.round({aadha:.5,adha:.5,paav:.25,paune:.75,sava:1.25,sawa:1.25,dedh:1.5,dhai:2.5}[f.toLowerCase()]*(w.toLowerCase()==='lakh'?100000:1000))}`)
+    .replace(rx(`\\b(?:saadhe|saade|sadhe|sade)\\s+(${hiRe})\\s+(hazaar|lakh)\\b`), (m,n,w)=>`${Math.round((hiN[n.toLowerCase()]+.5)*(w.toLowerCase()==='lakh'?100000:1000))}`)
+    .replace(rx(`\\b(?:sava|sawa|savaa)\\s+(${hiRe})\\s+(hazaar|lakh)\\b`), (m,n,w)=>`${Math.round((hiN[n.toLowerCase()]+.25)*(w.toLowerCase()==='lakh'?100000:1000))}`)
+    .replace(rx(`\\bpaune\\s+(${hiRe})\\s+(hazaar|lakh)\\b`), (m,n,w)=>`${Math.round((hiN[n.toLowerCase()]-.25)*(w.toLowerCase()==='lakh'?100000:1000))}`)
     .replace(/\b(ek|do|teen|chaar|paanch|chhe|chhah|saat|aath|nau)\s+sau\s+(?=(?:kilo|gram|litre|liter|minutes?|seconds?|ghanta|ghante|metres?|meters?|kilometres?|kilometers?|percent)\b)/gi, (m,n)=>`${hiN[n.toLowerCase()]*100} `) // P51B18-A do sau
     .replace(/\b(aadha|aadhi|chauthai|paav)\s+hissa\b/gi, (m,f)=>`${{aadha:'½',aadhi:'½',chauthai:'¼',paav:'¼'}[f.toLowerCase()]} hissa`).replace(/\b(ek|do)\s+tihaai\b/gi, (m,n)=>n.toLowerCase()==='ek'?'⅓':'⅔') // P51B18-A hissa
     .replace(/(आधा|पाव|सवा|डेढ़|ढाई)\s+(किलो|ग्राम|लीटर|घंटा|घंटे)/g, (m, f, u) => `${({ 'आधा':'½', 'पाव':'¼', 'सवा':'1¼', 'डेढ़':'1½', 'ढाई':'2½' })[f]} ${u}`)
