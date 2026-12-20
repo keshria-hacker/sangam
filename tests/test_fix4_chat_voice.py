@@ -244,7 +244,8 @@ def test_stopped_reply_settles_thinking_label():
     chat = _read("features/chat/chat.js")
     assert "setThinkingPhase(typingNode, 'stopped', elapsedSec)" in chat
     view = _read("features/chat/message_view.js")
-    assert "Stopped — ${elapsedSec}s" in view
+    # P51B8-A: one premium duration form ("10.0s"/"65m" gone).
+    assert "Stopped — ${took}" in view
 
 
 def test_mobile_more_menu_stays_two_columns():

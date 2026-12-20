@@ -353,6 +353,15 @@ export function joinContinuation(prefix, continuation) {
   }
   const tail = prefix.trimEnd();
   const head = text.trimStart();
+  // P51B8-A
+  const token = tail.split(/\s+/).at(-1) || tail;
+  if (/^(?:[A-Z]\.){2,}$/.test(token) && /^[A-Z]\./.test(head)) {
+    return `${tail}${head}`;
+  }
+  if (/^\p{Lu}/u.test(head) && (/^(?:[A-Z]\.)+$/.test(token)
+      || /^(?:Dr|Mr|Mrs|Ms|Prof|St|Sr|Jr|vs|approx|fig|no)\.$/.test(token))) {
+    return `${tail} ${head}`;
+  }
   // P51B7-B mirror: list/heading after a colon starts its line.
   if (tail.endsWith(':')
       && /^(?:[-*+]\s|\d+[.)]\s|#{1,6}\s)/.test(head)) {
@@ -363,17 +372,17 @@ export function joinContinuation(prefix, continuation) {
   // FIX43-B/FIX44-B mirror: lowercase after a terminator keeps
   // one space; a trailing space before the cut is replaced by
   // the paragraph break, never doubled.
-  if (/[.!?।:;,]$/.test(tail) && head && /[A-Za-z0-9]/.test(head[0])
+  if (/[.!?।:;,]$/.test(tail) && head && /[\p{L}\p{N}]/u.test(head[0])
       && !/^\s/.test(text) && !digitCut) {
     if (/[.!?।]$/.test(tail)
-        && (/[A-Z]/.test(head[0])
+        && (/\p{Lu}/u.test(head[0])
           || '#>-*0123456789'.includes(head[0]))) {
       return `${tail}\n\n${head}`;
     }
     return `${tail} ${head}`;
   }
   if (/[.!?।:;]$/.test(tail) && head
-      && (/[A-Z]/.test(head[0]) || '#>-*0123456789'.includes(head[0]))
+      && (/\p{Lu}/u.test(head[0]) || '#>-*0123456789'.includes(head[0]))
       && !digitCut) {
     if (/[.!?।]$/.test(tail)) return `${tail}\n\n${head}`;
     return /^\s/.test(text) ? prefix + text : `${tail} ${head}`;
@@ -4693,9 +4702,11 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         var es = typingNode.querySelector(".msg-thinking .think-elapsed");
         // P51B5-A: minutes form past a minute, like the settled label.
         if (es) es.textContent = elapsed > 0
-          ? "· " + (elapsed >= 60
-            ? Math.floor(elapsed / 60) + "m " + (elapsed % 60) + "s"
-            : elapsed + "s") : "";
+          ? "· " + (elapsed >= 3600
+            ? Math.floor(elapsed / 3600) + "h " + Math.floor(elapsed % 3600 / 60) + "m"
+            : elapsed >= 60
+              ? Math.floor(elapsed / 60) + "m " + (elapsed % 60) + "s"
+              : elapsed + "s") : "";
         // FIX2-CHAT: >= with once-flags — a throttled background-tab
         // interval can jump past the exact second and the honest
         // waiting note would never appear.

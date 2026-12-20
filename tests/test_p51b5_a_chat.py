@@ -86,7 +86,8 @@ def test_mic_announces_recording_state():
 def test_contenteditable_dictation_spaces_and_hugs():
     lane = CTRL.split("if (el.isContentEditable)")[1].split("if ('value' in el)")[0]
     assert "lead" in lane
-    assert "[.,!?;:।%)\\]]" in lane
+    # P51B8-A: closing-brace/quote marks added — superset pin.
+    assert "[.,!?;:।%)\\]}”’]" in lane
 
 
 def test_voice_disabled_mic_uses_browser_lane_with_cancel():

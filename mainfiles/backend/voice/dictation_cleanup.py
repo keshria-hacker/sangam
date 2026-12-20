@@ -39,6 +39,14 @@ _SPOKEN: list[tuple[str, str]] = [
     (r"\bclose square bracket\b", "]"),
     (r"\bopen (?:bracket|parenthesis|paren)\b", "("),
     (r"\bclose (?:bracket|parenthesis|paren)\b", ")"),
+    # P51B8-A: curly braces for code dictation stayed words.
+    (r"\bopen curly (?:bracket|brace)\b", "{"),
+    (r"\bclose curly (?:bracket|brace)\b", "}"),
+    # P51B8-A: Hinglish spoken punctuation (transliterated Hindi
+    # marks) stayed words in the editable prompt.
+    (r"\bpurn viram\b", "।"),
+    (r"\bprashna? (?:chinh|chihn)\b", "?"),
+    (r"\balp viram\b", ","),
     # P51B7-B: spoken symbols for code/email dictation stayed
     # words ("snake underscore game", "gmail dot com", Indian
     # English "at the rate" for @). Only between word characters,
@@ -47,12 +55,34 @@ _SPOKEN: list[tuple[str, str]] = [
     (r"(?<=\w)\s+(?:at the rate|at sign)\s+(?=\w)", "@"),
     (r"(?<!dot)(?<=[A-Za-z0-9])\s+dot\s+"
      r"(?=(?!dot\b)[A-Za-z0-9])", "."),
+    # P51B8-A: a dictated URL/drive path broke at the colon —
+    # "http colon slash slash example" landed "Http: slash/…"
+    # and "c colon back slash users" landed "C: back/users".
+    (r"(?<=:)\s+slash\s+slash\s+(?=\w)", "//"),
+    (r"(?<=[A-Za-z]:)\s+back ?slash\s+(?=\w)", r"\\"),
     (r"(?<=\w)\s+underscore\s+(?=\w)", "_"),
     (r"(?<=\w)\s+hyphen\s+(?=\w)", "-"),
     (r"(?<=\w)\s+(?:back ?slash)\s+(?=\w)", r"\\"),
     (r"(?<=\w)\s+(?:forward slash|slash)\s+(?=\w)", "/"),
     (r"\bhash sign\s+(?=\w)", "#"),
     (r"(?<=\d)\s+plus sign\s+(?=\d)", "+"),
+    # P51B8-A: spoken maths/comparison/currency stayed words
+    # ("2 plus 2 equal to 4", "50 percent", "dollar sign 100",
+    # "x greater than y"). Operand-guarded, so content phrases
+    # ("plus points", "percentile") stay words.
+    (r"(?<=\d)\s+plus\s+(?=\d)", "+"),
+    (r"(?<=\d)\s+minus\s+(?=\d)", "-"),
+    (r"(?<=\d)\s+(?:times|multiplied by)\s+(?=\d)", "×"),
+    (r"(?<=\d)\s+divided by\s+(?=\d)", "÷"),
+    (r"(?<=\d)\s+equal to\s+(?=[\d(])", " = "),
+    (r"(?<=[\w)])\s+equals(?: sign)?\s+(?=[\w(])", " = "),
+    (r"(?<=[\w)])\s+greater than\s+(?=[\w(])", " > "),
+    (r"(?<=[\w)])\s+less than\s+(?=[\w(])", " < "),
+    (r"(?<=\d)\s+percent(?: sign)?\b", "%"),
+    (r"\bdollar sign\s+(?=\d)", "$"),
+    (r"\brupee sign\s+(?=\d)", "₹"),
+    (r"\beuro sign\s+(?=\d)", "€"),
+    (r"\bpound sign\s+(?=\d)", "£"),
     # Hindi spoken punctuation, same standing.
     (r"पूर्ण विराम", "।"),
     (r"प्रश्न चिह्न", "?"),
@@ -149,7 +179,7 @@ def clean_dictation(text: str, *, custom_words: dict | None = None) -> dict:
             lambda m: words[m.group(0).lower()], cleaned,
             flags=re.IGNORECASE)
     # Tidy spacing the substitutions left behind.
-    cleaned = re.sub(r"[ \t]+([.,!?:;।])", r"\1", cleaned)  # P51B6-A: danda hugs too
+    cleaned = re.sub(r"[ \t]+([.,!?:;।%])", r"\1", cleaned)  # P51B6-A danda, P51B8-A % hug
     cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
     cleaned = re.sub(r" *\n *", "\n", cleaned).strip()
     # FIX8-CHAT: spoken quotes hug their words ('“sangam”', not
@@ -159,8 +189,8 @@ def clean_dictation(text: str, *, custom_words: dict | None = None) -> dict:
     # P51B6-A: spoken brackets hug ("(hello)", not "( hello )"),
     # and a dictated time/ratio colon between digits hugs both
     # sides ("5: 30" read as a list, not a time).
-    cleaned = re.sub(r"([\(\[])\s+", r"\1", cleaned)
-    cleaned = re.sub(r"\s+([\)\]])", r"\1", cleaned)
+    cleaned = re.sub(r"([\(\[{])\s+", r"\1", cleaned)
+    cleaned = re.sub(r"\s+([\)\]}])", r"\1", cleaned)
     cleaned = re.sub(r"(\d):\s+(\d)", r"\1:\2", cleaned)
     # FIX11-CHAT: "i.e." mid-sentence became "I.e." — the i of an
     # abbreviation is not the pronoun.
@@ -185,7 +215,8 @@ def clean_dictation(text: str, *, custom_words: dict | None = None) -> dict:
         return match.group(1) + match.group(2).upper()
 
     # FIX9-CHAT: a quoted sentence start capitalises too.
-    cleaned = re.sub(r"(^|[.!?]\s+“|[.!?]\s+|\n|^“)([a-z])",
+    # P51B8-A: a Hindi danda ends a sentence too ("ठीक है। phir…").
+    cleaned = re.sub(r"(^|[.!?।]\s+“|[.!?।]\s+|\n|^“)([a-z])",
                      _capitalise, cleaned)
     return {"text": cleaned, "raw_text": raw,
             "changed": cleaned != raw.strip()}

@@ -446,10 +446,13 @@ function insertDictated(el, text) {
     // P51B6-A: dictating inside "(…)" gained "( hello".
     // P51B7-B: "@/-/_/#" hug too ("user@ gmail"), and this lane
     // glued onto the word after the caret ("braveworld").
-    const lead = before && !/[\s(\[{“‘"'@\-_#/]$/.test(before)
-      && !/^[.,!?;:।%)\]]/.test(text) ? ' ' : '';
-    const trail = after && !/^[\s.,!?;:।%)\]}@\-_/]/.test(after)
-      && !/[@\-_#/]$/.test(text) ? ' ' : '';
+    // P51B8-A: currency/markdown/closing marks hug too —
+    // "price $" + "500", "**" + "bold", "hello" + "”" and
+    // dictating before ":" all gained a stray space.
+    const lead = before && !/[\s(\[{“‘"'@\-_#/$₹£€*`~^=+<>|\\]$/.test(before)
+      && !/^[.,!?;:।%)\]}”’]/.test(text) ? ' ' : '';
+    const trail = after && !/^[\s.,!?;:।%)\]}@\-_/”’"'*`]/.test(after)
+      && !/[@\-_#/(\[{“‘"'$₹£€*`~^=+<>|\\]$/.test(text) ? ' ' : '';
     if (!document.execCommand('insertText', false, lead + text + trail)) {
       const base = el.textContent || '';
       el.textContent = (base + lead + text).trim();
@@ -469,10 +472,13 @@ function insertDictated(el, text) {
     // P51B6-A: "( hello )" — opening marks hug the dictated
     // words, and closing marks after the caret hug them too.
     // P51B7-B: "@/-/_/#" hug the dictated words both sides.
-    const lead = before && !/[\s(\[{“‘"'@\-_#/]$/.test(before)
-      && !/^[.,!?;:।%)\]]/.test(text) ? ' ' : '';
-    const trail = after && !/^[\s.,!?;:।%)\]}@\-_/]/.test(after)
-      && !/[@\-_#/]$/.test(text) ? ' ' : '';
+    // P51B8-A: currency/markdown/closing marks hug too —
+    // "price $" + "500", "**" + "bold", "hello" + "”" and
+    // dictating before ":" all gained a stray space.
+    const lead = before && !/[\s(\[{“‘"'@\-_#/$₹£€*`~^=+<>|\\]$/.test(before)
+      && !/^[.,!?;:।%)\]}”’]/.test(text) ? ' ' : '';
+    const trail = after && !/^[\s.,!?;:।%)\]}@\-_/”’"'*`]/.test(after)
+      && !/[@\-_#/(\[{“‘"'$₹£€*`~^=+<>|\\]$/.test(text) ? ' ' : '';
     el.value = before + lead + text + trail + after;
     const caret = (before + lead + text).length;
     el.dispatchEvent(new Event('input', { bubbles: true }));
@@ -553,6 +559,56 @@ function setDictState(s) {
   if (timerEl) timerEl.classList.toggle('hidden', s !== 'recording');
 }
 
+/** P51B8-A: the browser voice-typing lane delivered its raw
+ * transcript — fillers, "full stop", "question mark" and lower-case
+ * starts landed in the editable prompt, while the server lane
+ * cleans all of that (dictation_cleanup.py). Same tidy, compact
+ * mirror; interim captions stay raw (what is being heard). */
+function cleanBrowserDictation(raw) {
+  let s = String(raw || '').trim();
+  if (!s) return s;
+  s = s.replace(/(?<![A-Za-z]-)\b(?:um+|uh+|erm+)\b(?![-\s](?:huh|hmm)\b)[,\s]*/gi, '');
+  s = s.replace(/\bhmm+\b(?![-\s]huh\b)[,\s]*/gi, '');
+  const spoken = [
+    [/\bnew paragraph\b/gi, '\n\n'], [/\bnew line\b/gi, '\n'],
+    [/\bquestion mark\b/gi, '?'], [/\bexclamation (?:mark|point)\b/gi, '!'],
+    [/\bfull stop\b/gi, '.'], [/(?<=\w)\s+period(?=\s|$)/gi, '.'],
+    [/(?<=\w)\s+comma(?=\s|$)/gi, ','],
+    [/\bsemi[ -]?colon\b/gi, ';'], [/(?<=\w)\s+colon(?=\s|$)/gi, ':'],
+    [/\bopen quote\b/gi, '“'], [/\bclose quote\b/gi, '”'],
+    [/\bopen square bracket\b/gi, '['], [/\bclose square bracket\b/gi, ']'],
+    [/\bopen curly (?:bracket|brace)\b/gi, '{'],
+    [/\bclose curly (?:bracket|brace)\b/gi, '}'],
+    [/\bopen (?:bracket|parenthesis|paren)\b/gi, '('],
+    [/\bclose (?:bracket|parenthesis|paren)\b/gi, ')'],
+    [/\bpurn viram\b/gi, '।'], [/\bprashna? (?:chinh|chihn)\b/gi, '?'],
+    [/\balp viram\b/gi, ','],
+    [/(?<=\w)\s+(?:at the rate|at sign)\s+(?=\w)/gi, '@'],
+    [/(?<=:)\s+slash\s+slash\s+(?=\w)/gi, '//'],
+    [/(?<=[A-Za-z]:)\s+back ?slash\s+(?=\w)/gi, '\\'],
+    [/(?<!dot)(?<=[A-Za-z0-9])\s+dot\s+(?=(?!dot\b)[A-Za-z0-9])/gi, '.'],
+    [/(?<=\w)\s+underscore\s+(?=\w)/gi, '_'],
+    [/(?<=\w)\s+hyphen\s+(?=\w)/gi, '-'],
+    [/(?<=\w)\s+back ?slash\s+(?=\w)/gi, '\\'],
+    [/(?<=\w)\s+(?:forward slash|slash)\s+(?=\w)/gi, '/'],
+    [/\bhash sign\s+(?=\w)/gi, '#'],
+    [/(?<=\d)\s+plus(?: sign)?\s+(?=\d)/gi, '+'],
+    [/(?<=\d)\s+minus\s+(?=\d)/gi, '-'],
+    [/(?<=\d)\s+percent(?: sign)?\b/gi, '%'],
+    [/\bdollar sign\s+(?=\d)/gi, '$'], [/\brupee sign\s+(?=\d)/gi, '₹'],
+  ];
+  for (const [re, rep] of spoken) s = s.replace(re, rep);
+  s = s.replace(/[ \t]+([.,!?:;।%])/g, '$1')
+    .replace(/[ \t]{2,}/g, ' ').replace(/ *\n */g, '\n').trim()
+    .replace(/“\s+/g, '“').replace(/\s+”/g, '”')
+    .replace(/([(\[{])\s+/g, '$1').replace(/\s+([)\]}])/g, '$1')
+    .replace(/(\d):\s+(\d)/g, '$1:$2')
+    .replace(/\bi(?='|\s|$|[.,!?;:](?![A-Za-z]))/g, 'I')
+    .replace(/(^|[.!?।]\s+“|[.!?।]\s+|\n|^“)([a-z])/g,
+      (m, a, b) => a + b.toUpperCase());
+  return s;
+}
+
 /** Browser voice typing, only when there is no server STT engine
  * AND the user turned Browser voice typing on. The browser may
  * process audio with its vendor — the setting says so plainly;
@@ -612,7 +668,7 @@ function startBrowserDictation() {
     // the transcript (and stranding a waiting callback).
     if (finalText.trim() && e.error !== 'aborted') {
       recordDictationStats(finalText, (Date.now() - recordStart) / 1000);
-      deliverTranscript(finalText);
+      deliverTranscript(cleanBrowserDictation(finalText));
       return;
     }
     dictCallback = null;
@@ -634,7 +690,7 @@ function startBrowserDictation() {
     clearInterval(recordTimer);
     setDictState('idle');
     recordDictationStats(finalText, (Date.now() - recordStart) / 1000);
-    deliverTranscript(finalText);
+    deliverTranscript(cleanBrowserDictation(finalText));
   };
   recordStart = Date.now();
   browserStopWanted = false;

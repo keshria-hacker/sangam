@@ -115,4 +115,5 @@ def test_mic_insert_hugs_symbols_and_trail():
     # onto the word after the caret ("braveworld").
     assert CTRL.count("P51B7-B") >= 2
     assert "const trail = after" in CTRL
-    assert CTRL.count("[@\\-_#/]$") >= 2
+    # P51B8-A: hug class widened (currency/markdown) — superset.
+    assert CTRL.count("@\\-_#/$₹£€") >= 2

@@ -423,8 +423,9 @@ export function addThinkingStatus(node, text) {
     // P51B6-A: step times past a minute read "+125s" while the
     // headline already used the minutes form.
     + `<span class="thinking-step-time">+${at < 10 ? `${at.toFixed(1)}s`
-      : at < 60 ? `${Math.round(at)}s`
-        : `${Math.floor(Math.round(at) / 60)}m ${Math.round(at) % 60}s`}</span>`;
+      : at < 60 ? `${Math.round(at)}s` : at < 3600
+        ? `${Math.floor(Math.round(at) / 60)}m ${Math.round(at) % 60}s`
+        : `${Math.floor(at / 3600)}h ${Math.floor(at % 3600 / 60)}m`}</span>`;
   item.querySelector('.thinking-step-text').textContent = line;
   list.appendChild(item);
   // Collapsed headline still names the current real step, so the
@@ -476,13 +477,17 @@ export function setThinkingPhase(node, phase, elapsedSec = null, opts = {}) {
   // decimal. Round the whole duration first, then split it.
   const secs = Number(elapsedSec);
   const whole = Number.isFinite(secs) ? Math.round(secs) : 0;
-  const took = Number.isFinite(secs) && secs >= 60
-    ? `${Math.floor(whole / 60)}m ${whole % 60}s` : `${elapsedSec}s`;
+  // P51B8-A
+  const usable = elapsedSec !== null && Number.isFinite(secs) && secs >= 0;
+  const took = !usable ? '' : secs < 10 ? `${secs.toFixed(1)}s`
+    : whole < 60 ? `${whole}s`
+      : whole < 3600 ? `${Math.floor(whole / 60)}m ${whole % 60}s`
+        : `${Math.floor(whole / 3600)}h ${Math.floor(whole % 3600 / 60)}m`;
   let text = labels[phase] || labels.connecting;
-  if (phase === 'stopped' && elapsedSec !== null) {
+  if (phase === 'stopped' && usable) {
     text = `Stopped — ${took}`;
   }
-  if (phase === 'done' && elapsedSec !== null) {
+  if (phase === 'done' && usable) {
     text = `Thought for ${took}`;
   }
   // P51-B: writing is a step inside Thinking; the panel stays
@@ -551,7 +556,8 @@ export function showReasoningInNode(node, text, opts = {}) {
     const secs = Math.floor((Date.now() - Number(section.dataset.thinkStart)) / 1000);
     // P51B5-A: same minutes form as the settled label, not "· 125s".
     elapsedEl.textContent = secs > 0
-      ? `· ${secs >= 60 ? `${Math.floor(secs / 60)}m ${secs % 60}s` : `${secs}s`}` : '';
+      ? `· ${secs >= 3600 ? `${Math.floor(secs / 3600)}h ${Math.floor(secs % 3600 / 60)}m`
+        : secs >= 60 ? `${Math.floor(secs / 60)}m ${secs % 60}s` : `${secs}s`}` : '';
   }
   section.pendingReasoning = text || '';
   if (text && displayPref !== 'hide') section.hidden = false; // FIX45-A

@@ -93,4 +93,5 @@ def test_numbered_model_chips_lose_the_number():
 def test_dictation_punctuation_hugs_the_word_before_it():
     # "hello" + ", world" became "hello , world" in the prompt.
     assert "/^[.,!?;:।%)\\]]/.test(b)" in CTRL
-    assert "!/^[.,!?;:।%)\\]]/.test(text)" in CTRL
+    # P51B8-A: closing-brace/quote marks added — superset pin.
+    assert "!/^[.,!?;:।%)\\]}”’]/.test(text)" in CTRL

@@ -332,6 +332,19 @@ def join_continuation(prefix: str, continuation: str) -> str:
             if prefix.endswith("\n") else prefix + text
     tail = prefix.rstrip()
     head = text.lstrip()
+    # P51B8-A: an abbreviation/acronym dot is not a sentence end —
+    # "Dr." + "Sharma", "U.S." + "Army" gained a paragraph break,
+    # and "U.S." + "A. is big" split the acronym itself.
+    _token = tail.rsplit(None, 1)[-1] if tail.split() else tail
+    if re.fullmatch(r"(?:[A-Z]\.){2,}", _token) \
+            and re.match(r"[A-Z]\.", head):
+        return f"{tail}{head}"
+    if head[:1].isupper() and (
+            re.fullmatch(r"(?:[A-Z]\.)+", _token)
+            or re.fullmatch(
+                r"(?:Dr|Mr|Mrs|Ms|Prof|St|Sr|Jr|vs|approx|fig|no)\.",
+                _token)):
+        return f"{tail} {head}"
     # P51B7-B: a list/heading after a colon cut glued onto the
     # same line ("Items: - one", "Steps: 1. First"), so the
     # markdown list never rendered. It starts on its own line.

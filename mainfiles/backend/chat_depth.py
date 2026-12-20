@@ -201,7 +201,12 @@ _GENERIC_HEADINGS = frozenset({
     "conclusion", "summary", "introduction", "overview", "details",
     "answer", "result", "results", "notes", "note", "example",
     "examples", "steps", "step by step", "final thoughts",
-    "key points", "main points", "in short", "bottom line"})
+    "key points", "main points", "in short", "bottom line",
+    # P51B8-A: Hindi generic headings earned "Tell me more about
+    # निष्कर्ष" while English "Conclusion" was skipped.
+    "निष्कर्ष", "सारांश", "परिचय", "उदाहरण", "मुख्य बिंदु",
+    "मुख्य बातें", "विवरण", "उत्तर", "परिणाम", "नोट्स",
+    "अंतिम विचार", "संक्षेप में"})
 _GREETING_RE = re.compile(
     r"^(hi|hello|hey|namaste|good (?:morning|afternoon|evening)|"
     r"thanks|thank you|ok|okay|bye)[!. ]*$", re.IGNORECASE)
@@ -321,7 +326,25 @@ def clean_followups(chips: list[str], last_user: str,
              "real example do", "simple bhasha me batao",
              "एक चार्ट बनाओ", "एक डायग्राम बनाओ",
              "इसका सारांश दो", "सारांश दो", "मुझे अभ्यास दो",
-             "अभ्यास प्रश्न दो", "और बताओ"}
+             "अभ्यास प्रश्न दो", "और बताओ",
+             # P51B8-A: plain transform next steps (translate /
+             # flashcards / shorten / grammar / timeline) were
+             # dropped for no topic word in every language.
+             "translate this to hindi", "translate this to english",
+             "make flashcards", "give me a mnemonic",
+             "summarize in one line", "summarise in one line",
+             "explain like i am five", "add more examples",
+             "shorten this", "make it formal", "rewrite politely",
+             "check grammar", "correct my english",
+             "give pros and cons", "compare both",
+             "make a timeline", "give me a checklist",
+             "flashcards banao", "ek line me summary do",
+             "formal me likho", "grammar check karo",
+             "timeline banao", "checklist do",
+             "एक लाइन में सारांश दो", "फ्लैशकार्ड बनाओ",
+             "समयरेखा बनाओ", "मुझे एक चेकलिस्ट दो",
+             "औपचारिक भाषा में लिखो", "व्याकरण ठीक करो",
+             "और उदाहरण दो", "इसे छोटा करो"}
     # FIX47-B: code chips only after a code reply — a model
     # chip "Explain this code simply" after a gravity answer
     # passed the plain gate and confused.
@@ -454,7 +477,9 @@ def plain_followup_chip(chip: str) -> bool:
         "quiz", "test",
         # P51B7-B: same for draw/ask/practice/solve openers.
         "draw", "ask", "practice", "solve", "revise",
-        "prepare", "design", "build", "debug"}
+        "prepare", "design", "build", "debug",
+        # P51B8-A: shorten/rewrite/correct openers likewise.
+        "shorten", "rewrite", "correct"}
 
 
 def heuristic_followups(last_user: str, last_assistant: str) -> list[str]:
@@ -518,6 +543,10 @@ def heuristic_followups(last_user: str, last_assistant: str) -> list[str]:
             # numbering and markdown a heading carries, and skip
             # section names that name the document, not a topic.
             heading = stripped.lstrip("#").strip().strip("*_`")
+            # P51B8-A: inline markdown inside a heading reached
+            # the chip ("Tell me more about Gravity** and Force",
+            # "Gravity `code").
+            heading = re.sub(r"[*`]+", "", heading).strip("\"'")
             heading = re.sub(r"^\d+[.)]\s*", "", heading)
             heading = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", heading)
             heading = " ".join(heading.split()).strip(" :.-")
