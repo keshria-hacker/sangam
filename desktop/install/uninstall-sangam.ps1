@@ -30,6 +30,14 @@
 # and the messages say honestly when the program was already
 # gone. Everything in the install folder except SangamData
 # and .env is removed - do not keep other files there.
+# Batch 23 audit added: a set-aside data copy left by an
+# interrupted install (.sangam-preserved beside the install
+# folder) is part of "your data" - kept and named when data is
+# kept, deleted too when you choose to delete your data (it
+# was previously left behind either way, keys included); a
+# folder sitting where a shortcut belongs is left alone
+# instead of being deleted with everything in it; and the log
+# never writes through a link or folder at the log path.
 param(
     [switch]$RemoveData,
     [switch]$Quiet,
@@ -68,6 +76,10 @@ if ([string]::IsNullOrWhiteSpace($PSScriptRoot)) {
 }
 
 $InstallDir = Join-Path $env:LOCALAPPDATA "Programs\Sangam"
+# Where the installer sets data aside during an update. An
+# interrupted install can leave a full data copy here, so it
+# counts as your data for keep/delete decisions below.
+$PreserveDir = Join-Path $env:LOCALAPPDATA "Programs\.sangam-preserved"
 $StartMenuShortcut = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\Sangam.lnk"
 $DesktopDir = [Environment]::GetFolderPath("Desktop")
 $DesktopShortcut = ""
@@ -85,6 +97,17 @@ function Write-Log([string]$Message) {
 }
 function Save-Log {
     try {
+        if (Test-Path -LiteralPath $LogPath) {
+            $LogItem = Get-Item -LiteralPath $LogPath -Force
+            if ($LogItem.PSIsContainer -or
+                ($LogItem.Attributes -band [System.IO.FileAttributes]::ReparsePoint)) {
+                # Never write through a link or folder at the
+                # log path: that would overwrite whatever the
+                # link points at.
+                Write-Host "WARNING: could not save the uninstall log: $LogPath is a folder or link."
+                return
+            }
+        }
         Set-Content -LiteralPath $LogPath -Value $LogLines -Encoding UTF8
         Write-Host "Log saved: $LogPath"
     } catch {
@@ -230,6 +253,15 @@ try {
             throw "the install folder $InstallDir is a link or junction, so the uninstaller will not delete through it. Nothing was removed. Remove the link and its target yourself, then uninstall again to clear the shortcuts and Settings entry"
         }
     }
+    if (Test-Path -LiteralPath $PreserveDir) {
+        $PreserveItem = Get-Item -LiteralPath $PreserveDir -Force
+        if (-not $PreserveItem.PSIsContainer) {
+            throw "the set-aside data folder path $PreserveDir is a file, not a folder, so nothing was removed. Move that file away yourself, then uninstall again"
+        }
+        if ($PreserveItem.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+            throw "the set-aside data folder $PreserveDir is a link or junction, so the uninstaller will not delete through it. Nothing was removed. Remove the link and its target yourself, then uninstall again"
+        }
+    }
 
     $DataPresent = @()
     foreach ($Item in $DataItems) {
@@ -237,7 +269,13 @@ try {
             $DataPresent += $Item
         }
     }
-    $HasData = $DataPresent.Count -gt 0
+    $PreserveDataPresent = @()
+    foreach ($Item in $DataItems) {
+        if (Test-Path -LiteralPath (Join-Path $PreserveDir $Item)) {
+            $PreserveDataPresent += $Item
+        }
+    }
+    $HasData = ($DataPresent.Count + $PreserveDataPresent.Count) -gt 0
     if ($HasData -and -not $RemoveData -and -not $Quiet) {
         $Redirected = $false
         try { $Redirected = [Console]::IsInputRedirected } catch { }
@@ -249,6 +287,10 @@ try {
             Write-Host ""
             Write-Host "Your Sangam data (chats, uploads, models and keys) is in:"
             Write-Host "  $InstallDir"
+            if ($PreserveDataPresent.Count -gt 0) {
+                Write-Host "A set-aside copy from an interrupted install is also in:"
+                Write-Host "  $PreserveDir"
+            }
             $Answer = Read-Host "Delete your data too? Type YES to delete it, or just press Enter to keep it"
             $Answer = "$Answer".Trim()
             if ($Answer -eq "YES") {
@@ -261,11 +303,23 @@ try {
         Write-Log "Quiet mode: keeping your data in $InstallDir (SangamData and .env)."
     }
 
+    if (-not $RemoveData -and $PreserveDataPresent.Count -gt 0) {
+        Write-Log "Keeping the set-aside data copy too, in:"
+        Write-Log "  $PreserveDir"
+        Write-Log "(Reinstalling Sangam restores it; delete that folder"
+        Write-Log "yourself when you are sure you do not need it.)"
+    }
     if ($RemoveData) {
         foreach ($Item in $DataPresent) {
             $DataItem = Get-Item -LiteralPath (Join-Path $InstallDir $Item) -Force
             if ($DataItem.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
                 throw "your data item $Item is a link or junction, so deleting it here would only remove the link and leave the real data behind. Nothing was removed. Delete the link's target yourself, then uninstall again keeping data"
+            }
+        }
+        foreach ($Item in $PreserveDataPresent) {
+            $DataItem = Get-Item -LiteralPath (Join-Path $PreserveDir $Item) -Force
+            if ($DataItem.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+                throw "your set-aside data item $Item is a link or junction, so deleting it here would only remove the link and leave the real data behind. Nothing was removed. Delete the link's target yourself, then uninstall again keeping data"
             }
         }
     }
@@ -342,13 +396,46 @@ try {
         Write-Log "The program folder was already gone: $InstallDir"
     }
 
+    # The set-aside copy goes only after the install folder
+    # was handled: if removing the program failed above, this
+    # copy is still whole and the uninstall can be retried.
+    # Only the data pair is removed from it - anything else a
+    # person left in that folder is theirs and stays.
+    if ($RemoveData -and (Test-Path -LiteralPath $PreserveDir)) {
+        $script:Stage = "while removing the program and your data"
+        foreach ($Item in $PreserveDataPresent) {
+            Remove-TreeItem (Join-Path $PreserveDir $Item)
+            if (Test-Path -LiteralPath (Join-Path $PreserveDir $Item)) {
+                throw "the set-aside data item $Item could not be removed from $PreserveDir. Close any program using those files, then uninstall again from Windows Settings -> Apps"
+            }
+            $DidSomething = $true
+        }
+        if ($PreserveDataPresent.Count -gt 0) {
+            Write-Log "Removed the set-aside data copy: $PreserveDir"
+        }
+        if (@(Get-ChildItem -LiteralPath $PreserveDir -Force).Count -eq 0) {
+            try { Remove-TreeItem $PreserveDir } catch { }
+        } else {
+            Write-Log "WARNING: other files were left in $PreserveDir - they are not Sangam data, so they were not deleted."
+        }
+    }
+
     $script:Stage = "while removing the shortcuts and Settings entry"
     foreach ($Shortcut in @($StartMenuShortcut, $DesktopShortcut)) {
         if ($Shortcut -and (Test-Path -LiteralPath $Shortcut)) {
-            # Remove-TreeItem, not Remove-Item: a folder sitting
+            $ShortcutItem = Get-Item -LiteralPath $Shortcut -Force
+            if ($ShortcutItem.PSIsContainer -and
+                -not ($ShortcutItem.Attributes -band [System.IO.FileAttributes]::ReparsePoint)) {
+                # A real folder where the shortcut belongs is
+                # not Sangam's to delete with everything in it
+                # (the installer likewise refuses/warns). A
+                # link is removed link-only below.
+                Write-Log "WARNING: $Shortcut is a folder, so it was left as it is. Delete that folder yourself if you do not need it."
+                continue
+            }
+            # Remove-TreeItem, not Remove-Item: a link sitting
             # where the shortcut should be must not prompt (a
-            # quiet uninstall must never ask) or be followed
-            # if it is a link.
+            # quiet uninstall must never ask) or be followed.
             Remove-TreeItem $Shortcut
             if (Test-Path -LiteralPath $Shortcut) {
                 throw "the shortcut $Shortcut could not be removed"
