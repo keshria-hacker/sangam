@@ -1,5 +1,8 @@
 # Sangam changelog
 
+## Phase 51 batch 19 (2026-12-20, 8 agents, A/B/C/E/F/H merged, D+G blocked, no push/ZIP yet)
+Chat/features/design/security/docs depth; verification tabs 368 PASS, journeys 37/37, snake complete compiles, Thinking real, mic beside Send all widths. D frozen + G Windows installer blocked by execution-risk notice. Seam first-load 454,360/455,000. Counts 729/4/0.
+
 ## Phase 51 batch 18 (2026-12-20, 6 agents, A/B/C/E/F merged, D blocked, no push/ZIP yet)
 Dictation/chips/Continue/Thinking depth; customer-journey regression + dates/sheet/instant fixes; accent grounds + pre-paint look CLS~0 probe 54/54; security twins + PAT audit; HANDOVER.md + ALL_GIVEN_LINKS.md (122 verified) + docs pointers. D desktop/frozen blocked 3rd time despite approval; spec bundling bypasses found read-only, unfixed. Seam first-load 454,769/455,000, routes 1354, JS 197. Counts 729/4/0. ZIP 23:00-24:00 IST only after proper testing.
 
