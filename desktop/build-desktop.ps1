@@ -138,6 +138,16 @@ if ($Exe.Length -eq 0 -or $Exe.LastWriteTime -lt $BuildStarted) {
 if (-not (Test-Path (Join-Path $DistDir "_internal"))) {
     Fail "dist\Sangam is incomplete (no _internal folder). The log above shows where packaging stopped."
 }
+# The pieces the first open needs: the UI, the current logo the
+# title bar/splash show, and the window icon. A bundle missing one
+# "built" fine and broke on first open.
+foreach ($Needed in @("_internal\frontend\index.html",
+                      "_internal\frontend\assets\logo.png",
+                      "_internal\Sangam.ico")) {
+    if (-not (Test-Path (Join-Path $DistDir $Needed))) {
+        Fail "dist\Sangam is incomplete (missing $Needed). The log above shows where packaging stopped."
+    }
+}
 
 Write-Log ""
 Write-Log "Done. Your desktop app is here:"

@@ -119,8 +119,13 @@ for package in (
 for package in ("litellm", "chromadb", "webview"):
     try:
         datas += collect_data_files(package)
-    except Exception:
-        pass
+    except Exception as exc:
+        # Same rule as optional submodules above: never silent.
+        # webview's data files carry its JS bridge; a bundle
+        # without them opens a window whose controls do nothing.
+        print(f"[Sangam build] WARNING: data files for {package!r} "
+              f"not collected ({exc}); related features may fail in "
+              "the packaged app.", flush=True)
 
 # The same file collected twice (overlapping packages) makes the
 # final copy stage fail on Windows with a file-exists error, leaving
