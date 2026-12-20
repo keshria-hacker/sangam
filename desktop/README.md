@@ -50,33 +50,55 @@ That is why the build is one line on your own laptop.
 
 ## Install on Windows, and find Sangam in Windows Search
 
-**Expected flow — still to verify on a real Windows machine.**
-Install scripts under `desktop/install` are still to be built
-(they are not in the tree yet; the Phase 51 batch 19 attempt was
-blocked before any script landed) so Sangam installs like other
-desktop apps instead of living in a build folder. The plain flow
-they must provide:
+So Sangam installs like other desktop apps instead of living in a
+build folder, double-click this one file after building:
 
-1. Run the installer from the built app. Sangam installs for your
-   Windows user (no admin rights needed for your own account),
-   with the current Sangam logo as its icon.
-2. Shortcuts appear on the **desktop** and in the **Start menu**.
+```
+desktop\install\install-sangam.bat
+```
+
+1. Sangam installs for your Windows user only, into
+   `%LOCALAPPDATA%\Programs\Sangam` — **no admin rights needed**,
+   nothing installed for other users, current Sangam logo as icon.
+   If you used the portable `dist\Sangam` folder before, your
+   existing data there is copied in on the first install.
+2. Shortcuts appear on the **Desktop** and in the **Start menu**.
 3. Press the Windows key, type **Sangam**, and Sangam appears in
-   Windows Search — press Enter and it opens in its own window.
-   The browser does not open.
-4. **Updating:** install the new version over the old one. Your
-   data (`SangamData` and `.env`, see "Your data" below) is kept.
-5. **Uninstalling:** remove Sangam from Windows Settings → Apps
-   like any other app. Uninstall removes the program and the
-   shortcuts but **keeps your data** unless you explicitly choose
-   to delete it too.
+   Windows Search (the Start menu shortcut is what Search finds) —
+   press Enter and it opens in its own window. The browser does
+   not open.
+4. Sangam also appears in **Windows Settings → Apps**, like any
+   other app.
+5. **Updating:** build the new version, run the installer again
+   over the old one. Your data (`SangamData` and `.env`, see
+   "Your data" below) is kept — the installer never overwrites or
+   deletes those two. Close Sangam first; the installer says so
+   plainly and changes nothing if it is still open.
+6. **Uninstalling:** remove Sangam from Windows Settings → Apps,
+   or double-click `uninstall-sangam.bat` in the install folder.
+   Uninstall removes the program, the shortcuts and the Apps
+   entry but **keeps your data** in
+   `%LOCALAPPDATA%\Programs\Sangam` unless you type `YES` when it
+   asks (or pass `-RemoveData`). Reinstalling later picks the
+   kept data up again.
 
-Until those scripts have been run and checked on real Windows
-(install → Search finds Sangam → open → update keeps data →
-uninstall keeps data), treat this section as the expected flow,
-not a proved one. The one-line build above is the proved path
-today; the owner has confirmed the desktop application and chat
-working from it (2026-12-20).
+Both windows stay open at the end so the result can be read.
+Logs: `install.log` in the install folder,
+`sangam-uninstall.log` in your `%TEMP%` folder — send the log if
+anything fails. PowerShell users can run the `.ps1` files beside
+the `.bat` files instead — same install/uninstall.
+
+**Honest status: Windows-unproven.** These scripts
+(`desktop/install/`, Phase 51 batch 20) are covered by contract
+tests on Linux (`tests/test_p51b20_g.py`: per-user paths only,
+no admin, both shortcuts, Settings → Apps registration, data
+kept on update and uninstall) but have **not yet been run on a
+real Windows machine**. Until install → Search finds Sangam →
+open → update keeps data → uninstall keeps data has been checked
+there, treat this section as the expected flow, not a proved
+one. The one-line build above is the proved path today; the
+owner has confirmed the desktop application and chat working
+from it (2026-12-20).
 
 ## What is in the ZIP, and what you do (plain steps)
 
@@ -94,9 +116,10 @@ ZIP manifest plan in `docs/planning/HANDOVER.md` §5).
 2. Open a terminal in that folder and run the one line
    `desktop\build-desktop.bat`. Wait for it to finish; the first
    build needs internet and takes a while.
-3. Open `dist\Sangam\Sangam.exe` (or, once the installer above is
-   verified, install it and open Sangam from the desktop, the
-   Start menu or Windows Search).
+3. Double-click `desktop\install\install-sangam.bat` to install
+   Sangam for your user, then open it from the Desktop, the Start
+   menu or Windows Search (type **Sangam**). Or simply open
+   `dist\Sangam\Sangam.exe` portable, as before.
 4. Welcome screen → **Begin** → create your local account (or
    sign in). No API key is needed to open Sangam or use the
    no-AI tools.
