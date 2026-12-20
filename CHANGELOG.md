@@ -1,5 +1,8 @@
 # Sangam changelog
 
+## Phase 51 batch 40 (2026-12-21, no ZIP — deadline 2026-12-21 18:00 IST)
+A-G: araba/kharaba/neela dictation, plain hunt words, shadow-3/panel/lg cross-theme flip, garbage clamp-geometry resize guard, PayPal orders ask, 122 docs re-based, verification probe 14/14 (snake 3/3 compiles, finish=stop x3). Tabs 368 PASS 0 FAIL, journeys 14/14 J13 clean, frozen fresh-copy first-open re-proved. First-load 454,565/455,000 (435B headroom). Counts 729/4/0.
+
 ## Phase 51 batch 39 (2026-12-21, no ZIP — deadline 2026-12-21 18:00 IST)
 Ollama restarted (qwen2.5:0.5b, 11499); b38 probe rerun 13/14 (snake 2/3 compiles, finish=stop x3) and journeys 14/14 J13 clean close the b38 live gap. A-G: maha shankha dictation, plain hunt words, sunken/panel/quote/shadow cross-theme flip, non-dict previous close-chain guard, PayPal payment/agreement ask, 122 docs re-based, verification probe 14/14 (snake 3/3 compiles, finish=stop x3). Tabs 368 PASS 0 FAIL, frozen fresh-copy first-open re-proved. First-load 454,515/455,000 (485B headroom). Counts 729/4/0.
 
