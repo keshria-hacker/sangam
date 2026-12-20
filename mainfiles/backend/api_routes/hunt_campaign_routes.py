@@ -720,7 +720,7 @@ async def _advance_claimed(db, campaign, payload, user):  # noqa: PLR0912, PLR09
                             detail="campaign is done; it cannot advance")
     if not payload.to_stage:
         raise HTTPException(status_code=422,
-                            detail="to_stage is required")
+                            detail="Choose the stage to move to first.")
     target = payload.to_stage.strip()
     if target not in CAMPAIGN_STAGES:
         raise HTTPException(status_code=422,
