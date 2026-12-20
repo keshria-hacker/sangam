@@ -96,6 +96,12 @@ Useful flags: `--lan` / `--no-lan` (phone linking, same decision as
   These are desktop-only — in a browser those keys belong to the
   browser — and they are listed in Sangam's Keyboard shortcuts panel
   when you run the desktop app.
+- The taskbar/Alt-Tab icon is the current Sangam mark on its chalk
+  tile, loaded at the exact size for your display scaling (100–400%)
+  so Windows never upscales a small copy into a blur. If a shortcut
+  you pinned from an older build still shows the old icon, Windows
+  is serving its icon cache: unpin it and pin the new `Sangam.exe`
+  again.
 - Login, theme and customization persist between launches (the
   webview storage lives with your Sangam data, not in a temp folder).
 - Opening Sangam again while it is running opens a second window on

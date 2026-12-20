@@ -1342,6 +1342,112 @@ def _window_icon(root: Path) -> str | None:
     return None
 
 
+# Handles this process loaded for WM_SETICON, keyed by window handle:
+# (icon path, dpi, small handle, big handle). They must stay alive
+# while the window uses them (DestroyIcon on a live window icon is
+# how taskbars end up with a blank/black square), and re-applying
+# the same icon at the same DPI (every page load) is a no-op.
+_WINDOW_ICON_HANDLES: dict[int, tuple[str, int, int, int]] = {}
+
+
+def windows_icon_sizes(dpi: int) -> tuple[int, int]:
+    """(small, big) system icon sizes for a display DPI.
+
+    SM_CXSMICON is 16px and SM_CXICON 32px at 96 DPI, scaling
+    linearly (125% -> 20/40, 150% -> 24/48, 200% -> 32/64) — every
+    one of those sizes is an exact entry in Sangam.ico, so Windows
+    never has to resample a neighbour size."""
+    dpi = dpi if isinstance(dpi, int) and 48 <= dpi <= 768 else 96
+    return (max(16, round(16 * dpi / 96)), max(32, round(32 * dpi / 96)))
+
+
+def _native_window_handle(window) -> int | None:
+    """Win32 HWND behind a pywebview window, else None.
+
+    On Windows ``window.native`` is the WinForms form; its ``Handle``
+    is a .NET IntPtr. Anything unexpected means "no handle" — the
+    icon is cosmetic and must never stop Sangam opening."""
+    try:
+        native = getattr(window, "native", None)
+        handle = getattr(native, "Handle", native)
+        if hasattr(handle, "ToInt32"):
+            handle = handle.ToInt32()
+        handle = int(handle)
+    except Exception:
+        return None
+    return handle or None
+
+
+def apply_windows_window_icon(window, icon_path, *, user32=None,
+                              platform: str | None = None) -> bool:
+    """Give the Windows window exact-size small + big icons.
+
+    Why this exists (owner, batches 6-8: taskbar icon "small black
+    blur ugly" even after the .ico gained a full DPI ladder):
+    pywebview sets the WinForms form icon with
+    ``System.Drawing.Icon(path)``, and that constructor is
+    documented to return *the smallest image in the file* — the
+    16px entry. The taskbar then upscales that 16px bitmap to
+    24/30/36px, which is exactly a small blur, and the hand-tuned
+    larger entries in the .ico are never used for the running
+    window. Loading the icon at the window's real DPI sizes with
+    LoadImage and handing both to the window with WM_SETICON
+    (ICON_SMALL for caption/tray, ICON_BIG for taskbar/Alt-Tab)
+    makes Windows display exact entries with no resampling.
+
+    Best-effort by design: any failure leaves pywebview's icon in
+    place and returns False; Sangam still opens. ``user32`` is
+    injectable so the size/message logic is unit-tested headlessly
+    (there is no Windows in the test VM)."""
+    if (platform or sys.platform) != "win32" or not icon_path:
+        return False
+    hwnd = _native_window_handle(window)
+    if hwnd is None:
+        return False
+    try:
+        if user32 is None:
+            import ctypes  # noqa: PLC0415 - Windows-only, lazy
+
+            user32 = ctypes.windll.user32
+            # 64-bit handles must not truncate through ctypes' int.
+            user32.LoadImageW.restype = ctypes.c_void_p
+            user32.SendMessageW.restype = ctypes.c_void_p
+            user32.GetDpiForWindow.restype = ctypes.c_uint
+        dpi = 96
+        with contextlib.suppress(Exception):
+            dpi = int(user32.GetDpiForWindow(hwnd)) or 96
+        small_px, big_px = windows_icon_sizes(dpi)
+        previous = _WINDOW_ICON_HANDLES.get(hwnd)
+        if previous and previous[:2] == (str(icon_path), dpi):
+            return True  # already exact for this window/DPI
+        # IMAGE_ICON=1, LR_LOADFROMFILE=0x10: load from the .ico
+        # file at exactly the requested size (best-fit entry).
+        small = user32.LoadImageW(None, str(icon_path), 1,
+                                  small_px, small_px, 0x10)
+        big = user32.LoadImageW(None, str(icon_path), 1,
+                                big_px, big_px, 0x10)
+        if not small or not big:
+            for handle in (small, big):
+                if handle:
+                    with contextlib.suppress(Exception):
+                        user32.DestroyIcon(handle)
+            return False
+        # WM_SETICON=0x80, ICON_SMALL=0, ICON_BIG=1. The returned
+        # previous handles belong to pywebview/.NET — never destroy
+        # those; only handles this function loaded earlier.
+        user32.SendMessageW(hwnd, 0x80, 0, small)
+        user32.SendMessageW(hwnd, 0x80, 1, big)
+        _WINDOW_ICON_HANDLES[hwnd] = (str(icon_path), dpi,
+                                      int(small), int(big))
+        if previous:
+            for handle in previous[2:]:
+                with contextlib.suppress(Exception):
+                    user32.DestroyIcon(handle)
+    except Exception:
+        return False
+    return True
+
+
 def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911 - one launch sequence
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv and argv[0] == SANDBOX_FLAG:
@@ -1524,8 +1630,20 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
         )
         bridge.bind(window)
         app_url = f"http://127.0.0.1:{port}"
+        icon = _window_icon(root)
+
+        def on_shown():
+            # Exact-size taskbar/caption icons (see
+            # apply_windows_window_icon): pywebview's own form icon
+            # is the .ico's smallest (16px) entry, upscaled blurry
+            # by the taskbar. No-op off Windows.
+            apply_windows_window_icon(window, icon)
 
         def on_loaded():
+            # Re-apply on load too: covers a DPI change since shown
+            # (window moved to a differently-scaled monitor); the
+            # same-DPI case is a cached no-op.
+            apply_windows_window_icon(window, icon)
             # Inject the title bar into Sangam itself (not the splash,
             # which carries its own). Same-origin pages only — the window
             # never navigates anywhere else.
@@ -1590,6 +1708,8 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
                 bridge.restore_geometry = geo
 
         window.events.loaded += on_loaded
+        with contextlib.suppress(Exception):
+            window.events.shown += on_shown
         window.events.maximized += on_maximized
         window.events.restored += on_restored
         window.events.closing += on_closing

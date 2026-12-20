@@ -462,11 +462,15 @@ def test_desktop_icon_is_a_real_multi_size_windows_ico():
         width, height = data[entry], data[entry + 1]
         planes, bpp = struct.unpack_from("<HH", data, entry + 4)
         size, offset = struct.unpack_from("<II", data, entry + 8)
-        # PNG entries may leave planes/bpp zero (Pillow does).
-        assert planes in (0, 1) and bpp in (0, 32)
+        assert (planes, bpp) == (1, 32)
         assert 0 < offset < len(data) and offset + size <= len(data)
-        # PNG-compressed entries (Vista+); 0 means 256.
-        assert data[offset:offset + 8] == b"\x89PNG\r\n\x1a\n"
+        # Batch 8: classic DIB entries below 256px, PNG only at 256
+        # (Microsoft guidance; .NET Framework System.Drawing
+        # mishandles PNG frames in icons). Width 0 means 256.
+        if width == 0:
+            assert data[offset:offset + 8] == b"\x89PNG\r\n\x1a\n"
+        else:
+            assert struct.unpack_from("<I", data, offset)[0] == 40
         sizes.add((width or 256, height or 256))
     assert {(16, 16), (32, 32), (48, 48), (256, 256)} <= sizes
     # Spec + shell use this icon, never the SVG favicon.
