@@ -84,8 +84,11 @@ desktop\install\install-sangam.bat
    Uninstall removes the program, the shortcuts and the Apps
    entry but **keeps your data** in
    `%LOCALAPPDATA%\Programs\Sangam` unless you type `YES` when it
-   asks (or pass `-RemoveData`). Reinstalling later picks the
-   kept data up again.
+   asks (or pass `-RemoveData`). A set-aside data copy left by an
+   interrupted install (`.sangam-preserved` beside the install
+   folder) counts as your data too: it is kept and named when
+   data is kept, and deleted too when you choose to delete your
+   data. Reinstalling later picks the kept data up again.
 
 Both windows stay open at the end so the result can be read.
 Logs: `install.log` in the install folder (or `%TEMP%` if the
@@ -114,10 +117,11 @@ on update and removed on uninstall — do not keep other files
 there.
 
 **Honest status: Windows-unproven.** These scripts
-(`desktop/install/`, Phase 51 batch 20, hardened in batches 21
-and 22) are covered by contract tests on Linux
-(`tests/test_p51b20_g.py`, `tests/test_p51b21_g.py` and
-`tests/test_p51b22_g.py`: per-user paths only, no admin,
+(`desktop/install/`, Phase 51 batch 20, hardened in batches 21,
+22 and 23) are covered by contract tests on Linux
+(`tests/test_p51b20_g.py`, `tests/test_p51b21_g.py`,
+`tests/test_p51b22_g.py` and `tests/test_p51b23_g.py`:
+per-user paths only, no admin,
 both shortcuts, Settings → Apps registration, data kept on
 update and uninstall, paths with spaces/brackets, partial-
 install preflight and repair, quiet uninstall keeping data,

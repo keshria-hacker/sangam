@@ -35,6 +35,12 @@
 # Settings registration are read back and checked. Everything
 # in the install folder except SangamData and .env is replaced
 # on update - do not keep other files there.
+# Batch 23 audit added: the log never writes through a link or
+# folder sitting at the log path, a folder/empty/link
+# uninstaller beside this installer is refused before anything
+# changes (not copied and registered as if it worked), and a
+# built-app folder overlapping the set-aside data folder is
+# refused like the install-folder overlap.
 #
 # The window stays open at the end (success or failure) so the
 # result can be read, and every step is written to install.log in
@@ -116,11 +122,22 @@ function Save-Log {
     # this script (which may be read-only).
     $Candidates = @()
     if (Test-Path -LiteralPath $InstallDir) { $Candidates += $InstallDir }
-    if (-not [string]::IsNullOrWhiteSpace($env:TEMP)) { $Candidates += $env:TEMP }
+    if (-not [string]::IsNullOrWhiteSpace($env:TEMP) -and
+        [System.IO.Path]::IsPathRooted($env:TEMP)) { $Candidates += $env:TEMP }
     $Candidates += $PSScriptRoot
     foreach ($Target in $Candidates) {
         try {
             $LogPath = Join-Path $Target "install.log"
+            if (Test-Path -LiteralPath $LogPath) {
+                $LogItem = Get-Item -LiteralPath $LogPath -Force
+                if ($LogItem.PSIsContainer -or
+                    ($LogItem.Attributes -band [System.IO.FileAttributes]::ReparsePoint)) {
+                    # Never write through a link or folder at
+                    # the log path: that would overwrite
+                    # whatever the link points at.
+                    continue
+                }
+            }
             Set-Content -LiteralPath $LogPath -Value $LogLines -Encoding UTF8
             Write-Host "Log saved: $LogPath"
             return
@@ -320,6 +337,13 @@ try {
         (Test-WithinDir $InstallDir $SourceDir)) {
         Fail "The built app folder and the install folder overlap ($SourceDir / $InstallDir). Build Sangam in its own folder with desktop\build-desktop.bat, then run this installer again."
     }
+    # Same for the set-aside folder: healing/restoring it would
+    # delete a built app that lived inside it (or swallow the
+    # set-aside data into the copy).
+    if ((Test-WithinDir $SourceDir $PreserveDir) -or
+        (Test-WithinDir $PreserveDir $SourceDir)) {
+        Fail "The built app folder and the set-aside data folder overlap ($SourceDir / $PreserveDir). Build Sangam in its own folder with desktop\build-desktop.bat, then run this installer again."
+    }
 
     # The install folder and the set-aside folder must be real
     # folders. If either is a file or a link/junction, clearing
@@ -395,6 +419,16 @@ try {
     $UninstallerSource = Join-Path $PSScriptRoot "uninstall-sangam.ps1"
     if (-not (Test-Path -LiteralPath $UninstallerSource)) {
         Fail "uninstall-sangam.ps1 was not found next to this installer ($PSScriptRoot), so nothing was installed. Run the installer from the Sangam folder's desktop\install."
+    }
+    # Present is not enough: a folder, empty file or link here
+    # would be copied and registered as the uninstaller, and
+    # Settings -> Apps would then point at something that
+    # cannot uninstall anything.
+    $UninstallerItem = Get-Item -LiteralPath $UninstallerSource -Force
+    if ($UninstallerItem.PSIsContainer -or
+        ($UninstallerItem.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -or
+        $UninstallerItem.Length -eq 0) {
+        Fail "uninstall-sangam.ps1 next to this installer is a folder, empty, or a link, so nothing was installed. Run the installer from the Sangam folder's desktop\install."
     }
 
     # --- Version for Settings -> Apps ---------------------------------
@@ -653,7 +687,14 @@ try {
     foreach ($Name in @("uninstall-sangam.ps1", "uninstall-sangam.bat")) {
         $From = Join-Path $PSScriptRoot $Name
         if (Test-Path -LiteralPath $From) {
-            Copy-Item -LiteralPath $From -Destination (Join-Path $InstallDir $Name) -Force
+            $FromItem = Get-Item -LiteralPath $From -Force
+            if ($FromItem.PSIsContainer -or
+                ($FromItem.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -or
+                $FromItem.Length -eq 0) {
+                Write-Log "WARNING: $Name next to this installer is a folder, empty, or a link, so it was not copied into the install folder."
+            } else {
+                Copy-Item -LiteralPath $From -Destination (Join-Path $InstallDir $Name) -Force
+            }
         } else {
             Write-Log "WARNING: $Name was not found next to this installer, so it was not copied into the install folder."
         }
@@ -661,6 +702,10 @@ try {
     $Uninstaller = Join-Path $InstallDir "uninstall-sangam.ps1"
     if (-not (Test-Path -LiteralPath $Uninstaller)) {
         Fail "the uninstaller could not be copied into $InstallDir, so Sangam was not registered."
+    }
+    if ((Get-Item -LiteralPath $Uninstaller -Force).PSIsContainer -or
+        (Get-Item -LiteralPath $Uninstaller -Force).Length -eq 0) {
+        Fail "the uninstaller arrived empty in $InstallDir, so Sangam was not registered."
     }
 
     # --- Shortcuts: Desktop + Start menu (Search finds Sangam) --------
