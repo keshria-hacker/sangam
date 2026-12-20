@@ -83,10 +83,34 @@ for _src, _dest in datas:
         _deduped.append((_src, _dest))
 datas = _deduped
 
+# Windows .exe icon: a real multi-size .ico (desktop/Sangam.ico).
+# NEVER point this at mainfiles/frontend/favicon.ico — that file is
+# SVG markup with an .ico name (browsers sniff it fine), and
+# PyInstaller/Pillow cannot convert SVG, which killed the owner's
+# first Windows build at the EXE stage with dist left empty
+# (2026-12-20). Validate the ICO header here so a bad icon fails
+# plainly at the start, not as a Pillow traceback halfway through.
 icon = None
 if IS_WINDOWS:
-    candidate = MAINFILES / "frontend" / "favicon.ico"
-    icon = str(candidate) if candidate.exists() else None
+    candidate = ROOT / "desktop" / "Sangam.ico"
+    if not candidate.exists():
+        raise SystemExit(
+            "Sangam build stopped: desktop\\Sangam.ico is missing. "
+            "Unzip the full Sangam folder again, then rebuild."
+        )
+    with candidate.open("rb") as _fh:
+        _header = _fh.read(6)
+    # ICO magic: reserved 0, type 1 (icon), then image count >= 1.
+    if len(_header) < 6 or _header[:4] != b"\x00\x00\x01\x00" or _header[4] < 1:
+        raise SystemExit(
+            "Sangam build stopped: desktop\\Sangam.ico is not a "
+            "valid Windows icon file. Unzip the full Sangam folder "
+            "again, then rebuild."
+        )
+    icon = str(candidate)
+    # Also bundle it so the running window can use the same icon
+    # (shell.py looks in _internal/Sangam.ico when frozen).
+    datas.append((str(candidate), "."))
 
 # Stage markers: if packaging stops, desktop-build.log shows
 # exactly which stage it reached (analysis vs the final copy into

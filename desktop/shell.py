@@ -783,10 +783,13 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915 - one launch se
                 "Sangam again.",
             )
 
+    # Real Windows .ico only — frontend/favicon.ico is SVG markup
+    # with an .ico name and must never be handed to the OS/pywebview
+    # as an icon (it broke the first Windows build, 2026-12-20).
     icon = None
     for candidate in (
-        root / "mainfiles" / "frontend" / "favicon.ico",
-        root / "_internal" / "frontend" / "favicon.ico",
+        root / "desktop" / "Sangam.ico",   # source checkout
+        root / "_internal" / "Sangam.ico",  # frozen build bundle
     ):
         if candidate.exists():
             icon = str(candidate)

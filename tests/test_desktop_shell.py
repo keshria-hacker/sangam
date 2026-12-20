@@ -443,3 +443,36 @@ def test_backend_banner_never_says_browser_in_desktop_mode():
     assert desktop == "Sangam is running in its desktop window."
     web = startup_banner({"SANGAM_OPEN_URL": "http://127.0.0.1:5500"})
     assert "in your browser" in web  # web mode wording unchanged
+
+
+def test_desktop_icon_is_a_real_multi_size_windows_ico():
+    """Owner defect 2026-12-20: PyInstaller died converting
+    mainfiles/frontend/favicon.ico — SVG markup with an .ico name —
+    leaving dist empty. The desktop icon must be a genuine ICO."""
+    import struct
+
+    ico = _ROOT / "desktop" / "Sangam.ico"
+    data = ico.read_bytes()
+    reserved, kind, count = struct.unpack_from("<HHH", data, 0)
+    assert (reserved, kind) == (0, 1)  # ICO magic, not SVG/PNG
+    assert count >= 5
+    sizes = set()
+    for i in range(count):
+        entry = 6 + i * 16
+        width, height = data[entry], data[entry + 1]
+        planes, bpp = struct.unpack_from("<HH", data, entry + 4)
+        size, offset = struct.unpack_from("<II", data, entry + 8)
+        # PNG entries may leave planes/bpp zero (Pillow does).
+        assert planes in (0, 1) and bpp in (0, 32)
+        assert 0 < offset < len(data) and offset + size <= len(data)
+        # PNG-compressed entries (Vista+); 0 means 256.
+        assert data[offset:offset + 8] == b"\x89PNG\r\n\x1a\n"
+        sizes.add((width or 256, height or 256))
+    assert {(16, 16), (32, 32), (48, 48), (256, 256)} <= sizes
+    # Spec + shell use this icon, never the SVG favicon.
+    spec = (_ROOT / "desktop" / "Sangam.spec").read_text(encoding="utf-8")
+    assert '"desktop" / "Sangam.ico"' in spec
+    assert 'MAINFILES / "frontend" / "favicon.ico"' not in spec
+    shell_src = (_ROOT / "desktop" / "shell.py").read_text(encoding="utf-8")
+    assert '"Sangam.ico"' in shell_src
+    assert '"favicon.ico"' not in shell_src

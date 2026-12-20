@@ -1,6 +1,7 @@
 # Sangam changelog
 
 ## Desktop build defect fix (2026-12-20, no push)
+Owner re-ran with log: exact error = PyInstaller ValueError converting icon 'mainfiles/frontend/favicon.ico' with Pillow — that file is SVG markup with an .ico name (browsers sniff it; Pillow cannot). Fix: real multi-size Windows icon desktop/Sangam.ico (16/24/32/48/64/128/256 PNG entries, same three-node mark), spec uses it + validates ICO header plainly at start + bundles it for the window, shell.py window icon uses Sangam.ico (never favicon). Web favicon unchanged. Test pins ICO magic/sizes/PNG entries + spec/shell paths (25 shell tests passed isolated). ZIP rebuilt. Windows build proof still owner's re-run. No push.
 Owner Windows build left dist empty and the build window closed before the error could be read. build-desktop.bat/.ps1 are now double-click friendly: window pauses on success and failure with a plain final status, full log teed to desktop-build.log, plain preflight (Python 3.11/3.12, ~4 GB free, dist Sangam.exe not running), partial dist leftovers removed, and dist\Sangam\Sangam.exe verified fresh after packaging. Sangam.spec: plain early failure on missing bundled folders, collected data files deduped, playwright driver excluded (its Chromium is not bundled), stage markers in the log. Shell tests 24 passed; ZIP rebuilt. Windows build proof still owner's re-run; desktop-build.log is the evidence if it fails.
 
 ## After-round-50 sequence (2026-12-20, docs + cleanup + desktop + ZIP, no push)
