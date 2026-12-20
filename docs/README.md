@@ -6,7 +6,7 @@ state, and how to run it. This page is the map for everything else.
 Current state in one line: version 1.0.0, 729 Implemented / 4 Partially
 implemented / 0 Not implemented of 733 requirements, Phases 15–50 and
 fix-and-perfect rounds 1–50 complete, Phase 51 in progress (batches
-1–19 merged at `96863e7a`, batch 20 running). Sangam is not claimed perfect; the
+1–20 merged at `b22693dd`, batch 21 running). Sangam is not claimed perfect; the
 owner's laptop and phone retest is the real proof. Wake word is not shipped.
 
 ## Using and running Sangam
@@ -15,7 +15,7 @@ owner's laptop and phone retest is the real proof. Wake word is not shipped.
 |---|---|
 | [../README.md](../README.md) | Overview, features, run from code, Windows plain steps, phone linking, desktop app when built |
 | [OPERATOR_RUNBOOK.md](OPERATOR_RUNBOOK.md) | Day-to-day operation: where data lives, backup/restore, operator tools, GitHub snapshot pushes |
-| [../desktop/README.md](../desktop/README.md) | Desktop app: build `Sangam.exe` on Windows (one line), install + Windows Search (expected flow, verify on Windows), ZIP contents and plain user steps, your data |
+| [../desktop/README.md](../desktop/README.md) | Desktop app: build `Sangam.exe` on Windows (one line), install + Windows Search (built batch 20, Windows-unproven), ZIP contents and plain user steps, your data |
 | [ALL_IN_ONE_COVERAGE.md](ALL_IN_ONE_COVERAGE.md) | Verified capability map — what is actually built, entry by entry |
 | [../SECURITY.md](../SECURITY.md) | Security posture and limits |
 | [planning/fix7/FIX7-SUBMIT.md](planning/fix7/FIX7-SUBMIT.md) | Short, honest demo/evaluation script |
