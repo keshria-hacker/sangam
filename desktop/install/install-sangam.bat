@@ -6,21 +6,26 @@ rem installs to %LOCALAPPDATA%\Programs\Sangam with Desktop and
 rem Start menu shortcuts, so Windows Search finds "Sangam".
 rem This window stays open at the end (success or failure) so the
 rem result can be read; the log is install.log in the install
-rem folder. Set SANGAM_INSTALL_NO_PAUSE=1 to skip the pause.
+rem folder (or your %TEMP% folder if the install never started).
+rem Set SANGAM_INSTALL_NO_PAUSE=1 or pass -Quiet to skip the pause.
+rem Arguments are forwarded as typed, so a quoted path with
+rem spaces works: install-sangam.bat -SourceDir "C:\My Builds\Sangam"
 setlocal
-set "CALLER_NO_PAUSE=%SANGAM_INSTALL_NO_PAUSE%"
+set "NO_PAUSE=%SANGAM_INSTALL_NO_PAUSE%"
+for %%A in (%*) do if /I "%%~A"=="-Quiet" set "NO_PAUSE=1"
 
 where powershell >nul 2>nul
 if errorlevel 1 (
   echo INSTALL FAILED: PowerShell was not found on this Windows.
   echo Nothing was installed. Send a photo of this window if you need help.
-  if not "%CALLER_NO_PAUSE%"=="1" pause
+  if not "%NO_PAUSE%"=="1" pause
   exit /b 1
 )
 
 rem The .ps1 does the work and writes install.log; this .bat owns
 rem the final pause so the window never closes before the result
-rem (or the error) can be read.
+rem (or the error) can be read. %~dp0 is quoted, so this file can
+rem live in a folder whose path contains spaces.
 set "SANGAM_INSTALL_NO_PAUSE=1"
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0install-sangam.ps1" %*
 set "RC=%ERRORLEVEL%"
@@ -35,5 +40,5 @@ if "%RC%"=="0" (
   echo you need help.
 )
 echo.
-if not "%CALLER_NO_PAUSE%"=="1" pause
+if not "%NO_PAUSE%"=="1" pause
 endlocal & exit /b %RC%
