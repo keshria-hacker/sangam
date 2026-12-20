@@ -386,7 +386,7 @@ async def rename_owned_upload(
         raise HTTPException(status_code=404, detail="Uploaded file not found")
     new_name = safe_media_filename(payload.filename or "")  # P51B4-B: keep Hindi names
     if not new_name or new_name == ".":
-        raise HTTPException(status_code=400, detail="A valid filename is required")
+        raise HTTPException(status_code=400, detail="Give the file a proper name first.")
     new_ext = (new_name.rsplit(".", 1)[-1] if "." in new_name else "").lower()
     if new_ext != record.extension:
         raise HTTPException(
