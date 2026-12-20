@@ -1768,7 +1768,12 @@ class _TrailingThrottle:
         with self._lock:
             self._cancelled = True
             if self._timer is not None:
-                self._timer.cancel()
+                # P51B34-D: a failing timer cancel must not
+                # propagate into the window close chain (twin
+                # of the b33 timer-start guard); _cancelled is
+                # already set, so a late trailing fire no-ops.
+                with contextlib.suppress(Exception):
+                    self._timer.cancel()
                 self._timer = None
 
     def call(self) -> None:
