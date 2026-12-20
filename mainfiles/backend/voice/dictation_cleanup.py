@@ -1709,13 +1709,14 @@ def _quantity_chem_pi(cleaned: str) -> str:
     # square" -> pi r-squared.
     unit = r"(kilo|gram|litre|liter|ghanta|ghante|minute|minutes)"
     frac = {"aadha": "\u00bd", "aadhi": "\u00bd",
-            "aadhe": "\u00bd", "paav": "\u00bc",
+            "aadhe": "\u00bd", "adha": "\u00bd",  # P51B24-A spelling
+            "adhi": "\u00bd", "paav": "\u00bc",
             "pauna": "\u00be", "dedh": "1\u00bd",
             "dhai": "2\u00bd"}
     # P51B17-A: "aadha percent" stayed words beside
     # "paanch percent" -> 5%.
     cleaned = _sub(
-        r"\b(aadha|aadhi|paav)\s+percent\b",
+        r"\b(aadha|aadhi|adha|adhi|paav)\s+percent\b",
         lambda m: ("\u00bd%" if m.group(1).lower() != "paav"
                    else "\u00bc%"),
         cleaned, flags=re.IGNORECASE)
@@ -1744,12 +1745,22 @@ def _quantity_chem_pi(cleaned: str) -> str:
         rf"\bpaune\s+({hi})\s+{unit}\b",
         lambda m: f"{_HI_NUMS[m.group(1).lower()] - 1}\u00be "
         f"{m.group(2)}", cleaned, flags=re.IGNORECASE)
-    sau = {"aadha": 50, "paav": 25, "sava": 125,
-           "dedh": 150, "dhai": 250}
+    sau = {"aadha": 50, "adha": 50, "paav": 25, "sava": 125,
+           "sawa": 125, "dedh": 150, "dhai": 250}
     cleaned = _sub(
         rf"\b({'|'.join(sau)})\s+sau\b",
         lambda m: str(sau[m.group(1).lower()]), cleaned,
         flags=re.IGNORECASE)
+    # P51B24-A: "saadhe teen sau" stayed words beside "dedh sau"
+    # -> 150 and saadhe quantities; sau-anchored like dedh/dhai.
+    for _pat, _add in ((r"saadhe|saade|sadhe|sade", 50),
+                       (r"sava|sawa|savaa", 25),
+                       (r"paune", -25)):
+        cleaned = _sub(
+            rf"\b(?:{_pat})\s+({hi})\s+sau\b",
+            lambda m, _a=_add: str(
+                _HI_NUMS[m.group(1).lower()] * 100 + _a),
+            cleaned, flags=re.IGNORECASE)
     # P51B18-A: "do sau minute" landed "Do 100 minute" and
     # "teen sau kilo" "Teen 100 kg" — the multiplier before sau
     # was dropped beside plain "sau minute" -> 100. A unit or
