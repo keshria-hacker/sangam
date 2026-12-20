@@ -219,7 +219,9 @@ def synthesize(text: str, voice_id: str | None = None,
                 "Check the engine is running, then Test connection in Voice settings."
             )
         raise VoiceError(
-            "No TTS engine available. Install `kokoro` or set VOICE_OPENAI_BASE_URL."
+            "No TTS engine available — spoken replies are not set up on "
+            "this Sangam yet, so nothing was spoken. Set up a local "
+            "speech engine in Settings, then try again."
         )
     # FIX9-CHAT: a non-finite/absurd speed never reaches an engine.
     import math as _math
@@ -263,7 +265,10 @@ def transcribe(audio: bytes, filename: str = "audio.webm",
                 "Check the engine is running, then Test connection in Voice settings."
             )
         raise VoiceError(
-            "No STT engine available. Install `faster-whisper` or set VOICE_OPENAI_BASE_URL."
+            "No STT engine available — voice typing is not set up on "
+            "this Sangam yet, so nothing was transcribed and your "
+            "recording was not sent anywhere. Set up a local speech "
+            "engine in Settings, then try again."
         )
     try:
         # P8-MEDIA-1: language hint only to engines that accept it.
@@ -305,7 +310,10 @@ def transcribe_with_language(
                 "Check the engine is running, then Test connection in Voice settings."
             )
         raise VoiceError(
-            "No STT engine available. Install `faster-whisper` or set VOICE_OPENAI_BASE_URL."
+            "No STT engine available — voice typing is not set up on "
+            "this Sangam yet, so nothing was transcribed and your "
+            "recording was not sent anywhere. Set up a local speech "
+            "engine in Settings, then try again."
         )
     fn = getattr(engine, "transcribe_with_language", None)
     try:
@@ -322,6 +330,56 @@ def transcribe_with_language(
     if not isinstance(text, str) or not text.strip():
         raise VoiceError("No speech detected in the audio.")
     return text.strip(), _normalize_language(language)
+
+
+def transcribe_dictation(audio: bytes, filename: str = "audio.webm",
+                         language: str | None = None,
+                         translate_to_english: bool = False) -> dict:
+    """P51-C voice-note dictation: speech -> editable prompt text.
+
+    With translate_to_english, an engine that really translates
+    (Whisper task=translate locally, or an OpenAI-compatible
+    /audio/translations server) returns clean English in one pass —
+    Hindi/Hinglish speech lands as an English prompt the user edits
+    before sending. An engine without translation returns its plain
+    transcript plus an honest note; a translation is never invented.
+    If the translation pass itself fails, the plain transcript is
+    returned with a note instead of losing the dictation.
+    Returns {text, language, translated, translation_note}.
+    """
+    if not translate_to_english:
+        text = transcribe(audio, filename, language=language)
+        return {"text": text, "language": language,
+                "translated": False, "translation_note": None}
+    engine = _stt()
+    fn = getattr(engine, "transcribe_with_language", None) if engine else None
+    if engine is None or fn is None or not _accepts(fn, "task"):
+        # No engine raises the plain no-engine VoiceError via
+        # transcribe(); a non-translating engine gives its transcript.
+        text = transcribe(audio, filename, language=language)
+        return {"text": text, "language": language, "translated": False,
+                "translation_note": (
+                    "This speech engine cannot translate to English, "
+                    "so your words are shown exactly as heard. Edit "
+                    "them before sending.")}
+    try:
+        text, detected = fn(audio, filename, language=language,
+                            task="translate")
+    except VoiceError:
+        raise
+    except Exception as exc:  # noqa: BLE001 — fall back, never lose it
+        logger.warning("STT translation failed: %s", exc)
+        text = transcribe(audio, filename, language=language)
+        return {"text": text, "language": language, "translated": False,
+                "translation_note": (
+                    "Translation to English did not work this time, "
+                    "so your words are shown exactly as heard. Edit "
+                    "them before sending.")}
+    if not isinstance(text, str) or not text.strip():
+        raise VoiceError("No speech detected in the audio.")
+    return {"text": text.strip(),
+            "language": _normalize_language(detected) or language,
+            "translated": True, "translation_note": None}
 
 
 def _normalize_language(language: str | None) -> str | None:
@@ -385,6 +443,8 @@ def voice_status() -> dict:
         "tts_engine": getattr(tts, "name", None),
         "tts_speed_supported": bool(tts) and _accepts(tts.synthesize, "speed"),  # type: ignore[union-attr]
         "stt_language_hint_supported": bool(stt) and _accepts(stt.transcribe, "language"),  # type: ignore[union-attr]
+        "stt_translate_supported": bool(stt) and _accepts(
+            getattr(stt, "transcribe_with_language", stt.transcribe), "task"),  # type: ignore[union-attr]
         "max_tts_chars": settings.VOICE_MAX_TTS_CHARS,
         "stt_engine": getattr(stt, "name", None),
         "engines": [

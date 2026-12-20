@@ -674,14 +674,21 @@ async def refresh_registry_audit_endpoint():
 async def generate_document_endpoint(payload: DocGenIn):
     fmt = (payload.format or "").lower()
     if fmt not in EXTENSIONS:
-        raise HTTPException(400, f"Unsupported format: {payload.format}")
+        raise HTTPException(400, f"Unsupported format: {payload.format}. "
+                            "Sangam can make docx, xlsx, pptx, pdf, md, "
+                            "txt and html files.")
     try:
         data = await asyncio.to_thread(
             generate_document, fmt, payload.title,
             sections=payload.sections, rows=payload.rows)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
-    safe_title = "".join(c if c.isalnum() or c in "-_" else "-" for c in payload.title)[:80] or "document"
+    # P51-C: keep the title's own script. Combining marks (Devanagari
+    # vowel signs) are not alnum, so the old slug turned a Hindi title
+    # into "-------2026"; only path/header-unsafe chars become "-".
+    safe_title = "-".join(
+        "".join("-" if c in '/\\:*?"<>|' else c for c in word)
+        for word in payload.title.split()).strip(" .-")[:80] or "document"
     from .common import content_disposition  # noqa: PLC0415
 
     return Response(
@@ -708,7 +715,9 @@ async def edit_document_endpoint(payload: DocEditIn):
     """
     fmt = (payload.format or "").lower()
     if fmt not in EXTENSIONS:
-        raise HTTPException(400, f"Unsupported format: {payload.format}")
+        raise HTTPException(400, f"Unsupported format: {payload.format}. "
+                            "Sangam can make docx, xlsx, pptx, pdf, md, "
+                            "txt and html files.")
     # FIX16-SPEED: decode + edit in one thread hop. The decode ran
     # on the event loop (a near-8 MiB body is ~6 MiB of document,
     # ~16 ms of pure CPU here) while the edit already threaded.
