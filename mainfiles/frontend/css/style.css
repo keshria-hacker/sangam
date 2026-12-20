@@ -5932,6 +5932,7 @@ body[data-code-theme="github-dark"]{
   --text-disabled:#756C5E;--border-soft:#EAE0CC;--border-control:#7D6E52; /* P51B28-C */
   --accent:#8A4B12;--accent-rgb:138,75,18;--on-accent:#FFF9F0; /* P51B29-C */
   --info:#235A90;--danger-strong:#A63636;--reasoning:#6240B0; /* P51B30-C */
+  --on-danger:#FFF9F8;--danger-rgb:160,44,44; /* P51B31-C */
 }
 :root[data-theme="light"] body[data-code-theme="github-dark"] .code-block{
   --text-primary:#EFE7D8;--text-secondary:#B4AA97;--text-tertiary:#B0A58F;
@@ -5941,6 +5942,7 @@ body[data-code-theme="github-dark"]{
   --text-disabled:#847B6C;--border-soft:#2E2A22;--border-control:#978A72;
   --accent:#DFA66B;--accent-rgb:223,166,107;--on-accent:#241A12;
   --info:#6EA8E6;--danger-strong:#F28A8A;--reasoning:#A78BFA;
+  --on-danger:#3A1515;--danger-rgb:240,127,127;
 }
 /* FIX10-UI: required mark (surface pass). */
 .sg-required-mark{color:var(--danger);font-weight:600;}
