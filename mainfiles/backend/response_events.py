@@ -589,6 +589,35 @@ _SECRET_PATTERNS = [
     re.compile(r"\bpnu_[A-Za-z0-9_\-]{20,}"),
     re.compile(r"\bFLWSECK(?:_TEST)?-[0-9a-f]{32,}\b"),
     re.compile(r"\bsk_[0-9a-f]{32,}\b"),
+    # P51B21-E: Retool retool_ak_, Infisical st. service token,
+    # Axiom xapt- personal token (xaat- was known),
+    # LaunchDarkly api-/mob- keys (sdk- was known),
+    # Polar polar_oat_, Vercel vck_, Artifactory AKCp,
+    # Mandrill md-, Hugging Face api_org_, PagerDuty
+    # u+/pdus+, Twitter AAAA...%3D bearer, and the AWS
+    # access-key prefixes beyond AKIA/ASIA rode through
+    # every list; ClickUp pk_<digits>, Discord mfa. and
+    # ImageKit private_ were stored whole by memory
+    # defense and/or passed the code gate, Slack xoxe-1-
+    # refresh was stored whole by memory defense.
+    # Mirrored in all four lists.
+    re.compile(r"\bretool_ak_[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"\bst\.[0-9a-f]{16,}(?:\.[A-Za-z0-9_\-]{8,})+"),
+    re.compile(r"\bxapt-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b"),
+    re.compile(r"\b(?:api|mob)-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b"),
+    re.compile(r"\bpolar_oat_[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"\bvck_[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"\bAKCp[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"\bmd-[A-Za-z0-9]{20,}"),
+    re.compile(r"\bapi_org_[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"\bu\+[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"\bpdus\+[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"\bAAAA[A-Za-z0-9%]{30,}%3[dD]"),
+    re.compile(r"\b(?:ABIA|ACCA|AGPA|AIDA|AIPA|ANPA|ANVA|AROA|ASCA)[A-Z0-9]{16}\b"),
+    re.compile(r"\bpk_\d{20,}\b"),
+    re.compile(r"\bmfa\.[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"\bxoxe-1-[A-Za-z0-9\-]{10,}"),
+    re.compile(r"\bprivate_(?=[A-Za-z0-9_\-]*\d)[A-Za-z0-9_\-]{24,}"),
     # P51B7-E: bare shapes that rode through — Google's new
     # AQ. Gemini key, Databricks dapi PAT, Brevo xkeysib-,
     # PostHog phx_ personal key, LaunchDarkly sdk- and
