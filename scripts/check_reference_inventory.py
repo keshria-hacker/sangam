@@ -1,6 +1,10 @@
 """Validate docs/planning/REFERENCE_INVENTORY.json (SG-0113).
 
-The inventory records 94 reference projects with source URL, version/commit,
+The inventory records 95 reference projects (counted 2026-12-20;
+23 reviewed / 43 mentioned-only / 29 not-reviewed — largely
+2026-12-05/09, stale for given references #106-#122, which are
+recorded in ALL_GIVEN_LINKS.md / REQ-D..REQ-L / fix46 instead;
+see REFERENCE_ASSESSMENT.md banner) with source URL, version/commit,
 license evidence, purpose, architecture and extracted ideas. Every entry must
 carry all six fields with either a value or an explicit audited marker, plus a
 ``review_status`` in {reviewed, mentioned-only, not-reviewed} and a citation

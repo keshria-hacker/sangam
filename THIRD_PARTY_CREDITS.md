@@ -2,6 +2,15 @@
 
 Existing license and attribution notices remain in [NOTICE](NOTICE) and [LICENSE](LICENSE). The canonical notices file is [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) (2026-12-05, P0 cluster D); the machine-readable composition record is [docs/planning/SBOM.json](docs/planning/SBOM.json). This file records the research cycle (Oct 2026) plus the complete per-skill provenance review (SG-0109, 2026-12-06, §"Per-skill provenance review" below); the completed dependency/license audit itself is `THIRD_PARTY_NOTICES.md` + `docs/planning/SBOM.json`.
 
+> **Scope note (swarm K, 2026-12-20):** this file is research-cycle
+> provenance + per-skill provenance only. It is **not** the
+> per-given-project credit list for the 122 given references — that
+> record is `docs/planning/ALL_GIVEN_LINKS.md` (per-item dated
+> status/evidence) + `docs/planning/ADAPTED_CODE_REGISTER.md`
+> (A1–A136) + `THIRD_PARTY_NOTICES.md` §5. The two GitHub URLs in the
+> table below (Open WebUI, Spec Kit) are the Oct 2026 cycle's
+> entries, not a claim that only two references were ever credited.
+
 | Reference | Source | Use in this cycle | License / obligation |
 | --- | --- | --- | --- |
 | Open WebUI | https://github.com/open-webui/open-webui | Architecture research only; no code/assets copied | Local LICENSE inspected; branding restrictions and exceptions exist. Reuse deferred pending path/version assessment. |

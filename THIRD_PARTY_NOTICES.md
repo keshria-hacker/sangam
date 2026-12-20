@@ -90,16 +90,24 @@ attribution display inside the application UI** (SG-0118 audit; see §3).
 | uvicorn | 0.34.0 | BSD-3-Clause | Notice in distribution only |
 
 Desktop-only dependencies (`desktop/requirements-desktop.txt`, not in
-`requirements.txt` and not in the 2026-12-05/07 SBOM): `pywebview>=5.0`
-(the native window, shipped inside the desktop build) and
-`pyinstaller>=6.0` (build-time only, makes `Sangam.exe`).
+`requirements.txt` and not in the 2026-12-05/07 SBOM): `pywebview>=5.0,<7`
+(the native window, shipped inside the desktop build; the ceiling was
+added after the owner's Windows build resolved **pywebview 6.2.1** —
+recorded in `desktop/requirements-desktop.txt` itself, the only
+resolved desktop version any repo source states) and
+`pyinstaller>=6.0` (build-time only, makes `Sangam.exe`; no resolved
+version is recorded anywhere in the repo).
 
 **Notices gap — investigated Phase 51 batch 20 (agent F),
-re-verified batches 21 and 22, still open.** No licence for either package
+re-verified batches 21 and 22 and swarm K (2026-12-20, base
+`e9309ef6`: neither package is installed in the Linux VM, so no
+distribution metadata was available to read here either), still
+open.** No licence for either package
 is asserted here, because
 no source in this repo states one: `desktop/requirements-desktop.txt`
-gives only version floors (so even the shipped version is unknown
-until a build resolves it), the `desktop/` code and build scripts
+gives only version ranges (pywebview 6.2.1 is recorded as resolved
+on the owner's build, above, but with no licence metadata captured
+from that build; PyInstaller's resolved version is unrecorded), the `desktop/` code and build scripts
 carry no licence text for them, and `docs/planning/SBOM.json` +
 `docs/planning/SOFTWARE_COMPOSITION.md` contain zero mentions —
 structurally, because `scripts/generate_sbom.py` reads only

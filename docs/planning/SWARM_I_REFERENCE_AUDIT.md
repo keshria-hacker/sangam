@@ -109,3 +109,36 @@ verification of the upstream project.
 - This audit file added.
 
 No merge to main, no push, no ZIP (per task).
+
+## Swarm K closure note (2026-12-20, base `e9309ef6`, branch `swarm-k-refgaps`)
+
+- Gap 3 (generic pointers) **closed**: all 97 generic notes replaced;
+  #1–#105 now carry dated REQ-A status + evidence, #106–#116 an
+  explicit credit position. URL multiset in `ALL_GIVEN_LINKS.md`
+  verified identical before/after; 122 rows sequential.
+- Gap 1 (REQ-A stale) **pointer-closed, extraction still owed**:
+  REQ-A gained a coverage addendum mapping #106–#122 to
+  REQ-D…REQ-L / fix46 A131–A136 and restating that its counts are
+  the 105 picture. The 18 UNVERIFIED upstream extractions remain
+  open — nothing invented.
+- Gap 2 (inventory stale) **banner-closed, entries still owed**:
+  `REFERENCE_ASSESSMENT.md` count corrected (95: 23/43/29, was
+  "94: 17/47/30") + stale-scope banner; checker docstring corrected.
+  No #106–#122 inventory entries fabricated (schema needs a recorded
+  upstream commit + licence evidence the repo does not hold).
+- Gap 4 (desktop notices) **still open, record corrected**:
+  `pywebview>=5.0,<7` with owner's resolved 6.2.1 now recorded in
+  notices §2 from `desktop/requirements-desktop.txt`; neither
+  package is installed in the Linux VM, so no licence metadata
+  could be read here. Closure still requires the Windows build
+  machine steps in notices §2 before distribution.
+- Gap 5 **closed**: register A131–A136 now name the
+  @thebotfather.ai / @motresku.kosta / @craftwork.design accounts
+  and given numbers #117–#122 (name-only, no URL invented).
+- Correction to this audit: #114 unslop-anything has **no**
+  register/notices credit — A134/FIX46-I credit the different
+  heydamir/unslop. Only #108/#109 CLI-Anything (A126) of #106–#116
+  is register-credited. `THIRD_PARTY_CREDITS.md` gained a scope
+  note (provenance only, not the 122 credit list).
+- Gap 6 (no live re-verification) **unchanged**: no upstream site
+  was re-fetched in swarm K either.

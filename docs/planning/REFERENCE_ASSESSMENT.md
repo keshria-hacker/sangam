@@ -4,8 +4,26 @@ Assessment of the designs and functionality of ChatGPT, Claude, Open WebUI,
 "Muse" and other relevant apps as inspiration. Written 2026-12-05 (P0 cluster
 D). The comparison matrix built from this assessment is
 `docs/planning/COMPARISON_MATRIX.md`; the reference inventory is
-`docs/planning/REFERENCE_INVENTORY.json` (94 entries: 17 reviewed, 47
-mentioned-only, 30 not-reviewed — see the inventory's `review_status` field).
+`docs/planning/REFERENCE_INVENTORY.json` (95 entries as counted
+2026-12-20: 23 reviewed, 43 mentioned-only, 29 not-reviewed — see
+the inventory's `review_status` field; the earlier "94 / 17 / 47 /
+30" line was stale and is corrected by swarm K).
+
+> **Stale-scope banner (swarm K, 2026-12-20, base `e9309ef6`):** this
+> assessment and `REFERENCE_INVENTORY.json` date from 2026-12-05/09 and
+> cover the reference set as it then stood. They do **not** cover
+> given references #106–#122, and their per-entry review statuses have
+> not been re-verified against upstream since. Do not quote either
+> file as the current 122 picture. Current record:
+> `docs/planning/ALL_GIVEN_LINKS.md` (all 122, per-item dated
+> status/evidence), `requirements/REQ-A`…`REQ-L`, and
+> `ADAPTED_CODE_REGISTER.md` A1–A136. Inventory entries for #106–#122
+> were deliberately **not** fabricated to fill the gap: the inventory
+> schema requires a recorded upstream commit + licence evidence, which
+> the repo does not hold for those references, and inventing either
+> would be a false review record. Adding them honestly requires a
+> live upstream check per reference (commit, licence file, purpose)
+> in a future batch. Audit: `SWARM_I_REFERENCE_AUDIT.md`.
 
 ## What was assessed
 

@@ -2,6 +2,28 @@
 
 Date: 2026-12-17. Sources read: `~/workspace/your_files/sangam-all-project-links.txt` (105 links), `docs/planning/RESUME.md` head (Phase 45 complete, 729 Implemented / 4 Partial / 0 Not implemented of 733 in FEATURE_TRACEABILITY.json), `docs/planning/REFERENCE_INVENTORY.json` (95 entries, largely 2026-12-05/09 — stale for later phases), `docs/planning/ADAPTED_CODE_REGISTER.md` (A1–A130), `REFERENCE_ASSESSMENT.md`, phase15/16/29 reference docs.
 
+> **Swarm K coverage addendum (2026-12-20, base `e9309ef6`):** this file
+> covers **#1–#105 only** (written 2026-12-17 at 105 links). Its counts
+> (have 18, partial 65, missing 13, flagged 7, not-required 2; 18
+> UNVERIFIED) are that dated 105 picture — **do not quote them as the
+> 122 picture**. The remaining given references are covered elsewhere,
+> and are not missing from the record: #106 Ideogram → `REQ-E-IDEOGRAM.md`,
+> #107 DeskDive → `REQ-D-DESKDIVE.md`, #108–#109 CLI-Anything →
+> `REQ-F-CLI-ANYTHING.md` (credit register A126), #110 rust-anything →
+> `REQ-G-RUST-ANYTHING.md`, #111 FFrames → `REQ-H-FFRAMES.md`,
+> #112 SleepyToken → `REQ-I-SLEEPYTOKEN.md`, #113 Visualize →
+> `REQ-J-VISUALIZE.md`, #114 unslop-anything → `REQ-K-UNSLOP.md`
+> (no register credit; A134 credits the different heydamir/unslop),
+> #115–#116 Open Ultron / Mark-LVIII → `REQ-L-OPEN-ULTRON.md`,
+> #117–#122 UI-reference posts (name-only, no URL in repo records) →
+> `docs/planning/fix46/FIX46-F.md`…`FIX46-K.md`, credit A131–A136.
+> The complete numbered list with per-item status/evidence is
+> `docs/planning/ALL_GIVEN_LINKS.md`. Still owed, unchanged by this
+> addendum: upstream feature extraction for the 18 UNVERIFIED rows
+> (#2, 18, 20, 22, 34, 42, 43, 52, 54, 60, 62, 65, 72, 75, 91, 95,
+> 97, 98) — no features are invented for them here. Audit:
+> `docs/planning/SWARM_I_REFERENCE_AUDIT.md`.
+>
 > **Phase 51 status addendum (2026-12-17):** 94 tools / 1,352 routes / 30 feature tabs; counts 729/4/0; owner retest pending; phases stopped for now — fix-and-perfect only.
 
 > **Phase 50 status addendum (2026-12-17, P51-DOCS):** Phase 50 landed in code: Jarvis night-queue/telling-preferences tools (86 → 90), UI43 chat parity, office GROUPBY/PIVOTBY family (492 functions), workflow spend gate + exactly-once/CAS depth, extract/search depth; that does not close every partial row here, flagged rows stay flagged, and the 18 UNVERIFIED rows still owe upstream extraction. Measured Phase 50 close shape: 90 tools / 1,352 routes / 30 feature tabs / 37 surfaces / 180 settings; counts 729/4/0; owner laptop/phone retest pending, Phase 44 pushed `805c5ee4`, Phase 45–50 local only. Current landed status is the build order in `README.md` in this folder; the audit and Phase 49 addendum below are kept as dated history, not rewritten.

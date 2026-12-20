@@ -6,6 +6,13 @@ HEAD `7e9753a6`: 122 numbered rows sequential, every URL in
 this file present verbatim in the owner source list,
 #117–#122 name-only. No given link was added in batches
 19–24 or the hang fix; the count stays 122.
+Swarm K (2026-12-20, base `e9309ef6`) closed the swarm I
+per-item traceability gap: every #1–#105 note now carries its
+dated REQ-A status + evidence pointer verbatim from REQ-A
+(2026-12-17), and #106–#116 state their credit position
+explicitly. No URL was added or changed, and no upstream
+site was re-fetched — statuses are the dated repo record,
+not a fresh live verification.
 This is the complete in-repo record of every link/project the owner
 gave for Sangam, so no given reference is forgotten. **122 given =
 116 numbered links (#1–#116, source file below) + 6 UI-reference
@@ -45,13 +52,21 @@ honestly, not reconstructed.
   `REQ-D`…`REQ-L` for the later single references (#106–#116).
   Note REQ-A was written when the list stood at 105 links; this
   file is the current 122 count.
-- Per-item "used/credited" detail: the register row / REQ file named
-  in the last column where one is recorded; otherwise the pointer
-  is REQ-A + the register + `REFERENCE_ASSESSMENT.md` /
-  `REFERENCE_INVENTORY.json` (95 entries, largely 2026-12-05/09 —
-  stale for later additions, do not quote as current). A pointer
-  means "assessed/recorded there", not that code was copied — most
-  adaptations are mechanism-only and Sangam-original.
+- Per-item "used/credited" detail is in the last column of every
+  row (swarm K): #1–#105 carry the REQ-A (2026-12-17) status
+  (have/partial/missing/flagged/not-required, plus UNVERIFIED
+  where upstream extraction is still owed) and its evidence
+  pointer (register A-row(s), a phase record, or an explicit
+  "no register/notices credit row"); #106–#116 name their
+  REQ-D…REQ-L file and credit position; #117–#122 name
+  A131–A136. A status/pointer means "assessed/recorded there
+  on that date", not that code was copied — most adaptations
+  are mechanism-only and Sangam-original, and a 2026-12-17
+  "partial/missing" may have moved since; re-check before
+  quoting it as current. `REFERENCE_ASSESSMENT.md` /
+  `REFERENCE_INVENTORY.json` (95 entries, largely
+  2026-12-05/09) are stale for later additions — do not quote
+  them as the 122 picture (see their banners).
 
 ## #1–#116 — the numbered source list
 
@@ -59,174 +74,174 @@ honestly, not reconstructed.
 
 | # | Name | Link | Note / used & credited |
 |---:|---|---|---|
-| 1 | i-have-adhd | https://github.com/ayghri/i-have-adhd | REQ-A; register/credits pointer (see rule above). |
-| 2 | no-ai-slop | https://github.com/peteryang/no-ai-slop | REQ-A; register/credits pointer (see rule above). |
-| 3 | mempalace | https://github.com/MemPalace/mempalace | REQ-A; register/credits pointer (see rule above). |
-| 4 | OpenHands | https://github.com/OpenHands/OpenHands | REQ-A; register/credits pointer (see rule above). |
-| 5 | open-design | https://github.com/nexu-io/open-design | REQ-A; register/credits pointer (see rule above). |
-| 6 | orca | https://github.com/stablyai/orca | Also re-given as #101; counted once. Credit: register A47. |
-| 7 | scientific-agent-skills | https://github.com/K-Dense-AI/scientific-agent-skills | REQ-A; register/credits pointer (see rule above). |
-| 8 | OpenMAIC | https://github.com/THU-MAIC/OpenMAIC | REQ-A; register/credits pointer (see rule above). |
-| 9 | codebase-memory-mcp | https://github.com/DeusData/codebase-memory-mcp | REQ-A; register/credits pointer (see rule above). |
-| 10 | pi | https://github.com/earendil-works/pi | REQ-A; register/credits pointer (see rule above). |
-| 11 | VoiceStudio | https://github.com/debpalash/VoiceStudio | REQ-A; register/credits pointer (see rule above). |
-| 12 | OmniRoute | https://github.com/cheaper-inference/OmniRoute | REQ-A; register/credits pointer (see rule above). |
-| 13 | open-webui | https://github.com/open-webui/open-webui | REQ-A; register/credits pointer (see rule above). |
-| 14 | spec-kit | https://github.com/github/spec-kit | REQ-A; register/credits pointer (see rule above). |
-| 15 | graphify | https://github.com/Graphify-Labs/graphify | REQ-A; register/credits pointer (see rule above). |
-| 16 | winutil | https://github.com/ChrisTitusTech/winutil | REQ-A; register/credits pointer (see rule above). |
-| 17 | ECC | https://github.com/affaan-m/ECC | REQ-A; register/credits pointer (see rule above). |
-| 18 | claw-code | https://github.com/ultraworkers/claw-code | REQ-A; register/credits pointer (see rule above). |
-| 19 | archify | https://github.com/tt-a1i/archify | REQ-A; register/credits pointer (see rule above). |
-| 20 | openpanel | https://github.com/OpenPanel-dev/openpanel | REQ-A; register/credits pointer (see rule above). |
-| 21 | munder-difflin | https://github.com/HarnessMD/munder-difflin | REQ-A; register/credits pointer (see rule above). |
-| 22 | Fooocus | https://github.com/lllyasviel/Fooocus | REQ-A; register/credits pointer (see rule above). |
-| 23 | OpenMontage | https://github.com/calesthio/OpenMontage | REQ-A; register/credits pointer (see rule above). |
-| 24 | dify | https://github.com/langgenius/dify | REQ-A; register/credits pointer (see rule above). |
-| 25 | crawl4ai | https://github.com/unclecode/crawl4ai | REQ-A; register/credits pointer (see rule above). |
-| 26 | langflow | https://github.com/langflow-ai/langflow | REQ-A; register/credits pointer (see rule above). |
-| 27 | browser-use | https://github.com/browser-use/browser-use | REQ-A; register/credits pointer (see rule above). |
-| 28 | impeccable | https://github.com/pbakaus/impeccable | REQ-A; register/credits pointer (see rule above). |
-| 29 | taste-skill | https://github.com/Leonxlnx/taste-skill | REQ-A; register/credits pointer (see rule above). |
-| 30 | pentest-agents | https://github.com/H-mmer/pentest-agents | REQ-A; register/credits pointer (see rule above). |
-| 31 | open-notebook | https://github.com/lfnovo/open-notebook | REQ-A; register/credits pointer (see rule above). |
-| 32 | llmfit | https://github.com/AlexsJones/llmfit | REQ-A; register/credits pointer (see rule above). |
-| 33 | iwe | https://github.com/iwe-org/iwe | REQ-A; register/credits pointer (see rule above). |
-| 34 | MiroFish | https://github.com/666ghj/MiroFish | REQ-A; register/credits pointer (see rule above). |
-| 35 | mem0 | https://github.com/mem0ai/mem0 | REQ-A; register/credits pointer (see rule above). |
-| 36 | diagram-design | https://github.com/cathrynlavery/diagram-design | REQ-A; register/credits pointer (see rule above). |
-| 37 | awesome-llm-apps | https://github.com/Shubhamsaboo/awesome-llm-apps | REQ-A; register/credits pointer (see rule above). |
-| 38 | agency-agents | https://github.com/msitarzewski/agency-agents | REQ-A; register/credits pointer (see rule above). |
-| 39 | Trail-Code | https://github.com/trailhq/Trail-Code | REQ-A; register/credits pointer (see rule above). |
-| 40 | gstack | https://github.com/garrytan/gstack | REQ-A; register/credits pointer (see rule above). |
-| 41 | ponytail | https://github.com/DietrichGebert/ponytail | REQ-A; register/credits pointer (see rule above). |
-| 42 | council-of-high-intelligence | https://github.com/0xNyk/council-of-high-intelligence | REQ-A; register/credits pointer (see rule above). |
-| 43 | quickemu | https://github.com/quickemu-project/quickemu | REQ-A; register/credits pointer (see rule above). |
-| 44 | paperclip | https://github.com/paperclipai/paperclip | REQ-A; register/credits pointer (see rule above). |
-| 45 | hindsight | https://github.com/hindsightai/hindsight | REQ-A; register/credits pointer (see rule above). |
-| 46 | overmind | https://github.com/overmind-core/overmind | REQ-A; register/credits pointer (see rule above). |
-| 47 | autoskills | https://github.com/midudev/autoskills | REQ-A; register/credits pointer (see rule above). |
-| 48 | harper | https://github.com/Automattic/harper | REQ-A; register/credits pointer (see rule above). |
-| 49 | e2e | https://github.com/tester-army/e2e | REQ-A; register/credits pointer (see rule above). |
-| 50 | keploy | https://github.com/keploy/keploy | REQ-A; register/credits pointer (see rule above). |
-| 51 | javascript-testing-best-practices | https://github.com/goldbergyoni/javascript-testing-best-practices | REQ-A; register/credits pointer (see rule above). |
-| 52 | PersonalJarvis | https://github.com/PersonalJarvis/PersonalJarvis | Same project as #59 (renamed); counted once. Credit: register A74 (Dodaios). |
-| 53 | coucou | https://github.com/Louis-CFM/coucou | REQ-A; register/credits pointer (see rule above). |
-| 54 | rea | https://github.com/morluto/rea | REQ-A; register/credits pointer (see rule above). |
-| 55 | coolify | https://github.com/coollabsio/coolify | REQ-A; register/credits pointer (see rule above). |
-| 56 | superpowers | https://github.com/obra/superpowers | REQ-A; register/credits pointer (see rule above). |
-| 57 | skills | https://github.com/anthropics/skills | REQ-A; register/credits pointer (see rule above). |
-| 58 | skills | https://github.com/mattpocock/skills | REQ-A; register/credits pointer (see rule above). |
-| 59 | Dodaios | https://github.com/Dodaios/Dodaios | Same project as #52 (PersonalJarvis renamed Dodaios); counted once. Credit: register A74. |
-| 60 | hackingtool | https://github.com/Z4nzu/hackingtool | REQ-A; register/credits pointer (see rule above). |
-| 61 | strix | https://github.com/usestrix/strix | REQ-A; register/credits pointer (see rule above). |
-| 62 | oh-my-claudecode | https://github.com/Yeachan-Heo/oh-my-claudecode | REQ-A; register/credits pointer (see rule above). |
-| 63 | dots | https://github.com/oss-invisible/dots | REQ-A; register/credits pointer (see rule above). |
-| 64 | gpt-researcher | https://github.com/assafelovic/gpt-researcher | REQ-A; register/credits pointer (see rule above). |
-| 65 | ego-lite | https://github.com/citrolabs/ego-lite | REQ-A; register/credits pointer (see rule above). |
-| 66 | andrej-karpathy-skills | https://github.com/multica-ai/andrej-karpathy-skills | REQ-A; register/credits pointer (see rule above). |
-| 67 | repomix | https://github.com/yamadashy/repomix | REQ-A; register/credits pointer (see rule above). |
-| 68 | awesome-mcp-servers | https://github.com/punkpeye/awesome-mcp-servers | REQ-A; register/credits pointer (see rule above). |
-| 69 | odysseus | https://github.com/odysseus-dev/odysseus | REQ-A; register/credits pointer (see rule above). |
-| 70 | Turnitout-Humanizer | https://github.com/AhmadHassan-BTed/Turnitout-Humanizer | Defensive ADAPT only (writing/paraphrase tool, never detector evasion); see REQ-A / register. |
-| 71 | Understand-Anything | https://github.com/Egonex-AI/Understand-Anything | REQ-A; register/credits pointer (see rule above). |
-| 72 | shannon | https://github.com/KeygraphHQ/shannon | REQ-A; register/credits pointer (see rule above). |
-| 73 | pentagi | https://github.com/vxcontrol/pentagi | REQ-A; register/credits pointer (see rule above). |
-| 74 | manimgx | https://github.com/academa-labs/manimgx | REQ-A; register/credits pointer (see rule above). |
-| 75 | Open-Generative-AI | https://github.com/Anil-matcha/Open-Generative-AI | REQ-A; register/credits pointer (see rule above). |
-| 76 | flowsint | https://github.com/flowsint/flowsint | REQ-A; register/credits pointer (see rule above). |
-| 77 | reverse-skill | https://github.com/zhaoxuya520/reverse-skill | Defensive ADAPT only (defensive security analysis); see REQ-A / register. |
-| 78 | heretic | https://github.com/p-e-w/heretic | REQ-A; register/credits pointer (see rule above). |
-| 79 | ComfyUI | https://github.com/Comfy-Org/ComfyUI | REQ-A; register/credits pointer (see rule above). |
-| 80 | anything-llm | https://github.com/Mintplex-Labs/anything-llm | REQ-A; register/credits pointer (see rule above). |
-| 81 | LibreChat | https://github.com/LibreChat-AI/LibreChat | REQ-A; register/credits pointer (see rule above). |
-| 82 | Vane | https://github.com/ItzCrazyKns/Vane | REQ-A; register/credits pointer (see rule above). |
-| 83 | server | https://github.com/gotify/server | REQ-A; register/credits pointer (see rule above). |
-| 84 | imajev | https://github.com/mohit67890/imajev | REQ-A; register/credits pointer (see rule above). |
-| 85 | sketchvlm | https://github.com/Brandon-Collins7/sketchvlm | REQ-A; register/credits pointer (see rule above). |
-| 86 | jailbreaks | https://github.com/togg53192-cmd/jailbreaks | Defensive ADAPT only (red-team probes of Sangam own guardrails); see REQ-A / register. |
-| 87 | PixelRAG | https://github.com/StarTrail-org/PixelRAG | REQ-A; register/credits pointer (see rule above). |
-| 88 | RAG-Anything | https://github.com/HKUDS/RAG-Anything | REQ-A; register/credits pointer (see rule above). |
-| 89 | anatomy | https://github.com/wheresryan22/anatomy | REQ-A; register/credits pointer (see rule above). |
+| 1 | i-have-adhd | https://github.com/ayghri/i-have-adhd | REQ-A 2026-12-17: have; evidence register A88. |
+| 2 | no-ai-slop | https://github.com/peteryang/no-ai-slop | REQ-A 2026-12-17: missing, UNVERIFIED (upstream extraction still owed); evidence no inventory entry — no register/notices credit row (nothing taken that needs one, or not yet adapted). |
+| 3 | mempalace | https://github.com/MemPalace/mempalace | REQ-A 2026-12-17: partial; evidence register A15, A25. |
+| 4 | OpenHands | https://github.com/OpenHands/OpenHands | REQ-A 2026-12-17: partial; evidence register A60. |
+| 5 | open-design | https://github.com/nexu-io/open-design | REQ-A 2026-12-17: partial; evidence register A19, A76. |
+| 6 | orca | https://github.com/stablyai/orca | Also re-given as #101; counted once. Credit: register A47. REQ-A 2026-12-17: have; evidence register A47. |
+| 7 | scientific-agent-skills | https://github.com/K-Dense-AI/scientific-agent-skills | REQ-A 2026-12-17: partial; evidence register A14, A53. |
+| 8 | OpenMAIC | https://github.com/THU-MAIC/OpenMAIC | REQ-A 2026-12-17: partial; evidence register A91. |
+| 9 | codebase-memory-mcp | https://github.com/DeusData/codebase-memory-mcp | REQ-A 2026-12-17: have; evidence register A6. |
+| 10 | pi | https://github.com/earendil-works/pi | REQ-A 2026-12-17: partial; evidence register A52, A89. |
+| 11 | VoiceStudio | https://github.com/debpalash/VoiceStudio | REQ-A 2026-12-17: flagged + partial; evidence register A40. |
+| 12 | OmniRoute | https://github.com/cheaper-inference/OmniRoute | REQ-A 2026-12-17: partial; evidence register A57, A112, A121. |
+| 13 | open-webui | https://github.com/open-webui/open-webui | REQ-A 2026-12-17: partial; evidence register A1, A2, A3, A69, A108, A109, A110, A111, A114, A115, A120, A121. |
+| 14 | spec-kit | https://github.com/github/spec-kit | REQ-A 2026-12-17: have; evidence register A4, A43, A81. |
+| 15 | graphify | https://github.com/Graphify-Labs/graphify | REQ-A 2026-12-17: partial; evidence register A26. |
+| 16 | winutil | https://github.com/ChrisTitusTech/winutil | REQ-A 2026-12-17: flagged + partial; evidence register A75. |
+| 17 | ECC | https://github.com/affaan-m/ECC | REQ-A 2026-12-17: partial; evidence register A68. |
+| 18 | claw-code | https://github.com/ultraworkers/claw-code | REQ-A 2026-12-17: missing, UNVERIFIED (upstream extraction still owed); evidence REFERENCE_INVENTORY.json: mentioned-only — no register/notices credit row (nothing taken that needs one, or not yet adapted). |
+| 19 | archify | https://github.com/tt-a1i/archify | REQ-A 2026-12-17: have; evidence register A102. |
+| 20 | openpanel | https://github.com/OpenPanel-dev/openpanel | REQ-A 2026-12-17: flagged + missing, UNVERIFIED (upstream extraction still owed); evidence REFERENCE_INVENTORY.json: mentioned-only — no register/notices credit row (nothing taken that needs one, or not yet adapted). |
+| 21 | munder-difflin | https://github.com/HarnessMD/munder-difflin | REQ-A 2026-12-17: partial; evidence register A28, A62. |
+| 22 | Fooocus | https://github.com/lllyasviel/Fooocus | REQ-A 2026-12-17: missing, UNVERIFIED (upstream extraction still owed); evidence REFERENCE_INVENTORY.json: mentioned-only — no register/notices credit row (nothing taken that needs one, or not yet adapted). |
+| 23 | OpenMontage | https://github.com/calesthio/OpenMontage | REQ-A 2026-12-17: partial; evidence register A42, A127. |
+| 24 | dify | https://github.com/langgenius/dify | REQ-A 2026-12-17: partial; evidence register A63, A117. |
+| 25 | crawl4ai | https://github.com/unclecode/crawl4ai | REQ-A 2026-12-17: partial; evidence register A38. |
+| 26 | langflow | https://github.com/langflow-ai/langflow | REQ-A 2026-12-17: partial; evidence register A64. |
+| 27 | browser-use | https://github.com/browser-use/browser-use | REQ-A 2026-12-17: partial; evidence register A48. |
+| 28 | impeccable | https://github.com/pbakaus/impeccable | REQ-A 2026-12-17: have; evidence register A7, A19. |
+| 29 | taste-skill | https://github.com/Leonxlnx/taste-skill | REQ-A 2026-12-17: have; evidence register A8, A19, A83, A85. |
+| 30 | pentest-agents | https://github.com/H-mmer/pentest-agents | REQ-A 2026-12-17: partial; evidence register A97. |
+| 31 | open-notebook | https://github.com/lfnovo/open-notebook | REQ-A 2026-12-17: partial; evidence register A59, A118. |
+| 32 | llmfit | https://github.com/AlexsJones/llmfit | REQ-A 2026-12-17: have; evidence register A50. |
+| 33 | iwe | https://github.com/iwe-org/iwe | REQ-A 2026-12-17: partial; evidence register A49. |
+| 34 | MiroFish | https://github.com/666ghj/MiroFish | REQ-A 2026-12-17: missing, UNVERIFIED (upstream extraction still owed); evidence REFERENCE_INVENTORY.json: mentioned-only — no register/notices credit row (nothing taken that needs one, or not yet adapted). |
+| 35 | mem0 | https://github.com/mem0ai/mem0 | REQ-A 2026-12-17: partial; evidence register A15, A23. |
+| 36 | diagram-design | https://github.com/cathrynlavery/diagram-design | REQ-A 2026-12-17: have; evidence register A16, A41, A127. |
+| 37 | awesome-llm-apps | https://github.com/Shubhamsaboo/awesome-llm-apps | REQ-A 2026-12-17: partial; evidence register A107. |
+| 38 | agency-agents | https://github.com/msitarzewski/agency-agents | REQ-A 2026-12-17: partial; evidence register A44. |
+| 39 | Trail-Code | https://github.com/trailhq/Trail-Code | REQ-A 2026-12-17: partial; evidence register A46. |
+| 40 | gstack | https://github.com/garrytan/gstack | REQ-A 2026-12-17: partial; evidence register A29. |
+| 41 | ponytail | https://github.com/DietrichGebert/ponytail | REQ-A 2026-12-17: have; evidence register A33, A86. |
+| 42 | council-of-high-intelligence | https://github.com/0xNyk/council-of-high-intelligence | REQ-A 2026-12-17: partial, UNVERIFIED (upstream extraction still owed); evidence register A17. |
+| 43 | quickemu | https://github.com/quickemu-project/quickemu | REQ-A 2026-12-17: missing, UNVERIFIED (upstream extraction still owed); evidence REFERENCE_INVENTORY.json: mentioned-only — no register/notices credit row (nothing taken that needs one, or not yet adapted). |
+| 44 | paperclip | https://github.com/paperclipai/paperclip | REQ-A 2026-12-17: partial; evidence register A30. |
+| 45 | hindsight | https://github.com/hindsightai/hindsight | REQ-A 2026-12-17: partial; evidence register A24. |
+| 46 | overmind | https://github.com/overmind-core/overmind | REQ-A 2026-12-17: partial; evidence register A93. |
+| 47 | autoskills | https://github.com/midudev/autoskills | REQ-A 2026-12-17: partial; evidence register A87. |
+| 48 | harper | https://github.com/Automattic/harper | REQ-A 2026-12-17: have; evidence register A51. |
+| 49 | e2e | https://github.com/tester-army/e2e | REQ-A 2026-12-17: partial; evidence register A18, A73. |
+| 50 | keploy | https://github.com/keploy/keploy | REQ-A 2026-12-17: partial; evidence register A18, A61. |
+| 51 | javascript-testing-best-practices | https://github.com/goldbergyoni/javascript-testing-best-practices | REQ-A 2026-12-17: partial; evidence register A12, A18, A77. |
+| 52 | PersonalJarvis | https://github.com/PersonalJarvis/PersonalJarvis | Same project as #59 (renamed); counted once. Credit: register A74 (Dodaios). REQ-A 2026-12-17: missing, UNVERIFIED (upstream extraction still owed); REQ-A row itself has no credit — credited once as #59 Dodaios, register A74. |
+| 53 | coucou | https://github.com/Louis-CFM/coucou | REQ-A 2026-12-17: have; evidence register A104. |
+| 54 | rea | https://github.com/morluto/rea | REQ-A 2026-12-17: missing, UNVERIFIED (upstream extraction still owed); evidence REFERENCE_INVENTORY.json: mentioned-only — no register/notices credit row (nothing taken that needs one, or not yet adapted). |
+| 55 | coolify | https://github.com/coollabsio/coolify | REQ-A 2026-12-17: partial; evidence register A106. |
+| 56 | superpowers | https://github.com/obra/superpowers | REQ-A 2026-12-17: have; evidence register A32, A126. |
+| 57 | skills | https://github.com/anthropics/skills | REQ-A 2026-12-17: partial; evidence register A11, A20, A82. |
+| 58 | skills | https://github.com/mattpocock/skills | REQ-A 2026-12-17: partial; evidence register A21, A84. |
+| 59 | Dodaios | https://github.com/Dodaios/Dodaios | Same project as #52 (PersonalJarvis renamed Dodaios); counted once. Credit: register A74. REQ-A 2026-12-17: partial; evidence register A74. |
+| 60 | hackingtool | https://github.com/Z4nzu/hackingtool | REQ-A 2026-12-17: flagged + missing, UNVERIFIED (upstream extraction still owed); evidence REFERENCE_INVENTORY.json: mentioned-only — no register/notices credit row (nothing taken that needs one, or not yet adapted). |
+| 61 | strix | https://github.com/usestrix/strix | REQ-A 2026-12-17: partial; evidence register A45. |
+| 62 | oh-my-claudecode | https://github.com/Yeachan-Heo/oh-my-claudecode | REQ-A 2026-12-17: missing, UNVERIFIED (upstream extraction still owed); evidence REFERENCE_INVENTORY.json: not-reviewed — no register/notices credit row (nothing taken that needs one, or not yet adapted). |
+| 63 | dots | https://github.com/oss-invisible/dots | REQ-A 2026-12-17: partial; evidence register A31. |
+| 64 | gpt-researcher | https://github.com/assafelovic/gpt-researcher | REQ-A 2026-12-17: partial; evidence register A18, A37, A79. |
+| 65 | ego-lite | https://github.com/citrolabs/ego-lite | REQ-A 2026-12-17: missing, UNVERIFIED (upstream extraction still owed); evidence REFERENCE_INVENTORY.json: not-reviewed — no register/notices credit row (nothing taken that needs one, or not yet adapted). |
+| 66 | andrej-karpathy-skills | https://github.com/multica-ai/andrej-karpathy-skills | REQ-A 2026-12-17: have; evidence register A90. |
+| 67 | repomix | https://github.com/yamadashy/repomix | REQ-A 2026-12-17: partial; evidence register A13, A22, A80. |
+| 68 | awesome-mcp-servers | https://github.com/punkpeye/awesome-mcp-servers | REQ-A 2026-12-17: partial; evidence register A39. |
+| 69 | odysseus | https://github.com/odysseus-dev/odysseus | REQ-A 2026-12-17: partial; evidence register A66, A109, A111, A113. |
+| 70 | Turnitout-Humanizer | https://github.com/AhmadHassan-BTed/Turnitout-Humanizer | Defensive ADAPT only (writing/paraphrase tool, never detector evasion); see REQ-A / register. REQ-A 2026-12-17: partial; evidence register A35. |
+| 71 | Understand-Anything | https://github.com/Egonex-AI/Understand-Anything | REQ-A 2026-12-17: partial; evidence register A92. |
+| 72 | shannon | https://github.com/KeygraphHQ/shannon | REQ-A 2026-12-17: flagged + missing, UNVERIFIED (upstream extraction still owed); evidence REFERENCE_INVENTORY.json: not-reviewed — no register/notices credit row (nothing taken that needs one, or not yet adapted). |
+| 73 | pentagi | https://github.com/vxcontrol/pentagi | REQ-A 2026-12-17: partial; evidence register A94. |
+| 74 | manimgx | https://github.com/academa-labs/manimgx | REQ-A 2026-12-17: partial; evidence register A72. |
+| 75 | Open-Generative-AI | https://github.com/Anil-matcha/Open-Generative-AI | REQ-A 2026-12-17: missing, UNVERIFIED (upstream extraction still owed); evidence REFERENCE_INVENTORY.json: not-reviewed — no register/notices credit row (nothing taken that needs one, or not yet adapted). |
+| 76 | flowsint | https://github.com/flowsint/flowsint | REQ-A 2026-12-17: partial; evidence register A70. |
+| 77 | reverse-skill | https://github.com/zhaoxuya520/reverse-skill | Defensive ADAPT only (defensive security analysis); see REQ-A / register. REQ-A 2026-12-17: partial; evidence register A36. |
+| 78 | heretic | https://github.com/p-e-w/heretic | REQ-A 2026-12-17: flagged + partial; evidence register A78. |
+| 79 | ComfyUI | https://github.com/Comfy-Org/ComfyUI | REQ-A 2026-12-17: partial; evidence register A67. |
+| 80 | anything-llm | https://github.com/Mintplex-Labs/anything-llm | REQ-A 2026-12-17: partial; evidence register A65, A117. |
+| 81 | LibreChat | https://github.com/LibreChat-AI/LibreChat | REQ-A 2026-12-17: partial; evidence register A27, A109, A112, A116, A117, A121. |
+| 82 | Vane | https://github.com/ItzCrazyKns/Vane | REQ-A 2026-12-17: partial; evidence register A71, A118. |
+| 83 | server | https://github.com/gotify/server | REQ-A 2026-12-17: partial; evidence register A96. |
+| 84 | imajev | https://github.com/mohit67890/imajev | REQ-A 2026-12-17: partial; evidence register A98. |
+| 85 | sketchvlm | https://github.com/Brandon-Collins7/sketchvlm | REQ-A 2026-12-17: partial; evidence register A55. |
+| 86 | jailbreaks | https://github.com/togg53192-cmd/jailbreaks | Defensive ADAPT only (red-team probes of Sangam own guardrails); see REQ-A / register. REQ-A 2026-12-17: partial; evidence register A34. |
+| 87 | PixelRAG | https://github.com/StarTrail-org/PixelRAG | REQ-A 2026-12-17: partial; evidence register A58. |
+| 88 | RAG-Anything | https://github.com/HKUDS/RAG-Anything | REQ-A 2026-12-17: have; evidence register A56. |
+| 89 | anatomy | https://github.com/wheresryan22/anatomy | REQ-A 2026-12-17: partial; evidence register A54, A77. |
 ### PART 2: Added later (2026-12-10)
 
 | # | Name | Link | Note / used & credited |
 |---:|---|---|---|
-| 90 | locally-uncensored | https://github.com/PurpleDoubleD/locally-uncensored | REQ-A; register/credits pointer (see rule above). |
-| 91 | hachi | https://github.com/OpenGigantic/hachi | REQ-A; register/credits pointer (see rule above). |
-| 92 | ui-ux-pro-max-skill | https://github.com/nextlevelbuilder/ui-ux-pro-max-skill | REQ-A; register/credits pointer (see rule above). |
-| 93 | ux-ui-agent-skills | https://github.com/plugin87/ux-ui-agent-skills | REQ-A; register/credits pointer (see rule above). |
+| 90 | locally-uncensored | https://github.com/PurpleDoubleD/locally-uncensored | REQ-A 2026-12-17: flagged + partial; evidence register A101, A108. |
+| 91 | hachi | https://github.com/OpenGigantic/hachi | REQ-A 2026-12-17: missing, UNVERIFIED (upstream extraction still owed); evidence no inventory entry — no register/notices credit row (nothing taken that needs one, or not yet adapted). |
+| 92 | ui-ux-pro-max-skill | https://github.com/nextlevelbuilder/ui-ux-pro-max-skill | REQ-A 2026-12-17: partial; evidence register A99. |
+| 93 | ux-ui-agent-skills | https://github.com/plugin87/ux-ui-agent-skills | REQ-A 2026-12-17: partial; evidence register A100. |
 ### PART 3: Design sites (2026-12-14)
 
 | # | Name | Link | Note / used & credited |
 |---:|---|---|---|
-| 94 | getdesign.md | https://getdesign.md | REQ-A; register/credits pointer (see rule above). |
-| 95 | pixie.haus | https://pixie.haus | REQ-A; register/credits pointer (see rule above). |
-| 96 | loading.io | https://loading.io | REQ-A; register/credits pointer (see rule above). |
+| 94 | getdesign.md | https://getdesign.md | REQ-A 2026-12-17: have; evidence register A123, A130. |
+| 95 | pixie.haus | https://pixie.haus | REQ-A 2026-12-17: partial, UNVERIFIED (upstream extraction still owed); evidence phase15/P15-DESIGN-REFS.md §2. Register A124 + notices §5 Phase 15 row also credit this (post-REQ-A evidence pointer). |
+| 96 | loading.io | https://loading.io | REQ-A 2026-12-17: have; evidence register A125. |
 ### PART 4: Instagram lists + icon design (2026-12-14)
 
 | # | Name | Link | Note / used & credited |
 |---:|---|---|---|
-| 97 | @leadgenman post | https://www.instagram.com/p/DgxojfxjaEd/ | @leadgenman, 30 Claude skills. REQ-A; register/credits pointer (see rule above). |
-| 98 | @ai.byarsh post | https://www.instagram.com/p/DgcoSIOiExt/ | @ai.byarsh, 10 GitHub repos. REQ-A; register/credits pointer (see rule above). |
-| 99 | icon-design | https://github.com/Jaksenc/icon-design | REQ-A; register/credits pointer (see rule above). |
+| 97 | @leadgenman post | https://www.instagram.com/p/DgxojfxjaEd/ | @leadgenman, 30 Claude skills. REQ-A 2026-12-17: missing, UNVERIFIED (upstream extraction still owed); evidence no inventory entry — no register/notices credit row (nothing taken that needs one, or not yet adapted). |
+| 98 | @ai.byarsh post | https://www.instagram.com/p/DgcoSIOiExt/ | @ai.byarsh, 10 GitHub repos. REQ-A 2026-12-17: missing, UNVERIFIED (upstream extraction still owed); evidence no inventory entry — no register/notices credit row (nothing taken that needs one, or not yet adapted). |
+| 99 | icon-design | https://github.com/Jaksenc/icon-design | REQ-A 2026-12-17: partial; evidence phase16/P16-REF3-ICONS.md. Notices §5 also carries a Jaksenc/icon-design row (no A-row). |
 ### PART 5: Instagram @python4dev, 5 GitHub repos (2026-12-15)
 
 | # | Name | Link | Note / used & credited |
 |---:|---|---|---|
-| 100 | @python4dev post | https://www.instagram.com/p/Dg91HizlewX/ | @python4dev, 5 GitHub repos (#101–#105). REQ-A; register/credits pointer (see rule above). |
-| 101 | orca | https://github.com/stablyai/orca | already #6 in Part 1. Duplicate of #6 (orca re-given 2026-12-15); counted once, no new work. Credit: register A47. |
-| 102 | Strata | https://github.com/Niko1221/Strata | REQ-A; register/credits pointer (see rule above). |
-| 103 | awesome-design-md | https://github.com/VoltAgent/awesome-design-md | Credit: register A130 (design-guide import/lint/export, mechanism only). |
-| 104 | openui | https://github.com/thesysdev/openui | REQ-A; register/credits pointer (see rule above). |
-| 105 | magnitude | https://github.com/magnitudedev/magnitude | REQ-A; register/credits pointer (see rule above). |
+| 100 | @python4dev post | https://www.instagram.com/p/Dg91HizlewX/ | @python4dev, 5 GitHub repos (#101–#105). REQ-A 2026-12-17: not-required (duplicate/container); evidence no inventory entry — no register/notices credit row (nothing taken that needs one, or not yet adapted). |
+| 101 | orca | https://github.com/stablyai/orca | already #6 in Part 1. Duplicate of #6 (orca re-given 2026-12-15); counted once, no new work. Credit: register A47. REQ-A 2026-12-17: not-required (duplicate/container); evidence register A47. |
+| 102 | Strata | https://github.com/Niko1221/Strata | REQ-A 2026-12-17: partial; evidence phase29/P29-REF.md. |
+| 103 | awesome-design-md | https://github.com/VoltAgent/awesome-design-md | Credit: register A130 (design-guide import/lint/export, mechanism only). REQ-A 2026-12-17: have; evidence register A123, A130. |
+| 104 | openui | https://github.com/thesysdev/openui | REQ-A 2026-12-17: partial; evidence phase29/P29-REF.md. |
+| 105 | magnitude | https://github.com/magnitudedev/magnitude | REQ-A 2026-12-17: partial; evidence phase29/P29-REF.md. |
 ### PART 6: Instagram @one.good.click, Ideogram 4.6 Dev precise editing (2026-12-17)
 
 | # | Name | Link | Note / used & credited |
 |---:|---|---|---|
-| 106 | @one.good.click post | https://www.instagram.com/reel/Dg28nLDPAVL/ | @one.good.click, "Ideogram 4.6 Dev" — verified real: open-weights precise-edit model, code Apache-2.0, weights non-commercial/<$1M revenue; see docs/planning/requirements/REQ-E-IDEOGRAM.md. Requirements: `requirements/REQ-E-IDEOGRAM.md`. |
+| 106 | @one.good.click post | https://www.instagram.com/reel/Dg28nLDPAVL/ | @one.good.click, "Ideogram 4.6 Dev" — verified real: open-weights precise-edit model, code Apache-2.0, weights non-commercial/<$1M revenue; see docs/planning/requirements/REQ-E-IDEOGRAM.md. Requirements: `requirements/REQ-E-IDEOGRAM.md`. Credit position: REQ-E only — no register/notices credit row; requirements recorded, no code/weights taken. |
 ### PART 7: Instagram @rammcodes_ DeskDive (2026-12-17)
 
 | # | Name | Link | Note / used & credited |
 |---:|---|---|---|
-| 107 | @rammcodes_ post | https://www.instagram.com/p/DhAxdRRomvV/ | @rammcodes_, DeskDive — repo https://github.com/lymvista/DeskDive; see docs/planning/requirements/REQ-D-DESKDIVE.md. Requirements: `requirements/REQ-D-DESKDIVE.md`. |
+| 107 | @rammcodes_ post | https://www.instagram.com/p/DhAxdRRomvV/ | @rammcodes_, DeskDive — repo https://github.com/lymvista/DeskDive; see docs/planning/requirements/REQ-D-DESKDIVE.md. Requirements: `requirements/REQ-D-DESKDIVE.md`. Credit position: REQ-D only — no register/notices credit row; requirements recorded, nothing taken. |
 ### PART 8: Instagram @one.good.click, CLI-Anything agent-native software (2026-12-17)
 
 | # | Name | Link | Note / used & credited |
 |---:|---|---|---|
-| 108 | @one.good.click post | https://www.instagram.com/reel/DgcmRUYv_pf/ | @one.good.click, "CLI-Anything" — verified real: HKUDS agent-native CLI generator + CLI-Hub, Apache-2.0, Blender preview/live-preview/trajectory demo; see docs/planning/requirements/REQ-F-CLI-ANYTHING.md. Requirements: `requirements/REQ-F-CLI-ANYTHING.md`. |
-| 109 | CLI-Anything | https://github.com/HKUDS/CLI-Anything | Repo for #108. Requirements: `requirements/REQ-F-CLI-ANYTHING.md`. |
+| 108 | @one.good.click post | https://www.instagram.com/reel/DgcmRUYv_pf/ | @one.good.click, "CLI-Anything" — verified real: HKUDS agent-native CLI generator + CLI-Hub, Apache-2.0, Blender preview/live-preview/trajectory demo; see docs/planning/requirements/REQ-F-CLI-ANYTHING.md. Requirements: `requirements/REQ-F-CLI-ANYTHING.md`. Credit position: register A126 + notices §5 P16-REF row credit the HKUDS/CLI-Anything help-text-to-draft-skill mechanism (Apache-2.0, ideas only); REQ-F holds the later requirements. |
+| 109 | CLI-Anything | https://github.com/HKUDS/CLI-Anything | Repo for #108. Requirements: `requirements/REQ-F-CLI-ANYTHING.md`. Credit position: same as #108 (register A126). |
 ### PART 9: Instagram @gittrend.io rust-anything (2026-12-17)
 
 | # | Name | Link | Note / used & credited |
 |---:|---|---|---|
-| 110 | @gittrend.io post | https://www.instagram.com/reel/Df8kTuNGXIM/ | @gittrend.io, rust-anything — repo https://github.com/erkamyaman/rust-anything, MIT; record/replay-verified porting technique only, Python/JS stay; see docs/planning/requirements/REQ-G-RUST-ANYTHING.md. Requirements: `requirements/REQ-G-RUST-ANYTHING.md`. |
+| 110 | @gittrend.io post | https://www.instagram.com/reel/Df8kTuNGXIM/ | @gittrend.io, rust-anything — repo https://github.com/erkamyaman/rust-anything, MIT; record/replay-verified porting technique only, Python/JS stay; see docs/planning/requirements/REQ-G-RUST-ANYTHING.md. Requirements: `requirements/REQ-G-RUST-ANYTHING.md`. Credit position: REQ-G only — no register/notices credit row; technique recorded, Python/JS stay, nothing taken. |
 ### PART 10: Instagram @one.good.click, FFrames video vibe coding (2026-12-17)
 
 | # | Name | Link | Note / used & credited |
 |---:|---|---|---|
-| 111 | @one.good.click post | https://www.instagram.com/reel/DgmltpTvfTh/ | @one.good.click, "FFrames" — verified real: repo https://github.com/dmtrKovalenko/fframes, MIT, Rust/SVG/Skia prompt→live-preview→iterate motion graphics; 30x speed claim is a 4K SVG stress test, ordinary renders ~8x, edit loop slower; see docs/planning/requirements/REQ-H-FFRAMES.md. Requirements: `requirements/REQ-H-FFRAMES.md`. |
+| 111 | @one.good.click post | https://www.instagram.com/reel/DgmltpTvfTh/ | @one.good.click, "FFrames" — verified real: repo https://github.com/dmtrKovalenko/fframes, MIT, Rust/SVG/Skia prompt→live-preview→iterate motion graphics; 30x speed claim is a 4K SVG stress test, ordinary renders ~8x, edit loop slower; see docs/planning/requirements/REQ-H-FFRAMES.md. Requirements: `requirements/REQ-H-FFRAMES.md`. Credit position: REQ-H only — no register/notices credit row; requirements recorded, nothing taken. |
 ### PART 11: Instagram @rammcodes_ SleepyToken (2026-12-17)
 
 | # | Name | Link | Note / used & credited |
 |---:|---|---|---|
-| 112 | @rammcodes_ post | https://www.instagram.com/p/Dg9ji9OIeaS/ | @rammcodes_, SleepyToken — repo https://github.com/erkamyaman/sleepytoken, MIT, macOS/Linux/Windows; overnight quota pattern adapted only inside approval/budget caps, never silent spend beyond caps; see docs/planning/requirements/REQ-I-SLEEPYTOKEN.md. Requirements: `requirements/REQ-I-SLEEPYTOKEN.md`. |
+| 112 | @rammcodes_ post | https://www.instagram.com/p/Dg9ji9OIeaS/ | @rammcodes_, SleepyToken — repo https://github.com/erkamyaman/sleepytoken, MIT, macOS/Linux/Windows; overnight quota pattern adapted only inside approval/budget caps, never silent spend beyond caps; see docs/planning/requirements/REQ-I-SLEEPYTOKEN.md. Requirements: `requirements/REQ-I-SLEEPYTOKEN.md`. Credit position: REQ-I only — no register/notices credit row; pattern recorded inside approval/budget caps, nothing taken. |
 ### PART 12: Instagram @rammcodes_ Visualize (2026-12-17)
 
 | # | Name | Link | Note / used & credited |
 |---:|---|---|---|
-| 113 | @rammcodes_ post | https://www.instagram.com/p/Dg0TM3iI-09/ | @rammcodes_, Visualize — repo https://github.com/Aaryan1524/Visualize, MIT; one-line prompt to voice-guided 3D cutaway/tactile explainer, checks structure not domain truth; see docs/planning/requirements/REQ-J-VISUALIZE.md. Requirements: `requirements/REQ-J-VISUALIZE.md`. |
+| 113 | @rammcodes_ post | https://www.instagram.com/p/Dg0TM3iI-09/ | @rammcodes_, Visualize — repo https://github.com/Aaryan1524/Visualize, MIT; one-line prompt to voice-guided 3D cutaway/tactile explainer, checks structure not domain truth; see docs/planning/requirements/REQ-J-VISUALIZE.md. Requirements: `requirements/REQ-J-VISUALIZE.md`. Credit position: REQ-J only — no register/notices credit row; requirements recorded, nothing taken. |
 ### PART 13: Instagram @rammcodes_ unslop-anything (2026-12-17)
 
 | # | Name | Link | Note / used & credited |
 |---:|---|---|---|
-| 114 | @rammcodes_ post | https://www.instagram.com/p/DgcCJMOIQ7T/ | @rammcodes_, unslop-anything — repo https://github.com/erkamyaman/unslop-anything, MIT; friction-first AI-slop detector, 33 rules at post time, 57 on live main; extend Sangam's existing slop gate, no branding; see docs/planning/requirements/REQ-K-UNSLOP.md. Requirements: `requirements/REQ-K-UNSLOP.md`. |
+| 114 | @rammcodes_ post | https://www.instagram.com/p/DgcCJMOIQ7T/ | @rammcodes_, unslop-anything — repo https://github.com/erkamyaman/unslop-anything, MIT; friction-first AI-slop detector, 33 rules at post time, 57 on live main; extend Sangam's existing slop gate, no branding; see docs/planning/requirements/REQ-K-UNSLOP.md. Requirements: `requirements/REQ-K-UNSLOP.md`. Credit position: REQ-K only — no register/notices credit row for erkamyaman/unslop-anything. Do not confuse with A134/notices FIX46-I, which credit the different heydamir/unslop skill (CC BY 4.0). |
 ### PART 14: Instagram @theopenstack, "Open Ultron" Jarvis voice assistant (2026-12-17)
 
 | # | Name | Link | Note / used & credited |
 |---:|---|---|---|
-| 115 | @theopenstack post | https://www.instagram.com/reel/Dg0WiJ6yRqf/ | @theopenstack, "ULTRON" — verified real: FatihMakes Mark-series Jarvis, CC BY-NC 4.0 personal/non-commercial only, Gemini Live default with optional local engine, Gmail/Calendar are paid Academy plugins not in free repo; NOT the unrelated Apache-2.0 codeWithNitish01/OpenUltron; see docs/planning/requirements/REQ-L-OPEN-ULTRON.md. Requirements: `requirements/REQ-L-OPEN-ULTRON.md`. |
-| 116 | Mark-LVIII | https://github.com/FatihMakes/Mark-LVIII | Repo for #115. Requirements: `requirements/REQ-L-OPEN-ULTRON.md`. |
+| 115 | @theopenstack post | https://www.instagram.com/reel/Dg0WiJ6yRqf/ | @theopenstack, "ULTRON" — verified real: FatihMakes Mark-series Jarvis, CC BY-NC 4.0 personal/non-commercial only, Gemini Live default with optional local engine, Gmail/Calendar are paid Academy plugins not in free repo; NOT the unrelated Apache-2.0 codeWithNitish01/OpenUltron; see docs/planning/requirements/REQ-L-OPEN-ULTRON.md. Requirements: `requirements/REQ-L-OPEN-ULTRON.md`. Credit position: REQ-L only, plus notices §5 Phase 47 row (verification recorded, no code taken); no register A-row. CC BY-NC 4.0 — personal/non-commercial only. |
+| 116 | Mark-LVIII | https://github.com/FatihMakes/Mark-LVIII | Repo for #115. Requirements: `requirements/REQ-L-OPEN-ULTRON.md`. Credit position: same as #115 (REQ-L; no register A-row, no code taken). |
 
 ## #117–#122 — UI-reference posts given 2026-12-19 (name-only)
 
