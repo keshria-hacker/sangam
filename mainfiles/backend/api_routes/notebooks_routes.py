@@ -1282,12 +1282,20 @@ async def create_saved_transform(
     apply_default row would spend twice on every source add);
     the exact prompt rides shown_once, replay scrubbed."""
     notebook = await _get_notebook(db, user.id, nb_id)
+    # P51B21-B: spaces-only name/prompt saved a transform the
+    # person could not identify or run (brand/dataset precedent).
+    if not payload.name.strip():
+        raise HTTPException(status_code=422,
+                            detail="Enter a transform name.")
+    if not payload.prompt.strip():
+        raise HTTPException(status_code=422,
+                            detail="Write the transform prompt first.")
     shown_once: dict = {}
 
     async def _produce():
         row = NotebookSavedTransform(
             id=_new_id("nbt"), notebook_id=notebook.id, user_id=user.id,
-            name=payload.name, prompt=payload.prompt,
+            name=payload.name.strip(), prompt=payload.prompt,
             apply_default=payload.apply_default)
         db.add(row)
         await db.commit()

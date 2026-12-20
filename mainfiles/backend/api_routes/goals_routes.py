@@ -57,8 +57,36 @@ def _clean_title(value: str, label: str) -> str:
     return title
 
 
+# P51B21-B: plain words a person actually types ("In Progress",
+# "urgent", "completed") map to the stored vocabulary; junk
+# still refuses plainly naming the choices.
+_PRIORITY_WORDS = {"urgent": "high", "important": "high",
+                   "normal": "medium", "minor": "low"}
+_GOAL_STATUS_WORDS = {"in progress": "active", "in_progress": "active",
+                      "started": "active", "todo": "planned",
+                      "to do": "planned", "completed": "done",
+                      "complete": "done", "finished": "done",
+                      "canceled": "cancelled"}
+_TASK_STATUS_WORDS = {"in progress": "in_progress",
+                      "in review": "in_review", "to do": "todo",
+                      "completed": "done", "complete": "done",
+                      "finished": "done", "canceled": "cancelled"}
+
+
+def _clean_status(value: str, allowed, words, label: str) -> str:
+    status = " ".join(value.strip().lower().split())
+    status = words.get(status, status)
+    if status not in allowed:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Unknown {label} status: {value}. "
+                   f"Use one of: {', '.join(allowed)}.")
+    return status
+
+
 def _clean_priority(value: str | None) -> str:
     priority = (value or "medium").strip().lower()
+    priority = _PRIORITY_WORDS.get(priority, priority)
     if priority not in TASK_PRIORITIES:
         raise HTTPException(
             status_code=422,
@@ -211,9 +239,8 @@ async def update_goal(
     if payload.description is not None:
         row.description = payload.description
     if payload.status is not None:
-        if payload.status not in GOAL_STATUSES:
-            raise HTTPException(status_code=422, detail=f"Unknown goal status: {payload.status}")
-        set_goal_status(row, payload.status)
+        set_goal_status(row, _clean_status(
+            payload.status, GOAL_STATUSES, _GOAL_STATUS_WORDS, "goal"))
     await db.commit()
     await db.refresh(row)
     return goal_out(row)
@@ -310,9 +337,9 @@ async def list_tasks(
     # limit/offset paging with an exact total. ``status`` composes
     # with ``open_only``: done + open-only is honestly empty.
     limit, offset = _page(limit, offset)
-    if status is not None and status not in TASK_STATUSES:
-        raise HTTPException(status_code=422,
-                            detail=f"Unknown task status: {status}")
+    if status is not None:
+        status = _clean_status(
+            status, TASK_STATUSES, _TASK_STATUS_WORDS, "task")
     # FIX39-D: light columns (see goal_models.task_list_out);
     # the q search below still matches description in SQL.
     stmt = select(*TASK_LIST_COLUMNS).where(Task.user_id == user.id)
@@ -358,9 +385,8 @@ async def update_task(
     if payload.description is not None:
         row.description = payload.description
     if payload.status is not None:
-        if payload.status not in TASK_STATUSES:
-            raise HTTPException(status_code=422, detail=f"Unknown task status: {payload.status}")
-        set_task_status(row, payload.status)
+        set_task_status(row, _clean_status(
+            payload.status, TASK_STATUSES, _TASK_STATUS_WORDS, "task"))
     if payload.priority is not None:
         row.priority = _clean_priority(payload.priority)
     if payload.assignee_team is not None:
