@@ -425,6 +425,41 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "file, tearing down a VM/release/node or serving on "
         "all interfaces is hard to undo — confirm first.",
     ),
+    (
+        # P51B5-C: email never auto-sends, and publish/spend/
+        # delete wait for Allow — but spelled through the shell
+        # they were allow-tier: mail/sendmail/mutt and curl
+        # smtp:// sends, docker push / gh release / poetry/uv
+        # publish / nuget push / mvn deploy, cloud instance
+        # creation and stripe charges (spend), npm unpublish
+        # (delete), an ordinary-file upload (curl -T / -F
+        # file=@), and deleting a credential file itself.
+        # Reads, builds and scoped deletes stay allowed.
+        "shell-guard/email-publish-spend-delete",
+        re.compile(
+            r"(?:^|[;&|]\s*)(?:sendmail|mail|mutt|msmtp|swaks)\b"
+            r"[^;&|]*\S+@\S+"
+            r"|\bcurl\b[^;&|]*\bsmtps?://"
+            r"|\bdocker\b[^;&|]*\bpush\b"
+            r"|\bgh\s+release\s+(?:create|upload)\b"
+            r"|\b(?:poetry|uv|hatch|flit)\b[^;&|]*\bpublish\b"
+            r"|\bdotnet\s+nuget\s+push\b"
+            r"|\bmvn\b[^;&|]*\bdeploy\b"
+            r"|\baws\s+ec2\s+run-instances\b"
+            r"|\bgcloud\s+compute\s+instances\s+create\b"
+            r"|\baz\s+vm\s+create\b"
+            r"|\bstripe\s+(?:charges|payment_intents)\s+create\b"
+            r"|\bnpm\b[^;&|]*\bunpublish\b"
+            r"|\bcurl\b[^;&|]*(?:\s-T\s*\S+|\s-F\s*['\"]?\w+=@)"
+            r"|\b(?:rm|unlink)\b[^;&|]*\s['\"]?(?:\S*/)?"
+            r"(?:\.env(?:\.(?!example\b|sample\b|template\b)"
+            r"[A-Za-z0-9_-]+)?|credentials(?:\.json)?|"
+            r"id_(?:rsa|ed25519|ecdsa|dsa)(?!\.pub\b))"
+            r"(?:\s|;|$|'|\")"),
+        "Sending email, publishing, spending, uploading a file "
+        "or deleting a credential is hard to undo — confirm "
+        "the recipient/target first.",
+    ),
 ]
 
 # P51B2-C: safe mentions (one echo/grep/cat segment, no

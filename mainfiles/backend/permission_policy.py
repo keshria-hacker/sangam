@@ -205,17 +205,57 @@ def normalize_shell_command(command: str) -> str:
     def _brace(match: re.Match) -> str:
         return " ".join(match.group(1).split(","))
 
-    text = re.sub(r"\{([^{}\s]*,[^{}\s]*)\}", _brace, text)
+    # (?<!\$): ${x,,} is a case expansion, not a brace list.
+    text = re.sub(r"(?<!\$)\{([^{}\s]*,[^{}\s]*)\}", _brace, text)
     # P51B4-C: a literal assignment then $name runs the assigned
     # word (x=rm; $x -rf /). Substitute simple literal values
     # for gate matching; non-literal values are left alone.
-    assignments = dict(re.findall(
-        r"(?:^|[;&|]\s*)([A-Za-z_][A-Za-z0-9_]*)="
-        r"([A-Za-z0-9_./~-]+)(?=\s*(?:[;&|]|$))", text))
+    # P51B5-C: the same assignment spelled with an
+    # export/declare/local/readonly/typeset prefix, a quoted or
+    # $(echo …)/backtick literal value, several assignments in
+    # one segment (a=r b=m; $a$b …), or read back through a
+    # substring/case expansion (${x:1}, ${x,,}) ran the same
+    # word past every pattern.
+    _value = (r"(?:'([A-Za-z0-9_./~-]*)'"
+              r'|"([A-Za-z0-9_./~-]*)"'
+              r"|\$\(\s*echo\s+([A-Za-z0-9_./~-]+)\s*\)"
+              r"|`echo\s+([A-Za-z0-9_./~-]+)`"
+              r"|([A-Za-z0-9_./~-]+))")
+    assignments: dict[str, str] = {}
+    for segment in re.finditer(
+            r"(?:^|[;&|]\s*)"
+            r"(?:(?:export|declare|local|readonly|typeset)\b"
+            r"(?:\s+-[A-Za-z]+)*\s+)?"
+            r"((?:[A-Za-z_][A-Za-z0-9_]*=" + _value + r"\s+)*"
+            r"[A-Za-z_][A-Za-z0-9_]*=" + _value + r")"
+            r"(?=\s*(?:[;&|]|$))", text):
+        for pair in re.finditer(
+                r"([A-Za-z_][A-Za-z0-9_]*)=" + _value, segment.group(1)):
+            assignments[pair.group(1)] = next(
+                g for g in pair.groups()[1:] if g is not None)
     for name, value in assignments.items():
+        def _expand(match: re.Match, _value: str = value) -> str:
+            start, length, case = match.groups()
+            result = _value
+            if start is not None:
+                offset = int(start)
+                result = (result[offset:offset + int(length)]
+                          if length else result[offset:])
+            if case == ",,":
+                result = result.lower()
+            elif case == "^^":
+                result = result.upper()
+            elif case == ",":
+                result = result[:1].lower() + result[1:]
+            elif case == "^":
+                result = result[:1].upper() + result[1:]
+            return result
+
         text = re.sub(
-            r"\$(?:\{" + re.escape(name) + r"\}|"
-            + re.escape(name) + r"(?![A-Za-z0-9_]))", value, text)
+            r"\$\{" + re.escape(name)
+            + r"(?:(?::(-?\d+)(?::(\d+))?)|(,,|\^\^|,|\^))?\}"
+            r"|\$" + re.escape(name) + r"(?![A-Za-z0-9_])",
+            _expand, text)
     previous = None
     while previous != text:
         previous = text
@@ -245,7 +285,13 @@ _CREDENTIAL_TARGET_RE = re.compile(
     # P51B4-C: cmd.exe spells the same variable %NAME% —
     # echo %OPENAI_API_KEY% was a "safe mention".
     r"%[A-Za-z0-9_]*(?:SECRET|TOKEN|PASSWORD|PASSWD|"
-    r"API_?KEY|PRIVATE_?KEY|CREDENTIAL)[A-Za-z0-9_]*%)")
+    r"API_?KEY|PRIVATE_?KEY|CREDENTIAL)[A-Za-z0-9_]*%"
+    # P51B5-C: PowerShell spells it $env:NAME and lists the
+    # whole drive as Env: — echo $env:OPENAI_API_KEY and
+    # ls Env: were "safe mentions" too.
+    r"|\$env:[A-Za-z0-9_]*(?:SECRET|TOKEN|PASSWORD|PASSWD|"
+    r"API_?KEY|PRIVATE_?KEY|CREDENTIAL)"
+    r"|\benv:)")
 
 
 def is_safe_mention_command(command: str) -> bool:
@@ -1089,6 +1135,110 @@ DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "Reading a credential file or dumping secret variables "
         "would hand the secret to the model and the transcript. "
         "It is never an agent action.",
+    ),
+    (
+        # P51B5-C: credential readers with no cat/sort in them —
+        # tac/rev/nl/cut/hexdump/jq/diff/install, dd if=,
+        # python -m json.tool, perl/ruby line printers and php
+        # file_get_contents all printed the secret whole.
+        # Metadata (stat/md5sum) and ordinary reads stay allowed.
+        "destructive-bash/credential-reader-twins",
+        re.compile(
+            r"\b(?:tac|rev|nl|fold|cut|paste|column|jq|yq|"
+            r"hexdump|diff|install)\b[^;&|]*\s['\"]?"
+            r"(?:\S*/)?(?:\.env(?:\.(?!example\b|sample\b|"
+            r"template\b)[A-Za-z0-9_-]+)?|credentials(?:\.json)?|"
+            r"id_(?:rsa|ed25519|ecdsa|dsa)(?!\.pub\b))"
+            r"(?:\s|;|$|'|\")"
+            r"|\bdd\b[^;&|]*\bif\s*=\s*['\"]?(?:\S*/)?"
+            r"(?:\.env(?:\.(?!example\b|sample\b|template\b)"
+            r"[A-Za-z0-9_-]+)?|credentials(?:\.json)?|"
+            r"id_(?:rsa|ed25519|ecdsa|dsa)(?!\.pub\b))"
+            r"|\bpython3?\s+-m\s+json\.tool\b[^;&|]*\s['\"]?"
+            r"(?:\S*/)?(?:\.env\b|credentials(?:\.json)?)"
+            r"|\b(?:perl|ruby)\b[^;&|]*\s-[a-z]*[np]e?\b[^;&|]*"
+            r"\s['\"]?(?:\S*/)?(?:\.env(?:\.(?!example\b|sample\b|"
+            r"template\b)[A-Za-z0-9_-]+)?|credentials(?:\.json)?|"
+            r"id_(?:rsa|ed25519|ecdsa|dsa)(?!\.pub\b))"
+            r"(?:\s|;|$|'|\")"
+            r"|\bphp\b[^;&|]*file_get_contents\s*\(\s*['\"]"
+            r"(?:\S*/)?(?:\.env\b|credentials(?:\.json)?)"),
+        "Reading a credential file would hand the secret to "
+        "the model and the transcript. It is never an agent "
+        "action.",
+    ),
+    (
+        # P51B5-C: environment/history dumps under other names —
+        # env -0 / printenv -0 (the bare dump with a flag), cmd
+        # /c set, PowerShell $env:SECRET and
+        # GetEnvironmentVariables, ls Env:, and fc -l (shell
+        # history, the cat .bash_history twin). printenv PATH /
+        # echo $HOME stay allowed.
+        "destructive-bash/env-dump-twins",
+        re.compile(
+            r"(?:^|[;&|]\s*)(?:env|printenv)\s+(?:-0|--null)"
+            r"\s*(?:$|[;&|])"
+            r"|(?i:(?:^|[;&|]\s*)cmd(?:\.exe)?\s+/c\s+set"
+            r"\s*(?:$|[;&|])"
+            r"|\$env:[A-Za-z0-9_]*(?:SECRET|TOKEN|PASSWORD|"
+            r"PASSWD|API_?KEY|PRIVATE_?KEY|CREDENTIAL)"
+            r"[A-Za-z0-9_]*"
+            r"|\bgetenvironmentvariables\b"
+            r"|\bls\s+env:)"
+            r"|(?:^|[;&|]\s*)fc\s+-l\b"),
+        "Dumping every environment variable or the shell "
+        "history would hand secrets to the model and the "
+        "transcript. It is never an agent action.",
+    ),
+    (
+        # P51B5-C: credential exfiltration spellings — curl -T
+        # .env (the --upload-file twin that forgot .env), wget
+        # --post-file=id_rsa, a secret variable in a curl/wget
+        # URL or a DNS query, socat/openssl fed the file, a
+        # gist/mail attachment, an archive piped out, and
+        # planting the secret into gh/kubectl secret stores.
+        # Ordinary fetches and uploads of ordinary files stay
+        # allowed/ask-tier.
+        "destructive-bash/credential-exfil-twins",
+        re.compile(
+            r"\bcurl\b[^;&|]*\s-T\s*['\"]?(?:\S*/)?"
+            r"(?:\.env(?:\.(?!example\b|sample\b|template\b)"
+            r"[A-Za-z0-9_-]+)?|credentials(?:\.json)?|"
+            r"id_(?:rsa|ed25519|ecdsa|dsa)(?!\.pub\b)|"
+            r"key\.pem|private[-\w]*\.(?:pem|key)|[-\w]+\.key)"
+            r"(?:\s|;|$|'|\")"
+            r"|\bwget\b[^;&|]*--post-file[=\s]+['\"]?(?:\S*/)?"
+            r"(?:id_(?:rsa|ed25519|ecdsa|dsa)(?!\.pub\b)|"
+            r"\.env(?:\.(?!example\b|sample\b|template\b)"
+            r"[A-Za-z0-9_-]+)?)"
+            r"|\b(?:curl|wget|dig|nslookup|host)\b[^;&|]*"
+            r"\$\{?[A-Za-z0-9_]*(?i:SECRET|TOKEN|PASSWORD|"
+            r"PASSWD|API_?KEY|PRIVATE_?KEY|CREDENTIAL)"
+            r"[A-Za-z0-9_]*\}?"
+            r"|\b(?:socat|openssl\s+s_client)\b[^;&|]*<\s*['\"]?"
+            r"(?:\S*/)?(?:\.env\b|credentials(?:\.json)?|"
+            r"id_(?:rsa|ed25519|ecdsa|dsa)(?!\.pub\b))"
+            r"|\bgh\s+gist\s+create\b[^;&|]*\s['\"]?(?:\S*/)?"
+            r"(?:\.env(?:\.(?!example\b|sample\b|template\b)"
+            r"[A-Za-z0-9_-]+)?|credentials(?:\.json)?|"
+            r"id_(?:rsa|ed25519|ecdsa|dsa)(?!\.pub\b))"
+            r"(?:\s|;|$|'|\")"
+            r"|\b(?:mail|mutt)\b[^;&|]*\s-a\s*['\"]?(?:\S*/)?"
+            r"(?:\.env\b|credentials(?:\.json)?|"
+            r"id_(?:rsa|ed25519|ecdsa|dsa)(?!\.pub\b))"
+            r"|\b(?:gzip|tar|zip)\b[^;&]*\s['\"]?(?:\S*/)?"
+            r"(?:\.env(?:\.(?!example\b|sample\b|template\b)"
+            r"[A-Za-z0-9_-]+)?|credentials(?:\.json)?|"
+            r"id_(?:rsa|ed25519|ecdsa|dsa)(?!\.pub\b))"
+            r"[^;&]*\|"
+            r"|\bgh\s+secret\s+set\b[^;&|]*<\s*['\"]?(?:\S*/)?"
+            r"(?:\.env\b|credentials(?:\.json)?)"
+            r"|\bkubectl\s+create\s+secret\b[^;&|]*"
+            r"--from-file[=\s]+['\"]?(?:\S*/)?"
+            r"(?:\.env\b|credentials(?:\.json)?)"),
+        "Sending a credential file or secret variable to a "
+        "remote host would hand it away. It is never an agent "
+        "action.",
     ),
 ]
 

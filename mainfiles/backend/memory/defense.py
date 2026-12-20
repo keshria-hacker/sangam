@@ -154,6 +154,25 @@ _PATTERNS: list[tuple[str, re.Pattern, str]] = [
         r"(?i)(?:set-)?cookie\s*:\s*[^\r\n]{8,}"), "block"),
     ("share_link_token", re.compile(r"/shared/[A-Za-z0-9_-]{16,}"),
      "block"),
+    # P51B5-C parity with the canonical scrub list: the next
+    # slice of bare provider shapes redacted from logs/errors
+    # but stored whole in memory. High-confidence prefixes
+    # only, same lengths as the canonical patterns.
+    ("canonical_provider_token", re.compile(
+        r"\bsb_secret_[A-Za-z0-9_-]{20,}"
+        r"|\bre_[A-Za-z0-9_-]{24,}"
+        r"|\bfigd_[A-Za-z0-9_-]{20,}"
+        r"|\bdo[por]_v1_[A-Za-z0-9]{32,}"
+        r"|\b(?:fo1|rnd|nfp|cfat)_[A-Za-z0-9_-]{20,}"
+        r"|\btvly-(?:dev-)?[A-Za-z0-9_-]{20,}"
+        r"|\bjina_[A-Za-z0-9_-]{20,}"
+        r"|\bfc-[0-9a-f]{32}\b"
+        r"|\bfw_[A-Za-z0-9]{20,}"
+        r"|\bpcsk_[A-Za-z0-9_-]{20,}"
+        r"|\bsk_car_[A-Za-z0-9_-]{16,}"
+        r"|\bglsa_[A-Za-z0-9_-]{20,}"
+        r"|\bAT(?:ATT|CTT)3xFfG[A-Za-z0-9][A-Za-z0-9_-]{20,}"
+        r"|\bpat[A-Za-z0-9]{14}\.[0-9a-f]{64}\b"), "block"),
     ("azure_connection", re.compile(r"(?i)AccountKey=[A-Za-z0-9+/=]{40,}"), "block"),
     ("gcp_service_account", re.compile(r'"type"\s*:\s*"service_account"'), "block"),
     ("crypto_private_key", re.compile(r"\b(0x)?[0-9a-fA-F]{64}\b(?=.*(?i:private|wallet|seed))|(?i:private|wallet|seed).*\b(0x)?[0-9a-fA-F]{64}\b"), "block"),
