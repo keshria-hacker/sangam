@@ -11,7 +11,7 @@ import { apiDelete, apiFetch, apiPatch, apiPost, getApiBaseUrl, plainApiMessage 
 import { addResponseOutline, finalizeMarkdownRender, renderMarkdown } from '../../shared/markdown.js';
 import { validArtifactId, validArtifactRevisionId } from '../../shared/artifact_ids.js';
 import { PROVIDER_COLORS } from '../../shared/constants.js';
-// P40-PERF: the chart renderer (9.9 KB raw / ~3.1 KB gz) is only
+// P40-PERF
 // needed when a message actually carries a chart artifact, so it
 // loads on first chart (the react/figure artifact precedent below)
 // instead of riding every first load. The mime check stays inline.
@@ -112,7 +112,7 @@ function addCodeDocumentActions(response, chatId, messageId) {
     });
     // P8-CHAT-1: run Python blocks in the sandbox; edit a block in
     // place (previous reply kept as a version server-side).
-    // FIX44-B: models label blocks python3/py3 too — the
+    // FIX44-B
     // backend Run already accepts them, the button did not show.
     if (['python', 'py', 'python3', 'py3'].includes(language.toLowerCase())) {
       const run = document.createElement('button');
@@ -328,7 +328,7 @@ export function ensureThinkingPanel(node, opts = {}) {
   const { getThinkingDisplay } = opts.thinkingState || {};
   const displayPref = getThinkingDisplay ? getThinkingDisplay() : 'collapse';
   const remembered = thinkingRememberedOpen();
-  // P51-B (owner 2026-12-20): like Claude/ChatGPT the live panel
+  // P51-B
   // starts OPEN so every real step is visible as it happens, then
   // settles collapsed to "Thought for Xs" (setThinkingPhase).
   // 'collapse' now means that settle, 'expand' stays open after
@@ -420,9 +420,9 @@ export function addThinkingStatus(node, text) {
   const at = Math.max(0, (Date.now() - start) / 1000);
   item.innerHTML = '<span class="thinking-step-icon" aria-hidden="true"></span>'
     + '<span class="thinking-step-text"></span>'
-    // P51B6-A: step times past a minute read "+125s" while the
+    // P51B6-A
     // headline already used the minutes form.
-    // P51B9-A: round first — 59.6s read "+60s", 3599.6s "+60m 0s".
+    // P51B9-A
     + `<span class="thinking-step-time">+${at < 9.95 ? `${at.toFixed(1)}s`
       : Math.round(at) < 60 ? `${Math.round(at)}s`
         : Math.round(at) < 3600
@@ -461,7 +461,7 @@ export function setThinkingPhase(node, phase, elapsedSec = null, opts = {}) {
   if (livePref) section.dataset.thinkingDisplay = livePref;
   const summary = section.querySelector('.msg-phase-status');
   const label = section.querySelector('.thinking-label');
-  // P51-B (owner: "first Connecting then Thinking is not good"):
+  // P51-B
   // one headline — Thinking… — from the first moment to done,
   // exactly like ChatGPT/Claude. Connecting / asking / reading /
   // tool / writing are real steps INSIDE the panel, never a
@@ -474,7 +474,7 @@ export function setThinkingPhase(node, phase, elapsedSec = null, opts = {}) {
     stopped: 'Stopped',
   };
   // FIX44-A: minutes past a minute, not "125.4s".
-  // P51B5-A: 119.6s read "1m 60s" (floor minutes + rounded
+  // P51B5-A
   // remainder) on the stopped/Temporary lanes, which pass one
   // decimal. Round the whole duration first, then split it.
   const secs = Number(elapsedSec);
@@ -492,7 +492,7 @@ export function setThinkingPhase(node, phase, elapsedSec = null, opts = {}) {
   if (phase === 'done' && usable) {
     text = `Thought for ${took}`;
   }
-  // P51-B: writing is a step inside Thinking; the panel stays
+  // P51-B
   // reachable while the reply streams below it.
   if (label) label.textContent = text;
   if (summary) summary.className = `msg-phase-status ${phase}`;
@@ -513,7 +513,7 @@ export function setThinkingPhase(node, phase, elapsedSec = null, opts = {}) {
       section.dataset.programmaticOpen = 'false';
       details.open = false;
     }
-    // P51-B: the settled panel stays as a quiet "Thought for Xs"
+    // P51-B
     // line the user can reopen to see every real step — it never
     // vanishes (owner could not expand what had disappeared).
     section.hidden = false;
@@ -556,7 +556,7 @@ export function showReasoningInNode(node, text, opts = {}) {
   const elapsedEl = section.querySelector('.think-elapsed');
   if (elapsedEl && section.dataset.thinkStart) {
     const secs = Math.floor((Date.now() - Number(section.dataset.thinkStart)) / 1000);
-    // P51B5-A: same minutes form as the settled label, not "· 125s".
+    // P51B5-A
     elapsedEl.textContent = secs > 0
       ? `· ${secs >= 3600 ? `${Math.floor(secs / 3600)}h ${Math.floor(secs % 3600 / 60)}m`
         : secs >= 60 ? `${Math.floor(secs / 60)}m ${secs % 60}s` : `${secs}s`}` : '';
@@ -686,7 +686,7 @@ const TOOL_ACTIVITY = {
   cancel_night_item: ['Cancelling that night task', 'work.night'],
   get_telling_preferences: ['Checking how I tell you things', null],
   set_telling_preferences: ['Changing how I tell you things', null],
-  // P51B11-A: jargon tools read raw in Thinking.
+  // P51B11-A
   run_bash: ['Running a command', null],
   run_programmatic_tools: ['Doing those steps together', null],
   execute_code: ['Running your code', null],
@@ -713,22 +713,22 @@ const TOOL_ACTIVITY = {
 
 export function toolActivityLabel(name) {
   if (String(name || '').startsWith('api_')) return 'Using your connected service';
-  // P51B14-A: namespace dropped, camel/kebab split.
+  // P51B14-A
   const raw = String(name || '').split(/[./:]/).at(-1) || '';
-  // P51B15-A: acronym/brand labels, never raw.
+  // P51B15-A P51B19-A
   const l = TOOL_ACTIVITY[name]?.[0]
     || raw.replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
       .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
       .replace(/[_-]+/g, ' ').trim().toLowerCase()
-      .replace(/\b(pdf|url|csv|api|sql|json|xml|html|https|http|ocr|tts|stt|mcp|sms|otp|gst|emi|docx|pptx|xlsx|qr|ip|id|css|ui|os|cpu|gpu|ram|usb|png|jpg|jpeg|svg|mp3|mp4|pc|db|js|ai|aws|gps|ios|rss|pin|sim|upi|nfc|vpn|dns|ssh|smtp|pan|irctc|ifsc|kyc|neft|rtgs|gstin|imap|sftp|ftp|epub|heic|tls|ssl|dhcp|mac|bios|uefi|hdmi|avif|tiff|wav|flac|npm|pnr|crm|gpt|pop)(\d)?\b/g,
+      .replace(/\b(pdf|url|csv|api|sql|json|xml|html|https|http|ocr|tts|stt|mcp|sms|otp|gst|emi|docx|pptx|xlsx|qr|ip|id|css|ui|os|cpu|gpu|ram|usb|png|jpg|jpeg|svg|mp3|mp4|pc|db|js|ai|aws|gps|ios|rss|pin|sim|upi|nfc|vpn|dns|ssh|smtp|pan|irctc|ifsc|kyc|neft|rtgs|gstin|imap|sftp|ftp|epub|heic|tls|ssl|dhcp|mac|bios|uefi|hdmi|avif|tiff|wav|flac|npm|pnr|crm|gpt|pop|epfo|bsnl|sbi|hdfc|icici|pnb|bob|idfc|rbl|ci)(\d)?\b/g,
         (w, a, d) => a.toUpperCase() + (d || ''))
       .replace(/\b(you tube|whats app|o auth|wi fi|i phone|git hub|chat gpt|linked in|vs code|mac os|youtube|whatsapp|oauth|wifi|iphone|github|chatgpt|linkedin|paytm|aadhaar|vscode|macos)\b/g,
         (w) => ({ youtube: 'YouTube', whatsapp: 'WhatsApp',
           oauth: 'OAuth', wifi: 'WiFi', iphone: 'iPhone', github: 'GitHub', chatgpt: 'ChatGPT', linkedin: 'LinkedIn', paytm: 'Paytm', aadhaar: 'Aadhaar', vscode: 'VS Code', macos: 'macOS' })[w.replace(' ', '')])
       .replace(/([a-z])3 d\b/g, '$1 3D')
       .replace(/\b3 d\b/g, '3D')
-      .replace(/\b(git lab|digi locker|deep seek|hugging face|docker hub|word press|woo commerce|pay pal|phone pe|one drive|hub spot|red bus|google pay|java script|type script|web p|make my trip|flipkart|swiggy|zomato|razorpay|gmail|claude|gemini|instagram|telegram|spotify|netflix|amazon|kubernetes|python|bluetooth)\b/g, (w) => w.split(' ').map((x) => x[0].toUpperCase() + x.slice(1)).join('')) // P51B18-A brands IPv6
-      .replace(/\b(py pi|postgre SQL|my sqldb|mongo DB|sq lite|graph qlapi|usbc|bhimupi)\b/g, (w) => ({ 'py pi': 'PyPI', 'postgre SQL': 'PostgreSQL', 'my sqldb': 'MySQL DB', 'mongo DB': 'MongoDB', 'sq lite': 'SQLite', 'graph qlapi': 'GraphQL API', usbc: 'USB-C', bhimupi: 'BHIM UPI' })[w])
+      .replace(/\b(git lab|digi locker|deep seek|hugging face|docker hub|word press|woo commerce|pay pal|phone pe|one drive|hub spot|red bus|google pay|java script|type script|web p|make my trip|flipkart|swiggy|zomato|razorpay|gmail|claude|gemini|instagram|telegram|spotify|netflix|amazon|kubernetes|python|bluetooth|stack overflow|tensor flow|web assembly|power shell|share point|big basket|jio mart|blinkit|zepto|myntra|meesho|nykaa|croma|airtel|mobikwik|freecharge|ollama|anthropic|terraform|ansible|jenkins|bitbucket|jira|confluence|slack|discord|signal|zoom|outlook|salesforce|zoho|freshdesk|zendesk|shopify|magento|stripe|deno|pnpm|zsh|kotak|canara|bandhan|equitas|ujjivan)\b/g, (w) => w.split(' ').map((x) => x[0].toUpperCase() + x.slice(1)).join('')) // P51B18-A brands IPv6
+      .replace(/\b(py pi|postgre SQL|my sqldb|mongo DB|sq lite|graph qlapi|usbc|bhimupi|node JS|next JS|c sharp|f sharp|dot net|open AI|py torch|llama cpp|indus ind)\b/g, (w) => ({ 'py pi': 'PyPI', 'postgre SQL': 'PostgreSQL', 'my sqldb': 'MySQL DB', 'mongo DB': 'MongoDB', 'sq lite': 'SQLite', 'graph qlapi': 'GraphQL API', usbc: 'USB-C', bhimupi: 'BHIM UPI', 'node JS': 'Node.js', 'next JS': 'Next.js', 'c sharp': 'C#', 'f sharp': 'F#', 'dot net': '.NET', 'open AI': 'OpenAI', 'py torch': 'PyTorch', 'llama cpp': 'llama.cpp', 'indus ind': 'IndusInd' })[w])
       .replace(/\bi pv(\d)\b/g, 'IPv$1').replace(/\bo auth(\d)\b/g, 'OAuth$1').replace(/\bwi fi(\d)\b/g, 'WiFi $1')
       .replace(/([a-z])(\d) fa\b/g, '$1 $2FA').replace(/\bIOS\b/g, 'iOS').replace(/\bmac OS\b/g, 'macOS')
       .replace(/\b(s3|ec2)\b/g, (w) => w.toUpperCase()); // P51B16-A acronym/brand labels, P51B17-A
@@ -752,7 +752,7 @@ export function toolResultCard(toolCall) {
   if (!data || data.ok !== true) return null;
   const feature = TOOL_ACTIVITY[toolCall.name]?.[1] || null;
   const card = (title, undoPath = null, openFeature = feature) => {
-    // P10-AGENT: the server undo descriptor (tools/undo.py) is the
+    // P10-AGENT
     // source of truth — delete offers Undo, restore/none say plainly
     // why there is no Undo button instead of silently omitting it.
     const undo = data.undo && typeof data.undo === 'object' ? data.undo : null;
@@ -806,12 +806,12 @@ export function toolResultCard(toolCall) {
       return card(`${data.automation?.name || 'Automation'} (draft, off)`,
         data.automation?.id ? `/automations/${encodeURIComponent(data.automation.id)}` : null);
     case 'queue_for_night':
-      // P48-NIGHT: undo cancels via the server descriptor; Open
-      // P49-NIGHT: Open goes to Night work (queue/caps/report).
+      // P48-NIGHT
+      // P49-NIGHT
       return card(`Tonight: ${data.item?.title || 'night task'} (queued)`);
     case 'night_report':
       return card(data.summary || 'Morning report');
-    // P50-JARVIS result cards (Open -> Night work / plain summary).
+    // P50-JARVIS
     case 'list_night_queue':
     case 'cancel_night_item':
     case 'get_telling_preferences':
@@ -864,7 +864,7 @@ export function toolResultCard(toolCall) {
       return card(`Step test — ${data.result?.status || 'done'}`);
     case 'get_workflow':
       return card(data.workflow?.name || 'Workflow');
-    // P48-DELEGATE result cards (Undo on delegate stops the run).
+    // P48-DELEGATE
     case 'delegate_to_agent':
       return card(`${data.agent?.name || 'Agent'} — ${data.delegation?.status || 'started'}`);
     case 'cancel_delegation':
@@ -1055,7 +1055,7 @@ export function showToolCallInNode(node, toolCall, source = null) {
   const status = toolEl.querySelector('.tool-call-status');
   const label = toolCall.error ? 'Failed' : completed ? 'Completed'
     : toolCall.status === 'starting' ? 'Running…' : 'Interrupted';
-  // P10-AGENT visible progress: a long run shows elapsed time (and
+  // P10-AGENT
   // "Still working" past 20s) instead of a frozen "Running…".
   if (label === 'Running…') {
     if (!toolEl._toolStartedAt) toolEl._toolStartedAt = Date.now();
@@ -1501,7 +1501,7 @@ export function showArtifactInNode(node, artifact, { finalized = false, source =
         }
       }
       else {
-        // P40-PERF: lazy renderer; the content token guards a stale
+        // P40-PERF
         // render landing after a newer artifact replaced this one.
         chartPending = true;
         const wanted = { content: artifact.content, mime, chart: null, pending: true, wire: null };
@@ -2086,7 +2086,7 @@ function buildMessageNode(msg, {
   const shareMessage = (moreButton) => {
     const chatId = getActiveChatId?.();
     if (getProjectId?.() && validId(chatId) && validId(msg.id)) {
-      // P26-PERF: share dialog module loads on first Share click.
+      // P26-PERF
       import('../sidebar/chat_sharing.js')
         .then((m) => m.openShareDialog(chatId, moreButton, { messageId: msg.id }))
         .catch(() => showToast({ type: 'error', title: 'Could not open that panel',
@@ -2364,12 +2364,12 @@ function buildMessageNode(msg, {
   // Render citations if present
   const citationsHtml = reloadCitations.length ? '<div class="msg-citations" role="group" aria-label="Citations"></div>' : '';
 
-  // FIX41-B: plain honesty when code is incomplete — a reply that
+  // FIX41-B
   // stopped inside a code fence (length limit or the model just
   // stopped) says so and names the next step, instead of looking
   // finished until Run fails. Small local models get the honest
   // quality note; a bigger model writes code more reliably.
-  // P51B3-A: fence-aware — a ```` example wrapping ``` is
+  // P51B3-A
   // complete code, not incomplete (odd fence-line count).
   let _openFence = '';
   for (const _line of String(msg.content || '').split('\n')) {

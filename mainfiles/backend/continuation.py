@@ -337,13 +337,20 @@ def _same_label(tail: str, head: str) -> bool:
     # P51B18-A: the same Note:/Warning:/Tip:/Example:/Caution:/
     # Important:/Summary:/Conclusion: label on both sides
     # proves a new section, like Ans: -> Ans:.
+    # P51B19-A: Problem->Solution, Cause->Effect,
+    # Before->After, Input->Output, Summary->Conclusion,
+    # Tip->Note and सारांश->निष्कर्ष/प्रश्न->उत्तर glued while
+    # Note->Warning took a line; any labelled section on
+    # both sides proves the new line.
     labels = (r"(Note|Warning|Tip|Example|Caution|Important|"
-              r"Summary|Conclusion)")
+              r"Summary|Conclusion|Introduction|Problem|"
+              r"Solution|Cause|Effect|Before|After|Input|"
+              r"Output|Question|Answer|Pros|Cons|Advantages|"
+              r"Disadvantages|सारांश|निष्कर्ष|प्रश्न|उत्तर|"
+              r"लाभ|हानि)")
     tail_label = re.search(rf"(?:^|\n)\s*{labels}:", tail)
     head_label = re.match(rf"{labels}:", head)
-    return bool(tail_label and head_label
-                and tail_label.group(1).lower()
-                == head_label.group(1).lower())
+    return bool(tail_label and head_label)
 
 
 def _list_indent_join(tail: str, head: str,
@@ -444,8 +451,8 @@ def _list_indent_join(tail: str, head: str,
                     r"(?:^|\n)\s*Finally[,:]?\s", tail)
                 and re.match(r"In conclusion[,:]?\s", head)
                 or re.search(
-                    r"(?:^|\n)\s*(?:पहला|पहली|Pehla)\s", tail)
-                and re.match(r"(?:दूसरा|दूसरी|Doosra|Dusra)\s",
+                    r"(?:^|\n)\s*(?:पहला|पहली|Pehla)[\s:]", tail)
+                and re.match(r"(?:दूसरा|दूसरी|Doosra|Dusra)[\s:]",
                              head)):
             _joined = f"{tail}\n{head}"
     return _joined

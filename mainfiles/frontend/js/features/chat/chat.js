@@ -54,7 +54,7 @@ export function connectingStep(model) {
   }
   const local = model?.provider === 'ollama'
     || getProviderDisplayInfo(model?.provider).state === 'local';
-  // P51B6-A: a model row without a display name read
+  // P51B6-A
   // "Connecting to undefined online…" in Thinking.
   const name = model?.name || model?.id || 'the model';
   return local
@@ -123,13 +123,13 @@ let chatWatchedScope = null;
 
 let chatAttachedNoteIds = []; // P7-11 attached notes (max 5)
 
-// FIX42-B: mirror of backend continuation.join_continuation —
+// FIX42-B
 // the screen used to glue prefix+continuation raw while the
 // server saved the cleaned join, so a reopened code fence /
 // repeated tail showed (and Run used) broken code until reload,
 // and prose cut mid-word was saved with a blank line inside it.
 // Display must equal saved text.
-// P51B3-A: fence-aware incomplete-code check. Counting fence
+// P51B3-A
 // lines called a complete ````markdown example wrapping a
 // ```python block "incomplete" (odd count) — Continue offered
 // and suggestion chips hidden for finished code. A fence only
@@ -172,14 +172,14 @@ export function joinContinuation(prefix, continuation) { // P51B9-A P51B11-A
       && !identifierTail) {
     return prefix.slice(0, fragment.index) + continuation;
   }
-  // P51B7-B mirror: decimal restart.
+  // P51B7-B
   const decimal = /(?<![\d.])(\d+(?:\.\d+)+)$/.exec(prefix);
   const dnum = /^\d+(?:\.\d+)+/.exec(continuation);
   if (decimal && dnum && dnum[0].length > decimal[1].length
       && dnum[0].startsWith(decimal[1])) {
     return prefix.slice(0, decimal.index) + continuation;
   }
-  // P51B6-A mirror: digit restart.
+  // P51B6-A
   const digits = /(?<![\d.,])(\d{2,})$/.exec(prefix);
   const num = /^\d+/.exec(continuation);
   if (digits && num && num[0].length > digits[1].length
@@ -192,7 +192,7 @@ export function joinContinuation(prefix, continuation) { // P51B9-A P51B11-A
   for (const line of prefix.split('\n')) {
     const match = fenceLine.exec(line);
     if (!match) continue;
-    // FIX43-B/FIX44-B mirror: fence closes same-char, no tag.
+    // FIX43-B/FIX44-B
     if (openLang === null) {
       openLang = match[2] || '';
       openFence = match[1];
@@ -208,7 +208,7 @@ export function joinContinuation(prefix, continuation) { // P51B9-A P51B11-A
       const contLines = text.split('\n');
       const last = prefixLines.at(-1);
       const [first, ...rest] = contLines;
-      // FIX44-B mirror: repeated lines/block drop.
+      // FIX44-B
       if (rest.length && last.trim() && first === last) {
         return rest.join('\n');
       }
@@ -229,7 +229,7 @@ export function joinContinuation(prefix, continuation) { // P51B9-A P51B11-A
         return text.slice(size);
       }
     }
-    // FIX47-B mirror: punct tail.
+    // FIX47-B
     if (prefix.endsWith('...') && text.startsWith('...')) {
       return text.slice(3);
     }
@@ -244,7 +244,7 @@ export function joinContinuation(prefix, continuation) { // P51B9-A P51B11-A
     if (punct && prefix.endsWith(punct[1])) {
       return punct[2] + text.slice(punct[0].length);
     }
-    // FIX48-B mirror: mark repeats.
+    // FIX48-B
     if (prefix && '?!.;:—–'.includes(prefix.at(-1))
         && text.startsWith(prefix.at(-1))
         && text[1] && /[\sA-Za-z0-9]/.test(text[1])) {
@@ -260,12 +260,12 @@ export function joinContinuation(prefix, continuation) { // P51B9-A P51B11-A
     if (single && new RegExp(`^${single[1]}\\s`).test(text)) {
       return ` ${text.slice(2)}`;
     }
-    // FIX49-B mirror: digit/dot/dash repeats.
+    // FIX49-B
     const digit = /(?:^|\s)(\d)$/.exec(prefix);
     if (digit && new RegExp(`^${digit[1]}\\s`).test(text)) {
       return ` ${text.slice(2)}`;
     }
-    // FIX50-B mirror: sequence restart; shared word kept.
+    // FIX50-B
     const seq = /(?:^|[\s,])(\d{1,9}|[A-Za-z])\s*(?:,\s*|\s+)(\d{1,9}|[A-Za-z])$/.exec(prefix);
     if (seq && new RegExp(`^${seq[2]}(?:\\s|,)`).test(text)) {
       return text.slice(seq[2].length);
@@ -281,7 +281,7 @@ export function joinContinuation(prefix, continuation) { // P51B9-A P51B11-A
     if (prefix.endsWith('--') && text.startsWith('--')) {
       return text.slice(2);
     }
-    // FIX45-B/FIX47-B mirror: partial-line overlap.
+    // FIX45-B/FIX47-B
     for (let size = Math.min(limit, 120); size > 1; size -= 1) {
       const overlap = text.slice(0, size);
       if (size === 3 && !/[ ']/.test(overlap)) continue;
@@ -292,7 +292,7 @@ export function joinContinuation(prefix, continuation) { // P51B9-A P51B11-A
         return text.slice(size);
       }
     }
-    // FIX46-B mirror: partial-word restart.
+    // FIX46-B
     for (let size = Math.min(limit, 60); size > 2; size -= 1) {
       const overlap = text.slice(0, size);
       if (!/^[A-Za-z]+$/.test(overlap)
@@ -346,7 +346,7 @@ export function joinContinuation(prefix, continuation) { // P51B9-A P51B11-A
   if (tail.endsWith(' /') && /^\w/.test(head)) return `${tail} ${head}`;
   if (/^(?:[-*+•]|\w+[.)]|[\u0900-\u097f][.)]|\(\w+\))\s/.test(head) && /(?:^|\n)\s*(?:[-*+•]|\w+[.)]|[\u0900-\u097f][.)]|\(\w+\))\s/.test(tail)) return `${tail}\n${text.replace(/^\n/, '')}`; // P51B14-A
   // P51B15-A mirror: labelled sections.
-  if (!/^\s/.test(text)) { let c, d; const L='(?:Step|Part|Chapter|Question|Example|Case|Method|Day|Level|Rule|Note|Figure|Table|Unit|Lesson|Section|Topic|चरण|प्रश्न|भाग|अध्याय|उदाहरण)'; const N='(?:\\d+|[A-Za-z]|one|two|three|four|five|six|seven|eight|nine|ten)'; const a=new RegExp(`(?:^|\\n)\\s*(?:\\*\\*)?(${L})\\s+${N}(?:\\s*[:.)]|\\s+[-–—])`,'i').exec(tail); const b=new RegExp(`^(?:\\*\\*)?(${L})\\s+${N}(?:\\s*[:.)]|\\s+[-–—])`,'i').exec(head); if ((a&&b&&a[1].toLowerCase()===b[1].toLowerCase())||(/(?:^|\n)\s*Q\.?\d+[.)]\s/.test(tail)&&/^Q\.?\d+[.)]\s/.test(head))||(/(?:^|\n)\s*\*\*[^*\n]{1,40}:\*\*/.test(tail)&&/^\*\*[^*\n]{1,40}:\*\*/.test(head))||(/(?:^|\n)\s*(?:Pros|Advantages):/.test(tail)&&/^(?:Cons|Disadvantages):/.test(head))||(/(?:^|\n)\s*(?:Q|Question):/.test(tail)&&/^(?:A|Answer):/.test(head))||(/(?:^|\n)\s*Note:/.test(tail)&&/^Warning:/.test(head))||(/(?:^|\n)\s*Ans:/.test(tail)&&/^Ans:/.test(head))||(/(?:^|\n)\s*\d{1,3}:\s/.test(tail)&&/^\d{1,3}:\s/.test(head))||(/(?:^|\n)\s*(?:First|Firstly)[,:]?\s/.test(tail)&&/^(?:Second|Secondly)[,:]?\s/.test(head))||((c=/(?:^|\n)\s*(Note|Warning|Tip|Example|Caution|Important|Summary|Conclusion):/.exec(tail))&&(d=/^(Note|Warning|Tip|Example|Caution|Important|Summary|Conclusion):/.exec(head))&&c[1].toLowerCase()===d[1].toLowerCase())||(/(?:^|\n)\s*(?:Laabh|लाभ):/.test(tail)&&/^(?:Haani|हानि):/.test(head))||(/(?:^|\n)\s*Finally[,:]?\s/.test(tail)&&/^In conclusion[,:]?\s/.test(head))||(/(?:^|\n)\s*(?:पहला|पहली|Pehla)\s/.test(tail)&&/^(?:दूसरा|दूसरी|Doosra|Dusra)\s/.test(head))) return `${tail}\n${head}`; } // P51B17-A labels P51B18-A
+  if (!/^\s/.test(text)) { let c, d; const L='(?:Step|Part|Chapter|Question|Example|Case|Method|Day|Level|Rule|Note|Figure|Table|Unit|Lesson|Section|Topic|चरण|प्रश्न|भाग|अध्याय|उदाहरण)'; const N='(?:\\d+|[A-Za-z]|one|two|three|four|five|six|seven|eight|nine|ten)'; const S='(Note|Warning|Tip|Example|Caution|Important|Summary|Conclusion|Introduction|Problem|Solution|Cause|Effect|Before|After|Input|Output|Question|Answer|Pros|Cons|Advantages|Disadvantages|सारांश|निष्कर्ष|प्रश्न|उत्तर|लाभ|हानि)'; const a=new RegExp(`(?:^|\\n)\\s*(?:\\*\\*)?(${L})\\s+${N}(?:\\s*[:.)]|\\s+[-–—])`,'i').exec(tail); const b=new RegExp(`^(?:\\*\\*)?(${L})\\s+${N}(?:\\s*[:.)]|\\s+[-–—])`,'i').exec(head); if ((a&&b&&a[1].toLowerCase()===b[1].toLowerCase())||(/(?:^|\n)\s*Q\.?\d+[.)]\s/.test(tail)&&/^Q\.?\d+[.)]\s/.test(head))||(/(?:^|\n)\s*\*\*[^*\n]{1,40}:\*\*/.test(tail)&&/^\*\*[^*\n]{1,40}:\*\*/.test(head))||(/(?:^|\n)\s*(?:Pros|Advantages):/.test(tail)&&/^(?:Cons|Disadvantages):/.test(head))||(/(?:^|\n)\s*(?:Q|Question):/.test(tail)&&/^(?:A|Answer):/.test(head))||(/(?:^|\n)\s*Note:/.test(tail)&&/^Warning:/.test(head))||(/(?:^|\n)\s*Ans:/.test(tail)&&/^Ans:/.test(head))||(/(?:^|\n)\s*\d{1,3}:\s/.test(tail)&&/^\d{1,3}:\s/.test(head))||(/(?:^|\n)\s*(?:First|Firstly)[,:]?\s/.test(tail)&&/^(?:Second|Secondly)[,:]?\s/.test(head))||((c=new RegExp(`(?:^|\\n)\\s*${S}:`).exec(tail))&&(d=new RegExp(`^${S}:`).exec(head)))||(/(?:^|\n)\s*(?:Laabh|लाभ):/.test(tail)&&/^(?:Haani|हानि):/.test(head))||(/(?:^|\n)\s*Finally[,:]?\s/.test(tail)&&/^In conclusion[,:]?\s/.test(head))||(/(?:^|\n)\s*(?:पहला|पहली|Pehla)[\s:]/.test(tail)&&/^(?:दूसरा|दूसरी|Doosra|Dusra)[\s:]/.test(head))) return `${tail}\n${head}`; } // P51B17-A labels P51B18-A P51B19-A
   if (/^\s{2,}\S/.test(text) && (tail.endsWith(':') || /^(?:return|pass|print)\b/.test(head))) return `${tail}\n${text}`;
   if (tail.endsWith(':') && /^(?:mailto|tel):$/i.test(token)) return `${tail}${head}`;
   if (/^[A-Za-z0-9_-]+\.$/.test(token) && /^(?:txt|pdf|py|js|html|css|json|csv|md|docx|xlsx|png|jpg|jpeg|zip)(?:\s|$|[.,;:!?])/i.test(head)) return `${tail}${head}`;
@@ -562,7 +562,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
   let backgroundPollInFlightFor = null; // P43-PERF: one check per chat
   let backgroundPollGeneration = 0; // P43-PERF: stale answers never apply
   let queuedMessages = [];
-  // P38-COMPOSER: one send at a time while it is starting (routing,
+  // P38-COMPOSER
   // upload wait, confirm dialog). A second click/Enter in that
   // window used to bump sendAttempt and silently cancel the first
   // send — or, from a suggestion card, send the same words twice.
@@ -1401,7 +1401,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       workspaceToolSelection = selection;
       syncWorkspaceToolSelection?.();
     }
-    // P39-CHATFIX seam: a restored draft can switch on an option
+    // P39-CHATFIX
     // inside More after init — resync the dot/aria so an active
     // option is never hidden silently.
     syncComposerMoreDot?.();
@@ -1456,7 +1456,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     if (generating) {
       hideFollowupChips();
       sendStarting = false;
-      // P38-COMPOSER: hiding the focused button drops focus to the
+      // P38-COMPOSER
       // page body; hand it to the message box so typing continues.
       const refocus = document.activeElement === sendBtn;
       stopBtn.classList.remove('hidden');
@@ -1498,7 +1498,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     syncComposerSendState();
   }
 
-  // P38-COMPOSER: Send tells the truth — quiet while the box is
+  // P38-COMPOSER
   // empty and nothing is attached, lit when there is something to
   // send. It stays clickable: a click on the
   // quiet button puts the cursor in the box, and with words typed
@@ -1542,7 +1542,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     btn.title = label;
   }
 
-  // P38-COMPOSER: the parts of composer customization CSS cannot
+  // P38-COMPOSER
   // reach — your own placeholder words and a send-key hint that
   // matches the real setting and screen width (the old title always
   // claimed Ctrl+Enter, and workspace chats had no hint at all).
@@ -2018,7 +2018,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
   }
 
   // P7-11: attach-note checkboxes in the Sources panel.
-  // P15-CAPABILITY: search + Load more — the picker used to stop at
+  // P15-CAPABILITY
   // the 100 most recent notes with no way to older ones. Ticked
   // notes stay ticked across searches/pages (ids are the state).
   async function renderNotePickerNotes(panel) {
@@ -2770,7 +2770,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       label.title = item; // FIX5: full words on hover; CSS ellipsises
       const cancel = document.createElement('button');
       cancel.type = 'button';
-      // P38-COMPOSER: cancelling used to throw the words away.
+      // P38-COMPOSER
       // Put back returns them to the message box for editing —
       // typed words are never lost (draft law).
       cancel.textContent = 'Put back';
@@ -2786,7 +2786,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     }));
   }
 
-  // P38-COMPOSER: queued words return to the message box (merged
+  // P38-COMPOSER
   // under any current draft) instead of being discarded when the
   // queue is cleared for a new/temporary chat; the caller then
   // remembers them as that chat's draft.
@@ -2902,7 +2902,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     setThinkingPhase(node, 'connecting', null, { thinkingState: { getThinkingDisplay } });
     addThinkingStatus(node, connectingStep(model));
     const startedAt = Date.now();
-    // P51B10-A: Temporary had no live elapsed counter or honest
+    // P51B10-A
     // wait notes — a slow local model looked frozen here while
     // saved chat ticked. Same real timer/notes as the main lane.
     let tempWriting = false; let tempReasoning = false;
@@ -2931,7 +2931,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
             ? (tune?.temperature ?? getTemperature()) : null,
           max_tokens: replyLimitForModel(model,
             tune?.tokens ?? (isPinned ? getMaxTokens() : 'auto')),
-          // P51B4-A: Tune's reasoning effort was read for
+          // P51B4-A
           // temperature but never sent here, so a reasoning
           // model in Temporary chat never reasoned visibly.
           reasoning_effort: getModelReasoningEfforts(model)
@@ -2969,7 +2969,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         for await (const { event, data } of parseSSE(response.body, { acceptFinalFrame: true })) {
           if (controller.signal.aborted || getChatHistoryLoad() !== history) break;
           if (event === 'reasoning') {
-            // P51B4-A: real reasoning was dropped on this lane —
+            // P51B4-A
             // Thinking showed only Connecting/Writing while the
             // model reasoned. Show it like the saved-chat lane.
             try {
@@ -3012,7 +3012,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     } catch (error) {
       if (!controller.signal.aborted) failed = error;
     } finally {
-      // P51B4-A: "Thought for Xs" counted writing time here,
+      // P51B4-A
       // unlike the saved-chat lane (time to first visible token).
       clearInterval(tempTimer); // P51B10-A
       const elapsed = (((firstTokenAt ?? Date.now()) - startedAt) / 1000).toFixed(1);
@@ -3077,7 +3077,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
 
   async function pollBackgroundTurns(chatId, first = false) {
     if (getActiveChatId() !== chatId) { stopBackgroundPoll(); return; }
-    // P43-PERF: on a link slower than the 3 s interval ticks stacked
+    // P43-PERF
     // overlapping checks; one per chat now (a chat switch still
     // checks immediately — the generation guard drops stale answers).
     if (backgroundPollInFlightFor === chatId) return;
@@ -3676,7 +3676,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     // model call — it works with a weak model or no model at all.
     // A compound ask ("open image tab and create a cat") opens
     // first, then the model does the rest of the same message.
-    // P48-WAKE instant commands ride the same pre-routing: time,
+    // P48-WAKE
     // what needs me, note/reminder, calculate, spoken replies,
     // stop/undo — no model, no key, no net. Typed and spoken
     // turns share this send, so both get them. The exchange is
@@ -4026,7 +4026,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       let chatId = originChatId;
       if (!chatId) {
         const created = await (await apiPost('/chats', {
-          // P49-PERF: one intent key — a lost response retried by
+          // P49-PERF
           // the send path replays this chat, never duplicates it.
           idempotency_key: globalThis.crypto?.randomUUID?.() || `k-${Date.now()}-${Math.random().toString(36).slice(2)}`,
           title: plainChatTitle(userMsg.content), model: originModelId,
@@ -4093,7 +4093,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           messagesEl: elements.messages,
           scrollToBottom,
           signal: controller.signal,
-          // P19-PLAN: opt-in Plan first (Mode popover checkbox).
+          // P19-PLAN
           planFirst: getAgentPlanFirst(),
         });
         if (answer && !controller.signal.aborted && getChatHistoryLoad() === history) {
@@ -4643,16 +4643,16 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     }
 
     const genStartedAt = Date.now();
-    // FIX41-B: set when this reply stops at the length limit and
+    // FIX41-B
     // auto-continue is safe (see the final-message branch below).
     let autoContinueMsg = null;
 
     elements.errorState?.classList.add('hidden');
-    // P51-FIX: a new attempt is running — the previous failure's
+    // P51-FIX
     // "Why did the last reply fail?" link must not float over it.
     // If this attempt fails, its own failure link is shown then.
     showFailedTurn(null);
-    // P51-FIX: sending closes the More menu — its options are
+    // P51-FIX
     // consumed, and the floating menu must not cover the reply
     // or a Retry button.
     composerMoreOpen = false;
@@ -4687,7 +4687,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       </div>`;
     messagesEl?.appendChild(typingNode);
     if (previousReplyNode && (resumeResponse || replaceResponse)) {
-      // P51B2-A Continue / P51B3-A Regenerate in place
+      // P51B2-A
       // (Claude/ChatGPT): the old reply hides while the new one
       // streams in this node — regenerate used to stack the new
       // reply below the old, then swap. Every failure/stop path
@@ -4711,7 +4711,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       _thinkTimer = setInterval(function() {
         var elapsed = Math.floor((Date.now() - _thinkStartTime) / 1000);
         var es = typingNode.querySelector(".msg-thinking .think-elapsed");
-        // P51B5-A: minutes form past a minute, like the settled label.
+        // P51B5-A
         if (es) es.textContent = elapsed > 0
           ? "· " + (elapsed >= 3600
             ? Math.floor(elapsed / 3600) + "h " + Math.floor(elapsed % 3600 / 60) + "m"
@@ -4739,7 +4739,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       }, 1000);
     }
 
-    // P51-B: one Thinking panel from the first moment; connecting is a step inside.
+    // P51-B
     setThinkingPhase(typingNode, 'connecting', null, { thinkingState: { getThinkingDisplay } });
     addThinkingStatus(typingNode, connectingStep(model));
     startElapsedTimer();

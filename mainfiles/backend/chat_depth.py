@@ -273,7 +273,13 @@ _GENERIC_HEADINGS = frozenset({
     "solutions", "question", "test", "quiz", "exam",
     "interview", "comparison", "difference", "differences",
     "similarity", "similarities", "pros", "cons",
-    "प्रयोग", "विशेषता"})
+    "प्रयोग", "विशेषता",
+    # P51B19-A: Categories/Significance/Aim/Scope/
+    # Interpretation/Recommendation/Suggestions furniture
+    # earned chips while Summary is skipped.
+    "categories", "significance", "aim", "scope",
+    "interpretation", "recommendation",
+    "recommendations", "suggestions"})
 _GREETING_RE = re.compile(
     r"^(hi|hello|hey|namaste|good (?:morning|afternoon|evening)|"
     r"thanks|thank you|ok|okay|bye)[!. ]*$", re.IGNORECASE)
@@ -563,7 +569,18 @@ def clean_followups(chips: list[str], last_user: str,
         r"laabh haani batao|college level|"
         r"kids ke liye|teacher style|formula batao|"
         r"daily life (?:mein|me) batao|"
-        r"(?:uses|upyog|mahatva) batao)\b"
+        r"(?:uses|upyog|mahatva) batao|"
+        # P51B19-A: example-dekar/udaharan/saral-bhasha/
+        # sankshep/interview/bachchon/beginner/point-wise/
+        # antar/karan/parinaam/upyogita/prayog/visheshata/
+        # prakar/types/itihaas/bhavishya/rozmarra transforms
+        # dropped while their twins passed.
+        r"example dekar|udaharan do|saral bhasha|"
+        r"sankshep do|interview ke liye|"
+        r"bachch?on ke liye|beginner ke liye|"
+        r"point wise|(?:antar|karan|parinaam|upyogita|"
+        r"prayog|visheshata|prakar|types|itihaas|"
+        r"bhavishya) batao|rozmarra ka udaharan)\b"
         r"|(?:मुझे प्रश्न पूछो|प्रश्न पूछो|उदाहरण दो|तालिका बनाओ|"
         r"माइंड मैप बनाओ|तालिका में बताओ|"
         r"नोट्स बनाओ|प्रश्न बनाओ|आसान भाषा|बच्चों की तरह|"
@@ -578,7 +595,7 @@ def clean_followups(chips: list[str], last_user: str,
         # P51B17-A: Hindi summary/pros-cons/picture transforms.
         r"सारांश बताओ|लाभ हानि|चित्र बनाकर|"
         # P51B18-A: Hindi definition/formula transforms.
-        r"परिभाषा दो|सूत्र बताओ)")  # no word-boundary: vowel signs are not word chars
+        r"परिभाषा दो|सूत्र बताओ|प्रकार बताओ|विशेषता बताओ)")  # P51B19-A  # no word-boundary: vowel signs are not word chars
     code_transform = re.compile(
         r"\b(?:debug|optimize|optimise|comments?)\b[^.]*\bcode\b"
         r"|\bcode\b[^.]*\b(?:debug|optimize|optimise|comments?)\b")
