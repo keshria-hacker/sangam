@@ -385,6 +385,14 @@ export function joinContinuation(prefix, continuation) {
   if (/(?:^|\n)\s*[-*+]$/.test(tail) && /^[\p{L}\p{N}]/u.test(head) && !/^\s/.test(text)) return `${tail} ${head}`;
   if (/\.(?:txt|pdf|py|js|html|css|json|csv|md|docx|xlsx|png|jpg|jpeg|zip)$/i.test(token) && /^[A-Za-z]{3,}/.test(head) && !/^\s/.test(text)) return `${tail} ${head}`;
   if (tail.endsWith(',') && tail.split('\n').at(-1).includes(', ') && /^\d/.test(head) && !/^\s/.test(text)) return `${tail} ${head}`;
+  // P51B12-A mirror: table-row/blockquote/heading/rule glue,
+  // closing emphasis/code and emoji word glue.
+  const lastLine = tail.split('\n').at(-1).trim();
+  if (lastLine.startsWith('|') && lastLine.endsWith('|') && head.startsWith('|') && !/^\s/.test(text)) return `${tail}\n${head}`;
+  if (lastLine.startsWith('>') && head.startsWith('>') && !/^\s/.test(text)) return `${tail}\n${head}`;
+  if (/^#{1,6}\s+\S/.test(lastLine) && (/^[\p{Lu}\d]/u.test(head) || /^(?:[-*+]\s|\d+[.)]\s|#{1,6}\s|>)/.test(head)) && !/^\s/.test(text)) return `${tail}\n\n${head}`;
+  if (/^(?:-{3,}|\*{3,}|_{3,})$/.test(lastLine) && /^[\p{L}\p{N}#]/u.test(head) && !/^\s/.test(text)) return `${tail}\n\n${head}`;
+  if (/^[\p{L}\p{N}]/u.test(head) && !/^\s/.test(text) && (/\*\*[^*]+\*\*$/.test(tail) || /(?<!\*)\*[^*]+\*$/.test(tail) || /`[^`]+`$/.test(tail) || /\p{Extended_Pictographic}$/u.test(tail))) return `${tail} ${head}`;
   // P51B7-B mirror: list/heading after a colon starts its line.
   if (tail.endsWith(':')
       && /^(?:[-*+]\s|\d+[.)]\s|#{1,6}\s)/.test(head)) {

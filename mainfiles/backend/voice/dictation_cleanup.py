@@ -38,6 +38,15 @@ _SPOKEN: list[tuple[str, str]] = [
     (r"\bopen quote\b", "“"),
     (r"\bclose quote\b", "”"),
     # P51B6-A: spoken brackets were left as words in the prompt.
+    # P51B12-A: reversed spoken brackets ("bracket open x
+    # plus 1 bracket close") stayed words while open/close
+    # bracket converted.
+    (r"\bsquare bracket open\b", "["),
+    (r"\bsquare bracket close\b", "]"),
+    (r"\bcurly (?:bracket|brace) open\b", "{"),
+    (r"\bcurly (?:bracket|brace) close\b", "}"),
+    (r"\b(?:bracket|parenthesis|paren) open\b", "("),
+    (r"\b(?:bracket|parenthesis|paren) close\b", ")"),
     (r"\bopen square bracket\b", "["),
     (r"\bclose square bracket\b", "]"),
     (r"\bopen (?:bracket|parenthesis|paren)\b", "("),
@@ -169,6 +178,10 @@ _SPOKEN: list[tuple[str, str]] = [
     (r"(?<=\d)\s+degrees?\s+celsius\b", "\u00b0C"),
     (r"(?<=\d)\s+degrees?\s+fahrenheit\b", "\u00b0F"),
     (r"(?<=\d)\s+degrees\b", "\u00b0"),
+    # P51B12-A: singular degree after a number stayed words
+    # ("90 degree angle", "sin 30 degree", "37 degree")
+    # while "60 degrees" converted.
+    (r"(?<=\d)\s+degree\b", "\u00b0"),
     # P51B9-A: variable maths ("return x plus y") stayed words
     # while digit maths converted; single letters both sides,
     # so "plus points" / "a plus grade" stay words.
@@ -271,7 +284,24 @@ def _fractions_and_quote(cleaned: str) -> str:
                          ("three fourths", "\u00be"),
                          ("three fourth", "\u00be"),
                          ("one third", "\u2153"),
-                         ("two thirds", "\u2154")):
+                         ("two thirds", "\u2154"),
+                         # P51B12-A: fifths/sixths/eighths stayed
+                         # words ("one fifth of 100") while
+                         # thirds/quarters converted.
+                         ("one fifth", "\u2155"),
+                         ("two fifths", "\u2156"),
+                         ("three fifths", "\u2157"),
+                         ("four fifths", "\u2158"),
+                         ("one sixth", "\u2159"),
+                         ("five sixths", "\u215a"),
+                         ("one seventh", "\u2150"),
+                         ("one eighth", "\u215b"),
+                         ("three eighths", "\u215c"),
+                         ("five eighths", "\u215d"),
+                         ("seven eighths", "\u215e"),
+                         ("one ninth", "\u2151"),
+                         ("one tenth", "\u2152"),
+                         ("seven tenths", "7/10")):
         cleaned = re.sub(rf"\b{_frac}\b", _mark, cleaned,
                          flags=re.IGNORECASE)
     cleaned = re.sub(
@@ -285,6 +315,200 @@ def _fractions_and_quote(cleaned: str) -> str:
     cleaned = re.sub(r"\bquote\s+(.+?)\s+unquote\b",
                      lambda m: "\u201c" + m.group(1) + "\u201d",
                      cleaned, flags=re.IGNORECASE)
+    return cleaned
+
+
+# P51B12-A: Hindi number words beside a Hindi maths word are
+# unambiguous ("paanch jod teen barabar aath" is 5+3 = 8; the
+# bare words stay Hinglish, as before — "ek" alone is also "a").
+_HI_NUMS = {"ek": 1, "do": 2, "teen": 3, "chaar": 4, "paanch": 5,
+            "chhe": 6, "chhah": 6, "saat": 7, "aath": 8, "nau": 9,
+            "das": 10, "gyarah": 11, "barah": 12, "terah": 13,
+            "chaudah": 14, "pandrah": 15, "solah": 16, "satrah": 17,
+            "atharah": 18, "unnees": 19, "bees": 20, "tees": 30,
+            "chalees": 40, "pachaas": 50, "sau": 100}
+_EN_NUMS = {w: i for i, w in enumerate([
+    "zero", "one", "two", "three", "four", "five", "six",
+    "seven", "eight", "nine", "ten", "eleven", "twelve",
+    "thirteen", "fourteen", "fifteen", "sixteen", "seventeen",
+    "eighteen", "nineteen", "twenty"])}
+
+
+def _hindi_maths(cleaned: str) -> str:
+    # P51B12-A: "paanch jod teen", "das guna paanch", "do upon
+    # teen", "two upon three" all stayed words while their
+    # English twins converted — half a formula in the prompt.
+    hi, en = "|".join(_HI_NUMS), "|".join(_EN_NUMS)
+    ops = {"jod": "+", "ghata": "-", "guna": "\u00d7",
+           "bhaag": "\u00f7", "upon": "/"}
+    cleaned = re.sub(
+        rf"\b({hi})\s+(jod|ghata|guna|bhaag|upon)\s+({hi})\b",
+        lambda m: f"{_HI_NUMS[m.group(1).lower()]}"
+        f"{ops[m.group(2).lower()]}"
+        f"{_HI_NUMS[m.group(3).lower()]}",
+        cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(
+        rf"\b({hi})\s+barabar\s+({hi})\b",
+        lambda m: f"{_HI_NUMS[m.group(1).lower()]} = "
+        f"{_HI_NUMS[m.group(2).lower()]}",
+        cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(
+        rf"\b({hi})\s+(?=(?:plus|minus|equals|barabar)\b)",
+        lambda m: f"{_HI_NUMS[m.group(1).lower()]} ",
+        cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(
+        rf"\b(plus|minus|equals)\s+({hi})\b",
+        lambda m: f"{m.group(1)} {_HI_NUMS[m.group(2).lower()]}",
+        cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\bbarabar\s+(?=\d)", "= ", cleaned,
+                     flags=re.IGNORECASE)
+    # The jod/guna rule above already made digits on the left
+    # ("5+3 barabar aath"), so barabar + a Hindi number is the
+    # same equals with a digit left side.
+    cleaned = re.sub(
+        rf"\bbarabar\s+({hi})\b",
+        lambda m: f"= {_HI_NUMS[m.group(1).lower()]}",
+        cleaned, flags=re.IGNORECASE)
+    # "upon" is the Indian-English fraction word; "by" only
+    # beside a maths word ("one by one" / "photo 4 by 6" are
+    # content, "one by two plus…" / "4 by 3 pi" are fractions).
+    cleaned = re.sub(
+        rf"\b({en})\s+upon\s+({en})\b",
+        lambda m: f"{_EN_NUMS[m.group(1).lower()]}/"
+        f"{_EN_NUMS[m.group(2).lower()]}",
+        cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"(?<=\d)\s+upon\s+(?=\d)", "/", cleaned,
+                     flags=re.IGNORECASE)
+    cleaned = re.sub(
+        rf"\b({en})\s+by\s+({en})\b"
+        r"(?=\s+(?:plus|minus|equals)\b)",
+        lambda m: f"{_EN_NUMS[m.group(1).lower()]}/"
+        f"{_EN_NUMS[m.group(2).lower()]}",
+        cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(
+        r"(?<=\d)\s+by\s+(?=\d+\s+(?:plus|minus|equals|pi)\b)",
+        "/", cleaned, flags=re.IGNORECASE)
+    # "one by two plus one by three": the second fraction
+    # follows the plus, not precedes it.
+    cleaned = re.sub(
+        rf"\b(plus|minus|equals)\s+({en})\s+by\s+({en})\b",
+        lambda m: f"{m.group(1)} {_EN_NUMS[m.group(2).lower()]}/"
+        f"{_EN_NUMS[m.group(3).lower()]}",
+        cleaned, flags=re.IGNORECASE)
+    return cleaned
+
+
+def _ratio_time_units(cleaned: str) -> str:
+    # P51B12-A: "ratio 3 is to 4", "five thirty pm", "60 km
+    # per hour" stayed words. am/pm anchors a spoken time, so
+    # it is safe where a bare "five thirty" is not.
+    en = "|".join(_EN_NUMS)
+    while True:
+        ratio = re.sub(r"(?<=\d)\s+is to\s+(?=\d)", ":",
+                       cleaned, flags=re.IGNORECASE)
+        if ratio == cleaned:
+            break
+        cleaned = ratio
+    cleaned = re.sub(
+        rf"\b({en})\s+is to\s+({en})\b",
+        lambda m: f"{_EN_NUMS[m.group(1).lower()]}:"
+        f"{_EN_NUMS[m.group(2).lower()]}",
+        cleaned, flags=re.IGNORECASE)
+    hours = {w: _EN_NUMS[w] for w in [
+        "one", "two", "three", "four", "five", "six", "seven",
+        "eight", "nine", "ten", "eleven", "twelve"]}
+    minutes = {"o clock": 0, "o'clock": 0, "five": 5, "ten": 10,
+               "fifteen": 15, "twenty": 20, "twenty five": 25,
+               "thirty": 30, "thirty five": 35, "forty": 40,
+               "forty five": 45, "fifty": 50, "fifty five": 55}
+    hour, minute = "|".join(hours), "|".join(
+        sorted(minutes, key=len, reverse=True))
+    cleaned = re.sub(
+        rf"\b({hour})\s+({minute})\s+(am|pm)\b",
+        lambda m: f"{hours[m.group(1).lower()]}:"
+        f"{minutes[m.group(2).lower()]:02d} {m.group(3).lower()}",
+        cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(
+        rf"\b({hour})\s+(am|pm)\b",
+        lambda m: f"{hours[m.group(1).lower()]} "
+        f"{m.group(2).lower()}", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(
+        rf"\b({hour}|\d{{1,2}})\s+o'? ?clock\b",
+        lambda m: f"{hours.get(m.group(1).lower(), m.group(1))}:00",
+        cleaned, flags=re.IGNORECASE)
+
+    def _digit_time(m: re.Match) -> str:
+        h, mins = int(m.group(1)), int(m.group(2))
+        return (f"{h}:{mins:02d} {m.group(3).lower()}"
+                if h <= 12 and mins < 60 else m.group(0))
+    cleaned = re.sub(r"\b(\d{1,2})\s+(\d{2})\s+(am|pm)\b",
+                     _digit_time, cleaned, flags=re.IGNORECASE)
+    # Units after a number: "60 km per hour" is 60 km/h.
+    for pattern, mark in (
+            (r"(?<=\d\s)(?:km|kilometers?|kilometres?) per hour\b",
+             "km/h"),
+            (r"(?<=\d\s)kmph\b", "km/h"),
+            (r"(?<=\d\s)(?:m|meters?|metres?) per second "
+             r"(?:square|squared)\b", "m/s\u00b2"),
+            (r"(?<=\d\s)(?:m|meters?|metres?) per second\b", "m/s"),
+            (r"(?<=\d\s)cm per second\b", "cm/s")):
+        cleaned = re.sub(pattern, mark, cleaned, flags=re.IGNORECASE)
+    return cleaned
+
+
+def _greek_and_letters(cleaned: str) -> str:
+    # P51B12-A: "sin theta", "alpha plus beta", "mu equals 5",
+    # "a square plus b square", "capital c / small b", a
+    # leading "dash dash help" all stayed words. Greek names
+    # convert only beside a maths word ("alpha beta gamma"
+    # as content stays words); "draw a square" stays words.
+    greek = {"alpha": "\u03b1", "beta": "\u03b2", "gamma": "\u03b3",
+             "delta": "\u03b4", "theta": "\u03b8", "lambda": "\u03bb",
+             "mu": "\u03bc", "omega": "\u03c9", "pi": "\u03c0",
+             "phi": "\u03c6", "sigma": "\u03c3"}
+    names = "|".join(greek)
+    cleaned = re.sub(
+        rf"\b(sin|cos|tan|cot|sec|cosec)\s+({names})\b",
+        lambda m: f"{m.group(1).lower()} "
+        f"{greek[m.group(2).lower()]}",
+        cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(
+        rf"\b({names})\s+(?=(?:plus|minus|equals|equal to|"
+        r"greater than|less than|squared|cubed|square|cube)\b)",
+        lambda m: greek[m.group(1).lower()] + " ",
+        cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(
+        rf"\b(plus|minus|equals)\s+({names})\b",
+        lambda m: f"{m.group(1)} {greek[m.group(2).lower()]}",
+        cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(
+        r"\bpi\s+(?=[A-Za-z]\s+(?:squared|square|cubed|cube)\b)",
+        "\u03c0 ", cleaned, flags=re.IGNORECASE)
+    ask = r"(?:plus|minus|equals|batao|samjhao)"
+    cleaned = re.sub(
+        rf"(?<![A-Za-z])([A-Za-z])\s+(square|cube)\b"
+        rf"(?=\s+{ask}\b)",
+        lambda m: m.group(1)
+        + ("\u00b2" if m.group(2).lower() == "square" else "\u00b3"),
+        cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(
+        r"(?<![A-Za-z])([B-Zb-z])\s+(square|cube)\b(?=\s*$|[.,?])",
+        lambda m: m.group(1)
+        + ("\u00b2" if m.group(2).lower() == "square" else "\u00b3"),
+        cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(
+        rf"(?<=\d)\s+(square|cube)\b(?=\s+{ask}\b|\s*$)",
+        lambda m: "\u00b2" if m.group(1).lower() == "square"
+        else "\u00b3", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(
+        r"\bcapital\s+(?:letter\s+)?([a-z])\b",
+        lambda m: m.group(1).upper(), cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(
+        r"\bsmall\s+(?:letter\s+)?([A-Za-z])\b",
+        lambda m: m.group(1).lower(), cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"^(?:dash dash|double dash)\s+"
+                     r"(?=[a-z][\w-]*)", "--", cleaned,
+                     flags=re.IGNORECASE)
     return cleaned
 
 
@@ -305,6 +529,28 @@ def _spelled_maths(cleaned: str) -> str:
     # P51B11-A: "one hundred percent" would land "One 100%".
     cleaned = re.sub(rf"\bone hundred\s+(?=(?:{_op})\b)", "100 ",
                      cleaned, flags=re.IGNORECASE)
+    # P51B12-A: compound spelled numbers half-converted
+    # ("twenty five percent" -> "Twenty 5%").
+    _tens = {"twenty": 20, "thirty": 30, "forty": 40, "fifty": 50,
+             "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90}
+    _ones = {w: _EN_NUMS[w] for w in [
+        "one", "two", "three", "four", "five", "six", "seven",
+        "eight", "nine"]}
+    _ten, _one = "|".join(_tens), "|".join(_ones)
+    # "one twenty five percent" is 125%, not "One 25%".
+    cleaned = re.sub(
+        rf"\bone\s+({_ten})\s+({_one})\s+(?=(?:{_op})\b)",
+        lambda m: f"{100 + _tens[m.group(1).lower()] + _ones[m.group(2).lower()]} ",
+        cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(
+        rf"\b({_ten})\s+({_one})\s+(?=(?:{_op})\b)",
+        lambda m: f"{_tens[m.group(1).lower()] + _ones[m.group(2).lower()]} ",
+        cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(
+        rf"\b({_op})\s+({_ten})\s+({_one})\b",
+        lambda m: f"{m.group(1)} "
+        f"{_tens[m.group(2).lower()] + _ones[m.group(3).lower()]}",
+        cleaned, flags=re.IGNORECASE)
     cleaned = re.sub(rf"\b({_num})\s+(?=(?:{_op})\b)",
                      lambda m: _nums[m.group(1).lower()] + " ",
                      cleaned, flags=re.IGNORECASE)
@@ -358,9 +604,36 @@ def clean_dictation(text: str, *, custom_words: dict | None = None) -> dict:
             lambda m, o=_open, c=_close: f"{o}{m.group(1)}{c}",
             cleaned, flags=re.IGNORECASE)
     cleaned = _fractions_and_quote(cleaned)
+    cleaned = _hindi_maths(cleaned)  # P51B12-A
+    cleaned = _ratio_time_units(cleaned)  # P51B12-A
+    cleaned = _greek_and_letters(cleaned)  # P51B12-A
     cleaned = _spelled_maths(cleaned)
     for pattern, replacement in _SPOKEN:
         cleaned = re.sub(pattern, replacement, cleaned, flags=re.IGNORECASE)
+    # P51B12-A: "(a + b) whole square" and Greek-letter maths
+    # ("δ plus θ") — the plus between glyphs is not a letter
+    # rule, and the whole-square form needs the joined sum.
+    cleaned = re.sub(
+        r"([A-Za-z] [+-] [A-Za-z])\s+whole\s+(square|squared|cube|cubed)\b",
+        lambda m: f"({m.group(1)})"
+        + ("\u00b2" if m.group(2).lower().startswith("square")
+           else "\u00b3"), cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"([\u03b1-\u03c9])\s+(plus|minus)\s+"
+                     r"([\u03b1-\u03c9])",
+                     lambda m: f"{m.group(1)} "
+                     f"{'+' if m.group(2).lower() == 'plus' else '-'} "
+                     f"{m.group(3)}", cleaned, flags=re.IGNORECASE)
+    # "sin θ plus cos θ" / "x plus θ": a glyph on either side
+    # of plus/minus is a maths operand too.
+    cleaned = re.sub(r"([\u03b1-\u03c9])\s+(plus|minus)\s+(?=\w)",
+                     lambda m: f"{m.group(1)} "
+                     f"{'+' if m.group(2).lower() == 'plus' else '-'} ",
+                     cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"([A-Za-z\d\u00b2\u00b3])\s+(plus|minus)\s+"
+                     r"([\u03b1-\u03c9])",
+                     lambda m: f"{m.group(1)} "
+                     f"{'+' if m.group(2).lower() == 'plus' else '-'} "
+                     f"{m.group(3)}", cleaned, flags=re.IGNORECASE)
     # P51B11-A: month/weekday names stayed lowercase mid-
     # sentence ("meeting on 5 january", "monday ko school")
     # while a sentence-start twin capitalised.

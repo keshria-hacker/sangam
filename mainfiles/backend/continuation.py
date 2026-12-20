@@ -269,6 +269,44 @@ def _partial_word_restart(prefix: str,
     return None
 
 
+def _markdown_block_join(tail: str, head: str,
+                         text: str) -> str | None:
+    # P51B12-A: a finished table row glued the next row onto
+    # its line ("| A | B || 1 | 2 |", breaking the table), a
+    # blockquote line glued the next quote line, a finished
+    # heading glued its body ("# HeadingBody…"), a rule glued
+    # the next section, closing bold/italic/code glued the
+    # next word, and an emoji glued the word after it. A
+    # heading cut mid-word ("# Grav" + "ity") still glues:
+    # only a capital/digit body starts the new paragraph.
+    _last_line = tail.rsplit("\n", 1)[-1].strip()
+    if _last_line.startswith("|") and _last_line.endswith("|") \
+            and head.startswith("|") and not text[:1].isspace():
+        return f"{tail}\n{head}"
+    if _last_line.startswith(">") and head.startswith(">") \
+            and not text[:1].isspace():
+        return f"{tail}\n{head}"
+    if re.fullmatch(r"#{1,6}\s+\S.*", _last_line) \
+            and (head[:1].isupper() or head[:1].isdigit()
+                 or re.match(r"(?:[-*+]\s|\d+[.)]\s|#{1,6}\s|>)",
+                             head)) \
+            and not text[:1].isspace():
+        return f"{tail}\n\n{head}"
+    if re.fullmatch(r"(?:-{3,}|\*{3,}|_{3,})", _last_line) \
+            and (head[:1].isalnum() or head[:1] == "#") \
+            and not text[:1].isspace():
+        return f"{tail}\n\n{head}"
+    if head[:1].isalnum() and not text[:1].isspace() and (
+            re.search(r"\*\*[^*]+\*\*$", tail)
+            or re.search(r"(?<!\*)\*[^*]+\*$", tail)
+            or re.search(r"`[^`]+`$", tail)
+            or (tail[-1:] and (0x1F000 <= ord(tail[-1]) <= 0x1FAFF
+                               or 0x2600 <= ord(tail[-1]) <= 0x27BF))):
+        return f"{tail} {head}"
+        return None
+
+
+
 def join_continuation(prefix: str, continuation: str) -> str:
     """Join a length-cut reply with its continuation, coherently."""
     if not prefix:
@@ -419,6 +457,9 @@ def join_continuation(prefix: str, continuation: str) -> str:
     if tail.endswith(",") and ", " in tail.rsplit("\n", 1)[-1] \
             and head[:1].isdigit() and not text[:1].isspace():
         return f"{tail} {head}"
+    _block = _markdown_block_join(tail, head, text)
+    if _block is not None:
+        return _block
     # P51B7-B: a list/heading after a colon cut glued onto the
     # same line ("Items: - one", "Steps: 1. First"), so the
     # markdown list never rendered. It starts on its own line.

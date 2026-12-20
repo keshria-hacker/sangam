@@ -697,6 +697,18 @@ const TOOL_ACTIVITY = {
   undo_action: ['Undoing that for you', null],
   list_extensions: ['Checking your extensions', null],
   run_automation_now: ['Running your automation', null],
+  // P51B12-A: file/git tools read raw in Thinking steps
+  // ("Git status", "Read file") beside plain neighbours.
+  read_file: ['Reading that file', null],
+  write_file: ['Writing that file', null],
+  edit_file: ['Editing that file', null],
+  list_files: ['Looking at your files', null],
+  git_status: ['Checking what changed in your project', null],
+  git_diff: ['Reading what changed in your project', null],
+  git_log: ['Reading your project history', null],
+  git_commit: ['Saving a checkpoint of your project', null],
+  update_automation: ['Updating your automation', 'work.automations'],
+  list_automation_runs: ['Checking your automation runs', 'work.automations'],
 };
 
 export function toolActivityLabel(name) {

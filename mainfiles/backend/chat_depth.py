@@ -221,7 +221,15 @@ _GENERIC_HEADINGS = frozenset({
     "advantages", "disadvantages", "applications", "questions",
     "exercise", "practice", "homework", "activity", "objective",
     "objectives", "learning outcomes", "परिभाषा", "प्रकार",
-    "लाभ", "हानि", "उपयोग", "अभ्यास", "प्रश्नावली"})
+    "लाभ", "हानि", "उपयोग", "अभ्यास", "प्रश्नावली",
+    # P51B12-A: more section furniture earned "Tell me more
+    # about Background/Features/विशेषताएं" while Summary and
+    # सारांश are skipped.
+    "background", "history", "features", "characteristics",
+    "properties", "structure", "working", "principle",
+    "principles", "laws", "rules", "units", "diagram",
+    "विशेषताएं", "संरचना", "कार्यविधि", "नियम", "इकाई",
+    "इतिहास", "सिद्धांत", "गुण", "चित्र"})
 _GREETING_RE = re.compile(
     r"^(hi|hello|hey|namaste|good (?:morning|afternoon|evening)|"
     r"thanks|thank you|ok|okay|bye)[!. ]*$", re.IGNORECASE)
@@ -444,10 +452,17 @@ def clean_followups(chips: list[str], last_user: str,
         r"doubt (?:clear|hai)|mera doubt|"
         r"(?:hindi|english|hinglish|urdu) (?:mein|me) batao|"
         r"baccho ko kaise|bachon ko kaise|viva questions|"
-        r"one liner|tips do|shortcuts? batao)\b"
+        r"one liner|tips do|shortcuts? batao|"
+        # P51B12-A: answer-key/solution/trick/doubt-session/
+        # one-page-notes/yaad-kaise/exam-mein-kaise next steps
+        # dropped while their twins passed.
+        r"answer key|solution (?:batao|do)|trick (?:batao|do)|"
+        r"doubt session|one page notes|yaad kaise|"
+        r"exam (?:mein|me) kaise|revision karwao)\b"
         r"|(?:मुझे प्रश्न पूछो|प्रश्न पूछो|उदाहरण दो|तालिका बनाओ|"
         r"नोट्स बनाओ|प्रश्न बनाओ|आसान भाषा|बच्चों की तरह|"
         r"रटने की ट्रिक|लाभ और हानि|विस्तार से बताओ|"
+        r"चित्र बनाओ|परीक्षा में कैसे|"
         r"अनुवाद करो|सारांश दो)")  # no word-boundary: vowel signs are not word chars
     code_transform = re.compile(
         r"\b(?:debug|optimize|optimise|comments?)\b[^.]*\bcode\b"
@@ -523,6 +538,9 @@ def plain_followup_chip(chip: str) -> bool:
     if len(hindi) >= 2 and hindi[-1] in {
             "दो", "बताओ", "समझाओ", "करो", "दिखाओ", "लिखो",
             "बनाओ", "चलाऊँ", "चाहिए", "लो",
+            # P51B12-A: "परीक्षा में कैसे लिखूं" dropped as not
+            # plain while "Exam mein kaise likhu" is the twin.
+            "लिखूं", "करूं", "पढूं", "पढ़ूं", "समझूं",
             # P51B9-A: "मुझे प्रश्न पूछो" dropped as not plain.
             "पूछो", "बताइए", "समझाइए"}:
         return True
@@ -552,7 +570,10 @@ def plain_followup_chip(chip: str) -> bool:
             # P51B10-A: "Aage kya seekhu" dropped as not plain.
             "seekhu", "padhu", "pucho",
             # P51B11-A: "Baccho ko kaise samjhau" dropped.
-            "samjhau"}:
+            "samjhau",
+            # P51B12-A: "Yaad kaise karu" / "Exam mein kaise
+            # likhu" dropped as not plain.
+            "karu", "likhu", "samjhu"}:
         return True
     # P51B9-A: a Hinglish question chip ("Galtiyan kahan hoti
     # hain") is the user's next words, dropped as not plain
@@ -572,6 +593,7 @@ def plain_followup_chip(chip: str) -> bool:
     if text.lower().strip(" ?.").replace("'", "") in {
             "quiz me", "pros and cons", "samajh nahi aaya",
             "mera doubt hai",  # P51B11-A
+            "one page notes",  # P51B12-A
             "more detail please", "more details please",
             "please tell me more"}:
         return True
