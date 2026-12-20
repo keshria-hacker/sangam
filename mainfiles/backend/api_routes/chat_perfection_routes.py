@@ -20,6 +20,7 @@ from __future__ import annotations
 import asyncio
 import io
 import json
+import re
 import zipfile
 from datetime import UTC, datetime, timedelta
 
@@ -409,8 +410,11 @@ async def run_code_block(payload: CodeRunIn,
             detail="Code execution is disabled by the operator "
                    "(CODE_EXECUTION_ENABLED=false).")
     # FIX41-F: models label blocks python3/py3 too — same Python.
-    if payload.language.strip().lower() not in (
-            "python", "python3", "py", "py3", ""):
+    # P51B6-B: models label blocks "Python 3" / "python3.11" —
+    # same Python, refused as a foreign language.
+    if not re.fullmatch(
+            r"(?:python\s*3(?:\.\d+)?|python|py3?(?:\.\d+)?)?",
+            payload.language.strip().lower()):
         raise HTTPException(
             status_code=422,
             detail=(f"This Run button runs Python only, not "

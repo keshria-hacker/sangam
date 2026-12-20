@@ -952,6 +952,11 @@ def plain_runtime_error(error: str) -> str:
         "OverflowError": "a number became too large to handle",
         "UnboundLocalError": "a variable is used before it is "
                              "given a value in that function",
+        # P51B6-B: raise SystemExit(0) / exit() came back raw
+        # ("SystemExit: 0") though the program ended on purpose.
+        "SystemExit": "the code ended itself on purpose "
+                      "(exit / SystemExit)",
+        "KeyboardInterrupt": "the code was interrupted",
     }
     hint = hints.get(kind.strip())
     if not hint:

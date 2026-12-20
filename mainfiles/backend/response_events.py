@@ -1125,7 +1125,9 @@ _PII_PATTERNS = [
     # above never matched them). UPI suffixes are the known
     # bank/app handles only, so user@host and code decorators
     # survive.
-    re.compile(r"\b[A-Z]{5}[0-9]{4}[A-Z]\b"),
+    # P51B6-B: lowercase PAN ("abcde1234f", how people type
+    # it) rode through; shape is distinctive enough either case.
+    re.compile(r"\b[A-Za-z]{5}[0-9]{4}[A-Za-z]\b"),
     # FIX26-SEC: GSTIN (state + PAN + entity + Z + check) rode
     # through — the PAN pattern needs a word boundary the GSTIN
     # prefix/suffix deny it.

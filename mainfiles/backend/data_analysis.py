@@ -929,7 +929,10 @@ def recommend_chart(dataset: Dataset) -> dict:
         return {"kind": None, "reason": "No numeric column to chart.",
                 "chart": None}
     first_numeric = numeric[0]
-    title = f"{first_numeric} by {dataset.columns[0].name}"
+    # P51B6-B: title used columns[0] even when that was the
+    # numeric column itself ("a by a") or a third column; the
+    # title must name the label/date column actually plotted.
+    title = f"{first_numeric} by {text[0] if text else 'row'}"
     if text and _is_date_like([row[text[0]] for row in dataset.rows]):
         # P51B2-A: a line chart in sheet order zig-zags when rows
         # are newest-first (the common export); plot in date order.
