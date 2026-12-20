@@ -501,10 +501,38 @@ class InstanceLock:
             return None
         return port if ready_fn(port) else None
 
-    def claim(self, port: int) -> None:
+    def claim(self, port: int) -> bool:
+        """Atomically claim the instance lock; False if another live
+        shell already holds it.
+
+        Two launches in the same second (double-click + autostart)
+        both saw "no existing backend" and both started one on the
+        same data folder; the second claim overwrote the first, so
+        closing either window could stop the backend under the other.
+        O_CREAT|O_EXCL makes exactly one of them the owner. A stale
+        lock (dead pid, or corrupt) is removed and retried once.
+        """
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.path.write_text(json.dumps({"pid": os.getpid(), "port": port}), encoding="utf-8")
-        self.owned = True
+        payload = json.dumps({"pid": os.getpid(), "port": port})
+        for _attempt in range(2):
+            try:
+                fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            except FileExistsError:
+                try:
+                    record = json.loads(self.path.read_text(encoding="utf-8"))
+                    holder = int(record["pid"])
+                except Exception:
+                    holder = -1
+                if holder > 0 and holder != os.getpid() and _pid_alive(holder):
+                    return False
+                with contextlib.suppress(OSError):
+                    self.path.unlink()
+                continue
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(payload)
+            self.owned = True
+            return True
+        return False
 
     def release(self) -> None:
         if not self.owned:
@@ -656,19 +684,35 @@ def clamp_geometry(  # noqa: PLR0913,PLR0917 - geometry is four numbers
     y: int,
     min_width: int = MIN_WIDTH,
     min_height: int = MIN_HEIGHT,
+    direction: str | None = None,
 ) -> tuple[int, int, int, int]:
-    """Resize request clamped to the window minimum, keeping the edge
-    opposite the drag anchored when shrinking past the minimum."""
+    """Resize request clamped to the window minimum.
+
+    Which edge stays anchored depends on the edge being dragged:
+    dragging west/north keeps the right/bottom edge fixed (x/y move
+    back by the shortfall), dragging east/south keeps x/y fixed.
+    The old direction-blind clamp always shifted x/y, so shrinking
+    from the right or bottom edge past the minimum made the whole
+    window slide left/up instead of stopping. ``direction=None``
+    keeps the historical west/north anchoring for old callers.
+    Sizes are also capped so a garbage bridge call cannot ask the
+    OS for a 100000px window.
+    """
     width = int(width)
     height = int(height)
     x = int(x)
     y = int(y)
+    direction = direction or "nw"
     if width < min_width:
-        x -= min_width - width
+        if "w" in direction:
+            x -= min_width - width
         width = min_width
     if height < min_height:
-        y -= min_height - height
+        if "n" in direction:
+            y -= min_height - height
         height = min_height
+    width = min(width, 7680)
+    height = min(height, 4320)
     return width, height, x, y
 
 
@@ -767,11 +811,17 @@ class WindowBridge:
         except Exception:
             return None
 
-    def resize_to(self, width, height, x, y) -> bool:
+    def resize_to(self, width, height, x, y, direction=None) -> bool:
         if self.window is None or self.maximized or self.fullscreen:
             return False
+        if direction is not None and direction not in (
+            "n", "s", "e", "w", "ne", "nw", "se", "sw"
+        ):
+            return False
         try:
-            width, height, x, y = clamp_geometry(int(width), int(height), int(x), int(y))
+            width, height, x, y = clamp_geometry(
+                int(width), int(height), int(x), int(y), direction=direction
+            )
         except (TypeError, ValueError):
             return False
         self.window.move(x, y)
@@ -867,10 +917,14 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915 - one launch se
         )
         return 2
 
-    state_dir.mkdir(parents=True, exist_ok=True)
-    if is_frozen():
-        ensure_data_dirs(root)
-    ensure_master_key(root)
+    try:
+        state_dir.mkdir(parents=True, exist_ok=True)
+        if is_frozen():
+            ensure_data_dirs(root)
+        ensure_master_key(root)
+    except Exception as exc:  # e.g. read-only program folder
+        _plain_startup_error(exc)
+        return 1
 
     lock = InstanceLock(state_dir)
     attached_port = lock.existing_backend_port()
@@ -881,8 +935,27 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915 - one launch se
         port = attached_port
     else:
         port = pick_port(args.port, host="127.0.0.1")
-        backend_proc = start_backend(root, host=host, port=port)
-        lock.claim(port)
+        if lock.claim(port):
+            try:
+                backend_proc = start_backend(root, host=host, port=port)
+            except Exception as exc:
+                lock.release()
+                _plain_startup_error(exc)
+                return 1
+        else:
+            # Lost the simultaneous-launch race: the winner owns the
+            # backend (maybe still starting). Attach to its port
+            # instead of starting a second backend on the same data;
+            # bootstrap waits for it to answer.
+            attached_port = lock.existing_backend_port(
+                ready_fn=lambda _p: True
+            )
+            if attached_port is None:
+                _plain_startup_error(
+                    RuntimeError("another Sangam window is starting")
+                )
+                return 1
+            port = attached_port
 
     prefs = load_desktop_prefs(state_dir)
     bridge = WindowBridge(prefs=prefs,
@@ -971,29 +1044,47 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915 - one launch se
     def bootstrap():
         """Wait for the backend off the GUI thread, then swap the
         splash for Sangam. Failure stays in-window, plainly worded."""
-        if attached_port is not None:
-            window.load_url(app_url)
-            return
-        status = wait_for_backend(
-            port, backend_proc, progress_fn=lambda text: _splash_status(window, text)
-        )
-        if status == "ready":
-            window.load_url(app_url)
-        elif status == "backend_exited":
-            _splash_status(
-                window,
-                "Sangam stopped while starting. Close this window and "
-                "open Sangam again. If it keeps happening, the log "
-                "SangamData/logs/desktop-backend.log says why.",
-                "error",
+        # Attached windows wait too: after a simultaneous launch the
+        # owning backend may still be starting, and loading the URL
+        # immediately would show a connection-refused page in-window.
+        # A timeout is not a failure while the backend process lives
+        # (cold first start on a slow disk): keep waiting with plain
+        # progress instead of a dead splash that never recovers even
+        # when the backend comes up seconds later. Only a backend
+        # that actually exited is terminal.
+        while True:
+            status = wait_for_backend(
+                port, backend_proc,
+                progress_fn=lambda text: _splash_status(window, text),
             )
-        else:
+            if status == "ready":
+                window.load_url(app_url)
+                return
+            if status == "backend_exited":
+                _splash_status(
+                    window,
+                    "Sangam stopped while starting. Close this window and "
+                    "open Sangam again. If it keeps happening, the log "
+                    "SangamData/logs/desktop-backend.log says why.",
+                    "error",
+                )
+                return
+            if backend_proc is None and lock.existing_backend_port(
+                ready_fn=lambda _p: True
+            ) is None:
+                # Attached to a backend whose owner window has gone:
+                # waiting would never succeed, say so plainly.
+                _splash_status(
+                    window,
+                    "The other Sangam window closed while starting. "
+                    "Close this window and open Sangam again.",
+                    "error",
+                )
+                return
             _splash_status(
                 window,
                 "Sangam is taking unusually long to start. Keep this "
-                "window open a little longer, or close it and open "
-                "Sangam again.",
-                "error",
+                "window open — it will open by itself when ready.",
             )
 
     # Real Windows .ico only — frontend/favicon.ico is SVG markup

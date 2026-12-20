@@ -62,6 +62,12 @@ mainfiles/gateway.json
 mainfiles/instincts.json
 mainfiles/hive/outcomes.json
 mainfiles/config/skills/.pack_state.json
+mainfiles/models/
+**/*.gguf
+mainfiles/setup_presets.json
+**/sangam-learnings/
+**/sangam-memory-notes/
+**/.sangam-selfbuild/
 
 # --- Build / test output ---
 build/
