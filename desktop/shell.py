@@ -1294,11 +1294,15 @@ def clamp_geometry(  # noqa: PLR0913,PLR0917 - geometry is four numbers
             return int(v) if not isinstance(v, bool) else fallback
         except (TypeError, ValueError, OverflowError):
             return fallback
+    # P51B42-D: garbage min size / direction (bridge values)
+    # raised TypeError comparing int<str and "w" in 123.
+    min_width = _int(min_width, MIN_WIDTH)
+    min_height = _int(min_height, MIN_HEIGHT)
     width = _int(width, min_width)
     height = _int(height, min_height)
     x = _int(x, 0)
     y = _int(y, 0)
-    direction = direction or "nw"
+    direction = direction if isinstance(direction, str) and direction else "nw"
     if width < min_width:
         if "w" in direction:
             x -= min_width - width
