@@ -333,7 +333,7 @@ a{color:var(--accent-soft);}
 }
 .sp-section-subtitle{font-size:var(--text-sm); font-weight:700; color:var(--text-primary); margin:var(--space-4) 0;}
 .studio-preview{display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-4); padding:var(--space-6); background:var(--bg-surface); border:1px solid var(--border-soft); border-radius:var(--radius-md); margin-bottom:var(--space-6);}
-.studio-preview-code{background:var(--code-block-bg); color:var(--text-secondary); border-radius:var(--radius-sm); padding:var(--space-4) var(--space-6); font-family:var(--font-mono); font-size:var(--text-sm); margin:0;}
+.studio-preview-code{background:var(--code-block-bg); color:var(--hljs-color); border-radius:var(--radius-sm); padding:var(--space-4) var(--space-6); font-family:var(--font-mono); font-size:var(--text-sm); margin:0;}
 /* D-POL-2 (R-46): Theme Studio derived values read as chips. */
 [data-accent-derived]{display:flex; flex-wrap:wrap; gap:var(--space-3);}
 .derived-chip{display:inline-flex; align-items:center; gap:var(--space-2); background:var(--bg-elevated); border:1px solid var(--border-soft); border-radius:var(--radius-pill); padding:var(--space-1) var(--space-4); font-size:var(--text-meta); color:var(--text-secondary);}
@@ -643,10 +643,6 @@ button[aria-disabled="true"]:not(.popover-option):not(.slash-item){opacity:.75; 
    the baseline despite align-items:baseline. Reset the margin here. */
 .ca-tdd{display:flex; align-items:baseline; gap:var(--space-3); font-size:var(--text-meta); color:var(--text-secondary); cursor:pointer;}
 .ca-tdd .settings-hint{margin:0;}
-/* D-P4-A2-4 (F-P1-09): the inspector log sizes to its content instead of
-   stretching to fill the column (the old flex:1 made an empty ~190px box).
-   It grows with steps up to the cap, then scrolls; the first-run hint is
-   compact and left-aligned so it reads as a hint, not a centred void. */
 .ca-log{
   overflow-y:auto; display:flex; flex-direction:column; gap:var(--space-5);
   background:var(--surface-sunken); border:1px solid var(--border-soft);
@@ -1917,7 +1913,8 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
   min-height: 32px;  /* touch target */
 }
 .copy-code-btn:hover{background:var(--code-block-btn-hover-bg); color:var(--text-primary); border-color:var(--text-tertiary);}
-.copy-code-btn.copied{color:var(--success); border-color:var(--success);}
+/* P51B23-C: beat equal-specificity toolbar rule below. */
+.code-block-controls .copy-code-btn.copied{color:var(--success);}
 .code-block pre{margin:0; overflow-x:auto;}
 .code-block-controls{display:flex; flex-wrap:wrap; justify-content:flex-end; gap:var(--space-3); padding:var(--space-3) var(--space-4);}
 .code-block-controls [hidden]{display:none;}
@@ -2870,11 +2867,6 @@ label.settings-hint > select, label.settings-hint > textarea{max-width:100%;}
 .segmented button:hover{background:var(--bg-hover);}
 .segmented button.active{background:var(--bg-elevated-2); color:var(--text-primary); font-weight:600;}
 
-/* FIX42-D: .switch-row was a dead class (no rule anywhere) — the four
-   Context-efficiency toggles rendered as inline text with the switch
-   trailing the words at a 17px-tall label target, unlike every other
-   settings switch row. One deliberate row: words left, switch right,
-   44px target. */
 .switch-row{display:flex; align-items:center; justify-content:space-between;
   gap:var(--space-6); min-height:44px; padding:var(--space-2) 0; cursor:pointer;}
 .switch-row .switch{flex:none;}
@@ -5933,12 +5925,18 @@ body[data-code-theme="github-dark"]{
   --hljs-number:#79c0ff;--hljs-comment:#8b949e;--hljs-title:#d2a8ff;
   --hljs-type:#ffa657;--hljs-attr:#79c0ff;--hljs-variable:#ffa657;
   }
+/* P51B23-C: cross code theme flips success/focus/accent too
+   (was text only; Run/focus/success measured 1.26-2.53). */
 :root[data-theme="dark"] body[data-code-theme="github"] .code-block,
 :root[data-theme="oled"] body[data-code-theme="github"] .code-block{
   --text-primary:#262019;--text-secondary:#4A4234;--text-tertiary:#5C5344;
+  --success:#176324;--focus-ring:var(--text-primary);
+  --accent-soft:color-mix(in srgb,var(--accent)40%,#262019);
 }
 :root[data-theme="light"] body[data-code-theme="github-dark"] .code-block{
   --text-primary:#EFE7D8;--text-secondary:#B4AA97;--text-tertiary:#B0A58F;
+  --success:#54C07E;--focus-ring:var(--text-primary);
+  --accent-soft:color-mix(in srgb,var(--accent)40%,#EFE7D8);
 }
 /* FIX10-UI: required mark (surface pass). */
 .sg-required-mark{color:var(--danger);font-weight:600;}
