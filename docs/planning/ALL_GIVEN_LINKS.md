@@ -1,11 +1,11 @@
 # Sangam — all given links/projects (122)
 
 Written 2026-12-20 (Phase 51 batch 18, agent F); re-verified batches
-19–22 (agent F), swarm H and swarm I (see
-`SWARM_I_REFERENCE_AUDIT.md`) at HEAD `7e9753a6`: 122 numbered rows
-sequential, every URL in this file present verbatim in the owner
-source list, #117–#122 name-only. No given link was added in
-batches 19–23 or the hang fix; the count stays 122.
+19–22 (agent F), swarm H, swarm I and batch 24 (agent F) at
+HEAD `7e9753a6`: 122 numbered rows sequential, every URL in
+this file present verbatim in the owner source list,
+#117–#122 name-only. No given link was added in batches
+19–24 or the hang fix; the count stays 122.
 This is the complete in-repo record of every link/project the owner
 gave for Sangam, so no given reference is forgotten. **122 given =
 116 numbered links (#1–#116, source file below) + 6 UI-reference
