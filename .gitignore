@@ -64,6 +64,7 @@ temp/
 build/
 dist/
 venv-desktop/
+/sangam-*.zip
 desktop-build.log
 SangamData/
 .cache/
@@ -102,17 +103,17 @@ logs/
 /start_output.txt
 
 # --- Verification test files (temporary) ---
-test_e2e_frontend.py
-run_backend_test.py
-reset_db.py
-test_tools.py
-fix*.py
-stream_events_impl.py
-start_debug.py
+/test_e2e_frontend.py
+/run_backend_test.py
+/reset_db.py
+/test_tools.py
+/fix*.py
+/stream_events_impl.py
+/start_debug.py
 
 # --- Frontend test files ---
-frontend/js/test_*.js
-frontend/test_*.html
+mainfiles/frontend/js/test_*.js
+mainfiles/frontend/test_*.html
 
 # --- Test results / artifacts ---
 test-results/

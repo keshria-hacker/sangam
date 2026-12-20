@@ -46,6 +46,19 @@ the code and a fresh test run win.
 | [planning/DESKTOP_APP_REQUIREMENT.md](planning/DESKTOP_APP_REQUIREMENT.md) | Desktop app requirement: own window, browser must not open, options and honest limits |
 | [../THIRD_PARTY_CREDITS.md](../THIRD_PARTY_CREDITS.md) | Reference projects and third-party credit |
 
+Dated audits kept as history (superseded numbers are marked in each
+file; do not quote them as current state):
+[AUDIT_2026-10-26.md](AUDIT_2026-10-26.md),
+[STUDIO_AUDIT.md](STUDIO_AUDIT.md),
+[UI_SIMPLIFICATION.md](UI_SIMPLIFICATION.md),
+[REPO_COVERAGE.md](REPO_COVERAGE.md),
+[audit/](audit/) and the root [FIX_LOG.md](../FIX_LOG.md).
+Root records: [AGENTS.md](../AGENTS.md) (development rules),
+[THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) (vendored-library
+notices). Repository layout and what is git-ignored are in the
+[project README](../README.md); every maintenance script is indexed in
+[../scripts/README.md](../scripts/README.md).
+
 Per-round fix records live under `planning/fix<N>/` (for example
 `planning/fix50/`), and older audits under `docs/` and `planning/` are kept
 as dated records. A dated audit describes the tree on its date; it is not a

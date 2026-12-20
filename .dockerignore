@@ -1,67 +1,111 @@
-# --- Version control ---
+# Docker build context — only what the Dockerfiles COPY may enter:
+#   requirements.txt, start.py, supervisord.conf,
+#   mainfiles/backend/ (both images), mainfiles/frontend/ (Dockerfile.all)
+# Everything else is excluded so user data, history and the planning
+# record can never leak into a build context. Note: unlike .gitignore,
+# a bare name here matches only at the context root, so nested runtime
+# data needs the **/ prefix (mainfiles/uploads, mainfiles/history, ...).
+
+# --- Version control / CI / agent tooling ---
 .git/
+.github/
+.agents/
+.claude/
 .gitignore
 .gitattributes
+.pre-commit-config.yaml
 
-# --- Environment ---
+# --- Environment / secrets ---
 .env
-.env.*.local
+.env.*
+!.env.example
+**/lan-cert/
+**/lan-enabled
+cookies.txt
 
-# --- Claude Code rules ---
-.claude/
-
-# --- Python ---
-__pycache__/
-*.pyc
-*.pyo
+# --- Python / Node tooling output (any depth) ---
+**/__pycache__/
+**/*.pyc
+**/*.pyo
 .venv/
 .venv-linux/
 .venv-*/
-test-results/
-tests/
-docs/planning/
-integration-program/
-dist/
-build/
 venv/
 env/
-*.egg-info/
+venv-desktop/
+**/*.egg-info/
 .pytest_cache/
 .mypy_cache/
+.ruff_cache/
+.cache/
+node_modules/
+**/node_modules/
+.coverage
+.coverage.*
+htmlcov/
 
-# --- Database (persisted via volume) ---
-history/
-*.db
-*.sqlite3
+# --- User data / runtime state (any depth — never in an image) ---
+**/uploads/
+**/history/
+**/logs/
+**/.chromadb/
+**/*.db
+**/*.sqlite3
+**/*.db-shm
+**/*.db-wal
+SangamData/
+mainfiles/extensions_state.json
+mainfiles/feature_flags.json
+mainfiles/feature_flags.json.lock
+mainfiles/omniroute.json
+mainfiles/gateway.json
+mainfiles/instincts.json
+mainfiles/hive/outcomes.json
+mainfiles/config/skills/.pack_state.json
 
-# --- Uploaded files (persisted via volume) ---
-uploads/
+# --- Build / test output ---
+build/
+dist/
+test-results/
+screenshots/
+playwright-report/
+*.trace.zip
+desktop-build.log
+/sangam-*.zip
 
-# --- ChromaDB vector index (persisted via volume) ---
-.chromadb/
-
-# --- Logs ---
-logs/
+# --- Not copied by either Dockerfile ---
+tests/
+docs/
+desktop/
+scripts/
+integration-program/
+mainfiles/cli.py
+mainfiles/acp_server.py
+mainfiles/lsp_server.py
+mainfiles/sangam_client.py
+mainfiles/sangam_client.ts
+mainfiles/config/
+mainfiles/extensions/
+*.md
+LICENSE
+NOTICE
+start.bat
+start.sh
+pyproject.toml
+conftest.py
 
 # --- OS / editor ---
 .DS_Store
 Thumbs.db
+desktop.ini
 *.swp
 *.swo
 *~
 .idea/
 .vscode/
 
-# --- Node ---
-node_modules/
-
 # --- Docker (don't nest) ---
 docker-compose*.yml
 Dockerfile
+Dockerfile.all
 .dockerignore
-
-# --- Docs (not needed at runtime) ---
-# Only exclude root .md files; keep backend/README if any
-/README.md
-/ARCHITECTURE.md
-/SECURITY.md

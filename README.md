@@ -1,7 +1,7 @@
 <div align="center">
 
 <p align="center">
-  <img src="docs/header.png" alt="Sangam — All-in-one AI workspace" width="100%" />
+  <img src="docs/header.webp" alt="Sangam — All-in-one AI workspace" width="100%" />
 </p>
 
 **One app. Every model. Every task. Your tabs.**
@@ -244,16 +244,38 @@ never included in a settings export.
 Repository layout:
 
 ```text
-start.py / start.bat / start.sh   one-command launcher
-mainfiles/backend/                FastAPI backend
-mainfiles/frontend/               vanilla-JS frontend (static files)
+start.py / start.bat / start.sh   one-command launcher (browser mode)
+desktop/                          desktop app shell (PyInstaller + pywebview,
+                                  own window; build-desktop.bat on Windows)
+mainfiles/backend/                FastAPI backend (modular monolith)
+mainfiles/frontend/               vanilla-JS frontend (static, no build step)
+mainfiles/config/                 provider config + built-in skill packs
+mainfiles/extensions/             browser/editor extension sources
 mainfiles/cli.py                  command-line tools
-tests/                            test suite (962 test files)
+mainfiles/acp_server.py           agent-client-protocol server
+mainfiles/lsp_server.py           language server
+mainfiles/sangam_client.py/.ts    Python / TypeScript API clients
+mainfiles/uploads/                user uploads at runtime (git-ignored)
+tests/                            test suite (unit/cluster tests at the root)
+tests/e2e/                        browser probes and Playwright specs
+tests/integration/  tests/fixtures/  tests/data/  tests/cassettes/
 scripts/                          verification and maintenance scripts
-docs/                             user, operator and planning documentation
+                                  (indexed in scripts/README.md)
+docs/                             user and operator documentation
+docs/planning/                    requirements, traceability and the dated
+                                  phase/fix-round records (history, kept)
+integration-program/              early integration analysis (history, kept)
 ARCHITECTURE.md                   system design and full API surface
+DESIGN.md                         visual language (tokens: docs/DESIGN.md)
 CHANGELOG.md                      release changes and upgrade notes
+Dockerfile / Dockerfile.all       backend-only / backend+frontend images
+docker-compose*.yml               compose files for the two images
 ```
+
+Runtime data never lives in git: `.env`, `venv/`/`.venv-linux/`,
+`mainfiles/history/`, `mainfiles/uploads/`, `mainfiles/logs/`,
+`mainfiles/.chromadb/`, `dist/`, `test-results/` and `SangamData/` are
+all git-ignored (and excluded from Docker build contexts).
 
 The full design is in [`ARCHITECTURE.md`](ARCHITECTURE.md). The user
 journey as epics and stories is in
