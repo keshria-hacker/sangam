@@ -100,7 +100,7 @@ def test_popovers_init_after_login_once():
     assert "popoversReady" in APP
 
 
-def test_first_load_454515_under_budget():
+def test_first_load_454592_under_budget():
     frontend = _ROOT / "mainfiles/frontend"
     import_re = re.compile(
         r"(?:^|\n)\s*import\s+(?:[^'\"]*?\sfrom\s*)?['\"](\.[^'\"]+)['\"]"
@@ -121,5 +121,5 @@ def test_first_load_454515_under_budget():
         "js/vendor/highlight/github-dark.min.css", "manifest.json")]
     total = sum(len(gzip.compress(p.read_bytes(), compresslevel=9,
                                   mtime=0)) for p in files)
-    assert total == 454515, total
-    assert 455000 - total == 485
+    assert total == 454592, total
+    assert 455000 - total == 408

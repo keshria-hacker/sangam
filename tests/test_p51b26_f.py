@@ -19,5 +19,5 @@ def test_122_sequential():
 def test_handover_current():
     assert "d058663a" in HAND
     assert "batches 1–25" in HAND
-    assert "454,515 / 455,000" in HAND
+    assert "454,592 / 455,000" in HAND
     assert "729 Implemented / 4 Partially" in HAND
