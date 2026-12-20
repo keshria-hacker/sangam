@@ -273,16 +273,16 @@ welcome → account → chat) or, from Linux, fresh-unzip + frozen
 Linux first-open stated as exactly that; (4) report ZIP size and
 entry count, and the seam commit it was built from.
 
-**Windows install + search (expected flow — verify on Windows).**
-`desktop/install` scripts are still to be built (batch 19 agent G
-was blocked; no such directory exists at `96863e7a`) so Sangam
+**Windows install + search (built batch 20 — verify on Windows).**
+`desktop/install/install-sangam.bat` + uninstall scripts landed
+in batch 20 (contract tests 16/16 on Linux, Windows-unproven) so Sangam
 installs like Claude/Muse desktop: install into a per-user
 location, Start-menu + desktop shortcuts, Sangam findable from
 Windows Search by typing its name, an uninstall entry that
 removes the program but **preserves user data** (`SangamData` +
 `.env`) unless the user explicitly chooses to delete it, and the
-current in-app logo as the icon everywhere. Until G's scripts
-land and are run on real Windows, this is the expected flow, not
+current in-app logo as the icon everywhere. Until the scripts
+are run on real Windows, this is the expected flow, not
 a proved one: document it plainly, mark it verify-on-Windows,
 and do not claim installer/search/uninstall works from Linux
 evidence. Pointer: `desktop/README.md` (Install on Windows).

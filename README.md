@@ -218,9 +218,8 @@ account. To update later, unzip the new ZIP fresh, rebuild, and keep
 your old `SangamData` folder and `.env` file together — they hold
 your data.
 
-**Install on Windows (expected — verify on Windows):** install
-scripts under `desktop/install` are still to be built (they are not
-in the tree yet) so Sangam installs
+**Install on Windows (built — verify on Windows):** after building,
+double-click `desktop\install\install-sangam.bat` so Sangam installs
 like other desktop apps: shortcuts on the desktop and Start menu,
 findable by typing "Sangam" in Windows Search, and an uninstall
 that removes the program but keeps your data unless you choose to

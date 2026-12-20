@@ -1,5 +1,8 @@
 # Sangam changelog
 
+## Phase 51 batch 20 (2026-12-20, 8 agents, D blocked, no push/ZIP yet)
+Windows install+search built (per-user, shortcuts, Apps registration, data preserved, Windows-unproven); chat/features/design/security/docs depth; verification tabs 368 journeys 37/37 e2e 14/14 snake/Thinking/mic. D frozen blocked 5th time. Seam first-load 454,961/455,000. Counts 729/4/0.
+
 ## Phase 51 batch 19 (2026-12-20, 8 agents, A/B/C/E/F/H merged, D+G blocked, no push/ZIP yet)
 Chat/features/design/security/docs depth; verification tabs 368 PASS, journeys 37/37, snake complete compiles, Thinking real, mic beside Send all widths. D frozen + G Windows installer blocked by execution-risk notice. Seam first-load 454,360/455,000. Counts 729/4/0.
 
