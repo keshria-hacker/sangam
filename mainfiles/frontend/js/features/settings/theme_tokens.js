@@ -475,8 +475,9 @@ export function renderThemeTokensSection(container) {
         markInvalid(nameInput);
         return;
       }
+      const newId = newSavedThemeId();
       const next = { version: SAVED_THEMES_VERSION, themes: [...store.themes, {
-        id: newSavedThemeId(), name, theme: getSetting('theme') || 'dark',
+        id: newId, name, theme: getSetting('theme') || 'dark',
         // D-FIN-3-4: capture the accent preset; the custom accent (if
         // any) already rides along in tokens['--accent'].
         accent: getSetting('accentColor') || 'amber', tokens: readStoredMap(),
@@ -493,6 +494,9 @@ export function renderThemeTokensSection(container) {
         showSavedError('');
         showToast({ type: 'success', title: `Theme "${name}" saved` });
         render();
+        // P51B4-D: the re-render rebuilt the name field/button and
+        // dropped focus to <body>; land on the new theme's Apply.
+        savedEl.querySelector(`[data-saved-apply="${newId}"]`)?.focus();
       } else {
         showSavedError(err);
         markInvalid(nameInput);
@@ -636,6 +640,9 @@ export function renderThemeTokensSection(container) {
         if (!err) {
           showToast({ type: 'success', title: `Theme "${theme.name}" deleted` });
           render();
+          // P51B4-D: the deleted row held focus; land on the name
+          // field instead of dropping the keyboard user to <body>.
+          savedEl.querySelector('[data-saved-name]')?.focus();
         } else {
           showSavedError(err);
         }
@@ -792,7 +799,10 @@ export function renderThemeTokensSection(container) {
         const next = readStoredMap();
         delete next[btn.dataset.tokenReset];
         writeTokens(next);
-        body.querySelector(`[data-token-reset="${CSS.escape(btn.dataset.tokenReset)}"]`)?.focus();
+        // P51B4-D: after a reset the Reset button disables itself, so
+        // focusing it did nothing and focus fell to <body>. Land on
+        // the token's own field, ready to type a new value.
+        body.querySelector(`[data-token-input="${CSS.escape(btn.dataset.tokenReset)}"]`)?.focus();
       });
     });
     body.querySelectorAll('[data-group-reset]').forEach((btn) => {
@@ -832,6 +842,7 @@ export function renderThemeTokensSection(container) {
     return (getSetting('theme') || 'light') === preset.theme
       && (getSetting('accentColor') || 'amber') === preset.accent
       && (getSetting('tabBarStyle') || 'transparent') === 'transparent'
+      && Number(getSetting('tabBarOpacity') ?? 1) === getDefault('tabBarOpacity')
       && Object.keys(stored).length === keys.length
       && keys.every((k) => stored[k] === preset.tokens[k])
       && Object.entries(presetLook(preset)).every(([k, v]) => getSetting(k) === v);
@@ -1130,7 +1141,14 @@ export function renderThemeTokensSection(container) {
       return;
     }
     const key = e.detail?.key;
-    if (['customThemeTokens', 'savedThemes', 'theme', 'accentColor', 'density', 'tabBarStyle', 'tabBarOpacity', 'fontFamily', 'lineHeight', 'letterSpacing', 'cornerStyle', 'messageSpacing', 'composerSize', 'composerRadius', 'composerTransparency', 'composerTint', 'composerDensity', 'sidebarBorder', 'panelSide', 'artifactOpenMode', 'widescreenMode', 'backgroundScope', 'messageActionsVisibility', 'messageActionLabels', 'codeLinesWrap', 'uiScale', 'reduceMotion', 'accessibilityMode', 'codeTheme', 'chatBubble', 'assistantBubble', 'showMessageAvatars', 'showMessageTimes', 'welcomeArt', 'welcomeGreeting', 'welcomeShloka', 'sidebarStartsOpen', 'composerShowAttach', 'composerShowSources', 'composerShowMode', 'composerShowTools', 'composerShowTune', 'composerShowBackground', 'composerShowTemporary', 'composerShowActivity', 'composerShowTokenCounter', '*'].includes(key)) render();
+    // P51B4-D: derive the sync list from LOOK_KEYS instead of a
+    // hand-kept copy — the copy missed chatBackground, fontSize,
+    // panel/inspector/chat widths and background blur/opacity, so a
+    // change made on another surface (generic row, chat background
+    // bar) left the sliders and the preset "Current" claim stale.
+    if (key === '*' || LOOK_KEYS.includes(key)
+        || ['customThemeTokens', 'savedThemes', 'theme', 'accentColor',
+          'tabBarStyle', 'tabBarOpacity'].includes(key)) render();
   });
 
   render();

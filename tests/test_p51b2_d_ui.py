@@ -51,10 +51,13 @@ def test_design_groups_carry_message_welcome_and_box_buttons():
 
 
 def test_design_groups_rerender_when_new_keys_change_elsewhere():
-    listener = STUDIO.split("sangam:settings-changed")[1]
+    # P51B4-D: sync list derives from LOOK_KEYS (hand copy missed keys).
+    listener = STUDIO.rsplit("sangam:settings-changed", 1)[1]
+    assert "LOOK_KEYS.includes(key)" in listener
+    listener = SAVED if "SAVED" in globals() else listener
     for key in ("chatBubble", "welcomeArt",
                 "composerShowAttach", "codeTheme"):
-        assert f"'{key}'" in listener, key
+        assert key in listener, key  # in LOOK_KEYS, so it syncs
 
 
 def test_saved_look_captures_message_welcome_and_box_buttons():

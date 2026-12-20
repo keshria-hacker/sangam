@@ -390,6 +390,10 @@ a{color:var(--accent);}
 /* P51B3-D: design controls meet the 40px desktop control law (44px phone rules below still win). */
 .design-control .sg-segment{min-height:40px}
 .sp-custom-section .btn-sm{min-height:40px}
+/* P51B4-D: studio sliders/pickers were 32px on desktop, under the
+   same 40px control law (phone 44px rules still win). */
+.sp-custom-section .studio-range{min-height:40px}
+.sp-custom-section .studio-picker{min-height:40px}
 .studio-preview-reply{background:transparent;color:var(--text-primary);padding:var(--space-2) 0;max-width:34em}
 .studio-preview-user{align-self:flex-end;background:var(--user-bubble,var(--bg-elevated-2));color:var(--text-primary);border-radius:var(--radius-lg);padding:var(--space-3) var(--space-5)}
 .studio-preview-composer{display:flex;align-items:center;justify-content:space-between;gap:var(--space-4);background:var(--composer-bg,var(--bg-elevated));border:1px solid var(--border);border-radius:var(--radius-lg);padding:var(--space-4) var(--space-5);color:var(--text-tertiary)}

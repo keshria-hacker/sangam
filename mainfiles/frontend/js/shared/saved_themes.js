@@ -105,8 +105,16 @@ export const LOOK_BOOLEAN_KEYS = ['reduceMotion', 'chatBubble',
   'composerShowTools', 'composerShowTune', 'composerShowBackground',
   'composerShowTemporary', 'composerShowActivity',
   'composerShowTokenCounter'];
+// P51B4-D: installed-font names are part of the look too. They were
+// reset by "Reset design" but escaped saved themes and ready looks,
+// so "Paper (default)" could read Current while a custom font still
+// overrode the preset. Names only (appearance.js strips anything
+// that is not a plain font name before use); 80 chars like safeFont.
+export const LOOK_STRING_KEYS = ['customFontFamily', 'displayFontFamily',
+  'monoFontFamily'];
 export const LOOK_KEYS = [...Object.keys(LOOK_OPTIONS),
-  ...Object.keys(LOOK_NUMBER_RANGES), ...LOOK_BOOLEAN_KEYS];
+  ...Object.keys(LOOK_NUMBER_RANGES), ...LOOK_BOOLEAN_KEYS,
+  ...LOOK_STRING_KEYS];
 function checkLook(value) {
   if (!isPlainObject(value)) return { ok: false, error: 'Saved theme "look" must be an object of design choices.' };
   const look = {};
@@ -118,6 +126,11 @@ function checkLook(value) {
       if (typeof v !== 'number' || !(v >= lo && v <= hi)) return { ok: false, error: `Saved theme look "${key}" must be ${lo} to ${hi}.` };
     } else if (LOOK_BOOLEAN_KEYS.includes(key)) {
       if (typeof v !== 'boolean') return { ok: false, error: `Saved theme look "${key}" must be true or false.` };
+    } else if (LOOK_STRING_KEYS.includes(key)) {
+      if (typeof v !== 'string' || v.length > 80
+          || /[^a-zA-Z0-9 \-]/.test(v)) {
+        return { ok: false, error: `Saved theme look "${key}" must be a plain font name.` };
+      }
     } else {
       return { ok: false, error: `Unknown saved-theme look field: ${key}.` };
     }

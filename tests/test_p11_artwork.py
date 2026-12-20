@@ -118,12 +118,14 @@ def test_id_lists_stay_in_sync():
 
 def test_lazy_alt_text_and_first_load_unchanged():
     picker = _read(JS / "features" / "settings" / "artwork_section.js")
-    assert 'alt="${escapeHtml(a.label)} — hand-drawn chalk artwork"' in picker
+    # P51B4-D: label span names the button; thumbnail alt is decorative
+    # (the old alt duplicated the label in the accessible name).
+    assert 'alt=""' in picker
     assert 'loading="lazy"' in picker
     # Scenes group renders before Devotional (secondary, never default).
     assert picker.index("group('scene'") < picker.index("group('devotional'")
     poster = _read(JS / "features" / "design" / "poster-canvas.js")
-    assert 'alt="${escapeHtml(art.label)} — hand-drawn chalk artwork"' in poster
+    assert 'alt="${escapeHtml(artworkName(art))} — hand-drawn chalk artwork"' in poster
     assert 'loading="lazy"' in poster
     # Background variant is fetched only when chosen, after sign-in.
     appearance = _read(JS / "features" / "settings" / "appearance.js")
