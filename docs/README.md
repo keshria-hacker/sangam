@@ -6,7 +6,7 @@ state, and how to run it. This page is the map for everything else.
 Current state in one line: version 1.0.0, 729 Implemented / 4 Partially
 implemented / 0 Not implemented of 733 requirements, Phases 15–50 and
 fix-and-perfect rounds 1–50 complete, Phase 51 in progress (batches
-1–18 merged at `15297c1c`, batch 19 running). Sangam is not claimed perfect; the
+1–19 merged at `96863e7a`, batch 20 running). Sangam is not claimed perfect; the
 owner's laptop and phone retest is the real proof. Wake word is not shipped.
 
 ## Using and running Sangam

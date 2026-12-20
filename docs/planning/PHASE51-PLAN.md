@@ -1,20 +1,23 @@
 # Phase 51+ plan (owner sequence 2026-12-19 23:26-23:31 IST)
 
-> Status (2026-12-20, batch 19): sequence steps 1–2 done (rounds
+> Status (2026-12-20, batch 20): sequence steps 1–2 done (rounds
 > 46–50, docs/cleanup, after-50 ZIP delivered; owner confirmed
-> desktop + chat working, not perfect). Phase 51 batches 1–18
-> merged at `15297c1c` (2,777 commits, 729/4/0), batch 19 running.
-> Owner plan: ZIP 2026-12-20 23:00–24:00 IST after proper testing
-> (frozen first-open, journeys, tabs, snake, Thinking, voice mic,
-> installer docs, fresh unzip). Windows install + Search like
-> Claude/Muse (installer, shortcuts, uninstall, data preserved)
-> ordered for batch 19 — agent G building `desktop/install`
-> scripts; expected flow in `desktop/README.md`, verify on
-> Windows. Desktop/frozen agent D blocked by execution-risk
-> notice in batches 16–18; spec bundling bypasses found by
-> read-only probe must be fixed/proved before a ZIP claim.
-> Live conference stays future-only (below). No push/ZIP without
-> his fresh word.
+> desktop + chat working, not perfect). Phase 51 batches 1–19
+> merged at `96863e7a` (2,785 commits, 729/4/0, first-load pin
+> 454,360/455,000), batch 20 running. Batch 19: A/B/C/E/F/H
+> merged (H: tabs 368 PASS, journeys 37/37, e2e 13/14 variance,
+> snake/Thinking/mic/transparent proved in probes); D
+> desktop/frozen blocked 4th time and G Windows install/search
+> blocked, both execution-risk notice despite owner approval —
+> no `desktop/install` in tree, spec bundling bypasses confirmed
+> again unfixed. Owner plan: ZIP 2026-12-20 23:00–24:00 IST only
+> after proper testing (frozen first-open, journeys, tabs, snake,
+> Thinking, voice mic, installer, fresh unzip) and the ZIP
+> manifest exclusions in `HANDOVER.md` §5. Windows install +
+> Search like Claude/Muse (installer, shortcuts, uninstall,
+> data preserved) still ordered, expected flow in
+> `desktop/README.md`, verify on Windows. Live conference stays
+> future-only (below). No push/ZIP without his fresh word.
 
 ## Sequence — do not reorder
 1. **Fix rounds 46-50 first**: deep testing/fixing only, phases stopped,

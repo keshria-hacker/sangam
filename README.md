@@ -36,7 +36,7 @@ local model, your own provider keys, or no model at all.
   **Phase 51 is now in progress** (features working perfect first,
   then fuller customization — see
   [`docs/planning/PHASE51-PLAN.md`](docs/planning/PHASE51-PLAN.md);
-  batches 1–18 merged at `15297c1c`, batch 19 running at last update).
+  batches 1–19 merged at `96863e7a`, batch 20 running at last update).
   Complete handover: [`docs/planning/HANDOVER.md`](docs/planning/HANDOVER.md);
   all 122 given links/projects:
   [`docs/planning/ALL_GIVEN_LINKS.md`](docs/planning/ALL_GIVEN_LINKS.md).
@@ -208,7 +208,10 @@ line, not a pre-built `.exe` made on Linux.
 
 **What is in the ZIP, and what you do:** the ZIP is the Sangam source
 tree (code, desktop shell and build scripts, docs, tests) with no
-one's private data in it. Unzip it into a fresh folder, run
+one's private data in it — no environment folders, no database, no
+`.env`, no keys (the exact exclusion list and checks are the ZIP
+manifest plan in
+[`docs/planning/HANDOVER.md`](docs/planning/HANDOVER.md) §5). Unzip it into a fresh folder, run
 `desktop\build-desktop.bat` once, then open
 `dist\Sangam\Sangam.exe`. Welcome → Begin → create your local
 account. To update later, unzip the new ZIP fresh, rebuild, and keep
@@ -216,7 +219,8 @@ your old `SangamData` folder and `.env` file together — they hold
 your data.
 
 **Install on Windows (expected — verify on Windows):** install
-scripts under `desktop/install` are being built so Sangam installs
+scripts under `desktop/install` are still to be built (they are not
+in the tree yet) so Sangam installs
 like other desktop apps: shortcuts on the desktop and Start menu,
 findable by typing "Sangam" in Windows Search, and an uninstall
 that removes the program but keeps your data unless you choose to

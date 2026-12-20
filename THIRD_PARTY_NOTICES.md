@@ -92,11 +92,31 @@ attribution display inside the application UI** (SG-0118 audit; see §3).
 Desktop-only dependencies (`desktop/requirements-desktop.txt`, not in
 `requirements.txt` and not in the 2026-12-05/07 SBOM): `pywebview>=5.0`
 (the native window, shipped inside the desktop build) and
-`pyinstaller>=6.0` (build-time only, makes `Sangam.exe`). Their
-licences/notices must be recorded here from the installed package
-metadata on the Windows build machine, and the SBOM regenerated,
-before a desktop build is distributed — do not distribute the
-desktop app on the strength of the table above alone.
+`pyinstaller>=6.0` (build-time only, makes `Sangam.exe`).
+
+**Notices gap — investigated Phase 51 batch 20 (agent F), still
+open.** No licence for either package is asserted here, because
+no source in this repo states one: `desktop/requirements-desktop.txt`
+gives only version floors (so even the shipped version is unknown
+until a build resolves it), the `desktop/` code and build scripts
+carry no licence text for them, and `docs/planning/SBOM.json` +
+`docs/planning/SOFTWARE_COMPOSITION.md` contain zero mentions —
+structurally, because `scripts/generate_sbom.py` reads only
+`requirements.txt` pins plus one venv's metadata, so desktop
+dependencies can never appear until the generator (or its inputs)
+covers `desktop/requirements-desktop.txt`. Closure, on the
+Windows build machine before a desktop build is distributed:
+(1) record the actually-installed versions of pywebview and
+PyInstaller (and any desktop-only transitive packages the build
+venv resolves); (2) copy each licence/copyright notice from the
+installed distribution metadata (`License-Expression`/classifiers
+plus the shipped licence files) into this section — for
+PyInstaller, record whatever its metadata states about the
+bootloader it embeds in `Sangam.exe`, from that metadata, not
+from memory; (3) regenerate the SBOM covering both requirement
+files; (4) ship this file with the desktop build/ZIP. Until then:
+do not distribute the desktop app on the strength of the table
+above alone.
 
 ## 3. Transitive dependencies needing a note (SG-0118 display audit)
 

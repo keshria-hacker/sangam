@@ -51,9 +51,11 @@ That is why the build is one line on your own laptop.
 ## Install on Windows, and find Sangam in Windows Search
 
 **Expected flow — still to verify on a real Windows machine.**
-Install scripts under `desktop/install` are being built (Phase 51
-batch 19) so Sangam installs like other desktop apps instead of
-living in a build folder. The plain flow they must provide:
+Install scripts under `desktop/install` are still to be built
+(they are not in the tree yet; the Phase 51 batch 19 attempt was
+blocked before any script landed) so Sangam installs like other
+desktop apps instead of living in a build folder. The plain flow
+they must provide:
 
 1. Run the installer from the built app. Sangam installs for your
    Windows user (no admin rights needed for your own account),
@@ -79,10 +81,13 @@ working from it (2026-12-20).
 ## What is in the ZIP, and what you do (plain steps)
 
 The ZIP you receive is the Sangam source tree: the code, this
-`desktop/` shell and its build/install scripts, the documents and
+`desktop/` shell and its build scripts, the documents and
 the tests. It does **not** contain a ready-made `Sangam.exe`
 (that can only be built on Windows — see the honest limit above)
-and it does not contain anyone's private data, settings or keys.
+and it does not contain anyone's private data, settings or keys:
+no environment folders (`venv`, `.venv-linux`), no database, no
+`.env`, no private keys or credentials (full exclusion list:
+ZIP manifest plan in `docs/planning/HANDOVER.md` §5).
 
 1. Unzip the ZIP into a **fresh folder** (do not unzip over an
    old Sangam folder).
