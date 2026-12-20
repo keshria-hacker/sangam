@@ -65,27 +65,69 @@ _SPOKEN: list[tuple[str, str]] = [
     (r"(?<=\w)\s+(?:back ?slash)\s+(?=\w)", r"\\"),
     (r"(?<=\w)\s+(?:forward slash|slash)\s+(?=\w)", "/"),
     (r"\bhash sign\s+(?=\w)", "#"),
+    (r"(?<=\d)\s+squared\b", "\u00b2"),
+    (r"(?<=\d)\s+cubed\b", "\u00b3"),
     (r"(?<=\d)\s+plus sign\s+(?=\d)", "+"),
     # P51B8-A: spoken maths/comparison/currency stayed words
     # ("2 plus 2 equal to 4", "50 percent", "dollar sign 100",
     # "x greater than y"). Operand-guarded, so content phrases
     # ("plus points", "percentile") stay words.
-    (r"(?<=\d)\s+plus\s+(?=\d)", "+"),
-    (r"(?<=\d)\s+minus\s+(?=\d)", "-"),
+    (r"(?<=[\d²³])\s+plus\s+(?=\d)", "+"),  # P51B9-A after squared/cubed
+    (r"(?<=[\d²³])\s+minus\s+(?=\d)", "-"),  # P51B9-A after squared/cubed
     (r"(?<=\d)\s+(?:times|multiplied by)\s+(?=\d)", "×"),
     (r"(?<=\d)\s+divided by\s+(?=\d)", "÷"),
-    (r"(?<=\d)\s+equal to\s+(?=[\d(])", " = "),
+    # P51B9-A: "x less than or equal to y" half-converted to
+    # "x < or equal to y" — the or-equal/not-equal forms are
+    # one mark, matched before their shorter tails. A spoken
+    # "is" before a comparison is grammar, not content.
+    (r"(?<=[\w)])\s+(?:is\s+)?greater than or equal to\s+(?=[\w(])", " \u2265 "),
+    (r"(?<=[\w)])\s+(?:is\s+)?less than or equal to\s+(?=[\w(])", " \u2264 "),
+    (r"(?<=[\w)])\s+(?:is\s+)?not equal to\s+(?=[\w(])", " \u2260 "),
+    (r"(?<=[\w)])\s+(?:is\s+)?equal to\s+(?=[\w(])", " = "),
     (r"(?<=[\w)])\s+equals(?: sign)?\s+(?=[\w(])", " = "),
-    (r"(?<=[\w)])\s+greater than\s+(?=[\w(])", " > "),
-    (r"(?<=[\w)])\s+less than\s+(?=[\w(])", " < "),
+    (r"(?<=[\w)])\s+(?:is\s+)?greater than\s+(?=[\w(])", " > "),
+    (r"(?<=[\w)])\s+(?:is\s+)?less than\s+(?=[\w(])", " < "),
+    # P51B9-A: decimal point, Indian-English "into" multiply,
+    # squared/cubed and degrees stayed words ("3 point 14",
+    # "5 into 4", "30 degrees celsius"). Operand-guarded.
+    (r"(?<=\d)\s+point\s+(?=\d)", "."),
+    (r"(?<=\d)\s+into\s+(?=\d)", "\u00d7"),
+    (r"(?<=\d)\s+degrees?\s+celsius\b", "\u00b0C"),
+    (r"(?<=\d)\s+degrees?\s+fahrenheit\b", "\u00b0F"),
+    (r"(?<=\d)\s+degrees\b", "\u00b0"),
+    # P51B9-A: variable maths ("return x plus y") stayed words
+    # while digit maths converted; single letters both sides,
+    # so "plus points" / "a plus grade" stay words.
+    (r"(?<![A-Za-z])([A-Za-z])\s+plus\s+([A-Za-z])(?![A-Za-z])",
+     r"\1 + \2"),
+    (r"(?<![A-Za-z])([A-Za-z])\s+minus\s+([A-Za-z])(?![A-Za-z])",
+     r"\1 - \2"),
     (r"(?<=\d)\s+percent(?: sign)?\b", "%"),
     (r"\bdollar sign\s+(?=\d)", "$"),
     (r"\brupee sign\s+(?=\d)", "₹"),
     (r"\beuro sign\s+(?=\d)", "€"),
     (r"\bpound sign\s+(?=\d)", "£"),
-    # Hindi spoken punctuation, same standing.
+    # P51B9-A: spoken quotes/backtick/symbols for code dictation
+    # and a spoken bullet stayed words in the prompt.
+    (r"\bdouble asterisk\s+(?=\w)", "**"),
+    (r"\basterisk (?:sign|symbol)\s+(?=\w)", "*"),
+    (r"\bpipe (?:sign|symbol)\s+(?=\w)", "| "),
+    (r"\bampersand (?:sign|symbol)\s+(?=\w)", "&"),
+    (r"\btilde (?:sign|symbol)\s+(?=\w)", "~"),
+    (r"\bcaret (?:sign|symbol)\s+(?=\w)", "^"),
+    (r"\bfat arrow\s+(?=\w)", "=> "),
+    (r"\b(?:right )?arrow (?:sign|symbol)\s+(?=\w)", "\u2192 "),
+    (r"\binfinity (?:sign|symbol)\b", "\u221e"),
+    (r"\bellipsis\b", "\u2026"),
+    (r"\bbullet point\s+(?=\w)", "- "),
+    # Hindi spoken punctuation, same standing. P51B9-A: only
+    # purn viram/prashn chinh converted; alp/ardh viram and the
+    # exclamation mark stayed Devanagari words.
     (r"पूर्ण विराम", "।"),
     (r"प्रश्न चिह्न", "?"),
+    (r"अल्प विराम", ","),
+    (r"अर्ध विराम", ";"),
+    (r"विस्मयादिबोधक चिह्न", "!"),
 ]
 
 # FIX8-CHAT: 'uh-huh' / 'um-hmm' are answers, not fillers.
@@ -156,6 +198,16 @@ def clean_dictation(text: str, *, custom_words: dict | None = None) -> dict:
         if stripped == cleaned:
             break
         cleaned = stripped
+    # P51B9-A: spoken quote/backtick PAIRS — single rules ate
+    # the closing mark as an opener ("\u2018hello \u2018\u201d
+    # world\u201d", "`print x`chalao"). Pair first, hug after.
+    for _mark, _open, _close in (("single quote", "\u2018", "\u2019"),
+                                 ("double quote", "\u201c", "\u201d"),
+                                 ("back ?ticks?", "`", "`")):
+        cleaned = re.sub(
+            rf"\b{_mark}\s+(.+?)\s+{_mark}(?=\s|$)",
+            lambda m, o=_open, c=_close: f"{o}{m.group(1)}{c}",
+            cleaned, flags=re.IGNORECASE)
     for pattern, replacement in _SPOKEN:
         cleaned = re.sub(pattern, replacement, cleaned, flags=re.IGNORECASE)
     # Your words win over everything, longest heard form first.
@@ -179,13 +231,18 @@ def clean_dictation(text: str, *, custom_words: dict | None = None) -> dict:
             lambda m: words[m.group(0).lower()], cleaned,
             flags=re.IGNORECASE)
     # Tidy spacing the substitutions left behind.
-    cleaned = re.sub(r"[ \t]+([.,!?:;।%])", r"\1", cleaned)  # P51B6-A danda, P51B8-A % hug
+    cleaned = re.sub(r"[ \t]+([.,!?:;।%…])", r"\1", cleaned)  # P51B6-A danda, P51B8-A % hug, P51B9-A ellipsis
     cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
     cleaned = re.sub(r" *\n *", "\n", cleaned).strip()
     # FIX8-CHAT: spoken quotes hug their words ('“sangam”', not
     # '“ sangam ”'); the pronoun I is capitalised like writing.
     cleaned = re.sub(r"“\s+", "“", cleaned)
     cleaned = re.sub(r"\s+”", "”", cleaned)
+    # P51B9-A: spoken single quotes/backticks hug like double.
+    cleaned = re.sub(r"‘\s+", "‘", cleaned)
+    cleaned = re.sub(r"\s+’", "’", cleaned)
+    # (backtick pairs already hug; a hug rule here ate the
+    # space after the closing tick: "`print x`chalao")
     # P51B6-A: spoken brackets hug ("(hello)", not "( hello )"),
     # and a dictated time/ratio colon between digits hugs both
     # sides ("5: 30" read as a list, not a time).
@@ -194,7 +251,7 @@ def clean_dictation(text: str, *, custom_words: dict | None = None) -> dict:
     cleaned = re.sub(r"(\d):\s+(\d)", r"\1:\2", cleaned)
     # FIX11-CHAT: "i.e." mid-sentence became "I.e." — the i of an
     # abbreviation is not the pronoun.
-    cleaned = re.sub(r"\bi(?='|\s|$|[.,!?;:](?![A-Za-z]))", "I", cleaned)
+    cleaned = re.sub(r"(?<!for )(?<!For )\bi(?='|\s|$|[.,!?;:](?![A-Za-z]))(?!\s+(?:in|equals|plus|minus)\b)", "I", cleaned)  # P51B9-A: code variable i ("for i in range") is not the pronoun
     # Capitalise sentence starts (never inside your-words output at
     # position 0 if the user chose lowercase — first letter only when
     # the word is not a custom replacement is unknowable; plain rule).
@@ -216,7 +273,7 @@ def clean_dictation(text: str, *, custom_words: dict | None = None) -> dict:
 
     # FIX9-CHAT: a quoted sentence start capitalises too.
     # P51B8-A: a Hindi danda ends a sentence too ("ठीक है। phir…").
-    cleaned = re.sub(r"(^|[.!?।]\s+“|[.!?।]\s+|\n|^“)([a-z])",
+    cleaned = re.sub(r"(^|[.!?।]\s+“|[.!?।]\s+|\n|^“|^- |\n- )([a-z])",  # P51B9-A bullet item cap
                      _capitalise, cleaned)
     return {"text": cleaned, "raw_text": raw,
             "changed": cleaned != raw.strip()}

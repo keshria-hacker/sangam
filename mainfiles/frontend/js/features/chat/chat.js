@@ -358,10 +358,20 @@ export function joinContinuation(prefix, continuation) {
   if (/^(?:[A-Z]\.){2,}$/.test(token) && /^[A-Z]\./.test(head)) {
     return `${tail}${head}`;
   }
-  if (/^\p{Lu}/u.test(head) && (/^(?:[A-Z]\.)+$/.test(token)
-      || /^(?:Dr|Mr|Mrs|Ms|Prof|St|Sr|Jr|vs|approx|fig|no)\.$/.test(token))) {
+  // P51B9-A mirror: abbreviation before a number, URL dot glue,
+  // percent/operator/closing/number word spacing.
+  if (/^[\p{Lu}\d]/u.test(head) && (/^(?:[A-Z]\.)+$/.test(token)
+      || /^(?:Dr|Mr|Mrs|Ms|Prof|St|Sr|Jr|vs|approx|fig|no|etc|Rs|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\.$/i.test(token))) {
     return `${tail} ${head}`;
   }
+  if (tail.endsWith('.') && /^[\p{L}\p{N}]/u.test(head)
+      && (token.includes('://') || token.includes('@')
+        || /^www\./i.test(token))) return `${tail}${head}`;
+  if (!/^\s/.test(text) && /^[\p{L}\p{N}]/u.test(head)
+      && (/%$|[)\]}”’]$/.test(tail) || /\s[=+<>]$/.test(tail)
+        || (/\d$/.test(tail) && /^[A-Za-z]+/.test(head)
+          && (head.match(/^[A-Za-z]+/)[0].length >= 3
+            || token.includes('.'))))) return `${tail} ${head}`;
   // P51B7-B mirror: list/heading after a colon starts its line.
   if (tail.endsWith(':')
       && /^(?:[-*+]\s|\d+[.)]\s|#{1,6}\s)/.test(head)) {
