@@ -77,57 +77,131 @@ _SHIPPED_SKILLS = {
 }
 
 
+# Batch 21 (D): the denylist above was bypassable, proven by probe.
+# Matching was case-sensitive for skills (Skills/my-private and
+# SKILLS/evil bundled; shipped API-DESIGN was dropped), and Windows
+# name spellings bundled straight through: "gateway.json ",
+# "gateway.json.", "lan-enabled ", ".env ", "lan-cert /key.txt",
+# "gateway.json::$DATA" (NTFS alternate stream) all shipped, as did
+# whole user-data classes the list never named: *.db/*.sqlite3
+# (+ -wal/-shm), cookies.txt, credentials.json, id_rsa*, *.p12/*.pfx,
+# .envrc/.npmrc, *.gguf, hive/, models/, uploads/, .chromadb/,
+# instincts.json, any NEW runtime state file, editor files
+# (*.swp, *~, *.old, *.temp, debug.log.1), dot-dirs, and frontend
+# test pages in other spellings (test_probe.htm/.mjs, probe_test.html).
+# A denylist can never enumerate the next state file, so config/ is
+# now an ALLOWLIST: providers.yaml + the shipped skills are the only
+# tracked config (verified: git ls-files mainfiles/config), and the
+# backend reads nothing else from the bundled config. Anything else
+# is not bundled and is named in the build log, so a future shipped
+# config file fails loudly here instead of a private file shipping
+# silently. Frontend keeps a denylist (assets are many) hardened
+# with Windows-normalised matching.
+_CONFIG_ALLOW = {"config/providers.yaml"}
+_SECRET_SUFFIXES = {
+    "key", "pem", "p12", "pfx", "keystore", "jks", "log", "bak",
+    "tmp", "temp", "orig", "old", "debug", "db", "sqlite", "sqlite3",
+    "gguf", "swp", "swo", "pyc", "pyo", "map",
+}
+_SECRET_NAMES = {
+    "cookies.txt", "credentials.json", "desktop.ini", ".ds_store",
+    "thumbs.db", ".npmrc", ".netrc", ".envrc",
+}
+_RUNTIME_DIRS = {
+    "uploads", "hive", "models", "logs", "history", "node_modules",
+    "__pycache__", "sangamdata", ".chromadb", "test", "tests",
+    "__tests__",
+}
+
+
+def _norm_part(part):
+    # How Windows resolves a name: case-insensitive, trailing dots
+    # and spaces stripped per component, ":stream" is an alternate
+    # data stream of the same file. Match on that form, so every
+    # spelling of gateway.json / lan-enabled / .env is caught.
+    return part.split(":", 1)[0].rstrip(" .").lower()
+
+
+def _is_secret_name(name_norm):
+    if name_norm in _SECRET_NAMES or name_norm.startswith(".env"):
+        return True
+    if name_norm.startswith(("id_rsa", "id_ed25519", "id_ecdsa",
+                             "id_dsa", "credential")):
+        return True
+    if name_norm.endswith(("~", "-wal", "-shm", "-journal")):
+        return True
+    # Any dotted segment, not just the last: debug.log.1 and
+    # history.db-wal are the same user-local class as debug.log.
+    return any(seg in _SECRET_SUFFIXES or seg.startswith("bak")
+               for seg in name_norm.split(".")[1:])
+
+
 def _tree_datas(src, dest):
     out = []
     for path in sorted(src.rglob("*")):
         if not path.is_file() or path.is_symlink():
             continue
-        rel = f"{dest}/{path.relative_to(src).as_posix()}"
-        # Case-insensitive: the Windows filesystem is, so a build
-        # machine's Gateway.json / LAN-ENABLED IS the user-local
-        # gateway.json / lan-enabled the backend reads — the exact-
-        # case check bundled both. Same for dev test pages
-        # (test_probe.HTML) and secret/debug files that are
-        # gitignored precisely because they must never ship
-        # (.env*, *.key/*.pem, logs/backups) wherever they sit in
-        # the tree; no tracked frontend/config file matches these.
-        rel_lower = rel.lower()
-        name_lower = path.name.lower()
-        if (
-            name_lower == ".env"
-            or name_lower.startswith(".env.")
-            or path.suffix.lower() in (
-                ".key", ".pem", ".log", ".bak", ".tmp", ".orig", ".debug",
+        rel_parts = path.relative_to(src).parts
+        # A symlinked folder inside the tree must not smuggle its
+        # target's files in under an innocent name.
+        if any((src.joinpath(*rel_parts[:i])).is_symlink()
+               for i in range(1, len(rel_parts))):
+            print(f"[Sangam build] Not bundling symlinked "
+                  f"{dest}/{'/'.join(rel_parts)}", flush=True)
+            continue
+        rel = f"{dest}/{'/'.join(rel_parts)}"
+        parts = [_norm_part(part) for part in rel_parts]
+        rel_norm = dest + "/" + "/".join(parts)
+        name_norm = parts[-1]
+        blocked = (
+            _is_secret_name(name_norm)
+            # No tracked frontend/config file is a dotfile or lives
+            # in a dot-folder; those are tool/runtime state.
+            or any(part.startswith(".") for part in parts)
+            # Runtime stores sit at the tree root (uploads/, hive/,
+            # models/...); deeper, "models" is a shipped feature
+            # folder (js/features/models) and must ship.
+            or (len(parts) > 1 and (parts[0] in _RUNTIME_DIRS
+                                    or parts[0].startswith(".sangam")))
+            or any(part in ("__pycache__", "node_modules")
+                   for part in parts[:-1])
+            or rel_norm in _NEVER_BUNDLE
+            or any(rel_norm.startswith(b + "/") for b in _NEVER_BUNDLE)
+        )
+        if not blocked and dest == "config":
+            # Allowlist (see above): providers.yaml and files inside
+            # a shipped skill, matched case-insensitively so a
+            # Windows checkout's Skills/API-DESIGN still ships and
+            # Skills/my-private never does.
+            blocked = not (
+                rel_norm in _CONFIG_ALLOW
+                or (len(parts) >= 3 and parts[0] == "skills"
+                    and parts[1] in _SHIPPED_SKILLS)
             )
-        ):
+        if not blocked and dest == "frontend":
+            stem = name_norm.rsplit(".", 1)[0]
+            ext = name_norm.rsplit(".", 1)[-1] if "." in name_norm else ""
+            # Shipped shape only (tracked tree: index/manifest/sw at
+            # the root, assets/css/js folders, web asset types). A
+            # dropped script/archive/private folder in frontend/ is
+            # not part of the app and must not be served from the
+            # bundle. A file deliberately placed inside assets/
+            # still ships — it is indistinguishable from a shipped
+            # asset without a manifest, stated honestly.
+            blocked = (
+                stem.startswith("test_") or stem.endswith("_test")
+                or (len(parts) > 1 and parts[0] not in
+                    ("assets", "css", "js"))
+                or ext not in (
+                    "html", "htm", "js", "mjs", "css", "json", "txt",
+                    "png", "jpg", "jpeg", "gif", "webp", "svg", "ico",
+                    "woff", "woff2", "ttf", "otf", "mp3", "wav",
+                    "mp4", "webm", "xml", "webmanifest",
+                )
+            )
+        if blocked:
             print(f"[Sangam build] Not bundling user-local {rel}",
                   flush=True)
-            continue
-        if rel_lower in _NEVER_BUNDLE or any(
-            rel_lower.startswith(blocked + "/") for blocked in _NEVER_BUNDLE
-        ):
-            print(f"[Sangam build] Not bundling user-local {rel}",
-                  flush=True)
-            continue
-        # User-installed skill (any config/skills/<name> that is not
-        # a shipped skill): the builder's data, never the app's.
-        if rel.startswith("config/skills/"):
-            _skill = rel[len("config/skills/"):].split("/", 1)[0]
-            if _skill not in _SHIPPED_SKILLS:
-                print(f"[Sangam build] Not bundling user-local {rel}",
-                      flush=True)
-                continue
-        # Gitignored frontend dev/test pages on the build machine
-        # (mainfiles/frontend/test_*.html, js/test_*.js) are not
-        # part of the app and must not ship in the bundle.
-        if dest == "frontend" and name_lower.startswith("test_") \
-                and path.suffix.lower() in (".html", ".js"):
-            print(f"[Sangam build] Not bundling dev-only {rel}",
-                  flush=True)
-            continue
-        if "__pycache__" in (part.lower() for part in path.parts) \
-                or path.suffix.lower() in (".pyc", ".pyo") \
-                or name_lower in (".ds_store", "thumbs.db"):
             continue
         out.append((str(path), str(Path(dest) / path.relative_to(src).parent)))
     return out
@@ -223,6 +297,19 @@ for package in ("litellm", "chromadb", "webview"):
 _seen = set()
 _deduped = []
 for _src, _dest in datas:
+    # collect_data_files (litellm/chromadb/webview) bypassed every
+    # check above. Package data is not user-local, so only truly
+    # secret names are refused here — the full rule also blocked
+    # chromadb's *.sqlite.sql migrations and litellm's public key,
+    # which the packaged features need (found in this build's log).
+    _collected = _norm_part(Path(_src).name)
+    if (_collected.startswith((".env", "id_rsa", "id_ed25519",
+                               "id_ecdsa", "id_dsa", "credential"))
+            or _collected in ("cookies.txt", ".npmrc", ".netrc")
+            or _collected.endswith(".key")):
+        print(f"[Sangam build] Not bundling user-local {_src}",
+              flush=True)
+        continue
     if (_src, _dest) not in _seen:
         _seen.add((_src, _dest))
         _deduped.append((_src, _dest))
