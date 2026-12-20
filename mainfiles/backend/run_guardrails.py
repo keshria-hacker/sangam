@@ -2321,6 +2321,27 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "creating a billing plan, is hard to undo — "
         "confirm first.",
     ),
+    (
+        # P51B35-E: PayPal webhook-create / simulate-event and
+        # vault credit-card store POSTs were allow-tier beside
+        # the b34 billing-plan twin (probed live): a webhook
+        # redirects event data, a vaulted card stores payment
+        # credentials. Reads stay allowed.
+        "shell-guard/message-spend-b35",
+        re.compile(
+            r"\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"api(?:-m)?\.paypal\.com/[^;&|]*/"
+            r"(?:notifications/webhooks(?:/[^/\s]+/simulate-event)?"
+            r"|vault/credit-cards)\b"
+            r"[^;&|]*(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)[^;&|]*"
+            r"api(?:-m)?\.paypal\.com/[^;&|]*/"
+            r"(?:notifications/webhooks(?:/[^/\s]+/simulate-event)?"
+            r"|vault/credit-cards)\b"),
+        "Creating a PayPal webhook or storing a card in the "
+        "vault sends data out — confirm first.",
+    ),
 ]
 
 # P51B2-C: safe mentions (one echo/grep/cat segment, no
