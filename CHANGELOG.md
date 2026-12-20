@@ -1,5 +1,8 @@
 # Sangam changelog
 
+## Phase 51 batch 28 (2026-12-21, no ZIP — deadline 2026-12-21 18:00 IST)
+A-G: kharab dictation, plain blank words, disabled/soft/control cross-theme flip, JS dispatcher close, invoice/subscription/link/WhatsApp/PayPal ask rules, 122 docs re-based, verification probe 14/14. Live 0.5b snake 3/3 stop+compiles, tabs probe exit0, journeys 13/14 (J13 traceback honest), frozen first-open re-proved. First-load 454,686/455,000. Counts 729/4/0.
+
 ## Phase 51 batch 27 (2026-12-20/21, no ZIP — deadline 2026-12-21 18:00 IST)
 A-G: crore/arab dictation, plain blank words, scrollbar cross-theme flip, throttle cancel on close, payment-link/payout/email ask rules, 122 docs re-based, verification probe. Live 0.5b snake 3/3 stop+compiles, tabs 368, journeys 37/37, frozen first-open re-proved. First-load 454,621/455,000. Counts 729/4/0.
 
