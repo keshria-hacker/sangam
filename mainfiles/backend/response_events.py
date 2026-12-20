@@ -454,6 +454,16 @@ _SECRET_PATTERNS = [
     re.compile(r"\brpa_[A-Za-z0-9]{20,}"),
     re.compile(r"\b(?:ak|as)-(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{24,}"),
     re.compile(r"\bsb_secret_[A-Za-z0-9_\-]{20,}"),
+    # P51B7-E: bare shapes that rode through — Google's new
+    # AQ. Gemini key, Databricks dapi PAT, Brevo xkeysib-,
+    # PostHog phx_ personal key, LaunchDarkly sdk- and
+    # Statsig secret- server keys. Mirrored in every list.
+    re.compile(r"\bAQ\.[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"\bdapi[0-9a-f]{32}\b"),
+    re.compile(r"\bxkeysib-[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"\bphx_[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"\bsdk-(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{32,}"),
+    re.compile(r"\bsecret-(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{32,}"),
     re.compile(r"\b(?:pub|sub|sec)-c-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b"),
     re.compile(r"\b[A-Za-z0-9_\-]{10,}\.atlasv1\.[A-Za-z0-9_\-]{20,}"),
     re.compile(r"\bpul-[0-9a-f]{40}\b"),

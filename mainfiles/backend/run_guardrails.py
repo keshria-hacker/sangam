@@ -460,6 +460,65 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "or deleting a credential is hard to undo — confirm "
         "the recipient/target first.",
     ),
+    (
+        # P51B7-E: deploy/publish/email/spend/delete twins that
+        # were allow-tier — platform deploys (fly/vercel/
+        # netlify/railway/render/heroku/eb/sam/serverless/
+        # wrangler/firebase/gcloud app+run/az webapp), image
+        # pushes (podman/buildah/nerdctl/crane/skopeo, the
+        # docker-push twin), live infra applies (helm install/
+        # upgrade, argocd sync, flux reconcile, pulumi up,
+        # cdktf deploy, ansible-playbook without --check,
+        # cap/make/npm/yarn/pnpm deploy), creating a remote
+        # repo (gh/glab/tea), interpreter email sends
+        # (smtplib/nodemailer/Mail.deliver/php mail/ssmtp/
+        # exim — email never auto-sends), cloud instance
+        # creation on other providers (spend) and cloud
+        # bucket/droplet deletion. Status/list/preview/
+        # template/--check/build reads stay allowed.
+        "shell-guard/deploy-publish-email-spend-b7",
+        re.compile(
+            r"\b(?:fly|flyctl)\s+deploy\b"
+            r"|\bvercel\b[^;&|]*(?:\s--prod\b|\sdeploy\b)"
+            r"|\bnetlify\s+deploy\b"
+            r"|\brailway\s+(?:up|deploy)\b"
+            r"|\brender\s+deploy\b"
+            r"|\bheroku\b[^;&|]*\bpush\b"
+            r"|\beb\s+deploy\b"
+            r"|\b(?:sam|serverless|sls|cdktf|cap)\b[^;&|]*"
+            r"\bdeploy\b"
+            r"|\bwrangler\s+(?:deploy|publish)\b"
+            r"|\bfirebase\s+deploy\b"
+            r"|\bgcloud\s+(?:app|run)\s+deploy\b"
+            r"|\baz\s+webapp\s+up\b"
+            r"|\b(?:podman|buildah|nerdctl)\b[^;&|]*\bpush\b"
+            r"|\bcrane\s+push\b"
+            r"|\bskopeo\s+copy\b[^;&|]*docker://"
+            r"|\bhelm\s+(?:install|upgrade)\b"
+            r"|\bargocd\s+app\s+sync\b"
+            r"|\bflux\s+reconcile\b"
+            r"|\bpulumi\s+up\b"
+            r"|\bansible-playbook\b(?![^;&|]*--check\b)"
+            r"|\bmake\s+(?:deploy|release|publish)\b"
+            r"|\b(?:npm|yarn|pnpm)\s+(?:run\s+)?deploy\b"
+            r"|\b(?:gh|glab)\s+repo\s+create\b"
+            r"|\btea\s+repos?\s+create\b"
+            r"|\bsmtplib\b[^;&|]*\.(?:sendmail|send_message)\s*\("
+            r"|\bnodemailer\b[^;&|]*\.sendMail\s*\("
+            r"|\bMail\.deliver\b"
+            r"|\bphp\b[^;&|]*\bmail\s*\(\s*['\"]"
+            r"|(?:^|[;&|]\s*)(?:ssmtp|exim)\b[^;&|]*\S+@\S+"
+            r"|\b(?:postfix\s+flush|postqueue\s+-f)\b"
+            r"|\bdoctl\s+compute\s+droplet\s+(?:create|delete)\b"
+            r"|\blinode-cli\s+linodes\s+create\b"
+            r"|\bhcloud\s+server\s+create\b"
+            r"|\bvultr-cli\s+instance\s+create\b"
+            r"|\bopenstack\s+server\s+create\b"
+            r"|\baws\s+s3api\s+delete-bucket\b"),
+        "Deploying, publishing, sending email, creating paid "
+        "cloud resources or deleting cloud data is hard to "
+        "undo — confirm the target first.",
+    ),
 ]
 
 # P51B2-C: safe mentions (one echo/grep/cat segment, no
