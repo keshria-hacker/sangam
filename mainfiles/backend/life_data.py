@@ -62,7 +62,7 @@ def validate_entry(kind: object, title: object, amount: object,
         raise ValueError(f"kind must be one of {', '.join(KINDS)}")
     title_s = " ".join(str(title or "").split())[:MAX_TITLE]
     if not title_s:
-        raise ValueError("title is required")
+        raise ValueError("Write a title first.")
     amount_f: float | None = None
     currency_s = str(currency or "").strip().upper()[:8]
     if kind_s in MONEY_KINDS:

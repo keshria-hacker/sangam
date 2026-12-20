@@ -1701,7 +1701,7 @@ async def run_custom_agent(agent_id: str, payload: AgentRunIn,  # noqa: PLR0912,
     agent = await _get_owned(agent_id, current_user.id, db)
     task = (payload.task or "").strip()
     if not task:
-        raise HTTPException(status_code=422, detail="Task is required")
+        raise HTTPException(status_code=422, detail="Write the task first.")
 
     # SG-0045 (D-P0X-7): a per-run picker override wins; otherwise the
     # agent's saved model, otherwise the default. No tool-support gate
@@ -2238,7 +2238,7 @@ async def delegate_task(agent_id: str, payload: DelegateIn,  # noqa: PLR0912, PL
         task = (payload.task or "").strip()
         if not task:
             await release_run_idempotency(claim_id)
-            raise HTTPException(status_code=422, detail="Task is required")
+            raise HTTPException(status_code=422, detail="Write the task first.")
         try:
             max_steps, _cost_budget = _agent_run_shape(agent)
         except ValueError as exc:
