@@ -418,5 +418,5 @@ def test_first_load_unchanged_within_budget():
         "js/vendor/highlight/github-dark.min.css", "manifest.json")]
     source_gz = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                     for p in files)
-    assert source_gz == 452_834, source_gz  # re-based fix24 seam merged measured
+    assert source_gz == 453_034, source_gz  # re-based p51b9 seam merged measured
     assert source_gz <= 455_000

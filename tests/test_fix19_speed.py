@@ -62,7 +62,7 @@ def _eager_files() -> list[Path]:
 def test_first_load_pin_and_catalogue_keys_derived():
     source_gz = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                     for p in _eager_files())
-    assert source_gz == 452_834, source_gz  # fix24 seam merged measured
+    assert source_gz == 453_034, source_gz  # p51b9 seam merged measured
     assert source_gz <= 455_000             # budget unchanged
     catalogue = (_FE / "js/shared/i18n_catalogue.js").read_text(
         encoding="utf-8")
