@@ -30,8 +30,8 @@ local model, your own provider keys, or no model at all.
 - Phases 15–50 are complete. After Phase 50, work switched to
   fix-and-perfect rounds 1–50 (testing and fixing the current app, no new
   features); **round 50 is complete** and is the last fix round. Next in
-  sequence: documentation and structure cleanup, a full ZIP with the
-  desktop app, then Phase 51+ (features working first, then fuller
+  sequence: documentation and structure cleanup and a full ZIP with the
+  desktop app build (done in this tree), then Phase 51+ (features working first, then fuller
   customization — see [`docs/planning/PHASE51-PLAN.md`](docs/planning/PHASE51-PLAN.md)).
 - Round 50 evidence, stated plainly: 11,542 passed-equivalent / 0 genuine
   failures / 112 skipped of 11,679 (delta-verified from round 49; no single
@@ -166,7 +166,8 @@ docker compose -f docker-compose.all.yml up -d
   `Ctrl+Shift+R` once. If GitHub shows far fewer commits than you expect,
   that is normal: pushes travel as snapshots, so many small commits are
   compressed into a few large ones — the code is the same, only the
-  history is compressed.
+  history is compressed. (The Muse app's GitHub permission offers
+  only **Ask** and **Deny**; there is no Allow option.)
 - **Tests:** `venv\Scripts\python.exe -m pytest tests -v` from the Sangam
   folder. Tests are forced onto temporary in-memory data and refuse to
   start if anything points at your live data, so running them cannot touch
@@ -177,28 +178,28 @@ in [`docs/planning/fix7/FIX7-SUBMIT.md`](docs/planning/fix7/FIX7-SUBMIT.md).
 
 ---
 
-## Desktop app (when built)
+## Desktop app
 
-The desktop app is the next delivery step after round 50, not something
-in this tree yet — there is no packaged `.exe` to download from this
-repository today, and none is claimed.
+Sangam opens in **its own window — the browser does not open** — with a
+minimal title bar carrying minimize, maximize and close buttons, like
+VS Code or the Claude/ChatGPT desktop apps. No terminal, no address to
+type, no Python setup for the person using it; phone QR pairing keeps
+working over the same Wi-Fi. The shell (`desktop/`) is PyInstaller +
+pywebview: the same Python backend and HTML/CSS/JS frontend inside a
+native window (WebView2 on Windows), nothing rewritten.
 
-When built, it will be a proper desktop app: double-click the Sangam icon
-and Sangam opens in **its own window — the browser must not open** — with
-a minimal title bar carrying minimize, maximize and close buttons, in the
-manner of VS Code or the Claude/ChatGPT desktop apps. No terminal, no
-`start.bat`, no Python setup for the user, and phone QR pairing keeps
-working over the same Wi-Fi.
+**Build `Sangam.exe` on Windows — one line** (in the Sangam folder):
 
-The planned route is PyInstaller + pywebview: the same Python backend and
-the same HTML/CSS/JS frontend inside a native WebView2 window on Windows,
-so nothing is rewritten. The full requirement, options and honest limits
-(installer size, signing, data-folder migration, the phone certificate
-question) are in
+```text
+desktop\build-desktop.bat
+```
+
+That produces `dist\Sangam\Sangam.exe`; double-click it and Sangam
+opens. Honest limit: PyInstaller does not cross-compile, so the `.exe`
+is built on Windows — this ZIP contains everything needed for that one
+line, not a pre-built `.exe` made on Linux. Full guide:
+[`desktop/README.md`](desktop/README.md); requirement and options:
 [`docs/planning/DESKTOP_APP_REQUIREMENT.md`](docs/planning/DESKTOP_APP_REQUIREMENT.md).
-One honest note: a Windows `.exe` is built and proved on Windows; until
-that proof exists on a clean machine, the code-run instructions above are
-the way to run Sangam.
 
 ---
 
@@ -238,7 +239,7 @@ never included in a settings export.
 | Database | SQLite + SQLAlchemy (async), Alembic migrations (77 revisions) |
 | Model access | LiteLLM + native provider adapters; Ollama for local models |
 | Vector store | ChromaDB |
-| Run | One-command launcher (`start.py`), Docker Compose, desktop app next |
+| Run | One-command launcher (`start.py`), Docker Compose, desktop app (`desktop/`) |
 
 Repository layout:
 

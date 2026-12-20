@@ -13,6 +13,14 @@ __pycache__/
 *.pyc
 *.pyo
 .venv/
+.venv-linux/
+.venv-*/
+.env.*
+!.env.example
+*.log.*
+*.db-shm
+*.db-wal
+htmlcov/
 venv/
 env/
 *.egg-info/
@@ -140,7 +148,6 @@ mainfiles/feature_flags.json
 # P4-B2 (D-P4-B2-5): the lock sidecar is a 0-byte runtime file created
 # on demand and never deleted by design — never commit it.
 mainfiles/feature_flags.json.lock
-test-results:
 mainfiles/omniroute.json
 # --- Machine-local gateway and runtime outcome ledger ---
 mainfiles/gateway.json

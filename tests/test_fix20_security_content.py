@@ -166,8 +166,9 @@ def test_readme_latest_milestone_is_current_round():
     readme = _read("README.md")
     # FIX21-SEC: pin follows the round-20 seam.
     # FIX24-SEC: pin follows the round-23 seam (stale at base).
-    assert readme.splitlines()[2].startswith(
-        "Latest milestone (fix-and-perfect round 23,")
+    # After-round-50 README: current state section, no milestone wall.
+    assert "round 50 is complete" in readme
+    assert "729 Implemented / 4 Partially" in readme
 
 
 def test_knowledge_copy_plain_words():

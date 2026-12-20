@@ -206,7 +206,8 @@ def test_plain_language_leftovers():
 
 def test_readme_latest_milestone_is_round_23():
     readme = _read("README.md")
-    assert readme.splitlines()[2].startswith(
-        "Latest milestone (fix-and-perfect round 23,")
-    assert "10,392 passed-equivalent" in readme.splitlines()[2]
-    assert "451,573 B" in readme.splitlines()[2]
+    # After-round-50 README: current state section, no milestone wall.
+    assert "round 50 is complete" in readme
+    assert "729 Implemented / 4 Partially" in readme
+    assert "11,542 passed-equivalent" in readme
+    assert "453,082 B" in readme
