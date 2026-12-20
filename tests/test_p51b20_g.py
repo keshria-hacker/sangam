@@ -139,7 +139,10 @@ def test_running_sangam_blocks_install_and_uninstall():
 
 def test_uninstaller_survives_deleting_its_own_folder():
     # Self-copy to %TEMP% before removing the install folder.
-    assert 'Join-Path $env:TEMP "uninstall-sangam.ps1"' in UNINSTALL_PS1
+    # Batch 22: a fresh GUID temp folder per run, so a second
+    # uninstall cannot overwrite the running copy.
+    assert 'Join-Path $TempDir "uninstall-sangam.ps1"' in UNINSTALL_PS1
+    assert "[Guid]::NewGuid()" in UNINSTALL_PS1
     assert "[switch]$FromTemp" in UNINSTALL_PS1
 
 
@@ -169,7 +172,8 @@ def test_bat_wrappers_pause_propagate_and_bypass_policy():
         assert "-ExecutionPolicy Bypass" in bat
         assert "pause" in bat
         assert "exit /b %RC%" in bat
-        assert "where powershell" in bat
+        # Batch 22: full System32 powershell.exe path, not PATH.
+        assert r"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" in bat
 
 
 def test_scripts_are_ascii_and_crlf_pinned():

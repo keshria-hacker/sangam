@@ -25,6 +25,16 @@
 # If a later step fails (shortcut or registration), the message
 # says the install may be partly finished and running this
 # installer again repairs/finishes it - it is safe to re-run.
+# Batch 22 audit added: only one install/uninstall at a time
+# (a second one is refused plainly instead of the two fighting
+# over the same folders), links/junctions anywhere in the build
+# or install folder are refused or removed link-only (never
+# followed into their target), paths too long for Windows are
+# refused before anything changes, the copied program is
+# verified byte-for-byte in total size, and shortcuts and the
+# Settings registration are read back and checked. Everything
+# in the install folder except SangamData and .env is replaced
+# on update - do not keep other files there.
 #
 # The window stays open at the end (success or failure) so the
 # result can be read, and every step is written to install.log in
@@ -61,7 +71,9 @@ function Wait-BeforeClose {
 # from a missing variable (which used to give a cryptic
 # "cannot bind argument" error).
 foreach ($EnvName in @("LOCALAPPDATA", "APPDATA")) {
-    if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($EnvName))) {
+    $EnvValue = [Environment]::GetEnvironmentVariable($EnvName)
+    if ([string]::IsNullOrWhiteSpace($EnvValue) -or
+        -not [System.IO.Path]::IsPathRooted($EnvValue)) {
         Write-Host "INSTALL FAILED: Windows did not provide the $EnvName folder for your user."
         Write-Host "Nothing was installed. Sign in as your normal Windows user and try again."
         Wait-BeforeClose
@@ -76,6 +88,7 @@ if ([string]::IsNullOrWhiteSpace($PSScriptRoot)) {
 }
 
 $InstallDir = Join-Path $env:LOCALAPPDATA "Programs\Sangam"
+$PreserveDir = Join-Path $env:LOCALAPPDATA "Programs\.sangam-preserved"
 $StartMenuDir = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs"
 $DesktopDir = [Environment]::GetFolderPath("Desktop")
 $UninstallKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Sangam"
@@ -120,8 +133,8 @@ function Fail([string]$Message) {
     Write-Log ""
     Write-Log "INSTALL FAILED: $Message"
     if ($script:Stage -eq "before anything was changed") {
-        Write-Log "Nothing was changed, and your data (SangamData and"
-        Write-Log ".env) was not touched."
+        Write-Log "Your installed Sangam and your data (SangamData"
+        Write-Log "and .env) were not changed."
     } else {
         Write-Log "This happened $script:Stage, so the install may be"
         Write-Log "partly finished. Your data (SangamData and .env) was"
@@ -130,8 +143,72 @@ function Fail([string]$Message) {
     }
     Write-Log "Send install.log if you need help."
     Save-Log
+    Exit-InstallerLock
     Wait-BeforeClose
     exit 1
+}
+
+# Only one Sangam install or uninstall at a time. Two installers
+# (or an installer and an uninstaller) running together would
+# clear and copy over each other and could lose the set-aside
+# data, so the second one is refused plainly before it changes
+# anything. The uninstaller uses the same lock name.
+$script:InstallerMutex = $null
+$script:InstallerLockHeld = $false
+function Enter-InstallerLock {
+    $script:InstallerMutex = New-Object System.Threading.Mutex(
+        $false, "Local\SangamInstaller")
+    $Got = $false
+    try {
+        $Got = $script:InstallerMutex.WaitOne(0)
+    } catch [System.Threading.AbandonedMutexException] {
+        # The previous installer was closed mid-run; the lock is
+        # ours now, and the set-aside-data healing below copes.
+        $Got = $true
+    }
+    if (-not $Got) {
+        # No Fail()/log here: writing install.log into the
+        # install folder would race the installer already
+        # running there.
+        Write-Host "INSTALL STOPPED: another Sangam install or uninstall is already running."
+        Write-Host "Nothing was installed by this window. Wait for the other one to finish, then run this installer again."
+        Wait-BeforeClose
+        exit 1
+    }
+    $script:InstallerLockHeld = $true
+}
+function Exit-InstallerLock {
+    if ($script:InstallerLockHeld) {
+        try { $script:InstallerMutex.ReleaseMutex() } catch { }
+        $script:InstallerLockHeld = $false
+    }
+}
+
+# SangamData must be a real folder and .env a real file. A file
+# named SangamData, a folder named .env, or either one as a link
+# or junction would install "successfully" and then break the
+# app (or, for a link, move/copy some other folder's contents).
+function Assert-DataShapes([string]$Base, [string]$Where) {
+    $DataDir = Join-Path $Base "SangamData"
+    if (Test-Path -LiteralPath $DataDir) {
+        $Item = Get-Item -LiteralPath $DataDir -Force
+        if (-not $Item.PSIsContainer) {
+            Fail "SangamData in $Where is a file, but it must be a folder. Move that file away yourself, then run this installer again."
+        }
+        if ($Item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+            Fail "SangamData in $Where is a link or junction, so the installer will not move or copy it. Replace it with the real folder yourself, then run this installer again."
+        }
+    }
+    $EnvFile = Join-Path $Base ".env"
+    if (Test-Path -LiteralPath $EnvFile) {
+        $Item = Get-Item -LiteralPath $EnvFile -Force
+        if ($Item.PSIsContainer) {
+            Fail ".env in $Where is a folder, but it must be a file. Move that folder away yourself, then run this installer again."
+        }
+        if ($Item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+            Fail ".env in $Where is a link or junction, so the installer will not move or copy it. Replace it with the real file yourself, then run this installer again."
+        }
+    }
 }
 
 # True when $Path is $Dir itself or inside it. The separator
@@ -166,7 +243,23 @@ function Remove-TreeItem([string]$Path) {
         }
         return
     }
-    Remove-Item -LiteralPath $Path -Recurse -Force
+    if ($Item.PSIsContainer) {
+        # Bottom-up, one item at a time: a junction nested inside
+        # a normal folder is met on its own and removed link-only
+        # above. Remove-Item -Recurse on the whole tree can
+        # follow such a nested junction in Windows PowerShell
+        # 5.1 and delete the target's contents instead.
+        foreach ($Child in (Get-ChildItem -LiteralPath $Path -Force)) {
+            Remove-TreeItem $Child.FullName
+        }
+        if ($Item.Attributes -band [System.IO.FileAttributes]::ReadOnly) {
+            $Item.Attributes = $Item.Attributes -band
+                (-bnot [System.IO.FileAttributes]::ReadOnly)
+        }
+        [System.IO.Directory]::Delete($Path, $false)
+        return
+    }
+    Remove-Item -LiteralPath $Path -Force
 }
 
 # Total bytes under a folder, optionally skipping named
@@ -176,12 +269,11 @@ function Get-TreeBytes([string]$Dir, [string[]]$ExcludeTop = @()) {
     if (-not (Test-Path -LiteralPath $Dir)) { return $Total }
     foreach ($Child in (Get-ChildItem -LiteralPath $Dir -Force)) {
         if ($ExcludeTop -contains $Child.Name) { continue }
+        # Never follow a link at any depth: counting through a
+        # junction would measure some other folder entirely.
         if ($Child.Attributes -band [System.IO.FileAttributes]::ReparsePoint) { continue }
         if ($Child.PSIsContainer) {
-            $Sum = (Get-ChildItem -LiteralPath $Child.FullName -Recurse -Force -File `
-                -ErrorAction SilentlyContinue |
-                Measure-Object -Property Length -Sum).Sum
-            if ($Sum) { $Total += [long]$Sum }
+            $Total += Get-TreeBytes $Child.FullName
         } else {
             $Total += [long]$Child.Length
         }
@@ -195,6 +287,7 @@ function Get-RunningSangamIn([string]$Dir) {
 }
 
 try {
+    Enter-InstallerLock
     Write-Log "Installing Sangam for your Windows user (no admin needed)..."
     Write-Log ("Started: " + (Get-Date -Format "yyyy-MM-dd HH:mm:ss"))
 
@@ -207,6 +300,10 @@ try {
             $Root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "..\..")).Path
             $SourceDir = Join-Path $Root "dist\Sangam"
         }
+    }
+    if ((Test-Path -LiteralPath $SourceDir) -and
+        -not (Get-Item -LiteralPath $SourceDir -Force).PSIsContainer) {
+        Fail "The built app path $SourceDir is a file, not a folder. Build Sangam with desktop\build-desktop.bat, then run this installer again."
     }
     $SourceExe = Join-Path $SourceDir "Sangam.exe"
     if (-not (Test-Path -LiteralPath $SourceExe)) {
@@ -224,20 +321,72 @@ try {
         Fail "The built app folder and the install folder overlap ($SourceDir / $InstallDir). Build Sangam in its own folder with desktop\build-desktop.bat, then run this installer again."
     }
 
+    # The install folder and the set-aside folder must be real
+    # folders. If either is a file or a link/junction, clearing
+    # or restoring through it would touch whatever it points at.
+    foreach ($Pair in @(@($InstallDir, "install"),
+                        @($PreserveDir, "set-aside data"))) {
+        if (Test-Path -LiteralPath $Pair[0]) {
+            $Item = Get-Item -LiteralPath $Pair[0] -Force
+            if (-not $Item.PSIsContainer) {
+                Fail "The $($Pair[1]) folder path $($Pair[0]) is a file, not a folder. Move that file away yourself, then run this installer again."
+            }
+            if ($Item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+                Fail "The $($Pair[1]) folder $($Pair[0]) is a link or junction, so the installer will not clear or restore through it. Replace it with a real folder yourself, then run this installer again."
+            }
+        }
+    }
+    Assert-DataShapes $SourceDir "the built app folder"
+    Assert-DataShapes $InstallDir "the install folder"
+    Assert-DataShapes $PreserveDir "the set-aside data folder"
+
     # --- The build must be complete, not just have an .exe ------------
     foreach ($Needed in $NeededFiles) {
         $NeededPath = Join-Path $SourceDir $Needed
         if (-not (Test-Path -LiteralPath $NeededPath)) {
             Fail "The built app in $SourceDir is incomplete (missing $Needed). Rebuild it with desktop\build-desktop.bat, then run this installer again."
         }
-    }
-    if ((Get-Item -LiteralPath $SourceExe).Length -eq 0) {
-        Fail "Sangam.exe in $SourceDir is empty, so the build did not finish. Rebuild it with desktop\build-desktop.bat, then run this installer again."
-    }
-    foreach ($Child in (Get-ChildItem -LiteralPath $SourceDir -Force)) {
-        if ($Child.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
-            Fail "The built app folder contains a link or junction ($($Child.Name)), which a normal build never has. Unzip/build Sangam in a fresh folder, then run this installer again."
+        if ((Get-Item -LiteralPath $NeededPath -Force).PSIsContainer -or
+            (Get-Item -LiteralPath $NeededPath -Force).Length -eq 0) {
+            Fail "$Needed in $SourceDir is empty, so the build did not finish. Rebuild it with desktop\build-desktop.bat, then run this installer again."
         }
+    }
+    # Which source data would actually be copied in (only when
+    # neither the install nor the set-aside folder has it)?
+    $WillCopyData = @()
+    foreach ($Item in $DataItems) {
+        if ((Test-Path -LiteralPath (Join-Path $SourceDir $Item)) -and
+            -not (Test-Path -LiteralPath (Join-Path $InstallDir $Item)) -and
+            -not (Test-Path -LiteralPath (Join-Path $PreserveDir $Item))) {
+            $WillCopyData += $Item
+        }
+    }
+    # Scan the whole build, not just its top level: a junction
+    # nested in _internal would make the copy pull in (or loop
+    # through) some other folder, and a file whose installed
+    # path passes the Windows 259-character limit would fail
+    # halfway through the copy. Refuse both before changing
+    # anything. Data that will not be copied is not scanned.
+    $LongestRelative = 0
+    try {
+        $SourceEntries = @(Get-ChildItem -LiteralPath $SourceDir -Recurse -Force)
+    } catch {
+        Fail "The installer could not read every file in the built app folder $SourceDir ($($_.Exception.Message)). Rebuild it with desktop\build-desktop.bat, then run this installer again."
+    }
+    foreach ($Entry in $SourceEntries) {
+        $Relative = $Entry.FullName.Substring($SourceDir.Length).TrimStart("\")
+        $TopName = ($Relative -split "\\")[0]
+        if (($DataItems -contains $TopName) -and
+            ($WillCopyData -notcontains $TopName)) { continue }
+        if ($Entry.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+            Fail "The built app folder contains a link or junction ($Relative), which a normal build never has. Unzip/build Sangam in a fresh folder, then run this installer again."
+        }
+        if (($Relative.Length + 1) -gt $LongestRelative) {
+            $LongestRelative = $Relative.Length + 1
+        }
+    }
+    if (($InstallDir.Length + $LongestRelative) -gt 259) {
+        Fail "The install path would be too long for Windows: $InstallDir plus the longest built-app file name is $($InstallDir.Length + $LongestRelative) characters (limit 259). Nothing was installed."
     }
 
     # --- The uninstaller must travel with the install ------------------
@@ -254,7 +403,7 @@ try {
         $VersionRead = $false
         $ConfigPy = Join-Path $PSScriptRoot "..\..\mainfiles\backend\config.py"
         if (Test-Path -LiteralPath $ConfigPy) {
-            $Pattern = 'APP_VERSION\s*=\s*["'']([^"'']+)["'']'
+            $Pattern = '^\s*APP_VERSION\s*=\s*["'']([^"'']+)["'']'
             $Match = Select-String -LiteralPath $ConfigPy -Pattern $Pattern |
                 Select-Object -First 1
             if ($Match) {
@@ -267,7 +416,7 @@ try {
         }
     }
     if ($Version -notmatch '^\d+(\.\d+){1,3}$') {
-        Fail "The version '$Version' does not look like a version number (for example 1.0.0). Nothing was installed."
+        Fail "The version '$Version' does not look like a version number (for example 1.0.0). Nothing was installed. Run the installer with -Version 1.0.0 to choose the version shown in Settings -> Apps."
     }
 
     # --- Refuse to replace or copy from a running Sangam --------------
@@ -281,14 +430,25 @@ try {
     } catch {
         Fail "The Start menu folder ($StartMenuDir) could not be used: $($_.Exception.Message) Nothing was installed."
     }
-    if ([string]::IsNullOrWhiteSpace($DesktopDir)) {
-        Write-Log "WARNING: Windows did not provide a Desktop folder, so no Desktop shortcut will be made. The Start menu shortcut and Windows Search will still work."
+    if ([string]::IsNullOrWhiteSpace($DesktopDir) -or
+        -not (Test-Path -LiteralPath $DesktopDir) -or
+        -not (Get-Item -LiteralPath $DesktopDir -Force).PSIsContainer) {
+        # Do not create a Desktop folder that Windows did not
+        # provide; the Start menu shortcut is the required one.
+        Write-Log "WARNING: Windows did not provide a usable Desktop folder, so no Desktop shortcut will be made. The Start menu shortcut and Windows Search will still work."
         $DesktopDir = ""
     } else {
-        try { Ensure-Dir $DesktopDir } catch {
-            Write-Log "WARNING: the Desktop folder ($DesktopDir) could not be used, so no Desktop shortcut will be made. The Start menu shortcut and Windows Search will still work."
+        $DesktopShortcut = Join-Path $DesktopDir "Sangam.lnk"
+        if ((Test-Path -LiteralPath $DesktopShortcut) -and
+            (Get-Item -LiteralPath $DesktopShortcut -Force).PSIsContainer) {
+            Write-Log "WARNING: $DesktopShortcut is a folder, so no Desktop shortcut will be made. The Start menu shortcut and Windows Search will still work."
             $DesktopDir = ""
         }
+    }
+    $StartMenuShortcut = Join-Path $StartMenuDir "Sangam.lnk"
+    if ((Test-Path -LiteralPath $StartMenuShortcut) -and
+        (Get-Item -LiteralPath $StartMenuShortcut -Force).PSIsContainer) {
+        Fail "The Start menu shortcut path $StartMenuShortcut is a folder, so the shortcut cannot be made. Move that folder away yourself, then run this installer again."
     }
     # Creating the shortcut object now proves it works before the
     # program files are replaced, not after.
@@ -302,26 +462,47 @@ try {
     if ($IsUpdate) {
         Write-Log "Sangam is already installed - updating it. Your data is kept."
     }
+    if (Test-Path -LiteralPath $InstallDir) {
+        $Replaced = @(Get-ChildItem -LiteralPath $InstallDir -Force |
+            Where-Object { $DataItems -notcontains $_.Name } |
+            Select-Object -First 20 | ForEach-Object { $_.Name })
+        if ($Replaced.Count -gt 0) {
+            Write-Log "Everything in the install folder except SangamData and .env will be replaced: $($Replaced -join ', ')"
+        }
+    }
 
     # --- Enough free disk space, checked before clearing anything -----
     # On update the old program files are cleared first, so their
     # size counts as space that will be freed; your data is only
     # moved aside on the same drive and needs no extra space.
     try {
-        $SourceBytes = Get-TreeBytes $SourceDir
+        $SourceProgramBytes = Get-TreeBytes $SourceDir $DataItems
+        $SourceDataBytes = 0L
+        foreach ($Item in $WillCopyData) {
+            $DataPath = Join-Path $SourceDir $Item
+            if ((Get-Item -LiteralPath $DataPath -Force).PSIsContainer) {
+                $SourceDataBytes += Get-TreeBytes $DataPath
+            } else {
+                $SourceDataBytes += [long](Get-Item -LiteralPath $DataPath -Force).Length
+            }
+        }
         $OldProgramBytes = Get-TreeBytes $InstallDir $DataItems
+    } catch {
+        Fail "The installer could not read every file it needs to measure ($($_.Exception.Message)). Nothing was installed. Close programs using those files, then run this installer again."
+    }
+    $SourceBytes = $SourceProgramBytes + $SourceDataBytes
+    try {
         $DriveRoot = [System.IO.Path]::GetPathRoot($InstallDir)
         $FreeBytes = (New-Object System.IO.DriveInfo($DriveRoot)).AvailableFreeSpace
-        if (($FreeBytes + $OldProgramBytes) -lt $SourceBytes) {
-            $NeedGb = "{0:N1}" -f ($SourceBytes / 1GB)
-            $FreeGb = "{0:N1}" -f ($FreeBytes / 1GB)
-            Fail "There is not enough free disk space to install Sangam (needs about $NeedGb GB, only $FreeGb GB free). Free some space, then run this installer again. Nothing was changed."
-        }
     } catch {
-        # Fail() exits; only a failed measurement lands here, and
-        # a measurement problem must not block the install.
-        if ($_.Exception.Message -like "*not enough free disk space*") { throw }
+        $FreeBytes = $null
         Write-Log "Note: free disk space could not be checked; continuing."
+    }
+    if ($null -ne $FreeBytes -and
+        ($FreeBytes + $OldProgramBytes) -lt ($SourceBytes + 10MB)) {
+        $NeedGb = "{0:N1}" -f ($SourceBytes / 1GB)
+        $FreeGb = "{0:N1}" -f ($FreeBytes / 1GB)
+        Fail "There is not enough free disk space to install Sangam (needs about $NeedGb GB, only $FreeGb GB free). Free some space, then run this installer again. Nothing was installed."
     }
 
     # --- Copy program files, preserving data --------------------------
@@ -331,7 +512,6 @@ try {
     # message below says exactly where.
     $script:Stage = "while copying the program files"
     Ensure-Dir $InstallDir
-    $PreserveDir = Join-Path $env:LOCALAPPDATA "Programs\.sangam-preserved"
     if (Test-Path -LiteralPath $PreserveDir) {
         # Left over from an interrupted earlier install: its data is
         # the newest copy, so it wins over anything in InstallDir.
@@ -348,6 +528,7 @@ try {
     }
 
     $MovedAside = @()
+    $script:CopiedDataItems = @()
     try {
         Ensure-Dir $PreserveDir
         foreach ($Item in $DataItems) {
@@ -376,11 +557,13 @@ try {
         # Copy the new build in. Source data is copied only when
         # the install has none - that is the portable-to-installed
         # move; an update never overwrites installed data.
+        $script:CopiedDataItems = @()
         Get-ChildItem -LiteralPath $SourceDir -Force | ForEach-Object {
             if ($DataItems -contains $_.Name) {
                 if ($MovedAside -notcontains $_.Name) {
                     Copy-Item -LiteralPath $_.FullName `
                         -Destination (Join-Path $InstallDir $_.Name) -Recurse -Force
+                    $script:CopiedDataItems += $_.Name
                     Write-Log "Copied your existing $($_.Name) from the built-app folder."
                 }
             } else {
@@ -423,16 +606,46 @@ try {
         }
     }
     if (Test-Path -LiteralPath $PreserveDir) { Remove-TreeItem $PreserveDir }
+    foreach ($Item in $MovedAside) {
+        if (-not (Test-Path -LiteralPath (Join-Path $InstallDir $Item))) {
+            Fail "your data item $Item could not be put back into $InstallDir. Check $PreserveDir and your backups before opening Sangam."
+        }
+    }
     if ($MovedAside.Count -gt 0) {
         Write-Log "Your data was kept: $($MovedAside -join ', ')."
+    }
+    foreach ($Item in @($script:CopiedDataItems)) {
+        $FromPath = Join-Path $SourceDir $Item
+        $ToPath = Join-Path $InstallDir $Item
+        if ((Get-Item -LiteralPath $FromPath -Force).PSIsContainer) {
+            $FromBytes = Get-TreeBytes $FromPath
+            $ToBytes = Get-TreeBytes $ToPath
+        } else {
+            $FromBytes = [long](Get-Item -LiteralPath $FromPath -Force).Length
+            $ToBytes = [long](Get-Item -LiteralPath $ToPath -Force).Length
+        }
+        if ($FromBytes -ne $ToBytes) {
+            Fail "copying your $Item from the built-app folder was incomplete ($ToBytes of $FromBytes bytes). Your original is still in $SourceDir."
+        }
     }
 
     # --- Verify what actually arrived, not just the .exe --------------
     $InstalledExe = Join-Path $InstallDir "Sangam.exe"
     foreach ($Needed in $NeededFiles) {
-        if (-not (Test-Path -LiteralPath (Join-Path $InstallDir $Needed))) {
+        $InstalledNeeded = Join-Path $InstallDir $Needed
+        if (-not (Test-Path -LiteralPath $InstalledNeeded)) {
             Fail "$Needed did not arrive in $InstallDir, so the install is incomplete. Your data was kept."
         }
+        if ((Get-Item -LiteralPath $InstalledNeeded -Force).PSIsContainer -or
+            (Get-Item -LiteralPath $InstalledNeeded -Force).Length -eq 0) {
+            Fail "$Needed arrived empty in $InstallDir, so the install is incomplete. Your data was kept."
+        }
+    }
+    # Total-size proof, not just presence: a truncated copy of a
+    # large library file exists but breaks the app.
+    $InstalledProgramBytes = Get-TreeBytes $InstallDir $DataItems
+    if ($InstalledProgramBytes -ne $SourceProgramBytes) {
+        Fail "the copied program size ($InstalledProgramBytes bytes) does not match the built app ($SourceProgramBytes bytes), so the install is incomplete. Your data was kept."
     }
 
     # --- Uninstaller travels with the install -------------------------
@@ -456,6 +669,13 @@ try {
     $ShortcutPaths = @((Join-Path $StartMenuDir "Sangam.lnk"))
     if ($DesktopDir) { $ShortcutPaths += (Join-Path $DesktopDir "Sangam.lnk") }
     foreach ($ShortcutPath in $ShortcutPaths) {
+        if (Test-Path -LiteralPath $ShortcutPath) {
+            $Existing = Get-Item -LiteralPath $ShortcutPath -Force
+            if ($Existing.Attributes -band [System.IO.FileAttributes]::ReadOnly) {
+                $Existing.Attributes = $Existing.Attributes -band
+                    (-bnot [System.IO.FileAttributes]::ReadOnly)
+            }
+        }
         $Shortcut = $Shell.CreateShortcut($ShortcutPath)
         $Shortcut.TargetPath = $InstalledExe
         $Shortcut.WorkingDirectory = $InstallDir
@@ -465,6 +685,14 @@ try {
         if (-not (Test-Path -LiteralPath $ShortcutPath)) {
             Fail "the shortcut $ShortcutPath could not be created."
         }
+        # Read it back: an old shortcut left pointing somewhere
+        # else must not pass as a successful install.
+        $Check = $Shell.CreateShortcut($ShortcutPath)
+        if ($Check.TargetPath -ne $InstalledExe -or
+            $Check.WorkingDirectory -ne $InstallDir -or
+            $Check.IconLocation -notmatch "Sangam\.exe") {
+            Fail "the shortcut $ShortcutPath does not point at the installed Sangam ($InstalledExe)."
+        }
         Write-Log "Shortcut: $ShortcutPath"
     }
 
@@ -472,7 +700,11 @@ try {
     New-Item -Path $UninstallKey -Force | Out-Null
     # Program size only: files (not folders, which have no
     # Length), and not your SangamData/.env.
-    $ProgramBytes = Get-TreeBytes $InstallDir $DataItems
+    try {
+        $ProgramBytes = Get-TreeBytes $InstallDir $DataItems
+    } catch {
+        $ProgramBytes = $SourceProgramBytes
+    }
     $SizeKb = [int][Math]::Min([int]::MaxValue,
         [Math]::Max(1, [Math]::Ceiling($ProgramBytes / 1KB)))
     $PowerShellExe = "powershell.exe"
@@ -508,7 +740,11 @@ try {
     $Registered = Get-ItemProperty -Path $UninstallKey
     if ($Registered.DisplayName -ne "Sangam" -or
         $Registered.DisplayVersion -ne $Version -or
-        -not $Registered.UninstallString) {
+        $Registered.InstallLocation -ne $InstallDir -or
+        $Registered.DisplayIcon -notmatch "Sangam\.exe" -or
+        -not $Registered.UninstallString -or
+        -not $Registered.QuietUninstallString -or
+        $Registered.EstimatedSize -le 0) {
         Fail "Sangam could not be registered in Windows Settings -> Apps correctly."
     }
     Write-Log "Registered in Windows Settings -> Apps as Sangam $Version."
@@ -520,6 +756,7 @@ try {
     Write-Log "press the Windows key and type: Sangam"
     Write-Log "Your data lives in $InstallDir\SangamData (with .env beside it)."
     Save-Log
+    Exit-InstallerLock
     Wait-BeforeClose
     exit 0
 } catch {

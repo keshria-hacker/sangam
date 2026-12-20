@@ -13,9 +13,11 @@ rem spaces works: install-sangam.bat -SourceDir "C:\My Builds\Sangam"
 setlocal
 set "NO_PAUSE=%SANGAM_INSTALL_NO_PAUSE%"
 for %%A in (%*) do if /I "%%~A"=="-Quiet" set "NO_PAUSE=1"
+for %%A in (%*) do if /I "%%~A"=="-Quiet:$true" set "NO_PAUSE=1"
 
-where powershell >nul 2>nul
-if errorlevel 1 (
+rem Full path, not whatever PATH resolves to.
+set "PS_EXE=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
+if not exist "%PS_EXE%" (
   echo INSTALL FAILED: PowerShell was not found on this Windows.
   echo Nothing was installed. Send a photo of this window if you need help.
   if not "%NO_PAUSE%"=="1" pause
@@ -27,7 +29,7 @@ rem the final pause so the window never closes before the result
 rem (or the error) can be read. %~dp0 is quoted, so this file can
 rem live in a folder whose path contains spaces.
 set "SANGAM_INSTALL_NO_PAUSE=1"
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0install-sangam.ps1" %*
+"%PS_EXE%" -NoProfile -ExecutionPolicy Bypass -File "%~dp0install-sangam.ps1" %*
 set "RC=%ERRORLEVEL%"
 
 echo.
@@ -35,7 +37,9 @@ if "%RC%"=="0" (
   echo Done. Press the Windows key and type Sangam to open it,
   echo or use the new Desktop / Start menu shortcut.
 ) else (
-  echo INSTALL FAILED. Your data was not deleted.
+  echo INSTALL FAILED. Read the message above: it says
+  echo exactly what happened to your data, and whether
+  echo running this installer again will repair it.
   echo The exact error is in install.log - send that file if
   echo you need help.
 )

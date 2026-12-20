@@ -98,15 +98,26 @@ again repairs and finishes it. Before changing anything, the
 installer checks the build is complete, there is enough free
 disk space, Sangam is closed, and the shortcuts can be made;
 paths with spaces (a Windows user name like "Abhi Keshri") are
-handled throughout.
+handled throughout. Only one install or uninstall runs at a
+time (a second one is refused plainly), links/junctions in the
+build or install folder are never followed into their target,
+paths too long for Windows are refused before anything
+changes, and the copied program, shortcuts and Settings
+registration are verified by reading them back. Everything in
+the install folder except `SangamData` and `.env` is replaced
+on update and removed on uninstall — do not keep other files
+there.
 
 **Honest status: Windows-unproven.** These scripts
-(`desktop/install/`, Phase 51 batch 20, hardened in batch 21)
-are covered by contract tests on Linux (`tests/test_p51b20_g.py`
-and `tests/test_p51b21_g.py`: per-user paths only, no admin,
+(`desktop/install/`, Phase 51 batch 20, hardened in batches 21
+and 22) are covered by contract tests on Linux
+(`tests/test_p51b20_g.py`, `tests/test_p51b21_g.py` and
+`tests/test_p51b22_g.py`: per-user paths only, no admin,
 both shortcuts, Settings → Apps registration, data kept on
 update and uninstall, paths with spaces/brackets, partial-
-install preflight and repair, quiet uninstall keeping data)
+install preflight and repair, quiet uninstall keeping data,
+one install/uninstall at a time, junction and long-path
+refusals, copied-program and shortcut/registration read-back)
 but have **not yet been run on a real Windows machine**. Until install → Search finds Sangam →
 open → update keeps data → uninstall keeps data has been checked
 there, treat this section as the expected flow, not a proved
