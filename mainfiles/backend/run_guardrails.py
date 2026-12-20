@@ -2401,6 +2401,25 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "Creating a PayPal application or shipping tracker "
         "sends data out — confirm first.",
     ),
+    (
+        # P51B39-E: PayPal payments/payment (create payment) and
+        # billing-agreements/agreement-tokens POSTs were allow-tier
+        # (probed live). Reads stay allowed.
+        "shell-guard/message-spend-b39",
+        re.compile(
+            r"\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"api(?:-m)?\.paypal\.com/[^;&|]*/"
+            r"(?:payments/payment"
+            r"|billing-agreements/agreement-tokens)\b"
+            r"[^;&|]*(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)[^;&|]*"
+            r"api(?:-m)?\.paypal\.com/[^;&|]*/"
+            r"(?:payments/payment"
+            r"|billing-agreements/agreement-tokens)\b"),
+        "Creating a PayPal payment or billing agreement token "
+        "sends data out — confirm first.",
+    ),
 ]
 
 # P51B2-C: safe mentions (one echo/grep/cat segment, no
