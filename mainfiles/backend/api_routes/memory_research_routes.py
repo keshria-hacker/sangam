@@ -421,7 +421,7 @@ async def create_research_job(payload: ResearchJobIn,
                               db: AsyncSession = Depends(get_db),
                               user=Depends(get_current_user)):
     if not payload.question.strip():
-        raise HTTPException(status_code=422, detail="question must not be empty")
+        raise HTTPException(status_code=422, detail="Write what you want researched first." )
     if payload.notebook_id:
         notebook = await db.get(Notebook, payload.notebook_id)
         if notebook is None or notebook.user_id != _uid(user):
