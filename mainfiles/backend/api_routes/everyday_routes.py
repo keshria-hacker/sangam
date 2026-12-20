@@ -311,8 +311,10 @@ async def everyday_money(payload: MoneyIn, user=Depends(get_current_user)):
 
 class DatesIn(BaseModel):
     action: str = Field(max_length=16)
-    start: str = Field(default="", max_length=10)
-    end: str = Field(default="", max_length=10)
+    # P51B20-B: plain dates ("20 December 2026") are longer
+    # than ISO; the 10-char cap refused them before parsing.
+    start: str = Field(default="", max_length=40)
+    end: str = Field(default="", max_length=40)
     days: int = 0
     weeks: int = 0
     months: int = 0

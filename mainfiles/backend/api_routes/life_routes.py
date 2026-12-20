@@ -48,8 +48,17 @@ def _parse_due(raw: str | None) -> datetime | None:
         return None
     try:
         parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail="due_at must be an ISO date/time") from exc
+    except ValueError:
+        # P51B20-B: "21 Dec 2026 9am" is a reminder time a
+        # person/model writes; ISO-only refused it as jargon.
+        from ..natural_dates import parse_natural_datetime
+        parsed = parse_natural_datetime(raw)
+        if parsed is None:
+            raise HTTPException(
+                status_code=422,
+                detail="That due date/time was not understood — "
+                       "try 21 Dec 2026 9:00 am or "
+                       "2026-12-21 09:00.") from None
     if parsed.tzinfo is not None:
         parsed = parsed.astimezone(UTC).replace(tzinfo=None)
     return parsed
@@ -362,8 +371,10 @@ async def life_calculate(payload: CalcIn, user=Depends(get_current_user)):
 
 class ConvertIn(BaseModel):
     value: float
-    from_unit: str = Field(min_length=1, max_length=8)
-    to_unit: str = Field(min_length=1, max_length=8)
+    # P51B20-B: full unit names ("kilometre", "fahrenheit")
+    # are longer than the old 8-char abbreviation cap.
+    from_unit: str = Field(min_length=1, max_length=32)
+    to_unit: str = Field(min_length=1, max_length=32)
 
 
 @router.post("/life/convert")

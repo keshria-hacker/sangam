@@ -36,6 +36,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
+from ..colours import normalise_colour
 from ..database import get_db
 from ..diagrams import (
     CATALOGUE,
@@ -81,7 +82,10 @@ async def diagrams_lint(payload: LintIn, user=Depends(get_current_user)):
 
 class BrandIn(KeyedIn):
     name: str = Field(min_length=1, max_length=128)
-    accent: str = Field(default="#3A7BD5", pattern=r"^#[0-9a-fA-F]{3}([0-9a-fA-F]{3})?$")
+    # P51B20-B: no regex pattern — "red"/"#f00" are accents a
+    # person writes; the handler normalises or refuses plainly
+    # instead of returning the pattern as the error.
+    accent: str = Field(default="#3A7BD5", max_length=40)
     font: str | None = None
     logo_text: str | None = None
 
@@ -113,16 +117,30 @@ async def list_brands(db: AsyncSession = Depends(get_db), user=Depends(get_curre
 async def create_brand(
     payload: BrandIn, db: AsyncSession = Depends(get_db), user=Depends(get_current_user)
 ):
+    # P51B20-B: a spaces-only brand name saved (200) a brand
+    # the person could not identify; padded names kept padding.
+    name = payload.name.strip()
+    if not name:
+        raise HTTPException(status_code=422,
+                            detail="Enter a brand name.")
+    accent = normalise_colour(payload.accent)
+    if accent is None:
+        raise HTTPException(
+            status_code=422,
+            detail=f"“{payload.accent.strip()[:40]}” is not a "
+                   "colour Sangam knows — try red, sky blue or "
+                   "#ff0000.")
     shown_once: dict = {}
 
     async def _produce():
         row = DiagramBrand(
             id=uuid.uuid4().hex[:12],
             user_id=user.id,
-            name=payload.name,
-            accent=payload.accent,
-            font=payload.font or "Inter, system-ui, sans-serif",
-            logo_text=payload.logo_text or "",
+            name=name,
+            accent=accent,
+            font=(payload.font or "").strip()
+            or "Inter, system-ui, sans-serif",
+            logo_text=(payload.logo_text or "").strip(),
         )
         db.add(row)
         await db.commit()
@@ -170,8 +188,22 @@ async def apply_brand_endpoint(
             raise HTTPException(status_code=404, detail="Brand not found")
         accent, font = row.accent, row.font
     if not accent:
-        raise HTTPException(status_code=422, detail="Provide brand_id or accent")
-    return {"mermaid": apply_brand(payload.template, accent, font)}
+        raise HTTPException(
+            status_code=422,
+            detail="Choose a saved brand or give an accent colour.")
+    # P51B20-B: any accent text was substituted into the
+    # diagram verbatim ("banana;evil"); normalise or refuse.
+    normalised = normalise_colour(accent)
+    if normalised is None:
+        raise HTTPException(
+            status_code=422,
+            detail=f"“{str(accent).strip()[:40]}” is not a colour "
+                   "Sangam knows — try red, sky blue or #ff0000.")
+    if not payload.template.strip():
+        raise HTTPException(
+            status_code=422,
+            detail="Paste a diagram template first.")
+    return {"mermaid": apply_brand(payload.template, normalised, font)}
 
 
 class ImportIn(BaseModel):
