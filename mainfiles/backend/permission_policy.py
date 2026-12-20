@@ -1068,7 +1068,39 @@ DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
             r"|\brclone\s+config\s+show\b"
             r"|\b(?:terraform|tofu)\s+output\s+\S"
             r"|\bpulumi\s+stack\s+output\b[^;&|]*"
-            r"--show-secrets\b"),
+            r"--show-secrets\b"
+            # P51B16-E: the next credential twins — AI-tool
+            # credential files (Claude .credentials.json,
+            # Copilot apps/hosts.json, Gemini oauth_creds,
+            # Continue/llm/aichat configs holding api keys),
+            # glab config (the gh hosts.yml twin), .pgpass /
+            # .my.cnf passwords, the Firebase configstore
+            # refresh token, XDG docker/helm registry auth,
+            # Railway/Fly XDG configs, the k3s kubeconfig
+            # (client key inside), AWS SSM decrypted
+            # parameters (the secretsmanager twin) and
+            # keyring get (the secret-tool twin). Listing
+            # names (ls of the config dir, glab auth status,
+            # plain ssm describe) stays allowed.
+            r"|\b(?:cat|head|tail|strings|base64|xxd|od|cp|mv)\b"
+            r"[^;&|]*(?:\.claude/\.credentials\.json"
+            r"|\.config/github-copilot/(?:apps|hosts)\.json"
+            r"|\.gemini/oauth_creds\.json"
+            r"|\.config/glab-cli/config\.yml"
+            r"|\.pgpass\b|\.my\.cnf\b"
+            r"|\.(?:continue|config/continue)/config\.json"
+            r"|\.config/llm/keys\.json"
+            r"|\.config/aichat/config\.yaml"
+            r"|\.config/configstore/firebase-tools\.json"
+            r"|\.config/docker/config\.json"
+            r"|\.config/helm/registry/config\.json"
+            r"|\.config/railway/config\.json"
+            r"|\.config/fly/config\.yml"
+            r"|(?:\.config/k3s|/etc/rancher/k3s)/k3s\.yaml)"
+            r"(?:\s|;|$|'|\")"
+            r"|\baws\s+ssm\s+get-parameters?(?:-by-path)?\b"
+            r"[^;&|]*--with-decryption\b"
+            r"|\bkeyring\s+get\b"),
         "Fetching or uploading a secret would hand it to the "
         "model, the transcript or a remote host. It is never "
         "an agent action.",

@@ -542,8 +542,25 @@ async def get_worker_diff(crew_id: str, worker_id: str,
             "live": live}
 
 
+def _pat_crew_rerun_guard(request, payload) -> None:
+    """P51B16-E: review notes are an ordinary write, but
+    rerun=true spawns a follow-up worker run in the worktree
+    (execution restart — the crew-run start and the monitor
+    restart are already session-only for a PAT). A PAT may
+    leave notes for the owner; it may not re-run the worker."""
+    from backend.account_security import request_is_pat  # noqa: PLC0415
+
+    if request_is_pat(request) and getattr(payload, "rerun", False):
+        raise HTTPException(
+            status_code=403,
+            detail="An API token cannot re-run a crew worker — "
+                   "save the review notes for the owner to "
+                   "re-run.")
+
+
 @router.post("/crew/runs/{crew_id}/review-notes")
 async def add_review_notes(crew_id: str, payload: ReviewNotesIn,  # noqa: PLR0912, PLR0915 — claim/validate/reserve/rerun in one route
+                           request: Request,
                            db: AsyncSession = Depends(get_db),
                            user=Depends(get_current_user)):
     """Line-anchored review notes on a worker's diff (D-P316-9).
@@ -567,6 +584,7 @@ async def add_review_notes(crew_id: str, payload: ReviewNotesIn,  # noqa: PLR091
     previously the notes were already appended, so the retry
     appended them again.
     """
+    _pat_crew_rerun_guard(request, payload)
     crew = await _crew_or_404(crew_id, user.id)
     worker = _worker_or_404(crew, worker_id=payload.worker_id)
     diff, _live = _worker_diff_text(crew, worker)

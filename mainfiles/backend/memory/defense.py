@@ -251,6 +251,28 @@ _PATTERNS: list[tuple[str, re.Pattern, str]] = [
         r"|\bbb_live_[A-Za-z0-9_-]{16,}"
         r"|\b(?:ck|cs)_[0-9a-f]{40}\b"
         r"|\bpat-(?:na|eu|ap)\d-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b"
+        # P51B16-E parity: the b16 shapes (Klaviyo pk_,
+        # Airtable, MailerSend, Trello, Typeform, Zoho,
+        # Intercom, Square, PayPal, Discord) rode through
+        # every list; Matrix syt_, Heroku HRKU-, Asana 1/,
+        # GitLab glrt/glsoat and Modal ak-/as- were redacted
+        # from logs/errors but stored whole / gate-passed.
+        r"|\bpk_(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{32,}"
+        r"|\bpat[A-Za-z0-9]{14}\.[0-9a-f]{64}\b"
+        r"|\bkey(?=[A-Za-z0-9]*\d)(?=[A-Za-z0-9]*[A-Z])[A-Za-z0-9]{14}\b"
+        r"|\bmlsn\.[0-9a-f]{64}\b"
+        r"|\bATTA[0-9a-f]{64}\b"
+        r"|\btfp_[A-Za-z0-9_\-]{20,}"
+        r"|\b1000\.[A-Za-z0-9_\-]{20,}\.[A-Za-z0-9_\-]{20,}"
+        r"|\bdG9rOi0[A-Za-z0-9_\-]{20,}"
+        r"|\bsq0atp-[A-Za-z0-9_\-]{20,}"
+        r"|\bE21AA[A-Za-z0-9_\-]{20,}"
+        r"|\b(?=[A-Za-z0-9_\-]*\d)[A-Za-z0-9_\-]{24,28}\.[A-Za-z0-9_\-]{6}\.[A-Za-z0-9_\-]{27,}"
+        r"|\bsyt_[A-Za-z0-9_\-]{20,}"
+        r"|HRKU-[0-9a-fA-F\-]{20,}"
+        r"|\b1/\d{10,}:[0-9a-f]{32}\b"
+        r"|\bgl(?:pat|dt|soat|rt|cbt|agent|wt|oas)-[A-Za-z0-9_\-]{16,}"
+        r"|\b(?:ak|as)-(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{24,}"
         r"|\b(?:pub|sub|sec)-c-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b"), "block"),
     # P51B8-C: Indian PAN / grouped Aadhaar are PII like the
     # card shape below — redacted, not blocked.
