@@ -113,7 +113,7 @@ async def test_provider_key_put_503s_with_invalid_master_key(auth_client, master
     r = await _put_key(auth_client)
     assert r.status_code == 503, r.text
     body = r.json()
-    assert "MASTER_KEY" in body["detail"]
+    assert "secret-keeping key is damaged" in body["detail"]
     assert body["error"]["code"]  # pinned envelope, not a bare 500
     assert body["detail"] == body["error"]["message"]
 
@@ -124,4 +124,4 @@ async def test_provider_key_put_503s_with_missing_master_key(auth_client, master
     _get_fernet.cache_clear()
     r = await _put_key(auth_client)
     assert r.status_code == 503, r.text
-    assert "MASTER_KEY not set" in r.json()["detail"]
+    assert "secret-keeping key is not set up" in r.json()["detail"]

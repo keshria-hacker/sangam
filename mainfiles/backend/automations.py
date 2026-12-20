@@ -75,14 +75,16 @@ def validate_automation(trigger: str, action: str) -> str | None:
     if not isinstance(trigger, str) or not isinstance(action, str):
         return ("Invalid trigger/action: both must be text. Use "
                 "hourly/weekly, daily/weekdays/weekends (optionally "
-                "@HH:MM UTC), or cron, with action "
+                "@HH:MM UTC), or a cron expression like "
+                "\"0 9 * * *\", with action "
                 "agent/chat/briefing/backup/dependency-brief.")
     trigger = trigger.strip()
     valid_triggers = {"hourly", "weekly"}
     if trigger not in valid_triggers and not _is_day_trigger(trigger) \
             and not _is_cron(trigger):
         return (f"Invalid trigger: {trigger}. Use hourly or weekly, "
-                "daily/weekdays/weekends (optionally @HH:MM UTC), or cron.")
+                "daily/weekdays/weekends (optionally @HH:MM UTC), "
+                "or a cron expression like \"0 9 * * *\".")
     if action not in {"agent", "chat", "briefing", "backup", "dependency-brief"}:
         return f"Invalid action: {action}. Use agent/chat/briefing/backup/dependency-brief."
     return None

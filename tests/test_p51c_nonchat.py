@@ -81,7 +81,7 @@ def test_document_plain_formats_and_hindi_filename(tmp_path, monkeypatch):
     r = client.post("/api/skills/documents/generate", headers=h,
                     json={"format": "exe", "title": "x"})
     assert r.status_code == 400
-    assert "docx, xlsx, pptx, pdf, md, txt and html" in r.json()["detail"]
+    assert "docx, xlsx, pptx, pdf, md, txt, html and csv" in r.json()["detail"]
 
 
 def test_document_plain_edit_roundtrip(tmp_path, monkeypatch):

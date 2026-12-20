@@ -676,7 +676,7 @@ async def generate_document_endpoint(payload: DocGenIn):
     if fmt not in EXTENSIONS:
         raise HTTPException(400, f"Unsupported format: {payload.format}. "
                             "Sangam can make docx, xlsx, pptx, pdf, md, "
-                            "txt and html files.")
+                            "txt, html and csv files.")
     try:
         data = await asyncio.to_thread(
             generate_document, fmt, payload.title,
@@ -717,7 +717,7 @@ async def edit_document_endpoint(payload: DocEditIn):
     if fmt not in EXTENSIONS:
         raise HTTPException(400, f"Unsupported format: {payload.format}. "
                             "Sangam can make docx, xlsx, pptx, pdf, md, "
-                            "txt and html files.")
+                            "txt, html and csv files.")
     # FIX16-SPEED: decode + edit in one thread hop. The decode ran
     # on the event loop (a near-8 MiB body is ~6 MiB of document,
     # ~16 ms of pure CPU here) while the edit already threaded.
