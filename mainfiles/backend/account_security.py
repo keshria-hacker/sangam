@@ -629,6 +629,11 @@ _PAT_BLOCKED_MUTATION_PATTERNS = (
     # admin-lite writes unchanged.
     re.compile(r"^/knowledge/extract$"),
     re.compile(r"^/chats/[^/]+/messages/[^/]+/drafts$"),
+    # P51B3-C: skill import preview fetches an arbitrary GitHub
+    # repo's files server-side (the hf/inspect fetch twin) —
+    # installing was session-only, previewing was not. Skill
+    # reads/drafts and ordinary admin-lite writes unchanged.
+    re.compile(r"^/skills/import/preview$"),
 )
 
 # Extra writes the "chat" scope allows on top of read.

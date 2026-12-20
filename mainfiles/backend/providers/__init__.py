@@ -773,6 +773,28 @@ async def _chat_approval(tool_call, *, db, user_id) -> bool:
             sensitive_setting = resolved in SENSITIVE_SETTINGS
         except Exception:  # noqa: BLE001 — unknown key: handler refuses
             sensitive_setting = False
+    # P51B3-C: ordinary file writes run live because they are
+    # journalled for undo — but a secret/persistence path (.env,
+    # .npmrc, .git/hooks/*) is never snapshotted, so overwriting
+    # it was a silent, unrecoverable delete. Those wait for Allow
+    # like a delete, and allow_always for ordinary writes does
+    # not cover them (the sensitive-setting rule). Argument-name
+    # spellings are judged like the set_setting key above.
+    if tool_call.name in ("write_file", "edit_file"):
+        try:
+            import re as _re
+
+            from backend.permission_policy import is_secret_file_path  # noqa: PLC0415
+
+            for arg_name, arg_value in (
+                    tool_call.arguments or {}).items():
+                if _re.sub(r"[^a-z0-9]", "",
+                           str(arg_name).lower()) == "path":
+                    sensitive_setting = sensitive_setting or \
+                        is_secret_file_path(str(arg_value or ""))
+                    break
+        except Exception:  # noqa: BLE001 — handler confines the path
+            pass
     if not user_id:
         return True
     gated = tool_call.name in CHAT_APPROVAL_TOOLS or sensitive_setting

@@ -24,7 +24,10 @@ import re
 # (name, pattern, severity) — severity "block" refuses the write,
 # "redact" replaces the match with [REDACTED] and lets it through.
 _PATTERNS: list[tuple[str, re.Pattern, str]] = [
-    ("private_key", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"), "block"),
+    # P51B3-C: PGP's header ends "PRIVATE KEY BLOCK-----" — the
+    # bare form never matched it, so a PGP private key was stored.
+    ("private_key", re.compile(
+        r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----"), "block"),
     ("bearer_token", re.compile(r"Bearer\s+[A-Za-z0-9\-._~+/=]{20,}"), "block"),
     ("api_key_assignment", re.compile(
         r"(?i)(api[_-]?key|secret|password|passwd|token)\s*[:=]\s*"
@@ -61,7 +64,55 @@ _PATTERNS: list[tuple[str, re.Pattern, str]] = [
     ("npm_token", re.compile(r"npm_[A-Za-z0-9]{30,}"), "block"),
     ("pypi_token", re.compile(r"pypi-[A-Za-z0-9_-]{30,}"), "block"),
     ("discord_token", re.compile(r"[MN][A-Za-z0-9_-]{23,}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,}"), "block"),
-    ("telegram_token", re.compile(r"\b\d{8,10}:[A-Za-z0-9_-]{35}\b"), "block"),
+    # P51B3-C: canonical telegram shape is AA + 30ish; the exact
+    # {35} here missed real-length bot tokens.
+    ("telegram_token", re.compile(r"\b\d{8,10}:AA[A-Za-z0-9_-]{30,}\b"),
+     "block"),
+    # P51B3-C parity with the canonical scrub list: these shapes
+    # were redacted from logs/errors but stored whole in memory —
+    # labelled secrets (colon/JSON/"is" forms; the value must
+    # contain a digit so "password is required" survives), URL
+    # userinfo passwords, Basic auth, session cookies, OTPs and
+    # the provider prefixes added to the canonical list since
+    # this one was written.
+    ("labelled_secret", re.compile(
+        r"(?i)(?<![A-Za-z0-9_])[\"']?(?:[a-z]{1,24}[_-])?"
+        r"(?:api[_-]?key|secret[_-]?access[_-]?key|secret[_-]?key|"
+        r"access[_-]?key|accountkey|password|passwd|passphrase|"
+        r"secret|token|credential)[\"']?\s*[:=]\s*[\"']?"
+        # 16-char floor: D-OPT9-10 pinned decision (short human
+        # passwords in notes are a deliberate storage choice).
+        r"(?=[^\s,'\";]*\d)[^\s,'\";]{16,}"), "block"),
+    ("labelled_secret_prose", re.compile(
+        r"(?i)\b(?:password|passwd|passphrase|api[ _-]?key|"
+        r"access[ _-]?token|client[ _-]?secret|secret|token)"
+        r"\s+is\s*[:=]?\s+(?=[^\s]*\d)[^\s]{16,}"), "block"),
+    ("url_userinfo_password", re.compile(
+        r"://[^/\s:@]+:[^/\s@]+@|://:[^/\s@]+@"), "block"),
+    ("basic_auth", re.compile(r"(?i)\bbasic\s+[A-Za-z0-9+/=]{8,}"),
+     "block"),
+    ("session_cookie", re.compile(
+        r"(?i)\b(?:sangam_session|sangam_csrf|session_id|sessionid|"
+        r"connect\.sid|laravel_session|flask_session|PHPSESSID)"
+        r"\s*=\s*[^\s;,]{8,}"), "block"),
+    ("otp_code", re.compile(
+        r"(?i)\b(?:otp|totp|pin|passcode|verification code|"
+        r"one[- ]time code)\s+(?:is\s*[:=]?\s+)?\d{4,8}\b"), "block"),
+    ("slack_app_token", re.compile(r"xapp-[A-Za-z0-9-]{10,}"), "block"),
+    ("stripe_webhook_secret", re.compile(r"whsec_[A-Za-z0-9]{16,}"),
+     "block"),
+    ("notion_token", re.compile(
+        r"\bntn_[A-Za-z0-9]{20,}\b|\bsecret_[A-Za-z0-9]{32,}\b"),
+     "block"),
+    ("supabase_token", re.compile(r"\bsbp_[A-Za-z0-9]{20,}\b"), "block"),
+    ("linear_token", re.compile(r"\blin_(?:api|oauth)_[A-Za-z0-9]{20,}\b"),
+     "block"),
+    ("vault_token", re.compile(r"\bhv[sb]\.[A-Za-z0-9_-]{20,}"), "block"),
+    ("xai_key", re.compile(r"\bxai-[A-Za-z0-9_-]{20,}"), "block"),
+    ("sangam_token", re.compile(
+        r"\bsg_(?:pat|page|embed)_[A-Za-z0-9_-]{16,}"), "block"),
+    ("twilio_key", re.compile(r"\bSK[0-9a-f]{32}\b"), "block"),
+    ("mailgun_key", re.compile(r"\bkey-[0-9a-f]{32}\b"), "block"),
     ("azure_connection", re.compile(r"(?i)AccountKey=[A-Za-z0-9+/=]{40,}"), "block"),
     ("gcp_service_account", re.compile(r'"type"\s*:\s*"service_account"'), "block"),
     ("crypto_private_key", re.compile(r"\b(0x)?[0-9a-fA-F]{64}\b(?=.*(?i:private|wallet|seed))|(?i:private|wallet|seed).*\b(0x)?[0-9a-fA-F]{64}\b"), "block"),
