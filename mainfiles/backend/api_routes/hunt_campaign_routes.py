@@ -279,7 +279,7 @@ async def _get_campaign(db: AsyncSession, campaign_id: str,
                         user_id: str) -> HuntCampaign:
     row = await db.get(HuntCampaign, campaign_id)
     if row is None or row.user_id != user_id:
-        raise HTTPException(status_code=404, detail="hunt campaign not found")
+        raise HTTPException(status_code=404, detail="That hunt could not be found — it may have been removed")
     return row
 
 
@@ -719,7 +719,7 @@ async def _advance_claimed(db, campaign, payload, user):  # noqa: PLR0912, PLR09
                    "from its last finished stage")
     if campaign.status == "done":
         raise HTTPException(status_code=422,
-                            detail="campaign is done; it cannot advance")
+                            detail="This hunt is already finished, so it cannot move on")
     if not payload.to_stage:
         raise HTTPException(status_code=422,
                             detail="Choose the stage to move to first.")
@@ -1129,7 +1129,7 @@ async def dupcheck_campaign(campaign_id: str, payload: DupcheckIn,
     if payload.finding_id:
         row = await db.get(HuntCampaignFinding, payload.finding_id)
         if row is None or row.campaign_id != campaign.id:
-            raise HTTPException(status_code=404, detail="finding not found")
+            raise HTTPException(status_code=404, detail="That finding could not be found — it may have been removed")
         findings = (await db.execute(
             select(HuntCampaignFinding)
             .where(HuntCampaignFinding.campaign_id == campaign.id)
@@ -1158,7 +1158,7 @@ async def record_learn(campaign_id: str, payload: LearnIn,
     if campaign.current_stage != "learn" and campaign.status != "done":
         raise HTTPException(
             status_code=422,
-            detail="learn records are written at the learn stage")
+            detail="Learning notes are added at the learn step — move the hunt there first")
     return await _record_learn(db, campaign, payload.approach,
                                payload.outcome, payload.detail)
 
@@ -1194,13 +1194,13 @@ async def check_campaign_render(campaign_id: str, payload: RenderCheckIn,
     if not campaign.report_json:
         raise HTTPException(
             status_code=422,
-            detail="no canonical report yet — render one first")
+            detail="There is no final report yet — make one first")
     try:
         report = json.loads(campaign.report_json)
     except (ValueError, RecursionError):
         raise HTTPException(
             status_code=422,
-            detail="stored canonical report is unreadable") from None
+            detail="The saved final report could not be read — make it again") from None
     try:
         result = check_render(report, payload.rendered, payload.format)
     except ValueError as exc:
@@ -1257,15 +1257,15 @@ async def execute_dry_run_plan(campaign_id: str, plan_id: str,
     plan = await db.get(HuntDryRunPlan, plan_id)
     if plan is None or plan.campaign_id != campaign.id \
             or plan.user_id != user.id:
-        raise HTTPException(status_code=404, detail="preview plan not found")
+        raise HTTPException(status_code=404, detail="That preview could not be found — make a new one")
     if plan.status == "executed":
         raise HTTPException(status_code=422,
-                            detail="plan already executed; a plan runs once")
+                            detail="This plan has already run — a plan runs only once")
     try:
         operations = json.loads(plan.operations_json or "[]")
     except (ValueError, RecursionError):
         raise HTTPException(status_code=422,
-                            detail="stored plan is unreadable") from None
+                            detail="The saved plan could not be read — make a new preview") from None
     # P39-STRESS: claim the plan conditionally in the same
     # transaction as its operations. The old read-check-write let
     # two concurrent executes both run the (destructive) ops; now
@@ -1282,7 +1282,7 @@ async def execute_dry_run_plan(campaign_id: str, plan_id: str,
     if not claimed.rowcount:
         await db.rollback()
         raise HTTPException(status_code=422,
-                            detail="plan already executed; a plan runs once")
+                            detail="This plan has already run — a plan runs only once")
     plan.status = "executed"
     executed: list[str] = []
     for operation in operations:
