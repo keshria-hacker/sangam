@@ -7688,22 +7688,7 @@ body[data-pref-show-message-times="true"] .msg.user .msg-meta{display:flex;}
 .brand-name{font-weight:650;}
 .msg.user .msg-content{font-size:var(--text-prose);}
 
-/* P51B7-D premium measured pass (REFERENCE-SPECS + DESIGN.md,
-   Chromium 1280x900 / 390x844, probe_p51b7_d_ui.py). Owner: design
-   output still not premium despite 122 references. Measured before:
-   (1) welcome group bottom-anchored — 386px void above the logo,
-   36px from key hints to composer; reference greeting+composer is
-   one centred group. (2) No base heading scale: unstyled tool
-   screens leaked the browser default h3 (16.38px/700 on Code)
-   beside styled 15px/600 (Documents/Templates), 17px/700
-   (Automations), 15px/700 (Files) — one screen, four heading
-   voices. (3) Suggestion rows border-soft #EAE0CC on paper
-   #F3EDE0 over artwork: boundary invisible, tappable area
-   unreadable for a beginner. (4) Phone model button 74px wide,
-   ~24px of name text: every real model name truncates to
-   "Moc…". (5) Design-your-Sangam control names ragged, so the
-   segmented controls start at a different x on every row.
-   (6) Settings group labels 11px, under the 12px meta floor. */
+/* P51B7-D premium measured pass; detail in docs record. */
 @media (min-width:641px){
   /* 1. Centre welcome + composer as one group on an empty chat.
      Auto margins split the free space; when the welcome is taller
@@ -7749,11 +7734,7 @@ h4{font-size:var(--text-body);font-weight:600;line-height:1.4;}
     overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 }
 
-/* P51B8-D measured (probe_p51b8_d_ui.py, record in
-   docs/planning/phase51/P51B8-D.md): toast top was 16px at every
-   width covering the tab strip (FIX11 below-chrome offset undone
-   by a later tidy block); 320px Send right edge 323px, clipped;
-   model/More menu text 11px under the 12px meta floor. */
+/* P51B8-D: toast below chrome, 320px Send fit, 12px menu floor. */
 .toast-container{top:60px;}
 @media (max-width:900px){
   .toast-container{top:calc(112px + env(safe-area-inset-top));}

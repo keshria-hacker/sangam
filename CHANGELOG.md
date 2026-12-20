@@ -1,5 +1,8 @@
 # Sangam changelog
 
+## Phase 51 batch 8 (2026-12-20, premium perfect depth, 5 agents A-E, no push/ZIP)
+Thinking duration one form + browser dictation clean + spoken maths/URL + transform chips + Continue abbreviations; Indic documents + sheet Indian-money SUM + plain voice/image status + Hindi instant twins; credential/Windows-destructive/ask-tier security + PAT status session-only + scrub parity + plain 422; measured UI toast below chrome + 320px Send fit + 12px menu floor probe 18/18; taskbar root cause fixed (pywebview smallest-icon upscale -> exact-DPI LoadImage/WM_SETICON, DIB<256), owner icon pick current detailed logo enlarged inner fill 0.95-0.97 at 16-48px, frozen first-open proved. Seam first-load 454,649 B gz, tests 65 passed isolated. Counts 729/4/0. Detail: docs/planning/phase51/P51B8-A..E.md and RESUME.md batch 8 entry.
+
 ## Phase 51 batch 7 (2026-12-20, premium perfect depth, 5 agents A-E, no push/ZIP)
 Taskbar icon full DPI ladder + bolder small sizes + chalk maskable/touch icons, one brand in desktop window (no written Sangam repeat), Thinking Connected-name + Continue joins + spoken-symbol dictation + user-language chips, real calendar dates + Hindi document scoring + plain feature states, measured premium UI (centred welcome, one heading voice, phone model room, aligned design controls), security credential/deploy/email tiers + PAT cached-only + scrub parity, structure clean, frozen first-open proved. Seam conflict A/E icon resolved keeping A superset; merged tests 61 passed isolated. Counts 729/4/0. Detail: docs/planning/phase51/P51B7-A..E.md and RESUME.md batch 7 entry.
 

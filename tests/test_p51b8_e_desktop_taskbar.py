@@ -24,6 +24,7 @@ his taskbar remains the final proof.
 from __future__ import annotations
 
 import os
+import re
 import struct
 import sys
 from pathlib import Path
@@ -214,3 +215,14 @@ def test_shell_wiring_shown_and_loaded_and_browser_never_opens():
     # (the other mention is the module docstring stating the rule).
     assert "self._opener = opener or webbrowser.open" in src
     assert src.count("webbrowser.open") == 2
+
+
+def test_owner_pick_inner_logo_enlarged_all_taskbar_sizes():
+    # Owner pick 2026-12-20: 1st/current detailed logo, inner logo
+    # bigger (less padding) at every taskbar size.
+    src = (_ROOT / "desktop" / "make_icon.py").read_text(encoding="utf-8")
+    fills = {int(s): float(f) for s, f in
+             re.findall(r"(?m)^\s+(\d+): \((0\.\d+),", src)}
+    for size in (16, 20, 24, 30, 32, 36, 40, 48):
+        assert fills[size] >= 0.94, (size, fills[size])
+    assert fills[256] >= 0.80

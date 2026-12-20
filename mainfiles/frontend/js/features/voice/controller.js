@@ -446,9 +446,6 @@ function insertDictated(el, text) {
     // P51B6-A: dictating inside "(…)" gained "( hello".
     // P51B7-B: "@/-/_/#" hug too ("user@ gmail"), and this lane
     // glued onto the word after the caret ("braveworld").
-    // P51B8-A: currency/markdown/closing marks hug too —
-    // "price $" + "500", "**" + "bold", "hello" + "”" and
-    // dictating before ":" all gained a stray space.
     const lead = before && !/[\s(\[{“‘"'@\-_#/$₹£€*`~^=+<>|\\]$/.test(before)
       && !/^[.,!?;:।%)\]}”’]/.test(text) ? ' ' : '';
     const trail = after && !/^[\s.,!?;:।%)\]}@\-_/”’"'*`]/.test(after)
@@ -472,9 +469,6 @@ function insertDictated(el, text) {
     // P51B6-A: "( hello )" — opening marks hug the dictated
     // words, and closing marks after the caret hug them too.
     // P51B7-B: "@/-/_/#" hug the dictated words both sides.
-    // P51B8-A: currency/markdown/closing marks hug too —
-    // "price $" + "500", "**" + "bold", "hello" + "”" and
-    // dictating before ":" all gained a stray space.
     const lead = before && !/[\s(\[{“‘"'@\-_#/$₹£€*`~^=+<>|\\]$/.test(before)
       && !/^[.,!?;:।%)\]}”’]/.test(text) ? ' ' : '';
     const trail = after && !/^[\s.,!?;:।%)\]}@\-_/”’"'*`]/.test(after)
@@ -559,11 +553,7 @@ function setDictState(s) {
   if (timerEl) timerEl.classList.toggle('hidden', s !== 'recording');
 }
 
-/** P51B8-A: the browser voice-typing lane delivered its raw
- * transcript — fillers, "full stop", "question mark" and lower-case
- * starts landed in the editable prompt, while the server lane
- * cleans all of that (dictation_cleanup.py). Same tidy, compact
- * mirror; interim captions stay raw (what is being heard). */
+/* P51B8-A: browser dictation tidy mirror. */
 function cleanBrowserDictation(raw) {
   let s = String(raw || '').trim();
   if (!s) return s;

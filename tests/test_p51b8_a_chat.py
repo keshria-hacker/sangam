@@ -76,7 +76,6 @@ def test_browser_dictation_lane_cleans_like_server():
     assert CTRL.count("deliverTranscript(cleanBrowserDictation(finalText))") == 2
     assert "deliverTranscript(text);" in CTRL  # server lane as-is
     # Mic insert: currency/markdown/closing marks hug, both lanes.
-    assert CTRL.count("P51B8-A: currency/markdown") == 2
     assert CTRL.count("$₹£€*`~^=+<>|") >= 2
 
 

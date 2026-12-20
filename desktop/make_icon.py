@@ -42,7 +42,9 @@ System.Drawing mishandles PNG frames in icons (ToBitmap throws /
 legacy defaults) while every loader reads DIB entries. Entries
 below 256 are DIB now; 256 stays PNG.
 
-Every size is rendered individually from the *cropped* mark in
+Owner pick (2026-12-20): the 1st/current detailed logo, with the
+inner logo enlarged to fill more of the tile (less padding) at
+every taskbar size. Every size is rendered individually from the *cropped* mark in
 ``mainfiles/frontend/assets/icon-512.png`` (the high-res current
 logo; cropping here means the icon is correct whether or not
 ``logo.png`` itself is pre-cropped): a chalk-paper tile (the
@@ -79,24 +81,24 @@ INK = (18, 16, 12)  # the mark's own near-black
 # and Explorer icon views up to the 256px jumbo entry, so the OS
 # picks an exact entry instead of resampling a neighbour (blur).
 SIZES = {
-    16: (0.92, 0.15, 0.55, 70),
-    20: (0.92, 0.14, 0.58, 65),
-    24: (0.91, 0.12, 0.60, 60),
-    30: (0.90, 0.11, 0.65, 55),
-    32: (0.90, 0.10, 0.68, 55),
-    36: (0.89, 0.09, 0.72, 50),
-    40: (0.88, 0.08, 0.75, 45),
-    48: (0.86, 0.06, 0.82, 40),
-    60: (0.84, 0.04, 0.88, 30),
-    64: (0.83, 0.03, 0.90, 30),
-    72: (0.82, 0.0, 0.92, 25),
-    80: (0.81, 0.0, 0.94, 20),
-    96: (0.80, 0.0, 0.96, 15),
-    120: (0.78, 0.0, 1.0, 10),
-    128: (0.77, 0.0, 1.0, 10),
-    144: (0.76, 0.0, 1.0, 0),
-    192: (0.74, 0.0, 1.0, 0),
-    256: (0.72, 0.0, 1.0, 0),
+    16: (0.95, 0.15, 0.55, 70),
+    20: (0.97, 0.14, 0.58, 65),
+    24: (0.97, 0.12, 0.60, 60),
+    30: (0.97, 0.11, 0.65, 55),
+    32: (0.96, 0.10, 0.68, 55),
+    36: (0.96, 0.09, 0.72, 50),
+    40: (0.95, 0.08, 0.75, 45),
+    48: (0.94, 0.06, 0.82, 40),
+    60: (0.92, 0.04, 0.88, 30),
+    64: (0.92, 0.03, 0.90, 30),
+    72: (0.90, 0.0, 0.92, 25),
+    80: (0.90, 0.0, 0.94, 20),
+    96: (0.88, 0.0, 0.96, 15),
+    120: (0.86, 0.0, 1.0, 10),
+    128: (0.86, 0.0, 1.0, 10),
+    144: (0.84, 0.0, 1.0, 0),
+    192: (0.82, 0.0, 1.0, 0),
+    256: (0.80, 0.0, 1.0, 0),
 }
 
 
@@ -233,7 +235,7 @@ def main() -> int:
     # maskable safe-zone circle (radius 40% of canvas).
     render_full_bleed(512, mark, 0.60).save(MASKABLE, format="PNG")
     print(f"Wrote {MASKABLE} ({MASKABLE.stat().st_size} bytes)")
-    render_full_bleed(192, mark, 0.78).save(TOUCH, format="PNG")
+    render_full_bleed(192, mark, 0.86).save(TOUCH, format="PNG")
     print(f"Wrote {TOUCH} ({TOUCH.stat().st_size} bytes)")
     return 0
 

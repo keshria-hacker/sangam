@@ -14,7 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 FE = ROOT / "mainfiles" / "frontend"
 CSS = (FE / "css" / "style.css").read_text(encoding="utf-8")
-BLOCK = CSS[CSS.index("P51B8-D measured"):]
+BLOCK = CSS[CSS.index("P51B8-D:"):]
 
 
 def test_toast_below_chrome_restored():
