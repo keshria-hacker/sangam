@@ -611,7 +611,7 @@ async def get_websearch(
     """Live web search. Works out of the box via DuckDuckGo (no key); the
     user's provider choice (Personalization) wins when configured."""
     if not q or not q.strip():
-        raise HTTPException(status_code=422, detail="Query (q) is required")
+        raise HTTPException(status_code=422, detail="Write what to search for first.")
     # FIX22-BACKEND: a 5,000-char query went straight upstream
     # (and into the in-flight cache key); refuse plainly first.
     if len(q.strip()) > 500:

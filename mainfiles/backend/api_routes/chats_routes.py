@@ -303,7 +303,7 @@ async def create_chat(request: Request, db: AsyncSession = Depends(get_db), curr
         except Exception:  # noqa: BLE001 — defaults never break creation
             pass
         if not isinstance(model_id, str) or not model_id:
-            raise PreEffectRefusal(400,"Model is required")
+            raise PreEffectRefusal(400,"Choose a model first.")
 
         model_info = get_catalog_model(model_id) or llm._resolve_model(model_id)
         if not model_info:

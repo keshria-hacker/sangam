@@ -115,7 +115,7 @@ async def _run_extraction(  # noqa: PLR0913 — the two endpoints' options
     """
     resolved = await _resolve_text(db, user_id, text, transcript_id)
     if not resolved:
-        raise HTTPException(status_code=422, detail="text or transcript_id is required")
+        raise HTTPException(status_code=422, detail="Write some text or pick a recording first.")
     result = await extract_llm.extract_facts_llm(
         resolved, db, chat_id=chat_id, user_id=user_id)
     if not result["model_used"]:
@@ -169,7 +169,7 @@ async def extract_memory_llm(
     (linking a model and retrying the same intent then works)."""
     if not payload.text.strip() and not payload.transcript_id:
         raise HTTPException(
-            status_code=422, detail="text or transcript_id is required")
+            status_code=422, detail="Write some text or pick a recording first.")
     from backend.llm import default_model_id  # noqa: PLC0415
 
     model = await default_model_id(db, user_id=user.id)
@@ -187,7 +187,7 @@ async def extract_memory_llm(
                 exc.status_code, str(exc.detail)) from exc
         if not resolved:
             raise PreEffectRefusal(
-                422, "text or transcript_id is required")
+                422, "Write some text or pick a recording first.")
         result = await _run_extraction(
             db, user.id, resolved, None,
             chat_id=payload.chat_id, upsert_entities=False,
@@ -260,7 +260,7 @@ async def extract_entities(
     claims too, budget only when a model is resolved)."""
     if not payload.text.strip() and not payload.transcript_id:
         raise HTTPException(
-            status_code=422, detail="text or transcript_id is required")
+            status_code=422, detail="Write some text or pick a recording first.")
     from backend.llm import default_model_id  # noqa: PLC0415
 
     model = await default_model_id(db, user_id=user.id)
@@ -278,7 +278,7 @@ async def extract_entities(
                 exc.status_code, str(exc.detail)) from exc
         if not resolved:
             raise PreEffectRefusal(
-                422, "text or transcript_id is required")
+                422, "Write some text or pick a recording first.")
         result = await _run_extraction(
             db, user.id, resolved, None,
             upsert_entities=True, heuristic_fallback=True)

@@ -891,7 +891,7 @@ async def create_watched_folder(
     raw_path = raw_path.strip() if isinstance(raw_path, str) else ""
     name = str((payload or {}).get("name") or "").strip()[:200]
     if not raw_path:
-        raise HTTPException(status_code=422, detail="path is required")
+        raise HTTPException(status_code=422, detail="Choose a folder or link first.")
     remote_branch = ""
     remote_path = ""
     try:
@@ -1171,7 +1171,7 @@ async def start_crawl(
         raise HTTPException(status_code=422,
                             detail="resume_job_id is too long")
     if not seed_url and not resume_job_id:
-        raise HTTPException(status_code=422, detail="seed_url is required")
+        raise HTTPException(status_code=422, detail="Paste a starting web address first.")
     if not payload.get("approved"):
         raise HTTPException(
             status_code=422, detail="Crawling requires explicit approval: pass approved: true"
