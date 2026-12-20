@@ -1,14 +1,22 @@
 # Desktop app requirement — recorded, NOT started (P39-DESKTOP-RECORD)
 
-> **Status update (2026-12-20, Phase 51 batch 21):** this is the
+> **Status update (2026-12-20, Phase 51 batch 22):** this is the
 > dated 2026-12-16 requirement record, kept as history. Since
 > then the shell was built (`desktop/`, PyInstaller + pywebview,
 > option C below), the owner confirmed the desktop application
 > and chat working (2026-12-20, not perfect), and Windows
 > install + Search like Claude/Muse was built in batch 20
-> (`desktop/install/` per-user installer + uninstaller, contract
-> tests 16/16 on Linux) — **Windows-unproven** until run on a
-> real Windows machine (HEAD `b22693dd`). Current truth:
+> and hardened in batch 21 (`desktop/install/` per-user installer
+> + uninstaller, contract tests 35 passed on Linux) —
+> **Windows-unproven** until run on a real Windows machine.
+> Batch 21 also fixed the spec bundling bypasses (Windows-
+> normalised matching, `config/` allowlist, frontend tracked
+> shape, symlink guards; clean tree bundles exactly the 374
+> tracked frontend+config files) and proved the frozen Linux
+> first-open with a fresh `SangamData` (welcome, register, login,
+> chat, code run, restart persistence, planted secrets excluded,
+> browser does not open); Windows GUI/taskbar stays owner-retest
+> proof (HEAD `1731978d`). Current truth:
 > `desktop/README.md`, `docs/planning/HANDOVER.md` §2/§5,
 > `docs/planning/RESUME.md` head. The gate text below is the
 > 2026-12-16 position, superseded for the after-round-50 ZIP and

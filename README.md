@@ -36,7 +36,7 @@ local model, your own provider keys, or no model at all.
   **Phase 51 is now in progress** (features working perfect first,
   then fuller customization — see
   [`docs/planning/PHASE51-PLAN.md`](docs/planning/PHASE51-PLAN.md);
-  batches 1–20 merged at `b22693dd`, batch 21 running at last update).
+  batches 1–21 merged at `1731978d`, batch 22 running at last update).
   Complete handover: [`docs/planning/HANDOVER.md`](docs/planning/HANDOVER.md);
   all 122 given links/projects:
   [`docs/planning/ALL_GIVEN_LINKS.md`](docs/planning/ALL_GIVEN_LINKS.md).
@@ -218,15 +218,23 @@ account. To update later, unzip the new ZIP fresh, rebuild, and keep
 your old `SangamData` folder and `.env` file together — they hold
 your data.
 
-**Install on Windows (built in Phase 51 batch 20 — Windows-unproven):**
+**Install on Windows (built in Phase 51 batch 20, hardened in
+batch 21 — Windows-unproven):**
 after building, double-click `desktop\install\install-sangam.bat`
 so Sangam installs like other desktop apps, per-user with no admin
 rights: shortcuts on the desktop and Start menu, findable by typing
 "Sangam" in Windows Search, listed in Settings → Apps, and an
 uninstall that removes the program but keeps your data unless you
-choose to delete it. Contract tests pass on Linux (16/16); this flow
-still has to be proved on a real Windows machine, and until then the
-build line above is the proved path. Full
+choose to delete it. Paths with spaces, a partly finished install
+(running it again repairs it), quiet mode and plain error messages
+were added in batch 21. Contract tests pass on Linux (35 passed);
+this flow still has to be proved on a real Windows machine, and
+until then the build line above is the proved path. The frozen
+desktop app itself was proved on Linux in batch 21 (fresh data
+folder: welcome, create account, login, chat, code run, restart
+keeps the account; private files planted in the tree were kept out
+of the bundle) — the Windows window and installer are the owner's
+retest. Full
 guide: [`desktop/README.md`](desktop/README.md); requirement and
 options:
 [`docs/planning/DESKTOP_APP_REQUIREMENT.md`](docs/planning/DESKTOP_APP_REQUIREMENT.md).

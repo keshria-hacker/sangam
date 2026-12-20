@@ -1,21 +1,26 @@
 # Phase 51+ plan (owner sequence 2026-12-19 23:26-23:31 IST)
 
-> Status (2026-12-20, batch 21): sequence steps 1–2 done (rounds
+> Status (2026-12-20, batch 22): sequence steps 1–2 done (rounds
 > 46–50, docs/cleanup, after-50 ZIP delivered; owner confirmed
-> desktop + chat working, not perfect). Phase 51 batches 1–20
-> merged at `b22693dd` (2,799 commits, 729/4/0, first-load pin
-> 454,961/455,000), batch 21 running. Batch 20: A/B/C/E/F/G/H
-> merged (G: Windows install + Search built in `desktop/install/`
-> — per-user, shortcuts, Settings → Apps, data-preserving
-> update/uninstall, contract tests 16/16 Linux,
-> **Windows-unproven**; H: tabs 368 PASS, journeys 37/37,
-> e2e 14/14 run 2, snake/Thinking/mic/transparent); D
-> desktop/frozen blocked 5th time, execution-risk notice despite
-> owner approval — spec bundling bypasses still unfixed. Owner
-> plan: ZIP 2026-12-20 23:00–24:00 IST only after proper testing
-> (frozen first-open, journeys, tabs, snake, Thinking, voice mic,
-> installer, fresh unzip) and the ZIP manifest exclusions in
-> `HANDOVER.md` §5 (re-simulated batch 21: only `.env.example` +
+> desktop + chat working, not perfect). Phase 51 batches 1–21
+> merged at `1731978d` (2,816 commits, 729/4/0, first-load pin
+> 454,845/455,000), batch 22 running. Batch 21: all 8 agents
+> merged, including D desktop/frozen after the owner approved
+> again — spec bundling bypasses fixed (Windows-normalised
+> matching, `config/` allowlist, frontend tracked shape, symlink
+> guards, clean tree exactly 374 tracked files) and frozen Linux
+> first-open proved with a fresh `SangamData` (ready 31.4s,
+> welcome, register 201, login, chat, code-run 42, restart 16.1s
+> login, planted secrets excluded, browser does not open);
+> G installer edge depth (spaces/brackets, partial-install
+> preflight + repair, quiet, plain stage-honest errors, 35
+> contract tests, **Windows-unproven**); H tabs 368 PASS,
+> journeys 37/37, e2e 14/14 run 4, snake/Thinking/mic/
+> transparent; seam 71 passed. Owner plan: ZIP 2026-12-20
+> 23:00–24:00 IST only after proper testing (journeys, tabs,
+> snake, Thinking, voice mic, installer, fresh unzip) and the
+> ZIP manifest exclusions in `HANDOVER.md` §5 (re-simulated
+> batch 22 at `1731978d`, 3,423 tracked: only `.env.example` +
 > `uploads/.gitkeep` exceptions). Installer flow in
 > `desktop/README.md`, verify on Windows. Live conference stays
 > future-only (below). No push/ZIP without his fresh word.
