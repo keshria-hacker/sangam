@@ -114,6 +114,7 @@ export function applyPreferences() {
   }
   const scale = Number(getSetting('uiScale')) || 1;
   document.body.style.setProperty('--ui-scale', String(scale));
+  document.documentElement.style.setProperty('--ui-scale', String(scale));
   document.documentElement.style.fontSize = `${Math.round(16 * scale)}px`;
   const font = safeFont(getSetting('customFontFamily'));
   if (font) document.body.style.setProperty('--font-body', `${font}ui-sans-serif, system-ui, sans-serif`);

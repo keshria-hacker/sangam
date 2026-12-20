@@ -16,7 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 FE = ROOT / "mainfiles" / "frontend"
 CSS = (FE / "css" / "style.css").read_text(encoding="utf-8")
-BLOCK = CSS[CSS.index("P51B7-D premium measured pass"):]
+BLOCK = CSS[CSS.index("P51B7-D premium measured pass"):CSS.index("P51B9-C:")]
 
 
 def test_welcome_composer_centred_group_desktop():
