@@ -1,5 +1,8 @@
 # Sangam changelog
 
+## Phase 51 batch 10 (2026-12-20, premium perfect depth, 5 agents A-E, no push/ZIP)
+Dictation code operators/spelled maths + transform chips + Continue joins + Temporary Thinking timer + plain tool steps; Hindi fraction amounts, bank Dr/Cr, month-name dates, plain no-engine states; RTL mirror + placeholder language-lag measured probe 24/24; taskbar icon exact 100-500%, LAN browser-open refused, packaged config/private-key excluded, frozen first-open proved; email/spend/publish/delete twins ask, openssl key blocked, scrub/PAT parity. Seam clean, first-load 454,267/455,000 B gz, new tests 27 passed isolated. Counts 729/4/0.
+
 ## Phase 51 batch 9 (2026-12-20, premium perfect depth, 5 agents A-E, no push/ZIP)
 Dictation comparisons/decimal/degrees/pairs + transform chips + Continue spacing + Thinking step-time; Hindi money/dates across documents-Analyze-sheet + plain media status + instant twins; customization extremes fit (interface size scales, roomy phone composer, a11y 44px floor) probe 25/25; taskbar exact 175/225/350% icon entries with enlarged detailed mark + live-DPI re-apply + 64-bit HWND; API-spelled email/spend/publish/delete ask rule + frozen first-open verified. Seam first-load 453,034 B gz, tests 26 passed isolated. Counts 729/4/0. Detail: docs/planning/phase51/P51B9-A..E.md and RESUME.md batch 9 entry.
 
