@@ -376,6 +376,10 @@ async def create_lesson(
 ):
     """Teacher agent produces a structured lesson on the topic."""
     _require_learn()
+    # P51B21-B: a spaces-only topic is the person's fixable
+    # mistake; say so before blaming the missing model.
+    if not payload.topic.strip():
+        raise HTTPException(status_code=400, detail="Empty topic.")
     # SG-0139 (D-SN-13): resolve the recipient ONCE; the same id is
     # passed to start_lesson and returned as the recipient, so the
     # record names the model the topic was actually sent to.
@@ -430,6 +434,10 @@ async def answer_feedback(
 ):
     """Tutor agent gives Socratic feedback on the learner's answer."""
     _require_learn()
+    if not payload.topic.strip():
+        raise HTTPException(status_code=400, detail="Empty topic.")
+    if not payload.lesson.strip():
+        raise HTTPException(status_code=400, detail="Empty lesson.")
     if not payload.answer.strip():
         raise HTTPException(status_code=400, detail="Empty answer.")
     model_id = await _model_id(payload.model, db, user_id=user.id)
@@ -458,6 +466,8 @@ async def create_outline(
 ):
     """Generate an editable lesson outline from a topic."""
     _require_learn()
+    if not payload.topic.strip():
+        raise HTTPException(status_code=400, detail="Empty topic.")
     from ..llm import stream_completion
 
     model_id = await _model_id(payload.model, db, user_id=user.id)
@@ -515,6 +525,10 @@ async def create_quiz(
 ):
     """Generate a quiz from a lesson."""
     _require_learn()
+    if not payload.topic.strip():
+        raise HTTPException(status_code=400, detail="Empty topic.")
+    if not payload.lesson.strip():
+        raise HTTPException(status_code=400, detail="Empty lesson.")
     from ..llm import stream_completion
 
     model_id = await _model_id(payload.model, db, user_id=user.id)
@@ -571,12 +585,33 @@ async def grade_quiz(payload: GradeIn, db: AsyncSession = Depends(get_db)):
     if len(payload.questions) != len(payload.answers):
         raise HTTPException(status_code=400, detail="Questions and answers count mismatch")
 
+    # P51B21-B: substring grading marked "a" correct for
+    # "Paris", "I don't know" correct for "no", and a blank
+    # answer correct against a blank expected answer (100%).
+    # Honest grading: normalised exact match, or the whole
+    # expected phrase as whole words inside a longer answer
+    # ("Paris" in "Paris, France"). A question with no correct
+    # answer to grade against refuses plainly — no invented mark.
+    import re as _re
+
+    def _norm(value) -> str:
+        text = _re.sub(r"[^\w\s]", " ", str(value or "").lower())
+        return " ".join(text.split())
+
     results = []
     correct = 0
-    for q, ans in zip(payload.questions, payload.answers):
-        expected = (q.get("answer") or "").strip().lower()
-        given = (ans or "").strip().lower()
-        is_correct = given == expected or (given and given in expected) or (expected and expected in given)
+    for index, (q, ans) in enumerate(
+            zip(payload.questions, payload.answers), start=1):
+        expected = _norm(q.get("answer"))
+        if not expected:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Question {index} has no correct answer "
+                       "to grade against.")
+        given = _norm(ans)
+        is_correct = bool(given) and (
+            given == expected
+            or f" {expected} " in f" {given} ")
         if is_correct:
             correct += 1
         results.append({

@@ -217,6 +217,11 @@ async def render_prompt_body(payload: PromptRenderIn,
     Stateless: nothing is stored and no use is counted. Missing
     required variables are named, never silently left or invented.
     """
+    # P51B21-B: a spaces-only body rendered "successfully" as
+    # spaces; creating the same prompt already refuses plainly.
+    if not payload.body.strip():
+        raise HTTPException(status_code=422,
+                            detail="Write the prompt text first.")
     rendered, missing = render_prompt(payload.body, payload.values)
     return {"body": rendered, "variables": parse_variables(payload.body),
             "missing": missing}
