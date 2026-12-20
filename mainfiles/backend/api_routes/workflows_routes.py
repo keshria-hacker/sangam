@@ -836,6 +836,13 @@ def _pat_workflow_guard(request: Request, definition: dict,
 async def create_workflow(payload: WorkflowCreateIn, request: Request,
                           db: AsyncSession = Depends(get_db),
                           user=Depends(get_current_user)):
+    # P51B19-B: a blank (spaces-only) name saved a workflow the
+    # person could not identify in their list; automations
+    # already refuse this plainly. Padded names are trimmed.
+    name = payload.name.strip()
+    if not name:
+        raise HTTPException(status_code=422,
+                            detail="Enter a workflow name.")
     try:
         validate_definition(payload.definition)
     except WorkflowError as exc:
@@ -858,7 +865,7 @@ async def create_workflow(payload: WorkflowCreateIn, request: Request,
         wf = Workflow(
             id=f"wf-{uuid.uuid4().hex[:12]}",
             user_id=user.id,
-            name=payload.name,
+            name=name,
             definition_json=json.dumps(payload.definition),
             trigger=payload.trigger,
             webhook_token=token_hash,
@@ -945,6 +952,10 @@ async def update_workflow(workflow_id: str, payload: WorkflowIn, request: Reques
     err = validate_workflow_trigger(payload.trigger)
     if err:
         raise HTTPException(status_code=422, detail=err)
+    name = payload.name.strip()
+    if not name:
+        raise HTTPException(status_code=422,
+                            detail="Enter a workflow name.")
     _pat_workflow_guard(
         request, payload.definition, payload.trigger, payload.enabled)
     changed = loads_or(seen[1], {}) != payload.definition
@@ -959,7 +970,7 @@ async def update_workflow(workflow_id: str, payload: WorkflowIn, request: Reques
             Workflow.enabled == seen[4],
             Workflow.updated_at == seen[5])
         .values(
-            name=payload.name,
+            name=name,
             definition_json=json.dumps(payload.definition),
             version=(seen[2] or 1) + 1 if changed else seen[2],
             trigger=payload.trigger, enabled=payload.enabled,

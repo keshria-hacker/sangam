@@ -1144,18 +1144,19 @@ async def create_media_job(payload: MediaJobIn, background_tasks: BackgroundTask
             raise HTTPException(status_code=403, detail=blocked)
     _validate_job_bounds(payload)
     if payload.kind not in JOB_KINDS:
-        raise HTTPException(status_code=422, detail=f"Unknown media job kind: {payload.kind}")
+        raise HTTPException(status_code=422, detail=(f"Unknown media job kind: {payload.kind}. "
+                        "Use one of: " + ", ".join(sorted(JOB_KINDS)) + "."))
     if payload.kind == "transcribe" and not payload.media_id:
-        raise HTTPException(status_code=422, detail="transcribe needs media_id")
+        raise HTTPException(status_code=422, detail="Choose the audio or video to transcribe first.")
     if payload.kind in ("video_frames", "video_summary") and not payload.media_id:
-        raise HTTPException(status_code=422, detail=f"{payload.kind} needs media_id")
+        raise HTTPException(status_code=422, detail="Choose the video first.")
     if payload.kind in ("tts", "dub") and not (payload.text or "").strip():
-        raise HTTPException(status_code=422, detail=f"{payload.kind} needs text")
+        raise HTTPException(status_code=422, detail="Write the words to speak first.")
     if payload.kind == "audiobook" and not (payload.text or "").strip() \
             and not payload.chapters:
-        raise HTTPException(status_code=422, detail="audiobook needs text or chapters")
+        raise HTTPException(status_code=422, detail="Add the book text or chapters first.")
     if payload.kind == "image" and not (payload.prompt or "").strip():
-        raise HTTPException(status_code=422, detail="image needs prompt")
+        raise HTTPException(status_code=422, detail="image needs a prompt describing what to generate")
     if payload.kind == "motion":
         _validate_motion_payload(payload)
     if payload.kind == "local_edit":

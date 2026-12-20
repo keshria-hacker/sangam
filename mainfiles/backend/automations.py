@@ -76,6 +76,133 @@ def _is_day_trigger(trigger: Any) -> bool:
     return isinstance(trigger, str) and _DAY_TRIGGER_RE.match(trigger.strip()) is not None
 
 
+# P51B19-B: deeper customer journey — a person writes "daily
+# 7am", "every day at 7 am", "every Monday at 9", "monthly 1st
+# 9:00", "every 2 hours" or "har roz subah 7 baje", and every
+# one was refused while "daily@07:00"/cron worked (workflow
+# schedules share this validator, so both journeys broke).
+# Same schedules, plain words. Impossible times/days and a
+# zero/oversized interval still refuse; a form with no stated
+# time ("every morning") is never given an invented one.
+_WEEKDAY_WORDS = {
+    "monday": 0, "mon": 0, "tuesday": 1, "tue": 1, "tues": 1,
+    "wednesday": 2, "wed": 2, "thursday": 3, "thu": 3,
+    "thur": 3, "thurs": 3, "friday": 4, "fri": 4,
+    "saturday": 5, "sat": 5, "sunday": 6, "sun": 6,
+    "somvaar": 0, "somwar": 0, "mangalvaar": 1, "mangalwar": 1,
+    "budhvaar": 2, "budhwar": 2, "guruvaar": 3, "guruwar": 3,
+    "shukravaar": 4, "shukrawar": 4, "shanivaar": 5,
+    "shaniwar": 5, "ravivaar": 6, "raviwar": 6,
+    "सोमवार": 0, "मंगलवार": 1, "बुधवार": 2, "गुरुवार": 3,
+    "शुक्रवार": 4, "शनिवार": 5, "रविवार": 6,
+}
+_TIME_WORD = r"(\d{1,2})(?::([0-5]\d))?\s*(am|pm)?"
+_NATURAL_DAY_RE = re.compile(
+    r"^(daily|every day|each day|weekdays|every weekday|"
+    r"weekends|every weekend|every morning|every evening|"
+    r"every night)(?:\s+at)?\s+" + _TIME_WORD + r"$")
+_NATURAL_WEEKDAY_RE = re.compile(
+    r"^(?:every\s+|weekly\s+)?([a-z\u0900-\u097f]+?)s?"
+    r"(?:\s+at)?\s+" + _TIME_WORD + r"$")
+_NATURAL_MONTHLY_RE = re.compile(
+    r"^(?:monthly|every month)(?:\s+on)?\s+"
+    r"(\d{1,2})(?:st|nd|rd|th)?(?:\s+at)?\s+" + _TIME_WORD + r"$")
+_NATURAL_EVERY_RE = re.compile(
+    r"^every\s+(\d{1,4})\s+(hours?|hrs?|minutes?|mins?)$")
+# Hindi: "har roz subah 7 baje", "roz shaam 7:30 baje",
+# "har somvaar subah 9 baje" (period word optional).
+_NATURAL_HINDI_RE = re.compile(
+    r"^(?:har\s+|हर\s+)?(roz|रोज़|रोज|[a-z\u0900-\u097f]+)"
+    r"(?:\s+(subah|shaam|sham|raat|dopahar|"
+    r"सुबह|शाम|रात|दोपहर))?"
+    r"\s+(\d{1,2})(?::([0-5]\d))?\s+(?:baje|बजे)$")
+_HINDI_PERIOD_PM = {"shaam", "sham", "raat", "dopahar",
+                    "शाम", "रात", "दोपहर"}
+
+
+def _clock(hour_s: str, minute_s: str | None,
+           meridiem: str | None) -> tuple[int, int] | None:
+    hour, minute = int(hour_s), int(minute_s or 0)
+    if meridiem:
+        if not 1 <= hour <= 12:
+            return None
+        hour = hour % 12 + (12 if meridiem == "pm" else 0)
+    elif hour > 23:
+        return None
+    return hour, minute
+
+
+def _natural_schedule(trigger: Any) -> tuple | None:
+    """Parse a plain-words trigger, or None.
+
+    Returns ("elapsed", timedelta) for every-N forms, or
+    ("wall", wanted_weekdays|None, month_day|None, hour,
+    minute) for wall-clock forms.
+    """
+    if not isinstance(trigger, str):
+        return None
+    text = " ".join(trigger.strip().lower().rstrip(".").split())
+    match = _NATURAL_EVERY_RE.match(text)
+    if match:
+        count, unit = int(match.group(1)), match.group(2)
+        if unit.startswith(("hour", "hr")):
+            if not 1 <= count <= 168:
+                return None
+            return ("elapsed", timedelta(hours=count))
+        if not 1 <= count <= 1440:
+            return None
+        return ("elapsed", timedelta(minutes=count))
+    match = _NATURAL_MONTHLY_RE.match(text)
+    if match:
+        clock = _clock(match.group(2), match.group(3),
+                       match.group(4))
+        day = int(match.group(1))
+        if clock is None or not 1 <= day <= 31:
+            return None
+        return ("wall", None, day, clock[0], clock[1])
+    match = _NATURAL_DAY_RE.match(text)
+    if match:
+        kind = match.group(1)
+        meridiem = match.group(4)
+        if meridiem is None and kind in ("every morning",):
+            meridiem = "am"
+        elif meridiem is None and kind in ("every evening",
+                                           "every night"):
+            meridiem = "pm"
+        clock = _clock(match.group(2), match.group(3), meridiem)
+        if clock is None:
+            return None
+        wanted = (range(5) if "weekday" in kind
+                  else (5, 6) if "weekend" in kind else range(7))
+        return ("wall", wanted, None, clock[0], clock[1])
+    match = _NATURAL_HINDI_RE.match(text)
+    if match and ("baje" in text or "बजे" in text):
+        who, period = match.group(1), match.group(2)
+        if who in ("roz", "रोज़", "रोज"):
+            wanted: Any = range(7)
+        elif who in _WEEKDAY_WORDS:
+            wanted = (_WEEKDAY_WORDS[who],)
+        else:
+            wanted = None
+        if wanted is not None:
+            meridiem = ("pm" if period in _HINDI_PERIOD_PM
+                        else "am" if period else None)
+            clock = _clock(match.group(3), match.group(4),
+                           meridiem)
+            if clock is None:
+                return None
+            return ("wall", wanted, None, clock[0], clock[1])
+    match = _NATURAL_WEEKDAY_RE.match(text)
+    if match and match.group(1) in _WEEKDAY_WORDS:
+        clock = _clock(match.group(2), match.group(3),
+                       match.group(4))
+        if clock is None:
+            return None
+        return ("wall", (_WEEKDAY_WORDS[match.group(1)],), None,
+                clock[0], clock[1])
+    return None
+
+
 def validate_automation(trigger: str, action: str) -> str | None:
     """Return error message or None if valid."""
     # P20-AUTO-AGENT: weak-model shapes (list trigger/action) crashed
@@ -91,10 +218,14 @@ def validate_automation(trigger: str, action: str) -> str | None:
     valid_triggers = {"hourly", "weekly"}
     if trigger.lower() not in valid_triggers \
             and not _is_day_trigger(trigger) \
+            and _natural_schedule(trigger) is None \
             and not _is_cron(trigger):
-        return (f"Invalid trigger: {trigger}. Use hourly or weekly, "
-                "daily/weekdays/weekends (optionally @HH:MM UTC), "
-                "or a cron expression like \"0 9 * * *\".")
+        return (f"Invalid trigger: {trigger}. Write it plainly, "
+                "like \"daily 7am\", \"every Monday at 9\", "
+                "\"monthly 1st 9:00\" or \"every 2 hours\" — or "
+                "use hourly/weekly, daily/weekdays/weekends "
+                "(optionally @HH:MM UTC), or a cron expression "
+                "like \"0 9 * * *\".")
     # P51B5-B: "0 9 31 2 *" (31 February) saved enabled and
     # simply never fired — a silent dead automation. Refuse a
     # cron whose day-of-month can never occur in its months
@@ -421,6 +552,11 @@ def parse_schedule(trigger: str, now: datetime | None = None,
     # P51B5-B: word triggers are case-insensitive ("Daily@9:00"
     # validates, so it must also schedule).
     lowered = trigger.lower() if isinstance(trigger, str) else trigger
+    natural = _natural_schedule(trigger)
+    if natural is not None and natural[0] == "elapsed":
+        # "every 2 hours" is elapsed time, like hourly: the
+        # wall-clock zone must not move it.
+        return now + natural[1]
     zone = automation_zone(tz_name)
     if zone is not None and lowered not in ("hourly", "weekly"):
         local_now = now.astimezone(zone)
@@ -468,6 +604,34 @@ def parse_schedule(trigger: str, now: datetime | None = None,
         # weekday(): Mon=0 .. Sun=6.
         wanted = (range(7) if kind == "daily"
                   else range(5) if kind == "weekdays" else (5, 6))
+        while candidate.weekday() not in wanted:
+            candidate += timedelta(days=1)
+        return candidate
+    if natural is not None:
+        _, wanted, month_day, hour, minute = natural
+        if month_day is not None:
+            # Monthly on a stated day; a month without that day
+            # (31st in February) is skipped, never clamped to a
+            # different day the person did not ask for.
+            year, month = now.year, now.month
+            for _ in range(24):
+                try:
+                    candidate = now.replace(
+                        year=year, month=month, day=month_day,
+                        hour=hour, minute=minute, second=0,
+                        microsecond=0)
+                except ValueError:
+                    candidate = None
+                if candidate is not None and candidate > now:
+                    return candidate
+                month += 1
+                if month > 12:
+                    year, month = year + 1, 1
+            return None
+        candidate = now.replace(hour=hour, minute=minute,
+                                second=0, microsecond=0)
+        if candidate <= now:
+            candidate += timedelta(days=1)
         while candidate.weekday() not in wanted:
             candidate += timedelta(days=1)
         return candidate
