@@ -72,7 +72,7 @@ function safeFont(name) {
   const clean = String(name || '').replace(/[^a-zA-Z0-9 \-]/g, '').trim().slice(0, 80);
   return clean ? `'${clean}', ` : '';
 }
-export function applyPreferences() {
+export function applyPreferences(options = {}) {
   for (const key of PREF_KEYS) {
     const value = getSetting(key);
     if (value === undefined || value === null) continue;
@@ -151,7 +151,7 @@ export function applyPreferences() {
   }
   applyAnnouncementBanner();
   syncChromeBottom();
-  applyPersonalization();
+  applyPersonalization(Boolean(options.fromResize));
   checkVersionNotices();
 }
 
@@ -171,9 +171,20 @@ export function sanitizeCssClient(css) {
     .filter((chunk) => chunk.trim() && !CSS_DANGEROUS.test(chunk) && !chunk.includes('<'))
     .join('').trim();
 }
-export function applyPersonalization() {
-  try { setLang(resolveInitialLang(getSetting('language'), navigator.languages)); } catch {}
-  try { setLabelOverrides(getSetting('labelOverrides') || '{}'); applyI18n(); } catch {}
+// SWARM-A: unchanged language+overrides skips i18n on resize;
+// overrides set before setLang = one full scan, not two.
+let lastI18nSig = null;
+export function applyPersonalization(fromResize = false) {
+  try {
+    const langCode = resolveInitialLang(getSetting('language'), navigator.languages);
+    const overrides = getSetting('labelOverrides') || '{}';
+    const signature = `${langCode}\0${overrides}`;
+    if (!(fromResize && signature === lastI18nSig)) {
+      setLabelOverrides(overrides);
+      if (setLang(langCode) !== langCode) applyI18n();
+      lastI18nSig = signature;
+    }
+  } catch {}
   let style = document.getElementById('sangam-custom-css');
   const css = getSetting('customCssEnabled') ? sanitizeCssClient(getSetting('customCss')) : '';
   if (!css) { style?.remove(); return; }
@@ -281,7 +292,18 @@ export function initAppearance() {
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
     if (getSetting('theme') === 'system') applyAppearance();
   });
-  window.addEventListener('resize', () => applyPreferences());
+  // SWARM-A: rAF-coalesce resize; width-only (artwork variant),
+  // height-only = mobile URL bar, chrome is RO-covered above.
+  let resizeRaf = 0;
+  let lastWidth = window.innerWidth;
+  window.addEventListener('resize', () => {
+    if (resizeRaf || window.innerWidth === lastWidth) return;
+    resizeRaf = requestAnimationFrame(() => {
+      resizeRaf = 0;
+      lastWidth = window.innerWidth;
+      applyPreferences({ fromResize: true });
+    });
+  }, { passive: true });
   document.addEventListener('sangam:settings-changed', (e) => {
     const key = e.detail?.key;
     applyPreferences();
