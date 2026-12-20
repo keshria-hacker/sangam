@@ -51,14 +51,15 @@ TITLEBAR_JS = r"""
     'html.sangam-desktop .app-shell{height:calc(100vh - var(--sangam-titlebar-h));',
     'height:calc(100dvh - var(--sangam-titlebar-h))}',
     '#sangam-titlebar{position:fixed;top:0;left:0;right:0;height:var(--sangam-titlebar-h);',
-    'z-index:2147483000;display:flex;align-items:stretch;user-select:none;',
+    'z-index:2147483000;display:flex;align-items:stretch;box-sizing:border-box;user-select:none;',
     '-webkit-user-select:none;background:var(--bg-surface,#F8F3E8);',
     'color:var(--text-primary,#262019);border-bottom:1px solid var(--border,transparent);',
     "font-family:var(--font-body,'Inter',ui-sans-serif,system-ui,sans-serif)}",
     '#sangam-titlebar .sg-drag{flex:none;display:flex;align-items:center;gap:8px;',
     'padding:0 8px 0 14px;min-width:0}',
     /* Chrome-style merged row: the real tab strip lives in this bar. */
-    '#sangam-titlebar #tabStrip{flex:1;min-width:0;height:var(--sangam-titlebar-h);',
+    '#sangam-titlebar #tabStrip{flex:1;min-width:0;box-sizing:border-box;',
+    'height:var(--sangam-titlebar-h);',
     'padding:4px 4px 0;border-bottom:none;background:transparent !important;',
     'align-items:flex-end;overflow:hidden}',
     '#sangam-titlebar #tabStrip .tab-list{overflow-x:auto;scrollbar-width:none}',
@@ -91,7 +92,27 @@ TITLEBAR_JS = r"""
     '.sg-resize[data-dir="se"]{bottom:0;right:0;width:10px;height:10px;cursor:nwse-resize}',
     '.sg-resize[data-dir="ne"]{top:0;right:0;width:10px;height:10px;cursor:nesw-resize}',
     '.sg-resize[data-dir="sw"]{bottom:0;left:0;width:10px;height:10px;cursor:nesw-resize}',
-    'html.sangam-maximized .sg-resize{display:none}'
+    'html.sangam-maximized .sg-resize{display:none}',
+    /* Chrome-style: empty row space drags the window, dblclick maximises. */
+    '#sangam-titlebar .sg-spacer{flex:1;min-width:24px;align-self:stretch}',
+    /* Inactive window: chrome quiets down (Windows/Chrome convention),
+       content untouched; close hover stays truthful. */
+    'html.sg-window-inactive #sangam-titlebar{color:var(--text-tertiary,var(--text-secondary,#8A7B5F))}',
+    'html.sg-window-inactive #sangam-titlebar .sg-mark{opacity:.55}',
+    'html.sg-window-inactive #sangam-titlebar .tab{opacity:.75}',
+    /* Title-bar menu (right-click the bar): desktop settings, plain. */
+    '#sg-window-menu{position:fixed;top:calc(var(--sangam-titlebar-h) + 4px);left:8px;',
+    'z-index:2147483001;min-width:248px;padding:6px;border-radius:10px;',
+    'background:var(--bg-elevated,var(--bg-surface,#F8F3E8));color:var(--text-primary,#262019);',
+    'border:1px solid var(--border,#DFD3BC);box-shadow:0 12px 32px rgba(38,32,25,.18);',
+    "font-family:var(--font-body,'Inter',ui-sans-serif,system-ui,sans-serif);font-size:13px}",
+    '#sg-window-menu button{display:flex;align-items:center;gap:8px;width:100%;',
+    'padding:8px 10px;border:none;border-radius:7px;background:transparent;',
+    'color:inherit;cursor:pointer;text-align:left;font:inherit}',
+    '#sg-window-menu button:hover,#sg-window-menu button:focus-visible{',
+    'background:var(--bg-hover,rgba(0,0,0,.06));outline:none}',
+    '#sg-window-menu .sg-check{width:14px;flex:none;text-align:center}',
+    '#sg-window-menu .sg-hint{margin-left:auto;color:var(--text-tertiary,var(--text-secondary,#8A7B5F));font-size:11px}'
   ].join('');
   document.head.appendChild(style);
 
@@ -121,6 +142,10 @@ TITLEBAR_JS = r"""
   var tabStrip = document.getElementById('tabStrip');
   if (tabStrip) {
     bar.insertBefore(tabStrip, bar.querySelector('.sg-controls'));
+    var spacer = document.createElement('div');
+    spacer.className = 'sg-spacer pywebview-drag-region';
+    spacer.setAttribute('aria-hidden', 'true');
+    tabStrip.appendChild(spacer);
     var syncTabs = function () {
       var shell = document.querySelector('.app-shell');
       var inApp = !!shell && !shell.hasAttribute('inert') &&
@@ -156,9 +181,148 @@ TITLEBAR_JS = r"""
   bar.querySelector('#sg-close').addEventListener('click', function () {
     if (api()) api().close_window();
   });
-  bar.querySelector('.sg-drag').addEventListener('dblclick', function () {
+  var toggleMax = function () {
     if (api()) api().toggle_maximize().then(window.__sangamSetMaximized);
+  };
+  bar.querySelector('.sg-drag').addEventListener('dblclick', toggleMax);
+  var spacerEl = bar.querySelector('.sg-spacer');
+  if (spacerEl) spacerEl.addEventListener('dblclick', toggleMax);
+  window.addEventListener('blur', function () {
+    document.documentElement.classList.add('sg-window-inactive');
   });
+  window.addEventListener('focus', function () {
+    document.documentElement.classList.remove('sg-window-inactive');
+  });
+
+  // Right-click the title bar: desktop settings in one plain menu
+  // (the Windows title-bar-menu convention, Sangam's own items).
+  // Toggles persist through the bridge; labels say when each applies.
+  var menu = null;
+  var closeMenu = function () {
+    if (menu) { menu.remove(); menu = null; }
+    document.removeEventListener('pointerdown', menuOutside, true);
+  };
+  var menuOutside = function (ev) {
+    if (menu && !menu.contains(ev.target)) closeMenu();
+  };
+  var openMenu = function () {
+    closeMenu();
+    if (!api()) return;
+    api().get_desktop_prefs().then(function (prefs) {
+      menu = document.createElement('div');
+      menu.id = 'sg-window-menu';
+      menu.setAttribute('role', 'menu');
+      menu.setAttribute('aria-label', 'Desktop window settings');
+      var items = [
+        ['always_on_top', 'Always on top', ''],
+        ['start_maximized', 'Start maximized', 'next start'],
+        ['remember_window', 'Remember window size and place', ''],
+        ['fullscreen', 'Full screen', 'F11'],
+        ['minimize', 'Minimize', ''],
+        ['close', 'Close Sangam', '']
+      ];
+      items.forEach(function (item) {
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.setAttribute('role', 'menuitemcheckbox');
+        var on = item[0] === 'fullscreen' ? !!window.__sgFullscreen : !!prefs[item[0]];
+        btn.setAttribute('aria-checked', String(on));
+        btn.innerHTML = '<span class="sg-check" aria-hidden="true">' +
+          (on ? '\u2713' : '') + '</span><span></span>' +
+          (item[2] ? '<span class="sg-hint"></span>' : '');
+        btn.children[1].textContent = item[1];
+        if (item[2]) btn.children[2].textContent = item[2];
+        btn.addEventListener('click', function () {
+          if (item[0] === 'fullscreen') {
+            api().toggle_fullscreen().then(function (fs) {
+              window.__sgFullscreen = !!fs; closeMenu();
+            });
+          } else if (item[0] === 'minimize') {
+            closeMenu(); api().minimize_window();
+          } else if (item[0] === 'close') {
+            closeMenu(); api().close_window();
+          } else {
+            api().set_desktop_pref(item[0], !prefs[item[0]]).then(openMenu);
+          }
+        });
+        menu.appendChild(btn);
+      });
+      document.body.appendChild(menu);
+      document.addEventListener('pointerdown', menuOutside, true);
+      var first = menu.querySelector('button');
+      if (first) first.focus();
+    });
+  };
+  bar.addEventListener('contextmenu', function (ev) {
+    if (ev.target.closest('[role="tab"], .tab-add')) return;  // tabs keep their menu
+    ev.preventDefault();
+    openMenu();
+  });
+
+  // Desktop-only keys (the browser owns these in web mode, so they
+  // live here, never in the rebindable web shortcut set): Chrome tab
+  // keys + F11. Ctrl+W closes the active tab, never the whole app.
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key === 'Escape' && menu) { ev.preventDefault(); closeMenu(); return; }
+    if (ev.key === 'F11') {
+      ev.preventDefault();
+      if (api()) api().toggle_fullscreen().then(function (fs) {
+        window.__sgFullscreen = !!fs;
+      });
+      return;
+    }
+    if (ev.key === 'Escape' && window.__sgFullscreen) {
+      ev.preventDefault();
+      if (api()) api().toggle_fullscreen().then(function (fs) {
+        window.__sgFullscreen = !!fs;
+      });
+      return;
+    }
+    var mod = ev.ctrlKey || ev.metaKey;
+    if (!mod || ev.altKey) return;
+    var tabs = Array.prototype.slice.call(
+      bar.querySelectorAll('#tabStrip [role="tab"]'));
+    var key = ev.key.toLowerCase();
+    if (key === 't' && !ev.shiftKey) {
+      var add = document.getElementById('tabAdd');
+      if (add && !document.documentElement.classList.contains('sg-tabs-hidden')) {
+        ev.preventDefault(); add.click();
+      }
+    } else if (key === 'w' && !ev.shiftKey) {
+      var active = bar.querySelector('#tabStrip [role="tab"][aria-selected="true"]');
+      var closeBtn = active && active.querySelector('.tab-close');
+      if (closeBtn) { ev.preventDefault(); closeBtn.click(); }
+    } else if (ev.key === 'Tab' && tabs.length) {
+      ev.preventDefault();
+      var i = tabs.findIndex(function (t) {
+        return t.getAttribute('aria-selected') === 'true';
+      });
+      var next = tabs[(i + (ev.shiftKey ? -1 : 1) + tabs.length) % tabs.length];
+      if (next) next.click();
+    } else if (/^[1-9]$/.test(ev.key) && tabs.length) {
+      ev.preventDefault();
+      var target = ev.key === '9' ? tabs[tabs.length - 1] : tabs[Number(ev.key) - 1];
+      if (target) target.click();
+    }
+  }, true);
+
+  // Make the desktop keys discoverable in Sangam's own shortcuts list.
+  var grid = document.querySelector('#shortcutsOverlay .shortcuts-grid');
+  if (grid && !grid.querySelector('[data-sg-desktop-keys]')) {
+    [['Ctrl', 'T', 'Open a new tab (desktop)'],
+     ['Ctrl', 'W', 'Close the current tab (desktop)'],
+     ['Ctrl', 'Tab', 'Next tab (desktop)'],
+     ['F11', '', 'Full screen (desktop)']].forEach(function (row) {
+      var div = document.createElement('div');
+      div.className = 'shortcut-row';
+      div.setAttribute('data-sg-desktop-keys', '1');
+      div.innerHTML = '<kbd></kbd>' + (row[1] ? '<kbd></kbd>' : '') + '<span></span>';
+      div.children[0].textContent = row[0];
+      if (row[1]) { div.children[1].textContent = row[1]; div.children[2].textContent = row[2]; }
+      else div.children[1].textContent = row[2];
+      grid.appendChild(div);
+    });
+  }
 
   // Edge/corner resize handles for the frameless window.
   ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'].forEach(function (dir) {
@@ -308,23 +472,49 @@ SPLASH_HTML = r"""<!DOCTYPE html>
 <main>
   <div class="logo" aria-hidden="true">S</div>
   <h1>Sangam</h1>
-  <p id="sg-status">Starting Sangam&hellip;</p>
-  <div class="spinner" aria-hidden="true"></div>
+  <p id="sg-status" role="status" aria-live="polite">Starting Sangam&hellip;</p>
+  <div class="spinner" id="sg-spinner" aria-hidden="true"></div>
+  <button type="button" id="sg-close-main" hidden
+    style="padding:9px 18px;border:1px solid var(--border);border-radius:9px;
+    background:var(--bg-surface);color:var(--text-primary);font:inherit;
+    font-size:14px;cursor:pointer">Close Sangam</button>
 </main>
 <script>
   function sgApi(){ return (window.pywebview && window.pywebview.api) || null; }
   document.getElementById('sg-min').addEventListener('click', function(){
     if (sgApi()) sgApi().minimize_window();
   });
-  document.getElementById('sg-max').addEventListener('click', function(){
-    if (sgApi()) sgApi().toggle_maximize();
+  var sgMax = document.getElementById('sg-max');
+  var sgIconMax = sgMax.innerHTML;
+  sgMax.addEventListener('click', function(){
+    if (sgApi()) sgApi().toggle_maximize().then(function (maximized) {
+      sgMax.innerHTML = maximized
+        ? '<svg viewBox="0 0 10 10" aria-hidden="true"><rect x="2.5" y="0.5" width="7" height="7" fill="none" stroke="currentColor"/><path d="M0.5 2.5v7h7" fill="none" stroke="currentColor"/></svg>'
+        : sgIconMax;
+      sgMax.setAttribute('aria-label', maximized ? 'Restore' : 'Maximize');
+      sgMax.title = maximized ? 'Restore' : 'Maximize';
+    });
+  });
+  document.querySelector('.sg-drag').addEventListener('dblclick', function(){
+    sgMax.click();
+  });
+  document.getElementById('sg-close-main').addEventListener('click', function(){
+    if (sgApi()) sgApi().close_window();
   });
   document.getElementById('sg-close').addEventListener('click', function(){
     if (sgApi()) sgApi().close_window();
   });
-  window.__sangamSplashStatus = function (text) {
+  window.__sangamSplashStatus = function (text, kind) {
     var el = document.getElementById('sg-status');
     if (el) el.textContent = text;
+    if (kind === 'error') {
+      // Plain failure state: spinner stops (it is not still working),
+      // the one useful action appears and takes focus.
+      var spinner = document.getElementById('sg-spinner');
+      if (spinner) spinner.hidden = true;
+      var close = document.getElementById('sg-close-main');
+      if (close) { close.hidden = false; close.focus(); }
+    }
   };
 </script>
 </body>

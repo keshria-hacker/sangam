@@ -529,6 +529,102 @@ def load_window_state(state_dir: Path) -> dict:
     return state
 
 
+DESKTOP_PREF_DEFAULTS = {
+    "always_on_top": False,
+    "start_maximized": False,
+    "remember_window": True,
+}
+
+
+def load_desktop_prefs(state_dir: Path) -> dict:
+    """Desktop-only preferences (title-bar menu), validated.
+
+    Unknown keys and non-bool values are dropped, never trusted: this
+    file is user-editable and a corrupt value must not break launch.
+    """
+    prefs = dict(DESKTOP_PREF_DEFAULTS)
+    try:
+        saved = json.loads((state_dir / "desktop-prefs.json").read_text(encoding="utf-8"))
+    except Exception:
+        return prefs
+    if isinstance(saved, dict):
+        for key in prefs:
+            if isinstance(saved.get(key), bool):
+                prefs[key] = saved[key]
+    return prefs
+
+
+def save_desktop_prefs(state_dir: Path, prefs: dict) -> dict:
+    clean = {k: bool(prefs.get(k, v)) for k, v in DESKTOP_PREF_DEFAULTS.items()}
+    try:
+        state_dir.mkdir(parents=True, exist_ok=True)
+        (state_dir / "desktop-prefs.json").write_text(json.dumps(clean), encoding="utf-8")
+    except OSError:
+        pass
+    return clean
+
+
+def clamp_to_screens(state: dict, screens) -> dict:
+    """Keep a restored window reachable on a currently-attached screen.
+
+    Saved x/y from a disconnected monitor (or a docked laptop opened
+    undocked) would otherwise restore Sangam invisibly off-screen —
+    the classic desktop-app "it opened but I can't see it" defect.
+    ``screens`` is an iterable of (x, y, width, height); empty/unknown
+    leaves the state untouched. A window counts as reachable when a
+    usable slice (at least 160x40 of its top area) overlaps a screen;
+    otherwise it is centred on the first screen.
+    """
+    rects = []
+    for scr in screens or []:
+        try:
+            x, y, w, h = (int(scr[0]), int(scr[1]), int(scr[2]), int(scr[3]))
+        except Exception:
+            continue
+        if w > 0 and h > 0:
+            rects.append((x, y, w, h))
+    if not rects or state.get("x") is None or state.get("y") is None:
+        return state
+    x, y = int(state["x"]), int(state["y"])
+    w, h = int(state["width"]), int(state["height"])
+    for sx, sy, sw, sh in rects:
+        overlap_w = min(x + w, sx + sw) - max(x, sx)
+        # Title bar must be grabbable: top 40px on a screen.
+        if overlap_w >= 160 and sy <= y < sy + sh - 8:
+            return state
+    sx, sy, sw, sh = rects[0]
+    out = dict(state)
+    out["width"] = min(w, sw)
+    out["height"] = min(h, sh)
+    out["x"] = sx + max(0, (sw - out["width"]) // 2)
+    out["y"] = sy + max(0, (sh - out["height"]) // 2)
+    return out
+
+
+def merge_closing_state(previous: dict, geometry: dict, *, maximized: bool,
+                        remember: bool = True) -> dict:
+    """State to save on close.
+
+    Closing while maximized must keep the pre-maximize size/position
+    as the restore geometry — saving the maximized rectangle makes
+    "restore" after relaunch a full-screen-sized window. When the
+    user turned remember-window off, only the maximized flag (an
+    explicit start choice via prefs, not geometry) is dropped too:
+    next launch is the calm default.
+    """
+    if not remember:
+        return {"width": DEFAULT_WIDTH, "height": DEFAULT_HEIGHT,
+                "x": None, "y": None, "maximized": False}
+    if maximized:
+        return {"width": previous["width"], "height": previous["height"],
+                "x": previous.get("x"), "y": previous.get("y"),
+                "maximized": True}
+    return {"width": geometry.get("width", previous["width"]),
+            "height": geometry.get("height", previous["height"]),
+            "x": geometry.get("x"), "y": geometry.get("y"),
+            "maximized": False}
+
+
 def save_window_state(state_dir: Path, state: dict) -> None:
     try:
         state_dir.mkdir(parents=True, exist_ok=True)
@@ -572,10 +668,15 @@ class WindowBridge:
     local-file or protocol-handler launcher.
     """
 
-    def __init__(self, opener: Callable[[str], object] | None = None):
+    def __init__(self, opener: Callable[[str], object] | None = None,
+                 prefs: dict | None = None,
+                 prefs_sink: Callable[[dict], object] | None = None):
         self.window = None
         self.maximized = False
+        self.fullscreen = False
         self._opener = opener or webbrowser.open
+        self.prefs = {**DESKTOP_PREF_DEFAULTS, **(prefs or {})}
+        self._prefs_sink = prefs_sink
 
     def bind(self, window) -> None:
         self.window = window
@@ -598,6 +699,39 @@ class WindowBridge:
             self.maximized = True
         return self.maximized
 
+    def toggle_fullscreen(self) -> bool:
+        """F11 / title-bar menu. Returns the new fullscreen state.
+        Guarded: a backend without fullscreen leaves state truthful."""
+        if self.window is None:
+            return self.fullscreen
+        toggle = getattr(self.window, "toggle_fullscreen", None)
+        if toggle is None:
+            return self.fullscreen
+        try:
+            toggle()
+        except Exception:
+            return self.fullscreen
+        self.fullscreen = not self.fullscreen
+        return self.fullscreen
+
+    def get_desktop_prefs(self) -> dict:
+        return dict(self.prefs)
+
+    def set_desktop_pref(self, key, value) -> dict:
+        """Title-bar menu toggles. Allowlist + bool only; always-on-top
+        applies live when the backend supports it, the rest apply on
+        next launch / close (stated in the menu labels)."""
+        if key not in DESKTOP_PREF_DEFAULTS or not isinstance(value, bool):
+            return dict(self.prefs)
+        self.prefs[key] = value
+        if key == "always_on_top" and self.window is not None:
+            with contextlib.suppress(Exception):
+                self.window.on_top = value
+        if self._prefs_sink is not None:
+            with contextlib.suppress(Exception):
+                self._prefs_sink(dict(self.prefs))
+        return dict(self.prefs)
+
     def close_window(self) -> bool:
         if self.window is None:
             return False
@@ -618,7 +752,7 @@ class WindowBridge:
             return None
 
     def resize_to(self, width, height, x, y) -> bool:
-        if self.window is None or self.maximized:
+        if self.window is None or self.maximized or self.fullscreen:
             return False
         try:
             width, height, x, y = clamp_geometry(int(width), int(height), int(x), int(y))
@@ -643,10 +777,11 @@ class WindowBridge:
 # ----------------------------------------------------------------- main
 
 
-def _splash_status(window, text: str) -> None:
+def _splash_status(window, text: str, kind: str = "progress") -> None:
     with contextlib.suppress(Exception):
         window.evaluate_js(
-            f"window.__sangamSplashStatus && window.__sangamSplashStatus({json.dumps(text)})"
+            "window.__sangamSplashStatus && "
+            f"window.__sangamSplashStatus({json.dumps(text)}, {json.dumps(kind)})"
         )
 
 
@@ -733,9 +868,19 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915 - one launch se
         backend_proc = start_backend(root, host=host, port=port)
         lock.claim(port)
 
-    bridge = WindowBridge()
+    prefs = load_desktop_prefs(state_dir)
+    bridge = WindowBridge(prefs=prefs,
+                          prefs_sink=lambda p: save_desktop_prefs(state_dir, p))
     geometry = load_window_state(state_dir)
-    bridge.maximized = bool(geometry["maximized"])
+    if not prefs["remember_window"]:
+        geometry = {"width": DEFAULT_WIDTH, "height": DEFAULT_HEIGHT,
+                    "x": None, "y": None, "maximized": False}
+    else:
+        screens = []
+        with contextlib.suppress(Exception):
+            screens = [(s.x, s.y, s.width, s.height) for s in webview.screens]
+        geometry = clamp_to_screens(geometry, screens)
+    bridge.maximized = bool(geometry["maximized"] or prefs["start_maximized"])
 
     webview.settings["ALLOW_DOWNLOADS"] = True
     # Outside links are handled by the injected title-bar script via
@@ -754,6 +899,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915 - one launch se
         frameless=True,
         easy_drag=False,  # drag only from the title bar strip
         shadow=True,
+        on_top=prefs["always_on_top"],
         maximized=bridge.maximized,
         background_color="#F3EDE0",  # chalk paper, matches splash
         text_select=True,  # chat text must stay selectable/copyable
@@ -794,13 +940,8 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915 - one launch se
         geo = bridge.window_geometry() or {}
         save_window_state(
             state_dir,
-            {
-                "width": geo.get("width", geometry["width"]),
-                "height": geo.get("height", geometry["height"]),
-                "x": geo.get("x"),
-                "y": geo.get("y"),
-                "maximized": bridge.maximized,
-            },
+            merge_closing_state(geometry, geo, maximized=bridge.maximized,
+                                remember=bridge.prefs["remember_window"]),
         )
         if backend_proc is not None:
             stop_backend(backend_proc)
@@ -828,6 +969,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915 - one launch se
                 "Sangam stopped while starting. Close this window and "
                 "open Sangam again. If it keeps happening, the log "
                 "SangamData/logs/desktop-backend.log says why.",
+                "error",
             )
         else:
             _splash_status(
@@ -835,6 +977,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915 - one launch se
                 "Sangam is taking unusually long to start. Keep this "
                 "window open a little longer, or close it and open "
                 "Sangam again.",
+                "error",
             )
 
     # Real Windows .ico only — frontend/favicon.ico is SVG markup

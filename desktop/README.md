@@ -80,10 +80,22 @@ Useful flags: `--lan` / `--no-lan` (phone linking, same decision as
   instead of closing your other app.
 - A splash window shows instantly ("Starting Sangam…") while the
   backend warms up, then swaps to Sangam. Never a dead white window.
-- The window is frameless with Sangam's own slim title bar: drag it
-  to move, double-click to maximize, drag any edge to resize. The bar
+- The window is frameless with Sangam's own slim title bar, merged
+  Chrome-style with Sangam's tabs in one row and minimize / maximize /
+  close at the right end: drag any empty part of the row to move,
+  double-click it to maximize, drag any edge to resize. The bar
   paints from Sangam's own theme, so light/dark/custom designs
-  recolour it too. Window size/position are remembered.
+  recolour it too, and it quiets down when the window is inactive.
+  Window size/position are remembered — and if you unplug a monitor,
+  Sangam reopens on a screen you can actually see, never off-screen.
+- **Right-click the title bar** for desktop settings: Always on top,
+  Start maximized, Remember window size and place, Full screen.
+- **Desktop keys:** `Ctrl+T` new tab, `Ctrl+W` close the current tab
+  (never the whole app), `Ctrl+Tab` / `Ctrl+Shift+Tab` switch tabs,
+  `Ctrl+1`–`Ctrl+9` go to a tab, `F11` full screen (`Esc` leaves it).
+  These are desktop-only — in a browser those keys belong to the
+  browser — and they are listed in Sangam's Keyboard shortcuts panel
+  when you run the desktop app.
 - Login, theme and customization persist between launches (the
   webview storage lives with your Sangam data, not in a temp folder).
 - Opening Sangam again while it is running opens a second window on

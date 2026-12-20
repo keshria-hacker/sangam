@@ -540,3 +540,91 @@ def test_titlebar_is_one_chrome_style_merged_tab_row():
     assert "insertBefore(tabStrip" in TITLEBAR_JS  # real strip moved
     assert "sg-tabs-hidden" in TITLEBAR_JS  # welcome/login: no tabs
     assert "#sangam-titlebar #tabStrip" in TITLEBAR_JS
+
+
+# ------------------------------------------------------- P51-A premium
+
+
+def test_clamp_to_screens_rescues_offscreen_window():
+    state = {"width": 1280, "height": 820, "x": 4000, "y": 200, "maximized": False}
+    out = shell.clamp_to_screens(state, [(0, 0, 1920, 1080)])
+    assert 0 <= out["x"] and out["x"] + out["width"] <= 1920
+    assert 0 <= out["y"] and out["y"] + out["height"] <= 1080
+    # Reachable window (second monitor) is left exactly where it was.
+    on_second = {"width": 1000, "height": 700, "x": 2000, "y": 100, "maximized": False}
+    assert shell.clamp_to_screens(on_second, [(0, 0, 1920, 1080), (1920, 0, 1920, 1080)]) == on_second
+    # Unknown screens / no saved position: untouched, never a crash.
+    assert shell.clamp_to_screens(state, []) == state
+    assert shell.clamp_to_screens({**state, "x": None}, [(0, 0, 800, 600)])["x"] is None
+    # Title bar above the screen top is not grabbable -> rescued.
+    above = {**state, "x": 100, "y": -500}
+    assert shell.clamp_to_screens(above, [(0, 0, 1920, 1080)])["y"] >= 0
+
+
+def test_merge_closing_state_maximized_keeps_restore_geometry():
+    previous = {"width": 1100, "height": 700, "x": 50, "y": 60, "maximized": False}
+    full = {"width": 1920, "height": 1040, "x": 0, "y": 0}
+    merged = shell.merge_closing_state(previous, full, maximized=True)
+    assert merged == {**previous, "maximized": True}  # restore size kept
+    normal = shell.merge_closing_state(previous, full, maximized=False)
+    assert normal["width"] == 1920 and normal["maximized"] is False
+    forgotten = shell.merge_closing_state(previous, full, maximized=True, remember=False)
+    assert forgotten == {"width": shell.DEFAULT_WIDTH, "height": shell.DEFAULT_HEIGHT,
+                         "x": None, "y": None, "maximized": False}
+
+
+def test_desktop_prefs_validated_and_bridge_allowlist(tmp_path):
+    assert shell.load_desktop_prefs(tmp_path) == shell.DESKTOP_PREF_DEFAULTS
+    (tmp_path / "desktop-prefs.json").write_text(
+        json.dumps({"always_on_top": True, "start_maximized": "yes", "evil": True}),
+        encoding="utf-8")
+    prefs = shell.load_desktop_prefs(tmp_path)
+    assert prefs["always_on_top"] is True
+    assert prefs["start_maximized"] is False  # non-bool dropped
+    assert "evil" not in prefs
+
+    saved = []
+    bridge = shell.WindowBridge(opener=lambda _u: None, prefs=prefs,
+                                prefs_sink=saved.append)
+    window = FakeWindow()
+    window.on_top = False
+    bridge.bind(window)
+    assert bridge.set_desktop_pref("always_on_top", False)["always_on_top"] is False
+    assert window.on_top is False  # applied live
+    assert saved and saved[-1]["always_on_top"] is False
+    # Allowlist + bool only: junk from the page changes nothing.
+    assert bridge.set_desktop_pref("evil", True) == bridge.get_desktop_prefs()
+    assert bridge.set_desktop_pref("start_maximized", 1)["start_maximized"] is False
+
+
+def test_bridge_fullscreen_guarded_and_blocks_resize():
+    bridge = shell.WindowBridge(opener=lambda _u: None)
+    assert bridge.toggle_fullscreen() is False  # no window yet
+    window = FakeWindow()
+    bridge.bind(window)
+    assert bridge.toggle_fullscreen() is False  # backend without it: truthful
+    window.toggle_fullscreen = lambda: window.calls.append(("fullscreen",))
+    assert bridge.toggle_fullscreen() is True
+    assert bridge.resize_to(1000, 700, 0, 0) is False  # no resize in fullscreen
+    assert bridge.toggle_fullscreen() is False
+
+
+def test_titlebar_premium_contract():
+    js = TITLEBAR_JS
+    # Empty row space drags + double-click maximises (Chrome row).
+    assert "sg-spacer pywebview-drag-region" in js
+    assert "insertBefore(tabStrip, bar.querySelector('.sg-controls'))" in js
+    # Inactive window quiets the chrome only.
+    assert "sg-window-inactive" in js
+    # Right-click desktop settings menu, tabs keep their own menu.
+    assert "sg-window-menu" in js and "get_desktop_prefs" in js
+    assert "set_desktop_pref" in js and 'closest(\'[role="tab"], .tab-add\')' in js
+    for label in ("Always on top", "Start maximized", "Remember window size and place"):
+        assert label in js
+    # Desktop-only Chrome keys; Ctrl+W closes a tab, never the app.
+    assert "'F11'" in js and "toggle_fullscreen" in js
+    assert "key === 't'" in js and "key === 'w'" in js and "ev.key === 'Tab'" in js
+    assert "data-sg-desktop-keys" in js  # discoverable in shortcuts list
+    # Splash failure is a plain state, not a forever spinner.
+    assert 'aria-live="polite"' in SPLASH_HTML
+    assert "kind === 'error'" in SPLASH_HTML and "sg-close-main" in SPLASH_HTML
