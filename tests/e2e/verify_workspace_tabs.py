@@ -13067,7 +13067,8 @@ def verify_ui_polish_streaming_frames(page, url):
     # FIX5: first delta paints immediately; the other 199 coalesce.
     page.goto(url)
     page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="reply"></main>')
-    result = page.evaluate('''async () => {
+    def measure():
+        return page.evaluate('''async () => {
       const {createResponseController} = await import('/js/features/chat/response_controller.js');
       let emits = 0, chars = 0;
       const c = createResponseController({textDelta: (t) => { emits++; chars += t.length; }});
@@ -13098,12 +13099,24 @@ def verify_ui_polish_streaming_frames(page, url):
               maxGap: Math.round(Math.max(...gaps) * 10) / 10,
               p95Gap: Math.round(gaps[Math.floor(gaps.length * 0.95)] * 10) / 10};
     }''')
+    result = measure()
+    retried = None
+    if not (result['p95Gap'] <= 50 and result['maxGap'] <= 150):
+        # One re-sample for transient timing noise only (P51B23-H:
+        # p95 50.1ms under parallel load killed the whole verifier
+        # at 212/368). A genuine regression is slow on every sample,
+        # so a second gap miss still fails below; structural
+        # asserts are not retried. Same pattern as the 500-delta
+        # frame-budget check.
+        retried = result
+        result = measure()
     assert result['beforeFrame'] == {'emits': 1, 'chars': 6}, result
     assert result['afterFrames'] == {'emits': 2, 'chars': 1490}, result
     assert result['frames'] == 60, result
     assert result['p95Gap'] <= 50, result
     assert result['maxGap'] <= 150, result
-    print(f"PASS: first delta immediate, 199 deltas coalesce into 1 flush; 60-frame stream p95 gap {result['p95Gap']}ms, max {result['maxGap']}ms")
+    print(f"PASS: first delta immediate, 199 deltas coalesce into 1 flush; 60-frame stream p95 gap {result['p95Gap']}ms, max {result['maxGap']}ms"
+          + (f" [retried after first sample p95 gap {retried['p95Gap']}ms]" if retried else ""))
     # Under reduced motion the stream cursor animation is frozen by CSS.
     page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><span class="stream-cursor" id="cursorProbe"></span>')
     page.emulate_media(reduced_motion='reduce')
