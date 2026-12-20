@@ -1,9 +1,9 @@
 # Sangam — complete handover
 
 Written 2026-12-20 (Phase 51 batch 18, agent F); updated batches
-19–22 (agent F), swarm H, batches 26–31 (agent F)
-at base HEAD `0fc74a76` (branch `integration/full-program`,
-batches 1–30 merged incl. desktop hang fix, batch 24 A–G,
+19–22 (agent F), swarm H, batches 26–32 (agent F)
+at base HEAD `3f732eb4` (branch `integration/full-program`,
+batches 1–31 merged incl. desktop hang fix, batch 24 A–G,
 swarm merges, batch 25 snake anti-loop + auth-first shortcut
 gate, batches 26–28 A–G with live snake 3/3 stop+compiles;
 batch 29 J13 pool-terminate root-cause fix, journeys 14/14). Owner
