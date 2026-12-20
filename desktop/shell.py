@@ -1674,21 +1674,31 @@ class _JsDispatcher:
                 for i, (w, _s, k) in enumerate(self._items):
                     if w is window and k == key:
                         self._items[i] = (window, script, key)
+                        self._ensure_worker_locked()
                         return True
             if len(self._items) >= self._max:
                 return False  # cosmetic; drop, never pile up
             self._items.append((window, script, key))
-            if self._worker is None or not self._worker.is_alive():
-                self._worker = threading.Thread(
-                    target=self._run, daemon=True,
-                    name="sangam-js-inject")
-                self._worker.start()
+            self._ensure_worker_locked()
             return True
+
+    def _ensure_worker_locked(self) -> None:
+        # P51B26-D: a worker that saw an empty queue clears
+        # _worker under the lock before exiting, so is_alive()
+        # alone can no longer strand a just-queued script
+        # behind a thread that is already on its way out
+        # (splash/maximized state silently never landing).
+        if self._worker is None or not self._worker.is_alive():
+            self._worker = threading.Thread(
+                target=self._run, daemon=True,
+                name="sangam-js-inject")
+            self._worker.start()
 
     def _run(self) -> None:
         while True:
             with self._lock:
                 if not self._items:
+                    self._worker = None
                     return
                 window, script, _key = self._items.pop(0)
             with contextlib.suppress(Exception):
