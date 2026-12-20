@@ -36,7 +36,12 @@ local model, your own provider keys, or no model at all.
   **Phase 51 is now in progress** (features working perfect first,
   then fuller customization — see
   [`docs/planning/PHASE51-PLAN.md`](docs/planning/PHASE51-PLAN.md);
-  batches 1–21 merged at `1731978d`, batch 22 running at last update).
+  batches 1–23 merged, then a desktop hang fix at `7e9753a6`
+  after the owner's Windows white-screen / "not responding" photo —
+  fixed in code, **Windows retest still pending, not claimed fixed
+  for him from Linux**). Owner deadline: keep fixing non-stop
+  until **2026-12-21 18:00 IST; no ZIP right now** — a ZIP only
+  near that deadline after proper proof, unless he asks earlier.
   Complete handover: [`docs/planning/HANDOVER.md`](docs/planning/HANDOVER.md);
   all 122 given links/projects:
   [`docs/planning/ALL_GIVEN_LINKS.md`](docs/planning/ALL_GIVEN_LINKS.md).

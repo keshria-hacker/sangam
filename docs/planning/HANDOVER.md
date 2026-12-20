@@ -1,8 +1,9 @@
 # Sangam — complete handover
 
-Written 2026-12-20 (Phase 51 batch 18, agent F); updated batches 19,
-20, 21 and 22 (agent F) at HEAD `1731978d`
-(branch `integration/full-program`, 2,816 commits). This file is the
+Written 2026-12-20 (Phase 51 batch 18, agent F); updated batches
+19–22 (agent F), then 2026-12-20 late by swarm H (docs/handover)
+at base HEAD `7e9753a6` (branch `integration/full-program`,
+2,847 commits; batches 1–23 merged + desktop hang fix). This file is the
 complete handover for another AI agent (or a new session) to refine
 Sangam and return the work to Muse/the coordinator. It does not
 replace the records below — it points at them and states the rules.
@@ -54,7 +55,8 @@ Consequences that shape every decision:
   at writing). The 4 Partials stay Partial honestly (§7).
 - Phases 15–50 complete; fix-and-perfect rounds 1–50 complete;
   after-round-50 docs/cleanup/ZIP delivered; **Phase 51 in progress**
-  (batches 1–21 merged at `1731978d`, batch 22 running at writing).
+  (batches 1–23 merged; batch 23 seam `d16ddb54`, then hang fix
+  `7e9753a6` — see below).
   Phase 51 order (engineer decision, delegated): **features working
   perfect first, then full customization** (`PHASE51-PLAN.md`).
   Owner's Phase 51 specifics: ChatGPT/Claude-style expandable
@@ -71,7 +73,7 @@ Consequences that shape every decision:
   111 route modules in `mainfiles/backend/api_routes/`, 188 tables,
   197 frontend JS files (excludes `sw.js`), 77 Alembic revisions
   (single head `f17spd1a2b3c4`), first-load pin
-  454,845 / 455,000 B gz (batch 21 seam, 155 B headroom), 1,354
+  454,413 / 455,000 B gz (batch 23 seam), 1,354
   `/api` routes (README/ARCHITECTURE §13.2). Test files 1,066.
   Suite evidence is delta-verified/reconciled, never a single green
   full run (split-run artifacts in this VM) — state it that way.
@@ -108,11 +110,26 @@ Consequences that shape every decision:
   real steps, mic beside Send at all widths, transparent output;
   seam tests 71 passed + pin. A/B/C/E depth also merged (including
   a Learn fake-grading fix).
-  Owner plan at writing: ZIP 2026-12-20 23:00–24:00 IST **only
-  after proper testing** (frozen first-open, journeys, tabs,
-  snake, Thinking, voice mic, installer, fresh unzip) — see the
-  ZIP manifest plan in §5. Windows install + search is built
-  (above) and must be proved on real Windows — see §5.
+  Batch 22 (all 8 merged): dictation/design/frozen/security/
+  installer/verification depth, J13 session-close root cause
+  fixed, seam pin 454,469. Batch 23 final: frozen proof fresh
+  `SangamData` (ready 23.7s, welcome/register/login/chat/code 42/
+  restart 6.1s), installer set-aside-data fix (106 tests,
+  Windows-unproven), tabs 368, journeys 37/37, e2e 14/14, snake
+  on 0.5b variance honest (length-loop 2/3 runs, clean finish=stop
+  + compiles 1/3, Continue proved), seam pin 454,413/455,000.
+  Then the owner's Windows photo: `Sangam.exe` white screen
+  "not responding". Hang fix `7e9753a6`: async (fire-and-forget)
+  JS injection, throttled geometry handlers, non-blocking close,
+  below-normal backend priority + thread caps, staggered desktop
+  warm-ups, startup phase log. **Windows GUI retest is the owner's
+  proof; never claim the hang fixed for him from Linux.**
+  **Owner deadline (supersedes the 2026-12-20 23:00–24:00 ZIP
+  plan): fix non-stop until 2026-12-21 18:00 IST, NO ZIP right
+  now; ZIP only near the deadline after proper proof unless he
+  asks earlier** — ZIP manifest plan in §5 still applies then.
+  Windows install + search is built (above) and must be proved
+  on real Windows — see §5.
 - Push state: rounds 1–40 pushed on the owner's explicit word
   (remote `70536aa5`, 2026-12-19); everything after is **local only**.
   GitHub shows far fewer commits than local because snapshot pushes
@@ -259,8 +276,8 @@ that decrypts stored provider keys).
 **ZIP manifest plan (batch 20, agent F; re-simulated batches 21
 and 22 — plan, not a built ZIP).**
 Build the source ZIP from **git-tracked files only** at the named
-seam commit (e.g. `git archive <seam>`; 3,423 tracked files at
-`1731978d`), never by zipping a working folder — a working folder
+seam commit (e.g. `git archive <seam>`; 3,457 tracked files at
+`7e9753a6`), never by zipping a working folder — a working folder
 is exactly how venvs, databases and keys leak. Then verify the
 archive listing against these exclusions before it is sent; any
 hit stops the delivery:
@@ -289,10 +306,13 @@ check in a clean folder (unzip → one Windows line → exe opens,
 welcome → account → chat) or, from Linux, fresh-unzip + frozen
 Linux first-open stated as exactly that; (4) report ZIP size and
 entry count, and the seam commit it was built from. Exclusion
-simulation re-run batch 22 against `git ls-files` at `1731978d`
-(3,423 tracked, case-insensitive patterns for every row above):
-hits are exactly the two named exceptions — `.env.example`
-(empty values) and `mainfiles/uploads/.gitkeep` — nothing else.
+simulation re-run batch 22 at `1731978d` and again by swarm H
+against `git ls-files` at `7e9753a6` (3,457 tracked,
+case-insensitive patterns for every row above; see
+`phase51/SWARM-H-DOCS.md`): hits are exactly the two named
+exceptions — `.env.example` (empty values) and
+`mainfiles/uploads/.gitkeep` — nothing else. No ZIP was built
+in swarm H (owner: no ZIP right now).
 
 **Windows install + search (built batch 20, hardened batch 21 —
 verify on Windows).**
@@ -316,8 +336,8 @@ evidence. Pointer: `desktop/README.md` (Install on Windows).
 
 - Main branch `integration/full-program` in `~/workspace/sangam`.
   Parallel agents work in **their own worktree + branch** off the
-  named base commit (e.g. `~/workspace/sangam-p51b22-f`, branch
-  `p51b22-f`, from `1731978d`) and touch only that worktree.
+  named base commit (e.g. `~/workspace/sangam-swarm-h`, branch
+  `swarm-h-docs`, from `7e9753a6`) and touch only that worktree.
 - **Never stage `.venv-linux`** (or any runtime data, §3). Stage
   named files, not `git add -A` blindly.
 - Preserve existing work: no destructive resets, force pushes,
@@ -479,14 +499,18 @@ feature-by-feature the same way (REQ-B).
 
 ## 12. Next steps (at writing)
 
-1. Finish Phase 51 batch 22 (all agents), coordinator seam merge,
-   first-load pin re-based to measured truth, seam tests. If any
-   part is blocked needing the owner's approval, tell him
-   immediately in plain words, keep every unblocked part running.
-2. ZIP readiness (owner plan: 2026-12-20 23:00–24:00 IST, only
-   after proper testing): frozen Linux first-open is proved
-   (batch 21, §2) and the exclusion simulation is clean at
-   `1731978d` (§5); still outstanding before any ZIP claim are
+1. Keep fixing non-stop to the owner deadline **2026-12-21
+   18:00 IST** (swarm batches in own worktrees, coordinator seam
+   merges, first-load pin re-based to measured truth, seam
+   tests). First proof owed: owner's Windows retest of the hang
+   fix `7e9753a6` (white screen / "not responding"). If any part
+   is blocked needing the owner's approval, tell him immediately
+   in plain words, keep every unblocked part running.
+2. ZIP readiness (**no ZIP right now**; only near the
+   2026-12-21 18:00 IST deadline after proper proof, unless the
+   owner asks earlier): frozen Linux first-open is proved
+   (batches 21/23, §2) and the exclusion simulation is clean at
+   `7e9753a6` (§5); still outstanding before any ZIP claim are
    the fresh-unzip check, the desktop notices/SBOM gate (§5),
    and — on real Windows, by the owner — the one-line build,
    GUI/taskbar, and the installer flow (install → Search → open

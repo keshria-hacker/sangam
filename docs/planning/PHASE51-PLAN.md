@@ -1,10 +1,18 @@
 # Phase 51+ plan (owner sequence 2026-12-19 23:26-23:31 IST)
 
-> Status (2026-12-20, batch 22): sequence steps 1–2 done (rounds
-> 46–50, docs/cleanup, after-50 ZIP delivered; owner confirmed
-> desktop + chat working, not perfect). Phase 51 batches 1–21
-> merged at `1731978d` (2,816 commits, 729/4/0, first-load pin
-> 454,845/455,000), batch 22 running. Batch 21: all 8 agents
+> Status (2026-12-20 late, swarm H docs update at base `7e9753a6`):
+> sequence steps 1–2 done (rounds 46–50, docs/cleanup, after-50
+> ZIP delivered; owner confirmed desktop + chat working, not
+> perfect). Phase 51 batches 1–23 merged (batch 23 seam
+> `d16ddb54`, first-load pin 454,413/455,000; tabs 368,
+> journeys 37/37, e2e 14/14, snake 0.5b variance honest), then
+> the owner's Windows white-screen / "not responding" photo and
+> hang fix `7e9753a6` (async JS injection, throttled geometry,
+> below-normal backend, staggered warm-ups — Windows retest
+> pending). **Owner deadline 2026-12-21 18:00 IST, no ZIP right
+> now** (supersedes the 2026-12-20 23:00–24:00 ZIP plan below,
+> kept as history); ZIP only near the deadline after proof
+> unless he asks earlier. Counts 729/4/0. Batch 21: all 8 agents
 > merged, including D desktop/frozen after the owner approved
 > again — spec bundling bypasses fixed (Windows-normalised
 > matching, `config/` allowlist, frontend tracked shape, symlink

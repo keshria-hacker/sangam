@@ -35,9 +35,13 @@ which tab to open, the vision has failed — the tabs are the
 workshop, the assistant is the one who works in it; tabs remain
 for hands-on work.
 
-## The documents (116 given links)
+## The documents (122 given links; REQ-A…REQ-L cover 116)
 
-The programme now covers **116 links Abhishek has given**: the
+The owner has given **122 links/projects in total** — the complete
+numbered record is [`../ALL_GIVEN_LINKS.md`](../ALL_GIVEN_LINKS.md)
+(#1–#116 numbered links plus #117–#122 UI-reference posts given
+2026-12-19, adapted in fix round 46). The REQ-A…REQ-L programme
+below covers the first **116 links Abhishek has given**: the
 105 projects in REQ-A plus 11 more verified 2026-12-17 — the 8
 references in REQ-D…REQ-K below, with DeskDive's comparison
 target (OpenAI Skydive, REQ-D) counted as the ninth, Open

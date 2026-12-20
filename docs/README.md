@@ -6,7 +6,8 @@ state, and how to run it. This page is the map for everything else.
 Current state in one line: version 1.0.0, 729 Implemented / 4 Partially
 implemented / 0 Not implemented of 733 requirements, Phases 15–50 and
 fix-and-perfect rounds 1–50 complete, Phase 51 in progress (batches
-1–21 merged at `1731978d`, batch 22 running). Sangam is not claimed perfect; the
+1–23 merged, desktop hang fix at `7e9753a6`; owner deadline
+2026-12-21 18:00 IST, no ZIP right now). Sangam is not claimed perfect; the
 owner's laptop and phone retest is the real proof. Wake word is not shipped.
 
 ## Using and running Sangam
@@ -41,6 +42,7 @@ the code and a fresh test run win.
 | [planning/RESUME.md](planning/RESUME.md) | Source of truth for continuation: current state, verified baseline, next steps, gates |
 | [planning/HANDOVER.md](planning/HANDOVER.md) | Complete handover: vision, current state, architecture map, run/test/build, rules, gates, residuals, how another AI refines and returns work |
 | [planning/ALL_GIVEN_LINKS.md](planning/ALL_GIVEN_LINKS.md) | All 122 given links/projects numbered, duplicates counted once, credit pointers |
+| [planning/requirements/README.md](planning/requirements/README.md) | Jarvis requirements programme REQ-A…REQ-L (116 numbered links; #117–#122 UI references in ALL_GIVEN_LINKS) |
 | [planning/FEATURE_TRACEABILITY.json](planning/FEATURE_TRACEABILITY.json) | All 733 requirements with status and evidence, including the 4 Partial rows (SG-0095, SG-0184, SG-0189, SG-0676) |
 | [planning/CODEX_PROGRESS.md](planning/CODEX_PROGRESS.md) | Development history and checkpoints |
 | [../CHANGELOG.md](../CHANGELOG.md) | Release changes and upgrade notes |
