@@ -7670,3 +7670,20 @@ body[data-pref-show-message-times="true"] .msg.user .msg-meta{display:flex;}
   .continue-reply-btn,.send-btn{border:1px solid ButtonText;}
   .assistant-response kbd{border-color:ButtonText;}
 }
+
+/* P51B6-C premium design audit (REFERENCE-SPECS measured, 1280x900):
+   composer was 100px (textarea 36 + controls row 42 + padding) vs the
+   reference two-row ~88-94px; welcome key hints were a 5-item wall
+   stretched space-between across the full 788px column; sidebar brand
+   sat at x16 while New chat/Search sit at x10 (two grids); user bubble
+   text 14px vs assistant prose 16px; greeting/brand weight 700 read
+   heavy against the calm paper identity. Phone geometry untouched. */
+@media (min-width:641px){
+  .composer{padding-top:var(--space-2);}
+  .composer-controls{padding-top:var(--space-1);}
+  .sidebar-header{padding-inline:0;}
+}
+.welcome-keyhints{justify-content:center;gap:var(--space-4) var(--space-9);}
+.welcome-screen h1{font-weight:650;}
+.brand-name{font-weight:650;}
+.msg.user .msg-content{font-size:var(--text-prose);}

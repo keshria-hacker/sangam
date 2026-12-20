@@ -94,3 +94,13 @@ def test_logo_mark_fills_its_canvas_and_dark_chrome_variant():
     # Dark theme inverts the mark to white; light keeps ink black.
     assert "--logo-filter:brightness(0);" in CSS
     assert "--logo-filter:brightness(0) invert(1);" in CSS
+
+
+def test_premium_audit_geometry_pins():
+    # Measured deviations vs REFERENCE-SPECS (probe 14/14 after):
+    # composer 100->96px, keyhint wall centred, sidebar one grid,
+    # user text = assistant prose size, calm 650 greeting/brand.
+    assert ".welcome-keyhints{justify-content:center" in CSS
+    assert ".welcome-screen h1{font-weight:650;}" in CSS
+    assert ".msg.user .msg-content{font-size:var(--text-prose);}" in CSS
+    assert ".sidebar-header{padding-inline:0;}" in CSS
