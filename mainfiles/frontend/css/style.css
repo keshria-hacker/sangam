@@ -1048,7 +1048,9 @@ body[data-pref-tab-bar-style="solid"] .mobile-topbar{
 }
 body[data-pref-tab-bar-style="tint"] .tab-strip,
 body[data-pref-tab-bar-style="tint"] .mobile-topbar{
-  background:color-mix(in srgb, var(--accent) calc(var(--tab-bar-opacity,1) * 18%), transparent);
+  /* P51B20-C: 72% base underlay (strength-scaled) — tint alone over
+     everywhere artwork put inactive-tab text at 3.4-3.65:1. */
+  background-image:linear-gradient(color-mix(in srgb, var(--accent) calc(var(--tab-bar-opacity,1) * 18%), transparent),color-mix(in srgb, var(--accent) calc(var(--tab-bar-opacity,1) * 18%), transparent)),linear-gradient(color-mix(in srgb, var(--bg-base) calc(var(--tab-bar-opacity,1) * 72%), transparent),color-mix(in srgb, var(--bg-base) calc(var(--tab-bar-opacity,1) * 72%), transparent));
 }
 .tab{
   display:flex; align-items:center; gap:var(--space-4); max-width:180px; min-height:32px;
@@ -4482,8 +4484,9 @@ body[data-pref-accessibility-mode="true"] input[type="checkbox"],body[data-pref-
 body[data-pref-chat-background="gradient"] .chat-view::before{background:radial-gradient(60% 50% at 50% 0%,rgba(var(--accent-rgb),.22),transparent 70%);}
 body[data-pref-chat-background="dots"] .chat-view::before{background-image:radial-gradient(color-mix(in srgb,var(--border-strong) 45%,transparent) 1px,transparent 1px);background-size:22px 22px;}
 body[data-pref-chat-background="grid"] .chat-view::before{background-image:linear-gradient(color-mix(in srgb,var(--border-soft) 70%,transparent) 1px,transparent 1px),linear-gradient(90deg,color-mix(in srgb,var(--border-soft) 70%,transparent) 1px,transparent 1px);background-size:28px 28px;}
-body[data-pref-chat-background="image"] .chat-view::before{background-image:linear-gradient(color-mix(in srgb,var(--bg-base) 58%,transparent),color-mix(in srgb,var(--bg-base) 58%,transparent)),var(--chat-bg-image,none);background-size:cover;background-position:center;}
-/* P51B19-C: artwork scrim 72% (secondary >=4.5 worst-case). */
+/* P51B19-C/B20-C: artwork+user-image scrim 72% at .55 cap
+   (secondary >=4.5 worst-case; image kept 58% at full opacity). */
+body[data-pref-chat-background="image"] .chat-view::before,
 body[data-pref-chat-background^="scene-"] .chat-view::before,
 body[data-pref-chat-background^="god-"] .chat-view::before{background-image:linear-gradient(color-mix(in srgb,var(--bg-base) 72%,transparent),color-mix(in srgb,var(--bg-base) 72%,transparent)),var(--chat-bg-image,none);background-size:cover;background-position:var(--chat-bg-position,center);opacity:calc(var(--chat-bg-opacity) * .55);}
 .announcement-banner{padding:var(--space-4) var(--space-7);font-size:var(--text-sm);text-align:center;background:var(--info-soft);color:var(--text-primary);border-bottom:1px solid var(--border);}

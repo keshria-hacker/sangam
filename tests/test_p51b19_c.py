@@ -38,7 +38,7 @@ def test_artwork_scrim_both_scopes():
     # 72% base scrim at a .55 opacity cap: worst-case (pure black /
     # white artwork) secondary text >=4.5 in light and dark, measured
     # rendered in the probe. Chat scope scene/god and everywhere
-    # scope share the maths; the user-image chat rule keeps B18's 58%.
+    # scope share the maths; P51B20-C put the user image on it too.
     assert CSS.count("color-mix(in srgb,var(--bg-base) 72%,transparent)") == 4
     assert "opacity:calc(var(--chat-bg-opacity) * .55)" in CSS
     assert "opacity:calc(var(--chat-bg-opacity) * .8)" not in CSS
