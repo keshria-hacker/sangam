@@ -401,7 +401,14 @@ class LocalDiffusionEngine:
         try:
             from gradio_client import Client  # type: ignore[import-not-found]
         except ImportError as exc:
-            raise RuntimeError(f"gradio_client not installed: {exc}") from exc
+            # P51B7-C: this detail is shown in image status; the raw
+            # "No module named 'gradio_client'" told a customer nothing.
+            raise RuntimeError(
+                "Local image making is not set up on this Sangam yet "
+                "(an extra component is missing), so this engine "
+                "cannot make images. Use another image engine, or "
+                "finish the local image setup, then try again."
+            ) from exc
         from ..config import settings
 
         try:

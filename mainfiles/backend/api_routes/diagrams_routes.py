@@ -73,10 +73,8 @@ async def diagrams_lint(payload: LintIn, user=Depends(get_current_user)):
     return {
         "issues": issues,
         "note": (
-            "Lint covers only what is statically checkable (accent count, "
-            "node count, label length, title). Overlap/clipping checks are "
-            "visual — check the rendered diagram, the 4px grid and hairline "
-            "guidance are guides, not automated checks."
+            "This check covers the words and structure only. Look at the "
+            "finished diagram once to be sure nothing overlaps or is cut off."
         ),
     }
 

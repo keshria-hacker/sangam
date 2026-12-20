@@ -383,7 +383,9 @@ async def put_personalization(payload: PersonalizationIn, request: Request,
         errors = validate_settings(blob)
         if errors:
             raise HTTPException(status_code=422,
-                                detail=f"Invalid settings for: {', '.join(errors)}")
+                                detail=(f"Invalid settings for: {', '.join(errors)} — "
+                                "those values are not allowed, so nothing was saved. "
+                                "Pick a value from the list in Settings and try again."))
         await _save_settings(db, current_user.id, blob)
         return {**_personalization_view(blob), "css_removed": removed}
 class PreviewIn(BaseModel):
@@ -540,6 +542,8 @@ async def import_my_data(payload: DataImportIn,
         errors = validate_settings({k: blob[k] for k in applied})
         if errors:
             raise HTTPException(status_code=422,
-                                detail=f"Invalid settings for: {', '.join(errors)}")
+                                detail=(f"Invalid settings for: {', '.join(errors)} — "
+                                "those values are not allowed, so nothing was saved. "
+                                "Pick a value from the list in Settings and try again."))
         await _save_settings(db, current_user.id, blob)
         return {"applied": sorted(applied), "skipped": sorted(skipped)}

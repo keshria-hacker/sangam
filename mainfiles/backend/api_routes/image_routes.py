@@ -357,7 +357,7 @@ def _load_recipe_or_raise(media_id: str, user_id: str):
     """The stored recipe for one media attachment (404 / 409, never invented)."""
     attachment = load_media_attachment(media_id, user_id=user_id, require_owner=True)
     if attachment is None:
-        raise HTTPException(status_code=404, detail="Media not found")
+        raise HTTPException(status_code=404, detail="That media item was not found — it may have been deleted. Check your media history.")
     recipe = attachment.recipe
     if recipe is None:
         raise HTTPException(

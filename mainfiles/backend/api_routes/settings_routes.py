@@ -230,7 +230,9 @@ async def put_user_settings(payload: SettingsIn, request: Request,
         if errors:
             raise HTTPException(
                 status_code=422,
-                detail=f"Invalid settings for: {', '.join(errors)}",
+                detail=(f"Invalid settings for: {', '.join(errors)} — "
+                        "those values are not allowed, so nothing was saved. "
+                        "Pick a value from the list in Settings and try again."),
             )
         pref = await db.get(UserPreference, user.id)
         # P9-STRESS: the frontend sends schema keys only; backend-owned

@@ -132,7 +132,7 @@ async def delete_media(media_id: str, current_user=Depends(get_current_user)):
     attachment = load_media_attachment(
         media_id, user_id=current_user.id, require_owner=True)
     if attachment is None:
-        raise HTTPException(status_code=404, detail="Media not found")
+        raise HTTPException(status_code=404, detail="That media item was not found — it may have been deleted. Check your media history.")
     stored = _stored_media_file(attachment)
 
     def _remove() -> None:
@@ -153,7 +153,7 @@ async def claim_media(
     Legacy migration Phase 2, second category (SG-0094/SG-0147).
     Mirrors ``POST /files/{id}/claim``: claiming a sidecar that
     already belongs to another account returns 404 with the same
-    "Media not found" message as a missing sidecar (D-STAB7-4)
+    "not found" message as a missing sidecar (D-STAB7-4)
     and never changes its owner; claiming your own sidecar, or a
     legacy one, returns its owner and whether it was legacy
     before this call. A media id with no sidecar (missing,
@@ -168,10 +168,10 @@ async def claim_media(
     from ..media_ownership import claim_media_sidecar, get_sidecar_record
 
     if get_sidecar_record(media_id) is None:
-        raise HTTPException(status_code=404, detail="Media not found")
+        raise HTTPException(status_code=404, detail="That media item was not found — it may have been deleted. Check your media history.")
     claimed = await claim_media_sidecar(db, media_id, current_user.id)
     if claimed is None:
-        raise HTTPException(status_code=404, detail="Media not found")
+        raise HTTPException(status_code=404, detail="That media item was not found — it may have been deleted. Check your media history.")
     return claimed
 
 
@@ -194,7 +194,7 @@ async def export_media(media_id: str, current_user=Depends(get_current_user)):
     """
     attachment = load_media_attachment(media_id, user_id=current_user.id, require_owner=True)
     if attachment is None:
-        raise HTTPException(status_code=404, detail="Media not found")
+        raise HTTPException(status_code=404, detail="That media item was not found — it may have been deleted. Check your media history.")
     stored = _stored_media_file(attachment)
     if stored is None:
         raise HTTPException(status_code=404, detail="Media file missing")

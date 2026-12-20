@@ -202,7 +202,9 @@ async def _write_settings(
         return
     errors = validate_settings(updates)
     if errors:
-        raise HTTPException(status_code=422, detail=f"Invalid settings for: {', '.join(errors)}")
+        raise HTTPException(status_code=422, detail=(f"Invalid settings for: {', '.join(errors)} — "
+                                "those values are not allowed, so nothing was saved. "
+                                "Pick a value from the list in Settings and try again."))
     # P32-PERF/STRESS: serialise with PUT /user/settings and every
     # other partial writer; the read must happen inside the lock or
     # a concurrent save's keys are lost to this merge.

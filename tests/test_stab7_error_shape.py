@@ -687,7 +687,7 @@ def test_media_claim_wrong_owner_is_404_and_sidecar_unchanged(client, tmp_path):
         _seed_sidecar(bob_id)
         r = client.post(f"/api/media/{media_id}/claim", headers=h_alice)
         assert r.status_code == 404, r.text
-        assert r.json()["detail"] == "Media not found"
+        assert r.json()["detail"].startswith("That media item was not found")  # P51B7-C plain state, same for missing/wrong-owner
         _assert_envelope(r.json(), "not_found")
         assert "another account" not in r.text
         sidecar = json.loads(

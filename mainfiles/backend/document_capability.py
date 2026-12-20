@@ -51,6 +51,14 @@ a an the and or but if then else for of to in on at by with from as is are was w
 being it its this that these those there here what when where which who whom how why not no
 yes do does did done have has had can could will would shall should may might must i you he
 she we they them his her their our your my me him us
+""".split()) | frozenset("""
+# P51B7-C: Hindi function/question words were content words, so a
+# Hindi synthesis question matched any sentence containing है and
+# cited irrelevant sentences; Hindi summaries scored them too.
+क्या है हैं था थी थे होगा होगी कैसे कब कहाँ कहां क्यों कौन किस किसे किसका किसकी किसके
+का की के में पर से को और या भी ही नहीं न यह वह ये वे इस उस इन उन एक कोई कुछ
+करता करती करते किया कीजिए बताओ बताइए मुझे मेरा मेरी मेरे हम तुम आप वहाँ यहाँ
+होता होती होते रहा रही रहे गया गई गए
 """.split())
 
 _SUMMARY_LENGTHS = {"short": 3, "medium": 5, "long": 8}
@@ -73,6 +81,50 @@ _DATE_RE = re.compile(
     r"|\d{1,2}\s+(?:" + _HINDI_MONTHS + r")\s+\d{4}"
     r"|(?:" + _HINDI_MONTHS + r")\s+\d{1,2},?\s+\d{4})\b"
 )
+# P51B7-C: the shape alone extracted impossible calendar dates
+# ("31/02/2026", "2026-13-45", "31 फरवरी 2026") as real dates, and a
+# structured date field returned them. A date must exist.
+_MONTH_NUMBERS = {
+    "january": 1, "february": 2, "march": 3, "april": 4, "may": 5,
+    "june": 6, "july": 7, "august": 8, "september": 9, "october": 10,
+    "november": 11, "december": 12,
+    "जनवरी": 1, "फ़रवरी": 2, "फरवरी": 2, "मार्च": 3, "अप्रैल": 4,
+    "मई": 5, "जून": 6, "जुलाई": 7, "अगस्त": 8, "सितंबर": 9,
+    "सितम्बर": 9, "अक्टूबर": 10, "अक्तूबर": 10, "नवंबर": 11,
+    "नवम्बर": 11, "दिसंबर": 12, "दिसम्बर": 12,
+}
+_DEVANAGARI_DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
+
+
+def _is_real_date(value: str) -> bool:
+    text = value.translate(_DEVANAGARI_DIGITS)
+    numbers = [int(n) for n in re.findall(r"\d+", text)]
+    month_word = next((m for word, m in _MONTH_NUMBERS.items()
+                       if word in text.lower()), None)
+    if month_word is not None:
+        if len(numbers) != 2:
+            return False
+        day, year = numbers
+        month = month_word
+    elif re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+        year, month, day = numbers
+    elif len(numbers) == 3:  # d/m/Y, the Indian order
+        day, month, year = numbers
+    else:
+        return False
+    try:
+        from datetime import date as _date
+
+        _date(year, month, day)
+    except ValueError:
+        return False
+    return True
+
+
+def _valid_dates(text: str) -> list[str]:
+    """Date-shaped matches that are real calendar dates, in order."""
+    return [m.group(0) for m in _DATE_RE.finditer(text or "")
+            if _is_real_date(m.group(0))]
 # P51B4-B: money was $/£/€ only — ₹1,00,000, Rs 2,500 and
 # 1.5 lakh extracted as nothing, and "10% है" missed because \b
 # after % needs a word character next. Indian money is first-class.
@@ -153,8 +205,14 @@ def _words(text: str) -> list[str]:
     # P51B4-B: ASCII-only words scored every Hindi sentence 0, so
     # the summary came back empty with a success status. Unicode
     # letters (with their combining marks) are words too.
-    return re.findall(r"[^\W\d_][\w'-]*", text.lower(),
-                      flags=re.UNICODE)
+    # P51B7-C: Devanagari vowel signs/virama are not \w, so
+    # "बिल्ली" fragmented to ब/ल/ल and Hindi scoring matched stray
+    # letters (an irrelevant sentence was cited). Keep the marks
+    # with their letter; the danda (।) stays a separator.
+    return re.findall(
+        r"[^\W\d_][\w'\-\u0300-\u036f\u0900-\u0903"
+        r"\u093a-\u094f\u0951-\u0957\u0962-\u0963]*",
+        text.lower(), flags=re.UNICODE)
 
 
 def split_sections(text: str) -> list[dict]:
@@ -394,7 +452,7 @@ def extract_entities(text: str) -> dict:
         if value not in money:
             money.append(value)
     return {
-        "dates": unique(_DATE_RE),
+        "dates": list(dict.fromkeys(_valid_dates(text or ""))),
         "emails": unique(_EMAIL_RE),
         "money": money,
         "percentages": unique(_PERCENT_RE),
@@ -427,8 +485,16 @@ def _field_value(field: dict, text: str, lines: list[str],
                         if value:
                             return value, line.strip()
         return None, None
+    if ftype == "date":
+        # P51B7-C: first REAL date; an impossible one is skipped,
+        # not returned as the field value.
+        for haystack in haystacks:
+            dates = _valid_dates(haystack)
+            if dates:
+                return dates[0], dates[0]
+        return None, None
     patterns = {
-        "email": _EMAIL_RE, "date": _DATE_RE, "money": _MONEY_RE,
+        "email": _EMAIL_RE, "money": _MONEY_RE,
         "percent": _PERCENT_RE, "number": _NUMBER_RE,
     }
     pattern = patterns[ftype]
@@ -825,7 +891,11 @@ def synthesize_across_files(files: list[dict], question: str) -> dict:
                     "excerpt": sentence,
                 })
     if not citations:
-        return {"answer": "No relevant content was found in the attached files for this question.",
+        # P51B7-C: a Hindi question got an English-only answer.
+        hindi = any("\u0900" <= ch <= "\u097f" for ch in question)
+        return {"answer": ("इस सवाल से जुड़ी कोई जानकारी दी गई फ़ाइलों में नहीं मिली।"
+                           if hindi else
+                           "No relevant content was found in the attached files for this question."),
                 "citations": [], "files_covered": 0, "files_total": len(files)}
     return {"answer": " ".join(answer_parts), "citations": citations,
             "files_covered": covered, "files_total": len(files)}
