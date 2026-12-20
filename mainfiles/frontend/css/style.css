@@ -5935,6 +5935,7 @@ body[data-code-theme="github-dark"]{
   --on-danger:#FFF9F8;--danger-rgb:160,44,44; /* P51B31-C */
   --bg-hover:#EFE7D6;--bg-active:#E9DFCB; /* P51B32-C */
   --bg-surface:#F8F3E8;--bg-elevated:#FCF9F1;--input-bg:#FCF9F1; /* P51B33-C */
+  --bg-elevated-2:#E9DFCB;--bg-elevated-3:#DED0B4;--user-bubble:#EDE3CF; /* P51B34-C */
 }
 :root[data-theme="light"] body[data-code-theme="github-dark"] .code-block{
   --text-primary:#EFE7D8;--text-secondary:#B4AA97;--text-tertiary:#B0A58F;
@@ -5947,6 +5948,7 @@ body[data-code-theme="github-dark"]{
   --on-danger:#3A1515;--danger-rgb:240,127,127;
   --bg-hover:#302B23;--bg-active:#353027;
   --bg-surface:#23201B;--bg-elevated:#2A2620;--input-bg:#2A2620;
+  --bg-elevated-2:#353027;--bg-elevated-3:#3E382C;--user-bubble:#363026;
 }
 /* FIX10-UI */
 .sg-required-mark{color:var(--danger);font-weight:600;}
