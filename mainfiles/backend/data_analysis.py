@@ -72,7 +72,8 @@ _HINDI_MONTH_NUMBERS = {
     "सितंबर": 9, "सितम्बर": 9, "अक्टूबर": 10, "अक्तूबर": 10,
     "नवंबर": 11, "नवम्बर": 11, "दिसंबर": 12, "दिसम्बर": 12}
 _HINDI_DATE_RE = re.compile(
-    r"^(?:(\d{1,2})\s+(\S+)\s+(\d{4})|(\S+)\s+(\d{1,2}),?\s+(\d{4}))$")
+    r"^(?:(\d{1,2})\s+(\S+?),?\s+(\d{4})"
+    r"|(\S+)\s+(\d{1,2}),?\s+(\d{4}))$")
 # FIX24-BACKEND: ₹ was missing from the currency symbols, so
 # rupee amounts — the common case for this user — never
 # normalised while $/€/£/¥ amounts did.
@@ -80,7 +81,10 @@ _HINDI_DATE_RE = re.compile(
 # typed text while the Hinglish twins were numeric, so a Hindi
 # shop sheet found no stats. Same unambiguous forms, Hindi words.
 _NUMBER_CLEAN_RE = re.compile(
-    r"^(?:rs\.?|inr|रु\.?|[$€£¥₹])?\s*"
+    # P51B11-B: rupee word first ("रुपया 500", "रूपये 500")
+    # and the रूपये/रूपए spelling typed text.
+    r"^(?:rs\.?|inr|रु\.?|रुपये|रुपए|रुपया|रूपये|रूपए|"
+    r"[$€£¥₹])?\s*"
     r"([-+]?[0-9][0-9,]*(?:\.[0-9]*)?(?:[eE][-+]?[0-9]+)?)"
     # P51B3-A: "500 rupees" / "12.5 lakh rupees" / "500 rs" typed
     # text, so a shop sheet's amount column found no stats. The
@@ -91,8 +95,8 @@ _NUMBER_CLEAN_RE = re.compile(
     # never read as a crore multiplier. parse_csv states the
     # signing in the dataset assumptions.
     r"\s*(%|/-|(?:lakh|lac|crore|लाख|करोड़|हजार|हज़ार)"
-    r"(?:\s+(?:rupees?|rs\.?|रुपये|रुपए))?"
-    r"|rupees?|rs\.?|रुपये|रुपए|रु\.?|dr\.?|cr\.?)?$",
+    r"(?:\s+(?:rupees?|rs\.?|रुपये|रुपए|रुपया|रूपये|रूपए))?"
+    r"|rupees?|rs\.?|रुपये|रुपए|रुपया|रूपये|रूपए|रु\.?|dr\.?|cr\.?)?$",
     re.IGNORECASE)
 # P51B10-B: Hindi fraction amounts typed as text ("डेढ़ लाख",
 # "ढाई हजार रुपये", "पौने दो लाख", Hinglish "dedh lakh") typed
@@ -113,15 +117,18 @@ _SMALL_WORD_NUMBERS = {
 _FRACTION_SCALES = {"lakh": 100_000, "lac": 100_000,
                     "crore": 10_000_000, "hazaar": 1_000,
                     "hazar": 1_000, "thousand": 1_000,
+                    # P51B11-B: fraction + सौ/sau ("डेढ़ सौ",
+                    # "dedh sau" = 150) typed text.
+                    "sau": 100, "सौ": 100, "hundred": 100,
                     "लाख": 100_000, "करोड़": 10_000_000,
                     "हजार": 1_000, "हज़ार": 1_000}
 _FRACTION_AMOUNT_RE = re.compile(
     r"^(dedh|dhai|aadha|डेढ़|ढाई|आधा|sava|सवा|paune|पौने|"
     r"sadhe|साढ़े)"
     r"(?:\s+(\S+))?"
-    r"(?:\s+(lakh|lac|crore|hazaar|hazar|thousand|लाख|करोड़|"
-    r"हजार|हज़ार))?"
-    r"(?:\s+(?:rupees?|rs\.?|रुपये|रुपए))?$",
+    r"(?:\s+(lakh|lac|crore|hazaar|hazar|thousand|sau|hundred|"
+    r"लाख|करोड़|हजार|हज़ार|सौ))?"
+    r"(?:\s+(?:rupees?|rs\.?|रुपये|रुपए|रुपया|रूपये|रूपए))?$",
     re.IGNORECASE)
 
 
@@ -158,11 +165,44 @@ def _fraction_amount(text: str) -> float | None:
         # Bare "dedh rupees" still needs the rupee word, which
         # the regex consumed; a bare fraction word alone is
         # not an amount.
-        if not re.search(r"(?:rupees?|rs\.?|रुपये|रुपए)$",
+        if not re.search(r"(?:rupees?|rs\.?|रुपये|रुपए|रुपया|रूपये|रूपए)$",
                          text.strip(), re.IGNORECASE):
             return None
         return value
     return value * _FRACTION_SCALES[scale_word]
+
+
+# P51B11-B: word-number amounts ("पाँच लाख", "paanch lakh",
+# "पाँच सौ", "bees hazaar") typed text / #VALUE! in the sheet
+# while digit "5 lakh" counted and documents extract the Hindi
+# form. A scale word must follow, so plain words never count.
+_WORD_NUMBERS = {
+    **_SMALL_WORD_NUMBERS,
+    "gyarah": 11, "ग्यारह": 11, "barah": 12, "बारह": 12,
+    "terah": 13, "तेरह": 13, "chaudah": 14, "चौदह": 14,
+    "pandrah": 15, "पंद्रह": 15, "solah": 16, "सोलह": 16,
+    "satrah": 17, "सत्रह": 17, "atharah": 18, "अठारह": 18,
+    "unnis": 19, "उन्नीस": 19, "bees": 20, "बीस": 20,
+    "tees": 30, "तीस": 30, "chalis": 40, "चालीस": 40,
+    "pachas": 50, "pachaas": 50, "पचास": 50,
+    "sath": 60, "saath": 60, "साठ": 60,
+    "sattar": 70, "सत्तर": 70, "assi": 80, "अस्सी": 80,
+    "nabbe": 90, "नब्बे": 90}
+_WORD_AMOUNT_RE = re.compile(
+    r"^(\S+)\s+(lakh|lac|crore|hazaar|hazar|thousand|sau|"
+    r"hundred|लाख|करोड़|हजार|हज़ार|सौ)"
+    r"(?:\s+(?:rupees?|rs\.?|रुपये|रुपए|रुपया|रूपये|रूपए))?$",
+    re.IGNORECASE)
+
+
+def _word_amount(text: str) -> float | None:
+    match = _WORD_AMOUNT_RE.match(text.strip())
+    if not match:
+        return None
+    value = _WORD_NUMBERS.get(match.group(1).lower())
+    if value is None:
+        return None
+    return value * _FRACTION_SCALES[match.group(2).lower()]
 # P51B2-A: amounts a shop/sales sheet really writes — "1.5 lakh",
 # "2 crore", "Rs. 500", "500/-", "₹-500", "-₹200", "(₹300)".
 # Multipliers are unambiguous; % still stays explicit (above).
@@ -249,6 +289,8 @@ def _parse_number(raw: str) -> float | None:
         sign = -1.0 if text[0] == "-" else 1.0
         text = text[1:].strip()
     fraction = _fraction_amount(text)
+    if fraction is None:
+        fraction = _word_amount(text)
     if fraction is not None:
         value = fraction * sign
         if negative:
@@ -1017,6 +1059,12 @@ def _parse_date(value: object) -> datetime | None:
         return None
     text = value.strip().translate(
         {0x0966 + i: str(i) for i in range(10)})
+    # P51B11-B: ordinal/comma forms ("15th Aug 2026",
+    # "Aug 15th, 2026", "15 August, 2026") charted as
+    # categories in file order, not as a date line.
+    text = re.sub(r"(\d{1,2})(?:st|nd|rd|th)\b", r"\1", text,
+                  flags=re.IGNORECASE)
+    text = re.sub(r"([A-Za-z]{3,9}),\s+(\d{4})$", r"\1 \2", text)
     for fmt in _DATE_FORMATS:
         try:
             return datetime.strptime(text, fmt)

@@ -189,9 +189,13 @@ _MONTH_NAME_NUMBERS = {
     "अप्रैल": 4, "मई": 5, "जून": 6, "जुलाई": 7, "अगस्त": 8,
     "सितंबर": 9, "सितम्बर": 9, "अक्टूबर": 10, "अक्तूबर": 10,
     "नवंबर": 11, "नवम्बर": 11, "दिसंबर": 12, "दिसम्बर": 12}
+# P51B11-B: ordinal/comma forms ("15th Aug 2026",
+# "Aug 15th, 2026", "15 August, 2026", "15 अगस्त, 2026")
+# were #VALUE! in YEAR/DATEVALUE.
 _MONTH_NAME_DATE_RE = re.compile(
-    r"^(?:(\d{1,2})[\s\-]([^\s\-]+)[\s\-](\d{4})"
-    r"|([^\s\-]+)\s+(\d{1,2}),?\s+(\d{4}))$")
+    r"^(?:(\d{1,2})(?:st|nd|rd|th)?[\s\-]([^\s\-,]+),?[\s\-](\d{4})"
+    r"|([^\s\-]+)\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4}))$",
+    re.IGNORECASE)
 
 
 def _indian_date(text: str) -> date | None:
@@ -1400,14 +1404,18 @@ def _literal(raw: str):  # noqa: PLR0911 — one return per accepted shape
 # P51B9-B: Hindi-script cells ("500 रुपये", "1 लाख", "रु. 500")
 # were #VALUE! in formulas while the Hinglish twins counted.
 _INDIAN_NUMBER_RE = re.compile(
-    r"^(?:rs\.?|inr|रु\.?|[$€£¥₹])?\s*"
+    # P51B11-B: rupee word first ("रुपया 500") and the
+    # रूपये/रूपए spelling were #VALUE!.
+    r"^(?:rs\.?|inr|रु\.?|रुपये|रुपए|रुपया|रूपये|रूपए|"
+    r"[$€£¥₹])?\s*"
     r"([-+]?[0-9][0-9,]*(?:\.[0-9]*)?(?:[eE][-+]?[0-9]+)?)"
     r"\s*(%|/-|(?:lakh|lac|crore|लाख|करोड़|हजार|हज़ार)"
-    r"(?:\s+(?:rupees?|rs\.?|रुपये|रुपए))?"
+    r"(?:\s+(?:rupees?|rs\.?|रुपये|रुपए|रुपया|रूपये|रूपए))?"
     # P51B10-B: bank "500 Dr" / "1,000 Cr" cells were #VALUE!
     # (Analyze reads them now); Dr is the negative balance
     # sign, Cr positive — never a crore multiplier.
-    r"|rupees?|rs\.?|रुपये|रुपए|रु\.?|dr\.?|cr\.?)?$",
+    r"|rupees?|rs\.?|रुपये|रुपए|रुपया|रूपये|रूपए|रु\.?|"
+    r"dr\.?|cr\.?)?$",
     re.IGNORECASE)
 _INDIAN_MULTIPLIERS = {"lakh": 100_000, "lac": 100_000,
                        "crore": 10_000_000, "लाख": 100_000,
@@ -1428,8 +1436,13 @@ def _indian_number(text: str) -> float | None:
     # P51B10-B: Hindi fraction cells ("डेढ़ लाख", "पौने दो लाख",
     # "dedh lakh") were #VALUE! while "1.5 लाख" counted; the
     # fraction reader is Analyze's, so both surfaces agree.
-    from .data_analysis import _fraction_amount  # noqa: PLC0415
+    from .data_analysis import (  # noqa: PLC0415
+        _fraction_amount, _word_amount)
     fraction = _fraction_amount(folded)
+    if fraction is None:
+        # P51B11-B: word-number cells ("पाँच लाख",
+        # "paanch lakh", "डेढ़ सौ") likewise.
+        fraction = _word_amount(folded)
     if fraction is not None:
         value = fraction * sign
         if negative:
