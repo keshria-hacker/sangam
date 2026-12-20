@@ -286,6 +286,10 @@ def test_backend_env_frozen_keeps_data_in_sangamdata(tmp_path):
     assert env["WORKSPACE_ROOT"] == str(data / "workspace")
     assert env["CHROMA_DB_PATH"] == str(data / ".chromadb")
     # An operator-set override is respected, never clobbered.
+    # Batch 22: a RELATIVE sqlite file keeps its name but is
+    # anchored in SangamData — relative to the frozen backend's
+    # working folder it landed in the program folder and was
+    # lost when that folder was replaced on update.
     env2 = shell.backend_env(
         tmp_path,
         host="127.0.0.1",
@@ -293,7 +297,7 @@ def test_backend_env_frozen_keeps_data_in_sangamdata(tmp_path):
         frozen=True,
         base_env={"DATABASE_URL": "sqlite:///x.db"},
     )
-    assert env2["DATABASE_URL"] == "sqlite:///x.db"
+    assert env2["DATABASE_URL"].endswith("/SangamData/x.db")
 
 
 def test_lan_decision_matches_start_py(tmp_path):
