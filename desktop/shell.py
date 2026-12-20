@@ -1217,6 +1217,12 @@ def merge_closing_state(previous: dict, geometry: dict, *, maximized: bool,
     if not remember:
         return {"width": DEFAULT_WIDTH, "height": DEFAULT_HEIGHT,
                 "x": None, "y": None, "maximized": False}
+    if not isinstance(previous, dict):
+        # P51B39-D: a non-dict previous state (corrupt saved state
+        # handed back by the bridge) raised TypeError on
+        # previous["width"], in on_closing before terminate.
+        previous = {"width": DEFAULT_WIDTH, "height": DEFAULT_HEIGHT,
+                    "x": None, "y": None}
     if maximized or fullscreen or not _plausible_geometry(geometry):
         # Previous can itself be polluted (captured while minimized
         # before this guard existed): fall back to the calm default
