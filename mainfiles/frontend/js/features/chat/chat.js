@@ -191,6 +191,13 @@ export function joinContinuation(prefix, continuation) {
       && !identifierTail) {
     return prefix.slice(0, fragment.index) + continuation;
   }
+  // P51B7-B mirror: decimal/version restart ("3.1" + "3.14159").
+  const decimal = /(?<![\d.])(\d+(?:\.\d+)+)$/.exec(prefix);
+  const dnum = /^\d+(?:\.\d+)+/.exec(continuation);
+  if (decimal && dnum && dnum[0].length > decimal[1].length
+      && dnum[0].startsWith(decimal[1])) {
+    return prefix.slice(0, decimal.index) + continuation;
+  }
   // P51B6-A mirror: digit fragment restarted whole
   // ("Year 202" + "2026") glued into a wrong number.
   const digits = /(?<![\d.,])(\d{2,})$/.exec(prefix);
@@ -346,6 +353,11 @@ export function joinContinuation(prefix, continuation) {
   }
   const tail = prefix.trimEnd();
   const head = text.trimStart();
+  // P51B7-B mirror: list/heading after a colon starts its line.
+  if (tail.endsWith(':')
+      && /^(?:[-*+]\s|\d+[.)]\s|#{1,6}\s)/.test(head)) {
+    return `${tail}\n${head}`;
+  }
   const digitCut = tail.length >= 2 && /\d/.test(tail.at(-2))
     && /\d/.test(head[0] || '');
   // FIX43-B/FIX44-B mirror: lowercase after a terminator keeps
@@ -2919,7 +2931,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       }
       setThinkingPhase(node, 'thinking');
       addThinkingStatus(node,
-        `Connected — ${model.name} is working on your reply…`);
+        `Connected — ${model.name || model.id || 'the model'} is working on your reply…`);
       // FIX5-CHAT-VOICE: paint the article in place (like the main
       // stream) — rebuilding the whole node per frame killed text
       // selection/open details, and smooth-scrolling every frame
@@ -4888,7 +4900,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       // P51-B: stream connected is a real step inside Thinking.
       setThinkingPhase(typingNode, 'thinking');
       addThinkingStatus(typingNode,
-        `Connected — ${model.name} is working on your reply…`);
+        `Connected — ${model.name || model.id || 'the model'} is working on your reply…`);
 
       responseController = createResponseController({
         messageStart: (event) => {

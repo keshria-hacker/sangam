@@ -26,7 +26,8 @@ def test_thinking_one_headline_real_steps():
     assert "section.hidden = false" in VIEW
     # Real steps from chat for local + online, tool, reasoning, writing.
     assert "on this computer" in CHAT and "online…" in CHAT
-    assert "Connected — ${model.name} is working" in CHAT
+    # P51B7-B: name falls back to id, never "undefined".
+    assert "Connected — ${model.name || model.id" in CHAT
     assert "Writing the reply…" in CHAT
     assert "Tool finished:" in CHAT and "model is reasoning" in CHAT
     # Backend real activity steps, never invented reasoning.

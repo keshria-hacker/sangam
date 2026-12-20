@@ -307,7 +307,21 @@ def clean_followups(chips: list[str], last_user: str,
              # relevance gate dropped them — no topic word overlaps.
              "quiz me on this", "test my understanding",
              "test me on this", "more details please",
-             "क्विज़ लो", "मेरा टेस्ट लो", "टेस्ट करो मुझे"}
+             "क्विज़ लो", "मेरा टेस्ट लो", "टेस्ट करो मुझे",
+             # P51B7-B: plain next steps whose twins passed were
+             # dropped for no topic word — chart/diagram/homework/
+             # practice in English, Hindi and Hinglish alike.
+             "draw a diagram of this", "make a chart of this",
+             "ask me questions", "practice with me",
+             "give me homework", "give me practice questions",
+             "short answer do", "ek line me batao",
+             "one line answer do", "true false questions do",
+             "fill in the blanks do", "revision karwao",
+             "mock test lo", "interview questions do",
+             "real example do", "simple bhasha me batao",
+             "एक चार्ट बनाओ", "एक डायग्राम बनाओ",
+             "इसका सारांश दो", "सारांश दो", "मुझे अभ्यास दो",
+             "अभ्यास प्रश्न दो", "और बताओ"}
     # FIX47-B: code chips only after a code reply — a model
     # chip "Explain this code simply" after a gravity answer
     # passed the plain gate and confused.
@@ -417,7 +431,7 @@ def plain_followup_chip(chip: str) -> bool:
     # recognised by its closing verb as well as its opener.
     if words[-1].lower() in {
             "batao", "samjhao", "karo", "chalao", "likho",
-            "banao", "do", "dikhao", "bhejo", "lo"}:
+            "banao", "do", "dikhao", "bhejo", "lo", "karwao"}:
         return True
     # FIX48-B: "Quiz me" / "Pros and cons" / "Samajh nahi
     # aaya" are plain next steps a person would send.
@@ -437,7 +451,10 @@ def plain_followup_chip(chip: str) -> bool:
         "samjhao", "code", "score", "phir", "galti",
         # P51B6-A: "Quiz me on this" / "Test my understanding"
         # are plain next steps, dropped as not plain.
-        "quiz", "test"}
+        "quiz", "test",
+        # P51B7-B: same for draw/ask/practice/solve openers.
+        "draw", "ask", "practice", "solve", "revise",
+        "prepare", "design", "build", "debug"}
 
 
 def heuristic_followups(last_user: str, last_assistant: str) -> list[str]:
@@ -478,6 +495,15 @@ def heuristic_followups(last_user: str, last_assistant: str) -> list[str]:
                 ["इस कोड को आसान शब्दों में समझाओ",
                  "यह कोड कैसे चलाऊँ",
                  "छोटा उदाहरण देकर दिखाओ"], user, reply)
+        # P51B7-B: a Hinglish ask ("snake game ka code likho")
+        # earned English code chips while the Hindi-script twin
+        # earned Hindi ones — answer in the user's own words.
+        if {"likho", "banao", "samjhao", "batao", "chalao",
+                "dikhao", "kaise", "kya"} & set(
+                re.findall(r"[a-z]+", user.lower())):
+            return clean_followups(
+                ["Code samjhao", "Run karke dikhao",
+                 "Example do"], user, reply)
         return clean_followups(
             ["Explain this code simply", "How do I run this code?",
              "Give a small example to test it"], user, reply)
@@ -505,7 +531,16 @@ def heuristic_followups(last_user: str, last_assistant: str) -> list[str]:
             if (3 <= len(heading) <= 40 and "?" not in heading
                     and heading.lower() not in _GENERIC_HEADINGS
                     and not already_told):
-                chips.append(f"Tell me more about {heading}")
+                # P51B7-B: the heading chip spoke English to a
+                # Hindi/Hinglish ask.
+                if re.search(r"[\u0900-\u097f]", user):
+                    chips.append(f"{heading} के बारे में और बताओ")
+                elif {"samjhao", "batao", "kaise", "kya",
+                        "likho", "banao"} & set(
+                        re.findall(r"[a-z]+", user.lower())):
+                    chips.append(f"{heading} ke baare me aur batao")
+                else:
+                    chips.append(f"Tell me more about {heading}")
             if len(chips) >= 2:
                 break
     # FIX47-B: a long explanation with no headings earned no
@@ -518,8 +553,14 @@ def heuristic_followups(last_user: str, last_assistant: str) -> list[str]:
             "kaise", "describe", "batao", "samjha", "bata",
             "samjhaiye", "bataiye"} & set(
             re.findall(r"[a-z]+", user.lower())):
-        chips = ["Give me a simple example",
-                 "Explain this in simpler words"]
+        # P51B7-B: Hinglish ask, Hinglish chips (see code lane).
+        if {"samjhao", "batao", "kaise", "kya", "samjha",
+                "bata", "samjhaiye", "bataiye"} & set(
+                re.findall(r"[a-z]+", user.lower())):
+            chips = ["Example do", "Simple me samjhao"]
+        else:
+            chips = ["Give me a simple example",
+                     "Explain this in simpler words"]
     # P51B3-A: the Hindi twin — a long Hindi explanation earned
     # no chips while its English twin did.
     if not chips and len(reply) >= 240 and {

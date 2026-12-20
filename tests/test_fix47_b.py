@@ -291,7 +291,8 @@ def test_suggestion_relevance47():
     # the word code (plain-set normalisation).
     chips = heuristic_followups(
         "snake game banao", "```python\nprint(1)\n```")
-    assert "How do I run this code?" in chips
+    # P51B7-B: Hinglish ask, Hinglish run chip.
+    assert "Run karke dikhao" in chips
     # Code chips do not ride a non-code reply.
     assert clean_followups(
         ["Explain this code simply"], "explain gravity",

@@ -89,7 +89,7 @@ def test_dictation_spoken_brackets_semicolon_and_time():
 def test_mic_insert_hugs_brackets_and_timer_minutes():
     # Dictating inside "(…)" gained "( hello )".
     assert CTRL.count("P51B6-A") >= 3
-    assert "%)\\]}]" in CTRL
+    assert "%)\\]}@\\-_/" in CTRL  # P51B7-B: symbols hug too
     # Both dictation lanes read minutes past a minute.
     assert CTRL.count("Math.floor(secs / 60)") >= 2
 

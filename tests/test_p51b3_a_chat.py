@@ -44,10 +44,10 @@ def test_incomplete_code_is_fence_aware():
     assert heuristic_followups("md example do", done)
     assert heuristic_followups("snake banao", "```python\nprint(1)\n") == []
     # ~~~ code earns the same chips as ``` code.
+    # P51B7-B: Hinglish ask earns Hinglish code chips.
     assert heuristic_followups(
         "snake banao", "~~~python\nprint(1)\n~~~\nDone") == [
-        "Explain this code simply", "How do I run this code?",
-        "Give a small example to test it"]
+        "Code samjhao", "Run karke dikhao", "Example do"]
     assert heuristic_followups("snake banao", "~~~python\nprint(1)\n") == []
 
 

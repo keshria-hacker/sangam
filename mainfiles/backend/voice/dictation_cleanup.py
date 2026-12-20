@@ -39,6 +39,20 @@ _SPOKEN: list[tuple[str, str]] = [
     (r"\bclose square bracket\b", "]"),
     (r"\bopen (?:bracket|parenthesis|paren)\b", "("),
     (r"\bclose (?:bracket|parenthesis|paren)\b", ")"),
+    # P51B7-B: spoken symbols for code/email dictation stayed
+    # words ("snake underscore game", "gmail dot com", Indian
+    # English "at the rate" for @). Only between word characters,
+    # so the words as content ("slash command" opening a prompt,
+    # "dot dot dot" for an ellipsis) are left alone.
+    (r"(?<=\w)\s+(?:at the rate|at sign)\s+(?=\w)", "@"),
+    (r"(?<!dot)(?<=[A-Za-z0-9])\s+dot\s+"
+     r"(?=(?!dot\b)[A-Za-z0-9])", "."),
+    (r"(?<=\w)\s+underscore\s+(?=\w)", "_"),
+    (r"(?<=\w)\s+hyphen\s+(?=\w)", "-"),
+    (r"(?<=\w)\s+(?:back ?slash)\s+(?=\w)", r"\\"),
+    (r"(?<=\w)\s+(?:forward slash|slash)\s+(?=\w)", "/"),
+    (r"\bhash sign\s+(?=\w)", "#"),
+    (r"(?<=\d)\s+plus sign\s+(?=\d)", "+"),
     # Hindi spoken punctuation, same standing.
     (r"पूर्ण विराम", "।"),
     (r"प्रश्न चिह्न", "?"),

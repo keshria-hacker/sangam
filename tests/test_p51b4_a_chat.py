@@ -72,9 +72,9 @@ def test_hinglish_explain_ask_earns_suggestion_chips():
                   "Earth and keeps us on the ground every day. " * 6)
     for ask in ("gravity samjha do", "gravity bata do",
                 "gravity samjhaiye"):
+        # P51B7-B: Hinglish ask earns Hinglish chips.
         assert heuristic_followups(ask, long_reply) == [
-            "Give me a simple example",
-            "Explain this in simpler words"], ask
+            "Example do", "Simple me samjhao"], ask
 
 
 def test_numbered_model_chips_lose_the_number():
