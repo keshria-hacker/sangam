@@ -64,7 +64,7 @@ def _require_engine():
             "No image engine available — image making is not set up "
             "on this Sangam yet, so nothing was made. It needs "
             "an image model: an OpenAI image key "
-            "(IMAGE_OPENAI_API_KEY in the server settings), a "
+            "in Image settings, a "
             "local image server, or local diffusion. Set one "
             "up, then try again."
         )

@@ -1016,7 +1016,16 @@ def _to_html(title: str, content: str, artifact_type: str,
                 f'aria-label="Footnote {number}">{number}</a></sup>')
 
     body_html = _FOOTNOTE_TOKEN.sub(_ref_html, "\n".join(parts))
-    doc = ("<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">"
+    # P51B10-B: a Hindi document exported as lang="en", so a
+    # screen reader read Devanagari with English rules. The
+    # dominant script names the language; mixed/English stays
+    # en (Hinglish is Latin script and reads as en).
+    _devanagari = sum(1 for ch in content
+                      if "\u0900" <= ch <= "\u097f")
+    _latin = sum(1 for ch in content if ch.isascii() and ch.isalpha())
+    _lang = "hi" if _devanagari > _latin else "en"
+    doc = ("<!DOCTYPE html>\n<html lang=\"" + _lang
+           + "\"><head><meta charset=\"utf-8\">"
            f"<title>{html_lib.escape(title)}</title>"
            "<style>body{font-family:system-ui,sans-serif;max-width:760px;margin:40px auto;"
            "padding:0 20px;line-height:1.6}table{border-collapse:collapse}"

@@ -220,7 +220,7 @@ async def generate_image_endpoint(
             "No image engine available — image making is not set up "
             "on this Sangam yet, so nothing was made. It needs "
             "an image model: an OpenAI image key "
-            "(IMAGE_OPENAI_API_KEY in the server settings), a "
+            "in Image settings, a "
             "local image server, or local diffusion. Set one "
             "up, then try again."))
 
@@ -472,7 +472,7 @@ async def _run_recipe_once(  # noqa: PLR0913 — recipe + intent inputs named
             "No image engine available — image making is not set up "
             "on this Sangam yet, so nothing was made. It needs "
             "an image model: an OpenAI image key "
-            "(IMAGE_OPENAI_API_KEY in the server settings), a "
+            "in Image settings, a "
             "local image server, or local diffusion. Set one "
             "up, then try again."))
 
@@ -672,7 +672,7 @@ def _engine_spend_or_422(label: str, *names: str) -> bool:
             "No image engine available — image making is not set up "
             "on this Sangam yet, so nothing was made. It needs "
             "an image model: an OpenAI image key "
-            "(IMAGE_OPENAI_API_KEY in the server settings), a "
+            "in Image settings, a "
             "local image server, or local diffusion. Set one "
             "up, then try again."))
     if not any(callable(getattr(engine, name, None)) for name in names):
@@ -724,7 +724,7 @@ async def upscale_image_endpoint(payload: ImageOpIn, current_user=Depends(get_cu
             "No image engine available — image making is not set up "
             "on this Sangam yet, so nothing was made. It needs "
             "an image model: an OpenAI image key "
-            "(IMAGE_OPENAI_API_KEY in the server settings), a "
+            "in Image settings, a "
             "local image server, or local diffusion. Set one "
             "up, then try again."))
     spend = callable(getattr(engine, "upscale", None))
@@ -789,7 +789,7 @@ async def image_prompt_endpoint(payload: ImageOpIn, current_user=Depends(get_cur
             "No image engine available — image making is not set up "
             "on this Sangam yet, so nothing was made. It needs "
             "an image model: an OpenAI image key "
-            "(IMAGE_OPENAI_API_KEY in the server settings), a "
+            "in Image settings, a "
             "local image server, or local diffusion. Set one "
             "up, then try again."))
     method = "edits_multi" if refs else "edits"

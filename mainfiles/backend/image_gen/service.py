@@ -154,11 +154,15 @@ def generate_images(
 
     engine = _get_engine()
     if engine is None:
+        # P51B10-B: this refusal named the env var
+        # (IMAGE_OPENAI_API_KEY) — batch 8/9 cleaned the
+        # status surfaces, this customer-facing 503 still
+        # leaked it (same string in image_routes/image_ops).
         raise ImageGenError(
             "No image engine available — image making is not set up "
             "on this Sangam yet, so nothing was made. It needs "
             "an image model: an OpenAI image key "
-            "(IMAGE_OPENAI_API_KEY in the server settings), a "
+            "in Image settings, a "
             "local image server, or local diffusion. Set one "
             "up, then try again."
         )

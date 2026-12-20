@@ -153,7 +153,12 @@ _MONEY_RE = re.compile(
     r"(?:\s?" + _HINDI_SCALE + r")?(?:\s?" + _HINDI_RUPEE + r")?"
     r"|" + _AMOUNT + r"\s?" + _HINDI_SCALE +
     r"(?:\s?" + _HINDI_RUPEE + r")?"
-    r"|" + _AMOUNT + r"\s?(?:" + _HINDI_RUPEE + r"|रु\.)",
+    r"|" + _AMOUNT + r"\s?(?:" + _HINDI_RUPEE + r"|रु\.)"
+    # P51B10-B: the invoice form "500/-" / "रुपये 500/-" /
+    # "1,00,000/-" extracted as nothing, while Analyze and the
+    # sheet already read it as the amount it plainly is.
+    r"|\b" + _AMOUNT + r"/-(?:\s?" + _HINDI_RUPEE + r")?"
+    r"|" + _HINDI_RUPEE + r"\s?" + _AMOUNT + r"/-",
     re.IGNORECASE)
 # P51B5-B: "10 प्रतिशत" / "10 percent" extracted as nothing.
 _HINDI_WORD_NUM = (
@@ -165,6 +170,19 @@ _HINDI_WORD_NUM = (
 _MONEY_WORD_RE = re.compile(
     _HINDI_WORD_NUM + r"(?:\s+" + _HINDI_WORD_NUM + r")*"
     r"\s+(?:लाख|करोड़|हजार|हज़ार)?\s*(?:रुपये|रुपए|रुपया|रु\.)")
+# P51B10-B: Hindi fraction amounts — "डेढ़ लाख रुपये" (1.5 lakh),
+# "ढाई हजार", "सवा लाख", "आधा लाख", "पौने दो लाख" (1.75 lakh),
+# "साढ़े तीन हजार", "सवा दो लाख" (2.25 lakh) — extracted as
+# nothing, and "पौने दो लाख रुपये" extracted as "दो लाख रुपये",
+# a different (larger) amount than the document states. A scale
+# or rupee word must follow, so "सवा लाख लोग" (a headcount, no
+# rupee word, scale present — same reading as digit "1 लाख")
+# matches the digit form's existing behaviour.
+_MONEY_FRACTION_RE = re.compile(
+    r"(?:(?:डेढ़|ढाई|आधा|सवा(?:\s+" + _HINDI_WORD_NUM + r")?)\s+"
+    r"|(?:पौने|साढ़े)\s+" + _HINDI_WORD_NUM + r"\s+)"
+    + _HINDI_SCALE + r"(?:\s+" + _HINDI_RUPEE + r")?"
+    r"|(?:डेढ़|ढाई|सवा|आधा)\s+" + _HINDI_RUPEE)
 _PERCENT_RE = re.compile(
     r"\b\d+(?:\.\d+)?\s?(?:%|percent\b|प्रतिशत)"
     r"|" + _HINDI_WORD_NUM + r"\s+प्रतिशत", re.IGNORECASE)
@@ -497,10 +515,22 @@ def extract_entities(text: str) -> dict:
                 seen.append(value)
         return seen
 
-    money = unique(_MONEY_RE)
-    for value in unique(_MONEY_WORD_RE):
-        if value not in money:
-            money.append(value)
+    # P51B10-B: a fraction amount owns its span — "पौने दो लाख
+    # रुपये" must not also yield the contained "दो लाख रुपये".
+    # Money is reported in document order.
+    fraction_spans = [m.span()
+                      for m in _MONEY_FRACTION_RE.finditer(text or "")]
+    found: list[tuple[int, str]] = [
+        (m.start(), m.group(0))
+        for m in _MONEY_FRACTION_RE.finditer(text or "")]
+    for pattern in (_MONEY_RE, _MONEY_WORD_RE):
+        for match in pattern.finditer(text or ""):
+            if any(match.start() < end and start < match.end()
+                   for start, end in fraction_spans):
+                continue
+            found.append((match.start(), match.group(0)))
+    money = list(dict.fromkeys(
+        value for _, value in sorted(found)))
     return {
         "dates": list(dict.fromkeys(_valid_dates(text or ""))),
         "emails": unique(_EMAIL_RE),
@@ -543,8 +573,25 @@ def _field_value(field: dict, text: str, lines: list[str],
             if dates:
                 return dates[0], dates[0]
         return None, None
+    if ftype == "money":
+        # P51B10-B: same span rule as extract_entities — a
+        # fraction amount ("पौने दो लाख रुपये") is the amount,
+        # not the contained "दो लाख रुपये"; earliest in the
+        # text wins between the two shapes.
+        for haystack in haystacks:
+            candidates = [m for m in (
+                _MONEY_FRACTION_RE.search(haystack),
+                _MONEY_RE.search(haystack),
+                _MONEY_WORD_RE.search(haystack)) if m]
+            if candidates:
+                raw = min(candidates,
+                          key=lambda m: (m.start(),
+                                         -(m.end() - m.start()))
+                          ).group(0)
+                return raw, raw
+        return None, None
     patterns = {
-        "email": _EMAIL_RE, "money": _MONEY_RE,
+        "email": _EMAIL_RE,
         "percent": _PERCENT_RE, "number": _NUMBER_RE,
     }
     pattern = patterns[ftype]
