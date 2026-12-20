@@ -609,6 +609,18 @@ _SECRET_PATTERNS = [
         r"|\b\d{15,16}\b"
         r"|\b\d{3}-\d{2}-\d{4}\b"
         r"|\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){3,7}(?:[ ]?[A-Z0-9]{1,3})?\b"
+        # P51B19-E parity: Flutterwave FLWSECK-, Xendit
+        # xnd_ secret, Omise skey_, New Relic NRJS-,
+        # Mercury mercury_production_ (also fixes the
+        # secret-token: prefixed form here), Ably
+        # app.key:secret, Azure AccountKey=.
+        r"|\bFLWSECK(?:_TEST)?-[0-9a-f]{32,}-X\b"
+        r"|\bxnd_(?:development|public)_[A-Za-z0-9]{20,}\b"
+        r"|\bskey_(?:live|test)_[A-Za-z0-9]{16,}\b"
+        r"|\bNRJS-[0-9a-f]{32,}\b"
+        r"|\bmercury_production_[0-9a-f]{32,}\b"
+        r"|\b[A-Za-z0-9]{6,}\.[A-Za-z0-9_\-]{4,}:(?=[A-Za-z0-9_\-]*\d)(?=[A-Za-z0-9_\-]*[A-Za-z])[A-Za-z0-9_\-]{16,}\b"
+        r"|\bAccountKey=[A-Za-z0-9+/=]{20,}\b"
         r"|://:[^/\s@]+@")),
     ("bearer-token", re.compile(
         r"(?i)Bearer\s+[A-Za-z0-9\-._~+/=]{20,}")),

@@ -332,7 +332,19 @@ _PATTERNS: list[tuple[str, re.Pattern, str]] = [
         r"|\bpul-[0-9a-f]{40}\b"
         r"|\bops_eyJ[A-Za-z0-9_\-]{20,}"
         r"|\b00D[A-Za-z0-9]{12,15}![A-Za-z0-9._\-]{20,}"
-        r"|\b[0-9a-f]{24}:[0-9a-f]{64}\b"), "block"),
+        r"|\b[0-9a-f]{24}:[0-9a-f]{64}\b"
+        # P51B19-E parity: Flutterwave FLWSECK-, Xendit
+        # xnd_ secret, Omise skey_, New Relic NRJS-,
+        # Mercury mercury_production_, Ably
+        # app.key:secret, Azure AccountKey=.
+        r"|\bFLWSECK(?:_TEST)?-[0-9a-f]{32,}-X\b"
+        r"|\bxnd_(?:development|public)_[A-Za-z0-9]{20,}\b"
+        r"|\bskey_(?:live|test)_[A-Za-z0-9]{16,}\b"
+        r"|\bNRJS-[0-9a-f]{32,}\b"
+        r"|\bmercury_production_[0-9a-f]{32,}\b"
+        r"|\b[A-Za-z0-9]{6,}\.[A-Za-z0-9_\-]{4,}:(?=[A-Za-z0-9_\-]*\d)(?=[A-Za-z0-9_\-]*[A-Za-z])[A-Za-z0-9_\-]{16,}\b"
+        r"|\bAccountKey=[A-Za-z0-9+/=]{20,}\b"
+        ), "block"),
     # P51B8-C: Indian PAN / grouped Aadhaar are PII like the
     # card shape below — redacted, not blocked.
     ("pan_card", re.compile(r"\b[A-Za-z]{5}[0-9]{4}[A-Za-z]\b"),
