@@ -2298,6 +2298,29 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "or vaulting a payment method moves money — "
         "confirm first.",
     ),
+    (
+        # P51B34-E: PayPal dispute send-message/escalate/
+        # acknowledge-return-item and billing-plans create
+        # POSTs were allow-tier beside the b33 dispute twin
+        # (probed live). Reads stay allowed.
+        "shell-guard/message-spend-b34",
+        re.compile(
+            r"\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"api(?:-m)?\.paypal\.com/[^;&|]*/"
+            r"(?:customer/disputes/[^/\s]+/"
+            r"(?:send-message|escalate|acknowledge-return-item)"
+            r"|payments/billing-plans)\b"
+            r"[^;&|]*(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)[^;&|]*"
+            r"api(?:-m)?\.paypal\.com/[^;&|]*/"
+            r"(?:customer/disputes/[^/\s]+/"
+            r"(?:send-message|escalate|acknowledge-return-item)"
+            r"|payments/billing-plans)\b"),
+        "Messaging or escalating a PayPal dispute, or "
+        "creating a billing plan, is hard to undo — "
+        "confirm first.",
+    ),
 ]
 
 # P51B2-C: safe mentions (one echo/grep/cat segment, no
