@@ -452,7 +452,7 @@ export function renderThemeTokensSection(container) {
     }).join('');
     savedEl.innerHTML = `
       <h4 class="sp-section-subtitle">Saved themes</h4>
-      <p class="settings-hint">Applying a saved theme restores colours, mode, accent, tab bar, background artwork, text, spacing, message box and panels — the whole look you saved. A background image link itself stays yours and is not carried in the theme.</p>
+      <p class="settings-hint">Applying a saved theme restores colours, mode, accent, tab bar, background artwork, text, spacing, message box and panels — the whole look you saved. A background image link and your own CSS text stay yours and are not carried in the theme; applying turns your own styling off so the saved look shows as saved.</p>
       ${store.themes.length ? rows : '<p class="settings-hint" data-saved-empty>No saved themes yet — design one above and save it here.</p>'}
       <div class="studio-row">
         <input type="text" data-saved-name placeholder="Name for the current theme" aria-label="Name for the current theme"
@@ -523,6 +523,10 @@ export function renderThemeTokensSection(container) {
         if (theme.look !== undefined) {
           for (const [k, v] of Object.entries(theme.look)) setSetting(k, v);
         }
+        // P51B5-D: a saved theme is the whole look, but it never
+        // carries the user's own CSS (importing CSS would be a code
+        // path). Applying turns that styling off; the text is kept.
+        setSetting('customCssEnabled', false);
         setSetting('customThemeTokens', JSON.stringify(theme.tokens));
         showToast({ type: 'success', title: `Theme "${theme.name}" applied` });
         render();
@@ -843,6 +847,7 @@ export function renderThemeTokensSection(container) {
       && (getSetting('accentColor') || 'amber') === preset.accent
       && (getSetting('tabBarStyle') || 'transparent') === 'transparent'
       && Number(getSetting('tabBarOpacity') ?? 1) === getDefault('tabBarOpacity')
+      && !getSetting('customCssEnabled')
       && Object.keys(stored).length === keys.length
       && keys.every((k) => stored[k] === preset.tokens[k])
       && Object.entries(presetLook(preset)).every(([k, v]) => getSetting(k) === v);
@@ -867,7 +872,7 @@ export function renderThemeTokensSection(container) {
             ${presetIsCurrent(preset) ? '<span class="kn-chip">Current</span>' : ''}
           </button>`).join('')}
       </div>
-      <p class="settings-hint">A ready look sets the whole design together — mode, accent, background, text, spacing, message box and panels — and keeps your motion and touch-area choices. Save your current theme first if you want to keep your own design.</p>`;
+      <p class="settings-hint">A ready look sets the whole design together — mode, accent, background, text, spacing, message box and panels — and keeps your motion and touch-area choices; your own CSS is turned off (its text is kept). Save your current theme first if you want to keep your own design.</p>`;
     host.querySelectorAll('[data-theme-preset]').forEach((btn) => {
       btn.addEventListener('click', async () => {
         const preset = THEME_PRESETS.find((x) => x.id === btn.dataset.themePreset);
@@ -888,6 +893,9 @@ export function renderThemeTokensSection(container) {
         setSetting('accentColor', preset.accent);
         setSetting('tabBarStyle', getDefault('tabBarStyle'));
         setSetting('tabBarOpacity', getDefault('tabBarOpacity'));
+        // P51B5-D: own CSS would keep overriding the ready look while
+        // it read Current. Turn it off (text kept), like Reset design.
+        setSetting('customCssEnabled', false);
         for (const [k, v] of Object.entries(presetLook(preset))) setSetting(k, v);
         writeTokens({ ...preset.tokens });
         showToast({ type: 'success', title: `Look: ${preset.label}` });
@@ -915,6 +923,8 @@ export function renderThemeTokensSection(container) {
       ['chatBubble', 'Your messages', [[false, 'Soft'], [true, 'Stronger bubble']]],
       ['showMessageAvatars', 'Pictures beside messages', [[false, 'Off'], [true, 'On']]],
       ['showMessageTimes', 'Message times', [[false, 'Off'], [true, 'On']]],
+      ['chatHoverPreviews', 'Chat previews', [[true, 'On hover'], [false, 'Off']]],
+      ['floatingQuickActions', 'Selection actions', [[true, 'Show'], [false, 'Hide']]],
     ]],
     ['Space & corners', [
       ['density', 'Spacing', [['compact', 'Compact'], ['comfortable', 'Comfortable'], ['roomy', 'Roomy']]],
@@ -938,6 +948,7 @@ export function renderThemeTokensSection(container) {
       ['composerShowTemporary', 'Temporary button', [[true, 'Show'], [false, 'Hide']]],
       ['composerShowActivity', 'Activity button', [[true, 'Show'], [false, 'Hide']]],
       ['composerShowTokenCounter', 'Size counter', [[true, 'Show'], [false, 'Hide']]],
+      ['showInputSelections', 'Selected tools', [[true, 'Show'], [false, 'Hide']]],
     ]],
     ['Bars & panels', [
       ['sidebarBorder', 'Sidebar edge', [['hidden', 'Hidden'], ['soft', 'Soft'], ['clear', 'Clear']]],
@@ -947,6 +958,7 @@ export function renderThemeTokensSection(container) {
       ['backgroundScope', 'Background shows', [['everywhere', 'Everywhere'], ['chat', 'Only in chat']]],
       ['tabBarStyle', 'Top bar', [['transparent', 'See-through'], ['solid', 'Solid'], ['tint', 'Soft tint']]],
       ['sidebarStartsOpen', 'Sidebar starts', [[true, 'Open'], [false, 'Closed']]],
+      ['homeRecentChats', 'Recent chats on Home', [['3', '3'], ['5', '5'], ['8', '8']]],
     ]],
     ['Welcome', [
       ['welcomeArt', 'Artwork', [['chalk', 'Chalk'], ['oil', 'Oil'], ['motif', 'Diya motif']]],
@@ -956,6 +968,7 @@ export function renderThemeTokensSection(container) {
     ['Motion & comfort', [
       ['reduceMotion', 'Reduce motion', [[true, 'Calm'], [false, 'Normal']]],
       ['accessibilityMode', 'Larger touch areas', [[true, 'On'], [false, 'Off']]],
+      ['fadeStreamingText', 'Reply text fades in', [[true, 'Fade'], [false, 'Plain']]],
     ]],
   ];
   function renderDesignGroups() {
@@ -1112,21 +1125,14 @@ export function renderThemeTokensSection(container) {
       danger: false,
     });
     if (!ok) return;
-    for (const key of ['theme', 'density', 'accentColor', 'tabBarStyle', 'tabBarOpacity',
-      'sidebarBorder', 'sidebarWidth', 'sidebarStartsOpen', 'fontFamily', 'customFontFamily',
-      'displayFontFamily', 'monoFontFamily', 'fontSize', 'uiScale', 'lineHeight', 'letterSpacing',
-      'cornerStyle', 'codeTheme', 'reduceMotion', 'accessibilityMode', 'hapticFeedback',
-      'chatBackground', 'chatBackgroundImage', 'chatBackgroundOpacity', 'chatBackgroundBlur',
-      'backgroundScope', 'welcomeGreeting', 'welcomeArt', 'welcomeShloka',
-      'artifactOpenMode', 'panelSide', 'panelWidth', 'inspectorWidth',
-      'composerSize', 'composerPlaceholder', 'composerTransparency', 'composerTint',
-      'composerDensity', 'composerRadius', 'composerShowAttach', 'composerShowSources',
-      'composerShowMode', 'composerShowTools', 'composerShowTune', 'composerShowBackground',
-      'composerShowTemporary', 'composerShowActivity', 'composerShowTokenCounter',
-      'messageSpacing', 'widescreenMode', 'chatColumnWidth', 'chatBubble',
-      'assistantBubble', 'showMessageAvatars', 'showMessageTimes',
-      'messageActionsVisibility', 'messageActionLabels', 'codeLinesWrap',
-      'customCssEnabled', 'customThemeTokens']) {
+    // P51B5-D: derive from LOOK_KEYS — the hand-kept copy missed
+    // every look key added after it was written (fade, Home count,
+    // previews...), so "Reset design" left them behind. Extras are
+    // the non-look design keys reset also owns.
+    for (const key of [...new Set([...LOOK_KEYS, 'theme', 'accentColor',
+      'tabBarStyle', 'tabBarOpacity', 'chatBackgroundImage',
+      'composerPlaceholder', 'hapticFeedback', 'customCssEnabled',
+      'customThemeTokens'])]) {
       setSetting(key, getDefault(key));
     }
     showError('');
@@ -1148,7 +1154,7 @@ export function renderThemeTokensSection(container) {
     // bar) left the sliders and the preset "Current" claim stale.
     if (key === '*' || LOOK_KEYS.includes(key)
         || ['customThemeTokens', 'savedThemes', 'theme', 'accentColor',
-          'tabBarStyle', 'tabBarOpacity'].includes(key)) render();
+          'tabBarStyle', 'tabBarOpacity', 'customCssEnabled'].includes(key)) render();
   });
 
   render();

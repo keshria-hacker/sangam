@@ -539,6 +539,8 @@ _LOOK_OPTIONS = {
         "god-lakshmi", "gradient", "dots", "grid", "image"),
     # P51B2-D mirror: message/welcome look.
     "welcomeArt": ("chalk", "oil", "motif"),
+    # P51B5-D mirror: Home layout count.
+    "homeRecentChats": ("3", "5", "8"),
 }
 _LOOK_NUMBER_RANGES = {
     "fontSize": (11, 20), "uiScale": (0.9, 1.5), "sidebarWidth": (220, 420),
@@ -556,7 +558,10 @@ _LOOK_BOOLEAN_KEYS = ("reduceMotion", "chatBubble",
                       "composerShowMode", "composerShowTools",
                       "composerShowTune", "composerShowBackground",
                       "composerShowTemporary", "composerShowActivity",
-                      "composerShowTokenCounter")
+                      "composerShowTokenCounter",
+                      # P51B5-D mirror: interface-presence/motion.
+                      "fadeStreamingText", "chatHoverPreviews",
+                      "floatingQuickActions", "showInputSelections")
 # P51B4-D mirror: installed-font names ride in the look (plain names
 # only, 80 chars — appearance.js safeFont applies the same rule).
 _LOOK_STRING_KEYS = ("customFontFamily", "displayFontFamily",

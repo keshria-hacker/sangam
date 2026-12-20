@@ -19,12 +19,14 @@ APPEARANCE = (ROOT / "mainfiles/frontend/js/features/settings/appearance.js").re
 
 
 def test_reset_design_covers_every_saved_look_key():
+    # P51B5-D: reset derives from LOOK_KEYS; the keys live there.
     seg = STUDIO.rsplit("data-appearance-reset-all", 1)[1]
-    reset = seg[seg.find("for (const key of ["):seg.find("]) {")]
+    assert "[...new Set([...LOOK_KEYS," in seg
+    saved = (ROOT / "mainfiles/frontend/js/shared/saved_themes.js").read_text()
     for key in ("messageActionsVisibility", "messageActionLabels",
                 "codeLinesWrap", "assistantBubble", "showMessageAvatars",
                 "showMessageTimes"):
-        assert f"'{key}'" in reset, key
+        assert key in saved, key
 
 
 def test_no_dead_assistant_bubble_choice():

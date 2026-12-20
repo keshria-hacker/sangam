@@ -38,9 +38,14 @@ def test_presets_calm_full_look_paper_first():
     assert "(getSetting('accentColor') || 'amber') === preset.accent" in TT  # current check honest
 
 def test_reset_is_actually_everything_design():
+    # P51B5-D: reset derives from LOOK_KEYS (+ named extras).
     block=TT.rsplit("data-appearance-reset-all",1)[1]
+    assert "[...new Set([...LOOK_KEYS," in block
+    saved=(ROOT/"mainfiles/frontend/js/shared/saved_themes.js").read_text()
     for key in ("cornerStyle","lineHeight","uiScale","chatBackground","sidebarWidth","panelSide",
-                "composerSize","composerShowAttach","messageSpacing","customCssEnabled","customThemeTokens"):
+                "composerSize","composerShowAttach","messageSpacing"):
+        assert key in saved, key
+    for key in ("customCssEnabled","customThemeTokens"):
         assert f"'{key}'" in block, key
     assert "Reset design to Sangam default" in TT
 
