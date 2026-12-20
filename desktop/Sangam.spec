@@ -122,6 +122,44 @@ def _norm_part(part):
     return part.split(":", 1)[0].rstrip(" .").lower()
 
 
+# Batch 22 (D): normalising for MATCHING was not enough — the
+# destination kept the raw spelling, so innocent-looking names
+# still bundled in forms Windows cannot copy faithfully:
+# "assets/logo.png::$DATA" (alternate stream), "logo2.png " /
+# "logo3.png." (trailing space/dot stripped on copy, colliding
+# with the real file), "assets/CON.png" / "aux.txt" / "com1.png"
+# (reserved device names — COLLECT fails or writes to a device),
+# "js /app.js" (trailing-space folder), and a Linux filename with
+# a backslash ("..\\..\\evil.png" in frontend/) whose destination
+# is a Windows path traversal out of _internal. None of these is
+# a tracked Sangam file; refuse the spelling, not just the match.
+_WINDOWS_RESERVED = (
+    {"con", "prn", "aux", "nul", "conin$", "conout$"}
+    | {f"com{i}" for i in range(1, 10)}
+    | {f"lpt{i}" for i in range(1, 10)}
+)
+
+
+def _unsafe_dest_part(part):
+    if ":" in part or "\\" in part or part != part.rstrip(" ."):
+        return True
+    return _norm_part(part).split(".", 1)[0] in _WINDOWS_RESERVED
+
+
+def _dest_key(dest_dir, filename):
+    # How the destination resolves on Windows/macOS: separators,
+    # case, trailing dots/spaces and Unicode normalisation all
+    # fold, so "Assets/LOGO.PNG" and "assets/logo.png" are ONE
+    # destination there even though Linux holds both. Bundling
+    # both makes the copy stage collide (or silently overwrite).
+    import unicodedata  # noqa: PLC0415 - keeps the spec slice self-contained
+
+    parts = str(dest_dir).replace("\\", "/").split("/") + [filename]
+    return "/".join(
+        unicodedata.normalize("NFC", _norm_part(part)) for part in parts
+    )
+
+
 def _is_secret_name(name_norm):
     if name_norm in _SECRET_NAMES or name_norm.startswith(".env"):
         return True
@@ -137,8 +175,26 @@ def _is_secret_name(name_norm):
 
 
 def _tree_datas(src, dest):
+    import unicodedata  # noqa: PLC0415 - keeps the spec slice self-contained
+
+    def _canonical_first(path):
+        # Duplicate destinations: the canonical spelling (already
+        # lowercase/NFC, the tracked shape) must win over a case/
+        # Unicode variant — plain sorted order put a planted
+        # "Assets/LOGO.PNG" first and dropped the shipped
+        # "assets/logo.png" as the duplicate (proved in this
+        # batch's first frozen build).
+        parts = path.relative_to(src).parts
+        penalty = sum(
+            part != _norm_part(part)
+            or part != unicodedata.normalize("NFC", part)
+            for part in parts
+        )
+        return (penalty, str(path))
+
     out = []
-    for path in sorted(src.rglob("*")):
+    seen_dests = set()
+    for path in sorted(src.rglob("*"), key=_canonical_first):
         if not path.is_file() or path.is_symlink():
             continue
         rel_parts = path.relative_to(src).parts
@@ -154,7 +210,11 @@ def _tree_datas(src, dest):
         rel_norm = dest + "/" + "/".join(parts)
         name_norm = parts[-1]
         blocked = (
-            _is_secret_name(name_norm)
+            # Raw spelling Windows cannot copy faithfully (ADS,
+            # trailing dot/space, reserved device, backslash
+            # traversal) — see _unsafe_dest_part.
+            any(_unsafe_dest_part(part) for part in rel_parts)
+            or _is_secret_name(name_norm)
             # No tracked frontend/config file is a dotfile or lives
             # in a dot-folder; those are tool/runtime state.
             or any(part.startswith(".") for part in parts)
@@ -203,7 +263,18 @@ def _tree_datas(src, dest):
             print(f"[Sangam build] Not bundling user-local {rel}",
                   flush=True)
             continue
-        out.append((str(path), str(Path(dest) / path.relative_to(src).parent)))
+        dest_dir = Path(dest) / path.relative_to(src).parent
+        key = _dest_key(dest_dir, rel_parts[-1])
+        if key in seen_dests:
+            # Same Windows/macOS destination as a file already
+            # bundled (case/Unicode variant): copying both
+            # collides in COLLECT. First (sorted) spelling wins,
+            # the duplicate is named in the build log.
+            print(f"[Sangam build] Not bundling duplicate "
+                  f"destination {rel}", flush=True)
+            continue
+        seen_dests.add(key)
+        out.append((str(path), str(dest_dir)))
     return out
 
 
@@ -306,12 +377,18 @@ for _src, _dest in datas:
     if (_collected.startswith((".env", "id_rsa", "id_ed25519",
                                "id_ecdsa", "id_dsa", "credential"))
             or _collected in ("cookies.txt", ".npmrc", ".netrc")
-            or _collected.endswith(".key")):
+            or _collected.endswith(".key")
+            or _unsafe_dest_part(Path(_src).name)):
         print(f"[Sangam build] Not bundling user-local {_src}",
               flush=True)
         continue
-    if (_src, _dest) not in _seen:
-        _seen.add((_src, _dest))
+    # Dedupe on the destination as Windows/macOS resolve it, not
+    # the exact (src, dest) pair: two sources landing on
+    # "pkg/Data.json" and "pkg/data.json" are one destination
+    # there, and the copy stage fails on the second.
+    _key = _dest_key(_dest, Path(_src).name)
+    if _key not in _seen:
+        _seen.add(_key)
         _deduped.append((_src, _dest))
 datas = _deduped
 
@@ -360,7 +437,9 @@ if IS_WINDOWS:
 # (shell.py looks in _internal/Sangam.ico when frozen); previously
 # only Windows bundled it, so Linux/macOS frozen windows had no icon.
 _ico = ROOT / "desktop" / "Sangam.ico"
-if _ico.exists() and (str(_ico), ".") not in datas:
+if _ico.exists() and _dest_key(".", "Sangam.ico") not in {
+    _dest_key(_d, Path(_s).name) for _s, _d in datas
+}:
     datas.append((str(_ico), "."))
 
 # Stage markers: if packaging stops, desktop-build.log shows

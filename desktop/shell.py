@@ -268,6 +268,92 @@ def backend_command(
     ]
 
 
+def _is_absolute_store_path(value: str) -> bool:
+    """True for a path that cannot resolve inside the program folder.
+
+    POSIX absolute, a Windows drive path, or a UNC path. A leading
+    ``~`` or ``%VAR%`` is NOT absolute here: the backend stores do
+    not all expand those, so they would resolve literally under
+    the program folder."""
+    if value.startswith("/") or value.startswith("\\\\"):
+        return True
+    return (
+        len(value) >= 3
+        and value[0].isalpha()
+        and value[1] == ":"
+        and value[2] in ("\\", "/")
+    )
+
+
+def _sqlite_url_is_relative_file(url: str) -> bool:
+    """True for a sqlite DATABASE_URL naming a relative file.
+
+    Non-sqlite URLs (a real external database) and in-memory
+    sqlite are deliberate choices and stay untouched; a relative
+    sqlite file resolves under the frozen backend's working
+    folder — the program folder — so it is not a real override."""
+    lower = url.lower()
+    if not lower.startswith("sqlite"):
+        return False
+    rest = url.split("://", 1)[1] if "://" in url else ""
+    if not rest or rest.lstrip("/").startswith(":memory:") or "mode=memory" in lower:
+        return False
+    if rest.startswith("//"):
+        return False  # sqlite:////abs/path (POSIX absolute)
+    if rest.startswith("/"):
+        return not _is_absolute_store_path(rest[1:])
+    return True
+
+
+def _anchor_sqlite_url(url: str, data: Path) -> str | None:
+    """Relative sqlite file URL re-anchored inside SangamData.
+
+    Keeps the operator's scheme, file name and query
+    (``sqlite:///x.db`` -> ``sqlite:///<SangamData>/x.db``);
+    None when the relative path climbs out of SangamData."""
+    scheme, _, rest = url.partition("://")
+    path, sep, query = rest.lstrip("/").partition("?")
+    anchored = Path(os.path.normpath(data / _url_unquote(path)))
+    if not anchored.is_relative_to(data):
+        return None
+    out = f"{scheme}:///" + _url_quote(anchored.as_posix(), safe="/:")
+    return out + (sep + query if sep else "")
+
+
+def _resolve_store_override(key: str, existing: str, default: str,
+                            data: Path) -> str | None:
+    """Value a frozen store override should take, or None to keep it.
+
+    An empty/whitespace override (a leftover "UPLOAD_DIR=" in the
+    environment) is not a path: setdefault kept it, and the
+    backend then wrote user data relative to the program folder
+    instead of SangamData. A RELATIVE override ("UPLOAD_DIR=
+    uploads" left over from web mode, a relative sqlite
+    DATABASE_URL) is the same trap: the frozen backend's working
+    folder IS the program folder, so relative stores land there —
+    lost when the folder is replaced on update, unwritable in a
+    read-only install. An absolute path (or a non-sqlite /
+    in-memory DATABASE_URL) is honoured as set; a relative one
+    keeps the operator's chosen name but is anchored inside
+    SangamData, where user data survives the program folder. A
+    relative path that climbs out of SangamData
+    ("../elsewhere"), or an unexpanded home/variable spelling
+    ("~/logs", "%APPDATA%\\...") that would anchor literally,
+    falls back to the default home."""
+    if not existing:
+        return default
+    if key == "DATABASE_URL":
+        if _sqlite_url_is_relative_file(existing):
+            return _anchor_sqlite_url(existing, data) or default
+        return None
+    if _is_absolute_store_path(existing):
+        return None
+    if existing.startswith(("~", "%", "$")):
+        return default
+    anchored = Path(os.path.normpath(data / existing))
+    return str(anchored) if anchored.is_relative_to(data) else default
+
+
 def backend_env(
     root: Path, *, host: str, port: int, frozen: bool | None = None, base_env: dict | None = None
 ) -> dict:
@@ -285,6 +371,14 @@ def backend_env(
         extra = str(root / "mainfiles")
         current = env.get("PYTHONPATH", "")
         env["PYTHONPATH"] = extra + (os.pathsep + current if current else "")
+    else:
+        # The frozen child is this same program re-invoked; a stale
+        # PYTHONPATH/PYTHONHOME left in the user's environment (a
+        # dev machine's old Sangam checkout is the realistic case)
+        # must never make the packaged backend load code from
+        # outside the bundle instead of the code that shipped.
+        env.pop("PYTHONPATH", None)
+        env.pop("PYTHONHOME", None)
     env["SANGAM_BOUND_HOST"] = host
     env["SANGAM_BOUND_PORT"] = str(port)
     env["SANGAM_TLS"] = "0"
@@ -297,12 +391,10 @@ def backend_env(
         db_path = data / "history" / "sangam.db"
 
         def _set_unless_real(key: str, value: str) -> None:
-            # An empty/whitespace override (a leftover "UPLOAD_DIR="
-            # in the environment) is not a path: setdefault kept it,
-            # and the backend then wrote user data relative to the
-            # program folder instead of SangamData.
-            if not str(env.get(key) or "").strip():
-                env[key] = value
+            resolved = _resolve_store_override(
+                key, str(env.get(key) or "").strip(), value, data)
+            if resolved is not None:
+                env[key] = resolved
 
         _set_unless_real(
             "DATABASE_URL", "sqlite+aiosqlite:///" + _url_quote(db_path.as_posix(), safe="/:")
@@ -1488,8 +1580,12 @@ class WindowBridge:
         # (Wi-Fi address / hostname / .local): in LAN mode Sangam
         # answers there too, so that link is Sangam itself. Only
         # Sangam's own port is refused — another local service on
-        # another port is a legitimate outside link.
-        if self.app_port and port == self.app_port \
+        # another port is a legitimate outside link. But when the
+        # app port is not known yet (bridge used before main()
+        # records it), every own-machine port could be Sangam's,
+        # so refuse them all rather than open Sangam in the
+        # browser on a guess.
+        if (not self.app_port or port == self.app_port) \
                 and _is_own_machine_host(host):
             return False
         try:
