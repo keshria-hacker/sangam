@@ -163,6 +163,11 @@ certificate for phone sessions.
   the app log and backups. Keep the app folder somewhere you can
   write to anyway (your own folders, not `Program Files`):
   `SangamData` and `.env` sit next to the exe.
+- Skills you install yourself still live beside the shipped skills
+  inside the program folder, so replacing that folder on update can
+  lose them (their state/pins are in `SangamData`). A build never
+  bundles the builder's own installed skills — only the shipped
+  ones travel.
 - Downloads, file pickers, mic/camera and notifications behave per
   WebView2 rules and deserve a real feature sweep on Windows; the
   shell enables downloads and keeps everything else in-window.

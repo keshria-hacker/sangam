@@ -66,6 +66,17 @@ _NEVER_BUNDLE = {
 }
 
 
+# The skills Sangam ships (tracked under mainfiles/config/skills).
+# User-installed skills live in the SAME folder on the build machine,
+# so whole-tree bundling shipped the builder's private skills inside
+# dist/Sangam (batch-11/12 leftover). Only these ship; add a name
+# here when a new shipped skill is tracked.
+_SHIPPED_SKILLS = {
+    "api-design", "coding-standards", "debugging",
+    "docs-writing", "web-search",
+}
+
+
 def _tree_datas(src, dest):
     out = []
     for path in sorted(src.rglob("*")):
@@ -76,6 +87,22 @@ def _tree_datas(src, dest):
             rel.startswith(blocked + "/") for blocked in _NEVER_BUNDLE
         ):
             print(f"[Sangam build] Not bundling user-local {rel}",
+                  flush=True)
+            continue
+        # User-installed skill (any config/skills/<name> that is not
+        # a shipped skill): the builder's data, never the app's.
+        if rel.startswith("config/skills/"):
+            _skill = rel[len("config/skills/"):].split("/", 1)[0]
+            if _skill not in _SHIPPED_SKILLS:
+                print(f"[Sangam build] Not bundling user-local {rel}",
+                      flush=True)
+                continue
+        # Gitignored frontend dev/test pages on the build machine
+        # (mainfiles/frontend/test_*.html, js/test_*.js) are not
+        # part of the app and must not ship in the bundle.
+        if dest == "frontend" and path.name.startswith("test_") \
+                and path.suffix in (".html", ".js"):
+            print(f"[Sangam build] Not bundling dev-only {rel}",
                   flush=True)
             continue
         if "__pycache__" in path.parts or path.suffix in (".pyc", ".pyo") \

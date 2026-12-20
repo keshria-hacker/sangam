@@ -222,7 +222,9 @@ def test_owner_pick_inner_logo_enlarged_all_taskbar_sizes():
     # bigger (less padding) at every taskbar size.
     src = (_ROOT / "desktop" / "make_icon.py").read_text(encoding="utf-8")
     fills = {int(s): float(f) for s, f in
-             re.findall(r"(?m)^\s+(\d+): \((0\.\d+),", src)}
+             # Batch 13 raised the 36px fill to 1.00; the old
+             # 0\.\d+ pattern silently dropped that entry.
+             re.findall(r"(?m)^\s+(\d+): \(((?:0\.\d+|1\.00)),", src)}
     for size in (16, 20, 24, 30, 32, 36, 40, 48):
         assert fills[size] >= 0.94, (size, fills[size])
     assert fills[256] >= 0.80

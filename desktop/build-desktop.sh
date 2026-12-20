@@ -4,6 +4,52 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# PyInstaller's COLLECT stage deletes dist/Sangam wholesale before
+# copying the new build in. The documented way to run the app is
+# from dist/Sangam, so SangamData (chats, uploads, models) and .env
+# (the MASTER_KEY that decrypts stored provider keys) live INSIDE
+# the folder a rebuild deletes — rebuilding used to wipe both.
+# Move them aside first and put them back after, on failure too.
+# This runs BEFORE every other check: the trap used to be set only
+# after pip install, so an early failure (wrong Python, pip error)
+# left an interrupted build's preserved data hidden in
+# dist/.sangam-preserved with no message and no restore.
+PRESERVE_DIR="dist/.sangam-preserved"
+restore_user_data() {
+  local failed=0
+  if [ -d "$PRESERVE_DIR" ]; then
+    mkdir -p dist/Sangam || failed=1
+    for item in SangamData .env; do
+      if [ -e "$PRESERVE_DIR/$item" ] && [ ! -e "dist/Sangam/$item" ]; then
+        mv "$PRESERVE_DIR/$item" "dist/Sangam/$item" || failed=1
+      fi
+      # A restore that did not happen must never read as success:
+      # the old "|| true" said Done while SangamData still sat in
+      # the hidden preserve folder and the app opened empty.
+      if [ -e "$PRESERVE_DIR/$item" ]; then
+        echo "WARNING: $item could not be put back into dist/Sangam. It is safe in $PRESERVE_DIR/$item - move it into dist/Sangam yourself, then open Sangam."
+        failed=1
+      fi
+    done
+    rmdir "$PRESERVE_DIR" 2>/dev/null || true
+  fi
+  return $failed
+}
+trap restore_user_data EXIT
+if [ -e dist/Sangam/SangamData ] || [ -e dist/Sangam/.env ]; then
+  echo "Keeping your SangamData and .env safe during the rebuild..."
+  mkdir -p "$PRESERVE_DIR"
+  for item in SangamData .env; do
+    if [ -e "dist/Sangam/$item" ]; then
+      if [ -e "$PRESERVE_DIR/$item" ]; then
+        echo "BUILD FAILED: $PRESERVE_DIR/$item already exists from an interrupted build. Move it somewhere safe, then run this again."
+        exit 1
+      fi
+      mv "dist/Sangam/$item" "$PRESERVE_DIR/$item"
+    fi
+  done
+fi
+
 PYVER="$(python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])')"
 case "$PYVER" in
   3.11|3.12) echo "Python found: $PYVER" ;;
@@ -30,39 +76,6 @@ echo "Installing Sangam + desktop packages (first build takes a while)..."
 venv-desktop/bin/python -m pip install --upgrade pip
 venv-desktop/bin/python -m pip install -r requirements.txt
 venv-desktop/bin/python -m pip install -r desktop/requirements-desktop.txt
-
-# PyInstaller's COLLECT stage deletes dist/Sangam wholesale before
-# copying the new build in. The documented way to run the app is
-# from dist/Sangam, so SangamData (chats, uploads, models) and .env
-# (the MASTER_KEY that decrypts stored provider keys) live INSIDE
-# the folder a rebuild deletes — rebuilding used to wipe both.
-# Move them aside first and put them back after, on failure too.
-PRESERVE_DIR="dist/.sangam-preserved"
-restore_user_data() {
-  if [ -d "$PRESERVE_DIR" ]; then
-    mkdir -p dist/Sangam
-    for item in SangamData .env; do
-      if [ -e "$PRESERVE_DIR/$item" ] && [ ! -e "dist/Sangam/$item" ]; then
-        mv "$PRESERVE_DIR/$item" "dist/Sangam/$item" || true
-      fi
-    done
-    rmdir "$PRESERVE_DIR" 2>/dev/null || true
-  fi
-}
-trap restore_user_data EXIT
-if [ -e dist/Sangam/SangamData ] || [ -e dist/Sangam/.env ]; then
-  echo "Keeping your SangamData and .env safe during the rebuild..."
-  mkdir -p "$PRESERVE_DIR"
-  for item in SangamData .env; do
-    if [ -e "dist/Sangam/$item" ]; then
-      if [ -e "$PRESERVE_DIR/$item" ]; then
-        echo "BUILD FAILED: $PRESERVE_DIR/$item already exists from an interrupted build. Move it somewhere safe, then run this again."
-        exit 1
-      fi
-      mv "dist/Sangam/$item" "$PRESERVE_DIR/$item"
-    fi
-  done
-fi
 
 echo "Building Sangam..."
 BUILD_STARTED="$(date +%s)"
@@ -96,7 +109,10 @@ if [ "$EXE_MTIME" -lt "$BUILD_STARTED" ]; then
   exit 1
 fi
 
-restore_user_data
+if ! restore_user_data; then
+  echo "BUILD FAILED: the app built, but your SangamData/.env could not be put back (see the warning above). Nothing was deleted."
+  exit 1
+fi
 trap - EXIT
 
 echo
