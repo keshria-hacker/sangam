@@ -84,8 +84,48 @@ _EN_MONTHS = (
 _HINGLISH_MONTHS = (
     r"janvari|farvari|maarch|aprail|mai|julai|agast|"
     r"sitambar|sitamber|aktubar|navambar|disambar")
+# P51B16-B: the day said in words — "pandrah agast 2026",
+# "पंद्रह अगस्त 2026", "fifteen August 2026", "iktis
+# disambar 2026" — extracted as nothing in documents,
+# charted as categories in Analyze and #VALUE! in the
+# sheet, while the digit twins worked everywhere. A Hindi
+# form/speech states the date this way. Day words only
+# (1-31); the year stays digits, as in the digit forms.
+_DAY_WORD_VALUES = {
+    "one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
+    "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
+    "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14,
+    "fifteen": 15, "sixteen": 16, "seventeen": 17,
+    "eighteen": 18, "nineteen": 19, "twenty": 20,
+    "thirty": 30,
+    "ek": 1, "do": 2, "teen": 3, "chaar": 4, "char": 4,
+    "paanch": 5, "panch": 5, "chhah": 6, "chhe": 6,
+    "saat": 7, "aath": 8, "nau": 9, "das": 10, "gyarah": 11,
+    "barah": 12, "terah": 13, "chaudah": 14, "pandrah": 15,
+    "solah": 16, "satrah": 17, "atharah": 18, "unnis": 19,
+    "bees": 20, "ikkis": 21, "baais": 22, "teis": 23,
+    "chaubis": 24, "pachchis": 25, "chhabbis": 26,
+    "sattais": 27, "atthais": 28, "untis": 29, "tees": 30,
+    "iktis": 31,
+    "एक": 1, "दो": 2, "तीन": 3, "चार": 4, "पाँच": 5,
+    "पांच": 5, "छह": 6, "सात": 7, "आठ": 8, "नौ": 9,
+    "दस": 10, "ग्यारह": 11, "बारह": 12, "तेरह": 13,
+    "चौदह": 14, "पंद्रह": 15, "सोलह": 16, "सत्रह": 17,
+    "अठारह": 18, "उन्नीस": 19, "बीस": 20, "इक्कीस": 21,
+    "बाईस": 22, "तेईस": 23, "चौबीस": 24, "पच्चीस": 25,
+    "छब्बीस": 26, "सत्ताईस": 27, "अट्ठाईस": 28,
+    "उनतीस": 29, "तीस": 30, "इकतीस": 31}
+_DAY_WORD = (
+    r"(?:(?:twenty|thirty)[\s\-](?:one|two|three|four|five|"
+    r"six|seven|eight|nine)|"
+    + "|".join(sorted(_DAY_WORD_VALUES, key=len, reverse=True))
+    + r")")
 _DATE_RE = re.compile(
-    r"\b(?:\d{4}-\d{2}-\d{2}|\d{1,2}[/\-.]\d{1,2}[/\-.]\d{4}|"
+    # P51B16-B: "2026/08/15" (ISO order, slash form)
+    # extracted as nothing / charted as categories while
+    # the sheet read it and "2026-08-15" worked.
+    r"\b(?:\d{4}-\d{2}-\d{2}|\d{4}/\d{1,2}/\d{1,2}"
+    r"|\d{1,2}[/\-.]\d{1,2}[/\-.]\d{4}|"
     # P51B11-B: abbreviated/ordinal month dates ("15 Aug 2026",
     # "15th August 2026", "Aug 15th, 2026") and the Indian
     # dash/dot forms ("15-08-2026") extracted as nothing while
@@ -103,7 +143,14 @@ _DATE_RE = re.compile(
     r"|\d{1,2}(?:st|nd|rd|th)?[\s\-]+(?:" + _HINDI_MONTHS
     + r"|" + _HINGLISH_MONTHS + r"),?[\s\-]+\d{4}"
     r"|(?:" + _HINDI_MONTHS + r"|" + _HINGLISH_MONTHS
-    + r")\s+\d{1,2}(?:st|nd|rd|th)?,?\s+\d{4})\b",
+    + r")\s+\d{1,2}(?:st|nd|rd|th)?,?\s+\d{4}"
+    # P51B16-B: day in words (see _DAY_WORD_VALUES).
+    r"|" + _DAY_WORD + r"[\s\-]+(?:" + _EN_MONTHS
+    + r"|" + _HINDI_MONTHS + r"|" + _HINGLISH_MONTHS
+    + r"),?[\s\-]+\d{4}"
+    r"|(?:" + _EN_MONTHS + r"|" + _HINDI_MONTHS
+    + r"|" + _HINGLISH_MONTHS + r")\s+" + _DAY_WORD
+    + r",?\s+\d{4})\b",
     re.IGNORECASE
 )
 # P51B7-C: the shape alone extracted impossible calendar dates
@@ -134,11 +181,34 @@ def _is_real_date(value: str) -> bool:
     month_word = next((m for word, m in _MONTH_NUMBERS.items()
                        if word in text.lower()), None)
     if month_word is not None:
-        if len(numbers) != 2:
+        if len(numbers) == 2:
+            day, year = numbers
+        elif len(numbers) == 1:
+            # P51B16-B: day in words ("pandrah agast 2026");
+            # only the year is digits. Impossible word-days
+            # ("iktis farvari 2026") still refuse below.
+            year = numbers[0]
+            lowered = text.lower()
+            compound = re.search(
+                r"\b(twenty|thirty)[\s\-](one|two|three|four|"
+                r"five|six|seven|eight|nine)\b", lowered)
+            if compound:
+                day = (_DAY_WORD_VALUES[compound.group(1)]
+                       + _DAY_WORD_VALUES[compound.group(2)])
+            else:
+                day = next(
+                    (value for word, value in
+                     sorted(_DAY_WORD_VALUES.items(),
+                            key=lambda item: -len(item[0]))
+                     if re.search(
+                         r"(?<![A-Za-z])" + re.escape(word)
+                         + r"(?![A-Za-z])", lowered)), None)
+            if day is None:
+                return False
+        else:
             return False
-        day, year = numbers
         month = month_word
-    elif re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+    elif re.fullmatch(r"\d{4}[-/]\d{1,2}[-/]\d{1,2}", text):
         year, month, day = numbers
     elif len(numbers) == 3:  # d/m/Y, the Indian order
         day, month, year = numbers
@@ -187,17 +257,27 @@ _MONEY_RE = re.compile(
     # thousand rupees" truncated to "₹1.5" / "Rs 2" / "₹2" —
     # a smaller amount than stated — while Analyze read the
     # hazaar form and "Rs 2 lakh" counted whole.
+    # P51B16-B: "₹10k" / "Rs 10k" truncated to "₹10" / "Rs
+    # 10" and "10k rupees" / "500 Rs" extracted as nothing,
+    # while Analyze/the sheet read "500 Rs" and a bare "10k"
+    # stays unguessed (short-suffix rule). The letter guard
+    # also stops "₹10kg" (a weight) reading as "₹10" money.
     r"|(?:\$|£|€|₹|\b(?:USD|INR|Rs)\.?\s?)\s?" + _AMOUNT +
-    r"(?:\s?(?:lakh|lakhs|crore|crores|hazaar|hazar|thousand|hundred)"
-    r"(?:\s?" + _ROMAN_RUPEE + r")?"
+    r"(?:\s?(?:lakh|lakhs|crore|crores|hazaar|hazar|thousand|hundred|k)"
+    r"(?:\s?(?:" + _ROMAN_RUPEE + r"|INR))?"
     r"|\s?" + _HINDI_SCALE + r"(?:\s?" + _HINDI_RUPEE + r")?"
-    r"|\s?" + _HINDI_RUPEE + r")?"
-    r"|\b" + _AMOUNT + r"\s?(?:USD|EUR|GBP|INR|" + _ROMAN_RUPEE
+    r"|\s?" + _HINDI_RUPEE + r")?(?![A-Za-z0-9])"
+    r"|\b" + _AMOUNT + r"\s?(?:USD|EUR|GBP|INR|Rs\.?|" + _ROMAN_RUPEE
     + r"|dollars?|euros?|pounds?)(?:\s+(?:only|matra|मात्र))?\b"
+    r"|\b" + _AMOUNT + r"\s?k\s+(?:" + _ROMAN_RUPEE
+    + r"|INR|" + _HINDI_RUPEE + r")\b"
     # P51B14-B: "1.5 hazaar rupaye" extracted as nothing
     # while "1.5 lakh" / "1.5 हजार" counted.
+    # P51B16-B: "1.5 lakh INR" kept only "1.5 lakh" here and
+    # typed text / #VALUE! in Analyze/the sheet, while
+    # "INR 1.5 lakh" counted whole everywhere.
     r"|\b\d+(?:\.\d+)?\s?(?:lakh|lakhs|crore|crores|hazaar|hazar)"
-    r"(?:\s?" + _ROMAN_RUPEE + r")?\b"
+    r"(?:\s?(?:" + _ROMAN_RUPEE + r"|INR))?\b"
     # thousand/hundred are plain quantities too ("5 hundred
     # people"), so those need the rupee word.
     r"|\b\d+(?:\.\d+)?\s?(?:thousand|hundred)\s" + _ROMAN_RUPEE
@@ -211,7 +291,10 @@ _MONEY_RE = re.compile(
     # P51B10-B: the invoice form "500/-" / "रुपये 500/-" /
     # "1,00,000/-" extracted as nothing, while Analyze and the
     # sheet already read it as the amount it plainly is.
-    r"|\b" + _AMOUNT + r"/-(?:\s?" + _HINDI_RUPEE + r")?"
+    # P51B16-B: "500/- rupaye" kept only "500/-" here and
+    # typed text / #VALUE! in Analyze/the sheet.
+    r"|\b" + _AMOUNT + r"/-(?:\s?(?:" + _HINDI_RUPEE
+    + r"|" + _ROMAN_RUPEE + r"))?"
     r"|" + _HINDI_RUPEE + r"\s?" + _AMOUNT + r"/-"
     # P51B11-B: "रुपया 500" / "रूपये 500" (rupee word first,
     # no invoice slash) extracted as nothing.

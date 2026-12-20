@@ -231,6 +231,41 @@ def _indian_date(text: str) -> date | None:
                 return date(int(year), month, int(day))
             except ValueError:
                 return None
+    # P51B16-B: the day said in words ("pandrah agast 2026",
+    # "पंद्रह अगस्त 2026", "fifteen August 2026") was
+    # #VALUE! in YEAR/DATEVALUE while the digit twins
+    # worked. The word-number reader is Analyze's, so both
+    # surfaces agree; impossible word-days still refuse.
+    # Both shapes are tried: "August fifteen 2026" also
+    # matches the day-first shape with the month as the
+    # would-be day word, which then fails to read.
+    from .data_analysis import _word_number  # noqa: PLC0415
+
+    word_day = None
+    for shape in (r"(.+?)[\s\-]+([^\s\-,]+),?[\s\-]+(\d{4})",
+                  r"([^\s\-]+)\s+(.+?),?\s+(\d{4})"):
+        candidate = re.fullmatch(shape, folded, re.IGNORECASE)
+        if candidate:
+            if shape.startswith("(.+?)"):
+                parts = (candidate.group(1), candidate.group(2),
+                         candidate.group(3))
+            else:
+                parts = (candidate.group(2), candidate.group(1),
+                         candidate.group(3))
+            if _word_number(parts[0].strip()) is not None:
+                word_day = parts
+                break
+    if word_day:
+        day_text, month_word, year = word_day
+        month = _MONTH_NAME_NUMBERS.get(
+            month_word.lower().rstrip("."))
+        if month:
+            day_value = _word_number(day_text.strip())
+            if day_value is not None and 1 <= day_value <= 31:
+                try:
+                    return date(int(year), month, int(day_value))
+                except ValueError:
+                    return None
     return None
 _DATETIME_RE = re.compile(
     r"^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}(?::\d{2})?)$")
@@ -1414,7 +1449,7 @@ _INDIAN_NUMBER_RE = re.compile(
     # P51B11-B: rupee word first ("रुपया 500") and the
     # रूपये/रूपए spelling were #VALUE!.
     # P51B12-B: roman "rupaye 500" was #VALUE! (Analyze too).
-    r"^(?:rs\.?|inr|रु\.?|रुपये|रुपए|रुपया|रूपये|रूपए|"
+    r"^(rs\.?|inr|रु\.?|रुपये|रुपए|रुपया|रूपये|रूपए|"
     r"rupaye|rupya|rupay|[$€£¥₹])?\s*"
     r"([-+]?[0-9][0-9,]*(?:\.[0-9]*)?(?:[eE][-+]?[0-9]+)?)"
     # P51B14-B: "1.5 hazaar" was #VALUE! while "1.5 lakh"
@@ -1422,14 +1457,22 @@ _INDIAN_NUMBER_RE = re.compile(
     # P51B15-B: "Rs 2 thousand" / "₹2 thousand rupees" were
     # #VALUE! (Analyze/documents truncated them) while
     # "2 thousand rupees" counted.
-    r"\s*(%|/-|(?:lakh|lac|crore|hazaar|hazar|thousand|hundred|लाख|करोड़|हजार|हज़ार)"
-    r"(?:\s+(?:rupees?|rupaye|rupya|rupay|rs\.?|रुपये|रुपए|रुपया|रूपये|रूपए))?"
+    # P51B16-B: "500 INR" / "1.5 lakh INR" / "500/- rupaye"
+    # were #VALUE! while documents read the INR form and
+    # "500/-" counted; "₹10k" / "10k rupees" were #VALUE!
+    # and documents truncated "₹10k" to "₹10". k counts
+    # only with a currency prefix or rupee tail; a bare
+    # "10k" cell stays text.
+    r"\s*(%|/-(?:\s+(?:rupees?|rupaye|rupya|rupay|rs\.?|inr|रुपये|रुपए|रुपया|रूपये|रूपए))?"
+    r"|(?:lakh|lac|crore|hazaar|hazar|thousand|hundred|लाख|करोड़|हजार|हज़ार)"
+    r"(?:\s+(?:rupees?|rupaye|rupya|rupay|rs\.?|inr|रुपये|रुपए|रुपया|रूपये|रूपए))?"
+    r"|k(?:\s+(?:rupees?|rupaye|rupya|rupay|rs\.?|inr|रुपये|रुपए|रुपया|रूपये|रूपए))?"
     # P51B10-B: bank "500 Dr" / "1,000 Cr" cells were #VALUE!
     # (Analyze reads them now); Dr is the negative balance
     # sign, Cr positive — never a crore multiplier.
     # P51B12-B: "500 rupaye" / "500 dollars" were #VALUE!.
     r"|rupees?|rupaye|rupya|rupay|dollars?|euros?|pounds?|"
-    r"rs\.?|रुपये|रुपए|रुपया|रूपये|रूपए|रु\.?|"
+    r"rs\.?|inr|रुपये|रुपए|रुपया|रूपये|रूपए|रु\.?|"
     r"dr\.?|cr\.?)?$",
     re.IGNORECASE)
 _INDIAN_MULTIPLIERS = {"lakh": 100_000, "lac": 100_000,
@@ -1487,12 +1530,18 @@ def _indian_number(text: str) -> float | None:
     if match is None:
         return None
     try:
-        value = float(match.group(1).replace(",", "")) * sign
+        value = float(match.group(2).replace(",", "")) * sign
     except ValueError:
         return None
-    suffix = (match.group(2) or "").lower()
+    suffix = (match.group(3) or "").lower()
     if suffix == "%":
         value /= 100
+    elif suffix.startswith("k"):
+        # P51B16-B: "₹10k" / "10k rupees" is 10000; a bare
+        # "10k" has no currency context and stays text.
+        if not match.group(1) and suffix == "k":
+            return None
+        value *= 1_000
     else:
         for word, mult in _INDIAN_MULTIPLIERS.items():
             if suffix.startswith(word):
