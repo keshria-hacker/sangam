@@ -88,6 +88,8 @@ export const LOOK_OPTIONS = {
     'god-lakshmi', 'gradient', 'dots', 'grid', 'image'],
   // P51B2-D: message/welcome look rides along too.
   welcomeArt: ['chalk', 'oil', 'motif'],
+  // P51B5-D: Home layout count is part of the look too.
+  homeRecentChats: ['3', '5', '8'],
 };
 export const LOOK_NUMBER_RANGES = {
   fontSize: [11, 20], uiScale: [0.9, 1.5], sidebarWidth: [220, 420],
@@ -104,7 +106,11 @@ export const LOOK_BOOLEAN_KEYS = ['reduceMotion', 'chatBubble',
   'composerShowAttach', 'composerShowSources', 'composerShowMode',
   'composerShowTools', 'composerShowTune', 'composerShowBackground',
   'composerShowTemporary', 'composerShowActivity',
-  'composerShowTokenCounter'];
+  'composerShowTokenCounter',
+  // P51B5-D: pure interface-presence/motion choices that escaped the
+  // look, so Paper read Current and saved themes dropped them.
+  'fadeStreamingText', 'chatHoverPreviews', 'floatingQuickActions',
+  'showInputSelections'];
 // P51B4-D: installed-font names are part of the look too. They were
 // reset by "Reset design" but escaped saved themes and ready looks,
 // so "Paper (default)" could read Current while a custom font still
