@@ -50,6 +50,7 @@ fi
 # "built" fine and broke on first open.
 for needed in dist/Sangam/_internal/frontend/index.html \
               dist/Sangam/_internal/frontend/assets/logo.png \
+              dist/Sangam/_internal/frontend/assets/icon-512.png \
               dist/Sangam/_internal/Sangam.ico; do
   if [ ! -f "$needed" ]; then
     echo "BUILD FAILED: dist/Sangam is incomplete (missing $needed)."
