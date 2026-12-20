@@ -19,7 +19,7 @@ def _read(rel):
     return (ROOT / rel).read_text(encoding="utf-8")
 
 
-def test_first_load_exact_454418_headroom_582():
+def test_first_load_exact_454515_headroom_485():
     import_re = re.compile(
         r"(?:^|\n)\s*import\s+(?:[^'\"]*?\sfrom\s*)?['\"](\.[^'\"]+)['\"]"
         r"|export\s+[^'\"]*?\sfrom\s*['\"](\.[^'\"]+)['\"]")
@@ -40,8 +40,8 @@ def test_first_load_exact_454418_headroom_582():
         "js/vendor/highlight/github-dark.min.css", "manifest.json")]
     total = sum(len(gzip.compress(p.read_bytes(), compresslevel=9,
                                   mtime=0)) for p in files)
-    assert total == 454418, total
-    assert 455000 - total == 582
+    assert total == 454515, total
+    assert 455000 - total == 485
     assert len(files) == 44
 
 

@@ -1,5 +1,8 @@
 # Sangam changelog
 
+## Phase 51 batch 25 (2026-12-20, no ZIP — deadline 2026-12-21 18:00 IST)
+Snake length-loop variance: tiny-model anti-loop sampling (repeat 1.18/256, Tune wins), stream repetition detector stops loop early as length finish for Continue, concise code steering, Continue paragraph-break fix. Auth-first reroute: shortcuts inert behind login, popovers init after login. First-load 454,515/455,000. Counts 729/4/0.
+
 ## Phase 51 batch 24 (2026-12-20, no ZIP — deadline 2026-12-21 18:00 IST)
 Hang-fix regression depth (bounded JS dispatcher, trailing throttles, closing without GUI Invoke, warm stagger), dictation sau/adha, plain blank refusals, danger cross-theme, Vonage ask, 122 links re-verified. Tabs 368, journeys 37, frozen first-open proved; snake 0.5b length-loop variance honest. First-load 454,418/455,000. Counts 729/4/0.
 

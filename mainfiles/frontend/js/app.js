@@ -169,6 +169,8 @@ function initGlobalListeners() {
   // and the palette openers live in features/palette/palette.js.
   document.addEventListener('keydown', (e) => {
     if (document.querySelector('dialog[open]')) return;
+    // P51B25-J auth-first: app shortcuts stay inert behind login.
+    if (e.key !== 'Escape' && !document.getElementById('authOverlay')?.classList.contains('hidden')) return;
     const workspace = getChatWorkspaceActions(e.target);
     const action = matchShortcut(e);
     // New chat (REF-10, D-REF-16-F / M-P23): Ctrl+K on an already-empty
@@ -526,6 +528,7 @@ export async function startApplication() {
 
   // Initialize toast system
   initToasts();
+  if (!startApplication.popoversReady) { startApplication.popoversReady = true; initPopovers(); }
 
   // Set up global namespace for inline handlers
   setupGlobalNamespace();
@@ -694,7 +697,7 @@ async function init() {
   initGlobalListeners();
   initTabs();
   initNavHandlers();
-  initPopovers();
+  // P51B25-J: composer popovers init after login (startApplication).
   if (window.location.protocol === 'http:'
       && !/^(localhost|[^.]+\.localhost|127\.\d{1,3}\.\d{1,3}\.\d{1,3}|::1)$/.test(window.location.hostname)) {
     import('./features/settings/http-banner.js')

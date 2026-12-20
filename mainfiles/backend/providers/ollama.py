@@ -518,6 +518,55 @@ def ollama_tiny_reply_budget(model_name: str,
     return TINY_CHAT_REPLY_TOKENS
 
 
+# P51B25-A: tiny models sometimes fall into a repetition loop on a
+# long code reply (snake game: same lines again and again until the
+# 2048-token budget dies mid-file — run-to-run variance). Ollama's
+# default repeat window (64 tokens) is shorter than one loop cycle,
+# so widen it and raise the penalty a little for tiny long replies
+# only; an explicit Tune sampling value always wins.
+TINY_ANTI_LOOP_OPTIONS = {"repeat_penalty": 1.18, "repeat_last_n": 256}
+
+
+def tiny_anti_loop_options(model_name: str, messages: list[dict],
+                           sampling: dict | None) -> dict:
+    """Anti-loop sampling defaults for a tiny long reply, else {}."""
+    if sampling and "repeat_penalty" in sampling:
+        return {}
+    if ollama_tiny_reply_budget(model_name, messages) \
+            != TINY_CODE_REPLY_TOKENS:
+        return {}
+    return dict(TINY_ANTI_LOOP_OPTIONS)
+
+
+def repetition_loop_detected(text: str) -> bool:
+    """True when the reply tail is plainly looping, not writing.
+
+    Same substantial line 7+ times among the last 12 non-empty
+    lines, or a 2-4 line cycle repeated 4+ times at the very tail.
+    Short lines (braces, ``else:``) never count — real code repeats
+    those honestly.
+    """
+    lines = [line.strip() for line in (text or "").splitlines()]
+    lines = [line for line in lines if len(line) >= 12]
+    if len(lines) < 8:
+        return False
+    tail = lines[-12:]
+    if max(tail.count(line) for line in set(tail)) >= 7:
+        return True
+    for cycle in (2, 3, 4):
+        block = lines[-cycle:]
+        if len(set(block)) < cycle:
+            continue
+        repeats = 0
+        pos = len(lines)
+        while pos >= cycle and lines[pos - cycle:pos] == block:
+            repeats += 1
+            pos -= cycle
+        if repeats >= 4:
+            return True
+    return False
+
+
 async def preload_ollama_model(model_name: str) -> bool:
     """Load a local model into memory now (empty request), so the
     first real message does not pay the cold load. Best-effort."""
@@ -950,6 +999,8 @@ class OllamaProvider(BaseProvider):
         if reply_budget is not None:
             options["num_predict"] = reply_budget
         sampling = kwargs.get("sampling") or {}
+        # P51B25-A: anti-loop defaults first, Tune sampling wins.
+        options.update(tiny_anti_loop_options(model_name, messages, sampling))
         options.update({field: sampling[field] for field in OLLAMA_SAMPLING_PARAMETERS if field in sampling})
         if options:
             payload["options"] = options
@@ -962,6 +1013,7 @@ class OllamaProvider(BaseProvider):
             connect=provider_stream_connect_timeout("ollama"),
         )
         yielded_content = False
+        streamed_text = ""
         saw_terminal = False
         saw_tool_calls = False
         call_prefix = uuid4().hex[:12]
@@ -1014,6 +1066,22 @@ class OllamaProvider(BaseProvider):
                             thinking = message.get("thinking")
                             if content:
                                 yielded_content = True
+                                streamed_text += content
+                            # P51B25-A: a looping tiny model would
+                            # burn the whole budget repeating lines
+                            # and still stop mid-file. Stop early as
+                            # a length finish so Continue is offered
+                            # from the last honest line instead.
+                            if content and not chunk.get("done") \
+                                    and repetition_loop_detected(streamed_text):
+                                saw_terminal = True
+                                yield ProviderStreamChunk(
+                                    text=None,
+                                    finish_reason=FinishReason.LENGTH,
+                                    metadata={"provider_finish_reason": "repetition_loop"},
+                                    terminal=True,
+                                )
+                                break
                             if chunk.get("done"):
                                 saw_terminal = True
                             raw_finish = chunk.get("done_reason") if chunk.get("done") else None

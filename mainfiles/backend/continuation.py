@@ -433,7 +433,11 @@ def _list_indent_join(tail: str, head: str,
     # The same label on both sides (or a Q/A, Pros/Cons pair)
     # proves a new section; a complete-word prose cut still
     # glues, as before.
-    if not text[:1].isspace():
+    # P51B25-A: after a sentence terminator the paragraph break
+    # below owns the join ("First part." + "Second part." kept
+    # only one newline via the First/Second label rule).
+    if not text[:1].isspace() and not tail.endswith(
+            (".", "!", "?", "।")):
         _label = (r"(?:Step|Part|Chapter|Question|Example|"
                   r"Case|Method|Day|Level|Rule|Note|Figure|"
                   r"Table|Unit|Lesson|Section|Topic|Week|Option|"
