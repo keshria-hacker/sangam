@@ -5927,6 +5927,7 @@ body[data-code-theme="github-dark"]{
   --success-soft:rgba(28,117,42,.13);--warning-soft:rgba(150,95,25,.14);--danger-soft:rgba(178,51,51,.11);--info-soft:rgba(45,106,171,.13);--reasoning-soft:rgba(119,82,206,.12);--danger-bg:#fce8e6;--success-bg:#e6f4ea;--warning-bg:#fef7e0; /* P51B35-C */
   --bg-base:#F3EDE0;--glass-bg:rgba(252,249,241,.92);--composer-bg:rgba(252,249,241,.95); /* P51B36-C */
   --bg-secondary:#F8F3E8;--surface-raised:#FCF9F1; /* P51B37-C */
+  --bg-tertiary:#E9DFCB;--surface-panel:#F8F3E8;--panel-bg:#F8F3E8; /* P51B38-C */
 }
 :root[data-theme="light"] body[data-code-theme="github-dark"] .code-block{
   --text-primary:#EFE7D8;--text-secondary:#B4AA97;--text-tertiary:#B0A58F;
@@ -5943,6 +5944,7 @@ body[data-code-theme="github-dark"]{
   --success-soft:rgba(84,192,126,.14);--warning-soft:rgba(226,161,62,.15);--danger-soft:rgba(240,127,127,.13);--info-soft:rgba(110,168,230,.15);--reasoning-soft:rgba(167,139,250,.14);--danger-bg:rgba(240,127,127,.16);--success-bg:rgba(84,192,126,.16);--warning-bg:rgba(226,161,62,.16);
   --bg-base:#1C1A17;--glass-bg:rgba(25,26,29,.92);--composer-bg:rgba(42,38,32,.95);
   --bg-secondary:#23201B;--surface-raised:#2A2620;
+  --bg-tertiary:#353027;--surface-panel:#23201B;--panel-bg:#23201B;
 }
 /* FIX10-UI */
 .sg-required-mark{color:var(--danger);font-weight:600;}
