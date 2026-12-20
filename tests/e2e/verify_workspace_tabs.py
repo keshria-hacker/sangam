@@ -12886,7 +12886,11 @@ def verify_ui_polish_rendering_parity(page, url):
             assert m['headerFont'] == 17, (theme, width, m)
             assert m['sendVisible'] and m['inputVisible'], (theme, width, m)
             if width <= 900:
-                assert m['sidebarPosition'] == 'fixed' and m['sidebarX'] < 0, (theme, width, m)
+                # P51B19-H: drawer is absolute since P51B12-C (top:0 of
+                # the shell, following real chrome height); the old
+                # 'fixed' pin was stale and stopped the tabs run at
+                # 195 PASS. Off-canvas (sidebarX < 0) is the invariant.
+                assert m['sidebarPosition'] == 'absolute' and m['sidebarX'] < 0, (theme, width, m)
                 # Q2: model name stays readable (truncated) on phones,
                 # never hidden down to bare dots.
                 assert m['modelName'] != 'none', (theme, width, m)
