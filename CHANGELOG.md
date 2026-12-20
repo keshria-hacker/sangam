@@ -1,5 +1,8 @@
 # Sangam changelog
 
+## Phase 51 batch 16 (2026-12-20, premium perfect depth, A/B/C/E merged, D blocked, no push/ZIP)
+Dictation sade/units/sections/trig/cardinal-dates/bata + chips + Continue bullet/Q-A/code joins + brand Thinking labels; currency-k/INR money + word-day dates + Hinglish chhoot/byaj instant + plain llama state; custom-background focus ring guarded probe 64/64; send/publish/spend/automation/delete ask twins + credential/scrub parity + PAT crew-rerun guard. D desktop/frozen blocked by execution-risk notice pending owner approval, no frozen proof claimed. Seam clean, first-load 454,141/455,000 B gz, seam tests 21 passed isolated. Counts 729/4/0.
+
 ## Phase 51 batch 15 (2026-12-20, premium perfect depth, 5 agents A-E, no push/ZIP)
 Dictation durations/units/chips/Continue labelled joins + plain Thinking labels; fraction-percent/paune/and-sums/word-paise + instant twins + plain states; tab-picker reachable + focus-ring guard + fold chips probe 75/75; desktop minimized geometry + frozen bundled icon + spec secret bundling + frozen first-open proved (GUI unproven VM); campaign/publish/spend/automation/delete ask twins + credential/scrub parity. Seam clean, first-load 453,544/455,000 B gz, seam tests 61 passed isolated. Counts 729/4/0.
 
