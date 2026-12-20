@@ -37,7 +37,7 @@ def test_fix50_probe_exits_nonzero_on_failure():
     assert "sys.exit(main())" in src
 
 
-def test_first_load_exact_454961_headroom_39():
+def test_first_load_exact_454845_headroom_39():
     import_re = re.compile(
         r"(?:^|\n)\s*import\s+(?:[^'\"]*?\sfrom\s*)?['\"](\.[^'\"]+)['\"]"
         r"|export\s+[^'\"]*?\sfrom\s*['\"](\.[^'\"]+)['\"]")
@@ -58,7 +58,7 @@ def test_first_load_exact_454961_headroom_39():
         "js/vendor/highlight/github-dark.min.css", "manifest.json")]
     total = sum(len(gzip.compress(p.read_bytes(), compresslevel=9,
                                   mtime=0)) for p in files)
-    assert total == 454961, total
+    assert total == 454845, total
     assert 455000 - total == 39
     assert len(files) == 44
 

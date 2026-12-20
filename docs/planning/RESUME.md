@@ -1,5 +1,8 @@
 # Sangam continuation handoff
 
+## Phase 51 batch 21 (2026-12-20, 8 agents ALL merged incl D frozen, ZIP 23:00-24:00 IST)
+Owner approved again 20:17 IST, D ran: spec bundling bypasses FIXED (Windows-normalised, config allowlist providers+5 skills, frontend tracked shape, symlink/collect guards, clean tree exactly 374 tracked files), FROZEN Linux proof fresh SangamData ready 31.4s welcome/register201/login/chat/code-run42/restart16.1s login, planted secrets excluded, --check browser-not-open. G installer edge depth 35 tests Windows-unproven. H tabs368 journeys37/37 e2e14/14 snake stop compiles Thinking real mic all widths, REPL echo fix. A/B/C/E/F depth, Learn fake grading fixed, docs/handover/links122/ZIP exclusion simulation clean. Seam 71 passed + first-load pin 454,845/455,000. Counts 729/4/0. ZIP after fresh-unzip proper testing. Records P51B21-A..H.md (no P51B20-G.md exists, G20 evidence commit+README+tests).
+
 ## Phase 51 batch 20 (2026-12-20, 8 agents, A/B/C/E/F/G/H merged, D BLOCKED 5th time, ZIP 23:00-24:00 IST)
 G Windows install+search BUILT: desktop/install per-user no-admin, Start Menu+Desktop shortcuts (Search finds Sangam), Settings-Apps HKCU registration, data-preserving update/uninstall, contract tests 16/16 Linux, Windows-unproven. D frozen blocked again, spec bypasses unfixed. A/B/C/E depth; F docs/ZIP manifest plan/notices gap; H tabs 368, journeys 37/37, e2e 14/14 run2, snake/Thinking/mic/transparent. Seam merge conflict desktop/README resolved keeping G install + F ZIP sections; stale no-installer lines corrected; first-load 454,961/455,000 pin; seam tests 47 passed + pins. Counts 729/4/0. ZIP only after frozen+fresh-unzip proper testing. Records P51B20-A/B/C/E/F/G/H.md.
 

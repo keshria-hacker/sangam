@@ -1,5 +1,8 @@
 # Sangam changelog
 
+## Phase 51 batch 21 (2026-12-20, 8 agents all merged, no push/ZIP yet)
+Desktop spec bundling fixed + frozen first-open proved; installer edge depth; verification tabs368/journeys37/e2e14/snake/Thinking/mic; chat/features/design/security/docs depth. Seam first-load 454,845/455,000. Counts 729/4/0.
+
 ## Phase 51 batch 20 (2026-12-20, 8 agents, D blocked, no push/ZIP yet)
 Windows install+search built (per-user, shortcuts, Apps registration, data preserved, Windows-unproven); chat/features/design/security/docs depth; verification tabs 368 journeys 37/37 e2e 14/14 snake/Thinking/mic. D frozen blocked 5th time. Seam first-load 454,961/455,000. Counts 729/4/0.
 
