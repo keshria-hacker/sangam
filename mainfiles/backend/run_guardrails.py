@@ -2436,6 +2436,25 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "Creating or executing a PayPal order sends data out "
         "— confirm first.",
     ),
+    (
+        # P51B41-E: PayPal risk/transaction-contexts and
+        # invoicing/templates POSTs were allow-tier (probed live).
+        # Reads stay allowed.
+        "shell-guard/message-spend-b41",
+        re.compile(
+            r"\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"api(?:-m)?\.paypal\.com/[^;&|]*/"
+            r"(?:risk/transaction-contexts|invoicing/templates)"
+            r"(?:/[^;&|]*)?\b"
+            r"[^;&|]*(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)[^;&|]*"
+            r"api(?:-m)?\.paypal\.com/[^;&|]*/"
+            r"(?:risk/transaction-contexts|invoicing/templates)"
+            r"(?:/[^;&|]*)?\b"),
+        "Sending PayPal risk or invoice-template data out "
+        "— confirm first.",
+    ),
 ]
 
 # P51B2-C: safe mentions (one echo/grep/cat segment, no
