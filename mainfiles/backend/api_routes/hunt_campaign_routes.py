@@ -776,15 +776,14 @@ async def _advance_claimed(db, campaign, payload, user):  # noqa: PLR0912, PLR09
         brain_count = await db.scalar(
             select(func.count()).select_from(HuntBrainEndpoint).where(
                 HuntBrainEndpoint.campaign_id == campaign.id))
-        detail = (f"{target}: brain holds "
-                  f"{brain_count or 0} "
-                  f"endpoint(s); {added} added this stage.")
+        detail = (f"{target}: {brain_count or 0} places to "
+                  f"check saved; {added} added in this step.")
         await _record_stage(db, campaign, target, detail)
         return await _campaign_detail(db, campaign)
 
     if target == "analyze":
-        note = str(data.get("note") or "scope reviewed; surfaces ranked "
-                                        "for the hunt.")
+        note = str(data.get("note") or "allowed area reviewed; "
+                                        "places ranked for the hunt.")
         await _record_stage(db, campaign, target, f"analyze: {note}")
         return await _campaign_detail(db, campaign)
 
@@ -806,8 +805,8 @@ async def _advance_claimed(db, campaign, payload, user):  # noqa: PLR0912, PLR09
                     } for f in result["findings"]]))
         await _record_stage(
             db, campaign, target,
-            f"{target}: static scan found {len(result['findings'])} "
-            f"candidate(s); {added} new finding(s).")
+            f"{target}: code check found {len(result['findings'])} "
+            f"possible problems; {added} new.")
         return await _campaign_detail(db, campaign)
 
     if target == "validate":
@@ -848,9 +847,9 @@ async def _advance_claimed(db, campaign, payload, user):  # noqa: PLR0912, PLR09
             await db.commit()
         await _record_stage(
             db, campaign, target,
-            f"validate: PoC review validated "
+            f"validate: proof check confirmed "
             f"{len(review['validated'])} and left "
-            f"{len(review['unvalidated'])} unvalidated.")
+            f"{len(review['unvalidated'])} unconfirmed.")
         return await _campaign_detail(db, campaign)
 
     if target == "chain":
