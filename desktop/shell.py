@@ -52,6 +52,7 @@ import csv
 import io
 import ipaddress
 import json
+import math
 import os
 import shutil
 import signal
@@ -1183,9 +1184,14 @@ def _plausible_geometry(geometry: dict | None) -> bool:
     # P51B36-D: a non-numeric bridge value ("wide"/"left") raised
     # TypeError here, in on_closing before terminate/lock release.
     def _num(v):
-        return isinstance(v, (int, float)) and not isinstance(v, bool)
+        # P51B37-D: NaN/inf passed every comparison and was saved
+        # as invalid JSON geometry; finite numbers only.
+        return (isinstance(v, (int, float)) and not isinstance(v, bool)
+                and math.isfinite(v))
     return not (
-        (_num(geometry.get("x")) and geometry["x"] <= -10000)
+        (geometry.get("x") is not None and not _num(geometry["x"]))
+        or (geometry.get("y") is not None and not _num(geometry["y"]))
+        or (_num(geometry.get("x")) and geometry["x"] <= -10000)
         or (_num(geometry.get("y")) and geometry["y"] <= -10000)
         or not _num(geometry.get("width")) or geometry["width"] < 320
         or not _num(geometry.get("height")) or geometry["height"] < 240
