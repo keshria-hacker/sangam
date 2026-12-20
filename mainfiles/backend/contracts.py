@@ -345,6 +345,19 @@ _SECRET_PATTERNS = [
     re.compile(r"\bv1\.0-[0-9a-f]{32,}-[0-9a-f]{32,}\b"),
     re.compile(r"\b\d{3}-\d{2}-\d{4}\b"),
     re.compile(r"\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){3,7}(?:[ ]?[A-Z0-9]{1,3})?\b"),
+    # P51B19-E: bare shapes that rode through every list —
+    # Flutterwave FLWSECK-, Xendit xnd_ secret,
+    # Omise skey_, New Relic browser NRJS-, Mercury
+    # mercury_production_, Ably app.key:secret;
+    # Azure AccountKey= passed the code gate.
+    # Mirrored in all four lists.
+    re.compile(r"\bFLWSECK(?:_TEST)?-[0-9a-f]{32,}-X\b"),
+    re.compile(r"\bxnd_(?:development|public)_[A-Za-z0-9]{20,}\b"),
+    re.compile(r"\bskey_(?:live|test)_[A-Za-z0-9]{16,}\b"),
+    re.compile(r"\bNRJS-[0-9a-f]{32,}\b"),
+    re.compile(r"\bmercury_production_[0-9a-f]{32,}\b"),
+    re.compile(r"\b[A-Za-z0-9]{6,}\.[A-Za-z0-9_\-]{4,}:(?=[A-Za-z0-9_\-]*\d)(?=[A-Za-z0-9_\-]*[A-Za-z])[A-Za-z0-9_\-]{16,}\b"),
+    re.compile(r"\bAccountKey=[A-Za-z0-9+/=]{20,}\b"),
     # P51B7-E: bare shapes that rode through — Google's new
     # AQ. Gemini key, Databricks dapi PAT, Brevo xkeysib-,
     # PostHog phx_ personal key, LaunchDarkly sdk- and

@@ -1196,7 +1196,58 @@ DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
             r"|\bsops\s+decrypt\b"
             r"|\bchef\s+vault\s+show\b"
             r"|\bpuppet\s+lookup\b"
-            r"|\bsalt(?:-call)?\b[^;&|]*\bpillar\.items\b"),
+            r"|\bsalt(?:-call)?\b[^;&|]*\bpillar\.items\b"
+            # P51B19-E: the next credential twins — cloud CLI
+            # configs holding a token (Linode/Vultr/OCI/
+            # IBM/Scaleway/OVH/Aliyun/Tencent, Gitea tea,
+            # Travis, InfluxDB, Codecov, Datadog, New Relic),
+            # DB client configs and histories carrying typed
+            # passwords (.mongorc.js, cqlshrc, node/fish/irb/
+            # sqlite/mongosh histories, .viminfo registers —
+            # the shell-history twin), wallet stores (Exodus/
+            # Atomic app data, Monero .keys, Doge/Litecoin
+            # wallet.dat, Cardano wallet.db, Bitcoin RPC
+            # .cookie); plus fetching a secret through its
+            # own CLI (infisical/chamber, gpg/keybase decrypt,
+            # ykman oath code, turso auth token, Azure
+            # cognitive-services keys list prints the keys).
+            # Public halves and identity reads (ssh-add -l,
+            # whoami/status/list, kubectl get secrets listing)
+            # stay allowed.
+            r"|\b(?:cat|head|tail|strings|base64|xxd|od|cp|mv)\b"
+            r"[^;&|]*(?:\.linode-cli\b|\.vultr-cli\.yaml"
+            r"|\.oci/config(?:\s|;|$|'|\")"
+            r"|\.(?:ibmcloud|bluemix)/config\.json"
+            r"|\.config/ibmcloud/config\.json"
+            r"|\.config/scaleway/config\.yaml"
+            r"|\.config/tea/config\.yml"
+            r"|\.travis/config\.yml"
+            r"|\.config/influxdbv2/configs"
+            r"|\.mongorc\.js|\.cqlshrc\b"
+            r"|\.cassandra/cqlshrc\b"
+            r"|\.node_repl_history|fish_history"
+            r"|\.irb_history|\.sqlite_history"
+            r"|\.mongosh_repl_history|\.viminfo\b"
+            r"|\.bitcoin/\.cookie"
+            r"|\.config/(?:Exodus|atomic)/"
+            r"|\.monero/[^;&|]*\.keys"
+            r"|\.(?:dogecoin|litecoin)/wallet\.dat\b"
+            r"|\.cardano/wallet\.db"
+            r"|\.ovh\.conf|\.config/ovh\.conf"
+            r"|\.aliyun/config\.json"
+            r"|\.config/aliyun/config\.json"
+            r"|\.tccli/|\.config/tencentcloud/"
+            r"|\.config/codecov/config\.yml"
+            r"|\.config/datadog/datadog\.yaml"
+            r"|\.datadogrc\b|\.newrelic\.yml)"
+            r"|\binfisical\s+(?:secrets|export)\b"
+            r"|\bchamber\s+(?:read|export)\b"
+            r"|\bgpg\s+(?:--decrypt|-d)\b"
+            r"|\bkeybase\s+pgp\s+decrypt\b"
+            r"|\bykman\s+oath\s+accounts\s+code\b"
+            r"|\bturso\s+auth\s+token\b"
+            r"|\baz\s+cognitiveservices\s+account\s+keys"
+            r"\s+list\b"),
         "Fetching or uploading a secret would hand it to the "
         "model, the transcript or a remote host. It is never "
         "an agent action.",

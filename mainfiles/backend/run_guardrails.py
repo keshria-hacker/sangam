@@ -1646,6 +1646,84 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "project/database/app is hard to undo — confirm "
         "the recipient/target first.",
     ),
+    (
+        # P51B19-E: the next twins of the same acts, all
+        # allow-tier at base — message APIs beyond b9-b18
+        # (Intercom conversation reply, Ably channel publish,
+        # PubNub publish, MSG91 flow, Exotel call connect,
+        # MessageBird conversation message, signal-cli send
+        # — messages never auto-send), spend APIs (Fyers and
+        # Kotak orders, Chargebee/Recurly invoices, metered
+        # Rekognition/Textract/Translate/Comprehend/Lex,
+        # gcloud ML/Vision/AI predict, Azure ML endpoint
+        # invoke, cloud server/app creation), automation-
+        # activation twins (systemctl start, schtasks /run,
+        # at one-shot, ECS execute-command and container
+        # exec — the kubectl exec twin, podman inspect —
+        # the docker inspect twin) and deploy twins (Deno
+        # Deploy, Bicep, Azure deployment group, Deployment
+        # Manager, CloudFormation deploy/create-stack).
+        # Reads stay allowed: GET endpoints, list/describe
+        # commands, systemctl status, docker ps.
+        "shell-guard/email-spend-publish-delete-b19",
+        re.compile(
+            r"\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:intercom\.io/conversations/[^;&|]*/reply\b"
+            r"|ably\.io/channels/[^;&|]*/messages\b"
+            r"|pndsn\.com/publish/"
+            r"|msg91\.com/api/[^;&|]*/flow\b"
+            r"|exotel\.com/[^;&|]*/Calls/connect\b"
+            r"|messagebird\.com/[^;&|]*/messages\b"
+            r"|fyers\.in/api/[^;&|]*/orders\b"
+            r"|kotaksecurities\.com/orders\b"
+            r"|chargebee\.com/api/[^;&|]*/invoices\b"
+            r"|recurly\.com/[^;&|]*/invoices\b"
+            r")"
+            r"[^;&|]*(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)[^;&|]*"
+            r"(?:intercom\.io/conversations/[^;&|]*/reply\b"
+            r"|ably\.io/channels/[^;&|]*/messages\b"
+            r"|pndsn\.com/publish/"
+            r"|msg91\.com/api/[^;&|]*/flow\b"
+            r"|exotel\.com/[^;&|]*/Calls/connect\b"
+            r"|messagebird\.com/[^;&|]*/messages\b"
+            r"|fyers\.in/api/[^;&|]*/orders\b"
+            r"|kotaksecurities\.com/orders\b"
+            r"|chargebee\.com/api/[^;&|]*/invoices\b"
+            r"|recurly\.com/[^;&|]*/invoices\b"
+            r")"
+            r"|\bsignal-cli\b[^;&|]*\bsend\b"
+            r"|\baws\s+(?:rekognition\s+(?:detect-|start-)"
+            r"|textract\s+(?:analyze-|detect-|start-)"
+            r"|translate\s+translate-text"
+            r"|comprehend\s+detect-"
+            r"|lexv2-runtime\s+recognize-text"
+            r"|ecs\s+execute-command"
+            r"|cloudformation\s+(?:deploy|create-stack))\b"
+            r"|\bgcloud\s+(?:ml\s+language\s+analyze-"
+            r"|vision\s+detect-"
+            r"|ai\s+endpoints\s+predict"
+            r"|deployment-manager\s+deployments\s+create)\b"
+            r"|\baz\s+(?:ml\s+online-endpoint\s+invoke"
+            r"|deployment\s+group\s+create)\b"
+            r"|\bsystemctl\s+(?:--user\s+)?"
+            r"(?:start|restart|enable)\b"
+            r"|\bschtasks\s+/run\b"
+            r"|\bat\s+(?:now\b[^;&|]*\s-f\b"
+            r"|\d{1,2}:\d{2}\b)"
+            r"|\b(?:docker|podman|nerdctl|crictl)\s+exec\b"
+            r"|\b(?:podman|nerdctl|crictl)\s+inspect\b"
+            r"|\bdeno\s+deploy\b|\bbicep\s+deploy\b"
+            r"|\bdoctl\s+apps\s+create\b"
+            r"|\bhcloud\s+server\s+create\b"
+            r"|\blinode-cli\s+linodes\s+create\b"
+            r"|\bvultr-cli\s+instance\s+create\b"),
+        "Sending email or a message, spending, publishing, "
+        "starting an automation/workflow or deleting a "
+        "project/database/app is hard to undo — confirm "
+        "the recipient/target first.",
+    ),
 ]
 
 # P51B2-C: safe mentions (one echo/grep/cat segment, no

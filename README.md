@@ -36,7 +36,7 @@ local model, your own provider keys, or no model at all.
   **Phase 51 is now in progress** (features working perfect first,
   then fuller customization — see
   [`docs/planning/PHASE51-PLAN.md`](docs/planning/PHASE51-PLAN.md);
-  batches 1–17 merged at `d42941a5`, batch 18 running at last update).
+  batches 1–18 merged at `15297c1c`, batch 19 running at last update).
   Complete handover: [`docs/planning/HANDOVER.md`](docs/planning/HANDOVER.md);
   all 122 given links/projects:
   [`docs/planning/ALL_GIVEN_LINKS.md`](docs/planning/ALL_GIVEN_LINKS.md).
@@ -106,7 +106,7 @@ Some December 2026 surfaces are API-first with no dedicated screen yet
 (voice activity detection, recording summarization, image analysis and
 editing, output validation, and others). They are real, tested endpoints;
 [`ARCHITECTURE.md`](ARCHITECTURE.md) §13.2 lists the full endpoint surface
-(1,352 `/api` routes across 111 route modules).
+(1,354 `/api` routes across 111 route modules).
 
 ---
 
@@ -204,8 +204,26 @@ desktop\build-desktop.bat
 That produces `dist\Sangam\Sangam.exe`; double-click it and Sangam
 opens. Honest limit: PyInstaller does not cross-compile, so the `.exe`
 is built on Windows — this ZIP contains everything needed for that one
-line, not a pre-built `.exe` made on Linux. Full guide:
-[`desktop/README.md`](desktop/README.md); requirement and options:
+line, not a pre-built `.exe` made on Linux.
+
+**What is in the ZIP, and what you do:** the ZIP is the Sangam source
+tree (code, desktop shell and build scripts, docs, tests) with no
+one's private data in it. Unzip it into a fresh folder, run
+`desktop\build-desktop.bat` once, then open
+`dist\Sangam\Sangam.exe`. Welcome → Begin → create your local
+account. To update later, unzip the new ZIP fresh, rebuild, and keep
+your old `SangamData` folder and `.env` file together — they hold
+your data.
+
+**Install on Windows (expected — verify on Windows):** install
+scripts under `desktop/install` are being built so Sangam installs
+like other desktop apps: shortcuts on the desktop and Start menu,
+findable by typing "Sangam" in Windows Search, and an uninstall
+that removes the program but keeps your data unless you choose to
+delete it. This flow still has to be proved on a real Windows
+machine; until then the build line above is the proved path. Full
+guide: [`desktop/README.md`](desktop/README.md); requirement and
+options:
 [`docs/planning/DESKTOP_APP_REQUIREMENT.md`](docs/planning/DESKTOP_APP_REQUIREMENT.md).
 
 ---

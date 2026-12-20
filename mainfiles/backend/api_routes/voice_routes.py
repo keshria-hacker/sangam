@@ -230,6 +230,13 @@ async def text_to_speech(
 ):
     """Synthesize speech; returns audio/wav bytes for immediate playback."""
     _require_voice()
+    # P51B19-B: blank text is the person's input to fix (422,
+    # like blank image prompt / empty summary), not a missing
+    # engine (503) — the engine state is checked after.
+    if not (payload.text or "").strip():
+        raise HTTPException(
+            status_code=422,
+            detail="Nothing to speak: write something first.")
     try:
         async with _local_engine_scope(request, db):
             speed_applied = bool(payload.speed and payload.speed != 1.0

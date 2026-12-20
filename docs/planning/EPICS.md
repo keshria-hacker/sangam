@@ -14,6 +14,17 @@ Written 2026-12-18 (fix round 8, base `763f8cdd`). Documentation only; no new fe
 - **Status** is honest: *Implemented*, *Partial* (the 4 real Partials), *engine-dependent* (works when a real engine/key is configured, refuses plainly otherwise), or *not shipped*. No zero-defect claim is made anywhere in this document.
 
 **Totals: 19 epics · 90 user stories · 761 story points.**
+(Arithmetic re-verified batch 19: 90 stories, 761 points.)
+
+> Current-state note (2026-12-20, Phase 51 batch 19, HEAD
+> `15297c1c`): the desktop app now exists (`desktop/`, own window,
+> browser does not open) and the owner confirmed the desktop
+> application and chat working — not perfect yet. Phase 51
+> (features working perfect first, then full customization) is in
+> progress, batches 1–18 merged. Windows install + Search scripts
+> (`desktop/install`) are being built in batch 19 and must be
+> verified on real Windows. Counts stay 729/4/0 of 733; the dated
+> journey evidence below is history, not a current-state claim.
 
 ## The journey, start to end
 
@@ -37,7 +48,7 @@ Written 2026-12-18 (fix round 8, base `763f8cdd`). Documentation only; no new fe
 | 16 | Mobile QR pairing | Use Sangam on my phone on the same Wi-Fi: opt-in QR pairing with host approval and revocable device tokens — proved on a real phone; mobile layout is first-class, not an afterthought. | 3 | 29 | Implemented |
 | 17 | Settings, customization and accessibility | Everything is customizable within honest limits: themes and backgrounds everywhere, chat-box and tab behaviour, language, accessibility — plain language first, depth one click deeper. | 4 | 32 | Implemented |
 | 18 | Data, backup, export/import and gateway API | My data is mine: back it up, export and re-import it, and use one Sangam key from other tools against Sangam's models/agents — budget-checked and authenticated. | 4 | 34 | Implemented |
-| 19 | Reliability, security and performance (cross-cutting) | The quality floor under every epic: fast, smooth, reliable, secure — fix-only rounds until the owner says next phase. | 5 | 47 | Implemented |
+| 19 | Reliability, security and performance (cross-cutting) | The quality floor under every epic: fast, smooth, reliable, secure — fix rounds 1–50 done, Phase 51 premium-perfect depth in progress. | 5 | 47 | Implemented |
 
 In one line: **open → welcome (Namaste + shloka) → create account → login → land in Chat → talk/stream/Think → pick any model or a free local one → tell Sangam and it does it (with approval + undo) → voice both ways → documents/design/media/code → automations and night work → knowledge/memory → calendar/email/life → everyday tools → phone pairing → settings → backup/gateway — all on a reliable, secure, fast floor.**
 
@@ -45,9 +56,9 @@ In one line: **open → welcome (Namaste + shloka) → create account → login 
 
 - **4 Partial requirements stay Partial:** SG-0095 project-ownership tab/data boundaries (Epic 13, by re-decision), SG-0184 automatic response-format selection and SG-0189 automatic explanation-depth (Epic 4, need live-provider runs), SG-0676 real-time two-way voice (Epic 7, needs a live real-time voice engine).
 - **Wake word is not shipped** (proved in lab only, never faked). Voice/image/video *generation* needs a real engine/key — plain refusals are verified, generation without an engine is not claimed. Grounded-answer composition needs a model.
-- **Live legs unexercised here:** real cloud providers, real mailbox, real engines and full QR lifecycle in this VM (virtual adapters only; QR was owner-proved on a real phone 2026-12-16). Windows start is verified statically only.
+- **Live legs unexercised here:** real cloud providers, real mailbox, real engines and full QR lifecycle in this VM (virtual adapters only; QR was owner-proved on a real phone 2026-12-16). The owner confirmed the desktop application and chat working on Windows (2026-12-20); installer/Windows Search/uninstall and full desktop journeys still need real-Windows verification.
 - **No single-file whole-workspace export** — settings+chats export together; artifacts/calendar/memory use their own exports and backups.
-- **Not built, by owner decision:** voice cloning, FaceSwap, own-app analytics, OS tweaking (flagged decisions); all-Indian-languages expansion held (foundation landed); packaging / separate desktop-app form waits until Sangam is perfect and the owner says so — today it runs from code.
+- **Not built, by owner decision:** voice cloning, FaceSwap, own-app analytics, OS tweaking (flagged decisions); all-Indian-languages expansion held (foundation landed); ~~packaging / separate desktop-app form waits~~ — superseded: the desktop shell exists and the owner confirmed it working (2026-12-20); packaging/ZIP still only on his fresh word.
 - The 733 traceability rows were sampled by customer-journey family (J01–J34, C01–C35), not each re-run individually. The owner's laptop/phone retest after a push he instructs is the real proof; fix work after Phase 50 is local until he says push.
 
 ## Epic 1 — Welcome / first open  ·  5 stories · 29 points
