@@ -50,6 +50,7 @@ __all__ = [
     "correlation_id_for",
     "http_error_code",
     "http_error_body",
+    "validation_error_details",
     "RunState",
     "RunRecord",
     "RunStore",
@@ -934,6 +935,33 @@ _HTTP_ERROR_CODES: dict[int, str] = {
 def http_error_code(status_code: int) -> str:
     """Machine-readable error code for an HTTP status."""
     return _HTTP_ERROR_CODES.get(status_code, "http_error")
+
+
+# P51B4-C: a validation error list is caller-sized — a large
+# list payload with many invalid items amplified into an
+# equally large 422 body. The plain envelope stays; only the
+# first field errors ride, with the true total alongside.
+VALIDATION_ERROR_LIMIT = 20
+
+
+def validation_error_details(errors: Any) -> dict[str, Any]:
+    """Bounded ``error.details`` for a 422 validation failure.
+
+    Only ``loc``/``msg``/``type`` per error (submitted values
+    never echo), capped at ``VALIDATION_ERROR_LIMIT`` entries;
+    ``error_count`` always carries the true total and
+    ``truncated`` says whether entries were dropped."""
+    items = list(errors or [])
+    bounded = [
+        {"loc": list(err.get("loc", ())) if isinstance(err, dict)
+         else [],
+         "msg": err.get("msg", "") if isinstance(err, dict) else "",
+         "type": err.get("type", "") if isinstance(err, dict)
+         else ""}
+        for err in items[:VALIDATION_ERROR_LIMIT]
+    ]
+    return {"errors": bounded, "error_count": len(items),
+            "truncated": len(items) > len(bounded)}
 
 
 def _redact_detail(value: Any) -> Any:

@@ -374,11 +374,39 @@ def discover_scopes(root: Path) -> dict[str, Any]:
 
 # ---------------------------------------------------------------- review gate
 _SECRET_PATTERNS = [
-    ("aws-access-key", re.compile(r"AKIA[0-9A-Z]{16}")),
-    ("private-key-block", re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----")),
+    ("aws-access-key", re.compile(
+        r"(?:AKIA|ASIA|ABIA|ACCA|AGPA|AIDA|AIPA|ANPA|ANVA|AROA|"
+        r"ASCA)[0-9A-Z]{16}")),
+    # P51B4-C: PGP/DSA/ENCRYPTED headers end differently —
+    # only RSA/EC/OPENSSH were known, so a PGP private key in
+    # added lines passed the review gate.
+    ("private-key-block", re.compile(
+        r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----")),
     ("generic-api-key", re.compile(
         r"(?i)(api[_-]?key|secret|password|token)\s*[:=]\s*['\"][A-Za-z0-9_\-./+]{16,}['\"]")),
-    ("github-token", re.compile(r"gh[pousr]_[A-Za-z0-9]{30,}")),
+    ("github-token", re.compile(
+        r"gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}")),
+    # P51B4-C: high-confidence bare provider shapes the
+    # canonical scrub list knows — the gate knew only four
+    # patterns, so sk-/hf_/xoxb-/sg_pat_/Bearer lines passed.
+    # Bare shapes only: ordinary code (token = get_token())
+    # must not become a finding.
+    ("provider-key", re.compile(
+        r"sk-(?:ant-|or-v1-|proj-)?[A-Za-z0-9_-]{20,}"
+        r"|[sr]k_(?:live|test)_[A-Za-z0-9]{16,}"
+        r"|whsec_[A-Za-z0-9]{16,}"
+        r"|sg_(?:pat|page|embed)_[A-Za-z0-9_-]{16,}"
+        r"|enc:v1:[A-Za-z0-9_-]{40,}={0,2}"
+        r"|AIza[A-Za-z0-9_-]{35,}"
+        r"|ya29\.[A-Za-z0-9_-]{10,}|GOCSPX-[A-Za-z0-9_-]{10,}"
+        r"|nvapi-[A-Za-z0-9_-]{20,}|gsk_[A-Za-z0-9_-]{20,}"
+        r"|hf_[A-Za-z0-9]{20,}|glpat-[A-Za-z0-9_-]{20,}"
+        r"|xox[baprse](?:\.xox[bp])?-[A-Za-z0-9-]{10,}"
+        r"|xapp-[A-Za-z0-9-]{10,}"
+        r"|dckr_pat_[A-Za-z0-9_-]{10,}"
+        r"|shp(?:at|pa|ss|ca)_[A-Fa-f0-9]{16,}")),
+    ("bearer-token", re.compile(
+        r"(?i)Bearer\s+[A-Za-z0-9\-._~+/=]{20,}")),
 ]
 _PROTECTED_CONFIG = re.compile(
     r"(^|/)(\.eslintrc(\..*)?|eslint\.config\..*|\.prettierrc(\..*)?|"

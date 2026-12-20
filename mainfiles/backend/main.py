@@ -1070,16 +1070,17 @@ def create_app() -> FastAPI:
 
     @app.exception_handler(RequestValidationError)
     async def validation_exception_handler(request: Request, exc: RequestValidationError):
-        from .contracts import correlation_id_for, http_error_body
+        from .contracts import (
+            correlation_id_for,
+            http_error_body,
+            validation_error_details,
+        )
 
         correlation_id = correlation_id_for(request)
         # Only loc/msg/type per error: exc.errors() can echo submitted
         # values (input/ctx), which must never leak into an error body.
-        errors = [
-            {"loc": list(err.get("loc", ())), "msg": err.get("msg", ""),
-             "type": err.get("type", "")}
-            for err in exc.errors()
-        ]
+        # P51B4-C: bounded list + true total (validation_error_details).
+        details = validation_error_details(exc.errors())
         # D-STAB7-2: one error shape — `detail` is the string every
         # other error body carries (the frontend's ApiError reads
         # `detail` as the message, so a list here produced a
@@ -1090,7 +1091,7 @@ def create_app() -> FastAPI:
             content=http_error_body(
                 422, "Request validation failed",
                 correlation_id=correlation_id,
-                details={"errors": errors}),
+                details=details),
         )
 
     # FIX2-REL: a pydantic ValidationError raised inside a handler
@@ -1102,19 +1103,19 @@ def create_app() -> FastAPI:
 
     @app.exception_handler(_PydanticValidationError)
     async def pydantic_validation_handler(request: Request, exc: _PydanticValidationError):
-        from .contracts import correlation_id_for, http_error_body
+        from .contracts import (
+            correlation_id_for,
+            http_error_body,
+            validation_error_details,
+        )
 
-        errors = [
-            {"loc": list(err.get("loc", ())), "msg": err.get("msg", ""),
-             "type": err.get("type", "")}
-            for err in exc.errors()
-        ]
+        details = validation_error_details(exc.errors())
         return JSONResponse(
             status_code=422,
             content=http_error_body(
                 422, "Request validation failed",
                 correlation_id=correlation_id_for(request),
-                details={"errors": errors}),
+                details=details),
         )
 
     # D-STAB14-8: a bad/missing MASTER_KEY is a server misconfiguration,

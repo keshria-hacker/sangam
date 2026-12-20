@@ -113,6 +113,47 @@ _PATTERNS: list[tuple[str, re.Pattern, str]] = [
         r"\bsg_(?:pat|page|embed)_[A-Za-z0-9_-]{16,}"), "block"),
     ("twilio_key", re.compile(r"\bSK[0-9a-f]{32}\b"), "block"),
     ("mailgun_key", re.compile(r"\bkey-[0-9a-f]{32}\b"), "block"),
+    # P51B4-C parity with the canonical scrub list: these bare
+    # shapes were redacted from logs/errors but stored whole in
+    # memory (the P51B3-C labelled/provider sweep's next twins).
+    # High-confidence prefixes/URLs only — the D-OPT9-10
+    # 16-char floor for human passwords above is unchanged.
+    ("google_oauth_token", re.compile(
+        r"\bya29\.[A-Za-z0-9_-]{10,}|\bGOCSPX-[A-Za-z0-9_-]{10,}"
+        r"|\b1//[A-Za-z0-9_-]{20,}"), "block"),
+    ("docker_pat", re.compile(r"\bdckr_pat_[A-Za-z0-9_-]{10,}"),
+     "block"),
+    ("shopify_token", re.compile(
+        r"\bshp(?:at|pa|ss|ca)_[A-Fa-f0-9]{16,}"), "block"),
+    ("aws_session_key", re.compile(
+        r"\b(?:ASIA|ABIA|ACCA|AGPA|AIDA|AIPA|ANPA|ANVA|AROA|"
+        r"ASCA)[0-9A-Z]{16}\b"), "block"),
+    ("replicate_token", re.compile(r"\br8_[A-Za-z0-9]{20,}"),
+     "block"),
+    ("perplexity_key", re.compile(r"\bpplx-[A-Za-z0-9_-]{20,}"),
+     "block"),
+    ("age_secret_key", re.compile(r"AGE-SECRET-KEY-1[A-Z0-9]{20,}"),
+     "block"),
+    ("tailscale_key", re.compile(
+        r"\btskey-(?:api|auth|client)-[A-Za-z0-9_-]{10,}"), "block"),
+    ("nostr_secret", re.compile(r"\bnsec1[023456789acdefghjklmnpqrstuvwxyz]{20,}"),
+     "block"),
+    ("bip32_xprv", re.compile(r"\bxprv[1-9A-HJ-NP-Za-km-z]{50,}"),
+     "block"),
+    ("password_hash", re.compile(
+        r"\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}"
+        r"|\$argon2(?:id|i|d)\$[^\s]{10,}"
+        r"|\$(?:1|5|6|y|apr1|sha1)\$[^\s:$]{1,64}\$"
+        r"[./A-Za-z0-9]{10,}"), "block"),
+    ("webhook_url", re.compile(
+        r"hooks\.slack\.com/(?:services|triggers)/"
+        r"[A-Za-z0-9/-]{10,}"
+        r"|discord(?:app)?\.com/api/webhooks/\d+/"
+        r"[A-Za-z0-9_-]{10,}"), "block"),
+    ("cookie_header", re.compile(
+        r"(?i)(?:set-)?cookie\s*:\s*[^\r\n]{8,}"), "block"),
+    ("share_link_token", re.compile(r"/shared/[A-Za-z0-9_-]{16,}"),
+     "block"),
     ("azure_connection", re.compile(r"(?i)AccountKey=[A-Za-z0-9+/=]{40,}"), "block"),
     ("gcp_service_account", re.compile(r'"type"\s*:\s*"service_account"'), "block"),
     ("crypto_private_key", re.compile(r"\b(0x)?[0-9a-fA-F]{64}\b(?=.*(?i:private|wallet|seed))|(?i:private|wallet|seed).*\b(0x)?[0-9a-fA-F]{64}\b"), "block"),
