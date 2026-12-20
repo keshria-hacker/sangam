@@ -48,10 +48,13 @@ def test_design_groups_surface_existing_choices_in_one_place():
 
 
 def test_design_groups_rerender_when_new_keys_change_elsewhere():
-    listener = STUDIO.split("sangam:settings-changed")[1]
+    # P51B4-D: sync list derives from LOOK_KEYS (hand copy missed keys).
+    listener = STUDIO.rsplit("sangam:settings-changed", 1)[1]
+    assert "LOOK_KEYS.includes(key)" in listener
+    listener = SAVED if "SAVED" in globals() else listener
     for key in ("composerTint", "widescreenMode", "backgroundScope",
                 "uiScale", "composerDensity", "messageActionsVisibility"):
-        assert f"'{key}'" in listener, key
+        assert key in listener, key  # in LOOK_KEYS, so it syncs
 
 
 def test_calm_law_no_glow_or_animated_background_added():

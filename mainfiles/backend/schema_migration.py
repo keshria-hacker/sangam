@@ -557,6 +557,11 @@ _LOOK_BOOLEAN_KEYS = ("reduceMotion", "chatBubble",
                       "composerShowTune", "composerShowBackground",
                       "composerShowTemporary", "composerShowActivity",
                       "composerShowTokenCounter")
+# P51B4-D mirror: installed-font names ride in the look (plain names
+# only, 80 chars — appearance.js safeFont applies the same rule).
+_LOOK_STRING_KEYS = ("customFontFamily", "displayFontFamily",
+                     "monoFontFamily")
+_LOOK_FONT_RE = re.compile(r"^[a-zA-Z0-9 \-]{0,80}$")
 
 
 def _is_valid_look(value) -> bool:
@@ -572,6 +577,9 @@ def _is_valid_look(value) -> bool:
                 return False
         elif key in _LOOK_BOOLEAN_KEYS:
             if not isinstance(v, bool):
+                return False
+        elif key in _LOOK_STRING_KEYS:
+            if not isinstance(v, str) or not _LOOK_FONT_RE.match(v):
                 return False
         else:
             return False

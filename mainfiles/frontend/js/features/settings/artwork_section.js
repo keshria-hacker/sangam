@@ -28,13 +28,14 @@ export function renderArtworkSection(host) {
       ${ARTWORK.filter((a) => a.group === name).map((a) => `
         <button type="button" class="artwork-choice" data-artwork="${a.id}"
                 aria-pressed="${current() === a.id}">
-          <img src="${artworkUrl(a.id, 320)}" alt="${escapeHtml(a.label)} — hand-drawn chalk artwork" loading="lazy" decoding="async"
+          <img src="${artworkUrl(a.id, 320)}" alt="" loading="lazy" decoding="async"
                style="object-position:${a.focal[0]}% ${a.focal[1]}%">
           <span>${escapeHtml(a.label)}</span>
         </button>`).join('')}
     </div>`;
   host.innerHTML = `
     <p class="settings-hint">Hand-drawn chalk artwork behind your chats. Scenes are the calm default; devotional images are there if you want them. Pick “None” for plain paper.</p>
+    <p class="settings-hint" data-artwork-current role="status" hidden></p>
     <div class="artwork-grid artwork-grid--none">
       <button type="button" class="artwork-choice artwork-choice--none"
               data-artwork="none" aria-pressed="${current() === 'none'}">
@@ -43,11 +44,35 @@ export function renderArtworkSection(host) {
     </div>
     ${group('scene', 'Scenes')}
     ${group('devotional', 'Devotional')}`;
+  // P51B4-D: the pressed state must follow the setting, not only
+  // clicks here — a ready look, saved theme, design reset, generic
+  // Background row or the chat background bar can all change it, and
+  // the picker used to keep showing the old artwork as chosen.
+  // Backgrounds with no picture here (gradient/dots/grid/own image)
+  // are named plainly instead of leaving nothing pressed.
+  const NON_PICKER = { gradient: 'Gradient', dots: 'Dots', grid: 'Grid',
+    image: 'your own image' };
+  function syncPressed() {
+    if (!host.isConnected) return;
+    const cur = current();
+    host.querySelectorAll('[data-artwork]').forEach((b) =>
+      b.setAttribute('aria-pressed', String(b.dataset.artwork === cur)));
+    const note = host.querySelector('[data-artwork-current]');
+    if (note) {
+      note.hidden = !(cur in NON_PICKER);
+      note.textContent = cur in NON_PICKER
+        ? `Current background: ${NON_PICKER[cur]}. Pick a picture below to use artwork instead.`
+        : '';
+    }
+  }
   host.querySelectorAll('[data-artwork]').forEach((btn) => {
     btn.addEventListener('click', () => {
       setSetting('chatBackground', btn.dataset.artwork);
-      host.querySelectorAll('[data-artwork]').forEach((b) =>
-        b.setAttribute('aria-pressed', String(b === btn)));
+      syncPressed();
     });
   });
+  document.addEventListener('sangam:settings-changed', (e) => {
+    if (e.detail?.key === 'chatBackground' || e.detail?.key === '*') syncPressed();
+  });
+  syncPressed();
 }
