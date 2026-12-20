@@ -1023,6 +1023,30 @@ class ArenaVoteIn(BaseModel):
         default=None, min_length=1, max_length=64)
     winner_letter: str | None = Field(default=None, min_length=1, max_length=1)
 
+    # P51B23-B: a whitespace prompt / blank or repeated model ids
+    # used to save a vote that polluted the leaderboard. Name the
+    # blank plainly, like the compare prompt already does.
+    @field_validator("prompt")
+    @classmethod
+    def _prompt_not_blank(cls, prompt: str) -> str:
+        if not (prompt := prompt.strip()):
+            raise ValueError("Enter the prompt that was compared.")
+        return prompt
+
+    @field_validator("models_compared")
+    @classmethod
+    def _compared_distinct(cls, models: list[str]) -> list[str]:
+        cleaned = [model.strip() for model in models]
+        if any(not model for model in cleaned) \
+                or len(set(cleaned)) != len(cleaned):
+            raise ValueError("Choose distinct model IDs.")
+        return cleaned
+
+    @field_validator("winner_model", "loser_model")
+    @classmethod
+    def _pick_stripped(cls, value):
+        return value.strip() if isinstance(value, str) else value
+
 
 @router.post("/arena/vote", status_code=201)
 async def arena_vote(
@@ -1045,6 +1069,18 @@ async def arena_vote(
     if not payload.winner_model or not payload.loser_model:
         raise HTTPException(
             status_code=422, detail="Choose a winner and a loser model.")
+    # P51B23-B: the same model winning and losing, or a pick that
+    # was never compared, saved a nonsense leaderboard row.
+    if payload.winner_model == payload.loser_model:
+        raise HTTPException(
+            status_code=422,
+            detail="The winner and loser must be different models.")
+    if payload.winner_model not in payload.models_compared \
+            or payload.loser_model not in payload.models_compared:
+        raise HTTPException(
+            status_code=422,
+            detail="Pick the winner and loser from the models "
+                   "that were compared.")
     vote_id = uuid.uuid4().hex[:12]
     if payload.idempotency_key:
         vote_id = uuid.uuid5(

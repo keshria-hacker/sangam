@@ -87,6 +87,23 @@ class CrewStartIn(BaseModel):
     # the original crew instead of spawning a second one.
     idempotency_key: str | None = Field(default=None, max_length=128)
 
+    # P51B23-B: whitespace task/repo slipped past min_length and
+    # surfaced as "Repo not found:    " (or a no-model error for
+    # decompose) instead of naming the blank.
+    @field_validator("task")
+    @classmethod
+    def _task_not_blank(cls, value):
+        if not (value := value.strip()):
+            raise ValueError("Describe the crew task.")
+        return value
+
+    @field_validator("repo")
+    @classmethod
+    def _repo_not_blank(cls, value):
+        if not (value := value.strip()):
+            raise ValueError("Choose the project folder (repo).")
+        return value
+
     @field_validator("subtasks")
     @classmethod
     def _subtask_lengths(cls, value):
@@ -104,6 +121,13 @@ class CrewStartIn(BaseModel):
 class DecomposeIn(BaseModel):
     task: str = Field(min_length=1, max_length=4000)
     model: str | None = None
+
+    @field_validator("task")
+    @classmethod
+    def _task_not_blank(cls, value):
+        if not (value := value.strip()):
+            raise ValueError("Describe the crew task.")
+        return value
 
 
 class ReviewNoteIn(BaseModel):
