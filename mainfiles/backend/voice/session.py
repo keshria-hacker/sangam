@@ -619,6 +619,32 @@ def is_sensitive_tool(tool: str | None) -> bool:
     return any(_token_is_sensitive(token) for token in tokens)
 
 
+def is_sensitive_approval(tool: str | None,
+                          args_text: str = "") -> bool:
+    """Tap-only check for one pending approval, arguments included.
+
+    P51B3-C: ordinary write_file/edit_file cards stay
+    voice-approvable (pinned UX), but a card whose path is a
+    secret/persistence file (.env, .git/hooks/* — the chat gate
+    that raised it) needs the tap: a misheard yes must not
+    overwrite a credential file or plant a hook. ``args_text``
+    is the tray preview or the durable row's args_json; the
+    path value is read from either spelling."""
+    if is_sensitive_tool(tool):
+        return True
+    name = (tool or "").strip().lower().rsplit(".", 1)[-1]
+    if name not in ("write_file", "edit_file"):
+        return False
+    from backend.permission_policy import is_secret_file_path  # noqa: PLC0415
+
+    for match in re.finditer(
+            r"[\"']path[\"']\s*[:=]\s*[\"']([^\"']+)[\"']",
+            args_text or ""):
+        if is_secret_file_path(match.group(1)):
+            return True
+    return False
+
+
 def voice_tool_manifest(enabled_tool_names) -> dict:
     """The voice session's tool manifest, derived from the registry.
 

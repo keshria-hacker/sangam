@@ -170,12 +170,11 @@ def _read_file_sync(path: str) -> dict[str, Any]:
     # (.env, keys) was readable whole by the model, and any file
     # was read unbounded. Refuse secret files (examples allowed);
     # cap the rest and say so.
-    name = target.name.lower()
-    if not name.endswith((".example", ".sample", ".template")) and (
-            name == ".env" or name.startswith(".env.")
-            or name.endswith((".pem", ".key", ".p12", ".pfx"))
-            or name.startswith(("id_rsa", "id_ed25519", "credentials"))
-            or "secret" in name):
+    # P51B3-C: one shared predicate — the local name list read
+    # .envrc/.npmrc/.git-credentials/id_ecdsa whole.
+    from backend.permission_policy import is_secret_file_path  # noqa: PLC0415
+
+    if is_secret_file_path(str(target)):
         return {"error": "That looks like a secret file — it is not "
                 "read into the chat. Ask the user to share only the "
                 "specific value that is needed."}

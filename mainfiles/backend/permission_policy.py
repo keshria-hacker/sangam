@@ -133,6 +133,11 @@ def normalize_shell_command(command: str) -> str:
     match the raw text OR this normalised form (raw keeps
     Windows paths intact for the Windows patterns)."""
     text = command or ""
+    # P51B3-C: $IFS/${IFS} is the quote-splice twin — the shell
+    # word-splits on it, so rm${IFS}-rf${IFS}/ executed while
+    # every pattern saw one glued word (classifier ask, policy
+    # allow under automatic). It expands to whitespace here.
+    text = re.sub(r"\$\{IFS\}|\$IFS(?![A-Za-z0-9_])", " ", text)
     previous = None
     while previous != text:
         previous = text
@@ -852,7 +857,107 @@ DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "is irreversible from the agent. Scope the change to a "
         "workspace path, or do it by hand outside Sangam.",
     ),
+    (
+        # P51B3-C: inline-interpreter root delete was allow-tier
+        # — rm -rf / blocked, but the same delete spelled
+        # shutil.rmtree('/') / fs.rmSync('/') / FileUtils.rm_rf
+        # ran ungated. Protected target only; scoped cleanup
+        # (rmtree('./build')) stays ordinary coding work.
+        "destructive-bash/interpreter-delete-root",
+        re.compile(
+            r"\b(?:python3?|node|ruby|perl|php)\b[^;&|]*"
+            r"\s-(?:c|e|r)\b.*(?:rmtree|removedirs|rmSync|"
+            r"rmdirSync|rm_rf|unlink\s+glob)\s*\(?\s*"
+            r"(?:['\"]/(?:['\"]|(?:etc|usr|var|bin|sbin|boot|"
+            r"root|opt|lib|srv|home)(?:/\*|/['\"]|['\"]))"
+            r"|['\"]~(?:/\*|/['\"]|['\"])"
+            r"|process\.env\.HOME\b"
+            r"|expanduser\s*\(\s*['\"]~"
+            r"|Path\.home\s*\()"),
+        "Deleting a system root or the home directory from an "
+        "inline script is irreversible. Scope the delete to a "
+        "workspace path.",
+    ),
+    (
+        # P51B3-C: Windows download cradles and persistence were
+        # allow-tier — certutil/bitsadmin/mshta/rundll32 fetch
+        # and run remote code (the curl|sh twin), reg add Run /
+        # schtasks /create plant login persistence (the
+        # autostart-write twin), netsh advfirewall off drops
+        # the host firewall. Command position only; queries,
+        # hash checks and ordinary reg reads stay allowed.
+        "destructive-bash/windows-cradle",
+        re.compile(
+            r"(?i)(?:^|[;&|]\s*)(?:cmd(?:\.exe)?\s+/c\s+)?"
+            r"(?:certutil(?:\.exe)?\b[^;&|]*-urlcache\b"
+            r"|bitsadmin(?:\.exe)?\b[^;&|]*/transfer\b"
+            r"|mshta(?:\.exe)?\s+https?://"
+            r"|rundll32(?:\.exe)?\s+url\.dll\s*,"
+            r"|reg(?:\.exe)?\s+add\b[^;&|]*\\currentversion\\run"
+            r"(?:once)?\b"
+            r"|schtasks(?:\.exe)?\s+/create\b"
+            r"|netsh\s+advfirewall\b[^;&|]*\boff\b)"),
+        "Downloading and running remote code, planting login "
+        "persistence or turning the firewall off is never an "
+        "agent action. Do it by hand outside Sangam if you "
+        "really mean it.",
+    ),
 ]
+
+
+# P51B3-C: one secret-file predicate for every surface that
+# touches a workspace path. read_file refused .env/.pem/id_rsa
+# but read .envrc/.npmrc/.git-credentials/id_ecdsa whole; the
+# undo snapshot stored those same files' previous content in
+# the journal; and chat write_file overwrote .env live with no
+# Allow and (secret files are never snapshotted) no undo.
+# Templates (.env.example) and public keys stay ordinary.
+_SECRET_FILE_BASENAMES = frozenset({
+    ".envrc", ".npmrc", ".netrc", ".pypirc", ".git-credentials",
+    ".vault-token", "auth.json", "credentials.json",
+    "service-account.json", "service_account.json",
+})
+_SECRET_FILE_SUFFIXES = (".pem", ".key", ".p12", ".pfx", ".kdbx",
+                         ".keystore", ".jks")
+_SECRET_DIR_PARTS = frozenset({".gnupg"})
+
+
+def is_secret_file_path(path: str) -> bool:
+    """True when a workspace path names credential material or a
+    persistence hook (.git/hooks/* runs on the owner's next
+    commit). Path-aware: .aws/credentials, .kube/config and
+    .docker/config.json are secrets by location, not basename."""
+    text = str(path or "").replace("\\", "/").strip().strip("'\"")
+    if not text:
+        return False
+    parts = [p for p in text.split("/") if p not in ("", ".")]
+    if not parts:
+        return False
+    lowered = [p.lower() for p in parts]
+    name = lowered[-1]
+    if name.endswith((".example", ".sample", ".template", ".pub")):
+        return False
+    if ".git" in lowered[:-1] and "hooks" in lowered:
+        return True
+    if any(part in _SECRET_DIR_PARTS for part in lowered[:-1]):
+        return True
+    if len(lowered) >= 2 and (
+            (lowered[-2] == ".aws" and name.startswith("credentials"))
+            or (lowered[-2] == ".kube" and name == "config")
+            or (lowered[-2] == ".docker" and name == "config.json")
+            or (lowered[-2] == ".ssh" and name in (
+                "authorized_keys", "known_hosts"))):
+        return True
+    if name in _SECRET_FILE_BASENAMES:
+        return True
+    if name == ".env" or name.startswith(".env."):
+        return True
+    if name.startswith(("id_rsa", "id_ed25519", "id_ecdsa",
+                        "id_dsa", "credentials")):
+        return True
+    if name.endswith(_SECRET_FILE_SUFFIXES):
+        return True
+    return "secret" in name or "credential" in name
 
 # Config files the agent may not edit (matched against the basename of
 # the `path` argument of write_file / edit_file). See module docstring

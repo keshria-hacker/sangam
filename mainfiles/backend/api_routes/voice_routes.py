@@ -642,7 +642,7 @@ async def voice_approval_decision(
     primitives the card's Allow/Deny use.
     """
     _require_voice()
-    from ..voice.session import is_sensitive_tool, parse_spoken_decision
+    from ..voice.session import is_sensitive_approval, parse_spoken_decision
 
     decision = parse_spoken_decision(payload.transcript)
 
@@ -652,6 +652,7 @@ async def voice_approval_decision(
     tray_item = CHANNEL.get(payload.approval_id)
     if tray_item is not None and tray_item.owner_id == user.id:
         tool, source = tray_item.tool, "tray"
+        args_text = tray_item.args_preview
         if tray_item.status != "pending":
             raise HTTPException(
                 status_code=409,
@@ -669,6 +670,7 @@ async def voice_approval_decision(
                 status_code=409,
                 detail=f"Approval already {row.status}; decisions apply once")
         tool, source = row.tool, "inbox"
+        args_text = row.args_json or ""
 
     base = {"id": payload.approval_id, "tool": tool, "source": source,
             "heard": payload.transcript.strip()[:200]}
@@ -678,7 +680,7 @@ async def voice_approval_decision(
                 "message": "I did not hear a clear yes or no, so "
                            "nothing was decided. Say yes or no, or "
                            "tap Allow or Deny on the card."}
-    if is_sensitive_tool(tool):
+    if is_sensitive_approval(tool, args_text):
         return {**base, "applied": False,
                 "decision": "allow" if decision else "deny",
                 "requires_on_screen": True,

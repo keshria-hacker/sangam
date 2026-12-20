@@ -185,6 +185,17 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "the target and account first.",
     ),
     (
+        # P51B3-C: an HTTP DELETE deletes a remote resource —
+        # allow-tier while every other delete verb asked.
+        # Reads (plain curl GET) stay allowed.
+        "shell-guard/http-delete",
+        re.compile(
+            r"\bcurl\b[^;&|]*(?:-X\s*|--request[= ])\s*DELETE\b"
+            r"|\bwget\b[^;&|]*--method[= ]DELETE\b"),
+        "Deleting a remote resource over HTTP is hard to undo "
+        "— confirm the URL first.",
+    ),
+    (
         # FIX31-BACKEND: storage destroy verbs (LVM/ZFS/btrfs/
         # snapper) and shredding any file were allow-tier.
         "shell-guard/storage-destroy",

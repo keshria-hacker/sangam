@@ -1613,13 +1613,22 @@ _SECRET_FILE_RE = re.compile(
     r"id_rsa|id_ed25519|\.netrc$)", re.IGNORECASE)
 
 
+def _is_secret_file(target: Path) -> bool:
+    # P51B3-C: shared predicate — the local regex snapshotted
+    # .npmrc/.envrc/id_ecdsa previous content into the journal.
+    from .permission_policy import is_secret_file_path  # noqa: PLC0415
+
+    return bool(_SECRET_FILE_RE.search(target.name)) or \
+        is_secret_file_path(str(target))
+
+
 def file_snapshot_payload(target: Path, root: Path, *,
                           existed: bool,
                           previous_content: str | None,
                           after_content: str) -> dict[str, Any] | None:
     """Inverse payload for a file write/edit, or None when the file
     must not be snapshotted (secret-shaped name, oversize)."""
-    if _SECRET_FILE_RE.search(target.name):
+    if _is_secret_file(target):
         return None
     if previous_content is not None and \
             len(previous_content) > MAX_FILE_SNAPSHOT_CHARS:
@@ -1651,7 +1660,7 @@ def _restore_file_sync(payload: dict[str, Any]) -> str:
     # at restore (a corrupt/tampered journal row must not write a
     # .env/key file), symlinks are never written through, and a
     # filesystem-root "workspace" is not a workspace.
-    if _SECRET_FILE_RE.search(target.name):
+    if _is_secret_file(target):
         raise UndoError("That file looks like a secret file, so undo "
                         "will not write it. Nothing was changed.")
     if target.is_symlink():
