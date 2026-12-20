@@ -1781,9 +1781,19 @@ class _TrailingThrottle:
                 self._last = now
                 self._run()  # under RLock: see P51B30-D above
             elif self._timer is None:
-                self._timer = threading.Timer(wait, self._trailing)
-                self._timer.daemon = True
-                self._timer.start()
+                # P51B33-D: timer-start failure (resource
+                # pressure) must not propagate into the
+                # pywebview resized/moved event chain (twin of
+                # the b32 dispatcher guard); _timer stays None
+                # so the next event retries, and once the
+                # interval passes the leading run captures.
+                try:
+                    self._timer = threading.Timer(
+                        wait, self._trailing)
+                    self._timer.daemon = True
+                    self._timer.start()
+                except Exception:
+                    self._timer = None
 
     def _run(self) -> None:
         # P51B31-D: a failing geometry/icon capture must not
