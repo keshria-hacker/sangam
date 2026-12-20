@@ -447,7 +447,14 @@ _SECRET_PATTERNS = [
         r"|LTAI[A-Za-z0-9]{12,}"
         r"|AKID[A-Za-z0-9]{16,}"
         r"|bot\d{8,10}:AA[A-Za-z0-9_-]{30,}"
-        r"|EAA(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{30,}")),
+        r"|EAA(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{30,}"
+        # P51B10-E: Razorpay/WooCommerce/Paddle/Sentry/FCM
+        # bare shapes passed the gate (canonical parity).
+        r"|rzp_(?:live|test)_[A-Za-z0-9]{10,}"
+        r"|(?:ck|cs)_(?:live|test)_[A-Za-z0-9]{16,}"
+        r"|pdl_(?:live|sdbx)_apikey_[A-Za-z0-9_-]{20,}"
+        r"|sntry[us]_[A-Za-z0-9_-]{32,}"
+        r"|AAAA[A-Za-z0-9_-]{7}:APA91b[A-Za-z0-9_-]{20,}")),
     ("bearer-token", re.compile(
         r"(?i)Bearer\s+[A-Za-z0-9\-._~+/=]{20,}")),
 ]

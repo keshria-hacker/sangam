@@ -208,6 +208,13 @@ _PAT_ALWAYS_BLOCKED_PATTERNS = (
     # stored catalogue/status reads unchanged.
     re.compile(r"^/voice/status$"),
     re.compile(r"^/image/status$"),
+    # P51B10-E: two more GETs that scan/hash, so a read PAT
+    # could trigger them repeatedly — /skills/checks walks
+    # every skill dir on disk running its checks (measured
+    # 1.5 s) and /skills/lock recomputes hash verification
+    # for every locked skill (the routing-benchmark compute
+    # twin). Stored skill reads unchanged.
+    re.compile(r"^/skills/(checks|lock)$"),
 )
 # Provider-key mutation/test and device management are session-only.
 _PAT_BLOCKED_MUTATION_PATTERNS = (
@@ -662,6 +669,21 @@ _PAT_BLOCKED_MUTATION_PATTERNS = (
     # "mismatch" into recorded "ok". Reading the audit stays
     # ordinary.
     re.compile(r"^/skills/registry-audit$"),
+    # P51B10-E: still-open graph-build doors. Every code-graph
+    # GET is cached-only for a PAT (P51B7-E) and the refresh
+    # POST is session-only, but POST /code-agent/code-map and
+    # POST /knowledge/graph/enrich (file enrichers) called
+    # ensure_fresh_graph directly — a leaked admin-lite token
+    # could trigger the cold tree-walk build through either.
+    # POST /knowledge/packs walks and defense-scans a whole
+    # workspace tree into a pack (the reindex bulk-compute
+    # twin). The knowledge-graph GETs' include_code shape is
+    # guarded in their handler, where the flag is known.
+    # Cached graph reads and ordinary admin-lite writes
+    # unchanged.
+    re.compile(r"^/code-agent/code-map$"),
+    re.compile(r"^/knowledge/graph/enrich$"),
+    re.compile(r"^/knowledge/packs$"),
 )
 
 # Extra writes the "chat" scope allows on top of read.

@@ -189,7 +189,14 @@ _PATTERNS: list[tuple[str, re.Pattern, str]] = [
         r"|\bLTAI[A-Za-z0-9]{12,}"
         r"|\bAKID[A-Za-z0-9]{16,}"
         r"|\bbot\d{8,10}:AA[A-Za-z0-9_-]{30,}"
-        r"|\bEAA(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{30,}"), "block"),
+        r"|\bEAA(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{30,}"
+        # P51B10-E parity: Razorpay/WooCommerce/Paddle/
+        # Sentry/FCM shapes were stored whole.
+        r"|\brzp_(?:live|test)_[A-Za-z0-9]{10,}"
+        r"|\b(?:ck|cs)_(?:live|test)_[A-Za-z0-9]{16,}"
+        r"|\bpdl_(?:live|sdbx)_apikey_[A-Za-z0-9_-]{20,}"
+        r"|\bsntry[us]_[A-Za-z0-9_-]{32,}"
+        r"|\bAAAA[A-Za-z0-9_-]{7}:APA91b[A-Za-z0-9_-]{20,}"), "block"),
     # P51B8-C: Indian PAN / grouped Aadhaar are PII like the
     # card shape below — redacted, not blocked.
     ("pan_card", re.compile(r"\b[A-Za-z]{5}[0-9]{4}[A-Za-z]\b"),

@@ -852,6 +852,16 @@ _SECRET_PATTERNS = [
     re.compile(r"\bAKID[A-Za-z0-9]{16,}"),
     re.compile(r"\bbot\d{8,10}:AA[A-Za-z0-9_\-]{30,}"),
     re.compile(r"\bEAA(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{30,}"),
+    # P51B10-E: bare shapes that still rode through both
+    # lists — Razorpay rzp_live/test, WooCommerce ck/cs
+    # consumer key/secret, Paddle pdl_*_apikey, Sentry
+    # sntryu/sntrys auth tokens and the FCM server key
+    # (AAAA…:APA91b…). Mirrored exactly.
+    re.compile(r"\brzp_(?:live|test)_[A-Za-z0-9]{10,}"),
+    re.compile(r"\b(?:ck|cs)_(?:live|test)_[A-Za-z0-9]{16,}"),
+    re.compile(r"\bpdl_(?:live|sdbx)_apikey_[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"\bsntry[us]_[A-Za-z0-9_\-]{32,}"),
+    re.compile(r"\bAAAA[A-Za-z0-9_\-]{7}:APA91b[A-Za-z0-9_\-]{20,}"),
     re.compile(r"(?i)(\b(?:password|passwd|passphrase|api[ _\-]?key|access[ _\-]?token|client[ _\-]?secret|secret|token)\s*(?:->|\u2192|[-\u2013\u2014])\s*)(?=[^\s]*\d)[^\s]{4,}"),
     re.compile(r"(?i)(?<![A-Za-z0-9_])((?:recovery|backup) phrase\s*(?:is\s+|[:=]\s*))[a-z]+(?: [a-z]+){11,23}"),
     re.compile(r"(?i)(?<![A-Za-z0-9_])(key\s*[:=]\s*['\"]?)(?=[^\s,'\";]*\d)[^\s,'\";]{16,}"),
