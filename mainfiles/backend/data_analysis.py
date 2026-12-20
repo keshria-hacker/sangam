@@ -61,7 +61,18 @@ _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 # the rest read as categories. Day-first is this user's locale;
 # a value that cannot be day-first (12/31/2026) is not guessed.
 _DATE_FORMATS = ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y", "%d.%m.%Y",
-                 "%d %b %Y", "%d %B %Y", "%b %d, %Y", "%B %d, %Y")
+                 "%d %b %Y", "%d %B %Y", "%b %d, %Y", "%B %d, %Y",
+                 # P51B10-B: "15-Aug-2026" (the bank/Excel export
+                 # form) charted as categories, not dates.
+                 "%d-%b-%Y", "%d-%B-%Y")
+# P51B10-B: a Hindi date column ("15 अगस्त 2026") likewise.
+_HINDI_MONTH_NUMBERS = {
+    "जनवरी": 1, "फ़रवरी": 2, "फरवरी": 2, "मार्च": 3,
+    "अप्रैल": 4, "मई": 5, "जून": 6, "जुलाई": 7, "अगस्त": 8,
+    "सितंबर": 9, "सितम्बर": 9, "अक्टूबर": 10, "अक्तूबर": 10,
+    "नवंबर": 11, "नवम्बर": 11, "दिसंबर": 12, "दिसम्बर": 12}
+_HINDI_DATE_RE = re.compile(
+    r"^(?:(\d{1,2})\s+(\S+)\s+(\d{4})|(\S+)\s+(\d{1,2}),?\s+(\d{4}))$")
 # FIX24-BACKEND: ₹ was missing from the currency symbols, so
 # rupee amounts — the common case for this user — never
 # normalised while $/€/£/¥ amounts did.
@@ -74,10 +85,84 @@ _NUMBER_CLEAN_RE = re.compile(
     # P51B3-A: "500 rupees" / "12.5 lakh rupees" / "500 rs" typed
     # text, so a shop sheet's amount column found no stats. The
     # rupee word after a number (or lakh/crore) is unambiguous.
+    # P51B10-B: a bank statement writes "500 Dr" / "1,000 Cr" —
+    # the column typed text and found no stats. Dr/Cr is the
+    # balance sign (debit negative, credit positive); it is
+    # never read as a crore multiplier. parse_csv states the
+    # signing in the dataset assumptions.
     r"\s*(%|/-|(?:lakh|lac|crore|लाख|करोड़|हजार|हज़ार)"
     r"(?:\s+(?:rupees?|rs\.?|रुपये|रुपए))?"
-    r"|rupees?|rs\.?|रुपये|रुपए|रु\.?)?$",
+    r"|rupees?|rs\.?|रुपये|रुपए|रु\.?|dr\.?|cr\.?)?$",
     re.IGNORECASE)
+# P51B10-B: Hindi fraction amounts typed as text ("डेढ़ लाख",
+# "ढाई हजार रुपये", "पौने दो लाख", Hinglish "dedh lakh") typed
+# text while "1.5 lakh" was numeric — the same amount, said the
+# way a Hindi speaker says it. A scale or rupee word must
+# follow, so plain words still never count.
+_FRACTION_WORDS = {"dedh": 1.5, "डेढ़": 1.5, "dhai": 2.5,
+                   "ढाई": 2.5, "aadha": 0.5, "आधा": 0.5}
+_FRACTION_OFFSETS = {"paune": -0.25, "पौने": -0.25,
+                     "sadhe": 0.5, "साढ़े": 0.5, "sava": 0.25,
+                     "सवा": 0.25}
+_SMALL_WORD_NUMBERS = {
+    "ek": 1, "एक": 1, "do": 2, "दो": 2, "teen": 3, "तीन": 3,
+    "chaar": 4, "char": 4, "चार": 4, "paanch": 5, "panch": 5,
+    "पाँच": 5, "पांच": 5, "chhah": 6, "chhe": 6, "छह": 6,
+    "saat": 7, "सात": 7, "aath": 8, "आठ": 8, "nau": 9, "नौ": 9,
+    "das": 10, "दस": 10}
+_FRACTION_SCALES = {"lakh": 100_000, "lac": 100_000,
+                    "crore": 10_000_000, "hazaar": 1_000,
+                    "hazar": 1_000, "thousand": 1_000,
+                    "लाख": 100_000, "करोड़": 10_000_000,
+                    "हजार": 1_000, "हज़ार": 1_000}
+_FRACTION_AMOUNT_RE = re.compile(
+    r"^(dedh|dhai|aadha|डेढ़|ढाई|आधा|sava|सवा|paune|पौने|"
+    r"sadhe|साढ़े)"
+    r"(?:\s+(\S+))?"
+    r"(?:\s+(lakh|lac|crore|hazaar|hazar|thousand|लाख|करोड़|"
+    r"हजार|हज़ार))?"
+    r"(?:\s+(?:rupees?|rs\.?|रुपये|रुपए))?$",
+    re.IGNORECASE)
+
+
+def _fraction_amount(text: str) -> float | None:
+    match = _FRACTION_AMOUNT_RE.match(text.strip())
+    if not match:
+        return None
+    head = match.group(1).lower()
+    middle = (match.group(2) or "").lower()
+    scale_word = (match.group(3) or "").lower()
+    if head in _FRACTION_WORDS:
+        value = _FRACTION_WORDS[head]
+        if middle:
+            # "dedh lakh": the scale sits in the middle slot.
+            if middle not in _FRACTION_SCALES or scale_word:
+                return None
+            scale_word = middle
+    else:
+        # sava/paune/sadhe: "sava lakh" is 1.25 lakh, "sava do
+        # lakh" 2.25 lakh, "paune do lakh" 1.75 lakh.
+        if not middle:
+            return None
+        if middle in _FRACTION_SCALES and not scale_word:
+            if head not in ("sava", "सवा"):
+                return None
+            value = 1 + _FRACTION_OFFSETS[head]
+            scale_word = middle
+        elif middle in _SMALL_WORD_NUMBERS:
+            value = (_SMALL_WORD_NUMBERS[middle]
+                     + _FRACTION_OFFSETS[head])
+        else:
+            return None
+    if not scale_word:
+        # Bare "dedh rupees" still needs the rupee word, which
+        # the regex consumed; a bare fraction word alone is
+        # not an amount.
+        if not re.search(r"(?:rupees?|rs\.?|रुपये|रुपए)$",
+                         text.strip(), re.IGNORECASE):
+            return None
+        return value
+    return value * _FRACTION_SCALES[scale_word]
 # P51B2-A: amounts a shop/sales sheet really writes — "1.5 lakh",
 # "2 crore", "Rs. 500", "500/-", "₹-500", "-₹200", "(₹300)".
 # Multipliers are unambiguous; % still stays explicit (above).
@@ -163,6 +248,12 @@ def _parse_number(raw: str) -> float | None:
     if text[:1] in "+-":
         sign = -1.0 if text[0] == "-" else 1.0
         text = text[1:].strip()
+    fraction = _fraction_amount(text)
+    if fraction is not None:
+        value = fraction * sign
+        if negative:
+            value = -abs(value)
+        return value if math.isfinite(value) else None
     match = _NUMBER_CLEAN_RE.match(text)
     if match is None or match.group(2) == "%":
         return None
@@ -175,6 +266,11 @@ def _parse_number(raw: str) -> float | None:
         if suffix.startswith(word):
             value *= mult
             break
+    # P51B10-B: bank Dr/Cr signing (see _NUMBER_CLEAN_RE).
+    if suffix in ("dr", "dr."):
+        value = -abs(value)
+    elif suffix in ("cr", "cr."):
+        value = abs(value)
     if negative:
         value = -abs(value)
     return value if math.isfinite(value) else None
@@ -264,6 +360,14 @@ def parse_csv(csv_text: str) -> Dataset:
         parsed.append(record)
     columns: list[ColumnInfo] = []
     assumptions = ["First row treated as the header."]
+    # P51B10-B: state the bank signing where the user reads the
+    # assumptions, so a negative debit total is never a surprise.
+    if any(isinstance(v, str) and re.search(
+            r"\d\s*(?:dr|cr)\.?$", v.strip(), re.IGNORECASE)
+            for row in parsed for v in row.values()):
+        assumptions.append(
+            "Bank Dr/Cr amounts read with their balance sign: "
+            "Dr (debit) negative, Cr (credit) positive.")
     for name in header:
         values = [row[name] for row in parsed if row[name] is not None]
         numeric = all(isinstance(v, str) and _parse_number(v) is not None
@@ -911,12 +1015,27 @@ def verify_claim(dataset: Dataset, claim: dict) -> dict:
 def _parse_date(value: object) -> datetime | None:
     if not isinstance(value, str):
         return None
-    text = value.strip()
+    text = value.strip().translate(
+        {0x0966 + i: str(i) for i in range(10)})
     for fmt in _DATE_FORMATS:
         try:
             return datetime.strptime(text, fmt)
         except ValueError:
             continue
+    hindi = _HINDI_DATE_RE.match(text)
+    if hindi:
+        if hindi.group(1):
+            day, month_word, year = (hindi.group(1), hindi.group(2),
+                                     hindi.group(3))
+        else:
+            month_word, day, year = (hindi.group(4), hindi.group(5),
+                                     hindi.group(6))
+        month = _HINDI_MONTH_NUMBERS.get(month_word)
+        if month:
+            try:
+                return datetime(int(year), month, int(day))
+            except ValueError:
+                return None
     return None
 
 

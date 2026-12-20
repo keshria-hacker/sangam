@@ -715,6 +715,116 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "or writing over an identity key is hard to undo — "
         "confirm the recipient/target first.",
     ),
+    (
+        # P51B10-E: the next email/spend/publish/delete twins,
+        # all allow-tier — transactional-email APIs beyond
+        # SendGrid/Mailgun (Resend/Postmark/Brevo/Mailjet/
+        # Mandrill/SparkPost/SES-HTTPS; email never
+        # auto-sends), payment/trading APIs beyond Stripe/
+        # PayPal (Razorpay/Square/Paddle/Alpaca/Binance/
+        # Coinbase charges), publishing/uploading a file to
+        # a remote store (gist/release create, s3/gsutil/
+        # blob/rclone upload, curl --upload-file / wget
+        # --post-file — the curl -T twin), the next cloud
+        # teardown CLIs, TRUNCATE through a DB CLI (the
+        # unscoped DELETE twin), PowerShell/macOS sends and
+        # HTTP deletes (Send-MailMessage, Invoke-* -Method
+        # DELETE/PUT/PATCH, osascript Mail send), disabling
+        # macOS security (csrutil/spctl, the setenforce
+        # twin), launchctl load/bootout + loginctl linger
+        # (persistence), interpreter recursive delete
+        # (fs.rm recursive / os.RemoveAll / php unlink glob)
+        # and git history destruction (worktree remove
+        # --force, reflog expire, gc --prune=now,
+        # filter-repo, update-ref -d). Reads stay allowed:
+        # GET list endpoints, downloads FROM a remote store,
+        # gist/release list, plain git gc/worktree list and
+        # launchctl list are untouched.
+        "shell-guard/email-spend-publish-delete-b10",
+        re.compile(
+            r"\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:api\.resend\.com/emails"
+            r"|api\.postmarkapp\.com/email\b"
+            r"|api\.brevo\.com/v3/smtp/email"
+            r"|api\.mailjet\.com/[^;&|]*/send\b"
+            r"|mandrillapp\.com/api/[^;&|]*/messages/send"
+            r"|api\.sparkpost\.com/api/v1/transmissions"
+            r"|email\.[a-z0-9-]+\.amazonaws\.com)"
+            r"[^;&|]*(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)[^;&|]*"
+            r"(?:api\.resend\.com/emails"
+            r"|api\.postmarkapp\.com/email\b"
+            r"|api\.brevo\.com/v3/smtp/email"
+            r"|api\.mailjet\.com/[^;&|]*/send\b"
+            r"|mandrillapp\.com/api/[^;&|]*/messages/send"
+            r"|api\.sparkpost\.com/api/v1/transmissions)"
+            r"|\bresend\.Emails\.send\s*\("
+            r"|(?i:\bSend-MailMessage\b)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:api\.razorpay\.com/v1/(?:orders|payments/[^/\s]+/capture|refunds|payouts)"
+            r"|connect\.squareup\.com/v2/payments"
+            r"|api\.paddle\.com/transactions"
+            r"|(?:paper-)?api\.alpaca\.markets/v2/orders"
+            r"|api\.binance\.com/api/v3/order"
+            r"|api\.coinbase\.com/v2/charges)"
+            r"[^;&|]*(?:\s-d\s|--data\b|-X\s*POST\b)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:\s-d\s|--data\b|-X\s*POST\b)[^;&|]*"
+            r"(?:api\.razorpay\.com/v1/(?:orders|payments|refunds|payouts)"
+            r"|connect\.squareup\.com/v2/payments"
+            r"|api\.paddle\.com/transactions"
+            r"|(?:paper-)?api\.alpaca\.markets/v2/orders"
+            r"|api\.binance\.com/api/v3/order"
+            r"|api\.coinbase\.com/v2/charges)"
+            r"|\bgh\s+gist\s+create\b"
+            r"|\bglab\s+release\s+create\b"
+            r"|\btea\s+releases?\s+create\b"
+            r"|\baws\s+s3\s+(?:cp|sync|mv)\b[^;&|]*\s['\"]?s3://"
+            r"\S*['\"]?(?:\s+--[\w-]+(?:[=\s]\S+)?)*\s*(?:$|;)"
+            r"|\bgsutil\b[^;&|]*\b(?:cp|rsync|mv)\b[^;&|]*"
+            r"\s['\"]?gs://\S*['\"]?(?:\s+-\w+)*\s*(?:$|;)"
+            r"|\baz\s+storage\s+blob\s+upload(?:-batch)?\b"
+            r"|\brclone\s+(?:copy|sync|move)\b[^;&|]*\s"
+            r"[A-Za-z0-9_-]+:(?:\S*\s*(?:$|;))"
+            r"|\bcurl\b[^;&|]*--upload-file[=\s]"
+            r"|\bwget\b[^;&|]*--post-file[=\s]"
+            r"|\bjfrog\s+rt\s+(?:upload|u)\b"
+            r"|\baws\s+rds\s+delete-db-cluster\b"
+            r"|\baws\s+sns\s+delete-topic\b"
+            r"|\baws\s+sqs\s+delete-queue\b"
+            r"|\baws\s+kms\s+schedule-key-deletion\b"
+            r"|\baws\s+secretsmanager\s+delete-secret\b"
+            r"|\bcdk\s+destroy\b|\bsam\s+delete\b"
+            r"|\b(?:serverless|sls)\s+remove\b"
+            r"|\blinode-cli\s+linodes\s+delete\b"
+            r"|\bhcloud\s+server\s+delete\b"
+            r"|\bvultr-cli\s+instance\s+delete\b"
+            r"|\bopenstack\s+server\s+delete\b"
+            r"|\baz\s+keyvault\s+purge\b"
+            r"|\bnomad\s+job\s+stop\b[^;&|]*-purge\b"
+            r"|(?i:\b(?:psql|mysql|mariadb|sqlite3)\b[^;&|]*"
+            r"\bTRUNCATE\s+(?:TABLE\s+)?\w+)"
+            r"|(?i:\bInvoke-(?:RestMethod|WebRequest)\b[^;&|]*"
+            r"-Method\s+(?:DELETE|PUT|PATCH)\b)"
+            r"|\bosascript\b[^;&|]*\bMail\b[^;&|]*\bsend\b"
+            r"|\bcsrutil\s+disable\b"
+            r"|\bspctl\s+--master-disable\b"
+            r"|\blaunchctl\s+(?:load|bootout|bootstrap|unload)\b"
+            r"|\bloginctl\s+enable-linger\b"
+            r"|\.rm\s*\([^)]*recursive\s*:\s*true"
+            r"|\bos\.RemoveAll\s*\("
+            r"|\bphp\b[^;&|]*\bunlink\s*\([^)]*glob\s*\("
+            r"|\bgit\b[^;&|]*\bworktree\s+remove\b[^;&|]*--force\b"
+            r"|\bgit\b[^;&|]*\breflog\s+expire\b"
+            r"|\bgit\b[^;&|]*\bgc\b[^;&|]*--prune=now\b"
+            r"|\bgit\s+filter-repo\b"
+            r"|\bgit\b[^;&|]*\bupdate-ref\s+-d\b"),
+        "Sending email, spending through a payment API, "
+        "publishing or uploading, deleting cloud/database/"
+        "history data or weakening host security is hard to "
+        "undo — confirm the recipient/target first.",
+    ),
 ]
 
 # P51B2-C: safe mentions (one echo/grep/cat segment, no

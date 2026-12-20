@@ -955,7 +955,17 @@ DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
             r"|(?:^|[;&|]\s*)(?:env|printenv|export\s+-p|"
             r"declare\s+-x|set)\s*>>?\s*\S+"
             r"|\b(?:curl|wget)\b[^;&|]*@(?:/etc/(?:passwd|"
-            r"shadow|gshadow)\b|(?:\S*/)?\.git-credentials\b)"),
+            r"shadow|gshadow)\b|(?:\S*/)?\.git-credentials\b)"
+            # P51B10-E: openssl printing an identity key — the
+            # FIX48 rule named only .pem/.key inputs, so
+            # `openssl rsa -in ~/.ssh/id_rsa -text` (and the
+            # ec/pkey/dsa/pkcs8 spellings) read the private
+            # key whole. The .pub half and x509 cert reads
+            # stay allowed.
+            r"|\bopenssl\s+(?:rsa|ec|pkey|dsa|pkcs8|pkcs12|enc)"
+            r"\b[^;&|]*-in\s+['\"]?(?:\S*/)?"
+            r"id_(?:rsa|ed25519|ecdsa|dsa)(?!\.pub\b)"
+            r"(?:\s|;|$|'|\")"),
         "Fetching or uploading a secret would hand it to the "
         "model, the transcript or a remote host. It is never "
         "an agent action.",

@@ -386,7 +386,10 @@ async def code_execution_admin(current_user=Depends(get_current_user)):
              "note": ("Runs with your Jupyter server's full "
                       "privileges — not Sangam's sandbox."
                       if settings.JUPYTER_BASE_URL else
-                      "Set JUPYTER_BASE_URL + JUPYTER_TOKEN to enable.")},
+                      # P51B10-B: env-var names are not a next
+                      # step a customer can take.
+                      "Add your Jupyter server in Settings to "
+                      "enable it.")},
             {"id": "pyodide", "label": "Pyodide (in-browser)",
              "available": False,
              "note": "Not bundled; the sandbox engine covers Python."},

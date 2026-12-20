@@ -705,7 +705,11 @@ _HINDI_NUMBERS = {
     "लाख": 100_000,
 }
 _HINDI_OPERATORS = {
-    "jod": "+", "jodkar": "+", "जोड़": "+", "जोड़": "+", "जमा": "+",
+    # P51B10-B: roman "jama" was missing — "paanch jama teen"
+    # fell through while "पाँच जमा तीन" and digit "5 jama 3"
+    # worked.
+    "jod": "+", "jodkar": "+", "jama": "+", "जोड़": "+", "जोड़": "+",
+    "जमा": "+",
     "ghata": "-", "ghatao": "-", "घटा": "-", "घटाओ": "-",
     "guna": "*", "गुणा": "*", "bhaag": "/", "bhag": "/",
     "भाग": "/",
@@ -906,6 +910,29 @@ def _parse_hindi_arithmetic(low: str) -> dict[str, Any] | None:
         if base is not None and pct is not None:
             return {"command": "calculate",
                     "expression": f"({pct}/100)*({base})"}
+        return None
+    # P51B10-B: "do aur teen kitna hota hai" / "दो और तीन कितना
+    # होता है" fell through — aur/और between two number phrases
+    # (after the kitna-hota-hai tail above) is the spoken plus.
+    # Both sides must parse as numbers, so "ram aur shyam" and
+    # the ausat form above are untouched.
+    aur = [i for i, t in enumerate(tokens) if t in ("aur", "और")]
+    if len(aur) == 1:
+        i = aur[0]
+
+        def _aur_operand(part):
+            value = _hindi_number_phrase(part)
+            if value is None and len(part) == 1:
+                digit = _number_value(part[0])
+                value = float(digit) if digit is not None else None
+            return value
+
+        left = _aur_operand(tokens[:i])
+        right = _aur_operand(tokens[i + 1:])
+        if left is not None and right is not None:
+            return {"command": "calculate",
+                    "expression": f"{_fmt_num(left)}+"
+                                  f"{_fmt_num(right)}"}
         return None
     ops = [i for i, t in enumerate(tokens) if t in _HINDI_OPERATORS]
     if len(ops) != 1:
@@ -3104,29 +3131,52 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
         return {"command": "calculate",
                 "expression": f"({gst48h.group(2)}/100)*({_amt48h})"}
     span48h = re.fullmatch(
-        _num + r" (घंटे|घंटा|दिन) में कितने (मिनट|घंटे)"
+        _num + r" (घंटे|घंटा|दिन|हफ़्ते|हफ्ते|साल|मिनट) में कितने "
+        r"(मिनट|घंटे|सेकंड|दिन|महीने)"
         r"(?: होते हैं| होते है| हैं| है)?", low)
     if span48h:
+        # P51B10-B: exact spans only — a year is 12 months and
+        # a week 7 days, but days-in-a-year (365/366) and
+        # days-in-a-month vary, so those still route onward
+        # rather than answering a sometimes-wrong number.
         _factor48h = {("घंटे", "मिनट"): 60, ("घंटा", "मिनट"): 60,
-                      ("दिन", "घंटे"): 24, ("दिन", "मिनट"): 1440}
+                      ("दिन", "घंटे"): 24, ("दिन", "मिनट"): 1440,
+                      ("घंटे", "सेकंड"): 3600, ("घंटा", "सेकंड"): 3600,
+                      ("मिनट", "सेकंड"): 60, ("हफ़्ते", "दिन"): 7,
+                      ("हफ्ते", "दिन"): 7, ("साल", "महीने"): 12}
         _key48h = (span48h.group(2), span48h.group(3))
         if _key48h in _factor48h:
             return {"command": "calculate",
                     "expression": f"({span48h.group(1)})*"
                                   f"({_factor48h[_key48h]})"}
         return None
+    saal48h = re.fullmatch(
+        _num + r" saal (?:me|mein) kitne mahine"
+        r"(?: hote hain| hai)?", low)
+    if saal48h:
+        return {"command": "calculate",
+                "expression": f"({saal48h.group(1)})*(12)"}
     unit48h = re.fullmatch(
         _num + r"\s*(km|kilometer|kilometers|किलोमीटर|meter|"
-        r"meters|मीटर|kg|किलो|litre|litres|लीटर) "
+        # P51B10-B: "2 kilo me kitne gram", "5 feet me kitne
+        # inch", "2 ghante me kitne second", "1 hafte me kitne
+        # din" fell through while the km/litre forms worked.
+        r"meters|मीटर|kg|kilo|किलो|litre|litres|लीटर|feet|foot|"
+        r"फुट|फ़ुट|ghante|ghanta|minute|minutes|hafte|hafta|din) "
         r"(?:me|mein|में) (?:kitne|कितने) "
         r"(meter|meters|मीटर|cm|centimeter|सेंटीमीटर|gram|grams|"
-        r"ग्राम|ml|millilitre|मिलीलीटर)"
+        r"ग्राम|ml|millilitre|मिलीलीटर|inch|inches|इंच|second|"
+        r"seconds|din|ghante|minute|minutes)"
         r"(?: hote hain| होते हैं| हैं| hai)?", low)
     if unit48h:
         _units48h = {"किलोमीटर": "km", "मीटर": "meter",
-                     "किलो": "kg", "लीटर": "litre",
+                     "किलो": "kg", "kilo": "kg", "लीटर": "litre",
                      "सेंटीमीटर": "cm", "ग्राम": "gram",
-                     "मिलीलीटर": "ml"}
+                     "मिलीलीटर": "ml", "फुट": "foot",
+                     "फ़ुट": "foot", "इंच": "inch",
+                     "ghante": "hour", "ghanta": "hour",
+                     "hafte": "week", "hafta": "week",
+                     "din": "day"}
         return {"command": "convert", "explicit": True,
                 "text": f"{unit48h.group(1)} "
                         f"{_units48h.get(unit48h.group(2), unit48h.group(2))} to "
@@ -5048,6 +5098,47 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
             # FIX43-B: "reminder to call home at 5 pm" saved
             # the title "to call home".
             rest = rest[3:].strip()
+        # P51B10-B: "reminder lagao/banao kal subah 7 baje
+        # dawai leni hai" saved a due-less reminder titled
+        # "lagao kal subah 7 baje dawai leni hai" — the verb
+        # is grammar, and the stated day/clock is the due
+        # time, exactly as in the yaad-dilao forms below.
+        verb = re.match(
+            r"(?:lagao|laga\s+do|banao|set\s+karo)[:\s]+(.+)$",
+            rest, flags=re.IGNORECASE)
+        if verb:
+            rest = verb.group(1).strip()
+            hinglish = re.match(
+                r"(?:(kal|aaj|parso)\s+)?"
+                r"(?:(subah|shaam|sham|raat|dopahar)\s+)?"
+                r"(\d{1,2})(?::(\d{2}))?\s+baje[:\s]+(.+)$",
+                rest, flags=re.IGNORECASE)
+            if hinglish and hinglish.group(5).strip(" ."):
+                day_word = (hinglish.group(1) or "").lower()
+                part = (hinglish.group(2) or "").lower()
+                hour = int(hinglish.group(3))
+                minute = hinglish.group(4)
+                if 1 <= hour <= 12 and (
+                        minute is None or int(minute) <= 59):
+                    meridiem = "am" if part in ("", "subah") \
+                        else "pm"
+                    clock_text = f"{hour}:{minute} {meridiem}" \
+                        if minute else f"{hour} {meridiem}"
+                    title = hinglish.group(5).strip()
+                    if day_word == "parso":
+                        hour24 = hour % 12 + (
+                            12 if meridiem == "pm" else 0)
+                        return {"command": "reminder",
+                                "title": title,
+                                "due": {"kind": "in_days_at",
+                                        "days": 2, "hour": hour24,
+                                        "minute": int(minute or 0)}}
+                    day = "tomorrow " if day_word == "kal" else ""
+                    return _parse_reminder(
+                        f"{title} {day}at {clock_text}")
+                return None
+            if not rest.strip(" ."):
+                return None
         return _parse_reminder(rest)
 
     # P51B6-B: Hinglish reminder ("kal subah 7 baje yaad
@@ -5156,6 +5247,48 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
             return _parse_reminder(f"{title} {day}at {clock}")
         return None
 
+    # P51B10-B: title-final and Hindi-noun twins fell through
+    # — "kal subah 7 baje dawai yaad dilana" (title between
+    # clock and verb) and "रिमाइंडर लगाओ कल सुबह 7 बजे दवाई".
+    # Same translation; title-less still refuses.
+    title_final = re.match(
+        r"(?:(kal|aaj|parso|कल|आज|परसों)\s+)?"
+        r"(?:(subah|shaam|sham|raat|dopahar|सुबह|शाम|रात|दोपहर)\s+)?"
+        r"([0-9\u0966-\u096f]{1,2})"
+        r"(?::([0-9\u0966-\u096f]{2}))?\s+(?:baje|बजे)\s+(.+?)\s+"
+        r"(?:yaad\s+(?:dilana|dilao|dila\s+dena|dila\s+do)|"
+        r"याद\s+(?:दिलाना|दिलाओ|दिला\s+देना|दिला\s+दो))$",
+        raw, flags=re.IGNORECASE) or re.match(
+        r"रिमाइंडर\s+(?:लगाओ|बनाओ)[:\s]+"
+        r"(?:(कल|आज|परसों)\s+)?"
+        r"(?:(सुबह|शाम|रात|दोपहर)\s+)?"
+        r"([0-9\u0966-\u096f]{1,2})"
+        r"(?::([0-9\u0966-\u096f]{2}))?\s+बजे[:\s]+(.+)$", raw)
+    if title_final and title_final.group(5).strip(" ।."):
+        _fold = {0x0966 + i: str(i) for i in range(10)}
+        day_word = (title_final.group(1) or "").lower()
+        part = (title_final.group(2) or "").lower()
+        hour = int(title_final.group(3).translate(_fold))
+        minute = (title_final.group(4).translate(_fold)
+                  if title_final.group(4) else None)
+        if 1 <= hour <= 12 and (minute is None
+                                or int(minute) <= 59):
+            meridiem = "am" if part in ("", "subah", "सुबह") \
+                else "pm"
+            clock_text = f"{hour}:{minute} {meridiem}" \
+                if minute else f"{hour} {meridiem}"
+            title = title_final.group(5).strip()
+            if day_word in ("parso", "परसों"):
+                hour24 = hour % 12 + (12 if meridiem == "pm"
+                                       else 0)
+                return {"command": "reminder", "title": title,
+                        "due": {"kind": "in_days_at", "days": 2,
+                                "hour": hour24,
+                                "minute": int(minute or 0)}}
+            day = "tomorrow " if day_word in ("kal", "कल") else ""
+            return _parse_reminder(f"{title} {day}at {clock_text}")
+        return None
+
     # FIX44-B: "remind me please to call home at 5 pm" saved
     # the title "please to call home".
     match = re.match(
@@ -5195,6 +5328,35 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     if chars49:
         return {"command": "char_count",
                 "text": chars49.group(1).strip()}
+    # P51B10-B: fraction scale asks fell through — "dedh lakh
+    # kitna hota hai", "sava lakh matlab kitna", "ढाई लाख कितना
+    # होता है" — while "1.5 lakh kitna hota hai" worked. The
+    # Hindi number phrase already values them exactly.
+    frac_scale = re.fullmatch(
+        r"(.+?) (thousand|hazaar|hazar|lakh|crore|हजार|हज़ार|"
+        r"लाख|करोड़) "
+        r"(?:kitna(?: hota hai| hai| hoga)?|matlab kitna|"
+        r"कितना(?: होता है| है| होगा)?|in numbers|means how much)",
+        low)
+    if frac_scale:
+        phrase = _hindi_number_phrase(
+            f"{frac_scale.group(1)} {frac_scale.group(2)}".split())
+        scale_word = frac_scale.group(2)
+        scale_v = {"thousand": 10**3, "hazaar": 10**3,
+                   "hazar": 10**3, "हजार": 10**3, "हज़ार": 10**3,
+                   "lakh": 10**5, "लाख": 10**5,
+                   "crore": 10**7, "करोड़": 10**7}[scale_word]
+        if phrase is not None and 0 <= phrase / scale_v <= 10**6:
+            return {"command": "indian_scale",
+                    "value": phrase / scale_v,
+                    "word": {"हजार": "thousand", "हज़ार": "thousand",
+                             "hazaar": "thousand",
+                             "hazar": "thousand",
+                             "लाख": "lakh",
+                             "करोड़": "crore"}.get(scale_word,
+                                                  scale_word),
+                    "scale": scale_v}
+        # Not a fraction phrase: fall through to the digit form.
     scale49 = re.fullmatch(
         r"([\d,]+(?:\.\d+)?) (thousand|lakh|crore) "
         r"(?:kitna(?: hota hai| hai| hoga)?|in numbers|"

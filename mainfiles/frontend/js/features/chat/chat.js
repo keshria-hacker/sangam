@@ -6996,6 +6996,11 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     initPreferenceBehaviours(signal);
     syncComposerPrefs();
     document.addEventListener('sangam:settings-changed', syncComposerPrefs, { signal });
+    // P51B10-C: a language pack loads async; applyI18n repaints
+    // data-i18n labels, but the placeholder/send words are set here
+    // from t(), so they lagged one language behind until the next
+    // settings change. Re-sync when the pack actually lands.
+    document.addEventListener('sangam:language-changed', syncComposerPrefs, { signal });
     window.addEventListener('resize', syncComposerPrefs, { signal });
     autoResizeTextarea();
   }

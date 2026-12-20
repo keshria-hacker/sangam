@@ -181,18 +181,22 @@ def _local_checks() -> list[dict[str, Any]]:
     return checks
 
 
+# P51B10-B: doctor remediation is shown on Home, but it spoke
+# env vars and pip ("Set VOICE_OPENAI_BASE_URL…", "pip install
+# faster-whisper") — a desktop customer cannot act on either.
+# Plain next step in Voice settings, like the status surfaces
+# batches 8/9 cleaned.
 _ENGINE_REMEDIATION = {
-    "kokoro": "Install the kokoro package and its model files, or pick "
-              "another TTS engine in Voice settings.",
-    "faster-whisper": "Install the faster-whisper package (pip install "
-                      "faster-whisper), or pick another STT engine in "
-                      "Voice settings.",
-    "openai": "Set VOICE_OPENAI_BASE_URL (and VOICE_OPENAI_API_KEY if "
-              "your server needs one), or leave it unset to use a "
-              "local engine.",
-    "local-speech": "Set VOICE_LOCAL_ENGINE_URL or voiceEngineBaseUrl "
-                    "in Voice settings and start that engine, or leave "
-                    "it unset to use a built-in engine.",
+    "kokoro": "Finish the local speech setup in Voice settings, or "
+              "pick another speaking engine there.",
+    "faster-whisper": "Finish the local listening setup in Voice "
+                      "settings, or pick another listening engine "
+                      "there.",
+    "openai": "Add your speech server in Voice settings, or leave "
+              "it empty to use a local engine.",
+    "local-speech": "Add your local speech engine in Voice "
+                    "settings and start it, or leave it empty to "
+                    "use a built-in engine.",
 }
 
 

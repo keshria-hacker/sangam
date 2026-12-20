@@ -252,6 +252,7 @@ async def _load_knowledge_graph(  # noqa: PLR0913 — same 6-arg shape as get_kn
     max_nodes: int = 200,
     as_of: str | None = None,
     include_structure: bool = False,
+    request=None,
 ):
     """Shared loader for GET /knowledge/graph and the P3-62 mind-map
     view: the unified graph dict (memories, documents, code, chats,
@@ -318,13 +319,30 @@ async def _load_knowledge_graph(  # noqa: PLR0913 — same 6-arg shape as get_kn
     # Code graph (optional, expensive)
     code_g = None
     if include_code:
-        try:
-            # Probe and rebuild against the configured workspace off the event loop.
-            code_g, _warning = await asyncio.to_thread(ensure_fresh_graph)
-        except Exception as exc:
-            raise HTTPException(
-                status_code=502, detail="code_graph_unavailable: the code-graph "
-                "build failed") from exc
+        # P51B10-E: include_code built the tree-walk graph
+        # when none was cached, so a read PAT could trigger
+        # that build through this GET (the code-graph GET
+        # twin, P51B7-E). A PAT reads the cached graph only
+        # (503 plain when none is built); session still builds.
+        from ..account_security import request_is_pat
+
+        if request is not None and request_is_pat(request):
+            from ..code_graph import cached_graph
+
+            code_g = cached_graph()
+            if code_g is None:
+                raise HTTPException(
+                    status_code=503,
+                    detail="code graph not built yet; open Sangam "
+                           "once so it can build, then retry")
+        else:
+            try:
+                # Probe and rebuild against the configured workspace off the event loop.
+                code_g, _warning = await asyncio.to_thread(ensure_fresh_graph)
+            except Exception as exc:
+                raise HTTPException(
+                    status_code=502, detail="code_graph_unavailable: the code-graph "
+                    "build failed") from exc
         if code_g is None:
             # ensure_fresh_graph returns (None, warning) on build
             # failure instead of raising; the caller asked for code
@@ -356,6 +374,7 @@ async def _load_knowledge_graph(  # noqa: PLR0913 — same 6-arg shape as get_kn
 
 @router.get("/knowledge/graph")
 async def get_knowledge_graph(
+    request: Request,
     db: AsyncSession = Depends(get_db),
     user=Depends(get_current_user),
     include_code: bool = Query(default=False),
@@ -372,11 +391,13 @@ async def get_knowledge_graph(
     recomputed from each document's stored text."""
     return await _load_knowledge_graph(
         db, user, include_code=include_code, max_nodes=max_nodes,
-        as_of=as_of, include_structure=include_structure)
+        as_of=as_of, include_structure=include_structure,
+        request=request)
 
 
 @router.get("/knowledge/graph/mind-map")
 async def get_knowledge_mind_map(
+    request: Request,
     db: AsyncSession = Depends(get_db),
     user=Depends(get_current_user),
     include_code: bool = Query(default=False),
@@ -392,7 +413,7 @@ async def get_knowledge_mind_map(
 
     kg = await _load_knowledge_graph(
         db, user, include_code=include_code, max_nodes=max_nodes,
-        as_of=as_of)
+        as_of=as_of, request=request)
     return mind_map_from_knowledge(kg)
 
 

@@ -51,7 +51,12 @@ found the ladder still missing standard Windows scaling sizes:
 175% asks for 28 (small) / 42 (taskbar) / 56 (big), 225% for a
 54px taskbar icon, 350% for 56/84/112 — every one resampled a
 neighbour (blur) until now. Those exact entries are in the
-ladder below, same enlarged fill, same detailed mark. Every size
+ladder below, same enlarged fill, same detailed mark. Batch 10
+closed the last standard step batch 9 left honest: 500% scaling
+asks for an 80px small / 120px taskbar / 160px big icon, and 160
+was missing, so the big icon resampled the 144px entry. Every
+standard step 100-500% now has exact small/taskbar/big entries.
+Every size
 is rendered individually from the *cropped* mark in
 ``mainfiles/frontend/assets/icon-512.png`` (the high-res current
 logo; cropping here means the icon is correct whether or not
@@ -86,7 +91,7 @@ INK = (18, 16, 12)  # the mark's own near-black
 # size -> (glyph fill fraction, stroke dilation px, alpha gamma,
 #          unsharp percent). The ladder covers Windows taskbar /
 # title-bar / Alt-Tab at every standard scaling step (100% to
-# 350%: small 16-56, taskbar 24-84, big 32-112) and Explorer icon
+# 500%: small 16-80, taskbar 24-120, big 32-160) and Explorer icon
 # views up to the 256px jumbo entry, so the OS picks an exact
 # entry instead of resampling a neighbour (blur).
 SIZES = {
@@ -113,6 +118,7 @@ SIZES = {
     120: (0.86, 0.0, 1.0, 10),
     128: (0.86, 0.0, 1.0, 10),
     144: (0.84, 0.0, 1.0, 0),
+    160: (0.83, 0.0, 1.0, 0),
     192: (0.82, 0.0, 1.0, 0),
     256: (0.80, 0.0, 1.0, 0),
 }

@@ -173,17 +173,54 @@ _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 # a value that cannot be day-first is never guessed.
 _INDIAN_DATE_RE = re.compile(
     r"^(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{4})$")
+# P51B10-B: month-name dates — "15-Aug-2026" / "15 Aug 2026" /
+# "Aug 15, 2026" / "15 अगस्त 2026" — were #VALUE! in YEAR/
+# DATEVALUE while Analyze and documents already read the Hindi
+# form and Excel reads the English ones. The month is named,
+# so there is nothing to guess; impossible dates still refuse.
+_MONTH_NAME_NUMBERS = {
+    "jan": 1, "january": 1, "feb": 2, "february": 2, "mar": 3,
+    "march": 3, "apr": 4, "april": 4, "may": 5, "jun": 6,
+    "june": 6, "jul": 7, "july": 7, "aug": 8, "august": 8,
+    "sep": 9, "sept": 9, "september": 9, "oct": 10,
+    "october": 10, "nov": 11, "november": 11, "dec": 12,
+    "december": 12,
+    "जनवरी": 1, "फ़रवरी": 2, "फरवरी": 2, "मार्च": 3,
+    "अप्रैल": 4, "मई": 5, "जून": 6, "जुलाई": 7, "अगस्त": 8,
+    "सितंबर": 9, "सितम्बर": 9, "अक्टूबर": 10, "अक्तूबर": 10,
+    "नवंबर": 11, "नवम्बर": 11, "दिसंबर": 12, "दिसम्बर": 12}
+_MONTH_NAME_DATE_RE = re.compile(
+    r"^(?:(\d{1,2})[\s\-]([^\s\-]+)[\s\-](\d{4})"
+    r"|([^\s\-]+)\s+(\d{1,2}),?\s+(\d{4}))$")
 
 
 def _indian_date(text: str) -> date | None:
-    match = _INDIAN_DATE_RE.match(text.strip())
-    if not match:
-        return None
-    try:
-        return date(int(match.group(3)), int(match.group(2)),
-                    int(match.group(1)))
-    except ValueError:
-        return None
+    folded = text.strip().translate(
+        {0x0966 + i: str(i) for i in range(10)})
+    match = _INDIAN_DATE_RE.match(folded)
+    if match:
+        try:
+            return date(int(match.group(3)), int(match.group(2)),
+                        int(match.group(1)))
+        except ValueError:
+            return None
+    named = _MONTH_NAME_DATE_RE.match(folded)
+    if named:
+        if named.group(1):
+            day, month_word, year = (named.group(1),
+                                     named.group(2),
+                                     named.group(3))
+        else:
+            month_word, day, year = (named.group(4),
+                                     named.group(5),
+                                     named.group(6))
+        month = _MONTH_NAME_NUMBERS.get(month_word.lower())
+        if month:
+            try:
+                return date(int(year), month, int(day))
+            except ValueError:
+                return None
+    return None
 _DATETIME_RE = re.compile(
     r"^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}(?::\d{2})?)$")
 
@@ -1367,7 +1404,10 @@ _INDIAN_NUMBER_RE = re.compile(
     r"([-+]?[0-9][0-9,]*(?:\.[0-9]*)?(?:[eE][-+]?[0-9]+)?)"
     r"\s*(%|/-|(?:lakh|lac|crore|लाख|करोड़|हजार|हज़ार)"
     r"(?:\s+(?:rupees?|rs\.?|रुपये|रुपए))?"
-    r"|rupees?|rs\.?|रुपये|रुपए|रु\.?)?$",
+    # P51B10-B: bank "500 Dr" / "1,000 Cr" cells were #VALUE!
+    # (Analyze reads them now); Dr is the negative balance
+    # sign, Cr positive — never a crore multiplier.
+    r"|rupees?|rs\.?|रुपये|रुपए|रु\.?|dr\.?|cr\.?)?$",
     re.IGNORECASE)
 _INDIAN_MULTIPLIERS = {"lakh": 100_000, "lac": 100_000,
                        "crore": 10_000_000, "लाख": 100_000,
@@ -1385,6 +1425,16 @@ def _indian_number(text: str) -> float | None:
     if folded[:1] in "+-":
         sign = -1.0 if folded[0] == "-" else 1.0
         folded = folded[1:].strip()
+    # P51B10-B: Hindi fraction cells ("डेढ़ लाख", "पौने दो लाख",
+    # "dedh lakh") were #VALUE! while "1.5 लाख" counted; the
+    # fraction reader is Analyze's, so both surfaces agree.
+    from .data_analysis import _fraction_amount  # noqa: PLC0415
+    fraction = _fraction_amount(folded)
+    if fraction is not None:
+        value = fraction * sign
+        if negative:
+            value = -abs(value)
+        return value if math.isfinite(value) else None
     match = _INDIAN_NUMBER_RE.match(folded)
     if match is None:
         return None
@@ -1400,6 +1450,10 @@ def _indian_number(text: str) -> float | None:
             if suffix.startswith(word):
                 value *= mult
                 break
+    if suffix in ("dr", "dr."):
+        value = -abs(value)
+    elif suffix in ("cr", "cr."):
+        value = abs(value)
     if negative:
         value = -abs(value)
     return value if math.isfinite(value) else None

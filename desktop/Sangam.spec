@@ -42,10 +42,45 @@ for _needed in (MAINFILES / "frontend", MAINFILES / "config",
 # The backend reads BASE_DIR/frontend and BASE_DIR/config, where
 # BASE_DIR is the bundle's _internal folder — so the destinations are
 # exactly "frontend" and "config", not "mainfiles/frontend".
-datas = [
-    (str(MAINFILES / "frontend"), "frontend"),
-    (str(MAINFILES / "config"), "config"),
-]
+#
+# Walked file by file, NOT whole-tree: config/ on the build machine
+# also holds user-local runtime files that are gitignored precisely
+# because they must never ship — the LAN TLS private key
+# (config/lan-cert/), the lan-enabled marker (bundling it would make
+# the packaged app start in LAN mode, listening on the Wi-Fi, on
+# someone else's machine), feature-flag/omniroute/gateway state and
+# the skill pack state. Whole-tree datas bundled every one of them
+# into dist/Sangam whenever they existed on the build machine.
+_NEVER_BUNDLE = {
+    "config/lan-cert", "config/lan-enabled",
+    "config/feature_flags.json", "config/feature_flags.json.lock",
+    "config/omniroute.json", "config/gateway.json",
+    "config/extensions_state.json", "config/setup_presets.json",
+    "config/skills/.pack_state.json",
+}
+
+
+def _tree_datas(src, dest):
+    out = []
+    for path in sorted(src.rglob("*")):
+        if not path.is_file() or path.is_symlink():
+            continue
+        rel = f"{dest}/{path.relative_to(src).as_posix()}"
+        if rel in _NEVER_BUNDLE or any(
+            rel.startswith(blocked + "/") for blocked in _NEVER_BUNDLE
+        ):
+            print(f"[Sangam build] Not bundling user-local {rel}",
+                  flush=True)
+            continue
+        if "__pycache__" in path.parts or path.suffix in (".pyc", ".pyo") \
+                or path.name in (".DS_Store", "Thumbs.db"):
+            continue
+        out.append((str(path), str(Path(dest) / path.relative_to(src).parent)))
+    return out
+
+
+datas = _tree_datas(MAINFILES / "frontend", "frontend") \
+    + _tree_datas(MAINFILES / "config", "config")
 
 # Dynamic-import heavy libraries Sangam uses. collect_submodules is
 # used where providers/plugins load by name at runtime; missing one
