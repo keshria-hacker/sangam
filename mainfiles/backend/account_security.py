@@ -197,6 +197,17 @@ _PAT_ALWAYS_BLOCKED_PATTERNS = (
     # reads unchanged.
     re.compile(r"^/models/ollama/.+/modelfile$"),
     re.compile(r"^/code-graph/files$"),
+    # P51B8-C: two more GETs that probe/load, so a read PAT
+    # could trigger them — /voice/status describes every
+    # engine, which loads the kokoro/whisper pipelines (first
+    # use downloads the model) and probes the configured
+    # local speech engine (the /voice/engine twin), and
+    # /image/status connects the local-diffusion Gradio
+    # client and, with a caller-supplied key header, fetches
+    # the hosted catalogue. Session-only for every scope;
+    # stored catalogue/status reads unchanged.
+    re.compile(r"^/voice/status$"),
+    re.compile(r"^/image/status$"),
 )
 # Provider-key mutation/test and device management are session-only.
 _PAT_BLOCKED_MUTATION_PATTERNS = (

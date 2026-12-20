@@ -178,7 +178,24 @@ _PATTERNS: list[tuple[str, re.Pattern, str]] = [
         r"|\bxkeysib-[A-Za-z0-9_-]{20,}"
         r"|\bphx_[A-Za-z0-9_-]{20,}"
         r"|\bsdk-(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{32,}"
-        r"|\bsecret-(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{32,}"), "block"),
+        r"|\bsecret-(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{32,}"
+        # P51B8-C parity: Neon/Cloudflare-user/Square/Spaces/
+        # Alibaba/Tencent shapes and the telegram bot<id>:
+        # form were redacted from logs/errors but stored whole.
+        r"|\bnapi_[A-Za-z0-9_-]{20,}"
+        r"|\bcf(?:ut|oat)_[A-Za-z0-9_-]{20,}"
+        r"|\bEAAA(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{30,}"
+        r"|\bDO00[A-Z0-9]{16,}"
+        r"|\bLTAI[A-Za-z0-9]{12,}"
+        r"|\bAKID[A-Za-z0-9]{16,}"
+        r"|\bbot\d{8,10}:AA[A-Za-z0-9_-]{30,}"
+        r"|\bEAA(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{30,}"), "block"),
+    # P51B8-C: Indian PAN / grouped Aadhaar are PII like the
+    # card shape below — redacted, not blocked.
+    ("pan_card", re.compile(r"\b[A-Za-z]{5}[0-9]{4}[A-Za-z]\b"),
+     "redact"),
+    ("aadhaar", re.compile(
+        r"(?<!\d)[2-9]\d{3}[ -]\d{4}[ -]\d{4}(?!\d)"), "redact"),
     ("azure_connection", re.compile(r"(?i)AccountKey=[A-Za-z0-9+/=]{40,}"), "block"),
     ("gcp_service_account", re.compile(r'"type"\s*:\s*"service_account"'), "block"),
     ("crypto_private_key", re.compile(r"\b(0x)?[0-9a-fA-F]{64}\b(?=.*(?i:private|wallet|seed))|(?i:private|wallet|seed).*\b(0x)?[0-9a-fA-F]{64}\b"), "block"),

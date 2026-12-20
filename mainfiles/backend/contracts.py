@@ -830,6 +830,35 @@ _SECRET_PATTERNS = [
     # leaked in text while chassis/mac_address/uan/tan/
     # health_id/face_id were scrubbed.
     re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:vin|mac|pran(?:[_-]?number)?|abha(?:[_-]?number)?|tin(?:[_-]?number)?|voice[_-]?id)[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{3,}([\"']?)"),
+    # P51B8-C: shapes that still rode through both lists —
+    # Neon napi_, Cloudflare cfut_/cfoat_ (cfat_ was known),
+    # Square EAAA, DigitalOcean Spaces DO00, Alibaba LTAI and
+    # Tencent AKID access-key ids (the AKIA twin), the
+    # telegram bot<id>: token form (the bare id: form was
+    # known), a dash/arrow label separator ("password -
+    # hunter2…"), recovery/backup phrase in "is" form (seed
+    # phrase was known), a bare key: label with a long
+    # digit-bearing value, a long ?auth= value, and the PII
+    # shapes the PII list knew but the error scrub did not
+    # (grouped/continuous card, Indian PAN, grouped
+    # Aadhaar). Digit-bearing/long values only, so
+    # "password - required", "key: theme" and ordinary
+    # dates/ids survive. Mirrored exactly.
+    re.compile(r"\bnapi_[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"\bcf(?:ut|oat)_[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"\bEAAA(?=[A-Za-z0-9_\-]*\d)[A-Za-z0-9_\-]{30,}"),
+    re.compile(r"\bDO00[A-Z0-9]{16,}"),
+    re.compile(r"\bLTAI[A-Za-z0-9]{12,}"),
+    re.compile(r"\bAKID[A-Za-z0-9]{16,}"),
+    re.compile(r"\bbot\d{8,10}:AA[A-Za-z0-9_\-]{30,}"),
+    re.compile(r"\bEAA(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{30,}"),
+    re.compile(r"(?i)(\b(?:password|passwd|passphrase|api[ _\-]?key|access[ _\-]?token|client[ _\-]?secret|secret|token)\s*(?:->|\u2192|[-\u2013\u2014])\s*)(?=[^\s]*\d)[^\s]{4,}"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])((?:recovery|backup) phrase\s*(?:is\s+|[:=]\s*))[a-z]+(?: [a-z]+){11,23}"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])(key\s*[:=]\s*['\"]?)(?=[^\s,'\";]*\d)[^\s,'\";]{16,}"),
+    re.compile(r"([?&#]auth=)[A-Za-z0-9_\-\.]{16,}"),
+    re.compile(r"(?<!\d)(?:\d{4}[ -]){3}\d{4}(?!\d)|(?<!\d)\d{4}[ -]\d{6}[ -]\d{5}(?!\d)|(?<!\d)\d{15,16}(?!\d)"),
+    re.compile(r"\b[A-Za-z]{5}[0-9]{4}[A-Za-z]\b"),
+    re.compile(r"(?<!\d)[2-9]\d{3}[ -]\d{4}[ -]\d{4}(?!\d)"),
 ]
 
 
@@ -994,14 +1023,51 @@ def validation_error_details(errors: Any) -> dict[str, Any]:
             "truncated": len(items) > len(bounded)}
 
 
-def _redact_detail(value: Any) -> Any:
-    """Recursively secret-scrub strings in a structured detail."""
+#: P51B8-C: a route 422 detail echoing caller input
+#: (``Unknown kind: {payload.kind!r}``) was caller-sized —
+#: the validation list was bounded (P51B4/B5-C) but the
+#: plain detail string and dict keys were not, so one bad
+#: field amplified into an equally large error body and a
+#: secret used as a dict key rode through unscrubbed.
+ERROR_DETAIL_LIMIT = 1000
+_ERROR_DETAIL_SCAN_LIMIT = 8000
+_ERROR_DETAIL_LIST_LIMIT = 100
+
+
+def _bounded_error_text(text: str) -> str:
+    """Scrub, then bound, one error string.
+
+    The scan cap keeps a megabyte detail off the 260-pattern
+    scrub; the output cap is well inside it, so a secret
+    crossing the output cut was still scrubbed whole."""
+    scrubbed = redact_error_message(text[:_ERROR_DETAIL_SCAN_LIMIT])
+    if len(scrubbed) > ERROR_DETAIL_LIMIT:
+        return scrubbed[:ERROR_DETAIL_LIMIT].rstrip() + "…"
+    return scrubbed
+
+
+def _redact_detail(value: Any, _depth: int = 0) -> Any:
+    """Recursively secret-scrub + bound a structured detail.
+
+    Keys are scrubbed and bounded too (P51B8-C): a secret
+    used as a dict key leaked while its value was scrubbed.
+    Conventional short keys (``code``/``unvalidated``) are
+    unchanged, so existing readers keep working."""
     if isinstance(value, str):
-        return redact_error_message(value)
+        return _bounded_error_text(value)
+    if _depth > 6:
+        return "…"
     if isinstance(value, dict):
-        return {k: _redact_detail(v) for k, v in value.items()}
+        return {
+            (_bounded_error_text(k)[:100]
+             if isinstance(k, str) else k):
+            _redact_detail(v, _depth + 1)
+            for k, v in list(value.items())[
+                :_ERROR_DETAIL_LIST_LIMIT]
+        }
     if isinstance(value, (list, tuple)):
-        return [_redact_detail(v) for v in value]
+        return [_redact_detail(v, _depth + 1)
+                for v in value[:_ERROR_DETAIL_LIST_LIMIT]]
     return value
 
 
@@ -1037,8 +1103,9 @@ def http_error_body(status_code: int, detail: Any,
     carried a credential (a provider error echoing a key, a
     labelled token) leaked it in the legacy field the frontend
     actually reads — the scrub was decorative. Dict details are
-    redacted recursively (keys and non-string values untouched,
-    so ``detail.code`` / ``detail.unvalidated`` keep working).
+    redacted recursively (P51B8-C: keys scrubbed/bounded too;
+    conventional short keys like ``detail.code`` /
+    ``detail.unvalidated`` are unchanged).
     """
     if isinstance(detail, dict):
         detail = _redact_detail(detail)
@@ -1050,7 +1117,10 @@ def http_error_body(status_code: int, detail: Any,
         derived_details: dict[str, Any] = detail
     else:
         message, code = ("" if detail is None else str(detail)), http_error_code(status_code)
-        detail = redact_error_message(message) if detail is not None else detail
+        # P51B8-C: bounded like the validation list — a detail
+        # echoing caller input cannot amplify the error body.
+        detail = _bounded_error_text(message) \
+            if detail is not None else detail
         message = detail or ""
         derived_details = {}
     return {

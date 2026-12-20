@@ -1037,6 +1037,35 @@ _SECRET_PATTERNS = [
     # leaked in text while chassis/mac_address/uan/tan/
     # health_id/face_id were scrubbed.
     re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:vin|mac|pran(?:[_-]?number)?|abha(?:[_-]?number)?|tin(?:[_-]?number)?|voice[_-]?id)[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{3,}([\"']?)"),
+    # P51B8-C: shapes that still rode through both lists —
+    # Neon napi_, Cloudflare cfut_/cfoat_ (cfat_ was known),
+    # Square EAAA, DigitalOcean Spaces DO00, Alibaba LTAI and
+    # Tencent AKID access-key ids (the AKIA twin), the
+    # telegram bot<id>: token form (the bare id: form was
+    # known), a dash/arrow label separator ("password -
+    # hunter2…"), recovery/backup phrase in "is" form (seed
+    # phrase was known), a bare key: label with a long
+    # digit-bearing value, a long ?auth= value, and the PII
+    # shapes the PII list knew but the error scrub did not
+    # (grouped/continuous card, Indian PAN, grouped
+    # Aadhaar). Digit-bearing/long values only, so
+    # "password - required", "key: theme" and ordinary
+    # dates/ids survive. Mirrored exactly.
+    re.compile(r"\bnapi_[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"\bcf(?:ut|oat)_[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"\bEAAA(?=[A-Za-z0-9_\-]*\d)[A-Za-z0-9_\-]{30,}"),
+    re.compile(r"\bDO00[A-Z0-9]{16,}"),
+    re.compile(r"\bLTAI[A-Za-z0-9]{12,}"),
+    re.compile(r"\bAKID[A-Za-z0-9]{16,}"),
+    re.compile(r"\bbot\d{8,10}:AA[A-Za-z0-9_\-]{30,}"),
+    re.compile(r"\bEAA(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{30,}"),
+    re.compile(r"(?i)(\b(?:password|passwd|passphrase|api[ _\-]?key|access[ _\-]?token|client[ _\-]?secret|secret|token)\s*(?:->|\u2192|[-\u2013\u2014])\s*)(?=[^\s]*\d)[^\s]{4,}"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])((?:recovery|backup) phrase\s*(?:is\s+|[:=]\s*))[a-z]+(?: [a-z]+){11,23}"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])(key\s*[:=]\s*['\"]?)(?=[^\s,'\";]*\d)[^\s,'\";]{16,}"),
+    re.compile(r"([?&#]auth=)[A-Za-z0-9_\-\.]{16,}"),
+    re.compile(r"(?<!\d)(?:\d{4}[ -]){3}\d{4}(?!\d)|(?<!\d)\d{4}[ -]\d{6}[ -]\d{5}(?!\d)|(?<!\d)\d{15,16}(?!\d)"),
+    re.compile(r"\b[A-Za-z]{5}[0-9]{4}[A-Za-z]\b"),
+    re.compile(r"(?<!\d)[2-9]\d{3}[ -]\d{4}[ -]\d{4}(?!\d)"),
 ]
 
 
