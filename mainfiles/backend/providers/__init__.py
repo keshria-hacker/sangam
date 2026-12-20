@@ -663,7 +663,78 @@ CHAT_APPROVAL_TOOLS = frozenset({
     # one now (spend) wait for Allow (update/run_workflow
     # precedent). History/extensions reads run live.
     "update_automation", "run_automation_now",
+    # P51-E: shell/code/git tools are ask-tier in the
+    # permission matrix but were missing here, so in chat they ran
+    # live with no Allow — and a shell command can delete, publish,
+    # spend or send mail, bypassing every gate above (and undo:
+    # none of these is journalled). They wait for Allow like the
+    # agent loop. Ordinary creates/updates with undo still run live.
+    "run_bash", "execute_code", "git_commit",
+    # (write_file/edit_file stay live: workspace-confined and
+    # journalled for undo; email reads/draft stay live: a draft
+    # never sends. Shell/code/git have no undo.)
 })
+
+
+def _event_arguments(arguments):
+    """Tool arguments as shown/persisted, never as executed.
+
+    P51-E: TOOL_START/DELTA carried raw arguments into the SSE
+    stream and the saved reply's tool evidence, so a secret the
+    model put in a command (``--token=…``, ``api_key: …``) was
+    stored verbatim in chat history. The approval tray already
+    scrubs its preview; the event now uses the same scrubber
+    (which also bounds size, so a megabyte write_file body no
+    longer rides the stream/history whole). Execution still
+    receives the original arguments.
+    """
+    try:
+        from backend.agent_runtime.approval import _redact_preview
+
+        return _redact_preview(arguments)
+    except Exception:  # noqa: BLE001 — display copy only
+        return {}
+
+
+def _event_text(text):
+    """Tool result/error text for the stream + saved evidence.
+
+    The model's own copy stays raw (it must reason on the real
+    output); the copy shown and persisted is secret-scrubbed, so
+    a key read from a file or echoed by a command is not stored
+    in chat history. Ordinary output is unchanged.
+    """
+    if not isinstance(text, str) or not text:
+        return text
+    try:
+        from backend.agent_runtime.approval import _scrub_preview_text
+
+        return _scrub_preview_text(text)
+    except Exception:  # noqa: BLE001 — display copy only
+        return text
+
+
+def _event_data(data, _depth=0):
+    """Result ``data`` for the stream: secret-named keys and
+    secret-shaped strings scrubbed, structure/values otherwise
+    intact (media ids, chart rows the UI needs)."""
+    if _depth > 8:
+        return "[...]"
+    if isinstance(data, dict):
+        try:
+            from backend.agent_runtime.approval import _is_secret_key
+        except Exception:  # noqa: BLE001
+            return data
+        return {
+            key: ("[redacted]" if _is_secret_key(str(key))
+                  else _event_data(value, _depth + 1))
+            for key, value in data.items()
+        }
+    if isinstance(data, (list, tuple)):
+        return [_event_data(value, _depth + 1) for value in data]
+    if isinstance(data, str):
+        return _event_text(data)
+    return data
 
 
 async def _chat_approval(tool_call, *, db, user_id) -> bool:
@@ -1038,7 +1109,7 @@ async def stream_response_events(
                         # enabled, read-only tool is manually retryable
                         # from Chat; anything else never carries the flag.
                         _failed = bool(tool_result.get("is_error") or tool_result.get("error"))
-                        yield builder.event(ResponseEventType.TOOL_RESULT, content=tool_result.get("content", ""), metadata={"tool_call_id": tool_result.get("tool_call_id"), "name": tool_result.get("name"), "error": tool_result.get("error"), "is_error": tool_result.get("is_error", False), **({"retryable": True} if _failed and is_tool_retryable(tool_result.get("name")) else {})})
+                        yield builder.event(ResponseEventType.TOOL_RESULT, content=_event_text(tool_result.get("content", "")), metadata={"tool_call_id": tool_result.get("tool_call_id"), "name": tool_result.get("name"), "error": _event_text(tool_result.get("error")), "is_error": tool_result.get("is_error", False), **({"retryable": True} if _failed and is_tool_retryable(tool_result.get("name")) else {})})
                 if chunk.finish_reason:
                     finish = chunk.finish_reason
                     finish_metadata = chunk.metadata
@@ -1182,10 +1253,10 @@ async def stream_response_events(
             for tool_call in tool_calls_to_execute:
                 meta = {"tool_call_id": tool_call.id, "name": tool_call.name}
                 yield builder.event(
-                    ResponseEventType.TOOL_START, metadata={**meta, "arguments": tool_call.arguments},
+                    ResponseEventType.TOOL_START, metadata={**meta, "arguments": _event_arguments(tool_call.arguments)},
                 )
                 yield builder.event(
-                    ResponseEventType.TOOL_INPUT_DELTA, metadata={**meta, "arguments": tool_call.arguments},
+                    ResponseEventType.TOOL_INPUT_DELTA, metadata={**meta, "arguments": _event_arguments(tool_call.arguments)},
                 )
                 yield builder.event(ResponseEventType.TOOL_END, metadata=meta)
             # D-AB-2 (SG-0268/SG-0269): the planner is the execution
@@ -1230,7 +1301,7 @@ async def stream_response_events(
             for tool_result in tool_results:
                 # SG-0378 (D-CR-7): see the chunk.tool_results site above.
                 _failed = bool(tool_result.is_error or tool_result.error)
-                yield builder.event(ResponseEventType.TOOL_RESULT, content=tool_result.content, metadata={"tool_call_id": tool_result.tool_call_id, "name": tool_result.name, "error": tool_result.error, "is_error": tool_result.is_error, "data": tool_result.data, **({"retryable": True} if _failed and is_tool_retryable(tool_result.name) else {})})
+                yield builder.event(ResponseEventType.TOOL_RESULT, content=_event_text(tool_result.content), metadata={"tool_call_id": tool_result.tool_call_id, "name": tool_result.name, "error": _event_text(tool_result.error), "is_error": tool_result.is_error, "data": _event_data(tool_result.data), **({"retryable": True} if _failed and is_tool_retryable(tool_result.name) else {})})
                 if tool_result.name in CHART_MIMES and not tool_result.is_error and tool_result.data:
                     chart_id = f"chart-{tool_round}-{len(tool_results_for_model)}"
                     yield builder.event(

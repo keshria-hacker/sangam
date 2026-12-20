@@ -1224,6 +1224,38 @@ async def _create_all_if_needed(conn: Any) -> bool:
     return True
 
 
+def _ensure_sqlite_parent_dir(url: str | None = None) -> None:
+    """Create the folder holding a file-backed SQLite database.
+
+    P51-E frozen first-open: when SangamData/history did not exist
+    (fresh copy, folder deleted/moved, DATABASE_URL pointing at a
+    new folder) startup died with "unable to open database file"
+    instead of simply creating the folder — the shell normally
+    pre-creates it, but the backend must not depend on that.
+    Creating a missing folder touches no existing data; a genuine
+    permission/disk failure still surfaces via plain_db_error.
+    In-memory and non-SQLite URLs are left alone.
+    """
+    raw = str(settings.DATABASE_URL if url is None else url)
+    if not raw.lower().startswith("sqlite"):
+        return
+    try:
+        from urllib.parse import unquote
+
+        from sqlalchemy.engine import make_url
+
+        database = make_url(raw).database
+    except Exception:  # noqa: BLE001 — engine creation reports it
+        return
+    if not database or database == ":memory:":
+        return
+    from pathlib import Path
+
+    parent = Path(unquote(database)).expanduser().parent
+    if str(parent) and str(parent) != ".":
+        parent.mkdir(parents=True, exist_ok=True)
+
+
 def _safe_db_label() -> str:
     """DB location for error messages, credentials stripped."""
     url = str(settings.DATABASE_URL)
@@ -1294,6 +1326,7 @@ async def init_db() -> None:
     """
     _register_models()
     try:
+        _ensure_sqlite_parent_dir()
         async with engine.begin() as conn:
             # FIX6-REL: dedupe before create_all builds the new
             # unique index over an upgraded database's duplicates.
