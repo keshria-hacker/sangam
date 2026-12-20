@@ -6,7 +6,6 @@
 <title>Sangam — your all-in-one AI workspace</title>
 <meta name="description" content="Chat, write, create images and documents, and automate work in one place — with the AI models you choose, including free models on your own computer." />
 
-<!-- Self-hosted fonts; preload first-paint faces (no width swap). -->
 <link rel="preload" href="assets/fonts/Inter-400-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="assets/fonts/Sora-400-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="assets/fontawesome/webfonts/fa-solid-900-subset.woff2" as="font" type="font/woff2" crossorigin>
@@ -15,10 +14,8 @@
 <!-- Self-hosted icon subset (scripts/subset_fontawesome.py); full sheet lazy-loads via markdown.js. -->
 <link rel="stylesheet" href="assets/fontawesome/css-subset.min.css">
 
-<!-- Vendored highlight.js theme, swapped via data-code-theme. -->
 <link id="hljs-theme" rel="stylesheet" href="js/vendor/highlight/github-dark.min.css">
 
-<!-- KaTeX + Mermaid are vendored and lazy-loaded by markdown.js on first use. -->
 
 
 <link rel="stylesheet" href="css/style.css?v=9">
@@ -26,7 +23,6 @@
 <link id="surfaceStyles" rel="stylesheet" href="css/surfaces.css?v=1" media="print">
 <noscript><link rel="stylesheet" href="css/surfaces.css?v=1"></noscript>
 
-<!-- PWA -->
 <link rel="manifest" href="manifest.json">
 <!-- P7-17: browser search-engine entry (OpenSearch); searches land on /?q=… -->
 <link rel="search" type="application/opensearchdescription+xml" title="Sangam" href="/api/opensearch.xml">
@@ -41,10 +37,36 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 </head>
 <body data-code-theme="github-dark">
+<script>
+/* P51B18-C: paint saved look first (reload CLS was 0.15-0.40). */
+try{const k=Object.keys(localStorage).find(
+ k=>k.startsWith('sangam:settings-cache:'));
+if(k){const s=JSON.parse(localStorage[k]),b=document.body,
+ r=document.documentElement,P=(n,v)=>b.style.setProperty(n,v),
+ C=(v,lo,hi)=>Math.min(hi,Math.max(lo,Math.round(v)))+'px';
+ for(const[n,v]of Object.entries(s))
+  if(v!=null&&typeof v!=='object')b.setAttribute(
+   'data-pref-'+n.replace(/[A-Z]/g,c=>'-'+c.toLowerCase()),v);
+ const t=s.theme;
+ r.dataset.theme=t==='contrast'?'dark':['dark','oled'].includes(t)?t
+  :t==='system'&&matchMedia('(prefers-color-scheme: dark)').matches
+   ?'dark':'light';
+ r.toggleAttribute('data-high-contrast',t==='contrast');
+ r.dataset.accent=s.accentColor||'amber';
+ r.dataset.fontFamily=s.fontFamily||'default';
+ P('--font-scale',(+s.fontSize||14)/15);
+ b.setAttribute('data-density',s.density||'comfortable');
+ const sc=Math.min(1.5,Math.max(.9,+s.uiScale||1));
+ P('--ui-scale',sc);r.style.setProperty('--ui-scale',sc);
+ r.style.fontSize=Math.round(16*sc)+'px';
+ if(+s.chatColumnWidth>0){const px=C(s.chatColumnWidth,560,1600);
+  P('--chat-column-width',px);P('--chat-max-w',px);}
+ if(+s.sidebarWidth)P('--sidebar-w',C(s.sidebarWidth,220,420));
+}}catch(e){}
+</script>
 <noscript><div style="padding:2rem;font-family:sans-serif;line-height:1.5"><h1>Sangam needs JavaScript</h1><p>Turn JavaScript on in this browser, then reload this page. Nothing was changed.</p></div></noscript>
 <a href="#messages" class="skip-link" inert data-i18n="skip_to_conversation">Skip to conversation</a>
 
-<!-- ============ FILE:// PROTOCOL DETECTION ============ -->
 <script>
 if (location.protocol === 'file:') {
   document.write([
@@ -67,7 +89,6 @@ if (location.protocol === 'file:') {
 }
 </script>
 
-<!-- ============ MOBILE TOPBAR ============ -->
 <header class="mobile-topbar" inert>
   <button class="icon-btn" id="mobileSidebarToggle" title="Open menu" aria-label="Open menu" data-i18n-aria="open_menu" data-i18n-title="open_menu" aria-controls="sidebar" aria-expanded="false">
     <i class="fa-solid fa-bars" aria-hidden="true"></i>
@@ -99,8 +120,7 @@ if (location.protocol === 'file:') {
     <i class="fa-solid fa-table-columns" aria-hidden="true"></i>
   </button>
 
-  <!-- ============ SIDEBAR ============ -->
-  <aside class="sidebar" id="sidebar" aria-label="Chats and profile">
+    <aside class="sidebar" id="sidebar" aria-label="Chats and profile">
     <div class="sidebar-inner">
 
       <!-- D-SB-15: the brand is plain, non-interactive branding now —
@@ -146,8 +166,7 @@ if (location.protocol === 'file:') {
            Knowledge/Library) is gone — the destinations live in the
            command palette (Ctrl+P) and the top-bar workspace tabs. -->
       <nav class="chat-history" id="chatHistory" tabindex="0" aria-label="Chat history" data-i18n-aria="chat_history">
-        <!-- Populated by JS -->
-      </nav>
+              </nav>
 
       <div class="sidebar-footer">
         <!-- D-SB-13/14: footer Settings and Notifications are gone —
@@ -172,8 +191,7 @@ if (location.protocol === 'file:') {
 
   <div class="sidebar-scrim" id="sidebarScrim"></div>
 
-  <!-- ============ PROFILE POPUP (positioned near sidebar profile) ============ -->
-  <div class="profile-popup" id="profilePopup" role="dialog" aria-modal="true" aria-label="Account" data-i18n-aria="account">
+    <div class="profile-popup" id="profilePopup" role="dialog" aria-modal="true" aria-label="Account" data-i18n-aria="account">
     <div class="profile-popup-card">
       <div class="profile-popup-header">
         <div class="profile-avatar" id="profilePopupAvatar">N</div>
@@ -205,8 +223,7 @@ if (location.protocol === 'file:') {
     </div>
   </div>
 
-  <!-- ============ NOTIFICATIONS PANEL (OPT-7, D-OPT7-6: entry point for the notifications API) ============ -->
-  <!-- OPT-10: role="region", not "dialog" — this is a non-modal popover
+    <!-- OPT-10: role="region", not "dialog" — this is a non-modal popover
        (click-outside / Escape close, no focus trap, page stays usable
        behind it). A dialog role would require aria-modal="true" (D-A11Y-1
        audit) and modal behaviour; claiming it would mislead screen
@@ -250,11 +267,9 @@ if (location.protocol === 'file:') {
     </div>
   </div>
 
-  <!-- ============ MAIN ============ -->
-  <main class="main-panel">
+    <main class="main-panel">
 
-    <!-- ============ TAB STRIP (browser-like) ============ -->
-    <div class="tab-strip" id="tabStrip" role="tablist" aria-label="Open tabs">
+        <div class="tab-strip" id="tabStrip" role="tablist" aria-label="Open tabs">
       <div class="tab tab-pinned tab-active" id="mainTab" role="tab" aria-selected="true" data-tab-id="main">
         <i class="fa-solid fa-message" aria-hidden="true"></i><span data-i18n="chat">Chat</span>
       </div>
@@ -282,8 +297,7 @@ if (location.protocol === 'file:') {
 
     <div class="workspace-content">
     <div class="workspace-views" id="workspaceViews">
-    <!-- Chat view (main tab) -->
-    <div class="chat-view" id="chatView" role="tabpanel" aria-labelledby="mainTab" tabindex="-1">
+        <div class="chat-view" id="chatView" role="tabpanel" aria-labelledby="mainTab" tabindex="-1">
     <div class="chat-compare-bar" id="chatCompareBar" hidden>
       <div class="chat-tools-wrap">
         <button type="button" class="chat-tool-btn chat-tools-btn" id="chatToolsBtn" aria-haspopup="true" aria-expanded="false" title="Find, instructions, branches and compare for this chat">Chat tools <i class="fa-solid fa-chevron-down" aria-hidden="true"></i></button>
@@ -298,8 +312,7 @@ if (location.protocol === 'file:') {
       </div>
     </div>
 
-    <!-- Chat scroll region -->
-    <div class="chat-scroll" id="chatScroll" tabindex="0" role="region" aria-label="Conversation">
+        <div class="chat-scroll" id="chatScroll" tabindex="0" role="region" aria-label="Conversation">
       <div class="chat-column" id="chatColumn">
 
         <!-- Welcome screen (shown when no messages) -->
@@ -344,8 +357,7 @@ if (location.protocol === 'file:') {
           <p class="welcome-keyhints"><span class="keyhint"><kbd>Ctrl+K</kbd> New chat</span><span class="keyhint"><kbd>Ctrl+P</kbd> Commands</span><span class="keyhint"><kbd>Ctrl+Shift+C</kbd> Copy</span><span class="keyhint"><kbd>Ctrl+Shift+R</kbd> Regenerate</span><span class="keyhint"><kbd>Alt+W</kbd> Web search</span></p>
         </div>
 
-        <!-- Messages render here -->
-        <div class="messages" id="messages" tabindex="-1" role="log" aria-label="Conversation" aria-live="polite" aria-relevant="additions"></div>
+                <div class="messages" id="messages" tabindex="-1" role="log" aria-label="Conversation" aria-live="polite" aria-relevant="additions"></div>
         <!-- FIX32-A: follow-up chips live in the message flow
              under the reply they belong to, not inside the
              composer (they grew it 100->142px desktop and
@@ -389,13 +401,11 @@ if (location.protocol === 'file:') {
       </div>
     </div>
 
-    <!-- Scroll to bottom -->
-    <button class="scroll-bottom-btn hidden" id="scrollBottomBtn" aria-label="Scroll to latest" data-i18n-aria="scroll_latest">
+        <button class="scroll-bottom-btn hidden" id="scrollBottomBtn" aria-label="Scroll to latest" data-i18n-aria="scroll_latest">
       <i class="fa-solid fa-arrow-down" aria-hidden="true"></i>
     </button>
 
-    <!-- Composer -->
-    <div class="composer-wrap">
+        <div class="composer-wrap">
       <div class="composer" id="composer">
 
         <div class="file-chips" id="fileChips"><!-- Populated by JS --></div>
@@ -671,13 +681,11 @@ if (location.protocol === 'file:') {
 </div>
 
 
-<!-- ============ TOAST CONTAINER ============ -->
 <!-- FIX37-C: no live role on the container — each toast carries
      its own (status/alert), so an error is not announced twice
      (polite container + assertive toast). -->
 <div class="toast-container" id="toastContainer"></div>
 
-<!-- ============ AUTHENTICATION ============ -->
 <div class="auth-overlay" id="authOverlay" role="dialog" aria-modal="true" aria-labelledby="authLoadingText">
   <!-- Loading state shown while connecting to backend -->
   <div class="auth-loading" id="authLoading">
@@ -811,7 +819,6 @@ if (location.protocol === 'file:') {
 </div>
 
 
-<!-- ============ SHORTCUTS MODAL ============ -->
 <div class="modal-overlay hidden" id="shortcutsOverlay">
   <div class="modal shortcuts-modal" role="dialog" aria-modal="true" aria-labelledby="shortcutsTitle">
     <div class="modal-header">

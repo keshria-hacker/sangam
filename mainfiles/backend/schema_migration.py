@@ -545,6 +545,8 @@ _LOOK_OPTIONS = {
     "quoteStyle": ("quote", "plain"),
     # P51B11-C mirror: message text direction.
     "chatDirection": ("auto", "ltr", "rtl"),
+    # P51B18-C mirror: banner colour is part of the look.
+    "announcementBannerType": ("info", "success", "warning"),
 }
 _LOOK_NUMBER_RANGES = {
     "fontSize": (11, 20), "uiScale": (0.9, 1.5), "sidebarWidth": (220, 420),

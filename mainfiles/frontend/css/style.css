@@ -3715,7 +3715,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .hub-avatar[data-avatar-color="teal"]{background:var(--info-soft);}
 .hub-avatar[data-avatar-color="amber"]{background:var(--warning-soft);}
 .hub-avatar[data-avatar-color="rose"]{background:var(--danger-soft);}
-.hub-avatar[data-avatar-color="indigo"]{background:var(--accent-soft);}
+.hub-avatar[data-avatar-color="indigo"]{background:rgba(var(--accent-rgb),.16);}
 .hub-avatar[data-avatar-color="green"]{background:var(--success-soft);}
 .hub-avatar[data-avatar-color="stone"]{background:var(--bg-elevated-3);}
 .hub-card p{margin:0; font-size:var(--text-meta); color:var(--text-secondary); flex:1;}
@@ -4496,10 +4496,10 @@ body[data-pref-accessibility-mode="true"] button,body[data-pref-accessibility-mo
 body[data-pref-accessibility-mode="true"] input[type="checkbox"],body[data-pref-accessibility-mode="true"] input[type="radio"]{width:20px;height:20px;accent-color:var(--accent);}
 .chat-view{position:relative;}
 .chat-view::before{content:"";position:absolute;inset:0;pointer-events:none;opacity:var(--chat-bg-opacity);filter:blur(var(--chat-bg-blur));z-index:var(--z-base);}
-body[data-pref-chat-background="gradient"] .chat-view::before{background:radial-gradient(60% 50% at 50% 0%,var(--accent-soft),transparent 70%);}
+body[data-pref-chat-background="gradient"] .chat-view::before{background:radial-gradient(60% 50% at 50% 0%,rgba(var(--accent-rgb),.22),transparent 70%);}
 body[data-pref-chat-background="dots"] .chat-view::before{background-image:radial-gradient(var(--border-strong) 1px,transparent 1px);background-size:22px 22px;}
 body[data-pref-chat-background="grid"] .chat-view::before{background-image:linear-gradient(var(--border-soft) 1px,transparent 1px),linear-gradient(90deg,var(--border-soft) 1px,transparent 1px);background-size:28px 28px;}
-body[data-pref-chat-background="image"] .chat-view::before{background-image:var(--chat-bg-image,none);background-size:cover;background-position:center;}
+body[data-pref-chat-background="image"] .chat-view::before{background-image:linear-gradient(color-mix(in srgb,var(--bg-base) 58%,transparent),color-mix(in srgb,var(--bg-base) 58%,transparent)),var(--chat-bg-image,none);background-size:cover;background-position:center;}
 /* P9-WELCOME artwork backgrounds — hand-drawn chalk, subtle scrim
    under content, readable in dark and light. Image var is set only
    after sign-in for the chosen artwork, sized for the viewport. */
@@ -5215,7 +5215,7 @@ body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="no
   content:"";position:fixed;inset:0;pointer-events:none;z-index:var(--z-base);
   opacity:var(--chat-bg-opacity);filter:blur(var(--chat-bg-blur));
 }
-body[data-pref-background-scope="everywhere"][data-pref-chat-background="gradient"]::before{background:radial-gradient(60% 50% at 50% 0%,var(--accent-soft),transparent 70%);}
+body[data-pref-background-scope="everywhere"][data-pref-chat-background="gradient"]::before{background:radial-gradient(60% 50% at 50% 0%,rgba(var(--accent-rgb),.22),transparent 70%);}
 body[data-pref-background-scope="everywhere"][data-pref-chat-background="dots"]::before{background-image:radial-gradient(var(--border-strong) 1px,transparent 1px);background-size:22px 22px;}
 body[data-pref-background-scope="everywhere"][data-pref-chat-background="grid"]::before{background-image:linear-gradient(var(--border-soft) 1px,transparent 1px),linear-gradient(90deg,var(--border-soft) 1px,transparent 1px);background-size:28px 28px;}
 body[data-pref-background-scope="everywhere"]:is([data-pref-chat-background="image"],[data-pref-chat-background^="scene-"],[data-pref-chat-background^="god-"])::before{

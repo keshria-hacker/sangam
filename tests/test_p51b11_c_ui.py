@@ -75,4 +75,7 @@ def test_reset_design_clears_announcement_banner():
     assert "'announcementBanner', 'announcementBannerType'," in TOKENS
     assert "announcement banner, motion and comfort" in TOKENS
     # The banner words are the user's own: never exported in a look.
-    assert "announcementBanner" not in SAVED
+    # P51B18-C: its colour (announcementBannerType) is pure style
+    # and does ride in the look.
+    assert "announcementBanner:" not in SAVED
+    assert "announcementBannerType:" in SAVED
