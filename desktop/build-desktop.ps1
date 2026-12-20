@@ -143,6 +143,7 @@ if (-not (Test-Path (Join-Path $DistDir "_internal"))) {
 # "built" fine and broke on first open.
 foreach ($Needed in @("_internal\frontend\index.html",
                       "_internal\frontend\assets\logo.png",
+                      "_internal\frontend\assets\icon-512.png",
                       "_internal\Sangam.ico")) {
     if (-not (Test-Path (Join-Path $DistDir $Needed))) {
         Fail "dist\Sangam is incomplete (missing $Needed). The log above shows where packaging stopped."

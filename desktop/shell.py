@@ -1354,7 +1354,8 @@ def windows_icon_sizes(dpi: int) -> tuple[int, int]:
     """(small, big) system icon sizes for a display DPI.
 
     SM_CXSMICON is 16px and SM_CXICON 32px at 96 DPI, scaling
-    linearly (125% -> 20/40, 150% -> 24/48, 200% -> 32/64) — every
+    linearly (125% -> 20/40, 150% -> 24/48, 175% -> 28/56,
+    200% -> 32/64, 350% -> 56/112) — every
     one of those sizes is an exact entry in Sangam.ico, so Windows
     never has to resample a neighbour size."""
     dpi = dpi if isinstance(dpi, int) and 48 <= dpi <= 768 else 96
@@ -1370,7 +1371,11 @@ def _native_window_handle(window) -> int | None:
     try:
         native = getattr(window, "native", None)
         handle = getattr(native, "Handle", native)
-        if hasattr(handle, "ToInt32"):
+        # ToInt64 first: ToInt32 throws on a 64-bit HWND above
+        # 2^31, which silently left pywebview's 16px icon in place.
+        if hasattr(handle, "ToInt64"):
+            handle = handle.ToInt64()
+        elif hasattr(handle, "ToInt32"):
             handle = handle.ToInt32()
         handle = int(handle)
     except Exception:
@@ -1695,6 +1700,12 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
                 stop_backend(backend_proc)
             lock.release()
 
+        def on_moved(*_args):
+            # Dragged to a differently-scaled monitor: re-apply the
+            # exact-DPI icon now, not at the next page load (the
+            # same-DPI case is a cached no-op inside).
+            apply_windows_window_icon(window, icon)
+
         def on_geometry_changed(*_args):
             # Maximizing through the OS (Win+Up, drag to the top edge,
             # snap) never passes through the bridge, so the bridge's
@@ -1717,6 +1728,8 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
             with contextlib.suppress(Exception):
                 _event = getattr(window.events, _event_name)
                 _event += on_geometry_changed
+        with contextlib.suppress(Exception):
+            window.events.moved += on_moved
 
         def bootstrap():
             """Wait for the backend off the GUI thread, then swap the

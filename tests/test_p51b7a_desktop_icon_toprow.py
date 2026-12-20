@@ -39,8 +39,8 @@ if str(_ROOT) not in sys.path:
 
 from desktop.titlebar import TITLEBAR_JS, splash_html  # noqa: E402
 
-_LADDER = [16, 20, 24, 30, 32, 36, 40, 48, 60, 64, 72, 80, 96,
-           120, 128, 144, 192, 256]
+_LADDER = [16, 20, 24, 28, 30, 32, 36, 40, 42, 48, 54, 56, 60, 64,
+           72, 80, 84, 96, 108, 112, 120, 128, 144, 192, 256]  # b9: +175/225/350%
 
 
 def _pillow(code: str) -> subprocess.CompletedProcess:

@@ -44,7 +44,15 @@ below 256 are DIB now; 256 stays PNG.
 
 Owner pick (2026-12-20): the 1st/current detailed logo, with the
 inner logo enlarged to fill more of the tile (less padding) at
-every taskbar size. Every size is rendered individually from the *cropped* mark in
+every taskbar size. Batch 9 measured that enlargement (dark-ink
+bounding box 14x15 of 16px, 40x44 of 48px — one pixel of margin,
+further growth would clip the rays against the tile edge) and
+found the ladder still missing standard Windows scaling sizes:
+175% asks for 28 (small) / 42 (taskbar) / 56 (big), 225% for a
+54px taskbar icon, 350% for 56/84/112 — every one resampled a
+neighbour (blur) until now. Those exact entries are in the
+ladder below, same enlarged fill, same detailed mark. Every size
+is rendered individually from the *cropped* mark in
 ``mainfiles/frontend/assets/icon-512.png`` (the high-res current
 logo; cropping here means the icon is correct whether or not
 ``logo.png`` itself is pre-cropped): a chalk-paper tile (the
@@ -77,23 +85,31 @@ INK = (18, 16, 12)  # the mark's own near-black
 
 # size -> (glyph fill fraction, stroke dilation px, alpha gamma,
 #          unsharp percent). The ladder covers Windows taskbar /
-# title-bar / Alt-Tab at 100-200% scaling (16/20/24/30/32/36/40/48)
-# and Explorer icon views up to the 256px jumbo entry, so the OS
-# picks an exact entry instead of resampling a neighbour (blur).
+# title-bar / Alt-Tab at every standard scaling step (100% to
+# 350%: small 16-56, taskbar 24-84, big 32-112) and Explorer icon
+# views up to the 256px jumbo entry, so the OS picks an exact
+# entry instead of resampling a neighbour (blur).
 SIZES = {
     16: (0.95, 0.15, 0.55, 70),
     20: (0.97, 0.14, 0.58, 65),
     24: (0.97, 0.12, 0.60, 60),
+    28: (0.97, 0.115, 0.62, 58),
     30: (0.97, 0.11, 0.65, 55),
     32: (0.96, 0.10, 0.68, 55),
     36: (0.96, 0.09, 0.72, 50),
     40: (0.95, 0.08, 0.75, 45),
+    42: (0.95, 0.075, 0.77, 43),
     48: (0.94, 0.06, 0.82, 40),
+    54: (0.93, 0.05, 0.84, 36),
+    56: (0.93, 0.045, 0.85, 34),
     60: (0.92, 0.04, 0.88, 30),
     64: (0.92, 0.03, 0.90, 30),
     72: (0.90, 0.0, 0.92, 25),
     80: (0.90, 0.0, 0.94, 20),
+    84: (0.89, 0.0, 0.95, 18),
     96: (0.88, 0.0, 0.96, 15),
+    108: (0.87, 0.0, 0.98, 12),
+    112: (0.87, 0.0, 0.98, 12),
     120: (0.86, 0.0, 1.0, 10),
     128: (0.86, 0.0, 1.0, 10),
     144: (0.84, 0.0, 1.0, 0),
