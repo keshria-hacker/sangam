@@ -1,0 +1,813 @@
+"""Sangam desktop shell — Sangam in its own window, never the browser.
+
+Shape (docs/planning/DESKTOP_APP_REQUIREMENT.md, option C — the
+recommended route): one Python program. This shell starts the existing
+Sangam backend (``backend.main:app`` — the same entry ``start.py``
+launches, which already serves the frontend same-origin) as a child
+process on a loopback port, waits for it to answer, and shows it in a
+frameless pywebview window (WebView2 on Windows, WKWebView on macOS,
+GTK/Qt on Linux) with Sangam's own minimal title bar injected
+(desktop/titlebar.py). ``start.py`` / web mode is untouched.
+
+Hard rules honoured here:
+
+- The browser must not open. There is no ``webbrowser.open`` of Sangam
+  anywhere in this file and no browser fallback if pywebview is
+  missing — the shell says so plainly and stops. The single browser
+  touch is ``open_external`` for an outside link the user explicitly
+  clicks inside Sangam.
+- No second backend. A lock file records the running shell's backend
+  port; a second launch attaches its window to the already-running
+  backend instead of starting another, and closing that window does
+  not stop a backend it does not own.
+- Never kill a foreign app. Port 8001 is preferred (phone QR / LAN
+  parity with web mode); if something else holds it, the shell picks a
+  free port and tells the backend the real one
+  (``SANGAM_BOUND_PORT``) instead of clearing the port.
+- Plain HTTP on loopback, always. A self-signed TLS certificate
+  cannot be shown inside WebView2 without a certificate-error page,
+  and 127.0.0.1 is already a trustworthy secure context for
+  mic/clipboard. Consequence, stated honestly in desktop/README.md:
+  LAN phone pairing from the desktop app is HTTP (web mode keeps its
+  TLS option).
+- User data survives the program folder. In the frozen (.exe) build
+  the database, uploads, models, Chroma store and workspace live in
+  ``SangamData`` next to the executable (env overrides the backend
+  already honours), so replacing the program folder on update does not
+  take chats with it. In a source checkout nothing moves: data stays
+  exactly where ``start.py`` puts it today.
+
+The window logic (bridge, port pick, geometry clamp, lock, state) is
+plain Python with injectable seams so it is unit-tested headlessly in
+tests/test_desktop_shell.py; pywebview itself is imported lazily in
+``main()`` only.
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import contextlib
+import json
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import time
+import urllib.request
+import webbrowser
+from collections.abc import Callable
+from pathlib import Path
+from urllib.parse import quote as _url_quote
+from urllib.parse import urlparse
+
+try:  # package import (python -m desktop) and frozen entry both work
+    from .titlebar import SPLASH_HTML, TITLEBAR_JS
+except ImportError:  # pragma: no cover - direct script execution
+    from titlebar import SPLASH_HTML, TITLEBAR_JS  # type: ignore[no-redef]
+
+APP_NAME = "Sangam"
+PREFERRED_PORT = 8001  # same backend port as start.py (LAN QR parity)
+DEFAULT_WIDTH = 1280
+DEFAULT_HEIGHT = 820
+MIN_WIDTH = 860
+MIN_HEIGHT = 560
+READY_TIMEOUT_SECONDS = 180.0  # cold start is import-bound (start.py)
+BACKEND_FLAG = "--sangam-backend"  # internal: frozen exe re-invokes itself
+
+
+# ---------------------------------------------------------------- paths
+
+
+def is_frozen() -> bool:
+    """True inside the PyInstaller build."""
+    return bool(getattr(sys, "frozen", False))
+
+
+def app_root() -> Path:
+    """Repository root in a checkout; the .exe folder when frozen."""
+    if is_frozen():
+        return Path(sys.executable).resolve().parent
+    return Path(__file__).resolve().parent.parent
+
+
+def data_home(root: Path | None = None, *, frozen: bool | None = None) -> Path:
+    """Where user data lives for the frozen build (next to the .exe).
+
+    In a source checkout this is only used for shell state (window
+    geometry, webview storage, lock) under the OS user-data folder, so
+    running the desktop shell from source never moves Sangam's data.
+    """
+    if is_frozen() if frozen is None else frozen:
+        return (root or app_root()) / "SangamData"
+    if os.name == "nt":
+        base = Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming")
+        return base / "Sangam"
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "Sangam"
+    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "sangam"
+
+
+def lan_marker(root: Path) -> Path:
+    """Settings -> Devices LAN toggle marker (backend writes it).
+
+    Checkout: mainfiles/config/lan-enabled (start.py's path). Frozen:
+    the backend's BASE_DIR is the bundle's _internal folder, so the
+    marker lands in _internal/config/lan-enabled.
+    """
+    if is_frozen():
+        return root / "_internal" / "config" / "lan-enabled"
+    return root / "mainfiles" / "config" / "lan-enabled"
+
+
+def lan_requested(root: Path, argv: list[str] | None = None, env: dict | None = None) -> bool:
+    """Same decision as start.py: --lan, SANGAM_LAN=1, or the Settings
+    marker; --no-lan forces loopback-only."""
+    argv = sys.argv[1:] if argv is None else argv
+    env = os.environ if env is None else env
+    if "--no-lan" in argv:
+        return False
+    return "--lan" in argv or env.get("SANGAM_LAN") == "1" or lan_marker(root).exists()
+
+
+# ---------------------------------------------------------------- ports
+
+
+def port_free(port: int, host: str = "127.0.0.1") -> bool:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        try:
+            sock.bind((host, port))
+        except OSError:
+            return False
+    return True
+
+
+def pick_port(
+    preferred: int = PREFERRED_PORT,
+    host: str = "127.0.0.1",
+    free_fn: Callable[[int, str], bool] = port_free,
+) -> int:
+    """Preferred port if free, else an OS-assigned free port.
+
+    Never clears/kills whoever holds the preferred port (start.py's
+    WB-STARTUP rule): a foreign app on 8001 means Sangam desktop
+    simply runs on another port and says so through SANGAM_BOUND_PORT.
+    """
+    if free_fn(preferred, host):
+        return preferred
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind((host, 0))
+        return int(sock.getsockname()[1])
+
+
+def backend_ready(port: int, timeout: float = 2.0) -> bool:
+    try:
+        with urllib.request.urlopen(
+            f"http://127.0.0.1:{port}/api/auth/status", timeout=timeout
+        ) as resp:
+            return resp.status == 200
+    except Exception:
+        return False
+
+
+def wait_for_backend(  # noqa: PLR0913,PLR0917 - injectable seams for tests
+    port: int,
+    proc,
+    timeout_s: float = READY_TIMEOUT_SECONDS,
+    ready_fn: Callable[[int], bool] = backend_ready,
+    sleep_fn: Callable[[float], None] = time.sleep,
+    clock: Callable[[], float] = time.monotonic,
+    progress_fn: Callable[[str], None] | None = None,
+) -> str:
+    """'ready' | 'backend_exited' | 'timeout' — patient like start.py,
+    with plain progress so a slow first start never looks like a hang."""
+    started = clock()
+    last_progress = started
+    while True:
+        if ready_fn(port):
+            return "ready"
+        if proc is not None and proc.poll() is not None:
+            return "backend_exited"
+        elapsed = clock() - started
+        if elapsed >= timeout_s:
+            return "timeout"
+        if progress_fn is not None and clock() - last_progress >= 10:
+            last_progress = clock()
+            progress_fn(
+                f"Still starting… ({int(elapsed)}s) Sangam can take a "
+                "minute on the first start. Keep this window open."
+            )
+        sleep_fn(0.25)
+
+
+# ------------------------------------------------------------- backend
+
+
+def backend_command(
+    host: str, port: int, *, frozen: bool | None = None, executable: str | None = None
+) -> list[str]:
+    """How the backend child process is launched.
+
+    Frozen: the .exe re-invokes itself with --sangam-backend (one
+    program, no separate Python). Checkout: the exact uvicorn entry
+    start.py uses, under the same interpreter that runs the shell.
+    """
+    frozen = is_frozen() if frozen is None else frozen
+    executable = executable or sys.executable
+    if frozen:
+        return [executable, BACKEND_FLAG, "--host", host, "--port", str(port)]
+    return [
+        executable,
+        "-m",
+        "uvicorn",
+        "backend.main:app",
+        "--host",
+        host,
+        "--port",
+        str(port),
+        "--log-level",
+        "warning",
+    ]
+
+
+def backend_env(
+    root: Path, *, host: str, port: int, frozen: bool | None = None, base_env: dict | None = None
+) -> dict:
+    """Environment for the backend child.
+
+    Mirrors start.py's backend_env (PYTHONPATH, bound host/port, UTF-8)
+    with desktop differences: SANGAM_DESKTOP=1, SANGAM_TLS=0 (see module
+    docstring), the open URL is this window's loopback address, and in
+    the frozen build user data is redirected into SangamData through
+    overrides the backend already honours.
+    """
+    frozen = is_frozen() if frozen is None else frozen
+    env = dict(os.environ if base_env is None else base_env)
+    if not frozen:
+        extra = str(root / "mainfiles")
+        current = env.get("PYTHONPATH", "")
+        env["PYTHONPATH"] = extra + (os.pathsep + current if current else "")
+    env["SANGAM_BOUND_HOST"] = host
+    env["SANGAM_BOUND_PORT"] = str(port)
+    env["SANGAM_TLS"] = "0"
+    env["SANGAM_DESKTOP"] = "1"
+    env["SANGAM_OPEN_URL"] = f"http://127.0.0.1:{port}"
+    env["PYTHONUTF8"] = "1"
+    env["PYTHONIOENCODING"] = "utf-8"
+    if frozen:
+        data = data_home(root, frozen=True)
+        db_path = data / "history" / "sangam.db"
+        env.setdefault(
+            "DATABASE_URL", "sqlite+aiosqlite:///" + _url_quote(db_path.as_posix(), safe="/:")
+        )
+        env.setdefault("UPLOAD_DIR", str(data / "uploads"))
+        env.setdefault("LOCAL_MODELS_DIR", str(data / "models"))
+        env.setdefault("WORKSPACE_ROOT", str(data / "workspace"))
+        env.setdefault("CHROMA_DB_PATH", str(data / ".chromadb"))
+        env.setdefault("SANGAM_FEATURE_FLAGS_PATH", str(data / "feature_flags.json"))
+    return env
+
+
+def ensure_data_dirs(root: Path) -> Path:
+    """Create the frozen build's SangamData layout (idempotent)."""
+    data = data_home(root)
+    for sub in ("history", "uploads", "models", "workspace", "logs"):
+        (data / sub).mkdir(parents=True, exist_ok=True)
+    return data
+
+
+def ensure_master_key(root: Path, *, frozen: bool | None = None) -> Path:
+    """Make sure .env exists with a real MASTER_KEY (start.py's rule).
+
+    The backend reads <project root>/.env; frozen, the project root is
+    the .exe folder, so the key lives next to the program and beside
+    SangamData — the pair that must migrate together or stored
+    provider keys become unreadable. A fresh Fernet key is 32 random
+    bytes urlsafe-base64 (stdlib only, like start.py).
+    """
+    frozen = is_frozen() if frozen is None else frozen
+    env_file = root / ".env"
+    example = root / ".env.example"
+    if not env_file.exists() and example.exists() and not frozen:
+        shutil.copy2(example, env_file)
+    text = ""
+    if env_file.exists():
+        text = env_file.read_bytes().decode("utf-8-sig", errors="replace")
+    lines = text.splitlines()
+
+    def value_of(line: str) -> str | None:
+        stripped = line.strip()
+        if stripped.startswith("#"):
+            return None
+        if stripped.startswith("export "):
+            stripped = stripped[len("export ") :].lstrip()
+        name, sep, value = stripped.partition("=")
+        if not sep or name.strip() != "MASTER_KEY":
+            return None
+        return value.strip().strip("\"'")
+
+    assignments = [(i, value_of(line)) for i, line in enumerate(lines)]
+    assignments = [(i, v) for i, v in assignments if v is not None]
+    if assignments and assignments[-1][1]:
+        return env_file  # last assignment wins in dotenv — a real key
+    if any(v for _i, v in assignments):
+        drop = {i for i, v in assignments if not v}
+        lines = [line for i, line in enumerate(lines) if i not in drop]
+    else:
+        new_key = base64.urlsafe_b64encode(os.urandom(32)).decode()
+        if assignments:
+            empty = {i for i, _v in assignments}
+            lines = [
+                f"MASTER_KEY={new_key}" if i in empty else line for i, line in enumerate(lines)
+            ]
+        else:
+            lines.append(f"MASTER_KEY={new_key}")
+    env_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return env_file
+
+
+def start_backend(root: Path, *, host: str, port: int, popen: Callable = subprocess.Popen):
+    """Spawn the backend child; returns the Popen handle.
+
+    Frozen/windowed builds have no console, so backend output goes to
+    SangamData/logs/desktop-backend.log (the place to look when Sangam
+    does not start). From a checkout it inherits the terminal, like
+    start.py.
+    """
+    cmd = backend_command(host, port)
+    env = backend_env(root, host=host, port=port)
+    kwargs: dict = {"cwd": str(root), "env": env}
+    if os.name == "nt":
+        kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    if is_frozen():
+        log_path = ensure_data_dirs(root) / "logs" / "desktop-backend.log"
+        try:
+            if log_path.exists() and log_path.stat().st_size > 5_000_000:
+                log_path.write_bytes(b"")  # simple cap, newest run matters
+        except OSError:
+            pass
+        log_fh = log_path.open("ab")  # lives with the child process
+        kwargs["stdout"] = log_fh
+        kwargs["stderr"] = subprocess.STDOUT
+    return popen(cmd, **kwargs)
+
+
+def stop_backend(proc, timeout: float = 5.0) -> None:
+    """Terminate the backend child we own; never raises."""
+    if proc is None:
+        return
+    try:
+        if proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+    except Exception:
+        pass
+
+
+def run_backend_mode(argv: list[str]) -> int:
+    """--sangam-backend: this same program acting as the backend.
+
+    Only used by the frozen build's child process. Imports uvicorn and
+    the backend lazily so the shell process itself stays light.
+    """
+    parser = argparse.ArgumentParser(prog="Sangam backend")
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=PREFERRED_PORT)
+    args = parser.parse_args(argv)
+    import uvicorn  # noqa: PLC0415 - lazy: shell stays light
+
+    uvicorn.run("backend.main:app", host=args.host, port=args.port, log_level="warning")
+    return 0
+
+
+# ------------------------------------------------- single instance lock
+
+
+def _pid_alive(pid: int) -> bool:  # noqa: PLR0911 - platform probes
+    if pid <= 0:
+        return False
+    if os.name == "nt":
+        # os.kill(pid, 0) is not a liveness probe on Windows.
+        try:
+            out = subprocess.run(
+                ["tasklist", "/FI", f"PID eq {pid}", "/NH"],
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            ).stdout
+            return str(pid) in out
+        except Exception:
+            return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return True
+
+
+class InstanceLock:
+    """Records the running shell's backend so a second launch attaches
+    to it instead of starting a second backend on the same data."""
+
+    def __init__(self, state_dir: Path):
+        self.path = state_dir / "desktop-instance.json"
+        self.owned = False
+
+    def existing_backend_port(
+        self,
+        *,
+        pid_alive: Callable[[int], bool] = _pid_alive,
+        ready_fn: Callable[[int], bool] = backend_ready,
+    ) -> int | None:
+        """Port of a live earlier Sangam desktop backend, else None.
+
+        A stale lock (dead pid, or backend no longer answering) is not
+        an instance — the caller starts fresh and overwrites it.
+        """
+        try:
+            record = json.loads(self.path.read_text(encoding="utf-8"))
+            pid = int(record["pid"])
+            port = int(record["port"])
+        except Exception:
+            return None
+        if pid == os.getpid() or not pid_alive(pid):
+            return None
+        return port if ready_fn(port) else None
+
+    def claim(self, port: int) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.path.write_text(json.dumps({"pid": os.getpid(), "port": port}), encoding="utf-8")
+        self.owned = True
+
+    def release(self) -> None:
+        if not self.owned:
+            return
+        self.owned = False
+        try:
+            record = json.loads(self.path.read_text(encoding="utf-8"))
+            if int(record.get("pid", -1)) == os.getpid():
+                self.path.unlink(missing_ok=True)
+        except Exception:
+            pass
+
+
+# -------------------------------------------------------- window state
+
+
+def load_window_state(state_dir: Path) -> dict:
+    """Saved geometry, validated; defaults when missing/corrupt."""
+    state = {
+        "width": DEFAULT_WIDTH,
+        "height": DEFAULT_HEIGHT,
+        "x": None,
+        "y": None,
+        "maximized": False,
+    }
+    try:
+        saved = json.loads((state_dir / "desktop-window.json").read_text(encoding="utf-8"))
+    except Exception:
+        return state
+    if isinstance(saved, dict):
+        for key in ("width", "height", "x", "y"):
+            value = saved.get(key)
+            if isinstance(value, int) and not isinstance(value, bool):
+                state[key] = value
+        state["maximized"] = bool(saved.get("maximized"))
+    state["width"] = max(MIN_WIDTH, min(state["width"], 7680))
+    state["height"] = max(MIN_HEIGHT, min(state["height"], 4320))
+    return state
+
+
+def save_window_state(state_dir: Path, state: dict) -> None:
+    try:
+        state_dir.mkdir(parents=True, exist_ok=True)
+        (state_dir / "desktop-window.json").write_text(json.dumps(state), encoding="utf-8")
+    except OSError:
+        pass  # geometry memory must never block closing
+
+
+def clamp_geometry(  # noqa: PLR0913,PLR0917 - geometry is four numbers
+    width: int,
+    height: int,
+    x: int,
+    y: int,
+    min_width: int = MIN_WIDTH,
+    min_height: int = MIN_HEIGHT,
+) -> tuple[int, int, int, int]:
+    """Resize request clamped to the window minimum, keeping the edge
+    opposite the drag anchored when shrinking past the minimum."""
+    width = int(width)
+    height = int(height)
+    x = int(x)
+    y = int(y)
+    if width < min_width:
+        x -= min_width - width
+        width = min_width
+    if height < min_height:
+        y -= min_height - height
+        height = min_height
+    return width, height, x, y
+
+
+# ------------------------------------------------------------ JS bridge
+
+
+class WindowBridge:
+    """``window.pywebview.api`` — the title bar's window controls.
+
+    Every method is safe before the window exists (returns a plain
+    value, never raises into JS) and ``open_external`` accepts only
+    http/https, so page content can never turn the bridge into a
+    local-file or protocol-handler launcher.
+    """
+
+    def __init__(self, opener: Callable[[str], object] | None = None):
+        self.window = None
+        self.maximized = False
+        self._opener = opener or webbrowser.open
+
+    def bind(self, window) -> None:
+        self.window = window
+
+    def minimize_window(self) -> bool:
+        if self.window is None:
+            return False
+        self.window.minimize()
+        return True
+
+    def toggle_maximize(self) -> bool:
+        """Returns the new maximized state (drives the restore icon)."""
+        if self.window is None:
+            return self.maximized
+        if self.maximized:
+            self.window.restore()
+            self.maximized = False
+        else:
+            self.window.maximize()
+            self.maximized = True
+        return self.maximized
+
+    def close_window(self) -> bool:
+        if self.window is None:
+            return False
+        self.window.destroy()
+        return True
+
+    def window_geometry(self) -> dict | None:
+        if self.window is None:
+            return None
+        try:
+            return {
+                "x": int(self.window.x or 0),
+                "y": int(self.window.y or 0),
+                "width": int(self.window.width or DEFAULT_WIDTH),
+                "height": int(self.window.height or DEFAULT_HEIGHT),
+            }
+        except Exception:
+            return None
+
+    def resize_to(self, width, height, x, y) -> bool:
+        if self.window is None or self.maximized:
+            return False
+        try:
+            width, height, x, y = clamp_geometry(int(width), int(height), int(x), int(y))
+        except (TypeError, ValueError):
+            return False
+        self.window.move(x, y)
+        self.window.resize(width, height)
+        return True
+
+    def open_external(self, url) -> bool:
+        """User-clicked outside link -> the user's browser. Sangam
+        itself is never opened this way; non-http(s) is refused."""
+        if not isinstance(url, str):
+            return False
+        parsed = urlparse(url)
+        if parsed.scheme not in ("http", "https") or not parsed.netloc:
+            return False
+        self._opener(url)
+        return True
+
+
+# ----------------------------------------------------------------- main
+
+
+def _splash_status(window, text: str) -> None:
+    with contextlib.suppress(Exception):
+        window.evaluate_js(
+            f"window.__sangamSplashStatus && window.__sangamSplashStatus({json.dumps(text)})"
+        )
+
+
+def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915 - one launch sequence
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] == BACKEND_FLAG:
+        return run_backend_mode(argv[1:])
+
+    parser = argparse.ArgumentParser(
+        prog="Sangam", description="Sangam desktop app — its own window, the browser does not open."
+    )
+    parser.add_argument(
+        "--lan", action="store_true", help="allow phone linking on this Wi-Fi (0.0.0.0)"
+    )
+    parser.add_argument(
+        "--no-lan", action="store_true", help="this computer only, even if LAN mode is on"
+    )
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=PREFERRED_PORT,
+        help=f"preferred backend port (default {PREFERRED_PORT})",
+    )
+    parser.add_argument(
+        "--check", action="store_true", help="print the launch plan and exit (no window)"
+    )
+    args = parser.parse_args(argv)
+
+    root = app_root()
+    state_dir = data_home(root)
+    lan = lan_requested(root, argv)
+    host = "0.0.0.0" if lan else "127.0.0.1"
+
+    if args.check:
+        port = pick_port(args.port)
+        print(
+            f"Sangam desktop check: root={root} frozen={is_frozen()} "
+            f"host={host} port={port} lan={lan} data={state_dir}"
+        )
+        print("Backend command:", " ".join(backend_command(host, port)))
+        print("Browser will NOT open; Sangam shows in its own window.")
+        return 0
+
+    try:
+        import webview  # noqa: PLC0415 - lazy: --check needs no GUI
+    except ImportError:
+        print(
+            "Sangam desktop needs the pywebview package, which is not "
+            "installed in this Python.\nInstall it with:\n"
+            f"  {sys.executable} -m pip install -r "
+            "desktop/requirements-desktop.txt\n"
+            "Sangam has NOT opened in a browser instead — the desktop "
+            "app only runs in its own window.",
+            file=sys.stderr,
+        )
+        return 2
+
+    state_dir.mkdir(parents=True, exist_ok=True)
+    if is_frozen():
+        ensure_data_dirs(root)
+    ensure_master_key(root)
+
+    lock = InstanceLock(state_dir)
+    attached_port = lock.existing_backend_port()
+    backend_proc = None
+    if attached_port is not None:
+        # Second launch: same backend, second window. Closing this
+        # window must not stop the backend the first window owns.
+        port = attached_port
+    else:
+        port = pick_port(args.port, host="127.0.0.1")
+        backend_proc = start_backend(root, host=host, port=port)
+        lock.claim(port)
+
+    bridge = WindowBridge()
+    geometry = load_window_state(state_dir)
+    bridge.maximized = bool(geometry["maximized"])
+
+    webview.settings["ALLOW_DOWNLOADS"] = True
+    # Outside links are handled by the injected title-bar script via
+    # the bridge (explicit click only) — not by pywebview defaults.
+    webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = False
+
+    window = webview.create_window(
+        APP_NAME,
+        html=SPLASH_HTML,
+        js_api=bridge,
+        width=geometry["width"],
+        height=geometry["height"],
+        x=geometry["x"],
+        y=geometry["y"],
+        min_size=(MIN_WIDTH, MIN_HEIGHT),
+        frameless=True,
+        easy_drag=False,  # drag only from the title bar strip
+        shadow=True,
+        maximized=bridge.maximized,
+        background_color="#F3EDE0",  # chalk paper, matches splash
+        text_select=True,  # chat text must stay selectable/copyable
+        zoomable=True,
+    )
+    bridge.bind(window)
+    app_url = f"http://127.0.0.1:{port}"
+
+    def on_loaded():
+        # Inject the title bar into Sangam itself (not the splash,
+        # which carries its own). Same-origin pages only — the window
+        # never navigates anywhere else.
+        try:
+            current = window.get_current_url() or ""
+        except Exception:
+            current = ""
+        if current.startswith(app_url):
+            try:
+                window.evaluate_js(TITLEBAR_JS)
+                window.evaluate_js(
+                    "window.__sangamSetMaximized && "
+                    f"window.__sangamSetMaximized({str(bridge.maximized).lower()})"
+                )
+            except Exception:
+                pass
+
+    def on_maximized():
+        bridge.maximized = True
+        with contextlib.suppress(Exception):
+            window.evaluate_js("window.__sangamSetMaximized && window.__sangamSetMaximized(true)")
+
+    def on_restored():
+        bridge.maximized = False
+        with contextlib.suppress(Exception):
+            window.evaluate_js("window.__sangamSetMaximized && window.__sangamSetMaximized(false)")
+
+    def on_closing():
+        geo = bridge.window_geometry() or {}
+        save_window_state(
+            state_dir,
+            {
+                "width": geo.get("width", geometry["width"]),
+                "height": geo.get("height", geometry["height"]),
+                "x": geo.get("x"),
+                "y": geo.get("y"),
+                "maximized": bridge.maximized,
+            },
+        )
+        if backend_proc is not None:
+            stop_backend(backend_proc)
+        lock.release()
+
+    window.events.loaded += on_loaded
+    window.events.maximized += on_maximized
+    window.events.restored += on_restored
+    window.events.closing += on_closing
+
+    def bootstrap():
+        """Wait for the backend off the GUI thread, then swap the
+        splash for Sangam. Failure stays in-window, plainly worded."""
+        if attached_port is not None:
+            window.load_url(app_url)
+            return
+        status = wait_for_backend(
+            port, backend_proc, progress_fn=lambda text: _splash_status(window, text)
+        )
+        if status == "ready":
+            window.load_url(app_url)
+        elif status == "backend_exited":
+            _splash_status(
+                window,
+                "Sangam stopped while starting. Close this window and "
+                "open Sangam again. If it keeps happening, the log "
+                "SangamData/logs/desktop-backend.log says why.",
+            )
+        else:
+            _splash_status(
+                window,
+                "Sangam is taking unusually long to start. Keep this "
+                "window open a little longer, or close it and open "
+                "Sangam again.",
+            )
+
+    icon = None
+    for candidate in (
+        root / "mainfiles" / "frontend" / "favicon.ico",
+        root / "_internal" / "frontend" / "favicon.ico",
+    ):
+        if candidate.exists():
+            icon = str(candidate)
+            break
+
+    try:
+        # private_mode=False + storage_path: login, theme and
+        # customization (localStorage/cookies) must survive restarts,
+        # like a real installed app.
+        webview.start(
+            bootstrap,
+            private_mode=False,
+            storage_path=str(state_dir / "webview"),
+            icon=icon,
+        )
+    finally:
+        if backend_proc is not None:
+            stop_backend(backend_proc)
+        lock.release()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,112 @@
+# -*- mode: python ; coding: utf-8 -*-
+"""PyInstaller spec for the Sangam desktop app (one-folder build).
+
+Build ON the target OS — PyInstaller does not cross-compile, so
+Sangam.exe is built on Windows and the Linux binary on Linux:
+
+    Windows:  desktop\\build-desktop.bat   (see desktop/README.md)
+    Linux:    desktop/build-desktop.sh
+
+One-folder (not one-file) on purpose: Sangam's Python dependencies are
+large (litellm, pandas, chromadb-class libraries); one-file would
+unpack ~1 GB to a temp folder on every launch and start slowly.
+One-folder starts fast, and the whole dist/Sangam folder is what goes
+in the ZIP. User data is NOT in this folder at runtime — the shell
+keeps it in SangamData next to the executable (desktop/shell.py), so
+replacing this folder on update keeps chats and keys.
+
+Layout inside dist/Sangam:
+    Sangam.exe            the app (double-click this)
+    _internal/frontend/   Sangam UI (backend serves it same-origin)
+    _internal/config/     provider/skill config the backend reads
+    _internal/...         Python + libraries
+"""
+
+import sys
+from pathlib import Path
+
+ROOT = Path(SPECPATH).parent
+MAINFILES = ROOT / "mainfiles"
+IS_WINDOWS = sys.platform.startswith("win")
+
+# The backend reads BASE_DIR/frontend and BASE_DIR/config, where
+# BASE_DIR is the bundle's _internal folder — so the destinations are
+# exactly "frontend" and "config", not "mainfiles/frontend".
+datas = [
+    (str(MAINFILES / "frontend"), "frontend"),
+    (str(MAINFILES / "config"), "config"),
+]
+
+# Dynamic-import heavy libraries Sangam uses. collect_submodules is
+# used where providers/plugins load by name at runtime; missing one
+# shows up as a feature that fails only in the packaged build, so the
+# list errs generous (size is already dominated by these libraries).
+from PyInstaller.utils.hooks import collect_data_files, collect_submodules
+
+hiddenimports = []
+for package in (
+    "backend",          # uvicorn imports backend.main:app by string
+    "uvicorn",
+    "litellm",
+    "chromadb",
+    "webview",          # pywebview platform backends load by name
+):
+    try:
+        hiddenimports += collect_submodules(package)
+    except Exception:
+        pass  # optional in this environment; build log will say more
+for package in ("litellm", "chromadb", "webview"):
+    try:
+        datas += collect_data_files(package)
+    except Exception:
+        pass
+
+icon = None
+if IS_WINDOWS:
+    candidate = MAINFILES / "frontend" / "favicon.ico"
+    icon = str(candidate) if candidate.exists() else None
+
+a = Analysis(
+    [str(ROOT / "desktop" / "sangam_desktop.py")],
+    pathex=[str(ROOT), str(MAINFILES)],
+    binaries=[],
+    datas=datas,
+    hiddenimports=hiddenimports,
+    hookspath=[],
+    hooksconfig={},
+    runtime_hooks=[],
+    excludes=[
+        # Test/dev-only weight that must not ship in the app.
+        "pytest", "pytest_asyncio", "_pytest", "ruff", "tkinter",
+    ],
+    noarchive=False,
+)
+pyz = PYZ(a.pure)
+
+exe = EXE(
+    pyz,
+    a.scripts,
+    [],
+    exclude_binaries=True,
+    name="Sangam",
+    debug=False,
+    bootloader_ignore_signals=False,
+    strip=False,
+    upx=False,  # UPX-packed Python apps trip antivirus heuristics
+    console=False,  # no terminal window — Sangam is a window, only
+    disable_windowed_traceback=False,
+    argv_emulation=False,
+    target_arch=None,
+    codesign_identity=None,
+    entitlements_file=None,
+    icon=icon,
+)
+coll = COLLECT(
+    exe,
+    a.binaries,
+    a.datas,
+    strip=False,
+    upx=False,
+    upx_exclude=[],
+    name="Sangam",
+)

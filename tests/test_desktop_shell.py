@@ -1,0 +1,427 @@
+"""Desktop shell tests (after-round-50, agent C).
+
+Headless by design: the shell's window logic (JS bridge, port pick,
+geometry clamp, single-instance lock, window state, backend command /
+env, MASTER_KEY ensure, title-bar injection contract) is plain Python
+with injectable seams, so it is verified here without a GUI. The real
+window (pywebview/WebView2) can only be proved on a desktop machine —
+these tests deliberately never claim that.
+
+The load-bearing product rules pinned here:
+- the browser never opens for Sangam itself (no webbrowser.open of the
+  app anywhere in the shell; only user-clicked outside http/https
+  links, validated in Python);
+- a foreign app on port 8001 is never killed — another port is picked;
+- a second launch attaches to the running backend, and its lock
+  release cannot remove the first instance's lock;
+- the title bar is frameless-window chrome: drag region, minimize /
+  maximize / close through the bridge, theme tokens from Sangam
+  itself, edge resize handles.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import socket
+import sys
+from pathlib import Path
+
+os.environ["TEST_MODE"] = "1"
+
+_ROOT = Path(__file__).resolve().parents[1]
+if str(_ROOT) not in sys.path:
+    sys.path.insert(0, str(_ROOT))
+
+from desktop import shell  # noqa: E402
+from desktop.titlebar import SPLASH_HTML, TITLEBAR_JS  # noqa: E402
+
+
+class FakeWindow:
+    def __init__(self):
+        self.calls = []
+        self.x, self.y, self.width, self.height = 10, 20, 1280, 820
+
+    def minimize(self):
+        self.calls.append(("minimize",))
+
+    def maximize(self):
+        self.calls.append(("maximize",))
+
+    def restore(self):
+        self.calls.append(("restore",))
+
+    def destroy(self):
+        self.calls.append(("destroy",))
+
+    def move(self, x, y):
+        self.calls.append(("move", x, y))
+        self.x, self.y = x, y
+
+    def resize(self, width, height):
+        self.calls.append(("resize", width, height))
+        self.width, self.height = width, height
+
+
+# ------------------------------------------------------------ JS bridge
+
+
+def test_bridge_controls_drive_the_window():
+    bridge = shell.WindowBridge(opener=lambda _url: None)
+    window = FakeWindow()
+    bridge.bind(window)
+
+    assert bridge.minimize_window() is True
+    assert bridge.toggle_maximize() is True  # now maximized
+    assert bridge.toggle_maximize() is False  # restored
+    assert bridge.close_window() is True
+    assert window.calls == [("minimize",), ("maximize",), ("restore",), ("destroy",)]
+
+
+def test_bridge_is_safe_before_window_exists():
+    bridge = shell.WindowBridge(opener=lambda _url: None)
+    assert bridge.minimize_window() is False
+    assert bridge.close_window() is False
+    assert bridge.toggle_maximize() is False
+    assert bridge.window_geometry() is None
+    assert bridge.resize_to(1000, 700, 0, 0) is False
+
+
+def test_bridge_geometry_and_resize_clamp_to_minimum():
+    bridge = shell.WindowBridge(opener=lambda _url: None)
+    window = FakeWindow()
+    bridge.bind(window)
+
+    assert bridge.window_geometry() == {"x": 10, "y": 20, "width": 1280, "height": 820}
+    # Dragging the left edge far right: width clamps at the minimum and
+    # the right edge stays anchored (x moves back by the shortfall).
+    assert bridge.resize_to(400, 300, 500, 400) is True
+    assert ("resize", shell.MIN_WIDTH, shell.MIN_HEIGHT) in window.calls
+    move = [c for c in window.calls if c[0] == "move"][0]
+    assert move[1] == 500 - (shell.MIN_WIDTH - 400)
+    assert move[2] == 400 - (shell.MIN_HEIGHT - 300)
+    # Garbage from JS never raises into the page.
+    assert bridge.resize_to("wide", None, 0, 0) is False
+
+
+def test_bridge_resize_refused_while_maximized():
+    bridge = shell.WindowBridge(opener=lambda _url: None)
+    bridge.bind(FakeWindow())
+    bridge.toggle_maximize()
+    assert bridge.resize_to(1000, 700, 0, 0) is False
+
+
+def test_open_external_only_http_https_user_links():
+    opened = []
+    bridge = shell.WindowBridge(opener=opened.append)
+    assert bridge.open_external("https://example.com/page") is True
+    assert bridge.open_external("http://example.com") is True
+    for refused in (
+        "file:///etc/passwd",
+        "javascript:alert(1)",
+        "ms-msdt:/id",
+        "data:text/html,hi",
+        "",
+        None,
+        42,
+        "https://",
+        "//example.com",
+    ):
+        assert bridge.open_external(refused) is False, refused
+    assert opened == ["https://example.com/page", "http://example.com"]
+
+
+# ------------------------------------------------------------- no browser
+
+
+def test_shell_never_opens_sangam_in_a_browser():
+    source = (_ROOT / "desktop" / "shell.py").read_text(encoding="utf-8")
+    # The only browser touch is the validated open_external opener.
+    assert source.count("webbrowser.open") == 2  # docstring + opener
+    assert "self._opener = opener or webbrowser.open" in source
+    # No fallback: missing pywebview stops plainly instead of browsing.
+    assert "has NOT opened in a browser instead" in source
+    # The window loads the loopback app URL, nothing else.
+    assert 'app_url = f"http://127.0.0.1:{port}"' in source
+
+
+def test_titlebar_contract_drag_controls_theme_resize():
+    js = TITLEBAR_JS
+    assert "pywebview-drag-region" in js  # drag strip
+    for method in (
+        "minimize_window",
+        "toggle_maximize",
+        "close_window",
+        "window_geometry",
+        "resize_to",
+        "open_external",
+    ):
+        assert method in js, method
+    # Theme-aware from Sangam's own tokens, not hard-coded chrome.
+    assert "var(--bg-surface" in js
+    assert "var(--text-primary" in js
+    assert "var(--bg-hover" in js
+    # Windows-position controls: 46px wide, close goes red on hover.
+    assert "width:46px" in js
+    assert "#E81123" in js
+    # Idempotent injection + maximized state sync + edge handles.
+    assert "getElementById('sangam-titlebar')" in js
+    assert "__sangamSetMaximized" in js
+    assert "sg-resize" in js
+    # App content is pushed below the bar, not covered by it.
+    assert "padding-top:var(--sangam-titlebar-h)" in js
+    assert "calc(100dvh - var(--sangam-titlebar-h))" in js
+
+
+def test_splash_has_controls_and_status_hook():
+    assert "pywebview-drag-region" in SPLASH_HTML
+    assert "__sangamSplashStatus" in SPLASH_HTML
+    assert "prefers-color-scheme: dark" in SPLASH_HTML
+    for label in ('aria-label="Minimize"', 'aria-label="Maximize"', 'aria-label="Close"'):
+        assert label in SPLASH_HTML
+        assert label in TITLEBAR_JS
+
+
+# ----------------------------------------------------------------- ports
+
+
+def test_pick_port_prefers_8001_when_free():
+    assert shell.pick_port(8001, free_fn=lambda _p, _h: True) == 8001
+
+
+def test_pick_port_falls_back_without_killing_foreign_app():
+    # Occupy a real port, then ask for it: a different, free port is
+    # returned and the occupier is untouched.
+    with socket.socket() as held:
+        held.bind(("127.0.0.1", 0))
+        held.listen(1)
+        taken = held.getsockname()[1]
+        picked = shell.pick_port(taken)
+        assert picked != taken
+        assert shell.port_free(picked)
+        # The foreign listener still works — nothing was killed.
+        with socket.create_connection(("127.0.0.1", taken), timeout=2):
+            pass
+
+
+def test_wait_for_backend_statuses():
+    class Proc:
+        def __init__(self, code):
+            self._code = code
+
+        def poll(self):
+            return self._code
+
+    tick = [0.0]
+
+    def clock():
+        tick[0] += 30.0
+        return tick[0]
+
+    assert (
+        shell.wait_for_backend(8001, Proc(None), ready_fn=lambda _p: True, sleep_fn=lambda _s: None)
+        == "ready"
+    )
+    assert (
+        shell.wait_for_backend(8001, Proc(1), ready_fn=lambda _p: False, sleep_fn=lambda _s: None)
+        == "backend_exited"
+    )
+    progress = []
+    assert (
+        shell.wait_for_backend(
+            8001,
+            Proc(None),
+            timeout_s=100,
+            ready_fn=lambda _p: False,
+            sleep_fn=lambda _s: None,
+            clock=clock,
+            progress_fn=progress.append,
+        )
+        == "timeout"
+    )
+    assert progress  # plain progress was reported, never a silent hang
+
+
+# ------------------------------------------------------- backend launching
+
+
+def test_backend_command_checkout_reuses_start_py_entry():
+    cmd = shell.backend_command("127.0.0.1", 8001, frozen=False, executable="python")
+    assert cmd == [
+        "python",
+        "-m",
+        "uvicorn",
+        "backend.main:app",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "8001",
+        "--log-level",
+        "warning",
+    ]
+
+
+def test_backend_command_frozen_reinvokes_the_exe():
+    cmd = shell.backend_command("0.0.0.0", 8123, frozen=True, executable="Sangam.exe")
+    assert cmd == ["Sangam.exe", shell.BACKEND_FLAG, "--host", "0.0.0.0", "--port", "8123"]
+
+
+def test_backend_env_checkout_mirrors_start_py(tmp_path):
+    env = shell.backend_env(tmp_path, host="127.0.0.1", port=8001, frozen=False, base_env={})
+    assert env["PYTHONPATH"].startswith(str(tmp_path / "mainfiles"))
+    assert env["SANGAM_BOUND_HOST"] == "127.0.0.1"
+    assert env["SANGAM_BOUND_PORT"] == "8001"
+    assert env["SANGAM_TLS"] == "0"
+    assert env["SANGAM_DESKTOP"] == "1"
+    assert env["SANGAM_OPEN_URL"] == "http://127.0.0.1:8001"
+    assert "DATABASE_URL" not in env  # checkout data does not move
+
+
+def test_backend_env_frozen_keeps_data_in_sangamdata(tmp_path):
+    env = shell.backend_env(tmp_path, host="0.0.0.0", port=9000, frozen=True, base_env={})
+    data = tmp_path / "SangamData"
+    assert str(data / "history" / "sangam.db") in env["DATABASE_URL"]
+    assert env["UPLOAD_DIR"] == str(data / "uploads")
+    assert env["LOCAL_MODELS_DIR"] == str(data / "models")
+    assert env["WORKSPACE_ROOT"] == str(data / "workspace")
+    assert env["CHROMA_DB_PATH"] == str(data / ".chromadb")
+    # An operator-set override is respected, never clobbered.
+    env2 = shell.backend_env(
+        tmp_path,
+        host="127.0.0.1",
+        port=8001,
+        frozen=True,
+        base_env={"DATABASE_URL": "sqlite:///x.db"},
+    )
+    assert env2["DATABASE_URL"] == "sqlite:///x.db"
+
+
+def test_lan_decision_matches_start_py(tmp_path):
+    assert shell.lan_requested(tmp_path, [], {}) is False
+    assert shell.lan_requested(tmp_path, ["--lan"], {}) is True
+    assert shell.lan_requested(tmp_path, [], {"SANGAM_LAN": "1"}) is True
+    assert shell.lan_requested(tmp_path, ["--no-lan"], {"SANGAM_LAN": "1"}) is False
+    marker = tmp_path / "mainfiles" / "config" / "lan-enabled"
+    marker.parent.mkdir(parents=True)
+    marker.write_text("", encoding="utf-8")
+    assert shell.lan_requested(tmp_path, [], {}) is True
+    assert shell.lan_requested(tmp_path, ["--no-lan"], {}) is False
+
+
+def test_ensure_master_key_generates_and_preserves(tmp_path):
+    env_file = shell.ensure_master_key(tmp_path, frozen=True)
+    text = env_file.read_text(encoding="utf-8")
+    assert text.startswith("MASTER_KEY=")
+    key = text.strip().split("=", 1)[1]
+    assert len(key) >= 40
+    # Second run keeps the same key (stored provider keys depend on it).
+    shell.ensure_master_key(tmp_path, frozen=True)
+    assert env_file.read_text(encoding="utf-8") == text
+
+
+def test_ensure_master_key_repairs_empty_shadowing_line(tmp_path):
+    (tmp_path / ".env").write_text("MASTER_KEY=real-key-value\nMASTER_KEY=\n", encoding="utf-8")
+    shell.ensure_master_key(tmp_path, frozen=True)
+    text = (tmp_path / ".env").read_text(encoding="utf-8")
+    assert "MASTER_KEY=real-key-value" in text
+    assert text.count("MASTER_KEY=") == 1
+
+
+# ------------------------------------------------------ single instance
+
+
+def test_instance_lock_attach_and_stale(tmp_path):
+    lock = shell.InstanceLock(tmp_path)
+    assert lock.existing_backend_port() is None  # no lock yet
+
+    lock.path.write_text(json.dumps({"pid": 424242, "port": 8123}), encoding="utf-8")
+    # Live pid + answering backend -> attach to that port.
+    assert lock.existing_backend_port(pid_alive=lambda _pid: True, ready_fn=lambda _p: True) == 8123
+    # Dead pid or silent backend -> stale, start fresh.
+    assert (
+        lock.existing_backend_port(pid_alive=lambda _pid: False, ready_fn=lambda _p: True) is None
+    )
+    assert (
+        lock.existing_backend_port(pid_alive=lambda _pid: True, ready_fn=lambda _p: False) is None
+    )
+    # Corrupt lock never blocks startup.
+    lock.path.write_text("not json", encoding="utf-8")
+    assert lock.existing_backend_port() is None
+
+
+def test_instance_lock_release_only_own_lock(tmp_path):
+    first = shell.InstanceLock(tmp_path)
+    first.claim(8001)
+    second = shell.InstanceLock(tmp_path)
+    second.release()  # never claimed: must not remove the first lock
+    assert first.path.exists()
+    first.release()
+    assert not first.path.exists()
+
+
+# ---------------------------------------------------------- window state
+
+
+def test_window_state_roundtrip_and_validation(tmp_path):
+    state = shell.load_window_state(tmp_path)
+    assert state["width"] == shell.DEFAULT_WIDTH
+    assert state["maximized"] is False
+
+    shell.save_window_state(
+        tmp_path, {"width": 100, "height": 99999, "x": 5, "y": 6, "maximized": True}
+    )
+    loaded = shell.load_window_state(tmp_path)
+    assert loaded["width"] == shell.MIN_WIDTH  # clamped up
+    assert loaded["height"] == 4320  # clamped down
+    assert loaded["x"] == 5 and loaded["maximized"] is True
+
+    (tmp_path / "desktop-window.json").write_text("{broken", encoding="utf-8")
+    assert shell.load_window_state(tmp_path)["width"] == shell.DEFAULT_WIDTH
+
+
+def test_clamp_geometry_keeps_opposite_edge_anchored():
+    assert shell.clamp_geometry(1280, 820, 10, 20) == (1280, 820, 10, 20)
+    width, height, x, y = shell.clamp_geometry(100, 100, 500, 500)
+    assert (width, height) == (shell.MIN_WIDTH, shell.MIN_HEIGHT)
+    assert x + width == 500 + 100  # right edge unchanged
+    assert y + height == 500 + 100  # bottom edge unchanged
+
+
+# ------------------------------------------------------------ packaging
+
+
+def test_packaging_files_exist_and_are_honest():
+    desktop = _ROOT / "desktop"
+    for name in (
+        "shell.py",
+        "titlebar.py",
+        "sangam_desktop.py",
+        "Sangam.spec",
+        "requirements-desktop.txt",
+        "build-desktop.bat",
+        "build-desktop.ps1",
+        "build-desktop.sh",
+        "README.md",
+    ):
+        assert (desktop / name).is_file(), name
+    spec = (desktop / "Sangam.spec").read_text(encoding="utf-8")
+    assert 'name="Sangam"' in spec
+    assert "console=False" in spec  # no terminal window
+    assert '"frontend"' in spec  # UI bundled same-origin
+    bat = (desktop / "build-desktop.bat").read_text(encoding="utf-8")
+    assert "PyInstaller" in bat and "Sangam.spec" in bat
+    readme = (desktop / "README.md").read_text(encoding="utf-8")
+    assert "desktop\\build-desktop.bat" in readme
+    # Honest limits are written down, not hidden.
+    assert "does not cross-compile" in readme
+    assert "SmartScreen" in readme
+
+
+def test_backend_banner_never_says_browser_in_desktop_mode():
+    sys.path.insert(0, str(_ROOT / "mainfiles"))
+    from backend.main import startup_banner
+
+    desktop = startup_banner({"SANGAM_DESKTOP": "1", "SANGAM_OPEN_URL": "http://127.0.0.1:8001"})
+    assert desktop == "Sangam is running in its desktop window."
+    web = startup_banner({"SANGAM_OPEN_URL": "http://127.0.0.1:5500"})
+    assert "in your browser" in web  # web mode wording unchanged
