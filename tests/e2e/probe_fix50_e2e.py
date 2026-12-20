@@ -480,9 +480,12 @@ def main():  # noqa: PLR0912, PLR0915
             ctx2.close()
             be2.stop()
             browser.close()
+        _log = be.log_text()
+        _tb = _log[_log.rfind("Traceback"):_log.rfind("Traceback") + 800] \
+            if "Traceback" in _log else ""
         check("J13 main backend log: no Traceback; no page "
               "errors recorded",
-              "Traceback" not in be.log_text(), "")
+              "Traceback" not in _log, _tb)
         be.stop()
     passed = sum(1 for c in CHECKS if c["ok"])
     print(f"TOTAL {passed}/{len(CHECKS)}", flush=True)

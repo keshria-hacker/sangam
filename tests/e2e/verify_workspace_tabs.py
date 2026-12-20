@@ -16066,8 +16066,15 @@ def verify_accessibility_audit(page, url):
     expect(resize).to_have_attribute('tabindex', '0')
     assert resize.get_attribute('aria-valuenow') is not None
     resize.focus()
+    # P51B20-H: saved width now hydrates from the settings cache at
+    # boot (P51B19-C), so the start value is whatever the user saved
+    # (272 from the sidebar check above), not always the 280 default.
+    # Pin the keyboard step (+12), not a stale absolute value.
+    before_w = int(resize.get_attribute('aria-valuenow'))
     page.keyboard.press('ArrowRight')
-    assert resize.get_attribute('aria-valuenow') == '292', resize.get_attribute('aria-valuenow')
+    assert resize.get_attribute('aria-valuenow') == str(before_w + 12), resize.get_attribute('aria-valuenow')
+    page.keyboard.press('ArrowLeft')
+    assert resize.get_attribute('aria-valuenow') == str(before_w), resize.get_attribute('aria-valuenow')
     print(f"PASS: app shell audit clean — {len(audit['liveRegions'])} live regions, dialogs labelled, search {audit['searchH']}px / token {audit['tokenH']}px targets")
     # Skip link + real keyboard walk: every stop shows a visible focus
     # indicator (own outline/shadow, or a :focus-within ring on an
