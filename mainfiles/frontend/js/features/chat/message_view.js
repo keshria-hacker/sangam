@@ -467,9 +467,13 @@ export function setThinkingPhase(node, phase, elapsedSec = null, opts = {}) {
     stopped: 'Stopped',
   };
   // FIX44-A: minutes past a minute, not "125.4s".
+  // P51B5-A: 119.6s read "1m 60s" (floor minutes + rounded
+  // remainder) on the stopped/Temporary lanes, which pass one
+  // decimal. Round the whole duration first, then split it.
   const secs = Number(elapsedSec);
+  const whole = Number.isFinite(secs) ? Math.round(secs) : 0;
   const took = Number.isFinite(secs) && secs >= 60
-    ? `${Math.floor(secs / 60)}m ${Math.round(secs % 60)}s` : `${elapsedSec}s`;
+    ? `${Math.floor(whole / 60)}m ${whole % 60}s` : `${elapsedSec}s`;
   let text = labels[phase] || labels.connecting;
   if (phase === 'stopped' && elapsedSec !== null) {
     text = `Stopped — ${took}`;
@@ -541,7 +545,9 @@ export function showReasoningInNode(node, text, opts = {}) {
   const elapsedEl = section.querySelector('.think-elapsed');
   if (elapsedEl && section.dataset.thinkStart) {
     const secs = Math.floor((Date.now() - Number(section.dataset.thinkStart)) / 1000);
-    elapsedEl.textContent = secs > 0 ? `· ${secs}s` : '';
+    // P51B5-A: same minutes form as the settled label, not "· 125s".
+    elapsedEl.textContent = secs > 0
+      ? `· ${secs >= 60 ? `${Math.floor(secs / 60)}m ${secs % 60}s` : `${secs}s`}` : '';
   }
   section.pendingReasoning = text || '';
   if (text && displayPref !== 'hide') section.hidden = false; // FIX45-A

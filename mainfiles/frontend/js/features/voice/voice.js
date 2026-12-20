@@ -41,6 +41,14 @@ export async function initVoice() {
   micBtn?.classList.remove('hidden');
   if (!voiceEnabled) {
     document.getElementById('voiceSessionBtn')?.classList.add('hidden');
+    // P51B5-A: the always-visible mic still recorded here, then
+    // posted to a disabled voice lane and failed — and the
+    // cancel button/global stops were never wired. Dictation
+    // falls back to the browser lane on the user's tap (the
+    // P51-B law); only the voice session stays hidden.
+    window.__sangamServerStt = false;
+    wireDictCancel();
+    wireGlobalStops();
     return false;
   }
   try {
@@ -66,7 +74,13 @@ export async function initVoice() {
   micBtn?.classList.remove('hidden'); // P51-B: always beside Send
   initVoiceSession();
 
-  // Cancel button discards the recording
+  wireDictCancel();
+  wireGlobalStops();
+  return true;
+}
+
+/** Cancel button discards the recording; shown while recording. */
+function wireDictCancel() {
   const cancelBtn = document.getElementById('dictCancelBtn');
   if (cancelBtn && !cancelBtn.dataset.wired) {
     cancelBtn.dataset.wired = '1';
@@ -76,12 +90,12 @@ export async function initVoice() {
     });
   }
   // Show/hide cancel button with dictation state
-  document.addEventListener('sangam:dict-state', (e) => {
-    cancelBtn?.classList.toggle('hidden', e.detail.state !== 'recording');
-  });
-
-  wireGlobalStops();
-  return true;
+  if (!cancelBtn?.dataset.stateWired) {
+    if (cancelBtn) cancelBtn.dataset.stateWired = '1';
+    document.addEventListener('sangam:dict-state', (e) => {
+      cancelBtn?.classList.toggle('hidden', e.detail.state !== 'recording');
+    });
+  }
 }
 
 /** Stop voice on Escape, before sending, and on chat switch. */

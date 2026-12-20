@@ -113,5 +113,6 @@ def test_thinking_writing_line_and_elapsed_words():
     assert "section.hidden = true" not in phase
     assert "!section.dataset.userToggled" in phase
     # Minutes past a minute instead of a stopwatch reading.
-    assert "Math.floor(secs / 60)" in phase
+    # P51B5-A: whole seconds are rounded first ("1m 60s" fix).
+    assert "Math.floor(whole / 60)" in phase
     assert "`Thought for ${took}`" in phase

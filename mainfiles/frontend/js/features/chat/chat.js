@@ -161,14 +161,30 @@ export function joinContinuation(prefix, continuation) {
   // with the completed word; a whole shared word is kept.
   // P51B4-A: a Hindi reply cut mid-word ("खीं" + "खींचता है")
   // glued the fragment twice — Devanagari fragments restart too.
-  const fragment = /(?:[A-Za-z]{3,}|[\u0900-\u097f]{2,})$/.exec(prefix);
-  const firstWord = /^(?:[A-Za-z]+|[\u0900-\u097f]+)/.exec(continuation);
+  // P51B5-A mirror: contraction restarts ("don" + "don't",
+  // "we" + "we're") and emphasis fragments ("**bo" + "bold**")
+  // glued the fragment twice; a snake_case tail still never eats.
+  let fragment = /(?:[A-Za-z]{3,}|[\u0900-\u097f]{2,})$/.exec(prefix);
+  if (!fragment) {
+    const stem = /[A-Za-z]{2}$/.exec(prefix);
+    if (stem && (new RegExp(`^${stem[0]}['’][A-Za-z]`, 'i')
+        .test(continuation)
+      || /(?:\*\*|__|[*_`])$/.test(prefix.slice(0, stem.index)))) {
+      fragment = stem;
+    }
+  }
+  const firstWord = /^(?:[A-Za-z]+(?:['’][A-Za-z]+)?|[\u0900-\u097f]+)/
+    .exec(continuation);
+  const beforeFragment = fragment && fragment.index > 0
+    ? prefix[fragment.index - 1] : '';
+  const identifierTail = /[A-Za-z0-9]/.test(beforeFragment)
+    || (beforeFragment === '_'
+      && prefix[fragment.index - 2] !== '_');
   if (fragment && firstWord
       && firstWord[0].length > fragment[0].length
       && firstWord[0].toLowerCase()
         .startsWith(fragment[0].toLowerCase())
-      && !(fragment.index > 0
-        && /[A-Za-z0-9_]/.test(prefix[fragment.index - 1]))) {
+      && !identifierTail) {
     return prefix.slice(0, fragment.index) + continuation;
   }
   const fenceLine = /^\s*(`{3,}|~{3,})\s*([A-Za-z0-9_+.-]*)\s*$/;
@@ -4643,7 +4659,11 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       _thinkTimer = setInterval(function() {
         var elapsed = Math.floor((Date.now() - _thinkStartTime) / 1000);
         var es = typingNode.querySelector(".msg-thinking .think-elapsed");
-        if (es) es.textContent = elapsed > 0 ? "· " + elapsed + "s" : "";
+        // P51B5-A: minutes form past a minute, like the settled label.
+        if (es) es.textContent = elapsed > 0
+          ? "· " + (elapsed >= 60
+            ? Math.floor(elapsed / 60) + "m " + (elapsed % 60) + "s"
+            : elapsed + "s") : "";
         // FIX2-CHAT: >= with once-flags — a throttled background-tab
         // interval can jump past the exact second and the honest
         // waiting note would never appear.

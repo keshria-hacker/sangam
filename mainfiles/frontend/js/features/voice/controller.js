@@ -430,8 +430,22 @@ function insertDictated(el, text) {
   if (!el || !text) return false;
   if (el.isContentEditable) {
     el.focus();
-    if (!document.execCommand('insertText', false, text)) {
-      el.textContent = `${el.textContent || ''} ${text}`.trim();
+    // P51B5-A: this lane glued dictated words onto the word
+    // before the caret ("hello"+"world") and put a space before
+    // dictated punctuation — the value-field lane already
+    // spaces/hugs correctly. Mirror it from the caret's own
+    // preceding text when the selection is inside the field.
+    let before = el.textContent || '';
+    const sel = window.getSelection?.();
+    if (sel?.anchorNode && el.contains(sel.anchorNode)
+        && sel.anchorNode.nodeType === Node.TEXT_NODE) {
+      before = sel.anchorNode.textContent.slice(0, sel.anchorOffset);
+    }
+    const lead = before && !/\s$/.test(before)
+      && !/^[.,!?;:।%)\]]/.test(text) ? ' ' : '';
+    if (!document.execCommand('insertText', false, lead + text)) {
+      const base = el.textContent || '';
+      el.textContent = (base + lead + text).trim();
     }
     el.dispatchEvent(new Event('input', { bubbles: true }));
     return true;
@@ -509,6 +523,16 @@ function setDictState(s) {
   document.dispatchEvent(new CustomEvent('sangam:dict-state', { detail: { state: s } }));
   const micBtn = document.getElementById('micBtn');
   micBtn?.classList.toggle('recording', s === 'recording');
+  // P51B5-A: the mic announced "Dictate message" while already
+  // recording — a screen-reader user could not tell it was live
+  // or that tapping again stops and keeps the words.
+  if (micBtn) {
+    micBtn.setAttribute('aria-pressed', String(s === 'recording'));
+    micBtn.setAttribute('aria-label', s === 'recording'
+      ? 'Stop dictation and keep the words'
+      : s === 'transcribing' ? 'Transcribing your dictation'
+        : 'Dictate message');
+  }
   const icon = micBtn?.querySelector('i');
   if (icon) {
     icon.classList.toggle('fa-microphone', s !== 'recording');
@@ -570,6 +594,7 @@ function startBrowserDictation() {
     if (e.error === 'no-speech' && !browserStopWanted
         && (Date.now() - recordStart) / 1000 < MAX_RECORD_SECONDS) return;
     browserRec = null;
+    clearInterval(recordTimer);
     setDictState('idle');
     // FIX4-CHAT-VOICE: words already heard are the user's — an
     // error after a final result delivers them instead of dropping
@@ -595,6 +620,7 @@ function startBrowserDictation() {
       try { rec.start(); return; } catch { /* settle below */ }
     }
     browserRec = null;
+    clearInterval(recordTimer);
     setDictState('idle');
     recordDictationStats(finalText, (Date.now() - recordStart) / 1000);
     deliverTranscript(finalText);
@@ -603,6 +629,22 @@ function startBrowserDictation() {
   browserStopWanted = false;
   setDictState('recording');
   try { rec.start(); } catch { browserRec = null; setDictState('idle'); return false; }
+  // P51B5-A: this lane showed the recording timer but never
+  // ticked it (frozen "0s" beside a live mic) and never enforced
+  // the 5-minute cap while recognition stayed open — the server
+  // lane does both. Same tick, same cap, same plain words.
+  clearInterval(recordTimer);
+  recordTimer = setInterval(() => {
+    if (browserRec !== rec) { clearInterval(recordTimer); return; }
+    const secs = Math.floor((Date.now() - recordStart) / 1000);
+    const el = document.getElementById('dictTimer');
+    if (el) el.textContent = `${secs}s`;
+    if (secs >= MAX_RECORD_SECONDS) {
+      showToast({ type: 'info', title: 'Recording limit reached',
+        message: 'Five minutes is the longest dictation — transcribing what you said.' });
+      stopRecording(false);
+    }
+  }, 500);
   return true;
 }
 
@@ -732,7 +774,7 @@ export function stopRecording(discard = false) {
   if (browserRec) {
     browserStopWanted = true;
     const rec = browserRec;
-    if (discard) { browserRec = null; dictCallback = null; dictTarget = null; setDictState('idle'); }
+    if (discard) { browserRec = null; clearInterval(recordTimer); dictCallback = null; dictTarget = null; setDictState('idle'); }
     try { discard ? rec.abort() : rec.stop(); } catch { /* already stopped */ }
     return;
   }

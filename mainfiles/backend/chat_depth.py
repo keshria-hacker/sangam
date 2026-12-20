@@ -382,6 +382,13 @@ def plain_followup_chip(chip: str) -> bool:
             "दो", "बताओ", "समझाओ", "करो", "दिखाओ", "लिखो",
             "बनाओ", "चलाऊँ", "चाहिए"}:
         return True
+    # P51B5-A: a Hindi question chip ("गुरुत्वाकर्षण क्या है?")
+    # was dropped as not plain — no Latin words and no request
+    # verb — while its English twin passed on the "?".
+    if len(hindi) >= 2 and ("?" in text or "？" in text
+            or hindi[0] in {"क्या", "कैसे", "क्यों", "कब", "कहाँ",
+                            "कौन", "कितना", "कितने"}):
+        return True
     if len(words) < 2:
         return False
     if "?" in text:

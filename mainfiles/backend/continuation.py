@@ -228,12 +228,34 @@ def _partial_word_restart(prefix: str,
     # Devanagari fragments restart the same way.
     fragment = re.search(r"(?:[A-Za-z]{3,}|[\u0900-\u097f]{2,})$", prefix)
     if not fragment:
-        return None
+        # P51B5-A: a short contraction stem ("we" + "we're",
+        # "it" + "it's") is the same restart below the 3-letter
+        # floor — glued it read "wewe're".
+        fragment = re.search(r"[A-Za-z]{2}$", prefix)
+        if not fragment:
+            return None
+        contraction = re.match(
+            re.escape(fragment.group(0)) + r"['’][A-Za-z]",
+            continuation, flags=re.IGNORECASE)
+        # "**bo" + "bold**": a 2-letter fragment is only safe
+        # to replace when emphasis markers prove it is a cut
+        # word, never a complete short word ("we" + "welcome").
+        emphasis = prefix[:fragment.start()].endswith(
+            ("**", "__", "*", "_", "`"))
+        if not contraction and not emphasis:
+            return None
     start = fragment.start()
-    if start and (prefix[start - 1].isalnum()
-                  or prefix[start - 1] == "_"):
+    if start and prefix[start - 1].isalnum():
         return None
-    first = re.match(r"(?:[A-Za-z]+|[\u0900-\u097f]+)", continuation)
+    if start and prefix[start - 1] == "_" and not (
+            start >= 2 and prefix[start - 2] == "_"):
+        # snake_case identifier tail, not a word fragment; but
+        # "__bo" + "bold__" is emphasis, and "**bo" likewise —
+        # markdown markers before the fragment are not a word
+        # boundary problem (P51B5-A: "**bobold**").
+        return None
+    first = re.match(r"(?:[A-Za-z]+(?:['’][A-Za-z]+)?"
+                     r"|[\u0900-\u097f]+)", continuation)
     if not first or len(first.group(0)) <= len(fragment.group(0)):
         return None
     if first.group(0).lower().startswith(
