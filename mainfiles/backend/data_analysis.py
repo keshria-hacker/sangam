@@ -60,7 +60,11 @@ _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 # 01-12-2026 and 1 Dec 2026 — only ISO dates charted as a line,
 # the rest read as categories. Day-first is this user's locale;
 # a value that cannot be day-first (12/31/2026) is not guessed.
-_DATE_FORMATS = ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y", "%d.%m.%Y",
+_DATE_FORMATS = ("%Y-%m-%d",
+                 # P51B16-B: "2026/08/15" charted as categories
+                 # while the sheet read it.
+                 "%Y/%m/%d",
+                 "%d/%m/%Y", "%d-%m-%Y", "%d.%m.%Y",
                  "%d %b %Y", "%d %B %Y", "%b %d, %Y", "%B %d, %Y",
                  # P51B10-B: "15-Aug-2026" (the bank/Excel export
                  # form) charted as categories, not dates.
@@ -95,7 +99,7 @@ _NUMBER_CLEAN_RE = re.compile(
     # P51B12-B: roman "rupaye 500" / "500 rupaye" (the way
     # Hinglish is actually typed) typed text while "500
     # rupees" and "500 रुपये" counted.
-    r"^(?:rs\.?|inr|रु\.?|रुपये|रुपए|रुपया|रूपये|रूपए|"
+    r"^(rs\.?|inr|रु\.?|रुपये|रुपए|रुपया|रूपये|रूपए|"
     r"rupaye|rupya|rupay|[$€£¥₹])?\s*"
     r"([-+]?[0-9][0-9,]*(?:\.[0-9]*)?(?:[eE][-+]?[0-9]+)?)"
     # P51B3-A: "500 rupees" / "12.5 lakh rupees" / "500 rs" typed
@@ -114,12 +118,21 @@ _NUMBER_CLEAN_RE = re.compile(
     # smaller amount than stated — while "2 thousand rupees"
     # and "Rs 2 lakh" counted. The currency prefix makes the
     # scale unambiguous.
-    r"\s*(%|/-|(?:lakh|lac|crore|hazaar|hazar|thousand|hundred|लाख|करोड़|हजार|हज़ार)"
-    r"(?:\s+(?:(?:rupees?|rupaye|rupya|rupay)|rs\.?|रुपये|रुपए|रुपया|रूपये|रूपए))?"
+    # P51B16-B: "500 INR" / "1.5 lakh INR" / "500/- rupaye"
+    # typed text while documents read the INR form and
+    # "500/-" / "500 rupees" counted; "₹10k" / "10k rupees"
+    # typed text and documents truncated "₹10k" to "₹10" —
+    # a smaller amount than stated. k counts only with a
+    # currency prefix or rupee tail (bare "10k" stays
+    # unguessed, the short-suffix rule below).
+    r"\s*(%|/-(?:\s+(?:(?:rupees?|rupaye|rupya|rupay)|rs\.?|inr|रुपये|रुपए|रुपया|रूपये|रूपए))?"
+    r"|(?:lakh|lac|crore|hazaar|hazar|thousand|hundred|लाख|करोड़|हजार|हज़ार)"
+    r"(?:\s+(?:(?:rupees?|rupaye|rupya|rupay)|rs\.?|inr|रुपये|रुपए|रुपया|रूपये|रूपए))?"
+    r"|k(?:\s+(?:(?:rupees?|rupaye|rupya|rupay)|rs\.?|inr|रुपये|रुपए|रुपया|रूपये|रूपए))?"
     # P51B12-B: "500 dollars" / "500 euros" typed text while
     # "$500" / "€500" counted.
     r"|(?:rupees?|rupaye|rupya|rupay|dollars?|euros?|pounds?)"
-    r"|rs\.?|रुपये|रुपए|रुपया|रूपये|रूपए|रु\.?|dr\.?|cr\.?)?$",
+    r"|rs\.?|inr|रुपये|रुपए|रुपया|रूपये|रूपए|रु\.?|dr\.?|cr\.?)?$",
     re.IGNORECASE)
 # P51B10-B: Hindi fraction amounts typed as text ("डेढ़ लाख",
 # "ढाई हजार रुपये", "पौने दो लाख", Hinglish "dedh lakh") typed
@@ -621,13 +634,19 @@ def _parse_number(raw: str) -> float | None:
             value = -abs(value)
         return value if math.isfinite(value) else None
     match = _NUMBER_CLEAN_RE.match(text)
-    if match is None or match.group(2) == "%":
+    if match is None or match.group(3) == "%":
         return None
     try:
-        value = float(match.group(1).replace(",", "")) * sign
+        value = float(match.group(2).replace(",", "")) * sign
     except ValueError:
         return None
-    suffix = (match.group(2) or "").lower()
+    suffix = (match.group(3) or "").lower()
+    if suffix.startswith("k"):
+        # P51B16-B: "₹10k" / "10k rupees" is 10000; a bare
+        # "10k" has no currency context and stays unguessed.
+        if not match.group(1) and suffix == "k":
+            return None
+        value *= 1_000
     for word, mult in _NUMBER_MULTIPLIERS.items():
         if suffix.startswith(word):
             value *= mult
@@ -1415,6 +1434,47 @@ def _parse_date(value: object) -> datetime | None:
         if month:
             try:
                 return datetime(int(year), month, int(day))
+            except ValueError:
+                return None
+    # P51B16-B: the day said in words ("pandrah agast 2026",
+    # "पंद्रह अगस्त 2026", "fifteen August 2026") charted as
+    # categories in file order while the digit twins made a
+    # date line. Impossible word-days still refuse.
+    # Both shapes are tried: "August fifteen 2026" also
+    # matches the day-first shape with the month as the
+    # would-be day word, which then fails to read.
+    word_day = None
+    for shape in (r"(.+?)[\s\-]+(\S+?),?[\s\-]+(\d{4})",
+                  r"(\S+)\s+(.+?),?\s+(\d{4})"):
+        candidate = re.fullmatch(shape, text)
+        if candidate:
+            if shape.startswith("(.+?)"):
+                parts = (candidate.group(1), candidate.group(2),
+                         candidate.group(3))
+            else:
+                parts = (candidate.group(2), candidate.group(1),
+                         candidate.group(3))
+            if _word_number(parts[0].strip()) is not None:
+                word_day = parts
+                break
+    if word_day:
+        day_text, month_word, year = word_day
+        month = _HINDI_MONTH_NUMBERS.get(month_word.lower())
+        if month is None:
+            month = {
+                "jan": 1, "january": 1, "feb": 2, "february": 2,
+                "mar": 3, "march": 3, "apr": 4, "april": 4,
+                "may": 5, "jun": 6, "june": 6, "jul": 7,
+                "july": 7, "aug": 8, "august": 8, "sep": 9,
+                "sept": 9, "september": 9, "oct": 10,
+                "october": 10, "nov": 11, "november": 11,
+                "dec": 12, "december": 12}.get(
+                    month_word.lower().rstrip("."))
+        day_value = _word_number(day_text.strip())
+        if month and day_value is not None \
+                and 1 <= day_value <= 31:
+            try:
+                return datetime(int(year), month, int(day_value))
             except ValueError:
                 return None
     return None

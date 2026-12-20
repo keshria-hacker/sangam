@@ -1321,6 +1321,133 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "project/database/app is hard to undo — confirm "
         "the recipient/target first.",
     ),
+    (
+        # P51B16-E: the next twins, all allow-tier at base —
+        # campaign/message APIs beyond b9-b15 (Klaviyo,
+        # Iterable, Braze, OneSignal, Pusher, Sinch,
+        # Africa's Talking, Chatwoot, Front, Help Scout,
+        # Gorgias, Freshdesk, LiveChat, Tawk, Sendinblue,
+        # Plunk, Mattermost, Zulip, Matrix, Outlook webhook
+        # — email and messages never auto-send), publish
+        # APIs (WordPress, Blogger), spend APIs (Wise,
+        # Coinbase, OKX, Angel One, Dhan orders/transfers),
+        # automation-activation twins (Jenkins/Drone build,
+        # Travis/Bitbucket pipeline, Zapier/Make/IFTTT
+        # webhook fire, Argo submit, Step Functions /
+        # Lambda / Cloud Scheduler / Cloud Functions /
+        # Azure Pipelines run — automations never
+        # auto-activate), deploy twins (gem yank, chef/
+        # puppet apply, az webapp / cdk deploy, tilt up,
+        # ECS force-new-deployment) and delete twins
+        # (Vercel project rm, Firebase project/database
+        # delete, Neon branch, Turso group, PlanetScale
+        # branch, Fly volume/secret, Railway volume, Render
+        # service, Heroku pg:reset/redis:purge, glab repo
+        # delete). Reads stay allowed: GET endpoints and
+        # list/view commands.
+        "shell-guard/email-spend-publish-delete-b16",
+        re.compile(
+            r"\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:klaviyo\.com/api/campaign-send-jobs\b"
+            r"|api\.iterable\.com/api/campaigns/[^;&|]*/send\b"
+            r"|braze\.com/messages/send\b"
+            r"|api\.onesignal\.com/notifications\b"
+            r"|pusherapp\.com/apps/[^;&|]*/events\b"
+            r"|api\.sinch\.com/[^;&|]*/batches\b"
+            r"|africastalking\.com/[^;&|]*/messaging\b"
+            r"|chatwoot\.com/api/[^;&|]*/messages\b"
+            r"|frontapp\.com/conversations/[^;&|]*/messages\b"
+            r"|helpscout\.net/[^;&|]*/reply\b"
+            r"|gorgias\.com/api/tickets/[^;&|]*/messages\b"
+            r"|freshdesk\.com/api/[^;&|]*/reply\b"
+            r"|livechatinc\.com/[^;&|]*/send_event\b"
+            r"|tawk\.to/[^;&|]*/reply\b"
+            r"|sendinblue\.com/[^;&|]*/smtp/email\b"
+            r"|(?:api\.plunk\.com|api\.useplunk\.com)/[^;&|]*/send\b"
+            r"|mattermost\.com/api/[^;&|]*/posts\b"
+            r"|zulip\.com/api/[^;&|]*/messages\b"
+            r"|matrix\.org/_matrix/client/[^;&|]*/send\b"
+            r"|outlook\.office\.com/webhook\b"
+            r"|wordpress\.com/rest/[^;&|]*/posts/new\b"
+            r"|googleapis\.com/blogger/[^;&|]*/posts\b"
+            r"|transferwise\.com/[^;&|]*/transfers\b"
+            r"|api\.coinbase\.com/[^;&|]*/orders\b"
+            r"|okx\.com/api/[^;&|]*/trade/order\b"
+            r"|angelbroking\.com/[^;&|]*/placeOrder\b"
+            r"|api\.dhan\.co/orders\b"
+            r"|travis-ci\.com/repo/[^;&|]*/requests\b"
+            r"|bitbucket\.org/[^;&|]*/pipelines\b"
+            r"|hooks\.zapier\.com/hooks/catch\b"
+            r"|hook\.[^;&|]*\.make\.com\b"
+            r"|maker\.ifttt\.com/trigger\b"
+            r"|/job/[^;&|]*/build\b"
+            r"|/api/repos/[^;&|]*/builds\b)"
+            r"[^;&|]*(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)[^;&|]*"
+            r"(?:klaviyo\.com/api/campaign-send-jobs\b"
+            r"|api\.iterable\.com/api/campaigns/[^;&|]*/send\b"
+            r"|braze\.com/messages/send\b"
+            r"|api\.onesignal\.com/notifications\b"
+            r"|pusherapp\.com/apps/[^;&|]*/events\b"
+            r"|api\.sinch\.com/[^;&|]*/batches\b"
+            r"|africastalking\.com/[^;&|]*/messaging\b"
+            r"|chatwoot\.com/api/[^;&|]*/messages\b"
+            r"|frontapp\.com/conversations/[^;&|]*/messages\b"
+            r"|helpscout\.net/[^;&|]*/reply\b"
+            r"|gorgias\.com/api/tickets/[^;&|]*/messages\b"
+            r"|freshdesk\.com/api/[^;&|]*/reply\b"
+            r"|livechatinc\.com/[^;&|]*/send_event\b"
+            r"|tawk\.to/[^;&|]*/reply\b"
+            r"|sendinblue\.com/[^;&|]*/smtp/email\b"
+            r"|(?:api\.plunk\.com|api\.useplunk\.com)/[^;&|]*/send\b"
+            r"|mattermost\.com/api/[^;&|]*/posts\b"
+            r"|zulip\.com/api/[^;&|]*/messages\b"
+            r"|matrix\.org/_matrix/client/[^;&|]*/send\b"
+            r"|outlook\.office\.com/webhook\b"
+            r"|wordpress\.com/rest/[^;&|]*/posts/new\b"
+            r"|googleapis\.com/blogger/[^;&|]*/posts\b"
+            r"|transferwise\.com/[^;&|]*/transfers\b"
+            r"|api\.coinbase\.com/[^;&|]*/orders\b"
+            r"|okx\.com/api/[^;&|]*/trade/order\b"
+            r"|angelbroking\.com/[^;&|]*/placeOrder\b"
+            r"|api\.dhan\.co/orders\b"
+            r"|travis-ci\.com/repo/[^;&|]*/requests\b"
+            r"|bitbucket\.org/[^;&|]*/pipelines\b"
+            r"|hooks\.zapier\.com/hooks/catch\b"
+            r"|hook\.[^;&|]*\.make\.com\b"
+            r"|maker\.ifttt\.com/trigger\b"
+            r"|/job/[^;&|]*/build\b"
+            r"|/api/repos/[^;&|]*/builds\b)"
+            r"|\bgem\s+yank\b"
+            r"|\bchef-client\b|\bpuppet\s+apply\b"
+            r"|\baz\s+webapp\s+deploy\b|\bcdk\s+deploy\b"
+            r"|\btilt\s+up\b"
+            r"|\baws\s+ecs\s+update-service\b[^;&|]*"
+            r"--force-new-deployment\b"
+            r"|\bargo\s+submit\b"
+            r"|\baws\s+stepfunctions\s+start-execution\b"
+            r"|\baws\s+lambda\s+invoke\b"
+            r"|\bgcloud\s+scheduler\s+jobs\s+run\b"
+            r"|\bgcloud\s+functions\s+call\b"
+            r"|\baz\s+pipelines\s+run\b"
+            r"|\bvercel\s+projects\s+(?:rm|remove)\b"
+            r"|\bfirebase\s+(?:projects:delete|"
+            r"database:remove)\b"
+            r"|\bneonctl\s+branches\s+delete\b"
+            r"|\bturso\s+group\s+destroy\b"
+            r"|\bpscale\s+branch\s+delete\b"
+            r"|\bfly(?:ctl)?\s+(?:volumes\s+destroy|"
+            r"secrets\s+unset)\b"
+            r"|\brailway\s+volumes\s+delete\b"
+            r"|\brender\s+services\s+delete\b"
+            r"|\bheroku\s+(?:pg:reset|redis:purge)\b"
+            r"|\bglab\s+repo\s+delete\b"),
+        "Sending email or a message, spending, publishing, "
+        "starting an automation/workflow or deleting a "
+        "project/database/app is hard to undo — confirm "
+        "the recipient/target first.",
+    ),
 ]
 
 # P51B2-C: safe mentions (one echo/grep/cat segment, no

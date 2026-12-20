@@ -684,15 +684,25 @@ def find_llama_binary() -> tuple[str | None, str]:
     if configured:
         path = Path(configured)
         if path.is_file() and os.access(path, os.X_OK):
-            return str(path), "configured via LLAMA_CPP_BINARY"
-        return None, f"LLAMA_CPP_BINARY is set to {configured} but it is not an executable file."
+            # P51B16-B: these reasons are shown to the
+            # customer; they named a raw environment
+            # variable and PATH (the MLX twin was fixed in
+            # batch 15). Plain words, honest next step.
+            return str(path), "using the llama.cpp server you pointed Sangam to"
+        return None, (f"The llama.cpp server location in your settings "
+                      f"({configured}) is not an executable file. "
+                      "Check that location, or clear it and Sangam "
+                      "will look for the server itself.")
     for name in _BINARY_NAMES:
         found = shutil.which(name)
         if found:
-            return found, f"found on PATH as {name}"
-    return None, ("No llama.cpp server binary found (looked for "
-                  + ", ".join(_BINARY_NAMES)
-                  + " on PATH; set LLAMA_CPP_BINARY). Sangam does not bundle or download engines.")
+            return found, f"found {name} on this computer"
+    return None, ("No llama.cpp server program found on this "
+                  "computer (Sangam looked for "
+                  + " and ".join(_BINARY_NAMES)
+                  + "). Install llama.cpp, or point Sangam to "
+                  "its server in Settings. Sangam does not "
+                  "bundle or download engines.")
 
 
 class LlamaServerManager:

@@ -477,6 +477,23 @@ _SECRET_PATTERNS = [
     re.compile(r"\bluma-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b"),
     re.compile(r"\bIGQVJ[A-Za-z0-9_\-]{20,}"),
     re.compile(r"\bbb_live_[A-Za-z0-9_\-]{16,}"),
+    # P51B16-E: bare shapes that rode through every list —
+    # Klaviyo/ClickUp pk_<32+> (Stripe pk_live_ has the
+    # underscore and is public), Airtable pat/key, MailerSend
+    # mlsn., Trello ATTA, Typeform tfp_, Zoho 1000. refresh,
+    # Intercom dG9rOi0, Square sq0atp-, PayPal E21AA and the
+    # Discord bot-token triple. Mirrored exactly.
+    re.compile(r"\bpk_(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{32,}"),
+    re.compile(r"\bpat[A-Za-z0-9]{14}\.[0-9a-f]{64}\b"),
+    re.compile(r"\bkey(?=[A-Za-z0-9]*\d)(?=[A-Za-z0-9]*[A-Z])[A-Za-z0-9]{14}\b"),
+    re.compile(r"\bmlsn\.[0-9a-f]{64}\b"),
+    re.compile(r"\bATTA[0-9a-f]{64}\b"),
+    re.compile(r"\btfp_[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"\b1000\.[A-Za-z0-9_\-]{20,}\.[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"\bdG9rOi0[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"\bsq0atp-[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"\bE21AA[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"\b(?=[A-Za-z0-9_\-]*\d)[A-Za-z0-9_\-]{24,28}\.[A-Za-z0-9_\-]{6}\.[A-Za-z0-9_\-]{27,}"),
     # P51B7-E: bare shapes that rode through — Google's new
     # AQ. Gemini key, Databricks dapi PAT, Brevo xkeysib-,
     # PostHog phx_ personal key, LaunchDarkly sdk- and

@@ -365,6 +365,19 @@ export function applyThemeTokens(stored) {
     }
   } else {
     root.style.removeProperty('--accent-rgb');
+    /* P51B16-C: custom --bg-base alone left the derived focus
+     * ring at 1.52-2.32:1; guard it (explicit ring still wins). */
+    const bg = parseColorToRgb(map['--bg-base'] || '');
+    if (bg && bg[3] >= 1
+        && !Object.prototype.hasOwnProperty.call(map, '--focus-ring')
+        && typeof getComputedStyle === 'function') {
+      const accent = parseColorToRgb(
+        getComputedStyle(root).getPropertyValue('--accent'));
+      if (accent && accent[3] >= 1) {
+        root.style.setProperty('--focus-ring', deriveFocusRing(
+          accent.slice(0, 3), bg.slice(0, 3)));
+      }
+    }
   }
   return map;
 }

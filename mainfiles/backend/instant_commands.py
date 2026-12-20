@@ -513,6 +513,86 @@ def _parse_spoken_arithmetic(low: str) -> dict[str, Any] | None:
             return {"command": "calculate",
                     "expression": f"({amount})-(({rate}/100)*({amount}))"}
         return None
+    # P51B16-B: the chhoot ask without "ke baad" — "1000
+    # par 10 percent chhoot kitni hogi", "1000 ka 10 percent
+    # discount kitna hai", "1000 rupees par 10% discount
+    # kitna padega", "1000 par das percent chhoot" — fell
+    # through while the ke-baad form answered. "kitni hogi /
+    # kitna hai" asks the discount itself; "kitna padega"
+    # and the bare form ask the price after it (as the bare
+    # "1000 par 10% discount" already answered). A chhoot
+    # ask with no rate still falls through.
+    def _money_operand(part):
+        value = _number_value(re.sub(
+            r"\s+(?:rupees?|rupaye|रुपये|रुपए)$", "", part))
+        if value is None:
+            hindi = _hindi_number_phrase(re.sub(
+                r"\s+(?:rupees?|rupaye|रुपये|रुपए)$", "",
+                part).split())
+            value = _fmt_num(hindi) if hindi is not None else None
+        return value
+
+    chhoot_ask = re.fullmatch(
+        r"(.+?)\s+(?:par|me|mein|ka|पर|में)\s+(.+?)\s*"
+        r"(?:%|percent|pratishat|प्रतिशत)\s+"
+        r"(?:discount|chhoot|chhut|छूट)"
+        r"(?:\s+(kitni\s+(?:hogi|hai)|kitna\s+(?:hai|hoga)"
+        r"|kitna\s+padega))?", low)
+    if chhoot_ask:
+        amount = _money_operand(chhoot_ask.group(1))
+        rate = _money_operand(chhoot_ask.group(2))
+        if amount is not None and rate is not None:
+            tail = chhoot_ask.group(3) or ""
+            if tail.startswith("kitni") or tail in (
+                    "kitna hai", "kitna hoga"):
+                expr = f"({rate}/100)*({amount})"
+            else:
+                expr = f"({amount})-(({rate}/100)*({amount}))"
+            return {"command": "calculate", "expression": expr}
+        return None
+    # P51B16-B: byaj (simple interest) in Hinglish — "5000
+    # par 12 percent byaj 1 saal ke liye kitna hoga", "5000
+    # rupees par 12 percent saalana byaj 2 saal me kitna
+    # hoga" — fell through while the English simple-interest
+    # form answered. The period must be stated; a byaj ask
+    # with no rate or no period still falls through (never
+    # fabricated).
+    byaj = re.fullmatch(
+        r"(.+?)\s+(?:par|पर)\s+(.+?)\s*"
+        r"(?:%|percent|pratishat|प्रतिशत)\s+"
+        r"(?:saalana\s+)?(?:byaj|byaaj|ब्याज)\s+(.+?)\s+"
+        r"(?:saal|saalon|years?|वर्ष)"
+        r"(?:\s+(?:ke\s+liye|me|mein|में))?"
+        r"(?:\s+kitna(?:\s+(?:hoga|hai))?)?", low)
+    if byaj:
+        principal = _money_operand(byaj.group(1))
+        rate = _money_operand(byaj.group(2))
+        years = _money_operand(byaj.group(3))
+        if None not in (principal, rate, years):
+            return {"command": "calculate",
+                    "expression": f"({principal})*({rate}/100)"
+                                  f"*({years})"}
+        return None
+    # P51B16-B: "500 rupaye me 18 percent GST jodkar kul
+    # kitna" / "500 me GST jodkar kul kitna hoga 18 percent
+    # par" fell through while "500 me 18 percent GST jodo"
+    # answered. Rate stated, sum exact.
+    gst_kul = re.fullmatch(
+        r"(.+?)\s+(?:rupaye\s+)?me(?:in)?\s+(.+?)\s*"
+        r"(?:%|percent|pratishat)\s+gst\s+jodkar\s+kul\s+"
+        r"kitna(?:\s+(?:hoga|hai))?", low) or re.fullmatch(
+        r"(.+?)\s+(?:rupaye\s+)?me(?:in)?\s+gst\s+jodkar\s+"
+        r"kul\s+kitna(?:\s+(?:hoga|hai))?\s+(.+?)\s*"
+        r"(?:%|percent|pratishat)(?:\s+par)?", low)
+    if gst_kul:
+        amount = _money_operand(gst_kul.group(1))
+        rate = _money_operand(gst_kul.group(2))
+        if amount is not None and rate is not None \
+                and 0 <= float(rate) <= 100 \
+                and 0 < float(amount) <= 10**9:
+            return {"command": "gst_calc", "rate": float(rate),
+                    "amount": float(amount)}
+        return None
     # P51B14-B: "1000 ka 18 percent GST jodkar kitna hoga"
     # and "1000 me se 10 percent kam kitna bachega" fell
     # through while "1000 plus 18 percent GST" / "10 percent
@@ -1152,6 +1232,15 @@ def _parse_hindi_arithmetic(low: str) -> dict[str, Any] | None:
         base = _number_value(re.sub(
             r"\s+(?:rupees?|rupaye|रुपये|रुपए)$", "",
             ka_pct.group(1)))
+        if base is None:
+            # P51B16-B: "das hazaar ka 5 percent kitna" /
+            # "ek lakh ka das percent" fell through while
+            # "10000 ka paanch percent" answered — the rate
+            # read Hindi words, the amount did not.
+            hindi = _hindi_number_phrase(re.sub(
+                r"\s+(?:rupees?|rupaye|रुपये|रुपए)$", "",
+                ka_pct.group(1)).split())
+            base = _fmt_num(hindi) if hindi is not None else None
         pct = _number_value(ka_pct.group(2))
         if pct is None:
             hindi = _hindi_number_phrase(ka_pct.group(2).split())
@@ -1165,6 +1254,15 @@ def _parse_hindi_arithmetic(low: str) -> dict[str, Any] | None:
     # (after the kitna-hota-hai tail above) is the spoken plus.
     # Both sides must parse as numbers, so "ram aur shyam" and
     # the ausat form above are untouched.
+    # P51B16-B: "teen sau aur do sau jodo" / "300 aur 200
+    # jodo" / "teen sau aur do sau ka yog kitna" fell through
+    # while "teen sau jama do sau" answered — the jodo/yog
+    # tail was not accepted.
+    if tokens[-1:] == ["jodo"] or tokens[-2:] == ["jod", "do"]:
+        tokens = tokens[:-1] if tokens[-1:] == ["jodo"] \
+            else tokens[:-2]
+    if tokens[-2:] in (["ka", "yog"], ["का", "योग"]):
+        tokens = tokens[:-2]
     aur = [i for i, t in enumerate(tokens) if t in ("aur", "और")]
     if len(aur) == 1:
         i = aur[0]
@@ -3468,6 +3566,21 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     if saal48h:
         return {"command": "calculate",
                 "expression": f"({saal48h.group(1)})*(12)"}
+    # P51B16-B: "ek saal me kitne mahine hote hain" fell
+    # through while "1 saal me kitne mahine" answered — the
+    # word amount was not accepted here. Days in a year /
+    # month still route onward (365/366 and month lengths
+    # vary; never a sometimes-wrong number).
+    saal_word48h = re.fullmatch(
+        r"(ek|do|teen|chaar|paanch|एक|दो|तीन|चार|पाँच) saal "
+        r"(?:me|mein) kitne mahine(?: hote hain| hai)?", low)
+    if saal_word48h:
+        _years48h = {"ek": 1, "do": 2, "teen": 3, "chaar": 4,
+                     "paanch": 5, "एक": 1, "दो": 2, "तीन": 3,
+                     "चार": 4, "पाँच": 5}
+        return {"command": "calculate",
+                "expression": f"({_years48h[saal_word48h.group(1)]})"
+                              f"*(12)"}
     unit48h = re.fullmatch(
         _num + r"\s*(km|kilometer|kilometers|किलोमीटर|meter|"
         # P51B10-B: "2 kilo me kitne gram", "5 feet me kitne
@@ -3537,9 +3650,16 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
                     "घंटा": "hour", "hafte": "week",
                     "hafta": "week", "हफ़्ते": "week",
                     "हफ्ते": "week", "din": "day", "दिन": "day"}
+        # P51B16-B: the roman targets were unmapped, so "ek
+        # hafte me kitne din hote hain" reached the converter
+        # as "1 week to din" and was refused with a bogus
+        # unknown-unit "din" message (likewise "ek din me
+        # kitne ghante"), while the digit forms answered.
         _to48h = {"ग्राम": "gram", "मिलीलीटर": "ml",
                   "मिनट": "minute", "सेकंड": "second",
-                  "घंटे": "hour", "दिन": "day"}
+                  "घंटे": "hour", "दिन": "day",
+                  "din": "day", "ghante": "hour",
+                  "ghanta": "hour"}
         return {"command": "convert", "explicit": True,
                 "text": f"{_v48h:g} "
                         f"{_from48h.get(unit_word48h.group(3), unit_word48h.group(3))} to "
