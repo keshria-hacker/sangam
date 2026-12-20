@@ -1227,7 +1227,10 @@ def save_window_state(state_dir: Path, state: dict) -> None:
         tmp = _unique_tmp(state_dir / "desktop-window.json")
         tmp.write_text(json.dumps(state), encoding="utf-8")
         tmp.replace(state_dir / "desktop-window.json")
-    except OSError:
+    except (OSError, TypeError, ValueError):
+        # P51B35-D: a non-serializable geometry value raised
+        # TypeError out of json.dumps, past the OSError guard,
+        # into the close chain this must never block.
         pass  # geometry memory must never block closing
 
 
