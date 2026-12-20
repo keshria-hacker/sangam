@@ -22,10 +22,10 @@ MARKDOWN = (ROOT / "mainfiles/frontend/js/shared/markdown.js").read_text(
 def test_cross_code_theme_flips_success_focus_accent():
     # Dark/oled app + light code: light-ground values, accent-soft
     # mixed 40% toward ink so every accent keeps its hue at AA.
-    assert "--success:#176324;--focus-ring:var(--text-primary);" in CSS
+    assert "--success:#176324;--danger:#A02C2C;--focus-ring:var(--text-primary);"  # P51B24-C danger in CSS
     assert "--accent-soft:color-mix(in srgb,var(--accent)40%,#262019);" in CSS
     # Light app + dark code: dark-ground values, mixed toward chalk.
-    assert "--success:#54C07E;--focus-ring:var(--text-primary);" in CSS
+    assert "--success:#54C07E;--danger:#F07F7F;--focus-ring:var(--text-primary);" in CSS
     assert "--accent-soft:color-mix(in srgb,var(--accent)40%,#EFE7D8);" in CSS
 
 
