@@ -965,7 +965,19 @@ DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
             r"|\bopenssl\s+(?:rsa|ec|pkey|dsa|pkcs8|pkcs12|enc)"
             r"\b[^;&|]*-in\s+['\"]?(?:\S*/)?"
             r"id_(?:rsa|ed25519|ecdsa|dsa)(?!\.pub\b)"
-            r"(?:\s|;|$|'|\")"),
+            r"(?:\s|;|$|'|\")"
+            # P51B11-E: gpg --export-secret-subkeys is the
+            # --export-secret-keys twin the FIX40 rule missed
+            # (subkeys decrypt/sign), and reading a browser
+            # credential database (Chrome/Chromium/Brave
+            # "Login Data", Firefox logins.json/key4.db) with
+            # sqlite3/cat hands saved passwords to the
+            # transcript — the keychain-read twin. Listing
+            # public keys / ordinary sqlite reads stay allowed.
+            r"|\bgpg\b[^;&|]*--(?:export|delete)-secret-subkeys?\b"
+            r"|\b(?:sqlite3|cat|head|tail|strings|base64|xxd|od|"
+            r"cp|mv)\b[^;&|]*(?:Login\\? Data|logins\.json|"
+            r"key4\.db|Web\\? Data)(?:\s|;|$|'|\")"),
         "Fetching or uploading a secret would hand it to the "
         "model, the transcript or a remote host. It is never "
         "an agent action.",

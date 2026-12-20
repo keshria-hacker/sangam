@@ -196,7 +196,13 @@ _PATTERNS: list[tuple[str, re.Pattern, str]] = [
         r"|\b(?:ck|cs)_(?:live|test)_[A-Za-z0-9]{16,}"
         r"|\bpdl_(?:live|sdbx)_apikey_[A-Za-z0-9_-]{20,}"
         r"|\bsntry[us]_[A-Za-z0-9_-]{32,}"
-        r"|\bAAAA[A-Za-z0-9_-]{7}:APA91b[A-Za-z0-9_-]{20,}"), "block"),
+        r"|\bAAAA[A-Za-z0-9_-]{7}:APA91b[A-Za-z0-9_-]{20,}"
+        # P51B11-E parity: Checkout/Cashfree/Mollie-test/
+        # Bitbucket shapes were stored whole.
+        r"|\bsk_sbox_[A-Za-z0-9]{16,}"
+        r"|\bcfsk_ma_(?:prod|test)_[A-Za-z0-9]{16,}"
+        r"|\btest_(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{24,}"
+        r"|\bATBB[A-Za-z0-9]{20,}"), "block"),
     # P51B8-C: Indian PAN / grouped Aadhaar are PII like the
     # card shape below — redacted, not blocked.
     ("pan_card", re.compile(r"\b[A-Za-z]{5}[0-9]{4}[A-Za-z]\b"),

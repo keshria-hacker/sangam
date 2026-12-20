@@ -684,6 +684,14 @@ _PAT_BLOCKED_MUTATION_PATTERNS = (
     re.compile(r"^/code-agent/code-map$"),
     re.compile(r"^/knowledge/graph/enrich$"),
     re.compile(r"^/knowledge/packs$"),
+    # P51B11-E: the same graph-build door under two more
+    # names — POST /knowledge/code-map/analysis and
+    # /change-impact call ensure_fresh_graph_async directly
+    # (the code-agent/code-map twin P51B10-E closed), so a
+    # leaked admin-lite token could trigger the cold
+    # tree-walk build through either. Cached graph reads
+    # and ordinary admin-lite writes unchanged.
+    re.compile(r"^/knowledge/code-map/(analysis|change-impact)$"),
 )
 
 # Extra writes the "chat" scope allows on top of read.
