@@ -384,14 +384,36 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "library or printing container/package config can "
         "expose the host — confirm first.",
     ),
+    (
+        # P51B2-C: Windows admin twins (taskkill /f, takeown,
+        # icacls grant — the kill/chown twins), truncating a
+        # file via cp/install /dev/null (truncate -s 0 twin),
+        # vagrant destroy / gh release delete / kubectl drain
+        # (infra-teardown twins) and serving the workspace on
+        # all interfaces were allow-tier. Loopback servers and
+        # ordinary cp stay allowed.
+        "shell-guard/windows-admin-truncate-expose",
+        re.compile(
+            r"(?i)(?:^|[;&|]\s*)(?:taskkill\b[^;&|]*/f\b"
+            r"|takeown\b|icacls\b[^;&|]*/grant\b)"
+            r"|\b(?:cp|install)\b[^;&|]*\s/dev/null\s+\S+"
+            r"|\bvagrant\b[^;&|]*\bdestroy\b"
+            r"|\bgh\s+release\s+delete\b"
+            r"|\bkubectl\b[^;&|]*\bdrain\b"
+            r"|\b(?:python3?\s+-m\s+http\.server|php\s+-S|"
+            r"uvicorn|flask\s+run|npx\s+serve)\b[^;&|]*"
+            r"(?:--bind[= ]|--host[= ]|-l\s+)?0\.0\.0\.0\b"),
+        "Killing processes, taking ownership, truncating a "
+        "file, tearing down a VM/release/node or serving on "
+        "all interfaces is hard to undo — confirm first.",
+    ),
 ]
 
-# Commands the classifier never flags, even when an ask pattern would
-# match a substring (e.g. `kill` inside a longer word is already
-# excluded by the \b anchors, but an explicit allowlist keeps the
-# common safe cases obvious and testable).
-_SAFE_PREFIXES = ("echo ", "printf ", "ls ", "pwd", "cat ", "head ", "tail ",
-                  "grep ", "find ", "wc ", "date ", "whoami ")
+# P51B2-C: safe mentions (one echo/grep/cat segment, no
+# operator/substitution/redirect, no credential target) are
+# never flagged — permission_policy.is_safe_mention_command is
+# the single definition, shared with the policy/hook gates.
+# (The old _SAFE_PREFIXES list here was never consulted.)
 
 
 @dataclass(frozen=True)
@@ -420,20 +442,30 @@ def classify_shell_command(command: str) -> ShellVerdict:
     text = (command or "").strip()
     if not text:
         return ShellVerdict(tier="allow", reason="Empty command.")
+    from .permission_policy import (  # noqa: PLC0415
+        is_safe_mention_command,
+        normalize_shell_command,
+    )
+    if is_safe_mention_command(text):
+        return ShellVerdict(tier="allow",
+                            reason="Safe mention, nothing runs.")
+    # P51B2-C: judge the spelling the shell executes too
+    # (r''m -rf /), keeping the raw form for Windows paths.
+    forms = {text, normalize_shell_command(text)}
     for rule_id, pattern, hint in DESTRUCTIVE_BASH_PATTERNS:
-        if pattern.search(text):
+        if any(pattern.search(form) for form in forms):
             return ShellVerdict(
                 tier="block", rule_id=rule_id,
                 reason=f"Destructive command blocked by rule {rule_id}.",
                 recovery_hint=hint)
     for rule_id, pattern, hint in _EXTRA_BLOCK_PATTERNS:
-        if pattern.search(text):
+        if any(pattern.search(form) for form in forms):
             return ShellVerdict(
                 tier="block", rule_id=rule_id,
                 reason=f"Destructive command blocked by rule {rule_id}.",
                 recovery_hint=hint)
     for rule_id, pattern, hint in _ASK_PATTERNS:
-        if pattern.search(text):
+        if any(pattern.search(form) for form in forms):
             return ShellVerdict(
                 tier="ask", rule_id=rule_id,
                 reason=f"Risky command needs approval (rule {rule_id}).",

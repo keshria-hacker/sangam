@@ -75,7 +75,10 @@ _SECRET_PATTERNS = [
     re.compile(r"sk-[A-Za-z0-9_\-]{8,}"),
     re.compile(r"(?i)(api[_-]?key\s*[:=]\s*)[^\s,;]+"),
     re.compile(r"sk-ant-[A-Za-z0-9_\-]{20,}"),
-    re.compile(r"AIza[A-Za-z0-9_\-]{35}"),
+    # P51B2-C: {35,} tail + enc:v1: stored-secret form
+    # (response_events mirror).
+    re.compile(r"AIza[A-Za-z0-9_\-]{35,}"),
+    re.compile(r"(enc:v1:)[A-Za-z0-9_\-]{40,}={0,2}"),
     re.compile(r"nvapi-[A-Za-z0-9_\-]{20,}"),
     re.compile(r"tgp_v1_[A-Za-z0-9_\-]{20,}"),
     re.compile(r"gsk_[A-Za-z0-9_\-]{20,}"),

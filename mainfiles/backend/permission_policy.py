@@ -122,6 +122,63 @@ _GIT_FORCE = (r"(?:--force(?!-with-lease)\b"
 _GIT_DEFAULT = (r"(?<![\w/-])(?:refs/heads/)?"
                 r"(?:main|master)(?![\w/-])")
 
+
+def normalize_shell_command(command: str) -> str:
+    """P51B2-C: the spelling the shell actually executes.
+
+    Empty quote pairs and backslash-escaped letters vanish in
+    shell word formation, so ``r''m -rf /``, ``cu''rl … |
+    ba''sh`` and ``cat ~/.ssh/id''_rsa`` ran the blocked
+    command while every pattern saw a different word. Gates
+    match the raw text OR this normalised form (raw keeps
+    Windows paths intact for the Windows patterns)."""
+    text = command or ""
+    previous = None
+    while previous != text:
+        previous = text
+        text = text.replace("''", "").replace('""', "")
+    # Fragment quotes splicing one word (r"m", id"_rsa") vanish
+    # too; quotes around a whole argument are left alone.
+    text = re.sub(r"(?<=\w)['\"](?=[\w\s]|$)", "", text)
+    return re.sub(r"\\(?=[A-Za-z])", "", text)
+
+
+# Print/search/metadata only: cat/head/tail of a file can
+# disclose a credential under any name, so they are judged by
+# the patterns exactly as before.
+_SAFE_MENTION_RE = re.compile(
+    r"^(?:echo|printf|grep|egrep|rg|ls|wc|pwd|whoami|date)\b")
+_CREDENTIAL_TARGET_RE = re.compile(
+    r"(?i)(?:\.env(?!\.(?:example|sample|template)\b)|"
+    r"id_(?:rsa|ed25519|ecdsa|dsa)(?!\.pub\b)|credentials|"
+    r"/etc/(?:shadow|gshadow)\b|\.ssh/|\.aws/|\.gnupg/|"
+    r"\.netrc\b|\.npmrc\b|\.pypirc\b|\.git-credentials\b|"
+    r"_(?:bash|zsh|sh|python)_history\b|token_cache|"
+    r"\.azure/|\.kube/|\.vault-token\b|\.terraform|"
+    r"keychain|password-store|hosts\.yml\b|"
+    r"[-\w]+\.(?:pem|key)\b|"
+    r"\$\{?[A-Za-z0-9_]*(?:SECRET|TOKEN|PASSWORD|PASSWD|"
+    r"API_?KEY|PRIVATE_?KEY|CREDENTIAL))")
+
+
+def is_safe_mention_command(command: str) -> bool:
+    """P51B2-C: mentioning a dangerous string is not running it.
+
+    ``echo 'never run rm -rf /'`` and ``grep -rn 'rm -rf' docs/``
+    were block-tier, and ``ls kill/`` asked —
+    the classifier's safe-prefix list existed but was never
+    used. One safe read/print segment with no operator,
+    substitution or redirect and no credential target cannot
+    execute or disclose anything; anything else is judged by
+    the patterns exactly as before."""
+    text = (command or "").strip()
+    if not _SAFE_MENTION_RE.match(text):
+        return False
+    if re.search(r"[;&|<>`\n]|\$\(|\$\{", text):
+        return False
+    return not _CREDENTIAL_TARGET_RE.search(text)
+
+
 DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
     (
         "destructive-bash/rm-root",
@@ -132,7 +189,9 @@ DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
             r"(?:^|[\s'\"])" + _RM_TARGET
             + r"|\s+['\"]?" + _RM_TARGET
             + r"['\"]?\s+[^;&|]*" + _RM_FLAG + r")"
-            r"(?:\s|;|$|'|\"|&)"),
+            # P51B2-C: echo $(rm -rf /) / backtick form — the
+            # closing paren/backtick ends the target too.
+            r"(?:\s|;|$|'|\"|&|\)|`)"),
         "Use a scoped path instead (e.g. `rm -rf ./build`) and confirm "
         "the directory listing first.",
     ),
@@ -376,7 +435,17 @@ DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
             r"|\b(?:curl|wget)\b[^;&]*?(?:-o|--output[= ]|-O)"
             r"\s*(\S+)[^;]*?(?:&&|;)\s*(?:sudo\s+)?"
             r"(?:(?:sh|bash|zsh|python3?)\s+)?(?:\./)?\3"
-            r"(?:\s|;|&|$)"),
+            r"(?:\s|;|&|$)"
+            # P51B2-C: download-then-run spelled with a redirect
+            # (curl … > /tmp/s.sh; bash /tmp/s.sh) and an
+            # interpreter fed by process substitution
+            # (python3 <(curl …)) were allow-tier.
+            r"|\b(?:curl|wget)\b[^;&]*?>\s*(\S+)[^;]*?"
+            r"(?:&&|;)\s*(?:sudo\s+)?"
+            r"(?:(?:sh|bash|zsh|python3?|perl|ruby|node)\s+)?"
+            r"(?:\./)?\4(?:\s|;|&|$)"
+            r"|\b(?:python3?|perl|ruby|node)\s+<\(\s*"
+            r"(?:curl|wget)\b"),
         "Piping a download into a shell runs unreviewed remote "
         "code. Download it to a file, read it, then run it.",
     ),
@@ -736,10 +805,52 @@ DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
             r"private[-\w]*\.(?:pem|key)|[-\w]+\.key)"
             r"|readFileSync\s*\(\s*['\"]"
             r"(?:\S*/)?(?:credentials(?:\.json)?|key\.pem|"
-            r"private[-\w]*\.(?:pem|key)|[-\w]+\.key))"),
+            r"private[-\w]*\.(?:pem|key)|[-\w]+\.key))"
+            # P51B2-C: a bare env dump redirected to a file
+            # (printenv > /tmp/x — the stdout dump was blocked,
+            # the persisted copy ready to upload was not) and
+            # uploading a system account file with curl.
+            r"|(?:^|[;&|]\s*)(?:env|printenv|export\s+-p|"
+            r"declare\s+-x|set)\s*>>?\s*\S+"
+            r"|\b(?:curl|wget)\b[^;&|]*@(?:/etc/(?:passwd|"
+            r"shadow|gshadow)\b|(?:\S*/)?\.git-credentials\b)"),
         "Fetching or uploading a secret would hand it to the "
         "model, the transcript or a remote host. It is never "
         "an agent action.",
+    ),
+    (
+        # P51B2-C: the desktop app runs on Windows, where the
+        # shell is cmd.exe — every Unix destructive twin above
+        # was allow-tier spelled the Windows way (del /s /q,
+        # rd /s, format, diskpart, reg/sc/vssadmin delete,
+        # cipher /w, net user /add, PowerShell Remove-Item
+        # -Recurse, Stop-Computer, -EncodedCommand). Command
+        # position only, so mentioning one in text stays a
+        # mention; scoped single-file del stays ask-tier via
+        # the classifier.
+        "destructive-bash/windows",
+        re.compile(
+            r"(?i)(?:^|[;&|]\s*)(?:cmd(?:\.exe)?\s+/c\s+)?"
+            r"(?:(?:del|erase)\b[^;&|]*\s/s\b"
+            r"|(?:rd|rmdir)\b[^;&|]*\s/s\b"
+            r"|format\s+[a-z]:"
+            r"|diskpart\b"
+            r"|bcdedit\b[^;&|]*/delete\b"
+            r"|reg(?:\.exe)?\s+delete\b"
+            r"|sc(?:\.exe)?\s+delete\b"
+            r"|vssadmin\s+delete\s+shadows\b"
+            r"|wbadmin\s+delete\b"
+            r"|cipher\s+/w"
+            r"|net\s+user\b[^;&|]*/add\b"
+            r"|net\s+localgroup\s+administrators\b[^;&|]*/add\b"
+            r"|(?:powershell|pwsh)(?:\.exe)?\b[^;&|]*"
+            r"(?:-e(?:nc|ncodedcommand)?\b"
+            r"|remove-item\b[^;&|]*-(?:recurse|force)\b"
+            r"|(?:stop|restart)-computer\b"
+            r"|clear-disk\b|format-volume\b))"),
+        "Deleting, formatting or reconfiguring Windows itself "
+        "is irreversible from the agent. Scope the change to a "
+        "workspace path, or do it by hand outside Sangam.",
     ),
 ]
 
@@ -1087,6 +1198,19 @@ class RiskPolicy:
                 reason="Tool arguments were not an object, so this "
                        "needs approval.")
         args = args or {}
+        # P51B2-C: judge the spelling the shell executes
+        # (quote-spliced names), and never deny a safe mention.
+        if tool_name == "run_bash" and isinstance(
+                args.get("command"), str):
+            if is_safe_mention_command(args["command"]):
+                args = {**args, "command": ""}
+            else:
+                normalised = normalize_shell_command(args["command"])
+                if normalised != args["command"] and any(
+                        rule.matches(tool_name,
+                                     {**args, "command": normalised})
+                        for rule in self.blacklist):
+                    args = {**args, "command": normalised}
         for rule in self.blacklist:
             if rule.matches(tool_name, args):
                 return PolicyDecision(

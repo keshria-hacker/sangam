@@ -36,7 +36,10 @@ _PATTERNS: list[tuple[str, re.Pattern, str]] = [
     # and block-vs-redact semantics the canonical list does not carry).
     ("openai_key", re.compile(r"sk-[A-Za-z0-9\-_]{20,}"), "block"),
     ("anthropic_key", re.compile(r"sk-ant-[A-Za-z0-9\-_]{20,}"), "block"),
-    ("google_key", re.compile(r"AIza[A-Za-z0-9\-_]{35}"), "block"),
+    ("google_key", re.compile(r"AIza[A-Za-z0-9\-_]{35,}"), "block"),
+    # P51B2-C: Sangam's own enc:v1: stored-secret form.
+    ("stored_secret", re.compile(r"enc:v1:[A-Za-z0-9_\-]{40,}={0,2}"),
+     "block"),
     ("nvidia_key", re.compile(r"nvapi-[A-Za-z0-9\-_]{20,}"), "block"),
     ("together_key", re.compile(r"tgp_v1_[A-Za-z0-9\-_]{20,}"), "block"),
     ("groq_key", re.compile(r"gsk_[A-Za-z0-9\-_]{20,}"), "block"),

@@ -166,10 +166,19 @@ def destructive_bash_hook(tool_name: str, args: dict[str, Any],
     """Auto-deny destructive bash commands with a recovery hint (ECC gateguard)."""
     if tool_name != "run_bash":
         return None
-    from .permission_policy import DESTRUCTIVE_BASH_PATTERNS
+    from .permission_policy import (  # noqa: PLC0415
+        DESTRUCTIVE_BASH_PATTERNS,
+        is_safe_mention_command,
+        normalize_shell_command,
+    )
     command = str(args.get("command") or "")
+    # P51B2-C: same spelling/safe-mention rules as the policy
+    # gate — the chat executor path only runs this hook.
+    if is_safe_mention_command(command):
+        return None
+    forms = {command, normalize_shell_command(command)}
     for rule_id, pattern, hint in DESTRUCTIVE_BASH_PATTERNS:
-        if pattern.search(command):
+        if any(pattern.search(form) for form in forms):
             return HookDecision(
                 block=True,
                 reason=f"Blocked by {rule_id}: destructive command denied. {hint}",
