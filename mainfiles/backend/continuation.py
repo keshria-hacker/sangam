@@ -284,6 +284,18 @@ def join_continuation(prefix: str, continuation: str) -> str:
     # the continuation's number is the model re-emitting the
     # cut number; a plain digit cut ("12" + "34") still glues,
     # and a bare shared number ("42" + "42") is never eaten.
+    # P51B7-B: a decimal/version restart ("Pi is 3.1" +
+    # "3.14159", "Version 1.2" + "1.2.3") glued into a wrong
+    # number ("3.13.14159") — the digit rule below excludes a
+    # fragment after a dot. A dotted number the continuation
+    # properly extends replaces the cut fragment; a bare shared
+    # number ("3.14" + "3.14 is pi") is never eaten.
+    _decimal = re.search(r"(?<![\d.])(\d+(?:\.\d+)+)$", prefix)
+    if _decimal:
+        _dnum = re.match(r"\d+(?:\.\d+)+", continuation)
+        if _dnum and len(_dnum.group(0)) > len(_decimal.group(1)) \
+                and _dnum.group(0).startswith(_decimal.group(1)):
+            return prefix[:_decimal.start(1)] + continuation
     _digits = re.search(r"(?<![\d.,])(\d{2,})$", prefix)
     if _digits:
         _num = re.match(r"\d+", continuation)
@@ -320,6 +332,12 @@ def join_continuation(prefix: str, continuation: str) -> str:
             if prefix.endswith("\n") else prefix + text
     tail = prefix.rstrip()
     head = text.lstrip()
+    # P51B7-B: a list/heading after a colon cut glued onto the
+    # same line ("Items: - one", "Steps: 1. First"), so the
+    # markdown list never rendered. It starts on its own line.
+    if tail.endswith(":") and re.match(
+            r"(?:[-*+]\s|\d+[.)]\s|#{1,6}\s)", head):
+        return f"{tail}\n{head}"
     if tail.endswith((".", "!", "?", "।", ":", ";", ",")) \
             and head[:1] and head[0].isalnum() \
             and not text[:1].isspace() \

@@ -436,15 +436,21 @@ function insertDictated(el, text) {
     // spaces/hugs correctly. Mirror it from the caret's own
     // preceding text when the selection is inside the field.
     let before = el.textContent || '';
+    let after = '';
     const sel = window.getSelection?.();
     if (sel?.anchorNode && el.contains(sel.anchorNode)
         && sel.anchorNode.nodeType === Node.TEXT_NODE) {
       before = sel.anchorNode.textContent.slice(0, sel.anchorOffset);
+      after = sel.anchorNode.textContent.slice(sel.anchorOffset);
     }
     // P51B6-A: dictating inside "(…)" gained "( hello".
-    const lead = before && !/[\s(\[{“‘"']$/.test(before)
+    // P51B7-B: "@/-/_/#" hug too ("user@ gmail"), and this lane
+    // glued onto the word after the caret ("braveworld").
+    const lead = before && !/[\s(\[{“‘"'@\-_#/]$/.test(before)
       && !/^[.,!?;:।%)\]]/.test(text) ? ' ' : '';
-    if (!document.execCommand('insertText', false, lead + text)) {
+    const trail = after && !/^[\s.,!?;:।%)\]}@\-_/]/.test(after)
+      && !/[@\-_#/]$/.test(text) ? ' ' : '';
+    if (!document.execCommand('insertText', false, lead + text + trail)) {
       const base = el.textContent || '';
       el.textContent = (base + lead + text).trim();
     }
@@ -462,9 +468,11 @@ function insertDictated(el, text) {
     // P51B4-A: dictated punctuation hugs the word before it.
     // P51B6-A: "( hello )" — opening marks hug the dictated
     // words, and closing marks after the caret hug them too.
-    const lead = before && !/[\s(\[{“‘"']$/.test(before)
+    // P51B7-B: "@/-/_/#" hug the dictated words both sides.
+    const lead = before && !/[\s(\[{“‘"'@\-_#/]$/.test(before)
       && !/^[.,!?;:।%)\]]/.test(text) ? ' ' : '';
-    const trail = after && !/^[\s.,!?;:।%)\]}]/.test(after) ? ' ' : '';
+    const trail = after && !/^[\s.,!?;:।%)\]}@\-_/]/.test(after)
+      && !/[@\-_#/]$/.test(text) ? ' ' : '';
     el.value = before + lead + text + trail + after;
     const caret = (before + lead + text).length;
     el.dispatchEvent(new Event('input', { bubbles: true }));
