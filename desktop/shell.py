@@ -1045,6 +1045,9 @@ def _is_loopback_host(host: str) -> bool:
     # become ASCII. urlparse keeps them verbatim, so normalise the
     # same way here or those spellings walk Sangam into the browser.
     host = unicodedata.normalize("NFKC", host)
+    # IPv6 zone id ([::1%25lo] in a URL, %lo after unquoting): the
+    # zone names the interface, the address is still this machine.
+    host = host.split("%", 1)[0]
     for dot in ("\u3002", "\uff0e", "\uff61"):
         host = host.replace(dot, ".")
     host = host.rstrip(".")
@@ -1070,6 +1073,37 @@ def _is_loopback_host(host: str) -> bool:
         return False
     addr = ipaddress.IPv4Address(packed)
     return addr.is_loopback or addr.is_unspecified
+
+
+def _own_machine_hosts() -> set[str]:
+    """Names/addresses that reach THIS computer, for the browser guard.
+
+    Loopback spellings are _is_loopback_host's job; this covers the
+    LAN identity: in LAN mode Sangam also answers on the machine's
+    Wi-Fi address and hostname (that is how the phone QR reaches
+    it), so a clicked link to ``http://192.168.x.x:<app port>/`` or
+    ``http://<hostname>.local:<app port>/`` is Sangam itself and
+    must not open in the browser either. Computed per click (the
+    Wi-Fi address changes when the laptop moves networks); every
+    lookup is local and failure just yields a smaller set.
+    """
+    hosts: set[str] = set()
+    try:
+        hostname = socket.gethostname().lower().rstrip(".")
+    except OSError:
+        hostname = ""
+    if hostname:
+        hosts.add(hostname)
+        hosts.add(hostname.split(".", 1)[0])
+        hosts.add(hostname.split(".", 1)[0] + ".local")
+        with contextlib.suppress(OSError):
+            for info in socket.getaddrinfo(hostname, None):
+                hosts.add(str(info[4][0]).lower().split("%", 1)[0])
+    return hosts
+
+
+def _is_own_machine_host(host: str) -> bool:
+    return _is_loopback_host(host) or host in _own_machine_hosts()
 
 
 # ------------------------------------------------------------ JS bridge
@@ -1240,13 +1274,23 @@ class WindowBridge:
         # [::], and inet_aton forms (2130706433, 0x7f000001,
         # 0177.0.0.1) all reach the same backend.
         host = _url_unquote(parsed.hostname or "").lower().rstrip(".")
-        if self.app_port and _is_loopback_host(host):
-            try:
-                port = parsed.port or (443 if parsed.scheme == "https" else 80)
-            except ValueError:
-                return False
-            if port == self.app_port:
-                return False
+        if not host:
+            return False
+        try:
+            # An out-of-range port raises here; it used to reach the
+            # browser for non-loopback hosts and die there as a
+            # dead click instead of a plain refusal.
+            port = parsed.port or (443 if parsed.scheme == "https" else 80)
+        except ValueError:
+            return False
+        # Own-machine covers loopback spellings AND the LAN identity
+        # (Wi-Fi address / hostname / .local): in LAN mode Sangam
+        # answers there too, so that link is Sangam itself. Only
+        # Sangam's own port is refused — another local service on
+        # another port is a legitimate outside link.
+        if self.app_port and port == self.app_port \
+                and _is_own_machine_host(host):
+            return False
         try:
             opened = self._opener(url)
         except Exception:

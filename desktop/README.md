@@ -97,7 +97,7 @@ Useful flags: `--lan` / `--no-lan` (phone linking, same decision as
   browser — and they are listed in Sangam's Keyboard shortcuts panel
   when you run the desktop app.
 - The taskbar/Alt-Tab icon is the current Sangam mark on its chalk
-  tile, loaded at the exact size for your display scaling (100–400%)
+  tile, loaded at the exact size for your display scaling (100–500%)
   so Windows never upscales a small copy into a blur. If a shortcut
   you pinned from an older build still shows the old icon, Windows
   is serving its icon cache: unpin it and pin the new `Sangam.exe`
