@@ -24,12 +24,13 @@ APPEARANCE = (ROOT / "mainfiles/frontend/js/features/settings/"
 
 
 def test_user_image_shares_artwork_scrim_and_cap():
-    # One rule for image + scene + god in chat scope: 72% base scrim
+    # One rule for image + scene + god in chat scope: 78% base
+    # scrim (P51B22-C; was 72%)
     # and the .55 opacity cap, same maths as everywhere scope.
     assert ('body[data-pref-chat-background="image"] .chat-view::before,'
             in CSS)
     assert "color-mix(in srgb,var(--bg-base) 58%,transparent)" not in CSS
-    assert CSS.count("color-mix(in srgb,var(--bg-base) 72%,transparent)") == 4
+    assert CSS.count("color-mix(in srgb,var(--bg-base) 78%,transparent)") == 4
     assert CSS.count("opacity:calc(var(--chat-bg-opacity) * .55)") == 2
 
 
