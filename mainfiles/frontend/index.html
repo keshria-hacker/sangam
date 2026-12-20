@@ -474,7 +474,8 @@ if (location.protocol === 'file:') {
           <button type="button" class="pill-control composer-more-btn" id="composerMoreBtn" aria-label="More message options" aria-expanded="false" aria-controls="composerMore" title="More message options — sources, background, temporary chat, activity and cost estimate">
             <span class="pill-label">More</span><span class="composer-more-dot" aria-hidden="true" hidden></span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
           </button>
-          <button type="button" class="icon-btn hidden" id="micBtn" title="Dictate (speech to text)" aria-label="Dictate message" data-i18n-aria="dictate">
+          <!-- P51-B: mic always visible beside Send (desktop too); dictation lands as an editable English prompt, never auto-sent. -->
+          <button type="button" class="icon-btn" id="micBtn" title="Dictate — speak in Hindi, Hinglish or English; Sangam writes a clean English prompt you can edit before sending" aria-label="Dictate message" data-i18n-aria="dictate">
             <i class="fa-solid fa-microphone" aria-hidden="true"></i>
           </button>
           <span class="dict-timer hidden" id="dictTimer" role="timer" aria-label="Recording time">0s</span>

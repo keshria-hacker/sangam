@@ -480,8 +480,11 @@ function deliverTranscript(text) {
     // FIX2-CHAT: auto-send only for the composer itself — dictating
     // into another field must not fire the chat Send button and
     // send whatever draft happened to be sitting there.
+    // P51-B (owner): dictation is a voice note, not a live call —
+    // the English prompt lands in the box for the user to see and
+    // edit before Send. Only an active voice SESSION auto-sends.
     if (target === input && targetWasConnected
-        && (getSetting('voiceAutoSend') === true || window.__sangamVoiceSession)) {
+        && window.__sangamVoiceSession) {
       document.querySelector('[data-chat-field="sendBtn"], #sendBtn')?.click();
     }
   }
@@ -512,7 +515,12 @@ function startBrowserDictation() {
   if (!Rec) return false;
   const rec = new Rec();
   browserRec = rec;
-  rec.lang = getSetting('language') || 'en';
+  // P51-B: Hindi/Hinglish speech must land as a clean English
+  // prompt. Browser recognition has no translate task, so en-IN
+  // (Indian English, hears Hinglish) is the honest browser lane;
+  // the local Whisper lane translates properly server-side.
+  const uiLang = getSetting('language') || 'en';
+  rec.lang = (uiLang === 'en' || uiLang === 'hi') ? 'en-IN' : uiLang;
   rec.interimResults = true;
   rec.continuous = false;
   let finalText = '';
@@ -578,9 +586,17 @@ export async function toggleRecording() {
   }
   dictCancelled = false;
   stopSpeaking(); // mic-start stops speech (tap barge-in)
+  // P51-B: tapping the mic is the explicit consent for this one
+  // dictation. Local/server STT is preferred (offline); with none,
+  // browser voice typing is the lane (the browser may process the
+  // audio — the mic title and Voice settings say so plainly).
+  if (window.__sangamServerStt === false && startBrowserDictation()) {
+    return;
+  }
   if (window.__sangamServerStt === false
-      && getSetting('browserVoiceInput') === true
-      && startBrowserDictation()) {
+      && !(window.SpeechRecognition || window.webkitSpeechRecognition)) {
+    showToast({ type: 'error', title: 'Dictation needs a speech engine',
+      message: 'No local speech engine is installed and this app window has no browser voice typing. Install faster-whisper (Voice settings) for offline Hindi/Hinglish-to-English dictation. Nothing was recorded or sent.' });
     return;
   }
   if (!navigator.mediaDevices || !window.MediaRecorder) {
@@ -732,6 +748,8 @@ async function sendForTranscription(retryBlob = null) {
     form.append('file', blob, `dictation.${ext}`);
     // P16-REF2: cleanup + your words (kept on this device only).
     form.append('cleanup', 'true');
+    // P51-B: Hindi/Hinglish speech -> clean English prompt.
+    form.append('translate_to_english', 'true');
     try {
       const words = localStorage.getItem('sangam.dictation.words');
       if (words) form.append('custom_words', words);
@@ -832,7 +850,7 @@ function recordDictationStats(text, seconds) {
 export function wirePushToTalk(micBtn) {
   if (!micBtn || micBtn.dataset.pttWired) return;
   micBtn.dataset.pttWired = '1';
-  micBtn.title = 'Dictate: click to toggle, or hold to talk and release to transcribe (inside Sangam only — a web app has no system-wide hotkey)';
+  micBtn.title = 'Dictate — speak in Hindi, Hinglish or English; Sangam writes a clean English prompt you can edit before sending. Click to start/stop, or hold to talk.';
   let holdTimer = null;
   let pushToTalk = false;
   let suppressClickAt = 0; // FIX4-CHAT-VOICE: timestamp, not a latch

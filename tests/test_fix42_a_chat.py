@@ -56,12 +56,13 @@ def test_code_block_names_its_language():
 
 
 def test_thinking_settled_generic_panel_leaves():
-    assert "onlyPreparing" in VIEW
-    assert "section.hidden = true" in VIEW
+    # P51-B owner order supersedes FIX42-A: settled panel stays as
+    # a reopenable "Thought for Xs" line, never vanishes.
+    assert "Thought for" in VIEW
+    assert "section.hidden = false" in VIEW
     assert ".msg-thinking[hidden]{display:none;}" in BLOCK
-    # Real reasoning / user toggle / expand pref keep the panel.
-    assert "hasReasoning" in VIEW
-    assert "userToggled" in VIEW.split("onlyPreparing")[0][-800:]
+    # User toggle / expand pref keep it open after done.
+    assert "userToggled" in VIEW and "thinkingDisplay !== 'expand'" in VIEW
     # Remaining toggle keeps the 44px touch floor; reasoning upright.
     assert ".msg-thinking summary.msg-phase-status{min-height:44px;}" in BLOCK
     assert ".msg-reasoning-content{font-style:normal;}" in BLOCK

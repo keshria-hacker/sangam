@@ -5462,6 +5462,47 @@ body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="no
 .msg-thinking-steps:empty{display:none;}
 .msg-thinking .msg-reasoning-content{margin-top:var(--space-3); max-height:320px;}
 .msg-thinking .msg-reasoning-content[hidden]{display:none;}
+/* P51-B: Claude/ChatGPT Thinking — shimmering headline while live,
+   current real step beside it when collapsed, timed steps with
+   done/active marks, smooth expand. Transparent: no box. */
+.msg-thinking summary.msg-phase-status{max-width:100%;}
+.thinking-current{color:var(--text-tertiary); font-size:var(--text-label);
+  font-weight:400; white-space:nowrap; overflow:hidden;
+  text-overflow:ellipsis; min-width:0;}
+.msg-thinking details[open] .thinking-current{display:none;}
+.msg-phase-status.connecting .thinking-label,
+.msg-phase-status.thinking .thinking-label,
+.msg-phase-status.writing .thinking-label{
+  background:linear-gradient(90deg,var(--text-secondary) 40%,
+    var(--text-primary) 50%,var(--text-secondary) 60%);
+  background-size:200% 100%; -webkit-background-clip:text;
+  background-clip:text; color:transparent;
+  animation:thinkingShimmer 1.8s linear infinite;}
+@keyframes thinkingShimmer{to{background-position:-200% 0;}}
+.msg-thinking details[open] .msg-thinking-body{
+  animation:thinkingExpand .28s var(--ease);}
+@keyframes thinkingExpand{from{opacity:0; transform:translateY(-3px);}
+  to{opacity:1; transform:none;}}
+.msg-thinking-steps li.thinking-step{display:flex; align-items:baseline;
+  gap:var(--space-3); animation:thinkingExpand .24s var(--ease);}
+.thinking-step-icon{flex:0 0 auto; width:7px; height:7px;
+  border-radius:50%; align-self:center;
+  border:1.5px solid var(--text-tertiary); box-sizing:border-box;}
+li.thinking-step-active .thinking-step-icon{background:var(--accent);
+  border-color:var(--accent); animation:thinkingPulse 1.6s var(--ease) infinite;}
+li.thinking-step-done .thinking-step-icon{background:var(--text-tertiary);
+  border-color:var(--text-tertiary); opacity:.55;}
+li.thinking-step-done .thinking-step-text{color:var(--text-tertiary);}
+.thinking-step-text{min-width:0; overflow-wrap:anywhere;}
+.thinking-step-time{margin-left:auto; flex:0 0 auto;
+  color:var(--text-tertiary); font-size:var(--text-label);
+  font-variant-numeric:tabular-nums;}
+@media (prefers-reduced-motion:reduce){
+  .msg-phase-status .thinking-label{animation:none; color:var(--text-secondary);
+    background:none;}
+  .msg-thinking details[open] .msg-thinking-body,
+  .msg-thinking-steps li.thinking-step{animation:none;}
+}
 
 /* Quiet chat toolbar: ghost text, muted until hover/focus. */
 .chat-tool-btn{
@@ -6728,10 +6769,8 @@ input[type="range"]{accent-color:var(--accent);}
    every reference puts mic in the right cluster with Send. The
    buttons moved in the DOM (tab order = visual order); on phones
    the old visual order is restored exactly. */
-@media (max-width:640px){
-  #micBtn,#dictTimer,#dictCancelBtn{order:0;}
-  .composer-controls .composer-more-btn{order:1;}
-}
+/* P51-B: mic beside Send at every width (owner) — DOM order
+   More -> mic -> Send is the visual order on phones too. */
 
 /* 4. Split/workspace composer joins the same standard: its
    attach/Send sat in the text row at 40/34px and its control row

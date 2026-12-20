@@ -107,11 +107,10 @@ def test_no_suggestion_chips_for_incomplete_code(tmp_path, monkeypatch):
 def test_thinking_writing_line_and_elapsed_words():
     phase = VIEW[VIEW.index("export function setThinkingPhase"):]
     phase = phase[:phase.index("export function showReasoningInNode")]
-    # Plain reply: panel leaves when writing starts, not at Done.
-    assert "phase === 'writing'" in phase
-    assert "section.hidden = true" in phase
-    # Reasoning / user toggle / expand preference keep the panel.
-    assert "!section.pendingReasoning" in phase
+    # P51-B owner order: one Thinking headline, writing is a step
+    # inside, panel stays reachable while reply streams.
+    assert "writing: 'Thinking…'" in phase
+    assert "section.hidden = true" not in phase
     assert "!section.dataset.userToggled" in phase
     # Minutes past a minute instead of a stopwatch reading.
     assert "Math.floor(secs / 60)" in phase

@@ -250,14 +250,17 @@ class FasterWhisperSTTEngine:
 
     def transcribe(self, audio: bytes, filename: str = "audio.webm",
                    language: str | None = None,
-                   task: str | None = None) -> str:
+                   task: str | None = None,
+                   translate_to_english: bool = False) -> str:
         text, _language = self.transcribe_with_language(
-            audio, filename, language=language, task=task)
+            audio, filename, language=language,
+            task="translate" if translate_to_english else task)
         return text
 
     def transcribe_with_language(
         self, audio: bytes, filename: str = "audio.webm",
         language: str | None = None, task: str | None = None,
+        translate_to_english: bool = False,
     ) -> tuple[str, str | None]:
         """Transcribe and report the language faster-whisper detected.
 
@@ -282,7 +285,7 @@ class FasterWhisperSTTEngine:
         try:
             # P8-MEDIA-1: an explicit language hint skips detection.
             kwargs = {"beam_size": 5, "language": language}
-            if task == "translate":
+            if task == "translate" or translate_to_english:
                 kwargs["task"] = "translate"
             segments, info = model.transcribe(tmp_path, **kwargs)  # type: ignore[operator]
             text = " ".join(s.text.strip() for s in segments).strip()
@@ -395,14 +398,17 @@ class OpenAIAudioEngine:
 
     def transcribe(self, audio: bytes, filename: str = "audio.webm",
                    language: str | None = None,
-                   task: str | None = None) -> str:
+                   task: str | None = None,
+                   translate_to_english: bool = False) -> str:
         text, _language = self.transcribe_with_language(
-            audio, filename, language=language, task=task)
+            audio, filename, language=language,
+            task="translate" if translate_to_english else task)
         return text
 
     def transcribe_with_language(
         self, audio: bytes, filename: str = "audio.webm",
         language: str | None = None, task: str | None = None,
+        translate_to_english: bool = False,
     ) -> tuple[str, str | None]:
         """Transcribe via verbose_json so the server reports its language.
 
@@ -420,7 +426,7 @@ class OpenAIAudioEngine:
         if not base:
             raise RuntimeError("VOICE_OPENAI_BASE_URL not configured")
         headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
-        translate = task == "translate"
+        translate = task == "translate" or translate_to_english
         form = {"model": settings.VOICE_OPENAI_STT_MODEL,
                 "response_format": "verbose_json"}
         if language and not translate:

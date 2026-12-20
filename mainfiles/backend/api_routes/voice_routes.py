@@ -337,6 +337,7 @@ async def speech_to_text(
         estimated_cost_usd=None)
     out = {"text": text, **({"language_hint": hint} if hint else {})}
     if translate_to_english:
+        out["english_prompt"] = True
         out["translated"] = heard["translated"]
         out["language"] = heard["language"]
         if heard["translation_note"]:

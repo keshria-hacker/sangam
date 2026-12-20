@@ -328,7 +328,13 @@ export function ensureThinkingPanel(node, opts = {}) {
   const { getThinkingDisplay } = opts.thinkingState || {};
   const displayPref = getThinkingDisplay ? getThinkingDisplay() : 'collapse';
   const remembered = thinkingRememberedOpen();
-  const open = remembered !== null ? remembered : displayPref === 'expand';
+  // P51-B (owner 2026-12-20): like Claude/ChatGPT the live panel
+  // starts OPEN so every real step is visible as it happens, then
+  // settles collapsed to "Thought for Xs" (setThinkingPhase).
+  // 'collapse' now means that settle, 'expand' stays open after
+  // done, 'hide' hides reasoning text. A remembered manual
+  // choice still wins over all three.
+  const open = remembered !== null ? remembered : displayPref !== 'hide';
   section = document.createElement('div');
   section.className = 'msg-reasoning msg-thinking';
   section.dataset.thinkStart = String(Date.now());
@@ -336,7 +342,8 @@ export function ensureThinkingPanel(node, opts = {}) {
   section.innerHTML = `<details${open ? ' open' : ''}>
       <summary class="msg-phase-status connecting" aria-live="polite">
         <span class="thinking-dot" aria-hidden="true"></span>
-        <span class="thinking-label">Connecting…</span>
+        <span class="thinking-label">Thinking…</span>
+        <span class="thinking-current" aria-hidden="true"></span>
         <span class="think-elapsed" aria-hidden="true"></span>
         <i class="fa-solid fa-chevron-down thinking-chevron" aria-hidden="true"></i>
       </summary>
@@ -396,21 +403,32 @@ export function addThinkingStatus(node, text) {
   const line = String(text || '').trim();
   if (!line) return;
   const section = ensureThinkingPanel(node);
-  // FIX45-A: a real step after the Writing hide brings the panel back.
-  if (section.hidden && !/^(Preparing your message|Asking |Still waiting|Still working after|Over a minute)/.test(line)) {
-    section.hidden = false;
-  }
+  section.hidden = false; // P51-B: a real step is always reachable
   const list = section.querySelector('.msg-thinking-steps');
-  if (!list || list.lastElementChild?.textContent === line) return;
+  if (!list) return;
+  const lastText = list.lastElementChild
+    ?.querySelector('.thinking-step-text')?.textContent;
+  if (lastText === line) return;
+  // Previous step finished when the next real step begins.
+  list.querySelectorAll('li.thinking-step-active').forEach((li) => {
+    li.classList.remove('thinking-step-active');
+    li.classList.add('thinking-step-done');
+  });
   const item = document.createElement('li');
-  item.textContent = line;
+  item.className = 'thinking-step thinking-step-active';
+  const start = Number(section.dataset.thinkStart || Date.now());
+  const at = Math.max(0, (Date.now() - start) / 1000);
+  item.innerHTML = '<span class="thinking-step-icon" aria-hidden="true"></span>'
+    + '<span class="thinking-step-text"></span>'
+    + `<span class="thinking-step-time">+${at < 10 ? at.toFixed(1) : Math.round(at)}s</span>`;
+  item.querySelector('.thinking-step-text').textContent = line;
   list.appendChild(item);
-  // FIX5-CHAT-VOICE: while expanded and being read, keep far more
-  // steps — trimming removed the oldest under the reader's eyes.
+  // Collapsed headline still names the current real step, so the
+  // user sees what is happening without expanding (ChatGPT-style).
+  const current = section.querySelector('.thinking-current');
+  if (current) current.textContent = line.replace(/…$/, '');
   const cap = section.querySelector('details')?.open ? 200 : 30;
   while (list.children.length > cap) {
-    // FIX7-CHAT: trimming was silent — expanding Thinking on a
-    // long run showed only the tail as if it were the whole story.
     const marker = list.querySelector('.msg-thinking-omitted');
     const firstReal = marker ? list.children[1] : list.firstElementChild;
     if (!firstReal) break;
@@ -436,10 +454,15 @@ export function setThinkingPhase(node, phase, elapsedSec = null, opts = {}) {
   if (livePref) section.dataset.thinkingDisplay = livePref;
   const summary = section.querySelector('.msg-phase-status');
   const label = section.querySelector('.thinking-label');
+  // P51-B (owner: "first Connecting then Thinking is not good"):
+  // one headline — Thinking… — from the first moment to done,
+  // exactly like ChatGPT/Claude. Connecting / asking / reading /
+  // tool / writing are real steps INSIDE the panel, never a
+  // headline that flips and hides what happened.
   const labels = {
-    connecting: 'Connecting…',
+    connecting: 'Thinking…',
     thinking: 'Thinking…',
-    writing: 'Writing…',
+    writing: 'Thinking…',
     done: 'Done',
     stopped: 'Stopped',
   };
@@ -452,23 +475,10 @@ export function setThinkingPhase(node, phase, elapsedSec = null, opts = {}) {
     text = `Stopped — ${took}`;
   }
   if (phase === 'done' && elapsedSec !== null) {
-    text = section.dataset.thinkingDisplay !== 'hide' && (section.pendingReasoning
-      || section.querySelector('.msg-reasoning-content:not([hidden])'))
-      ? `Thought for ${took}` : `Done — ${took}`;
+    text = `Thought for ${took}`;
   }
-  // FIX45-A: wait notes settle like preparing (no forever Done line).
-  const plainStep = (step) => step.startsWith('Preparing your message')
-    || step.startsWith('Asking ') || step.startsWith('Still waiting')
-    || step.startsWith('Still working after')
-    || step.startsWith('Over a minute');
-  // FIX44-A: plain "Writing…" leaves at writing, not Done (shift).
-  if (phase === 'writing' && !section.dataset.userToggled
-      && section.dataset.thinkingDisplay !== 'expand'
-      && !section.pendingReasoning
-      && [...section.querySelectorAll('.msg-thinking-steps li')]
-        .every((li) => plainStep(li.textContent))) {
-    section.hidden = true;
-  }
+  // P51-B: writing is a step inside Thinking; the panel stays
+  // reachable while the reply streams below it.
   if (label) label.textContent = text;
   if (summary) summary.className = `msg-phase-status ${phase}`;
   section.dataset.phase = phase;
@@ -488,21 +498,16 @@ export function setThinkingPhase(node, phase, elapsedSec = null, opts = {}) {
       section.dataset.programmaticOpen = 'false';
       details.open = false;
     }
-    // FIX42-A: a settled "Done — 0.1s" line above every plain
-    // reply confused the owner, and a reloaded reply has no such
-    // line at all. When there was no reasoning and nothing
-    // happened beyond preparing the message, the panel leaves;
-    // real thinking, a fallback/cache/routing step, a long wait
-    // note, or the user's own toggle keeps it, reopenable.
-    if (phase === 'done' && !section.dataset.userToggled
-        && section.dataset.thinkingDisplay !== 'expand') {
-      const hasReasoning = Boolean(section.pendingReasoning
-        || section.querySelector('.msg-reasoning-content:not([hidden])')?.textContent?.trim());
-      const steps = [...section.querySelectorAll('.msg-thinking-steps li')]
-        .map((li) => li.textContent.trim()).filter(Boolean);
-      const onlyPreparing = steps.every(plainStep);
-      if (!hasReasoning && onlyPreparing) section.hidden = true;
-    }
+    // P51-B: the settled panel stays as a quiet "Thought for Xs"
+    // line the user can reopen to see every real step — it never
+    // vanishes (owner could not expand what had disappeared).
+    section.hidden = false;
+    section.querySelectorAll('li.thinking-step-active').forEach((li) => {
+      li.classList.remove('thinking-step-active');
+      li.classList.add('thinking-step-done');
+    });
+    const current = section.querySelector('.thinking-current');
+    if (current) current.textContent = '';
   }
 }
 

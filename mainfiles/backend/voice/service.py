@@ -251,8 +251,15 @@ def synthesize(text: str, voice_id: str | None = None,
     return bytes(audio), mime if isinstance(mime, str) and mime else "audio/wav"
 
 
+def stt_supports_translate() -> bool:
+    engine = _stt()
+    return bool(engine) and _accepts(
+        engine.transcribe, "translate_to_english")  # type: ignore[union-attr]
+
+
 def transcribe(audio: bytes, filename: str = "audio.webm",
-               language: str | None = None) -> str:
+               language: str | None = None,
+               translate_to_english: bool = False) -> str:
     """Audio bytes -> transcript text. Raises VoiceError on any failure."""
     if not audio:
         raise VoiceError("Empty audio.")
@@ -271,11 +278,14 @@ def transcribe(audio: bytes, filename: str = "audio.webm",
             "engine in Settings, then try again."
         )
     try:
-        # P8-MEDIA-1: language hint only to engines that accept it.
+        # P8-MEDIA-1/P51-B: hints only to engines that accept them.
+        kwargs = {}
         if language and _accepts(engine.transcribe, "language"):  # type: ignore[union-attr]
-            text = engine.transcribe(audio, filename, language=language)  # type: ignore[union-attr]
-        else:
-            text = engine.transcribe(audio, filename)  # type: ignore[union-attr]
+            kwargs["language"] = language
+        if translate_to_english and _accepts(  # type: ignore[union-attr]
+                engine.transcribe, "translate_to_english"):
+            kwargs["translate_to_english"] = True
+        text = engine.transcribe(audio, filename, **kwargs)  # type: ignore[union-attr]
     except VoiceError:
         raise
     except Exception as exc:  # noqa: BLE001

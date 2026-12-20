@@ -2810,9 +2810,11 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     let node = buildMessageNode(reply);
     elements.messages?.appendChild(node);
     // FIX5-CHAT-VOICE: temporary replies get the same honest
-    // Thinking chip as saved chat (Connecting/Thinking/Writing).
+    // Thinking panel as saved chat (real steps inside).
     setThinkingPhase(node, 'connecting', null, { thinkingState: { getThinkingDisplay } });
-    addThinkingStatus(node, `Preparing your message for ${model.name}…`);
+    addThinkingStatus(node, model.provider === 'ollama'
+      ? `Connecting to ${model.name} on this computer…`
+      : `Connecting to ${model.name} online…`);
     const startedAt = Date.now();
     scrollToBottom(true);
     let failed = null;
@@ -2840,6 +2842,8 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         throw new Error(plainApiMessage(response.status, body.detail));
       }
       setThinkingPhase(node, 'thinking');
+      addThinkingStatus(node,
+        `Connected — ${model.name} is working on your reply…`);
       // FIX5-CHAT-VOICE: paint the article in place (like the main
       // stream) — rebuilding the whole node per frame killed text
       // selection/open details, and smooth-scrolling every frame
@@ -2866,6 +2870,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
             if (!writing && reply.content.trim()) {
               writing = true;
               setThinkingPhase(node, 'writing');
+              addThinkingStatus(node, 'Writing the reply…');
               paintTemporary();
             } else if (paintFrame === null) {
               paintFrame = requestAnimationFrame(paintTemporary);
@@ -4580,9 +4585,11 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       }, 1000);
     }
 
-    // PHASE: Connecting — one expandable Thinking panel.
+    // P51-B: one Thinking panel from the first moment; connecting is a step inside.
     setThinkingPhase(typingNode, 'connecting', null, { thinkingState: { getThinkingDisplay } });
-    addThinkingStatus(typingNode, `Preparing your message for ${model.name}…`);
+    addThinkingStatus(typingNode, model.provider === 'ollama'
+      ? `Connecting to ${model.name} on this computer…`
+      : `Connecting to ${model.name} online…`);
     startElapsedTimer();
 
     const promptMessages = previousReply ? getMessages().slice(0, -1) : getMessages();
@@ -4754,8 +4761,10 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
    try {
       const stream = await streamChatCompletion(body, controller.signal, audioInput ? CHAT_AUDIO_CONTENT_TYPE : undefined);
 
-      // PHASE: Thinking — stream connected, waiting for first token
+      // P51-B: stream connected is a real step inside Thinking.
       setThinkingPhase(typingNode, 'thinking');
+      addThinkingStatus(typingNode,
+        `Connected — ${model.name} is working on your reply…`);
 
       responseController = createResponseController({
         messageStart: (event) => {
@@ -4783,6 +4792,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
             hasStartedWriting = true;
             firstTokenAt = Date.now();
             setThinkingPhase(typingNode, 'writing');
+            addThinkingStatus(typingNode, 'Writing the reply…');
           }
 
           const firstPaint = !collected;
@@ -4801,6 +4811,8 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           }
         },
         reasoningDelta: (text) => {
+          if (!sawReasoning) addThinkingStatus(typingNode,
+            'The model is reasoning — its real reasoning is below…');
           sawReasoning = true;
           reasoningContent += text;
           showReasoningInNode(typingNode, reasoningContent, { thinkingState: { getThinkingDisplay } });
@@ -4840,6 +4852,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           if (tc.error && event.metadata?.retryable === true) tc.retryable = true;
           if (!saved) toolCalls.push(tc);
           showToolCallInNode(typingNode, tc);
+          addThinkingStatus(typingNode, tc.error
+            ? `Tool failed: ${String(tc.name).replaceAll('_', ' ')}`
+            : `Tool finished: ${String(tc.name).replaceAll('_', ' ')}`);
           // P47-SURFACE-SETTINGS visible execution: a live result
           // carrying a visible_action directive is executed in front
           // of the user now (open the surface, apply the setting /
