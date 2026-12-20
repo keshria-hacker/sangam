@@ -267,8 +267,13 @@ one setting away) and how many recent chats Home lists
 as shown) and message action labels (`messageActionLabels`, UI43
 — icon and word by default, icon only for a tighter row) and quote
 style (`quoteStyle`, UI44 — quote marks by default, plain words) are
-plain Appearance/Chat
-settings, and the details/inspector panel width is the user's
+plain Appearance/Chat settings and one-place Design-your-Sangam
+groups (P51-D adds composer tint/density, chat width, background
+scope, message actions, code wrap, interface size there; a saved
+theme now restores that whole look including background artwork —
+never the user's background image link) and card text wraps inside
+its card and empty states carry their one action (P51-D), and the
+details/inspector panel width is the user's
 (240–560px, UI33; phones still stack it full-width); verify in a
 real browser at desktop and mobile widths, empty and data-filled.
 

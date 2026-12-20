@@ -525,12 +525,27 @@ _LOOK_OPTIONS = {
     "artifactOpenMode": ("beside", "tab"),
     "messageSpacing": ("compact", "comfortable", "roomy"),
     "widescreenMode": ("narrow", "default", "wide", "full"),
+    # P51-D mirror of saved_themes.js whole-look widening.
+    "composerTint": ("none", "warm", "accent"),
+    "backgroundScope": ("everywhere", "chat"),
+    "codeTheme": ("auto", "github", "github-dark"),
+    "messageActionsVisibility": ("latest", "always", "hover"),
+    "messageActionLabels": ("words", "icons"),
+    "chatBackground": ("none", "scene-lotus-dawn", "scene-diya",
+        "scene-peacock-feather", "scene-temple-himalaya", "scene-ganga-ghat",
+        "scene-banyan", "scene-marigold-bells", "scene-yamuna-flute",
+        "scene-tulsi-sandhya", "god-hanuman", "god-kali", "god-saraswati",
+        "god-shri-ram", "god-vishnu", "god-shiv", "god-ganesh", "god-durga",
+        "god-lakshmi", "gradient", "dots", "grid", "image"),
 }
 _LOOK_NUMBER_RANGES = {
     "fontSize": (11, 20), "uiScale": (0.9, 1.5), "sidebarWidth": (220, 420),
     "panelWidth": (30, 70), "chatBackgroundOpacity": (0, 1),
+    "inspectorWidth": (240, 560), "chatColumnWidth": (0, 1600),
+    "chatBackgroundBlur": (0, 24),
 }
-_LOOK_BOOLEAN_KEYS = ("reduceMotion", "chatBubble")
+_LOOK_BOOLEAN_KEYS = ("reduceMotion", "chatBubble",
+                      "accessibilityMode", "codeLinesWrap")
 
 
 def _is_valid_look(value) -> bool:

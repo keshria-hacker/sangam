@@ -540,7 +540,8 @@ export async function renderEmailPage(bodyEl) {
       </div>`).join('')
       : `<p class="settings-hint">${($('[data-draft-search]')?.value || '').trim()
         ? 'No drafts match that search.'
-        : 'No drafts yet. Compose or reply to create one.'}</p>`;
+        : 'No drafts yet. Compose or reply to create one.'}</p>${($('[data-draft-search]')?.value || '').trim()
+        ? '' : '<button type="button" class="btn-secondary btn-sm sg-empty-action" data-draft-compose>Compose an email</button>'}`;
     if (state.drafts.length) {
       // P19-EVERYDAY: exact total + a way past the first page.
       const foot = document.createElement('p');
@@ -562,6 +563,9 @@ export async function renderEmailPage(bodyEl) {
         wrap.appendChild(more);
       }
     }
+    wrap.querySelector('[data-draft-compose]')?.addEventListener('click', () => {
+      bodyEl.querySelector('[data-email="compose"]')?.click();
+    });
     syncRovingTabStops(wrap, '[data-draft-action]');
     wrap.querySelectorAll('[data-draft-edit]').forEach((btn) => {
       btn.addEventListener('click', async () => {
