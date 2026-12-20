@@ -1,5 +1,8 @@
 # Sangam changelog
 
+## Phase 51 batch 38 (2026-12-21, no ZIP — deadline 2026-12-21 18:00 IST)
+A-G: padmaa/shankha dictation, plain hunt words, tertiary/panel cross-theme flip, non-dict geometry close-chain guard, PayPal application/tracker ask, 122 docs re-based, verification probe added (not run live — Ollama down, snake/journeys unproven b38). Tabs 368 PASS 0 FAIL, frozen fresh-copy first-open re-proved. First-load 454,421/455,000 (579B headroom). Counts 729/4/0.
+
 ## Phase 51 batch 37 (2026-12-21, no ZIP — deadline 2026-12-21 18:00 IST)
 A-G: araab/kharaab dictation, plain hunt words, secondary/raised cross-theme flip, non-finite geometry close-chain guard, PayPal token/referral ask, 122 docs re-based, verification probe 12/14 (snake 1/3 compiles, finish=stop x3). Tabs 368, journeys 13/14 J13 clean (J08 model stopped early), frozen fresh-copy first-open re-proved. First-load 454,382/455,000 (618B headroom). Counts 729/4/0.
 
