@@ -1,5 +1,21 @@
 # Phase 51+ plan (owner sequence 2026-12-19 23:26-23:31 IST)
 
+> Status (2026-12-20, batch 19): sequence steps 1–2 done (rounds
+> 46–50, docs/cleanup, after-50 ZIP delivered; owner confirmed
+> desktop + chat working, not perfect). Phase 51 batches 1–18
+> merged at `15297c1c` (2,777 commits, 729/4/0), batch 19 running.
+> Owner plan: ZIP 2026-12-20 23:00–24:00 IST after proper testing
+> (frozen first-open, journeys, tabs, snake, Thinking, voice mic,
+> installer docs, fresh unzip). Windows install + Search like
+> Claude/Muse (installer, shortcuts, uninstall, data preserved)
+> ordered for batch 19 — agent G building `desktop/install`
+> scripts; expected flow in `desktop/README.md`, verify on
+> Windows. Desktop/frozen agent D blocked by execution-risk
+> notice in batches 16–18; spec bundling bypasses found by
+> read-only probe must be fixed/proved before a ZIP claim.
+> Live conference stays future-only (below). No push/ZIP without
+> his fresh word.
+
 ## Sequence — do not reorder
 1. **Fix rounds 46-50 first**: deep testing/fixing only, phases stopped,
    no new features, no push/ZIP without owner word.

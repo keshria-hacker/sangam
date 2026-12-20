@@ -89,6 +89,15 @@ attribution display inside the application UI** (SG-0118 audit; see §3).
 | tenacity | 9.0.0 | Apache-2.0 | Notice in distribution only |
 | uvicorn | 0.34.0 | BSD-3-Clause | Notice in distribution only |
 
+Desktop-only dependencies (`desktop/requirements-desktop.txt`, not in
+`requirements.txt` and not in the 2026-12-05/07 SBOM): `pywebview>=5.0`
+(the native window, shipped inside the desktop build) and
+`pyinstaller>=6.0` (build-time only, makes `Sangam.exe`). Their
+licences/notices must be recorded here from the installed package
+metadata on the Windows build machine, and the SBOM regenerated,
+before a desktop build is distributed — do not distribute the
+desktop app on the strength of the table above alone.
+
 ## 3. Transitive dependencies needing a note (SG-0118 display audit)
 
 | Package | License | Display requirement |

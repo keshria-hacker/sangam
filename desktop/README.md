@@ -48,6 +48,60 @@ are packaging leftovers, not the app, and must not be opened.
 must be built on Windows; a Linux or Mac machine cannot produce it.
 That is why the build is one line on your own laptop.
 
+## Install on Windows, and find Sangam in Windows Search
+
+**Expected flow — still to verify on a real Windows machine.**
+Install scripts under `desktop/install` are being built (Phase 51
+batch 19) so Sangam installs like other desktop apps instead of
+living in a build folder. The plain flow they must provide:
+
+1. Run the installer from the built app. Sangam installs for your
+   Windows user (no admin rights needed for your own account),
+   with the current Sangam logo as its icon.
+2. Shortcuts appear on the **desktop** and in the **Start menu**.
+3. Press the Windows key, type **Sangam**, and Sangam appears in
+   Windows Search — press Enter and it opens in its own window.
+   The browser does not open.
+4. **Updating:** install the new version over the old one. Your
+   data (`SangamData` and `.env`, see "Your data" below) is kept.
+5. **Uninstalling:** remove Sangam from Windows Settings → Apps
+   like any other app. Uninstall removes the program and the
+   shortcuts but **keeps your data** unless you explicitly choose
+   to delete it too.
+
+Until those scripts have been run and checked on real Windows
+(install → Search finds Sangam → open → update keeps data →
+uninstall keeps data), treat this section as the expected flow,
+not a proved one. The one-line build above is the proved path
+today; the owner has confirmed the desktop application and chat
+working from it (2026-12-20).
+
+## What is in the ZIP, and what you do (plain steps)
+
+The ZIP you receive is the Sangam source tree: the code, this
+`desktop/` shell and its build/install scripts, the documents and
+the tests. It does **not** contain a ready-made `Sangam.exe`
+(that can only be built on Windows — see the honest limit above)
+and it does not contain anyone's private data, settings or keys.
+
+1. Unzip the ZIP into a **fresh folder** (do not unzip over an
+   old Sangam folder).
+2. Open a terminal in that folder and run the one line
+   `desktop\build-desktop.bat`. Wait for it to finish; the first
+   build needs internet and takes a while.
+3. Open `dist\Sangam\Sangam.exe` (or, once the installer above is
+   verified, install it and open Sangam from the desktop, the
+   Start menu or Windows Search).
+4. Welcome screen → **Begin** → create your local account (or
+   sign in). No API key is needed to open Sangam or use the
+   no-AI tools.
+5. To chat with a model: run a local model with Ollama, or paste
+   a provider key yourself in Settings → Provider API Keys.
+   Never send a key in chat.
+6. Keep `SangamData` and `.env` together and backed up — they
+   are your data. When a new ZIP arrives, repeat from step 1 and
+   keep those two from the old copy.
+
 ## Build on Linux
 
 ```

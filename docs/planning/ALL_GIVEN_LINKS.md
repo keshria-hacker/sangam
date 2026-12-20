@@ -1,6 +1,8 @@
 # Sangam — all given links/projects (122)
 
-Written 2026-12-20 (Phase 51 batch 18, agent F) at HEAD `d42941a5`.
+Written 2026-12-20 (Phase 51 batch 18, agent F); re-verified batch 19
+(agent F) at HEAD `15297c1c`: 122 numbered rows sequential, #1–#116
+URLs match the owner source list verbatim, #117–#122 name-only.
 This is the complete in-repo record of every link/project the owner
 gave for Sangam, so no given reference is forgotten. **122 given =
 116 numbered links (#1–#116, source file below) + 6 UI-reference
@@ -190,32 +192,32 @@ honestly, not reconstructed.
 |---:|---|---|---|
 | 108 | @one.good.click post | https://www.instagram.com/reel/DgcmRUYv_pf/ | @one.good.click, "CLI-Anything" — verified real: HKUDS agent-native CLI generator + CLI-Hub, Apache-2.0, Blender preview/live-preview/trajectory demo; see sangam-requirements/REQ-F-CLI-ANYTHING.md. Requirements: `requirements/REQ-F-CLI-ANYTHING.md`. |
 | 109 | CLI-Anything | https://github.com/HKUDS/CLI-Anything | Repo for #108. Requirements: `requirements/REQ-F-CLI-ANYTHING.md`. |
-### PART 8: Instagram @gittrend.io rust-anything (2026-12-17)
+### PART 9: Instagram @gittrend.io rust-anything (2026-12-17)
 
 | # | Name | Link | Note / used & credited |
 |---:|---|---|---|
 | 110 | @gittrend.io post | https://www.instagram.com/reel/Df8kTuNGXIM/ | @gittrend.io, rust-anything — repo https://github.com/erkamyaman/rust-anything, MIT; record/replay-verified porting technique only, Python/JS stay; see sangam-requirements/REQ-G-RUST-ANYTHING.md. Requirements: `requirements/REQ-G-RUST-ANYTHING.md`. |
-### PART 9: Instagram @one.good.click, FFrames video vibe coding (2026-12-17)
+### PART 10: Instagram @one.good.click, FFrames video vibe coding (2026-12-17)
 
 | # | Name | Link | Note / used & credited |
 |---:|---|---|---|
 | 111 | @one.good.click post | https://www.instagram.com/reel/DgmltpTvfTh/ | @one.good.click, "FFrames" — verified real: repo https://github.com/dmtrKovalenko/fframes, MIT, Rust/SVG/Skia prompt→live-preview→iterate motion graphics; 30x speed claim is a 4K SVG stress test, ordinary renders ~8x, edit loop slower; see sangam-requirements/REQ-H-FFRAMES.md. Requirements: `requirements/REQ-H-FFRAMES.md`. |
-### PART 10: Instagram @rammcodes_ SleepyToken (2026-12-17)
+### PART 11: Instagram @rammcodes_ SleepyToken (2026-12-17)
 
 | # | Name | Link | Note / used & credited |
 |---:|---|---|---|
 | 112 | @rammcodes_ post | https://www.instagram.com/p/Dg9ji9OIeaS/ | @rammcodes_, SleepyToken — repo https://github.com/erkamyaman/sleepytoken, MIT, macOS/Linux/Windows; overnight quota pattern adapted only inside approval/budget caps, never silent spend beyond caps; see sangam-requirements/REQ-I-SLEEPYTOKEN.md. Requirements: `requirements/REQ-I-SLEEPYTOKEN.md`. |
-### PART 11: Instagram @rammcodes_ Visualize (2026-12-17)
+### PART 12: Instagram @rammcodes_ Visualize (2026-12-17)
 
 | # | Name | Link | Note / used & credited |
 |---:|---|---|---|
 | 113 | @rammcodes_ post | https://www.instagram.com/p/Dg0TM3iI-09/ | @rammcodes_, Visualize — repo https://github.com/Aaryan1524/Visualize, MIT; one-line prompt to voice-guided 3D cutaway/tactile explainer, checks structure not domain truth; see sangam-requirements/REQ-J-VISUALIZE.md. Requirements: `requirements/REQ-J-VISUALIZE.md`. |
-### PART 12: Instagram @rammcodes_ unslop-anything (2026-12-17)
+### PART 13: Instagram @rammcodes_ unslop-anything (2026-12-17)
 
 | # | Name | Link | Note / used & credited |
 |---:|---|---|---|
 | 114 | @rammcodes_ post | https://www.instagram.com/p/DgcCJMOIQ7T/ | @rammcodes_, unslop-anything — repo https://github.com/erkamyaman/unslop-anything, MIT; friction-first AI-slop detector, 33 rules at post time, 57 on live main; extend Sangam's existing slop gate, no branding; see sangam-requirements/REQ-K-UNSLOP.md. Requirements: `requirements/REQ-K-UNSLOP.md`. |
-### PART 13: Instagram @theopenstack, "Open Ultron" Jarvis voice assistant (2026-12-17)
+### PART 14: Instagram @theopenstack, "Open Ultron" Jarvis voice assistant (2026-12-17)
 
 | # | Name | Link | Note / used & credited |
 |---:|---|---|---|
