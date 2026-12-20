@@ -1273,10 +1273,17 @@ def clamp_geometry(  # noqa: PLR0913,PLR0917 - geometry is four numbers
     Sizes are also capped so a garbage bridge call cannot ask the
     OS for a 100000px window.
     """
-    width = int(width)
-    height = int(height)
-    x = int(x)
-    y = int(y)
+    def _int(v, fallback):
+        # P51B40-D: garbage bridge values ("wide"/None/NaN) raised
+        # ValueError/TypeError out of int() in the resize handler.
+        try:
+            return int(v) if not isinstance(v, bool) else fallback
+        except (TypeError, ValueError, OverflowError):
+            return fallback
+    width = _int(width, min_width)
+    height = _int(height, min_height)
+    x = _int(x, 0)
+    y = _int(y, 0)
     direction = direction or "nw"
     if width < min_width:
         if "w" in direction:
