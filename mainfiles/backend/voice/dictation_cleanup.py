@@ -372,6 +372,18 @@ def _hindi_maths(cleaned: str) -> str:
         f"{ops[m.group(2).lower()]}"
         f"{_HI_NUMS[m.group(3).lower()]}",
         cleaned, flags=re.IGNORECASE)
+    # P51B16-A: "teen bata chaar" (3/4) stayed words while
+    # "teen upon chaar" converted. Denominator "do" is also
+    # the verb "tell/give" ("paanch bata do"), so it needs a
+    # hissa/part anchor.
+    cleaned = re.sub(
+        rf"\b({hi})\s+bata\s+({hi})\b"
+        r"(?=\s+(?:hissa|part)\b)"
+        rf"|\b({hi})\s+bata\s+"
+        rf"({'|'.join(k for k in _HI_NUMS if k != 'do')})\b",
+        lambda m: f"{_HI_NUMS[(m.group(1) or m.group(3)).lower()]}/"
+        f"{_HI_NUMS[(m.group(2) or m.group(4)).lower()]}",
+        cleaned, flags=re.IGNORECASE)
     cleaned = re.sub(
         rf"\b({hi})\s+barabar\s+({hi})\b",
         lambda m: f"{_HI_NUMS[m.group(1).lower()]} = "
@@ -481,6 +493,108 @@ def _ratio_time_units(cleaned: str) -> str:
     return cleaned
 
 
+def _cardinal_dates(cleaned, spelled, tens, ones, month):
+    # P51B16-A: English cardinal dates stayed words
+    # ("fifteen august", "august fifteen", "twenty six
+    # january") while Hindi/ordinal dates converted. "may"
+    # is excluded: "five may go" is a modal, not a date.
+    _month_card = month.replace("|may", "")
+    _day = {k: v for k, v in spelled.items() if 1 <= v <= 31}
+    cleaned = re.sub(
+        rf"\b(twenty|thirty)\s+({'|'.join(ones)})\s+"
+        rf"({_month_card})\b",
+        lambda m: (f"{tens[m.group(1).lower()] + ones[m.group(2).lower()]} "
+                   f"{m.group(3).capitalize()}"
+                   if tens[m.group(1).lower()]
+                   + ones[m.group(2).lower()] <= 31
+                   else m.group(0)),
+        cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(
+        rf"\b({_month_card})\s+(twenty|thirty)\s+"
+        rf"({'|'.join(ones)})\b",
+        lambda m: (f"{m.group(1).capitalize()} "
+                   f"{tens[m.group(2).lower()] + ones[m.group(3).lower()]}"
+                   if tens[m.group(2).lower()]
+                   + ones[m.group(3).lower()] <= 31
+                   else m.group(0)),
+        cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(
+        rf"(?<!twenty )(?<!thirty )\b({'|'.join(_day)})"
+        rf"\s+({_month_card})\b",
+        lambda m: f"{_day[m.group(1).lower()]} "
+        f"{m.group(2).capitalize()}",
+        cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(
+        rf"\b({_month_card})\s+({'|'.join(_day)})\b"
+        rf"(?!\s+(?:{'|'.join(ones)})\b)",
+        lambda m: f"{m.group(1).capitalize()} "
+        f"{_day[m.group(2).lower()]}",
+        cleaned, flags=re.IGNORECASE)
+    return cleaned
+
+
+def _hindi_units(cleaned, hi_re2):
+    # P51B16-A: Hindi number + milligram/millimetre/tonne/
+    # quintal/electrical/land unit stayed words beside
+    # "das kilometre"; "paanch degree celsius" likewise.
+    cleaned = re.sub(
+        rf"\b({hi_re2})\s+degrees?\s+celsius\b",
+        lambda m: f"{_HI_NUMS[m.group(1).lower()]}\u00b0C",
+        cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(
+        rf"\b({hi_re2})\s+degrees?\b",
+        lambda m: f"{_HI_NUMS[m.group(1).lower()]}\u00b0",
+        cleaned, flags=re.IGNORECASE)
+    _hi_units = {"kilometer": "km", "kilometre": "km",
+                 "meter": "m", "metre": "m",
+                 "centimeter": "cm", "centimetre": "cm",
+                 "millimeter": "mm", "millimetre": "mm",
+                 "milligram": "mg", "feet": "ft", "foot": "ft",
+                 "inch": "in", "tonne": "tonne", "ton": "tonne",
+                 "quintal": "quintal", "volt": "V",
+                 "ampere": "A", "kilowatt": "kW", "watt": "W",
+                 "hertz": "Hz", "newton": "N", "joule": "J",
+                 "calorie": "cal", "acre": "acre",
+                 "hectare": "ha"}
+    cleaned = re.sub(
+        rf"\b({hi_re2})\s+({'|'.join(_hi_units)}s?|"
+        r"feet|calories)\b",
+        lambda m: f"{_HI_NUMS[m.group(1).lower()]} "
+        + _hi_units.get(m.group(2).lower().rstrip("s"),
+                        "cal" if m.group(2).lower() == "calories"
+                        else "ft"),
+        cleaned, flags=re.IGNORECASE)
+    return cleaned
+
+
+def _sections(cleaned, spelled, tens, ones):
+    # P51B15-A: "page five" / "question three" / "roll
+    # number fifteen" stayed words while "page number ten"
+    # and "chapter three" converted.
+    # P51B16-A: volume/formula/standard/grade/level/stage/
+    # phase/platform/floor/rank/gate-number sections stayed
+    # words beside "chapter three".
+    section = ("chapter|page number|question number|"
+               "roll number|seat number|room number|"
+               "bus number|train number|gate number|page|"
+               "question|part|section|topic|step|rule|example|"
+               "figure|table|diagram|class|unit|lesson|"
+               "exercise|volume|formula|standard|grade|level|"
+               "stage|phase|platform|floor|rank")
+    cleaned = re.sub(
+        rf"\b({section})\s+({'|'.join(tens)})\s+"
+        rf"({'|'.join(ones)})\b",
+        lambda m: f"{m.group(1)} "
+        f"{tens[m.group(2).lower()] + ones[m.group(3).lower()]}",
+        cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(
+        rf"\b({section})\s+({'|'.join(spelled)})\b",
+        lambda m: f"{m.group(1)} "
+        f"{spelled[m.group(2).lower()]}",
+        cleaned, flags=re.IGNORECASE)
+    return cleaned
+
+
 def _clock_units_dates(cleaned: str) -> str:
     # P51B13-A: Hindi/English clock phrases stayed words
     # ("saadhe paanch baje", "dhai baje", "half past five",
@@ -499,7 +613,7 @@ def _clock_units_dates(cleaned: str) -> str:
                      lambda m: ("2:30" if m.group(0).lower()
                                 .startswith("dh") else "1:30")
                      + " baje", cleaned, flags=re.IGNORECASE)
-    for word, minute in (("saadhe|saade|sadhe", 30),
+    for word, minute in (("saadhe|saade|sadhe|sade", 30),  # P51B16-A: sade
                          ("sava|sawa", 15)):
         cleaned = re.sub(
             rf"\b(?:{word})\s+({hi_re})\s+baje\b",
@@ -587,6 +701,16 @@ def _clock_units_dates(cleaned: str) -> str:
              ("millilitres?", "ml"), ("liters?", "L"),
              ("litres?", "L"), ("feet", "ft"), ("foot", "ft"),
              ("inches", "in"), ("inch", "in"),
+             # P51B16-A: electrical/land/heavy units stayed
+             # words ("five volt", "two tonne", "five acre")
+             # while "five kilogram" converted.
+             ("kilowatts?", "kW"), ("watts?", "W"),
+             ("volts?", "V"), ("amperes?", "A"),
+             ("hertz", "Hz"), ("newtons?", "N"),
+             ("joules?", "J"), ("calories", "cal"),
+             ("tonnes?", "tonne"), ("tons?", "tonne"),
+             ("quintals?", "quintal"), ("acres?", "acre"),
+             ("hectares?", "ha"),
              # P51B14-A: a spelled number before an abbreviated
              # unit stayed words ("ten cm", "ten km per hour")
              # while "ten centimeter" converted.
@@ -644,23 +768,13 @@ def _clock_units_dates(cleaned: str) -> str:
         r"\s+per\s+hour\b",
         lambda m: f"{_HI_NUMS[m.group(1).lower()]} km/h",
         cleaned, flags=re.IGNORECASE)
-    cleaned = re.sub(
-        rf"\b({hi_re2})\s+(kilometers?|kilometres?|meters?|"
-        r"metres?|centimeters?|centimetres?|feet|foot|"
-        r"inches|inch)\b",
-        lambda m: f"{_HI_NUMS[m.group(1).lower()]} "
-        + {"kilometer": "km", "kilometre": "km",
-           "meter": "m", "metre": "m",
-           "centimeter": "cm", "centimetre": "cm",
-           "feet": "ft", "foot": "ft"}.get(
-               m.group(2).lower().rstrip("s"), "in"),
-        cleaned, flags=re.IGNORECASE)
+    cleaned = _hindi_units(cleaned, hi_re2)
     cleaned = re.sub(
         rf"\b({hi_re2})\s+percent\b",
         lambda m: f"{_HI_NUMS[m.group(1).lower()]}%",
         cleaned, flags=re.IGNORECASE)
     cleaned = re.sub(
-        rf"\b({hi_re2})\s+(minute|minutes|ghanta|ghante)\b",
+        rf"\b({hi_re2})\s+(minute|minutes|second|seconds|ghanta|ghante)\b",
         lambda m: f"{_HI_NUMS[m.group(1).lower()]} {m.group(2)}",
         cleaned, flags=re.IGNORECASE)
     cleaned = re.sub(
@@ -724,6 +838,8 @@ def _clock_units_dates(cleaned: str) -> str:
         lambda m: f"{_HI_NUMS[m.group(1).lower()]} "
         f"{m.group(2).capitalize()}",
         cleaned, flags=re.IGNORECASE)
+    cleaned = _cardinal_dates(cleaned, spelled, tens, ones,
+                              month)
     # P51B14-A: "class twelfth" / "twelfth class" stayed
     # words while "class ten" converted.
     cleaned = re.sub(
@@ -738,19 +854,7 @@ def _clock_units_dates(cleaned: str) -> str:
         rf"\b({ord_re})\s+board\b",
         lambda m: f"{ordinal[m.group(1).lower()]}th board",
         cleaned, flags=re.IGNORECASE)
-    # P51B15-A: "page five" / "question three" / "roll
-    # number fifteen" stayed words while "page number ten"
-    # and "chapter three" converted.
-    section = ("chapter|page number|question number|"
-               "roll number|seat number|room number|"
-               "bus number|train number|page|question|part|"
-               "section|topic|step|rule|example|figure|table|"
-               "diagram|class|unit|lesson|exercise")
-    cleaned = re.sub(
-        rf"\b({section})\s+({'|'.join(spelled)})\b",
-        lambda m: f"{m.group(1)} "
-        f"{spelled[m.group(2).lower()]}",
-        cleaned, flags=re.IGNORECASE)
+    cleaned = _sections(cleaned, spelled, tens, ones)
     return cleaned
 
 
@@ -987,7 +1091,8 @@ def _spelled_maths(cleaned: str) -> str:
            r"point|squared|cubed|factorial|percent|degrees?|"
            # P51B15-A: "log ten" / "cos sixty" / "ten power
            # three" kept their number words.
-           r"to the power(?: of)?|power|sin|cos|tan|log|ln|"
+           r"to the power(?: of)?|power|sin|cos|tan|cosecant|"
+           r"cotangent|secant|cosec|sec|cot|log|ln|"  # P51B16-A
            r"mod|modulo")  # P51B11-A
     # P51B11-A: "one hundred percent" would land "One 100%".
     cleaned = re.sub(rf"\bone hundred\s+(?=(?:{_op})\b)", "100 ",

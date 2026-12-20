@@ -723,9 +723,15 @@ export function toolActivityLabel(name) {
     || raw.replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
       .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
       .replace(/[_-]+/g, ' ').trim().toLowerCase()
-      .replace(/\b(pdf|url|csv|api|sql|json|xml|html|http|ocr|tts|stt|mcp|sms|otp|gst|emi|docx|ai)\b/g,
-        (w) => w.toUpperCase());
-  return (l && l[0].toUpperCase() + l.slice(1)) || null;
+      .replace(/\b(pdf|url|csv|api|sql|json|xml|html|https|http|ocr|tts|stt|mcp|sms|otp|gst|emi|docx|pptx|xlsx|qr|ip|id|css|ui|os|cpu|gpu|ram|usb|png|jpg|jpeg|svg|mp3|mp4|pc|db|js|ai)(\d)?\b/g,
+        (w, a, d) => a.toUpperCase() + (d || ''))
+      .replace(/\b(you tube|whats app|o auth|wi fi|i phone|youtube|whatsapp|oauth|wifi|iphone)\b/g,
+        (w) => ({ youtube: 'YouTube', whatsapp: 'WhatsApp',
+          oauth: 'OAuth', wifi: 'WiFi', iphone: 'iPhone' })[w.replace(' ', '')])
+      .replace(/([a-z])3 d\b/g, '$1 3D')
+      .replace(/\b3 d\b/g, '3D'); // P51B16-A acronym/brand labels
+  return (l && (l.startsWith('iPhone') ? l
+    : l[0].toUpperCase() + l.slice(1))) || null;
 }
 
 function parseToolData(toolCall) {

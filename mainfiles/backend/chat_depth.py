@@ -254,7 +254,10 @@ _GENERIC_HEADINGS = frozenset({
     "components", "parts", "procedure", "method",
     "theorem", "law", "theory", "concept", "topic",
     "chapter", "unit", "lesson", "कारण", "प्रभाव",
-    "महत्व"})
+    "महत्व",
+    # P51B16-A: Analysis/Exercises/Revision/विशेषताएँ
+    # earned "Tell me more about Analysis" furniture chips.
+    "analysis", "exercises", "revision", "विशेषताएँ"})
 _GREETING_RE = re.compile(
     r"^(hi|hello|hey|namaste|good (?:morning|afternoon|evening)|"
     r"thanks|thank you|ok|okay|bye)[!. ]*$", re.IGNORECASE)
@@ -515,14 +518,28 @@ def clean_followups(chips: list[str], last_user: str,
         r"steps batao|simple english (?:mein|me)|"
         r"class \d+ level|board exam style|"
         r"(?:cbse|ncert) (?:pattern|ke hisaab)|"
-        r"sample paper)\b"
+        r"sample paper|"
+        # P51B16-A: other-language/one-line/table-bana-kar/
+        # formula-list/interview-style/level/similarities/
+        # cause-effect/saransh transforms dropped while
+        # Hindi/English twins passed.
+        r"(?:marathi|tamil|telugu|bengali|gujarati|punjabi|"
+        r"kannada|malayalam|odia|sanskrit) (?:mein|me) batao|"
+        r"(?:one|ek) line (?:mein|me) (?:batao|jawab)|"
+        r"table bana kar|formula list|interview style|"
+        r"(?:phd|research) (?:level|style)|similarities|"
+        r"cause (?:and )?effect|saransh (?:do|batao))\b"
         r"|(?:मुझे प्रश्न पूछो|प्रश्न पूछो|उदाहरण दो|तालिका बनाओ|"
         r"माइंड मैप बनाओ|तालिका में बताओ|"
         r"नोट्स बनाओ|प्रश्न बनाओ|आसान भाषा|बच्चों की तरह|"
         r"रटने की ट्रिक|लाभ और हानि|विस्तार से बताओ|"
         r"चित्र बनाओ|परीक्षा में कैसे|उदाहरण सहित|"
         r"रिवीजन (?:कराओ|करो)|"
-        r"अनुवाद करो|सारांश दो|अंतर बताओ)")  # no word-boundary: vowel signs are not word chars
+        r"अनुवाद करो|सारांश दो|अंतर बताओ|"
+        # P51B16-A: Hindi conclusion/definition/key-points/
+        # short/simple-language/hard-words transforms dropped.
+        r"निष्कर्ष बताओ|परिभाषा बताओ|महत्वपूर्ण बिंदु|"
+        r"संक्षेप में बताओ|सरल भाषा में बताओ|कठिन शब्द)")  # no word-boundary: vowel signs are not word chars
     code_transform = re.compile(
         r"\b(?:debug|optimize|optimise|comments?)\b[^.]*\bcode\b"
         r"|\bcode\b[^.]*\b(?:debug|optimize|optimise|comments?)\b")

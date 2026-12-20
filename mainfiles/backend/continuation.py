@@ -352,7 +352,7 @@ def _list_indent_join(tail: str, head: str,
     # previous item ("i. Firstii. Second", "\u0915) ...\u0916)")
     # while a)/1. items took their own line (JS already did
     # roman via \w+, so display and saved disagreed).
-    _item = (r"(?:[-*+]|\d+[.)]|"
+    _item = (r"(?:[-*+\u2022]|\d+[.)]|"  # P51B16-A bullet
              r"(?:i{1,3}|iv|v|vi{0,3}|ix|x)[.)]|[A-Za-z][.)]|"
              r"[\u0900-\u097f][.)]|\([A-Za-z0-9]+\))")
     if re.search(rf"(?:^|\n)\s*{_item}\s+\S", tail,
@@ -377,11 +377,17 @@ def _list_indent_join(tail: str, head: str,
                   r"Case|Method|Day|Level|Rule|Note|Figure|"
                   r"Table|Unit|Lesson|Section|Topic|चरण|प्रश्न|"
                   r"भाग|अध्याय|उदाहरण)")
+        # P51B16-A: word-number/letter labels glued too
+        # ("Step one: doStep two:", "Section A: xSection B:")
+        # and plain Q:/A:, Question:/Answer:, Note:/Warning:
+        # pairs glued while their bold twins took a line.
+        _num = (r"(?:\d+|[A-Za-z]|one|two|three|four|five|"
+                r"six|seven|eight|nine|ten)")
         _tail_label = re.search(
-            rf"(?:^|\n)\s*(?:\*\*)?({_label})\s+\d+\s*[:.)]",
+            rf"(?:^|\n)\s*(?:\*\*)?({_label})\s+{_num}\s*[:.)]",
             tail)
         _head_label = re.match(
-            rf"(?:\*\*)?({_label})\s+\d+\s*[:.)]", head)
+            rf"(?:\*\*)?({_label})\s+{_num}\s*[:.)]", head)
         if (_tail_label and _head_label and (
                 _tail_label.group(1).lower()
                 == _head_label.group(1).lower())
@@ -392,9 +398,61 @@ def _list_indent_join(tail: str, head: str,
                 and re.match(r"\*\*[^*\n]{1,40}:\*\*", head)
                 or re.search(r"(?:^|\n)\s*(?:Pros|Advantages):",
                              tail)
-                and re.match(r"(?:Cons|Disadvantages):", head)):
+                and re.match(r"(?:Cons|Disadvantages):", head)
+                or re.search(r"(?:^|\n)\s*(?:Q|Question):", tail)
+                and re.match(r"(?:A|Answer):", head)
+                or re.search(r"(?:^|\n)\s*Note:", tail)
+                and re.match(r"Warning:", head)):
             _joined = f"{tail}\n{head}"
     return _joined
+
+
+def _code_statement_join(prefix: str, text: str) -> bool:
+    # P51B16-A: a complete code statement glued the next
+    # statement onto its line ("print(1)print(2)",
+    # "x = 5y = 6" inside the fence) — broken code. A
+    # closing bracket/semicolon tail, or an assignment/
+    # keyword head after a value tail, proves a new line;
+    # a split word/expression ("pri"+"nt(1)",
+    # "foo("+"bar)") still glues exactly.
+    return bool(text and not prefix.endswith(("\n", " ", "\t"))
+                and (prefix[-1:] in ")]};"
+                     and re.match(r"[A-Za-z_#]", text)
+                     or prefix[-1:].isdigit()
+                     and re.match(
+                         r"(?:[A-Za-z_]\w*\s*=(?!=)|return\b|"
+                         r"if\b|for\b|while\b|def\b|class\b|"
+                         r"import\b|from\b|print\b)", text)))
+
+
+def _fence_join(prefix: str, continuation: str) -> str:
+    text = continuation
+    # A reopened fence (```python ...) inside the still-open
+    # block is a restart marker, not code: drop that line.
+    # A bare ``` is kept — it closes the block, as asked.
+    first, sep, rest = text.lstrip("\n").partition("\n")
+    match = _FENCE_LINE.match(first)
+    if match and match.group(2):
+        text = rest if sep else ""
+    text = _drop_repeated_tail(prefix, text)
+    # P51B11-A: a closing fence glued onto the last code
+    # line ("print(1)```") never closes the block, so the
+    # finished code rendered as still-open. The fence is
+    # its own line; code itself still glues exactly.
+    if _FENCE_LINE.match(text.strip()) \
+            and not prefix.endswith("\n"):
+        return prefix + "\n" + text.strip()
+    # P51B13-A: an indented next code line glued onto the
+    # cut line ("def f():" + "    return 1" in one line,
+    # a syntax error) — indent proves a new line.
+    if re.match(r"(?:\t| {2,})\S", text) \
+            and not prefix.endswith(("\n", " ")):
+        return prefix + "\n" + text
+    # Glue exactly where it stopped: a blank line here splits
+    # the cut line (range(\n\n10)) into a syntax error.
+    if _code_statement_join(prefix, text):
+        return prefix + "\n" + text
+    return prefix + text
 
 
 def join_continuation(prefix: str, continuation: str) -> str:
@@ -431,31 +489,7 @@ def join_continuation(prefix: str, continuation: str) -> str:
                 and _num.group(0).startswith(_digits.group(1)):
             return prefix[:_digits.start(1)] + continuation
     if unclosed_fence_language(prefix) is not None:
-        text = continuation
-        # A reopened fence (```python ...) inside the still-open
-        # block is a restart marker, not code: drop that line.
-        # A bare ``` is kept — it closes the block, as asked.
-        first, sep, rest = text.lstrip("\n").partition("\n")
-        match = _FENCE_LINE.match(first)
-        if match and match.group(2):
-            text = rest if sep else ""
-        text = _drop_repeated_tail(prefix, text)
-        # P51B11-A: a closing fence glued onto the last code
-        # line ("print(1)```") never closes the block, so the
-        # finished code rendered as still-open. The fence is
-        # its own line; code itself still glues exactly.
-        if _FENCE_LINE.match(text.strip()) \
-                and not prefix.endswith("\n"):
-            return prefix + "\n" + text.strip()
-        # P51B13-A: an indented next code line glued onto the
-        # cut line ("def f():" + "    return 1" in one line,
-        # a syntax error) — indent proves a new line.
-        if re.match(r"(?:\t| {2,})\S", text) \
-                and not prefix.endswith(("\n", " ")):
-            return prefix + "\n" + text
-        # Glue exactly where it stopped: a blank line here splits
-        # the cut line (range(\n\n10)) into a syntax error.
-        return prefix + text
+        return _fence_join(prefix, continuation)
     # FIX42-B: prose was always joined with a blank line, so a
     # reply cut mid-word/mid-sentence was SAVED as "Hello wor\n\nld"
     # / "The answer is\n\n42" while the screen showed the glued

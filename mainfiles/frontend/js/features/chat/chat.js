@@ -324,6 +324,7 @@ export function joinContinuation(prefix, continuation) { // P51B9-A P51B11-A
     text = dropRepeatedTail(text);
     if (fenceLine.test(text.trim()) && !prefix.endsWith('\n')) return `${prefix}\n${text.trim()}`;
     if (/^\s{2,}\S/.test(text) && !prefix.endsWith('\n')) return `${prefix}\n${text}`;
+    if (text && !/[\n \t]$/.test(prefix) && ((/[)\]};]$/.test(prefix) && /^[A-Za-z_#]/.test(text)) || (/\d$/.test(prefix) && /^(?:[A-Za-z_]\w*\s*=(?!=)|return\b|if\b|for\b|while\b|def\b|class\b|import\b|from\b|print\b)/.test(text)))) return `${prefix}\n${text}`; // P51B16-A complete statement
     return prefix + text;
   }
   const text = dropRepeatedTail(continuation);
@@ -352,9 +353,9 @@ export function joinContinuation(prefix, continuation) { // P51B9-A P51B11-A
   if (/^\d+\.$/.test(tail) && /^\d/.test(head)) return `${tail}${head}`;
   if (/(?:^|\n)\d{1,3}[.)]$/.test(tail) && /^[\p{L}\p{N}]/u.test(head)) return `${tail} ${head}`;
   if (tail.endsWith(' /') && /^\w/.test(head)) return `${tail} ${head}`;
-  if (/^(?:[-*+]|\w+[.)]|[\u0900-\u097f][.)]|\(\w+\))\s/.test(head) && /(?:^|\n)\s*(?:[-*+]|\w+[.)]|[\u0900-\u097f][.)]|\(\w+\))\s/.test(tail)) return `${tail}\n${text.replace(/^\n/, '')}`; // P51B14-A
+  if (/^(?:[-*+•]|\w+[.)]|[\u0900-\u097f][.)]|\(\w+\))\s/.test(head) && /(?:^|\n)\s*(?:[-*+•]|\w+[.)]|[\u0900-\u097f][.)]|\(\w+\))\s/.test(tail)) return `${tail}\n${text.replace(/^\n/, '')}`; // P51B14-A
   // P51B15-A mirror: labelled section glued ("Step 1: ..Step 2:").
-  if (!/^\s/.test(text)) { const L='(?:Step|Part|Chapter|Question|Example|Case|Method|Day|Level|Rule|Note|Figure|Table|Unit|Lesson|Section|Topic|चरण|प्रश्न|भाग|अध्याय|उदाहरण)'; const a=new RegExp(`(?:^|\\n)\\s*(?:\\*\\*)?(${L})\\s+\\d+\\s*[:.)]`,'i').exec(tail); const b=new RegExp(`^(?:\\*\\*)?(${L})\\s+\\d+\\s*[:.)]`,'i').exec(head); if ((a&&b&&a[1].toLowerCase()===b[1].toLowerCase())||(/(?:^|\n)\s*Q\.?\d+[.)]\s/.test(tail)&&/^Q\.?\d+[.)]\s/.test(head))||(/(?:^|\n)\s*\*\*[^*\n]{1,40}:\*\*/.test(tail)&&/^\*\*[^*\n]{1,40}:\*\*/.test(head))||(/(?:^|\n)\s*(?:Pros|Advantages):/.test(tail)&&/^(?:Cons|Disadvantages):/.test(head))) return `${tail}\n${head}`; }
+  if (!/^\s/.test(text)) { const L='(?:Step|Part|Chapter|Question|Example|Case|Method|Day|Level|Rule|Note|Figure|Table|Unit|Lesson|Section|Topic|चरण|प्रश्न|भाग|अध्याय|उदाहरण)'; const N='(?:\\d+|[A-Za-z]|one|two|three|four|five|six|seven|eight|nine|ten)'; const a=new RegExp(`(?:^|\\n)\\s*(?:\\*\\*)?(${L})\\s+${N}\\s*[:.)]`,'i').exec(tail); const b=new RegExp(`^(?:\\*\\*)?(${L})\\s+${N}\\s*[:.)]`,'i').exec(head); if ((a&&b&&a[1].toLowerCase()===b[1].toLowerCase())||(/(?:^|\n)\s*Q\.?\d+[.)]\s/.test(tail)&&/^Q\.?\d+[.)]\s/.test(head))||(/(?:^|\n)\s*\*\*[^*\n]{1,40}:\*\*/.test(tail)&&/^\*\*[^*\n]{1,40}:\*\*/.test(head))||(/(?:^|\n)\s*(?:Pros|Advantages):/.test(tail)&&/^(?:Cons|Disadvantages):/.test(head))||(/(?:^|\n)\s*(?:Q|Question):/.test(tail)&&/^(?:A|Answer):/.test(head))||(/(?:^|\n)\s*Note:/.test(tail)&&/^Warning:/.test(head))) return `${tail}\n${head}`; }
   if (/^\s{2,}\S/.test(text) && (tail.endsWith(':') || /^(?:return|pass|print)\b/.test(head))) return `${tail}\n${text}`;
   if (tail.endsWith(':') && /^(?:mailto|tel):$/i.test(token)) return `${tail}${head}`;
   if (/^[A-Za-z0-9_-]+\.$/.test(token) && /^(?:txt|pdf|py|js|html|css|json|csv|md|docx|xlsx|png|jpg|jpeg|zip)(?:\s|$|[.,;:!?])/i.test(head)) return `${tail}${head}`;
