@@ -39,13 +39,17 @@ def test_message_text_is_readable_size():
 
 def test_send_is_last_in_the_corner():
     controls = HTML[HTML.index('<div class="composer-controls">'):]
+    # P51B14-C: pin re-anchored to the FIX45 right cluster
+    # (meta, More, mic, Send); it still named the pre-FIX45 order
+    # and failed at HEAD 42b03b9f.
     order = [controls.index(token) for token in (
         'id="modelSelector"', 'id="attachBtn"', 'id="sourcesBtn"',
-        'id="composerMoreBtn"', 'class="composer-meta"', 'id="sendBtn"')]
+        'class="composer-meta"', 'id="composerMoreBtn"',
+        'id="micBtn"', 'id="sendBtn"')]
     assert order == sorted(order), order
     assert ".composer-meta{flex:0 1 auto;margin-left:auto;" in SECTION
     # Format joins the options, never appended after Send.
-    assert "controls.insertBefore(toggle, meta)" in FORMAT_JS
+    assert "controls.insertBefore(toggle, anchor)" in FORMAT_JS
     assert "controls?.appendChild(toggle);" in FORMAT_JS  # fallback only
 
 
