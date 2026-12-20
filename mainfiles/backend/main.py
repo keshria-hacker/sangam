@@ -196,6 +196,8 @@ def _desktop_warm_delay(seconds: float) -> float:
     SANGAM_WARM_DELAY overrides the added seconds (0 disables)."""
     import os as _os
 
+    if _os.environ.get("TEST_MODE") == "1":
+        return 0.0  # deterministic suite; deferred startup is inline
     try:
         override = float(_os.environ.get("SANGAM_WARM_DELAY") or "")
         return max(0.0, override)
@@ -869,7 +871,15 @@ def create_app() -> FastAPI:
         )
         # OPT-3 (D-OPT3-3): background Ollama status refresher — /health
         # serves the cached value and never blocks on the probe.
-        _ollama_task = _asyncio.create_task(_ollama_status_refresher())
+        async def _delayed_ollama_refresher() -> None:
+            # P51B24-D: the one unstaggered warm job — its first
+            # probe hit Ollama in the same seconds as first paint.
+            _or_delay = _desktop_warm_delay(8.0)
+            if _or_delay:
+                await _asyncio.sleep(_or_delay)
+            await _ollama_status_refresher()
+
+        _ollama_task = _asyncio.create_task(_delayed_ollama_refresher())
         # OPT-1 (D-OPT1-4): warm the code graph in the background so
         # the first user request after a restart usually finds a ready
         # graph. Best-effort daemon thread — never delays or fails

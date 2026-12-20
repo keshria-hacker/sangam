@@ -1649,7 +1649,98 @@ def _startup_log(state_dir: Path, phase: str) -> None:
         pass
 
 
-def _eval_js_async(window, script: str) -> None:
+class _JsDispatcher:
+    """One ordered, bounded worker for cosmetic JS injection.
+
+    P51B24-D (hang-fix regression): the first hang fix spawned a
+    thread per injection. Splash progress + maximize/restore
+    flapping could pile up unbounded threads all parked in
+    evaluate_js's no-timeout semaphore, and two parked injections
+    could land out of order (restore icon after maximize). One
+    worker keeps order; a keyed pending item is replaced by its
+    newest script (latest splash/maximized state wins); the queue
+    is capped and cosmetic overflow is dropped, never queued
+    forever behind a hung renderer."""
+
+    def __init__(self, max_pending: int = 16) -> None:
+        self._max = max_pending
+        self._lock = threading.Lock()
+        self._items: list = []
+        self._worker: threading.Thread | None = None
+
+    def submit(self, window, script: str, key: str | None = None) -> bool:
+        with self._lock:
+            if key is not None:
+                for i, (w, _s, k) in enumerate(self._items):
+                    if w is window and k == key:
+                        self._items[i] = (window, script, key)
+                        return True
+            if len(self._items) >= self._max:
+                return False  # cosmetic; drop, never pile up
+            self._items.append((window, script, key))
+            if self._worker is None or not self._worker.is_alive():
+                self._worker = threading.Thread(
+                    target=self._run, daemon=True,
+                    name="sangam-js-inject")
+                self._worker.start()
+            return True
+
+    def _run(self) -> None:
+        while True:
+            with self._lock:
+                if not self._items:
+                    return
+                window, script, _key = self._items.pop(0)
+            with contextlib.suppress(Exception):
+                window.evaluate_js(script)
+
+    def pending(self) -> int:
+        with self._lock:
+            return len(self._items)
+
+
+_JS_DISPATCHER = _JsDispatcher()
+
+
+class _TrailingThrottle:
+    """Leading + trailing throttle for per-pixel window events.
+
+    First call runs now; calls inside the interval collapse into
+    ONE trailing run, so the settled state (final DPI after a
+    drag to another monitor, final restore rectangle) is never
+    dropped the way a plain drop-throttle drops it."""
+
+    def __init__(self, interval: float, fn) -> None:
+        self._interval = interval
+        self._fn = fn
+        self._lock = threading.Lock()
+        self._last = 0.0
+        self._timer: threading.Timer | None = None
+
+    def call(self) -> None:
+        now = time.monotonic()
+        with self._lock:
+            wait = self._interval - (now - self._last)
+            if wait <= 0:
+                self._last = now
+                run = True
+            else:
+                run = False
+                if self._timer is None:
+                    self._timer = threading.Timer(wait, self._trailing)
+                    self._timer.daemon = True
+                    self._timer.start()
+        if run:
+            self._fn()
+
+    def _trailing(self) -> None:
+        with self._lock:
+            self._timer = None
+            self._last = time.monotonic()
+        self._fn()
+
+
+def _eval_js_async(window, script: str, key: str | None = None) -> None:
     """Fire-and-forget JS injection; never blocks the caller.
 
     pywebview's evaluate_js on Windows waits on a semaphore with NO
@@ -1659,14 +1750,9 @@ def _eval_js_async(window, script: str) -> None:
     renderer is CPU-starved — it can wait forever, freezing the
     window ("not responding") or stalling startup before load_url.
     Every shell injection is cosmetic (title bar, splash status,
-    maximized icon), so it runs on a daemon thread and the result
-    is discarded."""
-    def _run() -> None:
-        with contextlib.suppress(Exception):
-            window.evaluate_js(script)
-
-    threading.Thread(target=_run, daemon=True,
-                     name="sangam-js-inject").start()
+    maximized icon), so it goes through the bounded ordered
+    dispatcher and the result is discarded."""
+    _JS_DISPATCHER.submit(window, script, key)
 
 
 def _splash_status(window, text: str, kind: str = "progress") -> None:
@@ -1674,6 +1760,7 @@ def _splash_status(window, text: str, kind: str = "progress") -> None:
         window,
         "window.__sangamSplashStatus && "
         f"window.__sangamSplashStatus({json.dumps(text)}, {json.dumps(kind)})",
+        key="splash-status",
     )
 
 
@@ -2104,16 +2191,20 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
 
         def on_maximized():
             bridge.maximized = True
-            _eval_js_async(window, "window.__sangamSetMaximized && window.__sangamSetMaximized(true)")
+            _eval_js_async(window, "window.__sangamSetMaximized && window.__sangamSetMaximized(true)", key="maximized")
 
         def on_restored():
             bridge.maximized = False
-            _eval_js_async(window, "window.__sangamSetMaximized && window.__sangamSetMaximized(false)")
+            _eval_js_async(window, "window.__sangamSetMaximized && window.__sangamSetMaximized(false)", key="maximized")
 
         def on_closing():
-            geo = bridge.window_geometry() or {}
-            # Pre-maximize geometry captured at maximize time wins over
-            # the launch geometry (user may have resized since launch).
+            # P51B24-D: no window_geometry() here — on_closing runs
+            # ON the GUI thread and each property is an Invoke
+            # round-trip into that same thread's queue; a busy
+            # renderer could stall the close into "not responding".
+            # The throttled resized/moved capture (with trailing
+            # run) already tracks the settled ordinary rectangle.
+            geo = bridge.restore_geometry or geometry
             previous = bridge.restore_geometry or geometry
             save_window_state(
                 state_dir,
@@ -2131,13 +2222,29 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
                     backend_proc.terminate()
             lock.release()
 
+        # P51B24-D: moved/resized fire per pixel during a drag.
+        # The icon re-apply was unthrottled (GetDpiForWindow +
+        # SendMessage per pixel) and the geometry capture was a
+        # drop-throttle that could lose the settled rectangle.
+        # Both now lead+trail at 250ms: settled DPI/geometry land,
+        # the GUI never drowns in per-pixel work.
+        _icon_throttle = _TrailingThrottle(
+            0.25, lambda: apply_windows_window_icon(window, icon))
+
         def on_moved(*_args):
             # Dragged to a differently-scaled monitor: re-apply the
             # exact-DPI icon now, not at the next page load (the
             # same-DPI case is a cached no-op inside).
-            apply_windows_window_icon(window, icon)
+            _icon_throttle.call()
 
-        _geometry_gate = {"last": 0.0, "busy": False}
+        def _capture_geometry():
+            if bridge.maximized or bridge.fullscreen:
+                return
+            geo = bridge.window_geometry()
+            if _plausible_geometry(geo):
+                bridge.restore_geometry = geo
+
+        _geometry_throttle = _TrailingThrottle(0.25, _capture_geometry)
 
         def on_geometry_changed(*_args):
             # Maximizing through the OS (Win+Up, drag to the top edge,
@@ -2145,24 +2252,9 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
             # pre-maximize capture missed it and closing maximized
             # restored the stale launch geometry. Track the last
             # ordinary (not maximized/fullscreen) geometry instead.
-            if bridge.maximized or bridge.fullscreen:
-                return
-            # resized/moved fire per pixel during a drag and each
-            # handler thread does 4 Invoke round-trips into the GUI;
-            # unthrottled they pile up and lag the window into
-            # "not responding". Single-flight + 250ms throttle: the
-            # restore geometry only needs the settled rectangle.
-            now = time.monotonic()
-            if _geometry_gate["busy"] or now - _geometry_gate["last"] < 0.25:
-                return
-            _geometry_gate["busy"] = True
-            _geometry_gate["last"] = now
-            try:
-                geo = bridge.window_geometry()
-            finally:
-                _geometry_gate["busy"] = False
-            if _plausible_geometry(geo):
-                bridge.restore_geometry = geo
+            # Each capture does 4 Invoke round-trips into the GUI;
+            # throttled lead+trail, never per pixel.
+            _geometry_throttle.call()
 
         window.events.loaded += on_loaded
         with contextlib.suppress(Exception):
