@@ -1992,6 +1992,45 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "project/database/app is hard to undo — confirm "
         "the recipient/target first.",
     ),
+    (
+        # P51B23-E (final, small): last twins, allow-tier at
+        # base 2c51fa79 — message APIs (Textbelt, MessageBird,
+        # sms77/seven.io), metered spend on the cloud model
+        # doors (Azure OpenAI deployments, Bedrock HTTP
+        # invoke/converse, Vertex generateContent/predict;
+        # b22 covered the direct vendor APIs), Rev.ai/Murf
+        # speech spend, and Kestra execution create (the
+        # airflow/prefect automation-activation twin).
+        # Reads stay allowed: status/balance/models/voices/
+        # list endpoints are pinned in the test.
+        "shell-guard/email-spend-publish-delete-b23",
+        re.compile(
+            r"\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:textbelt\.com/text\b"
+            r"|api\.messagebird\.com/messages\b"
+            r"|(?:api\.sms77\.io|gateway\.seven\.io)/api/sms\b"
+            r"|[A-Za-z0-9\-]+\.openai\.azure\.com/openai/[^;&|]*/(?:chat/completions|responses|embeddings)\b"
+            r"|bedrock-runtime\.[A-Za-z0-9\-]+\.amazonaws\.com/model/[^;&|]*/(?:invoke|converse)(?:-with-response-stream)?\b"
+            r"|(?:[A-Za-z0-9\-]+-)?aiplatform\.googleapis\.com/[^;&|]*:(?:generateContent|predict|embedContent)\b"
+            r"|api\.rev\.ai/[^;&|]*/jobs\b"
+            r"|api\.murf\.ai/[^;&|]*/speech/generate\b)"
+            r"[^;&|]*(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)[^;&|]*"
+            r"(?:textbelt\.com/text\b"
+            r"|api\.messagebird\.com/messages\b"
+            r"|(?:api\.sms77\.io|gateway\.seven\.io)/api/sms\b"
+            r"|[A-Za-z0-9\-]+\.openai\.azure\.com/openai/[^;&|]*/(?:chat/completions|responses|embeddings)\b"
+            r"|bedrock-runtime\.[A-Za-z0-9\-]+\.amazonaws\.com/model/[^;&|]*/(?:invoke|converse)(?:-with-response-stream)?\b"
+            r"|(?:[A-Za-z0-9\-]+-)?aiplatform\.googleapis\.com/[^;&|]*:(?:generateContent|predict|embedContent)\b"
+            r"|api\.rev\.ai/[^;&|]*/jobs\b"
+            r"|api\.murf\.ai/[^;&|]*/speech/generate\b)"
+            r"|\bkestra\s+execution\s+create\b"),
+        "Sending email or a message, spending, publishing, "
+        "starting an automation/workflow or deleting a "
+        "project/database/app is hard to undo — confirm "
+        "the recipient/target first.",
+    ),
 ]
 
 # P51B2-C: safe mentions (one echo/grep/cat segment, no

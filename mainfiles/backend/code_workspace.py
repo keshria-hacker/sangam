@@ -693,6 +693,15 @@ _SECRET_PATTERNS = [
         r"|\boa_(?:prod|sand)_[A-Za-z0-9_\-]{20,}"
         r"|\bdb-(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{28,}"
         r"|\bKEY[0-9a-f]{48}\b"
+        # P51B23-E parity: DeepL <uuid>:fx, Deno ddp_, Airtable
+        # pat<id>.<hex>, Postman PMAK-, Cal cal_live_, Dub dub_
+        # rode through every list (cal_live_ code-gate only).
+        r"|\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:fx\b"
+        r"|\bddp_(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{20,}"
+        r"|\bpat(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{14,}\.[0-9a-f]{32,}\b"
+        r"|\bPMAK-[0-9a-f]{24,}-[0-9a-f]{32,}\b"
+        r"|\bcal_live_(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{20,}"
+        r"|\bdub_(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{20,}"
         r"|\bsecret-token:[A-Za-z0-9_\-]{20,}"
         r"|://:[^/\s@]+@")),
     ("bearer-token", re.compile(
