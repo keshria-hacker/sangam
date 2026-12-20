@@ -57,6 +57,7 @@ html{transition:background var(--dur-med) var(--ease);}
   --z-top:20000;
 
   --font-scale:1;
+  --u:var(--ui-scale,1);
   --line-height:1.55; /* P38-CUSTOMIZE line-spacing setting */
   --line-height-prose:1.7;
   --chat-max-w:820px;
@@ -69,18 +70,18 @@ html{transition:background var(--dur-med) var(--ease);}
      always used with --font-scale. --text-prose* hold the fluid Markdown
      clamps verbatim. Internal tokens (not in the overridable THEME_TOKENS
      set — see D-P0X-3). */
-  --text-micro:9px;
-  --text-label:11px; /* P11-UI4: 10px was below comfortable reading size */
-  --text-xs:11px;
-  --text-meta:12px;
-  --text-sm:13px;
-  --text-body:14px;
-  --text-base:15px;
-  --text-input-mobile:16px; /* iOS Safari auto-zooms inputs below 16px (P7-2b) */
-  --text-title:17px;
-  --text-heading:20px;
-  --text-display:24px;
-  --text-hero:32px;
+  --text-micro:calc(9px*var(--u));
+  --text-label:calc(11px*var(--u)); /* P11-UI4: 10px was below comfortable reading size */
+  --text-xs:calc(11px*var(--u));
+  --text-meta:calc(12px*var(--u));
+  --text-sm:calc(13px*var(--u));
+  --text-body:calc(14px*var(--u));
+  --text-base:calc(15px*var(--u));
+  --text-input-mobile:max(16px,calc(16px*var(--u))); /* iOS Safari auto-zooms inputs below 16px (P7-2b) */
+  --text-title:calc(17px*var(--u));
+  --text-heading:calc(20px*var(--u));
+  --text-display:calc(24px*var(--u));
+  --text-hero:calc(32px*var(--u));
   --text-prose:clamp(13px, 14.5px + 0.25vw, 16px);
   --text-prose-h1:clamp(1.75rem, 1.6rem + 1.5vw, 2.5rem);
   --text-prose-h2:clamp(1.5rem, 1.35rem + 1vw, 2rem);
@@ -96,25 +97,25 @@ html{transition:background var(--dur-med) var(--ease);}
      --space-px is the hairline exception for border-adjacent 1px values.
      Odd literals round half-up to the nearest even step (±1px). */
   --space-px:1px;
-  --space-1:2px;
-  --space-2:4px;
-  --space-3:6px;
-  --space-4:8px;
-  --space-5:10px;
-  --space-6:12px;
-  --space-7:14px;
-  --space-8:16px;
-  --space-9:18px;
-  --space-10:20px;
-  --space-11:22px;
-  --space-12:24px;
-  --space-13:26px;
-  --space-14:28px;
-  --space-15:30px;
-  --space-16:32px;
-  --space-18:36px;
-  --space-20:40px;
-  --space-24:48px;
+  --space-1:calc(2px*var(--u));
+  --space-2:calc(4px*var(--u));
+  --space-3:calc(6px*var(--u));
+  --space-4:calc(8px*var(--u));
+  --space-5:calc(10px*var(--u));
+  --space-6:calc(12px*var(--u));
+  --space-7:calc(14px*var(--u));
+  --space-8:calc(16px*var(--u));
+  --space-9:calc(18px*var(--u));
+  --space-10:calc(20px*var(--u));
+  --space-11:calc(22px*var(--u));
+  --space-12:calc(24px*var(--u));
+  --space-13:calc(26px*var(--u));
+  --space-14:calc(28px*var(--u));
+  --space-15:calc(30px*var(--u));
+  --space-16:calc(32px*var(--u));
+  --space-18:calc(36px*var(--u));
+  --space-20:calc(40px*var(--u));
+  --space-24:calc(48px*var(--u));
   --bg-secondary:var(--bg-surface);
   --bg-tertiary:var(--bg-elevated-2);
   --shadow-lg:var(--shadow-3);
@@ -7750,3 +7751,28 @@ h4{font-size:var(--text-body);font-weight:600;line-height:1.4;}
   .composer-controls:has(>[data-format-toggle]) .composer-more-btn{
     min-width:40px;padding-inline:var(--space-1);}
 }
+
+/* P51B9-C: probe_p51b9_c_ui. */
+body .sp-actions{flex-wrap:wrap;}
+.sg-segmented{flex-wrap:wrap;max-width:100%;}
+.sg-preset-grid{grid-template-columns:repeat(auto-fill,minmax(min(150px,100%),1fr))}
+@media (max-width:640px){
+body[data-pref-composer-density] .composer-controls{gap:0;}
+body[data-pref-composer-density="roomy"] .composer,body .composer{padding-inline:min(var(--space-4),8px);}
+body[data-pref-accessibility-mode="true"] :is(button,select,input:not([type="checkbox"],[type="radio"],[type="range"],[type="color"],[type="file"],[type="hidden"])){min-height:44px;}
+body[data-pref-accessibility-mode="true"] .composer-controls :is(button,input,select){min-height:40px;}
+body .composer-wrap{padding-inline:min(var(--space-3),6px);}
+body .composer-controls:has(>[data-format-toggle]){gap:0;}}
+@media (min-width:381px) and (max-width:640px){
+body[data-pref-accessibility-mode="true"] .composer-controls :is(button,input,select){min-height:44px;}}
+@media (max-width:340px){
+body[data-pref-composer-density="roomy"] .composer,body .composer{padding-inline:min(var(--space-3),6px);}
+body .composer-wrap{padding-inline:min(var(--space-2),4px);}
+body .composer-controls:has(>[data-format-toggle]) .model-selector-btn{padding-inline:4px;}
+body .composer-controls .composer-more-btn .pill-label{display:none;}
+body .composer-controls .composer-more-btn{padding-inline:4px;}}
+@media (min-width:641px){
+body[data-pref-accessibility-mode="true"] .composer-controls .pill-control{min-height:40px;}
+.composer-controls:has(>[data-format-toggle]){flex-wrap:nowrap;}
+.composer-controls:has(>[data-format-toggle]) .model-selector{flex:1 1 auto;min-width:0;}
+body:not([data-pref-composer-density="compact"]) .composer-controls .pill-control{height:36px;}}
