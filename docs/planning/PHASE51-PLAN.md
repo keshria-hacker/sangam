@@ -51,3 +51,11 @@ Push/ZIP only on fresh owner word; flagged decisions his (voice cloning,
 FaceSwap, own-app analytics, OS tweaking); no API keys in chat;
 owner laptop/phone retest is the real proof; no zero-defect claim.
  Desktop window: custom minimal title bar with minimize/maximize/close (cross) buttons in deliberate place, too-much-minimal interface like VS Code / Claude desktop / ChatGPT desktop, premium calm (owner 2026-12-20 00:10 IST).
+## Future requirement — live conference (owner 2026-12-20: SKIP for now)
+Recorded only, do NOT build now. First make perfect everything owner
+already asked (desktop launch, Chrome merged tab row, current logo,
+cleanup, code complete/Run plain, features working). Live conference
+(real-time multi-party audio/video) returns as a later-phase
+requirement when owner says so; safety gates then: explicit consent
+to join/record, no silent recording, approval on invite/share,
+local-first where possible.
