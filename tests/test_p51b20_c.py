@@ -38,7 +38,7 @@ def test_tint_tab_bar_has_strength_scaled_base_underlay():
     # tab-bar strength so strength 0 stays invisible (owner law:
     # transparent strip by default is untouched — tint is opt-in).
     assert ("linear-gradient(color-mix(in srgb, var(--accent) "
-            "calc(var(--tab-bar-opacity,1) * 18%), transparent)") in CSS
+            "calc(var(--tab-bar-opacity,1) * 15%), transparent)") in CSS  # P51B21-C
     assert ("linear-gradient(color-mix(in srgb, var(--bg-base) "
             "calc(var(--tab-bar-opacity,1) * 72%), transparent)") in CSS
     tint = CSS.index('body[data-pref-tab-bar-style="tint"] .tab-strip')
