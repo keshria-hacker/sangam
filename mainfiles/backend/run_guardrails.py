@@ -2197,6 +2197,23 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "sending a WhatsApp message or a PayPal order is "
         "hard to undo — confirm the recipient first.",
     ),
+    (
+        # P51B29-E: PayPal payouts and invoicing invoices POSTs
+        # were allow-tier beside the b28 PayPal checkout-orders
+        # twin (probed live). Reads stay allowed.
+        "shell-guard/message-spend-b29",
+        re.compile(
+            r"\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"api(?:-m)?\.paypal\.com/[^;&|]*/"
+            r"(?:payments/payouts|invoicing/invoices)\b"
+            r"[^;&|]*(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)[^;&|]*"
+            r"api(?:-m)?\.paypal\.com/[^;&|]*/"
+            r"(?:payments/payouts|invoicing/invoices)\b"),
+        "Sending a PayPal payout or invoice is hard to undo "
+        "— confirm the recipient first.",
+    ),
 ]
 
 # P51B2-C: safe mentions (one echo/grep/cat segment, no
