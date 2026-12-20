@@ -455,7 +455,7 @@ async def validate_upload_file(  # noqa: PLR0912, PLR0913 — one consolidated
 
     1. filename sanitise (letters/marks/numbers of any script plus
        ``._-`` kept, anything else becomes ``_``); an empty/``.``
-       name is 400 "A valid filename is required".
+       name is 400 "Give the file a proper name first.".
     2. extension allowlist → 415 ``Unsupported {kind} type: .{ext}.
        {surface} accepts {accepted}.`` plus the optional ``hint``.
     3. strict Content-Length pre-check (D-STAB6-4, now on both
@@ -487,7 +487,7 @@ async def validate_upload_file(  # noqa: PLR0912, PLR0913 — one consolidated
     """
     filename = Path(file.filename or "upload").name
     if not filename or filename == ".":
-        raise HTTPException(status_code=400, detail="A valid filename is required")
+        raise HTTPException(status_code=400, detail="Give the file a proper name first.")
     # Prevent path traversal via ..\ or ../ sequences in the filename.
     # P51B4-B: keep the customer's own script in the name (a Hindi
     # filename used to become "___________.png"); separators and
