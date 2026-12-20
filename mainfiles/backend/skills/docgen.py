@@ -41,12 +41,16 @@ _ET.register_namespace("p", "http://schemas.openxmlformats.org/presentationml/20
 _ET.register_namespace("r", "http://schemas.openxmlformats.org/officeDocument/2006/relationships")
 _XML_SPACE = "{http://www.w3.org/XML/1998/namespace}space"
 
-EXTENSIONS = {"docx": "docx", "xlsx": "xlsx", "pptx": "pptx", "pdf": "pdf"}
+EXTENSIONS = {"docx": "docx", "xlsx": "xlsx", "pptx": "pptx", "pdf": "pdf",
+              "md": "md", "txt": "txt", "html": "html"}
 MEDIA_TYPES = {
     "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
     "pdf": "application/pdf",
+    "md": "text/markdown; charset=utf-8",
+    "txt": "text/plain; charset=utf-8",
+    "html": "text/html; charset=utf-8",
 }
 
 
@@ -302,12 +306,86 @@ GENERATORS = {
 }
 
 
+# ------------------------------------------------- plain formats (P51-C)
+# Markdown / plain text / HTML need no engine and no model: a customer
+# asking for a simple file gets one, in their own language, instead of
+# "Unsupported format". Rows become a table where the format has one.
+
+def _plain_lines(title, sections, rows):
+    lines = [title or "Document", ""]
+    for sec in sections or []:
+        if sec.get("heading"):
+            lines += [sec["heading"], ""]
+        if sec.get("body"):
+            lines += [sec["body"], ""]
+    for row in rows or []:
+        lines.append("\t".join("" if c is None else str(c) for c in row))
+    return lines
+
+
+def generate_md(title, sections=None, rows=None) -> bytes:
+    out = [f"# {title or 'Document'}", ""]
+    for sec in sections or []:
+        if sec.get("heading"):
+            out += [f"## {sec['heading']}", ""]
+        if sec.get("body"):
+            out += [sec["body"], ""]
+    rows = [r for r in (rows or []) if r]
+    if rows:
+        width = max(len(r) for r in rows)
+        def _row(r):
+            cells = ["" if c is None else str(c).replace("|", "\\|")
+                     for c in list(r) + [""] * (width - len(r))]
+            return "| " + " | ".join(cells) + " |"
+        out += [_row(rows[0]), "|" + " --- |" * width]
+        out += [_row(r) for r in rows[1:]]
+    return ("\n".join(out).rstrip() + "\n").encode("utf-8")
+
+
+def generate_txt(title, sections=None, rows=None) -> bytes:
+    return ("\n".join(_plain_lines(title, sections, rows)).rstrip()
+            + "\n").encode("utf-8")
+
+
+def generate_html(title, sections=None, rows=None) -> bytes:
+    from html import escape as _h
+
+    parts = ["<!DOCTYPE html>", '<html lang="en">', "<head>",
+             '<meta charset="utf-8">',
+             f"<title>{_h(title or 'Document')}</title>", "</head>",
+             "<body>", f"<h1>{_h(title or 'Document')}</h1>"]
+    for sec in sections or []:
+        if sec.get("heading"):
+            parts.append(f"<h2>{_h(sec['heading'])}</h2>")
+        if sec.get("body"):
+            for para in str(sec["body"]).split("\n\n"):
+                if para.strip():
+                    parts.append(f"<p>{_h(para.strip())}</p>")
+    rows = [r for r in (rows or []) if r]
+    if rows:
+        parts.append("<table>")
+        for i, row in enumerate(rows):
+            tag = "th" if i == 0 else "td"
+            cells = "".join(
+                f"<{tag}>{_h('' if c is None else str(c))}</{tag}>"
+                for c in row)
+            parts.append(f"<tr>{cells}</tr>")
+        parts.append("</table>")
+    parts += ["</body>", "</html>", ""]
+    return "\n".join(parts).encode("utf-8")
+
+
 def generate_document(fmt: str, title: str,
                       sections: list[dict] | None = None,
                       rows: list[list] | None = None) -> bytes:
     fmt = (fmt or "").lower()
+    if fmt in ("md", "txt", "html"):
+        return {"md": generate_md, "txt": generate_txt,
+                "html": generate_html}[fmt](title, sections, rows)
     if fmt not in GENERATORS:
-        raise ValueError(f"Unsupported format: {fmt}")
+        raise ValueError(
+            f"Unsupported format: {fmt}. Sangam can make "
+            "docx, xlsx, pptx, pdf, md, txt and html files.")
     if fmt == "xlsx":
         return generate_xlsx(title, rows)
     return GENERATORS[fmt](title, sections)
@@ -461,6 +539,16 @@ def edit_document(fmt: str, data: bytes, find: str,
         raise TypeError("document bytes are required")
     if not data:
         raise ValueError("document is empty")
+    if fmt in ("md", "txt", "html"):
+        # P51-C: plain formats edit as text; invalid UTF-8 is a plain
+        # error, never a mangled file.
+        try:
+            text = bytes(data).decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise ValueError(
+                f"this {fmt} file is not readable UTF-8 text") from exc
+        count = text.count(find)
+        return text.replace(find, replace).encode("utf-8"), count
     if fmt == "docx":
         return _edit_zip_xml(bytes(data), ["word/document.xml"], find,
                              replace, (f"{_W}p", f"{_W}t"))

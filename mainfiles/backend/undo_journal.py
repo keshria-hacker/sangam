@@ -321,7 +321,15 @@ def scrub_payload(value: Any, _key: str = "", _depth: int = 0,
             # tokens (token_count, max_tokens) is bookkeeping,
             # not a credential (workflows precedent) — redacting
             # it made undo restore a marker over a plain number.
-            if isinstance(item, (int, float)) \
+            # P51-C: after_fingerprint is Sangam's own undo state
+            # hash (64 hex), not a biometric fingerprint. The bare
+            # "fingerprint" secret rule redacted it at journal time,
+            # so every fingerprint-guarded undo refused with
+            # "changed since" even when nothing had changed.
+            if name == "after_fingerprint" and isinstance(item, str) \
+                    and re.fullmatch(r"[0-9a-f]{64}", item):
+                out[name] = item
+            elif isinstance(item, (int, float)) \
                     and not isinstance(item, bool) \
                     and re.search(
                         r"(?i)(?:^|[_-])(?:count|counts|limit|limits|"

@@ -82,6 +82,7 @@ from ..voice import (
     list_voices,
     synthesize,
     transcribe,
+    transcribe_dictation,
     voice_status,
 )
 from .common import router
@@ -276,13 +277,20 @@ async def speech_to_text(
     language: str | None = Form(default=None),
     cleanup: bool = Form(default=False),
     custom_words: str | None = Form(default=None),
+    translate_to_english: bool = Form(default=False),
 ):
     """Transcribe an uploaded audio clip (webm/wav/mp3/ogg/m4a).
 
     P16-REF2: optional dictation cleanup (spoken punctuation, filler
     removal) and your-words replacements, deterministic on this
     computer. The raw transcript rides along when cleanup changes
-    anything, so nothing is hidden."""
+    anything, so nothing is hidden.
+
+    P51-C voice-note dictation: translate_to_english asks the speech
+    engine itself to turn Hindi/Hinglish speech into clean English
+    prompt text (editable in the composer before sending). Engines
+    that cannot translate return the words as heard plus a plain
+    translation_note — never an invented translation."""
     _require_voice()
     filename = (file.filename or "audio.webm").rsplit("/", 1)[-1]
     limit = settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024
@@ -311,10 +319,13 @@ async def speech_to_text(
             raise HTTPException(status_code=422, detail=str(exc)) from exc
     try:
         async with _local_engine_scope(request, db):
-            text = await run_in_threadpool(
-                lambda: transcribe(data, filename, language=hint))
+            heard = await run_in_threadpool(
+                lambda: transcribe_dictation(
+                    data, filename, language=hint,
+                    translate_to_english=translate_to_english))
     except VoiceError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+    text = heard["text"]
     from ..analytics import events as _ae, optional_user_id, record_event as _record
 
     _uid = await optional_user_id(request, db)
@@ -325,6 +336,11 @@ async def speech_to_text(
         db, _uid, modality="voice_stt", provider="voice",
         estimated_cost_usd=None)
     out = {"text": text, **({"language_hint": hint} if hint else {})}
+    if translate_to_english:
+        out["translated"] = heard["translated"]
+        out["language"] = heard["language"]
+        if heard["translation_note"]:
+            out["translation_note"] = heard["translation_note"]
     if cleanup or custom_words:
         from ..voice.dictation_cleanup import clean_dictation
 
