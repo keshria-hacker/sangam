@@ -456,6 +456,154 @@ def _ratio_time_units(cleaned: str) -> str:
     return cleaned
 
 
+def _clock_units_dates(cleaned: str) -> str:
+    # P51B13-A: Hindi/English clock phrases stayed words
+    # ("saadhe paanch baje", "dhai baje", "half past five",
+    # "quarter to six") while "five thirty pm" converted;
+    # spelled units ("five kilogram", "60 kilograms",
+    # "5 square meter"), ordinal dates ("twenty first
+    # january") and chapter/class numbers likewise.
+    hi_hour = {w: _HI_NUMS[w] for w in [
+        "ek", "do", "teen", "chaar", "paanch", "chhe", "saat",
+        "aath", "nau", "das", "gyarah", "barah"]}
+    en_hour = {w: _EN_NUMS[w] for w in [
+        "one", "two", "three", "four", "five", "six", "seven",
+        "eight", "nine", "ten", "eleven", "twelve"]}
+    hi_re, en_re = "|".join(hi_hour), "|".join(en_hour)
+    cleaned = re.sub(r"\b(?:dhai|dedh)\s+baje\b",
+                     lambda m: ("2:30" if m.group(0).lower()
+                                .startswith("dh") else "1:30")
+                     + " baje", cleaned, flags=re.IGNORECASE)
+    for word, minute in (("saadhe|saade|sadhe", 30),
+                         ("sava|sawa", 15)):
+        cleaned = re.sub(
+            rf"\b(?:{word})\s+({hi_re})\s+baje\b",
+            lambda m, minute=minute:
+            f"{hi_hour[m.group(1).lower()]}:{minute} baje",
+            cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(
+        rf"\bpaune\s+({hi_re})\s+baje\b",
+        lambda m: f"{(hi_hour[m.group(1).lower()] - 2) % 12 + 1}"
+        ":45 baje", cleaned, flags=re.IGNORECASE)
+    dev = {"एक": 1, "दो": 2, "तीन": 3, "चार": 4, "पांच": 5,
+           "पाँच": 5, "छह": 6, "सात": 7, "आठ": 8, "नौ": 9,
+           "दस": 10, "ग्यारह": 11, "बारह": 12}
+    dev_re = "|".join(dev)
+    cleaned = re.sub(r"(?:ढाई|डेढ़)\s+बजे",
+                     lambda m: ("2:30" if m.group(0).startswith("ढ")
+                                else "1:30") + " बजे", cleaned)
+    for word, minute in (("साढ़े", 30), ("सवा", 15)):
+        cleaned = re.sub(
+            rf"{word}\s+({dev_re})\s+बजे",
+            lambda m, minute=minute:
+            f"{dev[m.group(1)]}:{minute} बजे", cleaned)
+    cleaned = re.sub(
+        rf"पौने\s+({dev_re})\s+बजे",
+        lambda m: f"{(dev[m.group(1)] - 2) % 12 + 1}:45 बजे",
+        cleaned)
+    for word, minute in (("half past", 30), ("quarter past", 15)):
+        cleaned = re.sub(
+            rf"\b{word}\s+({en_re}|\d{{1,2}})\b",
+            lambda m, minute=minute:
+            f"{en_hour.get(m.group(1).lower(), m.group(1))}"
+            f":{minute}", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(
+        rf"\bquarter to\s+({en_re}|\d{{1,2}})\b",
+        lambda m: f"{(int(en_hour.get(m.group(1).lower(), m.group(1))) - 2) % 12 + 1}:45",
+        cleaned, flags=re.IGNORECASE)
+    mins = {"five": 5, "ten": 10, "fifteen": 15, "twenty": 20,
+            "twenty five": 25}
+    min_re = "|".join(sorted(mins, key=len, reverse=True))
+    cleaned = re.sub(
+        rf"\b({min_re}|\d{{1,2}})\s+minutes? past\s+"
+        rf"({en_re}|\d{{1,2}})\b",
+        lambda m: f"{en_hour.get(m.group(2).lower(), m.group(2))}"
+        f":{(mins[m.group(1).lower()] if m.group(1).lower() in mins else int(m.group(1))):02d}",
+        cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(
+        rf"\b({min_re}|\d{{1,2}})\s+minutes? to\s+"
+        rf"({en_re}|\d{{1,2}})\b",
+        lambda m: f"{(int(en_hour.get(m.group(2).lower(), m.group(2))) - 2) % 12 + 1}:"
+        f"{60 - (mins[m.group(1).lower()] if m.group(1).lower() in mins else int(m.group(1))):02d}",
+        cleaned, flags=re.IGNORECASE)
+    # Units: square/cubic first, then plain, digit or spelled.
+    units = [("square kilometers?", "km\u00b2"),
+             ("square kilometres?", "km\u00b2"),
+             ("square centimeters?", "cm\u00b2"),
+             ("square centimetres?", "cm\u00b2"),
+             ("square meters?", "m\u00b2"),
+             ("square metres?", "m\u00b2"),
+             ("cubic centimeters?", "cm\u00b3"),
+             ("cubic centimetres?", "cm\u00b3"),
+             ("cubic meters?", "m\u00b3"),
+             ("cubic metres?", "m\u00b3"),
+             ("kilograms?", "kg"), ("milligrams?", "mg"),
+             ("grams?", "g"), ("kilometers?", "km"),
+             ("kilometres?", "km"), ("centimeters?", "cm"),
+             ("centimetres?", "cm"), ("millimeters?", "mm"),
+             ("millimetres?", "mm"), ("meters?", "m"),
+             ("metres?", "m"), ("milliliters?", "ml"),
+             ("millilitres?", "ml"), ("liters?", "L"),
+             ("litres?", "L"), ("feet", "ft"), ("foot", "ft"),
+             ("inches", "in"), ("inch", "in")]
+    tens = {"twenty": 20, "thirty": 30, "forty": 40, "fifty": 50,
+            "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90}
+    ones = {w: _EN_NUMS[w] for w in [
+        "one", "two", "three", "four", "five", "six", "seven",
+        "eight", "nine"]}
+    spelled = {**_EN_NUMS, **tens}
+    for pattern, mark in units:
+        cleaned = re.sub(rf"(?<=\d\s){pattern}\b", mark,
+                         cleaned, flags=re.IGNORECASE)
+        cleaned = re.sub(
+            rf"\b({'|'.join(tens)})\s+({'|'.join(ones)})\s+"
+            rf"(?:{pattern})\b",
+            lambda m, mark=mark:
+            f"{tens[m.group(1).lower()] + ones[m.group(2).lower()]}"
+            f" {mark}", cleaned, flags=re.IGNORECASE)
+        cleaned = re.sub(
+            rf"\b({'|'.join(spelled)})\s+(?:{pattern})\b",
+            lambda m, mark=mark:
+            f"{spelled[m.group(1).lower()]} {mark}",
+            cleaned, flags=re.IGNORECASE)
+    # Ordinal dates and numbered sections; "first rank" and
+    # "class mein" stay words (a month/section anchors it).
+    ordinal = {"first": 1, "second": 2, "third": 3, "fourth": 4,
+               "fifth": 5, "sixth": 6, "seventh": 7, "eighth": 8,
+               "ninth": 9, "tenth": 10, "eleventh": 11,
+               "twelfth": 12, "thirteenth": 13, "fourteenth": 14,
+               "fifteenth": 15, "sixteenth": 16,
+               "seventeenth": 17, "eighteenth": 18,
+               "nineteenth": 19, "twentieth": 20,
+               "twenty first": 21, "twenty second": 22,
+               "twenty third": 23, "twenty fourth": 24,
+               "twenty fifth": 25, "twenty sixth": 26,
+               "twenty seventh": 27, "twenty eighth": 28,
+               "twenty ninth": 29, "thirtieth": 30,
+               "thirty first": 31}
+    ord_re = "|".join(sorted(ordinal, key=len, reverse=True))
+    month = ("january|february|march|april|may|june|july|"
+             "august|september|october|november|december")
+    cleaned = re.sub(
+        rf"\b({ord_re})\s+({month})\b",
+        lambda m: f"{ordinal[m.group(1).lower()]} "
+        f"{m.group(2).capitalize()}",
+        cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(
+        rf"\b({month})\s+({ord_re})\b",
+        lambda m: f"{m.group(1).capitalize()} "
+        f"{ordinal[m.group(2).lower()]}",
+        cleaned, flags=re.IGNORECASE)
+    section = ("chapter|page number|question number|class|"
+               "unit|lesson|exercise")
+    cleaned = re.sub(
+        rf"\b({section})\s+({'|'.join(spelled)})\b",
+        lambda m: f"{m.group(1)} "
+        f"{spelled[m.group(2).lower()]}",
+        cleaned, flags=re.IGNORECASE)
+    return cleaned
+
+
 def _greek_and_letters(cleaned: str) -> str:
     # P51B12-A: "sin theta", "alpha plus beta", "mu equals 5",
     # "a square plus b square", "capital c / small b", a
@@ -467,6 +615,89 @@ def _greek_and_letters(cleaned: str) -> str:
              "mu": "\u03bc", "omega": "\u03c9", "pi": "\u03c0",
              "phi": "\u03c6", "sigma": "\u03c3"}
     names = "|".join(greek)
+    # P51B13-A: "sin square theta plus cos square theta"
+    # half-converted (second theta stayed a word); set/log/
+    # root/infinity forms stayed words beside converted twins.
+    cleaned = re.sub(
+        rf"\b(sin|cos|tan|cot|sec|cosec)\s+(?:square|squared)\s+"
+        rf"({names}|[A-Za-z])(?![A-Za-z])",
+        lambda m: f"{m.group(1).lower()}\u00b2 "
+        f"{greek.get(m.group(2).lower(), m.group(2))}",
+        cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(
+        r"\blog base\s+(\d+|zero|one|two|three|four|five|six|"
+        r"seven|eight|nine|ten)\b",
+        lambda m: "log" + "".join(
+            "\u2080\u2081\u2082\u2083\u2084\u2085\u2086"
+            "\u2087\u2088\u2089"[int(d)] for d in str(
+                _EN_NUMS.get(m.group(1).lower(), m.group(1)))),
+        cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\bnatural log of\s+(?=[A-Za-z(])", "ln ",
+                     cleaned, flags=re.IGNORECASE)
+    en = "|".join(_EN_NUMS)
+    cleaned = re.sub(
+        rf"\b(square|cube) root of\s+({en})\b",
+        lambda m: ("\u221a" if m.group(1).lower() == "square"
+                   else "\u221b")
+        + str(_EN_NUMS[m.group(2).lower()]),
+        cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(
+        rf"\broot\s+({en})\b(?=\s+(?:plus|minus|equals)\b|$)",
+        lambda m: "\u221a" + str(_EN_NUMS[m.group(1).lower()]),
+        cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(
+        rf"\b(plus|minus|equals)\s+root\s+({en})\b",
+        lambda m: f"{m.group(1)} \u221a"
+        f"{_EN_NUMS[m.group(2).lower()]}",
+        cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(
+        rf"\b({en})\s+raise to(?: the)?(?: power)?\s+({en})\b",
+        lambda m: f"{_EN_NUMS[m.group(1).lower()]} ^ "
+        f"{_EN_NUMS[m.group(2).lower()]}",
+        cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(
+        r"(?<![A-Za-z])([A-Za-z])\s+(union|intersection)\s+"
+        r"([A-Za-z])(?![A-Za-z])",
+        lambda m: f"{m.group(1)} "
+        f"{'\u222a' if m.group(2).lower() == 'union' else '\u2229'}"
+        f" {m.group(3)}", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(
+        r"(?<![A-Za-z])([A-Za-z])\s+(?:does not belong to|"
+        r"not belongs to)\s+(?:set\s+)?([A-Za-z])(?![A-Za-z])",
+        "\\1 \u2209 \\2", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(
+        r"(?<![A-Za-z])([A-Za-z])\s+belongs to\s+"
+        r"(?:set\s+)?([A-Za-z])(?![A-Za-z])",
+        "\\1 \u2208 \\2", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\bfor all\s+([A-Za-z])(?![A-Za-z])",
+                     "\u2200\\1", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\bthere exists\s+([A-Za-z])(?![A-Za-z])",
+                     "\u2203\\1", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(
+        r"\b([A-Za-z]{1,3})\s+(parallel|perpendicular)"
+        r"(?:\s+to)?\s+([A-Za-z]{1,3})\b",
+        lambda m: f"{m.group(1)} "
+        f"{'\u2225' if m.group(2).lower() == 'parallel' else '\u22a5'}"
+        f" {m.group(3)}", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(
+        rf"\b([A-Za-z])\s+tends to\s+"
+        rf"(infinity|{en}|\d+)\b",
+        lambda m: f"{m.group(1)} \u2192 "
+        + ("\u221e" if m.group(2).lower() == "infinity"
+           else str(_EN_NUMS.get(m.group(2).lower(),
+                                 m.group(2)))),
+        cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(
+        r"\binfinity\s+(?=(?:plus|minus|equals)\b)", "\u221e ",
+        cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(
+        r"\b(plus|minus|equals)\s+infinity\b",
+        lambda m: f"{m.group(1)} \u221e",
+        cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\bd\s*([A-Za-z])\s+by\s+d\s*([A-Za-z])\b",
+                     r"d\1/d\2", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\bintegral of\s+(?=[A-Za-z(])", "\u222b ",
+                     cleaned, flags=re.IGNORECASE)
     cleaned = re.sub(
         rf"\b(sin|cos|tan|cot|sec|cosec)\s+({names})\b",
         lambda m: f"{m.group(1).lower()} "
@@ -579,6 +810,43 @@ def _spelled_maths(cleaned: str) -> str:
     return cleaned
 
 
+def _glyph_plus(cleaned: str) -> str:
+    cleaned = re.sub(r"([\u03b1-\u03c9])\s+(plus|minus)\s+"
+                     r"([\u03b1-\u03c9])",
+                     lambda m: f"{m.group(1)} "
+                     f"{'+' if m.group(2).lower() == 'plus' else '-'} "
+                     f"{m.group(3)}", cleaned, flags=re.IGNORECASE)
+    # "sin θ plus cos θ" / "x plus θ": a glyph on either side
+    # of plus/minus is a maths operand too.
+    cleaned = re.sub(r"([\u03b1-\u03c9])\s+(plus|minus)\s+(?=\w)",
+                     lambda m: f"{m.group(1)} "
+                     f"{'+' if m.group(2).lower() == 'plus' else '-'} ",
+                     cleaned, flags=re.IGNORECASE)
+    # P51B13-A: "\u221e plus 1" / "\u221a2 plus \u221a3" kept the
+    # word plus between glyph operands.
+    cleaned = re.sub(r"([\u221e\u221a]\d*)\s+(plus|minus)\s+",
+                     lambda m: f"{m.group(1)} "
+                     f"{'+' if m.group(2).lower() == 'plus' else '-'} ",
+                     cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"([A-Za-z\d\u00b2\u00b3])\s+(plus|minus)\s+"
+                     r"([\u03b1-\u03c9])",
+                     lambda m: f"{m.group(1)} "
+                     f"{'+' if m.group(2).lower() == 'plus' else '-'} "
+                     f"{m.group(3)}", cleaned, flags=re.IGNORECASE)
+    return cleaned
+
+
+def _lower_variable_start(cleaned: str, raw: str) -> str:
+    # P51B13-A: a dictated small/variable letter earned a
+    # sentence capital ("small b likho" -> "B likho",
+    # "e to the power x" -> "E ^ x", "dy/dx" -> "Dy/dx").
+    if (raw.strip().lower().startswith("small ")
+            and cleaned[:1].isupper()) or re.match(
+            r"E\s+\^|D[a-z]/d[a-z]\b", cleaned):
+        return cleaned[:1].lower() + cleaned[1:]
+    return cleaned
+
+
 def clean_dictation(text: str, *, custom_words: dict | None = None) -> dict:
     """Tidy one transcript. Returns {text, raw_text, changed}."""
     raw = text or ""
@@ -606,6 +874,7 @@ def clean_dictation(text: str, *, custom_words: dict | None = None) -> dict:
     cleaned = _fractions_and_quote(cleaned)
     cleaned = _hindi_maths(cleaned)  # P51B12-A
     cleaned = _ratio_time_units(cleaned)  # P51B12-A
+    cleaned = _clock_units_dates(cleaned)  # P51B13-A
     cleaned = _greek_and_letters(cleaned)  # P51B12-A
     cleaned = _spelled_maths(cleaned)
     for pattern, replacement in _SPOKEN:
@@ -618,22 +887,7 @@ def clean_dictation(text: str, *, custom_words: dict | None = None) -> dict:
         lambda m: f"({m.group(1)})"
         + ("\u00b2" if m.group(2).lower().startswith("square")
            else "\u00b3"), cleaned, flags=re.IGNORECASE)
-    cleaned = re.sub(r"([\u03b1-\u03c9])\s+(plus|minus)\s+"
-                     r"([\u03b1-\u03c9])",
-                     lambda m: f"{m.group(1)} "
-                     f"{'+' if m.group(2).lower() == 'plus' else '-'} "
-                     f"{m.group(3)}", cleaned, flags=re.IGNORECASE)
-    # "sin θ plus cos θ" / "x plus θ": a glyph on either side
-    # of plus/minus is a maths operand too.
-    cleaned = re.sub(r"([\u03b1-\u03c9])\s+(plus|minus)\s+(?=\w)",
-                     lambda m: f"{m.group(1)} "
-                     f"{'+' if m.group(2).lower() == 'plus' else '-'} ",
-                     cleaned, flags=re.IGNORECASE)
-    cleaned = re.sub(r"([A-Za-z\d\u00b2\u00b3])\s+(plus|minus)\s+"
-                     r"([\u03b1-\u03c9])",
-                     lambda m: f"{m.group(1)} "
-                     f"{'+' if m.group(2).lower() == 'plus' else '-'} "
-                     f"{m.group(3)}", cleaned, flags=re.IGNORECASE)
+    cleaned = _glyph_plus(cleaned)
     # P51B11-A: month/weekday names stayed lowercase mid-
     # sentence ("meeting on 5 january", "monday ko school")
     # while a sentence-start twin capitalised.
@@ -713,6 +967,7 @@ def clean_dictation(text: str, *, custom_words: dict | None = None) -> dict:
                      _capitalise, cleaned)
     # P51B11-A: that capital landed inside an address dictated
     # first ("Example@gmail.com", "Https://…", "Www.…").
+    cleaned = _lower_variable_start(cleaned, raw)  # P51B13-A
     _first = re.match(r"\S+", cleaned)
     if _first and ("@" in _first.group(0) or "://" in _first.group(0)
                    or _first.group(0).lower().startswith("www.")):

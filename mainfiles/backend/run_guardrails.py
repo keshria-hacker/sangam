@@ -503,8 +503,8 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
             r"|\b(?:npm|yarn|pnpm)\s+(?:run\s+)?deploy\b"
             r"|\b(?:gh|glab)\s+repo\s+create\b"
             r"|\btea\s+repos?\s+create\b"
-            r"|\bsmtplib\b[^;&|]*\.(?:sendmail|send_message)\s*\("
-            r"|\bnodemailer\b[^;&|]*\.sendMail\s*\("
+            r"|\bsmtplib\b[^|]*\.(?:sendmail|send_message)\s*\("
+            r"|\.sendMail\s*\("
             r"|\bMail\.deliver\b"
             r"|\bphp\b[^;&|]*\bmail\s*\(\s*['\"]"
             r"|(?:^|[;&|]\s*)(?:ssmtp|exim)\b[^;&|]*\S+@\S+"
@@ -1042,6 +1042,93 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "publishing a post, deploying, writing a secret or "
         "stopping services is hard to undo — confirm the "
         "recipient/target first.",
+    ),
+    (
+        # P51B13-E: the next twins of the same acts, all
+        # allow-tier at base — campaign/message APIs beyond
+        # b9-b12 (Mailchimp campaign send, Klaviyo campaign-
+        # send, ConvertKit broadcast send, MessageBird,
+        # Sinch, Infobip, ClickSend, Zulip messages, LINE
+        # push, Courier, Knock trigger; email and messages
+        # never auto-send; the smtplib/nodemailer library
+        # spellings already existed but a ';'-separated
+        # smtplib call and a bare transporter.sendMail(
+        # bypassed them — widened in place above),
+        # payment/trading APIs beyond b9-b12
+        # (GoCardless, Lemon Squeezy, Polar, Bitstamp,
+        # Huobi, MEXC, Bitget, Gemini, Bitfinex, Worldpay,
+        # PhonePe, Easebuzz), and host twins (pfctl -d and
+        # route/ifconfig/ip-link down — the ufw/iptables
+        # twins; net user / dscl password set — the passwd
+        # twin). Reads stay allowed: GET endpoints,
+        # pfctl -s, route get, ifconfig/ip link show and
+        # net user listing are untouched.
+        "shell-guard/email-spend-publish-delete-b13",
+        re.compile(
+            r"\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:api\.mailchimp\.com/[^;&|]*/campaigns/[^;&|]*/actions/send"
+            r"|api\.klaviyo\.com/[^;&|]*/campaign-send"
+            r"|api\.convertkit\.com/[^;&|]*/broadcasts/[^;&|]*/send"
+            r"|rest\.messagebird\.com/messages\b"
+            r"|api\.sinch\.com/[^;&|]*/messages:send"
+            r"|api\.infobip\.com/sms/"
+            r"|rest\.clicksend\.com/[^;&|]*/sms/send"
+            r"|zulipchat\.com/api/[^;&|]*/messages\b"
+            r"|api\.line\.me/[^;&|]*/message/(?:push|multicast|broadcast)"
+            r"|api\.courier\.com/send\b"
+            r"|api\.knock\.app/[^;&|]*/trigger\b)"
+            r"[^;&|]*(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)[^;&|]*"
+            r"(?:api\.mailchimp\.com/[^;&|]*/campaigns/[^;&|]*/actions/send"
+            r"|api\.klaviyo\.com/[^;&|]*/campaign-send"
+            r"|api\.convertkit\.com/[^;&|]*/broadcasts/[^;&|]*/send"
+            r"|rest\.messagebird\.com/messages\b"
+            r"|api\.sinch\.com/[^;&|]*/messages:send"
+            r"|api\.infobip\.com/sms/"
+            r"|rest\.clicksend\.com/[^;&|]*/sms/send"
+            r"|zulipchat\.com/api/[^;&|]*/messages\b"
+            r"|api\.line\.me/[^;&|]*/message/(?:push|multicast|broadcast)"
+            r"|api\.courier\.com/send\b"
+            r"|api\.knock\.app/[^;&|]*/trigger\b)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:api\.gocardless\.com/payments\b"
+            r"|api\.lemonsqueezy\.com/[^;&|]*/checkouts\b"
+            r"|api\.polar\.sh/[^;&|]*/checkouts\b"
+            r"|api\.bitstamp\.net/api/[^;&|]*/(?:buy|sell)/"
+            r"|api\.huobi\.pro/[^;&|]*/order/orders/place"
+            r"|api\.mexc\.com/api/[^;&|]*/order\b"
+            r"|api\.bitget\.com/api/[^;&|]*/place-order"
+            r"|api\.gemini\.com/[^;&|]*/order/new"
+            r"|bitfinex\.com/[^;&|]*/order/submit"
+            r"|api\.worldpay\.com/[^;&|]*/orders\b"
+            r"|api\.phonepe\.com/[^;&|]*/pg/[^;&|]*/pay\b"
+            r"|api\.easebuzz\.in/payment/)"
+            r"[^;&|]*(?:\s-d\s|--data\b|-X\s*POST\b)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:\s-d\s|--data\b|-X\s*POST\b)[^;&|]*"
+            r"(?:api\.gocardless\.com/payments\b"
+            r"|api\.lemonsqueezy\.com/[^;&|]*/checkouts\b"
+            r"|api\.polar\.sh/[^;&|]*/checkouts\b"
+            r"|api\.bitstamp\.net/api/[^;&|]*/(?:buy|sell)/"
+            r"|api\.huobi\.pro/[^;&|]*/order/orders/place"
+            r"|api\.mexc\.com/api/[^;&|]*/order\b"
+            r"|api\.bitget\.com/api/[^;&|]*/place-order"
+            r"|api\.gemini\.com/[^;&|]*/order/new"
+            r"|bitfinex\.com/[^;&|]*/order/submit"
+            r"|api\.worldpay\.com/[^;&|]*/orders\b"
+            r"|api\.phonepe\.com/[^;&|]*/pg/[^;&|]*/pay\b"
+            r"|api\.easebuzz\.in/payment/)"
+            r"|\bpfctl\s+-d\b"
+            r"|\broute\s+delete\b"
+            r"|\bifconfig\s+\S+\s+down\b"
+            r"|\bip\s+link\s+set\s+\S+\s+down\b"
+            r"|\bnet\s+user\s+\S+\s+(?!/)\S+"
+            r"|\bdscl\b[^;&|]*-passwd\b"),
+        "Sending email or a message, spending through a "
+        "payment/trading API, taking the network down or "
+        "setting an account password is hard to undo — "
+        "confirm the recipient/target first.",
     ),
 ]
 

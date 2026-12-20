@@ -76,6 +76,14 @@ _EN_MONTHS = (
     r"(?:January|February|March|April|May|June|July|August|"
     r"September|October|November|December|Jan|Feb|Mar|Apr|Jun|"
     r"Jul|Aug|Sept|Sep|Oct|Nov|Dec)\.?")
+# P51B13-B: Hinglish month spellings ("15 janvari 2026",
+# "15 sitambar 2026"), lowercase English months ("15 january
+# 2026" — how people type) and the dash form ("15-जनवरी-2026")
+# extracted as nothing while Analyze and the sheet read the
+# lowercase/dash forms and the capitalised twins worked here.
+_HINGLISH_MONTHS = (
+    r"janvari|farvari|maarch|aprail|mai|julai|agast|"
+    r"sitambar|sitamber|aktubar|navambar|disambar")
 _DATE_RE = re.compile(
     r"\b(?:\d{4}-\d{2}-\d{2}|\d{1,2}[/\-.]\d{1,2}[/\-.]\d{4}|"
     # P51B11-B: abbreviated/ordinal month dates ("15 Aug 2026",
@@ -84,11 +92,15 @@ _DATE_RE = re.compile(
     # Analyze and the sheet already read them; a comma after
     # the Hindi month ("15 अगस्त, 2026") likewise.
     + _EN_MONTHS + r"\s+\d{1,2}(?:st|nd|rd|th)?,?\s+\d{4}"
-    r"|\d{1,2}(?:st|nd|rd|th)?\s+" + _EN_MONTHS + r",?\s+\d{4}"
+    r"|\d{1,2}(?:st|nd|rd|th)?[\s\-]" + _EN_MONTHS
+    + r",?[\s\-]\d{4}"
     # P51B5-B: a Hindi date ("15 अगस्त 2026") extracted as
     # nothing while its English twin worked.
-    r"|\d{1,2}\s+(?:" + _HINDI_MONTHS + r"),?\s+\d{4}"
-    r"|(?:" + _HINDI_MONTHS + r")\s+\d{1,2},?\s+\d{4})\b"
+    r"|\d{1,2}[\s\-]+(?:" + _HINDI_MONTHS + r"|"
+    + _HINGLISH_MONTHS + r"),?[\s\-]+\d{4}"
+    r"|(?:" + _HINDI_MONTHS + r"|" + _HINGLISH_MONTHS
+    + r")\s+\d{1,2},?\s+\d{4})\b",
+    re.IGNORECASE
 )
 # P51B7-C: the shape alone extracted impossible calendar dates
 # ("31/02/2026", "2026-13-45", "31 फरवरी 2026") as real dates, and a
@@ -104,6 +116,10 @@ _MONTH_NUMBERS = {
     "मई": 5, "जून": 6, "जुलाई": 7, "अगस्त": 8, "सितंबर": 9,
     "सितम्बर": 9, "अक्टूबर": 10, "अक्तूबर": 10, "नवंबर": 11,
     "नवम्बर": 11, "दिसंबर": 12, "दिसम्बर": 12,
+    "janvari": 1, "farvari": 2, "maarch": 3, "aprail": 4,
+    "mai": 5, "julai": 7, "agast": 8, "sitambar": 9,
+    "sitamber": 9, "aktubar": 10, "navambar": 11,
+    "disambar": 12,
 }
 _DEVANAGARI_DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
 
@@ -168,7 +184,7 @@ _MONEY_RE = re.compile(
     r"|\s?" + _HINDI_SCALE + r"(?:\s?" + _HINDI_RUPEE + r")?"
     r"|\s?" + _HINDI_RUPEE + r")?"
     r"|\b" + _AMOUNT + r"\s?(?:USD|EUR|GBP|INR|" + _ROMAN_RUPEE
-    + r"|dollars?|euros?|pounds?)\b"
+    + r"|dollars?|euros?|pounds?)(?:\s+(?:only|matra|मात्र))?\b"
     r"|\b\d+(?:\.\d+)?\s?(?:lakh|lakhs|crore|crores)"
     r"(?:\s?" + _ROMAN_RUPEE + r")?\b"
     # thousand/hundred are plain quantities too ("5 hundred
@@ -179,7 +195,8 @@ _MONEY_RE = re.compile(
     r"(?:\s?" + _HINDI_SCALE + r")?(?:\s?" + _HINDI_RUPEE + r")?"
     r"|" + _AMOUNT + r"\s?" + _HINDI_SCALE +
     r"(?:\s?" + _HINDI_RUPEE + r")?"
-    r"|" + _AMOUNT + r"\s?(?:" + _HINDI_RUPEE + r"|रु\.)"
+    r"|" + _AMOUNT + r"\s?(?:" + _HINDI_RUPEE
+    + r"|रु\.)(?:\s+(?:मात्र|only))?"
     # P51B10-B: the invoice form "500/-" / "रुपये 500/-" /
     # "1,00,000/-" extracted as nothing, while Analyze and the
     # sheet already read it as the amount it plainly is.
@@ -192,10 +209,22 @@ _MONEY_RE = re.compile(
     r"|\b" + _ROMAN_RUPEE + r"\s" + _AMOUNT + r"\b",
     re.IGNORECASE)
 # P51B5-B: "10 प्रतिशत" / "10 percent" extracted as nothing.
+# P51B13-B: the non-round Hindi numbers (पच्चीस = 25) were
+# missing, so "पच्चीस लाख रुपये" / "पच्चीस प्रतिशत" extracted
+# as nothing while "बीस लाख" counted.
 _HINDI_WORD_NUM = (
     r"(?:एक|दो|तीन|चार|पाँच|पांच|छह|छः|सात|आठ|नौ|दस|ग्यारह|बारह|"
     r"तेरह|चौदह|पंद्रह|सोलह|सत्रह|अठारह|उन्नीस|बीस|तीस|चालीस|"
-    r"पचास|साठ|सत्तर|अस्सी|नब्बे|सौ)")
+    r"पचास|साठ|सत्तर|अस्सी|नब्बे|सौ|"
+    r"इक्कीस|बाईस|तेईस|चौबीस|पच्चीस|छब्बीस|सत्ताईस|अट्ठाईस|उनतीस|"
+    r"इकतीस|बत्तीस|तैंतीस|चौंतीस|पैंतीस|छत्तीस|सैंतीस|अड़तीस|"
+    r"उनतालीस|इकतालीस|बयालीस|तैंतालीस|चवालीस|पैंतालीस|छियालीस|"
+    r"सैंतालीस|अड़तालीस|उनचास|इक्यावन|बावन|तिरेपन|चौवन|पचपन|"
+    r"छप्पन|सत्तावन|अट्ठावन|उनसठ|इकसठ|बासठ|तिरेसठ|चौंसठ|पैंसठ|"
+    r"छियासठ|सड़सठ|अड़सठ|उनहत्तर|इकहत्तर|बहत्तर|तिहत्तर|चौहत्तर|"
+    r"पचहत्तर|छिहत्तर|सतहत्तर|अठहत्तर|उनासी|इक्यासी|बयासी|तिरासी|"
+    r"चौरासी|पचासी|छियासी|सत्तासी|अट्ठासी|नवासी|इक्यानवे|बानवे|"
+    r"तिरानवे|चौरानवे|पचानवे|छियानवे|सत्तानवे|अट्ठानवे|निन्यानवे)")
 # P51B6-B: "पाँच लाख रुपये" / "दस प्रतिशत" (how a Hindi form
 # states an amount) extracted as nothing while digit forms worked.
 # P51B12-B: Hinglish/English word money ("ek lakh rupaye",
@@ -209,7 +238,26 @@ _ROMAN_WORD_NUM = (
     r"sath|saath|sattar|assi|nabbe|one|two|three|four|five|"
     r"six|seven|eight|nine|ten|eleven|twelve|thirteen|"
     r"fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|"
-    r"twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)")
+    r"twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|"
+    r"ikkis|baais|teis|chaubis|pachchis|chhabbis|sattais|"
+    r"atthais|untis|iktis|battis|taintis|chauntis|paintis|"
+    r"chhattis|saintis|adtis|untalis|iktalis|bayalis|"
+    r"taintalis|chavalis|paintalis|chhiyalis|saintalis|"
+    r"adtalis|unchas|ikyavan|bavan|tirepan|chauvan|pachpan|"
+    r"chhappan|sattavan|atthavan|unsath|iksath|basath|"
+    r"tiresath|chaunsath|painsath|chhiyasath|sadsath|adsath|"
+    r"unhattar|ikhattar|bahattar|tihattar|chauhattar|"
+    r"pachhattar|chhihattar|sathattar|athhattar|unasi|"
+    r"ikyasi|bayasi|tirasi|chaurasi|pachasi|chhiyasi|"
+    r"sattasi|atthasi|navasi|ikyanve|banve|tiranve|"
+    r"chauranve|pachanve|chhiyanve|sattanve|atthanve|"
+    r"ninyanve)")
+# P51B13-B: English tens-ones compounds ("twenty five lakh",
+# "twenty-five lakh") extracted as the contained "five lakh"
+# — a smaller amount than the document states.
+_ROMAN_TENS = r"(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)"
+_ROMAN_WORD_AMOUNT = (
+    r"(?:(?:" + _ROMAN_TENS + r"[\s\-])?" + _ROMAN_WORD_NUM + r")")
 # sau/hundred/thousand are plain quantities too ("five
 # hundred people"), so those need the rupee word, as सौ does.
 _ROMAN_SCALE = (r"(?:(?:lakh|lakhs|lac|crore|crores|hazaar|hazar)"
@@ -221,9 +269,17 @@ _MONEY_WORD_RE = re.compile(
     # word) extracted as nothing while digit "1 लाख" counted.
     r"\s+(?:(?:लाख|करोड़|हजार|हज़ार)(?:\s+" + _HINDI_RUPEE + r")?"
     r"|" + _HINDI_RUPEE + r"|रु\.|" + _PAISE + r")"
-    r"|\b" + _ROMAN_WORD_NUM + r"\s+(?:"
+    r"(?:\s+(?:मात्र|only))?"
+    r"|\b" + _ROMAN_WORD_AMOUNT + r"\s+(?:"
     + _ROMAN_SCALE
-    + r"|" + _ROMAN_RUPEE + r"|" + _PAISE + r")\b",
+    + r"|" + _ROMAN_RUPEE + r"|" + _PAISE + r")"
+    # P51B13-B: the invoice form "Rupees Five Hundred Only"
+    # (and "five hundred rupees only" / "पाँच सौ रुपये मात्र")
+    # extracted as nothing / without its closing word.
+    r"(?:\s+(?:only|matra|मात्र))?\b"
+    r"|\b" + _ROMAN_RUPEE + r"\s+" + _ROMAN_WORD_AMOUNT
+    + r"\s+(?:hundred|thousand|lakh|lac|crore|hazaar|hazar|sau)"
+    r"(?:\s+(?:only|matra))?\b",
     re.IGNORECASE)
 # P51B10-B: Hindi fraction amounts — "डेढ़ लाख रुपये" (1.5 lakh),
 # "ढाई हजार", "सवा लाख", "आधा लाख", "पौने दो लाख" (1.75 lakh),
@@ -260,9 +316,14 @@ _MONEY_FRACTION_RE = re.compile(
     r"(?:sau|hundred)\s+" + _ROMAN_RUPEE + r"\b"
     r"|\b(?:dedh|dhai|sava|aadha)\s+" + _ROMAN_RUPEE + r"\b",
     re.IGNORECASE)
+# P51B13-B: percent said in words — "ten percent", "das
+# percent", "10 pratishat", "twenty five percent" — extracted
+# as nothing while "10 percent" and "दस प्रतिशत" counted.
 _PERCENT_RE = re.compile(
-    r"\b\d+(?:\.\d+)?\s?(?:%|percent\b|प्रतिशत)"
-    r"|" + _HINDI_WORD_NUM + r"\s+प्रतिशत", re.IGNORECASE)
+    r"\b\d+(?:\.\d+)?\s?(?:%|percent\b|pratishat\b|प्रतिशत)"
+    r"|" + _HINDI_WORD_NUM + r"\s+(?:प्रतिशत|percent\b|pratishat\b)"
+    r"|\b" + _ROMAN_WORD_AMOUNT
+    + r"\s+(?:percent|pratishat|प्रतिशत)\b", re.IGNORECASE)
 _NUMBER_RE = re.compile(r"-?\b\d[\d,]*(?:\.\d+)?\b")
 _HEADING_MD_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
 _HEADING_NUMBERED_RE = re.compile(r"^(\d+(?:\.\d+)*)\s+(\S.*)$")
@@ -595,19 +656,24 @@ def extract_entities(text: str) -> dict:
     # P51B10-B: a fraction amount owns its span — "पौने दो लाख
     # रुपये" must not also yield the contained "दो लाख रुपये".
     # Money is reported in document order.
-    fraction_spans = [m.span()
-                      for m in _MONEY_FRACTION_RE.finditer(text or "")]
-    found: list[tuple[int, str]] = [
-        (m.start(), m.group(0))
+    found: list[tuple[int, int, str]] = [
+        (m.start(), m.end(), m.group(0))
         for m in _MONEY_FRACTION_RE.finditer(text or "")]
     for pattern in (_MONEY_RE, _MONEY_WORD_RE):
         for match in pattern.finditer(text or ""):
-            if any(match.start() < end and start < match.end()
-                   for start, end in fraction_spans):
-                continue
-            found.append((match.start(), match.group(0)))
+            found.append((match.start(), match.end(),
+                          match.group(0)))
+    # A contained match is the same amount read smaller
+    # ("five lakh" inside "twenty five lakh", "दो लाख रुपये"
+    # inside "पौने दो लाख रुपये") — the wider span owns it.
+    found = [
+        item for item in found
+        if not any(other is not item
+                   and other[0] <= item[0] and item[1] <= other[1]
+                   and (other[1] - other[0]) > (item[1] - item[0])
+                   for other in found)]
     money = list(dict.fromkeys(
-        value for _, value in sorted(found)))
+        value for _, _, value in sorted(found)))
     return {
         "dates": list(dict.fromkeys(_valid_dates(text or ""))),
         "emails": unique(_EMAIL_RE),

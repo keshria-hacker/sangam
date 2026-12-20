@@ -708,10 +708,11 @@ const TOOL_ACTIVITY = {
   git_commit: ['Saving a checkpoint of your project', null],
   update_automation: ['Updating your automation', 'work.automations'],
   list_automation_runs: ['Checking your automation runs', 'work.automations'],
+  search_tools: ['Finding the right tool', null],
 };
 
 export function toolActivityLabel(name) {
-  // P51: plain words for any tool; no eager entry needed per tool.
+  if (String(name || '').startsWith('api_')) return 'Using your connected service';
   const l = TOOL_ACTIVITY[name]?.[0] || String(name || '').replaceAll('_', ' ');
   return (l && l[0].toUpperCase() + l.slice(1)) || null;
 }

@@ -65,6 +65,25 @@ splash/app background) with a warm edge, so the dark mark reads
 on light AND dark taskbars; the glyph fills most of the tile at
 small sizes, with breathing room returning at large sizes.
 
+Batch 13 (owner decision repeated: 1st/current detailed logo,
+inner logo bigger): every ICO fill grows (+0.02 at 16-32px, +0.04
+at 36-256px) and small sizes get stronger alpha gamma (-0.07) and
+unsharp (+30) so the extra size lands as solid ink, not fringe —
+measured in docs/planning/phase51/P51B13-C.md (16px solid ink
+67 -> 79px, 24px 140 -> 162px, 48px 420 -> 476px, rays still
+separate, solid ink touches the canvas edge by 1-4px at 16-36px
+where the mark now fills the tile as asked). The same decision
+found the last small/black surface: the manifest "any" 512 icon
+was the transparent ``icon-512.png`` itself (mark ~57% of canvas,
+1 solid pixel at 16px, vanishes on a dark PWA taskbar), because
+that file must stay transparent for the title-bar filter. It now
+points at ``icon-512-tile.png`` (chalk tile, glyph fill 0.90),
+generated here; the Apple touch fill grows 0.86 -> 0.92 and
+``logo.png``/``logo-dark.png`` are regenerated here at fill 0.96
+(was ~0.92) so sidebar/mobile/welcome/favicon grow too. The
+maskable fill stays 0.60: the Android safe-zone circle, not
+padding taste, sets it.
+
 Dev-only (Pillow): ``python desktop/make_icon.py`` from repo root.
 The generated files are checked in; the build never runs this.
 """
@@ -83,6 +102,9 @@ SOURCE = ASSETS / "icon-512.png"
 TARGET = ROOT / "desktop" / "Sangam.ico"
 MASKABLE = ASSETS / "icon-maskable-512.png"
 TOUCH = ASSETS / "icon-192.png"
+ANY512 = ASSETS / "icon-512-tile.png"
+LOGO = ASSETS / "logo.png"
+LOGO_DARK = ASSETS / "logo-dark.png"
 
 TILE = (243, 237, 224, 255)  # chalk paper, splash --bg-base
 EDGE = (214, 198, 168, 255)  # warm hairline so the tile reads on light
@@ -95,32 +117,32 @@ INK = (18, 16, 12)  # the mark's own near-black
 # views up to the 256px jumbo entry, so the OS picks an exact
 # entry instead of resampling a neighbour (blur).
 SIZES = {
-    16: (0.95, 0.15, 0.55, 70),
-    20: (0.97, 0.14, 0.58, 65),
-    24: (0.97, 0.12, 0.60, 60),
-    28: (0.97, 0.115, 0.62, 58),
-    30: (0.97, 0.11, 0.65, 55),
-    32: (0.96, 0.10, 0.68, 55),
-    36: (0.96, 0.09, 0.72, 50),
-    40: (0.95, 0.08, 0.75, 45),
-    42: (0.95, 0.075, 0.77, 43),
-    48: (0.94, 0.06, 0.82, 40),
-    54: (0.93, 0.05, 0.84, 36),
-    56: (0.93, 0.045, 0.85, 34),
-    60: (0.92, 0.04, 0.88, 30),
-    64: (0.92, 0.03, 0.90, 30),
-    72: (0.90, 0.0, 0.92, 25),
-    80: (0.90, 0.0, 0.94, 20),
-    84: (0.89, 0.0, 0.95, 18),
-    96: (0.88, 0.0, 0.96, 15),
-    108: (0.87, 0.0, 0.98, 12),
-    112: (0.87, 0.0, 0.98, 12),
-    120: (0.86, 0.0, 1.0, 10),
-    128: (0.86, 0.0, 1.0, 10),
-    144: (0.84, 0.0, 1.0, 0),
-    160: (0.83, 0.0, 1.0, 0),
-    192: (0.82, 0.0, 1.0, 0),
-    256: (0.80, 0.0, 1.0, 0),
+    16: (0.97, 0.15, 0.48, 100),
+    20: (0.99, 0.14, 0.51, 95),
+    24: (0.99, 0.12, 0.53, 90),
+    28: (0.99, 0.115, 0.55, 88),
+    30: (0.99, 0.11, 0.58, 85),
+    32: (0.98, 0.10, 0.61, 85),
+    36: (1.00, 0.09, 0.65, 80),
+    40: (0.99, 0.08, 0.68, 75),
+    42: (0.99, 0.075, 0.70, 73),
+    48: (0.98, 0.06, 0.75, 70),
+    54: (0.97, 0.05, 0.84, 36),
+    56: (0.97, 0.045, 0.85, 34),
+    60: (0.96, 0.04, 0.88, 30),
+    64: (0.96, 0.03, 0.90, 30),
+    72: (0.94, 0.0, 0.92, 25),
+    80: (0.94, 0.0, 0.94, 20),
+    84: (0.93, 0.0, 0.95, 18),
+    96: (0.92, 0.0, 0.96, 15),
+    108: (0.91, 0.0, 0.98, 12),
+    112: (0.91, 0.0, 0.98, 12),
+    120: (0.90, 0.0, 1.0, 10),
+    128: (0.90, 0.0, 1.0, 10),
+    144: (0.88, 0.0, 1.0, 0),
+    160: (0.87, 0.0, 1.0, 0),
+    192: (0.86, 0.0, 1.0, 0),
+    256: (0.84, 0.0, 1.0, 0),
 }
 
 
@@ -195,6 +217,27 @@ def render_full_bleed(size: int, mark: Image.Image, fill: float) -> Image.Image:
     return img.resize((size, size), Image.LANCZOS).convert("RGB")
 
 
+def render_logo(mark: Image.Image, rgb) -> Image.Image:
+    """In-app mark on transparency (logo.png / logo-dark.png).
+
+    Fill 0.96 of the 256px canvas (batch 13 owner decision: inner
+    logo bigger; was ~0.92). The theme filter recolours logo.png
+    in-app; logo-dark.png is the white twin for dark browser
+    chrome favicons, where no filter runs.
+    """
+    ss = 4
+    big = 256 * ss
+    img = Image.new("RGBA", (big, big), (*rgb, 0))
+    glyph = _glyph(mark, big, (0.96, 0.0, 1.0), ss)
+    if rgb != INK:
+        white = Image.new("RGBA", glyph.size, (*rgb, 0))
+        white.putalpha(glyph.getchannel("A"))
+        glyph = white
+    img.alpha_composite(glyph, ((big - glyph.width) // 2,
+                                (big - glyph.height) // 2))
+    return img.resize((256, 256), Image.LANCZOS)
+
+
 def _dib_entry(img: Image.Image) -> bytes:
     """One classic ICO entry: BITMAPINFOHEADER + BGRA XOR mask +
     1bpp AND mask, both bottom-up. Alpha lives in the XOR mask's
@@ -257,8 +300,17 @@ def main() -> int:
     # maskable safe-zone circle (radius 40% of canvas).
     render_full_bleed(512, mark, 0.60).save(MASKABLE, format="PNG")
     print(f"Wrote {MASKABLE} ({MASKABLE.stat().st_size} bytes)")
-    render_full_bleed(192, mark, 0.86).save(TOUCH, format="PNG")
+    render_full_bleed(192, mark, 0.92).save(TOUCH, format="PNG")
     print(f"Wrote {TOUCH} ({TOUCH.stat().st_size} bytes)")
+    # Manifest "any" 512 (installed PWA taskbar): chalk tile with
+    # the enlarged mark. icon-512.png itself stays transparent —
+    # the desktop title-bar/splash filter would blacken a tile.
+    render_full_bleed(512, mark, 0.90).save(ANY512, format="PNG")
+    print(f"Wrote {ANY512} ({ANY512.stat().st_size} bytes)")
+    render_logo(mark, INK).save(LOGO, format="PNG")
+    print(f"Wrote {LOGO} ({LOGO.stat().st_size} bytes)")
+    render_logo(mark, (255, 255, 255)).save(LOGO_DARK, format="PNG")
+    print(f"Wrote {LOGO_DARK} ({LOGO_DARK.stat().st_size} bytes)")
     return 0
 
 

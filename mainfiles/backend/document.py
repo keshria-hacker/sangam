@@ -367,7 +367,11 @@ def _extract_pdf_ocr(path: Path) -> str:
     try:
         from pdf2image import convert_from_path
     except ImportError:
-        return "[PDF OCR requires pdf2image — install with 'pip install pdf2image']"
+        return ("[This scanned PDF could not be read: reading "
+                "scanned pages is not set up on this Sangam "
+                "yet. Try a PDF with selectable text, or "
+                "finish the scanned-page setup, then try "
+                "again.]")
 
     # Convert limited number of pages to images for OCR
     images = convert_from_path(

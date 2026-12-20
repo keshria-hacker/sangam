@@ -70,10 +70,19 @@ _HINDI_MONTH_NUMBERS = {
     "जनवरी": 1, "फ़रवरी": 2, "फरवरी": 2, "मार्च": 3,
     "अप्रैल": 4, "मई": 5, "जून": 6, "जुलाई": 7, "अगस्त": 8,
     "सितंबर": 9, "सितम्बर": 9, "अक्टूबर": 10, "अक्तूबर": 10,
-    "नवंबर": 11, "नवम्बर": 11, "दिसंबर": 12, "दिसम्बर": 12}
+    "नवंबर": 11, "नवम्बर": 11, "दिसंबर": 12, "दिसम्बर": 12,
+    # P51B13-B: Hinglish month spellings ("15 janvari 2026",
+    # "15 sitambar 2026") charted as categories in file order
+    # while the Devanagari and English twins made a date line.
+    "janvari": 1, "farvari": 2, "maarch": 3, "aprail": 4,
+    "mai": 5, "julai": 7, "agast": 8, "sitambar": 9,
+    "sitamber": 9, "aktubar": 10, "navambar": 11,
+    "disambar": 12}
+# P51B13-B: the dash form ("15-जनवरी-2026" / "15-janvari-2026",
+# the bank/Excel shape) likewise charted as categories.
 _HINDI_DATE_RE = re.compile(
-    r"^(?:(\d{1,2})\s+(\S+?),?\s+(\d{4})"
-    r"|(\S+)\s+(\d{1,2}),?\s+(\d{4}))$")
+    r"^(?:(\d{1,2})[\s\-]+(\S+?),?[\s\-]+(\d{4})"
+    r"|(\S+)[\s\-]+(\d{1,2}),?[\s\-]+(\d{4}))$")
 # FIX24-BACKEND: ₹ was missing from the currency symbols, so
 # rupee amounts — the common case for this user — never
 # normalised while $/€/£/¥ amounts did.
@@ -203,22 +212,120 @@ _WORD_NUMBERS = {
     "fifteen": 15, "sixteen": 16, "seventeen": 17,
     "eighteen": 18, "nineteen": 19, "twenty": 20,
     "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60,
-    "seventy": 70, "eighty": 80, "ninety": 90}
+    "seventy": 70, "eighty": 80, "ninety": 90,
+    # P51B13-B: the non-round Hindi numbers were missing, so
+    # "पच्चीस लाख" / "pachchis lakh" (25 lakh, an ordinary
+    # amount) typed text / #VALUE! while "बीस लाख" counted.
+    "इक्कीस": 21, "बाईस": 22, "तेईस": 23, "चौबीस": 24,
+    "पच्चीस": 25, "छब्बीस": 26, "सत्ताईस": 27, "अट्ठाईस": 28,
+    "उनतीस": 29, "इकतीस": 31, "बत्तीस": 32, "तैंतीस": 33,
+    "चौंतीस": 34, "पैंतीस": 35, "छत्तीस": 36, "सैंतीस": 37,
+    "अड़तीस": 38, "उनतालीस": 39, "इकतालीस": 41, "बयालीस": 42,
+    "तैंतालीस": 43, "चवालीस": 44, "पैंतालीस": 45, "छियालीस": 46,
+    "सैंतालीस": 47, "अड़तालीस": 48, "उनचास": 49, "इक्यावन": 51,
+    "बावन": 52, "तिरेपन": 53, "चौवन": 54, "पचपन": 55,
+    "छप्पन": 56, "सत्तावन": 57, "अट्ठावन": 58, "उनसठ": 59,
+    "इकसठ": 61, "बासठ": 62, "तिरेसठ": 63, "चौंसठ": 64,
+    "पैंसठ": 65, "छियासठ": 66, "सड़सठ": 67, "अड़सठ": 68,
+    "उनहत्तर": 69, "इकहत्तर": 71, "बहत्तर": 72, "तिहत्तर": 73,
+    "चौहत्तर": 74, "पचहत्तर": 75, "छिहत्तर": 76, "सतहत्तर": 77,
+    "अठहत्तर": 78, "उनासी": 79, "इक्यासी": 81, "बयासी": 82,
+    "तिरासी": 83, "चौरासी": 84, "पचासी": 85, "छियासी": 86,
+    "सत्तासी": 87, "अट्ठासी": 88, "नवासी": 89, "इक्यानवे": 91,
+    "बानवे": 92, "तिरानवे": 93, "चौरानवे": 94, "पचानवे": 95,
+    "छियानवे": 96, "सत्तानवे": 97, "अट्ठानवे": 98, "निन्यानवे": 99,
+    "ikkis": 21, "baais": 22, "teis": 23, "chaubis": 24,
+    "pachchis": 25, "chhabbis": 26, "sattais": 27,
+    "atthais": 28, "untis": 29, "iktis": 31, "battis": 32,
+    "taintis": 33, "chauntis": 34, "paintis": 35,
+    "chhattis": 36, "saintis": 37, "adtis": 38, "untalis": 39,
+    "iktalis": 41, "bayalis": 42, "taintalis": 43,
+    "chavalis": 44, "paintalis": 45, "chhiyalis": 46,
+    "saintalis": 47, "adtalis": 48, "unchas": 49,
+    "ikyavan": 51, "bavan": 52, "tirepan": 53, "chauvan": 54,
+    "pachpan": 55, "chhappan": 56, "sattavan": 57,
+    "atthavan": 58, "unsath": 59, "iksath": 61, "basath": 62,
+    "tiresath": 63, "chaunsath": 64, "painsath": 65,
+    "chhiyasath": 66, "sadsath": 67, "adsath": 68,
+    "unhattar": 69, "ikhattar": 71, "bahattar": 72,
+    "tihattar": 73, "chauhattar": 74, "pachhattar": 75,
+    "chhihattar": 76, "sathattar": 77, "athhattar": 78,
+    "unasi": 79, "ikyasi": 81, "bayasi": 82, "tirasi": 83,
+    "chaurasi": 84, "pachasi": 85, "chhiyasi": 86,
+    "sattasi": 87, "atthasi": 88, "navasi": 89,
+    "ikyanve": 91, "banve": 92, "tiranve": 93,
+    "chauranve": 94, "pachanve": 95, "chhiyanve": 96,
+    "sattanve": 97, "atthanve": 98, "ninyanve": 99}
 _WORD_AMOUNT_RE = re.compile(
-    r"^(\S+)\s+(lakh|lac|crore|hazaar|hazar|thousand|sau|"
+    r"^(.+?)\s+(lakh|lac|crore|hazaar|hazar|thousand|sau|"
     r"hundred|लाख|करोड़|हजार|हज़ार|सौ)"
     r"(?:\s+(?:(?:rupees?|rupaye|rupya|rupay)|rs\.?|रुपये|रुपए|रुपया|रूपये|रूपए))?$",
     re.IGNORECASE)
+# P51B13-B: a word amount with only the rupee word ("five
+# rupees", "paanch rupaye", "पाँच रुपये") typed text while
+# "500 rupees" counted; the rupee word is unambiguous.
+_WORD_RUPEE_RE = re.compile(
+    r"^(.+?)\s+(?:rupees?|rupaye|rupya|rupay|rs\.?|रुपये|"
+    r"रुपए|रुपया|रूपये|रूपए)$", re.IGNORECASE)
+_TENS_WORDS = {"twenty": 20, "thirty": 30, "forty": 40,
+               "fifty": 50, "sixty": 60, "seventy": 70,
+               "eighty": 80, "ninety": 90}
+
+
+def _word_number(head: str) -> float | None:
+    """One word number, or an English tens-ones compound.
+
+    P51B13-B: "twenty five lakh" typed text here and
+    extracted as the contained "five lakh" (a smaller amount
+    than stated) in documents, while "twenty lakh" counted.
+    """
+    parts = head.strip().lower().replace("-", " ").split()
+    if len(parts) == 1:
+        value = _WORD_NUMBERS.get(parts[0])
+        return None if value is None else float(value)
+    if len(parts) == 2 and parts[0] in _TENS_WORDS:
+        ones = _WORD_NUMBERS.get(parts[1])
+        if ones is not None and 1 <= ones <= 9:
+            return float(_TENS_WORDS[parts[0]] + ones)
+    return None
 
 
 def _word_amount(text: str) -> float | None:
-    match = _WORD_AMOUNT_RE.match(text.strip())
+    stripped = text.strip()
+    match = _WORD_AMOUNT_RE.match(stripped)
+    if match:
+        value = _word_number(match.group(1))
+        if value is None:
+            return None
+        return value * _FRACTION_SCALES[match.group(2).lower()]
+    match = _WORD_RUPEE_RE.match(stripped)
+    if match:
+        return _word_number(match.group(1))
+    return None
+
+
+# P51B13-B: percent said in words ("10 percent", "das
+# percent", "10 pratishat", "ten percent") was #VALUE! in
+# the sheet while "10%" read as 0.1 (Excel's reading). The
+# sheet uses this; Analyze percent columns stay text by the
+# recorded design, so _parse_number does not call it.
+_PERCENT_WORD_RE = re.compile(
+    r"^([0-9][0-9,]*(?:\.[0-9]*)?|.+?)\s+"
+    r"(?:percent|pratishat|प्रतिशत)$", re.IGNORECASE)
+
+
+def _percent_amount(text: str) -> float | None:
+    match = _PERCENT_WORD_RE.match(text.strip())
     if not match:
         return None
-    value = _WORD_NUMBERS.get(match.group(1).lower())
-    if value is None:
-        return None
-    return value * _FRACTION_SCALES[match.group(2).lower()]
+    head = match.group(1).strip()
+    try:
+        value = float(head.replace(",", ""))
+    except ValueError:
+        value = _word_number(head)
+        if value is None:
+            return None
+    return value / 100
 
 
 # P51B12-B: paise amounts ("500 paise", "50 पैसे", "pachaas
@@ -333,9 +440,21 @@ def _parse_number(raw: str) -> float | None:
     if text[:1] in "+-":
         sign = -1.0 if text[0] == "-" else 1.0
         text = text[1:].strip()
+    # P51B13-B: the Indian invoice form — "500 rupees only",
+    # "Rupees Five Hundred Only", "पाँच सौ रुपये मात्र" —
+    # typed text while the same amount without only/मात्र
+    # counted. Only/मात्र adds no value; it is the amount.
+    text = re.sub(r"\s+(?:only|matra|मात्र)$", "", text,
+                  flags=re.IGNORECASE)
     fraction = _fraction_amount(text)
     if fraction is None:
         fraction = _word_amount(text)
+    if fraction is None:
+        rupees_first = re.match(
+            r"^(?:rupees?|rupaye|रुपये|रुपए|रूपये)\s+(.+)$",
+            text, re.IGNORECASE)
+        if rupees_first:
+            fraction = _word_amount(rupees_first.group(1))
     if fraction is None:
         fraction = _paise_amount(text)
     if fraction is not None:
@@ -1134,7 +1253,7 @@ def _parse_date(value: object) -> datetime | None:
         else:
             month_word, day, year = (hindi.group(4), hindi.group(5),
                                      hindi.group(6))
-        month = _HINDI_MONTH_NUMBERS.get(month_word)
+        month = _HINDI_MONTH_NUMBERS.get(month_word.lower())
         if month:
             try:
                 return datetime(int(year), month, int(day))
