@@ -670,6 +670,10 @@ CHAT_APPROVAL_TOOLS = frozenset({
     # none of these is journalled). They wait for Allow like the
     # agent loop. Ordinary creates/updates with undo still run live.
     "run_bash", "execute_code", "git_commit",
+    # P51B5-C: switching the default model can move every
+    # later chat onto a paid provider — ask-tier in the agent
+    # loop and tap-only by voice, but it ran live in chat.
+    "switch_model",
     # (write_file/edit_file stay live: workspace-confined and
     # journalled for undo; email reads/draft stay live: a draft
     # never sends. Shell/code/git have no undo.)

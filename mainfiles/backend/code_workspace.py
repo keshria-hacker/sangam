@@ -404,7 +404,32 @@ _SECRET_PATTERNS = [
         r"|xox[baprse](?:\.xox[bp])?-[A-Za-z0-9-]{10,}"
         r"|xapp-[A-Za-z0-9-]{10,}"
         r"|dckr_pat_[A-Za-z0-9_-]{10,}"
-        r"|shp(?:at|pa|ss|ca)_[A-Fa-f0-9]{16,}")),
+        r"|shp(?:at|pa|ss|ca)_[A-Fa-f0-9]{16,}"
+        # P51B5-C: the next canonical bare-shape slice (the
+        # memory-defense parity twins) — added lines carrying
+        # these passed the gate.
+        r"|sb_secret_[A-Za-z0-9_-]{20,}"
+        r"|re_[A-Za-z0-9_-]{24,}"
+        r"|figd_[A-Za-z0-9_-]{20,}"
+        r"|do[por]_v1_[A-Za-z0-9]{32,}"
+        r"|(?:fo1|rnd|nfp|cfat)_[A-Za-z0-9_-]{20,}"
+        r"|tvly-(?:dev-)?[A-Za-z0-9_-]{20,}"
+        r"|jina_[A-Za-z0-9_-]{20,}"
+        r"|fc-[0-9a-f]{32}\b"
+        r"|fw_[A-Za-z0-9]{20,}"
+        r"|pcsk_[A-Za-z0-9_-]{20,}"
+        r"|sk_car_[A-Za-z0-9_-]{16,}"
+        r"|glsa_[A-Za-z0-9_-]{20,}"
+        r"|AT(?:ATT|CTT)3xFfG[A-Za-z0-9][A-Za-z0-9_-]{20,}"
+        r"|pat[A-Za-z0-9]{14}\.[0-9a-f]{64}\b"
+        r"|xai-[A-Za-z0-9_-]{20,}"
+        r"|tgp_v1_[A-Za-z0-9_-]{20,}"
+        r"|sbp_[A-Za-z0-9]{20,}"
+        r"|lin_(?:api|oauth)_[A-Za-z0-9]{20,}"
+        r"|ntn_[A-Za-z0-9]{20,}"
+        r"|secret_[A-Za-z0-9]{32,}"
+        r"|r8_[A-Za-z0-9]{20,}"
+        r"|pplx-[A-Za-z0-9_-]{20,}")),
     ("bearer-token", re.compile(
         r"(?i)Bearer\s+[A-Za-z0-9\-._~+/=]{20,}")),
 ]

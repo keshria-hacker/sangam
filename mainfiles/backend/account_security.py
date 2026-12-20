@@ -187,6 +187,16 @@ _PAT_ALWAYS_BLOCKED_PATTERNS = (
     # compute, not a stored read — a read PAT could trigger it
     # repeatedly. Taxonomy/stored reads unchanged.
     re.compile(r"^/security-review/routing-benchmark$"),
+    # P51B5-C: two more GETs that probe/build, so a read PAT
+    # could trigger them — /models/ollama/{model}/modelfile
+    # POSTs to the local Ollama server (the local-engines
+    # probe twin; the model name may itself contain slashes),
+    # and /code-graph/files starts a background tree-walk
+    # build when no graph is cached (the graph/check twin).
+    # Session-only for every scope; stored catalogue/status
+    # reads unchanged.
+    re.compile(r"^/models/ollama/.+/modelfile$"),
+    re.compile(r"^/code-graph/files$"),
 )
 # Provider-key mutation/test and device management are session-only.
 _PAT_BLOCKED_MUTATION_PATTERNS = (

@@ -952,14 +952,34 @@ def validation_error_details(errors: Any) -> dict[str, Any]:
     ``error_count`` always carries the true total and
     ``truncated`` says whether entries were dropped."""
     items = list(errors or [])
-    bounded = [
-        {"loc": list(err.get("loc", ())) if isinstance(err, dict)
-         else [],
-         "msg": err.get("msg", "") if isinstance(err, dict) else "",
-         "type": err.get("type", "") if isinstance(err, dict)
-         else ""}
-        for err in items[:VALIDATION_ERROR_LIMIT]
-    ]
+
+    def _bounded_entry(err: Any) -> dict[str, Any]:
+        # P51B5-C: the list was bounded but each entry was
+        # caller-sized — a huge dict key rides in ``loc`` and a
+        # custom validator message can embed the submitted
+        # value, so one error could still amplify the 422 body.
+        # Bound depth and every string; junk shapes coerce to
+        # plain strings (never echo raw bytes/objects).
+        if not isinstance(err, dict):
+            return {"loc": [], "msg": "", "type": ""}
+        loc = err.get("loc", ())
+        bounded_loc = [
+            part if isinstance(part, int)
+            else str(part)[:100]
+            for part in (loc if isinstance(loc, (list, tuple))
+                         else ())[:10]
+        ]
+        msg = err.get("msg", "")
+        err_type = err.get("type", "")
+        return {
+            "loc": bounded_loc,
+            "msg": msg[:300] if isinstance(msg, str) else "",
+            "type": (err_type[:100]
+                     if isinstance(err_type, str) else ""),
+        }
+
+    bounded = [_bounded_entry(err)
+               for err in items[:VALIDATION_ERROR_LIMIT]]
     return {"errors": bounded, "error_count": len(items),
             "truncated": len(items) > len(bounded)}
 
