@@ -79,11 +79,14 @@ class GenConfig:
 def _validate_base_url(raw: str | None, kind: str) -> str:
     base = normalize_base_url(raw)
     if base is None:
+        # P51B9-B: env-var names ("set MUSIC_GEN_BASE_URL") told
+        # a customer nothing — batch 8 cleaned voice/image
+        # status, this endpoint was missed. Plain next step;
+        # the Studio panel is where they can actually act.
         raise MediaGenUnavailable(
-            f"No {kind} provider is configured. Set "
-            f"{'VIDEO' if kind == 'video' else 'MUSIC'}_GEN_BASE_URL "
-            f"(and its API key), or enter a provider base URL and your "
-            f"own key in the Studio panel.")
+            f"No {kind} provider is connected yet. Enter a "
+            f"provider address and your own key in the Studio "
+            f"panel to make {kind} here.")
     if urlparse(base).scheme == "http" and not is_local_url(base):
         raise MediaGenUnavailable(
             f"The {kind} provider base URL must use https "
@@ -117,10 +120,9 @@ def resolve_config(kind: str, *, base_url: str | None = None,
     key = (api_key or env_key or "").strip() or None
     if key is None and not is_local_url(base):
         raise MediaGenUnavailable(
-            f"No {kind} provider key. Enter your own provider API key "
-            f"in the Studio panel (it is used for this job only and "
-            f"never stored), or set "
-            f"{'VIDEO' if kind == 'video' else 'MUSIC'}_GEN_API_KEY.")
+            f"No {kind} provider key yet. Enter your own "
+            f"provider key in the Studio panel — it is used for "
+            f"this job only and never stored.")
     return GenConfig(kind=kind, base_url=base, api_key=key,
                      model=(model or env_model or "").strip())
 

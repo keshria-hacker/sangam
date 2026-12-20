@@ -65,14 +65,18 @@ _DATE_FORMATS = ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y", "%d.%m.%Y",
 # FIX24-BACKEND: ₹ was missing from the currency symbols, so
 # rupee amounts — the common case for this user — never
 # normalised while $/€/£/¥ amounts did.
+# P51B9-B: Hindi-script money ("500 रुपये", "1 लाख", "रु. 500")
+# typed text while the Hinglish twins were numeric, so a Hindi
+# shop sheet found no stats. Same unambiguous forms, Hindi words.
 _NUMBER_CLEAN_RE = re.compile(
-    r"^(?:rs\.?|inr|[$€£¥₹])?\s*"
+    r"^(?:rs\.?|inr|रु\.?|[$€£¥₹])?\s*"
     r"([-+]?[0-9][0-9,]*(?:\.[0-9]*)?(?:[eE][-+]?[0-9]+)?)"
     # P51B3-A: "500 rupees" / "12.5 lakh rupees" / "500 rs" typed
     # text, so a shop sheet's amount column found no stats. The
     # rupee word after a number (or lakh/crore) is unambiguous.
-    r"\s*(%|/-|(?:lakh|lac|crore)(?:\s+(?:rupees?|rs\.?))?"
-    r"|rupees?|rs\.?)?$",
+    r"\s*(%|/-|(?:lakh|lac|crore|लाख|करोड़|हजार|हज़ार)"
+    r"(?:\s+(?:rupees?|rs\.?|रुपये|रुपए))?"
+    r"|rupees?|rs\.?|रुपये|रुपए|रु\.?)?$",
     re.IGNORECASE)
 # P51B2-A: amounts a shop/sales sheet really writes — "1.5 lakh",
 # "2 crore", "Rs. 500", "500/-", "₹-500", "-₹200", "(₹300)".
@@ -80,7 +84,9 @@ _NUMBER_CLEAN_RE = re.compile(
 # Only full words: "1m" is a metre and "500 cr" can mean credit,
 # so short suffixes are never guessed into money.
 _NUMBER_MULTIPLIERS = {"lakh": 100_000, "lac": 100_000,
-                       "crore": 10_000_000}
+                       "crore": 10_000_000, "लाख": 100_000,
+                       "करोड़": 10_000_000, "हजार": 1_000,
+                       "हज़ार": 1_000}
 
 
 class DataAnalysisError(ValueError):
@@ -212,6 +218,10 @@ def parse_csv(csv_text: str) -> Dataset:
             _delimiter = "\t"
         elif ";" in _header_line:
             _delimiter = ";"
+        elif "|" in _header_line:
+            # P51B9-B: pipe-delimited bank/log exports read as
+            # one text column, same defect as tab/semicolon.
+            _delimiter = "|"
     try:
         raw_rows = list(csv.reader(
             io.StringIO(csv_text), strict=True,

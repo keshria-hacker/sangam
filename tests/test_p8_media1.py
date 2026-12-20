@@ -86,7 +86,9 @@ def test_resolve_config_honest_unavailable(monkeypatch):
         media_gen.resolve_config("music", api_key="k")
         raise AssertionError("expected unavailable")
     except media_gen.MediaGenUnavailable as exc:
-        assert "MUSIC_GEN_BASE_URL" in str(exc)
+        # P51B9-B: plain next step, no env-var jargon.
+        assert "Studio panel" in str(exc)
+        assert "_GEN_" not in str(exc)
     # http to a public host is refused (SSRF guard); https is fine;
     # http to loopback (user's own server) needs no key.
     try:

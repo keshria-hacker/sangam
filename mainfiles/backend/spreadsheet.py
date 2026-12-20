@@ -166,6 +166,24 @@ def xml_safe(text: object) -> str:
 
 _REF_RE = re.compile(r"^(\$?)([A-Za-z]{1,3})(\$?)(\d{1,7})$")
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+# P51B9-B: an Indian sheet writes 15/08/2026 / 15-08-2026
+# (day first, this user's locale — Analyze already reads them
+# day-first), but YEAR/DATEVALUE over such a cell was #VALUE!
+# while the ISO twin worked. Only real calendar dates count;
+# a value that cannot be day-first is never guessed.
+_INDIAN_DATE_RE = re.compile(
+    r"^(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{4})$")
+
+
+def _indian_date(text: str) -> date | None:
+    match = _INDIAN_DATE_RE.match(text.strip())
+    if not match:
+        return None
+    try:
+        return date(int(match.group(3)), int(match.group(2)),
+                    int(match.group(1)))
+    except ValueError:
+        return None
 _DATETIME_RE = re.compile(
     r"^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}(?::\d{2})?)$")
 
@@ -1342,14 +1360,19 @@ def _literal(raw: str):  # noqa: PLR0911 — one return per accepted shape
 # keeps its written text in the grid (like leading-zero codes);
 # formulas read the unambiguous Indian number. Percent is /100,
 # as in Excel. Devanagari digits fold to ASCII first.
+# P51B9-B: Hindi-script cells ("500 रुपये", "1 लाख", "रु. 500")
+# were #VALUE! in formulas while the Hinglish twins counted.
 _INDIAN_NUMBER_RE = re.compile(
-    r"^(?:rs\.?|inr|[$€£¥₹])?\s*"
+    r"^(?:rs\.?|inr|रु\.?|[$€£¥₹])?\s*"
     r"([-+]?[0-9][0-9,]*(?:\.[0-9]*)?(?:[eE][-+]?[0-9]+)?)"
-    r"\s*(%|/-|(?:lakh|lac|crore)(?:\s+(?:rupees?|rs\.?))?"
-    r"|rupees?|rs\.?)?$",
+    r"\s*(%|/-|(?:lakh|lac|crore|लाख|करोड़|हजार|हज़ार)"
+    r"(?:\s+(?:rupees?|rs\.?|रुपये|रुपए))?"
+    r"|rupees?|rs\.?|रुपये|रुपए|रु\.?)?$",
     re.IGNORECASE)
 _INDIAN_MULTIPLIERS = {"lakh": 100_000, "lac": 100_000,
-                       "crore": 10_000_000}
+                       "crore": 10_000_000, "लाख": 100_000,
+                       "करोड़": 10_000_000, "हजार": 1_000,
+                       "हज़ार": 1_000}
 
 
 def _indian_number(text: str) -> float | None:
@@ -2612,6 +2635,10 @@ def _as_date(value) -> date:
     if isinstance(value, str) and _DATE_RE.match(value.strip()):
         with contextlib.suppress(ValueError):
             return date.fromisoformat(value.strip())
+    if isinstance(value, str):
+        parsed = _indian_date(value)
+        if parsed is not None:
+            return parsed
     raise _CellError("#VALUE!")
 
 
@@ -4461,6 +4488,10 @@ class _Evaluator:
             value = scalar(0)
             if isinstance(value, str) and _DATE_RE.match(value.strip()):
                 value = _literal(value)
+            elif isinstance(value, str):
+                parsed = _indian_date(value)
+                if parsed is not None:
+                    value = parsed
             if not isinstance(value, date):
                 raise _CellError("#VALUE!")
             return {"YEAR": value.year, "MONTH": value.month, "DAY": value.day}[name]
@@ -5835,7 +5866,11 @@ class _Evaluator:
         if name == "DATEVALUE":
             if len(args) != 1:
                 raise _CellError("#VALUE!")
-            text = _to_text(scalar(0)).strip().replace("/", "-")
+            raw_text = _to_text(scalar(0)).strip()
+            parsed = _indian_date(raw_text)
+            if parsed is not None:
+                return parsed
+            text = raw_text.replace("/", "-")
             if _DATE_RE.match(text):
                 with contextlib.suppress(ValueError):
                     return date.fromisoformat(text)
