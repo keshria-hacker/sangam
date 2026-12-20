@@ -1,5 +1,8 @@
 # Sangam changelog
 
+## Phase 51 batch 12 (2026-12-20, premium perfect depth, 5 agents A-E, no push/ZIP)
+Dictation fractions/ratio/time/Hindi-Greek maths + transform chips + Continue block joins + plain Thinking labels; rupaye/paise/word money + Hindi quiet times + doctor plain; toast/drawer follow real chrome, seam-corrupted CSS restored probe 33/33; desktop rebuild preserves SangamData/.env, browser-open/screen/geometry/LAN-store fixes, frozen first-open proved; email/spend/publish/delete ask twins + credential/scrub/PAT parity. Seam clean, first-load 454,946/455,000 B gz, new tests 33 passed isolated. Counts 729/4/0.
+
 ## Phase 51 batch 11 (2026-12-20, premium perfect depth, 5 agents A-E, no push/ZIP)
 Dictation fractions/letter-maths/signs/code marks + transform chips + Continue dash/list/fence joins + plain tool steps; sau fractions/rupaye/word amounts/ordinal dates + plain chunked TTS; banners fit shell (composer on-screen), RTL divider follows mouse, chatDirection whole look probe 24/24; taskbar enlarged inner logo measured, frozen stores to SangamData, small-screen min size, embedded-loopback refused; email/spend/social ask twins, credential/scrub/PAT parity, frozen first-open proved. Seam clean, first-load 454,523/455,000 B gz, new tests 27 passed isolated. Counts 729/4/0.
 

@@ -566,10 +566,9 @@ function cleanBrowserDictation(raw) {
       (m, inner) => `${o}${inner}${c}`);
   }
   // P51B11-A mirror: fractions/quote-unquote.
-  for (const [f, m] of [['one half','½'],['one quarter','¼'],['one fourth','¼'],['three quarters','¾'],['three fourths','¾'],['three fourth','¾'],['one third','⅓'],['two thirds','⅔'],['one fifth','⅕'],['two fifths','⅖'],['three fifths','⅗'],['four fifths','⅘'],['one sixth','⅙'],['five sixths','⅚'],['one seventh','⅐'],['one eighth','⅛'],['three eighths','⅜'],['five eighths','⅝'],['seven eighths','⅞'],['one ninth','⅑'],['one tenth','⅒'],['seven tenths','7/10']]) s = s.replace(new RegExp(`\\b${f}\\b`, 'gi'), m); // P51B12-A fifths+
+  for (const [f, m] of [['one half','½'],['one quarter','¼'],['one fourth','¼'],['three quarters','¾'],['three fourths','¾'],['three fourth','¾'],['one third','⅓'],['two thirds','⅔'],['one fifth','⅕'],['two fifths','⅖'],['three fifths','⅗'],['four fifths','⅘'],['one sixth','⅙'],['five sixths','⅚'],['one seventh','⅐'],['one eighth','⅛'],['three eighths','⅜'],['five eighths','⅝'],['seven eighths','⅞'],['one ninth','⅑'],['one tenth','⅒'],['seven tenths','7/10']]) s = s.replace(new RegExp(`\\b${f}\\b`, 'gi'), m);
   s = s.replace(/\bhalf\s+(?=(?:plus|minus|equals|of)\b)/gi, '½ ').replace(/\b(plus|minus|equals)\s+half\b/gi, '$1 ½')
     .replace(/\bquote\s+(.+?)\s+unquote\b/gi, '“$1”');
-  // P51B12-A mirror: Hindi maths, ratio/time/units, Greek/letters.
   const hiN = { ek:1,do:2,teen:3,chaar:4,paanch:5,chhe:6,chhah:6,saat:7,aath:8,nau:9,das:10,gyarah:11,barah:12,terah:13,chaudah:14,pandrah:15,solah:16,satrah:17,atharah:18,unnees:19,bees:20,tees:30,chalees:40,pachaas:50,sau:100 };
   const enN = {}; 'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty'.split(' ').forEach((w, i) => { enN[w] = i; });
   const hiRe = Object.keys(hiN).join('|'), enRe = Object.keys(enN).join('|');
@@ -615,7 +614,7 @@ function cleanBrowserDictation(raw) {
   const numRe = Object.keys(nums).join('|');
   const opRe = 'plus|minus|times|into|divided by|equals?|equal to|point|squared|cubed|factorial|percent|degrees?|to the power(?: of)?|mod|modulo'; // P51B11-A
   s = s.replace(new RegExp(`\\bone hundred\\s+(?=(?:${opRe})\\b)`, 'gi'), '100 '); // P51B11-A
-  const tens = { twenty:20, thirty:30, forty:40, fifty:50, sixty:60, seventy:70, eighty:80, ninety:90 }; // P51B12-A compound spelled
+  const tens = { twenty:20, thirty:30, forty:40, fifty:50, sixty:60, seventy:70, eighty:80, ninety:90 };
   s = s.replace(new RegExp(`\\b(${Object.keys(tens).join('|')})\\s+(one|two|three|four|five|six|seven|eight|nine)\\s+(?=(?:${opRe})\\b)`, 'gi'), (m, t, o) => `${tens[t.toLowerCase()] + enN[o.toLowerCase()]} `)
     .replace(new RegExp(`\\b(${opRe})\\s+(${Object.keys(tens).join('|')})\\s+(one|two|three|four|five|six|seven|eight|nine)\\b`, 'gi'), (m, op, t, o) => `${op} ${tens[t.toLowerCase()] + enN[o.toLowerCase()]}`);
   s = s.replace(new RegExp(`\\b(${numRe})\\s+(?=(?:${opRe})\\b)`, 'gi'), (m, w) => `${nums[w.toLowerCase()]} `)
@@ -633,7 +632,7 @@ function cleanBrowserDictation(raw) {
     [/(?<=\w)\s+comma(?=\s|$)/gi, ','],
     [/\bsemi[ -]?colon\b/gi, ';'], [/(?<=\w)\s+colon(?=\s|$)/gi, ':'],
     [/\bopen quote\b/gi, '“'], [/\bclose quote\b/gi, '”'],
-    [/\bsquare bracket open\b/gi, '['], [/\bsquare bracket close\b/gi, ']'], // P51B12-A reversed brackets
+    [/\bsquare bracket open\b/gi, '['], [/\bsquare bracket close\b/gi, ']'],
     [/\bcurly (?:bracket|brace) open\b/gi, '{'], [/\bcurly (?:bracket|brace) close\b/gi, '}'],
     [/\b(?:bracket|parenthesis|paren) open\b/gi, '('], [/\b(?:bracket|parenthesis|paren) close\b/gi, ')'],
     [/\bopen square bracket\b/gi, '['], [/\bclose square bracket\b/gi, ']'],
@@ -696,7 +695,7 @@ function cleanBrowserDictation(raw) {
     [/(?<=\d)\s+into\s+(?=\d)/gi, '×'],
     [/(?<=\d)\s+degrees?\s+celsius\b/gi, '°C'],
     [/(?<=\d)\s+degrees?\s+fahrenheit\b/gi, '°F'],
-    [/(?<=\d)\s+degrees\b/gi, '°'], [/(?<=\d)\s+degree\b/gi, '°'], // P51B12-A singular
+    [/(?<=\d)\s+degrees\b/gi, '°'], [/(?<=\d)\s+degree\b/gi, '°'],
     [/(?<![A-Za-z])([A-Za-z])\s+plus\s+([A-Za-z])(?![A-Za-z])/gi, '$1 + $2'],
     [/(?<![A-Za-z])([A-Za-z])\s+minus\s+([A-Za-z])(?![A-Za-z])/gi, '$1 - $2'],
     [/\bdouble asterisk\s+(?=\w)/gi, '**'],
@@ -730,7 +729,6 @@ function cleanBrowserDictation(raw) {
     [/विस्मयादिबोधक चिह्न/g, '!'],
   ];
   for (const [re, rep] of spoken) s = s.replace(re, rep);
-  // P51B12-A mirror: whole square + Greek-letter plus/minus.
   s = s.replace(/([A-Za-z] [+-] [A-Za-z])\s+whole\s+(square|squared|cube|cubed)\b/gi, (m, e, w) => `(${e})${w.toLowerCase().startsWith('square') ? '²' : '³'}`)
     .replace(/([α-ω])\s+(plus|minus)\s+([α-ω])/gi, (m, a, o, b) => `${a} ${o.toLowerCase() === 'plus' ? '+' : '-'} ${b}`)
     .replace(/([α-ω])\s+(plus|minus)\s+(?=\w)/gi, (m, a, o) => `${a} ${o.toLowerCase() === 'plus' ? '+' : '-'} `)

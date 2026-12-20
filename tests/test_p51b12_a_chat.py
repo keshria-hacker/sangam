@@ -54,7 +54,7 @@ def test_dictation_fractions_percent_ratio_time_units():
     assert text("speed limit 40 kmph") == "Speed limit 40 km/h"
     assert text("angle 90 degree") == "Angle 90°"
     assert text("temperature 37 degree") == "Temperature 37°"
-    assert "P51B12-A" in CTRL  # browser mirror, node-exercised
+    assert "one fifth" in CTRL  # browser mirror, node-exercised
 
 
 def test_dictation_hindi_maths_greek_letters():
@@ -149,7 +149,7 @@ def test_continue_table_quote_heading_rule_emphasis():
         "Hello world again"
     assert join_continuation("First.", "Second sentence.") == \
         "First.\n\nSecond sentence."
-    assert "P51B12-A" in CHAT  # JS mirror, node-exercised
+    assert "lastLine.startsWith('|')" in CHAT  # JS mirror
 
 
 def test_thinking_plain_tool_labels_owner_law():

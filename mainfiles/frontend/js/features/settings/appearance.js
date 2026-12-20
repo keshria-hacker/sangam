@@ -174,7 +174,6 @@ export function applyPreferences() {
   checkVersionNotices();
 }
 
-// P51B12-C: fixed toast top assumed default chrome; banners and the
 // largest type look move the tab strip, so publish its real bottom.
 function syncChromeBottom() {
   const tab = document.getElementById('tabStrip');
@@ -282,7 +281,6 @@ export function initAppearance() {
   checkVersionNotices();
   if (wired) return;
   wired = true;
-  // Banner dismiss/offline/LAN changes resize the shell, not settings.
   if (window.ResizeObserver) {
     const ro = new ResizeObserver(syncChromeBottom);
     for (const el of document.querySelectorAll('.app-shell,#tabStrip')) {

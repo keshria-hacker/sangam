@@ -28,7 +28,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 FE = ROOT / "mainfiles" / "frontend"
 CSS = (FE / "css" / "style.css").read_text(encoding="utf-8")
-BLOCK = CSS[CSS.index("P51B12-C:"):]
+BLOCK = CSS[CSS.index(".toast-container{top:calc(var(--chrome-bottom,43px)"):]
 APPEARANCE = (FE / "js" / "features" / "settings"
               / "appearance.js").read_text(encoding="utf-8")
 

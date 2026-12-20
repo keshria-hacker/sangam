@@ -697,7 +697,6 @@ const TOOL_ACTIVITY = {
   undo_action: ['Undoing that for you', null],
   list_extensions: ['Checking your extensions', null],
   run_automation_now: ['Running your automation', null],
-  // P51B12-A: file/git tools read raw in Thinking steps
   // ("Git status", "Read file") beside plain neighbours.
   read_file: ['Reading that file', null],
   write_file: ['Writing that file', null],

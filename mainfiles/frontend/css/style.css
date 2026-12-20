@@ -527,7 +527,6 @@ label:has(>input.sr-only[type="file"]):focus-within{outline:3px solid var(--focu
 }
 .btn:hover{background:var(--bg-hover); border-color:var(--border-strong);}
 .btn:active{background:var(--bg-active);}
-/* FIX37-C: disabled buttons measured 3.13-3.40:1 (opacity .55 blended) at 13px — exempt from WCAG, but must stay readable. */
 .btn:disabled{opacity:.75; cursor:not-allowed;}
 /* FIX19-CONTENT: busy aria-disabled buttons looked enabled and
    silently ignored clicks; dim them like :disabled. */
@@ -826,7 +825,6 @@ button:active, .model-option:active, .suggestion-card:active,
   transition:width var(--dur-med) var(--ease), margin var(--dur-med) var(--ease);
   overflow:hidden;
 }
-/* P38-SIDEBAR-BORDER: the 10px strip is only the grab area — it never paints itself. Hover used to fill all 10px */
 .sidebar-resize{
   position:absolute; z-index:var(--z-raised-2); inset:0 0 0 auto; width:10px;
   cursor:col-resize; touch-action:none; background:transparent;
@@ -5180,7 +5178,6 @@ body[data-pref-composer-show-token-counter="false"] .token-counter{display:none}
   background:transparent;min-height:36px;padding:var(--space-2) var(--space-3)}
 .composer-more .pill-control:hover{background:var(--bg-hover)}
 .composer-more .settings-hint{display:flex;align-items:center;gap:var(--space-2)}
-/* FIX3-WB: the meta line shares its row with the Format toggle (appended after it by format_toolbar.js). flex-ba */
 .composer-meta{display:flex;align-items:center;gap:var(--space-3);flex:1 1 auto;min-width:0;
   justify-content:flex-end;font-size:var(--text-meta);color:var(--text-tertiary)}
 .composer-controls>[data-format-toggle]{flex:none}
@@ -7721,7 +7718,6 @@ body{display:flex;flex-direction:column}
 .announcement-banner{display:flex;align-items:center;justify-content:center;gap:var(--space-5);padding-block:var(--space-2)}
 .announcement-banner button{margin:0;flex:none}
 
-/* P51B12-C: toast/drawer follow real chrome (probe_p51b12_c_ui). */
 .toast-container{top:calc(var(--chrome-bottom,43px) + 17px)}
 @media (max-width:900px){
 .toast-container{top:calc(var(--chrome-bottom,104px) + 8px)}

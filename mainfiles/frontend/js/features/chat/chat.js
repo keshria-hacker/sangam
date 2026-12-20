@@ -385,8 +385,6 @@ export function joinContinuation(prefix, continuation) {
   if (/(?:^|\n)\s*[-*+]$/.test(tail) && /^[\p{L}\p{N}]/u.test(head) && !/^\s/.test(text)) return `${tail} ${head}`;
   if (/\.(?:txt|pdf|py|js|html|css|json|csv|md|docx|xlsx|png|jpg|jpeg|zip)$/i.test(token) && /^[A-Za-z]{3,}/.test(head) && !/^\s/.test(text)) return `${tail} ${head}`;
   if (tail.endsWith(',') && tail.split('\n').at(-1).includes(', ') && /^\d/.test(head) && !/^\s/.test(text)) return `${tail} ${head}`;
-  // P51B12-A mirror: table-row/blockquote/heading/rule glue,
-  // closing emphasis/code and emoji word glue.
   const lastLine = tail.split('\n').at(-1).trim();
   if (lastLine.startsWith('|') && lastLine.endsWith('|') && head.startsWith('|') && !/^\s/.test(text)) return `${tail}\n${head}`;
   if (lastLine.startsWith('>') && head.startsWith('>') && !/^\s/.test(text)) return `${tail}\n${head}`;
