@@ -465,7 +465,11 @@ def backend_env(
 
 def ensure_data_dirs(root: Path) -> Path:
     """Create the frozen build's SangamData layout (idempotent)."""
-    data = data_home(root)
+    # Explicit frozen=True: this is the SangamData layout by
+    # definition, never the checkout's OS user-data folder — a
+    # future non-frozen caller must not silently create the
+    # layout in the wrong home.
+    data = data_home(root, frozen=True)
     for sub in ("history", "uploads", "models", "workspace", "logs"):
         (data / sub).mkdir(parents=True, exist_ok=True)
     return data
@@ -1027,7 +1031,13 @@ def load_desktop_prefs(state_dir: Path) -> dict:
 
 
 def save_desktop_prefs(state_dir: Path, prefs: dict) -> dict:
-    clean = {k: bool(prefs.get(k, v)) for k, v in DESKTOP_PREF_DEFAULTS.items()}
+    # Strict bool, same rule as load_desktop_prefs: bool("false")
+    # is True, so coercing here flipped a hand-edited/corrupt
+    # "false" string to ON and then persisted it as real.
+    clean = {
+        k: prefs[k] if isinstance(prefs.get(k), bool) else v
+        for k, v in DESKTOP_PREF_DEFAULTS.items()
+    }
     try:
         state_dir.mkdir(parents=True, exist_ok=True)
         tmp = _unique_tmp(state_dir / "desktop-prefs.json")
@@ -1399,7 +1409,15 @@ class WindowBridge:
         # user may have resized since launch).
         self.restore_geometry: dict | None = None
         self._opener = opener or webbrowser.open
-        self.prefs = {**DESKTOP_PREF_DEFAULTS, **(prefs or {})}
+        # Same validation as load_desktop_prefs: unknown keys and
+        # non-bool values never enter the bridge, so
+        # get_desktop_prefs cannot hand JS a "false" string the
+        # title-bar menu would read as truthy.
+        given = prefs if isinstance(prefs, dict) else {}
+        self.prefs = {
+            k: given[k] if isinstance(given.get(k), bool) else v
+            for k, v in DESKTOP_PREF_DEFAULTS.items()
+        }
         self._prefs_sink = prefs_sink
 
     def bind(self, window) -> None:
