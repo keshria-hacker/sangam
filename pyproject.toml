@@ -121,7 +121,7 @@ filterwarnings = [
     "ignore::DeprecationWarning",
     "ignore::PendingDeprecationWarning",
 ]
-norecursedirs = ["tests/manual", "tests/fixtures"]
+norecursedirs = ["tests/fixtures"]
 
 [tool.coverage.run]
 source = ["mainfiles/backend"]

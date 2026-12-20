@@ -56,7 +56,7 @@ TITLEBAR_JS = r"""
     'color:var(--text-primary,#262019);border-bottom:1px solid var(--border,transparent);',
     "font-family:var(--font-body,'Inter',ui-sans-serif,system-ui,sans-serif)}",
     '#sangam-titlebar .sg-drag{flex:none;display:flex;align-items:center;gap:8px;',
-    'padding:0 8px 0 14px;min-width:0}',
+    'padding:0 8px 0 10px;min-width:0}',
     /* Chrome-style merged row: the real tab strip lives in this bar. */
     '#sangam-titlebar #tabStrip{flex:1;min-width:0;box-sizing:border-box;',
     'height:var(--sangam-titlebar-h);',
@@ -66,9 +66,19 @@ TITLEBAR_JS = r"""
     '#sangam-titlebar #tabStrip .tab-list::-webkit-scrollbar{display:none}',
     'html.sangam-desktop.sg-tabs-hidden #sangam-titlebar #tabStrip{display:none}',
     'html.sangam-desktop.sg-tabs-hidden #sangam-titlebar .sg-drag{flex:1}',
-    '#sangam-titlebar .sg-mark{width:18px;height:18px;flex:none;border-radius:5px;',
+    /* The logo canvas is mostly transparent padding: the mark itself
+       occupies only ~56% of logo.png, so an 18px box showed a ~10px
+       glyph (owner: very small, black, blurry). A 28px box in the 40px
+       bar with the 256px source rendered at 42px and cropped by the
+       box shows the glyph at ~24px, oversampled ~6x so it stays sharp
+       on retina. filter reuses the app's --logo-filter token (black on
+       light, inverted white on dark) — without it the near-black mark
+       was invisible on the dark bar. */
+    '#sangam-titlebar .sg-mark{width:28px;height:28px;flex:none;border-radius:7px;',
     'display:flex;align-items:center;justify-content:center;overflow:hidden}',
-    '#sangam-titlebar .sg-mark img{width:18px;height:18px;display:block}',
+    '#sangam-titlebar .sg-mark img{width:42px;height:42px;flex:none;display:block;',
+    'filter:var(--logo-filter,brightness(0));-webkit-user-drag:none;',
+    'transform:translateY(1px)}',
     '#sangam-titlebar .sg-name{font-size:13px;font-weight:600;letter-spacing:.01em;',
     'white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
     '#sangam-titlebar .sg-controls{display:flex;align-items:stretch;flex:none}',
@@ -98,7 +108,7 @@ TITLEBAR_JS = r"""
     /* Inactive window: chrome quiets down (Windows/Chrome convention),
        content untouched; close hover stays truthful. */
     'html.sg-window-inactive #sangam-titlebar{color:var(--text-tertiary,var(--text-secondary,#8A7B5F))}',
-    'html.sg-window-inactive #sangam-titlebar .sg-mark{opacity:.55}',
+    'html.sg-window-inactive #sangam-titlebar .sg-mark{opacity:.8}',
     'html.sg-window-inactive #sangam-titlebar .tab{opacity:.75}',
     /* Title-bar menu (right-click the bar): desktop settings, plain. */
     '#sg-window-menu{position:fixed;top:calc(var(--sangam-titlebar-h) + 4px);left:8px;',
@@ -123,7 +133,8 @@ TITLEBAR_JS = r"""
   bar.innerHTML =
     '<div class="sg-drag pywebview-drag-region">' +
     '<span class="sg-mark" aria-hidden="true">' +
-    '<img src="/assets/logo.png" alt="" ' +
+    '<img src="/assets/logo.png" srcset="/assets/logo.png 1x, ' +
+    '/assets/icon-512.png 2x" width="42" height="42" draggable="false" alt="" ' +
     'onerror="this.parentNode.textContent=\'S\'"></span>' +
     '<span class="sg-name">Sangam</span></div>' +
     '<div class="sg-controls">' +
@@ -536,6 +547,7 @@ _SPLASH_TEMPLATE = r"""<!DOCTYPE html>
     --bg-surface:#F8F3E8; --bg-base:#F3EDE0; --bg-hover:#EFE7D6;
     --bg-active:#E9DFCB; --border:#DFD3BC; --text-primary:#262019;
     --text-secondary:#6B5D43; --accent:#8A4B12; --on-accent:#FFF9F0;
+    --logo-filter:brightness(0);
     color-scheme:light;
   }
   @media (prefers-color-scheme: dark){
@@ -543,6 +555,7 @@ _SPLASH_TEMPLATE = r"""<!DOCTYPE html>
       --bg-surface:#23201B; --bg-base:#1C1A17; --bg-hover:#302B23;
       --bg-active:#353027; --border:#3D382E; --text-primary:#EFE7D8;
       --text-secondary:#B4A88F; --accent:#DFA66B; --on-accent:#241A12;
+      --logo-filter:brightness(0) invert(1);
       color-scheme:dark;
     }
   }
@@ -556,10 +569,13 @@ _SPLASH_TEMPLATE = r"""<!DOCTYPE html>
   #sangam-titlebar{position:fixed;top:0;left:0;right:0;height:40px;display:flex;
     align-items:stretch;background:var(--bg-surface);
     border-bottom:1px solid var(--border)}
-  #sangam-titlebar .sg-drag{flex:1;display:flex;align-items:center;gap:8px;padding:0 14px}
-  #sangam-titlebar .sg-mark{width:18px;height:18px;border-radius:5px;display:flex;
+  #sangam-titlebar .sg-drag{flex:1;display:flex;align-items:center;gap:8px;padding:0 10px}
+  /* Same geometry as the injected bar: 28px box, source at 42px cropped,
+     theme filter so the near-black mark shows on the dark splash too. */
+  #sangam-titlebar .sg-mark{width:28px;height:28px;border-radius:7px;display:flex;
     align-items:center;justify-content:center;overflow:hidden}
-  #sangam-titlebar .sg-mark img{width:18px;height:18px;display:block}
+  #sangam-titlebar .sg-mark img{width:42px;height:42px;flex:none;display:block;
+    filter:var(--logo-filter);-webkit-user-drag:none;transform:translateY(1px)}
   #sangam-titlebar .sg-name{font-size:13px;font-weight:600}
   #sangam-titlebar .sg-controls{display:flex}
   #sangam-titlebar button{width:46px;height:40px;border:none;background:transparent;
@@ -569,9 +585,13 @@ _SPLASH_TEMPLATE = r"""<!DOCTYPE html>
   #sangam-titlebar svg{width:10px;height:10px}
   main{height:100%;display:flex;flex-direction:column;align-items:center;
     justify-content:center;gap:14px;padding:24px;text-align:center}
-  .logo{width:64px;height:64px;border-radius:18px;overflow:hidden;
+  /* 84px box with the 256px source at 126px cropped: the glyph (56% of
+     the canvas) renders ~71px instead of ~36px, still 2x oversampled
+     for retina, and theme-filtered like the app logo. */
+  .logo{width:84px;height:84px;border-radius:20px;overflow:hidden;
     display:flex;align-items:center;justify-content:center}
-  .logo img{width:64px;height:64px;display:block}
+  .logo img{width:126px;height:126px;flex:none;display:block;
+    filter:var(--logo-filter);-webkit-user-drag:none;transform:translateY(3px)}
   h1{margin:0;font-size:26px;font-weight:700;letter-spacing:-.01em}
   p{margin:0;font-size:14px;color:var(--text-secondary);max-width:420px;line-height:1.55}
   .spinner{width:26px;height:26px;border-radius:50%;margin-top:6px;
@@ -676,7 +696,7 @@ def splash_html(logo_data_uri: str | None = None) -> str:
     ``assets/logo.png`` as a data URI (the splash has no server yet,
     so a relative <img> could not load)."""
     if logo_data_uri and logo_data_uri.startswith("data:image/png;base64,"):
-        img = f'<img src="{logo_data_uri}" alt="">'
+        img = f'<img src="{logo_data_uri}" draggable="false" alt="">'
         return (_SPLASH_TEMPLATE
                 .replace("__SANGAM_LOGO_MARK__", img)
                 .replace("__SANGAM_LOGO__", img))

@@ -60,7 +60,10 @@ mainfiles/feature_flags.json.lock
 mainfiles/omniroute.json
 mainfiles/gateway.json
 mainfiles/instincts.json
-mainfiles/hive/outcomes.json
+mainfiles/hive/
+**/.sangam-intents/
+**/.sangam-worktrees/
+**/.skill-history/
 mainfiles/config/skills/.pack_state.json
 mainfiles/models/
 **/*.gguf

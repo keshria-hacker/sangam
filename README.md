@@ -274,7 +274,8 @@ docker-compose*.yml               compose files for the two images
 
 Runtime data never lives in git: `.env`, `venv/`/`.venv-linux/`,
 `mainfiles/history/`, `mainfiles/uploads/`, `mainfiles/logs/`,
-`mainfiles/.chromadb/`, `dist/`, `test-results/` and `SangamData/` are
+`mainfiles/.chromadb/`, `mainfiles/hive/`, `dist/`, `test-results/`
+and `SangamData/` are
 all git-ignored (and excluded from Docker build contexts).
 
 The full design is in [`ARCHITECTURE.md`](ARCHITECTURE.md). The user
