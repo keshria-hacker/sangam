@@ -1,5 +1,8 @@
 # Sangam changelog
 
+## Phase 51 batch 31 (2026-12-21, no ZIP — deadline 2026-12-21 18:00 IST)
+A-G: padma dictation, plain blank prompt/confirm words, on-danger cross-theme flip, throttle fn failure suppressed, PayPal execute/agreement ask, 122 docs re-based, verification probe 13/14 (snake 2/3 compiles, finish=stop x3). Tabs 368, journeys 14/14 J13 clean, frozen fresh-copy first-open re-proved. First-load 454,866/455,000. Counts 729/4/0.
+
 ## Phase 51 batch 30 (2026-12-21, no ZIP — deadline 2026-12-21 18:00 IST)
 A-G: neel dictation, plain blank filename/filter words, info/danger-strong/reasoning cross-theme flip, throttle cancel waits in-flight, PayPal subscription/plan/refund ask, 122 docs re-based, verification probe 13/14 (snake 2/3 compiles, finish=stop x3). Tabs 368, journeys 14/14 J13 clean, frozen fresh-copy first-open re-proved. First-load 454,824/455,000. Counts 729/4/0.
 

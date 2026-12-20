@@ -24,5 +24,5 @@ def test_neel_fractions():
     assert t("sawa do neel") == "22500000000000"
     assert t("do neel rupaye") == "Do neel rupaye"  # bare held
     assert t("dedh kharab") == "150000000000"  # neighbour held
-    assert "P51B30-A neel" in CTRL
+    assert "P51B31-A padma" in CTRL  # seam: comment advanced
     assert "neel:10000000000000" in CTRL

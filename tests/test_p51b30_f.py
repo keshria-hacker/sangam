@@ -21,7 +21,7 @@ def test_122_sequential():
 def test_handover_current():
     assert "0fc74a76" in HAND
     assert "batches 1–30" in HAND
-    assert "454,824 / 455,000" in HAND
+    assert "454,866 / 455,000" in HAND
     assert "729 Implemented / 4 Partially" in HAND
     assert "NO ZIP until near deadline" in HAND
     assert "2026-12-21 18:00 IST" in HAND
