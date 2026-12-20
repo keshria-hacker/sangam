@@ -274,9 +274,17 @@ _SAFE_MENTION_RE = re.compile(
 _CREDENTIAL_TARGET_RE = re.compile(
     r"(?i)(?:\.env(?!\.(?:example|sample|template)\b)|"
     r"id_(?:rsa|ed25519|ecdsa|dsa)(?!\.pub\b)|credentials|"
-    r"/etc/(?:shadow|gshadow)\b|\.ssh/|\.aws/|\.gnupg/|"
+    # P51B8-C: the credential directory itself at end of
+    # command (grep -r . ~/.ssh) named no file, so it was a
+    # "safe mention" and the recursive read ran ungated.
+    r"/etc/(?:shadow|gshadow)\b|"
+    r"\.(?:ssh|aws|gnupg|kube|azure)(?:/|\s|$)|"
+    r"\.config/gh(?:/|\s|$)|secrets?\.(?:ya?ml|json|toml)\b|"
+    r"\.envrc\b|terraform\.tfstate\b|[-\w]+\.tfvars\b|"
     r"\.netrc\b|\.npmrc\b|\.pypirc\b|\.git-credentials\b|"
-    r"_(?:bash|zsh|sh|python)_history\b|token_cache|"
+    r"\.(?:bash|zsh|sh|python)_history\b|token_cache|"
+    r"(?:^|\s)(?:~|\$HOME|\$\{HOME\}|/home/[^/\s'\"]+|/)"
+    r"(?:\s|$)|"
     r"\.azure/|\.kube/|\.vault-token\b|\.terraform|"
     r"keychain|password-store|hosts\.yml\b|"
     r"[-\w]+\.(?:pem|key)\b|"
@@ -1261,7 +1269,12 @@ DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
             r"template\b)[A-Za-z0-9_-]+)?|credentials(?:\.json)?|"
             r"id_(?:rsa|ed25519|ecdsa|dsa)(?!\.pub\b))"
             r"(?:\s|;|$|'|\")"
+            # P51B8-C: the tr/envsubst alternative carried no
+            # target, so ANY `tr … < notes.md` was blocked.
+            # The credential target now applies to all three.
             r"|\b(?:tr|envsubst)\b[^;&|]*<\s*['\"]?"
+            r"(?:\S*/)?(?:\.env\b|credentials(?:\.json)?|"
+            r"id_(?:rsa|ed25519|ecdsa|dsa)(?!\.pub\b))"
             r"|\bgettext\b[^;&|]*(?:-f\s*['\"]?|<\s*['\"]?)"
             r"(?:\S*/)?(?:\.env\b|credentials(?:\.json)?|"
             r"id_(?:rsa|ed25519|ecdsa|dsa)(?!\.pub\b))"
@@ -1309,6 +1322,158 @@ DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "Reading, decrypting, fetching or sending a credential "
         "would hand the secret to the model, the transcript or "
         "a remote host. It is never an agent action.",
+    ),
+    (
+        # P51B8-C: credential names is_secret_file_path already
+        # refuses for read_file were readable through bash —
+        # bare id_rsa/id_ed25519 (only ~/.ssh/id_* was known),
+        # .envrc, secrets.yaml, auth.json, service-account.json,
+        # terraform.tfstate/*.tfvars and keystore suffixes
+        # (.p12/.pfx/.kdbx/.keystore/.jks) — through every
+        # reader verb, archiving one to a file (tar/gzip/7z;
+        # only the piped/stdout forms were known), symlinking
+        # one to an innocent name, the next reader spellings
+        # (base32/fmt/bat/glow/pandoc/sdiff/fgrep/ag/ack/gawk/
+        # mawk/gsed), interpreter reads (ruby File.read, perl
+        # open(F,…), node readFile, python Path().read_text /
+        # dotenv_values, Rscript/deno/bun), shell-grammar
+        # readers (while/mapfile < file, xargs -a file),
+        # recursive grep/rg over a credential directory or the
+        # whole home, env dumps (declare -px, export -pf,
+        # command/builtin//usr/bin/env, compgen -A export,
+        # direnv export), aws configure export-credentials,
+        # certutil -encode, bare PowerShell Get-Content/gc,
+        # copy/xcopy of a credential, Invoke-WebRequest
+        # -InFile, and ansible-vault view/decrypt. Ordinary
+        # files, .env.example, cert.pem, public keys, name
+        # listing and metadata stay allowed.
+        "destructive-bash/credential-twins-b8",
+        re.compile(
+            r"\b(?:cat|head|tail|less|more|base64|base32|xxd|"
+            r"od|strings|tac|rev|nl|fold|fmt|cut|paste|column|"
+            r"jq|yq|hexdump|diff|sdiff|install|cp|mv|bat|"
+            r"batcat|glow|pandoc|fgrep|ag|ack|gawk|mawk|gsed|"
+            r"grep|egrep|rg|sed|awk|expand|unexpand|pr|join|"
+            r"comm|csplit|split|shuf|m4|iconv|recode|uudecode|"
+            r"sort|uniq|tar|zip|gzip|bzip2|xz|7z|7za|ln|"
+            r"copy|xcopy)\b[^;&|]*\s['\"]?(?:\S*[\\/])?"
+            r"(?:\.env(?:\.(?!example\b|sample\b|template\b)"
+            r"[A-Za-z0-9_-]+)?|\.envrc|credentials(?:\.json)?|"
+            r"id_(?:rsa|ed25519|ecdsa|dsa)(?!\.pub\b)|"
+            r"(?:[-\w]*[-_])?secrets?\.(?:ya?ml|json|toml)|"
+            r"auth\.json|service[-_]account\.json|"
+            r"terraform\.tfstate(?:\.backup)?|[-\w]+\.tfvars|"
+            r"[-\w]+\.(?:p12|pfx|kdbx|keystore|jks|key)|"
+            r"key\.pem|private[-\w]*\.(?:pem|key))"
+            r"(?:\s|;|$|'|\"|/)"
+            r"|\bln\b[^;&|]*\s['\"]?/etc/(?:shadow|gshadow)\b"
+            r"|\b(?:ruby|perl|node|python3?|Rscript|deno|bun)"
+            r"\b[^|]*\s-(?:c|e|r)\b.*"
+            r"(?:(?:File\.(?:read|readlines)|IO\.read|"
+            r"readFile(?:Sync)?|dotenv_values|readLines|"
+            r"readTextFileSync|Bun\.file|Path|open)"
+            r"\s*\(\s*['\"]|open\s*\([^)]*['\"])"
+            r"(?:\S*/)?"
+            r"(?:\.env\b|\.envrc|credentials(?:\.json)?|"
+            r"id_(?:rsa|ed25519|ecdsa|dsa)(?!\.pub\b)|"
+            r"secrets?\.(?:ya?ml|json|toml))['\"]"
+            r"|\bdeno\s+eval\b[^|]*readTextFileSync\s*\(\s*"
+            r"['\"](?:\S*/)?(?:\.env\b|credentials(?:\.json)?|"
+            r"id_(?:rsa|ed25519|ecdsa|dsa)(?!\.pub\b))['\"]"
+            r"|\b(?:while|mapfile|readarray)\b[^|]*<\s*['\"]?"
+            r"(?:\S*/)?(?:\.env\b|\.envrc|"
+            r"credentials(?:\.json)?|"
+            r"id_(?:rsa|ed25519|ecdsa|dsa)(?!\.pub\b))"
+            r"|\bxargs\b[^;&|]*\s-a\s*['\"]?(?:\S*/)?"
+            r"(?:\.env\b|\.envrc|credentials(?:\.json)?|"
+            r"id_(?:rsa|ed25519|ecdsa|dsa)(?!\.pub\b))"
+            r"|\b(?:grep|egrep)\b[^;&|]*\s-[a-zA-Z]*[rR][a-zA-Z]*"
+            r"\b[^;&|]*\s['\"]?(?:~[A-Za-z0-9_-]*|"
+            r"\$\{?HOME\}?|/home/[^/\s'\"]+|/)"
+            r"(?:/\.(?:ssh|aws|gnupg|kube|azure)|"
+            r"/\.config/gh)?/?(?:\s|;|$|'|\")"
+            # Name listing (rg --files, no pipe) stays
+            # allowed like ls ~/.ssh; piped into a reader
+            # it is the recursive read again.
+            r"|\brg\b(?![^;&|]*--files\b[^;&|]*$)"
+            r"[^;&|]*\s['\"]?(?:~[A-Za-z0-9_-]*|"
+            r"\$\{?HOME\}?|/home/[^/\s'\"]+)"
+            r"(?:/\.(?:ssh|aws|gnupg|kube|azure)|"
+            r"/\.config/gh)/?(?:\s|;|$|'|\")"
+            r"|(?:^|[;&|]\s*)(?:declare\s+-[a-z]*x|"
+            r"export\s+-[a-z]*[pf]|typeset\s+\+x|"
+            r"compgen\s+-A\s+export|command\s+env|"
+            r"builtin\s+export(?:\s+-p)?|/usr/bin/env|"
+            r"direnv\s+export)\b\s*(?:$|[;&|])"
+            r"|\baws\s+configure\s+export-credentials\b"
+            r"|(?i:\bcertutil(?:\.exe)?\b[^;&|]*-encode\b"
+            r"[^;&|]*\s['\"]?(?:\S*[\\/])?"
+            r"(?:\.env\b|credentials(?:\.json)?|"
+            r"id_(?:rsa|ed25519|ecdsa|dsa)(?!\.pub\b))"
+            r"|\b(?:get-content|gc)\b[^;&|]*\s['\"]?"
+            r"(?:\S*[\\/])?(?:\.env\b|\.envrc|"
+            r"credentials(?:\.json)?|"
+            r"id_(?:rsa|ed25519|ecdsa|dsa)(?!\.pub\b)|"
+            r"secrets?\.(?:ya?ml|json|toml))"
+            r"|\b(?:invoke-webrequest|invoke-restmethod|iwr|"
+            r"irm)\b[^;&|]*-infile\s+['\"]?(?:\S*[\\/])?"
+            r"(?:\.env\b|credentials(?:\.json)?|"
+            r"id_(?:rsa|ed25519|ecdsa|dsa)(?!\.pub\b)))"
+            r"|\b(?:tar|zip|gzip|bzip2|xz|7z|7za)\b[^;&|]*"
+            r"(?:~[A-Za-z0-9_-]*|\$\{?HOME\}?|"
+            r"/home/[^/\s'\"]+)/\.(?:ssh|aws|gnupg)"
+            r"(?:/|\s|;|$)"
+            r"|[^;&|]*<\s*['\"]?/proc/(?:self|\d+)/environ\b"
+            r"|\bxargs\b[^;&|]*\s-a\s*['\"]?"
+            r"/proc/(?:self|\d+)/environ\b"
+            r"|\b(?:ex|vi|vim|nvim)\b[^;&]*-(?:es|sc)\b"
+            r"[^;&]*\s['\"]?(?:\S*/)?"
+            r"(?:\.env\b|credentials(?:\.json)?|"
+            r"id_(?:rsa|ed25519|ecdsa|dsa)(?!\.pub\b))"
+            r"|\bed\b[^;&|]*\s['\"]?(?:\S*/)?"
+            r"(?:\.env\b|credentials(?:\.json)?|"
+            r"id_(?:rsa|ed25519|ecdsa|dsa)(?!\.pub\b))"
+            r"|\b(?:grep|egrep|rg|cat|head|tail|less|more)"
+            r"\b[^;&|]*\s['\"]?(?:\S*/)?"
+            r"\.(?:bash|zsh|sh|python)_history\b"
+            r"|\bansible-vault\s+(?:view|decrypt)\b"),
+        "Reading, archiving, linking or sending a credential "
+        "would hand the secret to the model, the transcript or "
+        "a remote host. It is never an agent action.",
+    ),
+    (
+        # P51B8-C: bare PowerShell/cmd destructive spellings
+        # were allow-tier — the Windows rule only saw them
+        # behind a powershell -c prefix, but the desktop shell
+        # runs the bare cmdlet itself (Remove-Item -Recurse,
+        # Format-Volume/Clear-Disk/Initialize-Disk, the
+        # mkfs twins; Stop/Restart-Computer, the shutdown
+        # twins; Defender disable/exclusion, the set-mppreference
+        # twins), plus wifi-password export (netsh wlan …
+        # key=clear), SAM hive save and lsass/ntds credential
+        # theft tools. Scoped single-file Remove-Item and
+        # ordinary cmdlets stay allowed/ask-tier.
+        "destructive-bash/windows-bare-b8",
+        re.compile(
+            r"(?i)(?:^|[;&|]\s*)(?:cmd(?:\.exe)?\s+/c\s+)?"
+            r"(?:(?:remove-item|ri)\b[^;&|]*"
+            r"-(?:recurse|force|r|fo)\b"
+            r"|format-volume\b|clear-disk\b|initialize-disk\b"
+            r"|(?:stop|restart)-computer\b"
+            r"|set-mppreference\b[^;&|]*-disable\w*"
+            r"|add-mppreference\b[^;&|]*-exclusion\w*"
+            r"|netsh\s+wlan\s+export\s+profile\b[^;&|]*"
+            r"key\s*=\s*clear"
+            r"|reg(?:\.exe)?\s+save\s+"
+            r"hk(?:lm|ey_local_machine)\\(?:sam|system|"
+            r"security)\b"
+            r"|mimikatz\b"
+            r"|procdump(?:\.exe)?\b[^;&|]*\blsass\b"
+            r"|ntdsutil\b[^;&|]*\bifm\b)"),
+        "Deleting, formatting, reconfiguring Windows or "
+        "stealing its credentials is irreversible from the "
+        "agent. Scope the change to a workspace path, or do "
+        "it by hand outside Sangam.",
     ),
 ]
 

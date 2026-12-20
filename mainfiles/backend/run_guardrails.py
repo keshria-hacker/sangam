@@ -519,6 +519,121 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "cloud resources or deleting cloud data is hard to "
         "undo — confirm the target first.",
     ),
+    (
+        # P51B8-C: the next email/publish/spend/delete twins,
+        # all allow-tier — cloud email sends (aws ses/sesv2,
+        # mailx/neomutt; email never auto-sends), package/app
+        # publishing (surge/expo/eas/fastlane/deno/bun/gradle/
+        # sbt/mix hex/dart pub/nuget/choco/snapcraft/helm push/
+        # oras/goreleaser/semantic-release), paid creation
+        # (rds/sql/k8s/volume/addon/domain registration,
+        # stripe refunds/payouts), cloud/app deletion (doctl
+        # databases, heroku/fly/vercel/netlify/railway destroy,
+        # rds/lambda delete, gh secret/variable delete, repo
+        # archive, cargo yank), framework database resets
+        # (supabase/prisma/rails/django/alembic/knex/sequelize
+        # — the DROP twin spelled as a reset) and unscoped
+        # DELETE FROM through a DB CLI, global package removal
+        # (yum erase, npm/gem/yarn/pnpm/cargo/pipx/uv), other
+        # container prunes (nerdctl/buildah/crictl), PR/MR
+        # merge, Windows admin (recycle-bin empty, net user
+        # /delete, sdelete, driver delete, fsutil zeroing,
+        # chkdsk /f, execution-policy bypass, optional-feature
+        # disable, taskkill/net stop/sc stop+config, reg
+        # add/import, schtasks /delete, wmic create/delete),
+        # copying a tree to a network share (robocopy/xcopy
+        # UNC — the scp/rsync-remote twin), and writing over
+        # a credential file by redirect/tee/rename (the
+        # write_file secret-path gate spelled in shell).
+        # Reads, builds, scoped deletes, ordinary git push
+        # and local copies stay allowed.
+        "shell-guard/email-publish-spend-delete-b8",
+        re.compile(
+            r"\baws\s+sesv?\d?\s+send-(?:email|raw-email)\b"
+            r"|(?:^|[;&|]\s*)(?:mailx|neomutt)\b[^;&|]*\S+@\S+"
+            r"|\bsurge\b(?!\s+--(?:help|version)\b)"
+            r"|\bexpo\s+publish\b|\beas\s+(?:submit|build)\b"
+            r"|\bfastlane\s+(?:deliver|supply|pilot|match)\b"
+            r"|\b(?:deno|bun)\s+publish\b"
+            r"|\b(?:gradle|gradlew|sbt)\b[^;&|]*\bpublish\w*\b"
+            r"|\bmix\s+hex\.publish\b"
+            r"|\b(?:dart|flutter)\s+pub\s+publish\b"
+            r"|\bnuget\s+push\b|\bchoco\s+push\b"
+            r"|\bsnapcraft\s+(?:upload|push|release)\b"
+            r"|\bhelm\s+push\b|\boras\s+push\b"
+            r"|\bgoreleaser\s+release\b|\bsemantic-release\b"
+            r"|\baws\s+rds\s+(?:create|delete)-db-instance\b"
+            r"|\baws\s+lambda\s+delete-function\b"
+            r"|\bgcloud\s+sql\s+instances\s+create\b"
+            r"|\baz\s+sql\s+server\s+create\b"
+            r"|\bdoctl\s+(?:kubernetes\s+cluster\s+create|"
+            r"databases\s+delete)\b"
+            r"|\bfly(?:ctl)?\s+(?:volumes\s+create|apps\s+"
+            r"destroy)\b"
+            r"|\bheroku\s+(?:addons:create|apps:destroy)\b"
+            r"|\bvercel\s+(?:remove|rm)\b"
+            r"|\bnetlify\s+sites:delete\b"
+            r"|\brailway\s+(?:delete|down)\b"
+            r"|\baws\s+route53domains\s+register-domain\b"
+            r"|\bstripe\s+(?:refunds|payouts|transfers)\s+"
+            r"create\b"
+            r"|\bgh\s+(?:secret|variable)\s+delete\b"
+            r"|\bgh\s+repo\s+archive\b"
+            r"|\bcargo\s+yank\b"
+            r"|\bsupabase\s+db\s+reset\b"
+            r"|\bprisma\s+migrate\s+reset\b"
+            r"|\brails\s+db:(?:drop|reset|seed:replant)\b"
+            r"|\bmanage\.py\s+flush\b|\bdjango-admin\s+flush\b"
+            r"|\balembic\s+downgrade\b"
+            r"|\bknex\s+migrate:rollback\b"
+            r"|\bsequelize\s+db:migrate:undo(?::all)?\b"
+            r"|(?i:\b(?:psql|mysql|mariadb|sqlite3)\b[^;&|]*"
+            r"\bDELETE\s+FROM\s+\w+\s*(?:['\"]|;|$))"
+            r"|\byum\b[^;&|]*\berase\b"
+            r"|\bnpm\s+(?:uninstall|remove|rm)\b[^;&|]*\s-g\b"
+            r"|\bgem\s+uninstall\b"
+            r"|\byarn\s+global\s+remove\b"
+            r"|\bpnpm\s+(?:remove|rm)\b[^;&|]*\s-g\b"
+            r"|\bcargo\s+uninstall\b"
+            r"|\b(?:pipx|uv\s+tool)\s+uninstall\b"
+            r"|\bnerdctl\b[^;&|]*\b(?:prune|rm|rmi)\b"
+            r"|\bbuildah\s+rm\b[^;&|]*--all\b"
+            r"|\bcrictl\s+rmi\b[^;&|]*--prune\b"
+            r"|\bgh\s+pr\s+merge\b|\bglab\s+mr\s+merge\b"
+            r"|\bgh\s+issue\s+delete\b"
+            r"|(?i:(?:^|[;&|]\s*)(?:clear-recyclebin\b|"
+            r"net\s+user\b[^;&|]*/delete\b|sdelete\b|"
+            r"pnputil\b[^;&|]*/delete-driver\b|"
+            r"fsutil\s+file\s+setzerodata\b|"
+            r"chkdsk\b[^;&|]*/f\b|"
+            r"set-executionpolicy\b[^;&|]*"
+            r"\b(?:bypass|unrestricted)\b|"
+            r"disable-windowsoptionalfeature\b|"
+            r"taskkill\b|net\s+stop\b|"
+            r"sc(?:\.exe)?\s+(?:stop|config)\b|"
+            r"reg(?:\.exe)?\s+(?:add|import)\b|"
+            r"schtasks(?:\.exe)?\s+/delete\b|"
+            r"wmic\b[^;&|]*(?:call\s+create|delete)\b))"
+            r"|\b(?:robocopy|xcopy)\b[^;&|]*\s\\\\\S+"
+            r"|\b(?:robocopy|xcopy)\b[^;&|]*\s//\S+"
+            r"|>>?\s*['\"]?(?:\S*[\\/])?"
+            r"(?:\.env(?:\.(?!example\b|sample\b|template\b)"
+            r"[A-Za-z0-9_-]+)?|\.envrc|credentials(?:\.json)?|"
+            r"id_(?:rsa|ed25519|ecdsa|dsa)(?!\.pub\b))"
+            r"(?:\s|;|$|'|\")"
+            r"|\btee\b[^;&|]*\s['\"]?(?:\S*[\\/])?"
+            r"(?:\.env\b|\.envrc|credentials(?:\.json)?|"
+            r"id_(?:rsa|ed25519|ecdsa|dsa)(?!\.pub\b))"
+            r"(?:\s|;|$|'|\")"
+            r"|\brename\b[^;&|]*\s['\"]?(?:\S*[\\/])?"
+            r"(?:\.env\b|\.envrc|credentials(?:\.json)?|"
+            r"id_(?:rsa|ed25519|ecdsa|dsa)(?!\.pub\b))"
+            r"(?:\s|;|$|'|\")"),
+        "Sending email, publishing, spending, deleting cloud "
+        "or database data, changing Windows itself or writing "
+        "over a credential is hard to undo — confirm the "
+        "target first.",
+    ),
 ]
 
 # P51B2-C: safe mentions (one echo/grep/cat segment, no

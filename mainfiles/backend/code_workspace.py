@@ -435,7 +435,19 @@ _SECRET_PATTERNS = [
         r"|xkeysib-[A-Za-z0-9_-]{20,}"
         r"|phx_[A-Za-z0-9_-]{20,}"
         r"|sdk-(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{32,}"
-        r"|secret-(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{32,}")),
+        r"|secret-(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{32,}"
+        # P51B8-C: the next canonical bare-shape slice —
+        # Neon/Cloudflare-user/Square/Spaces/Alibaba/Tencent
+        # and the telegram bot<id>: form passed the gate.
+        # Card/PAN/Aadhaar stay out: test fixtures use them.
+        r"|napi_[A-Za-z0-9_-]{20,}"
+        r"|cf(?:ut|oat)_[A-Za-z0-9_-]{20,}"
+        r"|EAAA(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{30,}"
+        r"|DO00[A-Z0-9]{16,}"
+        r"|LTAI[A-Za-z0-9]{12,}"
+        r"|AKID[A-Za-z0-9]{16,}"
+        r"|bot\d{8,10}:AA[A-Za-z0-9_-]{30,}"
+        r"|EAA(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{30,}")),
     ("bearer-token", re.compile(
         r"(?i)Bearer\s+[A-Za-z0-9\-._~+/=]{20,}")),
 ]
