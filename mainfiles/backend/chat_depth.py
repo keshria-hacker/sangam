@@ -301,7 +301,13 @@ def clean_followups(chips: list[str], last_user: str,
              # as their Hinglish/English twins.
              "एक आसान उदाहरण दो", "और आसान शब्दों में समझाओ",
              "इस कोड को आसान शब्दों में समझाओ",
-             "यह कोड कैसे चलाऊँ", "छोटा उदाहरण देकर दिखाओ"}
+             "यह कोड कैसे चलाऊँ", "छोटा उदाहरण देकर दिखाओ",
+             # P51B6-A: quiz/test next steps and their Hindi twins
+             # passed plain_followup_chip (or now do) but the
+             # relevance gate dropped them — no topic word overlaps.
+             "quiz me on this", "test my understanding",
+             "test me on this", "more details please",
+             "क्विज़ लो", "मेरा टेस्ट लो", "टेस्ट करो मुझे"}
     # FIX47-B: code chips only after a code reply — a model
     # chip "Explain this code simply" after a gravity answer
     # passed the plain gate and confused.
@@ -331,7 +337,9 @@ def clean_followups(chips: list[str], last_user: str,
         chip = _clean_chip(raw)
         if not chip:
             continue
-        key = chip.lower().strip(" ?.")
+        # P51B6-A: a Hindi chip key kept its danda, so it never
+        # matched the plain set / dedupe ("उदाहरण दो।" twice).
+        key = chip.lower().strip(" ?.।॥")
         if key in seen or key == asked:
             continue
         # FIX43-A: a chip that only repeats the ask ("Explain this
@@ -377,10 +385,19 @@ def plain_followup_chip(chip: str) -> bool:
     # P51B3-A: a Hindi chip ("गुरुत्वाकर्षण का उदाहरण दो") has no
     # Latin words and was dropped as not plain. Devanagari words
     # ending in a request verb are the user's own next words.
-    hindi = re.findall(r"[\u0900-\u097f]+", text)
+    # P51B6-A: the danda is inside the Devanagari block, so a
+    # Hindi chip ending "समझाओ।" had last word "समझाओ।" and was
+    # dropped while its English twin ending "." passed.
+    hindi = [w.strip("।॥") for w in
+             re.findall(r"[\u0900-\u097f]+", text)]
+    hindi = [w for w in hindi if w]
     if len(hindi) >= 2 and hindi[-1] in {
             "दो", "बताओ", "समझाओ", "करो", "दिखाओ", "लिखो",
-            "बनाओ", "चलाऊँ", "चाहिए"}:
+            "बनाओ", "चलाऊँ", "चाहिए", "लो"}:
+        return True
+    # P51B6-A: "टेस्ट करो मुझे" puts the verb mid-chip.
+    if len(hindi) >= 2 and hindi[0] in {"क्विज़", "टेस्ट", "परीक्षा"} \
+            and any(w in {"करो", "लो", "दो"} for w in hindi):
         return True
     # P51B5-A: a Hindi question chip ("गुरुत्वाकर्षण क्या है?")
     # was dropped as not plain — no Latin words and no request
@@ -406,7 +423,8 @@ def plain_followup_chip(chip: str) -> bool:
     # aaya" are plain next steps a person would send.
     if text.lower().strip(" ?.").replace("'", "") in {
             "quiz me", "pros and cons", "samajh nahi aaya",
-            "more detail please", "please tell me more"}:
+            "more detail please", "more details please",
+            "please tell me more"}:
         return True
     return words[0].lower() in {
         "give", "explain", "tell", "show", "what", "how", "why",
@@ -416,7 +434,10 @@ def plain_followup_chip(chip: str) -> bool:
         "plan", "draft", "improve", "continue", "expand",
         "translate", "calculate", "open", "run", "fix",
         "aur", "example", "hindi", "short", "detail",
-        "samjhao", "code", "score", "phir", "galti"}
+        "samjhao", "code", "score", "phir", "galti",
+        # P51B6-A: "Quiz me on this" / "Test my understanding"
+        # are plain next steps, dropped as not plain.
+        "quiz", "test"}
 
 
 def heuristic_followups(last_user: str, last_assistant: str) -> list[str]:
@@ -539,11 +560,11 @@ def parse_followups(text: str) -> list[str]:
                  "summarize this in 3 bullet points",
                  "what should i do next?", "tell me more", "go deeper",
                  "explain more"}
-        if (chip and chip.lower().strip(" ?. ") not in seen
+        if (chip and chip.lower().strip(" ?.।॥") not in seen
                 and chip.lower() not in vague and len(chip) <= 90
                 and len(chip.split()) <= 12
                 and plain_followup_chip(chip)):
-            seen.add(chip.lower().strip(" ?. "))
+            seen.add(chip.lower().strip(" ?.।॥"))
             out.append(chip)
     return out[:MAX_FOLLOWUPS]
 
