@@ -249,16 +249,23 @@ class FasterWhisperSTTEngine:
                 return False
 
     def transcribe(self, audio: bytes, filename: str = "audio.webm",
-                   language: str | None = None) -> str:
-        text, _language = self.transcribe_with_language(audio, filename,
-                                                        language=language)
+                   language: str | None = None,
+                   translate_to_english: bool = False) -> str:
+        text, _language = self.transcribe_with_language(
+            audio, filename, language=language,
+            translate_to_english=translate_to_english)
         return text
 
     def transcribe_with_language(
         self, audio: bytes, filename: str = "audio.webm",
         language: str | None = None,
+        translate_to_english: bool = False,
     ) -> tuple[str, str | None]:
         """Transcribe and report the language faster-whisper detected.
+
+        P51-B dictation: translate_to_english uses Whisper's own
+        translate task (Hindi/Hinglish speech -> clean English
+        prompt) locally, no network, no extra model.
 
         Returns (text, language) where language is the BCP-47-ish code
         from ``info.language`` (e.g. "en", "fr") or None when the model
@@ -276,7 +283,9 @@ class FasterWhisperSTTEngine:
             tmp_path = tmp.name
         try:
             # P8-MEDIA-1: an explicit language hint skips detection.
-            segments, info = model.transcribe(tmp_path, beam_size=5, language=language)  # type: ignore[operator]
+            segments, info = model.transcribe(  # type: ignore[operator]
+                tmp_path, beam_size=5, language=language,
+                task="translate" if translate_to_english else "transcribe")
             text = " ".join(s.text.strip() for s in segments).strip()
             return text, getattr(info, "language", None) or None
         finally:
@@ -386,16 +395,23 @@ class OpenAIAudioEngine:
         return bool(base)
 
     def transcribe(self, audio: bytes, filename: str = "audio.webm",
-                   language: str | None = None) -> str:
-        text, _language = self.transcribe_with_language(audio, filename,
-                                                        language=language)
+                   language: str | None = None,
+                   translate_to_english: bool = False) -> str:
+        text, _language = self.transcribe_with_language(
+            audio, filename, language=language,
+            translate_to_english=translate_to_english)
         return text
 
     def transcribe_with_language(
         self, audio: bytes, filename: str = "audio.webm",
         language: str | None = None,
+        translate_to_english: bool = False,
     ) -> tuple[str, str | None]:
         """Transcribe via verbose_json so the server reports its language.
+
+        P51-B: translate_to_english uses the OpenAI-compatible
+        /audio/translations endpoint (speech in any language ->
+        English text), the dictation-to-English-prompt path.
 
         Returns (text, language) where language is the server-reported
         code (e.g. "english" from OpenAI's verbose_json) or None.
@@ -409,11 +425,12 @@ class OpenAIAudioEngine:
             raise RuntimeError("VOICE_OPENAI_BASE_URL not configured")
         headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
         form = {"model": settings.VOICE_OPENAI_STT_MODEL,
-                "response_format": "verbose_json"}
-        if language:
+                "response_format": "json" if translate_to_english
+                else "verbose_json"}
+        if language and not translate_to_english:
             form["language"] = language  # P8-MEDIA-1: ISO hint
         with httpx.stream(
-            "POST", f"{base}/v1/audio/transcriptions",
+            "POST", f"{base}/v1/audio/{'translations' if translate_to_english else 'transcriptions'}",
             data=form,
             files={"file": (_safe_upload_name(filename), audio)},
             headers=headers,

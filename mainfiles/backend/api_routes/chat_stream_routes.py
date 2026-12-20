@@ -2204,9 +2204,33 @@ async def chat_stream(  # noqa: PLR0912
                 # P46-CHAT: honest live status for the expandable
                 # Thinking panel — what Sangam is actually doing,
                 # never invented reasoning.
+                # P51-B: every real thing already done this turn is
+                # a visible Thinking step (reading/searching), for
+                # local and online models alike — activity only,
+                # never invented reasoning.
+                if search_allowed:
+                    yield sse_event(json.dumps({
+                        "stage": "searched",
+                        "message": "Searched the web for this question",
+                    }), event="status")
+                if effective_file_ids:
+                    _n = len(effective_file_ids)
+                    yield sse_event(json.dumps({
+                        "stage": "reading",
+                        "message": f"Read {_n} attached/source "
+                                   f"file{'s' if _n != 1 else ''}",
+                    }), event="status")
+                if payload.task_mode == "analyze":
+                    yield sse_event(json.dumps({
+                        "stage": "analyze",
+                        "message": "Analyzing step by step",
+                    }), event="status")
+                _where = ("on this computer"
+                          if model_info.provider_id == "ollama"
+                          else "online")
                 yield sse_event(json.dumps({
                     "stage": "asking",
-                    "message": f"Asking {model_info.name or payload.model}…",
+                    "message": f"Asking {model_info.name or payload.model} {_where}…",
                 }), event="status")
                 async for _is_heartbeat, event in _with_idle_heartbeat(
                         llm.stream_response_events(

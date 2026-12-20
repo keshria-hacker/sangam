@@ -434,9 +434,31 @@ _SHORT_FORM_RE = re.compile(
     re.IGNORECASE)
 
 
+# P51-B: a school/biology ask naming class/function/a language is
+# NOT a code ask — "explain class 10 maths", "function of heart",
+# "python kya hai" got complete-runnable-program guidance and the
+# model answered with code instead of the lesson. Only an explicit
+# produce-code verb or a code/program/script noun overrides.
+_NON_CODE_TOPIC_RE = re.compile(
+    r"\b(?:class\s+\d+|function\s+of\s+(?:the\s+)?"
+    r"(?:heart|brain|kidney|liver|lungs?|cell|blood|plant|leaf)|"
+    r"(?:python|java|javascript)\s+(?:kya\s+hai|what\s+is)|"
+    r"what\s+is\s+(?:python|java|javascript|a\s+class|a\s+function)\b|"
+    r"explain\s+(?:class\s+\d+|the\s+function\s+of))",
+    re.IGNORECASE)
+_CODE_PRODUCE_RE = re.compile(
+    r"\b(?:write|make|create|build|give|generate|banao|likho|code|"
+    r"program|script)\b", re.IGNORECASE)
+
+
 def is_code_ask(text: str) -> bool:
     """True when the ask is for code (shared budget + guidance)."""
-    return bool(text and _CODE_ASK_RE.search(text))
+    if not text or not _CODE_ASK_RE.search(text):
+        return False
+    if _NON_CODE_TOPIC_RE.search(text) \
+            and not _CODE_PRODUCE_RE.search(text):
+        return False
+    return True
 
 
 def is_long_form_ask(text: str) -> bool:

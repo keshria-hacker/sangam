@@ -303,9 +303,10 @@ def test_frontend_voice_session_wiring():
     assert "selectionStart" in controller
     assert "data-no-dictation" in controller
     assert "'password'" not in controller.split("dictateIntoFocused")[1][:600]
-    # Browser voice typing only as opt-in fallback, interim captions.
+    # P51-B owner: mic always visible; tapping it is explicit
+    # consent for browser voice typing when no local STT exists.
     assert "__sangamServerStt === false" in controller
-    assert "browserVoiceInput" in controller
+    assert "explicit consent" in controller and "'en-IN'" in controller
     assert "sangam:dictation-interim" in controller
     # Approval by voice: card button, endpoint, sensitive tap rule.
     assert "data-strip-voice" in strip

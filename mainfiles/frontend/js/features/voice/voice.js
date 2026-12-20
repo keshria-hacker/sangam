@@ -34,6 +34,11 @@ export async function initVoice() {
   }
   // OPT-8: shared getter — one /features request for the whole startup.
   voiceEnabled = !!(await getFeatures()).voice;
+  // P51-B (owner: mic missing in desktop chat box): the mic beside
+  // Send is ALWAYS visible, every width, desktop included. Whether
+  // a lane is ready decides what a tap does (local engine, browser
+  // voice typing, or a plain explanation) — never invisibility.
+  micBtn?.classList.remove('hidden');
   if (!voiceEnabled) {
     document.getElementById('voiceSessionBtn')?.classList.add('hidden');
     return false;
@@ -46,18 +51,19 @@ export async function initVoice() {
   // P8-GAP-2: browser-voice toggles gate the composer mic and
   // read-aloud. A real server engine also enables each lane, so
   // turning the browser toggle off never hides a working server lane.
-  const browserIn = !!getSetting('browserVoiceInput');
+  // P51-B: browser lane readiness is capability, not a hidden
+  // toggle — tapping the always-visible mic is the consent.
+  const browserIn = !!(window.SpeechRecognition
+    || window.webkitSpeechRecognition);
   const browserOut = !!getSetting('browserVoiceOutput');
   const serverIn = !!(voiceStatus && voiceStatus.stt_engine);
   const serverOut = !!(voiceStatus && voiceStatus.tts_engine);
   window.__sangamVoice = browserOut || serverOut;
-  // P47-VOICE: controller uses browser voice typing only when no
-  // server STT exists and the user turned it on; session button
-  // explains plainly when neither input lane is ready.
+  // P51-B: controller prefers local/server STT (offline), else
+  // browser voice typing on explicit mic tap.
   window.__sangamServerStt = serverIn;
   window.__sangamVoiceInputReady = browserIn || serverIn;
-  if (browserIn || serverIn) micBtn?.classList.remove('hidden');
-  else micBtn?.classList.add('hidden');
+  micBtn?.classList.remove('hidden'); // P51-B: always beside Send
   initVoiceSession();
 
   // Cancel button discards the recording

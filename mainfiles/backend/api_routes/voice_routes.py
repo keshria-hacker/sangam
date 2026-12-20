@@ -276,13 +276,19 @@ async def speech_to_text(
     language: str | None = Form(default=None),
     cleanup: bool = Form(default=False),
     custom_words: str | None = Form(default=None),
+    translate_to_english: bool = Form(default=False),
 ):
     """Transcribe an uploaded audio clip (webm/wav/mp3/ogg/m4a).
 
     P16-REF2: optional dictation cleanup (spoken punctuation, filler
     removal) and your-words replacements, deterministic on this
     computer. The raw transcript rides along when cleanup changes
-    anything, so nothing is hidden."""
+    anything, so nothing is hidden.
+
+    P51-B dictation: translate_to_english turns Hindi/Hinglish
+    speech into a clean English prompt (Whisper translate task
+    locally / translations endpoint), returned for the user to
+    see and edit before sending — never auto-sent here."""
     _require_voice()
     filename = (file.filename or "audio.webm").rsplit("/", 1)[-1]
     limit = settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024
@@ -312,7 +318,8 @@ async def speech_to_text(
     try:
         async with _local_engine_scope(request, db):
             text = await run_in_threadpool(
-                lambda: transcribe(data, filename, language=hint))
+                lambda: transcribe(data, filename, language=hint,
+                                   translate_to_english=translate_to_english))
     except VoiceError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     from ..analytics import events as _ae, optional_user_id, record_event as _record
@@ -324,7 +331,8 @@ async def speech_to_text(
     await _record_usage(
         db, _uid, modality="voice_stt", provider="voice",
         estimated_cost_usd=None)
-    out = {"text": text, **({"language_hint": hint} if hint else {})}
+    out = {"text": text, **({"language_hint": hint} if hint else {}),
+           **({"english_prompt": True} if translate_to_english else {})}
     if cleanup or custom_words:
         from ..voice.dictation_cleanup import clean_dictation
 

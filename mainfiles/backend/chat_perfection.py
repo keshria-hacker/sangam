@@ -8,6 +8,7 @@ so every rule is unit-testable without the app.
 from __future__ import annotations
 
 import json
+import re
 import textwrap
 from datetime import UTC, datetime
 
@@ -79,36 +80,52 @@ def sampling_defaults(blob: dict | None) -> dict:
 
 
 # ------------------------------------------------------------- code blocks
+_FENCE_RE = re.compile(r"^(\s*)(`{3,}|~{3,})\s*([^\s`~]*)[^`~]*$")
+
+
+def _fence_blocks(content: str) -> list[tuple[int, int, str]]:
+    """(open_line, close_line, language) per fenced block.
+
+    P51-B: the old scan toggled on any ``` line, so replacing the
+    SECOND block treated the first block's closing fence as its
+    opener and corrupted the reply, ~~~ blocks were invisible, and
+    a ```` block containing ``` lines split into phantom blocks.
+    A fence closes only on the same character, at least as long,
+    with no language tag (CommonMark). Unclosed blocks are not
+    complete blocks and are not returned.
+    """
+    blocks: list[tuple[int, int, str]] = []
+    open_at: int | None = None
+    open_fence = ""
+    open_lang = ""
+    for i, line in enumerate(content.split("\n")):
+        match = _FENCE_RE.match(line)
+        if not match:
+            continue
+        fence, lang = match.group(2), (match.group(3) or "").lower()
+        if open_at is None:
+            open_at, open_fence, open_lang = i, fence, lang
+        elif fence[0] == open_fence[0] and len(fence) >= len(open_fence) \
+                and not lang:
+            blocks.append((open_at, i, open_lang))
+            open_at, open_fence, open_lang = None, "", ""
+    return blocks
+
+
 def replace_code_block(content: str, index: int, new_code: str) -> str | None:
     """Replace the ``index``-th fenced code block's body, keeping its
     fence + language. Returns None when there is no such block."""
+    blocks = _fence_blocks(content)
+    if index < 0 or index >= len(blocks):
+        return None
+    start, end, _lang = blocks[index]
     lines = content.split("\n")
-    seen = -1
-    start = None
-    for i, line in enumerate(lines):
-        if line.strip().startswith("```"):
-            if start is None:
-                seen += 1
-                if seen == index:
-                    start = i
-            elif start is not None:
-                body = new_code.rstrip("\n").split("\n") if new_code.strip() else [""]
-                return "\n".join(lines[:start + 1] + body + lines[i:])
-            else:
-                start = None
-    return None
+    body = new_code.rstrip("\n").split("\n") if new_code.strip() else [""]
+    return "\n".join(lines[:start + 1] + body + lines[end:])
 
 
 def code_block_languages(content: str) -> list[str]:
-    languages, inside = [], False
-    for line in content.split("\n"):
-        stripped = line.strip()
-        if stripped.startswith("```"):
-            if not inside:
-                languages.append(stripped[3:].strip().split()[0].lower()
-                                 if stripped[3:].strip() else "")
-            inside = not inside
-    return languages
+    return [lang for _s, _e, lang in _fence_blocks(content)]
 
 
 # ------------------------------------------------------------------ export

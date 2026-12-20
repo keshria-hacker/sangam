@@ -111,7 +111,30 @@ def _parse_number(raw: str) -> float | None:
     try:
         value = float(raw)
     except (TypeError, ValueError):
+        value = None
+    if value is not None:
+        return value if math.isfinite(value) else None
+    # P51-B Analyze: a shop/sales CSV writes ₹1,200 / $5 / (500)
+    # (accounting negative) / 1,200 — those columns typed text, so
+    # statistics and charts found nothing numeric and Analyze
+    # looked broken. Currency/thousands/accounting forms are
+    # unambiguous numbers; '%' stays for the explicit
+    # normalize_numbers op (its /100 choice must not be silent).
+    if not isinstance(raw, str):
         return None
+    text = raw.strip()
+    negative = text.startswith("(") and text.endswith(")")
+    if negative:
+        text = text[1:-1].strip()
+    match = _NUMBER_CLEAN_RE.match(text)
+    if match is None or match.group(2) == "%":
+        return None
+    try:
+        value = float(match.group(1).replace(",", ""))
+    except ValueError:
+        return None
+    if negative:
+        value = -abs(value)
     return value if math.isfinite(value) else None
 
 

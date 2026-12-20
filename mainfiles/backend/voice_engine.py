@@ -291,12 +291,15 @@ class LocalSpeechEngine:
             )
         return voices
 
-    def transcribe(self, audio: bytes, filename: str = "audio.webm") -> str:
-        text, _language = self.transcribe_with_language(audio, filename)
+    def transcribe(self, audio: bytes, filename: str = "audio.webm",
+                   translate_to_english: bool = False) -> str:
+        text, _language = self.transcribe_with_language(
+            audio, filename, translate_to_english=translate_to_english)
         return text
 
     def transcribe_with_language(
-        self, audio: bytes, filename: str = "audio.webm"
+        self, audio: bytes, filename: str = "audio.webm",
+        translate_to_english: bool = False,
     ) -> tuple[str, str | None]:
         """Audio -> (transcript, None): the contract carries no language."""
         if not self.base_url:
@@ -305,6 +308,12 @@ class LocalSpeechEngine:
             resp = httpx.post(
                 f"{self.base_url}/stt",
                 files={"file": (filename, audio)},
+                # P51-B: ask the local engine for an English prompt
+                # (Whisper translate task); engines that ignore the
+                # fields still return their transcript, never lost.
+                data={"translate_to_english": str(translate_to_english).lower(),
+                      "task": "translate" if translate_to_english
+                      else "transcribe"},
                 timeout=180,
             )
         except Exception as exc:  # noqa: BLE001
