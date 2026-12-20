@@ -153,7 +153,14 @@ mainfiles/feature_flags.json.lock
 mainfiles/omniroute.json
 # --- Machine-local gateway and runtime outcome ledger ---
 mainfiles/gateway.json
-mainfiles/hive/outcomes.json
+# Hive runtime (registry/board/mailboxes/breaker/outcomes under
+# WORKSPACE_ROOT/hive): user data, not just outcomes.json.
+mainfiles/hive/
+# Workflow append-intent ledger + agent worktrees + skill save history:
+# runtime stores that used to pollute the working tree untracked.
+.sangam-intents/
+.sangam-worktrees/
+.skill-history/
 mainfiles/instincts.json
 # Batch 6: LAN self-signed certificate + key (never commit)
 mainfiles/config/lan-cert/

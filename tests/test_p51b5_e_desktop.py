@@ -175,7 +175,7 @@ def test_titlebar_external_download_and_logo_and_keys():
     # Download attribute no longer exempts external links.
     assert "hasAttribute('download')" not in TITLEBAR_JS
     # Broken current-logo in the bar falls back to the S mark.
-    assert "onerror=" in TITLEBAR_JS and "/assets/logo.png" in TITLEBAR_JS
+    assert "onerror=" in TITLEBAR_JS and "/assets/icon-512.png" in TITLEBAR_JS
     # Chrome close-window / new-window keys swallowed in desktop;
     # Ctrl+Shift+T (app theme toggle) is NOT swallowed here.
     assert "ev.key.toLowerCase() === 'w' && ev.shiftKey" in TITLEBAR_JS

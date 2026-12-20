@@ -501,34 +501,62 @@ def run_backend_mode(argv: list[str]) -> int:
     return 0
 
 
-def _plain_startup_error(exc: BaseException) -> None:
+def _plain_startup_error(exc: BaseException, *, show_dialog: bool = True) -> None:
     """Show a plain-words dialog instead of a raw traceback.
 
     Windowed PyInstaller builds pop the full traceback in a system
     dialog, which tells the owner nothing useful. Write the detail
     to the backend log and say, in plain words, where it is.
+
+    Honest about the log: the old version always claimed the detail
+    "is saved in SangamData/logs/..." even when the write had failed
+    (a read-only program folder is exactly the failure being
+    reported) and even from a source checkout, where the log lives
+    in the OS user-data folder, not SangamData. Now the message
+    names the file only when the write really happened, falls back
+    to the system temp folder, and says plainly if neither worked.
+    ``show_dialog=False`` is for the backend child: the shell's
+    splash already tells the owner in plain words, so a second
+    pop-up from the child was a duplicate alarm.
     """
     detail = f"{type(exc).__name__}: {exc}"
-    log_hint = "SangamData/logs/desktop-backend.log"
+    saved_to: Path | None = None
+    candidates = [data_home(app_root()) / "logs" / "desktop-backend.log"]
     try:
-        import traceback
+        import tempfile  # noqa: PLC0415 - error path only
 
-        log_path = ensure_data_dirs(app_root()) / "logs" / "desktop-backend.log"
-        with log_path.open("a", encoding="utf-8") as fh:
-            fh.write("\nSangam desktop failed to start:\n")
-            traceback.print_exception(exc, file=fh)
+        candidates.append(Path(tempfile.gettempdir()) / "sangam-desktop-error.log")
     except Exception:
         pass
-    message = (
-        "Sangam could not start.\n\n"
-        f"{detail}\n\n"
-        f"The full detail is saved in {log_hint} next to Sangam. "
-        "Send that log file for help."
-    )
-    print(message, file=sys.stderr)
-    if os.name == "nt":
+    for log_path in candidates:
         try:
-            import ctypes
+            import traceback  # noqa: PLC0415 - error path only
+
+            log_path.parent.mkdir(parents=True, exist_ok=True)
+            with log_path.open("a", encoding="utf-8") as fh:
+                fh.write("\nSangam desktop failed to start:\n")
+                traceback.print_exception(exc, file=fh)
+            saved_to = log_path
+            break
+        except Exception:
+            continue
+    if saved_to is not None:
+        where = (
+            "SangamData/logs/desktop-backend.log next to Sangam"
+            if is_frozen() and saved_to == candidates[0]
+            else str(saved_to)
+        )
+        log_line = f"The full detail is saved in {where}. Send that log file for help."
+    else:
+        log_line = (
+            "The detail could not be saved to a log file either — "
+            "check that the Sangam folder can be written to."
+        )
+    message = f"Sangam could not start.\n\n{detail}\n\n{log_line}"
+    print(message, file=sys.stderr)
+    if show_dialog and os.name == "nt":
+        try:
+            import ctypes  # noqa: PLC0415 - Windows-only, lazy
 
             ctypes.windll.user32.MessageBoxW(None, message, "Sangam", 0x10)
         except Exception:
@@ -1240,11 +1268,15 @@ def _splash_status(window, text: str, kind: str = "progress") -> None:
 
 
 def _splash_html(root: Path) -> str:
-    """Splash with the CURRENT Sangam logo (assets/logo.png), the
+    """Splash with the CURRENT Sangam logo (assets/icon-512.png), the
     same mark the app and the .ico use — never a generic letter.
+    icon-512 first: its padding is stable, so the splash crop
+    geometry is correct whether or not logo.png is pre-cropped.
     The splash has no server yet, so the logo rides as a data URI;
-    missing file falls back to the plain splash."""
+    missing files fall back to the plain splash."""
     for candidate in (
+        root / "mainfiles" / "frontend" / "assets" / "icon-512.png",
+        root / "_internal" / "frontend" / "assets" / "icon-512.png",
         root / "mainfiles" / "frontend" / "assets" / "logo.png",
         root / "_internal" / "frontend" / "assets" / "logo.png",
     ):
@@ -1252,7 +1284,7 @@ def _splash_html(root: Path) -> str:
             raw = candidate.read_bytes()
         except OSError:
             continue
-        # A truncated/corrupt logo.png (interrupted unzip) must
+        # A truncated/corrupt logo file (interrupted unzip) must
         # fall back to the text mark, not a broken-image glyph on
         # the very first screen: require the PNG signature, an
         # IHDR chunk and the closing IEND.
@@ -1314,17 +1346,23 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv and argv[0] == SANDBOX_FLAG:
         # Code-Run sandbox child: exec the backend's child runner
-        # (same protocol as `python -I -c` in a checkout).
-        from backend.programmatic_tools import _CHILD_RUNNER
+        # (same protocol as `python -I -c` in a checkout). A runner
+        # failure is plain words on stderr (the code-run panel shows
+        # it), never a windowed traceback pop-up from a child process.
+        try:
+            from backend.programmatic_tools import _CHILD_RUNNER  # noqa: PLC0415
 
-        exec(compile(_CHILD_RUNNER, "<sangam-sandbox>", "exec"),
-             {"__name__": "__main__"})
+            exec(compile(_CHILD_RUNNER, "<sangam-sandbox>", "exec"),
+                 {"__name__": "__main__"})
+        except Exception as exc:
+            print(f"Sangam code runner could not start: {exc}", file=sys.stderr)
+            return 1
         return 0
     if argv and argv[0] == BACKEND_FLAG:
         try:
             return run_backend_mode(argv[1:])
-        except Exception as exc:  # plain dialog, never a traceback pop-up
-            _plain_startup_error(exc)
+        except Exception as exc:  # log only; the splash tells the owner
+            _plain_startup_error(exc, show_dialog=False)
             return 1
 
     parser = argparse.ArgumentParser(
@@ -1440,179 +1478,192 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
                 return 1
             port = attached_port
 
-    prefs = load_desktop_prefs(state_dir)
-    bridge = WindowBridge(prefs=prefs,
-                          prefs_sink=lambda p: save_desktop_prefs(state_dir, p))
-    bridge.app_port = port
-    geometry = load_window_state(state_dir)
-    if not prefs["remember_window"]:
-        geometry = {"width": DEFAULT_WIDTH, "height": DEFAULT_HEIGHT,
-                    "x": None, "y": None, "maximized": False}
-    else:
-        screens = []
-        with contextlib.suppress(Exception):
-            screens = [(s.x, s.y, s.width, s.height) for s in webview.screens]
-        geometry = clamp_to_screens(geometry, screens)
-    bridge.maximized = bool(geometry["maximized"] or prefs["start_maximized"])
-
-    webview.settings["ALLOW_DOWNLOADS"] = True
-    # Outside links are handled by the injected title-bar script via
-    # the bridge (explicit click only) — not by pywebview defaults.
-    webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = False
-
-    window = webview.create_window(
-        APP_NAME,
-        html=_splash_html(root),
-        js_api=bridge,
-        width=geometry["width"],
-        height=geometry["height"],
-        x=geometry["x"],
-        y=geometry["y"],
-        min_size=(MIN_WIDTH, MIN_HEIGHT),
-        frameless=True,
-        easy_drag=False,  # drag only from the title bar strip
-        shadow=True,
-        on_top=prefs["always_on_top"],
-        maximized=bridge.maximized,
-        background_color="#F3EDE0",  # chalk paper, matches splash
-        text_select=True,  # chat text must stay selectable/copyable
-        zoomable=True,
-    )
-    bridge.bind(window)
-    app_url = f"http://127.0.0.1:{port}"
-
-    def on_loaded():
-        # Inject the title bar into Sangam itself (not the splash,
-        # which carries its own). Same-origin pages only — the window
-        # never navigates anywhere else.
-        try:
-            current = window.get_current_url() or ""
-        except Exception:
-            current = ""
-        if current.startswith(app_url):
-            try:
-                window.evaluate_js(TITLEBAR_JS)
-                window.evaluate_js(
-                    "window.__sangamSetMaximized && "
-                    f"window.__sangamSetMaximized({str(bridge.maximized).lower()});"
-                    "window.__sangamSetFullscreen && "
-                    f"window.__sangamSetFullscreen({str(bridge.fullscreen).lower()})"
-                )
-            except Exception:
-                pass
+    try:
+        # Window creation is a real first-open failure point (missing
+        # WebView2 runtime, corrupt webview storage): it used to sit
+        # outside every guard, so the owner got PyInstaller's raw
+        # traceback pop-up and an orphaned backend. Plain words +
+        # cleanup, like every other startup failure.
+        prefs = load_desktop_prefs(state_dir)
+        bridge = WindowBridge(prefs=prefs,
+                              prefs_sink=lambda p: save_desktop_prefs(state_dir, p))
+        bridge.app_port = port
+        geometry = load_window_state(state_dir)
+        if not prefs["remember_window"]:
+            geometry = {"width": DEFAULT_WIDTH, "height": DEFAULT_HEIGHT,
+                        "x": None, "y": None, "maximized": False}
         else:
-            # Splash page: its maximize icon must match a window that
-            # starts maximized, not claim "Maximize" while maximized.
+            screens = []
             with contextlib.suppress(Exception):
-                window.evaluate_js(
-                    "window.__sangamSplashSetMaximized && "
-                    f"window.__sangamSplashSetMaximized({str(bridge.maximized).lower()})"
+                screens = [(s.x, s.y, s.width, s.height) for s in webview.screens]
+            geometry = clamp_to_screens(geometry, screens)
+        bridge.maximized = bool(geometry["maximized"] or prefs["start_maximized"])
+
+        webview.settings["ALLOW_DOWNLOADS"] = True
+        # Outside links are handled by the injected title-bar script via
+        # the bridge (explicit click only) — not by pywebview defaults.
+        webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = False
+
+        window = webview.create_window(
+            APP_NAME,
+            html=_splash_html(root),
+            js_api=bridge,
+            width=geometry["width"],
+            height=geometry["height"],
+            x=geometry["x"],
+            y=geometry["y"],
+            min_size=(MIN_WIDTH, MIN_HEIGHT),
+            frameless=True,
+            easy_drag=False,  # drag only from the title bar strip
+            shadow=True,
+            on_top=prefs["always_on_top"],
+            maximized=bridge.maximized,
+            background_color="#F3EDE0",  # chalk paper, matches splash
+            text_select=True,  # chat text must stay selectable/copyable
+            zoomable=True,
+        )
+        bridge.bind(window)
+        app_url = f"http://127.0.0.1:{port}"
+
+        def on_loaded():
+            # Inject the title bar into Sangam itself (not the splash,
+            # which carries its own). Same-origin pages only — the window
+            # never navigates anywhere else.
+            try:
+                current = window.get_current_url() or ""
+            except Exception:
+                current = ""
+            if current.startswith(app_url):
+                try:
+                    window.evaluate_js(TITLEBAR_JS)
+                    window.evaluate_js(
+                        "window.__sangamSetMaximized && "
+                        f"window.__sangamSetMaximized({str(bridge.maximized).lower()});"
+                        "window.__sangamSetFullscreen && "
+                        f"window.__sangamSetFullscreen({str(bridge.fullscreen).lower()})"
+                    )
+                except Exception:
+                    pass
+            else:
+                # Splash page: its maximize icon must match a window that
+                # starts maximized, not claim "Maximize" while maximized.
+                with contextlib.suppress(Exception):
+                    window.evaluate_js(
+                        "window.__sangamSplashSetMaximized && "
+                        f"window.__sangamSplashSetMaximized({str(bridge.maximized).lower()})"
+                    )
+
+        def on_maximized():
+            bridge.maximized = True
+            with contextlib.suppress(Exception):
+                window.evaluate_js("window.__sangamSetMaximized && window.__sangamSetMaximized(true)")
+
+        def on_restored():
+            bridge.maximized = False
+            with contextlib.suppress(Exception):
+                window.evaluate_js("window.__sangamSetMaximized && window.__sangamSetMaximized(false)")
+
+        def on_closing():
+            geo = bridge.window_geometry() or {}
+            # Pre-maximize geometry captured at maximize time wins over
+            # the launch geometry (user may have resized since launch).
+            previous = bridge.restore_geometry or geometry
+            save_window_state(
+                state_dir,
+                merge_closing_state(previous, geo, maximized=bridge.maximized,
+                                    remember=bridge.prefs["remember_window"]),
+            )
+            if backend_proc is not None:
+                stop_backend(backend_proc)
+            lock.release()
+
+        def on_geometry_changed(*_args):
+            # Maximizing through the OS (Win+Up, drag to the top edge,
+            # snap) never passes through the bridge, so the bridge's
+            # pre-maximize capture missed it and closing maximized
+            # restored the stale launch geometry. Track the last
+            # ordinary (not maximized/fullscreen) geometry instead.
+            if bridge.maximized or bridge.fullscreen:
+                return
+            geo = bridge.window_geometry()
+            if geo:
+                bridge.restore_geometry = geo
+
+        window.events.loaded += on_loaded
+        window.events.maximized += on_maximized
+        window.events.restored += on_restored
+        window.events.closing += on_closing
+        for _event_name in ("resized", "moved"):
+            with contextlib.suppress(Exception):
+                _event = getattr(window.events, _event_name)
+                _event += on_geometry_changed
+
+        def bootstrap():
+            """Wait for the backend off the GUI thread, then swap the
+            splash for Sangam. Failure stays in-window, plainly worded."""
+            # Attached windows wait too: after a simultaneous launch the
+            # owning backend may still be starting, and loading the URL
+            # immediately would show a connection-refused page in-window.
+            # A timeout is not a failure while the backend process lives
+            # (cold first start on a slow disk): keep waiting with plain
+            # progress instead of a dead splash that never recovers even
+            # when the backend comes up seconds later. Only a backend
+            # that actually exited is terminal.
+            bootstrap_started = time.monotonic()
+            while True:
+                status = wait_for_backend(
+                    port, backend_proc,
+                    progress_fn=lambda text: _splash_status(window, text),
+                )
+                if status == "ready":
+                    window.load_url(app_url)
+                    return
+                if status == "backend_exited":
+                    _splash_status(
+                        window,
+                        "Sangam stopped while starting. Close this window and "
+                        "open Sangam again. If it keeps happening, the log "
+                        "SangamData/logs/desktop-backend.log says why.",
+                        "error",
+                    )
+                    return
+                if backend_proc is None and (
+                    lock.backend_dead()
+                    or lock.starting_too_long()
+                    or time.monotonic() - bootstrap_started
+                    > 2 * READY_TIMEOUT_SECONDS
+                ):
+                    _splash_status(
+                        window,
+                        "The other Sangam window's backend has stopped. "
+                        "Close both windows and open Sangam again.",
+                        "error",
+                    )
+                    return
+                if backend_proc is None and lock.existing_backend_port(
+                    ready_fn=lambda _p: True
+                ) is None:
+                    # Attached to a backend whose owner window has gone:
+                    # waiting would never succeed, say so plainly.
+                    _splash_status(
+                        window,
+                        "The other Sangam window closed while starting. "
+                        "Close this window and open Sangam again.",
+                        "error",
+                    )
+                    return
+                _splash_status(
+                    window,
+                    "Sangam is taking unusually long to start. Keep this "
+                    "window open — it will open by itself when ready.",
                 )
 
-    def on_maximized():
-        bridge.maximized = True
-        with contextlib.suppress(Exception):
-            window.evaluate_js("window.__sangamSetMaximized && window.__sangamSetMaximized(true)")
-
-    def on_restored():
-        bridge.maximized = False
-        with contextlib.suppress(Exception):
-            window.evaluate_js("window.__sangamSetMaximized && window.__sangamSetMaximized(false)")
-
-    def on_closing():
-        geo = bridge.window_geometry() or {}
-        # Pre-maximize geometry captured at maximize time wins over
-        # the launch geometry (user may have resized since launch).
-        previous = bridge.restore_geometry or geometry
-        save_window_state(
-            state_dir,
-            merge_closing_state(previous, geo, maximized=bridge.maximized,
-                                remember=bridge.prefs["remember_window"]),
-        )
+    except Exception as exc:
         if backend_proc is not None:
             stop_backend(backend_proc)
         lock.release()
-
-    def on_geometry_changed(*_args):
-        # Maximizing through the OS (Win+Up, drag to the top edge,
-        # snap) never passes through the bridge, so the bridge's
-        # pre-maximize capture missed it and closing maximized
-        # restored the stale launch geometry. Track the last
-        # ordinary (not maximized/fullscreen) geometry instead.
-        if bridge.maximized or bridge.fullscreen:
-            return
-        geo = bridge.window_geometry()
-        if geo:
-            bridge.restore_geometry = geo
-
-    window.events.loaded += on_loaded
-    window.events.maximized += on_maximized
-    window.events.restored += on_restored
-    window.events.closing += on_closing
-    for _event_name in ("resized", "moved"):
-        with contextlib.suppress(Exception):
-            _event = getattr(window.events, _event_name)
-            _event += on_geometry_changed
-
-    def bootstrap():
-        """Wait for the backend off the GUI thread, then swap the
-        splash for Sangam. Failure stays in-window, plainly worded."""
-        # Attached windows wait too: after a simultaneous launch the
-        # owning backend may still be starting, and loading the URL
-        # immediately would show a connection-refused page in-window.
-        # A timeout is not a failure while the backend process lives
-        # (cold first start on a slow disk): keep waiting with plain
-        # progress instead of a dead splash that never recovers even
-        # when the backend comes up seconds later. Only a backend
-        # that actually exited is terminal.
-        bootstrap_started = time.monotonic()
-        while True:
-            status = wait_for_backend(
-                port, backend_proc,
-                progress_fn=lambda text: _splash_status(window, text),
-            )
-            if status == "ready":
-                window.load_url(app_url)
-                return
-            if status == "backend_exited":
-                _splash_status(
-                    window,
-                    "Sangam stopped while starting. Close this window and "
-                    "open Sangam again. If it keeps happening, the log "
-                    "SangamData/logs/desktop-backend.log says why.",
-                    "error",
-                )
-                return
-            if backend_proc is None and (
-                lock.backend_dead()
-                or lock.starting_too_long()
-                or time.monotonic() - bootstrap_started
-                > 2 * READY_TIMEOUT_SECONDS
-            ):
-                _splash_status(
-                    window,
-                    "The other Sangam window's backend has stopped. "
-                    "Close both windows and open Sangam again.",
-                    "error",
-                )
-                return
-            if backend_proc is None and lock.existing_backend_port(
-                ready_fn=lambda _p: True
-            ) is None:
-                # Attached to a backend whose owner window has gone:
-                # waiting would never succeed, say so plainly.
-                _splash_status(
-                    window,
-                    "The other Sangam window closed while starting. "
-                    "Close this window and open Sangam again.",
-                    "error",
-                )
-                return
-            _splash_status(
-                window,
-                "Sangam is taking unusually long to start. Keep this "
-                "window open — it will open by itself when ready.",
-            )
+        _plain_startup_error(exc)
+        return 1
 
     icon = _window_icon(root)
 

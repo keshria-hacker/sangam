@@ -157,7 +157,9 @@ def test_window_state_clamps_corrupt_position(tmp_path):
 
 
 def test_current_logo_in_titlebar_and_splash(tmp_path):
-    assert '<img src="/assets/logo.png"' in TITLEBAR_JS
+    # Desktop mark source is icon-512 (stable padding; logo.png may
+    # be pre-cropped for in-app surfaces) — same current mark.
+    assert '<img src="/assets/icon-512.png"' in TITLEBAR_JS
     assert "__SANGAM_LOGO" not in SPLASH_HTML
     html = shell._splash_html(_ROOT)
     assert html.count("data:image/png;base64,") == 2

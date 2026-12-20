@@ -224,7 +224,10 @@ exe = EXE(
     strip=False,
     upx=False,  # UPX-packed Python apps trip antivirus heuristics
     console=False,  # no terminal window — Sangam is a window, only
-    disable_windowed_traceback=False,
+    # The shell + entry point turn every startup failure into plain
+    # words (desktop/shell.py _plain_startup_error); PyInstaller's own
+    # windowed traceback pop-up must never be the thing the owner sees.
+    disable_windowed_traceback=True,
     argv_emulation=False,
     target_arch=None,
     codesign_identity=None,
