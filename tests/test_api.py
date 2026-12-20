@@ -471,7 +471,7 @@ class WebSearchEndpointTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(HTTPException) as cm:
             await get_websearch("", 5)
         self.assertEqual(cm.exception.status_code, 422)
-        self.assertIn("Query (q) is required", cm.exception.detail)
+        self.assertIn("Write what to search for first.", cm.exception.detail)
 
     @patch("backend.api.websearch.web_search")
     async def test_get_websearch_missing_query_422(self, _mock_web_search):

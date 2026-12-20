@@ -1455,7 +1455,7 @@ async def pack_project_to_chat(  # noqa: PLR0913, PLR0917 — FastAPI route: pat
         raise HTTPException(status_code=409, detail="Restore this project before starting a conversation.")
     model_id = payload.model or project.default_model
     if not isinstance(model_id, str) or not model_id:
-        raise HTTPException(status_code=400, detail="Model is required")
+        raise HTTPException(status_code=400, detail="Choose a model first.")
     model_info = get_catalog_model(model_id) or llm._resolve_model(model_id)
     if not model_info:
         raise HTTPException(status_code=400, detail=f"Unknown model: {model_id}")
