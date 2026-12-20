@@ -856,7 +856,8 @@ async def _advance_claimed(db, campaign, payload, user):  # noqa: PLR0912, PLR09
         if not isinstance(links, list) or len(links) > 20:
             raise HTTPException(
                 status_code=422,
-                detail="payload.links must be a list of at most 20")
+                detail="Add at most 20 links, as a list — check that "
+                       "part and try again")
         if links:
             await _build_chain_for_campaign(db, campaign, links)
         await _record_stage(
@@ -915,7 +916,8 @@ async def _advance_claimed(db, campaign, payload, user):  # noqa: PLR0912, PLR09
         if not approach or not outcome:
             raise HTTPException(
                 status_code=422,
-                detail="learn needs payload.approach and payload.outcome")
+                detail="Add what you tried and what happened first — "
+                       "both are needed to finish learning")
         record = await _record_learn(db, campaign, approach, outcome,
                                      str(data.get("detail") or ""))
         await _record_stage(
