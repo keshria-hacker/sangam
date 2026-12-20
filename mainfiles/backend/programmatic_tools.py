@@ -752,6 +752,7 @@ def _safe_import(name, globals=None, locals=None, fromlist=(), level=0):
     return _modules[root]
 
 _printed = io.StringIO()
+_print_cut = [False]
 def _print(*args, **kwargs):
     # FIX47-B: print(..., file=StringIO()) silently printed to
     # the capture instead, so the buffer read back empty and
@@ -763,8 +764,26 @@ def _print(*args, **kwargs):
     if target is not None and hasattr(target, "write"):
         target.write(text[:8000])
         return
-    if _printed.tell() < 8000:
-        _printed.write(text[:8000])
+    # P51B5-B: output past 8,000 characters was silently cut, so
+    # a long print looked complete when it was not. Keep the cap,
+    # remember the cut, and say so in _output() below.
+    room = 8000 - _printed.tell()
+    if room <= 0:
+        _print_cut[0] = True
+        return
+    if len(text) > room:
+        _print_cut[0] = True
+        text = text[:room]
+    _printed.write(text)
+
+def _output():
+    text = _printed.getvalue()
+    if _print_cut[0] or len(text) > 8000:
+        return (text[:8000] +
+                "\n[Output cut here: the code printed more than "
+                "8,000 characters. Print less, or run the code "
+                "on your own computer for the full output.]")
+    return text
 
 _builtins = {
     "abs": abs, "all": all, "any": any, "bool": bool, "dict": dict,
@@ -872,7 +891,7 @@ def _main():
     except BaseException as exc:  # noqa: BLE001 - reported, not raised
         _send({"type": "error",
                "error": type(exc).__name__ + ": " + str(exc)[:1000],
-               "output": _printed.getvalue()[:8000]})
+               "output": _output()})
         return
     result = namespace.get("result")
     # Compact in-child so a huge result cannot flood the bridge pipe.
@@ -893,7 +912,7 @@ def _main():
     if len(json.dumps(result, default=str)) > 60000:
         result = {"truncated": json.dumps(result, default=str)[:60000]}
     _send({"type": "done", "result": result,
-           "output": _printed.getvalue()[:8000]})
+           "output": _output()})
 
 _main()
 '''
@@ -926,6 +945,13 @@ def plain_runtime_error(error: str) -> str:
                          "none was left",
         "ImportError": "an import could not be loaded here",
         "ModuleNotFoundError": "a library is not available here",
+        # P51B5-B: assert/overflow failures came back raw
+        # ("AssertionError: galat hai") with no plain meaning.
+        "AssertionError": "a check in the code failed "
+                          "(an assert statement was not true)",
+        "OverflowError": "a number became too large to handle",
+        "UnboundLocalError": "a variable is used before it is "
+                             "given a value in that function",
     }
     hint = hints.get(kind.strip())
     if not hint:
@@ -1109,12 +1135,12 @@ async def run_programmatic(  # noqa: PLR0912, PLR0913, PLR0915 — one linear va
                     return {"ok": True,
                             "result": _compact_json(msg.get("result"),
                                                     MAX_RESULT_JSON_CHARS),
-                            "output": str(msg.get("output") or "")[:MAX_PRINT_CHARS],
+                            "output": str(msg.get("output") or "")[:MAX_PRINT_CHARS + 300],
                             "tool_calls": calls, "duration_ms": duration}
                 return {"ok": False,
                         "error": plain_runtime_error(
                             str(msg.get("error") or "program failed")),
-                        "output": str(msg.get("output") or "")[:MAX_PRINT_CHARS],
+                        "output": str(msg.get("output") or "")[:MAX_PRINT_CHARS + 300],
                         "tool_calls": calls, "duration_ms": duration}
         except TimeoutError:
             return {"ok": False,

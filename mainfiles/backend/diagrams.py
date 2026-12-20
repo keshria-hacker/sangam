@@ -117,10 +117,50 @@ _NODE_RE = re.compile(r"\b([A-Za-z0-9_]+)\s*[\[{(]")
 _LABEL_RE = re.compile(r"[\[{(]([^\]})]{1,})[\]})]")
 
 
+_MERMAID_HEADERS = (
+    "flowchart", "graph", "sequenceDiagram", "classDiagram",
+    "stateDiagram", "stateDiagram-v2", "erDiagram", "gantt",
+    "pie", "journey", "userJourney", "gitGraph", "mindmap",
+    "timeline", "quadrantChart", "sankey-beta", "sankey",
+    "xychart-beta", "block-beta", "packet-beta", "architecture-beta",
+    "kanban", "radar-beta", "treemap-beta", "requirementDiagram",
+    "C4Context", "C4Container", "C4Component", "C4Dynamic",
+    "C4Deployment", "zenuml",
+)
+
+
 def lint_mermaid(mermaid: str) -> list[dict]:
     """Statically checkable style-guide issues only."""
     issues: list[dict] = []
     text = mermaid or ""
+    # P51B5-B: plain prose ("yeh diagram nahi hai") linted as
+    # nearly fine — only a missing-title hint — so a broken or
+    # non-diagram paste looked accepted. The first meaningful
+    # line must name a diagram type (init directives and
+    # frontmatter may precede it).
+    first = ""
+    in_frontmatter = False
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped == "---":
+            in_frontmatter = not in_frontmatter
+            continue
+        if in_frontmatter or not stripped \
+                or stripped.startswith("%%"):
+            continue
+        first = stripped
+        break
+    if not first or not any(
+            first == header or first.startswith(header + " ")
+            or first.startswith(header + "\t")
+            for header in _MERMAID_HEADERS):
+        issues.append({
+            "level": "error", "rule": "not-a-diagram",
+            "message": "This does not look like a diagram yet — "
+                       "the first line should name the type, "
+                       "like \"flowchart TD\" or "
+                       "\"sequenceDiagram\".",
+        })
     accents = sorted({h.lower() for h in _HEX_RE.findall(text)})
     if len(accents) > 1:
         issues.append({

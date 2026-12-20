@@ -269,16 +269,20 @@ def plan_queries(question: str, breadth: int) -> list[str]:
     if not question:
         raise ValueError("question must not be empty")
     breadth = min(max(1, breadth), 8)
-    variants = [
-        question,
-        f"{question} evidence",
-        f"{question} overview",
-        f"{question} comparison",
-        f"{question} examples",
-        f"{question} limitations",
-        f"{question} best practices",
-        f"{question} recent developments",
-    ]
+    # P51B5-B: variants kept the trailing "?" mid-query
+    # ("...क्या है? evidence") and a Hindi question got English
+    # angle words, which search engines match poorly. The first
+    # query stays verbatim; variants drop the question mark and
+    # a Devanagari question gets Hindi angles.
+    stem = question.rstrip("?？।. ").strip() or question
+    if any("\u0900" <= char <= "\u097f" for char in question):
+        angles = ("प्रमाण", "जानकारी", "तुलना", "उदाहरण",
+                  "सीमाएँ", "सुझाव", "ताज़ा जानकारी")
+    else:
+        angles = ("evidence", "overview", "comparison", "examples",
+                  "limitations", "best practices",
+                  "recent developments")
+    variants = [question] + [f"{stem} {angle}" for angle in angles]
     return variants[:breadth]
 
 

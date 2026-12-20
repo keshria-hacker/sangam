@@ -60,21 +60,36 @@ _SUMMARY_LENGTHS = {"short": 3, "medium": 5, "long": 8}
 # "@" backtracks quadratically (50k chars = 2.9 s). Same matches.
 _EMAIL_RE = re.compile(
     r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+_HINDI_MONTHS = (
+    r"जनवरी|फ़रवरी|फरवरी|मार्च|अप्रैल|मई|जून|जुलाई|अगस्त|"
+    r"सितंबर|सितम्बर|अक्टूबर|अक्तूबर|नवंबर|नवम्बर|दिसंबर|दिसम्बर")
 _DATE_RE = re.compile(
     r"\b(?:\d{4}-\d{2}-\d{2}|\d{1,2}/\d{1,2}/\d{4}|"
     r"(?:January|February|March|April|May|June|July|August|September|October|November|December)"
     r"\s+\d{1,2},\s+\d{4}|\d{1,2}\s+(?:January|February|March|April|May|June|July|August|"
-    r"September|October|November|December)\s+\d{4})\b"
+    r"September|October|November|December)\s+\d{4}"
+    # P51B5-B: a Hindi date ("15 अगस्त 2026") extracted as
+    # nothing while its English twin worked.
+    r"|\d{1,2}\s+(?:" + _HINDI_MONTHS + r")\s+\d{4}"
+    r"|(?:" + _HINDI_MONTHS + r")\s+\d{1,2},?\s+\d{4})\b"
 )
 # P51B4-B: money was $/£/€ only — ₹1,00,000, Rs 2,500 and
 # 1.5 lakh extracted as nothing, and "10% है" missed because \b
 # after % needs a word character next. Indian money is first-class.
+# P51B5-B: "rs 500" / "RS500" (how people actually type it) missed,
+# and "Rs.500," / "$5," kept the sentence comma as part of the
+# amount. Case-insensitive currency words; an amount ends in a
+# digit, never a comma.
+_AMOUNT = r"\d(?:[\d,]*\d)?(?:\.\d{1,2})?"
 _MONEY_RE = re.compile(
-    r"(?:\$|USD\s?|£|€|₹|Rs\.?\s?|INR\s?)\s?\d[\d,]*(?:\.\d{1,2})?"
-    r"(?:\s?(?:lakh|lakhs|crore|crores))?"
-    r"|\b\d[\d,]*(?:\.\d{1,2})?\s?(?:USD|EUR|GBP|INR|rupees?)\b"
-    r"|\b\d+(?:\.\d+)?\s?(?:lakh|lakhs|crore|crores)\b")
-_PERCENT_RE = re.compile(r"\b\d+(?:\.\d+)?\s?%")
+    r"(?:\$|£|€|₹|\b(?:USD|INR|Rs)\.?\s?)\s?" + _AMOUNT +
+    r"(?:\s?(?:lakh|lakhs|crore|crores)(?:\s?rupees?)?)?"
+    r"|\b" + _AMOUNT + r"\s?(?:USD|EUR|GBP|INR|rupees?)\b"
+    r"|\b\d+(?:\.\d+)?\s?(?:lakh|lakhs|crore|crores)"
+    r"(?:\s?rupees?)?\b", re.IGNORECASE)
+# P51B5-B: "10 प्रतिशत" / "10 percent" extracted as nothing.
+_PERCENT_RE = re.compile(
+    r"\b\d+(?:\.\d+)?\s?(?:%|percent\b|प्रतिशत)", re.IGNORECASE)
 _NUMBER_RE = re.compile(r"-?\b\d[\d,]*(?:\.\d+)?\b")
 _HEADING_MD_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
 _HEADING_NUMBERED_RE = re.compile(r"^(\d+(?:\.\d+)*)\s+(\S.*)$")
@@ -100,8 +115,15 @@ def _sentences(text: str) -> list[str]:
         # P51B4-B: Hindi sentences end with the danda (।) and the
         # next sentence starts with Devanagari, not [A-Z] — a Hindi
         # document was one giant "sentence" and summarised to empty.
-        parts = re.split(
-            r"(?<=[.!?।])\s+(?=[A-Z0-9\"'\u0900-\u097F])", paragraph)
+        # P51B5-B: "Dr. Sharma came. Mr. Verma left." split after
+        # every abbreviation, so the summary held the fragment
+        # "Dr." and dropped "Mr." — protect known abbreviations
+        # (and e.g./i.e.) while splitting, restore them after.
+        protected = re.sub(
+            r"\b(Dr|Mr|Mrs|Ms|Prof|Sr|Jr|St|vs|e\.g|i\.e)\.",
+            lambda m: m.group(1) + "\x00", paragraph)
+        parts = [part.replace("\x00", ".") for part in re.split(
+            r"(?<=[.!?।])\s+(?=[A-Z0-9\"'\u0900-\u097F])", protected)]
         for part in parts:
             part = " ".join(part.split())
             while len(part) > MAX_SENTENCE_CHARS:
@@ -314,6 +336,21 @@ def summarize(text: str, style: str = "medium", format: str = "paragraph") -> di
     count = min(_SUMMARY_LENGTHS[style], len(scored))
     chosen = sorted(sorted(scored, key=lambda item: (-item[0], item[1]))[:count], key=lambda item: item[1])
     picked = [sentence for _, _, sentence in chosen]
+    if not picked and sentences:
+        # P51B5-B: a numbers/symbols-only document ("123 456. 789
+        # 111.") scored no sentence and summarised to "" with a
+        # success status — the Hindi empty-summary defect in
+        # another shape. The opening sentences, verbatim and
+        # de-duplicated, are the honest extractive fallback.
+        seen_fallback: set[str] = set()
+        for sentence in sentences:
+            key = " ".join(sentence.lower().split())
+            if key in seen_fallback:
+                continue
+            seen_fallback.add(key)
+            picked.append(sentence)
+            if len(picked) >= _SUMMARY_LENGTHS[style]:
+                break
     summary = "\n".join(f"- {s}" for s in picked) if format == "bullets" else " ".join(picked)
     return {
         "summary": summary,

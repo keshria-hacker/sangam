@@ -825,7 +825,11 @@ def generate_md(title, sections=None, rows=None) -> bytes:
     if rows:
         width = max(len(r) for r in rows)
         def _row(r):
+            # P51B5-B: a newline inside a table cell broke the
+            # markdown table into a stray line; <br> keeps the
+            # break inside the cell.
             cells = [_cell_text(c).replace("|", "\\|")
+                     .replace("\r\n", "<br>").replace("\n", "<br>")
                      for c in list(r) + [""] * (width - len(r))]
             return "| " + " | ".join(cells) + " |"
         out += [_row(rows[0]), "|" + " --- |" * width]
@@ -867,7 +871,7 @@ def generate_html(title, sections=None, rows=None) -> bytes:
         for i, row in enumerate(rows):
             tag = "th" if i == 0 else "td"
             cells = "".join(
-                f"<{tag}>{_h(_cell_text(c))}</{tag}>"
+                f"<{tag}>{_h(_cell_text(c)).replace(chr(10), '<br>')}</{tag}>"
                 for c in row)
             parts.append(f"<tr>{cells}</tr>")
         parts.append("</table>")
@@ -890,8 +894,11 @@ def generate_csv(title, sections=None, rows=None) -> bytes:
         # P51B4-B: the formula guard also caught real numbers, so
         # -5 landed as the text '-5 and SUM ignored it. Only words
         # need guarding; a number is a number.
+        # P51B5-B: "  =2+2" (leading spaces spreadsheet apps
+        # skip) slipped past while the shared csv_safety guard
+        # caught it; align the two.
         if isinstance(value, str) and \
-                text.lstrip("\t\r")[:1] in ("=", "+", "-", "@"):
+                text.lstrip(" \t\r\n")[:1] in ("=", "+", "-", "@"):
             return "'" + text
         return text
 

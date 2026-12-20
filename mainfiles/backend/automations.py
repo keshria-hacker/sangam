@@ -60,7 +60,12 @@ WORKFLOW_ATTENTION_STATUSES = ("failed", "succeeded_with_errors",
 OPEN_TASK_STATUSES = ("todo", "in_progress", "in_review", "blocked")
 
 
-_DAY_TRIGGER_RE = re.compile(r"^(daily|weekdays|weekends)(?:@([01]\d|2[0-3]):([0-5]\d))?$")
+# P51B5-B: "Daily@9:00" — the form a person or small model
+# actually writes — was refused while "daily@09:00" worked.
+# Case and a single-digit hour are the same schedule.
+_DAY_TRIGGER_RE = re.compile(
+    r"^(daily|weekdays|weekends)(?:@([01]?\d|2[0-3]):([0-5]\d))?$",
+    re.IGNORECASE)
 
 
 def _is_day_trigger(trigger: Any) -> bool:
@@ -80,11 +85,30 @@ def validate_automation(trigger: str, action: str) -> str | None:
                 "agent/chat/briefing/backup/dependency-brief.")
     trigger = trigger.strip()
     valid_triggers = {"hourly", "weekly"}
-    if trigger not in valid_triggers and not _is_day_trigger(trigger) \
+    if trigger.lower() not in valid_triggers \
+            and not _is_day_trigger(trigger) \
             and not _is_cron(trigger):
         return (f"Invalid trigger: {trigger}. Use hourly or weekly, "
                 "daily/weekdays/weekends (optionally @HH:MM UTC), "
                 "or a cron expression like \"0 9 * * *\".")
+    # P51B5-B: "0 9 31 2 *" (31 February) saved enabled and
+    # simply never fired — a silent dead automation. Refuse a
+    # cron whose day-of-month can never occur in its months
+    # (when day-of-week is unrestricted; a restricted weekday
+    # still fires by cron's OR rule, and 29 February is real).
+    fields = _parse_cron(trigger)
+    if fields is not None:
+        parts = trigger.split()
+        if not parts[2].startswith("*") and parts[4].startswith("*"):
+            month_days = {1: 31, 2: 29, 3: 31, 4: 30, 5: 31, 6: 30,
+                          7: 31, 8: 31, 9: 30, 10: 31, 11: 30, 12: 31}
+            if not any(day <= month_days[month]
+                       for month in fields[3] for day in fields[2]):
+                return (f"This schedule can never happen: "
+                        f"\"{trigger}\" asks for a day that does "
+                        "not exist in that month (like 31 "
+                        "February), so it would never run. "
+                        "Pick a real date.")
     if action not in {"agent", "chat", "briefing", "backup", "dependency-brief"}:
         return f"Invalid action: {action}. Use agent/chat/briefing/backup/dependency-brief."
     return None
@@ -390,8 +414,11 @@ def parse_schedule(trigger: str, now: datetime | None = None,
         now = now.replace(tzinfo=UTC)
     if isinstance(trigger, str):
         trigger = trigger.strip()
+    # P51B5-B: word triggers are case-insensitive ("Daily@9:00"
+    # validates, so it must also schedule).
+    lowered = trigger.lower() if isinstance(trigger, str) else trigger
     zone = automation_zone(tz_name)
-    if zone is not None and trigger not in ("hourly", "weekly"):
+    if zone is not None and lowered not in ("hourly", "weekly"):
         local_now = now.astimezone(zone)
         # fold must not leak through replace(): the wall clock is
         # read as a plain wall time, first occurrence (fold=0).
@@ -416,14 +443,15 @@ def parse_schedule(trigger: str, now: datetime | None = None,
                 return instant
             base_wall = local_next
         return None
-    if trigger == "hourly":
+    if lowered == "hourly":
         return now + timedelta(hours=1)
-    if trigger == "weekly":
+    if lowered == "weekly":
         return now + timedelta(weeks=1)
     day_match = _DAY_TRIGGER_RE.match(trigger.strip()) \
         if isinstance(trigger, str) else None
     if day_match:
-        kind, hour, minute = day_match.group(1), day_match.group(2), day_match.group(3)
+        kind = day_match.group(1).lower()
+        hour, minute = day_match.group(2), day_match.group(3)
         if hour is None:
             # No explicit time: keep the established daily shape
             # (same time tomorrow) and step to the next matching day.
