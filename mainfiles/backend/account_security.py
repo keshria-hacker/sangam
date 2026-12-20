@@ -183,6 +183,10 @@ _PAT_ALWAYS_BLOCKED_PATTERNS = (
     # Stored reads unchanged.
     re.compile(r"^/agent/runtime/drivers(/[^/]+/detect)?$"),
     re.compile(r"^/knowledge/graph/check$"),
+    # P51B2-C: a GET that runs the skill-routing benchmark is
+    # compute, not a stored read — a read PAT could trigger it
+    # repeatedly. Taxonomy/stored reads unchanged.
+    re.compile(r"^/security-review/routing-benchmark$"),
 )
 # Provider-key mutation/test and device management are session-only.
 _PAT_BLOCKED_MUTATION_PATTERNS = (
@@ -617,6 +621,14 @@ _PAT_BLOCKED_MUTATION_PATTERNS = (
     # check_ci fetches GitHub CI for a caller-supplied
     # repo/commit. Run reads/cancel unchanged.
     re.compile(r"^/runs/[^/]+/verify$"),
+    # P51B2-C: knowledge/extract fetches an arbitrary public
+    # URL and can save+index it into the owner's store (the
+    # ingest-url twin, session-only since FIX33-D), and reply
+    # drafts are 2-3 parallel model calls (the compare/
+    # multi-ask twin). Single rewrite/side-ask and ordinary
+    # admin-lite writes unchanged.
+    re.compile(r"^/knowledge/extract$"),
+    re.compile(r"^/chats/[^/]+/messages/[^/]+/drafts$"),
 )
 
 # Extra writes the "chat" scope allows on top of read.

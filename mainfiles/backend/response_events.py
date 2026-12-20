@@ -274,7 +274,11 @@ class ResponseEventBuilder:
 _SECRET_PATTERNS = [
     re.compile(r"sk-[a-zA-Z0-9-_]{20,}"),
     re.compile(r"sk-ant-[a-zA-Z0-9-_]{20,}"),
-    re.compile(r"AIza[a-zA-Z0-9-_]{35}"),
+    # P51B2-C: {35,} — a longer run left its tail behind; and
+    # Sangam's own enc:v1: stored-secret form (Fernet token)
+    # rode through bare. Mirrored in contracts.
+    re.compile(r"AIza[a-zA-Z0-9-_]{35,}"),
+    re.compile(r"(enc:v1:)[A-Za-z0-9_\-]{40,}={0,2}"),
     re.compile(r"nvapi-[a-zA-Z0-9-_]{20,}"),
     re.compile(r"tgp_v1_[a-zA-Z0-9-_]{20,}"),
     re.compile(r"gsk_[a-zA-Z0-9-_]{20,}"),
@@ -1208,7 +1212,11 @@ def normalize_finish_reason(reason: Any) -> FinishReason:  # noqa: PLR0911
                  "end", "normal", "success", "eos_token",
                  "stop_token", "end_of_sequence", "finished_ok",
                  # FIX50-B: eos_token_id/endoftext spellings.
-                 "eos_token_id", "endoftext", "end_of_text"}:
+                 "eos_token_id", "endoftext", "end_of_text",
+                 # P51B2-C: <|im_end|> (strip leaves im_end),
+                 # eot, turn/generation complete.
+                 "im_end", "eot", "turn_complete",
+                 "generation_complete"}:
         return FinishReason.STOP
     if value in {"length", "max_tokens", "max_output_tokens", "token_limit",
                  "max_completion_tokens", "output_limit", "output_token_limit",
@@ -1241,7 +1249,10 @@ def normalize_finish_reason(reason: Any) -> FinishReason:  # noqa: PLR0911
                  "context_limit_exceeded", "context_overflow",
                  "generation_limit_reached", "response_too_long",
                  "max_seq_len", "input_limit",
-                 "request_too_large", "payload_too_large"}:
+                 "request_too_large", "payload_too_large",
+                 # P51B2-C: bare length_reached /
+                 # exceeded_token_limit read UNKNOWN.
+                 "length_reached", "exceeded_token_limit"}:
         return FinishReason.LENGTH
     if value in {"tool_calls", "tool_use", "function_call", "tool",
                  "tool_call", "function_calls", "tool_result",

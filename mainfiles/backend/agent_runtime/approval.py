@@ -653,14 +653,18 @@ class AsyncApprovalChannel:
 
     def tray(self, owner_id: str | None = None,
              *, filter_owner: bool = False) -> list[dict]:
-        """The 'Needs you' tray: pending items first, then decided."""
+        """The 'Needs you' tray: pending items first, then decided.
+
+        P51B2-C: decided history is capped at the newest 50 —
+        the tray UI renders pending only, but every load shipped
+        up to 512 decided items with 500-char previews."""
         with self._lock:
             pending = [i.to_dict() for i in self.pending(
                 owner_id=owner_id, filter_owner=filter_owner)]
             decided = [i.to_dict() for i in self._items.values()
                        if i.status != "pending"
                        and (not filter_owner or i.owner_id == owner_id)]
-        return pending + decided
+        return pending + decided[-50:]
 
 
 # Process-wide tray (the Work destination polls this via the API).
