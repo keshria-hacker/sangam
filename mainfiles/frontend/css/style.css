@@ -7687,3 +7687,64 @@ body[data-pref-show-message-times="true"] .msg.user .msg-meta{display:flex;}
 .welcome-screen h1{font-weight:650;}
 .brand-name{font-weight:650;}
 .msg.user .msg-content{font-size:var(--text-prose);}
+
+/* P51B7-D premium measured pass (REFERENCE-SPECS + DESIGN.md,
+   Chromium 1280x900 / 390x844, probe_p51b7_d_ui.py). Owner: design
+   output still not premium despite 122 references. Measured before:
+   (1) welcome group bottom-anchored — 386px void above the logo,
+   36px from key hints to composer; reference greeting+composer is
+   one centred group. (2) No base heading scale: unstyled tool
+   screens leaked the browser default h3 (16.38px/700 on Code)
+   beside styled 15px/600 (Documents/Templates), 17px/700
+   (Automations), 15px/700 (Files) — one screen, four heading
+   voices. (3) Suggestion rows border-soft #EAE0CC on paper
+   #F3EDE0 over artwork: boundary invisible, tappable area
+   unreadable for a beginner. (4) Phone model button 74px wide,
+   ~24px of name text: every real model name truncates to
+   "Moc…". (5) Design-your-Sangam control names ragged, so the
+   segmented controls start at a different x on every row.
+   (6) Settings group labels 11px, under the 12px meta floor. */
+@media (min-width:641px){
+  /* 1. Centre welcome + composer as one group on an empty chat.
+     Auto margins split the free space; when the welcome is taller
+     than the window they collapse to 0 and the scroll region
+     shrinks (flex 0 1 auto) so the composer never leaves. */
+  .chat-view:has(.welcome-screen:not(.hidden)) .chat-scroll{
+    flex:0 1 auto;margin-top:auto;}
+  .chat-view:has(.welcome-screen:not(.hidden)) .composer-wrap{
+    margin-bottom:auto;}
+  .chat-scroll:has(.welcome-screen:not(.hidden)) .chat-column{
+    min-height:0;justify-content:center;}
+  /* 5. One name column: segmented controls share a left edge. */
+  .design-control-name{flex:0 0 11em;}
+}
+/* 2. One heading voice from the type tokens. Surface rules
+   (assistant prose, dialogs, settings sections) are more specific
+   and still win; this only stops the browser-default leak. */
+h2{font-size:var(--text-title);font-weight:650;line-height:1.3;}
+h3{font-size:var(--text-base);font-weight:600;line-height:1.35;}
+h4{font-size:var(--text-body);font-weight:600;line-height:1.4;}
+/* 3. Quiet but visible suggestion boundary (still no filled card). */
+.suggestion-card{border-color:var(--border);}
+/* 6. Group labels at the meta floor, weight calmed to match. */
+.sp-row-group{font-size:var(--text-meta);font-weight:650;}
+@media (max-width:640px){
+  /* 4. Phone composer: give the model name the room. Icon buttons
+     keep the 44px touch floor; the squeeze comes from gaps, the
+     provider dot (the name matters more than its colour cue) and
+     button padding. Composer height unchanged. */
+  body .composer-controls{gap:0;padding-inline:0;}
+  /* The :has(format) rule above outranks a plain class selector. */
+  .composer-controls:has(> [data-format-toggle]){gap:0;}
+  .composer{padding-inline:var(--space-4);}
+  .composer-wrap{padding-inline:var(--space-3);}
+  /* The meta auto-margin absorbed the free space before the model
+     button could grow into it. */
+  .composer-controls .composer-meta{margin-left:0;flex:0 0 auto;}
+  .composer-controls .model-selector{flex:1 1 0;min-width:0;}
+  .composer-controls .model-selector-btn{width:100%;
+    padding-inline:var(--space-3);gap:var(--space-2);}
+  .composer-controls .model-selector-btn .provider-dot{display:none;}
+  .composer-controls .model-name{max-width:none;min-width:0;
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+}
