@@ -23,6 +23,13 @@
 # Settings -> Apps, and says plainly what is left), junctions
 # (the link goes, its target is never followed), and running
 # this script from inside the folder it removes.
+# Batch 22 audit added: only one install/uninstall at a time,
+# nested junctions removed link-only at any depth, a data item
+# that is a link is never reported as deleted, no question is
+# asked when there is no window to answer in (data is kept),
+# and the messages say honestly when the program was already
+# gone. Everything in the install folder except SangamData
+# and .env is removed - do not keep other files there.
 param(
     [switch]$RemoveData,
     [switch]$Quiet,
@@ -44,7 +51,9 @@ function Wait-BeforeClose {
 # Plain failure for a broken environment, before any path is
 # built from a missing variable.
 foreach ($EnvName in @("LOCALAPPDATA", "APPDATA", "TEMP")) {
-    if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($EnvName))) {
+    $EnvValue = [Environment]::GetEnvironmentVariable($EnvName)
+    if ([string]::IsNullOrWhiteSpace($EnvValue) -or
+        -not [System.IO.Path]::IsPathRooted($EnvValue)) {
         Write-Host "UNINSTALL FAILED: Windows did not provide the $EnvName folder for your user."
         Write-Host "Nothing was removed. Sign in as your normal Windows user and try again."
         Wait-BeforeClose
@@ -105,7 +114,51 @@ function Remove-TreeItem([string]$Path) {
         }
         return
     }
-    Remove-Item -LiteralPath $Path -Recurse -Force
+    if ($Item.PSIsContainer) {
+        # Bottom-up, one item at a time, so a junction nested
+        # inside a normal folder is removed link-only above
+        # instead of Remove-Item -Recurse following it into
+        # its target (a Windows PowerShell 5.1 hazard).
+        foreach ($Child in (Get-ChildItem -LiteralPath $Path -Force)) {
+            Remove-TreeItem $Child.FullName
+        }
+        if ($Item.Attributes -band [System.IO.FileAttributes]::ReadOnly) {
+            $Item.Attributes = $Item.Attributes -band
+                (-bnot [System.IO.FileAttributes]::ReadOnly)
+        }
+        [System.IO.Directory]::Delete($Path, $false)
+        return
+    }
+    Remove-Item -LiteralPath $Path -Force
+}
+
+# Only one Sangam install or uninstall at a time (same lock
+# name as the installer): two of them clearing the same folder
+# together could each report success over the other's work.
+# Acquired only after the copy-to-%TEMP% relaunch below, so
+# the relaunched copy is the one that holds it.
+$script:InstallerMutex = $null
+$script:InstallerLockHeld = $false
+function Enter-InstallerLock {
+    $script:InstallerMutex = New-Object System.Threading.Mutex(
+        $false, "Local\SangamInstaller")
+    $Got = $false
+    try {
+        $Got = $script:InstallerMutex.WaitOne(0)
+    } catch [System.Threading.AbandonedMutexException] {
+        $Got = $true
+    }
+    if (-not $Got) {
+        $script:LockRefused = $true
+        throw "another Sangam install or uninstall is already running. Wait for it to finish, then uninstall again"
+    }
+    $script:InstallerLockHeld = $true
+}
+function Exit-InstallerLock {
+    if ($script:InstallerLockHeld) {
+        try { $script:InstallerMutex.ReleaseMutex() } catch { }
+        $script:InstallerLockHeld = $false
+    }
 }
 
 # This script normally runs from inside the folder it removes.
@@ -113,7 +166,13 @@ function Remove-TreeItem([string]$Path) {
 # install folder cannot delete the running script halfway.
 if (-not $FromTemp -and (Test-WithinDir $PSScriptRoot $InstallDir)) {
     try {
-        $TempCopy = Join-Path $env:TEMP "uninstall-sangam.ps1"
+        # A fresh folder every run: a fixed %TEMP% name could be
+        # overwritten by a second uninstall while this one is
+        # still running from it.
+        $TempDir = Join-Path $env:TEMP ("sangam-uninstall-" +
+            [Guid]::NewGuid().ToString("N"))
+        [void][System.IO.Directory]::CreateDirectory($TempDir)
+        $TempCopy = Join-Path $TempDir "uninstall-sangam.ps1"
         Copy-Item -LiteralPath $PSCommandPath -Destination $TempCopy -Force
         if (-not (Test-Path -LiteralPath $TempCopy)) {
             throw "the copy in $env:TEMP did not arrive"
@@ -128,11 +187,25 @@ if (-not $FromTemp -and (Test-WithinDir $PSScriptRoot $InstallDir)) {
         "-File", $TempCopy, "-FromTemp")
     if ($RemoveData) { $Forward += "-RemoveData" }
     if ($Quiet) { $Forward += "-Quiet" }
-    & powershell.exe @Forward
+    $PowerShellExe = "powershell.exe"
+    if (-not [string]::IsNullOrWhiteSpace($env:SystemRoot)) {
+        $Candidate = Join-Path $env:SystemRoot `
+            "System32\WindowsPowerShell\v1.0\powershell.exe"
+        if (Test-Path -LiteralPath $Candidate) { $PowerShellExe = $Candidate }
+    }
+    try {
+        & $PowerShellExe @Forward
+    } catch {
+        Write-Host "UNINSTALL FAILED: PowerShell could not be started ($($_.Exception.Message))."
+        Write-Host "Nothing was removed."
+        Wait-BeforeClose
+        exit 1
+    }
     exit $LASTEXITCODE
 }
 
 try {
+    Enter-InstallerLock
     Write-Log "Uninstalling Sangam for your Windows user..."
     Write-Log ("Started: " + (Get-Date -Format "yyyy-MM-dd HH:mm:ss"))
 
@@ -144,8 +217,18 @@ try {
         Write-Log "Close the Sangam window, then uninstall again."
         Write-Log "Nothing was removed."
         Save-Log
+        Exit-InstallerLock
         Wait-BeforeClose
         exit 1
+    }
+    if (Test-Path -LiteralPath $InstallDir) {
+        $InstallItem = Get-Item -LiteralPath $InstallDir -Force
+        if (-not $InstallItem.PSIsContainer) {
+            throw "the install folder path $InstallDir is a file, not a folder, so nothing was removed. Move that file away yourself, then uninstall again"
+        }
+        if ($InstallItem.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+            throw "the install folder $InstallDir is a link or junction, so the uninstaller will not delete through it. Nothing was removed. Remove the link and its target yourself, then uninstall again to clear the shortcuts and Settings entry"
+        }
     }
 
     $DataPresent = @()
@@ -156,20 +239,39 @@ try {
     }
     $HasData = $DataPresent.Count -gt 0
     if ($HasData -and -not $RemoveData -and -not $Quiet) {
-        Write-Host ""
-        Write-Host "Your Sangam data (chats, uploads, models and keys) is in:"
-        Write-Host "  $InstallDir"
-        $Answer = Read-Host "Delete your data too? Type YES to delete it, or just press Enter to keep it"
-        if ($Answer -eq "YES") {
-            $RemoveData = $true
+        $Redirected = $false
+        try { $Redirected = [Console]::IsInputRedirected } catch { }
+        if ($Redirected) {
+            # No window to answer in: never hang or fail on a
+            # question nobody can see - keep the data.
+            Write-Log "Keeping your data (there is no window to ask in)."
         } else {
-            Write-Log "Keeping your data."
+            Write-Host ""
+            Write-Host "Your Sangam data (chats, uploads, models and keys) is in:"
+            Write-Host "  $InstallDir"
+            $Answer = Read-Host "Delete your data too? Type YES to delete it, or just press Enter to keep it"
+            $Answer = "$Answer".Trim()
+            if ($Answer -eq "YES") {
+                $RemoveData = $true
+            } else {
+                Write-Log "Keeping your data."
+            }
         }
     } elseif ($HasData -and $Quiet -and -not $RemoveData) {
         Write-Log "Quiet mode: keeping your data in $InstallDir (SangamData and .env)."
     }
 
+    if ($RemoveData) {
+        foreach ($Item in $DataPresent) {
+            $DataItem = Get-Item -LiteralPath (Join-Path $InstallDir $Item) -Force
+            if ($DataItem.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+                throw "your data item $Item is a link or junction, so deleting it here would only remove the link and leave the real data behind. Nothing was removed. Delete the link's target yourself, then uninstall again keeping data"
+            }
+        }
+    }
+
     $DidSomething = $false
+    $RemovedChildren = 0
 
     # Program files first, shortcuts and the Settings entry
     # last: if a program file cannot be removed (locked by
@@ -189,6 +291,7 @@ try {
             }
             Remove-TreeItem $Child.FullName
             $DidSomething = $true
+            $RemovedChildren += 1
         }
         $Leftovers = @(Get-ChildItem -LiteralPath $InstallDir -Force |
             Where-Object { $RemoveData -or ($DataItems -notcontains $_.Name) })
@@ -198,7 +301,11 @@ try {
             throw "some files could not be removed ($Names). Close Sangam and any program using those files, wait a moment for antivirus, then uninstall again from Windows Settings -> Apps"
         }
         if ($RemoveData) {
-            Write-Log "Removed the program and your data: $InstallDir"
+            if ($RemovedChildren -gt 0) {
+                Write-Log "Removed the program and your data: $InstallDir"
+            } else {
+                Write-Log "The program and data were already gone: $InstallDir"
+            }
         } elseif ($HasData) {
             # Prove the data really survived, do not just say so.
             foreach ($Item in $DataPresent) {
@@ -206,20 +313,28 @@ try {
                     throw "your data item $Item is missing after removing the program - check $InstallDir and your backups"
                 }
             }
-            Write-Log "Removed the program. Your data is kept in:"
+            if ($RemovedChildren -gt 0) {
+                Write-Log "Removed the program. Your data is kept in:"
+            } else {
+                Write-Log "The program files were already gone. Your data is kept in:"
+            }
             Write-Log "  $InstallDir"
             Write-Log "(SangamData and .env - reinstall Sangam and it"
             Write-Log "will use this data again, or delete the folder"
             Write-Log "yourself when you are sure.)"
-        } else {
+        } elseif ($RemovedChildren -gt 0) {
             Write-Log "Removed the program: $InstallDir"
+        } else {
+            Write-Log "The program folder was already empty: $InstallDir"
         }
         # Remove the now-empty folder itself when no data is
         # kept in it; a leftover empty folder is a warning,
         # not a failed uninstall.
         if ($RemoveData -or -not $HasData) {
             try { Remove-TreeItem $InstallDir } catch { }
-            if (Test-Path -LiteralPath $InstallDir) {
+            if (-not (Test-Path -LiteralPath $InstallDir)) {
+                $DidSomething = $true
+            } else {
                 Write-Log "WARNING: the empty folder $InstallDir could not be removed. You can delete it yourself."
             }
         }
@@ -230,7 +345,11 @@ try {
     $script:Stage = "while removing the shortcuts and Settings entry"
     foreach ($Shortcut in @($StartMenuShortcut, $DesktopShortcut)) {
         if ($Shortcut -and (Test-Path -LiteralPath $Shortcut)) {
-            Remove-Item -LiteralPath $Shortcut -Force
+            # Remove-TreeItem, not Remove-Item: a folder sitting
+            # where the shortcut should be must not prompt (a
+            # quiet uninstall must never ask) or be followed
+            # if it is a link.
+            Remove-TreeItem $Shortcut
             if (Test-Path -LiteralPath $Shortcut) {
                 throw "the shortcut $Shortcut could not be removed"
             }
@@ -255,6 +374,7 @@ try {
         Write-Log "Done. Sangam was already uninstalled for your user; nothing needed removing."
     }
     Save-Log
+    Exit-InstallerLock
     Wait-BeforeClose
     exit 0
 } catch {
@@ -273,9 +393,14 @@ try {
         Write-Log ".env) was not deleted. Uninstall again from"
         Write-Log "Windows Settings -> Apps to finish."
     }
-    Write-Log "Send sangam-uninstall.log from your %TEMP% folder if"
-    Write-Log "you need help."
-    Save-Log
+    if (-not $script:LockRefused) {
+        # On a lock refusal the other uninstaller owns the log
+        # file; do not overwrite it from this window.
+        Write-Log "Send sangam-uninstall.log from your %TEMP% folder if"
+        Write-Log "you need help."
+        Save-Log
+    }
+    Exit-InstallerLock
     Wait-BeforeClose
     exit 1
 }

@@ -11,9 +11,11 @@ rem unless -RemoveData is given too.
 setlocal
 set "NO_PAUSE=%SANGAM_INSTALL_NO_PAUSE%"
 for %%A in (%*) do if /I "%%~A"=="-Quiet" set "NO_PAUSE=1"
+for %%A in (%*) do if /I "%%~A"=="-Quiet:$true" set "NO_PAUSE=1"
 
-where powershell >nul 2>nul
-if errorlevel 1 (
+rem Full path, not whatever PATH resolves to.
+set "PS_EXE=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
+if not exist "%PS_EXE%" (
   echo UNINSTALL FAILED: PowerShell was not found on this Windows.
   echo Nothing was removed. Send a photo of this window if you need help.
   if not "%NO_PAUSE%"=="1" pause
@@ -29,8 +31,10 @@ if defined SANGAM_UNINSTALL_FROM_TEMP goto :run
 if not defined TEMP goto :run
 if not defined LOCALAPPDATA goto :run
 if /I not "%~dp0"=="%LOCALAPPDATA%\Programs\Sangam\" goto :run
-set "TEMP_UNINSTALL=%TEMP%\sangam-uninstall"
-if not exist "%TEMP_UNINSTALL%" mkdir "%TEMP_UNINSTALL%" 2>nul
+rem A fresh folder every run, so a second uninstall cannot
+rem overwrite this .bat while cmd.exe is reading it.
+set "TEMP_UNINSTALL=%TEMP%\sangam-uninstall-%RANDOM%-%RANDOM%"
+mkdir "%TEMP_UNINSTALL%" 2>nul
 copy /Y "%~f0" "%TEMP_UNINSTALL%\uninstall-sangam.bat" >nul 2>nul
 copy /Y "%~dp0uninstall-sangam.ps1" "%TEMP_UNINSTALL%\uninstall-sangam.ps1" >nul 2>nul
 if not exist "%TEMP_UNINSTALL%\uninstall-sangam.bat" goto :copyfail
@@ -53,7 +57,7 @@ rem final pause so the window never closes before the result (or
 rem the error) can be read. %~dp0 is quoted, so paths with
 rem spaces work.
 set "SANGAM_INSTALL_NO_PAUSE=1"
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0uninstall-sangam.ps1" %*
+"%PS_EXE%" -NoProfile -ExecutionPolicy Bypass -File "%~dp0uninstall-sangam.ps1" %*
 set "RC=%ERRORLEVEL%"
 
 echo.

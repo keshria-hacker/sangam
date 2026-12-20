@@ -146,7 +146,9 @@ def test_disk_space_checked_with_update_credit():
     # Old program size counts as space the update will free;
     # data is excluded from that credit.
     assert "Get-TreeBytes $InstallDir $DataItems" in INSTALL_PS1
-    assert "Nothing was changed" in INSTALL_PS1
+    # Batch 22 wording: a log/shortcut folder may be created, so
+    # the honest claim is about Sangam and the data.
+    assert "were not changed" in INSTALL_PS1
 
 
 def test_clear_and_uninstall_never_silently_leave_files():
@@ -191,7 +193,8 @@ def test_estimated_size_counts_program_files_only():
     # size Windows shows.
     assert "-File" in INSTALL_PS1
     assert "$ProgramBytes = Get-TreeBytes $InstallDir $DataItems" in INSTALL_PS1
-    assert "Measure-Object -Property Length -Sum" in INSTALL_PS1
+    # Batch 22: recursive byte count skipping links at any depth.
+    assert "$Total += Get-TreeBytes $Child.FullName" in INSTALL_PS1
 
 
 # --- shortcut icon --------------------------------------------------------
@@ -210,7 +213,8 @@ def test_shortcut_icon_is_installed_exe_icon():
 def test_version_validated_and_fallback_warned():
     assert r"$Version -notmatch '^\d+(\.\d+){1,3}$'" in INSTALL_PS1
     # APP_VERSION in either quote style.
-    assert r"""'APP_VERSION\s*=\s*["'']([^"'']+)["'']'""" in INSTALL_PS1
+    # Batch 22: anchored, so a comment cannot pose as the version.
+    assert r"""'^\s*APP_VERSION\s*=\s*["'']([^"'']+)["'']'""" in INSTALL_PS1
     assert "could not read the Sangam version" in INSTALL_PS1
     assert "Settings -> Apps will show $Version" in INSTALL_PS1
 
@@ -279,7 +283,7 @@ def test_scripts_stay_ascii():
 def test_readme_documents_batch21_and_stays_honest():
     assert "Windows-unproven" in README
     assert "not yet been run on a" in README
-    assert "batch 21" in README
+    assert "batches 21" in README  # batch 22 updated the wording
     assert "test_p51b21_g.py" in README
     assert "partly finished" in README
     assert "-Quiet" in README
