@@ -1245,8 +1245,8 @@ async def execute_dry_run_plan(campaign_id: str, plan_id: str,
     if not payload.execute:
         raise HTTPException(
             status_code=422,
-            detail="execution needs explicit confirmation "
-                   "(execute: true); the plan itself changes nothing")
+            detail="Tick confirm first — running this plan "
+                   "changes things; the preview changed nothing")
     plan = await db.get(HuntDryRunPlan, plan_id)
     if plan is None or plan.campaign_id != campaign.id \
             or plan.user_id != user.id:

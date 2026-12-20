@@ -181,7 +181,8 @@ async def import_team_roster(
         raise HTTPException(status_code=422, detail="; ".join(errors))
     if not payload.preview_token or payload.preview_token != preview_token(roster, current_user.id):
         raise HTTPException(
-            status_code=422, detail="Run a dry-run preview first and pass its preview_token"
+            status_code=422, detail="Preview this team first, then import — the "
+            "preview checks every name before anything is created"
         )
     classification = classify_roster(roster, await _existing_names(db, current_user.id))
     if classification["unknown"]:
