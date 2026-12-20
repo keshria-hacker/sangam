@@ -211,7 +211,7 @@ class DeferIn(BaseModel):
 @router.post("/agent/runtime/approvals/defer")
 async def runtime_defer(payload: DeferIn):
     if not payload.tool:
-        raise HTTPException(422, "tool is required")
+        raise HTTPException(422, "Name the tool first.")
     return CHANNEL.defer(payload.run_id, payload.tool, args=payload.args,
                          call_id=payload.call_id,
                          owner_id=tool_owner_id.get()).to_dict()

@@ -625,7 +625,7 @@ def _stack_install_sync(payload: StackInstallIn) -> dict:
     """
     name = (payload.skill or "").strip()
     if not name:
-        raise HTTPException(422, "skill is required")
+        raise HTTPException(422, "Name the skill first.")
     try:
         installed = set(get_registry().skills.keys())
     except Exception:  # noqa: BLE001
@@ -893,7 +893,7 @@ async def eval_blind_endpoint(name: str, payload: BlindIn):
     from ..skills.creator import evaluate_blind
     skill_dir = _skill_dir_or_404(name)
     if not payload.cases:
-        raise HTTPException(422, "at least one case is required")
+        raise HTTPException(422, "Add at least one test case first.")
     if len(payload.with_outputs) != len(payload.cases) or \
             len(payload.without_outputs) != len(payload.cases):
         raise HTTPException(422, "with_outputs and without_outputs must each "
