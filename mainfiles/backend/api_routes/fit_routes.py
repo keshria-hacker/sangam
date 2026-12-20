@@ -1231,7 +1231,7 @@ async def subscription_cli_ask(cli_id: str, payload: SubscriptionAskIn,
                                user=Depends(get_current_user)):
     if not payload.confirm:
         raise HTTPException(status_code=422, detail=(
-            "confirm=true is required — this spends your subscription "
+            Tick confirm first — this spends your subscription "
             "quota through the CLI you signed into."))
     from ..subscription_clis import (SubscriptionCliError,
                                      ask_subscription_cli)
