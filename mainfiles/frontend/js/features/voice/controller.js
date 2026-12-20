@@ -566,10 +566,11 @@ function cleanBrowserDictation(raw) {
       (m, inner) => `${o}${inner}${c}`);
   }
   // P51B11-A mirror: fractions/quote-unquote.
-  for (const [f, m] of [['one half','½'],['one quarter','¼'],['one fourth','¼'],['three quarters','¾'],['three fourths','¾'],['three fourth','¾'],['one third','⅓'],['two thirds','⅔'],['one fifth','⅕'],['two fifths','⅖'],['three fifths','⅗'],['four fifths','⅘'],['one sixth','⅙'],['five sixths','⅚'],['one seventh','⅐'],['one eighth','⅛'],['three eighths','⅜'],['five eighths','⅝'],['seven eighths','⅞'],['one ninth','⅑'],['one tenth','⅒'],['seven tenths','7/10']]) s = s.replace(new RegExp(`\\b${f}\\b`, 'gi'), m);
+  for (const [f, m] of [['one half','½'],['one quarter','¼'],['one fourth','¼'],['three quarters','¾'],['three fourths','¾'],['three fourth','¾'],['one third','⅓'],['two thirds','⅔'],['one fifth','⅕'],['two fifths','⅖'],['three fifths','⅗'],['four fifths','⅘'],['one sixth','⅙'],['five sixths','⅚'],['one seventh','⅐'],['one eighth','⅛'],['three eighths','⅜'],['five eighths','⅝'],['seven eighths','⅞'],['one ninth','⅑'],['one tenth','⅒'],['seven tenths','7/10'],['two third','⅔'],['two fifth','⅖'],['three fifth','⅗'],['four fifth','⅘']]) s = s.replace(new RegExp(`\\b${f}\\b`, 'gi'), m);
   s = s.replace(/\bhalf\s+(?=(?:plus|minus|equals|of)\b)/gi, '½ ').replace(/\b(plus|minus|equals)\s+half\b/gi, '$1 ½')
-    .replace(/\bquote\s+(.+?)\s+unquote\b/gi, '“$1”');
-  const hiN = { ek:1,do:2,teen:3,chaar:4,paanch:5,chhe:6,chhah:6,saat:7,aath:8,nau:9,das:10,gyarah:11,barah:12,terah:13,chaudah:14,pandrah:15,solah:16,satrah:17,atharah:18,unnees:19,bees:20,tees:30,chalees:40,pachaas:50,sau:100 };
+    .replace(/\bquote\s+(.+?)\s+unquote\b/gi, '“$1”')
+    .replace(/\b(half|quarter)\s+(kilo|kg|litre|liter|gram|g)\b/gi, (m,f,u)=>`${f.toLowerCase()==='half'?'½':'¼'} ${u}`); // P51B15-A
+  const hiN = { ek:1,do:2,teen:3,chaar:4,paanch:5,chhe:6,chhah:6,cheh:6,saat:7,aath:8,nau:9,das:10,gyarah:11,barah:12,terah:13,chaudah:14,pandrah:15,solah:16,satrah:17,atharah:18,unnees:19,bees:20,tees:30,chalees:40,chaalis:40,pachaas:50,sau:100 };
   const enN = {}; 'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty'.split(' ').forEach((w, i) => { enN[w] = i; });
   const hiRe = Object.keys(hiN).join('|'), enRe = Object.keys(enN).join('|');
   const hiOps = { jod:'+', ghata:'-', guna:'×', bhaag:'÷', upon:'/' };
@@ -609,7 +610,7 @@ function cleanBrowserDictation(raw) {
     .replace(/\bsmall\s+(?:letter\s+)?([A-Za-z])\b/gi, (m, l) => l.toLowerCase())
     .replace(/^(?:dash dash|double dash)\s+(?=[a-z][\w-]*)/i, '--');
   const rx = (p, f = 'gi') => new RegExp(p, f);
-  const hiH = {}; 'ek do teen chaar paanch chhe saat aath nau das gyarah barah'.split(' ').forEach((w,i)=>{hiH[w]=i+1;});
+  const hiH = {}; 'ek do teen chaar paanch chhe saat aath nau das gyarah barah'.split(' ').forEach((w,i)=>{hiH[w]=i+1;}); hiH.chhah=6; hiH.cheh=6; // P51B15-A
   const hiHRe = Object.keys(hiH).join('|');
   s = s.replace(/\b(dhai|dedh)\s+baje\b/gi, (m, w) => `${w.toLowerCase() === 'dhai' ? '2:30' : '1:30'} baje`)
     .replace(rx(`\\b(?:saadhe|saade|sadhe)\\s+(${hiHRe})\\s+baje\\b`), (m, h) => `${hiH[h.toLowerCase()]}:30 baje`)
@@ -631,7 +632,7 @@ function cleanBrowserDictation(raw) {
   s = s.replace(rx(`\\b(${clockMRe}|\\d{1,2})\\s+minutes? past\\s+(${hrRe}|\\d{1,2})\\b`), (m, mi, h) => `${enN[h.toLowerCase()] ?? h}:${String(clockM[mi.toLowerCase()] ?? +mi).padStart(2, '0')}`)
     .replace(rx(`\\b(${clockMRe}|\\d{1,2})\\s+minutes? to\\s+(${hrRe}|\\d{1,2})\\b`), (m, mi, h) => `${((enN[h.toLowerCase()] ?? +h) - 2 + 12) % 12 + 1}:${String(60 - (clockM[mi.toLowerCase()] ?? +mi)).padStart(2, '0')}`);
   const qU = '(kilo|gram|litre|liter|ghanta|ghante|minutes?)'; // P51B14-A quantity/chem/pi
-  const qF = { aadha:'½', aadhi:'½', paav:'¼', dedh:'1½', dhai:'2½' };
+  const qF = { aadha:'½', aadhi:'½', aadhe:'½', paav:'¼', pauna:'¾', dedh:'1½', dhai:'2½' }; // P51B15-A
   s = s.replace(rx(`\\b(${Object.keys(qF).join('|')})\\s+${qU}\\b`), (m, f, u) => `${qF[f.toLowerCase()]} ${u}`)
     .replace(rx(`\\bsava\\s+${qU}\\b`), '1¼ $1')
     .replace(rx(`\\bsava\\s+(${hiRe})\\s+${qU}\\b`), (m, n, u) => `${hiN[n.toLowerCase()]}¼ ${u}`)
@@ -649,19 +650,30 @@ function cleanBrowserDictation(raw) {
   const unitTensRe = Object.keys(unitTens).join('|'), spelledRe = Object.keys(spelledN).join('|');
   for (const [pat, mark] of 'km per hour=km/h;kilomet(?:er|re)s? per hour=km/h;met(?:er|re)s? per second=m/s;m per second=m/s;cm per second=cm/s;square kilomet(?:er|re)s?=km²;square centimet(?:er|re)s?=cm²;square met(?:er|re)s?=m²;cubic centimet(?:er|re)s?=cm³;cubic met(?:er|re)s?=m³;kilograms?=kg;milligrams?=mg;grams?=g;kilomet(?:er|re)s?=km;centimet(?:er|re)s?=cm;millimet(?:er|re)s?=mm;met(?:er|re)s?=m;millilit(?:er|re)s?=ml;lit(?:er|re)s?=L;kilos?=kg;feet|foot=ft;inches|inch=in;kg=kg;km=km;cm=cm;mm=mm;ml=ml;mg=mg;g=g'.split(';').map((x)=>x.split('='))) {
     s = s.replace(rx(`(?<=\\d\\s)(?:${pat})\\b`), mark)
+      .replace(rx(`\\b(?:(one|two|three|four|five|six|seven|eight|nine)\\s+)?hundred\\s+(?:${pat})\\b`), (m,n)=>`${100*(enN[(n||'one').toLowerCase()]||1)} ${mark}`) // P51B15-A
       .replace(rx(`\\b(${unitTensRe})\\s+(one|two|three|four|five|six|seven|eight|nine)\\s+(?:${pat})\\b`), (m, t, o) => `${unitTens[t.toLowerCase()] + enN[o.toLowerCase()]} ${mark}`)
       .replace(rx(`\\b(${spelledRe})\\s+(?:${pat})\\b`), (m, n) => `${spelledN[n.toLowerCase()]} ${mark}`);
   }
   s = s.replace(rx(`\\b(${hiRe})\\s+(kilo|gram|litre|liter)\\b`), (m, n, u) => `${hiN[n.toLowerCase()]} ${{ kilo:'kg', gram:'g' }[u.toLowerCase()] || 'L'}`); // P51B14-A
+  // P51B15-A mirror: Hindi unit/percent + durations stayed words.
+  s = s.replace(rx(`\\b(${hiRe})\\s+(?:kilomet(?:er|re)s?|km)\\s+per\\s+hour\\b`), (m,n)=>`${hiN[n.toLowerCase()]} km/h`)
+    .replace(rx(`\\b(${hiRe})\\s+(kilomet(?:er|re)s?|met(?:er|re)s?|centimet(?:er|re)s?|feet|foot|inches|inch)\\b`), (m,n,u)=>`${hiN[n.toLowerCase()]} ${{kilometer:'km',kilometre:'km',meter:'m',metre:'m',centimeter:'cm',centimetre:'cm',feet:'ft',foot:'ft'}[u.toLowerCase().replace(/s$/,'')]||'in'}`)
+    .replace(rx(`\\b(${hiRe})\\s+percent\\b`), (m,n)=>`${hiN[n.toLowerCase()]}%`)
+    .replace(rx(`\\b(${hiRe})\\s+(minutes?|ghanta|ghante)\\b`), (m,n,u)=>`${hiN[n.toLowerCase()]} ${u}`)
+    .replace(rx(`\\b(${hiRe})\\s+(din|hafta|hafte|mahina|mahine|saal)(?=\\s+(?:mein|me|baad|pehle|lagega|laga|lagte|hai|hoga|se)\\b|\\s*$|[.,!?])`), (m,n,u)=>`${hiN[n.toLowerCase()]} ${u}`)
+    .replace(rx(`\\b(${unitTensRe})\\s+(one|two|three|four|five|six|seven|eight|nine)\\s+(minutes?|seconds?|hours?|days?|weeks?|months?|years?)\\b`), (m,t,o,u)=>`${unitTens[t.toLowerCase()]+enN[o.toLowerCase()]} ${u}`)
+    .replace(rx(`\\b(${spelledRe})\\s+(minutes?|seconds?|hours?)\\b`), (m,n,u)=>`${spelledN[n.toLowerCase()]} ${u}`)
+    .replace(rx(`\\b(${Object.keys(spelledN).filter((w)=>w!=='one').join('|')})\\s+(days?|weeks?|months?|years?)\\b`), (m,n,u)=>`${spelledN[n.toLowerCase()]} ${u}`);
   const ordN = {}; 'first,second,third,fourth,fifth,sixth,seventh,eighth,ninth,tenth,eleventh,twelfth,thirteenth,fourteenth,fifteenth,sixteenth,seventeenth,eighteenth,nineteenth,twentieth,twenty first,twenty second,twenty third,twenty fourth,twenty fifth,twenty sixth,twenty seventh,twenty eighth,twenty ninth,thirtieth,thirty first'.split(',').forEach((w,i)=>{ordN[w]=i+1;});
   const ordRe = Object.keys(ordN).sort((a, b) => b.length - a.length).join('|');
   const monthRe = 'january|february|march|april|may|june|july|august|september|october|november|december';
   s = s.replace(rx(`\\b(${ordRe})\\s+(${monthRe})\\b`), (m, o, mo) => `${ordN[o.toLowerCase()]} ${mo[0].toUpperCase()}${mo.slice(1).toLowerCase()}`)
     .replace(rx(`\\b(${monthRe})\\s+(${ordRe})\\b`), (m, mo, o) => `${mo[0].toUpperCase()}${mo.slice(1).toLowerCase()} ${ordN[o.toLowerCase()]}`)
+    .replace(rx(`\\b(${hiRe})\\s+(${monthRe})\\b`), (m,n,mo)=>`${hiN[n.toLowerCase()]} ${mo[0].toUpperCase()}${mo.slice(1).toLowerCase()}`) // P51B15-A
     .replace(rx(`\\bclass\\s+(${ordRe})\\b`), (m, o) => `class ${ordN[o.toLowerCase()]}`)
     .replace(rx(`\\b(${ordRe})\\s+class\\b`), (m, o) => `class ${ordN[o.toLowerCase()]}`)
     .replace(rx(`\\b(${ordRe})\\s+board\\b`), (m, o) => `${ordN[o.toLowerCase()]}th board`)
-    .replace(rx(`\\b(chapter|page number|question number|class|unit|lesson|exercise)\\s+(${spelledRe})\\b`), (m, sec, n) => `${sec} ${spelledN[n.toLowerCase()]}`);
+    .replace(rx(`\\b(chapter|page number|question number|roll number|seat number|room number|bus number|train number|page|question|part|section|topic|step|rule|example|figure|table|diagram|class|unit|lesson|exercise)\\s+(${spelledRe})\\b`), (m, sec, n) => `${sec} ${spelledN[n.toLowerCase()]}`);
   s = s.replace(rx(`\\b(sin|cos|tan|cot|sec|cosec)\\s+(?:square|squared)\\s+(${grkRe}|[α-ω]|[A-Za-z])(?![A-Za-z])`), (m, f, g) => `${f.toLowerCase()}² ${grk[g.toLowerCase()] || g}`)
     .replace(/\blog base\s+(\d+|zero|one|two|three|four|five|six|seven|eight|nine|ten)\b/gi, (m, n) => `log${String(enN[n.toLowerCase()] ?? n).split('').map((d) => '₀₁₂₃₄₅₆₇₈₉'[+d]).join('')}`)
     .replace(/\bnatural log of\s+(?=[A-Za-z(])/gi, 'ln ')
@@ -683,7 +695,7 @@ function cleanBrowserDictation(raw) {
   const nums = {}; 'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty'.split(' ').forEach((w, i) => { nums[w] = String(i); });
   Object.assign(nums, { thirty: '30', forty: '40', fifty: '50', sixty: '60', seventy: '70', eighty: '80', ninety: '90', hundred: '100' }); // P51B11-A
   const numRe = Object.keys(nums).join('|');
-  const opRe = 'plus|minus|times|into|divided by|equals?|equal to|point|squared|cubed|factorial|percent|degrees?|to the power(?: of)?|mod|modulo'; // P51B11-A
+  const opRe = 'plus|minus|times|into|divided by|equals?|equal to|point|squared|cubed|factorial|percent|degrees?|to the power(?: of)?|power|sin|cos|tan|log|ln|mod|modulo'; // P51B15-A // P51B11-A
   s = s.replace(new RegExp(`\\bone hundred\\s+(?=(?:${opRe})\\b)`, 'gi'), '100 '); // P51B11-A
   s = s.replace(new RegExp(`\\bone\\s+(${Object.keys(unitTens).join('|')})\\s+(one|two|three|four|five|six|seven|eight|nine)\\s+(?=(?:${opRe})\\b)`, 'gi'), (m, t, o) => `${100 + unitTens[t.toLowerCase()] + enN[o.toLowerCase()]} `);
   s = s.replace(new RegExp(`\\b(${Object.keys(unitTens).join('|')})\\s+(one|two|three|four|five|six|seven|eight|nine)\\s+(?=(?:${opRe})\\b)`, 'gi'), (m, t, o) => `${unitTens[t.toLowerCase()] + enN[o.toLowerCase()]} `)
@@ -699,7 +711,7 @@ function cleanBrowserDictation(raw) {
     [/(?<=[\w)])\s+to the power(?: of)? minus\s+(?=[\w(])/gi, ' ^ -'],
     [/\bnew paragraph\b/gi, '\n\n'], [/\bnew line\b/gi, '\n'],
     [/\bquestion mark\b/gi, '?'], [/\bexclamation (?:mark|point)\b/gi, '!'],
-    [/\bfull stop\b/gi, '.'], [/(?<=\w)\s+period(?=\s|$)/gi, '.'],
+    [/\bfull stop\b/gi, '.'], [/(?<!first)(?<!second)(?<!third)(?<!fourth)(?<!fifth)(?<!sixth)(?<!seventh)(?<!eighth)(?<!class)(?<!school)(?<!free)(?<!last)(?<!next)(?<=\w)\s+period(?=\s|$)/gi, '.'], // P51B15-A
     [/(?<=\w)\s+comma(?=\s|$)/gi, ','],
     [/\bsemi[ -]?colon\b/gi, ';'], [/(?<=\w)\s+colon(?=\s|$)/gi, ':'],
     [/\bopen quote\b/gi, '“'], [/\bclose quote\b/gi, '”'],
@@ -744,7 +756,7 @@ function cleanBrowserDictation(raw) {
     [/(?<=[\w)])\s+(?:is\s+)?less than equal to\s+(?=[\w(])/gi, ' ≤ '],
     [/(?<=[\w)])\s+(?:is\s+)?approximately equal to\s+(?=[\w(])/gi, ' ≈ '],
     [/\bplus minus\s+(?=[\d(])/gi, '±'],
-    [/(?<=[\w)])\s+to the power(?: of)?\s+(?=[\w(])/gi, ' ^ '],
+    [/(?<=[\w)])\s+to the power(?: of)?\s+(?=[\w(])/gi, ' ^ '], [/(?<=[\dA-Za-z])\s+power\s+(?=\d|[A-Za-z](?![A-Za-z]))/gi, ' ^ '], // P51B15-A
     [/\bsquare root of\s+(?=[\w(])/gi, '√'], [/\bcube root of\s+(?=[\w(])/gi, '∛'],
     [/(?<=\d)\s+factorial\b/gi, '!'],
     [/(?<![A-Za-z])([A-Za-z])\s+factorial\b/gi, '$1!'],

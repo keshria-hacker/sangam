@@ -244,7 +244,17 @@ _GENERIC_HEADINGS = frozenset({
     "acknowledgements", "abstract", "methodology",
     "findings", "limitations", "future work",
     "final answer", "solution", "process", "benefits",
-    "uses", "classification", "सार", "प्रस्तावना"})
+    "uses", "classification", "सार", "प्रस्तावना",
+    # P51B15-A: more furniture earned "Tell me more about
+    # Index/Recap/कारण" while Summary is skipped.
+    "index", "takeaway", "recap", "wrap up", "at a glance",
+    "quick summary", "detailed explanation", "description",
+    "kinds", "merits", "demerits", "causes", "effects",
+    "reasons", "importance", "role", "function",
+    "components", "parts", "procedure", "method",
+    "theorem", "law", "theory", "concept", "topic",
+    "chapter", "unit", "lesson", "कारण", "प्रभाव",
+    "महत्व"})
 _GREETING_RE = re.compile(
     r"^(hi|hello|hey|namaste|good (?:morning|afternoon|evening)|"
     r"thanks|thank you|ok|okay|bye)[!. ]*$", re.IGNORECASE)
@@ -494,8 +504,20 @@ def clean_followups(chips: list[str], last_user: str,
         r"(?:speech|debate|letter|notice) (?:likho|banao|do)|"
         r"debate points|summary (?:hindi|english) (?:mein|me)|"
         r"simple bhasha (?:mein|me) batao|mock test|"
-        r"solutions (?:batao|do)|infographic)\b"
+        r"solutions (?:batao|do)|infographic|"
+        # P51B15-A: points-mein-likho/example-ke-saath/answer
+        # length/language-level/board-style/sample-paper
+        # transforms dropped while their twins passed.
+        r"points (?:mein|me) likho|example ke saath|"
+        r"(?:very short|long|short) answer|"
+        r"(?:speech|debate) (?:english|hindi) (?:mein|me)|"
+        r"project file|ppt points|map work|label diagram|"
+        r"steps batao|simple english (?:mein|me)|"
+        r"class \d+ level|board exam style|"
+        r"(?:cbse|ncert) (?:pattern|ke hisaab)|"
+        r"sample paper)\b"
         r"|(?:मुझे प्रश्न पूछो|प्रश्न पूछो|उदाहरण दो|तालिका बनाओ|"
+        r"माइंड मैप बनाओ|तालिका में बताओ|"
         r"नोट्स बनाओ|प्रश्न बनाओ|आसान भाषा|बच्चों की तरह|"
         r"रटने की ट्रिक|लाभ और हानि|विस्तार से बताओ|"
         r"चित्र बनाओ|परीक्षा में कैसे|उदाहरण सहित|"
@@ -651,7 +673,12 @@ def plain_followup_chip(chip: str) -> bool:
         "draw", "ask", "practice", "solve", "revise",
         "prepare", "design", "build", "debug",
         # P51B8-A: shorten/rewrite/correct openers likewise.
-        "shorten", "rewrite", "correct"}
+        "shorten", "rewrite", "correct",
+        # P51B15-A: answer-length/label/board-style openers
+        # ("Very short answer", "Label diagram") dropped as
+        # not plain while their verb-final twins passed.
+        "very", "long", "label", "simple", "board", "cbse",
+        "ncert", "sample", "debate", "speech", "steps"}
 
 
 def heuristic_followups(last_user: str, last_assistant: str) -> list[str]:

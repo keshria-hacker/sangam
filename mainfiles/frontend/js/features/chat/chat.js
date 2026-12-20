@@ -121,10 +121,7 @@ let chatNotebookPicker = { notebookId: null, excludedSourceIds: [] };
 // picker above; resets on reload, never persisted per chat.
 let chatWatchedScope = null;
 
-// P7-11: notes attached to the next turn (full text injected
-// server-side). Module-level like the picker above; max 5, matching
-// the API cap. Cleared with the Sources panel's Clear button.
-let chatAttachedNoteIds = [];
+let chatAttachedNoteIds = []; // P7-11 attached notes (max 5)
 
 // FIX42-B: mirror of backend continuation.join_continuation —
 // the screen used to glue prefix+continuation raw while the
@@ -356,6 +353,8 @@ export function joinContinuation(prefix, continuation) { // P51B9-A P51B11-A
   if (/(?:^|\n)\d{1,3}[.)]$/.test(tail) && /^[\p{L}\p{N}]/u.test(head)) return `${tail} ${head}`;
   if (tail.endsWith(' /') && /^\w/.test(head)) return `${tail} ${head}`;
   if (/^(?:[-*+]|\w+[.)]|[\u0900-\u097f][.)]|\(\w+\))\s/.test(head) && /(?:^|\n)\s*(?:[-*+]|\w+[.)]|[\u0900-\u097f][.)]|\(\w+\))\s/.test(tail)) return `${tail}\n${text.replace(/^\n/, '')}`; // P51B14-A
+  // P51B15-A mirror: labelled section glued ("Step 1: ..Step 2:").
+  if (!/^\s/.test(text)) { const L='(?:Step|Part|Chapter|Question|Example|Case|Method|Day|Level|Rule|Note|Figure|Table|Unit|Lesson|Section|Topic|चरण|प्रश्न|भाग|अध्याय|उदाहरण)'; const a=new RegExp(`(?:^|\\n)\\s*(?:\\*\\*)?(${L})\\s+\\d+\\s*[:.)]`,'i').exec(tail); const b=new RegExp(`^(?:\\*\\*)?(${L})\\s+\\d+\\s*[:.)]`,'i').exec(head); if ((a&&b&&a[1].toLowerCase()===b[1].toLowerCase())||(/(?:^|\n)\s*Q\.?\d+[.)]\s/.test(tail)&&/^Q\.?\d+[.)]\s/.test(head))||(/(?:^|\n)\s*\*\*[^*\n]{1,40}:\*\*/.test(tail)&&/^\*\*[^*\n]{1,40}:\*\*/.test(head))||(/(?:^|\n)\s*(?:Pros|Advantages):/.test(tail)&&/^(?:Cons|Disadvantages):/.test(head))) return `${tail}\n${head}`; }
   if (/^\s{2,}\S/.test(text) && (tail.endsWith(':') || /^(?:return|pass|print)\b/.test(head))) return `${tail}\n${text}`;
   if (tail.endsWith(':') && /^(?:mailto|tel):$/i.test(token)) return `${tail}${head}`;
   if (/^[A-Za-z0-9_-]+\.$/.test(token) && /^(?:txt|pdf|py|js|html|css|json|csv|md|docx|xlsx|png|jpg|jpeg|zip)(?:\s|$|[.,;:!?])/i.test(head)) return `${tail}${head}`;

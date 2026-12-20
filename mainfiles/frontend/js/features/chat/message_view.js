@@ -717,9 +717,14 @@ export function toolActivityLabel(name) {
   // ("Github.listIssues", "mcp:search-files") beside plain
   // neighbours — namespace dropped, camel/kebab split.
   const raw = String(name || '').split(/[./:]/).at(-1) || '';
+  // P51B15-A: acronym tools read glued ("Get pdffile",
+  // "List apikeys", "Mcp  search") beside plain neighbours.
   const l = TOOL_ACTIVITY[name]?.[0]
-    || raw.replace(/([a-z0-9])([A-Z])/g, '$1 $2')
-      .replaceAll('_', ' ').replaceAll('-', ' ').toLowerCase();
+    || raw.replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
+      .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+      .replace(/[_-]+/g, ' ').trim().toLowerCase()
+      .replace(/\b(pdf|url|csv|api|sql|json|xml|html|http|ocr|tts|stt|mcp|sms|otp|gst|emi|docx|ai)\b/g,
+        (w) => w.toUpperCase());
   return (l && l[0].toUpperCase() + l.slice(1)) || null;
 }
 

@@ -26,7 +26,11 @@ _SPOKEN: list[tuple[str, str]] = [
     (r"\bquestion mark\b", "?"),
     (r"\bexclamation (?:mark|point)\b", "!"),
     (r"\bfull stop\b", "."),
-    (r"(?<=\w)\s+period(?=\s|$)", "."),
+    # P51B15-A: "first period" (school timetable) became
+    # "First." — an ordinal/class word before it is content.
+    (r"(?<!first)(?<!second)(?<!third)(?<!fourth)(?<!fifth)"
+     r"(?<!sixth)(?<!seventh)(?<!eighth)(?<!class)(?<!school)"
+     r"(?<!free)(?<!last)(?<!next)(?<=\w)\s+period(?=\s|$)", "."),
     (r"(?<=\w)\s+comma(?=\s|$)", ","),
     # P51B6-A: "semi colon" became "Semi:" — the colon rule ate
     # its tail. The pair is one spoken mark, matched first.
@@ -141,6 +145,11 @@ _SPOKEN: list[tuple[str, str]] = [
     # P51B11-A: "to the power minus 3" kept the word minus.
     (r"(?<=[\w)])\s+to the power(?: of)? minus\s+(?=[\w(])", " ^ -"),
     (r"(?<=[\w)])\s+to the power(?: of)?\s+(?=[\w(])", " ^ "),
+    # P51B15-A: "ten power three" / "x power two" stayed
+    # words while "to the power" converted; a digit/single
+    # letter exponent only, so "power bank" stays words.
+    (r"(?<=[\dA-Za-z])\s+power\s+(?=\d|[A-Za-z](?![A-Za-z]))",
+     " ^ "),
     # P51B11-A: "x arrow y" stayed words; lone operands only,
     # so "press arrow key" as content is untouched.
     (r"(?<![A-Za-z])([A-Za-z\d])\s+arrow\s+(?=[A-Za-z\d](?![A-Za-z]))",
@@ -301,7 +310,13 @@ def _fractions_and_quote(cleaned: str) -> str:
                          ("seven eighths", "\u215e"),
                          ("one ninth", "\u2151"),
                          ("one tenth", "\u2152"),
-                         ("seven tenths", "7/10")):
+                         ("seven tenths", "7/10"),
+                         # P51B15-A: singular denominator
+                         # ("two third", "three fifth").
+                         ("two third", "\u2154"),
+                         ("two fifth", "\u2156"),
+                         ("three fifth", "\u2157"),
+                         ("four fifth", "\u2158")):
         cleaned = re.sub(rf"\b{_frac}\b", _mark, cleaned,
                          flags=re.IGNORECASE)
     cleaned = re.sub(
@@ -310,6 +325,14 @@ def _fractions_and_quote(cleaned: str) -> str:
     cleaned = re.sub(
         r"\b(plus|minus|equals)\s+half\b", "\\1 \u00bd", cleaned,
         flags=re.IGNORECASE)
+    # P51B15-A: "half kilo" / "quarter litre" stayed words
+    # while "aadha kilo" converted; a weight/volume unit
+    # anchors it ("half day" stays words).
+    cleaned = re.sub(
+        r"\b(half|quarter)\s+(kilo|kg|litre|liter|gram|g)\b",
+        lambda m: ("\u00bd " if m.group(1).lower() == "half"
+                   else "\u00bc ") + m.group(2),
+        cleaned, flags=re.IGNORECASE)
     # P51B11-A: "quote hello unquote" stayed words while the
     # open/close-quote twins converted.
     cleaned = re.sub(r"\bquote\s+(.+?)\s+unquote\b",
@@ -322,11 +345,13 @@ def _fractions_and_quote(cleaned: str) -> str:
 # unambiguous ("paanch jod teen barabar aath" is 5+3 = 8; the
 # bare words stay Hinglish, as before — "ek" alone is also "a").
 _HI_NUMS = {"ek": 1, "do": 2, "teen": 3, "chaar": 4, "paanch": 5,
-            "chhe": 6, "chhah": 6, "saat": 7, "aath": 8, "nau": 9,
+            "chhe": 6, "chhah": 6, "cheh": 6, "saat": 7,
+            "aath": 8, "nau": 9,
             "das": 10, "gyarah": 11, "barah": 12, "terah": 13,
             "chaudah": 14, "pandrah": 15, "solah": 16, "satrah": 17,
             "atharah": 18, "unnees": 19, "bees": 20, "tees": 30,
-            "chalees": 40, "pachaas": 50, "sau": 100}
+            "chalees": 40, "chaalis": 40, "pachaas": 50,
+            "sau": 100}
 _EN_NUMS = {w: i for i, w in enumerate([
     "zero", "one", "two", "three", "four", "five", "six",
     "seven", "eight", "nine", "ten", "eleven", "twelve",
@@ -464,8 +489,8 @@ def _clock_units_dates(cleaned: str) -> str:
     # "5 square meter"), ordinal dates ("twenty first
     # january") and chapter/class numbers likewise.
     hi_hour = {w: _HI_NUMS[w] for w in [
-        "ek", "do", "teen", "chaar", "paanch", "chhe", "saat",
-        "aath", "nau", "das", "gyarah", "barah"]}
+        "ek", "do", "teen", "chaar", "paanch", "chhe", "chhah",
+        "cheh", "saat", "aath", "nau", "das", "gyarah", "barah"]}
     en_hour = {w: _EN_NUMS[w] for w in [
         "one", "two", "three", "four", "five", "six", "seven",
         "eight", "nine", "ten", "eleven", "twelve"]}
@@ -583,6 +608,14 @@ def _clock_units_dates(cleaned: str) -> str:
             lambda m, mark=mark:
             f"{tens[m.group(1).lower()] + ones[m.group(2).lower()]}"
             f" {mark}", cleaned, flags=re.IGNORECASE)
+        # P51B15-A: "hundred grams" / "five hundred ml"
+        # stayed words while "fifty grams" converted.
+        cleaned = re.sub(
+            rf"\b(?:({'|'.join(ones)})\s+)?hundred\s+"
+            rf"(?:{pattern})\b",
+            lambda m, mark=mark:
+            f"{100 * ones.get((m.group(1) or 'one').lower(), 1)}"
+            f" {mark}", cleaned, flags=re.IGNORECASE)
         cleaned = re.sub(
             rf"\b({'|'.join(spelled)})\s+(?:{pattern})\b",
             lambda m, mark=mark:
@@ -596,6 +629,64 @@ def _clock_units_dates(cleaned: str) -> str:
         lambda m: f"{_HI_NUMS[m.group(1).lower()]} "
         + {"kilo": "kg", "gram": "g"}.get(
             m.group(2).lower(), "L"),
+        cleaned, flags=re.IGNORECASE)
+    # P51B15-A: durations stayed words ("paanch minute",
+    # "do ghante lagega", "fifteen minutes", "two hours")
+    # while clock times converted. Minute/hour forms are
+    # unambiguous; day/week/month/year need a duration
+    # anchor or the end, so "one day I went" / "ek din ek
+    # raja tha" stay words. Hindi number + a plain unit or
+    # percent likewise ("das kilometre", "pachaas percent")
+    # while "paanch kilo" converted.
+    hi_re2 = "|".join(_HI_NUMS)
+    cleaned = re.sub(
+        rf"\b({hi_re2})\s+(?:kilometers?|kilometres?|km)"
+        r"\s+per\s+hour\b",
+        lambda m: f"{_HI_NUMS[m.group(1).lower()]} km/h",
+        cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(
+        rf"\b({hi_re2})\s+(kilometers?|kilometres?|meters?|"
+        r"metres?|centimeters?|centimetres?|feet|foot|"
+        r"inches|inch)\b",
+        lambda m: f"{_HI_NUMS[m.group(1).lower()]} "
+        + {"kilometer": "km", "kilometre": "km",
+           "meter": "m", "metre": "m",
+           "centimeter": "cm", "centimetre": "cm",
+           "feet": "ft", "foot": "ft"}.get(
+               m.group(2).lower().rstrip("s"), "in"),
+        cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(
+        rf"\b({hi_re2})\s+percent\b",
+        lambda m: f"{_HI_NUMS[m.group(1).lower()]}%",
+        cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(
+        rf"\b({hi_re2})\s+(minute|minutes|ghanta|ghante)\b",
+        lambda m: f"{_HI_NUMS[m.group(1).lower()]} {m.group(2)}",
+        cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(
+        rf"\b({hi_re2})\s+(din|hafta|hafte|mahina|mahine|saal)"
+        r"(?=\s+(?:mein|me|baad|pehle|lagega|laga|lagte|hai|"
+        r"hoga|se)\b|\s*$|[.,!?])",
+        lambda m: f"{_HI_NUMS[m.group(1).lower()]} {m.group(2)}",
+        cleaned, flags=re.IGNORECASE)
+    dur = (r"minutes?|seconds?|hours?")
+    cleaned = re.sub(
+        rf"\b({'|'.join(tens)})\s+({'|'.join(ones)})\s+({dur})\b",
+        lambda m: f"{tens[m.group(1).lower()] + ones[m.group(2).lower()]}"
+        f" {m.group(3)}", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(
+        rf"\b({'|'.join(spelled)})\s+({dur})\b",
+        lambda m: f"{spelled[m.group(1).lower()]} {m.group(2)}",
+        cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(
+        rf"\b({'|'.join(tens)})\s+({'|'.join(ones)})\s+"
+        r"(days?|weeks?|months?|years?)\b",
+        lambda m: f"{tens[m.group(1).lower()] + ones[m.group(2).lower()]}"
+        f" {m.group(3)}", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(
+        rf"\b({'|'.join(k for k in spelled if k != 'one')})\s+"
+        r"(days?|weeks?|months?|years?)\b",
+        lambda m: f"{spelled[m.group(1).lower()]} {m.group(2)}",
         cleaned, flags=re.IGNORECASE)
     # Ordinal dates and numbered sections; "first rank" and
     # "class mein" stay words (a month/section anchors it).
@@ -625,6 +716,14 @@ def _clock_units_dates(cleaned: str) -> str:
         lambda m: f"{m.group(1).capitalize()} "
         f"{ordinal[m.group(2).lower()]}",
         cleaned, flags=re.IGNORECASE)
+    # P51B15-A: "pandrah august" / "do october" stayed
+    # words while "fifteen august" converted; the month
+    # anchors the Hindi number.
+    cleaned = re.sub(
+        rf"\b({'|'.join(_HI_NUMS)})\s+({month})\b",
+        lambda m: f"{_HI_NUMS[m.group(1).lower()]} "
+        f"{m.group(2).capitalize()}",
+        cleaned, flags=re.IGNORECASE)
     # P51B14-A: "class twelfth" / "twelfth class" stayed
     # words while "class ten" converted.
     cleaned = re.sub(
@@ -639,8 +738,14 @@ def _clock_units_dates(cleaned: str) -> str:
         rf"\b({ord_re})\s+board\b",
         lambda m: f"{ordinal[m.group(1).lower()]}th board",
         cleaned, flags=re.IGNORECASE)
-    section = ("chapter|page number|question number|class|"
-               "unit|lesson|exercise")
+    # P51B15-A: "page five" / "question three" / "roll
+    # number fifteen" stayed words while "page number ten"
+    # and "chapter three" converted.
+    section = ("chapter|page number|question number|"
+               "roll number|seat number|room number|"
+               "bus number|train number|page|question|part|"
+               "section|topic|step|rule|example|figure|table|"
+               "diagram|class|unit|lesson|exercise")
     cleaned = re.sub(
         rf"\b({section})\s+({'|'.join(spelled)})\b",
         lambda m: f"{m.group(1)} "
@@ -659,7 +764,8 @@ def _quantity_chem_pi(cleaned: str) -> str:
     # square" -> pi r-squared.
     unit = r"(kilo|gram|litre|liter|ghanta|ghante|minute|minutes)"
     frac = {"aadha": "\u00bd", "aadhi": "\u00bd",
-            "paav": "\u00bc", "dedh": "1\u00bd",
+            "aadhe": "\u00bd", "paav": "\u00bc",
+            "pauna": "\u00be", "dedh": "1\u00bd",
             "dhai": "2\u00bd"}
     cleaned = re.sub(
         rf"\b({'|'.join(frac)})\s+{unit}\b",
@@ -879,7 +985,10 @@ def _spelled_maths(cleaned: str) -> str:
     _num = "|".join(_nums)
     _op = (r"plus|minus|times|into|divided by|equals?|equal to|"
            r"point|squared|cubed|factorial|percent|degrees?|"
-           r"to the power(?: of)?|mod|modulo")  # P51B11-A
+           # P51B15-A: "log ten" / "cos sixty" / "ten power
+           # three" kept their number words.
+           r"to the power(?: of)?|power|sin|cos|tan|log|ln|"
+           r"mod|modulo")  # P51B11-A
     # P51B11-A: "one hundred percent" would land "One 100%".
     cleaned = re.sub(rf"\bone hundred\s+(?=(?:{_op})\b)", "100 ",
                      cleaned, flags=re.IGNORECASE)

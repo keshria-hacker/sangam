@@ -360,12 +360,41 @@ def _list_indent_join(tail: str, head: str,
             and re.match(rf"{_item}\s", head,
                          flags=re.IGNORECASE):
         return f"{tail}\n{text.lstrip(chr(10))}"
-    if re.match(r"(?:\t| {2,})\S", text) and (
-            tail.endswith(":")
-            or re.match(r"(?:return|pass|print|if|for|while)\b",
-                        head)):
-        return f"{tail}\n{text}"  # P51B13-A indented code line
-    return None
+    _joined = f"{tail}\n{text}" if re.match(
+        r"(?:\t| {2,})\S", text) and (
+        tail.endswith(":")
+        or re.match(r"(?:return|pass|print|if|for|while)\b",
+                    head)) else None  # P51B13-A indented code
+    # P51B15-A: a labelled numbered section glued onto the
+    # previous one ("Step 1: Open itStep 2: Close it",
+    # "Q1. WhatQ2. Why", "प्रश्न 1: क्याप्रश्न 2: क्यों") and a
+    # bold-label section likewise ("**Q:** What**A:** This").
+    # The same label on both sides (or a Q/A, Pros/Cons pair)
+    # proves a new section; a complete-word prose cut still
+    # glues, as before.
+    if not text[:1].isspace():
+        _label = (r"(?:Step|Part|Chapter|Question|Example|"
+                  r"Case|Method|Day|Level|Rule|Note|Figure|"
+                  r"Table|Unit|Lesson|Section|Topic|चरण|प्रश्न|"
+                  r"भाग|अध्याय|उदाहरण)")
+        _tail_label = re.search(
+            rf"(?:^|\n)\s*(?:\*\*)?({_label})\s+\d+\s*[:.)]",
+            tail)
+        _head_label = re.match(
+            rf"(?:\*\*)?({_label})\s+\d+\s*[:.)]", head)
+        if (_tail_label and _head_label and (
+                _tail_label.group(1).lower()
+                == _head_label.group(1).lower())
+                or re.search(r"(?:^|\n)\s*Q\.?\d+[.)]\s", tail)
+                and re.match(r"Q\.?\d+[.)]\s", head)
+                or re.search(
+                    r"(?:^|\n)\s*\*\*[^*\n]{1,40}:\*\*", tail)
+                and re.match(r"\*\*[^*\n]{1,40}:\*\*", head)
+                or re.search(r"(?:^|\n)\s*(?:Pros|Advantages):",
+                             tail)
+                and re.match(r"(?:Cons|Disadvantages):", head)):
+            _joined = f"{tail}\n{head}"
+    return _joined
 
 
 def join_continuation(prefix: str, continuation: str) -> str:
