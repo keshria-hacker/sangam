@@ -345,7 +345,11 @@ class OpenAIAudioEngine:
 
         base, api_key = self._config()
         if not base:
-            raise RuntimeError("VOICE_OPENAI_BASE_URL not configured")
+            raise RuntimeError(
+                "Voice is not set up on this Sangam yet, so "
+                "nothing was spoken or heard. Connect a voice "
+                "service in Voice settings, or use the local "
+                "voice, then try again.")
         headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
         body = {
             "model": settings.VOICE_OPENAI_TTS_MODEL,
@@ -438,7 +442,11 @@ class OpenAIAudioEngine:
 
         base, api_key = self._config()
         if not base:
-            raise RuntimeError("VOICE_OPENAI_BASE_URL not configured")
+            raise RuntimeError(
+                "Voice is not set up on this Sangam yet, so "
+                "nothing was spoken or heard. Connect a voice "
+                "service in Voice settings, or use the local "
+                "voice, then try again.")
         headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
         translate = task == "translate" or translate_to_english
         form = {"model": settings.VOICE_OPENAI_STT_MODEL,

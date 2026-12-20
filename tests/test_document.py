@@ -817,7 +817,8 @@ class InternalFunctionsTests(unittest.TestCase):
             f.flush()
             result = _extract_pdf_ocr(Path(f.name))
 
-        self.assertIn("requires pdf2image", result)
+        self.assertIn("scanned PDF could not be read", result)
+        self.assertNotIn("pip install", result)
 
     @patch("backend.document.OCR_AVAILABLE", True)
     @patch("backend.document._extract_pdf_ocr")
@@ -1557,8 +1558,8 @@ class PDFPdf2imageNotInstalledTests(unittest.TestCase):
                 f.write(b"%PDF-1.4")
                 f.flush()
                 result = _extract_pdf_ocr(Path(f.name))
-            self.assertIn("pdf2image", result)
-            self.assertIn("install", result)
+            self.assertIn("scanned PDF could not be read", result)
+            self.assertNotIn("pip install", result)
 
 
 if __name__ == "__main__":

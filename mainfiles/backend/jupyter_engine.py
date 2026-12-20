@@ -75,9 +75,9 @@ async def run_jupyter(code: str, timeout_s: int = 10) -> dict:
     base = (settings.JUPYTER_BASE_URL or "").rstrip("/")
     if not base:
         raise JupyterError(
-            "Jupyter engine is not configured (set JUPYTER_BASE_URL "
-            "and JUPYTER_TOKEN for your running Jupyter server), or "
-            "use the sandbox engine.")
+            "The notebook engine is not connected yet, so the "
+            "code was not run there. Connect it in Settings, "
+            "or use the built-in sandbox engine.")
     token = settings.JUPYTER_TOKEN or ""
     headers = {"Authorization": f"token {token}"} if token else {}
     started = time.monotonic()

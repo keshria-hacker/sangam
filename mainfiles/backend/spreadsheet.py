@@ -188,7 +188,14 @@ _MONTH_NAME_NUMBERS = {
     "जनवरी": 1, "फ़रवरी": 2, "फरवरी": 2, "मार्च": 3,
     "अप्रैल": 4, "मई": 5, "जून": 6, "जुलाई": 7, "अगस्त": 8,
     "सितंबर": 9, "सितम्बर": 9, "अक्टूबर": 10, "अक्तूबर": 10,
-    "नवंबर": 11, "नवम्बर": 11, "दिसंबर": 12, "दिसम्बर": 12}
+    "नवंबर": 11, "नवम्बर": 11, "दिसंबर": 12, "दिसम्बर": 12,
+    # P51B13-B: Hinglish month spellings ("15 janvari 2026")
+    # were #VALUE! in YEAR/DATEVALUE while the Devanagari and
+    # English twins worked.
+    "janvari": 1, "farvari": 2, "maarch": 3, "aprail": 4,
+    "mai": 5, "julai": 7, "agast": 8, "sitambar": 9,
+    "sitamber": 9, "aktubar": 10, "navambar": 11,
+    "disambar": 12}
 # P51B11-B: ordinal/comma forms ("15th Aug 2026",
 # "Aug 15th, 2026", "15 August, 2026", "15 अगस्त, 2026")
 # were #VALUE! in YEAR/DATEVALUE.
@@ -1440,8 +1447,17 @@ def _indian_number(text: str) -> float | None:
     # "dedh lakh") were #VALUE! while "1.5 लाख" counted; the
     # fraction reader is Analyze's, so both surfaces agree.
     from .data_analysis import (  # noqa: PLC0415
-        _fraction_amount, _paise_amount, _word_amount)
-    fraction = _fraction_amount(folded)
+        _fraction_amount, _paise_amount, _percent_amount,
+        _word_amount)
+    # P51B13-B: invoice only/मात्र ("500 rupees only",
+    # "Rupees Five Hundred Only") and percent in words
+    # ("10 percent" / "das pratishat" = 0.1, as "10%" reads)
+    # were #VALUE! while Analyze/documents read the amount.
+    folded = re.sub(r"\s+(?:only|matra|मात्र)$", "", folded,
+                    flags=re.IGNORECASE)
+    fraction = _percent_amount(folded)
+    if fraction is None:
+        fraction = _fraction_amount(folded)
     if fraction is None:
         # P51B11-B: word-number cells ("पाँच लाख",
         # "paanch lakh", "डेढ़ सौ") likewise.
@@ -1449,6 +1465,12 @@ def _indian_number(text: str) -> float | None:
     if fraction is None:
         # P51B12-B: paise cells ("500 paise" = 5 rupees).
         fraction = _paise_amount(folded)
+    if fraction is None:
+        rupees_first = re.match(
+            r"^(?:rupees?|rupaye|रुपये|रुपए|रूपये)\s+(.+)$",
+            folded, re.IGNORECASE)
+        if rupees_first:
+            fraction = _word_amount(rupees_first.group(1))
     if fraction is not None:
         value = fraction * sign
         if negative:

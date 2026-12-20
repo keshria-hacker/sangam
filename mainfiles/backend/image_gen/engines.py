@@ -281,7 +281,11 @@ class OpenAIImagesEngine:
 
         base, api_key, model = self._config()
         if not self.is_available():
-            raise RuntimeError("OpenAI image engine not configured (set IMAGE_OPENAI_API_KEY)")
+            raise RuntimeError(
+                "Image making is not set up on this Sangam yet, "
+                "so nothing was made. Add an image key in Image "
+                "settings, or connect a local image server, "
+                "then try again.")
         headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
         # negative_prompt has no OpenAI equivalent; fold it in is lossy, so we
         # keep the positive prompt clean and let the model handle quality.
@@ -416,8 +420,9 @@ class LocalDiffusionEngine:
             return self._client
         except Exception as exc:  # noqa: BLE001
             raise RuntimeError(
-                f"Cannot reach the diffusion service at {settings.DIFFUSION_URL}: {exc}. "
-                "Start the diffusion web app with --listen first."
+                "The local image server did not answer, so no "
+                "image was made. Start your local image server, "
+                "check it in Image settings, then try again."
             ) from exc
 
     def is_available(self) -> bool:
@@ -508,15 +513,17 @@ class A1111Engine:
         base = self._base()
         if not base:
             raise RuntimeError(
-                "AUTOMATIC1111 is not configured (set IMAGE_A1111_URL "
-                "to your running server, e.g. http://127.0.0.1:7860).")
+                "This local image server is not connected yet, "
+                "so no image was made. Connect it in Image "
+                "settings, or use another image engine.")
         try:
             resp = httpx.post(f"{base}{path}", json=body, timeout=600)
             resp.raise_for_status()
         except Exception as exc:
             raise RuntimeError(
-                f"AUTOMATIC1111 at {base} did not answer ({exc}). "
-                "Start it with --api first.") from exc
+                "Your local image server did not answer, so no "
+                "image was made. Start it, check it in Image "
+                "settings, then try again.") from exc
         images = []
         for item in (resp.json() or {}).get("images") or []:
             raw = item.split(",", 1)[-1] if isinstance(item, str) else ""
@@ -645,8 +652,9 @@ class ComfyUIEngine:
         base = self._base()
         if not base:
             raise RuntimeError(
-                "ComfyUI is not configured (set IMAGE_COMFYUI_URL to "
-                "your running server, e.g. http://127.0.0.1:8188).")
+                "This local image server is not connected yet, "
+                "so no image was made. Connect it in Image "
+                "settings, or use another image engine.")
         import time as _time
         import uuid as _uuid
 
@@ -659,8 +667,9 @@ class ComfyUIEngine:
                 raise
             except Exception as exc:
                 raise RuntimeError(
-                    f"ComfyUI at {base} did not answer ({exc}). "
-                    "Start ComfyUI first.") from exc
+                    "Your local image server did not answer, so "
+                    "no image was made. Start it, check it in "
+                    "Image settings, then try again.") from exc
             for _ in range(max(1, min(n, 4))):
                 graph = self.workflow(checkpoint, prompt, negative_prompt,
                                       width, height, controls)

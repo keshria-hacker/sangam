@@ -277,9 +277,9 @@ def test_searxng_unconfigured_is_honest(monkeypatch):
     from backend import websearch
 
     monkeypatch.setattr(settings, "SEARXNG_BASE_URL", None)
-    with pytest.raises(RuntimeError, match="SEARXNG_BASE_URL"):
+    with pytest.raises(RuntimeError, match="Web search is not set up"):
         asyncio.run(websearch.web_search("x", provider="searxng"))
-    with pytest.raises(RuntimeError, match="searxng"):
+    with pytest.raises(RuntimeError, match="not set up"):
         asyncio.run(websearch.web_search("x", provider="duckduckgo",
                                          category="images"))
 

@@ -480,6 +480,64 @@ def _parse_spoken_arithmetic(low: str) -> dict[str, Any] | None:
     # FIX45-B: "tip on 1000 at 10%" / "1000 par 20% discount"
     # / "1000 par 18% gst" fell through while the percent-first
     # and verb-first twins worked.
+    # P51B13-B: the spoken tails fell through — "1000 par 18
+    # percent GST kitna lagega", "500 par 20 percent chhoot ke
+    # baad kitna", "100 rupaye me 10 percent discount ke baad
+    # kitna dena hoga" — while the bare "1000 par 18% gst"
+    # worked. Rate is stated, so the sum is exact; a GST ask
+    # with no rate still falls through (never fabricated).
+    gst_tail = re.fullmatch(
+        r"(.+?)\s+(?:par|पर)\s+(.+?)\s*(?:%|percent|pratishat|"
+        r"प्रतिशत)\s+gst\s+(?:kitna\s+)?(?:lagega|hoga|hai)",
+        low)
+    if gst_tail:
+        amount = _number_value(re.sub(
+            r"\s+(?:rupees?|rupaye|रुपये|रुपए)$", "",
+            gst_tail.group(1)))
+        rate = _number_value(gst_tail.group(2))
+        if amount is not None and rate is not None:
+            return {"command": "gst_calc", "rate": float(rate),
+                    "amount": float(amount)}
+        return None
+    discount_tail = re.fullmatch(
+        r"(.+?)\s+(?:par|me|mein|पर|में)\s+(.+?)\s*"
+        r"(?:%|percent|pratishat|प्रतिशत)\s+"
+        r"(?:discount|chhoot|chhut|छूट)\s+ke\s+baad\s+"
+        r"kitna(?:\s+(?:dena\s+)?(?:hoga|hai|padega))?", low)
+    if discount_tail:
+        amount = _number_value(re.sub(
+            r"\s+(?:rupees?|rupaye|रुपये|रुपए)$", "",
+            discount_tail.group(1)))
+        rate = _number_value(discount_tail.group(2))
+        if amount is not None and rate is not None:
+            return {"command": "calculate",
+                    "expression": f"({amount})-(({rate}/100)*({amount}))"}
+        return None
+    # P51B13-B: compound units — "1 ghanta 30 minute kitne
+    # minute", "2 kilo 500 gram kitne gram" — fell through
+    # while each single conversion worked.
+    compound_unit = re.fullmatch(
+        r"([\d,]+(?:\.\d+)?)\s+(ghanta|ghante|hour|hours|"
+        r"kilo|kg|liter|litre|l)\s+([\d,]+(?:\.\d+)?)\s+"
+        r"(minute|minutes|gram|grams|ml)\s+kitne\s+"
+        r"(minute|minutes|gram|grams|ml)(?:\s+hote\s+hain)?",
+        low)
+    if compound_unit:
+        pairs = {("ghanta", "minute"): 60, ("ghante", "minute"): 60,
+                 ("hour", "minute"): 60, ("hours", "minute"): 60,
+                 ("kilo", "gram"): 1000, ("kg", "gram"): 1000,
+                 ("liter", "ml"): 1000, ("litre", "ml"): 1000,
+                 ("l", "ml"): 1000}
+        big = compound_unit.group(2)
+        small = compound_unit.group(4).rstrip("s")
+        target = compound_unit.group(5).rstrip("s")
+        factor = pairs.get((big, small))
+        if factor and target == small:
+            a = compound_unit.group(1).replace(",", "")
+            b = compound_unit.group(3).replace(",", "")
+            return {"command": "calculate",
+                    "expression": f"({a})*{factor}+({b})"}
+        return None
     par_money = re.fullmatch(
         r"(.+?)\s+par\s+(.+?)\s*(?:%|percent)\s+"
         r"(discount|tip|gst)", low)
@@ -655,8 +713,11 @@ _HINDI_NUMBERS = {
     # FIX16-E2E: 21-99 were mostly missing (only ikkees/baais),
     # so 'ikkis jod das' fell through; common spellings included.
     "ikkees": 21, "ikkis": 21, "baais": 22, "bais": 22,
-    "teis": 23, "chaubees": 24, "chaubis": 24, "pachis": 25,
-    "pachchees": 25, "chhabis": 26, "chhabbees": 26, "sattais": 27,
+    "teis": 23, "chaubees": 24, "chaubis": 24, "pachis": 25, "pachchis": 25,
+    "pachchees": 25, "chhabbis": 26, "sattavan": 57,
+    "atthavan": 58, "tiresath": 63, "chhiyasath": 66,
+    "sadsath": 67, "adsath": 68, "chhihattar": 76,
+    "sattasi": 87, "chhabis": 26, "chhabbees": 26, "sattais": 27,
     "atthais": 28, "untees": 29, "untis": 29, "tees": 30,
     "iktis": 31, "iktees": 31, "battis": 32, "taintis": 33,
     "chauntis": 34, "paintis": 35, "chhattis": 36, "saintis": 37,
@@ -1444,6 +1505,10 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
                # P51B9-B: "kal kitni tarikh hai" fell through
                # while "kal ki tarikh kya hai" worked.
                "kal kitni tarikh hai", "kal kitni tareekh hai",
+               # P51B13-B: "kal kaun si tarikh hai" fell
+               # through while "aaj kaun si tarikh hai" worked.
+               "kal kaun si tarikh hai", "kal kaun si tareekh hai",
+               "कल कौन सी तारीख है", "कल क्या तारीख है",
                "कल कितनी तारीख है",
                # P51B8-B: Hindi future-tense twins fell through.
                "कल कौन सा दिन होगा", "कल क्या दिन होगा"):
@@ -1475,6 +1540,20 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     # everyday dates tool does this) and "flip a coin" / "roll a
     # dice" fell through to the model — a no-model user got
     # nothing. Strict whole-message shapes only.
+    # P51B13-B: "aaj se 10 din baad kaun si tarikh hogi" /
+    # "10 din baad kaun si tarikh hogi" fell through while
+    # kal/parso worked. Exact calendar offset, bounded.
+    offset_date = re.fullmatch(
+        r"(?:aaj se )?(\d{1,4}) din (baad|pehle) "
+        r"(?:kaun si tarikh|kaun sa din|kya tarikh|kya din)"
+        r"(?: hogi| hoga| hai)?", low)
+    if offset_date:
+        days = int(offset_date.group(1))
+        if days <= 3660:
+            return {"command": "date",
+                    "offset_days": days if offset_date.group(2) == "baad"
+                    else -days}
+        return None
     days_between = re.fullmatch(
         r"(?:how many\s+)?days\s+between\s+"
         r"(\d{4}-\d{2}-\d{2})\s+and\s+(\d{4}-\d{2}-\d{2})", low)
@@ -1501,6 +1580,43 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     if weekday:
         return {"command": "weekday",
                 "date": weekday.group(1) or weekday.group(2)}
+    # P51B13-B: "15 janvari 2026 ko kaun sa din hai" / "15
+    # january 2026 ko kaun sa din hoga" fell through while
+    # the ISO-date weekday ask worked. Named month, real
+    # calendar date only.
+    named_weekday = re.fullmatch(
+        r"(\d{1,2})[\s\-]+([^\s\-,]+),?[\s\-]+(\d{4})\s+ko\s+"
+        r"(?:kaun sa din|kya din|kaun sa vaar)"
+        r"(?:\s+(?:hai|hoga|tha))?", low)
+    if named_weekday:
+        _months = {
+            "january": 1, "february": 2, "march": 3, "april": 4,
+            "may": 5, "june": 6, "july": 7, "august": 8,
+            "september": 9, "october": 10, "november": 11,
+            "december": 12, "jan": 1, "feb": 2, "mar": 3,
+            "apr": 4, "jun": 6, "jul": 7, "aug": 8, "sep": 9,
+            "sept": 9, "oct": 10, "nov": 11, "dec": 12,
+            "janvari": 1, "farvari": 2, "maarch": 3,
+            "aprail": 4, "mai": 5, "julai": 7, "agast": 8,
+            "sitambar": 9, "sitamber": 9, "aktubar": 10,
+            "navambar": 11, "disambar": 12,
+            "जनवरी": 1, "फ़रवरी": 2, "फरवरी": 2, "मार्च": 3,
+            "अप्रैल": 4, "मई": 5, "जून": 6, "जुलाई": 7,
+            "अगस्त": 8, "सितंबर": 9, "सितम्बर": 9,
+            "अक्टूबर": 10, "अक्तूबर": 10, "नवंबर": 11,
+            "नवम्बर": 11, "दिसंबर": 12, "दिसम्बर": 12}
+        _month = _months.get(named_weekday.group(2))
+        if _month:
+            from datetime import date as _date
+
+            try:
+                _day = _date(int(named_weekday.group(3)), _month,
+                             int(named_weekday.group(1)))
+            except ValueError:
+                return None
+            return {"command": "weekday",
+                    "date": _day.isoformat()}
+        return None
     emi = re.fullmatch(
         r"(?:monthly )?emi (?:for|on) ([\d,]+(?:\.\d+)?) "
         r"(?:rupees )?(?:at|@) (\d+(?:\.\d+)?)\s*(?:%|percent) "
@@ -5408,6 +5524,14 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     if frac_scale:
         phrase = _hindi_number_phrase(
             f"{frac_scale.group(1)} {frac_scale.group(2)}".split())
+        if phrase is None:
+            # P51B13-B: "twenty five lakh kitna hota hai" fell
+            # through while the Hindi twin worked.
+            english = _word_number(
+                f"{frac_scale.group(1)} {frac_scale.group(2)}"
+                .replace("-", " ").split(), 0)
+            if english is not None:
+                phrase = float(english[0])
         scale_word = frac_scale.group(2)
         scale_v = {"thousand": 10**3, "hazaar": 10**3,
                    "hazar": 10**3, "हजार": 10**3, "हज़ार": 10**3,
@@ -7000,9 +7124,14 @@ async def run_instant_command(  # noqa: PLR0911, PLR0912, PLR0915 — one branch
     if command == "date":
         offset = int(plan.get("offset_days") or 0)
         day = moment + timedelta(days=offset)
+        # P51B13-B: a general offset ("aaj se 10 din baad")
+        # was labelled "Today is <that date>" — wrong day
+        # named as today.
         label = ("Tomorrow is" if offset == 1 else
                  "Day after tomorrow is" if offset == 2
                  else "Yesterday was" if offset == -1
+                 else f"{offset} days from today is" if offset > 0
+                 else f"{-offset} days ago was" if offset < 0
                  else "Today is")
         return _result(command, (
             f"{label} {day:%A, %d %B %Y} on this computer."))

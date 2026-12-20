@@ -170,9 +170,10 @@ async def _web_search_once(
         return await _search_searxng(query, max_results, category=category)
     if category != "general":
         raise RuntimeError(
-            f"Image/video search needs a provider that supports it "
-            f"(configured: {provider}); set WEB_SEARCH_PROVIDER=searxng "
-            f"with SEARXNG_BASE_URL to enable it.")
+            "Image and video search is not set up on this "
+            "Sangam yet, so nothing was searched. Connect a "
+            "search service that supports images and video in "
+            "Settings, then try again.")
     if provider != "duckduckgo" and not settings.WEB_SEARCH_API_KEY:
         raise RuntimeError("The configured search provider key is unavailable.")
     if provider == "tavily":
@@ -753,7 +754,9 @@ async def _search_searxng(query: str, max_results: int, *,
     base = (settings.SEARXNG_BASE_URL or "").rstrip("/")
     if not base:
         raise RuntimeError(
-            "SearxNG is selected but SEARXNG_BASE_URL is not configured.")
+            "Web search is not set up on this Sangam yet, so "
+            "nothing was searched. Connect a search service "
+            "in Settings, then try again.")
     if category not in ("general", "images", "videos"):
         raise RuntimeError(f"Unknown SearxNG category: {category}")
     kind = {"general": "web", "images": "image", "videos": "video"}[category]
@@ -766,7 +769,10 @@ async def _search_searxng(query: str, max_results: int, *,
             resp.raise_for_status()
             data = resp.json()
     except Exception as exc:  # noqa: BLE001
-        raise RuntimeError(f"SearxNG search failed at {base}: {exc}") from exc
+        raise RuntimeError(
+                "Your search service did not answer, so "
+                "nothing was searched. Check it in Settings, "
+                "then try again.") from exc
     results = []
     for item in (data.get("results") or [])[:max_results]:
         if not isinstance(item, dict) or not item.get("url"):
