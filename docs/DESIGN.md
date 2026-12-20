@@ -53,7 +53,7 @@
 
 All tokens live in `mainfiles/frontend/css/style.css` (`:root` for the shared scale, `[data-theme="light"]` for the light Paper theme, `[data-theme="dark"]` for the dark Ink theme). Theme names are Paper (light) / Ink (dark). Five modes: Light (Paper), Dark (Ink), System (resolves via `prefers-color-scheme`), High contrast (`data-theme="dark"` + `data-high-contrast`), OLED black (`data-theme="oled"`, true-black ground) — `mainfiles/frontend/js/features/settings/appearance.js`, setting `theme`, default Paper (light, Phase 9 P9-WELCOME). The header toggle cycles all five with a toast naming the new theme.
 
-### Overridable tokens (49, Phase 2D FIN-1 set of 41 expanded in Phase 38 P38-CUSTOMIZE)
+### Overridable tokens (50, Phase 2D FIN-1 set of 41 expanded in Phase 38 P38-CUSTOMIZE and FIX11-UI `--border-control`)
 
 An advanced user overrides these in Settings → Appearance → Theme Studio (Phase 2D FIN-2): a visual editor with a colour picker + hex field per colour token, a px number input + range slider per radius token, grouped sections with plain-language labels (no raw `--variable` names), a live preview strip (button, card, chat bubble, code block, badge), named saved themes (create/rename/delete/apply/duplicate, up to 50 per account), JSON import/export, and a labelled reset ladder (one token, one group, whole theme to preset, everything to defaults — saved themes are kept). Overrides apply as inline custom properties on the document root, so they survive theme switches; the server validates the same rules and 422s invalid maps (`backend/schema_migration.py::validate_custom_theme_tokens`; the drift test pins JS ↔ Python key-for-key). Every other custom property in `style.css` is internal — including the syntax-highlight palette (`--hljs-*`, linked to the code theme), the type/spacing/layout scales, shadows, and the derived `--accent-rgb` variant (`--danger-strong` / `--on-danger` joined the overridable set in Phase 38). Full contract: `docs/extensions/CONTRACT.md`.
 
@@ -62,7 +62,7 @@ An advanced user overrides these in Settings → Appearance → Theme Studio (Ph
 | Accent (3) | `--accent`, `--accent-soft`, `--on-accent` |
 | Surfaces (11) | `--bg-base`, `--bg-surface`, `--bg-elevated`, `--bg-elevated-2`, `--bg-elevated-3`, `--bg-hover`, `--bg-active`, `--input-bg`, `--user-bubble`, `--composer-bg`, `--glass-bg` |
 | Text (4) | `--text-primary`, `--text-secondary`, `--text-tertiary`, `--text-disabled` |
-| Borders (5) | `--border`, `--border-strong`, `--border-soft`, `--focus-ring`, `--scrollbar` |
+| Borders (6) | `--border`, `--border-strong`, `--border-control`, `--border-soft`, `--focus-ring`, `--scrollbar` |
 | Semantic (12) | `--success`, `--success-soft`, `--warning`, `--warning-soft`, `--danger`, `--danger-soft`, `--danger-strong`, `--on-danger`, `--info`, `--info-soft`, `--reasoning`, `--reasoning-soft` |
 | Code chrome (5) | `--code-block-bg`, `--code-block-border-hover`, `--code-block-header-bg`, `--code-block-header-border`, `--code-block-btn-hover-bg` |
 | Corner radius (9) | `--radius-xs`, `--radius-sm`, `--radius-md`, `--radius-lg`, `--radius-xl`, `--radius-4`, `--radius-10`, `--radius-12`, `--radius-pill` |

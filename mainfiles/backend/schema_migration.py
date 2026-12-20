@@ -541,6 +541,8 @@ _LOOK_OPTIONS = {
     "welcomeArt": ("chalk", "oil", "motif"),
     # P51B5-D mirror: Home layout count.
     "homeRecentChats": ("3", "5", "8"),
+    # P51B6-C mirror: quote-in-draft style.
+    "quoteStyle": ("quote", "plain"),
 }
 _LOOK_NUMBER_RANGES = {
     "fontSize": (11, 20), "uiScale": (0.9, 1.5), "sidebarWidth": (220, 420),
@@ -561,7 +563,10 @@ _LOOK_BOOLEAN_KEYS = ("reduceMotion", "chatBubble",
                       "composerShowTokenCounter",
                       # P51B5-D mirror: interface-presence/motion.
                       "fadeStreamingText", "chatHoverPreviews",
-                      "floatingQuickActions", "showInputSelections")
+                      "floatingQuickActions", "showInputSelections",
+                      # P51B6-C mirror: pure display choices.
+                      "collapseCodeBlocks", "displayUsername",
+                      "displayChatTitleInTab")
 # P51B4-D mirror: installed-font names ride in the look (plain names
 # only, 80 chars — appearance.js safeFont applies the same rule).
 _LOOK_STRING_KEYS = ("customFontFamily", "displayFontFamily",

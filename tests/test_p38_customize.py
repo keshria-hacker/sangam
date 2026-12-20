@@ -98,10 +98,13 @@ def test_new_theme_tokens_overridable_js_and_backend():
     assert not validate_custom_theme_tokens(json.dumps({"--input-bg": "red"}))
 
 
-def test_token_count_is_49():
+def test_token_count_is_50():
+    # P51B6-C: FIX11-UI added --border-control (field boundary) as
+    # the 50th token; this pin and docs/DESIGN.md still said 49.
     names = re.findall(r"\{ name: '(--[a-z0-9-]+)'", TOKENS_JS)
-    assert len(names) == 49
-    assert len(set(names)) == 49
+    assert len(names) == 50
+    assert len(set(names)) == 50
+    assert "--border-control" in names
 
 
 def test_contrast_pairs_cover_new_text_surfaces():

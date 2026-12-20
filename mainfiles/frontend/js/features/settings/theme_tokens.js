@@ -114,23 +114,23 @@ function slugify(name) {
 // export and the contrast guard all keep working unchanged.
 const THEME_PRESETS = [
   { id: 'paper-light', description: 'Warm paper — the Sangam default, matching the chalk artwork.', label: 'Paper (default)', theme: 'light', accent: 'amber',
-    tokens: {}, swatches: ['#F4F1EA', '#FFFFFF', '#96501A', '#2B2118'],
+    tokens: {}, swatches: ['#F3EDE0', '#FCF9F1', '#8A4B12', '#262019'],
     look: { density: 'comfortable', cornerStyle: 'soft', fontFamily: 'default', fontSize: 14, lineHeight: 'comfortable', composerSize: 'compact', composerRadius: 'soft' } },
   { id: 'sangam-dark', description: 'Warm ink paper, for evenings.', label: 'Ink evening', theme: 'dark', accent: 'amber',
-    tokens: {}, swatches: ['#171512', '#221E19', '#D99A62', '#F2EAD9'],
+    tokens: {}, swatches: ['#1C1A17', '#2A2620', '#DFA66B', '#EFE7D8'],
     look: { density: 'comfortable', cornerStyle: 'soft', fontFamily: 'default', fontSize: 14, lineHeight: 'comfortable' } },
   { id: 'reading-room', description: 'Serif text, roomier lines, larger type — for long reading.', label: 'Reading room', theme: 'light', accent: 'leaf',
     tokens: { '--bg-base': '#F7EFE3', '--bg-surface': '#FDF8EF', '--bg-elevated': '#FFFFFF', '--bg-elevated-2': '#F1E4D0' },
     swatches: ['#F7EFE3', '#FFFFFF', '#2F5D3A', '#3A2A1A'],
     look: { density: 'roomy', cornerStyle: 'soft', fontFamily: 'serif', fontSize: 16, lineHeight: 'roomy', messageSpacing: 'roomy' } },
   { id: 'focus-compact', description: 'Tighter spacing, smaller text — more on screen, still calm.', label: 'Focus compact', theme: 'light', accent: 'blue',
-    tokens: {}, swatches: ['#F4F1EA', '#FFFFFF', '#255C9E', '#2B2118'],
+    tokens: {}, swatches: ['#F3EDE0', '#FCF9F1', '#255C9E', '#262019'],
     look: { density: 'compact', cornerStyle: 'sharp', fontFamily: 'system', fontSize: 13, lineHeight: 'compact', composerDensity: 'compact', messageSpacing: 'compact' } },
   { id: 'oled-black', description: 'True black surfaces, easy on OLED screens.', label: 'OLED true black', theme: 'oled', accent: 'teal',
-    tokens: {}, swatches: ['#000000', '#0A0A0A', '#72DEC8', '#FFFFFF'],
+    tokens: {}, swatches: ['#000000', '#0A0A0A', '#72DEC8', '#EFE7D8'],
     look: { density: 'comfortable', cornerStyle: 'soft', fontFamily: 'default', fontSize: 14, lineHeight: 'comfortable' } },
   { id: 'high-contrast', description: 'Strongest contrast for readability.', label: 'High contrast', theme: 'contrast', accent: 'blue',
-    tokens: {}, swatches: ['#000000', '#1A1A1A', '#8EC0FF', '#FFFFFF'],
+    tokens: {}, swatches: ['#000000', '#161616', '#8BDCFF', '#FFFFFF'],
     look: { density: 'comfortable', cornerStyle: 'soft', fontFamily: 'system', fontSize: 15, lineHeight: 'roomy', reduceMotion: true } },
 ];
 
@@ -477,7 +477,7 @@ export function renderThemeTokensSection(container) {
       }
       const newId = newSavedThemeId();
       const next = { version: SAVED_THEMES_VERSION, themes: [...store.themes, {
-        id: newId, name, theme: getSetting('theme') || 'dark',
+        id: newId, name, theme: getSetting('theme') || 'light',
         // D-FIN-3-4: capture the accent preset; the custom accent (if
         // any) already rides along in tokens['--accent'].
         accent: getSetting('accentColor') || 'amber', tokens: readStoredMap(),
@@ -728,10 +728,16 @@ export function renderThemeTokensSection(container) {
           </div>
         </div>`;
       }).join('');
+      // P51B6-C: a group reset with nothing to reset is a dead
+      // control (per-token Reset already disables itself). The
+      // accent group counts --accent too, though its row lives in
+      // the Accent section above.
+      const groupHasOverride = THEME_TOKENS.some((t) => t.group === group.id
+        && Object.prototype.hasOwnProperty.call(stored, t.name));
       return `<section class="studio-group" data-token-group="${escapeHtml(group.id)}">
         <div class="studio-group-head">
           <h4 class="sp-section-subtitle">${escapeHtml(group.label)}</h4>
-          <button type="button" class="btn-secondary btn-sm" data-group-reset="${escapeHtml(group.id)}">Reset ${escapeHtml(group.label)} to preset</button>
+          <button type="button" class="btn-secondary btn-sm" data-group-reset="${escapeHtml(group.id)}" ${groupHasOverride ? '' : 'disabled'}>Reset ${escapeHtml(group.label)} to preset</button>
         </div>
         ${group.id === 'accent' ? '<p class="settings-hint">The accent colour itself is picked in the Accent section above; its softer variant and text colour are set here.</p>' : ''}
         ${rows}
@@ -817,7 +823,10 @@ export function renderThemeTokensSection(container) {
         for (const name of names) delete next[name];
         if (writeTokens(next)) {
           showToast({ type: 'success', title: `${GROUP_LABELS.get(groupId)} reset to preset` });
-          body.querySelector(`[data-group-reset="${groupId}"]`)?.focus();
+          // P51B6-C: the reset button now disables itself, so
+          // focusing it dropped focus to <body>; land on the
+          // group's first field instead.
+          body.querySelector(`[data-token-group="${groupId}"] [data-token-input]`)?.focus();
         }
       });
     });
@@ -917,6 +926,7 @@ export function renderThemeTokensSection(container) {
       ['lineHeight', 'Line spacing', [['compact', 'Compact'], ['comfortable', 'Comfortable'], ['roomy', 'Roomy'], ['extra', 'Extra']]],
       ['letterSpacing', 'Letter spacing', [['normal', 'Normal'], ['wide', 'Wide'], ['wider', 'Wider']]],
       ['codeLinesWrap', 'Wrap long code lines', [[true, 'Wrap'], [false, 'Scroll']]],
+      ['collapseCodeBlocks', 'Code blocks start', [[false, 'Open'], [true, 'Collapsed']]],
       ['codeTheme', 'Code colours', [['auto', 'Follow look'], ['github', 'Light'], ['github-dark', 'Dark']]],
     ]],
     ['Messages', [
@@ -925,6 +935,8 @@ export function renderThemeTokensSection(container) {
       ['showMessageTimes', 'Message times', [[false, 'Off'], [true, 'On']]],
       ['chatHoverPreviews', 'Chat previews', [[true, 'On hover'], [false, 'Off']]],
       ['floatingQuickActions', 'Selection actions', [[true, 'Show'], [false, 'Hide']]],
+      ['displayUsername', 'Your name on messages', [[false, '“You”'], [true, 'My name']]],
+      ['quoteStyle', 'Quote into draft as', [['quote', 'Quote marks'], ['plain', 'Plain words']]],
     ]],
     ['Space & corners', [
       ['density', 'Spacing', [['compact', 'Compact'], ['comfortable', 'Comfortable'], ['roomy', 'Roomy']]],
@@ -959,6 +971,7 @@ export function renderThemeTokensSection(container) {
       ['tabBarStyle', 'Top bar', [['transparent', 'See-through'], ['solid', 'Solid'], ['tint', 'Soft tint']]],
       ['sidebarStartsOpen', 'Sidebar starts', [[true, 'Open'], [false, 'Closed']]],
       ['homeRecentChats', 'Recent chats on Home', [['3', '3'], ['5', '5'], ['8', '8']]],
+      ['displayChatTitleInTab', 'Chat title in browser tab', [[true, 'Show'], [false, 'Hide']]],
     ]],
     ['Welcome', [
       ['welcomeArt', 'Artwork', [['chalk', 'Chalk'], ['oil', 'Oil'], ['motif', 'Diya motif']]],
@@ -1026,6 +1039,9 @@ export function renderThemeTokensSection(container) {
   }
 
   function render() {
+    // P51B6-C: "Reset colours" with no overrides is a dead control.
+    const resetAllBtn = wrap.querySelector('[data-tokens-reset-all]');
+    if (resetAllBtn) resetAllBtn.disabled = !Object.keys(readStoredMap()).length;
     renderDesignGroups();
     renderPresetGallery();
     renderSavedThemes();
@@ -1037,7 +1053,7 @@ export function renderThemeTokensSection(container) {
 
   wrap.querySelector('[data-export-current-download]').addEventListener('click', () => {
     const exported = themeExportObject({
-      name: 'My theme', theme: getSetting('theme') || 'dark', tokens: readStoredMap(),
+      name: 'My theme', theme: getSetting('theme') || 'light', tokens: readStoredMap(),
       accent: getSetting('accentColor') || 'amber',
       tabBar: { style: getSetting('tabBarStyle') || 'transparent',
         opacity: Number.isFinite(Number(getSetting('tabBarOpacity')))
@@ -1049,7 +1065,7 @@ export function renderThemeTokensSection(container) {
   });
   wrap.querySelector('[data-export-current-copy]').addEventListener('click', async () => {
     const exported = themeExportObject({
-      name: 'My theme', theme: getSetting('theme') || 'dark', tokens: readStoredMap(),
+      name: 'My theme', theme: getSetting('theme') || 'light', tokens: readStoredMap(),
       accent: getSetting('accentColor') || 'amber',
       tabBar: { style: getSetting('tabBarStyle') || 'transparent',
         opacity: Number.isFinite(Number(getSetting('tabBarOpacity')))
