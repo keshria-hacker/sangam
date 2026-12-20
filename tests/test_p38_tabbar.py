@@ -57,10 +57,11 @@ def test_solid_and_tint_are_opt_in_with_strength():
     assert ('body[data-pref-tab-bar-style="solid"] .tab-strip' in css)
     assert ("color-mix(in srgb, var(--bg-elevated) "
             "calc(var(--tab-bar-opacity,1) * 100%), transparent)") in css
-    # Tint is capped at 18% accent (AA-checked below) × strength.
+    # Tint is capped at 15% accent (P51B21-C: plum/teal at 18%
+    # measured 4.46/4.40 over worst-case artwork) × strength.
     assert ('body[data-pref-tab-bar-style="tint"] .tab-strip' in css)
     assert ("color-mix(in srgb, var(--accent) "
-            "calc(var(--tab-bar-opacity,1) * 18%), transparent)") in css
+            "calc(var(--tab-bar-opacity,1) * 15%), transparent)") in css
     # Both looks cover the mobile topbar too.
     assert ('body[data-pref-tab-bar-style="solid"] .mobile-topbar' in css)
     assert ('body[data-pref-tab-bar-style="tint"] .mobile-topbar' in css)
@@ -144,7 +145,7 @@ def _tokens(css, selector):
 def test_tab_text_contrast_aa_on_transparent_and_tint():
     """Measured from the CSS tokens: inactive/active tab text on the
     see-through strip (page ground), on the active chip, and on the
-    strongest tint (18% accent) — light, dark, high-contrast."""
+    strongest tint (15% accent) — light, dark, high-contrast."""
     css = _read("css/style.css")
     themes = {
         "light": _tokens(css, '[data-theme="light"]'),

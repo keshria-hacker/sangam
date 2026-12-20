@@ -137,10 +137,11 @@ def test_contrast_pairs_cover_new_text_surfaces():
 
 
 def test_appearance_applies_new_settings_live():
-    # Line height + corner style + heading font are applied from settings,
-    # and an explicit radius token still wins over the corner preset.
-    assert "lineHeight" in APPEARANCE_JS and "--line-height" in APPEARANCE_JS
-    assert "cornerStyle" in APPEARANCE_JS
+    # Line height + corner style are CSS presets keyed by the
+    # data-pref attrs appearance sets (P51B21-C, so they paint
+    # first); an explicit radius token inline on :root still wins.
+    assert 'body[data-pref-line-height="extra"]' in CSS
+    assert 'html:has(>body[data-pref-corner-style="round"])' in CSS
     assert "displayFontFamily" in APPEARANCE_JS and "--font-display" in APPEARANCE_JS
     assert "line-height:var(--line-height" in CSS.replace(" ", "")
     # Message times/avatars hide via the data-pref attributes appearance sets.

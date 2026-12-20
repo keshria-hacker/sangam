@@ -148,7 +148,7 @@ html{transition:background var(--dur-med) var(--ease);}
   --text-disabled:#827A6D;
   --input-bg:#FCF9F1;
   --user-bubble:#EDE3CF;
-  --focus-ring:rgba(var(--accent-rgb),.8);
+  --focus-ring:rgba(var(--accent-rgb),.9);
   --glass-bg:rgba(252,249,241,.92);
   --composer-bg:rgba(252,249,241,.95);
   --shadow-1:0 1px 2px rgba(45,40,30,.06);
@@ -1049,8 +1049,9 @@ body[data-pref-tab-bar-style="solid"] .mobile-topbar{
 body[data-pref-tab-bar-style="tint"] .tab-strip,
 body[data-pref-tab-bar-style="tint"] .mobile-topbar{
   /* P51B20-C: 72% base underlay (strength-scaled) — tint alone over
-     everywhere artwork put inactive-tab text at 3.4-3.65:1. */
-  background-image:linear-gradient(color-mix(in srgb, var(--accent) calc(var(--tab-bar-opacity,1) * 18%), transparent),color-mix(in srgb, var(--accent) calc(var(--tab-bar-opacity,1) * 18%), transparent)),linear-gradient(color-mix(in srgb, var(--bg-base) calc(var(--tab-bar-opacity,1) * 72%), transparent),color-mix(in srgb, var(--bg-base) calc(var(--tab-bar-opacity,1) * 72%), transparent));
+     everywhere artwork put inactive-tab text at 3.4-3.65:1.
+     P51B21-C: tint 15% (plum/teal at 18% measured 4.46/4.40). */
+  background-image:linear-gradient(color-mix(in srgb, var(--accent) calc(var(--tab-bar-opacity,1) * 15%), transparent),color-mix(in srgb, var(--accent) calc(var(--tab-bar-opacity,1) * 15%), transparent)),linear-gradient(color-mix(in srgb, var(--bg-base) calc(var(--tab-bar-opacity,1) * 72%), transparent),color-mix(in srgb, var(--bg-base) calc(var(--tab-bar-opacity,1) * 72%), transparent));
 }
 .tab{
   display:flex; align-items:center; gap:var(--space-4); max-width:180px; min-height:32px;
@@ -4457,6 +4458,13 @@ body{--ui-scale:1;--chat-bg-opacity:.35;--chat-bg-blur:0px;--chat-column-width:8
 body[data-pref-widescreen-mode="narrow"]{--chat-column-width:680px;}
 body[data-pref-widescreen-mode="wide"]{--chat-column-width:1180px;}
 body[data-pref-widescreen-mode="full"]{--chat-column-width:100%;}
+/* P51B21-C: line-height/corner presets in CSS (pre-painted
+   data-pref); custom radius tokens inline on :root still win. */
+body[data-pref-line-height="compact"]{--line-height:1.4;--line-height-prose:1.55}
+body[data-pref-line-height="roomy"]{--line-height:1.7;--line-height-prose:1.85}
+body[data-pref-line-height="extra"]{--line-height:1.9;--line-height-prose:2.05}
+html:has(>body[data-pref-corner-style="sharp"]){--radius-xs:2px;--radius-sm:3px;--radius-md:4px;--radius-lg:6px;--radius-xl:8px;--radius-4:2px;--radius-10:4px;--radius-12:5px}
+html:has(>body[data-pref-corner-style="round"]){--radius-xs:10px;--radius-sm:14px;--radius-md:20px;--radius-lg:28px;--radius-xl:36px;--radius-4:8px;--radius-10:16px;--radius-12:18px}
 /* P39-UI32-CUSTOM: letter spacing (Normal writes no rule, reset is exact). */
 body[data-pref-letter-spacing="wide"]{letter-spacing:.02em;}
 body[data-pref-letter-spacing="wider"]{letter-spacing:.04em;}
@@ -4481,7 +4489,7 @@ body[data-pref-accessibility-mode="true"] button,body[data-pref-accessibility-mo
 body[data-pref-accessibility-mode="true"] input[type="checkbox"],body[data-pref-accessibility-mode="true"] input[type="radio"]{width:20px;height:20px;accent-color:var(--accent);}
 .chat-view{position:relative;}
 .chat-view::before{content:"";position:absolute;inset:0;pointer-events:none;opacity:var(--chat-bg-opacity);filter:blur(var(--chat-bg-blur));z-index:var(--z-base);}
-body[data-pref-chat-background="gradient"] .chat-view::before{background:radial-gradient(60% 50% at 50% 0%,rgba(var(--accent-rgb),.22),transparent 70%);}
+body[data-pref-chat-background="gradient"] .chat-view::before{background:radial-gradient(60% 50% at 50% 0%,rgba(var(--accent-rgb),.18),transparent 70%);}
 body[data-pref-chat-background="dots"] .chat-view::before{background-image:radial-gradient(color-mix(in srgb,var(--border-strong) 45%,transparent) 1px,transparent 1px);background-size:22px 22px;}
 body[data-pref-chat-background="grid"] .chat-view::before{background-image:linear-gradient(color-mix(in srgb,var(--border-soft) 70%,transparent) 1px,transparent 1px),linear-gradient(90deg,color-mix(in srgb,var(--border-soft) 70%,transparent) 1px,transparent 1px);background-size:28px 28px;}
 /* P51B19-C/B20-C: artwork+user-image scrim 72% at .55 cap
@@ -5089,8 +5097,7 @@ body[data-pref-composer-size="roomy"] .composer-textarea{min-height:82px;max-hei
 body[data-pref-composer-transparency="solid"] .composer{background:var(--bg-elevated)}
 body[data-pref-composer-transparency="clear"] .composer{background:color-mix(in srgb,var(--composer-bg) 86%,transparent)}
 body[data-pref-composer-tint="warm"] .composer{background-image:linear-gradient(color-mix(in srgb,var(--accent) 7%,transparent),color-mix(in srgb,var(--accent) 7%,transparent))}
-body[data-pref-composer-tint="accent"] .composer{background-image:linear-gradient(color-mix(in srgb,var(--accent) 14%,transparent),color-mix(in srgb,var(--accent) 14%,transparent))}
-body[data-pref-composer-tint="accent"] .composer-row{background:rgba(var(--accent-rgb),.09)}
+body[data-pref-composer-tint="accent"] .composer{background-image:linear-gradient(color-mix(in srgb,var(--accent) 10%,transparent),color-mix(in srgb,var(--accent) 10%,transparent))}
 body[data-pref-composer-density="compact"] .composer{padding-top:var(--space-2)}
 body[data-pref-composer-density="compact"] .composer-controls{gap:var(--space-1);padding-top:var(--space-1)}
 body[data-pref-composer-density="compact"] .composer-controls :is(.pill-control,.query-mode-toggle){min-height:28px;padding-top:var(--space-1);padding-bottom:var(--space-1)}
@@ -5197,7 +5204,7 @@ body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="no
   content:"";position:fixed;inset:0;pointer-events:none;z-index:var(--z-base);
   opacity:var(--chat-bg-opacity);filter:blur(var(--chat-bg-blur));
 }
-body[data-pref-background-scope="everywhere"][data-pref-chat-background="gradient"]::before{background:radial-gradient(60% 50% at 50% 0%,rgba(var(--accent-rgb),.22),transparent 70%);}
+body[data-pref-background-scope="everywhere"][data-pref-chat-background="gradient"]::before{background:radial-gradient(60% 50% at 50% 0%,rgba(var(--accent-rgb),.18),transparent 70%);}
 body[data-pref-background-scope="everywhere"][data-pref-chat-background="dots"]::before{background-image:radial-gradient(color-mix(in srgb,var(--border-strong) 45%,transparent) 1px,transparent 1px);background-size:22px 22px;}
 body[data-pref-background-scope="everywhere"][data-pref-chat-background="grid"]::before{background-image:linear-gradient(color-mix(in srgb,var(--border-soft) 70%,transparent) 1px,transparent 1px),linear-gradient(90deg,color-mix(in srgb,var(--border-soft) 70%,transparent) 1px,transparent 1px);background-size:28px 28px;}
 body[data-pref-background-scope="everywhere"]:is([data-pref-chat-background="image"],[data-pref-chat-background^="scene-"],[data-pref-chat-background^="god-"])::before{
@@ -6070,7 +6077,6 @@ input[type="range"]{accent-color:var(--accent);}
   .composer-controls .model-selector{position:static;}
   .model-dropdown{left:0;right:0;width:auto;
     bottom:calc(100% + var(--space-4));transform:translateY(6px);}
-  .model-selector.open .model-dropdown{transform:translateY(0);}
 }
 @media (max-width:640px){
   .composer-controls{padding-top:var(--space-1);}
@@ -6713,7 +6719,6 @@ input[type="range"]{accent-color:var(--accent);}
     font-size:var(--text-body);color:var(--text-primary);}
   .composer-more .pill-control>i:last-child:not(:first-child){
     margin-left:auto;color:var(--text-tertiary);}
-  .composer-more-group{font-size:var(--text-meta);}
   /* 4. Message meta said the duration twice ("3.0s" beside the
      author and "Done - 3.2s" under it) and the invisible
      hover-only clock (52px, opacity 0) left a hole between
@@ -6734,7 +6739,6 @@ input[type="range"]{accent-color:var(--accent);}
      surface so they read as suggestions, not typed text. */
   .chat-followups{flex-wrap:nowrap;overflow-x:auto;
     scrollbar-width:none;padding-bottom:var(--space-2);}
-  .chat-followups::-webkit-scrollbar{display:none;}
   .chat-followup-chip{flex:0 0 auto;background:var(--bg-surface);
     border-color:var(--border);font-size:var(--text-sm);}
   /* 7. Message actions were 12px tertiary labels (the quietest
@@ -7019,7 +7023,6 @@ input[type="range"]{accent-color:var(--accent);}
 
 /* FIX28-A: fades only while more sits beyond the edge. */
 .model-list.menu-more-below,.composer-more.menu-more-below,.composer-more :is(#modePopover,#tunePopover).menu-more-below{mask-image:linear-gradient(180deg,#000 calc(100% - 24px),transparent);}
-@media (min-width:641px){.chat-followups.menu-more-right{mask-image:linear-gradient(90deg,#000 calc(100% - 56px),transparent);}}
 
 /* FIX32-A: chat/composer premium placement (docs/planning/fix32/). */
 /* 1. Chips in flow: one row, message-column edge, fade while more
@@ -7555,8 +7558,6 @@ h4{font-size:var(--text-body);font-weight:600;line-height:1.4;}
   .composer-controls .model-selector-btn{width:100%;
     padding-inline:var(--space-3);gap:var(--space-2);}
   .composer-controls .model-selector-btn .provider-dot{display:none;}
-  .composer-controls .model-name{max-width:none;min-width:0;
-    overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 }
 
 /* P51B8-D: toast below chrome, 320px Send fit, 12px menu floor. */

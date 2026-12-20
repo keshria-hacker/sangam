@@ -37,11 +37,11 @@ def test_accent_soft_never_an_opaque_ground():
             assert '.auth-submit:hover' in line, line
     assert ('.hub-avatar[data-avatar-color="indigo"]'
             '{background:rgba(var(--accent-rgb),.16);}') in CSS
-    # Gradient wash is a 22% accent tint in both scopes: secondary
-    # text clears 4.5:1 at strength 1 for every preset (probe).
+    # Gradient wash is an 18% accent tint in both scopes (P51B21-C:
+    # 22% put dark/teal secondary at 4.47): clears 4.5 at strength 1.
     assert CSS.count(
         "radial-gradient(60% 50% at 50% 0%,"
-        "rgba(var(--accent-rgb),.22),transparent 70%)") == 2
+        "rgba(var(--accent-rgb),.18),transparent 70%)") == 2
 
 
 def test_image_background_has_scrim_in_chat_scope():
