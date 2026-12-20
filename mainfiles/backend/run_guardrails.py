@@ -2233,6 +2233,27 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "Starting a PayPal subscription or refunding a "
         "capture moves money — confirm first.",
     ),
+    (
+        # P51B31-E: PayPal payment-execute and billing-agreement
+        # create/execute POSTs were allow-tier beside the b30
+        # subscription/refund twin (probed live). Reads allowed.
+        "shell-guard/message-spend-b31",
+        re.compile(
+            r"\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"api(?:-m)?\.paypal\.com/[^;&|]*/"
+            r"(?:payments/payment/[^/\s]+/execute"
+            r"|payments/billing-agreements(?:/[^/\s]+"
+            r"/agreement-execute)?)\b"
+            r"[^;&|]*(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)[^;&|]*"
+            r"api(?:-m)?\.paypal\.com/[^;&|]*/"
+            r"(?:payments/payment/[^/\s]+/execute"
+            r"|payments/billing-agreements(?:/[^/\s]+"
+            r"/agreement-execute)?)\b"),
+        "Executing a PayPal payment or billing agreement "
+        "moves money — confirm first.",
+    ),
 ]
 
 # P51B2-C: safe mentions (one echo/grep/cat segment, no
