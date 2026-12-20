@@ -226,7 +226,12 @@ def _partial_word_restart(prefix: str,
     # P51B4-A: a Hindi reply cut mid-word ("खीं" continued
     # "खींचता है") glued the fragment twice ("खींखींचता") —
     # Devanagari fragments restart the same way.
-    fragment = re.search(r"(?:[A-Za-z]{3,}|[\u0900-\u097f]{2,})$", prefix)
+    # P51B6-A: a one-letter Hindi fragment ("एक ब" + "बल है")
+    # glued twice ("बबल") — a lone Devanagari letter at a word
+    # boundary is a cut word, never a complete Hindi word.
+    fragment = re.search(
+        r"(?:[A-Za-z]{3,}|[\u0900-\u097f]{2,}|(?<=\s)[\u0900-\u097f])$",
+        prefix)
     if not fragment:
         # P51B5-A: a short contraction stem ("we" + "we're",
         # "it" + "it's") is the same restart below the 3-letter
@@ -273,6 +278,18 @@ def join_continuation(prefix: str, continuation: str) -> str:
     restarted = _partial_word_restart(prefix, continuation)
     if restarted is not None:
         return restarted
+    # P51B6-A: a digit fragment restarted whole ("Year 202" +
+    # "2026 plan", "status 20" + "200 OK") glued into a wrong
+    # number. A >=2-digit fragment that is a proper prefix of
+    # the continuation's number is the model re-emitting the
+    # cut number; a plain digit cut ("12" + "34") still glues,
+    # and a bare shared number ("42" + "42") is never eaten.
+    _digits = re.search(r"(?<![\d.,])(\d{2,})$", prefix)
+    if _digits:
+        _num = re.match(r"\d+", continuation)
+        if _num and len(_num.group(0)) > len(_digits.group(1)) \
+                and _num.group(0).startswith(_digits.group(1)):
+            return prefix[:_digits.start(1)] + continuation
     if unclosed_fence_language(prefix) is not None:
         text = continuation
         # A reopened fence (```python ...) inside the still-open
@@ -328,6 +345,14 @@ def join_continuation(prefix: str, continuation: str) -> str:
             return f"{tail}\n\n{head}"
         return f"{tail} {head}" if not text[:1].isspace() \
             else prefix + text
+    # P51B6-A: both sides carried the space ("Hello " +
+    # " world" saved a double space), and an ellipsis cut
+    # glued the next word on ("Wait…" + "then").
+    if prefix.endswith(" ") and text.startswith(" "):
+        return prefix + text.lstrip(" ")
+    if tail.endswith("…") and head[:1].isalpha() \
+            and not text[:1].isspace():
+        return f"{tail} {head}"
     return prefix + text
 
 

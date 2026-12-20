@@ -28,9 +28,20 @@ _SPOKEN: list[tuple[str, str]] = [
     (r"\bfull stop\b", "."),
     (r"(?<=\w)\s+period(?=\s|$)", "."),
     (r"(?<=\w)\s+comma(?=\s|$)", ","),
+    # P51B6-A: "semi colon" became "Semi:" — the colon rule ate
+    # its tail. The pair is one spoken mark, matched first.
+    (r"\bsemi[ -]?colon\b", ";"),
     (r"(?<=\w)\s+colon(?=\s|$)", ":"),
     (r"\bopen quote\b", "“"),
     (r"\bclose quote\b", "”"),
+    # P51B6-A: spoken brackets were left as words in the prompt.
+    (r"\bopen square bracket\b", "["),
+    (r"\bclose square bracket\b", "]"),
+    (r"\bopen (?:bracket|parenthesis|paren)\b", "("),
+    (r"\bclose (?:bracket|parenthesis|paren)\b", ")"),
+    # Hindi spoken punctuation, same standing.
+    (r"पूर्ण विराम", "।"),
+    (r"प्रश्न चिह्न", "?"),
 ]
 
 # FIX8-CHAT: 'uh-huh' / 'um-hmm' are answers, not fillers.
@@ -124,13 +135,19 @@ def clean_dictation(text: str, *, custom_words: dict | None = None) -> dict:
             lambda m: words[m.group(0).lower()], cleaned,
             flags=re.IGNORECASE)
     # Tidy spacing the substitutions left behind.
-    cleaned = re.sub(r"[ \t]+([.,!?:;])", r"\1", cleaned)
+    cleaned = re.sub(r"[ \t]+([.,!?:;।])", r"\1", cleaned)  # P51B6-A: danda hugs too
     cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
     cleaned = re.sub(r" *\n *", "\n", cleaned).strip()
     # FIX8-CHAT: spoken quotes hug their words ('“sangam”', not
     # '“ sangam ”'); the pronoun I is capitalised like writing.
     cleaned = re.sub(r"“\s+", "“", cleaned)
     cleaned = re.sub(r"\s+”", "”", cleaned)
+    # P51B6-A: spoken brackets hug ("(hello)", not "( hello )"),
+    # and a dictated time/ratio colon between digits hugs both
+    # sides ("5: 30" read as a list, not a time).
+    cleaned = re.sub(r"([\(\[])\s+", r"\1", cleaned)
+    cleaned = re.sub(r"\s+([\)\]])", r"\1", cleaned)
+    cleaned = re.sub(r"(\d):\s+(\d)", r"\1:\2", cleaned)
     # FIX11-CHAT: "i.e." mid-sentence became "I.e." — the i of an
     # abbreviation is not the pronoun.
     cleaned = re.sub(r"\bi(?='|\s|$|[.,!?;:](?![A-Za-z]))", "I", cleaned)

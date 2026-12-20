@@ -420,7 +420,11 @@ export function addThinkingStatus(node, text) {
   const at = Math.max(0, (Date.now() - start) / 1000);
   item.innerHTML = '<span class="thinking-step-icon" aria-hidden="true"></span>'
     + '<span class="thinking-step-text"></span>'
-    + `<span class="thinking-step-time">+${at < 10 ? at.toFixed(1) : Math.round(at)}s</span>`;
+    // P51B6-A: step times past a minute read "+125s" while the
+    // headline already used the minutes form.
+    + `<span class="thinking-step-time">+${at < 10 ? `${at.toFixed(1)}s`
+      : at < 60 ? `${Math.round(at)}s`
+        : `${Math.floor(Math.round(at) / 60)}m ${Math.round(at) % 60}s`}</span>`;
   item.querySelector('.thinking-step-text').textContent = line;
   list.appendChild(item);
   // Collapsed headline still names the current real step, so the

@@ -441,7 +441,8 @@ function insertDictated(el, text) {
         && sel.anchorNode.nodeType === Node.TEXT_NODE) {
       before = sel.anchorNode.textContent.slice(0, sel.anchorOffset);
     }
-    const lead = before && !/\s$/.test(before)
+    // P51B6-A: dictating inside "(…)" gained "( hello".
+    const lead = before && !/[\s(\[{“‘"']$/.test(before)
       && !/^[.,!?;:।%)\]]/.test(text) ? ' ' : '';
     if (!document.execCommand('insertText', false, lead + text)) {
       const base = el.textContent || '';
@@ -459,9 +460,11 @@ function insertDictated(el, text) {
     const before = el.value.slice(0, start);
     const after = el.value.slice(end);
     // P51B4-A: dictated punctuation hugs the word before it.
-    const lead = before && !/[\s]$/.test(before)
+    // P51B6-A: "( hello )" — opening marks hug the dictated
+    // words, and closing marks after the caret hug them too.
+    const lead = before && !/[\s(\[{“‘"']$/.test(before)
       && !/^[.,!?;:।%)\]]/.test(text) ? ' ' : '';
-    const trail = after && !/^[\s.,!?;:]/.test(after) ? ' ' : '';
+    const trail = after && !/^[\s.,!?;:।%)\]}]/.test(after) ? ' ' : '';
     el.value = before + lead + text + trail + after;
     const caret = (before + lead + text).length;
     el.dispatchEvent(new Event('input', { bubbles: true }));
@@ -638,7 +641,8 @@ function startBrowserDictation() {
     if (browserRec !== rec) { clearInterval(recordTimer); return; }
     const secs = Math.floor((Date.now() - recordStart) / 1000);
     const el = document.getElementById('dictTimer');
-    if (el) el.textContent = `${secs}s`;
+    if (el) el.textContent = secs >= 60 // P51B6-A: minutes form, not "125s"
+        ? `${Math.floor(secs / 60)}m ${secs % 60}s` : `${secs}s`;
     if (secs >= MAX_RECORD_SECONDS) {
       showToast({ type: 'info', title: 'Recording limit reached',
         message: 'Five minutes is the longest dictation — transcribing what you said.' });
@@ -736,7 +740,8 @@ export async function toggleRecording() {
     recordTimer = setInterval(() => {
       const secs = Math.floor((Date.now() - recordStart) / 1000);
       const el = document.getElementById('dictTimer');
-      if (el) el.textContent = `${secs}s`;
+      if (el) el.textContent = secs >= 60 // P51B6-A: minutes form, not "125s"
+        ? `${Math.floor(secs / 60)}m ${secs % 60}s` : `${secs}s`;
       // FIX5: cap one dictation at 5 minutes — beyond that the
       // upload cap rejects it and every word is lost at once.
       if (secs >= MAX_RECORD_SECONDS) {

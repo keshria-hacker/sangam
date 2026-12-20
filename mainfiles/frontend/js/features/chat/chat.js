@@ -61,9 +61,12 @@ export function connectingStep(model) {
   }
   const local = model?.provider === 'ollama'
     || getProviderDisplayInfo(model?.provider).state === 'local';
+  // P51B6-A: a model row without a display name read
+  // "Connecting to undefined online…" in Thinking.
+  const name = model?.name || model?.id || 'the model';
   return local
-    ? `Connecting to ${model.name} on this computer…`
-    : `Connecting to ${model.name} online…`;
+    ? `Connecting to ${name} on this computer…`
+    : `Connecting to ${name} online…`;
 }
 
 export function plainChatTitle(content) {
@@ -164,7 +167,8 @@ export function joinContinuation(prefix, continuation) {
   // P51B5-A mirror: contraction restarts ("don" + "don't",
   // "we" + "we're") and emphasis fragments ("**bo" + "bold**")
   // glued the fragment twice; a snake_case tail still never eats.
-  let fragment = /(?:[A-Za-z]{3,}|[\u0900-\u097f]{2,})$/.exec(prefix);
+  // P51B6-A mirror: one-letter Hindi fragment ("एक ब" + "बल").
+  let fragment = /(?:[A-Za-z]{3,}|[\u0900-\u097f]{2,}|(?<=\s)[\u0900-\u097f])$/.exec(prefix);
   if (!fragment) {
     const stem = /[A-Za-z]{2}$/.exec(prefix);
     if (stem && (new RegExp(`^${stem[0]}['’][A-Za-z]`, 'i')
@@ -186,6 +190,14 @@ export function joinContinuation(prefix, continuation) {
         .startsWith(fragment[0].toLowerCase())
       && !identifierTail) {
     return prefix.slice(0, fragment.index) + continuation;
+  }
+  // P51B6-A mirror: digit fragment restarted whole
+  // ("Year 202" + "2026") glued into a wrong number.
+  const digits = /(?<![\d.,])(\d{2,})$/.exec(prefix);
+  const num = /^\d+/.exec(continuation);
+  if (digits && num && num[0].length > digits[1].length
+      && num[0].startsWith(digits[1])) {
+    return prefix.slice(0, digits.index) + continuation;
   }
   const fenceLine = /^\s*(`{3,}|~{3,})\s*([A-Za-z0-9_+.-]*)\s*$/;
   let openLang = null;
@@ -353,6 +365,14 @@ export function joinContinuation(prefix, continuation) {
       && !digitCut) {
     if (/[.!?।]$/.test(tail)) return `${tail}\n\n${head}`;
     return /^\s/.test(text) ? prefix + text : `${tail} ${head}`;
+  }
+  // P51B6-A mirror: double space / ellipsis glue.
+  if (prefix.endsWith(' ') && text.startsWith(' ')) {
+    return prefix + text.replace(/^ +/, '');
+  }
+  if (tail.endsWith('…') && /^[A-Za-z\u0900-\u097f]/.test(head)
+      && !/^\s/.test(text)) {
+    return `${tail} ${head}`;
   }
   return prefix + text;
 }
