@@ -347,7 +347,17 @@ def _same_label(tail: str, head: str) -> bool:
               r"Solution|Cause|Effect|Before|After|Input|"
               r"Output|Question|Answer|Pros|Cons|Advantages|"
               r"Disadvantages|सारांश|निष्कर्ष|प्रश्न|उत्तर|"
-              r"लाभ|हानि)")
+              r"लाभ|हानि|"
+              # P51B20-A: Advantage/Definition/Formula/
+              # Given/Theorem/Statement/Claim/Hypothesis/
+              # Do/True/Morning and फायदा/कारण/उदाहरण label
+              # pairs glued while Pros/Cons took a line.
+              r"Advantage|Disadvantage|Definition|Formula|"
+              r"Given|Find|Theorem|Proof|Statement|Reason|"
+              r"Claim|Evidence|Hypothesis|Observation|"
+              r"Inference|Do|Don't|Avoid|True|False|"
+              r"Morning|Evening|फायदा|नुकसान|कारण|परिणाम|"
+              r"उदाहरण|व्याख्या)")
     tail_label = re.search(rf"(?:^|\n)\s*{labels}:", tail)
     head_label = re.match(rf"{labels}:", head)
     return bool(tail_label and head_label)
@@ -395,7 +405,7 @@ def _list_indent_join(tail: str, head: str,
     if not text[:1].isspace():
         _label = (r"(?:Step|Part|Chapter|Question|Example|"
                   r"Case|Method|Day|Level|Rule|Note|Figure|"
-                  r"Table|Unit|Lesson|Section|Topic|चरण|प्रश्न|"
+                  r"Table|Unit|Lesson|Section|Topic|Week|Option|चरण|प्रश्न|"  # P51B20-A Week/Option
                   r"भाग|अध्याय|उदाहरण)")
         # P51B16-A: word-number/letter labels glued too
         # ("Step one: doStep two:", "Section A: xSection B:")

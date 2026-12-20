@@ -279,7 +279,11 @@ _GENERIC_HEADINGS = frozenset({
     # earned chips while Summary is skipped.
     "categories", "significance", "aim", "scope",
     "interpretation", "recommendation",
-    "recommendations", "suggestions"})
+    "recommendations", "suggestions",
+    # P51B20-A: Mechanism/FAQs/Terminology/Forms/Elements/
+    # Factors/Evaluation furniture earned chips too.
+    "mechanism", "faqs", "terminology", "forms",
+    "elements", "factors", "evaluation"})
 _GREETING_RE = re.compile(
     r"^(hi|hello|hey|namaste|good (?:morning|afternoon|evening)|"
     r"thanks|thank you|ok|okay|bye)[!. ]*$", re.IGNORECASE)
@@ -595,7 +599,16 @@ def clean_followups(chips: list[str], last_user: str,
         # P51B17-A: Hindi summary/pros-cons/picture transforms.
         r"सारांश बताओ|लाभ हानि|चित्र बनाकर|"
         # P51B18-A: Hindi definition/formula transforms.
-        r"परिभाषा दो|सूत्र बताओ|प्रकार बताओ|विशेषता बताओ)")  # P51B19-A  # no word-boundary: vowel signs are not word chars
+        r"परिभाषा दो|सूत्र बताओ|प्रकार बताओ|विशेषता बताओ|"
+        # P51B20-A: step-by-step (hyphen)/siddh/hal/solve/
+        # abhyaas/revision-karao/galti/board-exam/project/
+        # presentation and चित्र/तालिका बना कर transforms
+        # dropped while their twins passed.
+        r"चित्र बना कर|तालिका बना कर)|"
+        r"\b(?:step-by-step|siddh karo|hal karo|"
+        r"solve karo|abhyaas prashn|revision karao|"
+        r"galti kahan hai|(?:board exam|project|"
+        r"presentation) ke liye)\b")  # P51B20-A  # no word-boundary: vowel signs are not word chars
     code_transform = re.compile(
         r"\b(?:debug|optimize|optimise|comments?)\b[^.]*\bcode\b"
         r"|\bcode\b[^.]*\b(?:debug|optimize|optimise|comments?)\b")
