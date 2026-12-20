@@ -66,6 +66,22 @@ TITLEBAR_JS = r"""
     '#sangam-titlebar #tabStrip .tab-list::-webkit-scrollbar{display:none}',
     'html.sangam-desktop.sg-tabs-hidden #sangam-titlebar #tabStrip{display:none}',
     'html.sangam-desktop.sg-tabs-hidden #sangam-titlebar .sg-drag{flex:1}',
+    /* One brand presence in the desktop window (owner, batch 7):
+       the written "Sangam" left the merged row in batch 6, but the
+       sidebar repeated logo + written name 14px below the title-bar
+       mark (measured: mark y5.5-33.5, sidebar brand y54-94), and a
+       narrow window repeated it again in the mobile topbar. Chrome/
+       Claude desktop carry the mark once. Desktop-only: the browser
+       keeps its sidebar/mobile brand, the sidebar header row and
+       its toggle keep their exact geometry (no layout jump), and
+       the name survives as the title-bar mark's aria-label/title. */
+    /* visibility, not display, for the sidebar brand: it is the
+       header row's only in-flow content, so display:none collapsed
+       the row and the absolutely-positioned sidebar toggle landed
+       on top of New chat (measured y104 -> y64). Hidden-but-present
+       keeps the toggle row's exact geometry at every density. */
+    'html.sangam-desktop .sidebar .brand{visibility:hidden}',
+    'html.sangam-desktop .mobile-brand{display:none}',
     /* The logo canvas is mostly transparent padding: the mark itself
        occupies only ~56% of icon-512.png, so an 18px box showed a ~10px
        glyph (owner: very small, black, blurry). A 28px box in the 40px

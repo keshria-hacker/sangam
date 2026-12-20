@@ -515,8 +515,9 @@ def test_desktop_icon_is_current_in_app_logo_and_old_favicon_gone():
     code = (
         "from PIL import Image;"
         f"ico=Image.open(r'{_ROOT / 'desktop' / 'Sangam.ico'}');"
-        "assert sorted(ico.info['sizes'])==[(16,16),(24,24),(32,32),"
-        "(48,48),(64,64),(128,128),(256,256)];"
+        # Batch 7: full DPI ladder (exact pin in p51b7a tests).
+        "assert {(16,16),(24,24),(32,32),(48,48),(64,64),(128,128),"
+        "(256,256)} <= set(ico.info['sizes']);"
         "ico.size=(16,16); im=ico.convert('RGBA');"
         "dark=sum(1 for px in im.getdata() if px[3]>200 and sum(px[:3])/3<80);"
         "light=sum(1 for px in im.getdata() if px[3]>200 and sum(px[:3])/3>200);"

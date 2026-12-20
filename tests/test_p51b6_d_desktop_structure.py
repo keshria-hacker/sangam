@@ -205,8 +205,10 @@ def test_taskbar_ico_legible_at_every_size():
     code = (
         "from PIL import Image;"
         f"ico=Image.open(r'{_ROOT / 'desktop' / 'Sangam.ico'}');"
-        "assert sorted(ico.info['sizes'])==[(16,16),(24,24),(32,32),"
-        "(48,48),(64,64),(128,128),(256,256)], ico.info['sizes'];"
+        # Batch 7: full DPI ladder (exact pin in p51b7a tests); the
+        # batch-6 sizes must all still be present.
+        "assert {(16,16),(24,24),(32,32),(48,48),(64,64),(128,128),"
+        "(256,256)} <= set(ico.info['sizes']), ico.info['sizes'];"
         "floors={16:30,24:60,32:100};"
         "[exec(\"ico.size=(s,s); im=ico.convert('RGBA'); px=list(im.getdata());"
         "opaque=sum(1 for p in px if p[3]>200);"
