@@ -100,7 +100,7 @@ def _validate_memory_write(content: str, room: str, drawer: str,
     if not (content or "").strip():
         raise HTTPException(
             status_code=422,
-            detail="Memory text must not be empty.")
+            detail="Write the memory first.")
     room = (room or "").strip() or "default"
     drawer = (drawer or "").strip() or "general"
     if check_room_chars and ("/" in room or "/" in drawer):

@@ -431,7 +431,7 @@ async def update_memory_endpoint(
         if not content.strip():
             raise HTTPException(
                 status_code=422,
-                detail="Memory text must not be empty. "
+                detail="Write the memory first. "
                        "Use Forget to remove it instead.")
         from ..memory.defense import scan_text
 
