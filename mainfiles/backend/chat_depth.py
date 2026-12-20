@@ -262,7 +262,18 @@ _GENERIC_HEADINGS = frozenset({
     # Vocabulary/Grammar/Translation furniture earned chips.
     "answers", "materials", "safety", "warning", "tips",
     "tricks", "facts", "information", "data", "vocabulary",
-    "grammar", "translation"})
+    "grammar", "translation",
+    # P51B18-A: Drawbacks/Outcome/Prerequisites/Tools/Graph/
+    # Table/Figure/Code/Output/Error/Test/Quiz/Comparison/
+    # Pros/Cons furniture earned chips while Summary skipped.
+    "drawbacks", "outcome", "outcomes", "prerequisites",
+    "requirements", "tools", "equipment", "calculation",
+    "graph", "table", "figure", "image", "photo", "video",
+    "audio", "code", "output", "input", "error", "errors",
+    "solutions", "question", "test", "quiz", "exam",
+    "interview", "comparison", "difference", "differences",
+    "similarity", "similarities", "pros", "cons",
+    "प्रयोग", "विशेषता"})
 _GREETING_RE = re.compile(
     r"^(hi|hello|hey|namaste|good (?:morning|afternoon|evening)|"
     r"thanks|thank you|ok|okay|bye)[!. ]*$", re.IGNORECASE)
@@ -542,7 +553,17 @@ def clean_followups(chips: list[str], last_user: str,
         r"(?:flowchart|diagram|chart) bana kar|"
         r"comparison batao|"
         r"(?:beginner|advanced) level|exam point of view|"
-        r"practical (?:mein|me) batao)\b"
+        r"practical (?:mein|me) batao|"
+        # P51B18-A: paragraph/timeline-graph-bana-kar/laabh-
+        # haani/college-level/kids/teacher-style/questions-
+        # notes-bana-kar/formula/daily-life/uses-upyog-mahatva
+        # transforms dropped while their twins passed.
+        r"(?:ek|do|one|two) paragraphs? (?:mein|me) batao|"
+        r"(?:timeline|graph|questions|notes) bana kar|"
+        r"laabh haani batao|college level|"
+        r"kids ke liye|teacher style|formula batao|"
+        r"daily life (?:mein|me) batao|"
+        r"(?:uses|upyog|mahatva) batao)\b"
         r"|(?:मुझे प्रश्न पूछो|प्रश्न पूछो|उदाहरण दो|तालिका बनाओ|"
         r"माइंड मैप बनाओ|तालिका में बताओ|"
         r"नोट्स बनाओ|प्रश्न बनाओ|आसान भाषा|बच्चों की तरह|"
@@ -555,7 +576,9 @@ def clean_followups(chips: list[str], last_user: str,
         r"निष्कर्ष बताओ|परिभाषा बताओ|महत्वपूर्ण बिंदु|"
         r"संक्षेप में बताओ|सरल भाषा में बताओ|कठिन शब्द|"
         # P51B17-A: Hindi summary/pros-cons/picture transforms.
-        r"सारांश बताओ|लाभ हानि|चित्र बनाकर)")  # no word-boundary: vowel signs are not word chars
+        r"सारांश बताओ|लाभ हानि|चित्र बनाकर|"
+        # P51B18-A: Hindi definition/formula transforms.
+        r"परिभाषा दो|सूत्र बताओ)")  # no word-boundary: vowel signs are not word chars
     code_transform = re.compile(
         r"\b(?:debug|optimize|optimise|comments?)\b[^.]*\bcode\b"
         r"|\bcode\b[^.]*\b(?:debug|optimize|optimise|comments?)\b")

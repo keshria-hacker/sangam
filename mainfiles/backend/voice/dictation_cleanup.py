@@ -348,6 +348,7 @@ _HI_NUMS = {"ek": 1, "do": 2, "teen": 3, "chaar": 4, "paanch": 5,
             "chhe": 6, "chhah": 6, "cheh": 6, "saat": 7,
             "aath": 8, "nau": 9,
             "das": 10, "dus": 10, "gyarah": 11, "barah": 12,
+            "baarah": 12,  # P51B18-A: "dopahar baarah baje"
             "terah": 13,
             "chaudah": 14, "pandrah": 15, "solah": 16, "satrah": 17,
             "atharah": 18, "unnees": 19, "bees": 20, "tees": 30,
@@ -387,7 +388,15 @@ _HI_NUMS = {"ek": 1, "do": 2, "teen": 3, "chaar": 4, "paanch": 5,
             "ikyaanve": 91, "baanve": 92, "tiraanve": 93,
             "chauraanve": 94, "pachaanve": 95,
             "chhiyaanve": 96, "sattaanve": 97,
-            "athaanve": 98, "ninyaanve": 99}
+            "athaanve": 98, "ninyaanve": 99,
+            # P51B18-A: -lis spellings STT writes for 35-48
+            # ("paanch bajkar paintaalis minute" stayed words
+            # beside paintaalees).
+            "paintis": 35, "chhattis": 36, "saintis": 37,
+            "adtis": 38, "untalis": 39, "iktalis": 41,
+            "bayalis": 42, "taintalis": 43, "chavalis": 44,
+            "paintaalis": 45, "paintalis": 45,
+            "chhiyalis": 46, "saintalis": 47, "artalis": 48}
 _EN_NUMS = {w: i for i, w in enumerate([
     "zero", "one", "two", "three", "four", "five", "six",
     "seven", "eight", "nine", "ten", "eleven", "twelve",
@@ -475,6 +484,23 @@ def _hindi_maths(cleaned: str) -> str:
         rf"\b(plus|minus|equals)\s+({en})\s+by\s+({en})\b",
         lambda m: f"{m.group(1)} {_EN_NUMS[m.group(2).lower()]}/"
         f"{_EN_NUMS[m.group(3).lower()]}",
+        cleaned, flags=re.IGNORECASE)
+    # P51B18-A: "paanch ka square", "teen ka cube", "paanch
+    # factorial" stayed words beside English "five factorial"
+    # -> 5!; "teen guna zyada" likewise (zyada anchors guna).
+    cleaned = re.sub(
+        rf"\b({hi})\s+ka\s+(square|cube)\b",
+        lambda m: f"{_HI_NUMS[m.group(1).lower()]}"
+        + ("²" if m.group(2).lower() == "square" else "³"),
+        cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(
+        rf"\b({hi})\s+factorial\b",
+        lambda m: f"{_HI_NUMS[m.group(1).lower()]}!",
+        cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(
+        rf"\b({hi})\s+guna\s+(zyada|kam)\b",
+        lambda m: f"{_HI_NUMS[m.group(1).lower()]}× "
+        f"{m.group(2).lower()}",
         cleaned, flags=re.IGNORECASE)
     return cleaned
 
@@ -611,7 +637,22 @@ def _hindi_units(cleaned, hi_re2):
                  "kelvin": "K", "candela": "cd", "mole": "mol",
                  "lux": "lux", "millilitre": "ml",
                  "milliliter": "ml", "centilitre": "cl",
-                 "decilitre": "dl"}
+                 "decilitre": "dl",
+                 # P51B18-A: nano/micro length, electrical and
+                 # frequency units, imperial units stayed words
+                 # beside millimetre/ampere/hertz/foot.
+                 "nanometre": "nm", "nanometer": "nm",
+                 "micrometre": "µm", "micrometer": "µm",
+                 "angstrom": "Å", "milliampere": "mA",
+                 "microfarad": "µF", "henry": "H",
+                 "tesla": "T", "weber": "Wb",
+                 "kilojoule": "kJ", "megawatt": "MW",
+                 "gigawatt": "GW", "horsepower": "hp",
+                 "lumen": "lm", "decibel": "dB",
+                 "kilohertz": "kHz", "megahertz": "MHz",
+                 "gigahertz": "GHz", "megapixel": "MP",
+                 "yard": "yard", "mile": "mile",
+                 "pound": "pound", "ounce": "ounce"}
     # P51B17-A: Hindi square/cubic area stayed words
     # ("teen square metre") beside English "five square
     # metre" -> 5 m².
@@ -652,7 +693,15 @@ def _sections(cleaned, spelled, tens, ones):
                # P51B17-A: row/seat/coach/graph/ward sections
                # stayed words beside "platform three".
                "house number|row|seat|berth|coach|division|"
-               "book|graph|experiment|ward")
+               "book|graph|experiment|ward|"
+               # P51B18-A: module/answer/problem, flight/flat/
+               # plot/shop-number and counter/batch/team/article/
+               # version/model/type/category/position sections
+               # stayed words beside "unit five"/"bus number five".
+               "flight number|flat number|plot number|"
+               "shop number|module|answer|problem|counter|"
+               "window|chair|batch|group|team|article|"
+               "version|model|type|category|position")
     cleaned = re.sub(
         rf"\b({section})\s+({'|'.join(tens)})\s+"
         rf"({'|'.join(ones)})\b",
@@ -740,7 +789,8 @@ def _clock_units_dates(cleaned: str) -> str:
     # january") and chapter/class numbers likewise.
     hi_hour = {w: _HI_NUMS[w] for w in [
         "ek", "do", "teen", "chaar", "paanch", "chhe", "chhah",
-        "cheh", "saat", "aath", "nau", "das", "gyarah", "barah"]}
+        "cheh", "saat", "aath", "nau", "das", "gyarah", "barah",
+        "baarah"]}
     en_hour = {w: _EN_NUMS[w] for w in [
         "one", "two", "three", "four", "five", "six", "seven",
         "eight", "nine", "ten", "eleven", "twelve"]}
@@ -835,6 +885,19 @@ def _clock_units_dates(cleaned: str) -> str:
              ("moles?", "mol"), ("lux", "lux"),
              ("centilit(?:er|re)s?", "cl"),
              ("decilit(?:er|re)s?", "dl"),
+             # P51B18-A: English twins of the units above.
+             ("nanomet(?:er|re)s?", "nm"),
+             ("micromet(?:er|re)s?", "µm"),
+             ("angstroms?", "Å"), ("milliamperes?", "mA"),
+             ("microfarads?", "µF"), ("henry|henries", "H"),
+             ("teslas?", "T"), ("webers?", "Wb"),
+             ("kilojoules?", "kJ"), ("megawatts?", "MW"),
+             ("gigawatts?", "GW"), ("horsepower", "hp"),
+             ("lumens?", "lm"), ("decibels?", "dB"),
+             ("kilohertz", "kHz"), ("megahertz", "MHz"),
+             ("gigahertz", "GHz"), ("megapixels?", "MP"),
+             ("yards?", "yard"), ("miles?", "mile"),
+             ("pounds?", "pound"), ("ounces?", "ounce"),
              # P51B14-A: a spelled number before an abbreviated
              # unit stayed words ("ten cm", "ten km per hour")
              # while "ten centimeter" converted.
@@ -1027,6 +1090,31 @@ def _quantity_chem_pi(cleaned: str) -> str:
         rf"\b({'|'.join(sau)})\s+sau\b",
         lambda m: str(sau[m.group(1).lower()]), cleaned,
         flags=re.IGNORECASE)
+    # P51B18-A: "do sau minute" landed "Do 100 minute" and
+    # "teen sau kilo" "Teen 100 kg" — the multiplier before sau
+    # was dropped beside plain "sau minute" -> 100. A unit or
+    # duration anchors it; bare money ("paanch sau rupaye")
+    # still stays words.
+    cleaned = re.sub(
+        r"\b(do|teen|chaar|paanch|chhe|chhah|saat|aath|nau)\s+"
+        r"sau\s+(?=(?:kilo|gram|litre|liter|minute|minutes|"
+        r"second|seconds|ghanta|ghante|metre|metres|meter|"
+        r"meters|kilometre|kilometres|kilometer|kilometers|"
+        r"percent)\b)",
+        lambda m: f"{_HI_NUMS[m.group(1).lower()] * 100} ",
+        cleaned, flags=re.IGNORECASE)
+    # P51B18-A: "aadha hissa", "chauthai hissa", "ek tihaai"
+    # stayed words beside "aadha kilo" -> ½ kilo.
+    cleaned = re.sub(
+        r"\b(aadha|aadhi|chauthai|paav)\s+(hissa)\b",
+        lambda m: {"aadha": "½", "aadhi": "½",
+                   "chauthai": "¼", "paav": "¼"}[
+                       m.group(1).lower()] + " hissa",
+        cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(
+        r"\b(ek|do)\s+tihaai\b",
+        lambda m: "⅓" if m.group(1).lower() == "ek" else "⅔",
+        cleaned, flags=re.IGNORECASE)
     dev_frac = {"आधा": "\u00bd", "पाव": "\u00bc",
                 "सवा": "1\u00bc", "डेढ़": "1\u00bd",
                 "ढाई": "2\u00bd"}
@@ -1325,6 +1413,27 @@ def _lower_variable_start(cleaned: str, raw: str) -> str:
     return cleaned
 
 
+def _hindi_weekdays(cleaned: str) -> str:
+    # P51B18-A: Hindi weekday names stayed Hinglish in the
+    # English prompt ("somvaar ko meeting") beside Monday;
+    # the weekday word itself is the anchor, both scripts.
+    weekday = {"somvaar": "Monday", "somvar": "Monday",
+               "mangalvaar": "Tuesday", "mangalvar": "Tuesday",
+               "budhvaar": "Wednesday", "budhvar": "Wednesday",
+               "guruvaar": "Thursday", "guruvar": "Thursday",
+               "shukravaar": "Friday", "shukravar": "Friday",
+               "shanivaar": "Saturday", "shanivar": "Saturday",
+               "ravivaar": "Sunday", "ravivar": "Sunday",
+               "सोमवार": "Monday", "मंगलवार": "Tuesday",
+               "बुधवार": "Wednesday", "गुरुवार": "Thursday",
+               "शुक्रवार": "Friday", "शनिवार": "Saturday",
+               "रविवार": "Sunday"}
+    return re.sub(
+        rf"\b({'|'.join(weekday)})\b",
+        lambda m: weekday[m.group(1).lower()],
+        cleaned, flags=re.IGNORECASE)
+
+
 def clean_dictation(text: str, *, custom_words: dict | None = None) -> dict:
     """Tidy one transcript. Returns {text, raw_text, changed}."""
     raw = text or ""
@@ -1366,7 +1475,7 @@ def clean_dictation(text: str, *, custom_words: dict | None = None) -> dict:
         lambda m: f"({m.group(1)})"
         + ("\u00b2" if m.group(2).lower().startswith("square")
            else "\u00b3"), cleaned, flags=re.IGNORECASE)
-    cleaned = _glyph_plus(cleaned)
+    cleaned = _hindi_weekdays(_glyph_plus(cleaned))  # P51B18-A
     # P51B11-A: month/weekday names stayed lowercase mid-
     # sentence ("meeting on 5 january", "monday ko school")
     # while a sentence-start twin capitalised.

@@ -713,24 +713,23 @@ const TOOL_ACTIVITY = {
 
 export function toolActivityLabel(name) {
   if (String(name || '').startsWith('api_')) return 'Using your connected service';
-  // P51B14-A: an external tool name read raw in Thinking
-  // ("Github.listIssues", "mcp:search-files") beside plain
-  // neighbours — namespace dropped, camel/kebab split.
+  // P51B14-A: namespace dropped, camel/kebab split.
   const raw = String(name || '').split(/[./:]/).at(-1) || '';
-  // P51B15-A: acronym tools read glued ("Get pdffile",
-  // "List apikeys", "Mcp  search") beside plain neighbours.
+  // P51B15-A: acronym/brand labels, never raw.
   const l = TOOL_ACTIVITY[name]?.[0]
     || raw.replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
       .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
       .replace(/[_-]+/g, ' ').trim().toLowerCase()
-      .replace(/\b(pdf|url|csv|api|sql|json|xml|html|https|http|ocr|tts|stt|mcp|sms|otp|gst|emi|docx|pptx|xlsx|qr|ip|id|css|ui|os|cpu|gpu|ram|usb|png|jpg|jpeg|svg|mp3|mp4|pc|db|js|ai|aws|gps|ios|rss|pin|sim|upi|nfc|vpn|dns|ssh|smtp|pan)(\d)?\b/g,
+      .replace(/\b(pdf|url|csv|api|sql|json|xml|html|https|http|ocr|tts|stt|mcp|sms|otp|gst|emi|docx|pptx|xlsx|qr|ip|id|css|ui|os|cpu|gpu|ram|usb|png|jpg|jpeg|svg|mp3|mp4|pc|db|js|ai|aws|gps|ios|rss|pin|sim|upi|nfc|vpn|dns|ssh|smtp|pan|irctc|ifsc|kyc|neft|rtgs|gstin|imap|sftp|ftp|epub|heic|tls|ssl|dhcp|mac|bios|uefi|hdmi|avif|tiff|wav|flac|npm|pnr|crm|gpt|pop)(\d)?\b/g,
         (w, a, d) => a.toUpperCase() + (d || ''))
       .replace(/\b(you tube|whats app|o auth|wi fi|i phone|git hub|chat gpt|linked in|vs code|mac os|youtube|whatsapp|oauth|wifi|iphone|github|chatgpt|linkedin|paytm|aadhaar|vscode|macos)\b/g,
         (w) => ({ youtube: 'YouTube', whatsapp: 'WhatsApp',
           oauth: 'OAuth', wifi: 'WiFi', iphone: 'iPhone', github: 'GitHub', chatgpt: 'ChatGPT', linkedin: 'LinkedIn', paytm: 'Paytm', aadhaar: 'Aadhaar', vscode: 'VS Code', macos: 'macOS' })[w.replace(' ', '')])
       .replace(/([a-z])3 d\b/g, '$1 3D')
       .replace(/\b3 d\b/g, '3D')
-      .replace(/\bi pv6\b/g, 'IPv6').replace(/\bwi fi(\d)\b/g, 'WiFi $1')
+      .replace(/\b(git lab|digi locker|deep seek|hugging face|docker hub|word press|woo commerce|pay pal|phone pe|one drive|hub spot|red bus|google pay|java script|type script|web p|make my trip|flipkart|swiggy|zomato|razorpay|gmail|claude|gemini|instagram|telegram|spotify|netflix|amazon|kubernetes|python|bluetooth)\b/g, (w) => w.split(' ').map((x) => x[0].toUpperCase() + x.slice(1)).join('')) // P51B18-A brands IPv6
+      .replace(/\b(py pi|postgre SQL|my sqldb|mongo DB|sq lite|graph qlapi|usbc|bhimupi)\b/g, (w) => ({ 'py pi': 'PyPI', 'postgre SQL': 'PostgreSQL', 'my sqldb': 'MySQL DB', 'mongo DB': 'MongoDB', 'sq lite': 'SQLite', 'graph qlapi': 'GraphQL API', usbc: 'USB-C', bhimupi: 'BHIM UPI' })[w])
+      .replace(/\bi pv(\d)\b/g, 'IPv$1').replace(/\bo auth(\d)\b/g, 'OAuth$1').replace(/\bwi fi(\d)\b/g, 'WiFi $1')
       .replace(/([a-z])(\d) fa\b/g, '$1 $2FA').replace(/\bIOS\b/g, 'iOS').replace(/\bmac OS\b/g, 'macOS')
       .replace(/\b(s3|ec2)\b/g, (w) => w.toUpperCase()); // P51B16-A acronym/brand labels, P51B17-A
   return (l && (/^(?:iPhone|iOS|macOS)/.test(l) ? l

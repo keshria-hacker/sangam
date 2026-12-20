@@ -172,15 +172,14 @@ export function joinContinuation(prefix, continuation) { // P51B9-A P51B11-A
       && !identifierTail) {
     return prefix.slice(0, fragment.index) + continuation;
   }
-  // P51B7-B mirror: decimal/version restart ("3.1" + "3.14159").
+  // P51B7-B mirror: decimal restart.
   const decimal = /(?<![\d.])(\d+(?:\.\d+)+)$/.exec(prefix);
   const dnum = /^\d+(?:\.\d+)+/.exec(continuation);
   if (decimal && dnum && dnum[0].length > decimal[1].length
       && dnum[0].startsWith(decimal[1])) {
     return prefix.slice(0, decimal.index) + continuation;
   }
-  // P51B6-A mirror: digit fragment restarted whole
-  // ("Year 202" + "2026") glued into a wrong number.
+  // P51B6-A mirror: digit restart.
   const digits = /(?<![\d.,])(\d{2,})$/.exec(prefix);
   const num = /^\d+/.exec(continuation);
   if (digits && num && num[0].length > digits[1].length
@@ -193,8 +192,7 @@ export function joinContinuation(prefix, continuation) { // P51B9-A P51B11-A
   for (const line of prefix.split('\n')) {
     const match = fenceLine.exec(line);
     if (!match) continue;
-    // FIX43-B/FIX44-B mirror: a fence only closes on the same
-    // character, at least as long, with no language tag.
+    // FIX43-B/FIX44-B mirror: fence closes same-char, no tag.
     if (openLang === null) {
       openLang = match[2] || '';
       openFence = match[1];
@@ -210,8 +208,7 @@ export function joinContinuation(prefix, continuation) { // P51B9-A P51B11-A
       const contLines = text.split('\n');
       const last = prefixLines.at(-1);
       const [first, ...rest] = contLines;
-      // FIX44-B mirror: exact short-line repeats drop too, and
-      // a whole repeated block after a reopened fence.
+      // FIX44-B mirror: repeated lines/block drop.
       if (rest.length && last.trim() && first === last) {
         return rest.join('\n');
       }
@@ -232,7 +229,7 @@ export function joinContinuation(prefix, continuation) { // P51B9-A P51B11-A
         return text.slice(size);
       }
     }
-    // FIX47-B mirror: repeated punctuation tail.
+    // FIX47-B mirror: punct tail.
     if (prefix.endsWith('...') && text.startsWith('...')) {
       return text.slice(3);
     }
@@ -247,7 +244,7 @@ export function joinContinuation(prefix, continuation) { // P51B9-A P51B11-A
     if (punct && prefix.endsWith(punct[1])) {
       return punct[2] + text.slice(punct[0].length);
     }
-    // FIX48-B mirror: dash/sentence-mark repeats.
+    // FIX48-B mirror: mark repeats.
     if (prefix && '?!.;:—–'.includes(prefix.at(-1))
         && text.startsWith(prefix.at(-1))
         && text[1] && /[\sA-Za-z0-9]/.test(text[1])) {
@@ -263,17 +260,12 @@ export function joinContinuation(prefix, continuation) { // P51B9-A P51B11-A
     if (single && new RegExp(`^${single[1]}\\s`).test(text)) {
       return ` ${text.slice(2)}`;
     }
-    // FIX49-B mirror: single-digit restart + double-dot /
-    // double-dash repeats — display must equal saved.
+    // FIX49-B mirror: digit/dot/dash repeats.
     const digit = /(?:^|\s)(\d)$/.exec(prefix);
     if (digit && new RegExp(`^${digit[1]}\\s`).test(text)) {
       return ` ${text.slice(2)}`;
     }
-    // FIX50-B mirror: sequence restart ("10 20 30" +
-    // "30 40", "1, 2, 3" + "3, 4", "A B C" + "C, D")
-    // and a repeated "..." after a trailing space —
-    // display must equal saved; a bare shared number/word
-    // is still never eaten.
+    // FIX50-B mirror: sequence restart; shared word kept.
     const seq = /(?:^|[\s,])(\d{1,9}|[A-Za-z])\s*(?:,\s*|\s+)(\d{1,9}|[A-Za-z])$/.exec(prefix);
     if (seq && new RegExp(`^${seq[2]}(?:\\s|,)`).test(text)) {
       return text.slice(seq[2].length);
@@ -289,8 +281,7 @@ export function joinContinuation(prefix, continuation) { // P51B9-A P51B11-A
     if (prefix.endsWith('--') && text.startsWith('--')) {
       return text.slice(2);
     }
-    // FIX45-B mirror: partial-line restart overlap.
-    // FIX47-B: 3-char space/apostrophe overlap too.
+    // FIX45-B/FIX47-B mirror: partial-line overlap.
     for (let size = Math.min(limit, 120); size > 1; size -= 1) {
       const overlap = text.slice(0, size);
       if (size === 3 && !/[ ']/.test(overlap)) continue;
@@ -301,8 +292,7 @@ export function joinContinuation(prefix, continuation) { // P51B9-A P51B11-A
         return text.slice(size);
       }
     }
-    // FIX46-B mirror: partial-word restart ("wor" + "world",
-    // "ret" + "return") — display must equal saved.
+    // FIX46-B mirror: partial-word restart.
     for (let size = Math.min(limit, 60); size > 2; size -= 1) {
       const overlap = text.slice(0, size);
       if (!/^[A-Za-z]+$/.test(overlap)
@@ -324,6 +314,7 @@ export function joinContinuation(prefix, continuation) { // P51B9-A P51B11-A
     text = dropRepeatedTail(text);
     if (fenceLine.test(text.trim()) && !prefix.endsWith('\n')) return `${prefix}\n${text.trim()}`;
     if (/^\s{2,}\S/.test(text) && !prefix.endsWith('\n')) return `${prefix}\n${text}`;
+    const opener = /(?:^|\n)([ \t]*)(?:def|class|if|elif|else|for|while|try|except|finally|with)\b[^\n]*:\s*$/.exec(prefix); if (opener && /^(?!(?:else|elif|except|finally)\b)[A-Za-z_#'"]/.test(text)) return `${prefix.trimEnd()}\n${opener[1]}    ${text}`; // P51B18-A colon block
     if (text && !/[\n \t]$/.test(prefix) && ((/[)\]};]$/.test(prefix) && /^[A-Za-z_#]/.test(text)) || (/\d$/.test(prefix) && /^(?:[A-Za-z_]\w*\s*=(?!=)|return\b|if\b|for\b|while\b|def\b|class\b|import\b|from\b|print\b)/.test(text)) || (/[A-Za-z0-9_'\"]$/.test(prefix) && /^(?:import|from|let|var|const)\s+\w/.test(text)) || /(?:^|\n)\s*(?:return\b.*|pass|break|continue)$/.test(prefix) && /^(?:[A-Za-z_]\w*\s*=(?!=)|return\b|if\b|for\b|while\b|def\b|class\b|import\b|from\b|print\b|let\b|var\b|const\b)/.test(text))) return `${prefix}\n${text}`; // P51B16-A complete statement, P51B17-A
     return prefix + text;
   }
@@ -354,8 +345,8 @@ export function joinContinuation(prefix, continuation) { // P51B9-A P51B11-A
   if (/(?:^|\n)\d{1,3}[.)]$/.test(tail) && /^[\p{L}\p{N}]/u.test(head)) return `${tail} ${head}`;
   if (tail.endsWith(' /') && /^\w/.test(head)) return `${tail} ${head}`;
   if (/^(?:[-*+•]|\w+[.)]|[\u0900-\u097f][.)]|\(\w+\))\s/.test(head) && /(?:^|\n)\s*(?:[-*+•]|\w+[.)]|[\u0900-\u097f][.)]|\(\w+\))\s/.test(tail)) return `${tail}\n${text.replace(/^\n/, '')}`; // P51B14-A
-  // P51B15-A mirror: labelled section glued ("Step 1: ..Step 2:").
-  if (!/^\s/.test(text)) { const L='(?:Step|Part|Chapter|Question|Example|Case|Method|Day|Level|Rule|Note|Figure|Table|Unit|Lesson|Section|Topic|चरण|प्रश्न|भाग|अध्याय|उदाहरण)'; const N='(?:\\d+|[A-Za-z]|one|two|three|four|five|six|seven|eight|nine|ten)'; const a=new RegExp(`(?:^|\\n)\\s*(?:\\*\\*)?(${L})\\s+${N}(?:\\s*[:.)]|\\s+[-–—])`,'i').exec(tail); const b=new RegExp(`^(?:\\*\\*)?(${L})\\s+${N}(?:\\s*[:.)]|\\s+[-–—])`,'i').exec(head); if ((a&&b&&a[1].toLowerCase()===b[1].toLowerCase())||(/(?:^|\n)\s*Q\.?\d+[.)]\s/.test(tail)&&/^Q\.?\d+[.)]\s/.test(head))||(/(?:^|\n)\s*\*\*[^*\n]{1,40}:\*\*/.test(tail)&&/^\*\*[^*\n]{1,40}:\*\*/.test(head))||(/(?:^|\n)\s*(?:Pros|Advantages):/.test(tail)&&/^(?:Cons|Disadvantages):/.test(head))||(/(?:^|\n)\s*(?:Q|Question):/.test(tail)&&/^(?:A|Answer):/.test(head))||(/(?:^|\n)\s*Note:/.test(tail)&&/^Warning:/.test(head))||(/(?:^|\n)\s*Ans:/.test(tail)&&/^Ans:/.test(head))||(/(?:^|\n)\s*\d{1,3}:\s/.test(tail)&&/^\d{1,3}:\s/.test(head))||(/(?:^|\n)\s*(?:First|Firstly)[,:]?\s/.test(tail)&&/^(?:Second|Secondly)[,:]?\s/.test(head))) return `${tail}\n${head}`; } // P51B17-A labels
+  // P51B15-A mirror: labelled sections.
+  if (!/^\s/.test(text)) { let c, d; const L='(?:Step|Part|Chapter|Question|Example|Case|Method|Day|Level|Rule|Note|Figure|Table|Unit|Lesson|Section|Topic|चरण|प्रश्न|भाग|अध्याय|उदाहरण)'; const N='(?:\\d+|[A-Za-z]|one|two|three|four|five|six|seven|eight|nine|ten)'; const a=new RegExp(`(?:^|\\n)\\s*(?:\\*\\*)?(${L})\\s+${N}(?:\\s*[:.)]|\\s+[-–—])`,'i').exec(tail); const b=new RegExp(`^(?:\\*\\*)?(${L})\\s+${N}(?:\\s*[:.)]|\\s+[-–—])`,'i').exec(head); if ((a&&b&&a[1].toLowerCase()===b[1].toLowerCase())||(/(?:^|\n)\s*Q\.?\d+[.)]\s/.test(tail)&&/^Q\.?\d+[.)]\s/.test(head))||(/(?:^|\n)\s*\*\*[^*\n]{1,40}:\*\*/.test(tail)&&/^\*\*[^*\n]{1,40}:\*\*/.test(head))||(/(?:^|\n)\s*(?:Pros|Advantages):/.test(tail)&&/^(?:Cons|Disadvantages):/.test(head))||(/(?:^|\n)\s*(?:Q|Question):/.test(tail)&&/^(?:A|Answer):/.test(head))||(/(?:^|\n)\s*Note:/.test(tail)&&/^Warning:/.test(head))||(/(?:^|\n)\s*Ans:/.test(tail)&&/^Ans:/.test(head))||(/(?:^|\n)\s*\d{1,3}:\s/.test(tail)&&/^\d{1,3}:\s/.test(head))||(/(?:^|\n)\s*(?:First|Firstly)[,:]?\s/.test(tail)&&/^(?:Second|Secondly)[,:]?\s/.test(head))||((c=/(?:^|\n)\s*(Note|Warning|Tip|Example|Caution|Important|Summary|Conclusion):/.exec(tail))&&(d=/^(Note|Warning|Tip|Example|Caution|Important|Summary|Conclusion):/.exec(head))&&c[1].toLowerCase()===d[1].toLowerCase())||(/(?:^|\n)\s*(?:Laabh|लाभ):/.test(tail)&&/^(?:Haani|हानि):/.test(head))||(/(?:^|\n)\s*Finally[,:]?\s/.test(tail)&&/^In conclusion[,:]?\s/.test(head))||(/(?:^|\n)\s*(?:पहला|पहली|Pehla)\s/.test(tail)&&/^(?:दूसरा|दूसरी|Doosra|Dusra)\s/.test(head))) return `${tail}\n${head}`; } // P51B17-A labels P51B18-A
   if (/^\s{2,}\S/.test(text) && (tail.endsWith(':') || /^(?:return|pass|print)\b/.test(head))) return `${tail}\n${text}`;
   if (tail.endsWith(':') && /^(?:mailto|tel):$/i.test(token)) return `${tail}${head}`;
   if (/^[A-Za-z0-9_-]+\.$/.test(token) && /^(?:txt|pdf|py|js|html|css|json|csv|md|docx|xlsx|png|jpg|jpeg|zip)(?:\s|$|[.,;:!?])/i.test(head)) return `${tail}${head}`;
@@ -384,9 +375,7 @@ export function joinContinuation(prefix, continuation) { // P51B9-A P51B11-A
   }
   const digitCut = tail.length >= 2 && /\d/.test(tail.at(-2))
     && /\d/.test(head[0] || '');
-  // FIX43-B/FIX44-B mirror: lowercase after a terminator keeps
-  // one space; a trailing space before the cut is replaced by
-  // the paragraph break, never doubled.
+  // FIX43-B/FIX44-B mirror: terminator spacing.
   if (/[.!?।:;,]$/.test(tail) && head && /[\p{L}\p{N}]/u.test(head[0])
       && !/^\s/.test(text) && !digitCut) {
     if (/[.!?।]$/.test(tail)
@@ -402,7 +391,7 @@ export function joinContinuation(prefix, continuation) { // P51B9-A P51B11-A
     if (/[.!?।]$/.test(tail)) return `${tail}\n\n${head}`;
     return /^\s/.test(text) ? prefix + text : `${tail} ${head}`;
   }
-  // P51B6-A mirror: double space / ellipsis glue.
+  // P51B6-A mirror: spacing.
   if (prefix.endsWith(' ') && text.startsWith(' ')) {
     return prefix + text.replace(/^ +/, '');
   }

@@ -333,6 +333,19 @@ def _markdown_block_join(tail: str, head: str,
 
 
 
+def _same_label(tail: str, head: str) -> bool:
+    # P51B18-A: the same Note:/Warning:/Tip:/Example:/Caution:/
+    # Important:/Summary:/Conclusion: label on both sides
+    # proves a new section, like Ans: -> Ans:.
+    labels = (r"(Note|Warning|Tip|Example|Caution|Important|"
+              r"Summary|Conclusion)")
+    tail_label = re.search(rf"(?:^|\n)\s*{labels}:", tail)
+    head_label = re.match(rf"{labels}:", head)
+    return bool(tail_label and head_label
+                and tail_label.group(1).lower()
+                == head_label.group(1).lower())
+
+
 def _list_indent_join(tail: str, head: str,
                       text: str) -> str | None:
     # P51B13-A: a bare decimal cut ("3." + "14 is pi") was
@@ -417,6 +430,22 @@ def _list_indent_join(tail: str, head: str,
                 or re.search(
                     r"(?:^|\n)\s*(?:First|Firstly)[,:]?\s", tail)
                 and re.match(r"(?:Second|Secondly)[,:]?\s",
+                             head)
+                # P51B18-A: same-label Note/Warning/Tip/Example
+                # sections glued ("Note: thisNote: that") while
+                # Ans:/Note->Warning took their own line; Laabh->
+                # Haani, Finally->In conclusion and Hindi
+                # ordinal sections likewise.
+                or _same_label(tail, head)
+                or re.search(
+                    r"(?:^|\n)\s*(?:Laabh|लाभ):", tail)
+                and re.match(r"(?:Haani|हानि):", head)
+                or re.search(
+                    r"(?:^|\n)\s*Finally[,:]?\s", tail)
+                and re.match(r"In conclusion[,:]?\s", head)
+                or re.search(
+                    r"(?:^|\n)\s*(?:पहला|पहली|Pehla)\s", tail)
+                and re.match(r"(?:दूसरा|दूसरी|Doosra|Dusra)\s",
                              head)):
             _joined = f"{tail}\n{head}"
     return _joined
@@ -482,6 +511,18 @@ def _fence_join(prefix: str, continuation: str) -> str:
     if re.match(r"(?:\t| {2,})\S", text) \
             and not prefix.endswith(("\n", " ")):
         return prefix + "\n" + text
+    # P51B18-A: a block opener cut at its colon glued its body
+    # onto the opener line ("def f():return 1", "while True:
+    # move()") — valid but unreadable, and the body indent was
+    # lost. The opener's own indent + 4 is the body line.
+    _opener = re.search(
+        r"(?:^|\n)([ \t]*)(?:def|class|if|elif|else|for|while|"
+        r"try|except|finally|with)\b[^\n]*:\s*$", prefix)
+    if _opener and re.match(
+            r"(?!(?:else|elif|except|finally)\b)[A-Za-z_#'\"]",
+            text):
+        return prefix.rstrip() + "\n" + _opener.group(1) \
+            + "    " + text
     # Glue exactly where it stopped: a blank line here splits
     # the cut line (range(\n\n10)) into a syntax error.
     if _code_statement_join(prefix, text):
