@@ -186,6 +186,8 @@ def test_titlebar_external_download_and_logo_and_keys():
 
 
 def test_structure_no_junk_no_duplicates():
+    if not (ROOT / ".git").exists():
+        pytest.skip("structure audit needs the git tree (isolated copy has none)")
     tracked = subprocess.check_output(
         ["git", "ls-files"], cwd=ROOT, text=True
     ).splitlines()
