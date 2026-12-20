@@ -71,6 +71,26 @@ async def upload_media(request: Request, file: UploadFile, current_user=Depends(
         kind = ALLOWED_MEDIA.get(extension, (None, []))[0]
         if kind == "image" and not _matches_image_header(contents, extension):
             return "Image content does not match its file extension"
+        if kind == "image":
+            # P51B2-B: header bytes alone let a damaged image in; it
+            # then failed later in every tool that opened it. Decode
+            # once at the door and say so plainly instead.
+            try:
+                import io as _io
+
+                from PIL import Image as _Image
+
+                if not hasattr(_Image, "open"):
+                    return None  # no Pillow here: header check stands
+                with _Image.open(_io.BytesIO(contents)) as _im:
+                    if _im.width * _im.height > 100_000_000:
+                        return ("This image is too large to open "
+                                "(over 100 megapixels).")
+                    _im.load()
+            except Exception:  # noqa: BLE001 — any decode failure is one plain verdict
+                return ("This image file is damaged and cannot be "
+                        "opened. Please choose the picture again, or "
+                        "a different copy of it.")
         return None
 
     filename, extension, contents, detected_mime = await validate_upload_file(

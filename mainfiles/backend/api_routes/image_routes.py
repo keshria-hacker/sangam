@@ -958,13 +958,16 @@ async def describe_image_endpoint(
                 if text:
                     parts.append(text)
         except Exception as exc:  # noqa: BLE001
-            from ..contracts import redact_error_message  # noqa: PLC0415
-
+            # P51B2-B: provider internals (a local engine's raw
+            # error text) are not a customer message. Say what
+            # happened and what to do; never invent a description.
             raise HTTPException(
                 status_code=503,
-                detail="Image description failed (the configured model "
-                       "may not support vision): "
-                       + redact_error_message(str(exc)),
+                detail="Sangam could not describe this image. The "
+                       "model chosen for chat may not be able to "
+                       "see pictures — choose a vision model in "
+                       "Settings, then try again. Nothing was "
+                       "described or guessed.",
             ) from exc
         description = "".join(parts).strip()
         if not description:

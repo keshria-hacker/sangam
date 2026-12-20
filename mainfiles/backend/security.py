@@ -19,9 +19,14 @@ class EncryptionError(Exception):
 def _get_fernet() -> Fernet:
     master_key = settings.MASTER_KEY
     if not master_key:
+        # P51B2-B: plain words — the desktop/start launchers create
+        # this key themselves; a customer should never be handed a
+        # Python command. Fail closed, say what is missing.
         raise EncryptionError(
-            "MASTER_KEY not set. Generate one with: "
-            "python -c \"from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())\""
+            "Sangam's secret-keeping key is not set up yet, so "
+            "this cannot be saved safely. Restart Sangam from its "
+            "normal launcher (it creates the key on first start), "
+            "then try again. Nothing was saved."
         )
     try:
         return Fernet(master_key.encode())
@@ -30,7 +35,10 @@ def _get_fernet() -> Fernet:
         # redacts the word after a labelled colon, which ate "Fernet"
         # and split detail from error.message.
         raise EncryptionError(
-            f"Invalid MASTER_KEY (not a valid Fernet key): {e}") from e
+            "Sangam's secret-keeping key is damaged, so secrets "
+            "cannot be saved or read safely. Nothing was saved. "
+            "Restore the original key from your Sangam backup, "
+            "then restart Sangam.") from e
 
 
 def encrypt_field(plaintext: str) -> bytes:

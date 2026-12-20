@@ -42,7 +42,7 @@ _ET.register_namespace("r", "http://schemas.openxmlformats.org/officeDocument/20
 _XML_SPACE = "{http://www.w3.org/XML/1998/namespace}space"
 
 EXTENSIONS = {"docx": "docx", "xlsx": "xlsx", "pptx": "pptx", "pdf": "pdf",
-              "md": "md", "txt": "txt", "html": "html"}
+              "md": "md", "txt": "txt", "html": "html", "csv": "csv"}
 MEDIA_TYPES = {
     "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -51,6 +51,7 @@ MEDIA_TYPES = {
     "md": "text/markdown; charset=utf-8",
     "txt": "text/plain; charset=utf-8",
     "html": "text/html; charset=utf-8",
+    "csv": "text/csv; charset=utf-8",
 }
 
 
@@ -375,17 +376,45 @@ def generate_html(title, sections=None, rows=None) -> bytes:
     return "\n".join(parts).encode("utf-8")
 
 
+def generate_csv(title, sections=None, rows=None) -> bytes:
+    """P51B2-B: CSV is the plain spreadsheet format a customer asks
+    for by name; it needs no engine. Rows are the table; with no
+    rows, sections become heading/body pairs. A UTF-8 BOM keeps
+    Hindi text readable when Excel opens the file. Cells starting
+    with = + - @ (or tab/CR before them) are prefixed with an
+    apostrophe so spreadsheet apps show the words instead of
+    running them as a formula the user never wrote."""
+    import csv as _csv
+
+    def cell(value):
+        text = "" if value is None else str(value)
+        if text.lstrip("\t\r")[:1] in ("=", "+", "-", "@"):
+            return "'" + text
+        return text
+
+    table = [[cell(c) for c in row] for row in (rows or []) if row]
+    if not table:
+        table = [[cell(title or "Document")]]
+        for sec in sections or []:
+            table.append([cell(sec.get("heading") or ""),
+                          cell(sec.get("body") or "")])
+    buf = io.StringIO()
+    _csv.writer(buf, lineterminator="\r\n").writerows(table)
+    return ("\ufeff" + buf.getvalue()).encode("utf-8")
+
+
 def generate_document(fmt: str, title: str,
                       sections: list[dict] | None = None,
                       rows: list[list] | None = None) -> bytes:
     fmt = (fmt or "").lower()
-    if fmt in ("md", "txt", "html"):
+    if fmt in ("md", "txt", "html", "csv"):
         return {"md": generate_md, "txt": generate_txt,
-                "html": generate_html}[fmt](title, sections, rows)
+                "html": generate_html, "csv": generate_csv}[fmt](
+                    title, sections, rows)
     if fmt not in GENERATORS:
         raise ValueError(
             f"Unsupported format: {fmt}. Sangam can make "
-            "docx, xlsx, pptx, pdf, md, txt and html files.")
+            "docx, xlsx, pptx, pdf, md, txt, html and csv files.")
     if fmt == "xlsx":
         return generate_xlsx(title, rows)
     return GENERATORS[fmt](title, sections)
@@ -539,7 +568,7 @@ def edit_document(fmt: str, data: bytes, find: str,
         raise TypeError("document bytes are required")
     if not data:
         raise ValueError("document is empty")
-    if fmt in ("md", "txt", "html"):
+    if fmt in ("md", "txt", "html", "csv"):
         # P51-C: plain formats edit as text; invalid UTF-8 is a plain
         # error, never a mangled file.
         try:
