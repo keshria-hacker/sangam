@@ -1,5 +1,8 @@
 # Sangam changelog
 
+## Phase 51 batch 23 final (2026-12-20, ZIP tonight)
+Frozen final proof, installer data fix, verification tabs368/journeys37/e2e14, chat/features/design/security depth. Seam first-load 454,413/455,000. Counts 729/4/0.
+
 ## Phase 51 batch 22 (2026-12-20, 8 agents all merged, no push/ZIP yet)
 Chat speed/features/design/frozen/security/docs/installer/verification depth; J13 session-close root cause fixed. Seam first-load 454,469/455,000. Counts 729/4/0.
 

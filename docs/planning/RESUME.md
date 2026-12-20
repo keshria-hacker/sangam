@@ -1,5 +1,8 @@
 # Sangam continuation handoff
 
+## Phase 51 batch 23 FINAL + ZIP (2026-12-20, A/B/C/D/E/G/H merged, F blocked, ZIP 23:00-24:00 IST)
+D frozen final proof fresh SangamData ready23.7s welcome/register201/login/chat/code42/restart6.1s; G installer set-aside data fix 106 tests Windows-unproven; H tabs368 journeys37 e2e14 snake variance honest (0.5b length-loop 2/3, clean 1/3, Continue proved); A/B/C/E depth. F docs blocked execution-risk, docs current to batch22 + this seam. Seam 45 passed + first-load pin 454,413/455,000. Counts 729/4/0. ZIP built from git-tracked files only, exclusion-checked, fresh-unzip verified (see ZIP record in final report). Records P51B23-A/B/C/D/E/G/H.md.
+
 ## Phase 51 batch 22 (2026-12-20, 8 agents all merged, ZIP 23:00-24:00 IST next)
 A dictation speed fix regex cache + depth; B plain-words project/artifact/memory; C artwork AA probe633/633 banner cap pre-paint; D spec destination spellings + frozen current-code proof fresh SangamData register/login/chat/code42/restart; E security; F docs/ZIP exclusion simulation clean; G installer concurrency/junction/verification 90 tests Windows-unproven; H tabs368 journeys37 e2e14/14 J13 root-cause shielded session close fixed. Seam 93 passed + first-load pin 454,469/455,000. Counts 729/4/0. Next final ZIP build from tracked files + fresh-unzip verify + frozen seam proof. Records P51B22-A..H.md.
 
