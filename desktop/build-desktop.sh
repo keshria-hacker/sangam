@@ -15,6 +15,17 @@ if [ ! -x venv-desktop/bin/python ]; then
   python3 -m venv venv-desktop
 fi
 
+# An existing venv from an older attempt can carry a Python the
+# pinned packages cannot build with (the Windows build checks this;
+# the system-python check above never sees the venv). Check the
+# interpreter that will actually build.
+VENV_PYVER="$(venv-desktop/bin/python -c 'import sys; print("%d.%d" % sys.version_info[:2])')"
+echo "Build environment Python: $VENV_PYVER"
+case "$VENV_PYVER" in
+  3.11|3.12) ;;
+  *) echo "BUILD FAILED: the existing venv-desktop uses Python $VENV_PYVER, which cannot build Sangam. Delete the venv-desktop folder, then run this again."; exit 1 ;;
+esac
+
 echo "Installing Sangam + desktop packages (first build takes a while)..."
 venv-desktop/bin/python -m pip install --upgrade pip
 venv-desktop/bin/python -m pip install -r requirements.txt
@@ -34,6 +45,17 @@ if [ ! -d dist/Sangam/_internal ]; then
   echo "BUILD FAILED: dist/Sangam is incomplete (no _internal folder)."
   exit 1
 fi
+# The pieces the first open needs: the UI, the current logo the
+# title bar/splash show, and the window icon. A bundle missing one
+# "built" fine and broke on first open.
+for needed in dist/Sangam/_internal/frontend/index.html \
+              dist/Sangam/_internal/frontend/assets/logo.png \
+              dist/Sangam/_internal/Sangam.ico; do
+  if [ ! -f "$needed" ]; then
+    echo "BUILD FAILED: dist/Sangam is incomplete (missing $needed)."
+    exit 1
+  fi
+done
 EXE_MTIME="$(stat -c %Y dist/Sangam/Sangam 2>/dev/null || stat -f %m dist/Sangam/Sangam)"
 if [ "$EXE_MTIME" -lt "$BUILD_STARTED" ]; then
   echo "BUILD FAILED: dist/Sangam/Sangam is not from this build."

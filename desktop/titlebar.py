@@ -593,8 +593,25 @@ _SPLASH_TEMPLATE = r"""<!DOCTYPE html>
 </main>
 <script>
   function sgApi(){ return (window.pywebview && window.pywebview.api) || null; }
+  /* The splash paints before pywebview injects its API, so an early
+     click on minimize/close used to do nothing at all — the first
+     thing a user tries on a slow start. Queue the call briefly
+     until the bridge exists instead of dropping it. */
+  function sgCall(method, cb){
+    var tries = 0;
+    var attempt = function(){
+      var a = sgApi();
+      if (a && a[method]) {
+        var r = a[method]();
+        if (r && r.then) r.then(cb || function(){}).catch(function(){});
+        return;
+      }
+      if (++tries < 50) setTimeout(attempt, 100);
+    };
+    attempt();
+  }
   document.getElementById('sg-min').addEventListener('click', function(){
-    if (sgApi()) sgApi().minimize_window().catch(function(){});
+    sgCall('minimize_window');
   });
   var sgMax = document.getElementById('sg-max');
   var sgIconMax = sgMax.innerHTML;
@@ -605,18 +622,16 @@ _SPLASH_TEMPLATE = r"""<!DOCTYPE html>
     sgMax.title = maximized ? 'Restore' : 'Maximize';
   };
   sgMax.addEventListener('click', function(){
-    if (sgApi()) sgApi().toggle_maximize()
-      .then(window.__sangamSplashSetMaximized)
-      .catch(function(){});
+    sgCall('toggle_maximize', window.__sangamSplashSetMaximized);
   });
   document.querySelector('.sg-drag').addEventListener('dblclick', function(){
     sgMax.click();
   });
   document.getElementById('sg-close-main').addEventListener('click', function(){
-    if (sgApi()) sgApi().close_window().catch(function(){});
+    sgCall('close_window');
   });
   document.getElementById('sg-close').addEventListener('click', function(){
-    if (sgApi()) sgApi().close_window().catch(function(){});
+    sgCall('close_window');
   });
   window.__sangamSplashStatus = function (text, kind) {
     var el = document.getElementById('sg-status');
