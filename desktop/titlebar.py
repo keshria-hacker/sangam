@@ -83,11 +83,12 @@ TITLEBAR_JS = r"""
     '#sangam-titlebar #sg-close:active{background:#C50F1F;color:#fff}',
     '#sangam-titlebar svg{width:10px;height:10px;flex:none}',
     '.sg-resize{position:fixed;z-index:2147482999}',
-    '.sg-resize[data-dir="n"]{top:0;left:8px;right:8px;height:5px;cursor:ns-resize}',
+    '/* Top edge must sit ABOVE the title bar (z 3000) or the bar\n       swallows it and the window cannot be resized from the top;\n       right inset keeps it clear of min/max/close. */',
+    '.sg-resize[data-dir="n"]{top:0;left:10px;right:146px;height:5px;cursor:ns-resize;z-index:2147483001}',
     '.sg-resize[data-dir="s"]{bottom:0;left:8px;right:8px;height:5px;cursor:ns-resize}',
     '.sg-resize[data-dir="w"]{left:0;top:8px;bottom:8px;width:5px;cursor:ew-resize}',
     '.sg-resize[data-dir="e"]{right:0;top:8px;bottom:8px;width:5px;cursor:ew-resize}',
-    '.sg-resize[data-dir="nw"]{top:0;left:0;width:10px;height:10px;cursor:nwse-resize}',
+    '.sg-resize[data-dir="nw"]{top:0;left:0;width:10px;height:10px;cursor:nwse-resize;z-index:2147483001}',
     '.sg-resize[data-dir="se"]{bottom:0;right:0;width:10px;height:10px;cursor:nwse-resize}',
     '.sg-resize[data-dir="ne"]{top:0;right:0;width:10px;height:10px;cursor:nesw-resize}',
     '.sg-resize[data-dir="sw"]{bottom:0;left:0;width:10px;height:10px;cursor:nesw-resize}',
@@ -122,7 +123,8 @@ TITLEBAR_JS = r"""
   bar.innerHTML =
     '<div class="sg-drag pywebview-drag-region">' +
     '<span class="sg-mark" aria-hidden="true">' +
-    '<img src="/assets/logo.png" alt=""></span>' +
+    '<img src="/assets/logo.png" alt="" ' +
+    'onerror="this.parentNode.textContent=\'S\'"></span>' +
     '<span class="sg-name">Sangam</span></div>' +
     '<div class="sg-controls">' +
     '<button type="button" id="sg-min" aria-label="Minimize" title="Minimize">' +
@@ -233,7 +235,7 @@ TITLEBAR_JS = r"""
   var menuOutside = function (ev) {
     if (menu && !menu.contains(ev.target)) closeMenu();
   };
-  var openMenu = function () {
+  var openMenu = function (atX) {
     closeMenu();
     if (!api()) return;
     /* Two quick right-clicks raced the async prefs fetch and built
@@ -300,6 +302,12 @@ TITLEBAR_JS = r"""
         });
         menu.appendChild(btn);
       });
+      /* Open where the user right-clicked (clamped on-screen),
+         not always at the far left of a wide window. */
+      if (typeof atX === 'number') {
+        menu.style.left = Math.max(8, Math.min(atX,
+          window.innerWidth - 264)) + 'px';
+      }
       document.body.appendChild(menu);
       document.addEventListener('pointerdown', menuOutside, true);
       menuReturnFocus = returnFocus;
@@ -325,7 +333,7 @@ TITLEBAR_JS = r"""
   bar.addEventListener('contextmenu', function (ev) {
     if (ev.target.closest('[role="tab"], .tab-add')) return;  // tabs keep their menu
     ev.preventDefault();
-    openMenu();
+    openMenu(ev.clientX);
   });
 
   // Desktop-only keys (the browser owns these in web mode, so they
@@ -353,6 +361,13 @@ TITLEBAR_JS = r"""
     }
     var mod = ev.ctrlKey || ev.metaKey;
     if (!mod || ev.altKey) return;
+    if ((ev.key.toLowerCase() === 'w' && ev.shiftKey) ||
+        (ev.key.toLowerCase() === 'n' && !ev.shiftKey)) {
+      /* Chrome's close-window / new-window keys: in the desktop
+         app they must not close Sangam or spawn a bare webview
+         window. (Ctrl+Shift+T stays the app's theme toggle.) */
+      ev.preventDefault(); ev.stopPropagation(); return;
+    }
     var tabs = Array.prototype.slice.call(
       bar.querySelectorAll('#tabStrip [role="tab"]'));
     var key = ev.key.toLowerCase();
@@ -472,7 +487,10 @@ TITLEBAR_JS = r"""
   // user clicks them; Sangam itself never leaves this window.
   var externalLink = function (ev) {
     var link = ev.target.closest ? ev.target.closest('a[href]') : null;
-    if (!link || link.hasAttribute('download')) return;
+    if (!link) return;
+    /* A download attribute must not exempt an EXTERNAL link: the
+       webview then navigated Sangam's only window away to the
+       download. Same-origin downloads stay native (below). */
     var url;
     try { url = new URL(link.href, window.location.href); } catch (e) { return; }
     if ((url.protocol === 'http:' || url.protocol === 'https:') &&
