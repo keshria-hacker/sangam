@@ -2782,11 +2782,7 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
 
 .composer-controls{display:flex; align-items:center; gap:var(--space-4); padding:var(--space-2) var(--space-1) 0; flex-wrap:wrap; position:relative;}
 
-/* FIX47-A: phone model button spent ~38px on padding/gaps/status dot,
-   truncating the name to "Mock (sm…" at 390px while More/Format words
-   are deliberate (FIX3-WB). Tighten the button itself and drop the
-   status dot (state stays in the dropdown/title); name gets the width.
-   Composer height unchanged. */
+/* FIX47-A */
 @media(max-width:560px){
   .composer-controls .model-selector-btn{gap:var(--space-2);
     padding-inline:var(--space-3)}
@@ -5521,11 +5517,7 @@ li.thinking-step-done .thinking-step-text{color:var(--text-tertiary);}
    by the scrollbar's 8px when async content made it scrollable,
    rewrapping text under the reader. Reserve the gutter always. */
 .tool-view-body,.chat-scroll,.settings-body,.chat-history{scrollbar-gutter:stable;}
-/* Library/Reference/Extensions card walls (48k-60k chars of text,
-   8k-26k px tall) laid out in full on every tab switch: Skills switch
-   measured 499ms with a 469ms long task, Extensions 304ms. Off-screen
-   cards skip layout/paint until scrolled near; intrinsic size keeps
-   the scrollbar honest. */
+/* Card walls: skip off-screen layout */
 .lib-card,.sg-card{content-visibility:auto;contain-intrinsic-size:auto 15rem;}
 /* FIX29-C: one-column cards are taller (Skills median 348px at
    390px); a 240px placeholder made off-screen controls measure
@@ -5616,11 +5608,7 @@ li.thinking-step-done .thinking-step-text{color:var(--text-tertiary);}
 @media (max-width:640px){
   .composer-controls{min-height:4.875rem;align-content:flex-start;}
 }
-/* Knowledge: the section tab row is assembled after first paint and
-   pushed the open panel down 79px on phones (CLS 0.053 on every
-   Knowledge screen). The shell now renders a same-height reserve
-   that assembly removes; stats chips settle at 65px on phones,
-   taller than the round-3 2rem reserve. */
+/* Knowledge tab-row reserve (CLS) */
 .kn-tabs-reserve{height:2.5rem;}
 @media (pointer:coarse){
   .kn-tabs-reserve{height:2.75rem;}
@@ -6181,11 +6169,7 @@ input[type="range"]{accent-color:var(--accent);}
 .file-chip{max-width:280px;}
 .file-chip-info{flex:1 1 auto;}
 
-/* FIX13-CHATBOX: reference-standard rebuild (docs/planning/fix13/
-   REFERENCE-SPECS.md). One grid, Send alone in the corner, menus as
-   single-column lists that never clip, deliberate placement for
-   every control. Desktop/tablet (>=641px) unless noted; the phone
-   layout the owner called okay is protected. */
+/* FIX13-CHATBOX */
 
 /* 1. One alignment grid: message text sat at x381-1169 while the */
 @media (min-width:641px){
@@ -6531,11 +6515,7 @@ input[type="range"]{accent-color:var(--accent);}
   .tab{min-height:36px;font-size:var(--text-sm);}
   .tab-add{width:36px;height:36px;}
 }
-/* Message/welcome edge vs composer edge at 641-900px: column
-   padding 14px put the reading edge 2px left of the composer while
-   the right edges matched. Asymmetric inline padding (16 start /
-   14 end, logical so RTL mirrors) puts both edges on the composer
-   grid; desktop >=901px already shared the edge. */
+/* Message/composer edge alignment */
 @media (min-width:641px) and (max-width:900px){
   .chat-column{padding-inline-start:var(--space-8);
     padding-inline-end:var(--space-7);}
@@ -6575,11 +6555,7 @@ input[type="range"]{accent-color:var(--accent);}
    A named raised surface with the organising hairline. */
 .file-chip{background:var(--bg-surface);border-color:var(--border);}
 
-/* 2. One icon scale in the row. Measured before: model chevron
-   9px, More/Format glyphs 11px, attach/sources/Send 13px — three
-   sizes in one row reads as random. Leading glyphs 13px,
-   chevrons 10px, Send/Stop arrow 15px in its 36px circle
-   (reference send glyph is the largest mark in the row). */
+/* 2. One icon scale in the row */
 @media (min-width:641px){
   .composer-controls>.pill-control>i:first-child{font-size:var(--text-sm);}
   .composer-controls .model-selector-btn .fa-chevron-down,
