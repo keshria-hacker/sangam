@@ -1327,7 +1327,21 @@ DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
             r"|\bstep\s+crypto\s+decrypt\b"
             r"|\bopenssl\s+(?:pkeyutl|rsautl)\b[^;&|]*"
             r"-decrypt\b"
-            r"|\bopenssl\s+enc\s+(?:-d|--decrypt)\b"),
+            r"|\bopenssl\s+enc\s+(?:-d|--decrypt)\b"
+            # P51B22-E: the next credential twins — gdb/
+            # Octave/gnuplot histories (the shell-history
+            # twin), WireGuard interface config (private
+            # key inside), and Consul/Nomad/Boundary token
+            # files (the vault-token twin). Listing and
+            # public keys stay allowed (ls /etc/wireguard,
+            # ~/.wireguard/publickey, .lesshst/recent-file
+            # privacy files deliberately left, b19 line).
+            r"|\b(?:cat|head|tail|strings|base64|xxd|od|cp|mv)\b"
+            r"[^;&|]*(?:\.gdb_history\b|\.octave_hist\b"
+            r"|\.gnuplot_history\b"
+            r"|/etc/wireguard/[^;&|]*\.conf\b"
+            r"|\.consul-token\b|\.nomad-token\b"
+            r"|\.boundary-token\b)"),
         "Fetching or uploading a secret would hand it to the "
         "model, the transcript or a remote host. It is never "
         "an agent action.",

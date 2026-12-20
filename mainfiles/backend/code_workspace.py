@@ -676,6 +676,24 @@ _SECRET_PATTERNS = [
         r"|\bmfa\.[A-Za-z0-9_\-]{20,}"
         r"|\bxoxe-1-[A-Za-z0-9\-]{10,}"
         r"|\bprivate_(?=[A-Za-z0-9_\-]*\d)[A-Za-z0-9_\-]{24,}"
+        # P51B22-E parity: LangSmith lsv2_pt_/lsv2_sk_, Pushbullet
+        # o. token, ntfy tk_, New Relic NRAL-/NRAA- (NRAK- was
+        # known; NRJS- browser key is a public half, left), Plaid
+        # access-<env>-<uuid>, Revolut oa_prod_/oa_sand_,
+        # Databento db- rode through every list; Telnyx KEY<hex48>
+        # passed both redactors (memory/code knew it), Mercury
+        # secret-token: passed the code gate. Public halves left:
+        # Langfuse pk-lf-, reCAPTCHA 6L, Square sq0idp-,
+        # Flutterwave FLWPUBK-, Mailgun pubkey-, Stripe pk_live_.
+        r"|\blsv2_(?:pt|sk)_[A-Za-z0-9_\-]{20,}"
+        r"|\bo\.(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{30,}\b"
+        r"|\btk_(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{20,}"
+        r"|\bNR(?:AL|AA)-[A-Za-z0-9_\-]{20,}"
+        r"|\baccess-(?:sandbox|development|production)-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b"
+        r"|\boa_(?:prod|sand)_[A-Za-z0-9_\-]{20,}"
+        r"|\bdb-(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{28,}"
+        r"|\bKEY[0-9a-f]{48}\b"
+        r"|\bsecret-token:[A-Za-z0-9_\-]{20,}"
         r"|://:[^/\s@]+@")),
     ("bearer-token", re.compile(
         r"(?i)Bearer\s+[A-Za-z0-9\-._~+/=]{20,}")),
