@@ -2137,6 +2137,34 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "Sending money or a message is hard to undo — "
         "confirm the recipient first.",
     ),
+    (
+        # P51B27-E: Stripe payment_links / checkout sessions
+        # and Razorpay payment_links POSTs (CLI twins covered),
+        # Cashfree payout requestTransfer (money out) and
+        # MSG91 email/send were allow-tier beside covered
+        # charges/orders/SMS twins. Reads stay allowed.
+        "shell-guard/message-spend-b27",
+        re.compile(
+            r"\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:api\.stripe\.com/[^;&|]*/(?:payment_links"
+            r"|checkout/sessions)\b"
+            r"|api\.razorpay\.com/[^;&|]*/payment_links\b"
+            r"|(?:api|payout-api)\.cashfree\.com/[^;&|]*/"
+            r"(?:payout|requestTransfer)\b"
+            r"|api\.msg91\.com/[^;&|]*/email/send\b)"
+            r"[^;&|]*(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)[^;&|]*"
+            r"(?:api\.stripe\.com/[^;&|]*/(?:payment_links"
+            r"|checkout/sessions)\b"
+            r"|api\.razorpay\.com/[^;&|]*/payment_links\b"
+            r"|(?:api|payout-api)\.cashfree\.com/[^;&|]*/"
+            r"(?:payout|requestTransfer)\b"
+            r"|api\.msg91\.com/[^;&|]*/email/send\b)"),
+        "Creating a payment link/checkout, sending money "
+        "or sending email is hard to undo — confirm the "
+        "recipient first.",
+    ),
 ]
 
 # P51B2-C: safe mentions (one echo/grep/cat segment, no
