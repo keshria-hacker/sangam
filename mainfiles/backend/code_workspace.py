@@ -506,7 +506,26 @@ _SECRET_PATTERNS = [
         r"|\b[0-9a-f]{24}:[0-9a-f]{64}\b"
         r"|\bpa-(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{24,}"
         r"|\bpscale_(?:tkn|pw|oauth)_[A-Za-z0-9_-]{20,}"
-        r"|\bNR(?:AK|AA)-[A-Z0-9]{20,}")),
+        r"|\bNR(?:AK|AA)-[A-Z0-9]{20,}"
+        # P51B15-E: the b15 shapes passed the gate —
+        # Apify, Honeycomb, LaunchDarkly sdk-<uuid>,
+        # Dropbox sl., dbt, Luma, Instagram, Browserbase,
+        # WooCommerce ck_/cs_, HubSpot pat-na, PubNub,
+        # Google refresh 1// and the empty-user DSN
+        # (redis://:pass@ — only user:pass was known).
+        r"|\bapify_api_[A-Za-z0-9_-]{20,}"
+        r"|\bhc(?:aik|axi)_[A-Za-z0-9_-]{20,}"
+        r"|\bsdk-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b"
+        r"|\bsl\.(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{40,}"
+        r"|\bdbt[cu]_[A-Za-z0-9_-]{20,}"
+        r"|\bluma-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b"
+        r"|\bIGQVJ[A-Za-z0-9_-]{20,}"
+        r"|\bbb_live_[A-Za-z0-9_-]{16,}"
+        r"|\b(?:ck|cs)_[0-9a-f]{40}\b"
+        r"|\bpat-(?:na|eu|ap)\d-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b"
+        r"|\b(?:pub|sub|sec)-c-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b"
+        r"|\b1//[A-Za-z0-9_-]{20,}"
+        r"|://:[^/\s@]+@")),
     ("bearer-token", re.compile(
         r"(?i)Bearer\s+[A-Za-z0-9\-._~+/=]{20,}")),
 ]

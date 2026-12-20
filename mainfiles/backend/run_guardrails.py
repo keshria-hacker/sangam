@@ -1185,6 +1185,142 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "is hard to undo — confirm the recipient/target "
         "first.",
     ),
+    (
+        # P51B15-E: the next twins, all allow-tier at base —
+        # campaign/message APIs beyond b9-b14 (MailerLite,
+        # GetResponse, AWeber, ActiveCampaign, Omnisend,
+        # Drip, EmailOctopus campaign sends; Bandwidth,
+        # SignalWire, Kaleyra, 360dialog, WATI messages;
+        # Pushwoosh/Airship push; Crisp/Drift/Zendesk
+        # replies — email and messages never auto-send),
+        # publish APIs (Tumblr, Pinterest, TikTok, Vimeo,
+        # Telegra.ph, write.as, Render deploy hook), spend
+        # APIs (Affirm, Afterpay, Revolut, Mercury,
+        # Robinhood, CoinDCX, WazirX, Delta, HTX, BingX,
+        # CCAvenue, Fyers, AliceBlue orders/transfers),
+        # automation-activation twins (GitHub/GitLab/
+        # CircleCI/Buildkite dispatch, Netlify/Vercel build
+        # hooks, gh workflow run, glab ci run, Airflow
+        # trigger/unpause, Prefect/Dagster/n8n/Temporal run
+        # — automations never auto-activate), and delete
+        # twins (Supabase/Neon/Turso/PlanetScale project or
+        # database delete, OCI instance terminate,
+        # winget/choco/scoop uninstall — the apt/brew
+        # twins). Reads stay allowed: GET endpoints,
+        # workflow/dag/project/database list+view, winget
+        # list/show.
+        "shell-guard/email-spend-publish-delete-b15",
+        re.compile(
+            r"\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:api\.mailerlite\.com/[^;&|]*/campaigns\b"
+            r"|api\.getresponse\.com/[^;&|]*/newsletters\b"
+            r"|api\.aweber\.com/[^;&|]*/broadcasts\b"
+            r"|api\.activecampaign\.com/[^;&|]*/campaigns\b"
+            r"|api\.omnisend\.com/[^;&|]*/campaigns\b"
+            r"|api\.drip\.com/[^;&|]*/broadcasts\b"
+            r"|emailoctopus\.com/api/[^;&|]*/campaigns\b"
+            r"|api\.bandwidth\.com/[^;&|]*/messages\b"
+            r"|api\.signalwire\.com/[^;&|]*/Messages\b"
+            r"|api\.kaleyra\.io/[^;&|]*/messages\b"
+            r"|360dialog\.io/[^;&|]*/messages\b"
+            r"|wati\.io/[^;&|]*/sendSessionMessage\b"
+            r"|api\.pushwoosh\.com/[^;&|]*/createMessage\b"
+            r"|urbanairship\.com/api/push\b"
+            r"|api\.crisp\.chat/[^;&|]*/message\b"
+            r"|api\.drift\.com/[^;&|]*/messages\b"
+            r"|api\.zendesk\.com/api/v2/tickets/[^;&|]*/comments\b"
+            r"|api\.tumblr\.com/[^;&|]*/posts\b"
+            r"|api\.pinterest\.com/[^;&|]*/pins\b"
+            r"|tiktokapis\.com/[^;&|]*/post/publish\b"
+            r"|api\.vimeo\.com/me/videos\b"
+            r"|api\.telegra\.ph/createPage\b"
+            r"|write\.as/api/posts\b"
+            r"|api\.render\.com/deploy\b"
+            r"|api\.affirm\.com/[^;&|]*/charges\b"
+            r"|api\.afterpay\.com/[^;&|]*/payments\b"
+            r"|api\.revolut\.com/[^;&|]*/transfer\b"
+            r"|api\.mercury\.com/[^;&|]*/transactions\b"
+            r"|api\.robinhood\.com/orders\b"
+            r"|api\.coindcx\.com/[^;&|]*/orders/create\b"
+            r"|api\.wazirx\.com/[^;&|]*/order\b"
+            r"|api\.delta\.exchange/[^;&|]*/orders\b"
+            r"|api\.htx\.com/[^;&|]*/order/orders/place\b"
+            r"|api\.bingx\.com/[^;&|]*/trade/order\b"
+            r"|ccavenue\.com/[^;&|]*/DoWebTrans\b"
+            r"|api\.fyers\.in/[^;&|]*/orders\b"
+            r"|aliceblueonline\.com/[^;&|]*/placeOrder\b"
+            r"|api\.github\.com/repos/[^;&|]*/dispatches\b"
+            r"|gitlab\.com/api/v4/projects/[^;&|]*/trigger/pipeline\b"
+            r"|circleci\.com/api/[^;&|]*/pipeline\b"
+            r"|api\.buildkite\.com/[^;&|]*/builds\b"
+            r"|api\.netlify\.com/[^;&|]*/builds\b"
+            r"|api\.vercel\.com/[^;&|]*/integrations/deploy\b)"
+            r"[^;&|]*(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)[^;&|]*"
+            r"(?:api\.mailerlite\.com/[^;&|]*/campaigns\b"
+            r"|api\.getresponse\.com/[^;&|]*/newsletters\b"
+            r"|api\.aweber\.com/[^;&|]*/broadcasts\b"
+            r"|api\.activecampaign\.com/[^;&|]*/campaigns\b"
+            r"|api\.omnisend\.com/[^;&|]*/campaigns\b"
+            r"|api\.drip\.com/[^;&|]*/broadcasts\b"
+            r"|emailoctopus\.com/api/[^;&|]*/campaigns\b"
+            r"|api\.bandwidth\.com/[^;&|]*/messages\b"
+            r"|api\.signalwire\.com/[^;&|]*/Messages\b"
+            r"|api\.kaleyra\.io/[^;&|]*/messages\b"
+            r"|360dialog\.io/[^;&|]*/messages\b"
+            r"|wati\.io/[^;&|]*/sendSessionMessage\b"
+            r"|api\.pushwoosh\.com/[^;&|]*/createMessage\b"
+            r"|urbanairship\.com/api/push\b"
+            r"|api\.crisp\.chat/[^;&|]*/message\b"
+            r"|api\.drift\.com/[^;&|]*/messages\b"
+            r"|api\.zendesk\.com/api/v2/tickets/[^;&|]*/comments\b"
+            r"|api\.tumblr\.com/[^;&|]*/posts\b"
+            r"|api\.pinterest\.com/[^;&|]*/pins\b"
+            r"|tiktokapis\.com/[^;&|]*/post/publish\b"
+            r"|api\.vimeo\.com/me/videos\b"
+            r"|api\.telegra\.ph/createPage\b"
+            r"|write\.as/api/posts\b"
+            r"|api\.render\.com/deploy\b"
+            r"|api\.affirm\.com/[^;&|]*/charges\b"
+            r"|api\.afterpay\.com/[^;&|]*/payments\b"
+            r"|api\.revolut\.com/[^;&|]*/transfer\b"
+            r"|api\.mercury\.com/[^;&|]*/transactions\b"
+            r"|api\.robinhood\.com/orders\b"
+            r"|api\.coindcx\.com/[^;&|]*/orders/create\b"
+            r"|api\.wazirx\.com/[^;&|]*/order\b"
+            r"|api\.delta\.exchange/[^;&|]*/orders\b"
+            r"|api\.htx\.com/[^;&|]*/order/orders/place\b"
+            r"|api\.bingx\.com/[^;&|]*/trade/order\b"
+            r"|ccavenue\.com/[^;&|]*/DoWebTrans\b"
+            r"|api\.fyers\.in/[^;&|]*/orders\b"
+            r"|aliceblueonline\.com/[^;&|]*/placeOrder\b"
+            r"|api\.github\.com/repos/[^;&|]*/dispatches\b"
+            r"|gitlab\.com/api/v4/projects/[^;&|]*/trigger/pipeline\b"
+            r"|circleci\.com/api/[^;&|]*/pipeline\b"
+            r"|api\.buildkite\.com/[^;&|]*/builds\b"
+            r"|api\.netlify\.com/[^;&|]*/builds\b"
+            r"|api\.vercel\.com/[^;&|]*/integrations/deploy\b)"
+            r"|\brender\s+deploys\s+create\b"
+            r"|\bheroku\s+releases:create\b"
+            r"|\bsupabase\s+projects\s+delete\b"
+            r"|\bneonctl\s+projects\s+delete\b"
+            r"|\bturso\s+db\s+destroy\b"
+            r"|\bpscale\s+database\s+delete\b"
+            r"|\boci\s+compute\s+instance\s+terminate\b"
+            r"|\b(?:winget|choco|scoop)\s+uninstall\b"
+            r"|\bgh\s+workflow\s+run\b"
+            r"|\bglab\s+ci\s+run\b"
+            r"|\bairflow\s+dags\s+(?:trigger|unpause)\b"
+            r"|\bprefect\s+deployment\s+run\b"
+            r"|\bdagster\s+job\s+launch\b"
+            r"|\bn8n\s+execute\b"
+            r"|\btemporal\s+workflow\s+start\b"),
+        "Sending email or a message, spending, publishing, "
+        "starting an automation/workflow or deleting a "
+        "project/database/app is hard to undo — confirm "
+        "the recipient/target first.",
+    ),
 ]
 
 # P51B2-C: safe mentions (one echo/grep/cat segment, no

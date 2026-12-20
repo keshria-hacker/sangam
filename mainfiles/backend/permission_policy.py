@@ -1031,7 +1031,44 @@ DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
             r"|\bconsul\s+kv\s+get\b|\bnomad\s+var\s+get\b"
             r"|\betcdctl\s+get\b"
             r"|\bpulumi\s+config\b[^;&|]*--show-secrets\b"
-            r"|\bage\s+(?:-d|--decrypt)\b"),
+            r"|\bage\s+(?:-d|--decrypt)\b"
+            # P51B15-E: the next credential twins — CLI
+            # config files that hold a live token/password
+            # (sops/age identity keys, rclone remote
+            # passwords, Netlify/doctl/Fly/Supabase/Railway/
+            # Stripe/Databricks/OpenStack/Aliyun/Tencent/
+            # Argo CD/Helm/SnowSQL configs — the
+            # .terraformrc twin), lpass show/export (the
+            # pass show twin), rclone config show (obscured
+            # passwords, reversibly), terraform/tofu output
+            # with an argument (plain output masks sensitive
+            # values; -json or a name prints them raw) and
+            # pulumi stack output --show-secrets (the
+            # pulumi config twin). Listing names (ls of the
+            # config dir, lpass ls, plain terraform/pulumi
+            # output, rclone listremotes) stays allowed.
+            r"|\b(?:cat|head|tail|strings|base64|xxd|od|cp|mv)\b"
+            r"[^;&|]*(?:\.config/sops/age/keys\.txt"
+            r"|\.config/age/keys\.txt"
+            r"|\.config/rclone/rclone\.conf"
+            r"|\.config/netlify/config\.json"
+            r"|\.config/doctl/config\.yaml"
+            r"|\.fly/config\.yml"
+            r"|\.supabase/access-token"
+            r"|\.railway/config\.json"
+            r"|\.config/stripe/config\.toml"
+            r"|\.databrickscfg"
+            r"|\.config/openstack/clouds\.yaml"
+            r"|\.aliyun/config\.json"
+            r"|\.tccli/[^/\s'\"]+\.credential"
+            r"|\.config/argocd/config"
+            r"|\.config/helm/repositories\.yaml"
+            r"|\.snowsql/config)(?:\s|;|$|'|\")"
+            r"|\blpass\s+(?:show|export)\b"
+            r"|\brclone\s+config\s+show\b"
+            r"|\b(?:terraform|tofu)\s+output\s+\S"
+            r"|\bpulumi\s+stack\s+output\b[^;&|]*"
+            r"--show-secrets\b"),
         "Fetching or uploading a secret would hand it to the "
         "model, the transcript or a remote host. It is never "
         "an agent action.",
