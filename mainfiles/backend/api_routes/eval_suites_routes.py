@@ -1211,7 +1211,8 @@ async def evaluate_proposal(suite_id: str, proposal_id: str,  # noqa: PLR0915 â€
         _pat_egress_guard(request, "send eval material to a judge model")
     if judge_model and not payload.confirm_judge_egress:
         raise HTTPException(status_code=422,
-                            detail="Confirm judge egress to use a judge model.")
+                            detail="Tick confirm first â€” this sends your test "
+                       "material to the judge model.")
     prompt = await _owned_prompt(db, proposal.prompt_id, user.id)
     model = payload.model.strip()
     cases = await _suite_cases(db, suite.id)
