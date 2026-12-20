@@ -72,7 +72,11 @@ _DATE_FORMATS = ("%Y-%m-%d",
                  # P51B17-B: "15/Aug/2026" charted as
                  # categories while "15-Aug-2026" made a
                  # date line.
-                 "%d/%b/%Y", "%d/%B/%Y")
+                 "%d/%b/%Y", "%d/%B/%Y",
+                 # P51B18-B: month-first dash / ISO dot
+                 # ("Aug-15-2026", "2026.08.15") charted as
+                 # categories while day-first twins were dates.
+                 "%b-%d-%Y", "%B-%d-%Y", "%Y.%m.%d")
 # P51B10-B: a Hindi date column ("15 अगस्त 2026") likewise.
 _HINDI_MONTH_NUMBERS = {
     "जनवरी": 1, "फ़रवरी": 2, "फरवरी": 2, "मार्च": 3,

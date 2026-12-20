@@ -535,6 +535,23 @@ _SECRET_PATTERNS = [
     re.compile(r"\b[\w\-]+:(?:production|development)\.[0-9a-f]{32,}\b"),
     re.compile(r"\bsk_(?=[A-Za-z0-9]*\d)(?=[A-Za-z0-9]*[A-Z])(?=[A-Za-z0-9]*[a-z])[A-Za-z0-9]{32,}\b"),
     re.compile(r"\bS=s\d+:U=[A-Za-z0-9]+:E=[0-9a-f]+:C=[0-9a-f]+:P=\d+:A=[\w\-]+:V=\d+:H=[0-9a-f]{32,}\b"),
+    # P51B18-E: bare shapes that rode through every list —
+    # Scaleway SCWSECRET-, New Relic NRAK-, Dynatrace
+    # dt0c01., Airtable pat<14>.<hex64>, WooCommerce
+    # ck_/cs_, Sourcegraph sgp_, Harness pat.<uuid>.,
+    # Cloudflare origin-CA v1.0-; plus SSN/IBAN bare
+    # forms (memory defense and the gate already knew
+    # them, logs/errors stored them whole). Mirrored.
+    re.compile(r"\bSCWSECRET-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b"),
+    re.compile(r"\bNRAK-[A-Za-z0-9]{20,}\b"),
+    re.compile(r"\bdt0c01\.[A-Za-z0-9_\-]{16,}\.[A-Za-z0-9_\-]{32,}\b"),
+    re.compile(r"\bpat[A-Za-z0-9]{14}\.[0-9a-f]{64}\b"),
+    re.compile(r"\b(?:ck|cs)_[0-9a-f]{32,}\b"),
+    re.compile(r"\bsgp_[0-9a-f]{32,}\b"),
+    re.compile(r"\bpat\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.[0-9a-f]{16,}\.[0-9a-f]{16,}\b"),
+    re.compile(r"\bv1\.0-[0-9a-f]{32,}-[0-9a-f]{32,}\b"),
+    re.compile(r"\b\d{3}-\d{2}-\d{4}\b"),
+    re.compile(r"\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){3,7}(?:[ ]?[A-Z0-9]{1,3})?\b"),
     # P51B7-E: bare shapes that rode through — Google's new
     # AQ. Gemini key, Databricks dapi PAT, Brevo xkeysib-,
     # PostHog phx_ personal key, LaunchDarkly sdk- and

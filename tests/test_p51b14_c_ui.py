@@ -51,7 +51,7 @@ def test_whole_look_completeness_held():
              + len(re.findall(r"\w+: \[", numbers))
              + len(re.findall(r"'(\w+)'", booleans))
              + len(re.findall(r"'(\w+)'", strings)))
-    assert count == 61, count
+    assert count == 62, count  # P51B18-C: +announcementBannerType
     for key in ("chatDirection", "composerShowTokenCounter",
                 "sidebarWidth", "chatColumnWidth", "customFontFamily"):
         assert key in SAVED

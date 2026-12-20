@@ -29,7 +29,10 @@ Ideas and interaction patterns adapted from public work were reimplemented
 natively; the complete per-path map is `docs/planning/ADAPTED_CODE_REGISTER.md`
 (copied code paths: the vendored files below; adapted ideas: rows A1–A130
 through Phase 51 (no new row since A130), reimplemented natively, with source, licence and notice
-location — see §5 and the register).
+location — see §5 and the register). Rows A131–A136 (fix round 46
+reference toolkits from the 6 UI-reference posts given 2026-12-19)
+extend the register beyond A130; the full 122 given links/projects
+are listed in `docs/planning/ALL_GIVEN_LINKS.md`.
 
 | Library | Version | Vendored as | License |
 | --- | --- | --- | --- |

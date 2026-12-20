@@ -63,8 +63,12 @@ OPEN_TASK_STATUSES = ("todo", "in_progress", "in_review", "blocked")
 # P51B5-B: "Daily@9:00" — the form a person or small model
 # actually writes — was refused while "daily@09:00" worked.
 # Case and a single-digit hour are the same schedule.
+# P51B18-B: "daily 07:00" / "daily at 7:00" — how a person
+# writes it in the journey — was refused while "daily@07:00"
+# worked. Same schedule, plain separator.
 _DAY_TRIGGER_RE = re.compile(
-    r"^(daily|weekdays|weekends)(?:@([01]?\d|2[0-3]):([0-5]\d))?$",
+    r"^(daily|weekdays|weekends)"
+    r"(?:(?:@|\s+at\s+|\s+)([01]?\d|2[0-3]):([0-5]\d))?$",
     re.IGNORECASE)
 
 

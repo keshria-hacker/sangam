@@ -580,6 +580,35 @@ _SECRET_PATTERNS = [
         r"|\b[\w\-]+:(?:production|development)\.[0-9a-f]{32,}\b"
         r"|\bsk_(?=[A-Za-z0-9]*\d)(?=[A-Za-z0-9]*[A-Z])(?=[A-Za-z0-9]*[a-z])[A-Za-z0-9]{32,}\b"
         r"|\bS=s\d+:U=[A-Za-z0-9]+:E=[0-9a-f]+:C=[0-9a-f]+:P=\d+:A=[\w\-]+:V=\d+:H=[0-9a-f]{32,}\b"
+        # P51B18-E parity: the b18 shapes (Scaleway
+        # SCWSECRET-, New Relic NRAK-, Dynatrace dt0c01.,
+        # Airtable pat, WooCommerce ck_/cs_, Sourcegraph
+        # sgp_, Harness pat., Cloudflare v1.0-) rode
+        # through every list; Contentful CFPAT-, Pulumi
+        # pul-, 1Password ops_eyJ, Salesforce 00D..!..
+        # and Ghost <hex24>:<hex64> were redacted from
+        # logs/errors but stored whole / gate-passed here.
+        r"|\bSCWSECRET-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b"
+        r"|\bNRAK-[A-Za-z0-9]{20,}\b"
+        r"|\bdt0c01\.[A-Za-z0-9_\-]{16,}\.[A-Za-z0-9_\-]{32,}\b"
+        r"|\bpat[A-Za-z0-9]{14}\.[0-9a-f]{64}\b"
+        r"|\b(?:ck|cs)_[0-9a-f]{32,}\b"
+        r"|\bsgp_[0-9a-f]{32,}\b"
+        r"|\bpat\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.[0-9a-f]{16,}\.[0-9a-f]{16,}\b"
+        r"|\bv1\.0-[0-9a-f]{32,}-[0-9a-f]{32,}\b"
+        r"|\bCFPAT-[A-Za-z0-9_\-]{20,}"
+        r"|\bpul-[0-9a-f]{40}\b"
+        r"|\bops_eyJ[A-Za-z0-9_\-]{20,}"
+        r"|\b00D[A-Za-z0-9]{12,15}![A-Za-z0-9._\-]{20,}"
+        r"|\b[0-9a-f]{24}:[0-9a-f]{64}\b"
+        # Basic-auth header value and grouped card
+        # number passed the gate (logs/errors/memory
+        # already knew both).
+        r"|[Bb]asic\s+[A-Za-z0-9+/=]{20,}"
+        r"|\b\d{4}[ -]\d{4}[ -]\d{4}[ -]\d{4}\b"
+        r"|\b\d{15,16}\b"
+        r"|\b\d{3}-\d{2}-\d{4}\b"
+        r"|\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){3,7}(?:[ ]?[A-Z0-9]{1,3})?\b"
         r"|://:[^/\s@]+@")),
     ("bearer-token", re.compile(
         r"(?i)Bearer\s+[A-Za-z0-9\-._~+/=]{20,}")),

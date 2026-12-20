@@ -96,6 +96,7 @@ export const LOOK_OPTIONS = {
   // the look, so Paper read Current with messages flipped RTL and
   // saved themes dropped it.
   chatDirection: ['auto', 'ltr', 'rtl'],
+  announcementBannerType: ['info', 'success', 'warning'],
 };
 export const LOOK_NUMBER_RANGES = {
   fontSize: [11, 20], uiScale: [0.9, 1.5], sidebarWidth: [220, 420],

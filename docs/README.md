@@ -5,7 +5,8 @@ state, and how to run it. This page is the map for everything else.
 
 Current state in one line: version 1.0.0, 729 Implemented / 4 Partially
 implemented / 0 Not implemented of 733 requirements, Phases 15–50 and
-fix-and-perfect rounds 1–50 complete. Sangam is not claimed perfect; the
+fix-and-perfect rounds 1–50 complete, Phase 51 in progress (batches
+1–17 merged at `d42941a5`). Sangam is not claimed perfect; the
 owner's laptop and phone retest is the real proof. Wake word is not shipped.
 
 ## Using and running Sangam
@@ -37,6 +38,8 @@ the code and a fresh test run win.
 | Document | What it covers |
 |---|---|
 | [planning/RESUME.md](planning/RESUME.md) | Source of truth for continuation: current state, verified baseline, next steps, gates |
+| [planning/HANDOVER.md](planning/HANDOVER.md) | Complete handover: vision, current state, architecture map, run/test/build, rules, gates, residuals, how another AI refines and returns work |
+| [planning/ALL_GIVEN_LINKS.md](planning/ALL_GIVEN_LINKS.md) | All 122 given links/projects numbered, duplicates counted once, credit pointers |
 | [planning/FEATURE_TRACEABILITY.json](planning/FEATURE_TRACEABILITY.json) | All 733 requirements with status and evidence, including the 4 Partial rows (SG-0095, SG-0184, SG-0189, SG-0676) |
 | [planning/CODEX_PROGRESS.md](planning/CODEX_PROGRESS.md) | Development history and checkpoints |
 | [../CHANGELOG.md](../CHANGELOG.md) | Release changes and upgrade notes |

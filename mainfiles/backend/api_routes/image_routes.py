@@ -164,6 +164,12 @@ async def generate_image_endpoint(
 ):
     """Generate images; returns saved media attachments."""
     _require_image_gen()
+    # P51B18-B: a blank prompt on a no-engine Sangam was told
+    # to set up an engine first — the prompt is the first
+    # thing to fix, whatever the engine state.
+    if not payload.prompt.strip():
+        raise HTTPException(status_code=422,
+                            detail="Describe the image first.")
     # P7-3: budget pre-flight. Hosted image price is unknown before
     # the call (the provider reports it afterwards), so the estimate
     # is honestly unknown; configured local engines are a known zero.

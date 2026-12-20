@@ -29,10 +29,17 @@ local model, your own provider keys, or no model at all.
   ([`docs/planning/FEATURE_TRACEABILITY.json`](docs/planning/FEATURE_TRACEABILITY.json)).
 - Phases 15–50 are complete. After Phase 50, work switched to
   fix-and-perfect rounds 1–50 (testing and fixing the current app, no new
-  features); **round 50 is complete** and is the last fix round. Next in
-  sequence: documentation and structure cleanup and a full ZIP with the
-  desktop app build (done in this tree), then Phase 51+ (features working first, then fuller
-  customization — see [`docs/planning/PHASE51-PLAN.md`](docs/planning/PHASE51-PLAN.md)).
+  features); **round 50 is complete** and is the last fix round.
+  Documentation/structure cleanup and the after-round-50 ZIP with the
+  desktop app build followed, and the owner confirmed the desktop
+  application and chat working (2026-12-20) — not perfect yet.
+  **Phase 51 is now in progress** (features working perfect first,
+  then fuller customization — see
+  [`docs/planning/PHASE51-PLAN.md`](docs/planning/PHASE51-PLAN.md);
+  batches 1–17 merged at `d42941a5`, batch 18 running at last update).
+  Complete handover: [`docs/planning/HANDOVER.md`](docs/planning/HANDOVER.md);
+  all 122 given links/projects:
+  [`docs/planning/ALL_GIVEN_LINKS.md`](docs/planning/ALL_GIVEN_LINKS.md).
 - Round 50 evidence, stated plainly: 11,542 passed-equivalent / 0 genuine
   failures / 112 skipped of 11,679 (delta-verified from round 49; no single
   full rerun is claimed), first load 453,082 B gzipped against a 455,000 B
