@@ -2,6 +2,7 @@
 database.py — async SQLAlchemy engine, session factory, and the Base
 declarative class that models.py builds ORM tables from.
 """
+import asyncio
 import os
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
@@ -111,11 +112,124 @@ def _sqlite_synchronous() -> str | None:
     return None
 
 
+def _force_close_aiosqlite(dbapi_connection: Any) -> None:
+    """Force-close an aiosqlite connection without ``stop()``.
+
+    P51B29-A (J13): aiosqlite < 0.22.1 has no ``Connection.stop()``,
+    so SQLAlchemy's terminate force-close raises NotImplementedError
+    and the pool logs a Traceback. Mirror 0.22.1's stop() (queue a
+    close-and-stop on the connection thread) and interrupt first so
+    a long query does not hold the close queue. Best effort only:
+    this runs while a connection is already being discarded.
+    """
+    driver = (getattr(dbapi_connection, "_connection", None)
+              or getattr(dbapi_connection, "driver_connection", None))
+    if driver is None:
+        return
+    # Interrupt first on every version: stop()/close queue behind
+    # a running query on the connection thread, so without this a
+    # long query holds the discarded connection (and shutdown)
+    # until it finishes on its own.
+    sqlite_conn = getattr(driver, "_connection", None)
+    try:
+        if sqlite_conn is not None:
+            sqlite_conn.interrupt()
+    except Exception:  # noqa: BLE001
+        pass
+    stop = getattr(driver, "stop", None)
+    if callable(stop):
+        try:
+            stop()
+        except Exception:  # noqa: BLE001 — discarding anyway
+            pass
+        return
+    try:
+        driver._running = False
+    except Exception:  # noqa: BLE001
+        pass
+
+    def _close_and_stop() -> Any:
+        conn = getattr(driver, "_connection", None)
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:  # noqa: BLE001
+                pass
+            driver._connection = None
+        # aiosqlite's run() breaks on its sentinel object; returning
+        # it is not enough, so queue it via _stop_running below.
+        return None
+
+    tx = getattr(driver, "_tx", None)
+    if tx is None:
+        _close_and_stop()
+        return
+    try:
+        future = asyncio.get_running_loop().create_future()
+    except RuntimeError:
+        future = None
+    if future is None:
+        # No loop to complete a queued future on (GC/shutdown):
+        # stop the thread and close directly, best effort.
+        stop_running = getattr(driver, "_stop_running", None)
+        if callable(stop_running):
+            try:
+                stop_running()
+            except Exception:  # noqa: BLE001
+                pass
+        _close_and_stop()
+        return
+    tx.put_nowait((future, _close_and_stop))
+    stop_running = getattr(driver, "_stop_running", None)
+    if callable(stop_running):
+        try:
+            stop_running()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def _install_terminate_guard(engine: Any) -> None:
+    """Keep pool terminate from logging a Traceback (J13).
+
+    Reproduced P51B29-A: cancelling a request twice (disconnect +
+    stop/reload) cancels SQLAlchemy's shielded graceful terminate
+    close; it then force-closes and either raises
+    NotImplementedError (aiosqlite < 0.22.1, no stop()) or
+    re-raises CancelledError (aiosqlite >= 0.22.1) — the pool logs
+    either as an ERROR Traceback in the owner's backend log, which
+    is journey J13 failing 13/14. The connection is discarded
+    either way and the original cancellation still propagates from
+    the operation that was cancelled, so terminate itself must not
+    raise: force-close via the shim above and return quietly.
+    """
+    dialect = engine.sync_engine.dialect
+    if getattr(dialect, "driver", None) != "aiosqlite":
+        return
+    if getattr(dialect, "_sangam_terminate_guard", False):
+        return
+    original = dialect.do_terminate
+
+    def do_terminate(dbapi_connection: Any) -> None:
+        try:
+            original(dbapi_connection)
+        except NotImplementedError:
+            _force_close_aiosqlite(dbapi_connection)
+        except asyncio.CancelledError:
+            # Force-close already ran inside terminate; swallowing
+            # here only stops the pool logging a Traceback. The
+            # cancelled operation still raises CancelledError.
+            _force_close_aiosqlite(dbapi_connection)
+
+    dialect.do_terminate = do_terminate
+    dialect._sangam_terminate_guard = True
+
+
 def get_engine():
     """Get or create the async engine (lazy initialization)."""
     global _engine
     if _engine is None:
         _engine = _create_engine()
+        _install_terminate_guard(_engine)  # P51B29-A J13
 
         @event.listens_for(_engine.sync_engine, "connect")
         def _set_sqlite_pragmas(dbapi_connection, connection_record):
@@ -169,8 +283,10 @@ class _ShieldedAsyncSession(AsyncSession):
     session close cancelled mid-flight (client disconnect / reload
     / stop): SQLAlchemy invalidates the pooled aiosqlite
     connection, terminate's graceful close is cancelled, and the
-    force-close path has no aiosqlite ``stop()`` to call on the
-    pinned aiosqlite 0.20, so the pool logs the traceback.
+    force-close path had no aiosqlite ``stop()`` to call on the
+    then-pinned aiosqlite 0.20, so the pool logged the traceback
+    (P51B29-A: pin bumped to 0.22.1 + terminate guard for the
+    re-cancel path shielded close alone cannot cover).
     shielded_session() already protected get_db and the chat
     stream's own sessions (FIX19/FIX21), but ~160 direct
     ``AsyncSessionLocal()`` sites remained unshielded. Shielding

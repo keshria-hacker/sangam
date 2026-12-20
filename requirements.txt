@@ -46,7 +46,7 @@ chromadb>=1.5.0,<2.0.0               # embedded vector DB, no external service n
 sqlalchemy[asyncio]==2.0.51    # [asyncio] extra guarantees greenlet is installed —
                                 # without it, greenlet is only pulled in indirectly and
                                 # can be skipped depending on platform/Python version
-aiosqlite==0.20.0              # async SQLite driver used via SQLAlchemy
+aiosqlite==0.22.1              # async SQLite driver used via SQLAlchemy
 alembic==1.18.5                # database migrations
 
 # --- Utilities ---

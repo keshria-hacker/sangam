@@ -1558,14 +1558,18 @@ async def _renew_run_lease(db: Any, auto_id: str, token: str) -> bool:
 async def _lease_heartbeat(bind: Any, auto_id: str, token: str) -> None:
     """Renew the lease on its own session until cancelled/lost."""
 
-    from sqlalchemy.ext.asyncio import AsyncSession  # noqa: PLC0415
+    # P51B29-A (J13 leftover from P51B22-H): heartbeat sessions
+    # bypassed the factory, so cancelling the heartbeat could
+    # cancel an unshielded close and hit pool terminate. Use the
+    # same shielded session class the factory makes.
+    from .database import _ShieldedAsyncSession  # noqa: PLC0415
 
     try:
         while True:
             await asyncio.sleep(_LEASE_HEARTBEAT_SECONDS)
             try:
-                async with AsyncSession(bind=bind,
-                                        expire_on_commit=False) as db:
+                async with _ShieldedAsyncSession(
+                        bind=bind, expire_on_commit=False) as db:
                     if not await _renew_run_lease(db, auto_id, token):
                         return  # taken over; nothing left to renew
             except Exception as exc:  # noqa: BLE001 — retry next beat
