@@ -370,7 +370,25 @@ def _same_label(tail: str, head: str) -> bool:
               r"Practice|Explanation|Hindi|English|Singular|"
               r"Plural|Present|Past|Active|Passive|Direct|"
               r"Indirect|समस्या|समाधान|सही|गलत|सत्य|असत्य|"
-              r"दिन|रात)")
+              r"दिन|रात|"
+              # P51B22-A: Good/Bad, Hot/Cold, Fast/Slow,
+              # Public/Private, Online/Offline, Strength/
+              # Weakness, Demand/Supply, Profit/Loss,
+              # Teacher/Student and अच्छा/बुरा label pairs
+              # glued while Day/Night took their own line.
+              r"Good|Bad|Hot|Cold|Fast|Slow|High|Low|Big|Small|Easy|"
+              r"Hard|Simple|Complex|Safe|Unsafe|Legal|Illegal|Public|"
+              r"Private|Local|Global|Online|Offline|Digital|Analog|"
+              r"Manual|Automatic|Free|Paid|Open|Closed|Full|Empty|"
+              r"First|Last|Top|Bottom|Left|Right|North|South|East|"
+              r"West|Urban|Rural|Modern|Traditional|Natural|"
+              r"Artificial|Positive|Negative|Strength|Weakness|"
+              r"Strengths|Weaknesses|Opportunity|Threat|"
+              r"Opportunities|Threats|Demand|Supply|Income|Expense|"
+              r"Revenue|Cost|Profit|Loss|Assets|Liabilities|Debit|"
+              r"Credit|Import|Export|Buyer|Seller|Teacher|Student|"
+              r"Doctor|Patient|Father|Mother|Brother|Sister|Husband|"
+              r"Wife|King|Queen|अच्छा|बुरा|गर्म|ठंडा|तेज़|धीमा)")
     tail_label = re.search(rf"(?:^|\n)\s*{labels}:", tail)
     head_label = re.match(rf"{labels}:", head)
     return bool(tail_label and head_label)
@@ -420,7 +438,8 @@ def _list_indent_join(tail: str, head: str,
                   r"Case|Method|Day|Level|Rule|Note|Figure|"
                   r"Table|Unit|Lesson|Section|Topic|Week|Option|"
                   r"Phase|Round|Match|Game|Set|Act|Scene|Verse|"
-                  r"Line|Point|Tip|चरण|प्रश्न|"  # P51B20-A Week/Option
+                  r"Line|Point|Tip|Stanza|Couplet|Hymn|Psalm|"
+                  r"Module|Lecture|Session|चरण|प्रश्न|"  # P51B22-A
                   r"भाग|अध्याय|उदाहरण)")
         # P51B16-A: word-number/letter labels glued too
         # ("Step one: doStep two:", "Section A: xSection B:")

@@ -294,7 +294,12 @@ _GENERIC_HEADINGS = frozenset({
     "basics", "fundamentals", "concepts", "theories",
     "guidelines", "warnings", "precautions", "ingredients",
     "instructions", "directions", "preparation", "timeline",
-    "schedule", "pricing", "reviews", "ratings"})
+    "schedule", "pricing", "reviews", "ratings",
+    # P51B22-A: Sources/Resources/Care/Maintenance/
+    # Troubleshooting/Ideas/Options/Alternatives furniture
+    # earned chips too.
+    "sources", "resources", "care", "maintenance",
+    "troubleshooting", "ideas", "options", "alternatives"})
 _GREETING_RE = re.compile(
     r"^(hi|hello|hey|namaste|good (?:morning|afternoon|evening)|"
     r"thanks|thank you|ok|okay|bye)[!. ]*$", re.IGNORECASE)
@@ -633,9 +638,24 @@ def clean_followups(chips: list[str], last_user: str,
         r"definition batao|aur detail batao|"
         r"phir kya hua|uske baad kya|"
         r"(?:kyun|kaise|kab|kahan) hota hai|"
-        r"galti sudharo|sudhar kar batao)\b|"
+        r"galti sudharo|sudhar kar batao|"
+        # P51B22-A: aasan-shabdon/chhota-karke/tulna/kaaran/
+        # prabhaav/application/board/practice/sawaal/
+        # questions/table-chart-flowchart-bana-do transforms
+        # dropped while saral/sankshep/table-banao twins passed.
+        r"aasan shabdon|chhota karke|tulna batao|"
+        r"kaaran batao|prabhaav batao|application batao|"
+        r"board ke liye|practice karao|sawaal do|"
+        r"questions do|(?:table|chart|flowchart) bana do)\b|"
         r"(?:सरल शब्दों|हिंदी में बताओ|एक लाइन में बताओ|"
-        r"उदाहरण देकर|फायदे बताओ|नोट्स बना दो)")  # P51B20-A P51B21-A  # no word-boundary: vowel signs are not word chars
+        r"उदाहरण देकर|फायदे बताओ|नोट्स बना दो|"
+        # P51B22-A: Hindi aasan-shabdon/tulna/kaaran/mahatva/
+        # upyog/pariksha/abhyaas/sawaal/yaad/trick/talika/
+        # charan-dar-charan transforms dropped likewise.
+        r"आसान शब्दों|तुलना बताओ|कारण बताओ|महत्व बताओ|"
+        r"उपयोग बताओ|परीक्षा के लिए|अभ्यास कराओ|सवाल दो|"
+        r"याद कैसे करूं|ट्रिक बताओ|तालिका बना दो|"
+        r"चरण दर चरण)")  # P51B20-A P51B21-A P51B22-A  # no word-boundary: vowel signs are not word chars
     code_transform = re.compile(
         r"\b(?:debug|optimize|optimise|comments?)\b[^.]*\bcode\b"
         r"|\bcode\b[^.]*\b(?:debug|optimize|optimise|comments?)\b")

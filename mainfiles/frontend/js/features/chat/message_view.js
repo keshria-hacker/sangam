@@ -207,7 +207,6 @@ function wireArtifactActions(element, artifact, { source, chart }) {
   original.type = 'button';
   original.className = 'btn-secondary btn-sm';
   original.textContent = 'Open original revision';
-  // P8-BIG-1 canvas: keep chatting on the left, edit on the right.
   const beside = document.createElement('button');
   beside.type = 'button';
   beside.className = 'btn-secondary btn-sm';
@@ -236,7 +235,6 @@ function wireArtifactActions(element, artifact, { source, chart }) {
     beside.disabled = true;
     try {
       if (!saved) {
-        // Save first (same path as the Save button), then open beside.
         status.textContent = `Saving ${type}…`;
         const path = source ? `/chats/${source.chatId}/messages/${source.messageId}/artifacts/${source.index}` : '/artifacts';
         const payload = source ? {} : { title: chart.title, type: 'chart', content: artifact.content };
@@ -383,7 +381,6 @@ export function ensureThinkingPanel(node, opts = {}) {
     try {
       localStorage.setItem(THINKING_OPEN_KEY, details.open ? '1' : '0');
     } catch { /* private mode: choice lasts this reply only */ }
-    // P50-UI43: paint reasoning deferred while collapsed.
     if (details.open) renderPendingReasoning(section);
   });
   const body = node.querySelector('.msg-body');
@@ -409,7 +406,6 @@ export function addThinkingStatus(node, text) {
   const lastText = list.lastElementChild
     ?.querySelector('.thinking-step-text')?.textContent;
   if (lastText === line) return;
-  // Previous step finished when the next real step begins.
   list.querySelectorAll('li.thinking-step-active').forEach((li) => {
     li.classList.remove('thinking-step-active');
     li.classList.add('thinking-step-done');
@@ -532,7 +528,6 @@ export function setThinkingPhase(node, phase, elapsedSec = null, opts = {}) {
  * showThinking preference hides the reasoning text only; the honest
  * activity steps stay available either way.
  */
-// P50-UI43: collapsed Thinking defers the reasoning render.
 function renderPendingReasoning(section) {
   const contentEl = section.querySelector('.msg-reasoning-content');
   // P51-UI44: Hide means reasoning never paints, even on expand.
@@ -697,7 +692,6 @@ const TOOL_ACTIVITY = {
   undo_action: ['Undoing that for you', null],
   list_extensions: ['Checking your extensions', null],
   run_automation_now: ['Running your automation', null],
-  // ("Git status", "Read file") beside plain neighbours.
   read_file: ['Reading that file', null],
   write_file: ['Writing that file', null],
   edit_file: ['Editing that file', null],
@@ -720,18 +714,18 @@ export function toolActivityLabel(name) {
     || raw.replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
       .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
       .replace(/[_-]+/g, ' ').trim().toLowerCase()
-      .replace(/\b(pdf|url|csv|api|sql|json|xml|html|https|http|ocr|tts|stt|mcp|sms|otp|gst|emi|docx|pptx|xlsx|qr|ip|id|css|ui|os|cpu|gpu|ram|usb|png|jpg|jpeg|svg|mp3|mp4|pc|db|js|ai|aws|gps|ios|rss|pin|sim|upi|nfc|vpn|dns|ssh|smtp|pan|irctc|ifsc|kyc|neft|rtgs|gstin|imap|sftp|ftp|epub|heic|tls|ssl|dhcp|mac|bios|uefi|hdmi|avif|tiff|wav|flac|npm|pnr|crm|gpt|pop|epfo|bsnl|sbi|hdfc|icici|pnb|bob|idfc|rbl|ci|uidai|npci|rbi|sebi|nse|bse|itr|tds|cgpa|sgpa|jee|neet|upsc|ssc|ibps|rrb|nda|pf|esi|hra|ctc|lpa|lic|esic|umang|abha|ntes|cgst|sgst|igst|cbdt|cbic|amfi|mcx|cdsl|nsdl|cred|mca|puc|nhai|oyo)(\d*)\b/g,
+      .replace(/\b(pdf|url|csv|api|sql|json|xml|html|https|http|ocr|tts|stt|mcp|sms|otp|gst|emi|docx|pptx|xlsx|qr|ip|id|css|ui|os|cpu|gpu|ram|usb|png|jpg|jpeg|svg|mp3|mp4|pc|db|js|ai|aws|gps|ios|rss|pin|sim|upi|nfc|vpn|dns|ssh|smtp|pan|irctc|ifsc|kyc|neft|rtgs|gstin|imap|sftp|ftp|epub|heic|tls|ssl|dhcp|mac|bios|uefi|hdmi|avif|tiff|wav|flac|npm|pnr|crm|gpt|pop|epfo|bsnl|sbi|hdfc|icici|pnb|bob|idfc|rbl|ci|uidai|npci|rbi|sebi|nse|bse|itr|tds|cgpa|sgpa|jee|neet|upsc|ssc|ibps|rrb|nda|pf|esi|hra|ctc|lpa|lic|esic|umang|abha|ntes|cgst|sgst|igst|cbdt|cbic|amfi|mcx|cdsl|nsdl|cred|mca|puc|nhai|oyo|ncert|cbse|icse|ugc|aicte|iit|iim|aiims|isro|drdo|ntpc|ongc|iocl|bpcl|hpcl|gail|sail|mtnl|trai|ncdex|bmtc|ksrtc|msrtc|upsrtc|hrtc|apsrtc|tsrtc|gsrtc|rsrtc|wbtc|dtc|iifl|rtc)(\d*)\b/g,
         (w, a, d) => a.toUpperCase() + (d || ''))
       .replace(/\b(you tube|whats app|o auth|wi fi|i phone|git hub|chat gpt|linked in|vs code|mac os|youtube|whatsapp|oauth|wifi|iphone|github|chatgpt|linkedin|paytm|aadhaar|vscode|macos)\b/g,
         (w) => ({ youtube: 'YouTube', whatsapp: 'WhatsApp',
           oauth: 'OAuth', wifi: 'WiFi', iphone: 'iPhone', github: 'GitHub', chatgpt: 'ChatGPT', linkedin: 'LinkedIn', paytm: 'Paytm', aadhaar: 'Aadhaar', vscode: 'VS Code', macos: 'macOS' })[w.replace(' ', '')])
       .replace(/([a-z])3 d\b/g, '$1 3D')
       .replace(/\b3 d\b/g, '3D')
-      .replace(/\b(git lab|digi locker|deep seek|hugging face|docker hub|word press|woo commerce|pay pal|phone pe|one drive|hub spot|red bus|google pay|java script|type script|web p|make my trip|flipkart|swiggy|zomato|razorpay|gmail|claude|gemini|instagram|telegram|spotify|netflix|amazon|kubernetes|python|bluetooth|stack overflow|tensor flow|web assembly|power shell|share point|big basket|jio mart|blinkit|zepto|myntra|meesho|nykaa|croma|airtel|mobikwik|freecharge|ollama|anthropic|terraform|ansible|jenkins|bitbucket|jira|confluence|slack|discord|signal|zoom|outlook|salesforce|zoho|freshdesk|zendesk|shopify|magento|stripe|deno|pnpm|zsh|kotak|canara|bandhan|equitas|ujjivan|google drive|google maps|microsoft teams|play store|app store|zerodha|groww|upstox|google docs|google sheets|google slides|google calendar|microsoft word|microsoft excel|microsoft outlook|apple pay|samsung pay|aarogya setu|ease my trip|trip advisor|cult fit|my fitness pal)\b/g, (w) => w.split(' ').map((x) => x[0].toUpperCase() + x.slice(1)).join('')) // P51B18-A brands IPv6
-      .replace(/\b(angel one|fas tag|digilocker|py pi|postgre SQL|my sqldb|mongo DB|sq lite|graph qlapi|usbc|bhimupi|node JS|next JS|c sharp|f sharp|dot net|open AI|py torch|llama cpp|indus ind|microsoft power point|my gov|pm kisan|booking com|d mart)\b/g, (w) => ({ 'microsoft power point': 'Microsoft PowerPoint', 'my gov': 'MyGov', 'pm kisan': 'PM-KISAN', 'booking com': 'Booking.com', 'd mart': 'DMart', 'py pi': 'PyPI', 'postgre SQL': 'PostgreSQL', 'my sqldb': 'MySQL DB', 'mongo DB': 'MongoDB', 'sq lite': 'SQLite', 'graph qlapi': 'GraphQL API', usbc: 'USB-C', bhimupi: 'BHIM UPI', 'node JS': 'Node.js', 'next JS': 'Next.js', 'c sharp': 'C#', 'f sharp': 'F#', 'dot net': '.NET', 'open AI': 'OpenAI', 'py torch': 'PyTorch', 'llama cpp': 'llama.cpp', 'indus ind': 'IndusInd', digilocker: 'DigiLocker', 'fas tag': 'FASTag', 'angel one': 'Angel One' })[w])
+      .replace(/\b(git lab|digi locker|deep seek|hugging face|docker hub|word press|woo commerce|pay pal|phone pe|one drive|hub spot|red bus|google pay|java script|type script|web p|make my trip|flipkart|swiggy|zomato|razorpay|gmail|claude|gemini|instagram|telegram|spotify|netflix|amazon|kubernetes|python|bluetooth|stack overflow|tensor flow|web assembly|power shell|share point|big basket|jio mart|blinkit|zepto|myntra|meesho|nykaa|croma|airtel|mobikwik|freecharge|ollama|anthropic|terraform|ansible|jenkins|bitbucket|jira|confluence|slack|discord|signal|zoom|outlook|salesforce|zoho|freshdesk|zendesk|shopify|magento|stripe|deno|pnpm|zsh|kotak|canara|bandhan|equitas|ujjivan|google drive|google maps|microsoft teams|play store|app store|zerodha|groww|upstox|google docs|google sheets|google slides|google calendar|microsoft word|microsoft excel|microsoft outlook|apple pay|samsung pay|aarogya setu|ease my trip|trip advisor|cult fit|my fitness pal|google photos|google meet|google classroom|google forms|google keep|google translate|microsoft edge|apple music|apple maps|prime video|jio cinema|share chat|tata motors|reliance jio|vodafone idea|indian railways|delhi metro|axis bank|yes bank|bajaj finance|tata capital|motilal oswal|coin switch|zeb pay|mahindra|sharekhan|binance|kuvera|fyers|mudrex|giottus|bitbns)\b/g, (w) => w.split(' ').map((x) => x[0].toUpperCase() + x.slice(1)).join('')) // P51B18-A brands IPv6
+      .replace(/\b(angel one|fas tag|digilocker|py pi|postgre SQL|my sqldb|mongo DB|sq lite|graph qlapi|usbc|bhimupi|node JS|next JS|c sharp|f sharp|dot net|open AI|py torch|llama cpp|indus ind|microsoft power point|my gov|pm kisan|booking com|d mart|microsoft one note|mx player|co win|mo rth|zee5|et money|wazir x|coin dcx|au finance|bank of baroda|disney hotstar|sony liv)\b/g, (w) => ({ 'microsoft one note': 'Microsoft OneNote', 'mx player': 'MX Player', 'co win': 'CoWIN', 'mo rth': 'MoRTH', zee5: 'ZEE5', 'et money': 'ET Money', 'wazir x': 'WazirX', 'coin dcx': 'CoinDCX', 'au finance': 'AU Finance', 'bank of baroda': 'Bank of Baroda', 'disney hotstar': 'Disney+ Hotstar', 'sony liv': 'SonyLIV', 'microsoft power point': 'Microsoft PowerPoint', 'my gov': 'MyGov', 'pm kisan': 'PM-KISAN', 'booking com': 'Booking.com', 'd mart': 'DMart', 'py pi': 'PyPI', 'postgre SQL': 'PostgreSQL', 'my sqldb': 'MySQL DB', 'mongo DB': 'MongoDB', 'sq lite': 'SQLite', 'graph qlapi': 'GraphQL API', usbc: 'USB-C', bhimupi: 'BHIM UPI', 'node JS': 'Node.js', 'next JS': 'Next.js', 'c sharp': 'C#', 'f sharp': 'F#', 'dot net': '.NET', 'open AI': 'OpenAI', 'py torch': 'PyTorch', 'llama cpp': 'llama.cpp', 'indus ind': 'IndusInd', digilocker: 'DigiLocker', 'fas tag': 'FASTag', 'angel one': 'Angel One' })[w])
       .replace(/\bi pv(\d)\b/g, 'IPv$1').replace(/\bo auth(\d)\b/g, 'OAuth$1').replace(/\bwi fi(\d)\b/g, 'WiFi $1')
       .replace(/([a-z])(\d) fa\b/g, '$1 $2FA').replace(/\bIOS\b/g, 'iOS').replace(/\bmac OS\b/g, 'macOS')
-      .replace(/\b(s3|ec2)\b/g, (w) => w.toUpperCase()); // P51B16-A P51B17-A P51B21-A
+      .replace(/\b(s3|ec2)\b/g, (w) => w.toUpperCase()); // P51B16-A P51B17-A P51B21-A P51B22-A
   return (l && (/^(?:iPhone|iOS|macOS)/.test(l) ? l
     : l[0].toUpperCase() + l.slice(1))) || null;
 }
@@ -1781,7 +1775,6 @@ function wireCopyMessage(button, message, node) {
         const rendered = node?.querySelector('article.assistant-response, .msg-content');
         if (rendered?.innerText?.trim()) text = rendered.innerText.trim();
       }
-      // P50-UI43: an empty reply copied '' and claimed success.
       if (!text.trim()) {
         showToast({ type: 'info', title: 'Nothing to copy' });
         return;
@@ -1841,7 +1834,6 @@ let customActionsFlight = null;
 let customActionsToastAt = 0;
 async function loadCustomActions() {
   if (Date.now() - customActionsCache.at < 30_000) return customActionsCache.actions;
-  // P50-UI43: one shared fetch; failure announced, retried soon.
   customActionsFlight ??= (async () => {
     try {
       const data = await (await apiFetch('/ext/actions-filters')).json();
@@ -1882,7 +1874,6 @@ function wireCustomActions(node, msg) {
         const input = view?.querySelector('[data-chat-field="messageInput"], #messageInput')
           || document.getElementById('messageInput');
         if (!input) return;
-        // P49-UI42: never silently replace a typed draft.
         const next = String(action.prompt).replaceAll('{{CONTENT}}', node._viewedText ?? msg.content);
         if (input.value.trim() && input.value !== next) {
           showToast({ type: 'info', title: 'Your draft was kept',
@@ -2133,7 +2124,6 @@ function buildMessageNode(msg, {
     node.querySelector('.link-msg-btn')?.addEventListener('click', () => copyMessageLink(msg));
     node.querySelector('.share-msg-btn')?.addEventListener('click', () => shareMessage(moreBtn));
     node.querySelector('.export-msg-btn')?.addEventListener('click', () => exportMessage(msg));
-    // SG-0722: save this prompt to the personal prompt library.
     node.querySelector('.save-prompt-msg-btn')?.addEventListener('click', async (event) => {
       const btn = event.currentTarget;
       if (btn.disabled) return; // P51-UI44: one save per click intent
@@ -2286,7 +2276,6 @@ function buildMessageNode(msg, {
         adiv.querySelector(".msg-edit-save").addEventListener("click", doSave);
         adiv.querySelector(".msg-edit-cancel").addEventListener("click", () => { if (editDraftKey) editDrafts.delete(editDraftKey); doCancel(); });
         ta.addEventListener("keydown", function(e) {
-          // P50-UI43: IME composition keys are not Save/Cancel.
           if (e.isComposing || e.keyCode === 229) return;
           // FIX29-A: Alt+Enter is a newline in the composer
           // (FIX28-A) but saved the edit here, sending half-written
@@ -2343,7 +2332,6 @@ function buildMessageNode(msg, {
   const reloadCitations = sources.filter((source) => !isPromptSource(source));
   const reloadArtifacts = Array.isArray(msg.artifacts) ? msg.artifacts : [];
 
-  // P3-58: state strip from session state, never the model.
   const stateStrip = msg.generation?.state_strip;
   const stateStripText = stateStrip && typeof stateStrip.text === 'string'
     ? stateStrip.text.trim() : '';
@@ -2474,13 +2462,11 @@ function buildMessageNode(msg, {
   const regenBtn = node.querySelector('.regenerate-btn');
   regenBtn.addEventListener('click', () => regenerate(msg));
   node.querySelector('.branch-model-btn')?.addEventListener('click', () => branchWithModel(msg));
-  // P8-CHAT-1: edit reply / side chat / ask other models / version pager.
   const refreshAfterPanel = () => {
     // Panels append or edit saved messages; reload this conversation
     // through the same path a reopen uses.
     document.dispatchEvent(new CustomEvent('sangam:reload-active-chat'));
   };
-  // P50-UI43: lazy panel failures say so, never silent.
   const openPanel = async (load, open) => {
     try { open(await load()); } catch {
       showToast({ type: 'error', title: 'Could not open that panel',
@@ -2661,7 +2647,6 @@ function buildMessageNode(msg, {
     }
   });
 
-  // Workflow: this reply's prompt becomes a runnable workflow.
   const wfBtn = node.querySelector('.workflow-msg-btn');
   wfBtn?.addEventListener('click', async () => {
     if (wfBtn.disabled) return;
@@ -2704,13 +2689,11 @@ function buildMessageNode(msg, {
     }
   });
 
-  // Inspect: evidence for this message in the Inspector.
   const inspectBtn = node.querySelector('.inspect-msg-btn');
   inspectBtn?.addEventListener('click', () => openPanel(
     () => import('../inspector/inspector.js'),
     (m) => m.inspectMessage(msg, { origin: moreBtn, subscribeMessages, chatId })));
 
-  // Speak button (voice feature) — toggles to Stop while speaking
   const speakBtn = node.querySelector('.speak-msg-btn');
   if (speakBtn) {
     const baseHtml = speakBtn.innerHTML;
@@ -2748,7 +2731,6 @@ function buildMessageNode(msg, {
     }).catch(() => {});
   }
 
-  // Check/Rewrite: inline panel, never auto-applied.
   function qualityPanel() {
     let panel = node.querySelector('.msg-quality-panel');
     if (!panel) {
@@ -2827,7 +2809,6 @@ function buildMessageNode(msg, {
         + (changes ? `<p>What changed:</p><ul>${changes}</ul>` : '<p>No changes: the text was already plain.</p>')
         + `<button class="msg-action-btn quality-copy-btn" type="button"><i class="fa-regular fa-copy" aria-hidden="true"></i> Copy rewrite</button>`
         + `<p>The original message above is unchanged — copy the rewrite only if you want it.</p></div>`;
-      // SG-0086: final render pass for the rewrite.
       const rewriteArticle = panel.querySelector('.assistant-response');
       if (rewriteArticle) finalizeMarkdownRender(rewriteArticle);
       panel.querySelector('.quality-copy-btn')?.addEventListener('click', () => {
@@ -2845,11 +2826,9 @@ function buildMessageNode(msg, {
     }
   });
 
-  // Feedback buttons (thumbs up/down) — persisted via the messages API.
   let feedbackSaving = false;
   node.querySelectorAll('.feedback-btn').forEach((btn) => {
     btn.addEventListener('click', async () => {
-      // P50-UI43: guard the toggle against double-click races.
       if (feedbackSaving) return;
       feedbackSaving = true;
       node.querySelectorAll('.feedback-btn').forEach((b) => { b.disabled = true; });

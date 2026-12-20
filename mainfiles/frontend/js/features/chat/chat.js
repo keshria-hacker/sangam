@@ -346,7 +346,7 @@ export function joinContinuation(prefix, continuation) { // P51B9-A P51B11-A
   if (tail.endsWith(' /') && /^\w/.test(head)) return `${tail} ${head}`;
   if (/^(?:[-*+•]|\w+[.)]|[\u0900-\u097f][.)]|\(\w+\))\s/.test(head) && /(?:^|\n)\s*(?:[-*+•]|\w+[.)]|[\u0900-\u097f][.)]|\(\w+\))\s/.test(tail)) return `${tail}\n${text.replace(/^\n/, '')}`; // P51B14-A
   // P51B15-A mirror: labelled sections.
-  if (!/^\s/.test(text)) { let c, d; const L='(?:Step|Part|Chapter|Question|Example|Case|Method|Day|Level|Rule|Note|Figure|Table|Unit|Lesson|Section|Topic|Week|Option|Phase|Round|Match|Game|Set|Act|Scene|Verse|Line|Point|Tip|चरण|प्रश्न|भाग|अध्याय|उदाहरण)'; const N='(?:\\d+|[A-Za-z]|one|two|three|four|five|six|seven|eight|nine|ten)'; const S='(Note|Warning|Tip|Example|Caution|Important|Summary|Conclusion|Introduction|Problem|Solution|Cause|Effect|Before|After|Input|Output|Question|Answer|Pros|Cons|Advantages|Disadvantages|सारांश|निष्कर्ष|प्रश्न|उत्तर|लाभ|हानि|Advantage|Disadvantage|Definition|Formula|Given|Find|Theorem|Proof|Statement|Reason|Claim|Evidence|Hypothesis|Observation|Inference|Do|Don\'t|Avoid|True|False|Morning|Evening|फायदा|नुकसान|कारण|परिणाम|उदाहरण|व्याख्या|Result|Benefits|Drawbacks|Old|New|To find|Known|Unknown|Start|End|Trick|Myth|Fact|Right|Wrong|Correct|Incorrect|Yes|No|For|Against|Day|Night|Summer|Winter|Theory|Practice|Explanation|Hindi|English|Singular|Plural|Present|Past|Active|Passive|Direct|Indirect|समस्या|समाधान|सही|गलत|सत्य|असत्य|दिन|रात)'; const a=new RegExp(`(?:^|\\n)\\s*(?:\\*\\*)?(${L})\\s+${N}(?:\\s*[:.)]|\\s+[-–—])`,'i').exec(tail); const b=new RegExp(`^(?:\\*\\*)?(${L})\\s+${N}(?:\\s*[:.)]|\\s+[-–—])`,'i').exec(head); if ((a&&b&&a[1].toLowerCase()===b[1].toLowerCase())||(/(?:^|\n)\s*Q\.?\d+[.)]\s/.test(tail)&&/^Q\.?\d+[.)]\s/.test(head))||(/(?:^|\n)\s*\*\*[^*\n]{1,40}:\*\*/.test(tail)&&/^\*\*[^*\n]{1,40}:\*\*/.test(head))||(/(?:^|\n)\s*(?:Pros|Advantages):/.test(tail)&&/^(?:Cons|Disadvantages):/.test(head))||(/(?:^|\n)\s*(?:Q|Question):/.test(tail)&&/^(?:A|Answer):/.test(head))||(/(?:^|\n)\s*Note:/.test(tail)&&/^Warning:/.test(head))||(/(?:^|\n)\s*Ans:/.test(tail)&&/^Ans:/.test(head))||(/(?:^|\n)\s*\d{1,3}:\s/.test(tail)&&/^\d{1,3}:\s/.test(head))||(/(?:^|\n)\s*(?:First|Firstly)[,:]?\s/.test(tail)&&/^(?:Second|Secondly)[,:]?\s/.test(head))||((c=new RegExp(`(?:^|\\n)\\s*${S}:`).exec(tail))&&(d=new RegExp(`^${S}:`).exec(head)))||(/(?:^|\n)\s*(?:Laabh|लाभ):/.test(tail)&&/^(?:Haani|हानि):/.test(head))||(/(?:^|\n)\s*Finally[,:]?\s/.test(tail)&&/^In conclusion[,:]?\s/.test(head))||(/(?:^|\n)\s*(?:पहला|पहली|Pehla)[\s:]/.test(tail)&&/^(?:दूसरा|दूसरी|Doosra|Dusra)[\s:]/.test(head))) return `${tail}\n${head}`; } // P51B17-A labels P51B18-A P51B19-A P51B20-A P51B21-A
+  if (!/^\s/.test(text)) { let c, d; const L='(?:Step|Part|Chapter|Question|Example|Case|Method|Day|Level|Rule|Note|Figure|Table|Unit|Lesson|Section|Topic|Week|Option|Phase|Round|Match|Game|Set|Act|Scene|Verse|Line|Point|Tip|Stanza|Couplet|Hymn|Psalm|Module|Lecture|Session|चरण|प्रश्न|भाग|अध्याय|उदाहरण)'; const N='(?:\\d+|[A-Za-z]|one|two|three|four|five|six|seven|eight|nine|ten)'; const S='(Note|Warning|Tip|Example|Caution|Important|Summary|Conclusion|Introduction|Problem|Solution|Cause|Effect|Before|After|Input|Output|Question|Answer|Pros|Cons|Advantages|Disadvantages|सारांश|निष्कर्ष|प्रश्न|उत्तर|लाभ|हानि|Advantage|Disadvantage|Definition|Formula|Given|Find|Theorem|Proof|Statement|Reason|Claim|Evidence|Hypothesis|Observation|Inference|Do|Don\'t|Avoid|True|False|Morning|Evening|फायदा|नुकसान|कारण|परिणाम|उदाहरण|व्याख्या|Result|Benefits|Drawbacks|Old|New|To find|Known|Unknown|Start|End|Trick|Myth|Fact|Right|Wrong|Correct|Incorrect|Yes|No|For|Against|Day|Night|Summer|Winter|Theory|Practice|Explanation|Hindi|English|Singular|Plural|Present|Past|Active|Passive|Direct|Indirect|समस्या|समाधान|सही|गलत|सत्य|असत्य|दिन|रात|Good|Bad|Hot|Cold|Fast|Slow|High|Low|Big|Small|Easy|Hard|Simple|Complex|Safe|Unsafe|Legal|Illegal|Public|Private|Local|Global|Online|Offline|Digital|Analog|Manual|Automatic|Free|Paid|Open|Closed|Full|Empty|First|Last|Top|Bottom|Left|Right|North|South|East|West|Urban|Rural|Modern|Traditional|Natural|Artificial|Positive|Negative|Strength|Weakness|Strengths|Weaknesses|Opportunity|Threat|Opportunities|Threats|Demand|Supply|Income|Expense|Revenue|Cost|Profit|Loss|Assets|Liabilities|Debit|Credit|Import|Export|Buyer|Seller|Teacher|Student|Doctor|Patient|Father|Mother|Brother|Sister|Husband|Wife|King|Queen|अच्छा|बुरा|गर्म|ठंडा|तेज़|धीमा)'; const a=new RegExp(`(?:^|\\n)\\s*(?:\\*\\*)?(${L})\\s+${N}(?:\\s*[:.)]|\\s+[-–—])`,'i').exec(tail); const b=new RegExp(`^(?:\\*\\*)?(${L})\\s+${N}(?:\\s*[:.)]|\\s+[-–—])`,'i').exec(head); if ((a&&b&&a[1].toLowerCase()===b[1].toLowerCase())||(/(?:^|\n)\s*Q\.?\d+[.)]\s/.test(tail)&&/^Q\.?\d+[.)]\s/.test(head))||(/(?:^|\n)\s*\*\*[^*\n]{1,40}:\*\*/.test(tail)&&/^\*\*[^*\n]{1,40}:\*\*/.test(head))||(/(?:^|\n)\s*(?:Pros|Advantages):/.test(tail)&&/^(?:Cons|Disadvantages):/.test(head))||(/(?:^|\n)\s*(?:Q|Question):/.test(tail)&&/^(?:A|Answer):/.test(head))||(/(?:^|\n)\s*Note:/.test(tail)&&/^Warning:/.test(head))||(/(?:^|\n)\s*Ans:/.test(tail)&&/^Ans:/.test(head))||(/(?:^|\n)\s*\d{1,3}:\s/.test(tail)&&/^\d{1,3}:\s/.test(head))||(/(?:^|\n)\s*(?:First|Firstly)[,:]?\s/.test(tail)&&/^(?:Second|Secondly)[,:]?\s/.test(head))||((c=new RegExp(`(?:^|\\n)\\s*${S}:`).exec(tail))&&(d=new RegExp(`^${S}:`).exec(head)))||(/(?:^|\n)\s*(?:Laabh|लाभ):/.test(tail)&&/^(?:Haani|हानि):/.test(head))||(/(?:^|\n)\s*Finally[,:]?\s/.test(tail)&&/^In conclusion[,:]?\s/.test(head))||(/(?:^|\n)\s*(?:पहला|पहली|Pehla)[\s:]/.test(tail)&&/^(?:दूसरा|दूसरी|Doosra|Dusra)[\s:]/.test(head))) return `${tail}\n${head}`; } // P51B17-A labels P51B18-A P51B19-A P51B20-A P51B21-A P51B22-A
   if (/^\s{2,}\S/.test(text) && (tail.endsWith(':') || /^(?:return|pass|print)\b/.test(head))) return `${tail}\n${text}`;
   if (tail.endsWith(':') && /^(?:mailto|tel):$/i.test(token)) return `${tail}${head}`;
   if (/^[A-Za-z0-9_-]+\.$/.test(token) && /^(?:txt|pdf|py|js|html|css|json|csv|md|docx|xlsx|png|jpg|jpeg|zip)(?:\s|$|[.,;:!?])/i.test(head)) return `${tail}${head}`;
@@ -555,7 +555,6 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
   // endpoint and never touch draft recovery; queued follow-ups send
   // in order when the current reply finishes and can be cancelled.
   let temporaryMode = false;
-  // P7-13: background turns poll + follow-up chips for this workspace.
   let backgroundPollTimer = null;
   let backgroundKnownStatus = new Map();
   let backgroundEtag = null; // P40-PERF: conditional 3 s poll
@@ -655,7 +654,6 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       const { attempt } = await response.json();
       if (!controller.signal.aborted && getActiveChatId() === chatId) showFailedTurn(attempt);
     } catch {
-      // Optional evidence does not block conversation startup or retry.
     } finally {
       if (failedTurnRead === controller) failedTurnRead = undefined;
     }
@@ -1475,7 +1473,6 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       // P51-UI44: follow-up chips after the reply, not only on reopen.
       if (getActiveChatId()) void loadFollowupChips(getActiveChatId());
       if (isPinned) {
-        // P7-11b: chat title in tab (setting-gated).
         const chat = getChats?.().find((c) => c.id === getActiveChatId());
         document.title = getSetting('displayChatTitleInTab') !== false && chat?.title
           ? `${chat.title} — Sangam` : 'Sangam — your all-in-one AI workspace';
@@ -1626,10 +1623,8 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       historyHasMore = page.has_more === true;
       renderMessages();
       renderLoadOlderButton();
-      // Keep the previously-first message where it was on screen.
       if (scrollEl) scrollEl.scrollTop = oldTop + (scrollEl.scrollHeight - oldHeight);
     } catch (error) {
-      // P50-UI43: failed load-older says so; button stays for retry.
       if (getActiveChatId() === chatId && getChatHistoryLoad() === history) {
         showToast({ type: 'error', title: 'Could not load older messages',
           message: error?.message || 'Try again in a moment.' });
@@ -1645,14 +1640,12 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     const messages = getMessages();
     const container = elements.messages;
     if (!container) return;
-    // P47-UI40: quiet message actions (setting-governed, CSS-applied).
     syncMessageActionPrefs(container);
 
     const history = document.createDocumentFragment();
     for (const message of messages) history.append(buildMessageNode(message));
     container.replaceChildren(history);
 
-    // Full re-render resets auto-scroll to "following latest".
     autoscroll?.resetFollow();
   }
 
@@ -2563,7 +2556,6 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       if (!retained()) { releaseUploadSlot(); return; }
       if (getAttachedFiles().includes(placeholder)) renderFileChips();
       try {
-        // P7-11b: optional client-side image compression on attach.
         let uploadFile = file;
         if (placeholder.isImage && getSetting('imageCompression') === true
             && typeof createImageBitmap === 'function') {
@@ -2756,7 +2748,6 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
   }
 
 
-  // ---- P7-1: temporary chat + message queue -------------------------
 
   function renderQueue() {
     const box = elements.chatQueue;
@@ -3057,7 +3048,6 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
   }
 
 
-  // ---- P7-13: background turns, steer/queue, branches, follow-ups ----
 
   function stopBackgroundPoll() {
     if (backgroundPollTimer) { clearInterval(backgroundPollTimer); backgroundPollTimer = null; }
@@ -3134,7 +3124,6 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       stopBackgroundPoll();
     }
     if (finishedNow && !getIsGenerating() && !elements.messageInput?.value.trim()) {
-      // The reply landed in the chat; reload so it is visible in place.
       void openConversation(chatId);
     }
   }
@@ -3252,7 +3241,6 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
   }
 
 
-  // ---- P7-11b preference behaviours --------------------------------
   let lastFinishedReply = null;
   function onReplyFinished() {
     const last = getMessages().at(-1);
@@ -3310,7 +3298,6 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     }
   }
   function initPreferenceBehaviours(signal) {
-    // Default model for new chats + temporary-by-default.
     const defaultModel = String(getSetting('defaultModel') || '');
     if (defaultModel && !getActiveChatId()) {
       const model = getModels().find((m) => m.id === defaultModel);
@@ -3319,7 +3306,6 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     if (getSetting('temporaryChatByDefault') === true && !getActiveChatId() && !temporaryMode) {
       void setTemporaryMode(true);
     }
-    // Floating quick actions over a text selection in replies.
     document.addEventListener('selectionchange', () => {
       document.querySelector('.floating-quick-actions')?.remove();
       if (getSetting('floatingQuickActions') === false) return;
@@ -3394,7 +3380,6 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       item.addEventListener('mouseleave',
         () => clearTimeout(hoverPreviewTimer), { once: true });
     }, { signal });
-    // Collapse-code-blocks: click a collapsed block to expand it.
     elements.messages?.addEventListener('click', (event) => {
       const pre = event.target.closest?.('pre');
       if (pre && getSetting('collapseCodeBlocks') === true) pre.classList.toggle('pref-expanded');
@@ -3667,7 +3652,6 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     }
 
     if (!text && files.length === 0) {
-      // Quiet Send clicked: put the cursor where words go.
       elements.messageInput?.focus({ preventScroll: true });
       return;
     }
@@ -3950,7 +3934,6 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         }
       }
     } catch (error) {
-      // P50-UI43: routing-check failure is announced, not silent.
       if (!error?.temporarySkip && isCurrentSend()) {
         showToast({ type: 'info', title: 'Routing check could not run',
           message: `Sending with ${initialModel.name} as chosen.` });
@@ -3981,7 +3964,6 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       }
       if (!isCurrentSend()) return;
     }
-    // A submitted message stops voice playback or dictation.
     document.dispatchEvent(new CustomEvent('sangam:before-send'));
     elements.welcomeScreen?.classList.add('hidden');
     const originChatId = getActiveChatId();
@@ -4623,7 +4605,6 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       kind: 'chat', title: plainChatTitle(content), model: model.id, workspaceId,
       abort: () => controller.abort(),
     }) : null;
-    // Clear streaming markdown cache for new generation
     clearStreamCache();
     await new Promise((r) => setTimeout(r, 0));
     if (isStale() || controller.signal.aborted) {
@@ -4665,7 +4646,6 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     elements.messages?.querySelectorAll('.clarify-btn:not([disabled])')
       .forEach((b) => { b.disabled = true; });
 
-    // Initial assistant message node with CONNECTING phase
     const typingNode = document.createElement('div');
     typingNode.className = 'msg assistant';
     typingNode.setAttribute('role', 'article');
@@ -4778,7 +4758,6 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       // absent when unscoped so the turn is exactly today's.
       ...(chatWatchedScope?.length
         ? { watched_folder_ids: [...chatWatchedScope] } : {}),
-      // P7-11: attached notes for this turn (full text server-side).
       ...(chatAttachedNoteIds.length
         ? { note_ids: [...chatAttachedNoteIds] } : {}),
       ...(source ? { project_source: { project_id: source.project_id, kind: source.kind, id: source.id } } : {}),
@@ -4794,7 +4773,6 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       ...(taskMode === 'analyze' ? { task_mode: taskMode } : {}),
       ...(elements.answerQuery?.checked
         ? { answer_mode: 'query' } : {}),
-      // P7-6 mode dial bias for auto/combo/alias resolution.
       ...(['fast', 'think', 'heavy', 'analyze', 'research'].includes(routingMode)
         ? { routing_mode: routingMode } : {}),
       regenerate,
@@ -4804,7 +4782,6 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       ...(replyMedia || !allowTools || !projectAllowsModelTools || (model.capabilities?.chat_tools_requires_reasoning_off
         && !modelSupportsChatTools(model, tune.effort)) ? { allow_tools: false } : {}),
       web_search_max_results: getSetting('webSearchMaxResults'),
-      // P7-3: only after the user confirmed past an "ask" budget cap.
       ...(budgetConfirmed ? { budget_confirmed: true } : {}),
     };
 
@@ -4925,7 +4902,6 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       responseController = createResponseController({
         messageStart: (event) => {
           responseMessageId = event.message_id || null;
-          // Capture request_id for correlation (Phase 2)
           if (event.request_id) {
             responseRequestId = event.request_id;
           }
@@ -4936,7 +4912,6 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
             sawFirstToken = true;
             const metaEl = typingNode.querySelector('.msg-meta');
             if (metaEl) metaEl.insertAdjacentHTML('beforeend', `<span class="msg-time">${nowTime()}</span>`);
-            // Remove aria-busy when first token arrives
             const responseEl = typingNode.querySelector('.assistant-response');
             if (responseEl) responseEl.removeAttribute('aria-busy');
           }
@@ -5940,7 +5915,6 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       const actions = dialog.querySelector('form');
       actions.before(heading, delivery);
     }
-    // P7-13: server context breakdown + manual Compact.
     const chatId = getActiveChatId();
     if (chatId && !temporaryMode) {
       const section = document.createElement('div');
@@ -6522,7 +6496,6 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     }, { signal });
     elements.instructionsBtn?.addEventListener('click', () => openChatInstructions(elements.toolsBtn || elements.instructionsBtn), { signal });
     elements.findBtn?.addEventListener('click', () => openChatFind(elements.toolsBtn || elements.findBtn), { signal });
-    // P3-28 (#31 open-notebook, ADAPT): notebook source picker.
     elements.sourcesBtn?.addEventListener('click', () => void openNotebookSourcePicker(), { signal });
     // FIX29-A: Sources arrows were dead and forward Tab never
     // reached the panel (it precedes the textarea in the DOM).
@@ -6671,7 +6644,6 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     elements.projectSource?.addEventListener('click', () => openProjectSource(elements.projectSource), { signal });
     elements.tokenCounter?.addEventListener('click', () => openBudgetDetails(elements.tokenCounter), { signal });
 
-    // Stop button — always aborts the current generation.
     elements.stopBtn?.addEventListener('click', stopGeneration, { signal });
     elements.retryBtn?.addEventListener('click', async () => {
       if (getIsGenerating()) return;
@@ -6812,7 +6784,6 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       }
     }, { signal });
 
-    // Mode/Tools popovers (Phase 2) drive these states now
     if (isPinned) document.addEventListener('sangam:mode-changed', (e) => {
       const mode = e.detail?.mode;
       if (mode === 'agent') {
@@ -6874,7 +6845,6 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     }, { signal });
     signal.addEventListener('abort', clearFileDrag, { once: true });
 
-    // Suggestion cards: file cards prefill + open picker; others send.
     elements.suggestionCards.forEach((card) => {
       card.addEventListener('click', () => {
         if (draftBlocksReplacement(card.dataset.prompt || '')) return;
@@ -6959,7 +6929,6 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         },
       });
     }).catch(() => {});
-    // P8-CHAT-1: formatting toolbar + panel reload hook.
     import('../composer/format_toolbar.js').then((m) => {
       m.initFormatToolbar(elements.messageInput, signal);
     }).catch(() => {});
