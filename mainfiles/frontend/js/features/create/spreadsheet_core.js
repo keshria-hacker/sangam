@@ -39,6 +39,150 @@ function cleanNote(raw) {
 // aggregates count it; a cell returning it shows 0.
 // Mirrors _MISSING in backend/spreadsheet.py.
 const MISSING = Symbol('omitted argument');
+// SWARM-E: the Python engine learned Indian shop-sheet cells
+// over many batches (₹500, 1,00,000, 500 रुपये, 1 lakh, 18%,
+// (500), 500/-, 15/08/2026) but this visible grid never did:
+// SUM over ₹ money silently read 0 and "=A1+1" / YEAR over an
+// Indian date was #VALUE! on screen while exports counted.
+// Mirror backend _indian_number/_indian_date for the digit
+// forms (word amounts like "paanch lakh" stay Python-only).
+function foldDevanagariDigits(text) {
+  return text.replace(/[\u0966-\u096f]/g,
+    (ch) => String(ch.charCodeAt(0) - 0x966));
+}
+const INDIAN_NUMBER_RE = /^(rs\.?|inr|रु\.?|रुपये|रुपए|रुपया|रूपये|रूपए|rupaye|rupya|rupay|[$€£¥₹])?\s*([-+]?[0-9][0-9,]*(?:\.[0-9]*)?(?:[eE][-+]?[0-9]+)?)\s*(%|\/-(?:\s+(?:rupees?|rupaye|rupya|rupay|rs\.?|inr|रुपये|रुपए|रुपया|रूपये|रूपए))?|(?:lakh|lac|crore|hazaar|hazar|thousand|hundred|लाख|करोड़|हजार|हज़ार)(?:\s+(?:rupees?|rupaye|rupya|rupay|rs\.?|inr|रुपये|रुपए|रुपया|रूपये|रूपए))?|k(?:\s+(?:rupees?|rupaye|rupya|rupay|rs\.?|inr|रुपये|रुपए|रुपया|रूपये|रूपए))?|rupees?|rupaye|rupya|rupay|dollars?|euros?|pounds?|rs\.?|inr|रुपये|रुपए|रुपया|रूपये|रूपए|रु\.?|dr\.?|cr\.?)?$/i;
+const INDIAN_MULTIPLIERS = {
+  lakh: 100000, lac: 100000, crore: 10000000, hazaar: 1000,
+  hazar: 1000, thousand: 1000, hundred: 100,
+  'लाख': 100000, 'करोड़': 10000000, 'हजार': 1000, 'हज़ार': 1000,
+};
+const FRACTION_WORDS = {
+  dedh: 1.5, 'डेढ़': 1.5, dhai: 2.5, 'ढाई': 2.5,
+  aadha: 0.5, 'आधा': 0.5,
+};
+const FRACTION_OFFSETS = {
+  paune: -0.25, 'पौने': -0.25, sadhe: 0.5, sade: 0.5,
+  saadhe: 0.5, 'साढ़े': 0.5, sava: 0.25, 'सवा': 0.25,
+};
+const SMALL_WORD_NUMBERS = {
+  ek: 1, 'एक': 1, do: 2, 'दो': 2, teen: 3, 'तीन': 3,
+  chaar: 4, char: 4, 'चार': 4, paanch: 5, panch: 5,
+  'पाँच': 5, 'पांच': 5, chhah: 6, chhe: 6, 'छह': 6,
+  saat: 7, 'सात': 7, aath: 8, 'आठ': 8, nau: 9, 'नौ': 9,
+  das: 10, 'दस': 10,
+};
+const FRACTION_SCALES = {
+  ...INDIAN_MULTIPLIERS, sau: 100, 'सौ': 100,
+};
+function indianNumber(raw) {
+  let text = foldDevanagariDigits(String(raw).trim());
+  let negative = text.startsWith('(') && text.endsWith(')');
+  if (negative) text = text.slice(1, -1).trim();
+  let sign = 1;
+  if (text[0] === '+' || text[0] === '-') {
+    sign = text[0] === '-' ? -1 : 1;
+    text = text.slice(1).trim();
+  }
+  text = text.replace(/\s+(?:only|matra|मात्र)$/i, '');
+  let value = null;
+  let m = /^([0-9][0-9,]*(?:\.[0-9]*)?)\s+(?:percent|pratishat|प्रतिशत)$/i
+    .exec(text);
+  if (m) value = Number(m[1].replaceAll(',', '')) / 100;
+  if (value === null) {
+    m = /^([0-9][0-9,]*(?:\.[0-9]*)?)\s+(?:rupees?|rupaye|रुपये|रुपए|रूपये)\s+(?:(?:and|aur|और)\s+)?([0-9][0-9,]*(?:\.[0-9]*)?)\s+(?:paise|paisa|पैसे|पैसा)$/i
+      .exec(text);
+    if (m) {
+      value = Number(m[1].replaceAll(',', ''))
+        + Number(m[2].replaceAll(',', '')) / 100;
+    }
+  }
+  if (value === null) {
+    m = /^([0-9][0-9,]*(?:\.[0-9]*)?)\s+(?:paise|paisa|पैसे|पैसा)$/i
+      .exec(text);
+    if (m) value = Number(m[1].replaceAll(',', '')) / 100;
+  }
+  if (value === null) {
+    m = /^(dedh|dhai|aadha|डेढ़|ढाई|आधा|sava|सवा|paune|पौने|sadhe|sade|saadhe|साढ़े)(?:\s+(\S+))?(?:\s+(lakh|lac|crore|hazaar|hazar|thousand|sau|hundred|लाख|करोड़|हजार|हज़ार|सौ))?(?:\s+(?:rupees?|rupaye|rupya|rupay|rs\.?|रुपये|रुपए|रुपया|रूपये|रूपए))?$/i
+      .exec(text);
+    if (m) {
+      const head = m[1].toLowerCase();
+      let base = null;
+      if (head in FRACTION_WORDS && !m[2]) base = FRACTION_WORDS[head];
+      else if (head === 'sava' || head === 'सवा') {
+        base = m[2] && SMALL_WORD_NUMBERS[m[2].toLowerCase()] !== undefined
+          ? SMALL_WORD_NUMBERS[m[2].toLowerCase()] + 0.25 : 1.25;
+        if (m[2] && SMALL_WORD_NUMBERS[m[2].toLowerCase()] === undefined) {
+          base = null;
+        }
+      } else if (head in FRACTION_OFFSETS && m[2]
+        && SMALL_WORD_NUMBERS[m[2].toLowerCase()] !== undefined) {
+        base = SMALL_WORD_NUMBERS[m[2].toLowerCase()]
+          + FRACTION_OFFSETS[head];
+      }
+      // A bare fraction word with no scale/rupee tail is a
+      // plain word, never a guessed number (Python parity).
+      if (base !== null && (m[3] || /\s(?:rupees?|rupaye|rs\.?|रुपये|रुपए)$/i.test(text))) {
+        value = base * (m[3] ? FRACTION_SCALES[m[3].toLowerCase()] : 1);
+      }
+    }
+  }
+  if (value === null) {
+    m = INDIAN_NUMBER_RE.exec(text);
+    if (!m) return null;
+    value = Number(m[2].replaceAll(',', ''));
+    if (!Number.isFinite(value)) return null;
+    const suffix = (m[3] || '').toLowerCase();
+    if (suffix === '%') value /= 100;
+    else if (suffix.startsWith('k')) {
+      if (!m[1] && suffix === 'k') return null;
+      value *= 1000;
+    } else {
+      for (const [word, mult] of Object.entries(INDIAN_MULTIPLIERS)) {
+        if (suffix.startsWith(word)) { value *= mult; break; }
+      }
+    }
+    if (suffix === 'dr' || suffix === 'dr.') value = -Math.abs(value);
+    else if (suffix === 'cr' || suffix === 'cr.') value = Math.abs(value);
+  }
+  value *= sign;
+  if (negative) value = -Math.abs(value);
+  return Number.isFinite(value) ? value : null;
+}
+const MONTH_NAME_NUMBERS = {
+  jan: 1, january: 1, feb: 2, february: 2, mar: 3, march: 3,
+  apr: 4, april: 4, may: 5, jun: 6, june: 6, jul: 7, july: 7,
+  aug: 8, august: 8, sep: 9, sept: 9, september: 9, oct: 10,
+  october: 10, nov: 11, november: 11, dec: 12, december: 12,
+  'जनवरी': 1, 'फ़रवरी': 2, 'फरवरी': 2, 'मार्च': 3, 'अप्रैल': 4,
+  'मई': 5, 'जून': 6, 'जुलाई': 7, 'अगस्त': 8, 'सितंबर': 9,
+  'सितम्बर': 9, 'अक्टूबर': 10, 'अक्तूबर': 10, 'नवंबर': 11,
+  'नवम्बर': 11, 'दिसंबर': 12, 'दिसम्बर': 12,
+  janvari: 1, farvari: 2, maarch: 3, aprail: 4, mai: 5,
+  julai: 7, agast: 8, sitambar: 9, sitamber: 9, aktubar: 10,
+  navambar: 11, disambar: 12,
+};
+function realDate(year, month, day) {
+  const d = new Date(Date.UTC(year, month - 1, day));
+  return d.getUTCFullYear() === year && d.getUTCMonth() === month - 1
+    && d.getUTCDate() === day ? d : null;
+}
+function indianDate(raw) {
+  const text = foldDevanagariDigits(String(raw).trim());
+  let m = /^(\d{4})\.(\d{1,2})\.(\d{1,2})$/.exec(text);
+  if (m) return realDate(Number(m[1]), Number(m[2]), Number(m[3]));
+  m = /^(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{4})$/.exec(text);
+  if (m) return realDate(Number(m[3]), Number(m[2]), Number(m[1]));
+  m = /^(?:(\d{1,2})(?:st|nd|rd|th)?[\s\-/]([^\s\-/,]+),?[\s\-/](\d{4})|([^\s\-/]+)[\s/-]+(\d{1,2})(?:st|nd|rd|th)?,?[\s/-]+(\d{4}))$/i
+    .exec(text);
+  if (m) {
+    const day = m[1] ? m[1] : m[5];
+    const monthWord = (m[1] ? m[2] : m[4]).toLowerCase();
+    const year = m[1] ? m[3] : m[6];
+    const month = MONTH_NAME_NUMBERS[monthWord];
+    if (month) return realDate(Number(year), month, Number(day));
+  }
+  return null;
+}
 function aggNumber(value) {
   if (value === MISSING) return 0;
   if (typeof value === 'number') return value;
@@ -46,6 +190,7 @@ function aggNumber(value) {
     const n = Number(value.trim());
     return Number.isFinite(n) ? n : null;
   }
+  if (typeof value === 'string') return indianNumber(value);
   return null;
 }
 // The A-variant reading (P38-OFFICE): text (numeric text
@@ -928,6 +1073,10 @@ function toNumber(value) {
   if (typeof value === 'number') return value;
   if (value === null || value === undefined) return 0;
   if (typeof value === 'string' && NUM_RE.test(value.trim())) return Number(value.trim());
+  if (typeof value === 'string') {
+    const indian = indianNumber(value);
+    if (indian !== null) return indian;
+  }
   throw new CellError('#VALUE!');
 }
 
@@ -1888,6 +2037,8 @@ function criteriaOperand(text) {
     const d = new Date(`${stripped}T00:00:00Z`);
     if (!Number.isNaN(d.getTime())) return d;
   }
+  const indian = indianDate(stripped);
+  if (indian) return indian;
   if (/^(TRUE|FALSE)$/i.test(stripped)) return stripped.toUpperCase() === 'TRUE';
   return text;
 }
@@ -1951,6 +2102,10 @@ function asDate(value) {
   if (typeof value === 'string' && DATE_RE.test(value.trim())) {
     const d = new Date(`${value.trim()}T00:00:00Z`);
     if (!Number.isNaN(d.getTime())) return d;
+  }
+  if (typeof value === 'string') {
+    const indian = indianDate(value);
+    if (indian) return indian;
   }
   throw new CellError('#VALUE!');
 }
@@ -3043,6 +3198,26 @@ class Evaluator {
     if (op === '&') return guard(valueToText(left) + valueToText(right));
     if (['=', '<>', '<', '<=', '>', '>='].includes(op)) {
       return compareValues(op, left, right);
+    }
+    // SWARM-E: Indian date text in arithmetic, mirroring
+    // backend _binary_values ("15/08/2026" + 7, days between).
+    if (op === '+' || op === '-') {
+      if (typeof left === 'string' && typeof right !== 'string') {
+        const parsed = indianDate(left);
+        if (parsed) left = parsed;
+      }
+      if (typeof right === 'string' && typeof left !== 'string') {
+        const parsed = indianDate(right);
+        if (parsed) right = parsed;
+      }
+      if (typeof left === 'string' && typeof right === 'string'
+        && op === '-') {
+        const parsedLeft = indianDate(left);
+        const parsedRight = indianDate(right);
+        if (parsedLeft && parsedRight) {
+          left = parsedLeft; right = parsedRight;
+        }
+      }
     }
     const day = 86400000;
     if (left instanceof Date && (op === '+' || op === '-') && !(right instanceof Date)) {
@@ -4226,13 +4401,18 @@ class Evaluator {
       }
     }
     if (NUM_RE.test(text)) return Number(text);
+    const indian = indianNumber(text);
+    if (indian !== null) return indian;
     throw new CellError('#VALUE!');
   }
   dateCall(name, args, sheetIdx) {
     const scalar = (i) => this.scalar(args[i], sheetIdx);
     if (name === 'DATEVALUE') {
       if (args.length !== 1) throw new CellError('#VALUE!');
-      const text = valueToText(scalar(0)).trim().replaceAll('/', '-');
+      const raw = valueToText(scalar(0)).trim();
+      const indian = indianDate(raw);
+      if (indian) return indian;
+      const text = raw.replaceAll('/', '-');
       if (DATE_RE.test(text)) {
         const d = new Date(`${text}T00:00:00Z`);
         if (!Number.isNaN(d.getTime())) return d;
@@ -10435,6 +10615,7 @@ class Evaluator {
     if (['YEAR', 'MONTH', 'DAY'].includes(name) && args.length === 1) {
       let v = scalar(0);
       if (typeof v === 'string' && DATE_RE.test(v.trim())) v = literal(v);
+      if (typeof v === 'string') v = indianDate(v) || v;
       if (!(v instanceof Date)) throw new CellError('#VALUE!');
       return name === 'YEAR' ? v.getUTCFullYear()
         : name === 'MONTH' ? v.getUTCMonth() + 1 : v.getUTCDate();
