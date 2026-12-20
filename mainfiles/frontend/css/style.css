@@ -847,7 +847,7 @@ body[data-pref-sidebar-border="clear"] .app-shell .sidebar{border-right-color:va
   border:1px solid var(--border-soft); border-radius:var(--radius-md); padding:var(--space-5) var(--space-6); margin-bottom:var(--space-6);
   transition:border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
 }
-.sidebar-search:focus-within{border-color:var(--accent); box-shadow:inset 0 0 0 2px var(--focus-ring);} /* FIX20-E2E: was a 0.1-alpha halo, far fainter than every sibling search row's FIX18 inset ring; keyboard focus in Search chats was nearly invisible. Ring only, no geometry change. */
+.sidebar-search:focus-within{border-color:var(--accent); box-shadow:inset 0 0 0 2px var(--focus-ring);} /* FIX20-E2E */
 .sidebar-search i{color:var(--text-tertiary); font-size:var(--text-sm);}
 .sidebar-search input{background:transparent; border:none; outline:none; flex:1; min-width:0; min-height:24px; font-size:var(--text-body); color:var(--text-primary);}
 .sidebar-search input::placeholder{color:var(--text-tertiary);}
@@ -5936,6 +5936,7 @@ body[data-code-theme="github-dark"]{
   --bg-hover:#EFE7D6;--bg-active:#E9DFCB; /* P51B32-C */
   --bg-surface:#F8F3E8;--bg-elevated:#FCF9F1;--input-bg:#FCF9F1; /* P51B33-C */
   --bg-elevated-2:#E9DFCB;--bg-elevated-3:#DED0B4;--user-bubble:#EDE3CF; /* P51B34-C */
+  --success-soft:rgba(28,117,42,.13);--warning-soft:rgba(150,95,25,.14);--danger-soft:rgba(178,51,51,.11);--info-soft:rgba(45,106,171,.13);--reasoning-soft:rgba(119,82,206,.12);--danger-bg:#fce8e6;--success-bg:#e6f4ea;--warning-bg:#fef7e0; /* P51B35-C */
 }
 :root[data-theme="light"] body[data-code-theme="github-dark"] .code-block{
   --text-primary:#EFE7D8;--text-secondary:#B4AA97;--text-tertiary:#B0A58F;
@@ -5949,6 +5950,7 @@ body[data-code-theme="github-dark"]{
   --bg-hover:#302B23;--bg-active:#353027;
   --bg-surface:#23201B;--bg-elevated:#2A2620;--input-bg:#2A2620;
   --bg-elevated-2:#353027;--bg-elevated-3:#3E382C;--user-bubble:#363026;
+  --success-soft:rgba(84,192,126,.14);--warning-soft:rgba(226,161,62,.15);--danger-soft:rgba(240,127,127,.13);--info-soft:rgba(110,168,230,.15);--reasoning-soft:rgba(167,139,250,.14);--danger-bg:rgba(240,127,127,.16);--success-bg:rgba(84,192,126,.16);--warning-bg:rgba(226,161,62,.16);
 }
 /* FIX10-UI */
 .sg-required-mark{color:var(--danger);font-weight:600;}
