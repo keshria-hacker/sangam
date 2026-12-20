@@ -701,8 +701,9 @@ async def send_email_draft(draft_id: str, request: Request,
     if payload.get("confirm") is not True:
         raise HTTPException(
             status_code=422,
-            detail="Sending requires explicit confirmation "
-                   "(confirm=true). Drafts are never auto-sent.")
+            detail="Tick confirm first — sending this email "
+                   "needs your explicit yes. Drafts are never "
+                   "auto-sent.")
     if not draft.account_id:
         raise HTTPException(
             status_code=422,

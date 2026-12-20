@@ -1217,7 +1217,8 @@ async def subscription_clis(user=Depends(get_current_user)):
     from ..subscription_clis import detect_subscription_clis
     return {"clis": detect_subscription_clis(),
             "note": ("One-shot asks spend your subscription quota and "
-                     "need confirm=true. No API key is used.")}
+                     "need you to tick confirm first. "
+                     "No API key is used.")}
 
 
 class SubscriptionAskIn(KeyedIn):
