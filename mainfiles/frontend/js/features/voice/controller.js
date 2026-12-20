@@ -653,6 +653,7 @@ function cleanBrowserDictation(raw) {
     .replace(/\bmaha\s?shankh\b/gi, 'mahaashankh') // P51B33-A mahaashankh; P51B34-A split
     .replace(/\bkaro[dr]\b/gi, 'crore') // P51B35-A karod/karor
     .replace(/\bhazar\b/gi,'hazaar').replace(/\blaakh\b/gi,'lakh') // P51B36-A
+    .replace(/\baraab\b/gi,'arab').replace(/\bkharaab\b/gi,'kharab') // P51B37-A
     .replace(/\b(aadha|adha|paav|paune|sava|sawa|dedh|dhai)\s+(hazaar|lakh|crore|arab|kharab|neel|padma|shankh|mahaashankh)\b/gi, (m,f,w)=>`${Math.round({aadha:.5,adha:.5,paav:.25,paune:.75,sava:1.25,sawa:1.25,dedh:1.5,dhai:2.5}[f.toLowerCase()]*({hazaar:1000,lakh:100000,crore:10000000,arab:1000000000,kharab:100000000000,neel:10000000000000,padma:1000000000000000,shankh:100000000000000000,mahaashankh:10000000000000000000}[w.toLowerCase()]))}`)
     .replace(rx(`\\b(?:saadhe|saade|sadhe|sade)\\s+(${hiRe})\\s+(hazaar|lakh|crore|arab|kharab|neel|padma|shankh|mahaashankh)\\b`), (m,n,w)=>`${Math.round((hiN[n.toLowerCase()]+.5)*({hazaar:1000,lakh:100000,crore:10000000,arab:1000000000,kharab:100000000000,neel:10000000000000,padma:1000000000000000,shankh:100000000000000000,mahaashankh:10000000000000000000}[w.toLowerCase()]))}`)
     .replace(rx(`\\b(?:sava|sawa|savaa)\\s+(${hiRe})\\s+(hazaar|lakh|crore|arab|kharab|neel|padma|shankh|mahaashankh)\\b`), (m,n,w)=>`${Math.round((hiN[n.toLowerCase()]+.25)*({hazaar:1000,lakh:100000,crore:10000000,arab:1000000000,kharab:100000000000,neel:10000000000000,padma:1000000000000000,shankh:100000000000000000,mahaashankh:10000000000000000000}[w.toLowerCase()]))}`)
