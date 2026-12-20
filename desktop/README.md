@@ -83,17 +83,31 @@ desktop\install\install-sangam.bat
    kept data up again.
 
 Both windows stay open at the end so the result can be read.
-Logs: `install.log` in the install folder,
-`sangam-uninstall.log` in your `%TEMP%` folder — send the log if
-anything fails. PowerShell users can run the `.ps1` files beside
-the `.bat` files instead — same install/uninstall.
+Logs: `install.log` in the install folder (or `%TEMP%` if the
+install never started), `sangam-uninstall.log` in your `%TEMP%`
+folder — send the log if anything fails. PowerShell users can
+run the `.ps1` files beside the `.bat` files instead — same
+install/uninstall. For automation, `-Quiet` asks no questions
+and does not pause; a quiet uninstall still keeps your data
+unless `-RemoveData` is given too.
+
+If an install stops halfway (for example a file is locked by
+antivirus), it says so plainly — the install may be
+partly finished, your data is not deleted, and running the installer
+again repairs and finishes it. Before changing anything, the
+installer checks the build is complete, there is enough free
+disk space, Sangam is closed, and the shortcuts can be made;
+paths with spaces (a Windows user name like "Abhi Keshri") are
+handled throughout.
 
 **Honest status: Windows-unproven.** These scripts
-(`desktop/install/`, Phase 51 batch 20) are covered by contract
-tests on Linux (`tests/test_p51b20_g.py`: per-user paths only,
-no admin, both shortcuts, Settings → Apps registration, data
-kept on update and uninstall) but have **not yet been run on a
-real Windows machine**. Until install → Search finds Sangam →
+(`desktop/install/`, Phase 51 batch 20, hardened in batch 21)
+are covered by contract tests on Linux (`tests/test_p51b20_g.py`
+and `tests/test_p51b21_g.py`: per-user paths only, no admin,
+both shortcuts, Settings → Apps registration, data kept on
+update and uninstall, paths with spaces/brackets, partial-
+install preflight and repair, quiet uninstall keeping data)
+but have **not yet been run on a real Windows machine**. Until install → Search finds Sangam →
 open → update keeps data → uninstall keeps data has been checked
 there, treat this section as the expected flow, not a proved
 one. The one-line build above is the proved path today; the

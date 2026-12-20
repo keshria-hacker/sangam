@@ -96,7 +96,8 @@ def test_uninstall_registration_values():
     # UninstallString runs the uninstaller that travels with the
     # install, so Settings -> Apps works after the source is gone.
     assert "uninstall-sangam.ps1" in INSTALL_PS1
-    assert 'Copy-Item $From (Join-Path $InstallDir $Name)' in INSTALL_PS1
+    # -LiteralPath since batch 21: paths with [brackets] are literal.
+    assert 'Copy-Item -LiteralPath $From -Destination (Join-Path $InstallDir $Name)' in INSTALL_PS1
 
 
 def test_version_comes_from_app_version_when_available():
@@ -112,7 +113,7 @@ def test_data_pair_is_named_and_preserved_on_update():
     # Update moves data aside before clearing program files and
     # restores it after; an interrupted earlier install is healed.
     assert ".sangam-preserved" in INSTALL_PS1
-    assert "Move-Item $Existing" in INSTALL_PS1
+    assert "Move-Item -LiteralPath $Existing" in INSTALL_PS1
     assert "interrupted" in INSTALL_PS1
     # Source (portable) data is copied in only when the install has
     # none - first install migrates, updates never overwrite.

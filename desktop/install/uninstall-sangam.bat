@@ -2,23 +2,56 @@
 rem Uninstall Sangam for your Windows user - see desktop\README.md.
 rem Removes the program, shortcuts and the Settings - Apps entry.
 rem Your data (SangamData and .env) is kept unless you say YES
-rem when asked. This window stays open at the end (success or
-rem failure); the log is sangam-uninstall.log in your %TEMP%
-rem folder. Set SANGAM_INSTALL_NO_PAUSE=1 to skip the pause.
+rem when asked (or pass -RemoveData). This window stays open at
+rem the end (success or failure); the log is
+rem sangam-uninstall.log in your %TEMP% folder.
+rem Set SANGAM_INSTALL_NO_PAUSE=1 or pass -Quiet to skip the
+rem pause; -Quiet also asks no questions and keeps your data
+rem unless -RemoveData is given too.
 setlocal
-set "CALLER_NO_PAUSE=%SANGAM_INSTALL_NO_PAUSE%"
+set "NO_PAUSE=%SANGAM_INSTALL_NO_PAUSE%"
+for %%A in (%*) do if /I "%%~A"=="-Quiet" set "NO_PAUSE=1"
 
 where powershell >nul 2>nul
 if errorlevel 1 (
   echo UNINSTALL FAILED: PowerShell was not found on this Windows.
   echo Nothing was removed. Send a photo of this window if you need help.
-  if not "%CALLER_NO_PAUSE%"=="1" pause
+  if not "%NO_PAUSE%"=="1" pause
   exit /b 1
 )
 
+rem This file normally sits inside the folder being removed, and
+rem cmd.exe reads a .bat file as it runs - deleting it halfway
+rem can kill the window before the result is shown. So when run
+rem from the install folder, copy this .bat and its .ps1 to
+rem %TEMP% first and continue from there.
+if defined SANGAM_UNINSTALL_FROM_TEMP goto :run
+if not defined TEMP goto :run
+if not defined LOCALAPPDATA goto :run
+if /I not "%~dp0"=="%LOCALAPPDATA%\Programs\Sangam\" goto :run
+set "TEMP_UNINSTALL=%TEMP%\sangam-uninstall"
+if not exist "%TEMP_UNINSTALL%" mkdir "%TEMP_UNINSTALL%" 2>nul
+copy /Y "%~f0" "%TEMP_UNINSTALL%\uninstall-sangam.bat" >nul 2>nul
+copy /Y "%~dp0uninstall-sangam.ps1" "%TEMP_UNINSTALL%\uninstall-sangam.ps1" >nul 2>nul
+if not exist "%TEMP_UNINSTALL%\uninstall-sangam.bat" goto :copyfail
+if not exist "%TEMP_UNINSTALL%\uninstall-sangam.ps1" goto :copyfail
+set "SANGAM_UNINSTALL_FROM_TEMP=1"
+call "%TEMP_UNINSTALL%\uninstall-sangam.bat" %*
+exit /b %ERRORLEVEL%
+
+:copyfail
+echo UNINSTALL FAILED: the uninstaller could not copy itself to
+echo your %%TEMP%% folder, so nothing was removed.
+echo Free some space in %%TEMP%%, or run uninstall-sangam.bat
+echo from the Sangam folder's desktop\install instead.
+if not "%NO_PAUSE%"=="1" pause
+exit /b 1
+
+:run
 rem The .ps1 does the work and writes the log; this .bat owns the
 rem final pause so the window never closes before the result (or
-rem the error) can be read.
+rem the error) can be read. %~dp0 is quoted, so paths with
+rem spaces work.
 set "SANGAM_INSTALL_NO_PAUSE=1"
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0uninstall-sangam.ps1" %*
 set "RC=%ERRORLEVEL%"
@@ -27,10 +60,10 @@ echo.
 if "%RC%"=="0" (
   echo Done. Sangam is uninstalled for your user.
 ) else (
-  echo UNINSTALL FAILED. Your data was not deleted.
-  echo The exact error is in sangam-uninstall.log in your
-  echo %%TEMP%% folder - send that file if you need help.
+  echo UNINSTALL FAILED. The exact error is in
+  echo sangam-uninstall.log in your %%TEMP%% folder - send that
+  echo file if you need help.
 )
 echo.
-if not "%CALLER_NO_PAUSE%"=="1" pause
+if not "%NO_PAUSE%"=="1" pause
 endlocal & exit /b %RC%
