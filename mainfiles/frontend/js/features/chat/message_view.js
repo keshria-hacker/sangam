@@ -422,16 +422,18 @@ export function addThinkingStatus(node, text) {
     + '<span class="thinking-step-text"></span>'
     // P51B6-A: step times past a minute read "+125s" while the
     // headline already used the minutes form.
-    + `<span class="thinking-step-time">+${at < 10 ? `${at.toFixed(1)}s`
-      : at < 60 ? `${Math.round(at)}s` : at < 3600
-        ? `${Math.floor(Math.round(at) / 60)}m ${Math.round(at) % 60}s`
-        : `${Math.floor(at / 3600)}h ${Math.floor(at % 3600 / 60)}m`}</span>`;
+    // P51B9-A: round first — 59.6s read "+60s", 3599.6s "+60m 0s".
+    + `<span class="thinking-step-time">+${at < 9.95 ? `${at.toFixed(1)}s`
+      : Math.round(at) < 60 ? `${Math.round(at)}s`
+        : Math.round(at) < 3600
+          ? `${Math.floor(Math.round(at) / 60)}m ${Math.round(at) % 60}s`
+          : `${Math.floor(Math.round(at) / 3600)}h ${Math.floor(Math.round(at) % 3600 / 60)}m`}</span>`;
   item.querySelector('.thinking-step-text').textContent = line;
   list.appendChild(item);
   // Collapsed headline still names the current real step, so the
   // user sees what is happening without expanding (ChatGPT-style).
   const current = section.querySelector('.thinking-current');
-  if (current) current.textContent = line.replace(/…$/, '');
+  if (current) current.textContent = line.replace(/(?:…|\.\.\.)$/, ''); // P51B9-A
   const cap = section.querySelector('details')?.open ? 200 : 30;
   while (list.children.length > cap) {
     const marker = list.querySelector('.msg-thinking-omitted');

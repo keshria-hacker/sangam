@@ -339,11 +339,35 @@ def join_continuation(prefix: str, continuation: str) -> str:
     if re.fullmatch(r"(?:[A-Z]\.){2,}", _token) \
             and re.match(r"[A-Z]\.", head):
         return f"{tail}{head}"
-    if head[:1].isupper() and (
+    # P51B9-A: an abbreviation before a NUMBER ("approx." +
+    # "50 log", "Jan." + "15 ko", "Rs." + "500") gained a
+    # paragraph break — the join above only allowed a capital.
+    # Months/Rs/etc are the same abbreviation form.
+    if (head[:1].isupper() or head[:1].isdigit()) and (
             re.fullmatch(r"(?:[A-Z]\.)+", _token)
             or re.fullmatch(
-                r"(?:Dr|Mr|Mrs|Ms|Prof|St|Sr|Jr|vs|approx|fig|no)\.",
-                _token)):
+                r"(?:Dr|Mr|Mrs|Ms|Prof|St|Sr|Jr|vs|approx|fig|no|"
+                r"etc|Rs|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|"
+                r"Nov|Dec)\.",
+                _token, flags=re.IGNORECASE)):
+        return f"{tail} {head}"
+    # P51B9-A: a URL/email cut at its dot spaced apart
+    # ("https://example." + "com" -> "example. com"); the last
+    # token carrying ://, www. or @ is one address, glued.
+    if tail.endswith(".") and head[:1].isalnum() and (
+            "://" in _token or "@" in _token
+            or _token.lower().startswith("www.")):
+        return f"{tail}{head}"
+    # P51B9-A: percent/operator/closing-mark/number cuts glued
+    # the next word on ("50%" + "discount", "x =" + "5",
+    # "3.14" + "is pi", "(hello)" + "world"). One space; a
+    # short unit after a number ("100" + "km") still glues.
+    if not text[:1].isspace() and head[:1].isalnum() and (
+            tail.endswith(("%", ")", "]", "}", "\u201d", "\u2019"))
+            or re.search(r"\s[=+<>]$", tail)
+            or (tail[-1:].isdigit() and re.match(r"[A-Za-z]+", head)
+                and (len(re.match(r"[A-Za-z]+", head).group(0)) >= 3
+                     or "." in _token))):
         return f"{tail} {head}"
     # P51B7-B: a list/heading after a colon cut glued onto the
     # same line ("Items: - one", "Steps: 1. First"), so the

@@ -206,7 +206,12 @@ _GENERIC_HEADINGS = frozenset({
     # निष्कर्ष" while English "Conclusion" was skipped.
     "निष्कर्ष", "सारांश", "परिचय", "उदाहरण", "मुख्य बिंदु",
     "मुख्य बातें", "विवरण", "उत्तर", "परिणाम", "नोट्स",
-    "अंतिम विचार", "संक्षेप में"})
+    "अंतिम विचार", "संक्षेप में",
+    # P51B9-A: FAQ/References and the Hindi introduction/
+    # epilogue/question headings earned "Tell me more about
+    # FAQ" / "about भूमिका" — document furniture, not topics.
+    "faq", "references", "bibliography", "appendix",
+    "glossary", "भूमिका", "उपसंहार", "प्रश्न", "विषय सूची"})
 _GREETING_RE = re.compile(
     r"^(hi|hello|hey|namaste|good (?:morning|afternoon|evening)|"
     r"thanks|thank you|ok|okay|bye)[!. ]*$", re.IGNORECASE)
@@ -333,7 +338,7 @@ def clean_followups(chips: list[str], last_user: str,
              "translate this to hindi", "translate this to english",
              "make flashcards", "give me a mnemonic",
              "summarize in one line", "summarise in one line",
-             "explain like i am five", "add more examples",
+             "explain like i am five", "explain like im five", "add more examples",
              "shorten this", "make it formal", "rewrite politely",
              "check grammar", "correct my english",
              "give pros and cons", "compare both",
@@ -366,6 +371,39 @@ def clean_followups(chips: list[str], last_user: str,
     has_code = bool(re.search(r"^\s*(?:```|~~~)", last_assistant or "",
                               flags=re.M)) \
         or "code" in _chip_words(last_user)
+    # P51B9-A: plain transform next steps kept dropping for no
+    # topic word, one exact phrase at a time ("Mujhe quiz
+    # karo", "Table banao iska", "Fayde aur nuksan batao",
+    # "Explain like I'm five"). A transform FORM about this
+    # reply passes relevance in any of the three languages;
+    # code transforms stay code-gated below. Off-topic asks
+    # ("Write a poem about cats") carry no transform form.
+    transform = re.compile(
+        r"\b(?:quiz|eli5|mind ?map|flashcards?|checklist|"
+        r"bullet points|pros and cons|fayde|step by step|"
+        r"mnemonic|pronunciation|meaning|synonym|antonym|pyq|"
+        r"previous year|interview questions|common mistakes|"
+        r"galtiyan|important points|short notes|"
+        r"(?:table|chart|diagram|flowchart|notes|summary|"
+        r"example|examples) (?:banao|do|batao|mein|me|in|"
+        r"iska|iske|please)|"
+        r"(?:make|draw|give|show) (?:me )?(?:a |an )?"
+        r"(?:table|chart|diagram|flowchart|mind ?map)|"
+        r"summar(?:ize|ise) (?:this|it) (?:in|with)|"
+        r"convert (?:this|it) (?:to|into) (?:a |an )?"
+        r"(?:table|chart|diagram|list)|"
+        r"compare (?:both|these|them|dono)|dono ko compare|"
+        r"detail (?:mein|me) batao|"
+        r"(?:hindi|english) (?:mein|me) (?:example|translate)|"
+        r"example in (?:hindi|english)|"
+        r"yaad karne (?:ki|ke liye)|"
+        r"(?:essay|paragraph|application|email|resume|"
+        r"cover letter) (?:likho|banao|draft)|"
+        r"(?:leave application|email draft))\b"
+        r"|(?:मुझे प्रश्न पूछो|प्रश्न पूछो)")  # no word-boundary: vowel signs are not word chars
+    code_transform = re.compile(
+        r"\b(?:debug|optimize|optimise|comments?)\b[^.]*\bcode\b"
+        r"|\bcode\b[^.]*\b(?:debug|optimize|optimise|comments?)\b")
     asked = " ".join((last_user or "").lower().split()).strip(" ?.")
     asked_words = _chip_words(last_user)
     out: list[str] = []
@@ -376,7 +414,11 @@ def clean_followups(chips: list[str], last_user: str,
             continue
         # P51B6-A: a Hindi chip key kept its danda, so it never
         # matched the plain set / dedupe ("उदाहरण दो।" twice).
-        key = chip.lower().strip(" ?.।॥")
+        # P51B9-A: "Explain like I'm five" never matched the
+        # plain "explain like i am five" — apostrophes are not
+        # part of a chip's identity.
+        key = chip.lower().replace("'", "").replace(
+            "\u2019", "").strip(" ?.।॥")
         if key in seen or key == asked:
             continue
         # FIX43-A: a chip that only repeats the ask ("Explain this
@@ -389,7 +431,9 @@ def clean_followups(chips: list[str], last_user: str,
             continue
         if key in code_plain and not has_code:
             continue
-        if key not in plain and not (_chip_words(chip) & topic):
+        if key not in plain and not (_chip_words(chip) & topic) \
+                and not transform.search(key) \
+                and not (has_code and code_transform.search(key)):
             continue
         seen.add(key)
         out.append(chip)
@@ -430,7 +474,9 @@ def plain_followup_chip(chip: str) -> bool:
     hindi = [w for w in hindi if w]
     if len(hindi) >= 2 and hindi[-1] in {
             "दो", "बताओ", "समझाओ", "करो", "दिखाओ", "लिखो",
-            "बनाओ", "चलाऊँ", "चाहिए", "लो"}:
+            "बनाओ", "चलाऊँ", "चाहिए", "लो",
+            # P51B9-A: "मुझे प्रश्न पूछो" dropped as not plain.
+            "पूछो", "बताइए", "समझाइए"}:
         return True
     # P51B6-A: "टेस्ट करो मुझे" puts the verb mid-chip.
     if len(hindi) >= 2 and hindi[0] in {"क्विज़", "टेस्ट", "परीक्षा"} \
@@ -455,6 +501,19 @@ def plain_followup_chip(chip: str) -> bool:
     if words[-1].lower() in {
             "batao", "samjhao", "karo", "chalao", "likho",
             "banao", "do", "dikhao", "bhejo", "lo", "karwao"}:
+        return True
+    # P51B9-A: a Hinglish question chip ("Galtiyan kahan hoti
+    # hain") is the user's next words, dropped as not plain
+    # while its English twin passed on the "?".
+    # P51B9-A: verb-mid Hinglish ("Meaning batao is shabd ka")
+    # is the same next step with the object after the verb.
+    if {"batao", "samjhao", "karo", "likho", "banao",
+            "dikhao"} & {w.lower() for w in words[:-1]}:
+        return True
+    lowered = [w.lower() for w in words]
+    if lowered[-1] in {"hai", "hain", "tha", "thi"} and {
+            "kya", "kaise", "kyun", "kab", "kahan", "kaun",
+            "kitna", "kitne", "kis"} & set(lowered):
         return True
     # FIX48-B: "Quiz me" / "Pros and cons" / "Samajh nahi
     # aaya" are plain next steps a person would send.

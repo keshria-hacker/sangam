@@ -559,6 +559,12 @@ function cleanBrowserDictation(raw) {
   if (!s) return s;
   s = s.replace(/(?<![A-Za-z]-)\b(?:um+|uh+|erm+)\b(?![-\s](?:huh|hmm)\b)[,\s]*/gi, '');
   s = s.replace(/\bhmm+\b(?![-\s]huh\b)[,\s]*/gi, '');
+  // P51B9-A mirror: spoken quote/backtick pairs first.
+  for (const [mark, o, c] of [['single quote', '‘', '’'],
+      ['double quote', '“', '”'], ['back ?ticks?', '`', '`']]) {
+    s = s.replace(new RegExp(`\\b${mark}\\s+(.+?)\\s+${mark}(?=\\s|$)`, 'gi'),
+      (m, inner) => `${o}${inner}${c}`);
+  }
   const spoken = [
     [/\bnew paragraph\b/gi, '\n\n'], [/\bnew line\b/gi, '\n'],
     [/\bquestion mark\b/gi, '?'], [/\bexclamation (?:mark|point)\b/gi, '!'],
@@ -586,15 +592,53 @@ function cleanBrowserDictation(raw) {
     [/(?<=\d)\s+minus\s+(?=\d)/gi, '-'],
     [/(?<=\d)\s+percent(?: sign)?\b/gi, '%'],
     [/\bdollar sign\s+(?=\d)/gi, '$'], [/\brupee sign\s+(?=\d)/gi, '₹'],
+    [/\beuro sign\s+(?=\d)/gi, '€'], [/\bpound sign\s+(?=\d)/gi, '£'],
+    [/(?<=\d)\s+(?:times|multiplied by)\s+(?=\d)/gi, '×'],
+    [/(?<=\d)\s+divided by\s+(?=\d)/gi, '÷'],
+    [/(?<=[\w)])\s+equals(?: sign)?\s+(?=[\w(])/gi, ' = '],
+    // P51B9-A mirror: or-equal/not-equal (was "< or equal to"),
+    // decimal point, into/squared/degrees, variable maths,
+    // spoken symbols/bullet, Devanagari marks.
+    [/(?<=[\w)])\s+(?:is\s+)?greater than or equal to\s+(?=[\w(])/gi, ' ≥ '],
+    [/(?<=[\w)])\s+(?:is\s+)?less than or equal to\s+(?=[\w(])/gi, ' ≤ '],
+    [/(?<=[\w)])\s+(?:is\s+)?not equal to\s+(?=[\w(])/gi, ' ≠ '],
+    [/(?<=[\w)])\s+(?:is\s+)?equal to\s+(?=[\w(])/gi, ' = '],
+    [/(?<=[\w)])\s+(?:is\s+)?greater than\s+(?=[\w(])/gi, ' > '],
+    [/(?<=[\w)])\s+(?:is\s+)?less than\s+(?=[\w(])/gi, ' < '],
+    [/(?<=\d)\s+squared\b/gi, '²'], [/(?<=\d)\s+cubed\b/gi, '³'],
+    [/(?<=[\d²³])\s+plus\s+(?=\d)/gi, '+'],
+    [/(?<=[\d²³])\s+minus\s+(?=\d)/gi, '-'],
+    [/(?<=\d)\s+point\s+(?=\d)/gi, '.'],
+    [/(?<=\d)\s+into\s+(?=\d)/gi, '×'],
+    [/(?<=\d)\s+degrees?\s+celsius\b/gi, '°C'],
+    [/(?<=\d)\s+degrees?\s+fahrenheit\b/gi, '°F'],
+    [/(?<=\d)\s+degrees\b/gi, '°'],
+    [/(?<![A-Za-z])([A-Za-z])\s+plus\s+([A-Za-z])(?![A-Za-z])/gi, '$1 + $2'],
+    [/(?<![A-Za-z])([A-Za-z])\s+minus\s+([A-Za-z])(?![A-Za-z])/gi, '$1 - $2'],
+    [/\bdouble asterisk\s+(?=\w)/gi, '**'],
+    [/\basterisk (?:sign|symbol)\s+(?=\w)/gi, '*'],
+    [/\bpipe (?:sign|symbol)\s+(?=\w)/gi, '| '],
+    [/\bampersand (?:sign|symbol)\s+(?=\w)/gi, '&'],
+    [/\btilde (?:sign|symbol)\s+(?=\w)/gi, '~'],
+    [/\bcaret (?:sign|symbol)\s+(?=\w)/gi, '^'],
+    [/\bfat arrow\s+(?=\w)/gi, '=> '],
+    [/\b(?:right )?arrow (?:sign|symbol)\s+(?=\w)/gi, '→ '],
+    [/\binfinity (?:sign|symbol)\b/gi, '∞'],
+    [/\bellipsis\b/gi, '…'],
+    [/\bbullet point\s+(?=\w)/gi, '- '],
+    [/पूर्ण विराम/g, '।'], [/प्रश्न चिह्न/g, '?'],
+    [/अल्प विराम/g, ','], [/अर्ध विराम/g, ';'],
+    [/विस्मयादिबोधक चिह्न/g, '!'],
   ];
   for (const [re, rep] of spoken) s = s.replace(re, rep);
-  s = s.replace(/[ \t]+([.,!?:;।%])/g, '$1')
+  s = s.replace(/[ \t]+([.,!?:;।%…])/g, '$1')
     .replace(/[ \t]{2,}/g, ' ').replace(/ *\n */g, '\n').trim()
     .replace(/“\s+/g, '“').replace(/\s+”/g, '”')
+    .replace(/‘\s+/g, '‘').replace(/\s+’/g, '’')
     .replace(/([(\[{])\s+/g, '$1').replace(/\s+([)\]}])/g, '$1')
     .replace(/(\d):\s+(\d)/g, '$1:$2')
-    .replace(/\bi(?='|\s|$|[.,!?;:](?![A-Za-z]))/g, 'I')
-    .replace(/(^|[.!?।]\s+“|[.!?।]\s+|\n|^“)([a-z])/g,
+    .replace(/(?<!for )(?<!For )\bi(?='|\s|$|[.,!?;:](?![A-Za-z]))(?!\s+(?:in|equals|plus|minus)\b)/g, 'I')
+    .replace(/(^|[.!?।]\s+“|[.!?।]\s+|\n|^“|^- |\n- )([a-z])/g,
       (m, a, b) => a + b.toUpperCase());
   return s;
 }
