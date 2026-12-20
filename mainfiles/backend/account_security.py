@@ -707,6 +707,13 @@ _PAT_BLOCKED_MUTATION_PATTERNS = (
     # token could trigger it repeatedly. Probe metadata
     # reads stay ordinary.
     re.compile(r"^/redteam/run$"),
+    # P51B17-E: chain converge re-executes the recorded test
+    # command of every task (arbitrary-argv subprocess, up to
+    # 3 rounds x 120 s a check) — the chain tasks/run and
+    # bugs/review fix execution starts were session-only
+    # (FIX19), converge was not. Reading the convergence
+    # report and ordinary chain writes unchanged.
+    re.compile(r"^/engineering/[^/]+/chain/converge$"),
 )
 
 # Extra writes the "chat" scope allows on top of read.

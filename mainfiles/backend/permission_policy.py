@@ -1100,7 +1100,65 @@ DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
             r"(?:\s|;|$|'|\")"
             r"|\baws\s+ssm\s+get-parameters?(?:-by-path)?\b"
             r"[^;&|]*--with-decryption\b"
-            r"|\bkeyring\s+get\b"),
+            r"|\bkeyring\s+get\b"
+            # P51B17-E: the next credential twins — the legacy
+            # GPG secret keyring, Bitwarden/1Password local
+            # vault stores, the Vault token-helper file, cloud
+            # CLI configs holding a token/key (Linode, hcloud,
+            # Vultr, Wrangler OAuth, Netlify/Supabase/Turso/
+            # Render other-spelling configs, hub OAuth), build
+            # tool credential files (pip.conf index passwords,
+            # Maven settings.xml, Gradle properties, NuGet
+            # config — the .npmrc twin), Ansible vault
+            # password files, boto/s3cmd/gsutil keys, the
+            # inline-key ~/.aws/config (the credentials twin),
+            # an aider config holding api keys, backup
+            # spellings of the generic credential files
+            # (credentials.json.bak / id_rsa.bak — the .bak of
+            # .aws/credentials was already blocked), and
+            # fetching a secret through its own CLI (aws-vault
+            # exec/export prints session credentials, rbw get
+            # and kwallet-query -r are the pass-show twins).
+            # Listing names (aws-vault/rbw list, config-dir ls,
+            # ~/.ssh/authorized_keys, ssh-add -L) stays allowed.
+            r"|\b(?:cat|head|tail|strings|base64|xxd|od|cp|mv)\b"
+            r"[^;&|]*(?:\.gnupg/secring\.gpg"
+            r"|\.config/(?:bitwarden|Bitwarden)/data\.json"
+            r"|\.config/1Password/1password\.sqlite"
+            r"|\.config/vault/token"
+            r"|\.config/linode-cli\b"
+            r"|\.config/hcloud/cli\.toml"
+            r"|\.config/vultr-cli\.yaml"
+            r"|(?:\.wrangler|\.config/\.wrangler)/config/"
+            r"default\.toml"
+            r"|\.netlify/config\.json"
+            r"|\.config/supabase/access-token"
+            r"|\.config/turso/config\.json"
+            r"|(?:\.render|\.config/render)/cli\.yaml"
+            r"|\.config/hub(?:\s|;|$|'|\")"
+            r"|(?:\.config/pip|\.pip)/pip\.conf"
+            r"|\.m2/settings\.xml"
+            r"|\.gradle/gradle\.properties"
+            r"|\.nuget/NuGet/NuGet\.Config"
+            r"|\.ansible/vault-password\.txt"
+            r"|\.config/ansible/vault_pass\.txt"
+            r"|\.boto(?:\.cfg)?(?:\s|;|$|'|\")"
+            r"|\.s3cfg\b|\.config/gsutil/config"
+            r"|\.aws/config(?:\s|;|$|'|\")"
+            r"|\.aider\.conf\.yml"
+            r"|\.config/aider/api-keys\.env"
+            r"|(?:\.cache|\.config)/huggingface/token"
+            r"|\.config/rclone/rclone\.conf"
+            r"\.(?:bak|old|orig|save|backup))"
+            r"(?:\s|;|$|'|\")"
+            r"|\b(?:cat|head|tail|strings|base64|xxd|od|cp|mv)\b"
+            r"[^;&|]*\s['\"]?(?:\S*/)?"
+            r"(?:credentials(?:\.json)?|id_(?:rsa|ed25519|"
+            r"ecdsa|dsa)(?!\.pub\b))"
+            r"\.(?:bak|old|orig|save|backup)(?:\s|;|$|'|\")"
+            r"|\baws-vault\s+(?:exec|export)\b"
+            r"|\brbw\s+get\b"
+            r"|\bkwallet-query\b[^;&|]*\s-r\b"),
         "Fetching or uploading a secret would hand it to the "
         "model, the transcript or a remote host. It is never "
         "an agent action.",
