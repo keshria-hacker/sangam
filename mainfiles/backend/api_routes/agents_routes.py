@@ -97,6 +97,29 @@ KNOWLEDGE_SOURCE_KINDS = {"file", "project", "notebook"}
 
 APPROVAL_POLICIES = DEPTH_POLICIES  # + read_only (P8-AGENT-1)
 
+# P51B23-B: plain words for the approval policy, stored canonical
+# (the project-task/artifact precedent). "Ask me first" used to be
+# refused with the jargon list; junk still refuses naming choices.
+_APPROVAL_WORDS = {
+    "default": "default", "normal": "default",
+    "standard": "default",
+    "automatic": "automatic", "auto": "automatic",
+    "never ask": "automatic", "never": "automatic",
+    "dont ask": "automatic", "do not ask": "automatic",
+    "always ask": "always_ask", "ask": "always_ask",
+    "ask me": "always_ask", "ask me first": "always_ask",
+    "read only": "read_only", "readonly": "read_only",
+    "look only": "read_only",
+}
+
+
+def _clean_approval_policy(value) -> str | None:
+    word = " ".join(
+        str(value or "default").strip().lower()
+        .replace("-", " ").replace("_", " ").replace("'", "")
+        .split())
+    return _APPROVAL_WORDS.get(word)
+
 # P44-AUTO-AGENT: serialise the check-then-write agent mutations
 # that different intents can still race (knowledge-source attach
 # upsert, share rotate, config_version bump + snapshot, import/
@@ -248,10 +271,12 @@ async def _snapshot_version(db: AsyncSession, agent: CustomAgent) -> None:
 
 
 def _apply_payload(agent: CustomAgent, payload: AgentIn) -> None:
-    policy = (payload.approval_policy or "default").strip().lower()
-    if policy not in APPROVAL_POLICIES:
-        raise HTTPException(status_code=422,
-                            detail=f"approval_policy must be one of {sorted(APPROVAL_POLICIES)}")
+    policy = _clean_approval_policy(payload.approval_policy)
+    if policy is None:
+        raise HTTPException(
+            status_code=422,
+            detail="Approval must be one of: default, automatic, "
+                   "always ask, or read only.")
     # FIX16: whitespace-only name trimmed to "" and saved — a
     # nameless agent in every list/picker. Refuse plainly.
     if not payload.name.strip():
@@ -296,8 +321,7 @@ def _pat_agent_guard(request, *, mcp_enabled=False,
             detail="An API token cannot expose an agent as an MCP "
                    "server — the owner must switch that on in a "
                    "signed-in session.")
-    if (approval_policy or "default").strip().lower() in (
-            "automatic", "auto", "never"):
+    if _clean_approval_policy(approval_policy) == "automatic":
         raise HTTPException(
             status_code=403,
             detail="An API token cannot set an agent to run tools "
@@ -679,11 +703,11 @@ async def create_agent(payload: AgentIn, request: Request,
     if not payload.name.strip():
         raise HTTPException(status_code=422,
                             detail="Enter an agent name.")
-    if (payload.approval_policy or "default").strip().lower() \
-            not in APPROVAL_POLICIES:
+    if _clean_approval_policy(payload.approval_policy) is None:
         raise HTTPException(
             status_code=422,
-            detail=f"approval_policy must be one of {sorted(APPROVAL_POLICIES)}")
+            detail="Approval must be one of: default, automatic, "
+                   "always ask, or read only.")
     _pat_agent_guard(request, mcp_enabled=payload.mcp_enabled,
                      approval_policy=payload.approval_policy)
     shown_once: dict = {}
@@ -1011,8 +1035,14 @@ async def route_dry_run(payload: DryRouteIn,
                         current_user=Depends(get_current_user)):
     """Dry-route preview: who would run this, with what model, tools,
     skills and budget — without running anything."""
+    if not payload.task.strip():
+        raise HTTPException(
+            status_code=422,
+            detail="Describe the task so Sangam can suggest "
+                   "an agent.")
     suggestions = route_agents(
-        payload.task, await _route_candidates(db, current_user.id))
+        payload.task.strip(),
+        await _route_candidates(db, current_user.id))
     preview = None
     agent = None
     if suggestions:
@@ -1187,10 +1217,16 @@ async def add_diary(agent_id: str, payload: DiaryIn,
                     db: AsyncSession = Depends(get_db),
                     current_user=Depends(get_current_user)):
     agent = await _get_owned(agent_id, current_user.id, db)
+    # P51B23-B: a whitespace title stored an empty diary entry.
+    if not payload.title.strip():
+        raise HTTPException(status_code=422,
+                            detail="Give the diary entry a title.")
     kind = (payload.kind or "note").strip().lower()
     if kind not in DIARY_KINDS:
-        raise HTTPException(status_code=422,
-                            detail=f"kind must be one of {sorted(DIARY_KINDS)}")
+        raise HTTPException(
+            status_code=422,
+            detail="Diary kind must be one of: "
+                   + ", ".join(sorted(DIARY_KINDS)) + ".")
     shown_once: dict = {}
 
     async def _produce():
@@ -1202,7 +1238,8 @@ async def add_diary(agent_id: str, payload: DiaryIn,
             raise PreEffectRefusal(exc.status_code, str(exc.detail)) from exc
         entry = CustomAgentDiaryEntry(
             agent_id=fresh.id, user_id=current_user.id, kind=kind,
-            title=payload.title.strip(), body=payload.body or "")
+            title=payload.title.strip(),
+            body=(payload.body or "").strip())
         db.add(entry)
         await db.commit()
         await db.refresh(entry)
@@ -1301,8 +1338,14 @@ class RouteIn(BaseModel):
 async def route_task(payload: RouteIn, db: AsyncSession = Depends(get_db),
                      current_user=Depends(get_current_user)):
     """Which of my agents fits this task? Suggest-only, with reasons."""
+    if not payload.task.strip():
+        raise HTTPException(
+            status_code=422,
+            detail="Describe the task so Sangam can suggest "
+                   "an agent.")
     return {"suggestions": route_agents(
-        payload.task, await _route_candidates(db, current_user.id))}
+        payload.task.strip(),
+        await _route_candidates(db, current_user.id))}
 
 
 @router.post("/agents/import/dry-run")
