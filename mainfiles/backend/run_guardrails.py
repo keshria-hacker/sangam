@@ -2383,6 +2383,24 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "Minting a PayPal token or creating a partner referral "
         "sends data out — confirm first.",
     ),
+    (
+        # P51B38-E: PayPal identity-applications and shipping
+        # trackers POSTs were allow-tier (probed live). Reads stay.
+        "shell-guard/message-spend-b38",
+        re.compile(
+            r"\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"api(?:-m)?\.paypal\.com/[^;&|]*/"
+            r"(?:identity/applications"
+            r"|shipping/trackers)\b"
+            r"[^;&|]*(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)[^;&|]*"
+            r"api(?:-m)?\.paypal\.com/[^;&|]*/"
+            r"(?:identity/applications"
+            r"|shipping/trackers)\b"),
+        "Creating a PayPal application or shipping tracker "
+        "sends data out — confirm first.",
+    ),
 ]
 
 # P51B2-C: safe mentions (one echo/grep/cat segment, no
