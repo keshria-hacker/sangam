@@ -720,6 +720,14 @@ _PAT_BLOCKED_MUTATION_PATTERNS = (
     # under a mutation spelling. Per-skill checks/scan and
     # stored skill reads stay ordinary.
     re.compile(r"^/skills/verify$"),
+    # P51B21-E: POST /engineering/{pid}/chain/bugs/{id}/
+    # verify records the operator verdict that closes a
+    # bug as verified and publishes its artifact — the
+    # runs/verify attestation twin (FIX50-B); the chain
+    # fix execution start was session-only (FIX19) and
+    # converge since P51B17-E, the verdict was not.
+    # Bug/idea records, idea advance and reads unchanged.
+    re.compile(r"^/engineering/[^/]+/chain/bugs/[^/]+/verify$"),
 )
 
 # Extra writes the "chat" scope allows on top of read.

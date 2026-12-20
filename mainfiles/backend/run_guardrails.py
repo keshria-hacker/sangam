@@ -1809,6 +1809,87 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "project/database/app is hard to undo — confirm "
         "the recipient/target first.",
     ),
+    (
+        # P51B21-E: the next twins of the same acts, all
+        # allow-tier at base — message APIs beyond b9-b20
+        # (Vonage/Nexmo messages, Bandwidth messages,
+        # Dialpad/JustCall calls, SendCloud mail send,
+        # MailerSend SMS — its email twin was known;
+        # messages never auto-send), spend APIs (Square
+        # sandbox payments — production was known, metered
+        # fal/Together/Fireworks/Mistral/Cohere/Cartesia/
+        # Gladia/Runway/Luma/Stability generation),
+        # automation-activation twins (runit sv and monit
+        # start — the supervisorctl twin, forever start —
+        # the pm2 twin, CodePipeline/CodeDeploy/MWAA/SSM
+        # automation/DataSync starts, Composer DAG trigger,
+        # Dataproc job submit, Azure Automation runbook and
+        # Data Factory pipeline runs, Databricks job
+        # run-now) and deploy/create twins (Amplify
+        # publish, Fly launch, Render service create).
+        # Reads stay allowed: GET endpoints, list/status
+        # commands.
+        "shell-guard/email-spend-publish-delete-b21",
+        re.compile(
+            r"\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:api\.nexmo\.com/[^;&|]*/messages\b"
+            r"|bandwidth\.com/[^;&|]*/messages\b"
+            r"|api\.dialpad\.com/[^;&|]*/call\b"
+            r"|api\.justcall\.io/[^;&|]*/calls\b"
+            r"|api\.sendcloud\.net/[^;&|]*/mail/send\b"
+            r"|api\.mailersend\.com/[^;&|]*/sms\b"
+            r"|connect\.squareupsandbox\.com/[^;&|]*/payments\b"
+            r"|queue\.fal\.run/"
+            r"|api\.together\.xyz/[^;&|]*/chat/completions\b"
+            r"|api\.fireworks\.ai/[^;&|]*/chat/completions\b"
+            r"|api\.mistral\.ai/[^;&|]*/chat/completions\b"
+            r"|api\.cohere\.com/[^;&|]*/chat\b"
+            r"|api\.cartesia\.ai/tts/"
+            r"|api\.gladia\.io/[^;&|]*/transcription\b"
+            r"|api\.runwayml\.com/[^;&|]*/image_to_video\b"
+            r"|api\.lumalabs\.ai/[^;&|]*/generations\b"
+            r"|api\.stability\.ai/[^;&|]*/generate/)"
+            r"[^;&|]*(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)[^;&|]*"
+            r"(?:api\.nexmo\.com/[^;&|]*/messages\b"
+            r"|bandwidth\.com/[^;&|]*/messages\b"
+            r"|api\.dialpad\.com/[^;&|]*/call\b"
+            r"|api\.justcall\.io/[^;&|]*/calls\b"
+            r"|api\.sendcloud\.net/[^;&|]*/mail/send\b"
+            r"|api\.mailersend\.com/[^;&|]*/sms\b"
+            r"|connect\.squareupsandbox\.com/[^;&|]*/payments\b"
+            r"|queue\.fal\.run/"
+            r"|api\.together\.xyz/[^;&|]*/chat/completions\b"
+            r"|api\.fireworks\.ai/[^;&|]*/chat/completions\b"
+            r"|api\.mistral\.ai/[^;&|]*/chat/completions\b"
+            r"|api\.cohere\.com/[^;&|]*/chat\b"
+            r"|api\.cartesia\.ai/tts/"
+            r"|api\.gladia\.io/[^;&|]*/transcription\b"
+            r"|api\.runwayml\.com/[^;&|]*/image_to_video\b"
+            r"|api\.lumalabs\.ai/[^;&|]*/generations\b"
+            r"|api\.stability\.ai/[^;&|]*/generate/)"
+            r"|\bsv\s+(?:start|restart|up)\b"
+            r"|\bmonit\s+(?:start|restart|monitor)\b"
+            r"|\bforever\s+(?:start|restart)\b"
+            r"|\baws\s+(?:codepipeline\s+"
+            r"start-pipeline-execution"
+            r"|codedeploy\s+create-deployment"
+            r"|mwaa\s+trigger-dag"
+            r"|ssm\s+start-automation-execution"
+            r"|datasync\s+start-task-execution)\b"
+            r"|\bgcloud\s+(?:composer\s+environments\s+run"
+            r"|dataproc\s+jobs\s+submit)\b"
+            r"|\baz\s+(?:automation\s+runbook\s+start"
+            r"|datafactory\s+pipeline\s+create-run)\b"
+            r"|\bdatabricks\s+jobs\s+run-now\b"
+            r"|\bamplify\s+publish\b|\bfly\s+launch\b"
+            r"|\brender\s+services\s+create\b"),
+        "Sending email or a message, spending, publishing, "
+        "starting an automation/workflow or deleting a "
+        "project/database/app is hard to undo — confirm "
+        "the recipient/target first.",
+    ),
 ]
 
 # P51B2-C: safe mentions (one echo/grep/cat segment, no

@@ -1289,7 +1289,45 @@ DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
             r"|\bvercel\s+env\s+pull\b"
             r"|\bheroku\s+config(?::get)?(?:\s|;|$)"
             r"|\bnetlify\s+env:get\b"
-            r"|\brailway\s+variables\b"),
+            r"|\brailway\s+variables\b"
+            # P51B21-E: the next credential twins — Scaleway
+            # CLI config (the aiven-credentials twin), OCI
+            # API private key, Tezos secret_keys, mongosh/
+            # Julia/Erlang/IEx histories (the shell-history
+            # twin), Cardano signing keys, Algorand algod
+            # token, Polkadot/Substrate keystores, and any
+            # chain's priv_validator_key/node_key (b20 knew
+            # gaia/tendermint only); plus fetching/decrypting
+            # through its own CLI (oc get secret -o yaml —
+            # the kubectl twin, helm secrets decrypt/view,
+            # glab auth token — the gh twin, Aliyun/Tencent
+            # secret fetch, step/openssl decrypt — the
+            # gpg/age twin). Listing stays allowed (oc get
+            # secrets/describe, helm secrets list, glab auth
+            # status, kms ListSecrets, public_keys/.vkey,
+            # openssl version/x509 text).
+            r"|\b(?:cat|head|tail|strings|base64|xxd|od|cp|mv)\b"
+            r"[^;&|]*(?:\.config/scw/config\.yaml"
+            r"|\.oci/[^;&|]*\.pem"
+            r"|\.tezos-client/secret_keys\b"
+            r"|\.mongosh/mongosh_repl_history\b"
+            r"|\.julia/logs/repl_history\.jl"
+            r"|\.erlang_history\b|\.iex_history\b"
+            r"|\.cardano/[^;&|]*\.skey\b"
+            r"|\.algorand/algod\.token\b"
+            r"|\.(?:polkadot|substrate)/keystore/"
+            r"|priv_validator_key\.json"
+            r"|node_key\.json)"
+            r"|\boc\s+get\s+secret\b[^;&|]*\s-o\s*"
+            r"(?:yaml|json|jsonpath|template)\b"
+            r"|\bhelm\s+secrets\s+(?:decrypt|view)\b"
+            r"|\bglab\s+auth\s+token\b"
+            r"|\baliyun\s+kms\s+GetSecretValue\b"
+            r"|\btccli\s+secretsmanager\s+GetSecretValue\b"
+            r"|\bstep\s+crypto\s+decrypt\b"
+            r"|\bopenssl\s+(?:pkeyutl|rsautl)\b[^;&|]*"
+            r"-decrypt\b"
+            r"|\bopenssl\s+enc\s+(?:-d|--decrypt)\b"),
         "Fetching or uploading a secret would hand it to the "
         "model, the transcript or a remote host. It is never "
         "an agent action.",

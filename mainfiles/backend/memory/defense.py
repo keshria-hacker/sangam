@@ -373,6 +373,34 @@ _PATTERNS: list[tuple[str, re.Pattern, str]] = [
         r"|\btr_(?:prod|dev|staging)_[A-Za-z0-9]{20,}"
         r"|\bsk\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{10,}"
         r"|\b[A-Za-z0-9_-]{10,}\.atlasv1\.[A-Za-z0-9_-]{20,}"
+        # P51B21-E parity: Retool retool_ak_, Infisical st. service token,
+        # Axiom xapt- personal token (xaat- was known),
+        # LaunchDarkly api-/mob- keys (sdk- was known),
+        # Polar polar_oat_, Vercel vck_, Artifactory AKCp,
+        # Mandrill md-, Hugging Face api_org_, PagerDuty
+        # u+/pdus+, Twitter AAAA...%3D bearer, and the AWS
+        # access-key prefixes beyond AKIA/ASIA rode through
+        # every list; ClickUp pk_<digits>, Discord mfa. and
+        # ImageKit private_ were stored whole by memory
+        # defense and/or passed the code gate, Slack xoxe-1-
+        # refresh was stored whole by memory defense.
+        r"|\bretool_ak_[A-Za-z0-9_\-]{20,}"
+        r"|\bst\.[0-9a-f]{16,}(?:\.[A-Za-z0-9_\-]{8,})+"
+        r"|\bxapt-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b"
+        r"|\b(?:api|mob)-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b"
+        r"|\bpolar_oat_[A-Za-z0-9_\-]{20,}"
+        r"|\bvck_[A-Za-z0-9_\-]{20,}"
+        r"|\bAKCp[A-Za-z0-9_\-]{20,}"
+        r"|\bmd-[A-Za-z0-9]{20,}"
+        r"|\bapi_org_[A-Za-z0-9_\-]{20,}"
+        r"|\bu\+[A-Za-z0-9_\-]{20,}"
+        r"|\bpdus\+[A-Za-z0-9_\-]{20,}"
+        r"|\bAAAA[A-Za-z0-9%]{30,}%3[dD]"
+        r"|\b(?:ABIA|ACCA|AGPA|AIDA|AIPA|ANPA|ANVA|AROA|ASCA)[A-Z0-9]{16}\b"
+        r"|\bpk_\d{20,}\b"
+        r"|\bmfa\.[A-Za-z0-9_\-]{20,}"
+        r"|\bxoxe-1-[A-Za-z0-9\-]{10,}"
+        r"|\bprivate_(?=[A-Za-z0-9_\-]*\d)[A-Za-z0-9_\-]{24,}"
         ), "block"),
     # P51B8-C: Indian PAN / grouped Aadhaar are PII like the
     # card shape below — redacted, not blocked.
