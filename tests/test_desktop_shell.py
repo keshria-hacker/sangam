@@ -409,7 +409,25 @@ def test_packaging_files_exist_and_are_honest():
     assert "console=False" in spec  # no terminal window
     assert '"frontend"' in spec  # UI bundled same-origin
     bat = (desktop / "build-desktop.bat").read_text(encoding="utf-8")
-    assert "PyInstaller" in bat and "Sangam.spec" in bat
+    assert "build-desktop.ps1" in bat
+    # Double-click friendly: window stays open on success AND failure,
+    # plain final status, log named. (Owner defect 2026-12-20: the
+    # window closed before the error could be read, dist left empty.)
+    assert "pause" in bat
+    assert "BUILD FAILED" in bat and "desktop-build.log" in bat
+    ps1 = (desktop / "build-desktop.ps1").read_text(encoding="utf-8")
+    assert "Tee-Object" in ps1 and "desktop-build.log" in ps1
+    assert "Read-Host" in ps1  # pause on done and on failure
+    assert "BUILD FAILED" in ps1
+    # Proof, not trust: finished exe in dist is verified after build.
+    assert 'dist\\Sangam\\Sangam.exe' in ps1
+    assert "LastWriteTime" in ps1
+    # Plain preflight: supported Python + free disk + not running.
+    assert '"3.11", "3.12"' in ps1
+    assert "4GB" in ps1
+    # Spec hardens the copy stage that left dist empty.
+    assert "_deduped" in spec
+    assert "Copying the finished app into dist" in spec
     readme = (desktop / "README.md").read_text(encoding="utf-8")
     assert "desktop\\build-desktop.bat" in readme
     # Honest limits are written down, not hidden.

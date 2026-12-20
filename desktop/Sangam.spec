@@ -29,6 +29,16 @@ ROOT = Path(SPECPATH).parent
 MAINFILES = ROOT / "mainfiles"
 IS_WINDOWS = sys.platform.startswith("win")
 
+# Fail at the start, in plain words, if the folders the app needs
+# are missing — not halfway through packaging with a traceback.
+for _needed in (MAINFILES / "frontend", MAINFILES / "config",
+                ROOT / "desktop" / "sangam_desktop.py"):
+    if not _needed.exists():
+        raise SystemExit(
+            f"Sangam build stopped: {_needed} is missing. "
+            "Unzip the full Sangam folder again, then rebuild."
+        )
+
 # The backend reads BASE_DIR/frontend and BASE_DIR/config, where
 # BASE_DIR is the bundle's _internal folder — so the destinations are
 # exactly "frontend" and "config", not "mainfiles/frontend".
@@ -61,11 +71,27 @@ for package in ("litellm", "chromadb", "webview"):
     except Exception:
         pass
 
+# The same file collected twice (overlapping packages) makes the
+# final copy stage fail on Windows with a file-exists error, leaving
+# dist empty after everything else looked built. Keep each
+# (source, destination) pair once.
+_seen = set()
+_deduped = []
+for _src, _dest in datas:
+    if (_src, _dest) not in _seen:
+        _seen.add((_src, _dest))
+        _deduped.append((_src, _dest))
+datas = _deduped
+
 icon = None
 if IS_WINDOWS:
     candidate = MAINFILES / "frontend" / "favicon.ico"
     icon = str(candidate) if candidate.exists() else None
 
+# Stage markers: if packaging stops, desktop-build.log shows
+# exactly which stage it reached (analysis vs the final copy into
+# dist, which is where an empty dist comes from).
+print("[Sangam build] Analysing Sangam (collecting files)...", flush=True)
 a = Analysis(
     [str(ROOT / "desktop" / "sangam_desktop.py")],
     pathex=[str(ROOT), str(MAINFILES)],
@@ -78,6 +104,11 @@ a = Analysis(
     excludes=[
         # Test/dev-only weight that must not ship in the app.
         "pytest", "pytest_asyncio", "_pytest", "ruff", "tkinter",
+        # Playwright's driver is huge and its Chromium binary is not
+        # bundled, so the render-check feature cannot run packaged
+        # anyway (backend imports it lazily and reports plainly).
+        # Shipping the driver only slows the final copy stage.
+        "playwright",
     ],
     noarchive=False,
 )
@@ -101,6 +132,8 @@ exe = EXE(
     entitlements_file=None,
     icon=icon,
 )
+print("[Sangam build] Copying the finished app into dist\\Sangam "
+      "(slow - keep the window open)...", flush=True)
 coll = COLLECT(
     exe,
     a.binaries,

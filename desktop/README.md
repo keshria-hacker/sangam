@@ -36,7 +36,13 @@ the window uses; on a very old Windows without it, Microsoft's free
 "WebView2 Runtime" installer is the one extra step.)
 
 PowerShell users can run `.\desktop\build-desktop.ps1` instead — same
-build.
+build. Either way the window **stays open** at the end (success or
+failure) so the result can be read, and the full log is saved as
+`desktop-build.log` in the Sangam folder — send that file if a build
+fails. The build needs Python 3.11 or 3.12 and about 4 GB free disk;
+it says so plainly and stops if either is missing. Note the app only
+exists when `dist\Sangam\Sangam.exe` exists — files under `build\`
+are packaging leftovers, not the app, and must not be opened.
 
 **Honest limit:** PyInstaller does not cross-compile. `Sangam.exe`
 must be built on Windows; a Linux or Mac machine cannot produce it.

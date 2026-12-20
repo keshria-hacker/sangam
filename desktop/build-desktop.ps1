@@ -1,29 +1,140 @@
-# Build Sangam.exe (Windows desktop app) — see desktop/README.md.
+# Build Sangam.exe (Windows desktop app) - see desktop/README.md.
 # Run from the Sangam folder:  .\desktop\build-desktop.ps1
-$ErrorActionPreference = "Stop"
-Set-Location (Join-Path $PSScriptRoot "..")
+# Double-click friendly: the window stays open at the end (success or
+# failure) so the result can be read, and every step is also written
+# to desktop-build.log in the Sangam folder. Set
+# SANGAM_BUILD_NO_PAUSE=1 to skip the final pause (automation).
+$ErrorActionPreference = "Continue"
 
-if (-not (Get-Command python -ErrorAction SilentlyContinue)) {
-    Write-Host "Python was not found. Install Python 3.12 from python.org,"
-    Write-Host "tick 'Add python.exe to PATH', then run this again."
+$Root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+Set-Location $Root
+$Log = Join-Path $Root "desktop-build.log"
+$BuildStarted = Get-Date
+
+function Write-Log([string]$Message) {
+    Write-Host $Message
+    Add-Content -Path $Log -Value $Message -Encoding UTF8
+}
+
+function Wait-BeforeClose {
+    if ($env:SANGAM_BUILD_NO_PAUSE -eq "1") { return }
+    try {
+        if ([Console]::IsInputRedirected) { return }
+    } catch { return }
+    Write-Host ""
+    [void](Read-Host "Press Enter to close this window")
+}
+
+function Fail([string]$Message) {
+    Write-Log ""
+    Write-Log "BUILD FAILED: $Message"
+    Write-Log "Full log saved here: $Log"
+    Write-Log "Send that log file if you need help - it shows the exact error."
+    Wait-BeforeClose
     exit 1
 }
 
-if (-not (Test-Path "venv-desktop\Scripts\python.exe")) {
-    Write-Host "Creating the build environment (first build only)..."
-    python -m venv venv-desktop
+function Invoke-Step([string]$Name, [string]$File, [string[]]$Arguments) {
+    Write-Log ""
+    Write-Log "== $Name =="
+    & $File @Arguments 2>&1 | ForEach-Object { "$_" } |
+        Tee-Object -FilePath $Log -Append | Write-Host
+    if ($LASTEXITCODE -ne 0) {
+        Fail "$Name did not finish (exit code $LASTEXITCODE). The error is in the log above."
+    }
 }
 
-Write-Host "Installing Sangam + desktop packages (first build takes a while)..."
-& venv-desktop\Scripts\python.exe -m pip install --upgrade pip
-& venv-desktop\Scripts\python.exe -m pip install -r requirements.txt
-& venv-desktop\Scripts\python.exe -m pip install -r desktop\requirements-desktop.txt
+# Fresh log for this run.
+Set-Content -Path $Log -Encoding UTF8 -Value @(
+    "Sangam desktop build log"
+    "Started: $($BuildStarted.ToString('yyyy-MM-dd HH:mm:ss'))"
+    "Folder:  $Root"
+)
+Write-Log "Building Sangam desktop app. First build takes a while -"
+Write-Log "please keep this window open until it says Done or BUILD FAILED."
 
-Write-Host "Building Sangam.exe..."
-& venv-desktop\Scripts\python.exe -m PyInstaller --noconfirm --clean desktop\Sangam.spec
+# --- Python present, and a version the pinned packages support ------
+if (-not (Get-Command python -ErrorAction SilentlyContinue)) {
+    Fail "Python was not found. Install Python 3.12 from python.org, tick 'Add python.exe to PATH', then run this again."
+}
+$PyVersion = (& python -c "import sys; print('%d.%d' % sys.version_info[:2])" 2>$null)
+Write-Log "Python found: $PyVersion"
+if ($PyVersion -notin @("3.11", "3.12")) {
+    Fail "Python $PyVersion cannot build Sangam (its pinned packages have no builds for it). Install Python 3.12 from python.org, tick 'Add python.exe to PATH', then run this again."
+}
 
-Write-Host ""
-Write-Host "Done. Your desktop app is here:"
-Write-Host "  dist\Sangam\Sangam.exe"
-Write-Host "Double-click it - Sangam opens in its own window, no browser."
-Write-Host "To share it, zip the whole dist\Sangam folder."
+# --- Enough free disk for venv + build + dist (several GB) ----------
+try {
+    $Drive = Get-PSDrive -Name ([System.IO.Path]::GetPathRoot($Root).Substring(0, 1))
+    $FreeGB = [math]::Round($Drive.Free / 1GB, 1)
+    Write-Log "Free disk space: $FreeGB GB"
+    if ($Drive.Free -lt 4GB) {
+        Fail "Only $FreeGB GB free on this drive. The build needs about 4 GB. Free some space, then run this again."
+    }
+} catch {
+    Write-Log "Could not check free disk space - continuing."
+}
+
+# --- A running Sangam.exe from dist would lock the files COLLECT ---
+# --- needs to replace, which is how dist ends up empty. -------------
+$DistExe = Join-Path $Root "dist\Sangam\Sangam.exe"
+try {
+    $Running = Get-Process -Name "Sangam" -ErrorAction SilentlyContinue |
+        Where-Object { $_.Path -eq $DistExe }
+    if ($Running) {
+        Fail "Sangam is running from dist\Sangam. Close the Sangam window, then run this again."
+    }
+} catch { }
+
+# A partial dist\Sangam (folder present, exe missing) is leftovers of
+# an unfinished build - remove it so this run starts clean and the
+# final check below can only pass on a real, finished app.
+$DistDir = Join-Path $Root "dist\Sangam"
+if ((Test-Path $DistDir) -and -not (Test-Path $DistExe)) {
+    Write-Log "Removing unfinished dist\Sangam from the last attempt..."
+    Remove-Item $DistDir -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+# --- Build environment ----------------------------------------------
+$VenvPython = Join-Path $Root "venv-desktop\Scripts\python.exe"
+if (-not (Test-Path $VenvPython)) {
+    Invoke-Step "Creating the build environment (first build only)" "python" @("-m", "venv", "venv-desktop")
+}
+if (-not (Test-Path $VenvPython)) {
+    Fail "The build environment was not created. The error is in the log above."
+}
+
+Invoke-Step "Installing Sangam packages (first build takes a while)" $VenvPython @("-m", "pip", "install", "--upgrade", "pip")
+Invoke-Step "Installing Sangam packages" $VenvPython @("-m", "pip", "install", "-r", "requirements.txt")
+Invoke-Step "Installing desktop packages" $VenvPython @("-m", "pip", "install", "-r", "desktop\requirements-desktop.txt")
+Invoke-Step "Checking the build tools" $VenvPython @("-c", "import PyInstaller, webview; print('PyInstaller', PyInstaller.__version__)")
+
+# --- Package ----------------------------------------------------------
+Invoke-Step "Building Sangam.exe (packaging - this is the slow part, keep the window open)" $VenvPython @(
+    "-m", "PyInstaller", "--noconfirm", "--clean",
+    "--distpath", "dist", "--workpath", "build",
+    "desktop\Sangam.spec"
+)
+
+# PyInstaller saying "done" is not proof: the app must really be in
+# dist, freshly built. (An unfinished COLLECT stage is exactly how
+# dist was left empty while build\Sangam looked complete.)
+if (-not (Test-Path $DistExe)) {
+    Fail "Packaging stopped before dist\Sangam\Sangam.exe was created. The log above shows where."
+}
+$Exe = Get-Item $DistExe
+if ($Exe.Length -eq 0 -or $Exe.LastWriteTime -lt $BuildStarted) {
+    Fail "dist\Sangam\Sangam.exe is not from this build. The log above shows where packaging stopped."
+}
+if (-not (Test-Path (Join-Path $DistDir "_internal"))) {
+    Fail "dist\Sangam is incomplete (no _internal folder). The log above shows where packaging stopped."
+}
+
+Write-Log ""
+Write-Log "Done. Your desktop app is here:"
+Write-Log "  dist\Sangam\Sangam.exe"
+Write-Log "Double-click it - Sangam opens in its own window, no browser."
+Write-Log "To share it, zip the whole dist\Sangam folder."
+Write-Log "Full log saved here: $Log"
+Wait-BeforeClose
+exit 0

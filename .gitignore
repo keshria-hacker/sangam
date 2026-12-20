@@ -64,6 +64,7 @@ temp/
 build/
 dist/
 venv-desktop/
+desktop-build.log
 SangamData/
 .cache/
 .ruff_cache/
