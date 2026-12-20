@@ -283,9 +283,6 @@ h1,h2,h3,h4{font-family:var(--font-display); margin:0;}
 p{margin:0;}
 button{font-family:inherit; cursor:pointer;}
 input,select,textarea{font-family:inherit; color:inherit;}
-/* D-POL-1 (R-01/R-06/R-07/R-30): base form controls — every input/select/
-   textarea gets the themed treatment, so unclassed controls no longer fall
-   back to native white. Classed controls below still win (later rules). */
 input,select,textarea{
   background:var(--input-bg); border:1px solid var(--border-soft);
   border-radius:var(--radius-sm); color:var(--text-primary);
@@ -317,9 +314,6 @@ a{color:var(--accent);}
 /* D-STAB10-3: width/utility classes replacing static inline styles in JS. */
 .w-full{width:100%; box-sizing:border-box;}
 .font-mono{font-family:var(--font-mono);}
-/* D-POL-2 (R-03/R-05): stacked form fields — each label is a block with its
-   field below it, one field per row; tall textareas can no longer stretch an
-   inline flow around them. Checkbox labels keep the box inline. */
 .field-stack label{display:block; margin-bottom:var(--space-6);}
 .field-stack label>input,.field-stack label>select,.field-stack label>textarea{
   display:block; width:100%; margin-top:var(--space-2); box-sizing:border-box;
@@ -335,9 +329,6 @@ a{color:var(--accent);}
 .data-form label>input,.data-form label>textarea{
   display:block; width:100%; margin-top:var(--space-2); box-sizing:border-box;
 }
-/* Theme Studio (FIN-2, D-FIN-2-6/7): visual token editor + preview strip.
-   Every value is a token (var(--...)); no hardcoded colour, spacing or
-   radius lives here, so the Studio follows the theme it edits. */
 .sp-section-subtitle{font-size:var(--text-sm); font-weight:700; color:var(--text-primary); margin:var(--space-4) 0;}
 .studio-preview{display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-4); padding:var(--space-6); background:var(--bg-surface); border:1px solid var(--border-soft); border-radius:var(--radius-md); margin-bottom:var(--space-6);}
 .studio-preview-code{background:var(--code-block-bg); color:var(--text-secondary); border-radius:var(--radius-sm); padding:var(--space-4) var(--space-6); font-family:var(--font-mono); font-size:var(--text-sm); margin:0;}
@@ -413,10 +404,6 @@ a{color:var(--accent);}
 [data-import-status][data-error="true"]{color:var(--danger);}
 .setup-key-input{width:100%; box-sizing:border-box; margin-top:var(--space-4);}
 .diagrams-editor-actions{display:flex; gap:var(--space-4); flex-wrap:wrap; margin:var(--space-4) 0;}
-/* F-P1-10: the two selects are .provider-key-input (flex:1; min-width:0),
-   so an over-full line squeezed them to unreadable stubs ("Defau…",
-   "Mern…") instead of wrapping. A usable minimum width makes the line
-   wrap earlier; every control stays fully readable at 1280. */
 .diagrams-editor-actions .provider-key-input{flex:0 1 auto; min-width:9rem;}
 .qp-actions{display:flex; gap:var(--space-4); margin-top:var(--space-4); flex-wrap:wrap;}
 :focus-visible{outline:3px solid var(--focus-ring); outline-offset:3px;}
@@ -1065,10 +1052,6 @@ body[data-pref-tab-bar-style="tint"] .mobile-topbar{
 }
 .tab{
   display:flex; align-items:center; gap:var(--space-4); max-width:180px; min-height:32px;
-  /* BB-TABS: vertical padding is space-1, not space-3 — the comfort
-     floor made .tab-close 28px, so space-3 padding grew every
-     destination tab to 41px and the strip from 43px to 46px the
-     moment one opened (Phase 23 slim strip). 28 + 2 + 2 = 32. */
   padding:var(--space-1) var(--space-6); font-size:var(--text-meta); font-weight:500; color:var(--text-secondary);
   background:transparent; border:none; border-radius:var(--radius-sm) var(--radius-sm) 0 0;
   cursor:pointer; white-space:nowrap; position:relative;

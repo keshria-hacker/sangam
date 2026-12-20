@@ -549,7 +549,7 @@ heading.
 ### 4.3 Module Organization
 
 The frontend uses a **feature-based module structure** under `frontend/js/` — each
-feature owns its own DOM, state, and logic. 193 modules total (verified by
+feature owns its own DOM, state, and logic. 197 modules total (verified by
 `scripts/check_frontend_modules.mjs` — every file parses + links; the table
 below names the feature areas, not every file). (History: FIN-2 added the
 112th, `shared/saved_themes.js`; Phase 3 P3-6 added the 113th,
@@ -1431,7 +1431,7 @@ Representative modules:
 | Other | `test_startup.py`, `test_schemas.py`, `test_skill_registry.py`, `test_skills.py`, `test_executor_coverage.py`, `test_context_manager.py`, `test_prompt_injection_new.py`, `test_ratelimit_redis.py`, `test_main.py`, `test_e2e.py` | Launcher, validation, skills, context truncation, injection detection, Redis limiter |
 
 **Frontend module validation:** `scripts/check_frontend_modules.mjs` parses and links
-all 193 frontend JS files (1 `app.js` + 3 `core/` + 119 `features/` + 63 `shared/` + 7
+all 197 frontend JS files (1 `app.js` + 3 `core/` + 120 `features/` + 66 `shared/` + 7
 `vendor/`, counted by `scripts/count_docs_numbers.py`) through V8 (`node --experimental-vm-modules`). This catches
 import/export errors that `node --check` misses.
 
@@ -1874,6 +1874,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/memory/entities/extract` | Yes | LLM extraction + entity/relation upsert, heuristic fallback without a model (Batch 4); the response names the provider recipient (`recipient`, null on the heuristic fallback) (SG-0139) |
 | POST | `/api/memory/transcripts` | Yes | Store a verbatim transcript message, no cap (Batch 4) |
 | GET | `/api/memory/transcripts` | Yes | List transcripts, newest first (Batch 4) |
+| GET | `/api/memory/transcripts/{transcript_id}` | Yes | Read one transcript |
 | PUT | `/api/memory/{id}` | Yes | Update the supplied fields of a visible memory, including kind and scope (project scope needs an owned project, chat scope a visible chat; P14-CAPABILITY) |
 | POST | `/api/memory/reflect` | Yes | Read-only reflection over visible account memories and entity timelines, with 503 when unavailable |
 | POST | `/api/notebooks` | Yes | Create a notebook (Batch 4) |
@@ -2788,6 +2789,7 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 | POST | `/api/email/accounts/{account_id}/test` | Yes | Test email account (Phase 7 P7-9) |
 | GET | `/api/email/drafts` | Yes | List email drafts; `q=` searches subject/body/recipients (Phase 7 P7-9, P14-CAPABILITY) |
 | POST | `/api/email/drafts` | Yes | Create email draft (Phase 7 P7-9) |
+| GET | `/api/email/drafts/{draft_id}` | Yes | Read one email draft |
 | DELETE | `/api/email/drafts/{draft_id}` | Yes | Delete email draft (Phase 7 P7-9) |
 | PUT | `/api/email/drafts/{draft_id}` | Yes | Update email draft (Phase 7 P7-9) |
 | POST | `/api/email/drafts/{draft_id}/duplicate` | Yes | Copy a draft to reuse it; copy is a fresh draft, never sent, threading dropped (P13-CAPABILITY) |

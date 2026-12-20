@@ -475,8 +475,9 @@ def test_docs_table_matches_live_routes():
     # P48 merged: UNDO +3 + NIGHT +7 + WAKE voice +2 — 1339 -> 1351,
     # rows added in ARCHITECTURE.md §13.2 in the same seam.
     # P49-NIGHT: +1 route GET /api/night/suggestions — 1351 -> 1352.
-    assert len(live) == 1352, f"expected 1352 live routes, found {len(live)}"
-    assert len(table) == 1352, f"expected 1352 §13.2 rows, found {len(table)}"
+    # P51B18 seam: +2 routes documented (GET email draft, GET transcript) — 1352 -> 1354.
+    assert len(live) == 1354, f"expected 1354 live routes, found {len(live)}"
+    assert len(table) == 1354, f"expected 1354 §13.2 rows, found {len(table)}"
     assert len(live) > 50, f"expected many routes, found {len(live)}"
     missing = sorted(live - table)
     stale = sorted(table - live)
@@ -596,7 +597,7 @@ def test_ia_counts_match_architecture():
         # 151 -> 152 (create/slide_editor.js).
         "settings_custom_sections": 34,  # P47-TELLING section
         # P10-SHEET: +2 modules (spreadsheet.js, spreadsheet_core.js); P10-SLIDES +1; merged 151 -> 154.
-        "frontend_js_files": 193,  # FIX31-C: +1 lazy-split module (shared/mermaid_text.js); pin was 189 at base, tree measured 192
+        "frontend_js_files": 197,  # FIX31-C: +1 lazy-split module (shared/mermaid_text.js); pin was 189 at base, tree measured 192
     }
     for key, want in expected.items():
         assert numbers[key] == want, (
@@ -663,7 +664,7 @@ def test_current_shape_pointers_match_measured_tree():
     design = _doc("DESIGN.md")
     assert "UI rounds 17–44" in design
     notices = _doc("THIRD_PARTY_NOTICES.md")
-    assert "through Phase 51 (no new row since A130)" in notices
+    assert "rows A1–A136" in notices
     # P33-DOCS: the pointers the Phase 32 consolidation missed must
     # not lag again (ARCH schema section + runbook Alembic/tables sat
     # at Phase 30, audit/design/credits pointers at Phase 31).

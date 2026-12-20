@@ -1,5 +1,8 @@
 # Sangam changelog
 
+## Phase 51 batch 18 (2026-12-20, 6 agents, A/B/C/E/F merged, D blocked, no push/ZIP yet)
+Dictation/chips/Continue/Thinking depth; customer-journey regression + dates/sheet/instant fixes; accent grounds + pre-paint look CLS~0 probe 54/54; security twins + PAT audit; HANDOVER.md + ALL_GIVEN_LINKS.md (122 verified) + docs pointers. D desktop/frozen blocked 3rd time despite approval; spec bundling bypasses found read-only, unfixed. Seam first-load 454,769/455,000, routes 1354, JS 197. Counts 729/4/0. ZIP 23:00-24:00 IST only after proper testing.
+
 ## Phase 51 batch 17 (2026-12-20, premium perfect depth, A/B/C/E merged, D blocked again, no push/ZIP yet)
 Hindi 21-99/bajkar/ratio dictation + transform chips + Continue statement joins + brand Thinking labels; slash-month/sept dates + instant percent-change/antar/darjan/units + plain states; focus-ring bypasses closed probe 58/58; message/spend/automation/deploy/delete ask twins + credential/scrub parity + PAT converge guard. D desktop/frozen blocked by execution-risk notice despite owner approval 18:46 IST, no frozen proof claimed. Seam clean, first-load 454,603/455,000 B gz, seam tests 29 passed + pin. Counts 729/4/0. ZIP planned 22:00-23:00 IST after fixing + docs/handover + frozen first-open.
 
