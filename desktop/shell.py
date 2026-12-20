@@ -1726,10 +1726,24 @@ class _TrailingThrottle:
         self._lock = threading.Lock()
         self._last = 0.0
         self._timer: threading.Timer | None = None
+        self._cancelled = False
+
+    def cancel(self) -> None:
+        # P51B27-D: closing cancels the trailing run — a timer
+        # firing after close would Invoke window geometry / icon
+        # into a dying window (noise or a parked timer thread),
+        # and its settled value can no longer be saved anyway.
+        with self._lock:
+            self._cancelled = True
+            if self._timer is not None:
+                self._timer.cancel()
+                self._timer = None
 
     def call(self) -> None:
         now = time.monotonic()
         with self._lock:
+            if self._cancelled:
+                return
             wait = self._interval - (now - self._last)
             if wait <= 0:
                 self._last = now
@@ -1746,6 +1760,8 @@ class _TrailingThrottle:
     def _trailing(self) -> None:
         with self._lock:
             self._timer = None
+            if self._cancelled:
+                return
             self._last = time.monotonic()
         self._fn()
 
@@ -2279,6 +2295,8 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
             # renderer could stall the close into "not responding".
             # The throttled resized/moved capture (with trailing
             # run) already tracks the settled ordinary rectangle.
+            _trail_icon.cancel()  # P51B27-D
+            _trail_geometry.cancel()
             geo = bridge.restore_geometry or geometry
             previous = bridge.restore_geometry or geometry
             save_window_state(
@@ -2320,6 +2338,8 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
                 bridge.restore_geometry = geo
 
         _geometry_throttle = _TrailingThrottle(0.25, _capture_geometry)
+        _trail_icon, _trail_geometry = (
+            _icon_throttle, _geometry_throttle)  # P51B27-D
 
         def on_geometry_changed(*_args):
             # Maximizing through the OS (Win+Up, drag to the top edge,
