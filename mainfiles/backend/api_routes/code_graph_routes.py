@@ -97,7 +97,7 @@ def _resolve_root(root: str | None) -> Path:
     return cand
 
 
-async def _graph_or_error(root: str | None):
+async def _graph_or_error(root: str | None, request=None):
     """(graph, warning). A failure is RAISED with the pinned error
     envelope (D-STAB7-3), never returned as a bare 200
     ``{"error": ...}`` body: a root escaping the workspace is a 400,
@@ -113,6 +113,22 @@ async def _graph_or_error(root: str | None):
         base = _resolve_root(root)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    # P51B7-E: every graph GET below built the tree-walk graph
+    # when none was cached (ensure_fresh), so a read PAT could
+    # trigger that build through export/find-code/… — the
+    # /code-graph/files twin P51B5-C closed for one door. A
+    # PAT now reads the cached graph only (503 plain when
+    # none is built yet); the session path still builds.
+    from ..account_security import request_is_pat
+
+    if request is not None and request_is_pat(request):
+        graph = cached_graph(base)
+        if graph is None:
+            raise HTTPException(
+                status_code=503,
+                detail="code graph not built yet; open Sangam "
+                       "once so it can build, then retry")
+        return graph, None
     graph, warning = await ensure_fresh_graph_async(base, build_fn=ensure_fresh_graph)
     if graph is None:
         raise HTTPException(
@@ -315,7 +331,7 @@ async def graph_export(format: str = Query(default="json"),
     """Graph export (closes the Knowledge Export gap: it exported
     memories JSON only). JSON is the directed node/edge dump; HTML is
     a standalone file://-openable viewer with everything inlined."""
-    graph, warning = await _graph_or_error(root)
+    graph, warning = await _graph_or_error(root, request=request)
     if format == "html":
         return HTMLResponse(
             content=await run_in_threadpool(export_graph_html, graph))
@@ -334,8 +350,9 @@ async def graph_export(format: str = Query(default="json"),
 async def graph_find_code(q: str = Query(min_length=1),
                           top_k: int = Query(default=10, ge=1, le=50),
                           root: str | None = Query(default=None),
-                          user=Depends(get_current_user)):
-    graph, warning = await _graph_or_error(root)
+                          user=Depends(get_current_user),
+                          request: Request = None):
+    graph, warning = await _graph_or_error(root, request=request)
     base = _resolve_root(root)
     out = await run_in_threadpool(find_code, graph, q, top_k=top_k, root=base)
     out["warning"] = warning
@@ -345,8 +362,9 @@ async def graph_find_code(q: str = Query(min_length=1),
 @router.get("/code-graph/file-api")
 async def graph_file_api(file: str = Query(min_length=1),
                          root: str | None = Query(default=None),
-                         user=Depends(get_current_user)):
-    graph, _warning = await _graph_or_error(root)
+                         user=Depends(get_current_user),
+                         request: Request = None):
+    graph, _warning = await _graph_or_error(root, request=request)
     return _raise_for_query_error(
         await run_in_threadpool(file_api, graph, file))
 
@@ -354,16 +372,18 @@ async def graph_file_api(file: str = Query(min_length=1),
 @router.get("/code-graph/find-all")
 async def graph_find_all(pattern: str = Query(min_length=1),
                          root: str | None = Query(default=None),
-                         user=Depends(get_current_user)):
-    graph, _warning = await _graph_or_error(root)
+                         user=Depends(get_current_user),
+                         request: Request = None):
+    graph, _warning = await _graph_or_error(root, request=request)
     return _raise_for_query_error(
         await run_in_threadpool(find_all, graph, pattern))
 
 
 @router.get("/code-graph/repo-map")
 async def graph_repo_map(root: str | None = Query(default=None),
-                         user=Depends(get_current_user)):
-    graph, _warning = await _graph_or_error(root)
+                         user=Depends(get_current_user),
+                         request: Request = None):
+    graph, _warning = await _graph_or_error(root, request=request)
     return await run_in_threadpool(repo_map, graph)
 
 
@@ -372,7 +392,8 @@ async def graph_trace(symbol: str = Query(min_length=1),
                       direction: str = Query(default="out"),
                       depth: str = Query(default="1"),
                       root: str | None = Query(default=None),
-                      user=Depends(get_current_user)):
+                      user=Depends(get_current_user),
+                      request: Request = None):
     # D-STAB7-3 drive-by: a non-integer depth used to raise ValueError
     # → 500; a bad query value is a 400, like a bad direction.
     if depth != "all":
@@ -384,7 +405,7 @@ async def graph_trace(symbol: str = Query(min_length=1),
             ) from None
     else:
         depth_parsed = "all"
-    graph, _warning = await _graph_or_error(root)
+    graph, _warning = await _graph_or_error(root, request=request)
     return _raise_for_query_error(await run_in_threadpool(
         trace_calls, graph, symbol, direction=direction,
         depth=depth_parsed))
@@ -393,8 +414,9 @@ async def graph_trace(symbol: str = Query(min_length=1),
 @router.get("/code-graph/affected")
 async def graph_affected(symbol: str = Query(min_length=1),
                          root: str | None = Query(default=None),
-                         user=Depends(get_current_user)):
-    graph, _warning = await _graph_or_error(root)
+                         user=Depends(get_current_user),
+                         request: Request = None):
+    graph, _warning = await _graph_or_error(root, request=request)
     return _raise_for_query_error(
         await run_in_threadpool(affected, graph, symbol))
 
@@ -402,10 +424,11 @@ async def graph_affected(symbol: str = Query(min_length=1),
 @router.get("/code-graph/impact")
 async def graph_impact(symbol: str = Query(min_length=1),
                        root: str | None = Query(default=None),
-                       user=Depends(get_current_user)):
+                       user=Depends(get_current_user),
+                       request: Request = None):
     """Cross-file impact analysis for one symbol (callers, files
     touched, risk note, evidence block)."""
-    graph, warning = await _graph_or_error(root)
+    graph, warning = await _graph_or_error(root, request=request)
     out = _raise_for_query_error(await run_in_threadpool(
         impact_analysis, graph, symbol))
     out["warning"] = warning
@@ -415,13 +438,14 @@ async def graph_impact(symbol: str = Query(min_length=1),
 @router.get("/code-graph/blast-radius")
 async def graph_blast_radius(file: str = Query(min_length=1),
                              root: str | None = Query(default=None),
-                             user=Depends(get_current_user)):
+                             user=Depends(get_current_user),
+                             request: Request = None):
     """Phase 3 P3-15: what depends on one file (callers, caller files,
     tests, layers) — the blast radius shown right after an agent edit.
     Reuses Batch 9's change_impact over the fresh graph."""
     from backend.research.code_memory import change_impact  # noqa: PLC0415 — lazy: research import
 
-    graph, warning = await _graph_or_error(root)
+    graph, warning = await _graph_or_error(root, request=request)
     out = await run_in_threadpool(change_impact, file, graph)
     symbols = graph.get("symbols") or {}
     caller_files = sorted({(symbols.get(c) or {}).get("file", "")
@@ -440,7 +464,7 @@ async def graph_orphans(root: str | None = Query(default=None),
                         request: Request = None):
     """Dead-code candidates: symbols with no caller, not exported,
     not a main entry point. Candidates only — nothing is deleted."""
-    graph, warning = await _graph_or_error(root)
+    graph, warning = await _graph_or_error(root, request=request)
 
     async def _produce():
         out = await run_in_threadpool(find_orphans, graph)
@@ -459,14 +483,15 @@ class ExplainChangeIn(BaseModel):
 
 @router.post("/code-graph/explain-change")
 async def graph_explain_change(payload: ExplainChangeIn,
-                               user=Depends(get_current_user)):
+                               user=Depends(get_current_user),
+                               request: Request = None):
     """Explain a unified diff via the graph: files touched, symbols
     in those files, and each mentioned symbol's impact. Read-only
     over the graph; the diff itself is never applied. Per-symbol
     impacts keep their library ``{"error": ...}`` shape — they are
     nested data about one symbol, not this request's failure
     (D-STAB7-3)."""
-    graph, warning = await _graph_or_error(payload.root)
+    graph, warning = await _graph_or_error(payload.root, request=request)
     out = await run_in_threadpool(explain_change, graph, payload.diff)
     out["warning"] = warning
     return out
@@ -474,11 +499,12 @@ async def graph_explain_change(payload: ExplainChangeIn,
 
 @router.get("/code-graph/diagram")
 async def graph_diagram(root: str | None = Query(default=None),
-                        user=Depends(get_current_user)):
+                        user=Depends(get_current_user),
+                        request: Request = None):
     """Architecture diagram IR generated FROM the code graph, so it
     is measured by default (pinned to the workspace git revision
     when the workspace is a git checkout)."""
-    graph, warning = await _graph_or_error(root)
+    graph, warning = await _graph_or_error(root, request=request)
     base = _resolve_root(root)
     def _diagram():
         doc = diagram_from_code_graph(graph, repo_root=base)
@@ -605,13 +631,14 @@ async def _tour_notes(stops: list[dict], model_id: str, db: AsyncSession,
 @router.post("/code-graph/tour")
 async def graph_tour(payload: TourIn,
                      db: AsyncSession = Depends(get_db),
-                     user=Depends(get_current_user)):
+                     user=Depends(get_current_user),
+                     request: Request = None):
     """Guided tour: dependency-ordered walkthrough of the code graph
     (D-P62-4). Stored as a Library document by default — a
     ``Guided tour — <project>.md`` UploadedFile whose extracted text
     is the tour markdown; re-generation records the previous tour's
     document id so tours stay comparable across graph changes."""
-    graph, warning = await _graph_or_error(payload.root)
+    graph, warning = await _graph_or_error(payload.root, request=request)
     base = _resolve_root(payload.root)
     project = base.name or "workspace"
     # Q3: build_tour is CPU work over the whole graph — off the
@@ -740,7 +767,7 @@ async def graph_domains(  # noqa: PLR0913, PLR0917 — query params + deps
         idempotency_key = clean_client_idempotency_key(idempotency_key)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    graph, warning = await _graph_or_error(root)
+    graph, warning = await _graph_or_error(root, request=request)
     candidates: list = []
     resolved_model = None
     if with_labels:
@@ -826,7 +853,7 @@ async def graph_review(root: str | None = Query(default=None),
     nodes, nodes with no source, stale fingerprints. Gaps are
     reported as gaps — an absent edge is never presented as proof of
     no relationship."""
-    graph, warning = await _graph_or_error(root)
+    graph, warning = await _graph_or_error(root, request=request)
     base = _resolve_root(root)
     def _review():
         try:
@@ -861,7 +888,7 @@ async def graph_diagnosis(root: str | None = Query(default=None),
     segment); the default is frontend > api_routes > backend. The
     response embeds a conclusion-first one-page explainer whose claims
     cite source lines."""
-    graph, warning = await _graph_or_error(root)
+    graph, warning = await _graph_or_error(root, request=request)
     layer_list = [part.strip() for part in layers.split(",") if part.strip()] \
         if layers else None
 
@@ -885,12 +912,13 @@ class WalkthroughIn(BaseModel):
 
 @router.post("/code-graph/walkthrough")
 async def graph_walkthrough(payload: WalkthroughIn,
-                            user=Depends(get_current_user)):
+                            user=Depends(get_current_user),
+                            request: Request = None):
     """PR walkthrough marked on the diagram: the diff's touched files
     as impact-ordered steps, each naming its architecture-diagram
     component, plus ``marks`` for the touched components. Read-only;
     the diff is never applied."""
-    graph, warning = await _graph_or_error(payload.root)
+    graph, warning = await _graph_or_error(payload.root, request=request)
     base = _resolve_root(payload.root)
     out = await run_in_threadpool(
         pr_walkthrough, graph, payload.diff, repo_root=base)

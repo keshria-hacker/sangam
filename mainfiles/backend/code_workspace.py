@@ -429,7 +429,13 @@ _SECRET_PATTERNS = [
         r"|ntn_[A-Za-z0-9]{20,}"
         r"|secret_[A-Za-z0-9]{32,}"
         r"|r8_[A-Za-z0-9]{20,}"
-        r"|pplx-[A-Za-z0-9_-]{20,}")),
+        r"|pplx-[A-Za-z0-9_-]{20,}"
+        r"|AQ\.[A-Za-z0-9_-]{20,}"
+        r"|dapi[0-9a-f]{32}\b"
+        r"|xkeysib-[A-Za-z0-9_-]{20,}"
+        r"|phx_[A-Za-z0-9_-]{20,}"
+        r"|sdk-(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{32,}"
+        r"|secret-(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{32,}")),
     ("bearer-token", re.compile(
         r"(?i)Bearer\s+[A-Za-z0-9\-._~+/=]{20,}")),
 ]

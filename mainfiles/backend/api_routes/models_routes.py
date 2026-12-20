@@ -378,7 +378,22 @@ async def get_provider_models(
     ``GET /models/ollama`` paid the same full probe. Ollama rows
     come from the same ``fetch_ollama_models`` the full catalogue
     uses, so the answer is identical; only the wasted probes go."""
-    if provider == "ollama":
+    from ..account_security import request_is_pat
+
+    is_pat = request is not None and request_is_pat(request)
+    if is_pat:
+        # P51B7-E: this GET probed live on every call — the
+        # non-Ollama branch fetched every linked provider with
+        # the stored keys (the /providers twin, uncached), the
+        # Ollama branch probed the local engine (the
+        # local-engines twin) — so a read PAT could trigger
+        # both repeatedly. A PAT now reads the same briefly-
+        # cached catalogue GET /models serves it (FIX36-D
+        # precedent: cached read, never a forced probe); the
+        # session path below is unchanged.
+        entries, _incomplete, _stale = await _cached_catalog(
+            db, user.id)
+    elif provider == "ollama":
         entries = [_to_model_info(m) for m in await fetch_ollama_models()]
     else:
         entries = [_to_model_info(m) for m in await llm.list_models(db, user_id=user.id)]
@@ -386,10 +401,8 @@ async def get_provider_models(
     # PAT listing models must not trigger that load (the
     # models/{engine}/serve session-only precedent). The list
     # itself is unchanged for a PAT.
-    from ..account_security import request_is_pat
 
-    if provider == "ollama" and warm and not (
-            request is not None and request_is_pat(request)):
+    if provider == "ollama" and warm and not is_pat:
         installed = {
             m.litellm_id.removeprefix("ollama/")
             for m in entries if m.provider == "ollama"

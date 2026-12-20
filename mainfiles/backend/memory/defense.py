@@ -172,7 +172,13 @@ _PATTERNS: list[tuple[str, re.Pattern, str]] = [
         r"|\bsk_car_[A-Za-z0-9_-]{16,}"
         r"|\bglsa_[A-Za-z0-9_-]{20,}"
         r"|\bAT(?:ATT|CTT)3xFfG[A-Za-z0-9][A-Za-z0-9_-]{20,}"
-        r"|\bpat[A-Za-z0-9]{14}\.[0-9a-f]{64}\b"), "block"),
+        r"|\bpat[A-Za-z0-9]{14}\.[0-9a-f]{64}\b"
+        r"|\bAQ\.[A-Za-z0-9_-]{20,}"
+        r"|\bdapi[0-9a-f]{32}\b"
+        r"|\bxkeysib-[A-Za-z0-9_-]{20,}"
+        r"|\bphx_[A-Za-z0-9_-]{20,}"
+        r"|\bsdk-(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{32,}"
+        r"|\bsecret-(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{32,}"), "block"),
     ("azure_connection", re.compile(r"(?i)AccountKey=[A-Za-z0-9+/=]{40,}"), "block"),
     ("gcp_service_account", re.compile(r'"type"\s*:\s*"service_account"'), "block"),
     ("crypto_private_key", re.compile(r"\b(0x)?[0-9a-fA-F]{64}\b(?=.*(?i:private|wallet|seed))|(?i:private|wallet|seed).*\b(0x)?[0-9a-fA-F]{64}\b"), "block"),

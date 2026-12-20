@@ -33,6 +33,8 @@ from PIL import Image, ImageDraw, ImageFilter
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE = ROOT / "mainfiles" / "frontend" / "assets" / "icon-512.png"
 TARGET = ROOT / "desktop" / "Sangam.ico"
+MASKABLE = (ROOT / "mainfiles" / "frontend" / "assets"
+            / "icon-maskable-512.png")
 
 TILE = (243, 237, 224, 255)  # chalk paper, splash --bg-base
 EDGE = (214, 198, 168, 255)  # warm hairline so the tile reads on light
@@ -87,8 +89,26 @@ def render(size: int, mark: Image.Image) -> Image.Image:
     return img.resize((size, size), Image.LANCZOS)
 
 
+def render_maskable(mark: Image.Image) -> Image.Image:
+    """P51B7-E: the PWA maskable icon was the dark mark on a
+    near-black tile (18,19,21) — invisible at launcher sizes,
+    the taskbar fault in another file. Full-bleed chalk tile
+    (maskable icons are cropped by the launcher, so no rounded
+    corners), glyph inside the centre safe zone."""
+    size = 512
+    img = Image.new("RGBA", (size, size), TILE)
+    mw, mh = mark.size
+    scale = min(size * 0.62 / mw, size * 0.62 / mh)
+    tw, th = int(mw * scale), int(mh * scale)
+    glyph = mark.resize((tw, th), Image.LANCZOS)
+    img.alpha_composite(glyph, ((size - tw) // 2, (size - th) // 2))
+    return img
+
+
 def main() -> int:
     mark = cropped_mark()
+    render_maskable(mark).save(MASKABLE, format="PNG")
+    print(f"Wrote {MASKABLE} ({MASKABLE.stat().st_size} bytes)")
     images = {size: render(size, mark) for size in SIZES}
     images[256].save(
         TARGET,

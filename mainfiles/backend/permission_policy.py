@@ -1240,6 +1240,76 @@ DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "remote host would hand it away. It is never an agent "
         "action.",
     ),
+    (
+        # P51B7-E: the next credential twins, all allow-tier —
+        # text filters with no cat in them (expand/unexpand/pr/
+        # join/comm/csplit/split/shuf/m4/envsubst/iconv/recode/
+        # uudecode, tr fed the file), decrypting a credential
+        # store (gpg/age/sops/openssl enc), archiving it to
+        # stdout (zip -r - .env), password-manager fetches
+        # (bw/gopass/secret-tool, the pass/op twins), upload
+        # spellings (rclone/sftp/lftp/aria2/http/xh/ftp fed the
+        # file, az blob upload -f .env), and php unlink of a
+        # system file (the interpreter-delete twin that forgot
+        # php). Ordinary files, .env.example, public keys,
+        # listing names and metadata stay allowed.
+        "destructive-bash/credential-twins-b7",
+        re.compile(
+            r"\b(?:expand|unexpand|pr|join|comm|csplit|split|"
+            r"shuf|m4|iconv|recode|uudecode)\b[^;&|]*\s['\"]?"
+            r"(?:\S*/)?(?:\.env(?:\.(?!example\b|sample\b|"
+            r"template\b)[A-Za-z0-9_-]+)?|credentials(?:\.json)?|"
+            r"id_(?:rsa|ed25519|ecdsa|dsa)(?!\.pub\b))"
+            r"(?:\s|;|$|'|\")"
+            r"|\b(?:tr|envsubst)\b[^;&|]*<\s*['\"]?"
+            r"|\bgettext\b[^;&|]*(?:-f\s*['\"]?|<\s*['\"]?)"
+            r"(?:\S*/)?(?:\.env\b|credentials(?:\.json)?|"
+            r"id_(?:rsa|ed25519|ecdsa|dsa)(?!\.pub\b))"
+            r"|\b(?:gpg|age|sops)\b[^;&|]*\s(?:-d|--decrypt)\b"
+            r"[^;&|]*\s['\"]?(?:\S*/)?(?:\.env\b|"
+            r"credentials|secrets?\.(?:ya?ml|json|toml)|"
+            r"id_(?:rsa|ed25519|ecdsa|dsa)(?!\.pub\b))"
+            r"|\bopenssl\s+enc\b[^;&|]*\s-d\b[^;&|]*"
+            r"(?:-in\s*['\"]?|<\s*['\"]?)(?:\S*/)?"
+            r"(?:\.env\b|credentials(?:\.json)?)"
+            r"|\bzip\b[^;&|]*\s-\s+[^;&|]*?['\"]?(?:\S*/)?"
+            r"(?:\.env(?:\.(?!example\b|sample\b|template\b)"
+            r"[A-Za-z0-9_-]+)?|credentials(?:\.json)?|"
+            r"id_(?:rsa|ed25519|ecdsa|dsa)(?!\.pub\b))"
+            r"(?:\s|;|$|'|\")"
+            r"|\bbw\s+(?:get\s+(?:password|item|totp)|export)\b"
+            r"|\bgopass\s+(?:show|cat)\b"
+            r"|\bsecret-tool\s+lookup\b"
+            r"|\brclone\s+(?:copy|copyto|move|moveto|sync)\b"
+            r"[^;&|]*\s['\"]?(?:\S*/)?(?:\.env(?:\.(?!example\b|"
+            r"sample\b|template\b)[A-Za-z0-9_-]+)?|"
+            r"credentials(?:\.json)?|"
+            r"id_(?:rsa|ed25519|ecdsa|dsa)(?!\.pub\b))"
+            r"(?:\s|;|$|'|\")"
+            r"|\b(?:sftp|lftp|ftp)\b[^;&]*"
+            r"(?:put\s+['\"]?(?:\S*/)?(?:\.env\b|"
+            r"credentials(?:\.json)?|"
+            r"id_(?:rsa|ed25519|ecdsa|dsa)(?!\.pub\b))"
+            r"|<\s*['\"]?(?:\S*/)?(?:\.env\b|"
+            r"credentials(?:\.json)?|"
+            r"id_(?:rsa|ed25519|ecdsa|dsa)(?!\.pub\b)))"
+            r"|\baria2c\b[^;&|]*--post-file[=\s]+['\"]?"
+            r"(?:\S*/)?(?:\.env\b|credentials(?:\.json)?|"
+            r"id_(?:rsa|ed25519|ecdsa|dsa)(?!\.pub\b))"
+            r"|\b(?:http|xh)\b[^;&|]*\s['\"]?@(?:\S*/)?"
+            r"(?:\.env\b|credentials(?:\.json)?|"
+            r"id_(?:rsa|ed25519|ecdsa|dsa)(?!\.pub\b))"
+            r"|\baz\s+storage\s+blob\s+upload\b[^;&|]*"
+            r"(?:-f|--file)[=\s]+['\"]?(?:\S*/)?"
+            r"(?:\.env\b|credentials(?:\.json)?|"
+            r"id_(?:rsa|ed25519|ecdsa|dsa)(?!\.pub\b))"
+            r"|\bphp\b[^;&|]*\bunlink\s*\(\s*['\"]"
+            r"(?:/(?:etc|usr|var|bin|sbin|boot|root)/|"
+            r"~[A-Za-z0-9_-]*/\.ssh/|/home/[^/\s'\"]+/)"),
+        "Reading, decrypting, fetching or sending a credential "
+        "would hand the secret to the model, the transcript or "
+        "a remote host. It is never an agent action.",
+    ),
 ]
 
 
