@@ -2342,6 +2342,26 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "Creating a PayPal webhook or storing a card in the "
         "vault sends data out — confirm first.",
     ),
+    (
+        # P51B36-E: PayPal catalog-product create and OpenID token
+        # service POSTs were allow-tier beside the b35 webhook twin
+        # (probed live): one publishes a product, one mints a token.
+        # Reads stay allowed.
+        "shell-guard/message-spend-b36",
+        re.compile(
+            r"\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"api(?:-m)?\.paypal\.com/[^;&|]*/"
+            r"(?:catalogs/products"
+            r"|identity/openidconnect/tokenservice)\b"
+            r"[^;&|]*(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)[^;&|]*"
+            r"api(?:-m)?\.paypal\.com/[^;&|]*/"
+            r"(?:catalogs/products"
+            r"|identity/openidconnect/tokenservice)\b"),
+        "Creating a PayPal product or minting a PayPal token "
+        "sends data out — confirm first.",
+    ),
 ]
 
 # P51B2-C: safe mentions (one echo/grep/cat segment, no
