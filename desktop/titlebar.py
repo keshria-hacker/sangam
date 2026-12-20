@@ -566,6 +566,11 @@ _SPLASH_TEMPLATE = r"""<!DOCTYPE html>
     --bg-active:#E9DFCB; --border:#DFD3BC; --text-primary:#262019;
     --text-secondary:#6B5D43; --accent:#8A4B12; --on-accent:#FFF9F0;
     --logo-filter:brightness(0);
+    /* The logo data URI is embedded ONCE here and shared by the
+       title-bar mark and the big splash logo (it used to ride
+       twice, doubling the splash HTML the renderer must parse
+       before first paint on a weak laptop). */
+    --sg-logo:__SANGAM_LOGO_CSS__;
     color-scheme:light;
   }
   @media (prefers-color-scheme: dark){
@@ -592,8 +597,11 @@ _SPLASH_TEMPLATE = r"""<!DOCTYPE html>
      theme filter so the near-black mark shows on the dark splash too. */
   #sangam-titlebar .sg-mark{width:28px;height:28px;border-radius:7px;display:flex;
     align-items:center;justify-content:center;overflow:hidden}
-  #sangam-titlebar .sg-mark img{width:42px;height:42px;flex:none;display:block;
-    filter:var(--logo-filter);-webkit-user-drag:none;transform:translateY(1px)}
+  body.has-logo #sangam-titlebar .sg-mark::before{content:"";flex:none;
+    width:28px;height:28px;background-image:var(--sg-logo);
+    background-repeat:no-repeat;background-size:42px 42px;
+    background-position:center;filter:var(--logo-filter);
+    transform:translateY(1px)}
   #sangam-titlebar .sg-controls{display:flex}
   #sangam-titlebar button{width:46px;height:40px;border:none;background:transparent;
     color:inherit;cursor:pointer;display:flex;align-items:center;justify-content:center;
@@ -608,10 +616,14 @@ _SPLASH_TEMPLATE = r"""<!DOCTYPE html>
      for retina, and theme-filtered like the app logo. */
   .logo{width:84px;height:84px;border-radius:20px;overflow:hidden;
     display:flex;align-items:center;justify-content:center}
-  .logo img{width:126px;height:126px;flex:none;display:block;
-    filter:var(--logo-filter);-webkit-user-drag:none;transform:translateY(3px)}
+  body.has-logo .logo::before{content:"";flex:none;
+    width:84px;height:84px;background-image:var(--sg-logo);
+    background-repeat:no-repeat;background-size:126px 126px;
+    background-position:center;filter:var(--logo-filter);
+    transform:translateY(3px)}
   h1{margin:0;font-size:26px;font-weight:700;letter-spacing:-.01em}
-  p{margin:0;font-size:14px;color:var(--text-secondary);max-width:420px;line-height:1.55}
+  p{margin:0;font-size:14px;color:var(--text-secondary);max-width:560px;line-height:1.55;
+    white-space:pre-wrap;overflow-wrap:anywhere}
   .spinner{width:26px;height:26px;border-radius:50%;margin-top:6px;
     border:3px solid var(--border);border-top-color:var(--accent);
     animation:spin .9s linear infinite}
@@ -619,7 +631,7 @@ _SPLASH_TEMPLATE = r"""<!DOCTYPE html>
   @media (prefers-reduced-motion: reduce){.spinner{animation:none}}
 </style>
 </head>
-<body>
+<body class="__SANGAM_LOGO_CLASS__">
 <div id="sangam-titlebar" role="toolbar" aria-label="Sangam window controls">
   <div class="sg-drag pywebview-drag-region">
     <span class="sg-mark" role="img" aria-label="Sangam" title="Sangam">__SANGAM_LOGO_MARK__</span>
@@ -688,18 +700,49 @@ _SPLASH_TEMPLATE = r"""<!DOCTYPE html>
   document.getElementById('sg-close').addEventListener('click', function(){
     sgCall('close_window');
   });
+  var sgSplashError = false;
   window.__sangamSplashStatus = function (text, kind) {
     var el = document.getElementById('sg-status');
     if (el) el.textContent = text;
     if (kind === 'error') {
+      sgSplashError = true;
       // Plain failure state: spinner stops (it is not still working),
       // the one useful action appears and takes focus.
       var spinner = document.getElementById('sg-spinner');
       if (spinner) spinner.hidden = true;
       var close = document.getElementById('sg-close-main');
       if (close) { close.hidden = false; close.focus(); }
+    } else if (kind === 'slow') {
+      // Alive but never ready (bootstrap escalation, log tail in the
+      // text): keep the spinner (it is still trying) but offer Close.
+      var slowClose = document.getElementById('sg-close-main');
+      if (slowClose) slowClose.hidden = false;
     }
   };
+  /* Page-side watchdog: this timer lives in the splash page itself,
+     so it fires even if Python/bootstrap is hung and no status ever
+     arrives through evaluate_js (the white "not responding" first
+     open). At 45s still on the splash, say so plainly, offer Close,
+     and name the log — then keep the elapsed time honest. Navigating
+     to Sangam destroys this page and the timer with it; an error
+     state already shown is never overwritten. */
+  var sgSplashStarted = Date.now();
+  var sgWatchdog = function () {
+    if (sgSplashError) return;
+    var secs = Math.round((Date.now() - sgSplashStarted) / 1000);
+    var el = document.getElementById('sg-status');
+    if (el) el.textContent =
+      'Still starting\u2026 (' + secs + 's) Sangam can take a minute ' +
+      'on the first start. Keep this window open.\n' +
+      'If it does not open, close Sangam and open it again. The log ' +
+      'SangamData/logs/desktop-backend.log (next to Sangam.exe) says why.';
+    var close = document.getElementById('sg-close-main');
+    if (close) close.hidden = false;
+  };
+  setTimeout(function () {
+    sgWatchdog();
+    setInterval(sgWatchdog, 15000);
+  }, 45000);
 </script>
 </body>
 </html>
@@ -713,11 +756,16 @@ def splash_html(logo_data_uri: str | None = None) -> str:
     ``assets/icon-512.png`` as a data URI (the splash has no server yet,
     so a relative <img> could not load)."""
     if logo_data_uri and logo_data_uri.startswith("data:image/png;base64,"):
-        img = f'<img src="{logo_data_uri}" draggable="false" alt="">'
+        # Embedded once, as the --sg-logo CSS variable both the mark
+        # and the big logo paint from; no <img> copies to decode twice.
         return (_SPLASH_TEMPLATE
-                .replace("__SANGAM_LOGO_MARK__", img)
-                .replace("__SANGAM_LOGO__", img))
+                .replace("__SANGAM_LOGO_CSS__", f'url("{logo_data_uri}")')
+                .replace("__SANGAM_LOGO_CLASS__", "has-logo")
+                .replace("__SANGAM_LOGO_MARK__", "")
+                .replace("__SANGAM_LOGO__", ""))
     return (_SPLASH_TEMPLATE
+            .replace("__SANGAM_LOGO_CSS__", "none")
+            .replace("__SANGAM_LOGO_CLASS__", "no-logo")
             .replace("__SANGAM_LOGO_MARK__", "S")
             .replace("__SANGAM_LOGO__", "S"))
 

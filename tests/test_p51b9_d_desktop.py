@@ -102,7 +102,9 @@ class _FakeUser32:
         self.loads.append(cx)
         return 2000 + cx
 
-    def SendMessageW(self, hwnd, msg, wparam, lparam):  # noqa: N802
+    def SendMessageTimeoutW(self, hwnd, msg, wparam, lparam,  # noqa: N802,ARG002
+                            flags, timeout, result):
+        assert (flags, timeout) == (0x0002, 500)  # SMTO_ABORTIFHUNG
         self.messages.append((hwnd, wparam, lparam))
         return 1
 

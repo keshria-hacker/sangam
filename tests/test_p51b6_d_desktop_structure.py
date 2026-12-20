@@ -68,11 +68,14 @@ def test_splash_logo_big_sharp_and_theme_filtered():
     assert "--logo-filter:brightness(0);" in html
     assert "--logo-filter:brightness(0) invert(1);" in html
     assert ".sg-mark{width:28px;height:28px" in html
-    assert ".sg-mark img{width:42px;height:42px" in html
+    # Logo embedded once as --sg-logo; mark paints it at 42px in the
+    # 28px box, big logo at 126px in the 84px box (same crop as the
+    # old two <img> copies).
+    assert html.count("data:image/png;base64,") == 1
+    assert "background-size:42px 42px" in html
     assert ".logo{width:84px;height:84px" in html
-    assert ".logo img{width:126px;height:126px" in html
+    assert "background-size:126px 126px" in html
     assert html.count("filter:var(--logo-filter)") == 2
-    assert 'draggable="false"' in html
     assert "width:18px;height:18px" not in html
     assert ".logo{width:64px" not in html
 

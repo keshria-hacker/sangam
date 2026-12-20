@@ -1669,6 +1669,46 @@ def _eval_js_async(window, script: str) -> None:
                      name="sangam-js-inject").start()
 
 
+def _backend_log_tail(log_path: Path, *, max_lines: int = 12,
+                      max_bytes: int = 8192, max_chars: int = 1600) -> str:
+    """Last lines of the backend log, bounded; "" when unreadable/empty.
+
+    Bootstrap escalation surface: when the backend is alive but never
+    ready, the splash shows this tail in-window instead of a bare
+    "taking long" — the owner (and whoever helps them) sees the real
+    last words without hunting for the file. Bounded tail read only:
+    the log can be megabytes and startup is already in trouble."""
+    try:
+        with log_path.open("rb") as fh:
+            fh.seek(0, os.SEEK_END)
+            size = fh.tell()
+            fh.seek(max(0, size - max_bytes))
+            raw = fh.read(max_bytes)
+    except OSError:
+        return ""
+    text = raw.decode("utf-8", errors="replace")
+    lines = [line.rstrip() for line in text.splitlines() if line.strip()]
+    tail = "\n".join(lines[-max_lines:])
+    if len(tail) > max_chars:
+        tail = "\u2026" + tail[-(max_chars - 1):]
+    return tail
+
+
+def _slow_start_message(elapsed_s: float, log_tail: str) -> str:
+    """Plain escalation text for alive-but-never-ready bootstrap."""
+    message = (
+        f"Sangam is taking unusually long to start ({int(elapsed_s)}s). "
+        "It is still trying and will open by itself when ready — or "
+        "close this window and open Sangam again.\n"
+        "Log: SangamData/logs/desktop-backend.log (next to Sangam.exe)."
+    )
+    if log_tail:
+        message += f"\nLast log lines:\n{log_tail}"
+    else:
+        message += "\nThe log is empty so far, which itself is a clue."
+    return message
+
+
 def _splash_status(window, text: str, kind: str = "progress") -> None:
     _eval_js_async(
         window,
@@ -1841,7 +1881,12 @@ def apply_windows_window_icon(window, icon_path, *, user32=None,
             user32 = ctypes.windll.user32
             # 64-bit handles must not truncate through ctypes' int.
             user32.LoadImageW.restype = ctypes.c_void_p
-            user32.SendMessageW.restype = ctypes.c_void_p
+            user32.SendMessageTimeoutW.restype = ctypes.c_int
+            user32.SendMessageTimeoutW.argtypes = [
+                ctypes.c_void_p, ctypes.c_uint, ctypes.c_void_p,
+                ctypes.c_void_p, ctypes.c_uint, ctypes.c_uint,
+                ctypes.POINTER(ctypes.c_void_p),
+            ]
             user32.GetDpiForWindow.restype = ctypes.c_uint
         dpi = 96
         with contextlib.suppress(Exception):
@@ -1862,11 +1907,31 @@ def apply_windows_window_icon(window, icon_path, *, user32=None,
                     with contextlib.suppress(Exception):
                         user32.DestroyIcon(handle)
             return False
-        # WM_SETICON=0x80, ICON_SMALL=0, ICON_BIG=1. The returned
-        # previous handles belong to pywebview/.NET — never destroy
-        # those; only handles this function loaded earlier.
-        user32.SendMessageW(hwnd, 0x80, 0, small)
-        user32.SendMessageW(hwnd, 0x80, 1, big)
+        # WM_SETICON=0x80, ICON_SMALL=0, ICON_BIG=1. SendMessageW is
+        # synchronous with NO timeout: if the window thread is hung
+        # (the white "not responding" first open), the caller — an
+        # event handler — hangs with it. SendMessageTimeoutW with
+        # SMTO_ABORTIFHUNG (0x0002) returns at once for a hung window
+        # and after 500ms at worst otherwise; the icon is cosmetic
+        # and must never freeze Sangam. The previous handles belong
+        # to pywebview/.NET — never destroy those; only handles this
+        # function loaded earlier.
+        import ctypes  # noqa: PLC0415 - stdlib, result holder only
+
+        sent = []
+        for wparam, handle in ((0, small), (1, big)):
+            result = ctypes.c_void_p()
+            sent.append(bool(user32.SendMessageTimeoutW(
+                hwnd, 0x80, wparam, handle, 0x0002, 500,
+                ctypes.byref(result))))
+        if not all(sent):
+            # Not applied (hung/busy window): keep the loaded handles
+            # tracked under a negated DPI so the next shown/loaded/
+            # moved event retries instead of caching a failure as
+            # success, and a later success destroys these, not leaks.
+            _WINDOW_ICON_HANDLES[hwnd] = (str(icon_path), -dpi,
+                                          int(small), int(big))
+            return False
         _WINDOW_ICON_HANDLES[hwnd] = (str(icon_path), dpi,
                                       int(small), int(big))
         if previous:
@@ -2189,21 +2254,45 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
             # when the backend comes up seconds later. Only a backend
             # that actually exited is terminal.
             bootstrap_started = time.monotonic()
+            escalated = False
+            log_path = state_dir / "logs" / "desktop-backend.log"
+
+            def progress(text: str) -> None:
+                if escalated:
+                    # Keep the escalation (elapsed + fresh log tail)
+                    # on screen; the plain progress line would bury
+                    # the only diagnostic the owner can act on.
+                    _splash_status(
+                        window,
+                        _slow_start_message(
+                            time.monotonic() - bootstrap_started,
+                            _backend_log_tail(log_path)),
+                        "slow",
+                    )
+                else:
+                    _splash_status(window, text)
+
             while True:
                 status = wait_for_backend(
                     port, backend_proc,
-                    progress_fn=lambda text: _splash_status(window, text),
+                    # First wait is patient (cold start); once
+                    # escalated, re-check every 30s so recovery (or
+                    # death) is noticed promptly, not 180s later.
+                    timeout_s=30.0 if escalated else READY_TIMEOUT_SECONDS,
+                    progress_fn=progress,
                 )
                 if status == "ready":
                     _startup_log(state_dir, "backend ready, loading page")
                     window.load_url(app_url)
                     return
                 if status == "backend_exited":
+                    tail = _backend_log_tail(log_path)
                     _splash_status(
                         window,
                         "Sangam stopped while starting. Close this window and "
                         "open Sangam again. If it keeps happening, the log "
-                        "SangamData/logs/desktop-backend.log says why.",
+                        "SangamData/logs/desktop-backend.log says why."
+                        + (f"\nLast log lines:\n{tail}" if tail else ""),
                         "error",
                     )
                     return
@@ -2232,10 +2321,20 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
                         "error",
                     )
                     return
+                # Alive but never ready: escalate — elapsed time,
+                # Close offered ("slow" kind), and the backend log
+                # tail in-window, refreshed by progress() above.
+                # Still not terminal: a slow disk can yet deliver.
+                if not escalated:
+                    escalated = True
+                    _startup_log(state_dir, "bootstrap escalated: "
+                                 "backend alive but not ready")
                 _splash_status(
                     window,
-                    "Sangam is taking unusually long to start. Keep this "
-                    "window open — it will open by itself when ready.",
+                    _slow_start_message(
+                        time.monotonic() - bootstrap_started,
+                        _backend_log_tail(log_path)),
+                    "slow",
                 )
 
     except Exception as exc:

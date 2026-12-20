@@ -197,6 +197,10 @@ Useful flags: `--lan` / `--no-lan` (phone linking, same decision as
   instead of closing your other app.
 - A splash window shows instantly ("Starting Sangam…") while the
   backend warms up, then swaps to Sangam. Never a dead white window.
+  If starting takes over 45 seconds the splash itself says so, offers
+  Close, and names the log (`SangamData/logs/desktop-backend.log`);
+  if the backend is alive but never ready, the splash shows the last
+  log lines in-window while it keeps trying.
 - The window is frameless with Sangam's own slim title bar, merged
   Chrome-style with Sangam's tabs in one row and minimize / maximize /
   close at the right end: drag any empty part of the row to move,
