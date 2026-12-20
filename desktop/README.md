@@ -124,6 +124,10 @@ key decrypts your stored provider API keys.
 Updating = replace the program files with the new build's, keep
 `SangamData` and `.env`. Deleting the app folder deletes your data
 with it, so back up `SangamData` like any important folder.
+Rebuilding with `build-desktop.bat` / `build-desktop.sh` keeps them
+for you: the scripts move `SangamData` and `.env` out of
+`dist\Sangam` before packaging (the packager deletes that folder)
+and put them back into the finished build.
 
 Running from a source checkout moves nothing: data stays exactly
 where `start.py` puts it today.
@@ -154,13 +158,11 @@ certificate for phone sessions.
   small download.
 - **No auto-update yet:** download/unzip the new build and keep your
   `SangamData` + `.env` (see above).
-- A few runtime files the backend still writes relative to its
-  bundle (LAN marker/certificate, gateway and extension state,
-  setup presets, the app log and backups) live inside the program
-  folder's `_internal` in v1; the database, uploads, models, keys
-  and the other user stores — the irreplaceable parts — are already
-  in `SangamData`. Keep the app folder somewhere you can write to
-  (your own folders, not `Program Files`).
+- User state lives in `SangamData`, including the LAN
+  marker/certificate, gateway and extension state, setup presets,
+  the app log and backups. Keep the app folder somewhere you can
+  write to anyway (your own folders, not `Program Files`):
+  `SangamData` and `.env` sit next to the exe.
 - Downloads, file pickers, mic/camera and notifications behave per
   WebView2 rules and deserve a real feature sweep on Windows; the
   shell enables downloads and keeps everything else in-window.

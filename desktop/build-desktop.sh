@@ -31,6 +31,39 @@ venv-desktop/bin/python -m pip install --upgrade pip
 venv-desktop/bin/python -m pip install -r requirements.txt
 venv-desktop/bin/python -m pip install -r desktop/requirements-desktop.txt
 
+# PyInstaller's COLLECT stage deletes dist/Sangam wholesale before
+# copying the new build in. The documented way to run the app is
+# from dist/Sangam, so SangamData (chats, uploads, models) and .env
+# (the MASTER_KEY that decrypts stored provider keys) live INSIDE
+# the folder a rebuild deletes — rebuilding used to wipe both.
+# Move them aside first and put them back after, on failure too.
+PRESERVE_DIR="dist/.sangam-preserved"
+restore_user_data() {
+  if [ -d "$PRESERVE_DIR" ]; then
+    mkdir -p dist/Sangam
+    for item in SangamData .env; do
+      if [ -e "$PRESERVE_DIR/$item" ] && [ ! -e "dist/Sangam/$item" ]; then
+        mv "$PRESERVE_DIR/$item" "dist/Sangam/$item" || true
+      fi
+    done
+    rmdir "$PRESERVE_DIR" 2>/dev/null || true
+  fi
+}
+trap restore_user_data EXIT
+if [ -e dist/Sangam/SangamData ] || [ -e dist/Sangam/.env ]; then
+  echo "Keeping your SangamData and .env safe during the rebuild..."
+  mkdir -p "$PRESERVE_DIR"
+  for item in SangamData .env; do
+    if [ -e "dist/Sangam/$item" ]; then
+      if [ -e "$PRESERVE_DIR/$item" ]; then
+        echo "BUILD FAILED: $PRESERVE_DIR/$item already exists from an interrupted build. Move it somewhere safe, then run this again."
+        exit 1
+      fi
+      mv "dist/Sangam/$item" "$PRESERVE_DIR/$item"
+    fi
+  done
+fi
+
 echo "Building Sangam..."
 BUILD_STARTED="$(date +%s)"
 venv-desktop/bin/python -m PyInstaller --noconfirm --clean desktop/Sangam.spec
@@ -62,6 +95,9 @@ if [ "$EXE_MTIME" -lt "$BUILD_STARTED" ]; then
   echo "BUILD FAILED: dist/Sangam/Sangam is not from this build."
   exit 1
 fi
+
+restore_user_data
+trap - EXIT
 
 echo
 echo "Done. Your desktop app is here:"

@@ -25,7 +25,56 @@ function Wait-BeforeClose {
     [void](Read-Host "Press Enter to close this window")
 }
 
+# PyInstaller's COLLECT stage deletes dist\Sangam wholesale before
+# copying the new build in. The documented way to run the app is
+# from dist\Sangam, so SangamData (chats, uploads, models) and .env
+# (the MASTER_KEY that decrypts stored provider keys) live INSIDE
+# the folder a rebuild deletes - rebuilding used to wipe both.
+# Move them aside first and put them back after, on failure too.
+$PreserveDir = Join-Path $Root "dist\.sangam-preserved"
+function Restore-UserData {
+    if (Test-Path $PreserveDir) {
+        $DistApp = Join-Path $Root "dist\Sangam"
+        if (-not (Test-Path $DistApp)) {
+            New-Item -ItemType Directory -Path $DistApp -Force | Out-Null
+        }
+        foreach ($Item in @("SangamData", ".env")) {
+            $Saved = Join-Path $PreserveDir $Item
+            $Target = Join-Path $DistApp $Item
+            if ((Test-Path $Saved) -and -not (Test-Path $Target)) {
+                try { Move-Item $Saved $Target -ErrorAction Stop } catch { }
+            }
+        }
+        Remove-Item $PreserveDir -ErrorAction SilentlyContinue
+    }
+}
+function Preserve-UserData {
+    $DistApp = Join-Path $Root "dist\Sangam"
+    $HasData = (Test-Path (Join-Path $DistApp "SangamData")) -or
+               (Test-Path (Join-Path $DistApp ".env"))
+    if (-not $HasData) { return }
+    Write-Log "Keeping your SangamData and .env safe during the rebuild..."
+    if (-not (Test-Path $PreserveDir)) {
+        New-Item -ItemType Directory -Path $PreserveDir -Force | Out-Null
+    }
+    foreach ($Item in @("SangamData", ".env")) {
+        $Source = Join-Path $DistApp $Item
+        $Saved = Join-Path $PreserveDir $Item
+        if (Test-Path $Source) {
+            if (Test-Path $Saved) {
+                Fail "$PreserveDir\$Item already exists from an interrupted build. Move it somewhere safe, then run this again."
+            }
+            try {
+                Move-Item $Source $Saved -ErrorAction Stop
+            } catch {
+                Fail "Could not move $Item out of dist\Sangam before rebuilding. Close Sangam, then run this again - nothing was deleted."
+            }
+        }
+    }
+}
+
 function Fail([string]$Message) {
+    Restore-UserData
     Write-Log ""
     Write-Log "BUILD FAILED: $Message"
     Write-Log "Full log saved here: $Log"
@@ -90,6 +139,7 @@ try {
 # an unfinished build - remove it so this run starts clean and the
 # final check below can only pass on a real, finished app.
 $DistDir = Join-Path $Root "dist\Sangam"
+Preserve-UserData
 if ((Test-Path $DistDir) -and -not (Test-Path $DistExe)) {
     Write-Log "Removing unfinished dist\Sangam from the last attempt..."
     Remove-Item $DistDir -Recurse -Force -ErrorAction SilentlyContinue
@@ -150,6 +200,7 @@ foreach ($Needed in @("_internal\frontend\index.html",
     }
 }
 
+Restore-UserData
 Write-Log ""
 Write-Log "Done. Your desktop app is here:"
 Write-Log "  dist\Sangam\Sangam.exe"
