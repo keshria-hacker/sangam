@@ -1711,7 +1711,14 @@ class _JsDispatcher:
     def _run(self) -> None:
         while True:
             with self._lock:
-                if not self._items:
+                if self._closed or not self._items:
+                    # P51B29-D: close() cleared the queue (b28),
+                    # but an item popped just before close could
+                    # still evaluate into the dying window.
+                    # Re-checking under the lock drops it; only a
+                    # script already inside evaluate_js is
+                    # unrecallable, as b28 documented.
+                    self._items.clear()
                     self._worker = None
                     return
                 window, script, _key = self._items.pop(0)
