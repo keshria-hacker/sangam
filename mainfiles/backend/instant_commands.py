@@ -1377,6 +1377,8 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
             "tareekh batao", "aaj kaun sa din hai",
             "aaj konsa din hai", "aaj kaunsi tareekh hai",
             "आज की तारीख क्या है", "तारीख बताओ",
+            # P51B5-B: the same ask without "की" fell through.
+            "आज क्या तारीख है", "आज तारीख क्या है",
             "आज कौन सा दिन है", "आज कौनसा दिन है"):
         return {"command": "date"}
     # FIX17-E2E: tomorrow's date/day (EN + Hindi 'kal') fell
@@ -2590,7 +2592,11 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
                "parson ki date"):
         return {"command": "relative_date", "days": 2}
     if low in ("abhi time kya hai", "time batao",
-               "abhi kitne baje hain", "samay batao"):
+               "abhi kitne baje hain", "samay batao",
+               # P51B5-B: ordinary Hinglish/Hindi time asks.
+               "time kya hua hai", "time kya hai",
+               "अभी समय क्या है", "अभी कितने बजे हैं",
+               "समय बताओ", "समय क्या है"):
         return {"command": "time"}
     pct47 = re.fullmatch(
         _num + r"\s*(?:%|percent) of " + _amt45
