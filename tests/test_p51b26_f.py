@@ -1,0 +1,23 @@
+"""P51B26-F docs/122: ALL_GIVEN_LINKS re-verified 122 rows
+sequential 1-122, #117-122 name-only; HANDOVER current-state
+re-based from batch 23/hang-fix to batch 25 d058663a."""
+import re
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+LINKS = (ROOT / "docs/planning/ALL_GIVEN_LINKS.md").read_text()
+HAND = (ROOT / "docs/planning/HANDOVER.md").read_text()
+
+
+def test_122_sequential():
+    nums = [int(m) for m in
+            re.findall(r"^\|\s*(\d+)\s*\|", LINKS, re.M)]
+    assert nums == list(range(1, 123))
+    assert "count stays 122" in LINKS
+
+
+def test_handover_current():
+    assert "d058663a" in HAND
+    assert "batches 1–25" in HAND
+    assert "454,515 / 455,000" in HAND
+    assert "729 Implemented / 4 Partially" in HAND

@@ -1,11 +1,12 @@
 # Sangam — all given links/projects (122)
 
 Written 2026-12-20 (Phase 51 batch 18, agent F); re-verified batches
-19–22 (agent F), swarm H, swarm I and batch 24 (agent F) at
-HEAD `7e9753a6`: 122 numbered rows sequential, every URL in
-this file present verbatim in the owner source list,
-#117–#122 name-only. No given link was added in batches
-19–24 or the hang fix; the count stays 122.
+19–22 (agent F), swarm H, swarm I, batch 24 (agent F) and
+batch 26 (agent F) at base HEAD `d058663a`: 122 numbered rows
+sequential (script-checked 1–122), every URL in this file
+present verbatim in the owner source list, #117–#122
+name-only. No given link was added in batches 19–25 or the
+hang fix; the count stays 122.
 Swarm K (2026-12-20, base `e9309ef6`) closed the swarm I
 per-item traceability gap: every #1–#105 note now carries its
 dated REQ-A status + evidence pointer verbatim from REQ-A
