@@ -220,7 +220,21 @@ _PATTERNS: list[tuple[str, re.Pattern, str]] = [
         r"|\bdp\.(?:st|sa|pt|ct|scim|audit)\.[A-Za-z0-9._\-]{20,}"
         r"|\bFlyV1\s+fm[12]_[A-Za-z0-9_\-]{16,}"
         r"|\bgldt-[A-Za-z0-9_\-]{16,}"
-        r"|\b[0-9a-f]{32}-us\d{1,2}\b"), "block"),
+        r"|\b[0-9a-f]{32}-us\d{1,2}\b"
+        # P51B14-E parity: Adyen AQE, Alpaca PK, Brave BSA,
+        # OneSignal os_v2_app_ and Flagsmith ser. rode
+        # through every list; Ghost id:secret, Voyage pa-,
+        # PlanetScale pscale_ and New Relic NRAK- were
+        # redacted from logs/errors but stored whole here.
+        r"|\bAQE(?=[A-Za-z0-9+/=_-]*\d)[A-Za-z0-9+/=_-]{40,}"
+        r"|\bPK(?=[A-Z0-9]*\d)[A-Z0-9]{16,}\b"
+        r"|\bBSA(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{24,}"
+        r"|\bos_v2_app_[A-Za-z0-9_-]{20,}"
+        r"|\bser\.(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{24,}"
+        r"|\b[0-9a-f]{24}:[0-9a-f]{64}\b"
+        r"|\bpa-(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{24,}"
+        r"|\bpscale_(?:tkn|pw|oauth)_[A-Za-z0-9_-]{20,}"
+        r"|\bNR(?:AK|AA)-[A-Z0-9]{20,}"), "block"),
     # P51B8-C: Indian PAN / grouped Aadhaar are PII like the
     # card shape below — redacted, not blocked.
     ("pan_card", re.compile(r"\b[A-Za-z]{5}[0-9]{4}[A-Za-z]\b"),

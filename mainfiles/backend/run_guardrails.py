@@ -1130,6 +1130,61 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "setting an account password is hard to undo — "
         "confirm the recipient/target first.",
     ),
+    (
+        # P51B14-E: the next twins, all allow-tier at base —
+        # message/email APIs beyond b9-b13 (MSG91 flow,
+        # Exotel SMS, Gupshup WhatsApp, Intercom messages,
+        # Buttondown emails; never auto-send), publish APIs
+        # (Beehiiv posts, Hashnode publishPost, Ghost admin
+        # posts, api.x.com tweets — twitter.com was known),
+        # spend APIs (Klarna sessions, Paytm initiate), and
+        # delete/host twins (rclone delete/purge, restic
+        # forget, borg prune/delete, kopia snapshot delete,
+        # duplicity remove-older-than — backup-history
+        # deletion; nmcli connection down and networksetup
+        # airport off — the ifconfig-down twin). Reads stay
+        # allowed: GET endpoints, rclone ls, restic
+        # snapshots, borg list, nmcli show, airport status.
+        "shell-guard/email-spend-publish-delete-b14",
+        re.compile(
+            r"\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:control\.msg91\.com/api/[^;&|]*/flow\b"
+            r"|api\.exotel\.com/[^;&|]*/[Ss]ms/send"
+            r"|api\.gupshup\.io/[^;&|]*/msg\b"
+            r"|api\.intercom\.io/messages\b"
+            r"|api\.buttondown\.email/[^;&|]*/emails\b"
+            r"|api\.beehiiv\.com/[^;&|]*/posts\b"
+            r"|gql\.hashnode\.com\b[^;&|]*publishPost"
+            r"|ghost\.io/ghost/api/admin/posts\b"
+            r"|api\.x\.com/[^;&|]*/tweets\b"
+            r"|api\.klarna\.com/payments/"
+            r"|paytm\.in/[^;&|]*/initiateTransaction)"
+            r"[^;&|]*(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)[^;&|]*"
+            r"(?:control\.msg91\.com/api/[^;&|]*/flow\b"
+            r"|api\.exotel\.com/[^;&|]*/[Ss]ms/send"
+            r"|api\.gupshup\.io/[^;&|]*/msg\b"
+            r"|api\.intercom\.io/messages\b"
+            r"|api\.buttondown\.email/[^;&|]*/emails\b"
+            r"|api\.beehiiv\.com/[^;&|]*/posts\b"
+            r"|gql\.hashnode\.com\b[^;&|]*publishPost"
+            r"|ghost\.io/ghost/api/admin/posts\b"
+            r"|api\.x\.com/[^;&|]*/tweets\b"
+            r"|api\.klarna\.com/payments/"
+            r"|paytm\.in/[^;&|]*/initiateTransaction)"
+            r"|\brclone\s+(?:delete|deletefile|purge)\b"
+            r"|\brestic\s+forget\b"
+            r"|\bborg\s+(?:prune|delete)\b"
+            r"|\bkopia\s+snapshot\s+delete\b"
+            r"|\bduplicity\s+remove-older-than\b"
+            r"|\bnmcli\s+connection\s+down\b"
+            r"|\bnetworksetup\s+-setairportpower\s+\S+\s+off\b"),
+        "Sending email or a message, spending, publishing, "
+        "deleting backup history or taking the network down "
+        "is hard to undo — confirm the recipient/target "
+        "first.",
+    ),
 ]
 
 # P51B2-C: safe mentions (one echo/grep/cat segment, no
