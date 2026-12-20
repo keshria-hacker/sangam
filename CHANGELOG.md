@@ -1,5 +1,8 @@
 # Sangam changelog
 
+## Phase 51 batch 13 (2026-12-20, premium perfect depth, A/B/C/E merged, D blocked, no push/ZIP)
+Dictation clock/unit/ordinal/trig forms + chips + Continue joins + plain Thinking labels; word numbers/month dates/percent-words/invoice-only across documents-Analyze-sheet + instant twins + plain no-engine states; owner current logo inner mark enlarged, PWA tile + ICO ladder measured solid-ink up, probe 9/9; email/payment ask twins + credential/scrub parity. D desktop/frozen blocked by execution-risk notice pending owner approval, no frozen proof claimed this batch. Seam clean, first-load 454,969/455,000 B gz, seam tests 55 passed isolated. Counts 729/4/0.
+
 ## Phase 51 batch 12 (2026-12-20, premium perfect depth, 5 agents A-E, no push/ZIP)
 Dictation fractions/ratio/time/Hindi-Greek maths + transform chips + Continue block joins + plain Thinking labels; rupaye/paise/word money + Hindi quiet times + doctor plain; toast/drawer follow real chrome, seam-corrupted CSS restored probe 33/33; desktop rebuild preserves SangamData/.env, browser-open/screen/geometry/LAN-store fixes, frozen first-open proved; email/spend/publish/delete ask twins + credential/scrub/PAT parity. Seam clean, first-load 454,946/455,000 B gz, new tests 33 passed isolated. Counts 729/4/0.
 
