@@ -731,6 +731,24 @@ export function renderSettingsPage(bodyEl) {
     if (current) syncCatsTabStops(current);
   });
 
+  // P51B2-D: a category/group switch replaces the whole list, so
+  // keeping the old scroll position lands mid-page (the measured
+  // ~0.42 jump on Appearance). Start at the top like Claude/ChatGPT
+  // settings; section deep links keep their own scroll below.
+  function resetSettingsScroll() {
+    listEl.scrollTop = 0;
+    for (let el = listEl.parentElement; el && el !== document.body;
+         el = el.parentElement) {
+      if (el.scrollTop > 0) el.scrollTop = 0;
+    }
+    // Narrow screens stack the category list above the content, so
+    // "top" still leaves the chosen category ~1100px below the fold.
+    // Bring its heading into view; desktop already shows it.
+    if (getComputedStyle(listEl).overflowY === 'visible') {
+      titleEl.scrollIntoView({ block: 'start' });
+    }
+  }
+
   function showCategory(category, sectionId, selector) {
     activeCategory = category;
     activeSection = sectionId || null;
@@ -744,7 +762,7 @@ export function renderSettingsPage(bodyEl) {
     if (clearBtn) clearBtn.hidden = true;
     renderCats();
     renderList(sectionId);
-    if (!sectionId) return;
+    if (!sectionId) { resetSettingsScroll(); return; }
     const target = listEl.querySelector(`[data-settings-section="${CSS.escape(sectionId)}"]`);
     target?.focus({ preventScroll: true });
     target?.scrollIntoView({ block: 'start' });
@@ -877,6 +895,7 @@ export function renderSettingsPage(bodyEl) {
             activeGroup[activeCategory] = g.id;
             activeSection = null;
             renderList();
+            resetSettingsScroll();
             listEl.querySelector(`[data-settings-group="${g.id}"]`)?.focus({ preventScroll: true });
           });
           nav.append(chip);

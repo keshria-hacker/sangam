@@ -869,6 +869,13 @@ export function renderThemeTokensSection(container) {
       ['lineHeight', 'Line spacing', [['compact', 'Compact'], ['comfortable', 'Comfortable'], ['roomy', 'Roomy'], ['extra', 'Extra']]],
       ['letterSpacing', 'Letter spacing', [['normal', 'Normal'], ['wide', 'Wide'], ['wider', 'Wider']]],
       ['codeLinesWrap', 'Wrap long code lines', [[true, 'Wrap'], [false, 'Scroll']]],
+      ['codeTheme', 'Code colours', [['auto', 'Follow look'], ['github', 'Light'], ['github-dark', 'Dark']]],
+    ]],
+    ['Messages', [
+      ['assistantBubble', 'Sangam replies', [[true, 'On background'], [false, 'In a bubble']]],
+      ['chatBubble', 'Your messages', [[false, 'Soft'], [true, 'Stronger bubble']]],
+      ['showMessageAvatars', 'Pictures beside messages', [[false, 'Off'], [true, 'On']]],
+      ['showMessageTimes', 'Message times', [[false, 'Off'], [true, 'On']]],
     ]],
     ['Space & corners', [
       ['density', 'Spacing', [['compact', 'Compact'], ['comfortable', 'Comfortable'], ['roomy', 'Roomy']]],
@@ -883,6 +890,15 @@ export function renderThemeTokensSection(container) {
       ['composerTransparency', 'See-through', [['solid', 'Solid'], ['soft', 'Soft'], ['clear', 'Clearer']]],
       ['composerTint', 'Tint', [['none', 'None'], ['warm', 'Warm paper'], ['accent', 'Accent']]],
       ['composerDensity', 'Button spacing', [['compact', 'Compact'], ['comfortable', 'Comfortable'], ['roomy', 'Roomy']]],
+      ['composerShowAttach', 'Attach button', [[true, 'Show'], [false, 'Hide']]],
+      ['composerShowSources', 'Sources button', [[true, 'Show'], [false, 'Hide']]],
+      ['composerShowMode', 'Mode button', [[true, 'Show'], [false, 'Hide']]],
+      ['composerShowTools', 'Tools button', [[true, 'Show'], [false, 'Hide']]],
+      ['composerShowTune', 'Tune button', [[true, 'Show'], [false, 'Hide']]],
+      ['composerShowBackground', 'Background button', [[true, 'Show'], [false, 'Hide']]],
+      ['composerShowTemporary', 'Temporary button', [[true, 'Show'], [false, 'Hide']]],
+      ['composerShowActivity', 'Activity button', [[true, 'Show'], [false, 'Hide']]],
+      ['composerShowTokenCounter', 'Size counter', [[true, 'Show'], [false, 'Hide']]],
     ]],
     ['Bars & panels', [
       ['sidebarBorder', 'Sidebar edge', [['hidden', 'Hidden'], ['soft', 'Soft'], ['clear', 'Clear']]],
@@ -890,6 +906,13 @@ export function renderThemeTokensSection(container) {
       ['artifactOpenMode', 'Files open', [['beside', 'Beside chat'], ['tab', 'Full tab']]],
       ['widescreenMode', 'Chat width', [['narrow', 'Narrow'], ['default', 'Default'], ['wide', 'Wide'], ['full', 'Full']]],
       ['backgroundScope', 'Background shows', [['everywhere', 'Everywhere'], ['chat', 'Only in chat']]],
+      ['tabBarStyle', 'Top bar', [['transparent', 'See-through'], ['solid', 'Solid'], ['tint', 'Soft tint']]],
+      ['sidebarStartsOpen', 'Sidebar starts', [[true, 'Open'], [false, 'Closed']]],
+    ]],
+    ['Welcome', [
+      ['welcomeArt', 'Artwork', [['chalk', 'Chalk'], ['oil', 'Oil'], ['motif', 'Diya motif']]],
+      ['welcomeGreeting', 'Greeting', [[true, 'Show'], [false, 'Hide']]],
+      ['welcomeShloka', 'Daily shloka', [[true, 'Show'], [false, 'Hide']]],
     ]],
     ['Motion & comfort', [
       ['reduceMotion', 'Reduce motion', [[true, 'Calm'], [false, 'Normal']]],
@@ -1069,7 +1092,7 @@ export function renderThemeTokensSection(container) {
       return;
     }
     const key = e.detail?.key;
-    if (['customThemeTokens', 'savedThemes', 'theme', 'accentColor', 'density', 'tabBarStyle', 'tabBarOpacity', 'fontFamily', 'lineHeight', 'letterSpacing', 'cornerStyle', 'messageSpacing', 'composerSize', 'composerRadius', 'composerTransparency', 'composerTint', 'composerDensity', 'sidebarBorder', 'panelSide', 'artifactOpenMode', 'widescreenMode', 'backgroundScope', 'messageActionsVisibility', 'messageActionLabels', 'codeLinesWrap', 'uiScale', 'reduceMotion', 'accessibilityMode', '*'].includes(key)) render();
+    if (['customThemeTokens', 'savedThemes', 'theme', 'accentColor', 'density', 'tabBarStyle', 'tabBarOpacity', 'fontFamily', 'lineHeight', 'letterSpacing', 'cornerStyle', 'messageSpacing', 'composerSize', 'composerRadius', 'composerTransparency', 'composerTint', 'composerDensity', 'sidebarBorder', 'panelSide', 'artifactOpenMode', 'widescreenMode', 'backgroundScope', 'messageActionsVisibility', 'messageActionLabels', 'codeLinesWrap', 'uiScale', 'reduceMotion', 'accessibilityMode', 'codeTheme', 'chatBubble', 'assistantBubble', 'showMessageAvatars', 'showMessageTimes', 'welcomeArt', 'welcomeGreeting', 'welcomeShloka', 'sidebarStartsOpen', 'composerShowAttach', 'composerShowSources', 'composerShowMode', 'composerShowTools', 'composerShowTune', 'composerShowBackground', 'composerShowTemporary', 'composerShowActivity', 'composerShowTokenCounter', '*'].includes(key)) render();
   });
 
   render();

@@ -1,0 +1,63 @@
+"""P51B2-D UI premium/customization depth pins.
+
+Audit (1280x900 + 390x844, deep probe + settings probe): overflow 0
+everywhere, controls uniform; the settings category switch replaced
+content but kept the old scroll position, landing mid-page (the
+~0.42 "CLS" delta was that jump). Design-your-Sangam still hid the
+message look (bubbles/pictures/times), welcome look, tab-bar look,
+code theme and every message-box button toggle in scattered rows,
+and saved themes left those behind on apply.
+"""
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SAVED = (ROOT / "mainfiles/frontend/js/shared/saved_themes.js").read_text()
+SERVER = (ROOT / "mainfiles/backend/schema_migration.py").read_text()
+STUDIO = (ROOT / "mainfiles/frontend/js/features/settings/theme_tokens.js").read_text()
+PAGE = (ROOT / "mainfiles/frontend/js/features/settings/settings_page.js").read_text()
+
+COMPOSER_TOGGLES = (
+    "composerShowAttach", "composerShowSources", "composerShowMode",
+    "composerShowTools", "composerShowTune", "composerShowBackground",
+    "composerShowTemporary", "composerShowActivity",
+    "composerShowTokenCounter",
+)
+LOOK_BOOLEANS = (
+    "assistantBubble", "showMessageAvatars", "showMessageTimes",
+    "welcomeGreeting", "welcomeShloka", "sidebarStartsOpen",
+) + COMPOSER_TOGGLES
+
+
+def test_settings_category_switch_starts_at_top():
+    # Category + sub-nav switches reset the settings scroller(s);
+    # deep links to a section still scroll to that section instead.
+    assert "resetSettingsScroll" in PAGE
+    show = PAGE.split("function showCategory")[1].split("function sectionResult")[0]
+    assert "if (!sectionId)" in show and "resetSettingsScroll()" in show
+    chip = PAGE.split("chip.addEventListener('click'")[1][:400]
+    assert "resetSettingsScroll()" in chip
+
+
+def test_design_groups_carry_message_welcome_and_box_buttons():
+    for key in ("chatBubble", "assistantBubble", "showMessageAvatars",
+                "showMessageTimes", "welcomeArt", "welcomeGreeting",
+                "welcomeShloka", "sidebarStartsOpen", "tabBarStyle",
+                "codeTheme") + COMPOSER_TOGGLES:
+        assert f"['{key}'" in STUDIO, key
+    # Transparent-output law: the default stays replies on background.
+    assert "['assistantBubble', 'Sangam replies'" in STUDIO
+    assert "[true, 'On background']" in STUDIO
+
+
+def test_design_groups_rerender_when_new_keys_change_elsewhere():
+    listener = STUDIO.split("sangam:settings-changed")[1]
+    for key in ("chatBubble", "assistantBubble", "welcomeArt",
+                "composerShowAttach", "codeTheme"):
+        assert f"'{key}'" in listener, key
+
+
+def test_saved_look_captures_message_welcome_and_box_buttons():
+    assert "welcomeArt:" in SAVED and '"welcomeArt"' in SERVER
+    for key in LOOK_BOOLEANS:
+        assert key in SAVED, key
+        assert f'"{key}"' in SERVER, key
