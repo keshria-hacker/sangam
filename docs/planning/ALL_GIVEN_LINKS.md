@@ -1,9 +1,9 @@
 # Sangam — all given links/projects (122)
 
 Written 2026-12-20 (Phase 51 batch 18, agent F); re-verified batches
-19 and 20 (agent F) at HEAD `96863e7a`: 122 numbered rows
+19, 20 and 21 (agent F) at HEAD `b22693dd`: 122 numbered rows
 sequential, #1–#116 URLs match the owner source list verbatim,
-#117–#122 name-only. No given link was added in batches 19–20;
+#117–#122 name-only. No given link was added in batches 19–21;
 the count stays 122.
 This is the complete in-repo record of every link/project the owner
 gave for Sangam, so no given reference is forgotten. **122 given =

@@ -94,8 +94,9 @@ Desktop-only dependencies (`desktop/requirements-desktop.txt`, not in
 (the native window, shipped inside the desktop build) and
 `pyinstaller>=6.0` (build-time only, makes `Sangam.exe`).
 
-**Notices gap — investigated Phase 51 batch 20 (agent F), still
-open.** No licence for either package is asserted here, because
+**Notices gap — investigated Phase 51 batch 20 (agent F),
+re-verified batch 21, still open.** No licence for either package
+is asserted here, because
 no source in this repo states one: `desktop/requirements-desktop.txt`
 gives only version floors (so even the shipped version is unknown
 until a build resolves it), the `desktop/` code and build scripts

@@ -1,13 +1,14 @@
 # Desktop app requirement — recorded, NOT started (P39-DESKTOP-RECORD)
 
-> **Status update (2026-12-20, Phase 51 batch 20):** this is the
+> **Status update (2026-12-20, Phase 51 batch 21):** this is the
 > dated 2026-12-16 requirement record, kept as history. Since
 > then the shell was built (`desktop/`, PyInstaller + pywebview,
 > option C below), the owner confirmed the desktop application
 > and chat working (2026-12-20, not perfect), and Windows
-> install + Search like Claude/Muse was ordered — still
-> unbuilt (no `desktop/install` in tree at `96863e7a`; batch 19
-> agent G blocked) and unverified on Windows. Current truth:
+> install + Search like Claude/Muse was built in batch 20
+> (`desktop/install/` per-user installer + uninstaller, contract
+> tests 16/16 on Linux) — **Windows-unproven** until run on a
+> real Windows machine (HEAD `b22693dd`). Current truth:
 > `desktop/README.md`, `docs/planning/HANDOVER.md` §2/§5,
 > `docs/planning/RESUME.md` head. The gate text below is the
 > 2026-12-16 position, superseded for the after-round-50 ZIP and

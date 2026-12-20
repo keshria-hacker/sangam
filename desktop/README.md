@@ -103,8 +103,9 @@ from it (2026-12-20).
 ## What is in the ZIP, and what you do (plain steps)
 
 The ZIP you receive is the Sangam source tree: the code, this
-`desktop/` shell and its build scripts, the documents and
-the tests. It does **not** contain a ready-made `Sangam.exe`
+`desktop/` shell, its build scripts and the `desktop/install/`
+installer scripts, the documents and the tests. It does **not**
+contain a ready-made `Sangam.exe`
 (that can only be built on Windows — see the honest limit above)
 and it does not contain anyone's private data, settings or keys:
 no environment folders (`venv`, `.venv-linux`), no database, no
