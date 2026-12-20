@@ -614,13 +614,15 @@ function cleanBrowserDictation(raw) {
   s = s.replace(/\b(dhai|dedh)\s+baje\b/gi, (m, w) => `${w.toLowerCase() === 'dhai' ? '2:30' : '1:30'} baje`)
     .replace(rx(`\\b(?:saadhe|saade|sadhe)\\s+(${hiHRe})\\s+baje\\b`), (m, h) => `${hiH[h.toLowerCase()]}:30 baje`)
     .replace(rx(`\\b(?:sava|sawa)\\s+(${hiHRe})\\s+baje\\b`), (m, h) => `${hiH[h.toLowerCase()]}:15 baje`)
-    .replace(rx(`\\bpaune\\s+(${hiHRe})\\s+baje\\b`), (m, h) => `${(hiH[h.toLowerCase()] - 2 + 12) % 12 + 1}:45 baje`);
+    .replace(rx(`\\bpaune\\s+(${hiHRe})\\s+baje\\b`), (m, h) => `${(hiH[h.toLowerCase()] - 2 + 12) % 12 + 1}:45 baje`)
+    .replace(rx(`\\b(${hiHRe})\\s+baje\\b`), (m, h) => `${hiH[h.toLowerCase()]}:00 baje`); // P51B14-A plain hour
   const devH = { 'पाँच':5 }; 'एक दो तीन चार पांच छह सात आठ नौ दस ग्यारह बारह'.split(' ').forEach((w,i)=>{devH[w]=i+1;});
   const devRe = Object.keys(devH).join('|');
   s = s.replace(/(ढाई|डेढ़)\s+बजे/g, (m, w) => `${w === 'ढाई' ? '2:30' : '1:30'} बजे`)
     .replace(rx(`साढ़े\\s+(${devRe})\\s+बजे`, 'g'), (m, h) => `${devH[h]}:30 बजे`)
     .replace(rx(`सवा\\s+(${devRe})\\s+बजे`, 'g'), (m, h) => `${devH[h]}:15 बजे`)
     .replace(rx(`पौने\\s+(${devRe})\\s+बजे`, 'g'), (m, h) => `${(devH[h] - 2 + 12) % 12 + 1}:45 बजे`)
+    .replace(rx(`(${devRe})\\s+बजे`, 'g'), (m, h) => `${devH[h]}:00 बजे`)
     .replace(rx(`\\bhalf past\\s+(${hrRe}|\\d{1,2})\\b`), (m, h) => `${enN[h.toLowerCase()] ?? h}:30`)
     .replace(rx(`\\bquarter past\\s+(${hrRe}|\\d{1,2})\\b`), (m, h) => `${enN[h.toLowerCase()] ?? h}:15`)
     .replace(rx(`\\bquarter to\\s+(${hrRe}|\\d{1,2})\\b`), (m, h) => `${((enN[h.toLowerCase()] ?? +h) - 2 + 12) % 12 + 1}:45`);
@@ -628,19 +630,37 @@ function cleanBrowserDictation(raw) {
   const clockMRe = Object.keys(clockM).sort((a, b) => b.length - a.length).join('|');
   s = s.replace(rx(`\\b(${clockMRe}|\\d{1,2})\\s+minutes? past\\s+(${hrRe}|\\d{1,2})\\b`), (m, mi, h) => `${enN[h.toLowerCase()] ?? h}:${String(clockM[mi.toLowerCase()] ?? +mi).padStart(2, '0')}`)
     .replace(rx(`\\b(${clockMRe}|\\d{1,2})\\s+minutes? to\\s+(${hrRe}|\\d{1,2})\\b`), (m, mi, h) => `${((enN[h.toLowerCase()] ?? +h) - 2 + 12) % 12 + 1}:${String(60 - (clockM[mi.toLowerCase()] ?? +mi)).padStart(2, '0')}`);
+  const qU = '(kilo|gram|litre|liter|ghanta|ghante|minutes?)'; // P51B14-A quantity/chem/pi
+  const qF = { aadha:'½', aadhi:'½', paav:'¼', dedh:'1½', dhai:'2½' };
+  s = s.replace(rx(`\\b(${Object.keys(qF).join('|')})\\s+${qU}\\b`), (m, f, u) => `${qF[f.toLowerCase()]} ${u}`)
+    .replace(rx(`\\bsava\\s+${qU}\\b`), '1¼ $1')
+    .replace(rx(`\\bsava\\s+(${hiRe})\\s+${qU}\\b`), (m, n, u) => `${hiN[n.toLowerCase()]}¼ ${u}`)
+    .replace(rx(`\\bpaune\\s+(${hiRe})\\s+${qU}\\b`), (m, n, u) => `${hiN[n.toLowerCase()] - 1}¾ ${u}`)
+    .replace(/\b(aadha|paav|sava|dedh|dhai)\s+sau\b/gi, (m, f) => ({ aadha:50, paav:25, sava:125, dedh:150, dhai:250 })[f.toLowerCase()])
+    .replace(/(आधा|पाव|सवा|डेढ़|ढाई)\s+(किलो|ग्राम|लीटर|घंटा|घंटे)/g, (m, f, u) => `${({ 'आधा':'½', 'पाव':'¼', 'सवा':'1¼', 'डेढ़':'1½', 'ढाई':'2½' })[f]} ${u}`)
+    .replace(/(आधा|पाव|सवा|डेढ़|ढाई)\s+सौ/g, (m, f) => ({ 'आधा':50, 'पाव':25, 'सवा':125, 'डेढ़':150, 'ढाई':250 })[f])
+    .replace(/\b(h2o|co2|h2so4|hcl|naoh|nacl|c6h12o6|fe2o3|ch4|nh3|caco3)\b/gi, (m) => ({ h2o:'H₂O', co2:'CO₂', h2so4:'H₂SO₄', hcl:'HCl', naoh:'NaOH', nacl:'NaCl', c6h12o6:'C₆H₁₂O₆', fe2o3:'Fe₂O₃', ch4:'CH₄', nh3:'NH₃', caco3:'CaCO₃' })[m.toLowerCase()])
+    .replace(/\bh two o\b/gi, 'H₂O').replace(/\bco two\b/gi, 'CO₂').replace(/\bo two gas\b/gi, 'O₂ gas').replace(/\bh c l\b/gi, 'HCl')
+    .replace(rx(`\\b(${enRe})\\s+pi\\s+([A-Za-z])(?![A-Za-z])`), (m, n, l) => `${enN[n.toLowerCase()] ?? n}π${l}`)
+    .replace(/\bpi\s+(?:into|times)\s+([A-Za-z])(?![A-Za-z])/gi, 'π × $1')
+    .replace(/\bpi\s+([A-Za-z])(?![A-Za-z])(?=\s+(?:batao|samjhao|hai|equals|plus|minus)\b|$)/gi, 'π$1');
   const unitTens = {}; 'twenty thirty forty fifty sixty seventy eighty ninety'.split(' ').forEach((w,i)=>{unitTens[w]=(i+2)*10;});
   const spelledN = { ...enN, ...unitTens };
   const unitTensRe = Object.keys(unitTens).join('|'), spelledRe = Object.keys(spelledN).join('|');
-  for (const [pat, mark] of 'square kilomet(?:er|re)s?=km²;square centimet(?:er|re)s?=cm²;square met(?:er|re)s?=m²;cubic centimet(?:er|re)s?=cm³;cubic met(?:er|re)s?=m³;kilograms?=kg;milligrams?=mg;grams?=g;kilomet(?:er|re)s?=km;centimet(?:er|re)s?=cm;millimet(?:er|re)s?=mm;met(?:er|re)s?=m;millilit(?:er|re)s?=ml;lit(?:er|re)s?=L;feet|foot=ft;inches|inch=in'.split(';').map((x)=>x.split('='))) {
+  for (const [pat, mark] of 'km per hour=km/h;kilomet(?:er|re)s? per hour=km/h;met(?:er|re)s? per second=m/s;m per second=m/s;cm per second=cm/s;square kilomet(?:er|re)s?=km²;square centimet(?:er|re)s?=cm²;square met(?:er|re)s?=m²;cubic centimet(?:er|re)s?=cm³;cubic met(?:er|re)s?=m³;kilograms?=kg;milligrams?=mg;grams?=g;kilomet(?:er|re)s?=km;centimet(?:er|re)s?=cm;millimet(?:er|re)s?=mm;met(?:er|re)s?=m;millilit(?:er|re)s?=ml;lit(?:er|re)s?=L;kilos?=kg;feet|foot=ft;inches|inch=in;kg=kg;km=km;cm=cm;mm=mm;ml=ml;mg=mg;g=g'.split(';').map((x)=>x.split('='))) {
     s = s.replace(rx(`(?<=\\d\\s)(?:${pat})\\b`), mark)
       .replace(rx(`\\b(${unitTensRe})\\s+(one|two|three|four|five|six|seven|eight|nine)\\s+(?:${pat})\\b`), (m, t, o) => `${unitTens[t.toLowerCase()] + enN[o.toLowerCase()]} ${mark}`)
       .replace(rx(`\\b(${spelledRe})\\s+(?:${pat})\\b`), (m, n) => `${spelledN[n.toLowerCase()]} ${mark}`);
   }
+  s = s.replace(rx(`\\b(${hiRe})\\s+(kilo|gram|litre|liter)\\b`), (m, n, u) => `${hiN[n.toLowerCase()]} ${{ kilo:'kg', gram:'g' }[u.toLowerCase()] || 'L'}`); // P51B14-A
   const ordN = {}; 'first,second,third,fourth,fifth,sixth,seventh,eighth,ninth,tenth,eleventh,twelfth,thirteenth,fourteenth,fifteenth,sixteenth,seventeenth,eighteenth,nineteenth,twentieth,twenty first,twenty second,twenty third,twenty fourth,twenty fifth,twenty sixth,twenty seventh,twenty eighth,twenty ninth,thirtieth,thirty first'.split(',').forEach((w,i)=>{ordN[w]=i+1;});
   const ordRe = Object.keys(ordN).sort((a, b) => b.length - a.length).join('|');
   const monthRe = 'january|february|march|april|may|june|july|august|september|october|november|december';
   s = s.replace(rx(`\\b(${ordRe})\\s+(${monthRe})\\b`), (m, o, mo) => `${ordN[o.toLowerCase()]} ${mo[0].toUpperCase()}${mo.slice(1).toLowerCase()}`)
     .replace(rx(`\\b(${monthRe})\\s+(${ordRe})\\b`), (m, mo, o) => `${mo[0].toUpperCase()}${mo.slice(1).toLowerCase()} ${ordN[o.toLowerCase()]}`)
+    .replace(rx(`\\bclass\\s+(${ordRe})\\b`), (m, o) => `class ${ordN[o.toLowerCase()]}`)
+    .replace(rx(`\\b(${ordRe})\\s+class\\b`), (m, o) => `class ${ordN[o.toLowerCase()]}`)
+    .replace(rx(`\\b(${ordRe})\\s+board\\b`), (m, o) => `${ordN[o.toLowerCase()]}th board`)
     .replace(rx(`\\b(chapter|page number|question number|class|unit|lesson|exercise)\\s+(${spelledRe})\\b`), (m, sec, n) => `${sec} ${spelledN[n.toLowerCase()]}`);
   s = s.replace(rx(`\\b(sin|cos|tan|cot|sec|cosec)\\s+(?:square|squared)\\s+(${grkRe}|[α-ω]|[A-Za-z])(?![A-Za-z])`), (m, f, g) => `${f.toLowerCase()}² ${grk[g.toLowerCase()] || g}`)
     .replace(/\blog base\s+(\d+|zero|one|two|three|four|five|six|seven|eight|nine|ten)\b/gi, (m, n) => `log${String(enN[n.toLowerCase()] ?? n).split('').map((d) => '₀₁₂₃₄₅₆₇₈₉'[+d]).join('')}`)

@@ -485,6 +485,12 @@ def _clock_units_dates(cleaned: str) -> str:
         rf"\bpaune\s+({hi_re})\s+baje\b",
         lambda m: f"{(hi_hour[m.group(1).lower()] - 2) % 12 + 1}"
         ":45 baje", cleaned, flags=re.IGNORECASE)
+    # P51B14-A: a plain Hindi hour stayed words ("saat baje"
+    # class hai) while saadhe/dhai converted beside it.
+    cleaned = re.sub(
+        rf"\b({hi_re})\s+baje\b",
+        lambda m: f"{hi_hour[m.group(1).lower()]}:00 baje",
+        cleaned, flags=re.IGNORECASE)
     dev = {"एक": 1, "दो": 2, "तीन": 3, "चार": 4, "पांच": 5,
            "पाँच": 5, "छह": 6, "सात": 7, "आठ": 8, "नौ": 9,
            "दस": 10, "ग्यारह": 11, "बारह": 12}
@@ -501,6 +507,9 @@ def _clock_units_dates(cleaned: str) -> str:
         rf"पौने\s+({dev_re})\s+बजे",
         lambda m: f"{(dev[m.group(1)] - 2) % 12 + 1}:45 बजे",
         cleaned)
+    cleaned = re.sub(
+        rf"({dev_re})\s+बजे",
+        lambda m: f"{dev[m.group(1)]}:00 बजे", cleaned)
     for word, minute in (("half past", 30), ("quarter past", 15)):
         cleaned = re.sub(
             rf"\b{word}\s+({en_re}|\d{{1,2}})\b",
@@ -537,7 +546,14 @@ def _clock_units_dates(cleaned: str) -> str:
              ("cubic centimetres?", "cm\u00b3"),
              ("cubic meters?", "m\u00b3"),
              ("cubic metres?", "m\u00b3"),
-             ("kilograms?", "kg"), ("milligrams?", "mg"),
+             ("km per hour", "km/h"),
+             ("kilometers? per hour", "km/h"),
+             ("kilometres? per hour", "km/h"),
+             ("meters? per second", "m/s"),
+             ("metres? per second", "m/s"),
+             ("m per second", "m/s"),
+             ("cm per second", "cm/s"),
+             ("kilograms?", "kg"), ("kilos?", "kg"), ("milligrams?", "mg"),
              ("grams?", "g"), ("kilometers?", "km"),
              ("kilometres?", "km"), ("centimeters?", "cm"),
              ("centimetres?", "cm"), ("millimeters?", "mm"),
@@ -545,7 +561,13 @@ def _clock_units_dates(cleaned: str) -> str:
              ("metres?", "m"), ("milliliters?", "ml"),
              ("millilitres?", "ml"), ("liters?", "L"),
              ("litres?", "L"), ("feet", "ft"), ("foot", "ft"),
-             ("inches", "in"), ("inch", "in")]
+             ("inches", "in"), ("inch", "in"),
+             # P51B14-A: a spelled number before an abbreviated
+             # unit stayed words ("ten cm", "ten km per hour")
+             # while "ten centimeter" converted.
+             ("kg", "kg"), ("km", "km"), ("cm", "cm"),
+             ("mm", "mm"), ("ml", "ml"), ("mg", "mg"),
+             ("g", "g")]
     tens = {"twenty": 20, "thirty": 30, "forty": 40, "fifty": 50,
             "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90}
     ones = {w: _EN_NUMS[w] for w in [
@@ -566,6 +588,15 @@ def _clock_units_dates(cleaned: str) -> str:
             lambda m, mark=mark:
             f"{spelled[m.group(1).lower()]} {mark}",
             cleaned, flags=re.IGNORECASE)
+    # P51B14-A: "paanch kilo" / "do litre" stayed words while
+    # "five kilogram" converted — the unit anchors the number.
+    cleaned = re.sub(
+        rf"\b({'|'.join(_HI_NUMS)})\s+"
+        r"(kilo|gram|litre|liter)\b",
+        lambda m: f"{_HI_NUMS[m.group(1).lower()]} "
+        + {"kilo": "kg", "gram": "g"}.get(
+            m.group(2).lower(), "L"),
+        cleaned, flags=re.IGNORECASE)
     # Ordinal dates and numbered sections; "first rank" and
     # "class mein" stay words (a month/section anchors it).
     ordinal = {"first": 1, "second": 2, "third": 3, "fourth": 4,
@@ -594,6 +625,20 @@ def _clock_units_dates(cleaned: str) -> str:
         lambda m: f"{m.group(1).capitalize()} "
         f"{ordinal[m.group(2).lower()]}",
         cleaned, flags=re.IGNORECASE)
+    # P51B14-A: "class twelfth" / "twelfth class" stayed
+    # words while "class ten" converted.
+    cleaned = re.sub(
+        rf"\bclass\s+({ord_re})\b",
+        lambda m: f"class {ordinal[m.group(1).lower()]}",
+        cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(
+        rf"\b({ord_re})\s+class\b",
+        lambda m: f"class {ordinal[m.group(1).lower()]}",
+        cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(
+        rf"\b({ord_re})\s+board\b",
+        lambda m: f"{ordinal[m.group(1).lower()]}th board",
+        cleaned, flags=re.IGNORECASE)
     section = ("chapter|page number|question number|class|"
                "unit|lesson|exercise")
     cleaned = re.sub(
@@ -601,6 +646,84 @@ def _clock_units_dates(cleaned: str) -> str:
         lambda m: f"{m.group(1)} "
         f"{spelled[m.group(2).lower()]}",
         cleaned, flags=re.IGNORECASE)
+    return cleaned
+
+
+def _quantity_chem_pi(cleaned: str) -> str:
+    # P51B14-A: Hindi fraction quantities stayed words
+    # ("aadha kilo", "dhai sau", "paune do kilo") while
+    # "one half" converted; a unit/sau anchors them, so
+    # "aadha kaam" stays words. School chemistry formulas
+    # landed lowercase ("h2o", "h two o" -> "H two o") and
+    # "two pi r" / "pi into r" stayed words beside "pi r
+    # square" -> pi r-squared.
+    unit = r"(kilo|gram|litre|liter|ghanta|ghante|minute|minutes)"
+    frac = {"aadha": "\u00bd", "aadhi": "\u00bd",
+            "paav": "\u00bc", "dedh": "1\u00bd",
+            "dhai": "2\u00bd"}
+    cleaned = re.sub(
+        rf"\b({'|'.join(frac)})\s+{unit}\b",
+        lambda m: f"{frac[m.group(1).lower()]} {m.group(2)}",
+        cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(
+        rf"\bsava\s+{unit}\b", "1\u00bc \\1", cleaned,
+        flags=re.IGNORECASE)
+    hi = "|".join(_HI_NUMS)
+    cleaned = re.sub(
+        rf"\bsava\s+({hi})\s+{unit}\b",
+        lambda m: f"{_HI_NUMS[m.group(1).lower()]}\u00bc "
+        f"{m.group(2)}", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(
+        rf"\bpaune\s+({hi})\s+{unit}\b",
+        lambda m: f"{_HI_NUMS[m.group(1).lower()] - 1}\u00be "
+        f"{m.group(2)}", cleaned, flags=re.IGNORECASE)
+    sau = {"aadha": 50, "paav": 25, "sava": 125,
+           "dedh": 150, "dhai": 250}
+    cleaned = re.sub(
+        rf"\b({'|'.join(sau)})\s+sau\b",
+        lambda m: str(sau[m.group(1).lower()]), cleaned,
+        flags=re.IGNORECASE)
+    dev_frac = {"आधा": "\u00bd", "पाव": "\u00bc",
+                "सवा": "1\u00bc", "डेढ़": "1\u00bd",
+                "ढाई": "2\u00bd"}
+    cleaned = re.sub(
+        rf"({'|'.join(dev_frac)})\s+"
+        r"(किलो|ग्राम|लीटर|घंटा|घंटे)",
+        lambda m: f"{dev_frac[m.group(1)]} {m.group(2)}",
+        cleaned)
+    cleaned = re.sub(
+        r"(आधा|पाव|सवा|डेढ़|ढाई)\s+सौ",
+        lambda m: str({"आधा": 50, "पाव": 25, "सवा": 125,
+                       "डेढ़": 150, "ढाई": 250}[m.group(1)]),
+        cleaned)
+    chem = {"h2o": "H\u2082O", "co2": "CO\u2082",
+            "h2so4": "H\u2082SO\u2084", "hcl": "HCl",
+            "naoh": "NaOH", "nacl": "NaCl",
+            "c6h12o6": "C\u2086H\u2081\u2082O\u2086",
+            "fe2o3": "Fe\u2082O\u2083", "ch4": "CH\u2084",
+            "nh3": "NH\u2083", "caco3": "CaCO\u2083"}
+    cleaned = re.sub(
+        rf"\b({'|'.join(chem)})\b",
+        lambda m: chem[m.group(1).lower()], cleaned,
+        flags=re.IGNORECASE)
+    for spoken, mark in (("h two o", "H\u2082O"),
+                         ("co two", "CO\u2082"),
+                         ("o two gas", "O\u2082 gas"),
+                         ("h c l", "HCl")):
+        cleaned = re.sub(rf"\b{spoken}\b", mark, cleaned,
+                         flags=re.IGNORECASE)
+    en = "|".join(_EN_NUMS)
+    cleaned = re.sub(
+        rf"\b({en})\s+pi\s+([A-Za-z])(?![A-Za-z])",
+        lambda m: f"{_EN_NUMS.get(m.group(1).lower(), m.group(1))}"
+        f"\u03c0{m.group(2)}", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(
+        r"\bpi\s+(?:into|times)\s+([A-Za-z])(?![A-Za-z])",
+        "\u03c0 \u00d7 \\1", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(
+        r"\bpi\s+([A-Za-z])(?![A-Za-z])"
+        r"(?=\s+(?:batao|samjhao|hai|equals|plus|minus)\b|$)",
+        "\u03c0\\1", cleaned, flags=re.IGNORECASE)
     return cleaned
 
 
@@ -874,7 +997,8 @@ def clean_dictation(text: str, *, custom_words: dict | None = None) -> dict:
     cleaned = _fractions_and_quote(cleaned)
     cleaned = _hindi_maths(cleaned)  # P51B12-A
     cleaned = _ratio_time_units(cleaned)  # P51B12-A
-    cleaned = _clock_units_dates(cleaned)  # P51B13-A
+    # P51B14-A quantity first (sau/kilo), then P51B13-A clock.
+    cleaned = _clock_units_dates(_quantity_chem_pi(cleaned))
     cleaned = _greek_and_letters(cleaned)  # P51B12-A
     cleaned = _spelled_maths(cleaned)
     for pattern, replacement in _SPOKEN:

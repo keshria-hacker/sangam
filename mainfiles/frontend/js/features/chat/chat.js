@@ -48,13 +48,6 @@ import { createAutoscroll } from './autoscroll.js';
 import { orderedProjectSources, SOURCE_PRIORITY } from '../knowledge/project_sources.js';
 
 const PREVIEW_BYTES = 4096;
-// FIX47-A: auto chat titles are plain words, never raw markdown —
-// "## Plan Text with `code` and a [link](…)" in the sidebar reads as
-// a defect. Renames are untouched; only creation titles pass here.
-// P51B4-A: the Connecting step must say where the model really
-// is. Only Ollama counted as local, so a local gateway/custom
-// provider and the built-in test model read "online", and Auto
-// (a selector, not a provider) read "Connecting to Auto online".
 export function connectingStep(model) {
   if (['auto', 'combo', 'alias'].includes(model?.provider)) {
     return 'Asking Sangam to pick a model for this reply…';
@@ -159,15 +152,6 @@ export function hasUnclosedCodeFence(text) {
 export function joinContinuation(prefix, continuation) { // P51B9-A P51B11-A
   if (!prefix) return continuation;
   if (!continuation) return prefix;
-  // FIX47-B mirror: case-different partial-word restart
-  // ("HELLO WOR" + "world again") — replace the fragment
-  // with the completed word; a whole shared word is kept.
-  // P51B4-A: a Hindi reply cut mid-word ("खीं" + "खींचता है")
-  // glued the fragment twice — Devanagari fragments restart too.
-  // P51B5-A mirror: contraction restarts ("don" + "don't",
-  // "we" + "we're") and emphasis fragments ("**bo" + "bold**")
-  // glued the fragment twice; a snake_case tail still never eats.
-  // P51B6-A mirror: one-letter Hindi fragment ("एक ब" + "बल").
   let fragment = /(?:[A-Za-z]{3,}|[\u0900-\u097f]{2,}|(?<=\s)[\u0900-\u097f])$/.exec(prefix);
   if (!fragment) {
     const stem = /[A-Za-z]{2}$/.exec(prefix);
@@ -223,7 +207,7 @@ export function joinContinuation(prefix, continuation) { // P51B9-A P51B11-A
       openFence = '';
     }
   }
-  const dropRepeatedTail = (text) => {
+  const dropRepeatedTail = (text) => { if (/^\[\^[^\]]+\]:/.test(text)) return text; // P51B14-A footnote def
     if (prefix.endsWith('\n')) {
       const prefixLines = prefix.replace(/\n+$/, '').split('\n');
       const contLines = text.split('\n');
@@ -371,7 +355,7 @@ export function joinContinuation(prefix, continuation) { // P51B9-A P51B11-A
   if (/^\d+\.$/.test(tail) && /^\d/.test(head)) return `${tail}${head}`;
   if (/(?:^|\n)\d{1,3}[.)]$/.test(tail) && /^[\p{L}\p{N}]/u.test(head)) return `${tail} ${head}`;
   if (tail.endsWith(' /') && /^\w/.test(head)) return `${tail} ${head}`;
-  if (/^(?:[-*+]|\w+[.)]|\(\w+\))\s/.test(head) && /(?:^|\n)\s*(?:[-*+]|\w+[.)]|\(\w+\))\s/.test(tail)) return `${tail}\n${text.replace(/^\n/, '')}`;
+  if (/^(?:[-*+]|\w+[.)]|[\u0900-\u097f][.)]|\(\w+\))\s/.test(head) && /(?:^|\n)\s*(?:[-*+]|\w+[.)]|[\u0900-\u097f][.)]|\(\w+\))\s/.test(tail)) return `${tail}\n${text.replace(/^\n/, '')}`; // P51B14-A
   if (/^\s{2,}\S/.test(text) && (tail.endsWith(':') || /^(?:return|pass|print)\b/.test(head))) return `${tail}\n${text}`;
   if (tail.endsWith(':') && /^(?:mailto|tel):$/i.test(token)) return `${tail}${head}`;
   if (/^[A-Za-z0-9_-]+\.$/.test(token) && /^(?:txt|pdf|py|js|html|css|json|csv|md|docx|xlsx|png|jpg|jpeg|zip)(?:\s|$|[.,;:!?])/i.test(head)) return `${tail}${head}`;
@@ -390,7 +374,10 @@ export function joinContinuation(prefix, continuation) { // P51B9-A P51B11-A
   if (lastLine.startsWith('>') && head.startsWith('>') && !/^\s/.test(text)) return `${tail}\n${head}`;
   if (/^#{1,6}\s+\S/.test(lastLine) && (/^[\p{Lu}\d]/u.test(head) || /^(?:[-*+]\s|\d+[.)]\s|#{1,6}\s|>)/.test(head)) && !/^\s/.test(text)) return `${tail}\n\n${head}`;
   if (/^(?:-{3,}|\*{3,}|_{3,})$/.test(lastLine) && /^[\p{L}\p{N}#]/u.test(head) && !/^\s/.test(text)) return `${tail}\n\n${head}`;
-  if (/^[\p{L}\p{N}]/u.test(head) && !/^\s/.test(text) && (/\*\*[^*]+\*\*$/.test(tail) || /(?<!\*)\*[^*]+\*$/.test(tail) || /`[^`]+`$/.test(tail) || /(?:~~[^~]+~~|\$\$?[^$]+\$\$?|"[^"]+"|'[^']+')$/.test(tail) || /\p{Extended_Pictographic}$/u.test(tail))) return `${tail} ${head}`;
+  if (/^={3,}$/.test(lastLine) && /^[\p{L}\p{N}]/u.test(head) && !/^\s/.test(text)) return `${tail}\n\n${head}`; // P51B14-A setext
+  if (/^\[\^[^\]]+\]:/.test(head) && !/^\s/.test(text)) return `${tail}\n\n${head}`;
+  if (/^[\p{L}]/u.test(head) && !/^\s/.test(text) && (/°[CF]?$/.test(tail) || /[\u2080-\u2089][A-Za-z]$/.test(tail))) return `${tail} ${head}`;
+  if ((/^[\p{L}\p{N}]/u.test(head) || head.startsWith('**')) && !/^\s/.test(text) && (/\*\*[^*]+\*\*$/.test(tail) || /(?<!\*)\*[^*]+\*$/.test(tail) || /`[^`]+`$/.test(tail) || /(?:~~[^~]+~~|\$\$?[^$]+\$\$?|"[^"]+"|'[^']+')$/.test(tail) || /\p{Extended_Pictographic}$/u.test(tail))) return `${tail} ${head}`;
   if (tail.endsWith(':')
       && /^(?:[-*+]\s|\d+[.)]\s|#{1,6}\s)/.test(head)) {
     return `${tail}\n${head}`;
@@ -426,13 +413,6 @@ export function joinContinuation(prefix, continuation) { // P51B9-A P51B11-A
   return prefix + text;
 }
 
-// P4-G1 (G-17, D-P4G1-6): the offline boundary line's text, or null
-// when there is nothing honest to say. `configured` is the
-// /settings/providers list (linked + non-legacy only — a legacy key
-// is never resolved for this account, so it is not configured);
-// `reachable` is the real /providers probe result; `models` decides
-// whether the local test model genuinely exists. Local/mock chat is
-// only claimed when it is actually available.
 export function offlineBoundaryText(configured, reachable, models) {
   const reachableIds = new Set((reachable || []).map((p) => p?.id).filter(Boolean));
   const unavailable = (configured || [])

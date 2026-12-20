@@ -237,7 +237,14 @@ _GENERIC_HEADINGS = frozenset({
     "key takeaways", "takeaways", "highlights", "central idea",
     "theme", "moral", "chapter summary",
     "conclusion and summary", "नोट", "महत्वपूर्ण बिंदु",
-    "व्याख्या", "चर्चा", "अवलोकन", "मुख्य विचार"})
+    "व्याख्या", "चर्चा", "अवलोकन", "मुख्य विचार",
+    # P51B14-A: document furniture still earned "Tell me
+    # more about Contents/Abstract/सार" while Summary skipped.
+    "contents", "preface", "acknowledgement",
+    "acknowledgements", "abstract", "methodology",
+    "findings", "limitations", "future work",
+    "final answer", "solution", "process", "benefits",
+    "uses", "classification", "सार", "प्रस्तावना"})
 _GREETING_RE = re.compile(
     r"^(hi|hello|hey|namaste|good (?:morning|afternoon|evening)|"
     r"thanks|thank you|ok|okay|bye)[!. ]*$", re.IGNORECASE)
@@ -477,13 +484,23 @@ def clean_followups(chips: list[str], last_user: str,
         r"(?:diagram )?label karo|practical file|"
         r"viva (?:ke liye|taiyaar)|resume points|caption|"
         r"hashtags?|thumbnail|hook batao|"
-        r"script (?:likho|banao)|voiceover|subtitles?)\b"
+        r"script (?:likho|banao)|voiceover|subtitles?|"
+        # P51B14-A: compare/pros-cons/board-pattern/handwritten/
+        # speech/debate/letter/notice/language-summary/mock-test/
+        # solutions/infographic transforms dropped while their
+        # essay/application/diagram twins passed.
+        r"compare karo|pros cons|board pattern|"
+        r"handwritten notes|"
+        r"(?:speech|debate|letter|notice) (?:likho|banao|do)|"
+        r"debate points|summary (?:hindi|english) (?:mein|me)|"
+        r"simple bhasha (?:mein|me) batao|mock test|"
+        r"solutions (?:batao|do)|infographic)\b"
         r"|(?:मुझे प्रश्न पूछो|प्रश्न पूछो|उदाहरण दो|तालिका बनाओ|"
         r"नोट्स बनाओ|प्रश्न बनाओ|आसान भाषा|बच्चों की तरह|"
         r"रटने की ट्रिक|लाभ और हानि|विस्तार से बताओ|"
         r"चित्र बनाओ|परीक्षा में कैसे|उदाहरण सहित|"
         r"रिवीजन (?:कराओ|करो)|"
-        r"अनुवाद करो|सारांश दो)")  # no word-boundary: vowel signs are not word chars
+        r"अनुवाद करो|सारांश दो|अंतर बताओ)")  # no word-boundary: vowel signs are not word chars
     code_transform = re.compile(
         r"\b(?:debug|optimize|optimise|comments?)\b[^.]*\bcode\b"
         r"|\bcode\b[^.]*\b(?:debug|optimize|optimise|comments?)\b")

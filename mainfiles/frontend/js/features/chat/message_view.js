@@ -713,7 +713,13 @@ const TOOL_ACTIVITY = {
 
 export function toolActivityLabel(name) {
   if (String(name || '').startsWith('api_')) return 'Using your connected service';
-  const l = TOOL_ACTIVITY[name]?.[0] || String(name || '').replaceAll('_', ' ');
+  // P51B14-A: an external tool name read raw in Thinking
+  // ("Github.listIssues", "mcp:search-files") beside plain
+  // neighbours — namespace dropped, camel/kebab split.
+  const raw = String(name || '').split(/[./:]/).at(-1) || '';
+  const l = TOOL_ACTIVITY[name]?.[0]
+    || raw.replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+      .replaceAll('_', ' ').replaceAll('-', ' ').toLowerCase();
   return (l && l[0].toUpperCase() + l.slice(1)) || null;
 }
 

@@ -68,6 +68,12 @@ def _drop_repeated_tail(prefix: str, continuation: str) -> str:
     and containing a newline or ending a line) is dropped, so a
     coincidental shared word is never eaten.
     """
+    # P51B14-A: a footnote definition ("[^1]: note") is not a
+    # repeated tail of its reference ("... [^1]") — dropping
+    # the overlap left "[^1]: note" glued as "[^1]: note" on
+    # the reference line with the label eaten.
+    if re.match(r"\[\^[^\]]+\]:", continuation):
+        return continuation
     if prefix.endswith("\n"):
         last = prefix.rstrip("\n").rsplit("\n", 1)[-1]
         first, sep, rest = continuation.partition("\n")
@@ -280,11 +286,12 @@ def _markdown_block_join(tail: str, head: str,
     # heading cut mid-word ("# Grav" + "ity") still glues:
     # only a capital/digit body starts the new paragraph.
     _last_line = tail.rsplit("\n", 1)[-1].strip()
-    if _last_line.startswith("|") and _last_line.endswith("|") \
-            and head.startswith("|") and not text[:1].isspace():
-        return f"{tail}\n{head}"
-    if _last_line.startswith(">") and head.startswith(">") \
-            and not text[:1].isspace():
+    if not text[:1].isspace() and (
+            _last_line.startswith("|")
+            and _last_line.endswith("|")
+            and head.startswith("|")
+            or _last_line.startswith(">")
+            and head.startswith(">")):
         return f"{tail}\n{head}"
     if re.fullmatch(r"#{1,6}\s+\S.*", _last_line) \
             and (head[:1].isupper() or head[:1].isdigit()
@@ -292,11 +299,21 @@ def _markdown_block_join(tail: str, head: str,
                              head)) \
             and not text[:1].isspace():
         return f"{tail}\n\n{head}"
+    # P51B14-A: a setext heading underline glued its body
+    # ("Title\n===body"), a footnote definition glued onto
+    # its reference ("[^1][^1]: note"), and a degree/subscript
+    # tail glued the next word ("90\u00b0is", "H\u2082Ois").
+    if not text[:1].isspace() and (
+            re.fullmatch(r"={3,}", _last_line)
+            and head[:1].isalnum()
+            or re.match(r"\[\^[^\]]+\]:", head)):
+        return f"{tail}\n\n{head}"
     if re.fullmatch(r"(?:-{3,}|\*{3,}|_{3,})", _last_line) \
             and (head[:1].isalnum() or head[:1] == "#") \
             and not text[:1].isspace():
         return f"{tail}\n\n{head}"
-    if head[:1].isalnum() and not text[:1].isspace() and (
+    if (head[:1].isalnum() or head.startswith("**")) \
+            and not text[:1].isspace() and (
             re.search(r"\*\*[^*]+\*\*$", tail)
             or re.search(r"(?<!\*)\*[^*]+\*$", tail)
             or re.search(r"`[^`]+`$", tail)
@@ -306,6 +323,9 @@ def _markdown_block_join(tail: str, head: str,
             or re.search(r"\$[^$\n]+\$$", tail)
             or re.search(r'"[^"]+"$', tail)
             or re.search(r"'[^']+'$", tail)
+            or tail.endswith("\u00b0")
+            or re.search(r"\u00b0[CF]$", tail)
+            or re.search(r"[\u2080-\u2089][A-Za-z]$", tail)
             or (tail[-1:] and (0x1F000 <= ord(tail[-1]) <= 0x1FAFF
                                or 0x2600 <= ord(tail[-1]) <= 0x27BF))):
         return f"{tail} {head}"
@@ -328,10 +348,17 @@ def _list_indent_join(tail: str, head: str,
     # P51B13-A: letter/parenthesised/nested list items glued
     # onto the previous item ("a) Firstb) Second",
     # "  - nested  - next"); indent is kept on its own line.
-    if re.search(r"(?:^|\n)\s*(?:[-*+]|\d+[.)]|[A-Za-z][.)]|"
-                 r"\([A-Za-z0-9]+\))\s+\S", tail) \
-            and re.match(r"(?:[-*+]\s|\d+[.)]\s|[A-Za-z][.)]\s|"
-                         r"\([A-Za-z0-9]+\)\s)", head):
+    # P51B14-A: roman/Devanagari-letter items glued onto the
+    # previous item ("i. Firstii. Second", "\u0915) ...\u0916)")
+    # while a)/1. items took their own line (JS already did
+    # roman via \w+, so display and saved disagreed).
+    _item = (r"(?:[-*+]|\d+[.)]|"
+             r"(?:i{1,3}|iv|v|vi{0,3}|ix|x)[.)]|[A-Za-z][.)]|"
+             r"[\u0900-\u097f][.)]|\([A-Za-z0-9]+\))")
+    if re.search(rf"(?:^|\n)\s*{_item}\s+\S", tail,
+                 flags=re.IGNORECASE) \
+            and re.match(rf"{_item}\s", head,
+                         flags=re.IGNORECASE):
         return f"{tail}\n{text.lstrip(chr(10))}"
     if re.match(r"(?:\t| {2,})\S", text) and (
             tail.endswith(":")
