@@ -206,7 +206,12 @@ function initSidebarLayout() {
   // drag silently did nothing), so move/up also listen on the
   // document for the length of the drag. Capture is still tried.
   function onDragMove(event) {
-    if (resize?.pointer === event.pointerId) updateSidebarWidth(resize.width + event.clientX - resize.x);
+    if (resize?.pointer === event.pointerId) {
+      // P51B10-C: in RTL the sidebar sits on the right and its inner
+      // edge moves left to widen, so the drag delta flips sign.
+      const sign = document.documentElement.dir === 'rtl' ? -1 : 1;
+      updateSidebarWidth(resize.width + sign * (event.clientX - resize.x));
+    }
   }
   function finishResize(event) {
     if (resize?.pointer !== event.pointerId) return;
@@ -232,7 +237,8 @@ function initSidebarLayout() {
   // drag even when capture is dropped mid-drag.
   handle.addEventListener('keydown', (event) => {
     // FIX40-C: Enter resets to the default width (double-click twin below).
-    const widths = { ArrowLeft: sidebarWidth - 12, ArrowRight: sidebarWidth + 12, Home: sidebarMin, End: sidebarMax, Enter: 280 };
+    const step = document.documentElement.dir === 'rtl' ? -12 : 12;
+    const widths = { ArrowLeft: sidebarWidth - step, ArrowRight: sidebarWidth + step, Home: sidebarMin, End: sidebarMax, Enter: 280 };
     if (!Object.hasOwn(widths, event.key)) return;
     event.preventDefault();
     updateSidebarWidth(widths[event.key]);

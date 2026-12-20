@@ -7709,3 +7709,19 @@ body[data-pref-accessibility-mode="true"] .composer-controls .pill-control{min-h
 .composer-controls:has(>[data-format-toggle]){flex-wrap:nowrap;}
 .composer-controls:has(>[data-format-toggle]) .model-selector{flex:1 1 auto;min-width:0;}
 body:not([data-pref-composer-density="compact"]) .composer-controls .pill-control{height:36px;}}
+
+/* P51B10-C: probe_p51b10_c_ui. */
+[dir="rtl"] .sidebar{border-right:none;border-left:1px solid var(--border-soft);}
+[dir="rtl"] body[data-pref-sidebar-border="hidden"] .app-shell .sidebar{border-left-color:transparent;}
+[dir="rtl"] body[data-pref-sidebar-border="clear"] .app-shell .sidebar{border-left-color:var(--border);}
+[dir="rtl"] .app-shell.sidebar-closed .sidebar{border-left:none;}
+[dir="rtl"] .sidebar-resize{inset:0 auto 0 0;}
+[dir="rtl"] .sidebar-resize::after{right:auto;left:0;}
+@media (max-width:900px){
+[dir="rtl"] .sidebar{left:auto;right:0;transform:translateX(100%);}
+[dir="rtl"] .sidebar.mobile-open{transform:translateX(0);}}
+@media (min-width:901px){
+[dir="rtl"] .model-dropdown{left:auto;right:0;}
+[dir="rtl"] .composer-popover{left:auto;right:0;}
+[dir="rtl"] .composer-popover.workspace-tune-panel{right:auto;left:0;}
+[dir="rtl"] .toast-container{right:auto;left:14px;}}
