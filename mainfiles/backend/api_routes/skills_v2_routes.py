@@ -58,6 +58,7 @@ from backend.skills.docgen import (
     MEDIA_TYPES,
     edit_document,
     generate_document,
+    normalize_format,
 )
 from backend.skills.packs import enable_pack
 from backend.skills.recommend import (
@@ -172,6 +173,10 @@ class RecommendIn(BaseModel):
 class DocGenIn(BaseModel):
     format: str
     title: str = "Untitled"
+    # P51B3-B: a plain ``content`` string is how people (and small
+    # models) naturally ask; it used to be ignored and the file came
+    # back empty with a success status. It becomes the first section.
+    content: str = ""
     sections: list[dict] = Field(default_factory=list)
     rows: list[list] = Field(default_factory=list)
 
@@ -672,15 +677,18 @@ async def refresh_registry_audit_endpoint():
 
 @router.post("/documents/generate")
 async def generate_document_endpoint(payload: DocGenIn):
-    fmt = (payload.format or "").lower()
+    fmt = normalize_format(payload.format)
     if fmt not in EXTENSIONS:
         raise HTTPException(400, f"Unsupported format: {payload.format}. "
                             "Sangam can make docx, xlsx, pptx, pdf, md, "
                             "txt, html and csv files.")
+    sections = list(payload.sections)
+    if payload.content.strip():
+        sections.insert(0, {"heading": "", "body": payload.content})
     try:
         data = await asyncio.to_thread(
             generate_document, fmt, payload.title,
-            sections=payload.sections, rows=payload.rows)
+            sections=sections, rows=payload.rows)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     # P51-C: keep the title's own script. Combining marks (Devanagari
@@ -713,7 +721,7 @@ async def edit_document_endpoint(payload: DocEditIn):
     ``X-Sangam-Replacements`` header. PDF has no in-place edit (400
     with a regenerate-instead message — see skills/docgen.py).
     """
-    fmt = (payload.format or "").lower()
+    fmt = normalize_format(payload.format)
     if fmt not in EXTENSIONS:
         raise HTTPException(400, f"Unsupported format: {payload.format}. "
                             "Sangam can make docx, xlsx, pptx, pdf, md, "

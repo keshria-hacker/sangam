@@ -8,9 +8,9 @@ backend.odf so Sangam files open anywhere), HTML, Markdown, text or
 CSV using libraries already in requirements (python-docx, openpyxl,
 python-pptx) plus a small stdlib PDF writer.
 Nothing is faked: unsupported formats and empty content are refused
-with a plain message. PDF text uses a standard font, so characters
-outside Latin-1 are replaced and that limit is stated in the result
-note instead of silently mangling.
+with a plain message. PDF text embeds Sangam's Latin/Devanagari
+fonts (P51B3-B), so Hindi renders and extracts as itself; a
+character those fonts lack is refused plainly, never mangled.
 """
 from __future__ import annotations
 
@@ -543,51 +543,16 @@ def _to_pdf(title: str, content: str, artifact_type: str,
         lines += [(11, f"{i}. {note}") for i, note in enumerate(notes, 1)]
     if not lines:
         lines = [(18, title)]
-    replaced = 0
-    pages: list[list[tuple[int, str]]] = [[]]
-    y = 800
-    for size, text in lines:
-        for chunk in _wrap(text, max(20, int(95 * 12 / size))):
-            if y < 60:
-                pages.append([]); y = 800
-            pages[-1].append((size, chunk, y)); y -= size + 6  # type: ignore[arg-type]
-        y -= 4
-    objects: list[bytes] = []
-    def add(body: bytes) -> int:
-        objects.append(body); return len(objects)
-    font = add(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
-    page_ids = []
-    for page in pages:
-        stream = []
-        for size, text, yy in page:  # type: ignore[misc]
-            enc = text.encode("latin-1", "replace")
-            replaced += enc.count(b"?") - text.count("?")
-            esc = enc.replace(b"\\", b"\\\\").replace(b"(", b"\\(").replace(b")", b"\\)")
-            stream.append(b"BT /F1 %d Tf 48 %d Td (%s) Tj ET" % (size, yy, esc))
-        data = b"\n".join(stream)
-        content_id = add(b"<< /Length %d >>\nstream\n%s\nendstream" % (len(data), data))
-        page_ids.append(add(b"<< /Type /Page /Parent 0 0 R /MediaBox [0 0 595 842] "
-                            b"/Contents %d 0 R /Resources << /Font << /F1 %d 0 R >> >> >>"
-                            % (content_id, font)))
-    kids = b" ".join(b"%d 0 R" % p for p in page_ids)
-    pages_id = add(b"<< /Type /Pages /Kids [%s] /Count %d >>" % (kids, len(page_ids)))
-    objects = [o.replace(b"/Parent 0 0 R", b"/Parent %d 0 R" % pages_id) for o in objects]
-    catalog = add(b"<< /Type /Catalog /Pages %d 0 R >>" % pages_id)
-    out = bytearray(b"%PDF-1.4\n")
-    offsets = []
-    for idx, body in enumerate(objects, 1):
-        offsets.append(len(out))
-        out += b"%d 0 obj\n%s\nendobj\n" % (idx, body)
-    xref = len(out)
-    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1)
-    for off in offsets:
-        out += b"%010d 00000 n \n" % off
-    out += b"trailer\n<< /Size %d /Root %d 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (
-        len(objects) + 1, catalog, xref)
-    note = ("Some characters are not in the PDF standard font and were replaced; "
-            "export as Word or HTML to keep every script." if replaced > 0 else "")
-    return bytes(out), note
+    # P51B3-B: embedded Inter/Devanagari fonts (skills.docgen) —
+    # Hindi and other non-Latin-1 text renders and extracts as
+    # itself instead of "?" with an apology note. A character the
+    # fonts lack is a plain refusal, never a mangled file.
+    from .skills.docgen import render_pdf_lines  # noqa: PLC0415
 
+    try:
+        return render_pdf_lines(lines), ""
+    except ValueError as exc:
+        raise DocumentExportError(str(exc)) from exc
 
 def _wrap(text: str, width: int) -> list[str]:
     if len(text) <= width:
