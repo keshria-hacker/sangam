@@ -1038,9 +1038,11 @@ export function enhanceCodeBlocks(container) {
         try {
           await copyTextToClipboard(source);
           copyBtn.innerHTML = '<i class="fa-solid fa-check" aria-hidden="true"></i>';
+          copyBtn.classList.add('copied');
           copyBtn.setAttribute('aria-label', 'Copied!');
 
           setTimeout(() => {
+            copyBtn.classList.remove('copied');
             copyBtn.innerHTML = '<i class="fa-regular fa-copy" aria-hidden="true"></i>';
             copyBtn.setAttribute('aria-label', 'Copy code');
           }, 1600);
