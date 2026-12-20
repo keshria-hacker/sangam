@@ -36,7 +36,7 @@ import {
   loadChatImage,
   getProviderInfo,
   setThinkingPhase,
-  addThinkingStatus,
+  addThinkingStatus, toolActivityLabel, // P51B10-A
   showReasoningInNode,
   showToolCallInNode,
   showCitationInNode,
@@ -367,8 +367,12 @@ export function joinContinuation(prefix, continuation) {
   if (tail.endsWith('.') && /^[\p{L}\p{N}]/u.test(head)
       && (token.includes('://') || token.includes('@')
         || /^www\./i.test(token))) return `${tail}${head}`;
+  // P51B10-A mirror: list-number/mailto/filename/operator cuts.
+  if (/(?:^|\n)\d{1,3}[.)]$/.test(tail) && /^[\p{L}\p{N}]/u.test(head)) return `${tail} ${head}`;
+  if (tail.endsWith(':') && /^(?:mailto|tel):$/i.test(token)) return `${tail}${head}`;
+  if (/^[A-Za-z0-9_-]+\.$/.test(token) && /^(?:txt|pdf|py|js|html|css|json|csv|md|docx|xlsx|png|jpg|jpeg|zip)(?:\s|$|[.,;:!?])/i.test(head)) return `${tail}${head}`;
   if (!/^\s/.test(text) && /^[\p{L}\p{N}]/u.test(head)
-      && (/%$|[)\]}”’]$/.test(tail) || /\s[=+<>]$/.test(tail)
+      && (/%$|[)\]}”’]$/.test(tail) || /\s(?:==|!=|<=|>=|\+=|-=|\*=|\/=|\*\*|\/\/|[=+<>])$/.test(tail)
         || (/\d$/.test(tail) && /^[A-Za-z]+/.test(head)
           && (head.match(/^[A-Za-z]+/)[0].length >= 3
             || token.includes('.'))))) return `${tail} ${head}`;
@@ -2915,6 +2919,19 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     setThinkingPhase(node, 'connecting', null, { thinkingState: { getThinkingDisplay } });
     addThinkingStatus(node, connectingStep(model));
     const startedAt = Date.now();
+    // P51B10-A: Temporary had no live elapsed counter or honest
+    // wait notes — a slow local model looked frozen here while
+    // saved chat ticked. Same real timer/notes as the main lane.
+    let tempWriting = false; let tempReasoning = false;
+    const tempWaitShown = new Set();
+    const tempTimer = setInterval(() => {
+      const secs = Math.floor((Date.now() - startedAt) / 1000);
+      const el = node.querySelector('.msg-thinking .think-elapsed');
+      if (el) el.textContent = secs > 0 ? `· ${secs >= 3600 ? `${Math.floor(secs / 3600)}h ${Math.floor(secs % 3600 / 60)}m` : secs >= 60 ? `${Math.floor(secs / 60)}m ${secs % 60}s` : `${secs}s`}` : '';
+      for (const [at, note] of [[8, 'Still waiting for the model — a local model can take a while to load the first time, and a busy online model can queue.'], [25, 'Still working after 25 seconds. A small local model on a busy laptop can be slow to start; Sangam keeps it loaded afterwards so the next message is faster.'], [60, 'Over a minute with no reply yet. You can keep waiting, or press Stop and pick another model (or Auto) — your message stays in the box.']]) {
+        if (secs >= at && !tempWriting && !tempReasoning && !tempWaitShown.has(at)) { tempWaitShown.add(at); addThinkingStatus(node, note); }
+      }
+    }, 1000);
     scrollToBottom(true);
     let failed = null;
     let firstTokenAt = null;
@@ -2977,7 +2994,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
               if (typeof parsed.text === 'string' && parsed.text) {
                 if (!reasoningText) addThinkingStatus(node,
                   'The model is reasoning — its real reasoning is below…');
-                reasoningText += parsed.text;
+                tempReasoning = true; reasoningText += parsed.text;
                 showReasoningInNode(node, reasoningText,
                   { thinkingState: { getThinkingDisplay } });
               }
@@ -2992,7 +3009,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
               if (typeof parsed.text === 'string') reply.content += parsed.text;
             } catch { /* keep streaming */ }
             if (!writing && reply.content.trim()) {
-              writing = true;
+              writing = true; tempWriting = true;
               firstTokenAt = Date.now();
               setThinkingPhase(node, 'writing');
               addThinkingStatus(node, 'Writing the reply…');
@@ -3014,6 +3031,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     } finally {
       // P51B4-A: "Thought for Xs" counted writing time here,
       // unlike the saved-chat lane (time to first visible token).
+      clearInterval(tempTimer); // P51B10-A
       const elapsed = (((firstTokenAt ?? Date.now()) - startedAt) / 1000).toFixed(1);
       if (truncated && reply.content.trim()
           && !controller.signal.aborted && !failed) {
@@ -4995,8 +5013,10 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
             status: 'starting',
           };
           showToolCallInNode(typingNode, tool);
+          // P51B10-A: step spoke the raw tool name ("calendar
+          // create event") while the card said it plainly.
           addThinkingStatus(typingNode,
-            `Using a tool: ${String(tool.name).replaceAll('_', ' ')}…`);
+            `${toolActivityLabel(tool.name) || 'Using a tool'}…`);
           toolCalls.push(tool);
         },
         toolInputDelta: ({ toolId, content, replace }) => {
@@ -5021,8 +5041,8 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           if (!saved) toolCalls.push(tc);
           showToolCallInNode(typingNode, tc);
           addThinkingStatus(typingNode, tc.error
-            ? `Tool failed: ${String(tc.name).replaceAll('_', ' ')}`
-            : `Tool finished: ${String(tc.name).replaceAll('_', ' ')}`);
+            ? `Could not finish: ${toolActivityLabel(tc.name) || 'that step'}`
+            : `Finished: ${toolActivityLabel(tc.name) || 'that step'}`); // P51B10-A
           // P47-SURFACE-SETTINGS visible execution: a live result
           // carrying a visible_action directive is executed in front
           // of the user now (open the surface, apply the setting /

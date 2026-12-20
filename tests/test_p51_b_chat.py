@@ -29,7 +29,8 @@ def test_thinking_one_headline_real_steps():
     # P51B7-B: name falls back to id, never "undefined".
     assert "Connected — ${model.name || model.id" in CHAT
     assert "Writing the reply…" in CHAT
-    assert "Tool finished:" in CHAT and "model is reasoning" in CHAT
+    # P51B10-A: plain tool label, not the raw tool name.
+    assert "Finished: ${toolActivityLabel" in CHAT and "model is reasoning" in CHAT
     # Backend real activity steps, never invented reasoning.
     assert "Searched the web — found" in STREAM  # P51B2-A honest outcome
     assert "attached/source" in STREAM and "Analyzing step by step" in STREAM

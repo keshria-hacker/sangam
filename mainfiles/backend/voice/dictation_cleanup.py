@@ -47,6 +47,12 @@ _SPOKEN: list[tuple[str, str]] = [
     (r"\bpurn viram\b", "।"),
     (r"\bprashna? (?:chinh|chihn)\b", "?"),
     (r"\balp viram\b", ","),
+    # P51B10-A: ardh/vismay roman twins stayed words.
+    (r"\bardh viram\b", ";"),
+    (r"\bvismay(?:adibodhak)? (?:chinh|chihn)\b", "!"),
+    (r"\bhash ?tag\s+(?=\w)", "#"),
+    (r"\bem dash\b", " \u2014 "),
+    (r"\ben dash\b", "\u2013"),
     # P51B7-B: spoken symbols for code/email dictation stayed
     # words ("snake underscore game", "gmail dot com", Indian
     # English "at the rate" for @). Only between word characters,
@@ -65,8 +71,8 @@ _SPOKEN: list[tuple[str, str]] = [
     (r"(?<=\w)\s+(?:back ?slash)\s+(?=\w)", r"\\"),
     (r"(?<=\w)\s+(?:forward slash|slash)\s+(?=\w)", "/"),
     (r"\bhash sign\s+(?=\w)", "#"),
-    (r"(?<=\d)\s+squared\b", "\u00b2"),
-    (r"(?<=\d)\s+cubed\b", "\u00b3"),
+    (r"(?<=[\d)\]}])\s+squared\b", "\u00b2"),  # P51B10-A: (a+b) squared
+    (r"(?<=[\d)\]}])\s+cubed\b", "\u00b3"),
     (r"(?<=\d)\s+plus sign\s+(?=\d)", "+"),
     # P51B8-A: spoken maths/comparison/currency stayed words
     # ("2 plus 2 equal to 4", "50 percent", "dollar sign 100",
@@ -76,6 +82,24 @@ _SPOKEN: list[tuple[str, str]] = [
     (r"(?<=[\d²³])\s+minus\s+(?=\d)", "-"),  # P51B9-A after squared/cubed
     (r"(?<=\d)\s+(?:times|multiplied by)\s+(?=\d)", "×"),
     (r"(?<=\d)\s+divided by\s+(?=\d)", "÷"),
+    # P51B10-A: code operators half-converted ("x not = 5",
+    # "if x double = 5", "x plus = 1") — worse than words.
+    (r"(?<=[\w)])\s+(?:is\s+)?double equals?\s+(?=[\w(])", " == "),
+    (r"(?<=[\w)])\s+(?:is\s+)?not equals\s+(?=[\w(])", " != "),
+    (r"(?<=[\w)])\s+plus equals\s+(?=[\w(])", " += "),
+    (r"(?<=[\w)])\s+minus equals\s+(?=[\w(])", " -= "),
+    (r"(?<=[\w)])\s+times equals\s+(?=[\w(])", " *= "),
+    (r"(?<![A-Za-z])([A-Za-z]\w*)\s+plus plus\b(?!\s+\d)", r"\1++"),
+    (r"(?<![A-Za-z])([A-Za-z]\w*)\s+minus minus\b(?!\s+\d)", r"\1--"),
+    (r"(?<=[\w)])\s+(?:is\s+)?greater than equal to\s+(?=[\w(])", " \u2265 "),
+    (r"(?<=[\w)])\s+(?:is\s+)?less than equal to\s+(?=[\w(])", " \u2264 "),
+    (r"(?<=[\w)])\s+(?:is\s+)?approximately equal to\s+(?=[\w(])", " \u2248 "),
+    (r"\bplus minus\s+(?=[\d(])", "\u00b1"),
+    (r"(?<=[\w)])\s+to the power(?: of)?\s+(?=[\w(])", " ^ "),
+    (r"\bsquare root of\s+(?=[\w(])", "\u221a"),
+    (r"\bcube root of\s+(?=[\w(])", "\u221b"),
+    (r"(?<=\d)\s+factorial\b", "!"),
+    (r"(?<![A-Za-z])([A-Za-z])\s+factorial\b", r"\1!"),
     # P51B9-A: "x less than or equal to y" half-converted to
     # "x < or equal to y" — the or-equal/not-equal forms are
     # one mark, matched before their shorter tails. A spoken
@@ -83,6 +107,7 @@ _SPOKEN: list[tuple[str, str]] = [
     (r"(?<=[\w)])\s+(?:is\s+)?greater than or equal to\s+(?=[\w(])", " \u2265 "),
     (r"(?<=[\w)])\s+(?:is\s+)?less than or equal to\s+(?=[\w(])", " \u2264 "),
     (r"(?<=[\w)])\s+(?:is\s+)?not equal to\s+(?=[\w(])", " \u2260 "),
+    (r"(?<=[\w)])\s+(?:is\s+)?not equal\s+(?=[\w(])", " \u2260 "),  # P51B10-A
     (r"(?<=[\w)])\s+(?:is\s+)?equal to\s+(?=[\w(])", " = "),
     (r"(?<=[\w)])\s+equals(?: sign)?\s+(?=[\w(])", " = "),
     (r"(?<=[\w)])\s+(?:is\s+)?greater than\s+(?=[\w(])", " > "),
@@ -208,6 +233,35 @@ def clean_dictation(text: str, *, custom_words: dict | None = None) -> dict:
             rf"\b{_mark}\s+(.+?)\s+{_mark}(?=\s|$)",
             lambda m, o=_open, c=_close: f"{o}{m.group(1)}{c}",
             cleaned, flags=re.IGNORECASE)
+    # P51B10-A: spelled maths half-converted ("two plus two
+    # = four"). Number words convert only beside a maths word.
+    _nums = {w: str(i) for i, w in enumerate(
+        "zero one two three four five six seven eight nine ten "
+        "eleven twelve thirteen fourteen fifteen sixteen "
+        "seventeen eighteen nineteen twenty".split())}
+    _nums.update(thirty="30", forty="40", fifty="50", sixty="60",
+                 seventy="70", eighty="80", ninety="90")
+    _num = "|".join(_nums)
+    _op = (r"plus|minus|times|into|divided by|equals?|equal to|"
+           r"point|squared|cubed|factorial|percent|degrees?")
+    cleaned = re.sub(rf"\b({_num})\s+(?=(?:{_op})\b)",
+                     lambda m: _nums[m.group(1).lower()] + " ",
+                     cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(rf"\b({_op})\s+({_num})\b",
+                     lambda m: m.group(1) + " "
+                     + _nums[m.group(2).lower()],
+                     cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"(?<=\d)\s+point\s+(?=\d)", ".", cleaned)
+    # Decimal tail digits: "3 point one four" -> 3.14.
+    while True:
+        _dec = re.sub(rf"(?<=\.\d)\s+({_num})\b",
+                      lambda m: _nums[m.group(1).lower()]
+                      if len(_nums[m.group(1).lower()]) == 1
+                      else " " + m.group(1),
+                      cleaned, flags=re.IGNORECASE)
+        if _dec == cleaned:
+            break
+        cleaned = _dec
     for pattern, replacement in _SPOKEN:
         cleaned = re.sub(pattern, replacement, cleaned, flags=re.IGNORECASE)
     # Your words win over everything, longest heard form first.
@@ -231,7 +285,7 @@ def clean_dictation(text: str, *, custom_words: dict | None = None) -> dict:
             lambda m: words[m.group(0).lower()], cleaned,
             flags=re.IGNORECASE)
     # Tidy spacing the substitutions left behind.
-    cleaned = re.sub(r"[ \t]+([.,!?:;।%…])", r"\1", cleaned)  # P51B6-A danda, P51B8-A % hug, P51B9-A ellipsis
+    cleaned = re.sub(r"[ \t]+([.,!?:;।%…])(?!=)", r"\1", cleaned)  # P51B10-A: != space
     cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
     cleaned = re.sub(r" *\n *", "\n", cleaned).strip()
     # FIX8-CHAT: spoken quotes hug their words ('“sangam”', not
@@ -251,7 +305,7 @@ def clean_dictation(text: str, *, custom_words: dict | None = None) -> dict:
     cleaned = re.sub(r"(\d):\s+(\d)", r"\1:\2", cleaned)
     # FIX11-CHAT: "i.e." mid-sentence became "I.e." — the i of an
     # abbreviation is not the pronoun.
-    cleaned = re.sub(r"(?<!for )(?<!For )\bi(?='|\s|$|[.,!?;:](?![A-Za-z]))(?!\s+(?:in|equals|plus|minus)\b)", "I", cleaned)  # P51B9-A: code variable i ("for i in range") is not the pronoun
+    cleaned = re.sub(r"(?<!for )(?<!For )(?<!print )(?<!Print )(?<!return )(?<!Return )(?<!\= )\bi(?='|\s|$|[.,!?;:](?![A-Za-z]))(?!\s+(?:in|equals|plus|minus)\b)(?!\+\+|--)", "I", cleaned)  # P51B10-A: print/return/= i, i++
     # Capitalise sentence starts (never inside your-words output at
     # position 0 if the user chose lowercase — first letter only when
     # the word is not a custom replacement is unknowable; plain rule).

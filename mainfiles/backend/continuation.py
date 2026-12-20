@@ -362,9 +362,25 @@ def join_continuation(prefix: str, continuation: str) -> str:
     # the next word on ("50%" + "discount", "x =" + "5",
     # "3.14" + "is pi", "(hello)" + "world"). One space; a
     # short unit after a number ("100" + "km") still glues.
+    # P51B10-A: a numbered-list cut ("1." + "First") gained a
+    # paragraph break; a mailto/filename cut spaced apart
+    # ("mailto:" + "a@b.com", "file." + "txt").
+    if re.search(r"(?:^|\n)\d{1,3}[.)]$", tail) \
+            and head[:1].isalnum():
+        return f"{tail} {head}"
+    if tail.endswith(":") and re.match(
+            r"(?:mailto|tel):$", _token, flags=re.IGNORECASE):
+        return f"{tail}{head}"
+    if re.fullmatch(r"[A-Za-z0-9_-]+\.", _token) and re.match(
+            r"(?:txt|pdf|py|js|html|css|json|csv|md|docx|xlsx|"
+            r"png|jpg|jpeg|zip)(?:\s|$|[.,;:!?])", head,
+            flags=re.IGNORECASE):
+        return f"{tail}{head}"
     if not text[:1].isspace() and head[:1].isalnum() and (
             tail.endswith(("%", ")", "]", "}", "\u201d", "\u2019"))
-            or re.search(r"\s[=+<>]$", tail)
+            # P51B10-A: operator cuts glued ("a ==" + "b").
+            or re.search(r"\s(?:==|!=|<=|>=|\+=|-=|\*=|/=|"
+                         r"\*\*|//|[=+<>])$", tail)
             or (tail[-1:].isdigit() and re.match(r"[A-Za-z]+", head)
                 and (len(re.match(r"[A-Za-z]+", head).group(0)) >= 3
                      or "." in _token))):

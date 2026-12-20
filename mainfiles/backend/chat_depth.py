@@ -211,7 +211,9 @@ _GENERIC_HEADINGS = frozenset({
     # epilogue/question headings earned "Tell me more about
     # FAQ" / "about भूमिका" — document furniture, not topics.
     "faq", "references", "bibliography", "appendix",
-    "glossary", "भूमिका", "उपसंहार", "प्रश्न", "विषय सूची"})
+    "glossary", "भूमिका", "उपसंहार", "प्रश्न", "विषय सूची",
+    # P51B10-A: formula/step furniture earned "about Formula".
+    "formula", "formulae", "सूत्र", "चरण", "अध्याय"})
 _GREETING_RE = re.compile(
     r"^(hi|hello|hey|namaste|good (?:morning|afternoon|evening)|"
     r"thanks|thank you|ok|okay|bye)[!. ]*$", re.IGNORECASE)
@@ -399,8 +401,29 @@ def clean_followups(chips: list[str], last_user: str,
         r"yaad karne (?:ki|ke liye)|"
         r"(?:essay|paragraph|application|email|resume|"
         r"cover letter) (?:likho|banao|draft)|"
-        r"(?:leave application|email draft))\b"
-        r"|(?:मुझे प्रश्न पूछो|प्रश्न पूछो)")  # no word-boundary: vowel signs are not word chars
+        r"(?:leave application|email draft)|"
+        # P51B10-A: pure transform forms still dropped one exact
+        # phrase at a time (translate/shorter/expand/MCQ/numerical/
+        # presentation, Hinglish and Hindi twins alike).
+        r"mcq|one word answers?|formula sheet|numericals?|"
+        r"revision plan|study plan|check my understanding|"
+        r"meri samajh check|ask me (?:one|a) question|"
+        r"ek sawal pucho|what next|aage kya (?:seekhu|padhu)|"
+        r"iske baad kya|compare with|se compare karo|"
+        r"difference (?:between|batao dono)|dono mein difference|"
+        r"advantages (?:and )?disadvantages|labh aur haani|"
+        r"case study|analogy|upma|translate (?:this )?(?:to|into) "
+        r"(?:hindi|english)|anuvaad|pronounce|spelling|"
+        r"synonyms?|antonyms?|make it shorter|shorter karo|"
+        r"chota karo|expand this|vistaar se|"
+        r"(?:presentation|slides|ppt|pdf|cheat sheet) "
+        r"(?:banao|make|do)|make (?:a )?(?:presentation|slides)|"
+        r"with a (?:diagram|flowchart|chart)|diagram se samjhao|"
+        r"ratne ki trick)\b"
+        r"|(?:मुझे प्रश्न पूछो|प्रश्न पूछो|उदाहरण दो|तालिका बनाओ|"
+        r"नोट्स बनाओ|प्रश्न बनाओ|आसान भाषा|बच्चों की तरह|"
+        r"रटने की ट्रिक|लाभ और हानि|विस्तार से बताओ|"
+        r"अनुवाद करो|सारांश दो)")  # no word-boundary: vowel signs are not word chars
     code_transform = re.compile(
         r"\b(?:debug|optimize|optimise|comments?)\b[^.]*\bcode\b"
         r"|\bcode\b[^.]*\b(?:debug|optimize|optimise|comments?)\b")
@@ -500,7 +523,9 @@ def plain_followup_chip(chip: str) -> bool:
     # recognised by its closing verb as well as its opener.
     if words[-1].lower() in {
             "batao", "samjhao", "karo", "chalao", "likho",
-            "banao", "do", "dikhao", "bhejo", "lo", "karwao"}:
+            "banao", "do", "dikhao", "bhejo", "lo", "karwao",
+            # P51B10-A: "Aage kya seekhu" dropped as not plain.
+            "seekhu", "padhu", "pucho"}:
         return True
     # P51B9-A: a Hinglish question chip ("Galtiyan kahan hoti
     # hain") is the user's next words, dropped as not plain
@@ -508,7 +533,7 @@ def plain_followup_chip(chip: str) -> bool:
     # P51B9-A: verb-mid Hinglish ("Meaning batao is shabd ka")
     # is the same next step with the object after the verb.
     if {"batao", "samjhao", "karo", "likho", "banao",
-            "dikhao"} & {w.lower() for w in words[:-1]}:
+            "dikhao", "pucho"} & {w.lower() for w in words[:-1]}:  # P51B10-A
         return True
     lowered = [w.lower() for w in words]
     if lowered[-1] in {"hai", "hain", "tha", "thi"} and {
@@ -618,6 +643,10 @@ def heuristic_followups(last_user: str, last_assistant: str) -> list[str]:
                                      & set(user.lower().split())))
             if (3 <= len(heading) <= 40 and "?" not in heading
                     and heading.lower() not in _GENERIC_HEADINGS
+                    # P51B10-A: "Chapter 5" is furniture, not a topic.
+                    and not re.fullmatch(
+                        r"(?:chapter|unit|part|section|lesson|"
+                        r"अध्याय)\s+\d+", heading, flags=re.IGNORECASE)
                     and not already_told):
                 # P51B7-B: the heading chip spoke English to a
                 # Hindi/Hinglish ask.
