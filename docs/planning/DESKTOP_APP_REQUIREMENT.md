@@ -1,5 +1,19 @@
 # Desktop app requirement — recorded, NOT started (P39-DESKTOP-RECORD)
 
+> **Status update (2026-12-20, Phase 51 batch 20):** this is the
+> dated 2026-12-16 requirement record, kept as history. Since
+> then the shell was built (`desktop/`, PyInstaller + pywebview,
+> option C below), the owner confirmed the desktop application
+> and chat working (2026-12-20, not perfect), and Windows
+> install + Search like Claude/Muse was ordered — still
+> unbuilt (no `desktop/install` in tree at `96863e7a`; batch 19
+> agent G blocked) and unverified on Windows. Current truth:
+> `desktop/README.md`, `docs/planning/HANDOVER.md` §2/§5,
+> `docs/planning/RESUME.md` head. The gate text below is the
+> 2026-12-16 position, superseded for the after-round-50 ZIP and
+> Phase 51 desktop work by the owner's later orders recorded in
+> RESUME/HANDOVER; packaging/ZIP still only on his fresh word.
+
 Recorded 2026-12-16 ~23:08 IST. This document records a requirement and
 analyses the options. It changes no code, starts no packaging, and does
 not lift any gate. When the end-stage comes, this is the starting point
