@@ -203,13 +203,24 @@ _MONTH_NAME_DATE_RE = re.compile(
     # P51B17-B: "15/Aug/2026" / "15/agast/2026" were
     # #VALUE! in YEAR/DATEVALUE while the dash twins worked.
     r"^(?:(\d{1,2})(?:st|nd|rd|th)?[\s\-/]([^\s\-/,]+),?[\s\-/](\d{4})"
-    r"|([^\s\-/]+)[\s/]+(\d{1,2})(?:st|nd|rd|th)?,?[\s/]+(\d{4}))$",
+    # P51B18-B: month-first dash ("Aug-15-2026") likewise.
+    r"|([^\s\-/]+)[\s/\-]+(\d{1,2})(?:st|nd|rd|th)?,?[\s/\-]+(\d{4}))$",
     re.IGNORECASE)
 
 
 def _indian_date(text: str) -> date | None:
     folded = text.strip().translate(
         {0x0966 + i: str(i) for i in range(10)})
+    # P51B18-B: ISO dot order ("2026.08.15") was #VALUE!
+    # while "2026-08-15"/"2026/08/15" worked.
+    iso_dot = re.match(r"^(\d{4})\.(\d{1,2})\.(\d{1,2})$", folded)
+    if iso_dot:
+        try:
+            return date(int(iso_dot.group(1)),
+                        int(iso_dot.group(2)),
+                        int(iso_dot.group(3)))
+        except ValueError:
+            return None
     match = _INDIAN_DATE_RE.match(folded)
     if match:
         try:
@@ -6012,6 +6023,14 @@ class _Evaluator:
                 return (hour * 3600 + minute * 60 + second) / 86400
         if _NUM_RE.match(text):
             return _to_number(text)
+        # P51B18-B: VALUE("₹500") / VALUE("1,00,000") /
+        # VALUE("(500)") was #VALUE! while A1+1 and SUM over
+        # the same cell read the money fine — VALUE is the
+        # explicit text-to-number door, so it must accept
+        # every shape arithmetic already accepts.
+        indian = _indian_number(text)
+        if indian is not None:
+            return indian
         raise _CellError("#VALUE!")
 
     def _date_call(self, name, args, sheet_idx):

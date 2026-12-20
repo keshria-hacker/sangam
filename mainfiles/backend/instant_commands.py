@@ -797,7 +797,10 @@ def _parse_spoken_arithmetic(low: str) -> dict[str, Any] | None:
         return None
     factorial = re.fullmatch(
         r"(?:(?:calculate|compute|what is|what's)\s+)?"
-        r"(?:factorial\s+of\s+(.+)|(.+?)\s+factorial)", low)
+        # P51B18-B: "5 factorial kitna hota hai" / "5 ka
+        # factorial" fell through while "5 factorial" worked.
+        r"(?:factorial\s+of\s+(.+)|(.+?)\s+(?:ka\s+)?factorial"
+        r"(?:\s+kitna(?:\s+hota\s+hai)?)?)", low)
     if factorial:
         value = _number_value(factorial.group(1) or factorial.group(2))
         if value is not None and float(value).is_integer() \
@@ -822,13 +825,92 @@ def _parse_spoken_arithmetic(low: str) -> dict[str, Any] | None:
                     "a": int(float(a)), "b": int(float(b))}
         return None
     prime = re.fullmatch(
-        r"(?:is\s+)?(.+?)\s+(?:a\s+)?prime(?:\s+number)?", low)
+        # P51B18-B: "7 prime number hai kya" fell through
+        # while "is 7 prime" worked.
+        r"(?:is\s+)?(.+?)\s+(?:a\s+)?prime(?:\s+number)?"
+        r"(?:\s+hai\s+kya)?", low)
     if prime:
         value = _number_value(prime.group(1))
         if value is not None and float(value).is_integer() \
                 and 0 <= int(float(value)) <= 10_000_000:
             return {"command": "prime_check",
                     "value": int(float(value))}
+        return None
+    # P51B18-B: school-maths Hindi twins fell through while
+    # the English forms answered — sam/visham (even/odd),
+    # reversed LCM/HCF ("12 aur 18 ka LCM kitna hai"), bhag
+    # (divide), shesh (remainder), ki power, and barabar
+    # baantna among doston/logo. Numbers only, strict shapes;
+    # look-alike prose still routes onward.
+    parity = re.fullmatch(
+        r"(.+?)\s+(sam|visham|even|odd)"
+        r"(?:\s+(?:sankhya|number))?(?:\s+hai\s+kya)?", low)
+    if parity:
+        value = _number_value(parity.group(1))
+        if value is not None and float(value).is_integer() \
+                and abs(int(float(value))) <= 10_000_000:
+            return {"command": "parity_check",
+                    "kind": ("even" if parity.group(2)
+                             in ("sam", "even") else "odd"),
+                    "value": int(float(value))}
+        return None
+    ka_gcd_lcm = re.fullmatch(
+        r"(.+?)\s+(?:aur|and)\s+(.+?)\s+ka\s+(lcm|hcf|gcd)"
+        r"(?:\s+kitna(?:\s+(?:hai|hoga|hota\s+hai))?)?", low)
+    if ka_gcd_lcm:
+        a = _number_value(ka_gcd_lcm.group(1))
+        b = _number_value(ka_gcd_lcm.group(2))
+        if a is not None and b is not None \
+                and float(a).is_integer() and float(b).is_integer() \
+                and int(float(a)) > 0 and int(float(b)) > 0:
+            return {"command": "gcd_lcm",
+                    "kind": ("lcm" if ka_gcd_lcm.group(3) == "lcm"
+                             else "gcd"),
+                    "a": int(float(a)), "b": int(float(b))}
+        return None
+    bhag = re.fullmatch(
+        r"(.+?)\s+ko\s+(.+?)\s+se\s+bhag"
+        r"(?:\s+(?:do|dene\s+par|diya\s+jaye))?"
+        r"(?:\s+kitna(?:\s+(?:aayega|hoga|hota\s+hai))?)?", low)
+    if bhag:
+        a, b = _number_value(bhag.group(1)), _number_value(
+            bhag.group(2))
+        if a is not None and b is not None and float(b) != 0:
+            return {"command": "calculate",
+                    "expression": f"({a})/({b})"}
+        return None
+    shesh = re.fullmatch(
+        r"(.+?)\s+ko\s+(.+?)\s+se\s+bhag\s+dene\s+par"
+        r"\s+shesh\s+kitna(?:\s+bachega)?", low)
+    if shesh:
+        a, b = _number_value(shesh.group(1)), _number_value(
+            shesh.group(2))
+        if a is not None and b is not None and float(b) != 0:
+            return {"command": "calculate",
+                    "expression": f"({a})%({b})"}
+        return None
+    ki_power = re.fullmatch(
+        r"(.+?)\s+ki\s+power\s+(.+?)"
+        r"(?:\s+kitna(?:\s+hota\s+hai)?)?", low)
+    if ki_power:
+        a, b = _number_value(ki_power.group(1)), _number_value(
+            ki_power.group(2))
+        if a is not None and b is not None \
+                and abs(float(b)) <= 100:
+            return {"command": "calculate",
+                    "expression": f"({a})**({b})"}
+        return None
+    baantna = re.fullmatch(
+        r"(.+?)\s+(?:rupaye\s+)?(.+?)\s+"
+        r"(?:doston|dosto|logo|logon|aadmi|bachcho|bachchon)"
+        r"\s+me\s+barabar\s+baantna\s+hai"
+        r"(?:\s+har\s+ek\s+kitna\s+dega)?", low)
+    if baantna:
+        a, b = _number_value(baantna.group(1)), _number_value(
+            baantna.group(2))
+        if a is not None and b is not None and float(b) > 0:
+            return {"command": "calculate",
+                    "expression": f"({a})/({b})"}
         return None
     leap = re.fullmatch(
         r"(?:is\s+)?([0-9]{1,4})\s+(?:a\s+)?leap\s+year", low)
@@ -1155,7 +1237,14 @@ def _parse_hindi_arithmetic(low: str) -> dict[str, Any] | None:
     ausat = re.fullmatch(
         r"(.+?)\s+(?:ka|का)\s+(?:ausat|औसत)", joined)
     if ausat:
-        parts = re.split(r"\s*(?:,|aur|और)\s*", ausat.group(1))
+        # P51B18-B: "100 200 300 ka ausat" (space list) fell
+        # through while "100 aur 200 ka ausat" worked. Digit
+        # lists split on spaces; word numbers keep phrases.
+        if re.fullmatch(r"[\d,\s.]+", ausat.group(1)):
+            parts = ausat.group(1).replace(",", " ").split()
+        else:
+            parts = re.split(r"\s*(?:,|aur|और)\s*",
+                             ausat.group(1))
         values = []
         for part in parts:
             value = _number_value(part)
@@ -1272,7 +1361,11 @@ def _parse_hindi_arithmetic(low: str) -> dict[str, Any] | None:
         # P51B15-B: "teen ka varg" / "5 ka varg kitna hota
         # hai" fell through while "9 ka vargmool" answered.
         r"(.+?)\s+(?:ka|का)\s+(aadha|aadhaa|आधा|dugna|दुगना|"
-        r"tiguna|तिगुना|vargmool|वर्गमूल|varg|वर्ग)",
+        # P51B18-B: "16 ka vargmul" (the common spelling)
+        # and "5 ka ghan" (cube) fell through while
+        # vargmool/varg answered.
+        r"tiguna|तिगुना|vargmool|vargmul|वर्गमूल|varg|वर्ग|"
+        r"ghan|घन)",
         " ".join(tokens))
     if ka:
         value = _number_value(ka.group(1))
@@ -1281,11 +1374,15 @@ def _parse_hindi_arithmetic(low: str) -> dict[str, Any] | None:
             value = _fmt_num(hindi) if hindi is not None else None
         if value is not None:
             word = ka.group(2)
-            if word in ("vargmool", "वर्गमूल"):
+            if word in ("vargmool", "vargmul", "वर्गमूल"):
                 return {"command": "square_root", "value": value}
             if word in ("varg", "वर्ग"):
                 return {"command": "calculate",
                         "expression": f"({value})*({value})"}
+            if word in ("ghan", "घन"):
+                return {"command": "calculate",
+                        "expression": (f"({value})*({value})"
+                                       f"*({value})")}
             op = ("/2" if word in ("aadha", "aadhaa", "आधा")
                   else "*2" if word in ("dugna", "दुगना") else "*3")
             return {"command": "calculate",
@@ -1558,9 +1655,32 @@ def _parse_convert(low: str) -> dict[str, Any] | None:
         r"(?:mein|me|main)\s+(?:badlo|badal do|convert karo)", low)
     if not hindi_conv:
         hindi_conv = re.fullmatch(
-            r"(.+?)\s+([a-z]+)\s+kitne\s+([a-z]+)\s+"
-            r"(?:hote hain|hota hai|honge)", low)
+            # P51B18-B: "1 inch me kitne cm hote hain" fell
+            # through while "1 inch kitne cm" answered.
+            r"(.+?)\s+([a-z]+)\s+(?:me\s+|mein\s+)?kitne\s+"
+            r"([a-z]+)"
+            # P51B18-B: bare tail ("1 kg me kitne pound")
+            # fell through while "...hote hain" answered.
+            r"(?:\s+(?:hote hain|hota hai|honge))?", low)
     if hindi_conv:
+        # P51B18-B: only known units convert here — "ek
+        # mahine me kitne din" (varying day count) must route
+        # onward, never reach the converter as a fake unit.
+        _known = {
+            "km", "kilometre", "kilometres", "kilometer",
+            "kilometers", "mile", "miles", "metre", "metres",
+            "meter", "meters", "cm", "centimetre", "centimetres",
+            "centimeter", "centimeters", "mm", "millimetre",
+            "millimetres", "inch", "inches", "foot", "feet",
+            "yard", "yards", "kg", "kilo", "kilogram",
+            "kilograms", "gram", "grams", "pound", "pounds",
+            "tola", "quintal", "carat", "litre", "litres",
+            "liter", "liters", "ml", "millilitre",
+            "millilitres", "acre", "hectare", "second",
+            "seconds", "minute", "minutes", "hour", "hours"}
+        if hindi_conv.group(2) not in _known \
+                or hindi_conv.group(3) not in _known:
+            return None
         amount = _number_value(hindi_conv.group(1))
         if amount is None:
             hindi = _hindi_number_phrase(hindi_conv.group(1).split())
@@ -2493,6 +2613,21 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
                     if ka_listing.group(2) in ("average", "mean")
                     else joined)
             return {"command": "calculate", "expression": expr}
+        return None
+    # P51B18-B: "10 50 30 me sabse bada/chhota kitna hai"
+    # fell through while "largest of 10 50 30" answered.
+    sabse = re.fullmatch(
+        r"(-?\d+(?:\.\d+)?(?:[ ,]+-?\d+(?:\.\d+)?)+)"
+        r"\s+me\s+sabse\s+(bada|badi|chhota|chhoti)"
+        r"(?:\s+kaun\s+sa\s+hai|\s+kitna\s+hai)?", low)
+    if sabse:
+        values = [float(v) for v in re.findall(
+            r"-?\d+(?:\.\d+)?", sabse.group(1))]
+        if 2 <= len(values) <= 50:
+            return {"command": "extreme",
+                    "kind": ("largest" if sabse.group(2)
+                             in ("bada", "badi") else "smallest"),
+                    "values": values}
         return None
     compare_nums = re.fullmatch(
         r"(?:compare (-?\d+(?:\.\d+)?) (?:and|with|to) "
@@ -7611,6 +7746,15 @@ async def run_instant_command(  # noqa: PLR0911, PLR0912, PLR0915 — one branch
             n % d for d in range(2, int(n ** 0.5) + 1))
         return _result(command, f"Yes, {n} is a prime number."
                        if is_prime else f"No, {n} is not a prime number.")
+    if command == "parity_check":
+        n = int(plan["value"])
+        is_even = n % 2 == 0
+        want_even = plan["kind"] == "even"
+        word = "even (sam)" if is_even else "odd (visham)"
+        return _result(
+            command,
+            f"{'Yes' if is_even == want_even else 'No'}, "
+            f"{n} is {word}.")
     if command == "leap_year":
         import calendar  # noqa: PLC0415 — lazy: rare path
 

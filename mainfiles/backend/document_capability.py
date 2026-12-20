@@ -124,7 +124,7 @@ _DATE_RE = re.compile(
     # P51B16-B: "2026/08/15" (ISO order, slash form)
     # extracted as nothing / charted as categories while
     # the sheet read it and "2026-08-15" worked.
-    r"\b(?:\d{4}-\d{2}-\d{2}|\d{4}/\d{1,2}/\d{1,2}"
+    r"\b(?:\d{4}-\d{2}-\d{2}|\d{4}[/.]\d{1,2}[/.]\d{1,2}"
     r"|\d{1,2}[/\-.]\d{1,2}[/\-.]\d{4}|"
     # P51B11-B: abbreviated/ordinal month dates ("15 Aug 2026",
     # "15th August 2026", "Aug 15th, 2026") and the Indian
@@ -135,7 +135,10 @@ _DATE_RE = re.compile(
     # date) extracted as nothing in documents, charted as
     # categories in Analyze and #VALUE! in the sheet, while
     # "15-Aug-2026" worked everywhere.
-    + _EN_MONTHS + r"[\s/]+\d{1,2}(?:st|nd|rd|th)?,?[\s/]+\d{4}"
+    # P51B18-B: month-first dash ("Aug-15-2026") and ISO
+    # dot ("2026.08.15") extracted as nothing while the
+    # day-first/space twins worked everywhere.
+    + _EN_MONTHS + r"[\s/\-]+\d{1,2}(?:st|nd|rd|th)?,?[\s/\-]+\d{4}"
     r"|\d{1,2}(?:st|nd|rd|th)?[\s\-/]" + _EN_MONTHS
     + r",?[\s\-/]\d{4}"
     # P51B5-B: a Hindi date ("15 अगस्त 2026") extracted as
@@ -147,7 +150,7 @@ _DATE_RE = re.compile(
     r"|\d{1,2}(?:st|nd|rd|th)?[\s\-/]+(?:" + _HINDI_MONTHS
     + r"|" + _HINGLISH_MONTHS + r"),?[\s\-/]+\d{4}"
     r"|(?:" + _HINDI_MONTHS + r"|" + _HINGLISH_MONTHS
-    + r")[\s/]+\d{1,2}(?:st|nd|rd|th)?,?[\s/]+\d{4}"
+    + r")[\s/\-]+\d{1,2}(?:st|nd|rd|th)?,?[\s/\-]+\d{4}"
     # P51B16-B: day in words (see _DAY_WORD_VALUES).
     r"|" + _DAY_WORD + r"[\s\-]+(?:" + _EN_MONTHS
     + r"|" + _HINDI_MONTHS + r"|" + _HINGLISH_MONTHS
@@ -212,7 +215,7 @@ def _is_real_date(value: str) -> bool:
         else:
             return False
         month = month_word
-    elif re.fullmatch(r"\d{4}[-/]\d{1,2}[-/]\d{1,2}", text):
+    elif re.fullmatch(r"\d{4}[-/.]\d{1,2}[-/.]\d{1,2}", text):
         year, month, day = numbers
     elif len(numbers) == 3:  # d/m/Y, the Indian order
         day, month, year = numbers
