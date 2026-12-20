@@ -1,6 +1,6 @@
 # Sangam — Architecture & Implementation Guide
 
-Latest milestone (fix-and-perfect round 8, 2026-12-18): 737 test files (731 top-level), first-load 454,873 B gz source (budget 455,000), 9,754 passed-equivalent / 0 genuine / 112 skipped, tabs 406 + smoke 155 PASS, EPICS.md 19 epics/90 stories/761 points, counts 729/4/0, local only, no push.
+Latest milestone (Phase 51 batch 17 merged, 2026-12-20, HEAD `d42941a5`, 2,770 commits): counts 729/4/0, first-load pin 454,603 / 455,000 B gz, EPICS.md 19 epics/90 stories/761 points, local only, no push without owner word. Current state, gates and handover: `docs/planning/HANDOVER.md`; all 122 given links: `docs/planning/ALL_GIVEN_LINKS.md`; continuation truth: `docs/planning/RESUME.md` head. Dated milestones below keep their own numbers.
 
 ## Table of Contents
 

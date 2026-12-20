@@ -1,0 +1,421 @@
+# Sangam — complete handover
+
+Written 2026-12-20 (Phase 51 batch 18, agent F) at HEAD `d42941a5`
+(branch `integration/full-program`, 2,770 commits). This file is the
+complete handover for another AI agent (or a new session) to refine
+Sangam and return the work to Muse/the coordinator. It does not
+replace the records below — it points at them and states the rules.
+Where this file and a fresher record disagree, the fresher record
+(`RESUME.md` head, then the code and a fresh test run) wins.
+
+## 1. What Sangam is
+
+Sangam is a local-first, self-hosted, all-in-one AI workspace for
+**one person alone** on their own machine: chat, agents, code,
+research, documents/office, design, poster, diagrams, image, voice,
+video/audio, data, files, projects, skills, automations/workflows,
+night work, calendar, email, models and settings — 30 feature tabs
+behind a pinned Chat home tab, a minimal sidebar (New chat, Search,
+history, profile), `Ctrl+P` command palette. Version 1.0.0
+(`APP_VERSION` in `mainfiles/backend/config.py`).
+
+Owner vision, in his words' intent: **install only Sangam, use
+everything — no other software needed.** Like Tony Stark's Jarvis:
+everything in one place, AI and non-AI, personal and professional —
+and **two-way**: "Sangam also telling us. I am also telling Sangam.
+Sangam also telling me" (Sangam speaks back, reports done, reminds,
+warns). Core test: tell Sangam anything and it does it anywhere
+inside Sangam — opens the right surface itself, does the work
+visibly, asks approval for sensitive actions, and can undo.
+
+Consequences that shape every decision:
+
+- A no-money user runs a **local model** (Ollama); on a weak laptop
+  the **non-AI features stay fully useful with no model at all**
+  (documents, spreadsheet, slides, poster, diagrams, automations
+  hand-built, human coding, photo editing, everyday tools).
+- An **n8n-class automation builder** is most important among equals.
+- **Any capable model/agent** must be able to perform every Sangam
+  feature live from a prompt, not only one model.
+- Single-owner only: multi-tenant RBAC, OAuth/SCIM, horizontal
+  scaling and direct public-internet exposure are **not** goals.
+- Mobile is QR-code pairing on the same Wi-Fi (proved on the owner's
+  real phone 2026-12-16), not a separate app.
+- Premium bar: like Claude/ChatGPT/Muse (proper reference), plus
+  Open WebUI, locally-uncensored and all 122 given projects'
+  settings/ideas/features inside Sangam — smooth, user-friendly,
+  **no AI slop; the user must not be able to tell it was AI-built.**
+
+## 2. Current state (at writing)
+
+- **729 Implemented / 4 Partially implemented / 0 Not implemented of
+  733 requirements** (`FEATURE_TRACEABILITY.json`, verified by count
+  at writing). The 4 Partials stay Partial honestly (§7).
+- Phases 15–50 complete; fix-and-perfect rounds 1–50 complete;
+  after-round-50 docs/cleanup/ZIP delivered; **Phase 51 in progress**
+  (batches 1–17 merged at `d42941a5`, batch 18 running at writing).
+  Phase 51 order (engineer decision, delegated): **features working
+  perfect first, then full customization** (`PHASE51-PLAN.md`).
+  Owner's Phase 51 specifics: ChatGPT/Claude-style expandable
+  Thinking (Connecting → Thinking, see everything the model is
+  actually doing, local and online providers, **never fake
+  reasoning**); voice command dictation (speak → English text prompt
+  sent to the model, not real-time voice) with a visible speak/mic
+  button in the chat box.
+- Owner confirmed 2026-12-20: desktop application working, chat
+  working — **not perfect yet**. Working is not perfect; never claim
+  fixed/perfect/zero-defects until the owner's laptop/phone retest
+  confirms it. His retest is the real proof.
+- Shape at writing (measured where stated): 111 route modules in
+  `mainfiles/backend/api_routes/`, 188 tables, 197 frontend JS files,
+  77 Alembic revisions (single head `f17spd1a2b3c4`), first-load pin
+  454,603 / 455,000 B gz (batch 17 seam), 1,352 `/api` routes
+  (README/ARCHITECTURE §13.2). Test files ~1,044 `test_*.py`.
+  Suite evidence is delta-verified/reconciled, never a single green
+  full run (split-run artifacts in this VM) — state it that way.
+- Desktop/frozen proof is the known open leg: batch 16/17 agent D
+  was blocked by a system execution-risk notice (owner approved
+  proceeding; still blocked). No desktop/frozen proof is claimed
+  for those batches. Owner plan at writing: ZIP 2026-12-20
+  22:00–23:00 IST after fixing, frozen first-open verified before
+  the ZIP claim.
+- Push state: rounds 1–40 pushed on the owner's explicit word
+  (remote `70536aa5`, 2026-12-19); everything after is **local only**.
+  GitHub shows far fewer commits than local because snapshot pushes
+  compress history — code identical, history compressed. The Muse
+  app's GitHub permission offers only Ask and Deny, **no Allow** —
+  never tell the owner to set Write → Allow.
+
+## 3. Architecture map
+
+| Layer | What | Where |
+|---|---|---|
+| Backend | Python + FastAPI modular monolith, async SQLAlchemy + SQLite, Alembic mirror chain | `mainfiles/backend/` (`api_routes/` 111 modules, `models.py`, `database.py`, `auth.py`, `llm.py`, `providers/`, `tools/`, `memory/`, `rag.py`) |
+| Frontend | Vanilla JS, **no build step**, vendored libraries, no CDN; lazy `surfaces.css` keeps first load under budget | `mainfiles/frontend/` (197 JS files, `js/features/tabs/`, `css/style.css` tokens) |
+| Desktop shell | PyInstaller + pywebview, same backend/frontend in its own window (WebView2 on Windows), Chrome-style merged 40px tab + minimize/maximize/close row, current in-app logo icon, `SangamData` | `desktop/` (`sangam_desktop.py`, `shell.py`, `titlebar.py`, `Sangam.spec`, `build-desktop.bat`) |
+| Launcher | One-command browser mode: creates `.env`/`venv`, installs once, backend `:8001`, frontend `:5500`, browser auto-opens | `start.py` / `start.bat` / `start.sh`, `scripts/serve_frontend.py` |
+| Model access | LiteLLM + native adapters (OpenAI-compatible, Anthropic, Gemini, NVIDIA NIM, Groq, Mistral, DeepSeek, Together, OpenRouter), Ollama local; one Sangam key gateway (`/v1/*`, `/v1beta/*`, `/mcp/*`) | `mainfiles/backend/providers/`, `gateway_routes.py` |
+| Vector store | ChromaDB (hybrid vector + BM25 retrieval) | `mainfiles/backend/rag.py`, `memory/` |
+| Tests | pytest unit/cluster at root, browser probes + Playwright in `tests/e2e/`, isolated runner | `tests/`, `scripts/run_isolated_tests.py` |
+| Records | Requirements, traceability, dated phase/fix/batch records (history, kept) | `docs/planning/` (see §4) |
+| Runtime data | **Never in git**: `.env`, `venv/`/`.venv-linux/`, `mainfiles/history/`, `uploads/`, `logs/`, `.chromadb/`, `hive/`, `dist/`, `test-results/`, `SangamData/` | git-ignored; excluded from Docker contexts |
+
+Full design: `ARCHITECTURE.md` (system + §13.2 API surface).
+Visual language: `DESIGN.md` + `docs/DESIGN.md` (tokens).
+User journey as epics/stories: `docs/planning/EPICS.md`
+(19 epics / 90 stories / 761 points).
+Capability map: `docs/ALL_IN_ONE_COVERAGE.md`.
+Operator day-to-day: `docs/OPERATOR_RUNBOOK.md`.
+Docs index: `docs/README.md`. Demo script:
+`docs/planning/fix7/FIX7-SUBMIT.md`.
+
+## 4. Requirements and records — where truth lives
+
+- **`docs/planning/RESUME.md`** — source of truth for branch,
+  verified baseline, pending priorities, gates, resume workflow.
+  Read its head first, every time. (~10,000 lines; newest first.)
+- `docs/planning/FEATURE_TRACEABILITY.json` — all 733 requirements
+  with status/evidence/decision/acceptance/tests.
+- `docs/planning/requirements/REQ-A…REQ-L` — customer requirements
+  extracted unbiasedly: REQ-A given projects, REQ-B big apps
+  (ChatGPT/Claude/Muse/Grok/Gemini/DeepSeek/Copilot/Codex web +
+  desktop), REQ-C agents audit ("agent does everything"), REQ-D…L
+  single references (DeskDive, Ideogram, CLI-Anything,
+  rust-anything, FFrames, SleepyToken, Visualize, unslop-anything,
+  Open Ultron). Programme shape: requirements → HLD → LLD → design
+  → feasibility → coding → testing.
+- **`docs/planning/ALL_GIVEN_LINKS.md`** — all **122 given
+  links/projects** numbered, duplicates, credit pointers.
+- `docs/planning/PHASE51-PLAN.md` — Phase 51+ sequence and gates.
+- `docs/planning/phase51/P51B<N>-<agent>.md` — per-batch records;
+  `docs/planning/fix<N>/` — fix-round records. History is kept,
+  never deleted to look tidy.
+- `docs/planning/CODEX_PROGRESS.md` — development history/checkpoints.
+- `docs/planning/FINAL_IMPLEMENTATION_REPORT.md` — 298-partials
+  programme close (2026-12-06, dated; counts still 729/4/0).
+- `docs/planning/ADAPTED_CODE_REGISTER.md` — per-path copied/adapted
+  code map, rows A1–A136 (A131–A136 = the 6 UI-reference posts).
+- `THIRD_PARTY_NOTICES.md` (canonical notices, §5 credit rows),
+  `THIRD_PARTY_CREDITS.md` (provenance), `NOTICE`, `LICENSE` (MIT).
+- `docs/planning/DESKTOP_APP_REQUIREMENT.md` — desktop requirement
+  and options (recorded 2026-12-16; the shell now exists in
+  `desktop/`, packaging only on owner word, §8).
+- `CHANGELOG.md`, `ARCHITECTURE.md`, `README.md`, `docs/README.md`,
+  `SECURITY.md`, `AGENTS.md` (repo development rules).
+- Outside the repo (read-only inputs, do not edit): owner link list
+  `~/workspace/your_files/sangam-all-project-links.txt` (116),
+  `~/workspace/sangam-reference-projects.md` (original photo list),
+  coordinator ledger `~/workspace/sangam-batch-ledger.md`.
+
+## 5. How to run, test, build, package
+
+Run from code (Python 3.11–3.14, browser, internet first start only):
+
+```bash
+python start.py          # Windows: double-click start.bat; Linux/macOS: ./start.sh
+# App http://127.0.0.1:5500 · API http://127.0.0.1:8001 · OpenAPI /docs
+```
+
+First screen is the welcome page → Begin → create local account
+(password 10+ chars, upper/lower/digit). No API key needed to open
+Sangam or use no-AI tools. Local model: Ollama (e.g.
+`ollama pull qwen2.5:0.5b`). Provider keys: owner pastes them
+himself in Settings → Provider API Keys — **never send a key in
+chat, never store a key in any record**. Docker:
+`docker compose -f docker-compose.all.yml up -d`.
+
+Test (temporary data only; tests refuse to start against live data):
+
+```bash
+# Windows
+venv\Scripts\python.exe -m pytest tests -v
+# Linux full suite via the isolated runner (the honest route here)
+venv/bin/python scripts/run_isolated_tests.py --cached-embeddings --scratch-dir /dev/shm/sangam-suite
+# Frontend parse + link check
+node --experimental-vm-modules scripts/check_frontend_modules.mjs
+```
+
+State results honestly: passed-equivalent / genuine failures /
+skipped, delta-verified vs full rerun, what was **not** run. No
+single green full run is claimed in this VM (split-run artifacts).
+Browser release checks: `scripts/verify_browser_release.py`
+(Playwright Chromium; see README Testing).
+
+Build desktop (Windows only — PyInstaller does not cross-compile):
+
+```text
+desktop\build-desktop.bat   →   dist\Sangam\Sangam.exe
+```
+
+The `.bat` pauses on error, writes `desktop-build.log`, and verifies
+the exe exists (learned from two failed owner builds: silent close,
+then an SVG named `favicon.ico`). Icon comes from the current
+in-app logo (`mainfiles/frontend/assets/logo.png` / `icon-512.png`
+→ `desktop/Sangam.ico`, inner logo enlarged per owner pick); the
+written "Sangam" is removed from the top tab/close row. **Never fake
+a Windows `.exe` from Linux** — a ZIP holds build files + the one
+Windows line, and says so plainly.
+
+ZIP: only on the owner's fresh word for that delivery. Before any
+ZIP claim, verify the built/frozen app's **real first open and main
+journeys** (register/login, chat, code complete + Run plain errors,
+tabs) and a fresh-unzip check — passing tests never hide a broken
+first experience. Report ZIP size/entry count and the one owner
+step: unzip fresh → `desktop\build-desktop.bat` →
+`dist\Sangam\Sangam.exe`.
+
+## 6. Working rules (branch, worktree, commits, batches)
+
+- Main branch `integration/full-program` in `~/workspace/sangam`.
+  Parallel agents work in **their own worktree + branch** off the
+  named base commit (e.g. `~/workspace/sangam-p51b18-f`, branch
+  `p51b18-f`, from `d42941a5`) and touch only that worktree.
+- **Never stage `.venv-linux`** (or any runtime data, §3). Stage
+  named files, not `git add -A` blindly.
+- Preserve existing work: no destructive resets, force pushes,
+  rebases, branch switches in someone else's worktree, or
+  overwriting unrelated changes. Cleanup deletes only verified
+  junk; preserve user data, `docs/planning/`, `integration-program/`
+  and history records.
+- Scoped commits after verification, subject prefixed with the batch
+  id (e.g. `P51B18-F: …`). Coordinator merges (octopus where clean),
+  re-bases the first-load pin to measured truth, runs seam tests.
+- **Coordinator seam files**: `RESUME.md` and `CHANGELOG.md` are
+  updated by the coordinator at merge, not by parallel agents
+  (unless the task explicitly says otherwise). Every agent writes
+  its own batch record `docs/planning/phase51/P51B<N>-<agent>.md`
+  (or `fix<N>/` equivalent) with what was checked/fixed, evidence,
+  and honest residuals.
+- After each verified batch the coordinator updates `RESUME.md`,
+  `CODEX_PROGRESS.md`, `FEATURE_TRACEABILITY.json` (only when a
+  status/evidence truly changes), `ARCHITECTURE.md` and
+  `CHANGELOG.md`. Do not repeat work already verified in
+  `CODEX_PROGRESS.md`.
+- If one agent/part is blocked needing the owner's approval, tell
+  him **immediately in plain words with a one-tap yes**, and keep
+  every unblocked part running — never let the whole programme sit
+  silent waiting (2026-12-20 lesson, ~2 hours lost).
+- Blocked agent: stop, do not bypass the block, report first line
+  as blocked with the exact reason. No proof claimed for blocked
+  work.
+- Decide delegated product decisions on the merits and record the
+  reasoning; do not bounce delegated calls back as what-next menus.
+  Ask a friend-like question only when a real doubt would change
+  the work. Say plainly when you do not understand rather than
+  guess. Verify claims for real before accepting them; benchmark
+  Sangam unbiasedly against ChatGPT/Claude/Muse.
+- Reply to the owner in simple, plain English unless he switches
+  language. Commands for his own PC: **one simple line at a time**,
+  wait for his photo/result, say what it does and what cannot break.
+  Do not ask him for more output/photos when the problem can be
+  reproduced here. Screenshots are internal only, none sent to him.
+
+## 7. Honest residuals — never round these up
+
+The 4 Partial requirements (stay Partial on purpose):
+
+| ID | Requirement | Why Partial |
+|---|---|---|
+| SG-0095 | Tab permissions/data boundaries consistent with project ownership | Ownership enforced across chat/projects/uploads/designs; legacy ownerless rows stay legacy-readable by re-decision, never force-claimed. Reads never claim; RAG keeps owner-or-linked. |
+| SG-0184 | Automatic response format selection | Explicit-format handling implemented; unmarked-request format choice needs a live-provider run to prove. |
+| SG-0189 | Automatic adjustment of explanation depth | Detail/proficiency guidance implemented; depth adapting to difficulty needs a live-provider run. |
+| SG-0676 | Real-time two-way voice conversation | Staged transcription/speech and dictation work; live two-way voice needs a real-time voice engine + key, neither here. |
+
+- **Wake word is not shipped.** Detector proved in lab only; Sangam
+  does not listen for a wake word and the UI does not fake it.
+- **Live conference is future-only** (owner 2026-12-20: skip for
+  now; recorded in `PHASE51-PLAN.md`). Do not build it until he
+  says so; then consent/no-silent-recording/approval gates apply.
+- Flagged decisions stay the owner's, unbuilt until he decides:
+  **voice cloning, FaceSwap, own-app analytics, OS tweaking**
+  (Chatterbox voice cloning is record-only).
+- All-Indian-languages i18n expansion is **held** (foundation
+  landed: 22 languages in the picker, 13 full + 9 core packs,
+  coverage shown honestly). Do not restart it unasked.
+- Other live legs unexercised here for lack of keys/devices: live
+  cloud providers (owner's NVIDIA NIM keys tested 401 — account
+  access/credits appear inactive; he pastes any new key himself in
+  Settings, never in chat), real mailbox, real media engines,
+  Windows GUI/taskbar rendering (unproven in the Linux VM), live
+  mic Hindi dictation, phone mobile-quality retest.
+- Known quality residuals: small local (1B-class) model writes
+  1B-class code; composer still two-row/busier than ChatGPT's
+  single row; cold local first reply still seconds-scale. Protect
+  what the owner approved: answer speed and mobile.
+- Ethical references are defensive ADAPT, never skip and never
+  build the harmful form: jailbreak prompts → red-team probes of
+  Sangam's own guardrails; humanizer → writing/paraphrase tool, not
+  detector evasion; reverse-skill → defensive security analysis.
+  Autonomous exploitation and AI-detection evasion are never built.
+
+## 8. Gates that stand until the owner overrides them
+
+- **Push only on a fresh explicit owner instruction, each time.**
+  No standing permission. Snapshot pushes compress history; explain
+  once, make chunks as large as possible, warn about approval cards.
+- **ZIP/packaging only on the owner's fresh word** for that
+  delivery. Desktop app in its own window, browser must not open,
+  no browser fallback; **no fake `.exe`** (§5).
+- **First-run verification before any completion/ZIP claim**: test
+  the built/frozen app's first open and main journeys, not only
+  unit tests.
+- No API keys in chat or records; keys encrypted at rest (Fernet,
+  `MASTER_KEY` in `.env`), never in settings exports.
+- Flagged decisions (§7) and language expansion wait for his word.
+- No zero-defect / perfect claim; owner retest is the real proof.
+
+## 9. Design laws (read `DESIGN.md` before any UI work)
+
+- Paper-and-chalk soul: warm paper ground, ink-dark alternative, one
+  marigold accent, calm whitespace, comfortable type/hit areas.
+  Welcome: pure welcome first (empty chalk background default; dry
+  chalk Sri Krishna teaching the Bhagavad Gita is the locked heart;
+  God images are the secondary Devotional option) → click → login;
+  Namaste + daily shloka; light paper theme.
+- **Minimalistic, clean, premium, no AI slop**: no purple/indigo
+  gradients, glassmorphism, glow, decorative blobs, animated
+  backgrounds, emoji icons, grey-on-white body text, identical
+  stat-card walls. Motion explains, never decorates; reduced-motion
+  respected. Must not look AI-generated.
+- **Plain language first, developer depth one click deeper.**
+  Beginners to developers. Every control in its deliberate place,
+  nothing random; measured reference study before rebuilding a
+  surface.
+- Chat output is **transparent — no white box, no black box, reply
+  directly on the background.** Thinking expands showing real steps
+  (Connecting → Thinking), never fake reasoning. Typed prompt is
+  **never lost** (draft preserved on failure/reload, cleared on
+  success). Length-limit replies offer Continue and code must be
+  complete/runnable, with plain Run errors.
+- Sidebar law: New chat + Search + history + profile only; every
+  removed destination keeps a verified surviving path (tabs,
+  palette, profile menu). Transparent tab bar; artifacts right-side
+  panel; background/theme everywhere; full customization **within
+  Sangam's identity — no full redesign** (only a part rebuilt if
+  truly needed). WCAG AA contrast measured from computed styles;
+  focus never colour alone.
+- Reference UI kits are mechanism/design only in Sangam tokens;
+  Python/vanilla JS stay; no kit names/branding in the UI.
+
+## 10. Safety rules inside Sangam (never weaken)
+
+- **Email never auto-sends** (drafts + approval; no send tool for
+  agents). **AI-drafted automations never auto-activate** (start
+  paused). Agent actions need **approval on delete / publish /
+  spend** (and message/deploy/automation twins); reads are allowed.
+- Credential reads are blocked for agents; secrets are scrubbed
+  from outputs/logs; provider keys encrypted at rest.
+- Guarded execution: sandbox for code runs, Docker isolation where
+  available and a plain warning where not; scrypt hashing,
+  HTTP-only cookies, CSRF, login lockout, rate limiting, security
+  headers, optional TOTP; phone pairing opt-in, same-Wi-Fi, host
+  approval, revocable tokens, LAN TLS optional/off by default.
+- Honest refusals in plain words when no engine/key/model is
+  configured — never fake output, reasoning, voice, or results.
+  Uncited research claims are refused rather than presented as fact.
+
+## 11. Reference projects — how to use the 122
+
+Full list, duplicates and credit pointers:
+`docs/planning/ALL_GIVEN_LINKS.md`. Standing rule: every given
+project/link at the same priority; verify live first; understand,
+then adapt what genuinely improves Sangam (copying code is allowed
+only after understanding it, and only where the licence allows —
+mechanism/design where pasting would trap Sangam in another
+licence); credit in the register/notices; keep other projects'
+names/branding out of Sangam. Paid = study only; copyleft =
+mechanism only; same-feature variants compared, best picked or
+combined. Big-app references (ChatGPT/Claude/Muse/Grok/Gemini/
+DeepSeek/Copilot/Codex, Open WebUI, locally-uncensored) are studied
+feature-by-feature the same way (REQ-B).
+
+## 12. Next steps (at writing)
+
+1. Finish Phase 51 batch 18 (all agents), coordinator seam merge,
+   first-load pin re-based to measured truth, seam tests.
+2. Frozen/desktop first-open + main-journey verification (the
+   blocked D leg) before any ZIP claim; then the owner-ordered ZIP
+   (planned 2026-12-20 22:00–23:00 IST) with the one Windows build
+   line stated plainly. No push without his fresh word.
+3. Continue Phase 51 premium-perfect depth: features working
+   perfect (chat/Thinking/voice dictation, analyze, code complete,
+   documents/office, automation, media, mobile QR) with customer
+   journeys per feature; honest Partial closure attempts only with
+   real live legs (SG-0184/SG-0189 live providers, SG-0676 voice
+   engine, SG-0095 stays by re-decision).
+4. Then Phase 52 full customization within identity (no redesign),
+   building on "Design your Sangam" presets/saved themes/true reset.
+5. Later, only on owner word: Jarvis two-way depth, live conference
+   (future-only), language expansion, flagged decisions.
+
+## 13. How another AI refines Sangam and returns work to Muse
+
+1. **Start from truth**: read `RESUME.md` head, this file,
+   `PHASE51-PLAN.md`, the exact requirement rows / REQ file for the
+   task, and `DESIGN.md` before UI work. Note the base commit you
+   start from; work in your own worktree/branch off it (§6).
+2. **Scope honestly**: one batch, named files, no unrelated edits,
+   no `RESUME.md`/`CHANGELOG.md` edits (coordinator seam), never
+   stage `.venv-linux`/runtime data/secrets.
+3. **Verify like a customer**: reproduce the defect first, fix,
+   retest end-to-end (small local model + no model + live provider
+   only if a real key/engine exists), run focused tests +
+   neighbours via the isolated runner, prove new tests non-vacuous
+   where practical, check first-load budget and frontend parse.
+   For built software, first-open + main journeys (§5/§8).
+4. **Record evidence** in your batch record
+   (`docs/planning/phase51/P51B<N>-<agent>.md` or the named record):
+   base commit, files changed, what was checked/fixed, exact test
+   commands and numbers (passed/genuine/skipped, delta vs full),
+   probes/journeys, what was **not** run and why, honest residuals,
+   credit rows added (register + notices) for any reference used.
+5. **Commit scoped** with the batch prefix; report back: commit
+   hash, branch/worktree, files, evidence numbers, residuals,
+   anything blocked (first line if blocked). Do not push, ZIP, or
+   claim perfect — the coordinator merges, updates
+   `RESUME.md`/`CHANGELOG.md`/traceability/ARCHITECTURE, re-bases
+   pins, and the owner retests on laptop/phone.
+6. **Never**: invent a URL, count, test result, licence, or owner
+   instruction; round a Partial up; fake reasoning/voice/exe;
+   weaken a safety rule (§10); add another project's branding;
+   delete history records or user data to tidy up.
