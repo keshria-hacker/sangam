@@ -1781,8 +1781,9 @@ def _quantity_chem_pi(cleaned: str) -> str:
     # those stayed words beside "dedh mahaashankh".
     # P51B35-A: ASR writes crore as "karod"/"karor" (करोड़) —
     # "dedh karod" stayed words beside "dedh crore".
-    for _scale_word, _scale in (("hazaar", 1000),
-                                ("lakh", 100000),
+    # P51B36-A: ASR drops/doubles vowels: "hazar"/"laakh" likewise.
+    for _scale_word, _scale in (("(?:hazaar|hazar)", 1000),
+                                ("(?:lakh|laakh)", 100000),
                                 ("(?:crore|karod|karor)", 10000000),
                                 ("arab", 1000000000),
                                 ("kharab", 100000000000),
