@@ -1,10 +1,11 @@
 # Sangam — complete handover
 
 Written 2026-12-20 (Phase 51 batch 18, agent F); updated batches
-19–22 (agent F), swarm H, and batch 26 (agent F) at base HEAD
-`d058663a` (branch `integration/full-program`, batches 1–25
-merged incl. desktop hang fix, batch 24 A–G, swarm merges and
-batch 25 snake anti-loop + auth-first shortcut gate). Owner
+19–22 (agent F), swarm H, batch 26 and batch 27 (agent F)
+at base HEAD `c08ef28a` (branch `integration/full-program`,
+batches 1–26 merged incl. desktop hang fix, batch 24 A–G,
+swarm merges, batch 25 snake anti-loop + auth-first shortcut
+gate, batch 26 A–G with live snake 3/3 stop+compiles). Owner
 deadline 2026-12-21 18:00 IST; NO ZIP until near deadline after
 proof, no push without his fresh word. This file is the
 complete handover for another AI agent (or a new session) to refine
@@ -58,7 +59,7 @@ Consequences that shape every decision:
   at writing). The 4 Partials stay Partial honestly (§7).
 - Phases 15–50 complete; fix-and-perfect rounds 1–50 complete;
   after-round-50 docs/cleanup/ZIP delivered; **Phase 51 in progress**
-  (batches 1–25 merged; batch 23 seam `d16ddb54`, hang fix
+  (batches 1–26 merged; batch 23 seam `d16ddb54`, hang fix
   `7e9753a6`, batch 24 A–G, batch 25 `d058663a` tiny-model
   anti-loop snake fix + auth-first shortcut gate — see below).
   Phase 51 order (engineer decision, delegated): **features working
@@ -77,7 +78,7 @@ Consequences that shape every decision:
   111 route modules in `mainfiles/backend/api_routes/`, 188 tables,
   197 frontend JS files (excludes `sw.js`), 77 Alembic revisions
   (single head `f17spd1a2b3c4`), first-load pin
-  454,592 / 455,000 B gz (batch 25), 1,354
+  454,592 / 455,000 B gz (batch 26), 1,354
   `/api` routes (README/ARCHITECTURE §13.2). Test files 1,066.
   Suite evidence is delta-verified/reconciled, never a single green
   full run (split-run artifacts in this VM) — state it that way.
