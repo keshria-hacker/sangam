@@ -1,11 +1,11 @@
 # Sangam — complete handover
 
 Written 2026-12-20 (Phase 51 batch 18, agent F); updated batches
-19–22 (agent F), swarm H, batch 26 and batch 27 (agent F)
-at base HEAD `c08ef28a` (branch `integration/full-program`,
-batches 1–26 merged incl. desktop hang fix, batch 24 A–G,
+19–22 (agent F), swarm H, batches 26–28 (agent F)
+at base HEAD `a4c375d8` (branch `integration/full-program`,
+batches 1–27 merged incl. desktop hang fix, batch 24 A–G,
 swarm merges, batch 25 snake anti-loop + auth-first shortcut
-gate, batch 26 A–G with live snake 3/3 stop+compiles). Owner
+gate, batches 26–27 A–G with live snake 3/3 stop+compiles). Owner
 deadline 2026-12-21 18:00 IST; NO ZIP until near deadline after
 proof, no push without his fresh word. This file is the
 complete handover for another AI agent (or a new session) to refine
