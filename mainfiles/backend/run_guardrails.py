@@ -2117,6 +2117,26 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "Sending a message, an OTP or starting a call is "
         "hard to undo — confirm the recipient first.",
     ),
+    (
+        # P51B26-E: PayPal payouts (money out), Brevo
+        # transactional SMS and Kaleyra alerts POSTs were
+        # allow-tier beside covered PayPal orders / Brevo
+        # email / Kaleyra messages twins. Reads stay allowed.
+        "shell-guard/message-spend-b26",
+        re.compile(
+            r"\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:api-m\.paypal\.com/[^;&|]*/payments/payouts\b"
+            r"|api\.brevo\.com/[^;&|]*/transactionalSMS\b"
+            r"|api-alerts\.kaleyra\.com\b)"
+            r"[^;&|]*(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)[^;&|]*"
+            r"(?:api-m\.paypal\.com/[^;&|]*/payments/payouts\b"
+            r"|api\.brevo\.com/[^;&|]*/transactionalSMS\b"
+            r"|api-alerts\.kaleyra\.com\b)"),
+        "Sending money or a message is hard to undo — "
+        "confirm the recipient first.",
+    ),
 ]
 
 # P51B2-C: safe mentions (one echo/grep/cat segment, no
