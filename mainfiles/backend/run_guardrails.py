@@ -2455,6 +2455,27 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "Sending PayPal risk or invoice-template data out "
         "— confirm first.",
     ),
+    (
+        # P51B42-E: PayPal identity/openidconnect/tokens and
+        # notifications/verify-webhook-signature POSTs were
+        # allow-tier (probed live). Reads stay allowed.
+        "shell-guard/message-spend-b42",
+        re.compile(
+            r"\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"api(?:-m)?\.paypal\.com/[^;&|]*/"
+            r"(?:identity/openidconnect/tokens|"
+            r"notifications/verify-webhook-signature)"
+            r"(?:/[^;&|]*)?\b"
+            r"[^;&|]*(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)[^;&|]*"
+            r"api(?:-m)?\.paypal\.com/[^;&|]*/"
+            r"(?:identity/openidconnect/tokens|"
+            r"notifications/verify-webhook-signature)"
+            r"(?:/[^;&|]*)?\b"),
+        "Sending PayPal identity or webhook-check data out "
+        "— confirm first.",
+    ),
 ]
 
 # P51B2-C: safe mentions (one echo/grep/cat segment, no
