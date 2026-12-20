@@ -185,7 +185,9 @@ _MONEY_RE = re.compile(
     r"|\s?" + _HINDI_RUPEE + r")?"
     r"|\b" + _AMOUNT + r"\s?(?:USD|EUR|GBP|INR|" + _ROMAN_RUPEE
     + r"|dollars?|euros?|pounds?)(?:\s+(?:only|matra|मात्र))?\b"
-    r"|\b\d+(?:\.\d+)?\s?(?:lakh|lakhs|crore|crores)"
+    # P51B14-B: "1.5 hazaar rupaye" extracted as nothing
+    # while "1.5 lakh" / "1.5 हजार" counted.
+    r"|\b\d+(?:\.\d+)?\s?(?:lakh|lakhs|crore|crores|hazaar|hazar)"
     r"(?:\s?" + _ROMAN_RUPEE + r")?\b"
     # thousand/hundred are plain quantities too ("5 hundred
     # people"), so those need the rupee word.
@@ -279,7 +281,16 @@ _MONEY_WORD_RE = re.compile(
     r"(?:\s+(?:only|matra|मात्र))?\b"
     r"|\b" + _ROMAN_RUPEE + r"\s+" + _ROMAN_WORD_AMOUNT
     + r"\s+(?:hundred|thousand|lakh|lac|crore|hazaar|hazar|sau)"
-    r"(?:\s+(?:only|matra))?\b",
+    r"(?:\s+(?:only|matra))?\b"
+    # P51B14-B: "paanch sau pachaas rupaye" / "five hundred
+    # fifty rupees" extracted as the contained "pachaas
+    # rupaye" — a smaller amount than stated; Analyze/the
+    # sheet read the sum. The rupee word must close it.
+    r"|\b" + _ROMAN_WORD_AMOUNT
+    + r"\s+(?:sau|hundred)\s+" + _ROMAN_WORD_AMOUNT
+    + r"\s+" + _ROMAN_RUPEE + r"(?:\s+(?:only|matra))?\b"
+    r"|" + _HINDI_WORD_NUM + r"\s+सौ\s+" + _HINDI_WORD_NUM
+    + r"\s+" + _HINDI_RUPEE + r"(?:\s+(?:मात्र|only))?",
     re.IGNORECASE)
 # P51B10-B: Hindi fraction amounts — "डेढ़ लाख रुपये" (1.5 lakh),
 # "ढाई हजार", "सवा लाख", "आधा लाख", "पौने दो लाख" (1.75 lakh),
@@ -307,12 +318,12 @@ _MONEY_FRACTION_RE = re.compile(
     # and the sheet counted it. sau/hundred need the rupee
     # word, as with सौ.
     r"|\b(?:(?:dedh|dhai|aadha|sava(?:\s+" + _ROMAN_WORD_NUM
-    + r")?)\s+|(?:paune|sadhe)\s+" + _ROMAN_WORD_NUM + r"\s+)"
+    + r")?)\s+|(?:paune|sadhe|sade|saadhe)\s+" + _ROMAN_WORD_NUM + r"\s+)"
     r"(?:(?:lakh|lac|crore|hazaar|hazar)"
     r"(?:\s+" + _ROMAN_RUPEE + r")?"
     r"|thousand\s+" + _ROMAN_RUPEE + r")\b"
     r"|\b(?:(?:dedh|dhai|aadha|sava(?:\s+" + _ROMAN_WORD_NUM
-    + r")?)\s+|(?:paune|sadhe)\s+" + _ROMAN_WORD_NUM + r"\s+)"
+    + r")?)\s+|(?:paune|sadhe|sade|saadhe)\s+" + _ROMAN_WORD_NUM + r"\s+)"
     r"(?:sau|hundred)\s+" + _ROMAN_RUPEE + r"\b"
     r"|\b(?:dedh|dhai|sava|aadha)\s+" + _ROMAN_RUPEE + r"\b",
     re.IGNORECASE)
@@ -639,23 +650,17 @@ def summarize(text: str, style: str = "medium", format: str = "paragraph") -> di
     }
 
 
-def extract_entities(text: str) -> dict:
-    """Deterministic entity scan: dates, emails, money, percentages."""
-    def unique(pattern: re.Pattern[str]) -> list[str]:
-        # First-seen order, set membership (P18-PERF: the list scan was
-        # O(n^2) — 10k unique e-mails cost 0.73 s CPU).
-        seen: list[str] = []
-        known: set[str] = set()
-        for match in pattern.findall(text or ""):
-            value = match if isinstance(match, str) else match[0]
-            if value not in known:
-                known.add(value)
-                seen.append(value)
-        return seen
+_SCALE_RANKS = (("crore", 10_000_000), ("करोड़", 10_000_000),
+                ("lakh", 100_000), ("lac", 100_000),
+                ("लाख", 100_000), ("hazaar", 1_000),
+                ("hazar", 1_000), ("thousand", 1_000),
+                ("हजार", 1_000), ("हज़ार", 1_000),
+                ("sau", 100), ("hundred", 100), ("सौ", 100))
 
-    # P51B10-B: a fraction amount owns its span — "पौने दो लाख
-    # रुपये" must not also yield the contained "दो लाख रुपये".
-    # Money is reported in document order.
+
+def _money_spans(text: str) -> list[tuple[int, int, str]]:
+    """Money spans in document order, contained readings dropped
+    and descending scale sums kept as the one amount stated."""
     found: list[tuple[int, int, str]] = [
         (m.start(), m.end(), m.group(0))
         for m in _MONEY_FRACTION_RE.finditer(text or "")]
@@ -672,8 +677,51 @@ def extract_entities(text: str) -> dict:
                    and other[0] <= item[0] and item[1] <= other[1]
                    and (other[1] - other[0]) > (item[1] - item[0])
                    for other in found)]
+    found.sort()
+    # P51B14-B: a descending scale sum ("do lakh pachaas
+    # hazaar rupaye", "1 lakh 50 thousand rupees", "दो लाख
+    # पचास हजार रुपये") was reported as two smaller amounts
+    # while Analyze/the sheet now read the one sum. Adjacent
+    # spans separated only by spaces, scales strictly
+    # descending, no rupee word closing the earlier part.
+    def rank(span: str) -> int:
+        low = span.lower()
+        return max((value for word, value in _SCALE_RANKS
+                    if word in low), default=0)
+
+    merged: list[tuple[int, int, str]] = []
+    for start, end, value in found:
+        if merged:
+            p_start, p_end, p_value = merged[-1]
+            gap = (text or "")[p_end:start]
+            if (gap and not gap.strip()
+                    and rank(p_value) > rank(value) > 0
+                    and not re.search(
+                        r"(?:rupees?|rupaye|रुपये|रुपए|only|मात्र)$",
+                        p_value, re.IGNORECASE)):
+                merged[-1] = (p_start, end,
+                              (text or "")[p_start:end])
+                continue
+        merged.append((start, end, value))
+    return merged
+
+
+def extract_entities(text: str) -> dict:
+    """Deterministic entity scan: dates, emails, money, percentages."""
+    def unique(pattern: re.Pattern[str]) -> list[str]:
+        # First-seen order, set membership (P18-PERF: the list scan was
+        # O(n^2) — 10k unique e-mails cost 0.73 s CPU).
+        seen: list[str] = []
+        known: set[str] = set()
+        for match in pattern.findall(text or ""):
+            value = match if isinstance(match, str) else match[0]
+            if value not in known:
+                known.add(value)
+                seen.append(value)
+        return seen
+
     money = list(dict.fromkeys(
-        value for _, _, value in sorted(found)))
+        value for _, _, value in _money_spans(text or "")))
     return {
         "dates": list(dict.fromkeys(_valid_dates(text or ""))),
         "emails": unique(_EMAIL_RE),
@@ -722,16 +770,9 @@ def _field_value(field: dict, text: str, lines: list[str],
         # not the contained "दो लाख रुपये"; earliest in the
         # text wins between the two shapes.
         for haystack in haystacks:
-            candidates = [m for m in (
-                _MONEY_FRACTION_RE.search(haystack),
-                _MONEY_RE.search(haystack),
-                _MONEY_WORD_RE.search(haystack)) if m]
-            if candidates:
-                raw = min(candidates,
-                          key=lambda m: (m.start(),
-                                         -(m.end() - m.start()))
-                          ).group(0)
-                return raw, raw
+            spans = _money_spans(haystack)
+            if spans:
+                return spans[0][2], spans[0][2]
         return None, None
     patterns = {
         "email": _EMAIL_RE,

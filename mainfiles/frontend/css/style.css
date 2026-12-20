@@ -7704,11 +7704,7 @@ body:not([data-pref-composer-density="compact"]) .composer-controls .pill-contro
 [dir="rtl"] .composer-popover.workspace-tune-panel{right:auto;left:0;}
 [dir="rtl"] .toast-container{right:auto;left:14px;}}
 
-/* P51B11-C: probe_p51b11_c_ui. Top banners (announcement, offline,
-   LAN) and the phone top bar sat in flow before a 100dvh shell, so
-   showing one pushed the composer below the fold (shell bottom 937
-   on a 900px screen; Send bottom 871 on an 844px phone). The shell
-   now takes exactly the space the bars leave. */
+/* P51B11-C: shell takes the space the top bars leave. */
 body{display:flex;flex-direction:column}
 .app-shell{flex:1 1 auto;min-height:0;height:auto}
 .announcement-banner,.offline-banner,.lan-banner,.mobile-topbar{flex:none}
@@ -7722,3 +7718,9 @@ body{display:flex;flex-direction:column}
 @media (max-width:900px){
 .toast-container{top:calc(var(--chrome-bottom,104px) + 8px)}
 .sidebar{position:absolute;top:0;bottom:0}}
+
+/* P51B14-C: <=311px wrap; nowrap row clipped Send (right 305). */
+@media (max-width:311px){
+body .composer-controls:has(>[data-format-toggle]){flex-wrap:wrap}
+.composer-controls:has(>[data-format-toggle]) .model-selector{flex:1 1 96px}
+.composer-controls #micBtn{margin-left:auto}}

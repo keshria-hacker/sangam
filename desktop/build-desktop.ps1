@@ -33,6 +33,11 @@ function Wait-BeforeClose {
 # Move them aside first and put them back after, on failure too.
 $PreserveDir = Join-Path $Root "dist\.sangam-preserved"
 function Restore-UserData {
+    # Returns $true only when nothing is left in the preserve folder.
+    # The old version swallowed Move-Item errors and the build then
+    # said Done while SangamData still sat hidden in
+    # dist\.sangam-preserved and the app opened empty.
+    $Ok = $true
     if (Test-Path $PreserveDir) {
         $DistApp = Join-Path $Root "dist\Sangam"
         if (-not (Test-Path $DistApp)) {
@@ -44,9 +49,14 @@ function Restore-UserData {
             if ((Test-Path $Saved) -and -not (Test-Path $Target)) {
                 try { Move-Item $Saved $Target -ErrorAction Stop } catch { }
             }
+            if (Test-Path $Saved) {
+                Write-Host "WARNING: $Item could not be put back into dist\Sangam. It is safe in $Saved - move it into dist\Sangam yourself, then open Sangam."
+                $Ok = $false
+            }
         }
         Remove-Item $PreserveDir -ErrorAction SilentlyContinue
     }
+    return $Ok
 }
 function Preserve-UserData {
     $DistApp = Join-Path $Root "dist\Sangam"
@@ -74,7 +84,7 @@ function Preserve-UserData {
 }
 
 function Fail([string]$Message) {
-    Restore-UserData
+    $null = Restore-UserData
     Write-Log ""
     Write-Log "BUILD FAILED: $Message"
     Write-Log "Full log saved here: $Log"
@@ -200,7 +210,9 @@ foreach ($Needed in @("_internal\frontend\index.html",
     }
 }
 
-Restore-UserData
+if (-not (Restore-UserData)) {
+    Fail "The app built, but your SangamData/.env could not be put back (see the warning above). Nothing was deleted."
+}
 Write-Log ""
 Write-Log "Done. Your desktop app is here:"
 Write-Log "  dist\Sangam\Sangam.exe"

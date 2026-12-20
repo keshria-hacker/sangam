@@ -454,6 +454,14 @@ _SECRET_PATTERNS = [
     re.compile(r"\brpa_[A-Za-z0-9]{20,}"),
     re.compile(r"\b(?:ak|as)-(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{24,}"),
     re.compile(r"\bsb_secret_[A-Za-z0-9_\-]{20,}"),
+    # P51B14-E: bare shapes that rode through both lists —
+    # Adyen AQE, Alpaca PK, Brave BSA, OneSignal
+    # os_v2_app_ and Flagsmith ser. keys. Mirrored exactly.
+    re.compile(r"\bAQE(?=[A-Za-z0-9+/=_-]*\d)[A-Za-z0-9+/=_-]{40,}"),
+    re.compile(r"\bPK(?=[A-Z0-9]*\d)[A-Z0-9]{16,}\b"),
+    re.compile(r"\bBSA(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{24,}"),
+    re.compile(r"\bos_v2_app_[A-Za-z0-9_-]{20,}"),
+    re.compile(r"\bser\.(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{24,}"),
     # P51B7-E: bare shapes that rode through — Google's new
     # AQ. Gemini key, Databricks dapi PAT, Brevo xkeysib-,
     # PostHog phx_ personal key, LaunchDarkly sdk- and

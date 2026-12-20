@@ -158,7 +158,11 @@ async def connector_authorize(name: str, request: Request, user=Depends(get_curr
     if not definition.configured:
         raise HTTPException(
             status_code=422,
-            detail=f"Connector {name} is not configured: set {definition.client_id_env} and {definition.client_secret_env}",
+            # P51B14-B: the customer clicking Connect was told
+            # raw environment-variable names; plain next step.
+            detail=(f"The {name} connection is not set up on "
+                    "this Sangam yet — its client ID and "
+                    "secret need to be added first."),
         )
     redirect_uri = str(request.base_url).rstrip("/") + f"/api/connectors/{name}/callback"
     state = make_state(name, user.id)

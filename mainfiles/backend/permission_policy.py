@@ -1011,7 +1011,27 @@ DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
             r"|\bheroku\s+auth:token\b|\bfly(?:ctl)?\s+auth\s+token\b"
             r"|\bdocker-credential-[\w-]+\s+get\b"
             r"|\bdiskutil\s+(?:erase\w*|secureErase)\b"
-            r"|\btmutil\s+delete\b"),
+            r"|\btmutil\s+delete\b"
+            # P51B14-E: the next credential twins — reading
+            # ~/.terraformrc (registry token; the
+            # credentials.tfrc.json twin), the AWS SSO token
+            # cache and the GNOME keyring file (the keychain
+            # twin), keepassxc-cli show/export/clip (the
+            # pass show twin), op document get, consul/
+            # nomad/etcd kv get (the vault read twin),
+            # pulumi --show-secrets, and age -d decrypting a
+            # secret file (the sops -d twin). Listing names
+            # (ls of the cache dir, keepassxc ls, consul kv
+            # list) stays allowed.
+            r"|\b(?:cat|head|tail|strings|base64|xxd|od|cp|mv)\b"
+            r"[^;&|]*(?:\.terraformrc\b|\.aws/sso/cache/"
+            r"|\.local/share/keyrings/)"
+            r"|\bkeepassxc-cli\s+(?:show|export|clip)\b"
+            r"|\bop\s+document\s+get\b"
+            r"|\bconsul\s+kv\s+get\b|\bnomad\s+var\s+get\b"
+            r"|\betcdctl\s+get\b"
+            r"|\bpulumi\s+config\b[^;&|]*--show-secrets\b"
+            r"|\bage\s+(?:-d|--decrypt)\b"),
         "Fetching or uploading a secret would hand it to the "
         "model, the transcript or a remote host. It is never "
         "an agent action.",

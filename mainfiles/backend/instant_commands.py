@@ -513,21 +513,71 @@ def _parse_spoken_arithmetic(low: str) -> dict[str, Any] | None:
             return {"command": "calculate",
                     "expression": f"({amount})-(({rate}/100)*({amount}))"}
         return None
+    # P51B14-B: "1000 ka 18 percent GST jodkar kitna hoga"
+    # and "1000 me se 10 percent kam kitna bachega" fell
+    # through while "1000 plus 18 percent GST" / "10 percent
+    # off 1000" answered. Rate stated, sum exact.
+    gst_jodkar = re.fullmatch(
+        r"(.+?)\s+(?:ka|par)\s+(.+?)\s*(?:%|percent|pratishat)"
+        r"\s+gst\s+jodkar\s+kitna(?:\s+(?:hoga|hai))?", low)
+    if gst_jodkar:
+        amount = _number_value(re.sub(
+            r"\s+(?:rupees?|rupaye|रुपये|रुपए)$", "",
+            gst_jodkar.group(1)))
+        rate = _number_value(gst_jodkar.group(2))
+        if amount is not None and rate is not None:
+            return {"command": "gst_calc", "rate": float(rate),
+                    "amount": float(amount)}
+        return None
+    pct_kam = re.fullmatch(
+        r"(.+?)\s+me(?:in)?\s+se\s+(.+?)\s*"
+        r"(?:%|percent|pratishat)\s+kam\s+kitna\s+"
+        r"(?:bachega|bache|hoga|hai)", low)
+    if pct_kam:
+        amount = _number_value(re.sub(
+            r"\s+(?:rupees?|rupaye|रुपये|रुपए)$", "",
+            pct_kam.group(1)))
+        rate = _number_value(pct_kam.group(2))
+        if amount is not None and rate is not None:
+            return {"command": "calculate",
+                    "expression": f"({amount})-(({rate}/100)*({amount}))"}
+        return None
+    # P51B14-B: temperature in Hinglish — "100 fahrenheit
+    # kitna celsius hota hai", "37 degree celsius fahrenheit
+    # me kitna" — fell through while "100 fahrenheit to
+    # celsius" answered exactly.
+    temp_hindi = re.fullmatch(
+        r"(-?[\d,]+(?:\.\d+)?)\s*(?:degree\s+)?"
+        r"(fahrenheit|celsius|kelvin)\s+"
+        r"(?:kitna\s+|me(?:in)?\s+kitna\s+)?"
+        r"(fahrenheit|celsius|kelvin)"
+        r"(?:\s+me(?:in)?)?(?:\s+kitna)?"
+        r"(?:\s+(?:hota\s+hai|hoga|hai))?", low)
+    if temp_hindi and temp_hindi.group(2) != temp_hindi.group(3):
+        return {"command": "convert", "explicit": True,
+                "text": f"{temp_hindi.group(1).replace(',', '')} "
+                        f"{temp_hindi.group(2)} to "
+                        f"{temp_hindi.group(3)}"}
     # P51B13-B: compound units — "1 ghanta 30 minute kitne
     # minute", "2 kilo 500 gram kitne gram" — fell through
     # while each single conversion worked.
     compound_unit = re.fullmatch(
         r"([\d,]+(?:\.\d+)?)\s+(ghanta|ghante|hour|hours|"
-        r"kilo|kg|liter|litre|l)\s+([\d,]+(?:\.\d+)?)\s+"
-        r"(minute|minutes|gram|grams|ml)\s+kitne\s+"
-        r"(minute|minutes|gram|grams|ml)(?:\s+hote\s+hain)?",
+        # P51B14-B: "5 feet 6 inch kitne cm hote hain" fell
+        # through while "5 feet 6 inches in cm" answered.
+        r"kilo|kg|liter|litre|l|feet|foot)\s+"
+        r"([\d,]+(?:\.\d+)?)\s+"
+        r"(minute|minutes|gram|grams|ml|inch|inches)\s+kitne\s+"
+        r"(minute|minutes|gram|grams|ml|cm|inch|inches)"
+        r"(?:\s+hote\s+hain)?",
         low)
     if compound_unit:
         pairs = {("ghanta", "minute"): 60, ("ghante", "minute"): 60,
                  ("hour", "minute"): 60, ("hours", "minute"): 60,
                  ("kilo", "gram"): 1000, ("kg", "gram"): 1000,
                  ("liter", "ml"): 1000, ("litre", "ml"): 1000,
-                 ("l", "ml"): 1000}
+                 ("l", "ml"): 1000,
+                 ("feet", "inch"): 12, ("foot", "inch"): 12}
         big = compound_unit.group(2)
         small = compound_unit.group(4).rstrip("s")
         target = compound_unit.group(5).rstrip("s")
@@ -537,6 +587,11 @@ def _parse_spoken_arithmetic(low: str) -> dict[str, Any] | None:
             b = compound_unit.group(3).replace(",", "")
             return {"command": "calculate",
                     "expression": f"({a})*{factor}+({b})"}
+        if factor and small == "inch" and target == "cm":
+            a = compound_unit.group(1).replace(",", "")
+            b = compound_unit.group(3).replace(",", "")
+            return {"command": "calculate",
+                    "expression": f"(({a})*{factor}+({b}))*2.54"}
         return None
     par_money = re.fullmatch(
         r"(.+?)\s+par\s+(.+?)\s*(?:%|percent)\s+"
@@ -849,12 +904,16 @@ def _hindi_number_phrase(tokens: list[str]) -> float | None:
     frac, rest = None, tokens
     if tokens[0] in _HINDI_FRACTIONS:
         frac, rest = _HINDI_FRACTIONS[tokens[0]], tokens[1:]
-    elif tokens[0] in ("sadhe", "साढ़े", "paune", "पौने") \
+    # P51B14-B: "sade teen lakh kitna hota hai" — the typed
+    # spellings of साढ़े were missing from the phrase reader.
+    elif tokens[0] in ("sadhe", "sade", "saadhe", "साढ़े",
+                       "paune", "पौने") \
             and len(tokens) >= 2:
         unit = _HINDI_NUMBERS.get(tokens[1])
         if unit is None or not 1 <= unit <= 99:
             return None
-        frac = unit + 0.5 if tokens[0] in ("sadhe", "साढ़े") \
+        frac = unit + 0.5 if tokens[0] in (
+            "sadhe", "sade", "saadhe", "साढ़े") \
             else unit - 0.25
         rest = tokens[2:]
     if frac is not None:
@@ -960,10 +1019,16 @@ def _parse_hindi_arithmetic(low: str) -> dict[str, Any] | None:
                     "expression": f"({value}){op}"}
         return None
     ka_pct = re.fullmatch(
-        r"(.+?)\s+(?:ka|का)\s+(.+?)\s*(?:%|percent|pratishat|प्रतिशत)",
+        r"(.+?)\s+(?:ka|का)\s+(.+?)\s*(?:%|percent|pratishat|प्रतिशत)"
+        # P51B14-B: "500 rupaye ka 10 percent kitna" fell
+        # through while "500 ka 10 percent" answered — the
+        # rupee word and the kitna tail were not accepted.
+        r"(?:\s+kitna(?:\s+(?:hota\s+hai|hoga|hai))?)?",
         " ".join(tokens))
     if ka_pct:
-        base = _number_value(ka_pct.group(1))
+        base = _number_value(re.sub(
+            r"\s+(?:rupees?|rupaye|रुपये|रुपए)$", "",
+            ka_pct.group(1)))
         pct = _number_value(ka_pct.group(2))
         if pct is None:
             hindi = _hindi_number_phrase(ka_pct.group(2).split())
@@ -3287,7 +3352,9 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
         # din" fell through while the km/litre forms worked.
         r"meters|मीटर|kg|kilo|किलो|litre|litres|liter|liters|लीटर|cm|centimeter|centimeters|सेंटीमीटर|feet|foot|"
         r"फुट|फ़ुट|ghante|ghanta|minute|minutes|hafte|hafta|din) "
-        r"(?:me|mein|में) (?:kitne|कितने) "
+        # P51B14-B: "2.5 kilo kitne gram" (no "me") fell
+        # through while "2 kilo me kitne gram" answered.
+        r"(?:(?:me|mein|में) )?(?:kitne|कितने) "
         r"(meter|meters|मीटर|cm|centimeter|सेंटीमीटर|gram|grams|"
         r"ग्राम|ml|millilitre|मिलीलीटर|inch|inches|इंच|second|"
         r"seconds|din|ghante|minute|minutes)"
@@ -3311,7 +3378,10 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     # through while digit forms answered instantly.
     unit_word48h = re.fullmatch(
         r"(aadha|dedh|dhai|आधा|डेढ़|ढाई|sava|सवा|paune|पौने|"
-        r"sadhe|साढ़े|ek|do|teen|chaar|paanch|एक|दो|तीन|चार|पाँच)"
+        # P51B14-B: "sade teen ghante kitne minute" — the
+        # typed spelling of साढ़े was missing here too.
+        r"sadhe|sade|saadhe|साढ़े|ek|do|teen|chaar|paanch|"
+        r"एक|दो|तीन|चार|पाँच)"
         r"(?: (do|teen|chaar|दो|तीन|चार))?"
         r" (kilo|kg|किलो|liter|litre|लीटर|ghante|ghanta|घंटे|घंटा|"
         r"hafte|hafta|हफ़्ते|हफ्ते|din|दिन)"
@@ -3326,7 +3396,8 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
                     "teen": 3, "तीन": 3, "chaar": 4, "चार": 4,
                     "paanch": 5, "पाँच": 5}
         _off48h = {"sava": 0.25, "सवा": 0.25, "paune": -0.25,
-                   "पौने": -0.25, "sadhe": 0.5, "साढ़े": 0.5}
+                   "पौने": -0.25, "sadhe": 0.5, "sade": 0.5,
+                   "saadhe": 0.5, "साढ़े": 0.5}
         _small48h = {"do": 2, "दो": 2, "teen": 3, "तीन": 3,
                      "chaar": 4, "चार": 4}
         _h48h, _m48h = unit_word48h.group(1), unit_word48h.group(2)
