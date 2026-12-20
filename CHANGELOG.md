@@ -1,5 +1,8 @@
 # Sangam changelog
 
+## Phase 51 batch 41 (2026-12-21, no ZIP — deadline 2026-12-21 18:00 IST)
+A-G: hazaara/lakha/crora dictation, plain hunt words, color-scheme cross-theme flip, garbage saved-geometry first-open guard, PayPal risk/templates ask, 122 docs re-based, verification probe 13/14 (snake 2/3 compiles, finish=stop x3). Tabs 368 PASS 0 FAIL, journeys 14/14 J13 clean, frozen fresh-copy first-open re-proved. First-load 454,613/455,000 (387B headroom). Counts 729/4/0.
+
 ## Phase 51 batch 40 (2026-12-21, no ZIP — deadline 2026-12-21 18:00 IST)
 A-G: araba/kharaba/neela dictation, plain hunt words, shadow-3/panel/lg cross-theme flip, garbage clamp-geometry resize guard, PayPal orders ask, 122 docs re-based, verification probe 14/14 (snake 3/3 compiles, finish=stop x3). Tabs 368 PASS 0 FAIL, journeys 14/14 J13 clean, frozen fresh-copy first-open re-proved. First-load 454,565/455,000 (435B headroom). Counts 729/4/0.
 
