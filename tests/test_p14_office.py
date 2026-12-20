@@ -206,7 +206,16 @@ def test_footnote_html_pdf_txt_and_md():
     assert "popular.[1]" in txt and "1. Tea note here." in txt
     assert "2. Coffee note here." in txt and "[^tea]" not in txt
     pdf = export_document("Report", _DOC, "doc", "pdf").data
-    assert b"Tea note here." in pdf and b"[^tea]" not in pdf
+    # P51B3-B: embedded-font PDF — assert on extracted text, not raw
+    # bytes (glyph IDs are not ASCII any more).
+    from io import BytesIO
+
+    from pypdf import PdfReader
+
+    pdf_text = "".join(
+        page.extract_text() or ""
+        for page in PdfReader(BytesIO(pdf)).pages)
+    assert "Tea note here." in pdf_text and "[^tea]" not in pdf_text
     # Markdown keeps the native syntax exactly (round-trip).
     md = export_document("Report", _DOC, "doc", "md").data.decode()
     assert "[^tea]: Tea note here." in md
