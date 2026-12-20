@@ -1084,8 +1084,22 @@ def clamp_to_screens(state: dict, screens) -> dict:
             continue
         if w > 0 and h > 0:
             rects.append((x, y, w, h))
-    if not rects:
+    if not rects or not isinstance(state, dict):
         return state
+    def _int(v, fallback):
+        # P51B41-D: garbage saved geometry ("wide"/None/NaN) raised
+        # ValueError/TypeError out of int() here on first open.
+        try:
+            return int(v) if not isinstance(v, bool) else fallback
+        except (TypeError, ValueError, OverflowError):
+            return fallback
+    state = dict(state)
+    state["width"] = _int(state.get("width"), DEFAULT_WIDTH)
+    state["height"] = _int(state.get("height"), DEFAULT_HEIGHT)
+    if state.get("x") is not None:
+        state["x"] = _int(state["x"], 0)
+    if state.get("y") is not None:
+        state["y"] = _int(state["y"], 0)
     if state.get("x") is None or state.get("y") is None:
         # First launch (or remember-window off): the OS centres the
         # window, but the default/saved SIZE was never checked
