@@ -634,6 +634,13 @@ _PAT_BLOCKED_MUTATION_PATTERNS = (
     # installing was session-only, previewing was not. Skill
     # reads/drafts and ordinary admin-lite writes unchanged.
     re.compile(r"^/skills/import/preview$"),
+    # P51B4-C: refreshing the skill registry audit rewrites the
+    # SHA-256 manifest — an operator attestation (the re-embed /
+    # run-verify precedent). A leaked admin-lite token could
+    # refresh it after skill files were tampered with, turning
+    # "mismatch" into recorded "ok". Reading the audit stays
+    # ordinary.
+    re.compile(r"^/skills/registry-audit$"),
 )
 
 # Extra writes the "chat" scope allows on top of read.

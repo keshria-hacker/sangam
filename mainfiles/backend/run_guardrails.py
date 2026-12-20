@@ -188,12 +188,19 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         # P51B3-C: an HTTP DELETE deletes a remote resource —
         # allow-tier while every other delete verb asked.
         # Reads (plain curl GET) stay allowed.
+        # P51B4-C: the same delete/overwrite under gh api /
+        # HTTPie, and PUT/PATCH overwrites, were allow-tier.
         "shell-guard/http-delete",
         re.compile(
-            r"\bcurl\b[^;&|]*(?:-X\s*|--request[= ])\s*DELETE\b"
-            r"|\bwget\b[^;&|]*--method[= ]DELETE\b"),
-        "Deleting a remote resource over HTTP is hard to undo "
-        "— confirm the URL first.",
+            r"\bcurl\b[^;&|]*(?:-X\s*|--request[= ])\s*"
+            r"(?:DELETE|PUT|PATCH)\b"
+            r"|\bwget\b[^;&|]*--method[= ](?:DELETE|PUT|PATCH)\b"
+            r"|\bgh\s+api\b[^;&|]*(?:-X\s*|--method[= ])\s*"
+            r"(?:DELETE|PUT|PATCH)\b"
+            r"|(?:^|[;&|]\s*)(?:https?)\s+(?:DELETE|PUT|PATCH)\s+"
+            r"https?://"),
+        "Deleting or overwriting a remote resource over HTTP "
+        "is hard to undo — confirm the URL first.",
     ),
     (
         # FIX31-BACKEND: storage destroy verbs (LVM/ZFS/btrfs/

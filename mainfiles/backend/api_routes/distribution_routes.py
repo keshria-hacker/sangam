@@ -1087,12 +1087,39 @@ async def export_package(payload: PackageExportIn,
 
 @router.post("/distribution/packages/import", status_code=201)
 async def import_package(payload: PackageImportIn,
+                         request: Request = None,
                          db: AsyncSession = Depends(get_db),
                          user=Depends(get_current_user)):
     try:
         items, verified = validate_package(payload.package)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    # P51B4-C: a notebook item's URL sources are ingested
+    # server-side on import (up to 200 fetches) — the notebook
+    # URL-source shape guard did not cover the package twin.
+    # A PAT may import agent/prompt/note packages, not aim
+    # Sangam's fetcher. Refused pre-effect, before any claim.
+    if request is not None:
+        from ..account_security import request_is_pat
+
+        if request_is_pat(request) and any(
+                isinstance(item, dict)
+                and item.get("kind") == "notebook"
+                and any(
+                    isinstance(source, dict)
+                    and source.get("kind") == "url"
+                    and str(source.get("context_mode") or "full")
+                    != "excluded"
+                    and str(source.get("ref") or "").strip()
+                    .startswith(("http://", "https://"))
+                    for source in (item.get("sources") or [])
+                    if isinstance(item.get("sources"), list))
+                for item in items):
+            raise HTTPException(
+                status_code=403,
+                detail="An API token cannot import a package "
+                       "with web-page sources — the owner "
+                       "imports those in a signed-in session.")
     # P40-AUTO-AGENT: one import per intent — a retry used to
     # duplicate every agent/prompt/notebook in the package.
     async def _produce():  # noqa: PLR0912, PLR0915 — moved import body

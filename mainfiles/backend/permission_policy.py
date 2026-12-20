@@ -123,6 +123,62 @@ _GIT_DEFAULT = (r"(?<![\w/-])(?:refs/heads/)?"
                 r"(?:main|master)(?![\w/-])")
 
 
+_ANSI_C_ESCAPES = {
+    "a": "\a", "b": "\b", "e": "\x1b", "E": "\x1b", "f": "\f",
+    "n": "\n", "r": "\r", "t": "\t", "v": "\v", "\\": "\\",
+    "'": "'", '"': '"', "?": "?",
+}
+
+
+def _decode_ansi_c(match: re.Match) -> str:
+    """Decode one bash ``$'...'`` body to the word it forms."""
+    body = match.group(1)
+    out: list[str] = []
+    i = 0
+    while i < len(body):
+        ch = body[i]
+        if ch != "\\" or i + 1 >= len(body):
+            out.append(ch)
+            i += 1
+            continue
+        nxt = body[i + 1]
+        if nxt == "x":
+            digits = ""
+            j = i + 2
+            while j < len(body) and len(digits) < 2 and \
+                    body[j] in "0123456789abcdefABCDEF":
+                digits += body[j]
+                j += 1
+            if digits:
+                out.append(chr(int(digits, 16)))
+                i = j
+                continue
+        if nxt in "01234567":
+            digits = ""
+            j = i + 1
+            while j < len(body) and len(digits) < 3 and \
+                    body[j] in "01234567":
+                digits += body[j]
+                j += 1
+            out.append(chr(int(digits, 8) & 0xFF))
+            i = j
+            continue
+        if nxt in ("u", "U"):
+            width = 4 if nxt == "u" else 8
+            digits = body[i + 2:i + 2 + width]
+            if len(digits) == width and all(
+                    c in "0123456789abcdefABCDEF" for c in digits):
+                try:
+                    out.append(chr(int(digits, 16)))
+                except ValueError:
+                    out.append(nxt)
+                i += 2 + width
+                continue
+        out.append(_ANSI_C_ESCAPES.get(nxt, nxt))
+        i += 2
+    return "".join(out)
+
+
 def normalize_shell_command(command: str) -> str:
     """P51B2-C: the spelling the shell actually executes.
 
@@ -133,11 +189,33 @@ def normalize_shell_command(command: str) -> str:
     match the raw text OR this normalised form (raw keeps
     Windows paths intact for the Windows patterns)."""
     text = command or ""
+    # P51B4-C: ANSI-C quoting decodes in word formation, so
+    # $'\\x72m' -rf / and r$'\\x6d' -rf / ran rm while every
+    # pattern saw an escape. Decode $'...' bodies first.
+    text = re.sub(r"\$'((?:\\.|[^'\\])*)'", _decode_ansi_c, text)
     # P51B3-C: $IFS/${IFS} is the quote-splice twin — the shell
     # word-splits on it, so rm${IFS}-rf${IFS}/ executed while
     # every pattern saw one glued word (classifier ask, policy
     # allow under automatic). It expands to whitespace here.
     text = re.sub(r"\$\{IFS\}|\$IFS(?![A-Za-z0-9_])", " ", text)
+    # P51B4-C: a simple brace list expands to separate words —
+    # {rm,-rf,/} is rm -rf / with no spaces typed. Only a
+    # comma list with no nesting/space is expanded, and only
+    # for gate matching; {/} (no comma) is a literal path.
+    def _brace(match: re.Match) -> str:
+        return " ".join(match.group(1).split(","))
+
+    text = re.sub(r"\{([^{}\s]*,[^{}\s]*)\}", _brace, text)
+    # P51B4-C: a literal assignment then $name runs the assigned
+    # word (x=rm; $x -rf /). Substitute simple literal values
+    # for gate matching; non-literal values are left alone.
+    assignments = dict(re.findall(
+        r"(?:^|[;&|]\s*)([A-Za-z_][A-Za-z0-9_]*)="
+        r"([A-Za-z0-9_./~-]+)(?=\s*(?:[;&|]|$))", text))
+    for name, value in assignments.items():
+        text = re.sub(
+            r"\$(?:\{" + re.escape(name) + r"\}|"
+            + re.escape(name) + r"(?![A-Za-z0-9_]))", value, text)
     previous = None
     while previous != text:
         previous = text
@@ -163,7 +241,11 @@ _CREDENTIAL_TARGET_RE = re.compile(
     r"keychain|password-store|hosts\.yml\b|"
     r"[-\w]+\.(?:pem|key)\b|"
     r"\$\{?[A-Za-z0-9_]*(?:SECRET|TOKEN|PASSWORD|PASSWD|"
-    r"API_?KEY|PRIVATE_?KEY|CREDENTIAL))")
+    r"API_?KEY|PRIVATE_?KEY|CREDENTIAL)|"
+    # P51B4-C: cmd.exe spells the same variable %NAME% —
+    # echo %OPENAI_API_KEY% was a "safe mention".
+    r"%[A-Za-z0-9_]*(?:SECRET|TOKEN|PASSWORD|PASSWD|"
+    r"API_?KEY|PRIVATE_?KEY|CREDENTIAL)[A-Za-z0-9_]*%)")
 
 
 def is_safe_mention_command(command: str) -> bool:
@@ -289,7 +371,8 @@ DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "destructive-bash/chmod-root",
         # FIX7-JARVIS: recursive chmod/chown on ~, a home
         # directory itself, or ./ bypassed the system-root list.
-        re.compile(r"\b(?:chmod|chown)\b[^;&|]*"
+        # P51B4-C: setfacl -R on /etc is the chmod -R twin.
+        re.compile(r"\b(?:chmod|chown|setfacl)\b[^;&|]*"
                    r"(?:-[a-zA-Z]*R[a-zA-Z]*|--recursive)\b[^;&|]*"
                    r"(?:^|[\s'\"])" + _CHMOD_TARGET
                    + r"(?:\s|;|$|'|\"|&)"),
@@ -901,6 +984,111 @@ DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "persistence or turning the firewall off is never an "
         "agent action. Do it by hand outside Sangam if you "
         "really mean it.",
+    ),
+    (
+        # P51B4-C: globbed command name — /bin/r? and r? expand
+        # to rm in command position; with recursive/force flags
+        # on a protected target that is rm -rf / spelled by the
+        # filesystem. Listing r? stays allowed.
+        "destructive-bash/globbed-rm-root",
+        re.compile(
+            r"(?:^|[;&|]\s*)(?:sudo\s+)?(?:/[\w.-]+/)?r[?*]"
+            r"(?:\s+[^;&|]*)?\s" + _RM_FLAG + r"[^;&|]*"
+            r"(?:^|[\s'\"])" + _RM_TARGET
+            + r"(?:\s|;|$|'|\"|&|\)|`)"),
+        "Use a scoped path instead (e.g. `rm -rf ./build`) and confirm "
+        "the directory listing first.",
+    ),
+    (
+        # P51B4-C: download-then-execute twins with no pipe —
+        # shell stdin redirected from process substitution
+        # (bash < <(curl …)), and an inline interpreter that
+        # both fetches and exec/evals the body. Fetching data
+        # without executing it stays ordinary work.
+        "destructive-bash/fetch-and-exec",
+        re.compile(
+            r"\b(?:sh|bash|zsh|dash)\s*<\s*<\s*\(\s*(?:curl|wget)\b"
+            r"|\b(?:python3?|node|ruby|perl|php)\b[^|]*"
+            r"\s-(?:c|e|r)\b"
+            r"(?=.*(?:urlopen|urlretrieve|requests\.get|fetch\s*\(|"
+            r"Net::HTTP|open-uri|"
+            r"file_get_contents\s*\(\s*['\"]https?://))"
+            r"(?=.*(?:\bexec\s*\(|\beval\s*\(|"
+            r"\.then\s*\(\s*eval\b))"),
+        "Downloading and running remote code runs unreviewed code. "
+        "Download it to a file, read it, then run it deliberately.",
+    ),
+    (
+        # P51B4-C: more Windows cradle/persistence/defence
+        # twins — PowerShell iwr|iex, regsvr32 /i:http,
+        # rundll32 javascript:, wmic shadowcopy delete, sc
+        # create, old netsh firewall/portproxy, Defender
+        # disable/exclusion, ri alias recursive delete,
+        # forfiles del, robocopy /MIR onto a protected
+        # destination (rsync --delete twin). Queries and a
+        # scoped mirror stay allowed.
+        "destructive-bash/windows-cradle-twins",
+        re.compile(
+            r"(?i)(?:^|[;&|]\s*)(?:cmd(?:\.exe)?\s+/c\s+)?"
+            r"(?:(?:powershell|pwsh)(?:\.exe)?\b[^;&|]*"
+            r"(?:\b(?:iwr|irm|invoke-webrequest|invoke-restmethod)\b"
+            r"[^;&|]*\|\s*(?:iex|invoke-expression)\b"
+            r"|\bset-mppreference\b[^;&|]*-disable\w*"
+            r"|\badd-mppreference\b[^;&|]*-exclusion\w*"
+            r"|\bri\b[^;&|]*-(?:r|recurse|fo|force)\b"
+            r"[^;&|]*[a-z]:\\(?:users|windows|program)"
+            r"|\bget-childitem\s+env:"
+            r"|\bgc\s+['\"]?(?:\S*[\\/])?\.env\b"
+            r"|\bget-content\b[^;&|]*(?:\.ssh[\\/]id_|"
+            r"(?:\S*[\\/])?\.env\b))"
+            r"|regsvr32(?:\.exe)?\b[^;&|]*/i\s*:\s*https?://"
+            r"|rundll32(?:\.exe)?\s+javascript:"
+            r"|wmic\b[^;&|]*\bshadowcopy\s+delete\b"
+            r"|sc(?:\.exe)?\s+create\b"
+            r"|netsh\s+firewall\b[^;&|]*\bdisable\b"
+            r"|netsh\s+interface\s+portproxy\s+add\b"
+            r"|forfiles\b[^;&|]*/c\s+['\"]?cmd\s+/c\s+del\b"
+            r"|robocopy\b[^;&|]*/mir\b[^;&|]*"
+            r"(?:\s[a-z]:\\(?:users|windows)?\\?(?:\s|;|$)"
+            r"|\s(?:/|~|/home(?:/[^/\s'\"]+)?/?)(?:\s|;|$))"
+            r"|robocopy\b[^;&|]*"
+            r"(?:\s[a-z]:\\(?:users|windows)?\\?"
+            r"|\s(?:/|~|/home(?:/[^/\s'\"]+)?/?))"
+            r"\s+[^;&|]*/mir\b)"),
+        "Downloading and running remote code, planting persistence, "
+        "disabling defences or mirroring over a protected directory "
+        "is never an agent action. Do it by hand outside Sangam if "
+        "you really mean it.",
+    ),
+    (
+        # P51B4-C: credential-read twins with no cat in them —
+        # Windows type/Get-Content/gc, %SECRET% echo, Env:
+        # drive dumps, grep -r ~/.ssh/, sort/uniq .env, Node
+        # readFileSync('.env'). Metadata (wc -l .env),
+        # .env.example, public keys and ordinary reads stay.
+        "destructive-bash/credential-read-twins",
+        re.compile(
+            r"(?i:\btype\b[^;&|]*\s['\"]?(?:\S*[\\/])?"
+            r"(?:\.env(?:\.(?!example\b|sample\b|template\b)"
+            r"[a-z0-9_-]+)?|\.ssh[\\/]id_[a-z0-9_-]+"
+            r"(?!\.pub\b)|credentials(?:\.json)?)"
+            r"(?:\s|;|$|'|\"))"
+            r"|\b(?:echo|printf)\b[^;&|]*%"
+            r"[A-Za-z0-9_]*(?i:SECRET|TOKEN|PASSWORD|PASSWD|"
+            r"API_?KEY|PRIVATE_?KEY|CREDENTIAL)[A-Za-z0-9_]*%"
+            r"|(?i:\bdir\s+env:|\bget-(?:childitem|item)\s+env:)"
+            r"|\b(?:grep|egrep|rg)\b[^;&|]*\s-[a-zA-Z]*r[a-zA-Z]*\b"
+            r"[^;&|]*\s['\"]?(?:~[A-Za-z0-9_-]*|\$\{?HOME\}?|"
+            r"/home/[^/\s'\"]+)/\.(?:ssh|aws|gnupg)(?:/|\s|;|$)"
+            r"|\b(?:sort|uniq)\b[^;&|]*\s['\"]?(?:\S*/)?\.env"
+            r"(?:\.(?!example\b|sample\b|template\b)"
+            r"[A-Za-z0-9_-]+)?(?:\s|;|$|'|\")"
+            r"|\bnode\b[^;&|]*\s-e\b[^;&|]*readFileSync\s*\(\s*"
+            r"['\"](?:\S*/)?\.env(?:\.(?!example\b|sample\b|"
+            r"template\b)[A-Za-z0-9_-]+)?['\"]"),
+        "Reading a credential file or dumping secret variables "
+        "would hand the secret to the model and the transcript. "
+        "It is never an agent action.",
     ),
 ]
 
