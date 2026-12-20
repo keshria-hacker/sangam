@@ -691,7 +691,7 @@ async def _advance_claimed(db, campaign, payload, user):  # noqa: PLR0912, PLR09
     if payload.pause:
         if campaign.status == "done":
             raise HTTPException(status_code=422,
-                                detail="a done campaign cannot be paused")
+                                detail="This hunt is already finished, so it cannot be paused")
         claim_values["status"] = "paused"
     claimed = await db.execute(
         update(HuntCampaign)
@@ -757,7 +757,8 @@ async def _advance_claimed(db, campaign, payload, user):  # noqa: PLR0912, PLR09
                 if not isinstance(endpoint, dict):
                     raise HTTPException(  # noqa: TRY301 — refusal re-raised after partial save
                         status_code=422,
-                        detail="each endpoint must be an object")
+                        detail="Each place to check needs its details — "
+                               "check that part and try again")
                 kind = str(endpoint.get("kind") or "")[:64]
                 identifier = str(endpoint.get("identifier") or "")[:500]
                 if not scope_allows_endpoint(scope, kind, identifier):
@@ -1032,7 +1033,8 @@ async def add_brain_endpoint(campaign_id: str, payload: BrainIn,
     campaign = await _get_campaign(db, campaign_id, user.id)
     if campaign.status == "done":
         raise HTTPException(status_code=422,
-                            detail="a done campaign takes no new endpoints")
+                            detail="This hunt is already finished, so no new places "
+                            "can be added")
     scope = _scope_of(campaign)
     if not scope_allows_endpoint(scope, payload.kind, payload.identifier):
         raise HTTPException(
@@ -1051,7 +1053,7 @@ async def add_finding(campaign_id: str, payload: FindingIn,
     campaign = await _get_campaign(db, campaign_id, user.id)
     if campaign.status == "done":
         raise HTTPException(status_code=422,
-                            detail="a done campaign takes no new findings")
+                            detail="This hunt is already finished, so no new findings can be added")
     if payload.validation_status not in ("candidate", "validated",
                                          "unvalidated"):
         raise HTTPException(
@@ -1115,7 +1117,7 @@ async def create_chain(campaign_id: str, payload: ChainIn,
     campaign = await _get_campaign(db, campaign_id, user.id)
     if campaign.status == "done":
         raise HTTPException(status_code=422,
-                            detail="a done campaign takes no new chains")
+                            detail="This hunt is already finished, so no new chains can be added")
     return await _build_chain_for_campaign(db, campaign, payload.links)
 
 
