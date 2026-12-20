@@ -1,7 +1,7 @@
 /* ============================================================ */
 
 /* Smooth theme transition on html element */
-html{transition:background var(--dur-med) var(--ease);}
+html{transition:background var(--dur-med) var(--ease);-webkit-text-size-adjust:100%;text-size-adjust:100%;}
 
 /* ---------- Shared tokens ---------- */
 :root{
@@ -145,7 +145,7 @@ html{transition:background var(--dur-med) var(--ease);}
   --text-primary:#262019;     /* ink brown */
   --text-secondary:#5C5344;
   --text-tertiary:#5C5344;
-  --text-disabled:#827A6D;
+  --text-disabled:#756C5E;
   --input-bg:#FCF9F1;
   --user-bubble:#EDE3CF;
   --focus-ring:rgba(var(--accent-rgb),.9);
@@ -216,7 +216,7 @@ html{transition:background var(--dur-med) var(--ease);}
   --text-primary:#EFE7D8; /* warm chalk white */
   --text-secondary:#B4AA97;
   --text-tertiary:#B0A58F;
-  --text-disabled:#787267;
+  --text-disabled:#847B6C;
   --input-bg:#2A2620;
   --user-bubble:#363026;
   --focus-ring:rgba(var(--accent-rgb),.75);
@@ -460,7 +460,9 @@ label:has(>input.sr-only[type="file"]):focus-within{outline:3px solid var(--focu
   :root {
     --border: currentColor;
     --border-strong: currentColor;
-    --border-soft: currentColor;
+    /* SWARM-F: 65% ink hairlines; field borders full ink. */
+    --border-soft: color-mix(in srgb,currentColor 65%,transparent);
+    --border-control: currentColor;
     --focus-ring: currentColor;
   }
   [data-theme="light"]{ --text-secondary:#3D362A; --text-tertiary:#3D362A; }
@@ -1668,6 +1670,12 @@ server auto-selected for the Code path or the artifact workspace. */
   --text-primary:#fff; --text-secondary:#f0f0f0; --text-tertiary:#d5d5d5; --text-disabled:#a8a8a8;
   --border:#a0a0a0; --border-control:#a0a0a0; --border-soft:#707070; --border-strong:#c8c8c8; --accent:#8bdcff; --accent-rgb:139,220,255;
   --accent-soft:#b8ecff; --on-accent:#000; --focus-ring:rgba(139,220,255,.9);
+  /* SWARM-F: was dark-theme brown/semantic 4.6-5.7:1; now >=7.4:1. */
+  --glass-bg:rgba(10,10,10,.96); --composer-bg:#101010;
+  --code-block-bg:#000; --scrollbar:rgba(255,255,255,.55);
+  --success:#7EE2A0; --danger:#FFB4B4; --danger-strong:#FFB4B4;
+  --warning:#FFC46B; --info:#9CCBFF; --reasoning:#DCC6FF;
+  --shadow-1:none; --shadow-2:0 0 0 1px #707070; --shadow-3:0 0 0 1px #a0a0a0;
 }
 body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-motion] *::after{
   animation-duration:.001ms!important;
@@ -3360,7 +3368,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .auth-welcome-tagline{color:var(--text-secondary)}
 .auth-welcome-langrow{display:flex;align-items:center;gap:var(--space-5);margin-top:var(--space-3)}
 .auth-welcome-langrow label{margin:0}
-.auth-welcome-langrow select{flex:1;min-height:44px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--input-bg);color:var(--text-primary);padding:var(--space-4) var(--space-5);font:var(--text-body) var(--font-body)}
+.auth-welcome-langrow select{flex:1;min-width:0;min-height:44px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--input-bg);color:var(--text-primary);padding:var(--space-4) var(--space-5);font:var(--text-body) var(--font-body)}
 .auth-card--welcome input{min-height:44px}
 
 .auth-card--returning .auth-stage--welcome{grid-template-columns:minmax(260px,340px) 1fr}
@@ -4434,7 +4442,11 @@ details.sg-panel-collapse[open] > summary{margin-bottom:var(--space-6);}
 /* P7-11b preferences: bubble/widescreen/background/fade/hover/collapse/
    banner/OLED/accessibility/quick-actions/ghost/trigger menu. Driven by
    body[data-pref-*] + CSS vars set in settings/appearance.js. */
-:root[data-theme="oled"]{--bg-base:#000;--bg-surface:#050505;--bg-elevated:#0a0a0a;--bg-elevated-2:#101010;--bg-elevated-3:#161616;}
+:root[data-theme="oled"]{--bg-base:#000;--bg-surface:#050505;--bg-elevated:#0a0a0a;--bg-elevated-2:#101010;--bg-elevated-3:#161616;
+  /* SWARM-F: was warm-brown dark steps on black (disabled 2.74:1). */
+  --bg-hover:#141414;--bg-active:#1f1f1f;--input-bg:#0a0a0a;
+  --user-bubble:#1a1a1a;--glass-bg:rgba(5,5,5,.94);--text-disabled:#948B7A;
+  --border:#262626;--border-soft:#1a1a1a;--border-strong:#3d3d3d;--border-control:#9a9a9a;}
 body{--ui-scale:1;--chat-bg-opacity:.35;--chat-bg-blur:0px;--chat-column-width:860px;--tab-bar-opacity:1;}
 body[data-pref-widescreen-mode="narrow"]{--chat-column-width:680px;}
 body[data-pref-widescreen-mode="wide"]{--chat-column-width:1180px;}
