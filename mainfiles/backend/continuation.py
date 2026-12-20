@@ -357,7 +357,20 @@ def _same_label(tail: str, head: str) -> bool:
               r"Claim|Evidence|Hypothesis|Observation|"
               r"Inference|Do|Don't|Avoid|True|False|"
               r"Morning|Evening|फायदा|नुकसान|कारण|परिणाम|"
-              r"उदाहरण|व्याख्या)")
+              r"उदाहरण|व्याख्या|"
+              # P51B21-A: Reason->Result, Benefits->Drawbacks,
+              # Old->New, Known->Unknown, Start->End, Myth->
+              # Fact, Right->Wrong, Day->Night, Theory->
+              # Practice, Hindi->English, Singular->Plural,
+              # समस्या->समाधान label pairs glued likewise.
+              r"Result|Benefits|Drawbacks|Old|New|To find|"
+              r"Known|Unknown|Start|End|Trick|Myth|Fact|"
+              r"Right|Wrong|Correct|Incorrect|Yes|No|For|"
+              r"Against|Day|Night|Summer|Winter|Theory|"
+              r"Practice|Explanation|Hindi|English|Singular|"
+              r"Plural|Present|Past|Active|Passive|Direct|"
+              r"Indirect|समस्या|समाधान|सही|गलत|सत्य|असत्य|"
+              r"दिन|रात)")
     tail_label = re.search(rf"(?:^|\n)\s*{labels}:", tail)
     head_label = re.match(rf"{labels}:", head)
     return bool(tail_label and head_label)
@@ -405,7 +418,9 @@ def _list_indent_join(tail: str, head: str,
     if not text[:1].isspace():
         _label = (r"(?:Step|Part|Chapter|Question|Example|"
                   r"Case|Method|Day|Level|Rule|Note|Figure|"
-                  r"Table|Unit|Lesson|Section|Topic|Week|Option|चरण|प्रश्न|"  # P51B20-A Week/Option
+                  r"Table|Unit|Lesson|Section|Topic|Week|Option|"
+                  r"Phase|Round|Match|Game|Set|Act|Scene|Verse|"
+                  r"Line|Point|Tip|चरण|प्रश्न|"  # P51B20-A Week/Option
                   r"भाग|अध्याय|उदाहरण)")
         # P51B16-A: word-number/letter labels glued too
         # ("Step one: doStep two:", "Section A: xSection B:")

@@ -346,7 +346,7 @@ export function joinContinuation(prefix, continuation) { // P51B9-A P51B11-A
   if (tail.endsWith(' /') && /^\w/.test(head)) return `${tail} ${head}`;
   if (/^(?:[-*+•]|\w+[.)]|[\u0900-\u097f][.)]|\(\w+\))\s/.test(head) && /(?:^|\n)\s*(?:[-*+•]|\w+[.)]|[\u0900-\u097f][.)]|\(\w+\))\s/.test(tail)) return `${tail}\n${text.replace(/^\n/, '')}`; // P51B14-A
   // P51B15-A mirror: labelled sections.
-  if (!/^\s/.test(text)) { let c, d; const L='(?:Step|Part|Chapter|Question|Example|Case|Method|Day|Level|Rule|Note|Figure|Table|Unit|Lesson|Section|Topic|Week|Option|चरण|प्रश्न|भाग|अध्याय|उदाहरण)'; const N='(?:\\d+|[A-Za-z]|one|two|three|four|five|six|seven|eight|nine|ten)'; const S='(Note|Warning|Tip|Example|Caution|Important|Summary|Conclusion|Introduction|Problem|Solution|Cause|Effect|Before|After|Input|Output|Question|Answer|Pros|Cons|Advantages|Disadvantages|सारांश|निष्कर्ष|प्रश्न|उत्तर|लाभ|हानि|Advantage|Disadvantage|Definition|Formula|Given|Find|Theorem|Proof|Statement|Reason|Claim|Evidence|Hypothesis|Observation|Inference|Do|Don\'t|Avoid|True|False|Morning|Evening|फायदा|नुकसान|कारण|परिणाम|उदाहरण|व्याख्या)'; const a=new RegExp(`(?:^|\\n)\\s*(?:\\*\\*)?(${L})\\s+${N}(?:\\s*[:.)]|\\s+[-–—])`,'i').exec(tail); const b=new RegExp(`^(?:\\*\\*)?(${L})\\s+${N}(?:\\s*[:.)]|\\s+[-–—])`,'i').exec(head); if ((a&&b&&a[1].toLowerCase()===b[1].toLowerCase())||(/(?:^|\n)\s*Q\.?\d+[.)]\s/.test(tail)&&/^Q\.?\d+[.)]\s/.test(head))||(/(?:^|\n)\s*\*\*[^*\n]{1,40}:\*\*/.test(tail)&&/^\*\*[^*\n]{1,40}:\*\*/.test(head))||(/(?:^|\n)\s*(?:Pros|Advantages):/.test(tail)&&/^(?:Cons|Disadvantages):/.test(head))||(/(?:^|\n)\s*(?:Q|Question):/.test(tail)&&/^(?:A|Answer):/.test(head))||(/(?:^|\n)\s*Note:/.test(tail)&&/^Warning:/.test(head))||(/(?:^|\n)\s*Ans:/.test(tail)&&/^Ans:/.test(head))||(/(?:^|\n)\s*\d{1,3}:\s/.test(tail)&&/^\d{1,3}:\s/.test(head))||(/(?:^|\n)\s*(?:First|Firstly)[,:]?\s/.test(tail)&&/^(?:Second|Secondly)[,:]?\s/.test(head))||((c=new RegExp(`(?:^|\\n)\\s*${S}:`).exec(tail))&&(d=new RegExp(`^${S}:`).exec(head)))||(/(?:^|\n)\s*(?:Laabh|लाभ):/.test(tail)&&/^(?:Haani|हानि):/.test(head))||(/(?:^|\n)\s*Finally[,:]?\s/.test(tail)&&/^In conclusion[,:]?\s/.test(head))||(/(?:^|\n)\s*(?:पहला|पहली|Pehla)[\s:]/.test(tail)&&/^(?:दूसरा|दूसरी|Doosra|Dusra)[\s:]/.test(head))) return `${tail}\n${head}`; } // P51B17-A labels P51B18-A P51B19-A P51B20-A
+  if (!/^\s/.test(text)) { let c, d; const L='(?:Step|Part|Chapter|Question|Example|Case|Method|Day|Level|Rule|Note|Figure|Table|Unit|Lesson|Section|Topic|Week|Option|Phase|Round|Match|Game|Set|Act|Scene|Verse|Line|Point|Tip|चरण|प्रश्न|भाग|अध्याय|उदाहरण)'; const N='(?:\\d+|[A-Za-z]|one|two|three|four|five|six|seven|eight|nine|ten)'; const S='(Note|Warning|Tip|Example|Caution|Important|Summary|Conclusion|Introduction|Problem|Solution|Cause|Effect|Before|After|Input|Output|Question|Answer|Pros|Cons|Advantages|Disadvantages|सारांश|निष्कर्ष|प्रश्न|उत्तर|लाभ|हानि|Advantage|Disadvantage|Definition|Formula|Given|Find|Theorem|Proof|Statement|Reason|Claim|Evidence|Hypothesis|Observation|Inference|Do|Don\'t|Avoid|True|False|Morning|Evening|फायदा|नुकसान|कारण|परिणाम|उदाहरण|व्याख्या|Result|Benefits|Drawbacks|Old|New|To find|Known|Unknown|Start|End|Trick|Myth|Fact|Right|Wrong|Correct|Incorrect|Yes|No|For|Against|Day|Night|Summer|Winter|Theory|Practice|Explanation|Hindi|English|Singular|Plural|Present|Past|Active|Passive|Direct|Indirect|समस्या|समाधान|सही|गलत|सत्य|असत्य|दिन|रात)'; const a=new RegExp(`(?:^|\\n)\\s*(?:\\*\\*)?(${L})\\s+${N}(?:\\s*[:.)]|\\s+[-–—])`,'i').exec(tail); const b=new RegExp(`^(?:\\*\\*)?(${L})\\s+${N}(?:\\s*[:.)]|\\s+[-–—])`,'i').exec(head); if ((a&&b&&a[1].toLowerCase()===b[1].toLowerCase())||(/(?:^|\n)\s*Q\.?\d+[.)]\s/.test(tail)&&/^Q\.?\d+[.)]\s/.test(head))||(/(?:^|\n)\s*\*\*[^*\n]{1,40}:\*\*/.test(tail)&&/^\*\*[^*\n]{1,40}:\*\*/.test(head))||(/(?:^|\n)\s*(?:Pros|Advantages):/.test(tail)&&/^(?:Cons|Disadvantages):/.test(head))||(/(?:^|\n)\s*(?:Q|Question):/.test(tail)&&/^(?:A|Answer):/.test(head))||(/(?:^|\n)\s*Note:/.test(tail)&&/^Warning:/.test(head))||(/(?:^|\n)\s*Ans:/.test(tail)&&/^Ans:/.test(head))||(/(?:^|\n)\s*\d{1,3}:\s/.test(tail)&&/^\d{1,3}:\s/.test(head))||(/(?:^|\n)\s*(?:First|Firstly)[,:]?\s/.test(tail)&&/^(?:Second|Secondly)[,:]?\s/.test(head))||((c=new RegExp(`(?:^|\\n)\\s*${S}:`).exec(tail))&&(d=new RegExp(`^${S}:`).exec(head)))||(/(?:^|\n)\s*(?:Laabh|लाभ):/.test(tail)&&/^(?:Haani|हानि):/.test(head))||(/(?:^|\n)\s*Finally[,:]?\s/.test(tail)&&/^In conclusion[,:]?\s/.test(head))||(/(?:^|\n)\s*(?:पहला|पहली|Pehla)[\s:]/.test(tail)&&/^(?:दूसरा|दूसरी|Doosra|Dusra)[\s:]/.test(head))) return `${tail}\n${head}`; } // P51B17-A labels P51B18-A P51B19-A P51B20-A P51B21-A
   if (/^\s{2,}\S/.test(text) && (tail.endsWith(':') || /^(?:return|pass|print)\b/.test(head))) return `${tail}\n${text}`;
   if (tail.endsWith(':') && /^(?:mailto|tel):$/i.test(token)) return `${tail}${head}`;
   if (/^[A-Za-z0-9_-]+\.$/.test(token) && /^(?:txt|pdf|py|js|html|css|json|csv|md|docx|xlsx|png|jpg|jpeg|zip)(?:\s|$|[.,;:!?])/i.test(head)) return `${tail}${head}`;
@@ -4625,7 +4625,6 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     }) : null;
     // Clear streaming markdown cache for new generation
     clearStreamCache();
-    // Yield so the stop-button generating state paints before stream I/O begins
     await new Promise((r) => setTimeout(r, 0));
     if (isStale() || controller.signal.aborted) {
       if (jobId) finishJob(jobId, 'stopped');
@@ -4858,7 +4857,6 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     import('../analytics/stream_metrics.js')
       .then((m) => { streamMetrics = m.startChatStreamMetrics(); })
       .catch(() => {});
-    // Phase 4: Track tool calls, citations, artifacts for message persistence
     let toolCalls = [];
     let citations = [];
     let artifacts = [];
@@ -4933,7 +4931,6 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           }
         },
         textDelta: (text) => {
-          // Drop late tokens from a superseded generation or a previous chat.
           if (isStale()) return;
           if (!sawFirstToken) {
             sawFirstToken = true;
@@ -5089,7 +5086,6 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
               ${options.map(opt => `<button type="button" class="clarify-btn" data-text="${escapeHtml(opt)}">${escapeHtml(opt)}</button>`).join('')}
             </div>`;
           responseEl?.replaceWith(card);
-          // Option click => re-send that interpretation as a brand-new user turn.
           card.querySelectorAll('.clarify-btn').forEach((btn) => {
             btn.addEventListener('click', () => {
               const text = btn.dataset.text;
@@ -5148,7 +5144,6 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           continue;
         }
         if (event === 'error') {
-          // Older clients also receive a plain-text copy of the canonical error.
           // FIX7-CHAT: a trailing copy after the reply was saved
           // ([DONE] seen / terminal end) must not turn a complete,
           // saved reply into 'No reply' until reload.

@@ -720,18 +720,18 @@ export function toolActivityLabel(name) {
     || raw.replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
       .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
       .replace(/[_-]+/g, ' ').trim().toLowerCase()
-      .replace(/\b(pdf|url|csv|api|sql|json|xml|html|https|http|ocr|tts|stt|mcp|sms|otp|gst|emi|docx|pptx|xlsx|qr|ip|id|css|ui|os|cpu|gpu|ram|usb|png|jpg|jpeg|svg|mp3|mp4|pc|db|js|ai|aws|gps|ios|rss|pin|sim|upi|nfc|vpn|dns|ssh|smtp|pan|irctc|ifsc|kyc|neft|rtgs|gstin|imap|sftp|ftp|epub|heic|tls|ssl|dhcp|mac|bios|uefi|hdmi|avif|tiff|wav|flac|npm|pnr|crm|gpt|pop|epfo|bsnl|sbi|hdfc|icici|pnb|bob|idfc|rbl|ci|uidai|npci|rbi|sebi|nse|bse|itr|tds|cgpa|sgpa|jee|neet|upsc|ssc|ibps|rrb|nda|pf|esi|hra|ctc|lpa)(\d)?\b/g,
+      .replace(/\b(pdf|url|csv|api|sql|json|xml|html|https|http|ocr|tts|stt|mcp|sms|otp|gst|emi|docx|pptx|xlsx|qr|ip|id|css|ui|os|cpu|gpu|ram|usb|png|jpg|jpeg|svg|mp3|mp4|pc|db|js|ai|aws|gps|ios|rss|pin|sim|upi|nfc|vpn|dns|ssh|smtp|pan|irctc|ifsc|kyc|neft|rtgs|gstin|imap|sftp|ftp|epub|heic|tls|ssl|dhcp|mac|bios|uefi|hdmi|avif|tiff|wav|flac|npm|pnr|crm|gpt|pop|epfo|bsnl|sbi|hdfc|icici|pnb|bob|idfc|rbl|ci|uidai|npci|rbi|sebi|nse|bse|itr|tds|cgpa|sgpa|jee|neet|upsc|ssc|ibps|rrb|nda|pf|esi|hra|ctc|lpa|lic|esic|umang|abha|ntes|cgst|sgst|igst|cbdt|cbic|amfi|mcx|cdsl|nsdl|cred|mca|puc|nhai|oyo)(\d*)\b/g,
         (w, a, d) => a.toUpperCase() + (d || ''))
       .replace(/\b(you tube|whats app|o auth|wi fi|i phone|git hub|chat gpt|linked in|vs code|mac os|youtube|whatsapp|oauth|wifi|iphone|github|chatgpt|linkedin|paytm|aadhaar|vscode|macos)\b/g,
         (w) => ({ youtube: 'YouTube', whatsapp: 'WhatsApp',
           oauth: 'OAuth', wifi: 'WiFi', iphone: 'iPhone', github: 'GitHub', chatgpt: 'ChatGPT', linkedin: 'LinkedIn', paytm: 'Paytm', aadhaar: 'Aadhaar', vscode: 'VS Code', macos: 'macOS' })[w.replace(' ', '')])
       .replace(/([a-z])3 d\b/g, '$1 3D')
       .replace(/\b3 d\b/g, '3D')
-      .replace(/\b(git lab|digi locker|deep seek|hugging face|docker hub|word press|woo commerce|pay pal|phone pe|one drive|hub spot|red bus|google pay|java script|type script|web p|make my trip|flipkart|swiggy|zomato|razorpay|gmail|claude|gemini|instagram|telegram|spotify|netflix|amazon|kubernetes|python|bluetooth|stack overflow|tensor flow|web assembly|power shell|share point|big basket|jio mart|blinkit|zepto|myntra|meesho|nykaa|croma|airtel|mobikwik|freecharge|ollama|anthropic|terraform|ansible|jenkins|bitbucket|jira|confluence|slack|discord|signal|zoom|outlook|salesforce|zoho|freshdesk|zendesk|shopify|magento|stripe|deno|pnpm|zsh|kotak|canara|bandhan|equitas|ujjivan|google drive|google maps|microsoft teams|play store|app store|zerodha|groww|upstox)\b/g, (w) => w.split(' ').map((x) => x[0].toUpperCase() + x.slice(1)).join('')) // P51B18-A brands IPv6
-      .replace(/\b(angel one|fas tag|digilocker|py pi|postgre SQL|my sqldb|mongo DB|sq lite|graph qlapi|usbc|bhimupi|node JS|next JS|c sharp|f sharp|dot net|open AI|py torch|llama cpp|indus ind)\b/g, (w) => ({ 'py pi': 'PyPI', 'postgre SQL': 'PostgreSQL', 'my sqldb': 'MySQL DB', 'mongo DB': 'MongoDB', 'sq lite': 'SQLite', 'graph qlapi': 'GraphQL API', usbc: 'USB-C', bhimupi: 'BHIM UPI', 'node JS': 'Node.js', 'next JS': 'Next.js', 'c sharp': 'C#', 'f sharp': 'F#', 'dot net': '.NET', 'open AI': 'OpenAI', 'py torch': 'PyTorch', 'llama cpp': 'llama.cpp', 'indus ind': 'IndusInd', digilocker: 'DigiLocker', 'fas tag': 'FASTag', 'angel one': 'Angel One' })[w])
+      .replace(/\b(git lab|digi locker|deep seek|hugging face|docker hub|word press|woo commerce|pay pal|phone pe|one drive|hub spot|red bus|google pay|java script|type script|web p|make my trip|flipkart|swiggy|zomato|razorpay|gmail|claude|gemini|instagram|telegram|spotify|netflix|amazon|kubernetes|python|bluetooth|stack overflow|tensor flow|web assembly|power shell|share point|big basket|jio mart|blinkit|zepto|myntra|meesho|nykaa|croma|airtel|mobikwik|freecharge|ollama|anthropic|terraform|ansible|jenkins|bitbucket|jira|confluence|slack|discord|signal|zoom|outlook|salesforce|zoho|freshdesk|zendesk|shopify|magento|stripe|deno|pnpm|zsh|kotak|canara|bandhan|equitas|ujjivan|google drive|google maps|microsoft teams|play store|app store|zerodha|groww|upstox|google docs|google sheets|google slides|google calendar|microsoft word|microsoft excel|microsoft outlook|apple pay|samsung pay|aarogya setu|ease my trip|trip advisor|cult fit|my fitness pal)\b/g, (w) => w.split(' ').map((x) => x[0].toUpperCase() + x.slice(1)).join('')) // P51B18-A brands IPv6
+      .replace(/\b(angel one|fas tag|digilocker|py pi|postgre SQL|my sqldb|mongo DB|sq lite|graph qlapi|usbc|bhimupi|node JS|next JS|c sharp|f sharp|dot net|open AI|py torch|llama cpp|indus ind|microsoft power point|my gov|pm kisan|booking com|d mart)\b/g, (w) => ({ 'microsoft power point': 'Microsoft PowerPoint', 'my gov': 'MyGov', 'pm kisan': 'PM-KISAN', 'booking com': 'Booking.com', 'd mart': 'DMart', 'py pi': 'PyPI', 'postgre SQL': 'PostgreSQL', 'my sqldb': 'MySQL DB', 'mongo DB': 'MongoDB', 'sq lite': 'SQLite', 'graph qlapi': 'GraphQL API', usbc: 'USB-C', bhimupi: 'BHIM UPI', 'node JS': 'Node.js', 'next JS': 'Next.js', 'c sharp': 'C#', 'f sharp': 'F#', 'dot net': '.NET', 'open AI': 'OpenAI', 'py torch': 'PyTorch', 'llama cpp': 'llama.cpp', 'indus ind': 'IndusInd', digilocker: 'DigiLocker', 'fas tag': 'FASTag', 'angel one': 'Angel One' })[w])
       .replace(/\bi pv(\d)\b/g, 'IPv$1').replace(/\bo auth(\d)\b/g, 'OAuth$1').replace(/\bwi fi(\d)\b/g, 'WiFi $1')
       .replace(/([a-z])(\d) fa\b/g, '$1 $2FA').replace(/\bIOS\b/g, 'iOS').replace(/\bmac OS\b/g, 'macOS')
-      .replace(/\b(s3|ec2)\b/g, (w) => w.toUpperCase()); // P51B16-A acronym/brand labels, P51B17-A
+      .replace(/\b(s3|ec2)\b/g, (w) => w.toUpperCase()); // P51B16-A P51B17-A P51B21-A
   return (l && (/^(?:iPhone|iOS|macOS)/.test(l) ? l
     : l[0].toUpperCase() + l.slice(1))) || null;
 }
@@ -991,7 +991,6 @@ export function showToolCallInNode(node, toolCall, source = null) {
     container.setAttribute('role', 'group');
     container.setAttribute('aria-label', 'Tool activity');
     const body = node.querySelector(".msg-body");
-    // .typing-indicator is inside <article class="assistant-response">, so use that as reference
     const ref = body.querySelector(".msg-content") || body.querySelector("article.assistant-response");
     if (ref) {
       body.insertBefore(container, ref);
@@ -1136,7 +1135,6 @@ export function showToolCallInNode(node, toolCall, source = null) {
 
 export function isPromptSource(source) {
   if (source.purpose === 'prompt_context') return true;
-  // Older replies persisted prompt context in the citation list without a purpose field.
   const id = typeof source.source_id === 'string' ? source.source_id : '';
   return (source.source_type === 'document' && id.startsWith('doc:'))
     || (source.source_type === 'memory' && id.startsWith('memory:'))
@@ -1232,7 +1230,6 @@ async function openCitationPassage(citation, trigger) {
 
 // P8-CHAT-1: excerpt citations without a chunk anchor open a
 // paragraph-numbered panel (copy one paragraph, or all). Chunk-anchored
-// citations keep the exact-passage dialog above — better mechanism wins.
 export function citationParagraphs(citation) {
   const excerpt = [citation?.content, citation?.snippet, citation?.text, citation?.reason]
     .find((value) => typeof value === 'string' && value.trim()) || '';
@@ -1302,7 +1299,6 @@ export function showCitationInNode(node, citation) {
     container.setAttribute('role', 'group');
     container.setAttribute('aria-label', 'Citations');
     const body = node.querySelector(".msg-body");
-    // .msg-actions doesn't exist during streaming, use article.assistant-response as reference
     const ref = body.querySelector(".msg-actions") || body.querySelector("article.assistant-response");
     if (ref) {
       body.insertBefore(container, ref);
@@ -1458,7 +1454,6 @@ export function showArtifactInNode(node, artifact, { finalized = false, source =
     container = document.createElement("div");
     container.className = "msg-artifacts";
     const body = node.querySelector(".msg-body");
-    // .msg-actions doesn't exist during streaming, use article.assistant-response as reference
     const ref = body.querySelector(".msg-actions") || body.querySelector("article.assistant-response");
     if (ref) {
       body.insertBefore(container, ref);
@@ -1563,7 +1558,6 @@ export async function loadChatImage(image, id, path) {
     image.addEventListener('error', release, { once: true });
     image.src = url;
   } catch {
-    // The filename remains available when the stored image cannot be loaded.
   }
 }
 
@@ -2328,7 +2322,6 @@ function buildMessageNode(msg, {
   const promptForReply = () => { const ms = getMessages?.() || []; const i = ms.indexOf(msg);
     return i > 0 ? ms.slice(0, i).findLast((m) => m.role === 'user') : null; };
   const viewingEarlier = () => node._viewedText !== msg.content;
-  // ARIA: mark as article for assistive tech, with role="log" for live content
   node.setAttribute('role', 'article');
   node.setAttribute('aria-label', `Message from ${escapeHtml(model?.name || msg.model || 'Assistant')}, ${formatTime(msg.created_at)}`);
   node.style.setProperty('--provider-color', info.color);
@@ -2388,7 +2381,6 @@ function buildMessageNode(msg, {
       ? `<div class="msg-code-incomplete-notice" role="status"><span class="msg-stopped" data-test-id="msg-code-incomplete"><strong>This code looks incomplete</strong> — it may not run. Continue reply carries on from here, or ask the model to rewrite the whole file${smallModel ? '; a small local model may still make mistakes — a bigger model writes code more reliably' : ''}.</span>${msg.content.length <= 100_000 ? '<button type="button" class="continue-reply-btn" data-test-id="continue-reply-btn">Continue reply</button>' : ''}</div>`
       : '');
 
-  // FIX45-A: model named once (first reply / model change), not per reply.
   const allMsgs = getMessages?.() || [];
   const atMsg = allMsgs.indexOf(msg);
   const prevReply = (atMsg < 0 ? allMsgs : allMsgs.slice(0, atMsg))
@@ -2596,7 +2588,6 @@ function buildMessageNode(msg, {
     }
   });
 
-  // Save: one click saves the answer as a .md file (Create → Documents).
   const saveBtn = node.querySelector('.save-msg-btn');
   const saveArtifact = node.querySelector('.save-artifact-btn');
   let savedArtifactId; let savedArtifactText;
@@ -2855,7 +2846,6 @@ function buildMessageNode(msg, {
   });
 
   // Feedback buttons (thumbs up/down) — persisted via the messages API.
-  // Clicking the active thumb again clears the feedback (toggle-off undo).
   let feedbackSaving = false;
   node.querySelectorAll('.feedback-btn').forEach((btn) => {
     btn.addEventListener('click', async () => {

@@ -414,7 +414,15 @@ _HI_NUMS = {"ek": 1, "do": 2, "teen": 3, "chaar": 4, "paanch": 5,
             "saintalees": 47, "adtaalees": 48,
             "sattaavan": 57, "atthaavan": 58, "chausath": 64,
             "sadsath": 67, "adsath": 68, "athattar": 78,
-            "nauvaasi": 89}
+            "nauvaasi": 89,
+            # P51B21-A: short STT spellings stayed words
+            # beside gyaarah/baraah/chaalees/paitaalees.
+            "gyaara": 11, "bara": 12, "tera": 13,
+            "chauda": 14, "pandra": 15, "sola": 16,
+            "satra": 17, "athaara": 18, "unees": 19,
+            "teees": 23, "pachees": 25, "athaees": 28,
+            "iktees": 31, "paitaalees": 45,
+            "saitaalees": 47, "athaavan": 58, "naasi": 89}
 _EN_NUMS = {w: i for i, w in enumerate([
     "zero", "one", "two", "three", "four", "five", "six",
     "seven", "eight", "nine", "ten", "eleven", "twelve",
@@ -451,7 +459,7 @@ def _hindi_maths(cleaned: str) -> str:
     # chaar", "do is to teen") beside English "three is to
     # four" -> 3:4.
     cleaned = re.sub(
-        rf"\b({hi})\s+(?:ratio|is to)\s+({hi})\b",
+        rf"\b({hi})\s+(?:ratio|anupaat|is to)\s+({hi})\b",
         lambda m: f"{_HI_NUMS[m.group(1).lower()]}:"
         f"{_HI_NUMS[m.group(2).lower()]}",
         cleaned, flags=re.IGNORECASE)
@@ -502,6 +510,48 @@ def _hindi_maths(cleaned: str) -> str:
         rf"\b(plus|minus|equals)\s+({en})\s+by\s+({en})\b",
         lambda m: f"{m.group(1)} {_EN_NUMS[m.group(2).lower()]}/"
         f"{_EN_NUMS[m.group(3).lower()]}",
+        cleaned, flags=re.IGNORECASE)
+    # P51B21-A: "paanch ka square root" landed "5² root",
+    # "square root paanch"/"log paanch"/"paanch ki power
+    # teen"/"paanch varg"/"paanch ka dugna/aadha" stayed
+    # words beside English root/log and "paanch ka varg".
+    cleaned = re.sub(
+        rf"\b(?:({hi})\s+ka\s+)?(square|cube)\s+root"
+        rf"(?:\s+(?:of\s+)?({hi})\b)?",
+        lambda m: (("√" if m.group(2).lower() == "square"
+                    else "∛")
+                   + str(_HI_NUMS[(m.group(1) or m.group(3)).lower()])
+                   if (m.group(1) or m.group(3)) else m.group(0)),
+        cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(
+        rf"\b(log|ln)\s+({hi})\b",
+        lambda m: f"{m.group(1).lower()} "
+        f"{_HI_NUMS[m.group(2).lower()]}",
+        cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(
+        rf"\b({hi})\s+ki\s+power\s+({hi})\b"
+        rf"|\be\s+ki\s+power\s+({hi})\b",
+        lambda m: (f"{_HI_NUMS[m.group(1).lower()]}^"
+                   f"{_HI_NUMS[m.group(2).lower()]}"
+                   if m.group(1) else
+                   f"e^{_HI_NUMS[m.group(3).lower()]}"),
+        cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(
+        rf"\b({hi})\s+(varg|ghan)\b"
+        r"(?!\s+(?:metres?|meters?|centimetres?|centimeters?|"
+        r"kilometres?|kilometers?|feet|foot)\b)",
+        lambda m: f"{_HI_NUMS[m.group(1).lower()]}"
+        + ("²" if m.group(2).lower() == "varg" else "³"),
+        cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(
+        rf"\b({hi})\s+ka\s+(dugna|tiguna|chauguna|aadha|"
+        r"tihai|chauthai)\b",
+        lambda m: (f"{ {'dugna': 2, 'tiguna': 3, 'chauguna': 4}[m.group(2).lower()] }×"
+                   f"{_HI_NUMS[m.group(1).lower()]}"
+                   if m.group(2).lower() in
+                   ("dugna", "tiguna", "chauguna") else
+                   f"{_HI_NUMS[m.group(1).lower()]}/"
+                   f"{ {'aadha': 2, 'tihai': 3, 'chauthai': 4}[m.group(2).lower()] }"),
         cleaned, flags=re.IGNORECASE)
     # P51B18-A: "paanch ka square", "teen ka cube", "paanch
     # factorial" stayed words beside English "five factorial"
@@ -651,7 +701,7 @@ def _hindi_units(cleaned, hi_re2):
         + ("C" if m.group(2).lower() == "celsius" else "F"),
         cleaned, flags=re.IGNORECASE)  # P51B17-A fahrenheit
     cleaned = re.sub(
-        rf"\b({hi_re2})\s+degrees?\b",
+        rf"\b({hi_re2})\s+degrees?\b(?!\s+per\s+second\b)",
         lambda m: f"{_HI_NUMS[m.group(1).lower()]}\u00b0",
         cleaned, flags=re.IGNORECASE)
     _hi_units = {"kilometer": "km", "kilometre": "km",
@@ -726,7 +776,26 @@ def _hindi_units(cleaned, hi_re2):
                  "furlong": "furlong", "chain": "chain",
                  "rod": "rod", "vara": "vara", "yojan": "yojan",
                  "seer": "seer", "maund": "maund",
-                 "stone": "stone"}
+                 "stone": "stone",
+                 # P51B21-A: fathom/cubit/span/micron, mega/
+                 # micro litre, mega joule, kilo/milli/micro
+                 # electrical, terahertz, millibar/hecto-
+                 # pascal, gauss, darjan/dozen/gross and
+                 # rpm/bps abbreviations stayed words beside
+                 # chain/micrometre/kilolitre/kilojoule/ppi.
+                 "fathom": "fathom", "cubit": "cubit",
+                 "span": "span", "micron": "µm",
+                 "megalitre": "ML", "megaliter": "ML",
+                 "microlitre": "µL", "microliter": "µL",
+                 "megajoule": "MJ", "kilovolt": "kV",
+                 "millivolt": "mV", "microampere": "µA",
+                 "kiloohm": "kΩ", "megaohm": "MΩ",
+                 "terahertz": "THz", "millibar": "mbar",
+                 "hectopascal": "hPa", "gauss": "G",
+                 "darjan": "dozen", "dozen": "dozen",
+                 "gross": "gross", "rpm": "rpm",
+                 "rps": "rps", "bps": "bps", "kbps": "kbps",
+                 "mbps": "Mbps", "gbps": "Gbps"}
     # P51B20-A: per-compounds split ("paanch ohm metre" ->
     # "5 Ω metre", "teen metre per second" -> "3 m per
     # second") beside "paanch kilometre per hour" -> km/h.
@@ -750,7 +819,30 @@ def _hindi_units(cleaned, hi_re2):
                  "feet per second": "ft/s",
                  "foot per second": "ft/s",
                  "mile per hour": "mph",
-                 "revolution per minute": "rpm"}
+                 "revolution per minute": "rpm",
+                 # P51B21-A: per-minute/per-second/square-
+                 # mile/cubic-inch compounds split beside
+                 # metre-per-second and square-kilometre.
+                 "newton per square metre": "N/m²",
+                 "newton per square meter": "N/m²",
+                 "joule per second": "J/s",
+                 "metre per minute": "m/min",
+                 "meter per minute": "m/min",
+                 "kilometre per minute": "km/min",
+                 "kilometer per minute": "km/min",
+                 "feet per minute": "ft/min",
+                 "foot per minute": "ft/min",
+                 "inch per second": "in/s",
+                 "degree per second": "°/s",
+                 "radian per second": "rad/s",
+                 "litre per minute": "L/min",
+                 "liter per minute": "L/min",
+                 "gallon per minute": "gal/min",
+                 "cubic metre per second": "m³/s",
+                 "cubic meter per second": "m³/s",
+                 "square mile": "mi²", "square yard": "yd²",
+                 "cubic inch": "in³", "cubic foot": "ft³",
+                 "cubic feet": "ft³"}
     cleaned = re.sub(
         rf"\b({hi_re2})\s+"
         rf"({'|'.join(sorted(_compound, key=len, reverse=True))})\b",
@@ -843,7 +935,17 @@ def _sections(cleaned, spelled, tens, ones):
                "column|aisle|room|building|block|tower|"
                "option|edition|issue|chart|theorem|lemma|"
                "proposition|definition|law|subsection|"
-               "proviso|explanation|illustration")
+               "proviso|explanation|illustration|"
+               # P51B21-A: row/column/window/chapter-number,
+               # flat/plot/bed/cabin/desk/shelf/locker and
+               # verse/shloka/mantra/adhyaya sections stayed
+               # words beside "row five"/"counter number".
+               "row number|column number|window number|"
+               "chapter number|verse number|flat|plot|bed|"
+               "cabin|cubicle|desk|bench|shelf|rack|drawer|"
+               "locker|verse|shloka|mantra|sutra|doha|"
+               "chaupai|pauri|adhyaya|parva|skandha|kanda|"
+               "sarga|track|bay")
     cleaned = re.sub(
         rf"\b({section})\s+({'|'.join(tens)})\s+"
         rf"({'|'.join(ones)})\b",
@@ -1001,6 +1103,31 @@ def _clock_units_dates(cleaned: str) -> str:
              ("foot per second", "ft/s"),
              ("miles? per hour", "mph"),
              ("revolutions? per minute", "rpm"),
+             # P51B21-A: English per-compounds split beside
+             # revolutions-per-minute -> rpm.
+             ("newtons? per square metres?", "N/m²"),
+             ("newtons? per square meters?", "N/m²"),
+             ("joules? per second", "J/s"),
+             ("metres? per minute", "m/min"),
+             ("meters? per minute", "m/min"),
+             ("kilometres? per minute", "km/min"),
+             ("kilometers? per minute", "km/min"),
+             ("feet per minute", "ft/min"),
+             ("foot per minute", "ft/min"),
+             ("inches per second", "in/s"),
+             ("inch per second", "in/s"),
+             ("degrees? per second", "°/s"),
+             ("radians? per second", "rad/s"),
+             ("litres? per minute", "L/min"),
+             ("liters? per minute", "L/min"),
+             ("gallons? per minute", "gal/min"),
+             ("cubic metres? per second", "m³/s"),
+             ("cubic meters? per second", "m³/s"),
+             ("square miles?", "mi²"),
+             ("square yards?", "yd²"),
+             ("cubic inches", "in³"),
+             ("cubic inch", "in³"),
+             ("cubic (?:feet|foot)", "ft³"),
              ("square kilometers?", "km\u00b2"),
              ("square kilometres?", "km\u00b2"),
              ("square centimeters?", "cm\u00b2"),
@@ -1102,6 +1229,22 @@ def _clock_units_dates(cleaned: str) -> str:
              ("varas?", "vara"), ("yojans?", "yojan"),
              ("seers?", "seer"), ("maunds?", "maund"),
              ("stones?", "stone"),
+             # P51B21-A: English twins of the units above.
+             ("fathoms?", "fathom"), ("cubits?", "cubit"),
+             ("spans?", "span"), ("microns?", "µm"),
+             ("megalit(?:er|re)s?", "ML"),
+             ("microlit(?:er|re)s?", "µL"),
+             ("megajoules?", "MJ"), ("kilovolts?", "kV"),
+             ("millivolts?", "mV"),
+             ("microamperes?", "µA"),
+             ("kiloohms?", "kΩ"), ("megaohms?", "MΩ"),
+             ("terahertz", "THz"), ("millibars?", "mbar"),
+             ("hectopascals?", "hPa"), ("gauss", "G"),
+             ("darjans?", "dozen"), ("dozens?", "dozen"),
+             ("gross", "gross"), ("rpm", "rpm"),
+             ("rps", "rps"), ("bps", "bps"),
+             ("kbps", "kbps"), ("mbps", "Mbps"),
+             ("gbps", "Gbps"),
              # P51B14-A: a spelled number before an abbreviated
              # unit stayed words ("ten cm", "ten km per hour")
              # while "ten centimeter" converted.
@@ -1140,7 +1283,7 @@ def _clock_units_dates(cleaned: str) -> str:
     # "five kilogram" converted — the unit anchors the number.
     cleaned = re.sub(
         rf"\b({'|'.join(_HI_NUMS)})\s+"
-        r"(kilo|gram|litre|liter)\b",
+        r"(kilo|gram|litre|liter)\b(?!\s+per\s+minute\b)",
         lambda m: f"{_HI_NUMS[m.group(1).lower()]} "
         + {"kilo": "kg", "gram": "g"}.get(
             m.group(2).lower(), "L"),
@@ -1300,7 +1443,7 @@ def _quantity_chem_pi(cleaned: str) -> str:
     # duration anchors it; bare money ("paanch sau rupaye")
     # still stays words.
     cleaned = re.sub(
-        r"\b(do|teen|chaar|paanch|chhe|chhah|saat|aath|nau)\s+"
+        r"\b(ek|do|teen|chaar|paanch|chhe|chhah|saat|aath|nau)\s+"  # P51B21-A ek sau
         r"sau\s+(?=(?:kilo|gram|litre|liter|minute|minutes|"
         r"second|seconds|ghanta|ghante|metre|metres|meter|"
         r"meters|kilometre|kilometres|kilometer|kilometers|"
@@ -1612,7 +1755,7 @@ def _lower_variable_start(cleaned: str, raw: str) -> str:
     # "e to the power x" -> "E ^ x", "dy/dx" -> "Dy/dx").
     if (raw.strip().lower().startswith("small ")
             and cleaned[:1].isupper()) or re.match(
-            r"E\s+\^|D[a-z]/d[a-z]\b", cleaned):
+            r"E\s*\^|D[a-z]/d[a-z]\b", cleaned):
         return cleaned[:1].lower() + cleaned[1:]
     return cleaned
 

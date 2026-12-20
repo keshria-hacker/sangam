@@ -283,7 +283,18 @@ _GENERIC_HEADINGS = frozenset({
     # P51B20-A: Mechanism/FAQs/Terminology/Forms/Elements/
     # Factors/Evaluation furniture earned chips too.
     "mechanism", "faqs", "terminology", "forms",
-    "elements", "factors", "evaluation"})
+    "elements", "factors", "evaluation",
+    # P51B21-A: Problems/Methods/Future/Challenges/Trends/
+    # Statistics/Myths/Basics/Fundamentals/Concepts/Theories/
+    # Guidelines/Warnings/Precautions/Ingredients/Instructions/
+    # Directions/Preparation/Timeline/Schedule/Pricing/Reviews
+    # furniture earned chips while Summary is skipped.
+    "problems", "methods", "future", "challenges",
+    "opportunities", "trends", "statistics", "myths",
+    "basics", "fundamentals", "concepts", "theories",
+    "guidelines", "warnings", "precautions", "ingredients",
+    "instructions", "directions", "preparation", "timeline",
+    "schedule", "pricing", "reviews", "ratings"})
 _GREETING_RE = re.compile(
     r"^(hi|hello|hey|namaste|good (?:morning|afternoon|evening)|"
     r"thanks|thank you|ok|okay|bye)[!. ]*$", re.IGNORECASE)
@@ -608,7 +619,23 @@ def clean_followups(chips: list[str], last_user: str,
         r"\b(?:step-by-step|siddh karo|hal karo|"
         r"solve karo|abhyaas prashn|revision karao|"
         r"galti kahan hai|(?:board exam|project|"
-        r"presentation) ke liye)\b")  # P51B20-A  # no word-boundary: vowel signs are not word chars
+        r"presentation) ke liye|"
+        # P51B21-A: saral-shabdon/sankshep/mukhya-bindu/key-
+        # points/example-de-kar/udaharan/samaanta/paper-test/
+        # notes-bana-do/formulae/paribhasha/definition/aur-
+        # detail/kyun-kaise/galti-sudharo transforms dropped
+        # while aasan-bhasha/saransh/fayde twins passed.
+        r"saral shabdon|sankshep (?:mein|me) batao|"
+        r"mukhya bindu|key points|example de kar|"
+        r"udaharan de kar|samaanta batao|"
+        r"(?:paper|test) ke liye|notes bana do|"
+        r"formulae batao|paribhasha batao|"
+        r"definition batao|aur detail batao|"
+        r"phir kya hua|uske baad kya|"
+        r"(?:kyun|kaise|kab|kahan) hota hai|"
+        r"galti sudharo|sudhar kar batao)\b|"
+        r"(?:सरल शब्दों|हिंदी में बताओ|एक लाइन में बताओ|"
+        r"उदाहरण देकर|फायदे बताओ|नोट्स बना दो)")  # P51B20-A P51B21-A  # no word-boundary: vowel signs are not word chars
     code_transform = re.compile(
         r"\b(?:debug|optimize|optimise|comments?)\b[^.]*\bcode\b"
         r"|\bcode\b[^.]*\b(?:debug|optimize|optimise|comments?)\b")
