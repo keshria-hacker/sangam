@@ -83,13 +83,16 @@ def test_sidebar_toggle_is_one_system_and_persists():
 def test_logo_a_little_bigger_everywhere():
     css = _read("css/style.css")
     # Was 24/30/68/48px; modest step up at every placement, same
-    # lazy artwork (no new first-load image bytes).
-    assert "width:28px; height:28px" in _rule(css, ".mobile-logo-mark")
-    assert "width:36px; height:36px" in _rule(css, ".sidebar-logo-mark")
+    # lazy artwork (no new first-load image bytes). P51B6-C: owner
+    # found the mark tiny/blurry — the asset now fills its canvas
+    # and mobile/sidebar boxes step to 32/40px.
+    assert "width:32px; height:32px" in _rule(css, ".mobile-logo-mark")
+    assert "width:40px; height:40px" in _rule(css, ".sidebar-logo-mark")
     assert "width:76px; height:76px" in _rule(css, ".welcome-logo-mark")
     assert "width:54px; height:54px" in _rule(css, ".auth-logo-mark")
     html = _read("index.html")
-    assert html.count('src="assets/logo.png"') == 5
+    # 6 placements (mobile/sidebar/welcome + 3 auth); pin was 5.
+    assert html.count('src="assets/logo.png"') == 6
 
 
 def test_no_duplicate_title_bar_under_tab_strip():

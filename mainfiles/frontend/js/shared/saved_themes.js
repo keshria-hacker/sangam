@@ -90,6 +90,8 @@ export const LOOK_OPTIONS = {
   welcomeArt: ['chalk', 'oil', 'motif'],
   // P51B5-D: Home layout count is part of the look too.
   homeRecentChats: ['3', '5', '8'],
+  // P51B6-C: how a quote lands in the draft is part of the look too.
+  quoteStyle: ['quote', 'plain'],
 };
 export const LOOK_NUMBER_RANGES = {
   fontSize: [11, 20], uiScale: [0.9, 1.5], sidebarWidth: [220, 420],
@@ -110,7 +112,10 @@ export const LOOK_BOOLEAN_KEYS = ['reduceMotion', 'chatBubble',
   // P51B5-D: pure interface-presence/motion choices that escaped the
   // look, so Paper read Current and saved themes dropped them.
   'fadeStreamingText', 'chatHoverPreviews', 'floatingQuickActions',
-  'showInputSelections'];
+  'showInputSelections',
+  // P51B6-C: pure display choices that escaped the look, so Paper
+  // read Current and saved themes dropped them.
+  'collapseCodeBlocks', 'displayUsername', 'displayChatTitleInTab'];
 // P51B4-D: installed-font names are part of the look too. They were
 // reset by "Reset design" but escaped saved themes and ready looks,
 // so "Paper (default)" could read Current while a custom font still
