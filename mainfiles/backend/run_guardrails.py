@@ -2602,6 +2602,31 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "Sending Stripe rate/tax/secret/report data out "
         "— confirm first.",
     ),
+    (
+        # P51B49-E: Stripe billing meter_events/alerts, tax
+        # transactions/registrations/tax_ids, apple_pay domains,
+        # payment_method_domains, entitlements features, identity
+        # verification_reports, terminal locations, treasury
+        # outbound_transfers POSTs were allow (probed).
+        "shell-guard/message-spend-b49",
+        re.compile(
+            r"\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"api\.stripe\.com/[^;&|]*/"
+            r"(?:meter_events|alerts|transactions|registrations|"
+            r"tax_ids|domains|payment_method_domains|features|"
+            r"verification_reports|locations|outbound_transfers)"
+            r"(?:/[^;&|]*)?\b"
+            r"[^;&|]*(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)[^;&|]*"
+            r"api\.stripe\.com/[^;&|]*/"
+            r"(?:meter_events|alerts|transactions|registrations|"
+            r"tax_ids|domains|payment_method_domains|features|"
+            r"verification_reports|locations|outbound_transfers)"
+            r"(?:/[^;&|]*)?\b"),
+        "Sending Stripe billing/tax/domain/feature data out "
+        "— confirm first.",
+    ),
 ]
 
 # P51B2-C: safe mentions (one echo/grep/cat segment, no
