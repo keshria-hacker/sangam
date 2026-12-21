@@ -287,9 +287,15 @@ async def _probe_ollama_status() -> str:
     """One Ollama reachability probe; returns the /health status string."""
     from .http_client import async_client
 
+    # P51B91-A: every other Ollama call site strips the base; this
+    # probe did not, so OLLAMA_BASE_URL=...:11434/ probed
+    # //api/tags and /health said http_301/404 while chat worked.
+    base = (settings.OLLAMA_BASE_URL or "").strip().rstrip("/")
+    if not base:
+        return "unreachable"
     try:
         async with async_client(timeout=settings.HTTP_PROBE_TIMEOUT_SECONDS) as client:
-            resp = await client.get(f"{settings.OLLAMA_BASE_URL}/api/tags")
+            resp = await client.get(f"{base}/api/tags")
             return "connected" if resp.status_code == 200 else f"http_{resp.status_code}"
     except Exception:
         return "unreachable"
