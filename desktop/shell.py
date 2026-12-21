@@ -288,10 +288,20 @@ def wait_for_backend(  # noqa: PLR0913,PLR0917 - injectable seams for tests
         return value
     started = _now()
     last_progress = started
+    # P51B71-D: garbage ready_fn/proc.poll/sleep_fn raising crashed
+    # the wait (all probed); guarded now, normal wait unchanged.
     while True:
-        if ready_fn(port):
+        try:
+            _ready = ready_fn(port)
+        except Exception:
+            _ready = False
+        if _ready:
             return "ready"
-        if proc is not None and proc.poll() is not None:
+        try:
+            _exited = proc is not None and proc.poll() is not None
+        except Exception:
+            _exited = False
+        if _exited:
             return "backend_exited"
         elapsed = _now() - started
         if elapsed >= timeout_s:
@@ -305,7 +315,10 @@ def wait_for_backend(  # noqa: PLR0913,PLR0917 - injectable seams for tests
                 )
             except Exception:
                 progress_fn = None
-        sleep_fn(0.25)
+        try:
+            sleep_fn(0.25)
+        except Exception:
+            time.sleep(0.05)
 
 
 # ------------------------------------------------------------- backend
