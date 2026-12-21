@@ -1,5 +1,8 @@
 # Sangam changelog
 
+## Phase 51 batch 84 (2026-12-21 night, owner retest fixes, no push)
+PowerShell 5.1 build Tee-Object failure fixed; Settings duplicates removed, one deliberate place per setting, clear order/search. Probe 17/17, isolated 126+18 passed. Counts 729/4/0.
+
 ## Phase 51 batch 83 (2026-12-21, owner extended time, no push)
 A/D/F merged, B/C/E blocked. Chip instant plain-first; debris first-open fixes, frozen proof; docs 911 MD, tabs 368, journeys 14/14. First-load 454,109/455,000. Counts 729/4/0.
 

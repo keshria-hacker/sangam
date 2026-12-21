@@ -1,3 +1,6 @@
+## Phase 51 batch 84 (2026-12-21 night, owner retest fixes, no push)
+Windows build PS5.1 Tee-Object -LiteralPath/-Append AmbiguousParameterSet fixed (a18ea9619, Add-Content -LiteralPath line append, regression tests). Settings duplicates deep audit (0c9348bb6): ~71 keys had 2-3 editors, schema rows 154->83, friendly-editor-only 27->98, one nav list 12 categories with hints, Notifications gathered, Default/pinned models moved Profile->Models, one name per section, search dedupes to one place (dark mode/password direct), probe 17/17 overflow 0, isolated 126 passed. Browser start.bat owner-confirmed perfect. Counts 729/4/0. Record P51B84-settings.md. Windows build + Settings owner retest is real proof.
+
 ## Phase 51 batch 83 (2026-12-21, A/D/F merged, B/C/E blocked awaiting owner approval, owner extended time, final ZIP next, no push)
 A chip latency root-cause fix (plain-first instant, model 15s box) live 0.2s; D shape/clock debris first-open fixes, frozen debris proof; F docs 911 MD, tabs 368, journeys 14/14. Seam 29 passed, first-load 454,109/455,000. Counts 729/4/0. Records P51B83-A/D/F.md.
 
