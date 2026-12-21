@@ -1174,7 +1174,13 @@ def clamp_to_screens(state: dict, screens) -> dict:
             continue
         if w > 0 and h > 0:
             rects.append((x, y, w, h))
-    if not rects or not isinstance(state, dict):
+    # P51B60-D: non-dict state returned garbage and the caller
+    # geometry["maximized"] raised on first open (probed);
+    # calm default geometry now, normal state unchanged.
+    if not isinstance(state, dict):
+        state = {"width": DEFAULT_WIDTH, "height": DEFAULT_HEIGHT,
+                 "x": None, "y": None, "maximized": False}
+    if not rects:
         return state
     def _int(v, fallback):
         # P51B41-D: garbage saved geometry ("wide"/None/NaN) raised
