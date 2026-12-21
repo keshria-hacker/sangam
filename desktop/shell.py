@@ -249,6 +249,19 @@ def wait_for_backend(  # noqa: PLR0913,PLR0917 - injectable seams for tests
 ) -> str:
     """'ready' | 'backend_exited' | 'timeout' — patient like start.py,
     with plain progress so a slow first start never looks like a hang."""
+    # P51B57-D: garbage timeout/ready/sleep/clock raised
+    # (probed); calm defaults now, normal wait unchanged.
+    if isinstance(timeout_s, bool) or not isinstance(
+            timeout_s, (int, float)) or timeout_s < 0:
+        timeout_s = READY_TIMEOUT_SECONDS
+    if not callable(ready_fn):
+        ready_fn = backend_ready
+    if not callable(sleep_fn):
+        sleep_fn = time.sleep
+    if not callable(clock):
+        clock = time.monotonic
+    if not callable(progress_fn):
+        progress_fn = None
     started = clock()
     last_progress = started
     while True:
