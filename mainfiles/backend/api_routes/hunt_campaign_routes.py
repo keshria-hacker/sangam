@@ -897,7 +897,7 @@ async def _advance_claimed(db, campaign, payload, user):  # noqa: PLR0912, PLR09
         if untriaged:
             raise HTTPException(
                 status_code=422,
-                detail=f"{len(untriaged)} finding(s) still need checking; "
+                detail=f"{len(untriaged)} problems still need checking; "
                        "check them before submitting")
         submitted = 0
         for finding in findings:
@@ -907,7 +907,7 @@ async def _advance_claimed(db, campaign, payload, user):  # noqa: PLR0912, PLR09
         await db.commit()
         await _record_stage(
             db, campaign, target,
-            f"submit: {submitted} ready problems sent; "
+            f"Sent {submitted} ready problems; "
             "held-back problems were never sent.")
         return await _campaign_detail(db, campaign)
 
