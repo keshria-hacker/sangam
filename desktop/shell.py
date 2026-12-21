@@ -2304,7 +2304,10 @@ def apply_windows_window_icon(window, icon_path, *, user32=None,
     place and returns False; Sangam still opens. ``user32`` is
     injectable so the size/message logic is unit-tested headlessly
     (there is no Windows in the test VM)."""
-    if (platform or sys.platform) != "win32" or not icon_path:
+    try:  # P51B75-D garbage platform/icon raising crashed (probed)
+        if (platform or sys.platform) != "win32" or not icon_path:
+            return False
+    except Exception:
         return False
     hwnd = _native_window_handle(window)
     if hwnd is None:
