@@ -273,6 +273,13 @@ ever fails to start). The `.env` file with your `MASTER_KEY` also
 sits next to the exe. **Keep `SangamData` and `.env` together** — the
 key decrypts your stored provider API keys.
 
+If a piece of `SangamData` is damaged in shape — a file where a
+folder belongs (`history`, `logs`, …), or a folder where a file
+belongs (`.env`, the instance lock, a log) — Sangam moves that
+piece aside preserved (a timestamped `.file-…` name next to it,
+never deleted) and creates the real folder/file, so a damaged
+shape can never stop Sangam opening on every launch.
+
 Updating = replace the program files with the new build's, keep
 `SangamData` and `.env`. Deleting the app folder deletes your data
 with it, so back up `SangamData` like any important folder.
