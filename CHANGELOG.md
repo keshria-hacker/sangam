@@ -1,5 +1,8 @@
 # Sangam changelog
 
+## Phase 51 batch 47 (2026-12-21, no ZIP — deadline 2026-12-21 18:00 IST)
+A-G: shaankhaa/maha-shaankhaa dictation, plain hunt words, tweak font/line/contrast CSS fallbacks, garbage icon-root guard, Stripe dispute/card/account POSTs ask, 122 docs re-based, verification probe 13/14 (snake 2/3 compiles, finish=stop x3). Tabs 368 PASS 0 FAIL, journeys 14/14 J13 clean first run, frozen fresh-copy first-open re-proved. First-load 453,232/455,000 (1,768B headroom). Counts 729/4/0.
+
 ## Phase 51 batch 46 (2026-12-21, no ZIP — deadline 2026-12-21 18:00 IST)
 A-G: shankhaa/maha-shaankh dictation, plain hunt words, tweak-label-size CSS fallback, garbage bounds/root/NaN-elapsed guard, Stripe coupon/file/token POSTs ask, 122 docs re-based, verification probe 13/14 (snake 2/3 compiles, finish=stop x3). Tabs 368 PASS 0 FAIL, journeys 14/14 J13 clean first run, frozen fresh-copy first-open re-proved. First-load 453,232/455,000 (1,768B headroom). Counts 729/4/0.
 
