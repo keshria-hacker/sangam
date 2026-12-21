@@ -109,7 +109,7 @@ async def notify_ingress(payload: NotifyIn, db: AsyncSession = Depends(get_db),
     if payload.deliver and event_type not in EVENT_TYPES:
         raise HTTPException(
             status_code=422,
-            detail=f"Unknown event_type: {event_type}. Use: {', '.join(EVENT_TYPES)}.")
+            detail="That kind of alert is not supported. Choose a supported alert kind.")  # P51B68-B
     source = (payload.source or "api").strip()[:32] or "api"
     dedup = (payload.dedup_key or "").strip()[:128] or \
         f"ingress:{user.id}:{uuid.uuid4().hex}"
@@ -273,7 +273,7 @@ def _check_order(order_mode: str) -> None:
     if order_mode not in ORDER_MODES:
         raise HTTPException(
             status_code=422,
-            detail=f"Unknown order_mode: {order_mode}. Use: {', '.join(ORDER_MODES)}.")
+            detail="That speaking order is not supported. Choose a supported order.")  # P51B68-B
 
 
 @router.post("/group-chats", status_code=201)
