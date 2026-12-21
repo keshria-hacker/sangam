@@ -75,7 +75,10 @@ def test_amount_first_percent_sums():
                              "expression": "500 + 10"}
     assert p("500 plus 10 percent discount") is None
     assert p("remove 18% gst from 590") is None
-    assert p("500 excluding gst at 18%") is None
+    # P51B93-B: excluding-GST is explicit base price, now
+    # answered gst_calc (was pinned unguessed here).
+    assert p("500 excluding gst at 18%") == {
+        "command": "gst_calc", "rate": 18.0, "amount": 500.0}
 
 
 def test_dictated_hundred_compounds():

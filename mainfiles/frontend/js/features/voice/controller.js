@@ -852,7 +852,8 @@ function cleanBrowserDictation(raw) {
     [/(?<=[\d²³])\s+plus\s+(?=\d)/gi, '+'],
     [/(?<=[\d²³])\s+minus\s+(?=\d)/gi, '-'],
     [/(?<=\d)\s+point\s+(?=\d)/gi, '.'],
-    [/(?<=\d)\s+into\s+(?=\d)/gi, '×'],
+    [/\b(split|divide)\s+(\d[\d,]*(?:\.\d+)?)\s+into\s+(?=\d)/gi, '$1 $2 among '], // P51B93-B split-into is division
+    [/(?<=\d)\s+into\s+(?!\d+\s+(?:equal\s+)?parts?\b)(?=\d)/gi, '×'],
     [/(?<=\d)\s+degrees?\s+celsius\b/gi, '°C'],
     [/(?<=\d)\s+degrees?\s+fahrenheit\b/gi, '°F'],
     [/(?<=\d)\s+degrees\b/gi, '°'], [/(?<=\d)\s+degree\b/gi, '°'],

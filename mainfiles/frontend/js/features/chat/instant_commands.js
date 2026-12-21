@@ -557,6 +557,7 @@ const CANDIDATE_RE = new RegExp(
   + '|[0-9]{1,2}!'
   + '|[0-9,]+(?:\\.[0-9]+)? (?:with|plus|including) .+\\s*(?:%|percent) gst'
   + '|.+ (?:including|inclusive of) .+\\s*(?:%|percent)(?: gst)?|.+ gst included at .+|(?:deduct|remove|take) .+\\s*(?:%|percent) (?:from|off) .+' // P51B92-B
+  + '|(?:split|divide|share) .+ into .+|.+ (?:divided|split) into .+|.+ into .+ (?:equal )?parts?|share [a-z].+ among .+|(?:apply|give|get) .+\\s*(?:%|percent) discount (?:to|on) .+|.+ (?:excluding|exclusive of) .*gst.*|how much gst (?:on|for) .+|remove gst from .+|.+ without gst at .+|base price of .+ including .+gst' // P51B93-B
   + '|kal ki (?:date|tareekh|tarikh)|kal date'
   + '|[0-9][0-9, ]* (?:average|mean|total|sum)'
   + '|(?:percentage|percent) [0-9,]+\\s*/\\s*[0-9,]+'
