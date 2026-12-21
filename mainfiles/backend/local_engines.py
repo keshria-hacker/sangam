@@ -54,7 +54,7 @@ from urllib.parse import quote
 import httpx
 
 from . import model_fit
-from .config import settings
+from .config import clean_base_url, settings
 from .http_client import async_client  # P9-PERF: shared SSL context
 
 # ------------------------------------------------------------------- specs
@@ -118,7 +118,7 @@ def engine_base(spec: dict) -> str | None:
         if platform.system() == "Darwin" and platform.machine() == "arm64":
             return MLX_DEFAULT_BASE
         return None
-    return (base or "").rstrip("/") or None
+    return clean_base_url(base) or None
 
 
 def _root_url(base: str) -> str:

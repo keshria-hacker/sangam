@@ -54,7 +54,7 @@ from .. import llm
 from .. import local_engines as _le
 from ..auth import get_current_user
 from ..conditional_json import conditional_json
-from ..config import settings
+from ..config import clean_base_url, settings
 from ..database import get_db
 from ..http_client import async_client  # P9-PERF: shared SSL context
 from ..model_fit import (
@@ -126,14 +126,22 @@ async def _probe_ollama() -> dict:
         async with async_client(timeout=3) as client:
             resp = await client.get(f"{_ollama_base()}/api/tags")
             resp.raise_for_status()
-            tags = resp.json().get("models") or []
+            payload = resp.json()
+            tags = payload.get("models") if isinstance(payload, dict) else None
+            if not isinstance(tags, list):
+                # Something answered 200, but not in Ollama's
+                # shape — do not claim Ollama, do not len() a
+                # string/dict into a fake model count.
+                return {"reachable": False, "models": 0,
+                        "error": "unexpected response from the "
+                                 "configured Ollama address"}
             return {"reachable": True, "models": len(tags)}
     except Exception as exc:  # noqa: BLE001
         return {"reachable": False, "models": 0, "error": str(exc)[:200]}
 
 
 def _ollama_base() -> str:
-    return settings.OLLAMA_BASE_URL.rstrip("/")
+    return clean_base_url(settings.OLLAMA_BASE_URL)
 
 
 @router.get("/models/hardware")

@@ -13,8 +13,25 @@ from urllib.parse import quote as _url_quote
 if TYPE_CHECKING:  # lazy at runtime (see http_fetch_timeout)
     import httpx
 
-from pydantic import AliasChoices, Field
+from pydantic import AliasChoices, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+def clean_base_url(value: object) -> str:
+    """One normalisation for every configured base URL (P51B92-A).
+
+    A copy-pasted ``OLLAMA_BASE_URL= http://localhost:11434/ ``
+    used to pass config untouched: B91's health probe stripped
+    it and said connected, while the fit/local-engine/model
+    probes (rstrip("/") only, defeated by the trailing space)
+    said unreachable or raised httpx.InvalidURL. Strip the
+    spaces, then trailing slashes; blank stays blank so
+    not-configured checks stay honest.
+    """
+    if not isinstance(value, str):
+        return ""
+    return value.strip().rstrip("/")
+
 
 BASE_DIR = Path(__file__).resolve().parent.parent          # <root>/mainfiles
 PROJECT_ROOT = BASE_DIR.parent                              # repository root
@@ -257,6 +274,23 @@ class Settings(BaseSettings):
     HTTP_FETCH_TIMEOUT_SECONDS: float = 15.0
     HTTP_CONNECT_TIMEOUT_SECONDS: float = 8.0
     HTTP_PROBE_TIMEOUT_SECONDS: float = 2.0
+
+    @field_validator(
+        "NVIDIA_NIM_BASE_URL", "OLLAMA_BASE_URL", "LM_STUDIO_BASE_URL",
+        "VLLM_BASE_URL", "LLAMA_CPP_BASE_URL", "JAN_BASE_URL",
+        "GPT4ALL_BASE_URL", "KOBOLDCPP_BASE_URL",
+        "TEXT_GEN_WEBUI_BASE_URL", "LOCALAI_BASE_URL", "MLX_BASE_URL",
+        "DOCKER_MODEL_RUNNER_BASE_URL", "HF_BASE_URL",
+        "GATEWAY_BASE_URL", "AZURE_OPENAI_ENDPOINT",
+        "SEARXNG_BASE_URL", "VOICE_OPENAI_BASE_URL",
+        "IMAGE_OPENAI_BASE_URL", "JUPYTER_BASE_URL",
+        "VIDEO_GEN_BASE_URL", "MUSIC_GEN_BASE_URL",
+        mode="before",
+    )
+    @classmethod
+    def _clean_base_urls(cls, value: object) -> object:
+        # None (unset optional) stays None; strings are cleaned.
+        return value if value is None else clean_base_url(value)
 
     def feature_flags(self) -> dict[str, bool]:
         return {

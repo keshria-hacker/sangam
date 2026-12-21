@@ -11,7 +11,7 @@ from dataclasses import dataclass
 import httpx
 from ..http_client import async_client
 
-from ..config import settings
+from ..config import clean_base_url, settings
 from ..response_events import ModelCapabilities
 from .anthropic import anthropic_chat_capabilities
 from .base import NON_CHAT_MARKERS, ModelInfo, ProviderConfig
@@ -553,9 +553,13 @@ async def _ollama_reachable(base_url: str | None = None) -> bool:
     """Check if Ollama server is reachable."""
     try:
         async with async_client(timeout=settings.HTTP_PROBE_TIMEOUT_SECONDS) as client:
-            response = await client.get(f"{(base_url or settings.OLLAMA_BASE_URL).rstrip('/')}/api/tags")
+            base = clean_base_url(base_url) or clean_base_url(
+                settings.OLLAMA_BASE_URL)
+            response = await client.get(f"{base}/api/tags")
             return response.status_code == 200
-    except httpx.HTTPError:
+    except (httpx.HTTPError, httpx.InvalidURL):
+        # InvalidURL (malformed configured base) is not an
+        # HTTPError subclass; a probe reports, never raises.
         return False
 
 
@@ -568,7 +572,9 @@ async def fetch_ollama_models(
             incomplete.add("ollama")
         return []
 
-    endpoint = f"{(base_url or settings.OLLAMA_BASE_URL).rstrip('/')}/api/tags"
+    base = clean_base_url(base_url) or clean_base_url(
+        settings.OLLAMA_BASE_URL)
+    endpoint = f"{base}/api/tags"
 
     async def _fetch_and_process() -> list[ModelInfo]:
         async with async_client(timeout=2.5) as client:
@@ -588,6 +594,11 @@ async def fetch_ollama_models(
         result = await _fetch_and_process()
         _note_ollama_success()
         return result
+    except httpx.InvalidURL as exc:
+        # Malformed configured base: auto-start cannot fix it,
+        # and httpx.URL(endpoint) below would raise again.
+        logger.debug("Ollama base URL is malformed (%s): %s", endpoint, exc)
+        return unavailable()
     except httpx.HTTPError as exc:
         local = httpx.URL(endpoint).host in {"localhost", "127.0.0.1", "::1"}
         if not settings.OLLAMA_AUTO_START or not local or _ollama_in_cooldown():
@@ -608,7 +619,7 @@ async def fetch_ollama_models(
             result = await _fetch_and_process()
             _note_ollama_success()
             return result
-        except httpx.HTTPError as exc:
+        except (httpx.HTTPError, httpx.InvalidURL) as exc:
             logger.debug("Ollama retry failed (delay=%ss): %s", delay, exc)
             continue
 
