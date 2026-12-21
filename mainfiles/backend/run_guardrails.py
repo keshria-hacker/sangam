@@ -2514,6 +2514,28 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "Sending PayPal authorization or dispute-evidence data "
         "out — confirm first.",
     ),
+    (
+        # P51B45-E: Stripe customers/products/prices/accounts/
+        # webhook_endpoints/setup_intents/billing_portal POSTs
+        # were allow-tier (probed live) — they create records /
+        # send customer data out. Reads stay allowed.
+        "shell-guard/message-spend-b45",
+        re.compile(
+            r"\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"api\.stripe\.com/[^;&|]*/"
+            r"(?:customers|products|prices|accounts|"
+            r"webhook_endpoints|setup_intents|billing_portal/sessions)"
+            r"(?:/[^;&|]*)?\b"
+            r"[^;&|]*(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)[^;&|]*"
+            r"api\.stripe\.com/[^;&|]*/"
+            r"(?:customers|products|prices|accounts|"
+            r"webhook_endpoints|setup_intents|billing_portal/sessions)"
+            r"(?:/[^;&|]*)?\b"),
+        "Sending Stripe customer/account data out "
+        "— confirm first.",
+    ),
 ]
 
 # P51B2-C: safe mentions (one echo/grep/cat segment, no
