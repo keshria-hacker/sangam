@@ -267,13 +267,15 @@ def test_poc_run_endpoint_validates_and_lists_unvalidated(tmp_path,
     rules = {f["rule"] for f in body["validated"]}
     assert "injection-sql" in rules
     assert "injection-eval" in rules
-    # The AKIA example key matches two secret shapes on the same line
-    # (P3-7: both shapes are reported); both stay unvalidated.
+    # The AKIA example key matches three secret shapes on the same line
+    # (api-key assignment, AWS key, later labelled-secret shape);
+    # all stay unvalidated.
     assert {f["rule"] for f in body["unvalidated"]} == {
-        "secret-api_key_assignment", "secret-aws_key"}
+        "secret-api_key_assignment", "secret-aws_key",
+        "secret-labelled_secret"}
     assert "AKIAIOSFODNN7EXAMPLE" not in r.text
     assert body["summary"]["validated"] == 2
-    assert body["summary"]["candidates"] == 4
+    assert body["summary"]["candidates"] == 5
 
 
 def test_poc_run_endpoint_validation_and_auth(tmp_path, monkeypatch):
