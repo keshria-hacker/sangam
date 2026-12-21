@@ -2988,6 +2988,21 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "Creating a record in a CRM or inbox "
         "— confirm first.",
     ),
+    (
+        # P51B68-E: Customer.io customer/track, Iterable user/track,
+        # Braze track/campaign, Loops contact, Vero track POSTs were
+        # allow (probed) — write/send under owner's account.
+        "shell-guard/message-spend-b68",
+        re.compile(
+            r"\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:track\.customer\.io/api/v1/customers|api\.customer\.io/v1/api/track|api\.iterable\.com/api/(?:users/update|track)|rest\.[^/\s]+\.braze\.com/(?:users/track|campaigns/trigger/send)|api\.loops\.so/api/v1/contacts/create|api\.getvero\.com/api/v2/users/track)\\b"
+            r"[^;&|]*(?:\\s-d\\s|--data\\b|-X\\s*POST\\b|\\s-F\\s)"
+            r"|\\b(?:curl|wget|http|https)\\b[^;&|]*"
+            r"(?:\\s-d\\s|--data\\b|-X\\s*POST\\b|\\s-F\\s)[^;&|]*"
+            r"(?:track\.customer\.io/api/v1/customers|api\.customer\.io/v1/api/track|api\.iterable\.com/api/(?:users/update|track)|rest\.[^/\s]+\.braze\.com/(?:users/track|campaigns/trigger/send)|api\.loops\.so/api/v1/contacts/create|api\.getvero\.com/api/v2/users/track)\\b"),
+        "Writing or sending through a messaging service "
+        "— confirm first.",
+    ),
 ]
 
 # P51B2-C: safe mentions (one echo/grep/cat segment, no
