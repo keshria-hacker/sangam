@@ -314,9 +314,12 @@ canvas,iframe{max-width:100%;}
 audio{max-width:100%;}
 /* P51B58-C: UA default leak closed; surface rules win. */
 svg{max-width:100%;}
-/* P51B59-C: meter/sup/sub UA leak closed; surfaces win. */
+/* P51B59-C: UA default leak closed; surface rules win. */
 meter{accent-color:var(--accent); max-width:100%;}
 sup,sub{font-size:var(--text-xs); line-height:0;}
+/* P51B60-C: menu/dir/address UA leak closed; surfaces win. */
+menu,dir{margin:0; padding-inline-start:0;}
+address{font-style:normal;}
 button{font-family:inherit; cursor:pointer;}
 input,select,textarea{font-family:inherit; color:inherit;}
 input,select,textarea{
