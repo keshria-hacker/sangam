@@ -22,7 +22,7 @@ _ROOT = Path(__file__).resolve().parents[1]
 if str(_ROOT / "mainfiles") not in sys.path:
     sys.path.insert(0, str(_ROOT / "mainfiles"))
 
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import MagicMock, patch
 
 from backend.connectors import ConnectorDefinition, make_state, register_connector, verify_state
 
@@ -101,11 +101,32 @@ def test_connectors_api_and_oauth_callback_mocked(tmp_path, monkeypatch):
     mock_resp = MagicMock()
     mock_resp.status_code = 200
     mock_resp.json.return_value = {"access_token": "tok123", "refresh_token": "ref456", "expires_in": 3600}
-    mock_client = AsyncMock()
-    mock_client.__aenter__.return_value = mock_client
-    mock_client.post.return_value = mock_resp
-    with patch("httpx.AsyncClient", return_value=mock_client):
-        r = client.get("/api/connectors/testprov/callback", params={"code": "abc", "state": state})
+    # FIX10-SEC: the token exchange goes through the SSRF-pinned
+    # fetcher, so patch that seam (and its DNS resolution) instead
+    # of httpx.AsyncClient — patching only httpx let the test
+    # attempt a real token exchange against provider.example (502).
+    # Same re-anchor as test_provider_keys_scoping.
+    from backend import ingest_url
+
+    seen = {}
+
+    async def _fake_resolve(url):
+        seen["url"] = url
+        return url
+
+    async def _fake_pinned(_target, _method, **kwargs):
+        seen["method"] = _method
+        seen["data"] = kwargs.get("data")
+        return mock_resp
+
+    monkeypatch.setattr(ingest_url, "resolve_configured_url_async",
+                        _fake_resolve)
+    monkeypatch.setattr(ingest_url, "pinned_request", _fake_pinned)
+    r = client.get("/api/connectors/testprov/callback", params={"code": "abc", "state": state})
+    assert seen["url"] == "https://provider.example/token"
+    assert seen["method"] == "POST"
+    assert seen["data"]["code"] == "abc"
+    assert seen["data"]["grant_type"] == "authorization_code"
     assert r.status_code == 200, r.text
     assert r.json()["connected"] is True
     r = client.get("/api/connectors", headers=h)
