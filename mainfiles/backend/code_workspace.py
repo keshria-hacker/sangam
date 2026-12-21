@@ -15,10 +15,11 @@ import os
 import re
 import shutil
 import subprocess
-import sys
 import tempfile
 from pathlib import Path
 from typing import Any
+
+from .python_child import script_argv
 
 IGNORE_DIRS = {".git", ".venv", ".venv-linux", "node_modules", "__pycache__",
                ".chromadb", ".pytest_cache", ".mypy_cache", ".ruff_cache",
@@ -1002,7 +1003,7 @@ def run_workspace_file(root: Path, rel: str, timeout: float = 15.0) -> dict[str,
             "Only Python (.py) and JavaScript (.js) files can be run here. "
             f"'{target.name}' can be edited and saved, but not run.")
     if kind == "python":
-        argv = [sys.executable, str(target)]
+        argv = script_argv(target)  # frozen: exe is not Python (P51B92-D)
     else:
         node = shutil.which("node")
         if not node:

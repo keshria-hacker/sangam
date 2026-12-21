@@ -39,7 +39,6 @@ import os
 import re
 import shutil
 import subprocess
-import sys
 import tempfile
 from collections import Counter
 from pathlib import Path
@@ -47,6 +46,7 @@ from pathlib import Path
 import yaml
 
 from backend.json_store import atomic_write_text
+from backend.python_child import module_argv, script_argv
 
 from .checklist import MIN_CHECKLIST_ITEMS, parse_validation_checklist
 from .packs import PACKS_LOCK_FILE, PACKS_ROOT, SKILLS_CONFIG_ROOT
@@ -521,7 +521,7 @@ def run_skill_checks(skill_dir: Path) -> dict:
         bad = []
         for p in script_files:
             if p.suffix == ".py":
-                r = subprocess.run([sys.executable, "-m", "py_compile", str(p)],
+                r = subprocess.run(module_argv("py_compile", [str(p)]),
                                    capture_output=True, timeout=30)
                 if r.returncode != 0:
                     bad.append(p.name)
@@ -547,12 +547,14 @@ def run_skill_checks(skill_dir: Path) -> dict:
                 if root not in script.parents or not script.is_file():
                     add(f"eval:{case_file.stem}", "failed", "script outside skill dir or missing")
                     continue
-                cmd = ([sys.executable] if script.suffix == ".py" else
-                       ["bash"] if script.suffix == ".sh" else None)
+                cmd = (script_argv(script, [str(a) for a in case.get("args", [])])
+                       if script.suffix == ".py" else
+                       ["bash", str(script)] if script.suffix == ".sh" else None)
                 if cmd is None:
                     add(f"eval:{case_file.stem}", "failed", "unsupported interpreter")
                     continue
-                r = subprocess.run(cmd + [str(script)] + [str(a) for a in case.get("args", [])],
+                r = subprocess.run(cmd + ([] if script.suffix == ".py"
+                                        else [str(a) for a in case.get("args", [])]),
                                    capture_output=True, text=True, timeout=_EVAL_TIMEOUT_S)
                 expected = str(case.get("expected", ""))
                 if expected and expected in (r.stdout or ""):

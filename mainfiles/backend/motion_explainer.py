@@ -48,6 +48,7 @@ import tempfile
 from pathlib import Path
 
 from .media_store import save_media_file_from_path
+from .python_child import code_argv, module_argv
 from .vision.video import probe_video
 
 # ---------------------------------------------------------------------------
@@ -285,13 +286,15 @@ def detect_engines(python_exe: str | None = None) -> dict:
 def _detect_engines_uncached(exe: str) -> dict:
     ffmpeg = shutil.which("ffmpeg")
     ffprobe = shutil.which("ffprobe")
-    _ok_py, py_version = _run_probe(
-        [exe, "-c", "import sys; print(f'{sys.version_info[0]}.{sys.version_info[1]}')"])
+    _ok_py, py_version = _run_probe(code_argv(
+        "import sys; print(f'{sys.version_info[0]}.{sys.version_info[1]}')",
+        executable=exe))
     try:
         major, minor = (int(p) for p in py_version.split(".")[:2])
     except (ValueError, AttributeError):
         major, minor = 0, 0
-    manim_ok, manim_info = _run_probe([exe, "-m", "manim", "--version"])
+    manim_ok, manim_info = _run_probe(
+        module_argv("manim", ["--version"], executable=exe))
     if manim_ok:
         manim_reason = f"manim {manim_info} available"
     elif (major, minor) and (major, minor) < (3, 12):
@@ -306,7 +309,7 @@ def _detect_engines_uncached(exe: str) -> dict:
         manimgx_ok = False
     else:
         manimgx_ok, manimgx_info = _run_probe(
-            [exe, "-m", "manimgx", "--version"])
+            module_argv("manimgx", ["--version"], executable=exe))
         manimgx_reason = (f"manimgx {manimgx_info} available" if manimgx_ok
                           else f"manimgx is not installed: {manimgx_info}")
     return {
@@ -388,9 +391,10 @@ class ManimCEEngine:
         flag = QUALITIES[quality][0]
         media_dir = workdir / "media"
         rc, out, err = await _run_subprocess(
-            [self.python_exe, "-m", "manim", "render", flag,
-             "--format=mp4", "--media_dir", str(media_dir),
-             "scene.py", scene_class],
+            module_argv("manim", ["render", flag, "--format=mp4",
+                                  "--media_dir", str(media_dir),
+                                  "scene.py", scene_class],
+                        executable=self.python_exe),
             cwd=workdir, timeout=timeout)
         log = _tail(out + "\n" + err)
         if rc != 0:
