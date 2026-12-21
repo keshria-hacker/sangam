@@ -9,9 +9,9 @@ HAND=(ROOT/"docs/planning/HANDOVER.md").read_text()
 def test_122_sequential():
     nums=[int(n) for n in re.findall(r"^\|\s*(\d+)\s*\|",LINKS,re.M)]
     assert nums==list(range(1,123))
-    assert "count stays 122" in LINKS and "a998f06a3" in LINKS
+    assert "count stays 122" in LINKS and "0380d9769" in LINKS
 def test_handover_current():
-    assert "a998f06a3" in HAND and "batches 1–73" in HAND
-    assert "453,788 / 455,000" in HAND
+    assert "0380d9769" in HAND and "batches 1–74" in HAND
+    assert "453,800 / 455,000" in HAND
     assert "729 Implemented / 4 Partially" in HAND
     assert "NO ZIP until near deadline" in HAND
