@@ -69,6 +69,7 @@ html{transition:background var(--dur-med) var(--ease);-webkit-text-size-adjust:1
   --text-sm:calc(13px*var(--u));
   --text-body:calc(14px*var(--u));
   --text-base:calc(15px*var(--u));
+  --text-md:var(--text-base); /* P51B44-C: used by .lib-tools h3, was defined nowhere (inherited size) */
   --text-input-mobile:max(16px,calc(16px*var(--u))); /* iOS Safari auto-zooms inputs below 16px (P7-2b) */
   --text-title:calc(17px*var(--u));
   --text-heading:calc(20px*var(--u));
