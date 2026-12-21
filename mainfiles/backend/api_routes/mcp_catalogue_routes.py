@@ -66,7 +66,7 @@ class EnableIn(BaseModel):
 async def _own(db: AsyncSession, user_id: str, server_id: str) -> McpServerRow:
     row = await db.get(McpServerRow, server_id)
     if row is None or row.user_id != user_id:
-        raise HTTPException(status_code=404, detail="MCP server not found")
+        raise HTTPException(status_code=404, detail="That connected tool server could not be found.")
     return row
 
 
