@@ -1721,7 +1721,7 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
 .diagrams-preview svg marker path{fill:#556781;}
 /* P3-46: diagram tweaks (manifest-driven panel). Label size scales the
    Mermaid text from its --text-body base; the accent re-strokes */
-.diagrams-preview[data-tweaks-applied] svg text{font-size:calc(var(--text-body) * var(--tweak-label-size));}
+.diagrams-preview[data-tweaks-applied] svg text{font-size:calc(var(--text-body) * var(--tweak-label-size,1));}
 .diagrams-preview[data-diagram-accent] svg .node :is(rect,circle,polygon,ellipse,path){stroke:var(--swatch-color);}
 .diagrams-preview[data-diagram-accent] svg :is(.edgePath path,.flowchart-link){stroke:var(--swatch-color);}
 .diagrams-preview[data-diagram-accent] svg marker path{fill:var(--swatch-color);}

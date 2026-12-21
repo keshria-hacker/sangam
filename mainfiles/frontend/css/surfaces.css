@@ -466,8 +466,8 @@
    at defaults nothing is set and the surfaces render exactly as before. */
 /* Native diagram renderer (shared/artifact_preview.js): label size from
    the --text-meta / --text-xs bases; accent via --swatch-color, as above. */
-.create-diagram-scroll[data-tweaks-applied] .cd-label{font-size:calc(var(--text-meta) * var(--tweak-label-size));}
-.create-diagram-scroll[data-tweaks-applied] .cd-edge-label{font-size:calc(var(--text-xs) * var(--tweak-label-size));}
+.create-diagram-scroll[data-tweaks-applied] .cd-label{font-size:calc(var(--text-meta) * var(--tweak-label-size,1));}
+.create-diagram-scroll[data-tweaks-applied] .cd-edge-label{font-size:calc(var(--text-xs) * var(--tweak-label-size,1));}
 .create-diagram-scroll[data-diagram-accent] .cd-node{stroke:var(--swatch-color);}
 .create-diagram-scroll[data-diagram-accent] .cd-edge{stroke:var(--swatch-color);}
 /* Artifact preview (code): font scale from the --text-body base, line
