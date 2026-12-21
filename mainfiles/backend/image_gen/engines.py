@@ -413,10 +413,10 @@ class LocalDiffusionEngine:
                 "cannot make images. Use another image engine, or "
                 "finish the local image setup, then try again."
             ) from exc
-        from ..config import settings
+        from ..config import clean_base_url, settings
 
         try:
-            self._client = Client(settings.DIFFUSION_URL)
+            self._client = Client(clean_base_url(settings.DIFFUSION_URL))
             return self._client
         except Exception as exc:  # noqa: BLE001
             raise RuntimeError(
@@ -501,9 +501,11 @@ class A1111Engine:
     supported_controls = frozenset(("sampler", "steps", "cfg", "seed"))
 
     def _base(self) -> str | None:
-        from ..config import settings
-        url = getattr(settings, "IMAGE_A1111_URL", None)
-        return url.rstrip("/") if url else None
+        from ..config import clean_base_url, settings
+        # P51B93-A: runtime-mutated value cleaned like config;
+        # spaces-only is not a configured server.
+        return clean_base_url(
+            getattr(settings, "IMAGE_A1111_URL", None)) or None
 
     def is_available(self) -> bool:
         return bool(self._base())
@@ -570,9 +572,9 @@ class ComfyUIEngine:
         ("sampler", "scheduler", "steps", "cfg", "seed", "loras"))
 
     def _base(self) -> str | None:
-        from ..config import settings
-        url = getattr(settings, "IMAGE_COMFYUI_URL", None)
-        return url.rstrip("/") if url else None
+        from ..config import clean_base_url, settings
+        return clean_base_url(
+            getattr(settings, "IMAGE_COMFYUI_URL", None)) or None
 
     def is_available(self) -> bool:
         return bool(self._base())
