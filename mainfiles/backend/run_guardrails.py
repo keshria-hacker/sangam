@@ -2476,6 +2476,25 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "Sending PayPal identity or webhook-check data out "
         "— confirm first.",
     ),
+    (
+        # P51B43-E: PayPal payments/captures and
+        # payments/refunds POSTs were allow-tier (probed
+        # live). Reads stay allowed.
+        "shell-guard/message-spend-b43",
+        re.compile(
+            r"\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"api(?:-m)?\.paypal\.com/[^;&|]*/"
+            r"(?:payments/captures|payments/refunds)"
+            r"(?:/[^;&|]*)?\b"
+            r"[^;&|]*(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)[^;&|]*"
+            r"api(?:-m)?\.paypal\.com/[^;&|]*/"
+            r"(?:payments/captures|payments/refunds)"
+            r"(?:/[^;&|]*)?\b"),
+        "Sending PayPal capture or refund data out "
+        "— confirm first.",
+    ),
 ]
 
 # P51B2-C: safe mentions (one echo/grep/cat segment, no
