@@ -111,11 +111,11 @@ async def list_files(
     if kind is not None and kind not in FILE_KINDS:
         raise HTTPException(
             status_code=422,
-            detail="kind must be one of: " + ", ".join(sorted(FILE_KINDS)))
+            detail="That kind of file is not supported. Choose what to show.")  # P51B66-B
     if sort not in FILE_SORTS:
         raise HTTPException(
             status_code=422,
-            detail="sort must be one of: " + ", ".join(FILE_SORTS))
+            detail="That order is not supported. Choose how to order the files.")  # P51B66-B
     if cursor_id is not None and sort != "newest":
         raise HTTPException(
             status_code=422,
