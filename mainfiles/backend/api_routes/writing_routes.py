@@ -173,7 +173,7 @@ async def rewrite_text(
     if payload.tone not in REWRITE_TONES:
         raise HTTPException(
             status_code=400,
-            detail=f"tone must be one of {', '.join(REWRITE_TONES)}",
+            detail="That tone is not supported. Choose how it should sound.",  # P51B66-B
         )
     if not payload.text.strip():
         raise HTTPException(status_code=400, detail="Write some text first.")
@@ -204,7 +204,7 @@ async def rewrite_comments(
     if payload.persona not in COMMENT_PERSONAS:
         raise HTTPException(
             status_code=400,
-            detail=f"persona must be one of {', '.join(COMMENT_PERSONAS)}",
+            detail="That comment style is not supported. Choose who should comment.",  # P51B66-B
         )
     if not payload.code.strip():
         raise HTTPException(status_code=400, detail="Paste some code first.")
