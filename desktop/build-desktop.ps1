@@ -8,6 +8,12 @@
 # learned this in batch 21; the build script never did): a Sangam
 # folder path containing [brackets] was read as a wildcard pattern,
 # so Preserve/Restore could miss or mis-move SangamData/.env.
+# P51B85-D: plain ASCII only (PowerShell 5.1 reads a BOM-less
+# .ps1 as ANSI), Python found via the py launcher first (the
+# bare 'python' can be the Microsoft Store stub, as start.bat
+# already knew), a failed pip self-upgrade no longer kills an
+# otherwise-working offline rebuild, and dist removal never
+# follows a junction into its target.
 $ErrorActionPreference = "Continue"
 
 $Root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "..")).Path
@@ -60,7 +66,7 @@ function Restore-UserData {
         }
         # Only when empty: Remove-Item on a non-empty folder
         # PROMPTS ("has children, continue?") even with
-        # -ErrorAction SilentlyContinue — a failed restore hung
+        # -ErrorAction SilentlyContinue - a failed restore hung
         # the build window waiting for an answer nobody expected.
         # Leftover data stays put; the warning above names it.
         if (@(Get-ChildItem -LiteralPath $PreserveDir -Force).Count -eq 0) {
@@ -94,6 +100,64 @@ function Preserve-UserData {
     }
 }
 
+# Remove a tree without ever following a junction/symlink into
+# its target (Remove-Item -Recurse can delete the target's
+# contents in Windows PowerShell 5.1 - the installer learned
+# this in batch 21; the build script still used -Recurse on a
+# partial dist\Sangam). Link itself goes, target untouched.
+function Remove-TreeItem([string]$Path) {
+    if (-not (Test-Path -LiteralPath $Path)) { return }
+    $Item = Get-Item -LiteralPath $Path -Force
+    if ($Item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+        if ($Item.PSIsContainer) {
+            [System.IO.Directory]::Delete($Path, $false)
+        } else {
+            Remove-Item -LiteralPath $Path -Force
+        }
+        return
+    }
+    if ($Item.PSIsContainer) {
+        foreach ($Child in (Get-ChildItem -LiteralPath $Path -Force)) {
+            Remove-TreeItem $Child.FullName
+        }
+        if ($Item.Attributes -band [System.IO.FileAttributes]::ReadOnly) {
+            $Item.Attributes = $Item.Attributes -band
+                (-bnot [System.IO.FileAttributes]::ReadOnly)
+        }
+        [System.IO.Directory]::Delete($Path, $false)
+        return
+    }
+    Remove-Item -LiteralPath $Path -Force
+}
+
+# First link/junction anywhere under $Dir (relative path), or
+# $null. Walked by hand: Get-ChildItem -Recurse follows
+# junctions in PowerShell 5.1 and can loop forever. PyInstaller's
+# COLLECT stage deletes dist\Sangam wholesale, so a junction
+# planted/copied into a previous dist must stop the build
+# plainly instead of being deleted through.
+function Find-ReparsePoint([string]$Dir) {
+    if (-not (Test-Path -LiteralPath $Dir)) { return $null }
+    $RootItem = Get-Item -LiteralPath $Dir -Force
+    if ($RootItem.Attributes -band
+            [System.IO.FileAttributes]::ReparsePoint) {
+        return "(dist\Sangam itself)"
+    }
+    $Stack = New-Object System.Collections.Generic.Stack[string]
+    $Stack.Push($Dir)
+    while ($Stack.Count -gt 0) {
+        $Current = $Stack.Pop()
+        foreach ($Child in (Get-ChildItem -LiteralPath $Current -Force)) {
+            if ($Child.Attributes -band
+                    [System.IO.FileAttributes]::ReparsePoint) {
+                return $Child.FullName.Substring($Dir.Length).TrimStart("\")
+            }
+            if ($Child.PSIsContainer) { $Stack.Push($Child.FullName) }
+        }
+    }
+    return $null
+}
+
 function Fail([string]$Message) {
     $null = Restore-UserData
     Write-Log ""
@@ -104,7 +168,8 @@ function Fail([string]$Message) {
     exit 1
 }
 
-function Invoke-Step([string]$Name, [string]$File, [string[]]$Arguments) {
+function Invoke-Step([string]$Name, [string]$File, [string[]]$Arguments,
+                     [switch]$AllowFailure) {
     Write-Log ""
     Write-Log "== $Name =="
     # Windows PowerShell 5.1: The tee cmdlet has no parameter set with
@@ -112,12 +177,19 @@ function Invoke-Step([string]$Name, [string]$File, [string[]]$Arguments) {
     # with AmbiguousParameterSet). Append line by line instead:
     # Add-Content -LiteralPath keeps [bracket] paths literal, and
     # Write-Host keeps every line visible in the build window.
+    # Preset: a command that cannot even start must not pass
+    # on the previous step's exit code.
+    $global:LASTEXITCODE = 1
     & $File @Arguments 2>&1 | ForEach-Object {
         $Line = "$_"
         Write-Host $Line
         Add-Content -LiteralPath $Log -Value $Line -Encoding UTF8
     }
     if ($LASTEXITCODE -ne 0) {
+        if ($AllowFailure) {
+            Write-Log "WARNING: $Name did not finish (exit code $LASTEXITCODE) - continuing; the next steps will fail plainly if this really matters."
+            return
+        }
         Fail "$Name did not finish (exit code $LASTEXITCODE). The error is in the log above."
     }
 }
@@ -132,14 +204,49 @@ Write-Log "Building Sangam desktop app. First build takes a while -"
 Write-Log "please keep this window open until it says Done or BUILD FAILED."
 
 # --- Python present, and a version the pinned packages support ------
-if (-not (Get-Command python -ErrorAction SilentlyContinue)) {
+# Prefer the py launcher (a real python.org install), exactly as
+# start.bat does: the bare 'python' command can be the Microsoft
+# Store stub, which only opens the Store - invoking it here used
+# to report a cryptic empty version, and a machine with Python
+# 3.12 installed via the launcher but a different 'python' first
+# on PATH was refused outright. The Store stub is never invoked.
+$PythonFile = $null
+$PythonPrefix = @()
+$PyVersion = $null
+$PythonSeen = @()
+$Candidates = @(
+    @{ File = "py"; Prefix = @("-3.12") },
+    @{ File = "py"; Prefix = @("-3.11") },
+    @{ File = "python"; Prefix = @() }
+)
+foreach ($Candidate in $Candidates) {
+    $Command = Get-Command $Candidate.File -ErrorAction SilentlyContinue
+    if (-not $Command) { continue }
+    if ($Command.Source -like "*\WindowsApps\*") {
+        $PythonSeen += "Microsoft Store stub (ignored)"
+        continue
+    }
+    $ProbeArgs = $Candidate.Prefix +
+        @("-c", "import sys; print('%d.%d' % sys.version_info[:2])")
+    $global:LASTEXITCODE = 1
+    $Version = (& $Candidate.File @ProbeArgs 2>$null)
+    if ($LASTEXITCODE -ne 0 -or -not $Version) { continue }
+    $Version = "$Version".Trim()
+    $PythonSeen += "$($Candidate.File) $($Candidate.Prefix -join ' ') = $Version"
+    if ($Version -in @("3.11", "3.12")) {
+        $PythonFile = $Candidate.File
+        $PythonPrefix = $Candidate.Prefix
+        $PyVersion = $Version
+        break
+    }
+}
+if (-not $PythonFile) {
+    if ($PythonSeen.Count -gt 0) {
+        Fail "No Python 3.11 or 3.12 was found (found: $($PythonSeen -join '; ')). Sangam's pinned packages have no builds for other versions. Install Python 3.12 from python.org, tick 'Add python.exe to PATH', then run this again."
+    }
     Fail "Python was not found. Install Python 3.12 from python.org, tick 'Add python.exe to PATH', then run this again."
 }
-$PyVersion = (& python -c "import sys; print('%d.%d' % sys.version_info[:2])" 2>$null)
-Write-Log "Python found: $PyVersion"
-if ($PyVersion -notin @("3.11", "3.12")) {
-    Fail "Python $PyVersion cannot build Sangam (its pinned packages have no builds for it). Install Python 3.12 from python.org, tick 'Add python.exe to PATH', then run this again."
-}
+Write-Log "Python found: $PyVersion ($PythonFile $($PythonPrefix -join ' '))"
 
 # --- Enough free disk for venv + build + dist (several GB) ----------
 try {
@@ -171,20 +278,27 @@ $DistDir = Join-Path $Root "dist\Sangam"
 Preserve-UserData
 if ((Test-Path -LiteralPath $DistDir) -and -not (Test-Path -LiteralPath $DistExe)) {
     Write-Log "Removing unfinished dist\Sangam from the last attempt..."
-    Remove-Item -LiteralPath $DistDir -Recurse -Force -ErrorAction SilentlyContinue
+    try { Remove-TreeItem $DistDir } catch { }
+}
+# A junction inside the previous dist must never be deleted
+# through by packaging (see Find-ReparsePoint). Data is already
+# preserved aside above, so Fail restores it before reporting.
+$DistLink = Find-ReparsePoint $DistDir
+if ($DistLink) {
+    Fail "dist\Sangam contains a link or junction ($DistLink), which a normal build never has, so packaging was stopped before anything was deleted through it. Move that link away yourself, then run this again."
 }
 
 # --- Build environment ----------------------------------------------
 $VenvPython = Join-Path $Root "venv-desktop\Scripts\python.exe"
 if (-not (Test-Path -LiteralPath $VenvPython)) {
-    Invoke-Step "Creating the build environment (first build only)" "python" @("-m", "venv", "venv-desktop")
+    Invoke-Step "Creating the build environment (first build only)" $PythonFile ($PythonPrefix + @("-m", "venv", "venv-desktop"))
 }
 if (-not (Test-Path -LiteralPath $VenvPython)) {
     Fail "The build environment was not created. The error is in the log above."
 }
 
 # An existing venv from an older attempt can carry a Python the
-# pinned packages cannot build with — the system-python check above
+# pinned packages cannot build with - the system-python check above
 # never sees it. Check the interpreter that will actually build.
 $VenvVersion = (& $VenvPython -c "import sys; print('%d.%d' % sys.version_info[:2])" 2>$null)
 Write-Log "Build environment Python: $VenvVersion"
@@ -192,7 +306,10 @@ if ($VenvVersion -notin @("3.11", "3.12")) {
     Fail "The existing venv-desktop uses Python $VenvVersion, which cannot build Sangam. Delete the venv-desktop folder, then run this again."
 }
 
-Invoke-Step "Installing Sangam packages (first build takes a while)" $VenvPython @("-m", "pip", "install", "--upgrade", "pip")
+# The pip self-upgrade is optional: the venv's bundled pip can
+# install everything, and an offline rebuild (packages already
+# present) must not die here before it even tries.
+Invoke-Step "Updating the package installer (optional)" $VenvPython @("-m", "pip", "install", "--upgrade", "pip") -AllowFailure
 Invoke-Step "Installing Sangam packages" $VenvPython @("-m", "pip", "install", "-r", "requirements.txt")
 Invoke-Step "Installing desktop packages" $VenvPython @("-m", "pip", "install", "-r", "desktop\requirements-desktop.txt")
 Invoke-Step "Checking the build tools" $VenvPython @("-c", "import PyInstaller, webview; print('PyInstaller', PyInstaller.__version__)")
@@ -242,6 +359,10 @@ Write-Log "Checking the built app really starts (Sangam.exe --check)..."
 try {
     $Smoke = Start-Process -FilePath $DistExe -ArgumentList "--check" `
         -WorkingDirectory $DistDir -PassThru -WindowStyle Hidden
+    # Cache the process handle now: without it, ExitCode can
+    # come back empty after WaitForExit in Windows PowerShell
+    # 5.1 and a healthy start check would be reported failed.
+    $null = $Smoke.Handle
     if (-not $Smoke.WaitForExit(60000)) {
         try { $Smoke.Kill() } catch { }
         Fail "The built Sangam.exe did not finish its start check within 60 seconds. Do not use this build - send desktop-build.log for help."

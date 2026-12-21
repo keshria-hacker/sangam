@@ -42,7 +42,10 @@ build. Either way the window **stays open** at the end (success or
 failure) so the result can be read, and the full log is saved as
 `desktop-build.log` in the Sangam folder — send that file if a build
 fails. The build needs Python 3.11 or 3.12 and about 4 GB free disk;
-it says so plainly and stops if either is missing. Note the app only
+it says so plainly and stops if either is missing. It looks for
+Python through the `py` launcher first, so the Microsoft Store
+`python` stub (which only opens the Store) never blocks a build
+when a real Python 3.11/3.12 is installed. Note the app only
 exists when `dist\Sangam\Sangam.exe` exists — files under `build\`
 are packaging leftovers, not the app, and must not be opened.
 
