@@ -328,8 +328,11 @@ q{quotes:none;}
 dfn,var{font-style:normal;}
 samp{font-family:var(--font-mono);}
 u{text-decoration:none;}
-/* P51B63-C: s/del/ins UA leak closed; surfaces win. */
+/* P51B63-C: UA leak closed; surfaces win. */
 s,del,ins{text-decoration:none;}
+/* P51B64-C: b/strong/i/em UA leak closed; surfaces win. */
+b,strong{font-weight:600;}
+i,em{font-style:normal;}
 button{font-family:inherit; cursor:pointer;}
 input,select,textarea{font-family:inherit; color:inherit;}
 input,select,textarea{
