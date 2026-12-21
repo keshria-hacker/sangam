@@ -534,7 +534,7 @@ def _scan_code_or_422(payload: dict) -> dict:
     if language is not None and str(language).lower() not in (
             "python", "py", "javascript", "js", "typescript", "ts", "auto"):
         raise HTTPException(status_code=422,
-                            detail=f"That language is not known: {language!r} — choose Python, JavaScript, TypeScript or auto")
+                            detail="That language is not known — choose Python, JavaScript, TypeScript or auto")
     if str(language or "").lower() == "auto":
         language = None
     return {"code": code, "language": language,
@@ -595,8 +595,7 @@ async def create_campaign(payload: CampaignIn,
     db.add(HuntCampaignStage(
         id=_new_id("hcs"), campaign_id=campaign.id, user_id=user.id,
         stage="new", status="done",
-        detail=f"Hunt created for {scope['kind']}: "
-               f"{scope['target']}",
+        detail=f"Hunt created — checking {scope['target']}",
     ))
     # The campaign run: stage steps are checkpointed onto it, so the
     # campaign is visible in the Runs UI (append_step seam). Best
@@ -948,7 +947,7 @@ async def _advance_claimed(db, campaign, payload, user):  # noqa: PLR0912, PLR09
                 pass
         return await _campaign_detail(db, campaign)
 
-    raise HTTPException(status_code=422, detail=f"That step cannot be run here: {target!r}")
+    raise HTTPException(status_code=422, detail="That step cannot be run here — choose one of the hunt steps")
 
 
 async def _build_chain_for_campaign(db: AsyncSession,
@@ -1058,8 +1057,7 @@ async def add_finding(campaign_id: str, payload: FindingIn,
                                          "unvalidated"):
         raise HTTPException(
             status_code=422,
-            detail=f"That checking state is not known: "
-                   f"{payload.validation_status!r}")
+            detail="That checking state is not known — choose still-to-check, checked or not-checked")
     row, created = await _upsert_finding(db, campaign, {
         "title": payload.title, "rule": payload.rule,
         "file": payload.file, "line": payload.line,
@@ -1320,7 +1318,7 @@ async def execute_dry_run_plan(campaign_id: str, plan_id: str,
                 .where(HuntCampaign.id == campaign.id))
         else:  # pragma: no cover — plans are validated at creation
             raise HTTPException(
-                status_code=422, detail=f"That plan step is not known: {op!r} — make a new preview")
+                status_code=422, detail="That plan step is not known — make a new preview")
         executed.append(op)
     await db.commit()
     return {"plan_id": plan.id, "campaign_id": campaign.id,
