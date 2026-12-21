@@ -183,7 +183,7 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
     mode = (payload.mode or "build").strip().lower()
     if mode not in ("build", "review", "audit", "ponytail-review",
                     "ponytail-audit"):
-        raise HTTPException(status_code=422, detail=f"Unknown mode: {mode!r}")
+        raise HTTPException(status_code=422, detail="That run kind is not supported. Choose build, review, or audit.")  # P51B58-B plain words
     # Phase 3 P3-56: ponytail mode validation (helper, so the run
     # handler stays under the branch cap).
     ponytail_mode = _validate_ponytail_request(payload)
@@ -1497,4 +1497,4 @@ async def depth_helpers(payload: _DepthIn, user=Depends(get_current_user)):
                       data.get("mode"), data.get("tool"),
                       data.get("args"))
     from fastapi import HTTPException
-    raise HTTPException(status_code=422, detail=f"Unknown helper: {kind!r}")
+    raise HTTPException(status_code=422, detail="That helper is not supported.")  # P51B58-B plain words
