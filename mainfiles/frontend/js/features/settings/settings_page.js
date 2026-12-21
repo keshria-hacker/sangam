@@ -67,7 +67,7 @@ const CUSTOM_SECTIONS = [
     terms: 'profile display name avatar photo bio password change account your name picture username' },
   { id: 'language', category: 'general', label: 'Language', render: renderLanguageSection,
     description: 'Choose your language — all 22 scheduled languages of India, with honest translation coverage.',
-    terms: 'language reply language answer language hindi bangla bengali tamil telugu marathi gujarati kannada malayalam punjabi odia assamese urdu sanskrit nepali sindhi konkani maithili dogri santali kashmiri manipuri bodo bhasha rtl direction' },
+    terms: 'language reply language answer language hindi bangla bengali tamil telugu marathi gujarati kannada malayalam punjabi odia assamese urdu sanskrit nepali sindhi konkani maithili dogri santali kashmiri manipuri bodo bhasha rtl direction translate translation' },
   { id: 'personalization', category: 'general', label: 'Make Sangam yours', render: renderPersonalizationSection,
     description: 'Your variables, button words, + menu, folder defaults, task wording, location, your own styling and your data.',
     terms: 'personalization make yours variables labels rename buttons plus menu start here hide features picker folder defaults custom css styling location geolocation follow-up autocomplete wording export import my data download' },
@@ -267,7 +267,7 @@ const CUSTOM_CONTROLS = {
     ['Open Memories in Knowledge', 'Review and manage what Sangam has saved about your conversations.', '[data-mem-open]', 'memory memories saved conversations', true],
   ],
   voice: [
-    ['Voice for reading replies', 'Choose the voice Sangam uses to read messages aloud.', '[data-voice-select]', 'TTS speech playback'],
+    ['Voice for reading replies', 'Choose the voice Sangam uses to read messages aloud.', '[data-voice-select]', 'TTS speech playback text to speech read aloud reading aloud'],
     ['Automatically read replies aloud', 'Play each reply after it finishes.', '[data-voice-autospeak]', 'auto speak speech'],
   ],
   'quality-preview': [
@@ -296,9 +296,18 @@ const CUSTOM_CONTROLS = {
     ['Web search test query', 'Enter a sample query to test the configured search provider.', '[data-search-query]', 'sample test connection'],
   ],
   'theme-tokens': [
-    ['Theme (Paper or Ink)', 'Light Paper, dark Ink, System, High contrast or OLED — in Design your Sangam.', '[data-design-key="theme"]', 'dark mode light paper ink appearance look night night mode'],
+    ['Theme (Paper or Ink)', 'Light Paper, dark Ink, System, High contrast or OLED — in Design your Sangam.', '[data-design-key="theme"]', 'dark mode light paper ink appearance look night night mode follow system system theme'],
     ['Accent colour', 'The accent used for controls and links — in Design your Sangam.', '[data-accent-picker]', 'color colour accent'],
     ['Saved themes & ready looks', 'Save your whole look, or apply a ready one — in Design your Sangam.', '[data-saved-name]', 'saved themes presets look design'],
+    // P51B94-C: friendly-editor keys (fontSize/reduceMotion/
+    // codeTheme/codeLinesWrap) have no schema row, so search must
+    // reach their Design controls directly — "code theme",
+    // "syntax highlighting", "animation", "larger text" and
+    // "word wrap" were measured dead ends.
+    ['Text size', 'How large text is across Sangam — in Design your Sangam.', '[data-design-font-size]', 'font size text size larger increase decrease bigger smaller zoom'],
+    ['Reduce motion', 'Calm the interface: fewer and gentler animations — in Design your Sangam.', '[data-design-key="reduceMotion"]', 'animation animations motion reduce calm accessibility'],
+    ['Code colours', 'Colour scheme for code and syntax highlighting — in Design your Sangam.', '[data-design-key="codeTheme"]', 'code theme syntax highlighting color colour colors colours'],
+    ['Wrap long code lines', 'Wrap long code lines instead of scrolling sideways — in Design your Sangam.', '[data-design-key="codeLinesWrap"]', 'word wrap line wrap code lines long lines'],
     ['Reset design to Sangam default', 'Undo your design choices and return to the Sangam look — in Design your Sangam.', '[data-appearance-reset-all]', 'reset default look design undo'],
   ],
   'background-artwork': [
@@ -309,7 +318,7 @@ const CUSTOM_CONTROLS = {
     ['Pinned models', 'Models pinned to the top of the picker.', '[data-pinned-models]', 'pinned favourite favorite models picker'],
   ],
   profile: [
-    ['Change password', 'Change your password in Profile & password.', '[data-pw-current]', 'password change'],
+    ['Change password', 'Change your password in Profile & password.', '[data-pw-current]', 'password change forgot password reset password'],
     ['Display name & avatar', 'Your name and picture on your messages.', '[data-profile-name]', 'profile display name avatar photo bio username change name'],
     ['Sign out', 'Sign out of Sangam on this device — in Profile & password.', '[data-profile-signout]', 'sign out logout log out'], 
   ],
@@ -892,7 +901,7 @@ export function renderSettingsPage(bodyEl) {
       // of result — label, then terms/options, then description.
       // "enter" led with a description match ("Enter a model
       // name") over Send message with (Enter is its option).
-      const stem = (w) => w.replace(/ies$/, 'i').replace(/y$/, '');
+      const stem = (w) => w.replace(/ies$/, 'y').replace(/(s|x|z|ch|sh)es$/, '$1').replace(/([^s])s$/, '$1');
       const qwords = query.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
       const hit = (text) => { const ws = (text || '').toLowerCase()
           .split(/[^a-z0-9]+/).filter(Boolean);
