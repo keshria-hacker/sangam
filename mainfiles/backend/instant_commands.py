@@ -253,7 +253,15 @@ def _normalise_word_numbers(low: str) -> str:  # noqa: PLR0912
                 i += 2
                 continue
             tokens[i] = "one"
-        if tokens[i] in _ONES or tokens[i] in _TENS:
+        if tokens[i] in _SCALES and _SCALES[tokens[i]] <= 1_000:
+            # P51B81-B: "fifty plus hundred" normalised to
+            # "calculate 50 plus hundred" and fell through
+            # while "50 plus hundred" answered; a bare scale
+            # is 1x the scale here too. Doubles ("hundred
+            # hundred plus fifty") hit the adjacent-number
+            # guard below and stay unguessed.
+            value, i = _fmt_num(float(_SCALES[tokens[i]])), i + 1
+        elif tokens[i] in _ONES or tokens[i] in _TENS:
             parsed = _word_number(tokens, i)
             if parsed is None:
                 return low
@@ -1093,8 +1101,8 @@ def _parse_spoken_arithmetic(low: str) -> dict[str, Any] | None:
     # 100" answered. Explicit marks/number/exam context only;
     # bare "50 out of 100" / "50 out of 100 students" stay
     # unguessed. Both sides must be whole numbers.
-    _marks_tail = (r"(?:\s+(?:marks|number))?"
-                   r"(?:\s+(?:aaye|aaya|mile|mila|hai|hain))?"
+    _marks_tail = (r"(?:\s+(?:marks|number|नंबर))?"
+                   r"(?:\s+(?:aaye|aaya|mile|mila|hai|hain|आए|आया|मिले|मिला|है|हैं))?"
                    r"(?:\s+kitn[ae]\s+(?:percent|percentage|"
                    r"pratishat))?")
     _marks_forms = [
@@ -1102,33 +1110,33 @@ def _parse_spoken_arithmetic(low: str) -> dict[str, Any] | None:
          r"(?:marks|score|number)\s*(?:mein|me|in|:|-)?\s*"
          r"(.+?)\s*(?:out of|/)\s*(.+?)" + _marks_tail, False),
         (r"exam\s+(?:mein|me)\s+(.+?)\s+"
-         r"(?:marks|number)\s+out of\s+(.+?)" + _marks_tail,
+         r"(?:marks|number|नंबर)\s+out of\s+(.+?)" + _marks_tail,
          False),
         (r"(?:exam\s+(?:mein|me)|in\s+(?:marks|exam))\s+"
          r"(.+?)\s+out of\s+(.+?)" + _marks_tail, False),
-        (r"(?:mere|meri|mujhe|my)\s+(.+?)\s+out of\s+(.+?)\s+"
-         r"(?:marks|number)(?:\s+(?:aaye|aaya|mile|mila))?",
+        (r"(?:mere|meri|mujhe|my|मेरे|मेरी|मुझे)\s+(.+?)\s+out of\s+(.+?)\s+"
+         r"(?:marks|number|नंबर)(?:\s+(?:aaye|aaya|mile|mila|आए|आया|मिले|मिला))?",
          False),
-        (r"(.+?)\s+(?:marks|number|score)\s+out of\s+(.+?)"
+        (r"(?:(?:mere|meri|my|मेरे|मेरी)\s+)?(.+?)\s+(?:marks|number|score|नंबर)\s+out of\s+(.+?)"
          + _marks_tail, False),
         (r"(.+?)\s+out of\s+(.+?)\s+"
          r"(?:in\s+(?:marks|exam)|marks\s+(?:mein|me)|score|"
-         r"(?:marks|number)\s+(?:aaye|aaya|mile|mila))"
-         r"(?:\s+kitn[ae]\s+(?:percent|percentage|pratishat))?",
+         r"(?:marks|number|नंबर)\s+(?:aaye|aaya|mile|mila|आए|आया|मिले|मिला))"
+         r"(?:\s+(?:kitn[ae]|कितना|कितने)\s+(?:percent|percentage|pratishat|प्रतिशत))?",
          False),
         (r"(.+?)\s*/\s*(.+?)\s+marks" + _marks_tail, False),
-        (r"(.+?)\s+me(?:in)?\s+se\s+(.+?)\s+"
-         r"(?:marks|number)(?:\s+(?:aaye|aaya|mile|mila))?",
+        (r"(?:(?:mere|meri|my|मेरे|मेरी)\s+)?(.+?)\s+(?:me(?:in)?|में)\s+(?:se|से)\s+(.+?)\s+"
+         r"(?:marks|number|नंबर)(?:\s+(?:aaye|aaya|mile|mila|आए|आया|मिले|मिला))?",
          True),
-        (r"(.+?)\s+(?:marks|number)\s+"
-         r"(?:aaye|aaya|mile|mila)\s+(.+?)\s+me(?:in)?\s+se",
+        (r"(?:(?:mere|meri|my|मेरे|मेरी)\s+)?(.+?)\s+(?:marks|number|नंबर)\s+"
+         r"(?:aaye|aaya|mile|mila|आए|आया|मिले|मिला)\s+(.+?)\s+(?:me(?:in)?|में)\s+(?:se|से)",
          False),
-        (r"(.+?)\s+(?:marks|number)\s+(.+?)\s+me(?:in)?\s+se"
-         r"(?:\s+(?:aaye|aaya|mile|mila))?", False),
-        (r"(?:total\s+)?marks\s+(.+?)\s+me(?:in)?(?:\s+se)?\s+"
-         r"(.+?)(?:\s+(?:aaye|aaya|mile|mila))?", True),
-        (r"(?:total\s+)?(.+?)\s+marks\s+me(?:in)?(?:\s+se)?\s+"
-         r"(.+?)(?:\s+(?:aaye|aaya|mile|mila))?", True),
+        (r"(?:(?:mere|meri|my|मेरे|मेरी)\s+)?(.+?)\s+(?:marks|number|नंबर)\s+(.+?)\s+(?:me(?:in)?|में)\s+(?:se|से)"
+         r"(?:\s+(?:aaye|aaya|mile|mila|आए|आया|मिले|मिला))?", False),
+        (r"(?:total\s+)?marks\s+(.+?)\s+(?:me(?:in)?|में)(?:\s+(?:se|से))?\s+"
+         r"(.+?)(?:\s+(?:aaye|aaya|mile|mila|आए|आया|मिले|मिला))?", True),
+        (r"(?:total\s+)?(.+?)\s+marks\s+(?:me(?:in)?|में)(?:\s+(?:se|से))?\s+"
+         r"(.+?)(?:\s+(?:aaye|aaya|mile|mila|आए|आया|मिले|मिला))?", True),
     ]
     for _pattern, _whole_first in _marks_forms:
         marks_ctx = re.fullmatch(_pattern, low)
@@ -1142,6 +1150,47 @@ def _parse_spoken_arithmetic(low: str) -> dict[str, Any] | None:
                 and float(_total) != 0:
             return {"command": "marks_percent",
                     "got": float(_got), "total": float(_total)}
+    # P51B81-B: the explicit got/percentage/attendance twins
+    # were digit-only ("i got 50 out of 100" answered, "i got
+    # fifty out of hundred" / "percentage fifty out of
+    # hundred" / "attendance fifty out of hundred" fell
+    # through). Explicit context only, whole numbers only;
+    # bare "fifty out of hundred" stays unguessed.
+    _share_forms = [
+        (r"(?:i\s+)?(?:got|scored)\s+(.+?)\s+out of\s+(.+?)"
+         r"(?:\s+marks)?(?:\s+(?:percentage|percent))?",
+         "marks_percent"),
+        (r"(?:percentage|percent)\s+(.+?)\s+out of\s+(.+)",
+         "share_percent"),
+        (r"attendance\s+(?:(?:percentage|percent)\s+)?(.+?)"
+         r"\s+(?:present\s+)?out of\s+(.+?)"
+         r"(?:\s+(?:percentage|percent))?",
+         "attendance_pct"),
+        (r"(.+?)\s+present\s+out of\s+(.+?)"
+         r"(?:\s+attendance)?(?:\s+(?:percentage|percent))?",
+         "attendance_pct"),
+        (r"(.+?)\s+out of\s+(.+?)\s+attendance"
+         r"(?:\s+(?:percentage|percent))?",
+         "attendance_pct"),
+    ]
+    for _pattern, _kind in _share_forms:
+        _share = re.fullmatch(_pattern, low)
+        if not _share:
+            continue
+        _got = _number_value(_share.group(1))
+        _total = _number_value(_share.group(2))
+        if _got is None or _total is None \
+                or float(_total) == 0:
+            continue
+        if _kind == "share_percent":
+            return {"command": "calculate",
+                    "expression": f"({_got}/{_total})*100"}
+        if _kind == "attendance_pct":
+            return {"command": "attendance_pct",
+                    "present": float(_got),
+                    "total": float(_total)}
+        return {"command": "marks_percent",
+                "got": float(_got), "total": float(_total)}
     out_of = re.fullmatch(
         r"(?:(?:calculate|compute|what is|what's)\s+)?"
         r"(?:how much (?:is )?(?:left|remaining|remains)"
@@ -1150,7 +1199,7 @@ def _parse_spoken_arithmetic(low: str) -> dict[str, Any] | None:
         r"bachega(?:\s+kitna)?|"
         r"how much (?:is )?(?:left|remaining|remains)|"
         r"left|remaining|remains|"
-        r"kitn[ae]\s+(?:percent|percentage|pratishat)|"
+        r"(?:kitn[ae]|कितना|कितने)\s+(?:percent|percentage|pratishat|प्रतिशत)|"
         r"(?:percent|percentage|pratishat)(?:\s+kitn[ae])?|"
         r"marks)", low)
     if out_of:
@@ -1191,11 +1240,11 @@ def _parse_spoken_arithmetic(low: str) -> dict[str, Any] | None:
             return {"command": "calculate",
                     "expression": f"({whole})-({part})"}
     me_se = re.fullmatch(
-        r"(.+?)\s+me(?:in)?\s+se\s+(.+?)"
+        r"(.+?)\s+(?:me(?:in)?|में)\s+(?:se|से)\s+(.+?)"
         r"(?:\s+(?:kharch|gaya))?\s+"
-        r"(kitn[ae]\s+(?:percent|percentage|pratishat)|"
-        r"(?:percent|percentage|pratishat)\s+kitn[ae]|"
-        r"(?:kitna\s+)?(?:bacha|bachega|bachi)(?:\s+kitna)?|"
+        r"((?:kitn[ae]|कितना|कितने)\s+(?:percent|percentage|pratishat|प्रतिशत)|"
+        r"(?:percent|percentage|pratishat|प्रतिशत)\s+(?:kitn[ae]|कितना|कितने)|"
+        r"(?:(?:kitna|कितना)\s+)?(?:bacha|bachega|bachi|बचा|बचेगा|बची)(?:\s+(?:kitna|कितना))?|"
         r"nikalo|minus)", low)
     if me_se:
         whole = _number_value(me_se.group(1))
@@ -1207,7 +1256,7 @@ def _parse_spoken_arithmetic(low: str) -> dict[str, Any] | None:
         if _frac_part is not None and whole is not None:
             part = _fmt_num(_frac_part * float(whole))
         if whole is not None and part is not None:
-            if "percent" in me_se.group(3) \
+            if ("percent" in me_se.group(3) or "प्रतिशत" in me_se.group(3)) \
                     or "pratishat" in me_se.group(3):
                 if float(whole) != 0:
                     return {"command": "calculate",
@@ -1216,7 +1265,7 @@ def _parse_spoken_arithmetic(low: str) -> dict[str, Any] | None:
                 return {"command": "calculate",
                         "expression": f"({whole})-({part})"}
     me_se_frac = re.fullmatch(
-        r"(.+?)\s+me(?:in)?\s+se\s+(.+?)"
+        r"(.+?)\s+(?:me(?:in)?|में)\s+(?:se|से)\s+(.+?)"
         r"(?:\s+kitna(?:\s+(?:hai|hoga))?)?", low)
     if me_se_frac:
         _whole = _number_value(me_se_frac.group(1))
@@ -1901,7 +1950,12 @@ def _parse_hindi_arithmetic(low: str) -> dict[str, Any] | None:
                 for t in part]
         value = _hindi_number_phrase(part)
         if value is None and len(part) == 2 \
-                and part[1] in _HINDI_SCALES:
+                and part[1] in _HINDI_SCALES \
+                and part[0] not in _HINDI_SCALES \
+                and part[0] not in _SCALES:
+            # P51B81-B: "sau sau jod das" read the first sau
+            # as a unit of the second (10000); a scale before
+            # a scale is malformed, not a product.
             digit = _number_value(part[0])
             if digit is not None:
                 value = float(digit) * _HINDI_SCALES[part[1]]
@@ -1998,8 +2052,24 @@ def _number_value(rest: str) -> str | None:  # noqa: PLR0911, PLR0912
     parsed = _word_number(tokens, 0)
     if parsed and parsed[1] == len(tokens):
         return str(parsed[0])
-    # A bare scale word ("sau sau") is malformed, not 100x100.
-    if len(tokens) == 1 and tokens[0] in _HINDI_SCALES:
+    # P51B81-B (b80 remaining): a bare scale word is 1x the
+    # scale — "fifty out of hundred marks" / "marks me 50 out
+    # of hundred" / "sau me se pachas marks" fell through
+    # while "fifty out of one hundred marks" and "sau jod
+    # pachas" answered. Malformed doubles stay malformed:
+    # "sau sau" / "hundred hundred" reach the compound reader
+    # below as a single part and still return None.
+    # Only the everyday totals (hundred/sau/thousand/hazaar):
+    # a bare lakh/million is not a stated amount ("million
+    # plus million" stays unguessed, b77 pin), while a
+    # rupee-closed or cell amount reads whole on the other
+    # surfaces.
+    if len(tokens) == 1 and (tokens[0] in _SCALES
+                             or tokens[0] in _HINDI_SCALES):
+        _bare_scale = (_SCALES.get(tokens[0])
+                       or _HINDI_SCALES[tokens[0]])
+        if _bare_scale <= 1_000:
+            return _fmt_num(float(_bare_scale))
         return None
     hindi = _hindi_number_phrase(tokens)
     if hindi is not None:
@@ -2041,6 +2111,11 @@ def _number_value(rest: str) -> str | None:  # noqa: PLR0911, PLR0912
         if tokens[i] == "and" and parts:
             i += 1
             continue
+        # P51B81-B: "sau sau pachas" read as 100x100+50; a
+        # bare scale before a scale is malformed.
+        if tokens[i] in _SCALES or tokens[i] in _HINDI_SCALES:
+            if i + 1 < len(tokens) and tokens[i + 1] in _SCALES:
+                return None
         head = _number_value(tokens[i]) if i + 1 < len(tokens) \
             and tokens[i + 1] in _SCALES else None
         if head is None:
