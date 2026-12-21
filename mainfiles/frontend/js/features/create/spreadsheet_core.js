@@ -50,7 +50,7 @@ function foldDevanagariDigits(text) {
   return text.replace(/[\u0966-\u096f]/g,
     (ch) => String(ch.charCodeAt(0) - 0x966));
 }
-const INDIAN_NUMBER_RE = /^(rs\.?|inr|रु\.?|रुपये|रुपए|रुपया|रूपये|रूपए|rupaye|rupya|rupay|[$€£¥₹])?\s*([-+]?[0-9][0-9,]*(?:\.[0-9]*)?(?:[eE][-+]?[0-9]+)?)\s*(%|\/-(?:\s+(?:rupees?|rupaye|rupya|rupay|rs\.?|inr|रुपये|रुपए|रुपया|रूपये|रूपए))?|(?:lakh|lac|crore|hazaar|hazar|thousand|hundred|लाख|करोड़|हजार|हज़ार)(?:\s+(?:rupees?|rupaye|rupya|rupay|rs\.?|inr|रुपये|रुपए|रुपया|रूपये|रूपए))?|k(?:\s+(?:rupees?|rupaye|rupya|rupay|rs\.?|inr|रुपये|रुपए|रुपया|रूपये|रूपए))?|rupees?|rupaye|rupya|rupay|dollars?|euros?|pounds?|rs\.?|inr|रुपये|रुपए|रुपया|रूपये|रूपए|रु\.?|dr\.?|cr\.?)?$/i;
+const INDIAN_NUMBER_RE = /^(rs\.?|inr|rupees?|रु\.?|रुपये|रुपए|रुपया|रूपये|रूपए|rupaye|rupaya|rupaiya|rupya|rupay|[$€£¥₹])?\s*([-+]?[0-9][0-9,]*(?:\.[0-9]*)?(?:[eE][-+]?[0-9]+)?)\s*(%|\/-(?:\s+(?:rupees?|rupaye|rupaya|rupaiya|rupya|rupay|rs\.?|inr|रुपये|रुपए|रुपया|रूपये|रूपए))?|(?:lakh|lac|crore|hazaar|hazar|thousand|hundred|लाख|करोड़|हजार|हज़ार)(?:\s+(?:rupees?|rupaye|rupaya|rupaiya|rupya|rupay|rs\.?|inr|रुपये|रुपए|रुपया|रूपये|रूपए))?(?:\s*\/-)?|k(?:\s+(?:rupees?|rupaye|rupaya|rupaiya|rupya|rupay|rs\.?|inr|रुपये|रुपए|रुपया|रूपये|रूपए))?(?:\s*\/-)?|(?:rupees?|rupaye|rupaya|rupaiya|rupya|rupay|dollars?|euros?|pounds?)(?:\s*\/-)?|(?:rs\.?|inr|रुपये|रुपए|रुपया|रूपये|रूपए|रु\.?|₹)(?:\s*\/-)?|dr\.?|cr\.?)?$/i;
 const INDIAN_MULTIPLIERS = {
   lakh: 100000, lac: 100000, crore: 10000000, hazaar: 1000,
   hazar: 1000, thousand: 1000, hundred: 100,
@@ -99,7 +99,7 @@ function indianNumber(raw) {
     .exec(text);
   if (m) value = Number(m[1].replaceAll(',', '')) / 100;
   if (value === null) {
-    m = /^([0-9][0-9,]*(?:\.[0-9]*)?)\s+(?:rupees?|rupaye|रुपये|रुपए|रूपये)\s+(?:(?:and|aur|और)\s+)?([0-9][0-9,]*(?:\.[0-9]*)?)\s+(?:paise|paisa|पैसे|पैसा)$/i
+    m = /^([0-9][0-9,]*(?:\.[0-9]*)?)\s+(?:rupees?|rupaye|rupaya|rupaiya|रुपये|रुपए|रूपये)\s+(?:(?:and|aur|और)\s+)?([0-9][0-9,]*(?:\.[0-9]*)?)\s+(?:paise|paisa|पैसे|पैसा)$/i
       .exec(text);
     if (m) {
       value = Number(m[1].replaceAll(',', ''))
@@ -129,7 +129,7 @@ function indianNumber(raw) {
       }
       return null;
     };
-    const bare = text.replace(/\s+(?:rupees?|rupaye|rupya|rupay|rs\.?|रुपये|रुपए|रुपया|रूपये|रूपए)$/i, '');
+    const bare = text.replace(/\s+(?:rupees?|rupaye|rupaya|rupaiya|rupya|rupay|rs\.?|रुपये|रुपए|रुपया|रूपये|रूपए)$/i, '');
     m = /^(.+?)\s+(?:ka|का)\s+(.+)$/i.exec(bare)
       || /^(.+?)\s+of\s+(.+)$/i.exec(bare);
     if (m) {
@@ -142,7 +142,7 @@ function indianNumber(raw) {
     }
   }
   if (value === null) {
-    m = /^(dedh|dhai|aadha|pauna|chauthai|डेढ़|ढाई|आधा|पौना|चौथाई|sava|सवा|paune|पौने|sadhe|sade|saadhe|साढ़े)(?:\s+(\S+))?(?:\s+(lakh|lac|crore|hazaar|hazar|thousand|sau|hundred|लाख|करोड़|हजार|हज़ार|सौ))?(?:\s+(?:rupees?|rupaye|rupya|rupay|rs\.?|रुपये|रुपए|रुपया|रूपये|रूपए))?$/i
+    m = /^(dedh|dhai|aadha|pauna|chauthai|डेढ़|ढाई|आधा|पौना|चौथाई|sava|सवा|paune|पौने|sadhe|sade|saadhe|साढ़े)(?:\s+(\S+))?(?:\s+(lakh|lac|crore|hazaar|hazar|thousand|sau|hundred|लाख|करोड़|हजार|हज़ार|सौ))?(?:\s+(?:rupees?|rupaye|rupaya|rupaiya|rupya|rupay|rs\.?|रुपये|रुपए|रुपया|रूपये|रूपए))?$/i
       .exec(text);
     if (m) {
       const head = m[1].toLowerCase();
@@ -151,6 +151,10 @@ function indianNumber(raw) {
       // the middle slot and read 0 in SUM while Python
       // counted them; the scale is the scale.
       let scaleWord = m[3] ? m[3].toLowerCase() : null;
+      // P51B90-B: "aadha rupaya" read 0 in SUM (Python too).
+      if (m[2] && !scaleWord && /^(?:rupees?|rupaye|rupaya|rupaiya|rupya|rupay|rs\.?|रुपये|रुपए|रुपया|रूपये|रूपए)$/i.test(m[2])) {
+        m[2] = undefined;
+      }
       if (m[2] && !scaleWord
         && m[2].toLowerCase() in FRACTION_SCALES) {
         scaleWord = m[2].toLowerCase();
@@ -173,7 +177,7 @@ function indianNumber(raw) {
       }
       // A bare fraction word with no scale/rupee tail is a
       // plain word, never a guessed number (Python parity).
-      if (base !== null && (scaleWord || /\s(?:rupees?|rupaye|rs\.?|रुपये|रुपए)$/i.test(text))) {
+      if (base !== null && (scaleWord || /\s(?:rupees?|rupaye|rupaya|rupaiya|rs\.?|रुपये|रुपए)$/i.test(text))) {
         value = base * (scaleWord ? FRACTION_SCALES[scaleWord] : 1);
       }
     }
@@ -184,7 +188,7 @@ function indianNumber(raw) {
     // rupees" read 0 in SUM while Python counted them and
     // "one hundred" is the same amount said with its unit.
     const bare = text.replace(
-      /\s+(?:rupees?|rupaye|rupya|rupay|rs\.?|रुपये|रुपए|रुपया|रूपये|रूपए)$/i, '')
+      /\s+(?:rupees?|rupaye|rupaya|rupaiya|rupya|rupay|rs\.?|रुपये|रुपए|रुपया|रूपये|रूपए)$/i, '')
       .trim().toLowerCase().replace(/^(?:a|an)\s+/, '');
     if (bare in FRACTION_SCALES) value = FRACTION_SCALES[bare];
   }

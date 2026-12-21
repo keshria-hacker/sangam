@@ -217,7 +217,7 @@ def _normalise_word_numbers(low: str) -> str:  # noqa: PLR0912
     tokens = [t[:-2] if t.endswith("/-") and len(t) > 2 else t
               for t in tokens]
     tokens = [t for t in tokens if t not in (
-        "₹", "rupees", "rupee", "rupaye", "रुपये", "रुपए")]
+        "₹", "rupees", "rupee", "rupaye", "rupaya", "rupaiya", "रुपये", "रुपए")]
     allowed = (set(_ONES) | set(_TENS) | set(_SCALES) |
                {"and", "plus", "minus", "times", "divided",
                 "multiplied", "by", "to", "the", "power", "of",
@@ -585,7 +585,7 @@ def _parse_spoken_arithmetic(low: str) -> dict[str, Any] | None:
         low)
     if gst_tail:
         amount = _number_value(re.sub(
-            r"\s+(?:rupees?|rupaye|रुपये|रुपए)$", "",
+            r"\s+(?:rupees?|rupaye|rupaya|rupaiya|रुपये|रुपए)$", "",
             gst_tail.group(1)))
         rate = _number_value(gst_tail.group(2))
         if amount is not None and rate is not None:
@@ -604,7 +604,7 @@ def _parse_spoken_arithmetic(low: str) -> dict[str, Any] | None:
         r"|keemat\s+kitni(?:\s+(?:hogi|hai))?)", low)
     if discount_tail:
         amount = _number_value(re.sub(
-            r"\s+(?:rupees?|rupaye|रुपये|रुपए)$", "",
+            r"\s+(?:rupees?|rupaye|rupaya|rupaiya|रुपये|रुपए)$", "",
             discount_tail.group(1)))
         rate = _number_value(discount_tail.group(2))
         if amount is not None and rate is not None:
@@ -622,10 +622,10 @@ def _parse_spoken_arithmetic(low: str) -> dict[str, Any] | None:
     # ask with no rate still falls through.
     def _money_operand(part):
         value = _number_value(re.sub(
-            r"\s+(?:rupees?|rupaye|रुपये|रुपए)$", "", part))
+            r"\s+(?:rupees?|rupaye|rupaya|rupaiya|रुपये|रुपए)$", "", part))
         if value is None:
             hindi = _hindi_number_phrase(re.sub(
-                r"\s+(?:rupees?|rupaye|रुपये|रुपए)$", "",
+                r"\s+(?:rupees?|rupaye|rupaya|rupaiya|रुपये|रुपए)$", "",
                 part).split())
             value = _fmt_num(hindi) if hindi is not None else None
         return value
@@ -678,10 +678,10 @@ def _parse_spoken_arithmetic(low: str) -> dict[str, Any] | None:
     # par" fell through while "500 me 18 percent GST jodo"
     # answered. Rate stated, sum exact.
     gst_kul = re.fullmatch(
-        r"(.+?)\s+(?:rupaye\s+)?me(?:in)?\s+(.+?)\s*"
+        r"(.+?)\s+(?:(?:rupaye|rupaya|rupaiya)\s+)?me(?:in)?\s+(.+?)\s*"
         r"(?:%|percent|pratishat)\s+gst\s+jodkar\s+kul\s+"
         r"kitna(?:\s+(?:hoga|hai))?", low) or re.fullmatch(
-        r"(.+?)\s+(?:rupaye\s+)?me(?:in)?\s+gst\s+jodkar\s+"
+        r"(.+?)\s+(?:(?:rupaye|rupaya|rupaiya)\s+)?me(?:in)?\s+gst\s+jodkar\s+"
         r"kul\s+kitna(?:\s+(?:hoga|hai))?\s+(.+?)\s*"
         r"(?:%|percent|pratishat)(?:\s+par)?", low)
     if gst_kul:
@@ -764,7 +764,7 @@ def _parse_spoken_arithmetic(low: str) -> dict[str, Any] | None:
         r"\s+gst\s+jodkar\s+kitna(?:\s+(?:hoga|hai))?", low)
     if gst_jodkar:
         amount = _number_value(re.sub(
-            r"\s+(?:rupees?|rupaye|रुपये|रुपए)$", "",
+            r"\s+(?:rupees?|rupaye|rupaya|rupaiya|रुपये|रुपए)$", "",
             gst_jodkar.group(1)))
         rate = _number_value(gst_jodkar.group(2))
         if amount is not None and rate is not None:
@@ -777,15 +777,15 @@ def _parse_spoken_arithmetic(low: str) -> dict[str, Any] | None:
     # through while "gst included 1180 at 18 percent"
     # answered. Rate stated, sum exact.
     gst_sahit = re.fullmatch(
-        r"(.+?)\s+(?:rupaye\s+)?me(?:in)?\s+(.+?)\s*"
+        r"(.+?)\s+(?:(?:rupaye|rupaya|rupaiya)\s+)?me(?:in)?\s+(.+?)\s*"
         r"(?:%|percent|pratishat)\s+gst\s+kitna"
         r"(?:\s+(?:hai|hoga))?", low) or re.fullmatch(
-        r"(.+?)\s+(?:rupaye\s+)?gst\s+sahit\s+hai\s+(.+?)\s*"
+        r"(.+?)\s+(?:(?:rupaye|rupaya|rupaiya)\s+)?gst\s+sahit\s+hai\s+(.+?)\s*"
         r"(?:%|percent|pratishat)\s+par\s+asal\s+keemat\s+"
         r"kitni(?:\s+(?:hai|hogi))?", low)
     if gst_sahit:
         amount = _number_value(re.sub(
-            r"\s+(?:rupees?|rupaye|रुपये|रुपए)$", "",
+            r"\s+(?:rupees?|rupaye|rupaya|rupaiya|रुपये|रुपए)$", "",
             gst_sahit.group(1)))
         rate = _number_value(gst_sahit.group(2))
         if amount is not None and rate is not None \
@@ -801,7 +801,7 @@ def _parse_spoken_arithmetic(low: str) -> dict[str, Any] | None:
         r"(?:bachega|bache|hoga|hai)", low)
     if pct_kam:
         amount = _number_value(re.sub(
-            r"\s+(?:rupees?|rupaye|रुपये|रुपए)$", "",
+            r"\s+(?:rupees?|rupaye|rupaya|rupaiya|रुपये|रुपए)$", "",
             pct_kam.group(1)))
         rate = _number_value(pct_kam.group(2))
         if amount is not None and rate is not None:
@@ -994,7 +994,7 @@ def _parse_spoken_arithmetic(low: str) -> dict[str, Any] | None:
                     "expression": f"({a})**({b})"}
         return None
     baantna = re.fullmatch(
-        r"(.+?)\s+(?:rupaye\s+)?(.+?)\s+"
+        r"(.+?)\s+(?:(?:rupaye|rupaya|rupaiya)\s+)?(.+?)\s+"
         r"(?:doston|dosto|logo|logon|aadmi|bachcho|bachchon)"
         r"\s+me\s+barabar\s+baantna\s+hai"
         r"(?:\s+har\s+ek\s+kitna\s+dega)?", low)
@@ -1342,13 +1342,18 @@ def _parse_spoken_arithmetic(low: str) -> dict[str, Any] | None:
     # fell through (word-operator twin answered). Single symbol
     # op, both sides whole numbers, and a scale/money marker so
     # plain "5+3" keeps its existing expression shape.
+    # P51B90-B: "500/- + 200/-" fell through / "calculate
+    # 500/- * 2" answered "cannot calculate" while the word
+    # twin answered; invoice /- (never before a digit, so
+    # "500/-2" stays division) adds no value.
+    _sym_low = re.sub(r"(?<=\d)\s*/-(?![0-9.])", "", low)
     symbol = re.fullmatch(
         r"(?:(?:calculate|compute|what is|what's)\s+)?"
-        r"(.+?)\s*([+\-*/])\s*(.+)", low)
+        r"(.+?)\s*([+\-*/])\s*(.+)", _sym_low)
     if symbol and re.search(
             r"lakh|lac|crore|arab|kharab|neel|padma|shankh|"
             r"million|billion|trillion|thousand|₹|rupees|rupaye|"
-            r"\d\s*k\b", low):
+            r"rupaya|rupaiya|/-|\brs\.?\b|\d\s*k\b", low):
         a = _number_value(symbol.group(1))
         b = _number_value(symbol.group(3))
         if a is not None and b is not None and not (
@@ -1841,7 +1846,7 @@ def _parse_hindi_arithmetic(low: str) -> dict[str, Any] | None:
         " ".join(tokens))
     if ka_pct:
         base = _number_value(re.sub(
-            r"\s+(?:rupees?|rupaye|रुपये|रुपए)$", "",
+            r"\s+(?:rupees?|rupaye|rupaya|rupaiya|रुपये|रुपए)$", "",
             ka_pct.group(1)))
         if base is None:
             # P51B16-B: "das hazaar ka 5 percent kitna" /
@@ -1849,7 +1854,7 @@ def _parse_hindi_arithmetic(low: str) -> dict[str, Any] | None:
             # "10000 ka paanch percent" answered — the rate
             # read Hindi words, the amount did not.
             hindi = _hindi_number_phrase(re.sub(
-                r"\s+(?:rupees?|rupaye|रुपये|रुपए)$", "",
+                r"\s+(?:rupees?|rupaye|rupaya|rupaiya|रुपये|रुपए)$", "",
                 ka_pct.group(1)).split())
             base = _fmt_num(hindi) if hindi is not None else None
         pct = _number_value(ka_pct.group(2))
@@ -1943,7 +1948,7 @@ def _parse_hindi_arithmetic(low: str) -> dict[str, Any] | None:
         # तीन सौ रुपये") fell through while bare numbers
         # answered — the rupee mark adds no value.
         part = [t for t in part if t not in (
-            "₹", "rs", "rs.", "rupees", "rupee", "rupaye",
+            "₹", "rs", "rs.", "rupees", "rupee", "rupaye", "rupaya", "rupaiya",
             "रुपये", "रुपए", "रुपया")]
         part = [t[1:] if t.startswith("₹") else t for t in part]
         part = [t[:-1] if t.endswith("₹") and len(t) > 1 else t
@@ -2011,12 +2016,18 @@ def _number_value(rest: str) -> str | None:  # noqa: PLR0911, PLR0912
     # Analyze/the sheet do.
     rest = rest.strip().lower().translate(
         {0x0966 + i: str(i) for i in range(10)})
-    rest = re.sub(r"^(?:₹|\$|rs\.?|inr)\s*", "", rest)
+    # P51B90-B: "rupees 500" / "500 rupees/-" / "500 rs/-"
+    # fell through while "rupaye 500" / "500/-" answered; the
+    # rupee word and invoice /- add no value in either order.
     rest = re.sub(
-        r"\s*(?:₹|rupees?|rupaye|rupya|dollars?|euros?|pounds?|"
-        r"रुपये|रुपए|रुपया|only|matra|मात्र)$", "", rest)
-    # P51B78-B: invoice "500/-" operand ("500/- plus 300/-").
-    rest = re.sub(r"/-$", "", rest.strip()).strip()
+        r"^(?:₹|\$|rs\.?|inr|rupees?(?: (?:sign|symbol))?|"
+        r"rupaye|rupaya|rupaiya|rupya|rupay)\s*", "", rest)
+    for _ in range(3):
+        rest = re.sub(r"\s*/-$", "", rest.strip()).strip()
+        rest = re.sub(
+            r"\s*(?:₹|rupees?|rupaye|rupaya|rupaiya|rupya|rupay|"
+            r"rs\.?|inr|dollars?|euros?|pounds?|"
+            r"रुपये|रुपए|रुपया|only|matra|मात्र)$", "", rest).strip()
     # P51B79-B: ".5 lakh" fell through here and typed text /
     # #VALUE! in Analyze/the sheet, while documents read it
     # as "5 lakh" — ten times the amount stated.
@@ -2188,7 +2199,7 @@ def _parse_root_and_parts(low: str) -> dict[str, Any] | None:
         low)
     if frac_whole:
         _body = re.sub(
-            r"\s+(?:rupees?|rupaye|रुपये|रुपए)$", "",
+            r"\s+(?:rupees?|rupaye|rupaya|rupaiya|रुपये|रुपए)$", "",
             frac_whole.group(1).strip())
         _pair = None
         _m = re.fullmatch(r"(.+?)\s+(?:ka|का)\s+(.+)", _body)
@@ -2260,7 +2271,7 @@ def _parse_convert(low: str) -> dict[str, Any] | None:  # noqa: PLR0911, PLR0912
             "यूरो": "euros", "gbp": "pounds", "pound": "pounds",
             "pounds": "pounds", "पाउंड": "pounds",
             "inr": "rupees", "rupee": "rupees",
-            "rupees": "rupees", "rupaye": "rupees",
+            "rupees": "rupees", "rupaye": "rupees", "rupaya": "rupees", "rupaiya": "rupees",
             "rupya": "rupees", "रुपये": "rupees",
             "रुपए": "rupees", "रुपया": "rupees",
             "aed": "dirhams", "dirham": "dirhams",
@@ -4672,7 +4683,7 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
                 "expression": f"({pct48.group(2)}/100)*"
                               f"({pct48.group(1).replace(',', '')})"}
     split48 = re.fullmatch(
-        r"(?:" + _amt45 + r"(?: rupees| rupaye)? (\d{1,3}) "
+        r"(?:" + _amt45 + r"(?: rupees| rupaye| rupaya| rupaiya)? (\d{1,3}) "
         r"(?:doston|dost|logo|logon|people|persons?) me(?:in)? "
         r"baanto|bill split karo " + _amt45 + r" (\d{1,3})"
         r"(?: log| people| persons?)?)", low)
@@ -6148,12 +6159,12 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     paise = re.fullmatch(
         r"(?:how many paise in " + _amt + r" rupees?"
         r"|" + _amt + r" rupees? in paise"
-        r"|" + _amt + r" (?:rupees?|rupaye|rupya|rupay|रुपये|रुपए)"
+        r"|" + _amt + r" (?:rupees?|rupaye|rupaya|rupaiya|rupya|rupay|रुपये|रुपए)"
         r" (?:me|mein|में) (?:kitne|कितने) (?:paise|पैसे)"
         r"(?: (?:hote hain|hote hai|hain|hai|होते हैं|हैं|है))?"
         r"|" + _amt + r" (?:paise|पैसे)"
         r" (?:me|mein|में) (?:kitne|कितने)"
-        r" (?:rupees?|rupaye|rupya|rupay|रुपये|रुपए)"
+        r" (?:rupees?|rupaye|rupaya|rupaiya|rupya|rupay|रुपये|रुपए)"
         r"(?: (?:hote hain|hote hai|hain|hai|होते हैं|हैं|है))?"
         r"|" + _amt + r" paise in rupees?)", low)
     if paise:
@@ -6167,9 +6178,9 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     # paise kitne rupaye", "ek rupaya kitne paise", "सौ पैसे
     # कितने रुपये") fell through while the mein twin answered.
     paise_kitne = re.fullmatch(
-        r"(.+?) (paise|पैसे|rupees?|rupaye|rupaya|rupya|rupay|"
+        r"(.+?) (paise|पैसे|rupees?|rupaye|rupaya|rupaiya|rupya|rupay|"
         r"रुपये|रुपए|रुपया) (?:kitne|कितने) (paise|पैसे|"
-        r"rupees?|rupaye|rupaya|rupya|rupay|रुपये|रुपए|रुपया)"
+        r"rupees?|rupaye|rupaya|rupaiya|rupya|rupay|रुपये|रुपए|रुपया)"
         r"(?: (?:hote hain|hote hai|hain|hai|होते हैं|हैं|है))?",
         low)
     if paise_kitne and (paise_kitne.group(2) in ("paise", "पैसे")) \
@@ -6282,6 +6293,8 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
         # the spoken-percent form already accepted comma amounts.
         expression = re.sub(r"(?<=\d),(?=\d)", "",
                             match.group(1).strip())
+        expression = re.sub(r"(?<=\d)\s*/-(?![0-9.])", "",
+                            expression)
         expression = re.sub(r"(?<=\d)\s*[x×]\s*(?=\d)", "*",
                             expression)
         return {"command": "calculate", "expression": expression}
@@ -6350,6 +6363,7 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     low_sum = re.sub(
         r"\s*(?:kitna(?: hota hai| hai| hoga)?|calculate karo|"
         r"calculate kar do|batao|=)$", "", low)
+    low_sum = re.sub(r"(?<=\d)\s*/-(?![0-9.])", "", low_sum)
     if (re.fullmatch(r"-?\(?[0-9][0-9,.+*/() %x×\-]*", low_sum)
             and re.search(r"[+*/%x×]", low_sum)
             and re.search(r"[0-9)]$", low_sum)

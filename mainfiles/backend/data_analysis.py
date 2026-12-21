@@ -109,8 +109,10 @@ _NUMBER_CLEAN_RE = re.compile(
     # P51B12-B: roman "rupaye 500" / "500 rupaye" (the way
     # Hinglish is actually typed) typed text while "500
     # rupees" and "500 रुपये" counted.
-    r"^(rs\.?|inr|रु\.?|रुपये|रुपए|रुपया|रूपये|रूपए|"
-    r"rupaye|rupya|rupay|[$€£¥₹])?\s*"
+    # P51B90-B: "rupees 500" typed text while "rupaye 500" /
+    # "rupees five hundred" counted.
+    r"^(rs\.?|inr|rupees?|रु\.?|रुपये|रुपए|रुपया|रूपये|रूपए|"
+    r"rupaye|rupaya|rupaiya|rupya|rupay|[$€£¥₹])?\s*"
     # P51B79-B: ".5 lakh" typed text (documents read
     # "5 lakh"); a leading-dot amount is the amount.
     r"([-+]?(?:[0-9][0-9,]*(?:\.[0-9]*)?|\.[0-9]+)"
@@ -138,17 +140,20 @@ _NUMBER_CLEAN_RE = re.compile(
     # a smaller amount than stated. k counts only with a
     # currency prefix or rupee tail (bare "10k" stays
     # unguessed, the short-suffix rule below).
-    r"\s*(%|/-(?:\s+(?:(?:rupees?|rupaye|rupya|rupay)|rs\.?|inr|रुपये|रुपए|रुपया|रूपये|रूपए))?"
+    r"\s*(%|/-(?:\s+(?:(?:rupees?|rupaye|rupaya|rupaiya|rupya|rupay)|rs\.?|inr|रुपये|रुपए|रुपया|रूपये|रूपए))?"
     # P51B76-B: arab/kharab/neel/padma/shankh (अरब/खरब/नील/
     # पद्म/शंख) typed text while lakh/crore counted — the Indian
     # scale does not stop at crore. Trailing "500 ₹" likewise.
     r"|(?:lakh|lac|crore|arab|kharab|neel|padma|shankh|million|billion|trillion|hazaar|hazar|thousand|hundred|लाख|करोड़|अरब|खरब|नील|पद्म|शंख|हजार|हज़ार)"
-    r"(?:\s+(?:(?:rupees?|rupaye|rupya|rupay)|rs\.?|inr|रुपये|रुपए|रुपया|रूपये|रूपए))?"
-    r"|k(?:\s+(?:(?:rupees?|rupaye|rupya|rupay)|rs\.?|inr|रुपये|रुपए|रुपया|रूपये|रूपए))?"
+    r"(?:\s+(?:(?:rupees?|rupaye|rupaya|rupaiya|rupya|rupay)|rs\.?|inr|रुपये|रुपए|रुपया|रूपये|रूपए))?(?:\s*/-)?"
+    r"|k(?:\s+(?:(?:rupees?|rupaye|rupaya|rupaiya|rupya|rupay)|rs\.?|inr|रुपये|रुपए|रुपया|रूपये|रूपए))?(?:\s*/-)?"
     # P51B12-B: "500 dollars" / "500 euros" typed text while
     # "$500" / "€500" counted.
-    r"|(?:rupees?|rupaye|rupya|rupay|dollars?|euros?|pounds?)"
-    r"|rs\.?|inr|रुपये|रुपए|रुपया|रूपये|रूपए|रु\.?|₹|dr\.?|cr\.?)?$",
+    # P51B90-B: "500 rupees/-" / "500 rs/-" typed text while
+    # "500/-" / "500/- rupees" counted; /- adds no value.
+    r"|(?:rupees?|rupaye|rupaya|rupaiya|rupya|rupay|dollars?|euros?|pounds?)"
+    r"(?:\s*/-)?|(?:rs\.?|inr|रुपये|रुपए|रुपया|रूपये|रूपए|रु\.?|₹)"
+    r"(?:\s*/-)?|dr\.?|cr\.?)?$",
     re.IGNORECASE)
 # P51B10-B: Hindi fraction amounts typed as text ("डेढ़ लाख",
 # "ढाई हजार रुपये", "पौने दो लाख", Hinglish "dedh lakh") typed
@@ -196,7 +201,7 @@ _FRACTION_AMOUNT_RE = re.compile(
     r"(?:\s+(\S+))?"
     r"(?:\s+(lakh|lac|crore|arab|kharab|neel|padma|shankh|million|billion|trillion|hazaar|hazar|thousand|sau|hundred|"
     r"लाख|करोड़|अरब|खरब|नील|पद्म|शंख|हजार|हज़ार|सौ))?"
-    r"(?:\s+(?:(?:rupees?|rupaye|rupya|rupay)|rs\.?|रुपये|रुपए|रुपया|रूपये|रूपए))?$",
+    r"(?:\s+(?:(?:rupees?|rupaye|rupaya|rupaiya|rupya|rupay)|rs\.?|रुपये|रुपए|रुपया|रूपये|रूपए))?$",
     re.IGNORECASE)
 
 
@@ -207,6 +212,14 @@ def _fraction_amount(text: str) -> float | None:
     head = match.group(1).lower()
     middle = (match.group(2) or "").lower()
     scale_word = (match.group(3) or "").lower()
+    # P51B90-B: "aadha rupaya" / "dedh rupees" typed text /
+    # #VALUE! — the rupee word sat in the middle slot, so the
+    # fraction was rejected while documents/chat read it.
+    if middle in ("rupees", "rupee", "rupaye", "rupaya",
+                  "rupaiya", "rupya", "rupay", "rs", "rs.",
+                  "रुपये", "रुपए", "रुपया", "रूपये", "रूपए") \
+            and not scale_word:
+        middle = ""
     if head in _FRACTION_WORDS:
         value = _FRACTION_WORDS[head]
         if middle:
@@ -243,7 +256,7 @@ def _fraction_amount(text: str) -> float | None:
         # Bare "dedh rupees" still needs the rupee word, which
         # the regex consumed; a bare fraction word alone is
         # not an amount.
-        if not re.search(r"(?:rupees?|rupaye|rupya|rupay|rs\.?|रुपये|रुपए|रुपया|रूपये|रूपए)$",
+        if not re.search(r"(?:rupees?|rupaye|rupaya|rupaiya|rupya|rupay|rs\.?|रुपये|रुपए|रुपया|रूपये|रूपए)$",
                          text.strip(), re.IGNORECASE):
             return None
         return value
@@ -322,13 +335,13 @@ _WORD_NUMBERS = {
 _WORD_AMOUNT_RE = re.compile(
     r"^(.+?)\s+(lakh|lac|crore|arab|kharab|neel|padma|shankh|million|billion|trillion|hazaar|hazar|thousand|sau|"
     r"hundred|लाख|करोड़|अरब|खरब|नील|पद्म|शंख|हजार|हज़ार|सौ)"
-    r"(?:\s+(?:(?:rupees?|rupaye|rupya|rupay)|rs\.?|रुपये|रुपए|रुपया|रूपये|रूपए))?$",
+    r"(?:\s+(?:(?:rupees?|rupaye|rupaya|rupaiya|rupya|rupay)|rs\.?|रुपये|रुपए|रुपया|रूपये|रूपए))?$",
     re.IGNORECASE)
 # P51B13-B: a word amount with only the rupee word ("five
 # rupees", "paanch rupaye", "पाँच रुपये") typed text while
 # "500 rupees" counted; the rupee word is unambiguous.
 _WORD_RUPEE_RE = re.compile(
-    r"^(.+?)\s+(?:rupees?|rupaye|rupya|rupay|rs\.?|रुपये|"
+    r"^(.+?)\s+(?:rupees?|rupaye|rupaya|rupaiya|rupya|rupay|rs\.?|रुपये|"
     r"रुपए|रुपया|रूपये|रूपए)$", re.IGNORECASE)
 _TENS_WORDS = {"twenty": 20, "thirty": 30, "forty": 40,
                "fifty": 50, "sixty": 60, "seventy": 70,
@@ -363,7 +376,7 @@ def _compound_amount(text: str) -> float | None:
     lakh/crore/hazaar head, so plain quantities never count."""
     tokens = text.strip().lower().replace("-", " ").split()
     rupee_tail = bool(tokens) and tokens[-1] in (
-        "rupees", "rupee", "rupaye", "rupya", "rupay", "rs",
+        "rupees", "rupee", "rupaye", "rupaya", "rupaiya", "rupya", "rupay", "rs",
         "rs.", "रुपये", "रुपए", "रुपया", "रूपये", "रूपए")
     if rupee_tail:
         tokens = tokens[:-1]
@@ -445,7 +458,7 @@ def _word_amount(text: str) -> float | None:
     # "ek sau" counted and instant now answers "fifty out of
     # hundred marks". A rupee tail adds no value.
     _bare = re.sub(
-        r"\s+(?:rupees?|rupaye|rupya|rupay|rs\.?|रुपये|रुपए|"
+        r"\s+(?:rupees?|rupaye|rupaya|rupaiya|rupya|rupay|rs\.?|रुपये|रुपए|"
         r"रुपया|रूपये|रूपए)$", "", stripped, flags=re.IGNORECASE)
     _bare_tokens = _bare.lower().split()
     if _bare_tokens[:1] in (["a"], ["an"]):
@@ -545,7 +558,7 @@ def _ka_fraction_amount(text: str) -> float | None:
     answers the ask. The base must itself parse as an
     amount, so plain words never count."""
     stripped = re.sub(
-        r"\s+(?:rupees?|rupaye|rupya|rupay|rs\.?|रुपये|रुपए|"
+        r"\s+(?:rupees?|rupaye|rupaya|rupaiya|rupya|rupay|rs\.?|रुपये|रुपए|"
         r"रुपया|रूपये|रूपए)$", "", text.strip(),
         flags=re.IGNORECASE)
     match = re.fullmatch(r"(.+?)\s+(?:ka|का)\s+(.+)",
@@ -586,7 +599,7 @@ def _ka_fraction_amount(text: str) -> float | None:
 # a rupee, so the value is in rupees (500 paise = 5), stated
 # in parse_csv's assumptions like the Dr/Cr signing.
 _PAISE_WORD = r"(?:paise|paisa|पैसे|पैसा)"
-_RUPEE_WORD = (r"(?:rupees?|rupaye|rupya|rupay|rs\.?|रुपये|"
+_RUPEE_WORD = (r"(?:rupees?|rupaye|rupaya|rupaiya|rupya|rupay|rs\.?|रुपये|"
                r"रुपए|रुपया|रूपये|रूपए)")
 # P51B15-B: the same sum said in words — "paanch rupaye
 # pachaas paise", "पाँच रुपये पचास पैसे", "five rupees fifty
@@ -735,7 +748,7 @@ def _parse_number(raw: str) -> float | None:
         fraction = _word_amount(text)
     if fraction is None:
         rupees_first = re.match(
-            r"^(?:rupees?|rupaye|रुपये|रुपए|रूपये)\s+(.+)$",
+            r"^(?:rupees?|rupaye|rupaya|rupaiya|रुपये|रुपए|रूपये)\s+(.+)$",
             text, re.IGNORECASE)
         if rupees_first:
             fraction = _word_amount(rupees_first.group(1))
