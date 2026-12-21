@@ -1,5 +1,8 @@
 # Sangam changelog
 
+## Phase 51 batch 83 (2026-12-21, owner extended time, no push)
+A/D/F merged, B/C/E blocked. Chip instant plain-first; debris first-open fixes, frozen proof; docs 911 MD, tabs 368, journeys 14/14. First-load 454,109/455,000. Counts 729/4/0.
+
 ## Phase 51 batch 82 (2026-12-21, owner testing till 22:00 IST, no push)
 A/D/F merged, B/C/E blocked awaiting owner approval. Open-tab/offline-resend fixes; backend child-tree cleanup, frozen pass; docs 908 MD, tabs 368, journeys 13/14 honest. First-load 454,109/455,000. Counts 729/4/0.
 

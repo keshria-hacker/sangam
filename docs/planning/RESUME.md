@@ -1,3 +1,6 @@
+## Phase 51 batch 83 (2026-12-21, A/D/F merged, B/C/E blocked awaiting owner approval, owner extended time, final ZIP next, no push)
+A chip latency root-cause fix (plain-first instant, model 15s box) live 0.2s; D shape/clock debris first-open fixes, frozen debris proof; F docs 911 MD, tabs 368, journeys 14/14. Seam 29 passed, first-load 454,109/455,000. Counts 729/4/0. Records P51B83-A/D/F.md.
+
 ## Phase 51 batch 82 (2026-12-21, A/D/F merged, B/C/E blocked awaiting owner approval, owner testing till 22:00 IST, no push)
 A open-tab mid-reply + offline resend duplicate fixes live probe 38/40 snake 2/3; D backend child-tree cleanup, frozen pass; F docs 908 MD, tabs rerun 368, journeys honest 13/14 chip wait load. Seam 22 passed + first-load repin 454,109/455,000 (891B headroom). Counts 729/4/0. Records P51B82-A/D/F.md.
 
