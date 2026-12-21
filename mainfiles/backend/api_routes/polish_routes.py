@@ -452,7 +452,7 @@ async def group_redo(group_id: str, message_id: str, payload: GroupRedoIn,
     group = await _own_group(db, user.id, group_id)
     msg = await db.get(GroupMessage, message_id)
     if msg is None or msg.group_id != group.id or msg.speaker_id == "user":
-        raise HTTPException(status_code=404, detail="Speaker message not found")
+        raise HTTPException(status_code=404, detail="That speaker message could not be found.")
     participants = loads_or(group.participants_json, [])
     participant = next(
         (p for p in participants if p["id"] == msg.speaker_id), None)
@@ -467,7 +467,7 @@ async def group_redo(group_id: str, message_id: str, payload: GroupRedoIn,
         fresh_msg = await db.get(GroupMessage, message_id)
         if fresh_msg is None or fresh_msg.group_id != group_id \
                 or fresh_msg.speaker_id == "user":
-            raise PreEffectRefusal(404, "Speaker message not found")
+            raise PreEffectRefusal(404, "That speaker message could not be found.")
         try:
             result = await redo_group_message(
                 db, fresh_group, fresh_msg,
