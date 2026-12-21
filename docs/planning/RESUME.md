@@ -1,3 +1,6 @@
+## Phase 51 batch 93 (2026-12-22, perfect existing, deadline today after 21:00 IST, no push/ZIP)
+A config spaces keys/URLs/selectors; B split-into-parts voice wrong answer + GST/discount twins; F whole-column/row sheet refs, tabs 368 journeys 14/14 docs 954 MD; G sequential chunk 252/1 fixed. C/D BLOCKED awaiting owner yes. Seam 22 passed. Counts 729/4/0. Records P51B93-A/B/F/G.md.
+
 ## Phase 51 batch 92 (2026-12-22, perfect existing, deadline today after 21:00 IST, no push/ZIP)
 A base-URL cleaning all probes; B GST-inclusive wrong answer + verb percent + voice scales; D frozen python-child spawns fixed, frozen Run 42; F sheet array constants, tabs 368 journeys 14/14 docs 949 MD; G broad 4,303 pass/169 fail load-contaminated clusters. C UI BLOCKED awaiting owner yes. Seam 29 passed. Counts 729/4/0. Records P51B92-A/B/D/F/G.md.
 
