@@ -740,6 +740,7 @@ def _unique_tmp(target: Path) -> Path:
     for prefs/window-state: one window's replace could publish the
     other's half-written file, or fail because the tmp was already
     moved. Pid + random suffix makes each writer's tmp its own."""
+    target = Path(target)  # P51B46-D: str raised AttributeError
     return target.with_name(
         f"{target.name}.{os.getpid()}.{os.urandom(4).hex()}.tmp"
     )
@@ -1910,6 +1911,12 @@ def _backend_log_tail(log_path: Path, *, max_lines: int = 12,
     "taking long" — the owner (and whoever helps them) sees the real
     last words without hunting for the file. Bounded tail read only:
     the log can be megabytes and startup is already in trouble."""
+    # P51B46-D: garbage bounds raised TypeError in the tail read.
+    def _bound(v, fallback):
+        return v if isinstance(v, int) and not isinstance(v, bool) and v > 0 else fallback
+    max_lines = _bound(max_lines, 12)
+    max_bytes = _bound(max_bytes, 8192)
+    max_chars = _bound(max_chars, 1600)
     try:
         with Path(log_path).open("rb") as fh:  # P51B44-D: str path raised AttributeError
             fh.seek(0, os.SEEK_END)
@@ -1932,7 +1939,7 @@ def _slow_start_message(elapsed_s: float, log_tail: str) -> str:
         # P51B45-D: garbage elapsed raised ValueError in the
         # slow-start message itself; show 0s instead.
         f"Sangam is taking unusually long to start "
-        f"({int(elapsed_s) if isinstance(elapsed_s, (int, float)) and not isinstance(elapsed_s, bool) else 0}s). "
+        f"({int(elapsed_s) if isinstance(elapsed_s, (int, float)) and not isinstance(elapsed_s, bool) and elapsed_s == elapsed_s and abs(elapsed_s) != float('inf') else 0}s). "
         "It is still trying and will open by itself when ready — or "
         "close this window and open Sangam again.\n"
         "Log: SangamData/logs/desktop-backend.log (next to Sangam.exe)."
@@ -1966,6 +1973,7 @@ def _splash_html(root: Path, *, frozen: bool | None = None) -> str:
     install, exe copied into a checkout) must not serve its old
     logo on the first screen while the app itself is current."""
     frozen = is_frozen() if frozen is None else frozen
+    root = Path(root) if isinstance(root, (str, Path)) else Path(".")  # P51B46-D: garbage root raised TypeError
     homes = ("_internal", "mainfiles") if frozen else ("mainfiles", "_internal")
     for candidate in tuple(
         root / home / "frontend" / "assets" / name
