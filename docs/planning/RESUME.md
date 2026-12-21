@@ -1,3 +1,6 @@
+## Phase 51 batch 82 (2026-12-21, A/D/F merged, B/C/E blocked awaiting owner approval, owner testing till 22:00 IST, no push)
+A open-tab mid-reply + offline resend duplicate fixes live probe 38/40 snake 2/3; D backend child-tree cleanup, frozen pass; F docs 908 MD, tabs rerun 368, journeys honest 13/14 chip wait load. Seam 22 passed + first-load repin 454,109/455,000 (891B headroom). Counts 729/4/0. Records P51B82-A/D/F.md.
+
 ## Phase 51 batch 81 (2026-12-21, A/B/D/F merged, C+E blocked awaiting owner approval, owner testing till 22:00 IST, no push)
 A archive-active + rename-IME fixes live probe 34/36 snake 2/3; B bare-scale marks/got/percent all surfaces; D hung-orphan takeover + second-backend prevention + owned hang restart, frozen hung-leg revival; F docs 904 MD, tabs quiet 368, journeys rerun 14/14. Seam 38 passed + first-load repin 453,883/455,000. Counts 729/4/0. Records P51B81-A/B/D/F.md.
 
