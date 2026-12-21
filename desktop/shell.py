@@ -976,7 +976,13 @@ class InstanceLock:
         record = self.record()
         if record is None or record["pid"] != os.getpid():
             return
-        record["backend_pid"] = int(backend_pid)
+        try:
+            backend_pid = int(backend_pid)
+        except (TypeError, ValueError):
+            return  # P51B63-D: garbage pid cannot break launch
+        if backend_pid <= 0:
+            return
+        record["backend_pid"] = backend_pid
         with contextlib.suppress(OSError):
             # Only replace the exact lock we read: if it was
             # reclaimed and a successor claimed in between, replacing
@@ -998,6 +1004,13 @@ class InstanceLock:
         O_CREAT|O_EXCL makes exactly one of them the owner. A stale
         lock (dead pid, or corrupt) is removed and retried once.
         """
+        # P51B63-D: garbage port (str/None/float/out-of-range from
+        # a torn bridge value) claimed True yet wrote a record
+        # record() rejects — a second launch saw no instance.
+        # Refuse without writing; a real port claims as before.
+        if isinstance(port, bool) or not isinstance(port, int) \
+                or not (1 <= port <= 65535):
+            return False
         self.path.parent.mkdir(parents=True, exist_ok=True)
         payload = json.dumps(
             {"pid": os.getpid(), "port": port, "started_at": time.time()}
