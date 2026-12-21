@@ -229,6 +229,17 @@ Useful flags: `--lan` / `--no-lan` (phone linking, same decision as
   webview storage lives with your Sangam data, not in a temp folder).
 - Opening Sangam again while it is running opens a second window on
   the **same** backend — never a second copy fighting over your data.
+- If the window itself freezes mid-session (page silent for 90
+  seconds despite repeated checks — minimized windows and
+  sleep/wake are never judged), Sangam reloads the page once; if
+  it freezes again it reopens with a fresh window profile (you
+  may need to log in again; chats and files are untouched)
+  instead of sitting frozen forever. Set
+  `SANGAM_SESSION_WATCHDOG_SECONDS` to change the deadline
+  (45–900) or `0` to turn it off. If Sangam's background service
+  dies mid-session, the window restarts it (up to 3 times) and
+  says so plainly if it cannot. The build script also runs the
+  built app's own start check before it says Done.
 - Links that leave Sangam open in your browser **only when you click
   them**. Sangam itself never opens a browser, and if the desktop
   window package is missing the shell stops with a plain message

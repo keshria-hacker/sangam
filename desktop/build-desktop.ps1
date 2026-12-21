@@ -224,6 +224,27 @@ foreach ($Needed in @("_internal\frontend\index.html",
 if (-not (Restore-UserData)) {
     Fail "The app built, but your SangamData/.env could not be put back (see the warning above). Nothing was deleted."
 }
+
+# P51B79-D: files present is not proof the built exe STARTS (the
+# 2026-12-20 builds "finished" and then died/hung on first open).
+# Run the built exe's own --check (launch plan, no window) with a
+# hard timeout before saying Done. After Restore-UserData, so the
+# startup-log line --check writes can never block the restore.
+Write-Log "Checking the built app really starts (Sangam.exe --check)..."
+try {
+    $Smoke = Start-Process -FilePath $DistExe -ArgumentList "--check" `
+        -WorkingDirectory $DistDir -PassThru -WindowStyle Hidden
+    if (-not $Smoke.WaitForExit(60000)) {
+        try { $Smoke.Kill() } catch { }
+        Fail "The built Sangam.exe did not finish its start check within 60 seconds. Do not use this build - send desktop-build.log for help."
+    }
+    if ($Smoke.ExitCode -ne 0) {
+        Fail "The built Sangam.exe failed its start check (exit code $($Smoke.ExitCode)). Do not use this build - send desktop-build.log for help."
+    }
+    Write-Log "Start check passed."
+} catch {
+    Fail "The built Sangam.exe could not be run for its start check: $($_.Exception.Message)"
+}
 Write-Log ""
 Write-Log "Done. Your desktop app is here:"
 Write-Log "  dist\Sangam\Sangam.exe"

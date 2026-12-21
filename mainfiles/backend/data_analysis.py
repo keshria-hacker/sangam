@@ -111,7 +111,10 @@ _NUMBER_CLEAN_RE = re.compile(
     # rupees" and "500 रुपये" counted.
     r"^(rs\.?|inr|रु\.?|रुपये|रुपए|रुपया|रूपये|रूपए|"
     r"rupaye|rupya|rupay|[$€£¥₹])?\s*"
-    r"([-+]?[0-9][0-9,]*(?:\.[0-9]*)?(?:[eE][-+]?[0-9]+)?)"
+    # P51B79-B: ".5 lakh" typed text (documents read
+    # "5 lakh"); a leading-dot amount is the amount.
+    r"([-+]?(?:[0-9][0-9,]*(?:\.[0-9]*)?|\.[0-9]+)"
+    r"(?:[eE][-+]?[0-9]+)?)"
     # P51B3-A: "500 rupees" / "12.5 lakh rupees" / "500 rs" typed
     # text, so a shop sheet's amount column found no stats. The
     # rupee word after a number (or lakh/crore) is unambiguous.

@@ -5095,10 +5095,9 @@ html[data-script="nastaliq"] button,html[data-script="nastaliq"] input{line-heig
 .poster-guide-x{top:0; bottom:0; width:calc(2px / var(--poster-scale));}
 .poster-guide-y{left:0; right:0; height:calc(2px / var(--poster-scale));}
 
-/* P13-UI6 comfort targets: calendar Previous/Next were 31px wide,
-   colour pickers 27px tall — both below the 32px comfort floor. */
+/*P13-UI6/P51B79-C: 32px comfort floor; colour width was 6px.*/
 [data-cal="prev"],[data-cal="next"]{min-width:36px;}
-input[type="color"]{min-height:32px;}
+input[type="color"]{min-width:32px;min-height:32px;}
 
 /* P19-UI12: hover-only controls are invisible-but-tappable on touch
    (wide tablet included — the phone-width rules do not reach it).

@@ -1464,7 +1464,10 @@ _INDIAN_NUMBER_RE = re.compile(
     # P51B12-B: roman "rupaye 500" was #VALUE! (Analyze too).
     r"^(rs\.?|inr|रु\.?|रुपये|रुपए|रुपया|रूपये|रूपए|"
     r"rupaye|rupya|rupay|[$€£¥₹])?\s*"
-    r"([-+]?[0-9][0-9,]*(?:\.[0-9]*)?(?:[eE][-+]?[0-9]+)?)"
+    # P51B79-B: ".5 lakh" was #VALUE! (documents read
+    # "5 lakh"); a leading-dot amount is the amount.
+    r"([-+]?(?:[0-9][0-9,]*(?:\.[0-9]*)?|\.[0-9]+)"
+    r"(?:[eE][-+]?[0-9]+)?)"
     # P51B14-B: "1.5 hazaar" was #VALUE! while "1.5 lakh"
     # counted (Analyze/documents likewise).
     # P51B15-B: "Rs 2 thousand" / "₹2 thousand rupees" were

@@ -1068,7 +1068,7 @@ def _parse_spoken_arithmetic(low: str) -> dict[str, Any] | None:
     # from Delhi") still falls through.
     from_sub = re.fullmatch(
         r"(?:(?:calculate|compute|what is|what's)\s+)?"
-        r"(?:(?:take|deduct|remove)\s+)?(.+?)"
+        r"(?:(?:take(?:\s+out)?|deduct|remove)\s+)?(.+?)"
         r"\s+(?:deducted\s+from|from|less\s+than)\s+(.+)", low)
     if from_sub:
         a = _number_value(from_sub.group(1))
@@ -1076,6 +1076,117 @@ def _parse_spoken_arithmetic(low: str) -> dict[str, Any] | None:
         if a is not None and b is not None:
             return {"command": "calculate",
                     "expression": f"({b})-({a})"}
+    # P51B79-B (b78 remaining, ambiguous): bare "50 thousand
+    # out of 1 lakh" / "1 lakh me se 50 hazaar" / "1 lakh se
+    # 50 hazaar" can mean the share or the remainder, so they
+    # still fall through unguessed. The marked forms are not
+    # ambiguous and fell through while their twins answered:
+    # out-of + bacha/left (remainder) or percent/marks
+    # (share), me-se + bacha/nikalo or kitna percent, Hindi
+    # se-kam (the less-than twin), verbless "1 lakh less 50
+    # thousand". Both sides must be whole numbers.
+    out_of = re.fullmatch(
+        r"(?:(?:calculate|compute|what is|what's)\s+)?"
+        r"(?:how much (?:is )?(?:left|remaining|remains)"
+        r"(?: if| from)?\s+)?(.+?)\s+out of\s+(.+?)\s+"
+        r"(kitna\s+bacha|kitna\s+bachega|bacha(?:\s+kitna)?|"
+        r"bachega(?:\s+kitna)?|"
+        r"how much (?:is )?(?:left|remaining|remains)|"
+        r"left|remaining|remains|"
+        r"kitn[ae]\s+(?:percent|percentage|pratishat)|"
+        r"(?:percent|percentage|pratishat)(?:\s+kitn[ae])?|"
+        r"marks)", low)
+    if out_of:
+        a = _number_value(out_of.group(1))
+        b = _number_value(out_of.group(2))
+        if a is not None and b is not None:
+            if "percent" in out_of.group(3) \
+                    or "pratishat" in out_of.group(3) \
+                    or out_of.group(3) == "marks":
+                if float(b) != 0:
+                    return {"command": "calculate",
+                            "expression": f"({a}/{b})*100"}
+            else:
+                return {"command": "calculate",
+                        "expression": f"({b})-({a})"}
+    remains = re.fullmatch(
+        r"(?:how much (?:is )?(?:left|remaining|remains)"
+        r"(?: if| from)?\s+)(.+?)\s+out of\s+(.+)"
+        r"|what remains of\s+(.+?)\s+after\s+(.+)"
+        r"|remaining\s+(.+?)\s+from\s+(.+)", low)
+    if remains:
+        if remains.group(1) is not None:
+            part = _number_value(remains.group(1))
+            whole = _number_value(remains.group(2))
+        elif remains.group(3) is not None:
+            whole = _number_value(remains.group(3))
+            part = _number_value(remains.group(4))
+        else:
+            part = _number_value(remains.group(5))
+            whole = _number_value(remains.group(6))
+        if whole is not None and part is not None:
+            return {"command": "calculate",
+                    "expression": f"({whole})-({part})"}
+    me_se = re.fullmatch(
+        r"(.+?)\s+me(?:in)?\s+se\s+(.+?)"
+        r"(?:\s+(?:kharch|gaya))?\s+"
+        r"(kitn[ae]\s+(?:percent|percentage|pratishat)|"
+        r"(?:percent|percentage|pratishat)\s+kitn[ae]|"
+        r"(?:kitna\s+)?(?:bacha|bachega|bachi)(?:\s+kitna)?|"
+        r"nikalo|minus)", low)
+    if me_se:
+        whole = _number_value(me_se.group(1))
+        part = _number_value(me_se.group(2))
+        if whole is not None and part is not None:
+            if "percent" in me_se.group(3) \
+                    or "pratishat" in me_se.group(3):
+                if float(whole) != 0:
+                    return {"command": "calculate",
+                            "expression": f"({part}/{whole})*100"}
+            else:
+                return {"command": "calculate",
+                        "expression": f"({whole})-({part})"}
+    se_kam = re.fullmatch(
+        r"(.+?)\s+se\s+(.+?)\s+"
+        r"(?:kam|ghatao|nikalo)(?:\s+kitna)?(?:\s+hai)?", low)
+    if se_kam:
+        whole = _number_value(se_kam.group(1))
+        part = _number_value(se_kam.group(2))
+        if whole is not None and part is not None:
+            return {"command": "calculate",
+                    "expression": f"({whole})-({part})"}
+    nikalo_se = re.fullmatch(
+        r"(.+?)\s+nikalo\s+(.+?)\s+se", low)
+    if nikalo_se:
+        part = _number_value(nikalo_se.group(1))
+        whole = _number_value(nikalo_se.group(2))
+        if whole is not None and part is not None:
+            return {"command": "calculate",
+                    "expression": f"({whole})-({part})"}
+    # "50 hazaar 1 lakh se kam" (part whole se kam): split
+    # the left side at every point; both halves must be
+    # whole numbers.
+    _kam_tokens = low.split()
+    if _kam_tokens[-2:] == ["kam", "hai"]:
+        _kam_tokens = _kam_tokens[:-1]
+    if _kam_tokens[-2:] == ["kam", "kitna"]:
+        _kam_tokens = _kam_tokens[:-1]
+    if len(_kam_tokens) >= 4 and _kam_tokens[-1] == "kam" \
+            and _kam_tokens[-2] == "se":
+        _left = _kam_tokens[:-2]
+        for _split in range(1, len(_left)):
+            part = _number_value(" ".join(_left[:_split]))
+            whole = _number_value(" ".join(_left[_split:]))
+            if part is not None and whole is not None:
+                return {"command": "calculate",
+                        "expression": f"({whole})-({part})"}
+    less = re.fullmatch(r"(.+?)\s+less\s+(.+)", low)
+    if less:
+        a = _number_value(less.group(1))
+        b = _number_value(less.group(2))
+        if a is not None and b is not None:
+            return {"command": "calculate",
+                    "expression": f"({a})-({b})"}
     if listing:
         spaced = listing.group(2).split()
         # P51B77-B: "average of 1 lakh 2 lakh" — pair digit+scale
@@ -1302,7 +1413,19 @@ def _hindi_number_phrase(tokens: list[str]) -> float | None:
     # Fraction prefix: [dedh|dhai|sava] [scale] [remainder], or
     # 'sadhe <unit>' / 'paune <unit>' then optional scale/remainder.
     frac, rest = None, tokens
-    if tokens[0] in _HINDI_FRACTIONS:
+    # P51B79-B: "sava do lakh" (2.25 lakh) fell through in
+    # instant while paune do / sadhe teen answered and
+    # Analyze/the sheet/documents counted sava do — sava
+    # before a unit is unit + a quarter, like paune/sadhe.
+    if tokens[0] in ("sava", "सवा") and len(tokens) >= 2:
+        _unit = _HINDI_NUMBERS.get(tokens[1])
+        if _unit is None and tokens[1].isdigit():
+            _unit = int(tokens[1])
+        if _unit is not None and 1 <= _unit <= 99 and (
+                len(tokens) == 2
+                or tokens[2] in _HINDI_SCALES):
+            frac, rest = _unit + 0.25, tokens[2:]
+    if frac is None and tokens[0] in _HINDI_FRACTIONS:
         frac, rest = _HINDI_FRACTIONS[tokens[0]], tokens[1:]
     # P51B14-B: "sade teen lakh kitna hota hai" — the typed
     # spellings of साढ़े were missing from the phrase reader.
@@ -1320,6 +1443,12 @@ def _hindi_number_phrase(tokens: list[str]) -> float | None:
             if len(rest) == 1:
                 return total
             remainder = _hindi_number_phrase(rest[1:])
+            if remainder is None:
+                # P51B79-B: "sava do lakh 50 thousand" — the
+                # digit+thousand tail Analyze counted.
+                _tail = _number_value(" ".join(rest[1:]))
+                remainder = (float(_tail)
+                             if _tail is not None else None)
             if remainder is None or remainder >= _HINDI_SCALES[rest[0]]:
                 return None
             return total + remainder
@@ -1338,6 +1467,12 @@ def _hindi_number_phrase(tokens: list[str]) -> float | None:
             if len(rest) == 1:
                 return total
             remainder = _hindi_number_phrase(rest[1:])
+            if remainder is None:
+                # P51B79-B: "sava do lakh 50 thousand" — the
+                # digit+thousand tail Analyze counted.
+                _tail = _number_value(" ".join(rest[1:]))
+                remainder = (float(_tail)
+                             if _tail is not None else None)
             if remainder is None or remainder >= _HINDI_SCALES[rest[0]]:
                 return None
             return total + remainder
@@ -1711,14 +1846,22 @@ def _number_value(rest: str) -> str | None:  # noqa: PLR0911, PLR0912
         r"रुपये|रुपए|रुपया|only|matra|मात्र)$", "", rest)
     # P51B78-B: invoice "500/-" operand ("500/- plus 300/-").
     rest = re.sub(r"/-$", "", rest.strip()).strip()
-    if re.fullmatch(r"-?[0-9][0-9,]*(?:\.[0-9]+)?", rest):
-        return rest.replace(",", "")
+    # P51B79-B: ".5 lakh" fell through here and typed text /
+    # #VALUE! in Analyze/the sheet, while documents read it
+    # as "5 lakh" — ten times the amount stated.
+    if re.fullmatch(
+            r"-?(?:[0-9][0-9,]*(?:\.[0-9]+)?|\.[0-9]+)", rest):
+        return _fmt_num(float(rest.replace(",", ""))) \
+            if rest.lstrip("-").startswith(".") \
+            else rest.replace(",", "")
     digit_scale = re.fullmatch(
-        r"(-?[0-9][0-9,]*(?:\.[0-9]+)?)\s*([a-z]+)", rest)
+        r"(-?(?:[0-9][0-9,]*(?:\.[0-9]+)?|\.[0-9]+))"
+        r"\s*([a-z]+)", rest)
     if digit_scale and digit_scale.group(2) in _SCALES:
         return _fmt_num(float(digit_scale.group(1).replace(",", ""))
                         * _SCALES[digit_scale.group(2)])
-    if re.fullmatch(r"-?[0-9][0-9,]*(?:\.[0-9]+)?k", rest):
+    if re.fullmatch(
+            r"-?(?:[0-9][0-9,]*(?:\.[0-9]+)?|\.[0-9]+)k", rest):
         return _fmt_num(float(rest[:-1].replace(",", "")) * 1_000)
     tokens = rest.replace("-", " ").split()
     if tokens[:1] == ["half"]:
