@@ -15,11 +15,38 @@ the desktop shell handles (desktop/shell.py), exactly like the
 existing --sangam-backend / --sangam-sandbox children. An explicit
 external interpreter (e.g. SANGAM_MOTION_ENGINE_PYTHON pointing at
 a manim venv) keeps the plain forms: it is a real Python.
+
+P51B94-D: every backend child also spawns through
+``no_window_kwargs()``. The packaged app is windowed
+(``console=False`` in Sangam.spec) and the backend itself is
+spawned CREATE_NO_WINDOW, so neither owns a console; on Windows a
+console child (git, node, ffmpeg, a Python script, an MCP server)
+spawned without that flag gets a brand-new black console window
+flashed on screen for its whole lifetime, even though every one of
+these spawns captures its output into Sangam. Probed: 49 of 50
+direct backend spawns lacked the flag (only the Ollama starter had
+it), plus the shell's own tasklist probe and the indirect
+runner/to_thread spawns. Source runs from a terminal masked it:
+children there inherit the terminal's console.
 """
 from __future__ import annotations
 
+import os
+import subprocess
 import sys
 from collections.abc import Iterable
+
+
+def no_window_kwargs() -> dict:
+    """Spawn kwargs that keep a child console off the screen.
+
+    Windows: CREATE_NO_WINDOW (asyncio's create_subprocess_* forwards
+    it to Popen). Everywhere else creationflags is invalid, so {}.
+    """
+    if os.name == "nt":
+        return {"creationflags": getattr(
+            subprocess, "CREATE_NO_WINDOW", 0x08000000)}
+    return {}
 
 RUN_SCRIPT_FLAG = "--sangam-run-script"
 RUN_MODULE_FLAG = "--sangam-run-module"

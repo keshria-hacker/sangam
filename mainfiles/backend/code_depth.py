@@ -31,6 +31,7 @@ import uuid
 from collections import Counter
 from pathlib import Path
 from urllib.parse import urlparse
+from .python_child import no_window_kwargs
 
 PERMISSION_MODES = ("ask", "plan", "accept-edits", "auto", "bypass")
 _READ_ONLY = {"list_files", "read_file", "web_search", "code_map",
@@ -644,7 +645,7 @@ def repo_explainer(root: Path) -> dict:
     head = ""
     try:
         proc = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"],
-                              capture_output=True, text=True, timeout=10)
+                              capture_output=True, text=True, timeout=10, **no_window_kwargs())
         head = proc.stdout.strip() if proc.returncode == 0 else ""
     except OSError:
         head = ""

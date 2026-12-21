@@ -78,6 +78,7 @@ from .run_history import (
 )
 from .tools.builtin import _get_workspace_root
 from .worktrees import WorktreeError, create_worktree, remove_worktree
+from .python_child import no_window_kwargs
 
 logger = logging.getLogger("sangam.crew")
 
@@ -124,7 +125,7 @@ def _git(repo: str | Path, args: list[str], timeout: float = 60.0) -> subprocess
     try:
         return subprocess.run(["git", "-C", str(repo)] + args,
                               capture_output=True, text=True, timeout=timeout,
-                              check=False)
+                              check=False, **no_window_kwargs())
     except (subprocess.TimeoutExpired, OSError) as exc:
         raise CrewError(f"git {' '.join(args)} failed: {exc}") from exc
 
@@ -562,7 +563,7 @@ def _git_diff_capped(wt: Path, cap_chars: int) -> tuple[str, bool]:
         proc = subprocess.Popen(
             ["git", "-C", str(wt), "diff", "HEAD", "--", ".",
              *SECRET_PATHSPEC_EXCLUDES],
-            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, **no_window_kwargs())
     except OSError:
         return "", False
     try:

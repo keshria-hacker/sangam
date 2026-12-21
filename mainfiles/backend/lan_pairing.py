@@ -59,6 +59,7 @@ from .database import Base
 from .token_hash import hash_token
 from .tolerant_types import TolerantDateTime as DateTime  # FIX3-REL
 from .tolerant_types import TolerantInteger as Integer  # FIX3-REL
+from .python_child import no_window_kwargs
 
 PAIRING_CODE_TTL = timedelta(minutes=5)
 DEVICE_TOKEN_TTL = timedelta(days=90)
@@ -677,7 +678,7 @@ def _generate_cert_openssl(san_ips: list[str], common_name: str) -> None:
         "-addext", f"subjectAltName={san}",
     ]
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=30, **no_window_kwargs())
     except FileNotFoundError:
         for tmp in (key_tmp, cert_tmp):
             tmp.unlink(missing_ok=True)

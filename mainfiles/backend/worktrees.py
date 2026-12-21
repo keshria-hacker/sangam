@@ -30,6 +30,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from .python_child import no_window_kwargs
 
 DIFF_HUNK_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
 DIFF_FILE_RE = re.compile(r"^\+\+\+ b/(.+)$")
@@ -55,7 +56,7 @@ class Worktree:
 def _run_git(repo: str | Path, args: list[str], timeout: float = 60.0) -> subprocess.CompletedProcess:
     try:
         return subprocess.run(["git", "-C", str(repo)] + args,
-                              capture_output=True, text=True, timeout=timeout)
+                              capture_output=True, text=True, timeout=timeout, **no_window_kwargs())
     except (subprocess.TimeoutExpired, OSError) as exc:
         raise WorktreeError(f"git {' '.join(args)} failed: {exc}") from exc
 
@@ -162,7 +163,7 @@ def run_in_worktree(worktree_path: str | Path, command: list[str],
     env = {"PATH": "/usr/bin:/bin", "HOME": str(ws)}
     try:
         proc = subprocess.run(list(command), capture_output=True, text=True,
-                              timeout=timeout, cwd=str(ws), env=env)
+                              timeout=timeout, cwd=str(ws), env=env, **no_window_kwargs())
     except (subprocess.TimeoutExpired, OSError) as exc:
         raise WorktreeError(f"worktree command failed: {exc}") from exc
     return {"worktree": str(ws), "command": list(command),

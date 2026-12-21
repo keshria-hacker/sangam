@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from ..http_client import async_client  # P9-PERF: shared SSL context
+from ..python_child import no_window_kwargs
 
 logger = logging.getLogger(__name__)
 
@@ -148,7 +149,8 @@ class MCPClient:
             stderr=asyncio.subprocess.DEVNULL,
             env=env,
             limit=MAX_LINE_BYTES,
-        )
+             **no_window_kwargs(),
+         )
         self._reader_task = asyncio.create_task(self._pump_stdio())
 
     async def _connect_http(self) -> None:

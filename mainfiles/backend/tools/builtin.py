@@ -24,7 +24,7 @@ from backend.motion_explainer import (
     validate_steps,
 )
 from ..config import settings
-from ..python_child import script_argv
+from ..python_child import no_window_kwargs, script_argv
 from ..feature_flags import is_enabled
 from .calculator import arithmetic_tool
 from .feature_tools import FEATURE_TOOLS
@@ -308,7 +308,8 @@ async def execute_code_handler(code: str, language: str = "python", timeout: int
             stderr=asyncio.subprocess.PIPE,
             cwd=str(workspace_root),
             env={**os.environ, "PYTHONPATH": "", "PYTHONDONTWRITEBYTECODE": "1"},
-        )
+             **no_window_kwargs(),
+         )
 
         try:
             stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=timeout)
@@ -766,7 +767,8 @@ async def run_bash_handler(command: str, timeout: int = 60) -> dict[str, Any]:
             stdout=_asyncio.subprocess.PIPE,
             stderr=_asyncio.subprocess.PIPE,
             cwd=str(workspace_root),
-        )
+             **no_window_kwargs(),
+         )
         try:
             out, err = await _asyncio.wait_for(proc.communicate(), timeout=timeout)
         except TimeoutError:

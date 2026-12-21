@@ -57,6 +57,7 @@ from pathlib import Path
 
 from .browser_agent import consequential_action, redact_actions
 from .json_store import atomic_write_text
+from .python_child import no_window_kwargs
 
 RECORDING_VERSION = 1
 RECORDING_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
@@ -110,7 +111,7 @@ def _git_commit() -> str:
     try:
         out = subprocess.run(
             ["git", "rev-parse", "--short", "HEAD"],
-            capture_output=True, text=True, timeout=5, check=False)
+            capture_output=True, text=True, timeout=5, check=False, **no_window_kwargs())
         if out.returncode == 0 and out.stdout.strip():
             return out.stdout.strip()
     except (OSError, subprocess.SubprocessError):

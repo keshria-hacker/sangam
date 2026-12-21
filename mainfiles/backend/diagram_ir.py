@@ -25,6 +25,7 @@ import json
 import re
 import subprocess
 from pathlib import Path
+from .python_child import no_window_kwargs
 
 SCHEMA_VERSION = 1
 DIAGRAM_TYPE = "architecture"
@@ -240,7 +241,8 @@ def _files_tracked(repo_root: Path, rels: list[str]) -> bool:
         out = subprocess.run(
             ["git", "-C", str(repo_root), "ls-files", "--", *rels],
             capture_output=True, text=True, timeout=10, check=False,
-        )
+             **no_window_kwargs(),
+         )
     except (OSError, subprocess.TimeoutExpired):
         return False
     return bool(out.stdout.strip())
@@ -250,7 +252,7 @@ def _git_revision(repo_root: Path) -> str | None:
     try:
         out = subprocess.run(["git", "--no-replace-objects", "rev-parse", "HEAD"],
                              cwd=str(repo_root), capture_output=True, text=True,
-                             timeout=10)
+                             timeout=10, **no_window_kwargs())
     except (OSError, subprocess.TimeoutExpired):
         return None
     rev = out.stdout.strip()
@@ -264,7 +266,7 @@ def _git_blob_lines(repo_root: Path, revision: str, path: str) -> int | None:
         out = subprocess.run(
             ["git", "--no-replace-objects", "cat-file", "-p", f"{revision}:{path}"],
             cwd=str(repo_root), capture_output=True, text=True, timeout=10,
-            env={"GIT_NO_LAZY_FETCH": "1", "PATH": "/usr/bin:/bin:/usr/local/bin"})
+            env={"GIT_NO_LAZY_FETCH": "1", "PATH": "/usr/bin:/bin:/usr/local/bin"}, **no_window_kwargs())
     except (OSError, subprocess.TimeoutExpired):
         return None
     if out.returncode != 0:

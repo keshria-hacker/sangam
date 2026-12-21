@@ -56,6 +56,7 @@ import httpx
 from . import model_fit
 from .config import clean_base_url, settings
 from .http_client import async_client  # P9-PERF: shared SSL context
+from .python_child import no_window_kwargs
 
 # ------------------------------------------------------------------- specs
 
@@ -781,7 +782,7 @@ class LlamaServerManager:
             self._logs.append(f"$ {' '.join(argv)}")
             self._proc = subprocess.Popen(
                 argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                text=True, bufsize=1)
+                text=True, bufsize=1, **no_window_kwargs())
             self._model_path, self._port = str(model), int(port)
             self._started_at = time.monotonic()
             threading.Thread(target=self._drain_logs, args=(self._proc,),

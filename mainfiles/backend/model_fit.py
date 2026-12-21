@@ -45,6 +45,8 @@ import subprocess
 import time
 from typing import Any, AsyncGenerator
 
+from .python_child import no_window_kwargs
+
 # P39-PERF: tables live in the light model_fit_models module (startup
 # registration must not compile this module); re-exported
 # identical so existing importers are unchanged.
@@ -140,6 +142,7 @@ def _nvidia_gpus(runner=subprocess.run) -> list[dict]:
         out = runner(
             [exe, "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"],
             capture_output=True, text=True, timeout=10,
+            **no_window_kwargs(),
         )
     except Exception:
         return []
@@ -175,7 +178,7 @@ def _rocm_gpus(runner=subprocess.run) -> list[dict]:
         return []
     try:
         out = runner([exe, "--showmeminfo", "vram"],
-                     capture_output=True, text=True, timeout=10)
+                     capture_output=True, text=True, timeout=10, **no_window_kwargs())
     except Exception:
         return []
     mem_bytes = [int(v) for v in re.findall(
@@ -185,7 +188,7 @@ def _rocm_gpus(runner=subprocess.run) -> list[dict]:
     names: list[str] = []
     try:
         prod = runner([exe, "--showproductname"],
-                      capture_output=True, text=True, timeout=10)
+                      capture_output=True, text=True, timeout=10, **no_window_kwargs())
         names = [m.strip() for m in re.findall(
             r"Card model:\s*(.+)", prod.stdout or "")]
     except Exception:
@@ -203,7 +206,7 @@ def _lspci_gpu_names(runner=subprocess.run) -> list[str]:
     if not exe:
         return []
     try:
-        out = runner([exe], capture_output=True, text=True, timeout=10)
+        out = runner([exe], capture_output=True, text=True, timeout=10, **no_window_kwargs())
     except Exception:
         return []
     names: list[str] = []

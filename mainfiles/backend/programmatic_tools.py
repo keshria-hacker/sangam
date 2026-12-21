@@ -51,6 +51,7 @@ import sys
 import tempfile
 import time
 from typing import Any
+from .python_child import no_window_kwargs
 
 MAX_CODE_CHARS = 20_000
 MAX_TOOL_CALLS = 50
@@ -1051,7 +1052,7 @@ async def run_programmatic(  # noqa: PLR0912, PLR0913, PLR0915 — one linear va
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
-            cwd=tmp, env=_env, limit=256 * 1024, **kwargs)
+            cwd=tmp, env=_env, limit=256 * 1024, **kwargs, **no_window_kwargs())
         try:
             assert proc.stdin is not None and proc.stdout is not None
             proc.stdin.write((json.dumps(

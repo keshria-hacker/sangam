@@ -48,7 +48,7 @@ import tempfile
 from pathlib import Path
 
 from .media_store import save_media_file_from_path
-from .python_child import code_argv, module_argv
+from .python_child import code_argv, module_argv, no_window_kwargs
 from .vision.video import probe_video
 
 # ---------------------------------------------------------------------------
@@ -239,7 +239,7 @@ def engine_python() -> str:
 def _run_probe(argv: list[str], timeout: int = 30) -> tuple[bool, str]:
     try:
         proc = subprocess.run(argv, capture_output=True, text=True,
-                              timeout=timeout, check=False)
+                              timeout=timeout, check=False, **no_window_kwargs())
     except (OSError, subprocess.TimeoutExpired) as exc:
         return False, f"could not run {' '.join(argv[:2])}: {exc}"
     if proc.returncode != 0:
@@ -367,7 +367,7 @@ def _png_dimensions(path: Path) -> tuple[int | None, int | None]:
 async def _run_subprocess(argv: list[str], *, cwd: Path, timeout: int) -> tuple[int, str, str]:
     proc = await asyncio.create_subprocess_exec(
         *argv, cwd=str(cwd), env=_scrubbed_env(),
-        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, **no_window_kwargs())
     try:
         out, err = await asyncio.wait_for(proc.communicate(), timeout=timeout)
     except TimeoutError:
@@ -497,7 +497,7 @@ def _extract_frame_at(video: Path, timestamp_s: float, out_png: Path) -> None:
     proc = subprocess.run(
         [ffmpeg, "-v", "error", "-ss", str(timestamp_s), "-i", str(video),
          "-frames:v", "1", "-y", str(out_png)],
-        capture_output=True, text=True, timeout=120, check=False)
+        capture_output=True, text=True, timeout=120, check=False, **no_window_kwargs())
     if proc.returncode != 0 or not out_png.exists():
         raise RuntimeError(
             f"ffmpeg could not extract a frame at {timestamp_s}s: "

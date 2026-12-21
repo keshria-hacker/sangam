@@ -61,6 +61,7 @@ from sqlalchemy import (
 from .config import settings
 from .durable_conversations import delete_conversation_checkpoint
 from .json_store import atomic_write_bytes
+from .python_child import no_window_kwargs
 
 # P40-PERF: tables live in the light run_snapshot_models module (startup
 # registration must not compile this module); re-exported
@@ -113,7 +114,8 @@ def _git_head(workspace_root: Path) -> str | None:
             text=True,
             timeout=5,
             check=False,
-        )
+             **no_window_kwargs(),
+         )
     except (OSError, subprocess.SubprocessError):
         return None
     head = (proc.stdout or "").strip()

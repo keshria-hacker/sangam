@@ -38,6 +38,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Callable
+from .python_child import no_window_kwargs
 
 MODES = ("automation", "security-test")
 # SG-0652: "download" is a validated action shape ({action, url}) but
@@ -1113,7 +1114,7 @@ def _default_runner(payload: dict, driver: Path, timeout: float) -> dict:
     try:
         proc = subprocess.run(
             [node, str(driver)], input=json.dumps(payload), capture_output=True,
-            text=True, timeout=timeout)
+            text=True, timeout=timeout, **no_window_kwargs())
     except FileNotFoundError as exc:
         raise BrowserDriverUnavailable("Node.js is not available") from exc
     except subprocess.TimeoutExpired as exc:

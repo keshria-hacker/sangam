@@ -1124,6 +1124,8 @@ def _pid_alive(pid: int) -> bool:  # noqa: PLR0911 - platform probes
                 text=True,
                 timeout=10,
                 check=False,
+                creationflags=getattr(
+                    subprocess, "CREATE_NO_WINDOW", 0),
             ).stdout
             return _tasklist_has_pid(out, pid)
         except Exception:
@@ -4451,6 +4453,8 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
               "still open.")
         print("Python code run: this program runs scripts itself "
               "when packaged (no separate Python needed).")
+        print("Background work (code run, git, media, engines) "
+              "opens no black console windows.")
         print("Browser will NOT open; Sangam shows in its own window.")
         return 0
 

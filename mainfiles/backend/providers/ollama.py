@@ -16,6 +16,7 @@ import httpx
 
 from ..config import settings
 from ..http_client import async_client
+from ..python_child import no_window_kwargs
 from ..response_events import FinishReason, ModelCapabilities, UsageInfo, normalize_finish_reason
 from .base import (
     NON_CHAT_MARKERS,
@@ -885,7 +886,7 @@ async def _try_start_ollama() -> bool:
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             close_fds=True,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if hasattr(subprocess, "CREATE_NO_WINDOW") else 0,
+            **no_window_kwargs(),
         )
         # Give it a moment to start
         await asyncio.sleep(2)

@@ -29,6 +29,7 @@ import json
 import re
 from pathlib import Path
 from typing import Any
+from .python_child import no_window_kwargs
 
 # The npm placeholder script: a project with no tests declares this,
 # which is a declaration of "no tests", not a test command.
@@ -135,7 +136,8 @@ async def run_test_command(
             cwd=str(workspace_root),
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.STDOUT,
-        )
+             **no_window_kwargs(),
+         )
     except Exception as exc:  # noqa: BLE001 — spawn failure is gate evidence, not a stream crash
         return {
             "command": command,

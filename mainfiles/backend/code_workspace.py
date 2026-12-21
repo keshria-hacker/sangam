@@ -19,7 +19,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from .python_child import script_argv
+from .python_child import no_window_kwargs, script_argv
 
 IGNORE_DIRS = {".git", ".venv", ".venv-linux", "node_modules", "__pycache__",
                ".chromadb", ".pytest_cache", ".mypy_cache", ".ruff_cache",
@@ -84,7 +84,7 @@ def literal_pathspec(path: str) -> str:
 def _git(root: Path, args: list[str], timeout: float = 60.0) -> subprocess.CompletedProcess:
     try:
         return subprocess.run(["git", "-C", str(root), *args],
-                              capture_output=True, text=True, timeout=timeout)
+                              capture_output=True, text=True, timeout=timeout, **no_window_kwargs())
     except (subprocess.TimeoutExpired, OSError) as exc:
         raise WorkspaceError(f"git {' '.join(args[:2])} failed: {exc}") from exc
 
@@ -914,7 +914,7 @@ def pr_create(root: Path, title: str, body: str, base: str = "main") -> dict[str
         proc = subprocess.run(
             [gh, "pr", "create", "--base", base, "--head", branch,
              "--title", title.strip(), "--body", body or ""],
-            capture_output=True, text=True, timeout=120, cwd=str(root))
+            capture_output=True, text=True, timeout=120, cwd=str(root), **no_window_kwargs())
     except (subprocess.TimeoutExpired, OSError) as exc:
         raise WorkspaceError(f"gh pr create failed: {exc}") from exc
     if proc.returncode != 0:
@@ -1015,7 +1015,7 @@ def run_workspace_file(root: Path, rel: str, timeout: float = 15.0) -> dict[str,
     timeout = max(1.0, min(float(timeout or 15.0), 60.0))
     try:
         proc = subprocess.run(argv, cwd=str(target.parent), env=env,
-                              capture_output=True, text=True, timeout=timeout)
+                              capture_output=True, text=True, timeout=timeout, **no_window_kwargs())
         stdout, stderr, code, timed_out = proc.stdout, proc.stderr, proc.returncode, False
     except subprocess.TimeoutExpired as exc:
         stdout = (exc.stdout or b"").decode("utf-8", "replace") if isinstance(exc.stdout, bytes) else (exc.stdout or "")

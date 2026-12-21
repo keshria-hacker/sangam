@@ -38,7 +38,7 @@ import subprocess
 import tempfile
 import time
 
-from .python_child import code_argv
+from .python_child import code_argv, no_window_kwargs
 
 from .security_scan import scan_code
 
@@ -419,7 +419,8 @@ def _run_poc_script(script: str) -> dict:
                 cwd=tmp, env=env, capture_output=True, text=True,
                 check=False,
                 timeout=POC_TIMEOUT_SECONDS,
-            )
+                 **no_window_kwargs(),
+             )
             output = (proc.stdout + proc.stderr)[:POC_OUTPUT_CAP]
             validated = proc.returncode == 0 and MARKER in proc.stdout
             return {
