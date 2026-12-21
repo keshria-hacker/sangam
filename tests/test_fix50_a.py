@@ -50,7 +50,7 @@ def test_coarse_menu_target_floors():
 
 def test_task_list_single_marker_hanging_indent():
     assert '.assistant-response li:has(>input[type="checkbox"]){' in BLOCK
-    assert "list-style:none;position:relative;padding-inline-start:26px;}" in BLOCK
+    assert "list-style:none;position:relative;padding-inline-start:var(--space-13);}" in BLOCK
     assert '.assistant-response li>input[type="checkbox"]{' in BLOCK
     assert "position:absolute;inset-inline-start:0;top:.32em;margin:0;" in BLOCK
 
@@ -86,5 +86,6 @@ def test_transparent_output_and_resting_composer_untouched():
     # adds no resting composer sizing.
     assert ".msg.assistant,.msg.assistant .msg-body,.assistant-response{" in CSS
     assert "background:transparent;border:none;box-shadow:none;}" in CSS
-    assert "#composer{" not in BLOCK
-    assert ".composer-controls" not in BLOCK
+    own = BLOCK.split("/* P51B6-C", 1)[0]  # later batches append after
+    assert "#composer{" not in own
+    assert ".composer-controls" not in own

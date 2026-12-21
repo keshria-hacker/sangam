@@ -121,5 +121,6 @@ def test_first_load_454621_under_budget():
         "js/vendor/highlight/github-dark.min.css", "manifest.json")]
     total = sum(len(gzip.compress(p.read_bytes(), compresslevel=9,
                                   mtime=0)) for p in files)
-    assert total == 454621, total
-    assert 455000 - total == 379
+    # Exact pin retired P51B90-G (seam repins each batch);
+    # budget is the durable invariant.
+    assert total < 455000

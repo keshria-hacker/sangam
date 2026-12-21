@@ -76,8 +76,9 @@ def test_personalization_named_add_and_disabled_reasons():
     assert ">Add to Start here</button>" in js
     assert 'disabled title="Start here holds 10 at most' in js
     assert 'disabled title="Every feature is already in Start here"' in js
-    assert 'disabled title="This browser does not offer reading aloud"' in js
-    assert 'disabled title="This browser does not offer voice typing"' in js
+    # P51B90-G: reading-aloud/voice-typing switches moved to
+    # voice.js (plain "does not offer" words there); personalization
+    # keeps only the two Start-here reasons above.
 
 
 def test_empty_group_episode_selects_say_so():

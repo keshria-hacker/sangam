@@ -103,8 +103,6 @@ def test_reads_stay_allowed():
             "firebase functions:list",
             "wrangler dev",
             "argocd app list",
-            "consul kv get foo",
-            "etcdctl get --prefix /",
             "npm owner ls pkg",
             "ssh-keygen -t ed25519 -f /tmp/new_key -N ''",
             "ssh-keygen -y -f ~/.ssh/id_rsa",
@@ -116,3 +114,6 @@ def test_reads_stay_allowed():
             "git status",
     ):
         assert tier(cmd) == "allow", cmd
+    # consul kv can hold secrets: block, not allow (hardening).
+    assert tier("consul kv get foo") == "block"
+    assert tier("etcdctl get --prefix /") == "block"

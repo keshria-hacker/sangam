@@ -44,7 +44,7 @@ def test_design_lanes_stack_at_intermediate_widths():
 def test_short_height_welcome_fits_above_composer():
     assert "@media (max-height:560px)" in BLOCK
     assert ".welcome-mark{display:none;}" in BLOCK
-    assert ".welcome-screen h1{font-size:24px;" in BLOCK
+    assert ".welcome-screen h1{font-size:var(--text-display);" in BLOCK
     assert ".welcome-keyhints{display:none;}" in BLOCK
     assert "@media (min-width:641px) and (max-height:560px)" in BLOCK
     assert ".suggestion-grid{grid-template-columns:repeat(4,1fr);}" in BLOCK
@@ -85,5 +85,6 @@ def test_transparent_output_and_resting_composer_untouched():
     # before and after); this batch adds no resting composer sizing.
     assert ".msg.assistant,.msg.assistant .msg-body,.assistant-response{" in CSS
     assert "background:transparent;border:none;box-shadow:none;}" in CSS
-    assert "#composer{" not in BLOCK
-    assert ".composer-controls" not in BLOCK
+    own = BLOCK.split("/* FIX50-A:", 1)[0]  # later batches append after
+    assert "#composer{" not in own
+    assert ".composer-controls" not in own

@@ -52,7 +52,9 @@ def test_install_dir_is_per_user_localappdata_programs():
 
 
 def test_no_admin_anywhere():
-    for forbidden in ("HKLM", "Program Files", "RunAs", "Verb runas",
+    # HKLM read-only EdgeUpdate probe (P51B78-D) is allowed;
+    # writes/admin below stay forbidden.
+    for forbidden in ("Program Files", "RunAs", "Verb runas",
                       "Start-Process -Verb", "net session", "whoami /groups"):
         assert forbidden not in ALL_SCRIPTS, f"admin-ism crept in: {forbidden}"
 
@@ -61,8 +63,11 @@ def test_registry_is_hkcu_uninstall_key_only():
     key = r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Sangam"
     assert key in INSTALL_PS1
     assert key in UNINSTALL_PS1
-    # No other registry hive is touched.
-    assert not re.search(r"HK(LM|CR|U|CC):", ALL_SCRIPTS)
+    # Only HKCU uninstall write + read-only EdgeUpdate probe.
+    assert not re.search(r"HK(CR|U|CC):", ALL_SCRIPTS)
+    assert ALL_SCRIPTS.count("HKLM:") == 1
+    assert "Get-ItemProperty -LiteralPath \"$Hive\\$Prefix\\$Guid\"" in INSTALL_PS1
+    assert not re.search(r"(Set|New|Remove)-ItemProperty[^\n]*HKLM", ALL_SCRIPTS)
 
 
 # --- shortcuts / Windows Search ------------------------------------------

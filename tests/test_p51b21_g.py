@@ -245,7 +245,8 @@ def test_uninstall_bat_relaunches_from_temp():
     assert r'copy /Y "%~f0" "%TEMP_UNINSTALL%\uninstall-sangam.bat"' \
         in UNINSTALL_BAT
     assert r'call "%TEMP_UNINSTALL%\uninstall-sangam.bat" %*' in UNINSTALL_BAT
-    assert "exit /b %ERRORLEVEL%" in UNINSTALL_BAT
+    assert 'set "RC=%ERRORLEVEL%"' in UNINSTALL_BAT
+    assert "endlocal & exit /b %RC%" in UNINSTALL_BAT
     assert "nothing was removed" in UNINSTALL_BAT.lower()
 
 
