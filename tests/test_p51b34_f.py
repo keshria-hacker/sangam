@@ -15,12 +15,12 @@ def test_122_sequential():
             re.findall(r"^\|\s*(\d+)\s*\|", LINKS, re.M)]
     assert nums == list(range(1, 123))
     assert "count stays 122" in LINKS
-    assert "b7482f413" in LINKS
+    assert "fd84d33cc" in LINKS
     assert "batches 19–48" in LINKS
 
 
 def test_handover_current():
-    assert "b7482f413" in HAND
-    assert "batches 1–67" in HAND
-    assert "453,704 / 455,000" in HAND
+    assert "fd84d33cc" in HAND
+    assert "batches 1–68" in HAND
+    assert "453,708 / 455,000" in HAND
     assert "729 Implemented / 4 Partially" in HAND
