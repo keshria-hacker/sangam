@@ -1,5 +1,5 @@
 """P51B39-F docs/122: re-verified 122 sequential, HANDOVER
-re-based to batch 38 ab901c21, first-load 454,613/455,000."""
+re-based to batch 38 1b549bdc, first-load 454,663/455,000."""
 import re
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
@@ -9,10 +9,10 @@ def test_122_sequential():
     nums=[int(n) for n in re.findall(r"^\|\s*(\d+)\s*\|",LINKS,re.M)]
     assert nums==list(range(1,123))
     assert "count stays 122" in LINKS
-    assert "ab901c21" in LINKS
-    assert "batches 19–41" in LINKS
+    assert "1b549bdc" in LINKS
+    assert "batches 19–42" in LINKS
 def test_handover_current():
-    assert "ab901c21" in HAND
-    assert "batches 1–41" in HAND
-    assert "454,613 / 455,000" in HAND
+    assert "1b549bdc" in HAND
+    assert "batches 1–42" in HAND
+    assert "454,663 / 455,000" in HAND
     assert "729 Implemented / 4 Partially" in HAND
