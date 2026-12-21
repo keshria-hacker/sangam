@@ -2627,6 +2627,33 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "Sending Stripe billing/tax/domain/feature data out "
         "— confirm first.",
     ),
+    (
+        # P51B50-E: Stripe sources, reviews, radar
+        # value_list_items, payment_method_configurations,
+        # tax/settings, terminal/configurations, treasury
+        # credit/debit_reversals, inbound_transfers,
+        # outbound_payments POSTs were allow (probed).
+        "shell-guard/message-spend-b50",
+        re.compile(
+            r"\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"api\.stripe\.com/[^;&|]*/"
+            r"(?:sources|reviews|value_list_items|"
+            r"payment_method_configurations|settings|"
+            r"configurations|credit_reversals|debit_reversals|"
+            r"inbound_transfers|outbound_payments)"
+            r"(?:/[^;&|]*)?\b"
+            r"[^;&|]*(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)[^;&|]*"
+            r"api\.stripe\.com/[^;&|]*/"
+            r"(?:sources|reviews|value_list_items|"
+            r"payment_method_configurations|settings|"
+            r"configurations|credit_reversals|debit_reversals|"
+            r"inbound_transfers|outbound_payments)"
+            r"(?:/[^;&|]*)?\b"),
+        "Sending Stripe source/review/config/treasury data out "
+        "— confirm first.",
+    ),
 ]
 
 # P51B2-C: safe mentions (one echo/grep/cat segment, no
