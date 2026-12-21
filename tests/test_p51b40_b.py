@@ -10,5 +10,5 @@ def test_plain_hunt_words():
                  "unknown finding link"):
         assert gone not in SRC,gone
     for kept in ("That code is too long","still need checking",
-                 "Those findings could not be found",'gate_status == "untriaged"'):
+                 "Some of those problems could not be found",'gate_status == "untriaged"'):
         assert kept in SRC,kept

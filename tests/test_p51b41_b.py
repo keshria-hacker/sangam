@@ -11,7 +11,7 @@ def test_plain_hunt_words():
                  "unvalidated."):
         assert gone not in SRC, gone
     for plain in ("places to ","check saved","added in this step",
-                  "allowed area reviewed","code check found",
-                  "possible problems","proof check confirmed",
+                  "allowed area looked over","code check found",
+                  "possible problems","Proof check confirmed",
                   "unconfirmed."):
         assert plain in SRC, plain

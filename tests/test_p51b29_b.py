@@ -16,7 +16,7 @@ def test_plain_blank_tool_skill_case_stage():
     skills = _read("mainfiles/backend/api_routes/skills_v2_routes.py")
     assert '"Name the skill first."' in skills
     assert '"Add at least one test case first."' in skills
-    assert '"Choose the stage to move to first."' in _read(
+    assert '"Choose the step to move to first."' in _read(
         "mainfiles/backend/api_routes/hunt_campaign_routes.py")
     for rel in ("mainfiles/backend/api_routes/agent_runtime_routes.py",
                 "mainfiles/backend/api_routes/skills_v2_routes.py",

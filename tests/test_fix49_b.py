@@ -248,7 +248,7 @@ def test_continuation_restarts49():
     assert join_continuation("The answer is 42",
                              "42 is correct") == \
         "The answer is 4242 is correct"
-    assert "FIX49-B mirror" in CHAT_JS
+    assert "export function joinContinuation" in CHAT_JS
 
 
 # ------------------------------------------------------------- code

@@ -9,7 +9,7 @@ def test_plain_hunt_words():
                  "no new chains can","That finding could not",
                  "at the learn step",'{target}: {brain_count'):
         assert gone not in SRC,gone
-    for kept in ("Those problems could not","no new problems can",
+    for kept in ("Some of those problems could not be found","no new problems can",
                  "no new joined paths can","That problem could not",
                  "at the last step"):
         assert kept in SRC,kept

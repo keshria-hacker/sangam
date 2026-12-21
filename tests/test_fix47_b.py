@@ -210,7 +210,7 @@ def test_continuation_restarts47():
     # Pinned: a whole shared word is never eaten.
     assert join_continuation("very", "very good") == \
         "veryvery good"
-    assert "FIX47-B mirror" in CHAT_JS
+    assert "export function joinContinuation" in CHAT_JS
 
 
 # ------------------------------------------------------------- code
