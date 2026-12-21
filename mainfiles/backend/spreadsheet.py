@@ -9827,10 +9827,10 @@ class _Evaluator:
         # reads #NAME? in LibreOffice, verified), bare
         # in ODS except FORMULATEXT, whose native ODS
         # spelling is FORMULA (verified by conversion
-        # both ways). CELL/INFO stay #NAME?: INFO's
-        # system/release and CELL's filename/format
-        # answers would need Sangam to fake an Excel
-        # platform identity or invent format codes.
+        # both ways). CELL joined in P51B89-F with only answers
+        # Sangam truly knows (see its branch); INFO
+        # stays #NAME?: its system/release answers
+        # would fake an Excel platform identity.
         def arity(lo, hi=None):
             if not lo <= len(args) <= (lo if hi is None else hi):
                 raise _CellError("#VALUE!")
@@ -9909,6 +9909,89 @@ class _Evaluator:
                     raise _CellError("#N/A")
             raise _CellError("#VALUE!")
 
+        # ---- CELL (P51B89-F) ----
+        # CELL is pre-2007 and rides bare in XLSX/ODS
+        # (verified calculating in LibreOffice). Only
+        # answers Sangam truly knows are given: the
+        # reference's address/row/col, its contents and
+        # type (v/l/b, verified), its column width in
+        # Excel units (the same px/7 the XLSX export
+        # writes), the format code of Sangam's own fmt
+        # (general G, number F2, percent P2, currency
+        # C2 — the decimals its export formats carry;
+        # date has no exact Excel code, so G, as
+        # LibreOffice answers an unlisted format), a
+        # text label's left-align prefix, and honest
+        # zeros/empty for protect/color/parentheses/
+        # filename (Sangam has no cell locking, no
+        # negative-colour or parenthesis formats, and
+        # the workbook carries no file path — Excel's
+        # unsaved-workbook filename is ""). INFO stays
+        # #NAME?: its system/release/memory answers
+        # would fake a platform identity.
+        if name == "CELL":
+            arity(1, 2)
+            info = _to_text(
+                self.scalar(args[0], sheet_idx)).strip().lower()
+            if info not in ("address", "row", "col",
+                            "contents", "type", "width",
+                            "format", "prefix", "protect",
+                            "color", "parentheses",
+                            "filename"):
+                raise _CellError("#VALUE!")
+            if len(args) == 2:
+                try:
+                    idx, r1, c1, _r2, _c2 = self._ref_bounds(
+                        args[1], sheet_idx)
+                except _CellError as exc:
+                    if exc.code in ("#VALUE!", "#NAME?"):
+                        # A plain value is not a cell
+                        # (verified: #REF!).
+                        raise _CellError("#REF!") from None
+                    raise
+            elif self.current is not None:
+                idx = sheet_idx
+                r1, c1 = self.current
+            else:
+                raise _CellError("#VALUE!")
+            if info == "address":
+                return f"${col_to_letters(c1)}${r1}"
+            if info == "row":
+                return r1
+            if info == "col":
+                return c1
+            if info == "filename":
+                return ""
+            if info in ("protect", "color", "parentheses"):
+                return 0
+            sheet = self.wb["sheets"][idx]
+            if info == "width":
+                px = sheet.get("col_widths", {}).get(
+                    col_to_letters(c1), DEFAULT_COL_WIDTH)
+                return int(px / 7 + 0.5)
+            cell = sheet["cells"].get(make_ref(r1, c1))
+            if info == "format":
+                return {"number": "F2", "percent": "P2",
+                        "currency": "C2"}.get(
+                            (cell or {}).get("fmt"), "G")
+            try:
+                value = self.cell_value(idx, make_ref(r1, c1))
+            except _CellError:
+                if info == "contents":
+                    raise
+                # An error cell's type is v (verified).
+                return "v" if info == "type" else ""
+            if value is None:
+                return {"contents": 0, "type": "b"}.get(
+                    info, "")
+            if isinstance(value, str):
+                if info == "contents":
+                    return _guard(value)
+                return "l" if info == "type" else "'"
+            if info == "contents":
+                return value
+            return "v" if info == "type" else ""
+
         # ---- AREAS ----
         arity(1)
         if bounds() is None:
@@ -9930,7 +10013,7 @@ class _Evaluator:
         # (verified); Sangam stores no furigana reading,
         # so it returns the cell text itself, Excel's
         # answer when no reading is stored, and the ODS
-        # export note names it. CELL/INFO stay #NAME?
+        # export note names it. INFO stays #NAME?
         # (P48 record: no faked platform identity).
         def arity(lo, hi=None):
             if not lo <= len(args) <= (lo if hi is None else hi):
@@ -10247,7 +10330,7 @@ class _Evaluator:
         # P46. All four ride _xlfn. in XLSX and ODS
         # (LibreOffice 24.2 preserves the spelling, reads
         # #NAME? — verified); semantics follow Microsoft's
-        # documented behaviour. CELL/INFO stay #NAME?.
+        # documented behaviour. INFO stays #NAME?.
         def opt(index, default=None):
             if index >= len(args) \
                     or args[index][0] == "missing":
@@ -10735,7 +10818,7 @@ class _Evaluator:
         exponential smoothing fitted to the entered
         series — Sangam's own fit, stated plainly, so a
         fitted number can differ in the last digits from
-        Excel's. CELL/INFO stay #NAME? (P48 record)."""
+        Excel's. INFO stays #NAME? (P48 record)."""
         scalar = lambda i: self.scalar(args[i], sheet_idx)  # noqa: E731
         num = lambda i: _to_number(scalar(i))  # noqa: E731
 
@@ -11754,7 +11837,7 @@ class _Evaluator:
                 # P48-OFFICE: reference inspection —
                 # see _p48_call.
                 "HYPERLINK", "ISFORMULA", "FORMULATEXT",
-                "SHEET", "SHEETS", "AREAS"):
+                "SHEET", "SHEETS", "AREAS", "CELL"):
             return self._p48_call(name, args, sheet_idx)
         if name in (
                 # P49-OFFICE: DBCS/width text — see
@@ -14384,10 +14467,10 @@ KNOWN_FUNCTIONS = frozenset({
     # (bare reads #NAME? in LibreOffice, verified),
     # bare in ODS except FORMULATEXT, whose native
     # ODS spelling is FORMULA (verified both ways).
-    # CELL/INFO stay #NAME?: their platform/format
-    # answers would need a faked Excel identity.
+    # CELL (P51B89-F) is pre-2007 and rides bare;
+    # INFO stays #NAME? (no faked platform identity).
     "HYPERLINK", "ISFORMULA", "FORMULATEXT",
-    "SHEET", "SHEETS", "AREAS",
+    "SHEET", "SHEETS", "AREAS", "CELL",
     # P49-OFFICE: the DBCS/width text family. The
     # byte nine and ASC/JIS are pre-2007 and ride
     # bare in XLSX and ODS (verified); BAHTTEXT
@@ -14396,7 +14479,7 @@ KNOWN_FUNCTIONS = frozenset({
     # verified); PHONETIC rides bare and is
     # preserved in ODS, where LibreOffice reads it
     # #NAME? (verified) and the export note names
-    # it. CELL/INFO stay #NAME? (P48 record).
+    # it. INFO stays #NAME? (P48 record).
     "LEFTB", "RIGHTB", "MIDB", "LENB", "FINDB",
     "SEARCHB", "REPLACEB", "ASC", "JIS", "PHONETIC",
     "BAHTTEXT",
@@ -14405,7 +14488,7 @@ KNOWN_FUNCTIONS = frozenset({
     # 24.2 preserves the spelling, reads #NAME? —
     # verified, eta _xlfn.SUM included); semantics
     # follow Microsoft's documented behaviour.
-    # CELL/INFO stay #NAME? (P48 record).
+    # INFO stays #NAME? (P48 record).
     "GROUPBY", "PIVOTBY", "PERCENTOF", "TRIMRANGE",
     # P51-OFFICE: the recorded pure-local tail closes.
     # CONCATENATE/PEARSON/EUROCONVERT ride bare in XLSX
@@ -14415,7 +14498,7 @@ KNOWN_FUNCTIONS = frozenset({
     # COM.MICROSOFT. in ODS, calculating in both;
     # NUMBERSTRING rides _xlfn. in both, preserved in
     # ODS where LibreOffice reads it #NAME? (verified)
-    # and the export note names it. CELL/INFO stay
+    # and the export note names it. INFO stays
     # #NAME? (P48 record).
     "CONCATENATE", "PEARSON", "GAUSS", "PHI",
     "EUROCONVERT", "NUMBERSTRING", "FORECAST.ETS",
@@ -14571,7 +14654,7 @@ _EVERYDAY_FUNCTIONS = frozenset({
     # defined name with its spelling keeps winning,
     # as before.
     "HYPERLINK", "ISFORMULA", "FORMULATEXT",
-    "SHEET", "SHEETS", "AREAS",
+    "SHEET", "SHEETS", "AREAS", "CELL",
     # P49-OFFICE: dispatch in _everyday_call via
     # _p49_call; rides this set so an existing
     # defined name with its spelling keeps winning,
