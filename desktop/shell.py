@@ -222,6 +222,11 @@ def backend_ready(port: int, timeout: float = 2.0) -> bool:
     has a fixed shape (registration_open + authenticated booleans);
     require it, with a bounded read.
     """
+    # P51B68-D: garbage huge timeout hung this probe forever on a
+    # silent server (probed); calm default now, normal probe same.
+    if isinstance(timeout, bool) or not isinstance(
+            timeout, (int, float)) or not 0 < timeout <= 30:
+        timeout = 2.0
     try:
         with urllib.request.urlopen(
             f"http://127.0.0.1:{port}/api/auth/status", timeout=timeout
