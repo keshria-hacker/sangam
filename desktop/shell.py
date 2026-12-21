@@ -594,6 +594,63 @@ def backend_env(
     return env
 
 
+def _rename_aside(path: Path) -> None:
+    """Move *path* to a timestamped sibling; never delete it."""
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    for n in range(100):
+        aside = path.with_name(
+            f"{path.name}.file-{stamp}" + (f"-{n}" if n else ""))
+        if not aside.exists() and not aside.is_symlink():
+            path.rename(aside)
+            return
+    raise OSError(f"cannot move {path} aside")
+
+
+def _ensure_dir(path: Path) -> Path:
+    """A usable directory at *path*, preserving shape debris.
+
+    P51B83-D (probed): a FILE (or broken symlink) where
+    SangamData, SangamData/history, logs, … belongs made
+    mkdir raise FileExistsError and first open stopped with
+    a plain error on every launch, forever — the shape can
+    never become the folder Sangam needs. The webview
+    profile already renamed such debris aside preserved
+    (B77); the data layout now does the same. A symlink TO
+    a directory (user moved their data) is honoured as-is.
+    Permission failures still raise for the plain dialog.
+    """
+    try:
+        if (path.is_symlink() and not path.exists()) or (
+                path.exists() and not path.is_dir()):
+            _rename_aside(path)
+    except FileNotFoundError:
+        pass  # a simultaneous launch renamed it first
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def _clear_file_shape(path: Path) -> None:
+    """Preserve-aside a folder/broken symlink where a file belongs.
+
+    P51B83-D (probed): .env as a directory raised
+    IsADirectoryError on every launch; the instance lock as
+    a directory made claim() refuse forever with the
+    misleading "another window is starting"; window/prefs
+    files as directories silently never persisted. None of
+    those shapes can ever be read as the file, so they are
+    moved aside preserved (never deleted) and the real file
+    takes the name. A regular file — readable or not — is
+    never touched here: an unreadable .env may hold the
+    only MASTER_KEY, and a transient lock must not orphan
+    stored provider keys behind a freshly generated one.
+    """
+    try:
+        if (path.is_symlink() and not path.exists()) or path.is_dir():
+            _rename_aside(path)
+    except FileNotFoundError:
+        pass  # a simultaneous launch renamed it first
+
+
 def ensure_data_dirs(root: Path) -> Path:
     """Create the frozen build's SangamData layout (idempotent)."""
     # Explicit frozen=True: this is the SangamData layout by
@@ -604,9 +661,9 @@ def ensure_data_dirs(root: Path) -> Path:
         root = Path(root)
     elif not isinstance(root, Path):  # P51B53-D garbage raised
         root = app_root()
-    data = data_home(root, frozen=True)
+    data = _ensure_dir(data_home(root, frozen=True))
     for sub in ("history", "uploads", "models", "workspace", "logs"):
-        (data / sub).mkdir(parents=True, exist_ok=True)
+        _ensure_dir(data / sub)
     return data
 
 
@@ -625,6 +682,7 @@ def ensure_master_key(root: Path, *, frozen: bool | None = None) -> Path:
         root = app_root()
     frozen = is_frozen() if frozen is None else frozen is True  # P51B73-D garbage frozen leaked (probed)
     env_file = root / ".env"
+    _clear_file_shape(env_file)  # P51B83-D: .env-as-folder debris
     example = root / ".env.example"
     if not env_file.exists() and example.exists() and not frozen:
         shutil.copy2(example, env_file)
@@ -721,6 +779,10 @@ def start_backend(root: Path, *, host: str, port: int, popen: Callable = subproc
     if is_frozen():
         try:
             log_path = ensure_data_dirs(root) / "logs" / "desktop-backend.log"
+            # P51B83-D: log-as-folder debris discarded backend
+            # output forever (DEVNULL fallback); preserved aside.
+            with contextlib.suppress(OSError):
+                _clear_file_shape(log_path)
             try:
                 if log_path.exists() and log_path.stat().st_size > 5_000_000:
                     log_path.write_bytes(b"")  # simple cap, newest run matters
@@ -1509,7 +1571,14 @@ class InstanceLock:
         if backend_pid and pid_alive(backend_pid):
             return False
         age = (time.time() if now is None else now) - record["started_at"]
-        return age > READY_TIMEOUT_SECONDS + 60
+        # P51B83-D: a started_at far in the FUTURE (clock moved
+        # back after a crash, SangamData copied from another
+        # machine/timezone, inf) made age negative forever, so
+        # attaching waited on a backend that was never coming.
+        # Same-machine launches share one clock, so >60s of
+        # future is debris, not a slow start. Refusal only —
+        # nothing is stopped on this judgement.
+        return age > READY_TIMEOUT_SECONDS + 60 or age < -60
 
     def set_backend_pid(self, backend_pid: int) -> None:
         """Record our backend child in the lock we own (best effort)."""
@@ -1557,7 +1626,11 @@ class InstanceLock:
         if isinstance(port, bool) or not isinstance(port, int) \
                 or not (1 <= port <= 65535):
             return False
-        self.path.parent.mkdir(parents=True, exist_ok=True)
+        _ensure_dir(self.path.parent)
+        # P51B83-D: lock-as-folder debris refused every launch
+        # forever ("another window is starting"); preserved aside.
+        with contextlib.suppress(OSError):
+            _clear_file_shape(self.path)
         payload = json.dumps(
             {"pid": os.getpid(), "port": port, "started_at": time.time()}
         )
@@ -1587,7 +1660,11 @@ class InstanceLock:
                             age = time.time() - self.path.stat().st_mtime
                         except OSError:
                             break
-                        if age > 10:
+                        # P51B83-D: mtime far in the future
+                        # (clock moved back / copied folder)
+                        # is debris, not a launch in progress —
+                        # a same-machine launch stamps ~now.
+                        if age > 10 or age < -60:
                             break
                         time.sleep(0.1)
                         try:
@@ -1598,7 +1675,7 @@ class InstanceLock:
                             continue
                         return False  # payload landed: a live launch
                     try:
-                        if time.time() - self.path.stat().st_mtime <= 10:
+                        if -60 <= time.time() - self.path.stat().st_mtime <= 10:
                             return False
                     except OSError:
                         pass
@@ -1711,7 +1788,8 @@ def save_desktop_prefs(state_dir: Path, prefs: dict) -> dict:
         for k, v in DESKTOP_PREF_DEFAULTS.items()
     }
     try:
-        state_dir.mkdir(parents=True, exist_ok=True)
+        _ensure_dir(state_dir)
+        _clear_file_shape(state_dir / "desktop-prefs.json")  # P51B83-D
         tmp = _unique_tmp(state_dir / "desktop-prefs.json")
         tmp.write_text(json.dumps(clean), encoding="utf-8")
         tmp.replace(state_dir / "desktop-prefs.json")
@@ -1926,7 +2004,8 @@ def merge_closing_state(previous: dict, geometry: dict, *, maximized: bool,
 
 def save_window_state(state_dir: Path, state: dict) -> None:
     try:
-        state_dir.mkdir(parents=True, exist_ok=True)
+        _ensure_dir(state_dir)
+        _clear_file_shape(state_dir / "desktop-window.json")  # P51B83-D
         tmp = _unique_tmp(state_dir / "desktop-window.json")
         tmp.write_text(json.dumps(state), encoding="utf-8")
         tmp.replace(state_dir / "desktop-window.json")
@@ -2402,10 +2481,16 @@ def _startup_log(state_dir: Path, phase: str) -> None:
     The 2026-12-20 white-window report had no timings to reason
     from; the next log must prove which phase ate startup."""
     try:
-        logs = state_dir / "logs"
-        logs.mkdir(parents=True, exist_ok=True)
+        logs = _ensure_dir(state_dir / "logs")
+        log_path = logs / "desktop-startup.log"
+        _clear_file_shape(log_path)  # P51B83-D: log-as-folder debris
+        # P51B83-D: appended forever (probed 6 MB kept growing);
+        # same simple cap as the backend log — newest run matters.
+        with contextlib.suppress(OSError):
+            if log_path.exists() and log_path.stat().st_size > 5_000_000:
+                log_path.write_bytes(b"")
         stamp = time.strftime("%Y-%m-%d %H:%M:%S")
-        with (logs / "desktop-startup.log").open("a", encoding="utf-8") as fh:
+        with log_path.open("a", encoding="utf-8") as fh:
             fh.write(f"{stamp} {phase}\n")
     except Exception:
         pass
@@ -3158,16 +3243,6 @@ def _prepare_profile_dir(path: Path) -> bool:
     except Exception:
         return False
 
-
-def _rename_aside(path: Path) -> None:
-    stamp = time.strftime("%Y%m%d-%H%M%S")
-    for n in range(100):
-        aside = path.with_name(
-            f"{path.name}.file-{stamp}" + (f"-{n}" if n else ""))
-        if not aside.exists() and not aside.is_symlink():
-            path.rename(aside)
-            return
-    raise OSError(f"cannot move {path} aside")
 
 
 def _prepare_webview_profile(state_dir: Path, env=None) -> Path:
@@ -4306,6 +4381,10 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
         print("Closing Sangam stops its background service and "
               "the children it spawned are stopped with it, "
               "even if the service itself already died.")
+        print("Damaged SangamData pieces (a file where a folder "
+              "belongs, a folder where a file belongs) are moved "
+              "aside preserved, never deleted, so Sangam can "
+              "still open.")
         print("Browser will NOT open; Sangam shows in its own window.")
         return 0
 
@@ -4337,7 +4416,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
         return 1
 
     try:
-        state_dir.mkdir(parents=True, exist_ok=True)
+        _ensure_dir(state_dir)  # P51B83-D: state-folder shape debris
         if is_frozen():
             ensure_data_dirs(root)
     except Exception as exc:  # e.g. read-only program folder
