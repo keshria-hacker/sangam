@@ -1,3 +1,6 @@
+## Phase 51 batch 79 (2026-12-21, A-D/F merged, E still blocked awaiting owner approval, owner testing till 22:00 IST, no push)
+A sent-prompt draft resurrection fixed live, probe 19/22 snake 1/3 variance; B marked remainder/share, sava-do, leading-dot amounts; C colour picker/disabled button, measured; D mid-session freeze watchdog + backend supervisor + build smoke, frozen Linux pass; F docs 895 MD, journeys 14/14, tabs NOT 368 (212 PASS frame p95 under load, alone passes). Seam 36 passed + first-load repin 453,332/455,000. Counts 729/4/0. Records P51B79-A/B/C/D/F.md.
+
 ## Phase 51 batch 78 (2026-12-21, A-D/F merged, E still blocked awaiting owner approval, owner testing till 22:00 IST, no push)
 A deleted bare JS respellings corrupting real words, 1327 backend/JS cases 0 divergences; B rupees identity, verbless subtraction, compound sums, pauna; C one heading voice, button padding tokenised, measured; D hung webview.start watchdog recovery + WebView2 runtime check, 163 tests, frozen Linux pass (Windows owner proof); F docs 890 MD 0 broken, tabs 368, journeys 14/14. Seam 35 passed + first-load repin 453,157/455,000. Counts 729/4/0. Records P51B78-A/B/C/D/F.md.
 

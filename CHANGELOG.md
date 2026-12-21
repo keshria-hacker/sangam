@@ -1,5 +1,8 @@
 # Sangam changelog
 
+## Phase 51 batch 79 (2026-12-21, owner testing till 22:00 IST, no push)
+A-D/F merged, E still blocked. Draft resurrection fix; money forms; colour/disabled UI; session watchdog + backend supervisor, frozen Linux pass; docs 895 MD, journeys 14/14, tabs honest 212 under load. First-load 453,332/455,000. Counts 729/4/0.
+
 ## Phase 51 batch 78 (2026-12-21, owner testing till 22:00 IST, no push)
 A-D/F merged, E still blocked. Dictation mirror parity 1327 cases; money/pauna; heading voice; hung-start watchdog + WebView2 runtime check, frozen Linux pass; docs 890 MD, tabs 368, journeys 14/14. First-load 453,157/455,000. Counts 729/4/0.
 
