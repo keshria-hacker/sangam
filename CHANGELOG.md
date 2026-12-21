@@ -1,5 +1,8 @@
 # Sangam changelog
 
+## Phase 51 batch 43 (2026-12-21, no ZIP — deadline 2026-12-21 18:00 IST)
+A-G: araaba/kharaaba dictation, plain hunt words, undefined --surface vars defined + comment reclaim, garbage prefs/screens guard, PayPal capture/refund ask, 122 docs re-based, verification probe 14/14 (snake 3/3 compiles, finish=stop x3). Tabs 368 PASS 0 FAIL, journeys 14/14 J13 clean (Ollama restarted mid-seam), frozen fresh-copy first-open re-proved. First-load 453,188/455,000 (1,812B headroom). Counts 729/4/0.
+
 ## Phase 51 batch 42 (2026-12-21, no ZIP — deadline 2026-12-21 18:00 IST)
 A-G: laakha/karora dictation, plain hunt words, logo-filter cross-theme flip, garbage direction/min resize guard, PayPal identity/webhook-check ask, 122 docs re-based, verification probe 13/14 (snake 2/3 compiles, finish=stop x3). Tabs 368 PASS 0 FAIL, journeys 14/14 J13 clean, frozen fresh-copy first-open re-proved. First-load 454,663/455,000 (337B headroom). Counts 729/4/0.
 
