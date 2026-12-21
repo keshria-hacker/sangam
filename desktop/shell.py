@@ -632,6 +632,10 @@ def start_backend(root: Path, *, host: str, port: int, popen: Callable = subproc
     does not start). From a checkout it inherits the terminal, like
     start.py.
     """
+    # P51B59-D: garbage popen raised TypeError at spawn
+    # (probed); calm default now, normal spawn unchanged.
+    if not callable(popen):
+        popen = subprocess.Popen
     cmd = backend_command(host, port)
     env = backend_env(root, host=host, port=port)
     kwargs: dict = {"cwd": str(root), "env": env}
