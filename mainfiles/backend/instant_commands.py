@@ -436,7 +436,8 @@ def _parse_spoken_arithmetic(low: str) -> dict[str, Any] | None:
                     "expression": f"({a})**({b})"}
     money = re.fullmatch(
         r"(?:(?:calculate|compute|what is|what's)\s+)?(.+?)\s*"
-        r"(?:%|percent)\s+(off|discount on|tip on)\s+(.+)", low)
+        r"(?:%|percent)\s+(off on|off|discount on|tip on)\s+(.+)",
+        low)
     if money:
         a = _number_value(money.group(1))
         b = _number_value(money.group(3))
@@ -569,6 +570,54 @@ def _parse_spoken_arithmetic(low: str) -> dict[str, Any] | None:
                 "increase", "raise") else "-"
             return {"command": "calculate",
                     "expression": f"({base}){sign}(({rate}/100)*({base}))"}
+        return None
+    # P51B91-B: amount-first percent sums fell through (or
+    # "calculate 500 + 10%" answered "cannot calculate") while
+    # increased/decreased-by and discount-on twins answered —
+    # "500 plus/minus/less 10%", "500 + 18% gst" (only the
+    # word-plus GST form worked), "500 after 10% discount",
+    # "500 with 10% off". Dictation lands exactly these
+    # shapes ("500+18% gst", "500-10%"). GST only added;
+    # removing GST still routes onward, never guessed.
+    def _pct_operand(part):
+        part = re.sub(r"^(?:₹|rs\.?|rupees?|rupaye|rupaya|"
+                      r"rupaiya)\s*", "", part.strip())
+        part = re.sub(r"\s*(?:rupees?|rupaye|rupaya|rupaiya|"
+                      r"rs\.?|/-)$", "", part)
+        value = _number_value(part)
+        if value is None:
+            hindi = _hindi_number_phrase(part.split())
+            value = _fmt_num(hindi) if hindi is not None else None
+        return value
+
+    pct_sum = re.fullmatch(
+        r"(?:(?:calculate|compute|what is|what's)\s+)?(.+?)\s*"
+        r"(plus|\+|minus|-|less)\s*(.+?)\s*(?:%|percent)"
+        r"(?:\s+(gst|discount|off))?", low) or re.fullmatch(
+        r"(?:(?:calculate|compute|what is|what's)\s+)?(.+?)\s+"
+        r"(after|with)\s+(.+?)\s*(?:%|percent)\s+(discount|off)",
+        low)
+    if pct_sum:
+        amount = _pct_operand(pct_sum.group(1))
+        rate = _pct_operand(pct_sum.group(3))
+        word = pct_sum.group(2)
+        tail = pct_sum.group(4)
+        if amount is not None and rate is not None \
+                and 0 <= float(amount) <= 10**9 \
+                and 0 <= float(rate) <= 1000:
+            if tail == "gst":
+                if word in ("plus", "+"):
+                    return {"command": "gst_calc",
+                            "rate": float(rate),
+                            "amount": float(amount)}
+            elif tail in ("discount", "off") and word in (
+                    "plus", "+"):
+                pass  # "500 plus 10% discount" is ambiguous
+            else:
+                sign = "+" if word in ("plus", "+") else "-"
+                return {"command": "calculate",
+                        "expression": f"({amount}){sign}"
+                                      f"(({rate}/100)*({amount}))"}
         return None
     # FIX45-B: "tip on 1000 at 10%" / "1000 par 20% discount"
     # / "1000 par 18% gst" fell through while the percent-first
@@ -5525,8 +5574,10 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
                     "end": end}
         return None
     what_pct = re.fullmatch(
-        r"(?:what (?:percent|percentage) is " + _amt + r" of "
-        + _amt + r"|" + _amt + r" is what (?:percent|percentage) of "
+        # P51B91-B: "50 is what % of 500" fell through.
+        r"(?:what (?:percent|percentage|%) is " + _amt + r" of "
+        + _amt + r"|" + _amt
+        + r" is what (?:percent|percentage|%) of "
         + _amt + r")", low)
     if what_pct:
         vals = [float(x.replace(",", ""))
