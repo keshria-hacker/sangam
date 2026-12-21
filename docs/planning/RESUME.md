@@ -1,3 +1,6 @@
+## Phase 51 batch 92 (2026-12-22, perfect existing, deadline today after 21:00 IST, no push/ZIP)
+A base-URL cleaning all probes; B GST-inclusive wrong answer + verb percent + voice scales; D frozen python-child spawns fixed, frozen Run 42; F sheet array constants, tabs 368 journeys 14/14 docs 949 MD; G broad 4,303 pass/169 fail load-contaminated clusters. C UI BLOCKED awaiting owner yes. Seam 29 passed. Counts 729/4/0. Records P51B92-A/B/D/F/G.md.
+
 ## Phase 51 batch 91 (2026-12-22, perfect existing, deadline today after 21:00 IST, no push/ZIP)
 A first-load reclaim 454,841->452,866 + Ollama probe slash; B percent/GST/discount/dictation compounds; C settings search dead ends probe 27/27; D frozen backend data files missing fixed, frozen personas/presets/packs pass; F DBCS, tabs verifier Speak, tabs 368 journeys 14/14 docs 943 MD; G 498 files 1,564 pass/5 fail(4 flake). Seam 29 passed. Counts 729/4/0. Records P51B91-A..G.md.
 
