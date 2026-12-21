@@ -119,6 +119,9 @@ class PredictionIn(BaseModel):
     base_rate: str = Field(default="", max_length=500)
     scenarios: list[dict] = Field(default_factory=list, max_length=10)
     evidence: list[dict] = Field(default_factory=list, max_length=20)
+    # P51B85-A: honest what-if injection (given project #34) — author
+    # supplies revised probabilities; Sangam shows the movement only.
+    what_if: dict | None = None
 
 
 @router.post("/research/prediction-report")
@@ -129,7 +132,7 @@ async def prediction_report_route(payload: PredictionIn,
         return build_prediction_report(
             payload.topic, horizon=payload.horizon,
             scenarios=payload.scenarios, evidence=payload.evidence,
-            base_rate=payload.base_rate)
+            base_rate=payload.base_rate, what_if=payload.what_if)
     except PredictionError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 

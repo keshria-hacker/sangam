@@ -64,7 +64,10 @@ def test_length_limit_never_silent_or_promising_nothing():
     assert normalize_finish_reason("end_turn") is FinishReason.STOP
     # Notice wording matches the button that is actually there.
     assert "too long to continue here" in VIEW
-    assert "msg.content.length <= 100_000 ? 'Continue reply carries on" in VIEW
+    # P51B85-B: wording follows the canContinue gate (latest
+    # unsaved/Temporary replies get no Continue promise).
+    assert "const canContinue = msg.content.length <= 100_000" in VIEW
+    assert "'Continue reply carries on from here'" in VIEW
     # Continue visible on older truncated replies (click explains),
     # still hidden while a reply is generating.
     assert (".msg:not(:last-child) .msg-truncated-notice "

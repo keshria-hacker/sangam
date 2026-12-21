@@ -3029,6 +3029,8 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       const elapsed = (((firstTokenAt ?? Date.now()) - startedAt) / 1000).toFixed(1);
       if (truncated && reply.content.trim()
           && !controller.signal.aborted && !failed) {
+        // P51B85-B: lasting incomplete notice, like the saved lane.
+        reply.generation = { truncated: true };
         addThinkingStatus(node, 'Stopped at the length limit — '
           + 'this reply is incomplete. Ask for the next part in '
           + 'a new message.');
@@ -3602,6 +3604,23 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
   }
 
   async function handleSendInner() {
+    // P51B85-B: Send while dictating sent the draft without the
+    // spoken words. Stop-and-keep first; next Send sends them.
+    if (elements.messageInput?.id === 'messageInput'
+        && !window.__sangamVoiceSession
+        && window.__sangamDictComposer
+        && (window.__sangamDictState === 'recording'
+          || window.__sangamDictState === 'transcribing')) {
+      if (window.__sangamDictState === 'recording') {
+        document.getElementById('micBtn')?.click();
+        showToast({ type: 'info', title: 'Dictation stopped',
+          message: 'Your words will appear in the box — check them, then press Send.' });
+      } else {
+        showToast({ type: 'info', title: 'Still transcribing',
+          message: 'Wait a moment for your words, then press Send.' });
+      }
+      return;
+    }
     let history = getChatHistoryLoad();
     if (history.status !== 'ready' || needsLatestHistory()) {
       // FIX17-E2E: clicking Send while chats were still loading

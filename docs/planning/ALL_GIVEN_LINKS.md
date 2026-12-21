@@ -2,8 +2,10 @@
 
 Written 2026-12-20 (Phase 51 batch 18, agent F); re-verified batches
 19–22 (agent F), swarm H, swarm I, batch 24 (agent F) and
-batches 26–83 (agent F) at base HEAD `63fd6ed5e` (batch 82 seam,
-3,652 commits; batch 81 seam was `9cde139c5`, 3,647 commits;
+batches 26–85 (agent F) at base HEAD `fcf347155` (batch 84 seam,
+3,661 commits; batch 83 seam was `51935757c`, 3,657 commits;
+batch 82 seam was `63fd6ed5e`, 3,652 commits;
+batch 81 seam was `9cde139c5`, 3,647 commits;
 batch 80 seam was `435923be9`, 3,641 commits;
 batch 79 seam was `b7c8160eb`, 3,635 commits;
 batch 78 seam was `650770afb`, 3,628 commits;
@@ -12,9 +14,10 @@ batch 76 seam was `c1747cf43`, 3,614 commits):
 122 numbered rows sequential (script-checked
 1–122), every URL in this file present verbatim in the owner
 source list, #117–#122 name-only. No given link was added in
-batches 19–82 or the hang fix (none in batches 19–81 either,
-as recorded at batch 82); the count stays 122. ZIP
-delivered; owner testing until 2026-12-21 22:00 IST.
+batches 19–84 or the hang fix (none in batches 19–82 either,
+as recorded at batch 83); the count stays 122. Final tested ZIP
+delivered; owner testing until 2026-12-21 22:00 IST, then extra
+time offered.
 Swarm K (2026-12-20, base `e9309ef6`) closed the swarm I
 per-item traceability gap: every #1–#105 note now carries its
 dated REQ-A status + evidence pointer verbatim from REQ-A

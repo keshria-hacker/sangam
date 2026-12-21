@@ -1221,15 +1221,13 @@ class _Parser:
         return node
 
     def power(self):
+        # P51B85-F: ^ is left-associative in Excel/Sheets —
+        # 2^3^2 is (2^3)^2 = 64, not 2^(3^2) = 512. Unary
+        # still binds tighter (-2^2 = 4, 2^-2 = 0.25).
         node = self.unary()
-        if self.peek() == ("op", "^"):
+        while self.peek() == ("op", "^"):
             self.next()
-            self._enter()
-            try:
-                rhs = self.power()
-            finally:
-                self._leave()
-            node = ("bin", "^", node, rhs)
+            node = ("bin", "^", node, self.unary())
         return node
 
     def unary(self):
@@ -1514,7 +1512,9 @@ def _indian_number(text: str) -> float | None:
     if negative:
         folded = folded[1:-1].strip()
     sign = 1.0
-    if folded[:1] in "+-":
+    # P51B85-F: "" in "+-" is True, so an empty/"()" cell
+    # crashed evaluate_workbook with IndexError (templates).
+    if folded[:1] and folded[:1] in "+-":
         sign = -1.0 if folded[0] == "-" else 1.0
         folded = folded[1:].strip()
     # P51B10-B: Hindi fraction cells ("डेढ़ लाख", "पौने दो लाख",
@@ -4309,26 +4309,35 @@ class _Evaluator:
             left = None
         if right is _MISSING:
             right = None
+        # P51B85-F: Excel type order — number (a date is its
+        # serial) < text < FALSE < TRUE; equality only within
+        # one type, so 1=TRUE and "TRUE"=TRUE are FALSE and
+        # "a"<FALSE is TRUE, never a coerced #VALUE!. A blank
+        # adopts the other side's type (blank = 0, = "" and
+        # = FALSE are all TRUE in Excel).
         if left is None:
-            left = "" if isinstance(right, str) else 0
+            left = "" if isinstance(right, str) else (
+                False if isinstance(right, bool) else 0)
         if right is None:
-            right = "" if isinstance(left, str) else 0
-        if isinstance(left, str) and isinstance(right, str):
-            a, b = left.lower(), right.lower()
-        elif isinstance(left, str) != isinstance(right, str) and not (
-                isinstance(left, bool) or isinstance(right, bool)):
-            # Mixed text/number, like Excel: never equal, numbers sort
-            # before text — so =IF(F2="",…) is false when F2 is 90.
-            rank = lambda v: 1 if isinstance(v, str) else 0  # noqa: E731
-            a, b = rank(left), rank(right)
-            if op in ("=", "<>"):
-                return (a == b) if op == "=" else (a != b)
-        elif isinstance(left, date) and isinstance(right, date):
-            a, b = left, right
-        elif isinstance(left, bool) or isinstance(right, bool):
-            a, b = _to_bool(left), _to_bool(right)
-        else:
-            a, b = _to_number(left), _to_number(right)
+            right = "" if isinstance(left, str) else (
+                False if isinstance(left, bool) else 0)
+
+        def key(v):
+            if isinstance(v, bool):
+                return (2, 1 if v else 0)
+            if isinstance(v, str):
+                return (1, v.lower())
+            if isinstance(v, datetime):
+                return (0, (v.date() - _SERIAL_EPOCH).days
+                        + (v.hour * 3600 + v.minute * 60
+                           + v.second) / 86400)
+            if isinstance(v, date):
+                return (0, (v - _SERIAL_EPOCH).days)
+            return (0, _to_number(v))
+
+        (rank_a, a), (rank_b, b) = key(left), key(right)
+        if rank_a != rank_b:
+            a, b = rank_a, rank_b
         return {"=": a == b, "<>": a != b, "<": a < b, "<=": a <= b,
                 ">": a > b, ">=": a >= b}[op]
 

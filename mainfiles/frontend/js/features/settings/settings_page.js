@@ -181,9 +181,7 @@ const CATEGORY_GROUPS = {
     { id: 'catalog', label: 'All models', sections: ['default-models', 'model-catalog'],
       schemaKeys: ['systemModel', 'titleTagsPrompt', 'defaultImageModel'] },
     { id: 'local', label: 'Local models', sections: ['model-fit'] },
-    { id: 'routing', label: 'Automatic choice', sections: ['routes', 'eval-tasks'],
-      schemaKeys: ['contextCompression', 'responseCache', 'responseCacheTtlMinutes',
-        'promptCacheAffinity', 'contextRelay'] },
+    { id: 'routing', label: 'Automatic choice', sections: ['routes', 'eval-tasks'] },
     { id: 'gateway', label: 'Gateway', sections: ['gateway'] },
     { id: 'diagnostics', label: 'Connection check', sections: ['doctor'] },
   ],
@@ -208,8 +206,7 @@ const ROW_GROUPS = {
   // your own background image, banner) — no key twice.
   chat: [
     ['New chats & replies', ['defaultMode', 'accountSystemPrompt', 'temporaryChatByDefault',
-      'showThinking', 'defaultTemperature', 'defaultMaxTokens', 'defaultTopP',
-      'defaultFrequencyPenalty']],
+      'showThinking', 'defaultTemperature', 'defaultMaxTokens']],
     ['Message box', ['composerSendKey', 'composerPlaceholder']],
     ['Reading & copying', ['chatColumnWidth', 'renderAssistantMarkdown', 'renderUserMarkdown',
       'autoScrollResponses', 'copyMessageFormat', 'copyFormattedText', 'autoCopyResponse',
@@ -218,12 +215,14 @@ const ROW_GROUPS = {
       'followUpAutoGeneration', 'promptAutocomplete', 'customQuickActions']],
     ['Pasting & attaching', ['pasteLargeTextAsFile', 'pasteLargeTextThreshold',
       'imageCompression', 'imageMaxWidth']],
+    // P51B85-C: developer depth last — top-p/repeat penalty used to
+    // sit in the first group, ahead of the message box itself.
+    ['Advanced reply tuning', ['defaultTopP', 'defaultFrequencyPenalty']],
   ],
   appearance: [
     ['Your own fonts', ['customFontFamily', 'displayFontFamily', 'monoFontFamily']],
     ['Panel sizes', ['sidebarWidth', 'panelWidth', 'inspectorWidth']],
-    ['Your own background image', ['chatBackgroundImage', 'chatBackgroundBlur']],
-    ['More', ['announcementBanner', 'announcementBannerType', 'hapticFeedback']],
+    ['Banner & feedback', ['announcementBanner', 'announcementBannerType', 'hapticFeedback']],
   ],
 };
 // P51B84-SETTINGS: no "Most used" shortcut list — it repeated seven
@@ -252,13 +251,14 @@ const CUSTOM_CONTROLS = {
     ['Add routing rule', 'Choose a model for messages containing specific words.', '#routeAdd', 'match keyword'],
     ['Add model combo', 'Save an ordered list of models; a failed first model falls back to the next in the combo.', '#comboAdd', 'combination sequence'],
     ['Per-run cost cap', 'The cap excludes models whose estimated run cost exceeds it from preset selection. 0 = no limit.', '#routeCostCap', 'cost cap usd preset selection'],
+    ['Context efficiency', 'Shrink long tool output, reuse an identical reply, keep the same model, brief a new model — with saved-token stats.', '#efficiencyToggles', 'cache compression shrink reuse identical reply context relay prompt cache'],
   ],
   doctor: [
     ['Review diagnostics', 'Review connection check results before copying or downloading.', '#docReviewDiag', 'copy download'],
   ],
   'model-fit': [
-    ['Model Fit use case', 'Choose the kind of work a local model should handle.', '[data-fit-usecase]', 'task category'],
-    ['Model Fit context limit', 'Filter recommendations by how much text the model can take in.', '[data-fit-context]', 'maximum tokens context window'],
+    ['Local model use case', 'Choose the kind of work a local model should handle.', '[data-fit-usecase]', 'task category'],
+    ['Local model context limit', 'Filter recommendations by how much text the model can take in.', '[data-fit-context]', 'maximum tokens context window'],
     ['Benchmark model', 'Measure the selected model’s response time on this Sangam instance.', '[data-fit-bench-model]', 'speed latency'],
     ['Allow remote benchmark', 'Allow the benchmark to use a cloud model, which may incur provider charges.', '[data-fit-allow-remote]'],
     ['Manage an Ollama model', 'Enter a model name to download or remove it.', '[data-fit-ollama-model]', 'install pull delete'],
@@ -285,8 +285,12 @@ const CUSTOM_CONTROLS = {
     ['Monthly stopping limit', 'Refuse or ask before a call that would cross this monthly USD limit.', '#budgetMonthlyHard', 'budget cap spend limit hard'],
     ['Save budgets', 'Save the budget limits and policies.', '#budgetSave', 'budget save'],
   ],
+  // P51B85-C: a preset is a bundle, not the setting itself — its
+  // description mentioning voice/usage/theme made it a search hit
+  // for those words, ahead of the one real place. Label-only match
+  // (5th element); the description still shows in the result.
   presets: Object.entries(PRESETS).map(([id, { label, desc }]) => [
-    `${label} preset`, desc, `[data-preset="${id}"]`, 'workspace defaults configuration',
+    `${label} preset`, desc, `[data-preset="${id}"]`, 'workspace defaults configuration', true,
   ]),
   'web-test': [
     ['Web search test query', 'Enter a sample query to test the configured search provider.', '[data-search-query]', 'sample test connection'],
@@ -297,7 +301,7 @@ const CUSTOM_CONTROLS = {
     ['Saved themes & ready looks', 'Save your whole look, or apply a ready one — in Design your Sangam.', '[data-saved-name]', 'saved themes presets look reset design'],
   ],
   'background-artwork': [
-    ['Background artwork', 'Chalk scenes, devotional images, gradient, dots, grid, your own image, or none.', '[data-artwork]', 'wallpaper background picture chalk'],
+    ['Background artwork', 'Chalk scenes, devotional images, gradient, dots, grid, your own image, or none.', '[data-artwork]', 'wallpaper background picture chalk image address url blur'],
   ],
   'default-models': [
     ['Default model', 'The model new chats start with.', '[data-default-model]', 'default model new chats'],
@@ -327,7 +331,7 @@ const CATEGORY_HINTS = {
   appearance: 'Design your Sangam is the one place for how Sangam looks.',
   chat: 'How chat behaves. How it looks is in Appearance.',
   writing: 'How replies are written.',
-  voice: 'Speaking to Sangam and Sangam speaking back.',
+  voice_output: 'Speaking to Sangam and Sangam speaking back. Writing style is in Writing.',
   models: 'Provider keys, your models, and which model answers.',
   knowledge: 'What Sangam remembers and how it finds passages in your files.',
   research: 'Web search for research and chat.',
@@ -806,8 +810,8 @@ export function renderSettingsPage(bodyEl) {
       // queries via CUSTOM_SECTIONS / CUSTOM_CONTROLS instead.
       defs = searchSettings(query).filter((def) => !FRIENDLY_EDITOR_ONLY_KEYS.has(def.key));
       const controls = CUSTOM_SECTIONS.flatMap((section) =>
-        (CUSTOM_CONTROLS[section.id] || []).filter(([label, description, , terms]) =>
-          matchesSettingsQuery(query, [label, description, terms]))
+        (CUSTOM_CONTROLS[section.id] || []).filter(([label, description, , terms, labelOnly]) =>
+          matchesSettingsQuery(query, labelOnly ? [label, terms] : [label, description, terms]))
           .map((control) => ({ section, control })));
       // P51B84-SETTINGS: search finds the one place — a section whose
       // own control already matched does not also appear as a second
@@ -830,8 +834,20 @@ export function renderSettingsPage(bodyEl) {
         searchStatus.textContent = `${count} ${count === 1 ? 'match' : 'matches'} for “${search}”.`;
         empty.hidden = count > 0;
       };
-      rowsEl.append(...controls.map(({ section, control }) => sectionResult(section, control)),
-        ...sections.map((section) => sectionResult(section)),
+      // P51B85-C: the result named what you typed comes first —
+      // "memory" used to lead with Search tuning (description
+      // match) ahead of Memories; "model" buried Model catalogue
+      // under provider keys. Label matches first, then the rest.
+      const stem = (w) => w.replace(/ies$/, 'i').replace(/y$/, '');
+      const labelHit = (text) => query.toLowerCase().split(/\s+/)
+        .every((w) => text.toLowerCase().includes(w)
+          || text.toLowerCase().includes(stem(w)));
+      const rankedControls = [...controls].sort((a, b) =>
+        Number(labelHit(b.control[0])) - Number(labelHit(a.control[0])));
+      const rankedSections = [...sections].sort((a, b) =>
+        Number(labelHit(b.label)) - Number(labelHit(a.label)));
+      rowsEl.append(...rankedControls.map(({ section, control }) => sectionResult(section, control)),
+        ...rankedSections.map((section) => sectionResult(section)),
         ...defs.map((def) => settingRow(def, { showCategory: true })), connectedResults, empty);
       announce(baseCount);
       connectorSearch ??= readConnectorStatuses().catch(() => []);
@@ -859,7 +875,12 @@ export function renderSettingsPage(bodyEl) {
           activeGroup[activeCategory] = groups[0].id;
         }
         const group = groups.find((g) => g.id === activeGroup[activeCategory]);
-        defs = defs.filter((def) => (group.schemaKeys || []).includes(def.key));
+        // P51B85-C: group order is the order on screen — filtering
+        // kept schema order, so Notifications showed the sound
+        // switch last and Opening buried the landing choice.
+        const keyOrder = group.schemaKeys || [];
+        defs = defs.filter((def) => keyOrder.includes(def.key))
+          .sort((a, b) => keyOrder.indexOf(a.key) - keyOrder.indexOf(b.key));
         const nav = document.createElement('nav');
         nav.className = 'sp-subnav';
         nav.setAttribute('aria-label', `${catLabel(activeCategory)} sections`);
@@ -922,7 +943,7 @@ export function renderSettingsPage(bodyEl) {
     // P51B84-SETTINGS: where a friendly section is the main editor
     // (Design, Voice, Memories/Search tuning) it comes first and the
     // remaining rows follow; grouped categories keep sub-nav first.
-    if (['appearance', 'voice_output', 'knowledge'].includes(activeCategory)) {
+    if (['appearance', 'voice_output', 'knowledge', 'usage'].includes(activeCategory)) {
       listEl.append(customEl, rowsEl);
     } else {
       listEl.append(rowsEl, customEl);
@@ -956,8 +977,16 @@ export function renderSettingsPage(bodyEl) {
   }
 
   function renderCustomSections(list, category, targetSectionId, allowed = null) {
-    for (const entry of CUSTOM_SECTIONS.filter((section) => section.category === category
-      && (!allowed || allowed.has(section.id)))) {
+    // P51B85-C: the group's section list is the order on screen.
+    // Rendering in CUSTOM_SECTIONS order put About before Shortcuts,
+    // the model catalogue before Default & pinned models, and
+    // Search tuning (developer depth) before Memories.
+    const order = allowed ? [...allowed]
+      : (category === 'knowledge' ? ['memory', 'retrieval-tuning'] : []);
+    const entries = CUSTOM_SECTIONS.filter((section) => section.category === category
+      && (!allowed || allowed.has(section.id)))
+      .sort((a, b) => (order.indexOf(a.id) + 1 || 99) - (order.indexOf(b.id) + 1 || 99));
+    for (const entry of entries) {
       const retained = list.querySelector(`[data-settings-section="${CSS.escape(entry.id)}"]`);
       if (retained) {
         retained.hidden = false;

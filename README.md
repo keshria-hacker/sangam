@@ -36,15 +36,20 @@ local model, your own provider keys, or no model at all.
   **Phase 51 is now in progress** (features working perfect first,
   then fuller customization — see
   [`docs/planning/PHASE51-PLAN.md`](docs/planning/PHASE51-PLAN.md);
-  batches 1–82 merged at `63fd6ed5e` (batches 1–81 merged at `9cde139c5`; batches 1–80 merged at `435923be9`; batches 1–79 merged at `b7c8160eb`; batches 1–78 merged at `650770afb`; batches 1–77 merged at `3c5d73002`; batches 1–76 merged at `c1747cf43`; batches 1–75 merged at
+  batches 1–84 merged at `fcf347155` (batches 1–83 merged at `51935757c`,
+  the final tested ZIP head sent 2026-12-21 ~21:51 IST; batches 1–82 merged at `63fd6ed5e`; batches 1–81 merged at `9cde139c5`; batches 1–80 merged at `435923be9`; batches 1–79 merged at `b7c8160eb`; batches 1–78 merged at `650770afb`; batches 1–77 merged at `3c5d73002`; batches 1–76 merged at `c1747cf43`; batches 1–75 merged at
   `f3e50793a`, the delivered ZIP head), including the desktop hang
   fix at `7e9753a6` after the owner's Windows white-screen /
   "not responding" photo — fixed in code, **Windows retest is
   still the proof, not claimed fixed for him from Linux**).
-  The Phase 51 ZIP has been **delivered** and the owner is
-  testing it until **2026-12-21 22:00 IST** (deadline extended
-  from 2026-12-21 18:00 IST); fixing continues non-stop meanwhile, and no
-  push happens without his fresh word.
+  The final tested Phase 51 ZIP was **delivered** 2026-12-21
+  ~21:51 IST (owner testing until **2026-12-21 22:00 IST**,
+  deadline extended from 18:00 IST, then extra time offered);
+  his retest found the Windows build failing on PowerShell 5.1
+  `Tee-Object` (fixed `a18ea9619`) and Settings duplicates
+  (fixed batch 84, one place per setting), while browser via
+  `start.bat` ran perfectly. Fixing continues; no push without
+  his fresh word.
   Complete handover: [`docs/planning/HANDOVER.md`](docs/planning/HANDOVER.md);
   all 122 given links/projects:
   [`docs/planning/ALL_GIVEN_LINKS.md`](docs/planning/ALL_GIVEN_LINKS.md).
@@ -54,6 +59,11 @@ local model, your own provider keys, or no model at all.
   budget, tabs verifier 368 PASS. Customer journeys with a small local
   model were 12/14 on the final run; the 2 failures passed on a second run
   and are recorded as small-model variance, not hidden.
+- Batch 84 evidence, stated plainly: Settings duplicates removed
+  (schema rows 154→83, one nav list, probe 17/17), Windows build
+  PS5.1 fix, docs 915 MD 0 duplicates (batch 85-F re-audit at
+  `fcf347155`), 198 JS files, 1,431 test files at base HEAD
+  (batch 85-F count; 1,426 at batch 83).
 - Batch 82 evidence, stated plainly: A/D/F merged (B/C/E
   blocked awaiting owner approval, no edits), seam 22 passed,
   first-load 454,109 / 455,000 B gzipped (891 B headroom),

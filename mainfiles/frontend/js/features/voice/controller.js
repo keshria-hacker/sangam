@@ -531,6 +531,14 @@ function deliverTranscript(text) {
 
 function setDictState(s) {
   dictState = s;
+  // P51B85-B: chat's send guard reads this (same window-flag
+  // pattern as __sangamServerStt) so Send/Enter while dictating
+  // into the composer stops and keeps the words instead of
+  // sending the draft without them. Callback/other-field
+  // dictation is not the composer's and never blocks its Send.
+  window.__sangamDictState = s;
+  window.__sangamDictComposer = !dictCallback
+    && (!dictTarget || dictTarget === document.getElementById('messageInput'));
   document.dispatchEvent(new CustomEvent('sangam:dict-state', { detail: { state: s } }));
   const micBtn = document.getElementById('micBtn');
   micBtn?.classList.toggle('recording', s === 'recording');

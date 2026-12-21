@@ -159,16 +159,16 @@ export function renderModelFitSection(container) {
       <p role="status" data-fit-recommend-status></p>
       <div data-fit-recommend-out></div>
       <hr>
-      <h3 class="sp-section-title"><i class="fa-solid fa-book-open" aria-hidden="true"></i> Cookbook — local models for this machine</h3>
+      <h3 class="sp-section-title"><i class="fa-solid fa-book-open" aria-hidden="true"></i> Recommended for this computer</h3>
       <p class="settings-hint">Recommended local models for this machine, with fit status. Download installs the model into Ollama; Serve &amp; test proves the installed model answers. LM Studio / vLLM buttons prove those local servers answer with their loaded model. A server that is not running says so honestly instead of pretending to succeed.</p>
       <p role="status" data-fit-cookbook-status></p>
       <div data-fit-cookbook-out></div>
-      <button class="btn-secondary btn-sm" type="button" data-fit-cookbook-retry hidden>Retry cookbook</button>
+      <button class="btn-secondary btn-sm" type="button" data-fit-cookbook-retry hidden>Retry recommendations</button>
       <hr>
-      <h3 class="sp-section-title"><i class="fa-solid fa-server" aria-hidden="true"></i> Local engines</h3>
+      <h3 class="sp-section-title"><i class="fa-solid fa-server" aria-hidden="true"></i> Servers on this computer</h3>
       <p class="settings-hint">Detect local model servers (inference servers) you already run (Ollama, LM Studio, llama.cpp, vLLM, Jan, GPT4All, KoboldCpp, text-generation-webui, LocalAI, MLX on Apple Silicon). Sangam bundles and installs no engine; a server that is not running says so honestly. Models carry fit marks for this machine, including a “runs partly on CPU” notice, and the same model served by several engines is linked.</p>
       <div class="fit-form">
-        <button class="btn-secondary btn-sm" type="button" data-fit-engines>Detect local engines</button>
+        <button class="btn-secondary btn-sm" type="button" data-fit-engines>Detect local servers</button>
       </div>
       <p role="status" data-fit-engines-status></p>
       <div data-fit-engines-out></div>

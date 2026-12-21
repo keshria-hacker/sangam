@@ -6,20 +6,22 @@ state, and how to run it. This page is the map for everything else.
 Current state in one line: version 1.0.0, 729 Implemented / 4 Partially
 implemented / 0 Not implemented of 733 requirements, Phases 15–50 and
 fix-and-perfect rounds 1–50 complete, Phase 51 in progress (batches
-1–82 merged at `63fd6ed5e`; batches 1–81 merged at `9cde139c5`; batches 1–80 merged at `435923be9`; batches 1–79 merged at `b7c8160eb`; batches 1–78 merged at `650770afb`; batches 1–77 merged at `3c5d73002`; batches 1–76 merged at `c1747cf43`; batches 1–75 merged at `f3e50793a`
-was the delivered ZIP head, desktop hang fix at `7e9753a6`; ZIP
-delivered, owner testing until 2026-12-21 22:00 IST, deadline
-extended from 2026-12-21 18:00 IST, no push without his fresh word). Sangam is
+1–84 merged at `fcf347155`; batches 1–83 merged at `51935757c` (final tested ZIP head); batches 1–82 merged at `63fd6ed5e`; batches 1–81 merged at `9cde139c5`; batches 1–80 merged at `435923be9`; batches 1–79 merged at `b7c8160eb`; batches 1–78 merged at `650770afb`; batches 1–77 merged at `3c5d73002`; batches 1–76 merged at `c1747cf43`; batches 1–75 merged at `f3e50793a`
+was the delivered ZIP head, desktop hang fix at `7e9753a6`; final
+tested ZIP delivered 2026-12-21 ~21:51 IST, owner testing until
+2026-12-21 22:00 IST then extra time offered, his retest fixes
+landed in batch 84, no push without his fresh word). Sangam is
 not claimed perfect; the owner's laptop and phone retest is the real
 proof. Wake word is not shipped.
 
 ## Where every Markdown file lives (structure map, batch 76 audit)
 
-911 tracked `.md` files at batch 83-F re-audit (2026-12-21,
-HEAD `63fd6ed5e`): 0 exact duplicates, 0 real broken relative
-links, no tiny/empty files; the 3 added since batch 82 are the
-`phase51/P51B82-*.md` records (A/D/F; planning 797 → 800); this
-batch's record makes 912. Previous audit: 908 tracked `.md`
+915 tracked `.md` files at batch 85-F re-audit (2026-12-21,
+HEAD `fcf347155`): 0 exact duplicates, no tiny/empty files;
+the 4 added since batch 83 are the `phase51/P51B83-*.md`
+records (A/D/F) and `P51B84-settings.md` (planning 800 → 804);
+this batch's record makes 916. Previous audit: 911 tracked
+`.md` files at batch 83-F (HEAD `63fd6ed5e`); before that 908 tracked `.md`
 files at batch 82-F (HEAD `9cde139c5`); before that 904 tracked `.md`
 files at batch 81-F (HEAD `435923be9`); before that 900 tracked `.md`
 files at batch 80-F (HEAD `b7c8160eb`); before that 895 tracked `.md`
@@ -40,7 +42,7 @@ from this index, not churn.
 |---|---:|---|
 | repo root | 9 | `README.md`, `ARCHITECTURE.md`, `CHANGELOG.md`, `DESIGN.md`, `SECURITY.md`, `AGENTS.md`, `THIRD_PARTY_CREDITS.md`, `THIRD_PARTY_NOTICES.md`, `FIX_LOG.md` (dated fix history) — conventional root docs, heavily linked |
 | `docs/` | 13 | this index, operator/coverage/design-token docs, dated audits kept as history, `connectors/`, `extensions/`, `audit/` |
-| `docs/planning/` | 800 | continuation truth (`RESUME.md`), `HANDOVER.md`, `ALL_GIVEN_LINKS.md` (122), `requirements/` REQ-A…REQ-L, and dated `phase<N>/`, `fix<N>/`, `phase51/` batch records — history is kept, never deleted or renamed to look tidy |
+| `docs/planning/` | 804 | continuation truth (`RESUME.md`), `HANDOVER.md`, `ALL_GIVEN_LINKS.md` (122), `requirements/` REQ-A…REQ-L, and dated `phase<N>/`, `fix<N>/`, `phase51/` batch records — history is kept, never deleted or renamed to look tidy |
 | `integration-program/` | 19 | early integration analysis (history, kept, indexed from the README layout) |
 | `mainfiles/` | 67 | runtime content, not documentation to relocate: skill-pack `SKILL.md` files, team personas, config skills — the app loads these paths |
 | `desktop/`, `scripts/`, `tests/e2e/visual-baselines/` | 3 | colocated READMEs beside the code they describe |

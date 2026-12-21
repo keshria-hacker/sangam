@@ -50,6 +50,10 @@ if [ -e dist/Sangam/SangamData ] || [ -e dist/Sangam/.env ]; then
   done
 fi
 
+if ! command -v python3 >/dev/null 2>&1; then
+  echo "BUILD FAILED: Python 3 was not found. Install Python 3.12, then run this again."
+  exit 1
+fi
 PYVER="$(python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])')"
 case "$PYVER" in
   3.11|3.12) echo "Python found: $PYVER" ;;
@@ -73,7 +77,10 @@ case "$VENV_PYVER" in
 esac
 
 echo "Installing Sangam + desktop packages (first build takes a while)..."
-venv-desktop/bin/python -m pip install --upgrade pip
+# Optional self-upgrade: an offline rebuild with packages
+# already present must not die here (Windows build, P51B85-D).
+venv-desktop/bin/python -m pip install --upgrade pip || \
+  echo "WARNING: pip self-upgrade failed - continuing with the bundled pip."
 venv-desktop/bin/python -m pip install -r requirements.txt
 venv-desktop/bin/python -m pip install -r desktop/requirements-desktop.txt
 
@@ -112,6 +119,22 @@ fi
 if ! restore_user_data; then
   echo "BUILD FAILED: the app built, but your SangamData/.env could not be put back (see the warning above). Nothing was deleted."
   exit 1
+fi
+# Files present is not proof the built app STARTS (same rule as
+# the Windows build's Sangam.exe --check): run its own --check
+# with a hard timeout before saying Done. After the restore, so
+# the startup-log line --check writes can never block it.
+echo "Checking the built app really starts (Sangam --check)..."
+if command -v timeout >/dev/null 2>&1; then
+  timeout 60 dist/Sangam/Sangam --check || {
+    echo "BUILD FAILED: the built app failed its start check. Do not use this build."
+    exit 1
+  }
+else
+  dist/Sangam/Sangam --check || {
+    echo "BUILD FAILED: the built app failed its start check. Do not use this build."
+    exit 1
+  }
 fi
 trap - EXIT
 

@@ -383,6 +383,11 @@ export function ensureThinkingPanel(node, opts = {}) {
     } catch { /* private mode: choice lasts this reply only */ }
     if (details.open) renderPendingReasoning(section);
   });
+  // P51B85-B: inserting <details open> fires toggle by itself;
+  // unmarked it was recorded as the user's choice, so the panel
+  // never settled collapsed. Mark it ours (real toggles differ).
+  section.dataset.programmaticToggle = '1';
+  section.dataset.programmaticOpen = String(open);
   const body = node.querySelector('.msg-body');
   const ref = body?.querySelector('.msg-content')
     || body?.querySelector('article.assistant-response');
@@ -2364,13 +2369,21 @@ function buildMessageNode(msg, {
   const sizeMatch = /:(\d+(?:\.\d+)?)([bm])\b/i.exec(msg.model || '');
   const smallModel = sizeMatch
     && (sizeMatch[2].toLowerCase() === 'm' || Number(sizeMatch[1]) <= 2);
-  // FIX42-A: own plain line above actions.
-  const truncatedHtml = (!msg.interrupted && msg.generation?.truncated !== true && codeIncomplete
-      ? `<div class="msg-code-incomplete-notice" role="status"><span class="msg-stopped" data-test-id="msg-code-incomplete"><strong>This code looks incomplete</strong> — it may not run. Continue reply carries on from here, or ask the model to rewrite the whole file${smallModel ? '; a small local model may still make mistakes — a bigger model writes code more reliably' : ''}.</span>${msg.content.length <= 100_000 ? '<button type="button" class="continue-reply-btn" data-test-id="continue-reply-btn">Continue reply</button>' : ''}</div>`
-      : '');
-
   const allMsgs = getMessages?.() || [];
   const atMsg = allMsgs.indexOf(msg);
+  // P51B85-B: a latest unsaved (Temporary) reply offered Continue
+  // it can never honour. Older saved replies keep theirs (FIX43-A:
+  // visible, click explains Branch); latest saved/interrupted work.
+  const isLatestMsg = atMsg >= 0 && atMsg === allMsgs.length - 1;
+  const canContinue = msg.content.length <= 100_000
+    && Boolean(msg.id || msg.interrupted || !isLatestMsg);
+  const continueNextStep = canContinue
+    ? 'Continue reply carries on from here'
+    : 'Ask for the next part in a new message';
+  // FIX42-A: own plain line above actions.
+  const truncatedHtml = (!msg.interrupted && msg.generation?.truncated !== true && codeIncomplete
+      ? `<div class="msg-code-incomplete-notice" role="status"><span class="msg-stopped" data-test-id="msg-code-incomplete"><strong>This code looks incomplete</strong> — it may not run. ${continueNextStep}, or ask the model to rewrite the whole file${smallModel ? '; a small local model may still make mistakes — a bigger model writes code more reliably' : ''}.</span>${canContinue ? '<button type="button" class="continue-reply-btn" data-test-id="continue-reply-btn">Continue reply</button>' : ''}</div>`
+      : '');
   const prevReply = (atMsg < 0 ? allMsgs : allMsgs.slice(0, atMsg))
     .findLast((m) => m.role === 'assistant');
   const prevName = prevReply
@@ -2397,15 +2410,15 @@ function buildMessageNode(msg, {
       ${mediaHtml(msg, { chatId, messageId: msg.id })}
       ${labelMarkup(msg.labels)}
       ${!msg.interrupted && msg.generation?.truncated === true ? `<div class="msg-truncated-notice" role="status">
-        <span class="msg-stopped" data-test-id="msg-truncated"><strong>Stopped at the length limit.</strong> This reply is incomplete${codeIncomplete ? ' and the code may not run' : ''}. ${msg.content.length <= 100_000 ? 'Continue reply carries on from here' : 'It is too long to continue here — ask for the next part in a new message'}${smallModel ? '; a small local model may still make mistakes — a bigger model writes code more reliably' : ''}.</span>
-        ${msg.content.length <= 100_000 ? '<button type="button" class="continue-reply-btn" data-test-id="continue-reply-btn">Continue reply</button>' : ''}
+        <span class="msg-stopped" data-test-id="msg-truncated"><strong>Stopped at the length limit.</strong> This reply is incomplete${codeIncomplete ? ' and the code may not run' : ''}. ${msg.content.length > 100_000 ? 'It is too long to continue here — ask for the next part in a new message' : continueNextStep}${smallModel ? '; a small local model may still make mistakes — a bigger model writes code more reliably' : ''}.</span>
+        ${canContinue ? '<button type="button" class="continue-reply-btn" data-test-id="continue-reply-btn">Continue reply</button>' : ''}
       </div>` : ''}
       ${truncatedHtml}
       <div class="msg-actions always-visible" role="group" aria-label="Message actions">
         <button type="button" class="msg-action-btn copy-msg-btn" data-test-id="copy-msg-btn" aria-label="Copy message" title="Copy message"><i class="fa-regular fa-copy" aria-hidden="true"></i> <span class="msg-action-label">Copy</span></button>
         <button type="button" class="msg-action-btn copy-selection-btn" hidden>Copy selection</button>
         ${msg.interrupted ? `<span class="msg-stopped" data-test-id="msg-stopped">${msg.incompleteStream ? 'Response interrupted' : 'Stopped'}</span>` : ''}
-        ${msg.interrupted && msg.content.length <= 100_000 ? '<button type="button" class="msg-action-btn continue-reply-btn" data-test-id="continue-reply-btn">Continue reply</button>' : ''}
+        ${msg.interrupted && canContinue ? '<button type="button" class="msg-action-btn continue-reply-btn" data-test-id="continue-reply-btn">Continue reply</button>' : ''}
         <button class="msg-action-btn regenerate-btn" data-test-id="regenerate-btn" aria-label="Regenerate response" title="Regenerate response"><i class="fa-solid fa-arrow-rotate-right" aria-hidden="true"></i> <span class="msg-action-label">Regenerate</span></button>
         ${Array.isArray(msg.generation?.versions) && msg.generation.versions.length ? `<span class="msg-version-pager" data-test-id="msg-version-pager" role="group" aria-label="Earlier versions of this reply">
           <button type="button" class="msg-action-btn version-prev-btn" aria-label="View earlier version">‹</button>

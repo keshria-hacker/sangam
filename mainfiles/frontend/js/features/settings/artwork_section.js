@@ -47,10 +47,22 @@ export function renderArtworkSection(host) {
     ${group('devotional', 'Devotional')}
     <h3 class="artwork-group-title">Patterns &amp; your own image</h3>
     <div class="artwork-grid artwork-grid--none" role="group" aria-label="Patterns and your own image">
-      ${[['gradient', 'Gradient'], ['dots', 'Dots'], ['grid', 'Grid'], ['image', 'Your own image (address below)']]
+      ${[['gradient', 'Gradient'], ['dots', 'Dots'], ['grid', 'Grid'], ['image', 'Your own image']]
         .map(([id, label]) => `<button type="button" class="artwork-choice artwork-choice--none"
           data-artwork="${id}" aria-pressed="${current() === id}"><span>${label}</span></button>`).join('')}
-    </div>`;
+    </div>
+    <div class="sp-profile-grid">
+      <label class="settings-field"><span>Your own image address</span>
+        <input type="url" class="provider-key-input" data-artwork-image-url
+          placeholder="https://…" autocomplete="off" spellcheck="false"
+          value="${escapeHtml(String(getSetting('chatBackgroundImage') || ''))}">
+      </label>
+      <label class="settings-field"><span>Background blur (0–24)</span>
+        <input type="number" class="provider-key-input" data-artwork-blur
+          min="0" max="24" step="1" value="${Number(getSetting('chatBackgroundBlur')) || 0}">
+      </label>
+    </div>
+    <p class="settings-hint">The address is used when “Your own image” is chosen. Blur softens any background artwork.</p>`;
   // P51B4-D: the pressed state must follow the setting, not only
   // clicks here — a ready look, saved theme, design reset or the
   // chat background bar can all change it, and
@@ -72,6 +84,21 @@ export function renderArtworkSection(host) {
         : '';
     }
   }
+  // P51B85-C: address + blur live here, under the choice they
+  // belong to — they were schema rows far below (past fonts and
+  // panel sizes), so "Your own image (address below)" sent the
+  // user hunting. Same keys, same persistence.
+  host.querySelector('[data-artwork-image-url]')?.addEventListener('change', (e) => {
+    setSetting('chatBackgroundImage', e.target.value.trim());
+  });
+  host.querySelector('[data-artwork-blur]')?.addEventListener('change', (e) => {
+    const n = Number(e.target.value);
+    if (!Number.isFinite(n) || n < 0 || n > 24) {
+      e.target.value = Number(getSetting('chatBackgroundBlur')) || 0;
+      return;
+    }
+    setSetting('chatBackgroundBlur', n);
+  });
   host.querySelectorAll('[data-artwork]').forEach((btn) => {
     btn.addEventListener('click', () => {
       setSetting('chatBackground', btn.dataset.artwork);

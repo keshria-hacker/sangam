@@ -35,6 +35,11 @@
 # Settings registration are read back and checked. Everything
 # in the install folder except SangamData and .env is replaced
 # on update - do not keep other files there.
+# P51B85-D audit added: the build scan walks by hand and never
+# follows a junction (Get-ChildItem -Recurse follows them in
+# PowerShell 5.1 and can loop before the link check ever runs),
+# and the WebView2 folder probe uses -LiteralPath so a user
+# folder containing [brackets] is not read as a wildcard.
 # Batch 23 audit added: the log never writes through a link or
 # folder sitting at the log path, a folder/empty/link
 # uninstaller beside this installer is refused before anything
@@ -303,6 +308,29 @@ function Get-RunningSangamIn([string]$Dir) {
         Where-Object { $_.Path -and (Test-WithinDir $_.Path $Dir) })
 }
 
+# Every entry under $Dir, walked by hand and never following a
+# link/junction: Get-ChildItem -Recurse follows junctions in
+# Windows PowerShell 5.1, so a junction to a parent folder made
+# the build scan loop (or die on path length) before the link
+# check below ever saw the junction entry itself.
+function Get-TreeEntries([string]$Dir) {
+    $Entries = New-Object System.Collections.Generic.List[object]
+    $Stack = New-Object System.Collections.Generic.Stack[string]
+    $Stack.Push($Dir)
+    while ($Stack.Count -gt 0) {
+        $Current = $Stack.Pop()
+        foreach ($Child in (Get-ChildItem -LiteralPath $Current -Force)) {
+            $Entries.Add($Child)
+            if ($Child.PSIsContainer -and
+                -not ($Child.Attributes -band
+                      [System.IO.FileAttributes]::ReparsePoint)) {
+                $Stack.Push($Child.FullName)
+            }
+        }
+    }
+    return $Entries
+}
+
 function Test-WebView2Runtime {
     # P51B78-D: Sangam's window needs the Microsoft Edge WebView2
     # Runtime. Windows 11 includes it; Windows 10 often has it via
@@ -322,8 +350,17 @@ function Test-WebView2Runtime {
     }
     foreach ($Root in @(${env:ProgramFiles(x86)}, $env:ProgramFiles, $env:LOCALAPPDATA)) {
         if (-not $Root) { continue }
-        $Pattern = Join-Path $Root "Microsoft\EdgeWebView\Application\*\msedgewebview2.exe"
-        if (Get-ChildItem -Path $Pattern -ErrorAction SilentlyContinue) { return $true }
+        # -LiteralPath enumeration, not a -Path wildcard pattern:
+        # a user folder containing [brackets] was read as a
+        # wildcard and the runtime was reported missing.
+        $AppDir = Join-Path $Root "Microsoft\EdgeWebView\Application"
+        if (-not (Test-Path -LiteralPath $AppDir)) { continue }
+        foreach ($VersionDir in (Get-ChildItem -LiteralPath $AppDir -Force -ErrorAction SilentlyContinue)) {
+            if (-not $VersionDir.PSIsContainer) { continue }
+            if (Test-Path -LiteralPath (Join-Path $VersionDir.FullName "msedgewebview2.exe")) {
+                return $true
+            }
+        }
     }
     return $false
 }
@@ -424,7 +461,7 @@ try {
     # anything. Data that will not be copied is not scanned.
     $LongestRelative = 0
     try {
-        $SourceEntries = @(Get-ChildItem -LiteralPath $SourceDir -Recurse -Force)
+        $SourceEntries = @(Get-TreeEntries $SourceDir)
     } catch {
         Fail "The installer could not read every file in the built app folder $SourceDir ($($_.Exception.Message)). Rebuild it with desktop\build-desktop.bat, then run this installer again."
     }
