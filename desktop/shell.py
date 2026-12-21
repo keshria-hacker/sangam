@@ -128,6 +128,10 @@ def lan_marker(root: Path) -> Path:
     (and a read-only install could not record the toggle at all).
     backend_env points the backend at the same file.
     """
+    if isinstance(root, str):  # P51B52-D garbage root raised
+        root = Path(root)
+    elif not isinstance(root, Path):  # P51B52-D garbage raised
+        root = app_root()
     if is_frozen():
         return data_home(root, frozen=True) / "config" / "lan-enabled"
     return root / "mainfiles" / "config" / "lan-enabled"
@@ -137,6 +141,10 @@ def _legacy_lan_marker(root: Path) -> Path:
     """Pre-batch-12 frozen marker home (program folder). Read-only
     fallback so an existing install keeps LAN on after updating;
     the backend removes it on the next toggle (lan_pairing)."""
+    if isinstance(root, str):  # P51B52-D garbage root raised
+        root = Path(root)
+    elif not isinstance(root, Path):  # P51B52-D garbage raised
+        root = app_root()
     return root / "_internal" / "config" / "lan-enabled"
 
 
