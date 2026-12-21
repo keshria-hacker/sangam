@@ -41,8 +41,18 @@ def test_error_wording_uses_could_not_only():
         for pattern in RETIRED:
             if pattern in text:
                 for lineno, line in enumerate(text.splitlines(), start=1):
-                    if pattern in line:
-                        offenders.append(f"{path.relative_to(ROOT).as_posix()}:{lineno}: {line.strip()}")
+                    if pattern not in line:
+                        continue
+                    stripped = line.strip()
+                    # Comments describing the retired wording, and the
+                    # raw browser string "Failed to fetch" matched in a
+                    # filter list so it is never shown, are not wording.
+                    if stripped.startswith(("*", "//")):
+                        continue
+                    if pattern == "Failed to" and "'Failed to fetch'" in line \
+                            and ".includes(" in line:
+                        continue
+                    offenders.append(f"{path.relative_to(ROOT).as_posix()}:{lineno}: {stripped}")
     assert not offenders, (
         "Retired error wording found — use 'Could not …' instead:\n" + "\n".join(offenders)
     )

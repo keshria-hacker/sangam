@@ -54,8 +54,10 @@ def test_build_scripts_preserve_sangamdata_and_env_across_rebuild():
     # (Fail / EXIT trap) and after a successful build.
     # -LiteralPath form since P51B76-D (stale pin fixed P51B79-D:
     # the old substring matched nothing on the base either).
+    # Partial-dist removal goes through the junction-safe helper
+    # now (P51B87-G re-pin; preserve still runs first).
     assert ps1.index("Preserve-UserData\n") < ps1.index(
-        "Remove-Item -LiteralPath $DistDir")
+        "Remove-TreeItem $DistDir")
     assert ps1.index("Preserve-UserData\n") < ps1.index(
         '"-m", "PyInstaller"')
     assert "function Fail" in ps1 and "Restore-UserData" in ps1.split(
