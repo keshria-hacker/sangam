@@ -342,8 +342,10 @@ button{font:inherit; color:inherit; cursor:pointer;}
 input,select,textarea{font:inherit; color:inherit;}
 /* P51B69-C: UA leak closed; surfaces win. */
 object,embed{max-width:100%;}
-/* P51B70-C: UA leak closed; surfaces win. */
+/*P51B70-C*/
 option,optgroup{font:inherit; color:inherit;}
+/*P51B71-C*/
+picture{max-width:100%;}
 input,select,textarea{
   background:var(--input-bg); border:1px solid var(--border-soft);
   border-radius:var(--radius-sm); color:var(--text-primary);
