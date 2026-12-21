@@ -2910,6 +2910,21 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "Sending mail / creating a calendar event or meeting "
         "— confirm first.",
     ),
+    (
+        # P51B63-E: Miro board, Figma comment, Canva design,
+        # Typeform form, Calendly scheduling-link POSTs were
+        # allow (probed) — publish under owner's account.
+        "shell-guard/message-spend-b63",
+        re.compile(
+            r"\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:api\.miro\.com/v2/boards|api\.figma\.com/v1/files/[^/\s]+/comments|api\.canva\.com/rest/v1/designs|api\.typeform\.com/forms|api\.calendly\.com/scheduling_links)\b"
+            r"[^;&|]*(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)[^;&|]*"
+            r"(?:api\.miro\.com/v2/boards|api\.figma\.com/v1/files/[^/\s]+/comments|api\.canva\.com/rest/v1/designs|api\.typeform\.com/forms|api\.calendly\.com/scheduling_links)\b"),
+        "Creating a board/design/form or scheduling link "
+        "— confirm first.",
+    ),
 ]
 
 # P51B2-C: safe mentions (one echo/grep/cat segment, no
