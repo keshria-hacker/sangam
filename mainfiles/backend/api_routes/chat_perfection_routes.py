@@ -808,7 +808,7 @@ async def rewrite_message(chat_id: str, message_id: str, payload: RewriteIn,
     if instruction is None:
         raise HTTPException(
             status_code=422,
-            detail=f"style must be one of: {', '.join(REWRITE_STYLES)}")
+            detail="That rewrite style is not supported. Choose how the reply should change.")  # P51B67-B
     chat = await _visible_chat(db, chat_id, current_user.id)
     _require_unlocked(chat)
     message = await _assistant_message(db, chat, message_id)
