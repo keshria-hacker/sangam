@@ -3003,6 +3003,21 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "Writing or sending through a messaging service "
         "— confirm first.",
     ),
+    (
+        # P51B69-E: CleverTap upload, MoEngage customers,
+        # WebEngage users, Leanplum track, Appcues events POSTs
+        # were allow (probed) — write/send under owner's account.
+        "shell-guard/message-spend-b69",
+        re.compile(
+            r"\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:api\.clevertap\.com/1/upload|api-[^/\s]+\.moengage\.com/v2/transition/customers|api\.webengage\.com/v1/accounts/[^/\s]+/users|api\.leanplum\.com/api\?action=track|api\.appcues\.com/v2/accounts/[^/\s]+/users/[^/\s]+/events)\b"
+            r"[^;&|]*(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)[^;&|]*"
+            r"(?:api\.clevertap\.com/1/upload|api-[^/\s]+\.moengage\.com/v2/transition/customers|api\.webengage\.com/v1/accounts/[^/\s]+/users|api\.leanplum\.com/api\?action=track|api\.appcues\.com/v2/accounts/[^/\s]+/users/[^/\s]+/events)\b"),
+        "Writing or sending through a messaging service "
+        "— confirm first.",
+    ),
 ]
 
 # P51B2-C: safe mentions (one echo/grep/cat segment, no
