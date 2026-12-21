@@ -330,9 +330,11 @@ samp{font-family:var(--font-mono);}
 u{text-decoration:none;}
 /* P51B63-C: UA leak closed; surfaces win. */
 s,del,ins{text-decoration:none;}
-/* P51B64-C: b/strong/i/em UA leak closed; surfaces win. */
+/* P51B64-C: UA leak closed; surfaces win. */
 b,strong{font-weight:600;}
 i,em{font-style:normal;}
+/* P51B65-C: dialog UA leak closed; surfaces win. */
+dialog{color:inherit; background:var(--bg-elevated); border:1px solid var(--border-soft);}
 button{font-family:inherit; cursor:pointer;}
 input,select,textarea{font-family:inherit; color:inherit;}
 input,select,textarea{
