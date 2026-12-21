@@ -1850,16 +1850,24 @@ def _quantity_chem_pi(cleaned: str) -> str:
     # unambiguously the scale, so normalise it whatever the
     # doubling; bare words outside fraction contexts are
     # untouched (B63-B76 contract preserved).
+    # P51B78-A: skeleton widened in step with the JS mirror
+    # after deleting its bare enumerated respellings (212/213
+    # bare forms diverged; backend keeps bare words verbatim,
+    # e.g. "kharaab hai" is the word for bad, not the scale).
+    # "crora"/"croraa" and "shankhkhhaa"-class forms were
+    # only covered by those bare lines in JS / the enumerated
+    # lists here, so crore allows c+r+o+r+[ae]* and shankh/
+    # maha allow repeated k+h+ groups. Bare words unchanged.
     for _stretch, _canon in (
-            (r"m+a+h+a+\s?s+h+a+n+k+h+(?:kh)*a*", "mahaashankh"),
+            (r"m+a+h+a+\s?s+h+a+n+(?:k+h+)+a*", "mahaashankh"),
             (r"h+[ae]+[jz]+a+r+a*", "hazaar"),
             (r"l+a+(?:kh)+a*|l+a+k+h+a*", "lakh"),
-            (r"k+a+r+o+[rd]+a*|c+r+o+r+e+", "crore"),
+            (r"k+a+r+o+[rd]+a*|c+r+o+r+[ae]*", "crore"),
             (r"a+r+a+b+a*", "arab"),
             (r"k+h+a+r+a+b+a*", "kharab"),
             (r"n+e+l+a*", "neel"),
             (r"p+a+d+m+a+", "padma"),
-            (r"s+h+a+n+k+h+(?:kh)*a*", "shankh")):
+            (r"s+h+a+n+(?:k+h+)+a*", "shankh")):
         cleaned = _sub(
             rf"\b((?:aadha|adha|paav|paune|sava|sawa|dedh|dhai)\s+"
             rf"|(?:saadhe|saade|sadhe|sade|sava|sawa|savaa|paune)"
