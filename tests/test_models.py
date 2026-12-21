@@ -140,6 +140,8 @@ class ModelSelectionTests(unittest.TestCase):
         class FakeResult:
             def __init__(self, rows):
                 self._rows = rows
+            def all(self):  # FIX22 light-column rows / ciphertext pairs
+                return list(self._rows)
             def scalars(self):
                 class R:
                     def __init__(self, rows):
@@ -167,8 +169,27 @@ class ModelSelectionTests(unittest.TestCase):
                 self.created_at = None
 
         class FakeDB:
-            async def execute(self, *_a, **_k):
-                return FakeResult([FakeKey("openai", "sk-test")])
+            # FIX22-SPEED: get_db_keys first selects light pool
+            # columns, then only the chosen row's ciphertext.
+            async def execute(self, stmt, *_a, **_k):
+                from types import SimpleNamespace
+
+                from backend.security import encrypt_field
+                columns = [getattr(c, "key", "") for c in
+                           getattr(stmt, "selected_columns", [])]
+                if columns == ["id", "api_key_encrypted"]:
+                    return FakeResult(
+                        [("fakekey00001", encrypt_field("sk-test"))])
+                if "label" in columns:  # full pool row (select_connection)
+                    return FakeResult([FakeKey("openai", "sk-test")])
+                key = FakeKey("openai", "sk-test")
+                return FakeResult([SimpleNamespace(
+                    id=key.id, provider_id=key.provider_id,
+                    priority=key.priority, enabled=key.enabled,
+                    terminal_reason=key.terminal_reason,
+                    cooldown_until=key.cooldown_until,
+                    last_used_at=key.last_used_at,
+                    created_at=key.created_at)])
 
         with patch.object(httpx, "AsyncClient", lambda *_a, **_k: FakeClient()):
             models = asyncio.run(llm.list_models(FakeDB(), user_id="aaaaaaaaaaaa"))

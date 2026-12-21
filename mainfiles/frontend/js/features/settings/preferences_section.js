@@ -6,6 +6,7 @@
 import { apiDelete, apiFetch, apiPost, apiPostForm, plainApiMessage } from '../../shared/http.js';
 import { getSetting, setSetting } from '../../shared/settings_store.js';
 import { showToast } from '../../shared/toast.js';
+import { showConfirmDialog } from '../../shared/confirm.js';
 import { escapeHtml, plural } from '../../shared/utils.js';
 import { getModels } from '../../core/state.js';
 import { getApiBaseUrl } from '../../shared/http.js';
@@ -76,6 +77,9 @@ export async function renderProfileSection(container, preserved = null) {
     <p class="settings-note" id="sp-pw-note">Type the new password twice so a typing mistake cannot lock you out.</p>
     <div class="sp-form-actions"><button type="button" class="btn-secondary" data-pw-save>Change password</button></div>
     <p class="settings-note">Your default and pinned models live in Settings › Providers &amp; routing › All models.</p>
+    <h3 class="sp-subhead">Sign out</h3>
+    <p class="settings-note">Sign out of Sangam on this device. Your chats and settings stay saved.</p>
+    <div class="sp-form-actions"><button type="button" class="btn-secondary" data-profile-signout>Sign out</button></div>
 `;
   // Avatar upload/remove re-renders this section; carry unsaved
   // name/avatar/bio edits across so they are not silently lost.
@@ -185,6 +189,20 @@ export async function renderProfileSection(container, preserved = null) {
           + 'and re-create tokens you still need.' });
     } catch (err) { showToast({ type: 'error', title: 'Password not changed', message: err.message }); }
     finally { ev.currentTarget.disabled = false; }
+  });
+  // P51B88-C: sign out also lives here — settings search for
+  // "logout"/"sign out" used to dead-end (it was only in the
+  // profile popup). Same confirm words as the popup.
+  container.querySelector('[data-profile-signout]').addEventListener('click', async () => {
+    const approved = await showConfirmDialog({
+      title: 'Sign out?',
+      message: 'You will need to sign in again to use Sangam on this device.',
+      confirmLabel: 'Sign out',
+      danger: false,
+    });
+    if (!approved) return;
+    const { logout } = await import('../auth/auth.js');
+    await logout();
   });
   // Live avatar preview: what you type is what your messages show.
   const avatarInput = container.querySelector('[data-profile-avatar]');

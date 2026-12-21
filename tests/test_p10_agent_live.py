@@ -48,6 +48,7 @@ CHAT_GATED = {
     # P51-E: shell/code/git are ask-tier, have no undo, and can
     # delete/publish/spend/send — they wait for Allow in chat.
     "run_bash", "execute_code", "git_commit",
+    "switch_model",  # P51B5-C: model switch can move chat to paid
 }
 
 

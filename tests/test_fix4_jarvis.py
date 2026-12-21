@@ -328,7 +328,9 @@ def test_undo_stuck_null_updated_at_recovers(tmp_path, monkeypatch):
     _run(_go())
 
 
-def test_undo_journal_circular_payload_not_journaled(tmp_path, monkeypatch):
+def test_undo_journal_circular_payload_journaled_safely(tmp_path, monkeypatch):
+    import json
+
     from backend.database import AsyncSessionLocal
     from backend.undo_journal import journal_add
 
@@ -342,7 +344,13 @@ def test_undo_journal_circular_payload_not_journaled(tmp_path, monkeypatch):
                 db, owner, action="update_note",
                 surface="create.documents", label="x",
                 inverse_kind="note_restore", payload=payload)
-            assert entry is None
+            # FIX35/37 superseded FIX4's skip: scrub depth-caps the
+            # cycle with a redacted marker, so the real inverse
+            # (note id) is journaled and never crashes the action.
+            assert entry is not None
+            stored = json.loads(entry.payload_json)
+            assert stored["note"] == {"id": "n1"}
+            assert "[redacted" in entry.payload_json
 
     _run(_go())
 

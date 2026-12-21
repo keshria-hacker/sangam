@@ -374,7 +374,10 @@ def test_import_creates_would_create_and_refuses_unknown(client):
     assert [a["name"] for a in r.json()["created"]] == ["Data Analyst"]
     agents = client.get("/api/agents", headers=h).json()
     assert len(agents) == 1
-    assert agents[0]["system_prompt"] and "Data Analyst" in agents[0]["system_prompt"]
+    # FIX36-D: the light list omits system_prompt; detail returns it.
+    assert "system_prompt" not in agents[0]
+    detail = client.get(f"/api/agents/{agents[0]['id']}", headers=h).json()
+    assert detail["system_prompt"] and "Data Analyst" in detail["system_prompt"]
 
 
 def test_export_rejects_unknown_agent_ids(client):

@@ -253,5 +253,8 @@ def test_frontend_table_and_crop_surface():
     assert "slide-table" in editor
     assert "data-crop" in editor  # crop sliders for a selected picture
     assert "Add row" in editor and "Add column" in editor
-    css = (_ROOT / "mainfiles/frontend/css/style.css").read_text(encoding="utf-8")
+    # P51B88-B: surface styles split into surfaces.css (loaded
+    # by index.html); pin against both sheets, not style.css only.
+    css = ((_ROOT / "mainfiles/frontend/css/style.css").read_text(encoding="utf-8")
+           + (_ROOT / "mainfiles/frontend/css/surfaces.css").read_text(encoding="utf-8"))
     assert ".slide-table" in css

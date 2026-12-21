@@ -1873,7 +1873,8 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
 .privacy-overview-grid{display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr)); gap:var(--space-6); margin-block:var(--space-6);}
 .privacy-overview-grid section{min-width:0; overflow-wrap:anywhere; border:1px solid var(--border); border-radius:var(--radius-md); padding:var(--space-6);}
 .privacy-overview-grid h4{margin:0 0 var(--space-4);}
-.privacy-overview-grid label{display:block; margin-block:var(--space-3);}
+/* P51B88-C: checkbox rows at switch-row height (40/44px), not ~20px text lines. */
+.privacy-overview-grid label{display:flex; align-items:center; gap:var(--space-3); min-height:var(--space-20); margin-block:var(--space-1); cursor:pointer;}
 .privacy-overview-grid [role="status"]{margin-block:var(--space-3);}
 .privacy-actions{display:flex; flex-wrap:wrap; gap:var(--space-3);}
 .privacy-archive-review{margin-block:var(--space-6) 0;}
@@ -4610,7 +4611,7 @@ body[data-pref-show-message-avatars="false"] .msg-avatar{display:none;}
 .settings-field>span{font-weight:600;color:var(--text-primary);}
 .settings-field input,.settings-field textarea,.settings-field select{width:100%;box-sizing:border-box;padding:var(--space-3) var(--space-4);border:1px solid var(--border);border-radius:var(--radius-10);background:var(--bg-elevated);color:var(--text-primary);font:inherit;}
 .settings-note{color:var(--text-secondary);max-width:640px;line-height:1.5;}
-.settings-check{display:flex;gap:var(--space-3);align-items:center;margin:var(--space-3) 0;color:var(--text-primary);}
+.settings-check{display:flex;gap:var(--space-3);align-items:center;min-height:var(--space-20);margin:0;color:var(--text-primary);cursor:pointer;}
 [dir="rtl"] .settings-field,[dir="rtl"] .settings-note{text-align:right;}
 /* P8-CHAT-1 chat perfection */
 .format-bar{display:flex;flex-wrap:wrap;gap:var(--space-1);padding:var(--space-2) var(--space-3);border-bottom:1px solid var(--border);}
@@ -5282,6 +5283,7 @@ body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="no
   .toast-close{width:44px;height:44px;min-width:44px;min-height:44px;}
   .chat-item-menu-btn{width:44px;height:44px;}
   .switch{min-height:44px;align-items:center;}
+  .settings-check,.sp-check,.privacy-overview-grid label{min-height:44px;}
   .btn-primary,.btn-secondary,.btn-danger{min-height:44px;}
   .msg-actions button{min-width:44px;min-height:44px;}
   /* The P39 16px form floor lost on specificity to class rules like */

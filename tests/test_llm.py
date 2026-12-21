@@ -531,7 +531,9 @@ class AsyncFacadeTests(unittest.IsolatedAsyncioTestCase):
             result = await llm.default_model_id(mock_db)
 
             self.assertEqual(result, "openai::openai/gpt-4o")
-            mock_default.assert_called_once_with(mock_db, user_id=None)
+            # models= is forwarded so a pre-fetched catalogue is
+            # reused instead of re-listed (None = fetch as before).
+            mock_default.assert_called_once_with(mock_db, user_id=None, models=None)
 
     async def test_stream_completion_delegates(self):
         """stream_completion delegates to providers.stream_completion."""
@@ -601,8 +603,18 @@ class ProviderRegistryTests(unittest.TestCase):
         self.assertIsNotNone(llm.registry)
 
     def test_inaccessible_models_set(self):
-        """_inaccessible_models set is available."""
-        self.assertIsInstance(llm._inaccessible_models, set)
+        """_inaccessible_models is set-shaped but bounded (FIX15:
+        an unbounded set grew per distinct provider/user model id).
+        add/discard/contains/clear keep working; size is capped."""
+        models = llm._inaccessible_models
+        for method in ("add", "discard", "clear"):
+            self.assertTrue(callable(getattr(models, method)), method)
+        models.add("p51b88-fixture/model")
+        try:
+            self.assertIn("p51b88-fixture/model", models)
+        finally:
+            models.discard("p51b88-fixture/model")
+        self.assertNotIn("p51b88-fixture/model", models)
 
     def test_inaccessible_models_alias(self):
         """inaccessible_models alias points to same set."""

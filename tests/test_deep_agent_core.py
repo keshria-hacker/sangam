@@ -288,9 +288,10 @@ def _test_engine():
 @pytest.mark.asyncio
 async def test_durable_approvals_timeout_distinct_from_denial():
     from backend import hooks
+    from backend.database import Base
     engine, factory = _test_engine()
     async with engine.begin() as conn:
-        await conn.run_sync(hooks.Base.metadata.create_all)
+        await conn.run_sync(Base.metadata.create_all)
     async with factory() as db:
         assert await hooks.record_approval_row(
             db, "appr-1", "write_file", {"path": "fixture-directory/a.txt", "content": "private fixture text",
@@ -451,9 +452,10 @@ async def test_run_agent_loop_detection_stops_and_asks(monkeypatch):
 async def test_run_agent_unresolved_approval_never_executes(monkeypatch, cancel):
     import backend.code_agent as ca
     from backend import hooks
+    from backend.database import Base
     engine, factory = _test_engine()
     async with engine.begin() as conn:
-        await conn.run_sync(hooks.Base.metadata.create_all)
+        await conn.run_sync(Base.metadata.create_all)
 
     async def fake_llm(model_id, messages, tools, db, user_id=None):
         tool_msgs = [m for m in messages if m.get("role") == "tool"]

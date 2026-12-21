@@ -294,11 +294,13 @@ def test_http_request_retry_sends_stable_idempotency_key(monkeypatch):
     # the connection. Keep this test at the transport seam by
     # returning an already-validated public target; the real pinning
     # behaviour is covered by test_p15_stress.py.
-    monkeypatch.setattr(
-        ingest, "resolve_url",
-        lambda url: ingest.PinnedTarget(
+    def _resolve(url, *, allow_private=False):
+        # Workflow URLs are user-supplied: never private targets.
+        assert allow_private is False
+        return ingest.PinnedTarget(
             url=url, scheme="https", host="api.example.com", port=None,
-            addresses=("93.184.216.34",)))
+            addresses=("93.184.216.34",))
+    monkeypatch.setattr(ingest, "resolve_url", _resolve)
     seen: list[dict] = []
     state = {"fail_first": True}
 
