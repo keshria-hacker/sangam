@@ -2676,6 +2676,31 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "Sending Stripe billing/tax/payment-page data out "
         "— confirm first.",
     ),
+    (
+        # P51B52-E: Stripe confirmation_tokens, payment_records,
+        # payment_attempts, billing credit_balance_summary and
+        # billing portal sessions POSTs were allow (probed) —
+        # they confirm payments / open billing portals.
+        # Reads stay allowed.
+        "shell-guard/message-spend-b52",
+        re.compile(
+            r"\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"api\.stripe\.com/[^;&|]*/"
+            r"(?:confirmation_tokens|payment_records|"
+            r"payment_attempts|credit_balance_summary|"
+            r"portal/sessions)"
+            r"(?:/[^;&|]*)?\b"
+            r"[^;&|]*(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)[^;&|]*"
+            r"api\.stripe\.com/[^;&|]*/"
+            r"(?:confirmation_tokens|payment_records|"
+            r"payment_attempts|credit_balance_summary|"
+            r"portal/sessions)"
+            r"(?:/[^;&|]*)?\b"),
+        "Sending Stripe payment-confirmation/billing-portal "
+        "data out — confirm first.",
+    ),
 ]
 
 # P51B2-C: safe mentions (one echo/grep/cat segment, no
