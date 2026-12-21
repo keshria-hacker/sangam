@@ -5,3 +5,4 @@ def test_default_leak_closed():
     css=(ROOT/"mainfiles/frontend/css/style.css").read_text()
     assert "canvas,iframe{max-width:100%;}" in css
     assert "audio{max-width:100%;}" in css
+    assert ".ds-frame{display:block; max-width:none;" in css  # preview widths still real
