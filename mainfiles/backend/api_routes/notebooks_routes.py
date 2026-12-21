@@ -1589,7 +1589,7 @@ async def rewrite_notebook_note(  # noqa: PLR0915 — claim + apply + preview in
     if payload.style not in NOTE_REWRITE_STYLES:
         raise HTTPException(
             status_code=422,
-            detail="style must be one of " + ", ".join(NOTE_REWRITE_STYLES))
+            detail="That rewrite style is not supported. Choose how the note should change.")  # P51B67-B
     snapshot = row.content or ""
     original = payload.selection or snapshot
     # Selection presence is checked inside produce (P41): after a
