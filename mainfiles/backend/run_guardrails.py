@@ -2964,11 +2964,11 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "shell-guard/message-spend-b66",
         re.compile(
             r"\b(?:curl|wget|http|https)\b[^;&|]*"
-            r"(?:api\.pipedrive\.com/v1/persons|api\.insightly\.com/v3\.1/Contacts|api\.copper\.com/developer_api/v1/people|api\.close\.com/api/v1/lead/|api\.smartsheet\.com/2\.0/sheets)\b"
+            r"(?:api\.pipedrive\.com/v1/persons|api\.insightly\.com/v3\.1/Contacts|api\.copper\.com/developer_api/v1/people|api\.close\.com/api/v1/lead|api\.smartsheet\.com/2\.0/sheets)\b"
             r"[^;&|]*(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)"
             r"|\b(?:curl|wget|http|https)\b[^;&|]*"
             r"(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)[^;&|]*"
-            r"(?:api\.pipedrive\.com/v1/persons|api\.insightly\.com/v3\.1/Contacts|api\.copper\.com/developer_api/v1/people|api\.close\.com/api/v1/lead/|api\.smartsheet\.com/2\.0/sheets)\b"),
+            r"(?:api\.pipedrive\.com/v1/persons|api\.insightly\.com/v3\.1/Contacts|api\.copper\.com/developer_api/v1/people|api\.close\.com/api/v1/lead|api\.smartsheet\.com/2\.0/sheets)\b"),
         "Creating a record in a CRM or workspace "
         "— confirm first.",
     ),
