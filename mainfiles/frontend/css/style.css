@@ -312,8 +312,11 @@ img,video{max-width:100%; height:auto;}
 /* P51B57-C: UA default leak closed; surface rules win. */
 canvas,iframe{max-width:100%;}
 audio{max-width:100%;}
-/* P51B58-C: bare svg kept intrinsic 300x150, can overflow narrow rows; capped. Surface svg rules win. */
+/* P51B58-C: UA default leak closed; surface rules win. */
 svg{max-width:100%;}
+/* P51B59-C: meter/sup/sub UA leak closed; surfaces win. */
+meter{accent-color:var(--accent); max-width:100%;}
+sup,sub{font-size:var(--text-xs); line-height:0;}
 button{font-family:inherit; cursor:pointer;}
 input,select,textarea{font-family:inherit; color:inherit;}
 input,select,textarea{
