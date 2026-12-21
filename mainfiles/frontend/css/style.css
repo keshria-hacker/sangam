@@ -621,7 +621,7 @@ button[aria-disabled="true"]:not(.popover-option):not(.slash-item){opacity:.75; 
 .ds-guide-findings{margin:var(--space-4) 0 0; padding-left:var(--space-8); color:var(--text-secondary); font-size:var(--text-sm);}
 .ds-guide-findings li{margin-top:var(--space-2);}
 .ds-preview-viewport:focus-visible{outline:2px solid var(--focus-ring); outline-offset:-2px;}
-.ds-frame{display:block; width:var(--ds-preview-width,100%); height:100%; min-height:400px; margin-inline:auto; border:none; background:var(--surface-raised);}
+.ds-frame{display:block; max-width:none; width:var(--ds-preview-width,100%); height:100%; min-height:400px; margin-inline:auto; border:none; background:var(--surface-raised);}
 
 /* ---------- Agent mode ---------- */
 .msg-agent-badge{display:inline-flex; align-items:center; gap:var(--space-2); font-size:var(--text-label); font-weight:600; color:var(--accent-soft); background:color-mix(in srgb, var(--accent) 12%, transparent); padding:var(--space-1) var(--space-4); border-radius:var(--radius-pill); margin-left:var(--space-4);}
