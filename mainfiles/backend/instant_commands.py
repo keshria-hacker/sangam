@@ -449,7 +449,7 @@ def _parse_spoken_arithmetic(low: str) -> dict[str, Any] | None:
         r"(?:(?:calculate|compute|what is|what's)\s+)?"
         r"(?:split\s+(.+?)\s+(?:among|between)\s+(.+?)"
         r"|(.+?)\s+split\s+(?:among|between)\s+(.+?))"
-        r"(?:\s+(?:people|persons|friends))?", low)
+        r"(?:\s+(?:equal\s+)?(?:people|persons|friends|parts?))?", low)  # P51B93-B dictated among-parts
     if split:
         total = _number_value(split.group(1) or split.group(3))
         count = _number_value(split.group(2) or split.group(4))
@@ -628,7 +628,8 @@ def _parse_spoken_arithmetic(low: str) -> dict[str, Any] | None:
     # "subtract/deduct/remove 10% from 500", "take 10% off
     # 500", "add 18% gst to five hundred" (numeric worked).
     gst_incl = re.fullmatch(
-        r"(?:(?:calculate|compute|what is|what's)\s+)?(.+?)\s+"
+        r"(?:(?:calculate|compute|what is|what's)\s+)?"
+        r"(?:base price of\s+)?(.+?)\s+"  # P51B93-B base-price
         r"(?:(?:including|inclusive of)\s+(.+?)\s*(?:%|percent)"
         r"\s+gst|(?:including|inclusive of)\s+gst\s+"
         r"(?:at\s+)?(.+?)\s*(?:%|percent)|gst\s+included\s+at\s+"
@@ -667,6 +668,73 @@ def _parse_spoken_arithmetic(low: str) -> dict[str, Any] | None:
             return {"command": "calculate",
                     "expression": f"({amount}){sign}"
                                   f"(({rate}/100)*({amount}))"}
+        return None
+    # P51B93-B: split/divide-into-parts fell through while
+    # split-among answered ("split 500 into 4 parts", "500
+    # divided into 4 equal parts", bare "500 into 4 parts";
+    # dictated "split five hundred into four" was corrupted
+    # to "Split 500x4" by voice into-multiply). Apply/give
+    # discount and GST excluding/how-much/remove/without/
+    # base-price twins also fell through. Rate/amount must
+    # be stated; "remove 18% gst from 590" stays unguessed.
+    into_parts = re.fullmatch(
+        r"(?:(?:calculate|compute|what is|what's)\s+)?"
+        r"(?:(?:split|divide|share)\s+(.+?)\s+into\s+(.+?)"
+        r"|(.+?)\s+(?:divided|split)\s+into\s+(.+?)"
+        r"|(.+?)\s+into\s+(.+?)\s+(?:equal\s+)?parts?"
+        r"|share\s+([a-z].+?)\s+among\s+(.+?))"
+        r"(?:\s+(?:equal\s+)?(?:parts?|people|persons|friends))?",
+        low)
+    if into_parts:
+        g = [x for x in into_parts.groups() if x is not None]
+        total, count = _pct_operand(g[0]), _pct_operand(g[1])
+        if total is not None and count is not None \
+                and float(count) > 0:
+            return {"command": "calculate",
+                    "expression": f"({total})/({count})"}
+        return None
+    disc_verb = re.fullmatch(
+        r"(?:(?:calculate|compute|what is|what's)\s+)?"
+        r"(?:apply|give|get)\s+(.+?)\s*(?:%|percent)\s+discount"
+        r"\s+(?:to|on)\s+(.+)", low)
+    if disc_verb:
+        rate, amount = (_pct_operand(disc_verb.group(1)),
+                        _pct_operand(disc_verb.group(2)))
+        if amount is not None and rate is not None \
+                and 0 <= float(amount) <= 10**9 \
+                and 0 <= float(rate) <= 1000:
+            return {"command": "calculate",
+                    "expression": f"({amount})-(({rate}/100)*({amount}))"}
+        return None
+    gst_forms = re.fullmatch(
+        r"(?:(?:calculate|compute|what is|what's)\s+)?"
+        r"(?:(.+?)\s+(?:excluding|exclusive of)\s+"
+        r"(?:gst\s+(?:at\s+)?(.+?)\s*(?:%|percent)"
+        r"|(.+?)\s*(?:%|percent)\s+gst)"
+        r"|how much gst\s+(?:on|for)\s+(.+?)\s+at\s+(.+?)"
+        r"\s*(?:%|percent)"
+        r"|remove gst from\s+(.+?)\s+at\s+(.+?)\s*(?:%|percent)"
+        r"|(.+?)\s+without gst\s+at\s+(.+?)\s*(?:%|percent)"
+        r"|base price of\s+(.+?)\s+including\s+(.+?)"
+        r"\s*(?:%|percent)\s+gst)", low)
+    if gst_forms:
+        g = gst_forms.groups()
+        if g[0] is not None:
+            amount, rate, cmd = g[0], g[1] or g[2], "gst_calc"
+        elif g[3] is not None:
+            amount, rate, cmd = g[3], g[4], "gst_calc"
+        elif g[5] is not None:
+            amount, rate, cmd = g[5], g[6], "gst_reverse"
+        elif g[7] is not None:
+            amount, rate, cmd = g[7], g[8], "gst_reverse"
+        else:
+            amount, rate, cmd = g[9], g[10], "gst_reverse"
+        amount, rate = _pct_operand(amount), _pct_operand(rate)
+        if amount is not None and rate is not None \
+                and 0 <= float(amount) <= 10**9 \
+                and 0 <= float(rate) <= 1000:
+            return {"command": cmd, "rate": float(rate),
+                    "amount": float(amount)}
         return None
     # FIX45-B: "tip on 1000 at 10%" / "1000 par 20% discount"
     # / "1000 par 18% gst" fell through while the percent-first

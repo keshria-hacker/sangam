@@ -200,7 +200,13 @@ _SPOKEN: list[tuple[str, str]] = [
     # squared/cubed and degrees stayed words ("3 point 14",
     # "5 into 4", "30 degrees celsius"). Operand-guarded.
     (r"(?<=\d)\s+point\s+(?=\d)", "."),
-    (r"(?<=\d)\s+into\s+(?=\d)", "\u00d7"),
+    # P51B93-B: split/divide-into is division, not Indian-
+    # English into-multiply ("split 500 into 4" dictated
+    # "Split 500x4"); parts after into also guard it.
+    (r"\b(split|divide)\s+(\d[\d,]*(?:\.\d+)?)\s+into\s+(?=\d)",
+     r"\1 \2 among "),
+    (r"(?<=\d)\s+into\s+(?!\d+\s+(?:equal\s+)?parts?\b)(?=\d)",
+     "\u00d7"),
     (r"(?<=\d)\s+degrees?\s+celsius\b", "\u00b0C"),
     (r"(?<=\d)\s+degrees?\s+fahrenheit\b", "\u00b0F"),
     (r"(?<=\d)\s+degrees\b", "\u00b0"),
