@@ -10,6 +10,167 @@
    .slide-present-stage, narrow .sp-cats) were relocated with them.
    First-load source graph dropped from 462,211 B gz to under the
    455,000 B budget (measured in the seam commit). */
+/* P51B91-A: lazy-surface rules moved from style.css (Settings
+   long-term memory + voice/provider rows, Skills modal, Agent
+   teams, Compare/Arena, Learning mode — none match the first
+   screen). Inserted first so existing surfaces overrides still
+   win; generic .btn-sm stays in style.css. */
+/* ---------- Long-term Memory (settings) ---------- */
+.memory-stats{display:flex; gap:var(--space-7); flex-wrap:wrap; margin:var(--space-1) 0 var(--space-5);}
+.memory-stat{font-size:var(--text-meta); color:var(--text-tertiary);}
+.memory-stat strong{color:var(--text-primary); font-weight:600; margin-right:var(--space-2);}
+.memory-controls{display:flex; gap:var(--space-4); margin:var(--space-4) 0;}
+.memory-controls .provider-key-input{flex:1;}
+.memory-list{display:flex; flex-direction:column; gap:var(--space-3); max-height:280px; overflow-y:auto;}
+.memory-row{display:flex; align-items:flex-start; gap:var(--space-5); padding:var(--space-4) var(--space-5); background:var(--surface-raised); border:1px solid var(--border-soft); border-radius:var(--radius-sm);}
+.memory-row .memory-kind{font-size:var(--text-label); text-transform:uppercase; letter-spacing:.05em; padding:var(--space-1) var(--space-4); border-radius:var(--radius-pill); background:var(--surface-raised); color:var(--text-tertiary); flex-shrink:0; margin-top:var(--space-1);}
+.memory-row .memory-kind.semantic{color:var(--accent); border:1px solid rgba(var(--accent-rgb),.35);}
+.memory-row .memory-kind.procedural{color:var(--warning); border:1px solid var(--border);}
+.memory-row .memory-text{font-size:var(--text-meta); color:var(--text-secondary); flex:1; line-height:1.45;}
+.memory-row .memory-del{background:none; border:none; color:var(--text-tertiary); cursor:pointer; padding:var(--space-1) var(--space-3); font-size:var(--text-sm); flex-shrink:0;}
+.memory-row .memory-del:hover{color:var(--danger);}
+.memory-quote{display:block; margin-top:var(--space-1); color:var(--text-tertiary); font-size:var(--text-label);}
+.memory-more{margin-top:var(--space-4);}
+.memory-more summary{cursor:pointer; color:var(--text-secondary); font-size:var(--text-meta); padding:var(--space-2) 0;}
+.memory-empty{font-size:var(--text-meta); color:var(--text-tertiary); padding:var(--space-5) var(--space-1);}
+
+
+.voice-settings-row{display:flex; align-items:center; justify-content:space-between; gap:var(--space-6); margin-top:var(--space-5);}
+.voice-settings-row .switch-label{font-size:var(--text-sm); color:var(--text-secondary);}
+/* D-P4-A3 (F-P2-06): engine status is a short list, not run-on fragments. */
+.voice-status-list{list-style:none; margin:0 0 var(--space-4); padding:0; display:flex; flex-direction:column; gap:var(--space-1); font-size:var(--text-sm); color:var(--text-secondary);}
+.voice-status-list strong{color:var(--text-primary); font-weight:600;}
+/* P48-WAKE egress rows: plain list, hairline dividers, no cards. */
+.voice-egress-row{padding:var(--space-4) 0; border-top:1px solid var(--border-soft);}
+.voice-egress-row p{margin:0; font-size:var(--text-sm); color:var(--text-primary);}
+.voice-egress-row .settings-hint{margin-top:var(--space-1);}
+.provider-status-row{display:flex; align-items:center; gap:var(--space-5); padding:var(--space-5) var(--space-2); flex-wrap:wrap;}
+.provider-status-row .provider-dot{width:8px; height:8px;}
+.provider-status-row .provider-label{font-size:var(--text-sm); flex:1;}
+.provider-status-row .provider-state{font-size:var(--text-meta); color:var(--text-tertiary);}
+.provider-status-row .provider-state.online{color:var(--success);}
+.provider-status-row .provider-state.local{color:var(--warning);}
+/* FIX48-C: usable basis wraps key field to its own line on phones. */
+.provider-status-row > .provider-key-input{flex:1 1 12rem;}
+/* FIX48-C: scope so theme-name min-width holds. */
+.studio-row > .studio-name-input{min-width:min(12em,100%);}
+
+/* ---------- Skills Modal ---------- */
+.skills-search-wrap{
+  display:flex; align-items:center; gap:var(--space-4); background:var(--bg-elevated);
+  border:1px solid var(--border-soft); border-radius:var(--radius-md); padding:var(--space-5) var(--space-6);
+}
+.skills-search-wrap i{color:var(--text-tertiary); font-size:var(--text-meta);}
+.skills-search-wrap input{background:transparent; border:none; outline:none; width:100%; font-size:var(--text-sm); color:var(--text-primary);}
+.skill-card{
+  display:flex; align-items:center; gap:var(--space-4); padding:var(--space-4) var(--space-5); border-radius:var(--radius-sm);
+  background:transparent; border:1px solid transparent; font-size:var(--text-meta); color:var(--text-secondary);
+  text-align:left; transition:background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+.skill-card:hover{background:var(--bg-hover); color:var(--text-primary);}
+.skill-card.selected{background:rgba(var(--accent-rgb),.1); border-color:rgba(var(--accent-rgb),.3); color:var(--accent);}
+.skill-card span:first-child{flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+.skill-card span:nth-child(2){font-size:var(--text-label); color:var(--text-tertiary); white-space:nowrap;}
+.inv-auto,.inv-user,.inv-both{font-size:var(--text-label); font-weight:600; padding:var(--space-1) var(--space-3); border-radius:var(--radius-xs); white-space:nowrap;}
+.inv-auto{background:var(--success-soft); color:var(--success);}
+.inv-user{background:rgba(var(--accent-rgb),.15); color:var(--accent);}
+.inv-both{background:var(--warning-soft); color:var(--warning);}
+
+/* ---------- Skill packs ---------- */
+
+/* ---------- Agent teams ---------- */
+.teams-controls{display:flex; flex-direction:column; gap:var(--space-5);}
+.teams-results{
+  border-top:1px solid var(--border-soft); padding-top:var(--space-7); margin-top:var(--space-1);
+  display:flex; flex-direction:column; gap:var(--space-6);
+}
+.teams-results.hidden{display:none;}
+.teams-controls textarea{
+  background:var(--input-bg); border:1px solid var(--border-soft); border-radius:var(--radius-sm);
+  padding:var(--space-5) var(--space-6); font-size:var(--text-body); color:var(--text-primary); resize:vertical; min-height:64px;
+}
+.teams-controls textarea:focus:not(:focus-visible){outline:none; border-color:var(--accent);}
+.teams-controls .btn-primary{align-self:flex-end;}
+.team-synthesis h4,.team-specialists h4{font-size:var(--text-xs); text-transform:uppercase; letter-spacing:.05em; color:var(--text-tertiary); margin:0 0 var(--space-4);}
+.team-synthesis{padding-bottom:var(--space-3); border-bottom:1px solid var(--border-soft);}
+.team-synthesis [data-synth-body]:not(.assistant-response){white-space:pre-wrap; overflow-wrap:anywhere;}
+.team-error{color:var(--danger); font-size:var(--text-sm);}
+.teams-actions{display:flex; gap:var(--space-4); justify-content:flex-end;}
+.team-card{border:1px solid var(--border-soft); border-radius:var(--radius-sm); margin-bottom:var(--space-4); overflow:hidden;}
+.team-card-head{display:flex; align-items:center; gap:var(--space-5); padding:var(--space-4) var(--space-6); background:var(--surface-sunken); font-size:var(--text-sm);}
+.team-card-head strong{flex:1;}
+.team-card-status{font-size:var(--text-xs); color:var(--text-tertiary);}
+.team-card-status.team-done{color:var(--success);}
+.team-card-status.team-failed{color:var(--danger);}
+.team-card-status.team-stopped{color:var(--warning);}
+.team-card-actions{display:flex; gap:var(--space-3);}
+.team-card-body{padding:var(--space-4) var(--space-6); font-size:var(--text-sm); max-height:320px; overflow-y:auto; white-space:pre-wrap;}
+.team-card-body.assistant-response{white-space:normal;}
+/* P3-31: team mailbox + kanban board + live per-agent monitor. Sangam
+   tokens only; the board is a plain grid, no office-floor metaphor. */
+.teams-mailbox-board{display:flex; flex-direction:column; gap:var(--space-5); margin-top:var(--space-6); padding-top:var(--space-5); border-top:1px solid var(--border-soft);}
+.tm-agent-row{display:flex; align-items:end; gap:var(--space-4);}
+.tm-agent-row label{display:flex; flex-direction:column; gap:var(--space-2);}
+.tm-mailbox,.tm-board,.tm-monitor{display:flex; flex-direction:column; gap:var(--space-4);}
+.tm-mailbox-tabs{display:flex; gap:var(--space-3);}
+.tm-message{border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-4); margin-bottom:var(--space-3); display:flex; flex-direction:column; gap:var(--space-2);}
+.tm-message p{margin:0; white-space:pre-wrap;}
+.tm-send{display:flex; flex-direction:column; gap:var(--space-3);}
+.tm-board-cols{display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:var(--space-4);}
+.tm-board-col{border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-4); display:flex; flex-direction:column; gap:var(--space-3); min-width:0;}
+.tm-board-col h5{margin:0; font-size:var(--text-sm);}
+.tm-card{border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-3); display:flex; flex-direction:column; gap:var(--space-2); background:var(--surface-sunken);}
+.tm-card strong{overflow-wrap:anywhere;}
+.tm-monitor-table{width:100%; border-collapse:collapse; font-size:var(--text-sm);}
+.tm-monitor-table th,.tm-monitor-table td{padding:var(--space-3); border-bottom:1px solid var(--border-soft); text-align:left; vertical-align:middle;}
+.team-card-body:focus-visible{outline:2px solid var(--focus-ring); outline-offset:-2px;}
+.provider-health{font-size:var(--text-xs); padding:var(--space-1) var(--space-3); border-radius:var(--radius-pill);}
+
+/* ---------- Compare / Arena ---------- */
+.compare-tab{display:flex; flex-direction:column; gap:var(--space-8); padding:var(--space-8); max-width:1200px;}
+.compare-controls{display:flex; flex-direction:column; gap:var(--space-5);}
+.compare-controls textarea{background:var(--input-bg); border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-5) var(--space-6); font-size:var(--text-body); color:var(--text-primary); resize:vertical; min-height:64px;}
+.cmp-model-row{display:flex; gap:var(--space-4); align-items:center; flex-wrap:wrap;}
+.cmp-models{display:flex; gap:var(--space-4); flex-wrap:wrap;}
+.cmp-model-picker{display:flex; gap:var(--space-2); align-items:center;}
+.cmp-model-picker select{background:var(--input-bg); border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-3) var(--space-4); font-size:var(--text-sm); color:var(--text-primary); max-width:220px;}
+.cmp-actions{display:flex; gap:var(--space-4); justify-content:flex-end;}
+.cmp-results.hidden{display:none;}
+.cmp-grid{display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap:var(--space-6);}
+.cmp-card{border:1px solid var(--border-soft); border-radius:var(--radius-sm); overflow:hidden; display:flex; flex-direction:column;}
+.cmp-card-head{display:flex; align-items:center; gap:var(--space-4); padding:var(--space-4) var(--space-6); background:var(--surface-sunken); font-size:var(--text-sm);}
+.cmp-card-head strong{flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+.cmp-status{font-size:var(--text-xs); color:var(--text-tertiary);}
+.cmp-card-body{padding:var(--space-4) var(--space-6); font-size:var(--text-sm); max-height:400px; overflow-y:auto; white-space:pre-wrap; flex:1; min-height:120px;}
+.cmp-card-body.assistant-response{white-space:normal;}
+.cmp-card-body:focus-visible{outline:2px solid var(--focus-ring); outline-offset:-2px;}
+.cmp-card-foot{padding:var(--space-4) var(--space-6); border-top:1px solid var(--border-soft); display:flex; justify-content:flex-end;}
+.cmp-card-foot.hidden{display:none;}
+.cmp-arena{border-top:1px solid var(--border-soft); padding-top:var(--space-6);}
+.cmp-arena h4{font-size:var(--text-xs); text-transform:uppercase; letter-spacing:.05em; color:var(--text-tertiary); margin:0 0 var(--space-4);}
+.cmp-lb{width:100%; border-collapse:collapse; font-size:var(--text-sm);}
+.cmp-lb th,.cmp-lb td{padding:var(--space-3) var(--space-5); text-align:left; border-bottom:1px solid var(--border-soft);}
+.cmp-lb th{font-size:var(--text-xs); text-transform:uppercase; letter-spacing:.05em; color:var(--text-tertiary);}
+.cmp-lb tbody th{overflow-wrap:anywhere; text-transform:none; letter-spacing:normal;}
+.cmp-muted{font-size:var(--text-meta); color:var(--text-tertiary);}
+
+/* ---------- Learning mode ---------- */
+.learn-controls{display:flex; flex-wrap:wrap; gap:var(--space-5);}
+.learn-controls input{flex:1; min-inline-size:min(180px, 100%);}
+.learn-lesson{font-size:var(--text-body); line-height:1.6;}
+.learn-lesson h2{font-size:var(--text-base); margin:var(--space-6) 0 var(--space-3);}
+.study-markdown:not(.assistant-response){white-space:pre-wrap; overflow-wrap:anywhere;}
+.learn-answer{display:flex; flex-direction:column; gap:var(--space-5);}
+.learn-answer textarea{
+  background:var(--input-bg); border:1px solid var(--border-soft); border-radius:var(--radius-sm);
+  padding:var(--space-5) var(--space-6); font-size:var(--text-body); color:var(--text-primary); resize:vertical; min-height:56px;
+}
+.learn-answer textarea:focus:not(:focus-visible){outline:none; border-color:var(--accent);}
+.learn-answer .btn-secondary{align-self:flex-end;}
+.learn-feedback{border-top:1px solid var(--border-soft); padding-top:var(--space-5); font-size:var(--text-body); line-height:1.6;}
+.learn-feedback h4{font-size:var(--text-xs); text-transform:uppercase; letter-spacing:.05em; color:var(--text-tertiary); margin:0 0 var(--space-4);}
+
+
 /* FIX48 seam: lazy-surface rules moved from style.css (terminal/
    code-workspace, smart gateway, single-surface utilities).
    Inserted first so existing surfaces overrides still win;

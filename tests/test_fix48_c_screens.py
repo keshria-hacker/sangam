@@ -57,7 +57,8 @@ def _read(rel):
 
 
 def test_provider_key_and_theme_name_fields_wrap_not_squeeze():
-    css = _read("css/style.css")
+    # P51B91-A: provider/studio rows moved to the deferred sheet.
+    css = _read("css/surfaces.css")
     assert ".provider-status-row > .provider-key-input{flex:1 1 12rem;}" in css
     assert ".studio-row > .studio-name-input{min-width:min(12em,100%);}" in css
 
