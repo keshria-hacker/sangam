@@ -682,7 +682,9 @@ def stop_backend(proc, timeout: float = 5.0) -> None:
     # P51B58-D: garbage timeout raised inside wait and the
     # outer catch skipped kill (probed); calm default now.
     if isinstance(timeout, bool) or not isinstance(
-            timeout, (int, float)) or timeout <= 0:
+            timeout, (int, float)) or timeout <= 0 \
+            or timeout != timeout or abs(timeout) == float("inf"):
+        # P51B66-D: nan/inf timeout raised in wait, kill skipped (probed).
         timeout = 5.0
     try:
         if proc.poll() is not None:
@@ -2068,6 +2070,12 @@ def _slow_start_message(elapsed_s: float, log_tail: str) -> str:
 
 
 def _splash_status(window, text: str, kind: str = "progress") -> None:
+    # P51B66-D: garbage text/kind raised TypeError in json.dumps
+    # (probed); splash words are cosmetic, never break startup.
+    if not isinstance(text, str):
+        text = ""
+    if not isinstance(kind, str):
+        kind = "progress"
     _eval_js_async(
         window,
         "window.__sangamSplashStatus && "
