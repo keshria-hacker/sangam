@@ -153,9 +153,14 @@ def test_wiring_approval_and_routing():
     # need no per-tool entry (first-load headroom is 490 B).
     view = (_ROOT / "mainfiles/frontend/js/features/chat"
             / "message_view.js").read_text(encoding="utf-8")
-    assert "replaceAll('_', ' ')" in view
+    # P51B15-A: generic label splits _/- runs and upper-cases
+    # acronyms (PDF/API/...), superseding replaceAll('_', ' ').
+    assert r".replace(/[_-]+/g, ' ')" in view
     assert "data.undo || data.summary" in view
-    assert "run_automation_now:" not in view
+    # Later batches gave these plain explicit activity labels;
+    # the generic fallback above still covers future tools.
+    assert "run_automation_now: ['Running your automation'" in view
+    assert "update_automation: ['Updating your automation'" in view
 
 
 def test_update_automation_edit_undo_owner_scope(tmp_path,

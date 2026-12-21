@@ -646,6 +646,8 @@ def test_concurrent_crew_review_rerun_same_key_reruns_once(
                 return await crew_routes.add_review_notes(
                     "crew-p33",
                     crew_routes.ReviewNotesIn(**_notes_body("crew-race-1")),
+                    # Session request (no PAT bearer): rerun allowed.
+                    SimpleNamespace(headers={}),
                     db=db, user=SimpleNamespace(id=user_id))
 
         return await asyncio.gather(*(_attempt() for _ in range(4)))

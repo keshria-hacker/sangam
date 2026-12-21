@@ -152,8 +152,18 @@ def test_automation_run_now_failed_run_replays_not_reruns(
 
     client = _db_client(tmp_path, monkeypatch, "p32autofail.db")
     headers, _ = _auth(client)
-    # Chat automation with no message: a recorded failure.
-    auto_id = _make_chat_automation(client, headers, config={})
+    # Chat automation with no message: a recorded failure. FIX16
+    # refuses that shape at create, so seed it as a legacy row
+    # (pre-FIX16 rows still exist and must fail honestly on run).
+    auto_id = _make_chat_automation(client, headers)
+    async def _blank_config():
+        from backend.database import AsyncSessionLocal
+        from backend.models import Automation
+        async with AsyncSessionLocal() as db:
+            row = await db.get(Automation, auto_id)
+            row.config_json = "{}"
+            await db.commit()
+    _run(_blank_config())
     body = {"idempotency_key": "run-now-fail-1"}
     first = client.post(f"/api/automations/{auto_id}/run",
                         headers=headers, json=body)
