@@ -1,6 +1,6 @@
 """P51B62-F docs/122: ALL_GIVEN_LINKS re-verified 122 rows
 sequential 1-122, #117-122 name-only; HANDOVER re-based to
-batch 62 c81468c99, first-load 453,639/455,000."""
+batch 62 67926e4fa, first-load 453,639/455,000."""
 import re
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
@@ -9,9 +9,9 @@ HAND=(ROOT/"docs/planning/HANDOVER.md").read_text()
 def test_122_sequential():
     nums=[int(n) for n in re.findall(r"^\|\s*(\d+)\s*\|",LINKS,re.M)]
     assert nums==list(range(1,123))
-    assert "count stays 122" in LINKS and "c81468c99" in LINKS
+    assert "count stays 122" in LINKS and "67926e4fa" in LINKS
 def test_handover_current():
-    assert "c81468c99" in HAND and "batches 1–65" in HAND
-    assert "453,681 / 455,000" in HAND
+    assert "67926e4fa" in HAND and "batches 1–66" in HAND
+    assert "453,697 / 455,000" in HAND
     assert "729 Implemented / 4 Partially" in HAND
     assert "NO ZIP until near deadline" in HAND
