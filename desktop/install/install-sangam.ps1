@@ -119,7 +119,12 @@ $NeededFiles = @("Sangam.exe",
     "_internal\frontend\index.html",
     "_internal\frontend\assets\logo.png",
     "_internal\frontend\assets\icon-512.png",
-    "_internal\Sangam.ico")
+    "_internal\Sangam.ico",
+    "_internal\backend\teams\personas\divisions.json",
+    "_internal\backend\setup_presets\coder.json",
+    "_internal\backend\skills\packs\engineering\pack.yaml",
+    "_internal\backend\skills\template-skill\SKILL.md",
+    "_internal\backend\response_quality\common_words.txt")
 
 $LogLines = New-Object System.Collections.Generic.List[string]
 function Write-Log([string]$Message) {
@@ -794,6 +799,45 @@ try {
         (Get-Item -LiteralPath $Uninstaller -Force).Length -eq 0) {
         Fail "the uninstaller arrived empty in $InstallDir, so Sangam was not registered."
     }
+
+    # --- The installed app must really start -------------------------
+    # P51B91-D: the build runs Sangam.exe --check, but the copy
+    # was only proved by total size. Run the INSTALLED exe's own
+    # start check (no window) before shortcuts/registration call
+    # this Done; its output goes in install.log either way, so a
+    # WebView2-absent line is never lost. Data is already back
+    # in place and is not touched by the check beyond the
+    # startup-log line a first open would write anyway.
+    Write-Log "Checking the installed app really starts (Sangam.exe --check)..."
+    $CheckOut = Join-Path $env:TEMP ("sangam-check-" + [Guid]::NewGuid().ToString("N") + ".out")
+    $CheckErr = Join-Path $env:TEMP ("sangam-check-" + [Guid]::NewGuid().ToString("N") + ".err")
+    $CheckFailure = $null
+    try {
+        $Check = Start-Process -FilePath $InstalledExe -ArgumentList "--check" `
+            -WorkingDirectory $InstallDir -PassThru -WindowStyle Hidden `
+            -RedirectStandardOutput $CheckOut -RedirectStandardError $CheckErr
+        # Cache the handle: ExitCode can read empty after
+        # WaitForExit in Windows PowerShell 5.1 (build lesson).
+        $null = $Check.Handle
+        if (-not $Check.WaitForExit(60000)) {
+            try { $Check.Kill() } catch { }
+            $CheckFailure = "the installed Sangam.exe did not finish its start check within 60 seconds, so the install is not finished. Your data was kept. Run this installer again; if it keeps happening, send install.log for help"
+        } elseif ($Check.ExitCode -ne 0) {
+            $CheckFailure = "the installed Sangam.exe failed its start check (exit code $($Check.ExitCode)), so the install is not finished. Your data was kept. Run this installer again; if it keeps happening, send install.log for help"
+        }
+    } catch {
+        $CheckFailure = "the installed Sangam.exe could not be run for its start check ($($_.Exception.Message)), so the install is not finished. Your data was kept. Run this installer again; if it keeps happening, send install.log for help"
+    }
+    foreach ($CheckFile in @($CheckOut, $CheckErr)) {
+        if (Test-Path -LiteralPath $CheckFile) {
+            foreach ($CheckLine in @(Get-Content -LiteralPath $CheckFile -ErrorAction SilentlyContinue)) {
+                Write-Log "  check: $CheckLine"
+            }
+            Remove-Item -LiteralPath $CheckFile -Force -ErrorAction SilentlyContinue
+        }
+    }
+    if ($CheckFailure) { Fail $CheckFailure }
+    Write-Log "Start check passed."
 
     # --- Shortcuts: Desktop + Start menu (Search finds Sangam) --------
     # IconLocation points at the installed exe's own icon (the

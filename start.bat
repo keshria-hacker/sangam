@@ -15,8 +15,16 @@ rem Probe first, prefer 3.12, and only fall back when the
 rem launcher truly has nothing to run - a real start.py
 rem failure is shown, never retried under another Python.
 py -3.12 -c "pass" >nul 2>nul
-if errorlevel 1 goto :py_any
+if errorlevel 1 goto :py_311
 py -3.12 start.py
+goto :started
+:py_311
+rem 3.11 is supported too: without this probe, a machine with
+rem only 3.11 plus a too-new default went straight to the
+rem too-new one and Sangam refused to start (P51B91-D).
+py -3.11 -c "pass" >nul 2>nul
+if errorlevel 1 goto :py_any
+py -3.11 start.py
 goto :started
 :py_any
 py -3 -c "pass" >nul 2>nul

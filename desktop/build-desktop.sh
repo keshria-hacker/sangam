@@ -17,6 +17,14 @@ cd "$(dirname "$0")/.."
 PRESERVE_DIR="dist/.sangam-preserved"
 restore_user_data() {
   local failed=0
+  # Never restore through a symlink (the refusal below exits
+  # through this trap): data stays in the preserve folder.
+  if [ -L dist/Sangam ] || [ -L "$PRESERVE_DIR" ]; then
+    if [ -e "$PRESERVE_DIR/SangamData" ] || [ -e "$PRESERVE_DIR/.env" ]; then
+      echo "WARNING: your data is safe in $PRESERVE_DIR - move SangamData and .env into dist/Sangam yourself once the symlink is gone."
+    fi
+    return 1
+  fi
   if [ -d "$PRESERVE_DIR" ]; then
     mkdir -p dist/Sangam || failed=1
     for item in SangamData .env; do
@@ -36,6 +44,27 @@ restore_user_data() {
   return $failed
 }
 trap restore_user_data EXIT
+# P51B91-D parity with the Windows build: a symlinked dist/Sangam
+# (or preserve folder) would make preserve/packaging delete
+# through the link into its target, and rebuilding while Sangam
+# runs from dist moves its live data aside under it. Refuse both
+# plainly, before anything moves. (A symlink INSIDE dist is safe
+# on Linux: the packager unlinks the link itself.)
+for link_path in dist/Sangam "$PRESERVE_DIR"; do
+  if [ -L "$link_path" ]; then
+    echo "BUILD FAILED: $link_path is a symlink, which a normal build never has, so packaging was stopped before anything was deleted through it. Move that link away yourself, then run this again."
+    exit 1
+  fi
+done
+if command -v pgrep >/dev/null 2>&1; then
+  for pid in $(pgrep -x Sangam 2>/dev/null || true); do
+    exe_path="$(readlink "/proc/$pid/exe" 2>/dev/null || true)"
+    if [ "$exe_path" = "$PWD/dist/Sangam/Sangam" ]; then
+      echo "BUILD FAILED: Sangam is running from dist/Sangam. Close the Sangam window, then run this again."
+      exit 1
+    fi
+  done
+fi
 if [ -e dist/Sangam/SangamData ] || [ -e dist/Sangam/.env ]; then
   echo "Keeping your SangamData and .env safe during the rebuild..."
   mkdir -p "$PRESERVE_DIR"
@@ -54,7 +83,14 @@ if ! command -v python3 >/dev/null 2>&1; then
   echo "BUILD FAILED: Python 3 was not found. Install Python 3.12, then run this again."
   exit 1
 fi
-PYVER="$(python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])')"
+# A python3 that exists but does not run used to exit silently
+# under set -e (the Windows build learned to say "damaged"
+# plainly in P51B86-D; Linux never did).
+PYVER="$(python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])' 2>/dev/null)" || PYVER=""
+if [ -z "$PYVER" ]; then
+  echo "BUILD FAILED: Python 3 was found but does not run. Reinstall Python 3.12, then run this again."
+  exit 1
+fi
 case "$PYVER" in
   3.11|3.12) echo "Python found: $PYVER" ;;
   *) echo "BUILD FAILED: Python $PYVER cannot build Sangam (pinned packages). Install Python 3.12, then run this again."; exit 1 ;;
@@ -69,12 +105,26 @@ fi
 # pinned packages cannot build with (the Windows build checks this;
 # the system-python check above never sees the venv). Check the
 # interpreter that will actually build.
-VENV_PYVER="$(venv-desktop/bin/python -c 'import sys; print("%d.%d" % sys.version_info[:2])')"
+VENV_PYVER="$(venv-desktop/bin/python -c 'import sys; print("%d.%d" % sys.version_info[:2])' 2>/dev/null)" || VENV_PYVER=""
+if [ -z "$VENV_PYVER" ]; then
+  echo "BUILD FAILED: the existing venv-desktop folder is damaged - its Python does not run. Delete the venv-desktop folder, then run this again."
+  exit 1
+fi
 echo "Build environment Python: $VENV_PYVER"
 case "$VENV_PYVER" in
   3.11|3.12) ;;
   *) echo "BUILD FAILED: the existing venv-desktop uses Python $VENV_PYVER, which cannot build Sangam. Delete the venv-desktop folder, then run this again."; exit 1 ;;
 esac
+
+# Enough free disk for venv + build + dist (Windows parity).
+FREE_KB="$(df -Pk . 2>/dev/null | awk 'NR==2 {print $4}')"
+if [ -n "$FREE_KB" ]; then
+  echo "Free disk space: $((FREE_KB / 1048576)) GB"
+  if [ "$FREE_KB" -lt 4194304 ]; then
+    echo "BUILD FAILED: only $((FREE_KB / 1048576)) GB free on this drive. The build needs about 4 GB. Free some space, then run this again."
+    exit 1
+  fi
+fi
 
 echo "Installing Sangam + desktop packages (first build takes a while)..."
 # Optional self-upgrade: an offline rebuild with packages
@@ -104,7 +154,12 @@ fi
 for needed in dist/Sangam/_internal/frontend/index.html \
               dist/Sangam/_internal/frontend/assets/logo.png \
               dist/Sangam/_internal/frontend/assets/icon-512.png \
-              dist/Sangam/_internal/Sangam.ico; do
+              dist/Sangam/_internal/Sangam.ico \
+              dist/Sangam/_internal/backend/teams/personas/divisions.json \
+              dist/Sangam/_internal/backend/setup_presets/coder.json \
+              dist/Sangam/_internal/backend/skills/packs/engineering/pack.yaml \
+              dist/Sangam/_internal/backend/skills/template-skill/SKILL.md \
+              dist/Sangam/_internal/backend/response_quality/common_words.txt; do
   if [ ! -f "$needed" ]; then
     echo "BUILD FAILED: dist/Sangam is incomplete (missing $needed)."
     exit 1
