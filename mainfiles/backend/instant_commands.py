@@ -131,7 +131,10 @@ _SCALES = {"shankh": 10**17, "padma": 10**15, "neel": 10**13,
            "trillion": 10**12, "kharab": 10**11,
            "billion": 10**9, "arab": 10**9, "million": 10**6,
            "crore": 10_000_000, "lakh": 100_000, "lac": 100_000,
-           "thousand": 1_000, "hundred": 100}
+           # P51B78-B: "50 hazaar plus 50 hazaar" / "5 sau plus
+           # 5 sau" fell through while the jama twins answered.
+           "thousand": 1_000, "hazaar": 1_000, "hazar": 1_000,
+           "hundred": 100, "sau": 100}
 
 
 def _word_number(tokens: list[str], i: int) -> tuple[int, int] | None:
@@ -154,7 +157,7 @@ def _word_number(tokens: list[str], i: int) -> tuple[int, int] | None:
     def under_thousand(j: int) -> tuple[int, int] | None:
         head = under_hundred(j)
         if head and head[0] < 10 and head[1] < len(tokens) \
-                and tokens[head[1]] == "hundred":
+                and tokens[head[1]] in ("hundred", "sau"):
             value, j = head[0] * 100, head[1] + 1
             if j < len(tokens) and tokens[j] == "and":
                 j += 1
@@ -168,7 +171,8 @@ def _word_number(tokens: list[str], i: int) -> tuple[int, int] | None:
     total, j, seen = 0, i, False
     for scale_word in ("shankh", "padma", "neel", "trillion",
                        "kharab", "billion", "arab", "million",
-                       "crore", "lakh", "lac", "thousand"):
+                       "crore", "lakh", "lac", "thousand",
+                       "hazaar", "hazar"):
         group = under_thousand(j)
         if group and group[1] < len(tokens) \
                 and tokens[group[1]] == scale_word:
@@ -208,6 +212,10 @@ def _normalise_word_numbers(low: str) -> str:  # noqa: PLR0912
     # P51B77-B: money marks add no value ("₹1 lakh plus ₹50
     # thousand", "500 rupees plus 300 rupees" fell through).
     tokens = [t.lstrip("₹$") for t in tokens]
+    # P51B78-B: invoice "500/- plus 300/-" fell through while
+    # "500 rupees plus 300 rupees" answered; /- adds no value.
+    tokens = [t[:-2] if t.endswith("/-") and len(t) > 2 else t
+              for t in tokens]
     tokens = [t for t in tokens if t not in (
         "₹", "rupees", "rupee", "rupaye", "रुपये", "रुपए")]
     allowed = (set(_ONES) | set(_TENS) | set(_SCALES) |
@@ -257,8 +265,40 @@ def _normalise_word_numbers(low: str) -> str:  # noqa: PLR0912
                 value = _fmt_num(float(raw[:-1]) * 1_000)
                 i += 1
             elif i + 1 < len(tokens) and tokens[i + 1] in _SCALES:
-                value = _fmt_num(float(raw) * _SCALES[tokens[i + 1]])
+                # P51B78-B: compound "1 lakh 50 thousand plus
+                # 50 thousand" normalised to the broken
+                # expression "100000 50000 + 50000" ("I cannot
+                # calculate that") while the word twin answered
+                # 200000. Merge descending digit+scale parts
+                # (optional "and" between) and a bare tail
+                # smaller than the last scale ("1 lakh 500").
+                total = float(raw) * _SCALES[tokens[i + 1]]
+                last_scale = _SCALES[tokens[i + 1]]
                 i += 2
+                while True:
+                    j = i + 1 if tokens[i:i + 1] == ["and"] else i
+                    if j + 1 < len(tokens) and re.fullmatch(
+                            r"[0-9][0-9,]*(?:\.[0-9]+)?",
+                            tokens[j]) and tokens[j + 1] in _SCALES \
+                            and _SCALES[tokens[j + 1]] < last_scale:
+                        total += (float(tokens[j].replace(",", ""))
+                                  * _SCALES[tokens[j + 1]])
+                        last_scale = _SCALES[tokens[j + 1]]
+                        i = j + 2
+                        continue
+                    if j < len(tokens) and re.fullmatch(
+                            r"[0-9][0-9,]*(?:\.[0-9]+)?",
+                            tokens[j]) and float(
+                                tokens[j].replace(",", "")) \
+                            < last_scale and (
+                                j + 1 >= len(tokens) or tokens[j + 1]
+                                in ("plus", "minus", "times",
+                                    "divided", "multiplied", "of",
+                                    "percent")):
+                        total += float(tokens[j].replace(",", ""))
+                        i = j + 1
+                    break
+                value = _fmt_num(total)
             else:
                 value, i = raw, i + 1
         else:
@@ -280,6 +320,17 @@ def _normalise_word_numbers(low: str) -> str:  # noqa: PLR0912
         out.append(("-" if negate else "") + value)
         negate = False
     if negate:
+        return low
+    # P51B78-B: adjacent numbers left over ("1 lakh 2 lakh
+    # plus 1", ascending/malformed) would become a broken
+    # expression the calculator refuses; fall through whole
+    # instead of answering "I cannot calculate that".
+    def _is_num(tok):
+        return bool(re.fullmatch(r"-?[0-9][0-9.]*(?:%|k)?", tok))
+    if any(_is_num(out[k]) and (_is_num(out[k + 1]) or (
+            out[k + 1] == "and" and k + 2 < len(out)
+            and _is_num(out[k + 2])))
+           for k in range(len(out) - 1)):
         return low
     return f"{prefix} " + " ".join(out)
 
@@ -1009,6 +1060,22 @@ def _parse_spoken_arithmetic(low: str) -> dict[str, Any] | None:
         if a is not None and b is not None and expr:
             return {"command": "calculate", "expression": expr}
         return None
+    # P51B78-B (b77 remaining): verbless "50 thousand from
+    # 1 lakh" fell through while "subtract 50 thousand from
+    # 1 lakh" answered; "take/deduct … from" and "… less
+    # than …" are the same spoken subtraction. Both sides
+    # must be whole numbers, so ordinary chat ("50 thousand
+    # from Delhi") still falls through.
+    from_sub = re.fullmatch(
+        r"(?:(?:calculate|compute|what is|what's)\s+)?"
+        r"(?:(?:take|deduct|remove)\s+)?(.+?)"
+        r"\s+(?:deducted\s+from|from|less\s+than)\s+(.+)", low)
+    if from_sub:
+        a = _number_value(from_sub.group(1))
+        b = _number_value(from_sub.group(2))
+        if a is not None and b is not None:
+            return {"command": "calculate",
+                    "expression": f"({b})-({a})"}
     if listing:
         spaced = listing.group(2).split()
         # P51B77-B: "average of 1 lakh 2 lakh" — pair digit+scale
@@ -1173,7 +1240,11 @@ _HINDI_FRACTIONS = {"dedh": 1.5, "डेढ़": 1.5, "dhai": 2.5,
                     # P51B77-B: aadha/आधा missing, so "aadha
                     # lakh jama aadha lakh" fell through while
                     # dedh/sava twins answered.
-                    "aadha": 0.5, "आधा": 0.5}
+                    "aadha": 0.5, "आधा": 0.5,
+                    # P51B78-B: pauna/पौना (three-quarters,
+                    # before a scale) fell through while the
+                    # paune/पौने spelling answered.
+                    "pauna": 0.75, "पौना": 0.75}
 
 
 def _fmt_num(value: float) -> str:
@@ -1638,6 +1709,8 @@ def _number_value(rest: str) -> str | None:  # noqa: PLR0911, PLR0912
     rest = re.sub(
         r"\s*(?:₹|rupees?|rupaye|rupya|dollars?|euros?|pounds?|"
         r"रुपये|रुपए|रुपया|only|matra|मात्र)$", "", rest)
+    # P51B78-B: invoice "500/-" operand ("500/- plus 300/-").
+    rest = re.sub(r"/-$", "", rest.strip()).strip()
     if re.fullmatch(r"-?[0-9][0-9,]*(?:\.[0-9]+)?", rest):
         return rest.replace(",", "")
     digit_scale = re.fullmatch(
@@ -1675,6 +1748,14 @@ def _number_value(rest: str) -> str | None:  # noqa: PLR0911, PLR0912
         head = _number_value(tokens[i]) if i + 1 < len(tokens) \
             and tokens[i + 1] in _SCALES else None
         if head is None:
+            # P51B78-B: bare tail "1 lakh 500" (smaller than
+            # the last scale) is part of the compound.
+            if parts and i == len(tokens) - 1:
+                tail = _number_value(tokens[i])
+                if tail is not None and float(tail) < last:
+                    parts.append(float(tail))
+                    i += 1
+                    break
             return None
         scale = _SCALES[tokens[i + 1]]
         if last is not None and scale >= last:
@@ -4062,7 +4143,7 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     # kitne minute", "aadha ghanta kitne minute") fell
     # through while digit forms answered instantly.
     unit_word48h = re.fullmatch(
-        r"(aadha|dedh|dhai|आधा|डेढ़|ढाई|sava|सवा|paune|पौने|"
+        r"(aadha|dedh|dhai|pauna|आधा|डेढ़|ढाई|पौना|sava|सवा|paune|पौने|"
         # P51B14-B: "sade teen ghante kitne minute" — the
         # typed spelling of साढ़े was missing here too.
         r"sadhe|sade|saadhe|साढ़े|ek|do|teen|chaar|paanch|"
@@ -4082,6 +4163,7 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     if unit_word48h:
         _head48h = {"aadha": 0.5, "आधा": 0.5, "dedh": 1.5,
                     "डेढ़": 1.5, "dhai": 2.5, "ढाई": 2.5,
+                    "pauna": 0.75, "पौना": 0.75,
                     "ek": 1, "एक": 1, "do": 2, "दो": 2,
                     "teen": 3, "तीन": 3, "chaar": 4, "चार": 4,
                     "paanch": 5, "पाँच": 5}
@@ -5667,6 +5749,27 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
         return {"command": "paise_calc", "amount": vals[0],
                 "to_rupees": groups[3] is not None
                 or groups[4] is not None}
+    # P51B78-B: bare kitne paise ask without "mein" ("100
+    # paise kitne rupaye", "ek rupaya kitne paise", "सौ पैसे
+    # कितने रुपये") fell through while the mein twin answered.
+    paise_kitne = re.fullmatch(
+        r"(.+?) (paise|पैसे|rupees?|rupaye|rupaya|rupya|rupay|"
+        r"रुपये|रुपए|रुपया) (?:kitne|कितने) (paise|पैसे|"
+        r"rupees?|rupaye|rupaya|rupya|rupay|रुपये|रुपए|रुपया)"
+        r"(?: (?:hote hain|hote hai|hain|hai|होते हैं|हैं|है))?",
+        low)
+    if paise_kitne and (paise_kitne.group(2) in ("paise", "पैसे")) \
+            != (paise_kitne.group(3) in ("paise", "पैसे")):
+        amount = _number_value(paise_kitne.group(1))
+        if amount is None:
+            hindi = _hindi_number_phrase(
+                paise_kitne.group(1).split())
+            amount = _fmt_num(hindi) if hindi is not None else None
+        if amount is not None:
+            return {"command": "paise_calc",
+                    "amount": float(amount),
+                    "to_rupees": paise_kitne.group(2)
+                    in ("paise", "पैसे")}
     pick_num = re.fullmatch(
         r"pick a number (?:between )?(-?\d+) (?:to|and) (-?\d+)",
         low)
@@ -8811,6 +8914,22 @@ async def run_instant_command(  # noqa: PLR0911, PLR0912, PLR0915 — one branch
                 f"numbers is "
                 f"{_money(plan['value'] * plan['scale'])}.")
         if command == "currency_live_rate":
+            # P51B78-B (b77 remaining): "100 rupees in
+            # rupees" answered live-rate-needed; same
+            # currency is the plain identity, no rate needed.
+            _alias = {"inr": "rupees", "rupee": "rupees",
+                      "usd": "dollars", "dollar": "dollars",
+                      "eur": "euros", "euro": "euros",
+                      "gbp": "pounds", "pound": "pounds",
+                      "aed": "dirhams", "dirham": "dirhams"}
+            _from = _alias.get(plan["from"], plan["from"])
+            _to = _alias.get(plan["to"], plan["to"])
+            if _from == _to:
+                return _result(
+                    command,
+                    f"{plan['amount']} {_from} is "
+                    f"{plan['amount']} {_to} — same currency, "
+                    "so no exchange rate is needed.")
             return _result(
                 command,
                 f"{plan['amount']} {plan['from']} to "

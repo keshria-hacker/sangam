@@ -153,7 +153,10 @@ _NUMBER_CLEAN_RE = re.compile(
 # way a Hindi speaker says it. A scale or rupee word must
 # follow, so plain words still never count.
 _FRACTION_WORDS = {"dedh": 1.5, "डेढ़": 1.5, "dhai": 2.5,
-                   "ढाई": 2.5, "aadha": 0.5, "आधा": 0.5}
+                   "ढाई": 2.5, "aadha": 0.5, "आधा": 0.5,
+                   # P51B78-B: pauna/पौना (0.75 before a scale)
+                   # typed text / #VALUE! while paune counted.
+                   "pauna": 0.75, "पौना": 0.75}
 _FRACTION_OFFSETS = {"paune": -0.25, "पौने": -0.25,
                      # P51B14-B: "sade teen lakh" / "saadhe teen
                      # lakh" (how साढ़े is actually typed) typed
@@ -185,7 +188,7 @@ _FRACTION_SCALES = {"lakh": 100_000, "lac": 100_000,
                     "trillion": 10**12,
                     "हजार": 1_000, "हज़ार": 1_000}
 _FRACTION_AMOUNT_RE = re.compile(
-    r"^(dedh|dhai|aadha|डेढ़|ढाई|आधा|sava|सवा|paune|पौने|"
+    r"^(dedh|dhai|aadha|pauna|डेढ़|ढाई|आधा|पौना|sava|सवा|paune|पौने|"
     r"sadhe|sade|saadhe|साढ़े)"
     r"(?:\s+(\S+))?"
     r"(?:\s+(lakh|lac|crore|arab|kharab|neel|padma|shankh|million|billion|trillion|hazaar|hazar|thousand|sau|hundred|"
