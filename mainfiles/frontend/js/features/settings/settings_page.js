@@ -64,7 +64,7 @@ async function renderModelCatalogSection(host) {
 const CUSTOM_SECTIONS = [
   { id: 'profile', category: 'general', label: 'Profile & password', render: renderProfileSection,
     description: 'Display name, avatar, bio and change password.',
-    terms: 'profile display name avatar photo bio password change account your name picture' },
+    terms: 'profile display name avatar photo bio password change account your name picture username' },
   { id: 'language', category: 'general', label: 'Language', render: renderLanguageSection,
     description: 'Choose your language — all 22 scheduled languages of India, with honest translation coverage.',
     terms: 'language reply language answer language hindi bangla bengali tamil telugu marathi gujarati kannada malayalam punjabi odia assamese urdu sanskrit nepali sindhi konkani maithili dogri santali kashmiri manipuri bodo bhasha rtl direction' },
@@ -159,7 +159,7 @@ const CUSTOM_SECTIONS = [
   // P7-2: personal API tokens + TOTP two-factor authentication.
   { id: 'security', category: 'privacy', label: 'Security', render: renderSecuritySection,
     description: 'Create scoped API tokens for scripts and turn on two-factor authentication.',
-    terms: 'security your sangam key gateway base url openai api tokens personal access token pat totp two factor 2fa authenticator recovery codes model aliases' },
+    terms: 'security your sangam key gateway base url openai api tokens personal access token pat totp otp one time code two factor 2fa authenticator recovery codes model aliases' },
   // P7-14: personal distribution — publish/embed/packages/annotation evals.
   { id: 'distribution', category: 'privacy', label: 'Sharing & distribution', render: renderDistributionSection,
     description: 'Publish pages, embed chat on your site, share agent/prompt/notebook packages, run annotation evals.',
@@ -296,7 +296,7 @@ const CUSTOM_CONTROLS = {
     ['Web search test query', 'Enter a sample query to test the configured search provider.', '[data-search-query]', 'sample test connection'],
   ],
   'theme-tokens': [
-    ['Theme (Paper or Ink)', 'Light Paper, dark Ink, System, High contrast or OLED — in Design your Sangam.', '[data-design-key="theme"]', 'dark mode light paper ink appearance look'],
+    ['Theme (Paper or Ink)', 'Light Paper, dark Ink, System, High contrast or OLED — in Design your Sangam.', '[data-design-key="theme"]', 'dark mode light paper ink appearance look night night mode'],
     ['Accent colour', 'The accent used for controls and links — in Design your Sangam.', '[data-accent-picker]', 'color colour accent'],
     ['Saved themes & ready looks', 'Save your whole look, or apply a ready one — in Design your Sangam.', '[data-saved-name]', 'saved themes presets look design'],
     ['Reset design to Sangam default', 'Undo your design choices and return to the Sangam look — in Design your Sangam.', '[data-appearance-reset-all]', 'reset default look design undo'],
@@ -310,8 +310,11 @@ const CUSTOM_CONTROLS = {
   ],
   profile: [
     ['Change password', 'Change your password in Profile & password.', '[data-pw-current]', 'password change'],
-    ['Display name & avatar', 'Your name and picture on your messages.', '[data-profile-name]', 'profile display name avatar photo bio'],
+    ['Display name & avatar', 'Your name and picture on your messages.', '[data-profile-name]', 'profile display name avatar photo bio username change name'],
     ['Sign out', 'Sign out of Sangam on this device — in Profile & password.', '[data-profile-signout]', 'sign out logout log out'], 
+  ],
+  backups: [
+    ['Back up now', 'Save a copy of your data now, or check a copy can be restored.', '[data-backup-run]', 'backup now run snapshot restore'],
   ],
   devices: [
     ['Device name for pairing', 'Name another device before starting pairing, in the Link your phone card.', '[data-pair-name]', 'phone laptop'],
@@ -319,6 +322,21 @@ const CUSTOM_CONTROLS = {
     ['Revoke all paired devices', 'End access for all devices paired to this Sangam server.', '[data-revoke-all]'],
   ],
 };
+
+// P51B91-C: the header actions are real settings controls, but they
+// sat above the search results unsearchable — "reset settings",
+// "export settings" and "import settings" returned nothing. They
+// are search results now; choosing one only focuses the header
+// button, so Reset still asks first and Export/Import still start
+// from the user's own press, never from a search click.
+const HEADER_ACTIONS = [
+  ['Export settings', 'Download a copy of your settings (JSON file).', '#spExport',
+    'export settings download copy json save settings'],
+  ['Import settings', 'Bring back settings from a copy you exported.', '#spImportBtn',
+    'import settings restore copy json upload load settings'],
+  ['Reset all settings', 'Reset all settings to their defaults. Asks first.', '#spResetAll',
+    'reset settings reset all defaults default clear settings'],
+];
 
 function isChanged(def) {
   const v = getSetting(def.key);
@@ -791,6 +809,31 @@ export function renderSettingsPage(bodyEl) {
     return row;
   }
 
+  function headerResult([label, description, selector]) {
+    const row = document.createElement('div');
+    row.className = 'sp-setting-row';
+    const info = document.createElement('div');
+    info.className = 'sp-setting-info';
+    const title = document.createElement('button');
+    title.type = 'button';
+    title.className = 'btn-secondary btn-sm';
+    title.textContent = label;
+    title.addEventListener('click', () => {
+      const target = bodyEl.querySelector(selector);
+      target?.scrollIntoView({ block: 'nearest' });
+      target?.focus({ preventScroll: true });
+    });
+    const desc = document.createElement('p');
+    desc.className = 'sp-setting-desc';
+    desc.textContent = description;
+    const badge = document.createElement('span');
+    badge.className = 'sp-cat-badge';
+    badge.textContent = 'Settings';
+    info.append(title, desc, badge);
+    row.append(info);
+    return row;
+  }
+
   function renderList(targetSectionId) {
     listRevision++;
     listEl.dataset.category = query ? 'search' : activeCategory;
@@ -823,8 +866,13 @@ export function renderSettingsPage(bodyEl) {
         && matchesSettingsQuery(query, [
           section.label, section.description, section.terms, catLabel(section.category),
         ]));
+      // Label/terms only: Import's description ("settings from a
+      // copy you exported") made it a hit for "export settings".
+      const headerActions = HEADER_ACTIONS.filter(([label, , , terms]) =>
+        matchesSettingsQuery(query, [label, terms]));
       const search = query;
-      const baseCount = defs.length + sections.length + controls.length;
+      const baseCount = defs.length + sections.length + controls.length
+        + headerActions.length;
       titleEl.textContent = 'Search results';
       const hintEl = bodyEl.querySelector('#spCatHint');
       if (hintEl) hintEl.textContent = 'Each result goes to the one place that setting lives.';
@@ -853,6 +901,9 @@ export function renderSettingsPage(bodyEl) {
       const score = (label, terms, desc) =>
         hit(label) ? 3 : hit(terms) ? 2 : hit(desc) ? 1 : 0;
       const ranked = [
+        ...headerActions.map((action) => ({
+          el: headerResult(action),
+          s: score(action[0], action[3], action[1]) })),
         ...controls.map(({ section, control }) => ({
           el: sectionResult(section, control),
           s: score(control[0], control[3], control[1]) })),

@@ -614,6 +614,10 @@ const SEARCH_SYNONYMS = {
   zoom: ['font', 'size', 'scale'], apikey: ['api'],
   mute: ['notification', 'sound'], volume: ['sound'],
   rate: ['speech', 'speed'],
+  // P51B91-C: "vibration" never prefix-matches "Vibrate" in the
+  // Haptic description; "incognito" is Temporary (no-save) chat.
+  vibration: ['haptic', 'vibrate'], buzz: ['haptic', 'vibrate'],
+  incognito: ['temporary'],
 };
 
 const SEARCH_FILLER = new Set(['about', 'the', 'a', 'an', 'to', 'of',
