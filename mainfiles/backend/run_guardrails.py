@@ -2940,6 +2940,22 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "Publishing to a live site or store "
         "— confirm first.",
     ),
+    (
+        # P51B65-E: Intercom contact, Mailchimp member,
+        # ConvertKit subscribe, Klaviyo profile, Brevo contact
+        # POSTs were allow (probed) — add people to owner's
+        # audience/customer lists, mail can follow.
+        "shell-guard/message-spend-b65",
+        re.compile(
+            r"\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:api\.intercom\.io/contacts|[^/\s]+\.api\.mailchimp\.com/3\.0/lists/[^/\s]+/members|api\.convertkit\.com/v3/forms/[^/\s]+/subscribe|a\.klaviyo\.com/api/profiles|api\.brevo\.com/v3/contacts)\b"
+            r"[^;&|]*(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)[^;&|]*"
+            r"(?:api\.intercom\.io/contacts|[^/\s]+\.api\.mailchimp\.com/3\.0/lists/[^/\s]+/members|api\.convertkit\.com/v3/forms/[^/\s]+/subscribe|a\.klaviyo\.com/api/profiles|api\.brevo\.com/v3/contacts)\b"),
+        "Adding people to an audience or customer list "
+        "— confirm first.",
+    ),
 ]
 
 # P51B2-C: safe mentions (one echo/grep/cat segment, no
