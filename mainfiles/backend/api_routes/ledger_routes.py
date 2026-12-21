@@ -245,7 +245,8 @@ async def abstention_decisions(gate: str = "", limit: int = 100,
     if gate:
         if gate not in GATES:
             raise HTTPException(status_code=422,
-                                detail=f"gate must be one of {GATES}")
+                                detail="That check is not supported. "
+                                "Choose which check to record.")  # P51B64-B
         query = query.where(AbstentionDecision.gate == gate)
     rows = (await db.scalars(query.order_by(
         desc(AbstentionDecision.created_at))
@@ -280,7 +281,8 @@ async def abstention_verdict(decision_id: str, payload: VerdictIn,
                              user=Depends(get_current_user)):
     if payload.outcome not in OUTCOMES:
         raise HTTPException(status_code=422,
-                            detail=f"outcome must be one of {OUTCOMES}")
+                            detail="That result is not supported. "
+                                "Choose how it turned out.")  # P51B64-B
     row = await db.scalar(select(AbstentionDecision).where(
         AbstentionDecision.id == decision_id,
         AbstentionDecision.user_id == user.id))
