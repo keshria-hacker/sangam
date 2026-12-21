@@ -1134,7 +1134,7 @@ _TOKEN_RE = re.compile(r"""
     | (?P<number>\d+\.?\d*(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?)
     | (?P<ref>\$?[A-Za-z]{1,3}\$?\d{1,7}(?![\w.\u0300-\u036f\u0483-\u0489\u0591-\u05c7\u064b-\u065f\u0670\u06d6-\u06ed\u0900-\u0fff\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]))
     | (?P<ident>(?:[^\W\d_]|_)(?:[\w.]|[\u0300-\u036f\u0483-\u0489\u0591-\u05c7\u064b-\u065f\u0670\u06d6-\u06ed\u0900-\u0fff\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f])*)
-    | (?P<op><=|>=|<>|[-+*/^&%(),:<>=\#!\[\]?])
+    | (?P<op><=|>=|<>|[-+*/^&%(),:<>=\#!\[\]?{};|])
     )""", re.VERBOSE)
 
 
@@ -1318,6 +1318,26 @@ class _Parser:
                     if self.peek()[0] == "ref":
                         self.next()
             raise _CellError("#REF!")
+        if kind == "op" and value == "{":
+            # P51B92-F: an array constant {1,2;3,4} â€” commas
+            # split columns, semicolons rows, elements are
+            # constants only (number/text/logical/error, a
+            # signed number), as Excel/LibreOffice write them.
+            # It was #VALUE! everywhere (SUM({1,2}) included).
+            self._enter()
+            try:
+                rows = [[self._array_element()]]
+                while self.peek() in (("op", ","), ("op", ";")):
+                    sep = self.next()[1]
+                    if sep == ";":
+                        rows.append([])
+                    rows[-1].append(self._array_element())
+                self.expect("}")
+            finally:
+                self._leave()
+            if len({len(row) for row in rows}) != 1:
+                raise _CellError("#VALUE!")  # ragged, as LO Err:539
+            return ("array", tuple(tuple(row) for row in rows))
         sheet = None
         if kind == "sheet":
             sheet = value[:-1]
@@ -1363,6 +1383,36 @@ class _Parser:
             # name, resolved by the evaluator; an unknown name is
             # #NAME? there, where the workbook is known.
             return ("name", sheet, value)
+        raise _CellError("#VALUE!")
+
+    def _array_element(self):
+        sign = 1
+        while self.peek() in (("op", "-"), ("op", "+")):
+            if self.next()[1] == "-":
+                sign = -sign
+        kind, value = self.next()
+        if kind == "number":
+            number = float(value) if any(
+                c in value for c in ".eE") else int(value)
+            return sign * number
+        if sign < 0:
+            raise _CellError("#VALUE!")
+        if kind == "string":
+            return value[1:-1].replace('""', '"')
+        if kind == "ident" and value.upper() in ("TRUE", "FALSE"):
+            return value.upper() == "TRUE"
+        if kind == "op" and value == "#":
+            text = "#"
+            while self.peek()[0] in ("ident", "number", "sheet") \
+                    or self.peek() in (("op", "/"), ("op", "!"),
+                                       ("op", "?")):
+                text += self.next()[1]
+                if text.endswith(("!", "?")):
+                    break
+            code = text.upper()
+            if code in ("#NULL!", "#DIV/0!", "#VALUE!", "#REF!",
+                        "#NAME?", "#NUM!", "#N/A", "#GETTING_DATA"):
+                return _CellError(code)
         raise _CellError("#VALUE!")
 
     def _arg_list(self):
@@ -2880,11 +2930,16 @@ class _Array(list):
     grid has no visual spill yet, and AA1# reads the whole array
     where a formula asks for it."""
 
-    __slots__ = ("rows", "cols")
+    __slots__ = ("rows", "cols", "const")
 
-    def __init__(self, values, rows: int, cols: int):
+    def __init__(self, values, rows: int, cols: int,
+                 const: bool = False):
         super().__init__(values)
         self.rows, self.cols = rows, cols
+        # P51B92-F: an array constant's logicals count in
+        # aggregates (SUM({1,TRUE}) is 2, LO-verified) where
+        # a range's are ignored; its text is still ignored.
+        self.const = const
 
     def grid(self) -> list[list]:
         return [list(self[r * self.cols:(r + 1) * self.cols])
@@ -3675,7 +3730,7 @@ class _Evaluator:
         A syntactic over-approximation, so sheets without array
         formulas never pay for spill scanning."""
         kind = node[0]
-        if kind in ("range", "spill", "name", "apply"):
+        if kind in ("range", "spill", "name", "apply", "array"):
             return True
         if kind == "unary":
             return self._could_spill(node[2])
@@ -4143,6 +4198,12 @@ class _Evaluator:
         if kind == "name":
             # LET variable or defined name (P32-OFFICE).
             return self._name_value(node[1], node[2], sheet_idx)
+        if kind == "array":
+            rows = node[1]
+            return _Array([_guard(v) if not isinstance(
+                v, _CellError) else v
+                for row in rows for v in row],
+                len(rows), len(rows[0]), const=True)
         if kind == "range":
             idx, r1, c1, r2, c2 = self._range_bounds(node, sheet_idx)
             if self._tolerant:
@@ -4579,6 +4640,7 @@ class _Evaluator:
                 raise _CellError("#CALC!")
             if isinstance(value, list) or arg[0] in (
                     "ref", "range", "name", "spill"):
+                const = getattr(value, "const", False)
                 items = value if isinstance(value, list) \
                     else [value]
                 for item in items:
@@ -4586,7 +4648,8 @@ class _Evaluator:
                         raise item
                     if isinstance(item, _Lambda):
                         raise _CellError("#CALC!")
-                    if item is None or isinstance(item, str):
+                    if item is None or (isinstance(item, str)
+                                        and not const):
                         continue
                     if isinstance(item, bool):
                         out.append(item)
@@ -4630,11 +4693,17 @@ class _Evaluator:
             if isinstance(value, _Lambda):
                 raise _CellError("#CALC!")
             if isinstance(value, list):
+                const = getattr(value, "const", False)
                 for item in value:
                     if isinstance(item, _CellError):
-                        if strict:
+                        if strict or const:
                             raise item
                         continue
+                    if const and isinstance(item, bool):
+                        out.append(1 if item else 0)
+                        continue
+                    if const and isinstance(item, str):
+                        continue  # text ignored, LO-verified
                     number = _agg_number(item)
                     if number is not None:
                         out.append(number)
@@ -16839,11 +16908,11 @@ def _xlsx_formula(raw: str) -> str:  # noqa: PLR0915 â€” binder, value and body 
         args, current, depth = [], [], 0
         for i in range(start, len(segment)):
             tok = segment[i]
-            if tok in (("op", "("), ("op", "[")):
+            if tok in (("op", "("), ("op", "["), ("op", "{")):
                 depth += 1
                 if depth > 1:
                     current.append(tok)
-            elif tok in (("op", ")"), ("op", "]")):
+            elif tok in (("op", ")"), ("op", "]"), ("op", "}")):
                 depth -= 1
                 if depth == 0:
                     args.append(current)
@@ -19408,6 +19477,8 @@ def excel_formula_to_odf(formula: str) -> str | None:  # noqa: PLR0912,PLR0915 â
 
     out: list[str] = []
     i = 0
+    array_depth = 0  # P51B92-F: inside {â€¦} ODF spells
+    # columns ';' and rows '|' (LO-verified spelling)
     while i < len(tokens):
         kind, text = tokens[i]
         sheet = None
@@ -19432,6 +19503,9 @@ def excel_formula_to_odf(formula: str) -> str | None:  # noqa: PLR0912,PLR0915 â
                     i += step + 1
                     continue
             out.append(f"[{odf_ref(text, sheet)}]")
+        elif kind == "ident" and text.upper() in ("TRUE", "FALSE") \
+                and array_depth:
+            out.append(text.upper())  # LO writes bare TRUE in {â€¦}
         elif kind == "ident" and text.upper() in ("TRUE", "FALSE") \
                 and (i + 1 >= len(tokens) or tokens[i + 1] != ("op", "(")):
             out.append(f"{text.upper()}()")  # ODF spells these as calls
@@ -19644,8 +19718,16 @@ def excel_formula_to_odf(formula: str) -> str | None:  # noqa: PLR0912,PLR0915 â
                 out.append(f"_xlfn._xlws.{upper}")
             else:
                 out.append(upper)
+        elif kind == "op" and text == "{":
+            array_depth += 1
+            out.append(text)
+        elif kind == "op" and text == "}":
+            array_depth = max(0, array_depth - 1)
+            out.append(text)
         elif kind == "op" and text == ",":
-            out.append(";")  # ODF argument separator
+            out.append(";")  # ODF argument/column separator
+        elif kind == "op" and text == ";" and array_depth:
+            out.append("|")  # ODF array row separator
         else:
             out.append(text)
         i += 1

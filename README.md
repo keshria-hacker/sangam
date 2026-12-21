@@ -36,7 +36,7 @@ local model, your own provider keys, or no model at all.
   **Phase 51 is now in progress** (features working perfect first,
   then fuller customization — see
   [`docs/planning/PHASE51-PLAN.md`](docs/planning/PHASE51-PLAN.md);
-  batches 1–90 merged at `5d52a232d` (batches 1–89 merged at `393004369`; batches 1–88 merged at `ebcfc118a`; batches 1–87 merged at `ea9e06d54`; batches 1–86 merged at `281b83d12`; batches 1–85 merged at `37adf5bd9`; batches 1–84 merged at `fcf347155`; batches 1–83 merged at `51935757c`,
+  batches 1–91 merged at `b1324c4f4` (batches 1–90 merged at `5d52a232d`; batches 1–89 merged at `393004369`; batches 1–88 merged at `ebcfc118a`; batches 1–87 merged at `ea9e06d54`; batches 1–86 merged at `281b83d12`; batches 1–85 merged at `37adf5bd9`; batches 1–84 merged at `fcf347155`; batches 1–83 merged at `51935757c`,
   the final tested ZIP head sent 2026-12-21 ~21:51 IST; batches 1–82 merged at `63fd6ed5e`; batches 1–81 merged at `9cde139c5`; batches 1–80 merged at `435923be9`; batches 1–79 merged at `b7c8160eb`; batches 1–78 merged at `650770afb`; batches 1–77 merged at `3c5d73002`; batches 1–76 merged at `c1747cf43`; batches 1–75 merged at
   `f3e50793a`, the delivered ZIP head), including the desktop hang
   fix at `7e9753a6` after the owner's Windows white-screen /
@@ -59,11 +59,14 @@ local model, your own provider keys, or no model at all.
   budget, tabs verifier 368 PASS. Customer journeys with a small local
   model were 12/14 on the final run; the 2 failures passed on a second run
   and are recorded as small-model variance, not hidden.
-- Batch 90 evidence, stated plainly: B/C/G merged (A/D/F
-  blocked, no edits), rupaya/invoice fixes, UI pins, 25 stale
-  pins fixed 168/0, docs 943 MD 0 duplicates (batch 91-F
-  re-audit at `5d52a232d`; 935 at batch 89-F), first-load pin
-  454,841 / 455,000 B gz, 1,448 test files at base HEAD.
+- Batch 91 evidence, stated plainly: A/B/C/D/F/G merged,
+  first-load reclaim to 452,866, percent/GST/dictation fixes,
+  Settings search probe 27/27, frozen data-file fix, sheet
+  DBCS, tabs 368, journeys 14/14, docs 949 MD 0 duplicates
+  (batch 92-F re-audit at `b1324c4f4`; 943 at batch 91-F),
+  first-load pin 452,866 / 455,000 B gz, 1,453 test files
+  at base HEAD. Batch 90: B/C/G merged (A/D/F blocked),
+  rupaya/invoice fixes, 25 stale pins fixed 168/0.
 - Batch 88 evidence, stated plainly: A/B/C/F/G merged (D desktop
   blocked, no edits), agents/Jarvis stale-pin fixes, Ollama
   num_ctx media-count fix, Settings search/checkbox fixes, sheet

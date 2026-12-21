@@ -8,7 +8,7 @@ length-limited reply (small max_tokens stream) + Continue reply
 button in UI->customization preset persists->logout, wrong
 password plain, login again. Second no-model backend: send is
 honest, draft kept, instant command still works.
-Writes /tmp/fix50-e2e.json.
+Writes fix50-e2e.json in the temp dir (TMPDIR honoured).
 Run: ~/workspace/sangam/.venv-linux/bin/python -u tests/e2e/probe_fix50_e2e.py
 """
 import functools
@@ -38,7 +38,7 @@ def check(name, ok, detail=""):
                    "detail": str(detail)[:3000]})
     print(f"{'PASS' if ok else 'FAIL'} {name} {str(detail)[:700]}",
           flush=True)
-    Path("/tmp/fix50-e2e.json").write_text(
+    (Path(tempfile.gettempdir()) / "fix50-e2e.json").write_text(
         json.dumps(CHECKS, indent=1), encoding="utf-8")
     return ok
 
