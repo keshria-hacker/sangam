@@ -1,3 +1,6 @@
+## Phase 51 batch 80 (2026-12-21, A/B/D/F merged, C+E blocked awaiting owner approval, owner testing till 22:00 IST, no push)
+A active-chat click killing reply + queue-full eating words fixed live, probe 26/29 snake 2/3; B ka-fraction/marks all surfaces; D attached-window takeover, frozen Linux pass; F docs 900 MD, tabs quiet 368 PASS, journeys rerun 14/14 (first 12/14 load). Seam 30 passed + first-load repin 453,668/455,000. Counts 729/4/0. Records P51B80-A/B/D/F.md.
+
 ## Phase 51 batch 79 (2026-12-21, A-D/F merged, E still blocked awaiting owner approval, owner testing till 22:00 IST, no push)
 A sent-prompt draft resurrection fixed live, probe 19/22 snake 1/3 variance; B marked remainder/share, sava-do, leading-dot amounts; C colour picker/disabled button, measured; D mid-session freeze watchdog + backend supervisor + build smoke, frozen Linux pass; F docs 895 MD, journeys 14/14, tabs NOT 368 (212 PASS frame p95 under load, alone passes). Seam 36 passed + first-load repin 453,332/455,000. Counts 729/4/0. Records P51B79-A/B/C/D/F.md.
 
