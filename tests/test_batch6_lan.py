@@ -35,7 +35,7 @@ _ROOT = Path(__file__).resolve().parents[1]
 if str(_ROOT / "mainfiles") not in sys.path:
     sys.path.insert(0, str(_ROOT / "mainfiles"))
 
-import backend.api_routes.devices_routes  # noqa: E402,F401 — registers routes + tables
+from backend.api_routes import devices_routes  # noqa: E402 — registers routes + tables
 from backend import lan_pairing  # noqa: E402
 from backend.config import settings  # noqa: E402
 from backend.database import AsyncSessionLocal, Base, get_engine, reset_engine_for_testing  # noqa: E402
@@ -46,6 +46,12 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 def _api_client(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "DATABASE_URL", f"sqlite+aiosqlite:///{tmp_path}/b6.db")
+    # Hermetic LAN: host adapters (VM/virtual-only here) must not gate
+    # pairing-lifecycle tests; virtual-only refusal is pinned in
+    # test_p23_link_device with an explicit mock.
+    monkeypatch.setattr(devices_routes, "lan_ipv4_addresses",
+                        lambda: ["192.168.1.42"])
+    monkeypatch.setattr(devices_routes, "lan_only_virtual", lambda: False)
     reset_engine_for_testing()
     reset_rate_limit_store_for_testing()
     lan_pairing.PAIRINGS.clear()

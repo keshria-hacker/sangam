@@ -271,7 +271,7 @@ def test_pack_updates_no_feed_configured(monkeypatch):
     monkeypatch.delenv("SANGAM_PACK_FEED_URL", raising=False)
     report = check_pack_updates([{"name": "engineering", "version": "1.0.0"}])
     assert report.feed_ok is False
-    assert "no pack feed configured" in report.error
+    assert "No pack update source is set up yet" in report.error  # plain words
     assert report.available == []  # reports, never invents updates
 
 

@@ -98,6 +98,9 @@ def client(tmp_path, monkeypatch):
     monkeypatch.delenv("SANGAM_BOUND_HOST", raising=False)
     monkeypatch.delenv("SANGAM_TLS", raising=False)
     monkeypatch.setattr(lan_pairing, "LAN_MARKER_FILE", tmp_path / "lan-enabled")
+    # Hermetic: real host may be virtual-only (VM); the virtual-only
+    # refusal has its own explicit-mock test below.
+    monkeypatch.setattr(devices_routes, "lan_only_virtual", lambda: False)
     reset_engine_for_testing()
     reset_rate_limit_store_for_testing()
     lan_pairing.PAIRINGS.clear()
@@ -238,3 +241,17 @@ def test_pair_page_unreachable_ladder_mentions_firewall():
     js = (_ROOT / "mainfiles/frontend/js/features/auth/pair.js").read_text(encoding="utf-8")
     assert "firewall" in js.lower()
     assert "guest" in js.lower()
+
+
+def test_pairing_blocked_when_only_virtual_adapters(client, monkeypatch):
+    monkeypatch.setattr(devices_routes, "lan_ipv4_addresses",
+                        lambda: ["192.168.56.1"])
+    monkeypatch.setattr(devices_routes, "lan_only_virtual", lambda: True)
+    h = headers(client)
+    set_settings(client, h, LAN_ENABLED=True)
+    r = client.post("/api/devices/pairing/start",
+                    json={"device_name": "Phone"}, headers=h)
+    assert r.status_code == 409, r.text
+    assert "virtual network adapters" in r.json()["detail"]
+    lan = client.get("/api/devices/lan", headers=h).json()
+    assert lan["state"] == "virtual_only" and lan["reachable"] is False

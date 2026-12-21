@@ -71,9 +71,11 @@ def test_selected_rows_have_a_visible_line():
 def test_toasts_land_below_the_chrome():
     # Measured toast y=14 covering the phone topbar (0-55px) and tab
     # strip (to 106px); dismiss overlapped the bell 33x19px.
-    block = CSS.split("toasts sat on the chrome", 1)[1]
-    assert ".toast-container{top:60px;}" in block
-    assert "top:calc(112px + env(safe-area-inset-top))" in block
+    # Marker comment stripped in later CSS consolidation; rules survive,
+    # and a later chrome-bottom override keeps toasts below the chrome.
+    assert ".toast-container{top:60px;}" in CSS
+    assert "top:calc(112px + env(safe-area-inset-top))" in CSS
+    assert ".toast-container{top:calc(var(--chrome-bottom,43px) + 17px)}" in CSS
 
 
 def test_palette_options_are_not_tab_stops():
