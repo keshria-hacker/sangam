@@ -610,9 +610,18 @@ const SEARCH_SYNONYMS = {
   wallpaper: ['background', 'artwork'],
 };
 
+const SEARCH_FILLER = new Set(['about', 'the', 'a', 'an', 'to', 'of',
+  'for', 'in', 'on', 'my', 'your', 'how', 'what', 'is', 'do', 'i']);
+
 export function searchSettings(query) {
   const labels = new Map(SETTING_CATEGORIES.map(({ id, label }) => [id, label]));
-  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  // P51B88-C: filler words match descriptions, not settings —
+  // "about" dragged in Faster file/email search ("measured about
+  // 16 MB"). Drop them; a query of only filler has no schema hit
+  // (the About section itself matches via its own terms).
+  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
+    .filter((w) => !SEARCH_FILLER.has(w));
+  if (!words.length) return [];
   const expanded = words.map((w) => [w, ...(SEARCH_SYNONYMS[w] || [])]);
   const hits = SETTINGS_SCHEMA.filter((s) => {
     const hay = [s.label, s.description, s.key, labels.get(s.category),

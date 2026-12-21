@@ -130,7 +130,8 @@ def test_control_column_one_edge_desktop_mobile_untouched():
     # typography/rhythm specs
     assert "max-width:1000px" in CSS
     assert "gap:var(--space-6) var(--space-12)" in CSS  # 24px text->control
-    assert "font-size:var(--text-body); line-height:20px" in CSS
+    # P51B88-C: 20px tokenised to --space-10 in P51B87-C (computed 20px, probe-verified).
+    assert "font-size:var(--text-body); line-height:var(--space-10)" in CSS
     assert "max-width:56ch" in CSS
 
 

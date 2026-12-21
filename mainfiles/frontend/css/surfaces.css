@@ -139,7 +139,7 @@
 .sp-setting-row:has(.sp-changed-dot:not(.hidden)) .sp-reset-btn{opacity:1;visibility:visible;pointer-events:auto;}
 .sp-reset-btn:hover{opacity:1;}
 .sp-multiselect{display:flex; flex-direction:column; gap:var(--space-3);}
-.sp-check{display:flex; align-items:center; gap:var(--space-4); font-size:var(--text-sm); color:var(--text-secondary); cursor:pointer;}
+.sp-check{display:flex; align-items:center; min-height:var(--space-20); gap:var(--space-4); font-size:var(--text-sm); color:var(--text-secondary); cursor:pointer;}
 .sp-check input{accent-color:var(--accent);}
 /* FIX13-UISET premium placement: one control column, one rhythm.
    Before, control widths were ragged by type (select >=160 auto,

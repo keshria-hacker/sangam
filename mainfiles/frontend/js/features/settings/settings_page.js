@@ -76,7 +76,7 @@ const CUSTOM_SECTIONS = [
     terms: 'retrieval tuning passages fetched topk reranker bm25 keyword meaning threshold chunk overlap rag template preview search documents split' },
   { id: 'about', category: 'general', label: 'About Sangam', render: renderAboutSection,
     description: 'Version, changelog, documentation, credits and support links.',
-    terms: 'about version changelog credits documentation support notices' },
+    terms: 'about version changelog credits documentation support notices help' },
   { id: 'shortcuts', category: 'general', label: 'Shortcuts', render: renderShortcutsSection,
     description: 'Rebind the keyboard shortcuts.',
     terms: 'shortcuts keyboard keys rebind hotkeys' },
@@ -155,7 +155,7 @@ const CUSTOM_SECTIONS = [
     description: 'Connect devices on your network, manage access and view the certificate.', terms: 'LAN phone QR code TLS pairing revoke' },
   { id: 'privacy-overview', category: 'privacy', label: 'Data overview', render: renderPrivacySection,
     description: 'Inspect memories, projects, connected services and draft retention.',
-    terms: 'privacy data overview storage browser draft recovery artifact retention delete remove erase' },
+    terms: 'privacy data overview storage browser draft recovery artifact retention delete remove erase account' },
   // P7-2: personal API tokens + TOTP two-factor authentication.
   { id: 'security', category: 'privacy', label: 'Security', render: renderSecuritySection,
     description: 'Create scoped API tokens for scripts and turn on two-factor authentication.',
@@ -264,7 +264,7 @@ const CUSTOM_CONTROLS = {
     ['Manage an Ollama model', 'Enter a model name to download or remove it.', '[data-fit-ollama-model]', 'install pull delete'],
   ],
   memory: [
-    ['Open Memories in Knowledge', 'Review and manage what Sangam has saved about your conversations.', '[data-mem-open]'],
+    ['Open Memories in Knowledge', 'Review and manage what Sangam has saved about your conversations.', '[data-mem-open]', 'memory memories saved conversations', true],
   ],
   voice: [
     ['Voice for reading replies', 'Choose the voice Sangam uses to read messages aloud.', '[data-voice-select]', 'TTS speech playback'],
@@ -311,6 +311,7 @@ const CUSTOM_CONTROLS = {
   profile: [
     ['Change password', 'Change your password in Profile & password.', '[data-pw-current]', 'password change'],
     ['Display name & avatar', 'Your name and picture on your messages.', '[data-profile-name]', 'profile display name avatar photo bio'],
+    ['Sign out', 'Sign out of Sangam on this device — in Profile & password.', '[data-profile-signout]', 'sign out logout log out'], 
   ],
   devices: [
     ['Device name for pairing', 'Name another device before starting pairing, in the Link your phone card.', '[data-pair-name]', 'phone laptop'],
