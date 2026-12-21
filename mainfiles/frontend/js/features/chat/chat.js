@@ -3780,6 +3780,23 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       showToast({ type: 'info', title: 'Temporary chat is text-only', message: 'Remove attachments to send, or turn Temporary off.' });
       return;
     }
+    // P51B82-A: a plain error keeps the failed turn AND returns
+    // its words to the box; Enter then appended the same prompt
+    // again. Resending those exact words retries that turn.
+    const failedLatest = getMessages().at(-1);
+    const failedRecovery = failedLatest?.role === 'user'
+      && !failedLatest.id && !files.length && !source
+      && text === failedLatest.content.trim()
+      ? interruptedReplies.get(failedLatest) : null;
+    if (failedRecovery) {
+      const pending = pendingForChat(getActiveChatId())
+        || rearmRestoredPendingDraft(getActiveChatId())
+        || rememberPendingSubmittedDraft(getActiveChatId(), draft);
+      if (!clearSentDraft()) elements.messageInput.value = '';
+      scheduleDraftSnapshot();
+      runGeneration({ ...failedRecovery, pendingDraftId: pending?.id });
+      return;
+    }
     let agentMode = !temporaryMode && getAgentModeEnabled();
     let councilMode = !temporaryMode && isPinned && getMode() === 'council';
     if ((agentMode || councilMode) && (files.length || source)) {

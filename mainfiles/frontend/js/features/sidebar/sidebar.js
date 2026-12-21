@@ -474,6 +474,14 @@ function showContextMenu(chatId, x, y, trigger) {
       var action = btn.dataset.action;
       closeContextMenu();
       if (action === 'open-tab') {
+        // P51B82-A: a second tab on the streaming chat hid the
+        // in-flight turn behind an idle duplicate composer.
+        if (getIsGenerating() && chatId === getActiveChatId()) {
+          showToast({ type: 'info', title: 'Wait for this reply to finish',
+            message: 'Press Stop first, then open this chat in a new tab.' });
+          trigger?.focus({ preventScroll: true });
+          return;
+        }
         const tabId = openChatWorkspace(undefined, chatId);
         if (tabId) document.getElementById(`tab-${tabId}`)?.focus();
       } else if (action === 'rename') startInlineRename(chatId);
