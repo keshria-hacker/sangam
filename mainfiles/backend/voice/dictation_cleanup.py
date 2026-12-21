@@ -1833,6 +1833,33 @@ def _quantity_chem_pi(cleaned: str) -> str:
     # P51B51-A: trailing doubled vowel "hazaaraa"/"lakhaa"/
     # "laakhaa"/"croraa"/"karodaa"/"karoraa"/"arabaa"/"kharabaa"
     # likewise (probed words before; padmaa/shankhaa already).
+    # P51B76-A: general stretched-scale normalisation. Batches
+    # 63-75 enumerated one elongation at a time; the NEXT stretch
+    # (or a stretch in a different position, e.g. "haaaazaar",
+    # "laaaakh", "karorrrrrrrrrr", "shankhhh") still stayed words
+    # beside "dedh" (probed). Normalise any scale skeleton with a
+    # letter run >=3 to its canonical word; shorter forms are
+    # left to the enumerated variants below, and bare canonical
+    # words still stay words (only fraction+scale converts).
+    for _stretch, _canon in (
+            (r"h[ae]+[jz]+a+r+a*", "hazaar"),
+            (r"la+(?:kh)+a*|la+k+h+a*", "lakh"),
+            (r"ka+r+o+[rd]+a*|cr+o+r+e+", "crore"),
+            (r"a+r+a+b+a*", "arab"),
+            (r"kha+r+a+b+a*", "kharab"),
+            (r"ne+l+a*", "neel"),
+            (r"pa+d+m+a+", "padma"),
+            (r"sha+n+k+h+(?:kh)*a*", "shankh")):
+        # Fraction contexts only: bare stretched words stay
+        # verbatim (the B63-B75 contract), only conversion is fixed.
+        cleaned = _sub(
+            rf"\b((?:aadha|adha|paav|paune|sava|sawa|dedh|dhai)\s+"
+            rf"|(?:saadhe|saade|sadhe|sade|sava|sawa|savaa|paune)"
+            rf"\s+\w+\s+)(?:{_stretch})\b",
+            lambda m, _c=_canon: m.group(1) + _c if re.search(
+                r"(.)\1\1", m.group(0)[len(m.group(1)):],
+                re.IGNORECASE) else m.group(0),
+            cleaned, flags=re.IGNORECASE)
     for _scale_word, _scale in (("(?:hazaar|hazar|hazaara|hajaar|hazara|hajaara|hazaaraa|hajaaraa|hazaraa|hazzar|hajaarr|hazaarr|hazarr|hazzarr|hajjarr|hajjaarr|hajjaaarr|hajjaaarrr|hajjaaaarrrr|hajjaaaaarrrrr|hajjaaaaaarrrrrr|hajjaaaaaaarrrrrrr|hajjaaaaaaaarrrrrrrr|hajjaaaaaaaaarrrrrrrrr|hajjaaaaaaaaaarrrrrrrrrr|hajjaaaaaaaaaaarrrrrrrrrrr|hajjaaaaaaaaaaaarrrrrrrrrrrr)", 1000),
                                 ("(?:lakh|laakh|lakha|laakha|lakhaa|laakhaa|laakkha|laakkh|lakkh|lakhh|laakhha|lakhha|laakhh|laakkhha|laakhkha|laakhkhaa|laakhkhaaa|laakhkhaaaa|laakhkhaaaaa|laakhkhaaaaaa|laakhkhaaaaaaa|laakhkhaaaaaaaa|laakhkhaaaaaaaaa|laakhkhaaaaaaaaaa|laakhkhaaaaaaaaaaa|laakhkhaaaaaaaaaaaa)", 100000),
                                 ("(?:crore|karod|karor|crora|karoda|karora|croraa|karodaa|karoraa|karodd|karodda|karorr|karorra|karorrr|karorrra|karorrrra|karorrrraa|karorrrraaa|karorrrraaaa|karorrrraaaaa|karorrrraaaaaa|karorrrraaaaaaa|karorrrraaaaaaaa|karorrrraaaaaaaaa|karorrrraaaaaaaaaa|karorrrraaaaaaaaaaa)", 10000000),
