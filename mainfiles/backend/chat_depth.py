@@ -17,9 +17,12 @@ ADAPTED_CODE_REGISTER.md):
   the running turn for the same chat, strictly in order.
 - Conversation forking tree: branch chats record their parent +
   fork-point message; the tree endpoint walks ancestors/descendants.
-- Follow-up suggestion chips: model-generated when a model answers,
-  deterministic extraction otherwise (labelled by source), cached on
-  the assistant message so reopening a chat costs no model call.
+- Follow-up suggestion chips: plain deterministic chips first when
+  they fit (instant, no second model call — P51B83-A: the model
+  chip call missed a 60 s wait under load three runs running);
+  model-generated (time-boxed) only when no plain chip fits or the
+  user set a custom template/system model. Labelled by source,
+  cached on the assistant message so reopening costs no model call.
 - Context breakdown + manual Compact: per-category token estimates
   against the model's window; compaction summarises older history
   into ``chat.summary`` and marks ``compacted_through_message_id`` —
@@ -913,7 +916,10 @@ def heuristic_followups(last_user: str, last_assistant: str) -> list[str]:
     # FIX47-B: a long explanation with no headings earned no
     # chips at all, while a headed twin did — two plain next
     # steps about THIS reply, only for an explain-style ask.
-    if not chips and len(reply) >= 240 and {
+    # P51B83-A: 240 was a cliff — a clear 163-char 3-sentence
+    # explanation earned no chip (J04 miss); 120 is a substantive
+    # paragraph, still above the frontend's 80-char chip gate.
+    if not chips and len(reply) >= 120 and {
             "explain", "samjhao", "what", "why", "how", "kya",
             # P51B4-A: "gravity samjha do" / "bata do" are the
             # same explain ask — they earned no chips at all.
@@ -930,11 +936,21 @@ def heuristic_followups(last_user: str, last_assistant: str) -> list[str]:
                      "Explain this in simpler words"]
     # P51B3-A: the Hindi twin — a long Hindi explanation earned
     # no chips while its English twin did.
-    if not chips and len(reply) >= 240 and {
+    if not chips and len(reply) >= 120 and {
             "समझाओ", "क्या", "कैसे", "बताओ", "क्यों"} & set(
             re.findall(r"[\u0900-\u097f]+", user)):
         chips = ["एक आसान उदाहरण दो",
                  "और आसान शब्दों में समझाओ"]
+    # P51B83-A: the chip-click turn itself ("Give me a simple
+    # example" → substantive reply) earned no next chip, so the
+    # strip vanished after one use. Plain rotating next steps;
+    # clean_followups drops the one just asked, leaving two.
+    if not chips and len(reply) >= 120 and {
+            "example", "simpler", "quiz"} & set(
+            re.findall(r"[a-z]+", user.lower())):
+        chips = ["Quiz me on this",
+                 "Explain this in simpler words",
+                 "Give me a simple example"]
     return clean_followups(chips, user, reply)
 
 def parse_followups(text: str) -> list[str]:

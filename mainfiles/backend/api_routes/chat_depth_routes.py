@@ -15,6 +15,7 @@ All owner-scoped: another account's chat/turn is a plain 404.
 """
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import re
@@ -495,6 +496,10 @@ async def compact_chat(chat_id: str, payload: CompactIn,
 
 
 # ------------------------------------------------------- follow-up chips
+# P51B83-A: bound on the optional model chip call (see below).
+CHIP_MODEL_TIMEOUT_S = 15.0
+
+
 class FollowUpsIn(BaseModel):
     model: str | None = Field(default=None, max_length=200)
     refresh: StrictBool = False  # FIX50-B
@@ -566,7 +571,19 @@ async def follow_up_suggestions(chat_id: str, payload: FollowUpsIn,
                 or payload.model or chat.model or last_assistant.model or "")
     suggestions: list[str] = []
     source = "heuristic"
-    if model_id and llm._resolve_model(model_id):
+    # P51B83-A (J04 chip wait misses under load, 3 runs in B82-F):
+    # chips waited on a SECOND full model completion with no time
+    # bound, so a busy laptop showed no chip for over a minute.
+    # Plain deterministic chips fit most replies and are instant —
+    # serve those first. The model path remains for replies with no
+    # plain chip, an explicit refresh, or a user who set a custom
+    # follow-up template / system model for chips.
+    _custom_chips = bool(str(_blob.get("followUpPrompt") or "").strip()
+                         or str(_blob.get("systemModel") or "").strip())
+    if not payload.refresh and not _custom_chips:
+        suggestions = heuristic_followups(
+            last_user, last_assistant.content or "")
+    if not suggestions and model_id and llm._resolve_model(model_id):
         _template = str(_blob.get("followUpPrompt") or "").strip()
         prompt = (_template + "\n\n" if _template else "") + (
             "Suggest up to 3 short follow-up messages the user might "
@@ -580,9 +597,15 @@ async def follow_up_suggestions(chat_id: str, payload: FollowUpsIn,
             f"User asked: {last_user[:1000]}\n\n"
             f"Assistant replied: {(last_assistant.content or '')[:4000]}")
         try:
-            text = await _collect_completion(
-                model_id, [{"role": "user", "content": prompt}], db,
-                current_user.id)
+            # P51B83-A: chips are optional garnish — never hold the
+            # reply hostage to a slow second completion. 15 s is
+            # ample for a fast model; past it the plain chips (or
+            # none) below answer instead of a minute of nothing.
+            text = await asyncio.wait_for(
+                _collect_completion(
+                    model_id, [{"role": "user", "content": prompt}], db,
+                    current_user.id),
+                timeout=CHIP_MODEL_TIMEOUT_S)
             suggestions = clean_followups(
                 parse_followups(text), last_user,
                 last_assistant.content or "")
