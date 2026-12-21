@@ -355,6 +355,10 @@ def _resolve_store_override(key: str, existing: str, default: str,
     ("../elsewhere"), or an unexpanded home/variable spelling
     ("~/logs", "%APPDATA%\\...") that would anchor literally,
     falls back to the default home."""
+    if existing and not isinstance(existing, str):  # P51B51-D garbage raised
+        return default
+    if not isinstance(data, Path):  # P51B51-D garbage raised
+        return default
     if not existing:
         return default
     if key == "DATABASE_URL":
