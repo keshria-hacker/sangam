@@ -252,7 +252,8 @@ async def register_trained_model(payload: TrainedModelIn,
                                  user=Depends(get_current_user)):
     if payload.kind not in ADAPTER_KINDS:
         raise HTTPException(status_code=422,
-                            detail=f"kind must be one of {ADAPTER_KINDS}.")
+                            detail="That adapter type is not supported. "
+                            "Choose a real adapter type.")  # P51B61-B plain words
     if payload.benchmark_suite_id:
         await _owned_suite(db, payload.benchmark_suite_id, user.id)
     row = TrainedModel(
@@ -314,7 +315,8 @@ async def patch_trained_model(model_id: str, payload: TrainedModelPatchIn,
         if payload.status not in ADAPTER_STATUSES:
             raise HTTPException(
                 status_code=422,
-                detail=f"status must be one of {ADAPTER_STATUSES}.")
+                detail="That adapter status is not supported. "
+                       "Choose a real adapter status.")  # P51B61-B
         if payload.status == "active":
             # P40-STRESS: PATCH could mint a second active version of
             # the same name (activate retired siblings, patch did
