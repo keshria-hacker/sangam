@@ -389,7 +389,7 @@ async def advance_diagnose(project_id: str, session_id: str, payload: DiagnoseAd
     await _owned_project(db, user.id, project_id)
     if payload.phase not in DIAGNOSE_PHASES:
         raise HTTPException(status_code=422,
-                            detail=f"Unknown diagnose phase {payload.phase!r}.")
+                            detail="That diagnose step is not supported. Use reproduce, minimise, hypothesise, instrument, fix or regression.")  # P51B56-B plain words
     shown_once: dict = {}
 
     async def _produce():
