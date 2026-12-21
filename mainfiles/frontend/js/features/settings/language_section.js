@@ -17,6 +17,7 @@ export function renderLanguageSection(container) {
   container.textContent = '';
 
   const heading = document.createElement('h3');
+  heading.className = 'sp-section-title';
   heading.textContent = `${t('greeting')} — ${t('choose_language')}`;
   const hint = document.createElement('p');
   hint.className = 'settings-note';

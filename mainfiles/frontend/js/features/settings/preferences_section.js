@@ -34,7 +34,7 @@ export async function renderProfileSection(container, preserved = null) {
     // P29-UI22: a failed load must not render blank fields — Save
     // would write the blanks over the real profile. Say so, offer
     // a retry, and show no form at all.
-    container.innerHTML = `<h3>Profile &amp; password</h3>
+    container.innerHTML = `<h3 class="sp-section-title">Profile &amp; password</h3>
       <p class="settings-note" role="alert">Your profile could not be loaded (${escapeHtml(err?.message || String(err))}), so nothing was changed. Check your connection and try again.</p>
       <button type="button" class="btn-secondary" data-profile-retry>Try again</button>`;
     container.querySelector('[data-profile-retry]').addEventListener('click', (ev) => {
@@ -49,7 +49,7 @@ export async function renderProfileSection(container, preserved = null) {
     ? `<img src="${escapeHtml(getApiBaseUrl())}/user/profile/avatar" alt="">`
     : escapeHtml(avatarText || (profile.displayName || profile.username || '?').slice(0, 1).toUpperCase());
   container.innerHTML = `
-    <h3>Profile &amp; password</h3>
+    <h3 class="sp-section-title">Profile &amp; password</h3>
     <div class="sp-profile-head">
       <span class="sp-profile-avatar" data-avatar-preview aria-hidden="true">${previewInner}</span>
       <p class="settings-note">Signed in as <strong>${escapeHtml(profile.username || '')}</strong>.<br>
@@ -250,7 +250,7 @@ const TUNING_FIELDS = [
 
 export async function renderRetrievalTuningSection(container) {
   container.innerHTML = `
-    <h3>Search tuning</h3>
+    <h3 class="sp-section-title">Search tuning</h3>
     <p class="settings-note">How Sangam finds and ranks passages in your files. Preview scores
     sample documents with these values before you save.</p>
     ${TUNING_FIELDS.map(([key, label, min, max, step]) => field(label,

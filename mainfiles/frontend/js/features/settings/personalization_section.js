@@ -50,7 +50,7 @@ export async function renderPersonalizationSection(container) {
     // P29-UI22: a failed load must not render blank fields — Save
     // would write the blanks over everything saved. No form, a
     // plain reason, and a retry instead.
-    container.innerHTML = `<h3>Make Sangam yours</h3>
+    container.innerHTML = `<h3 class="sp-section-title">Make Sangam yours</h3>
       <p class="settings-note" role="alert">Your personalization could not be loaded (${escapeHtml(err?.message || String(err))}), so nothing was changed. Check your connection and try again.</p>
       <button type="button" class="btn-secondary" data-p-retry>Try again</button>`;
     container.querySelector('[data-p-retry]').addEventListener('click', (ev) => {
@@ -64,7 +64,7 @@ export async function renderPersonalizationSection(container) {
     .map(([k, v]) => `${k} | ${v.model || ''} | ${v.knowledge_notebook_id ? `notebook:${v.knowledge_notebook_id} | ` : ''}${v.instructions || ''}`).join('\n');
 
   container.innerHTML = `
-    <h3>Make Sangam yours</h3>
+    <h3 class="sp-section-title">Make Sangam yours</h3>
     <p class="settings-note">Everything here is yours alone and can be undone.
     Nothing is shared, and location is only read when you press its button.</p>
 

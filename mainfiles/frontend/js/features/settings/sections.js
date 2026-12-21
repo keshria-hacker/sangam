@@ -658,7 +658,7 @@ export const FEATURE_TOGGLES = [
   ['image_gen', 'Image generation', 'Create and edit images in Image.'],
   ['multi_agent', 'Multi-agent teams', 'Use several assistants on one task.'],
   ['learning', 'Learning mode', 'Open interactive lessons and a tutor.'],
-  ['analytics', 'Analytics', 'Collect usage totals on this Sangam server.'],
+  ['analytics', 'Analytics', 'Show the Usage screen (requests, tokens, cost). Recording itself is the separate Usage analytics switch in Privacy & Data.'],
 ];
 
 export async function renderFeatureTogglesSection(container) {
@@ -780,7 +780,28 @@ export function renderVoiceSection(container) {
     const body = wrap.querySelector('[data-voice-body]');
     body.innerHTML = '';
     if (m.isVoiceEnabled()) return m.renderVoiceSettings(body);
-    else body.innerHTML = '<p class="settings-hint">Enable the Voice feature (Agents & Safety → Features) to configure voice.</p>';
+    // P51B85-C: a dead end with directions is still a dead end —
+    // turn Voice on right here (same switch as Agents & Safety →
+    // Features), then show the voice settings in place.
+    body.innerHTML = '<p class="settings-hint">Voice is off. Turn it on to dictate messages and hear replies read aloud.</p>'
+      + '<button type="button" class="btn-secondary btn-sm" data-voice-enable>Turn on Voice</button>';
+    body.querySelector('[data-voice-enable]').addEventListener('click', async (event) => {
+      event.target.disabled = true;
+      try {
+        const { apiPost } = await import('../../shared/http.js');
+        const { updateFeaturesCache } = await import('../../shared/features.js');
+        const data = await (await apiPost('/features/voice', { enabled: true })).json();
+        updateFeaturesCache(data.features);
+        document.dispatchEvent(new CustomEvent('sangam:features-changed',
+          { detail: { features: data.features || {} } }));
+        body.innerHTML = '';
+        await m.renderVoiceSettings(body);
+      } catch {
+        event.target.disabled = false;
+        body.querySelector('.settings-hint').textContent =
+          'Could not turn on Voice. Try Agents & Safety → Features → Voice.';
+      }
+    });
   }).catch(() => {
     // D-POL-10 (R-38b): a dead end must name the path — the Voice
     // section failed to load, so say where voice is configured.

@@ -22,13 +22,18 @@ export const SETTING_CATEGORIES = [
   // REF-5 (D-REF-5-A5): writing has its own home — the five output/writing
   // keys and the Writing cleanup preview live here, not in Voice & Output.
   { id: 'writing',     label: 'Writing',            icon: 'fa-pen' },
-  { id: 'models',      label: 'Providers & routing',   icon: 'fa-server' },
-  // REF-5 (D-REF-5-A3): Usage is its own entry, not a section of Agents & Safety.
-  { id: 'usage',       label: 'Usage',              icon: 'fa-chart-line' },
-  { id: 'agents',      label: 'Agents & Safety',    icon: 'fa-robot' },
+  // P51B85-C: self-organized order — everyday things first (you,
+  // look, chat, writing, voice), then what Sangam knows/finds,
+  // then developer depth (providers, agents, usage), then account
+  // (privacy, devices). Before, Voice sat below Research and Usage
+  // split Providers from Agents, so the list read in build order.
+  { id: 'voice_output', label: 'Voice & Output',    icon: 'fa-microphone' },
   { id: 'knowledge',   label: 'Knowledge & Memory', icon: 'fa-brain' },
   { id: 'research',    label: 'Research & Web',     icon: 'fa-globe' },
-  { id: 'voice_output', label: 'Voice & Output',    icon: 'fa-microphone' },
+  { id: 'models',      label: 'Providers & routing',   icon: 'fa-server' },
+  { id: 'agents',      label: 'Agents & Safety',    icon: 'fa-robot' },
+  // REF-5 (D-REF-5-A3): Usage is its own entry, not a section of Agents & Safety.
+  { id: 'usage',       label: 'Usage',              icon: 'fa-chart-line' },
   { id: 'privacy',     label: 'Privacy & Data',     icon: 'fa-shield-halved' },
   // Batch 6: LAN pairing + paired devices live here, not as a new tab.
   { id: 'devices',     label: 'Devices',            icon: 'fa-mobile-screen' },
@@ -390,7 +395,7 @@ export const SETTINGS_SCHEMA = [
   // D-P4-A3-2 (F-P2-07): "Use saved memory in new chats" lives in
   // Knowledge & Memory now — it is a memory preference, not a privacy
   // control; the key and stored value are unchanged, only the grouping.
-  { key: 'analyticsOptIn', label: 'Usage analytics', description: 'Off by default. When on, Sangam stores anonymous performance measurements on this server only: provider, model, reply speed (latency), token counts and estimated cost, plus a limited set of Chat stream counts. Never stored: message or prompt text, your identity, file contents, or provider keys.', type: 'boolean',
+  { key: 'analyticsOptIn', label: 'Usage analytics', description: 'Off by default. When on, Sangam stores anonymous performance measurements on this server only: provider, model, reply speed (latency), token counts and estimated cost, plus a limited set of Chat stream counts. Never stored: message or prompt text, your identity, file contents, or provider keys. This is the recording switch; showing the Usage screen is the separate Analytics feature in Agents & Safety.', type: 'boolean',
     default: false, category: 'privacy' },
   // P16-LEFTOVERS: files/email fast search was env-only (P15-PERF
   // measured always-on disk cost too high for a weak laptop). These
@@ -403,10 +408,10 @@ export const SETTINGS_SCHEMA = [
 
   // ---- P7-11b preferences completeness (64 keys) ----
   { key: 'uiScale', label: "Interface size", description: "Make everything on screen bigger or smaller — text, spacing and icons together (0.9\u20131.5\u00d7).", type: 'number', default: 1, min: 0.9, max: 1.5, step: 0.05, category: 'appearance' },
-  { key: 'customFontFamily', label: "Custom font family", description: "Any installed font name, e.g. Georgia or JetBrains Mono. Empty uses the preset above.", type: 'string', default: '', category: 'appearance' },
+  { key: 'customFontFamily', label: "Custom font family", description: "Any installed font name, e.g. Georgia or JetBrains Mono. Empty uses the font chosen in Design your Sangam.", type: 'string', default: '', category: 'appearance' },
   { key: 'monoFontFamily', label: "Code font family", description: "Any installed monospace font name for code. Empty uses the default.", type: 'string', default: '', category: 'appearance' },
   { key: 'chatBackground', label: "Background artwork", description: "Hand-drawn chalk artwork behind all of Sangam (or only chat — see Background shows). Scenes are the main theme (lotus dawn by default); devotional images are there if you want them. Pick with pictures in Background artwork below.", type: 'select', options: [{ v: 'none', l: "None" }, { v: 'scene-lotus-dawn', l: "Lotus at dawn — chalk" }, { v: 'scene-diya', l: "Diya — chalk" }, { v: 'scene-peacock-feather', l: "Peacock feather — chalk" }, { v: 'scene-temple-himalaya', l: "Temple & Himalaya — chalk" }, { v: 'scene-ganga-ghat', l: "Ganga ghat — chalk" }, { v: 'scene-banyan', l: "Banyan tree — chalk" }, { v: 'scene-marigold-bells', l: "Marigold & bells — chalk" }, { v: 'scene-yamuna-flute', l: "Yamuna & flute — chalk" }, { v: 'scene-tulsi-sandhya', l: "Tulsi at sandhya — chalk" }, { v: 'god-hanuman', l: "Sri Hanuman — chalk" }, { v: 'god-kali', l: "Maa Kali — chalk" }, { v: 'god-saraswati', l: "Maa Saraswati — chalk" }, { v: 'god-shri-ram', l: "Sri Ram — chalk" }, { v: 'god-vishnu', l: "Vishnu Bhagawan — chalk" }, { v: 'god-shiv', l: "Shiv ji — chalk" }, { v: 'god-ganesh', l: "Ganesh ji — chalk" }, { v: 'god-durga', l: "Maa Durga — chalk" }, { v: 'god-lakshmi', l: "Maa Lakshmi — chalk" }, { v: 'gradient', l: "Gradient" }, { v: 'dots', l: "Dots" }, { v: 'grid', l: "Grid" }, { v: 'image', l: "Image" }], default: 'scene-lotus-dawn', category: 'appearance' },
-  { key: 'chatBackgroundImage', label: "Background image", description: "Image URL used when Background artwork is Image.", type: 'string', default: '', category: 'appearance' },
+  { key: 'chatBackgroundImage', label: "Background image", description: "Web address of your own background image, used when Background artwork is Your own image. Edit it in Background artwork.", type: 'string', default: '', category: 'appearance' },
   { key: 'chatBackgroundOpacity', label: "Background strength", description: "How strongly the background artwork shows (0\u20131). Text stays readable at every choice.", type: 'number', default: 0.35, min: 0, max: 1, step: 0.05, category: 'appearance' },
   { key: 'chatBackgroundBlur', label: "Background blur", description: "Blur for the background artwork, in pixels.", type: 'number', default: 0, min: 0, max: 24, step: 1, category: 'appearance' },
   { key: 'backgroundScope', label: "Background shows", description: "Where the background artwork shows: everywhere in Sangam (every tab, panel and the sidebar), or only behind the conversation.", type: 'select', options: [{ v: 'everywhere', l: "Everywhere" }, { v: 'chat', l: "Only in chat" }], default: 'everywhere', category: 'appearance' },
@@ -553,6 +558,17 @@ export const FRIENDLY_EDITOR_ONLY_KEYS = new Set([
   // Automatic model choice / Security are the one editors; the raw
   // JSON rows that repeated them are gone.
   'routingRules', 'modelCombos', 'modelAliases', 'gatewayAliases',
+  // P51B85-C: the own-image address + blur sit inside Background
+  // artwork, right under the "Your own image" choice they belong
+  // to (the address row used to sit far below, past fonts/panels).
+  'chatBackgroundImage', 'chatBackgroundBlur',
+  // P51B85-C: Context efficiency (Automatic model choice) already
+  // edits these four beside its stats and Clear-cache button; the
+  // schema rows above it were a second editor for the same keys
+  // on the same page, under slightly different words. The reused-
+  // reply lifetime joins them there so nothing is orphaned.
+  'contextCompression', 'responseCache', 'responseCacheTtlMinutes',
+  'promptCacheAffinity', 'contextRelay',
 ]);
 
 /** Get the default value for a key. */
@@ -578,7 +594,7 @@ export function matchesSettingsQuery(query, fields) {
 const SEARCH_SYNONYMS = {
   dark: ['theme', 'ink'], light: ['theme', 'paper'], night: ['theme', 'ink'],
   bigger: ['font', 'size', 'scale'], smaller: ['font', 'size', 'scale'],
-  wifi: ['lan', 'devices', 'wi-fi'], phone: ['devices', 'pairing', 'lan'],
+  wifi: ['lan', 'wi-fi'], phone: ['pairing', 'lan'],
   sound: ['notification', 'voice'], speak: ['voice', 'speak'],
   colour: ['color', 'accent', 'theme'], color: ['accent', 'theme'],
   picture: ['background', 'artwork', 'avatar'],

@@ -127,7 +127,9 @@ function ruleEnabled(rule) {
 export async function renderRoutesTab(bodyEl) {
   bodyEl.innerHTML = `
     <div class="routes-view">
-      <h3><i class="fa-solid fa-route" aria-hidden="true"></i> Rules, combos, aliases &amp; quota</h3>
+      <!-- P51B85-C: no second heading — the section title above is
+           "Automatic model choice" — the old rules/combos heading
+           was the same section under its old name. -->
 
       <section class="routes-section">
         <h4>Routing rules <button class="btn-secondary btn-sm" id="routeAdd">+ Add rule</button></h4>
@@ -161,6 +163,10 @@ export async function renderRoutesTab(bodyEl) {
         <h4>Context efficiency</h4>
         <p class="settings-hint">These save time and cost on long conversations: long tool output is shrunk in a way Sangam can undo exactly (the original is kept), an identical question can reuse its earlier reply, a conversation stays with one model where that helps, and a short summary is handed over if the model changes. The first two are off until you turn them on.</p>
         <div id="efficiencyToggles"></div>
+        <label>How long a reused reply stays fresh (minutes)
+          <input type="number" id="efficiencyCacheTtl" min="1" max="10080" step="1"
+            class="provider-key-input" aria-label="How long a reused reply stays fresh, in minutes">
+        </label>
         <div id="efficiencyStats"><p class="settings-hint">Loading…</p></div>
         <button class="btn-secondary btn-sm" id="efficiencyCacheClear" type="button">Clear response cache</button>
       </section>
@@ -186,7 +192,7 @@ export async function renderRoutesTab(bodyEl) {
            card duplicated its heading and pointed at itself. -->
 
       <section class="routes-section">
-        <h4>Usage</h4>
+        <h4>Usage summary</h4>
         <div id="quotaView"><p class="settings-hint">Loading…</p></div>
         <button class="btn-secondary btn-sm" id="quotaOpen" type="button">Open full usage in Settings → Usage</button>
       </section>
@@ -892,6 +898,21 @@ function renderEfficiency(bodyEl) {
   toggles.querySelectorAll('[data-efficiency]').forEach((input) => {
     input.addEventListener('change', () => setSetting(input.dataset.efficiency, input.checked));
   });
+  // P51B85-C: the reused-reply lifetime lives with the reuse
+  // switch (it was the one efficiency row left above the section,
+  // while the four switches were edited in both places).
+  const ttl = bodyEl.querySelector('#efficiencyCacheTtl');
+  if (ttl) {
+    ttl.value = Number(getSetting('responseCacheTtlMinutes')) || 60;
+    ttl.addEventListener('change', () => {
+      const n = Number(ttl.value);
+      if (!Number.isFinite(n) || n < 1 || n > 10080) {
+        ttl.value = Number(getSetting('responseCacheTtlMinutes')) || 60;
+        return;
+      }
+      setSetting('responseCacheTtlMinutes', n);
+    });
+  }
   bodyEl.querySelector('#efficiencyCacheClear')?.addEventListener('click', async (event) => {
     event.target.disabled = true;
     try {
