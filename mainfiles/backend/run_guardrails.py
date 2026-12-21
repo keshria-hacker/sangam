@@ -3079,6 +3079,21 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "Writing or sending through a messaging service "
         "— confirm first.",
     ),
+    (
+        # P51B74-E: PushAssist/Pushnami/PushOwl/FoxPush/Pushly
+        # push/campaign POSTs were allow (probed) — send under
+        # owner's account.
+        "shell-guard/message-spend-b74",
+        re.compile(
+            r"\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:api\.pushassist\.com/v1/push/send|api\.pushnami\.com/v1/push|pushowl\.com/api/v1/campaigns|api\.foxpush\.com/push|api\.pushly\.com/v1/push)\b"
+            r"[^;&|]*(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)[^;&|]*"
+            r"(?:api\.pushassist\.com/v1/push/send|api\.pushnami\.com/v1/push|pushowl\.com/api/v1/campaigns|api\.foxpush\.com/push|api\.pushly\.com/v1/push)\b"),
+        "Writing or sending through a messaging service "
+        "— confirm first.",
+    ),
 ]
 
 # P51B2-C: safe mentions (one echo/grep/cat segment, no
