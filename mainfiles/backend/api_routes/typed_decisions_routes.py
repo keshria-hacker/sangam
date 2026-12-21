@@ -144,7 +144,7 @@ async def _resolve_engine(payload_engine: str, db: AsyncSession,
     if name != "provider":
         raise HTTPException(
             status_code=422,
-            detail=f"unknown decision engine: {name!r} (provider | local)")
+            detail="That decision engine is not supported. Use provider or local.")  # P51B55-B plain words
     try:
         model_id = await llm.default_model_id(db, user_id=user.id)
     except Exception:  # noqa: BLE001 — a key lookup failure is "no model"
@@ -206,7 +206,7 @@ async def _reserve_model(payload_engine: str, db: AsyncSession,
     if name != "provider":
         raise HTTPException(
             status_code=422,
-            detail=f"unknown decision engine: {name!r} (provider | local)")
+            detail="That decision engine is not supported. Use provider or local.")  # P51B55-B plain words
     try:
         return await llm.default_model_id(db, user_id=user.id)
     except Exception:  # noqa: BLE001 — a key lookup failure is "no model"
