@@ -1790,15 +1790,16 @@ def _quantity_chem_pi(cleaned: str) -> str:
     # P51B42-A: doubled+trailing "laakha"/"karora" likewise.
     # P51B43-A: doubled+trailing "araaba"/"kharaaba" likewise.
     # P51B44-A: doubled "paadma"/"shaankha"/"mahaashaankha" likewise.
+    # P51B45-A: "paadmaa"/"shaankh"/"maha shaankha" likewise.
     for _scale_word, _scale in (("(?:hazaar|hazar|hazaara)", 1000),
                                 ("(?:lakh|laakh|lakha|laakha)", 100000),
                                 ("(?:crore|karod|karor|crora|karoda|karora)", 10000000),
                                 ("(?:arab|araab|araba|araaba)", 1000000000),
                                 ("(?:kharab|kharaab|kharaba|kharaaba)", 100000000000),
                                 ("(?:neel|neela)", 10000000000000),
-                                ("(?:padma|padmaa|paadma)", 1000000000000000),
-                                ("(?:shankh|shankha|shaankha)", 100000000000000000),
-                                ("(?:mahaashankh|mahashankh|maha shankh|maha shankha|mahashankha|mahaashankha|mahaashaankha)",
+                                ("(?:padma|padmaa|paadma|paadmaa)", 1000000000000000),
+                                ("(?:shankh|shankha|shaankha|shaankh)", 100000000000000000),
+                                ("(?:mahaashankh|mahashankh|maha shankh|maha shankha|mahashankha|mahaashankha|mahaashaankha|maha shaankha)",
                                  10000000000000000000)):
         _frac = {"aadha": 0.5, "adha": 0.5, "paav": 0.25,
                  "paune": 0.75, "sava": 1.25, "sawa": 1.25,
