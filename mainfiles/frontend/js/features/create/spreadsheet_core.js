@@ -7848,9 +7848,8 @@ class Evaluator {
     // XLSX (bare reads #NAME? in LibreOffice,
     // verified), bare in ODS except FORMULATEXT,
     // whose native ODS spelling is FORMULA
-    // (verified both ways). CELL/INFO stay #NAME?:
-    // their platform/format answers would need a
-    // faked Excel identity.
+    // (verified both ways). CELL joined in P51B89-F (honest answers only);
+    // INFO stays #NAME? (no faked platform identity).
     const arity = (lo, hi = lo) => {
       if (args.length < lo || args.length > hi) {
         throw new CellError('#VALUE!');
@@ -7917,6 +7916,71 @@ class Evaluator {
       }
       throw new CellError('#VALUE!');
     }
+    if (name === 'CELL') {
+      // P51B89-F: mirroring Python exactly — only
+      // answers Sangam truly knows (address/row/col/
+      // contents/type/width/format/prefix, honest
+      // zeros/empty for protect/color/parentheses/
+      // filename); INFO stays #NAME?.
+      arity(1, 2);
+      const info = valueToText(
+        this.scalar(args[0], sheetIdx)).trim().toLowerCase();
+      if (!['address', 'row', 'col', 'contents', 'type',
+        'width', 'format', 'prefix', 'protect', 'color',
+        'parentheses', 'filename'].includes(info)) {
+        throw new CellError('#VALUE!');
+      }
+      let idx; let r1; let c1;
+      if (args.length === 2) {
+        try {
+          ({ idx, r1, c1 } = this.refBounds(args[1], sheetIdx));
+        } catch (err) {
+          if (err instanceof CellError
+              && (err.code === '#VALUE!'
+                || err.code === '#NAME?')) {
+            throw new CellError('#REF!');
+          }
+          throw err;
+        }
+      } else if (this.current) {
+        idx = sheetIdx;
+        r1 = this.current.row; c1 = this.current.col;
+      } else {
+        throw new CellError('#VALUE!');
+      }
+      if (info === 'address') return `$${colToLetters(c1)}$${r1}`;
+      if (info === 'row') return r1;
+      if (info === 'col') return c1;
+      if (info === 'filename') return '';
+      if (['protect', 'color', 'parentheses'].includes(info)) return 0;
+      const sheet = this.wb.sheets[idx];
+      if (info === 'width') {
+        const px = (sheet.col_widths || {})[colToLetters(c1)] || 120;
+        return Math.floor(px / 7 + 0.5);
+      }
+      const cell = sheet.cells[makeRef(r1, c1)];
+      if (info === 'format') {
+        return { number: 'F2', percent: 'P2',
+          currency: 'C2' }[cell?.fmt] || 'G';
+      }
+      let value;
+      try {
+        value = this.cellValue(idx, makeRef(r1, c1));
+      } catch (err) {
+        if (info === 'contents') throw err;
+        return info === 'type' ? 'v' : '';
+      }
+      if (value === null || value === undefined) {
+        return info === 'contents' ? 0
+          : info === 'type' ? 'b' : '';
+      }
+      if (typeof value === 'string') {
+        if (info === 'contents') return guard(value);
+        return info === 'type' ? 'l' : "'";
+      }
+      if (info === 'contents') return value;
+      return info === 'type' ? 'v' : '';
+    }
     // AREAS: one reference, one area; union
     // references do not parse yet.
     arity(1);
@@ -7931,7 +7995,7 @@ class Evaluator {
     // (bare reads #NAME? in LibreOffice, verified);
     // PHONETIC is preserved in ODS, where LibreOffice
     // reads it #NAME? (verified) and the export note
-    // names it. CELL/INFO stay #NAME? (P48 record).
+    // names it. INFO stays #NAME? (P48 record).
     const arity = (lo, hi = lo) => {
       if (args.length < lo || args.length > hi) {
         throw new CellError('#VALUE!');
@@ -8277,7 +8341,7 @@ class Evaluator {
     // _xlfn. in XLSX and ODS (LibreOffice 24.2 preserves
     // the spelling, reads #NAME? — verified); semantics
     // follow Microsoft's documented behaviour.
-    // CELL/INFO stay #NAME? (P48 record).
+    // INFO stays #NAME? (P48 record).
     const opt = (index, fallback = null) => (
       index >= args.length || args[index].k === 'missing'
         ? fallback : this.scalar(args[index], sheetIdx));
@@ -8734,7 +8798,7 @@ class Evaluator {
     // against LibreOffice 24.2.7.2; ETS is AAA
     // exponential smoothing fitted to the entered
     // series, Sangam's own fit stated plainly.
-    // CELL/INFO stay #NAME? (P48 record).
+    // INFO stays #NAME? (P48 record).
     const scalar = (i) => this.scalar(args[i], sheetIdx);
     const num = (i) => toNumber(scalar(i));
     const arity = (lo, hi = lo) => {
@@ -9703,7 +9767,7 @@ class Evaluator {
       return this.p47Call(name, args, sheetIdx);
     }
     if (['HYPERLINK', 'ISFORMULA', 'FORMULATEXT',
-      'SHEET', 'SHEETS', 'AREAS'].includes(name)) {
+      'SHEET', 'SHEETS', 'AREAS', 'CELL'].includes(name)) {
       // P48-OFFICE: reference inspection.
       return this.p48Call(name, args, sheetIdx);
     }
@@ -12329,7 +12393,7 @@ const EVERYDAY_FUNCTIONS = new Set(['PRODUCT', 'SUMSQ',
   'EXPAND', 'ENCODEURL',
   // P48-OFFICE: reference inspection (see p48Call).
   'HYPERLINK', 'ISFORMULA', 'FORMULATEXT',
-  'SHEET', 'SHEETS', 'AREAS',
+  'SHEET', 'SHEETS', 'AREAS', 'CELL',
   // P49-OFFICE: DBCS/width text (see p49Call).
   'LEFTB', 'RIGHTB', 'MIDB', 'LENB', 'FINDB',
   'SEARCHB', 'REPLACEB', 'ASC', 'JIS', 'PHONETIC',
@@ -12473,7 +12537,7 @@ const KNOWN_FUNCTIONS = new Set(['IF', 'IFERROR', 'ISERROR',
   'EXPAND', 'ENCODEURL',
   // P48-OFFICE: reference inspection (see p48Call).
   'HYPERLINK', 'ISFORMULA', 'FORMULATEXT',
-  'SHEET', 'SHEETS', 'AREAS',
+  'SHEET', 'SHEETS', 'AREAS', 'CELL',
   // P49-OFFICE: DBCS/width text (see p49Call).
   'LEFTB', 'RIGHTB', 'MIDB', 'LENB', 'FINDB',
   'SEARCHB', 'REPLACEB', 'ASC', 'JIS', 'PHONETIC',

@@ -352,10 +352,11 @@ def test_existing_defined_name_keeps_its_meaning():
 
 def test_known_functions_count_and_cell_info_stay():
     from backend.spreadsheet import KNOWN_FUNCTIONS
-    assert len(KNOWN_FUNCTIONS) == 502
-    # CELL/INFO stay #NAME? deliberately (P48 record:
-    # no faked Excel platform identity).
-    assert _value('=CELL("filename")') == "#NAME?"
+    assert len(KNOWN_FUNCTIONS) == 503  # P51B89-F CELL
+    # CELL joined in P51B89-F (honest answers only;
+    # filename "" = no file path, as Excel unsaved);
+    # INFO stays #NAME? (no faked platform identity).
+    assert _value('=CELL("filename")') == ""
     assert _value('=INFO("osversion")') == "#NAME?"
 
 
