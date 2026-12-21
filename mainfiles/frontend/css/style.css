@@ -331,7 +331,7 @@ samp{font-family:var(--font-mono);}
 u{text-decoration:none;}
 /*P51B63-C*/
 s,del,ins{text-decoration:none;}
-/* P51B64-C: UA leak closed; surfaces win. */
+/*P51B64-C*/
 b,strong{font-weight:600;}
 i,em{font-style:normal;}
 /* P51B65-C: UA leak closed; surfaces win. */
@@ -352,6 +352,8 @@ search,hgroup{display:block; margin:0;}
 bdi,bdo{unicode-bidi:isolate;}
 /*P51B74-C*/
 ruby,rt,rp{font:inherit;}
+/*P51B75-C*/
+figcaption{margin:0;}
 input,select,textarea{
   background:var(--input-bg); border:1px solid var(--border-soft);
   border-radius:var(--radius-sm); color:var(--text-primary);
