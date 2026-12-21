@@ -108,6 +108,10 @@ def data_home(root: Path | None = None, *, frozen: bool | None = None) -> Path:
     geometry, webview storage, lock) under the OS user-data folder, so
     running the desktop shell from source never moves Sangam's data.
     """
+    if isinstance(root, str):  # P51B54-D garbage root raised
+        root = Path(root)
+    elif root is not None and not isinstance(root, Path):
+        root = app_root()  # P51B54-D garbage raised
     if is_frozen() if frozen is None else frozen:
         return (root or app_root()) / "SangamData"
     if os.name == "nt":
