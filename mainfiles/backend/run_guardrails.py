@@ -2829,6 +2829,40 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "Publishing to Monday/Todoist/HubSpot/Zendesk/Pipedrive/"
         "Smartsheet/Wrike — confirm first.",
     ),
+    (
+        # P51B59-E: Salesforce/Zoho/Freshdesk/Intercom/HelpScout/
+        # Basecamp/Teamwork/Crisp/Drift/Freshsales create POSTs
+        # were allow (probed) — publish under owner's name.
+        "shell-guard/message-spend-b59",
+        re.compile(
+            r"\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:[^/\s]+\.salesforce\.com/services/data/[^/\s]+/sobjects/[^/\s]+"
+            r"|zohoapis\.com/crm/[^/\s]+/[^/\s]+"
+            r"|[^/\s]+\.freshdesk\.com/api/v2/tickets"
+            r"|api\.intercom\.io/conversations"
+            r"|[^/\s]+\.helpscout\.net/v2/conversations"
+            r"|[^/\s]+\.basecampapi\.com/[^/\s]+/projects\.json"
+            r"|[^/\s]+\.teamwork\.com/tasks\.json"
+            r"|api\.crisp\.chat/v1/website/[^/\s]+/conversation"
+            r"|api\.drift\.com/conversations"
+            r"|[^/\s]+\.freshsales\.io/api/leads)\b"
+            r"[^;&|]*(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)[^;&|]*"
+            r"(?:[^/\s]+\.salesforce\.com/services/data/[^/\s]+/sobjects/[^/\s]+"
+            r"|zohoapis\.com/crm/[^/\s]+/[^/\s]+"
+            r"|[^/\s]+\.freshdesk\.com/api/v2/tickets"
+            r"|api\.intercom\.io/conversations"
+            r"|[^/\s]+\.helpscout\.net/v2/conversations"
+            r"|[^/\s]+\.basecampapi\.com/[^/\s]+/projects\.json"
+            r"|[^/\s]+\.teamwork\.com/tasks\.json"
+            r"|api\.crisp\.chat/v1/website/[^/\s]+/conversation"
+            r"|api\.drift\.com/conversations"
+            r"|[^/\s]+\.freshsales\.io/api/leads)\b"),
+        "Publishing to Salesforce/Zoho/Freshdesk/Intercom/"
+        "HelpScout/Basecamp/Teamwork/Crisp/Drift/Freshsales "
+        "— confirm first.",
+    ),
 ]
 
 # P51B2-C: safe mentions (one echo/grep/cat segment, no
