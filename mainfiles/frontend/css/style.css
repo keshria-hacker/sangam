@@ -336,9 +336,10 @@ b,strong{font-weight:600;}
 i,em{font-style:normal;}
 /* P51B65-C: UA leak closed; surfaces win. */
 dialog{color:inherit; background:var(--bg-elevated); border:1px solid var(--border-soft);}
-/* P51B67-C: button UA font-size leak closed; surfaces win. */
+/* P51B67-C: UA leak closed; surfaces win. */
 button{font:inherit; color:inherit; cursor:pointer;}
-input,select,textarea{font-family:inherit; color:inherit;}
+/* P51B68-C: field UA font-size leak closed; surfaces win. */
+input,select,textarea{font:inherit; color:inherit;}
 input,select,textarea{
   background:var(--input-bg); border:1px solid var(--border-soft);
   border-radius:var(--radius-sm); color:var(--text-primary);
