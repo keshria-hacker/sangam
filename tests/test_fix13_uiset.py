@@ -25,7 +25,10 @@ search in schema order, no synonyms ("dark mode" missed Theme,
 preview, no password confirm, up to 40 pinned checkboxes unbounded.
 
 After: 154 schema rows + 27 friendly-editor-only keys (one control
-per setting); every visible key has a browse home; Chat 62 rows in
+per setting). P51B84-SETTINGS (owner: duplicates confuse) extended
+this to 83 rows + 98 friendly-editor-only keys — Design your
+Sangam, Voice, Make Sangam yours and Automatic model choice are
+the one editors for their keys; every visible key has a browse home; Chat 62 rows in
 7 named groups, Appearance 36 in 6; fixed 264px control column +
 reserved Reset slot (desktop; mobile untouched); label 14/20,
 helper 13px secondary, gap 24px, page max 1000px (content ~720);
@@ -68,7 +71,7 @@ def test_one_control_per_setting_no_duplicate_rows():
         "import {SETTINGS_SCHEMA as S,FRIENDLY_EDITOR_ONLY_KEYS as F} "
         "from './mainfiles/frontend/js/shared/settings_schema.js';"
         "console.log(S.length, F.size, S.filter(s=>!F.has(s.key)).length)"
-    ) == "181 27 154"
+    ) == "181 98 83"
 
 
 def test_every_visible_setting_has_a_browse_home():

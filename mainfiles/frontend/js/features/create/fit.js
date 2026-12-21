@@ -136,7 +136,7 @@ export function renderModelFitSection(container) {
   const wrap = document.createElement('div');
   wrap.className = 'sp-custom-section fit-section';
   wrap.innerHTML = `
-    <h3 class="sp-section-title"><i class="fa-solid fa-microchip" aria-hidden="true"></i> Model Fit</h3>
+    <h3 class="sp-section-title"><i class="fa-solid fa-microchip" aria-hidden="true"></i> Models for this computer</h3>
     <p class="settings-hint">Model memory estimates come from published model sizes. Benchmarks measure a short reply on this installation.</p>
     <div class="sp-section-body">
       <div data-fit-hardware role="status"></div>

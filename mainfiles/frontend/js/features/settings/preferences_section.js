@@ -34,7 +34,7 @@ export async function renderProfileSection(container, preserved = null) {
     // P29-UI22: a failed load must not render blank fields — Save
     // would write the blanks over the real profile. Say so, offer
     // a retry, and show no form at all.
-    container.innerHTML = `<h3>Profile</h3>
+    container.innerHTML = `<h3>Profile &amp; password</h3>
       <p class="settings-note" role="alert">Your profile could not be loaded (${escapeHtml(err?.message || String(err))}), so nothing was changed. Check your connection and try again.</p>
       <button type="button" class="btn-secondary" data-profile-retry>Try again</button>`;
     container.querySelector('[data-profile-retry]').addEventListener('click', (ev) => {
@@ -43,16 +43,13 @@ export async function renderProfileSection(container, preserved = null) {
     });
     return;
   }
-  const models = getModels() || [];
-  let pinned = [];
-  try { pinned = JSON.parse(getSetting('pinnedModels') || '[]'); } catch { pinned = []; }
   const avatarText = preserved?.profileAvatar
     ?? (profile.profileAvatar === 'photo' ? '' : profile.profileAvatar || '');
   const previewInner = profile.profileAvatar === 'photo'
     ? `<img src="${escapeHtml(getApiBaseUrl())}/user/profile/avatar" alt="">`
     : escapeHtml(avatarText || (profile.displayName || profile.username || '?').slice(0, 1).toUpperCase());
   container.innerHTML = `
-    <h3>Profile</h3>
+    <h3>Profile &amp; password</h3>
     <div class="sp-profile-head">
       <span class="sp-profile-avatar" data-avatar-preview aria-hidden="true">${previewInner}</span>
       <p class="settings-note">Signed in as <strong>${escapeHtml(profile.username || '')}</strong>.<br>
@@ -78,18 +75,8 @@ export async function renderProfileSection(container, preserved = null) {
     </div>
     <p class="settings-note" id="sp-pw-note">Type the new password twice so a typing mistake cannot lock you out.</p>
     <div class="sp-form-actions"><button type="button" class="btn-secondary" data-pw-save>Change password</button></div>
-    <h3 class="sp-subhead">Default &amp; pinned models</h3>
-    ${field('Default model for new chats', `<select data-default-model>
-      <option value="">Last used model</option>
-      ${models.map((m) => `<option value="${escapeHtml(m.id)}" ${getSetting('defaultModel') === m.id ? 'selected' : ''}>${escapeHtml(m.name || m.id)}</option>`).join('')}
-    </select>`)}
-    <p class="settings-note" id="sp-pinned-note">Pinned models sort first in the model picker. <span data-pinned-count></span></p>
-    <div data-pinned-models class="sp-pinned-models" role="group" aria-label="Pinned models" aria-describedby="sp-pinned-note">
-      ${models.filter((m, i) => i < 40 || pinned.includes(m.id)).map((m) => `<label class="settings-check">
-        <input type="checkbox" data-pin-model="${escapeHtml(m.id)}" ${pinned.includes(m.id) ? 'checked' : ''}>
-        Pin ${escapeHtml(m.name || m.id)}</label>`).join('') || '<p class="settings-note">No models connected yet.</p>'}
-      ${models.length > 40 ? `<p class="settings-note">Showing the first 40 of ${models.length} models, plus any you already pinned. Pin from the model list in chat for the rest.</p>` : ''}
-    </div>`;
+    <p class="settings-note">Your default and pinned models live in Settings › Providers &amp; routing › All models.</p>
+`;
   // Avatar upload/remove re-renders this section; carry unsaved
   // name/avatar/bio edits across so they are not silently lost.
   const preserveProfileEdits = () => ({
@@ -199,6 +186,38 @@ export async function renderProfileSection(container, preserved = null) {
     } catch (err) { showToast({ type: 'error', title: 'Password not changed', message: err.message }); }
     finally { ev.currentTarget.disabled = false; }
   });
+  // Live avatar preview: what you type is what your messages show.
+  const avatarInput = container.querySelector('[data-profile-avatar]');
+  const preview = container.querySelector('[data-avatar-preview]');
+  avatarInput?.addEventListener('input', () => {
+    if (!preview || profile.profileAvatar === 'photo') return;
+    preview.textContent = avatarInput.value
+      || (container.querySelector('[data-profile-name]')?.value || profile.username || '?').slice(0, 1).toUpperCase();
+  });
+}
+
+
+// P51B84-SETTINGS: default/pinned models lived inside Profile
+// (General › You) while every other model choice lives under
+// Providers & routing — the place a person looks. One home now:
+// Models › All models. Same keys, same controls.
+export function renderDefaultModelsSection(container) {
+  const models = getModels() || [];
+  let pinned = [];
+  try { pinned = JSON.parse(getSetting('pinnedModels') || '[]'); } catch { pinned = []; }
+  container.innerHTML = `
+    <h3 class="sp-section-title">Default &amp; pinned models</h3>
+    ${field('Default model for new chats', `<select data-default-model>
+      <option value="">Last used model</option>
+      ${models.map((m) => `<option value="${escapeHtml(m.id)}" ${getSetting('defaultModel') === m.id ? 'selected' : ''}>${escapeHtml(m.name || m.id)}</option>`).join('')}
+    </select>`)}
+    <p class="settings-note" id="sp-pinned-note">Pinned models sort first in the model picker. <span data-pinned-count></span></p>
+    <div data-pinned-models class="sp-pinned-models" role="group" aria-label="Pinned models" aria-describedby="sp-pinned-note">
+      ${models.filter((m, i) => i < 40 || pinned.includes(m.id)).map((m) => `<label class="settings-check">
+        <input type="checkbox" data-pin-model="${escapeHtml(m.id)}" ${pinned.includes(m.id) ? 'checked' : ''}>
+        Pin ${escapeHtml(m.name || m.id)}</label>`).join('') || '<p class="settings-note">No models connected yet.</p>'}
+      ${models.length > 40 ? `<p class="settings-note">Showing the first 40 of ${models.length} models, plus any you already pinned. Pin from the model list in chat for the rest.</p>` : ''}
+    </div>`;
   container.querySelector('[data-default-model]').addEventListener('change', (e) => {
     setSetting('defaultModel', e.target.value);
     showToast({ type: 'success', title: 'Default model saved' });
@@ -216,14 +235,6 @@ export async function renderProfileSection(container, preserved = null) {
       setSetting('pinnedModels', JSON.stringify(next));
       syncPinnedCount();
     });
-  });
-  // Live avatar preview: what you type is what your messages show.
-  const avatarInput = container.querySelector('[data-profile-avatar]');
-  const preview = container.querySelector('[data-avatar-preview]');
-  avatarInput?.addEventListener('input', () => {
-    if (!preview || profile.profileAvatar === 'photo') return;
-    preview.textContent = avatarInput.value
-      || (container.querySelector('[data-profile-name]')?.value || profile.username || '?').slice(0, 1).toUpperCase();
   });
 }
 
@@ -247,6 +258,13 @@ export async function renderRetrievalTuningSection(container) {
         value="${escapeHtml(String(getSetting(key) ?? ''))}">`)).join('')}
     <label class="settings-check"><input type="checkbox" data-tuning-hybrid
       ${getSetting('retrievalHybrid') !== false ? 'checked' : ''}> Keyword + meaning search (hybrid retrieval)</label>
+    ${field('How documents are split', `<select data-chunk-mode>
+      ${[['paragraph', 'Paragraphs'], ['sentence', 'Sentences'], ['heading', 'Headings / topics'], ['separator', 'Separator pattern']]
+        .map(([v, l]) => `<option value="${v}" ${getSetting('chunkMode') === v ? 'selected' : ''}>${l}</option>`).join('')}
+    </select>`)}
+    ${field('Separator pattern (only for separator splitting)',
+      `<input data-chunk-separator value="${escapeHtml(getSetting('chunkSeparator') || '')}" placeholder="A line of dashes, for example">`)}
+    <p class="settings-note">Splitting applies to new indexing and reindexing.</p>
     ${field('Passage prompt template ({{CONTEXT}} / {{QUERY}})',
       `<textarea data-rag-template rows="4" placeholder="Answer using this context:\\n{{CONTEXT}}\\n\\nQuestion: {{QUERY}}">${escapeHtml(getSetting('ragTemplate') || '')}</textarea>`)}
     <button type="button" class="btn-primary" data-tuning-save>Save tuning</button>
@@ -283,6 +301,8 @@ export async function renderRetrievalTuningSection(container) {
         return;
       }
     }
+    setSetting('chunkMode', container.querySelector('[data-chunk-mode]').value);
+    setSetting('chunkSeparator', container.querySelector('[data-chunk-separator]').value);
     if (!setSetting('ragTemplate', container.querySelector('[data-rag-template]').value)) {
       showToast({ type: 'error', title: 'Tuning not saved',
         message: 'The prompt template was not accepted (it may be too long).' });

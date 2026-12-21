@@ -234,12 +234,12 @@ def test_history_empty_state_is_plain_text():
 
 
 def test_settings_nav_labels_all_settings():
-    """D-SB-9 (kept): a divider + "All settings" label separates Most-used
-    from the category list in renderCats."""
+    """P51B84-SETTINGS supersedes D-SB-9: the Most-used shortcut list
+    (and its divider/"All settings" label) repeated sections already
+    in the categories — one nav list now, nothing to separate."""
     settings_page = _read("js/features/settings/settings_page.js")
-    assert "'All settings'" in settings_page
-    assert "sp-cats-divider" in settings_page
-    assert ".sp-cats-divider" in _read("css/style.css")
+    assert "QUICK_LINKS" not in settings_page
+    assert "sp-quick-link" not in settings_page
 
 
 def test_profile_popup_is_the_secondary_drawer():

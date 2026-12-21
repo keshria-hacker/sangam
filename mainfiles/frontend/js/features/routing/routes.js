@@ -127,7 +127,7 @@ function ruleEnabled(rule) {
 export async function renderRoutesTab(bodyEl) {
   bodyEl.innerHTML = `
     <div class="routes-view">
-      <h3><i class="fa-solid fa-route" aria-hidden="true"></i> Routes, Combos & Quota</h3>
+      <h3><i class="fa-solid fa-route" aria-hidden="true"></i> Rules, combos, aliases &amp; quota</h3>
 
       <section class="routes-section">
         <h4>Routing rules <button class="btn-secondary btn-sm" id="routeAdd">+ Add rule</button></h4>
@@ -660,7 +660,7 @@ export function renderEvalTasksSection(container) {
   const wrap = document.createElement('div');
   wrap.className = 'sp-custom-section';
   wrap.innerHTML = `
-    <h3 class="sp-section-title"><i class="fa-solid fa-clipboard-check" aria-hidden="true"></i> Evaluation tasks</h3>
+    <h3 class="sp-section-title"><i class="fa-solid fa-clipboard-check" aria-hidden="true"></i> Model score checks</h3>
     <div class="sp-section-body">
       <p class="settings-hint">User-approved tasks that score models on the same prompt. A task only runs after you approve it.</p>
       <div id="routeEvalTasks"><p class="settings-hint">Loading…</p></div>

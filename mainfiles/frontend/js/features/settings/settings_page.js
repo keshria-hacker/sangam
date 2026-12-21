@@ -38,7 +38,7 @@ import { renderDistributionSection } from './distribution.js';
 import { renderActionsFiltersSection } from './actions_filters.js';
 import { renderBudgetsSection } from './budgets.js';
 import { renderPrivacySection } from './privacy.js';
-import { renderProfileSection, renderRetrievalTuningSection } from './preferences_section.js';
+import { renderProfileSection, renderDefaultModelsSection, renderRetrievalTuningSection } from './preferences_section.js';
 import { renderPersonalizationSection } from './personalization_section.js';
 import { renderLanguageSection } from './language_section.js';
 import { t } from '../../shared/i18n.js';
@@ -63,14 +63,14 @@ async function renderModelCatalogSection(host) {
 
 const CUSTOM_SECTIONS = [
   { id: 'profile', category: 'general', label: 'Profile & password', render: renderProfileSection,
-    description: 'Display name, avatar, bio, change password, default and pinned models.',
-    terms: 'profile display name avatar photo bio password change default model pinned models account your name picture' },
+    description: 'Display name, avatar, bio and change password.',
+    terms: 'profile display name avatar photo bio password change account your name picture' },
   { id: 'language', category: 'general', label: 'Language', render: renderLanguageSection,
     description: 'Choose your language — all 22 scheduled languages of India, with honest translation coverage.',
     terms: 'language reply language answer language hindi bangla bengali tamil telugu marathi gujarati kannada malayalam punjabi odia assamese urdu sanskrit nepali sindhi konkani maithili dogri santali kashmiri manipuri bodo bhasha rtl direction' },
-  { id: 'personalization', category: 'general', label: 'Personalization', render: renderPersonalizationSection,
-    description: 'Your variables, button words, + menu, folder defaults, task wording, search provider, browser voice, location, styling and your data.',
-    terms: 'personalization variables labels rename plus menu start here hide features picker folder defaults custom css rtl urdu language direction location geolocation browser voice stt tts search provider export import my data download' },
+  { id: 'personalization', category: 'general', label: 'Make Sangam yours', render: renderPersonalizationSection,
+    description: 'Your variables, button words, + menu, folder defaults, task wording, location, your own styling and your data.',
+    terms: 'personalization make yours variables labels rename buttons plus menu start here hide features picker folder defaults custom css styling location geolocation follow-up autocomplete wording export import my data download' },
   { id: 'retrieval-tuning', category: 'knowledge', label: 'Search tuning', render: renderRetrievalTuningSection,
     description: 'How Sangam finds passages in your files, with a live preview.',
     terms: 'retrieval tuning passages fetched topk reranker bm25 keyword meaning threshold chunk overlap rag template preview search documents split' },
@@ -95,38 +95,41 @@ const CUSTOM_SECTIONS = [
   { id: 'backups', category: 'general', label: 'Backups', render: renderBackupsSection,
     description: 'Save a copy of your data to a folder and check it can be restored.',
     terms: 'backup restore snapshot retention schedule database chroma folder' },
-  { id: 'theme-tokens', category: 'appearance', label: 'Appearance', render: renderThemeTokensSection,
-    description: 'Colours, corner roundness, preview, saved looks, import and export.',
-    terms: 'theme tokens colors accent background radius custom studio preview saved import export' },
+  { id: 'theme-tokens', category: 'appearance', label: 'Design your Sangam', render: renderThemeTokensSection,
+    description: 'The one place for how Sangam looks: ready looks, saved themes, colours, text, spacing, message box, bars and panels.',
+    terms: 'design appearance theme dark mode light paper ink colors colours accent background strength wallpaper font text size density spacing corners radius sidebar panel tab bar message box composer buttons welcome motion reduce accessibility saved themes presets look preview import export reset' },
   { id: 'background-artwork', category: 'appearance', label: 'Background artwork', render: renderArtworkSection,
     description: 'Hand-drawn chalk scenes (the main theme) and devotional images for the chat background.',
-    terms: 'background artwork chalk scene lotus diya temple tulsi sandhya devotional hanuman kali saraswati ram krishna vishnu shiv ganesh durga lakshmi wallpaper theme' },
+    terms: 'background artwork chalk scene lotus diya temple tulsi sandhya devotional hanuman kali saraswati ram krishna vishnu shiv ganesh durga lakshmi wallpaper gradient dots grid image none' },
   { id: 'model-catalog', category: 'models', label: 'Model catalogue', render: renderModelCatalogSection,
     description: 'Browse connected providers and model capabilities.',
     terms: 'models catalog browse capabilities search available providers' },
+  { id: 'default-models', category: 'models', label: 'Default & pinned models', render: renderDefaultModelsSection,
+    description: 'The model new chats start with, and models pinned to the top of the picker.',
+    terms: 'default model pinned models new chats picker favourite favorite' },
   { id: 'provider-keys', category: 'models', label: 'Provider API keys', render: renderProviderKeysSection,
     description: 'Connect a model provider, test its key or remove it.',
     terms: 'Anthropic OpenAI Gemini NVIDIA Together Groq OpenRouter DeepSeek Mistral credentials' },
   { id: 'connectors', category: 'models', label: 'Connected services', render: renderConnectorsSection,
     description: 'Connect or disconnect accounts that Sangam can use.', terms: 'connectors OAuth authorization' },
-  { id: 'gateway', category: 'models', label: 'One key for models', render: renderGatewaySection,
-    description: 'Set the address and key for a gateway that provides models.', terms: 'Smart gateway endpoint sync models' },
+  { id: 'gateway', category: 'models', label: 'Model gateway (optional)', render: renderGatewaySection,
+    description: 'One gateway account that reaches many providers’ models. Different from your Sangam key in Security, which other tools use to reach Sangam.', terms: 'smart gateway endpoint sync models one key providers' },
   { id: 'routes', category: 'models', label: 'Automatic model choice', render: renderRoutesSection,
-    description: 'Choose models automatically based on the message.', terms: 'combos fallback providers rules' },
+    description: 'Choose models automatically based on the message.', terms: 'routing rules combos fallback providers aliases cost cap automatic choice which model answers' },
   // REF-5 (D-REF-5-A4): eval approvals used to live inside Routing rules;
   // they have their own home now (linked from the Home suggestion).
   { id: 'eval-tasks', category: 'models', label: 'Model score checks', render: renderEvalTasksSection,
     description: 'Approve checks that score models on the same prompt, and see the scores.',
     terms: 'eval evaluation approve approval score benchmark test models' },
-  { id: 'doctor', category: 'models', label: 'Connection diagnostics', render: renderDoctorSection,
-    description: 'Check which model providers can connect.', terms: 'doctor health troubleshoot' },
+  { id: 'doctor', category: 'models', label: 'Connection check', render: renderDoctorSection,
+    description: 'Check which model providers can connect, with a fix for each failure.', terms: 'doctor diagnostics health troubleshoot connection check' },
   { id: 'model-fit', category: 'models', label: 'Models for this computer', render: renderModelFitSection,
     description: 'Find local models that fit this computer and manage downloads.', terms: 'hardware GPU VRAM benchmark Ollama pull delete' },
   { id: 'memory', category: 'knowledge', label: 'Memories', render: renderMemorySection,
     description: 'Browse memories or open their Knowledge workspace.', terms: 'memory browse delete room drawer' },
-  { id: 'voice', category: 'voice_output', label: 'Voice settings', render: renderVoiceSection,
-    description: 'Set how Sangam records your speech and reads replies aloud.', terms: 'microphone transcribe speech playback TTS STT engine' },
-  { id: 'quality-preview', category: 'writing', label: 'Writing cleanup preview', render: renderQualityPreview,
+  { id: 'voice', category: 'voice_output', label: 'Voice', render: renderVoiceSection,
+    description: 'Set how Sangam records your speech and reads replies aloud.', terms: 'voice settings microphone transcribe speech playback speak aloud autospeak TTS STT engine address browser voice typing read aloud wake word' },
+  { id: 'quality-preview', category: 'writing', label: 'Writing cleanup', render: renderQualityPreview,
     description: 'Check pasted text for repeated phrases and preview edits.', terms: 'AI clichés lint detect edit no-slop quality' },
   { id: 'actions-filters', category: 'agents', label: 'Your actions & filters', render: renderActionsFiltersSection,
     description: 'Your own reply buttons and privacy filters that hide text before it reaches a model.',
@@ -148,7 +151,7 @@ const CUSTOM_SECTIONS = [
   { id: 'setup-presets', category: 'general', label: 'Setup presets', render: renderSetupPresetsSection,
     description: 'Apply a whole working setup at once — tools, default prompt, agent defaults and settings — with preview and undo.',
     terms: 'setup preset researcher coder writer reversible undo apply' },
-  { id: 'devices', category: 'devices', label: 'Device pairing', render: renderDevicesSection,
+  { id: 'devices', category: 'devices', label: 'Devices & LAN access', render: renderDevicesSection,
     description: 'Connect devices on your network, manage access and view the certificate.', terms: 'LAN phone QR code TLS pairing revoke' },
   { id: 'privacy-overview', category: 'privacy', label: 'Data overview', render: renderPrivacySection,
     description: 'Inspect memories, projects, connected services and draft retention.',
@@ -156,7 +159,7 @@ const CUSTOM_SECTIONS = [
   // P7-2: personal API tokens + TOTP two-factor authentication.
   { id: 'security', category: 'privacy', label: 'Security', render: renderSecuritySection,
     description: 'Create scoped API tokens for scripts and turn on two-factor authentication.',
-    terms: 'security your sangam key gateway base url openai api tokens personal access token pat totp two factor 2fa authenticator recovery codes aliases' },
+    terms: 'security your sangam key gateway base url openai api tokens personal access token pat totp two factor 2fa authenticator recovery codes model aliases' },
   // P7-14: personal distribution — publish/embed/packages/annotation evals.
   { id: 'distribution', category: 'privacy', label: 'Sharing & distribution', render: renderDistributionSection,
     description: 'Publish pages, embed chat on your site, share agent/prompt/notebook packages, run annotation evals.',
@@ -169,91 +172,65 @@ const CUSTOM_SECTIONS = [
 // shows one group; deep links, quick links and search land on the
 // group that owns their section (search still spans everything).
 const CATEGORY_GROUPS = {
+  // P51B84-SETTINGS: groups in the order a person looks for things,
+  // every section with a browse home (Telling you things had none —
+  // search-only), and notification switches gathered in one group
+  // instead of four categories.
   models: [
     { id: 'keys', label: 'Keys', sections: ['provider-keys', 'connectors'] },
-    { id: 'gateway', label: 'One key', sections: ['gateway'],
-      schemaKeys: ['gatewayAliases'] },
-    { id: 'routing', label: 'Automatic choice', sections: ['routes', 'eval-tasks'],
-      // FIX13-UISET: every visible models key has a browse home.
-      // Before, only the JSON keys were listed here, so 8 plain
-      // settings (cache, compression, relay…) were reachable only
-      // by search — present in the schema, absent from the page.
-      schemaKeys: ['routingRules', 'modelCombos', 'modelAliases', 'routingCostCapUsd',
-        'contextCompression', 'responseCache', 'responseCacheTtlMinutes',
-        'promptCacheAffinity', 'contextRelay'] },
-    { id: 'catalog', label: 'All models', sections: ['model-catalog'],
+    { id: 'catalog', label: 'All models', sections: ['default-models', 'model-catalog'],
       schemaKeys: ['systemModel', 'titleTagsPrompt', 'defaultImageModel'] },
     { id: 'local', label: 'Local models', sections: ['model-fit'] },
+    { id: 'routing', label: 'Automatic choice', sections: ['routes', 'eval-tasks'],
+      schemaKeys: ['contextCompression', 'responseCache', 'responseCacheTtlMinutes',
+        'promptCacheAffinity', 'contextRelay'] },
+    { id: 'gateway', label: 'Gateway', sections: ['gateway'] },
     { id: 'diagnostics', label: 'Connection check', sections: ['doctor'] },
   ],
   general: [
-    { id: 'basics', label: 'Basics', sections: ['about', 'shortcuts'],
-      // FIX13-UISET: same browse-home rule for General — landing
-      // page, opening views and Home recents were search-only.
-      schemaKeys: ['customShortcuts', 'landingMode', 'homeRecentChats',
-        'calendarDefaultView', 'filesDefaultSort', 'designPreviewWidth'] },
-    { id: 'personalization', label: 'Personalization', sections: ['language', 'personalization', 'profile'] },
-    { id: 'notifications', label: 'Notifications', sections: ['gotify', 'notify-channels'],
-      schemaKeys: ['whatsNewOnLogin', 'updateToasts'] },
+    { id: 'personalization', label: 'You', sections: ['profile', 'language', 'personalization'] },
+    { id: 'notifications', label: 'Notifications', sections: ['telling', 'gotify', 'notify-channels'],
+      schemaKeys: ['notifyOnDone', 'notificationSound', 'whatsNewOnLogin', 'updateToasts'] },
     { id: 'presets', label: 'Presets', sections: ['presets', 'setup-presets'] },
     { id: 'backups', label: 'Backups', sections: ['backups'] },
+    { id: 'basics', label: 'Opening & about', sections: ['shortcuts', 'about'],
+      schemaKeys: ['landingMode', 'calendarDefaultView', 'filesDefaultSort', 'designPreviewWidth'] },
   ],
 };
-
 // FIX13-UISET: the two long categories were one ungrouped scroll
 // (Chat 63 rows, Appearance 36) — every control in a deliberate
 // group under a plain heading, common things first, developer
 // depth last. Keys only; no setting added, removed or re-valued.
 const ROW_GROUPS = {
+  // P51B84-SETTINGS: how chat looks lives in Design your Sangam;
+  // Chat keeps how chat behaves. Appearance rows are only the
+  // details Design does not cover (your own fonts, panel sizes,
+  // your own background image, banner) — no key twice.
   chat: [
-    ['Reading messages', ['showMessageTimes', 'showMessageAvatars', 'displayUsername',
-      'messageSpacing', 'chatBubble', 'assistantBubble', 'widescreenMode', 'chatColumnWidth',
-      'codeLinesWrap', 'collapseCodeBlocks', 'fadeStreamingText', 'autoScrollResponses',
-      'chatDirection', 'renderUserMarkdown', 'renderAssistantMarkdown']],
-    ['Message actions', ['messageActionsVisibility', 'messageActionLabels', 'copyMessageFormat',
-      'copyFormattedText', 'autoCopyResponse', 'quoteStyle', 'floatingQuickActions',
-      'customQuickActions', 'keepFollowUpPrompts', 'insertFollowUpToInput']],
-    ['Message box', ['composerSendKey', 'composerSize', 'composerPlaceholder',
-      'composerTransparency', 'composerTint', 'composerDensity', 'composerRadius',
-      'showInputSelections']],
-    ['Buttons in the message box', ['composerShowAttach', 'composerShowSources',
-      'composerShowMode', 'composerShowTools', 'composerShowTune', 'composerShowBackground',
-      'composerShowTemporary', 'composerShowActivity', 'composerShowTokenCounter']],
-    ['New chats & replies', ['defaultMode', 'showThinking', 'temporaryChatByDefault',
-      'accountSystemPrompt', 'defaultTemperature', 'defaultMaxTokens', 'defaultTopP',
-      'defaultFrequencyPenalty', 'chatHoverPreviews', 'displayChatTitleInTab']],
+    ['New chats & replies', ['defaultMode', 'accountSystemPrompt', 'temporaryChatByDefault',
+      'showThinking', 'defaultTemperature', 'defaultMaxTokens', 'defaultTopP',
+      'defaultFrequencyPenalty']],
+    ['Message box', ['composerSendKey', 'composerPlaceholder']],
+    ['Reading & copying', ['chatColumnWidth', 'renderAssistantMarkdown', 'renderUserMarkdown',
+      'autoScrollResponses', 'copyMessageFormat', 'copyFormattedText', 'autoCopyResponse',
+      'keepFollowUpPrompts', 'insertFollowUpToInput']],
     ['Automatic helpers', ['titleAutoGeneration', 'tagsAutoGeneration',
-      'followUpAutoGeneration', 'promptAutocomplete', 'followUpPrompt', 'autocompletePrompt']],
+      'followUpAutoGeneration', 'promptAutocomplete', 'customQuickActions']],
     ['Pasting & attaching', ['pasteLargeTextAsFile', 'pasteLargeTextThreshold',
       'imageCompression', 'imageMaxWidth']],
   ],
   appearance: [
-    ['Look', ['theme', 'accentColor', 'density', 'uiScale', 'cornerStyle', 'codeTheme']],
-    ['Text', ['fontFamily', 'customFontFamily', 'displayFontFamily', 'monoFontFamily',
-      'fontSize', 'lineHeight', 'letterSpacing']],
-    ['Bars & panels', ['tabBarStyle', 'tabBarOpacity', 'sidebarBorder', 'sidebarWidth',
-      'sidebarStartsOpen', 'artifactOpenMode', 'panelSide', 'panelWidth', 'inspectorWidth']],
-    ['Background', ['chatBackground', 'chatBackgroundImage', 'chatBackgroundOpacity',
-      'chatBackgroundBlur', 'backgroundScope']],
-    ['Welcome screen', ['welcomeGreeting', 'welcomeArt', 'welcomeShloka']],
-    ['Comfort & access', ['reduceMotion', 'accessibilityMode', 'hapticFeedback',
-      'announcementBanner', 'announcementBannerType', 'customCssEnabled']],
+    ['Your own fonts', ['customFontFamily', 'displayFontFamily', 'monoFontFamily']],
+    ['Panel sizes', ['sidebarWidth', 'panelWidth', 'inspectorWidth']],
+    ['Your own background image', ['chatBackgroundImage', 'chatBackgroundBlur']],
+    ['More', ['announcementBanner', 'announcementBannerType', 'hapticFeedback']],
   ],
 };
-
-// REF-5 (D-REF-5-A1): the most-used custom sections as first-class
-// sidebar entries. Each jumps straight to its section (same path as a
-// search result); the sections themselves stay in their categories, so
-// search, deep links and the category list keep working unchanged.
-const QUICK_LINKS = [
-  { section: 'provider-keys', label: 'Provider API keys', icon: 'fa-key' },
-  { section: 'doctor', label: 'Connection check', icon: 'fa-stethoscope' },
-  { section: 'usage', label: 'Usage', icon: 'fa-chart-line' },
-  { section: 'model-fit', label: 'Models for this computer', icon: 'fa-microchip' },
-  { section: 'shortcuts', label: 'Shortcuts', icon: 'fa-keyboard' },
-  { section: 'eval-tasks', label: 'Model score checks', icon: 'fa-clipboard-check' },
-  { section: 'quality-preview', label: 'Writing cleanup', icon: 'fa-wand-magic-sparkles' },
-];
+// P51B84-SETTINGS: no "Most used" shortcut list — it repeated seven
+// sections that already live in the categories below, so the nav read
+// as duplicates (owner 2026-12-21). One list; search at the top and
+// the palette/profile shortcuts outside Settings still jump straight
+// to a section.
 
 // Search routes target the existing controls. Results never open a connection or submit a form.
 const CUSTOM_CONTROLS = {
@@ -314,6 +291,22 @@ const CUSTOM_CONTROLS = {
   'web-test': [
     ['Web search test query', 'Enter a sample query to test the configured search provider.', '[data-search-query]', 'sample test connection'],
   ],
+  'theme-tokens': [
+    ['Theme (Paper or Ink)', 'Light Paper, dark Ink, System, High contrast or OLED — in Design your Sangam.', '[data-design-key="theme"]', 'dark mode light paper ink appearance look'],
+    ['Accent colour', 'The accent used for controls and links — in Design your Sangam.', '[data-accent-picker]', 'color colour accent'],
+    ['Saved themes & ready looks', 'Save your whole look, or apply a ready one — in Design your Sangam.', '[data-saved-name]', 'saved themes presets look reset design'],
+  ],
+  'background-artwork': [
+    ['Background artwork', 'Chalk scenes, devotional images, gradient, dots, grid, your own image, or none.', '[data-artwork]', 'wallpaper background picture chalk'],
+  ],
+  'default-models': [
+    ['Default model', 'The model new chats start with.', '[data-default-model]', 'default model new chats'],
+    ['Pinned models', 'Models pinned to the top of the picker.', '[data-pinned-models]', 'pinned favourite favorite models picker'],
+  ],
+  profile: [
+    ['Change password', 'Change your password in Profile & password.', '[data-pw-current]', 'password change'],
+    ['Display name & avatar', 'Your name and picture on your messages.', '[data-profile-name]', 'profile display name avatar photo bio'],
+  ],
   devices: [
     ['Device name for pairing', 'Name another device before starting pairing, in the Link your phone card.', '[data-pair-name]', 'phone laptop'],
     ['Refresh pending device pairings', 'Check for new requests waiting for your approval.', '[data-pairings-refresh]', 'reload requests'],
@@ -325,6 +318,24 @@ function isChanged(def) {
   const v = getSetting(def.key);
   return JSON.stringify(v) !== JSON.stringify(def.default);
 }
+
+// P51B84-SETTINGS: one plain line per category saying what lives
+// here (and where the neighbouring thing lives), so the list
+// explains itself instead of making the user guess.
+const CATEGORY_HINTS = {
+  general: 'You, language, notifications, presets and backups.',
+  appearance: 'Design your Sangam is the one place for how Sangam looks.',
+  chat: 'How chat behaves. How it looks is in Appearance.',
+  writing: 'How replies are written.',
+  voice: 'Speaking to Sangam and Sangam speaking back.',
+  models: 'Provider keys, your models, and which model answers.',
+  knowledge: 'What Sangam remembers and how it finds passages in your files.',
+  research: 'Web search for research and chat.',
+  agents: 'What agents may do, and optional features.',
+  usage: 'Requests, tokens, cost and spending limits.',
+  devices: 'Pair a phone on your Wi-Fi.',
+  privacy: 'Your data, security and sharing.',
+};
 
 function catLabel(id) {
   const c = SETTING_CATEGORIES.find((x) => x.id === id);
@@ -601,6 +612,7 @@ export function renderSettingsPage(bodyEl) {
             <button class="btn-secondary btn-sm sp-danger" id="spResetAll" type="button" title="Reset all settings to their defaults"><i class="fa-solid fa-rotate-left" aria-hidden="true"></i> Reset all settings</button>
           </div>
         </div>
+        <p class="sp-cat-hint" id="spCatHint"></p>
         <div class="sp-save-row">
           <p id="spSaveStatus" role="status" tabindex="-1"></p>
           <button type="button" class="btn-secondary btn-sm" id="spRetrySave" hidden>Try saving again</button>
@@ -641,44 +653,7 @@ export function renderSettingsPage(bodyEl) {
   function renderCats() {
     const focused = catsEl.contains(document.activeElement) ? document.activeElement : null;
     const focusedCategory = focused?.dataset.cat;
-    const focusedQuick = focused?.dataset.quick;
     catsEl.innerHTML = '';
-    // REF-5 (D-REF-5-A1): most-used sections first, as their own entries.
-    {
-      const quickLabel = document.createElement('div');
-      quickLabel.className = 'sp-quick-label';
-      quickLabel.textContent = 'Most used';
-      catsEl.appendChild(quickLabel);
-      for (const link of QUICK_LINKS) {
-        const target = CUSTOM_SECTIONS.find((section) => section.id === link.section);
-        if (!target) continue;
-        const b = document.createElement('button');
-        b.type = 'button';
-        b.className = 'sp-cat sp-quick-link' + (link.section === activeSection ? ' active' : '');
-        b.dataset.quick = link.section;
-        // P13-UI6: "Usage" also appears under All settings — the
-        // shortcut names itself so the nav never reads as a duplicate.
-        b.setAttribute('aria-label', `${link.label} (most used)`);
-        if (link.section === activeSection) b.setAttribute('aria-current', 'page');
-        b.innerHTML = `<i class="fa-solid ${escapeHtml(link.icon)}" aria-hidden="true"></i><span>${escapeHtml(link.label)}</span>`;
-        b.addEventListener('click', () => showCategory(target.category, target.id));
-        catsEl.appendChild(b);
-        if (focusedQuick === link.section) b.focus({ preventScroll: true });
-      }
-    }
-    // D-SB-9: the first category (General) used to read as an eighth
-    // Most-used item — a divider + "All settings" label separates the
-    // shortcut group from the full category list. Nothing else changes.
-    {
-      const divider = document.createElement('div');
-      divider.className = 'sp-cats-divider';
-      divider.setAttribute('aria-hidden', 'true');
-      catsEl.appendChild(divider);
-      const allLabel = document.createElement('div');
-      allLabel.className = 'sp-quick-label';
-      allLabel.textContent = 'All settings';
-      catsEl.appendChild(allLabel);
-    }
     for (const c of SETTING_CATEGORIES) {
       const b = document.createElement('button');
       b.type = 'button';
@@ -701,7 +676,7 @@ export function renderSettingsPage(bodyEl) {
   }
 
   // P13-UI6: the settings nav is ONE Tab stop, not 19 on every
-  // Settings page. Arrow keys move through Most used + All settings,
+  // Settings page. Arrow keys move through the category list,
   // Home/End jump; the active entry is where Tab lands.
   function syncCatsTabStops(preferred) {
     const items = [...catsEl.querySelectorAll('button.sp-cat')];
@@ -830,16 +805,23 @@ export function renderSettingsPage(bodyEl) {
       // editable through search. The friendly sections match the same
       // queries via CUSTOM_SECTIONS / CUSTOM_CONTROLS instead.
       defs = searchSettings(query).filter((def) => !FRIENDLY_EDITOR_ONLY_KEYS.has(def.key));
-      const sections = CUSTOM_SECTIONS.filter((section) => matchesSettingsQuery(query, [
-        section.label, section.description, section.terms, catLabel(section.category),
-      ]));
       const controls = CUSTOM_SECTIONS.flatMap((section) =>
         (CUSTOM_CONTROLS[section.id] || []).filter(([label, description, , terms]) =>
           matchesSettingsQuery(query, [label, description, terms]))
           .map((control) => ({ section, control })));
+      // P51B84-SETTINGS: search finds the one place — a section whose
+      // own control already matched does not also appear as a second
+      // result for the same thing.
+      const controlSections = new Set(controls.map(({ section }) => section.id));
+      const sections = CUSTOM_SECTIONS.filter((section) => !controlSections.has(section.id)
+        && matchesSettingsQuery(query, [
+          section.label, section.description, section.terms, catLabel(section.category),
+        ]));
       const search = query;
       const baseCount = defs.length + sections.length + controls.length;
       titleEl.textContent = 'Search results';
+      const hintEl = bodyEl.querySelector('#spCatHint');
+      if (hintEl) hintEl.textContent = 'Each result goes to the one place that setting lives.';
       const connectedResults = document.createElement('div');
       const empty = document.createElement('p');
       empty.className = 'no-results';
@@ -869,6 +851,8 @@ export function renderSettingsPage(bodyEl) {
       // REF-4 (D-REF-15): friendly-editor-only keys have no schema row.
       defs = SETTINGS_SCHEMA.filter((s) => s.category === activeCategory && !FRIENDLY_EDITOR_ONLY_KEYS.has(s.key));
       titleEl.textContent = catLabel(activeCategory);
+      const hintEl = bodyEl.querySelector('#spCatHint');
+      if (hintEl) hintEl.textContent = CATEGORY_HINTS[activeCategory] || '';
       const groups = CATEGORY_GROUPS[activeCategory];
       if (groups) {
         if (!groups.some((g) => g.id === activeGroup[activeCategory])) {
@@ -930,33 +914,19 @@ export function renderSettingsPage(bodyEl) {
         rowsEl.appendChild(settingRow(def));
       }
     }
-    // UI-simplify: the raw JSON rows for routing are an advanced escape
-    // hatch, not the way to edit routes — the Routes UI below is the
-    // human version. Collapse them behind a labelled toggle in rendering
-    // only; the schema keys, values and search results are unchanged.
-    if (activeCategory === 'models') {
-      const jsonKeys = new Set(['routingRules', 'modelCombos', 'modelAliases']);
-      const jsonRows = [...rowsEl.querySelectorAll('.sp-setting-row')]
-        .filter((row) => jsonKeys.has(row.dataset.key));
-      if (jsonRows.length) {
-        const details = document.createElement('details');
-        details.className = 'advanced-section';
-        const summary = document.createElement('summary');
-        summary.textContent = 'Advanced: edit as JSON';
-        details.appendChild(summary);
-        const hint = document.createElement('p');
-        hint.className = 'settings-hint';
-        hint.textContent = 'Only edit these directly if you know the JSON format. Otherwise use the Routing rules and Combos sections below.';
-        details.appendChild(hint);
-        jsonRows.forEach((row) => details.appendChild(row));
-        rowsEl.appendChild(details);
-      }
-    }
     // Phase 8 B2: custom sections migrated from the legacy modal.
     const groups = CATEGORY_GROUPS[activeCategory];
     const allowed = groups
       ? new Set(groups.find((g) => g.id === activeGroup[activeCategory])?.sections || [])
       : null;
+    // P51B84-SETTINGS: where a friendly section is the main editor
+    // (Design, Voice, Memories/Search tuning) it comes first and the
+    // remaining rows follow; grouped categories keep sub-nav first.
+    if (['appearance', 'voice_output', 'knowledge'].includes(activeCategory)) {
+      listEl.append(customEl, rowsEl);
+    } else {
+      listEl.append(rowsEl, customEl);
+    }
     renderCustomSections(customEl, activeCategory, targetSectionId, allowed);
     // D-STAB14-13: no version line here — the About section
     // (renderAboutSection, SG-0173) is the single home for version

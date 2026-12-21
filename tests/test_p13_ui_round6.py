@@ -48,9 +48,10 @@ def test_library_switches_are_one_tab_stop():
 def test_settings_nav_is_one_tab_stop_and_quick_links_named():
     page = _read("js/features/settings/settings_page.js")
     assert "syncCatsTabStops" in page
-    # "Usage" appears in Most used and All settings: the shortcut says
-    # so in its accessible name instead of reading as a duplicate.
-    assert "(most used)" in page
+    # P51B84-SETTINGS: the "Most used" shortcut list repeated seven
+    # sections already in the categories — gone. One nav list, so
+    # nothing reads as a duplicate.
+    assert "QUICK_LINKS" not in page and "sp-quick-link" not in page
 
 
 def test_agents_has_one_primary():

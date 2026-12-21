@@ -8,7 +8,6 @@ import { apiFetch, apiPost, apiPut, plainApiMessage } from '../../shared/http.js
 import { getSetting, setSetting } from '../../shared/settings_store.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml } from '../../shared/utils.js';
-import { speechLocale } from '../../shared/i18n.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { FEATURES, GROUP_LABELS, featuresByGroup } from '../tabs/features.js';
 import { getDefault } from '../../shared/settings_schema.js';
@@ -60,18 +59,9 @@ export async function renderPersonalizationSection(container) {
     });
     return;
   }
-  let search = { providers: [], choice: 'auto', effective: '', note: '' };
-  let searchFailed = false;
-  try {
-    const res = await apiFetch('/websearch/providers');
-    if (!res.ok) throw new Error(plainApiMessage(res.status));
-    search = await res.json();
-  } catch { searchFailed = true; }
   const vars = Object.entries(data.variables || {}).map(([k, v]) => `${k} = ${v}`).join('\n');
   const folders = Object.entries(data.folder_defaults || {})
     .map(([k, v]) => `${k} | ${v.model || ''} | ${v.knowledge_notebook_id ? `notebook:${v.knowledge_notebook_id} | ` : ''}${v.instructions || ''}`).join('\n');
-  const sttReady = Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
-  const ttsReady = 'speechSynthesis' in window;
 
   container.innerHTML = `
     <h3>Make Sangam yours</h3>
@@ -111,37 +101,9 @@ export async function renderPersonalizationSection(container) {
     <label class="settings-field"><span>Autocomplete while typing</span>
       <textarea data-p-autocomplete rows="2" maxlength="2000" placeholder="Use {{DRAFT}} for what you typed. Empty uses the default.">${escapeHtml(data.autocomplete_prompt || '')}</textarea></label>
 
-    <h4>Web search</h4>
-    <label class="settings-field"><span>Search provider</span>
-      <select data-p-search ${searchFailed ? 'disabled aria-describedby="p-search-failed"' : ''}>
-        ${searchFailed ? `<option value="${escapeHtml(data.web_search_provider || 'auto')}" selected>${escapeHtml(data.web_search_provider || 'auto')} (saved choice)</option>` : ''}
-        <option value="auto" ${search.choice === 'auto' ? 'selected' : ''}>Automatic (${escapeHtml(search.configured || 'duckduckgo')})</option>
-        ${(search.providers || []).map((p) => `<option value="${escapeHtml(p.id)}"
-          ${search.choice === p.id ? 'selected' : ''} ${p.ready ? '' : 'disabled'}>
-          ${escapeHtml(p.label)}${p.ready ? '' : ' — not set up on this Sangam'}</option>`).join('')}
-      </select></label>
-    ${searchFailed ? '<p class="settings-note" id="p-search-failed">Search providers could not be loaded, so this choice is locked for now — saving will not change it.</p>' : ''}
-    ${search.note ? `<p class="settings-note">${escapeHtml(search.note)}</p>` : ''}
-
-    <h4>Voice in this browser</h4>
-    <p class="settings-note">Simple speak-and-listen using your browser.
-    This is not a live voice conversation.</p>
-    <label class="settings-check"><input type="checkbox" data-p-stt ${data.browser_voice_input ? 'checked' : ''}>
-      Voice typing ${sttReady ? '' : '(this browser does not offer it)'}</label>
-    <label class="settings-check"><input type="checkbox" data-p-tts ${data.browser_voice_output ? 'checked' : ''}>
-      Read replies aloud ${ttsReady ? '' : '(this browser does not offer it)'}</label>
-    <button type="button" class="btn-secondary" data-p-tts-test ${ttsReady ? '' : 'disabled title="This browser does not offer reading aloud"'}>Hear a test sentence</button>
-    <button type="button" class="btn-secondary" data-p-stt-test ${sttReady ? '' : 'disabled title="This browser does not offer voice typing"'}>Try voice typing</button>
-    <p class="settings-note" data-p-voice-out aria-live="polite"></p>
-
-    <h4>Engines</h4>
-    <label class="settings-field"><span>Default image model</span>
-      <input data-p-image-model maxlength="200" placeholder="Empty uses the image studio default"
-        value="${escapeHtml(data.default_image_model || '')}"></label>
-    <label class="settings-field"><span>Voice engine address (your own server)</span>
-      <input data-p-voice-engine maxlength="300" placeholder="http://127.0.0.1:…"
-        value="${escapeHtml(getSetting('voiceEngineBaseUrl') || '')}"></label>
-    <p class="settings-note">More voice choices live in Voice settings; image making lives in Create.</p>
+    <p class="settings-note">Web search choices live in Settings › Research &amp; Web;
+    voice choices live in Settings › Voice &amp; Output; the default image model
+    lives in Settings › Providers &amp; routing › All models.</p>
 
     <h4>My location</h4>
     <label class="settings-field"><span>Location text for {{location}}</span>
@@ -177,7 +139,8 @@ export async function renderPersonalizationSection(container) {
     <h4>Your data</h4>
     <p class="settings-note">Download your settings and your chats as one file.
     Passwords and provider keys are never included. Importing restores
-    settings and personalization only.</p>
+    settings and personalization only. (Export settings at the top of
+    Settings copies settings only; Backups saves a copy to a folder.)</p>
     <button type="button" class="btn-secondary" data-p-export>Download my data</button>
     <label class="settings-field"><span>Import a my-data file</span>
       <input type="file" accept="application/json" data-p-import></label>
@@ -317,21 +280,6 @@ export async function renderPersonalizationSection(container) {
     out.textContent = `Preview of what you typed: ${rendered}`
       + (missing.length ? `  (not set yet: ${missing.join(', ')})` : '');
   });
-  q('[data-p-tts-test]').addEventListener('click', () => {
-    window.speechSynthesis.cancel();
-    window.speechSynthesis.speak(new SpeechSynthesisUtterance('Hello from Sangam. This is your browser reading aloud.'));
-  });
-  q('[data-p-stt-test]').addEventListener('click', () => {
-    const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
-    const out = q('[data-p-voice-out]');
-    if (!Rec) { out.textContent = 'This browser does not offer voice typing.'; return; }
-    const rec = new Rec();
-    rec.lang = speechLocale(getSetting('language') || 'en');
-    out.textContent = 'Listening… speak now.';
-    rec.onresult = (e) => { out.textContent = `Heard: ${e.results[0][0].transcript}`; };
-    rec.onerror = (e) => { out.textContent = `Voice typing stopped: ${e.error}. Nothing was saved.`; };
-    rec.start();
-  });
   q('[data-p-geo]').addEventListener('click', () => {
     const out = q('[data-p-geo-out]');
     if (!navigator.geolocation) { out.textContent = 'This browser has no location.'; return; }
@@ -412,14 +360,11 @@ export async function renderPersonalizationSection(container) {
           custom_css_enabled: q('[data-p-css-on]').checked,
           follow_up_prompt: q('[data-p-followup]').value,
           autocomplete_prompt: q('[data-p-autocomplete]').value,
-          // A failed provider load locks the select; omit the
-          // field so Save cannot reset the saved choice.
-          ...(searchFailed ? {} : { web_search_provider: q('[data-p-search]').value }),
-          browser_voice_input: q('[data-p-stt]').checked,
-          browser_voice_output: q('[data-p-tts]').checked,
+          // P51B84-SETTINGS: web-search provider, browser voice and
+          // default image model are edited in their own categories
+          // now; omitting them here leaves them unchanged.
           geolocation_enabled: Boolean(q('[data-p-location]').value.trim()),
           home_location: q('[data-p-location]').value,
-          default_image_model: q('[data-p-image-model]').value,
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(plainApiMessage(res.status, body.detail));
@@ -429,9 +374,9 @@ export async function renderPersonalizationSection(container) {
       setSetting('folderDefaults', JSON.stringify(body.folder_defaults || {}));
       setSetting('customCss', body.custom_css || '');
       setSetting('customCssEnabled', Boolean(body.custom_css_enabled));
-      setSetting('webSearchProvider', body.web_search_provider || 'auto');
       setSetting('homeLocation', body.home_location || '');
-      setSetting('voiceEngineBaseUrl', q('[data-p-voice-engine]').value.trim());
+      setSetting('followUpPrompt', body.follow_up_prompt || '');
+      setSetting('autocompletePrompt', body.autocomplete_prompt || '');
       if (body.css_removed?.length) {
         q('[data-p-css-out]').textContent =
           `Saved. Removed from your CSS (it can load/send/run): ${body.css_removed.join(', ')}`;

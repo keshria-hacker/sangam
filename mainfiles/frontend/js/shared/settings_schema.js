@@ -160,7 +160,7 @@ export const SETTINGS_SCHEMA = [
   // P43-UI36: usage screen opening range was fixed at 14 days.
   { key: 'analyticsDefaultRange', label: 'Usage screen opens on', description: 'Which period the Usage screen shows first. You can still change it there each time.', type: 'select',
     options: [{ v: '7', l: 'Last 7 days' }, { v: '14', l: 'Last 14 days' }, { v: '30', l: 'Last 30 days' }],
-    default: '14', category: 'privacy' },
+    default: '14', category: 'usage' },
   // P44-UI37: calendar opening view was fixed at Month.
   { key: 'calendarDefaultView', label: 'Calendar opens on', description: 'Which view the Calendar shows first. You can still change it there each time.', type: 'select',
     options: [{ v: 'month', l: 'Month' }, { v: 'week', l: 'Week' }, { v: 'agenda', l: 'Agenda (next 30 days)' }],
@@ -325,7 +325,7 @@ export const SETTINGS_SCHEMA = [
   { key: 'decisionConfidenceThreshold', label: 'Decision confidence threshold', description: 'How sure a typed decision must be before the agent acts without asking (0.50–0.99). At or above the threshold it acts; below it, or when the decision abstains, it routes to you with the probabilities shown.', type: 'number',
     default: 0.9, min: 0.5, max: 0.99, step: 0.01, category: 'agents' },
   { key: 'notifyOnDone', label: 'Notify on completion', description: 'Browser notification when a run finishes.', type: 'boolean',
-    default: true, category: 'agents' },
+    default: true, category: 'general' },
 
   // ---- Knowledge & Memory ----
   { key: 'memoryAutoExtract', label: 'Auto-extract memories', description: 'Save important facts from conversations.', type: 'boolean',
@@ -468,7 +468,7 @@ export const SETTINGS_SCHEMA = [
   { key: 'chunkSeparator', label: "Separator pattern", description: "Pattern that starts a new chunk when splitting by separator (for example a line of dashes).", type: 'string', default: '', category: 'knowledge' },
   { key: 'showInputSelections', label: "Show input selections", description: "Show the selected-tools picker in the composer.", type: 'boolean', default: true, category: 'chat' },
   { key: 'voiceAutoSend', label: "Auto-send after voice transcription", description: "Send dictated text immediately.", type: 'boolean', default: false, category: 'voice_output' },
-  { key: 'notificationSound', label: "Notification sound", description: "Play a sound when a reply finishes while you are away.", type: 'boolean', default: false, category: 'voice_output' },
+  { key: 'notificationSound', label: "Notification sound", description: "Play a sound when a reply finishes while you are away.", type: 'boolean', default: false, category: 'general' },
 
   // P8-PREF-1 personalization — edited on the Personalization page.
   { key: 'userVariables', label: "Your variables", description: "Reusable {{name}} values for your prompts, as JSON. Edit them on the Personalization page.", type: 'string', default: '{}', category: 'general' },
@@ -500,10 +500,9 @@ export const SETTINGS_SCHEMA = [
 /**
  * REF-4 (D-REF-15): schema keys whose only editor is a friendly custom
  * section — the Settings page never renders a schema row for them (the
- * key, its value and its server persistence are unchanged). routingRules
- * and modelCombos are NOT in this list: their rows live in the collapsed
- * "Advanced: edit as JSON" block on the Models & Routing page, the single
- * JSON escape hatch.
+ * key, its value and its server persistence are unchanged). Search
+ * reaches each friendly section through its terms, so removing a
+ * row never removes the way to find the setting.
  */
 export const FRIENDLY_EDITOR_ONLY_KEYS = new Set([
   'customShortcuts', 'customThemeTokens', 'savedThemes', 'routingCostCapUsd',
@@ -520,7 +519,40 @@ export const FRIENDLY_EDITOR_ONLY_KEYS = new Set([
   'displayName', 'profileBio', 'profileAvatar', 'defaultModel', 'pinnedModels',
   'retrievalTopK', 'retrievalRerankerTopK', 'retrievalRelevanceThreshold',
   'retrievalBm25Weight', 'retrievalFullTextThreshold', 'retrievalHybrid',
-  'ragTemplate', 'chunkSize', 'chunkOverlap',
+  'ragTemplate', 'chunkSize', 'chunkOverlap', 'chunkMode', 'chunkSeparator',
+  // P51B84-SETTINGS (owner 2026-12-21: "Settings has many duplicates,
+  // user confused where to go"): Design your Sangam (Appearance) is
+  // the one editor for how Sangam looks — every key its grouped
+  // controls, sliders, accent/tab-bar blocks and the artwork picker
+  // write. The schema rows that repeated them in Appearance, Chat
+  // and General are gone; Chat keeps only how chat behaves.
+  // assistantBubble is the recorded transparent-output note in
+  // Design, not a control (replies are always on the background).
+  'theme', 'accentColor', 'density', 'cornerStyle', 'fontFamily',
+  'lineHeight', 'letterSpacing', 'codeTheme', 'fontSize', 'uiScale',
+  'reduceMotion', 'accessibilityMode', 'tabBarStyle', 'tabBarOpacity',
+  'sidebarBorder', 'sidebarStartsOpen', 'panelSide', 'artifactOpenMode',
+  'backgroundScope', 'chatBackground', 'chatBackgroundOpacity',
+  'welcomeArt', 'welcomeGreeting', 'welcomeShloka', 'homeRecentChats',
+  'codeLinesWrap', 'collapseCodeBlocks', 'chatBubble', 'assistantBubble',
+  'showMessageAvatars', 'showMessageTimes', 'chatHoverPreviews',
+  'floatingQuickActions', 'displayUsername', 'quoteStyle', 'chatDirection',
+  'messageSpacing', 'messageActionsVisibility', 'messageActionLabels',
+  'composerSize', 'composerRadius', 'composerTransparency', 'composerTint',
+  'composerDensity', 'composerShowAttach', 'composerShowSources',
+  'composerShowMode', 'composerShowTools', 'composerShowTune',
+  'composerShowBackground', 'composerShowTemporary', 'composerShowActivity',
+  'composerShowTokenCounter', 'showInputSelections', 'widescreenMode',
+  'fadeStreamingText', 'displayChatTitleInTab',
+  // Voice section is the one editor for these (it was edited in up
+  // to three places: schema row, Voice section, Personalization).
+  'voiceAutoSpeak', 'voiceId', 'voiceEngineBaseUrl',
+  // Make Sangam yours is the one editor for these.
+  'followUpPrompt', 'autocompletePrompt', 'customCssEnabled',
+  'homeLocation', 'geolocationEnabled',
+  // Automatic model choice / Security are the one editors; the raw
+  // JSON rows that repeated them are gone.
+  'routingRules', 'modelCombos', 'modelAliases', 'gatewayAliases',
 ]);
 
 /** Get the default value for a key. */
@@ -549,11 +581,13 @@ const SEARCH_SYNONYMS = {
   wifi: ['lan', 'devices', 'wi-fi'], phone: ['devices', 'pairing', 'lan'],
   sound: ['notification', 'voice'], speak: ['voice', 'speak'],
   colour: ['color', 'accent', 'theme'], color: ['accent', 'theme'],
-  wallpaper: ['background', 'artwork'], picture: ['background', 'artwork', 'avatar'],
+  picture: ['background', 'artwork', 'avatar'],
   photo: ['avatar', 'background'], name: ['display', 'profile'],
   speed: ['voice', 'latency'], cost: ['budget', 'cap', 'usage'],
   money: ['budget', 'cap', 'usage'], memory: ['memories', 'knowledge'],
   delete: ['privacy', 'data'], private: ['privacy'],
+  password: ['profile'], avatar: ['profile'],
+  wallpaper: ['background', 'artwork'],
 };
 
 export function searchSettings(query) {
