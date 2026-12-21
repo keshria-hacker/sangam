@@ -44,7 +44,7 @@ def test_doctor_is_honest_and_recheckable():
     # check, and no way to re-run after fixing anything.
     assert "~/workspace/projects/sangam" not in s
     assert "data-doctor-recheck" in s
-    assert "Not checked from the browser" in s
+    assert "Not checked here." in s  # P51B89-C: plainer
     # A server check with no detail rendered the word "undefined".
     assert "c.detail ||" in s
 

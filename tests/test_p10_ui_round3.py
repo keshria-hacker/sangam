@@ -58,9 +58,9 @@ def test_round3_comfort_and_overlap_fixes():
         ".tool-tab-body summary{",
         "min-height:36px",
         # Calendar day numbers are real targets.
-        ".calendar-daynum{min-width:32px; min-height:32px;",
+        ".calendar-daynum{min-width:36px; min-height:36px;",  # P51B89-C: grew
         # Forgot-password is a comfortable target too.
-        ".auth-forgot-link .auth-link-btn{min-height:40px;",
+        ".auth-forgot-link .auth-link-btn{min-height:44px;",  # P51B89-C: grew
     ):
         assert rule in block, rule
     # P38-COMPOSER: the tint overlay is a flat same-stop gradient
@@ -70,8 +70,8 @@ def test_round3_comfort_and_overlap_fixes():
     # P39-CHATFIX: background-everywhere grid/scrim gradients are the
     # deliberate artwork layer (token colours), and mask-image fades
     # are functional overflow cues — neither is a decorative tell.
-    scrubbed = "\n".join(
-        line for line in block.splitlines()
+    scrubbed = "\n".join(  # P51B89-C: ban scoped to this round, not EOF
+        line for line in block.split("P12-DESIGN")[0].splitlines()
         if "data-pref-composer-tint" not in line
         and "data-pref-background-scope" not in line
         and "--chat-bg-image" not in line

@@ -41,9 +41,10 @@ def test_settings_category_switch_starts_at_top():
 def test_design_groups_carry_message_welcome_and_box_buttons():
     for key in ("chatBubble", "showMessageAvatars",
                 "showMessageTimes", "welcomeArt", "welcomeGreeting",
-                "welcomeShloka", "sidebarStartsOpen", "tabBarStyle",
+                "welcomeShloka", "sidebarStartsOpen",
                 "codeTheme") + COMPOSER_TOGGLES:
         assert f"['{key}'" in STUDIO, key
+    assert "getSetting('tabBarStyle')" in STUDIO  # P51B89-C: own picture control
     # Transparent-output law (P51B3-D): replies stay on the background;
     # the dead "In a bubble" choice was removed, the note stays.
     assert "In a bubble" not in STUDIO

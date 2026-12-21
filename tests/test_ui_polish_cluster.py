@@ -146,7 +146,7 @@ def test_citation_hover_and_clarify_hover_are_readable():
     css = CSS.read_text(encoding="utf-8")
     hover = re.search(r"\.citation-item:hover\s*\{([^}]*)\}", css)
     assert hover is not None
-    assert "var(--bg-hover)" in hover.group(1)
+    assert "background:transparent" in hover.group(1)  # P51B89-C: flat citation list, transparent-output law
     assert "accent-soft" not in hover.group(1)
     clarify = re.search(
         r"\.clarification-card \.clarify-btn:hover:not\(:disabled\)\s*\{([^}]*)\}", css
@@ -202,10 +202,10 @@ def test_type_scale_is_declared():
     assert "--line-height-prose:1.7" in css
     assert "font-size:calc(var(--text-body) * var(--font-scale)); line-height:var(--line-height-prose)" in css  # .msg-content
     assert "font-size: var(--text-prose)" in css  # .assistant-response
-    assert ".assistant-response h1 { font-size: var(--text-prose-h1)" in css
-    assert ".assistant-response h2 { font-size: var(--text-prose-h2)" in css
-    assert ".assistant-response h3 { font-size: var(--text-prose-h3)" in css
-    assert ".assistant-response h6 { font-size: var(--text-prose-h6)" in css
+    assert ".assistant-response h1{font-size:var(--text-chat-h1);}" in css  # P51B89-C: chat scale
+    assert ".assistant-response h2{font-size:var(--text-chat-h2);}" in css
+    assert ".assistant-response h3{font-size:var(--text-chat-h3);}" in css
+    assert ".assistant-response h6{font-size:var(--text-chat-h6);}" in css
 
 
 def test_reading_width_and_spacing_scale_are_declared():
@@ -214,7 +214,7 @@ def test_reading_width_and_spacing_scale_are_declared():
     assert ".chat-column{max-width:var(--chat-max-w)" in css
     # SG-0031 (D-P0X-2): the spacing scale is the 2px grid --space-N = N×2px
     # (old --space-1/2/3 = 4/8/12px are now --space-2/4/6).
-    assert "--space-2:4px" in css and "--space-4:8px" in css and "--space-6:12px" in css
+    assert "--space-2:calc(4px*var(--u))" in css and "--space-4:calc(8px*var(--u))" in css and "--space-6:calc(12px*var(--u))" in css  # P51B89-C: ui-scale aware
     assert ".messages{display:flex; flex-direction:column; gap:var(--space-9)" in css  # P46-CHAT tighter rhythm
     assert ".msg-actions{display:flex; align-items:center; gap:var(--space-1); margin-top:var(--space-5)" in css
 

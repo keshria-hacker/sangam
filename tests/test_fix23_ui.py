@@ -46,7 +46,7 @@ def test_one_composer_surface_at_a_time():
     assert "closeComposerMore();\n    closeModelDropdown();" in CHAT
     assert "'sangam:composer-surface-open'" in MODELS
     assert "event.detail?.surface === 'model'" in CHAT
-    assert "closeModelDropdown, modelSupportsChatTools" in CHAT
+    assert "closeModelDropdown, getModelCatalogState, modelSupportsChatTools" in CHAT  # P51B89-C
 
 
 def test_sources_opens_on_click_not_after_fetches():

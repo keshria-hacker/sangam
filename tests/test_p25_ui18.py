@@ -52,7 +52,7 @@ def test_motion_send_to_chat_recovers_and_scene_marks():
     # to the tab; the finally re-enables it for an unsent retry.
     # P37-UI30: it stays disabled once sent — re-enabling on every
     # path let a second click create a duplicate chat.
-    assert "sendChatBtn.disabled = !currentResult" in motion
+    assert "setSendChatDisabled(Boolean(alreadySent))" in motion  # P51B89-C: helper + sent guard
     assert "markInvalid(codeInput)" in motion
 
 

@@ -29,8 +29,9 @@ def test_block_brace_balanced_and_phone_safe():
                   CSS[:CSS.index("FIX18-UI: search-row focus")],
                   flags=re.S)
     assert head.count("{") - head.count("}") == 0
-    assert "max-width:480px" not in BLOCK
-    assert "max-width:640px" not in BLOCK
+    block = BLOCK.split("FIX19-UI", 1)[0]  # P51B89-C: BLOCK runs to EOF now
+    assert "max-width:480px" not in block
+    assert "max-width:640px" not in block
 
 
 def test_thinking_chevron_not_reasoning_purple():
@@ -52,8 +53,8 @@ def test_welcome_group_one_edge():
 
 
 def test_followup_chip_fades_not_slices():
-    assert "mask-image:linear-gradient(90deg,#000 " \
-        "calc(100% - 56px),transparent);}" in CSS
+    assert "mask-image:linear-gradient(90deg,black " \
+        "calc(100% - 56px),transparent);}" in CSS  # P51B89-C: #000 -> black
 
 
 def test_search_row_owns_focus_ring():
@@ -74,7 +75,7 @@ def test_palette_selected_mode_is_filled():
 
 def test_sidebar_empty_left_and_filter_not_box_in_box():
     assert ".sidebar-empty-hint{padding:0 var(--space-5); " \
-        "text-align:left;" in CSS
+        "text-align:start;" in CSS  # P51B89-C: logical alignment (RTL)
     assert ".chat-history .no-results{text-align:left;" in BLOCK
     filt = CSS[CSS.index(".sidebar-search-filter{"):][:420]
     assert "border:1px solid transparent;" in filt
@@ -88,8 +89,8 @@ def test_format_bar_chosen_type_and_radius():
 
 
 def test_menu_scroll_fades_and_tab_picker_radius():
-    assert CSS.count("mask-image:linear-gradient(180deg,#000 "
-                     "calc(100% - 24px),transparent)") >= 3
+    assert CSS.count("mask-image:linear-gradient(180deg,black "
+                     "calc(100% - 24px),transparent)") >= 3  # P51B89-C
     assert ".tab-picker-menu{min-width:min(320px, " \
         "calc(100vw - 16px));\n  border-radius:var(--radius-md);}" in CSS
 

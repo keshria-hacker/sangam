@@ -102,7 +102,8 @@ def test_auth_and_setup_wiring():
 
 def test_chalk_backgrounds_lazy_and_optional():
     manifest = _read("shared/artwork.js")
-    assert "DEFAULT_BACKGROUND = 'scene-lotus-dawn'" in manifest
+    core = _read("shared/artwork_core.js")  # P51B89-C: split out
+    assert "DEFAULT_BACKGROUND = 'scene-lotus-dawn'" in core
     for art_id in ("scene-lotus-dawn", "scene-diya", "scene-peacock-feather",
                    "scene-temple-himalaya", "scene-ganga-ghat", "scene-banyan",
                    "scene-marigold-bells", "scene-yamuna-flute",

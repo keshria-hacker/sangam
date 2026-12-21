@@ -35,7 +35,7 @@ def test_filled_message_controls_44px_on_touch():
     # Measured 32px tall at 360px touch: Copy table / Download CSV /
     # Copy code / Wrap / Line numbers / Download code. Empty-screen
     # sweeps never see them; they only exist inside a filled message.
-    block = CSS.split("FIX10-UI: filled-message controls", 1)[1]
+    block = CSS.split("FIX10-UI */", 1)[1]  # P51B89-C: marker shortened, rules intact
     assert ".copy-code-btn,.code-block-controls button{min-height:44px;}" in block
     assert ".slide-thumb-move button{min-width:44px;min-height:44px;}" in block
     assert 'input[type="range"]{min-height:44px;}' in block

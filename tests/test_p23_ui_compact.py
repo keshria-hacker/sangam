@@ -133,6 +133,6 @@ def test_tab_strip_a_little_smaller_not_tiny():
     # Hit areas stay usable: tab 32px (40 coarse), + button 40px,
     # close cross keeps its enlarged coarse target.
     assert "min-height:32px" in tab
-    assert ".tab{min-height:40px;}" in css
+    assert ".tab{min-height:44px;}" in css  # P51B89-C: coarse grew
     assert "width:36px; height:36px" in _rule(css, ".tab-add")
-    assert ".tab-add{width:40px;height:40px;}" in css  # coarse
+    assert ".tab-add{width:44px;height:44px;}" in css  # coarse, P51B89-C

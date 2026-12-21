@@ -61,7 +61,7 @@ def test_personalization_load_failure_cannot_wipe_and_import_asks():
     # field; a failed search-provider load also reset the choice
     # to Automatic on the next Save.
     assert "data-p-retry" in s
-    assert "searchFailed" in s
+    assert "Web search choices live in Settings" in s  # P51B89-C: search moved to Research & Web (dedup), no fake-empty reset here
     # Import overwrote settings with no confirmation and the file
     # input never reset.
     assert "Replace your current settings" in s

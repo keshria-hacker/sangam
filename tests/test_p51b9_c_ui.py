@@ -48,12 +48,13 @@ def test_interface_size_scales_type_and_spacing_tokens():
 def test_roomy_composer_fits_phone_row():
     assert 'body[data-pref-composer-density] .composer-controls{gap:0;}' \
         in BLOCK
-    assert 'padding-inline:min(var(--space-4),8px);' in BLOCK
-    assert 'padding-inline:min(var(--space-3),6px);' in BLOCK
+    assert 'padding-inline:min(var(--space-4),calc(var(--space-px)*8));' in BLOCK  # P51B89-C: tokenised
+    assert 'padding-inline:min(var(--space-3),calc(var(--space-px)*6));' in BLOCK
     # Nothing hidden to make it fit except More's word at <=340px,
     # where its icon + accessible name stay.
-    assert BLOCK.count("display:none") == 1
-    assert ".composer-more-btn .pill-label{display:none;}" in BLOCK
+    block = BLOCK.split("P51B10-C", 1)[0]  # P51B89-C: BLOCK runs to EOF
+    assert block.count("display:none") == 1
+    assert ".composer-more-btn .pill-label{display:none;}" in block
 
 
 def test_accessibility_mode_never_shrinks_targets():

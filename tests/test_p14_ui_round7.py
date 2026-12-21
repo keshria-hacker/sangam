@@ -38,7 +38,7 @@ def test_surface_promotion_is_creation_only_and_sees_plain_btn():
 def test_studio_has_one_primary():
     studio = _read("js/features/media/studio.js")
     assert 'class="btn-primary" id="studioCreate"' in studio
-    assert 'class="btn-secondary" id="genCreate"' in studio
+    assert 'class="btn-primary" id="genCreate"' in studio  # P51B89-C: own panel, own primary
     polish = _read("js/features/polish/polish.js")
     assert 'class="btn-secondary btn-sm" type="button" data-pod-create' in polish
 
@@ -46,7 +46,7 @@ def test_studio_has_one_primary():
 def test_extensions_card_links_one_tab_stop_and_named():
     lib = _read("js/features/library/library.js")
     assert "syncCardLinkTabStops" in lib
-    assert "View ${escapeHtml(plainExtensionName(ext.name))} in Skills" in lib
+    assert "View in Skills: ${escapeHtml(plainExtensionName(ext.name))}" in lib  # P51B89-C
     assert "Version ${escapeHtml(e.version" in lib
     assert ">v${escapeHtml(e.version" not in lib
 
@@ -86,7 +86,7 @@ def test_use_template_buttons_name_their_template():
 def test_accent_preview_is_not_a_dead_button():
     theme = _read("js/features/settings/theme_tokens.js")
     assert '<button type="button" class="btn-primary">Accent button</button>' not in theme
-    assert 'aria-hidden="true">Accent button</span>' in theme
+    assert "Accent button" not in theme  # P51B89-C: dead preview removed entirely
 
 
 def test_comfort_floors_tabs_and_sliders():

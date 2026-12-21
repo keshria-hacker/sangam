@@ -56,7 +56,7 @@ def test_provider_chips_phone_target():
     css = _read("css/style.css")
     assert ".model-provider-filters button{min-height:32px;" in css
     assert "padding:var(--space-2) var(--space-6);font-size:var(--text-meta);}" in css
-    assert ".model-provider-filters{padding-bottom:calc(var(--space-4) + 2px);}" in css
+    assert ".model-provider-filters{padding-bottom:calc(var(--space-4) + var(--space-1));}" in css  # P51B89-C: 2px tokenised
     assert ".model-provider-filters button::after{content:\"\";" in css
     assert "position:absolute;inset:-6px 0;}" in css
 
