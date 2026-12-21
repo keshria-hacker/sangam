@@ -97,7 +97,7 @@ const CUSTOM_SECTIONS = [
     terms: 'backup restore snapshot retention schedule database chroma folder' },
   { id: 'theme-tokens', category: 'appearance', label: 'Design your Sangam', render: renderThemeTokensSection,
     description: 'The one place for how Sangam looks: ready looks, saved themes, colours, text, spacing, message box, bars and panels.',
-    terms: 'design appearance theme dark mode light paper ink colors colours accent background strength wallpaper font text size density spacing corners radius sidebar panel tab bar message box composer buttons welcome motion reduce accessibility saved themes presets look preview import export reset' },
+    terms: 'design appearance theme dark mode light paper ink colors colours accent background strength wallpaper font text size zoom density spacing corners radius sidebar panel tab bar message box composer buttons welcome motion reduce accessibility saved themes presets look preview import export reset' },
   { id: 'background-artwork', category: 'appearance', label: 'Background artwork', render: renderArtworkSection,
     description: 'Hand-drawn chalk scenes (the main theme) and devotional images for the chat background.',
     terms: 'background artwork chalk scene lotus diya temple tulsi sandhya devotional hanuman kali saraswati ram krishna vishnu shiv ganesh durga lakshmi wallpaper gradient dots grid image none' },
@@ -109,7 +109,7 @@ const CUSTOM_SECTIONS = [
     terms: 'default model pinned models new chats picker favourite favorite' },
   { id: 'provider-keys', category: 'models', label: 'Provider API keys', render: renderProviderKeysSection,
     description: 'Connect a model provider, test its key or remove it.',
-    terms: 'Anthropic OpenAI Gemini NVIDIA Together Groq OpenRouter DeepSeek Mistral credentials' },
+    terms: 'Anthropic OpenAI Gemini NVIDIA Together Groq OpenRouter DeepSeek Mistral credentials api key apikey' },
   { id: 'connectors', category: 'models', label: 'Connected services', render: renderConnectorsSection,
     description: 'Connect or disconnect accounts that Sangam can use.', terms: 'connectors OAuth authorization' },
   { id: 'gateway', category: 'models', label: 'Model gateway (optional)', render: renderGatewaySection,
@@ -128,7 +128,7 @@ const CUSTOM_SECTIONS = [
   { id: 'memory', category: 'knowledge', label: 'Memories', render: renderMemorySection,
     description: 'Browse memories or open their Knowledge workspace.', terms: 'memory browse delete room drawer' },
   { id: 'voice', category: 'voice_output', label: 'Voice', render: renderVoiceSection,
-    description: 'Set how Sangam records your speech and reads replies aloud.', terms: 'voice settings microphone transcribe speech playback speak aloud autospeak TTS STT engine address browser voice typing read aloud wake word' },
+    description: 'Set how Sangam records your speech and reads replies aloud.', terms: 'voice settings microphone mic dictation dictate audio talk listen recording transcribe speech playback speak aloud autospeak TTS STT engine address browser voice typing read aloud wake word' },
   { id: 'quality-preview', category: 'writing', label: 'Writing cleanup', render: renderQualityPreview,
     description: 'Check pasted text for repeated phrases and preview edits.', terms: 'AI clichés lint detect edit no-slop quality' },
   { id: 'actions-filters', category: 'agents', label: 'Your actions & filters', render: renderActionsFiltersSection,
@@ -145,7 +145,7 @@ const CUSTOM_SECTIONS = [
     description: 'Set daily and monthly spending limits and see the full usage ledger.',
     terms: 'budget cap spend limit cost daily monthly hard soft ledger p95 cache csv' },
   { id: 'web-test', category: 'research', label: 'Test web search', render: renderWebSearchSection,
-    description: 'Check the live web search connection with a sample query.', terms: 'web research search provider connectivity' },
+    description: 'Check the live web search connection with a sample query.', terms: 'web research search provider connectivity internet online' },
   { id: 'presets', category: 'general', label: 'Settings presets', render: renderPresetsSection,
     description: 'Apply a group of settings for a particular way of working.', terms: 'profile bundle defaults' },
   { id: 'setup-presets', category: 'general', label: 'Setup presets', render: renderSetupPresetsSection,
@@ -155,7 +155,7 @@ const CUSTOM_SECTIONS = [
     description: 'Connect devices on your network, manage access and view the certificate.', terms: 'LAN phone QR code TLS pairing revoke' },
   { id: 'privacy-overview', category: 'privacy', label: 'Data overview', render: renderPrivacySection,
     description: 'Inspect memories, projects, connected services and draft retention.',
-    terms: 'privacy data overview storage browser draft recovery artifact retention delete remove erase account' },
+    terms: 'privacy data overview storage browser draft recovery artifact retention delete remove erase account clear history archive chats conversations' },
   // P7-2: personal API tokens + TOTP two-factor authentication.
   { id: 'security', category: 'privacy', label: 'Security', render: renderSecuritySection,
     description: 'Create scoped API tokens for scripts and turn on two-factor authentication.',
@@ -840,17 +840,31 @@ export function renderSettingsPage(bodyEl) {
       // "memory" used to lead with Search tuning (description
       // match) ahead of Memories; "model" buried Model catalogue
       // under provider keys. Label matches first, then the rest.
+      // P51B89-B: rank by where the match lives across every kind
+      // of result — label, then terms/options, then description.
+      // "enter" led with a description match ("Enter a model
+      // name") over Send message with (Enter is its option).
       const stem = (w) => w.replace(/ies$/, 'i').replace(/y$/, '');
-      const labelHit = (text) => query.toLowerCase().split(/\s+/)
-        .every((w) => text.toLowerCase().includes(w)
-          || text.toLowerCase().includes(stem(w)));
-      const rankedControls = [...controls].sort((a, b) =>
-        Number(labelHit(b.control[0])) - Number(labelHit(a.control[0])));
-      const rankedSections = [...sections].sort((a, b) =>
-        Number(labelHit(b.label)) - Number(labelHit(a.label)));
-      rowsEl.append(...rankedControls.map(({ section, control }) => sectionResult(section, control)),
-        ...rankedSections.map((section) => sectionResult(section)),
-        ...defs.map((def) => settingRow(def, { showCategory: true })), connectedResults, empty);
+      const qwords = query.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+      const hit = (text) => { const ws = (text || '').toLowerCase()
+          .split(/[^a-z0-9]+/).filter(Boolean);
+        return qwords.every((w) => ws.some((x) =>
+          x.startsWith(w) || x.startsWith(stem(w)))); };
+      const score = (label, terms, desc) =>
+        hit(label) ? 3 : hit(terms) ? 2 : hit(desc) ? 1 : 0;
+      const ranked = [
+        ...controls.map(({ section, control }) => ({
+          el: sectionResult(section, control),
+          s: score(control[0], control[3], control[1]) })),
+        ...sections.map((section) => ({ el: sectionResult(section),
+          s: score(section.label, section.terms, section.description) })),
+        ...defs.map((def) => ({
+          el: settingRow(def, { showCategory: true }),
+          s: score(def.label,
+            (def.options || []).map((o) => o.l).join(' '),
+            def.description) })),
+      ].sort((a, b) => b.s - a.s);
+      rowsEl.append(...ranked.map(({ el }) => el), connectedResults, empty);
       announce(baseCount);
       connectorSearch ??= readConnectorStatuses().catch(() => []);
       connectorSearch.then((items) => {

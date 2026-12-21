@@ -63,7 +63,8 @@ export async function initVoice() {
   // toggle — tapping the always-visible mic is the consent.
   const browserIn = !!(window.SpeechRecognition
     || window.webkitSpeechRecognition);
-  const browserOut = !!getSetting('browserVoiceOutput');
+  // P51B89-B: capability, not the toggle — Speak tap is consent.
+  const browserOut = !!getSetting('browserVoiceOutput') || 'speechSynthesis' in window;
   const serverIn = !!(voiceStatus && voiceStatus.stt_engine);
   const serverOut = !!(voiceStatus && voiceStatus.tts_engine);
   window.__sangamVoice = browserOut || serverOut;

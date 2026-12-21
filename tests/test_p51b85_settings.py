@@ -94,6 +94,7 @@ def test_search_no_preset_or_synonym_pollution():
     assert "labelOnly" in PAGE
     assert "wifi: ['lan', 'wi-fi']" in SCHEMA
     assert "phone: ['pairing', 'lan']" in SCHEMA
-    # Label matches rank first among controls/sections.
-    assert "rankedControls" in PAGE and "rankedSections" in PAGE
+    # Label matches rank first (P51B89-B: unified match-place
+    # ranking across controls/sections/schema rows).
+    assert "score(control[0], control[3], control[1])" in PAGE
     assert "'Context efficiency'" in PAGE

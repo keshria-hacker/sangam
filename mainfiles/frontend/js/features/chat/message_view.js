@@ -2097,7 +2097,9 @@ function buildMessageNode(msg, {
     node.dataset.id = msg.id || '';
     node.setAttribute('role', 'article');
     node.setAttribute('aria-label', `Your message, ${formatTime(msg.created_at)}`);
-    node.innerHTML = `
+    // P51B89-B: Speak with Copy/Regenerate whenever browser/server can
+  // speak; tap is consent (mic law), auto-speak stays setting-gated.
+  node.innerHTML = `
       <div class="msg-avatar" aria-hidden="true">${userAvatarHtml()}</div>
       <div class="msg-body">
         <div class="msg-meta"><span class="msg-author" data-test-id="msg-author">${escapeHtml(getSetting('displayUsername') === true && getSetting('displayName') ? getSetting('displayName') : 'You')}</span><span class="msg-time">${formatTime(msg.created_at)}</span></div>
@@ -2420,6 +2422,7 @@ function buildMessageNode(msg, {
         ${msg.interrupted ? `<span class="msg-stopped" data-test-id="msg-stopped">${msg.incompleteStream ? 'Response interrupted' : 'Stopped'}</span>` : ''}
         ${msg.interrupted && canContinue ? '<button type="button" class="msg-action-btn continue-reply-btn" data-test-id="continue-reply-btn">Continue reply</button>' : ''}
         <button class="msg-action-btn regenerate-btn" data-test-id="regenerate-btn" aria-label="Regenerate response" title="Regenerate response"><i class="fa-solid fa-arrow-rotate-right" aria-hidden="true"></i> <span class="msg-action-label">Regenerate</span></button>
+        ${window.__sangamVoice || 'speechSynthesis' in window ? '<button type="button" class="msg-action-btn speak-msg-btn" aria-label="Speak: read this message aloud" title="Speak: read this message aloud"><i class="fa-solid fa-volume-high" aria-hidden="true"></i> <span class="msg-action-label">Speak</span></button>' : ''}
         ${Array.isArray(msg.generation?.versions) && msg.generation.versions.length ? `<span class="msg-version-pager" data-test-id="msg-version-pager" role="group" aria-label="Earlier versions of this reply">
           <button type="button" class="msg-action-btn version-prev-btn" aria-label="View earlier version">‹</button>
           <span class="msg-version-label">Version ${msg.generation.versions.length + 1} of ${msg.generation.versions.length + 1}</span>
@@ -2449,7 +2452,6 @@ function buildMessageNode(msg, {
         <button type="button" class="msg-action-btn inspect-msg-btn" aria-label="Inspect this message's evidence" aria-controls="inspectorPanel"><i class="fa-solid fa-circle-info" aria-hidden="true"></i> Inspect</button>
         <button class="msg-action-btn quality-msg-btn" aria-label="Check writing: this message's writing quality"><i class="fa-solid fa-spell-check" aria-hidden="true"></i> Check writing</button>
         <button class="msg-action-btn humanize-msg-btn" aria-label="Natural rewrite: rewrite this message in plainer, more natural phrasing"><i class="fa-solid fa-pen" aria-hidden="true"></i> Natural rewrite</button>
-        ${window.__sangamVoice ? '<button class="msg-action-btn speak-msg-btn" aria-label="Speak: read this message aloud"><i class="fa-solid fa-volume-high" aria-hidden="true"></i> Speak</button>' : ''}
         ${msg.id ? `<button class="msg-action-btn feedback-btn${msg.feedback === 'up' ? ' feedback-active' : ''}" data-test-id="feedback-btn" aria-label="Thumbs up" data-value="up" aria-pressed="${msg.feedback === 'up'}"><i class="fa-regular fa-thumbs-up" aria-hidden="true"></i></button>
         <button class="msg-action-btn feedback-btn${msg.feedback === 'down' ? ' feedback-active' : ''}" data-test-id="feedback-btn" aria-label="Thumbs down" data-value="down" aria-pressed="${msg.feedback === 'down'}"><i class="fa-regular fa-thumbs-down" aria-hidden="true"></i></button>` : ''}
         </div>
