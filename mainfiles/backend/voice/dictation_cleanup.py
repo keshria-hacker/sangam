@@ -1803,6 +1803,8 @@ def _quantity_chem_pi(cleaned: str) -> str:
     # (probed words before).
     # P51B53-A: doubled+trailing-aa "araabaa"/"kharaabaa"
     # likewise (probed words before).
+    # P51B54-A: doubled-consonant "neellaa"/"paddmaa"/
+    # "shankhhaa" likewise (probed words before).
     # P51B51-A: trailing doubled vowel "hazaaraa"/"lakhaa"/
     # "laakhaa"/"croraa"/"karodaa"/"karoraa"/"arabaa"/"kharabaa"
     # likewise (probed words before; padmaa/shankhaa already).
@@ -1811,9 +1813,9 @@ def _quantity_chem_pi(cleaned: str) -> str:
                                 ("(?:crore|karod|karor|crora|karoda|karora|croraa|karodaa|karoraa)", 10000000),
                                 ("(?:arab|araab|araba|araaba|arabaa|araabaa)", 1000000000),
                                 ("(?:kharab|kharaab|kharaba|kharaaba|kharabaa|kharaabaa)", 100000000000),
-                                ("(?:neel|neela|neelaa)", 10000000000000),
-                                ("(?:padma|padmaa|paadma|paadmaa)", 1000000000000000),
-                                ("(?:shankh|shankha|shaankha|shaankh|shankhaa|shaankhaa)", 100000000000000000),
+                                ("(?:neel|neela|neelaa|neella|neellaa)", 10000000000000),
+                                ("(?:padma|padmaa|paadma|paadmaa|paddma|paddmaa)", 1000000000000000),
+                                ("(?:shankh|shankha|shaankha|shaankh|shankhaa|shaankhaa|shankhha|shankhhaa)", 100000000000000000),
                                 ("(?:mahaashankh|mahashankh|maha shankh|maha shankha|mahashankha|mahaashankha|mahaashaankha|maha shaankha|maha shaankh|mahaa shankh|maha shaankhaa|mahaa shaankha|mahaashankhaa|mahaa shankhaa|maha shankhaa|mahaa shaankhaa|mahaashaankhaa|mahashankhaa|mahaa shankha|mahaa shaankh|mahaashaankh|mahashaankh)",
                                  10000000000000000000)):
         _frac = {"aadha": 0.5, "adha": 0.5, "paav": 0.25,
