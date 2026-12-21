@@ -252,7 +252,9 @@ def wait_for_backend(  # noqa: PLR0913,PLR0917 - injectable seams for tests
     # P51B57-D: garbage timeout/ready/sleep/clock raised
     # (probed); calm defaults now, normal wait unchanged.
     if isinstance(timeout_s, bool) or not isinstance(
-            timeout_s, (int, float)) or timeout_s < 0:
+            timeout_s, (int, float)) or timeout_s < 0 \
+            or timeout_s != timeout_s or abs(timeout_s) == float("inf"):
+        # P51B67-D: nan/inf timeout never elapsed, wait hung (probed).
         timeout_s = READY_TIMEOUT_SECONDS
     if not callable(ready_fn):
         ready_fn = backend_ready
