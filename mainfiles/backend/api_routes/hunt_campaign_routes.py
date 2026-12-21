@@ -725,7 +725,7 @@ async def _advance_claimed(db, campaign, payload, user):  # noqa: PLR0912, PLR09
     target = payload.to_stage.strip()
     if target not in CAMPAIGN_STAGES:
         raise HTTPException(status_code=422,
-                            detail=f"That step is not known: {target!r} — choose one "
+                            detail="That step is not known — choose one "
                                 "of the hunt steps")
     try:
         validate_transition(campaign.current_stage, target)
@@ -764,7 +764,7 @@ async def _advance_claimed(db, campaign, payload, user):  # noqa: PLR0912, PLR09
                 if not scope_allows_endpoint(scope, kind, identifier):
                     raise HTTPException(  # noqa: TRY301 — as above
                         status_code=422,
-                        detail=f"{identifier!r} is outside what this hunt is "
+                        detail="That place is outside what this hunt is "
                                "allowed to check, so it was not added")
                 items.append((kind, identifier,
                               str(endpoint.get("detail") or "")[:2000]))
@@ -962,7 +962,7 @@ async def _build_chain_for_campaign(db: AsyncSession,
     missing = [link for link in link_ids if link not in by_id]
     if missing:
         raise HTTPException(status_code=422,
-                            detail=f"Those problems could not be found: {missing}")
+                            detail="Some of those problems could not be found — reload the hunt and try again")
     try:
         chain = build_chain([_finding_dict(by_id[link]) for link in link_ids])
     except ValueError as exc:
@@ -1038,7 +1038,7 @@ async def add_brain_endpoint(campaign_id: str, payload: BrainIn,
     if not scope_allows_endpoint(scope, payload.kind, payload.identifier):
         raise HTTPException(
             status_code=422,
-            detail=f"{payload.identifier!r} is outside what this hunt is "
+            detail="That place is outside what this hunt is "
                    "allowed to check, so it was not added")
     row, created = await _upsert_brain(db, campaign, payload.kind,
                                        payload.identifier, payload.detail)
