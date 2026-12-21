@@ -2863,6 +2863,23 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "HelpScout/Basecamp/Teamwork/Crisp/Drift/Freshsales "
         "— confirm first.",
     ),
+    (
+        # P51B60-E: Confluence/Bitbucket/Sentry/Datadog/
+        # PagerDuty/Amplitude/Mixpanel/Segment/LaunchDarkly/
+        # AzureDevOps create POSTs were allow (probed) —
+        # publish under owner's name.
+        "shell-guard/message-spend-b60",
+        re.compile(
+            r"\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:[^/\s]+\.atlassian\.net/wiki/rest/api/content|api\.bitbucket\.org/2\.0/repositories/[^/\s]+/[^/\s]+/issues|sentry\.io/api/0/projects/[^/\s]+/[^/\s]+/releases|api\.datadoghq\.com/api/v1/events|api\.pagerduty\.com/incidents|api2\.amplitude\.com/2/httpapi|api\.mixpanel\.com/track|api\.segment\.io/v1/track|app\.launchdarkly\.com/api/v2/flags/[^/\s]+|dev\.azure\.com/[^/\s]+/[^/\s]+/_apis/wit/workitems/[^/\s]+)\b"
+            r"[^;&|]*(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)[^;&|]*"
+            r"(?:[^/\s]+\.atlassian\.net/wiki/rest/api/content|api\.bitbucket\.org/2\.0/repositories/[^/\s]+/[^/\s]+/issues|sentry\.io/api/0/projects/[^/\s]+/[^/\s]+/releases|api\.datadoghq\.com/api/v1/events|api\.pagerduty\.com/incidents|api2\.amplitude\.com/2/httpapi|api\.mixpanel\.com/track|api\.segment\.io/v1/track|app\.launchdarkly\.com/api/v2/flags/[^/\s]+|dev\.azure\.com/[^/\s]+/[^/\s]+/_apis/wit/workitems/[^/\s]+)\b"),
+        "Publishing to Confluence/Bitbucket/Sentry/Datadog/"
+        "PagerDuty/Amplitude/Mixpanel/Segment/LaunchDarkly/"
+        "AzureDevOps — confirm first.",
+    ),
 ]
 
 # P51B2-C: safe mentions (one echo/grep/cat segment, no
