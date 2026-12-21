@@ -747,6 +747,12 @@ function cleanBrowserDictation(raw) {
   const numRe = Object.keys(nums).join('|');
   const opRe = 'plus|minus|times|into|divided by|equals?|equal to|point|squared|cubed|factorial|percent|degrees?|to the power(?: of)?|power|sin|cos|tan|cosecant|cotangent|secant|cosec|sec|cot|log|ln|mod|modulo'; // P51B15-A // P51B11-A
   s = s.replace(new RegExp(`\\bone hundred\\s+(?=(?:${opRe})\\b)`, 'gi'), '100 '); // P51B11-A
+  // P51B91-B mirror: hundred compounds beside a maths word.
+  const teenRe = 'ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen';
+  const tailRe = `(?:\\s+(?:and\\s+)?(?:(${Object.keys(unitTens).join('|')})(?:\\s+(one|two|three|four|five|six|seven|eight|nine))?|(${teenRe})|(one|two|three|four|five|six|seven|eight|nine)))?`;
+  const hundredVal = (g, i) => enN[g[i].toLowerCase()] * 100 + (g[i + 1] ? unitTens[g[i + 1].toLowerCase()] : 0) + (g[i + 2] ? enN[g[i + 2].toLowerCase()] : 0) + (g[i + 3] ? enN[g[i + 3].toLowerCase()] : 0) + (g[i + 4] ? enN[g[i + 4].toLowerCase()] : 0);
+  s = s.replace(new RegExp(`\\b(one|two|three|four|five|six|seven|eight|nine)\\s+hundred${tailRe}\\s+(?=(?:${opRe})\\b)`, 'gi'), (...g) => `${hundredVal(g, 1)} `);
+  s = s.replace(new RegExp(`\\b(${opRe})\\s+(one|two|three|four|five|six|seven|eight|nine)\\s+hundred${tailRe}\\b`, 'gi'), (...g) => `${g[1]} ${hundredVal(g, 2)}`);
   s = s.replace(new RegExp(`\\bone\\s+(${Object.keys(unitTens).join('|')})\\s+(one|two|three|four|five|six|seven|eight|nine)\\s+(?=(?:${opRe})\\b)`, 'gi'), (m, t, o) => `${100 + unitTens[t.toLowerCase()] + enN[o.toLowerCase()]} `);
   s = s.replace(new RegExp(`\\b(${Object.keys(unitTens).join('|')})\\s+(one|two|three|four|five|six|seven|eight|nine)\\s+(?=(?:${opRe})\\b)`, 'gi'), (m, t, o) => `${unitTens[t.toLowerCase()] + enN[o.toLowerCase()]} `)
     .replace(new RegExp(`\\b(${opRe})\\s+(${Object.keys(unitTens).join('|')})\\s+(one|two|three|four|five|six|seven|eight|nine)\\b`, 'gi'), (m, op, t, o) => `${op} ${unitTens[t.toLowerCase()] + enN[o.toLowerCase()]}`);

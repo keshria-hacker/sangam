@@ -2146,6 +2146,35 @@ def _spelled_maths(cleaned: str) -> str:
         "one", "two", "three", "four", "five", "six", "seven",
         "eight", "nine"]}
     _ten, _one = "|".join(_tens), "|".join(_ones)
+    # P51B91-B: only "one hundred" was joined — "five hundred
+    # plus two hundred" landed "Five 100+2 hundred" and "five
+    # hundred fifty plus ten" landed "Five hundred 50+10",
+    # so the dictated sum was wrong before chat ever saw it.
+    _teen = "|".join(w for w in _nums
+                     if 10 <= int(_nums[w]) <= 19)
+    _tail = (rf"(?:\s+(?:and\s+)?(?:({_ten})(?:\s+({_one}))?"
+             rf"|({_teen})|({_one})))?")
+
+    def _hundred_value(m, first):
+        total = _ones[m.group(first).lower()] * 100
+        if m.group(first + 1):
+            total += _tens[m.group(first + 1).lower()]
+        if m.group(first + 2):
+            total += _ones[m.group(first + 2).lower()]
+        if m.group(first + 3):
+            total += int(_nums[m.group(first + 3).lower()])
+        if m.group(first + 4):
+            total += _ones[m.group(first + 4).lower()]
+        return total
+
+    cleaned = _sub(
+        rf"\b({_one})\s+hundred{_tail}\s+(?=(?:{_op})\b)",
+        lambda m: f"{_hundred_value(m, 1)} ",
+        cleaned, flags=re.IGNORECASE)
+    cleaned = _sub(
+        rf"\b({_op})\s+({_one})\s+hundred{_tail}\b",
+        lambda m: f"{m.group(1)} {_hundred_value(m, 2)}",
+        cleaned, flags=re.IGNORECASE)
     # "one twenty five percent" is 125%, not "One 25%".
     cleaned = _sub(
         rf"\bone\s+({_ten})\s+({_one})\s+(?=(?:{_op})\b)",
