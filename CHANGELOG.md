@@ -1,5 +1,8 @@
 # Sangam changelog
 
+## Phase 51 batch 81 (2026-12-21, owner testing till 22:00 IST, no push)
+A/B/D/F merged, C+E blocked. Archive/IME fixes; bare-scale marks; hung-orphan takeover, frozen revival; docs 904 MD, tabs 368, journeys rerun 14/14. First-load 453,883/455,000. Counts 729/4/0.
+
 ## Phase 51 batch 80 (2026-12-21, owner testing till 22:00 IST, no push)
 A/B/D/F merged, C+E blocked awaiting owner approval. Reply-kill + queue-full fixes; ka-fraction/marks; attached-window takeover, frozen Linux pass; docs 900 MD, tabs 368, journeys rerun 14/14. First-load 453,668/455,000. Counts 729/4/0.
 

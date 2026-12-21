@@ -1,3 +1,6 @@
+## Phase 51 batch 81 (2026-12-21, A/B/D/F merged, C+E blocked awaiting owner approval, owner testing till 22:00 IST, no push)
+A archive-active + rename-IME fixes live probe 34/36 snake 2/3; B bare-scale marks/got/percent all surfaces; D hung-orphan takeover + second-backend prevention + owned hang restart, frozen hung-leg revival; F docs 904 MD, tabs quiet 368, journeys rerun 14/14. Seam 38 passed + first-load repin 453,883/455,000. Counts 729/4/0. Records P51B81-A/B/D/F.md.
+
 ## Phase 51 batch 80 (2026-12-21, A/B/D/F merged, C+E blocked awaiting owner approval, owner testing till 22:00 IST, no push)
 A active-chat click killing reply + queue-full eating words fixed live, probe 26/29 snake 2/3; B ka-fraction/marks all surfaces; D attached-window takeover, frozen Linux pass; F docs 900 MD, tabs quiet 368 PASS, journeys rerun 14/14 (first 12/14 load). Seam 30 passed + first-load repin 453,668/455,000. Counts 729/4/0. Records P51B80-A/B/D/F.md.
 
