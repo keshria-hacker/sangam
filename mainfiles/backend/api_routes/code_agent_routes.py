@@ -198,7 +198,7 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
     if unknown_stages:
         raise HTTPException(
             status_code=422,
-            detail=f"Unknown lifecycle stages to skip: {unknown_stages}")
+            detail="Those skip stages are not supported. Choose real run stages.")  # P51B59-B plain words
     # P3-11: approval gates are lifecycle-only and name real stages.
     approval_gates = list(payload.approval_gates or [])
     if approval_gates and not payload.lifecycle:
@@ -210,7 +210,7 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
     if unknown_gates:
         raise HTTPException(
             status_code=422,
-            detail=f"Unknown lifecycle stages for approval gates: {unknown_gates}")
+            detail="Those approval stages are not supported. Choose real run stages.")  # P51B59-B plain words
     # P3-37: fresh-context review is a lifecycle gate (it runs after
     # the build stage); non-lifecycle runs use POST /runs/{id}/review.
     if payload.fresh_review and not payload.lifecycle:
