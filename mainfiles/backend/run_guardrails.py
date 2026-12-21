@@ -2972,6 +2972,22 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "Creating a record in a CRM or workspace "
         "— confirm first.",
     ),
+    (
+        # P51B67-E: Keap contact, ActiveCampaign contact,
+        # Drip subscriber, Help Scout customer, Front contact,
+        # Missive draft POSTs were allow (probed) — create
+        # records under owner's CRM/inbox account.
+        "shell-guard/message-spend-b67",
+        re.compile(
+            r"\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:api\.infusionsoft\.com/crm/rest/v1/contacts|[^/\s]+\.api-us1\.com/api/3/contacts|api\.getdrip\.com/v2/[^/\s]+/subscribers|api\.helpscout\.net/v2/customers|api\.frontapp\.com/contacts|api\.missiveapp\.com/v1/drafts)\b"
+            r"[^;&|]*(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)[^;&|]*"
+            r"(?:api\.infusionsoft\.com/crm/rest/v1/contacts|[^/\s]+\.api-us1\.com/api/3/contacts|api\.getdrip\.com/v2/[^/\s]+/subscribers|api\.helpscout\.net/v2/customers|api\.frontapp\.com/contacts|api\.missiveapp\.com/v1/drafts)\b"),
+        "Creating a record in a CRM or inbox "
+        "— confirm first.",
+    ),
 ]
 
 # P51B2-C: safe mentions (one echo/grep/cat segment, no
