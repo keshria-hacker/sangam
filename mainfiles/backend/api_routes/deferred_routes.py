@@ -443,7 +443,8 @@ async def put_telemetry(payload: TelemetryIn,
                         user=Depends(get_current_user)):
     if payload.kind not in KINDS:
         raise HTTPException(status_code=422,
-                            detail=f"kind must be one of {KINDS}")
+                            detail="That kind of later task is not supported. "
+                            "Choose what to save for later.")  # P51B64-B
     endpoint = ""
     if payload.endpoint.strip():
         try:
