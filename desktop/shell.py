@@ -467,8 +467,22 @@ def backend_env(
     the frozen build user data is redirected into SangamData through
     overrides the backend already honours.
     """
-    frozen = is_frozen() if frozen is None else frozen
-    env = dict(os.environ if base_env is None else base_env)
+    # P51B72-D: garbage root/host/port/frozen/base_env raised or
+    # leaked into the child env (all probed); calm defaults now,
+    # normal env unchanged.
+    frozen = is_frozen() if frozen is None else frozen is True
+    if not isinstance(root, Path):
+        root = app_root()
+    if not isinstance(host, str) or not host:
+        host = "127.0.0.1"
+    if not isinstance(port, int) or isinstance(port, bool) \
+            or not 0 < port < 65536:
+        port = PREFERRED_PORT
+    try:
+        env = dict(os.environ if base_env is None else base_env)
+    except Exception:
+        env = dict(os.environ)
+    env = {str(k): v for k, v in env.items() if isinstance(v, str)}
     if not frozen:
         extra = str(root / "mainfiles")
         current = env.get("PYTHONPATH", "")
