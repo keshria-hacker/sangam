@@ -61,7 +61,7 @@ async def scan_code_review(payload: ScanIn, user=Depends(get_current_user)):
     if language is not None and language not in (
         "python", "py", "javascript", "js", "typescript", "ts", "auto",
     ):
-        raise HTTPException(status_code=422, detail=f"unknown language: {payload.language!r}")
+        raise HTTPException(status_code=422, detail="That language is not supported. Use Python, JavaScript, TypeScript, or auto.")  # P51B53-B plain words)
     if language == "auto":
         language = None
     # FIX12-PERF: 200k-char regex scan / PoC subprocesses /
@@ -83,7 +83,7 @@ async def run_poc_validated_review(payload: ScanIn,
     if language is not None and language not in (
         "python", "py", "javascript", "js", "typescript", "ts", "auto",
     ):
-        raise HTTPException(status_code=422, detail=f"unknown language: {payload.language!r}")
+        raise HTTPException(status_code=422, detail="That language is not supported. Use Python, JavaScript, TypeScript, or auto.")  # P51B53-B plain words)
     if language == "auto":
         language = None
     return await asyncio.to_thread(
