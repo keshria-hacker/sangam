@@ -165,7 +165,11 @@ def lan_requested(root: Path, argv: list[str] | None = None, env: dict | None = 
         env = {}
     if "--no-lan" in argv:
         return False
-    if "--lan" in argv or env.get("SANGAM_LAN") == "1" or lan_marker(root).exists():
+    try:  # P51B74-D garbage env.get raising crashed (probed)
+        _lan_env = env.get("SANGAM_LAN") == "1"
+    except Exception:
+        _lan_env = False
+    if "--lan" in argv or _lan_env or lan_marker(root).exists():
         return True
     # Existing frozen installs recorded the toggle in the program
     # folder; honour it until the backend's next toggle migrates it.
@@ -205,7 +209,11 @@ def pick_port(
     if isinstance(preferred, bool) or not isinstance(preferred, int) \
             or not 0 < preferred < 65536:
         preferred = PREFERRED_PORT
-    if free_fn(preferred, host):
+    try:  # P51B74-D garbage free_fn raising crashed (probed)
+        _free = free_fn(preferred, host)
+    except Exception:
+        _free = False
+    if _free:
         return preferred
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
         sock.bind((host, 0))
@@ -866,6 +874,8 @@ def _unique_tmp(target: Path) -> Path:
     for prefs/window-state: one window's replace could publish the
     other's half-written file, or fail because the tmp was already
     moved. Pid + random suffix makes each writer's tmp its own."""
+    if not isinstance(target, (str, Path)):  # P51B74-D garbage raised (probed)
+        target = Path("sangam.tmp")
     target = Path(target)  # P51B46-D: str raised AttributeError
     return target.with_name(
         f"{target.name}.{os.getpid()}.{os.urandom(4).hex()}.tmp"
