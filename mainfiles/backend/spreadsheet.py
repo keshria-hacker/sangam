@@ -1521,8 +1521,8 @@ def _indian_number(text: str) -> float | None:
     # "dedh lakh") were #VALUE! while "1.5 लाख" counted; the
     # fraction reader is Analyze's, so both surfaces agree.
     from .data_analysis import (  # noqa: PLC0415
-        _fraction_amount, _paise_amount, _percent_amount,
-        _word_amount)
+        _fraction_amount, _ka_fraction_amount,
+        _paise_amount, _percent_amount, _word_amount)
     # P51B13-B: invoice only/मात्र ("500 rupees only",
     # "Rupees Five Hundred Only") and percent in words
     # ("10 percent" / "das pratishat" = 0.1, as "10%" reads)
@@ -1532,6 +1532,9 @@ def _indian_number(text: str) -> float | None:
     fraction = _percent_amount(folded)
     if fraction is None:
         fraction = _fraction_amount(folded)
+    if fraction is None:
+        # P51B80-B: "1 lakh ka pauna" / "aadha of 100" cells.
+        fraction = _ka_fraction_amount(folded)
     if fraction is None:
         # P51B11-B: word-number cells ("पाँच लाख",
         # "paanch lakh", "डेढ़ सौ") likewise.

@@ -907,6 +907,43 @@ def _money_spans(text: str) -> list[tuple[int, int, str]]:
     # read the one sum. Extend a lakh-or-larger span over an
     # adjacent descending thousand part; a following rupee
     # word is part of the same amount.
+    # P51B80-B (b79 remaining): "1 lakh ka pauna rupees"
+    # split into "1 lakh" + "pauna rupees" and "aadha of
+    # 1 lakh rupees" kept only "1 lakh rupees" — amounts
+    # other than the one stated, while instant/Analyze/the
+    # sheet now read the fraction of the whole. Extend the
+    # span over the ka-fraction tail / fraction-of head.
+    _frac_words = (
+        r"(?:aadha|aadhaa|pauna|sava|dedh|dhai|chauthai|"
+        r"half|quarter|आधा|पौना|सवा|डेढ़|ढाई|चौथाई|"
+        r"(?:ek|teen|one|three)\s+"
+        r"(?:chauthai|quarters?|fourths?|चौथाई)|"
+        r"(?:paune|sava|sadhe|sade|saadhe|पौने|सवा|साढ़े)\s+"
+        r"(?:ek|do|teen|chaar|paanch|एक|दो|तीन|चार|पाँच|\d+))")
+    widened: list[tuple[int, int, str]] = []
+    for start, end, value in merged:
+        tail = re.match(
+            r"\s+(?:ka|का)\s+" + _frac_words
+            + r"(?:\s+(?:hissa|हिस्सा))?"
+            r"(?:\s+(?:rupees?|rupaye|रुपये|रुपए))?"
+            # \b fails after a Devanagari vowel sign.
+            r"(?![a-z\u0900-\u097f])",
+            (text or "")[end:], re.IGNORECASE)
+        if tail:
+            end = end + tail.end()
+        head = re.search(
+            r"(?<![a-z\u0900-\u097f])" + _frac_words
+            + r"(?:\s+(?:hissa|हिस्सा))?\s+of\s+$",
+            (text or "")[:start], re.IGNORECASE)
+        if head:
+            start = head.start()
+        widened.append((start, end, (text or "")[start:end]))
+    merged = [
+        item for item in widened
+        if not any(other is not item
+                   and other[0] <= item[0] and item[1] <= other[1]
+                   and (other[1] - other[0]) > (item[1] - item[0])
+                   for other in widened)]
     extended: list[tuple[int, int, str]] = []
     for start, end, value in merged:
         tail = re.match(

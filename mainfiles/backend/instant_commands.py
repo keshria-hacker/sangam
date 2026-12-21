@@ -1085,6 +1085,63 @@ def _parse_spoken_arithmetic(low: str) -> dict[str, Any] | None:
     # (share), me-se + bacha/nikalo or kitna percent, Hindi
     # se-kam (the less-than twin), verbless "1 lakh less 50
     # thousand". Both sides must be whole numbers.
+    # P51B80-B (b79 remaining): the marks context around an
+    # out-of pair fell through ("marks me 50 out of 100",
+    # "mere 50 out of 100 marks aaye", "50/100 marks",
+    # "100 me se 50 marks") and "50 out of 100 in marks" was
+    # misread as a unit conversion, while "50 marks out of
+    # 100" answered. Explicit marks/number/exam context only;
+    # bare "50 out of 100" / "50 out of 100 students" stay
+    # unguessed. Both sides must be whole numbers.
+    _marks_tail = (r"(?:\s+(?:marks|number))?"
+                   r"(?:\s+(?:aaye|aaya|mile|mila|hai|hain))?"
+                   r"(?:\s+kitn[ae]\s+(?:percent|percentage|"
+                   r"pratishat))?")
+    _marks_forms = [
+        (r"(?:(?:my|mere|meri|exam|total)\s+)?"
+         r"(?:marks|score|number)\s*(?:mein|me|in|:|-)?\s*"
+         r"(.+?)\s*(?:out of|/)\s*(.+?)" + _marks_tail, False),
+        (r"exam\s+(?:mein|me)\s+(.+?)\s+"
+         r"(?:marks|number)\s+out of\s+(.+?)" + _marks_tail,
+         False),
+        (r"(?:exam\s+(?:mein|me)|in\s+(?:marks|exam))\s+"
+         r"(.+?)\s+out of\s+(.+?)" + _marks_tail, False),
+        (r"(?:mere|meri|mujhe|my)\s+(.+?)\s+out of\s+(.+?)\s+"
+         r"(?:marks|number)(?:\s+(?:aaye|aaya|mile|mila))?",
+         False),
+        (r"(.+?)\s+(?:marks|number|score)\s+out of\s+(.+?)"
+         + _marks_tail, False),
+        (r"(.+?)\s+out of\s+(.+?)\s+"
+         r"(?:in\s+(?:marks|exam)|marks\s+(?:mein|me)|score|"
+         r"(?:marks|number)\s+(?:aaye|aaya|mile|mila))"
+         r"(?:\s+kitn[ae]\s+(?:percent|percentage|pratishat))?",
+         False),
+        (r"(.+?)\s*/\s*(.+?)\s+marks" + _marks_tail, False),
+        (r"(.+?)\s+me(?:in)?\s+se\s+(.+?)\s+"
+         r"(?:marks|number)(?:\s+(?:aaye|aaya|mile|mila))?",
+         True),
+        (r"(.+?)\s+(?:marks|number)\s+"
+         r"(?:aaye|aaya|mile|mila)\s+(.+?)\s+me(?:in)?\s+se",
+         False),
+        (r"(.+?)\s+(?:marks|number)\s+(.+?)\s+me(?:in)?\s+se"
+         r"(?:\s+(?:aaye|aaya|mile|mila))?", False),
+        (r"(?:total\s+)?marks\s+(.+?)\s+me(?:in)?(?:\s+se)?\s+"
+         r"(.+?)(?:\s+(?:aaye|aaya|mile|mila))?", True),
+        (r"(?:total\s+)?(.+?)\s+marks\s+me(?:in)?(?:\s+se)?\s+"
+         r"(.+?)(?:\s+(?:aaye|aaya|mile|mila))?", True),
+    ]
+    for _pattern, _whole_first in _marks_forms:
+        marks_ctx = re.fullmatch(_pattern, low)
+        if not marks_ctx:
+            continue
+        _got = _number_value(marks_ctx.group(
+            2 if _whole_first else 1))
+        _total = _number_value(marks_ctx.group(
+            1 if _whole_first else 2))
+        if _got is not None and _total is not None \
+                and float(_total) != 0:
+            return {"command": "marks_percent",
+                    "got": float(_got), "total": float(_total)}
     out_of = re.fullmatch(
         r"(?:(?:calculate|compute|what is|what's)\s+)?"
         r"(?:how much (?:is )?(?:left|remaining|remains)"
@@ -1099,6 +1156,12 @@ def _parse_spoken_arithmetic(low: str) -> dict[str, Any] | None:
     if out_of:
         a = _number_value(out_of.group(1))
         b = _number_value(out_of.group(2))
+        # P51B80-B: "aadha out of 100 kitna percent" read the
+        # part as 0.5 absolute (0.5%); a bare fraction part is
+        # that share of the whole, as in "100 me se aadha".
+        _frac_part = _fraction_phrase_value(out_of.group(1))
+        if _frac_part is not None and b is not None:
+            a = _fmt_num(_frac_part * float(b))
         if a is not None and b is not None:
             if "percent" in out_of.group(3) \
                     or "pratishat" in out_of.group(3) \
@@ -1137,6 +1200,12 @@ def _parse_spoken_arithmetic(low: str) -> dict[str, Any] | None:
     if me_se:
         whole = _number_value(me_se.group(1))
         part = _number_value(me_se.group(2))
+        # P51B80-B: "100 me se aadha/pauna kitna bacha"
+        # answered (100)-(0.5)/(0.75) — the bare fraction is
+        # that share of the whole taken, not an absolute.
+        _frac_part = _fraction_phrase_value(me_se.group(2))
+        if _frac_part is not None and whole is not None:
+            part = _fmt_num(_frac_part * float(whole))
         if whole is not None and part is not None:
             if "percent" in me_se.group(3) \
                     or "pratishat" in me_se.group(3):
@@ -1146,6 +1215,15 @@ def _parse_spoken_arithmetic(low: str) -> dict[str, Any] | None:
             else:
                 return {"command": "calculate",
                         "expression": f"({whole})-({part})"}
+    me_se_frac = re.fullmatch(
+        r"(.+?)\s+me(?:in)?\s+se\s+(.+?)"
+        r"(?:\s+kitna(?:\s+(?:hai|hoga))?)?", low)
+    if me_se_frac:
+        _whole = _number_value(me_se_frac.group(1))
+        _frac = _fraction_phrase_value(me_se_frac.group(2))
+        if _whole is not None and _frac is not None:
+            return {"command": "calculate",
+                    "expression": f"({_whole})*{_fmt_num(_frac)}"}
     se_kam = re.fullmatch(
         r"(.+?)\s+se\s+(.+?)\s+"
         r"(?:kam|ghatao|nikalo)(?:\s+kitna)?(?:\s+hai)?", low)
@@ -1356,6 +1434,41 @@ _HINDI_FRACTIONS = {"dedh": 1.5, "डेढ़": 1.5, "dhai": 2.5,
                     # before a scale) fell through while the
                     # paune/पौने spelling answered.
                     "pauna": 0.75, "पौना": 0.75}
+
+
+# P51B80-B (b79 remaining): a bare fraction phrase as a
+# multiplier of a stated whole — "1 lakh ka pauna" (0.75 of
+# it), "100 ka sava/dedh/dhai", "aadha of 100", "100 ka teen
+# chauthai" — fell through while "100 ka aadha" and "half of
+# 100" answered. One reader for the ka/of/me-se forms.
+_FRACTION_PHRASES = {
+    **_HINDI_FRACTIONS, "aadhaa": 0.5, "chauthai": 0.25,
+    "चौथाई": 0.25, "half": 0.5, "quarter": 0.25,
+    "ek chauthai": 0.25, "एक चौथाई": 0.25,
+    "teen chauthai": 0.75, "तीन चौथाई": 0.75,
+    "one half": 0.5, "one quarter": 0.25,
+    "one fourth": 0.25, "two quarters": 0.5,
+    "three quarters": 0.75, "three fourths": 0.75}
+
+
+def _fraction_phrase_value(text: str) -> float | None:
+    text = re.sub(r"\s+(?:hissa|हिस्सा|guna|गुना)$", "",
+                  text.strip().lower())
+    if text in _FRACTION_PHRASES:
+        return _FRACTION_PHRASES[text]
+    match = re.fullmatch(
+        r"(paune|पौने|sava|सवा|sadhe|sade|saadhe|साढ़े)\s+(.+)",
+        text)
+    if match:
+        unit = _HINDI_NUMBERS.get(match.group(2))
+        if unit is None and match.group(2).isdigit():
+            unit = int(match.group(2))
+        if unit is not None and 1 <= unit <= 99:
+            offset = {"paune": -0.25, "पौने": -0.25,
+                      "sava": 0.25, "सवा": 0.25}.get(
+                          match.group(1), 0.5)
+            return unit + offset
+    return None
 
 
 def _fmt_num(value: float) -> str:
@@ -1839,7 +1952,11 @@ def _number_value(rest: str) -> str | None:  # noqa: PLR0911, PLR0912
     through while the word twin answered. The money mark adds
     no value; scales must descend in a compound.
     """
-    rest = rest.strip().lower()
+    # P51B80-B: Devanagari digits ("१ लाख का पौना") fell
+    # through while "१०० का पौना" answered; fold them like
+    # Analyze/the sheet do.
+    rest = rest.strip().lower().translate(
+        {0x0966 + i: str(i) for i in range(10)})
     rest = re.sub(r"^(?:₹|\$|rs\.?|inr)\s*", "", rest)
     rest = re.sub(
         r"\s*(?:₹|rupees?|rupaye|rupya|dollars?|euros?|pounds?|"
@@ -1856,10 +1973,14 @@ def _number_value(rest: str) -> str | None:  # noqa: PLR0911, PLR0912
             else rest.replace(",", "")
     digit_scale = re.fullmatch(
         r"(-?(?:[0-9][0-9,]*(?:\.[0-9]+)?|\.[0-9]+))"
-        r"\s*([a-z]+)", rest)
-    if digit_scale and digit_scale.group(2) in _SCALES:
+        r"\s*([a-z]+|लाख|करोड़|हजार|हज़ार|सौ|अरब|खरब|नील|पद्म|शंख)",
+        rest)
+    if digit_scale and (digit_scale.group(2) in _SCALES
+                        or digit_scale.group(2) in _HINDI_SCALES):
+        _scale = _SCALES.get(digit_scale.group(2)) or \
+            _HINDI_SCALES[digit_scale.group(2)]
         return _fmt_num(float(digit_scale.group(1).replace(",", ""))
-                        * _SCALES[digit_scale.group(2)])
+                        * _scale)
     if re.fullmatch(
             r"-?(?:[0-9][0-9,]*(?:\.[0-9]+)?|\.[0-9]+)k", rest):
         return _fmt_num(float(rest[:-1].replace(",", "")) * 1_000)
@@ -1869,7 +1990,8 @@ def _number_value(rest: str) -> str | None:  # noqa: PLR0911, PLR0912
             else tokens[1:]
         if len(tail) == 1 and tail[0] in _SCALES:
             return _fmt_num(0.5 * _SCALES[tail[0]])
-        return None
+        # P51B80-B: "half of 100" as an operand fell through
+        # here; the ka/of fraction reader below owns it.
     if tokens[:1] in (["a"], ["an"]) and len(tokens) == 2 \
             and tokens[1] in _SCALES:
         return _fmt_num(float(_SCALES[tokens[1]]))
@@ -1882,6 +2004,37 @@ def _number_value(rest: str) -> str | None:  # noqa: PLR0911, PLR0912
     hindi = _hindi_number_phrase(tokens)
     if hindi is not None:
         return _fmt_num(hindi)
+    # P51B80-B: "1 lakh ka pauna/sava", "aadha of 100",
+    # "aadha hissa 100 ka" as an operand, so compounds
+    # ("100 ka pauna plus 25", "half of 100 plus half of
+    # 100") answer like their pauna-lakh twins. The base
+    # must itself be a whole number phrase.
+    ka_frac = re.fullmatch(r"(.+?)\s+(?:ka|का)\s+(.+)", rest)
+    if ka_frac:
+        _frac = _fraction_phrase_value(ka_frac.group(2))
+        _base = (_number_value(ka_frac.group(1))
+                 if _frac is not None else None)
+        if _frac is not None and _base is not None:
+            return _fmt_num(float(_base) * _frac)
+    of_frac = re.fullmatch(r"(.+?)\s+of\s+(.+)", rest)
+    if of_frac:
+        _frac = _fraction_phrase_value(of_frac.group(1))
+        _base = (_number_value(of_frac.group(2))
+                 if _frac is not None else None)
+        if _frac is not None and _base is not None:
+            return _fmt_num(float(_base) * _frac)
+    _tokens = rest.split()
+    if _tokens[-1:] in (["ka"], ["का"]) and len(_tokens) >= 3:
+        for _split in (3, 2, 1):
+            if _split >= len(_tokens) - 1:
+                continue
+            _frac = _fraction_phrase_value(
+                " ".join(_tokens[:_split]))
+            _base = (_number_value(
+                " ".join(_tokens[_split:-1]))
+                if _frac is not None else None)
+            if _frac is not None and _base is not None:
+                return _fmt_num(float(_base) * _frac)
     # Compound digit scales: "1 lakh 50 thousand" (descending).
     parts, i, last = [], 0, None
     while i < len(tokens):
@@ -1947,6 +2100,49 @@ def _parse_root_and_parts(low: str) -> dict[str, Any] | None:
                     else f"({value})*({value})*({value})")
             return {"command": "calculate", "expression": expr}
         return None
+    # P51B80-B (b79 remaining): "1 lakh ka pauna/sava",
+    # "aadha/pauna/sava of 100", "100 ka teen chauthai",
+    # "three quarters of 1 lakh" fell through while "100 ka
+    # aadha" / "half of 100" / "three quarters of 100"
+    # answered. Kitna tail and rupee tail add no value.
+    frac_whole = re.fullmatch(
+        r"(?:(?:calculate|compute|what is|what's)\s+)?"
+        r"(?:kitna\s+(?:hai\s+)?)?(.+?)"
+        r"(?:\s+kitn[ae](?:\s+(?:hota\s+hai|hai|hoga))?)?"
+        r"(?:\s+(?:hai|hoga))?",
+        low)
+    if frac_whole:
+        _body = re.sub(
+            r"\s+(?:rupees?|rupaye|रुपये|रुपए)$", "",
+            frac_whole.group(1).strip())
+        _pair = None
+        _m = re.fullmatch(r"(.+?)\s+(?:ka|का)\s+(.+)", _body)
+        if _m:
+            _pair = (_m.group(1), _m.group(2))
+        else:
+            _m = re.fullmatch(r"(.+?)\s+of\s+(.+)", _body)
+            if _m:
+                _pair = (_m.group(2), _m.group(1))
+        if _pair is None:
+            _tokens = _body.split()
+            if _tokens[-1:] in (["ka"], ["का"]):
+                for _split in (3, 2, 1):
+                    if _split < len(_tokens) - 1 and \
+                            _fraction_phrase_value(
+                                " ".join(_tokens[:_split])) \
+                            is not None:
+                        _pair = (" ".join(_tokens[_split:-1]),
+                                 " ".join(_tokens[:_split]))
+                        break
+        if _pair:
+            _frac = _fraction_phrase_value(_pair[1])
+            _base = (_number_value(_pair[0])
+                     if _frac is not None else None)
+            if _frac is not None and _base is not None:
+                _op = {0.5: "/2", 0.25: "/4"}.get(
+                    _frac, f"*{_fmt_num(_frac)}")
+                return {"command": "calculate",
+                        "expression": f"({_base}){_op}"}
     match = re.fullmatch(
         r"(?:calculate|compute|what is|what's)?\s*"
         # FIX23-E2E: bare "double twenty one" (no "of") is the

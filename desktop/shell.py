@@ -3274,6 +3274,163 @@ class _BackendSupervisor:
         return thread
 
 
+# --------------------------------------- attached-window takeover
+#
+# P51B80-D: B79's honest remaining, and worse than stated — it
+# needs no crash. Open Sangam twice (second window attaches to
+# the first window's backend), then close the FIRST window:
+# on_closing terminates the backend and releases the lock, and
+# the still-open second window is a live-looking dead page
+# forever (no supervisor — it owned nothing — and nothing else
+# polls after bootstrap). Same when the owner shell dies and
+# its backend dies with it. The attached window now watches
+# for proven orphanhood and takes over: claim the lock (the
+# claim race means exactly one attached window / relaunch
+# wins), restart the backend on the SAME port (the page
+# reconnects on its next call, no reload), and arm the normal
+# supervisor. Proof bar, all sustained over consecutive polls:
+# owner gone (lock released, or recorded owner pid dead) AND
+# Sangam's backend not answering AND no recorded backend pid
+# still alive (a hung-but-alive orphan holds the port;
+# starting a second backend there would only fail to bind —
+# that case stays close-and-reopen, where a fresh launch
+# reclaims the stale lock and picks a free port). An owner
+# that is merely restarting its backend (B79 supervisor) is
+# alive throughout, so takeover can never fight it; a
+# recovery relaunch gets the whole streak window to claim
+# first, and if this window wins instead the relaunch simply
+# attaches to the revived backend.
+
+def _attached_backend_state(lock, port, *,
+                            pid_alive: Callable[[int], bool] = _pid_alive,
+                            ready_fn: Callable[[int], bool] = backend_ready
+                            ) -> str:
+    """'owned' | 'owner_alive' | 'backend_alive' | 'orphaned'
+    | 'unknown' for an attached window's backend.
+
+    Garbage in, 'unknown' out — takeover never fires on a torn
+    probe. Owner-alive short-circuits before any HTTP probe, so
+    the steady state costs one pid check per poll."""
+    try:
+        if getattr(lock, "owned", False):
+            return "owned"
+        if isinstance(port, bool) or not isinstance(port, int) \
+                or not (1 <= port <= 65535):
+            return "unknown"
+        record = lock.record()
+        if record is not None:
+            pid = record.get("pid")
+            if isinstance(pid, int) and pid != os.getpid() \
+                    and pid_alive(pid):
+                return "owner_alive"
+        if ready_fn(port):
+            return "backend_alive"  # orphan still serving: page works
+        if record is not None:
+            backend_pid = record.get("backend_pid")
+            if isinstance(backend_pid, int) and backend_pid > 0 \
+                    and pid_alive(backend_pid):
+                # Alive but not answering: it holds the port.
+                return "backend_alive"
+        return "orphaned"
+    except Exception:
+        return "unknown"
+
+
+class _AttachedTakeover:
+    """Revive an attached window whose owner+backend are gone."""
+
+    def __init__(self, probe_fn, takeover_fn, *, is_closed,
+                 log_fn=None, on_give_up=None,
+                 required_polls: int = 3, max_attempts: int = 3,
+                 poll_seconds: float = 5.0):
+        self._probe = probe_fn
+        self._takeover = takeover_fn
+        self._is_closed = is_closed
+        self._log = log_fn or (lambda _phase: None)
+        self._on_give_up = on_give_up or (lambda: None)
+        self._required = required_polls \
+            if isinstance(required_polls, int) \
+            and not isinstance(required_polls, bool) \
+            and 1 <= required_polls <= 20 else 3
+        self._max = max_attempts if isinstance(max_attempts, int) \
+            and not isinstance(max_attempts, bool) \
+            and 0 <= max_attempts <= 10 else 3
+        self._poll = max(0.01, _sane_seconds(poll_seconds, 5.0))
+        self._done = threading.Event()
+        self._armed = False
+        self._streak = 0
+        self.attempts = 0
+        self._gave_up = False
+
+    def arm(self) -> None:
+        """Backend proven ready once: orphanhood from here is
+        ours to fix. Before ready, bootstrap's splash owns the
+        failure words (owner gone mid-start is already said)."""
+        self._armed = True
+
+    def disarm(self) -> None:
+        self._done.set()
+
+    def check(self) -> str | None:
+        if self._done.is_set() or not self._armed:
+            return None
+        try:
+            if self._is_closed():
+                return None
+        except Exception:
+            return None
+        try:
+            state = self._probe()
+        except Exception:
+            state = "unknown"
+        if state != "orphaned":
+            # Any live owner/backend (or a torn probe) resets
+            # the episode: a later orphaning starts fresh,
+            # including a fresh attempt budget and give-up.
+            self._streak = 0
+            self.attempts = 0
+            self._gave_up = False
+            if state == "owned":
+                self.disarm()  # we took over (or always owned)
+            return None
+        self._streak += 1
+        if self._streak < self._required:
+            return None
+        self._streak = 0
+        if self.attempts >= self._max:
+            if not self._gave_up:
+                self._gave_up = True
+                self._log("attached backend orphaned, takeover "
+                          "limit reached")
+                with contextlib.suppress(Exception):
+                    self._on_give_up()
+            return "gave_up"
+        self.attempts += 1
+        self._log("attached backend orphaned (owner window "
+                  f"gone), taking over ({self.attempts}/{self._max})")
+        took_over = False
+        with contextlib.suppress(Exception):
+            took_over = bool(self._takeover())
+        if took_over:
+            self._log("attached window took over the backend")
+            self.disarm()  # owner now; supervisor watches it
+            return "took_over"
+        self._log("attached takeover failed, will retry")
+        return "takeover_failed"
+
+    def start(self) -> threading.Thread:
+        def _run() -> None:
+            while not self._done.wait(self._poll):
+                with contextlib.suppress(Exception):
+                    self.check()
+
+        thread = threading.Thread(
+            target=_run, name="sangam-attached-takeover",
+            daemon=True)
+        thread.start()
+        return thread
+
+
 # ------------------------------------------ WebView2 runtime probe
 #
 # P51B78-D: nothing checked the WebView2 RUNTIME exists. README
@@ -3439,6 +3596,9 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
               "(reload once, then recovery reopen)")
         print("Backend supervisor: owned backend restarted up to "
               "3 times if it dies mid-session")
+        print("Attached window: takes over and restarts the "
+              "backend on the same port if the owner window "
+              "closes or dies")
         print("Browser will NOT open; Sangam shows in its own window.")
         return 0
 
@@ -3553,6 +3713,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
         backend_holder: list = [backend_proc]
         session_holder: list = []
         supervisor_holder: list = []
+        takeover_holder: list = []  # P51B80-D attached windows
 
         def _session_ping(seq: int) -> bool:
             # One bounded thread per ping: evaluate_js parked by
@@ -3630,9 +3791,54 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
                 "If it keeps happening, the log "
                 "SangamData/logs/desktop-backend.log says why.")
 
-        if backend_proc is not None:
-            supervisor_holder.append(_BackendSupervisor(
-                lambda: backend_holder[0], _restart_backend,
+        # P51B80-D: supervisor exists for attached windows too
+        # (idle while backend_holder is None), so a takeover can
+        # arm it the moment this window becomes the owner.
+        supervisor_holder.append(_BackendSupervisor(
+            lambda: backend_holder[0], _restart_backend,
+            is_closed=window_closed.is_set,
+            log_fn=lambda phase: _startup_log(state_dir, phase),
+            on_give_up=_backend_gave_up))
+
+        def _take_over_backend() -> bool:
+            """Attached window becomes owner (P51B80-D): claim
+            the lock, restart the backend on the same port.
+            Failure releases everything so another attached
+            window (or a fresh launch) can try; the supervisor
+            is armed only once ready, so it cannot fight the
+            takeover wait by restarting a dying proc itself."""
+            nonlocal backend_proc
+            if window_closed.is_set() or lock.owned:
+                return False
+            if not lock.claim(port):
+                return False  # another window/launch won
+            try:
+                ensure_master_key(root)
+                proc = start_backend(root, host=host, port=port)
+            except Exception:
+                lock.release()
+                return False
+            backend_proc = proc
+            backend_holder[0] = proc
+            lock.set_backend_pid(proc.pid)
+            status = wait_for_backend(
+                port, proc, timeout_s=READY_TIMEOUT_SECONDS)
+            if status == "ready" and not window_closed.is_set():
+                _restore_backend_priority(proc)
+                if supervisor_holder:
+                    with contextlib.suppress(Exception):
+                        supervisor_holder[0].arm()
+                return True
+            stop_backend(proc)
+            backend_proc = None
+            backend_holder[0] = None
+            lock.release()
+            return False
+
+        if backend_proc is None:
+            takeover_holder.append(_AttachedTakeover(
+                lambda: _attached_backend_state(lock, port),
+                _take_over_backend,
                 is_closed=window_closed.is_set,
                 log_fn=lambda phase: _startup_log(state_dir, phase),
                 on_give_up=_backend_gave_up))
@@ -3754,7 +3960,8 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
             _watchdog_note("disarm")  # owner closing: never a hang
             # P51B79-D: closing is not a freeze, and the backend
             # terminate below is not a crash to restart from.
-            for _holder in (session_holder, supervisor_holder):
+            for _holder in (session_holder, supervisor_holder,
+                                takeover_holder):
                 if _holder:
                     with contextlib.suppress(Exception):
                         _holder[0].disarm()
@@ -3874,10 +4081,16 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
                     _startup_log(state_dir, "backend ready, loading page")
                     # P51B79-D: from here a backend death is a
                     # mid-session crash for the supervisor, not a
-                    # startup failure for the splash.
-                    if supervisor_holder:
+                    # startup failure for the splash. Attached
+                    # windows arm takeover instead (P51B80-D);
+                    # their supervisor arms only if they take over.
+                    if backend_holder[0] is not None \
+                            and supervisor_holder:
                         with contextlib.suppress(Exception):
                             supervisor_holder[0].arm()
+                    if takeover_holder:
+                        with contextlib.suppress(Exception):
+                            takeover_holder[0].arm()
                     # App stage: title bar must ack within the
                     # watchdog deadline or the renderer is hung.
                     _watchdog_note("note_loading_app")
@@ -3980,8 +4193,10 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
     watchdog.arm()
     watchdog.start()
     # P51B79-D: session/supervisor threads idle until armed
-    # (title-bar ack / backend ready respectively).
-    for _holder in (session_holder, supervisor_holder):
+    # (title-bar ack / backend ready respectively); P51B80-D
+    # takeover likewise (backend ready, attached only).
+    for _holder in (session_holder, supervisor_holder,
+                    takeover_holder):
         if _holder:
             with contextlib.suppress(Exception):
                 _holder[0].start()
@@ -4021,7 +4236,8 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
         return 1
     finally:
         watchdog.disarm()
-        for _holder in (session_holder, supervisor_holder):
+        for _holder in (session_holder, supervisor_holder,
+                        takeover_holder):
             if _holder:
                 with contextlib.suppress(Exception):
                     _holder[0].disarm()

@@ -492,16 +492,72 @@ def _fraction_value(head: str) -> float | None:
     """A bare Hindi fraction value: dedh=1.5, sade teen=3.5,
     paune do=1.75, sava=1.25, aadha=0.5 (roman or Devanagari)."""
     tokens = head.strip().lower().split()
+    if tokens[-1:] in (["hissa"], ["हिस्सा"], ["guna"], ["गुना"]):
+        tokens = tokens[:-1]
     if len(tokens) == 1:
         if tokens[0] in _FRACTION_WORDS:
             return _FRACTION_WORDS[tokens[0]]
         if tokens[0] in ("sava", "सवा"):
             return 1.25
+        # P51B80-B: chauthai (a quarter) was missing while
+        # pauna (three-quarters) counted.
+        if tokens[0] in ("chauthai", "चौथाई", "quarter"):
+            return 0.25
+        if tokens[0] == "half":
+            return 0.5
         return None
+    if tokens in (["ek", "chauthai"], ["एक", "चौथाई"],
+                  ["one", "quarter"], ["one", "fourth"]):
+        return 0.25
+    if tokens in (["teen", "chauthai"], ["तीन", "चौथाई"],
+                  ["three", "quarters"], ["three", "fourths"]):
+        return 0.75
     if len(tokens) == 2 and tokens[0] in _FRACTION_OFFSETS:
         small = _SMALL_WORD_NUMBERS.get(tokens[1])
         if small is not None:
             return small + _FRACTION_OFFSETS[tokens[0]]
+    return None
+
+
+def _ka_fraction_amount(text: str) -> float | None:
+    """P51B80-B (b79 remaining): "1 lakh ka pauna/sava",
+    "aadha of 100", "aadha hissa 100 ka" typed text /
+    #VALUE! while "pauna lakh" counted and instant now
+    answers the ask. The base must itself parse as an
+    amount, so plain words never count."""
+    stripped = re.sub(
+        r"\s+(?:rupees?|rupaye|rupya|rupay|rs\.?|रुपये|रुपए|"
+        r"रुपया|रूपये|रूपए)$", "", text.strip(),
+        flags=re.IGNORECASE)
+    match = re.fullmatch(r"(.+?)\s+(?:ka|का)\s+(.+)",
+                         stripped, re.IGNORECASE)
+    if match:
+        frac = _fraction_value(match.group(2))
+        base = (_parse_number(match.group(1))
+                if frac is not None else None)
+        if frac is not None and base is not None:
+            return base * frac
+        return None
+    match = re.fullmatch(r"(.+?)\s+of\s+(.+)", stripped,
+                         re.IGNORECASE)
+    if match:
+        frac = _fraction_value(match.group(1))
+        base = (_parse_number(match.group(2))
+                if frac is not None else None)
+        if frac is not None and base is not None:
+            return base * frac
+        return None
+    tokens = stripped.split()
+    if tokens[-1:] in (["ka"], ["का"]) and len(tokens) >= 3:
+        for split in (3, 2, 1):
+            if split >= len(tokens) - 1:
+                continue
+            frac = _fraction_value(" ".join(tokens[:split]))
+            base = (_parse_number(
+                " ".join(tokens[split:-1]))
+                if frac is not None else None)
+            if frac is not None and base is not None:
+                return base * frac
     return None
 
 
@@ -653,6 +709,8 @@ def _parse_number(raw: str) -> float | None:
     text = re.sub(r"\s+(?:only|matra|मात्र)$", "", text,
                   flags=re.IGNORECASE)
     fraction = _fraction_amount(text)
+    if fraction is None:
+        fraction = _ka_fraction_amount(text)
     if fraction is None:
         fraction = _word_amount(text)
     if fraction is None:
