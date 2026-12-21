@@ -104,7 +104,7 @@ async def notify_ingress(payload: NotifyIn, db: AsyncSession = Depends(get_db),
     if not title:
         raise HTTPException(status_code=422, detail="Write a title first.")
     if not 1 <= payload.priority <= 10:
-        raise HTTPException(status_code=422, detail="priority must be 1-10")
+        raise HTTPException(status_code=422, detail="Choose a priority from 1 to 10.")  # P51B70-B
     event_type = payload.event_type or "system_alert"
     if payload.deliver and event_type not in EVENT_TYPES:
         raise HTTPException(
@@ -265,7 +265,7 @@ class GroupRedoIn(KeyedIn):
 async def _own_group(db: AsyncSession, user_id: str, group_id: str) -> GroupConversation:
     group = await db.get(GroupConversation, group_id)
     if group is None or group.user_id != user_id:
-        raise HTTPException(status_code=404, detail="Group chat not found")
+        raise HTTPException(status_code=404, detail="That group chat could not be found.")  # P51B70-B
     return group
 
 
@@ -521,7 +521,7 @@ class ScriptGenerateIn(KeyedIn):
 async def _own_episode(db: AsyncSession, user_id: str, episode_id: str) -> PodcastEpisode:
     ep = await db.get(PodcastEpisode, episode_id)
     if ep is None or ep.user_id != user_id:
-        raise HTTPException(status_code=404, detail="Episode not found")
+        raise HTTPException(status_code=404, detail="That episode could not be found.")  # P51B70-B
     return ep
 
 
@@ -812,7 +812,7 @@ async def render_podcast_line(episode_id: str, index: int,
     ep = await _own_episode(db, user.id, episode_id)
     script = loads_or(ep.script_json, [])
     if not 0 <= index < len(script):
-        raise HTTPException(status_code=404, detail="Script line not found")
+        raise HTTPException(status_code=404, detail="That script line could not be found.")  # P51B70-B
     speakers = loads_or(ep.speakers_json, [])
     line_key = f"{episode_id}:{index}"
     if line_key in _RENDERING:
