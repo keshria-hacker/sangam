@@ -12751,20 +12751,24 @@ def verify_ui_polish_response_actions(page, url):
     expect(last.locator('[data-test-id="regenerate-btn"]')).to_be_visible()
     expect(last.locator('[data-test-id="continue-reply-btn"]')).to_be_visible()
     expect(last.locator('[data-test-id="msg-stopped"]')).to_contain_text('Stopped')
-    # FIX42-A: a complete message renders 3 primary actions (Copy/
-    # Regenerate/More; Save lives in More); an interrupted
-    # message adds exactly one more (Continue reply). The long tail lives
+    # FIX42-A + P51B89-B: a complete assistant message renders 4
+    # primary actions (Copy/Speak/Regenerate/More; Save lives in
+    # More; Speak joined the main row in batch 89-B and this
+    # verifier was stale at 3, crashing tabs in batch 91-F); a
+    # user message renders 3 (no Speak); an interrupted message
+    # adds exactly one more (Continue reply). The long tail lives
     # behind the More menu, hidden until opened. (The copy-selection button
     # is a separate hidden mechanism and is excluded from the count.)
     def rendered_actions(msg):
         return msg.locator(':scope > .msg-body > .msg-actions > .msg-action-btn:not(.copy-selection-btn)')
     def visible_actions(msg):
         return msg.locator(':scope > .msg-body > .msg-actions > .msg-action-btn:visible')
-    assert rendered_actions(first).count() == 3, rendered_actions(first).count()
+    expect(first.locator('.speak-msg-btn')).to_have_count(1)
+    assert rendered_actions(first).count() == 4, rendered_actions(first).count()
     assert rendered_actions(user).count() == 3, rendered_actions(user).count()
-    assert rendered_actions(last).count() == 4, rendered_actions(last).count()
-    assert visible_actions(first).count() == 2, visible_actions(first).count()
-    assert visible_actions(last).count() == 4, visible_actions(last).count()
+    assert rendered_actions(last).count() == 5, rendered_actions(last).count()
+    assert visible_actions(first).count() == 3, visible_actions(first).count()
+    assert visible_actions(last).count() == 5, visible_actions(last).count()
     more = last.locator('[data-test-id="msg-more-btn"]')
     menu = last.locator('[data-test-id="msg-more-menu"]')
     expect(menu).to_be_hidden()

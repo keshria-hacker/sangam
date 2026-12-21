@@ -345,7 +345,7 @@ def test_existing_defined_name_keeps_its_meaning():
 
 def test_known_functions_count():
     from backend.spreadsheet import KNOWN_FUNCTIONS
-    assert len(KNOWN_FUNCTIONS) == 503  # P51B89-F CELL: 502 -> 503
+    assert len(KNOWN_FUNCTIONS) == 504  # P51B89-F CELL: 502 -> 503
 
 
 # ------------------------------------------------------------- JS mirror

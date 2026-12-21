@@ -8165,7 +8165,7 @@ class Evaluator {
       }
       return guard(out);
     }
-    if (name === 'JIS') {
+    if (name === 'JIS' || name === 'DBCS') {
       arity(1);
       const out = [];
       for (const char of valueToText(scalar(0))) {
@@ -9776,7 +9776,8 @@ class Evaluator {
       return this.p48Call(name, args, sheetIdx);
     }
     if (['LEFTB', 'RIGHTB', 'MIDB', 'LENB', 'FINDB',
-      'SEARCHB', 'REPLACEB', 'ASC', 'JIS', 'PHONETIC',
+      'SEARCHB', 'REPLACEB', 'ASC', 'JIS', 'DBCS',
+      'PHONETIC',
       'BAHTTEXT'].includes(name)) {
       // P49-OFFICE: DBCS/width text.
       return this.p49Call(name, args, sheetIdx);
@@ -12400,7 +12401,7 @@ const EVERYDAY_FUNCTIONS = new Set(['PRODUCT', 'SUMSQ',
   'SHEET', 'SHEETS', 'AREAS', 'CELL',
   // P49-OFFICE: DBCS/width text (see p49Call).
   'LEFTB', 'RIGHTB', 'MIDB', 'LENB', 'FINDB',
-  'SEARCHB', 'REPLACEB', 'ASC', 'JIS', 'PHONETIC',
+  'SEARCHB', 'REPLACEB', 'ASC', 'JIS', 'DBCS', 'PHONETIC',
   'BAHTTEXT',
   // P50-OFFICE: aggregation family (see p50Call).
   'GROUPBY', 'PIVOTBY', 'PERCENTOF', 'TRIMRANGE',
@@ -12544,7 +12545,7 @@ const KNOWN_FUNCTIONS = new Set(['IF', 'IFERROR', 'ISERROR',
   'SHEET', 'SHEETS', 'AREAS', 'CELL',
   // P49-OFFICE: DBCS/width text (see p49Call).
   'LEFTB', 'RIGHTB', 'MIDB', 'LENB', 'FINDB',
-  'SEARCHB', 'REPLACEB', 'ASC', 'JIS', 'PHONETIC',
+  'SEARCHB', 'REPLACEB', 'ASC', 'JIS', 'DBCS', 'PHONETIC',
   'BAHTTEXT',
   // P50-OFFICE: aggregation family (see p50Call).
   'GROUPBY', 'PIVOTBY', 'PERCENTOF', 'TRIMRANGE',
