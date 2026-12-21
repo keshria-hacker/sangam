@@ -158,7 +158,7 @@ def test_openapi_and_tables_unchanged():
     from backend.main import app
 
     spec = app.openapi()
-    assert len(spec["paths"]) == 2374
+    assert len(spec["paths"]) == 2376  # P51B86-G re-pin: eager 55->33 moved lazy, +2 paths; 0 dup/shadow probed
     for path in ("/api/projects", "/api/projects/import",
                  "/api/providers", "/api/providers/status",
                  "/api/settings/providers", "/api/health",

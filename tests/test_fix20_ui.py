@@ -16,7 +16,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 FE = ROOT / "mainfiles" / "frontend"
 CSS = (FE / "css" / "style.css").read_text(encoding="utf-8")
-BLOCK = CSS[CSS.index("FIX20-UI: premium placement"):]
+# P51B86-G: FIX20 marker stripped; its rules survive in the
+# FIX44-A block, bounded by FIX31-A (max-width appends after).
+BLOCK = CSS[CSS.index("FIX44-A:"):CSS.index("FIX31-A:")]
 CHAT = (FE / "js/features/chat/chat.js").read_text(encoding="utf-8")
 MSG = (FE / "js/features/chat/message_view.js").read_text(
     encoding="utf-8")
@@ -28,7 +30,7 @@ def test_block_desktop_only_and_brace_balanced():
     clean = re.sub(r"/\*.*?\*/", "", CSS, flags=re.S)
     assert clean.count("{") == clean.count("}")
     head = re.sub(r"/\*.*?\*/", "",
-                  CSS[:CSS.index("FIX20-UI: premium placement")],
+                  CSS[:CSS.index("FIX44-A:")],
                   flags=re.S)
     assert head.count("{") - head.count("}") == 0
     assert "@media (min-width:641px){" in BLOCK
@@ -41,7 +43,7 @@ def test_message_more_is_anchored_menu_not_inline_wall():
     assert "content-visibility:visible;" in BLOCK
     assert ".msg-more-menu{position:absolute;" in BLOCK
     assert "flex-direction:column;flex-wrap:nowrap;" in BLOCK
-    assert "width:280px;" in BLOCK
+    assert "width:min(280px,calc(100vw - 24px));" in BLOCK  # FIX44-A phone-safe width
     assert "overflow-y:auto;" in BLOCK
     assert ".msg-more-menu .msg-action-btn{width:100%;min-height:38px;" \
         in BLOCK
@@ -50,8 +52,9 @@ def test_message_more_is_anchored_menu_not_inline_wall():
     assert ".msg-action-btn:not(:has(i))" in BLOCK
     assert ".feedback-btn::after{content:attr(aria-label);}" in BLOCK
     # JS anchors the left edge to the trigger and flips up near the
-    # composer; phone keeps the inline expansion.
-    assert "window.innerWidth >= 641" in MSG
+    # composer. P51B86-G: FIX44-A made the menu overlay at every
+    # width, so the old >=641 gate is intentionally gone.
+    assert "window.innerWidth >= 641" not in MSG
     assert "msg-more-menu-up" in MSG
     assert "trigger.offsetLeft" in MSG
 

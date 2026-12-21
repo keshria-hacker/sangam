@@ -113,7 +113,7 @@ def test_openapi_contains_lazy_routes_and_tables_registered():
     from backend.main import app
 
     spec = app.openapi()
-    assert len(spec["paths"]) == 2374  # +4 P29 design-guide paths
+    assert len(spec["paths"]) == 2376  # +4 P29 design-guide paths  # P51B86-G re-pin: eager 55->33 moved lazy, +2 paths; 0 dup/shadow probed
     for path in ("/api/devqa/node-catalogue", "/api/eval-suites",
                  "/api/ledgers/egress/summary", "/api/presets",
                  "/api/agent/runtime/drivers",

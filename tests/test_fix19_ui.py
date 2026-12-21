@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 FE = ROOT / "mainfiles" / "frontend"
 CSS = (FE / "css" / "style.css").read_text(encoding="utf-8")
 BLOCK = CSS[CSS.index("FIX19-UI: premium placement"):
-            CSS.index("FIX20-UI: premium placement")]  # FIX32 seam: later rounds append max-width media after this block
+            CSS.index("FIX44-A:")]  # P51B86-G: FIX20 marker stripped; FIX44-A now follows this block
 TABS = (FE / "js/features/tabs/tabs.js").read_text(encoding="utf-8")
 
 

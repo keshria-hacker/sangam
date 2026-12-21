@@ -18,7 +18,9 @@ ROOT = Path(__file__).resolve().parents[1]
 FE = ROOT / "mainfiles" / "frontend"
 STYLE = (FE / "css" / "style.css").read_text(encoding="utf-8")
 SURF = (FE / "css" / "surfaces.css").read_text(encoding="utf-8")
-SBLOCK = STYLE[STYLE.index("FIX21-UI: screens"):]
+# P51B86-G: FIX21-UI marker stripped from style.css; its rules
+# survive in the FIX21-CHAT block, bounded by FIX23-UI.
+SBLOCK = STYLE[STYLE.index("FIX21-CHAT:"):STYLE.index("FIX23-UI:")]
 FBLOCK = SURF[SURF.index("FIX21-UI: screens"):]
 
 

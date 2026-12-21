@@ -585,8 +585,12 @@ export function getAllDefaults() {
 }
 
 export function matchesSettingsQuery(query, fields) {
-  const searchable = fields.join(' ').toLowerCase();
-  return query.trim().toLowerCase().split(/\s+/).every((word) => searchable.includes(word));
+  // P51B86-C: word-start match, not substring — "reset" matched
+  // every "preset" (p-reset) and led search with six presets.
+  // Prefix still works ("notif" finds notifications).
+  const words = fields.join(' ').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  return query.trim().toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
+    .every((word) => words.some((w) => w.startsWith(word)));
 }
 
 // FIX13-UISET: plain words people actually type, mapped to the words
@@ -595,13 +599,13 @@ const SEARCH_SYNONYMS = {
   dark: ['theme', 'ink'], light: ['theme', 'paper'], night: ['theme', 'ink'],
   bigger: ['font', 'size', 'scale'], smaller: ['font', 'size', 'scale'],
   wifi: ['lan', 'wi-fi'], phone: ['pairing', 'lan'],
-  sound: ['notification', 'voice'], speak: ['voice', 'speak'],
+  sound: ['notification'], speak: ['voice', 'speak'],
   colour: ['color', 'accent', 'theme'], color: ['accent', 'theme'],
   picture: ['background', 'artwork', 'avatar'],
   photo: ['avatar', 'background'], name: ['display', 'profile'],
-  speed: ['voice', 'latency'], cost: ['budget', 'cap', 'usage'],
-  money: ['budget', 'cap', 'usage'], memory: ['memories', 'knowledge'],
-  delete: ['privacy', 'data'], private: ['privacy'],
+  speed: ['voice', 'latency'], cost: ['budget', 'usage'],
+  money: ['budget', 'usage'], memory: ['memories', 'knowledge'],
+  private: ['privacy'],
   password: ['profile'], avatar: ['profile'],
   wallpaper: ['background', 'artwork'],
 };
@@ -615,8 +619,11 @@ export function searchSettings(query) {
       ...(s.options || []).map((option) => option.l)].join(' ').toLowerCase();
     // Word-boundary match: substring made "wifi"->"lan" hit
     // "language". Boundaries keep synonyms honest.
-    return expanded.every((alts) => alts.some((a) =>
-      new RegExp(`(^|[^a-z0-9])${a.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^a-z0-9]|$)`).test(hay)));
+    // P51B86-C: the typed word may be a prefix ("notif" finds
+    // Notification sound); synonyms stay exact so "wifi"->"lan"
+    // still cannot hit "language".
+    return expanded.every((alts) => alts.some((a, i) =>
+      new RegExp(`(^|[^a-z0-9])${a.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}${i ? '([^a-z0-9]|$)' : ''}`).test(hay)));
   });
   // Ranked, not schema order: exact label, then label start, then
   // label contains, then everything else — the setting named what

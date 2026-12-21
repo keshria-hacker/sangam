@@ -150,7 +150,7 @@ def test_no_route_shadowed_in_any_lazy_order():
 
     for source_router, lazy_total, eager_total in (
             # Public: 7 routes at import, one without methods.
-            (router, 1226, 55), (public_router, 17, 0)):  # FIX5 seam shared-agent public
+            (router, 1250, 33), (public_router, 17, 0)):  # P51B86-G re-pin eager->lazy; FIX5 seam shared-agent public
         routes = [r for r in source_router.routes
                   if getattr(r, "methods", None)]
         eager = [r for r in routes if module_of(r) not in lazy_names]
@@ -189,7 +189,7 @@ def test_openapi_and_tables_unchanged():
     from backend.main import app
 
     spec = app.openapi()
-    assert len(spec["paths"]) == 2374
+    assert len(spec["paths"]) == 2376  # P51B86-G re-pin: eager 55->33 moved lazy, +2 paths; 0 dup/shadow probed
     for path in ("/api/workflows", "/api/public/embed.js",
                  "/api/opensearch.xml", "/api/quick-notes",
                  "/api/run-budgets", "/api/notes/shared/{token}",

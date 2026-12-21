@@ -40,6 +40,11 @@
 # PowerShell 5.1 and can loop before the link check ever runs),
 # and the WebView2 folder probe uses -LiteralPath so a user
 # folder containing [brackets] is not read as a wildcard.
+# P51B86-D audit added: a Sangam process whose path cannot be
+# read (run as admin, or by another user) no longer kills the
+# installer with a raw access-denied error before anything is
+# changed, and a link sitting where a shortcut belongs is
+# removed link-only instead of being written through.
 # Batch 23 audit added: the log never writes through a link or
 # folder sitting at the log path, a folder/empty/link
 # uninstaller beside this installer is refused before anything
@@ -304,8 +309,22 @@ function Get-TreeBytes([string]$Dir, [string[]]$ExcludeTop = @()) {
 }
 
 function Get-RunningSangamIn([string]$Dir) {
-    return (Get-Process -Name "Sangam" -ErrorAction SilentlyContinue |
-        Where-Object { $_.Path -and (Test-WithinDir $_.Path $Dir) })
+    # Per-process guard: reading .Path of a Sangam run as admin
+    # or by another user throws, and with ErrorActionPreference
+    # Stop that killed the installer with a raw access-denied
+    # error even when that process was nothing to do with this
+    # install. An unreadable path is skipped; if this user's
+    # installed Sangam really is running elevated, its locked
+    # files still stop the copy plainly with data preserved.
+    $Found = @()
+    foreach ($Proc in @(Get-Process -Name "Sangam" -ErrorAction SilentlyContinue)) {
+        $ProcPath = $null
+        try { $ProcPath = $Proc.Path } catch { }
+        if ($ProcPath -and (Test-WithinDir $ProcPath $Dir)) {
+            $Found += $Proc
+        }
+    }
+    return $Found
 }
 
 # Every entry under $Dir, walked by hand and never following a
@@ -784,7 +803,14 @@ try {
     foreach ($ShortcutPath in $ShortcutPaths) {
         if (Test-Path -LiteralPath $ShortcutPath) {
             $Existing = Get-Item -LiteralPath $ShortcutPath -Force
-            if ($Existing.Attributes -band [System.IO.FileAttributes]::ReadOnly) {
+            if ($Existing.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+                # A link where the shortcut belongs: saving the
+                # shortcut would write through it into whatever
+                # it points at. Remove the link only (the
+                # uninstaller already treats it this way), then
+                # create a real shortcut file.
+                Remove-TreeItem $ShortcutPath
+            } elseif ($Existing.Attributes -band [System.IO.FileAttributes]::ReadOnly) {
                 $Existing.Attributes = $Existing.Attributes -band
                     (-bnot [System.IO.FileAttributes]::ReadOnly)
             }

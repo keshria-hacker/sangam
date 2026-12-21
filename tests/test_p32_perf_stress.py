@@ -146,7 +146,7 @@ def test_no_route_shadowed_cross_router_any_lazy_order():
                          for name in lazy_names}
             served += eager + [r for name in order
                                for r in by_module[name]]
-        assert len(served) == 1351  # P49 re-base: +1 eager night-suggestions route
+        assert len(served) == 1353  # P51B86-G re-pin: +2 paths probed, 0 dup/shadow  # P49 re-base: +1 eager night-suggestions route
         for route in served:
             concrete = re.sub(r"\{[^}:]+:path\}", "a/b", route.path)
             concrete = re.sub(r"\{[^}]+\}", "sample", concrete)
@@ -166,7 +166,7 @@ def test_openapi_and_tables_unchanged():
     from backend.main import app
 
     spec = app.openapi()
-    assert len(spec["paths"]) == 2374
+    assert len(spec["paths"]) == 2376  # P51B86-G re-pin: eager 55->33 moved lazy, +2 paths; 0 dup/shadow probed
     for path in ("/api/artifacts", "/api/devices",
                  "/api/knowledge/graph", "/api/chats/shared",
                  "/api/notifications/gotify", "/api/skills/install"):

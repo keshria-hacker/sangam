@@ -155,7 +155,7 @@ const CUSTOM_SECTIONS = [
     description: 'Connect devices on your network, manage access and view the certificate.', terms: 'LAN phone QR code TLS pairing revoke' },
   { id: 'privacy-overview', category: 'privacy', label: 'Data overview', render: renderPrivacySection,
     description: 'Inspect memories, projects, connected services and draft retention.',
-    terms: 'privacy data overview storage browser draft recovery artifact retention' },
+    terms: 'privacy data overview storage browser draft recovery artifact retention delete remove erase' },
   // P7-2: personal API tokens + TOTP two-factor authentication.
   { id: 'security', category: 'privacy', label: 'Security', render: renderSecuritySection,
     description: 'Create scoped API tokens for scripts and turn on two-factor authentication.',
@@ -298,7 +298,8 @@ const CUSTOM_CONTROLS = {
   'theme-tokens': [
     ['Theme (Paper or Ink)', 'Light Paper, dark Ink, System, High contrast or OLED — in Design your Sangam.', '[data-design-key="theme"]', 'dark mode light paper ink appearance look'],
     ['Accent colour', 'The accent used for controls and links — in Design your Sangam.', '[data-accent-picker]', 'color colour accent'],
-    ['Saved themes & ready looks', 'Save your whole look, or apply a ready one — in Design your Sangam.', '[data-saved-name]', 'saved themes presets look reset design'],
+    ['Saved themes & ready looks', 'Save your whole look, or apply a ready one — in Design your Sangam.', '[data-saved-name]', 'saved themes presets look design'],
+    ['Reset design to Sangam default', 'Undo your design choices and return to the Sangam look — in Design your Sangam.', '[data-appearance-reset-all]', 'reset default look design undo'],
   ],
   'background-artwork': [
     ['Background artwork', 'Chalk scenes, devotional images, gradient, dots, grid, your own image, or none.', '[data-artwork]', 'wallpaper background picture chalk image address url blur'],

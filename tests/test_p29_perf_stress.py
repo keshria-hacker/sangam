@@ -77,7 +77,7 @@ def test_core_traffic_triggers_no_lazy_loads(monkeypatch):
                   "/api/skills",
                  "/api/media",  # P32: artifacts/knowledge lazy
                  "/api/approvals",
-                 "/api/user/settings")  # SWARM-B: notifications lazy:  # P36: media-jobs lazy
+                 "/api/user/settings"):  # SWARM-B: notifications lazy; P36: media-jobs lazy
         assert lazy_routes.modules_for_path(core) == [], core
     # New areas load only their owner (plus a deliberate sharer of
     # the same segment where one exists).
@@ -122,10 +122,10 @@ def test_no_route_shadowed_in_any_lazy_order():
     eager = [r for r in routes if module_of(r) not in lazy_names]
     by_module = {name: [r for r in routes if module_of(r) == name]
                  for name in lazy_names}
-    assert sum(len(v) for v in by_module.values()) == 1226  # FIX5 seam: shared-agent card to public_router  # P36-PERF +14 shared  # P35-PERF +46 shared  # P34-PERF +50 shared  # P33-PERF +23 shared  # P32-PERF +63 shared  # P31-PERF +111 shared (121 with public)  # Q3-PERF +61 (notebooks 28 + agents 33)  # P30 (791+64)
+    assert sum(len(v) for v in by_module.values()) == 1250  # FIX5 seam: shared-agent card to public_router  # P36-PERF +14 shared  # P35-PERF +46 shared  # P34-PERF +50 shared  # P33-PERF +23 shared  # P32-PERF +63 shared  # P31-PERF +111 shared (121 with public)  # Q3-PERF +61 (notebooks 28 + agents 33)  # P30 (791+64)  # P51B86-G re-pin: eager 55->33 moved lazy, +2 paths; 0 dup/shadow probed
     # 405 eager routes at import (P30-PERF), one of them a
     # websocket route without methods, hence 404 here.
-    assert len(eager) == 55  # P36-PERF  # P35-PERF  # P34-PERF  # P33-PERF  # P32-PERF  # P31-PERF  # Q3-PERF
+    assert len(eager) == 33  # P36-PERF  # P35-PERF  # P34-PERF  # P33-PERF  # P32-PERF  # P31-PERF  # Q3-PERF
     for order in (dependency_order(lazy_names),
                       dependency_order(
                           list(reversed(lazy_names)))):  # P34-PERF dependency pairs
@@ -147,7 +147,7 @@ def test_new_lazy_tables_registered_at_import():
     from backend.main import app
 
     spec = app.openapi()
-    assert len(spec["paths"]) == 2374  # +4 P29 design-guide paths
+    assert len(spec["paths"]) == 2376  # +4 P29 design-guide paths
     for path in ("/api/automations", "/api/connectors",
                  "/api/security/catalog", "/api/code-agent/git/status",
                  "/api/agent/run", "/api/voice/status",

@@ -7,11 +7,25 @@ REM FIX7-SUBMIT: prefer the py launcher (real python.org install); the
 REM bare python command can be the Microsoft Store stub that only
 REM opens the Store and Sangam never starts.
 where py >nul 2>nul
-if %errorlevel%==0 (
-    py -3 start.py
-) else (
-    python start.py
-)
+if errorlevel 1 goto :try_python
+rem The launcher can exist with NO Python installed (it then
+rem only prints an error), and its newest Python can be one
+rem Sangam does not support yet while 3.12 is also installed.
+rem Probe first, prefer 3.12, and only fall back when the
+rem launcher truly has nothing to run - a real start.py
+rem failure is shown, never retried under another Python.
+py -3.12 -c "pass" >nul 2>nul
+if errorlevel 1 goto :py_any
+py -3.12 start.py
+goto :started
+:py_any
+py -3 -c "pass" >nul 2>nul
+if errorlevel 1 goto :try_python
+py -3 start.py
+goto :started
+:try_python
+python start.py
+:started
 REM WB-STARTUP: keep the window open on failure. A double-clicked
 REM start.bat used to vanish instantly on any error, so Sangam just
 REM looked "unable to open" with no reason shown.

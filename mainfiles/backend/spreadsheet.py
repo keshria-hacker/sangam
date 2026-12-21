@@ -1639,6 +1639,25 @@ def _agg_number(value):
     return None
 
 
+def _direct_number(value, strict: bool = True):
+    """P51B86-F: a value typed directly into an aggregate's
+    argument list, Excel semantics — SUM(TRUE,1) is 2,
+    SUM("x",1) is #VALUE!, COUNT("x",1) is 1 (COUNT is the
+    non-strict caller), a direct date is its serial. The
+    same values arriving through a cell/range stay ignored
+    by _agg_number, as Excel ignores them there."""
+    if isinstance(value, bool):
+        return 1 if value else 0
+    if isinstance(value, (date, datetime)):
+        return _a_number(value)
+    try:
+        return _to_number(value)
+    except _CellError:
+        if strict:
+            raise
+        return None
+
+
 def _a_number(value):  # noqa: PLR0911 — one return per accepted shape
     """The number an A-variant (AVERAGEA/MAXA/STDEVA/…)
     sees (P38-OFFICE), verified in LibreOffice 24.2.7.2:
@@ -4296,7 +4315,9 @@ class _Evaluator:
             except (OverflowError, ZeroDivisionError):
                 raise _CellError("#VALUE!") from None
             if isinstance(result, complex):
-                raise _CellError("#VALUE!")
+                # P51B86-F: (-2)^2% / (-8)^(1/3) is #NUM!
+                # in Excel, not #VALUE!.
+                raise _CellError("#NUM!")
             return _guard(result)
         raise _CellError("#VALUE!")
 
@@ -4441,9 +4462,45 @@ class _Evaluator:
             raise _CellError("#CALC!")
         return out
 
+    def agg_numbers(self, args, sheet_idx,
+                    strict: bool = True) -> list:
+        """Aggregate numbers with Excel's direct-argument
+        rule (P51B86-F): a scalar written in the formula
+        (TRUE, "2", "x", a date) coerces or errors, while
+        booleans/text arriving through a reference, range,
+        name or array result are ignored, as before.
+        Sangam's Indian numeric-text reading in ranges is
+        unchanged."""
+        out = []
+        for arg in args:
+            value = self.node(arg, sheet_idx)
+            if isinstance(value, _Lambda):
+                raise _CellError("#CALC!")
+            if isinstance(value, list):
+                for item in value:
+                    if isinstance(item, _CellError):
+                        if strict:
+                            raise item
+                        continue
+                    number = _agg_number(item)
+                    if number is not None:
+                        out.append(number)
+            elif arg[0] in ("ref", "range", "name", "spill"):
+                if isinstance(value, _CellError):
+                    if strict:
+                        raise value
+                    continue
+                number = _agg_number(value)
+                if number is not None:
+                    out.append(number)
+            else:
+                number = _direct_number(value, strict)
+                if number is not None:
+                    out.append(number)
+        return out
+
     def numbers(self, args, sheet_idx) -> list:
-        return [n for v in self.flat(args, sheet_idx)
-                if (n := _agg_number(v)) is not None]
+        return self.agg_numbers(args, sheet_idx)
 
     def call(self, name, args, sheet_idx, sheet=None):  # noqa: PLR0912,PLR0911,PLR0915 — one branch per spreadsheet function; a dispatch table would hide arity/laziness
         if sheet is not None:
@@ -4613,15 +4670,27 @@ class _Evaluator:
             return self._range_aggregate(name, args[0], sheet_idx)
         if name in ("SUM", "AVERAGE", "MIN", "MAX", "COUNT", "COUNTA"):
             if name == "COUNTA":
-                return sum(1 for v in self.flat(args, sheet_idx)
-                           if v is not None and v != "")
-            flat = self.flat(args, sheet_idx)
-            if name != "COUNT":
-                for item in flat:
-                    if isinstance(item, _CellError):
-                        raise item
-            nums = [n for v in flat
-                    if (n := _agg_number(v)) is not None]
+                # P51B86-F: COUNTA("") is 1 in Excel — an
+                # empty string written in the formula is a
+                # value; a blank cell reference is not.
+                total = 0
+                for arg in args:
+                    value = self.node(arg, sheet_idx)
+                    if isinstance(value, list):
+                        total += sum(
+                            1 for v in value
+                            if v is not None and v != "")
+                    elif arg[0] in ("ref", "range", "name",
+                                    "spill"):
+                        total += (value is not None
+                                  and value != "")
+                    else:
+                        # An omitted slot counts too
+                        # (COUNTA(1,,3) is 3, P38-OFFICE).
+                        total += 1
+                return total
+            nums = self.agg_numbers(
+                args, sheet_idx, strict=name != "COUNT")
             if name == "SUM":
                 return _guard(sum(nums))
             if name == "COUNT":
@@ -5971,16 +6040,13 @@ class _Evaluator:
         if name in ("LARGE", "SMALL"):
             if len(args) != 2:
                 raise _CellError("#VALUE!")
-            nums = sorted(
-                n for v in self.flat(args[:1], sheet_idx)
-                if (n := _agg_number(v)) is not None)
+            nums = sorted(self.agg_numbers(args[:1], sheet_idx))
             k = int(_to_number(self.scalar(args[1], sheet_idx)))
             if k < 1 or k > len(nums):
                 raise _CellError("#NUM!")
             return nums[-k] if name == "LARGE" else nums[k - 1]
         # MEDIAN
-        nums = sorted(n for v in self.flat(args, sheet_idx)
-                      if (n := _agg_number(v)) is not None)
+        nums = sorted(self.agg_numbers(args, sheet_idx))
         if not nums:
             raise _CellError("#NUM!")
         middle = len(nums) // 2

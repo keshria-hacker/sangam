@@ -255,6 +255,19 @@ function aggNumber(value) {
   if (typeof value === 'string') return indianNumber(value);
   return null;
 }
+// P51B86-F: a value typed directly into an aggregate's
+// argument list, Excel semantics — SUM(TRUE,1) is 2,
+// SUM("x",1) is #VALUE!, COUNT("x",1) is 1 (COUNT is the
+// non-strict caller), a direct date is its serial. The
+// same values through a cell/range stay ignored above.
+function directNumber(value, strict = true) {
+  if (typeof value === 'boolean') return value ? 1 : 0;
+  if (value instanceof Date) return aNumber(value);
+  try { return toNumber(value); } catch (e) {
+    if (strict) throw e;
+    return null;
+  }
+}
 // The A-variant reading (P38-OFFICE): text (numeric text
 // included) 0, TRUE 1, FALSE 0, a date its Excel serial,
 // "" 0; only a truly empty cell is skipped.
@@ -3305,6 +3318,8 @@ class Evaluator {
     }
     if (op === '^') {
       const result = a ** b;
+      // P51B86-F: (-2)^2% is #NUM! in Excel, not #VALUE!.
+      if (Number.isNaN(result)) throw new CellError('#NUM!');
       if (!Number.isFinite(result)) throw new CellError('#VALUE!');
       return result;
     }
@@ -4378,15 +4393,13 @@ class Evaluator {
     }
     if (name === 'LARGE' || name === 'SMALL') {
       if (args.length !== 2) throw new CellError('#VALUE!');
-      const nums = this.flat(args.slice(0, 1), sheetIdx)
-        .map(aggNumber).filter((v) => v !== null)
+      const nums = this.aggNumbers(args.slice(0, 1), sheetIdx)
         .sort((a, b) => a - b);
       const k = Math.trunc(toNumber(this.scalar(args[1], sheetIdx)));
       if (k < 1 || k > nums.length) throw new CellError('#NUM!');
       return name === 'LARGE' ? nums[nums.length - k] : nums[k - 1];
     }
-    const nums = this.flat(args, sheetIdx)
-      .map(aggNumber).filter((v) => v !== null)
+    const nums = this.aggNumbers(args, sheetIdx)
       .sort((a, b) => a - b);
     if (!nums.length) throw new CellError('#NUM!');
     const middle = Math.floor(nums.length / 2);
@@ -9292,8 +9305,7 @@ class Evaluator {
         throw new CellError('#VALUE!');
       }
     };
-    const numsOf = (list) => this.flat(list, sheetIdx)
-      .map(aggNumber).filter((v) => v !== null);
+    const numsOf = (list) => this.aggNumbers(list, sheetIdx);
     if (['PRODUCT', 'SUMSQ', 'STDEV', 'STDEVP', 'VAR',
       'VARP', 'GEOMEAN', 'HARMEAN', 'MODE', 'STDEVA',
       'STDEVPA', 'VARA', 'VARPA'].includes(name)) {
@@ -10457,6 +10469,37 @@ class Evaluator {
     }
     return out;
   }
+  aggNumbers(args, sheetIdx, strict = true) {
+    // P51B86-F mirror of backend agg_numbers: direct
+    // scalars coerce/error, reference/range/name/array
+    // booleans and text are ignored as before.
+    const out = [];
+    for (const arg of args) {
+      const value = this.node(arg, sheetIdx);
+      if (value instanceof LambdaValue) throw new CellError('#CALC!');
+      if (Array.isArray(value)) {
+        for (const item of value) {
+          if (item instanceof CellError) {
+            if (strict) throw item;
+            continue;
+          }
+          const n = aggNumber(item);
+          if (n !== null) out.push(n);
+        }
+      } else if (['ref', 'range', 'name', 'spill'].includes(arg.k)) {
+        if (value instanceof CellError) {
+          if (strict) throw value;
+          continue;
+        }
+        const n = aggNumber(value);
+        if (n !== null) out.push(n);
+      } else {
+        const n = directNumber(value, strict);
+        if (n !== null) out.push(n);
+      }
+    }
+    return out;
+  }
   call(node, sheetIdx) {
     const { name, args } = node;
     if (node.sheet !== null && node.sheet !== undefined) {
@@ -10609,15 +10652,22 @@ class Evaluator {
     }
     if (['SUM', 'AVERAGE', 'MIN', 'MAX', 'COUNT', 'COUNTA'].includes(name)) {
       if (name === 'COUNTA') {
-        return this.flat(args, sheetIdx).filter((v) => v !== null && v !== '').length;
-      }
-      const flat = this.flat(args, sheetIdx);
-      if (name !== 'COUNT') {
-        for (const item of flat) {
-          if (item instanceof CellError) throw item;
+        // P51B86-F: COUNTA("") is 1 — a written empty
+        // string is a value; a blank reference is not.
+        let total = 0;
+        for (const arg of args) {
+          const value = this.node(arg, sheetIdx);
+          if (Array.isArray(value)) {
+            total += value.filter(
+              (v) => v !== null && v !== undefined && v !== '').length;
+          } else if (['ref', 'range', 'name', 'spill'].includes(arg.k)) {
+            total += (value !== null && value !== undefined
+              && value !== '') ? 1 : 0;
+          } else total += 1; // omitted slot counts (P38)
         }
+        return total;
       }
-      const nums = flat.map(aggNumber).filter((v) => v !== null);
+      const nums = this.aggNumbers(args, sheetIdx, name !== 'COUNT');
       if (name === 'SUM') return guard(nums.reduce((a, b) => a + b, 0));
       if (name === 'COUNT') return nums.length;
       if (!nums.length) throw new CellError(name === 'AVERAGE' ? '#DIV/0!' : '#VALUE!');
