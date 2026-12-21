@@ -36,7 +36,7 @@ local model, your own provider keys, or no model at all.
   **Phase 51 is now in progress** (features working perfect first,
   then fuller customization — see
   [`docs/planning/PHASE51-PLAN.md`](docs/planning/PHASE51-PLAN.md);
-  batches 1–78 merged at `650770afb` (batches 1–77 merged at `3c5d73002`; batches 1–76 merged at `c1747cf43`; batches 1–75 merged at
+  batches 1–79 merged at `b7c8160eb` (batches 1–78 merged at `650770afb`; batches 1–77 merged at `3c5d73002`; batches 1–76 merged at `c1747cf43`; batches 1–75 merged at
   `f3e50793a`, the delivered ZIP head), including the desktop hang
   fix at `7e9753a6` after the owner's Windows white-screen /
   "not responding" photo — fixed in code, **Windows retest is
@@ -54,6 +54,15 @@ local model, your own provider keys, or no model at all.
   budget, tabs verifier 368 PASS. Customer journeys with a small local
   model were 12/14 on the final run; the 2 failures passed on a second run
   and are recorded as small-model variance, not hidden.
+- Batch 79 evidence, stated plainly: A–D/F merged (E security
+  still blocked awaiting owner approval, no edits), seam
+  36 passed, first-load 453,332 / 455,000 B gzipped (1,668 B
+  headroom), docs 900 MD 0 broken links (batch 80-F re-audit
+  at `b7c8160eb`), tabs verifier NOT 368 in batch 79 (212 PASS,
+  frame-timing assert under shared load; batch 80-F quiet rerun
+  is recorded in `docs/planning/phase51/P51B80-F.md`), journeys
+  14/14, 198 JS files, 1,415 test files at base HEAD (batch 80-F
+  count; 1,410 at batch 79).
 - Batch 78 evidence, stated plainly: A–D/F merged (E security
   still blocked awaiting owner approval, no edits), seam
   35 passed, first-load 453,157 / 455,000 B gzipped (1,843 B
