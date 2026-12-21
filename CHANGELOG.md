@@ -1,5 +1,8 @@
 # Sangam changelog
 
+## Phase 51 batch 49 (2026-12-21, no ZIP — deadline 2026-12-21 18:00 IST)
+A-G: mahaa shankha/shaankh dictation, plain hunt words (last raw reprs), h5/h6/figure/dl/dd/small default leak closed, garbage host/path/url guards, Stripe meter/tax/domain/feature POSTs ask, 122 docs re-based, verification probe 13/14 (snake 2/3 compiles, finish=stop x3). Tabs 368 PASS 0 FAIL, journeys 14/14 rerun (first J05 flake), frozen fresh-copy first-open re-proved. First-load 453,393/455,000 (1,607B headroom). Counts 729/4/0.
+
 ## Phase 51 batch 48 (2026-12-21, no ZIP — deadline 2026-12-21 18:00 IST)
 A-G: mahaa/maha shankhaa dictation, plain hunt words, global h1/h5/h6 heading voice, garbage host guard, Stripe shipping/tax/secret/report POSTs ask, 122 docs re-based, verification probe 14/14 (snake 3/3 compiles, finish=stop x3). Tabs 368 PASS 0 FAIL, journeys 14/14 J13 clean first run, frozen fresh-copy first-open re-proved. First-load 453,265/455,000 (1,735B headroom). Counts 729/4/0.
 
