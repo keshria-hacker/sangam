@@ -59,6 +59,10 @@ const INDIAN_MULTIPLIERS = {
 const FRACTION_WORDS = {
   dedh: 1.5, 'डेढ़': 1.5, dhai: 2.5, 'ढाई': 2.5,
   aadha: 0.5, 'आधा': 0.5,
+  // P51B80-B: pauna/पौना counted in Python (b78) but was
+  // #VALUE! in this grid.
+  pauna: 0.75, 'पौना': 0.75, chauthai: 0.25, 'चौथाई': 0.25,
+  half: 0.5, quarter: 0.25,
 };
 const FRACTION_OFFSETS = {
   paune: -0.25, 'पौने': -0.25, sadhe: 0.5, sade: 0.5,
@@ -102,11 +106,50 @@ function indianNumber(raw) {
     if (m) value = Number(m[1].replaceAll(',', '')) / 100;
   }
   if (value === null) {
-    m = /^(dedh|dhai|aadha|डेढ़|ढाई|आधा|sava|सवा|paune|पौने|sadhe|sade|saadhe|साढ़े)(?:\s+(\S+))?(?:\s+(lakh|lac|crore|hazaar|hazar|thousand|sau|hundred|लाख|करोड़|हजार|हज़ार|सौ))?(?:\s+(?:rupees?|rupaye|rupya|rupay|rs\.?|रुपये|रुपए|रुपया|रूपये|रूपए))?$/i
+    // P51B80-B: "1 lakh ka pauna/sava", "aadha of 100" —
+    // the Python sheet counts them; mirror the digit-base
+    // forms here (word bases stay Python-only, as before).
+    const fracValue = (phrase) => {
+      const toks = phrase.trim().toLowerCase().split(/\s+/)
+        .filter((t) => !['hissa', 'हिस्सा', 'guna', 'गुना'].includes(t));
+      const joined = toks.join(' ');
+      if (joined in FRACTION_WORDS) return FRACTION_WORDS[joined];
+      if (joined === 'sava' || joined === 'सवा') return 1.25;
+      if (['ek chauthai', 'एक चौथाई', 'one quarter'].includes(joined)) return 0.25;
+      if (['teen chauthai', 'तीन चौथाई', 'three quarters'].includes(joined)) return 0.75;
+      if (toks.length === 2 && toks[0] in FRACTION_OFFSETS
+        && SMALL_WORD_NUMBERS[toks[1]] !== undefined) {
+        return SMALL_WORD_NUMBERS[toks[1]] + FRACTION_OFFSETS[toks[0]];
+      }
+      return null;
+    };
+    const bare = text.replace(/\s+(?:rupees?|rupaye|rupya|rupay|rs\.?|रुपये|रुपए|रुपया|रूपये|रूपए)$/i, '');
+    m = /^(.+?)\s+(?:ka|का)\s+(.+)$/i.exec(bare)
+      || /^(.+?)\s+of\s+(.+)$/i.exec(bare);
+    if (m) {
+      const isKa = /\s(?:ka|का)\s/i.test(bare);
+      const frac = fracValue(isKa ? m[2] : m[1]);
+      const base = frac === null ? null
+        : indianNumber(isKa ? m[1] : m[2]);
+      if (frac !== null && base !== null) value = base * frac;
+      m = null;
+    }
+  }
+  if (value === null) {
+    m = /^(dedh|dhai|aadha|pauna|chauthai|डेढ़|ढाई|आधा|पौना|चौथाई|sava|सवा|paune|पौने|sadhe|sade|saadhe|साढ़े)(?:\s+(\S+))?(?:\s+(lakh|lac|crore|hazaar|hazar|thousand|sau|hundred|लाख|करोड़|हजार|हज़ार|सौ))?(?:\s+(?:rupees?|rupaye|rupya|rupay|rs\.?|रुपये|रुपए|रुपया|रूपये|रूपए))?$/i
       .exec(text);
     if (m) {
       const head = m[1].toLowerCase();
       let base = null;
+      // P51B80-B: "pauna/dedh/sava lakh" put the scale in
+      // the middle slot and read 0 in SUM while Python
+      // counted them; the scale is the scale.
+      let scaleWord = m[3] ? m[3].toLowerCase() : null;
+      if (m[2] && !scaleWord
+        && m[2].toLowerCase() in FRACTION_SCALES) {
+        scaleWord = m[2].toLowerCase();
+        m[2] = undefined;
+      }
       if (head in FRACTION_WORDS && !m[2]) base = FRACTION_WORDS[head];
       else if (head === 'sava' || head === 'सवा') {
         base = m[2] && SMALL_WORD_NUMBERS[m[2].toLowerCase()] !== undefined
@@ -118,11 +161,14 @@ function indianNumber(raw) {
         && SMALL_WORD_NUMBERS[m[2].toLowerCase()] !== undefined) {
         base = SMALL_WORD_NUMBERS[m[2].toLowerCase()]
           + FRACTION_OFFSETS[head];
+      } else if ((head === 'paune' || head === 'पौने')
+        && !m[2] && scaleWord) {
+        base = 0.75;
       }
       // A bare fraction word with no scale/rupee tail is a
       // plain word, never a guessed number (Python parity).
-      if (base !== null && (m[3] || /\s(?:rupees?|rupaye|rs\.?|रुपये|रुपए)$/i.test(text))) {
-        value = base * (m[3] ? FRACTION_SCALES[m[3].toLowerCase()] : 1);
+      if (base !== null && (scaleWord || /\s(?:rupees?|rupaye|rs\.?|रुपये|रुपए)$/i.test(text))) {
+        value = base * (scaleWord ? FRACTION_SCALES[scaleWord] : 1);
       }
     }
   }
