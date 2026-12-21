@@ -937,7 +937,335 @@ def _pid_alive(pid: int) -> bool:  # noqa: PLR0911 - platform probes
         return True
     except OSError:
         return False
+    # P51B81-D: a zombie still answers kill(pid, 0) but is
+    # dead — sockets closed, nothing serving. Counting it
+    # alive made a dead orphan backend block takeover /
+    # fresh launch forever (probed with a real child).
+    with contextlib.suppress(Exception):
+        stat = Path(f"/proc/{pid}/stat").read_text(
+            encoding="utf-8", errors="replace")
+        state = stat.rsplit(") ", 1)[-1].split(" ", 1)[0]
+        if state == "Z":
+            return False
     return True
+
+
+# ------------------------------------- hung-orphan identity (P51B81-D)
+#
+# B80's honest remaining: owner window gone, its backend pid
+# alive but not answering (hung, holding the port + data
+# folder). The attached window left it forever, and a fresh
+# launch did worse — it reclaimed the stale lock and started
+# a SECOND backend on the same data beside the hung one
+# (probed). Reviving means stopping that hung backend, but a
+# recorded pid can be recycled by an unrelated process after
+# a crash, and this shell never kills a foreign app. So a
+# hung orphan is only ever stopped when its command line
+# proves it is Sangam's backend for this exact port
+# (--sangam-backend / uvicorn backend.main:app + --port N);
+# anything unproven is left alone and said plainly.
+
+_IDENTITY_CACHE: dict = {}
+_IDENTITY_CACHE_TTL = 120.0
+
+
+def _valid_pid(pid) -> bool:
+    return isinstance(pid, int) and not isinstance(pid, bool) and pid > 1
+
+
+def _process_commandline(pid, *, run_fn=subprocess.run) -> str | None:
+    """Command line of ``pid``, or None when it cannot be read.
+
+    Windows has no /proc; the CIM query is the supported way
+    to read another process's command line (wmic is removed
+    from current Windows). It only runs in the rare orphan
+    case, bounded, windowless. POSIX reads /proc, falling
+    back to ps (macOS)."""
+    if not _valid_pid(pid) or not callable(run_fn):
+        return None
+    try:
+        if os.name == "nt":
+            out = run_fn(
+                ["powershell", "-NoProfile", "-NonInteractive",
+                 "-Command",
+                 "(Get-CimInstance Win32_Process -Filter "
+                 f"'ProcessId = {pid}').CommandLine"],
+                capture_output=True, text=True, timeout=15,
+                check=False,
+                creationflags=getattr(
+                    subprocess, "CREATE_NO_WINDOW", 0),
+            ).stdout
+            text = out.strip() if isinstance(out, str) else ""
+            return text or None
+        proc_cmdline = Path(f"/proc/{pid}/cmdline")
+        if proc_cmdline.exists():
+            raw = proc_cmdline.read_bytes()
+            text = raw.replace(b"\x00", b" ").decode(
+                "utf-8", "replace").strip()
+            return text or None
+        out = run_fn(
+            ["ps", "-ww", "-o", "command=", "-p", str(pid)],
+            capture_output=True, text=True, timeout=10,
+            check=False,
+        ).stdout
+        text = out.strip() if isinstance(out, str) else ""
+        return text or None
+    except Exception:
+        return None
+
+
+def _is_sangam_backend_command(cmdline, port) -> bool:
+    """True only for Sangam's backend command for this port."""
+    if not isinstance(cmdline, str) or not cmdline.strip():
+        return False
+    if isinstance(port, bool) or not isinstance(port, int) \
+            or not (1 <= port <= 65535):
+        return False
+    if BACKEND_FLAG not in cmdline \
+            and "backend.main:app" not in cmdline:
+        return False
+    if SANDBOX_FLAG in cmdline:
+        return False
+    # --port N as a whole token (18099 must not match 1809).
+    needle = f"--port {port}"
+    idx = cmdline.find(needle)
+    while idx != -1:
+        after = cmdline[idx + len(needle):idx + len(needle) + 1]
+        if not after.isdigit():
+            return True
+        idx = cmdline.find(needle, idx + 1)
+    return f"--port={port}" in cmdline and not any(
+        ch.isdigit()
+        for ch in cmdline.split(f"--port={port}", 1)[1][:1])
+
+
+def _backend_identity_proven(pid, port, *, cmdline_fn=None,
+                             use_cache: bool = True,
+                             clock: Callable[[], float] = time.monotonic
+                             ) -> bool:
+    """Proven Sangam backend for ``port``; cached for polls.
+
+    The poll path may reuse a 120s verdict (a Windows CIM
+    query every 5s for a whole hang streak is waste); the
+    stop path always re-verifies fresh (use_cache=False), so
+    a pid recycled inside the TTL is never stopped on a
+    stale verdict."""
+    if not _valid_pid(pid) or pid == os.getpid():
+        return False
+    key = (pid, port)
+    try:
+        now = clock()
+    except Exception:
+        now = 0.0
+    if use_cache:
+        hit = _IDENTITY_CACHE.get(key)
+        if hit is not None and now - hit[0] < _IDENTITY_CACHE_TTL:
+            return hit[1]
+    fn = cmdline_fn if callable(cmdline_fn) else _process_commandline
+    try:
+        proven = _is_sangam_backend_command(fn(pid), port)
+    except Exception:
+        proven = False
+    if len(_IDENTITY_CACHE) > 64:
+        _IDENTITY_CACHE.clear()
+    _IDENTITY_CACHE[key] = (now, proven)
+    return proven
+
+
+def _netstat_listener_pid(text, port) -> int | None:
+    """Listening pid for ``port`` in `netstat -ano` output."""
+    if not isinstance(text, str):
+        return None
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) < 5 or parts[0].upper() != "TCP" \
+                or parts[3].upper() != "LISTENING":
+            continue
+        if parts[1].rsplit(":", 1)[-1] != str(port):
+            continue
+        try:
+            pid = int(parts[4])
+        except ValueError:
+            continue
+        if _valid_pid(pid):
+            return pid
+    return None
+
+
+def _ss_listener_pid(text, port) -> int | None:
+    """Listening pid for ``port`` in `ss -ltnp` output."""
+    if not isinstance(text, str):
+        return None
+    for line in text.splitlines():
+        if f":{port}" not in line:
+            continue
+        marker = "pid="
+        idx = line.find(marker)
+        if idx == -1:
+            continue
+        digits = ""
+        for ch in line[idx + len(marker):]:
+            if not ch.isdigit():
+                break
+            digits += ch
+        if digits and _valid_pid(int(digits)):
+            return int(digits)
+    return None
+
+
+def _port_listener_pid(port, *, run_fn=subprocess.run) -> int | None:
+    """Pid listening on ``port``, or None (unknown/free).
+
+    Covers the record-gone hung orphan: owner closed, lock
+    released, backend terminate hung and the shell died
+    before its finally could kill it — no recorded pid
+    survives, but the port listener is findable and still
+    has to pass the same identity proof before any stop."""
+    if isinstance(port, bool) or not isinstance(port, int) \
+            or not (1 <= port <= 65535) or not callable(run_fn):
+        return None
+    try:
+        if os.name == "nt":
+            out = run_fn(
+                ["netstat", "-ano", "-p", "TCP"],
+                capture_output=True, text=True, timeout=10,
+                check=False,
+                creationflags=getattr(
+                    subprocess, "CREATE_NO_WINDOW", 0),
+            ).stdout
+            return _netstat_listener_pid(out, port)
+        out = run_fn(
+            ["ss", "-ltnp", f"sport = :{port}"],
+            capture_output=True, text=True, timeout=10,
+            check=False,
+        ).stdout
+        pid = _ss_listener_pid(out, port)
+        if pid is not None:
+            return pid
+        out = run_fn(
+            ["lsof", "-nP", f"-iTCP:{port}", "-sTCP:LISTEN", "-t"],
+            capture_output=True, text=True, timeout=10,
+            check=False,
+        ).stdout
+        for token in (out or "").split():
+            if token.isdigit() and _valid_pid(int(token)):
+                return int(token)
+    except Exception:
+        return None
+    return None
+
+
+def _hung_orphan_pid(record, port, *,
+                     pid_alive: Callable[[int], bool] = _pid_alive,
+                     identity_fn: Callable[[int, int], bool]
+                     = _backend_identity_proven,
+                     listener_fn: Callable[[int], int | None]
+                     = _port_listener_pid) -> int | None:
+    """Identity-proven hung backend pid, or None.
+
+    Candidates: the recorded backend pid (if alive) and the
+    port listener. The owner pid itself and our own pid are
+    never candidates; an unproven candidate is skipped, so
+    a recycled recorded pid cannot shield a real hung
+    listener, and is itself never stopped."""
+    candidates: list[int] = []
+    owner_pid = record.get("pid") if isinstance(record, dict) else None
+    if isinstance(record, dict):
+        backend_pid = record.get("backend_pid")
+        try:
+            if _valid_pid(backend_pid) and pid_alive(backend_pid):
+                candidates.append(backend_pid)
+        except Exception:
+            pass
+    try:
+        listener = listener_fn(port)
+    except Exception:
+        listener = None
+    if _valid_pid(listener) and listener not in candidates:
+        candidates.append(listener)
+    for pid in candidates:
+        if pid == os.getpid() or pid == owner_pid:
+            continue
+        try:
+            if identity_fn(pid, port):
+                return pid
+        except Exception:
+            continue
+    return None
+
+
+def _stop_hung_orphan(pid, port, *,
+                      identity_fn=None,
+                      pid_alive: Callable[[int], bool] = _pid_alive,
+                      sleep_fn: Callable[[float], None] = time.sleep,
+                      clock: Callable[[], float] = time.monotonic,
+                      timeout: float = 10.0) -> bool:
+    """Stop a proven hung orphan backend; True when it is dead.
+
+    Identity is re-verified FRESH here (never the poll
+    cache) immediately before signalling — the last gate
+    between a recycled pid and a kill. POSIX signals the
+    process group when the backend leads it (start_backend's
+    own session), TERM then KILL; Windows taskkill /T /F
+    takes the tree (a hung windowless backend cannot answer
+    a polite close). Bounded; never raises."""
+    if not _valid_pid(pid) or pid == os.getpid():
+        return False
+    if isinstance(timeout, bool) \
+            or not isinstance(timeout, (int, float)) \
+            or timeout != timeout or abs(timeout) == float("inf") \
+            or timeout <= 0:
+        timeout = 10.0
+    verify = identity_fn if callable(identity_fn) else (
+        lambda p, pt: _backend_identity_proven(p, pt, use_cache=False))
+    try:
+        if not verify(pid, port):
+            return False
+        if not pid_alive(pid):
+            return True
+    except Exception:
+        return False
+
+    def _signal(force: bool) -> None:
+        with contextlib.suppress(Exception):
+            if os.name == "nt":
+                subprocess.run(
+                    ["taskkill", "/PID", str(pid), "/T", "/F"],
+                    capture_output=True, timeout=10, check=False,
+                    creationflags=getattr(
+                        subprocess, "CREATE_NO_WINDOW", 0),
+                )
+                return
+            sig = signal.SIGKILL if force else signal.SIGTERM
+            group = None
+            with contextlib.suppress(OSError):
+                if os.getpgid(pid) == pid and pid != os.getpgid(0):
+                    group = pid
+            if group is not None:
+                os.killpg(group, sig)
+            else:
+                os.kill(pid, sig)
+
+    try:
+        deadline = clock() + timeout
+    except Exception:
+        deadline = time.monotonic() + timeout
+    _signal(False)
+    escalated = False
+    while True:
+        try:
+            if not pid_alive(pid):
+                return True
+            now = clock()
+        except Exception:
+            return False
+        if now >= deadline:
+            return not pid_alive(pid)
+        if not escalated and now >= deadline - timeout / 2:
+            escalated = True
+            _signal(True)
+        with contextlib.suppress(Exception):
+            sleep_fn(0.2)
 
 
 class InstanceLock:
@@ -3189,13 +3517,53 @@ class _SessionFreezeRecovery:
 # (data is on disk; the page reconnects on its next call) and
 # says so plainly if it cannot. Attached windows need no
 # supervisor: the owner's restart revives their backend too.
+#
+# P51B81-D: a backend that HANGS (alive, never answering)
+# was outside this too — poll() never reports an exit, the
+# page stays live-looking with every call failing, and an
+# attached window waits on it forever (probed). Sustained
+# identity-checked silence (default 60s of failed probes
+# spanning the whole window) is now treated like a death:
+# stop the hung child, restart on the same port, same
+# bounded budget. Sleep/wake never counts (a paused poll
+# loop resets the clock), a just-restarted backend gets a
+# full cold-start grace before it can be judged hung, and
+# the owner can tune/disable it
+# (SANGAM_BACKEND_HANG_SECONDS, 30-900, 0/off disables).
+
+_BACKEND_HANG_ENV = "SANGAM_BACKEND_HANG_SECONDS"
+_BACKEND_HANG_DEFAULT = 60.0
+
+
+def _backend_hang_seconds(env=None) -> float | None:
+    """Hang deadline; None when the owner disabled it."""
+    env = os.environ if env is None else env
+    try:
+        raw = env.get(_BACKEND_HANG_ENV, "")
+    except Exception:
+        return _BACKEND_HANG_DEFAULT
+    if isinstance(raw, str) and raw.strip().lower() in ("0", "off", "no"):
+        return None
+    try:
+        value = float(raw)
+    except Exception:
+        return _BACKEND_HANG_DEFAULT
+    if value != value or abs(value) == float("inf"):
+        return _BACKEND_HANG_DEFAULT
+    if value == 0:
+        return None
+    return min(900.0, max(30.0, value))
+
 
 class _BackendSupervisor:
-    """Restart an owned backend that dies mid-session, bounded."""
+    """Restart an owned backend that dies/hangs mid-session."""
 
     def __init__(self, get_proc, restart_fn, *, is_closed,
                  log_fn=None, on_give_up=None,
-                 max_restarts: int = 3, poll_seconds: float = 5.0):
+                 max_restarts: int = 3, poll_seconds: float = 5.0,
+                 health_fn=None, stop_fn=None,
+                 hang_seconds: float | None = _BACKEND_HANG_DEFAULT,
+                 clock: Callable[[], float] = time.monotonic):
         self._get_proc = get_proc
         self._restart = restart_fn
         self._is_closed = is_closed
@@ -3205,6 +3573,19 @@ class _BackendSupervisor:
             and not isinstance(max_restarts, bool) \
             and 0 <= max_restarts <= 10 else 3
         self._poll = max(0.01, _sane_seconds(poll_seconds, 5.0))
+        self._health = health_fn if callable(health_fn) else None
+        self._stop = stop_fn if callable(stop_fn) else stop_backend
+        self._hang = hang_seconds if hang_seconds is None or (
+            isinstance(hang_seconds, (int, float))
+            and not isinstance(hang_seconds, bool)
+            and hang_seconds == hang_seconds
+            and abs(hang_seconds) != float("inf")
+            and hang_seconds > 0) else _BACKEND_HANG_DEFAULT
+        self._clock = clock if callable(clock) else time.monotonic
+        self._silent_since: float | None = None
+        self._silent_checks = 0
+        self._last_check: float | None = None
+        self._grace_until = 0.0
         self._done = threading.Event()
         self._armed = False
         self.restarts = 0
@@ -3238,8 +3619,11 @@ class _BackendSupervisor:
             exited = proc.poll() is not None
         except Exception:
             return None
+        hung = False
         if not exited:
-            return None
+            hung = self._judge_hung()
+            if not hung:
+                return None
         if self.restarts >= self._max:
             if not self._gave_up:
                 self._gave_up = True
@@ -3250,16 +3634,71 @@ class _BackendSupervisor:
             return "gave_up"
         self.restarts += 1
         self._log(
-            f"backend died mid-session, restarting "
-            f"({self.restarts}/{self._max})")
+            f"backend {'hung' if hung else 'died'} mid-session, "
+            f"restarting ({self.restarts}/{self._max})")
+        if hung:
+            # The hung child still holds the port/data: stop
+            # it before the restart binds the same port.
+            with contextlib.suppress(Exception):
+                self._stop(proc)
         restarted = False
         with contextlib.suppress(Exception):
             restarted = bool(self._restart())
+        # Cold-start grace: a restarted backend that is still
+        # importing must never be judged hung for being slow
+        # to first answer (the restart wait already covered
+        # the ready case; a failed/timed-out restart may
+        # still be coming up).
+        if not restarted:
+            with contextlib.suppress(Exception):
+                self._grace_until = \
+                    self._clock() + READY_TIMEOUT_SECONDS
+        self._silent_since = None
+        self._silent_checks = 0
         if restarted:
             self._log("backend restarted mid-session")
             return "restarted"
         self._log("backend restart failed mid-session")
         return "restart_failed"
+
+    def _judge_hung(self) -> bool:
+        """Sustained identity-checked silence = hung (P51B81-D).
+
+        One failed probe is load, not a hang: silence must
+        span the whole deadline across repeated checks. A
+        poll gap far beyond the poll interval (sleep/wake,
+        whole-machine stall) resets the clock — a healthy
+        backend is never restarted for the laptop sleeping,
+        and a truly hung one is caught one cycle later."""
+        if self._health is None or self._hang is None:
+            return False
+        try:
+            now = self._clock()
+        except Exception:
+            return False
+        if self._last_check is not None \
+                and now - self._last_check > max(30.0, self._poll * 6):
+            self._silent_since = None
+            self._silent_checks = 0
+        self._last_check = now
+        if now < self._grace_until:
+            return False
+        try:
+            healthy = self._health()
+        except Exception:
+            return False  # torn probe is not evidence
+        if healthy:
+            self._silent_since = None
+            self._silent_checks = 0
+            self._grace_until = 0.0
+            return False
+        if self._silent_since is None:
+            self._silent_since = now
+            self._silent_checks = 1
+            return False
+        self._silent_checks += 1
+        return self._silent_checks >= 4 \
+            and now - self._silent_since >= self._hang
 
     def start(self) -> threading.Thread:
         def _run() -> None:
@@ -3291,22 +3730,31 @@ class _BackendSupervisor:
 # supervisor. Proof bar, all sustained over consecutive polls:
 # owner gone (lock released, or recorded owner pid dead) AND
 # Sangam's backend not answering AND no recorded backend pid
-# still alive (a hung-but-alive orphan holds the port;
-# starting a second backend there would only fail to bind —
-# that case stays close-and-reopen, where a fresh launch
-# reclaims the stale lock and picks a free port). An owner
-# that is merely restarting its backend (B79 supervisor) is
-# alive throughout, so takeover can never fight it; a
-# recovery relaunch gets the whole streak window to claim
-# first, and if this window wins instead the relaunch simply
-# attaches to the revived backend.
+# still alive. An owner that is merely restarting its
+# backend (B79 supervisor) is alive throughout, so takeover
+# can never fight it; a recovery relaunch gets the whole
+# streak window to claim first, and if this window wins
+# instead the relaunch simply attaches to the revived
+# backend.
+#
+# P51B81-D: the hung-but-alive orphan B80 left as
+# close-and-reopen is now 'hung_orphan' — owner gone, not
+# answering, and an identity-proven Sangam backend pid
+# (recorded, or the port listener when the record is gone)
+# still holding the port. It needs a much longer streak
+# than a dead orphan (a busy backend gets a full minute of
+# silence before it is judged hung), then takeover stops
+# the hung pid (fresh identity re-check) and restarts on
+# the same port. Unproven alive pid (recycled/foreign):
+# 'backend_alive', never stopped.
 
 def _attached_backend_state(lock, port, *,
                             pid_alive: Callable[[int], bool] = _pid_alive,
-                            ready_fn: Callable[[int], bool] = backend_ready
+                            ready_fn: Callable[[int], bool] = backend_ready,
+                            hung_pid_fn=None
                             ) -> str:
     """'owned' | 'owner_alive' | 'backend_alive' | 'orphaned'
-    | 'unknown' for an attached window's backend.
+    | 'hung_orphan' | 'unknown' for an attached backend.
 
     Garbage in, 'unknown' out — takeover never fires on a torn
     probe. Owner-alive short-circuits before any HTTP probe, so
@@ -3325,11 +3773,17 @@ def _attached_backend_state(lock, port, *,
                 return "owner_alive"
         if ready_fn(port):
             return "backend_alive"  # orphan still serving: page works
+        find_hung = hung_pid_fn if callable(hung_pid_fn) else (
+            lambda rec, pt: _hung_orphan_pid(
+                rec, pt, pid_alive=pid_alive))
+        if find_hung(record, port) is not None:
+            return "hung_orphan"
         if record is not None:
             backend_pid = record.get("backend_pid")
             if isinstance(backend_pid, int) and backend_pid > 0 \
                     and pid_alive(backend_pid):
-                # Alive but not answering: it holds the port.
+                # Alive, not answering, identity unproven:
+                # never stopped, never fought.
                 return "backend_alive"
         return "orphaned"
     except Exception:
@@ -3342,7 +3796,8 @@ class _AttachedTakeover:
     def __init__(self, probe_fn, takeover_fn, *, is_closed,
                  log_fn=None, on_give_up=None,
                  required_polls: int = 3, max_attempts: int = 3,
-                 poll_seconds: float = 5.0):
+                 poll_seconds: float = 5.0,
+                 hung_required_polls: int = 12):
         self._probe = probe_fn
         self._takeover = takeover_fn
         self._is_closed = is_closed
@@ -3352,6 +3807,15 @@ class _AttachedTakeover:
             if isinstance(required_polls, int) \
             and not isinstance(required_polls, bool) \
             and 1 <= required_polls <= 20 else 3
+        # P51B81-D: a hung orphan gets a full minute of
+        # proven silence (12 x 5s polls) before takeover
+        # stops it — a merely busy backend must never be
+        # judged hung on the dead-orphan streak.
+        self._hung_required = hung_required_polls \
+            if isinstance(hung_required_polls, int) \
+            and not isinstance(hung_required_polls, bool) \
+            and 1 <= hung_required_polls <= 60 else 12
+        self._streak_state: str | None = None
         self._max = max_attempts if isinstance(max_attempts, int) \
             and not isinstance(max_attempts, bool) \
             and 0 <= max_attempts <= 10 else 3
@@ -3383,20 +3847,29 @@ class _AttachedTakeover:
             state = self._probe()
         except Exception:
             state = "unknown"
-        if state != "orphaned":
+        if state not in ("orphaned", "hung_orphan"):
             # Any live owner/backend (or a torn probe) resets
             # the episode: a later orphaning starts fresh,
             # including a fresh attempt budget and give-up.
             self._streak = 0
+            self._streak_state = None
             self.attempts = 0
             self._gave_up = False
             if state == "owned":
                 self.disarm()  # we took over (or always owned)
             return None
+        if state != self._streak_state:
+            # Proof changed kind (dead <-> hung): the streak
+            # for the new kind starts from zero.
+            self._streak = 0
+            self._streak_state = state
         self._streak += 1
-        if self._streak < self._required:
+        required = self._hung_required \
+            if state == "hung_orphan" else self._required
+        if self._streak < required:
             return None
         self._streak = 0
+        self._streak_state = None
         if self.attempts >= self._max:
             if not self._gave_up:
                 self._gave_up = True
@@ -3406,8 +3879,12 @@ class _AttachedTakeover:
                     self._on_give_up()
             return "gave_up"
         self.attempts += 1
-        self._log("attached backend orphaned (owner window "
-                  f"gone), taking over ({self.attempts}/{self._max})")
+        self._log(
+            "attached backend hung (owner window gone), "
+            f"taking over ({self.attempts}/{self._max})"
+            if state == "hung_orphan" else
+            "attached backend orphaned (owner window "
+            f"gone), taking over ({self.attempts}/{self._max})")
         took_over = False
         with contextlib.suppress(Exception):
             took_over = bool(self._takeover())
@@ -3429,6 +3906,83 @@ class _AttachedTakeover:
             daemon=True)
         thread.start()
         return thread
+
+
+def _resolve_fresh_orphan(lock, *, log_fn=None,
+                          pid_alive: Callable[[int], bool] = _pid_alive,
+                          ready_fn: Callable[[int], bool] = backend_ready,
+                          hung_pid_fn=None, stop_fn=None,
+                          listener_fn: Callable[[int], int | None]
+                          = _port_listener_pid,
+                          sleep_fn: Callable[[float], None] = time.sleep
+                          ) -> tuple[str, int | None]:
+    """Fresh launch vs a dead owner's backend (P51B81-D).
+
+    Probed defect: owner dead + backend hung/serving alive
+    made existing_backend_port return None, the stale lock
+    was reclaimed, and a SECOND backend started on the same
+    data beside the orphan. Now:
+    - serving orphan -> ("attach", port): one backend, the
+      takeover monitor revives it if it later dies/hangs;
+    - identity-proven hung orphan, sustained over repeated
+      probes (owner still gone, still silent) -> stopped,
+      ("proceed", port) so the new backend reuses the same
+      port (login/theme origin continuity);
+    - alive pid holding the port but identity unproven ->
+      ("blocked", port): never stopped, and no second
+      backend is started against it either;
+    - anything else (no record, owner alive, backend dead,
+      recycled pid not holding the port) -> ("proceed", None)
+      and the normal launch path decides."""
+    log = log_fn or (lambda _phase: None)
+    try:
+        record = lock.record()
+        if record is None:
+            return ("proceed", None)
+        owner_pid, port = record.get("pid"), record.get("port")
+        if not _valid_pid(owner_pid) or owner_pid == os.getpid() \
+                or pid_alive(owner_pid):
+            return ("proceed", None)
+        if ready_fn(port):
+            log(f"attached to orphan backend port={port} "
+                "(owner window gone)")
+            return ("attach", port)
+        find_hung = hung_pid_fn if callable(hung_pid_fn) else (
+            lambda rec, pt: _hung_orphan_pid(
+                rec, pt, pid_alive=pid_alive,
+                listener_fn=listener_fn))
+        hung_pid = None
+        for attempt in range(3):
+            if pid_alive(owner_pid):
+                return ("proceed", None)  # owner back: normal path
+            if ready_fn(port):
+                log(f"attached to orphan backend port={port} "
+                    "(owner window gone)")
+                return ("attach", port)
+            hung_pid = find_hung(record, port)
+            if hung_pid is None:
+                break
+            if attempt < 2:
+                sleep_fn(2.0)
+        if hung_pid is not None:
+            stop = stop_fn if callable(stop_fn) else _stop_hung_orphan
+            log("hung orphan backend (owner window gone), "
+                "stopping it before start")
+            if stop(hung_pid, port):
+                log("hung orphan backend stopped")
+                return ("proceed", port)
+            log("hung orphan backend could not be stopped")
+            return ("blocked", port)
+        backend_pid = record.get("backend_pid")
+        if _valid_pid(backend_pid) and pid_alive(backend_pid) \
+                and listener_fn(port) == backend_pid:
+            log("earlier backend still holds the port but "
+                "cannot be proven Sangam's; not starting a "
+                "second backend")
+            return ("blocked", port)
+        return ("proceed", None)
+    except Exception:
+        return ("proceed", None)
 
 
 # ------------------------------------------ WebView2 runtime probe
@@ -3594,11 +4148,16 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
               if _session_seconds is None else
               f"{_session_seconds:.0f}s of page silence = frozen "
               "(reload once, then recovery reopen)")
+        _hang_seconds = _backend_hang_seconds()
         print("Backend supervisor: owned backend restarted up to "
-              "3 times if it dies mid-session")
+              "3 times if it dies mid-session"
+              + ("" if _hang_seconds is None else
+                 f", or hangs silent for {_hang_seconds:.0f}s"))
         print("Attached window: takes over and restarts the "
               "backend on the same port if the owner window "
-              "closes or dies")
+              "closes or dies; a hung orphan backend is "
+              "stopped only when its command line proves it "
+              "is Sangam's")
         print("Browser will NOT open; Sangam shows in its own window.")
         return 0
 
@@ -3644,6 +4203,27 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
     lock = InstanceLock(state_dir)
     attached_port = lock.existing_backend_port()
     backend_proc = None
+    preferred_port = args.port
+    if attached_port is None:
+        # P51B81-D: a dead owner's backend may still be alive
+        # (serving or hung). Attach to a serving orphan, stop
+        # a proven hung orphan, or stop plainly — never start
+        # a second backend on the same data beside it.
+        orphan_action, orphan_port = _resolve_fresh_orphan(
+            lock,
+            log_fn=lambda phase: _startup_log(state_dir, phase))
+        if orphan_action == "attach" and orphan_port is not None:
+            attached_port = orphan_port
+        elif orphan_action == "blocked":
+            _plain_startup_error(RuntimeError(
+                "Sangam's background service from an earlier "
+                "window is still running but not answering, so "
+                "a second copy was not started against your "
+                "data. End Sangam in Task Manager, then open "
+                "Sangam again. Your chats and files are saved"))
+            return 1
+        elif orphan_port is not None:
+            preferred_port = orphan_port  # same origin as before
     if attached_port is not None:
         # Second launch: same backend, second window. Closing this
         # window must not stop the backend the first window owns.
@@ -3652,7 +4232,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
         # Probe the interface the backend will actually bind: with
         # LAN on (0.0.0.0), a foreign app on the LAN address only
         # passed the old 127.0.0.1 probe and the backend died on bind.
-        port = pick_port(args.port, host=host)
+        port = pick_port(preferred_port, host=host)
         if lock.claim(port):
             try:
                 ensure_master_key(root)
@@ -3798,7 +4378,12 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
             lambda: backend_holder[0], _restart_backend,
             is_closed=window_closed.is_set,
             log_fn=lambda phase: _startup_log(state_dir, phase),
-            on_give_up=_backend_gave_up))
+            on_give_up=_backend_gave_up,
+            # P51B81-D: hung (alive, silent) owned backend is
+            # restarted like a dead one; identity-checked
+            # auth-status probe, owner-tunable deadline.
+            health_fn=lambda: backend_ready(port),
+            hang_seconds=_backend_hang_seconds()))
 
         def _take_over_backend() -> bool:
             """Attached window becomes owner (P51B80-D): claim
@@ -3810,8 +4395,20 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
             nonlocal backend_proc
             if window_closed.is_set() or lock.owned:
                 return False
+            # P51B81-D: capture the proven hung orphan before
+            # claiming overwrites its record; claim FIRST so
+            # exactly one window stops it and no fresh launch
+            # starts a second backend during the stop.
+            hung_pid = _hung_orphan_pid(lock.record(), port)
             if not lock.claim(port):
                 return False  # another window/launch won
+            if hung_pid is not None:
+                if not _stop_hung_orphan(hung_pid, port):
+                    lock.release()
+                    return False
+                _startup_log(
+                    state_dir,
+                    "hung orphan backend stopped, restarting")
             try:
                 ensure_master_key(root)
                 proc = start_backend(root, host=host, port=port)
