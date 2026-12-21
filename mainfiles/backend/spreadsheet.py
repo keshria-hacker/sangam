@@ -1131,6 +1131,8 @@ _TOKEN_RE = re.compile(r"""
     \s*(?:
       (?P<string>"(?:[^"]|"")*")
     | (?P<sheet>'(?:[^']|'')+'!|(?:[^\W\d_]|_)(?:[\w.]|[\u0300-\u036f\u0483-\u0489\u0591-\u05c7\u064b-\u065f\u0670\u06d6-\u06ed\u0900-\u0fff\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f])*!)
+    | (?P<colref>\$[A-Za-z]{1,3}(?![\w.$]))
+    | (?P<rowref>\$\d{1,7}(?![\w.]))
     | (?P<number>\d+\.?\d*(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?)
     | (?P<ref>\$?[A-Za-z]{1,3}\$?\d{1,7}(?![\w.\u0300-\u036f\u0483-\u0489\u0591-\u05c7\u064b-\u065f\u0670\u06d6-\u06ed\u0900-\u0fff\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]))
     | (?P<ident>(?:[^\W\d_]|_)(?:[\w.]|[\u0300-\u036f\u0483-\u0489\u0591-\u05c7\u064b-\u065f\u0670\u06d6-\u06ed\u0900-\u0fff\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f])*)
@@ -1254,9 +1256,51 @@ class _Parser:
             node = ("unary", "%", node)
         return node
 
+    def _whole_kind(self, kind, value):
+        """True=whole column, False=whole row, None=not one
+        (P51B93-F): A:A / $A:$B / 1:1 / $1:$2 were #VALUE!
+        although imported Excel/LibreOffice sheets use them
+        everywhere (LO-verified SUM(A:A)=3, SUM(1:1) row)."""
+        if self.i >= len(self.tokens) \
+                or self.peek() != ("op", ":"):
+            return None
+        if kind == "colref" or (kind == "ident"
+                and re.fullmatch(r"[A-Za-z]{1,3}", value)):
+            return True
+        if kind == "rowref" or (kind == "number"
+                and value.isdigit()):
+            return False
+        return None
+
+    def _whole_range(self, sheet, first, is_col):
+        self.expect(":")
+        kind, value = self.next()
+        if is_col:
+            if kind not in ("ident", "colref") or not re.fullmatch(
+                    r"\$?[A-Za-z]{1,3}", value):
+                raise _CellError("#REF!")
+            cols = [letters_to_col(t.strip("$"))
+                    for t in (first, value)]
+            if not all(1 <= c <= MAX_COLS for c in cols):
+                raise _CellError("#REF!")
+            return ("range", sheet, f"{col_to_letters(cols[0])}1",
+                    f"{col_to_letters(cols[1])}{MAX_ROWS}")
+        if kind not in ("number", "rowref") or not re.fullmatch(
+                r"\$?\d+", value):
+            raise _CellError("#REF!")
+        rows = [int(t.strip("$")) for t in (first, value)]
+        if not all(1 <= r <= MAX_ROWS for r in rows):
+            raise _CellError("#REF!")
+        return ("range", sheet, f"A{rows[0]}",
+                f"{col_to_letters(MAX_COLS)}{rows[1]}")
+
     def primary(self):  # noqa: PLR0912,PLR0911,PLR0915 — one branch per primary form in the grammar
         kind, value = self.next()
+        if kind in ("colref", "rowref"):
+            return self._whole_range(None, value, kind == "colref")
         if kind == "number":
+            if self._whole_kind(kind, value) is False:
+                return self._whole_range(None, value, False)
             return ("num", float(value) if any(c in value for c in ".eE") else int(value))
         if kind == "string":
             return ("str", value[1:-1].replace('""', '"'))
@@ -1352,6 +1396,9 @@ class _Parser:
                 if self.peek() == ("op", "!"):
                     self.next()
                 raise _CellError("#REF!")
+        whole = self._whole_kind(kind, value)
+        if whole is not None:
+            return self._whole_range(sheet, value, whole)
         if kind == "ref":
             if self.peek() == ("op", "("):  # e.g. LOG10( — a function, not a ref
                 return self.call(value, sheet)
@@ -5234,6 +5281,21 @@ class _Evaluator:
         # The far corner may repeat the sheet (Sheet!A1:Sheet!B2).
         rest = re.sub(r":(?:'[^']+'|[A-Za-z_][\w.]*)!", ":", rest)
         if a1:
+            whole = re.fullmatch(
+                r"\$?([A-Za-z]{1,3}):\$?([A-Za-z]{1,3})", rest)
+            if whole:  # INDIRECT("A:A") (P51B93-F)
+                c1, c2 = (letters_to_col(whole.group(i))
+                          for i in (1, 2))
+                if not all(1 <= c <= MAX_COLS for c in (c1, c2)):
+                    raise _CellError("#REF!")
+                return idx, 1, min(c1, c2), MAX_ROWS, max(c1, c2)
+            whole = re.fullmatch(r"\$?(\d{1,7}):\$?(\d{1,7})",
+                                 rest)
+            if whole:  # INDIRECT("1:1")
+                r1, r2 = int(whole.group(1)), int(whole.group(2))
+                if not all(1 <= r <= MAX_ROWS for r in (r1, r2)):
+                    raise _CellError("#REF!")
+                return idx, min(r1, r2), 1, max(r1, r2), MAX_COLS
             match = re.fullmatch(
                 r"\$?([A-Za-z]{1,3})\$?(\d{1,7})"
                 r"(?::\$?([A-Za-z]{1,3})\$?(\d{1,7}))?", rest)
@@ -12900,7 +12962,7 @@ def format_value(value, fmt: str = "general") -> str:  # noqa: PLR0911 — one r
 _REF_TOKEN_RE = re.compile(
     r'"(?:[^"]|"")*"'                       # string literal: leave alone
     r"|(?P<sheet>'(?:[^']|'')+'!|(?:[^\W\d_]|_)(?:[\w.]|[\u0300-\u036f\u0483-\u0489\u0591-\u05c7\u064b-\u065f\u0670\u06d6-\u06ed\u0900-\u0fff\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f])*!)?"
-    r"(?P<ref>\$?[A-Za-z]{1,3}\$?\d{1,7})(?![\w.(\u0300-\u036f\u0483-\u0489\u0591-\u05c7\u064b-\u065f\u0670\u06d6-\u06ed\u0900-\u0fff\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f])")
+    r"(?P<ref>\$?[A-Za-z]{1,3}:\$?[A-Za-z]{1,3}|\$?\d{1,7}:\$?\d{1,7}|\$?[A-Za-z]{1,3}\$?\d{1,7})(?![\w.(\u0300-\u036f\u0483-\u0489\u0591-\u05c7\u064b-\u065f\u0670\u06d6-\u06ed\u0900-\u0fff\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f])")
 
 
 def rewrite_formula(formula: str, fn) -> str:
@@ -12948,6 +13010,40 @@ def _shift_ref(ref: str, d_row: int, d_col: int,  # noqa: PLR0913,PLR0917 — th
                row_at: int | None, col_at: int | None,
                delete_row: int | None = None, delete_col: int | None = None,
                relative_only: bool = False) -> str:
+    if ":" in ref:  # whole column/row A:A, 1:1 (P51B93-F)
+        left, right = ref.split(":", 1)
+        is_col = left.strip("$").isalpha()
+        sides = []
+        for text in (left, right):
+            sides.append((text.startswith("$"),
+                          letters_to_col(text.strip("$"))
+                          if is_col else int(text.strip("$"))))
+        lo, hi = sorted(sides, key=lambda side: side[1])
+        cap = MAX_COLS if is_col else MAX_ROWS
+        delete = delete_col if is_col else delete_row
+        insert_at = col_at if is_col else row_at
+        delta = d_col if is_col else d_row
+        if delete is not None and lo[1] == hi[1] == delete:
+            return "#REF!"
+        out = []
+        for pos, (absolute, value) in enumerate((lo, hi)):
+            if relative_only:
+                if not absolute:
+                    value += delta
+            else:
+                if insert_at is not None and value >= insert_at:
+                    value += delta
+                if delete is not None:
+                    if value > delete:
+                        value -= 1
+                    elif value == delete and pos == 1:
+                        value -= 1  # end edge pulls back
+            if not 1 <= value <= cap:
+                return "#REF!"
+            out.append(("$" if absolute else "")
+                       + (col_to_letters(value) if is_col
+                          else str(value)))
+        return ":".join(out)
     m = _REF_RE.match(ref)
     col_abs, letters, row_abs, digits = m.group(1), m.group(2), m.group(3), m.group(4)
     row, col = int(digits), letters_to_col(letters)
@@ -19483,9 +19579,29 @@ def excel_formula_to_odf(formula: str) -> str | None:  # noqa: PLR0912,PLR0915 �
         kind, text = tokens[i]
         sheet = None
         if kind == "sheet" and i + 1 < len(tokens) \
-                and tokens[i + 1][0] == "ref":
+                and tokens[i + 1][0] in ("ref", "ident", "number",
+                                         "colref", "rowref"):
             sheet, i = text, i + 1
             kind, text = tokens[i]
+        # P51B93-F whole column/row: LO spells [.A:.A],
+        # [.1:.1], [.$A:.$B], [$Sheet1.A:.A] (verified).
+        if kind in ("ident", "number", "colref", "rowref") \
+                and i + 2 < len(tokens) \
+                and tokens[i + 1] == ("op", ":") \
+                and tokens[i + 2][0] in ("ident", "number",
+                                         "colref", "rowref") \
+                and (re.fullmatch(r"\$?[A-Za-z]{1,3}", text)
+                     and re.fullmatch(r"\$?[A-Za-z]{1,3}",
+                                      tokens[i + 2][1])
+                     or re.fullmatch(r"\$?\d+", text)
+                     and re.fullmatch(r"\$?\d+",
+                                      tokens[i + 2][1])):
+            first = odf_ref(text, sheet)
+            if sheet and not first.startswith("$"):
+                first = "$" + first
+            out.append(f"[{first}:{odf_ref(tokens[i + 2][1], None)}]")
+            i += 3
+            continue
         if kind == "ref":
             # A range is one bracket: [.B2:.B3] / [Notes.A1:Notes.B3].
             if i + 2 < len(tokens) and tokens[i + 1] == ("op", ":") \
