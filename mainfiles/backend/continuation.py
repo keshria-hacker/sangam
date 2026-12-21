@@ -12,7 +12,11 @@ from __future__ import annotations
 
 import re
 
-_FENCE_LINE = re.compile(r"^\s*(`{3,}|~{3,})\s*([A-Za-z0-9_+.-]*)\s*$")
+# P51B76-G: info string is the rest of the line (```c#,
+# ```python title="x", ```{python}); a one-token tag regex
+# missed those openers, so unclosed code got chips not
+# Continue, and a closed ```c# block read as still open.
+_FENCE_LINE = re.compile(r"^\s*(`{3,}|~{3,})\s*(.*?)\s*$")
 
 
 def unclosed_fence_language(text: str) -> str | None:
@@ -27,11 +31,15 @@ def unclosed_fence_language(text: str) -> str | None:
         match = _FENCE_LINE.match(line)
         if not match:
             continue
-        fence, lang = match.group(1), match.group(2) or ""
+        fence, info = match.group(1), match.group(2) or ""
+        if fence[0] in info:  # ```code``` inline, not a fence
+            continue
+        lang = (info.split()[0].strip("{},;")
+                if info.split() else "")
         if open_lang is None:
             open_lang, open_fence = lang, fence
         elif (fence[0] == open_fence[0]
-                and len(fence) >= len(open_fence) and not lang):
+                and len(fence) >= len(open_fence) and not info):
             # FIX43-B: a fence only closes on the same character
             # at least as long, with no language tag — a ```
             # line inside a ```` block, a ~~~ line inside a
@@ -550,7 +558,8 @@ def _fence_join(prefix: str, continuation: str) -> str:
     # A bare ``` is kept — it closes the block, as asked.
     first, sep, rest = text.lstrip("\n").partition("\n")
     match = _FENCE_LINE.match(first)
-    if match and match.group(2):
+    if match and match.group(2) \
+            and match.group(1)[0] not in match.group(2):
         text = rest if sep else ""
     text = _drop_repeated_tail(prefix, text)
     # P51B11-A: a closing fence glued onto the last code

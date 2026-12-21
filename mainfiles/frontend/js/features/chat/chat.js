@@ -137,8 +137,8 @@ let chatAttachedNoteIds = []; // P7-11 attached notes (max 5)
 export function hasUnclosedCodeFence(text) {
   let open = '';
   for (const line of String(text || '').split('\n')) {
-    const match = /^\s*(`{3,}|~{3,})\s*([A-Za-z0-9_+.-]*)\s*$/.exec(line);
-    if (!match) continue;
+    const match = /^\s*(`{3,}|~{3,})\s*(.*?)\s*$/.exec(line); // P51B76-G info string
+    if (!match || match[2].includes(match[1][0])) continue;
     if (!open) open = match[1];
     else if (match[1][0] === open[0] && match[1].length >= open.length
         && !match[2]) open = '';
@@ -186,12 +186,12 @@ export function joinContinuation(prefix, continuation) { // P51B9-A P51B11-A
       && num[0].startsWith(digits[1])) {
     return prefix.slice(0, digits.index) + continuation;
   }
-  const fenceLine = /^\s*(`{3,}|~{3,})\s*([A-Za-z0-9_+.-]*)\s*$/;
+  const fenceLine = /^\s*(`{3,}|~{3,})\s*(.*?)\s*$/; // P51B76-G
   let openLang = null;
   let openFence = '';
   for (const line of prefix.split('\n')) {
     const match = fenceLine.exec(line);
-    if (!match) continue;
+    if (!match || match[2].includes(match[1][0])) continue;
     // FIX43-B/FIX44-B
     if (openLang === null) {
       openLang = match[2] || '';
@@ -310,7 +310,7 @@ export function joinContinuation(prefix, continuation) { // P51B9-A P51B11-A
     const stripped = text.replace(/^\n+/, '');
     const [first, ...rest] = stripped.split('\n');
     const match = fenceLine.exec(first);
-    if (match && match[2]) text = rest.join('\n');
+    if (match && match[2] && !match[2].includes(match[1][0])) text = rest.join('\n');
     text = dropRepeatedTail(text);
     if (fenceLine.test(text.trim()) && !prefix.endsWith('\n')) return `${prefix}\n${text.trim()}`;
     if (/^\s{2,}\S/.test(text) && !prefix.endsWith('\n')) return `${prefix}\n${text}`;

@@ -835,9 +835,11 @@ def heuristic_followups(last_user: str, last_assistant: str) -> list[str]:
         # Fence-aware: closes only on same char, >= length, no tag.
         _open = ""
         for _line in reply.splitlines():
-            _m = re.match(r"^\s*(`{3,}|~{3,})\s*([A-Za-z0-9_+.-]*)\s*$",
-                          _line)
-            if not _m:
+            # P51B76-G: full info string (```c# etc.), as
+            # in continuation.py — one-token tags inverted
+            # complete/incomplete for those replies.
+            _m = re.match(r"^\s*(`{3,}|~{3,})\s*(.*?)\s*$", _line)
+            if not _m or _m.group(1)[0] in _m.group(2):
                 continue
             if not _open:
                 _open = _m.group(1)

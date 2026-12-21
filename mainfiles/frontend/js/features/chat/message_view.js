@@ -2354,8 +2354,8 @@ function buildMessageNode(msg, {
   // complete code, not incomplete (odd fence-line count).
   let _openFence = '';
   for (const _line of String(msg.content || '').split('\n')) {
-    const _m = /^\s*(`{3,}|~{3,})\s*([A-Za-z0-9_+.-]*)\s*$/.exec(_line);
-    if (!_m) continue;
+    const _m = /^\s*(`{3,}|~{3,})\s*(.*?)\s*$/.exec(_line); // P51B76-G info
+    if (!_m || _m[2].includes(_m[1][0])) continue;
     if (!_openFence) _openFence = _m[1];
     else if (_m[1][0] === _openFence[0] && _m[1].length >= _openFence.length
         && !_m[2]) _openFence = '';
