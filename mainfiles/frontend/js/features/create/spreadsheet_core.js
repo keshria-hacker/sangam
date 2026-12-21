@@ -894,7 +894,7 @@ const MAX_LAMBDA_CALLS = 200000;
 // P32-OFFICE: identifiers/sheet names may carry unicode
 // letters, and a reference must not be the head of a longer
 // name (Q1Sales is a defined name, not Q1 plus junk).
-const TOKEN_RE = /\s*(?:"(?:[^"]|"")*"|'(?:[^']|'')+'!|[\p{L}_][\p{L}\p{N}\p{M}_.]*!|\d+\.?\d*(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?|\$?[A-Za-z]{1,3}\$?\d{1,7}(?![\p{L}\p{N}\p{M}_.])|[\p{L}_][\p{L}\p{N}\p{M}_.]*|<=|>=|<>|[-+*/^&%(),:<>=#![\]?{};|])/yu;
+const TOKEN_RE = /\s*(?:"(?:[^"]|"")*"|'(?:[^']|'')+'!|[\p{L}_][\p{L}\p{N}\p{M}_.]*!|\$[A-Za-z]{1,3}(?![\p{L}\p{N}\p{M}_.$])|\$\d{1,7}(?![\p{L}\p{N}\p{M}_.])|\d+\.?\d*(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?|\$?[A-Za-z]{1,3}\$?\d{1,7}(?![\p{L}\p{N}\p{M}_.])|[\p{L}_][\p{L}\p{N}\p{M}_.]*|<=|>=|<>|[-+*/^&%(),:<>=#![\]?{};|])/yu;
 
 function tokenize(formula) {
   const tokens = [];
@@ -908,6 +908,8 @@ function tokenize(formula) {
     let kind = 'op';
     if (text.startsWith('"')) kind = 'string';
     else if (text.length > 1 && text.endsWith('!')) kind = 'sheet';
+    else if (/^\$[A-Za-z]{1,3}$/.test(text)) kind = 'colref';
+    else if (/^\$\d+$/.test(text)) kind = 'rowref';
     else if (/^[\d.]/.test(text)) kind = 'number';
     else if (REF_RE.test(text)) kind = 'ref';
     else if (/^[\p{L}_]/u.test(text)) kind = 'ident';
@@ -938,7 +940,7 @@ class Parser {
   leave() { this.depth -= 1; }
   peek() { return this.tokens[this.i]; }
   next() { const t = this.tokens[this.i]; this.i += 1; return t; }
-  isOp(v) { const t = this.peek(); return t.kind === 'op' && t.text === v; }
+  isOp(v) { const t = this.peek(); return !!t && t.kind === 'op' && t.text === v; }
   expect(v) { if (!this.isOp(v)) throw new CellError('#VALUE!'); this.next(); }
   parse() {
     const node = this.comparison();
@@ -1003,9 +1005,53 @@ class Parser {
     while (this.isOp('%')) { this.next(); node = { k: 'unary', op: '%', v: node }; }
     return node;
   }
+  wholeKind(kind, text) {
+    // P51B93-F whole column/row A:A, 1:1, mirroring Python.
+    if (!this.isOp(':')) return null;
+    if (kind === 'colref' || (kind === 'ident'
+      && /^[A-Za-z]{1,3}$/.test(text))) return true;
+    if (kind === 'rowref' || (kind === 'number'
+      && /^\d+$/.test(text))) return false;
+    return null;
+  }
+  wholeRange(sheet, first, isCol) {
+    this.expect(':');
+    const { kind, text } = this.next();
+    if (isCol) {
+      if (!['ident', 'colref'].includes(kind)
+        || !/^\$?[A-Za-z]{1,3}$/.test(text)) {
+        throw new CellError('#REF!');
+      }
+      const cols = [first, text].map(
+        (t) => lettersToCol(t.replace('$', '')));
+      if (!cols.every((c) => c >= 1 && c <= MAX_COLS)) {
+        throw new CellError('#REF!');
+      }
+      return { k: 'range', sheet,
+        a: `${colToLetters(cols[0])}1`,
+        b: `${colToLetters(cols[1])}${MAX_ROWS}` };
+    }
+    if (!['number', 'rowref'].includes(kind)
+      || !/^\$?\d+$/.test(text)) throw new CellError('#REF!');
+    const rows = [first, text].map(
+      (t) => Number(t.replace('$', '')));
+    if (!rows.every((r) => r >= 1 && r <= MAX_ROWS)) {
+      throw new CellError('#REF!');
+    }
+    return { k: 'range', sheet, a: `A${rows[0]}`,
+      b: `${colToLetters(MAX_COLS)}${rows[1]}` };
+  }
   primary() {
     let { kind, text } = this.next();
-    if (kind === 'number') return { k: 'num', v: Number(text) };
+    if (kind === 'colref' || kind === 'rowref') {
+      return this.wholeRange(null, text, kind === 'colref');
+    }
+    if (kind === 'number') {
+      if (this.wholeKind(kind, text) === false) {
+        return this.wholeRange(null, text, false);
+      }
+      return { k: 'num', v: Number(text) };
+    }
     if (kind === 'string') return { k: 'str', v: text.slice(1, -1).replace(/""/g, '"') };
     if (kind === 'op' && text === '(') {
       this.enter();
@@ -1086,6 +1132,8 @@ class Parser {
         throw new CellError('#REF!');
       }
     }
+    const whole = this.wholeKind(kind, text);
+    if (whole !== null) return this.wholeRange(sheet, text, whole);
     if (kind === 'ref') {
       if (this.isOp('(')) return this.call(text, sheet);
       if (this.isOp(':')) {
@@ -3655,12 +3703,24 @@ class Evaluator {
     rest = rest.replace(/:(?:'[^']+'|[\p{L}_][\p{L}\p{N}\p{M}_.]*)!/u, ':');
     let r1; let c1; let r2; let c2;
     if (a1) {
-      const match = /^\$?([A-Za-z]{1,3})\$?(\d{1,7})(?::\$?([A-Za-z]{1,3})\$?(\d{1,7}))?$/
+      const wholeCol = /^\$?([A-Za-z]{1,3}):\$?([A-Za-z]{1,3})$/
         .exec(rest);
-      if (!match) throw new CellError('#REF!');
-      r1 = Number(match[2]); c1 = lettersToCol(match[1]);
-      r2 = match[4] ? Number(match[4]) : r1;
-      c2 = match[3] ? lettersToCol(match[3]) : c1;
+      const wholeRow = /^\$?(\d{1,7}):\$?(\d{1,7})$/.exec(rest);
+      if (wholeCol) { // INDIRECT("A:A") (P51B93-F)
+        r1 = 1; r2 = MAX_ROWS;
+        c1 = lettersToCol(wholeCol[1]);
+        c2 = lettersToCol(wholeCol[2]);
+      } else if (wholeRow) {
+        c1 = 1; c2 = MAX_COLS;
+        r1 = Number(wholeRow[1]); r2 = Number(wholeRow[2]);
+      } else {
+        const match = /^\$?([A-Za-z]{1,3})\$?(\d{1,7})(?::\$?([A-Za-z]{1,3})\$?(\d{1,7}))?$/
+          .exec(rest);
+        if (!match) throw new CellError('#REF!');
+        r1 = Number(match[2]); c1 = lettersToCol(match[1]);
+        r2 = match[4] ? Number(match[4]) : r1;
+        c2 = match[3] ? lettersToCol(match[3]) : c1;
+      }
     } else {
       const corner = (part) => {
         const found = /^R(\d+|\[(-?\d+)\])?C(\d+|\[(-?\d+)\])?$/i.exec(part);
@@ -11228,7 +11288,7 @@ export function formatValue(value, fmt = 'general') {
 // string literals; the lookahead keeps a defined name that
 // starts like a reference (Q1Sales) and a call (LOG10() from
 // being read as a reference (P32-OFFICE).
-const REF_TOKEN_RE = /"(?:[^"]|"")*"|('(?:[^']|'')+'!|[\p{L}_][\p{L}\p{N}\p{M}_.]*!)?(\$?[A-Za-z]{1,3}\$?\d{1,7})(?![\p{L}\p{N}\p{M}_.(])/gu;
+const REF_TOKEN_RE = /"(?:[^"]|"")*"|('(?:[^']|'')+'!|[\p{L}_][\p{L}\p{N}\p{M}_.]*!)?(\$?[A-Za-z]{1,3}:\$?[A-Za-z]{1,3}|\$?\d{1,7}:\$?\d{1,7}|\$?[A-Za-z]{1,3}\$?\d{1,7})(?![\p{L}\p{N}\p{M}_.(])/gu;
 
 export function rewriteFormula(formula, fn) {
   if (!formula.startsWith('=')) return formula;
@@ -11256,6 +11316,36 @@ function rewriteStructural(formula, editedSheet, ownSheet, fn) {
 
 function shiftRef(ref, { dRow = 0, dCol = 0, rowAt = null, colAt = null,
   deleteRow = null, deleteCol = null, relativeOnly = false } = {}) {
+  if (ref.includes(':')) { // whole column/row (P51B93-F)
+    const [left, right] = ref.split(':');
+    const isCol = /^[A-Za-z]+$/.test(left.replace('$', ''));
+    const sides = [left, right].map((t) => ({
+      abs: t.startsWith('$'),
+      v: isCol ? lettersToCol(t.replace('$', ''))
+        : Number(t.replace('$', '')),
+    })).sort((a, b) => a.v - b.v);
+    const cap = isCol ? MAX_COLS : MAX_ROWS;
+    const del = isCol ? deleteCol : deleteRow;
+    const at = isCol ? colAt : rowAt;
+    const delta = isCol ? dCol : dRow;
+    if (del !== null && sides[0].v === del && sides[1].v === del) {
+      return '#REF!';
+    }
+    const out = sides.map((side, pos) => {
+      let { v } = side;
+      if (relativeOnly) { if (!side.abs) v += delta; }
+      else {
+        if (at !== null && v >= at) v += delta;
+        if (del !== null && (v > del || (v === del && pos === 1))) {
+          v -= 1;
+        }
+      }
+      if (v < 1 || v > cap) return null;
+      return (side.abs ? '$' : '')
+        + (isCol ? colToLetters(v) : String(v));
+    });
+    return out.includes(null) ? '#REF!' : out.join(':');
+  }
   const m = REF_RE.exec(ref);
   const [, colAbs, letters, rowAbs, digits] = m;
   let row = Number(digits);

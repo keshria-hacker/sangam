@@ -13,7 +13,7 @@ and empty body — never a 500), black-box filled tabs desktop+mobile,
 mock-provider Jarvis (streaming, Thinking, agent creates, approval,
 undo), and the real local mini model qwen2.5:0.5b through Sangam
 (SANGAM_OLLAMA_URL, default http://127.0.0.1:11499).
-Writes /tmp/fix9-e2e.json; exit 1 if any check fails.
+Writes fix9-e2e.json in the temp dir (TMPDIR honoured); exit 1 if any check fails.
 Run: .venv-linux/bin/python -u tests/e2e/probe_fix9_e2e.py
 """
 
@@ -545,7 +545,7 @@ def main():  # noqa: PLR0912, PLR0915
               "only and leak no filled work or secret",
               len(unauth_200) <= 25 and not leak,
               f"public200={unauth_200} leak={leak}")
-        Path("/tmp/fix9-sweep.json").write_text(json.dumps(
+        Path(tempfile.gettempdir(), "fix9-sweep.json").write_text(json.dumps(
             {"auth_500": auth_500, "mut_500": mut_500,
              "unauth_200": unauth_200,
              "auth_err": auth_err, "mut_err": mut_err}, indent=1))
@@ -767,7 +767,7 @@ def main():  # noqa: PLR0912, PLR0915
         frontend.shutdown()
 
     failed = [c for c in CHECKS if not c["ok"]]
-    Path("/tmp/fix9-e2e.json").write_text(
+    Path(tempfile.gettempdir(), "fix9-e2e.json").write_text(
         json.dumps(CHECKS, indent=1), encoding="utf-8")
     print(f"\n{len(CHECKS)-len(failed)}/{len(CHECKS)} checks passed; "
           f"failed={[c['name'] for c in failed]}")

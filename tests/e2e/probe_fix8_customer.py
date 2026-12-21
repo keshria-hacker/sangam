@@ -10,7 +10,7 @@ everyday tools, settings/customization persistence, backup + data
 export/import, gateway/API auth, malformed-input sweep, unauth route
 sweep, sentinel secret absent from responses/logs, filled desktop+mobile
 screen opens (0 page errors/overflow), README/Windows-start static checks.
-Writes /tmp/fix8-customer.json; exit 1 if any check fails.
+Writes fix8-customer.json in the temp dir (TMPDIR honoured); exit 1 if any check fails.
 Run: .venv-linux/bin/python -u tests/e2e/probe_fix8_customer.py
 """
 
@@ -90,13 +90,15 @@ class Backend:
     def __init__(self, snap, tmp, name, extra_env):
         self.port = free_port()
         self.url = f"http://127.0.0.1:{self.port}"
-        self.log_path = Path(f"/tmp/fix8-cust-{name}.log")
+        # P51B93-F: honour TMPDIR (hard-coded /tmp crashed
+        # journeys J11 when /tmp was full, as in batch 92-F).
+        self.log_path = Path(tempfile.gettempdir()) / f"fix8-cust-{name}.log"
         self.log_path.write_text("", encoding="utf-8")
         state = Path(tmp) / name
         state.mkdir(parents=True, exist_ok=True)
         self.state = state
         env = {k: v for k, v in os.environ.items()
-               if k.upper() in {"PATH", "HOME", "TEMP", "TMP"}}
+               if k.upper() in {"PATH", "HOME", "TEMP", "TMP", "TMPDIR"}}
         env.update(
             PYTHONUNBUFFERED="1", PYTHONPATH=str(snap / "mainfiles"),
             MASTER_KEY=Fernet.generate_key().decode(),
@@ -761,7 +763,7 @@ def main():  # noqa: PLR0912, PLR0915
               and "FRONTEND_PORT = 5500" in start_py, "")
 
     failed = [c for c in CHECKS if not c["ok"]]
-    Path("/tmp/fix8-customer.json").write_text(
+    Path(tempfile.gettempdir(), "fix8-customer.json").write_text(
         json.dumps(CHECKS, indent=1), encoding="utf-8")
     print(f"\n{len(CHECKS) - len(failed)}/{len(CHECKS)} checks passed")
     return 1 if failed else 0
