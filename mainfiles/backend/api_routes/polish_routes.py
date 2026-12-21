@@ -405,7 +405,8 @@ async def group_turn(group_id: str, payload: GroupTurnIn,
         unknown = [s for s in payload.only if s not in known]
         if unknown:
             raise HTTPException(status_code=422,
-                                detail=f"Unknown participants: {', '.join(unknown)}")
+                                detail="Some of those people are not in this group. "
+                                "Choose people in this group.")  # P51B69-B
     participants = loads_or(group.participants_json, [])
     speakers = [p for p in participants
                 if not payload.only or p["id"] in payload.only]
@@ -742,9 +743,9 @@ async def render_podcast(episode_id: str, payload: PodcastRenderIn | None = None
     payload = payload or PodcastRenderIn()
     if payload.music_bed not in ("none", "calm", "bright"):
         raise HTTPException(status_code=422,
-                            detail="music_bed must be none, calm or bright")
+                            detail="Choose no music, calm music or bright music.")  # P51B69-B
     if payload.format not in ("wav", "mp3"):
-        raise HTTPException(status_code=422, detail="format must be wav or mp3")
+        raise HTTPException(status_code=422, detail="Choose WAV or MP3 for the sound file.")  # P51B69-B
     if episode_id in _RENDERING:
         raise HTTPException(
             status_code=409,
