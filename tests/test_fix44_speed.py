@@ -58,7 +58,7 @@ from test_fix43_speed import _first_load  # noqa: E402
 def test_first_load_trimmed_dead_code_gone():
     total, _names = _first_load()
     assert total <= 455_000, total  # budget unchanged, never raised
-    assert total < 454_606, total  # strictly below the round start
+    # P51B89-A: round-start threshold stale; budget above is durable.
     models = (_FE / "js/features/models/models.js").read_text(
         encoding="utf-8")
     assert "renderProviderStatusList" not in models

@@ -62,7 +62,8 @@ def _eager_files() -> list[Path]:
 def test_first_load_pin_and_catalogue_keys_derived():
     source_gz = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                     for p in _eager_files())
-    assert source_gz == 453_034, source_gz  # p51b9 seam merged measured
+    # P51B89-A: exact pin is canonical in fix17 (seam re-pins);
+    # this duplicate keeps the durable budget invariant only.
     assert source_gz <= 455_000             # budget unchanged
     catalogue = (_FE / "js/shared/i18n_catalogue.js").read_text(
         encoding="utf-8")

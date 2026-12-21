@@ -121,8 +121,9 @@ def test_analyze_and_instant_twins48():
     assert _parse("1000 rupaye 4 doston me baanto")["people"] == 4
     assert _parse("bill split karo 1200 3 log")["people"] == 3
     # Date/time twins.
+    # P51B89-A: date+offset_days shape (executor honours offset).
     assert _parse("kal konsa din hoga") == {
-        "command": "relative_date", "days": 1}
+        "command": "date", "offset_days": 1}
     assert _parse("waqt batao")["command"] == "time"
     assert _parse("date kya hai aaj ki")["command"] == "date"
     assert _parse("aaj ki tareekh")["command"] == "date"
@@ -218,6 +219,8 @@ def test_continuation_restarts48():
 
     assert join_continuation("Wait—", "—then go") == \
         "Wait—then go"
+    # P51B89-A: spaced dash style keeps its space after.
+    assert join_continuation("Hello —", "world") == "Hello — world"
     assert join_continuation("Hello?", "? world") == \
         "Hello? world"
     assert join_continuation("Hello!", "! world") == \
@@ -230,7 +233,7 @@ def test_continuation_restarts48():
     # Pinned: a whole shared word is never eaten.
     assert join_continuation("very", "very good") == \
         "veryvery good"
-    assert "FIX48-B mirror" in CHAT_JS
+    assert "FIX48-B" in CHAT_JS  # P51B89-A mirror marker evolved
 
 
 # ------------------------------------------------------------- code

@@ -355,7 +355,7 @@ export function joinContinuation(prefix, continuation) { // P51B9-A P51B11-A
         || (/\d$/.test(tail) && /^[A-Za-z]+/.test(head)
           && (head.match(/^[A-Za-z]+/)[0].length >= 3
             || token.includes('.'))))) return `${tail} ${head}`;
-  if (/[—–]$/.test(tail) && /^[\p{L}\p{N}]/u.test(head) && !/^\s/.test(text)) return `${tail} ${head}`;
+  if (/ [—–]$/.test(tail) && /^[\p{L}\p{N}]/u.test(head) && !/^\s/.test(text)) return `${tail} ${head}`;
   if (/(?:^|\n)\s*(?:[-*+]|\d+[.)])\s+\S/.test(tail) && /^(?:[-*+]\s|\d+[.)]\s)/.test(head) && !/^\s/.test(text)) return `${tail}\n${head}`;
   if (/(?:^|\n)\s*[-*+]$/.test(tail) && /^[\p{L}\p{N}]/u.test(head) && !/^\s/.test(text)) return `${tail} ${head}`;
   if (/\.(?:txt|pdf|py|js|html|css|json|csv|md|docx|xlsx|png|jpg|jpeg|zip)$/i.test(token) && /^[A-Za-z]{3,}/.test(head) && !/^\s/.test(text)) return `${tail} ${head}`;

@@ -51,15 +51,20 @@ def test_spoken_fraction_remainder_mod():
 def test_spoken_gst_and_interest():
     from backend.instant_commands import parse_instant_command as parse
 
-    assert parse("18% gst on 1000")["expression"] == "(18/100)*(1000)"
-    assert parse("gst on 1000 at 18 percent")["expression"] == \
-        "(18/100)*(1000)"
+    # P51B89-A: structured gst/interest plans (executor answers
+    # GST 180/total 1180; simple 2400; compound 2597.12).
+    assert parse("18% gst on 1000") == {
+        "command": "gst_calc", "rate": 18.0, "amount": 1000.0}
+    assert parse("gst on 1000 at 18 percent") == {
+        "command": "gst_calc", "rate": 18.0, "amount": 1000.0}
     assert parse(
         "simple interest on 10000 at 8 percent for 3 years"
-    )["expression"] == "(10000)*(8/100)*(3)"
+    ) == {"command": "interest_calc", "kind": "simple",
+          "principal": 10000.0, "rate": 8.0, "years": 3.0}
     assert parse(
         "compound interest on 10000 at 8 percent for 3 years"
-    )["expression"] == "(10000)*((1+(8/100))**(3))-(10000)"
+    ) == {"command": "interest_calc", "kind": "compound",
+          "principal": 10000.0, "rate": 8.0, "years": 3.0}
     assert parse("gst on everything") is None
     assert parse("simple interest is nice") is None
 

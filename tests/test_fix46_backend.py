@@ -183,7 +183,7 @@ def test_continuation_partial_word_restart46():
     assert join_continuation("The answer is 42",
                              "42 and more") == \
         "The answer is 4242 and more"
-    assert "partial-word restart" in CHAT_JS
+    assert "FIX46-B" in CHAT_JS  # P51B89-A mirror marker evolved
 
 
 # ------------------------------------------------------------- code

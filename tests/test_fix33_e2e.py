@@ -142,7 +142,7 @@ def test_frontend_candidate_wired():
     js = (FE / "js/features/chat/instant_commands.js").read_text(
         encoding="utf-8")
     for marker in ("FIX33-E2E", "good ?night", "thanks a lot",
-                   "(?:dark|light) theme", "table of [0-9]",
+                   "(?:dark|light) theme", "table (?:of )?[0-9]",
                    "prime numbers", "spell [a-z]",
                    "reverse[:", "uppercase|lowercase",
                    "count words in", "days in (?:january",

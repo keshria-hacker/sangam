@@ -36,7 +36,9 @@ const CANDIDATE_RE = new RegExp(
   // nothing offline) even though the backend handles them.
   + '|(?:set (?:a )?timer|timer)(?: for)? (?:[0-9]{1,4}|[a-z]+(?:[ -][a-z]+){0,3})'
   + '\\s*(?:seconds?|secs?|minutes?|mins?|hours?|hrs?)'
-  // FIX43-B: timer with a stated task ("…to check the oven").
+  // P51B89-A compound span
+  + '(?:\\s+(?:and\\s+)?[0-9]{1,4}\\s*(?:seconds?|minutes?|hours?))?'
+  // FIX43-B timer task
   + '(?:\\s+(?:to|for)\\s+.+)?'
   + '|(?:speak|read) (?:replies|responses|answers) aloud(?: by default)?'
   + '|speak replies|turn on spoken replies|spoken replies on'
