@@ -1,5 +1,8 @@
 # Sangam changelog
 
+## Phase 51 batch 57 (2026-12-21, no ZIP — deadline 2026-12-21 18:00 IST)
+A-G: remaining maha shaankhha dictation variants, plain restore-choice words, canvas/iframe/audio default leak closed (design-preview widths kept), garbage wait_for_backend guard, Linear/Jira/Trello/Asana/ClickUp/Airtable POSTs ask, 122 docs re-based, verification probe 14/14 (snake 3/3 compiles, finish=stop x3). Tabs 368 PASS 0 FAIL, journeys 14/14, frozen fresh-copy first-open re-proved. First-load 454,007/455,000 (993B headroom). Counts 729/4/0.
+
 ## Phase 51 batch 56 (2026-12-21, no ZIP — deadline 2026-12-21 18:00 IST)
 A-G: shaankhhaa maha dictation variants, plain diagnose-step words, img/video default leak closed, garbage pick_port guard, GitLab/Notion publish POSTs ask, 122 docs re-based, verification probe 13/14 (snake 2/3 compiles, finish=stop x3). Tabs 368 PASS 0 FAIL, journeys 14/14, frozen fresh-copy first-open re-proved. First-load 453,949/455,000 (1,051B headroom). Counts 729/4/0.
 
