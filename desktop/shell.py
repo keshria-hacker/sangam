@@ -826,6 +826,10 @@ def _tasklist_has_pid(csv_text: str, pid: int) -> bool:
     (and any memory-usage number containing 123), so a dead owner's
     lock looked alive forever and Sangam would attach to nothing.
     """
+    # P51B61-D: garbage csv_text (bytes/int/list from a torn
+    # probe) raised TypeError; treat as no match.
+    if not isinstance(csv_text, str):
+        return False
     for row in csv.reader(io.StringIO(csv_text)):
         if len(row) >= 2 and row[1].strip() == str(pid):
             return True
