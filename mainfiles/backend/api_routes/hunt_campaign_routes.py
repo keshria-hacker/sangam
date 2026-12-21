@@ -667,7 +667,7 @@ async def advance_campaign(  # noqa: PLR0912, PLR0911, PLR0915 — one branch pe
             > _MAX_ADVANCE_PAYLOAD_CHARS:
         raise HTTPException(
             status_code=422,
-            detail="That is too much for one stage — split it into "
+            detail="That is too much for one step — split it into "
             "smaller parts and try again")
     if campaign_id in _ADVANCING:
         raise HTTPException(
@@ -716,7 +716,7 @@ async def _advance_claimed(db, campaign, payload, user):  # noqa: PLR0912, PLR09
         raise HTTPException(
             status_code=422,
             detail="This hunt is paused — tick resume to carry on "
-                   "from its last finished stage")
+                   "from its last finished step")
     if campaign.status == "done":
         raise HTTPException(status_code=422,
                             detail="This hunt is already finished, so it cannot move on")
@@ -740,7 +740,7 @@ async def _advance_claimed(db, campaign, payload, user):  # noqa: PLR0912, PLR09
         endpoints = data.get("endpoints") or []
         if not isinstance(endpoints, list):
             raise HTTPException(status_code=422,
-                                detail="The endpoints need to be a list — check that "
+                                detail="The places to check need to be a list — check that "
                                 "part and try again")
         if len(endpoints) > _MAX_ENDPOINTS_PER_ADVANCE:
             raise HTTPException(
@@ -782,8 +782,8 @@ async def _advance_claimed(db, campaign, payload, user):  # noqa: PLR0912, PLR09
         return await _campaign_detail(db, campaign)
 
     if target == "analyze":
-        note = str(data.get("note") or "allowed area reviewed; "
-                                        "places ranked for the hunt.")
+        note = str(data.get("note") or "allowed area looked over; "
+                                        "places ordered for the hunt.")
         await _record_stage(db, campaign, target, f"analyze: {note}")
         return await _campaign_detail(db, campaign)
 
