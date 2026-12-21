@@ -1163,7 +1163,8 @@ async def set_agent_share(agent_id: str, payload: ShareIn,
     if visibility not in SHARE_VISIBILITIES:
         raise HTTPException(
             status_code=422,
-            detail=f"visibility must be one of {sorted(SHARE_VISIBILITIES)}")
+            detail="That sharing choice is not supported. "
+            "Choose who can see this agent.")  # P51B62-B plain words
     shown_once: dict = {}
 
     async def _produce():

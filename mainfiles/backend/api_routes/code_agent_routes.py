@@ -224,7 +224,8 @@ async def code_agent_run(payload: CodeAgentIn, db: AsyncSession = Depends(get_db
     permission_mode = (payload.permission_mode or "ask").strip().lower()
     if permission_mode not in PERMISSION_MODES:
         raise HTTPException(status_code=422, detail=(
-            f"permission_mode must be one of {list(PERMISSION_MODES)}"))
+            "That permission choice is not supported. "
+            "Choose how much the code agent may do."))  # P51B62-B
     if permission_mode == "plan" and (payload.lifecycle or mode != "build"):
         raise HTTPException(status_code=422, detail=(
             "Plan permission mode applies to plain build runs; "
