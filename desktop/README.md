@@ -253,7 +253,11 @@ Useful flags: `--lan` / `--no-lan` (phone linking, same decision as
   `SANGAM_BACKEND_HANG_SECONDS`, 30–900, or `0` to turn the hang
   check off) — the window restarts it (up to 3 times) and
   says so plainly if it cannot. The build script also runs the
-  built app's own start check before it says Done.
+  built app's own start check before it says Done. Closing
+  Sangam stops its background service, and anything that
+  service itself started (a sandbox, a local engine) is
+  stopped with it — even if the service had already died —
+  so no leftover keeps holding your data or the port.
 - Links that leave Sangam open in your browser **only when you click
   them**. Sangam itself never opens a browser, and if the desktop
   window package is missing the shell stops with a plain message
