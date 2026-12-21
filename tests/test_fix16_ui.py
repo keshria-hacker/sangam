@@ -71,7 +71,7 @@ def test_hint_never_overlaps_the_control_above():
 
 
 def test_more_menu_anchors_to_its_trigger_on_desktop():
-    assert "FIX16-UI: anchor the menu to its trigger" in CHAT
+    assert "FIX16-UI: anchor to the trigger on desktop" in CHAT  # P51B89-C
     assert "window.innerWidth >= 641" in CHAT
     assert "btnRect.left - hostRect.left" in CHAT
     # Phones keep the right-edge sheet: inline offsets cleared.

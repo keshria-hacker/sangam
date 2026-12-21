@@ -44,10 +44,8 @@ def test_model_menu_opens_with_selected_visible():
 
 
 def test_rename_field_on_row_rhythm():
-    assert ".chat-item:has(.chat-rename-input){padding-block:2px;}" \
-        in STYLE
-    assert ".chat-item .chat-rename-input{flex:none;width:100%;" \
-        "height:32px;" in STYLE
+    assert ".chat-item:has(.chat-rename-input){padding-block:var(--space-1);}" in STYLE  # P51B89-C: 2px tokenised
+    assert ".chat-item .chat-rename-input{flex:none;width:100%;height:32px;" in STYLE  # P51B89-C
 
 
 def test_search_inputs_fill_their_field():

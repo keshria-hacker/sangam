@@ -55,7 +55,7 @@ def test_everyday_tools_truthful_states():
     assert 'data-ev-focus-clock aria-live' not in life
     assert 'role="timer"' in life
     # Split bill names unread lines instead of dropping them silently.
-    assert "could not be read and were left out" in life
+    assert "could not be read and ${skipped.length === 1 ? 'was' : 'were'} left out" in life  # P51B89-C: grammar-aware
     # QR: named canvas, no blank download.
     assert 'role="img"' in life and "data-ev-qr-ready" not in life
     assert "evQrReady" in life

@@ -78,7 +78,7 @@ def test_whole_look_every_key_has_a_control():
                     studio.index("function renderDesignGroups")]
     page = (FE / "js/features/settings/settings_page.js").read_text(
         encoding="utf-8")
-    sliders = {"fontSize", "uiScale", "chatBackgroundOpacity"}
+    sliders = {"fontSize", "uiScale", "chatBackgroundOpacity", "chatBackgroundBlur"}  # P51B89-C: blur slider in Background artwork
     # Background artwork has its own picture picker below the groups;
     # assistantBubble is the recorded transparent-output note, not a
     # control (replies are always on the background by owner law).

@@ -90,7 +90,7 @@ def test_slide_thumb_real_button():
     assert 'aria-label="Slides. Drag to reorder, or use the arrow buttons on each slide."' in slides
     css = _read("css/surfaces.css")
     assert ".slide-thumb-main{display:block; width:100%;" in css
-    assert ".slide-thumb-main:focus-visible{outline:2px solid var(--accent);" in css
+    assert ".slide-thumb-main:focus-visible{outline:2px solid var(--focus-ring);" in css  # P51B89-C: focus token
     hub = _read("js/features/create/hub.js")
     assert "drag slides to reorder (or use the arrow buttons)" in hub
     assert "double-click text to type (or press Enter on it)" in hub

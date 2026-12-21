@@ -64,7 +64,7 @@ def test_save_as_prompt_fires_once():
 
 
 def test_followup_chips_not_stale_or_double_sent():
-    body = CHAT.split("async function loadFollowupChips")[1][:2600]
+    body = CHAT.split("async function loadFollowupChips")[1][:4200]  # P51B89-C: guard moved deeper
     assert "getMessages().at(-1) !== last" in body
     assert "typeof text === 'string'" in body
     assert "chip.disabled = true" in body

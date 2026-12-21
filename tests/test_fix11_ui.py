@@ -52,8 +52,8 @@ def test_field_borders_meet_nontext_contrast():
     assert ".composer{border-color:var(--border-control" in block
     assert ".switch-track{border-color:var(--border-control" in block
     # Custom-theme editor exposes the token in plain words.
-    tokens = read("js/shared/theme_tokens.js")
-    assert "'--border-control', label: 'Field border'" in tokens
+    tokens = read("js/shared/theme_tokens_catalogue.js")  # P51B89-C: labels split out
+    assert "name: '--border-control', label: 'Field border'" in tokens
 
 
 def test_selected_rows_have_a_visible_line():

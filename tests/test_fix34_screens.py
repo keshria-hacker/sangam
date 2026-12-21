@@ -70,8 +70,8 @@ def test_inputmode_semantics():
     surf = _read("js/shared/surface.js")
     assert "step && step !== '1' ? 'decimal' : 'numeric'" in surf
     assert "field.setAttribute('inputmode', type);" in surf
-    assert r"/\burl\b|server address|website/i.test(hint)" in surf
-    assert r"/e-?mail/i.test(hint)" in surf
+    assert r"/\burl\b|server address|websites?|web address/i.test(hint)" in surf  # P51B89-C
+    assert r"/e-?mail/i.test(hint)" in surf  # P51B89-C: unchanged, still pinned
 
 
 def test_duplicate_headings_gone():

@@ -46,7 +46,7 @@ def test_pack_and_prompt_card_controls_named_per_item():
     lib = _read("js/features/library/library.js")
     assert 'aria-label="Pin version for ${escapeHtml(p.name)} pack"' in lib
     assert 'aria-label="Unpin ${escapeHtml(p.name)} pack"' in lib
-    assert 'aria-label="Use prompt ${escapeHtml(p.title)} in chat"' in lib
+    assert 'aria-label="Use in chat: prompt ${escapeHtml(p.title)}"' in lib  # P51B89-C
     assert 'aria-label="Copy prompt ${escapeHtml(p.title)}"' in lib
     assert 'aria-label="Edit prompt ${escapeHtml(p.title)}"' in lib
     assert 'aria-label="Delete prompt ${escapeHtml(p.title)}"' in lib
@@ -79,7 +79,7 @@ def test_agent_card_actions_named_per_agent_and_roving():
 def test_static_template_cards_named_and_roving():
     lib = _read("js/features/library/library.js")
     assert 'aria-label="Copy template ${escapeHtml(t.name)}"' in lib
-    assert 'aria-label="Use template ${escapeHtml(t.name)} in chat"' in lib
+    assert 'aria-label="Use in chat: template ${escapeHtml(t.name)}"' in lib  # P51B89-C
     assert "data-tpl-action" in lib
 
 

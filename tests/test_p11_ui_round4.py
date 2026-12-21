@@ -42,7 +42,8 @@ def test_auth_overlay_really_is_modal():
 
 def test_artwork_url_clamps_to_existing_variant():
     manifest = _read("js/shared/artwork.js")
-    assert "widths.find((w) => w >= width)" in manifest
+    core = _read("js/shared/artwork_core.js")  # P51B89-C: logic split out
+    assert "widths.find((w) => w >= width)" in core
     generator = (ROOT / "scripts" / "prepare_artwork.py").read_text(encoding="utf-8")
     assert "widths.find((w) => w >= width)" in generator
     # every artwork id x every picker/poster request width resolves to a file
@@ -100,8 +101,8 @@ def test_template_preview_never_shows_raw_json():
 
 def test_comfortable_pickers_and_labels():
     css = _read("css/style.css")
-    assert "--text-label:11px" in css
-    picker = re.search(r"\.studio-picker\{([^}]*)\}", css).group(1)
+    assert "--text-label:calc(11px*var(--u))" in css  # P51B89-C: ui-scale aware
+    picker = re.search(r"(?m)^\.studio-picker\{([^}]*)\}", css).group(1)  # P51B89-C: not the sp- override
     assert "flex:0 0 auto" in picker and "min-width:2.75em" in picker
 
 

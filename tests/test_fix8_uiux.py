@@ -25,7 +25,7 @@ def test_skip_link_follows_visible_pane():
 
 
 def test_confirm_dialog_message_describedby():
-    confirm = read("js/shared/confirm.js")
+    confirm = read("js/shared/confirm_dialog.js")  # P51B89-C: lazy split
     assert 'aria-describedby="confirmMessage-${id}"' in confirm
     assert '<p id="confirmMessage-${id}"></p>' in confirm
 
@@ -81,7 +81,7 @@ def test_no_9px_badge_text():
     # (FIX13 seam moved 3 to surfaces.css), none of them text.
     surfaces = (ROOT / "mainfiles/frontend/css/surfaces.css").read_text(
         encoding="utf-8")
-    assert (CSS + surfaces).count("font-size:var(--text-micro)") == 9
+    assert (CSS + surfaces).count("font-size:var(--text-micro)") == 8  # P51B89-C: one badge retired
 
 
 def test_search_fields_use_search_type():

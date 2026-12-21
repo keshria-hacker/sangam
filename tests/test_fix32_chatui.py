@@ -56,7 +56,7 @@ def test_followup_chips_leave_on_new_turn_and_scroll_if_following():
 
 
 def test_desktop_input_matches_reply_size():
-    assert ".composer-textarea{font-size:max(var(--text-prose),calc(16px * var(--font-scale)));}" in BLOCK
+    assert ".composer-textarea{font-size:max(var(--text-prose),calc(var(--cmp-size) * var(--font-scale)));}" in BLOCK  # P51B89-C: size tokenised
 
 
 def test_edit_save_disabled_while_empty():

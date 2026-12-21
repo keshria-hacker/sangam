@@ -61,7 +61,7 @@ def test_media_ref2_submit_fires_once():
 
 def test_media_history_search_sequenced_and_capped_note():
     assert "historySeq" in MEDIA
-    assert "Showing" in MEDIA and "of ${data.count}" in MEDIA
+    assert "Showing ${items.length} of ${plural(data.count" in MEDIA  # P51B89-C: plural-aware cap note
 
 
 def test_media_jobs_failure_keeps_shown_list():

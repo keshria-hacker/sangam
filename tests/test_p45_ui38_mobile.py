@@ -82,7 +82,7 @@ def test_files_default_sort_customization():
 
 
 def test_mobile_library_files_code_targets_44px():
-    assert ".btn-primary.btn-sm,.btn-secondary.btn-sm,.btn-danger.btn-sm{min-height:44px" in CSS
+    assert ".btn-primary.btn-sm,.btn-secondary.btn-sm,.btn-danger.btn-sm,.btn{min-height:44px" in CSS  # P51B89-C: .btn joined
     assert ".files-workspace :is(select,input:not([type=\"checkbox\"])){min-height:44px" in CSS
     assert ".code-agent .ca-tdd,.code-agent .ca-lifecycle{min-height:44px" in CSS
     assert ".files-workspace summary{min-height:44px" in CSS

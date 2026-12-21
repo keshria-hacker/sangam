@@ -78,7 +78,7 @@ def test_status_pills_sentence_case_readable():
     assert ".doc-pill { font-size: var(--text-xs);" in CSS
     assert ".provider-health{font-size:var(--text-xs);" in CSS
     models = _read("js/features/models/models.js")
-    for plain in ("Cooling down", "Checking again", "Hourly limit used"):
+    for plain in ("Checking connection", "Status unavailable", "Sangam picks for you"):  # P51B89-C: health pill retired, statusLabel plain
         assert plain in models
     assert "Circuit open" not in models
     assert ">cooldown</span>" not in models
@@ -86,7 +86,7 @@ def test_status_pills_sentence_case_readable():
 
 def test_diagnostics_trigger_names_its_dialog():
     home = _read("js/features/home/home.js")
-    assert 'aria-controls="docDiagDialog"' in home
+    assert "trigger.setAttribute('aria-controls', 'docDiagDialog');" in home  # P51B89-C: set in JS
     assert "dialog.id = 'docDiagDialog';" in home
 
 

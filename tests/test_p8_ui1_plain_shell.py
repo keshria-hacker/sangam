@@ -66,16 +66,16 @@ def test_knowledge_library_plain_labels():
 
 def test_settings_section_plain_labels():
     page = _read("features/settings/settings_page.js")
-    assert "label: 'Appearance'" in page and "label: 'Theme Studio'" not in page
+    assert "label: 'Design your Sangam'" in page and "label: 'Theme Studio'" not in page  # P51B89-C: Appearance category, Design section
     assert "label: 'Search tuning'" in page
     assert "label: 'Models for this computer'" in page
-    assert "label: 'One key for models'" in page
+    assert "label: 'Model gateway (optional)'" in page  # P51B89-C: renamed plain
     assert "label: 'Automatic model choice'" in page
     assert "label: 'Connection check'" in page
     assert "label: 'Model score checks'" in page
     schema = _read("shared/settings_schema.js")
     assert "Theme Studio below" not in schema
-    assert "Appearance section below" in schema
+    assert "Appearance section below" in schema or "in Appearance below" in schema  # P51B89-C
 
 
 def test_picker_current_workspace_all_features_search():

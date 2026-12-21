@@ -71,7 +71,8 @@ def test_reference_segments_plain_and_match_chips():
     assert 'data-ref-kind="mcp_server" aria-pressed="false" aria-label="Catalogue kind: Tool servers">Tool servers<' in LIB
     assert 'data-ref-kind="llm_pattern" aria-pressed="false" aria-label="Catalogue kind: AI patterns">AI patterns<' in LIB
     assert ">MCP servers</button>" not in LIB
-    assert "Reference entries for tool servers and AI patterns." in FEAT
+    cat = (ROOT / "mainfiles/frontend/js/features/tabs/features_catalogue.js").read_text(encoding="utf-8")  # P51B89-C: split out
+    assert "Reference entries for tool servers and AI patterns." in cat
 
 
 def test_extension_plain_name_strips_hyphenated_pack_prefix():
