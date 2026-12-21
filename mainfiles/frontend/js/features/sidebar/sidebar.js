@@ -342,6 +342,12 @@ async function renameChat(chatId, newTitle) {
 }
 
 async function archiveChat(chatId, archived) {
+  // P51B81-A: archive mid-reply hid the chat being written to.
+  if (archived && getIsGenerating() && chatId === getActiveChatId()) {
+    showToast({ type: 'info', title: 'Wait for this reply to finish',
+      message: 'Press Stop first, then archive this chat.' });
+    return;
+  }
   try {
     await apiFetch(`/chats/${encodeURIComponent(chatId)}/archive`, {
       method: 'PUT', headers: { 'Content-Type': 'application/json' },
@@ -352,6 +358,10 @@ async function archiveChat(chatId, archived) {
     historySearch.chats = historySearch.chats.filter((chat) => chat.id !== chatId);
     renderChatHistory(elements.searchChats?.value || '');
     showToast({ type: 'success', title: archived ? 'Conversation archived' : 'Conversation restored' });
+    // P51B81-A: archived open chat stayed open but invisible.
+    if (archived && getActiveChatId() === chatId) {
+      await callChatModule('startNewChat');
+    }
     await loadChatList();
   } catch (error) {
     showToast({ type: 'error', title: 'Could not update the archive', message: error.message });
@@ -535,6 +545,8 @@ function startInlineRename(chatId) {
   }
 
   input.addEventListener('keydown', function(e) {
+    // P51B81-A: IME Enter/Escape must not finish the rename.
+    if (e.isComposing || e.keyCode === 229) return;
     if (e.key === 'Enter') { e.preventDefault(); finish(true); }
     if (e.key === 'Escape') { e.preventDefault(); finish(false); }
   });
