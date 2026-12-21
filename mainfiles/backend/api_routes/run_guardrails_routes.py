@@ -93,7 +93,8 @@ async def create_budget(payload: BudgetIn, db: AsyncSession = Depends(get_db),
                         user=Depends(get_current_user)):
     if payload.scope not in BUDGET_SCOPES:
         raise HTTPException(status_code=422,
-                            detail=f"scope must be one of {BUDGET_SCOPES}")
+                            detail="That budget scope is not supported. "
+                            "Choose what this budget covers.")  # P51B63-B
     scope_id = "" if payload.scope == "global" else payload.scope_id.strip()
 
     async def _produce():

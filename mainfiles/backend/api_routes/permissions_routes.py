@@ -69,7 +69,8 @@ async def set_tool_permission(tool: str, payload: ToolChoiceIn,
     if payload.choice not in TOOL_PERMISSION_CHOICES:
         raise HTTPException(
             status_code=422,
-            detail=f"choice must be one of {list(TOOL_PERMISSION_CHOICES)}")
+            detail="That permission choice is not supported. "
+            "Choose how this tool may run.")  # P51B63-B plain words
     # FIX5-REL: reserve before upsert so concurrent writes cannot
     # both insert; collapse any duplicates already stored so the
     # one-row-per-(user, tool) contract heals on the next write.
