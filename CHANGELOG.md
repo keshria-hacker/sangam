@@ -1,5 +1,6 @@
 # Sangam changelog
 
+- P51B91: first-load reclaim, percent/voice, settings search, frozen data, DBCS, verification.
 - P51B90: rupees/UI pins/verification clusters; A/D/F blocked.
 - P51B89: spoken/Speak/settings/UI pins/CELL/verification; D blocked; first-load 454,841.
 - P51B88: agents/models/settings/sheet/verification; D blocked; first-load 454,745.

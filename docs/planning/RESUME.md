@@ -1,3 +1,6 @@
+## Phase 51 batch 91 (2026-12-22, perfect existing, deadline today after 21:00 IST, no push/ZIP)
+A first-load reclaim 454,841->452,866 + Ollama probe slash; B percent/GST/discount/dictation compounds; C settings search dead ends probe 27/27; D frozen backend data files missing fixed, frozen personas/presets/packs pass; F DBCS, tabs verifier Speak, tabs 368 journeys 14/14 docs 943 MD; G 498 files 1,564 pass/5 fail(4 flake). Seam 29 passed. Counts 729/4/0. Records P51B91-A..G.md.
+
 ## Phase 51 batch 90 (2026-12-22, perfect existing, deadline today after 21:00 IST, no push/ZIP)
 B rupaya/invoice rupees defects all surfaces; C UI pins 8 fixed 39 passed; G B89 remaining 25 stale fixed 168/0. A/D/F BLOCKED system safety awaiting owner yes. Seam 19 passed, first-load 454,841/455,000. Counts 729/4/0. Records P51B90-B/C/G.md.
 
