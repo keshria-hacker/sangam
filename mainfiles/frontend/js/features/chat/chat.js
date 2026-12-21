@@ -2287,7 +2287,16 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
 
   function completePendingDraft(id) {
     if (!id) return;
+    // P51B79-A: success also drops a stored draft holding the
+    // exact sent text, so reload cannot resurrect the prompt.
+    const done = pendingSubmittedDraft?.id === id
+      ? pendingSubmittedDraft : null;
     clearPendingDraft(id);
+    if (done && composerDrafts.get(done.chatId)?.text === done.text
+        && elements.messageInput?.value !== done.text) {
+      composerDrafts.delete(done.chatId);
+      scheduleDraftSnapshot();
+    }
     if (restoredPendingDraft?.id === id) {
       const storedDraft = composerDrafts.get(restoredPendingDraft.chatId);
       if (storedDraft?.text === restoredPendingDraft.text) {
@@ -3989,6 +3998,12 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       { skipModelTools: skipTools, toolNames, webSearch });
 
     if (!clearSentDraft()) elements.messageInput.value = '';
+    // P51B79-A: sent words live in pending, not the unsent draft;
+    // the stored copy resurrected the prompt on reload. Drop it.
+    if (composerDrafts.get(originChatId)?.text === draft) {
+      composerDrafts.delete(originChatId);
+    }
+    scheduleDraftSnapshot();
     projectSource = undefined;
     replyMediaChoice = undefined;
     if (isPinned) resetMessageTools();
