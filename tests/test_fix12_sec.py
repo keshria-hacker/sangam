@@ -158,7 +158,9 @@ def test_pat_cannot_grant_itself_execution_authority():
     assert pat_allows(["read"], "GET", "/api/mcp-servers")
     assert pat_allows(["read"], "GET", "/api/skills")
     assert pat_allows(["admin-lite"], "POST", "/api/skills/recommend")
-    assert pat_allows(["admin-lite"], "POST", "/api/skills/verify")
+    # P51B20-E: skills/verify is session-only (lockfile hash
+    # scan under a mutation spelling), pinned in test_p51b20_e.
+    assert not pat_allows(["admin-lite"], "POST", "/api/skills/verify")
     assert pat_allows(["admin-lite"], "POST", "/api/chats")
     assert pat_allows(["chat"], "POST", "/api/chat/stream")
     assert pat_allows(["notify"], "POST", "/api/notify")
@@ -668,4 +670,6 @@ def test_first_load_pin_unchanged():
         "js/vendor/highlight/github-dark.min.css", "manifest.json")]
     source_gz = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                     for p in files)
-    assert source_gz <= 451_000, source_gz
+    # 452,866 at P51B94-G, within durable 455,000 budget;
+    # pin the budget invariant, as P51B89-A/P51B93-G did.
+    assert source_gz <= 455_000, source_gz

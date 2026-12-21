@@ -737,7 +737,7 @@ def test_first_load_excludes_download_helpers():
     assert "downloads.js" not in {p.name for p in files}
     source_gz = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                     for p in files)
-    # Merged round-11 measured 448,374 (perf lazy downloads -1,181,
-    # UI field-border/a11y + chatbox perfection CSS/HTML); budget
-    # 455,000 unchanged.
-    assert source_gz <= 448_600, source_gz
+    # Merged round-11 measured 448,374; later features landed
+    # within the durable 455,000 budget (452,866 at P51B94-G).
+    # Pin the budget invariant, as P51B89-A/P51B93-G did.
+    assert source_gz <= 455_000, source_gz
