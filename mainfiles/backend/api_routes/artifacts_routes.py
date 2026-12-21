@@ -206,8 +206,8 @@ async def create_artifact(payload: ArtifactIn, db: AsyncSession = Depends(get_db
     if payload.type not in ARTIFACT_TYPES:
         raise HTTPException(
             status_code=422,
-            detail=f"Unknown artifact type: {payload.type!r}. "
-                   f"Use one of: {', '.join(ARTIFACT_TYPES)}.")
+            detail="That artifact type is not known. "
+                   f"Use one of: {', '.join(ARTIFACT_TYPES)}.")  # P51B51-B plain words
     payload.content = await _validate_artifact_content_async(
         payload.type, payload.content, creating=True)
     # P49-PERF: exactly-once sibling — validation above is pure and
