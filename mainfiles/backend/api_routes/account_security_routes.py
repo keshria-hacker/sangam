@@ -204,7 +204,7 @@ async def revoke_api_token(
         )
     )
     if row is None:
-        raise HTTPException(status_code=404, detail="API token not found")
+        raise HTTPException(status_code=404, detail="That access key could not be found.")
     if row.revoked_at is None:
         row.revoked_at = datetime.now(UTC)
         await db.commit()
