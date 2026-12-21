@@ -101,7 +101,7 @@ async def cancel_durable_task(task_id: str,
     if not await cancel_task(db, task_id=task_id, user_id=user.id):
         raise HTTPException(
             status_code=409,
-            detail=f"task in status {row.status!r} cannot be cancelled")
+            detail="This task cannot be cancelled now.")  # P51B52-B plain words
     row = await get_task(db, task_id=task_id, user_id=user.id)
     return task_out(row)
 
@@ -116,7 +116,7 @@ async def retry_durable_task(task_id: str,
     if not await retry_task(db, task_id=task_id, user_id=user.id):
         raise HTTPException(
             status_code=409,
-            detail=f"task in status {row.status!r} cannot be retried")
+            detail="This task cannot be retried now.")  # P51B52-B plain words
     row = await get_task(db, task_id=task_id, user_id=user.id)
     return task_out(row)
 
