@@ -36,7 +36,7 @@ local model, your own provider keys, or no model at all.
   **Phase 51 is now in progress** (features working perfect first,
   then fuller customization — see
   [`docs/planning/PHASE51-PLAN.md`](docs/planning/PHASE51-PLAN.md);
-  batches 1–80 merged at `435923be9` (batches 1–79 merged at `b7c8160eb`; batches 1–78 merged at `650770afb`; batches 1–77 merged at `3c5d73002`; batches 1–76 merged at `c1747cf43`; batches 1–75 merged at
+  batches 1–81 merged at `9cde139c5` (batches 1–80 merged at `435923be9`; batches 1–79 merged at `b7c8160eb`; batches 1–78 merged at `650770afb`; batches 1–77 merged at `3c5d73002`; batches 1–76 merged at `c1747cf43`; batches 1–75 merged at
   `f3e50793a`, the delivered ZIP head), including the desktop hang
   fix at `7e9753a6` after the owner's Windows white-screen /
   "not responding" photo — fixed in code, **Windows retest is
@@ -54,6 +54,14 @@ local model, your own provider keys, or no model at all.
   budget, tabs verifier 368 PASS. Customer journeys with a small local
   model were 12/14 on the final run; the 2 failures passed on a second run
   and are recorded as small-model variance, not hidden.
+- Batch 81 evidence, stated plainly: A/B/D/F merged (C+E
+  blocked awaiting owner approval, no edits), seam 38 passed,
+  first-load 453,883 / 455,000 B gzipped (1,117 B headroom),
+  docs 908 MD 0 broken links (batch 82-F re-audit at
+  `9cde139c5`), tabs verifier 212/212 timing-assert runs then
+  368 PASS quiet, journeys 13/14 first run then rerun 14/14,
+  198 JS files, 1,423 test files at base HEAD (batch 82-F
+  count; 1,419 at batch 81).
 - Batch 80 evidence, stated plainly: A/B/D/F merged (C+E
   blocked awaiting owner approval, no edits), seam 30 passed,
   first-load 453,668 / 455,000 B gzipped (1,332 B headroom),

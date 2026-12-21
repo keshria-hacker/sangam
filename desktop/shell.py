@@ -717,17 +717,87 @@ def start_backend(root: Path, *, host: str, port: int, popen: Callable = subproc
             getattr(subprocess, "CREATE_NO_WINDOW", 0)
             | getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0x00004000)
         )
+    log_fh = None
     if is_frozen():
-        log_path = ensure_data_dirs(root) / "logs" / "desktop-backend.log"
         try:
-            if log_path.exists() and log_path.stat().st_size > 5_000_000:
-                log_path.write_bytes(b"")  # simple cap, newest run matters
+            log_path = ensure_data_dirs(root) / "logs" / "desktop-backend.log"
+            try:
+                if log_path.exists() and log_path.stat().st_size > 5_000_000:
+                    log_path.write_bytes(b"")  # simple cap, newest run matters
+            except OSError:
+                pass
+            log_fh = log_path.open("ab")
+            kwargs["stdout"] = log_fh
         except OSError:
-            pass
-        log_fh = log_path.open("ab")  # lives with the child process
-        kwargs["stdout"] = log_fh
+            # P51B82-D: an unwritable log (disk full, locked
+            # folder) must not kill the launch — the backend
+            # can still serve; its output is discarded instead
+            # of crashing first open (probed: open raised).
+            kwargs["stdout"] = subprocess.DEVNULL
         kwargs["stderr"] = subprocess.STDOUT
-    return popen(cmd, **kwargs)
+    try:
+        proc = popen(cmd, **kwargs)
+    finally:
+        # P51B82-D: the child holds its own duplicate of the
+        # log handle; the parent's copy leaked one handle per
+        # spawn/restart and (Windows) kept the log locked
+        # against the next run's cap-truncate.
+        if log_fh is not None:
+            with contextlib.suppress(Exception):
+                log_fh.close()
+    # P51B82-D: remember this spawn's tree identity on the
+    # handle itself. After the leader exits, getpgid(pid)
+    # can no longer prove the group was ours, yet its
+    # children may still hold the port/data — stop_backend
+    # needs the spawn-time fact, not a post-mortem guess.
+    with contextlib.suppress(Exception):
+        proc._sangam_owned_tree = True
+        if os.name != "nt":
+            proc._sangam_pgid = proc.pid
+    return proc
+
+
+def _group_alive(group: int) -> bool:
+    """Any non-zombie process left in a POSIX process group?
+
+    killpg(group, 0) alone answers for zombies too; a killed
+    grandchild reparented to an init that has not reaped it
+    yet would look alive forever. /proc, when present, lets
+    zombies count as the dead they are (P51B82-D)."""
+    try:
+        entries = os.listdir("/proc")
+    except OSError:
+        entries = None
+    if entries is not None:
+        for name in entries:
+            if not name.isdigit():
+                continue
+            try:
+                with open(f"/proc/{name}/stat", "rb") as fh:
+                    stat = fh.read().decode("utf-8", "replace")
+                fields = stat.rsplit(")", 1)[1].split()
+                # fields: state ppid pgrp ...
+                if int(fields[2]) == group and fields[0] != "Z":
+                    return True
+            except (OSError, ValueError, IndexError):
+                continue
+        return False
+    try:
+        os.killpg(group, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:
+        return True  # exists but not ours to signal: alive
+    return True
+
+
+def _wait_group_empty(group: int, deadline: float) -> bool:
+    while True:
+        if not _group_alive(group):
+            return True
+        if time.monotonic() >= deadline:
+            return not _group_alive(group)
+        time.sleep(0.05)
 
 
 def stop_backend(proc, timeout: float = 5.0) -> None:
@@ -737,8 +807,21 @@ def stop_backend(proc, timeout: float = 5.0) -> None:
     (start_backend), so signal the GROUP — terminate() alone left
     backend-spawned children orphaned on the data folder. The group
     is only signalled when the child really leads it (never our own
-    group). Windows: taskkill /T on the timeout path takes the tree
-    down when the backend itself will not stop."""
+    group). Windows: taskkill /T takes the tree down.
+
+    P51B82-D (probed with a real TERM-ignoring grandchild):
+    waiting only for the LEADER left that grandchild alive
+    holding the port/data — both when the leader exited
+    promptly on TERM and when it was already dead before
+    stop was called (on_closing terminates, finally stops;
+    a crashed backend's children outlive it the same way).
+    So: TERM the group, wait for the leader, then wait for
+    the GROUP to empty within the same grace, then KILL
+    whatever ignored TERM. A leader already dead still gets
+    its group mopped when start_backend marked the spawn.
+    Windows likewise taskkills the tree even when the leader
+    exits promptly — TerminateProcess alone orphans its
+    children there too."""
     if proc is None:
         return
     # P51B58-D: garbage timeout raised inside wait and the
@@ -749,37 +832,85 @@ def stop_backend(proc, timeout: float = 5.0) -> None:
         # P51B66-D: nan/inf timeout raised in wait, kill skipped (probed).
         timeout = 5.0
     try:
-        if proc.poll() is not None:
-            return
         pid = getattr(proc, "pid", None)
+        owned_tree = getattr(proc, "_sangam_owned_tree", False) is True
         group = None
-        if os.name != "nt" and isinstance(pid, int) and pid > 1:
-            with contextlib.suppress(OSError):
-                if os.getpgid(pid) == pid and pid != os.getpgid(0):
-                    group = pid
+        if os.name != "nt" and isinstance(pid, int) \
+                and not isinstance(pid, bool) and pid > 1:
+            marked = getattr(proc, "_sangam_pgid", None)
+            if marked == pid and pid != os.getpgid(0):
+                group = pid  # spawn-time proof (start_backend)
+            else:
+                with contextlib.suppress(OSError):
+                    if os.getpgid(pid) == pid and pid != os.getpgid(0):
+                        group = pid
+        try:
+            leader_alive = proc.poll() is None
+        except Exception:
+            leader_alive = False
+        if not leader_alive and group is None \
+                and not (os.name == "nt" and owned_tree
+                         and isinstance(pid, int) and pid > 0):
+            return
+        deadline = time.monotonic() + timeout
         if group is not None:
             with contextlib.suppress(OSError):
                 os.killpg(group, signal.SIGTERM)
-        else:
-            proc.terminate()
-        try:
-            proc.wait(timeout=timeout)
-        except subprocess.TimeoutExpired:
+        elif leader_alive:
+            with contextlib.suppress(Exception):
+                proc.terminate()
+        leader_done = not leader_alive
+        if leader_alive:
+            try:
+                proc.wait(timeout=timeout)
+                leader_done = True
+            except subprocess.TimeoutExpired:
+                pass
+            except Exception:
+                with contextlib.suppress(Exception):
+                    leader_done = proc.poll() is not None
+        if not leader_done:
+            # Leader ignored TERM: escalate as before.
             if group is not None:
                 with contextlib.suppress(OSError):
                     os.killpg(group, signal.SIGKILL)
             elif os.name == "nt" and isinstance(pid, int) and pid > 0:
-                with contextlib.suppress(Exception):
-                    subprocess.run(
-                        ["taskkill", "/PID", str(pid), "/T", "/F"],
-                        capture_output=True, timeout=10, check=False,
-                    )
+                _taskkill_tree(pid)
             else:
-                proc.kill()
+                with contextlib.suppress(Exception):
+                    proc.kill()
             with contextlib.suppress(Exception):
                 proc.wait(timeout=timeout)
+            if group is not None:
+                _wait_group_empty(
+                    group, time.monotonic() + max(0.5, min(timeout, 5.0)))
+            return
+        # Leader is done; its children may not be (P51B82-D).
+        if group is not None and _group_alive(group):
+            if not _wait_group_empty(group, deadline):
+                with contextlib.suppress(OSError):
+                    os.killpg(group, signal.SIGKILL)
+                _wait_group_empty(
+                    group, time.monotonic() + max(0.5, min(timeout, 5.0)))
+        elif os.name == "nt" and owned_tree \
+                and isinstance(pid, int) and pid > 0:
+            # Children keep the dead leader's pid as parent;
+            # /T still finds and ends them. Only for spawns
+            # start_backend marked ours, immediately after
+            # our own terminate/wait — never a guessed pid.
+            _taskkill_tree(pid)
     except Exception:
         pass
+
+
+
+def _taskkill_tree(pid: int) -> None:
+    with contextlib.suppress(Exception):
+        subprocess.run(
+            ["taskkill", "/PID", str(pid), "/T", "/F"],
+            capture_output=True, timeout=10, check=False,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
 
 
 def run_backend_mode(argv: list[str]) -> int:
@@ -1226,6 +1357,17 @@ def _stop_hung_orphan(pid, port, *,
     except Exception:
         return False
 
+    # P51B82-D: capture the group while the proven leader
+    # lives. After it dies getpgid(pid) proves nothing, yet
+    # a TERM-ignoring child of the hung backend can still
+    # hold the port — "leader dead" alone returned True
+    # and the restart then fought that leftover.
+    group = None
+    if os.name != "nt":
+        with contextlib.suppress(OSError):
+            if os.getpgid(pid) == pid and pid != os.getpgid(0):
+                group = pid
+
     def _signal(force: bool) -> None:
         with contextlib.suppress(Exception):
             if os.name == "nt":
@@ -1237,14 +1379,15 @@ def _stop_hung_orphan(pid, port, *,
                 )
                 return
             sig = signal.SIGKILL if force else signal.SIGTERM
-            group = None
-            with contextlib.suppress(OSError):
-                if os.getpgid(pid) == pid and pid != os.getpgid(0):
-                    group = pid
             if group is not None:
                 os.killpg(group, sig)
             else:
                 os.kill(pid, sig)
+
+    def _all_dead() -> bool:
+        if pid_alive(pid):
+            return False
+        return group is None or not _group_alive(group)
 
     try:
         deadline = clock() + timeout
@@ -1254,13 +1397,13 @@ def _stop_hung_orphan(pid, port, *,
     escalated = False
     while True:
         try:
-            if not pid_alive(pid):
+            if _all_dead():
                 return True
             now = clock()
         except Exception:
             return False
         if now >= deadline:
-            return not pid_alive(pid)
+            return _all_dead()
         if not escalated and now >= deadline - timeout / 2:
             escalated = True
             _signal(True)
@@ -3636,11 +3779,13 @@ class _BackendSupervisor:
         self._log(
             f"backend {'hung' if hung else 'died'} mid-session, "
             f"restarting ({self.restarts}/{self._max})")
-        if hung:
-            # The hung child still holds the port/data: stop
-            # it before the restart binds the same port.
-            with contextlib.suppress(Exception):
-                self._stop(proc)
+        # P51B82-D: stop before EVERY restart, not only a
+        # hung one. A dead leader's children (sandbox,
+        # engine) can still hold the port/data, and the
+        # restart then fails against its own leftover,
+        # burning the bounded restart budget.
+        with contextlib.suppress(Exception):
+            self._stop(proc)
         restarted = False
         with contextlib.suppress(Exception):
             restarted = bool(self._restart())
@@ -4158,6 +4303,9 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
               "closes or dies; a hung orphan backend is "
               "stopped only when its command line proves it "
               "is Sangam's")
+        print("Closing Sangam stops its background service and "
+              "the children it spawned are stopped with it, "
+              "even if the service itself already died.")
         print("Browser will NOT open; Sangam shows in its own window.")
         return 0
 
