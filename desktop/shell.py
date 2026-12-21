@@ -870,6 +870,14 @@ class InstanceLock:
     to it instead of starting a second backend on the same data."""
 
     def __init__(self, state_dir: Path):
+        # P51B62-D: garbage state_dir (str/None/int/list from a
+        # torn bridge value) raised TypeError in __init__ itself;
+        # a str path is honoured, anything else falls back to a
+        # path whose record() simply finds nothing.
+        try:
+            state_dir = Path(state_dir)
+        except (TypeError, ValueError):
+            state_dir = Path(os.devnull).parent
         self.path = state_dir / "desktop-instance.json"
         self.owned = False
 
