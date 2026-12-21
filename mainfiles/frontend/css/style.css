@@ -358,6 +358,10 @@ figcaption{margin:0;}
 ul,ol{padding-inline-start:var(--space-12);}
 iframe{border:0;}
 dialog::backdrop{background:rgba(0,0,0,.55);}
+/*P51B77-C*/
+button{background:transparent;border:0;}
+pre{font-family:var(--font-mono);}
+textarea{resize:vertical;}
 input,select,textarea{
   background:var(--input-bg); border:1px solid var(--border-soft);
   border-radius:var(--radius-sm); color:var(--text-primary);
@@ -1610,13 +1614,14 @@ server auto-selected for the Code path or the artifact workspace. */
 .assistant-response ol ol ol { list-style-type: lower-roman; }
 .assistant-response li::marker { color: var(--text-tertiary); }
 
-/* Blockquote styling - refined with nested support */
+/* Blockquote (logical: RTL bar on start side) */
 .assistant-response blockquote {
   margin: var(--space-8) 0;
   padding: var(--space-6) var(--space-9);
-  border-left: 3px solid var(--quote-border, var(--border-strong));
+  border-inline-start: 3px solid var(--quote-border, var(--border-strong));
   background: var(--bg-elevated-2);
-  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  border-start-end-radius: var(--radius-sm);
+  border-end-end-radius: var(--radius-sm);
   color: var(--text-secondary);
   font-style: italic;
 }
@@ -1625,19 +1630,19 @@ server auto-selected for the Code path or the artifact workspace. */
 .assistant-response blockquote p:last-child { margin-bottom: 0; }
 .assistant-response blockquote > *:last-child { margin-bottom: 0; }
 
-/* Nested blockquotes */
 .assistant-response blockquote blockquote {
   position: relative;
-  margin: var(--space-5) 0 var(--space-5) calc(var(--space-9) * -1);
-  padding-left: var(--space-9);
-  border-left-color: var(--accent);
+  margin-block: var(--space-5);
+  margin-inline-start: calc(var(--space-9) * -1);
+  padding-inline-start: var(--space-9);
+  border-inline-start-color: var(--accent);
   background: transparent;
   border-radius: 0;
 }
 .assistant-response blockquote blockquote::before {
   content: '';
   position: absolute;
-  left: -21px;
+  inset-inline-start: -21px;
   top: 0;
   bottom: 0;
   width: 2px;
@@ -2489,10 +2494,7 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
 }
 
 .figure-part.figure-turns {
-  /* The plug turns when its readout frees it: a small CSS rotation
-     about the part's own centre (fill-box), eased like the rest of the
-     motion. The class is toggled by the renderer; the angle lives here
-     so it stays valid CSS (SVG-attribute rotate() syntax is not). */
+  /* The plug turns when its readout frees it: a small CSS rotation about the part's own centre (fill-box), eased l */
   transform-box: fill-box;
   transform-origin: center;
   transform: rotate(-8deg);
@@ -4143,10 +4145,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
   .tab .tab-close{position:relative; width:20px; height:20px; flex:none;}
   .tab .tab-close::after{content:""; position:absolute; inset:-12px;}
   .library-tab{min-height:44px;}
-  /* D-POL-2 (R-29): the Overview provider banner stacks its button
-     below the text on narrow screens instead of squeezing the text
-     into a narrow column beside it. (Placed here, after the base
-     .home-setup-banner rule, so align-items wins over the base.) */
+  /* D-POL-2 (R-29): the Overview provider banner stacks its button below the text on narrow screens instead of squ */
   .home-setup-banner{flex-direction:column; align-items:flex-start;}
   .home-setup-banner>div{flex:none; width:100%;}
 }
@@ -5326,10 +5325,7 @@ body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="no
   .automations :is(select,input:not([type="checkbox"])){min-height:44px;}
 }
 
-/* P45-UI38 mobile: small buttons (.btn-sm, 36px) beat the coarse
-   44px floor on specificity, so Library/Code small actions were
-   under the floor on phones; Files/Code/Library form controls and
-   Code checkbox labels likewise. Desktop unchanged. */
+/* P45-UI38 mobile: small buttons (.btn-sm, 36px) beat the coarse 44px floor on specificity, so Library/Code smal */
 @media (pointer:coarse){
   .btn-primary.btn-sm,.btn-secondary.btn-sm,.btn-danger.btn-sm,.btn{min-height:44px;}
   .files-workspace :is(select,input:not([type="checkbox"])){min-height:44px;}
@@ -5589,10 +5585,7 @@ li.thinking-step-done .thinking-step-text{color:var(--text-tertiary);}
 @media (max-width:760px){
   #homeSetup:not([data-setup-settled]):not([data-setup-known="linked"]){min-height:19rem;}
 }
-/* Coarse-pointer targets outside the tool body (round 2 floored the
-   body only): tab close measured 40px tall with its hit halo clipped
-   by the strip, composer Format pill squeezed to 14px wide, token
-   counter 24px tall, composer textarea 32px tall on phones. */
+/* Coarse-pointer targets outside the tool body (round 2 floored the body only): tab close measured 40px tall wit */
 @media (pointer:coarse){
   .tab .tab-close{width:44px;height:44px;min-width:44px;min-height:44px;}
   .composer-controls .pill-control{min-width:44px;flex:none;}
@@ -5635,10 +5628,7 @@ li.thinking-step-done .thinking-step-text{color:var(--text-tertiary);}
 }
 
 /* FIX4-SCREENS-CLS (fix-and-perfect round 4): fresh-page CLS measured */
-/* Mobile composer: controls wrap 46px -> 94px when the model pill and
-   provider meta populate ~0.5s after open, growing the composer
-   102 -> 150px and shifting the whole chat (CLS 0.051 alone).
-   Reserve the settled two-row height from first paint. */
+/* Mobile composer: controls wrap 46px -> 94px when the model pill and provider meta populate ~0.5s after open, g */
 @media (min-width:641px) and (max-width:760px){
   .composer-controls{min-height:5.875rem;align-content:flex-start;}
 }
@@ -5721,10 +5711,7 @@ li.thinking-step-done .thinking-step-text{color:var(--text-tertiary);}
 @media (min-width:761px){.email-layout{min-height:26.45rem;}}
 
 
-/* Knowledge header (mobile): stats chips arrived with width and
-   wrapped to a new row, pushing tabs + panel down 58px (slow-API
-   CLS 0.041). Give the stats their own row from first paint; the
-   round-4 height reserve then holds the whole header. */
+/* Knowledge header (mobile): stats chips arrived with width and wrapped to a new row, pushing tabs + panel down */
 @media (max-width:760px){
   #knStats{flex:1 1 100%;}
 }
@@ -5754,11 +5741,7 @@ li.thinking-step-done .thinking-step-text{color:var(--text-tertiary);}
    width and reserve the wrapped message height. */
 .auth-loading{width:min(92vw,26rem);box-sizing:border-box;}
 .auth-loading-sub{min-height:2.8em;}
-/* Diagrams stage: preview re-render grew the panel (119px) and the
-   async Tweaks panel inserted below it (62px), bouncing Save/Open
-   actions on every open and while typing (mobile CLS 0.050). A
-   fixed-height preview scrolls inside; Tweaks/status reserve their
-   settled height. */
+/* Diagrams stage: preview re-render grew the panel (119px) and the async Tweaks panel inserted below it (62px), */
 .diag-stage .diagrams-preview{height:18rem;}
 .diag-stage [data-diag-tweaks]{min-height:3.9rem;}
 [data-diag-saved-status]{min-height:1.2em;}
@@ -6189,10 +6172,7 @@ input[type="range"]{accent-color:var(--accent);}
 .assistant-response table{font-size:var(--text-body);}
 .assistant-response th,.assistant-response td{padding:var(--space-4) var(--space-6);}
 
-/* 5. Quiet meta: "~0 tokens" in a bordered pill with an info icon was
-   permanent clutter beside Send (ChatGPT/Claude show nothing until it
-   matters). The estimate is plain text now, and chat.js hides the
-   pure "~0 tokens" state; context/cost/warning states still show. */
+/* 5. Quiet meta: "~0 tokens" in a bordered pill with an info icon was permanent clutter beside Send (ChatGPT/Cla */
 .composer-meta .token-counter{background:transparent;border-color:transparent;}
 .composer-meta .token-counter:hover{background:var(--bg-hover);}
 .composer-meta .token-counter.warning{background:var(--warning-soft);}
@@ -6216,10 +6196,7 @@ input[type="range"]{accent-color:var(--accent);}
 
 /* 1. One alignment grid: message text sat at x381-1169 while the */
 @media (min-width:641px){
-  /* The scroll area loses its 8px scrollbar width; reserve the same
-     gutter beside the composer so both centre on one axis. Padding,
-     not overflow-y:scroll — overflow clipped the More menu that
-     opens above the composer (FIX13 seam, ref4 Tune unreachable). */
+  /* The scroll area loses its 8px scrollbar width; reserve the same gutter beside the composer so both centre on o */
   .composer-wrap{padding-inline:var(--space-8) calc(var(--space-8) + var(--space-4));}
   .composer{max-width:calc(var(--chat-max-w) - var(--space-8) * 2);
     padding:var(--space-4);}
@@ -6283,10 +6260,7 @@ input[type="range"]{accent-color:var(--accent);}
   .composer-more .settings-hint{margin:0;}
 }
 
-/* 6. Sources panel grew the composer to 415px and its hint text
-   overlapped the note-search input (settings-hint negative margin).
-   It scrolls inside itself now; text and inputs keep their lanes.
-   Escape handling is in chat.js (close + focus back to Sources). */
+/* 6. Sources panel grew the composer to 415px and its hint text overlapped the note-search input (settings-hint */
 .nb-source-picker{max-height:min(46dvh,420px);overflow:auto;
   border-radius:var(--radius-md);padding:var(--space-7);}
 .nb-source-picker .settings-hint{margin-top:0;}
@@ -6518,10 +6492,7 @@ input[type="range"]{accent-color:var(--accent);}
 .profile-popup,.profile-popup-card{width:min(260px,calc(100vw - 20px));}
 .profile-popup-item{min-height:36px;}
 @media (pointer:coarse){.profile-popup-item{min-height:44px;}}
-/* Model name was 12px beside 13px More/Format in the same control
-   row. One control size. (Composer text itself already tracks the
-   user's font-size setting at the reading size — verified 14px at
-   the 14px default, same as the user's own bubble.) */
+/* Model name was 12px beside 13px More/Format in the same control row. One control size. (Composer text itself a */
 .composer-controls .model-selector-btn{font-size:var(--text-sm);}
 /* Slash/trigger menu: radius 10 and browser-default 13.33px rows
    beside the 14px-radius More/model menus; in short windows its
@@ -6534,10 +6505,7 @@ input[type="range"]{accent-color:var(--accent);}
 .msg-more-menu.menu-more-below{
   mask-image:linear-gradient(180deg,#000 calc(100% - 24px),transparent);}
 .slash-item{font-size:var(--text-sm);line-height:1.45;min-height:40px;}
-/* Attachment chips sat 4px inside the composer's inner edge
-   (file-chips inline padding) with an 8px radius and 12px name
-   beside 13px controls. Chips share the textarea/control edge,
-   card radius, control type; remove target 36px (44 coarse). */
+/* Attachment chips sat 4px inside the composer's inner edge (file-chips inline padding) with an 8px radius and 1 */
 .file-chips{padding-inline:0;}
 .file-chip{border-radius:var(--radius-12);font-size:var(--text-sm);}
 .file-chip-remove{min-width:36px;min-height:36px;}
@@ -6688,11 +6656,7 @@ input[type="range"]{accent-color:var(--accent);}
     background:var(--bg-hover);color:var(--text-primary);}
   .composer-controls .model-selector-btn .status-dot{
     order:-1;margin-left:0;}
-  /* 3. More menu: submenu chevrons hugged their label mid-menu
-     (Chat v at x~815 of a 743-1063 menu) with the right half
-     empty; rows were 13px secondary, the sources row 12px, group
-     headings 11px. Chevron to the menu edge, one 14px primary
-     row type, 12px headings. */
+  /* 3. More menu: submenu chevrons hugged their label mid-menu (Chat v at x~815 of a 743-1063 menu) with the right */
   .composer-more .pill-control,.composer-more .query-mode-toggle{
     font-size:var(--text-body);color:var(--text-primary);}
   .composer-more .pill-control>i:last-child:not(:first-child){
@@ -7144,10 +7108,10 @@ input[type="range"]{accent-color:var(--accent);}
 /* FIX42-A: deeper transparent/premium chat (owner round-40 verdict, */
 /* 1. Inner surfaces transparent: quote/table/tool/source/clarify. */
 .assistant-response blockquote{background:transparent;border-radius:0;
-  border-left:2px solid var(--border-strong);font-style:normal;
-  padding:var(--space-2) 0 var(--space-2) var(--space-7);}
+  border-inline-start:2px solid var(--border-strong);font-style:normal;
+  padding-block:var(--space-2);padding-inline:var(--space-7) 0;}
 .assistant-response blockquote blockquote{margin:var(--space-4) 0;
-  padding-left:var(--space-7);}
+  padding-inline-start:var(--space-7);}
 .assistant-response blockquote blockquote::before{display:none;}
 .assistant-response .table-scroll{border:none;border-radius:0;}
 .assistant-response thead th{background:transparent;
@@ -7478,10 +7442,7 @@ body[data-pref-show-message-times="true"] .msg.user .msg-meta{display:flex;}
 
 /* P51B7-D premium measured pass; detail in docs record. */
 @media (min-width:641px){
-  /* 1. Centre welcome + composer as one group on an empty chat.
-     Auto margins split the free space; when the welcome is taller
-     than the window they collapse to 0 and the scroll region
-     shrinks (flex 0 1 auto) so the composer never leaves. */
+  /* 1. Centre welcome + composer as one group on an empty chat. Auto margins split the free space; when the welcom */
   .chat-view:has(.welcome-screen:not(.hidden)) .chat-scroll{
     flex:0 1 auto;margin-top:auto;}
   .chat-view:has(.welcome-screen:not(.hidden)) .composer-wrap{
@@ -7607,3 +7568,13 @@ body .composer-controls:has(>[data-format-toggle]){flex-wrap:wrap}
 .tab-picker-list{min-height:0}
 .tab-picker-search{flex:none}
 @media (max-width:311px){.model-provider-filters{flex-wrap:wrap;overflow-x:visible}}
+
+/* P51B77-C: 381-400px fine pointer fell between <=380 (40px) and
+   401-640 (36px) rules: mic 32/Send 34 mismatched. One 36px row;
+   coarse phones keep 44px floor, <=380 keeps 40px. */
+@media (min-width:381px) and (max-width:400px) and (pointer:fine){
+.composer-controls .icon-btn{width:36px;height:36px}
+.composer-controls .send-btn,.composer-controls :is(#stopBtn,.chat-stop-btn){width:36px;height:36px}
+.composer-controls .model-selector-btn{height:36px}
+.composer-controls .pill-control{min-height:36px}
+body .composer-controls>[data-format-toggle].pill-control{min-height:36px}}
