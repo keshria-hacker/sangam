@@ -69,7 +69,7 @@ async def reuse_approach(run_id: str, payload: ReuseApproachIn, user=Depends(get
     """
     ok = await mark_approach_reused(approach_id=payload.approach_id, user_id=user.id, run_id=run_id)
     if not ok:
-        raise HTTPException(status_code=404, detail="Approach not found")
+        raise HTTPException(status_code=404, detail="That saved approach could not be found.")
     return {"ok": True, "approach_id": payload.approach_id, "run_id": run_id}
 
 
