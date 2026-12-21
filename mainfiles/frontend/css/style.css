@@ -106,6 +106,7 @@ html{transition:background var(--dur-med) var(--ease);-webkit-text-size-adjust:1
   --space-20:calc(40px*var(--u));
   --space-24:calc(48px*var(--u));
   --bg-secondary:var(--bg-surface);
+  --surface:var(--bg-surface);--surface-muted:var(--bg-elevated-2); /* P51B43-C: were used, never defined (transparent) */
   --bg-tertiary:var(--bg-elevated-2);
   --shadow-lg:var(--shadow-3);
 
@@ -1086,10 +1087,7 @@ body[data-pref-tab-bar-style="tint"] .mobile-topbar{
 }
 .tab-add:hover{background:var(--bg-hover); color:var(--text-primary);}
 .tab-list{display:flex; align-items:flex-end; gap:var(--space-2); min-width:0; overflow-x:auto;}
-/* D-P4-A1-2: the overflow fade lives on the list itself — it is the
-   element that scrolls. The D-POL-7 fade sat on .tab-strip, which never
-   scrolls (strip scrollWidth == clientWidth), so no cue ever showed.
-   Edge flags are set by syncTabStripOverflow() in tabs.js. */
+/* D-P4-A1-2: the overflow fade lives on the list itself — it is the */
 .tab-list[data-overflow-left="1"]{mask-image:linear-gradient(90deg, transparent, black 24px, black 100%);}
 .tab-list[data-overflow-right="1"]{mask-image:linear-gradient(90deg, black, black calc(100% - 24px), transparent);}
 .tab-list[data-overflow-left="1"][data-overflow-right="1"]{mask-image:linear-gradient(90deg, transparent, black 24px, black calc(100% - 24px), transparent);}
@@ -1226,10 +1224,7 @@ server auto-selected for the Code path or the artifact workspace. */
 .settings-import-changes li span{display:block; color:var(--text-secondary);}
 .chat-attachment-view [role="status"]:empty{margin:0; line-height:0;}
 .chat-attachment-view img{display:block; max-inline-size:100%; max-block-size:75vh; object-fit:contain;}
-/* P3-24 annotated SVG overlays: the wrapper sizes to the image, the SVG
-   layer is positioned over exactly the displayed content box by JS
-   (letterbox compensated). Strokes use the theme accent via
-   currentColor; hairlines are 1px in the SVG, never restyled here. */
+/* P3-24 annotated SVG overlays: the wrapper sizes to the image, the SVG */
 .image-overlay{display:grid; gap:var(--space-2); align-content:start; min-inline-size:0;}
 .image-overlay-wrap{position:relative; display:inline-block; max-inline-size:100%;}
 .image-overlay-wrap img{max-inline-size:100%;}
@@ -1732,10 +1727,7 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
 .citation-item .citation-preview{flex-basis:100%;}
 .citation-item .citation-preview summary{cursor:pointer;}
 .citation-item .citation-preview p{white-space:pre-wrap; overflow-wrap:anywhere;}
-/* SG-0086 Gap 9: the same citation-preview disclosure in the Inspector and
-   the Compare dialog wraps its excerpt text instead of clipping it on long
-   unbroken tokens (the Inspector item already wraps; the Compare evidence
-   block does not, so it gets the wrapping rule too). */
+/* SG-0086 Gap 9: the same citation-preview disclosure in the Inspector and */
 .insp-ev-item .citation-preview summary{cursor:pointer;}
 .insp-ev-item .citation-preview p{white-space:pre-wrap;}
 .chat-compare-evidence .citation-preview p{white-space:pre-wrap; overflow-wrap:anywhere;}
@@ -1852,10 +1844,7 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
   max-width: 100%; height: auto; border-radius: var(--radius-sm);
   margin: var(--space-4) 0; border: 1px solid var(--border-soft);
 }
-/* SG-0086 Markdown images: rendered Markdown images are classified in
-   shared/markdown.js — own-storage and small raster data: URIs load
-   directly, everything else needs one explicit click, and every image
-   carries its alt text as keyboard-reachable text. */
+/* SG-0086 Markdown images: rendered Markdown images are classified in */
 .md-image{display:block; max-width:100%;}
 .md-image img{max-width:100%; height:auto; border-radius:var(--radius-sm); border:1px solid var(--border-soft);}
 .md-image-load{margin:var(--space-4) 0; padding:var(--space-3) var(--space-5); border:1px solid var(--border-soft); border-radius:var(--radius-sm); background:var(--surface-raised); color:var(--text-primary); cursor:pointer; max-width:100%; text-align:left; overflow-wrap:anywhere;}
@@ -1979,10 +1968,7 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
 .msg:hover .msg-actions,
 .msg:focus-within .msg-actions{opacity:1;}
 .msg-actions.always-visible{opacity:1;}
-/* P47-UI40 quiet actions: latest message only by default (setting
-   messageActionsVisibility); earlier rows return on hover/focus.
-   Touch has no hover, so coarse pointers always show them. The row
-   keeps its height either way — no layout jump while streaming. */
+/* P47-UI40 quiet actions: latest message only by default (setting */
 .messages[data-message-actions="latest"] > .msg:not(:last-child) .msg-actions,
 .messages[data-message-actions="hover"] > .msg .msg-actions{opacity:0;}
 .messages[data-message-actions="latest"] > .msg:not(:last-child):is(:hover,:focus-within) .msg-actions,
@@ -4739,10 +4725,7 @@ body[data-pref-show-message-avatars="false"] .msg-avatar{display:none;}
   .tool-tab-body .sg-empty-designed button{min-height:44px;}
 }
 
-/* ---------- P8-DESIGN-1 canvas-first layouts ----------
-   Diagrams/Design/Workflows/Code: the canvas/preview/explorer is the
-   main thing on screen; forms and developer depth sit beside it or
-   one click deeper. Tokens only, calm surfaces, no decoration. */
+/* ---------- P8-DESIGN-1 canvas-first layouts ---------- */
 .diag-canvas{display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);
   gap:var(--space-8); align-items:start;}
 .diag-controls{display:flex; flex-direction:column; gap:var(--space-5); min-width:0;}
@@ -4899,10 +4882,7 @@ html[data-script="nastaliq"] button,html[data-script="nastaliq"] input{line-heig
 .lang-picker-item[hidden]{display:none;}
 @media (max-width:640px){.lang-picker-list{grid-template-columns:1fr 1fr;}}
 
-/* ---------- P10-DESIGN: poster canvas (Create > Poster) ----------
-   Paper/chalk soul, tokens only: the page is the main thing, tools
-   and layer settings sit beside it, developer depth one click deeper
-   (exact position, export notes). No gradients, no glass, no glow. */
+/* ---------- P10-DESIGN: poster canvas (Create > Poster) ---------- */
 .poster-studio{display:flex; flex-direction:column; gap:var(--space-5); min-width:0;}
 .poster-start{font-size:var(--text-sm); font-weight:600; color:var(--text-secondary); margin:0; max-width:52rem;}
 .poster-topbar,.poster-open-row{display:flex; flex-wrap:wrap; align-items:end; gap:var(--space-4);}
@@ -5099,10 +5079,7 @@ body[data-pref-composer-show-token-counter="false"] .token-counter{display:none}
 .send-btn[data-empty="true"]:hover:not(:focus-visible){background:var(--bg-hover);box-shadow:none}
 .send-btn[data-sending="true"]{opacity:.55;cursor:progress}
 
-/* P39-CHATFIX: calm composer + model box. Primary controls only in
-   the row (model, mode, tools, tune, More); everything else is one
-   click deeper in .composer-more. P38 show-* rules above still win:
-   a control hidden by setting stays hidden inside More. */
+/* P39-CHATFIX: calm composer + model box. Primary controls only in */
 /* P51-FIX: More is a compact grouped menu floating above the
    composer, not an inline row that grows the composer by a third
    of the screen (owner laptop photo). Counters live in the quiet
@@ -5143,10 +5120,7 @@ body[data-pref-composer-show-token-counter="false"] .token-counter{display:none}
    More 360px tall (43% of a phone screen, the owner's complaint);
    two columns halve it and every label still fits. */
 @media (max-width:640px){.composer-more{grid-template-columns:minmax(0,1fr) minmax(0,1fr);width:min(360px,94vw)}
-  /* FIX5-CHAT-VOICE: mobile composer was 150px — the meta line
-     ("Sends to Ollama" + counters, duplicating the model button)
-     wrapped onto its own row above Format. Hide the duplicate
-     provider words on phones so counters share Format's row. */
+  /* FIX5-CHAT-VOICE: mobile composer was 150px — the meta line */
   .composer-meta .composer-provider{display:none}
 
   .composer-controls{gap:var(--space-2)}
@@ -5237,10 +5211,7 @@ body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="no
   .switch{min-height:44px;align-items:center;}
   .btn-primary,.btn-secondary,.btn-danger{min-height:44px;}
   .msg-actions button{min-width:44px;min-height:44px;}
-  /* The P39 16px form floor lost on specificity to class rules like
-     .vs-section textarea (measured 14px on the voice box, so phone
-     browsers still zoomed). The floor is functional, like the
-     waived literal 16px itself, so it wins outright. */
+  /* The P39 16px form floor lost on specificity to class rules like */
   input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),select,textarea{font-size:var(--text-input-mobile) !important;}
 }
 @media (max-width:900px){
@@ -5268,10 +5239,7 @@ body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="no
   .image-gen-row .provider-key-input{min-width:0;flex:1 1 140px;}
 }
 
-/* P44-UI37 mobile: Calendar day numbers/chips/"+N more", the Email
-   bulk-select hit area and Automations enable switches were under
-   the 44px touch floor on coarse pointers. Desktop unchanged; the
-   switch track keeps its visual size inside a 44px hit area. */
+/* P44-UI37 mobile: Calendar day numbers/chips/"+N more", the Email */
 @media (pointer:coarse){
   .calendar-daynum,.calendar-chip,.calendar-more{min-height:44px;display:inline-flex;align-items:center;}
   .calendar-daynum{min-width:44px;justify-content:center;}
@@ -5562,10 +5530,7 @@ li.thinking-step-done .thinking-step-text{color:var(--text-tertiary);}
 /* Send button keyboard focus was invisible while empty (outline:none
    base + no shadow in the disabled-looking state). */
 .send-btn:focus-visible{outline:3px solid var(--focus-ring);outline-offset:2px;}
-/* FIX3: opening the first tool tab grew the strip by 3px on phones
-   (44px close + tab padding vs the pinned Chat tab), shifting the
-   whole app down (measured CLS 0.13-0.17 from that alone). Coarse
-   tabs are exactly 44px tall with no vertical padding, close or not. */
+/* FIX3: opening the first tool tab grew the strip by 3px on phones */
 @media (pointer:coarse){
   .tab{height:44px;min-height:44px;padding-top:0;padding-bottom:0;}
   .library-tab{min-height:44px;}
@@ -5832,11 +5797,7 @@ i.fa-solid,i.fa-regular,i.fa-brands{width:1.25em;text-align:center;}
   .kn-graph-text button,.kn-mem-list button,.kn-mem-list a{min-height:44px;}
 }
 
-/* FIX7-UIUX: measured accessibility repairs (probe_fix7_uiux.py).
-   Placeholder words used the browser default grey:
-   4.38:1 on light fields, 3.48:1 on sunken fields, 3.26/2.84:1 in
-   dark — below AA everywhere. The tertiary text token measures
-   5.72:1 (light, sunken) and 5.38:1 (dark, sunken). */
+/* FIX7-UIUX: measured accessibility repairs (probe_fix7_uiux.py). */
 ::placeholder{color:var(--text-tertiary);opacity:1;}
 /* Field boundaries were hairline --border (1.27–1.41:1 against the
    paper): a low-vision user could not find the box to type in.
@@ -5868,10 +5829,7 @@ select,textarea{
 /* FIX8-UIUX: focus ring for keyboard-focusable scrollers. */
 .tool-view-body:focus-visible,.chat-scroll:focus-visible,.chat-history:focus-visible,.diagrams-preview:focus-visible{outline:2px solid var(--focus-ring);outline-offset:-2px;}
 
-/* FIX9-UI: printing printed the whole app chrome (sidebar, tabs,
-   composer) on paper-coloured ground with body overflow hidden, so
-   a chat or settings page clipped to one screenful. Print is the
-   content only, black on white, scrollers expanded. */
+/* FIX9-UI: printing printed the whole app chrome (sidebar, tabs, */
 @media print{
   @page{margin:14mm;}
   :root{--print-paper:#fff;--print-ink:#000;}
@@ -6077,10 +6035,7 @@ input[type="range"]{accent-color:var(--accent);}
 .toast{pointer-events:none;}
 .toast .toast-close{pointer-events:auto;}
 
-/* FIX12-CHATBOX: deep chat-box + UI perfection, round 12.
-   Measured before in docs/planning/fix12/FIX12-CHATBOX.md (real
-   backend + Chromium 1920..480 + short windows, internal shots).
-   Phone (<=480px) layout the owner called okay is untouched. */
+/* FIX12-CHATBOX: deep chat-box + UI perfection, round 12. */
 
 
 .scroll-bottom-btn{bottom:calc(100px + var(--space-6));}
@@ -6607,10 +6562,7 @@ input[type="range"]{accent-color:var(--accent);}
     display:inline-flex;align-items:center;gap:var(--space-3);
     font-size:var(--text-sm);margin:0;}
 }
-/* FIX15-UI: screens/buttons/content premium, nothing random
-   (docs/planning/fix15/): one control rhythm in tool surfaces
-   (13px/40px, 44 coarse), chosen type in chrome, grouped top-bar
-   actions, centred form column. Composer untouched (worker A). */
+/* FIX15-UI: screens/buttons/content premium, nothing random */
 .tool-tab-body .btn-sm{font-size:var(--text-sm);min-height:40px;}
 .tool-tab-body .provider-key-input{font-size:var(--text-sm);}
 @media (pointer:coarse){
@@ -6693,10 +6645,7 @@ input[type="range"]{accent-color:var(--accent);}
   .msg-action-btn{font-size:var(--text-sm);color:var(--text-secondary);}
 }
 
-/* FIX18-UI: search-row focus, chat-tools row (docs/planning/fix18/).
-   Bare search inputs: the row owns the focus ring, not a 3px box
-   around the input alone excluding its icon. Chat tools: one
-   quiet text row (Find/Instructions labels are i18n-owned). */
+/* FIX18-UI: search-row focus, chat-tools row (docs/planning/fix18/). */
 .model-dropdown-search input:focus-visible,.palette-input-wrap input:focus-visible,
 .tab-picker-search input:focus-visible,.sidebar-search input:focus-visible,
 .skills-search-wrap input:focus-visible{outline:none;}
@@ -6994,11 +6943,7 @@ input[type="range"]{accent-color:var(--accent);}
 .file-chip{padding:var(--space-3) var(--space-3) var(--space-3) var(--space-5);}
 .file-chip-info{line-height:1.35;}
 
-/* FIX35-C: phone model menu targets (probe_fix35_screens.py).
-   Provider chips were 21px/11px on phones, no halo; now 32px/12px
-   at every width + coarse halo to 44px hit. Search input/clear
-   were 32px/~28x20; coarse 44px, row held. Format pill halo
-   already measures 44px hit — unchanged. */
+/* FIX35-C: phone model menu targets (probe_fix35_screens.py). */
 .model-provider-filters button{min-height:32px;
   padding:var(--space-2) var(--space-6);font-size:var(--text-meta);}
 @media (pointer:coarse){
