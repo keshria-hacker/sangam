@@ -524,7 +524,7 @@ def _scan_code_or_422(payload: dict) -> dict:
     if not isinstance(code, str) or not code.strip():
         raise HTTPException(
             status_code=422,
-            detail="Add the code to scan first — this stage checks "
+            detail="Add the code to scan first — this step checks "
             "your own code")
     if len(code) > _MAX_CODE_CHARS:
         raise HTTPException(
@@ -606,7 +606,7 @@ async def create_campaign(payload: CampaignIn,
 
         campaign.run_id = await begin_run(
             user_id=user.id, kind="hunt-campaign",
-            title=f"Hunt campaign: {payload.name.strip()}") or ""
+            title=f"Hunt: {payload.name.strip()}") or ""
     except Exception:  # noqa: BLE001 — recording never breaks creation
         campaign.run_id = ""
     await db.commit()
@@ -722,7 +722,7 @@ async def _advance_claimed(db, campaign, payload, user):  # noqa: PLR0912, PLR09
                             detail="This hunt is already finished, so it cannot move on")
     if not payload.to_stage:
         raise HTTPException(status_code=422,
-                            detail="Choose the stage to move to first.")
+                            detail="Choose the step to move to first.")
     target = payload.to_stage.strip()
     if target not in CAMPAIGN_STAGES:
         raise HTTPException(status_code=422,
@@ -1320,7 +1320,7 @@ async def execute_dry_run_plan(campaign_id: str, plan_id: str,
                 .where(HuntCampaign.id == campaign.id))
         else:  # pragma: no cover — plans are validated at creation
             raise HTTPException(
-                status_code=422, detail=f"unknown operation {op!r}")
+                status_code=422, detail=f"That plan step is not known: {op!r} — make a new preview")
         executed.append(op)
     await db.commit()
     return {"plan_id": plan.id, "campaign_id": campaign.id,
