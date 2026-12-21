@@ -231,7 +231,15 @@ Useful flags: `--lan` / `--no-lan` (phone linking, same decision as
   the **same** backend — never a second copy fighting over your data.
   If you then close the first window (or it dies), the second window
   notices within seconds, takes over, and restarts the background
-  service itself — keep using it; no need to close and reopen.
+  service itself — keep using it; no need to close and reopen. The
+  same happens if the first window dies and leaves its background
+  service hung (alive but not answering): after about a minute of
+  proven silence the second window stops that hung service — only
+  when its command line proves it is Sangam's own, never a foreign
+  app — and restarts it on the same port. Opening Sangam fresh
+  against such a hung leftover does the same instead of starting a
+  second copy against your data; if the leftover cannot be proven
+  Sangam's, Sangam says so plainly and starts nothing.
 - If the window itself freezes mid-session (page silent for 90
   seconds despite repeated checks — minimized windows and
   sleep/wake are never judged), Sangam reloads the page once; if
@@ -240,7 +248,10 @@ Useful flags: `--lan` / `--no-lan` (phone linking, same decision as
   instead of sitting frozen forever. Set
   `SANGAM_SESSION_WATCHDOG_SECONDS` to change the deadline
   (45–900) or `0` to turn it off. If Sangam's background service
-  dies mid-session, the window restarts it (up to 3 times) and
+  dies mid-session — or hangs silent for 60 seconds despite
+  repeated checks (sleep/wake is never judged; set
+  `SANGAM_BACKEND_HANG_SECONDS`, 30–900, or `0` to turn the hang
+  check off) — the window restarts it (up to 3 times) and
   says so plainly if it cannot. The build script also runs the
   built app's own start check before it says Done.
 - Links that leave Sangam open in your browser **only when you click

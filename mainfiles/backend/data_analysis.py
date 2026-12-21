@@ -439,6 +439,20 @@ def _compound_amount(text: str) -> float | None:
 
 def _word_amount(text: str) -> float | None:
     stripped = text.strip()
+    # P51B81-B (b80 remaining): a bare scale word is 1x the
+    # scale — "hundred" / "sau" / "hundred rupees" / "a lakh
+    # rupees" typed text / #VALUE! while "one hundred" /
+    # "ek sau" counted and instant now answers "fifty out of
+    # hundred marks". A rupee tail adds no value.
+    _bare = re.sub(
+        r"\s+(?:rupees?|rupaye|rupya|rupay|rs\.?|रुपये|रुपए|"
+        r"रुपया|रूपये|रूपए)$", "", stripped, flags=re.IGNORECASE)
+    _bare_tokens = _bare.lower().split()
+    if _bare_tokens[:1] in (["a"], ["an"]):
+        _bare_tokens = _bare_tokens[1:]
+    if len(_bare_tokens) == 1 \
+            and _bare_tokens[0] in _FRACTION_SCALES:
+        return float(_FRACTION_SCALES[_bare_tokens[0]])
     compound = _compound_amount(stripped)
     if compound is not None:
         return compound
@@ -483,6 +497,11 @@ def _percent_amount(text: str) -> float | None:
             # sade teen percent" already answered instantly
             # and "das percent" counted.
             value = _fraction_value(head)
+            if value is None:
+                # P51B81-B: "hundred percent" / "one hundred
+                # percent" / "sau percent" was #VALUE! while
+                # "fifty percent" counted.
+                value = _word_amount(head)
             if value is None:
                 return None
     return value / 100

@@ -77,6 +77,12 @@ const SMALL_WORD_NUMBERS = {
 };
 const FRACTION_SCALES = {
   ...INDIAN_MULTIPLIERS, sau: 100, 'सौ': 100,
+  // P51B81-B: Python counts arab..shankh/million..trillion
+  // bare scales; the grid read them as 0 in SUM.
+  arab: 1e9, kharab: 1e11, neel: 1e13, padma: 1e15,
+  shankh: 1e17, million: 1e6, billion: 1e9, trillion: 1e12,
+  'अरब': 1e9, 'खरब': 1e11, 'नील': 1e13, 'पद्म': 1e15,
+  'शंख': 1e17,
 };
 function indianNumber(raw) {
   let text = foldDevanagariDigits(String(raw).trim());
@@ -171,6 +177,16 @@ function indianNumber(raw) {
         value = base * (scaleWord ? FRACTION_SCALES[scaleWord] : 1);
       }
     }
+  }
+  if (value === null) {
+    // P51B81-B (b80 remaining): a bare scale word is 1x the
+    // scale — "hundred" / "sau" / "hundred rupees" / "a lakh
+    // rupees" read 0 in SUM while Python counted them and
+    // "one hundred" is the same amount said with its unit.
+    const bare = text.replace(
+      /\s+(?:rupees?|rupaye|rupya|rupay|rs\.?|रुपये|रुपए|रुपया|रूपये|रूपए)$/i, '')
+      .trim().toLowerCase().replace(/^(?:a|an)\s+/, '');
+    if (bare in FRACTION_SCALES) value = FRACTION_SCALES[bare];
   }
   if (value === null) {
     m = INDIAN_NUMBER_RE.exec(text);

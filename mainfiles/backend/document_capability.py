@@ -434,6 +434,19 @@ _MONEY_WORD_RE = re.compile(
     # (and "five hundred rupees only" / "पाँच सौ रुपये मात्र")
     # extracted as nothing / without its closing word.
     r"(?:\s+(?:only|matra|मात्र))?\b"
+    # P51B81-B (b80 remaining): a bare scale closed by the
+    # rupee word — "hundred rupees" / "sau rupaye" / "a lakh
+    # rupees" / "rupees hundred" extracted as nothing while
+    # "one hundred rupees" / "सौ रुपये" counted. The rupee
+    # word must close it, so "hundred people" never counts.
+    r"|\b(?:a\s+|an\s+)?(?:hundred|thousand|sau|hazaar|hazar|"
+    r"lakh|lac|crore|arab|kharab|neel|padma|shankh|millions?|"
+    r"billions?|trillions?)\s+" + _ROMAN_RUPEE
+    + r"(?:\s+(?:only|matra))?\b"
+    r"|\b" + _ROMAN_RUPEE
+    + r"\s+(?:a\s+|an\s+)?(?:hundred|thousand|sau|hazaar|"
+    r"hazar|lakh|lac|crore|arab|kharab|millions?|billions?|"
+    r"trillions?)(?:\s+(?:only|matra))?\b"
     r"|\b" + _ROMAN_RUPEE + r"\s+" + _ROMAN_WORD_AMOUNT
     + r"\s+(?:hundred|thousand|lakh|lac|crore|arab|kharab|millions?|billions?|trillions?|hazaar|hazar|sau)"
     r"(?:\s+(?:only|matra))?\b"
@@ -519,6 +532,11 @@ _PERCENT_RE = re.compile(
     r"|paune(?:\s+" + _ROMAN_WORD_NUM + r")?"
     r"|(?:sadhe|sade|saadhe)\s+" + _ROMAN_WORD_NUM + r")"
     r"\s+(?:percent|pratishat|प्रतिशत)\b"
+    # P51B81-B: "hundred percent" / "one hundred percent" /
+    # "sau percent" extracted as nothing while "fifty
+    # percent" counted.
+    r"|\b(?:" + _ROMAN_WORD_AMOUNT + r"\s+)?"
+    r"(?:hundred|sau|thousand)\s+(?:percent|pratishat)\b"
     r"|\b" + _ROMAN_WORD_AMOUNT
     + r"\s+(?:percent|pratishat|प्रतिशत)\b", re.IGNORECASE)
 _NUMBER_RE = re.compile(r"-?\b\d[\d,]*(?:\.\d+)?\b")

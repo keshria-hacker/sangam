@@ -32,10 +32,14 @@ def _lock(tmp_path, record=None, owned=False):
 
 
 def _state(lock, alive=(), ready=False):
+    # P51B81-D: hermetic — no identity-proven hung orphan
+    # unless a test says so (real listener/cmdline probes
+    # would make these depend on the test machine).
     return shell._attached_backend_state(
         lock, 18099,
         pid_alive=lambda pid: pid in alive,
-        ready_fn=lambda _port: ready)
+        ready_fn=lambda _port: ready,
+        hung_pid_fn=lambda _rec, _port: None)
 
 
 def test_state_owner_alive_never_orphaned_even_if_backend_dead(tmp_path):
@@ -58,8 +62,9 @@ def test_state_orphan_serving_backend_is_left_alone(tmp_path):
 
 
 def test_state_hung_orphan_backend_holding_port_not_taken(tmp_path):
-    # Backend pid alive but not answering holds the port; a
-    # second backend there would only fail to bind.
+    # Backend pid alive but not answering, identity unproven
+    # (P51B81-D: proven hung orphans are taken over; see
+    # test_p51b81_d_desktop.py). Unproven is never stopped.
     lock = _lock(tmp_path, {"pid": DEAD, "port": 18099,
                             "backend_pid": 4343})
     assert _state(lock, alive={4343}, ready=False) == "backend_alive"
