@@ -297,6 +297,12 @@ small{font-size:var(--text-xs);}
 blockquote{margin:0;}
 hr{border:0; border-top:1px solid var(--border-soft); margin:0;}
 fieldset{min-inline-size:0;}
+/* P51B51-C: bare legend kept UA 2px inline padding (25 uses),
+   summary had no pointer cursor (86 uses, surfaces set their
+   own), bare pre kept UA 1em margins. Surface rules still win. */
+legend{padding:0;}
+summary{cursor:pointer;}
+pre{margin:0;}
 button{font-family:inherit; cursor:pointer;}
 input,select,textarea{font-family:inherit; color:inherit;}
 input,select,textarea{
