@@ -2723,6 +2723,22 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "Sending Stripe billing/session data out "
         "— confirm first.",
     ),
+    (
+        # P51B54-E: Stripe account-update (v1/account) and
+        # OAuth token (oauth/token) POSTs were allow (probed) —
+        # they change the account / mint access tokens.
+        # Reads stay allowed.
+        "shell-guard/message-spend-b54",
+        re.compile(
+            r"\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"api\.stripe\.com/(?:v1/account|oauth/token)\b"
+            r"[^;&|]*(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)[^;&|]*"
+            r"api\.stripe\.com/(?:v1/account|oauth/token)\b"),
+        "Sending Stripe account/token data out "
+        "— confirm first.",
+    ),
 ]
 
 # P51B2-C: safe mentions (one echo/grep/cat segment, no
