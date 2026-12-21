@@ -202,7 +202,10 @@ def test_frontend_office_surface_p12():
     for needle in ("multi", "print_area", "filter"):
         assert needle in core, needle
     assert "Contents" in hub and "data-doc-outline" in hub
-    css = (_ROOT / "mainfiles/frontend/css/style.css").read_text(encoding="utf-8")
+    # P51B88-B: surface styles split into surfaces.css (loaded
+    # by index.html); pin against both sheets, not style.css only.
+    css = ((_ROOT / "mainfiles/frontend/css/style.css").read_text(encoding="utf-8")
+           + (_ROOT / "mainfiles/frontend/css/surfaces.css").read_text(encoding="utf-8"))
     assert ".create-doc-outline" in css
 
 

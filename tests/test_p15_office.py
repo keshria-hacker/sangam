@@ -289,7 +289,10 @@ def test_frontend_review_surface_and_word_count():
         .read_text(encoding="utf-8")
     review = (_ROOT / "mainfiles/frontend/js/features/create/"
               "revision_diff.js").read_text(encoding="utf-8")
-    css = (_ROOT / "mainfiles/frontend/css/style.css").read_text(encoding="utf-8")
+    # P51B88-B: surface styles split into surfaces.css (loaded
+    # by index.html); pin against both sheets, not style.css only.
+    css = ((_ROOT / "mainfiles/frontend/css/style.css").read_text(encoding="utf-8")
+           + (_ROOT / "mainfiles/frontend/css/surfaces.css").read_text(encoding="utf-8"))
     assert "Review changes" in hub
     assert "data-doc-word-count" in hub
     for label in ("Keep all", "Undo all", "Use reviewed text as draft",

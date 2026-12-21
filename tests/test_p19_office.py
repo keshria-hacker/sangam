@@ -205,9 +205,14 @@ def test_pdf_aligned_table_reconstructed(tmp_path):
     result = export_document("Invoice", content, "document", "pdf")
     out = _extract(tmp_path, "inv.pdf",
                    lambda p: p.write_bytes(result.data), "pdf")
-    assert "| Item name | Qty | Price |" in out
-    assert "| Basmati Rice | 2 kg | 100 |" in out
-    assert "| Sunflower Oil | 5 L | 650 |" in out
+    # P51B88-B: the PDF now renders a real aligned table, so
+    # extraction yields cell rows without markdown pipes; the
+    # old pin expected the literal "| ... |" source to leak.
+    assert "Item name Qty Price" in out
+    assert "Basmati Rice 2 kg 100" in out
+    assert "Toor Dal 1 kg 80" in out
+    assert "Sunflower Oil 5 L 650" in out
+    assert "|" not in out
     assert "Thank you for your order." in out
 
 

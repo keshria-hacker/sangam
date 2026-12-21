@@ -102,6 +102,22 @@ def ollama_num_ctx(model_name: str, messages: list[dict],
     # turn sized its context from the caption alone; and a list
     # content str()'d its base64 into a max-tier reload. Count
     # text parts plus a fixed per-image allowance instead.
+    def _media_chars(part: dict) -> int:
+        # P51B88-B: count only media that will actually be sent.
+        # A non-data image_url (e.g. an unavailable /api/media
+        # reference) is dropped by _native_messages, yet counting
+        # it pushed a one-image turn from the 4096 tier to 8192 —
+        # a needless model reload on a weak laptop.
+        if part.get("type") == "image_url":
+            image_url = part.get("image_url")
+            url = image_url.get("url", "") if isinstance(image_url, dict) else ""
+            return 3072 if isinstance(url, str) and url.startswith("data:") else 0
+        if part.get("type") == "input_audio":
+            audio = part.get("input_audio")
+            data = audio.get("data", "") if isinstance(audio, dict) else ""
+            return 3072 if data else 0
+        return 0
+
     def _chars(message: dict) -> int:
         total = 0
         content = message.get("content")
@@ -111,15 +127,14 @@ def ollama_num_ctx(model_name: str, messages: list[dict],
             if not isinstance(part, dict):
                 continue
             if part.get("type") in ("image_url", "input_audio"):
-                total += 3072  # ~1k media tokens at chars//3 below
+                total += _media_chars(part)  # ~1k media tokens at chars//3
             elif isinstance(part.get("text"), str):
                 total += len(part["text"])
         # content_parts repeats the text content; only its media
         # parts add anything the string did not already count.
         for part in message.get("content_parts") or []:
-            if isinstance(part, dict) and part.get("type") in (
-                    "image_url", "input_audio"):
-                total += 3072
+            if isinstance(part, dict):
+                total += _media_chars(part)
         return total
 
     chars = sum(_chars(m) for m in messages or []

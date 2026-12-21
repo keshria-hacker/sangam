@@ -34,6 +34,7 @@ from backend.database import AsyncSessionLocal, reset_db
 from backend.providers.base import BaseProvider, ModelInfo, ProviderConfig
 from backend.providers.key_resolver import get_db_keys, get_static_env_key, resolve_api_key
 from backend.providers.model_discovery import fetch_models_from_provider, fetch_ollama_models
+from backend.providers import ollama as _ollama_module
 from backend.providers.ollama import OllamaProvider, reset_model_details_cache
 from backend.providers.openai_compatible import OpenAICompatibleProvider
 from backend.providers.registry import ProviderRegistry
@@ -65,6 +66,12 @@ class OllamaThinkingTests(unittest.IsolatedAsyncioTestCase):
         # FIX3-PERF /api/show cache is process-wide (120 s TTL);
         # each test advertises its own fixture capabilities.
         reset_model_details_cache()
+        # P51B88-B: the num_ctx tier is process-wide and never
+        # shrinks (a change reloads the model), so a larger tier
+        # from an earlier file leaked in and broke the 4096 pins
+        # only in section runs. Reset it for isolation; product
+        # never-shrink behaviour is unchanged.
+        _ollama_module._ctx_tier_by_model.clear()
 
     async def test_native_chat_sends_supported_sampling_options_only(self):
         def respond(request):

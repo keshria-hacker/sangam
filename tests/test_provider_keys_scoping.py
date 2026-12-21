@@ -440,6 +440,21 @@ def test_oauth_callback_stores_user_and_disconnect_is_scoped(client, monkeypatch
     monkeypatch.setenv("OAUTH_GITHUB_CLIENT_ID", "fake-client-id")
     monkeypatch.setenv("OAUTH_GITHUB_CLIENT_SECRET", "fake-client-secret")
     monkeypatch.setattr(httpx, "AsyncClient", _FakeAsyncClient)
+    # FIX10-SEC: the token exchange now goes through the
+    # SSRF-pinned fetcher, so patch that seam (and its DNS
+    # resolution) instead of httpx.AsyncClient — patching only
+    # httpx let the test attempt a real token exchange (502).
+    from backend import ingest_url
+
+    async def _fake_resolve(url):
+        return url
+
+    async def _fake_pinned(_target, _method, **_kwargs):
+        return _FakeTokenResponse()
+
+    monkeypatch.setattr(ingest_url, "resolve_configured_url_async",
+                        _fake_resolve)
+    monkeypatch.setattr(ingest_url, "pinned_request", _fake_pinned)
     alice = _auth_headers(client, "alice")
     bob_client, bob = _second_client(client, "bob")
 
