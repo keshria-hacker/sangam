@@ -26,7 +26,7 @@ async def list_figure_examples(user=Depends(get_current_user)):
 async def get_figure_example(slug: str, user=Depends(get_current_user)):
     model = FIGURE_EXAMPLES.get(slug)
     if model is None:
-        raise HTTPException(status_code=404, detail="Figure example not found")
+        raise HTTPException(status_code=404, detail="That figure example could not be found.")
     report = validate_figure(model)
     if not report["valid"]:
         raise HTTPException(status_code=500, detail="The built-in figure example failed its own self-audit.")
