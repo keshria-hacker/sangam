@@ -2895,6 +2895,21 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "Publishing to Google Drive/Sheets/Dropbox/Box "
         "— confirm first.",
     ),
+    (
+        # P51B62-E: Microsoft Graph mail/event, Gmail send,
+        # Google Calendar event, Zoom meeting POSTs were allow
+        # (probed) — send/invite under owner's name.
+        "shell-guard/message-spend-b62",
+        re.compile(
+            r"\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:graph\.microsoft\.com/v1\.0/(?:me|users/[^/\s]+)/(?:sendMail|messages|events)|gmail\.googleapis\.com/gmail/v1/users/[^/\s]+/messages/send|www\.googleapis\.com/calendar/v3/calendars/[^/\s]+/events|api\.zoom\.us/v2/users/[^/\s]+/meetings)\b"
+            r"[^;&|]*(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)[^;&|]*"
+            r"(?:graph\.microsoft\.com/v1\.0/(?:me|users/[^/\s]+)/(?:sendMail|messages|events)|gmail\.googleapis\.com/gmail/v1/users/[^/\s]+/messages/send|www\.googleapis\.com/calendar/v3/calendars/[^/\s]+/events|api\.zoom\.us/v2/users/[^/\s]+/meetings)\b"),
+        "Sending mail / creating a calendar event or meeting "
+        "— confirm first.",
+    ),
 ]
 
 # P51B2-C: safe mentions (one echo/grep/cat segment, no
