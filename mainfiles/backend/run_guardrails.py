@@ -2739,6 +2739,25 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "Sending Stripe account/token data out "
         "— confirm first.",
     ),
+    (
+        # P51B55-E: GitHub issue/pull/comment/release/gist/
+        # repo-create POSTs were allow (probed) — they publish
+        # under the owner's name. Reads stay allowed.
+        "shell-guard/message-spend-b55",
+        re.compile(
+            r"\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"api\.github\.com/(?:repos/[^/\s]+/[^/\s]+/"
+            r"(?:issues(?:/\d+/comments)?|pulls|releases)"
+            r"|gists|user/repos)\b"
+            r"[^;&|]*(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)[^;&|]*"
+            r"api\.github\.com/(?:repos/[^/\s]+/[^/\s]+/"
+            r"(?:issues(?:/\d+/comments)?|pulls|releases)"
+            r"|gists|user/repos)\b"),
+        "Publishing to GitHub "
+        "— confirm first.",
+    ),
 ]
 
 # P51B2-C: safe mentions (one echo/grep/cat segment, no
