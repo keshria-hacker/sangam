@@ -3094,6 +3094,21 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "Writing or sending through a messaging service "
         "— confirm first.",
     ),
+    (
+        # P51B75-E: PushMonkey/LetReach/PushPrime/Subscribers/
+        # PushPro push POSTs were allow (probed) — send under
+        # owner's account.
+        "shell-guard/message-spend-b75",
+        re.compile(
+            r"\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:api\.getpushmonkey\.com/v1/push|api\.letreach\.com/v1/push|api\.pushprime\.com/v1/push|api\.subscribers\.com/v1/push|api\.pushpro\.io/v1/push)\b"
+            r"[^;&|]*(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)[^;&|]*"
+            r"(?:api\.getpushmonkey\.com/v1/push|api\.letreach\.com/v1/push|api\.pushprime\.com/v1/push|api\.subscribers\.com/v1/push|api\.pushpro\.io/v1/push)\b"),
+        "Writing or sending through a messaging service "
+        "— confirm first.",
+    ),
 ]
 
 # P51B2-C: safe mentions (one echo/grep/cat segment, no
