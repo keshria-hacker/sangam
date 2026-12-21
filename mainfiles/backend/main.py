@@ -29,7 +29,7 @@ from .anthropic_messages import AnthropicError
 from .gateway import GatewayError
 from .auth import bind_tool_owner, get_current_user, verify_csrf
 from .auth import router as auth_router
-from .config import APP_VERSION, BASE_DIR, settings
+from .config import APP_VERSION, BASE_DIR, clean_base_url, settings
 from .database import init_db
 from .middleware.request_id import RequestIDMiddleware
 from .ratelimit import RateLimitMiddleware
@@ -290,7 +290,7 @@ async def _probe_ollama_status() -> str:
     # P51B91-A: every other Ollama call site strips the base; this
     # probe did not, so OLLAMA_BASE_URL=...:11434/ probed
     # //api/tags and /health said http_301/404 while chat worked.
-    base = (settings.OLLAMA_BASE_URL or "").strip().rstrip("/")
+    base = clean_base_url(settings.OLLAMA_BASE_URL)
     if not base:
         return "unreachable"
     try:
