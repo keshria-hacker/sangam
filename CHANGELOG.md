@@ -1,5 +1,8 @@
 # Sangam changelog
 
+## Phase 51 batch 63 (2026-12-21, no ZIP — deadline 2026-12-21 18:00 IST)
+A-G: hajjarr/laakkhha/karorrr/arrabbaa/kharrabaa/neelllaa/paddmmaa/shankhkhhaa dictation variants, plain permission/budget words, s/del/ins default leak closed + first-load reclaim, garbage InstanceLock claim-port/set_backend_pid guard, Miro/Figma/Canva/Typeform/Calendly POSTs ask, 122 docs re-based, verification probe 14/14 (snake 3/3 compiles, finish=stop x3). Tabs 368 PASS 0 FAIL, journeys 14/14, frozen fresh-copy first-open re-proved. First-load 453,652/455,000 (1,348B headroom). Counts 729/4/0.
+
 ## Phase 51 batch 62 (2026-12-21, no ZIP — deadline 2026-12-21 18:00 IST)
 A-G: hazzarr/laakhh/karorra/arrabaa/kharabbaa/neellla/padmmaa/shankkhhaa dictation variants, plain sharing/permission words, dfn/var/samp/u default leak closed + first-load reclaim, garbage InstanceLock state_dir guard, Graph/Gmail/Calendar/Zoom POSTs ask, 122 docs re-based, verification probe 14/14 (snake 3/3 compiles, finish=stop x3). Tabs 368 PASS 0 FAIL, journeys 14/14, frozen fresh-copy first-open re-proved. First-load 453,639/455,000 (1,361B headroom). Counts 729/4/0.
 
