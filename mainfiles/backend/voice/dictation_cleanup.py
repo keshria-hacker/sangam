@@ -1841,24 +1841,30 @@ def _quantity_chem_pi(cleaned: str) -> str:
     # letter run >=3 to its canonical word; shorter forms are
     # left to the enumerated variants below, and bare canonical
     # words still stay words (only fraction+scale converts).
+    # P51B77-A: the run>=3 guard still missed multi-doubled forms
+    # ("laakkhh", "haazzaarr", "nneell", "shhaannkkhh" — probed
+    # words beside "dedh") and maha forms were absent entirely
+    # ("dedh maha shankhhh" / "mahaaashankh" stayed words while
+    # "sawa maha shankhhh" converted by accident). Fraction
+    # context alone is the guard: a scale skeleton there is
+    # unambiguously the scale, so normalise it whatever the
+    # doubling; bare words outside fraction contexts are
+    # untouched (B63-B76 contract preserved).
     for _stretch, _canon in (
-            (r"h[ae]+[jz]+a+r+a*", "hazaar"),
-            (r"la+(?:kh)+a*|la+k+h+a*", "lakh"),
-            (r"ka+r+o+[rd]+a*|cr+o+r+e+", "crore"),
+            (r"m+a+h+a+\s?s+h+a+n+k+h+(?:kh)*a*", "mahaashankh"),
+            (r"h+[ae]+[jz]+a+r+a*", "hazaar"),
+            (r"l+a+(?:kh)+a*|l+a+k+h+a*", "lakh"),
+            (r"k+a+r+o+[rd]+a*|c+r+o+r+e+", "crore"),
             (r"a+r+a+b+a*", "arab"),
-            (r"kha+r+a+b+a*", "kharab"),
-            (r"ne+l+a*", "neel"),
-            (r"pa+d+m+a+", "padma"),
-            (r"sha+n+k+h+(?:kh)*a*", "shankh")):
-        # Fraction contexts only: bare stretched words stay
-        # verbatim (the B63-B75 contract), only conversion is fixed.
+            (r"k+h+a+r+a+b+a*", "kharab"),
+            (r"n+e+l+a*", "neel"),
+            (r"p+a+d+m+a+", "padma"),
+            (r"s+h+a+n+k+h+(?:kh)*a*", "shankh")):
         cleaned = _sub(
             rf"\b((?:aadha|adha|paav|paune|sava|sawa|dedh|dhai)\s+"
             rf"|(?:saadhe|saade|sadhe|sade|sava|sawa|savaa|paune)"
             rf"\s+\w+\s+)(?:{_stretch})\b",
-            lambda m, _c=_canon: m.group(1) + _c if re.search(
-                r"(.)\1\1", m.group(0)[len(m.group(1)):],
-                re.IGNORECASE) else m.group(0),
+            lambda m, _c=_canon: m.group(1) + _c,
             cleaned, flags=re.IGNORECASE)
     for _scale_word, _scale in (("(?:hazaar|hazar|hazaara|hajaar|hazara|hajaara|hazaaraa|hajaaraa|hazaraa|hazzar|hajaarr|hazaarr|hazarr|hazzarr|hajjarr|hajjaarr|hajjaaarr|hajjaaarrr|hajjaaaarrrr|hajjaaaaarrrrr|hajjaaaaaarrrrrr|hajjaaaaaaarrrrrrr|hajjaaaaaaaarrrrrrrr|hajjaaaaaaaaarrrrrrrrr|hajjaaaaaaaaaarrrrrrrrrr|hajjaaaaaaaaaaarrrrrrrrrrr|hajjaaaaaaaaaaaarrrrrrrrrrrr)", 1000),
                                 ("(?:lakh|laakh|lakha|laakha|lakhaa|laakhaa|laakkha|laakkh|lakkh|lakhh|laakhha|lakhha|laakhh|laakkhha|laakhkha|laakhkhaa|laakhkhaaa|laakhkhaaaa|laakhkhaaaaa|laakhkhaaaaaa|laakhkhaaaaaaa|laakhkhaaaaaaaa|laakhkhaaaaaaaaa|laakhkhaaaaaaaaaa|laakhkhaaaaaaaaaaa|laakhkhaaaaaaaaaaaa)", 100000),
