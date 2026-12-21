@@ -247,7 +247,12 @@ _AMOUNT = r"\d(?:[\d,]*\d)?(?:\.\d{1,2})?"
 # Hinglish twins worked — digit forms were never named here
 # (only Hindi word numbers were, below). रुपए is the other
 # common spelling of रुपये.
-_HINDI_SCALE = r"(?:लाख|करोड़|हजार|हज़ार)"
+# P51B77-B: arab..shankh and million/billion/trillion were
+# missing here, so "₹1 arab" / "₹1 million" truncated to
+# "₹1" (a smaller amount than stated) and "1 million
+# rupees" / "एक अरब रुपये" extracted as nothing, while
+# Analyze/the sheet/instant counted them.
+_HINDI_SCALE = r"(?:लाख|करोड़|अरब|खरब|नील|पद्म|शंख|हजार|हज़ार)"
 # P51B11-B: रूपये/रूपए (the other common spelling) missed.
 _HINDI_RUPEE = r"(?:रुपये|रुपए|रुपया|रूपये|रूपए)"
 # P51B12-B: roman "500 rupaye" / "rupaye 500" extracted as
@@ -270,7 +275,7 @@ _MONEY_RE = re.compile(
     # stays unguessed (short-suffix rule). The letter guard
     # also stops "₹10kg" (a weight) reading as "₹10" money.
     r"|(?:\$|£|€|₹|\b(?:USD|INR|Rs)\.?\s?)\s?" + _AMOUNT +
-    r"(?:\s?(?:lakh|lakhs|crore|crores|hazaar|hazar|thousand|hundred|k)"
+    r"(?:\s?(?:lakh|lakhs|crore|crores|arab|kharab|neel|padma|shankh|millions?|billions?|trillions?|hazaar|hazar|thousand|hundred|k)"
     r"(?:\s?(?:" + _ROMAN_RUPEE + r"|INR))?"
     r"|\s?" + _HINDI_SCALE + r"(?:\s?" + _HINDI_RUPEE + r")?"
     r"|\s?" + _HINDI_RUPEE + r")?(?![A-Za-z0-9])"
@@ -283,8 +288,12 @@ _MONEY_RE = re.compile(
     # P51B16-B: "1.5 lakh INR" kept only "1.5 lakh" here and
     # typed text / #VALUE! in Analyze/the sheet, while
     # "INR 1.5 lakh" counted whole everywhere.
-    r"|\b\d+(?:\.\d+)?\s?(?:lakh|lakhs|crore|crores|hazaar|hazar)"
-    r"(?:\s?(?:" + _ROMAN_RUPEE + r"|INR))?\b"
+    r"|\b\d+(?:\.\d+)?\s?(?:lakh|lakhs|crore|crores|arab|kharab|neel|padma|shankh|hazaar|hazar)"
+    r"(?:\s?(?:" + _ROMAN_RUPEE + r"|INR|dollars?|euros?|pounds?))?\b"
+    # million/billion/trillion are plain quantities too
+    # ("2 million people"), so those need a currency word.
+    r"|\b\d+(?:\.\d+)?\s?(?:millions?|billions?|trillions?)\s"
+    r"(?:" + _ROMAN_RUPEE + r"|INR|dollars?|euros?|pounds?)\b"
     # thousand/hundred are plain quantities too ("5 hundred
     # people"), so those need the rupee word.
     r"|\b\d+(?:\.\d+)?\s?(?:thousand|hundred)\s" + _ROMAN_RUPEE
@@ -311,7 +320,7 @@ _MONEY_RE = re.compile(
     # P51B15-B: digit parts joined by and/aur ("1 lakh and
     # 50 thousand rupees") split into two amounts.
     r"|\b" + _AMOUNT
-    + r"\s?(?:lakh|lakhs|crore|crores|hazaar|hazar|thousand|hundred)"
+    + r"\s?(?:lakh|lakhs|crore|crores|arab|kharab|neel|padma|shankh|millions?|billions?|trillions?|hazaar|hazar|thousand|hundred)"
     r"\s+(?:and|aur)\s+" + _AMOUNT
     + r"(?:\s?(?:thousand|hundred))?\s" + _ROMAN_RUPEE + r"\b",
     re.IGNORECASE)
@@ -367,8 +376,10 @@ _ROMAN_WORD_AMOUNT = (
     r"(?:(?:" + _ROMAN_TENS + r"[\s\-])?" + _ROMAN_WORD_NUM + r")")
 # sau/hundred/thousand are plain quantities too ("five
 # hundred people"), so those need the rupee word, as सौ does.
-_ROMAN_SCALE = (r"(?:(?:lakh|lakhs|lac|crore|crores|hazaar|hazar)"
+_ROMAN_SCALE = (r"(?:(?:lakh|lakhs|lac|crore|crores|arab|kharab|neel|padma|shankh|hazaar|hazar)"
                 r"(?:\s+" + _ROMAN_RUPEE + r")?"
+                r"|(?:millions?|billions?|trillions?)\s+(?:"
+                + _ROMAN_RUPEE + r"|dollars?|euros?|pounds?)"
                 r"|(?:thousand|sau|hundred)\s+" + _ROMAN_RUPEE + r")")
 _MONEY_WORD_RE = re.compile(
     # P51B15-B: parts joined by and/aur/और — the
@@ -385,12 +396,12 @@ _MONEY_WORD_RE = re.compile(
     # position, so a simple alt would consume the first
     # part and the wider span would never be found.
     r"\b" + _ROMAN_WORD_AMOUNT
-    + r"\s+(?:lakh|lakhs|lac|crore|crores|hazaar|hazar|thousand|sau|hundred)"
+    + r"\s+(?:lakh|lakhs|lac|crore|crores|arab|kharab|neel|padma|shankh|millions?|billions?|trillions?|hazaar|hazar|thousand|sau|hundred)"
     r"\s+(?:and|aur)\s+" + _ROMAN_WORD_AMOUNT
     + r"(?:\s+(?:thousand|sau|hundred))?\s+" + _ROMAN_RUPEE
     + r"(?:\s+(?:only|matra))?\b"
     r"|" + _HINDI_WORD_NUM
-    + r"\s+(?:लाख|करोड़|हजार|हज़ार|सौ)\s+और\s+" + _HINDI_WORD_NUM
+    + r"\s+(?:लाख|करोड़|अरब|खरब|नील|पद्म|शंख|हजार|हज़ार|सौ)\s+और\s+" + _HINDI_WORD_NUM
     + r"(?:\s+(?:हजार|हज़ार|सौ))?\s+" + _HINDI_RUPEE
     + r"(?:\s+(?:मात्र|only))?"
     # P51B15-B: rupee+paise said in words ("paanch rupaye
@@ -399,19 +410,19 @@ _MONEY_WORD_RE = re.compile(
     # "पाँच रुपये पचास पैसे") split into two amounts while
     # the digit form counted as one.
     r"|\b(?:\d+(?:\.\d+)?|" + _ROMAN_WORD_AMOUNT
-    + r"(?:\s+(?:sau|hundred|thousand|hazaar|hazar|lakh|lac|crore))?)\s+"
+    + r"(?:\s+(?:sau|hundred|thousand|hazaar|hazar|lakh|lac|crore|arab|millions?|billions?))?)\s+"
     + _ROMAN_RUPEE + r"\s+(?:(?:and|aur)\s+)?"
     r"(?:\d+(?:\.\d+)?|" + _ROMAN_WORD_AMOUNT + r")\s+"
     + _PAISE + r"\b"
     r"|(?:\d+(?:\.\d+)?|" + _HINDI_WORD_NUM
-    + r"(?:\s+(?:सौ|हजार|हज़ार|लाख|करोड़))?)\s+"
+    + r"(?:\s+(?:सौ|हजार|हज़ार|लाख|करोड़|अरब))?)\s+"
     + _HINDI_RUPEE + r"\s+(?:और\s+)?"
     r"(?:\d+(?:\.\d+)?|" + _HINDI_WORD_NUM + r")\s+"
     r"(?:पैसे|पैसा)"
     r"|" + _HINDI_WORD_NUM + r"(?:\s+" + _HINDI_WORD_NUM + r")*"
     # P51B11-B: "पाँच लाख" (word number + scale, no rupee
     # word) extracted as nothing while digit "1 लाख" counted.
-    r"\s+(?:(?:लाख|करोड़|हजार|हज़ार)(?:\s+" + _HINDI_RUPEE + r")?"
+    r"\s+(?:(?:लाख|करोड़|अरब|खरब|नील|पद्म|शंख|हजार|हज़ार)(?:\s+" + _HINDI_RUPEE + r")?"
     r"|" + _HINDI_RUPEE + r"|रु\.|" + _PAISE + r")"
     r"(?:\s+(?:मात्र|only))?"
     r"|\b" + _ROMAN_WORD_AMOUNT + r"\s+(?:"
@@ -422,7 +433,7 @@ _MONEY_WORD_RE = re.compile(
     # extracted as nothing / without its closing word.
     r"(?:\s+(?:only|matra|मात्र))?\b"
     r"|\b" + _ROMAN_RUPEE + r"\s+" + _ROMAN_WORD_AMOUNT
-    + r"\s+(?:hundred|thousand|lakh|lac|crore|hazaar|hazar|sau)"
+    + r"\s+(?:hundred|thousand|lakh|lac|crore|arab|kharab|millions?|billions?|trillions?|hazaar|hazar|sau)"
     r"(?:\s+(?:only|matra))?\b"
     # P51B14-B: "paanch sau pachaas rupaye" / "five hundred
     # fifty rupees" extracted as the contained "pachaas
@@ -473,9 +484,10 @@ _MONEY_FRACTION_RE = re.compile(
     r"|\b(?:(?:dedh|dhai|aadha|sava(?:\s+" + _ROMAN_WORD_NUM
     + r")?|paune(?:\s+" + _ROMAN_WORD_NUM + r")?)\s+"
     r"|(?:sadhe|sade|saadhe)\s+" + _ROMAN_WORD_NUM + r"\s+)"
-    r"(?:(?:lakh|lac|crore|hazaar|hazar)"
+    r"(?:(?:lakh|lac|crore|arab|kharab|neel|padma|shankh|hazaar|hazar)"
     r"(?:\s+" + _ROMAN_RUPEE + r")?"
-    r"|thousand\s+" + _ROMAN_RUPEE + r")"
+    r"|(?:millions?|billions?|trillions?|thousand)\s+"
+    + _ROMAN_RUPEE + r")"
     r"(?:\s+(?:only|matra|मात्र))?\b"
     r"|\b(?:(?:dedh|dhai|aadha|sava(?:\s+" + _ROMAN_WORD_NUM
     + r")?|paune(?:\s+" + _ROMAN_WORD_NUM + r")?)\s+"

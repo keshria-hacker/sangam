@@ -123,7 +123,14 @@ _ONES = {"zero": 0, "one": 1, "two": 2, "three": 3, "four": 4,
          "seventeen": 17, "eighteen": 18, "nineteen": 19}
 _TENS = {"twenty": 20, "thirty": 30, "forty": 40, "fifty": 50,
          "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90}
-_SCALES = {"crore": 10_000_000, "lakh": 100_000,
+# P51B77-B: arab..shankh and million/billion/trillion were
+# missing here, so "one arab plus one arab" / "one million
+# plus one million" fell through while "one lakh plus fifty
+# thousand" answered.
+_SCALES = {"shankh": 10**17, "padma": 10**15, "neel": 10**13,
+           "trillion": 10**12, "kharab": 10**11,
+           "billion": 10**9, "arab": 10**9, "million": 10**6,
+           "crore": 10_000_000, "lakh": 100_000, "lac": 100_000,
            "thousand": 1_000, "hundred": 100}
 
 
@@ -159,7 +166,9 @@ def _word_number(tokens: list[str], i: int) -> tuple[int, int] | None:
         return head
 
     total, j, seen = 0, i, False
-    for scale_word in ("crore", "lakh", "thousand"):
+    for scale_word in ("shankh", "padma", "neel", "trillion",
+                       "kharab", "billion", "arab", "million",
+                       "crore", "lakh", "lac", "thousand"):
         group = under_thousand(j)
         if group and group[1] < len(tokens) \
                 and tokens[group[1]] == scale_word:
@@ -181,7 +190,7 @@ def _word_number(tokens: list[str], i: int) -> tuple[int, int] | None:
     return total, j
 
 
-def _normalise_word_numbers(low: str) -> str:
+def _normalise_word_numbers(low: str) -> str:  # noqa: PLR0912
     """'calculate five plus three' -> 'calculate 5 plus 3'.
 
     FIX13-E2E: voice transcription spells numbers out, so spoken
@@ -196,37 +205,62 @@ def _normalise_word_numbers(low: str) -> str:
     prefix, body = (match.group(1), match.group(2)) if match \
         else ("calculate", low)
     tokens = body.replace("-", " ").split()
+    # P51B77-B: money marks add no value ("₹1 lakh plus ₹50
+    # thousand", "500 rupees plus 300 rupees" fell through).
+    tokens = [t.lstrip("₹$") for t in tokens]
+    tokens = [t for t in tokens if t not in (
+        "₹", "rupees", "rupee", "rupaye", "रुपये", "रुपए")]
     allowed = (set(_ONES) | set(_TENS) | set(_SCALES) |
                {"and", "plus", "minus", "times", "divided",
                 "multiplied", "by", "to", "the", "power", "of",
-                "percent", "a", "an", "point"})
+                "percent", "a", "an", "point", "half"})
     # FIX14-E2E: 'a thousand plus a hundred' has no ones/tens word,
     # so the old guard rejected it whole; 'five point five' and a
     # leading 'minus five' are equally ordinary spoken sums.
+    # P51B77-B: digit+scale ("1 lakh plus 50 thousand", the
+    # b76 remaining) has no number word either.
     has_number = any(t in _ONES or t in _TENS or t == "point"
                      for t in tokens) or any(
+        re.fullmatch(r"[0-9][0-9,]*(?:\.[0-9]+)?k?", tokens[k])
+        and k + 1 < len(tokens) and tokens[k + 1] in _SCALES
+        for k in range(len(tokens))) or any(
         tokens[k] in ("a", "an") and k + 1 < len(tokens)
         and tokens[k + 1] in _SCALES for k in range(len(tokens))) or (
         tokens[:1] == ["minus"] and len(tokens) > 1)
     if not tokens or not has_number \
             or any(t not in allowed and not re.fullmatch(
-                r"-?[0-9][0-9,]*(?:\.[0-9]+)?%?", t) for t in tokens):
+                r"-?[0-9][0-9,]*(?:\.[0-9]+)?k?%?", t)
+                for t in tokens):
         return low
     out, i, negate = [], 0, False
     while i < len(tokens):
         if i == 0 and tokens[i] == "minus":
             negate, i = True, 1
             continue
-        if tokens[i] in ("a", "an") and i + 1 < len(tokens) \
+        if tokens[i] in ("a", "an", "half") and i + 1 < len(tokens) \
                 and tokens[i + 1] in _SCALES:
+            # "half lakh" = 50000: 0.5 x scale, via digit path.
+            if tokens[i] == "half":
+                out.append(_fmt_num(0.5 * _SCALES[tokens[i + 1]]))
+                i += 2
+                continue
             tokens[i] = "one"
         if tokens[i] in _ONES or tokens[i] in _TENS:
             parsed = _word_number(tokens, i)
             if parsed is None:
                 return low
             value, i = str(parsed[0]), parsed[1]
-        elif re.fullmatch(r"[0-9][0-9,]*", tokens[i]):
-            value, i = tokens[i].replace(",", ""), i + 1
+        elif re.fullmatch(r"[0-9][0-9,]*(?:\.[0-9]+)?k?",
+                          tokens[i]):
+            raw = tokens[i].replace(",", "")
+            if raw.endswith("k"):
+                value = _fmt_num(float(raw[:-1]) * 1_000)
+                i += 1
+            elif i + 1 < len(tokens) and tokens[i + 1] in _SCALES:
+                value = _fmt_num(float(raw) * _SCALES[tokens[i + 1]])
+                i += 2
+            else:
+                value, i = raw, i + 1
         else:
             out.append(tokens[i])
             i += 1
@@ -977,7 +1011,19 @@ def _parse_spoken_arithmetic(low: str) -> dict[str, Any] | None:
         return None
     if listing:
         spaced = listing.group(2).split()
-        values = [_number_value(part) for part in spaced]
+        # P51B77-B: "average of 1 lakh 2 lakh" — pair digit+scale
+        # tokens before valuing, else each half is not a number.
+        paired, _i = [], 0
+        while _i < len(spaced):
+            if _i + 1 < len(spaced) and spaced[_i + 1] in _SCALES \
+                    and re.fullmatch(r"[0-9][0-9,]*(?:\.[0-9]+)?",
+                                     spaced[_i]):
+                paired.append(f"{spaced[_i]} {spaced[_i + 1]}")
+                _i += 2
+            else:
+                paired.append(spaced[_i])
+                _i += 1
+        values = [_number_value(part) for part in paired]
         if len(values) >= 2 and all(v is not None for v in values):
             if listing.group(1) == "product":
                 expr = "*".join(f"({v})" for v in values)
@@ -987,6 +1033,23 @@ def _parse_spoken_arithmetic(low: str) -> dict[str, Any] | None:
                         if listing.group(1) in ("average", "mean")
                         else joined)
             return {"command": "calculate", "expression": expr}
+    # P51B77-B: "what is 1 lakh + 50 thousand" / "1 lakh / 2"
+    # fell through (word-operator twin answered). Single symbol
+    # op, both sides whole numbers, and a scale/money marker so
+    # plain "5+3" keeps its existing expression shape.
+    symbol = re.fullmatch(
+        r"(?:(?:calculate|compute|what is|what's)\s+)?"
+        r"(.+?)\s*([+\-*/])\s*(.+)", low)
+    if symbol and re.search(
+            r"lakh|lac|crore|arab|kharab|neel|padma|shankh|"
+            r"million|billion|trillion|thousand|₹|rupees|rupaye|"
+            r"\d\s*k\b", low):
+        a = _number_value(symbol.group(1))
+        b = _number_value(symbol.group(3))
+        if a is not None and b is not None and not (
+                symbol.group(2) == "/" and float(b) == 0):
+            return {"command": "calculate",
+                    "expression": f"({a}){symbol.group(2)}({b})"}
     spoken = re.fullmatch(
         r"(?:calculate|compute|what is|what's)\s+(.+)", low)
     if spoken and re.search(
@@ -1106,7 +1169,11 @@ _HINDI_SCALES = {"sau": 100, "सौ": 100, "hazaar": 1000, "hazar": 1000,
 # sau' = 350, 'sava sau' = 125, 'paune do sau' = 175); every one
 # fell through to the model (FIX17 honest-remaining).
 _HINDI_FRACTIONS = {"dedh": 1.5, "डेढ़": 1.5, "dhai": 2.5,
-                    "ढाई": 2.5, "sava": 1.25, "सवा": 1.25}
+                    "ढाई": 2.5, "sava": 1.25, "सवा": 1.25,
+                    # P51B77-B: aadha/आधा missing, so "aadha
+                    # lakh jama aadha lakh" fell through while
+                    # dedh/sava twins answered.
+                    "aadha": 0.5, "आधा": 0.5}
 
 
 def _fmt_num(value: float) -> str:
@@ -1548,25 +1615,74 @@ def _parse_square_root(low: str) -> dict[str, Any] | None:
     if not match:
         return None
     rest = match.group(1).strip()
-    if re.fullmatch(r"-?[0-9][0-9,]*(?:\.[0-9]+)?", rest):
-        return {"command": "square_root",
-                "value": rest.replace(",", "")}
-    tokens = rest.replace("-", " ").split()
-    parsed = _word_number(tokens, 0)
-    if parsed and parsed[1] == len(tokens):
-        return {"command": "square_root", "value": str(parsed[0])}
+    # P51B77-B: "square root of 1 lakh" fell through.
+    value = _number_value(rest)
+    if value is not None:  # runner states negative plainly
+        return {"command": "square_root", "value": value}
     return None
 
 
-def _number_value(rest: str) -> str | None:
-    """Digit or English word number as a plain string, else None."""
-    rest = rest.strip()
+def _number_value(rest: str) -> str | None:  # noqa: PLR0911, PLR0912
+    """Digit or English word number as a plain string, else None.
+
+    P51B77-B: digit+scale and money forms ("1 lakh", "1.5 lakh",
+    "₹1 lakh", "one lakh rupees", "10k", "dedh/aadha lakh",
+    "half lakh", "1 lakh 50 thousand") returned None, so every
+    sum naming them ("1 lakh plus 50 thousand", "add 1 lakh
+    and 50 thousand", "half of 1 lakh", "15% of 1 lakh") fell
+    through while the word twin answered. The money mark adds
+    no value; scales must descend in a compound.
+    """
+    rest = rest.strip().lower()
+    rest = re.sub(r"^(?:₹|\$|rs\.?|inr)\s*", "", rest)
+    rest = re.sub(
+        r"\s*(?:₹|rupees?|rupaye|rupya|dollars?|euros?|pounds?|"
+        r"रुपये|रुपए|रुपया|only|matra|मात्र)$", "", rest)
     if re.fullmatch(r"-?[0-9][0-9,]*(?:\.[0-9]+)?", rest):
         return rest.replace(",", "")
+    digit_scale = re.fullmatch(
+        r"(-?[0-9][0-9,]*(?:\.[0-9]+)?)\s*([a-z]+)", rest)
+    if digit_scale and digit_scale.group(2) in _SCALES:
+        return _fmt_num(float(digit_scale.group(1).replace(",", ""))
+                        * _SCALES[digit_scale.group(2)])
+    if re.fullmatch(r"-?[0-9][0-9,]*(?:\.[0-9]+)?k", rest):
+        return _fmt_num(float(rest[:-1].replace(",", "")) * 1_000)
     tokens = rest.replace("-", " ").split()
+    if tokens[:1] == ["half"]:
+        tail = tokens[2:] if tokens[1:2] in (["a"], ["an"]) \
+            else tokens[1:]
+        if len(tail) == 1 and tail[0] in _SCALES:
+            return _fmt_num(0.5 * _SCALES[tail[0]])
+        return None
+    if tokens[:1] in (["a"], ["an"]) and len(tokens) == 2 \
+            and tokens[1] in _SCALES:
+        return _fmt_num(float(_SCALES[tokens[1]]))
     parsed = _word_number(tokens, 0)
     if parsed and parsed[1] == len(tokens):
         return str(parsed[0])
+    # A bare scale word ("sau sau") is malformed, not 100x100.
+    if len(tokens) == 1 and tokens[0] in _HINDI_SCALES:
+        return None
+    hindi = _hindi_number_phrase(tokens)
+    if hindi is not None:
+        return _fmt_num(hindi)
+    # Compound digit scales: "1 lakh 50 thousand" (descending).
+    parts, i, last = [], 0, None
+    while i < len(tokens):
+        if tokens[i] == "and" and parts:
+            i += 1
+            continue
+        head = _number_value(tokens[i]) if i + 1 < len(tokens) \
+            and tokens[i + 1] in _SCALES else None
+        if head is None:
+            return None
+        scale = _SCALES[tokens[i + 1]]
+        if last is not None and scale >= last:
+            return None
+        parts.append(float(head) * scale)
+        last, i = scale, i + 2
+    if len(parts) >= 2:
+        return _fmt_num(sum(parts))
     return None
 
 
@@ -1623,7 +1739,7 @@ def _parse_root_and_parts(low: str) -> dict[str, Any] | None:
     return None
 
 
-def _parse_convert(low: str) -> dict[str, Any] | None:
+def _parse_convert(low: str) -> dict[str, Any] | None:  # noqa: PLR0911, PLR0912, PLR0915
     """FIX15-E2E: 'convert 5 km to miles' / 'five km to miles' —
     the everyday unit converter exists, but voice/no-model chat
     could not reach it. Whole-message shape only; the converter
@@ -1636,28 +1752,72 @@ def _parse_convert(low: str) -> dict[str, Any] | None:
     # which declined, so the ask fell through to the model /
     # "Connect a model first". Answer honestly: a live rate is
     # needed and Sangam does not guess one.
+    # P51B77-B: Hindi currency asks fell through ("100 rupaye
+    # dollar mein", "सौ रुपये कितने डॉलर", "ek lakh rupaye
+    # dollar mein", word amounts "one hundred rupees in
+    # dollars") while the digit English twin answered honestly
+    # that a live rate is needed. Same honest answer, never a
+    # guessed rate; both sides must be currency words, so
+    # "5 kilo kitne pound" stays a weight conversion.
+    _cur = {"usd": "dollars", "dollar": "dollars",
+            "dollars": "dollars", "डॉलर": "dollars",
+            "eur": "euros", "euro": "euros", "euros": "euros",
+            "यूरो": "euros", "gbp": "pounds", "pound": "pounds",
+            "pounds": "pounds", "पाउंड": "pounds",
+            "inr": "rupees", "rupee": "rupees",
+            "rupees": "rupees", "rupaye": "rupees",
+            "rupya": "rupees", "रुपये": "rupees",
+            "रुपए": "rupees", "रुपया": "rupees",
+            "aed": "dirhams", "dirham": "dirhams",
+            "dirhams": "dirhams", "दिरहम": "dirhams",
+            "yen": "yen", "येन": "yen"}
+    _cur_alt = "|".join(sorted(_cur, key=len, reverse=True))
     currency = re.fullmatch(
-        r"(?:convert )?([\d,]+(?:\.\d+)?) "
-        r"(usd|dollars?|eur|euros?|gbp|pounds?|inr|rupees?|"
-        r"aed|dirhams?) (?:to|in|into) "
-        r"(usd|dollars?|eur|euros?|gbp|pounds?|inr|rupees?|"
-        r"aed|dirhams?)", low)
+        r"(?:convert )?(.+?)\s+(" + _cur_alt + r")\s+"
+        r"(?:(?:to|in|into|mein|me|में)\s+|"
+        r"(?:kitne|कितने|कितना)\s+)?(" + _cur_alt + r")"
+        r"(?:\s+(?:mein|me|में|hote hain|होते हैं|honge|होंगे))?",
+        low)
     if currency:
-        return {"command": "currency_live_rate",
-                "amount": currency.group(1),
-                "from": currency.group(2),
-                "to": currency.group(3)}
+        amount = _number_value(currency.group(1))
+        if amount is None:
+            hindi = _hindi_number_phrase(
+                currency.group(1).split())
+            amount = _fmt_num(hindi) if hindi is not None else None
+        if amount is not None:
+            return {"command": "currency_live_rate",
+                    "amount": amount,
+                    "from": _cur[currency.group(2)],
+                    "to": _cur[currency.group(3)]}
+        return None
+    # P51B77-B: bare "पाँच किलोमीटर कितने मील" (no होते हैं
+    # tail), किलो/गैलन/टन/क्विंटल/तोला and temperature words
+    # fell through while the Roman twins answered.
     dev_units = {"किलोमीटर": "kilometre", "मीटर": "metre",
                  "सेंटीमीटर": "centimetre", "मिलीमीटर": "millimetre",
                  "मील": "mile", "गज": "yard", "फुट": "foot",
                  "फ़ुट": "foot", "इंच": "inch", "किलोग्राम": "kilogram",
-                 "ग्राम": "gram", "पाउंड": "pound", "लीटर": "litre",
+                 "किलो": "kg", "ग्राम": "gram", "पाउंड": "pound",
+                 "लीटर": "litre", "गैलन": "gallon", "टन": "tonne",
+                 "क्विंटल": "quintal", "तोला": "tola",
+                 "कैरेट": "carat", "औंस": "ounce",
                  "मिलीलीटर": "millilitre", "एकड़": "acre",
-                 "हेक्टेयर": "hectare"}
+                 "हेक्टेयर": "hectare", "सेल्सियस": "celsius",
+                 "फारेनहाइट": "fahrenheit", "केल्विन": "kelvin",
+                 "घंटा": "hour", "घंटे": "hour", "मिनट": "minute",
+                 "सेकंड": "second", "दिन": "day", "हफ्ता": "week",
+                 "हफ़्ता": "week"}
+    low = re.sub(r"\bdegree\s+(?=celsius|fahrenheit|kelvin)",
+                 "", low)
+    low = re.sub(r"डिग्री\s+(?=सेल्सियस|फारेनहाइट|केल्विन)",
+                 "", low)
     dev_conv = re.fullmatch(
-        r"(.+?)\s+(\S+)\s+(?:कितने|कितना)\s+(\S+)\s+"
-        r"(?:होते हैं|होता है|होंगे)", low) or re.fullmatch(
-        r"(.+?)\s+(\S+)\s+को\s+(\S+)\s+में\s+(?:बदलो|बदल दो)", low)
+        r"(.+?)\s+(\S+)\s+(?:कितने|कितना|कितनी)\s+(\S+)"
+        r"(?:\s+(?:होते हैं|होता है|होंगे|हैं))?", low) \
+        or re.fullmatch(
+        r"(.+?)\s+(\S+)\s+को\s+(\S+)\s+में\s+(?:बदलो|बदल दो)",
+        low) or re.fullmatch(
+        r"(.+?)\s+(\S+)\s+(\S+)\s+में", low)
     if dev_conv and dev_conv.group(2) in dev_units \
             and dev_conv.group(3) in dev_units:
         amount = _number_value(dev_conv.group(1))
@@ -1674,6 +1834,11 @@ def _parse_convert(low: str) -> dict[str, Any] | None:
     hindi_conv = re.fullmatch(
         r"(.+?)\s+([a-z]+)\s+ko\s+([a-z]+)\s+"
         r"(?:mein|me|main)\s+(?:badlo|badal do|convert karo)", low)
+    if not hindi_conv:
+        # P51B77-B: "5 kilo gram mein" / "37 degree celsius
+        # fahrenheit mein" (unit unit mein, no kitne/badlo).
+        hindi_conv = re.fullmatch(
+            r"(.+?)\s+([a-z]+)\s+([a-z]+)\s+(?:mein|me)", low)
     if not hindi_conv:
         hindi_conv = re.fullmatch(
             # P51B18-B: "1 inch me kitne cm hote hain" fell
@@ -1698,7 +1863,11 @@ def _parse_convert(low: str) -> dict[str, Any] | None:
             "tola", "quintal", "carat", "litre", "litres",
             "liter", "liters", "ml", "millilitre",
             "millilitres", "acre", "hectare", "second",
-            "seconds", "minute", "minutes", "hour", "hours"}
+            "seconds", "minute", "minutes", "hour", "hours",
+            # P51B77-B: gallon/tonne/temperature twins.
+            "gallon", "gallons", "tonne", "tonnes", "ton",
+            "tons", "ounce", "ounces", "celsius",
+            "fahrenheit", "kelvin"}
         if hindi_conv.group(2) not in _known \
                 or hindi_conv.group(3) not in _known:
             return None
@@ -1742,8 +1911,11 @@ def _parse_convert(low: str) -> dict[str, Any] | None:
         body = low[len(match.group(1)):] if match.group(1) else low
         tokens = body.replace("-", " ").split()
         parsed = _word_number(tokens, 0)
-        if parsed and parsed[1] < len(tokens) \
-                and " to " in " " + " ".join(tokens[parsed[1]:]) + " ":
+        if parsed and parsed[1] < len(tokens) and (
+                " to " in " " + " ".join(tokens[parsed[1]:]) + " "
+                # P51B77-B: "five kilometres in miles".
+                or " in " in " " + " ".join(tokens[parsed[1]:])
+                + " "):
             rest = " ".join(tokens[parsed[1]:])
             return {"command": "convert",
                     "explicit": bool(match.group(1)),

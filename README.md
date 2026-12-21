@@ -36,7 +36,8 @@ local model, your own provider keys, or no model at all.
   **Phase 51 is now in progress** (features working perfect first,
   then fuller customization — see
   [`docs/planning/PHASE51-PLAN.md`](docs/planning/PHASE51-PLAN.md);
-  batches 1–75 merged at `f3e50793a`, including the desktop hang
+  batches 1–76 merged at `c1747cf43` (batches 1–75 merged at
+  `f3e50793a`, the delivered ZIP head), including the desktop hang
   fix at `7e9753a6` after the owner's Windows white-screen /
   "not responding" photo — fixed in code, **Windows retest is
   still the proof, not claimed fixed for him from Linux**).
@@ -53,13 +54,16 @@ local model, your own provider keys, or no model at all.
   budget, tabs verifier 368 PASS. Customer journeys with a small local
   model were 12/14 on the final run; the 2 failures passed on a second run
   and are recorded as small-model variance, not hidden.
-- Batch 75 evidence, stated plainly: tabs verifier 368 PASS,
-  journeys 14/14, frozen Linux fresh-open register/login/code/
-  restart passed, first-load 453,808 / 455,000 B gzipped
-  (1,192 B headroom), live snake 1/3 compiles with finish=stop
-  x3 (small-model variance, recorded not hidden). Windows GUI/
-  installer proof remains the owner's laptop retest of the
-  delivered ZIP.
+- Batch 76 evidence, stated plainly: A–D/F/G merged (E security
+  blocked awaiting owner approval, no edits), seam isolated
+  37 passed, first-load 453,855 / 455,000 B gzipped (1,145 B
+  headroom), chat probe 17/18 with live snake 2/3 compiles,
+  finish=stop x3 (small-model variance, recorded not hidden).
+  Batch 75 evidence before it: tabs verifier 368 PASS,
+  journeys 14/14, frozen Linux fresh-open passed, first-load
+  453,808 / 455,000 B gzipped (1,192 B headroom), snake 1/3.
+  Windows GUI/installer proof remains the owner's laptop
+  retest of the delivered ZIP.
 - **Sangam is not claimed perfect, and zero defects are not claimed.** The
   owner's laptop and phone retest is the real proof. Known honest limits
   include: a small local (1B-class) model still writes 1B-class code, the

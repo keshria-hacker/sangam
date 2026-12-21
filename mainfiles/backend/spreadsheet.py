@@ -1478,7 +1478,7 @@ _INDIAN_NUMBER_RE = re.compile(
     # "10k" cell stays text.
     r"\s*(%|/-(?:\s+(?:rupees?|rupaye|rupya|rupay|rs\.?|inr|रुपये|रुपए|रुपया|रूपये|रूपए))?"
     # P51B76-B: arab..shankh cells were #VALUE! (Analyze too).
-    r"|(?:lakh|lac|crore|arab|kharab|neel|padma|shankh|hazaar|hazar|thousand|hundred|लाख|करोड़|अरब|खरब|नील|पद्म|शंख|हजार|हज़ार)"
+    r"|(?:lakh|lac|crore|arab|kharab|neel|padma|shankh|million|billion|trillion|hazaar|hazar|thousand|hundred|लाख|करोड़|अरब|खरब|नील|पद्म|शंख|हजार|हज़ार)"
     r"(?:\s+(?:rupees?|rupaye|rupya|rupay|rs\.?|inr|रुपये|रुपए|रुपया|रूपये|रूपए))?"
     r"|k(?:\s+(?:rupees?|rupaye|rupya|rupay|rs\.?|inr|रुपये|रुपए|रुपया|रूपये|रूपए))?"
     # P51B10-B: bank "500 Dr" / "1,000 Cr" cells were #VALUE!
@@ -1496,7 +1496,9 @@ _INDIAN_MULTIPLIERS = {"lakh": 100_000, "lac": 100_000,
                        "खरब": 10**11, "neel": 10**13,
                        "नील": 10**13, "padma": 10**15,
                        "पद्म": 10**15, "shankh": 10**17,
-                       "शंख": 10**17, "हजार": 1_000,
+                       "शंख": 10**17, "million": 10**6,
+                       "billion": 10**9, "trillion": 10**12,
+                       "हजार": 1_000,
                        "हज़ार": 1_000, "hazaar": 1_000,
                        "hazar": 1_000, "thousand": 1_000,
                        "hundred": 100}

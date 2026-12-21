@@ -1665,6 +1665,14 @@ class WindowBridge:
         # maximized must restore THIS, not the launch geometry (the
         # user may have resized since launch).
         self.restore_geometry: dict | None = None
+        # P51B77-D: title-bar injection acknowledgement. The shell
+        # retries the (idempotent) injection until the page itself
+        # confirms a generation landed; a hung renderer at load
+        # used to leave the frameless app with no controls until a
+        # manual reload the owner had no visible way to trigger.
+        self.titlebar_generation = 0  # newest acked generation
+        self._titlebar_counter = 0
+        self.on_titlebar_ready: Callable[[int], object] | None = None
         self._opener = opener or webbrowser.open
         # Same validation as load_desktop_prefs: unknown keys and
         # non-bool values never enter the bridge, so
@@ -1679,6 +1687,21 @@ class WindowBridge:
 
     def bind(self, window) -> None:
         self.window = window
+
+    def titlebar_ready(self, generation=None) -> bool:
+        """Page confirms the title bar landed (P51B77-D).
+
+        Harmless if page content calls it: it only stops the
+        shell's bounded title-bar retries. Garbage generations
+        never raise into JS and never rewind the ack."""
+        if isinstance(generation, int) \
+                and not isinstance(generation, bool) \
+                and generation > self.titlebar_generation:
+            self.titlebar_generation = generation
+            if self.on_titlebar_ready is not None:
+                with contextlib.suppress(Exception):
+                    self.on_titlebar_ready(generation)
+        return True
 
     def minimize_window(self) -> bool:
         if self.window is None:
@@ -1906,14 +1929,31 @@ class _JsDispatcher:
     is capped and cosmetic overflow is dropped, never queued
     forever behind a hung renderer."""
 
-    def __init__(self, max_pending: int = 16) -> None:
+    def __init__(self, max_pending: int = 16, *,
+                 stuck_after: float | None = None,
+                 max_workers: int = 1) -> None:
         # P51B65-D: garbage max_pending ([]/{}/bool/<=0) raised
         # TypeError on the first submit compare (probed).
         self._max = max_pending if isinstance(max_pending, int) \
             and not isinstance(max_pending, bool) and max_pending > 0 else 16
+        # P51B77-D: a critical dispatcher may bypass a worker parked
+        # in evaluate_js past stuck_after by spawning a bounded
+        # extra worker. Cosmetic dispatchers keep one worker and
+        # strict order (stuck_after=None, the default).
+        self._stuck_after = float(stuck_after) if isinstance(
+            stuck_after, (int, float)) \
+            and not isinstance(stuck_after, bool) \
+            and stuck_after == stuck_after \
+            and abs(stuck_after) != float("inf") \
+            and stuck_after > 0 else None
+        self._max_workers = max_workers if isinstance(max_workers, int) \
+            and not isinstance(max_workers, bool) \
+            and 1 <= max_workers <= 8 else 1
         self._lock = threading.Lock()
         self._items: list = []
         self._worker: threading.Thread | None = None
+        self._workers: set = set()
+        self._inflight: dict = {}  # thread -> monotonic start
         self._closed = False
 
     def close(self) -> None:
@@ -1949,20 +1989,46 @@ class _JsDispatcher:
         # alone can no longer strand a just-queued script
         # behind a thread that is already on its way out
         # (splash/maximized state silently never landing).
-        if self._worker is None or not self._worker.is_alive():
+        alive = {t for t in self._workers if t.is_alive()}
+        self._workers = alive
+        spawn = not alive
+        if not spawn and self._stuck_after is not None \
+                and self._items and len(alive) < self._max_workers:
+            # P51B77-D (probed): the title bar's OWN first
+            # evaluate_js parked forever (renderer hung at load,
+            # completion lost), so every later title-bar injection
+            # queued behind it even after the renderer recovered —
+            # frameless window, no controls, forever. When every
+            # worker has been inside evaluate_js past stuck_after,
+            # one bounded extra worker takes the queued script.
+            # The title-bar script is idempotent, so a late
+            # completion of the parked eval cannot stack two bars.
+            now = time.monotonic()
+            starts = [self._inflight[t] for t in alive
+                      if t in self._inflight]
+            spawn = len(starts) == len(alive) and all(
+                now - started >= self._stuck_after for started in starts)
+        if spawn:
             # P51B32-D: thread-start failure (resource pressure)
             # must not propagate into the pywebview maximized/
             # splash event chain; items stay queued and the next
             # submit retries the start.
+            worker = None
             try:
-                self._worker = threading.Thread(
+                worker = threading.Thread(
                     target=self._run, daemon=True,
                     name="sangam-js-inject")
-                self._worker.start()
+                self._workers.add(worker)
+                self._worker = worker
+                worker.start()
             except Exception:
-                self._worker = None
+                if worker is not None:
+                    self._workers.discard(worker)
+                if self._worker is worker:
+                    self._worker = None
 
     def _run(self) -> None:
+        me = threading.current_thread()
         while True:
             with self._lock:
                 if self._closed or not self._items:
@@ -1972,12 +2038,21 @@ class _JsDispatcher:
                     # Re-checking under the lock drops it; only a
                     # script already inside evaluate_js is
                     # unrecallable, as b28 documented.
-                    self._items.clear()
-                    self._worker = None
+                    if self._closed:
+                        self._items.clear()
+                    self._workers.discard(me)
+                    self._inflight.pop(me, None)
+                    if self._worker is me:
+                        self._worker = None
                     return
                 window, script, _key = self._items.pop(0)
-            with contextlib.suppress(Exception):
-                window.evaluate_js(script)
+                self._inflight[me] = time.monotonic()
+            try:
+                with contextlib.suppress(Exception):
+                    window.evaluate_js(script)
+            finally:
+                with self._lock:
+                    self._inflight.pop(me, None)
 
     def pending(self) -> int:
         with self._lock:
@@ -1992,7 +2067,10 @@ _JS_DISPATCHER = _JsDispatcher()
 # splash->app navigation) meant the title bar never landed even
 # though the renderer was healthy again. Its own worker: a hung
 # splash eval can no longer starve the window controls.
-_TITLEBAR_DISPATCHER = _JsDispatcher()
+# P51B77-D: and if the title bar's own eval parks (renderer hung
+# at load), a bounded extra worker bypasses it after 4s — the
+# script is idempotent, so the parked eval landing late is safe.
+_TITLEBAR_DISPATCHER = _JsDispatcher(stuck_after=4.0, max_workers=3)
 
 
 class _TrailingThrottle:
@@ -2093,6 +2171,65 @@ def _eval_js_async(window, script: str, key: str | None = None,
     title bar) uses its own dispatcher — see _TITLEBAR_DISPATCHER."""
     (_TITLEBAR_DISPATCHER if critical else _JS_DISPATCHER).submit(
         window, script, key)
+
+
+def _titlebar_script(bridge, generation: int) -> str:
+    """Title bar + state + acknowledgement for one generation.
+
+    The ack statement runs even when TITLEBAR_JS early-returns
+    (bar already present), and again on every retry, so a lost
+    pywebview-api moment at first injection still confirms."""
+    return (
+        TITLEBAR_JS
+        + ";window.__sangamSetMaximized && "
+        f"window.__sangamSetMaximized({str(bool(bridge.maximized)).lower()});"
+        "window.__sangamSetFullscreen && "
+        f"window.__sangamSetFullscreen({str(bool(bridge.fullscreen)).lower()});"
+        "try{window.pywebview&&window.pywebview.api&&"
+        "window.pywebview.api.titlebar_ready&&"
+        f"window.pywebview.api.titlebar_ready({int(generation)})}}catch(e){{}}"
+    )
+
+
+def _inject_titlebar(window, bridge, *, dispatcher=None,
+                     delays=(6.0, 15.0), timer_factory=None,
+                     is_closed=None) -> int:
+    """Inject the title bar, retrying until the page acks it.
+
+    P51B77-D (probed): one injection at `loaded`, no retry, no
+    confirmation. A renderer hung/starved at that moment parked
+    the eval and nothing ever re-injected after it recovered —
+    frameless app with no minimize/maximize/close. Retries are
+    bounded (delays), keyed (pending retries collapse to the
+    newest), idempotent, and stop on ack or window close. A
+    truly dead renderer parks at most the dispatcher's bounded
+    workers; Alt+F4 remains the path, as before."""
+    dispatcher = _TITLEBAR_DISPATCHER if dispatcher is None else dispatcher
+    timer_factory = threading.Timer if timer_factory is None else timer_factory
+    bridge._titlebar_counter += 1
+    generation = bridge._titlebar_counter
+
+    def submit() -> None:
+        if is_closed is not None and is_closed():
+            return
+        if bridge.titlebar_generation >= generation:
+            return
+        dispatcher.submit(
+            window, _titlebar_script(bridge, generation), "titlebar")
+
+    submit()
+    for delay in delays or ():
+        if not isinstance(delay, (int, float)) \
+                or isinstance(delay, bool) or delay != delay \
+                or abs(delay) == float("inf") or delay <= 0:
+            continue
+        try:
+            timer = timer_factory(float(delay), submit)
+            timer.daemon = True
+            timer.start()
+        except Exception:
+            pass  # retry is best-effort; first injection stands
+    return generation
 
 
 def _load_app_url(window, url: str, *, attempts: int = 3,
@@ -2457,6 +2594,136 @@ def apply_windows_window_icon(window, icon_path, *, user32=None,
     return True
 
 
+# ------------------------------------------------- webview profile
+#
+# P51B77-D: WebView2 profile corruption/lock had NO recovery. The
+# storage_path was hard-wired to state_dir/webview; if that path
+# was a file, unwritable, or its EBWebView internals were corrupt
+# / locked by an orphan msedgewebview2, webview.start raised the
+# same plain error on every launch forever — Sangam never opened
+# again until the owner manually found and deleted a folder.
+# Recovery never deletes or renames the suspect profile (a locked
+# profile cannot be renamed anyway, and it holds login/theme):
+# a fresh sibling profile is used instead, a marker makes later
+# launches go straight to it, and backend data (chats, files in
+# SangamData) is untouched either way. The old profile stays on
+# disk for forensics/manual restore; deleting the marker file
+# returns to it.
+
+_PROFILE_MARKER = "webview-profile-recovery"
+_PROFILE_ENV = "SANGAM_WEBVIEW_PROFILE"
+
+
+def _profile_recovery_wanted(state_dir: Path, env=None) -> bool:
+    env = os.environ if env is None else env
+    try:
+        if hasattr(env, "get") and env.get(_PROFILE_ENV) == "recovery":
+            return True
+    except Exception:
+        pass
+    try:
+        return (Path(state_dir) / _PROFILE_MARKER).exists()
+    except Exception:
+        return False
+
+
+def _mark_profile_recovery(state_dir: Path) -> bool:
+    """Later launches use the fresh profile directly (best effort)."""
+    try:
+        marker = Path(state_dir) / _PROFILE_MARKER
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.write_text(
+            "Sangam uses webview-recovery: the original webview "
+            "profile could not start (corrupt or locked). The "
+            "original folder is kept untouched. Delete this file "
+            "to try it again.\n", encoding="utf-8")
+        return True
+    except Exception:
+        return False
+
+
+def _prepare_profile_dir(path: Path) -> bool:
+    """True when `path` is a writable directory ready for WebView2.
+
+    A file (or broken symlink) sitting where the profile folder
+    belongs is renamed aside — preserved, never deleted — so a
+    fresh folder can take its place."""
+    try:
+        if path.is_symlink() and not path.exists():
+            _rename_aside(path)
+        elif path.exists() and not path.is_dir():
+            _rename_aside(path)
+        path.mkdir(parents=True, exist_ok=True)
+        if not path.is_dir():
+            return False
+        probe = path / f".sangam-write-probe-{os.getpid()}"
+        probe.write_text("ok", encoding="utf-8")
+        probe.unlink(missing_ok=True)
+        return True
+    except Exception:
+        return False
+
+
+def _rename_aside(path: Path) -> None:
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    for n in range(100):
+        aside = path.with_name(
+            f"{path.name}.file-{stamp}" + (f"-{n}" if n else ""))
+        if not aside.exists() and not aside.is_symlink():
+            path.rename(aside)
+            return
+    raise OSError(f"cannot move {path} aside")
+
+
+def _prepare_webview_profile(state_dir: Path, env=None) -> Path:
+    """The storage_path for this launch, preflighted.
+
+    Primary profile unusable before start (file in the way,
+    unwritable) -> fresh recovery profile + marker, same launch.
+    Recovery profile unusable -> returned anyway; webview.start
+    then fails plainly rather than flip-flopping back to the
+    profile already known bad."""
+    state_dir = Path(state_dir)
+    primary = state_dir / "webview"
+    recovery = state_dir / "webview-recovery"
+    if _profile_recovery_wanted(state_dir, env):
+        _prepare_profile_dir(recovery)
+        return recovery
+    if _prepare_profile_dir(primary):
+        return primary
+    _startup_log(state_dir, "webview profile unusable, using recovery")
+    _mark_profile_recovery(state_dir)
+    _prepare_profile_dir(recovery)
+    return recovery
+
+
+def _relaunch_for_profile_recovery(argv, *, root: Path,
+                                   popen=subprocess.Popen,
+                                   frozen: bool | None = None,
+                                   executable: str | None = None,
+                                   env=None) -> bool:
+    """Reopen Sangam once with the fresh profile (P51B77-D).
+
+    pywebview start() twice in one process is not a documented
+    recovery path, so recovery is a fresh process — the caller
+    stops its backend and releases the instance lock BEFORE this
+    spawns, so the new launch claims cleanly. The env flag bounds
+    it to one relaunch: if the fresh profile also fails early,
+    that launch shows the plain error instead of looping."""
+    try:
+        frozen = is_frozen() if frozen is None else frozen is True
+        exe = executable or sys.executable
+        if not exe:
+            return False
+        cmd = [exe, *argv] if frozen else [exe, "-m", "desktop", *argv]
+        child_env = dict(os.environ if env is None else env)
+        child_env[_PROFILE_ENV] = "recovery"
+        popen(cmd, cwd=str(root), env=child_env, close_fds=True)
+        return True
+    except Exception:
+        return False
+
+
 def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911 - one launch sequence
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv and argv[0] == SANDBOX_FLAG:
@@ -2522,6 +2789,9 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
             f"host={host} port={port} lan={lan} data={state_dir}"
         )
         print("Backend command:", " ".join(backend_command(host, port)))
+        print("Webview profile:", state_dir / (
+            "webview-recovery" if _profile_recovery_wanted(state_dir)
+            else "webview"))
         print("Browser will NOT open; Sangam shows in its own window.")
         return 0
 
@@ -2605,6 +2875,11 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
         bridge = WindowBridge(prefs=prefs,
                               prefs_sink=lambda p: save_desktop_prefs(state_dir, p))
         bridge.app_port = port
+        window_closed = threading.Event()
+        # Startup-log proof the renderer + title bar really landed
+        # (the 2026-12-20 hang had no such phase line).
+        bridge.on_titlebar_ready = lambda _gen: _startup_log(
+            state_dir, "titlebar ready")
         geometry = load_window_state(state_dir)
         screens = []
         with contextlib.suppress(Exception):
@@ -2664,15 +2939,10 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
             except Exception:
                 current = ""
             if current.startswith(app_url):
-                _eval_js_async(
-                    window,
-                    TITLEBAR_JS
-                    + ";window.__sangamSetMaximized && "
-                    f"window.__sangamSetMaximized({str(bridge.maximized).lower()});"
-                    "window.__sangamSetFullscreen && "
-                    f"window.__sangamSetFullscreen({str(bridge.fullscreen).lower()})",
-                    critical=True,  # frameless controls: own queue
-                )
+                # Frameless controls: own queue (P51B76-D), stuck
+                # bypass + acked retries (P51B77-D).
+                _inject_titlebar(window, bridge,
+                                 is_closed=window_closed.is_set)
             else:
                 # Splash page: its maximize icon must match a window that
                 # starts maximized, not claim "Maximize" while maximized.
@@ -2697,6 +2967,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
             # renderer could stall the close into "not responding".
             # The throttled resized/moved capture (with trailing
             # run) already tracks the settled ordinary rectangle.
+            window_closed.set()  # stops title-bar retries (P51B77-D)
             _trail_icon.cancel()  # P51B27-D
             _trail_geometry.cancel()
             _JS_DISPATCHER.close()  # P51B28-D
@@ -2884,7 +3155,11 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
         return 1
 
     icon = _window_icon(root)
-
+    # P51B77-D: preflight the WebView2 profile (file in the way /
+    # unwritable -> fresh recovery profile this same launch).
+    profile_dir = _prepare_webview_profile(state_dir)
+    _startup_log(state_dir, f"webview start profile={profile_dir.name}")
+    start_began = time.monotonic()
     try:
         # private_mode=False + storage_path: login, theme and
         # customization (localStorage/cookies) must survive restarts,
@@ -2892,10 +3167,29 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
         webview.start(
             bootstrap,
             private_mode=False,
-            storage_path=str(state_dir / "webview"),
+            storage_path=str(profile_dir),
             icon=icon,
         )
     except Exception as exc:  # plain dialog, never a traceback pop-up
+        # P51B77-D: early start failure on the primary profile with
+        # the app never shown = corrupt/locked WebView2 profile
+        # until proven otherwise. Mark recovery and reopen once
+        # with a fresh profile instead of failing every launch
+        # forever. Bounded: recovery launches (env flag) and
+        # mid-session failures (title bar had acked) never relaunch.
+        early = time.monotonic() - start_began < 90.0
+        if early and profile_dir.name == "webview" \
+                and bridge.titlebar_generation == 0 \
+                and os.environ.get(_PROFILE_ENV) != "recovery":
+            _startup_log(state_dir, "webview start failed early, "
+                         "reopening with recovery profile")
+            _mark_profile_recovery(state_dir)
+            if backend_proc is not None:
+                stop_backend(backend_proc)
+                backend_proc = None
+            lock.release()
+            if _relaunch_for_profile_recovery(argv, root=root):
+                return 0
         _plain_startup_error(exc)
         return 1
     finally:
