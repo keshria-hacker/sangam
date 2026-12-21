@@ -619,6 +619,55 @@ def _parse_spoken_arithmetic(low: str) -> dict[str, Any] | None:
                         "expression": f"({amount}){sign}"
                                       f"(({rate}/100)*({amount}))"}
         return None
+    # P51B92-B: "590 including 18% gst" answered gst_calc
+    # (total 696.2) — GST already inside was added again;
+    # inclusive forms must extract it (gst_reverse), and
+    # "590 including gst at 18%" / "590 gst included at 18%"
+    # fell through while "gst included 590 at 18%" worked.
+    # Verb twins also fell through: "add 10% to 500",
+    # "subtract/deduct/remove 10% from 500", "take 10% off
+    # 500", "add 18% gst to five hundred" (numeric worked).
+    gst_incl = re.fullmatch(
+        r"(?:(?:calculate|compute|what is|what's)\s+)?(.+?)\s+"
+        r"(?:(?:including|inclusive of)\s+(.+?)\s*(?:%|percent)"
+        r"\s+gst|(?:including|inclusive of)\s+gst\s+"
+        r"(?:at\s+)?(.+?)\s*(?:%|percent)|gst\s+included\s+at\s+"
+        r"(.+?)\s*(?:%|percent)|with\s+gst\s+included\s+at\s+"
+        r"(.+?)\s*(?:%|percent))", low)
+    if gst_incl:
+        amount = _pct_operand(gst_incl.group(1))
+        rate = _pct_operand(next(g for g in gst_incl.groups()[1:]
+                                 if g is not None))
+        if amount is not None and rate is not None \
+                and 0 <= float(amount) <= 10**9 \
+                and 0 <= float(rate) <= 1000:
+            return {"command": "gst_reverse", "rate": float(rate),
+                    "amount": float(amount)}
+        return None
+    verb_pct = re.fullmatch(
+        r"(?:(?:calculate|compute|what is|what's)\s+)?"
+        r"(?:add\s+(?:gst\s+)?(.+?)\s*(?:%|percent)"
+        r"(\s+gst)?\s+to\s+(.+)"
+        r"|(subtract|deduct|remove)\s+(.+?)\s*(?:%|percent)"
+        r"\s+from\s+(.+)"
+        r"|take\s+(.+?)\s*(?:%|percent)\s+off\s+(.+))", low)
+    if verb_pct:
+        g = verb_pct.groups()
+        rate = _pct_operand(g[0] or g[4] or g[6])
+        amount = _pct_operand(g[2] or g[5] or g[7])
+        if amount is not None and rate is not None \
+                and 0 <= float(amount) <= 10**9 \
+                and 0 <= float(rate) <= 1000:
+            if g[1] or (g[0] and "gst" in low.split("%")[0]
+                        and re.match(r"(?:(?:calculate|compute|what is|what's)\s+)?add\s+gst\b",
+                                     low)):
+                return {"command": "gst_calc", "rate": float(rate),
+                        "amount": float(amount)}
+            sign = "+" if g[0] else "-"
+            return {"command": "calculate",
+                    "expression": f"({amount}){sign}"
+                                  f"(({rate}/100)*({amount}))"}
+        return None
     # FIX45-B: "tip on 1000 at 10%" / "1000 par 20% discount"
     # / "1000 par 18% gst" fell through while the percent-first
     # and verb-first twins worked.
@@ -5123,7 +5172,7 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
                 "*".join(f"({i})" for i in range(1, _n + 1))
                 or "(1)"}
     gst46 = re.fullmatch(
-        _amt45 + r" (?:with|plus|including) " + _num
+        _amt45 + r" (?:with|plus) " + _num
         + r"\s*(?:%|percent) gst", low)
     if gst46:
         return {"command": "gst_calc",
@@ -5225,7 +5274,7 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     # look-alikes ("gst story 1000", "simplify my life",
     # "bill split story", "mera percentage in life") fall through.
     gst46 = re.fullmatch(
-        r"(?:" + _amt45 + r"(?: rupees)? (?:with|plus|including) "
+        r"(?:" + _amt45 + r"(?: rupees)? (?:with|plus) "
         + _num + r"\s*(?:%|percent) gst"
         r"|" + _amt45 + r"(?: rupees)? (?:plus|with) gst "
         + _num + r"\s*(?:%|percent)?)", low)
