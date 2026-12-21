@@ -1595,7 +1595,9 @@ textarea[aria-invalid="true"]:focus{
 .tab-picker-search input:focus,.sidebar-search input:focus,
 .skills-search-wrap input:focus,.composer textarea:focus,
 .composer input:focus{box-shadow:none;}
-input:disabled,select:disabled,textarea:disabled{opacity:.55;cursor:not-allowed;}
+/* P51B79-C: bare disabled button looked enabled (pointer, full
+   opacity); class :disabled rules still win by specificity. */
+button:disabled,input:disabled,select:disabled,textarea:disabled{opacity:.55;cursor:not-allowed;}
 /* Analytics: compared numbers align (tabular), bars are quiet pills
    that settle instead of jumping, grid header sticks + row hover. */
 .analytics-usage dd,.astat-total strong,.astat-row strong,.abar-count{
