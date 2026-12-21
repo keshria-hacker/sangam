@@ -314,20 +314,21 @@ def test_border_radius_outside_token_blocks_is_token_or_pinned():
 
 # --- SG-0031 type + spacing scales (D-P0X-1–D-P0X-4, 2026-12-06) ---------
 
-# Pinned :root values for the role-named type scale. The fluid Markdown
-# tokens hold their clamp values verbatim.
+# Pinned :root values for the role-named type scale. Fixed steps carry
+# the --u interface-size scale (P51B87-C re-pin: base px unchanged,
+# --u defaults to 1); fluid Markdown tokens hold clamp values verbatim.
 TYPE_SCALE = {
-    "--text-micro": "9px",
-    "--text-label": "11px",  # P11-UI4 comfort floor
-    "--text-xs": "11px",
-    "--text-meta": "12px",
-    "--text-sm": "13px",
-    "--text-body": "14px",
-    "--text-base": "15px",
-    "--text-title": "17px",
-    "--text-heading": "20px",
-    "--text-display": "24px",
-    "--text-hero": "32px",
+    "--text-micro": "calc(9px*var(--u))",
+    "--text-label": "calc(11px*var(--u))",  # P11-UI4 comfort floor
+    "--text-xs": "calc(11px*var(--u))",
+    "--text-meta": "calc(12px*var(--u))",
+    "--text-sm": "calc(13px*var(--u))",
+    "--text-body": "calc(14px*var(--u))",
+    "--text-base": "calc(15px*var(--u))",
+    "--text-title": "calc(17px*var(--u))",
+    "--text-heading": "calc(20px*var(--u))",
+    "--text-display": "calc(24px*var(--u))",
+    "--text-hero": "calc(32px*var(--u))",
     "--text-prose": "clamp(13px, 14.5px + 0.25vw, 16px)",
     "--text-prose-h1": "clamp(1.75rem, 1.6rem + 1.5vw, 2.5rem)",
     "--text-prose-h2": "clamp(1.5rem, 1.35rem + 1vw, 2rem)",
@@ -463,7 +464,9 @@ def test_spacing_outside_token_blocks_is_token():  # noqa: PLR0912 — one branc
             # spacing token — calc(var(--space-*) * N) — is token-derived
             # too; the value still comes entirely from the token scale.
             space_multiple = bool(re.search(r"calc\(var\(--space-", value))
-            rest2 = re.sub(r"calc\s*\(", "", rest).replace(")", "")
+            # P51B87-C: min(token, calc(var(--space-px) * N)) phone caps
+            # are token-derived too; strip min( like calc(.
+            rest2 = re.sub(r"(?:calc|min)\s*\(", "", rest).replace(")", "")
             rest2 = rest2.replace("*", "")
             # P10-DESIGN: a spacing token divided by a component scale
             # var (poster canvas zoom) is token-derived too — the value
@@ -473,7 +476,8 @@ def test_spacing_outside_token_blocks_is_token():  # noqa: PLR0912 — one branc
             # P31 seam: calc(var(--space-*) + var(--space-*)) is
             # likewise entirely token-derived (approval strip offset).
             if len(re.findall(r"var\(--space-[\w-]+\)", value)) >= 2:
-                rest2 = rest2.replace("+", " ")
+                # P51B87-C: the "-" twin (composer wrap inset) likewise.
+                rest2 = rest2.replace("+", " ").replace("-", " ")
             for token in rest2.replace(",", " ").split():
                 if token in {"0", "auto", "-1"}:
                     continue
@@ -520,7 +524,7 @@ def test_type_and_spacing_scale_values():
     )
     for n in SPACE_STEPS:
         name = f"--space-{n}"
-        expected = f"{n * 2}px"
+        expected = f"calc({n * 2}px*var(--u))"
         assert definitions.get(name, "").strip() == expected, (
             f"{name} is {definitions.get(name)!r}, expected {expected!r}"
         )

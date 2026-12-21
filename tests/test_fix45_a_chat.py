@@ -53,11 +53,17 @@ def test_model_named_once_not_per_reply():
 
 
 def test_thinking_wait_notes_settle_and_real_steps_return():
+    # P51B87-B: wait notes are real Thinking steps added by the
+    # send timer in chat.js (8/25/60s, once each, only before
+    # writing/reasoning); setThinkingPhase settles to a quiet
+    # "Thought for Xs" line that stays reachable, steps intact.
+    for prefix in ("Still waiting", "Still working after", "Over a minute"):
+        assert prefix in CHAT
+    assert "_waitNotesShown" in CHAT
     phase = VIEW[VIEW.index("export function setThinkingPhase"):]
     phase = phase[:phase.index("export function showReasoningInNode")]
-    for prefix in ("Still waiting", "Still working after", "Over a minute"):
-        assert prefix in phase
-    assert "steps.every(plainStep)" in phase
+    assert "Thought for ${took}" in phase
+    assert "section.hidden = false" in phase
     # A real step / reasoning after the Writing hide unhides the panel.
     status = VIEW[VIEW.index("export function addThinkingStatus"):]
     status = status[:status.index("export function setThinkingPhase")]
@@ -104,7 +110,9 @@ def test_no_chips_for_unfinished_code_frontend_gate():
     gate = CHAT[CHAT.index("async function loadFollowupChips"):]
     gate = gate[:gate.index("if (chipsFor === last)")]
     assert "last.generation?.truncated === true" in gate
-    assert "% 2 === 1" in gate
+    # P51B87-B: odd-fence counting was replaced by the real
+    # fence parser (a ```` example wrapping ``` is finished).
+    assert "hasUnclosedCodeFence(last.content)" in gate
 
 
 def test_dead_code_header_css_removed():

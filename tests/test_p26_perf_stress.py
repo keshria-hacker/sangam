@@ -61,8 +61,14 @@ def test_first_load_headroom_reclaimed():
     # Interaction-only modules are out of the static graph...
     assert "js/features/inspector/inspector.js" not in names
     assert "js/features/sidebar/chat_sharing.js" not in names
-    # ...while the global LAN banner stays eager in app.js.
-    assert "js/features/settings/http-banner.js" in names
+    # ...and the global LAN banner is lazy too (FIX26-B): app.js
+    # dynamic-imports it only on non-loopback http, so loopback/
+    # desktop first-load never pays for it. P51B87-A: pin that
+    # invariant instead of the expired eager expectation.
+    assert "js/features/settings/http-banner.js" not in names
+    app_js = (FRONTEND / "js/app.js").read_text(encoding="utf-8")
+    assert "import('./features/settings/http-banner.js')" in app_js
+    assert "window.location.protocol === 'http:'" in app_js
     files = list(graph) + [FRONTEND / rel for rel in (
         "index.html", "css/style.css", "assets/fonts/fonts.css",
         "assets/fontawesome/css-subset.min.css", "js/vendor/marked.min.js",

@@ -35,10 +35,13 @@ def test_typed_more_during_send_start_is_next_draft():
     assert CHAT.count("clearSentDraft();") >= 5
     assert "if (!clearSentDraft()) elements.messageInput.value = '';" in CHAT
     # Currency checks accept appended words, reject edited sent words.
-    assert "draftSuffix() !== null && getAttachedFiles() === files" in CHAT
+    # P51B87-B: files currency is filesCurrent (identity, or
+    # both empty after a startup reload — FIX49-E).
+    assert "draftSuffix() !== null && filesCurrent" in CHAT
+    assert "const filesCurrent = getAttachedFiles() === files" in CHAT
     assert "|| draftSuffix() === null" in CHAT  # upload wait
     # Queueing from the send path must not erase the suffix either.
-    assert "queueFollowUp(text, { clearComposer: false });" in CHAT
+    assert "if (queueFollowUp(text, { clearComposer: false })) clearSentDraft();" in CHAT
 
 
 def test_send_start_says_sending():

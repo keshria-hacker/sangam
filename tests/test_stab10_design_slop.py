@@ -110,6 +110,7 @@ def _run_tree(tmp_path, css):
     """Minimal repo tree for CHECK.run: css + empty js dir + empty html."""
     (tmp_path / "mainfiles/frontend/css").mkdir(parents=True, exist_ok=True)
     (tmp_path / "mainfiles/frontend/css/style.css").write_text(css, encoding="utf-8")
+    (tmp_path / "mainfiles/frontend/css/surfaces.css").write_text("", encoding="utf-8")
     (tmp_path / "mainfiles/frontend/js").mkdir(parents=True, exist_ok=True)
     (tmp_path / "mainfiles/frontend/index.html").write_text("<html></html>\n", encoding="utf-8")
     return CHECK.run(tmp_path)

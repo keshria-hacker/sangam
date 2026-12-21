@@ -36,7 +36,7 @@ local model, your own provider keys, or no model at all.
   **Phase 51 is now in progress** (features working perfect first,
   then fuller customization — see
   [`docs/planning/PHASE51-PLAN.md`](docs/planning/PHASE51-PLAN.md);
-  batches 1–85 merged at `37adf5bd9` (batches 1–84 merged at `fcf347155`; batches 1–83 merged at `51935757c`,
+  batches 1–86 merged at `281b83d12` (batches 1–85 merged at `37adf5bd9`; batches 1–84 merged at `fcf347155`; batches 1–83 merged at `51935757c`,
   the final tested ZIP head sent 2026-12-21 ~21:51 IST; batches 1–82 merged at `63fd6ed5e`; batches 1–81 merged at `9cde139c5`; batches 1–80 merged at `435923be9`; batches 1–79 merged at `b7c8160eb`; batches 1–78 merged at `650770afb`; batches 1–77 merged at `3c5d73002`; batches 1–76 merged at `c1747cf43`; batches 1–75 merged at
   `f3e50793a`, the delivered ZIP head), including the desktop hang
   fix at `7e9753a6` after the owner's Windows white-screen /
@@ -59,6 +59,14 @@ local model, your own provider keys, or no model at all.
   budget, tabs verifier 368 PASS. Customer journeys with a small local
   model were 12/14 on the final run; the 2 failures passed on a second run
   and are recorded as small-model variance, not hidden.
+- Batch 86 evidence, stated plainly: A/C/D/F/G merged (B chat
+  blocked, no edits), 122 extraction status refresh, Settings
+  Design order/search probe, desktop/installer audit, sheet
+  direct-argument aggregate fixes, collection 13,190 clean,
+  docs 925 MD 0 duplicates (batch 87-F re-audit at `281b83d12`;
+  920 at batch 86-F), tabs 368 PASS, journeys 13/14 (snapshot
+  harness artifact, recorded in `P51B86-F.md`, not hidden),
+  1,440 test files at base HEAD.
 - Batch 85 evidence, stated plainly: A/B/C/D/F merged (E security
   blocked, no edits), Settings order/duplicates finished, PS5.1
   build/installer audit, sheet `^`/compare/empty-cell fixes, docs

@@ -71,6 +71,7 @@ html{transition:background var(--dur-med) var(--ease);-webkit-text-size-adjust:1
   --text-base:calc(15px*var(--u));
   --text-md:var(--text-base); /* P51B44-C: used by .lib-tools h3, was defined nowhere (inherited size) */
   --text-input-mobile:max(16px,calc(16px*var(--u))); /* iOS Safari auto-zooms inputs below 16px (P7-2b) */
+  --cmp-min:15px;--cmp-size:16px;--code-gutter:4ch;
   --text-title:calc(17px*var(--u));
   --text-heading:calc(20px*var(--u));
   --text-display:calc(24px*var(--u));
@@ -531,6 +532,8 @@ label:has(>input.sr-only[type="file"]):focus-within{outline:3px solid var(--focu
   .msg-phase-status .thinking-dot { animation: none; }
   .surface-highlight { transition: none; }  /* P47 surface highlight */
   .sg-skel-card, .sg-skel-row, .sg-skel-note, .sg-skeleton-line { animation: none; }
+  .msg-phase-status .thinking-label{animation:none!important;color:var(--text-secondary)!important;background:none!important}
+  .msg-thinking details[open] .msg-thinking-body,.msg-thinking-steps li.thinking-step{animation:none!important}
 }
 
 /* High contrast mode support */
@@ -1172,7 +1175,7 @@ body[data-pref-tab-bar-style="tint"] .mobile-topbar{
 .tab-picker-menu{
   position:fixed; min-width:min(260px, calc(100vw - 16px)); max-width:min(340px, calc(100vw - 16px)); max-height:70vh;
   overflow-y:auto; overscroll-behavior:contain;
-  mask-image:linear-gradient(180deg,#000 calc(100% - 24px),transparent);
+  mask-image:linear-gradient(180deg,black calc(100% - 24px),transparent);
 }
 .tab-picker-group{
   display:block; padding:var(--space-4) var(--space-5) var(--space-2); font-size:var(--text-label); font-weight:700;
@@ -2000,8 +2003,8 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
 .code-block.code-wrapped pre code{white-space:pre-wrap; overflow-wrap:anywhere;}
 .code-block pre code{display:block; padding:var(--space-7) var(--space-8); font-size:var(--text-sm); line-height:1.6;}
 .code-block code{font-family:var(--font-mono);}
-.code-block .code-line{display:block;position:relative;min-height:1.6em;padding-inline-start:var(--code-gutter,4ch);}
-.code-block .code-line-number{position:absolute;inset-inline-start:0;width:calc(var(--code-gutter,4ch) - 1ch);
+.code-block .code-line{display:block;position:relative;min-height:1.6em;padding-inline-start:var(--code-gutter);}
+.code-block .code-line-number{position:absolute;inset-inline-start:0;width:calc(var(--code-gutter) - 1ch);
   text-align:end;color:var(--text-secondary);user-select:none;pointer-events:none;}
 .code-block .code-line-number::before{content:attr(data-line);}
 
@@ -3525,7 +3528,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
   button:disabled,input:disabled,select:disabled,textarea:disabled{color:GrayText;}
   /* FIX47-C: primary/danger are borderless fills; forced colours
      strip the fill, leaving white text-area with no boundary
-     (measured bg rgb(255,255,255) on Canvas in every tool).
+     (measured white on Canvas).
      A ButtonText border restores the button edge. */
   .btn-primary,.btn-danger{border:1px solid ButtonText;}
   .switch-track,.toast-bar,.sp-changed-dot{forced-color-adjust:none;}
@@ -5403,12 +5406,6 @@ li.thinking-step-done .thinking-step-text{color:var(--text-tertiary);}
 .thinking-step-time{margin-left:auto; flex:0 0 auto;
   color:var(--text-tertiary); font-size:var(--text-label);
   font-variant-numeric:tabular-nums;}
-@media (prefers-reduced-motion:reduce){
-  .msg-phase-status .thinking-label{animation:none; color:var(--text-secondary);
-    background:none;}
-  .msg-thinking details[open] .msg-thinking-body,
-  .msg-thinking-steps li.thinking-step{animation:none;}
-}
 
 /* Quiet chat toolbar: ghost text, muted until hover/focus. */
 .chat-tool-btn{
@@ -6500,7 +6497,7 @@ input[type="range"]{accent-color:var(--accent);}
 /* FIX27-A: fade only while more sits below (JS class). */
 .slash-menu.menu-more-below,.trigger-menu.menu-more-below,
 .msg-more-menu.menu-more-below{
-  mask-image:linear-gradient(180deg,#000 calc(100% - 24px),transparent);}
+  mask-image:linear-gradient(180deg,black calc(100% - 24px),transparent);}
 .slash-item{font-size:var(--text-sm);line-height:1.45;min-height:40px;}
 /* Attachment chips sat 4px inside the composer's inner edge (file-chips inline padding) with an 8px radius and 1 */
 .file-chips{padding-inline:0;}
@@ -6540,8 +6537,7 @@ input[type="range"]{accent-color:var(--accent);}
 @media (min-width:641px){
   body:not([data-pref-composer-density="compact"]):not([data-pref-composer-density="roomy"]) .composer{
     padding:var(--space-5) var(--space-6) var(--space-5);}
-  /* Typed words never below 15px. */
-  .composer-textarea{font-size:max(15px,calc(var(--text-base) * var(--font-scale)));
+  .composer-textarea{font-size:max(var(--cmp-min),calc(var(--text-base) * var(--font-scale)));
     line-height:1.5;min-height:36px;padding:var(--space-3) var(--space-4) var(--space-2);}
   .composer-controls{gap:var(--space-3);padding-top:var(--space-3);}
   /* Everything inside the box shares the 21px text axis: banner
@@ -6567,9 +6563,9 @@ input[type="range"]{accent-color:var(--accent);}
 @media (min-width:641px){
   .composer-controls>.pill-control>i:first-child{font-size:var(--text-sm);}
   .composer-controls .model-selector-btn .fa-chevron-down,
-  .composer-controls>.pill-control>.fa-chevron-down{font-size:10px;}
+  .composer-controls>.pill-control>.fa-chevron-down{font-size:calc(var(--text-micro) + var(--space-px));}
   .composer-controls .send-btn i,
-  .composer-controls :is(#stopBtn,.chat-stop-btn) i{font-size:15px;}
+  .composer-controls :is(#stopBtn,.chat-stop-btn) i{font-size:var(--text-base);}
   /* Focus was a full-accent border plus a 3px ring plus shadow —
      a heavy brown frame. The AA resting boundary stays, the soft
      ring alone names focus (still clearly visible, forced-colors
@@ -6738,7 +6734,7 @@ input[type="range"]{accent-color:var(--accent);}
   .msg-more-menu .msg-action-btn i{width:16px;text-align:center;
     color:var(--text-tertiary);flex:0 0 auto;}
   .msg-more-menu .msg-action-btn:not(:has(i)){
-    padding-inline-start:calc(var(--space-5) + 24px);}
+    padding-inline-start:calc(var(--space-5) + var(--space-12));}
   .msg-more-menu .feedback-btn::after{content:attr(aria-label);}
 @media (min-width:641px){
   .nb-source-picker{position:absolute;left:0;right:0;
@@ -6766,20 +6762,20 @@ input[type="range"]{accent-color:var(--accent);}
 .popover-back{display:none;}
 @media (min-width:901px){
   /* 1. One grid, exact at wide and constrained widths. */
-  .composer-wrap{padding-inline:calc(var(--space-8) - 1px)
-    calc(var(--space-8) + var(--space-4) + 1px);}
+  .composer-wrap{padding-inline:calc(var(--space-8) - var(--space-px))
+    calc(var(--space-8) + var(--space-4) + var(--space-px));}
   .composer{width:min(calc(var(--chat-max-w) - var(--space-8) * 2),
     calc(100% - 2px));}
 }
 @media (min-width:641px){
   /* 2. Mode/Tools/Tune drill in over More: no jump, sheet
      scrolls inside itself, Back/Escape return to the list. */
-  .composer-more .composer-popover{position:absolute;inset:0;z-index:2;
+  .composer-more .composer-popover{position:absolute;inset:0;z-index:var(--z-raised-2);
     overflow:auto;overscroll-behavior:contain;margin:0;
     padding:var(--space-3);background:var(--surface-raised);
     border:none;border-radius:var(--radius-md);box-shadow:none;}
   .composer-more :is(#modePopover,#tunePopover){mask-image:none;}
-  .popover-back{position:sticky;top:calc(var(--space-3) * -1);z-index:1;
+  .popover-back{position:sticky;top:calc(var(--space-3) * -1);z-index:var(--z-raised);
     display:flex;align-items:center;gap:var(--space-4);width:100%;
     min-height:38px;padding:var(--space-2) var(--space-4);
     background:var(--surface-raised);border:none;
@@ -6787,7 +6783,7 @@ input[type="range"]{accent-color:var(--accent);}
     font-size:var(--text-body);font-weight:600;
     color:var(--text-primary);cursor:pointer;text-align:left;}
   .popover-back:hover{background:var(--bg-hover);}
-  .popover-back i{font-size:11px;color:var(--text-tertiary);}
+  .popover-back i{font-size:var(--text-label);color:var(--text-tertiary);}
   /* 3. Chosen sheet type, not browser-default 13.33px. */
   .composer-more .popover-option,.composer-more .popover-check{
     font:inherit;padding:var(--space-4) var(--space-5);}
@@ -6817,7 +6813,7 @@ input[type="range"]{accent-color:var(--accent);}
   /* Token digits do not jitter the row. */
   .composer-meta .token-counter{font-variant-numeric:tabular-nums;}
   /* Chip name: chosen type, full-height lane. */
-  .file-chip-name{font:inherit;min-height:32px;line-height:32px;}
+  .file-chip-name{font:inherit;min-height:32px;line-height:var(--space-16);}
 }
 @media (min-width:641px) and (pointer:fine){
   .format-bar-btn{min-width:32px;min-height:32px;padding:var(--space-2);}
@@ -6900,7 +6896,7 @@ input[type="range"]{accent-color:var(--accent);}
 @media (min-width:641px){
   /* 1. Rename field on the row rhythm: 32px, control type, row
      height unmoved (padding gives the 4px back). */
-  .chat-item:has(.chat-rename-input){padding-block:2px;}
+  .chat-item:has(.chat-rename-input){padding-block:var(--space-1);}
   /* flex:1 from the base rule squashes it inside the column
      text container (measured 22px); the field owns its height. */
   .chat-item .chat-rename-input{flex:none;width:100%;height:32px;
@@ -6952,7 +6948,7 @@ input[type="range"]{accent-color:var(--accent);}
 }
 
 /* FIX28-A: fades only while more sits beyond the edge. */
-.model-list.menu-more-below,.composer-more.menu-more-below,.composer-more :is(#modePopover,#tunePopover).menu-more-below{mask-image:linear-gradient(180deg,#000 calc(100% - 24px),transparent);}
+.model-list.menu-more-below,.composer-more.menu-more-below,.composer-more :is(#modePopover,#tunePopover).menu-more-below{mask-image:linear-gradient(180deg,black calc(100% - 24px),transparent);}
 
 /* FIX32-A: chat/composer premium placement (docs/planning/fix32/). */
 /* 1. Chips in flow: one row, message-column edge, fade while more
@@ -6963,11 +6959,11 @@ input[type="range"]{accent-color:var(--accent);}
 .chat-followup-chip{flex:0 0 auto;max-inline-size:min(320px,85%);
   background:var(--bg-surface);border-color:var(--border);
   font-size:var(--text-sm);}
-.chat-followups.menu-more-right{mask-image:linear-gradient(90deg,#000 calc(100% - 56px),transparent);}
+.chat-followups.menu-more-right{mask-image:linear-gradient(90deg,black calc(100% - 56px),transparent);}
 /* 2. Typed words at reply size on desktop; the 36px one-line slot
    holds, so the resting composer stays 788x100. */
 @media (min-width:641px){
-  .composer-textarea{font-size:max(var(--text-prose),calc(16px * var(--font-scale)));}
+  .composer-textarea{font-size:max(var(--text-prose),calc(var(--cmp-size) * var(--font-scale)));}
 }
 /* 3. Edit box matches the user bubble it replaces (was fixed 14px
    even at the large font setting); empty Save reads disabled. */
@@ -6984,7 +6980,7 @@ input[type="range"]{accent-color:var(--accent);}
 @media (pointer:coarse){
   /* +2px bottom padding: the model list below covered the halo's
      last 2px (effective hit 42px, measured). */
-  .model-provider-filters{padding-bottom:calc(var(--space-4) + 2px);}
+  .model-provider-filters{padding-bottom:calc(var(--space-4) + var(--space-1));}
   .model-provider-filters button{position:relative;}
   .model-provider-filters button::after{content:"";
     position:absolute;inset:-6px 0;}
@@ -7338,7 +7334,7 @@ body[data-pref-show-message-times="true"] .msg.user .msg-meta{display:flex;}
 @media (max-height:560px){
   .welcome-screen{padding-top:var(--space-3);padding-bottom:var(--space-3);}
   .welcome-mark{display:none;}
-  .welcome-screen h1{font-size:24px;margin-bottom:var(--space-2);}
+  .welcome-screen h1{font-size:var(--text-display);margin-bottom:var(--space-2);}
   .welcome-sub{max-width:760px;margin-bottom:var(--space-5);line-height:1.4;}
   .welcome-keyhints{display:none;}
   .suggestion-card{padding:var(--space-4) var(--space-6);}
@@ -7389,7 +7385,7 @@ body[data-pref-show-message-times="true"] .msg.user .msg-meta{display:flex;}
 }
 
 .assistant-response li:has(>input[type="checkbox"]){
-  list-style:none;position:relative;padding-inline-start:26px;}
+  list-style:none;position:relative;padding-inline-start:var(--space-13);}
 .assistant-response li>input[type="checkbox"]{
   position:absolute;inset-inline-start:0;top:.32em;margin:0;
   width:16px;height:16px;accent-color:var(--accent);}
@@ -7403,12 +7399,12 @@ body[data-pref-show-message-times="true"] .msg.user .msg-meta{display:flex;}
 .msg-reasoning details[open] summary{color:var(--text-secondary);}
 .msg-reasoning summary i{color:var(--text-tertiary);}
 .msg-reasoning-content{border-inline-start:2px solid var(--border);
-  padding-inline-start:var(--space-6);margin-inline-start:7px;}
+  padding-inline-start:var(--space-6);margin-inline-start:calc(var(--space-3) + var(--space-px));}
 @media (pointer:coarse){.msg-reasoning summary{min-height:44px;}}
 
 .assistant-response kbd,.msg-reasoning-content kbd{
-  font-family:var(--font-mono);font-size:.85em;line-height:1;
-  padding:2px 6px;border:1px solid var(--border-strong);
+  font-family:var(--font-mono);font-size:0.85em;line-height:1;
+  padding:var(--space-1) var(--space-3);border:1px solid var(--border-strong);
   border-bottom-width:2px;border-radius:var(--radius-xs);
   background:var(--bg-surface);color:var(--text-primary);
   white-space:nowrap;}
@@ -7504,19 +7500,19 @@ body .sp-actions{flex-wrap:wrap;}
 .sg-preset-grid{grid-template-columns:repeat(auto-fill,minmax(min(150px,100%),1fr))}
 @media (max-width:640px){
 body[data-pref-composer-density] .composer-controls{gap:0;}
-body[data-pref-composer-density="roomy"] .composer,body .composer{padding-inline:min(var(--space-4),8px);}
+body[data-pref-composer-density="roomy"] .composer,body .composer{padding-inline:min(var(--space-4),calc(var(--space-px)*8));}
 body[data-pref-accessibility-mode="true"] :is(button,select,input:not([type="checkbox"],[type="radio"],[type="range"],[type="color"],[type="file"],[type="hidden"])){min-height:44px;}
 body[data-pref-accessibility-mode="true"] .composer-controls :is(button,input,select){min-height:40px;}
-body .composer-wrap{padding-inline:min(var(--space-3),6px);}
+body .composer-wrap{padding-inline:min(var(--space-3),calc(var(--space-px)*6));}
 body .composer-controls:has(>[data-format-toggle]){gap:0;}}
 @media (min-width:381px) and (max-width:640px){
 body[data-pref-accessibility-mode="true"] .composer-controls :is(button,input,select){min-height:44px;}}
 @media (max-width:340px){
-body[data-pref-composer-density="roomy"] .composer,body .composer{padding-inline:min(var(--space-3),6px);}
-body .composer-wrap{padding-inline:min(var(--space-2),4px);}
-body .composer-controls:has(>[data-format-toggle]) .model-selector-btn{padding-inline:4px;}
+body[data-pref-composer-density="roomy"] .composer,body .composer{padding-inline:min(var(--space-3),calc(var(--space-px)*6));}
+body .composer-wrap{padding-inline:min(var(--space-2),calc(var(--space-px)*4));}
+body .composer-controls:has(>[data-format-toggle]) .model-selector-btn{padding-inline:var(--space-2);}
 body .composer-controls .composer-more-btn .pill-label{display:none;}
-body .composer-controls .composer-more-btn{padding-inline:4px;}}
+body .composer-controls .composer-more-btn{padding-inline:var(--space-2);}}
 @media (min-width:641px){
 body[data-pref-accessibility-mode="true"] .composer-controls .pill-control{min-height:40px;}
 .composer-controls:has(>[data-format-toggle]){flex-wrap:nowrap;}

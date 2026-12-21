@@ -70,8 +70,8 @@ def _request(etag=None):
 def test_first_load_dead_css_gone_sidebar_fingerprint():
     total, _names = _first_load()
     assert total <= 455_000, total  # budget unchanged, never raised
-    assert total == 453_082, total  # FIX50 seam merged measured (budget 455,000)
-    assert total < 455_000  # headroom 551, budget unchanged
+    assert total == 454_631, total  # P51B87-A re-pin: measured, matches fix17 canonical pin (budget 455,000)
+    assert total < 455_000  # headroom 369, budget unchanged
     css = (_FE / "css/style.css").read_text(encoding="utf-8")
     for dead in (".agent-step{", ".agent-thought", ".ca-step{",
                  ".ca-tool-name", ".insp-prov", ".team-specialist{",

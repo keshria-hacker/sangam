@@ -60,6 +60,8 @@ def test_instant_stated_times_never_save_no_time_or_wrong_time():
     # times are now honoured exactly — see test_fix22_e2e.py —
     # so they left this refusal list.)
     for text in (
+            # P51B87-B: "at 5 in the evening tomorrow" is
+            # honoured exactly now (tomorrow 17:00).
             "remind me to call mom on Dec 12",
             "remind me to call mom on December 12th",
             "remind me to take medicine each day",
@@ -69,7 +71,6 @@ def test_instant_stated_times_never_save_no_time_or_wrong_time():
             "remind me to call mom next day",
             "remind me to call mom the day after tomorrow",
             "remind me to submit by 5 pm tomorrow",
-            "remind me to call mom at 5 in the evening tomorrow",
             "remind me to call mom this evening at 5 pm"):
         assert parse(text) is None, text
     # Ordinary forms still parse with their stated time.

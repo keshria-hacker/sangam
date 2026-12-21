@@ -17,7 +17,9 @@ def test_122_sequential():
 
 
 def test_handover_current():
-    assert "0380d9769" in HAND  # re-based P51B28-F
-    assert "batches 1–74" in HAND
-    assert "453,800 / 455,000" in HAND
     assert "729 Implemented / 4 Partially" in HAND
+    # P51B87-A: expired per-batch pins retired (history trimmed
+    # in b85-F; current-state pin lives in the latest F test).
+    assert re.search(r"base HEAD `[0-9a-f]{9}`", HAND)
+    assert re.search(r"\d{3},\d{3} / 455,000", HAND)
+    assert "ZIP delivered" in HAND

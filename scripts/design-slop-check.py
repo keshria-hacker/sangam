@@ -68,7 +68,11 @@ from pathlib import Path
 
 MAX_WAIVERS = 15
 
-CSS_FILE = Path("mainfiles/frontend/css/style.css")
+# P51B87-C: both shipped sheets — surfaces.css lazy-loads but is
+# still app chrome; scanning only style.css let the create-frame
+# waivers go stale when those rules moved there (P51B86-G).
+CSS_FILES = (Path("mainfiles/frontend/css/style.css"),
+             Path("mainfiles/frontend/css/surfaces.css"))
 JS_DIR = Path("mainfiles/frontend/js")
 HTML_FILE = Path("mainfiles/frontend/index.html")
 WAIVERS_FILE = Path("scripts/design-slop-waivers.json")
@@ -162,7 +166,7 @@ def _is_scrim(value: str) -> bool:
 
 
 def check_css(path: Path, findings: list[Finding]) -> dict:
-    """Scan style.css. Returns {'radius_tokens': set[int], 'radius_used': set[int]}."""
+    """Scan one stylesheet. Returns {'radius_tokens': set[int], 'radius_used': set[int]}."""
     radius_tokens: set[int] = set()
     radius_used: set[int] = set()
     lines = path.read_text(encoding="utf-8").splitlines()
@@ -340,14 +344,18 @@ def apply_waivers(findings: list[Finding], waivers: list[Waiver]) -> tuple[list[
 
 def run(root: Path) -> tuple[list[Finding], list[Finding], list[Waiver], str | None]:
     """Returns (fails, warns, stale waivers, error or None)."""
-    css = root / CSS_FILE
+    css_files = [root / f for f in CSS_FILES]
     js_dir = root / JS_DIR
     html = root / HTML_FILE
-    for p in (css, js_dir, html):
+    for p in (*css_files, js_dir, html):
         if not p.exists():
             return [], [], [], f"unscannable target: {p} does not exist"
     findings: list[Finding] = []
-    info = check_css(css, findings)
+    info = {"radius_tokens": set(), "radius_used": set()}
+    for css in css_files:
+        sheet = check_css(css, findings)
+        info["radius_tokens"] |= sheet["radius_tokens"]
+        info["radius_used"] |= sheet["radius_used"]
     for js in sorted(js_dir.rglob("*.js")):
         if "vendor" in js.parts:
             continue
@@ -357,7 +365,7 @@ def run(root: Path) -> tuple[list[Finding], list[Finding], list[Waiver], str | N
     # SLOP-07 (WARN): the card-radius split, recorded in D-STAB10-3.
     used = info["radius_used"]
     if 10 in used and 12 in used:
-        findings.append(Finding("SLOP-07", "WARN", css.as_posix(), 1,
+        findings.append(Finding("SLOP-07", "WARN", css_files[0].as_posix(), 1,
                                 "card surfaces use both --radius-10 and --radius-12 "
                                 "(deliberate non-unification, D-STAB10-3)"))
     waivers = load_waivers(root)

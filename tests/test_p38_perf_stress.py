@@ -215,8 +215,24 @@ def test_openapi_byte_identical_and_tables_unchanged():
     # FIX5 seam re-base: shared-agent card moved to the public
     # router (FIX5-SEC); paths/tables unchanged, only that
     # operation's auth param left; fix5 route descriptions grew.
+    # P51B87-A re-base (structural diff vs FIX8-seam spec at
+    # f0cec9c40, old pin reproduced exactly there: 2,374 paths,
+    # 2,391,228 B): +2 paths / +4 ops, none removed - GET whole-row
+    # /api[/v1]/memory/transcripts/{id} and GET whole-draft
+    # /api[/v1]/email/drafts/{id} (FIX42-E); GET data-analysis/runs
+    # gained optional limit; 30 ops description-only (light-list
+    # notes; 3 skills ops lost docstring descriptions); schemas
+    # 604->604, none added/removed: bounds added (maxLength/
+    # maxItems/maximum, AppendMessagesIn minItems), 5 optional
+    # props added (STT translate_to_english x2, DocGenIn.content,
+    # PredictionIn.what_if, TemporaryChatIn.reasoning_effort),
+    # CodeRunIn/InstantCommandIn additionalProperties=false,
+    # ConvertIn/DatesIn maxLength widened, BrandIn accent pattern
+    # dropped for plain-words refusal (P51B20-B). No op/path/
+    # schema/required-field removal. New spec 2,376 paths,
+    # 2,401,824 B. Record: docs/planning/phase51/P51B87-A.md.
     assert hashlib.sha256(blob).hexdigest() == (
-        "eb8bdfcf94f1c36e0fca448d876d5ba14a65b91c5bb985f13c7b1cb10a1c4f89")  # FIX8 seam re-base: FIX7-customer schema fields (NoteIn.content, AuthStatusOut session fields + Authorization header) landed after the FIX7 pin; FIX8 skills descriptions restored, spec byte-identical to FIX7-final tree; paths 2,374 unchanged
+        "9bb77f26beefc255878c3a841069f60b135ab2f360d14aa144301339215511eb")  # FIX8 seam re-base: FIX7-customer schema fields (NoteIn.content, AuthStatusOut session fields + Authorization header) landed after the FIX7 pin; FIX8 skills descriptions restored, spec byte-identical to FIX7-final tree; paths 2,374 unchanged
     assert len(Base.metadata.tables) == 188
 
 
