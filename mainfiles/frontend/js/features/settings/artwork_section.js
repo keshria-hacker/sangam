@@ -23,7 +23,7 @@ export function renderArtworkSection(host) {
   // Thumbnails crop around the manifest focal point so the subject
   // (low in the portrait God paintings) is not cut off.
   const group = (name, title) => `
-    <h3 class="artwork-group-title">${escapeHtml(title)}</h3>
+    <h4 class="artwork-group-title">${escapeHtml(title)}</h4>
     <div class="artwork-grid" role="group" aria-label="${escapeHtml(title)}">
       ${ARTWORK.filter((a) => a.group === name).map((a) => `
         <button type="button" class="artwork-choice" data-artwork="${a.id}"
@@ -45,7 +45,7 @@ export function renderArtworkSection(host) {
     </div>
     ${group('scene', 'Scenes')}
     ${group('devotional', 'Devotional')}
-    <h3 class="artwork-group-title">Patterns &amp; your own image</h3>
+    <h4 class="artwork-group-title">Patterns &amp; your own image</h4>
     <div class="artwork-grid artwork-grid--none" role="group" aria-label="Patterns and your own image">
       ${[['gradient', 'Gradient'], ['dots', 'Dots'], ['grid', 'Grid'], ['image', 'Your own image']]
         .map(([id, label]) => `<button type="button" class="artwork-choice artwork-choice--none"

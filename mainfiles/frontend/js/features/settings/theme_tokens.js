@@ -139,11 +139,11 @@ export function renderThemeTokensSection(container) {
   wrap.className = 'sp-custom-section';
   wrap.innerHTML = `
     <h3 class="sp-section-title"><i class="fa-solid fa-palette" aria-hidden="true"></i> Design your Sangam</h3>
-    <p class="settings-hint">The one place for how Sangam looks: pick a ready look, or change each part yourself. Everything applies at once, is saved for you, and can be reset to the Sangam default below. Background artwork pictures are just below; a few details (your own fonts, panel sizes) follow after that.</p>
-    <div data-design-groups></div>
+    <p class="settings-hint">Pick a ready look, or change each part yourself. Everything applies at once and is saved for you; background pictures are just below.</p>
+    <!-- P51B86-C: ready looks first (they were ~2,800px down, below
+         124 design controls), then preview/saved/accent, then the
+         part-by-part groups. Same controls, same persistence. -->
     <div data-preset-gallery></div>
-    ${disclosureHtml({ summary: 'accepted colour formats',
-      bodyHtml: '<p class="settings-hint">Colours: #rgb, #rrggbb, rgb(), hsl(). Corner roundness: px or rem. Clearing a value restores the preset.</p>' })}
     <div class="studio-preview" data-studio-preview role="group" aria-label="Theme preview">
       <div class="studio-preview-user">Your message</div>
       <div class="studio-preview-reply">Sangam replies directly on the background — no white box, no black box.</div>
@@ -151,6 +151,7 @@ export function renderThemeTokensSection(container) {
       <pre class="studio-preview-code">code block</pre>
       <span class="studio-preview-badge">Badge</span>
     </div>
+    <div data-saved-themes></div>
     <div class="studio-accent" data-accent-section>
       <h4 class="sp-section-subtitle">Accent</h4>
       <p class="settings-hint">Any colour, both themes. Soft variant and text-on-accent derive automatically (WCAG AA).</p>
@@ -165,6 +166,7 @@ export function renderThemeTokensSection(container) {
       </div>
       <p class="settings-hint" data-accent-derived></p>
     </div>
+    <div data-design-groups></div>
     <div class="studio-tabbar" data-tabbar-section>
       <h4 class="sp-section-subtitle">Tab bar</h4>
       <p class="settings-hint">The bar of tabs at the top. See-through blends with the page — that is the default. Pick a look and watch the real tab bar change; your choice is saved for you.</p>
@@ -190,7 +192,8 @@ export function renderThemeTokensSection(container) {
       </div>
     </div>
     <p class="settings-hint studio-warning" data-contrast-warnings role="status" hidden></p>
-    <div data-saved-themes></div>
+    ${disclosureHtml({ summary: 'accepted colour formats',
+      bodyHtml: '<p class="settings-hint">Colours: #rgb, #rrggbb, rgb(), hsl(). Corner roundness: px or rem. Clearing a value restores the preset.</p>' })}
     <details class="sg-disclosure studio-import-export">
       <summary>Show details: import or export a look</summary>
       <p class="settings-hint">Theme JSON in or out. Invalid imports are refused with a named error.</p>
@@ -452,7 +455,7 @@ export function renderThemeTokensSection(container) {
     }).join('');
     savedEl.innerHTML = `
       <h4 class="sp-section-subtitle">Saved themes</h4>
-      <p class="settings-hint">Applying a saved theme restores colours, mode, accent, tab bar, background artwork, text, spacing, message box and panels — the whole look you saved. A background image link and your own CSS text stay yours and are not carried in the theme; applying turns your own styling off so the saved look shows as saved.</p>
+      <p class="settings-hint">Applying restores the whole saved look. Your background image link and own CSS text stay yours; applying turns own styling off.</p>
       ${store.themes.length ? rows : '<p class="settings-hint" data-saved-empty>No saved themes yet — design one above and save it here.</p>'}
       <div class="studio-row">
         <input type="text" data-saved-name placeholder="Name for the current theme" aria-label="Name for the current theme"
@@ -865,6 +868,7 @@ export function renderThemeTokensSection(container) {
   function renderPresetGallery() {
     const host = wrap.querySelector('[data-preset-gallery]');
     host.innerHTML = `
+      <h4 class="sp-section-subtitle">Ready looks</h4>
       <div class="sg-preset-grid" role="group" aria-label="Theme presets">
         ${THEME_PRESETS.map((preset) => `
           <button type="button" class="sg-preset-card" data-theme-preset="${preset.id}"
@@ -881,7 +885,7 @@ export function renderThemeTokensSection(container) {
             ${presetIsCurrent(preset) ? '<span class="kn-chip">Current</span>' : ''}
           </button>`).join('')}
       </div>
-      <p class="settings-hint">A ready look sets the whole design together — mode, accent, background, text, spacing, message box and panels — and keeps your motion and touch-area choices; your own CSS is turned off (its text is kept). Save your current theme first if you want to keep your own design.</p>`;
+      <p class="settings-hint">A ready look sets the whole design together, keeps your motion and touch choices, and turns your own CSS off (text kept).</p>`;
     host.querySelectorAll('[data-theme-preset]').forEach((btn) => {
       btn.addEventListener('click', async () => {
         const preset = THEME_PRESETS.find((x) => x.id === btn.dataset.themePreset);
@@ -998,7 +1002,7 @@ export function renderThemeTokensSection(container) {
     const uiScale = Number(getSetting('uiScale')) || 1;
     const bgPct = Math.round((Number(getSetting('chatBackgroundOpacity')) || 0) * 100);
     host.innerHTML = `<div class="design-groups">${DESIGN_GROUPS.map(([label, controls]) => `
-      <div class="design-group"><span class="design-group-label">${escapeHtml(label)}</span>
+      <div class="design-group"><h4 class="design-group-label">${escapeHtml(label)}</h4>
       ${controls.map(([key, name, options]) => `
         <span class="design-control"><span class="design-control-name" id="design-${key}">${escapeHtml(name)}</span>
         <span class="sg-segmented" role="group" aria-labelledby="design-${key}">
