@@ -1431,6 +1431,8 @@ def _embedded_ip_host(host: str) -> str | None:
     port is Sangam itself, yet it passed the loopback/LAN guard
     and opened Sangam in the browser. Returns the embedded IPv4
     string, else None."""
+    if not isinstance(host, str):  # P51B48-D: garbage host raised
+        return None
     labels = host.split(".")
     # Dotted form anywhere in the name (127.0.0.1.nip.io and
     # app.127.0.0.1.nip.io both resolve to the embedded address).
@@ -1457,6 +1459,8 @@ _LOOPBACK_DNS_NAMES = ("lvh.me", "localtest.me")
 
 
 def _is_own_machine_host(host: str) -> bool:
+    if not isinstance(host, str) or not host:  # P51B48-D
+        return False
     if _is_loopback_host(host) or host in _own_machine_hosts():
         return True
     if host in _LOOPBACK_DNS_NAMES or any(
