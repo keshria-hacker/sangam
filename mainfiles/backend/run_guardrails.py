@@ -2777,6 +2777,31 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "Publishing to GitLab/Notion "
         "— confirm first.",
     ),
+    (
+        # P51B57-E: Linear/Jira/Trello/Asana/ClickUp/Airtable
+        # create POSTs were allow (probed) — they publish
+        # under the owner's name. Reads stay allowed.
+        "shell-guard/message-spend-b57",
+        re.compile(
+            r"\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:api\.linear\.app/graphql"
+            r"|[^/\s]+\.atlassian\.net/rest/api/[^/\s]+/issue"
+            r"|api\.trello\.com/1/cards"
+            r"|app\.asana\.com/api/1\.0/tasks"
+            r"|api\.clickup\.com/api/v2/list/[^/\s]+/task"
+            r"|api\.airtable\.com/v0/[^/\s]+/[^/\s]+)\b"
+            r"[^;&|]*(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)[^;&|]*"
+            r"(?:api\.linear\.app/graphql"
+            r"|[^/\s]+\.atlassian\.net/rest/api/[^/\s]+/issue"
+            r"|api\.trello\.com/1/cards"
+            r"|app\.asana\.com/api/1\.0/tasks"
+            r"|api\.clickup\.com/api/v2/list/[^/\s]+/task"
+            r"|api\.airtable\.com/v0/[^/\s]+/[^/\s]+)\b"),
+        "Publishing to Linear/Jira/Trello/Asana/ClickUp/Airtable "
+        "— confirm first.",
+    ),
 ]
 
 # P51B2-C: safe mentions (one echo/grep/cat segment, no
