@@ -57,8 +57,15 @@ def test_structure_map_present():
 
 
 def test_no_real_broken_relative_links():
-    files = subprocess.check_output(
-        ["git", "ls-files", "*.md"], cwd=ROOT, text=True).splitlines()
+    try:
+        files = subprocess.check_output(
+            ["git", "ls-files", "*.md"], cwd=ROOT, text=True,
+            stderr=subprocess.DEVNULL).splitlines()
+    except (subprocess.CalledProcessError, OSError):
+        # Isolated test copies are not git repos; walk instead.
+        skip = {".git", ".venv-linux", "node_modules", "test-results"}
+        files = [str(p.relative_to(ROOT)) for p in ROOT.rglob("*.md")
+                 if not skip.intersection(p.relative_to(ROOT).parts)]
     assert len(files) >= 879
     broken = []
     for rel in files:
