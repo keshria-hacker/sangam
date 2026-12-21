@@ -1,3 +1,6 @@
+## Phase 51 batch 78 (2026-12-21, A-D/F merged, E still blocked awaiting owner approval, owner testing till 22:00 IST, no push)
+A deleted bare JS respellings corrupting real words, 1327 backend/JS cases 0 divergences; B rupees identity, verbless subtraction, compound sums, pauna; C one heading voice, button padding tokenised, measured; D hung webview.start watchdog recovery + WebView2 runtime check, 163 tests, frozen Linux pass (Windows owner proof); F docs 890 MD 0 broken, tabs 368, journeys 14/14. Seam 35 passed + first-load repin 453,157/455,000. Counts 729/4/0. Records P51B78-A/B/C/D/F.md.
+
 ## Phase 51 batch 77 (2026-12-21, A-D/F merged, E still blocked awaiting owner approval, owner testing till 22:00 IST, no push)
 A maha-shankh/doubled dictation general fix backend+JS identical, bare words preserved; B English word-money sums, Hindi currency/unit honest, million-trillion/arab-shankh all surfaces; C RTL blockquote logical, bare UA leaks, mic/Send 36px 381-400/44 coarse, measured overflow0 AA; D hung-renderer titlebar bypass+ack retries, WebView2 profile corruption recovery profile+bounded relaunch, frozen Linux fresh pass (Windows owner proof); F docs 885 MD 0 broken, tabs 368 PASS, journeys 14/14. Seam 30 passed + first-load repin 453,231/455,000. Counts 729/4/0. Records P51B77-A/B/C/D/F.md.
 

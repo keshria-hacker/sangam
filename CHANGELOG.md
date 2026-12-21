@@ -1,5 +1,8 @@
 # Sangam changelog
 
+## Phase 51 batch 78 (2026-12-21, owner testing till 22:00 IST, no push)
+A-D/F merged, E still blocked. Dictation mirror parity 1327 cases; money/pauna; heading voice; hung-start watchdog + WebView2 runtime check, frozen Linux pass; docs 890 MD, tabs 368, journeys 14/14. First-load 453,157/455,000. Counts 729/4/0.
+
 ## Phase 51 batch 77 (2026-12-21, owner testing till 22:00 IST, no push)
 A-D/F merged, E still blocked awaiting owner approval. Dictation maha/doubled general fix; word-money/Hindi currency/scales; RTL/UA/mic-Send measured UI; titlebar hung-renderer bypass + WebView2 profile recovery, frozen Linux pass; docs 885 MD, tabs 368, journeys 14/14. First-load 453,231/455,000. Counts 729/4/0.
 
