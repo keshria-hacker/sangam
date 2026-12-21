@@ -87,7 +87,7 @@ def test_cell_honest_metadata():
     assert _val('=CELL("parentheses",A1)') == 0
     assert _val('=INFO("osversion")') == "#NAME?"  # stays honest
     from backend.spreadsheet import KNOWN_FUNCTIONS
-    assert len(KNOWN_FUNCTIONS) == 503 and "CELL" in KNOWN_FUNCTIONS
+    assert len(KNOWN_FUNCTIONS) == 504 and "CELL" in KNOWN_FUNCTIONS  # +DBCS P51B91-F
 
 
 def test_js_grid_matches_cell_rules():
@@ -136,7 +136,7 @@ def test_docs_current_to_batch88():
     assert "1,445 test" in read("README.md")
     index = read("docs/README.md")
     assert "935 tracked" in index and "930 tracked" in index
-    assert "| `docs/planning/` | 824 |" in index
+    assert "824 → 832" in index  # 824 was batch 89-F; table stays current (P51B91-F)
     links = read("docs/planning/ALL_GIVEN_LINKS.md")
     nums = [int(n) for n in re.findall(r"^\|\s*(\d+)\s*\|", links, re.M)]
     assert nums == list(range(1, 123))

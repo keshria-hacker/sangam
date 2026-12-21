@@ -10176,8 +10176,13 @@ class _Evaluator:
                     out.append(to_half.get(char, char))
             return _guard("".join(out))
 
-        # ---- JIS ----
-        if name == "JIS":
+        # ---- JIS / DBCS ----
+        # DBCS is Excel's legacy name for JIS (same
+        # half-width -> full-width conversion); it was
+        # #NAME? in Sangam (P51B91-F). LibreOffice
+        # 24.2 reads bare DBCS #NAME? (verified), so
+        # file export canonicalises it to JIS below.
+        if name in ("JIS", "DBCS"):
             arity(1)
             out = []
             for char in _to_text(scalar(0)):
@@ -11846,7 +11851,7 @@ class _Evaluator:
                 # _p49_call.
                 "LEFTB", "RIGHTB", "MIDB", "LENB",
                 "FINDB", "SEARCHB", "REPLACEB", "ASC",
-                "JIS", "PHONETIC", "BAHTTEXT"):
+                "JIS", "DBCS", "PHONETIC", "BAHTTEXT"):
             return self._p49_call(name, args, sheet_idx)
         if name in (
                 # P50-OFFICE: aggregation family — see
@@ -14483,7 +14488,8 @@ KNOWN_FUNCTIONS = frozenset({
     # #NAME? (verified) and the export note names
     # it. INFO stays #NAME? (P48 record).
     "LEFTB", "RIGHTB", "MIDB", "LENB", "FINDB",
-    "SEARCHB", "REPLACEB", "ASC", "JIS", "PHONETIC",
+    "SEARCHB", "REPLACEB", "ASC", "JIS", "DBCS",
+    "PHONETIC",
     "BAHTTEXT",
     # P50-OFFICE: the modern aggregation family. All
     # four ride _xlfn. in XLSX and ODS (LibreOffice
@@ -14662,7 +14668,8 @@ _EVERYDAY_FUNCTIONS = frozenset({
     # defined name with its spelling keeps winning,
     # as before.
     "LEFTB", "RIGHTB", "MIDB", "LENB", "FINDB",
-    "SEARCHB", "REPLACEB", "ASC", "JIS", "PHONETIC",
+    "SEARCHB", "REPLACEB", "ASC", "JIS", "DBCS",
+    "PHONETIC",
     "BAHTTEXT",
     # P50-OFFICE: dispatch in _everyday_call via
     # _p50_call; rides this set so an existing
@@ -16882,6 +16889,11 @@ def _xlsx_formula(raw: str) -> str:  # noqa: PLR0915 — binder, value and body 
                 # A bound variable, called or read: Excel
                 # stores both as _xlpm.name.
                 out.append(f"_xlpm.{bare(text)}")
+            elif nxt == ("op", "(") and upper == "DBCS":
+                # P51B91-F: Excel's legacy DBCS is JIS;
+                # LibreOffice reads bare DBCS #NAME?
+                # (verified), JIS calculates in both.
+                out.append("JIS")
             elif nxt == ("op", "(") and upper in _XLWS_FUNCTIONS:
                 out.append(f"_xlfn._xlws.{upper}")
             elif nxt == ("op", "(") and upper in _XLFN_FUNCTIONS:
@@ -19567,6 +19579,11 @@ def excel_formula_to_odf(formula: str) -> str | None:  # noqa: PLR0912,PLR0915 �
                 # F.INV left tail); import maps
                 # LEGACY.* back.
                 out.append(f"LEGACY.{upper}")
+            elif upper == "DBCS":
+                # P51B91-F: legacy DBCS canonicalises
+                # to JIS in ODS too (bare DBCS reads
+                # #NAME? in LibreOffice, verified).
+                out.append("JIS")
             elif upper == "FORMULATEXT":
                 # P48-OFFICE: LibreOffice's native ODS
                 # spelling (verified by conversion both
