@@ -2758,6 +2758,25 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "Publishing to GitHub "
         "— confirm first.",
     ),
+    (
+        # P51B56-E: GitLab issue/merge-request and Notion
+        # page/database POSTs were allow (probed) — they
+        # publish under the owner's name. Reads stay allowed.
+        "shell-guard/message-spend-b56",
+        re.compile(
+            r"\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:gitlab\.com/api/v4/projects/[^/\s]+/"
+            r"(?:issues|merge_requests)"
+            r"|api\.notion\.com/v1/(?:pages|databases|blocks/[^/\s]+/children))\b"
+            r"[^;&|]*(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)[^;&|]*"
+            r"(?:gitlab\.com/api/v4/projects/[^/\s]+/"
+            r"(?:issues|merge_requests)"
+            r"|api\.notion\.com/v1/(?:pages|databases|blocks/[^/\s]+/children))\b"),
+        "Publishing to GitLab/Notion "
+        "— confirm first.",
+    ),
 ]
 
 # P51B2-C: safe mentions (one echo/grep/cat segment, no
