@@ -139,7 +139,7 @@ _NUMBER_CLEAN_RE = re.compile(
     # P51B76-B: arab/kharab/neel/padma/shankh (अरब/खरब/नील/
     # पद्म/शंख) typed text while lakh/crore counted — the Indian
     # scale does not stop at crore. Trailing "500 ₹" likewise.
-    r"|(?:lakh|lac|crore|arab|kharab|neel|padma|shankh|hazaar|hazar|thousand|hundred|लाख|करोड़|अरब|खरब|नील|पद्म|शंख|हजार|हज़ार)"
+    r"|(?:lakh|lac|crore|arab|kharab|neel|padma|shankh|million|billion|trillion|hazaar|hazar|thousand|hundred|लाख|करोड़|अरब|खरब|नील|पद्म|शंख|हजार|हज़ार)"
     r"(?:\s+(?:(?:rupees?|rupaye|rupya|rupay)|rs\.?|inr|रुपये|रुपए|रुपया|रूपये|रूपए))?"
     r"|k(?:\s+(?:(?:rupees?|rupaye|rupya|rupay)|rs\.?|inr|रुपये|रुपए|रुपया|रूपये|रूपए))?"
     # P51B12-B: "500 dollars" / "500 euros" typed text while
@@ -179,12 +179,16 @@ _FRACTION_SCALES = {"lakh": 100_000, "lac": 100_000,
                     "neel": 10**13, "नील": 10**13,
                     "padma": 10**15, "पद्म": 10**15,
                     "shankh": 10**17, "शंख": 10**17,
+                    # P51B77-B: million/billion/trillion typed
+                    # text / #VALUE! while lakh/arab counted.
+                    "million": 10**6, "billion": 10**9,
+                    "trillion": 10**12,
                     "हजार": 1_000, "हज़ार": 1_000}
 _FRACTION_AMOUNT_RE = re.compile(
     r"^(dedh|dhai|aadha|डेढ़|ढाई|आधा|sava|सवा|paune|पौने|"
     r"sadhe|sade|saadhe|साढ़े)"
     r"(?:\s+(\S+))?"
-    r"(?:\s+(lakh|lac|crore|arab|kharab|neel|padma|shankh|hazaar|hazar|thousand|sau|hundred|"
+    r"(?:\s+(lakh|lac|crore|arab|kharab|neel|padma|shankh|million|billion|trillion|hazaar|hazar|thousand|sau|hundred|"
     r"लाख|करोड़|अरब|खरब|नील|पद्म|शंख|हजार|हज़ार|सौ))?"
     r"(?:\s+(?:(?:rupees?|rupaye|rupya|rupay)|rs\.?|रुपये|रुपए|रुपया|रूपये|रूपए))?$",
     re.IGNORECASE)
@@ -310,7 +314,7 @@ _WORD_NUMBERS = {
     "chauranve": 94, "pachanve": 95, "chhiyanve": 96,
     "sattanve": 97, "atthanve": 98, "ninyanve": 99}
 _WORD_AMOUNT_RE = re.compile(
-    r"^(.+?)\s+(lakh|lac|crore|arab|kharab|neel|padma|shankh|hazaar|hazar|thousand|sau|"
+    r"^(.+?)\s+(lakh|lac|crore|arab|kharab|neel|padma|shankh|million|billion|trillion|hazaar|hazar|thousand|sau|"
     r"hundred|लाख|करोड़|अरब|खरब|नील|पद्म|शंख|हजार|हज़ार|सौ)"
     r"(?:\s+(?:(?:rupees?|rupaye|rupya|rupay)|rs\.?|रुपये|रुपए|रुपया|रूपये|रूपए))?$",
     re.IGNORECASE)
@@ -554,7 +558,9 @@ _NUMBER_MULTIPLIERS = {"lakh": 100_000, "lac": 100_000,
                        "खरब": 10**11, "neel": 10**13,
                        "नील": 10**13, "padma": 10**15,
                        "पद्म": 10**15, "shankh": 10**17,
-                       "शंख": 10**17, "हजार": 1_000,
+                       "शंख": 10**17, "million": 10**6,
+                       "billion": 10**9, "trillion": 10**12,
+                       "हजार": 1_000,
                        "हज़ार": 1_000, "hazaar": 1_000,
                        "hazar": 1_000, "thousand": 1_000,
                        "hundred": 100}

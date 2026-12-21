@@ -47,7 +47,9 @@ def test_spoken_a_scale_point_decimal_leading_minus_instant():
     # Never hijack ordinary chat or malformed phrases.
     assert parse("calculate five point the budget") is None
     assert parse("calculate five point ten plus one") is None
-    assert parse("calculate a thousand rupees plus a hundred") is None
+    # P51B77-B: word-money sums answer now (b76 remaining);
+    # this was the recorded fall-through, not a hijack guard.
+    assert parse("calculate a thousand rupees plus a hundred")["expression"] == "1000 + 100"
     assert parse("tell me about a thousand ships") is None
     assert parse("calculate five five plus three") is None
     assert parse("what is the point") is None
