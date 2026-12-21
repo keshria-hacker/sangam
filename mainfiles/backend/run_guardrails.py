@@ -2802,6 +2802,33 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "Publishing to Linear/Jira/Trello/Asana/ClickUp/Airtable "
         "— confirm first.",
     ),
+    (
+        # P51B58-E: Monday/Todoist/HubSpot/Zendesk/Pipedrive/
+        # Smartsheet/Wrike create POSTs were allow (probed) —
+        # they publish under the owner's name. Reads allowed.
+        "shell-guard/message-spend-b58",
+        re.compile(
+            r"\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:api\.monday\.com/v2"
+            r"|api\.todoist\.com/rest/v2/tasks"
+            r"|api\.hubapi\.com/crm/v3/objects/[^/\s]+"
+            r"|[^/\s]+\.zendesk\.com/api/v2/tickets"
+            r"|api\.pipedrive\.com/v1/deals"
+            r"|api\.smartsheet\.com/2\.0/sheets/[^/\s]+/rows"
+            r"|(?:www\.)?wrike\.com/api/v4/tasks)\b"
+            r"[^;&|]*(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)[^;&|]*"
+            r"(?:api\.monday\.com/v2"
+            r"|api\.todoist\.com/rest/v2/tasks"
+            r"|api\.hubapi\.com/crm/v3/objects/[^/\s]+"
+            r"|[^/\s]+\.zendesk\.com/api/v2/tickets"
+            r"|api\.pipedrive\.com/v1/deals"
+            r"|api\.smartsheet\.com/2\.0/sheets/[^/\s]+/rows"
+            r"|(?:www\.)?wrike\.com/api/v4/tasks)\b"),
+        "Publishing to Monday/Todoist/HubSpot/Zendesk/Pipedrive/"
+        "Smartsheet/Wrike — confirm first.",
+    ),
 ]
 
 # P51B2-C: safe mentions (one echo/grep/cat segment, no
