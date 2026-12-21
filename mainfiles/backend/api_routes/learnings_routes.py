@@ -91,9 +91,9 @@ async def list_learnings_endpoint(scope: str | None = None,
 @router.post("/learnings", status_code=201)
 async def create_learning(payload: LearningIn, user=Depends(get_current_user)):
     if payload.kind not in lib.LEARNING_KINDS:
-        raise HTTPException(status_code=422, detail=f"unknown kind: {payload.kind!r}")
+        raise HTTPException(status_code=422, detail="That kind is not supported. Use decision, gotcha, or ruled-out.")  # P51B54-B plain words
     if payload.scope not in lib.LEARNING_SCOPES:
-        raise HTTPException(status_code=422, detail=f"unknown scope: {payload.scope!r}")
+        raise HTTPException(status_code=422, detail="That scope is not supported. Use personal, project, or team.")  # P51B54-B plain words
     if payload.scope == "personal" and payload.scope_id \
             and payload.scope_id != _owner(user):
         raise HTTPException(
