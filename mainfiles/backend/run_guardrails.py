@@ -3064,6 +3064,21 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "Writing or sending through a messaging service "
         "— confirm first.",
     ),
+    (
+        # P51B73-E: PushAlert send, Batch campaign send, PushBots
+        # push, Pushpad notification, NotifyVisitors push POSTs
+        # were allow (probed) — send under owner's account.
+        "shell-guard/message-spend-b73",
+        re.compile(
+            r"\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:api\.pushalert\.co/rest/v1/send|api\.batch\.com/1\.0/[^/\s]+/campaigns/send|api\.pushbots\.com/push/all|pushpad\.xyz/projects/[^/\s]+/notifications|api\.notifyvisitors\.com/api/v1/push)\b"
+            r"[^;&|]*(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)[^;&|]*"
+            r"(?:api\.pushalert\.co/rest/v1/send|api\.batch\.com/1\.0/[^/\s]+/campaigns/send|api\.pushbots\.com/push/all|pushpad\.xyz/projects/[^/\s]+/notifications|api\.notifyvisitors\.com/api/v1/push)\b"),
+        "Writing or sending through a messaging service "
+        "— confirm first.",
+    ),
 ]
 
 # P51B2-C: safe mentions (one echo/grep/cat segment, no
