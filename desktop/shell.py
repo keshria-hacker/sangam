@@ -145,6 +145,12 @@ def lan_requested(root: Path, argv: list[str] | None = None, env: dict | None = 
     marker; --no-lan forces loopback-only."""
     argv = sys.argv[1:] if argv is None else argv
     env = os.environ if env is None else env
+    # P51B44-D: garbage argv/env bridge values raised TypeError/
+    # AttributeError before first open; unknown = no flags.
+    if not isinstance(argv, (list, tuple)):
+        argv = []
+    if not hasattr(env, "get"):
+        env = {}
     if "--no-lan" in argv:
         return False
     if "--lan" in argv or env.get("SANGAM_LAN") == "1" or lan_marker(root).exists():
@@ -161,7 +167,8 @@ def port_free(port: int, host: str = "127.0.0.1") -> bool:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
         try:
             sock.bind((host, port))
-        except OSError:
+        except (OSError, TypeError, ValueError, OverflowError):
+            # P51B44-D: a garbage port raised TypeError, not OSError.
             return False
     return True
 
@@ -1902,12 +1909,12 @@ def _backend_log_tail(log_path: Path, *, max_lines: int = 12,
     last words without hunting for the file. Bounded tail read only:
     the log can be megabytes and startup is already in trouble."""
     try:
-        with log_path.open("rb") as fh:
+        with Path(log_path).open("rb") as fh:  # P51B44-D: str path raised AttributeError
             fh.seek(0, os.SEEK_END)
             size = fh.tell()
             fh.seek(max(0, size - max_bytes))
             raw = fh.read(max_bytes)
-    except OSError:
+    except (OSError, TypeError, ValueError):
         return ""
     text = raw.decode("utf-8", errors="replace")
     lines = [line.rstrip() for line in text.splitlines() if line.strip()]
@@ -1987,8 +1994,8 @@ def _ico_is_valid(path: Path) -> bool:
     webview.start / Pillow at first open. Every directory entry's
     image must lie inside the file."""
     try:
-        raw = path.read_bytes()
-    except OSError:
+        raw = Path(path).read_bytes()  # P51B44-D: str path raised AttributeError
+    except (OSError, TypeError, ValueError):
         return False
     if len(raw) < 6 or raw[:4] != b"\x00\x00\x01\x00":
         return False
