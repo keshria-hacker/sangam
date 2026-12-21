@@ -99,7 +99,7 @@
 .sp-list{display:flex; flex-direction:column; gap:var(--space-2); overflow-y:auto; padding-bottom:var(--space-12);}
 .sp-setting-row{display:flex; flex-wrap:wrap; align-items:flex-start; justify-content:space-between; gap:var(--space-6) var(--space-12); padding:var(--space-8) var(--space-2); border-bottom:1px solid var(--border-soft);}
 .sp-setting-info{flex:1; min-width:0;}
-.sp-setting-label{font-size:var(--text-body); line-height:20px; font-weight:600; color:var(--text-primary); display:flex; align-items:center; gap:var(--space-4);}
+.sp-setting-label{font-size:var(--text-body); line-height:var(--space-10); font-weight:600; color:var(--text-primary); display:flex; align-items:center; gap:var(--space-4);}
 .sp-changed-dot{width:8px; height:8px; border-radius:var(--radius-pill); background:var(--accent); display:inline-block;}
 .sp-setting-desc{font-size:var(--text-sm); color:var(--text-secondary); margin-top:var(--space-2); line-height:1.55; max-width:56ch;}
 .sp-cat-badge{display:inline-block; font-size:var(--text-label); font-weight:600; color:var(--text-tertiary); background:var(--bg-elevated); border-radius:var(--radius-4); padding:var(--space-1) var(--space-4); margin-top:var(--space-3);}
@@ -1238,7 +1238,7 @@
   .sp-actions .btn-sm{padding-inline:var(--space-5);white-space:nowrap;}
   .sp-actions .sp-danger{margin-left:var(--space-4);}
   .sp-subnav{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;
-    mask-image:linear-gradient(90deg,#000 calc(100% - 40px),transparent);}
+    mask-image:linear-gradient(90deg,black calc(100% - 40px),transparent);}
   .sp-subnav-chip{padding-inline:var(--space-5);}
   .sp-subnav::-webkit-scrollbar{display:none;}
 }

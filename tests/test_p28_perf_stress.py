@@ -324,6 +324,9 @@ def test_deeply_nested_settings_blob_degrades():
         async def get(self, _model, _key):
             return SimpleNamespace(settings_json=deep)
 
+        async def scalar(self, _stmt):  # FIX22-SPEED raw-blob read
+            return deep
+
     result = asyncio.run(get_user_settings(
         db=FakeDb(), user=SimpleNamespace(id="u1")))
     assert result == {"settings": {}, "migrated": False,

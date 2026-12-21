@@ -341,6 +341,7 @@ def test_settings_get_migration_cannot_clobber_concurrent_put():
             async with maker() as db:
                 return await put_user_settings(
                     SettingsIn(settings={"theme": "light"}),
+                    request=SimpleNamespace(headers={}),
                     db=db, user=user)
 
         await asyncio.gather(do_get(), do_put())
