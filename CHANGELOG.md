@@ -1,5 +1,8 @@
 # Sangam changelog
 
+## Phase 51 batch 66 (2026-12-21, no ZIP — deadline 2026-12-21 18:00 IST)
+A-G: hajjaaarrr/laakhkhaaa/karorrrraa/arrabbbbaaa/kharrabbbbaaa/neelllllaaa/paddmmaaaaa/shankhkhhaaaaa dictation variants, plain writing/files words, fieldset default leak closed + first-load reclaim, garbage stop-timeout/splash guard, Pipedrive/Insightly/Copper/Close/Smartsheet POSTs ask, 122 docs re-based, verification probe 13/14 (snake 2/3 compiles, finish=stop x3). Tabs 368 PASS 0 FAIL, journeys 14/14, frozen fresh-copy first-open re-proved. First-load 453,697/455,000 (1,303B headroom). Counts 729/4/0.
+
 ## Phase 51 batch 65 (2026-12-21, no ZIP — deadline 2026-12-21 18:00 IST)
 A-G: hajjaaarr/laakhkhaa/karorrrra/arrabbbbaa/kharrabbbaa/neelllllaa/paddmmaaaa/shankhkhhaaaa dictation variants, plain security/eval/life words, dialog default leak closed + first-load reclaim, garbage dispatcher cap/throttle interval guard, Intercom/Mailchimp/ConvertKit/Klaviyo/Brevo POSTs ask, 122 docs re-based, verification probe 12/14 (snake 1/3 compiles, finish=stop x3). Tabs 368 PASS 0 FAIL, journeys 14/14, frozen fresh-copy first-open re-proved. First-load 453,681/455,000 (1,319B headroom). Counts 729/4/0.
 
