@@ -331,7 +331,7 @@ async def routing_multimodal(
 
         raise HTTPException(
             status_code=422,
-            detail=f"Unknown model: {payload.model_id!r} (not in the supplied/live catalog)",
+            detail="That model is not known — it is not in the supplied or live catalog",
         )
     checked = validate_parts([p.model_dump() for p in payload.parts],
                              match.get("capabilities"))
@@ -370,7 +370,7 @@ async def routing_auto(
     if resolved is None:
         raise HTTPException(
             status_code=422,
-            detail=f"{payload.model_id!r} is not an auto, combo or alias model.")
+            detail="That model is not an auto, combo or alias model.")
     return decision_out(resolved)
 
 
