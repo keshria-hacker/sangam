@@ -107,8 +107,16 @@ function Fail([string]$Message) {
 function Invoke-Step([string]$Name, [string]$File, [string[]]$Arguments) {
     Write-Log ""
     Write-Log "== $Name =="
-    & $File @Arguments 2>&1 | ForEach-Object { "$_" } |
-        Tee-Object -LiteralPath $Log -Append | Write-Host
+    # Windows PowerShell 5.1: The tee cmdlet has no parameter set with
+    # both -LiteralPath and -Append (owner build failed 2026-12-21
+    # with AmbiguousParameterSet). Append line by line instead:
+    # Add-Content -LiteralPath keeps [bracket] paths literal, and
+    # Write-Host keeps every line visible in the build window.
+    & $File @Arguments 2>&1 | ForEach-Object {
+        $Line = "$_"
+        Write-Host $Line
+        Add-Content -LiteralPath $Log -Value $Line -Encoding UTF8
+    }
     if ($LASTEXITCODE -ne 0) {
         Fail "$Name did not finish (exit code $LASTEXITCODE). The error is in the log above."
     }

@@ -420,7 +420,11 @@ def test_packaging_files_exist_and_are_honest():
     assert "pause" in bat
     assert "BUILD FAILED" in bat and "desktop-build.log" in bat
     ps1 = (desktop / "build-desktop.ps1").read_text(encoding="utf-8")
-    assert "Tee-Object" in ps1 and "desktop-build.log" in ps1
+    # Step output is shown AND appended to the log. Not Tee-Object:
+    # PowerShell 5.1 rejects Tee-Object -LiteralPath with -Append
+    # (AmbiguousParameterSet, owner build 2026-12-21).
+    assert "Tee-Object" not in ps1 and "desktop-build.log" in ps1
+    assert "Add-Content -LiteralPath $Log -Value $Line" in ps1
     assert "Read-Host" in ps1  # pause on done and on failure
     assert "BUILD FAILED" in ps1
     # Proof, not trust: finished exe in dist is verified after build.
