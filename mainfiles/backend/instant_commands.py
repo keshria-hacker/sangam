@@ -7250,10 +7250,13 @@ def _parse_reminder(rest: str) -> dict[str, Any] | None:
                 f"{_lead_day.group(2)}")
     # Same no-"to" twin after a day part / stated clock:
     # "tomorrow morning call home", "tomorrow at 5 pm call".
+    # P51B89-A: not when a stated clock follows ("tomorrow
+    # morning at 5 to call") — inserting "to" buried the clock
+    # in the title and fired at the day-part hour instead.
     rest = re.sub(
         r"^((?:tomorrow|today)\s+(?:morning|afternoon|evening|"
-        r"night))\s+(?!to\b)(.+)$", r"\1 to \2", rest.strip(),
-        flags=re.IGNORECASE)
+        r"night))\s+(?!to\b|at\s+\d)(.+)$", r"\1 to \2",
+        rest.strip(), flags=re.IGNORECASE)
     rest = re.sub(
         r"^((?:tomorrow|today)\s+at\s+\d{1,2}(?::\d{2})?\s*"
         r"(?:am|pm))\s+(?!to\b)(.+)$", r"\1 to \2", rest.strip(),
@@ -7499,11 +7502,31 @@ def _parse_reminder(rest: str) -> dict[str, Any] | None:
         return {"command": "reminder",
                 "title": lead.group(3).strip()[:200],
                 "due": {"kind": "in_minutes", "minutes": minutes}}
+    # P51B89-A: "tomorrow morning at 5 am to call" — the stated
+    # clock wins over the day-part hour; a bare hour ("at 5")
+    # is ambiguous (FIX23-E2E) and refuses whole, never buried.
+    lead = re.match(
+        r"(tomorrow|today)\s+(?:morning|afternoon|evening|night)"
+        r"\s+at\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s+to\s+(.+)$",
+        title, flags=re.IGNORECASE)
+    if lead:
+        hour = _hour24(int(lead.group(2)), lead.group(4))
+        minute = int(lead.group(3) or 0)
+        if not lead.group(4) or hour is None or minute >= 60 \
+                or _SECOND_TIME_RE.search(lead.group(5)):
+            return None
+        return {"command": "reminder",
+                "title": lead.group(5).strip()[:200],
+                "due": {"kind": "day_at",
+                        "day": lead.group(1).lower(),
+                        "hour": hour, "minute": minute}}
     lead = re.match(
         r"(tomorrow|today)\s+(morning|afternoon|evening|night)"
         r"\s+to\s+(.+)$", title, flags=re.IGNORECASE)
     if lead:
-        if _SECOND_TIME_RE.search(lead.group(3)):
+        if _SECOND_TIME_RE.search(lead.group(3)) or re.search(
+                r"\bat\s+\d{1,2}(?::\d{2})?\s*$",
+                lead.group(3), flags=re.IGNORECASE):
             return None
         return {"command": "reminder",
                 "title": lead.group(3).strip()[:200],

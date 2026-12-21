@@ -62,7 +62,9 @@ def test_spoken_power_percent_off_tip_split():
     assert parse("10 percent tip on 1000")["expression"] == \
         "(10/100)*(1000)"
     assert parse("split 900 among 3 people")["expression"] == "(900)/(3)"
-    assert parse("900 split between 3")["expression"] == "(900)/(3)"
+    # P51B89-A: structured divided_among (executor: 300 each).
+    assert parse("900 split between 3") == {
+        "command": "divided_among", "amount": 900.0, "people": 3}
     # Ordinary chat is not hijacked.
     assert parse("split the bill among friends") is None
     assert parse("20% off everything") is None

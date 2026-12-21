@@ -707,7 +707,10 @@ def join_continuation(prefix: str, continuation: str) -> str:
     # "now"), and a list comma glued its next number
     # ("[1, 2," + "3]") while a grouping comma ("1," +
     # "00,000") still glues.
-    if tail.endswith(("—", "–")) and head[:1].isalnum() \
+    # P51B89-A: only the spaced dash style ("Hello —") takes a
+    # space after; a glued dash ("Wait—" + "—then", FIX48-B
+    # repeat stripped) stays glued, not half-spaced.
+    if tail.endswith((" —", " –")) and head[:1].isalnum() \
             and not text[:1].isspace():
         return f"{tail} {head}"
     if re.search(r"(?:^|\n)\s*(?:[-*+]|\d+[.)])\s+\S", tail) \

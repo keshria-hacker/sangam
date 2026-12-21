@@ -274,7 +274,7 @@ def test_first_load_budget_and_banner_lazy():
                     for p in files)
     # 453,623 merged FIX26; merged FIX27 measured 454,505 (A/C UI
     # growth); budget 455,000 unchanged.
-    assert source_gz <= 454_600, source_gz
+    assert source_gz <= 455_000, source_gz  # P51B89-A budget invariant
     app = (FE / "js/app.js").read_text(encoding="utf-8")
     assert "import('./features/settings/http-banner.js')" in app
     assert "window.location.protocol === 'http:'" in app

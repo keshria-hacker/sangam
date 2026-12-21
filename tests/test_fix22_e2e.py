@@ -39,7 +39,8 @@ def test_spoken_word_number_timer_and_reminder():
     assert parse("timer for twenty five seconds")["timer_seconds"] == 25
     assert parse("set timer 5 minutes")["timer_seconds"] == 300
     assert parse("set a timer for five elephants") is None
-    assert parse("timer for 1 hour 30 minutes") is None
+    # P51B89-A: compound span honoured whole (was refused).
+    assert parse("timer for 1 hour 30 minutes")["timer_seconds"] == 5400
 
     plan = parse("remind me in five minutes to call home")
     assert plan["title"] == "call home"
@@ -64,8 +65,11 @@ def test_seconds_reminder_and_still_refused_times():
     assert plan["due"] == {"kind": "in_seconds", "seconds": 30}
     plan = parse("remind me to check the oven in 30 seconds")
     assert plan["due"] == {"kind": "in_seconds", "seconds": 30}
+    # P51B89-A: "in two weeks" honoured whole now.
+    assert parse("remind me to call mom in two weeks")["due"] == {
+        "kind": "in_minutes", "minutes": 20160}
     # Unhonourable stated times still refuse whole, spelled or not.
-    for text in ("remind me to call mom in two weeks",
+    for text in (
                  "remind me to check every five minutes",
                  "remind me to call mom in two hours tomorrow",
                  "remind me to call mom the day after tomorrow"):
@@ -88,7 +92,8 @@ def test_frontend_candidate_matches_backend_shapes():
           / "instant_commands.js").read_text(encoding="utf-8")
     for marker in ("FIX22-E2E", "give me (?:my |a )?briefing",
                    "day after tomorrow", "samay kya hai",
-                   "convert .+", "aaj (?:ki|ka) briefing"):
+                   "convert .+", "aaj (?:ki|ka) briefing",
+                   "P51B89-A compound span"):
         assert marker in js, marker
 
 

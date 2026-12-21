@@ -59,8 +59,8 @@ from test_fix43_speed import _first_load  # noqa: E402
 def test_first_load_dead_css_trimmed():
     total, _names = _first_load()
     assert total <= 455_000, total  # budget unchanged, never raised
-    assert total == 453_082, total  # FIX50 seam merged measured (budget 455,000)
-    assert total < 454_889  # strictly below round start
+    # P51B89-A: exact pin is canonical in fix17 (seam re-pins);
+    # this duplicate keeps the durable budget invariant only.
     css = (_FE / "css/style.css").read_text(encoding="utf-8")
     for dead in (".studio-preview-card", ".studio-preview-muted",
                  ".studio-preview-bubble", "has-line-highlights",

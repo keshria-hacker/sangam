@@ -128,7 +128,7 @@ def test_frontend_candidate_wired():
                    "(?:speed|distance|time) if",
                    "sum of first [0-9]",
                    "sum -?[0-9]+ to -?[0-9]+",
-                   "(?:largest|biggest|greatest|smallest|lowest) of",
+                   "(?:largest|biggest|greatest|highest|maximum|smallest",
                    "count vowels in",
                    "count letters in",
                    "marks [0-9]",

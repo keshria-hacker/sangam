@@ -66,7 +66,7 @@ def test_spoken_arithmetic_and_date_instant():
     assert parse("calculate 15 percent of 200")["command"] == "calculate"
     assert parse("what's 20% of 5,000")["expression"] == "(20/100)*5000"
     assert parse("calculate 1,000 plus 500")["expression"] == "1000 + 500"
-    assert parse("what is 7 times 8")["expression"] == "7 * 8"
+    assert parse("what is 7 times 8")["expression"] == "(7)*(8)"  # P51B89-A parenthesised form
     assert parse("what is 100 divided by 4")["expression"] == "100 / 4"
     assert parse("calculate 2 to the power 10")["expression"] == "2 ** 10"
     assert parse("what day is today") == {"command": "date"}

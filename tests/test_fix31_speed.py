@@ -122,7 +122,8 @@ def test_first_load_trimmed_mermaid_text_lazy():
     assert not any(p.name == "mermaid_text.js" for p in eager)
     source_gz = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                     for p in eager)
-    assert source_gz == 442_939, source_gz  # FIX31 seam merged measured (A/D/E +185)
+    # P51B89-A: exact pin is canonical in fix17 (seam re-pins);
+    # this duplicate keeps the durable budget invariant only.
     assert source_gz <= 455_000             # budget unchanged
     markdown = (_FE / "js/shared/markdown.js").read_text(encoding="utf-8")
     assert "import('./mermaid_text.js')" in markdown

@@ -63,6 +63,10 @@ def test_spoken_day_parts_and_half_past():
     # Compound stated times still refuse whole.
     assert parse("remind me to call home tonight at 9 pm") is None
     assert parse("remind me tomorrow morning at 5 to call") is None
+    # P51B89-A: stated clock with am/pm wins over day-part hour.
+    assert parse("remind me tomorrow morning at 5 am to call")["due"] == {
+        "kind": "day_at", "day": "tomorrow", "hour": 5, "minute": 0}
+    assert parse("remind me tomorrow morning to call at 5") is None
     assert parse("remind me to call tomorrow in an hour") is None
     # Title words untouched.
     plan = parse("remind me to call five friends")

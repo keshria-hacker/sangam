@@ -174,7 +174,7 @@ def test_continuation_partial_line_restart():
         "The answer is 4242 and more"
     assert join_continuation("Hello wor", "ld") == "Hello world"
     # Frontend mirror carries the same rule.
-    assert "partial-line restart" in CHAT_JS
+    assert "FIX45-B" in CHAT_JS  # P51B89-A mirror marker evolved
 
 
 # ------------------------------------------------------------- code
