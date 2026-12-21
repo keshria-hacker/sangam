@@ -303,10 +303,41 @@ function Get-RunningSangamIn([string]$Dir) {
         Where-Object { $_.Path -and (Test-WithinDir $_.Path $Dir) })
 }
 
+function Test-WebView2Runtime {
+    # P51B78-D: Sangam's window needs the Microsoft Edge WebView2
+    # Runtime. Windows 11 includes it; Windows 10 often has it via
+    # Edge but not always, and nothing checked - first open then
+    # failed/hung with no plain words. Same probes as the shell
+    # (desktop/shell.py _webview2_runtime_present): EdgeUpdate
+    # registry client, then the EdgeWebView application folders.
+    $Guid = "{F3017226-FE2C-4295-8BDF-00C3A9A7E4C5}"
+    foreach ($Hive in @("HKLM:", "HKCU:")) {
+        foreach ($Prefix in @("SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients",
+                              "SOFTWARE\Microsoft\EdgeUpdate\Clients")) {
+            try {
+                $Pv = (Get-ItemProperty -LiteralPath "$Hive\$Prefix\$Guid" -ErrorAction Stop).pv
+                if ($Pv -and $Pv -ne "0.0.0.0") { return $true }
+            } catch { }
+        }
+    }
+    foreach ($Root in @(${env:ProgramFiles(x86)}, $env:ProgramFiles, $env:LOCALAPPDATA)) {
+        if (-not $Root) { continue }
+        $Pattern = Join-Path $Root "Microsoft\EdgeWebView\Application\*\msedgewebview2.exe"
+        if (Get-ChildItem -Path $Pattern -ErrorAction SilentlyContinue) { return $true }
+    }
+    return $false
+}
+
 try {
     Enter-InstallerLock
     Write-Log "Installing Sangam for your Windows user (no admin needed)..."
     Write-Log ("Started: " + (Get-Date -Format "yyyy-MM-dd HH:mm:ss"))
+    if (-not (Test-WebView2Runtime)) {
+        # Warn, do not fail: the owner may install the runtime
+        # next, and Sangam itself now says this plainly at first
+        # open instead of hanging. Nothing here downloads it.
+        Write-Log "WARNING: Microsoft Edge WebView2 Runtime was not found on this computer. Sangam installs normally, but its window needs that free Microsoft runtime to open. Install 'Microsoft Edge WebView2 Runtime' from Microsoft (developer.microsoft.com/en-us/microsoft-edge/webview2), then open Sangam."
+    }
 
     # --- Find the built app -------------------------------------------
     if (-not $SourceDir) {
