@@ -675,6 +675,11 @@ def stop_backend(proc, timeout: float = 5.0) -> None:
     down when the backend itself will not stop."""
     if proc is None:
         return
+    # P51B58-D: garbage timeout raised inside wait and the
+    # outer catch skipped kill (probed); calm default now.
+    if isinstance(timeout, bool) or not isinstance(
+            timeout, (int, float)) or timeout <= 0:
+        timeout = 5.0
     try:
         if proc.poll() is not None:
             return
