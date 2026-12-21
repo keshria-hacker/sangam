@@ -857,6 +857,15 @@ def _plain_startup_error(exc: BaseException, *, show_dialog: bool = True) -> Non
             "check that the Sangam folder can be written to."
         )
     message = f"Sangam could not start.\n\n{detail}\n\n{log_line}"
+    _plain_dialog(message, show_dialog=show_dialog)
+
+
+def _plain_dialog(message: str, *, show_dialog: bool = True) -> None:
+    """Plain-words message: stderr always, native dialog on Windows.
+
+    Safe from any thread (MessageBoxW owns its own loop), which is
+    what lets watchdog threads speak while the GUI thread is
+    parked inside webview.start."""
     print(message, file=sys.stderr)
     if show_dialog and os.name == "nt":
         try:
@@ -1673,6 +1682,10 @@ class WindowBridge:
         self.titlebar_generation = 0  # newest acked generation
         self._titlebar_counter = 0
         self.on_titlebar_ready: Callable[[int], object] | None = None
+        # P51B79-D: session-freeze heartbeat ack (see
+        # _SessionWatchdog). Page content calling it is harmless:
+        # it only proves the page's JS ran at that moment.
+        self.on_heartbeat: Callable[[int], object] | None = None
         self._opener = opener or webbrowser.open
         # Same validation as load_desktop_prefs: unknown keys and
         # non-bool values never enter the bridge, so
@@ -1701,6 +1714,17 @@ class WindowBridge:
             if self.on_titlebar_ready is not None:
                 with contextlib.suppress(Exception):
                     self.on_titlebar_ready(generation)
+        return True
+
+    def heartbeat(self, seq=None) -> bool:
+        """Page JS answers a session-freeze ping (P51B79-D).
+
+        Garbage sequences never raise into JS; the watchdog
+        itself judges which sequences count as proof of life."""
+        if isinstance(seq, int) and not isinstance(seq, bool) \
+                and self.on_heartbeat is not None:
+            with contextlib.suppress(Exception):
+                self.on_heartbeat(seq)
         return True
 
     def minimize_window(self) -> bool:
@@ -2866,7 +2890,8 @@ def _handle_start_hang(stage: str, *, state_dir: Path,
         and env.get(_PROFILE_ENV) != "recovery"
     _startup_log(
         state_dir,
-        f"webview start hung stage={stage} profile={profile_name} "
+        f"webview {'session froze' if stage == 'session' else 'start hung'}"
+        f" stage={stage} profile={profile_name} "
         + ("reopening with recovery profile" if can_recover
            else "no recovery left, closing"))
     if can_recover:
@@ -2884,13 +2909,369 @@ def _handle_start_hang(stage: str, *, state_dir: Path,
         return
     with contextlib.suppress(Exception):
         dialog(RuntimeError(
-            "Sangam's window stopped responding while opening, "
-            "even with a fresh window profile. Sangam has closed "
-            "instead of sitting on a blank window. Open Sangam "
+            "Sangam's window stopped responding "
+            + ("during use, and reloading the page did not "
+               "revive it. " if stage == "session"
+               else "while opening, even with a fresh window "
+               "profile. ")
+            + "Sangam has closed instead of sitting on a "
+            + ("frozen" if stage == "session" else "blank")
+            + " window. Your chats and files are saved. Open Sangam "
             "again; if it keeps happening, restart Windows and "
             "check that Microsoft Edge WebView2 Runtime is "
             "installed and up to date"))
     exit_fn(1)
+
+
+# --------------------------------------- session-freeze watchdog
+#
+# P51B79-D: B78's honest remaining — a hang that renders the
+# splash, acks the title bar, then freezes MID-SESSION was
+# outside every watchdog (the start watchdog disarms on ack by
+# design). The owner got a frameless frozen window and Task
+# Manager. Recovery must never kill a healthy session, so the
+# proof bar is high and the response is staged:
+#   - the shell pings the page's JS (evaluate_js whose script
+#     acks via bridge.heartbeat and returns its sequence; either
+#     proof counts). A ping thread parked in evaluate_js is NOT
+#     proof of freeze — pywebview completions can be lost while
+#     the renderer is healthy (B76/B77) — so freeze needs at
+#     least TWO unacked pings spanning the whole deadline
+#     (default 90s of total JS silence; a page whose main thread
+#     is blocked that long is "not responding" by any measure).
+#   - minimized windows are never judged (WebView2 may suspend
+#     a minimized renderer); restoring starts a fresh grace.
+#   - sleep/wake and whole-machine stalls are never judged: if
+#     the watchdog's own poll loop was paused longer than half
+#     the deadline, the clock resets and a fresh ping goes out —
+#     a frozen page is then caught one cycle later, a healthy
+#     page is never reloaded for the machine sleeping.
+#   - first freeze: reload the page once (login/theme/drafts in
+#     the profile survive; only the frozen page state goes).
+#     Still frozen after reload: the B78 hard recovery —
+#     recovery-profile relaunch once, else plain close. Never
+#     an eternal frozen window, never a relaunch loop.
+# Owner-tunable via SANGAM_SESSION_WATCHDOG_SECONDS (45-900;
+# 0/off disables; garbage -> 90).
+
+_SESSION_WATCHDOG_ENV = "SANGAM_SESSION_WATCHDOG_SECONDS"
+_SESSION_WATCHDOG_DEFAULT = 90.0
+
+
+def _session_watchdog_seconds(env=None) -> float | None:
+    """Freeze deadline; None when the owner disabled it."""
+    env = os.environ if env is None else env
+    try:
+        raw = env.get(_SESSION_WATCHDOG_ENV, "")
+    except Exception:
+        return _SESSION_WATCHDOG_DEFAULT
+    if isinstance(raw, str) and raw.strip().lower() in ("0", "off", "no"):
+        return None
+    try:
+        value = float(raw)
+    except Exception:
+        return _SESSION_WATCHDOG_DEFAULT
+    if value != value or abs(value) == float("inf"):
+        return _SESSION_WATCHDOG_DEFAULT
+    if value == 0:
+        return None
+    return min(900.0, max(45.0, value))
+
+
+def _sane_seconds(value, fallback: float) -> float:
+    if isinstance(value, (int, float)) \
+            and not isinstance(value, bool) \
+            and value == value and abs(value) != float("inf") \
+            and value > 0:
+        return float(value)
+    return fallback
+
+
+class _SessionWatchdog:
+    """Mid-session renderer-freeze detector (P51B79-D).
+
+    ``ping(seq)`` must not block (the caller spawns a thread per
+    ping; a parked evaluate_js then costs one bounded thread,
+    never the watchdog) and returns False when the ping could
+    not even be sent — an unsent ping is not evidence."""
+
+    def __init__(self, on_freeze, ping, *,
+                 freeze_after: float = _SESSION_WATCHDOG_DEFAULT,
+                 ping_interval: float | None = None,
+                 clock=time.monotonic, poll_seconds: float = 1.0):
+        self._on_freeze = on_freeze
+        self._ping = ping
+        self._freeze_after = _sane_seconds(
+            freeze_after, _SESSION_WATCHDOG_DEFAULT)
+        self._interval = _sane_seconds(
+            ping_interval,
+            min(30.0, max(5.0, self._freeze_after / 4.0)))
+        self._poll = max(0.01, _sane_seconds(poll_seconds, 1.0))
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._done = threading.Event()
+        self._armed = False
+        self._minimized = False
+        self._fired = False  # freeze declared, recovery running
+        self._seq = 0
+        self._acked_seq = 0
+        self._min_valid_seq = 1  # stale acks after recovery ignored
+        self._pings_since_ack = 0
+        self._last_ack: float | None = None
+        self._last_ping: float | None = None
+        self._last_check: float | None = None
+
+    def arm(self, now: float | None = None) -> None:
+        """Session proven alive (title bar acked): start judging."""
+        now = self._clock() if now is None else now
+        with self._lock:
+            if self._done.is_set() or self._armed:
+                return
+            self._armed = True
+            self._last_ack = now
+            self._last_check = now
+
+    def note_ack(self, seq) -> None:
+        if not isinstance(seq, int) or isinstance(seq, bool):
+            return
+        with self._lock:
+            if self._done.is_set() or self._fired \
+                    or seq < self._min_valid_seq \
+                    or seq <= self._acked_seq:
+                return
+            self._acked_seq = seq
+            self._pings_since_ack = 0
+            self._last_ack = self._clock()
+
+    def note_minimized(self) -> None:
+        with self._lock:
+            self._minimized = True
+
+    def note_restored(self, now: float | None = None) -> None:
+        """Fresh grace after minimize: suspension is not freeze."""
+        now = self._clock() if now is None else now
+        with self._lock:
+            self._minimized = False
+            if self._armed and not self._fired:
+                self._last_ack = now
+                self._pings_since_ack = 0
+                self._last_ping = None
+                self._last_check = now
+
+    def reset_after_recovery(self, now: float | None = None) -> None:
+        """Page reloaded: judge afresh, ignore pre-reload acks."""
+        now = self._clock() if now is None else now
+        with self._lock:
+            self._fired = False
+            self._min_valid_seq = self._seq + 1
+            self._acked_seq = self._seq
+            self._pings_since_ack = 0
+            self._last_ack = now
+            self._last_ping = None
+            self._last_check = now
+
+    def disarm(self) -> None:
+        with self._lock:
+            self._armed = False
+        self._done.set()
+
+    def check(self, now: float | None = None) -> str | None:
+        now = self._clock() if now is None else now
+        send_seq = None
+        with self._lock:
+            if self._done.is_set() or not self._armed \
+                    or self._minimized or self._fired \
+                    or self._last_ack is None:
+                self._last_check = now
+                return None
+            if self._last_check is not None \
+                    and now - self._last_check \
+                    > max(30.0, self._freeze_after / 2.0):
+                # Our own loop was paused (sleep, hibernate, the
+                # whole machine stalled): the page had no fair
+                # chance to ack. Reset and re-ping; a truly
+                # frozen page is caught one cycle later.
+                self._last_ack = now
+                self._pings_since_ack = 0
+                self._last_ping = None
+            self._last_check = now
+            if now - self._last_ack >= self._freeze_after \
+                    and self._pings_since_ack >= 2:
+                self._fired = True
+                fire = True
+            else:
+                fire = False
+                if self._last_ping is None \
+                        or now - self._last_ping >= self._interval:
+                    self._seq += 1
+                    send_seq = self._seq
+                    self._last_ping = now
+        if fire:
+            self._on_freeze()
+            return "session"
+        if send_seq is not None:
+            sent = False
+            with contextlib.suppress(Exception):
+                sent = bool(self._ping(send_seq))
+            if sent:
+                with self._lock:
+                    if send_seq >= self._min_valid_seq \
+                            and send_seq > self._acked_seq:
+                        self._pings_since_ack += 1
+        return None
+
+    def start(self) -> threading.Thread:
+        def _run() -> None:
+            while not self._done.wait(self._poll):
+                with contextlib.suppress(Exception):
+                    self.check()
+
+        thread = threading.Thread(
+            target=_run, name="sangam-session-watchdog", daemon=True)
+        thread.start()
+        return thread
+
+
+class _SessionFreezeRecovery:
+    """Staged response to a declared freeze (P51B79-D).
+
+    First freeze reloads the page (bounded wait: a load_url
+    parked by the frozen renderer must not park recovery too).
+    A second freeze — reload did not revive it — escalates to
+    the hard recovery (recovery-profile relaunch / plain
+    close), which never returns in production."""
+
+    def __init__(self, reload_fn, escalate_fn, *,
+                 log_fn=None, reload_timeout: float = 15.0):
+        self._reload = reload_fn
+        self._escalate = escalate_fn
+        self._log = log_fn or (lambda _phase: None)
+        self._reload_timeout = _sane_seconds(reload_timeout, 15.0)
+        self.attempts = 0
+
+    def handle(self) -> str:
+        self.attempts += 1
+        if self.attempts == 1:
+            self._log("session frozen, reloading page")
+            accepted: list = []
+
+            def _do_reload() -> None:
+                with contextlib.suppress(Exception):
+                    accepted.append(bool(self._reload()))
+
+            worker = threading.Thread(
+                target=_do_reload, name="sangam-session-reload",
+                daemon=True)
+            try:
+                worker.start()
+            except Exception:
+                accepted.clear()
+            else:
+                worker.join(self._reload_timeout)
+            if accepted and accepted[0]:
+                self._log("session reload accepted, watching again")
+                return "reloaded"
+            self._log("session reload did not revive, escalating")
+        else:
+            self._log("session froze again after reload, escalating")
+        self._escalate()
+        return "escalated"
+
+
+# ---------------------------------------- backend-death supervisor
+#
+# P51B79-D: after bootstrap's "ready", nothing watched the
+# backend child again. A mid-session backend crash (OOM kill,
+# native fault) left a live-looking window whose every action
+# failed, with no plain words and no recovery — the other half
+# of "mid-session freeze" from the owner's chair. The owning
+# window now restarts its backend a bounded number of times
+# (data is on disk; the page reconnects on its next call) and
+# says so plainly if it cannot. Attached windows need no
+# supervisor: the owner's restart revives their backend too.
+
+class _BackendSupervisor:
+    """Restart an owned backend that dies mid-session, bounded."""
+
+    def __init__(self, get_proc, restart_fn, *, is_closed,
+                 log_fn=None, on_give_up=None,
+                 max_restarts: int = 3, poll_seconds: float = 5.0):
+        self._get_proc = get_proc
+        self._restart = restart_fn
+        self._is_closed = is_closed
+        self._log = log_fn or (lambda _phase: None)
+        self._on_give_up = on_give_up or (lambda: None)
+        self._max = max_restarts if isinstance(max_restarts, int) \
+            and not isinstance(max_restarts, bool) \
+            and 0 <= max_restarts <= 10 else 3
+        self._poll = max(0.01, _sane_seconds(poll_seconds, 5.0))
+        self._done = threading.Event()
+        self._armed = False
+        self.restarts = 0
+        self._gave_up = False
+
+    def arm(self) -> None:
+        """Backend proven ready: deaths from here are ours to fix.
+
+        Before ready, bootstrap owns the failure (splash words);
+        a supervisor restart then would fight it."""
+        self._armed = True
+
+    def disarm(self) -> None:
+        self._done.set()
+
+    def check(self) -> str | None:
+        if self._done.is_set() or not self._armed:
+            return None
+        try:
+            if self._is_closed():
+                return None
+        except Exception:
+            return None
+        try:
+            proc = self._get_proc()
+        except Exception:
+            return None
+        if proc is None:
+            return None  # attached window: not our backend
+        try:
+            exited = proc.poll() is not None
+        except Exception:
+            return None
+        if not exited:
+            return None
+        if self.restarts >= self._max:
+            if not self._gave_up:
+                self._gave_up = True
+                self._log("backend died mid-session, restart "
+                          "limit reached")
+                with contextlib.suppress(Exception):
+                    self._on_give_up()
+            return "gave_up"
+        self.restarts += 1
+        self._log(
+            f"backend died mid-session, restarting "
+            f"({self.restarts}/{self._max})")
+        restarted = False
+        with contextlib.suppress(Exception):
+            restarted = bool(self._restart())
+        if restarted:
+            self._log("backend restarted mid-session")
+            return "restarted"
+        self._log("backend restart failed mid-session")
+        return "restart_failed"
+
+    def start(self) -> threading.Thread:
+        def _run() -> None:
+            while not self._done.wait(self._poll):
+                with contextlib.suppress(Exception):
+                    self.check()
+
+        thread = threading.Thread(
+            target=_run, name="sangam-backend-supervisor",
+            daemon=True)
+        thread.start()
+        return thread
 
 
 # ------------------------------------------ WebView2 runtime probe
@@ -3051,6 +3432,13 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
               if runtime is False else "not applicable/unknown")
         print(f"Start watchdog: {_start_watchdog_seconds():.0f}s "
               "per stage (splash load, then title-bar ack)")
+        _session_seconds = _session_watchdog_seconds()
+        print("Session watchdog:", "disabled by owner"
+              if _session_seconds is None else
+              f"{_session_seconds:.0f}s of page silence = frozen "
+              "(reload once, then recovery reopen)")
+        print("Backend supervisor: owned backend restarted up to "
+              "3 times if it dies mid-session")
         print("Browser will NOT open; Sangam shows in its own window.")
         return 0
 
@@ -3159,11 +3547,106 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
                 with contextlib.suppress(Exception):
                     getattr(watchdog_holder[0], method)()
 
+        # P51B79-D: mid-session freeze + backend-death recovery.
+        # Holders because window/app_url/profile are known only
+        # later; every callback below runs after they are filled.
+        backend_holder: list = [backend_proc]
+        session_holder: list = []
+        supervisor_holder: list = []
+
+        def _session_ping(seq: int) -> bool:
+            # One bounded thread per ping: evaluate_js parked by
+            # a frozen renderer costs that thread only. Either
+            # proof counts — bridge ack or the returned sequence.
+            def _run_ping() -> None:
+                try:
+                    result = window.evaluate_js(
+                        "try{window.pywebview&&window.pywebview.api&&"
+                        "window.pywebview.api.heartbeat&&"
+                        f"window.pywebview.api.heartbeat({seq})}}"
+                        f"catch(e){{}};{seq}")
+                except Exception:
+                    return
+                if session_holder and (
+                        result == seq or str(result) == str(seq)):
+                    session_holder[0].note_ack(seq)
+
+            try:
+                threading.Thread(
+                    target=_run_ping, name="sangam-session-ping",
+                    daemon=True).start()
+            except Exception:
+                return False
+            return True
+
+        def _on_session_freeze() -> None:
+            recovery = _SessionFreezeRecovery(
+                reload_fn=lambda: _load_app_url(
+                    window, app_url, attempts=1),
+                escalate_fn=lambda: _handle_start_hang(
+                    "session", state_dir=state_dir,
+                    profile_name=profile_dir.name, argv=argv,
+                    root=root, backend_proc=backend_holder[0],
+                    lock=lock),
+                log_fn=lambda phase: _startup_log(state_dir, phase))
+            # Attempts must persist across episodes: keep the
+            # recovery object on the holder after first freeze.
+            if len(session_holder) > 1:
+                recovery = session_holder[1]
+            else:
+                session_holder.append(recovery)
+            if recovery.handle() == "reloaded" and session_holder:
+                session_holder[0].reset_after_recovery()
+
+        _session_seconds = _session_watchdog_seconds()
+        if _session_seconds is not None:
+            session_holder.append(_SessionWatchdog(
+                _on_session_freeze, _session_ping,
+                freeze_after=_session_seconds))
+            bridge.on_heartbeat = (
+                lambda seq: session_holder[0].note_ack(seq))
+
+        def _restart_backend() -> bool:
+            nonlocal backend_proc
+            if window_closed.is_set():
+                return False
+            proc = start_backend(root, host=host, port=port)
+            backend_proc = proc
+            backend_holder[0] = proc
+            lock.set_backend_pid(proc.pid)
+            if window_closed.is_set():
+                with contextlib.suppress(Exception):
+                    proc.terminate()
+                return False
+            status = wait_for_backend(
+                port, proc, timeout_s=READY_TIMEOUT_SECONDS)
+            return status == "ready"
+
+        def _backend_gave_up() -> None:
+            _plain_dialog(
+                "Sangam's background service stopped and could "
+                "not be restarted. Your chats and files are "
+                "saved. Close this window and open Sangam again. "
+                "If it keeps happening, the log "
+                "SangamData/logs/desktop-backend.log says why.")
+
+        if backend_proc is not None:
+            supervisor_holder.append(_BackendSupervisor(
+                lambda: backend_holder[0], _restart_backend,
+                is_closed=window_closed.is_set,
+                log_fn=lambda phase: _startup_log(state_dir, phase),
+                on_give_up=_backend_gave_up))
+
         # Startup-log proof the renderer + title bar really landed
-        # (the 2026-12-20 hang had no such phase line).
+        # (the 2026-12-20 hang had no such phase line). The ack
+        # also arms the session watchdog: proven alive, judged
+        # from here (P51B79-D).
         def _on_titlebar_ready(_gen):
             _startup_log(state_dir, "titlebar ready")
             _watchdog_note("note_titlebar_ready")
+            if session_holder:
+                with contextlib.suppress(Exception):
+                    session_holder[0].arm()
 
         bridge.on_titlebar_ready = _on_titlebar_ready
         geometry = load_window_state(state_dir)
@@ -3246,8 +3729,18 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
             bridge.maximized = True
             _eval_js_async(window, "window.__sangamSetMaximized && window.__sangamSetMaximized(true)", key="maximized")
 
+        def on_minimized():
+            # P51B79-D: a minimized renderer may be suspended by
+            # WebView2 — never judge it frozen.
+            if session_holder:
+                with contextlib.suppress(Exception):
+                    session_holder[0].note_minimized()
+
         def on_restored():
             bridge.maximized = False
+            if session_holder:
+                with contextlib.suppress(Exception):
+                    session_holder[0].note_restored()
             _eval_js_async(window, "window.__sangamSetMaximized && window.__sangamSetMaximized(false)", key="maximized")
 
         def on_closing():
@@ -3259,6 +3752,12 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
             # run) already tracks the settled ordinary rectangle.
             window_closed.set()  # stops title-bar retries (P51B77-D)
             _watchdog_note("disarm")  # owner closing: never a hang
+            # P51B79-D: closing is not a freeze, and the backend
+            # terminate below is not a crash to restart from.
+            for _holder in (session_holder, supervisor_holder):
+                if _holder:
+                    with contextlib.suppress(Exception):
+                        _holder[0].disarm()
             _trail_icon.cancel()  # P51B27-D
             _trail_geometry.cancel()
             _JS_DISPATCHER.close()  # P51B28-D
@@ -3322,6 +3821,8 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
             window.events.shown += on_shown
         window.events.maximized += on_maximized
         window.events.restored += on_restored
+        with contextlib.suppress(Exception):
+            window.events.minimized += on_minimized  # P51B79-D
         window.events.closing += on_closing
         for _event_name in ("resized", "moved"):
             with contextlib.suppress(Exception):
@@ -3371,6 +3872,12 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
                 )
                 if status == "ready":
                     _startup_log(state_dir, "backend ready, loading page")
+                    # P51B79-D: from here a backend death is a
+                    # mid-session crash for the supervisor, not a
+                    # startup failure for the splash.
+                    if supervisor_holder:
+                        with contextlib.suppress(Exception):
+                            supervisor_holder[0].arm()
                     # App stage: title bar must ack within the
                     # watchdog deadline or the renderer is hung.
                     _watchdog_note("note_loading_app")
@@ -3464,12 +3971,20 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
         lambda stage: _handle_start_hang(
             stage, state_dir=state_dir,
             profile_name=profile_dir.name, argv=argv, root=root,
-            backend_proc=backend_proc, lock=lock),
+            # Current proc, not the launch one: the supervisor
+            # may have restarted the backend mid-session.
+            backend_proc=backend_holder[0], lock=lock),
         splash_timeout=_watchdog_seconds,
         app_timeout=_watchdog_seconds)
     watchdog_holder.append(watchdog)
     watchdog.arm()
     watchdog.start()
+    # P51B79-D: session/supervisor threads idle until armed
+    # (title-bar ack / backend ready respectively).
+    for _holder in (session_holder, supervisor_holder):
+        if _holder:
+            with contextlib.suppress(Exception):
+                _holder[0].start()
     start_began = time.monotonic()
     try:
         # private_mode=False + storage_path: login, theme and
@@ -3506,6 +4021,10 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
         return 1
     finally:
         watchdog.disarm()
+        for _holder in (session_holder, supervisor_holder):
+            if _holder:
+                with contextlib.suppress(Exception):
+                    _holder[0].disarm()
         if backend_proc is not None:
             stop_backend(backend_proc)
         lock.release()

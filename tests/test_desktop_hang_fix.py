@@ -40,8 +40,12 @@ def test_splash_status_never_blocks_bootstrap():
 
 def test_no_direct_evaluate_js_outside_async_helper():
     src = (ROOT / "desktop/shell.py").read_text(encoding="utf-8")
-    # Only the helper itself may call evaluate_js synchronously.
-    assert src.count("window.evaluate_js") == 1
+    # Only two direct sites, both off the GUI/bootstrap threads:
+    # the async helper's dispatcher worker, and P51B79-D's
+    # session-freeze ping (its own bounded thread per ping, so a
+    # parked evaluate_js is the evidence, never the freeze).
+    assert src.count("window.evaluate_js") == 2
+    assert "sangam-session-ping" in src
 
 
 def test_backend_env_caps_thread_pools(tmp_path):
