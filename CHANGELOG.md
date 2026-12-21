@@ -1,5 +1,6 @@
 # Sangam changelog
 
+- P51B94: config copy-paste, settings search plain words, no black console windows, sheet intersection/union, verification; B blocked.
 - P51B93: config spaces, split/GST voice, whole-column refs, verification; C/D blocked.
 - P51B92: base URLs, GST/voice, frozen python child, array constants, verification; C blocked.
 - P51B91: first-load reclaim, percent/voice, settings search, frozen data, DBCS, verification.

@@ -1,3 +1,6 @@
+## Phase 51 batch 94 (2026-12-22, perfect existing, deadline today after 21:00 IST, no push/ZIP)
+A config copy-paste last remainder (ENV/API prefix/DB URL/model ids); C settings search plurals/plain words/Design controls probe 65/65; D every background child CREATE_NO_WINDOW (49/50 unflagged fixed, AST pin, frozen pass); F sheet intersection/union refs + XLSX/ODS round-trip, docs 958 MD, tabs 368 journeys 14/14; G collection 13,324/0 errors, chunk2 121/4 fixed. B chat BLOCKED awaiting owner yes. Seam 27 passed. Counts 729/4/0. Records P51B94-A/C/D/F/G.md.
+
 ## Phase 51 batch 93 (2026-12-22, perfect existing, deadline today after 21:00 IST, no push/ZIP)
 A config spaces keys/URLs/selectors; B split-into-parts voice wrong answer + GST/discount twins; F whole-column/row sheet refs, tabs 368 journeys 14/14 docs 954 MD; G sequential chunk 252/1 fixed. C/D BLOCKED awaiting owner yes. Seam 22 passed. Counts 729/4/0. Records P51B93-A/B/F/G.md.
 
