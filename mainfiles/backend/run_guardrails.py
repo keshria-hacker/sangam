@@ -3049,6 +3049,21 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "Writing or sending through a messaging service "
         "— confirm first.",
     ),
+    (
+        # P51B72-E: Webpushr notification, Gravitec push, Aimtell
+        # push, Truepush send, PushCrew segment POSTs were allow
+        # (probed) — send under owner's account.
+        "shell-guard/message-spend-b72",
+        re.compile(
+            r"\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:api\.webpushr\.com/v1/notification/send/all|api\.gravitec\.net/api/v2/push|api\.aimtell\.com/v1/sites/[^/\s]+/push/send|api\.truepush\.com/v1/send|api\.pushcrew\.com/api/v1/send/segment)\b"
+            r"[^;&|]*(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)[^;&|]*"
+            r"(?:api\.webpushr\.com/v1/notification/send/all|api\.gravitec\.net/api/v2/push|api\.aimtell\.com/v1/sites/[^/\s]+/push/send|api\.truepush\.com/v1/send|api\.pushcrew\.com/api/v1/send/segment)\b"),
+        "Writing or sending through a messaging service "
+        "— confirm first.",
+    ),
 ]
 
 # P51B2-C: safe mentions (one echo/grep/cat segment, no
