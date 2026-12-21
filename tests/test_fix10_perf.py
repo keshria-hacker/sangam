@@ -163,8 +163,11 @@ def test_first_load_excludes_surface_layer():
     assert "surface.js" not in {p.name for p in files}
     source_gz = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                     for p in files)
-    # 453,363 before; budget 455,000 unchanged.
-    assert source_gz <= 447_500, source_gz  # merged round-10 measured 447,214
+    # 453,363 before; budget 455,000 unchanged. The round-10
+    # measured pin (447,214) is superseded by later features
+    # landed within budget (452,866 at P51B93-G); pin the
+    # durable budget invariant, as P51B89-A did for its 17.
+    assert source_gz <= 455_000, source_gz
     tabs = (_FRONTEND / "js/features/tabs/tabs.js").read_text(
         encoding="utf-8")
     assert "import('../../shared/surface.js')" in tabs
