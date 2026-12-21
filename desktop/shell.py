@@ -762,7 +762,9 @@ def _tasklist_has_pid(csv_text: str, pid: int) -> bool:
 
 
 def _pid_alive(pid: int) -> bool:  # noqa: PLR0911 - platform probes
-    if pid <= 0:
+    # P51B45-D: garbage pid (str/None from a torn lock file)
+    # raised TypeError; treat as not alive.
+    if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
         return False
     if os.name == "nt":
         # os.kill(pid, 0) is not a liveness probe on Windows.
@@ -1927,7 +1929,10 @@ def _backend_log_tail(log_path: Path, *, max_lines: int = 12,
 def _slow_start_message(elapsed_s: float, log_tail: str) -> str:
     """Plain escalation text for alive-but-never-ready bootstrap."""
     message = (
-        f"Sangam is taking unusually long to start ({int(elapsed_s)}s). "
+        # P51B45-D: garbage elapsed raised ValueError in the
+        # slow-start message itself; show 0s instead.
+        f"Sangam is taking unusually long to start "
+        f"({int(elapsed_s) if isinstance(elapsed_s, (int, float)) and not isinstance(elapsed_s, bool) else 0}s). "
         "It is still trying and will open by itself when ready — or "
         "close this window and open Sangam again.\n"
         "Log: SangamData/logs/desktop-backend.log (next to Sangam.exe)."
