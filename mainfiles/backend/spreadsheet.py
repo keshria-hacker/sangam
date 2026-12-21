@@ -2735,6 +2735,30 @@ def _criteria_match(value, criteria) -> bool:  # noqa: PLR0911 — one return pe
     """One COUNTIF/SUMIF-style test, Excel semantics: a bare
     criteria is equality (wildcards for text), a leading
     comparison compares, "" / "=" mean empty, "<>" non-empty."""
+    if isinstance(value, _CellError):
+        # P51B88-F: an error cell in the criteria range does
+        # not propagate (verified in LibreOffice: COUNTIF
+        # ">0" over 5/#DIV/0!/10 is 2). It matches only its
+        # own error-code criteria ("#DIV/0!" counts it, as in
+        # Excel), "<>" (non-empty) and "<>operand" (an error
+        # is not equal to 5 — COUNTIF "<>5" over 5/error/10
+        # is 2, verified in LibreOffice; a wildcard operand
+        # still cannot match an error). Ordering comparisons
+        # do not count it.
+        if isinstance(criteria, str):
+            text = criteria
+            op = "="
+            for prefix in (">=", "<=", "<>", ">", "<", "="):
+                if text.startswith(prefix):
+                    op, text = prefix, text[len(prefix):]
+                    break
+            if text == "" and op in ("=", "<>"):
+                return op == "<>"
+            if text.upper() == value.code:
+                return op == "="
+            if op == "<>":
+                return "*" not in text and "?" not in text
+        return False
     if isinstance(criteria, str):
         text = criteria
         op = "="
@@ -2773,6 +2797,12 @@ def _lookup_equal(left, right, wildcards: bool = False) -> bool:
     """Exact-match lookup equality: text ignores case (and may
     carry wildcards), a number matches numeric text, dates and
     booleans match their own kind."""
+    if isinstance(left, _CellError) or isinstance(right, _CellError):
+        # P51B88-F: exact lookups skip error cells in the
+        # lookup line (MATCH/VLOOKUP/XLOOKUP find a later
+        # match, verified in LibreOffice); an error lookup
+        # value itself still propagates via scalar().
+        return False
     if isinstance(left, str) and isinstance(right, str):
         if wildcards:
             return _wildcard_match(left, right)
@@ -4068,7 +4098,13 @@ class _Evaluator:
             if name == "COUNTA":
                 result = sum(1 for v in values if v is not None)
             elif name in ("AND", "OR"):
-                vals = [_to_bool(v) for v in values if v is not None]
+                # P51B88-F: text/empty cells in the range
+                # are ignored, not #VALUE!.
+                vals = [v if isinstance(v, bool) else True
+                        if isinstance(v, date) else v != 0
+                        for v in values
+                        if v is not None
+                        and not isinstance(v, str)]
                 if not vals:
                     raise _CellError("#VALUE!")  # noqa: TRY301 — cached below
                 result = all(vals) if name == "AND" else any(vals)
@@ -4390,25 +4426,52 @@ class _Evaluator:
         return {"=": a == b, "<>": a != b, "<": a < b, "<=": a <= b,
                 ">": a > b, ">=": a >= b}[op]
 
-    def _grid(self, node, sheet_idx):
+    def _cell_or_error(self, idx, ref):
+        try:
+            return self.cell_value(idx, ref)
+        except _CellError as exc:
+            return exc
+
+    def _grid(self, node, sheet_idx, tolerant: bool = False):
         """A range/ref argument as rows of values (P30-OFFICE
         lookup and criteria functions need the shape, not just
-        the flattened walk)."""
+        the flattened walk). P51B88-F tolerant: error cells in
+        a reference ride as _CellError elements so criteria /
+        lookup functions can skip or match them instead of
+        propagating the first one; a direct error expression
+        still propagates."""
         if node[0] == "range":
             idx, r1, c1, r2, c2 = self._range_bounds(node, sheet_idx)
+            if tolerant:
+                return [[self._cell_or_error(idx, make_ref(r, c))
+                         for c in range(c1, c2 + 1)]
+                        for r in range(r1, r2 + 1)]
             return [[self.cell_value(idx, make_ref(r, c))
                      for c in range(c1, c2 + 1)]
                     for r in range(r1, r2 + 1)]
         if node[0] == "ref":
+            if tolerant:
+                idx = self.sheet_index(node[1], sheet_idx)
+                return [[self._cell_or_error(idx, node[2])]]
             return [[self.node(node, sheet_idx)]]
-        value = self.node(node, sheet_idx)
+        if tolerant and node[0] in ("name", "spill"):
+            self._tolerant += 1
+            try:
+                value = self.node(node, sheet_idx)
+            except _CellError as exc:
+                return [[exc]]
+            finally:
+                self._tolerant -= 1
+        else:
+            value = self.node(node, sheet_idx)
         if isinstance(value, _Array):
             return value.grid()
         if isinstance(value, list):
             return [value]
         return [[value]]
 
-    def _grid_sized(self, node, sheet_idx, rows: int, cols: int):
+    def _grid_sized(self, node, sheet_idx, rows: int, cols: int,
+                    tolerant: bool = False):
         """SUMIF/AVERAGEIF sum range: Excel reads it at the
         criteria range's size from its top-left corner, even
         when the written range is smaller."""
@@ -4421,11 +4484,15 @@ class _Evaluator:
                 r1, c1 = parse_ref(node[2])
             if rows * cols > MAX_RANGE_CELLS:
                 raise _CellError("#VALUE!")
+            if tolerant:
+                return [[self._cell_or_error(
+                    idx, make_ref(r1 + dr, c1 + dc))
+                    for dc in range(cols)] for dr in range(rows)]
             return [[self.cell_value(idx, make_ref(r1 + dr,
                                                     c1 + dc))
                      for dc in range(cols)]
                     for dr in range(rows)]
-        return self._grid(node, sheet_idx)
+        return self._grid(node, sheet_idx, tolerant=tolerant)
 
     def _criteria_mask(self, pairs, sheet_idx):
         """(rows, cols, [bool per cell]) for criteria pairs;
@@ -4433,7 +4500,7 @@ class _Evaluator:
         grids = []
         shape = None
         for range_node, criteria_node in pairs:
-            grid = self._grid(range_node, sheet_idx)
+            grid = self._grid(range_node, sheet_idx, tolerant=True)
             dims = (len(grid), len(grid[0]) if grid else 0)
             if shape is None:
                 shape = dims
@@ -4466,6 +4533,11 @@ class _Evaluator:
         # does on a sorted line.
         best = None
         for i, value in enumerate(line):
+            if isinstance(value, _CellError):
+                # P51B88-F: an error cell ends the sorted
+                # scan (LibreOffice MATCH(10,{5,error,10},1)
+                # is 1); it never propagates from here.
+                break
             if value is None or value == "":
                 continue
             if mode == "floor":
@@ -4488,6 +4560,44 @@ class _Evaluator:
             out.extend(value if isinstance(value, list) else [value])
         if any(isinstance(v, _Lambda) for v in out):
             raise _CellError("#CALC!")
+        return out
+
+    def logical_values(self, args, sheet_idx) -> list:
+        """AND/OR/XOR values (P51B88-F): text and empty cells
+        arriving through a reference, range, name, spill or
+        array are ignored (AND(text-cell,TRUE) is TRUE,
+        OR(=""-cell,TRUE) is TRUE — verified in LibreOffice);
+        a direct text scalar still #VALUE!s, an omitted slot
+        still reads FALSE (P38), errors still propagate, and
+        numbers/dates count by non-zero."""
+        out = []
+        for arg in args:
+            value = self.node(arg, sheet_idx)
+            if isinstance(value, _Lambda):
+                raise _CellError("#CALC!")
+            if isinstance(value, list) or arg[0] in (
+                    "ref", "range", "name", "spill"):
+                items = value if isinstance(value, list) \
+                    else [value]
+                for item in items:
+                    if isinstance(item, _CellError):
+                        raise item
+                    if isinstance(item, _Lambda):
+                        raise _CellError("#CALC!")
+                    if item is None or isinstance(item, str):
+                        continue
+                    if isinstance(item, bool):
+                        out.append(item)
+                    elif isinstance(item, date):
+                        out.append(True)
+                    elif isinstance(item, (int, float)):
+                        out.append(item != 0)
+                    elif item is _MISSING:
+                        out.append(False)
+                    else:
+                        out.append(_to_bool(item))
+            else:
+                out.append(_to_bool(value))
         return out
 
     def agg_numbers(self, args, sheet_idx,
@@ -4756,7 +4866,7 @@ class _Evaluator:
                 return _guard(sum(nums) / len(nums))
             return min(nums) if name == "MIN" else max(nums)
         if name in ("AND", "OR"):
-            vals = [_to_bool(v) for v in self.flat(args, sheet_idx) if v is not None]
+            vals = self.logical_values(args, sheet_idx)
             if not vals:
                 raise _CellError("#VALUE!")
             return all(vals) if name == "AND" else any(vals)
@@ -5919,8 +6029,10 @@ class _Evaluator:
                 [(args[0], args[1])], sheet_idx)
             if name == "COUNTIF":
                 return sum(mask)
-            grid = self._grid_sized(args[2], sheet_idx, rows, cols) \
-                if len(args) == 3 else self._grid(args[0], sheet_idx)
+            grid = self._grid_sized(args[2], sheet_idx, rows, cols,
+                                    tolerant=True) \
+                if len(args) == 3 else self._grid(
+                    args[0], sheet_idx, tolerant=True)
             flat = [grid[r][c] for r in range(rows)
                     for c in range(cols)]
         else:
@@ -5935,13 +6047,24 @@ class _Evaluator:
             rows, cols, mask = self._criteria_mask(pairs, sheet_idx)
             if name == "COUNTIFS":
                 return sum(mask)
-            grid = self._grid(args[0], sheet_idx)
+            grid = self._grid(args[0], sheet_idx, tolerant=True)
             if (len(grid), len(grid[0]) if grid else 0) != (rows, cols):
                 raise _CellError("#VALUE!")
             flat = [grid[r][c] for r in range(rows)
                     for c in range(cols)]
-        nums = [n for value, keep in zip(flat, mask, strict=True) if keep
-                and (n := _agg_number(value)) is not None]
+        nums = []
+        for value, keep in zip(flat, mask, strict=True):
+            if not keep:
+                continue
+            if isinstance(value, _CellError):
+                # P51B88-F: a matched value cell's error
+                # propagates; an unmatched one is ignored
+                # (SUMIF over a sum range holding #N/A on a
+                # non-matching row still totals, verified).
+                raise value
+            number = _agg_number(value)
+            if number is not None:
+                nums.append(number)
         if name in ("SUMIF", "SUMIFS"):
             return _guard(sum(nums))
         if name in ("AVERAGEIF", "AVERAGEIFS"):
@@ -5958,7 +6081,7 @@ class _Evaluator:
         if name in ("VLOOKUP", "HLOOKUP"):
             if len(args) not in (3, 4):
                 raise _CellError("#VALUE!")
-            grid = self._grid(args[1], sheet_idx)
+            grid = self._grid(args[1], sheet_idx, tolerant=True)
             pick = int(num(2))
             if pick < 1:
                 raise _CellError("#VALUE!")
@@ -5980,11 +6103,13 @@ class _Evaluator:
                 if pos is None:
                     raise _CellError("#N/A")
                 value = grid[pick - 1][pos]
+            if isinstance(value, _CellError):
+                raise value
             return 0 if value is None else value
         if name == "INDEX":
             if len(args) not in (2, 3):
                 raise _CellError("#VALUE!")
-            grid = self._grid(args[0], sheet_idx)
+            grid = self._grid(args[0], sheet_idx, tolerant=True)
             rows, cols = len(grid), len(grid[0])
             row = int(num(1))
             col = int(num(2)) if len(args) == 3 else None
@@ -6005,11 +6130,13 @@ class _Evaluator:
             if col == 0:
                 return _Array(grid[row - 1], 1, cols)
             value = grid[row - 1][col - 1]
+            if isinstance(value, _CellError):
+                raise value
             return 0 if value is None else value
         if name == "MATCH":
             if len(args) not in (2, 3):
                 raise _CellError("#VALUE!")
-            grid = self._grid(args[1], sheet_idx)
+            grid = self._grid(args[1], sheet_idx, tolerant=True)
             if len(grid) > 1 and len(grid[0]) > 1:
                 raise _CellError("#N/A")
             line = [row[0] for row in grid] if len(grid) > 1 \
@@ -6028,8 +6155,8 @@ class _Evaluator:
         if not 3 <= len(args) <= 6:
             raise _CellError("#VALUE!")
         lookup = scalar(0)
-        look_grid = self._grid(args[1], sheet_idx)
-        return_grid = self._grid(args[2], sheet_idx)
+        look_grid = self._grid(args[1], sheet_idx, tolerant=True)
+        return_grid = self._grid(args[2], sheet_idx, tolerant=True)
         vertical = len(look_grid) >= len(look_grid[0])
         line = [row[0] for row in look_grid] if vertical \
             else list(look_grid[0])
@@ -6052,7 +6179,8 @@ class _Evaluator:
             # nearest value on the asked side, wherever it sits.
             best = None
             for i, value in enumerate(line):
-                if value is None or value == "":
+                if value is None or value == "" or isinstance(
+                        value, _CellError):
                     continue
                 if _lookup_equal(lookup, value):
                     best = i
@@ -6072,11 +6200,15 @@ class _Evaluator:
             if pos >= len(return_grid):
                 raise _CellError("#VALUE!")
             row = return_grid[pos]
+            if len(row) == 1 and isinstance(row[0], _CellError):
+                raise row[0]
             return row[0] if len(row) == 1 \
                 else _Array(row, 1, len(row))
         if pos >= len(return_grid[0]):
             raise _CellError("#VALUE!")
         column = [row[pos] for row in return_grid]
+        if len(column) == 1 and isinstance(column[0], _CellError):
+            raise column[0]
         return column[0] if len(column) == 1 \
             else _Array(column, len(column), 1)
 
@@ -11848,8 +11980,7 @@ class _Evaluator:
         if name == "XOR":
             if not args:
                 raise _CellError("#VALUE!")
-            vals = [_to_bool(v) for v in self.flat(args, sheet_idx)
-                    if v is not None]
+            vals = self.logical_values(args, sheet_idx)
             if not vals:
                 raise _CellError("#VALUE!")
             return sum(vals) % 2 == 1
@@ -12407,9 +12538,9 @@ class _Evaluator:
         if name == "LOOKUP":
             if len(args) not in (2, 3):
                 raise _CellError("#VALUE!")
-            grid = self._grid(args[1], sheet_idx)
+            grid = self._grid(args[1], sheet_idx, tolerant=True)
             if len(args) == 3:
-                result = self._grid(args[2], sheet_idx)
+                result = self._grid(args[2], sheet_idx, tolerant=True)
                 line = [row[0] for row in grid] \
                     if len(grid) > 1 else list(grid[0])
                 values = [row[0] for row in result] \
@@ -12424,11 +12555,13 @@ class _Evaluator:
             if pos is None or pos >= len(values):
                 raise _CellError("#N/A")
             value = values[pos]
+            if isinstance(value, _CellError):
+                raise value
             return 0 if value is None else value
         # XMATCH
         if not 2 <= len(args) <= 4:
             raise _CellError("#VALUE!")
-        grid = self._grid(args[1], sheet_idx)
+        grid = self._grid(args[1], sheet_idx, tolerant=True)
         if len(grid) > 1 and len(grid[0]) > 1:
             raise _CellError("#VALUE!")
         line = [row[0] for row in grid] \
@@ -12450,7 +12583,8 @@ class _Evaluator:
             raise _CellError("#N/A")
         best = None
         for i, value in enumerate(line):
-            if value is None or value == "":
+            if value is None or value == "" or isinstance(
+                    value, _CellError):
                 continue
             if _lookup_equal(lookup, value):
                 return i + 1

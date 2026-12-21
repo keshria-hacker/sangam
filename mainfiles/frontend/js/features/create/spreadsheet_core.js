@@ -2122,6 +2122,23 @@ function criteriaOperand(text) {
   return text;
 }
 function criteriaMatch(value, criteria) {
+  if (value instanceof CellError) {
+    // P51B88-F: an error cell in the criteria range does
+    // not propagate; it matches only its own error-code
+    // criteria, "<>" and "<>operand" (not a wildcard).
+    if (typeof criteria === 'string') {
+      let text = criteria; let op = '=';
+      for (const prefix of ['>=', '<=', '<>', '>', '<', '=']) {
+        if (text.startsWith(prefix)) {
+          op = prefix; text = text.slice(prefix.length); break;
+        }
+      }
+      if (text === '' && (op === '=' || op === '<>')) return op === '<>';
+      if (text.toUpperCase() === value.code) return op === '=';
+      if (op === '<>') return !text.includes('*') && !text.includes('?');
+    }
+    return false;
+  }
   let op = '='; let operand = criteria;
   if (typeof criteria === 'string') {
     let text = criteria;
@@ -2150,6 +2167,8 @@ function criteriaMatch(value, criteria) {
   return compareValues(op, value, operand);
 }
 function lookupEqual(left, right, wildcards = false) {
+  // P51B88-F: exact lookups skip error cells in the line.
+  if (left instanceof CellError || right instanceof CellError) return false;
   if (typeof left === 'string' && typeof right === 'string') {
     return wildcards ? wildcardMatch(left, right)
       : left.toLowerCase() === right.toLowerCase();
@@ -3024,7 +3043,12 @@ class Evaluator {
         result = values.filter(
           (v) => v !== null && v !== undefined).length;
       } else if (name === 'AND' || name === 'OR') {
-        const vals = values.filter((v) => v !== null).map(toBool);
+        // P51B88-F: text/empty cells in the range ignored.
+        const vals = values
+          .filter((v) => v !== null && v !== undefined
+            && typeof v !== 'string')
+          .map((v) => (typeof v === 'boolean' ? v
+            : v instanceof Date ? true : v !== 0));
         if (!vals.length) throw new CellError('#VALUE!');
         result = name === 'AND' ? vals.every(Boolean) : vals.some(Boolean);
       } else if (name === 'CONCAT') {
@@ -3353,21 +3377,49 @@ class Evaluator {
     }
     throw new CellError('#VALUE!');
   }
-  grid(node, sheetIdx) {
+  cellOrError(idx, ref) {
+    try { return this.cellValue(idx, ref); } catch (err) {
+      if (err instanceof CellError) return err;
+      throw err;
+    }
+  }
+  grid(node, sheetIdx, tolerant = false) {
+    // P51B88-F tolerant: error cells in a reference ride
+    // as CellError elements for criteria/lookup callers;
+    // a direct error expression still propagates.
     if (node.k === 'range') {
       const { idx, r1, c1, r2, c2 } = this.rangeBounds(node, sheetIdx);
       const out = [];
       for (let r = r1; r <= r2; r += 1) {
         const row = [];
-        for (let c = c1; c <= c2; c += 1) row.push(this.cellValue(idx, makeRef(r, c)));
+        for (let c = c1; c <= c2; c += 1) {
+          row.push(tolerant
+            ? this.cellOrError(idx, makeRef(r, c))
+            : this.cellValue(idx, makeRef(r, c)));
+        }
         out.push(row);
       }
       return out;
     }
-    if (node.k === 'ref') return [[this.node(node, sheetIdx)]];
+    if (node.k === 'ref') {
+      if (tolerant) {
+        const idx = this.sheetIndex(node.sheet, sheetIdx);
+        return [[this.cellOrError(idx, node.ref)]];
+      }
+      return [[this.node(node, sheetIdx)]];
+    }
+    if (tolerant && (node.k === 'name' || node.k === 'spill')) {
+      this.tolerant += 1;
+      try {
+        return gridOf(this.node(node, sheetIdx));
+      } catch (err) {
+        if (err instanceof CellError) return [[err]];
+        throw err;
+      } finally { this.tolerant -= 1; }
+    }
     return gridOf(this.node(node, sheetIdx));
   }
-  gridSized(node, sheetIdx, rows, cols) {
+  gridSized(node, sheetIdx, rows, cols, tolerant = false) {
     if (node.k === 'range' || node.k === 'ref') {
       let idx; let r1; let c1;
       if (node.k === 'range') {
@@ -3381,19 +3433,21 @@ class Evaluator {
       for (let dr = 0; dr < rows; dr += 1) {
         const row = [];
         for (let dc = 0; dc < cols; dc += 1) {
-          row.push(this.cellValue(idx, makeRef(r1 + dr, c1 + dc)));
+          row.push(tolerant
+            ? this.cellOrError(idx, makeRef(r1 + dr, c1 + dc))
+            : this.cellValue(idx, makeRef(r1 + dr, c1 + dc)));
         }
         out.push(row);
       }
       return out;
     }
-    return this.grid(node, sheetIdx);
+    return this.grid(node, sheetIdx, tolerant);
   }
   criteriaMask(pairs, sheetIdx) {
     let shape = null;
     const grids = [];
     for (const [rangeNode, criteriaNode] of pairs) {
-      const grid = this.grid(rangeNode, sheetIdx);
+      const grid = this.grid(rangeNode, sheetIdx, true);
       const dims = [grid.length, grid.length ? grid[0].length : 0];
       if (shape === null) shape = dims;
       else if (dims[0] !== shape[0] || dims[1] !== shape[1]) {
@@ -3420,6 +3474,7 @@ class Evaluator {
     let best = null;
     for (let i = 0; i < line.length; i += 1) {
       const value = line[i];
+      if (value instanceof CellError) break; // P51B88-F
       if (value === null || value === undefined || value === '') continue;
       if (mode === 'floor') {
         if (compareValues('<=', value, lookup)) best = i; else break;
@@ -4258,8 +4313,8 @@ class Evaluator {
       ({ rows, cols, mask } = this.criteriaMask([[args[0], args[1]]], sheetIdx));
       if (name === 'COUNTIF') return mask.filter(Boolean).length;
       const grid = args.length === 3
-        ? this.gridSized(args[2], sheetIdx, rows, cols)
-        : this.grid(args[0], sheetIdx);
+        ? this.gridSized(args[2], sheetIdx, rows, cols, true)
+        : this.grid(args[0], sheetIdx, true);
       flat = grid.flat();
     } else {
       const lead = name === 'COUNTIFS' ? 0 : 1;
@@ -4269,14 +4324,21 @@ class Evaluator {
       for (let i = 0; i < rest.length; i += 2) pairs.push([rest[i], rest[i + 1]]);
       ({ rows, cols, mask } = this.criteriaMask(pairs, sheetIdx));
       if (name === 'COUNTIFS') return mask.filter(Boolean).length;
-      const grid = this.grid(args[0], sheetIdx);
+      const grid = this.grid(args[0], sheetIdx, true);
       if (grid.length !== rows || (grid.length ? grid[0].length : 0) !== cols) {
         throw new CellError('#VALUE!');
       }
       flat = grid.flat();
     }
-    const nums = flat.filter((v, i) => mask[i])
-      .map(aggNumber).filter((v) => v !== null);
+    const nums = [];
+    flat.forEach((v, i) => {
+      if (!mask[i]) return;
+      // P51B88-F: matched value error propagates,
+      // unmatched is ignored.
+      if (v instanceof CellError) throw v;
+      const n = aggNumber(v);
+      if (n !== null) nums.push(n);
+    });
     if (name === 'SUMIF' || name === 'SUMIFS') {
       return guard(nums.reduce((a, b) => a + b, 0));
     }
@@ -4292,7 +4354,7 @@ class Evaluator {
     const num = (i) => toNumber(scalar(i));
     if (name === 'VLOOKUP' || name === 'HLOOKUP') {
       if (args.length < 3 || args.length > 4) throw new CellError('#VALUE!');
-      const grid = this.grid(args[1], sheetIdx);
+      const grid = this.grid(args[1], sheetIdx, true);
       const pick = Math.trunc(num(2));
       if (pick < 1) throw new CellError('#VALUE!');
       const exact = args.length === 4 && !toBool(scalar(3));
@@ -4310,11 +4372,12 @@ class Evaluator {
         if (pos === null) throw new CellError('#N/A');
         value = grid[pick - 1][pos];
       }
+      if (value instanceof CellError) throw value;
       return value === null || value === undefined ? 0 : value;
     }
     if (name === 'INDEX') {
       if (args.length < 2 || args.length > 3) throw new CellError('#VALUE!');
-      const grid = this.grid(args[0], sheetIdx);
+      const grid = this.grid(args[0], sheetIdx, true);
       const rows = grid.length; const cols = grid[0].length;
       let row = Math.trunc(num(1));
       let col = args.length === 3 ? Math.trunc(num(2)) : null;
@@ -4330,11 +4393,12 @@ class Evaluator {
       if (row === 0) return makeArray(grid.map((r) => r[col - 1]), rows, 1);
       if (col === 0) return makeArray(grid[row - 1], 1, cols);
       const value = grid[row - 1][col - 1];
+      if (value instanceof CellError) throw value;
       return value === null || value === undefined ? 0 : value;
     }
     if (name === 'MATCH') {
       if (args.length < 2 || args.length > 3) throw new CellError('#VALUE!');
-      const grid = this.grid(args[1], sheetIdx);
+      const grid = this.grid(args[1], sheetIdx, true);
       if (grid.length > 1 && grid[0].length > 1) throw new CellError('#N/A');
       const line = grid.length > 1 ? grid.map((r) => r[0]) : [...grid[0]];
       const kind = args.length === 3 ? Math.trunc(num(2)) : 1;
@@ -4347,8 +4411,8 @@ class Evaluator {
     // XLOOKUP
     if (args.length < 3 || args.length > 6) throw new CellError('#VALUE!');
     const lookup = scalar(0);
-    const lookGrid = this.grid(args[1], sheetIdx);
-    const returnGrid = this.grid(args[2], sheetIdx);
+    const lookGrid = this.grid(args[1], sheetIdx, true);
+    const returnGrid = this.grid(args[2], sheetIdx, true);
     const vertical = lookGrid.length >= lookGrid[0].length;
     const line = vertical ? lookGrid.map((r) => r[0]) : [...lookGrid[0]];
     const matchMode = args.length >= 5 ? Math.trunc(num(4)) : 0;
@@ -4368,7 +4432,8 @@ class Evaluator {
       let best = null;
       for (let i = 0; i < line.length; i += 1) {
         const value = line[i];
-        if (value === null || value === undefined || value === '') continue;
+        if (value === null || value === undefined || value === ''
+            || value instanceof CellError) continue;
         if (lookupEqual(lookup, value)) { best = i; break; }
         const side = matchMode === -1 ? '<=' : '>=';
         if (compareValues(side, value, lookup)
@@ -4386,10 +4451,14 @@ class Evaluator {
     if (vertical) {
       if (pos >= returnGrid.length) throw new CellError('#VALUE!');
       const row = returnGrid[pos];
+      if (row.length === 1 && row[0] instanceof CellError) throw row[0];
       return row.length === 1 ? row[0] : makeArray(row, 1, row.length);
     }
     if (pos >= returnGrid[0].length) throw new CellError('#VALUE!');
     const column = returnGrid.map((r) => r[pos]);
+    if (column.length === 1 && column[0] instanceof CellError) {
+      throw column[0];
+    }
     return column.length === 1 ? column[0]
       : makeArray(column, column.length, 1);
   }
@@ -9828,9 +9897,7 @@ class Evaluator {
     }
     if (name === 'XOR') {
       if (!args.length) throw new CellError('#VALUE!');
-      const vals = this.flat(args, sheetIdx)
-        .filter((v) => v !== null && v !== undefined)
-        .map(toBool);
+      const vals = this.logicalValues(args, sheetIdx);
       if (!vals.length) throw new CellError('#VALUE!');
       return vals.filter(Boolean).length % 2 === 1;
     }
@@ -10405,10 +10472,10 @@ class Evaluator {
       if (args.length < 2 || args.length > 3) {
         throw new CellError('#VALUE!');
       }
-      const grid = this.grid(args[1], sheetIdx);
+      const grid = this.grid(args[1], sheetIdx, true);
       let line; let values;
       if (args.length === 3) {
-        const result = this.grid(args[2], sheetIdx);
+        const result = this.grid(args[2], sheetIdx, true);
         line = grid.length > 1
           ? grid.map((r) => r[0]) : [...grid[0]];
         values = result.length > 1
@@ -10424,12 +10491,13 @@ class Evaluator {
         throw new CellError('#N/A');
       }
       const value = values[pos];
+      if (value instanceof CellError) throw value;
       return value === null || value === undefined ? 0 : value;
     }
     if (args.length < 2 || args.length > 4) {
       throw new CellError('#VALUE!');
     }
-    const grid = this.grid(args[1], sheetIdx);
+    const grid = this.grid(args[1], sheetIdx, true);
     if (grid.length > 1 && grid[0].length > 1) {
       throw new CellError('#VALUE!');
     }
@@ -10456,7 +10524,7 @@ class Evaluator {
     for (let i = 0; i < line.length; i += 1) {
       const value = line[i];
       if (value === null || value === undefined
-        || value === '') continue;
+        || value === '' || value instanceof CellError) continue;
       if (lookupEqual(lookup, value)) return i + 1;
       const side = matchMode === -1 ? '<=' : '>=';
       const closer = matchMode === -1 ? '>=' : '<=';
@@ -10511,6 +10579,34 @@ class Evaluator {
     if (name === 'WRAPROWS') return arrayFromGrid(lines);
     return arrayFromGrid(Array.from({ length: wrap },
       (_, r) => lines.map((line) => line[r])));
+  }
+  logicalValues(args, sheetIdx) {
+    // P51B88-F: text/empty through a reference, range,
+    // name, spill or array are ignored; direct text still
+    // #VALUE!s, omitted still FALSE, errors propagate.
+    const out = [];
+    for (const arg of args) {
+      const value = this.node(arg, sheetIdx);
+      if (value instanceof LambdaValue) throw new CellError('#CALC!');
+      if (Array.isArray(value)
+          || ['ref', 'range', 'name', 'spill'].includes(arg.k)) {
+        const items = Array.isArray(value) ? value : [value];
+        for (const item of items) {
+          if (item instanceof CellError) throw item;
+          if (item instanceof LambdaValue) {
+            throw new CellError('#CALC!');
+          }
+          if (item === null || item === undefined
+              || typeof item === 'string') continue;
+          if (typeof item === 'boolean') out.push(item);
+          else if (item instanceof Date) out.push(true);
+          else if (typeof item === 'number') out.push(item !== 0);
+          else if (item === MISSING) out.push(false);
+          else out.push(toBool(item));
+        }
+      } else out.push(toBool(value));
+    }
+    return out;
   }
   flat(args, sheetIdx) {
     const out = [];
@@ -10760,7 +10856,7 @@ class Evaluator {
       return name === 'MIN' ? Math.min(...nums) : Math.max(...nums);
     }
     if (name === 'AND' || name === 'OR') {
-      const vals = this.flat(args, sheetIdx).filter((v) => v !== null).map(toBool);
+      const vals = this.logicalValues(args, sheetIdx);
       if (!vals.length) throw new CellError('#VALUE!');
       return name === 'AND' ? vals.every(Boolean) : vals.some(Boolean);
     }
