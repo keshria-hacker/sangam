@@ -1841,7 +1841,10 @@ class _JsDispatcher:
     forever behind a hung renderer."""
 
     def __init__(self, max_pending: int = 16) -> None:
-        self._max = max_pending
+        # P51B65-D: garbage max_pending ([]/{}/bool/<=0) raised
+        # TypeError on the first submit compare (probed).
+        self._max = max_pending if isinstance(max_pending, int) \
+            and not isinstance(max_pending, bool) and max_pending > 0 else 16
         self._lock = threading.Lock()
         self._items: list = []
         self._worker: threading.Thread | None = None
@@ -1927,7 +1930,12 @@ class _TrailingThrottle:
     dropped the way a plain drop-throttle drops it."""
 
     def __init__(self, interval: float, fn) -> None:
-        self._interval = interval
+        # P51B65-D: garbage interval ([]/nan/inf/bool) raised
+        # TypeError in call()'s wait maths (probed); 0 = run now.
+        self._interval = float(interval) if isinstance(
+            interval, (int, float)) and not isinstance(interval, bool) \
+            and interval == interval and abs(interval) != float("inf") \
+            and interval > 0 else 0.0
         self._fn = fn
         # P51B30-D: RLock, fn runs under it (below), so cancel()
         # cannot return while a trailing/leading run is between
