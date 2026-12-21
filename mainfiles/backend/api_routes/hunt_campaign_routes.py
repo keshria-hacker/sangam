@@ -776,7 +776,7 @@ async def _advance_claimed(db, campaign, payload, user):  # noqa: PLR0912, PLR09
         brain_count = await db.scalar(
             select(func.count()).select_from(HuntBrainEndpoint).where(
                 HuntBrainEndpoint.campaign_id == campaign.id))
-        detail = (f"{target}: {brain_count or 0} places to "
+        detail = (f"{brain_count or 0} places to "
                   f"check saved; {added} added in this step.")
         await _record_stage(db, campaign, target, detail)
         return await _campaign_detail(db, campaign)
@@ -963,7 +963,7 @@ async def _build_chain_for_campaign(db: AsyncSession,
     missing = [link for link in link_ids if link not in by_id]
     if missing:
         raise HTTPException(status_code=422,
-                            detail=f"Those findings could not be found: {missing}")
+                            detail=f"Those problems could not be found: {missing}")
     try:
         chain = build_chain([_finding_dict(by_id[link]) for link in link_ids])
     except ValueError as exc:
@@ -1053,7 +1053,7 @@ async def add_finding(campaign_id: str, payload: FindingIn,
     campaign = await _get_campaign(db, campaign_id, user.id)
     if campaign.status == "done":
         raise HTTPException(status_code=422,
-                            detail="This hunt is already finished, so no new findings can be added")
+                            detail="This hunt is already finished, so no new problems can be added")
     if payload.validation_status not in ("candidate", "validated",
                                          "unvalidated"):
         raise HTTPException(
@@ -1117,7 +1117,7 @@ async def create_chain(campaign_id: str, payload: ChainIn,
     campaign = await _get_campaign(db, campaign_id, user.id)
     if campaign.status == "done":
         raise HTTPException(status_code=422,
-                            detail="This hunt is already finished, so no new chains can be added")
+                            detail="This hunt is already finished, so no new joined paths can be added")
     return await _build_chain_for_campaign(db, campaign, payload.links)
 
 
@@ -1129,7 +1129,7 @@ async def dupcheck_campaign(campaign_id: str, payload: DupcheckIn,
     if payload.finding_id:
         row = await db.get(HuntCampaignFinding, payload.finding_id)
         if row is None or row.campaign_id != campaign.id:
-            raise HTTPException(status_code=404, detail="That finding could not be found — it may have been removed")
+            raise HTTPException(status_code=404, detail="That problem could not be found — it may have been removed")
         findings = (await db.execute(
             select(HuntCampaignFinding)
             .where(HuntCampaignFinding.campaign_id == campaign.id)
@@ -1158,7 +1158,7 @@ async def record_learn(campaign_id: str, payload: LearnIn,
     if campaign.current_stage != "learn" and campaign.status != "done":
         raise HTTPException(
             status_code=422,
-            detail="Learning notes are added at the learn step — move the hunt there first")
+            detail="Learning notes are added at the last step — move the hunt there first")
     return await _record_learn(db, campaign, payload.approach,
                                payload.outcome, payload.detail)
 
