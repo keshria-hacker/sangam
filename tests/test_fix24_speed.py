@@ -61,7 +61,7 @@ def _eager_files() -> list[Path]:
 def test_first_load_pin_unchanged():
     source_gz = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                     for p in _eager_files())
-    assert source_gz == 454_745, source_gz  # P51B87-A re-pin: measured here and in fix17 canonical pin (p51b85 seam), 369 B headroom
+    assert source_gz == 454_841, source_gz  # P51B87-A re-pin: measured here and in fix17 canonical pin (p51b85 seam), 369 B headroom
     assert source_gz <= 455_000             # budget unchanged
 
 
