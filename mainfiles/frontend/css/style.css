@@ -326,6 +326,11 @@ progress{accent-color:var(--accent); max-width:100%;}
    can overflow narrow chat/panel rows; capped + ratio kept
    now. Surface img rules still win. */
 img,video{max-width:100%; height:auto;}
+/* P51B57-C: bare canvas/iframe (3/3 uses) kept intrinsic
+   size, audio kept fixed UA width; can overflow narrow
+   rows. Capped now. Surface rules still win. */
+canvas,iframe{max-width:100%;}
+audio{max-width:100%;}
 button{font-family:inherit; cursor:pointer;}
 input,select,textarea{font-family:inherit; color:inherit;}
 input,select,textarea{
