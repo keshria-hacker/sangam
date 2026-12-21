@@ -1,6 +1,6 @@
 """P51B34-F docs/122: ALL_GIVEN_LINKS re-verified 122 rows
 sequential 1-122, #117-122 name-only; HANDOVER current-state
-re-based from batch 32 bbb6f404 to batch 33 d83278b7,
+re-based from batch 32 bbb6f404 to batch 33 0239b201,
 first-load 454,818/455,000."""
 import re
 from pathlib import Path
@@ -15,12 +15,12 @@ def test_122_sequential():
             re.findall(r"^\|\s*(\d+)\s*\|", LINKS, re.M)]
     assert nums == list(range(1, 123))
     assert "count stays 122" in LINKS
-    assert "d83278b7" in LINKS
-    assert "batches 19–47" in LINKS
+    assert "0239b201" in LINKS
+    assert "batches 19–48" in LINKS
 
 
 def test_handover_current():
-    assert "d83278b7" in HAND
-    assert "batches 1–47" in HAND
-    assert "453,232 / 455,000" in HAND
+    assert "0239b201" in HAND
+    assert "batches 1–48" in HAND
+    assert "453,265 / 455,000" in HAND
     assert "729 Implemented / 4 Partially" in HAND
