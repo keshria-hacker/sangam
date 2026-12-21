@@ -2384,7 +2384,8 @@ async def validate_finding(finding_id: str, payload: ValidateIn,
                            user=Depends(get_current_user)):
     if payload.verdict not in VALIDATION_VERDICTS:
         raise HTTPException(status_code=422,
-                            detail=f"Verdict must be one of {sorted(VALIDATION_VERDICTS)}")
+                            detail="That safety result is not supported. "
+                            "Choose how the check turned out.")  # P51B65-B
     row = await db.get(SecurityFinding, finding_id)
     if not row or row.user_id != user.id:
         raise HTTPException(status_code=404, detail="Finding not found")

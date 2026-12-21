@@ -477,7 +477,8 @@ async def _execute_run(db: AsyncSession, suite: EvalSuite, user_id: str, *,  # n
 def _validate_mode(mode: str) -> str:
     if mode not in IMPROVEMENT_MODES:
         raise HTTPException(status_code=422,
-                            detail=f"improvement_mode must be one of {IMPROVEMENT_MODES}.")
+                            detail="That way of improving is not supported. "
+                            "Choose how Sangam should improve.")  # P51B65-B
     return mode
 
 
