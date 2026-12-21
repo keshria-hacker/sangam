@@ -1051,6 +1051,10 @@ def odf_formula_to_excel(formula: str) -> str:
     for i, part in enumerate(parts):
         if i % 2:
             continue
+        # P51B94-F: ODS intersection ! between bracketed
+        # refs is Excel's space (SUM(A1:B2 B1:B2)); a sheet
+        # separator Sheet!A1 is untouched (no brackets).
+        part = part.replace("]![", "] [")
         converted = re.sub(r"\[([^\]]+)\]", ref, part)
         # P30-OFFICE: newer functions ride namespaces in ODS
         # (COM.MICROSOFT.TEXTJOIN, _xlfn.xlookup as LibreOffice
@@ -1093,7 +1097,9 @@ def odf_formula_to_excel(formula: str) -> str:
             array_depth += 1
         elif not in_string and char == "}":
             array_depth = max(0, array_depth - 1)
-        if char == ";" and not in_string:
+        if char == "~" and not in_string:
+            out.append(",")  # P51B94-F ODS union -> (A1,B2)
+        elif char == ";" and not in_string:
             out.append(",")
         elif char == "|" and array_depth and not in_string:
             out.append(";")

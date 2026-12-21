@@ -900,7 +900,38 @@ function tokenize(formula) {
   const tokens = [];
   let pos = 0;
   while (pos < formula.length) {
-    if (/\s/.test(formula[pos])) { pos += 1; continue; }
+    if (/\s/.test(formula[pos])) {
+      // P51B94-F intersection space, mirroring Python:
+      // only ref-ending -> ref-starting spaces operate.
+      while (pos < formula.length && /\s/.test(formula[pos])) pos += 1;
+      const prev = tokens[tokens.length - 1];
+      if (prev && pos < formula.length) {
+        TOKEN_RE.lastIndex = pos;
+        const m = TOKEN_RE.exec(formula);
+        if (m && m.index === pos) {
+          const text = m[0].trim();
+          let kind = 'op';
+          if (text.startsWith('"')) kind = 'string';
+          else if (text.length > 1 && text.endsWith('!')) kind = 'sheet';
+          else if (/^\$[A-Za-z]{1,3}$/.test(text)) kind = 'colref';
+          else if (/^\$\d+$/.test(text)) kind = 'rowref';
+          else if (/^[\d.]/.test(text)) kind = 'number';
+          else if (REF_RE.test(text)) kind = 'ref';
+          else if (/^[\p{L}_]/u.test(text)) kind = 'ident';
+          const ends = ['ref', 'ident', 'colref', 'rowref',
+            'number'].includes(prev.kind)
+            || (prev.kind === 'op' && [')', '}'].includes(prev.text));
+          const starts = ['ref', 'sheet', 'ident', 'colref',
+            'rowref', 'number'].includes(kind)
+            || (kind === 'op' && text === '('
+              && (prev.kind === 'ref'
+                || (prev.kind === 'op'
+                  && [')', '}'].includes(prev.text))));
+          if (ends && starts) tokens.push({ kind: 'op', text: ' ' });
+        }
+      }
+      continue;
+    }
     TOKEN_RE.lastIndex = pos;
     const m = TOKEN_RE.exec(formula);
     if (!m || m.index !== pos) throw new CellError('#VALUE!');
@@ -1002,6 +1033,11 @@ class Parser {
       this.expect(')');
       node = { k: 'apply', fn: node, args };
     }
+    while (this.isOp(' ')) { // P51B94-F intersection
+      this.next(); this.enter();
+      try { node = { k: 'isect', l: node, r: this.primary() }; }
+      finally { this.leave(); }
+    }
     while (this.isOp('%')) { this.next(); node = { k: 'unary', op: '%', v: node }; }
     return node;
   }
@@ -1056,7 +1092,16 @@ class Parser {
     if (kind === 'op' && text === '(') {
       this.enter();
       let node;
-      try { node = this.comparison(); } finally { this.leave(); }
+      try {
+        node = this.comparison();
+        if (this.isOp(',')) { // P51B94-F union (A1,B2)
+          const parts = [node];
+          while (this.isOp(',')) {
+            this.next(); parts.push(this.comparison());
+          }
+          node = { k: 'union', parts };
+        }
+      } finally { this.leave(); }
       this.expect(')');
       return node;
     }
@@ -2911,7 +2956,7 @@ class Evaluator {
     return this.applyLambda(value, args, sheetIdx);
   }
   couldSpill(node) {
-    if (['range', 'spill', 'name', 'apply', 'array'].includes(node.k)) return true;
+    if (['range', 'spill', 'name', 'apply', 'array', 'isect', 'union'].includes(node.k)) return true;
     if (node.k === 'unary') return this.couldSpill(node.v);
     if (node.k === 'bin') return this.couldSpill(node.l) || this.couldSpill(node.r);
     if (node.k === 'call') {
@@ -3291,6 +3336,22 @@ class Evaluator {
       }
       case 'optional': throw new CellError('#VALUE!');
       case 'missing': return MISSING;
+      case 'isect': { // P51B94-F overlap rectangle
+        const b = this.refBounds(node, sheetIdx);
+        return this.node({ k: 'range',
+          sheet: this.wb.sheets[b.idx].name,
+          a: makeRef(b.r1, b.c1), b: makeRef(b.r2, b.c2) },
+        sheetIdx);
+      }
+      case 'union': { // P51B94-F every part's cells in order
+        const values = [];
+        for (const part of node.parts) {
+          const got = this.node(part, sheetIdx);
+          if (Array.isArray(got)) values.push(...got);
+          else values.push(got);
+        }
+        return makeArray(values, values.length, 1);
+      }
       case 'range': {
         const { idx, r1, c1, r2, c2 } = this.rangeBounds(node, sheetIdx);
         if (this.tolerant) {
@@ -3600,6 +3661,18 @@ class Evaluator {
       return { idx, r1: row, c1: col, r2: row, c2: col };
     }
     if (node.k === 'range') return this.rangeBounds(node, sheetIdx);
+    if (node.k === 'isect') { // P51B94-F; disjoint #NULL!
+      const a = this.refBounds(node.l, sheetIdx);
+      const b = this.refBounds(node.r, sheetIdx);
+      if (a.idx !== b.idx) throw new CellError('#NULL!');
+      const out = { idx: a.idx, r1: Math.max(a.r1, b.r1),
+        c1: Math.max(a.c1, b.c1), r2: Math.min(a.r2, b.r2),
+        c2: Math.min(a.c2, b.c2) };
+      if (out.r1 > out.r2 || out.c1 > out.c2) {
+        throw new CellError('#NULL!');
+      }
+      return out;
+    }
     if (node.k === 'name') {
       if (node.sheet === null
           && this.letEnv.some((f) => node.name.toLowerCase() in f)) {

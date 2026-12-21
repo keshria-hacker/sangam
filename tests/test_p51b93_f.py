@@ -154,7 +154,7 @@ def test_docs_current_to_batch92():
     assert "1,457 test" in read("README.md")
     index = read("docs/README.md")
     assert "954 tracked" in index and "949 tracked" in index
-    assert "| `docs/planning/` | 843 |" in index
+    assert "planning 843 → 847" in index  # b94-F table row
     links = read("docs/planning/ALL_GIVEN_LINKS.md")
     nums = [int(n) for n in re.findall(r"^\|\s*(\d+)\s*\|",
                                        links, re.M)]
