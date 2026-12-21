@@ -309,6 +309,11 @@ pre{margin:0;}
 ul,ol{margin:0;}
 code,kbd{font-family:var(--font-mono);}
 table{border-collapse:collapse;}
+/* P51B53-C: bare caption kept UA centred text, th kept UA
+   bold/centred/1px padding, td kept UA 1px padding (77/53/5
+   uses). Surface table rules still win. */
+caption{text-align:start;}
+th,td{padding:0; text-align:start;}
 button{font-family:inherit; cursor:pointer;}
 input,select,textarea{font-family:inherit; color:inherit;}
 input,select,textarea{
