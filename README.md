@@ -36,7 +36,7 @@ local model, your own provider keys, or no model at all.
   **Phase 51 is now in progress** (features working perfect first,
   then fuller customization — see
   [`docs/planning/PHASE51-PLAN.md`](docs/planning/PHASE51-PLAN.md);
-  batches 1–76 merged at `c1747cf43` (batches 1–75 merged at
+  batches 1–77 merged at `3c5d73002` (batches 1–76 merged at `c1747cf43`; batches 1–75 merged at
   `f3e50793a`, the delivered ZIP head), including the desktop hang
   fix at `7e9753a6` after the owner's Windows white-screen /
   "not responding" photo — fixed in code, **Windows retest is
@@ -54,6 +54,12 @@ local model, your own provider keys, or no model at all.
   budget, tabs verifier 368 PASS. Customer journeys with a small local
   model were 12/14 on the final run; the 2 failures passed on a second run
   and are recorded as small-model variance, not hidden.
+- Batch 77 evidence, stated plainly: A–D/F merged (E security
+  still blocked awaiting owner approval, no edits), seam
+  30 passed, first-load 453,231 / 455,000 B gzipped (1,769 B
+  headroom), docs 885 MD 0 broken links, tabs verifier
+  368 PASS, journeys 14/14, 198 JS files, 1,405 test files
+  at base HEAD (batch 78-F count; 1,400 at batch 77).
 - Batch 76 evidence, stated plainly: A–D/F/G merged (E security
   blocked awaiting owner approval, no edits), seam isolated
   37 passed, first-load 453,855 / 455,000 B gzipped (1,145 B
