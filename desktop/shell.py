@@ -196,6 +196,15 @@ def pick_port(
     WB-STARTUP rule): a foreign app on 8001 means Sangam desktop
     simply runs on another port and says so through SANGAM_BOUND_PORT.
     """
+    # P51B56-D: garbage host/free_fn raised, bool preferred
+    # returned as the port (probed); calm defaults now.
+    if not isinstance(host, str) or not host:
+        host = "127.0.0.1"
+    if not callable(free_fn):
+        free_fn = port_free
+    if isinstance(preferred, bool) or not isinstance(preferred, int) \
+            or not 0 < preferred < 65536:
+        preferred = PREFERRED_PORT
     if free_fn(preferred, host):
         return preferred
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
