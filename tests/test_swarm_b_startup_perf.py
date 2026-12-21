@@ -47,6 +47,10 @@ def test_warm_delay_stagger(monkeypatch):
 
     monkeypatch.delenv("SANGAM_DESKTOP", raising=False)
     monkeypatch.delenv("SANGAM_WARM_DELAY", raising=False)
+    # P51B76-D: this module sets TEST_MODE=1 at import, and
+    # _desktop_warm_delay is 0 under TEST_MODE by design — the
+    # desktop-total assert below could never pass as written.
+    monkeypatch.delenv("TEST_MODE", raising=False)
     assert _warm_delay(10.0, 20.0) == 10.0  # web stagger
     monkeypatch.setenv("SANGAM_DESKTOP", "1")
     assert _warm_delay(10.0, 20.0) == 30.0  # desktop hang-fix total

@@ -35,6 +35,10 @@ const STATIC_PATTERNS = [
   /\/css\//, /\/js\//, /\/assets\//,
 ];
 const FETCH_TIMEOUT_MS = 3000;
+// P51B76-D: Cache Storage itself can hang (corrupt/locked WebView2
+// profile); caches.open/match were awaited unbounded, so the worker
+// never responded even though the network was fine — white screen.
+const CACHE_TIMEOUT_MS = 1500;
 
 self.addEventListener('install', (event) => {
   // Skip waiting so updates apply promptly
@@ -49,9 +53,23 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+async function cacheLookup(request) {
+  try {
+    const cache = await caches.open(CACHE);
+    const cached = await cache.match(request);
+    return { cache, cached };
+  } catch (err) {
+    return { cache: null, cached: null };
+  }
+}
+
 async function freshFirst(request, keepAlive) {
-  const cache = await caches.open(CACHE);
-  const cached = await cache.match(request);
+  const lookup = await Promise.race([
+    cacheLookup(request),
+    new Promise((resolve) => setTimeout(() => resolve(null), CACHE_TIMEOUT_MS)),
+  ]);
+  const cache = lookup ? lookup.cache : null;
+  const cached = lookup ? lookup.cached : null;
   const etag = cached && cached.headers.get('etag');
   const headers = new Headers(request.headers);
   // If-None-Match is a forbidden fetch header (the browser strips
@@ -70,7 +88,7 @@ async function freshFirst(request, keepAlive) {
   // Cache only successful responses, after the caller has the
   // response — never awaited on the response path.
   const storeInBackground = (resp) => {
-    if (resp && resp.status === 200) {
+    if (cache && resp && resp.status === 200) {
       keepAlive(cache.put(request, resp.clone()).catch(() => {}));
     }
   };
@@ -87,7 +105,7 @@ async function freshFirst(request, keepAlive) {
     // Network too slow: serve cached now, refresh cache when the
     // fetch eventually lands (304 = already fresh, nothing to do).
     keepAlive(fetchPromise.then((resp) => {
-      if (resp && resp.status === 200) return cache.put(request, resp.clone());
+      if (cache && resp && resp.status === 200) return cache.put(request, resp.clone());
       return null;
     }).catch(() => {}));
     return cached;

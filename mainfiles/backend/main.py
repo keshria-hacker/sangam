@@ -684,6 +684,13 @@ def create_app() -> FastAPI:
             app.state.extension_registration_task = None
         else:
             async def _register_extensions_bg() -> None:
+                # P51B76-D: the one warm job with NO desktop stagger —
+                # it imported/registered every extension in the same
+                # seconds WebView2 first-paints, the exact starvation
+                # the other delays exist to prevent.
+                _ext_delay = _desktop_warm_delay(3.0)
+                if _ext_delay:
+                    await _asyncio_ext.sleep(_ext_delay)
                 await _asyncio_ext.to_thread(_register_extensions)
                 app.state.startup_timings["extensions_ready"] = True
                 app.state.startup_timings["extensions_ms"] = round(
