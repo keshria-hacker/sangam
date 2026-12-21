@@ -1,3 +1,6 @@
+## Phase 51 batch 90 (2026-12-22, perfect existing, deadline today after 21:00 IST, no push/ZIP)
+B rupaya/invoice rupees defects all surfaces; C UI pins 8 fixed 39 passed; G B89 remaining 25 stale fixed 168/0. A/D/F BLOCKED system safety awaiting owner yes. Seam 19 passed, first-load 454,841/455,000. Counts 729/4/0. Records P51B90-B/C/G.md.
+
 ## Phase 51 batch 89 (2026-12-22, perfect existing, deadline today after 21:00 IST, no push/ZIP)
 A first-load/spoken/continuation 30 fixed; B Speak on replies + settings search dead ends probe 38/38; C UI pins 46 fixed 366 passed; F sheet CELL implemented, sweep 496/0, tabs 368 journeys 14/14, docs 935 MD; G numbered 485 files 1,464 pass/37 fail, 28 pre-existing. D desktop BLOCKED awaiting owner yes. Seam 16 passed + first-load repin 454,841/455,000 (159B headroom, reclaim owed). Counts 729/4/0. Records P51B89-A/B/C/F/G.md.
 
