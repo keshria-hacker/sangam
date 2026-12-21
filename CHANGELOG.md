@@ -1,5 +1,8 @@
 # Sangam changelog
 
+## Phase 51 batch 55 (2026-12-21, no ZIP — deadline 2026-12-21 18:00 IST)
+A-G: mahaashankhhaa dictation variants, plain decision-engine words, progress default leak closed, garbage backend-command guard, GitHub publish POSTs ask, 122 docs re-based, verification probe 11/14 (snake 0/3 compiles, finish=stop x3). Tabs 368 PASS 0 FAIL, journeys 14/14, frozen fresh-copy first-open re-proved. First-load 453,878/455,000 (1,122B headroom). Counts 729/4/0.
+
 ## Phase 51 batch 54 (2026-12-21, no ZIP — deadline 2026-12-21 18:00 IST)
 A-G: neellaa/paddmaa/shankhhaa dictation, plain learnings kind/scope words, mark default leak closed, garbage data-home-root guard, Stripe account/token POSTs ask, 122 docs re-based, verification probe 13/14 (snake 2/3 compiles, finish=stop x3). Tabs 368 PASS 0 FAIL, journeys 14/14, frozen fresh-copy first-open re-proved. First-load 453,802/455,000 (1,198B headroom). Counts 729/4/0.
 
