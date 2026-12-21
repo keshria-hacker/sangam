@@ -324,6 +324,8 @@ def _anchor_sqlite_url(url: str, data: Path) -> str | None:
     Keeps the operator's scheme, file name and query
     (``sqlite:///x.db`` -> ``sqlite:///<SangamData>/x.db``);
     None when the relative path climbs out of SangamData."""
+    if not isinstance(url, str) or not isinstance(data, Path):  # P51B50-D garbage raised
+        return None
     scheme, _, rest = url.partition("://")
     path, sep, query = rest.lstrip("/").partition("?")
     anchored = Path(os.path.normpath(data / _url_unquote(path)))
