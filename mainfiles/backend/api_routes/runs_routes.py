@@ -644,7 +644,7 @@ async def restore_run_endpoint(run_id: str, payload: dict | None = None,
     if scope not in ("code", "conversation", "both"):
         raise HTTPException(
             status_code=422,
-            detail=f"Unknown restore scope: {scope!r}")
+            detail="That restore choice is not supported. Restore the code, the conversation, or both.")  # P51B57-B plain words
     result = await _restore_run(db, run_id=run_id, user_id=user.id,
                                 scope=scope)
     # Record the restore on the run (the step survives in steps_json;
