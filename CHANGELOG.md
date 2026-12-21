@@ -1,5 +1,6 @@
 # Sangam changelog
 
+- P51B87: docs/OpenAPI pins, reminder defects, UI tokens/reduced-motion, sheet IS/COUNT, verification sections; D blocked; first-load 454,653.
 - P51B86: 122 extraction complete, settings order, desktop/installer, sheet aggregates, collection fixed 13,190; B blocked; seam 32 passed.
 
 ## Phase 51 batch 84 (2026-12-21 night, owner retest fixes, no push)

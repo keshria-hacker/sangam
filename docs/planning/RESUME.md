@@ -1,3 +1,6 @@
+## Phase 51 batch 87 (2026-12-21 night, perfect existing, deadline 2026-12-22 after 21:00 IST, no push/ZIP)
+A F-docs pins 93->0 durable invariants, OpenAPI structural diff repin; B reminder clock/compound/by-this defects, 21 failures triaged 176+87 passed; C reduced-motion Thinking, token drift, slop checker both sheets probe 16/16; F sheet IS/COUNT error-cell defects, docs 925 MD, tabs 368 journeys 14/14; G sections 4,300 pass/52 fail/84 skip, cumulative ~614/1,435 files, 43 real failures clustered. D desktop BLOCKED awaiting owner yes. Seam 31 passed + first-load repin 454,653/455,000. Counts 729/4/0. Records P51B87-A/B/C/F/G.md.
+
 ## Phase 51 batch 86 (2026-12-21 night, perfect existing, deadline 2026-12-22 after 21:00 IST, no push/ZIP)
 A 122 extraction UNVERIFIED 0/18, status refresh, council ledger defects; C settings Design order/search probe 27/27+57/57; D desktop/installer/uninstaller/start.bat 9 groups, frozen pass; F sheet aggregate direct-scalar/COUNTA/#NUM, docs 920 MD, tabs 368, journeys 13/14 harness artifact; G collection 13,190 clean (5 errors fixed), sections 2,759 pass/81 fail/39 skip, 79 pre-existing clustered. B chat BLOCKED system safety awaiting owner yes. Seam 32 passed. Counts 729/4/0. Records P51B86-A/C/D/F/G.md.
 
