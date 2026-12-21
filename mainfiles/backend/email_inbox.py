@@ -1307,8 +1307,9 @@ async def send_draft(db: Any, acct: EmailAccount,  # noqa: PLR0915 — claim + s
     if not _safe_json_list(draft.to_json):
         raise EmailError("Draft has no recipients")
     if not acct.smtp_configured:
-        raise EmailError("SMTP is not configured for this account; "
-                         "add an SMTP host to send")
+        raise EmailError("Sending is not set up for this account "
+                         "yet; add the sending server in "
+                         "Settings to send")  # P51B76-B plain words
     validate_mail_host(acct.smtp_host, acct.smtp_port, SMTP_PORTS, "SMTP")
     try:
         password = acct.get_password()

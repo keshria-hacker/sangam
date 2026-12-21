@@ -136,13 +136,16 @@ _NUMBER_CLEAN_RE = re.compile(
     # currency prefix or rupee tail (bare "10k" stays
     # unguessed, the short-suffix rule below).
     r"\s*(%|/-(?:\s+(?:(?:rupees?|rupaye|rupya|rupay)|rs\.?|inr|रुपये|रुपए|रुपया|रूपये|रूपए))?"
-    r"|(?:lakh|lac|crore|hazaar|hazar|thousand|hundred|लाख|करोड़|हजार|हज़ार)"
+    # P51B76-B: arab/kharab/neel/padma/shankh (अरब/खरब/नील/
+    # पद्म/शंख) typed text while lakh/crore counted — the Indian
+    # scale does not stop at crore. Trailing "500 ₹" likewise.
+    r"|(?:lakh|lac|crore|arab|kharab|neel|padma|shankh|hazaar|hazar|thousand|hundred|लाख|करोड़|अरब|खरब|नील|पद्म|शंख|हजार|हज़ार)"
     r"(?:\s+(?:(?:rupees?|rupaye|rupya|rupay)|rs\.?|inr|रुपये|रुपए|रुपया|रूपये|रूपए))?"
     r"|k(?:\s+(?:(?:rupees?|rupaye|rupya|rupay)|rs\.?|inr|रुपये|रुपए|रुपया|रूपये|रूपए))?"
     # P51B12-B: "500 dollars" / "500 euros" typed text while
     # "$500" / "€500" counted.
     r"|(?:rupees?|rupaye|rupya|rupay|dollars?|euros?|pounds?)"
-    r"|rs\.?|inr|रुपये|रुपए|रुपया|रूपये|रूपए|रु\.?|dr\.?|cr\.?)?$",
+    r"|rs\.?|inr|रुपये|रुपए|रुपया|रूपये|रूपए|रु\.?|₹|dr\.?|cr\.?)?$",
     re.IGNORECASE)
 # P51B10-B: Hindi fraction amounts typed as text ("डेढ़ लाख",
 # "ढाई हजार रुपये", "पौने दो लाख", Hinglish "dedh lakh") typed
@@ -171,13 +174,18 @@ _FRACTION_SCALES = {"lakh": 100_000, "lac": 100_000,
                     # "dedh sau" = 150) typed text.
                     "sau": 100, "सौ": 100, "hundred": 100,
                     "लाख": 100_000, "करोड़": 10_000_000,
+                    "arab": 10**9, "अरब": 10**9,
+                    "kharab": 10**11, "खरब": 10**11,
+                    "neel": 10**13, "नील": 10**13,
+                    "padma": 10**15, "पद्म": 10**15,
+                    "shankh": 10**17, "शंख": 10**17,
                     "हजार": 1_000, "हज़ार": 1_000}
 _FRACTION_AMOUNT_RE = re.compile(
     r"^(dedh|dhai|aadha|डेढ़|ढाई|आधा|sava|सवा|paune|पौने|"
     r"sadhe|sade|saadhe|साढ़े)"
     r"(?:\s+(\S+))?"
-    r"(?:\s+(lakh|lac|crore|hazaar|hazar|thousand|sau|hundred|"
-    r"लाख|करोड़|हजार|हज़ार|सौ))?"
+    r"(?:\s+(lakh|lac|crore|arab|kharab|neel|padma|shankh|hazaar|hazar|thousand|sau|hundred|"
+    r"लाख|करोड़|अरब|खरब|नील|पद्म|शंख|हजार|हज़ार|सौ))?"
     r"(?:\s+(?:(?:rupees?|rupaye|rupya|rupay)|rs\.?|रुपये|रुपए|रुपया|रूपये|रूपए))?$",
     re.IGNORECASE)
 
@@ -302,8 +310,8 @@ _WORD_NUMBERS = {
     "chauranve": 94, "pachanve": 95, "chhiyanve": 96,
     "sattanve": 97, "atthanve": 98, "ninyanve": 99}
 _WORD_AMOUNT_RE = re.compile(
-    r"^(.+?)\s+(lakh|lac|crore|hazaar|hazar|thousand|sau|"
-    r"hundred|लाख|करोड़|हजार|हज़ार|सौ)"
+    r"^(.+?)\s+(lakh|lac|crore|arab|kharab|neel|padma|shankh|hazaar|hazar|thousand|sau|"
+    r"hundred|लाख|करोड़|अरब|खरब|नील|पद्म|शंख|हजार|हज़ार|सौ)"
     r"(?:\s+(?:(?:rupees?|rupaye|rupya|rupay)|rs\.?|रुपये|रुपए|रुपया|रूपये|रूपए))?$",
     re.IGNORECASE)
 # P51B13-B: a word amount with only the rupee word ("five
@@ -541,7 +549,12 @@ def _paise_amount(text: str) -> float | None:
 # so short suffixes are never guessed into money.
 _NUMBER_MULTIPLIERS = {"lakh": 100_000, "lac": 100_000,
                        "crore": 10_000_000, "लाख": 100_000,
-                       "करोड़": 10_000_000, "हजार": 1_000,
+                       "करोड़": 10_000_000, "arab": 10**9,
+                       "अरब": 10**9, "kharab": 10**11,
+                       "खरब": 10**11, "neel": 10**13,
+                       "नील": 10**13, "padma": 10**15,
+                       "पद्म": 10**15, "shankh": 10**17,
+                       "शंख": 10**17, "हजार": 1_000,
                        "हज़ार": 1_000, "hazaar": 1_000,
                        "hazar": 1_000, "thousand": 1_000,
                        "hundred": 100}
@@ -651,7 +664,7 @@ def _parse_number(raw: str) -> float | None:
     except ValueError:
         return None
     suffix = (match.group(3) or "").lower()
-    if suffix.startswith("k"):
+    if suffix == "k" or suffix.startswith("k "):  # not kharab
         # P51B16-B: "₹10k" / "10k rupees" is 10000; a bare
         # "10k" has no currency context and stays unguessed.
         if not match.group(1) and suffix == "k":

@@ -1477,7 +1477,8 @@ _INDIAN_NUMBER_RE = re.compile(
     # only with a currency prefix or rupee tail; a bare
     # "10k" cell stays text.
     r"\s*(%|/-(?:\s+(?:rupees?|rupaye|rupya|rupay|rs\.?|inr|रुपये|रुपए|रुपया|रूपये|रूपए))?"
-    r"|(?:lakh|lac|crore|hazaar|hazar|thousand|hundred|लाख|करोड़|हजार|हज़ार)"
+    # P51B76-B: arab..shankh cells were #VALUE! (Analyze too).
+    r"|(?:lakh|lac|crore|arab|kharab|neel|padma|shankh|hazaar|hazar|thousand|hundred|लाख|करोड़|अरब|खरब|नील|पद्म|शंख|हजार|हज़ार)"
     r"(?:\s+(?:rupees?|rupaye|rupya|rupay|rs\.?|inr|रुपये|रुपए|रुपया|रूपये|रूपए))?"
     r"|k(?:\s+(?:rupees?|rupaye|rupya|rupay|rs\.?|inr|रुपये|रुपए|रुपया|रूपये|रूपए))?"
     # P51B10-B: bank "500 Dr" / "1,000 Cr" cells were #VALUE!
@@ -1485,12 +1486,17 @@ _INDIAN_NUMBER_RE = re.compile(
     # sign, Cr positive — never a crore multiplier.
     # P51B12-B: "500 rupaye" / "500 dollars" were #VALUE!.
     r"|rupees?|rupaye|rupya|rupay|dollars?|euros?|pounds?|"
-    r"rs\.?|inr|रुपये|रुपए|रुपया|रूपये|रूपए|रु\.?|"
+    r"rs\.?|inr|रुपये|रुपए|रुपया|रूपये|रूपए|रु\.?|₹|"
     r"dr\.?|cr\.?)?$",
     re.IGNORECASE)
 _INDIAN_MULTIPLIERS = {"lakh": 100_000, "lac": 100_000,
                        "crore": 10_000_000, "लाख": 100_000,
-                       "करोड़": 10_000_000, "हजार": 1_000,
+                       "करोड़": 10_000_000, "arab": 10**9,
+                       "अरब": 10**9, "kharab": 10**11,
+                       "खरब": 10**11, "neel": 10**13,
+                       "नील": 10**13, "padma": 10**15,
+                       "पद्म": 10**15, "shankh": 10**17,
+                       "शंख": 10**17, "हजार": 1_000,
                        "हज़ार": 1_000, "hazaar": 1_000,
                        "hazar": 1_000, "thousand": 1_000,
                        "hundred": 100}
@@ -1549,7 +1555,7 @@ def _indian_number(text: str) -> float | None:
     suffix = (match.group(3) or "").lower()
     if suffix == "%":
         value /= 100
-    elif suffix.startswith("k"):
+    elif suffix == "k" or suffix.startswith("k "):  # not kharab
         # P51B16-B: "₹10k" / "10k rupees" is 10000; a bare
         # "10k" has no currency context and stays text.
         if not match.group(1) and suffix == "k":
