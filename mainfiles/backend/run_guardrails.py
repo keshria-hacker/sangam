@@ -2925,6 +2925,21 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "Creating a board/design/form or scheduling link "
         "— confirm first.",
     ),
+    (
+        # P51B64-E: Webflow publish, Ghost post, Shopify product,
+        # Contentful entry, Sanity mutate POSTs were allow
+        # (probed) — publish/change owner's live site/store.
+        "shell-guard/message-spend-b64",
+        re.compile(
+            r"\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:api\.webflow\.com/v2/sites/[^/\s]+/publish|/ghost/api/admin/posts|api\.shopify\.com/admin/api/[^/\s]+/products|api\.contentful\.com/spaces/[^/\s]+/entries|api\.sanity\.io/[^/\s]+/data/mutate/)\b"
+            r"[^;&|]*(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)[^;&|]*"
+            r"(?:api\.webflow\.com/v2/sites/[^/\s]+/publish|/ghost/api/admin/posts|api\.shopify\.com/admin/api/[^/\s]+/products|api\.contentful\.com/spaces/[^/\s]+/entries|api\.sanity\.io/[^/\s]+/data/mutate/)\b"),
+        "Publishing to a live site or store "
+        "— confirm first.",
+    ),
 ]
 
 # P51B2-C: safe mentions (one echo/grep/cat segment, no
