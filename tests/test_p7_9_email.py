@@ -314,7 +314,7 @@ def test_draft_compose_send_requires_confirm(tmp_path, monkeypatch):
     resp = client.post(f"/api/email/drafts/{d2['id']}/send",
                        json={"confirm": True}, headers=headers)
     assert resp.status_code == 422
-    assert "SMTP is not configured" in resp.json()["detail"]
+    assert "Sending is not set up" in resp.json()["detail"]
 
 
 def test_model_tools_ask_tier_and_no_send_tool(tmp_path, monkeypatch):

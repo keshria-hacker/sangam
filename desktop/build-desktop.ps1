@@ -4,16 +4,20 @@
 # failure) so the result can be read, and every step is also written
 # to desktop-build.log in the Sangam folder. Set
 # SANGAM_BUILD_NO_PAUSE=1 to skip the final pause (automation).
+# P51B76-D: every file operation uses -LiteralPath (the installer
+# learned this in batch 21; the build script never did): a Sangam
+# folder path containing [brackets] was read as a wildcard pattern,
+# so Preserve/Restore could miss or mis-move SangamData/.env.
 $ErrorActionPreference = "Continue"
 
-$Root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
-Set-Location $Root
+$Root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "..")).Path
+Set-Location -LiteralPath $Root
 $Log = Join-Path $Root "desktop-build.log"
 $BuildStarted = Get-Date
 
 function Write-Log([string]$Message) {
     Write-Host $Message
-    Add-Content -Path $Log -Value $Message -Encoding UTF8
+    Add-Content -LiteralPath $Log -Value $Message -Encoding UTF8
 }
 
 function Wait-BeforeClose {
@@ -38,44 +42,51 @@ function Restore-UserData {
     # said Done while SangamData still sat hidden in
     # dist\.sangam-preserved and the app opened empty.
     $Ok = $true
-    if (Test-Path $PreserveDir) {
+    if (Test-Path -LiteralPath $PreserveDir) {
         $DistApp = Join-Path $Root "dist\Sangam"
-        if (-not (Test-Path $DistApp)) {
-            New-Item -ItemType Directory -Path $DistApp -Force | Out-Null
+        if (-not (Test-Path -LiteralPath $DistApp)) {
+            [void][System.IO.Directory]::CreateDirectory($DistApp)
         }
         foreach ($Item in @("SangamData", ".env")) {
             $Saved = Join-Path $PreserveDir $Item
             $Target = Join-Path $DistApp $Item
-            if ((Test-Path $Saved) -and -not (Test-Path $Target)) {
-                try { Move-Item $Saved $Target -ErrorAction Stop } catch { }
+            if ((Test-Path -LiteralPath $Saved) -and -not (Test-Path -LiteralPath $Target)) {
+                try { Move-Item -LiteralPath $Saved -Destination $Target -ErrorAction Stop } catch { }
             }
-            if (Test-Path $Saved) {
+            if (Test-Path -LiteralPath $Saved) {
                 Write-Host "WARNING: $Item could not be put back into dist\Sangam. It is safe in $Saved - move it into dist\Sangam yourself, then open Sangam."
                 $Ok = $false
             }
         }
-        Remove-Item $PreserveDir -ErrorAction SilentlyContinue
+        # Only when empty: Remove-Item on a non-empty folder
+        # PROMPTS ("has children, continue?") even with
+        # -ErrorAction SilentlyContinue — a failed restore hung
+        # the build window waiting for an answer nobody expected.
+        # Leftover data stays put; the warning above names it.
+        if (@(Get-ChildItem -LiteralPath $PreserveDir -Force).Count -eq 0) {
+            Remove-Item -LiteralPath $PreserveDir -Force -ErrorAction SilentlyContinue
+        }
     }
     return $Ok
 }
 function Preserve-UserData {
     $DistApp = Join-Path $Root "dist\Sangam"
-    $HasData = (Test-Path (Join-Path $DistApp "SangamData")) -or
-               (Test-Path (Join-Path $DistApp ".env"))
+    $HasData = (Test-Path -LiteralPath (Join-Path $DistApp "SangamData")) -or
+               (Test-Path -LiteralPath (Join-Path $DistApp ".env"))
     if (-not $HasData) { return }
     Write-Log "Keeping your SangamData and .env safe during the rebuild..."
-    if (-not (Test-Path $PreserveDir)) {
-        New-Item -ItemType Directory -Path $PreserveDir -Force | Out-Null
+    if (-not (Test-Path -LiteralPath $PreserveDir)) {
+        [void][System.IO.Directory]::CreateDirectory($PreserveDir)
     }
     foreach ($Item in @("SangamData", ".env")) {
         $Source = Join-Path $DistApp $Item
         $Saved = Join-Path $PreserveDir $Item
-        if (Test-Path $Source) {
-            if (Test-Path $Saved) {
+        if (Test-Path -LiteralPath $Source) {
+            if (Test-Path -LiteralPath $Saved) {
                 Fail "$PreserveDir\$Item already exists from an interrupted build. Move it somewhere safe, then run this again."
             }
             try {
-                Move-Item $Source $Saved -ErrorAction Stop
+                Move-Item -LiteralPath $Source -Destination $Saved -ErrorAction Stop
             } catch {
                 Fail "Could not move $Item out of dist\Sangam before rebuilding. Close Sangam, then run this again - nothing was deleted."
             }
@@ -97,14 +108,14 @@ function Invoke-Step([string]$Name, [string]$File, [string[]]$Arguments) {
     Write-Log ""
     Write-Log "== $Name =="
     & $File @Arguments 2>&1 | ForEach-Object { "$_" } |
-        Tee-Object -FilePath $Log -Append | Write-Host
+        Tee-Object -LiteralPath $Log -Append | Write-Host
     if ($LASTEXITCODE -ne 0) {
         Fail "$Name did not finish (exit code $LASTEXITCODE). The error is in the log above."
     }
 }
 
 # Fresh log for this run.
-Set-Content -Path $Log -Encoding UTF8 -Value @(
+Set-Content -LiteralPath $Log -Encoding UTF8 -Value @(
     "Sangam desktop build log"
     "Started: $($BuildStarted.ToString('yyyy-MM-dd HH:mm:ss'))"
     "Folder:  $Root"
@@ -150,17 +161,17 @@ try {
 # final check below can only pass on a real, finished app.
 $DistDir = Join-Path $Root "dist\Sangam"
 Preserve-UserData
-if ((Test-Path $DistDir) -and -not (Test-Path $DistExe)) {
+if ((Test-Path -LiteralPath $DistDir) -and -not (Test-Path -LiteralPath $DistExe)) {
     Write-Log "Removing unfinished dist\Sangam from the last attempt..."
-    Remove-Item $DistDir -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $DistDir -Recurse -Force -ErrorAction SilentlyContinue
 }
 
 # --- Build environment ----------------------------------------------
 $VenvPython = Join-Path $Root "venv-desktop\Scripts\python.exe"
-if (-not (Test-Path $VenvPython)) {
+if (-not (Test-Path -LiteralPath $VenvPython)) {
     Invoke-Step "Creating the build environment (first build only)" "python" @("-m", "venv", "venv-desktop")
 }
-if (-not (Test-Path $VenvPython)) {
+if (-not (Test-Path -LiteralPath $VenvPython)) {
     Fail "The build environment was not created. The error is in the log above."
 }
 
@@ -188,14 +199,14 @@ Invoke-Step "Building Sangam.exe (packaging - this is the slow part, keep the wi
 # PyInstaller saying "done" is not proof: the app must really be in
 # dist, freshly built. (An unfinished COLLECT stage is exactly how
 # dist was left empty while build\Sangam looked complete.)
-if (-not (Test-Path $DistExe)) {
+if (-not (Test-Path -LiteralPath $DistExe)) {
     Fail "Packaging stopped before dist\Sangam\Sangam.exe was created. The log above shows where."
 }
-$Exe = Get-Item $DistExe
+$Exe = Get-Item -LiteralPath $DistExe
 if ($Exe.Length -eq 0 -or $Exe.LastWriteTime -lt $BuildStarted) {
     Fail "dist\Sangam\Sangam.exe is not from this build. The log above shows where packaging stopped."
 }
-if (-not (Test-Path (Join-Path $DistDir "_internal"))) {
+if (-not (Test-Path -LiteralPath (Join-Path $DistDir "_internal"))) {
     Fail "dist\Sangam is incomplete (no _internal folder). The log above shows where packaging stopped."
 }
 # The pieces the first open needs: the UI, the current logo the
@@ -205,7 +216,7 @@ foreach ($Needed in @("_internal\frontend\index.html",
                       "_internal\frontend\assets\logo.png",
                       "_internal\frontend\assets\icon-512.png",
                       "_internal\Sangam.ico")) {
-    if (-not (Test-Path (Join-Path $DistDir $Needed))) {
+    if (-not (Test-Path -LiteralPath (Join-Path $DistDir $Needed))) {
         Fail "dist\Sangam is incomplete (missing $Needed). The log above shows where packaging stopped."
     }
 }

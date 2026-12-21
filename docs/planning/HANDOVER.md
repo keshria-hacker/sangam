@@ -1,14 +1,20 @@
 # Sangam — complete handover
 
 Written 2026-12-20 (Phase 51 batch 18, agent F); updated batches
-19–22 (agent F), swarm H, batches 26–75 (agent F)
-at base HEAD `0380d9769` (branch `integration/full-program`,
-batches 1–74 merged incl. desktop hang fix, batch 24 A–G,
-swarm merges, batch 25 snake anti-loop + auth-first shortcut
-gate, batches 26–28 A–G with live snake 3/3 stop+compiles;
-batch 29 J13 pool-terminate root-cause fix, journeys 14/14). Owner
-deadline 2026-12-21 18:00 IST; NO ZIP until near deadline after
-proof, no push without his fresh word. This file is the
+19–22 (agent F), swarm H, batches 26–76 (agent F)
+at base HEAD `f3e50793a` (branch `integration/full-program`,
+3,606 commits, batches 1–75 merged incl. desktop hang fix;
+batch 74 seam was `0380d9769`, batches 1–74 merged at that
+point). **ZIP delivered; owner testing until 2026-12-21
+22:00 IST** (deadline extended from 18:00 IST; the earlier
+gate was NO ZIP until near deadline after proof — that gate
+is superseded by the delivery, not deleted from history).
+No push without his fresh word. Batch 75 evidence: tabs 368
+PASS, journeys 14/14, frozen Linux fresh-open passed,
+first-load 453,808 / 455,000 B gz (1,192 B headroom; batch 74
+pin was 453,800 / 455,000, 1,200 B headroom), snake 1/3
+compiles finish=stop x3 (small-model variance). Windows
+GUI/installer proof is the owner's laptop retest. This file is the
 complete handover for another AI agent (or a new session) to refine
 Sangam and return the work to Muse/the coordinator. It does not
 replace the records below — it points at them and states the rules.
@@ -60,9 +66,11 @@ Consequences that shape every decision:
   at writing). The 4 Partials stay Partial honestly (§7).
 - Phases 15–50 complete; fix-and-perfect rounds 1–50 complete;
   after-round-50 docs/cleanup/ZIP delivered; **Phase 51 in progress**
-  (batches 1–26 merged; batch 23 seam `d16ddb54`, hang fix
-  `7e9753a6`, batch 24 A–G, batch 25 `d058663a` tiny-model
-  anti-loop snake fix + auth-first shortcut gate — see below).
+  (batches 1–75 merged at `f3e50793a`; batch 23 seam `d16ddb54`,
+  hang fix `7e9753a6`, batch 25 `d058663a` tiny-model anti-loop
+  snake fix + auth-first shortcut gate, batches 26–75 A–G depth
+  with per-batch records in `phase51/P51B<N>.md` — see below).
+  ZIP delivered; owner testing until 2026-12-21 22:00 IST.
   Phase 51 order (engineer decision, delegated): **features working
   perfect first, then full customization** (`PHASE51-PLAN.md`).
   Owner's Phase 51 specifics: ChatGPT/Claude-style expandable
@@ -77,10 +85,12 @@ Consequences that shape every decision:
   confirms it. His retest is the real proof.
 - Shape at writing (measured by `scripts/count_docs_numbers.py`):
   111 route modules in `mainfiles/backend/api_routes/`, 188 tables,
-  197 frontend JS files (excludes `sw.js`), 77 Alembic revisions
+  198 frontend JS files, 77 Alembic revisions
   (single head `f17spd1a2b3c4`), first-load pin
-  453,800 / 455,000 B gz (batch 74), 1,200 B headroom, 1,292
-  `/api` routes (README/ARCHITECTURE §13.2). Test files 1,066.
+  453,808 / 455,000 B gz (batch 75), 1,192 B headroom (batch 74:
+  453,800 / 455,000, 1,200 B headroom), 1,354
+  `/api` routes (README/ARCHITECTURE §13.2). Test files 1,394
+  (batch 76 count).
   Suite evidence is delta-verified/reconciled, never a single green
   full run (split-run artifacts in this VM) — state it that way.
 - Desktop/frozen proof **landed in batch 21**: agent D, blocked by
@@ -130,10 +140,12 @@ Consequences that shape every decision:
   below-normal backend priority + thread caps, staggered desktop
   warm-ups, startup phase log. **Windows GUI retest is the owner's
   proof; never claim the hang fixed for him from Linux.**
-  **Owner deadline (supersedes the 2026-12-20 23:00–24:00 ZIP
-  plan): fix non-stop until 2026-12-21 18:00 IST, NO ZIP right
-  now; ZIP only near the deadline after proper proof unless he
-  asks earlier** — ZIP manifest plan in §5 still applies then.
+  **Owner deadline then (superseded the 2026-12-20 23:00–24:00
+  ZIP plan): fix non-stop until 2026-12-21 18:00 IST, no ZIP
+  until near the deadline. Now superseded again: ZIP delivered,
+  owner testing until 2026-12-21 22:00 IST, fixing continues
+  non-stop meanwhile** — ZIP manifest plan in §5 still applies
+  to any further ZIP.
   Windows install + search is built (above) and must be proved
   on real Windows — see §5.
 - Push state: rounds 1–40 pushed on the owner's explicit word
@@ -148,7 +160,7 @@ Consequences that shape every decision:
 | Layer | What | Where |
 |---|---|---|
 | Backend | Python + FastAPI modular monolith, async SQLAlchemy + SQLite, Alembic mirror chain | `mainfiles/backend/` (`api_routes/` 111 modules, `models.py`, `database.py`, `auth.py`, `llm.py`, `providers/`, `tools/`, `memory/`, `rag.py`) |
-| Frontend | Vanilla JS, **no build step**, vendored libraries, no CDN; lazy `surfaces.css` keeps first load under budget | `mainfiles/frontend/` (197 JS files, `js/features/tabs/`, `css/style.css` tokens) |
+| Frontend | Vanilla JS, **no build step**, vendored libraries, no CDN; lazy `surfaces.css` keeps first load under budget | `mainfiles/frontend/` (198 JS files, `js/features/tabs/`, `css/style.css` tokens) |
 | Desktop shell | PyInstaller + pywebview, same backend/frontend in its own window (WebView2 on Windows), Chrome-style merged 40px tab + minimize/maximize/close row, current in-app logo icon, `SangamData`; per-user Windows installer (batch 20, hardened batch 21, Windows-unproven); frozen Linux first-open proved batch 21 | `desktop/` (`sangam_desktop.py`, `shell.py`, `titlebar.py`, `Sangam.spec`, `build-desktop.bat`, `install/`) |
 | Launcher | One-command browser mode: creates `.env`/`venv`, installs once, backend `:8001`, frontend `:5500`, browser auto-opens | `start.py` / `start.bat` / `start.sh`, `scripts/serve_frontend.py` |
 | Model access | LiteLLM + native adapters (OpenAI-compatible, Anthropic, Gemini, NVIDIA NIM, Groq, Mistral, DeepSeek, Together, OpenRouter), Ollama local; one Sangam key gateway (`/v1/*`, `/v1beta/*`, `/mcp/*`) | `mainfiles/backend/providers/`, `gateway_routes.py` |
@@ -318,7 +330,7 @@ case-insensitive patterns for every row above; see
 `phase51/SWARM-H-DOCS.md`): hits are exactly the two named
 exceptions — `.env.example` (empty values) and
 `mainfiles/uploads/.gitkeep` — nothing else. No ZIP was built
-in swarm H (owner: no ZIP right now).
+in swarm H (owner then: no ZIP right now — superseded, ZIP since delivered).
 
 **Windows install + search (built batch 20, hardened batch 21 —
 verify on Windows).**
@@ -528,25 +540,28 @@ this file, `ALL_GIVEN_LINKS.md` and the count together.
 
 ## 12. Next steps (at writing)
 
-1. Keep fixing non-stop to the owner deadline **2026-12-21
-   18:00 IST** (swarm batches in own worktrees, coordinator seam
-   merges, first-load pin re-based to measured truth, seam
-   tests). First proof owed: owner's Windows retest of the hang
-   fix `7e9753a6` (white screen / "not responding"). If any part
-   is blocked needing the owner's approval, tell him immediately
-   in plain words, keep every unblocked part running.
-2. ZIP readiness (**no ZIP right now**; only near the
-   2026-12-21 18:00 IST deadline after proper proof, unless the
-   owner asks earlier): frozen Linux first-open is proved
+1. Keep fixing non-stop while the owner tests the delivered
+   ZIP, until **2026-12-21 22:00 IST** (extended from 18:00 IST;
+   swarm batches in own worktrees, coordinator seam merges,
+   first-load pin re-based to measured truth, seam tests).
+   First proof owed: owner's Windows retest of the hang fix
+   `7e9753a6` (white screen / "not responding") in the delivered
+   ZIP. If any part is blocked needing the owner's approval,
+   tell him immediately in plain words, keep every unblocked
+   part running.
+2. ZIP state (**delivered; owner testing until 22:00 IST** —
+   the earlier no-ZIP-until-deadline gate is superseded):
+   frozen Linux first-open is proved
    (batches 21/23, §2) and the exclusion simulation is clean at
    `7e9753a6` (§5); still outstanding before any ZIP claim are
    the fresh-unzip check, the desktop notices/SBOM gate (§5),
    and — on real Windows, by the owner — the one-line build,
    GUI/taskbar, and the installer flow (install → Search → open
-   → update/uninstall keeps data). Then the owner-ordered ZIP
-   built from git-tracked files at the named seam, checked
-   against §5, size/entry count/seam reported, with the plain
-   user steps there. No push without his fresh word.
+   → update/uninstall keeps data). Any further ZIP is built from
+   git-tracked files at the named seam, checked against §5,
+   size/entry count/seam reported, with the plain user steps
+   there, and only on the owner's word. No push without his
+   fresh word.
 3. Continue Phase 51 premium-perfect depth: features working
    perfect (chat/Thinking/voice dictation, analyze, code complete,
    documents/office, automation, media, mobile QR) with customer

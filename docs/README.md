@@ -6,9 +6,32 @@ state, and how to run it. This page is the map for everything else.
 Current state in one line: version 1.0.0, 729 Implemented / 4 Partially
 implemented / 0 Not implemented of 733 requirements, Phases 15–50 and
 fix-and-perfect rounds 1–50 complete, Phase 51 in progress (batches
-1–23 merged, desktop hang fix at `7e9753a6`; owner deadline
-2026-12-21 18:00 IST, no ZIP right now). Sangam is not claimed perfect; the
-owner's laptop and phone retest is the real proof. Wake word is not shipped.
+1–75 merged at `f3e50793a`, desktop hang fix at `7e9753a6`; ZIP
+delivered, owner testing until 2026-12-21 22:00 IST, deadline
+extended from 2026-12-21 18:00 IST, no push without his fresh word). Sangam is
+not claimed perfect; the owner's laptop and phone retest is the real
+proof. Wake word is not shipped.
+
+## Where every Markdown file lives (structure map, batch 76 audit)
+
+879 tracked `.md` files, audited 2026-12-21 (batch 76-F): 0 exact
+duplicates, 0 real broken relative links (5 apparent hits are
+illustrative examples inside code spans in dated records). No file
+was moved in that audit: every location below is either the
+conventional place, colocated with the code it documents, runtime
+content the app loads, or a dated record whose path is pinned by
+inbound links, tests and handover references — moving those would
+break findability, not improve it. Structure perfect means findable
+from this index, not churn.
+
+| Location | Count | What belongs there, and why it stays |
+|---|---:|---|
+| repo root | 9 | `README.md`, `ARCHITECTURE.md`, `CHANGELOG.md`, `DESIGN.md`, `SECURITY.md`, `AGENTS.md`, `THIRD_PARTY_CREDITS.md`, `THIRD_PARTY_NOTICES.md`, `FIX_LOG.md` (dated fix history) — conventional root docs, heavily linked |
+| `docs/` | 13 | this index, operator/coverage/design-token docs, dated audits kept as history, `connectors/`, `extensions/`, `audit/` |
+| `docs/planning/` | 768 | continuation truth (`RESUME.md`), `HANDOVER.md`, `ALL_GIVEN_LINKS.md` (122), `requirements/` REQ-A…REQ-L, and dated `phase<N>/`, `fix<N>/`, `phase51/` batch records — history is kept, never deleted or renamed to look tidy |
+| `integration-program/` | 19 | early integration analysis (history, kept, indexed from the README layout) |
+| `mainfiles/` | 67 | runtime content, not documentation to relocate: skill-pack `SKILL.md` files, team personas, config skills — the app loads these paths |
+| `desktop/`, `scripts/`, `tests/e2e/visual-baselines/` | 3 | colocated READMEs beside the code they describe |
 
 ## Using and running Sangam
 
@@ -66,6 +89,7 @@ notices). Repository layout and what is git-ignored are in the
 [../scripts/README.md](../scripts/README.md).
 
 Per-round fix records live under `planning/fix<N>/` (for example
-`planning/fix50/`), and older audits under `docs/` and `planning/` are kept
-as dated records. A dated audit describes the tree on its date; it is not a
+`planning/fix50/`), Phase 51 batch records under `planning/phase51/`
+(for example `planning/phase51/P51B75.md`), and older audits under
+`docs/` and `planning/` are kept as dated records. A dated audit describes the tree on its date; it is not a
 claim about today's tree unless it says so.

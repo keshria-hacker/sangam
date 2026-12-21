@@ -5,7 +5,11 @@ phases. It does not replace `FEATURE_TRACEABILITY.json`
 (733 SG requirements, **729 Implemented / 4 Partially / 0 Not
 implemented** — the 4 Partials SG-0095, SG-0184, SG-0189, SG-0676
 stay Partial honestly); it sits above it and says what "perfect"
-means from the customer's side.
+means from the customer's side. Current delivery state (batch 76):
+Phase 51 batches 1–75 merged, ZIP delivered, owner testing until
+2026-12-21 22:00 IST — see [`../HANDOVER.md`](../HANDOVER.md) and
+[`../RESUME.md`](../RESUME.md) head; this programme's requirement
+text itself is unchanged by that delivery.
 
 ## The vision (owner, 2026-12-17 11:13–11:15 IST)
 

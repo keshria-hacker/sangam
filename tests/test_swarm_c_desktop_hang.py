@@ -90,7 +90,8 @@ def test_splash_watchdog_45s_close_and_log_page_side():
     # Watchdog offers Close and never overwrites an error state.
     watchdog = html.split("var sgWatchdog", 1)[1].split("setTimeout", 1)[0]
     assert "sg-close-main" in watchdog and "close.hidden = false" in watchdog
-    assert "if (sgSplashError) return;" in watchdog
+    # P51B76-D: also never overwrites the slow-start escalation.
+    assert "if (sgSplashError || sgSplashSlow) return;" in watchdog
     # 'slow' escalation kind: Close shown, spinner kept.
     assert "kind === 'slow'" in html
     assert "__SANGAM" not in html and "__SANGAM" not in SPLASH_HTML

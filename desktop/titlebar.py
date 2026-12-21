@@ -701,6 +701,7 @@ _SPLASH_TEMPLATE = r"""<!DOCTYPE html>
     sgCall('close_window');
   });
   var sgSplashError = false;
+  var sgSplashSlow = false;
   window.__sangamSplashStatus = function (text, kind) {
     var el = document.getElementById('sg-status');
     if (el) el.textContent = text;
@@ -713,6 +714,7 @@ _SPLASH_TEMPLATE = r"""<!DOCTYPE html>
       var close = document.getElementById('sg-close-main');
       if (close) { close.hidden = false; close.focus(); }
     } else if (kind === 'slow') {
+      sgSplashSlow = true;
       // Alive but never ready (bootstrap escalation, log tail in the
       // text): keep the spinner (it is still trying) but offer Close.
       var slowClose = document.getElementById('sg-close-main');
@@ -728,7 +730,11 @@ _SPLASH_TEMPLATE = r"""<!DOCTYPE html>
      state already shown is never overwritten. */
   var sgSplashStarted = Date.now();
   var sgWatchdog = function () {
-    if (sgSplashError) return;
+    /* P51B76-D: never overwrite the bootstrap slow-start escalation
+       (elapsed + backend log tail, refreshed by Python) with this
+       generic line — the 15s watchdog and the 10s progress refresh
+       raced, burying the only diagnostic on screen. */
+    if (sgSplashError || sgSplashSlow) return;
     var secs = Math.round((Date.now() - sgSplashStarted) / 1000);
     var el = document.getElementById('sg-status');
     if (el) el.textContent =

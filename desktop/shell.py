@@ -1985,6 +1985,14 @@ class _JsDispatcher:
 
 
 _JS_DISPATCHER = _JsDispatcher()
+# P51B76-D: the title bar is NOT cosmetic in a frameless window —
+# without it there is no minimize/maximize/close. It used to queue
+# behind splash-status injections on the one dispatcher, so a
+# splash evaluate_js parked forever (completion lost across the
+# splash->app navigation) meant the title bar never landed even
+# though the renderer was healthy again. Its own worker: a hung
+# splash eval can no longer starve the window controls.
+_TITLEBAR_DISPATCHER = _JsDispatcher()
 
 
 class _TrailingThrottle:
@@ -2069,7 +2077,8 @@ class _TrailingThrottle:
             self._run()  # under RLock: cancel waits for in-flight
 
 
-def _eval_js_async(window, script: str, key: str | None = None) -> None:
+def _eval_js_async(window, script: str, key: str | None = None,
+                   *, critical: bool = False) -> None:
     """Fire-and-forget JS injection; never blocks the caller.
 
     pywebview's evaluate_js on Windows waits on a semaphore with NO
@@ -2080,8 +2089,75 @@ def _eval_js_async(window, script: str, key: str | None = None) -> None:
     window ("not responding") or stalling startup before load_url.
     Every shell injection is cosmetic (title bar, splash status,
     maximized icon), so it goes through the bounded ordered
-    dispatcher and the result is discarded."""
-    _JS_DISPATCHER.submit(window, script, key)
+    dispatcher and the result is discarded. ``critical`` (the
+    title bar) uses its own dispatcher — see _TITLEBAR_DISPATCHER."""
+    (_TITLEBAR_DISPATCHER if critical else _JS_DISPATCHER).submit(
+        window, script, key)
+
+
+def _load_app_url(window, url: str, *, attempts: int = 3,
+                  sleep_fn: Callable[[float], None] = time.sleep) -> bool:
+    """Swap splash -> Sangam; True when the navigation was accepted.
+
+    P51B76-D: bootstrap called window.load_url unguarded. If it
+    raised (renderer/WebView2 hiccup, window mid-close) the
+    bootstrap thread died silently — windowed build, no console —
+    and the splash sat forever with no error and no retry, even
+    though the backend was ready. Retry briefly, then let the
+    caller say so plainly on the splash."""
+    if not isinstance(attempts, int) or isinstance(attempts, bool) \
+            or attempts < 1:
+        attempts = 3
+    if not callable(sleep_fn):
+        sleep_fn = time.sleep
+    for attempt in range(attempts):
+        try:
+            window.load_url(url)
+            return True
+        except Exception:
+            if attempt + 1 < attempts:
+                with contextlib.suppress(Exception):
+                    sleep_fn(0.5)
+    return False
+
+
+def _restore_backend_priority(proc, *, platform: str | None = None,
+                              kernel32=None) -> bool:
+    """Windows: backend back to NORMAL priority once ready.
+
+    start_backend spawns it BELOW_NORMAL so the import/warm-up
+    storm cannot starve WebView2 first paint (the 2026-12-20 white
+    window). Nothing ever raised it back, so every chat/model turn
+    for the whole session also ran below normal — on a busy laptop
+    Sangam replies yielded to every other app forever. Best
+    effort; failure leaves below-normal, Sangam still works."""
+    try:
+        if (platform or sys.platform) != "win32" or proc is None:
+            return False
+        pid = getattr(proc, "pid", None)
+        if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
+            return False
+        if kernel32 is None:
+            import ctypes  # noqa: PLC0415 - Windows-only, lazy
+
+            kernel32 = ctypes.windll.kernel32
+            kernel32.OpenProcess.restype = ctypes.c_void_p
+            kernel32.OpenProcess.argtypes = [
+                ctypes.c_uint, ctypes.c_int, ctypes.c_uint]
+            kernel32.SetPriorityClass.argtypes = [
+                ctypes.c_void_p, ctypes.c_uint]
+            kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+        # PROCESS_SET_INFORMATION=0x0200, NORMAL_PRIORITY_CLASS=0x20
+        handle = kernel32.OpenProcess(0x0200, False, pid)
+        if not handle:
+            return False
+        try:
+            return bool(kernel32.SetPriorityClass(handle, 0x20))
+        finally:
+            with contextlib.suppress(Exception):
+                kernel32.CloseHandle(handle)
+    except Exception:
+        return False
 
 
 def _backend_log_tail(log_path: Path, *, max_lines: int = 12,
@@ -2595,6 +2671,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
                     f"window.__sangamSetMaximized({str(bridge.maximized).lower()});"
                     "window.__sangamSetFullscreen && "
                     f"window.__sangamSetFullscreen({str(bridge.fullscreen).lower()})",
+                    critical=True,  # frameless controls: own queue
                 )
             else:
                 # Splash page: its maximize icon must match a window that
@@ -2623,6 +2700,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
             _trail_icon.cancel()  # P51B27-D
             _trail_geometry.cancel()
             _JS_DISPATCHER.close()  # P51B28-D
+            _TITLEBAR_DISPATCHER.close()  # P51B76-D
             geo = bridge.restore_geometry or geometry
             previous = bridge.restore_geometry or geometry
             save_window_state(
@@ -2731,7 +2809,20 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
                 )
                 if status == "ready":
                     _startup_log(state_dir, "backend ready, loading page")
-                    window.load_url(app_url)
+                    # Warm-up storm over: normal priority for the
+                    # session (P51B76-D), then swap splash -> app
+                    # with a guarded, retried navigation.
+                    _restore_backend_priority(backend_proc)
+                    if _load_app_url(window, app_url):
+                        return
+                    _startup_log(state_dir, "load_url failed after retries")
+                    _splash_status(
+                        window,
+                        "Sangam started, but its window could not load "
+                        "the app. Close this window and open Sangam "
+                        "again.",
+                        "error",
+                    )
                     return
                 if status == "backend_exited":
                     tail = _backend_log_tail(log_path)

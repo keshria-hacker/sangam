@@ -1083,7 +1083,8 @@ _HINDI_OPERATORS = {
     "jod": "+", "jodkar": "+", "jama": "+", "जोड़": "+", "जोड़": "+",
     "जमा": "+",
     "ghata": "-", "ghatao": "-", "घटा": "-", "घटाओ": "-",
-    "guna": "*", "गुणा": "*", "bhaag": "/", "bhag": "/",
+    "guna": "*", "गुणा": "*", "गुना": "*",  # P51B76-B: गुना spelling fell through
+    "jodo": "+", "जोड़ो": "+", "जोड़ो": "+", "bhaag": "/", "bhag": "/",
     "भाग": "/",
 }
 _HINDI_TAIL = {"kitna", "hota", "hai", "hoga", "कितना", "होता", "है",
@@ -1092,7 +1093,12 @@ _HINDI_TAIL = {"kitna", "hota", "hai", "hoga", "कितना", "होता"
 
 _HINDI_SCALES = {"sau": 100, "सौ": 100, "hazaar": 1000, "hazar": 1000,
                  "हज़ार": 1000, "हजार": 1000, "lakh": 100_000,
-                 "लाख": 100_000, "crore": 10_000_000, "करोड़": 10_000_000}
+                 "लाख": 100_000, "crore": 10_000_000, "करोड़": 10_000_000,
+                 # P51B76-B: "ek arab jama ek arab" fell through.
+                 "arab": 10**9, "अरब": 10**9, "kharab": 10**11,
+                 "खरब": 10**11, "neel": 10**13, "नील": 10**13,
+                 "padma": 10**15, "पद्म": 10**15, "shankh": 10**17,
+                 "शंख": 10**17}
 
 
 # FIX18-E2E: Hindi fraction words are how people actually say
@@ -1497,7 +1503,22 @@ def _parse_hindi_arithmetic(low: str) -> dict[str, Any] | None:
     # P51B7-C: "2 जमा 3" fell through — operands were Hindi words
     # only, while people type digits with a Hindi operator word.
     def _operand(part):
+        # P51B76-B: money operands ("₹500 jama ₹300",
+        # "500 rupaye ghata 200 rupaye", "पाँच सौ रुपये जमा
+        # तीन सौ रुपये") fell through while bare numbers
+        # answered — the rupee mark adds no value.
+        part = [t for t in part if t not in (
+            "₹", "rs", "rs.", "rupees", "rupee", "rupaye",
+            "रुपये", "रुपए", "रुपया")]
+        part = [t[1:] if t.startswith("₹") else t for t in part]
+        part = [t[:-1] if t.endswith("₹") and len(t) > 1 else t
+                for t in part]
         value = _hindi_number_phrase(part)
+        if value is None and len(part) == 2 \
+                and part[1] in _HINDI_SCALES:
+            digit = _number_value(part[0])
+            if digit is not None:
+                value = float(digit) * _HINDI_SCALES[part[1]]
         if value is None and len(part) == 1:
             digit = _number_value(part[0])
             value = float(digit) if digit is not None else None
@@ -6010,6 +6031,10 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     # clock and verb) and "रिमाइंडर लगाओ कल सुबह 7 बजे दवाई".
     # Same translation; title-less still refuses.
     title_final = re.match(
+        # P51B76-B: "मुझे कल 9 बजे दूध याद दिलाओ" / "mujhe kal
+        # 9 baje doodh yaad dilao" fell through — the मुझे/mujhe
+        # prefix was missing on the title-final form.
+        r"(?:मुझे\s+|mujhe\s+)?"
         r"(?:(kal|aaj|parso|कल|आज|परसों)\s+)?"
         r"(?:(subah|shaam|sham|raat|dopahar|सुबह|शाम|रात|दोपहर)\s+)?"
         r"([0-9\u0966-\u096f]{1,2})"

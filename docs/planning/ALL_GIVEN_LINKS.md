@@ -2,11 +2,12 @@
 
 Written 2026-12-20 (Phase 51 batch 18, agent F); re-verified batches
 19–22 (agent F), swarm H, swarm I, batch 24 (agent F) and
-batches 26–75 (agent F) at base HEAD `0380d9769`: 122 numbered rows
-sequential (script-checked 1–122), every URL in this file
-present verbatim in the owner source list, #117–#122
-name-only. No given link was added in batches 19–74 or the
-hang fix; the count stays 122.
+batches 26–76 (agent F) at base HEAD `f3e50793a` (batch 75 seam,
+3,606 commits; batch 74 seam was `0380d9769`): 122 numbered rows sequential (script-checked
+1–122), every URL in this file present verbatim in the owner
+source list, #117–#122 name-only. No given link was added in
+batches 19–75 or the hang fix; the count stays 122. ZIP
+delivered; owner testing until 2026-12-21 22:00 IST.
 Swarm K (2026-12-20, base `e9309ef6`) closed the swarm I
 per-item traceability gap: every #1–#105 note now carries its
 dated REQ-A status + evidence pointer verbatim from REQ-A

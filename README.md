@@ -36,12 +36,14 @@ local model, your own provider keys, or no model at all.
   **Phase 51 is now in progress** (features working perfect first,
   then fuller customization — see
   [`docs/planning/PHASE51-PLAN.md`](docs/planning/PHASE51-PLAN.md);
-  batches 1–23 merged, then a desktop hang fix at `7e9753a6`
-  after the owner's Windows white-screen / "not responding" photo —
-  fixed in code, **Windows retest still pending, not claimed fixed
-  for him from Linux**). Owner deadline: keep fixing non-stop
-  until **2026-12-21 18:00 IST; no ZIP right now** — a ZIP only
-  near that deadline after proper proof, unless he asks earlier.
+  batches 1–75 merged at `f3e50793a`, including the desktop hang
+  fix at `7e9753a6` after the owner's Windows white-screen /
+  "not responding" photo — fixed in code, **Windows retest is
+  still the proof, not claimed fixed for him from Linux**).
+  The Phase 51 ZIP has been **delivered** and the owner is
+  testing it until **2026-12-21 22:00 IST** (deadline extended
+  from 2026-12-21 18:00 IST); fixing continues non-stop meanwhile, and no
+  push happens without his fresh word.
   Complete handover: [`docs/planning/HANDOVER.md`](docs/planning/HANDOVER.md);
   all 122 given links/projects:
   [`docs/planning/ALL_GIVEN_LINKS.md`](docs/planning/ALL_GIVEN_LINKS.md).
@@ -51,6 +53,13 @@ local model, your own provider keys, or no model at all.
   budget, tabs verifier 368 PASS. Customer journeys with a small local
   model were 12/14 on the final run; the 2 failures passed on a second run
   and are recorded as small-model variance, not hidden.
+- Batch 75 evidence, stated plainly: tabs verifier 368 PASS,
+  journeys 14/14, frozen Linux fresh-open register/login/code/
+  restart passed, first-load 453,808 / 455,000 B gzipped
+  (1,192 B headroom), live snake 1/3 compiles with finish=stop
+  x3 (small-model variance, recorded not hidden). Windows GUI/
+  installer proof remains the owner's laptop retest of the
+  delivered ZIP.
 - **Sangam is not claimed perfect, and zero defects are not claimed.** The
   owner's laptop and phone retest is the real proof. Known honest limits
   include: a small local (1B-class) model still writes 1B-class code, the
@@ -278,7 +287,7 @@ never included in a settings export.
 | Layer | Technology |
 |---|---|
 | Backend | Python + FastAPI (modular monolith, 111 route modules, 188 tables) |
-| Frontend | Vanilla JavaScript, no build step (197 JS files, vendored libraries, no CDN) |
+| Frontend | Vanilla JavaScript, no build step (198 JS files, vendored libraries, no CDN) |
 | Database | SQLite + SQLAlchemy (async), Alembic migrations (77 revisions) |
 | Model access | LiteLLM + native provider adapters; Ollama for local models |
 | Vector store | ChromaDB |

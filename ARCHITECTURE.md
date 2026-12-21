@@ -1,6 +1,6 @@
 # Sangam — Architecture & Implementation Guide
 
-Latest milestone (Phase 51 batch 21 merged, batch 22 running, 2026-12-20, HEAD `1731978d`, 2,816 commits): counts 729/4/0, first-load pin 454,845 / 455,000 B gz, 1,354 `/api` routes / 111 route modules / 188 tables / 197 frontend JS / 1,066 test files (measured by `scripts/count_docs_numbers.py`), EPICS.md 19 epics/90 stories/761 points, local only, no push without owner word. Current state, gates and handover: `docs/planning/HANDOVER.md`; all 122 given links: `docs/planning/ALL_GIVEN_LINKS.md`; continuation truth: `docs/planning/RESUME.md` head. Dated milestones below keep their own numbers.
+Latest milestone (Phase 51 batches 1–75 merged, 2026-12-21, HEAD `f3e50793a`, 3,606 commits; ZIP delivered, owner testing until 2026-12-21 22:00 IST, deadline extended from 18:00 IST): counts 729/4/0, first-load pin 453,808 / 455,000 B gz (1,192 B headroom, batch 75), 1,354 `/api` routes / 111 route modules / 188 tables / 198 frontend JS / 1,394 test files (measured by `scripts/count_docs_numbers.py` at batch 76), EPICS.md 19 epics/90 stories/761 points, local only, no push without owner word. Windows GUI/installer proof remains the owner's laptop retest; not claimed perfect. Current state, gates and handover: `docs/planning/HANDOVER.md`; all 122 given links: `docs/planning/ALL_GIVEN_LINKS.md`; continuation truth: `docs/planning/RESUME.md` head. Dated milestones below keep their own numbers.
 
 ## Table of Contents
 
@@ -1431,7 +1431,7 @@ Representative modules:
 | Other | `test_startup.py`, `test_schemas.py`, `test_skill_registry.py`, `test_skills.py`, `test_executor_coverage.py`, `test_context_manager.py`, `test_prompt_injection_new.py`, `test_ratelimit_redis.py`, `test_main.py`, `test_e2e.py` | Launcher, validation, skills, context truncation, injection detection, Redis limiter |
 
 **Frontend module validation:** `scripts/check_frontend_modules.mjs` parses and links
-all 197 frontend JS files (1 `app.js` + 3 `core/` + 120 `features/` + 66 `shared/` + 7
+all 198 frontend JS files (1 `app.js` + 3 `core/` + 120 `features/` + 67 `shared/` + 7
 `vendor/`, counted by `scripts/count_docs_numbers.py`) through V8 (`node --experimental-vm-modules`). This catches
 import/export errors that `node --check` misses.
 
