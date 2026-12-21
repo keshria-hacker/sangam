@@ -54,7 +54,8 @@ async def create_durable_task(payload: TaskIn,
                               user=Depends(get_current_user)):
     if payload.kind not in TASK_KINDS:
         raise HTTPException(
-            status_code=422, detail=f"kind must be one of {TASK_KINDS}")
+            status_code=422, detail="That task type is not supported. "
+            "Choose a real task type.")  # P51B60-B plain words
     try:
         row = await enqueue_task(
             db, user_id=user.id, kind=payload.kind, title=payload.title,
@@ -72,10 +73,12 @@ async def list_durable_tasks(status: str | None = None,
                              user=Depends(get_current_user)):
     if status is not None and status not in TASK_STATUSES:
         raise HTTPException(
-            status_code=422, detail=f"status must be one of {TASK_STATUSES}")
+            status_code=422, detail="That task status is not supported. "
+            "Choose a real task status.")  # P51B60-B
     if kind is not None and kind not in TASK_KINDS:
         raise HTTPException(
-            status_code=422, detail=f"kind must be one of {TASK_KINDS}")
+            status_code=422, detail="That task type is not supported. "
+            "Choose a real task type.")  # P51B60-B
     rows = await list_tasks(db, user_id=user.id, status=status,
                             kind=kind, limit=limit)
     return {"tasks": [task_out(r) for r in rows]}
