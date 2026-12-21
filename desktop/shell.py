@@ -112,7 +112,7 @@ def data_home(root: Path | None = None, *, frozen: bool | None = None) -> Path:
         root = Path(root)
     elif root is not None and not isinstance(root, Path):
         root = app_root()  # P51B54-D garbage raised
-    if is_frozen() if frozen is None else frozen:
+    if is_frozen() if frozen is None else frozen is True:  # P51B73-D
         return (root or app_root()) / "SangamData"
     if os.name == "nt":
         base = Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming")
@@ -333,7 +333,7 @@ def backend_command(
     program, no separate Python). Checkout: the exact uvicorn entry
     start.py uses, under the same interpreter that runs the shell.
     """
-    frozen = is_frozen() if frozen is None else frozen
+    frozen = is_frozen() if frozen is None else frozen is True  # P51B73-D garbage frozen leaked (probed)
     # P51B55-D: garbage host/port/executable passed straight
     # into the Popen argv (probed [123, ..., 123, 'x']) and
     # raised at spawn; calm defaults now, normal unchanged.
@@ -615,7 +615,7 @@ def ensure_master_key(root: Path, *, frozen: bool | None = None) -> Path:
         root = Path(root)
     elif not isinstance(root, Path):  # P51B53-D garbage raised
         root = app_root()
-    frozen = is_frozen() if frozen is None else frozen
+    frozen = is_frozen() if frozen is None else frozen is True  # P51B73-D garbage frozen leaked (probed)
     env_file = root / ".env"
     example = root / ".env.example"
     if not env_file.exists() and example.exists() and not frozen:
@@ -2150,7 +2150,7 @@ def _splash_html(root: Path, *, frozen: bool | None = None) -> str:
     folder sitting beside the exe (source unzipped over an old
     install, exe copied into a checkout) must not serve its old
     logo on the first screen while the app itself is current."""
-    frozen = is_frozen() if frozen is None else frozen
+    frozen = is_frozen() if frozen is None else frozen is True  # P51B73-D garbage frozen leaked (probed)
     root = Path(root) if isinstance(root, (str, Path)) else Path(".")  # P51B46-D: garbage root raised TypeError
     homes = ("_internal", "mainfiles") if frozen else ("mainfiles", "_internal")
     for candidate in tuple(
@@ -2217,7 +2217,7 @@ def _window_icon(root: Path, *, frozen: bool | None = None) -> str | None:
     (old source folder, update overlaid on it) put the OLD mark
     back on the taskbar even though the bundle carried the
     current enlarged-inner-logo ladder."""
-    frozen = is_frozen() if frozen is None else frozen
+    frozen = is_frozen() if frozen is None else frozen is True  # P51B73-D garbage frozen leaked (probed)
     if not isinstance(root, (str, Path)):  # P51B47-D: garbage root raised TypeError
         return None
     root = Path(root)
