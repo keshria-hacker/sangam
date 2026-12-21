@@ -1,9 +1,12 @@
 # Sangam — complete handover
 
 Written 2026-12-20 (Phase 51 batch 18, agent F); updated batches
-19–22 (agent F), swarm H, batches 26–83 (agent F)
-at base HEAD `63fd6ed5e` (branch `integration/full-program`,
-3,652 commits, batches 1–82 merged incl. desktop hang fix;
+19–22 (agent F), swarm H, batches 26–85 (agent F)
+at base HEAD `fcf347155` (branch `integration/full-program`,
+3,661 commits, batches 1–84 merged incl. Settings duplicates
+fix and Windows PS5.1 build fix; batch 83 seam was `51935757c`,
+3,657 commits, batches 1–83 merged, final tested ZIP head;
+batch 82 seam was `63fd6ed5e`, 3,652 commits, batches 1–82 merged;
 batch 81 seam was `9cde139c5`, 3,647 commits, batches 1–81 merged;
 batch 80 seam was `435923be9`, 3,641 commits, batches 1–80 merged;
 batch 79 seam was `b7c8160eb`, 3,635 commits, batches 1–79 merged;
@@ -11,11 +14,15 @@ batch 78 seam was `650770afb`, 3,628 commits, batches 1–78 merged;
 batch 77 seam was `3c5d73002`, 3,621 commits, batches 1–77 merged;
 batch 76 seam was `c1747cf43`, 3,614 commits, batches 1–76 merged;
 batch 75 seam was `f3e50793a`, 3,606 commits, batches 1–75
-merged at that point — the delivered ZIP head). **ZIP delivered;
-owner testing until 2026-12-21 22:00 IST** (deadline extended
+merged at that point — the delivered ZIP head). **Final tested
+ZIP delivered 2026-12-21 ~21:51 IST; owner testing until
+2026-12-21 22:00 IST** then extra time offered (deadline extended
 from 18:00 IST; the earlier gate was NO ZIP until near deadline
 after proof — that gate is superseded by the delivery, not
 deleted from history). No push without his fresh word.
+Batch 84: Settings duplicates removed (one place per setting),
+Windows build PS5.1 `Tee-Object` fix; docs 915 MD (batch 85-F
+re-audit at base HEAD; 911 at batch 83-F), 1,431 test files.
 Batch 82: A/D/F merged, B/C/E blocked awaiting owner
 approval (no edits); seam 22 passed, first-load
 454,109 / 455,000 B gz (891 B headroom), docs 911 MD
@@ -104,13 +111,13 @@ Consequences that shape every decision:
   at writing). The 4 Partials stay Partial honestly (§7).
 - Phases 15–50 complete; fix-and-perfect rounds 1–50 complete;
   after-round-50 docs/cleanup/ZIP delivered; **Phase 51 in progress**
-  (batches 1–82 merged at `63fd6ed5e`; batches 1–81 merged at `9cde139c5`; batches 1–80 merged at `435923be9`; batches 1–79 merged at `b7c8160eb`; batches 1–78 merged at `650770afb`; batches 1–77 merged at `3c5d73002`; batches 1–76 merged at `c1747cf43`; batches 1–75 merged at
+  (batches 1–84 merged at `fcf347155`; batches 1–83 merged at `51935757c`; batches 1–82 merged at `63fd6ed5e`; batches 1–81 merged at `9cde139c5`; batches 1–80 merged at `435923be9`; batches 1–79 merged at `b7c8160eb`; batches 1–78 merged at `650770afb`; batches 1–77 merged at `3c5d73002`; batches 1–76 merged at `c1747cf43`; batches 1–75 merged at
   `f3e50793a` was the delivered ZIP head; batch 23 seam `d16ddb54`,
   hang fix `7e9753a6`, batch 25 `d058663a` tiny-model anti-loop
   snake fix + auth-first shortcut gate, batches 26–76 A–G depth
   (batch 82 B/C/E blocked awaiting owner approval, no edits; batch 81 C+E was likewise blocked)
   with per-batch records in `phase51/P51B<N>.md` — see below).
-  ZIP delivered; owner testing until 2026-12-21 22:00 IST.
+  Final tested ZIP delivered; owner testing until 2026-12-21 22:00 IST, then extra time offered.
   Phase 51 order (engineer decision, delegated): **features working
   perfect first, then full customization** (`PHASE51-PLAN.md`).
   Owner's Phase 51 specifics: ChatGPT/Claude-style expandable
@@ -133,10 +140,10 @@ Consequences that shape every decision:
   453,332 / 455,000, 1,668 B headroom; batch 78:
   453,157 / 455,000, 1,843 B headroom; batch 77: 453,231 /
   455,000, 1,769 B headroom), 1,354
-  `/api` routes (README/ARCHITECTURE §13.2). Test files 1,426 at
-  base HEAD (batch 83 count; 1,423 at batch 82; 1,419 at batch 81).
-  Markdown 911 tracked at base HEAD (batch 83-F re-audit; 908 at
-  batch 82-F, +3 P51B82 records; this batch's record makes 912).
+  `/api` routes (README/ARCHITECTURE §13.2). Test files 1,431 at
+  base HEAD (batch 85 count; 1,426 at batch 83; 1,423 at batch 82).
+  Markdown 915 tracked at base HEAD (batch 85-F re-audit; 911 at
+  batch 83-F, +4 records; this batch's record makes 916).
   Suite evidence is delta-verified/reconciled, never a single green
   full run (split-run artifacts in this VM) — state it that way.
 - Desktop/frozen proof **landed in batch 21**: agent D, blocked by

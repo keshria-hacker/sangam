@@ -958,11 +958,12 @@ class Parser {
     return node;
   }
   power() {
-    const node = this.unary();
-    if (this.isOp('^')) {
-      this.next(); this.enter();
-      try { return { k: 'bin', op: '^', l: node, r: this.power() }; }
-      finally { this.leave(); }
+    // P51B85-F: ^ is left-associative in Excel/Sheets —
+    // 2^3^2 is (2^3)^2 = 64, not 512. Unary binds tighter.
+    let node = this.unary();
+    while (this.isOp('^')) {
+      this.next();
+      node = { k: 'bin', op: '^', l: node, r: this.unary() };
     }
     return node;
   }
@@ -1651,21 +1652,24 @@ function compareValues(op, left, right) {
   let l = left; let r = right;
   if (l === MISSING) l = null;
   if (r === MISSING) r = null;
-  if (l === null || l === undefined) l = typeof r === 'string' ? '' : 0;
-  if (r === null || r === undefined) r = typeof l === 'string' ? '' : 0;
-  if ((typeof l === 'string') !== (typeof r === 'string')
-    && typeof l !== 'boolean' && typeof r !== 'boolean') {
-    a = typeof l === 'string' ? 1 : 0;
-    b = typeof r === 'string' ? 1 : 0;
-    if (op === '=') return false;
-    if (op === '<>') return true;
-  } else if (typeof l === 'string' && typeof r === 'string') {
-    a = l.toLowerCase(); b = r.toLowerCase();
-  } else if (l instanceof Date && r instanceof Date) {
-    a = l.getTime(); b = r.getTime();
-  } else if (typeof l === 'boolean' || typeof r === 'boolean') {
-    a = toBool(l); b = toBool(r);
-  } else { a = toNumber(l); b = toNumber(r); }
+  // P51B85-F: Excel type order — number (a date is its
+  // serial) < text < FALSE < TRUE; equality only within
+  // one type. A blank adopts the other side's type.
+  if (l === null || l === undefined) {
+    l = typeof r === 'string' ? '' : (typeof r === 'boolean' ? false : 0);
+  }
+  if (r === null || r === undefined) {
+    r = typeof l === 'string' ? '' : (typeof l === 'boolean' ? false : 0);
+  }
+  const key = (v) => {
+    if (typeof v === 'boolean') return [2, v ? 1 : 0];
+    if (typeof v === 'string') return [1, v.toLowerCase()];
+    if (v instanceof Date) return [0, (v.getTime() - SERIAL_EPOCH) / 86400000];
+    return [0, toNumber(v)];
+  };
+  const [rankA, valA] = key(l);
+  const [rankB, valB] = key(r);
+  if (rankA !== rankB) { a = rankA; b = rankB; } else { a = valA; b = valB; }
   return { '=': a === b, '<>': a !== b, '<': a < b, '<=': a <= b, '>': a > b, '>=': a >= b }[op];
 }
 function wildcardRegex(pattern) {

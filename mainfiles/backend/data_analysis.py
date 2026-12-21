@@ -718,7 +718,8 @@ def _parse_number(raw: str) -> float | None:
         text = text[1:-1].strip()
     # Sign may sit before the currency ("-₹200") as well as after.
     sign = 1.0
-    if text[:1] in "+-":
+    # P51B85-F: "" in "+-" is True — empty/"()" crashed here too.
+    if text[:1] and text[:1] in "+-":
         sign = -1.0 if text[0] == "-" else 1.0
         text = text[1:].strip()
     # P51B13-B: the Indian invoice form — "500 rupees only",
