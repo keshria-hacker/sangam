@@ -1,5 +1,8 @@
 # Sangam changelog
 
+## Phase 51 batch 59 (2026-12-21, no ZIP — deadline 2026-12-21 18:00 IST)
+A-G: doubled-consonant hazzar/laakkha/karodd dictation variants, plain lifecycle-stage words, meter/sup/sub default leak closed + first-load reclaim, garbage start_backend popen guard, Salesforce/Zoho/Freshdesk/Intercom/HelpScout/Basecamp/Teamwork/Crisp/Drift/Freshsales POSTs ask, 122 docs re-based, verification probe 12/14 (snake 1/3 compiles, finish=stop x3). Tabs 368 PASS 0 FAIL, journeys 14/14, frozen fresh-copy first-open re-proved. First-load 453,552/455,000 (1,448B headroom). Counts 729/4/0.
+
 ## Phase 51 batch 58 (2026-12-21, no ZIP — deadline 2026-12-21 18:00 IST)
 A-G: bare shaankhha/paaddma dictation variants, plain run-kind/helper words, svg default leak closed + first-load reclaim, garbage stop_backend timeout guard, Monday/Todoist/HubSpot/Zendesk/Pipedrive/Smartsheet/Wrike POSTs ask, 122 docs re-based, verification probe 13/14 (snake 2/3 compiles, finish=stop x3). Tabs 368 PASS 0 FAIL, journeys 14/14, frozen fresh-copy first-open re-proved. First-load 453,564/455,000 (1,436B headroom). Counts 729/4/0.
 
