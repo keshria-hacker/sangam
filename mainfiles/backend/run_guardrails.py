@@ -3034,6 +3034,21 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "Writing or sending through a messaging service "
         "— confirm first.",
     ),
+    (
+        # P51B71-E: PushEngage notifications, iZooto send, SendPulse
+        # push tasks, Kumulos notifications, Notificare notification
+        # POSTs were allow (probed) — send under owner's account.
+        "shell-guard/message-spend-b71",
+        re.compile(
+            r"\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:api\.pushengage\.com/apiv1/notifications|api\.izooto\.com/v1/send|api\.sendpulse\.com/push/tasks|api\.kumulos\.com/v1/notifications|api\.notificare\.com/notification)\b"
+            r"[^;&|]*(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)[^;&|]*"
+            r"(?:api\.pushengage\.com/apiv1/notifications|api\.izooto\.com/v1/send|api\.sendpulse\.com/push/tasks|api\.kumulos\.com/v1/notifications|api\.notificare\.com/notification)\b"),
+        "Writing or sending through a messaging service "
+        "— confirm first.",
+    ),
 ]
 
 # P51B2-C: safe mentions (one echo/grep/cat segment, no
