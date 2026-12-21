@@ -98,8 +98,11 @@ def test_analyze_rupees_word_and_devanagari_digits():
     assert d.column_kind("amount") == "numeric"
     assert compute_stats(d)["columns"]["amount"]["sum"] == \
         500 + 1_250_000 + 500 + 1000
-    # Ambiguous forms stay unguessed; percent stays explicit.
+    # P51B12-B: dollars/euros/pounds are numeric like rupees.
     d = parse_csv("item,x\nA,500 dollars\nB,600 dollars\n")
+    assert d.column_kind("x") == "numeric"
+    # Ambiguous forms stay unguessed; percent stays explicit.
+    d = parse_csv("item,x\nA,500 points\nB,600 points\n")
     assert d.column_kind("x") == "text"
     d = parse_csv("item,x\nA,15%\nB,20%\n")
     assert d.column_kind("x") == "text"

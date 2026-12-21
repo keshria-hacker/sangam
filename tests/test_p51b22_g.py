@@ -75,7 +75,7 @@ def test_single_instance_lock_shared_by_install_and_uninstall():
             "Uninstalling Sangam for your Windows user")
     # The uninstall lock is taken only after the copy-to-%TEMP%
     # relaunch, so the relaunched copy holds it, not the parent.
-    _before(UNINSTALL_PS1, "exit $LASTEXITCODE", "Enter-InstallerLock\n")
+    _before(UNINSTALL_PS1, "exit $ChildExit", "Enter-InstallerLock\n")
     # A refused second installer must not write install.log into
     # the folder the running installer owns.
     assert "INSTALL STOPPED: another Sangam install" in INSTALL_PS1
@@ -105,8 +105,10 @@ def test_byte_count_recurses_and_never_undercounts_silently():
 
 
 def test_source_scan_covers_nested_links_and_long_paths():
-    assert "Get-ChildItem -LiteralPath $SourceDir -Recurse -Force" \
-        in INSTALL_PS1
+    # Hand-walk (Get-TreeEntries) replaced -Recurse so nested
+    # junctions are seen, not followed (P51B90-G re-anchor).
+    assert "@(Get-TreeEntries $SourceDir)" in INSTALL_PS1
+    assert "Get-ChildItem -LiteralPath $Current -Force" in INSTALL_PS1
     assert "contains a link or junction ($Relative)" in INSTALL_PS1
     assert "$LongestRelative" in INSTALL_PS1
     assert "too long for Windows" in INSTALL_PS1

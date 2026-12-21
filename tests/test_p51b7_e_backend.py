@@ -68,10 +68,11 @@ def test_credential_twins_b7_block():
     # metadata stay allowed.
     for cmd in ("expand notes.md", "zip -r out.zip notes.md",
                 "gpg --list-keys", "bw list items",
-                "rclone copy notes.md remote:",
                 "expand .env.example", "php -v",
                 "stat .env", "md5sum .env"):
         assert tier(cmd) == "allow", cmd
+    # rclone copy to a remote can exfiltrate: ask, not allow.
+    assert tier("rclone copy notes.md remote:") == "ask"
 
 
 # --- bash: deploy/publish/email/spend/delete ask twins ------------------

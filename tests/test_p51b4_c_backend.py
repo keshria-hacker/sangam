@@ -202,8 +202,8 @@ def test_pat_registry_audit_attestation_session_only():
     # (the re-embed / run-verify attestation precedent).
     assert not pat_allows(
         ["admin-lite"], "POST", "/api/skills/registry-audit")
-    # Reading the audit stays ordinary.
-    assert pat_allows(["read"], "GET", "/api/skills/registry-audit")
+    # P51B12-E hardened: GET hashes every skill, session-only too.
+    assert not pat_allows(["read"], "GET", "/api/skills/registry-audit")
     assert pat_allows(["admin-lite"], "POST", "/api/notes")
 
 
