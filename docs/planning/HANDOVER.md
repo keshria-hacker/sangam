@@ -1,9 +1,9 @@
 # Sangam — complete handover
 
 Written 2026-12-20 (Phase 51 batch 18, agent F); updated batches
-19–22 (agent F), swarm H, batches 26–56 (agent F)
-at base HEAD `571a439aa` (branch `integration/full-program`,
-batches 1–55 merged incl. desktop hang fix, batch 24 A–G,
+19–22 (agent F), swarm H, batches 26–57 (agent F)
+at base HEAD `64f128428` (branch `integration/full-program`,
+batches 1–56 merged incl. desktop hang fix, batch 24 A–G,
 swarm merges, batch 25 snake anti-loop + auth-first shortcut
 gate, batches 26–28 A–G with live snake 3/3 stop+compiles;
 batch 29 J13 pool-terminate root-cause fix, journeys 14/14). Owner
@@ -79,7 +79,7 @@ Consequences that shape every decision:
   111 route modules in `mainfiles/backend/api_routes/`, 188 tables,
   197 frontend JS files (excludes `sw.js`), 77 Alembic revisions
   (single head `f17spd1a2b3c4`), first-load pin
-  453,878 / 455,000 B gz (batch 55), 1,354
+  453,949 / 455,000 B gz (batch 56), 1,354
   `/api` routes (README/ARCHITECTURE §13.2). Test files 1,066.
   Suite evidence is delta-verified/reconciled, never a single green
   full run (split-run artifacts in this VM) — state it that way.
