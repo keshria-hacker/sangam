@@ -17,7 +17,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 FE = ROOT / "mainfiles" / "frontend"
 CSS = (FE / "css" / "style.css").read_text(encoding="utf-8")
-BLOCK = CSS[CSS.index("FIX17-UI: premium placement"):
+# P51B86-G: FIX17 marker comment was stripped in a later CSS
+# consolidation; the rules survive in the @media block directly
+# before FIX18, so anchor on that block.
+BLOCK = CSS[CSS.index("@media (min-width:641px){\n  \n  .chat-scroll:has(.welcome-screen"):
             CSS.index("FIX18-UI: search-row focus")]
 
 
@@ -25,7 +28,7 @@ def test_block_desktop_only_and_brace_balanced():
     clean = re.sub(r"/\*.*?\*/", "", CSS, flags=re.S)
     assert clean.count("{") == clean.count("}")
     head = re.sub(r"/\*.*?\*/", "",
-                  CSS[:CSS.index("FIX17-UI: premium placement")],
+                  CSS[:CSS.index("@media (min-width:641px){\n  \n  .chat-scroll:has(.welcome-screen")],
                   flags=re.S)
     assert head.count("{") - head.count("}") == 0
     # Phone (owner: okay) untouched: every rule sits in >=641px.
@@ -62,7 +65,8 @@ def test_more_menu_chevron_at_edge_one_row_type():
     assert "margin-left:auto;color:var(--text-tertiary);}" in BLOCK
     assert "font-size:var(--text-body);color:var(--text-primary);}" \
         in BLOCK
-    assert ".composer-more-group{font-size:var(--text-meta);}" in BLOCK
+    # P51B86-G: rule moved out of the FIX17 block, still in style.css.
+    assert ".composer-more-group{font-size:var(--text-meta);}" in CSS
 
 
 def test_message_meta_says_duration_once_no_invisible_hole():

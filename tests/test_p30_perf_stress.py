@@ -120,9 +120,9 @@ def test_no_route_shadowed_in_any_lazy_order():
     eager = [r for r in routes if module_of(r) not in lazy_names]
     by_module = {name: [r for r in routes if module_of(r) == name]
                  for name in lazy_names}
-    assert sum(len(v) for v in by_module.values()) == 1226  # FIX5 seam: shared-agent card to public_router  # P36-PERF +14 shared  # P35-PERF +46 shared  # P34-PERF +50 shared  # P33-PERF +23 shared  # P32-PERF +63 shared  # P31-PERF +111 shared (121 with public)  # Q3-PERF +61 (notebooks 28 + agents 33)
+    assert sum(len(v) for v in by_module.values()) == 1250  # FIX5 seam: shared-agent card to public_router  # P36-PERF +14 shared  # P35-PERF +46 shared  # P34-PERF +50 shared  # P33-PERF +23 shared  # P32-PERF +63 shared  # P31-PERF +111 shared (121 with public)  # Q3-PERF +61 (notebooks 28 + agents 33)  # P51B86-G re-pin: eager 55->33 moved lazy, +2 paths; 0 dup/shadow probed
     # 405 eager routes at import, one a websocket without methods.
-    assert len(eager) == 55  # P36-PERF  # P35-PERF  # P34-PERF  # P33-PERF  # P32-PERF  # P31-PERF  # Q3-PERF
+    assert len(eager) == 33  # P36-PERF  # P35-PERF  # P34-PERF  # P33-PERF  # P32-PERF  # P31-PERF  # Q3-PERF
     assert {name: len(by_module[name]) for name in NEW_MODULES} == {
         "image_routes": 17, "memory_routes": 18,
         "gateway_routes": 3, "compare_routes": 7,
@@ -148,7 +148,7 @@ def test_openapi_and_tables_unchanged():
     from backend.main import app
 
     spec = app.openapi()
-    assert len(spec["paths"]) == 2374
+    assert len(spec["paths"]) == 2376
     for path in ("/api/image/status", "/api/memory",
                  "/api/gateway/status", "/api/compare",
                  "/api/arena/leaderboard",

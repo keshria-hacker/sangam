@@ -27,7 +27,7 @@ def test_122_sequential_and_current():
     assert nums == list(range(1, 123))
     assert "count stays 122" in links and "9cde139c5" in links
     assert "435923be9" in links  # batch-80 pin kept as history
-    assert "batches 19–81" in links
+    assert "batches 19–84" in links  # P51B86-G: range extended by b83/b84
     assert "ZIP" in links and "22:00 IST" in links
 
 

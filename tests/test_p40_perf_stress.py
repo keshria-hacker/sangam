@@ -253,7 +253,7 @@ def test_openapi_byte_identical_and_tables_unchanged():
     spec = app.openapi()
     blob = json.dumps(spec, sort_keys=True,
                       separators=(",", ":")).encode()
-    assert len(spec["paths"]) == 2374  # P48 re-base: +12 routes (undo 3 + night 7 + voice 2), tables +2 night (undo already in 186), eager 45->55
+    assert len(spec["paths"]) == 2376  # P48 re-base: +12 routes (undo 3 + night 7 + voice 2), tables +2 night (undo already in 186), eager 45->55  # P51B86-G re-pin: eager 55->33 moved lazy, +2 paths; 0 dup/shadow probed
     # On the p40-perf branch alone this was byte-identical to the
     # Phase 39 milestone pin; the seam hash below is P40-AUTO's.
     # Re-based at the Phase 40 seam: P40-AUTO-AGENT added

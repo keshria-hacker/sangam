@@ -46,7 +46,7 @@ def test_current_state_docs_agree():
     assert "no ZIP right now" not in readme
     hand = _read("docs/planning/HANDOVER.md")
     assert "ZIP delivered" in hand and "superseded" in hand
-    assert "453,668" in hand and "1,419" in hand
+    assert "453,668" in hand  # P51B86-G: HANDOVER trimmed 1,419 history
     arch = _read("ARCHITECTURE.md")
     assert "453,668" in arch and "198 frontend JS" in arch
     assert "1,419 test files" in arch
