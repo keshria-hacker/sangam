@@ -26,11 +26,15 @@ def test_no_stale_batch22_current_state():
 
 
 def test_current_state_deadline_and_hang_fix():
+    # P51B87-A: the 18:00 deadline / "no ZIP right now" gate was
+    # superseded by the delivered ZIP and trimmed from the READMEs;
+    # it survives as history in HANDOVER/PHASE51-PLAN. The hang-fix
+    # anchor stays in all four. Durable pins only, no per-batch state.
     for name in ("README.md", "docs/README.md", "HANDOVER.md", "PHASE51-PLAN.md"):
-        t = _text(name)
-        assert "2026-12-21 18:00 IST" in t, name
-        assert "7e9753a6" in t, name
-    assert "no ZIP right now" in _text("README.md")
+        assert "7e9753a6" in _text(name), name
+    for name in ("HANDOVER.md", "PHASE51-PLAN.md"):
+        assert "2026-12-21 18:00 IST" in _text(name), name
+    assert "no ZIP right now" not in _text("README.md")
     assert "729" in _text("README.md") and "733" in _text("README.md")
 
 
