@@ -1801,14 +1801,16 @@ def _quantity_chem_pi(cleaned: str) -> str:
     # "hajaara" likewise (probed words before).
     # P51B52-A: z->j + trailing aa "hajaaraa"/"hazaraa" likewise
     # (probed words before).
+    # P51B53-A: doubled+trailing-aa "araabaa"/"kharaabaa"
+    # likewise (probed words before).
     # P51B51-A: trailing doubled vowel "hazaaraa"/"lakhaa"/
     # "laakhaa"/"croraa"/"karodaa"/"karoraa"/"arabaa"/"kharabaa"
     # likewise (probed words before; padmaa/shankhaa already).
     for _scale_word, _scale in (("(?:hazaar|hazar|hazaara|hajaar|hazara|hajaara|hazaaraa|hajaaraa|hazaraa)", 1000),
                                 ("(?:lakh|laakh|lakha|laakha|lakhaa|laakhaa)", 100000),
                                 ("(?:crore|karod|karor|crora|karoda|karora|croraa|karodaa|karoraa)", 10000000),
-                                ("(?:arab|araab|araba|araaba|arabaa)", 1000000000),
-                                ("(?:kharab|kharaab|kharaba|kharaaba|kharabaa)", 100000000000),
+                                ("(?:arab|araab|araba|araaba|arabaa|araabaa)", 1000000000),
+                                ("(?:kharab|kharaab|kharaba|kharaaba|kharabaa|kharaabaa)", 100000000000),
                                 ("(?:neel|neela|neelaa)", 10000000000000),
                                 ("(?:padma|padmaa|paadma|paadmaa)", 1000000000000000),
                                 ("(?:shankh|shankha|shaankha|shaankh|shankhaa|shaankhaa)", 100000000000000000),
