@@ -17,7 +17,7 @@ def test_122_sequential():
 
 
 def test_handover_current():
-    assert "867e2aafa" in HAND  # re-based P51B28-F
-    assert "batches 1–61" in HAND
-    assert "453,616 / 455,000" in HAND
+    assert "10d5ade65" in HAND  # re-based P51B28-F
+    assert "batches 1–62" in HAND
+    assert "453,639 / 455,000" in HAND
     assert "729 Implemented / 4 Partially" in HAND
