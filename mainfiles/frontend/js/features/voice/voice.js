@@ -215,6 +215,13 @@ export async function renderVoiceSettings(host) {
     </div>
     <p class="settings-hint">Not available yet — Sangam is not always listening, and this switch cannot turn a wake word on. The “hey Sangam” detector is proven in the lab on sample audio (small on-device model, checked on this computer only, never recorded or sent), but it is not bundled, there is no always-on microphone capture outside a browser tab, and it has not been measured with your voice on your laptop. If it ever ships it will be off by default, with a mic-live indicator that cannot be hidden and one-tap mute. Until then use push-to-talk: hold the microphone button to talk, release to send.</p>
     <p class="settings-hint">Voice conversation lives in the chat composer's More menu: speak, and Sangam answers aloud with captions, using the same tools as typed chat. Ctrl+Shift+Space dictates into the field you are in. The microphone is only on while you speak. Instant commands need no model: try “what needs me”, “note: buy milk”, “remind me to call home in 2 hours”, or “instant help”.</p>
+    <h4 class="sp-section-subtitle">Voice in this browser</h4>
+    <p class="settings-hint">Simple speak-and-listen using your browser — not a live voice conversation. The Browser voice typing and Browser read-aloud switches are just below this section.</p>
+    <div class="memory-controls">
+      <button type="button" class="btn-secondary btn-sm" data-voice-tts-test>Hear a test sentence</button>
+      <button type="button" class="btn-secondary btn-sm" data-voice-stt-test>Try voice typing</button>
+    </div>
+    <p class="settings-hint" data-voice-browser-out aria-live="polite"></p>
     <h4 class="sp-section-subtitle">What leaves this computer</h4>
     <p class="settings-hint">For each chat and voice mode, exactly what is sent and to whom — built from your current engines and addresses, not a promise. “Conditional” means another program (your browser or a gateway) decides, so Sangam cannot promise.</p>
     <div data-voice-egress><p class="settings-hint">Checking your current setup…</p></div>
@@ -313,6 +320,29 @@ export async function renderVoiceSettings(host) {
     });
   }
 
+  // P51B84-SETTINGS: browser-voice test buttons moved here from
+  // Personalization, with the switches below — one voice place.
+  const browserOut = host.querySelector('[data-voice-browser-out]');
+  host.querySelector('[data-voice-tts-test]')?.addEventListener('click', () => {
+    if (!('speechSynthesis' in window)) {
+      if (browserOut) browserOut.textContent = 'This browser does not offer reading aloud.';
+      return;
+    }
+    window.speechSynthesis.cancel();
+    window.speechSynthesis.speak(new SpeechSynthesisUtterance('Hello from Sangam. This is your browser reading aloud.'));
+  });
+  host.querySelector('[data-voice-stt-test]')?.addEventListener('click', () => {
+    const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!Rec) {
+      if (browserOut) browserOut.textContent = 'This browser does not offer voice typing.';
+      return;
+    }
+    const rec = new Rec();
+    if (browserOut) browserOut.textContent = 'Listening… speak now.';
+    rec.onresult = (e) => { if (browserOut) browserOut.textContent = `Heard: ${e.results[0][0].transcript}`; };
+    rec.onerror = (e) => { if (browserOut) browserOut.textContent = `Voice typing stopped: ${e.error}. Nothing was saved.`; };
+    rec.start();
+  });
   host.querySelector('[data-voice-autospeak]')?.addEventListener('change', (e) => {
     setSetting('voiceAutoSpeak', e.target.checked);
     if (!e.target.checked) controllerStop();

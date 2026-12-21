@@ -85,8 +85,9 @@ def test_duplicate_headings_gone():
     routes = _read("js/features/routing/routes.js")
     assert "evalTasksOpen" not in routes
     assert "<h4>Evaluation tasks</h4>" not in routes
-    # the real section stays
-    assert "Evaluation tasks</h3>" in routes
+    # the real section stays (P51B84: one name — Model score checks,
+    # the same words as its Settings label and search result)
+    assert "Model score checks</h3>" in routes
 
 
 def test_doctor_aria_controls_lifecycle():

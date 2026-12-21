@@ -34,6 +34,7 @@ export function renderArtworkSection(host) {
         </button>`).join('')}
     </div>`;
   host.innerHTML = `
+    <h3 class="sp-section-title"><i class="fa-solid fa-image" aria-hidden="true"></i> Background artwork</h3>
     <p class="settings-hint">Hand-drawn chalk artwork behind your chats. Scenes are the calm default; devotional images are there if you want them. Pick “None” for plain paper.</p>
     <p class="settings-hint" data-artwork-current role="status" hidden></p>
     <div class="artwork-grid artwork-grid--none">
@@ -43,10 +44,16 @@ export function renderArtworkSection(host) {
       </button>
     </div>
     ${group('scene', 'Scenes')}
-    ${group('devotional', 'Devotional')}`;
+    ${group('devotional', 'Devotional')}
+    <h3 class="artwork-group-title">Patterns &amp; your own image</h3>
+    <div class="artwork-grid artwork-grid--none" role="group" aria-label="Patterns and your own image">
+      ${[['gradient', 'Gradient'], ['dots', 'Dots'], ['grid', 'Grid'], ['image', 'Your own image (address below)']]
+        .map(([id, label]) => `<button type="button" class="artwork-choice artwork-choice--none"
+          data-artwork="${id}" aria-pressed="${current() === id}"><span>${label}</span></button>`).join('')}
+    </div>`;
   // P51B4-D: the pressed state must follow the setting, not only
-  // clicks here — a ready look, saved theme, design reset, generic
-  // Background row or the chat background bar can all change it, and
+  // clicks here — a ready look, saved theme, design reset or the
+  // chat background bar can all change it, and
   // the picker used to keep showing the old artwork as chosen.
   // Backgrounds with no picture here (gradient/dots/grid/own image)
   // are named plainly instead of leaving nothing pressed.

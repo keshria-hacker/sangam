@@ -4482,9 +4482,8 @@ details.sg-panel-collapse[open] > summary{margin-bottom:var(--space-6);}
   .sg-toolbar .sg-segmented{width:100%;}
 }
 
-/* Appearance: preset gallery leads, schema rows follow. */
-.sp-list[data-category="appearance"]{display:flex; flex-direction:column;}
-.sp-list[data-category="appearance"] > :last-child{order:-1;}
+/* P51B84-SETTINGS: Appearance order is DOM order now (Design first,
+   remaining rows after) — no visual-only reorder. */
 
 /* P7-11b preferences: bubble/widescreen/background/fade/hover/collapse/
    banner/OLED/accessibility/quick-actions/ghost/trigger menu. Driven by

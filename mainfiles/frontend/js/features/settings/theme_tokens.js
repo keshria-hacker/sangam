@@ -139,7 +139,7 @@ export function renderThemeTokensSection(container) {
   wrap.className = 'sp-custom-section';
   wrap.innerHTML = `
     <h3 class="sp-section-title"><i class="fa-solid fa-palette" aria-hidden="true"></i> Design your Sangam</h3>
-    <p class="settings-hint">One place for how Sangam looks: pick a ready look, or change each part yourself. Everything applies at once, is saved for you, and can be reset to the Sangam default below. Background artwork has its own pictures just below this section.</p>
+    <p class="settings-hint">The one place for how Sangam looks: pick a ready look, or change each part yourself. Everything applies at once, is saved for you, and can be reset to the Sangam default below. Background artwork pictures are just below; a few details (your own fonts, panel sizes) follow after that.</p>
     <div data-design-groups></div>
     <div data-preset-gallery></div>
     ${disclosureHtml({ summary: 'accepted colour formats',
@@ -917,8 +917,10 @@ export function renderThemeTokensSection(container) {
 
 
   // FIX46-L: the plain grouped controls — every part of the interface
-  // in one deliberate place, beginner words first. Each control writes
-  // the same persisted setting the detailed rows below write, live.
+  // in one deliberate place, beginner words first.
+  // P51B84-SETTINGS: these are now the ONLY editors for their keys
+  // (the duplicate schema rows in Appearance/Chat/General are gone;
+  // see FRIENDLY_EDITOR_ONLY_KEYS).
   const DESIGN_GROUPS = [
     ['Mode', [['theme', 'Look', [['light', 'Paper'], ['dark', 'Ink'], ['system', 'System'], ['contrast', 'High contrast'], ['oled', 'OLED']]]]],
     ['Text', [
@@ -968,11 +970,15 @@ export function renderThemeTokensSection(container) {
       ['panelSide', 'Side panel', [['left', 'Left'], ['right', 'Right']]],
       ['artifactOpenMode', 'Files open', [['beside', 'Beside chat'], ['tab', 'Full tab']]],
       ['widescreenMode', 'Chat width', [['narrow', 'Narrow'], ['default', 'Default'], ['wide', 'Wide'], ['full', 'Full']]],
-      ['backgroundScope', 'Background shows', [['everywhere', 'Everywhere'], ['chat', 'Only in chat']]],
-      ['tabBarStyle', 'Top bar', [['transparent', 'See-through'], ['solid', 'Solid'], ['tint', 'Soft tint']]],
+      // P51B84-SETTINGS: Top bar had two editors on this page (here
+      // and the Tab bar block below, with strength + preview). The
+      // Tab bar block below is the one place.
       ['sidebarStartsOpen', 'Sidebar starts', [[true, 'Open'], [false, 'Closed']]],
       ['homeRecentChats', 'Recent chats on Home', [['3', '3'], ['5', '5'], ['8', '8']]],
       ['displayChatTitleInTab', 'Chat title in browser tab', [[true, 'Show'], [false, 'Hide']]],
+    ]],
+    ['Background', [
+      ['backgroundScope', 'Background shows', [['everywhere', 'Everywhere'], ['chat', 'Only in chat']]],
     ]],
     ['Welcome', [
       ['welcomeArt', 'Artwork', [['chalk', 'Chalk'], ['oil', 'Oil'], ['motif', 'Diya motif']]],
@@ -1005,7 +1011,7 @@ export function renderThemeTokensSection(container) {
         <span class="design-control"><label class="design-control-name" for="design-ui-scale">Interface size</label>
         <input type="range" id="design-ui-scale" data-design-ui-scale min="0.9" max="1.5" step="0.05" value="${uiScale}" class="studio-range" aria-label="Interface size">
         <span class="settings-hint" data-design-ui-scale-value>${Math.round(uiScale * 100)}%</span></span>` : ''}
-      ${label === 'Motion & comfort' ? `<span class="design-control"><label class="design-control-name" for="design-bg-strength">Background strength</label>
+      ${label === 'Background' ? `<span class="design-control"><label class="design-control-name" for="design-bg-strength">Background strength</label>
         <input type="range" id="design-bg-strength" data-design-bg-strength min="0" max="100" step="5" value="${bgPct}" class="studio-range" aria-label="Background artwork strength">
         <span class="settings-hint" data-design-bg-value>${bgPct}%</span></span>` : ''}
       </div>`).join('')}</div>`;

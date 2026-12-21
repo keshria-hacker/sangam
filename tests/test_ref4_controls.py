@@ -478,8 +478,9 @@ def test_library_capability_rows_are_read_only(page):
 
 def test_friendly_editor_only_rows_are_gone(page):
     """D-REF-15: no schema rows for customShortcuts, customThemeTokens
-    or routingCostCapUsd; the Advanced JSON block for routing/combos
-    stays; search for 'cost cap' lands on the Routes control."""
+    or routingCostCapUsd; P51B84-SETTINGS removed the Advanced JSON
+    duplicate editor for routing/combos (the friendly editor is the
+    one place); search for 'cost cap' lands on the Routes control."""
     _open_settings(page, "general")
     assert page.locator(".sp-setting-row[data-key='customShortcuts']").count() == 0
     assert page.locator(".sp-setting-row[data-key='customThemeTokens']").count() == 0
@@ -490,13 +491,9 @@ def test_friendly_editor_only_rows_are_gone(page):
     # P7-UI-2 grouped settings: routing keys live in the Routing group.
     page.locator("[data-settings-group='routing']").click()
     page.wait_for_timeout(600)
-    details = page.locator("details.advanced-section")
-    assert details.count() == 1
-    assert "Advanced: edit as JSON" in details.locator("summary").text_content()
-    details.locator("summary").click()
-    page.wait_for_timeout(400)
-    assert details.locator(".sp-setting-row[data-key='routingRules']").count() == 1
-    assert details.locator(".sp-setting-row[data-key='modelCombos']").count() == 1
+    assert page.locator(".sp-setting-row[data-key='routingRules']").count() == 0
+    assert page.locator(".sp-setting-row[data-key='modelCombos']").count() == 0
+    assert page.locator("#routeAdd").count() == 1
     # Search still finds the cost-cap editor, not a schema row.
     search = page.locator("#spSearchInput")
     search.fill("cost cap")

@@ -544,9 +544,9 @@ export function renderGatewaySection(container) {
   const wrap = document.createElement('div');
   wrap.className = 'sp-custom-section';
   wrap.innerHTML = `
-    <h3 class="sp-section-title"><i class="fa-solid fa-cloud" aria-hidden="true"></i> Smart model gateway (optional)</h3>
+    <h3 class="sp-section-title"><i class="fa-solid fa-cloud" aria-hidden="true"></i> Model gateway (optional)</h3>
     <div class="sp-section-body">
-      <p class="settings-hint">One gateway account that reaches many providers' models — Sangam auto-discovers them.</p>
+      <p class="settings-hint">One gateway account that reaches many providers' models — Sangam auto-discovers them. This is for models coming into Sangam; your Sangam key (Security) is for other tools reaching Sangam.</p>
       <div class="gateway-presets">
         <button class="btn-secondary btn-sm" type="button" data-endpoint="http://localhost:8080/v1">Local</button>
         <button class="btn-secondary btn-sm" type="button" data-endpoint="https://api.openai.com/v1">OpenAI</button>
@@ -737,7 +737,7 @@ export function renderMemorySection(container) {
   // memory browser; this Settings copy is a link there plus a collapsed
   // "Browse here" for anyone who wants it without leaving Settings.
   // The underlying browser (memory-ui.js) is unchanged, just collapsed.
-  wrap.innerHTML = `<h3 class="sp-section-title"><i class="fa-solid fa-brain" aria-hidden="true"></i> Memory</h3>
+  wrap.innerHTML = `<h3 class="sp-section-title"><i class="fa-solid fa-brain" aria-hidden="true"></i> Memories</h3>
     <div class="sp-section-body">
       <p class="settings-hint">Your saved memories live in Knowledge → Memories.</p>
       <button class="btn-secondary btn-sm" type="button" data-mem-open>Open Memories in Knowledge</button>
@@ -797,7 +797,7 @@ export function renderVoiceSection(container) {
 export function renderRoutesSection(container) {
   const wrap = document.createElement('div');
   wrap.className = 'sp-custom-section';
-  wrap.innerHTML = `<h3 class="sp-section-title"><i class="fa-solid fa-route" aria-hidden="true"></i> Routing rules</h3>
+  wrap.innerHTML = `<h3 class="sp-section-title"><i class="fa-solid fa-route" aria-hidden="true"></i> Automatic model choice</h3>
     <div class="sp-section-body" data-routes-body><p class="settings-hint">Loading…</p></div>`;
   container.appendChild(wrap);
   return import('../routing/routes.js').then((m) => {
@@ -815,8 +815,8 @@ export function renderRoutesSection(container) {
 export function renderDoctorSection(container) {
   const wrap = document.createElement('div');
   wrap.className = 'sp-custom-section';
-  wrap.innerHTML = `<h3 class="sp-section-title"><i class="fa-solid fa-stethoscope" aria-hidden="true"></i> Doctor</h3>
-    <p class="settings-hint">Checks your setup and shows fixes.</p>
+  wrap.innerHTML = `<h3 class="sp-section-title"><i class="fa-solid fa-stethoscope" aria-hidden="true"></i> Connection check</h3>
+    <p class="settings-hint">Checks your setup and shows a fix for each failure.</p>
     <div class="sp-section-body" data-doctor-body><p class="settings-hint">Loading…</p></div>`;
   container.appendChild(wrap);
   return import('../home/home.js').then((m) => {
@@ -929,7 +929,7 @@ export function renderQualityPreview(container) {
   const wrap = document.createElement('div');
   wrap.className = 'sp-custom-section';
   wrap.innerHTML = `
-    <h3 class="sp-section-title"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Writing cleanup preview</h3>
+    <h3 class="sp-section-title"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Writing cleanup</h3>
     <div class="sp-section-body">
       <textarea class="provider-key-input w-full" data-qp-input rows="5"
         placeholder="Paste AI-generated text here…" aria-label="Text to preview"></textarea>
@@ -1046,7 +1046,7 @@ export function renderPresetsSection(container) {
   const wrap = document.createElement('div');
   wrap.className = 'sp-custom-section';
   wrap.innerHTML = `
-    <h3 class="sp-section-title"><i class="fa-solid fa-layer-group" aria-hidden="true"></i> Workspace presets</h3>
+    <h3 class="sp-section-title"><i class="fa-solid fa-layer-group" aria-hidden="true"></i> Settings presets</h3>
     <p role="status" data-preset-status></p>
     <div class="sp-section-body" data-presets-body><p class="settings-hint">Loading…</p></div>`;
   container.appendChild(wrap);
@@ -1104,7 +1104,7 @@ export function renderPresetsSection(container) {
     // P43-UI36: named failure with retry in place, not a dead end.
     const body = wrap.querySelector('[data-presets-body]');
     if (!body) return;
-    body.innerHTML = '<p class="settings-hint" role="alert">Workspace presets could not load. '
+    body.innerHTML = '<p class="settings-hint" role="alert">Settings presets could not load. '
       + '<button type="button" class="btn-secondary btn-sm" data-workspace-presets-retry>Try again</button></p>';
     const retry = body.querySelector('[data-workspace-presets-retry]');
     retry?.addEventListener('click', () => {

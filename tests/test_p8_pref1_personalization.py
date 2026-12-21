@@ -191,8 +191,12 @@ def test_websearch_providers_status_no_key_leak(tmp_path, monkeypatch):
 def test_frontend_personalization_surface():
     js = (_ROOT / "mainfiles/frontend/js/features/settings/personalization_section.js").read_text(encoding="utf-8")
     for needle in ("Make Sangam yours", "Show details", "Download my data",
-                   "not a live voice conversation", "Use this device"):
+                   "Use this device"):
         assert needle in js
+    # P51B84-SETTINGS: browser voice moved to the Voice section (one
+    # voice place); the honest not-live wording moved with it.
+    voice = (_ROOT / "mainfiles/frontend/js/features/voice/voice.js").read_text(encoding="utf-8")
+    assert "not a live voice conversation" in voice
     # P9-I18N packs; P51-PERF-MOBILE lazy split: English eager in
     # i18n_catalogue.js, Urdu (and every other pack) its own module.
     i18n = (_ROOT / "mainfiles/frontend/js/shared/i18n.js").read_text(encoding="utf-8")
