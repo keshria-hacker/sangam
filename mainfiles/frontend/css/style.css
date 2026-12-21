@@ -324,10 +324,12 @@ address{font-style:normal;}
 abbr{text-decoration:none;}
 cite{font-style:normal;}
 q{quotes:none;}
-/* P51B62-C: dfn/var/samp/u UA leak closed; surfaces win. */
+/* P51B62-C: UA leak closed; surfaces win. */
 dfn,var{font-style:normal;}
 samp{font-family:var(--font-mono);}
 u{text-decoration:none;}
+/* P51B63-C: s/del/ins UA leak closed; surfaces win. */
+s,del,ins{text-decoration:none;}
 button{font-family:inherit; cursor:pointer;}
 input,select,textarea{font-family:inherit; color:inherit;}
 input,select,textarea{
