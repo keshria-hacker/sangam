@@ -746,6 +746,26 @@ function cleanBrowserDictation(raw) {
   Object.assign(nums, { thirty: '30', forty: '40', fifty: '50', sixty: '60', seventy: '70', eighty: '80', ninety: '90', hundred: '100' }); // P51B11-A
   const numRe = Object.keys(nums).join('|');
   const opRe = 'plus|minus|times|into|divided by|equals?|equal to|point|squared|cubed|factorial|percent|degrees?|to the power(?: of)?|power|sin|cos|tan|cosecant|cotangent|secant|cosec|sec|cot|log|ln|mod|modulo'; // P51B15-A // P51B11-A
+  // P51B92-B mirror: thousand/lakh/crore compounds beside a maths word.
+  const smallN = { ...enN, ...unitTens };
+  const scaleN = { hundred: 100, thousand: 1000, lakh: 100000, crore: 10000000 };
+  const wordRe = [...Object.keys(smallN), ...Object.keys(scaleN)].join('|');
+  const scaleVal = (phrase) => {
+    const words = phrase.toLowerCase().split(/\s+/).filter((w) => w !== 'and');
+    if (!words.some((w) => ['thousand', 'lakh', 'crore'].includes(w))) return null;
+    let total = 0, current = 0, lastBig = null;
+    for (const w of words) {
+      if (w in smallN) current += smallN[w];
+      else if (w === 'hundred') current = (current || 1) * 100;
+      else {
+        if (lastBig !== null && scaleN[w] >= lastBig) return null;
+        lastBig = scaleN[w]; total += (current || 1) * scaleN[w]; current = 0;
+      }
+    }
+    return total + current;
+  };
+  s = s.replace(new RegExp(`\\b((?:${wordRe})(?:\\s+(?:and\\s+)?(?:${wordRe}))*)\\s+(?=(?:${opRe})\\b)`, 'gi'), (m, ph) => { const v = scaleVal(ph); return v === null ? m : `${v} `; });
+  s = s.replace(new RegExp(`\\b(${opRe})\\s+((?:${wordRe})(?:\\s+(?:and\\s+)?(?:${wordRe}))*)\\b`, 'gi'), (m, op, ph) => { const v = scaleVal(ph); return v === null ? m : `${op} ${v}`; });
   s = s.replace(new RegExp(`\\bone hundred\\s+(?=(?:${opRe})\\b)`, 'gi'), '100 '); // P51B11-A
   // P51B91-B mirror: hundred compounds beside a maths word.
   const teenRe = 'ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen';

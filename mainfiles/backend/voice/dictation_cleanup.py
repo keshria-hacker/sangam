@@ -2135,6 +2135,62 @@ def _spelled_maths(cleaned: str) -> str:
            r"to the power(?: of)?|power|sin|cos|tan|cosecant|"
            r"cotangent|secant|cosec|sec|cot|log|ln|"  # P51B16-A
            r"mod|modulo")  # P51B11-A
+    # P51B92-B: thousand/lakh/crore compounds beside a maths
+    # word were half-joined ("five thousand minus two
+    # thousand" -> "Five thousand minus 2 thousand", "one
+    # thousand five hundred plus two hundred" -> "One
+    # thousand 500+200"). Join the whole spoken amount when
+    # a maths word touches it; no maths word, words stay
+    # ("five thousand rupees" unchanged).
+    _small = {**{w: int(v) for w, v in _nums.items()},
+              **{"thirty": 30, "forty": 40, "fifty": 50,
+                 "sixty": 60, "seventy": 70, "eighty": 80,
+                 "ninety": 90}}
+    _small.pop("hundred", None)  # scale, not a small word
+    _scales = {"hundred": 100, "thousand": 1000,
+               "lakh": 100000, "crore": 10000000}
+    _word = "|".join([*_small, *_scales])
+
+    def _scale_value(phrase):
+        words = [w for w in phrase.lower().split()
+                 if w != "and"]
+        if not any(w in ("thousand", "lakh", "crore")
+                   for w in words):
+            return None
+        total = current = 0
+        last_big = None
+        for w in words:
+            if w in _small:
+                current += _small[w]
+            elif w == "hundred":
+                current = (current or 1) * 100
+            else:
+                if last_big is not None \
+                        and _scales[w] >= last_big:
+                    return None
+                last_big = _scales[w]
+                total += (current or 1) * _scales[w]
+                current = 0
+        return total + current
+
+    def _scale_sub(m, first):
+        value = _scale_value(m.group(first))
+        if value is None:
+            return m.group(0)
+        if first == 1:
+            return f"{value} "
+        return f"{m.group(1)} {value}"
+
+    cleaned = _sub(
+        rf"\b((?:{_word})(?:\s+(?:and\s+)?(?:{_word}))*)"
+        rf"\s+(?=(?:{_op})\b)",
+        lambda m: _scale_sub(m, 1), cleaned,
+        flags=re.IGNORECASE)
+    cleaned = _sub(
+        rf"\b({_op})\s+((?:{_word})"
+        rf"(?:\s+(?:and\s+)?(?:{_word}))*)\b",
+        lambda m: _scale_sub(m, 2), cleaned,
+        flags=re.IGNORECASE)
     # P51B11-A: "one hundred percent" would land "One 100%".
     cleaned = _sub(rf"\bone hundred\s+(?=(?:{_op})\b)", "100 ",
                      cleaned, flags=re.IGNORECASE)

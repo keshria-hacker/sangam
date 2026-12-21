@@ -39,13 +39,18 @@ def _plan(text):
 
 
 def test_gst_amount_first_forms():
-    for ask in ("1000 with 18% gst", "1000 plus gst 18 percent",
-                "1000 including 18 percent gst"):
+    for ask in ("1000 with 18% gst", "1000 plus gst 18 percent"):
         plan = _plan(ask)
         assert plan and plan["command"] == "gst_calc", ask
         result = _run(ask)
         assert result["handled"] and "1180" in result["message"], (
             ask, result)
+    # P51B92-B: "including" means GST is already inside —
+    # extract it, never add it again (was gst_calc/1180).
+    plan = _plan("1000 including 18 percent gst")
+    assert plan and plan["command"] == "gst_reverse", plan
+    result = _run("1000 including 18 percent gst")
+    assert result["handled"] and "847.46" in result["message"], result
 
 
 def test_simplify_and_fraction_of_forms():
