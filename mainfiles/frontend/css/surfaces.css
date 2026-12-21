@@ -473,8 +473,8 @@
 /* Artifact preview (code): font scale from the --text-body base, line
    width as a max-width cap, contrast as a filter. Each declaration is
    invalid — and therefore ignored — while its var is unset. */
-.create-ed-preview[data-tweaks-applied] .create-code-pre{font-size:calc(var(--text-body) * var(--tweak-font-scale)); max-width:min(100%, var(--tweak-line-width));}
-.create-ed-preview[data-tweaks-applied]{filter:contrast(var(--tweak-contrast));}
+.create-ed-preview[data-tweaks-applied] .create-code-pre{font-size:calc(var(--text-body) * var(--tweak-font-scale,1)); max-width:min(100%, var(--tweak-line-width,1200px));}
+.create-ed-preview[data-tweaks-applied]{filter:contrast(var(--tweak-contrast,1));}
 /* Panel placement: beside the Mermaid preview in Create > Diagrams
    (stacks below 900px); under the preview in the artifact editor column. */
 .diagrams-preview-row{display:flex; gap:var(--space-5); align-items:flex-start; margin-top:var(--space-5);}
