@@ -283,37 +283,37 @@ body{
 }
 h1,h2,h3,h4{font-family:var(--font-display); margin:0;}
 p{margin:0;}
-/* P51B49-C: UA default leak closed; surface rules win. */
+/*P51B49-C*/
 h5,h6{margin:0;}
 figure,dl{margin:0;}
 dd{margin-inline-start:0;}
 small{font-size:var(--text-xs);}
-/* P51B50-C: UA default leak closed; surface rules win. */
+/*P51B50-C*/
 blockquote{margin:0;}
 hr{border:0; border-top:1px solid var(--border-soft); margin:0;}
 /* P51B66-C: UA leak closed; surfaces win. */
 fieldset{min-inline-size:0; border:0; margin:0; padding:0;}
-/* P51B51-C: UA default leak closed; surface rules win. */
+/*P51B51-C*/
 legend{padding:0;}
 summary{cursor:pointer;}
 pre{margin:0;}
-/* P51B52-C: UA default leak closed; surface rules win. */
+/*P51B52-C*/
 ul,ol{margin:0;}
 code,kbd{font-family:var(--font-mono);}
 table{border-collapse:collapse;}
-/* P51B53-C: UA default leak closed; surface rules win. */
+/*P51B53-C*/
 caption{text-align:start;}
 th,td{padding:0; text-align:start;}
-/* P51B54-C: UA default leak closed; surface rules win. */
+/*P51B54-C*/
 mark{background:color-mix(in srgb, var(--accent) 28%, transparent); color:inherit;}
-/* P51B55-C: UA default leak closed; surface rules win. */
+/*P51B55-C*/
 progress{accent-color:var(--accent); max-width:100%;}
-/* P51B56-C: UA default leak closed; surface rules win. */
+/*P51B56-C*/
 img,video{max-width:100%; height:auto;}
-/* P51B57-C: UA default leak closed; surface rules win. */
+/*P51B57-C*/
 canvas,iframe{max-width:100%;}
 audio{max-width:100%;}
-/* P51B58-C: UA default leak closed; surface rules win. */
+/*P51B58-C*/
 svg{max-width:100%;}
 /* P51B59-C: UA default leak closed; surface rules win. */
 meter{accent-color:var(--accent); max-width:100%;}
@@ -354,6 +354,10 @@ bdi,bdo{unicode-bidi:isolate;}
 ruby,rt,rp{font:inherit;}
 /*P51B75-C*/
 figcaption{margin:0;}
+/*P51B76-C*/
+ul,ol{padding-inline-start:var(--space-12);}
+iframe{border:0;}
+dialog::backdrop{background:rgba(0,0,0,.55);}
 input,select,textarea{
   background:var(--input-bg); border:1px solid var(--border-soft);
   border-radius:var(--radius-sm); color:var(--text-primary);
@@ -1582,7 +1586,7 @@ server auto-selected for the Code path or the artifact workspace. */
 .assistant-response ul,
 .assistant-response ol {
   margin: 0 0 var(--space-7);
-  padding-left: var(--space-12);
+  padding-inline-start: var(--space-12);
 }
 .assistant-response li {
   margin-bottom: var(--space-3);
@@ -1598,7 +1602,7 @@ server auto-selected for the Code path or the artifact workspace. */
 .assistant-response ol ul {
   margin-top: var(--space-3);
   margin-bottom: var(--space-3);
-  padding-left: var(--space-10);
+  padding-inline-start: var(--space-10);
 }
 .assistant-response ul ul { list-style-type: circle; }
 .assistant-response ul ul ul { list-style-type: square; }
