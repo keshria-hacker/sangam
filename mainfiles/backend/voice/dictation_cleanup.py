@@ -1814,6 +1814,7 @@ def _quantity_chem_pi(cleaned: str) -> str:
     # P51B62-A: hazzarr/laakhh/karorra/arrabaa/kharabbaa/neellla/padmmaa/shankkhhaa likewise (probed).
     # P51B63-A: hajjarr/laakkhha/karorrr/arrabbaa/kharrabaa/neelllaa/paddmmaa/shankhkhhaa likewise (probed).
     # P51B64-A: hajjaarr/laakhkha/karorrra/arrabbbaa/kharrabbaa/neellllaa/paddmmaaa/shankhkhhaaa likewise (probed).
+    # P51B65-A: hajjaaarr/laakhkhaa/karorrrra/arrabbbbaa/kharrabbbaa/neelllllaa/paddmmaaaa/shankhkhhaaaa likewise (probed).
     # P51B58-A: bare doubled-vowel+consonant "shaankhha"/
     # "shaankhhaa"/"paaddma"/"paaddmaa" likewise (probed).
     # P51B55-A: doubled-consonant maha "mahaashankhhaa"/
@@ -1822,14 +1823,14 @@ def _quantity_chem_pi(cleaned: str) -> str:
     # P51B51-A: trailing doubled vowel "hazaaraa"/"lakhaa"/
     # "laakhaa"/"croraa"/"karodaa"/"karoraa"/"arabaa"/"kharabaa"
     # likewise (probed words before; padmaa/shankhaa already).
-    for _scale_word, _scale in (("(?:hazaar|hazar|hazaara|hajaar|hazara|hajaara|hazaaraa|hajaaraa|hazaraa|hazzar|hajaarr|hazaarr|hazarr|hazzarr|hajjarr|hajjaarr)", 1000),
-                                ("(?:lakh|laakh|lakha|laakha|lakhaa|laakhaa|laakkha|laakkh|lakkh|lakhh|laakhha|lakhha|laakhh|laakkhha|laakhkha)", 100000),
-                                ("(?:crore|karod|karor|crora|karoda|karora|croraa|karodaa|karoraa|karodd|karodda|karorr|karorra|karorrr|karorrra)", 10000000),
-                                ("(?:arab|araab|araba|araaba|arabaa|araabaa|arrab|arraab|arabba|arraba|arrabaa|arrabbaa|arrabbbaa)", 1000000000),
-                                ("(?:kharab|kharaab|kharaba|kharaaba|kharabaa|kharaabaa|kharrab|kharraab|kharabba|kharraba|kharabbaa|kharrabaa|kharrabbaa)", 100000000000),
-                                ("(?:neel|neela|neelaa|neella|neellaa|neell|neellla|neelllaa|neellllaa)", 10000000000000),
-                                ("(?:padma|padmaa|paadma|paadmaa|paddma|paddmaa|paaddma|paaddmaa|padmma|paadmma|padmmaa|paddmmaa|paddmmaaa)", 1000000000000000),
-                                ("(?:shankh|shankha|shaankha|shaankh|shankhaa|shaankhaa|shankhha|shankhhaa|shaankhha|shaankhhaa|shankkh|shankkhha|shankkhhaa|shankhkhhaa|shankhkhhaaa)", 100000000000000000),
+    for _scale_word, _scale in (("(?:hazaar|hazar|hazaara|hajaar|hazara|hajaara|hazaaraa|hajaaraa|hazaraa|hazzar|hajaarr|hazaarr|hazarr|hazzarr|hajjarr|hajjaarr|hajjaaarr)", 1000),
+                                ("(?:lakh|laakh|lakha|laakha|lakhaa|laakhaa|laakkha|laakkh|lakkh|lakhh|laakhha|lakhha|laakhh|laakkhha|laakhkha|laakhkhaa)", 100000),
+                                ("(?:crore|karod|karor|crora|karoda|karora|croraa|karodaa|karoraa|karodd|karodda|karorr|karorra|karorrr|karorrra|karorrrra)", 10000000),
+                                ("(?:arab|araab|araba|araaba|arabaa|araabaa|arrab|arraab|arabba|arraba|arrabaa|arrabbaa|arrabbbaa|arrabbbbaa)", 1000000000),
+                                ("(?:kharab|kharaab|kharaba|kharaaba|kharabaa|kharaabaa|kharrab|kharraab|kharabba|kharraba|kharabbaa|kharrabaa|kharrabbaa|kharrabbbaa)", 100000000000),
+                                ("(?:neel|neela|neelaa|neella|neellaa|neell|neellla|neelllaa|neellllaa|neelllllaa)", 10000000000000),
+                                ("(?:padma|padmaa|paadma|paadmaa|paddma|paddmaa|paaddma|paaddmaa|padmma|paadmma|padmmaa|paddmmaa|paddmmaaa|paddmmaaaa)", 1000000000000000),
+                                ("(?:shankh|shankha|shaankha|shaankh|shankhaa|shaankhaa|shankhha|shankhhaa|shaankhha|shaankhhaa|shankkh|shankkhha|shankkhhaa|shankhkhhaa|shankhkhhaaa|shankhkhhaaaa)", 100000000000000000),
                                 ("(?:mahaashankh|mahashankh|maha shankh|maha shankha|mahashankha|mahaashankha|mahaashaankha|maha shaankha|maha shaankh|mahaa shankh|maha shaankhaa|mahaa shaankha|mahaashankhaa|mahaa shankhaa|maha shankhaa|mahaa shaankhaa|mahaashaankhaa|mahashankhaa|mahaa shankha|mahaa shaankh|mahaashaankh|mahashaankh|mahaashankhhaa|mahashankhhaa|maha shankhhaa|mahaa shankhhaa|mahaa shaankhhaa|maha shaankhhaa|mahaa shankhha|maha shankhha|mahaashaankhhaa|mahashaankhhaa|mahashaankha|mahashaankhaa|mahashankhha|maha shaankhha|mahashaankhha|mahaashankhha|mahaa shaankhha|mahaashaankhha)",
                                  10000000000000000000)):
         _frac = {"aadha": 0.5, "adha": 0.5, "paav": 0.25,
