@@ -314,6 +314,10 @@ table{border-collapse:collapse;}
    uses). Surface table rules still win. */
 caption{text-align:start;}
 th,td{padding:0; text-align:start;}
+/* P51B54-C: bare mark kept UA yellow-on-black highlight
+   (chat find/citation marks); accent tint + inherited text
+   now, citation surface rule still wins. */
+mark{background:color-mix(in srgb, var(--accent) 28%, transparent); color:inherit;}
 button{font-family:inherit; cursor:pointer;}
 input,select,textarea{font-family:inherit; color:inherit;}
 input,select,textarea{
