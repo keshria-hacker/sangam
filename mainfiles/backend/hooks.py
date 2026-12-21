@@ -37,13 +37,13 @@ import json
 import logging
 import re
 import subprocess
-import sys
 import time
 from dataclasses import dataclass
 from datetime import datetime, UTC
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 
+from .python_child import module_argv
 from .response_events import redact_secrets
 
 logger = logging.getLogger(__name__)
@@ -337,7 +337,7 @@ def run_stop_checks(touched_files: list[str],
         if path.suffix == ".py" and path.is_file():
             try:
                 proc = subprocess.run(
-                    [sys.executable, "-m", "py_compile", str(path)],
+                    module_argv("py_compile", [str(path)]),
                     capture_output=True, text=True,
                     timeout=min(30.0, remaining))
                 if proc.returncode == 0:

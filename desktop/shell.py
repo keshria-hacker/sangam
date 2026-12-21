@@ -84,6 +84,12 @@ MIN_HEIGHT = 560
 READY_TIMEOUT_SECONDS = 180.0  # cold start is import-bound (start.py)
 BACKEND_FLAG = "--sangam-backend"  # internal: frozen exe re-invokes itself
 SANDBOX_FLAG = "--sangam-sandbox"  # internal: code-Run sandbox child
+# P51B92-D internal Python children: frozen sys.executable is
+# Sangam.exe, not Python, so backend script/module/-c spawns
+# re-invoke this program (backend/python_child.py builds argv).
+RUN_SCRIPT_FLAG = "--sangam-run-script"
+RUN_MODULE_FLAG = "--sangam-run-module"
+RUN_CODE_FLAG = "--sangam-run-code"
 
 
 # ---------------------------------------------------------------- paths
@@ -4289,8 +4295,66 @@ def _webview2_runtime_present(env=None, *, platform: str | None = None,
     return False if probed else None
 
 
+def _child_exit_code(exc: SystemExit) -> int:
+    """Python's own rule: None -> 0, int -> itself, else print + 1."""
+    if exc.code is None:
+        return 0
+    if isinstance(exc.code, int):
+        return exc.code
+    print(exc.code, file=sys.stderr)
+    return 1
+
+
+def run_python_child(argv: list[str]) -> int:
+    """--sangam-run-script/-module/-code: this program as Python.
+
+    P51B92-D: frozen, backend spawns of [sys.executable, script],
+    -m py_compile and -I -c all died in the shell argparse (exit
+    2, code never ran). Behaviour mirrors the interpreter forms:
+    sys.argv as Python sets it, script dir first on sys.path,
+    traceback on stderr + exit 1 on error, SystemExit honoured.
+    No window, no dialog: the parent captures stdout/stderr.
+    """
+    flag, rest = argv[0], list(argv[1:])
+    if not rest:
+        print(f"Sangam: {flag} needs a target", file=sys.stderr)
+        return 2
+    target, args = rest[0], rest[1:]
+    if args and args[0] == "--":
+        args = args[1:]
+    import runpy  # noqa: PLC0415 - child-mode only
+    import traceback  # noqa: PLC0415 - child-mode only
+
+    try:
+        if flag == RUN_SCRIPT_FLAG:
+            sys.argv = [target, *args]
+            script_dir = str(Path(target).resolve().parent)
+            if script_dir not in sys.path:
+                sys.path.insert(0, script_dir)
+            runpy.run_path(target, run_name="__main__")
+        elif flag == RUN_MODULE_FLAG:
+            sys.argv = [target, *args]
+            runpy.run_module(target, run_name="__main__",
+                             alter_sys=True)
+        else:  # RUN_CODE_FLAG
+            sys.argv = ["-c", *args]
+            exec(compile(target, "<string>", "exec"),  # noqa: S102
+                 {"__name__": "__main__", "__builtins__": __builtins__})
+    except SystemExit as exc:
+        return _child_exit_code(exc)
+    except KeyboardInterrupt:
+        return 130
+    except BaseException:  # noqa: BLE001 - interpreter-style report
+        traceback.print_exc()
+        return 1
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911 - one launch sequence
     argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] in (RUN_SCRIPT_FLAG, RUN_MODULE_FLAG,
+                            RUN_CODE_FLAG):
+        return run_python_child(argv)
     if argv and argv[0] == SANDBOX_FLAG:
         # Code-Run sandbox child: exec the backend's child runner
         # (same protocol as `python -I -c` in a checkout). A runner
@@ -4385,6 +4449,8 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
               "belongs, a folder where a file belongs) are moved "
               "aside preserved, never deleted, so Sangam can "
               "still open.")
+        print("Python code run: this program runs scripts itself "
+              "when packaged (no separate Python needed).")
         print("Browser will NOT open; Sangam shows in its own window.")
         return 0
 

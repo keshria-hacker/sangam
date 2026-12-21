@@ -5,7 +5,6 @@ import asyncio
 import contextvars
 import json
 import os
-import sys
 import tempfile
 import uuid
 from pathlib import Path
@@ -25,6 +24,7 @@ from backend.motion_explainer import (
     validate_steps,
 )
 from ..config import settings
+from ..python_child import script_argv
 from ..feature_flags import is_enabled
 from .calculator import arithmetic_tool
 from .feature_tools import FEATURE_TOOLS
@@ -303,7 +303,7 @@ async def execute_code_handler(code: str, language: str = "python", timeout: int
     try:
         # Run with restricted environment, working directory set to workspace root
         proc = await asyncio.create_subprocess_exec(
-            sys.executable, temp_path,
+            *script_argv(temp_path),  # frozen: exe is not Python
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
             cwd=str(workspace_root),

@@ -44,11 +44,11 @@ import base64
 import os
 import shutil
 import subprocess
-import sys
 import tempfile
 import time
 from pathlib import Path
 
+from backend.python_child import script_argv
 from backend.skills.conformance import (
     check_agent_skills_conformance,
     scaffold_skill,
@@ -475,7 +475,7 @@ async def run_skill_script(name: str, payload: RunIn, db: AsyncSession = Depends
             "status": "approval_needed", "approval_id": approval_id,
             "script": script.name, "args": payload.args})
     if script.suffix == ".py":
-        cmd = [sys.executable, str(script)]
+        cmd = script_argv(script, args)  # frozen: exe is not Python
     elif script.suffix == ".sh":
         bash = shutil.which("bash")
         if not bash:
@@ -491,7 +491,7 @@ async def run_skill_script(name: str, payload: RunIn, db: AsyncSession = Depends
         # ticks during a 0.5 s script vs ~50 via to_thread. Same argv,
         # cwd, capture and timeout; TimeoutExpired still propagates.
         result = await asyncio.to_thread(
-            subprocess.run, cmd + args, cwd=tmp,
+            subprocess.run, cmd if script.suffix == ".py" else cmd + args, cwd=tmp,
             capture_output=True, text=True, timeout=_RUN_TIMEOUT_S)
     except subprocess.TimeoutExpired:
         raise HTTPException(500, "Script timed out") from None
