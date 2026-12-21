@@ -3993,8 +3993,12 @@ class _Evaluator:
                 prev_sum + number if number is not None else prev_sum)
             state["counts"].append(
                 prev_count + (1 if number is not None else 0))
+            # P51B87-F: a formula cell returning "" is a
+            # value COUNTA counts (COUNTBLANK counts it
+            # too — Excel's known quirk); only a truly
+            # blank cell (None) is not counted.
             state["nonempties"].append(
-                prev_nonempty + (1 if value is not None and value != "" else 0))
+                prev_nonempty + (1 if value is not None else 0))
             state["mins"].append(
                 number if number is not None
                 and (prev_min is None or number < prev_min) else prev_min)
@@ -4011,6 +4015,30 @@ class _Evaluator:
         """SUM/AVERAGE/MIN/MAX/COUNT/COUNTA/AND/OR/CONCAT over one
         range argument, with exact plain-walk semantics."""
         idx, r1, c1, r2, c2 = self._range_bounds(node, sheet_idx)
+        if name in ("COUNT", "COUNTA"):
+            # P51B87-F: COUNT ignores error cells in a
+            # reference and COUNTA counts them (verified
+            # for SUBTOTAL in P43, plain COUNT/COUNTA
+            # propagated instead). Walk tolerantly; the
+            # other aggregates keep propagating.
+            key = (name, idx, r1, c1, r2, c2)
+            if key in self._agg_cache:
+                return self._agg_cache[key]
+            total = 0
+            for row in range(r1, r2 + 1):
+                for col in range(c1, c2 + 1):
+                    try:
+                        value = self.cell_value(
+                            idx, make_ref(row, col))
+                    except _CellError:
+                        total += name == "COUNTA"
+                        continue
+                    if name == "COUNTA":
+                        total += value is not None
+                    elif _agg_number(value) is not None:
+                        total += 1
+            self._agg_cache[key] = total
+            return total
         if name in ("SUM", "AVERAGE", "MIN", "MAX", "COUNT", "COUNTA") \
                 and (c1 == c2 or r1 == r2):
             if c1 == c2:
@@ -4038,7 +4066,7 @@ class _Evaluator:
         try:
             values = self.node(node, sheet_idx)
             if name == "COUNTA":
-                result = sum(1 for v in values if v is not None and v != "")
+                result = sum(1 for v in values if v is not None)
             elif name in ("AND", "OR"):
                 vals = [_to_bool(v) for v in values if v is not None]
                 if not vals:
@@ -4473,7 +4501,20 @@ class _Evaluator:
         unchanged."""
         out = []
         for arg in args:
-            value = self.node(arg, sheet_idx)
+            if not strict and arg[0] in ("ref", "range",
+                                         "name", "spill"):
+                # P51B87-F: COUNT ignores error cells
+                # arriving through a reference (a direct
+                # error expression still propagates).
+                self._tolerant += 1
+                try:
+                    value = self.node(arg, sheet_idx)
+                except _CellError:
+                    continue
+                finally:
+                    self._tolerant -= 1
+            else:
+                value = self.node(arg, sheet_idx)
             if isinstance(value, _Lambda):
                 raise _CellError("#CALC!")
             if isinstance(value, list):
@@ -4675,15 +4716,29 @@ class _Evaluator:
                 # value; a blank cell reference is not.
                 total = 0
                 for arg in args:
-                    value = self.node(arg, sheet_idx)
+                    if arg[0] in ("ref", "range", "name",
+                                  "spill"):
+                        # P51B87-F: COUNTA counts error
+                        # cells and "" formula cells in a
+                        # reference; only truly blank
+                        # cells are not counted.
+                        self._tolerant += 1
+                        try:
+                            value = self.node(arg, sheet_idx)
+                        except _CellError:
+                            total += 1
+                            continue
+                        finally:
+                            self._tolerant -= 1
+                    else:
+                        value = self.node(arg, sheet_idx)
                     if isinstance(value, list):
                         total += sum(
                             1 for v in value
-                            if v is not None and v != "")
+                            if v is not None)
                     elif arg[0] in ("ref", "range", "name",
                                     "spill"):
-                        total += (value is not None
-                                  and value != "")
+                        total += value is not None
                     else:
                         # An omitted slot counts too
                         # (COUNTA(1,,3) is 3, P38-OFFICE).
@@ -4788,9 +4843,19 @@ class _Evaluator:
             return (total % 86400) / 86400
         if name in ("ISBLANK", "ISNUMBER", "ISTEXT") \
                 and len(args) == 1:
-            value = scalar(0)
+            try:
+                value = scalar(0)
+            except _CellError:
+                # P51B87-F: the IS family answers about
+                # an error value, it does not propagate
+                # it (ISNUMBER(MATCH(...)) is the classic
+                # pattern); ISERROR/ISNA/ISERR aside.
+                return False
             if name == "ISBLANK":
-                return value is None or value == ""
+                # Only a truly empty cell is blank; ""
+                # written or returned by a formula is
+                # text (Excel), as COUNTA("")=1 (B86-F).
+                return value is None
             if name == "ISNUMBER":
                 return isinstance(value, (int, float, date)) \
                     and not isinstance(value, bool)
@@ -6035,7 +6100,21 @@ class _Evaluator:
         if name == "COUNTBLANK":
             if len(args) != 1:
                 raise _CellError("#VALUE!")
-            return sum(1 for v in self.flat(args, sheet_idx)
+            if args[0][0] in ("ref", "range", "name",
+                              "spill"):
+                # P51B87-F: an error cell is not blank
+                # and does not propagate; a "" formula
+                # cell still counts as blank here.
+                self._tolerant += 1
+                try:
+                    values = self.flat(args, sheet_idx)
+                except _CellError:
+                    return 0
+                finally:
+                    self._tolerant -= 1
+            else:
+                values = self.flat(args, sheet_idx)
+            return sum(1 for v in values
                        if v is None or v == "")
         if name in ("LARGE", "SMALL"):
             if len(args) != 2:
@@ -8431,9 +8510,11 @@ class _Evaluator:
                 return _agg_number(value)
 
             if fn == 3:
+                # P51B87-F: as plain COUNTA, a ""
+                # formula cell counts.
                 return sum(
                     1 for value, _direct in entries
-                    if value is not None and value != "")
+                    if value is not None)
             nums = [n for entry in entries
                     if (n := entry_number(entry))
                     is not None]
@@ -11791,11 +11872,18 @@ class _Evaluator:
                 if isinstance(value, str):
                     return 2
                 return 1
-            value = scalar(0)
-            if name == "ISLOGICAL":
-                return isinstance(value, bool)
-            if name == "ISNONTEXT":
+            if name in ("ISLOGICAL", "ISNONTEXT"):
+                try:
+                    value = scalar(0)
+                except _CellError:
+                    # P51B87-F: an error is not logical
+                    # and is not text (Excel ISNONTEXT
+                    # of #N/A is TRUE).
+                    return name == "ISNONTEXT"
+                if name == "ISLOGICAL":
+                    return isinstance(value, bool)
                 return not isinstance(value, str)
+            value = scalar(0)
             if name == "T":
                 return value if isinstance(value, str) else ""
             # N: a date reads as its Excel serial number.

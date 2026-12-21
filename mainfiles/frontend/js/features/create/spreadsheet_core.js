@@ -2959,8 +2959,10 @@ class Evaluator {
       const last = (arr, dflt) => (arr.length ? arr[arr.length - 1] : dflt);
       state.sums.push(last(state.sums, 0) + (number !== null ? number : 0));
       state.counts.push(last(state.counts, 0) + (number !== null ? 1 : 0));
+      // P51B87-F: a "" formula cell is a value COUNTA
+      // counts; only truly blank (null) is not.
       state.nonempties.push(last(state.nonempties, 0)
-        + (value !== null && value !== '' ? 1 : 0));
+        + (value !== null && value !== undefined ? 1 : 0));
       const prevMin = last(state.mins, null);
       const prevMax = last(state.maxs, null);
       state.mins.push(number !== null && (prevMin === null || number < prevMin) ? number : prevMin);
@@ -2972,6 +2974,31 @@ class Evaluator {
   }
   rangeAggregate(name, node, sheetIdx) {
     const { idx, r1, c1, r2, c2 } = this.rangeBounds(node, sheetIdx);
+    if (name === 'COUNT' || name === 'COUNTA') {
+      // P51B87-F: COUNT ignores error cells in a
+      // reference, COUNTA counts them (SUBTOTAL already
+      // did, P43); other aggregates keep propagating.
+      const key = `${name}:${idx}:${r1}:${c1}:${r2}:${c2}`;
+      if (this.aggCache.has(key)) return this.aggCache.get(key);
+      let total = 0;
+      for (let row = r1; row <= r2; row += 1) {
+        for (let col = c1; col <= c2; col += 1) {
+          let value;
+          try {
+            value = this.cellValue(idx, makeRef(row, col));
+          } catch (err) {
+            if (!(err instanceof CellError)) throw err;
+            if (name === 'COUNTA') total += 1;
+            continue;
+          }
+          if (name === 'COUNTA') {
+            if (value !== null && value !== undefined) total += 1;
+          } else if (aggNumber(value) !== null) total += 1;
+        }
+      }
+      this.aggCache.set(key, total);
+      return total;
+    }
     if (['SUM', 'AVERAGE', 'MIN', 'MAX', 'COUNT', 'COUNTA'].includes(name)
         && (c1 === c2 || r1 === r2)) {
       const { state, i } = c1 === c2
@@ -2994,7 +3021,8 @@ class Evaluator {
       const values = this.node(node, sheetIdx);
       let result;
       if (name === 'COUNTA') {
-        result = values.filter((v) => v !== null && v !== '').length;
+        result = values.filter(
+          (v) => v !== null && v !== undefined).length;
       } else if (name === 'AND' || name === 'OR') {
         const vals = values.filter((v) => v !== null).map(toBool);
         if (!vals.length) throw new CellError('#VALUE!');
@@ -4388,7 +4416,23 @@ class Evaluator {
     }
     if (name === 'COUNTBLANK') {
       if (args.length !== 1) throw new CellError('#VALUE!');
-      return this.flat(args, sheetIdx)
+      let values;
+      if (['ref', 'range', 'name', 'spill'].includes(args[0].k)) {
+        // P51B87-F: an error cell is not blank and does
+        // not propagate; a "" formula cell still counts.
+        this.tolerant += 1;
+        try {
+          values = this.flat(args, sheetIdx);
+        } catch (err) {
+          if (!(err instanceof CellError)) throw err;
+          return 0;
+        } finally {
+          this.tolerant -= 1;
+        }
+      } else {
+        values = this.flat(args, sheetIdx);
+      }
+      return values
         .filter((v) => v === null || v === undefined || v === '').length;
     }
     if (name === 'LARGE' || name === 'SMALL') {
@@ -6602,8 +6646,9 @@ class Evaluator {
         return aggNumber(value);
       };
       if (fn === 3) {
+        // P51B87-F: as plain COUNTA, a "" formula cell counts.
         return entries.filter(([value]) => value !== null
-          && value !== undefined && value !== '').length;
+          && value !== undefined).length;
       }
       const nums = entries.map(entryNumber)
         .filter((v) => v !== null);
@@ -9809,9 +9854,19 @@ class Evaluator {
         if (typeof value === 'string') return 2;
         return 1;
       }
+      if (name === 'ISLOGICAL' || name === 'ISNONTEXT') {
+        let value;
+        try {
+          value = scalar(0);
+        } catch (err) {
+          // P51B87-F: an error is not logical, not text.
+          if (err instanceof CellError) return name === 'ISNONTEXT';
+          throw err;
+        }
+        if (name === 'ISLOGICAL') return typeof value === 'boolean';
+        return typeof value !== 'string';
+      }
       const value = scalar(0);
-      if (name === 'ISLOGICAL') return typeof value === 'boolean';
-      if (name === 'ISNONTEXT') return typeof value !== 'string';
       if (name === 'T') {
         return typeof value === 'string' ? value : '';
       }
@@ -10475,7 +10530,22 @@ class Evaluator {
     // booleans and text are ignored as before.
     const out = [];
     for (const arg of args) {
-      const value = this.node(arg, sheetIdx);
+      let value;
+      if (!strict && ['ref', 'range', 'name', 'spill'].includes(arg.k)) {
+        // P51B87-F: COUNT ignores error cells arriving
+        // through a reference; a direct error propagates.
+        this.tolerant += 1;
+        try {
+          value = this.node(arg, sheetIdx);
+        } catch (err) {
+          if (!(err instanceof CellError)) throw err;
+          continue;
+        } finally {
+          this.tolerant -= 1;
+        }
+      } else {
+        value = this.node(arg, sheetIdx);
+      }
       if (value instanceof LambdaValue) throw new CellError('#CALC!');
       if (Array.isArray(value)) {
         for (const item of value) {
@@ -10656,13 +10726,28 @@ class Evaluator {
         // string is a value; a blank reference is not.
         let total = 0;
         for (const arg of args) {
-          const value = this.node(arg, sheetIdx);
+          let value;
+          if (['ref', 'range', 'name', 'spill'].includes(arg.k)) {
+            // P51B87-F: COUNTA counts error cells and ""
+            // formula cells in a reference.
+            this.tolerant += 1;
+            try {
+              value = this.node(arg, sheetIdx);
+            } catch (err) {
+              if (!(err instanceof CellError)) throw err;
+              total += 1;
+              continue;
+            } finally {
+              this.tolerant -= 1;
+            }
+          } else {
+            value = this.node(arg, sheetIdx);
+          }
           if (Array.isArray(value)) {
             total += value.filter(
-              (v) => v !== null && v !== undefined && v !== '').length;
+              (v) => v !== null && v !== undefined).length;
           } else if (['ref', 'range', 'name', 'spill'].includes(arg.k)) {
-            total += (value !== null && value !== undefined
-              && value !== '') ? 1 : 0;
+            total += (value !== null && value !== undefined) ? 1 : 0;
           } else total += 1; // omitted slot counts (P38)
         }
         return total;
@@ -10749,9 +10834,18 @@ class Evaluator {
     }
     if (['ISBLANK', 'ISNUMBER', 'ISTEXT'].includes(name)
       && args.length === 1) {
-      const value = scalar(0);
+      let value;
+      try {
+        value = scalar(0);
+      } catch (err) {
+        // P51B87-F: the IS family answers about an error
+        // value, it does not propagate it.
+        if (err instanceof CellError) return false;
+        throw err;
+      }
       if (name === 'ISBLANK') {
-        return value === null || value === undefined || value === '';
+        // Only a truly empty cell is blank; "" is text.
+        return value === null || value === undefined;
       }
       if (name === 'ISNUMBER') {
         return typeof value === 'number' || value instanceof Date;
