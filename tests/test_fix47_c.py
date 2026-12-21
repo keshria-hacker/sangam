@@ -76,8 +76,15 @@ def test_personalization_named_add_and_disabled_reasons():
     assert ">Add to Start here</button>" in js
     assert 'disabled title="Start here holds 10 at most' in js
     assert 'disabled title="Every feature is already in Start here"' in js
-    assert 'disabled title="This browser does not offer reading aloud"' in js
-    assert 'disabled title="This browser does not offer voice typing"' in js
+    # P51B90-C: voice test buttons moved to Settings > Voice
+    # (P51B84 one-place dedup); not disabled, a click says why in
+    # the aria-live output line instead.
+    voice = _read("js/features/voice/voice.js")
+    assert "data-voice-tts-test>Hear a test sentence</button>" in voice
+    assert "data-voice-stt-test>Try voice typing</button>" in voice
+    assert "data-voice-browser-out aria-live" in voice
+    assert "'This browser does not offer reading aloud.'" in voice
+    assert "'This browser does not offer voice typing.'" in voice
 
 
 def test_empty_group_episode_selects_say_so():

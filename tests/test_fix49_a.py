@@ -30,7 +30,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 CSS = (ROOT / "mainfiles/frontend/css/style.css").read_text()
-BLOCK = CSS.split("/* FIX49-A:", 1)[1]
+BLOCK = CSS.split("/* FIX49-A:", 1)[1].split("/* FIX50-A:", 1)[0]  # own section only (P51B90-C)
 
 
 def test_design_lanes_stack_at_intermediate_widths():
@@ -44,7 +44,7 @@ def test_design_lanes_stack_at_intermediate_widths():
 def test_short_height_welcome_fits_above_composer():
     assert "@media (max-height:560px)" in BLOCK
     assert ".welcome-mark{display:none;}" in BLOCK
-    assert ".welcome-screen h1{font-size:24px;" in BLOCK
+    assert ".welcome-screen h1{font-size:var(--text-display);" in BLOCK  # --text-display = calc(24px*var(--u))
     assert ".welcome-keyhints{display:none;}" in BLOCK
     assert "@media (min-width:641px) and (max-height:560px)" in BLOCK
     assert ".suggestion-grid{grid-template-columns:repeat(4,1fr);}" in BLOCK

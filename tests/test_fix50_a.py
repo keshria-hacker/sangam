@@ -25,7 +25,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 CSS = (ROOT / "mainfiles/frontend/css/style.css").read_text()
-BLOCK = CSS.split("/* FIX50-A:", 1)[1]
+BLOCK = CSS.split("/* FIX50-A:", 1)[1].split("/* P51B6-C", 1)[0]  # own section only (P51B90-C)
 
 
 def test_phone_more_popover_panel_grows_and_tune_wraps():
@@ -50,7 +50,7 @@ def test_coarse_menu_target_floors():
 
 def test_task_list_single_marker_hanging_indent():
     assert '.assistant-response li:has(>input[type="checkbox"]){' in BLOCK
-    assert "list-style:none;position:relative;padding-inline-start:26px;}" in BLOCK
+    assert "list-style:none;position:relative;padding-inline-start:var(--space-13);}" in BLOCK  # --space-13 = calc(26px*var(--u))
     assert '.assistant-response li>input[type="checkbox"]{' in BLOCK
     assert "position:absolute;inset-inline-start:0;top:.32em;margin:0;" in BLOCK
 
