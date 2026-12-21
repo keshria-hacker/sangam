@@ -5,7 +5,8 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 def test_default_leak_closed():
     css=(ROOT/"mainfiles/frontend/css/style.css").read_text()
-    for kept in ("h5,h6{margin:0;}","figure,dl{margin:0;}",
+    for kept in ("h1,h2,h3,h4,h5,h6{font-family:var(--font-display);margin:0;",
+                 "figure,dl{margin:0;}",
                  "dd{margin-inline-start:0;}",
                  "small{font-size:var(--text-xs);}",
                  ".tune-help dl{margin:",".analytics-usage dd{"):

@@ -34,7 +34,8 @@ def test_blockquote_logical_both_layers():
 
 
 def test_bare_element_ua_defaults():
-    assert "button{background:transparent;border:0;}" in CSS
+    assert ("button{background:transparent;border:0;"
+            "padding:var(--space-px) var(--space-3);}") in CSS
     assert "button{font:inherit; color:inherit; cursor:pointer;}" in CSS
     assert "pre{font-family:var(--font-mono);}" in CSS
     assert "pre{margin:0;}" in CSS  # earlier rule kept
