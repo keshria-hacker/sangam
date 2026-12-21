@@ -318,6 +318,10 @@ th,td{padding:0; text-align:start;}
    (chat find/citation marks); accent tint + inherited text
    now, citation surface rule still wins. */
 mark{background:color-mix(in srgb, var(--accent) 28%, transparent); color:inherit;}
+/* P51B55-C: bare progress (2 uses) kept UA fixed 160px width
+   + default accent, can overflow narrow run rows; token
+   accent + capped width now. Surface rules still win. */
+progress{accent-color:var(--accent); max-width:100%;}
 button{font-family:inherit; cursor:pointer;}
 input,select,textarea{font-family:inherit; color:inherit;}
 input,select,textarea{
