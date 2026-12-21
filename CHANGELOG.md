@@ -1,5 +1,8 @@
 # Sangam changelog
 
+## Phase 51 batch 74 (2026-12-21, no ZIP — deadline 2026-12-21 18:00 IST)
+A-G: hajjaaaaaaaaaaarrrrrrrrrrr/laakhkhaaaaaaaaaaa/karorrrraaaaaaaaaa/arrabbbbaaaaaaaaaaa/kharrabbbbaaaaaaaaaaa/neelllllaaaaaaaaaaa/paddmmaaaaaaaaaaaaa/shankhkhhaaaaaaaaaaaaa dictation variants (mirror byte-checked), plain connected-tool words, ruby/rt/rp default leak closed + first-load reclaim, garbage env/free_fn/tmp shell guard, PushAssist/Pushnami/PushOwl/FoxPush/Pushly POSTs ask, 122 docs re-based, verification probe 12/14 (snake 1/3 compiles, finish=stop x3). Tabs 368 PASS 0 FAIL, journeys 14/14, frozen fresh-copy first-open re-proved. First-load 453,800/455,000 (1,200B headroom). Counts 729/4/0.
+
 ## Phase 51 batch 73 (2026-12-21, no ZIP — deadline 2026-12-21 18:00 IST)
 A-G: hajjaaaaaaaaaarrrrrrrrrr/laakhkhaaaaaaaaaa/karorrrraaaaaaaaa/arrabbbbaaaaaaaaaa/kharrabbbbaaaaaaaaaa/neelllllaaaaaaaaaa/paddmmaaaaaaaaaaaa/shankhkhhaaaaaaaaaaaa dictation variants (mirror byte-checked), plain saved-approach words, bdi/bdo default leak closed + first-load reclaim, garbage frozen shell guard, PushAlert/Batch/PushBots/Pushpad/NotifyVisitors POSTs ask, 122 docs re-based, verification probe 14/14 (snake 3/3 compiles, finish=stop x3). Tabs 368 PASS 0 FAIL, journeys 14/14, frozen fresh-copy first-open re-proved. First-load 453,788/455,000 (1,212B headroom). Counts 729/4/0.
 
