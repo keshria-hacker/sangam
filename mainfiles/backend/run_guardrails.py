@@ -2701,6 +2701,28 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "Sending Stripe payment-confirmation/billing-portal "
         "data out — confirm first.",
     ),
+    (
+        # P51B53-E: Stripe credit_balance_transactions,
+        # invoiceitems, invoice_rendering_templates, credit_notes,
+        # customer_sessions, ephemeral_keys, setup_attempts,
+        # capabilities, persons, file_links and balance_settings
+        # POSTs were allow (probed) — they move billing value /
+        # mint sessions and keys. Reads stay allowed.
+        "shell-guard/message-spend-b53",
+        re.compile(
+            r"\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"api\.stripe\.com/[^;&|]*/"
+            r"(?:credit_balance_transactions|invoiceitems|invoice_rendering_templates|credit_notes|customer_sessions|ephemeral_keys|setup_attempts|capabilities|persons|file_links|balance_settings)"
+            r"(?:/[^;&|]*)?\b"
+            r"[^;&|]*(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)[^;&|]*"
+            r"api\.stripe\.com/[^;&|]*/"
+            r"(?:credit_balance_transactions|invoiceitems|invoice_rendering_templates|credit_notes|customer_sessions|ephemeral_keys|setup_attempts|capabilities|persons|file_links|balance_settings)"
+            r"(?:/[^;&|]*)?\b"),
+        "Sending Stripe billing/session data out "
+        "— confirm first.",
+    ),
 ]
 
 # P51B2-C: safe mentions (one echo/grep/cat segment, no
