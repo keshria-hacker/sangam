@@ -340,12 +340,14 @@ dialog{color:inherit; background:var(--bg-elevated); border:1px solid var(--bord
 button{font:inherit; color:inherit; cursor:pointer;}
 /* P51B68-C: UA leak closed; surfaces win. */
 input,select,textarea{font:inherit; color:inherit;}
-/* P51B69-C: UA leak closed; surfaces win. */
+/*P51B69-C*/
 object,embed{max-width:100%;}
 /*P51B70-C*/
 option,optgroup{font:inherit; color:inherit;}
 /*P51B71-C*/
 picture{max-width:100%;}
+/*P51B72-C*/
+search,hgroup{display:block; margin:0;}
 input,select,textarea{
   background:var(--input-bg); border:1px solid var(--border-soft);
   border-radius:var(--radius-sm); color:var(--text-primary);
