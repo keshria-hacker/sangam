@@ -503,6 +503,10 @@ def ensure_data_dirs(root: Path) -> Path:
     # definition, never the checkout's OS user-data folder — a
     # future non-frozen caller must not silently create the
     # layout in the wrong home.
+    if isinstance(root, str):  # P51B53-D garbage root raised
+        root = Path(root)
+    elif not isinstance(root, Path):  # P51B53-D garbage raised
+        root = app_root()
     data = data_home(root, frozen=True)
     for sub in ("history", "uploads", "models", "workspace", "logs"):
         (data / sub).mkdir(parents=True, exist_ok=True)
@@ -518,6 +522,10 @@ def ensure_master_key(root: Path, *, frozen: bool | None = None) -> Path:
     provider keys become unreadable. A fresh Fernet key is 32 random
     bytes urlsafe-base64 (stdlib only, like start.py).
     """
+    if isinstance(root, str):  # P51B53-D garbage root raised
+        root = Path(root)
+    elif not isinstance(root, Path):  # P51B53-D garbage raised
+        root = app_root()
     frozen = is_frozen() if frozen is None else frozen
     env_file = root / ".env"
     example = root / ".env.example"
