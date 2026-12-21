@@ -608,6 +608,12 @@ const SEARCH_SYNONYMS = {
   private: ['privacy'],
   password: ['profile'], avatar: ['profile'],
   wallpaper: ['background', 'artwork'],
+  dictation: ['dictated', 'typing', 'speech'],
+  dictate: ['dictated', 'typing', 'speech'],
+  audio: ['sound'], internet: ['web'], online: ['web'],
+  zoom: ['font', 'size', 'scale'], apikey: ['api'],
+  mute: ['notification', 'sound'], volume: ['sound'],
+  rate: ['speech', 'speed'],
 };
 
 const SEARCH_FILLER = new Set(['about', 'the', 'a', 'an', 'to', 'of',
