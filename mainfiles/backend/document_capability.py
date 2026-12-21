@@ -261,7 +261,7 @@ _HINDI_RUPEE = r"(?:रुपये|रुपए|रुपया|रूपये
 # nothing while "500 rupees" / "500 रुपये" worked, and paise
 # amounts ("500 paise", "50 पैसे", "500 rupees 50 paise" —
 # which kept only the rupee part) were invisible/truncated.
-_ROMAN_RUPEE = r"(?:rupees?|rupaye|rupya|rupay)"
+_ROMAN_RUPEE = r"(?:rupees?|rupaye|rupaya|rupaiya|rupya|rupay)"
 _PAISE = r"(?:paise|paisa|पैसे|पैसा)"
 _MONEY_RE = re.compile(
     r"(?<![0-9A-Za-z.])" + _AMOUNT + r"\s?(?:" + _ROMAN_RUPEE + r"|"
@@ -280,9 +280,11 @@ _MONEY_RE = re.compile(
     r"(?:\s?(?:lakh|lakhs|crore|crores|arab|kharab|neel|padma|shankh|millions?|billions?|trillions?|hazaar|hazar|thousand|hundred|k)"
     r"(?:\s?(?:" + _ROMAN_RUPEE + r"|INR))?"
     r"|\s?" + _HINDI_SCALE + r"(?:\s?" + _HINDI_RUPEE + r")?"
-    r"|\s?" + _HINDI_RUPEE + r")?(?![A-Za-z0-9])"
+    r"|\s?" + _HINDI_RUPEE + r")?(?:\s*/-)?"
+    r"(?:\s*(?:only|matra|मात्र))?(?![A-Za-z0-9])"
     r"|(?<![0-9A-Za-z.])" + _AMOUNT + r"\s?(?:USD|EUR|GBP|INR|Rs\.?|" + _ROMAN_RUPEE
-    + r"|dollars?|euros?|pounds?)(?:\s+(?:only|matra|मात्र))?\b"
+    + r"|dollars?|euros?|pounds?)(?:\s*/-)?"
+    r"(?:\s*(?:only|matra|मात्र))?(?![A-Za-z0-9])"
     r"|(?<![0-9A-Za-z.])" + _AMOUNT + r"\s?k\s+(?:" + _ROMAN_RUPEE
     + r"|INR|" + _HINDI_RUPEE + r")\b"
     # P51B14-B: "1.5 hazaar rupaye" extracted as nothing
@@ -291,15 +293,17 @@ _MONEY_RE = re.compile(
     # typed text / #VALUE! in Analyze/the sheet, while
     # "INR 1.5 lakh" counted whole everywhere.
     r"|(?<![0-9A-Za-z.])(?:\d+(?:\.\d+)?|\.\d+)\s?(?:lakh|lakhs|crore|crores|arab|kharab|neel|padma|shankh|hazaar|hazar)"
-    r"(?:\s?(?:" + _ROMAN_RUPEE + r"|INR|dollars?|euros?|pounds?))?\b"
+    r"(?:\s?(?:" + _ROMAN_RUPEE + r"|INR|dollars?|euros?|pounds?))?"
+    r"(?:\s*/-)?(?![A-Za-z0-9])"
     # million/billion/trillion are plain quantities too
     # ("2 million people"), so those need a currency word.
     r"|(?<![0-9A-Za-z.])(?:\d+(?:\.\d+)?|\.\d+)\s?(?:millions?|billions?|trillions?)\s"
-    r"(?:" + _ROMAN_RUPEE + r"|INR|dollars?|euros?|pounds?)\b"
+    r"(?:" + _ROMAN_RUPEE + r"|INR|dollars?|euros?|pounds?)"
+    r"(?:\s*/-)?(?![A-Za-z0-9])"
     # thousand/hundred are plain quantities too ("5 hundred
     # people"), so those need the rupee word.
     r"|(?<![0-9A-Za-z.])(?:\d+(?:\.\d+)?|\.\d+)\s?(?:thousand|hundred)\s" + _ROMAN_RUPEE
-    + r"\b"
+    + r"(?:\s*/-)?(?![A-Za-z0-9])"
     r"|रु\.?\s?" + _AMOUNT +
     r"(?:\s?" + _HINDI_SCALE + r")?(?:\s?" + _HINDI_RUPEE + r")?"
     r"|" + _AMOUNT + r"\s?" + _HINDI_SCALE +
@@ -311,14 +315,18 @@ _MONEY_RE = re.compile(
     # sheet already read it as the amount it plainly is.
     # P51B16-B: "500/- rupaye" kept only "500/-" here and
     # typed text / #VALUE! in Analyze/the sheet.
-    r"|(?<![0-9A-Za-z.])" + _AMOUNT + r"/-(?:\s?(?:" + _HINDI_RUPEE
-    + r"|" + _ROMAN_RUPEE + r"))?"
+    # P51B90-B: "500 /- rupees" extracted as nothing and
+    # "₹500/-" / "500 rupees/-" kept only part of the amount.
+    r"|(?<![0-9A-Za-z.])" + _AMOUNT + r"\s?/-(?:\s?(?:" + _HINDI_RUPEE
+    + r"|" + _ROMAN_RUPEE + r"))?(?:\s*(?:only|matra|मात्र))?"
+    r"(?![A-Za-z0-9])"
     r"|" + _HINDI_RUPEE + r"\s?" + _AMOUNT + r"/-"
     # P51B11-B: "रुपया 500" / "रूपये 500" (rupee word first,
     # no invoice slash) extracted as nothing.
     r"|" + _HINDI_RUPEE + r"\s?" + _AMOUNT +
     r"(?:\s?" + _HINDI_SCALE + r")?"
-    r"|\b" + _ROMAN_RUPEE + r"\s" + _AMOUNT + r"\b"
+    r"|\b" + _ROMAN_RUPEE + r"\s" + _AMOUNT
+    + r"(?:\s*/-)?(?:\s*(?:only|matra|मात्र))?(?![A-Za-z0-9])"
     # P51B15-B: digit parts joined by and/aur ("1 lakh and
     # 50 thousand rupees") split into two amounts.
     r"|(?<![0-9A-Za-z.])" + _AMOUNT
@@ -908,12 +916,12 @@ def _money_spans(text: str) -> list[tuple[int, int, str]]:
             joined = bool(re.fullmatch(
                 r"\s+(?:and|aur|और)\s+", gap, re.IGNORECASE)) \
                 and bool(re.search(
-                    r"(?:rupees?|rupaye|रुपये|रुपए)$", value,
+                    r"(?:rupees?|rupaye|rupaya|rupaiya|रुपये|रुपए)$", value,
                     re.IGNORECASE))
             if ((gap and not gap.strip() or joined)
                     and rank(p_value) > rank(value) > 0
                     and not re.search(
-                        r"(?:rupees?|rupaye|रुपये|रुपए|only|मात्र)$",
+                        r"(?:rupees?|rupaye|rupaya|rupaiya|रुपये|रुपए|only|मात्र)$",
                         p_value, re.IGNORECASE)):
                 merged[-1] = (p_start, end,
                               (text or "")[p_start:end])
@@ -943,7 +951,7 @@ def _money_spans(text: str) -> list[tuple[int, int, str]]:
         tail = re.match(
             r"\s+(?:ka|का)\s+" + _frac_words
             + r"(?:\s+(?:hissa|हिस्सा))?"
-            r"(?:\s+(?:rupees?|rupaye|रुपये|रुपए))?"
+            r"(?:\s+(?:rupees?|rupaye|rupaya|rupaiya|रुपये|रुपए))?"
             # \b fails after a Devanagari vowel sign.
             r"(?![a-z\u0900-\u097f])",
             (text or "")[end:], re.IGNORECASE)
@@ -966,10 +974,10 @@ def _money_spans(text: str) -> list[tuple[int, int, str]]:
     for start, end, value in merged:
         tail = re.match(
             r"\s+(?:\d[\d,]*(?:\.\d+)?|[a-z]+)\s+thousand"
-            r"(?:\s+(?:rupees?|rupaye))?\b",
+            r"(?:\s+(?:rupees?|rupaye|rupaya|rupaiya))?\b",
             (text or "")[end:], re.IGNORECASE)
         if tail and rank(value) > 1_000 and not re.search(
-                r"(?:rupees?|rupaye|रुपये|रुपए|only|मात्र)$",
+                r"(?:rupees?|rupaye|rupaya|rupaiya|रुपये|रुपए|only|मात्र)$",
                 value, re.IGNORECASE):
             end = end + tail.end()
             value = (text or "")[start:end]

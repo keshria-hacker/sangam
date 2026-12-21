@@ -790,8 +790,9 @@ function cleanBrowserDictation(raw) {
     [/(?<=\d)\s+plus(?: sign)?\s+(?=\d)/gi, '+'],
     [/(?<=\d)\s+minus\s+(?=\d)/gi, '-'],
     [/(?<=\d)\s+percent(?: sign)?\b/gi, '%'],
-    [/\bdollar sign\s+(?=\d)/gi, '$'], [/\brupee sign\s+(?=\d)/gi, '₹'],
-    [/\beuro sign\s+(?=\d)/gi, '€'], [/\bpound sign\s+(?=\d)/gi, '£'],
+    // P51B90-B mirror: plural/symbol sign forms.
+    [/\bdollars? (?:sign|symbol)\s+(?=\d)/gi, '$'], [/\brupees? (?:sign|symbol)\s+(?=\d)/gi, '₹'],
+    [/\beuros? (?:sign|symbol)\s+(?=\d)/gi, '€'], [/\bpounds? (?:sign|symbol)\s+(?=\d)/gi, '£'],
     [/(?<=\d)\s+(?:times|multiplied by)\s+(?=\d)/gi, '×'],
     [/(?<=\d)\s+divided by\s+(?=\d)/gi, '÷'],
     // P51B10-A mirror: code operators, power/root/factorial.

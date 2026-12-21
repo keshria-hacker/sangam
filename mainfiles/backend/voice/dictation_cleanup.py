@@ -216,10 +216,12 @@ _SPOKEN: list[tuple[str, str]] = [
     (r"(?<![A-Za-z])([A-Za-z])\s+minus\s+([A-Za-z])(?![A-Za-z])",
      r"\1 - \2"),
     (r"(?<=\d)\s+percent(?: sign)?\b", "%"),
-    (r"\bdollar sign\s+(?=\d)", "$"),
-    (r"\brupee sign\s+(?=\d)", "₹"),
-    (r"\beuro sign\s+(?=\d)", "€"),
-    (r"\bpound sign\s+(?=\d)", "£"),
+    # P51B90-B: "rupees sign 500" / "rupee symbol 500" stayed
+    # words while "rupee sign 500" converted (JS mirror too).
+    (r"\bdollars? (?:sign|symbol)\s+(?=\d)", "$"),
+    (r"\brupees? (?:sign|symbol)\s+(?=\d)", "₹"),
+    (r"\beuros? (?:sign|symbol)\s+(?=\d)", "€"),
+    (r"\bpounds? (?:sign|symbol)\s+(?=\d)", "£"),
     # P51B9-A: spoken quotes/backtick/symbols for code dictation
     # and a spoken bullet stayed words in the prompt.
     (r"\bdouble asterisk\s+(?=\w)", "**"),

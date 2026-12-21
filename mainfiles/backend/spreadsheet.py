@@ -1460,8 +1460,9 @@ _INDIAN_NUMBER_RE = re.compile(
     # P51B11-B: rupee word first ("रुपया 500") and the
     # रूपये/रूपए spelling were #VALUE!.
     # P51B12-B: roman "rupaye 500" was #VALUE! (Analyze too).
-    r"^(rs\.?|inr|रु\.?|रुपये|रुपए|रुपया|रूपये|रूपए|"
-    r"rupaye|rupya|rupay|[$€£¥₹])?\s*"
+    # P51B90-B: "rupees 500" was #VALUE! (Analyze too).
+    r"^(rs\.?|inr|rupees?|रु\.?|रुपये|रुपए|रुपया|रूपये|रूपए|"
+    r"rupaye|rupaya|rupaiya|rupya|rupay|[$€£¥₹])?\s*"
     # P51B79-B: ".5 lakh" was #VALUE! (documents read
     # "5 lakh"); a leading-dot amount is the amount.
     r"([-+]?(?:[0-9][0-9,]*(?:\.[0-9]*)?|\.[0-9]+)"
@@ -1477,18 +1478,19 @@ _INDIAN_NUMBER_RE = re.compile(
     # and documents truncated "₹10k" to "₹10". k counts
     # only with a currency prefix or rupee tail; a bare
     # "10k" cell stays text.
-    r"\s*(%|/-(?:\s+(?:rupees?|rupaye|rupya|rupay|rs\.?|inr|रुपये|रुपए|रुपया|रूपये|रूपए))?"
+    r"\s*(%|/-(?:\s+(?:rupees?|rupaye|rupaya|rupaiya|rupya|rupay|rs\.?|inr|रुपये|रुपए|रुपया|रूपये|रूपए))?"
     # P51B76-B: arab..shankh cells were #VALUE! (Analyze too).
     r"|(?:lakh|lac|crore|arab|kharab|neel|padma|shankh|million|billion|trillion|hazaar|hazar|thousand|hundred|लाख|करोड़|अरब|खरब|नील|पद्म|शंख|हजार|हज़ार)"
-    r"(?:\s+(?:rupees?|rupaye|rupya|rupay|rs\.?|inr|रुपये|रुपए|रुपया|रूपये|रूपए))?"
-    r"|k(?:\s+(?:rupees?|rupaye|rupya|rupay|rs\.?|inr|रुपये|रुपए|रुपया|रूपये|रूपए))?"
+    r"(?:\s+(?:rupees?|rupaye|rupaya|rupaiya|rupya|rupay|rs\.?|inr|रुपये|रुपए|रुपया|रूपये|रूपए))?(?:\s*/-)?"
+    r"|k(?:\s+(?:rupees?|rupaye|rupaya|rupaiya|rupya|rupay|rs\.?|inr|रुपये|रुपए|रुपया|रूपये|रूपए))?(?:\s*/-)?"
     # P51B10-B: bank "500 Dr" / "1,000 Cr" cells were #VALUE!
     # (Analyze reads them now); Dr is the negative balance
     # sign, Cr positive — never a crore multiplier.
     # P51B12-B: "500 rupaye" / "500 dollars" were #VALUE!.
-    r"|rupees?|rupaye|rupya|rupay|dollars?|euros?|pounds?|"
-    r"rs\.?|inr|रुपये|रुपए|रुपया|रूपये|रूपए|रु\.?|₹|"
-    r"dr\.?|cr\.?)?$",
+    # P51B90-B: "500 rupees/-" / "500 rs/-" were #VALUE!.
+    r"|(?:rupees?|rupaye|rupaya|rupaiya|rupya|rupay|dollars?|euros?|pounds?)"
+    r"(?:\s*/-)?|(?:rs\.?|inr|रुपये|रुपए|रुपया|रूपये|रूपए|रु\.?|₹)"
+    r"(?:\s*/-)?|dr\.?|cr\.?)?$",
     re.IGNORECASE)
 _INDIAN_MULTIPLIERS = {"lakh": 100_000, "lac": 100_000,
                        "crore": 10_000_000, "लाख": 100_000,
@@ -1544,7 +1546,7 @@ def _indian_number(text: str) -> float | None:
         fraction = _paise_amount(folded)
     if fraction is None:
         rupees_first = re.match(
-            r"^(?:rupees?|rupaye|रुपये|रुपए|रूपये)\s+(.+)$",
+            r"^(?:rupees?|rupaye|rupaya|rupaiya|रुपये|रुपए|रूपये)\s+(.+)$",
             folded, re.IGNORECASE)
         if rupees_first:
             fraction = _word_amount(rupees_first.group(1))
