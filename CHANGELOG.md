@@ -1,5 +1,8 @@
 # Sangam changelog
 
+## Phase 51 batch 70 (2026-12-21, no ZIP — deadline 2026-12-21 18:00 IST)
+A-G: hajjaaaaaaarrrrrrr/laakhkhaaaaaaa/karorrrraaaaaa/arrabbbbaaaaaaa/kharrabbbbaaaaaaa/neelllllaaaaaaa/paddmmaaaaaaaaa/shankhkhhaaaaaaaaa dictation variants + b69 mirror missing-dot fix, plain priority/not-found words, option/optgroup font default leak closed + first-load reclaim, garbage clock/progress shell-wait guard, Pushwoosh/Batch/Pusher/WonderPush/Pushpad POSTs ask, 122 docs re-based, verification probe 13/14 (snake 2/3 compiles, finish=stop x3). Tabs 368 PASS 0 FAIL, journeys 14/14, frozen fresh-copy first-open re-proved. First-load 453,734/455,000 (1,266B headroom). Counts 729/4/0.
+
 ## Phase 51 batch 69 (2026-12-21, no ZIP — deadline 2026-12-21 18:00 IST)
 A-G: hajjaaaaaarrrrrr/laakhkhaaaaaa/karorrrraaaaa/arrabbbbaaaaaa/kharrabbbbaaaaaa/neelllllaaaaaa/paddmmaaaaaaaa/shankhkhhaaaaaaaa dictation variants, plain participant/music/sound words, object/embed overflow default leak closed + first-load reclaim, garbage wait_for_backend huge-timeout guard, CleverTap/MoEngage/WebEngage/Leanplum/Appcues POSTs ask, 122 docs re-based, verification probe 13/14 (snake 2/3 compiles, finish=stop x3). Tabs 368 PASS 0 FAIL, journeys 14/14, frozen fresh-copy first-open re-proved. First-load 453,721/455,000 (1,279B headroom). Counts 729/4/0.
 
