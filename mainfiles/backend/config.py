@@ -13,7 +13,7 @@ from urllib.parse import quote as _url_quote
 if TYPE_CHECKING:  # lazy at runtime (see http_fetch_timeout)
     import httpx
 
-from pydantic import AliasChoices, Field, field_validator
+from pydantic import AliasChoices, Field, ValidationInfo, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -285,12 +285,62 @@ class Settings(BaseSettings):
         "SEARXNG_BASE_URL", "VOICE_OPENAI_BASE_URL",
         "IMAGE_OPENAI_BASE_URL", "JUPYTER_BASE_URL",
         "VIDEO_GEN_BASE_URL", "MUSIC_GEN_BASE_URL",
+        # P51B93-A: URL fields the B92 list missed — a spaces-only
+        # ComfyUI/A1111/Redis value counted as configured.
+        "DIFFUSION_URL", "IMAGE_COMFYUI_URL", "IMAGE_A1111_URL",
+        "VOICE_LOCAL_ENGINE_URL", "REDIS_URL",
         mode="before",
     )
     @classmethod
     def _clean_base_urls(cls, value: object) -> object:
         # None (unset optional) stays None; strings are cleaned.
         return value if value is None else clean_base_url(value)
+
+    @field_validator(
+        "MASTER_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY",
+        "NVIDIA_NIM_API_KEY", "NVIDIA_API_KEY", "TOGETHER_API_KEY",
+        "GROQ_API_KEY", "OPENROUTER_API_KEY", "DEEPSEEK_API_KEY",
+        "MISTRAL_API_KEY", "GEMINI_API_KEY", "HF_TOKEN",
+        "GATEWAY_API_KEY", "AZURE_OPENAI_API_KEY",
+        "WEB_SEARCH_API_KEY", "VOICE_OPENAI_API_KEY",
+        "IMAGE_OPENAI_API_KEY", "JUPYTER_TOKEN",
+        "VIDEO_GEN_API_KEY", "MUSIC_GEN_API_KEY",
+        mode="before",
+    )
+    @classmethod
+    def _clean_secrets(cls, value: object) -> object:
+        # P51B93-A: a copy-pasted key keeps no surrounding spaces
+        # (auth would fail; a spaced MASTER_KEY is not a valid
+        # Fernet key at all). Blank means not configured: None,
+        # never a truthy string of spaces.
+        if not isinstance(value, str):
+            return value
+        return value.strip() or None
+
+    @field_validator(
+        "VOICE_TTS_ENGINE", "VOICE_STT_ENGINE", "IMAGE_GEN_ENGINE",
+        "IMAGE_EDIT_ENGINE", "CODE_EXECUTION_ENGINE",
+        "WEB_SEARCH_PROVIDER",
+        mode="before",
+    )
+    @classmethod
+    def _clean_engine_selectors(cls, value: object,
+                                info: ValidationInfo) -> object:
+        # P51B93-A: " Auto " / "NONE" matched no engine, so the
+        # feature silently reported unavailable. Selectors are
+        # lower-case ids; blank falls back to the field default
+        # (None for the optional ones).
+        if not isinstance(value, str):
+            return value
+        cleaned = value.strip().lower()
+        if cleaned:
+            return cleaned
+        return {
+            "VOICE_TTS_ENGINE": "auto",
+            "VOICE_STT_ENGINE": "auto",
+            "IMAGE_GEN_ENGINE": "auto",
+            "CODE_EXECUTION_ENGINE": "sandbox",
+        }.get(info.field_name)
 
     def feature_flags(self) -> dict[str, bool]:
         return {

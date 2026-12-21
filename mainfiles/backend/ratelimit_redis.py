@@ -16,7 +16,7 @@ from __future__ import annotations
 import time
 from collections import defaultdict
 from contextlib import suppress
-from .config import settings
+from .config import clean_base_url, settings
 
 # ---------------------------------------------------------------------------
 # Abstract interface (duck-typed — same signatures as SlidingWindowStore)
@@ -135,7 +135,10 @@ class RedisStore:
     """
 
     def __init__(self, redis_url: str | None = None) -> None:
-        self._redis_url = redis_url or settings.REDIS_URL
+        # P51B93-A: spaces-only URL is not configured (memory
+        # fallback), and a copy-pasted URL is cleaned like config.
+        self._redis_url = (clean_base_url(redis_url)
+                           or clean_base_url(settings.REDIS_URL) or None)
         self._client: object | None = None  # redis.asyncio.Redis | None
         self._closed = False
 
@@ -261,7 +264,7 @@ async def get_rate_limit_store() -> RedisStore | MemoryStore:
     if _store_instance is not None:
         return _store_instance
 
-    if settings.REDIS_URL:
+    if clean_base_url(settings.REDIS_URL):
         store = RedisStore()
         try:
             # Prove the connection works before caching.
