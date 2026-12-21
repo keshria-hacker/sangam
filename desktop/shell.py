@@ -1672,7 +1672,10 @@ class WindowBridge:
         """Title-bar menu toggles. Allowlist + bool only; always-on-top
         applies live when the backend supports it, the rest apply on
         next launch / close (stated in the menu labels)."""
-        if key not in DESKTOP_PREF_DEFAULTS or not isinstance(value, bool):
+        # P51B64-D: an unhashable bridge key ([]/{}) raised
+        # TypeError on the dict lookup, into JS — bridge never raises.
+        if not isinstance(key, str) or key not in DESKTOP_PREF_DEFAULTS \
+                or not isinstance(value, bool):
             return dict(self.prefs)
         self.prefs[key] = value
         if key == "always_on_top" and self.window is not None:
