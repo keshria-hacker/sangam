@@ -1051,6 +1051,10 @@ def save_desktop_prefs(state_dir: Path, prefs: dict) -> dict:
     # Strict bool, same rule as load_desktop_prefs: bool("false")
     # is True, so coercing here flipped a hand-edited/corrupt
     # "false" string to ON and then persisted it as real.
+    # P51B43-D: a non-dict prefs bridge value raised
+    # AttributeError on .get before the save guard.
+    if not isinstance(prefs, dict):
+        prefs = {}
     clean = {
         k: prefs[k] if isinstance(prefs.get(k), bool) else v
         for k, v in DESKTOP_PREF_DEFAULTS.items()
@@ -1060,7 +1064,7 @@ def save_desktop_prefs(state_dir: Path, prefs: dict) -> dict:
         tmp = _unique_tmp(state_dir / "desktop-prefs.json")
         tmp.write_text(json.dumps(clean), encoding="utf-8")
         tmp.replace(state_dir / "desktop-prefs.json")
-    except OSError:
+    except (OSError, AttributeError, TypeError, ValueError):
         pass
     return clean
 
@@ -1077,7 +1081,13 @@ def clamp_to_screens(state: dict, screens) -> dict:
     otherwise it is centred on the first screen.
     """
     rects = []
-    for scr in screens or []:
+    # P51B43-D: a non-iterable screens bridge value (123)
+    # raised TypeError on first open; unknown screens = none.
+    try:
+        screens = list(screens) if screens else []
+    except TypeError:
+        screens = []
+    for scr in screens:
         try:
             x, y, w, h = (int(scr[0]), int(scr[1]), int(scr[2]), int(scr[3]))
         except Exception:
@@ -1164,7 +1174,11 @@ def effective_min_size(screens) -> tuple[int, int]:
     (never below a usable 480x360); unknown screens keep the
     standard minimum."""
     rects = []
-    for scr in screens or []:
+    try:
+        screens = list(screens) if screens else []
+    except TypeError:
+        screens = []
+    for scr in screens:
         try:
             w, h = int(scr[2]), int(scr[3])
         except Exception:
@@ -1259,7 +1273,7 @@ def save_window_state(state_dir: Path, state: dict) -> None:
         tmp = _unique_tmp(state_dir / "desktop-window.json")
         tmp.write_text(json.dumps(state), encoding="utf-8")
         tmp.replace(state_dir / "desktop-window.json")
-    except (OSError, TypeError, ValueError):
+    except (OSError, TypeError, ValueError, AttributeError):
         # P51B35-D: a non-serializable geometry value raised
         # TypeError out of json.dumps, past the OSError guard,
         # into the close chain this must never block.
