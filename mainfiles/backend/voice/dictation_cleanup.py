@@ -1808,6 +1808,7 @@ def _quantity_chem_pi(cleaned: str) -> str:
     # P51B56-A: shaankhhaa maha variants likewise (probed).
     # P51B57-A: remaining maha shaankha/shaankhha variants
     # likewise (probed words before).
+    # P51B59-A: doubled-consonant hazzar/laakkha/karodd likewise (probed words before).
     # P51B58-A: bare doubled-vowel+consonant "shaankhha"/
     # "shaankhhaa"/"paaddma"/"paaddmaa" likewise (probed).
     # P51B55-A: doubled-consonant maha "mahaashankhhaa"/
@@ -1816,9 +1817,9 @@ def _quantity_chem_pi(cleaned: str) -> str:
     # P51B51-A: trailing doubled vowel "hazaaraa"/"lakhaa"/
     # "laakhaa"/"croraa"/"karodaa"/"karoraa"/"arabaa"/"kharabaa"
     # likewise (probed words before; padmaa/shankhaa already).
-    for _scale_word, _scale in (("(?:hazaar|hazar|hazaara|hajaar|hazara|hajaara|hazaaraa|hajaaraa|hazaraa)", 1000),
-                                ("(?:lakh|laakh|lakha|laakha|lakhaa|laakhaa)", 100000),
-                                ("(?:crore|karod|karor|crora|karoda|karora|croraa|karodaa|karoraa)", 10000000),
+    for _scale_word, _scale in (("(?:hazaar|hazar|hazaara|hajaar|hazara|hajaara|hazaaraa|hajaaraa|hazaraa|hazzar)", 1000),
+                                ("(?:lakh|laakh|lakha|laakha|lakhaa|laakhaa|laakkha|laakkh|lakkh|lakhh)", 100000),
+                                ("(?:crore|karod|karor|crora|karoda|karora|croraa|karodaa|karoraa|karodd|karodda)", 10000000),
                                 ("(?:arab|araab|araba|araaba|arabaa|araabaa)", 1000000000),
                                 ("(?:kharab|kharaab|kharaba|kharaaba|kharabaa|kharaabaa)", 100000000000),
                                 ("(?:neel|neela|neelaa|neella|neellaa)", 10000000000000),
