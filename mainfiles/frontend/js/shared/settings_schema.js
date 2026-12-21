@@ -281,7 +281,7 @@ export const SETTINGS_SCHEMA = [
   { key: 'defaultTemperature', label: 'Reply creativity (temperature)', type: 'number',
     default: 0.7, min: 0, max: 2, step: 0.1, category: 'chat',
     description: 'Higher is more varied and surprising; lower is steadier and more predictable.' },
-  { key: 'defaultMaxTokens', label: 'Reply length limit', description: 'Longest a reply may be, in tokens (roughly three-quarters of a word each). Auto lets the provider decide.', type: 'select',
+  { key: 'defaultMaxTokens', label: 'Reply length limit', description: 'Longest a reply may be — the maximum tokens (max tokens) for one reply, in tokens (roughly three-quarters of a word each). Auto lets the provider decide.', type: 'select',
     options: [{ v: 'auto', l: 'Auto' }, { v: '512', l: '512' }, { v: '1024', l: '1,024' },
               { v: '2048', l: '2,048' }, { v: '4096', l: '4,096' }, { v: '8192', l: '8,192' }],
     default: 'auto', category: 'chat' },
@@ -425,7 +425,7 @@ export const SETTINGS_SCHEMA = [
   { key: 'displayName', label: "Display name", description: "Shown instead of 'You' when Display username is on, and in your profile.", type: 'string', default: '', category: 'general' },
   { key: 'profileBio', label: "Profile bio", description: "A short line about you; feeds personalisation.", type: 'string', default: '', category: 'general' },
   { key: 'profileAvatar', label: "Profile avatar", description: "An emoji or initials shown as your avatar.", type: 'string', default: '', category: 'general' },
-  { key: 'accountSystemPrompt', label: "Account system prompt", description: "Applies to every chat. Precedence: chat instructions override this; this overrides model defaults.", type: 'string', default: '', category: 'chat' },
+  { key: 'accountSystemPrompt', label: "Account system prompt", description: "Your custom instructions for every chat. Applies to every chat. Precedence: chat instructions override this; this overrides model defaults.", type: 'string', default: '', category: 'chat' },
   { key: 'defaultModel', label: "Default model", description: "Model selected for new chats. Empty uses the last used model.", type: 'string', default: '', category: 'models' },
   { key: 'pinnedModels', label: "Pinned models", description: "Pinned model ids as a JSON array; pinned models sort first in the picker.", type: 'string', default: '[]', category: 'models' },
   { key: 'landingMode', label: "Landing page mode", description: "What Sangam opens on: overview, a fresh chat, or search.", type: 'select', options: [{ v: 'overview', l: "Overview" }, { v: 'chat', l: "Chat" }, { v: 'search', l: "Search" }], default: 'overview', category: 'general' },
@@ -457,7 +457,7 @@ export const SETTINGS_SCHEMA = [
   { key: 'customQuickActions', label: "Custom quick actions", description: "Advanced: your own selection-toolbar actions, written as a JSON list of {id, label, prompt}. {{CONTENT}} is replaced by the selected text. Leave as [] for none.", type: 'string', default: '[]', category: 'chat' },
   { key: 'defaultUploadMode', label: "Default upload mode", description: "Relevant passages (retrieval) or full text for attached documents.", type: 'select', options: [{ v: 'relevant', l: "Relevant passages" }, { v: 'full', l: "Full text" }], default: 'relevant', category: 'knowledge' },
   { key: 'imageCompression', label: "Compress images on attach", description: "Resize large images before upload.", type: 'boolean', default: false, category: 'chat' },
-  { key: 'imageMaxWidth', label: "Image max width", description: "Width cap when compressing attached images.", type: 'number', default: 1600, min: 320, max: 4096, step: 80, category: 'chat' },
+  { key: 'imageMaxWidth', label: "Image max width", description: "Largest image size (width cap) when compressing attached images.", type: 'number', default: 1600, min: 320, max: 4096, step: 80, category: 'chat' },
   { key: 'defaultTopP', label: "Reply variety (top-p)", description: "Advanced: how wide a pool of words replies may draw from. Lower is safer, higher is more varied. Most people never need this.", type: 'number', default: 1, min: 0, max: 1, step: 0.05, category: 'chat' },
   { key: 'defaultFrequencyPenalty', label: "Repeat penalty", description: "Advanced: how strongly replies avoid repeating themselves. 0 is normal.", type: 'number', default: 0, min: -2, max: 2, step: 0.1, category: 'chat' },
   { key: 'retrievalTopK', label: "Passages fetched", description: "How many passages from your files Sangam fetches for each question (TopK).", type: 'number', default: 5, min: 1, max: 50, step: 1, category: 'knowledge' },
@@ -584,13 +584,27 @@ export function getAllDefaults() {
   return out;
 }
 
+// P51B94-C: people type plurals for singular settings ("sounds",
+// "passwords", "folders", "haptics") — prefix matching alone made
+// those dead ends. The singular stem is one more exact alternative;
+// "glass"/"status"/"analysis" keep their ending (not plurals).
+export function settingsWordStem(word) {
+  if (word.length > 4 && word.endsWith('ies')) return `${word.slice(0, -3)}y`;
+  if (/(?:s|x|z|ch|sh)es$/.test(word)) return word.slice(0, -2);
+  if (word.length > 3 && word.endsWith('s') && !/(?:ss|us|is)$/.test(word)) {
+    return word.slice(0, -1);
+  }
+  return word;
+}
+
 export function matchesSettingsQuery(query, fields) {
   // P51B86-C: word-start match, not substring — "reset" matched
   // every "preset" (p-reset) and led search with six presets.
   // Prefix still works ("notif" finds notifications).
   const words = fields.join(' ').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
   return query.trim().toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
-    .every((word) => words.some((w) => w.startsWith(word)));
+    .every((word) => words.some((w) => w.startsWith(word)
+      || w === settingsWordStem(word)));
 }
 
 // FIX13-UISET: plain words people actually type, mapped to the words
@@ -618,6 +632,21 @@ const SEARCH_SYNONYMS = {
   // Haptic description; "incognito" is Temporary (no-save) chat.
   vibration: ['haptic', 'vibrate'], buzz: ['haptic', 'vibrate'],
   incognito: ['temporary'],
+  // P51B94-C: plain words for existing controls (measured dead
+  // ends in the settings probe) — larger/increase text is Font
+  // size, longer/shorter replies the Reply length limit, tone is
+  // Formality/Output style, a search engine is the Web search
+  // provider, suggestions are follow-ups/autocomplete, animation
+  // is Reduce motion, attachments are the attach controls.
+  larger: ['font', 'size', 'scale'], increase: ['font', 'size', 'scale'],
+  decrease: ['font', 'size', 'scale'],
+  longer: ['length', 'limit'], shorter: ['length', 'limit'],
+  tone: ['formality', 'style'],
+  translate: ['language'], translation: ['language'],
+  engine: ['provider'],
+  suggestion: ['follow', 'autocomplete'],
+  attachment: ['attach', 'upload'],
+  animation: ['motion', 'animations'],
 };
 
 const SEARCH_FILLER = new Set(['about', 'the', 'a', 'an', 'to', 'of',
@@ -629,10 +658,18 @@ export function searchSettings(query) {
   // "about" dragged in Faster file/email search ("measured about
   // 16 MB"). Drop them; a query of only filler has no schema hit
   // (the About section itself matches via its own terms).
-  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
+  // P51B94-C: split on punctuation like matchesSettingsQuery, so
+  // "font-size"/"dark-mode"/"api-key" are two words here too, and
+  // a plural typed word also tries its singular stem and that
+  // stem's synonyms ("sounds" -> sound -> notification).
+  const words = query.trim().toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
     .filter((w) => !SEARCH_FILLER.has(w));
   if (!words.length) return [];
-  const expanded = words.map((w) => [w, ...(SEARCH_SYNONYMS[w] || [])]);
+  const expanded = words.map((w) => {
+    const stem = settingsWordStem(w);
+    return [w, ...(stem === w ? [] : [stem]),
+      ...(SEARCH_SYNONYMS[w] || []), ...(SEARCH_SYNONYMS[stem] || [])];
+  });
   const hits = SETTINGS_SCHEMA.filter((s) => {
     const hay = [s.label, s.description, s.key, labels.get(s.category),
       ...(s.options || []).map((option) => option.l)].join(' ').toLowerCase();
