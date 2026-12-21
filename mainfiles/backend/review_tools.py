@@ -22,6 +22,7 @@ import subprocess
 from collections import Counter
 from pathlib import Path
 from typing import Any
+from .python_child import no_window_kwargs
 
 
 # FIX17-BACKEND: shape guards. These cores are fed from AnyIn route
@@ -451,7 +452,7 @@ def scope_creep(diff: str, intent: str) -> dict[str, Any]:  # noqa: PLR0912 — 
 def _git(repo: Path, *args: str) -> str:
     proc = subprocess.run(["git", "-C", str(repo), *args],
                           capture_output=True, text=True, timeout=20,
-                          check=False)
+                          check=False, **no_window_kwargs())
     if proc.returncode != 0:
         raise ValueError(f"git {' '.join(args[:2])} failed: "
                          f"{proc.stderr.strip()[:200]}")

@@ -40,6 +40,7 @@ import socket
 import subprocess
 import threading
 from pathlib import Path
+from .python_child import no_window_kwargs
 
 _BINARY = "yt-dlp"
 _MAX_BYTES = 500 * 1024 * 1024
@@ -292,7 +293,7 @@ class _PinnedProxy:
 def _run_downloader(cmd: list[str]):
     try:
         return subprocess.run(cmd, capture_output=True, text=True,
-                              timeout=_TIMEOUT_S, check=False)
+                              timeout=_TIMEOUT_S, check=False, **no_window_kwargs())
     except subprocess.TimeoutExpired:
         raise FetchError(
             "Saving from that link took too long and was stopped.") from None

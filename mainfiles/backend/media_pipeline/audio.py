@@ -23,6 +23,7 @@ import math
 import re
 import struct
 import wave
+from ..python_child import no_window_kwargs
 
 # ---------------------------------------------------------------- chunking
 
@@ -449,7 +450,7 @@ def wav_to_mp3(wav_bytes: bytes) -> bytes:
     proc = subprocess.run(
         [ffmpeg, "-v", "error", "-i", "pipe:0", "-codec:a", "libmp3lame",
          "-q:a", "4", "-f", "mp3", "pipe:1"],
-        input=wav_bytes, capture_output=True, timeout=120, check=False)
+        input=wav_bytes, capture_output=True, timeout=120, check=False, **no_window_kwargs())
     if proc.returncode != 0 or not proc.stdout:
         raise ValueError("ffmpeg could not encode MP3 from this audio")
     return proc.stdout

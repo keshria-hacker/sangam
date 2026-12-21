@@ -22,6 +22,8 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from .python_child import no_window_kwargs
+
 MAX_OUTPUT_CHARS = 100_000
 CLIS: dict[str, dict] = {
     "claude": {
@@ -124,7 +126,7 @@ def ask_subscription_cli(cli_id: str, prompt: str, cwd: Path | None = None,
         proc = runner(argv, capture_output=True, text=True,
                       timeout=max(5, min(timeout_s, 900)),
                       cwd=str(cwd) if cwd else None,
-                      env=_scrubbed_env())
+                      env=_scrubbed_env(), **no_window_kwargs())
     except subprocess.TimeoutExpired as exc:
         raise SubscriptionCliError(
             f"{spec['label']} timed out after {timeout_s}s.") from exc

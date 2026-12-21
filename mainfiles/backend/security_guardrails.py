@@ -42,6 +42,7 @@ from typing import BinaryIO, Callable
 from urllib.parse import urlparse
 
 from .jsonutil import dumps_bounded_list, dumps_bounded_value
+from .python_child import no_window_kwargs
 # FIX16-SPEED: the security_* tables live in the light
 # security_models module so startup table registration does not
 # compile this whole guardrail module; re-exported here unchanged.
@@ -616,7 +617,7 @@ def run_isolated_command(command: list[str], workspace_dir: str | Path,
                       "-v", f"{ws}:/workspace:ro", DOCKER_IMAGE] + list(command)
         try:
             proc = subprocess.run(docker_cmd, capture_output=True, text=True,
-                                  timeout=timeout)
+                                  timeout=timeout, **no_window_kwargs())
             return IsolationResult(isolation="docker", image_used=DOCKER_IMAGE,
                                    stdout=proc.stdout[-4000:], stderr=proc.stderr[-2000:],
                                    returncode=proc.returncode)
@@ -626,7 +627,7 @@ def run_isolated_command(command: list[str], workspace_dir: str | Path,
     env = {"PATH": "/usr/bin:/bin", "HOME": str(ws)}
     try:
         proc = subprocess.run(list(command), capture_output=True, text=True,
-                              timeout=timeout, cwd=str(ws), env=env)
+                              timeout=timeout, cwd=str(ws), env=env, **no_window_kwargs())
         return IsolationResult(isolation="workspace-fallback",
                                warning=WORKSPACE_FALLBACK_WARNING,
                                stdout=proc.stdout[-4000:], stderr=proc.stderr[-2000:],

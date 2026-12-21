@@ -45,6 +45,7 @@ import urllib.request
 from difflib import unified_diff
 from pathlib import Path
 from typing import Any
+from .python_child import no_window_kwargs
 
 logger = logging.getLogger("sangam.run_verification")
 
@@ -392,10 +393,10 @@ def _git_default_repo_commit(root: Path) -> tuple[str | None, str | None]:
     try:
         origin = subprocess.run(
             ["git", "-C", str(root), "remote", "get-url", "origin"],
-            capture_output=True, text=True, timeout=10, check=False)
+            capture_output=True, text=True, timeout=10, check=False, **no_window_kwargs())
         head = subprocess.run(
             ["git", "-C", str(root), "rev-parse", "HEAD"],
-            capture_output=True, text=True, timeout=10, check=False)
+            capture_output=True, text=True, timeout=10, check=False, **no_window_kwargs())
     except (OSError, subprocess.SubprocessError):
         return None, None
     if origin.returncode != 0 or head.returncode != 0:
@@ -609,7 +610,7 @@ def reconstruct_diff_from_git(files: list[str] | None,
              *[literal_pathspec(str(f)) for f in files],
              *SECRET_PATHSPEC_EXCLUDES],
             stdout=subprocess.PIPE, stderr=stderr_file,
-            text=True)
+            text=True, **no_window_kwargs())
         try:
             diff_text = (proc.stdout.read(_DIFF_CAP_CHARS + 1)
                          if proc.stdout else "")
@@ -631,7 +632,7 @@ def reconstruct_diff_from_git(files: list[str] | None,
         stderr_file.close()
         status = subprocess.run(
             ["git", "-C", str(work_root), "status", "--porcelain=v1"],
-            capture_output=True, text=True, timeout=30, check=False)
+            capture_output=True, text=True, timeout=30, check=False, **no_window_kwargs())
         if status.returncode == 0:
             untracked = {line[3:].strip() for line in
                          status.stdout.splitlines()

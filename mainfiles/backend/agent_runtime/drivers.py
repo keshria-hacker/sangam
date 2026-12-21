@@ -22,6 +22,7 @@ import subprocess
 import time
 from dataclasses import dataclass, field
 from typing import Any, Protocol
+from ..python_child import no_window_kwargs
 
 
 KNOWN_RUNTIMES = ("claude", "codex", "acp")
@@ -81,7 +82,7 @@ class LocalCommandDriver:
         try:
             self._proc = subprocess.Popen(
                 list(command), stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT, text=True)
+                stderr=subprocess.STDOUT, text=True, **no_window_kwargs())
         except OSError as exc:
             return {"ok": False, "error": str(exc)}
         self._started_at = time.time()

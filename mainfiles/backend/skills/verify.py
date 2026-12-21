@@ -46,7 +46,7 @@ from pathlib import Path
 import yaml
 
 from backend.json_store import atomic_write_text
-from backend.python_child import module_argv, script_argv
+from backend.python_child import module_argv, script_argv, no_window_kwargs
 
 from .checklist import MIN_CHECKLIST_ITEMS, parse_validation_checklist
 from .packs import PACKS_LOCK_FILE, PACKS_ROOT, SKILLS_CONFIG_ROOT
@@ -522,11 +522,11 @@ def run_skill_checks(skill_dir: Path) -> dict:
         for p in script_files:
             if p.suffix == ".py":
                 r = subprocess.run(module_argv("py_compile", [str(p)]),
-                                   capture_output=True, timeout=30)
+                                   capture_output=True, timeout=30, **no_window_kwargs())
                 if r.returncode != 0:
                     bad.append(p.name)
             elif p.suffix == ".sh":
-                r = subprocess.run(["bash", "-n", str(p)], capture_output=True, timeout=30)
+                r = subprocess.run(["bash", "-n", str(p)], capture_output=True, timeout=30, **no_window_kwargs())
                 if r.returncode != 0:
                     bad.append(p.name)
             else:
@@ -555,7 +555,7 @@ def run_skill_checks(skill_dir: Path) -> dict:
                     continue
                 r = subprocess.run(cmd + ([] if script.suffix == ".py"
                                         else [str(a) for a in case.get("args", [])]),
-                                   capture_output=True, text=True, timeout=_EVAL_TIMEOUT_S)
+                                   capture_output=True, text=True, timeout=_EVAL_TIMEOUT_S, **no_window_kwargs())
                 expected = str(case.get("expected", ""))
                 if expected and expected in (r.stdout or ""):
                     add(f"eval:{case_file.stem}", "passed")

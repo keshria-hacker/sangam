@@ -35,6 +35,7 @@ from typing import Any
 # edits (7.0 s CPU measured at 8k lines); small diffs stay
 # byte-identical to difflib.
 from .line_diff import unified_diff
+from .python_child import no_window_kwargs
 
 
 @dataclass
@@ -197,7 +198,7 @@ def run_tests(command: str, timeout: int = 300) -> tuple[bool, str]:
     try:
         proc = subprocess.run(
             argv, cwd=str(_workspace_root()), capture_output=True,
-            text=True, timeout=timeout)
+            text=True, timeout=timeout, **no_window_kwargs())
     except FileNotFoundError as exc:
         return False, f"test command not found: {exc}"
     except subprocess.TimeoutExpired:

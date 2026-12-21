@@ -16,6 +16,7 @@ import shutil
 import subprocess
 import textwrap
 from pathlib import Path
+from .python_child import no_window_kwargs
 
 _MAX_SCENES = 30
 _MIN_SECONDS, _MAX_SECONDS = 1, 30
@@ -126,7 +127,7 @@ def render_storyboard(scenes, out_dir: Path, *, title: str = "") -> dict:
            "-movflags", "+faststart", str(out_path)]
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True,
-                              timeout=600, check=False, cwd=out_dir)
+                              timeout=600, check=False, cwd=out_dir, **no_window_kwargs())
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise StoryboardError(f"Could not render the film: {exc}") from exc
     if proc.returncode != 0 or not out_path.is_file() \

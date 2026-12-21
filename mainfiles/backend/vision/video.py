@@ -22,6 +22,7 @@ import json
 import shutil
 import subprocess
 from pathlib import Path
+from ..python_child import no_window_kwargs
 
 
 class VideoToolError(RuntimeError):
@@ -45,7 +46,7 @@ def probe_video(path: str | Path) -> dict:
         proc = subprocess.run(
             [ffprobe, "-v", "error", "-show_format", "-show_streams",
              "-of", "json", str(path)],
-            capture_output=True, text=True, timeout=60, check=False)
+            capture_output=True, text=True, timeout=60, check=False, **no_window_kwargs())
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise VideoToolError(f"ffprobe failed to probe {path}: {exc}") from exc
     if proc.returncode != 0:
@@ -129,7 +130,7 @@ def extract_frames(path: str | Path, *, interval_s: float = 5.0,
             proc = subprocess.run(
                 [ffmpeg, "-v", "error", "-ss", str(ts), "-i", str(path),
                  "-frames:v", "1", "-y", str(target)],
-                capture_output=True, text=True, timeout=120, check=False)
+                capture_output=True, text=True, timeout=120, check=False, **no_window_kwargs())
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise VideoToolError(f"ffmpeg failed to extract frames: {exc}") from exc
         if proc.returncode != 0 or not target.exists():
@@ -161,7 +162,7 @@ def extract_audio_wav(path: str | Path, out_path: str | Path) -> Path:
         proc = subprocess.run(
             [ffmpeg, "-v", "error", "-i", str(path),
              "-vn", "-ac", "1", "-ar", "16000", "-y", str(out)],
-            capture_output=True, text=True, timeout=300, check=False)
+            capture_output=True, text=True, timeout=300, check=False, **no_window_kwargs())
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise VideoToolError(f"ffmpeg failed to extract audio: {exc}") from exc
     if proc.returncode != 0 or not out.exists() or out.stat().st_size == 0:

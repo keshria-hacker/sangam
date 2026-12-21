@@ -31,6 +31,7 @@ import math
 import shutil
 import subprocess
 from pathlib import Path
+from .python_child import no_window_kwargs
 
 #: id -> (plain label, input kind, min inputs, max inputs, plain note)
 OPERATIONS: dict[str, dict] = {
@@ -91,7 +92,7 @@ def capabilities() -> dict:
     if ffmpeg:
         try:
             proc = subprocess.run([ffmpeg, "-version"], capture_output=True,
-                                  text=True, timeout=10, check=False)
+                                  text=True, timeout=10, check=False, **no_window_kwargs())
             version = (proc.stdout or "").splitlines()[0].strip() if proc.stdout else None
         except (OSError, subprocess.TimeoutExpired):
             version = None
@@ -205,7 +206,7 @@ def probe_media(path: str | Path) -> dict:
         proc = subprocess.run(
             [ffprobe, "-v", "error", "-show_format", "-show_streams",
              "-of", "json", str(path)],
-            capture_output=True, text=True, timeout=60, check=False)
+            capture_output=True, text=True, timeout=60, check=False, **no_window_kwargs())
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise LocalEditError(f"Could not read this file: {exc}") from exc
     if proc.returncode != 0:
@@ -234,7 +235,7 @@ def probe_media(path: str | Path) -> dict:
 def _run(cmd: list[str], what: str) -> None:
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True,
-                              timeout=1800, check=False)
+                              timeout=1800, check=False, **no_window_kwargs())
     except subprocess.TimeoutExpired as exc:
         raise LocalEditError(f"{what} took too long and was stopped.") from exc
     except OSError as exc:

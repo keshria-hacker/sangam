@@ -28,6 +28,7 @@ from __future__ import annotations
 import json
 import subprocess
 from pathlib import Path
+from ..python_child import no_window_kwargs
 
 BOOTSTRAP_OUTPUT_CAP = 4000
 _BOOTSTRAP_TIMEOUT_S = 30
@@ -111,7 +112,7 @@ def resolve_bootstrap_body(skill_dir: str | Path, command: str,
     try:
         proc = subprocess.run(parts, capture_output=True, text=True,
                               timeout=_BOOTSTRAP_TIMEOUT_S, cwd=str(skill_dir),
-                              env=env)
+                              env=env, **no_window_kwargs())
     except (subprocess.TimeoutExpired, OSError) as exc:
         return {"status": "failed", "detail": str(exc)[:500]}
     if proc.returncode != 0:

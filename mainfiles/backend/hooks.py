@@ -43,7 +43,7 @@ from datetime import datetime, UTC
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 
-from .python_child import module_argv
+from .python_child import module_argv, no_window_kwargs
 from .response_events import redact_secrets
 
 logger = logging.getLogger(__name__)
@@ -339,7 +339,7 @@ def run_stop_checks(touched_files: list[str],
                 proc = subprocess.run(
                     module_argv("py_compile", [str(path)]),
                     capture_output=True, text=True,
-                    timeout=min(30.0, remaining))
+                    timeout=min(30.0, remaining), **no_window_kwargs())
                 if proc.returncode == 0:
                     checks.append(StopCheck(file=key, check="py_compile",
                                             status="ok"))

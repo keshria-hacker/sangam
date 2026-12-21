@@ -28,6 +28,7 @@ import json
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
+from ..python_child import no_window_kwargs
 
 
 @dataclass
@@ -55,7 +56,7 @@ def _git_ok(path: Path) -> bool:
     import subprocess
     try:
         proc = subprocess.run(["git", "-C", str(path), "rev-parse", "--git-dir"],
-                              capture_output=True, text=True, timeout=15)
+                              capture_output=True, text=True, timeout=15, **no_window_kwargs())
         return proc.returncode == 0
     except (subprocess.TimeoutExpired, OSError):
         return False
