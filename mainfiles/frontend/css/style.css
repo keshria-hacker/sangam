@@ -283,54 +283,37 @@ body{
 }
 h1,h2,h3,h4{font-family:var(--font-display); margin:0;}
 p{margin:0;}
-/* P51B49-C: browser-default leak closed — h5/h6 kept 1.67em
-   margins, bare figure/dl kept 40px side margins, dd kept
-   40px indent, small shrank off-token. Surface rules win. */
+/* P51B49-C: UA default leak closed; surface rules win. */
 h5,h6{margin:0;}
 figure,dl{margin:0;}
 dd{margin-inline-start:0;}
 small{font-size:var(--text-xs);}
-/* P51B50-C: bare blockquote kept 40px side margins, hr kept
-   UA groove border/margins (6 templates, no rule), fieldset
-   UA min-inline-size:min-content can overflow narrow panels.
-   Surface rules still win. */
+/* P51B50-C: UA default leak closed; surface rules win. */
 blockquote{margin:0;}
 hr{border:0; border-top:1px solid var(--border-soft); margin:0;}
 fieldset{min-inline-size:0;}
-/* P51B51-C: bare legend kept UA 2px inline padding (25 uses),
-   summary had no pointer cursor (86 uses, surfaces set their
-   own), bare pre kept UA 1em margins. Surface rules still win. */
+/* P51B51-C: UA default leak closed; surface rules win. */
 legend{padding:0;}
 summary{cursor:pointer;}
 pre{margin:0;}
-/* P51B52-C: bare ul/ol kept UA 1em margins (119/23 uses),
-   code/kbd kept UA monospace off-token (87/99 uses), bare
-   table kept UA 2px border-spacing (18 uses). Surfaces win. */
+/* P51B52-C: UA default leak closed; surface rules win. */
 ul,ol{margin:0;}
 code,kbd{font-family:var(--font-mono);}
 table{border-collapse:collapse;}
-/* P51B53-C: bare caption kept UA centred text, th kept UA
-   bold/centred/1px padding, td kept UA 1px padding (77/53/5
-   uses). Surface table rules still win. */
+/* P51B53-C: UA default leak closed; surface rules win. */
 caption{text-align:start;}
 th,td{padding:0; text-align:start;}
-/* P51B54-C: bare mark kept UA yellow-on-black highlight
-   (chat find/citation marks); accent tint + inherited text
-   now, citation surface rule still wins. */
+/* P51B54-C: UA default leak closed; surface rules win. */
 mark{background:color-mix(in srgb, var(--accent) 28%, transparent); color:inherit;}
-/* P51B55-C: bare progress (2 uses) kept UA fixed 160px width
-   + default accent, can overflow narrow run rows; token
-   accent + capped width now. Surface rules still win. */
+/* P51B55-C: UA default leak closed; surface rules win. */
 progress{accent-color:var(--accent); max-width:100%;}
-/* P51B56-C: bare img/video (36/4 uses) kept intrinsic size,
-   can overflow narrow chat/panel rows; capped + ratio kept
-   now. Surface img rules still win. */
+/* P51B56-C: UA default leak closed; surface rules win. */
 img,video{max-width:100%; height:auto;}
-/* P51B57-C: bare canvas/iframe (3/3 uses) kept intrinsic
-   size, audio kept fixed UA width; can overflow narrow
-   rows. Capped now. Surface rules still win. */
+/* P51B57-C: UA default leak closed; surface rules win. */
 canvas,iframe{max-width:100%;}
 audio{max-width:100%;}
+/* P51B58-C: bare svg kept intrinsic 300x150, can overflow narrow rows; capped. Surface svg rules win. */
+svg{max-width:100%;}
 button{font-family:inherit; cursor:pointer;}
 input,select,textarea{font-family:inherit; color:inherit;}
 input,select,textarea{
