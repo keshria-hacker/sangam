@@ -680,7 +680,9 @@ _BINARY_NAMES = ("llama-server", "llama.cpp-server")
 def find_llama_binary() -> tuple[str | None, str]:
     """(path, reason). Configured binary wins and is never silently
     replaced; otherwise PATH lookup. Absent is an honest state."""
-    configured = getattr(settings, "LLAMA_CPP_BINARY", None)
+    # P51B94-A: runtime-mutated spaces-only binary counted
+    # as configured and blocked the PATH lookup.
+    configured = (getattr(settings, "LLAMA_CPP_BINARY", None) or "").strip() or None
     if configured:
         path = Path(configured)
         if path.is_file() and os.access(path, os.X_OK):

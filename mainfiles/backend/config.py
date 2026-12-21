@@ -317,6 +317,103 @@ class Settings(BaseSettings):
             return value
         return value.strip() or None
 
+    @field_validator("ENV", mode="before")
+    @classmethod
+    def _clean_env(cls, value: object) -> object:
+        # P51B94-A: " Production " never equalled "production",
+        # so cookies lost their Secure flag in production.
+        if not isinstance(value, str):
+            return value
+        return value.strip().lower() or "development"
+
+    @field_validator("API_PREFIX", mode="before")
+    @classmethod
+    def _clean_api_prefix(cls, value: object) -> object:
+        # P51B94-A: " /api/ " mounted every route under a
+        # prefix the frontend never calls; "api" (no slash)
+        # is not a valid router prefix. Blank = the default.
+        if not isinstance(value, str):
+            return value
+        cleaned = "/" + value.strip().strip("/")
+        return "/api" if cleaned == "/" else cleaned
+
+    @field_validator("DATABASE_URL", mode="before")
+    @classmethod
+    def _clean_database_url(cls, value: object) -> object:
+        # P51B94-A: a spaced URL is not recognised as sqlite
+        # and make_url rejects it — startup fails on a paste.
+        return value.strip() if isinstance(value, str) else value
+
+    @field_validator(
+        "DEPLOYMENT_UPDATE_VERSION", "LLAMA_CPP_BINARY",
+        "IMAGE_COMFYUI_CHECKPOINT", "MCP_SERVERS_JSON",
+        mode="before",
+    )
+    @classmethod
+    def _clean_optional_plain(cls, value: object) -> object:
+        # P51B94-A: a spaced version failed its pattern and
+        # stopped startup; spaces-only binary/checkpoint
+        # counted as configured and blocked their fallbacks
+        # (PATH lookup / first listed checkpoint). Blank
+        # means not configured, like B93's secrets.
+        if not isinstance(value, str):
+            return value
+        return value.strip() or None
+
+    @field_validator(
+        "APP_NAME", "API_VERSION", "DEFAULT_MODEL",
+        "AZURE_OPENAI_API_VERSION", "VOICE_OPENAI_TTS_MODEL",
+        "VOICE_OPENAI_STT_MODEL", "VOICE_KOKORO_VOICE",
+        "VOICE_WHISPER_MODEL", "IMAGE_OPENAI_MODEL",
+        "VIDEO_GEN_MODEL", "MUSIC_GEN_MODEL",
+        mode="before",
+    )
+    @classmethod
+    def _clean_model_ids(cls, value: object,
+                         info: ValidationInfo) -> object:
+        # P51B94-A: spaced model ids were sent to providers
+        # verbatim and rejected; blank falls back to the
+        # field default ("" for the optional ones).
+        if not isinstance(value, str):
+            return value
+        cleaned = value.strip()
+        if cleaned:
+            return cleaned
+        return {
+            "APP_NAME": "Sangam",
+            "API_VERSION": "v1",
+            "AZURE_OPENAI_API_VERSION": "2024-10-21",
+            "VOICE_OPENAI_TTS_MODEL": "tts-1",
+            "VOICE_OPENAI_STT_MODEL": "whisper-1",
+            "VOICE_KOKORO_VOICE": "af_heart",
+            "VOICE_WHISPER_MODEL": "tiny",
+            "IMAGE_OPENAI_MODEL": "dall-e-3",
+            "VIDEO_GEN_MODEL": "sora-2",
+        }.get(info.field_name, "")
+
+    @field_validator("IMAGE_DEFAULT_SIZE", mode="before")
+    @classmethod
+    def _clean_image_size(cls, value: object) -> object:
+        # P51B94-A: " 1024 X 1024 " was sent verbatim as the
+        # provider size; the canonical form is "1024x1024".
+        if not isinstance(value, str):
+            return value
+        cleaned = "".join(value.split()).lower()
+        return cleaned or "1024x1024"
+
+    @field_validator("ALLOWED_UPLOAD_EXTENSIONS", mode="before")
+    @classmethod
+    def _clean_upload_extensions(cls, value: object) -> object:
+        # P51B94-A: ".PDF" / " txt " never match the bare
+        # lower-case extension the upload check compares.
+        if isinstance(value, (set, list, tuple)):
+            return {
+                ext.strip().lower().lstrip(".")
+                for ext in value
+                if isinstance(ext, str) and ext.strip().strip(".")
+            }
+        return value
+
     @field_validator(
         "VOICE_TTS_ENGINE", "VOICE_STT_ENGINE", "IMAGE_GEN_ENGINE",
         "IMAGE_EDIT_ENGINE", "CODE_EXECUTION_ENGINE",

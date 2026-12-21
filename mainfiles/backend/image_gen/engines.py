@@ -581,8 +581,11 @@ class ComfyUIEngine:
 
     def _checkpoint(self, client, base: str) -> str:
         from ..config import settings
-        if settings.IMAGE_COMFYUI_CHECKPOINT:
-            return settings.IMAGE_COMFYUI_CHECKPOINT
+        # P51B94-A: runtime-mutated spaces-only checkpoint
+        # counted as configured; blank = first listed.
+        checkpoint = (settings.IMAGE_COMFYUI_CHECKPOINT or "").strip()
+        if checkpoint:
+            return checkpoint
         resp = client.get(f"{base}/object_info/CheckpointLoaderSimple",
                           timeout=30)
         resp.raise_for_status()
