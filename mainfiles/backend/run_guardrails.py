@@ -2555,6 +2555,29 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "Sending Stripe discount/file/token data out "
         "— confirm first.",
     ),
+    (
+        # P51B47-E: Stripe disputes/payment_methods/radar/
+        # billing-meters/financial-connections/identity/
+        # treasury/issuing/terminal POSTs were allow (probed).
+        "shell-guard/message-spend-b47",
+        re.compile(
+            r"\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"api\.stripe\.com/[^;&|]*/"
+            r"(?:disputes|payment_methods|value_lists|meters|"
+            r"financial_connections|verification_sessions|"
+            r"financial_accounts|issuing|readers)"
+            r"(?:/[^;&|]*)?\b"
+            r"[^;&|]*(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)[^;&|]*"
+            r"api\.stripe\.com/[^;&|]*/"
+            r"(?:disputes|payment_methods|value_lists|meters|"
+            r"financial_connections|verification_sessions|"
+            r"financial_accounts|issuing|readers)"
+            r"(?:/[^;&|]*)?\b"),
+        "Sending Stripe dispute/card/account data out "
+        "— confirm first.",
+    ),
 ]
 
 # P51B2-C: safe mentions (one echo/grep/cat segment, no
