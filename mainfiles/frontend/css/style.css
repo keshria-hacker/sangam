@@ -322,6 +322,10 @@ mark{background:color-mix(in srgb, var(--accent) 28%, transparent); color:inheri
    + default accent, can overflow narrow run rows; token
    accent + capped width now. Surface rules still win. */
 progress{accent-color:var(--accent); max-width:100%;}
+/* P51B56-C: bare img/video (36/4 uses) kept intrinsic size,
+   can overflow narrow chat/panel rows; capped + ratio kept
+   now. Surface img rules still win. */
+img,video{max-width:100%; height:auto;}
 button{font-family:inherit; cursor:pointer;}
 input,select,textarea{font-family:inherit; color:inherit;}
 input,select,textarea{
