@@ -229,6 +229,9 @@ Useful flags: `--lan` / `--no-lan` (phone linking, same decision as
   webview storage lives with your Sangam data, not in a temp folder).
 - Opening Sangam again while it is running opens a second window on
   the **same** backend — never a second copy fighting over your data.
+  If you then close the first window (or it dies), the second window
+  notices within seconds, takes over, and restarts the background
+  service itself — keep using it; no need to close and reopen.
 - If the window itself freezes mid-session (page silent for 90
   seconds despite repeated checks — minimized windows and
   sleep/wake are never judged), Sangam reloads the page once; if
