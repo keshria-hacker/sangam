@@ -1805,6 +1805,7 @@ def _quantity_chem_pi(cleaned: str) -> str:
     # likewise (probed words before).
     # P51B54-A: doubled-consonant "neellaa"/"paddmaa"/
     # "shankhhaa" likewise (probed words before).
+    # P51B56-A: shaankhhaa maha variants likewise (probed).
     # P51B55-A: doubled-consonant maha "mahaashankhhaa"/
     # "mahashankhhaa"/"maha shankhhaa"/"mahaa shankhhaa"
     # likewise (probed words before).
@@ -1819,7 +1820,7 @@ def _quantity_chem_pi(cleaned: str) -> str:
                                 ("(?:neel|neela|neelaa|neella|neellaa)", 10000000000000),
                                 ("(?:padma|padmaa|paadma|paadmaa|paddma|paddmaa)", 1000000000000000),
                                 ("(?:shankh|shankha|shaankha|shaankh|shankhaa|shaankhaa|shankhha|shankhhaa)", 100000000000000000),
-                                ("(?:mahaashankh|mahashankh|maha shankh|maha shankha|mahashankha|mahaashankha|mahaashaankha|maha shaankha|maha shaankh|mahaa shankh|maha shaankhaa|mahaa shaankha|mahaashankhaa|mahaa shankhaa|maha shankhaa|mahaa shaankhaa|mahaashaankhaa|mahashankhaa|mahaa shankha|mahaa shaankh|mahaashaankh|mahashaankh|mahaashankhhaa|mahashankhhaa|maha shankhhaa|mahaa shankhhaa)",
+                                ("(?:mahaashankh|mahashankh|maha shankh|maha shankha|mahashankha|mahaashankha|mahaashaankha|maha shaankha|maha shaankh|mahaa shankh|maha shaankhaa|mahaa shaankha|mahaashankhaa|mahaa shankhaa|maha shankhaa|mahaa shaankhaa|mahaashaankhaa|mahashankhaa|mahaa shankha|mahaa shaankh|mahaashaankh|mahashaankh|mahaashankhhaa|mahashankhhaa|maha shankhhaa|mahaa shankhhaa|mahaa shaankhhaa|maha shaankhhaa|mahaa shankhha|maha shankhha|mahaashaankhhaa|mahashaankhhaa)",
                                  10000000000000000000)):
         _frac = {"aadha": 0.5, "adha": 0.5, "paav": 0.25,
                  "paune": 0.75, "sava": 1.25, "sawa": 1.25,
