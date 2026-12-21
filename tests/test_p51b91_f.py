@@ -91,10 +91,10 @@ def test_docs_current_to_batch90():
         assert "ebcfc118a" in text, rel  # batch-88 seam, history
         assert "729" in text and "4 Partial" in text, rel
     assert "batches 1–90 merged" in read("README.md")
-    assert "1,448 test" in read("README.md")
+    assert "1,453 test" in read("README.md")  # b92-F re-base
     index = read("docs/README.md")
     assert "943 tracked" in index and "935 tracked" in index
-    assert "| `docs/planning/` | 832 |" in index
+    assert "832 → 838" in index  # b92-F: table moved on
     links = read("docs/planning/ALL_GIVEN_LINKS.md")
     nums = [int(n) for n in re.findall(r"^\|\s*(\d+)\s*\|",
                                        links, re.M)]

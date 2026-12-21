@@ -1082,11 +1082,23 @@ def odf_formula_to_excel(formula: str) -> str:
                           converted)
     text = "".join(parts)
     # Argument separator ';' -> ',', outside string literals.
-    out, in_string = [], False
+    # P51B92-F: inside an array constant {…} ODF spells
+    # columns ';' and rows '|' where Excel spells ',' and
+    # ';' (LibreOffice-verified both ways).
+    out, in_string, array_depth = [], False, 0
     for char in text:
         if char == '"':
             in_string = not in_string
-        out.append("," if char == ";" and not in_string else char)
+        if not in_string and char == "{":
+            array_depth += 1
+        elif not in_string and char == "}":
+            array_depth = max(0, array_depth - 1)
+        if char == ";" and not in_string:
+            out.append(",")
+        elif char == "|" and array_depth and not in_string:
+            out.append(";")
+        else:
+            out.append(char)
     return "=" + "".join(out)
 
 

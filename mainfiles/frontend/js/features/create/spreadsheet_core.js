@@ -894,7 +894,7 @@ const MAX_LAMBDA_CALLS = 200000;
 // P32-OFFICE: identifiers/sheet names may carry unicode
 // letters, and a reference must not be the head of a longer
 // name (Q1Sales is a defined name, not Q1 plus junk).
-const TOKEN_RE = /\s*(?:"(?:[^"]|"")*"|'(?:[^']|'')+'!|[\p{L}_][\p{L}\p{N}\p{M}_.]*!|\d+\.?\d*(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?|\$?[A-Za-z]{1,3}\$?\d{1,7}(?![\p{L}\p{N}\p{M}_.])|[\p{L}_][\p{L}\p{N}\p{M}_.]*|<=|>=|<>|[-+*/^&%(),:<>=#![\]?])/yu;
+const TOKEN_RE = /\s*(?:"(?:[^"]|"")*"|'(?:[^']|'')+'!|[\p{L}_][\p{L}\p{N}\p{M}_.]*!|\d+\.?\d*(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?|\$?[A-Za-z]{1,3}\$?\d{1,7}(?![\p{L}\p{N}\p{M}_.])|[\p{L}_][\p{L}\p{N}\p{M}_.]*|<=|>=|<>|[-+*/^&%(),:<>=#![\]?{};|])/yu;
 
 function tokenize(formula) {
   const tokens = [];
@@ -1056,6 +1056,24 @@ class Parser {
       }
       throw new CellError('#REF!');
     }
+    if (kind === 'op' && text === '{') {
+      // P51B92-F array constant {1,2;3,4}, mirroring Python.
+      this.enter();
+      let rows;
+      try {
+        rows = [[this.arrayElement()]];
+        while (this.isOp(',') || this.isOp(';')) {
+          const sep = this.next().text;
+          if (sep === ';') rows.push([]);
+          rows[rows.length - 1].push(this.arrayElement());
+        }
+        this.expect('}');
+      } finally { this.leave(); }
+      if (new Set(rows.map((r) => r.length)).size !== 1) {
+        throw new CellError('#VALUE!');
+      }
+      return { k: 'array', rows };
+    }
     let sheet = null;
     if (kind === 'sheet') {
       sheet = text.slice(0, -1);
@@ -1092,6 +1110,33 @@ class Parser {
       if (this.isOp('(')) return this.call(text, sheet);
       // A bare name (P32-OFFICE): LET variable or defined name.
       return { k: 'name', sheet, name: text };
+    }
+    throw new CellError('#VALUE!');
+  }
+  arrayElement() {
+    let sign = 1;
+    while (this.isOp('-') || this.isOp('+')) {
+      if (this.next().text === '-') sign = -sign;
+    }
+    const { kind, text } = this.next();
+    if (kind === 'number') return sign * Number(text);
+    if (sign < 0) throw new CellError('#VALUE!');
+    if (kind === 'string') return text.slice(1, -1).replace(/""/g, '"');
+    if (kind === 'ident' && ['TRUE', 'FALSE'].includes(text.toUpperCase())) {
+      return text.toUpperCase() === 'TRUE';
+    }
+    if (kind === 'op' && text === '#') {
+      let literal = '#';
+      while (['ident', 'number', 'sheet'].includes(this.peek().kind)
+          || ['/', '!', '?'].includes(this.peek().text)) {
+        literal += this.next().text;
+        if (literal.endsWith('!') || literal.endsWith('?')) break;
+      }
+      const code = literal.toUpperCase();
+      if (['#NULL!', '#DIV/0!', '#VALUE!', '#REF!', '#NAME?',
+        '#NUM!', '#N/A', '#GETTING_DATA'].includes(code)) {
+        return new CellError(code);
+      }
     }
     throw new CellError('#VALUE!');
   }
@@ -2214,10 +2259,12 @@ function asDate(value) {
 
 // P31-OFFICE: an array value is a flat JS array remembering
 // its shape (rows/cols properties), mirroring Python _Array.
-function makeArray(values, rows, cols) {
+function makeArray(values, rows, cols, isConst = false) {
   const out = [...values];
   out.rows = rows;
   out.cols = cols;
+  // P51B92-F: array-constant logicals count in aggregates.
+  out.isConst = isConst;
   return out;
 }
 function arrayFromGrid(grid) {
@@ -2816,7 +2863,7 @@ class Evaluator {
     return this.applyLambda(value, args, sheetIdx);
   }
   couldSpill(node) {
-    if (['range', 'spill', 'name', 'apply'].includes(node.k)) return true;
+    if (['range', 'spill', 'name', 'apply', 'array'].includes(node.k)) return true;
     if (node.k === 'unary') return this.couldSpill(node.v);
     if (node.k === 'bin') return this.couldSpill(node.l) || this.couldSpill(node.r);
     if (node.k === 'call') {
@@ -3226,6 +3273,12 @@ class Evaluator {
         const shaped = makeArray(out, r2 - r1 + 1, c2 - c1 + 1);
         this.rangeCache.set(key, shaped);
         return shaped;
+      }
+      case 'array': {
+        const rows = node.rows;
+        return makeArray(rows.flat().map((v) => (
+          v instanceof CellError ? v : guard(v))),
+        rows.length, rows[0].length, true);
       }
       case 'spill': {
         const idx = this.sheetIndex(node.sheet, sheetIdx);
@@ -10666,7 +10719,7 @@ class Evaluator {
             throw new CellError('#CALC!');
           }
           if (item === null || item === undefined
-              || typeof item === 'string') continue;
+              || (typeof item === 'string' && !value.isConst)) continue;
           if (typeof item === 'boolean') out.push(item);
           else if (item instanceof Date) out.push(true);
           else if (typeof item === 'number') out.push(item !== 0);
@@ -10715,9 +10768,13 @@ class Evaluator {
       if (Array.isArray(value)) {
         for (const item of value) {
           if (item instanceof CellError) {
-            if (strict) throw item;
+            if (strict || value.isConst) throw item;
             continue;
           }
+          if (value.isConst && typeof item === 'boolean') {
+            out.push(item ? 1 : 0); continue;
+          }
+          if (value.isConst && typeof item === 'string') continue;
           const n = aggNumber(item);
           if (n !== null) out.push(n);
         }
