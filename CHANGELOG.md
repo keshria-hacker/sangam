@@ -1,5 +1,7 @@
 # Sangam changelog
 
+- P51B86: 122 extraction complete, settings order, desktop/installer, sheet aggregates, collection fixed 13,190; B blocked; seam 32 passed.
+
 ## Phase 51 batch 84 (2026-12-21 night, owner retest fixes, no push)
 PowerShell 5.1 build Tee-Object failure fixed; Settings duplicates removed, one deliberate place per setting, clear order/search. Probe 17/17, isolated 126+18 passed. Counts 729/4/0.
 
