@@ -272,22 +272,39 @@ def wait_for_backend(  # noqa: PLR0913,PLR0917 - injectable seams for tests
         clock = time.monotonic
     if not callable(progress_fn):
         progress_fn = None
-    started = clock()
+    # P51B70-D: garbage clock (nan/raising) never elapsed, wait hung,
+    # and a raising progress_fn crashed the wait (both probed);
+    # synthetic tick + guarded progress now, normal wait unchanged.
+    _last = [None]
+    def _now():
+        try:
+            value = float(clock())
+        except Exception:
+            value = float("nan")
+        if value != value or abs(value) == float("inf"):
+            _last[0] = 0.0 if _last[0] is None else _last[0] + 0.25
+            return _last[0]
+        _last[0] = value
+        return value
+    started = _now()
     last_progress = started
     while True:
         if ready_fn(port):
             return "ready"
         if proc is not None and proc.poll() is not None:
             return "backend_exited"
-        elapsed = clock() - started
+        elapsed = _now() - started
         if elapsed >= timeout_s:
             return "timeout"
-        if progress_fn is not None and clock() - last_progress >= 10:
-            last_progress = clock()
-            progress_fn(
-                f"Still starting… ({int(elapsed)}s) Sangam can take a "
-                "minute on the first start. Keep this window open."
-            )
+        if progress_fn is not None and _now() - last_progress >= 10:
+            last_progress = _now()
+            try:
+                progress_fn(
+                    f"Still starting… ({int(elapsed)}s) Sangam can take a "
+                    "minute on the first start. Keep this window open."
+                )
+            except Exception:
+                progress_fn = None
         sleep_fn(0.25)
 
 
