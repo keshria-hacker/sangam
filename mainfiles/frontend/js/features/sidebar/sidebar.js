@@ -1113,9 +1113,14 @@ export async function openChat(chatId) {
   if ((getActiveTabId() !== 'main' || getActiveChatId() !== chatId) && focusChatWorkspace(chatId)) return;
   const chatModule = await getChatModule();
   // FIX34 seam: mode-aware guard before anything aborts/switches.
-  if (chatModule.plainReplyInFlight() && chatId !== getActiveChatId()) {
+  // P51B80-A: clicking the ACTIVE chat mid-reply fell through
+  // (same id) and beginChatHistoryLoad aborted the generation,
+  // losing the unsaved turn — guard every open, not just others.
+  if (chatModule.plainReplyInFlight()) {
     showToast({ type: 'info', title: 'Wait for this reply to finish',
-      message: 'Opening another chat now would lose this reply. Press Stop first if you want to leave.' });
+      message: chatId === getActiveChatId()
+        ? 'This reply is still coming in. Press Stop first if you want to reload this chat.'
+        : 'Opening another chat now would lose this reply. Press Stop first if you want to leave.' });
     return false;
   }
   const load = beginChatHistoryLoad();

@@ -674,9 +674,15 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     // vanished. Refuse plainly, like Temporary/Regenerate do;
     // Stop first if leaving is really wanted. The history load
     // begins only after this check: beginning it aborts the reply.
-    if (plainReplyInFlight() && chatId !== getActiveChatId()) {
+    // P51B80-A: reopening THIS chat mid-reply aborted it too (the
+    // same-id click fell through both guards, the history load
+    // aborted generation and the unsaved turn vanished) — refuse
+    // any reopen while a plain reply is in flight.
+    if (plainReplyInFlight()) {
       showToast({ type: 'info', title: 'Wait for this reply to finish',
-        message: 'Opening another chat now would lose this reply. Press Stop first if you want to leave.' });
+        message: chatId === getActiveChatId()
+          ? 'This reply is still coming in. Press Stop first if you want to reload this chat.'
+          : 'Opening another chat now would lose this reply. Press Stop first if you want to leave.' });
       return false;
     }
     load = load ?? beginChatHistoryLoad();
@@ -2829,8 +2835,12 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
 
   function queueFollowUp(text, { clearComposer = true } = {}) {
     if (queuedMessages.length >= 10) {
-      showToast({ type: 'info', title: 'Queue is full', message: 'At most 10 follow-ups can wait.' });
-      return;
+      // P51B80-A: report refusal — callers used to clear the
+      // composer anyway, so the 11th typed follow-up vanished
+      // with only this toast (draft law: typed words never lost).
+      showToast({ type: 'info', title: 'Queue is full',
+        message: 'At most 10 follow-ups can wait. Your words are kept in the box.' });
+      return false;
     }
     queuedMessages.push(text);
     // FIX4-CHAT-VOICE: only the send path clears the composer (the
@@ -2843,6 +2853,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     scheduleDraftSnapshot();
     renderQueue();
     armQueueDrain();
+    return true;
   }
 
   function syncTemporaryUi() {
@@ -3487,7 +3498,13 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           if (chipHadFocus && window.matchMedia('(pointer: fine)').matches) {
             elements.messageInput.focus({ preventScroll: true });
           }
-          if (getIsGenerating()) { queueFollowUp(text, { clearComposer: false }); return; }
+          if (getIsGenerating()) {
+            if (!queueFollowUp(text, { clearComposer: false })) {
+              box.hidden = false;
+              box.querySelectorAll('button').forEach((b) => { b.disabled = false; });
+            }
+            return;
+          }
           elements.messageInput.value = text;
           autoResizeTextarea();
           void handleSend();
@@ -3644,8 +3661,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       // streaming reply instead of running over it, and never
       // clears text while attachments stay behind.
       if (getIsGenerating() && files.length === 0 && !source) {
-        queueFollowUp(text, { clearComposer: false });
-        clearSentDraft();
+        if (queueFollowUp(text, { clearComposer: false })) clearSentDraft();
         return;
       }
       if (files.length || source) {
@@ -3755,8 +3771,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       // finishes. Attachments cannot queue (their uploads belong to
       // the current turn), so say so instead of dropping them.
       if (text && files.length === 0 && !source) {
-        queueFollowUp(text, { clearComposer: false });
-        clearSentDraft();
+        if (queueFollowUp(text, { clearComposer: false })) clearSentDraft();
       }
       else showToast({ type: 'info', title: 'Wait for this reply to finish to send attachments' });
       return;

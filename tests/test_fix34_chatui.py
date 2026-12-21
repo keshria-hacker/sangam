@@ -52,7 +52,9 @@ def test_open_chat_refused_before_abort():
     # Sidebar: guard sits before beginChatHistoryLoad (which aborts).
     opening = SIDEBAR[SIDEBAR.index("export async function openChat"):]
     block = opening[:opening.index("switchTab('main')")]
-    assert "plainReplyInFlight() && chatId !== getActiveChatId()" in block
+    # P51B80-A: guard covers the active chat too — clicking it
+    # mid-reply aborted generation and lost the unsaved turn.
+    assert "if (chatModule.plainReplyInFlight()) {" in block
     assert block.index("plainReplyInFlight()") < block.index("beginChatHistoryLoad()")
     assert "return false;" in block
     # Refusal keeps the search filter and focus where they were.
@@ -61,7 +63,7 @@ def test_open_chat_refused_before_abort():
     # (covers branch-dialog rows and other direct callers).
     conv = CHAT[CHAT.index("async function openConversation"):]
     head = conv[:conv.index("ensureKnownWorkspaceFiles")]
-    assert "plainReplyInFlight() && chatId !== getActiveChatId()" in head
+    assert "if (plainReplyInFlight()) {" in head
     assert head.index("plainReplyInFlight()") < head.index("beginChatHistoryLoad()")
     # Deleting the streaming chat is refused before the confirm.
     delete = SIDEBAR[SIDEBAR.index("export async function deleteChat"):]
