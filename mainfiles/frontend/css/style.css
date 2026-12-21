@@ -291,7 +291,8 @@ small{font-size:var(--text-xs);}
 /* P51B50-C: UA default leak closed; surface rules win. */
 blockquote{margin:0;}
 hr{border:0; border-top:1px solid var(--border-soft); margin:0;}
-fieldset{min-inline-size:0;}
+/* P51B66-C: fieldset UA leak closed; surfaces win. */
+fieldset{min-inline-size:0; border:0; margin:0; padding:0;}
 /* P51B51-C: UA default leak closed; surface rules win. */
 legend{padding:0;}
 summary{cursor:pointer;}
@@ -333,7 +334,7 @@ s,del,ins{text-decoration:none;}
 /* P51B64-C: UA leak closed; surfaces win. */
 b,strong{font-weight:600;}
 i,em{font-style:normal;}
-/* P51B65-C: dialog UA leak closed; surfaces win. */
+/* P51B65-C: UA leak closed; surfaces win. */
 dialog{color:inherit; background:var(--bg-elevated); border:1px solid var(--border-soft);}
 button{font-family:inherit; cursor:pointer;}
 input,select,textarea{font-family:inherit; color:inherit;}
