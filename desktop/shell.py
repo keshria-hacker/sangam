@@ -284,6 +284,8 @@ def _is_absolute_store_path(value: str) -> bool:
     ``~`` or ``%VAR%`` is NOT absolute here: the backend stores do
     not all expand those, so they would resolve literally under
     the program folder."""
+    if not isinstance(value, str):  # P51B49-D: garbage raised
+        return False
     if value.startswith("/") or value.startswith("\\\\"):
         return True
     return (
@@ -301,6 +303,8 @@ def _sqlite_url_is_relative_file(url: str) -> bool:
     sqlite are deliberate choices and stay untouched; a relative
     sqlite file resolves under the frozen backend's working
     folder — the program folder — so it is not a real override."""
+    if not isinstance(url, str):  # P51B49-D
+        return False
     lower = url.lower()
     if not lower.startswith("sqlite"):
         return False
@@ -1348,7 +1352,7 @@ def clamp_geometry(  # noqa: PLR0913,PLR0917 - geometry is four numbers
 
 def _is_loopback_host(host: str) -> bool:  # noqa: PLR0911 - spelling cases
     """True for every spelling a browser resolves to this machine."""
-    if not host:
+    if not isinstance(host, str) or not host:  # P51B49-D
         return False
     # Browsers IDNA-map the host before resolving: ideographic /
     # fullwidth dots (localhost\u3002, sub\u3002localhost) become
