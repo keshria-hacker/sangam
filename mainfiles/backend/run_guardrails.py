@@ -2880,6 +2880,21 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "PagerDuty/Amplitude/Mixpanel/Segment/LaunchDarkly/"
         "AzureDevOps — confirm first.",
     ),
+    (
+        # P51B61-E: Google Drive/Sheets, Dropbox, Box create/
+        # upload POSTs were allow (probed) — publish under
+        # owner's name.
+        "shell-guard/message-spend-b61",
+        re.compile(
+            r"\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:www\.googleapis\.com/(?:drive|upload/drive)/v3/files|sheets\.googleapis\.com/v4/spreadsheets|api\.dropboxapi\.com/2/files/(?:upload|copy|move|delete)|content\.dropboxapi\.com/2/files/upload|api\.box\.com/2\.0/(?:files|folders)|upload\.box\.com/api/2\.0/files/content)\b"
+            r"[^;&|]*(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)[^;&|]*"
+            r"(?:www\.googleapis\.com/(?:drive|upload/drive)/v3/files|sheets\.googleapis\.com/v4/spreadsheets|api\.dropboxapi\.com/2/files/(?:upload|copy|move|delete)|content\.dropboxapi\.com/2/files/upload|api\.box\.com/2\.0/(?:files|folders)|upload\.box\.com/api/2\.0/files/content)\b"),
+        "Publishing to Google Drive/Sheets/Dropbox/Box "
+        "— confirm first.",
+    ),
 ]
 
 # P51B2-C: safe mentions (one echo/grep/cat segment, no
