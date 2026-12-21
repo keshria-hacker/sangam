@@ -174,7 +174,7 @@ def _is_secret_name(name_norm):
                for seg in name_norm.split(".")[1:])
 
 
-def _tree_datas(src, dest):
+def _tree_datas(src, dest, allowed_exts=None):
     import unicodedata  # noqa: PLC0415 - keeps the spec slice self-contained
 
     def _canonical_first(path):
@@ -259,6 +259,12 @@ def _tree_datas(src, dest):
                     "mp4", "webm", "xml", "webmanifest",
                 )
             )
+        if not blocked and allowed_exts is not None:
+            # Backend data trees ship only their data shapes: a
+            # script/archive/private file dropped into one is not
+            # part of the app (P51B91-D).
+            ext = name_norm.rsplit(".", 1)[-1] if "." in name_norm else ""
+            blocked = ext not in allowed_exts
         if blocked:
             print(f"[Sangam build] Not bundling user-local {rel}",
                   flush=True)
@@ -280,6 +286,41 @@ def _tree_datas(src, dest):
 
 datas = _tree_datas(MAINFILES / "frontend", "frontend") \
     + _tree_datas(MAINFILES / "config", "config")
+
+# P51B91-D: backend DATA files the frozen backend reads from disk
+# via Path(__file__) were never bundled - only frontend/config
+# were. Frozen, personas returned {}, setup presets listed none,
+# skill packs listed none, the template-skill route raised
+# FileNotFound, the writing-lint wordlist was empty, and the
+# browser/render drivers were missing, while source worked.
+# Allowlisted trees only (never the whole backend folder: that
+# would ship instincts.json and any other user-local state),
+# each at the _internal/backend/... path __file__ resolves to.
+_BACKEND = MAINFILES / "backend"
+# Only the shipped packs, like _SHIPPED_SKILLS: a pack the builder
+# added locally is their data, not the app's.
+_SHIPPED_PACKS = {
+    "agent-loop", "diagramming", "document-creation", "engineering",
+    "science-essentials", "spec-driven", "taste-quality",
+}
+for _pack in sorted(_SHIPPED_PACKS):
+    datas += _tree_datas(_BACKEND / "skills" / "packs" / _pack,
+                         f"backend/skills/packs/{_pack}",
+                         allowed_exts={"md", "yaml", "json", "py"})  # pack skill scripts run from disk
+datas += _tree_datas(_BACKEND / "teams" / "personas",
+                     "backend/teams/personas",
+                     allowed_exts={"md", "json"})
+datas += _tree_datas(_BACKEND / "setup_presets",
+                     "backend/setup_presets", allowed_exts={"json"})
+datas += _tree_datas(_BACKEND / "skills" / "template-skill",
+                     "backend/skills/template-skill",
+                     allowed_exts={"md"})
+datas += _tree_datas(_BACKEND / "response_quality",
+                     "backend/response_quality", allowed_exts={"txt"})
+for _single in ("browser_driver.mjs", "render_snapshot.js"):
+    _path = _BACKEND / _single
+    if _path.is_file() and not _path.is_symlink():
+        datas.append((str(_path), "backend"))
 
 # Dynamic-import heavy libraries Sangam uses. collect_submodules is
 # used where providers/plugins load by name at runtime; missing one

@@ -115,8 +115,10 @@ handled throughout. Only one install or uninstall runs at a
 time (a second one is refused plainly), links/junctions in the
 build or install folder are never followed into their target,
 paths too long for Windows are refused before anything
-changes, and the copied program, shortcuts and Settings
-registration are verified by reading them back. Everything in
+changes, the copied program, shortcuts and Settings
+registration are verified by reading them back, and the
+installed app's own start check runs before the installer
+says Done (its output is in `install.log`). Everything in
 the install folder except `SangamData` and `.env` is replaced
 on update and removed on uninstall — do not keep other files
 there.

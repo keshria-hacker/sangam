@@ -369,7 +369,12 @@ if (-not (Test-Path -LiteralPath (Join-Path $DistDir "_internal"))) {
 foreach ($Needed in @("_internal\frontend\index.html",
                       "_internal\frontend\assets\logo.png",
                       "_internal\frontend\assets\icon-512.png",
-                      "_internal\Sangam.ico")) {
+                      "_internal\Sangam.ico",
+                      "_internal\backend\teams\personas\divisions.json",
+                      "_internal\backend\setup_presets\coder.json",
+                      "_internal\backend\skills\packs\engineering\pack.yaml",
+                      "_internal\backend\skills\template-skill\SKILL.md",
+                      "_internal\backend\response_quality\common_words.txt")) {
     if (-not (Test-Path -LiteralPath (Join-Path $DistDir $Needed))) {
         Fail "dist\Sangam is incomplete (missing $Needed). The log above shows where packaging stopped."
     }
@@ -385,24 +390,40 @@ if (-not (Restore-UserData)) {
 # hard timeout before saying Done. After Restore-UserData, so the
 # startup-log line --check writes can never block the restore.
 Write-Log "Checking the built app really starts (Sangam.exe --check)..."
+# P51B91-D: capture the check output into the log. It used to run
+# hidden with no redirect, so a failed check told the owner to
+# send desktop-build.log - which contained none of the reason
+# (and a passing check's WebView2-absent line was lost too).
+$SmokeOut = Join-Path $env:TEMP ("sangam-check-" + [Guid]::NewGuid().ToString("N") + ".out")
+$SmokeErr = Join-Path $env:TEMP ("sangam-check-" + [Guid]::NewGuid().ToString("N") + ".err")
+$SmokeFailure = $null
 try {
     $Smoke = Start-Process -FilePath $DistExe -ArgumentList "--check" `
-        -WorkingDirectory $DistDir -PassThru -WindowStyle Hidden
+        -WorkingDirectory $DistDir -PassThru -WindowStyle Hidden `
+        -RedirectStandardOutput $SmokeOut -RedirectStandardError $SmokeErr
     # Cache the process handle now: without it, ExitCode can
     # come back empty after WaitForExit in Windows PowerShell
     # 5.1 and a healthy start check would be reported failed.
     $null = $Smoke.Handle
     if (-not $Smoke.WaitForExit(60000)) {
         try { $Smoke.Kill() } catch { }
-        Fail "The built Sangam.exe did not finish its start check within 60 seconds. Do not use this build - send desktop-build.log for help."
+        $SmokeFailure = "The built Sangam.exe did not finish its start check within 60 seconds. Do not use this build - send desktop-build.log for help."
+    } elseif ($Smoke.ExitCode -ne 0) {
+        $SmokeFailure = "The built Sangam.exe failed its start check (exit code $($Smoke.ExitCode)). Do not use this build - send desktop-build.log for help."
     }
-    if ($Smoke.ExitCode -ne 0) {
-        Fail "The built Sangam.exe failed its start check (exit code $($Smoke.ExitCode)). Do not use this build - send desktop-build.log for help."
-    }
-    Write-Log "Start check passed."
 } catch {
-    Fail "The built Sangam.exe could not be run for its start check: $($_.Exception.Message)"
+    $SmokeFailure = "The built Sangam.exe could not be run for its start check: $($_.Exception.Message)"
 }
+foreach ($SmokeFile in @($SmokeOut, $SmokeErr)) {
+    if (Test-Path -LiteralPath $SmokeFile) {
+        foreach ($SmokeLine in @(Get-Content -LiteralPath $SmokeFile -ErrorAction SilentlyContinue)) {
+            Write-Log "  check: $SmokeLine"
+        }
+        Remove-Item -LiteralPath $SmokeFile -Force -ErrorAction SilentlyContinue
+    }
+}
+if ($SmokeFailure) { Fail $SmokeFailure }
+Write-Log "Start check passed."
 Write-Log ""
 Write-Log "Done. Your desktop app is here:"
 Write-Log "  dist\Sangam\Sangam.exe"
