@@ -784,7 +784,7 @@ async def _advance_claimed(db, campaign, payload, user):  # noqa: PLR0912, PLR09
     if target == "analyze":
         note = str(data.get("note") or "allowed area looked over; "
                                         "places ordered for the hunt.")
-        await _record_stage(db, campaign, target, f"analyze: {note}")
+        await _record_stage(db, campaign, target, f"Looked over: {note}")
         return await _campaign_detail(db, campaign)
 
     if target in ("surface", "hunt"):
@@ -847,7 +847,7 @@ async def _advance_claimed(db, campaign, payload, user):  # noqa: PLR0912, PLR09
             await db.commit()
         await _record_stage(
             db, campaign, target,
-            f"validate: proof check confirmed "
+            f"Proof check confirmed "
             f"{len(review['validated'])} and left "
             f"{len(review['unvalidated'])} unconfirmed.")
         return await _campaign_detail(db, campaign)
@@ -863,8 +863,8 @@ async def _advance_claimed(db, campaign, payload, user):  # noqa: PLR0912, PLR09
             await _build_chain_for_campaign(db, campaign, links)
         await _record_stage(
             db, campaign, target,
-            f"chain: {len(links)} links joined." if links
-            else "chain: no links given; step saved.")
+            f"Joined {len(links)} links." if links
+            else "No links given; step saved.")
         return await _campaign_detail(db, campaign)
 
     if target == "report":
@@ -874,7 +874,7 @@ async def _advance_claimed(db, campaign, payload, user):  # noqa: PLR0912, PLR09
         await db.commit()
         await _record_stage(
             db, campaign, target,
-            f"report: final report made with "
+            f"Final report made with "
             f"{len(report['findings'])} problems and "
             f"{len(report['chains'])} joined paths.")
         return await _campaign_detail(db, campaign)
@@ -884,7 +884,7 @@ async def _advance_claimed(db, campaign, payload, user):  # noqa: PLR0912, PLR09
         dupes = sum(1 for r in results if r["duplicate"])
         await _record_stage(
             db, campaign, target,
-            f"dupcheck: {dupes} repeats among {len(results)} "
+            f"Repeat check: {dupes} repeats among {len(results)} "
             "problems checked.")
         return await _campaign_detail(db, campaign)
 
@@ -923,7 +923,7 @@ async def _advance_claimed(db, campaign, payload, user):  # noqa: PLR0912, PLR09
                                      str(data.get("detail") or ""))
         await _record_stage(
             db, campaign, target,
-            f"learn: saved what was tried ({record['id']}); hunt done.")
+            f"Saved what was tried ({record['id']}); hunt done.")
         campaign.status = "done"
         campaign.updated_at = datetime.now(UTC)
         await db.commit()
