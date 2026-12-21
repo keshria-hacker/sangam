@@ -3018,6 +3018,22 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "Writing or sending through a messaging service "
         "— confirm first.",
     ),
+    (
+        # P51B70-E: Pushwoosh createMessage, Batch transactional,
+        # Pusher Beams publishes, WonderPush deliveries, Pushpad
+        # notifications POSTs were allow (probed) — send under
+        # owner's account.
+        "shell-guard/message-spend-b70",
+        re.compile(
+            r"\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:cp\.pushwoosh\.com/json/1\.3/createMessage|api\.batch\.com/1\.1/[^/\s]+/transactional/send|[^/\s]+\.pushnotifications\.pusher\.com/publish_api/v1/instances/[^/\s]+/publishes|api\.wonderpush\.com/v1/deliveries|api\.pushpad\.xyz/v1/projects/[^/\s]+/notifications)\b"
+            r"[^;&|]*(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)[^;&|]*"
+            r"(?:cp\.pushwoosh\.com/json/1\.3/createMessage|api\.batch\.com/1\.1/[^/\s]+/transactional/send|[^/\s]+\.pushnotifications\.pusher\.com/publish_api/v1/instances/[^/\s]+/publishes|api\.wonderpush\.com/v1/deliveries|api\.pushpad\.xyz/v1/projects/[^/\s]+/notifications)\b"),
+        "Writing or sending through a messaging service "
+        "— confirm first.",
+    ),
 ]
 
 # P51B2-C: safe mentions (one echo/grep/cat segment, no
