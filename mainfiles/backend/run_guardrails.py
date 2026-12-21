@@ -2536,6 +2536,25 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "Sending Stripe customer/account data out "
         "— confirm first.",
     ),
+    (
+        # P51B46-E: Stripe coupons/promotion_codes/tax_rates/
+        # files/tokens POSTs were allow-tier (probed live) — they
+        # create discount/tax records, upload files, mint tokens.
+        "shell-guard/message-spend-b46",
+        re.compile(
+            r"\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"api\.stripe\.com/[^;&|]*/"
+            r"(?:coupons|promotion_codes|tax_rates|files|tokens)"
+            r"(?:/[^;&|]*)?\b"
+            r"[^;&|]*(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)[^;&|]*"
+            r"api\.stripe\.com/[^;&|]*/"
+            r"(?:coupons|promotion_codes|tax_rates|files|tokens)"
+            r"(?:/[^;&|]*)?\b"),
+        "Sending Stripe discount/file/token data out "
+        "— confirm first.",
+    ),
 ]
 
 # P51B2-C: safe mentions (one echo/grep/cat segment, no
