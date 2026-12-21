@@ -1799,10 +1799,12 @@ def _quantity_chem_pi(cleaned: str) -> str:
     # "mahashaankh" likewise (last maha combos).
     # P51B50-A: ASR z->j / trailing vowel "hajaar"/"hazara"/
     # "hajaara" likewise (probed words before).
+    # P51B52-A: z->j + trailing aa "hajaaraa"/"hazaraa" likewise
+    # (probed words before).
     # P51B51-A: trailing doubled vowel "hazaaraa"/"lakhaa"/
     # "laakhaa"/"croraa"/"karodaa"/"karoraa"/"arabaa"/"kharabaa"
     # likewise (probed words before; padmaa/shankhaa already).
-    for _scale_word, _scale in (("(?:hazaar|hazar|hazaara|hajaar|hazara|hajaara|hazaaraa)", 1000),
+    for _scale_word, _scale in (("(?:hazaar|hazar|hazaara|hajaar|hazara|hajaara|hazaaraa|hajaaraa|hazaraa)", 1000),
                                 ("(?:lakh|laakh|lakha|laakha|lakhaa|laakhaa)", 100000),
                                 ("(?:crore|karod|karor|crora|karoda|karora|croraa|karodaa|karoraa)", 10000000),
                                 ("(?:arab|araab|araba|araaba|arabaa)", 1000000000),
