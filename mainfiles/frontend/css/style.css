@@ -320,10 +320,14 @@ sup,sub{font-size:var(--text-xs); line-height:0;}
 /* P51B60-C: UA default leak closed; surface rules win. */
 menu,dir{margin:0; padding-inline-start:0;}
 address{font-style:normal;}
-/* P51B61-C: abbr/cite/q UA leak closed; surfaces win. */
+/* P51B61-C: UA default leak closed; surface rules win. */
 abbr{text-decoration:none;}
 cite{font-style:normal;}
 q{quotes:none;}
+/* P51B62-C: dfn/var/samp/u UA leak closed; surfaces win. */
+dfn,var{font-style:normal;}
+samp{font-family:var(--font-mono);}
+u{text-decoration:none;}
 button{font-family:inherit; cursor:pointer;}
 input,select,textarea{font-family:inherit; color:inherit;}
 input,select,textarea{
