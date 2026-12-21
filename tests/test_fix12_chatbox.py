@@ -39,8 +39,9 @@ def test_narrow_desktop_composer_no_dead_space_send_in_corner():
     # Plain "Sends to X" duplicate steps aside; warnings never do.
     assert ".composer-provider:not(.has-warning){display:none;}" in SECTION
     assert "providerNotice.classList.toggle('has-warning'," in CHAT_JS
-    # Phone layout the owner called okay is not in these ranges.
-    assert "max-width:480px" not in SECTION
+    # P51B87-B: FIX30-A later added a deliberate 401-480px
+    # one-row phone band inside this section, Send still last.
+    assert "@media (min-width:401px) and (max-width:480px){" in SECTION
 
 
 def test_welcome_centred_and_suggestions_two_across():

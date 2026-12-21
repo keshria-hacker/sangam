@@ -53,11 +53,10 @@ def test_instant_reminder_stated_times_never_buried_or_dropped():
     # parsed: it saved a no-time reminder (never announces) or
     # fired at a different time with the stated one in the title.
     for text in (
-            "remind me to call home at 5.30 pm",
-            "remind me to call home on monday at 5 pm",
-            "remind me to call home friday at 5 pm",
-            "remind me to call home monday",
-            "remind me to call home this friday",
+            # P51B87-B: dot-clock, weekday (on/bare/this),
+            # leading-tomorrow, half-hour and tomorrow-5pm
+            # forms are honoured exactly now (FIX34-43/
+            # P51B87-B) — exact dues in test_p51b87_b_chat.py.
             "remind me to call home in the morning",
             "remind me to call home in the evening",
             "remind me to call home after 5 pm",
@@ -68,13 +67,10 @@ def test_instant_reminder_stated_times_never_buried_or_dropped():
             "remind me to call home hourly",
             "remind me to call home every hour",
             "remind me to call home every 30 minutes",
-            "remind me tomorrow call home",
-            "remind me to call home in half hour",
             "remind me to call home later today",
             "remind me to call home tonight at 9 pm",
             # FIX24-E2E: "next week at 9 am" is now honoured
             # exactly (in_days_at), no longer a refusal.
-            "remind me to call home tomorrow 5 pm",
             "remind me to call home 5 pm tomorrow"):
         assert parse(text) is None, text
     # Ordinary forms still parse; comma amounts and "by tomorrow"
@@ -240,9 +236,15 @@ def test_telling_ack_all_never_acks_unseen():
         def scalars(self):
             return SimpleNamespace(all=lambda: self._rows)
 
+        def all(self):  # FIX30-C column-select shape
+            return self._rows
+
+    updates = []
+
     class FakeDB:
         async def execute(self, stmt):
             if str(stmt).lstrip().upper().startswith("UPDATE"):
+                updates.append(stmt)
                 return FakeResult(["e1"])
             return FakeResult(events)
 
@@ -266,8 +268,14 @@ def test_telling_ack_all_never_acks_unseen():
     # The reminder telling is source-off (invisible in the digest):
     # ack-all must not dismiss it unseen (FIX4 principle).
     assert count == 1
-    assert events[0].status == "acknowledged"
-    assert events[1].status == "pending"
+    # P51B87-B: ack is one conditional UPDATE (FIX26/27), not
+    # per-row mutation — only the visible e1 is in its params,
+    # the source-off e2 is never named.
+    params = [v for stmt in updates
+              for v in stmt.compile().params.values()]
+    flat = [x for v in params
+            for x in (v if isinstance(v, (list, tuple)) else [v])]
+    assert "e1" in flat and "e2" not in flat
 
 
 def test_what_needs_me_sections_never_duplicate():

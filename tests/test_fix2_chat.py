@@ -64,7 +64,7 @@ def test_workspace_picker_warms_local_model():
 
 
 def test_expanded_thinking_reasoning_coalesced_per_frame():
-    body = VIEW.split("export function showReasoningInNode")[1][:1200]
+    body = VIEW.split("export function showReasoningInNode")[1][:2200]
     assert "requestAnimationFrame" in body
     assert "section.reasoningFrame" in body
 
@@ -72,7 +72,10 @@ def test_expanded_thinking_reasoning_coalesced_per_frame():
 def test_ghost_ime_caret_and_escape():
     assert "e.isComposing" in GHOST
     assert "textarea.selectionStart !== textarea.value.length" in GHOST
-    esc = GHOST.split("e.key === 'Escape'")[1][:300]
+    # P51B87-B: the first Escape branch (pending ghost, FIX9)
+    # deliberately lets Escape keep its stop-reply job; the
+    # visible-ghost branch must stop propagation.
+    esc = GHOST.split("} else if (e.key === 'Escape') {")[1][:300]
     assert "stopImmediatePropagation" in esc
 
 
@@ -100,8 +103,11 @@ def test_mic_start_race_guarded():
 
 
 def test_dictation_autosend_only_from_composer():
-    body = VOICE.split("function deliverTranscript")[1][:1200]
-    assert "target === input" in body
+    body = VOICE.split("function deliverTranscript")[1][:2000]
+    # Auto-send only from the composer, and only in a voice
+    # session (owner rule: dictation lands editable first).
+    assert "target === input && targetWasConnected" in body
+    assert "__sangamVoiceSession" in body
 
 
 def test_telling_reenable_ack_queue_and_speak_once():

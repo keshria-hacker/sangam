@@ -51,20 +51,18 @@ def test_reminder_stated_times_fall_through_not_no_time():
     from backend.instant_commands import parse_instant_command as parse
 
     for text in (
+        # P51B87-B: noon/midnight/this-evening/by-<weekday>/
+        # "6 in the morning" are honoured exactly now (FIX34/
+        # P51B87-B) — exact dues in test_p51b87_b_chat.py.
         "remind me to call mom at 5",
         "remind me at 5 to call mom",
-        "remind me to call mom at noon",
-        "remind me to call mom tomorrow at midnight",
-        "remind me to call mom this evening",
         "remind me to pay rent every day at 9 am",
         "remind me to take medicine daily",
         # FIX23-E2E: "in half an hour" is now honoured exactly.
         "remind me to call mom in a few minutes",
-        "remind me to submit the form by Friday",
         "remind me to call mom on 25 December",
         "remind me to call mom before 5 pm",
         "remind me to call mom around 5 pm",
-        "remind me to wake up at 6 in the morning",
         "remind me to call mom after lunch",
     ):
         assert parse(text) is None, text

@@ -64,9 +64,10 @@ def test_continue_hindi_and_digit_restarts():
     assert join_continuation("Hello ", " world") == "Hello world"
     assert join_continuation("Wait…", "then go") == "Wait… then go"
     # JS mirror carries the same rules (display == saved).
-    assert "digit fragment restarted" in CHAT
-    assert "one-letter Hindi fragment" in CHAT
-    assert "double space / ellipsis" in CHAT
+    assert "(?<![\\d.,])(\\d{2,})$" in CHAT  # P51B87-B re-pin
+    assert r"(?<=\s)[\u0900-\u097f]" in CHAT  # P51B87-B
+    assert "prefix.endsWith(' ') && text.startsWith(' ')" in CHAT
+    assert "tail.endsWith('…')" in CHAT  # P51B87-B
 
 
 def test_dictation_spoken_brackets_semicolon_and_time():

@@ -140,7 +140,9 @@ def test_continue_joins_prefix_exactly():
     prefix, so the join is exact concatenation."""
     src = _read(CHAT)
     assert "resumeResponse.content}\\n\\n${collected}" not in src
-    assert "resumeResponse.content}${collected}" in src
+    # P51B87-B: the join is joinContinuation (display == saved),
+    # no longer a raw template concatenation.
+    assert "joinContinuation(resumeResponse.content, collected)" in src
 
 
 def test_temporary_chat_paints_in_place_and_keeps_history_clean():
@@ -151,7 +153,9 @@ def test_temporary_chat_paints_in_place_and_keeps_history_clean():
     sees next turn."""
     src = _read(CHAT)
     temp = src[src.index("async function runTemporaryGeneration"):]
-    temp = temp[:temp.index("P7-13: background turns")]
+    # P51B87-B: slice to the next function (the old marker
+    # comment was trimmed); assertions unchanged.
+    temp = temp[:temp.index("async function handleSendInner")]
     assert "updateStreamMarkdown" in temp
     assert "scrollToBottomIfNearBottom" in temp
     assert "setThinkingPhase" in temp
@@ -176,11 +180,14 @@ def test_instant_and_surface_keep_draft_until_success():
     src = _read(CHAT)
     spec = src[src.index("if (/^\\/spec"):]
     spec = spec[:spec.index("if (!text && files.length")]  # FIX6: files read before /spec guard
-    assert spec.index("openSpecWorkflow") < spec.index("messageInput.value = ''")
+    # P51B87-B: clearing is clearSentDraft() now (typed-more
+    # suffix preserved); it still runs only after opening.
+    # (the queued branch clears only after queueing succeeds)
+    assert "await openSpecWorkflow(title);\n      clearSentDraft();" in spec
     assert "executeVisibleAction" in src
     surface = src[src.index("intent?.pure"):]
-    surface = surface[:600]
-    assert surface.index("executeVisibleAction") < surface.index("messageInput.value = ''")
+    surface = surface[:900]
+    assert surface.index("executeVisibleAction") < surface.index("clearSentDraft()")
 
 
 def test_retry_keeps_error_until_generation_starts():
@@ -336,8 +343,11 @@ def test_thinking_cap_keeps_steps_while_expanded():
     expanded and reading it."""
     src = _read(MSG)
     add = src[src.index("export function addThinkingStatus"):]
-    add = add[:700]
-    assert "details" in add and "open" in add
+    add = add[:add.index("export function setThinkingPhase")]
+    # P51B87-B: expanded cap is 200 (collapsed 30), with an
+    # omitted-steps marker instead of silent removal.
+    assert "querySelector('details')?.open ? 200 : 30" in add
+    assert "Earlier steps omitted" in add
 
 
 # --- voice pins ----------------------------------------------------------------

@@ -54,8 +54,8 @@ def test_continue_decimal_restart_and_colon_list():
     assert join_continuation("Steps:", "1. First") == \
         "Steps:\n1. First"
     # JS mirror carries both rules (display == saved).
-    assert "decimal/version restart" in CHAT
-    assert "list/heading after a colon" in CHAT
+    assert "(?<![\\d.])(\\d+(?:\\.\\d+)+)$" in CHAT  # P51B87-B
+    assert "tail.endsWith(':')" in CHAT  # P51B87-B colon list
 
 
 def test_dictation_spoken_symbols():

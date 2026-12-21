@@ -56,13 +56,17 @@ def test_mic_beside_send_phone_order_restored():
     # mic in the right cluster with Send. DOM order = tab order;
     # phone visual order restored exactly.
     controls = HTML[HTML.index('<div class="composer-controls">'):]
+    # P51B87-B: meta (provider/token, pushes right) now sits
+    # before More in DOM/tab order; mic stays in the right
+    # cluster immediately before Send (B85-B probe).
     order = [controls.index(marker) for marker in (
         'id="modelSelectorBtn"', 'id="attachBtn"', 'id="sourcesBtn"',
-        'id="composerMoreBtn"', 'class="composer-meta"',
+        'class="composer-meta"', 'id="composerMoreBtn"',
         'id="micBtn"', 'id="sendBtn"')]
     assert order == sorted(order)
-    assert "#micBtn,#dictTimer,#dictCancelBtn{order:0;}" in SECTION
-    assert ".composer-controls .composer-more-btn{order:1;}" in SECTION
+    # P51B87-B: order juggling replaced by margin-inline-start
+    # auto on the mic, pushing mic+Send to the right cluster.
+    assert ".composer-controls #micBtn{margin-inline-start:auto}" in SECTION
 
 
 def test_workspace_composer_same_standard():

@@ -7239,8 +7239,12 @@ def _parse_reminder(rest: str) -> dict[str, Any] | None:
     _lead_day = re.match(
         r"(tomorrow|today|tonight)\s+(.+)$", rest.strip(),
         flags=re.IGNORECASE)
+    # P51B87-B: a stated clock after the day ("tomorrow 5 pm
+    # to call", "tomorrow 17:30 to call") keeps its own grammar
+    # too — inserting "to" made the first refuse whole and the
+    # second save 09:00 titled "17:30 to call" (FIX36 forms).
     if _lead_day and not re.match(
-            r"(?:to|at|morning|afternoon|evening|night)\b",
+            r"(?:to|at|morning|afternoon|evening|night)\b|\d",
             _lead_day.group(2), flags=re.IGNORECASE):
         rest = (f"{_lead_day.group(1)} to "
                 f"{_lead_day.group(2)}")
@@ -7267,6 +7271,18 @@ def _parse_reminder(rest: str) -> dict[str, Any] | None:
         rest.strip(), flags=re.IGNORECASE) or re.match(
         r"(.+?)\s+after\s+(\d+)\s*(minutes?|mins?|hours?|hrs?)$",
         rest.strip().rstrip("."), flags=re.IGNORECASE)
+    # P51B87-B: a compound span ("in 2 minutes 30 seconds to
+    # call", "in 2 hours 30 minutes to call") is not this simple
+    # form — taking it here saved the wrong due titled with the
+    # second half. Let the FIX35/FIX36 compound grammar below
+    # honour it whole.
+    if after and re.match(
+            r"(?:and\s+)?\d+\s*(?:seconds?|secs?|minutes?|mins?|"
+            r"hours?|hrs?|days?)\b",
+            after.group(3) if after.re.pattern.startswith(
+                ("(?:after", "after")) else "",
+            flags=re.IGNORECASE):
+        after = None
     if after:
         if after.re.pattern.startswith(("(?:after", "after")):
             amount, unit, task = (int(after.group(1)),
@@ -7426,15 +7442,18 @@ def _parse_reminder(rest: str) -> dict[str, Any] | None:
     _WD = (r"(monday|tuesday|wednesday|thursday|friday|"
            r"saturday|sunday)")
     _DP = r"(morning|afternoon|evening|night)"
+    # P51B87-B: "by friday" / "this friday" are the same coming
+    # weekday; without the prefix the bare-weekday match left
+    # "by"/"this" stranded in the title.
     lead_wd = re.match(
-        r"(next\s+|on\s+)?" + _WD +
+        r"(next\s+|on\s+|by\s+|this\s+)?" + _WD +
         r"(?:\s+" + _DP +
         r"|(?:\s+at)?\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?)?"
         r"\s+to\s+(.+)$", title, flags=re.IGNORECASE)
     trail_wd = None
     if not lead_wd:
         trail_wd = re.search(
-            r"\s+(next\s+|on\s+)?" + _WD +
+            r"\s+(next\s+|on\s+|by\s+|this\s+)?" + _WD +
             r"(?:\s+" + _DP +
             r"|(?:\s+at)?\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?)?$",
             title, flags=re.IGNORECASE)
@@ -8206,7 +8225,12 @@ _UNSUPPORTED_TIME_RE = re.compile(
     r"|\blater\s+(?:today|tonight)\b"
     r"|\bin\s+a\s+(?:bit|while)\b"
     r"|\bbefore\s+(?:lunch|dinner|breakfast)\b"
-    r"|\bat\s+\d{1,2}\.\d{2}\b(?!\s*(?:am|pm)\b))",
+    r"|\bat\s+\d{1,2}\.\d{2}\b(?!\s*(?:am|pm)\b)"
+    # P51B87-B: "tomorrow 5 to call" / "call tomorrow 5" — a
+    # bare hour after the day is the same ambiguous clock as
+    # "at 5"; it saved a due-less reminder titled whole.
+    r"|^(?:tomorrow|today)\s+\d{1,2}(?::\d{2})?\s+to\b"
+    r"|\b(?:tomorrow|today)\s+\d{1,2}\s*$)",
     re.IGNORECASE)
 
 

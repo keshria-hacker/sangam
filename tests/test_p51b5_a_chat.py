@@ -45,7 +45,10 @@ def test_continue_contraction_and_emphasis_restarts():
     # A complete short word is never eaten without proof of a cut.
     assert join_continuation("Hello wor", "world again") == "Hello world again"
     # JS mirror carries the same rules (display == saved).
-    assert "contraction restarts" in CHAT
+    # P51B87-B: comment markers were trimmed for first-load;
+    # pin the contraction/emphasis stem rule itself (JS parity
+    # executed in test_p51b87_b_chat.py).
+    assert "['’][A-Za-z]" in CHAT and "\\*\\*|__" in CHAT
     assert "identifierTail" in CHAT
 
 
