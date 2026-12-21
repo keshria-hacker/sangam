@@ -8,7 +8,7 @@ rem sangam-uninstall.log in your %TEMP% folder.
 rem Set SANGAM_INSTALL_NO_PAUSE=1 or pass -Quiet to skip the
 rem pause; -Quiet also asks no questions and keeps your data
 rem unless -RemoveData is given too.
-setlocal
+setlocal EnableDelayedExpansion
 set "NO_PAUSE=%SANGAM_INSTALL_NO_PAUSE%"
 for %%A in (%*) do if /I "%%~A"=="-Quiet" set "NO_PAUSE=1"
 for %%A in (%*) do if /I "%%~A"=="-Quiet:$true" set "NO_PAUSE=1"
@@ -40,8 +40,14 @@ copy /Y "%~dp0uninstall-sangam.ps1" "%TEMP_UNINSTALL%\uninstall-sangam.ps1" >nul
 if not exist "%TEMP_UNINSTALL%\uninstall-sangam.bat" goto :copyfail
 if not exist "%TEMP_UNINSTALL%\uninstall-sangam.ps1" goto :copyfail
 set "SANGAM_UNINSTALL_FROM_TEMP=1"
-call "%TEMP_UNINSTALL%\uninstall-sangam.bat" %*
-exit /b %ERRORLEVEL%
+rem One compound line, parsed whole before it runs: cmd.exe
+rem re-reads a .bat from disk line by line, and the uninstall
+rem deletes THIS file (it sits in the install folder), so a
+rem separate exit line after the call could fail to be read
+rem at all. Delayed expansion reads the real exit code after
+rem the call, and the %TEMP% copy is cleaned up here too -
+rem every uninstall used to leave one behind forever.
+call "%TEMP_UNINSTALL%\uninstall-sangam.bat" %* & set "RC=!ERRORLEVEL!" & rmdir /s /q "%TEMP_UNINSTALL%" 2>nul & exit /b !RC!
 
 :copyfail
 echo UNINSTALL FAILED: the uninstaller could not copy itself to

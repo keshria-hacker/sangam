@@ -38,6 +38,13 @@
 # folder sitting where a shortcut belongs is left alone
 # instead of being deleted with everything in it; and the log
 # never writes through a link or folder at the log path.
+# P51B86-D audit added: the %TEMP% self-copy is cleaned up by
+# the parent after the child finishes (and a missing child
+# exit code is a failure, never a stale success), a Sangam
+# process whose path cannot be read no longer kills the
+# uninstaller with a raw access-denied error, and when only
+# the set-aside copy exists the messages name that folder
+# instead of claiming data is kept in the install folder.
 param(
     [switch]$RemoveData,
     [switch]$Quiet,
@@ -216,6 +223,7 @@ if (-not $FromTemp -and (Test-WithinDir $PSScriptRoot $InstallDir)) {
             "System32\WindowsPowerShell\v1.0\powershell.exe"
         if (Test-Path -LiteralPath $Candidate) { $PowerShellExe = $Candidate }
     }
+    $global:LASTEXITCODE = 1
     try {
         & $PowerShellExe @Forward
     } catch {
@@ -224,7 +232,21 @@ if (-not $FromTemp -and (Test-WithinDir $PSScriptRoot $InstallDir)) {
         Wait-BeforeClose
         exit 1
     }
-    exit $LASTEXITCODE
+    $ChildExit = $LASTEXITCODE
+    if ($null -eq $ChildExit) { $ChildExit = 1 }
+    # The child has finished, so its %TEMP% copy can go: every
+    # uninstall used to leave a sangam-uninstall-<guid> folder
+    # behind forever. Only the folder this run created, and
+    # only its known contents, link-only.
+    try {
+        if (Test-Path -LiteralPath $TempCopy) {
+            Remove-Item -LiteralPath $TempCopy -Force -ErrorAction Stop
+        }
+        if (Test-Path -LiteralPath $TempDir) {
+            [System.IO.Directory]::Delete($TempDir, $false)
+        }
+    } catch { }
+    exit $ChildExit
 }
 
 try {
@@ -232,8 +254,20 @@ try {
     Write-Log "Uninstalling Sangam for your Windows user..."
     Write-Log ("Started: " + (Get-Date -Format "yyyy-MM-dd HH:mm:ss"))
 
-    $Running = Get-Process -Name "Sangam" -ErrorAction SilentlyContinue |
-        Where-Object { $_.Path -and (Test-WithinDir $_.Path $InstallDir) }
+    # Per-process guard: reading .Path of a Sangam run as admin
+    # or by another user throws, and with ErrorActionPreference
+    # Stop that killed the uninstaller with a raw access-denied
+    # error even when that process was unrelated. An unreadable
+    # path is skipped; locked files still stop removal plainly
+    # with the Settings entry left for a retry.
+    $Running = @()
+    foreach ($Proc in @(Get-Process -Name "Sangam" -ErrorAction SilentlyContinue)) {
+        $ProcPath = $null
+        try { $ProcPath = $Proc.Path } catch { }
+        if ($ProcPath -and (Test-WithinDir $ProcPath $InstallDir)) {
+            $Running += $Proc
+        }
+    }
     if ($Running) {
         Write-Log ""
         Write-Log "UNINSTALL STOPPED: Sangam is open right now."
@@ -360,8 +394,11 @@ try {
             } else {
                 Write-Log "The program and data were already gone: $InstallDir"
             }
-        } elseif ($HasData) {
+        } elseif ($DataPresent.Count -gt 0) {
             # Prove the data really survived, do not just say so.
+            # (Only the set-aside copy existing is NOT data kept
+            # in this folder - that case falls through below and
+            # the set-aside folder was already named above.)
             foreach ($Item in $DataPresent) {
                 if (-not (Test-Path -LiteralPath (Join-Path $InstallDir $Item))) {
                     throw "your data item $Item is missing after removing the program - check $InstallDir and your backups"
@@ -384,7 +421,7 @@ try {
         # Remove the now-empty folder itself when no data is
         # kept in it; a leftover empty folder is a warning,
         # not a failed uninstall.
-        if ($RemoveData -or -not $HasData) {
+        if ($RemoveData -or $DataPresent.Count -eq 0) {
             try { Remove-TreeItem $InstallDir } catch { }
             if (-not (Test-Path -LiteralPath $InstallDir)) {
                 $DidSomething = $true

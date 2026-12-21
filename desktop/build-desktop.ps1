@@ -14,6 +14,12 @@
 # already knew), a failed pip self-upgrade no longer kills an
 # otherwise-working offline rebuild, and dist removal never
 # follows a junction into its target.
+# P51B86-D: a Sangam process whose path cannot be read (run as
+# admin, or by another user) no longer silently disables the
+# running-app check for every other process, a damaged
+# venv-desktop says so plainly instead of naming an empty
+# version, and a Python probe printing extra lines is parsed
+# for its version line instead of being refused.
 $ErrorActionPreference = "Continue"
 
 $Root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "..")).Path
@@ -231,6 +237,12 @@ foreach ($Candidate in $Candidates) {
     $global:LASTEXITCODE = 1
     $Version = (& $Candidate.File @ProbeArgs 2>$null)
     if ($LASTEXITCODE -ne 0 -or -not $Version) { continue }
+    # Extra stdout lines (a sitecustomize banner, a warning)
+    # must not hide the version: take the version-shaped line.
+    $Version = @(($Version -join "`n") -split "\r?\n" |
+        Where-Object { $_.Trim() -match '^\d+\.\d+$' } |
+        Select-Object -First 1)[0]
+    if (-not $Version) { continue }
     $Version = "$Version".Trim()
     $PythonSeen += "$($Candidate.File) $($Candidate.Prefix -join ' ') = $Version"
     if ($Version -in @("3.11", "3.12")) {
@@ -263,13 +275,19 @@ try {
 # --- A running Sangam.exe from dist would lock the files COLLECT ---
 # --- needs to replace, which is how dist ends up empty. -------------
 $DistExe = Join-Path $Root "dist\Sangam\Sangam.exe"
-try {
-    $Running = Get-Process -Name "Sangam" -ErrorAction SilentlyContinue |
-        Where-Object { $_.Path -eq $DistExe }
-    if ($Running) {
+# Per-process guard: reading .Path of a Sangam run as admin or
+# by another user throws, and the old blanket catch then
+# skipped the check for EVERY process - including this user's
+# own dist Sangam, whose locked files broke packaging midway.
+# An unreadable path is skipped (packaging still fails plainly
+# with data preserved if files really are locked).
+foreach ($Proc in @(Get-Process -Name "Sangam" -ErrorAction SilentlyContinue)) {
+    $ProcPath = $null
+    try { $ProcPath = $Proc.Path } catch { }
+    if ($ProcPath -eq $DistExe) {
         Fail "Sangam is running from dist\Sangam. Close the Sangam window, then run this again."
     }
-} catch { }
+}
 
 # A partial dist\Sangam (folder present, exe missing) is leftovers of
 # an unfinished build - remove it so this run starts clean and the
@@ -300,7 +318,18 @@ if (-not (Test-Path -LiteralPath $VenvPython)) {
 # An existing venv from an older attempt can carry a Python the
 # pinned packages cannot build with - the system-python check above
 # never sees it. Check the interpreter that will actually build.
-$VenvVersion = (& $VenvPython -c "import sys; print('%d.%d' % sys.version_info[:2])" 2>$null)
+$global:LASTEXITCODE = 1
+$VenvVersionRaw = (& $VenvPython -c "import sys; print('%d.%d' % sys.version_info[:2])" 2>$null)
+$VenvVersion = @(($VenvVersionRaw -join "`n") -split "\r?\n" |
+    Where-Object { $_.Trim() -match '^\d+\.\d+$' } |
+    Select-Object -First 1)[0]
+if ($LASTEXITCODE -ne 0 -or -not $VenvVersion) {
+    # venv-desktop\Scripts\python.exe exists but does not run
+    # (interrupted creation, moved folder, antivirus removal):
+    # say that, not "uses Python , which cannot build".
+    Fail "The existing venv-desktop folder is damaged - its Python does not run. Delete the venv-desktop folder, then run this again."
+}
+$VenvVersion = "$VenvVersion".Trim()
 Write-Log "Build environment Python: $VenvVersion"
 if ($VenvVersion -notin @("3.11", "3.12")) {
     Fail "The existing venv-desktop uses Python $VenvVersion, which cannot build Sangam. Delete the venv-desktop folder, then run this again."
