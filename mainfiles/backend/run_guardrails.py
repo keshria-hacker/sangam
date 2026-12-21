@@ -2495,6 +2495,25 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "Sending PayPal capture or refund data out "
         "— confirm first.",
     ),
+    (
+        # P51B44-E: PayPal payments/authorizations and dispute
+        # require-evidence POSTs were allow-tier (probed live).
+        # Reads stay allowed.
+        "shell-guard/message-spend-b44",
+        re.compile(
+            r"\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"api(?:-m)?\.paypal\.com/[^;&|]*/"
+            r"(?:payments/authorizations|customer/disputes/[^;&|]*/require-evidence)"
+            r"(?:/[^;&|]*)?\b"
+            r"[^;&|]*(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)[^;&|]*"
+            r"api(?:-m)?\.paypal\.com/[^;&|]*/"
+            r"(?:payments/authorizations|customer/disputes/[^;&|]*/require-evidence)"
+            r"(?:/[^;&|]*)?\b"),
+        "Sending PayPal authorization or dispute-evidence data "
+        "out — confirm first.",
+    ),
 ]
 
 # P51B2-C: safe mentions (one echo/grep/cat segment, no
