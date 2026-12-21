@@ -1,9 +1,10 @@
 # Sangam — complete handover
 
 Written 2026-12-20 (Phase 51 batch 18, agent F); updated batches
-19–22 (agent F), swarm H, batches 26–78 (agent F)
-at base HEAD `3c5d73002` (branch `integration/full-program`,
-3,621 commits, batches 1–77 merged incl. desktop hang fix;
+19–22 (agent F), swarm H, batches 26–79 (agent F)
+at base HEAD `650770afb` (branch `integration/full-program`,
+3,628 commits, batches 1–78 merged incl. desktop hang fix;
+batch 77 seam was `3c5d73002`, 3,621 commits, batches 1–77 merged;
 batch 76 seam was `c1747cf43`, 3,614 commits, batches 1–76 merged;
 batch 75 seam was `f3e50793a`, 3,606 commits, batches 1–75
 merged at that point — the delivered ZIP head). **ZIP delivered;
@@ -11,10 +12,14 @@ owner testing until 2026-12-21 22:00 IST** (deadline extended
 from 18:00 IST; the earlier gate was NO ZIP until near deadline
 after proof — that gate is superseded by the delivery, not
 deleted from history). No push without his fresh word.
-Batch 77: A–D/F merged, E security still blocked awaiting
-owner approval (no edits); seam 30 passed, first-load
-453,231 / 455,000 B gz (1,769 B headroom), docs 885 MD,
-tabs 368 PASS, journeys 14/14. Batch 76 before it: A–D/F/G
+Batch 78: A–D/F merged, E security still blocked awaiting
+owner approval (no edits); seam 35 passed, first-load
+453,157 / 455,000 B gz (1,843 B headroom), docs 895 MD
+(batch 79-F re-audit at base HEAD; 890 at batch 78-F),
+tabs 368 PASS, journeys 14/14. Batch 77 before it: A–D/F
+merged, E blocked, seam 30 passed, first-load 453,231 /
+455,000 B gz (1,769 B headroom), docs 885 MD, tabs 368
+PASS, journeys 14/14. Batch 76 before it: A–D/F/G
 merged, seam isolated 37 passed, first-load 453,855 /
 455,000 B gz (1,145 B headroom), probe 17/18, snake 2/3
 compiles finish=stop x3. Batch 75 evidence before it:
@@ -73,11 +78,11 @@ Consequences that shape every decision:
   at writing). The 4 Partials stay Partial honestly (§7).
 - Phases 15–50 complete; fix-and-perfect rounds 1–50 complete;
   after-round-50 docs/cleanup/ZIP delivered; **Phase 51 in progress**
-  (batches 1–77 merged at `3c5d73002`; batches 1–76 merged at `c1747cf43`; batches 1–75 merged at
+  (batches 1–78 merged at `650770afb`; batches 1–77 merged at `3c5d73002`; batches 1–76 merged at `c1747cf43`; batches 1–75 merged at
   `f3e50793a` was the delivered ZIP head; batch 23 seam `d16ddb54`,
   hang fix `7e9753a6`, batch 25 `d058663a` tiny-model anti-loop
   snake fix + auth-first shortcut gate, batches 26–76 A–G depth
-  (batch 77 E still blocked awaiting owner approval, no edits)
+  (batch 78 E still blocked awaiting owner approval, no edits)
   with per-batch records in `phase51/P51B<N>.md` — see below).
   ZIP delivered; owner testing until 2026-12-21 22:00 IST.
   Phase 51 order (engineer decision, delegated): **features working
@@ -96,12 +101,12 @@ Consequences that shape every decision:
   111 route modules in `mainfiles/backend/api_routes/`, 188 tables,
   198 frontend JS files, 77 Alembic revisions
   (single head `f17spd1a2b3c4`), first-load pin
-  453,231 / 455,000 B gz (batch 77), 1,769 B headroom (batch 76:
-  453,855 / 455,000, 1,145 B headroom), 1,354
-  `/api` routes (README/ARCHITECTURE §13.2). Test files 1,405 at
-  base HEAD (batch 78 count; 1,400 at batch 77). Markdown 890
-  tracked at base HEAD (batch 78-F re-audit; 885 at batch 77-F,
-  +5 P51B77 records; this batch's record makes 891).
+  453,157 / 455,000 B gz (batch 78), 1,843 B headroom (batch 77:
+  453,231 / 455,000, 1,769 B headroom), 1,354
+  `/api` routes (README/ARCHITECTURE §13.2). Test files 1,410 at
+  base HEAD (batch 79 count; 1,405 at batch 78). Markdown 895
+  tracked at base HEAD (batch 79-F re-audit; 890 at batch 78-F,
+  +5 P51B78 records; this batch's record makes 896).
   Suite evidence is delta-verified/reconciled, never a single green
   full run (split-run artifacts in this VM) — state it that way.
 - Desktop/frozen proof **landed in batch 21**: agent D, blocked by
