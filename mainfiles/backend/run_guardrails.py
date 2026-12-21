@@ -2654,6 +2654,28 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "Sending Stripe source/review/config/treasury data out "
         "— confirm first.",
     ),
+    (
+        # P51B51-E: Stripe billing meter_event_adjustments/
+        # meter_event_session, tax associations, payment_pages
+        # POSTs were allow (probed) — they write billing/tax
+        # records and create payment pages. Reads stay allowed.
+        "shell-guard/message-spend-b51",
+        re.compile(
+            r"\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"api\.stripe\.com/[^;&|]*/"
+            r"(?:meter_event_adjustments|meter_event_session|"
+            r"associations|payment_pages)"
+            r"(?:/[^;&|]*)?\b"
+            r"[^;&|]*(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)[^;&|]*"
+            r"api\.stripe\.com/[^;&|]*/"
+            r"(?:meter_event_adjustments|meter_event_session|"
+            r"associations|payment_pages)"
+            r"(?:/[^;&|]*)?\b"),
+        "Sending Stripe billing/tax/payment-page data out "
+        "— confirm first.",
+    ),
 ]
 
 # P51B2-C: safe mentions (one echo/grep/cat segment, no
