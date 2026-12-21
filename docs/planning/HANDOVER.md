@@ -1,8 +1,11 @@
 # Sangam — complete handover
 
 Written 2026-12-20 (Phase 51 batch 18, agent F); updated batches
-19–22 (agent F), swarm H, batches 26–93 (agent F)
-at base HEAD `2375ee9b1` (branch `integration/full-program`,
+19–22 (agent F), swarm H, batches 26–94 (agent F)
+at base HEAD `bf549b207` (branch `integration/full-program`,
+3,740 commits, batches 1–93 merged incl. config copy-paste
+normalisation, split/GST/voice-guard fixes and sheet
+whole-column/row refs; batch 92 seam was `2375ee9b1`,
 3,731 commits, batches 1–92 merged incl. backend probe
 base-URL cleaning, GST-inclusive/verb-percent fixes, frozen
 Python-child spawns and sheet array constants; batch 91

@@ -1144,7 +1144,36 @@ def _tokenize(formula: str) -> list[tuple[str, str]]:
     tokens, pos = [], 0
     while pos < len(formula):
         if formula[pos].isspace():
-            pos += 1
+            # P51B94-F: a space between two references is
+            # Excel's intersection operator (SUM(A1:B2 B1:B2)
+            # = 30, disjoint #NULL!, LibreOffice-verified via
+            # XLSX; ODS spells it !). It was dropped, so the
+            # formula read #VALUE! and XLSX export even fused
+            # the refs (A1:B2B1:B2). Only ref-ending ->
+            # ref-starting spaces become an operator; every
+            # other space stays insignificant (SUM (A1),
+            # A1 + B1), so no working formula changes.
+            start = pos
+            while pos < len(formula) and formula[pos].isspace():
+                pos += 1
+            nxt = _TOKEN_RE.match(formula, pos) \
+                if pos < len(formula) else None
+            prev = tokens[-1] if tokens else None
+            if prev and nxt:
+                nkind = nxt.lastgroup or "op"
+                ntext = nxt.group(nkind)
+                ends = prev[0] in ("ref", "ident", "colref",
+                                   "rowref", "number") or \
+                    prev in (("op", ")"), ("op", "}"))
+                starts = nkind in ("ref", "sheet", "ident",
+                                   "colref", "rowref",
+                                   "number") or (
+                    (nkind, ntext) == ("op", "(")
+                    and prev[0] in ("ref",) or
+                    (nkind, ntext) == ("op", "(")
+                    and prev in (("op", ")"), ("op", "}")))
+                if ends and starts:
+                    tokens.append(("op", " "))
             continue
         m = _TOKEN_RE.match(formula, pos)
         if not m or m.end() == pos:
@@ -1251,6 +1280,16 @@ class _Parser:
             args = self._arg_list()
             self.expect(")")
             node = ("apply", node, args)
+        # P51B94-F intersection binds tightest (Excel
+        # reference operators : space , before unary/%):
+        # A1:B2 B1:B2, chained A B C left-associative.
+        while self.peek() == ("op", " "):
+            self.next()
+            self._enter()
+            try:
+                node = ("isect", node, self.primary())
+            finally:
+                self._leave()
         while self.peek() == ("op", "%"):
             self.next()
             node = ("unary", "%", node)
@@ -1308,6 +1347,16 @@ class _Parser:
             self._enter()
             try:
                 node = self.comparison()
+                if self.peek() == ("op", ","):
+                    # P51B94-F union: SUM((A1,B2)) = 21
+                    # (LibreOffice-verified; ODS spells ~).
+                    # A comma inside plain parens was
+                    # #VALUE! before, so nothing regresses.
+                    parts = [node]
+                    while self.peek() == ("op", ","):
+                        self.next()
+                        parts.append(self.comparison())
+                    node = ("union", parts)
             finally:
                 self._leave()
             self.expect(")")
@@ -3777,7 +3826,8 @@ class _Evaluator:
         A syntactic over-approximation, so sheets without array
         formulas never pay for spill scanning."""
         kind = node[0]
-        if kind in ("range", "spill", "name", "apply", "array"):
+        if kind in ("range", "spill", "name", "apply", "array",
+                    "isect", "union"):
             return True
         if kind == "unary":
             return self._could_spill(node[2])
@@ -4251,6 +4301,24 @@ class _Evaluator:
                 v, _CellError) else v
                 for row in rows for v in row],
                 len(rows), len(rows[0]), const=True)
+        if kind == "isect":
+            # P51B94-F: the overlap rectangle, read exactly
+            # like that range (cache/tolerant included).
+            idx, r1, c1, r2, c2 = self._ref_bounds(node, sheet_idx)
+            return self.node(
+                ("range", self.wb["sheets"][idx]["name"],
+                 make_ref(r1, c1), make_ref(r2, c2)), sheet_idx)
+        if kind == "union":
+            # P51B94-F: every part's cells, in order
+            # (duplicates count, as Excel/LO SUM does).
+            values = []
+            for part in node[1]:
+                got = self.node(part, sheet_idx)
+                if isinstance(got, _Array):
+                    values.extend(got)
+                else:
+                    values.append(got)
+            return _Array(values, len(values), 1)
         if kind == "range":
             idx, r1, c1, r2, c2 = self._range_bounds(node, sheet_idx)
             if self._tolerant:
@@ -5175,6 +5243,18 @@ class _Evaluator:
             return idx, row, col, row, col
         if node[0] == "range":
             return self._range_bounds(node, sheet_idx)
+        if node[0] == "isect":
+            # P51B94-F overlap; disjoint or cross-sheet is
+            # #NULL! (Excel/LibreOffice), never #VALUE!.
+            a = self._ref_bounds(node[1], sheet_idx)
+            b = self._ref_bounds(node[2], sheet_idx)
+            if a[0] != b[0]:
+                raise _CellError("#NULL!")
+            r1, c1 = max(a[1], b[1]), max(a[2], b[2])
+            r2, c2 = min(a[3], b[3]), min(a[4], b[4])
+            if r1 > r2 or c1 > c2:
+                raise _CellError("#NULL!")
+            return a[0], r1, c1, r2, c2
         if node[0] == "name":
             # A defined name that points at cells is a reference
             # (ROW(Prices), OFFSET(Prices,...), ISREF(TaxRate));
@@ -19573,6 +19653,7 @@ def excel_formula_to_odf(formula: str) -> str | None:  # noqa: PLR0912,PLR0915 â
 
     out: list[str] = []
     i = 0
+    frames: list[str] = []  # P51B94-F '(' kinds: call|group
     array_depth = 0  # P51B92-F: inside {â€¦} ODF spells
     # columns ';' and rows '|' (LO-verified spelling)
     while i < len(tokens):
@@ -19834,6 +19915,18 @@ def excel_formula_to_odf(formula: str) -> str | None:  # noqa: PLR0912,PLR0915 â
                 out.append(f"_xlfn._xlws.{upper}")
             else:
                 out.append(upper)
+        elif kind == "op" and text == " ":
+            out.append("!")  # P51B94-F ODS intersection
+        elif kind == "op" and text == "(":
+            prev = tokens[i - 1] if i else None
+            frames.append("call" if prev and (
+                prev[0] in ("ident", "ref")
+                or prev == ("op", ")")) else "group")
+            out.append(text)
+        elif kind == "op" and text == ")":
+            if frames:
+                frames.pop()
+            out.append(text)
         elif kind == "op" and text == "{":
             array_depth += 1
             out.append(text)
@@ -19841,7 +19934,10 @@ def excel_formula_to_odf(formula: str) -> str | None:  # noqa: PLR0912,PLR0915 â
             array_depth = max(0, array_depth - 1)
             out.append(text)
         elif kind == "op" and text == ",":
-            out.append(";")  # ODF argument/column separator
+            # P51B94-F: a union comma (plain-paren group)
+            # spells ~ in ODS; call/array commas stay ;.
+            out.append("~" if frames and frames[-1] == "group"
+                       and not array_depth else ";")
         elif kind == "op" and text == ";" and array_depth:
             out.append("|")  # ODF array row separator
         else:
