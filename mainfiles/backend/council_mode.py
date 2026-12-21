@@ -512,6 +512,27 @@ class OutcomeEntry:
                 "original_prediction": self.original_prediction}
 
 
+def _validate_outcome(prediction, owner, review_date, kill_criteria):
+    """Plain validation: a ledger entry with no prediction, no owner,
+    no kill criteria or a non-date review date can never be checked
+    later, which is the ledger's whole point."""
+    cleaned = []
+    for label, value in (("prediction", prediction), ("owner", owner),
+                         ("kill criteria", kill_criteria)):
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError(f"outcome {label} must not be empty")
+        cleaned.append(value.strip())
+    if not isinstance(review_date, str):
+        raise ValueError("outcome review date must be an ISO date")
+    try:
+        parsed = date.fromisoformat(review_date.strip())
+    except ValueError:
+        raise ValueError(
+            "outcome review date must be an ISO date (YYYY-MM-DD)"
+        ) from None
+    return cleaned[0], cleaned[1], parsed.isoformat(), cleaned[2]
+
+
 class OutcomeLedger:
     """Decision ledger. ``prediction`` is the live text; marking a
     review NEVER rewrites ``original_prediction`` — that field is
@@ -523,10 +544,31 @@ class OutcomeLedger:
         if self.path and self.path.exists():
             try:
                 raw = json.loads(self.path.read_text(encoding="utf-8"))
+                if not isinstance(raw, list):
+                    raise TypeError("ledger is not a list")
                 for item in raw:
-                    self.entries[item["id"]] = OutcomeEntry(**item)
-            except (json.JSONDecodeError, OSError, TypeError, KeyError):
+                    entry = OutcomeEntry(**item)
+                    _validate_outcome(entry.prediction, entry.owner,
+                                      entry.review_date,
+                                      entry.kill_criteria)
+                    if entry.status not in LEDGER_STATUSES:
+                        raise ValueError("unknown ledger status")
+                    if entry.id in self.entries:
+                        raise ValueError("duplicate ledger id")
+                    self.entries[entry.id] = entry
+            except (json.JSONDecodeError, OSError, TypeError, KeyError,
+                    ValueError):
+                # Never silently wipe a corrupt ledger: the next
+                # record() would overwrite the only copy. Keep the
+                # original bytes beside it for recovery, start empty.
                 self.entries = {}
+                try:
+                    backup = self.path.with_suffix(
+                        self.path.suffix + ".corrupt")
+                    if not backup.exists():
+                        self.path.replace(backup)
+                except OSError:
+                    pass
 
     def _persist(self) -> None:
         if self.path:
@@ -534,6 +576,8 @@ class OutcomeLedger:
 
     def record(self, prediction: str, owner: str, review_date: str,
                kill_criteria: str) -> OutcomeEntry:
+        prediction, owner, review_date, kill_criteria = _validate_outcome(
+            prediction, owner, review_date, kill_criteria)
         entry = OutcomeEntry(id=f"oc-{uuid.uuid4().hex[:12]}", prediction=prediction,
                              owner=owner, review_date=review_date,
                              kill_criteria=kill_criteria, original_prediction=prediction)
@@ -547,6 +591,13 @@ class OutcomeLedger:
         entry = self.entries.get(entry_id)
         if entry is None:
             raise ValueError(f"unknown outcome entry: {entry_id}")
+        if entry.status != "open" and status != entry.status:
+            # A checked outcome is history: confirmed today must not
+            # quietly become reversed tomorrow. Same-status re-mark
+            # only refreshes the notes.
+            raise ValueError(
+                f"outcome already marked {entry.status}; "
+                "record a new prediction instead of rewriting it")
         # Status + notes move; the original prediction never does.
         entry.status = status
         entry.review_notes = review_notes

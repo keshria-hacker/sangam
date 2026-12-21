@@ -87,7 +87,7 @@ honestly, not reconstructed.
 | # | Name | Link | Note / used & credited |
 |---:|---|---|---|
 | 1 | i-have-adhd | https://github.com/ayghri/i-have-adhd | REQ-A 2026-12-17: have; evidence register A88. |
-| 2 | no-ai-slop | https://github.com/peteryang/no-ai-slop | REQ-A 2026-12-17: missing, UNVERIFIED (upstream extraction still owed); evidence no inventory entry — no register/notices credit row (nothing taken that needs one, or not yet adapted). |
+| 2 | no-ai-slop | https://github.com/peteryang/no-ai-slop | REQ-A refreshed 2026-12-21 (B85+B86 upstream extraction): partial; evidence P51B85-A.md; backend response_postprocessor/quality routes (slop). |
 | 3 | mempalace | https://github.com/MemPalace/mempalace | REQ-A 2026-12-17: partial; evidence register A15, A25. |
 | 4 | OpenHands | https://github.com/OpenHands/OpenHands | REQ-A 2026-12-17: partial; evidence register A60. |
 | 5 | open-design | https://github.com/nexu-io/open-design | REQ-A 2026-12-17: partial; evidence register A19, A76. |
@@ -103,11 +103,11 @@ honestly, not reconstructed.
 | 15 | graphify | https://github.com/Graphify-Labs/graphify | REQ-A 2026-12-17: partial; evidence register A26. |
 | 16 | winutil | https://github.com/ChrisTitusTech/winutil | REQ-A 2026-12-17: flagged + partial; evidence register A75. |
 | 17 | ECC | https://github.com/affaan-m/ECC | REQ-A 2026-12-17: partial; evidence register A68. |
-| 18 | claw-code | https://github.com/ultraworkers/claw-code | REQ-A 2026-12-17: missing, UNVERIFIED (upstream extraction still owed); evidence REFERENCE_INVENTORY.json: mentioned-only — no register/notices credit row (nothing taken that needs one, or not yet adapted). |
+| 18 | claw-code | https://github.com/ultraworkers/claw-code | REQ-A refreshed 2026-12-21 (B85+B86 upstream extraction): partial; evidence P51B85-A.md; code_agent read-only tier, approvals, sessions, multi-provider routing. |
 | 19 | archify | https://github.com/tt-a1i/archify | REQ-A 2026-12-17: have; evidence register A102. |
-| 20 | openpanel | https://github.com/OpenPanel-dev/openpanel | REQ-A 2026-12-17: flagged + missing, UNVERIFIED (upstream extraction still owed); evidence REFERENCE_INVENTORY.json: mentioned-only — no register/notices credit row (nothing taken that needs one, or not yet adapted). |
+| 20 | openpanel | https://github.com/OpenPanel-dev/openpanel | REQ-A refreshed 2026-12-21 (B85+B86 upstream extraction): flagged + partial; evidence backend/analytics/events.py + stats.py (opt-in, no content stored). |
 | 21 | munder-difflin | https://github.com/HarnessMD/munder-difflin | REQ-A 2026-12-17: partial; evidence register A28, A62. |
-| 22 | Fooocus | https://github.com/lllyasviel/Fooocus | REQ-A 2026-12-17: missing, UNVERIFIED (upstream extraction still owed); evidence REFERENCE_INVENTORY.json: mentioned-only — no register/notices credit row (nothing taken that needs one, or not yet adapted). |
+| 22 | Fooocus | https://github.com/lllyasviel/Fooocus | REQ-A refreshed 2026-12-21 (B85+B86 upstream extraction): partial; evidence backend/image_ops.py vary/upscale/inpaint/outpaint/image_prompt; image_gen/styles.py. |
 | 23 | OpenMontage | https://github.com/calesthio/OpenMontage | REQ-A 2026-12-17: partial; evidence register A42, A127. |
 | 24 | dify | https://github.com/langgenius/dify | REQ-A 2026-12-17: partial; evidence register A63, A117. |
 | 25 | crawl4ai | https://github.com/unclecode/crawl4ai | REQ-A 2026-12-17: partial; evidence register A38. |
@@ -119,7 +119,7 @@ honestly, not reconstructed.
 | 31 | open-notebook | https://github.com/lfnovo/open-notebook | REQ-A 2026-12-17: partial; evidence register A59, A118. |
 | 32 | llmfit | https://github.com/AlexsJones/llmfit | REQ-A 2026-12-17: have; evidence register A50. |
 | 33 | iwe | https://github.com/iwe-org/iwe | REQ-A 2026-12-17: partial; evidence register A49. |
-| 34 | MiroFish | https://github.com/666ghj/MiroFish | REQ-A 2026-12-17: missing, UNVERIFIED (upstream extraction still owed); evidence REFERENCE_INVENTORY.json: mentioned-only — no register/notices credit row (nothing taken that needs one, or not yet adapted). |
+| 34 | MiroFish | https://github.com/666ghj/MiroFish | REQ-A refreshed 2026-12-21 (B85+B86 upstream extraction): partial; evidence P51B85-A.md; backend/prediction_report.py what_if. |
 | 35 | mem0 | https://github.com/mem0ai/mem0 | REQ-A 2026-12-17: partial; evidence register A15, A23. |
 | 36 | diagram-design | https://github.com/cathrynlavery/diagram-design | REQ-A 2026-12-17: have; evidence register A16, A41, A127. |
 | 37 | awesome-llm-apps | https://github.com/Shubhamsaboo/awesome-llm-apps | REQ-A 2026-12-17: partial; evidence register A107. |
@@ -127,8 +127,8 @@ honestly, not reconstructed.
 | 39 | Trail-Code | https://github.com/trailhq/Trail-Code | REQ-A 2026-12-17: partial; evidence register A46. |
 | 40 | gstack | https://github.com/garrytan/gstack | REQ-A 2026-12-17: partial; evidence register A29. |
 | 41 | ponytail | https://github.com/DietrichGebert/ponytail | REQ-A 2026-12-17: have; evidence register A33, A86. |
-| 42 | council-of-high-intelligence | https://github.com/0xNyk/council-of-high-intelligence | REQ-A 2026-12-17: partial, UNVERIFIED (upstream extraction still owed); evidence register A17. |
-| 43 | quickemu | https://github.com/quickemu-project/quickemu | REQ-A 2026-12-17: missing, UNVERIFIED (upstream extraction still owed); evidence REFERENCE_INVENTORY.json: mentioned-only — no register/notices credit row (nothing taken that needs one, or not yet adapted). |
+| 42 | council-of-high-intelligence | https://github.com/0xNyk/council-of-high-intelligence | REQ-A refreshed 2026-12-21 (B85+B86 upstream extraction): partial; evidence ADAPTED_CODE_REGISTER.md A17; backend/council_mode.py. |
+| 43 | quickemu | https://github.com/quickemu-project/quickemu | REQ-A refreshed 2026-12-21 (B85+B86 upstream extraction): missing; evidence P51B85-A.md (no qemu/VM code in backend). |
 | 44 | paperclip | https://github.com/paperclipai/paperclip | REQ-A 2026-12-17: partial; evidence register A30. |
 | 45 | hindsight | https://github.com/hindsightai/hindsight | REQ-A 2026-12-17: partial; evidence register A24. |
 | 46 | overmind | https://github.com/overmind-core/overmind | REQ-A 2026-12-17: partial; evidence register A93. |
@@ -137,30 +137,30 @@ honestly, not reconstructed.
 | 49 | e2e | https://github.com/tester-army/e2e | REQ-A 2026-12-17: partial; evidence register A18, A73. |
 | 50 | keploy | https://github.com/keploy/keploy | REQ-A 2026-12-17: partial; evidence register A18, A61. |
 | 51 | javascript-testing-best-practices | https://github.com/goldbergyoni/javascript-testing-best-practices | REQ-A 2026-12-17: partial; evidence register A12, A18, A77. |
-| 52 | PersonalJarvis | https://github.com/PersonalJarvis/PersonalJarvis | Same project as #59 (renamed); counted once. Credit: register A74 (Dodaios). REQ-A 2026-12-17: missing, UNVERIFIED (upstream extraction still owed); REQ-A row itself has no credit — credited once as #59 Dodaios, register A74. |
+| 52 | PersonalJarvis | https://github.com/PersonalJarvis/PersonalJarvis | REQ-A refreshed 2026-12-21 (B85+B86 upstream extraction): partial; evidence ADAPTED_CODE_REGISTER.md A74 (as #59); backend/run_verification.py. Same project as #59 (renamed); counted once, credit A74. |
 | 53 | coucou | https://github.com/Louis-CFM/coucou | REQ-A 2026-12-17: have; evidence register A104. |
-| 54 | rea | https://github.com/morluto/rea | REQ-A 2026-12-17: missing, UNVERIFIED (upstream extraction still owed); evidence REFERENCE_INVENTORY.json: mentioned-only — no register/notices credit row (nothing taken that needs one, or not yet adapted). |
+| 54 | rea | https://github.com/morluto/rea | REQ-A refreshed 2026-12-21 (B85+B86 upstream extraction): missing; evidence P51B85-A.md; backend/evidence_contract.py only. |
 | 55 | coolify | https://github.com/coollabsio/coolify | REQ-A 2026-12-17: partial; evidence register A106. |
 | 56 | superpowers | https://github.com/obra/superpowers | REQ-A 2026-12-17: have; evidence register A32, A126. |
 | 57 | skills | https://github.com/anthropics/skills | REQ-A 2026-12-17: partial; evidence register A11, A20, A82. |
 | 58 | skills | https://github.com/mattpocock/skills | REQ-A 2026-12-17: partial; evidence register A21, A84. |
 | 59 | Dodaios | https://github.com/Dodaios/Dodaios | Same project as #52 (PersonalJarvis renamed Dodaios); counted once. Credit: register A74. REQ-A 2026-12-17: partial; evidence register A74. |
-| 60 | hackingtool | https://github.com/Z4nzu/hackingtool | REQ-A 2026-12-17: flagged + missing, UNVERIFIED (upstream extraction still owed); evidence REFERENCE_INVENTORY.json: mentioned-only — no register/notices credit row (nothing taken that needs one, or not yet adapted). |
+| 60 | hackingtool | https://github.com/Z4nzu/hackingtool | REQ-A refreshed 2026-12-21 (B85+B86 upstream extraction): flagged + partial; evidence backend/security_export.py, redteam.py, hunt_campaign.py. |
 | 61 | strix | https://github.com/usestrix/strix | REQ-A 2026-12-17: partial; evidence register A45. |
-| 62 | oh-my-claudecode | https://github.com/Yeachan-Heo/oh-my-claudecode | REQ-A 2026-12-17: missing, UNVERIFIED (upstream extraction still owed); evidence REFERENCE_INVENTORY.json: not-reviewed — no register/notices credit row (nothing taken that needs one, or not yet adapted). |
+| 62 | oh-my-claudecode | https://github.com/Yeachan-Heo/oh-my-claudecode | REQ-A refreshed 2026-12-21 (B85+B86 upstream extraction): partial; evidence P51B85-A.md; teams/council + agent delegation. |
 | 63 | dots | https://github.com/oss-invisible/dots | REQ-A 2026-12-17: partial; evidence register A31. |
 | 64 | gpt-researcher | https://github.com/assafelovic/gpt-researcher | REQ-A 2026-12-17: partial; evidence register A18, A37, A79. |
-| 65 | ego-lite | https://github.com/citrolabs/ego-lite | REQ-A 2026-12-17: missing, UNVERIFIED (upstream extraction still owed); evidence REFERENCE_INVENTORY.json: not-reviewed — no register/notices credit row (nothing taken that needs one, or not yet adapted). |
+| 65 | ego-lite | https://github.com/citrolabs/ego-lite | REQ-A refreshed 2026-12-21 (B85+B86 upstream extraction): partial; evidence P51B85-A.md; backend/browser_agent.py. |
 | 66 | andrej-karpathy-skills | https://github.com/multica-ai/andrej-karpathy-skills | REQ-A 2026-12-17: have; evidence register A90. |
 | 67 | repomix | https://github.com/yamadashy/repomix | REQ-A 2026-12-17: partial; evidence register A13, A22, A80. |
 | 68 | awesome-mcp-servers | https://github.com/punkpeye/awesome-mcp-servers | REQ-A 2026-12-17: partial; evidence register A39. |
 | 69 | odysseus | https://github.com/odysseus-dev/odysseus | REQ-A 2026-12-17: partial; evidence register A66, A109, A111, A113. |
 | 70 | Turnitout-Humanizer | https://github.com/AhmadHassan-BTed/Turnitout-Humanizer | Defensive ADAPT only (writing/paraphrase tool, never detector evasion); see REQ-A / register. REQ-A 2026-12-17: partial; evidence register A35. |
 | 71 | Understand-Anything | https://github.com/Egonex-AI/Understand-Anything | REQ-A 2026-12-17: partial; evidence register A92. |
-| 72 | shannon | https://github.com/KeygraphHQ/shannon | REQ-A 2026-12-17: flagged + missing, UNVERIFIED (upstream extraction still owed); evidence REFERENCE_INVENTORY.json: not-reviewed — no register/notices credit row (nothing taken that needs one, or not yet adapted). |
+| 72 | shannon | https://github.com/KeygraphHQ/shannon | REQ-A refreshed 2026-12-21 (B85+B86 upstream extraction): flagged + partial; evidence backend/security_export.py to_sarif/owasp_coverage/scope_allows/evidence_report. |
 | 73 | pentagi | https://github.com/vxcontrol/pentagi | REQ-A 2026-12-17: partial; evidence register A94. |
 | 74 | manimgx | https://github.com/academa-labs/manimgx | REQ-A 2026-12-17: partial; evidence register A72. |
-| 75 | Open-Generative-AI | https://github.com/Anil-matcha/Open-Generative-AI | REQ-A 2026-12-17: missing, UNVERIFIED (upstream extraction still owed); evidence REFERENCE_INVENTORY.json: not-reviewed — no register/notices credit row (nothing taken that needs one, or not yet adapted). |
+| 75 | Open-Generative-AI | https://github.com/Anil-matcha/Open-Generative-AI | REQ-A refreshed 2026-12-21 (B85+B86 upstream extraction): partial; evidence backend/media_gen.py, api_routes/media_jobs_routes.py, image studio. |
 | 76 | flowsint | https://github.com/flowsint/flowsint | REQ-A 2026-12-17: partial; evidence register A70. |
 | 77 | reverse-skill | https://github.com/zhaoxuya520/reverse-skill | Defensive ADAPT only (defensive security analysis); see REQ-A / register. REQ-A 2026-12-17: partial; evidence register A36. |
 | 78 | heretic | https://github.com/p-e-w/heretic | REQ-A 2026-12-17: flagged + partial; evidence register A78. |
@@ -180,7 +180,7 @@ honestly, not reconstructed.
 | # | Name | Link | Note / used & credited |
 |---:|---|---|---|
 | 90 | locally-uncensored | https://github.com/PurpleDoubleD/locally-uncensored | REQ-A 2026-12-17: flagged + partial; evidence register A101, A108. |
-| 91 | hachi | https://github.com/OpenGigantic/hachi | REQ-A 2026-12-17: missing, UNVERIFIED (upstream extraction still owed); evidence no inventory entry — no register/notices credit row (nothing taken that needs one, or not yet adapted). |
+| 91 | hachi | https://github.com/OpenGigantic/hachi | REQ-A refreshed 2026-12-21 (B85+B86 upstream extraction): partial; evidence P51B85-A.md; backend/budgets.py, skills/assertions.py. |
 | 92 | ui-ux-pro-max-skill | https://github.com/nextlevelbuilder/ui-ux-pro-max-skill | REQ-A 2026-12-17: partial; evidence register A99. |
 | 93 | ux-ui-agent-skills | https://github.com/plugin87/ux-ui-agent-skills | REQ-A 2026-12-17: partial; evidence register A100. |
 ### PART 3: Design sites (2026-12-14)
@@ -188,14 +188,14 @@ honestly, not reconstructed.
 | # | Name | Link | Note / used & credited |
 |---:|---|---|---|
 | 94 | getdesign.md | https://getdesign.md | REQ-A 2026-12-17: have; evidence register A123, A130. |
-| 95 | pixie.haus | https://pixie.haus | REQ-A 2026-12-17: partial, UNVERIFIED (upstream extraction still owed); evidence phase15/P15-DESIGN-REFS.md §2. Register A124 + notices §5 Phase 15 row also credit this (post-REQ-A evidence pointer). |
+| 95 | pixie.haus | https://pixie.haus | REQ-A refreshed 2026-12-21 (B85+B86 upstream extraction): partial; evidence ADAPTED_CODE_REGISTER.md A124; backend/image_ops.py pixel_art_local. |
 | 96 | loading.io | https://loading.io | REQ-A 2026-12-17: have; evidence register A125. |
 ### PART 4: Instagram lists + icon design (2026-12-14)
 
 | # | Name | Link | Note / used & credited |
 |---:|---|---|---|
-| 97 | @leadgenman post | https://www.instagram.com/p/DgxojfxjaEd/ | @leadgenman, 30 Claude skills. REQ-A 2026-12-17: missing, UNVERIFIED (upstream extraction still owed); evidence no inventory entry — no register/notices credit row (nothing taken that needs one, or not yet adapted). |
-| 98 | @ai.byarsh post | https://www.instagram.com/p/DgcoSIOiExt/ | @ai.byarsh, 10 GitHub repos. REQ-A 2026-12-17: missing, UNVERIFIED (upstream extraction still owed); evidence no inventory entry — no register/notices credit row (nothing taken that needs one, or not yet adapted). |
+| 97 | @leadgenman post | https://www.instagram.com/p/DgxojfxjaEd/ | REQ-A refreshed 2026-12-21 (B85+B86 upstream extraction): partial; evidence P51B86-A.md enumeration; overlap rows #19/#28/#40/#56/#57/#70/#94/#108/#111. 30 skills enumerated in REQ-A row 97 (B86). |
+| 98 | @ai.byarsh post | https://www.instagram.com/p/DgcoSIOiExt/ | REQ-A refreshed 2026-12-21 (B85+B86 upstream extraction): partial; evidence P51B86-A.md enumeration; backend/media_fetch.py, voice dictation, Ollama path. 10 repos enumerated in REQ-A row 98 (B86). |
 | 99 | icon-design | https://github.com/Jaksenc/icon-design | REQ-A 2026-12-17: partial; evidence phase16/P16-REF3-ICONS.md. Notices §5 also carries a Jaksenc/icon-design row (no A-row). |
 ### PART 5: Instagram @python4dev, 5 GitHub repos (2026-12-15)
 
