@@ -303,6 +303,12 @@ fieldset{min-inline-size:0;}
 legend{padding:0;}
 summary{cursor:pointer;}
 pre{margin:0;}
+/* P51B52-C: bare ul/ol kept UA 1em margins (119/23 uses),
+   code/kbd kept UA monospace off-token (87/99 uses), bare
+   table kept UA 2px border-spacing (18 uses). Surfaces win. */
+ul,ol{margin:0;}
+code,kbd{font-family:var(--font-mono);}
+table{border-collapse:collapse;}
 button{font-family:inherit; cursor:pointer;}
 input,select,textarea{font-family:inherit; color:inherit;}
 input,select,textarea{
