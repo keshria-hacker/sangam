@@ -2040,6 +2040,9 @@ def _window_icon(root: Path, *, frozen: bool | None = None) -> str | None:
     back on the taskbar even though the bundle carried the
     current enlarged-inner-logo ladder."""
     frozen = is_frozen() if frozen is None else frozen
+    if not isinstance(root, (str, Path)):  # P51B47-D: garbage root raised TypeError
+        return None
+    root = Path(root)
     candidates = (
         (root / "_internal" / "Sangam.ico", root / "desktop" / "Sangam.ico")
         if frozen
