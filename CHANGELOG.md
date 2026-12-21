@@ -1,5 +1,8 @@
 # Sangam changelog
 
+## Phase 51 batch 45 (2026-12-21, no ZIP — deadline 2026-12-21 18:00 IST)
+A-G: paadmaa/shaankh dictation, plain hunt words, code-gutter/chart-zero CSS fallbacks, garbage pid/elapsed guard, Stripe create POSTs ask, 122 docs re-based, verification probe 13/14 (snake 2/3 compiles, finish=stop x3). Tabs 368 PASS 0 FAIL, journeys 14/14 J13 clean first run, frozen fresh-copy first-open re-proved. First-load 453,231/455,000 (1,769B headroom). Counts 729/4/0.
+
 ## Phase 51 batch 44 (2026-12-21, no ZIP — deadline 2026-12-21 18:00 IST)
 A-G: paadma/shaankha dictation, plain hunt words, undefined --text-md defined, garbage argv/port/paths guard, PayPal authorization/evidence ask, 122 docs re-based, verification probe 14/14 (snake 3/3 compiles, finish=stop x3). Tabs 368 PASS 0 FAIL, journeys 14/14 J13 clean (run3 after 0.5b flakes), frozen fresh-copy first-open re-proved. First-load 453,225/455,000 (1,775B headroom). Counts 729/4/0.
 
