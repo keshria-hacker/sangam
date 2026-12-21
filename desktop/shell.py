@@ -272,7 +272,16 @@ def backend_command(
     start.py uses, under the same interpreter that runs the shell.
     """
     frozen = is_frozen() if frozen is None else frozen
-    executable = executable or sys.executable
+    # P51B55-D: garbage host/port/executable passed straight
+    # into the Popen argv (probed [123, ..., 123, 'x']) and
+    # raised at spawn; calm defaults now, normal unchanged.
+    if not isinstance(host, str) or not host:
+        host = "127.0.0.1"
+    if not isinstance(port, int) or isinstance(port, bool) \
+            or not 0 < port < 65536:
+        port = PREFERRED_PORT
+    executable = executable if isinstance(executable, str) \
+        and executable else sys.executable
     if frozen:
         return [executable, BACKEND_FLAG, "--host", host, "--port", str(port)]
     return [
