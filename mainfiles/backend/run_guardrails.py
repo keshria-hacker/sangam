@@ -2578,6 +2578,30 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "Sending Stripe dispute/card/account data out "
         "— confirm first.",
     ),
+    (
+        # P51B48-E: Stripe shipping_rates/tax/calculations/
+        # billing credit_grants/entitlements/apps secrets/
+        # climate/forwarding/sigma/reporting/test_helpers
+        # POSTs were allow (probed).
+        "shell-guard/message-spend-b48",
+        re.compile(
+            r"\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"api\.stripe\.com/[^;&|]*/"
+            r"(?:shipping_rates|calculations|credit_grants|"
+            r"active_entitlements|secrets|climate|forwarding|"
+            r"scheduled_query_runs|report_runs|test_clocks)"
+            r"(?:/[^;&|]*)?\b"
+            r"[^;&|]*(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)"
+            r"|\b(?:curl|wget|http|https)\b[^;&|]*"
+            r"(?:\s-d\s|--data\b|-X\s*POST\b|\s-F\s)[^;&|]*"
+            r"api\.stripe\.com/[^;&|]*/"
+            r"(?:shipping_rates|calculations|credit_grants|"
+            r"active_entitlements|secrets|climate|forwarding|"
+            r"scheduled_query_runs|report_runs|test_clocks)"
+            r"(?:/[^;&|]*)?\b"),
+        "Sending Stripe rate/tax/secret/report data out "
+        "— confirm first.",
+    ),
 ]
 
 # P51B2-C: safe mentions (one echo/grep/cat segment, no
