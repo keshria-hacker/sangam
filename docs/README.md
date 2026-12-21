@@ -6,7 +6,7 @@ state, and how to run it. This page is the map for everything else.
 Current state in one line: version 1.0.0, 729 Implemented / 4 Partially
 implemented / 0 Not implemented of 733 requirements, Phases 15–50 and
 fix-and-perfect rounds 1–50 complete, Phase 51 in progress (batches
-1–76 merged at `c1747cf43`; batches 1–75 merged at `f3e50793a`
+1–77 merged at `3c5d73002`; batches 1–76 merged at `c1747cf43`; batches 1–75 merged at `f3e50793a`
 was the delivered ZIP head, desktop hang fix at `7e9753a6`; ZIP
 delivered, owner testing until 2026-12-21 22:00 IST, deadline
 extended from 2026-12-21 18:00 IST, no push without his fresh word). Sangam is
@@ -15,10 +15,12 @@ proof. Wake word is not shipped.
 
 ## Where every Markdown file lives (structure map, batch 76 audit)
 
-885 tracked `.md` files at batch 77-F re-audit (2026-12-21,
-HEAD `c1747cf43`): 0 exact duplicates, 0 real broken relative
-links, no tiny/empty files; the 6 added since batch 76 are the
-`phase51/P51B76-*.md` records (planning 768 → 774). Original
+890 tracked `.md` files at batch 78-F re-audit (2026-12-21,
+HEAD `3c5d73002`): 0 exact duplicates, 0 real broken relative
+links, no tiny/empty files; the 5 added since batch 77 are the
+`phase51/P51B77-*.md` records (planning 774 → 779); this
+batch's record makes 891. Previous audit: 885 tracked `.md`
+files at batch 77-F (HEAD `c1747cf43`). Original
 audit: 879 tracked `.md` files, audited 2026-12-21 (batch 76-F): 0 exact
 duplicates, 0 real broken relative links (5 apparent hits are
 illustrative examples inside code spans in dated records). No file
@@ -33,7 +35,7 @@ from this index, not churn.
 |---|---:|---|
 | repo root | 9 | `README.md`, `ARCHITECTURE.md`, `CHANGELOG.md`, `DESIGN.md`, `SECURITY.md`, `AGENTS.md`, `THIRD_PARTY_CREDITS.md`, `THIRD_PARTY_NOTICES.md`, `FIX_LOG.md` (dated fix history) — conventional root docs, heavily linked |
 | `docs/` | 13 | this index, operator/coverage/design-token docs, dated audits kept as history, `connectors/`, `extensions/`, `audit/` |
-| `docs/planning/` | 774 | continuation truth (`RESUME.md`), `HANDOVER.md`, `ALL_GIVEN_LINKS.md` (122), `requirements/` REQ-A…REQ-L, and dated `phase<N>/`, `fix<N>/`, `phase51/` batch records — history is kept, never deleted or renamed to look tidy |
+| `docs/planning/` | 779 | continuation truth (`RESUME.md`), `HANDOVER.md`, `ALL_GIVEN_LINKS.md` (122), `requirements/` REQ-A…REQ-L, and dated `phase<N>/`, `fix<N>/`, `phase51/` batch records — history is kept, never deleted or renamed to look tidy |
 | `integration-program/` | 19 | early integration analysis (history, kept, indexed from the README layout) |
 | `mainfiles/` | 67 | runtime content, not documentation to relocate: skill-pack `SKILL.md` files, team personas, config skills — the app loads these paths |
 | `desktop/`, `scripts/`, `tests/e2e/visual-baselines/` | 3 | colocated READMEs beside the code they describe |

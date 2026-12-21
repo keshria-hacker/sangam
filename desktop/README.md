@@ -31,9 +31,11 @@ Double-click `Sangam.exe` — Sangam opens in its own window with its
 own minimal title bar (minimize / maximize / close, top right, like
 VS Code). To give Sangam to someone, zip the **whole** `dist\Sangam`
 folder; they unzip it anywhere and double-click `Sangam.exe`. Nothing
-else to install. (Windows 10/11 already includes the WebView2 runtime
-the window uses; on a very old Windows without it, Microsoft's free
-"WebView2 Runtime" installer is the one extra step.)
+else to install. (The window uses Microsoft's WebView2 runtime:
+Windows 11 includes it and Windows 10 usually has it via Edge, but
+not always. The installer warns plainly if it is missing, and Sangam
+itself says so at first open instead of hanging — Microsoft's free
+"Microsoft Edge WebView2 Runtime" installer is the one extra step.)
 
 PowerShell users can run `.\desktop\build-desktop.ps1` instead — same
 build. Either way the window **stays open** at the end (success or

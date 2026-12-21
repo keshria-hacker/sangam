@@ -461,7 +461,7 @@ _MONEY_WORD_RE = re.compile(
 # रुपये मात्र") also reported the contained smaller reading
 # beside it, because only the inner span carried the tail.
 _MONEY_FRACTION_RE = re.compile(
-    r"(?:(?:डेढ़|ढाई|आधा|सवा(?:\s+" + _HINDI_WORD_NUM + r")?"
+    r"(?:(?:डेढ़|ढाई|आधा|पौना|सवा(?:\s+" + _HINDI_WORD_NUM + r")?"
     r"|पौने(?:\s+" + _HINDI_WORD_NUM + r")?)\s+"
     r"|साढ़े\s+" + _HINDI_WORD_NUM + r"\s+)"
     + _HINDI_SCALE + r"(?:\s+" + _HINDI_RUPEE + r")?"
@@ -470,18 +470,18 @@ _MONEY_FRACTION_RE = re.compile(
     # as the contained "सौ रुपये" — a smaller amount than
     # stated; "पौने तीन सौ रुपये" as "तीन सौ रुपये" (larger).
     # सौ needs the rupee word (a bare hundred is a quantity).
-    r"|(?:(?:डेढ़|ढाई|आधा|सवा(?:\s+" + _HINDI_WORD_NUM + r")?"
+    r"|(?:(?:डेढ़|ढाई|आधा|पौना|सवा(?:\s+" + _HINDI_WORD_NUM + r")?"
     r"|पौने(?:\s+" + _HINDI_WORD_NUM + r")?)\s+"
     r"|साढ़े\s+" + _HINDI_WORD_NUM + r"\s+)"
     r"सौ\s+" + _HINDI_RUPEE + r"(?:\s+(?:मात्र|only))?"
-    r"|(?:डेढ़|ढाई|सवा|आधा)\s+" + _HINDI_RUPEE
+    r"|(?:डेढ़|ढाई|सवा|आधा|पौना)\s+" + _HINDI_RUPEE
     + r"(?:\s+(?:मात्र|only))?" +
     # P51B12-B: Hinglish fraction money ("dedh hazaar rupaye",
     # "sava do lakh", "paune chaar hazaar rupaye") extracted
     # as nothing / the contained word amount, while Analyze
     # and the sheet counted it. sau/hundred need the rupee
     # word, as with सौ.
-    r"|\b(?:(?:dedh|dhai|aadha|sava(?:\s+" + _ROMAN_WORD_NUM
+    r"|\b(?:(?:dedh|dhai|aadha|pauna|sava(?:\s+" + _ROMAN_WORD_NUM
     + r")?|paune(?:\s+" + _ROMAN_WORD_NUM + r")?)\s+"
     r"|(?:sadhe|sade|saadhe)\s+" + _ROMAN_WORD_NUM + r"\s+)"
     r"(?:(?:lakh|lac|crore|arab|kharab|neel|padma|shankh|hazaar|hazar)"
@@ -489,12 +489,12 @@ _MONEY_FRACTION_RE = re.compile(
     r"|(?:millions?|billions?|trillions?|thousand)\s+"
     + _ROMAN_RUPEE + r")"
     r"(?:\s+(?:only|matra|मात्र))?\b"
-    r"|\b(?:(?:dedh|dhai|aadha|sava(?:\s+" + _ROMAN_WORD_NUM
+    r"|\b(?:(?:dedh|dhai|aadha|pauna|sava(?:\s+" + _ROMAN_WORD_NUM
     + r")?|paune(?:\s+" + _ROMAN_WORD_NUM + r")?)\s+"
     r"|(?:sadhe|sade|saadhe)\s+" + _ROMAN_WORD_NUM + r"\s+)"
     r"(?:sau|hundred)\s+" + _ROMAN_RUPEE
     + r"(?:\s+(?:only|matra|मात्र))?\b"
-    r"|\b(?:dedh|dhai|sava|aadha)\s+" + _ROMAN_RUPEE
+    r"|\b(?:dedh|dhai|sava|aadha|pauna)\s+" + _ROMAN_RUPEE
     + r"(?:\s+(?:only|matra|मात्र))?\b",
     re.IGNORECASE)
 # P51B13-B: percent said in words — "ten percent", "das
@@ -508,12 +508,12 @@ _MONEY_FRACTION_RE = re.compile(
 # command already valued "500 ka sade teen percent".
 _PERCENT_RE = re.compile(
     r"\b\d+(?:\.\d+)?\s?(?:%|percent\b|pratishat\b|प्रतिशत)"
-    r"|(?:डेढ़|ढाई|आधा|सवा(?:\s+" + _HINDI_WORD_NUM + r")?"
+    r"|(?:डेढ़|ढाई|आधा|पौना|सवा(?:\s+" + _HINDI_WORD_NUM + r")?"
     r"|पौने(?:\s+" + _HINDI_WORD_NUM + r")?"
     r"|साढ़े\s+" + _HINDI_WORD_NUM + r")"
     r"\s+(?:प्रतिशत|percent\b|pratishat\b)"
     r"|" + _HINDI_WORD_NUM + r"\s+(?:प्रतिशत|percent\b|pratishat\b)"
-    r"|\b(?:dedh|dhai|aadha|sava(?:\s+" + _ROMAN_WORD_NUM + r")?"
+    r"|\b(?:dedh|dhai|aadha|pauna|sava(?:\s+" + _ROMAN_WORD_NUM + r")?"
     r"|paune(?:\s+" + _ROMAN_WORD_NUM + r")?"
     r"|(?:sadhe|sade|saadhe)\s+" + _ROMAN_WORD_NUM + r")"
     r"\s+(?:percent|pratishat|प्रतिशत)\b"

@@ -2724,6 +2724,259 @@ def _relaunch_for_profile_recovery(argv, *, root: Path,
         return False
 
 
+# ------------------------------------------- start-hang watchdog
+#
+# P51B78-D: B77 recovered when webview.start RAISED early. The
+# remaining hole (its honest remaining, and the 2026-12-20 white
+# window): start HANGS — never raises, never returns, main thread
+# parked inside the GUI loop forever, no recovery, owner kills it
+# from Task Manager. A watchdog thread is the only shell-side
+# actor left alive in that state. It judges PROGRESS, not total
+# startup time, so a healthy slow start is never killed:
+#   stage "splash": no splash page loaded within the deadline.
+#     The splash is local HTML; WebView2 rendering it proves the
+#     renderer/profile work. Window "shown" is NOT proof — the
+#     hung window was shown, white. Backend cold start happens
+#     AFTER this stage and has its own patient escalation, so
+#     the watchdog stands down while the backend starts.
+#   stage "app": backend ready and navigation accepted, but the
+#     title bar never acked within the deadline — renderer hung
+#     on the app page (frameless, no controls, white).
+# Title-bar ack or window close disarms it for the session.
+# On hang: primary profile -> mark recovery, stop our backend,
+# release the lock, relaunch once with the fresh profile, then
+# hard-exit this parked process (returning would do nothing:
+# main is stuck inside webview.start). Already on the recovery
+# profile -> plain dialog + hard exit, never a relaunch loop and
+# never an eternal white window.
+
+_START_WATCHDOG_ENV = "SANGAM_START_WATCHDOG_SECONDS"
+_START_WATCHDOG_DEFAULT = 90.0
+
+
+def _start_watchdog_seconds(env=None) -> float:
+    """Per-stage hang deadline; owner-tunable, clamped sane.
+
+    A garbage/tiny value must not make the watchdog kill healthy
+    starts, and a huge one must not restore the eternal hang."""
+    env = os.environ if env is None else env
+    try:
+        value = float(env.get(_START_WATCHDOG_ENV, ""))
+    except Exception:
+        return _START_WATCHDOG_DEFAULT
+    if value != value or abs(value) == float("inf"):
+        return _START_WATCHDOG_DEFAULT
+    return min(600.0, max(30.0, value))
+
+
+class _StartWatchdog:
+    """Progress watchdog for a webview.start that never returns."""
+
+    def __init__(self, on_hang, *, splash_timeout: float = 90.0,
+                 app_timeout: float = 90.0, clock=time.monotonic,
+                 poll_seconds: float = 1.0):
+        self._on_hang = on_hang
+        self._splash_timeout = float(splash_timeout)
+        self._app_timeout = float(app_timeout)
+        self._clock = clock
+        self._poll = max(0.01, float(poll_seconds))
+        self._lock = threading.Lock()
+        self._stage: str | None = None  # splash | backend | app
+        self._deadline: float | None = None
+        self._acked = False
+        self._done = threading.Event()
+        self._fired = False
+
+    def arm(self, now: float | None = None) -> None:
+        with self._lock:
+            if self._done.is_set() or self._acked:
+                return
+            self._stage = "splash"
+            self._deadline = (self._clock() if now is None else now) \
+                + self._splash_timeout
+
+    def note_splash_loaded(self) -> None:
+        """Renderer alive; backend wait owns the clock from here."""
+        with self._lock:
+            if self._stage == "splash":
+                self._stage = "backend"
+                self._deadline = None
+
+    def note_loading_app(self, now: float | None = None) -> None:
+        with self._lock:
+            if self._done.is_set() or self._acked:
+                return  # ack raced ahead of bootstrap; proven alive
+            self._stage = "app"
+            self._deadline = (self._clock() if now is None else now) \
+                + self._app_timeout
+
+    def note_titlebar_ready(self) -> None:
+        with self._lock:
+            self._acked = True
+            self._stage = None
+            self._deadline = None
+        self._done.set()
+
+    def disarm(self) -> None:
+        with self._lock:
+            self._stage = None
+            self._deadline = None
+        self._done.set()
+
+    def check(self, now: float | None = None) -> str | None:
+        """Fire on_hang(stage) once when a stage deadline passes."""
+        now = self._clock() if now is None else now
+        with self._lock:
+            if self._fired or self._done.is_set() \
+                    or self._deadline is None or now < self._deadline:
+                return None
+            self._fired = True
+            stage = self._stage or "splash"
+        self._done.set()
+        self._on_hang(stage)
+        return stage
+
+    def start(self) -> threading.Thread:
+        def _run() -> None:
+            while not self._done.wait(self._poll):
+                if self.check() is not None:
+                    return
+
+        thread = threading.Thread(
+            target=_run, name="sangam-start-watchdog", daemon=True)
+        thread.start()
+        return thread
+
+
+def _handle_start_hang(stage: str, *, state_dir: Path,
+                       profile_name: str, argv, root: Path,
+                       backend_proc, lock, env=None,
+                       relaunch=_relaunch_for_profile_recovery,
+                       stop=stop_backend, exit_fn=os._exit,
+                       dialog=_plain_startup_error) -> None:
+    """Recover from a hung webview.start; never returns in prod.
+
+    Runs on the watchdog thread while main is parked inside
+    webview.start, so the only way out is a hard exit after the
+    recovery launch is spawned. An attached window (backend_proc
+    None, lock not owned) leaves the owner's backend untouched;
+    its recovery relaunch re-attaches to that same backend."""
+    env = os.environ if env is None else env
+    can_recover = profile_name == "webview" \
+        and env.get(_PROFILE_ENV) != "recovery"
+    _startup_log(
+        state_dir,
+        f"webview start hung stage={stage} profile={profile_name} "
+        + ("reopening with recovery profile" if can_recover
+           else "no recovery left, closing"))
+    if can_recover:
+        _mark_profile_recovery(state_dir)
+    if backend_proc is not None:
+        with contextlib.suppress(Exception):
+            stop(backend_proc)
+    with contextlib.suppress(Exception):
+        lock.release()
+    if can_recover:
+        relaunched = False
+        with contextlib.suppress(Exception):
+            relaunched = bool(relaunch(argv, root=root))
+        exit_fn(0 if relaunched else 1)
+        return
+    with contextlib.suppress(Exception):
+        dialog(RuntimeError(
+            "Sangam's window stopped responding while opening, "
+            "even with a fresh window profile. Sangam has closed "
+            "instead of sitting on a blank window. Open Sangam "
+            "again; if it keeps happening, restart Windows and "
+            "check that Microsoft Edge WebView2 Runtime is "
+            "installed and up to date"))
+    exit_fn(1)
+
+
+# ------------------------------------------ WebView2 runtime probe
+#
+# P51B78-D: nothing checked the WebView2 RUNTIME exists. README
+# assumed Windows includes it; Windows 11 does, Windows 10 often
+# has it via Edge but not always. Missing runtime made
+# webview.start raise/hang with no plain words, and B77's profile
+# recovery could not help (fresh profile, same missing runtime)
+# — a pointless relaunch into the same failure. Probe first:
+# positively absent -> plain install guidance, no backend spawn,
+# no profile marker. Unknown -> proceed exactly as before; a
+# false "absent" must never block a working machine.
+
+_WEBVIEW2_CLIENT_GUID = "{F3017226-FE2C-4295-8BDF-00C3A9A7E4C5}"
+
+
+def _webview2_registry_version() -> str | None:
+    """Installed runtime version from EdgeUpdate registry, or None."""
+    try:
+        import winreg  # noqa: PLC0415 - Windows-only, lazy
+    except Exception:
+        return None
+    for hive in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+        for prefix in (r"SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients",
+                       r"SOFTWARE\Microsoft\EdgeUpdate\Clients"):
+            try:
+                with winreg.OpenKey(
+                        hive, prefix + "\\" + _WEBVIEW2_CLIENT_GUID) as key:
+                    value, _kind = winreg.QueryValueEx(key, "pv")
+                if value and str(value) != "0.0.0.0":
+                    return str(value)
+            except Exception:
+                continue
+    return None
+
+
+def _webview2_runtime_present(env=None, *, platform: str | None = None,
+                              glob_fn=None, registry_fn=None,
+                              exists_fn=None) -> bool | None:
+    """True present, False positively absent, None unknown/N-A."""
+    platform = sys.platform if platform is None else platform
+    if platform != "win32":
+        return None
+    env = os.environ if env is None else env
+    exists_fn = os.path.exists if exists_fn is None else exists_fn
+    fixed = env.get("WEBVIEW2_BROWSER_EXECUTABLE_FOLDER") \
+        if hasattr(env, "get") else None
+    if fixed:
+        # Explicit fixed-version runtime folder: the loader uses
+        # exactly this, so its absence is positively broken.
+        try:
+            return bool(exists_fn(
+                str(Path(fixed) / "msedgewebview2.exe")))
+        except Exception:
+            return None
+    registry_fn = _webview2_registry_version \
+        if registry_fn is None else registry_fn
+    try:
+        if registry_fn():
+            return True
+    except Exception:
+        pass
+    roots = [env.get(name) for name in
+             ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA")] \
+        if hasattr(env, "get") else []
+    roots = [r for r in roots if r]
+    if not roots:
+        return None  # stripped env: cannot judge, proceed
+    if glob_fn is None:
+        import glob as _glob  # noqa: PLC0415 - probe-only
+
+        glob_fn = _glob.glob
+    probed = False
+    for root in roots:
+        pattern = str(Path(root) / "Microsoft" / "EdgeWebView"
+                      / "Application" / "*" / "msedgewebview2.exe")
+        try:
+            if glob_fn(pattern):
+                return True
+            probed = True
+        except Exception:
+            continue
+    return False if probed else None
+
+
 def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911 - one launch sequence
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv and argv[0] == SANDBOX_FLAG:
@@ -2792,6 +3045,12 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
         print("Webview profile:", state_dir / (
             "webview-recovery" if _profile_recovery_wanted(state_dir)
             else "webview"))
+        runtime = _webview2_runtime_present()
+        print("WebView2 runtime:", "present" if runtime
+              else "ABSENT - install Microsoft Edge WebView2 Runtime"
+              if runtime is False else "not applicable/unknown")
+        print(f"Start watchdog: {_start_watchdog_seconds():.0f}s "
+              "per stage (splash load, then title-bar ack)")
         print("Browser will NOT open; Sangam shows in its own window.")
         return 0
 
@@ -2808,6 +3067,19 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
             file=sys.stderr,
         )
         return 2
+
+    # P51B78-D: positively-absent WebView2 runtime = plain words
+    # now, before any backend/lock/profile side effects. Profile
+    # recovery cannot fix a missing runtime; unknown proceeds.
+    if _webview2_runtime_present() is False:
+        _startup_log(state_dir, "webview2 runtime absent, not starting")
+        _plain_startup_error(RuntimeError(
+            "Microsoft Edge WebView2 Runtime is not installed on "
+            "this computer, and Sangam's window needs it. Install "
+            "the free \"Microsoft Edge WebView2 Runtime\" from "
+            "Microsoft, then open Sangam again. Your Sangam data "
+            "is untouched"))
+        return 1
 
     try:
         state_dir.mkdir(parents=True, exist_ok=True)
@@ -2876,10 +3148,24 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
                               prefs_sink=lambda p: save_desktop_prefs(state_dir, p))
         bridge.app_port = port
         window_closed = threading.Event()
+        # P51B78-D start-hang watchdog: created for real once the
+        # profile is known (just before webview.start); callbacks
+        # below only run after start, so the holder is filled by
+        # then. Title-bar ack disarms it for the session.
+        watchdog_holder: list = []
+
+        def _watchdog_note(method: str) -> None:
+            if watchdog_holder:
+                with contextlib.suppress(Exception):
+                    getattr(watchdog_holder[0], method)()
+
         # Startup-log proof the renderer + title bar really landed
         # (the 2026-12-20 hang had no such phase line).
-        bridge.on_titlebar_ready = lambda _gen: _startup_log(
-            state_dir, "titlebar ready")
+        def _on_titlebar_ready(_gen):
+            _startup_log(state_dir, "titlebar ready")
+            _watchdog_note("note_titlebar_ready")
+
+        bridge.on_titlebar_ready = _on_titlebar_ready
         geometry = load_window_state(state_dir)
         screens = []
         with contextlib.suppress(Exception):
@@ -2944,6 +3230,10 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
                 _inject_titlebar(window, bridge,
                                  is_closed=window_closed.is_set)
             else:
+                # Splash rendered: WebView2/profile proven alive,
+                # watchdog stands down for the backend wait.
+                _startup_log(state_dir, "splash loaded")
+                _watchdog_note("note_splash_loaded")
                 # Splash page: its maximize icon must match a window that
                 # starts maximized, not claim "Maximize" while maximized.
                 _eval_js_async(
@@ -2968,6 +3258,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
             # The throttled resized/moved capture (with trailing
             # run) already tracks the settled ordinary rectangle.
             window_closed.set()  # stops title-bar retries (P51B77-D)
+            _watchdog_note("disarm")  # owner closing: never a hang
             _trail_icon.cancel()  # P51B27-D
             _trail_geometry.cancel()
             _JS_DISPATCHER.close()  # P51B28-D
@@ -3080,12 +3371,18 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
                 )
                 if status == "ready":
                     _startup_log(state_dir, "backend ready, loading page")
+                    # App stage: title bar must ack within the
+                    # watchdog deadline or the renderer is hung.
+                    _watchdog_note("note_loading_app")
                     # Warm-up storm over: normal priority for the
                     # session (P51B76-D), then swap splash -> app
                     # with a guarded, retried navigation.
                     _restore_backend_priority(backend_proc)
                     if _load_app_url(window, app_url):
                         return
+                    # Plain error + Close is on the splash; the
+                    # watchdog must not yank it away mid-read.
+                    _watchdog_note("disarm")
                     _startup_log(state_dir, "load_url failed after retries")
                     _splash_status(
                         window,
@@ -3159,6 +3456,20 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
     # unwritable -> fresh recovery profile this same launch).
     profile_dir = _prepare_webview_profile(state_dir)
     _startup_log(state_dir, f"webview start profile={profile_dir.name}")
+    # P51B78-D: if webview.start hangs (never raises), the
+    # watchdog thread recovers/exits — see _StartWatchdog. It
+    # judges splash-load then title-bar ack, never backend time.
+    _watchdog_seconds = _start_watchdog_seconds()
+    watchdog = _StartWatchdog(
+        lambda stage: _handle_start_hang(
+            stage, state_dir=state_dir,
+            profile_name=profile_dir.name, argv=argv, root=root,
+            backend_proc=backend_proc, lock=lock),
+        splash_timeout=_watchdog_seconds,
+        app_timeout=_watchdog_seconds)
+    watchdog_holder.append(watchdog)
+    watchdog.arm()
+    watchdog.start()
     start_began = time.monotonic()
     try:
         # private_mode=False + storage_path: login, theme and
@@ -3171,6 +3482,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
             icon=icon,
         )
     except Exception as exc:  # plain dialog, never a traceback pop-up
+        watchdog.disarm()  # start raised: B77 path owns recovery
         # P51B77-D: early start failure on the primary profile with
         # the app never shown = corrupt/locked WebView2 profile
         # until proven otherwise. Mark recovery and reopen once
@@ -3193,6 +3505,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
         _plain_startup_error(exc)
         return 1
     finally:
+        watchdog.disarm()
         if backend_proc is not None:
             stop_backend(backend_proc)
         lock.release()
