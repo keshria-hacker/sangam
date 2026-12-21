@@ -1,5 +1,8 @@
 # Sangam changelog
 
+## Phase 51 batch 72 (2026-12-21, no ZIP — deadline 2026-12-21 18:00 IST)
+A-G: hajjaaaaaaaaarrrrrrrrr/laakhkhaaaaaaaaa/karorrrraaaaaaaa/arrabbbbaaaaaaaaa/kharrabbbbaaaaaaaaa/neelllllaaaaaaaaa/paddmmaaaaaaaaaaa/shankhkhhaaaaaaaaaaa dictation variants + b71 mirror backspace fix, plain figure-example words, search/hgroup default leak closed + first-load reclaim, garbage backend_env shell guard, Webpushr/Gravitec/Aimtell/Truepush/PushCrew POSTs ask, 122 docs re-based, verification probe 13/14 (snake 2/3 compiles, finish=stop x3). Tabs 368 PASS 0 FAIL, journeys 14/14 (rerun; J05 flake run1), frozen fresh-copy first-open re-proved. First-load 453,760/455,000 (1,240B headroom). Counts 729/4/0.
+
 ## Phase 51 batch 71 (2026-12-21, no ZIP — deadline 2026-12-21 18:00 IST)
 A-G: hajjaaaaaaaarrrrrrrr/laakhkhaaaaaaaa/karorrrraaaaaaa/arrabbbbaaaaaaaa/kharrabbbbaaaaaaaa/neelllllaaaaaaaa/paddmmaaaaaaaaaa/shankhkhhaaaaaaaaaa dictation variants, plain speaker-message words, picture max-width default leak closed + first-load reclaim, garbage raising ready/sleep/poll shell-wait guard, PushEngage/iZooto/SendPulse/Kumulos/Notificare POSTs ask, 122 docs re-based, verification probe 13/14 (snake 2/3 compiles, finish=stop x3). Tabs 368 PASS 0 FAIL, journeys 14/14, frozen fresh-copy first-open re-proved. First-load 453,747/455,000 (1,253B headroom). Counts 729/4/0.
 
