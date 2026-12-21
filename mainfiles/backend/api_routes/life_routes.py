@@ -87,10 +87,12 @@ async def list_life_entries(  # noqa: PLR0913, PLR0917 — FastAPI route: query 
     to reach or even count older entries. Filtering happens in SQL
     before the cap, and id breaks ties so pages never repeat/skip."""
     if kind is not None and kind not in KINDS:
-        raise HTTPException(status_code=422, detail=f"kind must be one of {', '.join(KINDS)}")
+        raise HTTPException(status_code=422, detail="That kind of life entry is not supported. "
+                            "Choose what to record.")  # P51B65-B
     if sort not in _LIFE_SORTS:
         raise HTTPException(status_code=422,
-                            detail=f"sort must be one of {', '.join(_LIFE_SORTS)}")
+                            detail="That order is not supported. "
+                            "Choose how to order the list.")  # P51B65-B
     if offset < 0:
         raise HTTPException(status_code=422, detail="offset must not be negative")
     offset = min(offset, 100_000_000)  # FIX30-BACKEND: SQLite overflow
