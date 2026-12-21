@@ -1,5 +1,8 @@
 # Sangam changelog
 
+## Phase 51 batch 77 (2026-12-21, owner testing till 22:00 IST, no push)
+A-D/F merged, E still blocked awaiting owner approval. Dictation maha/doubled general fix; word-money/Hindi currency/scales; RTL/UA/mic-Send measured UI; titlebar hung-renderer bypass + WebView2 profile recovery, frozen Linux pass; docs 885 MD, tabs 368, journeys 14/14. First-load 453,231/455,000. Counts 729/4/0.
+
 ## Phase 51 batch 76 (2026-12-21, ZIP delivered, owner testing till 22:00 IST, no push)
 A-D/F/G merged, E security blocked awaiting owner approval (no edits). General dictation elongation fix; Hindi/scales/reminder/email plain words; measured UI list/iframe/backdrop fixes; 7 desktop hang-risk fixes + frozen Linux proof (Windows owner proof); docs/structure audit 879 MD 0 broken links + structure map; fence info-string fix, probe 17/18 snake 2/3. Seam 37 passed, first-load 453,855/455,000. Counts 729/4/0.
 
