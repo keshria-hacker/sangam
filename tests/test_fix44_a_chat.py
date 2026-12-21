@@ -75,9 +75,10 @@ def test_incomplete_code_gets_continue():
     # Notice offers Continue (same button/handler as a length cut)…
     notice = VIEW[VIEW.index("msg-code-incomplete-notice"):]
     notice = notice[:notice.index("node.innerHTML")]
-    assert "Continue reply carries on from here" in notice
+    # P51B85-B: wording/button follow the canContinue gate.
+    assert "continueNextStep" in notice
     assert "continue-reply-btn" in notice
-    assert "msg.content.length <= 100_000" in notice
+    assert "canContinue ?" in notice
     # …and continueResponse accepts it, not only truncated replies.
     gate = CHAT[CHAT.index("function continueResponse"):]
     gate = gate[:gate.index("const model = response.model")]

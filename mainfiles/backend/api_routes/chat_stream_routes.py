@@ -394,6 +394,27 @@ def degraded_message(parts: list[str]) -> str:
             "it may be missing context the account usually has.")
 
 
+def thinking_where(provider_id: str) -> str:
+    """P51B85-B: where the model really runs, for the Thinking step.
+
+    Only Ollama counted as local, so a local gateway/mock/custom
+    loopback model got "Connecting to X on this computer…" from
+    the frontend and "Asking X online…" from here in the same
+    panel — a fake step. The provider config is the truth.
+    """
+    config = llm.registry.get_config(provider_id)
+    if config is None:
+        # Registry not initialised yet in this process: the static
+        # local runtimes are still local, never "online".
+        return ("on this computer"
+                if provider_id in {"ollama", "mock", "gateway"}
+                else "online")
+    base = str(getattr(config, "api_base", "") or "").lower()
+    loopback = any(host in base for host in
+                   ("://localhost", "://127.0.0.1", "://[::1]"))
+    return "on this computer" if config.local or loopback else "online"
+
+
 async def chat_stream(  # noqa: PLR0912
     payload: ChatStreamRequest,
     request: Request,
@@ -2270,9 +2291,7 @@ async def chat_stream(  # noqa: PLR0912
                         "stage": "analyze",
                         "message": "Analyzing step by step",
                     }), event="status")
-                _where = ("on this computer"
-                          if model_info.provider_id == "ollama"
-                          else "online")
+                _where = thinking_where(model_info.provider_id)
                 yield sse_event(json.dumps({
                     "stage": "asking",
                     "message": f"Asking {model_info.name or payload.model} {_where}…",
