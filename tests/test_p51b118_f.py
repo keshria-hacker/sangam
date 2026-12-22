@@ -232,10 +232,10 @@ def test_docs_current_to_batch117():
     assert "1,557" in read("README.md")
     assert "3,978 commits" in read("ARCHITECTURE.md")
     assert "450,125" in read("ARCHITECTURE.md")
-    assert "595 B headroom" in read("ARCHITECTURE.md")
+    assert "4,875 B headroom" in read("ARCHITECTURE.md")
     index = read("docs/README.md")
     assert "1,077 tracked" in index and "1,072 tracked" in index
-    assert "| `docs/planning/` | 966 |" in index
+    assert "| `docs/planning/` | 972 |" in index
     assert "961 → 966" in index
     assert "956 → 961" in index
     links = read("docs/planning/ALL_GIVEN_LINKS.md")
@@ -244,7 +244,7 @@ def test_docs_current_to_batch117():
     assert nums == list(range(1, 123))
     assert "count stays 122" in links
     assert "d3df27855" in links
-    assert "batches 19–117" in links
+    assert "batches 19–118" in links
     rows = json.loads(read(
         "docs/planning/FEATURE_TRACEABILITY.json"))
     assert Counter(r["observed_status"] for r in rows) == {
