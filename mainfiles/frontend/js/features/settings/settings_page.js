@@ -19,7 +19,7 @@ import {
 } from '../../shared/settings_store.js';
 import { showToast } from '../../shared/toast.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
-import { escapeHtml } from '../../shared/utils.js';
+import { escapeHtml, syncRovingTabStops } from '../../shared/utils.js';
 import {
   renderAboutSection, renderProviderKeysSection, renderConnectorsSection, renderGatewaySection, renderFeatureTogglesSection,
   renderMemorySection, renderVoiceSection, renderRoutesSection, renderDoctorSection, renderGotifySection,
@@ -982,6 +982,10 @@ export function renderSettingsPage(bodyEl) {
           nav.append(chip);
         }
         rowsEl.append(nav);
+        // P51B101-C: section chips are one Tab stop with arrows,
+        // like the category nav beside them.
+        syncRovingTabStops(nav, '.sp-subnav-chip',
+          nav.querySelector('.sp-subnav-chip.active'));
       }
     }
     const rowGroups = !query && ROW_GROUPS[activeCategory];
@@ -1155,10 +1159,26 @@ export function renderSettingsPage(bodyEl) {
     renderList();
   });
   searchInput.addEventListener('keydown', (event) => {
-    if (event.key !== 'Escape' || !query) return;
+    if (event.key === 'Escape' && query) {
+      event.preventDefault();
+      event.stopPropagation();
+      showCategory(activeCategory);
+      return;
+    }
+    // P51B101-C: ArrowDown/Enter go to the first result, like chat
+    // search. They did nothing, so keyboard users Tabbed through
+    // clear + categories + Export/Import/Reset to reach a result.
+    // Enter only moves focus — a result row can be a live switch,
+    // and Enter must never toggle it unseen.
+    if (!query || event.isComposing
+        || (event.key !== 'ArrowDown' && event.key !== 'Enter')) return;
+    const first = [...rowsEl.querySelectorAll(
+      'button, input, select, textarea, a[href]')]
+      .find((el) => !el.disabled && el.getClientRects().length);
+    if (!first) return;
     event.preventDefault();
-    event.stopPropagation();
-    showCategory(activeCategory);
+    first.focus();
+    first.scrollIntoView({ block: 'nearest' });
   });
 
   // --- Reset all (with confirm) ---
