@@ -1075,6 +1075,13 @@ const CANDIDATE_RE = new RegExp(
   + '|timer lagao .+ (?:minute|minutes|min|ghante|ghanta|second|seconds) .+ ke liye(?: sangam)?|alarm lagao (?:subah|dopahar|shaam|sham|raat) [0-9]+(?::[0-9]{2})? baje .+'
   + '|sikka uchhalo batao sangam|coin toss karo batao|tumhara naam kya hai sangam batao|(?:awaz kam|mic band) karo sangam jaldi|theme badlo sangam dark karo jaldi'
   + '|bolna shuru karo sangam jaldi|chup ho jao sangam jaldi|ruk jao sangam abhi|shabd ulta karo .+ ka'
+  // P51B113-B fresh twins, compact generic shapes.
+  + '|(?:wifi bill|coaching fees|driver|watchman|metro card|tiffin|mess|rent|dhobi|press wala|sabzi wala|painter|mason|delivery|porter|haircut|book|pen|copy|angoor|santra|paneer|shahad|shampoo|toothpaste) .+ kul kitna(?: dena| hua| zara)?'
+  + '|(?:sip|savings) .+ mahina saal kul kitna|(?:taxi|bus) bhada .+ aana jaana kul kitna|(?:picnic|hotel) kharcha .+ dost barabar hissa kitna'
+  + '|joota .+ discount .+\\s*(?:percent|%) dena kitna|bike .+ mahine emi mahina kitna padega|loan .+ byaaj .+\\s*(?:percent|%) saal byaaj kitna'
+  + '|.+ ka .+\\s*(?:percent|%) kitna hota hai|.+ ka (?:vargmool kitna hai|varg kitna hota hai|ghan kitna hota hai) batao'
+  + '|kal date kya hogi|aaj tarikh kya hai batao|parso din kya hoga batao|abhi samay kitna hai'
+  + '|sikka uchhalo batao|tumhara naam kya hai batao|(?:awaz kam|mic band) karo jaldi|theme badlo dark karo jaldi|bolna shuru karo jaldi|chup ho jao jaldi|ruk jao abhi'
   + ')(?:\\s+(?:please|now))*[.!?]?\\s*$', 'i');
 
 /** True when the text could be an instant command (open-surface
