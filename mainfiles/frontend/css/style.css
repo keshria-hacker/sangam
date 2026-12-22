@@ -1261,7 +1261,8 @@ body[data-pref-tab-bar-style="tint"] .mobile-topbar{
   .workspace-views[data-panel-side="left"][data-main-split="secondary"] > .chat-view{
     inset-inline-end:auto; inset-inline-start:0;
     border-inline-start:none; border-inline-end:1px solid var(--border);}
-  .panel-divider{display:none;}
+  /* Keep focus until the breakpoint handler moves it into the sheet. */
+  .panel-divider:not(:focus){display:none;}
 }
 .tool-tab-body[data-tool="chat-workspace"]{display:flex; min-width:0; min-height:0;}
 .chat-workspace{position:relative; min-width:0;}

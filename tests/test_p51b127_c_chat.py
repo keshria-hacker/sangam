@@ -15,14 +15,15 @@ measured behaviour against regression.
 """
 from pathlib import Path
 
+import pytest
+from tests.workspace_browser import shell, mount
+
 ROOT = Path(__file__).resolve().parents[1]
 CHAT = (ROOT / "mainfiles/frontend/js/features/chat/chat.js").read_text(
     encoding="utf-8")
 MV = (ROOT / "mainfiles/frontend/js/features/chat/message_view.js").read_text(
     encoding="utf-8")
 DESIGN = (ROOT / "DESIGN.md").read_text(encoding="utf-8")
-PROBE = (ROOT / "tests/e2e/probe_p51b127_c_chat.py").read_text(
-    encoding="utf-8")
 
 
 def test_send_states_tell_the_truth():
@@ -48,10 +49,70 @@ def test_message_actions_keyboard_walk_and_menu_escape():
     assert "aria-expanded" in MV
 
 
-def test_design_and_probe_record_lane():
+@pytest.mark.parametrize("width,height", [(390, 844), (1280, 900)])
+def test_chat_recovery_queue_and_keyboard(width, height):
     assert "P51B127-C" in DESIGN
-    for needle in ("draft survives reload", "send failure",
-                   "queued message auto-sent", "Continue keyboard",
-                   "actions keyboard", "phone", "overflow"):
-        assert needle in PROBE or needle == "phone"
-    assert "390, 844" in PROBE and "1280, 900" in PROBE
+    with shell(width, height) as page:
+        mount(page)
+        prompt = page.locator('#messageInput')
+        send = page.locator('#sendBtn')
+        mic = page.locator('#micBtn')
+        assert mic.is_visible()
+        if width <= 640:
+            for control in (mic, send):
+                rect = control.bounding_box()
+                assert min(rect['width'], rect['height']) >= 44
+                assert rect['x'] + rect['width'] <= width
+        prompt.fill('preserve these words')
+        page.reload()
+        mount(page)
+        assert prompt.input_value() == 'preserve these words'
+
+        stream = '**/api/chat/stream'
+        page.route(stream, lambda route: route.abort())
+        send.click()
+        page.get_by_text('Your message is kept below.', exact=False).first.wait_for()
+        assert prompt.input_value() == 'preserve these words'
+        page.unroute(stream)
+
+        # Hold the first stream open until the second prompt is queued.
+        requests = []
+        pending = []
+
+        def reply(route):
+            requests.append(route.request.post_data)
+            if len(requests) == 1:
+                pending.append(route)
+            else:
+                # Interrupt the second answer to expose Continue.
+                route.fulfill(body='data: second answer\n\n', content_type='text/event-stream')
+
+        page.route(stream, reply)
+        with page.expect_request(stream):
+            send.click()
+        prompt.fill('queued words')
+        send.click()
+        pending[0].fulfill(body='data: first answer\n\ndata: [DONE]\n\n',
+                           content_type='text/event-stream')
+        resume = page.locator('.continue-reply-btn:visible').last
+        resume.wait_for()
+        assert len(requests) == 2 and 'queued words' in requests[1]
+        prompt.fill('future draft')
+        with page.expect_request(stream):
+            resume.press('Enter')
+        resume.wait_for()
+        assert len(requests) == 3
+        assert prompt.input_value() == 'future draft'
+        more = page.locator('.msg-more-btn:visible').last
+        more.press('Enter')
+        assert more.get_attribute('aria-expanded') == 'true'
+        page.keyboard.press('Escape')
+        assert more.get_attribute('aria-expanded') == 'false'
+        assert more.evaluate('(btn) => btn === document.activeElement')
+
+        action = page.locator('.msg-actions > button:visible').last
+        action.focus()
+        page.keyboard.press('ArrowLeft')
+        assert page.evaluate("!!document.activeElement.closest('.msg-actions')")
+        assert not action.evaluate('(btn) => btn === document.activeElement')
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
