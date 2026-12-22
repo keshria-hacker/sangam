@@ -27,11 +27,11 @@ const NUM_RE = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
 // that stays text while aggregates still read it as a number.
 const SAFE_LINK_RE = /^(https?:\/\/|mailto:)[^\s"<>]+$/i;
 function cleanLink(raw) {
-  const text = String(raw || '').trim();
+  const text = typeof raw === 'string' ? raw.trim() : '';
   return text.length <= 2000 && SAFE_LINK_RE.test(text) ? text : null;
 }
 function cleanNote(raw) {
-  const text = String(raw || '').trim();
+  const text = typeof raw === 'string' ? raw.trim() : '';
   return text ? text.slice(0, 2000) : null;
 }
 // P38-OFFICE: an omitted argument, SUM(1,,3) — reads 0
@@ -691,7 +691,8 @@ export function mergeAt(sheet, row, col) {
 }
 
 function cleanName(name, fallback) {
-  const text = String(name || '').replace(/[[\]:*?/\\]/g, ' ').trim().slice(0, 31);
+  const text = (typeof name === 'string' ? name : '')
+    .replace(/[[\]:*?/\\]/g, ' ').trim().slice(0, 31);
   return text || fallback;
 }
 
@@ -858,7 +859,19 @@ export function normalizeWorkbook(data) {
     for (const [ref, cell] of Object.entries(raw?.cells || {})) {
       const { row, col } = parseRef(ref);
       if (row < 1 || row > MAX_ROWS || col > MAX_COLS) continue;
-      const value = cell && typeof cell === 'object' ? String(cell.v ?? '') : String(cell ?? '');
+      // P51B122-F, mirroring Python: a damaged cell shape (an
+      // object/array value, a non-finite number) was stringified
+      // into the cell ("[object Object]") with success.
+      const rawValue = cell && typeof cell === 'object'
+        && !Array.isArray(cell) ? cell.v : cell;
+      let value;
+      if (rawValue === null || rawValue === undefined) value = '';
+      else if (typeof rawValue === 'boolean') {
+        value = rawValue ? 'TRUE' : 'FALSE';
+      } else if (typeof rawValue === 'string') value = rawValue;
+      else if (typeof rawValue === 'number'
+        && Number.isFinite(rawValue)) value = String(rawValue);
+      else throw new Error('A cell in this sheet could not be read.');
       const fmt = cell && typeof cell === 'object' ? cell.fmt : null;
       const link = cell && typeof cell === 'object' ? cleanLink(cell.link) : null;
       const note = cell && typeof cell === 'object' ? cleanNote(cell.note) : null;
@@ -915,10 +928,26 @@ export function normalizeWorkbook(data) {
   // P32-OFFICE: defined names, present only when non-empty.
   const names = cleanNames(data.names, sheets.map((sh) => sh.name));
   const tables = cleanTables(data.tables, sheets);
-  return { sangam_sheet: 1,
+  const book = { sangam_sheet: 1,
     active: Math.max(0, Math.min(active, sheets.length - 1)), sheets,
     ...(names.length ? { names } : {}),
     ...(tables.length ? { tables } : {}) };
+  // P51B122-F, mirroring Python: a lone surrogate kept anywhere
+  // in the cleaned workbook saved, then export crashed raw.
+  const stack = [book];
+  while (stack.length) {
+    const item = stack.pop();
+    if (typeof item === 'string') {
+      if (/[\ud800-\udfff]/.test(item)) {
+        throw new Error('This spreadsheet holds damaged '
+          + 'characters and could not be read.');
+      }
+    } else if (Array.isArray(item)) stack.push(...item);
+    else if (item && typeof item === 'object') {
+      stack.push(...Object.keys(item), ...Object.values(item));
+    }
+  }
+  return book;
 }
 
 export function serializeWorkbook(wb) {

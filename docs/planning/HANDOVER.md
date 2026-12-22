@@ -1,13 +1,17 @@
 # Sangam — complete handover
 
 Written 2026-12-20 (Phase 51 batch 18, agent F); updated batches
-19–22 (agent F), swarm H, batches 26–121 (agent F)
-at base HEAD `4faeaf439` (branch `integration/full-program`,
-4,012 commits, batches 1–120 merged, 6 lanes
-(A/B/C/D/H/I, F/G blocked awaiting owner yes) incl.
-provider-error plain, usability/cosmetic measured
-probes and first-load pin 450,547/455,000
-(4,453 headroom);
+19–22 (agent F), swarm H, batches 26–122 (agent F)
+at base HEAD `ea1e623db` (branch `integration/full-program`,
+4,028 commits, batches 1–121 merged, all 8 lanes
+(A/B/C/D/F/G/H/I, zero blocked) incl. plain tool/
+media/research/stream errors, Settings probe 53/53,
+usability probe 55/55, cosmetic probe 48/48 and
+first-load pin 451,444/455,000 (3,556 headroom);
+batch 120 seam was `4faeaf439`, 4,012 commits,
+batches 1–120 merged, 6 lanes (A/B/C/D/H/I, F/G
+blocked) incl. provider-error plain and first-load
+450,547/455,000 (4,453 headroom);
 batch 119 seam was `d797f086e`, 4,000 commits,
 batches 1–119 merged, 5 lanes (A/C/D/F/G, B blocked)
 incl. sheet garbage-CSV refusal and fix-series
@@ -164,6 +168,18 @@ ZIP delivered 2026-12-21 ~21:51 IST; owner testing until
 from 18:00 IST; the earlier gate was NO ZIP until near deadline
 after proof — that gate is superseded by the delivery, not
 deleted from history). No push without his fresh word.
+Batch 121: all 8 lanes (A/B/C/D/F/G/H/I) merged,
+zero blocked; plain tool/media/research/stream
+errors, chat/voice twins (96 answered), Settings
+probe 53/53, desktop frozen proof, damaged deck/
+surrogate/blank export refused plain, fix-series
+chunk 6 (157 passed, 149/269 remain), usability
+probe 55/55 (new automation no longer
+auto-enabled), cosmetic probe 48/48, tabs 368,
+journeys 14/14; docs 1,102 MD 0 duplicates (batch
+122-F re-audit at base HEAD `ea1e623db`; 1,103
+after batch 122-F record), 1,579 test files,
+first-load 451,444/455,000 (3,556 headroom).
 Batch 120: 6 lanes (A/B/C/D/H/I) merged, F/G
 blocked awaiting owner yes (zero edits); provider
 error plain, chat/voice twins (96 answered),

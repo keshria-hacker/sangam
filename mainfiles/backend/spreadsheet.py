@@ -354,7 +354,9 @@ def letters_to_col(letters: str) -> int:
 
 def parse_ref(ref: str) -> tuple[int, int]:
     """'B3' -> (row, col), both 1-based."""
-    m = _REF_RE.match(ref.strip())
+    # P51B122-F: a wrong-type cell name crashed raw
+    # (AttributeError); it is the same plain refusal, no echo.
+    m = _REF_RE.match(ref.strip()) if isinstance(ref, str) else None
     if not m:
         raise SpreadsheetError(
             "That cell name could not be read. "
@@ -383,14 +385,14 @@ def _clean_link(raw: object) -> str | None:
 
     A script or file link from an imported file is dropped, never
     stored — the cell text itself always survives (P23-OFFICE)."""
-    text = str(raw or "").strip()
+    text = raw.strip() if isinstance(raw, str) else ""
     if len(text) > MAX_LINK_CHARS or not _SAFE_LINK_RE.match(text):
         return None
     return text
 
 
 def _clean_note(raw: object) -> str | None:
-    text = str(raw or "").strip()
+    text = raw.strip() if isinstance(raw, str) else ""
     return text[:MAX_NOTE_CHARS] or None
 
 
@@ -907,7 +909,8 @@ def _clean_freeze(value: object) -> int:
 
 
 def _clean_sheet_name(name: object, fallback: str) -> str:
-    text = re.sub(r"[\[\]:*?/\\]", " ", str(name or "")).strip()[:31]
+    text = re.sub(r"[\[\]:*?/\\]", " ",
+                  name if isinstance(name, str) else "").strip()[:31]
     return text or fallback
 
 
@@ -1094,6 +1097,57 @@ def _parse_table_spec(spec: str):  # noqa: PLR0911 — one return per spec shape
     return row_spec or "data", column, column_end
 
 
+_SURROGATE_RE = re.compile(r"[\ud800-\udfff]")
+_DAMAGED = ("This spreadsheet holds damaged characters "
+            "and could not be read.")
+
+
+def _refuse_damaged(workbook: dict) -> dict:
+    """P51B122-F: a lone surrogate kept anywhere in the cleaned
+    workbook (cell, note, link, sheet name, chart title, rule
+    value) saved with success, then CSV/XLSX/ODS export crashed
+    raw (UnicodeEncodeError). Refuse the damaged workbook plainly
+    at the one gate every save/evaluate/export passes, no echo.
+    Fields the cleaners already drop stay dropped, not refused."""
+    stack: list = [workbook]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, str):
+            if _SURROGATE_RE.search(item):
+                raise SpreadsheetError(_DAMAGED)
+        elif isinstance(item, dict):
+            stack.extend(item.keys())
+            stack.extend(item.values())
+        elif isinstance(item, list):
+            stack.extend(item)
+    return workbook
+
+
+def _cell_text(value: object) -> str:
+    """P51B122-F: a damaged cell shape (a dict/list value, a
+    non-finite number from JSON NaN/Infinity) was stringified
+    into the cell as a Python repr ("{'x': 1}", "inf") with
+    success — and the JS grid read it differently again. Text,
+    a finite number and TRUE/FALSE are the cell shapes that
+    exist; anything else is refused plainly, no echo."""
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        return "TRUE" if value else "FALSE"
+    if isinstance(value, str):
+        return value
+    if isinstance(value, int):
+        try:
+            return str(value)
+        except ValueError:  # past Python's int-to-text digit cap
+            raise SpreadsheetError(
+                f"A cell in this sheet holds more than "
+                f"{MAX_CELL_CHARS:,} characters.") from None
+    if isinstance(value, float) and math.isfinite(value):
+        return str(value)
+    raise SpreadsheetError("A cell in this sheet could not be read.")
+
+
 def normalize_workbook(data: object) -> dict:  # noqa: PLR0912,PLR0915 — one branch per malformed shape; validation reads top-down
     if not isinstance(data, dict) or data.get("sangam_sheet") != 1:
         raise SpreadsheetError("That workbook could not be read.")
@@ -1132,7 +1186,7 @@ def normalize_workbook(data: object) -> dict:  # noqa: PLR0912,PLR0915 — one b
                 note = _clean_note(cell.get("note"))
             else:
                 value, fmt, link, note = cell, None, None, None
-            value = "" if value is None else str(value)
+            value = _cell_text(value)
             if len(value) > MAX_FORMULA_CHARS and value.startswith("="):
                 raise SpreadsheetError("A formula in this sheet is too long.")
             if len(value) > MAX_CELL_CHARS:
@@ -1215,10 +1269,12 @@ def normalize_workbook(data: object) -> dict:  # noqa: PLR0912,PLR0915 — one b
     names = _clean_names(data.get("names"),
                          [sheet["name"] for sheet in sheets])
     tables = _clean_tables(data.get("tables"), sheets)
-    return {"sangam_sheet": 1, "active": max(0, min(active, len(sheets) - 1)),
-            "sheets": sheets,
-            **({"names": names} if names else {}),
-            **({"tables": tables} if tables else {})}
+    return _refuse_damaged(
+        {"sangam_sheet": 1,
+         "active": max(0, min(active, len(sheets) - 1)),
+         "sheets": sheets,
+         **({"names": names} if names else {}),
+         **({"tables": tables} if tables else {})})
 
 
 def serialize_workbook(wb: dict) -> str:
@@ -1227,13 +1283,20 @@ def serialize_workbook(wb: dict) -> str:
 
 
 def is_workbook_content(content: str) -> bool:
-    text = (content or "").lstrip()
+    if not isinstance(content, str):
+        return False
+    text = content.lstrip()
     return text.startswith("{") and '"sangam_sheet"' in text[:200]
 
 
 def parse_workbook(content: str) -> dict:
     """Workbook JSON, or legacy CSV text, or empty -> a fresh workbook."""
-    text = content or ""
+    if content is None:
+        text = ""
+    elif isinstance(content, str):
+        text = content
+    else:
+        raise SpreadsheetError("That workbook could not be read.")
     if is_workbook_content(text):
         try:
             return normalize_workbook(json.loads(text))
@@ -14472,7 +14535,9 @@ def _structural(wb: dict, sheet_idx: int, *, insert_row_at=None,  # noqa: PLR091
                           (delete_row_at, MAX_ROWS, "row"),
                           (insert_col_at, MAX_COLS, "column"),
                           (delete_col_at, MAX_COLS, "column")):
-        if at is not None and not 1 <= at <= cap:
+        if at is not None and (isinstance(at, bool)
+                               or not isinstance(at, int)
+                               or not 1 <= at <= cap):
             raise SpreadsheetError(f"That {what} is outside the sheet.")
 
     def moved(row: int, col: int):
@@ -17264,6 +17329,8 @@ def chart_data(  # noqa: PLR0912,PLR0915 — labels, series and source in one pa
     """
     wb = normalize_workbook(wb)
     _sheet_at(wb, sheet_idx)  # validates the index
+    if not isinstance(chart, dict):
+        raise SpreadsheetError("That chart is not readable.")
     rng = _clean_range(chart.get("range"))
     if rng is None or chart.get("kind") not in CHART_KINDS:
         raise SpreadsheetError("That chart is not readable.")
@@ -17569,6 +17636,11 @@ TEMPLATE_NAMES = ("budget", "marks", "inventory")
 
 # ------------------------------------------------------------- import/export
 def import_csv(data: bytes, sheet_name: str = "Sheet1") -> dict:  # noqa: PLR0912 — one branch per encoding/cap shape
+    if not isinstance(data, (bytes, bytearray, memoryview)):
+        raise SpreadsheetError(
+            "That file does not look like a CSV file. "
+            "Nothing was imported.")
+    data = bytes(data)
     if len(data) > MAX_IMPORT_BYTES:
         raise SpreadsheetError(
             "That file is larger than 5 MB — split it and import again.")
@@ -19680,6 +19752,9 @@ def _conditional_from_xlsx(ws, theme=None, palette=None,  # noqa: PLR0912,PLR091
 def import_xlsx(data: bytes) -> dict:  # noqa: PLR0912,PLR0915 — one branch per Excel cell type
     from openpyxl import load_workbook  # noqa: PLC0415 — lazy: keep import cost off app startup
 
+    if not isinstance(data, (bytes, bytearray, memoryview)):
+        raise SpreadsheetError("That Excel file could not be read.")
+    data = bytes(data)
     if len(data) > MAX_IMPORT_BYTES:
         raise SpreadsheetError(
             "That file is larger than 5 MB — split it and import again.")
@@ -20837,6 +20912,9 @@ def import_ods(data: bytes) -> dict:  # noqa: PLR0912,PLR0915 — cells, filter,
     """
     import zipfile  # noqa: PLC0415 — lazy, same reason
 
+    if not isinstance(data, (bytes, bytearray, memoryview)):
+        raise SpreadsheetError("That ODS file could not be read.")
+    data = bytes(data)
     if len(data) > MAX_IMPORT_BYTES:
         raise SpreadsheetError(
             "That file is larger than 5 MB — split it and import again.")
@@ -21135,7 +21213,14 @@ def _is_ods(data: bytes) -> bool:
 
 def import_sheet_file(filename: str, data: bytes) -> dict:
     """CSV, XLSX or ODS bytes -> workbook, by extension (content-checked)."""
-    name = (filename or "").lower()
+    if not isinstance(data, (bytes, bytearray, memoryview)):
+        raise SpreadsheetError(
+            "Import a .csv, .tsv, .txt, .xlsx or .ods file. "
+            "Nothing was imported.")
+    data = bytes(data)
+    if not isinstance(filename, str):
+        filename = ""
+    name = filename.lower()
     if name.endswith(".ods") or (data[:2] == b"PK" and _is_ods(data)):
         return import_ods(data)
     if name.endswith(".xlsx") or data[:2] == b"PK":
