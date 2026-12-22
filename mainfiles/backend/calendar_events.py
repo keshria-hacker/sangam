@@ -196,8 +196,8 @@ def zone(name: str | None) -> ZoneInfo:
         return ZoneInfo(canonical_zone_name(name))
     except (ZoneInfoNotFoundError, ValueError):
         raise CalendarError(
-            f"“{name}” is not a timezone Sangam knows — try "
-            "Asia/Kolkata, IST or UTC.") from None
+            "That timezone was not understood — try Asia/Kolkata, "
+            "IST or UTC.") from None
 
 
 def parse_instant(value: Any, tz_name: str = "UTC") -> datetime:
@@ -216,9 +216,8 @@ def parse_instant(value: Any, tz_name: str = "UTC") -> datetime:
             natural = parse_natural_datetime(text)
             if natural is None:
                 raise CalendarError(
-                    f"“{value.strip()[:60]}” was not understood as "
-                    "a date/time — try 21 Dec 2026 9:00 am or "
-                    "2026-12-21 09:00.") from None
+                    "That date and time was not understood — try "
+                    "21 Dec 2026 9:00 am or 2026-12-21 09:00.") from None
             dt = natural
     else:
         raise CalendarError("Choose a date and time.")
@@ -228,7 +227,7 @@ def parse_instant(value: Any, tz_name: str = "UTC") -> datetime:
         return dt.astimezone(UTC)
     except OverflowError:
         raise CalendarError(
-            "Datetime is outside the supported range") from None
+            "That date is too far in the past or future.") from None
 
 
 def iso_utc(dt: datetime) -> str:
@@ -305,7 +304,7 @@ def validate_recurrence(raw: Any) -> dict | None:  # noqa: PLR0912 — one branc
             "every Monday, monthly or every 2 weeks.")
     freq = str(raw.get("freq") or "").lower()
     if freq not in FREQS:
-        raise CalendarError(f"recurrence.freq must be one of {', '.join(FREQS)}")
+        raise CalendarError("Choose how often it repeats: daily, weekly, monthly or yearly.")
     # FIX16: interval 0 was silently coerced to 1 (`or 1`) while
     # -5 refused, and bool/float/str values truncated silently.
     # An explicit interval must be a real integer in range (the
@@ -313,31 +312,31 @@ def validate_recurrence(raw: Any) -> dict | None:  # noqa: PLR0912 — one branc
     raw_interval = raw.get("interval", 1)
     if isinstance(raw_interval, bool) \
             or not isinstance(raw_interval, int):
-        raise CalendarError("recurrence.interval must be an integer")
+        raise CalendarError("How often it repeats needs a whole number, like every 2 weeks.")
     interval = raw_interval
     if not 1 <= interval <= 366:
-        raise CalendarError("recurrence.interval must be between 1 and 366")
+        raise CalendarError("How often it repeats must be between 1 and 366.")
     rule: dict[str, Any] = {"freq": freq, "interval": interval}
     by_weekday = raw.get("by_weekday")
     if by_weekday:
         if freq != "weekly":
-            raise CalendarError("recurrence.by_weekday is only supported for weekly")
+            raise CalendarError("Choosing repeat days works only for a weekly repeat.")
         if not isinstance(by_weekday, list) or len(by_weekday) > 100:
-            raise CalendarError("recurrence.by_weekday must be integers 0-6")
+            raise CalendarError("Choose the repeat days by name, like Monday and Wednesday.")
         if any(isinstance(d, bool) or not isinstance(d, int)
                for d in by_weekday):
-            raise CalendarError("recurrence.by_weekday must be integers 0-6")
+            raise CalendarError("Choose the repeat days by name, like Monday and Wednesday.")
         days = sorted(set(by_weekday))
         if any(d < 0 or d > 6 for d in days):
-            raise CalendarError("recurrence.by_weekday entries must be 0 (Mon) to 6 (Sun)")
+            raise CalendarError("Choose repeat days from Monday to Sunday.")
         rule["by_weekday"] = days
     if raw.get("count") is not None:
         if isinstance(raw["count"], bool) \
                 or not isinstance(raw["count"], int):
-            raise CalendarError("recurrence.count must be an integer")
+            raise CalendarError("How many times it repeats needs a whole number.")
         count = raw["count"]
         if not 1 <= count <= 1000:
-            raise CalendarError("recurrence.count must be between 1 and 1000")
+            raise CalendarError("It can repeat between 1 and 1,000 times.")
         rule["count"] = count
     if raw.get("until"):
         until = str(raw["until"]).strip()
@@ -356,7 +355,7 @@ def validate_recurrence(raw: Any) -> dict | None:  # noqa: PLR0912 — one branc
     if exdates:
         if not isinstance(exdates, list) or len(exdates) > MAX_EXDATES:
             raise CalendarError(
-                f"recurrence.exdates may hold at most {MAX_EXDATES} dates")
+                f"At most {MAX_EXDATES:,} single dates can be skipped.")
         rule["exdates"] = sorted({iso_utc(parse_instant(e)) for e in exdates})
     return rule
 
@@ -365,20 +364,20 @@ def validate_reminders(raw: Any) -> list[int]:
     if raw is None:
         return []
     if not isinstance(raw, list):
-        raise CalendarError("reminder_minutes must be a list of minutes-before")
+        raise CalendarError("Reminders are set as minutes before the event, like 15 or 60.")
     if len(raw) > 1000:  # flood guard; dedupe below keeps semantics
-        raise CalendarError(f"At most {MAX_REMINDERS} reminders per event")
+        raise CalendarError(f"An event can have at most {MAX_REMINDERS} reminders.")
     # FIX24-BACKEND: int() read True as 1 minute, truncated
     # 1.9 to 1, and accepted "30" — the FIX16 interval lesson.
     if any(isinstance(m, bool) or not isinstance(m, int)
            for m in raw):
-        raise CalendarError("reminder_minutes must be integers")
+        raise CalendarError("Each reminder needs a whole number of minutes, like 15 or 60.")
     out = sorted(set(raw))
     if len(out) > MAX_REMINDERS:
-        raise CalendarError(f"At most {MAX_REMINDERS} reminders per event")
+        raise CalendarError(f"An event can have at most {MAX_REMINDERS} reminders.")
     if any(m < 0 or m > MAX_REMINDER_MINUTES for m in out):
         raise CalendarError(
-            f"reminder_minutes entries must be 0 to {MAX_REMINDER_MINUTES}")
+            "A reminder can be from the start time to 28 days before.")
     return out
 
 
@@ -414,14 +413,14 @@ def normalise_event_payload(payload: dict, *, existing: CalendarEvent | None = N
             ends = starts + (existing.ends_at - existing.starts_at)
         except OverflowError:
             raise CalendarError(
-                "ends_at is too far in the future") from None
+                "That end date is too far in the future.") from None
     else:
         try:
             ends = starts + timedelta(days=1) if all_day \
                 else starts + timedelta(hours=1)
         except OverflowError:
             raise CalendarError(
-                "starts_at is too far in the future") from None
+                "That start date is too far in the future.") from None
     if all_day:
         # All-day spans are whole local dates, end exclusive.
         z = zone(tz_name)
@@ -432,7 +431,7 @@ def normalise_event_payload(payload: dict, *, existing: CalendarEvent | None = N
                 end_date = start_date + timedelta(days=1)
             except OverflowError:
                 raise CalendarError(
-                    "starts_at is too far in the future") from None
+                    "That start date is too far in the future.") from None
         starts = datetime.combine(start_date, time.min, z).astimezone(UTC)
         ends = datetime.combine(end_date, time.min, z).astimezone(UTC)
     elif ends <= starts:
@@ -448,8 +447,7 @@ def normalise_event_payload(payload: dict, *, existing: CalendarEvent | None = N
             until_date = date.fromisoformat(recurrence["until"])
             if until_date < starts.astimezone(zone(tz_name)).date():
                 raise CalendarError(
-                    "recurrence.until must not be before the "
-                    "event start date")
+                    "The repeat cannot end before the event starts.")
     elif existing is not None and existing.recurrence_json:
         recurrence = _safe_recurrence(existing.recurrence_json)
     else:
@@ -466,8 +464,8 @@ def normalise_event_payload(payload: dict, *, existing: CalendarEvent | None = N
     color = normalise_colour(color_raw) if color_raw.strip() else ""
     if color_raw.strip() and color is None:
         raise CalendarError(
-            f"“{color_raw.strip()[:40]}” is not a colour Sangam "
-            "knows — try red, sky blue or #ff0000.")
+            "That colour was not understood — try red, sky blue "
+            "or #ff0000.")
     return {
         "title": title,
         "description": str(pick("description", existing.description if existing else "") or "")[:10000],
@@ -944,7 +942,7 @@ _DURATION_RE = re.compile(
 def _parse_duration(value: str) -> timedelta:
     match = _DURATION_RE.match(value.strip())
     if not match:
-        raise CalendarError(f"Unsupported iCal duration: {value!r}")
+        raise CalendarError("That calendar file has a length Sangam cannot read.")
     sign = -1 if match.group(1) == "-" else 1
     weeks, days, hours, minutes, seconds = (
         int(g or 0) for g in match.groups()[1:])
@@ -953,7 +951,7 @@ def _parse_duration(value: str) -> timedelta:
                                 minutes=minutes, seconds=seconds)
     except OverflowError:
         raise CalendarError(
-            f"iCal duration is unreasonably large: {value!r}") from None
+            "That calendar file has an event length that is too large.") from None
 
 
 def _parse_rrule(value: str) -> tuple[dict | None, list[str]]:  # noqa: PLR0912 — one branch per RRULE part
@@ -1056,7 +1054,7 @@ def _parse_ics_property(current: dict, line: str, in_alarm: bool,
             if chunk.strip():
                 if len(current["exdates"]) >= MAX_EXDATES:
                     raise CalendarError(
-                        f"event has more than {MAX_EXDATES} EXDATEs")
+                        f"That event skips more than {MAX_EXDATES:,} single dates.")
                 dt, _, _ = _parse_ics_datetime(chunk, params)
                 current["exdates"].append(iso_utc(dt))
     elif name == "STATUS":
@@ -1068,10 +1066,38 @@ def _parse_ics_property(current: dict, line: str, in_alarm: bool,
         unsupported.append(name)
 
 
+def _plain_unsupported(codes: list[str]) -> list[str]:
+    """P51B112-F: import notes are shown to the person, so raw
+    calendar-file codes (and anything echoed from the file)
+    become plain words."""
+    words = {
+        "INTERVAL": "a repeat spacing Sangam cannot use",
+        "COUNT": "a repeat count Sangam cannot use",
+        "UNTIL": "a repeat end date Sangam cannot use",
+        "TRIGGER": "a reminder Sangam cannot use",
+        "RDATE": "extra dates for a repeating event",
+        "RECURRENCE-ID": "a change to one date of a repeating event",
+        "STATUS:CANCELLED": "a cancelled event",
+    }
+    out = []
+    for code in codes:
+        if code.startswith("FREQ="):
+            word = "a repeat pattern Sangam cannot use"
+        elif code.startswith("BYDAY="):
+            word = "a repeat day Sangam cannot use"
+        elif code.startswith(("INTERVAL=", "COUNT=")):
+            word = words[code.split("=", 1)[0]]
+        else:
+            word = words.get(code, "part of a repeat Sangam cannot use")
+        if word not in out:
+            out.append(word)
+    return sorted(out)
+
+
 def parse_ics(text: str) -> dict:  # noqa: PLR0912, PLR0915 — one branch per iCal property
     """Parse iCalendar text into event payloads + honest skip counts."""
     if len(text.encode("utf-8", "ignore")) > MAX_ICS_BYTES:
-        raise CalendarError("iCal file is too large (5 MB limit)")
+        raise CalendarError("That calendar file is too large (5 MB at most).")
     # Unfold continuation lines (RFC 5545 §3.1).
     lines: list[str] = []
     for raw in re.split(r"\r\n|\n|\r", text):
@@ -1083,8 +1109,7 @@ def parse_ics(text: str) -> dict:  # noqa: PLR0912, PLR0915 — one branch per i
         # P12 milestone: a wrong/malformed file used to import as a
         # successful zero events. It is not a calendar; say so.
         raise CalendarError(
-            "That file is not an iCalendar (.ics) file — "
-            "no BEGIN:VCALENDAR was found in it.")
+            "That file is not a calendar (.ics) file Sangam can read.")
     events: list[dict] = []
     skipped = 0
     unsupported: list[str] = []
@@ -1116,9 +1141,9 @@ def parse_ics(text: str) -> dict:  # noqa: PLR0912, PLR0915 — one branch per i
                     # local event past the cap as "stale". Refuse
                     # honestly so nothing is half-imported.
                     raise CalendarError(
-                        f"iCal file has more than {MAX_ICS_EVENTS:,} "
-                        "events; split it into smaller files and "
-                        "import each part.")
+                        f"That calendar file has more than "
+                        f"{MAX_ICS_EVENTS:,} events. Split it into "
+                        "smaller files and import each part.")
             current = None
             continue
         if current is None:
@@ -1135,14 +1160,14 @@ def parse_ics(text: str) -> dict:  # noqa: PLR0912, PLR0915 — one branch per i
             current["_bad"] = True
         continue
     return {"events": events, "skipped": skipped,
-            "unsupported": sorted(set(unsupported))}
+            "unsupported": _plain_unsupported(unsupported)}
 
 
 def _finish_ics_event(raw: dict) -> dict:
     if raw.get("_bad"):
-        raise CalendarError("VEVENT with a malformed property")
+        raise CalendarError("That event in the calendar file could not be read.")
     if not raw.get("title") or "dtstart" not in raw:
-        raise CalendarError("VEVENT without SUMMARY/DTSTART")
+        raise CalendarError("That event in the calendar file has no title or start time.")
     starts: datetime = raw["dtstart"]
     if "dtend" in raw:
         ends = raw["dtend"]
@@ -1360,8 +1385,8 @@ async def sync_subscription(db, sub: CalendarSubscription, *,
             ).scalars().first()
             if existing is not None:
                 raise CalendarError(
-                    "Subscription feed returned no readable events; "
-                    "keeping the previously synced events.")
+                    "That calendar link returned no readable events, "
+                    "so the events already saved were kept.")
         result = await upsert_imported_events(
             db, sub.user_id, parsed["events"], source="subscription",
             subscription_id=sub.id)
@@ -1386,9 +1411,16 @@ async def sync_subscription(db, sub: CalendarSubscription, *,
                 "unsupported": parsed["unsupported"]}
     except Exception as exc:  # noqa: BLE001 — recorded, not raised
         await db.rollback()
-        message = str(exc)[:500] or exc.__class__.__name__
-        if isinstance(exc, IngestUrlError):
+        # P51B112-F: last_error is shown to the person, so it
+        # must never carry a raw exception or its class name.
+        if isinstance(exc, CalendarError):
             message = str(exc)
+        elif isinstance(exc, IngestUrlError):
+            message = ("That calendar link could not be opened. "
+                       "Check the link and try again.")
+        else:
+            message = ("That calendar could not be updated. "
+                       "The events already saved were kept.")
         sub.last_error = message
         await db.commit()
         return {"ok": False, "error": message}
@@ -1408,15 +1440,15 @@ async def _fetch_ics(url: str) -> str:
             timeout=15.0) as response:
         if response.status_code != 200:
             raise CalendarError(
-                f"Subscription fetch failed with HTTP {response.status_code} "
-                "(redirects are not followed)")
+                "That calendar link could not be opened. Check the "
+                "link and try again.")
         try:
             # P9-BACKEND: streaming cap — the 5 MB limit now bounds
             # memory during download, not after it.
             body = await read_capped(response, MAX_ICS_BYTES)
         except BodyTooLarge:
             raise CalendarError(
-                "Subscription feed is too large (5 MB limit)") from None
+                "That calendar link returned a file that is too large (5 MB at most).") from None
     return body.decode("utf-8", "replace")
 
 

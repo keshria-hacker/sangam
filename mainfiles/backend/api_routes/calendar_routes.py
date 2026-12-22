@@ -48,14 +48,14 @@ def _bad(exc: CalendarError):
 async def _own_event(db: AsyncSession, user, event_id: str) -> CalendarEvent:
     ev = await db.get(CalendarEvent, event_id)
     if ev is None or ev.user_id != user.id:
-        raise HTTPException(status_code=404, detail="Event not found")
+        raise HTTPException(status_code=404, detail="That event could not be found.")
     return ev
 
 
 async def _own_subscription(db, user, sub_id: str) -> CalendarSubscription:
     sub = await db.get(CalendarSubscription, sub_id)
     if sub is None or sub.user_id != user.id:
-        raise HTTPException(status_code=404, detail="Subscription not found")
+        raise HTTPException(status_code=404, detail="That calendar link could not be found.")
     return sub
 
 
@@ -79,14 +79,14 @@ async def list_calendar_events(start: str | None = None, end: str | None = None,
     if needle:
         if len(needle) > 200:
             raise HTTPException(status_code=422,
-                                detail="Search text is too long (200 max)")
+                                detail="That search is too long (200 characters at most).")
         # P15-CAPABILITY: limit/offset page the ordered matches and
         # total is exact (it used to cap at the 200 fetched rows,
         # and matches past the first 50 were unreachable).
         if not 1 <= limit <= 50 or offset < 0:
             raise HTTPException(
                 status_code=422,
-                detail="limit must be 1-50 and offset must not be negative")
+                detail="Show between 1 and 50 events at a time.")
         offset = min(offset, 100_000_000)  # FIX30-BACKEND: clamp
         # P16-LEFTOVERS: the tail past 1,000 matching series used to
         # be unreachable (fetch capped at 1,000 while total counted
@@ -146,11 +146,11 @@ async def list_calendar_events(start: str | None = None, end: str | None = None,
     except CalendarError as exc:
         _bad(exc)
     if window_end <= window_start:
-        raise HTTPException(status_code=422, detail="end must be after start")
+        raise HTTPException(status_code=422, detail="The end date must be after the start date.")
     if window_end - window_start > timedelta(days=MAX_WINDOW_DAYS):
         raise HTTPException(
             status_code=422,
-            detail=f"Window is capped at {MAX_WINDOW_DAYS} days")
+            detail=f"Choose a span of {MAX_WINDOW_DAYS} days or less.")
     occurrences = await list_occurrences(db, user.id, window_start, window_end)
     return {"events": occurrences,
             "window": {"start": iso_utc(window_start), "end": iso_utc(window_end)}}
@@ -227,7 +227,7 @@ async def add_event_exception(event_id: str, request: Request,
     payload = await json_body(request)
     if not ev.recurrence_json:
         raise HTTPException(status_code=422,
-                            detail="Only recurring events have exceptions")
+                            detail="Only a repeating event can skip one date.")
     try:
         occurrence = iso_utc(parse_instant(payload.get("occurrence_start")))
     except CalendarError as exc:
@@ -237,7 +237,7 @@ async def add_event_exception(event_id: str, request: Request,
     rule = _safe_recurrence(ev.recurrence_json)
     if rule is None:
         raise HTTPException(status_code=422,
-                            detail="This event's recurrence data is damaged")
+                            detail="This event's repeat could not be read. Edit the event and set the repeat again.")
     exdates = sorted(set(rule.get("exdates") or []) | {occurrence})
     rule["exdates"] = exdates
     ev.recurrence_json = json.dumps(rule)
@@ -252,7 +252,7 @@ async def remove_event_exception(event_id: str, occurrence_start: str,
     ev = await _own_event(db, user, event_id)
     if not ev.recurrence_json:
         raise HTTPException(status_code=422,
-                            detail="Only recurring events have exceptions")
+                            detail="Only a repeating event can skip one date.")
     try:
         occurrence = iso_utc(parse_instant(occurrence_start))
     except CalendarError as exc:
@@ -262,7 +262,7 @@ async def remove_event_exception(event_id: str, occurrence_start: str,
     rule = _safe_recurrence(ev.recurrence_json)
     if rule is None:
         raise HTTPException(status_code=422,
-                            detail="This event's recurrence data is damaged")
+                            detail="This event's repeat could not be read. Edit the event and set the repeat again.")
     rule["exdates"] = [e for e in rule.get("exdates") or [] if e != occurrence]
     if not rule["exdates"]:
         rule.pop("exdates")
@@ -301,19 +301,19 @@ async def import_calendar(request: Request,
         if len(raw) + len(chunk) > 6_000_000:
             raise HTTPException(
                 status_code=413,
-                detail="iCal file is too large (5 MB limit)")
+                detail="That calendar file is too large (5 MB at most).")
         raw.extend(chunk)
     if "application/json" in content_type:
         try:
             payload = json.loads(bytes(raw)) or {}
         except (ValueError, RecursionError):
             raise HTTPException(status_code=422,
-                                detail="Request body is not valid JSON") from None
+                                detail="That calendar file could not be read. Choose the .ics file again.") from None
         text = str(payload.get("ics_text") or "") if isinstance(payload, dict) else ""
     else:
         text = bytes(raw).decode("utf-8", "replace")
     if not text.strip():
-        raise HTTPException(status_code=422, detail="No iCal text supplied")
+        raise HTTPException(status_code=422, detail="Choose a calendar (.ics) file to import.")
     try:
         # FIX15-SPEED: up to 5 MB / 2,000 events of pure parsing
         # (~107 ms measured) off the event loop.
@@ -359,10 +359,10 @@ async def create_subscription(request: Request,
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
         raise HTTPException(
             status_code=422,
-            detail="Subscription URL must be http(s):// or webcal:// with a host")
+            detail="Paste a calendar link that starts with https:// or webcal://.")
     if parsed.username or parsed.password:
         raise HTTPException(status_code=422,
-                            detail="Subscription URL must not embed credentials")
+                            detail="That calendar link has a password inside it. Paste the link without a password.")
     name = str(payload.get("name") or parsed.hostname)[:120]
     sub = CalendarSubscription(
         user_id=user.id, name=name,
