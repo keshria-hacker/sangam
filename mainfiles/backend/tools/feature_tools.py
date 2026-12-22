@@ -599,10 +599,11 @@ async def list_life_entries_handler(kind: str | None = None,
     owner_id = _owner()
     if not owner_id:
         return {"error": _OWNER_ERROR}
-    from ..life_data import KINDS, LifeEntry, entry_out
+    from ..life_data import (  # noqa: PLC0415,TID252
+        KIND_PLAIN_ERROR, KINDS, LifeEntry, entry_out)
 
     if kind is not None and kind not in KINDS:
-        return {"error": f"kind must be one of {', '.join(KINDS)}"}
+        return {"error": KIND_PLAIN_ERROR}
     stmt = select(LifeEntry).where(LifeEntry.user_id == owner_id)
     if kind:
         stmt = stmt.where(LifeEntry.kind == kind)
@@ -645,7 +646,15 @@ async def add_life_entry_handler(kind: str, title: str, note: str = "",
         try:
             due = datetime.fromisoformat(due_at.replace("Z", "+00:00"))
         except ValueError:
-            return {"error": "due_at must be an ISO date/time"}
+            # P51B113-F: same natural times the reminder page
+            # accepts ("21 Dec 2026 9am"), plain refusal else.
+            from ..natural_dates import (  # noqa: PLC0415,TID252
+                parse_natural_datetime)
+            due = parse_natural_datetime(due_at)
+            if due is None:
+                return {"error": "That due date and time was not "
+                                 "understood. Try 21 Dec 2026 "
+                                 "9:00 am."}
         if due.tzinfo is not None:
             due = due.astimezone(UTC).replace(tzinfo=None)
     async with AsyncSessionLocal() as db:
@@ -4462,7 +4471,7 @@ async def create_goal_handler(title: str,
     if not owner_id:
         return {"error": _OWNER_ERROR}
     if not (title or "").strip():
-        return {"error": "title is required"}
+        return {"error": "Write a title first."}
     from ..goal_models import Goal, goal_out
 
     async with AsyncSessionLocal() as db:
@@ -4504,9 +4513,15 @@ async def create_task_handler(title: str, description: str = "",
     if not owner_id:
         return {"error": _OWNER_ERROR}
     if not (title or "").strip():
-        return {"error": "title is required"}
+        return {"error": "Write a title first."}
+    # P51B113-F: plain importance words, like the tasks page.
+    priority = {"urgent": "high", "important": "high",
+                "normal": "medium", "minor": "low"}.get(
+                    (priority or "medium").strip().lower(),
+                    (priority or "medium").strip().lower())
     if priority not in ("low", "medium", "high"):
-        return {"error": "priority must be low, medium or high"}
+        return {"error": "Choose how important the task is: "
+                         "low, medium or high."}
     from ..goal_models import Goal, Task, task_out
     from ..models import Project
 
@@ -4516,11 +4531,13 @@ async def create_task_handler(title: str, description: str = "",
         if goal_id:
             goal = await db.get(Goal, goal_id)
             if goal is None or goal.user_id != owner_id:
-                return {"error": "Goal not found"}
+                return {"error": "That goal could not be found. "
+                                 "It may have been deleted."}
         if project_id:
             project = await db.get(Project, project_id)
             if project is None or project.user_id != owner_id:
-                return {"error": "Project not found"}
+                return {"error": "That project could not be found. "
+                                 "It may have been deleted."}
         task = Task(id=f"task-{uuid.uuid4().hex[:12]}", user_id=owner_id, title=title.strip()[:200],
                     description=(description or "").strip()[:4000],
                     goal_id=goal_id or None,
@@ -4564,12 +4581,24 @@ async def update_task_status_handler(task_id: str,
         return {"error": _OWNER_ERROR}
     from ..goal_models import TASK_STATUSES, Task, set_task_status, task_out
 
+    # P51B113-F: plain state words ("in progress", "to do",
+    # "completed") like the tasks page; choices in words.
+    status = {"in progress": "in_progress",
+              "in review": "in_review", "to do": "todo",
+              "completed": "done", "complete": "done",
+              "finished": "done", "canceled": "cancelled"}.get(
+                  " ".join((status or "").strip().lower().split()),
+                  " ".join((status or "").strip().lower().split()))
     if status not in TASK_STATUSES:
-        return {"error": f"status must be one of {', '.join(TASK_STATUSES)}"}
+        return {"error": "Choose where this task stands: "
+                         "waiting to start, to do, in progress, "
+                         "being checked, blocked, done or "
+                         "cancelled."}
     async with AsyncSessionLocal() as db:
         task = await db.get(Task, task_id)
         if task is None or task.user_id != owner_id:
-            return {"error": "Task not found"}
+            return {"error": "That task could not be found. "
+                             "It may have been deleted."}
         previous_status = task.status
         if previous_status == status:
             # FIX5-JARVIS: same-status move journaled a no-op.
