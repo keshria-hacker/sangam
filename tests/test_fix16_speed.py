@@ -259,7 +259,15 @@ def test_document_edit_decode_and_edit_in_thread():
         raise AssertionError("expected 422")
     except HTTPException as exc:
         assert exc.status_code == 422
-        assert "not valid base64" in str(exc.detail)
+        # P51B116-G: P51B107-F replaced the "not valid base64"
+        # jargon with plain words; pin them exactly, with no
+        # field/encoding jargon and no echo of the bad payload.
+        assert exc.detail == (
+            "That document could not be read. Send the file "
+            "again, then try the edit once more. Nothing was "
+            "changed or downloaded.")
+        assert "base64" not in str(exc.detail)
+        assert "!!!not-base64!!!" not in str(exc.detail)
 
 
 def test_generated_media_large_decode_off_loop(monkeypatch):
