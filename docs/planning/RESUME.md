@@ -1,3 +1,6 @@
+## Phase 51 batch 106 (2026-12-22, perfect existing, deadline today after 21:00 IST, no push/ZIP)
+A API plain errors empty/bare phrase/repr. B ~130 chat/voice split swallow root 162 passed. D frozen relative store overrides anchor SangamData, frozen fresh register/chat/learning + old login proof 101 tests. F document export em-dash crash/blank success/plain states docs1015 tabs368 journeys14/14 Ollama restarted. G chunk13 242/0 twice, 141 lane files remain. C BLOCKED awaiting owner yes. Seam57 first-load449,081. Counts729/4/0. Records P51B106-A/B/D/F/G.md.
+
 ## Phase 51 batch 105 (2026-12-22, perfect existing, deadline today after 21:00 IST, no push/ZIP)
 A REQ-D-L recheck dated no promotion + CLI --json/plain errors. B ~110 chat/voice forms reminder clock root 157 passed. D backup/export/import plain states button/import validate-first 25 passed (2 pre-existing wider fails at base). F sheet union/3D backend+JS docs1011 tabs368 journeys12/14 Ollama down honest. C/G BLOCKED awaiting owner yes, verification 161 lane files remain. Seam33 first-load449,081. Counts729/4/0. Records P51B105-A/B/D/F.md.
 
