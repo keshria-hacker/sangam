@@ -207,7 +207,7 @@ honestly, not reconstructed.
 | # | Name | Link | Note / used & credited |
 |---:|---|---|---|
 | 97 | @leadgenman post | https://www.instagram.com/p/DgxojfxjaEd/ | REQ-A refreshed 2026-12-21 (B85+B86 upstream extraction): partial; evidence P51B86-A.md enumeration; overlap rows #19/#28/#40/#56/#57/#70/#94/#108/#111. 30 skills enumerated in REQ-A row 97 (B86), individually audited B98 (21 new: partial 19, missing 2 Astryx/Claude SEO; record P51B98-A.md). |
-| 98 | @ai.byarsh post | https://www.instagram.com/p/DgcoSIOiExt/ | REQ-A refreshed 2026-12-21 (B85+B86 upstream extraction): partial; evidence P51B86-A.md enumeration; backend/media_fetch.py, voice dictation, Ollama path. 10 repos enumerated in REQ-A row 98 (B86). |
+| 98 | @ai.byarsh post | https://www.instagram.com/p/DgcoSIOiExt/ | REQ-A refreshed 2026-12-21 (B85+B86 upstream extraction): partial; evidence P51B86-A.md enumeration; backend/media_fetch.py, voice dictation, Ollama path. 10 repos enumerated in REQ-A row 98 (B86), individually audited B99 (have 2 Diagram Design/Superpowers, partial 7, flagged 1 Chatterbox cloning unbuilt; record P51B99-A.md). |
 | 99 | icon-design | https://github.com/Jaksenc/icon-design | REQ-A 2026-12-17: partial; evidence phase16/P16-REF3-ICONS.md. Notices §5 also carries a Jaksenc/icon-design row (no A-row). |
 ### PART 5: Instagram @python4dev, 5 GitHub repos (2026-12-15)
 

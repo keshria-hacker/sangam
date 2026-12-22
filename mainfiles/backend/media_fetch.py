@@ -87,7 +87,9 @@ def _resolve_public(url: str) -> str:
 
 
 def validate_fetch_url(url: str) -> str:
-    url = (url or "").strip()
+    if not isinstance(url, str):
+        raise FetchError("Paste one complete link, with no spaces.")
+    url = url.strip()
     if not url or len(url) > 2000 or any(c.isspace() for c in url):
         raise FetchError("Paste one complete link, with no spaces.")
     if not re.match(r"^https?://", url, re.IGNORECASE):
@@ -96,10 +98,25 @@ def validate_fetch_url(url: str) -> str:
 
 
 def validate_fetch(mode: str | None, max_height: int | None) -> tuple[str, int]:
+    # P51B99-A: a non-string mode / non-numeric height raised
+    # AttributeError/ValueError past the route's FetchError -> 422
+    # mapping (a 500 for a plain bad fetch choice, e.g. from a
+    # stored/retry job input). Refuse in plain language instead.
+    if mode is not None and not isinstance(mode, str):
+        raise FetchError("mode must be 'video' or 'audio'")
     mode = (mode or "video").strip().lower()
     if mode not in _MODES:
         raise FetchError("mode must be 'video' or 'audio'")
-    height = int(max_height or 720)
+    if max_height is None or max_height == "":
+        height = 720
+    elif isinstance(max_height, bool) or not isinstance(
+            max_height, (int, str)) \
+            or (isinstance(max_height, str)
+                and not max_height.strip().isdigit()):
+        raise FetchError(
+            "max_height must be one of " + ", ".join(map(str, _HEIGHTS)))
+    else:
+        height = int(max_height)
     if height not in _HEIGHTS:
         raise FetchError(
             "max_height must be one of " + ", ".join(map(str, _HEIGHTS)))
@@ -329,17 +346,36 @@ def fetch_url(url: str, out_dir: Path, *, mode: str = "video",
         proc = _run_downloader(cmd)
     files = [p for p in sorted(out_dir.glob("fetched.*")) if p.is_file()]
     if proc.returncode != 0 or not files:
+        for produced in files:
+            produced.unlink(missing_ok=True)
         tail = (proc.stderr or proc.stdout or "").strip().splitlines()
         detail = tail[-1][:300] if tail else "no file was produced"
         raise FetchError(f"Could not save from that link: {detail}")
-    path = max(files, key=lambda p: p.stat().st_size)
-    ext = path.suffix.lstrip(".").lower()
-    if ext not in _EXT_MIME or path.stat().st_size == 0 \
-            or path.stat().st_size > _MAX_BYTES:
-        path.unlink(missing_ok=True)
+    # P51B99-A: the largest produced file used to win outright, so
+    # a bigger sidecar (fetched.mp4.part / fetched.en.vtt / an
+    # unsupported .mkv) vetoed the valid media beside it, and an
+    # audio-only fetch that landed as .webm/.mp4 was saved labelled
+    # as video. Pick the largest file Sangam keeps for the chosen
+    # mode; sidecars are refused and deleted, never saved.
+    keep_exts = ("mp4", "webm") if mode == "video" \
+        else ("m4a", "mp3", "ogg", "wav")
+    candidates = [
+        p for p in files
+        if p.suffix.lstrip(".").lower() in keep_exts
+        and 0 < p.stat().st_size <= _MAX_BYTES]
+    if not candidates:
+        largest = max(files, key=lambda p: p.stat().st_size)
+        ext = largest.suffix.lstrip(".").lower()
+        for produced in files:
+            produced.unlink(missing_ok=True)
         raise FetchError(
             f"That link produced a .{ext or '?'} file, which Sangam "
             "does not keep. Try the audio-only choice instead.")
+    path = max(candidates, key=lambda p: p.stat().st_size)
+    for produced in files:
+        if produced != path:
+            produced.unlink(missing_ok=True)
+    ext = path.suffix.lstrip(".").lower()
     return {"path": str(path), "filename": f"saved-from-link.{ext}",
             "mime_type": _EXT_MIME[ext], "mode": mode,
             "bytes": path.stat().st_size}
