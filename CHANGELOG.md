@@ -1,5 +1,6 @@
 # Sangam changelog
 
+- P51B102: REQ-B chunk, phone QR plain states, sheet @ intersection, verification chunk10; B/C blocked.
 - P51B101: first-load reclaim 449,082, age/daypart chat, settings honesty/keyboard, installer hardening, verification chunk9; F blocked.
 - P51B100: REQ-B recheck, ratio/area/age chat, nav focus traps, splash watchdog, bare union import, verification chunk8; all lanes done.
 - P51B99: #98 audited, log/ln chat, frozen port hang fix, ROWS/COLUMNS union, verification chunk7; C blocked.
