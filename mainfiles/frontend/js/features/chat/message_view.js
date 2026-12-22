@@ -2422,7 +2422,7 @@ function buildMessageNode(msg, {
         ${msg.interrupted ? `<span class="msg-stopped" data-test-id="msg-stopped">${msg.incompleteStream ? 'Response interrupted' : 'Stopped'}</span>` : ''}
         ${msg.interrupted && canContinue ? '<button type="button" class="msg-action-btn continue-reply-btn" data-test-id="continue-reply-btn">Continue reply</button>' : ''}
         <button class="msg-action-btn regenerate-btn" data-test-id="regenerate-btn" aria-label="Regenerate response" title="Regenerate response"><i class="fa-solid fa-arrow-rotate-right" aria-hidden="true"></i> <span class="msg-action-label">Regenerate</span></button>
-        ${window.__sangamVoice || 'speechSynthesis' in window ? '<button type="button" class="msg-action-btn speak-msg-btn" aria-label="Speak: read this message aloud" title="Speak: read this message aloud"><i class="fa-solid fa-volume-high" aria-hidden="true"></i> <span class="msg-action-label">Speak</span></button>' : ''}
+        ${window.__sangamVoice || 'speechSynthesis' in window ? '<button type="button" class="msg-action-btn speak-msg-btn" aria-label="Speak: read this message aloud" title="Speak: read this message aloud" aria-pressed="false"><i class="fa-solid fa-volume-high" aria-hidden="true"></i> <span class="msg-action-label">Speak</span></button>' : ''}
         ${Array.isArray(msg.generation?.versions) && msg.generation.versions.length ? `<span class="msg-version-pager" data-test-id="msg-version-pager" role="group" aria-label="Earlier versions of this reply">
           <button type="button" class="msg-action-btn version-prev-btn" aria-label="View earlier version">‹</button>
           <span class="msg-version-label">Version ${msg.generation.versions.length + 1} of ${msg.generation.versions.length + 1}</span>
@@ -2742,6 +2742,12 @@ function buildMessageNode(msg, {
           ? '<i class="fa-solid fa-stop" aria-hidden="true"></i> Stop'
           : baseHtml;
         speakBtn.setAttribute('aria-pressed', String(active));
+        // P51B113-C: visible text said Stop while the name/title
+        // still said Speak, and aria-pressed was absent at rest.
+        const speakName = active ? 'Stop reading aloud'
+          : 'Speak: read this message aloud';
+        speakBtn.setAttribute('aria-label', speakName);
+        speakBtn.title = speakName;
       });
     }).catch(() => {});
   }

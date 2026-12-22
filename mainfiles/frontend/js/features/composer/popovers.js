@@ -687,6 +687,10 @@ export function resetMessageTools({ preserveModelTools = false } = {}) {
   setWebSearchEnabled(getMode() === 'research' && webSearchAvailable());
   if (!preserveModelTools) {
     skipModelTools = false;
+    // P51B113-C: the hidden Tools checkbox stayed checked, so the
+    // More dot kept claiming an option was on after it reset.
+    const skipBox = document.querySelector('[data-skip-model-tools]');
+    if (skipBox) skipBox.checked = false;
     modelToolSelection = null;
   }
   const panel = document.getElementById('toolsPopover');
@@ -734,6 +738,7 @@ function renderToolsButton() {
     // states the one-shot rule in plain language. The "Tools · Web" prefix is
     // kept so existing checks for the enabled state still match.
     const webOn = isToolEnabled('web_search');
+    btn.dataset.webOn = String(webOn); // P51B113-C: More dot truth
     btn.innerHTML = `<i class="fa-solid fa-wrench" aria-hidden="true"></i><span>Tools${webOn ? ' · Web once' : ''}</span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i>`;
     btn.title = webOn
       ? 'Web search is on for the next reply only. It turns off after that reply — open Tools to turn it on again.'

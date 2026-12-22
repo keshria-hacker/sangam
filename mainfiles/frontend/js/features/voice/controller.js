@@ -543,6 +543,8 @@ function setDictCaption(text) {
   if (show) el.scrollTop = el.scrollHeight;
 }
 
+const MIC_TITLE = 'Dictate — speak in Hindi, Hinglish or English; Sangam writes a clean English prompt you can edit before sending. Click to start/stop, or hold to talk.';
+
 function setDictState(s) {
   dictState = s;
   // P51B85-B: chat's send guard reads this (same window-flag
@@ -565,6 +567,9 @@ function setDictState(s) {
       ? 'Stop dictation and keep the words'
       : s === 'transcribing' ? 'Transcribing your dictation'
         : 'Dictate message');
+    // P51B113-C: the tooltip kept teaching "Dictate" while live.
+    micBtn.title = s === 'recording' ? 'Stop dictation and keep the words'
+      : s === 'transcribing' ? 'Transcribing your dictation' : MIC_TITLE;
   }
   const icon = micBtn?.querySelector('i');
   if (icon) {
@@ -962,6 +967,9 @@ function startBrowserDictation() {
   rec.continuous = true;
   let finalText = '';
   rec.onresult = (e) => {
+    // P51B113-C: onerror/onend already ignored a stale recognition;
+    // a late result resurrected the "Hearing:" caption after idle.
+    if (browserRec !== rec) return;
     let interim = '';
     // FIX4-CHAT-VOICE: e.results is cumulative — re-appending every
     // final on each event duplicated words ("hello hello").
@@ -1350,7 +1358,7 @@ function recordDictationStats(text, seconds) {
 export function wirePushToTalk(micBtn) {
   if (!micBtn || micBtn.dataset.pttWired) return;
   micBtn.dataset.pttWired = '1';
-  micBtn.title = 'Dictate — speak in Hindi, Hinglish or English; Sangam writes a clean English prompt you can edit before sending. Click to start/stop, or hold to talk.';
+  micBtn.title = MIC_TITLE;
   let holdTimer = null;
   let pushToTalk = false;
   let suppressClickAt = 0; // FIX4-CHAT-VOICE: timestamp, not a latch
