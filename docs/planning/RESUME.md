@@ -1,3 +1,6 @@
+## Phase 51 batch 123 (2026-12-22, perfect existing + usability/cosmetic, deadline today after 21:00 IST, no push/ZIP)
+A/B/C/D/I merged; F/G/H BLOCKED execution-risk awaiting owner yes (zero edits, asked plainly, retry batch124). A auth/session/lockout plain waits named. B chat/voice fresh120 96 mama/mami root. C chat probe40/40x2 focus hand-off Run/chip/card. D QR identity frozen/Wi-Fi virtual/cert warn/Devices304/expiry/titlebar frozen proof. I cosmetic probe42/42 accent icons visible worst5.11. Seam36: 35 passed + repin452,024/455,000 headroom2,976. Counts729/4/0. Records P51B123-A/B/C/D/I.md.
+
 ## Phase 51 batch 122 (2026-12-22, perfect existing + usability/cosmetic, deadline today after 21:00 IST, no push/ZIP)
 A/F/I merged; B/C/D/G/H BLOCKED execution-risk awaiting owner yes (zero edits, asked once plainly, retry batch123). A route detail=str(exc) 262 sites plain root rewrite, authored guidance preserved sweep0/1211. F sheet damaged surrogate/shape refused plain, formula errors plain titles, docs re-based121 MD1102->1103 tabs368 journeys14/14. I cosmetic probe96/96 custom accent words readable worst5.11. Seam19: 18 passed + repin451,636/455,000 headroom3,364. Counts729/4/0. Records P51B122-A/F/I.md.
 

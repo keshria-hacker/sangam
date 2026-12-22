@@ -1,5 +1,6 @@
 # Sangam changelog
 
+- P51B123: auth plain waits, chat/voice mama/mami, chat focus hand-off 40/40, QR identity/wifi/cert truth, cosmetic accent icons 42/42; F/G/H blocked awaiting owner yes.
 - P51B122: route errors plain root, sheet damaged refused + formula plain titles, cosmetic accent words readable 96/96; B/C/D/G/H blocked awaiting owner yes.
 - P51B121: errors plain root, chat/voice uncle/aunty, Settings category search, desktop plain states, export damaged refused, fix chunk6, usability 55/55 (automation never auto-enabled, delete Undo), cosmetic 48/48; all 8 lanes done.
 - P51B120: provider errors plain, chat/voice sir/madam root, Design Current honesty, backup/import validate-first, usability probe 25/25, cosmetic probe 42/42; F/G blocked awaiting owner yes.
