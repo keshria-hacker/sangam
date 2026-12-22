@@ -461,18 +461,26 @@ def _list_indent_join(tail: str, head: str,
                 r"six|seven|eight|nine|ten)")
         # P51B17-A: dash-labelled sections glued too
         # ("Step 1 - openStep 2 - close").
+        # P51B119-A: the JS mirror matches these labels
+        # case-insensitively, so a lowercase restart
+        # ("Step 1: Open it" + "step 2: Close it") showed a
+        # new line on screen but was SAVED glued ("itstep").
+        # Saved now takes the same line break as display.
         _tail_label = re.search(
             rf"(?:^|\n)\s*(?:\*\*)?({_label})\s+{_num}"
             r"(?:\s*[:.)]|\s+[-–—])",
-            tail)
+            tail, flags=re.IGNORECASE)
         _head_label = re.match(
             rf"(?:\*\*)?({_label})\s+{_num}"
-            r"(?:\s*[:.)]|\s+[-–—])", head)
+            r"(?:\s*[:.)]|\s+[-–—])", head,
+            flags=re.IGNORECASE)
         if (_tail_label and _head_label and (
                 _tail_label.group(1).lower()
                 == _head_label.group(1).lower())
-                or re.search(r"(?:^|\n)\s*Q\.?\d+[.)]\s", tail)
-                and re.match(r"Q\.?\d+[.)]\s", head)
+                or re.search(r"(?:^|\n)\s*Q\.?\d+[.)]\s", tail,
+                              flags=re.IGNORECASE)  # P51B119-A
+                and re.match(r"Q\.?\d+[.)]\s", head,
+                             flags=re.IGNORECASE)
                 or re.search(
                     r"(?:^|\n)\s*\*\*[^*\n]{1,40}:\*\*", tail)
                 and re.match(r"\*\*[^*\n]{1,40}:\*\*", head)

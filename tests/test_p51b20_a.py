@@ -19,6 +19,8 @@ if str(ROOT / "mainfiles") not in sys.path:
     sys.path.insert(0, str(ROOT / "mainfiles"))
 
 CHAT = (ROOT / "mainfiles/frontend/js/features/chat/chat.js").read_text()
+JOIN_JS = (ROOT / "mainfiles/frontend/js/features/chat"
+           / "continuation_join.js").read_text()  # P51B119-A: join split out in P51B118-A
 CTRL = (ROOT / "mainfiles/frontend/js/features/voice/controller.js").read_text()
 VIEW = (ROOT / "mainfiles/frontend/js/features/chat/message_view.js").read_text()
 CSS = (ROOT / "mainfiles/frontend/css/style.css").read_text()
@@ -203,7 +205,7 @@ def test_continue_labelled_sections():
     assert join_continuation("```python\npri",
                              "nt(1)\n```") == \
         "```python\nprint(1)\n```"
-    assert "P51B20-A" in CHAT  # JS mirror, display = saved
+    assert "P51B20-A" in JOIN_JS  # JS mirror, display = saved
 
 
 def test_thinking_brand_acronym_labels_owner_law():
