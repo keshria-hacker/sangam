@@ -352,14 +352,39 @@ def expire_all_pairings() -> int:
 
 _VIRTUAL_ADAPTER_TOKENS = (
     "virtual", "vmware", "virtualbox", "vbox", "hyper-v", "vethernet",
-    "wsl", "docker", "tap-", "tap ", "tun", "vpn", "bluetooth",
+    "wsl", "docker", "vpn", "bluetooth",
     "loopback", "tailscale", "zerotier", "wireguard", "openvpn",
-    "anyconnect", "globalprotect", "forti", "hamachi", "npcap",
+    "anyconnect", "globalprotect", "hamachi", "npcap",
     "pseudo", "local area connection*",
 )
 _REAL_ADAPTER_TOKENS = (
-    "wi-fi", "wifi", "wlan", "wireless", "ethernet", "eth", "en0", "en1",
+    "wi-fi", "wifi", "wlan", "wireless", "ethernet",
 )
+# P51B117-D: short tokens matched as substrings misread real names
+# ("tun" inside "Fortune", "eth" inside other words, "forti" inside
+# "Fortitude") and demoted a real Wi-Fi/Ethernet address below a
+# virtual one. Short names match as whole words / numbered devices
+# (tun0, utun3, TAP-Windows, eth0, en1, FortiGate) only.
+_VIRTUAL_ADAPTER_RE = re.compile(
+    r"(?:^|[^a-z])(?:u?tun|tap)\d*(?:[^a-z]|$)|(?:^|[^a-z])forti")
+_REAL_ADAPTER_RE = re.compile(r"(?:^|[^a-z])(?:eth|en)\d*(?:[^a-z]|$)")
+
+
+def _adapter_kind(adapter) -> str:
+    """'virtual' / 'real' / 'unknown' for one adapter name.
+
+    A name carrying both (``vEthernet (WSL)`` contains "ethernet")
+    is virtual: the virtual marker is the specific one."""
+    if not adapter:
+        return "unknown"
+    name = str(adapter).lower()
+    if (any(tok in name for tok in _VIRTUAL_ADAPTER_TOKENS)
+            or _VIRTUAL_ADAPTER_RE.search(name)):
+        return "virtual"
+    if (any(tok in name for tok in _REAL_ADAPTER_TOKENS)
+            or _REAL_ADAPTER_RE.search(name)):
+        return "real"
+    return "unknown"
 # Host-only ranges a phone on Wi-Fi cannot reach (mild penalty: the
 # adapter name usually already says virtual). 198.18.0.0/15 is the
 # benchmarking range VPN/proxy fake-IP modes live in (BB-FLOWS: it was
@@ -386,16 +411,27 @@ def rank_lan_addresses(candidates) -> list[str]:
                 or addr.is_unspecified or addr.is_reserved):
             continue
         entry = merged.setdefault(str(addr), {"adapter": None, "default": False})
-        if adapter and not entry["adapter"]:
-            entry["adapter"] = str(adapter)
+        # P51B117-D: the same address can be reported by a virtual
+        # adapter first and the real Wi-Fi adapter second (bridged /
+        # shared addresses). First-name-wins demoted that address
+        # and could declare the whole laptop virtual-only, so no QR
+        # was shown although the phone could reach it. Keep the
+        # most favourable honest kind: real beats unknown beats
+        # virtual beats unnamed.
+        if adapter:
+            rank = {"real": 0, "unknown": 1, "virtual": 2}
+            if (entry["adapter"] is None
+                    or rank[_adapter_kind(adapter)]
+                    < rank[_adapter_kind(entry["adapter"])]):
+                entry["adapter"] = str(adapter)
         entry["default"] = entry["default"] or bool(is_default)
 
     def score(item):
         ip, entry = item
         addr = ipaddress.IPv4Address(ip)
-        name = (entry["adapter"] or "").lower()
-        virtual = any(tok in name for tok in _VIRTUAL_ADAPTER_TOKENS)
-        real = any(tok in name for tok in _REAL_ADAPTER_TOKENS)
+        kind = _adapter_kind(entry["adapter"])
+        virtual = kind == "virtual"
+        real = kind == "real"
         if addr in ipaddress.IPv4Network("10.0.0.0/8") or \
                 addr in ipaddress.IPv4Network("172.16.0.0/12") or \
                 addr in ipaddress.IPv4Network("192.168.0.0/16"):
@@ -486,10 +522,16 @@ def only_virtual_lan_addresses(candidates=None) -> bool:
     usable = rank_lan_addresses(candidates)
     if not usable:
         return False
-    names: dict[str, str] = {}
+    # P51B117-D: collect every adapter kind per address, not the
+    # first name seen — a real adapter reporting the same address
+    # after a virtual one means the phone can reach it. An unnamed
+    # report beside a virtual name still counts virtual (the name
+    # is the evidence); an unknown named adapter is never guessed.
+    kinds: dict[str, set] = {}
     for ip, adapter, _is_default in candidates:
-        if adapter and str(ip).strip() not in names:
-            names[str(ip).strip()] = str(adapter).lower()
+        if adapter:
+            kinds.setdefault(str(ip).strip(), set()).add(
+                _adapter_kind(adapter))
     def _virtual(ip: str) -> bool:
         # BB-FLOWS: an address in a host-only/benchmarking range is
         # virtual by range even when the adapter name says nothing
@@ -497,8 +539,8 @@ def only_virtual_lan_addresses(candidates=None) -> bool:
         addr = ipaddress.IPv4Address(ip)
         if addr in ipaddress.IPv4Network("198.18.0.0/15"):
             return True
-        return ip in names and any(
-            tok in names[ip] for tok in _VIRTUAL_ADAPTER_TOKENS)
+        seen = kinds.get(ip, set())
+        return bool(seen) and seen == {"virtual"}
 
     return all(_virtual(ip) for ip in usable)
 
@@ -556,14 +598,77 @@ def cert_fingerprint() -> str | None:
 
 
 def cert_info() -> dict:
-    fp = cert_fingerprint()
-    created = None
-    if CERT_FILE.exists():
+    """Certificate state in plain, checkable terms (P51B117-D).
+
+    ``exists`` keeps its old meaning (a readable certificate is on
+    disk), but ``state`` now distinguishes the cases the Devices
+    page used to collapse: a damaged file read as "no certificate
+    yet", and an expired certificate read as healthy — its owner
+    was told to restart to serve TLS, which could never work
+    (the launcher falls back to plain HTTP), with no expiry date
+    anywhere. ``addresses`` are the IP names inside the
+    certificate: after a Wi-Fi address change the QR address is
+    no longer among them and the phone warning is a name
+    mismatch, which the page can now say before the scan."""
+    info = {"exists": False, "fingerprint_sha256": None,
+            "created_at": None, "expires_at": None,
+            "state": "missing", "addresses": []}
+    if not CERT_FILE.exists():
+        return info
+    try:
+        info["created_at"] = datetime.fromtimestamp(
+            CERT_FILE.stat().st_mtime, tz=UTC).isoformat()
+    except Exception:
+        pass
+    try:
+        from cryptography import x509
+        from cryptography.hazmat.primitives.serialization import Encoding
+    except ImportError:
+        info["state"] = "unreadable"
+        return info
+    try:
+        cert = x509.load_pem_x509_certificate(CERT_FILE.read_bytes())
+    except Exception:
+        info["state"] = "damaged"
+        return info
+    info["exists"] = True
+    info["fingerprint_sha256"] = hashlib.sha256(
+        cert.public_bytes(Encoding.DER)).hexdigest()
+    not_after = getattr(cert, "not_valid_after_utc", None) or \
+        cert.not_valid_after.replace(tzinfo=UTC)
+    not_before = getattr(cert, "not_valid_before_utc", None) or \
+        cert.not_valid_before.replace(tzinfo=UTC)
+    info["expires_at"] = not_after.isoformat()
+    try:
+        san = cert.extensions.get_extension_for_class(
+            x509.SubjectAlternativeName).value
+        info["addresses"] = [str(ip) for ip in
+                             san.get_values_for_type(x509.IPAddress)]
+    except Exception:
+        info["addresses"] = []
+    now = _now()
+    if now >= not_after:
+        info["state"] = "expired"
+    elif now < not_before:
+        info["state"] = "not_yet_valid"
+    elif not KEY_FILE.exists():
+        info["state"] = "key_missing"
+    else:
+        info["state"] = "valid"
+        # A key from a different pair also cannot serve TLS; the
+        # launcher falls back silently to HTTP, so name it here.
         try:
-            created = datetime.fromtimestamp(CERT_FILE.stat().st_mtime, tz=UTC).isoformat()
+            from cryptography.hazmat.primitives.serialization import (
+                load_pem_private_key,
+            )
+            key = load_pem_private_key(KEY_FILE.read_bytes(),
+                                       password=None)
+            if key.public_key().public_numbers() != \
+                    cert.public_key().public_numbers():
+                info["state"] = "key_mismatch"
         except Exception:
-            created = None
-    return {"exists": fp is not None, "fingerprint_sha256": fp, "created_at": created}
+            info["state"] = "key_damaged"
+    return info
 
 
 def _cert_tmp_paths() -> tuple:

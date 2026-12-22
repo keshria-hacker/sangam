@@ -68,13 +68,13 @@ export function renderPairPage() {
           <input id="pairCode" type="text" inputmode="numeric" autocomplete="one-time-code"
                  pattern="[0-9]{6}" maxlength="6" placeholder="123456">
         </div>`}
-        ${fingerprint ? `<p class="auth-note">Laptop certificate fingerprint ends
-          <code>…${fingerprint.replace(/[^a-z0-9]/gi, '')}</code> — if your browser warned
+        ${fingerprint ? `<p class="auth-note">Laptop certificate fingerprint starts
+          <code>${fingerprint.replace(/[^a-z0-9]/gi, '')}…</code> — if your browser warned
           about the certificate, check it matches before continuing.</p>` : ''}
         <p class="auth-error hidden" data-pair-error role="alert"></p>
         <button class="auth-submit" type="button" data-pair-connect>Request pairing</button>
-        <p class="auth-note">The code expires in 5 minutes and works once.
-          Approval on the laptop is always required.</p>
+        <p class="auth-note">Codes last 5 minutes from when they are shown on the
+          laptop, and work once. Approval on the laptop is always required.</p>
       </div>
     </div>`;
   document.body.appendChild(overlay);
@@ -118,7 +118,15 @@ export function renderPairPage() {
     });
   }
 
-  function showWaiting(deviceName, note = '') {
+  let expiryTimer = null;
+  function stripSecret() {
+    // The secret is held in this page's memory for polling; it
+    // does not need to stay in the address bar / history while
+    // waiting, denied or expired (only success stripped it before).
+    if (window.location.hash) history.replaceState(null, '', '/pair');
+  }
+
+  function showWaiting(deviceName, note = '', expiresAt = '') {
     // FIX20-SEC: the device name is typed by hand on this pre-auth
     // page — it must land as text, never as markup.
     body.innerHTML = `
@@ -126,14 +134,33 @@ export function renderPairPage() {
       <p class="auth-note">Open Settings → Devices on the laptop and approve
         “<span data-pair-device-name></span>”. This page continues by itself.</p>
       <p class="auth-note" data-pair-wait-note role="status"></p>
+      <p class="auth-note" data-pair-expiry role="status"></p>
       <div class="auth-loading-spinner" aria-hidden="true">
         <div class="spinner-ring"></div><div class="spinner-dot"></div>
       </div>`;
     body.querySelector('[data-pair-device-name]').textContent = deviceName;
     body.querySelector('[data-pair-wait-note]').textContent = note;
+    stripSecret();
+    clearInterval(expiryTimer);
+    const expiryEl = body.querySelector('[data-pair-expiry]');
+    const deadline = expiresAt ? new Date(expiresAt).getTime() : NaN;
+    if (expiryEl && Number.isFinite(deadline)) {
+      const tick = () => {
+        if (!expiryEl.isConnected) { clearInterval(expiryTimer); return; }
+        const left = Math.round((deadline - Date.now()) / 1000);
+        expiryEl.textContent = left > 0
+          ? `Approve on the laptop within ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')} — then this code expires.`
+          : 'This code has expired. Start a new pairing on the laptop and scan the fresh code.';
+        if (left <= 0) clearInterval(expiryTimer);
+      };
+      tick();
+      expiryTimer = setInterval(tick, 1000);
+    }
   }
 
   function showPairingFinished(title, text) {
+    stripSecret();
+    clearInterval(expiryTimer);
     // P51B102-D: the waiting screen replaced the form, so the old
     // error element/button were detached — an expired/used code
     // left this page spinning "Waiting for approval" forever.
@@ -147,8 +174,8 @@ export function renderPairPage() {
   }
 
   function showPaired() {
-    // Strip the secret from history before anything else.
-    history.replaceState(null, '', '/pair');
+    stripSecret();
+    clearInterval(expiryTimer);
     const secure = window.isSecureContext;
     const ios = /iPhone|iPad/i.test(navigator.userAgent || '');
     body.innerHTML = `
@@ -176,7 +203,7 @@ export function renderPairPage() {
     });
   }
 
-  async function pollClaim(pairingId, credential, delayMs, deviceName, failures = 0) {
+  async function pollClaim(pairingId, credential, delayMs, deviceName, failures = 0, expiresAt = '') {
     if (!polling) return;
     let result;
     try {
@@ -188,26 +215,62 @@ export function renderPairPage() {
       if (failures < 4) {
         const note = body.querySelector('[data-pair-wait-note]');
         if (note) note.textContent = 'Connection to the laptop dropped — retrying…';
-        setTimeout(() => pollClaim(pairingId, credential, delayMs, deviceName, failures + 1), 3000);
+        setTimeout(() => pollClaim(pairingId, credential, delayMs, deviceName, failures + 1, expiresAt), 3000);
       } else {
         showUnreachable(() => {
-          showWaiting(deviceName, 'Checking again…');
+          showWaiting(deviceName, 'Checking again…', expiresAt);
           polling = true;
-          pollClaim(pairingId, credential, 2000, deviceName);
+          pollClaim(pairingId, credential, 2000, deviceName, 0, expiresAt);
         });
       }
+      return;
+    }
+    // P51B117-D: a restarting laptop (5xx), phone linking turned
+    // off, or encrypted LAN required are not an expired code.
+    // 5xx retries like a Wi-Fi drop; the named LAN/TLS states say
+    // what to fix on the laptop instead of blaming the code.
+    if (result.status >= 500) {
+      if (failures < 4) {
+        const note = body.querySelector('[data-pair-wait-note]');
+        if (note) note.textContent = 'The laptop is not answering properly yet — retrying…';
+        setTimeout(() => pollClaim(pairingId, credential, delayMs, deviceName, failures + 1, expiresAt), 3000);
+      } else {
+        showUnreachable(() => {
+          showWaiting(deviceName, 'Checking again…', expiresAt);
+          polling = true;
+          pollClaim(pairingId, credential, 2000, deviceName, 0, expiresAt);
+        });
+      }
+      return;
+    }
+    if (result.data?.detail === 'lan_disabled') {
+      showPairingFinished('Phone linking was turned off on the laptop.',
+        'Turn it on in Settings → Devices on the laptop, then start a new pairing and scan the fresh code.');
+      return;
+    }
+    if (result.data?.detail === 'tls_required') {
+      showPairingFinished('This Sangam requires an encrypted connection.',
+        'Open the https:// address shown in Settings → Devices on the laptop and scan a fresh code from there.');
       return;
     }
     if (result.status === 202) {
       const note = body.querySelector('[data-pair-wait-note]');
       if (note && failures) note.textContent = '';
-      setTimeout(() => pollClaim(pairingId, credential, Math.min(delayMs * 1.5, 5000), deviceName), delayMs);
+      setTimeout(() => pollClaim(pairingId, credential, Math.min(delayMs * 1.5, 5000), deviceName, 0, result.data?.expires_at || expiresAt), delayMs);
       return;
     }
     if (result.ok) { polling = false; showPaired(); return; }
     if (result.data?.detail === 'pairing_denied') {
       showPairingFinished('Pairing was denied on the laptop.',
         'Start a new pairing in Settings → Devices and scan the fresh code.');
+      return;
+    }
+    if (result.status === 429 && /polling too fast/i.test(result.data?.detail || '')) {
+      // Checking too often is not a wrong code and does not end
+      // the pairing — wait, then keep waiting for approval.
+      const note = body.querySelector('[data-pair-wait-note]');
+      if (note) note.textContent = 'Checking too often — waiting a few seconds, then continuing…';
+      setTimeout(() => pollClaim(pairingId, credential, 5000, deviceName, failures, expiresAt), 10000);
       return;
     }
     if (result.status === 429) {
@@ -237,13 +300,24 @@ export function renderPairPage() {
         device_name: nameInput.value.trim() || guessDeviceName(),
       });
     } catch {
-      showUnreachable();
+      // Keep the form (and a hand-typed code) so Retry is this
+      // same button after the Wi-Fi is fixed — the old ladder
+      // reloaded the page and lost the code.
+      connectBtn.disabled = false;
+      connectBtn.textContent = 'Request pairing';
+      showError('Cannot reach the laptop. Check this phone is on the same Wi-Fi as the laptop (not guest Wi-Fi, mobile data, or a VPN), Sangam is running there, then tap Request pairing again.');
       return;
     }
     if (!result.ok) {
       connectBtn.disabled = false;
       connectBtn.textContent = 'Request pairing';
-      if (result.status === 429) {
+      if (result.status >= 500) {
+        showError('The laptop is not answering properly yet — it may be restarting. Wait a few seconds, then tap Request pairing again.');
+      } else if (result.data?.detail === 'lan_disabled') {
+        showError('Phone linking is off on the laptop. Turn it on in Settings → Devices there, then try again — or scan a fresh code.');
+      } else if (result.data?.detail === 'tls_required') {
+        showError('This Sangam requires an encrypted connection. Open the https:// address shown in Settings → Devices on the laptop and scan a fresh code from there.');
+      } else if (result.status === 429) {
         showError('Too many incorrect codes. Wait a few minutes, then try a fresh code.');
       } else if (result.data?.detail === 'pairing_denied') {
         showError('Pairing was denied on the laptop. Start a new pairing there.');
@@ -253,8 +327,8 @@ export function renderPairPage() {
       return;
     }
     const deviceName = nameInput.value.trim() || guessDeviceName();
-    showWaiting(deviceName);
+    showWaiting(deviceName, '', result.data.expires_at || '');
     polling = true;
-    pollClaim(result.data.pairing_id, credential, 2000, deviceName);
+    pollClaim(result.data.pairing_id, credential, 2000, deviceName, 0, result.data.expires_at || '');
   });
 }

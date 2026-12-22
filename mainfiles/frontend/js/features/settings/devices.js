@@ -34,7 +34,7 @@ const THREAT_HTML = `
   <ul class="threat-list">
     <li>Same-Wi-Fi strangers without the code + host approval — they get nothing.</li>
     <li>Code guessing or replay — codes are single-use, expire in 5 minutes, are rate-limited, and still need your approval.</li>
-    <li>Passive eavesdropping on the Wi-Fi — defeated in TLS mode (see the certificate below).</li>
+    <li>Passive eavesdropping on the Wi-Fi — defeated only when encrypted LAN (TLS) is actually serving with a valid certificate (see below); plain HTTP pairing is readable on the Wi-Fi.</li>
     <li>A stolen phone — revoke that one device here and its token stops working immediately.</li>
     <li>Token-database theft — only token hashes are stored, never raw tokens.</li>
     <li>Raw provider-key readout — keys are encrypted at rest and never sent to clients.</li>
@@ -285,6 +285,7 @@ export async function renderDevicesSection(container, options = {}) {
   // pairing poll re-created every row + listener and dropped focus
   // from Approve/Revoke buttons even when nothing changed).
   let lastPairingsRender = null;
+  let lastPairingsList = [];
   let lastPairedRender = null;
   let countdown;
   let pollTimer;
@@ -368,7 +369,8 @@ export async function renderDevicesSection(container, options = {}) {
   // never a blank area where a QR was expected (defect #2).
   function renderLinkCard() {
     const pairedCount = devices.ok
-      ? (devices.data?.devices || []).filter((d) => !d.revoked).length : 0;
+      ? (devices.data?.devices || []).filter((d) => !d.revoked
+        && !(d.expires_at && new Date(d.expires_at) <= new Date())).length : 0;
     if (lanState === 'off') {
       linkCard.innerHTML = `<div class="pair-card">
         <p><strong>Phone linking is off.</strong></p>
@@ -446,7 +448,7 @@ export async function renderDevicesSection(container, options = {}) {
         ${pairedCount ? `<p class="settings-hint">${pairedCount} device${pairedCount === 1 ? '' : 's'}
           already linked — scan to link another.</p>` : ''}
         <form class="devices-pair-form">
-          <input type="text" class="provider-key-input" data-pair-name placeholder="Device name (e.g. My phone)" aria-label="Device name">
+          <input type="text" class="provider-key-input" data-pair-name maxlength="200" placeholder="Device name (e.g. My phone)" aria-label="Device name">
           <button type="submit" class="btn-secondary" data-device-write data-show-qr>Pair a new device</button>
         </form>
         <p class="settings-hint devices-note">${lanState === 'reachable'
@@ -582,8 +584,14 @@ export async function renderDevicesSection(container, options = {}) {
       const [r, d] = await Promise.all([fetchJson('/devices/pairing'), fetchJson('/devices')]);
       if (!wrap.isConnected || request !== pairingsRequest) return true;
       if (r.ok && !r.unchanged) {
-        renderPairings(r.data?.pairings || []);
-        syncQrLiveState(r.data?.pairings || []);
+        lastPairingsList = r.data?.pairings || [];
+        renderPairings(lastPairingsList);
+        syncQrLiveState(lastPairingsList);
+      } else if (r.ok && r.unchanged) {
+        // A cached QR re-shown after the pairing already finished
+        // must still come down: the list did not change, so sync
+        // the QR from the last list we have.
+        syncQrLiveState(lastPairingsList);
       }
       // P7-2b: a just-claimed phone must appear (revocable) without
       // reopening Settings.
@@ -607,16 +615,23 @@ export async function renderDevicesSection(container, options = {}) {
       pairedList.innerHTML = '<p class="settings-hint">No devices paired yet.</p>';
       return;
     }
-    pairedList.innerHTML = rows.map((d) => `
+    pairedList.innerHTML = rows.map((d) => {
+      const expired = !d.revoked && d.expires_at
+        && new Date(d.expires_at) <= new Date();
+      return `
       <div class="device-row" data-device-row="${escapeHtml(d.id)}">
         <span><strong>${escapeHtml(d.device_name)}</strong>
-          <span class="settings-hint">paired ${escapeHtml(fmtTime(d.created_at))} · expires ${escapeHtml(fmtTime(d.expires_at))}
+          <span class="settings-hint">paired ${escapeHtml(fmtTime(d.created_at))} · ${expired
+            ? `access expired ${escapeHtml(fmtTime(d.expires_at))} — pair again to use this device`
+            : `expires ${escapeHtml(fmtTime(d.expires_at))}`}
           · last used ${d.last_used_at ? escapeHtml(fmtTime(d.last_used_at)) : 'never'}${d.revoked ? ' · revoked' : ''}</span></span>
-        ${d.revoked ? '' : `<button type="button" class="btn-secondary btn-sm sp-danger" data-revoke-device="${escapeHtml(d.id)}" aria-label="Revoke device ${escapeHtml(d.device_name)}">Revoke</button>`}
-      </div>`).join('')
+        ${d.revoked || expired ? '' : `<button type="button" class="btn-secondary btn-sm sp-danger" data-revoke-device="${escapeHtml(d.id)}" aria-label="Revoke device ${escapeHtml(d.device_name)}">Revoke</button>`}
+      </div>`;
+    }).join('')
       // No revoke-all when every device is already revoked:
       // clicking it revoked 0 and toasted success.
-      + (rows.some((d) => !d.revoked)
+      + (rows.some((d) => !d.revoked
+          && !(d.expires_at && new Date(d.expires_at) <= new Date()))
         ? `<p><button type="button" class="btn-secondary btn-sm sp-danger" data-revoke-all>Revoke all devices</button></p>`
         : '');
     pairedList.querySelectorAll('[data-revoke-device]').forEach((btn) => {
@@ -670,23 +685,51 @@ export async function renderDevicesSection(container, options = {}) {
         run with start.bat / <code>python start.py</code>.</p>`;
       return;
     }
+    const certState = info?.state || (info?.exists ? 'valid' : 'missing');
     if (info && info.exists && info.fingerprint_sha256) {
+      const addressMismatch = Array.isArray(info.addresses)
+        && info.addresses.length && ips.length
+        && !info.addresses.includes(ips[0]);
+      const stateNote = certState === 'expired'
+        ? `<strong>This certificate expired ${escapeHtml(fmtTime(info.expires_at))}.</strong>
+           Restarting will not serve encrypted LAN with it — Sangam falls back to plain
+           HTTP. Regenerate it below (every device must pair again), then restart Sangam.`
+        : certState === 'not_yet_valid'
+          ? `<strong>This certificate is not valid yet.</strong> Check the laptop date
+             and time are correct; if they are, regenerate it below (every device must
+             pair again), then restart Sangam.`
+          : certState === 'key_missing' || certState === 'key_mismatch' || certState === 'key_damaged'
+            ? `<strong>The certificate key on this laptop is ${certState === 'key_missing' ? 'missing' : 'damaged or does not match'},</strong>
+               so encrypted LAN cannot start and Sangam falls back to plain HTTP.
+               Regenerate below (every device must pair again), then restart Sangam.`
+            : addressMismatch
+              ? `<strong>The laptop Wi-Fi address changed since this certificate was made</strong>
+                 (it names ${escapeHtml(info.addresses.join(', '))}, this laptop is now
+                 ${escapeHtml(ips[0])}), so the phone will warn the name does not match.
+                 Regenerate below (every device must pair again) and restart Sangam, or
+                 compare the fingerprint on the phone before proceeding.`
+              : `Valid until ${escapeHtml(fmtTime(info.expires_at))}. Restart Sangam the
+                 usual way to serve TLS (automatic once a valid certificate exists;
+                 <code>--no-tls</code> overrides).`;
       certBlock.innerHTML = `<p>Certificate fingerprint (SHA-256):<br>
         <code class="cert-fingerprint">${escapeHtml(info.fingerprint_sha256)}</code></p>
-        <p class="settings-hint">Created ${escapeHtml(fmtTime(info.created_at))}.
+        <p class="settings-hint">Created ${escapeHtml(fmtTime(info.created_at))}. ${stateNote}
         On first connect, the phone browser will warn about the self-signed certificate — compare the fingerprint
         it shows with this one. Browsers do not let a web page pin a certificate automatically, so this manual
         comparison is the check. On the phone: tap Advanced / Show details, then Proceed/Continue,
-        after comparing. Restart Sangam the usual way to serve TLS
-        (automatic once a certificate exists; <code>--no-tls</code> overrides). If the laptop's
-        Wi-Fi address changes, the certificate no longer matches it — regenerate here (revokes all devices).</p>`;
+        after comparing.</p>`;
+    } else if (certState === 'damaged' || certState === 'unreadable') {
+      certBlock.innerHTML = `<p class="settings-hint"><strong>The certificate on this laptop
+        is damaged or cannot be read,</strong> so encrypted LAN cannot start and Sangam
+        falls back to plain HTTP. Regenerate it below (every device must pair again),
+        then restart Sangam.</p>`;
     } else {
       certBlock.innerHTML = `<p class="settings-hint">No certificate yet. Generate one to enable TLS mode.</p>`;
     }
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'btn-secondary btn-sm';
-    btn.textContent = info && info.exists ? 'Regenerate certificate' : 'Generate certificate';
+    btn.textContent = certState !== 'missing' ? 'Regenerate certificate' : 'Generate certificate';
     bindWrite(btn, 'Saving certificate…', async () => {
       try {
         const resp = await apiPost('/devices/cert/regenerate', {}, false);
@@ -706,9 +749,9 @@ export async function renderDevicesSection(container, options = {}) {
       } catch (e) {
         if (wrap.isConnected) showToast({ type: 'error', message: `Could not regenerate certificate: ${e.message || e}` });
       }
-    }, {
-      title: 'Regenerate certificate?', message: 'Every device must pair again.', confirmLabel: 'Regenerate',
-    });
+    }, certState !== 'missing'
+      ? { title: 'Regenerate certificate?', message: 'Every device must pair again.', confirmLabel: 'Regenerate' }
+      : { title: 'Generate certificate?', message: 'Creating it revokes every paired device — each phone must pair again. Then restart Sangam to serve encrypted LAN.', confirmLabel: 'Generate' });
     certBlock.appendChild(btn);
   }
 
@@ -801,8 +844,10 @@ export async function renderDevicesSection(container, options = {}) {
         <p class="settings-hint" data-pair-live-note role="status"></p>
         <p class="settings-hint">Exact address in the QR (type it on the phone if scanning
           fails):<br><code class="cert-fingerprint">${escapeHtml(data.pair_url || data.payload)}</code></p>
-        ${data.tls ? `<p class="settings-hint">Certificate fingerprint: <code>${fingerprint
-          ? escapeHtml(fingerprint) : 'none yet — generate a certificate below'}</code></p>` : ''}
+        ${data.tls_warning ? `<p class="settings-hint" role="alert">${escapeHtml(data.tls_warning)}</p>` : ''}
+        ${data.tls ? `<p class="settings-hint">Certificate fingerprint: ${fingerprint
+          ? `<code>${escapeHtml(fingerprint)}</code>`
+          : 'could not be read here — do not proceed on the phone until the certificate below loads cleanly'}</p>` : ''}
         <p class="settings-hint">The phone will appear in “Pairings waiting for you” below with its
           name and address — approve it there. The code alone is never enough; it is single-use
           and expires in 5 minutes.</p>
@@ -856,6 +901,9 @@ export async function renderDevicesSection(container, options = {}) {
         && new Date(lastPairingQr.expires_at) > new Date()
         && (!lanData.pair_url_base || lastPairingQr.lan_url === lanData.pair_url_base)) {
       renderQr(lastPairingQr);
+      // It may already be claimed/denied/expired in another tab:
+      // check now instead of leaving a dead QR up until the poll.
+      void refreshPairings();
       return;
     }
     const draft = nameInput ? nameInput.value.trim() : '';
