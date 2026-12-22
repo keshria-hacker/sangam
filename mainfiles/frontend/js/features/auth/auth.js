@@ -854,6 +854,14 @@ export function initAuth() {
       });
       const data = await res.json();
       if (data.reset_token) {
+        // P51B124-C: a corrected username (the sign-in one was
+        // wrong) must carry back — Back/re-forgot restored the
+        // stale wrong name, and sign-in after the reset failed.
+        if (elements.authUsername.value.trim() !== username) {
+          elements.authUsername.value = username;
+          clearAuthError(elements.authError,
+            [elements.authUsername, elements.authPassword]);
+        }
         elements.authTokenText.textContent = data.reset_token;
         elements.authTokenBox.classList.remove('hidden');
         elements.authForgotSubmit.classList.add('hidden');

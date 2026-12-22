@@ -346,6 +346,14 @@ code's label always restores, Back to sign-in focuses the next
 field needed, the artwork caption is spoken once, and the profile
 popup survives resize/scroll repositioning but closes truthfully
 (aria-expanded and focus agreeing) across the sidebar breakpoint;
+welcome/auth/sidebar (P51B124-C) — "click or tap anywhere, or press
+Enter" is true on the empty chalk scene outside the card and with
+focus on the page body (the language picker still never advances),
+a username corrected on the forgot form carries back to sign-in and
+re-forgot instead of the stale wrong name, and keyboard Archive /
+Restore-from-archive lands focus beside the removed row (or the
+search box when none remain), never on the body, while a plain tap
+summons no keyboard;
 chat Thinking/streaming (P51B118-C) — collapsed Thinking speaks
 its current real step (not only "Thinking…"), Continue/Regenerate
 stream in place with the old reply and its Continue button truly
