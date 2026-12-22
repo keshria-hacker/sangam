@@ -54,6 +54,17 @@
 # re-run copies it again instead of keeping the partial copy
 # as "your data", and the Done message only promises a
 # Desktop shortcut when one was really made.
+# P51B113-D audit added: a typo'd option or stray word is
+# refused in plain words before anything changes (it used to
+# die in PowerShell's raw parameter binder, and a stray word
+# silently bound to -SourceDir), a hidden/system shortcut file
+# is made visible again and its Hotkey/Description are read
+# back, stale Settings values (foreign HelpLink/URLInfoAbout,
+# old Version fields and friends) are removed and proved gone,
+# a Desktop shortcut that cannot be made is a warning like an
+# unusable Desktop folder (it used to fail the whole install
+# before registration), and the Done message only says data
+# lives in the install folder when it really is there.
 # Batch 23 audit added: the log never writes through a link or
 # folder sitting at the log path, a folder/empty/link
 # uninstaller beside this installer is refused before anything
@@ -74,12 +85,25 @@
 #                        (default: APP_VERSION from the source tree
 #                        when present, else 1.0.0 with a warning)
 #   -Quiet               no final pause; same install otherwise
+# PositionalBinding off + a catch-all: a typo'd option
+# (-Quite) or a stray word used to die in PowerShell's raw
+# parameter binder before any plain sentence could run, and
+# a stray positional word silently bound to $SourceDir.
+# Anything unexpected is refused plainly below, first.
+[CmdletBinding(PositionalBinding = $false)]
 param(
     [string]$SourceDir = "",
     [string]$Version = "",
-    [switch]$Quiet
+    [switch]$Quiet,
+    [Parameter(ValueFromRemainingArguments = $true)]
+    [string[]]$UnexpectedArguments = @()
 )
+# CmdletBinding brings the common parameters too; a passed
+# -ErrorAction must not weaken the Stop-everywhere rule.
 $ErrorActionPreference = "Stop"
+$WarningPreference = "Continue"
+$VerbosePreference = "SilentlyContinue"
+$DebugPreference = "SilentlyContinue"
 $script:Stage = "before anything was changed"
 
 function Wait-BeforeClose {
@@ -90,6 +114,13 @@ function Wait-BeforeClose {
     } catch { return }
     Write-Host ""
     [void](Read-Host "Press Enter to close this window")
+}
+
+if ($UnexpectedArguments -and $UnexpectedArguments.Count -gt 0) {
+    Write-Host "INSTALL FAILED: the installer does not understand: $($UnexpectedArguments -join ' ')"
+    Write-Host "Nothing was installed. The options are -SourceDir <folder>, -Version <x.y.z> and -Quiet. Check the spelling, then run this installer again."
+    Wait-BeforeClose
+    exit 1
 }
 
 # Plain failure for a broken environment, before any path is built
@@ -941,21 +972,33 @@ try {
     $ShortcutPaths = @((Join-Path $StartMenuDir "Sangam.lnk"))
     if ($DesktopDir) { $ShortcutPaths += (Join-Path $DesktopDir "Sangam.lnk") }
     foreach ($ShortcutPath in $ShortcutPaths) {
-        if (Test-Path -LiteralPath $ShortcutPath) {
-            $Existing = Get-Item -LiteralPath $ShortcutPath -Force
-            if ($Existing.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
-                # A link where the shortcut belongs: saving the
-                # shortcut would write through it into whatever
-                # it points at. Remove the link only (the
-                # uninstaller already treats it this way), then
-                # create a real shortcut file.
-                Remove-TreeItem $ShortcutPath
-            } elseif ($Existing.Attributes -band [System.IO.FileAttributes]::ReadOnly) {
-                $Existing.Attributes = $Existing.Attributes -band
-                    (-bnot [System.IO.FileAttributes]::ReadOnly)
-            }
-        }
+        $IsDesktopShortcut = $DesktopDir -and
+            ($ShortcutPath -eq (Join-Path $DesktopDir "Sangam.lnk"))
+        $ShortcutFailed = $false
         try {
+            if (Test-Path -LiteralPath $ShortcutPath) {
+                $Existing = Get-Item -LiteralPath $ShortcutPath -Force
+                if ($Existing.Attributes -band
+                        [System.IO.FileAttributes]::ReparsePoint) {
+                    # A link where the shortcut belongs: saving
+                    # would write through it into its target.
+                    # Remove the link only, then create a real
+                    # shortcut file.
+                    Remove-TreeItem $ShortcutPath
+                } elseif ($Existing.Attributes -band
+                        ([System.IO.FileAttributes]::ReadOnly -bor
+                         [System.IO.FileAttributes]::Hidden -bor
+                         [System.IO.FileAttributes]::System)) {
+                    # A hidden/system shortcut file stays
+                    # invisible on the Desktop and in the Start
+                    # menu after Save, so Done would promise a
+                    # shortcut nobody can see. Clear all three.
+                    $Existing.Attributes = $Existing.Attributes -band
+                        (-bnot ([System.IO.FileAttributes]::ReadOnly -bor
+                                [System.IO.FileAttributes]::Hidden -bor
+                                [System.IO.FileAttributes]::System))
+                }
+            }
             $Shortcut = $Shell.CreateShortcut($ShortcutPath)
             $Shortcut.TargetPath = $InstalledExe
             # CreateShortcut loads an existing shortcut, so
@@ -972,24 +1015,56 @@ try {
             $Shortcut.IconLocation = "$InstalledExe,0"
             $Shortcut.Description = "Sangam - your all-in-one AI workspace"
             $Shortcut.Save()
+            $SavedItem = Get-Item -LiteralPath $ShortcutPath -Force
+            if ($SavedItem.Attributes -band
+                    ([System.IO.FileAttributes]::Hidden -bor
+                     [System.IO.FileAttributes]::System)) {
+                $SavedItem.Attributes = $SavedItem.Attributes -band
+                    (-bnot ([System.IO.FileAttributes]::Hidden -bor
+                            [System.IO.FileAttributes]::System))
+            }
         } catch {
-            Fail "the shortcut $ShortcutPath could not be saved: $($_.Exception.Message) Your data was kept. Close any program using that shortcut, then run this installer again - it repairs a partly finished install."
+            if ($IsDesktopShortcut) {
+                # The Desktop shortcut is optional (an unusable
+                # Desktop folder is only a warning above): its
+                # failure must not fail the whole install before
+                # the Start menu shortcut and registration.
+                Write-Log "WARNING: the Desktop shortcut could not be made ($($_.Exception.Message)). The Start menu shortcut and Windows Search will still work."
+                $DesktopDir = ""
+                $ShortcutFailed = $true
+            } else {
+                Fail "the shortcut $ShortcutPath could not be saved: $($_.Exception.Message) Your data was kept. Close any program using that shortcut, then run this installer again - it repairs a partly finished install."
+            }
         }
-        if (-not (Test-Path -LiteralPath $ShortcutPath)) {
-            Fail "the shortcut $ShortcutPath could not be created."
-        }
+        if ($ShortcutFailed) { continue }
         # Read it back: an old shortcut left pointing somewhere
         # else must not pass as a successful install.
-        $Check = $Shell.CreateShortcut($ShortcutPath)
-        # IconLocation StartsWith, not exact: a comma in the
-        # user path makes the ",0" suffix ambiguous to read back.
-        if ($Check.TargetPath -ne $InstalledExe -or
-            $Check.Arguments -or
-            $Check.WindowStyle -ne 1 -or
-            $Check.WorkingDirectory -ne $InstallDir -or
-            -not $Check.IconLocation.StartsWith($InstalledExe,
-                [StringComparison]::OrdinalIgnoreCase) -or
-            $Check.IconLocation -notmatch "Sangam\.exe") {
+        $ShortcutOk = Test-Path -LiteralPath $ShortcutPath
+        if ($ShortcutOk) {
+            $Check = $Shell.CreateShortcut($ShortcutPath)
+            $CheckItem = Get-Item -LiteralPath $ShortcutPath -Force
+            # IconLocation StartsWith, not exact: a comma in
+            # the user path makes the ",0" suffix ambiguous.
+            $ShortcutOk = -not (
+                $Check.TargetPath -ne $InstalledExe -or
+                $Check.Arguments -or
+                $Check.WindowStyle -ne 1 -or
+                $Check.WorkingDirectory -ne $InstallDir -or
+                -not $Check.IconLocation.StartsWith($InstalledExe,
+                    [StringComparison]::OrdinalIgnoreCase) -or
+                $Check.IconLocation -notmatch "Sangam\.exe" -or
+                $Check.Hotkey -or
+                $Check.Description -ne
+                    "Sangam - your all-in-one AI workspace" -or
+                ($CheckItem.Attributes -band
+                    [System.IO.FileAttributes]::Hidden))
+        }
+        if (-not $ShortcutOk) {
+            if ($IsDesktopShortcut) {
+                Write-Log "WARNING: the Desktop shortcut does not point at the installed Sangam, so it was not promised. The Start menu shortcut and Windows Search will still work."
+                $DesktopDir = ""
+                continue
+            }
             Fail "the shortcut $ShortcutPath does not point at the installed Sangam ($InstalledExe)."
         }
         Write-Log "Shortcut: $ShortcutPath"
@@ -1006,9 +1081,16 @@ try {
         # would never be seen and could not be uninstalled
         # from there. Modify/Repair paths are stale too
         # (NoModify/NoRepair are set below).
-        foreach ($StaleName in @("SystemComponent", "ParentKeyName",
-                "ReleaseType", "WindowsInstaller", "ModifyPath",
-                "RepairPath")) {
+        # Foreign/old optional values go too: a stale HelpLink
+        # or URLInfoAbout points Settings at someone else's
+        # page, and stale Version/MajorVersion fields disagree
+        # with the DisplayVersion written below.
+        $StaleNames = @("SystemComponent", "ParentKeyName",
+            "ReleaseType", "WindowsInstaller", "ModifyPath",
+            "RepairPath", "URLInfoAbout", "HelpLink", "Readme",
+            "Contact", "InstallSource", "Version", "MajorVersion",
+            "MinorVersion", "Language")
+        foreach ($StaleName in $StaleNames) {
             Remove-ItemProperty -Path $UninstallKey -Name $StaleName `
                 -ErrorAction SilentlyContinue
         }
@@ -1070,6 +1152,10 @@ try {
         $Registered.InstallDate -ne $Values.InstallDate -or
         $Registered.DisplayIcon -ne $Values.DisplayIcon -or
         $Registered.DisplayIcon -notmatch "Sangam\.exe" -or
+        $Registered.Comments -ne $Values.Comments -or
+        (@($StaleNames | Where-Object {
+            $Registered.PSObject.Properties.Name -contains $_
+        }).Count -gt 0) -or
         $Registered.UninstallString -ne $Values.UninstallString -or
         $Registered.QuietUninstallString -ne $Values.QuietUninstallString -or
         $Registered.NoModify -ne 1 -or
@@ -1094,7 +1180,17 @@ try {
         Write-Log "Open it from the Start menu, or press the Windows"
         Write-Log "key and type: Sangam"
     }
-    Write-Log "Your data lives in $InstallDir\SangamData (with .env beside it)."
+    $DataThere = @($DataItems | Where-Object {
+        Test-Path -LiteralPath (Join-Path $InstallDir $_) })
+    if ($DataThere.Count -eq $DataItems.Count) {
+        Write-Log "Your data lives in $InstallDir\SangamData (with .env beside it)."
+    } elseif ($DataThere.Count -gt 0) {
+        Write-Log "Your data ($($DataThere -join ' and ')) is in $InstallDir."
+    } else {
+        # Fresh install: neither exists until first open, so
+        # do not claim data already lives there.
+        Write-Log "Your data will live in $InstallDir\SangamData (with .env beside it) after you first open Sangam."
+    }
     Save-Log
     Exit-InstallerLock
     Wait-BeforeClose

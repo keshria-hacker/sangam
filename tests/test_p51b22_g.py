@@ -241,7 +241,12 @@ def test_powershell_resolved_by_full_path_everywhere():
 
 def test_install_bat_makes_no_blanket_data_claim():
     assert "Your data was not deleted" not in INSTALL_BAT
-    assert "exactly what happened to your data" in INSTALL_BAT
+    # P51B113-D: the old line claimed the message above always
+    # said exactly what happened to your data - false for an
+    # option-spelling refusal, which happens before any data
+    # sentence. The honest text points at the message itself.
+    assert "exactly what happened to your data" not in INSTALL_BAT
+    assert "Read the message above first" in INSTALL_BAT
 
 
 # --- uninstall prompt and honest messages -------------------------------------------

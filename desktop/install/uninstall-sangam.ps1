@@ -45,6 +45,12 @@
 # data whole for a retry), the failure message knows whether
 # data was really deleted, and the Done message admits when
 # a WARNING above left something for you to remove yourself.
+# P51B113-D audit added: a typo'd option or stray word is
+# refused in plain words before anything is removed (it used
+# to die in PowerShell's raw parameter binder, and a stray
+# positional word could bind to a switch), and the removed/
+# kept messages name only the data that was really there
+# instead of always claiming the SangamData + .env pair.
 # P51B86-D audit added: the %TEMP% self-copy is cleaned up by
 # the parent after the child finishes (and a missing child
 # exit code is a failure, never a stale success), a Sangam
@@ -52,12 +58,25 @@
 # uninstaller with a raw access-denied error, and when only
 # the set-aside copy exists the messages name that folder
 # instead of claiming data is kept in the install folder.
+# PositionalBinding off + a catch-all: a typo'd option or a
+# stray word used to die in PowerShell's raw parameter
+# binder before any plain sentence could run, and a stray
+# positional word could bind to a switch. Anything
+# unexpected is refused plainly below, first.
+[CmdletBinding(PositionalBinding = $false)]
 param(
     [switch]$RemoveData,
     [switch]$Quiet,
-    [switch]$FromTemp
+    [switch]$FromTemp,
+    [Parameter(ValueFromRemainingArguments = $true)]
+    [string[]]$UnexpectedArguments = @()
 )
+# CmdletBinding brings the common parameters too; a passed
+# -ErrorAction must not weaken the Stop-everywhere rule.
 $ErrorActionPreference = "Stop"
+$WarningPreference = "Continue"
+$VerbosePreference = "SilentlyContinue"
+$DebugPreference = "SilentlyContinue"
 $script:Stage = "before anything was removed"
 # Set only when a data item is really removed, so the failure
 # message never claims data was kept after it was deleted
@@ -77,6 +96,13 @@ function Wait-BeforeClose {
     } catch { return }
     Write-Host ""
     [void](Read-Host "Press Enter to close this window")
+}
+
+if ($UnexpectedArguments -and $UnexpectedArguments.Count -gt 0) {
+    Write-Host "UNINSTALL FAILED: the uninstaller does not understand: $($UnexpectedArguments -join ' ')"
+    Write-Host "Nothing was removed. The options are -RemoveData and -Quiet. Check the spelling, then uninstall again."
+    Wait-BeforeClose
+    exit 1
 }
 
 # Plain failure for a broken environment, before any path is
@@ -368,7 +394,7 @@ try {
         # Only the set-aside copy existing is not data kept in
         # the install folder (that folder is named just below).
         if ($DataPresent.Count -gt 0) {
-            Write-Log "Quiet mode: keeping your data in $InstallDir (SangamData and .env)."
+            Write-Log "Quiet mode: keeping your data in $InstallDir ($($DataPresent -join ' and '))."
         } else {
             Write-Log "Quiet mode: keeping your set-aside data copy (named below)."
         }
@@ -445,8 +471,11 @@ try {
             }
         }
         if ($RemoveData) {
-            if ($RemovedChildren -gt 0) {
+            if ($RemovedChildren -gt 0 -and $DataPresent.Count -gt 0) {
                 Write-Log "Removed the program and your data: $InstallDir"
+            } elseif ($RemovedChildren -gt 0) {
+                # No data was there: do not claim it was deleted.
+                Write-Log "Removed the program: $InstallDir (no Sangam data was there to delete.)"
             } else {
                 Write-Log "The program and data were already gone: $InstallDir"
             }
@@ -466,7 +495,7 @@ try {
                 Write-Log "The program files were already gone. Your data is kept in:"
             }
             Write-Log "  $InstallDir"
-            Write-Log "(SangamData and .env - reinstall Sangam and it"
+            Write-Log "($($DataPresent -join ' and ') - reinstall Sangam and it"
             Write-Log "will use this data again, or delete the folder"
             Write-Log "yourself when you are sure.)"
         } elseif ($RemovedChildren -gt 0) {
