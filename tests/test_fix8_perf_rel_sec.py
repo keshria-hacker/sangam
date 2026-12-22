@@ -222,7 +222,7 @@ def test_code_graph_cpu_off_event_loop(monkeypatch):
     stall the loop (chat + phone polls share it)."""
     from backend.api_routes import code_graph_routes as cg
 
-    async def fake_graph(root):
+    async def fake_graph(root, request=None):  # P51B108-G: _graph_or_error gained request
         return {"symbols": {}, "fingerprint": {}, "stats": {}}, None
 
     monkeypatch.setattr(cg, "_graph_or_error", fake_graph)
@@ -277,7 +277,7 @@ def test_code_graph_conditional_etag(monkeypatch):
     from backend.api_routes import code_graph_routes as cg
     from starlette.requests import Request
 
-    async def fake_graph(root):
+    async def fake_graph(root, request=None):  # P51B108-G: _graph_or_error gained request
         return {"symbols": {}}, None
 
     monkeypatch.setattr(cg, "_graph_or_error", fake_graph)
