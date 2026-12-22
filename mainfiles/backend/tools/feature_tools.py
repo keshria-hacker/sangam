@@ -4401,7 +4401,7 @@ async def create_project_handler(name: str,
     if not owner_id:
         return {"error": _OWNER_ERROR}
     if not (name or "").strip():
-        return {"error": "name is required"}
+        return {"error": "Enter a project name."}
     from ..models import Project
 
     async with AsyncSessionLocal() as db:

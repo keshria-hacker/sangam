@@ -1,14 +1,17 @@
 # Sangam — complete handover
 
 Written 2026-12-20 (Phase 51 batch 18, agent F); updated batches
-19–22 (agent F), swarm H, batches 26–114 (agent F)
-at base HEAD `31bcd7742` (branch `integration/full-program`,
-3,938 commits, batches 1–113 merged, all 6 lanes
-(A/B/C/D/F/G) incl. CalDAV/agent-calendar plain
-states, chat/voice twins, composer/More/mic states,
-installer plain states, reminders/tasks plain states
-and verification chunk 20 final (188 passed, lane
-392/392 complete);
+19–22 (agent F), swarm H, batches 26–115 (agent F)
+at base HEAD `fd73398f0` (branch `integration/full-program`,
+3,950 commits, batches 1–114 merged, all 6 lanes
+(A/B/C/D/F/G) incl. converter/calculator plain
+states, chat/voice twins, artifacts panel states,
+build-script plain states, notes/documents plain
+states and verification collection 13,854 with
+0 errors (fix-series chunk 1, 175 passed);
+batch 113 seam was `31bcd7742`, 3,938 commits, batches
+1–113 merged, all 6 lanes incl. CalDAV/agent-calendar
+plain states and verification chunk 20 final;
 batch 112 seam was `d0802e031`, 3,926 commits, batches
 1–112 merged, all 6 lanes incl. agent-tool errors
 plain and verification chunk 19 (404 passed);
@@ -131,6 +134,14 @@ ZIP delivered 2026-12-21 ~21:51 IST; owner testing until
 from 18:00 IST; the earlier gate was NO ZIP until near deadline
 after proof — that gate is superseded by the delivery, not
 deleted from history). No push without his fresh word.
+Batch 114: all 6 lanes (A/B/C/D/F/G) merged;
+converter/calculator plain states, chat/voice
+twins, artifacts panel probe 24/24 twice,
+build-script plain states, notes/documents plain
+states, collection 13,854/0 errors, fix-series
+chunk 1 (175 passed); docs 1,063 MD (batch 115-F
+re-audit at base HEAD `fd73398f0`), 1,545 test
+files, first-load 453,919/455,000 (1,081 headroom).
 Batch 113: all 6 lanes (A/B/C/D/F/G) merged;
 CalDAV/agent-calendar plain states, chat/voice
 twins, composer/More/mic states, installer plain
@@ -138,7 +149,7 @@ states, reminders/tasks plain states, chunk 20
 final (188 passed, lane 392/392 complete);
 docs 1,057 MD (batch 114-F re-audit at base HEAD
 `31bcd7742`), 1,540 test files, first-load
-453,919/455,000 (1,533 headroom).
+453,467/455,000 (1,533 headroom).
 Batch 112: all 6 lanes (A/B/C/D/F/G) merged;
 agent-tool errors plain, chat/voice twins, palette
 New chat resets sidebar, desktop exact-origin gate,
@@ -352,7 +363,7 @@ Consequences that shape every decision:
   at writing). The 4 Partials stay Partial honestly (§7).
 - Phases 15–50 complete; fix-and-perfect rounds 1–50 complete;
   after-round-50 docs/cleanup/ZIP delivered; **Phase 51 in progress**
-  (batches 1–113 merged at `31bcd7742`; batches 1–112 merged at `d0802e031`; batches 1–111 merged at `e97b911ed`; batches 1–110 merged at `96ac47f66`; batches 1–109 merged at `6193601a6`; batches 1–108 merged at `1a7f1dbab`; batches 1–107 merged at `d3372a47f`; batches 1–106 merged at `2224be789`; batches 1–105 merged at `f4a91e535`; batches 1–104 merged at `43819186e`; batches 1–103 merged at `44af66385`; batches 1–102 merged at `5d4e4e79c`; batches 1–101 merged at `80409d213`; batches 1–100 merged at `dca1e77e6`; batches 1–99 merged at `24bbb36f0`; batches 1–98 merged at `bec27168b`; batches 1–97 merged at `756aa264e`; batches 1–96 merged at `643df4018`; batches 1–95 merged at `94b454ebd`; batches 1–94 merged at `682ce6525`; batches 1–93 merged at `bf549b207`; batches 1–92 merged at `2375ee9b1`; batches 1–91 merged at `b1324c4f4`; batches 1–90 merged at `5d52a232d`; batches 1–89 merged at `393004369`; batches 1–88 merged at `ebcfc118a`; batches 1–87 merged at `ea9e06d54`; batches 1–86 merged at `281b83d12`; batches 1–85 merged at `37adf5bd9`; batches 1–84 merged at `fcf347155`; batches 1–83 merged at `51935757c`; batches 1–82 merged at `63fd6ed5e`; batches 1–81 merged at `9cde139c5`; batches 1–80 merged at `435923be9`; batches 1–79 merged at `b7c8160eb`; batches 1–78 merged at `650770afb`; batches 1–77 merged at `3c5d73002`; batches 1–76 merged at `c1747cf43`; batches 1–75 merged at
+  (batches 1–114 merged at `fd73398f0`; batches 1–113 merged at `31bcd7742`; batches 1–112 merged at `d0802e031`; batches 1–111 merged at `e97b911ed`; batches 1–110 merged at `96ac47f66`; batches 1–109 merged at `6193601a6`; batches 1–108 merged at `1a7f1dbab`; batches 1–107 merged at `d3372a47f`; batches 1–106 merged at `2224be789`; batches 1–105 merged at `f4a91e535`; batches 1–104 merged at `43819186e`; batches 1–103 merged at `44af66385`; batches 1–102 merged at `5d4e4e79c`; batches 1–101 merged at `80409d213`; batches 1–100 merged at `dca1e77e6`; batches 1–99 merged at `24bbb36f0`; batches 1–98 merged at `bec27168b`; batches 1–97 merged at `756aa264e`; batches 1–96 merged at `643df4018`; batches 1–95 merged at `94b454ebd`; batches 1–94 merged at `682ce6525`; batches 1–93 merged at `bf549b207`; batches 1–92 merged at `2375ee9b1`; batches 1–91 merged at `b1324c4f4`; batches 1–90 merged at `5d52a232d`; batches 1–89 merged at `393004369`; batches 1–88 merged at `ebcfc118a`; batches 1–87 merged at `ea9e06d54`; batches 1–86 merged at `281b83d12`; batches 1–85 merged at `37adf5bd9`; batches 1–84 merged at `fcf347155`; batches 1–83 merged at `51935757c`; batches 1–82 merged at `63fd6ed5e`; batches 1–81 merged at `9cde139c5`; batches 1–80 merged at `435923be9`; batches 1–79 merged at `b7c8160eb`; batches 1–78 merged at `650770afb`; batches 1–77 merged at `3c5d73002`; batches 1–76 merged at `c1747cf43`; batches 1–75 merged at
   `f3e50793a` was the delivered ZIP head; batch 23 seam `d16ddb54`,
   hang fix `7e9753a6`, batch 25 `d058663a` tiny-model anti-loop
   snake fix + auth-first shortcut gate, batches 26–76 A–G depth

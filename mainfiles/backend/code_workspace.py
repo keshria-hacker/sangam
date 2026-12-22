@@ -44,14 +44,14 @@ def resolve_contained(root: Path, rel: str) -> Path:
     if "\x00" in rel:
         # FIX18-BACKEND: Path.resolve() raises a bare ValueError on a
         # NUL byte — every workspace route 500'd on path="a\0b".
-        raise WorkspaceError("path must not contain a null byte")
+        raise WorkspaceError("That file name cannot be used here. Choose a file inside the workspace.")
     if rel in ("", "."):
         return root
     if Path(rel).is_absolute():
-        raise WorkspaceError("path must be workspace-relative")
+        raise WorkspaceError("Choose a file inside the workspace, not a full path on this computer.")
     target = (root / rel).resolve()
     if target != root and root not in target.parents:
-        raise WorkspaceError(f"path escapes the workspace: {rel}")
+        raise WorkspaceError("That place is outside the workspace. Choose a file inside the workspace.")
     return target
 
 
@@ -86,7 +86,7 @@ def _git(root: Path, args: list[str], timeout: float = 60.0) -> subprocess.Compl
         return subprocess.run(["git", "-C", str(root), *args],
                               capture_output=True, text=True, timeout=timeout, **no_window_kwargs())
     except (subprocess.TimeoutExpired, OSError) as exc:
-        raise WorkspaceError(f"git {' '.join(args[:2])} failed: {exc}") from exc
+        raise WorkspaceError("Sangam could not read this workspace just now. Try again in a moment.") from exc
 
 
 def is_git_repo(root: Path) -> bool:
@@ -98,13 +98,13 @@ def is_git_repo(root: Path) -> bool:
 
 def _require_repo(root: Path) -> None:
     if not is_git_repo(root):
-        raise WorkspaceError("workspace is not a git repository")
+        raise WorkspaceError("This workspace is not set up for saving versions yet, so version history is not available here.")
 
 
 def _check_ref(ref: str) -> str:
     ref = (ref or "").strip()
     if not _REF_RE.match(ref) or ".." in ref or ref.endswith("/"):
-        raise WorkspaceError(f"invalid git ref: {ref!r}")
+        raise WorkspaceError("That branch name cannot be used. Choose an existing branch.")
     return ref
 
 
@@ -113,7 +113,7 @@ def workspace_tree(root: Path, scope: str = "", max_depth: int = 4) -> dict[str,
     """Bounded tree of the (scoped) workspace with git status overlay."""
     base = resolve_contained(root, scope)
     if not base.is_dir():
-        raise WorkspaceError(f"not a directory: {scope or '.'}")
+        raise WorkspaceError("That folder could not be found in the workspace. Choose a folder that exists.")
     status: dict[str, str] = {}
     if is_git_repo(root):
         try:
@@ -171,9 +171,9 @@ def workspace_tree(root: Path, scope: str = "", max_depth: int = 4) -> dict[str,
 def file_preview(root: Path, rel: str) -> dict[str, Any]:
     target = resolve_contained(root, rel)
     if is_secret_name(target.name):
-        raise WorkspaceError("secret-like files are never previewed")
+        raise WorkspaceError("Files that may hold passwords or keys are never shown here.")
     if not target.is_file():
-        raise WorkspaceError(f"not a file: {rel}")
+        raise WorkspaceError("That file could not be found in the workspace. Choose a file that exists.")
     # Hash only files small enough to edit here anyway (write cap is
     # 500k chars); a huge file previews truncated and cannot be saved
     # over from the editor, so it needs no stale-save proof.
@@ -216,7 +216,7 @@ def git_status(root: Path, scope: str = "") -> dict[str, Any]:
         args += ["--", literal_pathspec(scope)]
     proc = _git(root, args)
     if proc.returncode != 0:
-        raise WorkspaceError(f"git status failed: {proc.stderr.strip()[:300]}")
+        raise WorkspaceError("Sangam could not check what changed in this workspace just now. Try again in a moment.")
     branch, upstream, ahead, behind = "", "", 0, 0
     files: list[dict[str, Any]] = []
     for line in proc.stdout.splitlines():
@@ -254,7 +254,7 @@ def git_diff(root: Path, scope: str = "", staged: bool = False,
     if pathspec:
         resolve_contained(root, pathspec)
         if path and is_secret_name(Path(path).name):
-            raise WorkspaceError("secret-like files are never diffed")
+            raise WorkspaceError("Files that may hold passwords or keys are never shown here.")
     args = ["diff", "--stat=200", "--patch"]
     if staged:
         args.append("--cached")
@@ -262,7 +262,7 @@ def git_diff(root: Path, scope: str = "", staged: bool = False,
              *SECRET_PATHSPEC_EXCLUDES]
     proc = _git(root, args)
     if proc.returncode != 0:
-        raise WorkspaceError(f"git diff failed: {proc.stderr.strip()[:300]}")
+        raise WorkspaceError("Sangam could not show the changes just now. Try again in a moment.")
     diff = proc.stdout
     # Untracked single file: show it as a new-file diff (git diff is empty).
     if path and not diff.strip():
@@ -291,7 +291,7 @@ def git_log(root: Path, limit: int = 20, scope: str = "") -> dict[str, Any]:
         args += ["--", literal_pathspec(scope)]
     proc = _git(root, args)
     if proc.returncode != 0:
-        raise WorkspaceError(f"git log failed: {proc.stderr.strip()[:300]}")
+        raise WorkspaceError("Sangam could not show the version history just now. Try again in a moment.")
     commits = []
     for line in proc.stdout.splitlines():
         parts = line.split("\x1f")
@@ -727,20 +727,20 @@ def review_gate(root: Path, scope: str = "") -> dict[str, Any]:
     files) fail the gate; the run must not finish 'done' over them."""
     if not is_git_repo(root):
         return {"status": "skipped", "findings": [], "files_changed": 0,
-                "reason": "workspace is not a git repository"}
+                "reason": "This workspace is not set up for saving versions yet."}
     status = git_status(root)
     findings: list[dict[str, str]] = []
     for entry in status["files"]:
         path = entry["path"]
         if scope and not (path == scope or path.startswith(scope.rstrip("/") + "/")):
             findings.append({"kind": "out-of-scope", "path": path,
-                             "detail": f"changed outside the run scope ({scope})"})
+                             "detail": "A file outside the chosen folder changed."})
         if _PROTECTED_CONFIG.search(path):
             findings.append({"kind": "protected-config", "path": path,
-                             "detail": "linter/formatter config changed — fix the source, not the check"})
+                             "detail": "The checking rules were changed instead of the code. Put the rules back and fix the code."})
         if is_secret_name(Path(path).name) and entry["state"] != "untracked":
             findings.append({"kind": "secret-file", "path": path,
-                             "detail": "secret-like file is tracked/changed in git"})
+                             "detail": "A file that may hold passwords or keys was changed."})
     try:
         diff = git_diff(root)["diff"]
     except WorkspaceError:
@@ -753,11 +753,11 @@ def review_gate(root: Path, scope: str = "") -> dict[str, Any]:
             continue
         if re.match(r"\+(<{7}|={7}|>{7})(\s|$)", line):
             findings.append({"kind": "conflict-marker", "path": current,
-                             "detail": "merge conflict marker in added lines"})
-        for name, pattern in _SECRET_PATTERNS:
+                             "detail": "Unfinished merging marks were left in the new lines."})
+        for _name, pattern in _SECRET_PATTERNS:
             if pattern.search(line):
                 findings.append({"kind": "secret", "path": current,
-                                 "detail": f"possible {name} in added lines"})
+                                 "detail": "A possible password or key was found in the new lines."})
     # Untracked new files are not in git diff; scan their content too.
     for entry in status["files"]:
         if entry["state"] != "untracked" or is_secret_name(Path(entry["path"]).name):
@@ -768,10 +768,10 @@ def review_gate(root: Path, scope: str = "") -> dict[str, Any]:
             continue
         if preview["binary"]:
             continue
-        for name, pattern in _SECRET_PATTERNS:
+        for _name, pattern in _SECRET_PATTERNS:
             if pattern.search(preview["content"]):
                 findings.append({"kind": "secret", "path": entry["path"],
-                                 "detail": f"possible {name} in new file"})
+                                 "detail": "A possible password or key was found in this new file."})
     return {"status": "failed" if findings else "passed",
             "findings": findings,
             "files_changed": len(status["files"]),
@@ -814,15 +814,15 @@ def commit_paths(root: Path, message: str, paths: list[str]) -> dict[str, Any]:
     _require_repo(root)
     message = (message or "").strip()
     if not message:
-        raise WorkspaceError("commit message is required")
+        raise WorkspaceError("Write a short note about this save first.")
     clean: list[str] = []
     for path in paths or []:
         resolve_contained(root, path)
         if is_secret_name(Path(path).name):
-            raise WorkspaceError(f"refusing to commit secret-like file: {path}")
+            raise WorkspaceError("A file that may hold passwords or keys cannot be saved into version history here.")
         clean.append(path)
     if not clean:
-        raise WorkspaceError("no paths listed — refusing to stage everything")
+        raise WorkspaceError("Choose the files to save into version history first. Sangam will not save everything for you.")
     # FIX14-BACKEND: a directory path ("." / a folder) expands to
     # every changed file under it — check the expanded candidate
     # set (working tree + already staged) for secret-like files
@@ -848,16 +848,18 @@ def commit_paths(root: Path, message: str, paths: list[str]) -> dict[str, Any]:
     for candidate in sorted(candidates):
         if is_secret_name(Path(candidate).name):
             raise WorkspaceError(
-                f"refusing to commit secret-like file: {candidate} "
-                "(list the files to commit explicitly)")
+                "A file that may hold passwords or keys cannot "
+                "be saved into version history here. Choose "
+                "the other files one by one.")
     add = _git(root, ["add", "--", *literal])
     if add.returncode != 0:
-        raise WorkspaceError(f"git add failed: {add.stderr.strip()[:300]}")
+        raise WorkspaceError("Sangam could not prepare those files for saving just now. Nothing was saved. Try again in a moment.")
     proc = _git(root, ["commit", "-m", message, "--", *literal],
                 timeout=120)
     if proc.returncode != 0:
         raise WorkspaceError(
-            f"git commit failed: {(proc.stdout + proc.stderr).strip()[:500]}")
+            "Sangam could not save this version just now. "
+            "Your files are unchanged. Try again in a moment.")
     head = _git(root, ["rev-parse", "--short", "HEAD"]).stdout.strip()
     return {"committed": True, "sha": head, "paths": clean,
             "output": proc.stdout.strip()[:1000]}
@@ -871,15 +873,16 @@ def pr_draft(root: Path, base: str = "main") -> dict[str, Any]:
     if not branch or branch == base:
         return {"empty": True, "title": "", "body": "", "branch": branch,
                 "base": base,
-                "detail": f"On {branch or 'detached HEAD'} — create a task "
-                          f"branch/worktree first; a PR needs a branch "
-                          f"different from {base}."}
+                "detail": "You are not on a separate work branch. Start a "
+                          "separate branch for this work first, "
+                          "then ask for a review."}
     log = _git(root, ["log", "--format=%s", f"{base}..HEAD"])
     subjects = [ln for ln in log.stdout.splitlines() if ln.strip()]
     stat = _git(root, ["diff", "--stat=200", f"{base}...HEAD"]).stdout.strip()
     if not subjects and not stat:
         return {"empty": True, "title": "", "body": "", "branch": branch,
-                "base": base, "detail": f"No commits ahead of {base}."}
+                "base": base,
+                "detail": "There is nothing new to review yet."}
     title = subjects[0] if subjects else f"Changes on {branch}"
     body = ("## Summary\n" + "\n".join(f"- {s}" for s in subjects)
             + f"\n\n## Files\n```\n{stat[:4000]}\n```\n\n"
@@ -897,29 +900,34 @@ def pr_create(root: Path, title: str, body: str, base: str = "main") -> dict[str
     _require_repo(root)
     base = _check_ref(base or "main")
     if not (title or "").strip():
-        raise WorkspaceError("PR title is required")
+        raise WorkspaceError("Write a title for this review first.")
     branch = git_status(root)["branch"]
     if not branch or branch == base:
-        raise WorkspaceError(f"cannot open a PR from {branch or 'detached HEAD'}")
+        raise WorkspaceError("Start a separate branch for this work first, then ask for a review.")
     gh = shutil.which("gh")
     if not gh:
         raise WorkspaceError(
-            "GitHub CLI (gh) is not installed — use the draft above and "
-            "open the PR in your browser; nothing was pushed.")
+            "The GitHub tool is not installed on this computer, "
+            "so Sangam cannot send this for review. Use the "
+            "draft above and open the review in your browser. "
+            "Nothing was sent.")
     push = _git(root, ["push", "-u", "origin", branch], timeout=180)
     if push.returncode != 0:
         raise WorkspaceError(
-            f"git push failed (PR not created): {push.stderr.strip()[:400]}")
+            "Sangam could not send this branch for review just "
+            "now, so no review was opened. Try again in a "
+            "moment.")
     try:
         proc = subprocess.run(
             [gh, "pr", "create", "--base", base, "--head", branch,
              "--title", title.strip(), "--body", body or ""],
             capture_output=True, text=True, timeout=120, cwd=str(root), **no_window_kwargs())
     except (subprocess.TimeoutExpired, OSError) as exc:
-        raise WorkspaceError(f"gh pr create failed: {exc}") from exc
+        raise WorkspaceError("Sangam could not open this review just now. Try again in a moment.") from exc
     if proc.returncode != 0:
         raise WorkspaceError(
-            f"gh pr create failed: {(proc.stdout + proc.stderr).strip()[:500]}")
+            "Sangam could not open this review just now. "
+            "Try again in a moment.")
     return {"created": True, "url": proc.stdout.strip().splitlines()[-1],
             "branch": branch, "base": base}
 
@@ -948,15 +956,15 @@ def write_workspace_file(root: Path, rel: str, content: str,
     """
     target = resolve_contained(root, rel)
     if target == Path(root).resolve():
-        raise WorkspaceError("give the file a name, e.g. hello.py")
+        raise WorkspaceError("Give the file a name first, for example hello.py.")
     if is_secret_name(target.name):
-        raise WorkspaceError("secret-like files cannot be edited here")
+        raise WorkspaceError("Files that may hold passwords or keys cannot be edited here.")
     if any(part in IGNORE_DIRS for part in target.relative_to(Path(root).resolve()).parts):
-        raise WorkspaceError("that folder is not editable here")
+        raise WorkspaceError("Files in that folder cannot be edited here. Choose another folder in the workspace.")
     if len(content or "") > MAX_WRITE_CHARS:
-        raise WorkspaceError("file is too large to save here (500,000 characters max)")
+        raise WorkspaceError("That file is too large to save here. Save a smaller file, up to 500,000 characters.")
     if "\x00" in (content or ""):
-        raise WorkspaceError("only text files can be edited here")
+        raise WorkspaceError("Only text files can be edited here.")
     if expected_sha256 and target.is_file():
         # FIX33-D: stream the stale-save hash — the target may be
         # a huge file the editor previewed truncated; reading it
@@ -968,7 +976,7 @@ def write_workspace_file(root: Path, rel: str, content: str,
         current = digest.hexdigest()
         if current != expected_sha256:
             raise WorkspaceError(
-                "this file changed since you opened it, so saving would "
+                "This file changed since you opened it, so saving would "
                 "overwrite the newer version. Your text is still here — "
                 "copy it, re-open the file to see the current version, "
                 "then save again.")
@@ -994,14 +1002,15 @@ def run_workspace_file(root: Path, rel: str, timeout: float = 15.0) -> dict[str,
     """Run the owner's own .py/.js file; bounded time and output."""
     target = resolve_contained(root, rel)
     if is_secret_name(target.name):
-        raise WorkspaceError("secret-like files cannot be run here")
+        raise WorkspaceError("Files that may hold passwords or keys cannot be run here.")
     if not target.is_file():
-        raise WorkspaceError(f"not a file: {rel} — save it first")
+        raise WorkspaceError("That file could not be found in the workspace. Save it first, then run it.")
     kind = RUNNABLE.get(target.suffix.lower())
     if kind is None:
         raise WorkspaceError(
-            "Only Python (.py) and JavaScript (.js) files can be run here. "
-            f"'{target.name}' can be edited and saved, but not run.")
+            "Only Python (.py) and JavaScript (.js) files can be "
+            "run here. This file can be edited and saved, but "
+            "not run.")
     if kind == "python":
         argv = script_argv(target)  # frozen: exe is not Python (P51B92-D)
     else:

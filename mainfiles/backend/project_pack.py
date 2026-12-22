@@ -76,10 +76,12 @@ class PackSecretsError(ValueError):
 
     def __init__(self, files: list[dict]):
         self.files = files
-        names = ", ".join(f["path"] for f in files)
+        # P51B115-F: plain message, no file-name echo; the
+        # structured ``files`` list still names them for the
+        # page that shows which files to remove.
         super().__init__(
-            f"Pack refused: {len(files)} file(s) match known credential formats: {names}"
-        )
+            "Some files in this project may hold passwords "
+            "or keys, so the packed copy was not made.")
 
 
 def parse_gitignore_text(content: str) -> list[str]:
