@@ -374,6 +374,12 @@ async def _present_or_fail(payload: PairingPresentIn, request: Request,
 
 
 def _mark_requested(pairing: Pairing, payload: PairingPresentIn, request: Request) -> None:
+    # P51B117-D: approval binds to the device the host saw. A
+    # re-presentation after approval used to overwrite the name /
+    # address / browser, so the token was minted for a different
+    # identity than the one approved. Approved identity is frozen.
+    if pairing.status == "approved":
+        return
     if pairing.status == "pending":
         pairing.status = "requested"
     if payload.device_name and payload.device_name.strip():
@@ -403,7 +409,7 @@ async def start_pairing(payload: PairingStartIn, request: Request,
         f"device_pairing_start:{user.id}", PAIRING_START_LIMIT, PAIRING_START_WINDOW_S)
     if not allowed:
         raise HTTPException(status_code=429,
-                            detail="Too many pairings started. Try again in a few minutes.")
+                            detail="Too many pairing codes started. Wait up to 15 minutes, then show a fresh QR code.")
     pairing = create_pairing(user.id, (payload.device_name or "Phone").strip() or "Phone")
     result = await db.execute(select(PendingPairing).where(
         PendingPairing.user_id == user.id,
@@ -419,8 +425,32 @@ async def start_pairing(payload: PairingStartIn, request: Request,
     # serving. Over plain HTTP (always, in the desktop app) showing
     # one — and putting fp= in the QR — told the phone to compare a
     # certificate warning that can never appear.
-    fingerprint = (cert_info()["fingerprint_sha256"] or "") if tls_serving() else ""
+    cert = cert_info()
+    fingerprint = (cert["fingerprint_sha256"] or "") if tls_serving() else ""
     base = _pair_url_base(request, ips)
+    # P51B117-D: TLS can be serving a certificate the phone will
+    # reject for a named reason (expired since start, Wi-Fi address
+    # changed since it was made, fingerprint unreadable). Say so
+    # beside the QR instead of letting the scan fail unexplained.
+    tls_warning = ""
+    if tls_serving():
+        state = cert.get("state")
+        if state == "expired":
+            tls_warning = ("The encrypted-LAN certificate has expired, so the phone "
+                           "browser will warn or refuse. Regenerate the certificate "
+                           "below (every device must pair again), restart Sangam, "
+                           "then scan a fresh QR.")
+        elif state in ("damaged", "unreadable") or not fingerprint:
+            tls_warning = ("Sangam is serving encrypted LAN but its certificate "
+                           "fingerprint could not be read here, so the phone warning "
+                           "cannot be checked against this page. Do not proceed on "
+                           "the phone until the certificate below loads cleanly.")
+        elif cert.get("addresses") and ips and ips[0] not in cert["addresses"]:
+            tls_warning = ("The laptop Wi-Fi address changed since this certificate "
+                           "was made, so the phone will warn the name does not match. "
+                           "Compare the fingerprint below before proceeding, or "
+                           "regenerate the certificate (every device must pair again) "
+                           "and restart Sangam.")
     fragment = f"s={pairing.secret}"
     if fingerprint:
         fragment += f"&fp={fingerprint[:12]}"
@@ -437,6 +467,7 @@ async def start_pairing(payload: PairingStartIn, request: Request,
         "payload": pair_url,  # the QR encodes this URL (was JSON pre-P7-2b)
         "fingerprint": fingerprint,
         "tls": tls_serving(),
+        "tls_warning": tls_warning,
     }
 
 
@@ -472,10 +503,18 @@ async def approve_pairing(pairing_id: str, db: AsyncSession = Depends(get_db),
     if pairing.status != "requested":
         # Approval binds to the requesting device: from pending there
         # is nobody to approve yet (the old approve-then-race window).
-        raise HTTPException(
-            status_code=409,
-            detail=f"Pairing is not awaiting approval (status: {pairing.status}). "
-                   "The phone must present the QR/code first.")
+        # P51B117-D: each state gets its own plain next step; the
+        # old "(status: expired). The phone must present the QR/code
+        # first" sent the owner to re-present a dead code.
+        detail = {
+            "pending": "The phone has not scanned the QR or typed the code yet, so there is nobody to approve. Keep this page open and approve when the phone appears here.",
+            "approved": "This pairing is already approved — the phone is signing in. If it does not finish, show a fresh QR code.",
+            "denied": "This pairing was denied. Show a fresh QR code to try again.",
+            "claimed": "This phone is already linked. It is listed under Paired devices; revoke it there if it should not have access.",
+            "expired": "This code expired (codes last 5 minutes), so it cannot be approved. Show a fresh QR code and scan that one.",
+        }.get(pairing.status,
+              "This pairing cannot be approved now. Show a fresh QR code and scan that one.")
+        raise HTTPException(status_code=409, detail=detail)
     pairing.status = "approved"
     await _persist_pairing(db, pairing)
     return pairing.public()
@@ -486,8 +525,14 @@ async def deny_pairing(pairing_id: str, db: AsyncSession = Depends(get_db),
                        user=Depends(get_current_user)):
     pairing = await _get_pairing(db, pairing_id, user.id)
     if pairing.status not in ("pending", "requested"):
-        raise HTTPException(status_code=409,
-                            detail=f"Pairing can no longer be denied (status: {pairing.status})")
+        detail = {
+            "approved": "This pairing is already approved, so it cannot be denied now. If the phone should not have access, revoke it under Paired devices once it appears there.",
+            "denied": "This pairing was already denied. Show a fresh QR code to try again.",
+            "claimed": "This phone is already linked, so the pairing cannot be denied. Revoke it under Paired devices to remove its access.",
+            "expired": "This code already expired (codes last 5 minutes), so there is nothing to deny. Show a fresh QR code if you still want to link a phone.",
+        }.get(pairing.status,
+              "This pairing cannot be denied now. Show a fresh QR code if you still want to link a phone.")
+        raise HTTPException(status_code=409, detail=detail)
     pairing.status = "denied"
     await _persist_pairing(db, pairing)
     return pairing.public()
@@ -507,7 +552,10 @@ async def request_pairing(payload: PairingPresentIn, request: Request,
         raise HTTPException(status_code=404, detail=_GENERIC_FAILURE)
     _mark_requested(pairing, payload, request)
     await _persist_pairing(db, pairing)
-    return {"pairing_id": pairing.pairing_id, "status": pairing.status}
+    # P51B117-D: the phone waiting screen can now count down to
+    # the real expiry instead of implying a fresh 5 minutes.
+    return {"pairing_id": pairing.pairing_id, "status": pairing.status,
+            "expires_at": pairing.expires_at.isoformat()}
 
 
 @public_router.post("/devices/pairing/claim")
@@ -527,7 +575,9 @@ async def claim_pairing(payload: PairingPresentIn, request: Request,
         _mark_requested(pairing, payload, request)
         await _persist_pairing(db, pairing)
         return JSONResponse(status_code=202,
-                            content={"status": "waiting", "pairing_id": pairing.pairing_id})
+                            content={"status": "waiting",
+                                     "pairing_id": pairing.pairing_id,
+                                     "expires_at": pairing.expires_at.isoformat()})
     if pairing.status != "approved":
         if pairing.status == "expired":
             await _persist_pairing(db, pairing)
@@ -727,6 +777,7 @@ async def get_cert(user=Depends(get_current_user)):
 @router.post("/devices/cert/regenerate")
 async def regenerate_cert(db: AsyncSession = Depends(get_db),
                           user=Depends(get_current_user)):
+    had_cert = cert_info().get("state") != "missing"
     try:
         # FIX15-SPEED: RSA-2048 keygen + cert write off-loop
         # (measured 57-591 ms of pure CPU on this VM).
@@ -756,8 +807,10 @@ async def regenerate_cert(db: AsyncSession = Depends(get_db),
         "devices_revoked": len(devices),
         "pairings_expired": pairings_expired,
         "warning": (
-            "Regenerating the certificate invalidated all pairings: "
-            f"{len(devices)} device(s) revoked and {pairings_expired} pending pairing(s) expired. "
+            ("Regenerating the certificate invalidated all pairings: "
+             if had_cert else
+             "Creating the certificate invalidated all pairings: ")
+            + f"{len(devices)} device(s) revoked and {pairings_expired} pending pairing(s) expired. "
             "Every device must pair again. "
             + ("The desktop app does not serve encrypted LAN, so this "
                "certificate does not encrypt pairing from the app."

@@ -113,7 +113,11 @@ def test_pair_url_fragment_secret_and_approve_requires_request(client):
                 json={"secret": secret, "device_name": "Abhishek phone"},
                 headers={"User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0)"})
     assert r.status_code == 200, r.text
-    assert r.json() == {"pairing_id": p["pairing_id"], "status": "requested"}
+    # P51B117-D: expires_at rides along so the phone waiting
+    # screen counts down to the real expiry.
+    assert r.json() == {"pairing_id": p["pairing_id"],
+                        "status": "requested",
+                        "expires_at": p["expires_at"]}
 
     listed = client.get("/api/devices/pairing", headers=h).json()["pairings"]
     mine = [x for x in listed if x["pairing_id"] == p["pairing_id"]][0]
