@@ -65,6 +65,15 @@
 # unusable Desktop folder (it used to fail the whole install
 # before registration), and the Done message only says data
 # lives in the install folder when it really is there.
+# P51B119-D audit added: other files a person left in the
+# set-aside folder are no longer deleted by the installer
+# (the uninstaller already kept and named them), a pinned
+# taskbar shortcut that already points at the installed
+# Sangam is repaired like the Start menu one (never created
+# here - pinning is your choice, and a pin pointing at
+# another copy is left alone), the shortcut read-back also
+# proves the shortcut is not a system file, and a truncated
+# file list says how many more files there are.
 # Batch 23 audit added: the log never writes through a link or
 # folder sitting at the log path, a folder/empty/link
 # uninstaller beside this installer is refused before anything
@@ -379,6 +388,21 @@ function Get-TreeBytes([string]$Dir, [string[]]$ExcludeTop = @()) {
     return $Total
 }
 
+# Remove the set-aside folder only when it is empty. Other
+# files a person left there are not Sangam data (the
+# uninstaller says so and keeps them), so restoring or
+# moving back the data pair must not delete them. Callers
+# move the data pair out first; a data item still inside is
+# reported by the copy-failure path, not here.
+function Clear-PreserveDir {
+    if (-not (Test-Path -LiteralPath $PreserveDir)) { return }
+    if (@(Get-ChildItem -LiteralPath $PreserveDir -Force).Count -eq 0) {
+        Remove-TreeItem $PreserveDir
+    } else {
+        Write-Log "WARNING: other files were left in $PreserveDir - they are not Sangam data, so they were not deleted."
+    }
+}
+
 function Get-RunningSangamIn([string]$Dir) {
     # Per-process guard: reading .Path of a Sangam run as admin
     # or by another user throws, and with ErrorActionPreference
@@ -670,11 +694,16 @@ try {
         Write-Log "Sangam is already installed - updating it. Your data is kept."
     }
     if (Test-Path -LiteralPath $InstallDir) {
-        $Replaced = @(Get-ChildItem -LiteralPath $InstallDir -Force |
-            Where-Object { $DataItems -notcontains $_.Name } |
-            Select-Object -First 20 | ForEach-Object { $_.Name })
+        $ReplacedAll = @(Get-ChildItem -LiteralPath $InstallDir -Force |
+            Where-Object { $DataItems -notcontains $_.Name })
+        $Replaced = @($ReplacedAll | Select-Object -First 20 |
+            ForEach-Object { $_.Name })
         if ($Replaced.Count -gt 0) {
-            Write-Log "Everything in the install folder except SangamData and .env will be replaced: $($Replaced -join ', ')"
+            $ReplacedMore = ""
+            if ($ReplacedAll.Count -gt $Replaced.Count) {
+                $ReplacedMore = ", and $($ReplacedAll.Count - $Replaced.Count) more"
+            }
+            Write-Log "Everything in the install folder except SangamData and .env will be replaced: $($Replaced -join ', ')$ReplacedMore"
         }
     }
 
@@ -731,7 +760,7 @@ try {
                 Move-Item -LiteralPath $Saved -Destination $Target
             }
         }
-        Remove-TreeItem $PreserveDir
+        Clear-PreserveDir
     }
 
     $MovedAside = @()
@@ -758,7 +787,7 @@ try {
         if ($Leftovers.Count -gt 0) {
             $Names = ($Leftovers | Select-Object -First 5 |
                 ForEach-Object { $_.Name }) -join ", "
-            throw "old program files could not be removed ($Names). Close Sangam and any program using those files, wait a moment for antivirus, then run this installer again"
+            throw "old program files could not be removed ($Names; $($Leftovers.Count) in all). Close Sangam and any program using those files, wait a moment for antivirus, then run this installer again"
         }
 
         # Copy the new build in. Source data is copied only when
@@ -820,12 +849,17 @@ try {
             }
         }
         if (Test-Path -LiteralPath $PreserveDir) {
-            if (@(Get-ChildItem -LiteralPath $PreserveDir -Force).Count -eq 0) {
-                Remove-TreeItem $PreserveDir
-            } else {
+            $StillAside = @($DataItems | Where-Object {
+                Test-Path -LiteralPath (Join-Path $PreserveDir $_) })
+            if ($StillAside.Count -gt 0) {
                 Write-Log "WARNING: your data could not be put back automatically."
-                Write-Log "It is safe in $PreserveDir - move SangamData and .env"
+                Write-Log "It is safe in $PreserveDir - move $($StillAside -join ' and ')"
                 Write-Log "from there into $InstallDir yourself."
+            } else {
+                # Only other files remain: they are not Sangam
+                # data and are kept, not deleted (and the
+                # warning above would have been false).
+                Clear-PreserveDir
             }
         }
         Fail "copying the program files failed: $CopyError"
@@ -840,7 +874,7 @@ try {
             Move-Item -LiteralPath $Saved -Destination $Target
         }
     }
-    if (Test-Path -LiteralPath $PreserveDir) { Remove-TreeItem $PreserveDir }
+    Clear-PreserveDir
     foreach ($Item in $MovedAside) {
         if (-not (Test-Path -LiteralPath (Join-Path $InstallDir $Item))) {
             Fail "your data item $Item could not be put back into $InstallDir. Check $PreserveDir and your backups before opening Sangam."
@@ -1057,7 +1091,8 @@ try {
                 $Check.Description -ne
                     "Sangam - your all-in-one AI workspace" -or
                 ($CheckItem.Attributes -band
-                    [System.IO.FileAttributes]::Hidden))
+                    ([System.IO.FileAttributes]::Hidden -bor
+                     [System.IO.FileAttributes]::System)))
         }
         if (-not $ShortcutOk) {
             if ($IsDesktopShortcut) {
@@ -1068,6 +1103,57 @@ try {
             Fail "the shortcut $ShortcutPath does not point at the installed Sangam ($InstalledExe)."
         }
         Write-Log "Shortcut: $ShortcutPath"
+    }
+
+    # A pinned taskbar shortcut is your choice, so it is never
+    # created here - but if one already points at the installed
+    # Sangam, repair it like the Start menu shortcut, or the
+    # taskbar would keep opening Sangam with stale arguments, a
+    # stale hotkey, a minimized window or a hidden file. A pin
+    # pointing at another copy (for example portable) is left
+    # exactly as it is, and a pin that cannot be repaired is a
+    # warning: the Start menu/Search shortcut already works.
+    $PinnedShortcut = Join-Path $env:APPDATA "Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar\Sangam.lnk"
+    if (Test-Path -LiteralPath $PinnedShortcut) {
+        try {
+            $PinnedItem = Get-Item -LiteralPath $PinnedShortcut -Force
+            if ($PinnedItem.PSIsContainer -or
+                ($PinnedItem.Attributes -band
+                 [System.IO.FileAttributes]::ReparsePoint)) {
+                Write-Log "WARNING: the pinned taskbar shortcut $PinnedShortcut is a folder or link, so it was left as it is."
+            } else {
+                $Pinned = $Shell.CreateShortcut($PinnedShortcut)
+                if ($Pinned.TargetPath -eq $InstalledExe) {
+                    if ($PinnedItem.Attributes -band
+                            ([System.IO.FileAttributes]::ReadOnly -bor
+                             [System.IO.FileAttributes]::Hidden -bor
+                             [System.IO.FileAttributes]::System)) {
+                        $PinnedItem.Attributes = $PinnedItem.Attributes -band
+                            (-bnot ([System.IO.FileAttributes]::ReadOnly -bor
+                                    [System.IO.FileAttributes]::Hidden -bor
+                                    [System.IO.FileAttributes]::System))
+                    }
+                    $Pinned.Arguments = ""
+                    $Pinned.Hotkey = ""
+                    $Pinned.WindowStyle = 1
+                    $Pinned.WorkingDirectory = $InstallDir
+                    $Pinned.IconLocation = "$InstalledExe,0"
+                    $Pinned.Description = "Sangam - your all-in-one AI workspace"
+                    $Pinned.Save()
+                    $PinnedSaved = Get-Item -LiteralPath $PinnedShortcut -Force
+                    if ($PinnedSaved.Attributes -band
+                            ([System.IO.FileAttributes]::Hidden -bor
+                             [System.IO.FileAttributes]::System)) {
+                        $PinnedSaved.Attributes = $PinnedSaved.Attributes -band
+                            (-bnot ([System.IO.FileAttributes]::Hidden -bor
+                                    [System.IO.FileAttributes]::System))
+                    }
+                    Write-Log "Pinned taskbar shortcut repaired: $PinnedShortcut"
+                }
+            }
+        } catch {
+            Write-Log "WARNING: the pinned taskbar shortcut could not be repaired ($($_.Exception.Message)). Sangam still opens from the Start menu and Windows Search; unpin and pin Sangam again if the taskbar icon does not open it."
+        }
     }
 
     # --- Register in Settings -> Apps (this user only, HKCU) ----------

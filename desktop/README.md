@@ -83,7 +83,11 @@ desktop\install\install-sangam.bat
    provides a usable Desktop folder, on the **Desktop** too —
    the installer's final message says whether a Desktop
    shortcut was really made; a Desktop shortcut that cannot
-   be made is a warning, never a failed install.
+   be made is a warning, never a failed install. A taskbar
+   shortcut you pinned yourself is never created for you, but
+   if it already points at the installed Sangam the installer
+   repairs it like the Start menu shortcut; a pin pointing at
+   another copy is left alone.
 3. Press the Windows key, type **Sangam**, and Sangam appears in
    Windows Search (the Start menu shortcut is what Search finds) —
    press Enter and it opens in its own window. The browser does
@@ -97,14 +101,19 @@ desktop\install\install-sangam.bat
    plainly and changes nothing if it is still open.
 6. **Uninstalling:** remove Sangam from Windows Settings → Apps,
    or double-click `uninstall-sangam.bat` in the install folder.
-   Uninstall removes the program, the shortcuts and the Apps
-   entry but **keeps your data** in
+   Uninstall removes the program, the shortcuts (including a
+   pinned taskbar shortcut that points at the installed
+   Sangam; a pin pointing at another copy is kept and named)
+   and the Apps entry but **keeps your data** in
    `%LOCALAPPDATA%\Programs\Sangam` unless you type `YES` when it
    asks (or pass `-RemoveData`). A set-aside data copy left by an
    interrupted install (`.sangam-preserved` beside the install
    folder) counts as your data too: it is kept and named when
    data is kept, and deleted too when you choose to delete your
-   data. Reinstalling later picks the kept data up again.
+   data. Other files you left in that set-aside folder are not
+   Sangam data and are never deleted by installing or
+   uninstalling. Reinstalling later picks the kept data up
+   again.
 
 Both windows stay open at the end so the result can be read.
 Logs: `install.log` in the install folder (or your temp folder

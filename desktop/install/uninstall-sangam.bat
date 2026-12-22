@@ -89,7 +89,8 @@ if "%RC%"=="0" (
 ) else (
   echo UNINSTALL FAILED. Read the message above first: it
   echo says what happened and what to do next. If it names
-  echo an option you typed, check its spelling.
+  echo an option you typed, check its spelling. Each
+  echo option can be given only once.
   echo If sangam-uninstall.log was saved in your %%TEMP%%
   echo folder, send that file if you need help.
 )

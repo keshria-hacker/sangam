@@ -58,6 +58,16 @@
 # uninstaller with a raw access-denied error, and when only
 # the set-aside copy exists the messages name that folder
 # instead of claiming data is kept in the install folder.
+# P51B119-D audit added: a pinned taskbar shortcut pointing
+# at the installed Sangam is removed with the other
+# shortcuts (it used to stay behind broken while Done said
+# uninstalled; a pin pointing at another copy is kept and
+# named), an unknown Desktop folder is a warning instead of
+# a clean claim, the data question only says "also" when
+# install-folder data really is there too, kept data with a
+# wrong shape (a file named SangamData, a folder named .env)
+# is not promised to work again on reinstall, and a
+# truncated leftover list says how many there are in all.
 # PositionalBinding off + a catch-all: a typo'd option or a
 # stray word used to die in PowerShell's raw parameter
 # binder before any plain sentence could run, and a stray
@@ -365,6 +375,28 @@ try {
         }
     }
     $HasData = ($DataPresent.Count + $PreserveDataPresent.Count) -gt 0
+    # Kept data only works again on reinstall when SangamData
+    # is a real folder and .env a real file - the installer
+    # refuses other shapes plainly - so the kept messages
+    # below must not promise a working restore for one.
+    $DataShapesOk = $true
+    foreach ($Base in @($InstallDir, $PreserveDir)) {
+        foreach ($Item in $DataItems) {
+            $ShapePath = Join-Path $Base $Item
+            if (-not (Test-Path -LiteralPath $ShapePath)) { continue }
+            $ShapeItem = Get-Item -LiteralPath $ShapePath -Force
+            if ($ShapeItem.Attributes -band
+                    [System.IO.FileAttributes]::ReparsePoint) {
+                $DataShapesOk = $false
+            }
+            if ($Item -eq "SangamData" -and -not $ShapeItem.PSIsContainer) {
+                $DataShapesOk = $false
+            }
+            if ($Item -eq ".env" -and $ShapeItem.PSIsContainer) {
+                $DataShapesOk = $false
+            }
+        }
+    }
     if ($HasData -and -not $RemoveData -and -not $Quiet) {
         $Redirected = $false
         try { $Redirected = [Console]::IsInputRedirected } catch { }
@@ -379,7 +411,11 @@ try {
                 Write-Host "  $InstallDir"
             }
             if ($PreserveDataPresent.Count -gt 0) {
-                Write-Host "A set-aside copy from an interrupted install is also in:"
+                if ($DataPresent.Count -gt 0) {
+                    Write-Host "A set-aside copy from an interrupted install is also in:"
+                } else {
+                    Write-Host "A set-aside copy from an interrupted install is in:"
+                }
                 Write-Host "  $PreserveDir"
             }
             $Answer = Read-Host "Delete your data too? Type YES to delete it, or just press Enter to keep it"
@@ -403,8 +439,14 @@ try {
     if (-not $RemoveData -and $PreserveDataPresent.Count -gt 0) {
         Write-Log "Keeping the set-aside data copy too, in:"
         Write-Log "  $PreserveDir"
-        Write-Log "(Reinstalling Sangam restores it; delete that folder"
-        Write-Log "yourself when you are sure you do not need it.)"
+        if ($DataShapesOk) {
+            Write-Log "(Reinstalling Sangam restores it; delete that folder"
+            Write-Log "yourself when you are sure you do not need it.)"
+        } else {
+            Write-Log "WARNING: some kept data has the wrong shape (SangamData"
+            Write-Log "must be a folder and .env a file, neither a link), so"
+            Write-Log "reinstalling will refuse it until you fix that yourself."
+        }
     }
     if ($RemoveData) {
         foreach ($Item in $DataPresent) {
@@ -454,7 +496,7 @@ try {
         if ($Leftovers.Count -gt 0) {
             $Names = ($Leftovers | Select-Object -First 5 |
                 ForEach-Object { $_.Name }) -join ", "
-            throw "some program files could not be removed ($Names), so your data was not deleted. Close Sangam and any program using those files, wait a moment for antivirus, then uninstall again from Windows Settings -> Apps"
+            throw "some program files could not be removed ($Names; $($Leftovers.Count) in all), so your data was not deleted. Close Sangam and any program using those files, wait a moment for antivirus, then uninstall again from Windows Settings -> Apps"
         }
         if ($RemoveData) {
             foreach ($Item in $DataPresent) {
@@ -495,9 +537,15 @@ try {
                 Write-Log "The program files were already gone. Your data is kept in:"
             }
             Write-Log "  $InstallDir"
-            Write-Log "($($DataPresent -join ' and ') - reinstall Sangam and it"
-            Write-Log "will use this data again, or delete the folder"
-            Write-Log "yourself when you are sure.)"
+            if ($DataShapesOk) {
+                Write-Log "($($DataPresent -join ' and ') - reinstall Sangam and it"
+                Write-Log "will use this data again, or delete the folder"
+                Write-Log "yourself when you are sure.)"
+            } else {
+                Write-Log "WARNING: some kept data has the wrong shape (SangamData"
+                Write-Log "must be a folder and .env a file, neither a link), so"
+                Write-Log "reinstalling will refuse it until you fix that yourself."
+            }
         } elseif ($RemovedChildren -gt 0) {
             Write-Log "Removed the program: $InstallDir"
         } else {
@@ -568,6 +616,53 @@ try {
             }
             Write-Log "Removed shortcut: $Shortcut"
             $DidSomething = $true
+        }
+    }
+
+    if (-not $DesktopShortcut) {
+        # Windows gave no Desktop folder, so a Desktop
+        # shortcut could not even be looked for: Done must
+        # not claim a clean uninstall over a possible
+        # leftover shortcut.
+        $script:WarningsLeft += 1
+        Write-Log "WARNING: Windows did not provide a Desktop folder, so a Desktop shortcut could not be checked or removed. If a Sangam shortcut is on your Desktop, delete it yourself."
+    }
+
+    # A pinned taskbar shortcut pointing at the installed
+    # Sangam would stay behind broken (clicking it says the
+    # program is missing) while Done said uninstalled, so it
+    # goes with the other shortcuts. A pin pointing at
+    # another copy is yours and stays, named plainly.
+    $PinnedShortcut = Join-Path $env:APPDATA "Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar\Sangam.lnk"
+    if (Test-Path -LiteralPath $PinnedShortcut) {
+        try {
+            $PinnedItem = Get-Item -LiteralPath $PinnedShortcut -Force
+            if ($PinnedItem.PSIsContainer -or
+                ($PinnedItem.Attributes -band
+                 [System.IO.FileAttributes]::ReparsePoint)) {
+                $script:WarningsLeft += 1
+                Write-Log "WARNING: $PinnedShortcut is a folder or link, so it was left as it is. Delete it yourself if you do not need it."
+            } else {
+                $PinnedShell = New-Object -ComObject WScript.Shell
+                $PinnedTarget = $PinnedShell.CreateShortcut($PinnedShortcut).TargetPath
+                if ($PinnedTarget -and
+                        (Test-WithinDir $PinnedTarget $InstallDir)) {
+                    Remove-TreeItem $PinnedShortcut
+                    if (Test-Path -LiteralPath $PinnedShortcut) {
+                        throw "the pinned taskbar shortcut could not be removed"
+                    }
+                    Write-Log "Removed the pinned taskbar shortcut: $PinnedShortcut"
+                    $DidSomething = $true
+                } elseif ($PinnedTarget) {
+                    Write-Log "Kept the pinned taskbar shortcut: it points at another copy of Sangam ($PinnedTarget), not the installed one."
+                } else {
+                    $script:WarningsLeft += 1
+                    Write-Log "WARNING: the pinned taskbar shortcut $PinnedShortcut does not say where it points, so it was left as it is. Delete it yourself if it no longer opens Sangam."
+                }
+            }
+        } catch {
+            $script:WarningsLeft += 1
+            Write-Log "WARNING: the pinned taskbar shortcut $PinnedShortcut could not be checked or removed ($($_.Exception.Message)). Delete it yourself if it no longer opens Sangam."
         }
     }
 
