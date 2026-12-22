@@ -74,7 +74,11 @@ def test_opening_chat_clears_search_and_focuses_composer_desktop():
     handler = SIDEBAR[SIDEBAR.index("var openHandler = function(e) {"):]
     block = handler[:handler.index("item.addEventListener('click', openHandler);")]
     assert "var wasSearching = Boolean(elements.searchChats?.value.trim());" in block
-    assert "renderChatHistory('');" in block
+    # P51B124-G: clearing now goes through clearSearchQuery()
+    # (clears the input, aborts the search, re-renders), and a
+    # refused open (reply streaming) keeps the filter.
+    assert "if (opened === false) return;" in block
+    assert "clearSearchQuery();" in block
     # Desktop only: phones close the drawer without a keyboard summon.
     assert "window.innerWidth > 900" in block
     assert "document.getElementById('messageInput')" in block

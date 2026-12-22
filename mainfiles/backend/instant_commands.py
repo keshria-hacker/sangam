@@ -14125,23 +14125,32 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
         # saved due-less titled with the day part; next
         # occurrence at the plain day-part hour, as above.
         _en_part101 = re.match(
-            r"(?:in\s+the\s+|this\s+)?"
+            r"((?:in\s+the|this)\s+)?"
             r"(morning|afternoon|evening|night)[:\s]+"
-            r"(?:to\s+)?(.+)$", _rest96, flags=re.IGNORECASE)
-        if _en_part101 and _en_part101.group(2).strip(" .") \
+            r"(to\s+)?(.+)$", _rest96, flags=re.IGNORECASE)
+        if _en_part101 and _en_part101.group(4).strip(" .") \
                 and not re.match(
                     r"(?:why|what|when|where|who|how|which)\b",
-                    _en_part101.group(2), flags=re.IGNORECASE):
+                    _en_part101.group(4), flags=re.IGNORECASE):
+            # P51B124-G: explicit "this evening to call" is the
+            # FIX34 day_at-today grammar (same resolution as
+            # next_at, which also rolls forward when past); the
+            # bare "this evening call" / "morning gym" forms keep
+            # next_at. This intercept runs first, so it must not
+            # swallow the "to" form as next_at.
+            _hour101 = {"morning": 9, "afternoon": 15,
+                        "evening": 18, "night": 20}[
+                            _en_part101.group(2).lower()]
+            _due101: dict[str, Any] = (
+                {"kind": "day_at", "day": "today",
+                 "hour": _hour101, "minute": 0}
+                if (_en_part101.group(1) or "").strip().lower()
+                == "this" and _en_part101.group(3)
+                else {"kind": "next_at", "hour": _hour101,
+                      "minute": 0})
             return {"command": "reminder",
-                    "title": _en_part101.group(2).strip(),
-                    "due": {"kind": "next_at",
-                            "hour": {"morning": 9,
-                                     "afternoon": 15,
-                                     "evening": 18,
-                                     "night": 20}[
-                                         _en_part101.group(1)
-                                         .lower()],
-                            "minute": 0}}
+                    "title": _en_part101.group(4).strip(),
+                    "due": _due101}
         # P51B100-B: "remind me kal subah dawai" saved 09:00
         # titled "subah dawai" — the day part is grammar.
         _kal_part100 = re.match(
