@@ -42,10 +42,13 @@ grey-on-white body text.
 
 Contrast is WCAG AA in both themes, measured from computed styles.
 A custom accent is derived/guarded so text on it stays readable,
-and accent-coloured words (links, toggles, active tabs) take
-`--accent-text` — the accent mixed toward the ink — so a pale or
-black custom accent never makes its own words unreadable
-(P51B122-I, measured 1.09–3.3:1 before).
+and every accent-coloured foreground mark — words (links, toggles,
+active tabs), icons, badges, lone state dots/bars, chart/diagram
+strokes, the typing caret — takes `--accent-text`, the accent mixed
+toward the ink, so a pale or black custom accent never makes its
+own marks invisible (P51B122-I words, P51B123-I marks; measured
+1.02–3.3:1 before). The accent itself stays the ground under
+derived `--on-accent` text (primary actions, count badges).
 
 ## Typography
 

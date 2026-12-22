@@ -109,8 +109,9 @@ def test_tab_strip_arrows_keep_focus_on_the_tab():
 
 
 def test_sidebar_resize_focus_is_visible():
-    # Was a 2px 55%-accent line (~2.2:1 on paper).
-    assert ".sidebar-resize:focus-visible::after{width:3px;background:var(--accent);}" in CSS
-    # Accent itself clears 3:1 on both grounds.
+    # Was a 2px 55%-accent line (~2.2:1 on paper). P51B123-I: the
+    # mark takes --accent-text so a pale/black custom accent keeps
+    # it visible too; the preset accent clears 3:1 on both grounds.
+    assert ".sidebar-resize:focus-visible::after{width:3px;background:var(--accent-text);}" in CSS
     assert _contrast("#8A4B12", "#F3EDE0") >= 3
     assert _contrast("#DFA66B", "#1C1A17") >= 3

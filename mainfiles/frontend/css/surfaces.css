@@ -24,7 +24,7 @@
 .memory-list{display:flex; flex-direction:column; gap:var(--space-3); max-height:280px; overflow-y:auto;}
 .memory-row{display:flex; align-items:flex-start; gap:var(--space-5); padding:var(--space-4) var(--space-5); background:var(--surface-raised); border:1px solid var(--border-soft); border-radius:var(--radius-sm);}
 .memory-row .memory-kind{font-size:var(--text-label); text-transform:uppercase; letter-spacing:.05em; padding:var(--space-1) var(--space-4); border-radius:var(--radius-pill); background:var(--surface-raised); color:var(--text-tertiary); flex-shrink:0; margin-top:var(--space-1);}
-.memory-row .memory-kind.semantic{color:var(--accent); border:1px solid rgba(var(--accent-rgb),.35);}
+.memory-row .memory-kind.semantic{color:var(--accent-text); border:1px solid rgba(var(--accent-rgb),.35);}
 .memory-row .memory-kind.procedural{color:var(--warning); border:1px solid var(--border);}
 .memory-row .memory-text{font-size:var(--text-meta); color:var(--text-secondary); flex:1; line-height:1.45;}
 .memory-row .memory-del{background:none; border:none; color:var(--text-tertiary); cursor:pointer; padding:var(--space-1) var(--space-3); font-size:var(--text-sm); flex-shrink:0;}
@@ -68,12 +68,12 @@
   text-align:left; transition:background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
 .skill-card:hover{background:var(--bg-hover); color:var(--text-primary);}
-.skill-card.selected{background:rgba(var(--accent-rgb),.1); border-color:rgba(var(--accent-rgb),.3); color:var(--accent);}
+.skill-card.selected{background:rgba(var(--accent-rgb),.1); border-color:rgba(var(--accent-rgb),.3); color:var(--accent-text);}
 .skill-card span:first-child{flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
 .skill-card span:nth-child(2){font-size:var(--text-label); color:var(--text-tertiary); white-space:nowrap;}
 .inv-auto,.inv-user,.inv-both{font-size:var(--text-label); font-weight:600; padding:var(--space-1) var(--space-3); border-radius:var(--radius-xs); white-space:nowrap;}
 .inv-auto{background:var(--success-soft); color:var(--success);}
-.inv-user{background:rgba(var(--accent-rgb),.15); color:var(--accent);}
+.inv-user{background:rgba(var(--accent-rgb),.15); color:var(--accent-text);}
 .inv-both{background:var(--warning-soft); color:var(--warning);}
 
 /* ---------- Skill packs ---------- */
@@ -241,7 +241,7 @@
 .sp-cat i{width:16px; text-align:center; color:var(--text-tertiary);}
 .sp-cat:hover{background:var(--bg-hover); color:var(--text-primary);}
 .sp-cat.active{background:var(--bg-active); color:var(--text-primary); font-weight:600;}
-.sp-cat.active i{color:var(--accent);}
+.sp-cat.active i{color:var(--accent-text);}
 .sp-cat-count{margin-left:auto; background:var(--accent); color:var(--on-accent); font-size:var(--text-label); font-weight:700; min-width:18px; height:18px; border-radius:var(--radius-pill); display:flex; align-items:center; justify-content:center; padding:0 var(--space-3);}
 /* REF-5 (D-REF-5-A1): "Most used" group heading above the category list. */
 .sp-cat-hint{font-size:var(--text-sm); color:var(--text-secondary); margin:0 0 var(--space-4);}
@@ -261,7 +261,7 @@
 .sp-setting-row{display:flex; flex-wrap:wrap; align-items:flex-start; justify-content:space-between; gap:var(--space-6) var(--space-12); padding:var(--space-8) var(--space-2); border-bottom:1px solid var(--border-soft);}
 .sp-setting-info{flex:1; min-width:0;}
 .sp-setting-label{font-size:var(--text-body); line-height:var(--space-10); font-weight:600; color:var(--text-primary); display:flex; align-items:center; gap:var(--space-4);}
-.sp-changed-dot{width:8px; height:8px; border-radius:var(--radius-pill); background:var(--accent); display:inline-block;}
+.sp-changed-dot{width:8px; height:8px; border-radius:var(--radius-pill); background:var(--accent-text); display:inline-block;}
 .sp-setting-desc{font-size:var(--text-sm); color:var(--text-secondary); margin-top:var(--space-2); line-height:1.55; max-width:56ch;}
 .sp-cat-badge{display:inline-block; font-size:var(--text-label); font-weight:600; color:var(--text-tertiary); background:var(--bg-elevated); border-radius:var(--radius-4); padding:var(--space-1) var(--space-4); margin-top:var(--space-3);}
 /* P3-45: the author display above outranks the UA [hidden] rule, so a
@@ -521,7 +521,7 @@
   background:none; border:none; border-radius:var(--radius-sm); cursor:pointer; color:var(--text-primary); font-size:var(--text-sm);}
 .create-new-menu button:hover{background:var(--bg-hover);}
 .create-new-menu button.selected{background:var(--bg-active);}
-.create-new-menu button i{width:18px; color:var(--accent);}
+.create-new-menu button i{width:18px; color:var(--accent-text);}
 /* REF-13: header inside the "+ New blank" menu stating it makes blank things. */
 .create-new-menu-head{padding:var(--space-3) var(--space-5) var(--space-4); border-bottom:1px solid var(--border); margin-bottom:var(--space-3);}
 /* REF-13: job statement under Create tablist; editor hint above source. */
@@ -558,7 +558,7 @@
 .change-review-card[data-decision="undo"]{opacity:.65;}
 .change-review-card-head{display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-3);}
 .change-review-card-head strong{margin-inline-end:auto; font-size:var(--text-meta);}
-.change-review-card-head [aria-pressed="true"]{border-color:var(--accent); color:var(--accent);}
+.change-review-card-head [aria-pressed="true"]{border-color:var(--accent); color:var(--accent-text);}
 .change-review-text{margin:var(--space-3) 0 0; line-height:1.7; overflow-wrap:anywhere; white-space:pre-wrap;}
 .change-review-text ins{background:var(--success-soft); color:var(--success); text-decoration:underline; border-radius:2px;}
 .change-review-text del{background:var(--danger-soft); color:var(--danger-strong); text-decoration:line-through; border-radius:2px;}
@@ -634,7 +634,7 @@
 .create-diagram-text ul{padding-inline-start:var(--space-12);}
 .chart-save-actions{display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-4); margin-block-start:var(--space-4);}
 .create-diagram-svg{display:block; min-width:100%; max-width:none; height:auto;}
-.cd-node{fill:var(--bg-elevated); stroke:var(--accent); stroke-width:1.5;}
+.cd-node{fill:var(--bg-elevated); stroke:var(--accent-text); stroke-width:1.5;}
 .cd-label{fill:var(--text-primary); font-size:var(--text-meta); font-weight:600;}
 .cd-edge{fill:none; stroke:var(--text-tertiary); stroke-width:1.5;}
 .cd-arrow-head{fill:var(--text-tertiary);}
@@ -723,7 +723,7 @@
 .sheet-active{box-shadow:inset 0 0 0 2px var(--accent);}
 .sheet-cell:focus-visible{box-shadow:inset 0 0 0 2px var(--accent), inset 0 0 0 4px var(--focus-ring);}
 .sheet-fill-handle{position:absolute; right:-1px; bottom:-1px; width:9px; height:9px;
-  background:var(--accent); border:1px solid var(--surface-raised); cursor:crosshair; z-index:var(--z-raised-2);}
+  background:var(--accent-text); border:1px solid var(--surface-raised); cursor:crosshair; z-index:var(--z-raised-2);}
 .sheet-cell-editor{width:100%; height:100%; box-sizing:border-box; border:none; outline:2px solid var(--focus-ring);
   outline-offset:-2px; padding:var(--space-2) var(--space-4); font:inherit;
   background:var(--input-bg); color:var(--text-primary);}
@@ -1618,7 +1618,7 @@ details.sg-panel-collapse > summary,
   display:block;-webkit-line-clamp:unset;line-clamp:unset;overflow:visible;}
 .sg-more-btn{align-self:flex-start;min-height:40px;padding:var(--space-2) var(--space-4);
   margin-top:calc(-1 * var(--space-2));border:none;background:transparent;
-  color:var(--accent);font-size:var(--text-sm);font-weight:600;cursor:pointer;
+  color:var(--accent-text);font-size:var(--text-sm);font-weight:600;cursor:pointer;
   border-radius:var(--radius-sm);text-align:start;}
 .sg-more-btn:hover{background:var(--bg-hover);}
 
@@ -1895,7 +1895,7 @@ body[data-reduce-motion] .icon-btn.recording{animation:none;}
   outline-offset:1px;border-radius:var(--radius-sm);}
 .tool-call details[open]>summary,.tool-call[open]>summary{
   color:var(--text-secondary);}
-.composer-textarea{caret-color:var(--accent);}
+.composer-textarea{caret-color:var(--accent-text);}
 .composer-textarea::selection,.msg-content::selection{
   background:rgba(var(--accent-rgb),.28);}
 .file-chip-remove:focus-visible{outline:2px solid var(--focus-ring);

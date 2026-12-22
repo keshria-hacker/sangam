@@ -43,7 +43,7 @@ def read(rel):
 
 
 def test_desktop_targets_at_least_36():
-    assert "color:var(--accent); min-height:36px;" in CSS  # Show details
+    assert "color:var(--accent-text); min-height:36px;" in CSS  # Show details (P51B122-I)
     assert ".poster-swatch{width:2.25rem; height:2.25rem;" in CSS
     assert ".poster-layer-btn{width:36px; height:36px; min-width:36px;" in CSS
     assert ".calendar-daynum{min-width:36px; min-height:36px;" in CSS
