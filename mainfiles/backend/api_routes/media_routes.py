@@ -84,6 +84,284 @@ def _image_damage_message(contents: bytes, extension: str) -> str | None:
     return None
 
 
+# --- P51B109-F: audio/video content check (import + upload) ---------------
+# Import checked only the claimed name/type for audio/video, so plain
+# text renamed .mp3/.mp4 imported with success and then failed in
+# every player/tool (probed: all 9 audio/video kinds). Upload relied
+# on libmagic, which is absent on a plain Windows install. This is a
+# pure-Python container-structure check — no ffmpeg/libmagic needed:
+# the header must match the kind its name says AND the structure must
+# be complete enough to play (a header-only truncated file is
+# "damaged", not imported). It is not a full decode; a file with a
+# sound container and corrupt frames can still fail later, honestly.
+
+def _av_wrong_kind(kind: str) -> str:
+    return (f"This file does not look like the {kind} kind "
+            "its name says. Choose the original "
+            f"{kind} file, then try again.")
+
+
+def _av_damaged(kind: str) -> str:
+    return (f"This {kind} file is damaged and cannot be "
+            f"played. Please choose the {kind} again, or "
+            "a different copy of it.")
+
+
+def _mp3_frame_len(data: bytes, at: int) -> int | None:
+    """Length of one MPEG audio frame at ``at``, or None."""
+    if at + 4 > len(data) or data[at] != 0xFF or data[at + 1] & 0xE0 != 0xE0:
+        return None
+    version = (data[at + 1] >> 3) & 0x3  # 3=MPEG1 2=MPEG2 0=MPEG2.5
+    layer = (data[at + 1] >> 1) & 0x3    # 1=Layer III 2=II 3=I
+    if version == 1 or layer == 0:
+        return None
+    bitrate_idx = data[at + 2] >> 4
+    rate_idx = (data[at + 2] >> 2) & 0x3
+    if bitrate_idx in (0, 15) or rate_idx == 3:
+        return None
+    # kbps tables [MPEG1][layer], [MPEG2/2.5][layer]; index 1..14.
+    tables = {
+        (3, 3): (32, 64, 96, 128, 160, 192, 224, 256, 288, 320, 352, 384, 416, 448),
+        (3, 2): (32, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384),
+        (3, 1): (32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320),
+        (2, 3): (32, 48, 56, 64, 80, 96, 112, 128, 144, 160, 176, 192, 224, 256),
+        (0, 3): (32, 48, 56, 64, 80, 96, 112, 128, 144, 160, 176, 192, 224, 256),
+        (2, 2): (8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160),
+        (0, 2): (8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160),
+        (2, 1): (8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160),
+        (0, 1): (8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160),
+    }
+    rates = {3: (44100, 48000, 32000), 2: (22050, 24000, 16000),
+             0: (11025, 12000, 8000)}[version]
+    kbps = tables[(version, layer)][bitrate_idx - 1]
+    padding = (data[at + 2] >> 1) & 0x1
+    if layer == 3:  # Layer I
+        return ((12 * kbps * 1000 // rates[rate_idx]) + padding) * 4
+    coeff = 144 if (version == 3 or layer == 2) else 72
+    return coeff * kbps * 1000 // rates[rate_idx] + padding
+
+
+def _check_mp3(data: bytes) -> str | None:
+    at = 0
+    if data.startswith(b"ID3"):
+        if len(data) < 10 or data[3] == 0xFF or data[4] == 0xFF \
+                or any(b & 0x80 for b in data[6:10]):
+            return _av_damaged("audio")
+        size = 0
+        for b in data[6:10]:  # syncsafe size
+            size = (size << 7) | b
+        at = 10 + size + (10 if data[5] & 0x10 else 0)  # footer flag
+        if at >= len(data):
+            return _av_damaged("audio")  # tag with no sound after it
+    frame = _mp3_frame_len(data, at)
+    if frame is None:
+        return _av_wrong_kind("audio") if at == 0 else _av_damaged("audio")
+    if at + frame > len(data):
+        return _av_damaged("audio")  # first frame cut off
+    return None
+
+
+def _check_wav(data: bytes) -> str | None:
+    if len(data) < 12 or data[:4] not in (b"RIFF", b"RF64") \
+            or data[8:12] != b"WAVE":
+        return _av_wrong_kind("audio")
+    at, have_fmt, have_data = 12, False, False
+    while at + 8 <= len(data):
+        chunk, size = data[at:at + 4], int.from_bytes(data[at + 4:at + 8], "little")
+        body = at + 8
+        if chunk == b"fmt ":
+            if size < 16 or body + 16 > len(data):
+                return _av_damaged("audio")
+            have_fmt = True
+        elif chunk == b"data":
+            have_data = True
+            # Streaming writers leave 0xFFFFFFFF; the sound then
+            # runs to the end of the file.
+            if size != 0xFFFFFFFF and body + size > len(data):
+                return _av_damaged("audio")
+            break
+        if size == 0xFFFFFFFF:
+            break
+        at = body + size + (size & 1)
+    if not (have_fmt and have_data):
+        return _av_damaged("audio")
+    return None
+
+
+_OGG_CRC_TABLE = []
+for _i in range(256):
+    _r = _i << 24
+    for _ in range(8):
+        _r = ((_r << 1) ^ 0x04C11DB7) & 0xFFFFFFFF if _r & 0x80000000 \
+            else (_r << 1) & 0xFFFFFFFF
+    _OGG_CRC_TABLE.append(_r)
+
+
+def _check_ogg(data: bytes) -> str | None:  # noqa: PLR0911 — one return per damaged shape
+    if not data.startswith(b"OggS") or len(data) < 27 or data[4] != 0:
+        return _av_wrong_kind("audio")
+    segments = data[26]
+    if 27 + segments > len(data):
+        return _av_damaged("audio")
+    page_len = 27 + segments + sum(data[27:27 + segments])
+    if page_len > len(data):
+        return _av_damaged("audio")
+    crc = 0
+    page = bytearray(data[:page_len])
+    page[22:26] = b"\x00\x00\x00\x00"
+    for b in page:
+        crc = ((crc << 8) & 0xFFFFFFFF) ^ _OGG_CRC_TABLE[((crc >> 24) ^ b) & 0xFF]
+    if crc != int.from_bytes(data[22:26], "little"):
+        return _av_damaged("audio")
+    first_packet = data[27 + segments:page_len]
+    if not first_packet.startswith(
+            (b"\x01vorbis", b"OpusHead", b"\x7fFLAC", b"Speex   ",
+             b"\x80theora")):
+        return _av_wrong_kind("audio")
+    if page_len >= len(data):
+        return _av_damaged("audio")  # header page, no sound after it
+    return None
+
+
+def _check_flac(data: bytes) -> str | None:
+    if not data.startswith(b"fLaC"):
+        return _av_wrong_kind("audio")
+    at = 4
+    while True:
+        if at + 4 > len(data):
+            return _av_damaged("audio")
+        last, block_type = data[at] & 0x80, data[at] & 0x7F
+        size = int.from_bytes(data[at + 1:at + 4], "big")
+        if at == 4 and (block_type != 0 or size != 34):
+            return _av_damaged("audio")  # first block is STREAMINFO
+        at += 4 + size
+        if at > len(data):
+            return _av_damaged("audio")
+        if last:
+            break
+    # A sound frame follows the metadata (sync 0xFFF8/0xFFF9).
+    if at + 2 > len(data) or data[at] != 0xFF or data[at + 1] & 0xFE != 0xF8:
+        return _av_damaged("audio")
+    return None
+
+
+_MP4_BRANDS = {b"isom", b"iso2", b"iso3", b"iso4", b"iso5", b"iso6",
+               b"mp41", b"mp42", b"avc1", b"dash", b"M4V ", b"M4VH",
+               b"M4VP", b"mp4v", b"F4V ", b"F4P "}
+_M4A_BRANDS = {b"M4A ", b"M4B ", b"M4P ", b"mp42", b"isom", b"iso2",
+               b"dash", b"F4A ", b"F4B "}
+
+
+def _check_bmff(data: bytes, extension: str, kind: str) -> str | None:  # noqa: PLR0911 — one return per damaged shape
+    brands = {"mp4": _MP4_BRANDS, "mov": _MP4_BRANDS | {b"qt  "},
+              "m4a": _M4A_BRANDS}[extension]
+    at, boxes, brand_ok = 0, [], False
+    while at + 8 <= len(data) and len(boxes) < 64:
+        size = int.from_bytes(data[at:at + 4], "big")
+        box = data[at + 4:at + 8]
+        header = 8
+        if size == 1:  # 64-bit largesize
+            if at + 16 > len(data):
+                return _av_damaged(kind)
+            size = int.from_bytes(data[at + 8:at + 16], "big")
+            header = 16
+        elif size == 0:  # box runs to end of file
+            size = len(data) - at
+        if size < header or at + size > len(data):
+            # A recognisable first box cut off is damaged, not
+            # wrong-kind; unrecognisable bytes are wrong-kind.
+            if boxes or data[4:8] in (b"ftyp", b"styp", b"moov",
+                                      b"mdat", b"free", b"wide"):
+                return _av_damaged(kind)
+            return _av_wrong_kind(kind)
+        if box in (b"ftyp", b"styp") and len(boxes) < 3:
+            if size < header + 4:
+                return _av_damaged(kind)
+            brand_ok = data[at + header:at + header + 4] in brands
+            if not brand_ok:
+                return _av_wrong_kind(kind)
+        boxes.append(box)
+        at += size
+    if not brand_ok:
+        return _av_wrong_kind(kind)
+    if b"moov" not in boxes or not ({b"mdat", b"moof"} & set(boxes)):
+        return _av_damaged(kind)  # header only / cut off before play
+    return None
+
+
+def _ebml_vint(data: bytes, at: int) -> tuple[int, int] | None:
+    """(value with marker bits kept, width) for an EBML vint."""
+    if at >= len(data) or data[at] == 0:
+        return None
+    width = 1
+    mask = 0x80
+    while not data[at] & mask:
+        width += 1
+        mask >>= 1
+        if width > 8:
+            return None
+    if at + width > len(data):
+        return None
+    return int.from_bytes(data[at:at + width], "big"), width
+
+
+def _check_ebml(data: bytes, extension: str, kind: str) -> str | None:  # noqa: PLR0911 — one return per damaged shape
+    if not data.startswith(b"\x1a\x45\xdf\xa3"):
+        return _av_wrong_kind(kind)
+    size = _ebml_vint(data, 4)
+    if size is None:
+        return _av_damaged(kind)
+    value, width = size
+    header_len = value & ((1 << (7 * width)) - 1)
+    end = 4 + width + header_len
+    if header_len == (1 << (7 * width)) - 1 or end > len(data):
+        return _av_damaged(kind)
+    want = b"webm" if extension == "webm" else b"matroska"
+    at = 4 + width
+    while at < end:
+        element = _ebml_vint(data, at)
+        if element is None:
+            return _av_damaged(kind)
+        elem_id, id_width = element
+        elem_size = _ebml_vint(data, at + id_width)
+        if elem_size is None:
+            return _av_damaged(kind)
+        raw, size_width = elem_size
+        length = raw & ((1 << (7 * size_width)) - 1)
+        body = at + id_width + size_width
+        if body + length > end:
+            return _av_damaged(kind)
+        if elem_id == 0x4282:  # DocType
+            if data[body:body + length] != want:
+                return _av_wrong_kind(kind)
+            if end >= len(data):
+                return _av_damaged(kind)  # header only, nothing to play
+            return None
+        at = body + length
+    return _av_damaged(kind)
+
+
+def _av_damage_message(contents: bytes, extension: str) -> str | None:  # noqa: PLR0911 — one return per damaged shape
+    """Plain verdict for audio/video that cannot be played, or None.
+
+    Shared by upload and media import (P51B109-F), like
+    ``_image_damage_message`` for pictures (P51B108-F).
+    """
+    kind = ALLOWED_MEDIA.get(extension, (None, []))[0]
+    if extension == "mp3":
+        return _check_mp3(contents)
+    if extension == "wav":
+        return _check_wav(contents)
+    if extension == "ogg":
+        return _check_ogg(contents)
+    if extension == "flac":
+        return _check_flac(contents)
+    if extension in ("mp4", "mov", "m4a"):
+        return _check_bmff(contents, extension, kind or "video")
+    if extension in ("mkv", "webm"):
+        return _check_ebml(contents, extension, kind or "video")
+    return None
+
 @router.post("/media/upload", response_model=MediaAttachment)
 async def upload_media(request: Request, file: UploadFile, current_user=Depends(get_current_user)):
     """Upload an image, audio, or video (mp4) file; returns a MediaAttachment.
@@ -96,13 +374,18 @@ async def upload_media(request: Request, file: UploadFile, current_user=Depends(
     ``validate_upload_file`` pipeline (REF-11, D-REF-11-A6) — the same
     file gets the same verdict as POST /files.
     """
-    def _image_header_check(contents: bytes, extension: str) -> str | None:
-        # Images get the fast header check first (it already 415s a
-        # text file renamed .png); the shared magic-byte check runs
-        # after it for every kind, including audio/video.
+    def _media_content_check(contents: bytes, extension: str) -> str | None:
+        # Every kind gets its content check first (a text file
+        # renamed .png/.mp3/.mp4 is refused in plain words); the
+        # shared magic-byte check runs after it where libmagic
+        # exists. P51B109-F: audio/video had no check of their
+        # own, so on a machine without libmagic (plain Windows)
+        # garbage audio/video uploaded with success.
         kind = ALLOWED_MEDIA.get(extension, (None, []))[0]
         if kind == "image":
             return _image_damage_message(contents, extension)
+        if kind in ("audio", "video"):
+            return _av_damage_message(contents, extension)
         return None
 
     filename, extension, contents, detected_mime = await validate_upload_file(
@@ -110,7 +393,7 @@ async def upload_media(request: Request, file: UploadFile, current_user=Depends(
         allowed_extensions=set(ALLOWED_MEDIA),
         allowed_mimes={ext: mimes for ext, (_kind, mimes) in ALLOWED_MEDIA.items()},
         surface="Media", kind="media", max_mb=settings.MAX_UPLOAD_SIZE_MB,
-        reject_empty=True, content_check=_image_header_check,
+        reject_empty=True, content_check=_media_content_check,
     )
     kind, allowed_mimes = ALLOWED_MEDIA[extension]
 
@@ -259,7 +542,7 @@ async def import_media(payload: MediaImportIn, current_user=Depends(get_current_
     plain attachment ("recipe unknown"); unknown top-level recipe
     fields are dropped by the schema, the ``parameters`` dict is
     preserved verbatim. The bytes are validated exactly like an
-    upload (extension/mime allowlist + image header check).
+    upload (extension/mime allowlist + content check).
     """
     # FIX15-SPEED: refuse by encoded length BEFORE decoding — the
     # old shape decoded an unbounded string whole (a second full
@@ -289,8 +572,14 @@ async def import_media(payload: MediaImportIn, current_user=Depends(get_current_
         raise HTTPException(status_code=422, detail="That media bundle does not match the file it carries, so it cannot be trusted. Export it again, then import the new bundle. Nothing was imported.")
     if allowed[0] == "image":
         damage = await run_in_threadpool(_image_damage_message, data, extension)
-        if damage is not None:
-            raise HTTPException(status_code=422, detail=damage + " Nothing was imported.")
+    elif allowed[0] in ("audio", "video"):
+        # P51B109-F: audio/video import checked name/type only, so
+        # plain text renamed .mp3/.mp4 imported with success.
+        damage = await run_in_threadpool(_av_damage_message, data, extension)
+    else:
+        damage = None
+    if damage is not None:
+        raise HTTPException(status_code=422, detail=damage + " Nothing was imported.")
     recipe = recipe_from_dict(meta.get("recipe"))
     attachment = await run_in_threadpool(
         save_media_file, data, safe_name, mime_type, owner_id=current_user.id, recipe=recipe,
