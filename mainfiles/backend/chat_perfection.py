@@ -45,10 +45,14 @@ def push_version(generation: dict, *, content: str, model: str | None,
     version (newest last, capped). Empty/duplicate content is not kept."""
     out = dict(generation)
     versions = message_versions(out)
+    # P51B100-A: dedupe against the stored (truncated) form — a
+    # >100k reply compared in full never matched its kept version,
+    # so the same outgoing text was kept again and again.
+    stored = content[:MAX_VERSION_CHARS] if content else ""
     if content and content.strip() and not (
-            versions and versions[-1].get("content") == content):
+            versions and versions[-1].get("content") == stored):
         versions.append({
-            "content": content[:MAX_VERSION_CHARS],
+            "content": stored,
             "model": model,
             "reason": reason,  # "regenerated" | "edited" | "restored"
             "at": datetime.now(UTC).isoformat(),
@@ -114,13 +118,37 @@ def _fence_blocks(content: str) -> list[tuple[int, int, str]]:
 
 def replace_code_block(content: str, index: int, new_code: str) -> str | None:
     """Replace the ``index``-th fenced code block's body, keeping its
-    fence + language. Returns None when there is no such block."""
+    language. Returns None when there is no such block.
+
+    P51B100-A: when the new body itself contains a fence line (a
+    markdown example, say), keeping the old fence let that line
+    close the block early — the rest escaped as prose, phantom
+    blocks appeared, and the next edit hit the wrong block. The
+    fence is lengthened past the longest same-character fence run
+    in the body (CommonMark), so the body stays one block."""
     blocks = _fence_blocks(content)
     if index < 0 or index >= len(blocks):
         return None
     start, end, _lang = blocks[index]
     lines = content.split("\n")
     body = new_code.rstrip("\n").split("\n") if new_code.strip() else [""]
+    opening = _FENCE_RE.match(lines[start])
+    if opening is not None:
+        fence = opening.group(2)
+        longest = 0
+        for line in body:
+            run = re.match(rf"^\s{{0,3}}({re.escape(fence[0])}{{3,}})", line)
+            if run:
+                longest = max(longest, len(run.group(1)))
+        if longest >= len(fence):
+            longer = fence[0] * (longest + 1)
+            indent = opening.group(1)
+            suffix = lines[start][len(indent) + len(fence):]
+            closing = _FENCE_RE.match(lines[end])
+            close_indent = closing.group(1) if closing else ""
+            lines = (lines[:start] + [indent + longer + suffix] + body
+                     + [close_indent + longer] + lines[end + 1:])
+            return "\n".join(lines)
     return "\n".join(lines[:start + 1] + body + lines[end:])
 
 

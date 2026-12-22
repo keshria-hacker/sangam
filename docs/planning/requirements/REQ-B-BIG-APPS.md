@@ -6,6 +6,19 @@
 
 **Honesty rule used throughout:** "Have" = exists in Sangam *and* is proven usable. "Partial" = code exists but quality, live-provider proof, or customer-laptop proof is missing — where Sangam is worse than the big apps, this document says so plainly. A green test count is not treated as proof the customer experience is good.
 
+> **B100 chunk re-audit addendum (2026-12-22):** rows A1–B6
+> (chat heart + composer, 16 rows) re-checked against code at
+> base `24bbb36f0`. Result: **have 1 (B6), partial 15,
+> missing 0** — streaming/Thinking/duration/stop-continue/
+> temporary/background and the composer surfaces all exist in
+> code now (the 2026-12-17 "worse: no streaming, Thinking not
+> expandable" wording below is dated history), but the owner's
+> retests (2026-12-20 desktop+chat working, not perfect;
+> 2026-12-21 browser perfect, Windows build failed) do not yet
+> prove big-app parity, so they stay Partial honestly. Rows
+> C–J (43 rows) not yet re-audited row-by-row. Record:
+> `docs/planning/phase51/P51B100-A.md`.
+>
 > **Phase 51 status addendum (2026-12-17):** 94 tools / 1,352 routes / 30 feature tabs; counts 729/4/0; owner retest pending; phases stopped for now — fix-and-perfect only.
 
 > **Phase 50 status addendum (2026-12-17, P51-DOCS):** Phase 50 landed in code: UI43 chat parity (collapsed Thinking defers render, message-action honesty, `messageActionLabels`) and Jarvis telling/night tools — none claimed fixed for the owner until his retest. Desktop app stays gated; realtime voice (SG-0676) and live-provider legs (SG-0184/SG-0189) stay Partial/open. Measured Phase 50 close shape: 90 tools / 1,352 routes / 30 feature tabs / 37 surfaces / 180 settings; counts 729/4/0; owner laptop/phone retest pending, Phase 44 pushed `805c5ee4`, Phase 45–50 local only. Current landed status is the build order in `README.md` in this folder; the audit and Phase 49 addendum below are kept as dated history, not rewritten.
@@ -127,26 +140,26 @@ Status: ✅ Have (proven) · 🟡 Partial (exists, worse/unproven) · ❌ Missin
 ### A. Chat heart — streaming, thinking, activity (P0)
 | # | Requirement (customer words) | Seen in | Sangam | Pri |
 |---|---|---|---|---|
-| A1 | "Words appear as it writes, like typing — never wait 30s then dump the whole answer." Token-by-token streaming for every provider incl. local models; first token fast. | All 8 | 🟡 **Worse:** Phase 44 laptop retest = full message at once after ~29.9s. Streaming code/routes exist (`chat_stream_routes`) but not proven end-to-end on his copy/providers. | P0 |
-| A2 | "One calm 'Thinking…' line; click it, it expands and shows what it's actually doing." Single expandable activity block: real tool calls, searches, file reads, reasoning summary — never fake reasoning, never double animation. | Claude, ChatGPT, DeepSeek, Muse | 🟡 **Worse:** Thinking not expandable + double animation on his retest. | P0 |
-| A3 | "Show how long it thought / worked" (duration chip) and collapse neatly when done. | ChatGPT, DeepSeek, Grok | 🟡 Partial at best; not customer-proven. | P0 |
-| A4 | Stop button that truly stops, keeps partial answer, offers Continue. Steer/queue a follow-up while it works. | All; DeepSeek best stop/continue | 🟡 Exists in code paths; behaviour vs benchmark unproven. | P0 |
-| A5 | No layout jump while streaming: stable markdown, code blocks, tables render progressively; autoscroll that doesn't fight the user. | ChatGPT, Claude, Grok | 🟡 Autoscroll/response controller exist; jank/space complaints say not yet at bar. | P0 |
-| A6 | Tight message layout — answer takes the space it needs, no wasted vertical padding, no broken avatar/icon. | All | 🟡 **Worse:** "too much space", broken avatar icon (Phase 44 photos). | P0 |
-| A7 | Tool/search activity inline with citations I can click; sources listed honestly. | ChatGPT, Claude, Gemini, Copilot | 🟡 Research/citation code exists; live quality unproven (live-provider partials SG-0184/0189). | P1 |
-| A8 | Edit my message / regenerate / branch a conversation without losing the original. | ChatGPT, Claude, DeepSeek | 🟡 Chat depth routes exist; parity unproven. | P1 |
-| A9 | Temporary/private chat that doesn't save or learn. | ChatGPT, Gemini | 🟡 Verify; not customer-proven. | P2 |
-| A10 | Background work shows somewhere: sidebar spinner + live step, notification when done, resume after closing. | Muse, Codex, ChatGPT Work | 🟡 Runs/notifications exist; unified live-state surface unproven. Most big apps are weak here too — chance to beat them. | P1 |
+| A1 | "Words appear as it writes, like typing — never wait 30s then dump the whole answer." Token-by-token streaming for every provider incl. local models; first token fast. | All 8 | 🟡 **Worse:** Phase 44 laptop retest = full message at once after ~29.9s. Streaming code/routes exist (`chat_stream_routes`) but not proven end-to-end on his copy/providers. Re-audited 2026-12-22 (B100): partial stands, better than dated text: SSE token streaming in `chat_stream_routes.py` (saved + temporary lanes, heartbeat/idle cap); owner parity unproven. | P0 |
+| A2 | "One calm 'Thinking…' line; click it, it expands and shows what it's actually doing." Single expandable activity block: real tool calls, searches, file reads, reasoning summary — never fake reasoning, never double animation. | Claude, ChatGPT, DeepSeek, Muse | 🟡 **Worse:** Thinking not expandable + double animation on his retest. Re-audited 2026-12-22 (B100): partial stands, better than dated text: expandable Thinking with real reasoning/tool activity (`message_view.js`, `chat.js`); no fake reasoning; owner parity unproven. | P0 |
+| A3 | "Show how long it thought / worked" (duration chip) and collapse neatly when done. | ChatGPT, DeepSeek, Grok | 🟡 Partial at best; not customer-proven. Re-audited 2026-12-22 (B100): partial stands: "Thought for Xs" settle line in `message_view.js`; duration honesty vs benchmark unproven on owner copy. | P0 |
+| A4 | Stop button that truly stops, keeps partial answer, offers Continue. Steer/queue a follow-up while it works. | All; DeepSeek best stop/continue | 🟡 Exists in code paths; behaviour vs benchmark unproven. Re-audited 2026-12-22 (B100): partial stands: stop/Continue + steer/queue (`chat_depth.py`, background-turn steer/cancel routes); plain lane steers at first honest boundary, not mid-token. | P0 |
+| A5 | No layout jump while streaming: stable markdown, code blocks, tables render progressively; autoscroll that doesn't fight the user. | ChatGPT, Claude, Grok | 🟡 Autoscroll/response controller exist; jank/space complaints say not yet at bar. Re-audited 2026-12-22 (B100): partial stands: progressive render + autoscroll controls in `chat.js`; jank on owner laptop unproven. | P0 |
+| A6 | Tight message layout — answer takes the space it needs, no wasted vertical padding, no broken avatar/icon. | All | 🟡 **Worse:** "too much space", broken avatar icon (Phase 44 photos). Re-audited 2026-12-22 (B100): partial stands: tight layout/avatar validation (`chat_perfection.validate_avatar`); owner judged not perfect 2026-12-20. | P0 |
+| A7 | Tool/search activity inline with citations I can click; sources listed honestly. | ChatGPT, Claude, Gemini, Copilot | 🟡 Research/citation code exists; live quality unproven (live-provider partials SG-0184/0189). Re-audited 2026-12-22 (B100): partial stands: citation/source plumbing in `chat_stream_routes.py`; live-provider quality still SG-0184/SG-0189 Partial. | P1 |
+| A8 | Edit my message / regenerate / branch a conversation without losing the original. | ChatGPT, Claude, DeepSeek | 🟡 Chat depth routes exist; parity unproven. Re-audited 2026-12-22 (B100): partial stands: edit/regenerate keeps versions (`chat_perfection.py`, B100 fence-body fix), fork tree (`chat_depth_routes.py` /tree); parity unproven. | P1 |
+| A9 | Temporary/private chat that doesn't save or learn. | ChatGPT, Gemini | 🟡 Verify; not customer-proven. Re-audited 2026-12-22 (B100): partial stands: temporary no-save stream persists nothing and never extracts memory, but text-only by design (attachments refused plainly). | P2 |
+| A10 | Background work shows somewhere: sidebar spinner + live step, notification when done, resume after closing. | Muse, Codex, ChatGPT Work | 🟡 Runs/notifications exist; unified live-state surface unproven. Most big apps are weak here too — chance to beat them. Re-audited 2026-12-22 (B100): partial stands: background turns queue/steer/cancel + notification inbox (`chat_depth.py`); unified live-state surface unproven. | P1 |
 
 ### B. Composer (P0/P1)
 | # | Requirement | Seen in | Sangam | Pri |
 |---|---|---|---|---|
-| B1 | "One clean box." Type, attach, mic, send — everything else behind one `+`/More. Compact height, grows as I type. | All (DeepSeek simplest) | 🟡 **Worse:** cluttered chat box on retest (88px compact composer landed Phase 39, still judged cluttered Phase 44). | P0 |
-| B2 | Model picker in plain words (Fast / Smart / Deep + which model), effort/thinking toggle in the box. | ChatGPT, Claude, Copilot, DeepSeek | 🟡 Plain model rows landed; Auto fallback to working local model landed Phase 39; polish unproven. | P0 |
-| B3 | Attach files/images by button, drag-drop, paste; see thumbnails; remove before send; draft never lost on failure/reload. | All | ✅/🟡 Draft-preservation is a standing Sangam rule; attachment UX parity unproven. | P1 |
-| B4 | `@` mention files/projects/connectors; `/` commands for skills/tools. | Gemini, Copilot, Codex, Muse | 🟡 Palette/skills exist; in-composer parity unproven. | P1 |
-| B5 | Dictation (speak → editable text) separate from voice conversation. | Copilot, ChatGPT, Claude | 🟡 Voice tab exists; composer dictation quality unproven. | P1 |
-| B6 | Enter sends, Shift+Enter new line, IME-safe, keyboard shortcuts shown. | All | 🟡 Assume present; verify in chat-experience pass. | P2 |
+| B1 | "One clean box." Type, attach, mic, send — everything else behind one `+`/More. Compact height, grows as I type. | All (DeepSeek simplest) | 🟡 **Worse:** cluttered chat box on retest (88px compact composer landed Phase 39, still judged cluttered Phase 44). Re-audited 2026-12-22 (B100): partial stands: composer exists with More/popovers, still two-row/busier than ChatGPT single row per owner record. | P0 |
+| B2 | Model picker in plain words (Fast / Smart / Deep + which model), effort/thinking toggle in the box. | ChatGPT, Claude, Copilot, DeepSeek | 🟡 Plain model rows landed; Auto fallback to working local model landed Phase 39; polish unproven. Re-audited 2026-12-22 (B100): partial stands: plain model picker + effort/reasoning in composer popovers; polish unproven. | P0 |
+| B3 | Attach files/images by button, drag-drop, paste; see thumbnails; remove before send; draft never lost on failure/reload. | All | ✅/🟡 Draft-preservation is a standing Sangam rule; attachment UX parity unproven. Re-audited 2026-12-22 (B100): partial stands: attach/drag/paste + draft-preservation rule in `chat.js`; attachment parity unproven. | P1 |
+| B4 | `@` mention files/projects/connectors; `/` commands for skills/tools. | Gemini, Copilot, Codex, Muse | 🟡 Palette/skills exist; in-composer parity unproven. Re-audited 2026-12-22 (B100): partial stands: slash/triggers composer modules (`composer/slash.js`, `triggers.js`); `@` connector parity unproven. | P1 |
+| B5 | Dictation (speak → editable text) separate from voice conversation. | Copilot, ChatGPT, Claude | 🟡 Voice tab exists; composer dictation quality unproven. Re-audited 2026-12-22 (B100): partial stands: visible mic + dictation-to-text separate from voice conversation; quality unproven. | P1 |
+| B6 | Enter sends, Shift+Enter new line, IME-safe, keyboard shortcuts shown. | All | ✅ Have (B100 verified; dated text: assume present; verify in chat-experience pass. Re-audited 2026-12-22 (B100): have: Enter sends, Shift+Enter newline, IME `isComposing`/229 guards in `chat.js`/`composer/slash.js`. | P2 |
 
 ### C. Artifacts / canvas / finished work (P1)
 | # | Requirement | Seen in | Sangam | Pri |
