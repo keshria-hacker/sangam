@@ -77,7 +77,13 @@ def test_transcript_plain_first_detail_one_click_deeper():
     # Raw args no longer ride in the visible tool line.
     assert '<span class="rl-args">${escapeHtml(text.slice(0, 160))}</span>' not in runlog
     message_view = _read("js/features/chat/message_view.js")
-    assert "<details open>" not in message_view
+    # Tool cards render collapsed; the literal may appear in
+    # comments (P51B85-B thinking toggle note), never in code.
+    code = "\n".join(
+        line for line in message_view.splitlines()
+        if not line.lstrip().startswith("//"))
+    assert "<details open>" not in code
+    assert "toolEl.innerHTML = `<details>" in message_view
     utils = _read("js/shared/utils.js")
     assert "export function plainToolSubject(args)" in utils
     strip = _read("js/features/approvals/strip.js")
