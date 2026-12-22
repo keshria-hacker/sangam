@@ -95,6 +95,7 @@ def test_search_no_preset_or_synonym_pollution():
     assert "wifi: ['lan', 'wi-fi']" in SCHEMA
     assert "phone: ['pairing', 'lan']" in SCHEMA
     # Label matches rank first (P51B89-B: unified match-place
-    # ranking across controls/sections/schema rows).
-    assert "score(control[0], control[3], control[1])" in PAGE
+    # ranking across controls/sections/schema rows; P51B115-C adds
+    # the result's category for category-word ranking).
+    assert "score(control[0], control[3], control[1], section.category)" in PAGE
     assert "'Context efficiency'" in PAGE

@@ -48,8 +48,8 @@ def test_settings_search_synonyms_cover_plain_words():
 
 def test_search_ranking_by_match_place_word_start():
     src = read("features/settings/settings_page.js")
-    assert "score(control[0], control[3], control[1])" in src
-    assert "score(section.label, section.terms, section.description)" in src
+    assert "score(control[0], control[3], control[1], section.category)" in src
+    assert "s: score(section.label, section.terms, section.description," in src
     assert "(def.options || []).map((o) => o.l).join(' ')" in src
     # Word-start, so "rate" cannot score on "separate".
     assert "x.startsWith(w) || x.startsWith(stem(w))" in src
