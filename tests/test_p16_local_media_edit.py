@@ -62,13 +62,13 @@ def _make_wav(path: Path, *, seconds=2, freq=220, volume="0.2", pad_s=0):
 
 def test_validate_operation_bounds_and_whitelist():
     assert validate_operation("video_trim", {"start_s": 1, "end_s": 2}, 1)["fast"] is False
-    with pytest.raises(LocalEditError, match="Unknown edit"):
+    with pytest.raises(LocalEditError, match="That edit is not known here"):
         validate_operation("explode", {}, 1)
     with pytest.raises(LocalEditError, match="needs between 2 and 10"):
         validate_operation("video_join", {}, 1)
     with pytest.raises(LocalEditError, match="End must be after start"):
         validate_operation("audio_trim", {"start_s": 2, "end_s": 1}, 1)
-    with pytest.raises(LocalEditError, match="Unknown option"):
+    with pytest.raises(LocalEditError, match="not known here"):
         validate_operation("video_mute", {"filter": "evil"}, 1)
     with pytest.raises(LocalEditError, match="between 0.25 and 4"):
         validate_operation("audio_speed", {"speed": 99}, 1)

@@ -144,7 +144,7 @@ def slice_tiles(png_bytes: bytes, *, tile_height: int = TILE_HEIGHT,
     try:
         from PIL import Image  # noqa: PLC0415 — lazy: Pillow import is heavy
     except ImportError as exc:
-        raise PixelRenderError("Pillow is not installed for tile slicing.") from exc
+        raise PixelRenderError("The picture tools are not installed on this computer, so this cannot be done here.") from exc
     try:
         with Image.open(io.BytesIO(png_bytes)) as img:
             # P26-PERF/STRESS: same 40 MP declared-pixel cap as the

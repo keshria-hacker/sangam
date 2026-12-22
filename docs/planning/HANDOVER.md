@@ -1,9 +1,15 @@
 # Sangam — complete handover
 
 Written 2026-12-20 (Phase 51 batch 18, agent F); updated batches
-19–22 (agent F), swarm H, batches 26–117 (agent F)
-at base HEAD `0efc799ff` (branch `integration/full-program`,
-3,968 commits, batches 1–116 merged, 5 lanes
+19–22 (agent F), swarm H, batches 26–118 (agent F)
+at base HEAD `d3df27855` (branch `integration/full-program`,
+3,978 commits, batches 1–117 merged, 5 lanes
+(A/C/D/F/G) incl. in-stream run errors plain,
+welcome/auth/sidebar probe, QR pairing plain
+states, automation/workflow runtime plain states
+and fix-series chunk 3 (B blocked awaiting owner
+yes); batch 116 seam was `0efc799ff`, 3,968
+commits, batches 1–116 merged, 5 lanes
 (A/B/D/F/G) incl. central validation plain
 thing-names, chat/voice twins, start plain truth,
 design/code-agent plain states and fix-series
@@ -142,6 +148,14 @@ ZIP delivered 2026-12-21 ~21:51 IST; owner testing until
 from 18:00 IST; the earlier gate was NO ZIP until near deadline
 after proof — that gate is superseded by the delivery, not
 deleted from history). No push without his fresh word.
+Batch 117: 5 lanes (A/C/D/F/G) merged; in-stream
+run errors plain, welcome/auth/sidebar probe
+28/28 twice, QR pairing plain states,
+automation/workflow runtime plain states,
+fix-series chunk 3 (145 passed), B blocked
+awaiting owner yes; docs 1,077 MD (batch 118-F
+re-audit at base HEAD `d3df27855`), 1,557 test
+files, first-load 454,405/455,000 (595 headroom).
 Batch 116: 5 lanes (A/B/D/F/G) merged; central
 validation plain thing-names (1,114-name sweep),
 chat/voice twins (140 probed, 116 answered),

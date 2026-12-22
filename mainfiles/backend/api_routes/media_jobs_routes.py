@@ -1003,18 +1003,18 @@ def _validate_job_bounds(payload: MediaJobIn) -> None:
         if value is not None and len(value) > cap:
             raise HTTPException(
                 status_code=422,
-                detail=f"{field} is over {cap} characters")
+                detail=f"That entry is too long (over {cap} characters). Shorten it, then try again. Nothing was started.")
     if payload.budget_cap_usd is not None:
         if not math.isfinite(payload.budget_cap_usd) \
                 or payload.budget_cap_usd < 0:
             raise HTTPException(
                 status_code=422,
-                detail="budget_cap_usd must be a finite number >= 0")
+                detail="The spending limit must be a number of dollars, zero or more. Check it, then try again. Nothing was started.")
     if payload.chapters is not None:
         if len(payload.chapters) > _MAX_CHAPTERS:
             raise HTTPException(
                 status_code=422,
-                detail=f"at most {_MAX_CHAPTERS} chapters per job")
+                detail=f"That book has too many chapters (over {_MAX_CHAPTERS}). Split it into smaller books, then try again. Nothing was started.")
         total = 0
         for chapter in payload.chapters:
             text = chapter.get("text", "")
@@ -1023,17 +1023,17 @@ def _validate_job_bounds(payload: MediaJobIn) -> None:
                     or not isinstance(title, str):
                 raise HTTPException(
                     status_code=422,
-                    detail="each chapter needs text and title as text")
+                    detail="Each chapter needs its words and its title written as text. Check the chapters, then try again. Nothing was started.")
             total += len(text)
         if total > _MAX_CHAPTER_TEXT_CHARS:
             raise HTTPException(
                 status_code=422,
-                detail=f"chapter text is over "
-                       f"{_MAX_CHAPTER_TEXT_CHARS:,} characters in total")
+                detail=f"The chapters together are too long (over "
+                       f"{_MAX_CHAPTER_TEXT_CHARS:,} characters). Split the book, then try again. Nothing was started.")
     if payload.steps is not None and len(payload.steps) > _MAX_STEPS:
         raise HTTPException(
             status_code=422,
-            detail=f"at most {_MAX_STEPS} steps per job")
+            detail=f"That job has too many steps (over {_MAX_STEPS}). Split it into smaller jobs, then try again. Nothing was started.")
     if payload.pipeline is not None:
         # P41-STRESS: the 200k-char cap still allowed ~2,000 tiny
         # stages, each an engine call; bound the fan-out itself.
@@ -1043,7 +1043,7 @@ def _validate_job_bounds(payload: MediaJobIn) -> None:
                     isinstance(s, dict) for s in stages):
                 raise HTTPException(
                     status_code=422,
-                    detail="pipeline needs at most 50 stages, each an object")
+                    detail="That series of steps is too long or could not be read (at most 50 steps). Check it, then try again. Nothing was started.")
             for stage in stages:
                 for key in ("name", "action"):
                     value = stage.get(key)
@@ -1051,16 +1051,16 @@ def _validate_job_bounds(payload: MediaJobIn) -> None:
                             not isinstance(value, str) or len(value) > 100):
                         raise HTTPException(
                             status_code=422,
-                            detail=f"pipeline stage {key} must be text "
-                                   f"of at most 100 characters")
+                            detail="Each step needs a short name written as text "
+                                   "(at most 100 characters). Check the steps, then try again. Nothing was started.")
     for field in ("pipeline", "edit_options", "scenes"):
         value = getattr(payload, field)
         if value is not None \
                 and len(json.dumps(value)) > _MAX_STRUCTURED_JSON_CHARS:
             raise HTTPException(
                 status_code=422,
-                detail=f"{field} is too large "
-                       f"(over {_MAX_STRUCTURED_JSON_CHARS:,} characters)")
+                detail=f"That entry is too large "
+                       f"(over {_MAX_STRUCTURED_JSON_CHARS:,} characters). Make it smaller, then try again. Nothing was started.")
 
 
 def _validate_motion_payload(payload: MediaJobIn) -> None:
@@ -1077,15 +1077,15 @@ def _validate_motion_payload(payload: MediaJobIn) -> None:
     )
 
     if not (payload.scene_code or "").strip():
-        raise HTTPException(status_code=422, detail="motion needs scene_code")
+        raise HTTPException(status_code=422, detail="Write the scene first, then try again. Nothing was started.")
     if payload.quality is not None and payload.quality not in QUALITIES:
         raise HTTPException(
             status_code=422,
-            detail=f"Unknown motion quality: {payload.quality}")
+            detail="That picture quality choice is not known here. Choose one of the qualities offered, then try again. Nothing was started.")
     if payload.engine is not None and payload.engine not in ENGINE_CHOICES:
         raise HTTPException(
             status_code=422,
-            detail=f"Unknown motion engine: {payload.engine}")
+            detail="That rendering choice is not known here. Choose one of the choices offered, then try again. Nothing was started.")
     try:
         validate_scene_code(payload.scene_code)
         validate_steps(payload.steps)
@@ -1144,8 +1144,12 @@ async def create_media_job(payload: MediaJobIn, background_tasks: BackgroundTask
             raise HTTPException(status_code=403, detail=blocked)
     _validate_job_bounds(payload)
     if payload.kind not in JOB_KINDS:
-        raise HTTPException(status_code=422, detail=(f"Unknown media job kind: {payload.kind}. "
-                        "Use one of: " + ", ".join(sorted(JOB_KINDS)) + "."))
+        raise HTTPException(status_code=422, detail=(
+                        "That kind of media job is not known here. "
+                        "Choose one of the kinds offered — a picture, "
+                        "speech, a transcript, an audiobook, a video, "
+                        "music, or an edit — then try again. "
+                        "Nothing was started."))
     if payload.kind == "transcribe" and not payload.media_id:
         raise HTTPException(status_code=422, detail="Choose the audio or video to transcribe first.")
     if payload.kind in ("video_frames", "video_summary") and not payload.media_id:
@@ -1156,7 +1160,7 @@ async def create_media_job(payload: MediaJobIn, background_tasks: BackgroundTask
             and not payload.chapters:
         raise HTTPException(status_code=422, detail="Add the book text or chapters first.")
     if payload.kind == "image" and not (payload.prompt or "").strip():
-        raise HTTPException(status_code=422, detail="image needs a prompt describing what to generate")
+        raise HTTPException(status_code=422, detail="Describe the image first, then try again. Nothing was started.")
     if payload.kind == "motion":
         _validate_motion_payload(payload)
     if payload.kind == "local_edit":
@@ -1167,9 +1171,9 @@ async def create_media_job(payload: MediaJobIn, background_tasks: BackgroundTask
 
         media_ids = payload.media_ids or ([payload.media_id] if payload.media_id else [])
         if not payload.operation:
-            raise HTTPException(status_code=422, detail="local_edit needs operation")
+            raise HTTPException(status_code=422, detail="Choose how to edit the file first, then try again. Nothing was started.")
         if not media_ids:
-            raise HTTPException(status_code=422, detail="local_edit needs media_ids")
+            raise HTTPException(status_code=422, detail="Choose the audio or video file to edit first, then try again. Nothing was started.")
         if not capabilities()["available"]:
             raise HTTPException(
                 status_code=422,
@@ -1186,7 +1190,7 @@ async def create_media_job(payload: MediaJobIn, background_tasks: BackgroundTask
         from ..media_fetch import validate_fetch, validate_fetch_url
 
         if not (payload.url or "").strip():
-            raise HTTPException(status_code=422, detail="fetch_url needs url")
+            raise HTTPException(status_code=422, detail="Paste the link first, then try again. Nothing was started.")
         if not _fcaps()["available"]:
             raise HTTPException(status_code=422, detail=_fcaps()["note"])
         try:
@@ -1209,8 +1213,8 @@ async def create_media_job(payload: MediaJobIn, background_tasks: BackgroundTask
         if not (payload.prompt or "").strip():
             raise HTTPException(
                 status_code=422,
-                detail=f"{payload.kind} needs a prompt describing "
-                       f"what to generate")
+                detail=f"Describe the {payload.kind} first, then try "
+                       "again. Nothing was started.")
         # Honest unavailable, synchronously: no provider/key = no job.
         from .. import media_gen
 
@@ -1226,7 +1230,7 @@ async def create_media_job(payload: MediaJobIn, background_tasks: BackgroundTask
         if errs:
             raise HTTPException(status_code=422, detail=errs[0]["message"])
     if payload.kind in ("clone", "voice_clone", "faceswap"):
-        raise HTTPException(status_code=422, detail=f"Excluded job kind: {payload.kind}")
+        raise HTTPException(status_code=422, detail="That kind of media job is not offered in Sangam. Choose one of the kinds offered, then try again. Nothing was started.")
     stored_input = payload.model_dump()
     # P8-MEDIA-1: a per-job provider key is never persisted. It rides
     # only in the background-task closure below.
@@ -1388,14 +1392,14 @@ async def get_media_job(job_id: str, request: Request = None,
             MediaJob.user_id == user.id))).one_or_none()
         if light is None:
             raise HTTPException(
-                status_code=404, detail="Media job not found")
+                status_code=404, detail="That media job could not be found. It may have been deleted.")
         etag = light_fingerprint_etag(light)
         unchanged = not_modified(request, etag)
         if unchanged is not None:
             return unchanged
     job = await db.get(MediaJob, job_id)
     if not job or job.user_id != user.id:
-        raise HTTPException(status_code=404, detail="Media job not found")
+        raise HTTPException(status_code=404, detail="That media job could not be found. It may have been deleted.")
     return conditional_json(request, _job_out(job), etag=etag)
 
 
@@ -1419,12 +1423,12 @@ async def approve_media_job(job_id: str, background_tasks: BackgroundTasks,
     """
     job = await db.get(MediaJob, job_id)
     if not job or job.user_id != user.id:
-        raise HTTPException(status_code=404, detail="Media job not found")
+        raise HTTPException(status_code=404, detail="That media job could not be found. It may have been deleted.")
     if job.status != "awaiting_approval":
         raise HTTPException(
             status_code=409,
-            detail=f"Job is {job.status}, not awaiting_approval; "
-                   "approval decisions apply once")
+            detail="That job is not waiting for your approval, so "
+                   "it cannot be approved now. Nothing was changed.")
     # D-STAB6-3: a corrupt result/input means the paused stage is
     # unknowable — resuming from stage None would be guessing, so
     # this one call fails with a named 422, not a 500.
@@ -1432,18 +1436,18 @@ async def approve_media_job(job_id: str, background_tasks: BackgroundTasks,
     if not isinstance(result, dict):
         raise HTTPException(
             status_code=422,
-            detail=f"Media job {job.id}: stored result is corrupt and the paused stage is unknown")
+            detail="That job's saved progress could not be read, so it cannot be resumed safely. Start the job again instead. Nothing was changed.")
     state = result.get("pipeline_state") or {}
     if not isinstance(state, dict):
         raise HTTPException(
             status_code=422,
-            detail=f"Media job {job.id}: stored pipeline state is corrupt and the paused stage is unknown")
+            detail="That job's saved progress could not be read, so it cannot be resumed safely. Start the job again instead. Nothing was changed.")
     paused = state.get("paused_at_stage")
     inp = loads_or(job.input_json, None)
     if not isinstance(inp, dict):
         raise HTTPException(
             status_code=422,
-            detail=f"Media job {job.id}: stored input is corrupt and the paused stage is unknown")
+            detail="That job's saved progress could not be read, so it cannot be resumed safely. Start the job again instead. Nothing was changed.")
     stages = (inp.get("pipeline") or {}).get("stages") or []
     stage = next((s for s in stages
                   if isinstance(s, dict) and s.get("name") == paused),
@@ -1452,7 +1456,7 @@ async def approve_media_job(job_id: str, background_tasks: BackgroundTasks,
     if not isinstance(revisions_raw, dict):
         raise HTTPException(
             status_code=422,
-            detail=f"Media job {job.id}: stored revision counts are corrupt; not resuming")
+            detail="That job's saved progress could not be read, so it cannot be resumed safely. Start the job again instead. Nothing was changed.")
     revisions = dict(revisions_raw)
 
     def _count(value, label):
@@ -1460,8 +1464,8 @@ async def approve_media_job(job_id: str, background_tasks: BackgroundTasks,
                 or value < 0:
             raise HTTPException(
                 status_code=422,
-                detail=f"Media job {job.id}: stored {label} is "
-                       "corrupt; not resuming")
+                detail="That job's saved progress could not be read, so "
+                       "it cannot be resumed safely. Start the job again instead. Nothing was changed.")
         return value
 
     count = _count(revisions.get(paused, 0), "revision count") + 1
@@ -1482,8 +1486,8 @@ async def approve_media_job(job_id: str, background_tasks: BackgroundTasks,
                 await db.rollback()
                 raise HTTPException(
                     status_code=409,
-                    detail="Job was already decided; approval "
-                           "decisions apply once")
+                    detail="That job was already decided, so it cannot be "
+                           "decided again. Nothing was changed.")
             await db.commit()
             job = await db.get(MediaJob, job_id)
             return _job_out(job)
@@ -1502,8 +1506,8 @@ async def approve_media_job(job_id: str, background_tasks: BackgroundTasks,
         await db.rollback()
         raise HTTPException(
             status_code=409,
-            detail="Job was already decided; approval decisions "
-                   "apply once")
+            detail="That job was already decided, so it cannot be "
+                   "decided again. Nothing was changed.")
     await db.commit()
     job = await db.get(MediaJob, job_id)
     background_tasks.add_task(_execute_media_job, job_id, user.id)
@@ -1525,12 +1529,12 @@ async def cancel_media_job(job_id: str, db: AsyncSession = Depends(get_db),
     """
     job = await db.get(MediaJob, job_id)
     if not job or job.user_id != user.id:
-        raise HTTPException(status_code=404, detail="Media job not found")
+        raise HTTPException(status_code=404, detail="That media job could not be found. It may have been deleted.")
     if job.status in ("succeeded", "failed", "cancelled"):
         # FIX11-PERF: a flag that raced the settle must not linger
         # in the registry forever.
         _clear_media_job_cancel(job.id)
-        raise HTTPException(status_code=409, detail=f"Job is {job.status}, cannot cancel")
+        raise HTTPException(status_code=409, detail="That job has already finished, so it cannot be cancelled now. Nothing was changed.")
     if job.status == "running":
         request_media_job_cancel(job.id)
         # Re-read: if the executor settled between our read and the
@@ -1541,7 +1545,7 @@ async def cancel_media_job(job_id: str, db: AsyncSession = Depends(get_db),
             _clear_media_job_cancel(job.id)
             raise HTTPException(
                 status_code=409,
-                detail=f"Job is {job.status}, cannot cancel")
+                detail="That job has already finished, so it cannot be cancelled now. Nothing was changed.")
         return {**_job_out(job), "cancel_requested": True}
     # P36-STRESS: conditional transition, the approve sibling. The
     # old check-then-write let a concurrent approve win (running +
@@ -1561,14 +1565,14 @@ async def cancel_media_job(job_id: str, db: AsyncSession = Depends(get_db),
         await db.rollback()
         job = await db.get(MediaJob, job_id)
         if not job or job.user_id != user.id:
-            raise HTTPException(status_code=404, detail="Media job not found")
+            raise HTTPException(status_code=404, detail="That media job could not be found. It may have been deleted.")
         if job.status == "running":
             request_media_job_cancel(job.id)
             return {**_job_out(job), "cancel_requested": True}
         if job.status in ("succeeded", "failed", "cancelled"):
             raise HTTPException(
                 status_code=409,
-                detail=f"Job is {job.status}, cannot cancel")
+                detail="That job has already finished, so it cannot be cancelled now. Nothing was changed.")
         # Still pending/awaiting under a different read: retry the
         # conditional transition once from the fresh status.
         cancelled = await db.execute(
@@ -1582,7 +1586,7 @@ async def cancel_media_job(job_id: str, db: AsyncSession = Depends(get_db),
             await db.rollback()
             raise HTTPException(
                 status_code=409,
-                detail="Job changed while cancelling; poll it and retry")
+                detail="That job changed just now, so it was not cancelled. Check it, then try again if you still want to cancel it.")
     await db.commit()
     job = await db.get(MediaJob, job_id)
     try:
@@ -1606,9 +1610,9 @@ async def retry_media_job(job_id: str, background_tasks: BackgroundTasks,
     """
     job = await db.get(MediaJob, job_id)
     if not job or job.user_id != user.id:
-        raise HTTPException(status_code=404, detail="Media job not found")
+        raise HTTPException(status_code=404, detail="That media job could not be found. It may have been deleted.")
     if job.status not in ("failed", "cancelled"):
-        raise HTTPException(status_code=409, detail=f"Job is {job.status}, cannot retry")
+        raise HTTPException(status_code=409, detail="Only a job that did not finish, or one you cancelled, can be tried again. Nothing was started.")
     # FIX35-D/FIX42-C: the create guard made these shapes
     # session-only for a PAT, but retry re-ran the same work
     # from the stored input — the same door under another
