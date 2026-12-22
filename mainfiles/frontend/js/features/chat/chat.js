@@ -6782,7 +6782,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         run: () => setWorkspaceTaskMode('research'),
       },
       {
-        cmd: 'analyze', label: 'Analyze', desc: 'Examine evidence and assumptions in this Chat',
+        cmd: 'analyze', label: 'Analyze', desc: 'Look closely at the facts and reasons in this chat',
         available: () => Boolean(elements.taskMode),
         run: () => setWorkspaceTaskMode('analyze'),
       },

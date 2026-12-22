@@ -272,7 +272,7 @@ version-pager actions use the version on screen (server actions say
 use-this-version first), Workflow/Ask-other-models use this reply's
 prompt not the latest, empty quote/download and dead branch clicks
 say why, save-as-prompt fires once, follow-up chips never go stale
-or double-send, quality check/rewrite never race or fake-copy; P51-FIX — the composer More panel is a compact grouped menu floating above the composer (Next reply / This chat, two columns, one column on phones, outside-click/Escape closes), never an inline row growing the composer; usage/token counters live in the quiet meta line under the controls, and the previous failure's link never floats over a live reply); one calm
+or double-send, quality check/rewrite never race or fake-copy; code blocks P51B119-C — Copy carries its visible word (Copied/Copy failed swap in place), Run names the Python code in plain words (no sandbox jargon) and its result is a labelled status, Analyze is described in plain words everywhere it is offered; P51-FIX — the composer More panel is a compact grouped menu floating above the composer (Next reply / This chat, two columns, one column on phones, outside-click/Escape closes), never an inline row growing the composer; usage/token counters live in the quiet meta line under the controls, and the previous failure's link never floats over a live reply); one calm
 message at a time when no model is set up, plain activity first with developer depth one click deeper, and
 plain-name "Start here" discovery in the "+" picker (Q1/Q2 refinement); no duplicate page-title
 bar under the tab strip — the tab names the page (Phase 23); the tab

@@ -24,7 +24,7 @@ const MODE_COMMANDS = [
     run: () => setMode('agent') },
   { cmd: 'research', label: 'Research', desc: 'Web research with citations',
     unavailable: () => modeUnavailableReason('research'), run: () => setMode('research') },
-  { cmd: 'analyze', label: 'Analyze', desc: 'Examine evidence, assumptions and uncertainty', run: () => setMode('analyze') },
+  { cmd: 'analyze', label: 'Analyze', desc: 'Look closely at the facts, the reasons, and what is still unsure', run: () => setMode('analyze') },
   { cmd: 'council', label: 'Council (multi-model discussion)', desc: 'Ask a panel of AI helpers for an agreed answer — a one-off discussion, not a team',
     unavailable: () => modeUnavailableReason('council'), run: () => setMode('council') },
   { cmd: 'search', label: 'Search the web', desc: 'Switch to Research mode',

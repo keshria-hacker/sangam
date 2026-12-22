@@ -120,9 +120,12 @@ function addCodeDocumentActions(response, chatId, messageId) {
       run.className = 'copy-code-btn run-code-btn';
       run.dataset.testId = 'run-code-btn';
       run.textContent = 'Run';
-      run.title = 'Run this Python in a sandbox (no files, network or tools)';
+      run.setAttribute('aria-label', 'Run this Python code');
+      run.title = 'Run this Python safely here — it cannot open your files or use the internet';
       const output = document.createElement('pre');
       output.className = 'code-run-output';
+      output.setAttribute('role', 'status');
+      output.setAttribute('aria-label', 'Code run result');
       output.hidden = true;
       block.appendChild(output);
       run.addEventListener('click', async () => {

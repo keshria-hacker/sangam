@@ -1029,31 +1029,31 @@ export function enhanceCodeBlocks(container) {
       describeScrollableCode(pre);
       const copyBtn = document.createElement('button');
       copyBtn.type = 'button';
-      copyBtn.className = 'copy-code-btn';
-      copyBtn.innerHTML = '<i class="fa-regular fa-copy" aria-hidden="true"></i>';
+      copyBtn.className = 'copy-code-btn copy-code-word-btn';
+      copyBtn.innerHTML = '<i class="fa-regular fa-copy" aria-hidden="true"></i><span>Copy</span>';
       copyBtn.setAttribute('aria-label', 'Copy code');
       copyBtn.title = 'Copy code';
 
       copyBtn.addEventListener('click', async () => {
         try {
           await copyTextToClipboard(source);
-          copyBtn.innerHTML = '<i class="fa-solid fa-check" aria-hidden="true"></i>';
+          copyBtn.innerHTML = '<i class="fa-solid fa-check" aria-hidden="true"></i><span>Copied</span>';
           copyBtn.classList.add('copied');
           copyBtn.setAttribute('aria-label', 'Copied!');
 
           setTimeout(() => {
             copyBtn.classList.remove('copied');
-            copyBtn.innerHTML = '<i class="fa-regular fa-copy" aria-hidden="true"></i>';
+            copyBtn.innerHTML = '<i class="fa-regular fa-copy" aria-hidden="true"></i><span>Copy</span>';
             copyBtn.setAttribute('aria-label', 'Copy code');
           }, 1600);
         } catch (err) {
-          copyBtn.innerHTML = '<i class="fa-solid fa-xmark" aria-hidden="true"></i>';
+          copyBtn.innerHTML = '<i class="fa-solid fa-xmark" aria-hidden="true"></i><span>Copy failed</span>';
           copyBtn.classList.add('copy-failed');
           copyBtn.setAttribute('aria-label', 'Copy failed');
 
           setTimeout(() => {
             copyBtn.classList.remove('copy-failed');
-            copyBtn.innerHTML = '<i class="fa-regular fa-copy" aria-hidden="true"></i>';
+            copyBtn.innerHTML = '<i class="fa-regular fa-copy" aria-hidden="true"></i><span>Copy</span>';
             copyBtn.setAttribute('aria-label', 'Copy code');
           }, 1600);
         }
