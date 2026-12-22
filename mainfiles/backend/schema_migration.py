@@ -160,7 +160,7 @@ SETTINGS_TABLE: dict[str, dict] = {
     "uiScale": {"type": "number", "default": 1, "min": 0.9, "max": 1.5},
     "customFontFamily": {"type": "string", "default": ""},
     "monoFontFamily": {"type": "string", "default": ""},
-    "chatBackground": {"type": "select", "default": "scene-lotus-dawn", "options": ["none", "scene-lotus-dawn", "scene-diya", "scene-peacock-feather", "scene-temple-himalaya", "scene-ganga-ghat", "scene-banyan", "scene-marigold-bells", "scene-yamuna-flute", "scene-tulsi-sandhya", "god-hanuman", "god-kali", "god-saraswati", "god-shri-ram", "god-vishnu", "god-shiv", "god-ganesh", "god-durga", "god-lakshmi", "gradient", "dots", "grid", "image"]},
+    "chatBackground": {"type": "select", "default": "scene-lotus-dawn", "options": ["none", "scene-lotus-dawn", "scene-diya", "scene-peacock-feather", "scene-temple-himalaya", "scene-ganga-ghat", "scene-banyan", "scene-marigold-bells", "scene-yamuna-flute", "scene-tulsi-sandhya", "scene-monsoon-courtyard", "scene-river-sunrise", "scene-moon-temple", "scene-rangoli-morning", "god-hanuman", "god-kali", "god-saraswati", "god-shri-ram", "god-vishnu", "god-shiv", "god-ganesh", "god-durga", "god-lakshmi", "gradient", "dots", "grid", "image"]},
     "chatBackgroundImage": {"type": "string", "default": ""},
     "chatBackgroundOpacity": {"type": "number", "default": 0.35, "min": 0, "max": 1},
     "chatBackgroundBlur": {"type": "number", "default": 0, "min": 0, "max": 24},
@@ -534,7 +534,7 @@ _LOOK_OPTIONS = {
     "chatBackground": ("none", "scene-lotus-dawn", "scene-diya",
         "scene-peacock-feather", "scene-temple-himalaya", "scene-ganga-ghat",
         "scene-banyan", "scene-marigold-bells", "scene-yamuna-flute",
-        "scene-tulsi-sandhya", "god-hanuman", "god-kali", "god-saraswati",
+        "scene-tulsi-sandhya", "scene-monsoon-courtyard", "scene-river-sunrise", "scene-moon-temple", "scene-rangoli-morning", "god-hanuman", "god-kali", "god-saraswati",
         "god-shri-ram", "god-vishnu", "god-shiv", "god-ganesh", "god-durga",
         "god-lakshmi", "gradient", "dots", "grid", "image"),
     # P51B2-D mirror: message/welcome look.

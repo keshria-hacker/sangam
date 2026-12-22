@@ -83,7 +83,7 @@ export const LOOK_OPTIONS = {
   chatBackground: ['none', 'scene-lotus-dawn', 'scene-diya',
     'scene-peacock-feather', 'scene-temple-himalaya', 'scene-ganga-ghat',
     'scene-banyan', 'scene-marigold-bells', 'scene-yamuna-flute',
-    'scene-tulsi-sandhya', 'god-hanuman', 'god-kali', 'god-saraswati',
+    'scene-tulsi-sandhya', 'scene-monsoon-courtyard', 'scene-river-sunrise', 'scene-moon-temple', 'scene-rangoli-morning', 'god-hanuman', 'god-kali', 'god-saraswati',
     'god-shri-ram', 'god-vishnu', 'god-shiv', 'god-ganesh', 'god-durga',
     'god-lakshmi', 'gradient', 'dots', 'grid', 'image'],
   // P51B2-D: message/welcome look rides along too.

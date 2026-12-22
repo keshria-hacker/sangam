@@ -60,6 +60,11 @@ ARTWORK = [
     # P16-ART: Tulsi at sandhya — empty scene (plant, lit diya,
     # fireflies), focal low-left where the subjects sit.
     ("scene-tulsi-sandhya", "scene", "Tulsi at sandhya", "bg-tulsi-sandhya-chalk.webp", (25, 70)),
+    # 2026-12-22 owner order: more themes/pictures, empty chalk scenes.
+    ("scene-monsoon-courtyard", "scene", "Monsoon courtyard", "bg-monsoon-courtyard-chalk.webp", (50, 60)),
+    ("scene-river-sunrise", "scene", "River at sunrise", "bg-river-sunrise-chalk.webp", (50, 65)),
+    ("scene-moon-temple", "scene", "Moon over temple pond", "bg-moon-temple-chalk.webp", (50, 60)),
+    ("scene-rangoli-morning", "scene", "Rangoli morning", "bg-rangoli-morning-chalk.webp", (50, 70)),
     # Devotional — God images, secondary option, never the default.
     ("god-hanuman", "devotional", "Sri Hanuman", "god-hanuman-chalk.webp", (45, 58)),
     ("god-kali", "devotional", "Maa Kali", "god-kali-chalk.webp", (50, 40)),

@@ -111,7 +111,7 @@ export const SETTINGS_CORE = [
   ["uiScale","number",1,[]],
   ["customFontFamily","string","",[]],
   ["monoFontFamily","string","",[]],
-  ["chatBackground","select","scene-lotus-dawn",["none","scene-lotus-dawn","scene-diya","scene-peacock-feather","scene-temple-himalaya","scene-ganga-ghat","scene-banyan","scene-marigold-bells","scene-yamuna-flute","scene-tulsi-sandhya","god-hanuman","god-kali","god-saraswati","god-shri-ram","god-vishnu","god-shiv","god-ganesh","god-durga","god-lakshmi","gradient","dots","grid","image"]],
+  ["chatBackground","select","scene-lotus-dawn",["none","scene-lotus-dawn","scene-diya","scene-peacock-feather","scene-temple-himalaya","scene-ganga-ghat","scene-banyan","scene-marigold-bells","scene-yamuna-flute","scene-tulsi-sandhya","scene-monsoon-courtyard","scene-river-sunrise","scene-moon-temple","scene-rangoli-morning","god-hanuman","god-kali","god-saraswati","god-shri-ram","god-vishnu","god-shiv","god-ganesh","god-durga","god-lakshmi","gradient","dots","grid","image"]],
   ["chatBackgroundImage","string","",[]],
   ["chatBackgroundOpacity","number",0.35,[]],
   ["chatBackgroundBlur","number",0,[]],
