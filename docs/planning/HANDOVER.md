@@ -1,12 +1,13 @@
 # Sangam — complete handover
 
 Written 2026-12-20 (Phase 51 batch 18, agent F); updated batches
-19–22 (agent F), swarm H, batches 26–95 (agent F)
-at base HEAD `682ce6525` (branch `integration/full-program`,
-3,750 commits, batches 1–94 merged incl. config copy-paste
-remainder, settings-search plurals, background-child
-no-window flags and sheet intersection/union refs;
-batch 93 seam was `bf549b207`, 3,740 commits, batches
+19–22 (agent F), swarm H, batches 26–96 (agent F)
+at base HEAD `94b454ebd` (branch `integration/full-program`,
+3,760 commits, batches 1–95 merged incl. REQ-A re-audit
++ robots.txt fix, saved/preset Current honesty, old-.env
+upgrade preservation and ODS quoted sheet names;
+batch 94 seam was `682ce6525`, 3,750 commits, batches
+1–94 merged; batch 93 seam was `bf549b207`, 3,740 commits, batches
 1–93 merged; batch 92 seam was `2375ee9b1`,
 3,731 commits, batches 1–92 merged incl. backend probe
 base-URL cleaning, GST-inclusive/verb-percent fixes, frozen
@@ -163,7 +164,7 @@ Consequences that shape every decision:
   at writing). The 4 Partials stay Partial honestly (§7).
 - Phases 15–50 complete; fix-and-perfect rounds 1–50 complete;
   after-round-50 docs/cleanup/ZIP delivered; **Phase 51 in progress**
-  (batches 1–94 merged at `682ce6525`; batches 1–93 merged at `bf549b207`; batches 1–92 merged at `2375ee9b1`; batches 1–91 merged at `b1324c4f4`; batches 1–90 merged at `5d52a232d`; batches 1–89 merged at `393004369`; batches 1–88 merged at `ebcfc118a`; batches 1–87 merged at `ea9e06d54`; batches 1–86 merged at `281b83d12`; batches 1–85 merged at `37adf5bd9`; batches 1–84 merged at `fcf347155`; batches 1–83 merged at `51935757c`; batches 1–82 merged at `63fd6ed5e`; batches 1–81 merged at `9cde139c5`; batches 1–80 merged at `435923be9`; batches 1–79 merged at `b7c8160eb`; batches 1–78 merged at `650770afb`; batches 1–77 merged at `3c5d73002`; batches 1–76 merged at `c1747cf43`; batches 1–75 merged at
+  (batches 1–95 merged at `94b454ebd`; batches 1–94 merged at `682ce6525`; batches 1–93 merged at `bf549b207`; batches 1–92 merged at `2375ee9b1`; batches 1–91 merged at `b1324c4f4`; batches 1–90 merged at `5d52a232d`; batches 1–89 merged at `393004369`; batches 1–88 merged at `ebcfc118a`; batches 1–87 merged at `ea9e06d54`; batches 1–86 merged at `281b83d12`; batches 1–85 merged at `37adf5bd9`; batches 1–84 merged at `fcf347155`; batches 1–83 merged at `51935757c`; batches 1–82 merged at `63fd6ed5e`; batches 1–81 merged at `9cde139c5`; batches 1–80 merged at `435923be9`; batches 1–79 merged at `b7c8160eb`; batches 1–78 merged at `650770afb`; batches 1–77 merged at `3c5d73002`; batches 1–76 merged at `c1747cf43`; batches 1–75 merged at
   `f3e50793a` was the delivered ZIP head; batch 23 seam `d16ddb54`,
   hang fix `7e9753a6`, batch 25 `d058663a` tiny-model anti-loop
   snake fix + auth-first shortcut gate, batches 26–76 A–G depth
@@ -197,10 +198,10 @@ Consequences that shape every decision:
   453,332 / 455,000, 1,668 B headroom; batch 78:
   453,157 / 455,000, 1,843 B headroom; batch 77: 453,231 /
   455,000, 1,769 B headroom), 1,354
-  `/api` routes (README/ARCHITECTURE §13.2). Test files 1,453 at
-  base HEAD (batch 92-F count; 1,448 at batch 91; 1,445 at batch 89; 1,443 at batch 88; 1,440 at batch 87; 1,436 at batch 86; 1,431 at batch 85; 1,426 at batch 83).
-  Markdown 949 tracked at base HEAD (batch 92-F re-audit; 943 at
-  batch 91-F, +6 records; this batch's record makes 950).
+  `/api` routes (README/ARCHITECTURE §13.2). Test files 1,468 at
+  base HEAD (batch 96-F count; 1,464 at batch 95; 1,460 at batch 94; 1,457 at batch 93; 1,453 at batch 92; 1,448 at batch 91).
+  Markdown 968 tracked at base HEAD (batch 96-F re-audit; 963 at
+  batch 95-F, +5 records; this batch's record makes 969).
   Suite evidence is delta-verified/reconciled, never a single green
   full run (split-run artifacts in this VM) — state it that way.
 - Desktop/frozen proof **landed in batch 21**: agent D, blocked by
