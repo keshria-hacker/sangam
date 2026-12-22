@@ -762,6 +762,32 @@ const CANDIDATE_RE = new RegExp(
   + '|speed .+ time .+ distance.*|distance .+ (?:speed|time) .+ (?:time|speed).*'
   + '|(?:byaj|byaaj|interest) .+ (?:dar|rate) .+ (?:samay|time) .+'
   + '|.+ me(?:in)? becha .+ me(?:in)? kharida (?:munafa|ghata|nuksan|profit|loss).*'
+  // P51B101-B: birth-year age, bare day-part reminder,
+  // word-fraction chain, fresh twins were never sent.
+  + '|(?:mera )?(?:janm|janam|birth) (?:saal|varsh|year) [0-9]{4}.*|(?:mera )?janm [0-9]{4} me.*'
+  + '|[0-9]{4} me(?:in)? paida hu[ai].*|born in [0-9]{4} how old.*'
+  + '|(?:meri )?umar [0-9]+ (?:saal )?hai (?:janm|janam) (?:saal|varsh).*|age [0-9]+ born year.*'
+  + '|i am [0-9]+ years? old born in which year'
+  + '|(?:mujhe )?(?:subah|shaam|sham|raat|dopahar)(?: ko)? (?:mujhe )?yaad (?:dilana|dilao|dila dena|dila do) .+'
+  + '|(?:mujhe )?yaad (?:dilana|dilao|dila dena|dila do) (?:subah|shaam|sham|raat|dopahar)(?: ko)? .+'
+  + '|(?:mujhe )?(?:subah|shaam|sham|raat|dopahar)(?: ko)? .+ yaad (?:dilana|dilao|dila dena|dila do)'
+  + '|.+ (?:guna|times|plus|minus) (?:aadhaa?|chauthai|paav|half|quarter).*'
+  + '|.+ kilo [a-z]+ .+ (?:rupaye|rupees) (?:1|ek) kilo kitne ka|(?:1 |ek )?dozen [a-z]+ .+ (?:rupaye|rupees) ek [a-z]+ kitne ka'
+  + '|[0-9]{1,2} [a-z]+ ko kaun sa din.*|(?:mera )?bmi(?: kitna)? height [0-9]+ (?:feet|foot|ft) [0-9]+ (?:inch|in) weight .+'
+  + '|(?:train |car |bus |bike )?.+ km per hour .+ km kitna time.*|(?:train |car |bus |bike )?.+ ?kmph .+ ghante.*'
+  + '|loan .+ emi .+ (?:%|percent) .+ (?:saal|years?|mahine|months?)'
+  + '|.+\\s*/\\s*.+ (?:percentage|percent).*|.+ me(?:in)? se .+ marks (?:percentage|percent).*'
+  + '|[0-9]{1,2}!.*|(?:pehle|first) .+ prime numbers?'
+  + '|(?:even|odd|sam|visham) numbers? .+ se .+ tak|.+ ke gunaank .+ tak'
+  + '|.+ se .+ tak (?:jodo|ka yog|yog)|.+ tak ke numbers? ka yog'
+  + '|(?:sabse )?(?:chota|chhota|chhoti) number [0-9].*'
+  + '|(?:temperature )?.+ (?:degree )?(?:fahrenheit|celsius) (?:ko )?(?:celsius|fahrenheit) me(?:in)?.*'
+  + '|aaj ka din (?:kaun sa|kya) hai|abhi time kitna hai|abhi kitne baje hai[n]?|parso date kya (?:hogi|hai)'
+  + '|.+ into .+(?: kitna)?|.+ (?:%|percent) (?:badha|kam|ghata) do .+'
+  + '|discount .+ (?:%|percent) .+ par kitna dena.*|mrp .+ discount .+'
+  + '|tip .+ (?:%|percent) bill .+|bill .+ tip .*'
+  + '|.+ (?:rupaye|rupees) .+ (?:doston|dost|logo|logon|aadmi) me(?:in)? baanto.*'
+  + '|.+ (?:dollar|dollars|euro|euros|pound|pounds) kitne rupaye.*'
   + ')(?:\\s+(?:please|now))*[.!?]?\\s*$', 'i');
 
 /** True when the text could be an instant command (open-surface

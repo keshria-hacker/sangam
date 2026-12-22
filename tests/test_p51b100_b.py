@@ -89,8 +89,11 @@ def test_age_and_words_remainders():
         "meri umar 20 hai 5 saal baad kitni hogi")
     assert "before birth" in _run(
         "umar 5 hai 10 saal pehle kitni thi")
-    # Year-only age has no month/day — not guessed.
-    assert p("janm saal 2000 umar kitni hai") is None
+    # Year-only age: P51B101-B answers an honest two-year
+    # range (birthday may or may not have passed), never
+    # one invented exact age.
+    assert p("janm saal 2000 umar kitni hai") == {
+        "command": "age_year", "year": 2000}
     for text in ("500 ko shabdon me likho",
                  "1234 ko words me likho",
                  "paanch sau ko shabdon me",
@@ -147,8 +150,10 @@ def test_daypart_reminder_no_clock():
     assert p("kal subah 9 baje yaad dilana dawai")["due"] == {
         "kind": "day_at", "day": "tomorrow", "hour": 9,
         "minute": 0}
-    # No day stated / prose look-alikes still route onward.
-    assert p("subah yaad dilana gym") is None
+    # No day stated: P51B101-B uses next occurrence of the
+    # day part (next_at, as "subah 7 baje yaad dilana" did).
+    assert p("subah yaad dilana gym")["due"] == {
+        "kind": "next_at", "hour": 9, "minute": 0}
     assert p("kal subah kahani likho") is None
     dictated = clean_dictation("kal subah yaad dilana dawai")["text"]
     assert p(dictated)["due"]["hour"] == 9
