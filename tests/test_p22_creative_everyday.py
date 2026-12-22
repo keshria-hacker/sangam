@@ -252,7 +252,8 @@ def test_routes_agent_and_ui(tmp_path, monkeypatch):
     life = (_ROOT / "mainfiles/frontend/js/features/calendar/life.js"
             ).read_text(encoding="utf-8")
     assert "Make subtitles (.srt)" in life
-    assert "Test a pattern" in life
+    # B103: label clarified to plain words; pin exact current text.
+    assert "Test a text pattern (regex)" in life
     assert "Check photo details" in life
     assert "colour vision" in life.lower()
     studio = (_ROOT / "mainfiles/frontend/js/features/voice/studio.js"
