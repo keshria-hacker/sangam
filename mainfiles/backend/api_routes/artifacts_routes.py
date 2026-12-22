@@ -1131,7 +1131,13 @@ def _export_response(title, content, artifact_type, fmt, tracked_from=None):
                "Cache-Control": "private, no-store",
                "X-Content-Type-Options": "nosniff"}
     if result.note:
-        headers["X-Sangam-Export-Note"] = result.note
+        # P51B106-F: notes carry em dashes (and can carry a user's
+        # named-range name), which a raw header cannot hold — the
+        # latin-1 header encode crashed the whole export with a 500
+        # instead of downloading the file with its plain note.
+        # Percent-encoded UTF-8, like filename* above; the frontend
+        # decodes it back to the exact plain words.
+        headers["X-Sangam-Export-Note"] = quote(result.note, safe="")
     return Response(content=result.data, media_type=result.media_type, headers=headers)
 
 
@@ -1145,7 +1151,11 @@ async def export_artifact(artifact_id: str, payload: ExportIn,
     Local and provider-free — works with no model configured."""
     art = await db.get(Artifact, artifact_id)
     if not art or art.user_id != user.id:
-        raise HTTPException(status_code=404, detail="Artifact not found")
+        # P51B106-F: the user opened a document, not an "artifact".
+        raise HTTPException(
+            status_code=404,
+            detail="That document could not be found. It may have "
+                   "been deleted. Nothing was downloaded.")
     if payload.content is not None:
         content = payload.content
     else:
@@ -1169,8 +1179,10 @@ async def export_artifact(artifact_id: str, payload: ExportIn,
                 ArtifactVersion.id == payload.tracked_from_revision_id,
                 ArtifactVersion.artifact_id == artifact_id))
         if base is None:
-            raise HTTPException(status_code=404,
-                                detail="Artifact or revision not found")
+            raise HTTPException(
+                status_code=404,
+                detail="That saved version could not be found. "
+                       "Nothing was downloaded.")
         tracked_from = base.content or ""
         if payload.tracked_to_revision_id is not None:
             target = await db.scalar(
@@ -1178,8 +1190,10 @@ async def export_artifact(artifact_id: str, payload: ExportIn,
                     ArtifactVersion.id == payload.tracked_to_revision_id,
                     ArtifactVersion.artifact_id == artifact_id))
             if target is None:
-                raise HTTPException(status_code=404,
-                                    detail="Artifact or revision not found")
+                raise HTTPException(
+                    status_code=404,
+                    detail="That saved version could not be found. "
+                           "Nothing was downloaded.")
             content = target.content or ""
     return await run_in_threadpool(
         _export_response, payload.title or art.title, content, art.type,

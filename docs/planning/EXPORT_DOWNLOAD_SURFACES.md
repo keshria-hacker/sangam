@@ -35,6 +35,7 @@ non-overwriting, not a claim:
 | Original file download | `GET /files/{id}/download` | Browser download | `test_export_import_cluster.py::test_original_file_download` |
 | Data-analysis report / dataset | `GET /data-analysis/runs/{id}/report`, `…/dataset.csv` (409 while the run is unfinished) | Browser download | `test_export_import_cluster.py::test_data_analysis_downloads` |
 | Generated document | `POST /documents/generate` | Browser download | `test_export_import_cluster.py::test_generated_document_download` |
+| Document / sheet / slides export | `POST /artifacts/{id}/export` (PDF, Word, Excel, PowerPoint, OpenDocument, HTML, Markdown, text, CSV, slides handout; tracked-changes Word against a saved revision) | Browser download | `test_p51b106_f.py` (plain states: empty sheet/deck/document refused in plain words, unreadable sheet a plain 422, export note percent-encoded UTF-8 in `X-Sangam-Export-Note` so its em dashes cannot crash the download — batch 106-F) |
 | Chat-generated file (inline view) | `GET …/chats/…/attachments/{id}` with `Content-Disposition: inline` | View, not a download | recorded here for completeness; no file is written |
 
 ## Frontend blob downloads (all browser downloads)

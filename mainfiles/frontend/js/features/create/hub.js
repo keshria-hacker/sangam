@@ -24,7 +24,7 @@ import { renderDataChart } from '../chat/data_chart.js';
 import { attachArtifactKV, buildArtifactSrcdoc, newKVNonce } from '../../shared/artifact_kv_bridge.js';
 import { renderReactArtifact } from '../../shared/react_artifact.js';
 import { discardDocumentDraft, getDocumentDraft, rememberDocumentDraft, saveDocumentDrafts } from './document_drafts.js';
-import { wireChangeReview, wireRevisionDiff } from './revision_diff.js';
+import { exportNoteText, wireChangeReview, wireRevisionDiff } from './revision_diff.js';
 import { mountSlideEditor } from './slide_editor.js';
 import { registerSectionActivator } from '../tabs/tabs.js';
 import { mountSpreadsheet } from './spreadsheet.js';
@@ -798,6 +798,11 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
         const formatButtons = [...exportMenu.querySelectorAll('[data-export]')];
         formatButtons.forEach((item) => { item.disabled = true; });
         exportBtn.disabled = true;
+        // P51B106-F: a slow export only greyed the button and said
+        // nothing. Name the wait on the button itself.
+        const exportBtnHtml = exportBtn.innerHTML;
+        exportBtn.setAttribute('aria-busy', 'true');
+        exportBtn.textContent = 'Exporting…';
         const exportedContent = textarea.value;
         const exportedVersion = viewVersion?.version;
         try {
@@ -820,7 +825,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
           const link = document.createElement('a');
           link.href = url; link.download = name; link.click();
           setTimeout(() => URL.revokeObjectURL(url), 1000);
-          const note = res.headers.get('X-Sangam-Export-Note');
+          const note = exportNoteText(res);
           const stale = textarea.value !== exportedContent
             ? 'It holds the earlier words — you typed more while it exported.'
             : exportedVersion
@@ -829,11 +834,18 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
           showToast({ type: 'success', title: `Exported ${name}`,
             message: [stale, note].filter(Boolean).join(' ') || undefined });
         } catch (err) {
-          showToast({ type: 'error', title: 'Export failed', message: err?.message || String(err) });
+          const reason = err?.message || String(err);
+          showToast({ type: 'error', title: 'Export failed',
+            message: reason.includes('Nothing was downloaded')
+              ? reason : `${reason} Nothing was downloaded.` });
         } finally {
           exportingArtifact = false;
           formatButtons.forEach((item) => { item.disabled = false; });
-          if (exportBtn.isConnected) exportBtn.disabled = false;
+          if (exportBtn.isConnected) {
+            exportBtn.disabled = false;
+            exportBtn.removeAttribute('aria-busy');
+            exportBtn.innerHTML = exportBtnHtml;
+          }
         }
       });
     });
