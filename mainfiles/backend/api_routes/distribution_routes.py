@@ -129,7 +129,8 @@ async def _snapshot_source(db: AsyncSession, user_id: str, kind: str,
     if kind == "artifact":
         artifact = await db.get(Artifact, source_id)
         if artifact is None or artifact.user_id != user_id:
-            raise HTTPException(status_code=404, detail="Artifact not found.")
+            raise HTTPException(status_code=404, detail="That document could not be found. "
+                "It may have been deleted.")
         version = (await db.execute(
             select(ArtifactVersion).where(ArtifactVersion.artifact_id == artifact.id)
             .order_by(desc(ArtifactVersion.version)).limit(1))).scalar_one_or_none()

@@ -1585,7 +1585,8 @@ async def publish_artifact_handler(artifact_id: str,
     async with AsyncSessionLocal() as db:
         artifact = await db.get(Artifact, artifact_id)
         if artifact is None or artifact.user_id != owner_id:
-            return {"error": "Artifact not found"}
+            return {"error": "That document could not be found. It may have been deleted — "
+                "list_artifacts shows the saved documents and their ids."}
         version = (await db.execute(
             select(ArtifactVersion)
             .where(ArtifactVersion.artifact_id == artifact.id)
@@ -1714,7 +1715,8 @@ async def get_artifact_handler(artifact_id: str) -> dict[str, Any]:
     async with AsyncSessionLocal() as db:
         artifact = await db.get(Artifact, artifact_id)
         if artifact is None or artifact.user_id != owner_id:
-            return {"error": "Artifact not found"}
+            return {"error": "That document could not be found. It may have been deleted — "
+                "list_artifacts shows the saved documents and their ids."}
         version = (await db.execute(
             select(ArtifactVersion)
             .where(ArtifactVersion.artifact_id == artifact.id)
@@ -1756,7 +1758,8 @@ async def update_artifact_handler(artifact_id: str,
     async with AsyncSessionLocal() as db:
         artifact = await db.get(Artifact, artifact_id)
         if artifact is None or artifact.user_id != owner_id:
-            return {"error": "Artifact not found"}
+            return {"error": "That document could not be found. It may have been deleted — "
+                "list_artifacts shows the saved documents and their ids."}
         # Same validators as create, against the artifact's own type.
         if content is not None:
             content, error = _validate_artifact_content(
@@ -1775,7 +1778,8 @@ async def update_artifact_handler(artifact_id: str,
             .values(updated_at=datetime.now(UTC)))
         if locked.rowcount != 1:
             await db.rollback()
-            return {"error": "Artifact not found"}
+            return {"error": "That document could not be found. It may have been deleted — "
+                "list_artifacts shows the saved documents and their ids."}
         await db.refresh(artifact)
         latest = (await db.execute(
             select(ArtifactVersion)
@@ -1875,7 +1879,8 @@ async def delete_artifact_handler(artifact_id: str) -> dict[str, Any]:
     async with AsyncSessionLocal() as db:
         artifact = await db.get(Artifact, artifact_id)
         if artifact is None or artifact.user_id != owner_id:
-            return {"error": "Artifact not found"}
+            return {"error": "That document could not be found. It may have been deleted — "
+                "list_artifacts shows the saved documents and their ids."}
         deleted = {"id": artifact.id, "title": artifact.title,
                    "type": artifact.type}
         versions = (await db.execute(

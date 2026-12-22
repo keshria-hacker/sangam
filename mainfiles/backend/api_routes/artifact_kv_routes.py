@@ -65,7 +65,8 @@ async def _owned_artifact(artifact_id: str, user_id: str,
                           db: AsyncSession) -> Artifact:
     artifact = await db.get(Artifact, artifact_id)
     if artifact is None or artifact.user_id != user_id:
-        raise HTTPException(status_code=404, detail="Artifact not found")
+        raise HTTPException(status_code=404, detail="That document could not be found. "
+            "It may have been deleted.")
     return artifact
 
 

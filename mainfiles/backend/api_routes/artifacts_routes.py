@@ -251,9 +251,15 @@ async def duplicate_artifact(artifact_id: str,
     render-check verdict and share links do NOT carry over — the
     copy is a new document, not a second handle on the old one.
     Another account's artifact is the same 404 as a missing one."""
+    # P51B109-A: artifact 404s in plain words everywhere (the export
+    # route's P51B106-F wording, without "Nothing was downloaded"):
+    # the user opened a document, not an "artifact", and the bare
+    # not-found phrase gave no next step. Same for the KV,
+    # connector, distribution, goal-artifact and agent-tool sites.
     art = await db.get(Artifact, artifact_id)
     if not art or art.user_id != user.id:
-        raise HTTPException(status_code=404, detail="Artifact not found")
+        raise HTTPException(status_code=404, detail="That document could not be found. "
+            "It may have been deleted.")
     title = (payload.title if payload else None)
     if title is not None:
         title = title.strip()
@@ -375,7 +381,8 @@ async def regenerate_artifact(artifact_id: str, payload: RegenerateIn,
 
     art = await db.get(Artifact, artifact_id)
     if not art or art.user_id != user.id:
-        raise HTTPException(status_code=404, detail="Artifact not found")
+        raise HTTPException(status_code=404, detail="That document could not be found. "
+            "It may have been deleted.")
     latest = (await db.execute(_artifact_versions(artifact_id).limit(1))).scalar_one_or_none()
     current_version = latest.version if latest else 1
     # P50-AUTO: the stale-expected check lives inside produce,
@@ -642,10 +649,12 @@ async def get_artifact(artifact_id: str, db: AsyncSession = Depends(get_db),
     )
     row = (await db.execute(stmt)).one_or_none()
     if row is None:
-        raise HTTPException(status_code=404, detail="Artifact not found")
+        raise HTTPException(status_code=404, detail="That document could not be found. "
+            "It may have been deleted.")
     art, ver = row
     if not ver and (version or revision_id is not None):
-        raise HTTPException(status_code=404, detail="Version not found")
+        raise HTTPException(status_code=404, detail="That saved version could not be found. "
+            "It may have been deleted.")
     # FIX23-SPEED: store reads off the event loop (cached parse,
     # but a cold store is a whole-file parse).
     manifest = await run_in_threadpool(load_manifest, art.id)
@@ -682,14 +691,16 @@ async def render_check_artifact(artifact_id: str, db: AsyncSession = Depends(get
     """
     art = await db.get(Artifact, artifact_id)
     if not art or art.user_id != user.id:
-        raise HTTPException(status_code=404, detail="Artifact not found")
+        raise HTTPException(status_code=404, detail="That document could not be found. "
+            "It may have been deleted.")
     if art.type != "html":
         raise HTTPException(
             status_code=422,
             detail="Render check only applies to HTML artifacts.")
     latest = (await db.execute(_artifact_versions(artifact_id).limit(1))).scalar_one_or_none()
     if latest is None:
-        raise HTTPException(status_code=404, detail="Artifact has no saved version")
+        raise HTTPException(status_code=404, detail="That document has no saved version yet. "
+            "Save it first, then try again.")
     try:
         outcome = await run_in_threadpool(
             run_artifact_render_check, latest.content or "",
@@ -717,10 +728,12 @@ async def reproduce_artifact_endpoint(artifact_id: str, db: AsyncSession = Depen
     """
     art = await db.get(Artifact, artifact_id)
     if not art or art.user_id != user.id:
-        raise HTTPException(status_code=404, detail="Artifact not found")
+        raise HTTPException(status_code=404, detail="That document could not be found. "
+            "It may have been deleted.")
     latest = (await db.execute(_artifact_versions(artifact_id).limit(1))).scalar_one_or_none()
     if latest is None:
-        raise HTTPException(status_code=404, detail="Artifact has no saved version")
+        raise HTTPException(status_code=404, detail="That document has no saved version yet. "
+            "Save it first, then try again.")
     manifest = await run_in_threadpool(load_manifest, artifact_id)
     if manifest is None:
         raise HTTPException(
@@ -746,7 +759,8 @@ async def update_artifact(artifact_id: str, payload: ArtifactUpdate,
         art_type = await db.scalar(select(Artifact.type).where(
             Artifact.id == artifact_id, Artifact.user_id == user.id))
         if art_type is None:
-            raise HTTPException(status_code=404, detail="Artifact not found")
+            raise HTTPException(status_code=404, detail="That document could not be found. "
+                "It may have been deleted.")
         payload.content = await _validate_artifact_content_async(
             art_type, payload.content, creating=False)
     # P51-AUTO-AGENT: one intent per save — a lost response used
@@ -786,7 +800,8 @@ async def update_artifact(artifact_id: str, payload: ArtifactUpdate,
                 Artifact.id == artifact_id,
                 Artifact.user_id == user.id))
             if exists is None:
-                raise PreEffectRefusal(404, "Artifact not found")
+                raise PreEffectRefusal(404, "That document could not be found. "
+                    "It may have been deleted.")
             raise PreEffectRefusal(
                 409, "The saved artifact version has changed.")
         latest = (await db.execute(
@@ -827,7 +842,8 @@ async def list_versions(artifact_id: str, db: AsyncSession = Depends(get_db),
                         user=Depends(get_current_user)):
     art = await db.get(Artifact, artifact_id)
     if not art or art.user_id != user.id:
-        raise HTTPException(status_code=404, detail="Artifact not found")
+        raise HTTPException(status_code=404, detail="That document could not be found. "
+            "It may have been deleted.")
     # P16-PERF: size via SQL length() — loading every version's full
     # content just to len() it cost ~154 ms CPU + ~36 MB of text at
     # 300 versions x ~119 KB (measured). length() on TEXT counts
@@ -864,7 +880,8 @@ async def compare_artifact_revisions(
     revisions = {row.id: row for row in rows}
     original, target = revisions.get(from_revision_id), revisions.get(to_revision_id)
     if original is None or target is None:
-        raise HTTPException(status_code=404, detail="Artifact or revision not found")
+        raise HTTPException(status_code=404, detail="That document or saved version could not be "
+            "found. It may have been deleted.")
     old_source, new_source = original.content or "", target.content or ""
     over_limit = "This comparison exceeds 128,000 characters or 1,500 lines per revision."
     if max(len(old_source), len(new_source)) > _DIFF_SOURCE_LIMIT:
@@ -922,7 +939,8 @@ async def _review_pair(db, user, artifact_id, from_revision_id,
     target = revisions.get(to_revision_id)
     if original is None or target is None:
         raise HTTPException(status_code=404,
-                            detail="Artifact or revision not found")
+                            detail="That document or saved version could not be "
+                                "found. It may have been deleted.")
     if original.type not in ("doc", "spec"):
         raise HTTPException(
             status_code=422,
@@ -992,7 +1010,8 @@ async def delete_artifact(artifact_id: str, db: AsyncSession = Depends(get_db),
                           user=Depends(get_current_user)):
     art = await db.get(Artifact, artifact_id)
     if not art or art.user_id != user.id:
-        raise HTTPException(status_code=404, detail="Artifact not found")
+        raise HTTPException(status_code=404, detail="That document could not be found. "
+            "It may have been deleted.")
     # FIX24-E2E: the clicked delete was unjournaled (only the
     # agent-tool delete was) — undo undid an older action and the
     # document stayed gone. Same snapshot shape as the tool.
@@ -1037,7 +1056,8 @@ async def create_signed_url(artifact_id: str, pin_revision: bool = False, db: As
     """
     art = await db.get(Artifact, artifact_id)
     if not art or art.user_id != user.id:
-        raise HTTPException(status_code=404, detail="Artifact not found")
+        raise HTTPException(status_code=404, detail="That document could not be found. "
+            "It may have been deleted.")
     revision = await db.scalar(_artifact_versions(artifact_id).limit(1)) if pin_revision else None
     if pin_revision and revision is None:
         raise HTTPException(status_code=422, detail="Save an artifact revision before creating a share link.")

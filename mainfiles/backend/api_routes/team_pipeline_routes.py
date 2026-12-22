@@ -271,7 +271,8 @@ async def get_goal_artifact(
     _require_teams()
     row = await db.get(TeamGoalArtifact, artifact_id)
     if row is None or row.user_id != user.id:
-        raise HTTPException(status_code=404, detail="Goal artifact not found")
+        raise HTTPException(status_code=404, detail="That goal artifact could not be found. "
+            "It may have been deleted.")
     return goal_artifact_to_dict(row)
 
 
@@ -285,7 +286,8 @@ async def export_goal_artifact_endpoint(
     _require_teams()
     row = await db.get(TeamGoalArtifact, artifact_id)
     if row is None or row.user_id != user.id:
-        raise HTTPException(status_code=404, detail="Goal artifact not found")
+        raise HTTPException(status_code=404, detail="That goal artifact could not be found. "
+            "It may have been deleted.")
     return {"artifact": export_goal_artifact(goal_artifact_to_dict(row))}
 
 
@@ -327,7 +329,8 @@ async def update_goal_checkpoints(
     _require_teams()
     row = await db.get(TeamGoalArtifact, artifact_id)
     if row is None or row.user_id != user.id:
-        raise HTTPException(status_code=404, detail="Goal artifact not found")
+        raise HTTPException(status_code=404, detail="That goal artifact could not be found. "
+            "It may have been deleted.")
     try:
         checkpoints = coerce_checkpoints([c.model_dump() for c in payload.checkpoints])
     except ValueError as exc:
@@ -504,7 +507,7 @@ async def get_run_goal_artifact(
         .first()
     )
     if row is None:
-        raise HTTPException(status_code=404, detail="No goal artifact for this run")
+        raise HTTPException(status_code=404, detail="This run has no goal artifact yet.")
     return goal_artifact_to_dict(row)
 
 
