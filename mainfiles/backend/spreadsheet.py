@@ -1164,7 +1164,10 @@ def _tokenize(formula: str) -> list[tuple[str, str]]:
                 ntext = nxt.group(nkind)
                 ends = prev[0] in ("ref", "ident", "colref",
                                    "rowref", "number") or \
-                    prev in (("op", ")"), ("op", "}"))
+                    prev in (("op", ")"), ("op", "}"),
+                             # P51B103-F: A1# A2:A3 — a spill
+                             # reference ends a reference too.
+                             ("op", "#"))
                 starts = nkind in ("ref", "sheet", "ident",
                                    "colref", "rowref",
                                    "number") or (
@@ -1288,7 +1291,13 @@ class _Parser:
                 self.next()
                 node = ("unary", "%", node)
             return node
-        node = self.primary()
+        node = self._reference_operators(self.primary())
+        while self.peek() == ("op", "%"):
+            self.next()
+            node = ("unary", "%", node)
+        return node
+
+    def _reference_operators(self, node):
         # Calling a result, LAMBDA(x,x*2)(21) (P32-OFFICE):
         # lambda values are not evaluated yet, but the formula
         # parses and reads #NAME? instead of degrading to text
@@ -1302,16 +1311,19 @@ class _Parser:
         # P51B94-F intersection binds tightest (Excel
         # reference operators : space , before unary/%):
         # A1:B2 B1:B2, chained A B C left-associative.
-        while self.peek() == ("op", " "):
-            self.next()
+        # P51B103-F: the colon operator chains off any
+        # reference primary too — A1#:A3 is the rectangle
+        # from the spill to A3 (it read #VALUE!), as are
+        # INDEX(A1:A3,1):A3 and (A1):A3.
+        while self.peek() in (("op", " "), ("op", ":")):
+            op = self.next()[1]
             self._enter()
             try:
-                node = ("isect", node, self.primary())
+                right = self.primary()
             finally:
                 self._leave()
-        while self.peek() == ("op", "%"):
-            self.next()
-            node = ("unary", "%", node)
+            node = ("isect" if op == " " else "rangeof",
+                    node, right)
         return node
 
     def _implicit_operand(self):
@@ -1322,21 +1334,7 @@ class _Parser:
                 return ("implicit", self._implicit_operand())
             finally:
                 self._leave()
-        node = self.primary()
-        while (self.peek() == ("op", "(")
-                and node[0] in ("call", "name")):
-            self.next()
-            args = self._arg_list()
-            self.expect(")")
-            node = ("apply", node, args)
-        while self.peek() == ("op", " "):
-            self.next()
-            self._enter()
-            try:
-                node = ("isect", node, self.primary())
-            finally:
-                self._leave()
-        return node
+        return self._reference_operators(self.primary())
 
     def _whole_kind(self, kind, value):
         """True=whole column, False=whole row, None=not one
@@ -1666,6 +1664,13 @@ class _Parser:
             if upper.startswith(prefix):
                 upper = upper[len(prefix):]
                 break
+        if upper == "ANCHORARRAY" and sheet is None \
+                and len(args) == 1 and args[0][0] == "ref":
+            # P51B103-F: Excel stores the spill operator
+            # A1# in XLSX as _xlfn.ANCHORARRAY(A1); it read
+            # #NAME? here, so every Excel spill reference
+            # broke on import. Same node as A1#.
+            return ("spill", args[0][1], args[0][2])
         return ("call", upper, args, sheet)
 
 
@@ -3942,7 +3947,8 @@ class _Evaluator:
         formulas never pay for spill scanning."""
         kind = node[0]
         if kind in ("range", "range3d", "spill", "name",
-                    "apply", "array", "isect", "union"):
+                    "apply", "array", "isect", "union",
+                    "rangeof"):
             return True
         if kind == "unary":
             return self._could_spill(node[2])
@@ -4045,11 +4051,17 @@ class _Evaluator:
         self.visiting.add(key)
         outer = self.current
         self.current = (row, col)
+        # P51B103-F: an array result's error elements spill
+        # as errors (SEQUENCE(3)/0, a range holding an
+        # error cell); strict evaluation raised the first
+        # one and the whole spill vanished.
+        self._tolerant += 1
         try:
             value = _guard(self.node(self._parse(raw), idx))
         except (_CellError, RecursionError):
             return None
         finally:
+            self._tolerant -= 1
             self.visiting.discard(key)
             self.current = outer
         if isinstance(value, list) and not isinstance(value, _Array):
@@ -4399,6 +4411,71 @@ class _Evaluator:
         self._agg_cache[key] = result
         return result
 
+    def _spill_array(self, idx: int, row: int, col: int):
+        """The array a spill reference A1# reads (P51B103-F).
+
+        Excel's rule: A1# is a reference to the spill range
+        of a dynamic-array formula. A plain value, an empty
+        or ghost cell, a scalar formula, an erroring anchor
+        and a blocked spill all have no spill range, so the
+        reader reads #REF! — before, a scalar formula read
+        its value, an error anchor propagated its error and
+        a blocked anchor read #SPILL! here, and a reader
+        placed before its blocked anchor even spilled the
+        array the anchor could not land. A one-cell array
+        result (SEQUENCE(1), {5}) is still a spill."""
+        if row < 1 or row > MAX_ROWS or col > MAX_COLS:
+            raise _CellError("#REF!")
+        ref = make_ref(row, col)
+        key = (idx, ref)
+        if key in self.visiting:
+            raise _CellError("#CIRC!")
+        cell = self.wb["sheets"][idx]["cells"].get(ref)
+        raw = cell.get("v", "") if cell else ""
+        if not raw.startswith("="):
+            raise _CellError("#REF!")
+        # Decide the anchor first, wherever the reader sits:
+        # a blocked anchor has no spill range to read.
+        landed = self._spill_anchor(idx, ref)
+        if landed in ("#SPILL!", "#CALC!"):
+            raise _CellError("#REF!")
+        if isinstance(landed, _Array):
+            # Reference semantics, not array-constant ones:
+            # COUNT(A1#) ignores a spilled error/logical as
+            # COUNT(A1:A3) does, even when the anchor was
+            # ={1;#DIV/0!;3}.
+            return _Array(landed, landed.rows, landed.cols)
+        self.visiting.add(key)
+        outer = self.current
+        self.current = (row, col)
+        self._tolerant += 1
+        try:
+            value = self.node(self._parse(raw), idx)
+        except _CellError as exc:
+            if exc.code == "#CIRC!":
+                raise
+            raise _CellError("#REF!") from None
+        finally:
+            self._tolerant -= 1
+            self.visiting.discard(key)
+            self.current = outer
+        if isinstance(value, _Array):
+            return _Array(value, value.rows, value.cols)
+        if isinstance(value, list):
+            return _Array(value, len(value), 1)
+        raise _CellError("#REF!")
+
+    def _spill_bounds(self, node, sheet_idx: int):
+        """(sheet, r1, c1, r2, c2) of a spill reference: the
+        anchor footprint, so ROW/COLUMN/ISREF/AREAS/CELL/
+        OFFSET/INDEX of A1# point at its cells (P51B103-F;
+        every one read #VALUE!/FALSE before)."""
+        idx = self.sheet_index(node[1], sheet_idx)
+        row, col = parse_ref(node[2])
+        value = self._spill_array(idx, row, col)
+        return (idx, row, col, row + value.rows - 1,
+                col + value.cols - 1)
+
     def node(self, node, sheet_idx: int):  # noqa: PLR0911,PLR0912,PLR0915 — one return per node kind
         kind = node[0]
         if kind == "error":
@@ -4504,36 +4581,20 @@ class _Evaluator:
             self._range_cache[key] = values
             return values
         if kind == "spill":
-            # AA1# (P31-OFFICE): the whole array AA1's formula
-            # produces. A plain value has no spill; a blocked
-            # spill reads #SPILL! here too (P32-OFFICE).
+            # AA1# (P31-OFFICE, P51B103-F): the spill range
+            # of AA1's dynamic-array formula; no spill range
+            # (value/scalar/error/blocked) reads #REF!.
             idx = self.sheet_index(node[1], sheet_idx)
             row, col = parse_ref(node[2])
-            if row < 1 or row > MAX_ROWS or col > MAX_COLS:
-                raise _CellError("#REF!")
-            if self._spill_state[idx].get(make_ref(row, col)) \
-                    == "#SPILL!":
-                raise _CellError("#SPILL!")
-            key = (idx, make_ref(row, col))
-            if key in self.visiting:
-                raise _CellError("#CIRC!")
-            cell = self.wb["sheets"][idx]["cells"].get(key[1])
-            raw = cell.get("v", "") if cell else ""
-            if not raw.startswith("="):
-                raise _CellError("#REF!")
-            self.visiting.add(key)
-            outer = self.current
-            self.current = (row, col)
-            try:
-                value = self.node(self._parse(raw), idx)
-            finally:
-                self.visiting.discard(key)
-                self.current = outer
-            if isinstance(value, _Array):
-                return value
-            if isinstance(value, list):
-                return _Array(value, len(value), 1)
-            return _Array([value], 1, 1)
+            return self._spill_array(idx, row, col)
+        if kind == "rangeof":
+            # P51B103-F: A1#:A3, the rectangle spanning both
+            # reference operands, read like that range.
+            idx, r1, c1, r2, c2 = self._ref_bounds(
+                node, sheet_idx)
+            return self.node(
+                ("range", self.wb["sheets"][idx]["name"],
+                 make_ref(r1, c1), make_ref(r2, c2)), sheet_idx)
         if kind == "unary":
             raw = self.node(node[2], sheet_idx)
             if isinstance(raw, list):
@@ -4885,7 +4946,7 @@ class _Evaluator:
         direct scalars, and a pick with no intersecting
         cell stays a formula #VALUE!, never swallowed)."""
         if node[0] in ("ref", "range", "range3d", "name",
-                       "spill"):
+                       "spill", "rangeof"):
             return True
         operand = None
         if node[0] == "implicit":
@@ -5565,13 +5626,7 @@ class _Evaluator:
                 raise _CellError("#VALUE!")
             return self._implicit_bounds(node[2][0], sheet_idx)
         if node[0] == "spill":
-            idx = self.sheet_index(node[1], sheet_idx)
-            row, col = parse_ref(node[2])
-            value = self.node(node, sheet_idx)
-            rows = value.rows if isinstance(value, _Array) \
-                else len(value) if isinstance(value, list) else 1
-            cols = value.cols if isinstance(value, _Array) else 1
-            return idx, row, col, row + rows - 1, col + cols - 1
+            return self._spill_bounds(node, sheet_idx)
         return self._ref_bounds(node, sheet_idx)
 
     def _implicit_bounds(self, node, sheet_idx):
@@ -5688,6 +5743,19 @@ class _Evaluator:
             return idx, row, col, row, col
         if node[0] == "range":
             return self._range_bounds(node, sheet_idx)
+        if node[0] == "spill":
+            # P51B103-F: a spill reference points at its
+            # footprint cells (ROW/ISREF/OFFSET/… of A1#).
+            return self._spill_bounds(node, sheet_idx)
+        if node[0] == "rangeof":
+            # P51B103-F: A1#:A3 spans both operands; a
+            # cross-sheet span is not one rectangle.
+            a = self._ref_bounds(node[1], sheet_idx)
+            b = self._ref_bounds(node[2], sheet_idx)
+            if a[0] != b[0]:
+                raise _CellError("#REF!")
+            return (a[0], min(a[1], b[1]), min(a[2], b[2]),
+                    max(a[3], b[3]), max(a[4], b[4]))
         if node[0] == "implicit" or (
                 node[0] == "call" and node[1] == "SINGLE"):
             # P51B102-F: the pick is a single-cell
@@ -5847,6 +5915,28 @@ class _Evaluator:
                 if not all(1 <= r <= MAX_ROWS for r in (r1, r2)):
                     raise _CellError("#REF!")
                 return idx, min(r1, r2), 1, max(r1, r2), MAX_COLS
+            spill = re.fullmatch(
+                r"\$?([A-Za-z]{1,3})\$?(\d{1,7})#"
+                r"(?::\$?([A-Za-z]{1,3})\$?(\d{1,7}))?", rest)
+            if spill:
+                # P51B103-F: INDIRECT("A1#") (and "A1#:A3")
+                # reads the spill range, as Excel does; it
+                # read #REF! before.
+                bounds = self._spill_bounds(
+                    ("spill", sheet,
+                     f"{spill.group(1)}{spill.group(2)}"),
+                    sheet_idx)
+                if not spill.group(3):
+                    return bounds
+                r2, c2 = int(spill.group(4)), \
+                    letters_to_col(spill.group(3))
+                if not (1 <= r2 <= MAX_ROWS
+                        and 1 <= c2 <= MAX_COLS):
+                    raise _CellError("#REF!")
+                return (bounds[0], min(bounds[1], r2),
+                        min(bounds[2], c2),
+                        max(bounds[3], r2),
+                        max(bounds[4], c2))
             match = re.fullmatch(
                 r"\$?([A-Za-z]{1,3})\$?(\d{1,7})"
                 r"(?::\$?([A-Za-z]{1,3})\$?(\d{1,7}))?", rest)
@@ -5876,6 +5966,12 @@ class _Evaluator:
                     self.current[1] + int(found.group(4) or 0)
                 return row, col
 
+            if rest.endswith("#"):
+                # P51B103-F: INDIRECT("R1C1#",FALSE).
+                r1, c1 = corner(rest[:-1])
+                return self._spill_bounds(
+                    ("spill", sheet, make_ref(r1, c1)),
+                    sheet_idx)
             parts = rest.split(":")
             if len(parts) > 2:
                 raise _CellError("#REF!")
@@ -17535,6 +17631,8 @@ _XLFN_FUNCTIONS = frozenset({
     # P51B102-F: legacy implicit intersection rides
     # _xlfn. in XLSX, as Excel stored it before @.
     "SINGLE",
+    # P51B103-F: the spill operator's stored form.
+    "ANCHORARRAY",
     "FORECAST.ETS.CONFINT", "FORECAST.ETS.SEASONALITY",
     "FORECAST.ETS.STAT",
     # P44-OFFICE: MUNIT is Excel 2013 — bare it
@@ -17635,6 +17733,22 @@ def _xlsx_formula(raw: str) -> str:  # noqa: PLR0915 — binder, value and body 
             kind, text = segment[i]
             nxt = segment[i + 1] if i + 1 < len(segment) else None
             prev = segment[i - 1] if i else None
+            if kind == "sheet" and i + 2 < len(segment) \
+                    and segment[i + 1][0] == "ref" \
+                    and segment[i + 2] == ("op", "#"):
+                # P51B103-F: Excel stores Data!A1# as
+                # _xlfn.ANCHORARRAY(Data!A1); a literal #
+                # in the stored formula is not Excel's
+                # spelling and repairs/#NAME?s there.
+                out.append(
+                    f"_xlfn.ANCHORARRAY({text}"
+                    f"{segment[i + 1][1]})")
+                i += 3
+                continue
+            if kind == "ref" and nxt == ("op", "#"):
+                out.append(f"_xlfn.ANCHORARRAY({text})")
+                i += 2
+                continue
             if kind != "ident" or (prev and prev[0] == "sheet"):
                 out.append(text)
                 i += 1
@@ -18552,11 +18666,52 @@ def _xlsx_union(text: str) -> str:
     ``~`` and no parentheses (``=SUM(A1~B2)``, verified by
     recalculation); Excel's spelling is ``=SUM((A1,B2))``.
     Canonicalise on import so the cell, defined name or
-    rule means the same in Sangam as it did there."""
-    if "~" not in text:
+    rule means the same in Sangam as it did there.
+
+    P51B103-F: LibreOffice 24.2 cannot calculate the spill
+    operator and mangles it on save (verified both
+    formats): ``SUM(A1#)`` comes back ``SUM(A1#))`` and
+    ``SUM(OFFSET(A1#,1,0))`` as ``SUM(OFFSET(A1#;1;0))))``
+    in XLSX. A Sangam -> LibreOffice -> Sangam round-trip
+    therefore read #VALUE! for every spill formula. Repair
+    only that shape: a formula carrying ``#`` whose
+    parentheses do not balance, trimming the surplus
+    closing parentheses and reading ``;`` argument
+    separators as commas (outside strings and array
+    constants, where ``;`` is a row separator)."""
+    if "~" in text:
+        from .document import wrap_bare_union  # noqa: PLC0415
+        text = wrap_bare_union(text)
+    if "#" not in text:
         return text
-    from .document import wrap_bare_union  # noqa: PLC0415
-    return wrap_bare_union(text)
+    out, in_string, array_depth, depth = [], False, 0, 0
+    i = 0
+    while i < len(text):
+        char = text[i]
+        if char == '"':
+            if in_string and text[i + 1:i + 2] == '"':
+                out.append('""')
+                i += 2
+                continue
+            in_string = not in_string
+        elif not in_string:
+            if char == "{":
+                array_depth += 1
+            elif char == "}":
+                array_depth = max(0, array_depth - 1)
+            elif char == "(":
+                depth += 1
+            elif char == ")":
+                depth -= 1
+            elif char == ";" and not array_depth:
+                char = ","
+        out.append(char)
+        i += 1
+    repaired = "".join(out)
+    while depth < 0 and repaired.endswith(")"):
+        repaired = repaired[:-1]
+        depth += 1
+    return repaired if depth == 0 else text
 
 
 def _conditional_from_xlsx(ws, theme=None, palette=None,  # noqa: PLR0912,PLR0915 — one branch per rule kind
@@ -18959,7 +19114,10 @@ def _ods_cell(cell):  # noqa: PLR0911 — one return per cell type
            "date": "date"}.get(value_type)
     formula = _ods_attr(cell, "formula")
     if formula:
-        return odf_formula_to_excel(formula), fmt, link, note
+        # P51B103-F: the same LibreOffice spill mangle as
+        # XLSX (SUM([.A1]#)) in ODS) repairs on import.
+        return _xlsx_union(
+            odf_formula_to_excel(formula)), fmt, link, note
     if value_type in ("float", "percentage", "currency") and value:
         try:
             number = float(value)
@@ -20496,7 +20654,13 @@ def excel_formula_to_odf(formula: str) -> str | None:  # noqa: PLR0912,PLR0915 �
                            # _xlfn. in ODS too (verified:
                            # LibreOffice preserves that
                            # spelling, reads #NAME?).
-                           "SINGLE"):
+                           "SINGLE",
+                           # P51B103-F: a typed
+                           # ANCHORARRAY(A1) rides _xlfn.
+                           # in ODS; A1# itself spells
+                           # [.A1]# there (LibreOffice's
+                           # own spelling, verified).
+                           "ANCHORARRAY"):
                 # LibreOffice 24.2 preserves _xlfn.LET/LAMBDA
                 # but cannot calculate them yet (the export
                 # note names them); Sangam/Excel read them
