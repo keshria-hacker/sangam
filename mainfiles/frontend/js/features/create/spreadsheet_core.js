@@ -745,6 +745,101 @@ function cleanNames(raw, sheetNames) {
   return names;
 }
 
+function cleanTables(raw, sheets) {
+  // P51B104-F Excel tables, mirroring Python: bounded,
+  // deduped by name; columns default to the header row.
+  if (!Array.isArray(raw)) return [];
+  const canonical = new Map(
+    sheets.map((sh) => [sh.name.toLowerCase(), sh]));
+  const tables = []; const seen = new Set();
+  for (const entry of raw.slice(0, 200)) {
+    if (tables.length >= 100 || !entry
+        || typeof entry !== 'object') continue;
+    const name = validDefinedName(entry.name, true);
+    const sheet = canonical.get(
+      String(entry.sheet || '').trim().toLowerCase());
+    const ref = cleanRange(
+      String(entry.ref || '').replaceAll('$', '').trim());
+    if (!name || !sheet || !ref || seen.has(name.toLowerCase())) {
+      continue;
+    }
+    const { r1, c1, c2 } = rangeBounds(ref);
+    const columns = [];
+    for (let offset = 0; offset <= c2 - c1; offset += 1) {
+      let text = Array.isArray(entry.columns)
+        ? String(entry.columns[offset] || '').trim().slice(0, 255)
+        : '';
+      if (!text && !entry.no_header) {
+        const cell = sheet.cells[makeRef(r1, c1 + offset)];
+        text = String(cell?.v || '').trim().slice(0, 255);
+        if (text.startsWith('=')) text = '';
+      }
+      columns.push(text || `Column${offset + 1}`);
+    }
+    seen.add(name.toLowerCase());
+    const cleaned = { name, sheet: sheet.name, ref, columns };
+    if (entry.totals === true) cleaned.totals = true;
+    if (entry.no_header === true) cleaned.no_header = true;
+    tables.push(cleaned);
+  }
+  return tables;
+}
+function parseTableSpec(spec) {
+  // Mirrors Python _parse_table_spec.
+  const text = spec.trim();
+  if (!text) return null;
+  const parts = []; let depth = 0; let start = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    if (text[i] === '[') depth += 1;
+    else if (text[i] === ']') depth -= 1;
+    else if (text[i] === ',' && depth === 0) {
+      parts.push(text.slice(start, i)); start = i + 1;
+    }
+  }
+  parts.push(text.slice(start));
+  const trimmed = parts.map((part) => part.trim());
+  if (trimmed.length > 2 || trimmed.some((part) => !part)) {
+    return null;
+  }
+  let rowSpec = null; let column = null; let columnEnd = null;
+  const unescape = (v) => v.trim()
+    .replace(/'([\[\]#@',:])/g, '$1');
+  const columnPart = (part) => {
+    let m = /^\[(.*)\]\s*:\s*\[(.*)\]$/s.exec(part);
+    if (m) {
+      column = unescape(m[1]); columnEnd = unescape(m[2]);
+      return !!(column && columnEnd);
+    }
+    m = /^\[(.*)\]$/s.exec(part);
+    if (m) { column = unescape(m[1]); return !!column; }
+    if (part.includes('[') || part.includes(']')) return false;
+    column = unescape(part); return !!column;
+  };
+  for (const part of trimmed) {
+    const inner = part.startsWith('[') && part.endsWith(']')
+      && trimmed.length === 2 ? part.slice(1, -1).trim() : null;
+    const lowered = (inner ?? part).toLowerCase()
+      .split(/\s+/).join(' ');
+    if (['#all', '#data', '#headers', '#totals', '#this row']
+      .includes(lowered)) {
+      if (rowSpec) return null;
+      rowSpec = { '#all': 'all', '#data': 'data',
+        '#headers': 'headers', '#totals': 'totals',
+        '#this row': 'thisrow' }[lowered];
+    } else if (lowered === '@') {
+      if (rowSpec) return null;
+      rowSpec = 'thisrow';
+    } else if (part.startsWith('@')) {
+      if (rowSpec || trimmed.length !== 1) return null;
+      rowSpec = 'thisrow';
+      const rest = part.slice(1).trim();
+      if (rest && !columnPart(
+        rest.startsWith('[') ? rest : `[${rest}]`)) return null;
+    } else if (!columnPart(part)) return null;
+  }
+  return [rowSpec || 'data', column, columnEnd];
+}
+
 export function normalizeWorkbook(data) {
   if (!data || data.sangam_sheet !== 1 || !Array.isArray(data.sheets) || !data.sheets.length) {
     throw new Error('This is not a Sangam spreadsheet workbook.');
@@ -819,9 +914,11 @@ export function normalizeWorkbook(data) {
   const active = Number.isInteger(data.active) ? data.active : 0;
   // P32-OFFICE: defined names, present only when non-empty.
   const names = cleanNames(data.names, sheets.map((sh) => sh.name));
+  const tables = cleanTables(data.tables, sheets);
   return { sangam_sheet: 1,
     active: Math.max(0, Math.min(active, sheets.length - 1)), sheets,
-    ...(names.length ? { names } : {}) };
+    ...(names.length ? { names } : {}),
+    ...(tables.length ? { tables } : {}) };
 }
 
 export function serializeWorkbook(wb) {
@@ -894,7 +991,7 @@ const MAX_LAMBDA_CALLS = 200000;
 // P32-OFFICE: identifiers/sheet names may carry unicode
 // letters, and a reference must not be the head of a longer
 // name (Q1Sales is a defined name, not Q1 plus junk).
-const TOKEN_RE = /\s*(?:"(?:[^"]|"")*"|'(?:[^']|'')+'!|[\p{L}_][\p{L}\p{N}\p{M}_.]*!|\$[A-Za-z]{1,3}(?![\p{L}\p{N}\p{M}_.$])|\$\d{1,7}(?![\p{L}\p{N}\p{M}_.])|\d+\.?\d*(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?|\$?[A-Za-z]{1,3}\$?\d{1,7}(?![\p{L}\p{N}\p{M}_.])|[\p{L}_][\p{L}\p{N}\p{M}_.]*|<=|>=|<>|[-+*/^&%(),:<>=#![\]?{};|@])/yu;
+const TOKEN_RE = /\s*(?:[\p{L}_][\p{L}\p{N}\p{M}_.]*\[(?:'[\[\]#@',:]|[^\[\]]|\[(?:'[\[\]#@',:]|[^\]])*\])*\]|\[@(?:'[\[\]#@',:]|[^\[\]]|\[(?:'[\[\]#@',:]|[^\]])*\])*\]|\[\[#(?:'[\[\]#@',:]|[^\[\]]|\[(?:'[\[\]#@',:]|[^\]])*\])*\]|"(?:[^"]|"")*"|'(?:[^']|'')+'!|[\p{L}_][\p{L}\p{N}\p{M}_.]*!|\$[A-Za-z]{1,3}(?![\p{L}\p{N}\p{M}_.$])|\$\d{1,7}(?![\p{L}\p{N}\p{M}_.])|\d+\.?\d*(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?|\$?[A-Za-z]{1,3}\$?\d{1,7}(?![\p{L}\p{N}\p{M}_.])|[\p{L}_][\p{L}\p{N}\p{M}_.]*|<=|>=|<>|[-+*/^&%(),:<>=#![\]?{};|@])/yu;
 
 function tokenize(formula) {
   const tokens = [];
@@ -911,7 +1008,8 @@ function tokenize(formula) {
         if (m && m.index === pos) {
           const text = m[0].trim();
           let kind = 'op';
-          if (text.startsWith('"')) kind = 'string';
+          if (text.includes('[') && text.endsWith(']')) kind = 'tableref';
+          else if (text.startsWith('"')) kind = 'string';
           else if (text.length > 1 && text.endsWith('!')) kind = 'sheet';
           else if (/^\$[A-Za-z]{1,3}$/.test(text)) kind = 'colref';
           else if (/^\$\d+$/.test(text)) kind = 'rowref';
@@ -919,12 +1017,12 @@ function tokenize(formula) {
           else if (REF_RE.test(text)) kind = 'ref';
           else if (/^[\p{L}_]/u.test(text)) kind = 'ident';
           const ends = ['ref', 'ident', 'colref', 'rowref',
-            'number'].includes(prev.kind)
+            'number', 'tableref'].includes(prev.kind)
             || (prev.kind === 'op'
               // P51B103-F: A1# A2:A3 intersection.
               && [')', '}', '#'].includes(prev.text));
           const starts = ['ref', 'sheet', 'ident', 'colref',
-            'rowref', 'number'].includes(kind)
+            'rowref', 'number', 'tableref'].includes(kind)
             || (kind === 'op' && text === '('
               && (prev.kind === 'ref'
                 || (prev.kind === 'op'
@@ -939,7 +1037,8 @@ function tokenize(formula) {
     if (!m || m.index !== pos) throw new CellError('#VALUE!');
     const text = m[0].trim();
     let kind = 'op';
-    if (text.startsWith('"')) kind = 'string';
+    if (text.includes('[') && text.endsWith(']')) kind = 'tableref';
+    else if (text.startsWith('"')) kind = 'string';
     else if (text.length > 1 && text.endsWith('!')) kind = 'sheet';
     else if (/^\$[A-Za-z]{1,3}$/.test(text)) kind = 'colref';
     else if (/^\$\d+$/.test(text)) kind = 'rowref';
@@ -1111,6 +1210,15 @@ class Parser {
   }
   primary() {
     let { kind, text } = this.next();
+    if (kind === 'tableref') {
+      // P51B104-F structured reference, mirroring Python.
+      if (text.startsWith('[')) {
+        return { k: 'table', name: null, spec: text.slice(1, -1) };
+      }
+      const at = text.indexOf('[');
+      return { k: 'table', name: text.slice(0, at),
+        spec: text.slice(at + 1, -1) };
+    }
     if (kind === 'colref' || kind === 'rowref') {
       return this.wholeRange(null, text, kind === 'colref');
     }
@@ -2795,6 +2903,8 @@ class Evaluator {
       this.names.set(`${scope}:${entry.name.toLowerCase()}`, entry);
     }
     this.visitingNames = new Set();
+    this.tables = new Map(cleanTables(wb.tables, wb.sheets)
+      .map((t) => [t.name.toLowerCase(), t]));
     this.letEnv = [];
     this.lambdaDepth = 0;
     this.lambdaCalls = 0;
@@ -3073,7 +3183,7 @@ class Evaluator {
   }
   couldSpill(node) {
     if (['range', 'range3d', 'spill', 'name', 'apply', 'array',
-      'isect', 'union', 'rangeof'].includes(node.k)) return true;
+      'isect', 'union', 'rangeof', 'table'].includes(node.k)) return true;
     if (node.k === 'unary') return this.couldSpill(node.v);
     if (node.k === 'bin') return this.couldSpill(node.l) || this.couldSpill(node.r);
     if (node.k === 'call') {
@@ -3311,7 +3421,9 @@ class Evaluator {
     return { state, i: end - start };
   }
   rangeAggregate(name, node, sheetIdx) {
-    const { idx, r1, c1, r2, c2 } = this.rangeBounds(node, sheetIdx);
+    const { idx, r1, c1, r2, c2 } = ['table', 'name'].includes(node.k)
+      ? this.refBounds(node, sheetIdx)
+      : this.rangeBounds(node, sheetIdx);
     if (name === 'COUNT' || name === 'COUNTA') {
       // P51B87-F: COUNT ignores error cells in a
       // reference, COUNTA counts them (SUBTOTAL already
@@ -3477,6 +3589,79 @@ class Evaluator {
       this.current = outer;
     }
   }
+  tableEntry(name, sheetIdx) {
+    if (name !== null) {
+      const entry = this.tables.get(name.toLowerCase());
+      if (!entry) throw new CellError('#REF!');
+      return entry;
+    }
+    if (this.current) {
+      const { row, col } = this.current;
+      for (const entry of this.tables.values()) {
+        if (this.byName.get(entry.sheet.toLowerCase())
+            !== sheetIdx) continue;
+        const { r1, c1, r2, c2 } = rangeBounds(entry.ref);
+        const dataR1 = r1 + (entry.no_header ? 0 : 1);
+        const dataR2 = r2 - (entry.totals ? 1 : 0);
+        if (row >= dataR1 && row <= dataR2
+            && col >= c1 && col <= c2) return entry;
+      }
+    }
+    throw new CellError('#VALUE!');
+  }
+  tableBounds(name, spec, sheetIdx) {
+    // Mirrors Python _table_bounds (Excel semantics).
+    const entry = this.tableEntry(name, sheetIdx);
+    const idx = this.byName.get(entry.sheet.toLowerCase());
+    const { r1, c1, r2, c2 } = rangeBounds(entry.ref);
+    const header = entry.no_header ? 0 : 1;
+    const totals = entry.totals ? 1 : 0;
+    let rowSpec = 'data'; let column = null; let columnEnd = null;
+    if (spec !== null) {
+      const parsed = parseTableSpec(spec);
+      if (!parsed) throw new CellError('#REF!');
+      [rowSpec, column, columnEnd] = parsed;
+    }
+    let rows;
+    if (rowSpec === 'all') rows = [r1, r2];
+    else if (rowSpec === 'headers') {
+      if (!header) throw new CellError('#REF!');
+      rows = [r1, r1];
+    } else if (rowSpec === 'totals') {
+      if (!totals) throw new CellError('#REF!');
+      rows = [r2, r2];
+    } else if (rowSpec === 'thisrow') {
+      if (!this.current || this.current.row < r1 + header
+          || this.current.row > r2 - totals) {
+        throw new CellError('#VALUE!');
+      }
+      rows = [this.current.row, this.current.row];
+    } else rows = [r1 + header, r2 - totals];
+    if (rows[0] > rows[1]) throw new CellError('#REF!');
+    let cols = [c1, c2];
+    if (column !== null) {
+      const lowered = entry.columns.map((n) => n.toLowerCase());
+      const find = (text) => {
+        const at = lowered.indexOf(text.toLowerCase());
+        if (at < 0) throw new CellError('#REF!');
+        return c1 + at;
+      };
+      const first = find(column);
+      const last = columnEnd ? find(columnEnd) : first;
+      cols = [Math.min(first, last), Math.max(first, last)];
+    }
+    if ((rows[1] - rows[0] + 1) * (cols[1] - cols[0] + 1)
+        > MAX_RANGE_CELLS) throw new CellError('#VALUE!');
+    return { idx, r1: rows[0], c1: cols[0],
+      r2: rows[1], c2: cols[1] };
+  }
+  isTableName(node, sheetIdx) {
+    return node.k === 'name' && node.sheet === null
+      && !this.letEnv.some(
+        (f) => node.name.toLowerCase() in f)
+      && this.tables.has(node.name.toLowerCase())
+      && !this.nameEntry(null, node.name, sheetIdx)[1];
+  }
   nodeAt(node, sheetIdx, row, col) {
     if (!this.visiting.size) this.ensureSpills();
     const outer = this.current;
@@ -3501,7 +3686,23 @@ class Evaluator {
       case 'error': throw new CellError(node.code);
       case 'num': case 'str': case 'bool': return guard(node.v);
       case 'ref': return this.cellValue(this.sheetIndex(node.sheet, sheetIdx), node.ref);
-      case 'name': return this.nameValue(node.sheet, node.name, sheetIdx);
+      case 'table': {
+        const b = this.tableBounds(node.name, node.spec, sheetIdx);
+        return this.node({ k: 'range',
+          sheet: this.wb.sheets[b.idx].name,
+          a: makeRef(b.r1, b.c1), b: makeRef(b.r2, b.c2) },
+        sheetIdx);
+      }
+      case 'name': {
+        if (this.isTableName(node, sheetIdx)) {
+          const b = this.tableBounds(node.name, null, sheetIdx);
+          return this.node({ k: 'range',
+            sheet: this.wb.sheets[b.idx].name,
+            a: makeRef(b.r1, b.c1), b: makeRef(b.r2, b.c2) },
+          sheetIdx);
+        }
+        return this.nameValue(node.sheet, node.name, sheetIdx);
+      }
       case 'apply': {
         const fn = this.node(node.fn, sheetIdx);
         if (!(fn instanceof LambdaValue)) {
@@ -3768,7 +3969,7 @@ class Evaluator {
       }
       return [[this.node(node, sheetIdx)]];
     }
-    if (tolerant && (node.k === 'name' || node.k === 'spill')) {
+    if (tolerant && ['name', 'spill', 'table'].includes(node.k)) {
       this.tolerant += 1;
       try {
         return gridOf(this.node(node, sheetIdx));
@@ -3780,10 +3981,13 @@ class Evaluator {
     return gridOf(this.node(node, sheetIdx));
   }
   gridSized(node, sheetIdx, rows, cols, tolerant = false) {
-    if (node.k === 'range' || node.k === 'ref') {
+    if (['range', 'ref', 'table'].includes(node.k)
+        || this.isTableName(node, sheetIdx)) {
       let idx; let r1; let c1;
       if (node.k === 'range') {
         ({ idx, r1, c1 } = this.rangeBounds(node, sheetIdx));
+      } else if (node.k === 'table' || node.k === 'name') {
+        ({ idx, r1, c1 } = this.refBounds(node, sheetIdx));
       } else {
         idx = this.sheetIndex(node.sheet, sheetIdx);
         ({ row: r1, col: c1 } = parseRef(node.ref));
@@ -4091,6 +4295,9 @@ class Evaluator {
       return { idx, r1: row, c1: col, r2: row, c2: col };
     }
     if (node.k === 'range') return this.rangeBounds(node, sheetIdx);
+    if (node.k === 'table') {
+      return this.tableBounds(node.name, node.spec, sheetIdx);
+    }
     if (node.k === 'spill') {
       // P51B103-F: ROW/ISREF/OFFSET/… of A1# point at
       // its footprint cells.
@@ -4133,7 +4340,12 @@ class Evaluator {
         throw new CellError('#VALUE!');
       }
       const [scope, entry] = this.nameEntry(node.sheet, node.name, sheetIdx);
-      if (!entry) throw new CellError('#NAME?');
+      if (!entry) {
+        if (this.isTableName(node, sheetIdx)) {
+          return this.tableBounds(node.name, null, sheetIdx);
+        }
+        throw new CellError('#NAME?');
+      }
       const key = `${scope}:${node.name.toLowerCase()}`;
       if (this.visitingNames.has(key)) throw new CellError('#CIRC!');
       this.visitingNames.add(key);
@@ -4206,6 +4418,14 @@ class Evaluator {
     const text = valueToText(this.scalar(args[0], sheetIdx)).trim();
     const a1 = args.length === 2
       ? toBool(this.scalar(args[1], sheetIdx)) : true;
+    const tableMatch = a1
+      ? /^([\p{L}_][\p{L}\p{N}_.]*)\[(.*)\]$/su.exec(text)
+      : null;
+    if (tableMatch
+        && this.tables.has(tableMatch[1].toLowerCase())) {
+      return this.tableBounds(
+        tableMatch[1], tableMatch[2], sheetIdx);
+    }
     if (!text || ['[', ']', '://', '\\'].some((m) => text.includes(m))) {
       throw new CellError('#REF!');
     }
@@ -7326,7 +7546,8 @@ class Evaluator {
           }
           bounds = { idx, r1: row, c1: col,
             r2: row, c2: col };
-        } else if (node.k === 'name'
+        } else if (['name', 'table', 'isect', 'rangeof',
+              'spill'].includes(node.k)
             || (node.k === 'call'
               && ['OFFSET', 'INDIRECT', 'INDEX']
                 .includes(node.name))) {
@@ -11376,8 +11597,8 @@ class Evaluator {
     // cell is a reference argument (COUNT/SUM ignore its
     // text/boolean/error); @5/@"x" stay direct scalars
     // and a no-intersection pick stays #VALUE!.
-    if (['ref', 'range', 'range3d', 'name', 'spill', 'rangeof']
-      .includes(node.k)) return true;
+    if (['ref', 'range', 'range3d', 'name', 'spill', 'rangeof',
+      'table'].includes(node.k)) return true;
     let operand = null;
     if (node.k === 'implicit') operand = node.v;
     else if (node.k === 'call' && node.name === 'SINGLE'
@@ -11631,7 +11852,9 @@ class Evaluator {
         : Math.min(...nums);
     }
     if (['SUM', 'AVERAGE', 'MIN', 'MAX', 'COUNT', 'COUNTA', 'AND', 'OR', 'CONCAT']
-        .includes(name) && args.length === 1 && args[0].k === 'range') {
+        .includes(name) && args.length === 1
+        && (['range', 'table'].includes(args[0].k)
+          || this.isTableName(args[0], sheetIdx))) {
       return this.rangeAggregate(name, args[0], sheetIdx);
     }
     if (['SUM', 'AVERAGE', 'MIN', 'MAX', 'COUNT', 'COUNTA'].includes(name)) {
