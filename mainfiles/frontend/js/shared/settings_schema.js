@@ -30,7 +30,7 @@ export const SETTING_CATEGORIES = [
   { id: 'voice_output', label: 'Voice & Output',    icon: 'fa-microphone' },
   { id: 'knowledge',   label: 'Knowledge & Memory', icon: 'fa-brain' },
   { id: 'research',    label: 'Research & Web',     icon: 'fa-globe' },
-  { id: 'models',      label: 'Providers & routing',   icon: 'fa-server' },
+  { id: 'models',      label: 'Models & providers',   icon: 'fa-server' },
   { id: 'agents',      label: 'Agents & Safety',    icon: 'fa-robot' },
   // REF-5 (D-REF-5-A3): Usage is its own entry, not a section of Agents & Safety.
   { id: 'usage',       label: 'Usage',              icon: 'fa-chart-line' },
