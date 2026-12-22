@@ -263,10 +263,33 @@ TOOL_SURFACE: dict[str, str] = {
 }
 
 
+#: P51B104-A (REQ-C recheck): tools whose primary surface is
+#: elsewhere but which also operate this surface's core object.
+#: create_artifact/update_artifact are filed under Documents, yet
+#: they create/update diagram, design, poster and spec artifacts —
+#: without this row list_surface_actions("create.poster") said []
+#: and a compound "open poster tab and create…" prompt was offered
+#: open_surface with no create tool (the REQ-C §2.2 loss).
+#: list_agents_skills likewise is the Skills surface's only tool.
+#: Surfaces with genuinely no operate tool (create.studio,
+#: work.security, library.templates, library.reference) stay []
+#: honestly — no row is invented for them.
+SECONDARY_SURFACE_ACTIONS: dict[str, tuple[str, ...]] = {
+    "create.diagrams": ("create_artifact", "update_artifact"),
+    "create.design": ("create_artifact", "update_artifact"),
+    "create.poster": ("create_artifact", "update_artifact"),
+    "work.engineering": ("create_artifact", "update_artifact"),
+    "library.skills": ("list_agents_skills",),
+}
+
+
 def surface_actions(surface_id: str) -> list[str]:
     """Tool names that operate one surface, in manifest order."""
-    return [name for name, sid in TOOL_SURFACE.items()
-            if sid == surface_id]
+    primary = [name for name, sid in TOOL_SURFACE.items()
+               if sid == surface_id]
+    return primary + [name for name in
+                      SECONDARY_SURFACE_ACTIONS.get(surface_id, ())
+                      if name not in primary]
 
 
 def manifest() -> dict[str, Any]:
