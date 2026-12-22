@@ -324,11 +324,13 @@ export async function maybeShowFirstRunSetup() {
   // Step changes replace the body, so the clicked button vanishes
   // and keyboard focus would drop to <body>. Land on the step's
   // first control instead.
+  // P51B124-H: the old guard consumed its one "first render" pass
+  // whenever focus was still in the message box at first render, so
+  // the step-2 render then skipped focusing and keyboard focus fell
+  // to <body>. Track the person's own step change instead.
+  let stepped = false;
   function focusStepStart() {
-    // Only move focus when it was inside the panel (a step change),
-    // never steal it on first render.
-    if (!panel.contains(document.activeElement) && document.activeElement !== document.body) return;
-    if (!panel.dataset.stepped) { panel.dataset.stepped = '1'; return; }
+    if (!stepped) return;
     body.querySelector('input, select, .setup-path, button')?.focus();
   }
 
@@ -347,7 +349,7 @@ export async function maybeShowFirstRunSetup() {
       </div>
       <p class="settings-hint">Cloud needs one API key. Local needs Ollama running with a downloaded model. Looking around needs nothing — chat won't answer until a provider is connected, but notes, documents and automations already work without AI, and you can type a draft below.</p>`;
     body.querySelectorAll('[data-path]').forEach((btn) => {
-      btn.addEventListener('click', () => renderStep2(btn.dataset.path));
+      btn.addEventListener('click', () => { stepped = true; renderStep2(btn.dataset.path); });
     });
     focusStepStart();
   }
@@ -378,7 +380,7 @@ export async function maybeShowFirstRunSetup() {
       };
       providerSelect.addEventListener('change', refreshLink);
       refreshLink();
-      body.querySelector('#setupBack').addEventListener('click', renderStep1);
+      body.querySelector('#setupBack').addEventListener('click', () => { stepped = true; renderStep1(); });
       const saveBtn = body.querySelector('#setupSaveKey');
       const keyInput = body.querySelector('#setupKey');
       keyInput.addEventListener('keydown', (e) => {
@@ -434,7 +436,7 @@ export async function maybeShowFirstRunSetup() {
     } else if (path === 'ollama') {
       body.innerHTML = `
         <p class="settings-hint">If Ollama is running on this machine with a downloaded model, Sangam uses it — no key, no cloud.</p>
-        <p class="settings-hint">No terminal needed: in Sangam, Settings → Model Fit downloads a model for you, and Doctor checks the connection.</p>
+        <p class="settings-hint">No terminal needed: in Sangam, Settings → Models for this computer downloads a model for you, and Connection check checks the connection.</p>
         <div class="setup-step-actions">
           ${backButton()}
           <button type="button" class="btn-primary" id="setupOllama">Check Ollama</button>
@@ -444,7 +446,7 @@ export async function maybeShowFirstRunSetup() {
           <button type="button" class="btn-secondary" id="setupOllamaDoctor">Check connection</button>
         </div>
         <p class="settings-hint" id="setupOllamaStatus" role="status"></p>`;
-      body.querySelector('#setupBack').addEventListener('click', renderStep1);
+      body.querySelector('#setupBack').addEventListener('click', () => { stepped = true; renderStep1(); });
       body.querySelector('#setupOllamaFit').addEventListener('click', () => {
         showToolSection('settings', 'model-fit');
       });
@@ -466,12 +468,12 @@ export async function maybeShowFirstRunSetup() {
             showToast({ type: 'success', title: 'Ollama ready', message: `${models.length} local ${models.length === 1 ? 'model' : 'models'} found.` });
             markDone();
           } else if (res.ok) {
-            status.textContent = 'Ollama is reachable but has no models yet. Download one in Sangam (Settings → Model Fit), or pull one with `ollama pull llama3.1`, then check again.';
+            status.textContent = 'Ollama is reachable but has no models yet. Download one in Sangam (Settings → Models for this computer), or pull one with `ollama pull llama3.1`, then check again.';
           } else {
-            status.textContent = 'Ollama is not reachable on this machine. Start it in Sangam via Settings → Model Fit, check the connection in Doctor, or start it with `ollama serve` and download a model — or use a cloud key instead.';
+            status.textContent = 'Ollama is not reachable on this machine. Start it in Sangam via Settings → Models for this computer, check the connection in Connection check, or start it with `ollama serve` and download a model — or use a cloud key instead.';
           }
         } catch {
-          status.textContent = 'Ollama is not reachable on this machine. Start it in Sangam via Settings → Model Fit, check the connection in Doctor, or start it with `ollama serve` and download a model — or use a cloud key instead.';
+          status.textContent = 'Ollama is not reachable on this machine. Start it in Sangam via Settings → Models for this computer, check the connection in Connection check, or start it with `ollama serve` and download a model — or use a cloud key instead.';
         } finally {
           ollamaBtn.disabled = false;
           const back = body.querySelector('#setupBack');
@@ -485,7 +487,7 @@ export async function maybeShowFirstRunSetup() {
           ${backButton()}
           <button type="button" class="btn-primary" id="setupTour">Start exploring</button>
         </div>`;
-      body.querySelector('#setupBack').addEventListener('click', renderStep1);
+      body.querySelector('#setupBack').addEventListener('click', () => { stepped = true; renderStep1(); });
       // REF-10 (D-REF-16-A / OQ-1): "Look around first" lands on Overview —
       // the surface that shows what exists without needing a provider —
       // instead of the (disabled) composer.

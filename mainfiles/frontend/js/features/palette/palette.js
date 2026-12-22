@@ -226,7 +226,14 @@ function openExportFormatDialog(source) {
       void exportChat(source, button.dataset.format);
     });
   });
-  dialog.addEventListener('close', () => dialog.remove());
+  dialog.addEventListener('close', () => {
+    dialog.remove();
+    // P51B124-H: closing (format picked or Escape) dropped focus
+    // to <body>; land back in the message box, else the Chat tab.
+    const input = document.getElementById('messageInput');
+    (input?.checkVisibility() ? input
+      : document.getElementById('mainTab'))?.focus();
+  });
   document.body.appendChild(dialog);
   dialog.showModal();
   dialog.querySelector('[data-format="markdown"]').focus();

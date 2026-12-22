@@ -1,4 +1,4 @@
-import { apiFetch } from './http.js';
+import { apiFetch, plainApiMessage } from './http.js';
 
 export function downloadBlob(blob, filename) {
   const url = URL.createObjectURL(blob);
@@ -18,9 +18,21 @@ export async function downloadConversationExport(chatId, format, { signal } = {}
   const extension = known[format] || 'md';
   const path = `/chats/${encodeURIComponent(chatId)}/export?format=${extension === 'md' ? 'markdown' : extension}`;
   const response = await apiFetch(path, { signal, cache: 'no-store', redirect: 'error' });
+  // P51B124-H: an error reply used to download as a "successful"
+  // export file, and the server's chat-title filename was ignored
+  // for sangam-chat-<id>. Say the plain reason; keep the title.
+  if (!response.ok) {
+    const detail = (await response.json().catch(() => ({}))).detail;
+    throw new Error(plainApiMessage(response.status, detail));
+  }
   const blob = await response.blob();
   if (signal?.aborted) return false;
-  downloadBlob(blob, `sangam-chat-${chatId}.${extension}`);
+  const disposition = response.headers.get('content-disposition') || '';
+  const named = /filename\*=UTF-8''([^;]+)/i.exec(disposition)?.[1]
+    || /filename="([^"]+)"/i.exec(disposition)?.[1];
+  let filename = `sangam-chat-${chatId}.${extension}`;
+  if (named) { try { filename = decodeURIComponent(named); } catch { filename = named; } }
+  downloadBlob(blob, filename);
   return true;
 }
 
