@@ -344,6 +344,7 @@ export const SETTINGS_SCHEMA = [
   // ---- Research ----
   { key: 'webSearchEnabled', label: 'Web search', description: 'Allow current web results to be added to research and chat responses.', type: 'boolean',
     default: true, category: 'research' },
+  { key: 'webSearchProvider', label: "Web search provider", description: "Which service answers web searches. Automatic uses the configured provider, else DuckDuckGo (no key needed).", type: 'select', options: [{ v: 'auto', l: "Automatic" }, { v: 'duckduckgo', l: "DuckDuckGo (no key)" }, { v: 'tavily', l: "Tavily" }, { v: 'brave', l: "Brave" }, { v: 'searxng', l: "SearXNG (self-hosted)" }], default: 'auto', category: 'research' },
   { key: 'webSearchMaxResults', label: 'Results per search', description: 'Maximum number of sources to use for a web search.', type: 'number',
     default: 5, min: 1, max: 10, category: 'research' },
   // P3-27: pixel RAG — read thin pages as screenshot tiles (off by default).
@@ -483,7 +484,6 @@ export const SETTINGS_SCHEMA = [
   { key: 'customCssEnabled', label: "Use my own styling", description: "Apply your CSS above. Off by default; turn off any time to return to normal.", type: 'boolean', default: false, category: 'appearance' },
   { key: 'followUpPrompt', label: "Follow-up suggestions wording", description: "Custom instruction for follow-up chips. Empty uses the default.", type: 'string', default: '', category: 'chat' },
   { key: 'autocompletePrompt', label: "Autocomplete wording", description: "Custom instruction for ghost-text completion; {{DRAFT}} is what you typed. Empty uses the default.", type: 'string', default: '', category: 'chat' },
-  { key: 'webSearchProvider', label: "Web search provider", description: "Which service answers web searches. Automatic uses the configured provider, else DuckDuckGo (no key needed).", type: 'select', options: [{ v: 'auto', l: "Automatic" }, { v: 'duckduckgo', l: "DuckDuckGo (no key)" }, { v: 'tavily', l: "Tavily" }, { v: 'brave', l: "Brave" }, { v: 'searxng', l: "SearXNG (self-hosted)" }], default: 'auto', category: 'research' },
   { key: 'browserVoiceInput', label: "Browser voice typing", description: "Let the browser turn speech into text where it supports it. This is not live voice conversation.", type: 'boolean', default: false, category: 'voice_output' },
   { key: 'browserVoiceOutput', label: "Browser read-aloud", description: "Let the browser read replies aloud where it supports it.", type: 'boolean', default: false, category: 'voice_output' },
   { key: 'geolocationEnabled', label: "Use my location", description: "Only when you press the button on the Personalization page; stored coarse, feeds {{location}}.", type: 'boolean', default: false, category: 'privacy' },
@@ -647,13 +647,15 @@ const SEARCH_SYNONYMS = {
   suggestion: ['follow', 'autocomplete'],
   attachment: ['attach', 'upload'],
   animation: ['motion', 'animations'],
+  // P51B104-C: 'encryption'/'secure' were dead ends; the rows say
+  // encrypted (TLS) and the section says Security.
+  encryption: ['encrypted'], secure: ['encrypted', 'security'],
 };
 
 const SEARCH_FILLER = new Set(['about', 'the', 'a', 'an', 'to', 'of',
   'for', 'in', 'on', 'my', 'your', 'how', 'what', 'is', 'do', 'i']);
 
 export function searchSettings(query) {
-  const labels = new Map(SETTING_CATEGORIES.map(({ id, label }) => [id, label]));
   // P51B88-C: filler words match descriptions, not settings —
   // "about" dragged in Faster file/email search ("measured about
   // 16 MB"). Drop them; a query of only filler has no schema hit
@@ -671,7 +673,15 @@ export function searchSettings(query) {
       ...(SEARCH_SYNONYMS[w] || []), ...(SEARCH_SYNONYMS[stem] || [])];
   });
   const hits = SETTINGS_SCHEMA.filter((s) => {
-    const hay = [s.label, s.description, s.key, labels.get(s.category),
+    // P51B104-C: the category label and the camelCase key are not
+    // search words — every Chat row matched 'composer', every
+    // Knowledge row 'memory', every Providers row 'provider', and
+    // composerShow* keys flooded 'composer' (52/37/29/27 results).
+    // Sections still match their category, so category words land
+    // on the category's sections; an exact key name still finds
+    // its row for developer depth.
+    if (query.trim().toLowerCase() === s.key.toLowerCase()) return true;
+    const hay = [s.label, s.description,
       ...(s.options || []).map((option) => option.l)].join(' ').toLowerCase();
     // Word-boundary match: substring made "wifi"->"lan" hit
     // "language". Boundaries keep synonyms honest.
