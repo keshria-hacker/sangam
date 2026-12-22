@@ -25,6 +25,12 @@ if str(_ROOT / "mainfiles") not in sys.path:
 MP4 = b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 64
 MP3 = b"ID3" + b"\x00" * 64
 
+# P51B124-F: real-shaped webm (EBML header + Segment) — a heard
+# recording is container-checked before the engine, so fake
+# bytes no longer reach it.
+_WEBM = (b"\x1aE\xdf\xa3\x8fB\x86\x81\x01B\x82\x84webm"
+         b"B\x87\x81\x02\x18S\x80g" + b"\x00" * 32)
+
 
 def _api_client(tmp_path, monkeypatch):
     from backend.config import settings
@@ -353,7 +359,7 @@ def test_tts_speed_header_and_stt_language_validation(tmp_path, monkeypatch):
 
     r = client.post("/api/voice/stt", headers=h,
                     data={"language": "not-a-code!"},
-                    files={"file": ("a.webm", b"fake", "audio/webm")})
+                    files={"file": ("a.webm", _WEBM, "audio/webm")})
     assert r.status_code == 422
 
 

@@ -17,7 +17,12 @@ if str(_ROOT / "mainfiles") not in sys.path:
     sys.path.insert(0, str(_ROOT / "mainfiles"))
 
 MOCK = "mock::smoke-test"
-PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
+# P51B124-F: a real 1x1 PNG — header-plus-garbage is now
+# refused as a damaged avatar, like media import.
+PNG = (b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01"
+       b"\x00\x00\x00\x01\x08\x02\x00\x00\x00\x90wS\xde\x00\x00"
+       b"\x00\x0cIDATx\x9cc\xf8\xcf\xc0\x00\x00\x03\x01\x01\x00"
+       b"\xc9\xfe\x92\xef\x00\x00\x00\x00IEND\xaeB`\x82")
 
 
 def _api_client(tmp_path, monkeypatch):
@@ -141,12 +146,14 @@ def test_text_and_pdf_export_rendering():
     assert long_pdf.count(b"/Type /Page ") >= 2
 
 
-def test_avatar_validation():
+def test_avatar_validation(real_pil):
     from backend.chat_perfection import AVATAR_MAX_BYTES, validate_avatar
 
     assert validate_avatar(PNG) == ("png", "image/png")
-    assert validate_avatar(b"\xff\xd8\xff\xe0" + b"\x00" * 8) == ("jpg", "image/jpeg")
-    assert validate_avatar(b"RIFF\x00\x00\x00\x00WEBPxx") == ("webp", "image/webp")
+    # Damaged pictures (header plus garbage) are refused, not kept.
+    assert validate_avatar(b"\xff\xd8\xff\xe0" + b"\x00" * 8) is None
+    assert validate_avatar(b"RIFF\x00\x00\x00\x00WEBPxx") is None
+    assert validate_avatar(b"\x89PNG\r\n\x1a\n" + b"\x00" * 64) is None
     assert validate_avatar(b"<svg onload=alert(1)>") is None
     assert validate_avatar(b"") is None
     assert validate_avatar(PNG + b"\x00" * AVATAR_MAX_BYTES) is None

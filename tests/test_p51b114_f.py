@@ -294,7 +294,7 @@ def test_docs_current_to_batch113():
     assert "1,533 B headroom" in read("ARCHITECTURE.md")
     index = read("docs/README.md")
     assert "1,057 tracked" in index and "1,051 tracked" in index
-    assert "| `docs/planning/` | 991 |" in index
+    assert "| `docs/planning/` | 999 |" in index
     assert "940 → 946" in index
     assert "934 → 940" in index
     links = read("docs/planning/ALL_GIVEN_LINKS.md")
@@ -303,7 +303,7 @@ def test_docs_current_to_batch113():
     assert nums == list(range(1, 123))
     assert "count stays 122" in links
     assert "31bcd7742" in links
-    assert "batches 19–121" in links
+    assert "batches 19–123" in links
     rows = json.loads(read(
         "docs/planning/FEATURE_TRACEABILITY.json"))
     assert Counter(r["observed_status"] for r in rows) == {

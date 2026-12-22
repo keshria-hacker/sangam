@@ -32,6 +32,7 @@ from starlette.concurrency import run_in_threadpool
 from .. import llm
 from backend.artifact_recipe import build_image_op_recipe, build_image_recipe
 from ..auth import get_current_user
+from backend.config import settings
 from ..database import get_db
 from ..feature_flags import is_enabled
 from ..image_gen import ImageGenError, generate_images, image_status
@@ -580,8 +581,18 @@ async def build_mask_endpoint(payload: MaskIn):
         # (9 MP measured ~1 s) ran on the event loop. FIX17-SPEED:
         # the re-encode of the feathered PNG joins them in the
         # worker — it stayed on the loop (8 MiB measured ~52 ms).
+        # P51B124-F: same encoded-length cap as the other
+        # picture fields, before decoding whole.
+        cleaned = "".join(payload.mask_b64.split())
+        limit = settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024
+        if len(cleaned) > 4 * ((limit + 2) // 3):
+            raise HTTPException(status_code=422, detail=(
+                f"This mask picture is too large (over "
+                f"{settings.MAX_UPLOAD_SIZE_MB} MB). Paint a "
+                "smaller mask, then try again. "
+                "Nothing was made."))
         try:
-            raw = base64.b64decode("".join(payload.mask_b64.split()), validate=True)
+            raw = base64.b64decode(cleaned, validate=True)
         except Exception as exc:  # noqa: BLE001
             raise HTTPException(status_code=422, detail="That mask picture could not be read. Paint the mask again, then try once more. Nothing was made.") from exc
         if not raw:
@@ -619,6 +630,17 @@ def _decode_b64(value: str | None, field: str) -> bytes:
     cleaned = "".join(value.split()) if value else ""
     if not cleaned:
         raise HTTPException(status_code=422, detail=f"Choose {words} first. Nothing was made.")
+    # P51B124-F: refuse by encoded length BEFORE decoding — a
+    # picture larger than the media upload limit was decoded
+    # whole (a second full copy in memory) and only then met
+    # the pixel check. Same limit as uploading the file.
+    limit = settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024
+    if len(cleaned) > 4 * ((limit + 2) // 3):
+        raise HTTPException(status_code=422, detail=(
+            f"This image is too large (over "
+            f"{settings.MAX_UPLOAD_SIZE_MB} MB). Choose a "
+            "smaller picture, then try again. "
+            "Nothing was made."))
     try:
         data = base64.b64decode(cleaned, validate=True)
     except Exception as exc:  # noqa: BLE001

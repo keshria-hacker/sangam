@@ -259,13 +259,38 @@ _AVATAR_MAGIC = (
 
 
 def validate_avatar(data: bytes) -> tuple[str, str] | None:
-    """(extension, media type) from magic bytes, or None. SVG is refused:
-    it is markup, not a photo, and would need sanitising to serve."""
+    """(extension, media type) for a readable photo, or None.
+
+    SVG is refused: it is markup, not a photo, and would need
+    sanitising to serve. P51B124-F: magic bytes alone kept a
+    PNG header plus garbage (and a 144-megapixel picture in a
+    small file) as the profile photo with success, then it
+    showed broken everywhere — the media import/upload defect
+    (P51B108-F) on this door. The picture itself is opened and
+    read, over 100 megapixels refused, before it is kept. No
+    Pillow here: the magic-byte check stands, as on import.
+    """
     if not data or len(data) > AVATAR_MAX_BYTES:
         return None
+    found = None
     for magic, ext, media in _AVATAR_MAGIC:
         if data.startswith(magic):
-            return ext, media
-    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
-        return "webp", "image/webp"
-    return None
+            found = (ext, media)
+            break
+    if found is None and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        found = ("webp", "image/webp")
+    if found is None:
+        return None
+    try:
+        import io as _io  # noqa: PLC0415
+
+        from PIL import Image as _Image  # noqa: PLC0415
+
+        if hasattr(_Image, "open"):
+            with _Image.open(_io.BytesIO(data)) as _im:
+                if _im.width * _im.height > 100_000_000:
+                    return None
+                _im.load()
+    except Exception:  # noqa: BLE001 — any decode failure is one verdict
+        return None
+    return found
