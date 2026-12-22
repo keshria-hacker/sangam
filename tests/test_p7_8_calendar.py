@@ -314,8 +314,11 @@ def test_subscription_sync_ssrf_and_secret_url(tmp_path, monkeypatch):
             # example.com resolves publicly; validate_url may need DNS —
             # stub it out for the mechanics test.
             import backend.ingest_url as ingest
-            original = ingest.validate_url
-            ingest.validate_url = lambda _url: "example.com"
+            original = ingest.validate_url_async
+
+            async def _validate(_url):
+                return "example.com"
+            ingest.validate_url_async = _validate
             try:
                 first = await sync_subscription(db, sub, fetch=fetch)
                 assert first["ok"] and first["imported"] == 2, first
@@ -326,7 +329,7 @@ def test_subscription_sync_ssrf_and_secret_url(tmp_path, monkeypatch):
                 second = await sync_subscription(db, sub, fetch=fetch_smaller)
                 assert second["ok"] and second["removed"] == 1, second
             finally:
-                ingest.validate_url = original
+                ingest.validate_url_async = original
     asyncio.run(run())
 
 

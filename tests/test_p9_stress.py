@@ -633,7 +633,7 @@ def test_automation_unknown_action_advances_and_records():
                 next_run=datetime.now(UTC) - timedelta(minutes=5))
             db.add(auto)
             await db.commit()
-            with pytest.raises(RuntimeError, match="Unknown automation"):
+            with pytest.raises(RuntimeError, match="does not know how to do"):
                 await execute_automation(auto, db)
             await db.commit()
             await db.refresh(auto)
