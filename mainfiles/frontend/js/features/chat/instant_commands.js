@@ -1134,7 +1134,12 @@ const CANDIDATE_RE = new RegExp(
   + '|(?:berojgari bhatta|prasuti bhatta) .+ mahina saal kul kitna|(?:shikara|pony|camel) bhada .+ aana jaana kul kitna|(?:annaprashan|naamkaran|upnayan) kharcha .+ dost barabar hissa kitna'
   + '|(?:waistcoat|bundi|mojari) .+ discount .+\\s*(?:percent|%) dena kitna|(?:jutti|pagdi) .+ par .+\\s*(?:percent|%) chhoot ke baad kitna|(?:aircooler|roomheater|induction) .+ mahine kist har mahina kitna'
   + '|(?:divan|bunkbed) .+ mahine emi mahina kitna padega|(?:sedan|coupe) petrol .+ mileage kitna|(?:examination fees|annual fees) .+ saal mahina hisaab kitna'
-  + ')(?:\\s+(?:please|now|bhai|yaar|dost|bhaiya|didi|sir|madam|uncle|aunty|mama|mami|chacha|chachi|tau|tai|bua|phupha))*[.!?]?\\s*$', 'i');
+  // P51B127-B fresh twins, compact generic shapes.
+  + '|(?:floristry class|jewellery class|painting class|sculpting class|gardening class|carpentry class|plumbing class|welding class|khandvi wala|muthia wala|patra wala|undhiyu wala|gathiya wala|locho wala|sevai wala|roofer|tiler|rangrez|sunar|rivet|eyelet|thimble|bobbin|spool|shuttle|cushion|chalk|khajur|aamla|makhana|kachri|sangri|ker|tori|parmal|bakla|jamun ras|anar ras|mausami ras|sattu ras) .+ kul kitna(?: dena| hua)?'
+  + '|(?:mahangai bhatta|yatra bhatta) .+ mahina saal kul kitna|(?:tanga|ekka|tractor) bhada .+ aana jaana kul kitna|(?:chhatti|grihashanti|satyanarayan) kharcha .+ dost barabar hissa kitna'
+  + '|(?:angrakha|dhoti|gamchha) .+ discount .+\\s*(?:percent|%) dena kitna|(?:nagra|khadau) .+ par .+\\s*(?:percent|%) chhoot ke baad kitna|(?:oven|toaster|kettle) .+ mahine kist har mahina kitna'
+  + '|(?:takhat|palang) .+ mahine emi mahina kitna padega|(?:convertible|motorcycle) petrol .+ mileage kitna|(?:lab fees|bus fees) .+ saal mahina hisaab kitna'
+  + ')(?:\\s+(?:please|now|bhai|yaar|dost|bhaiya|didi|sir|madam|uncle|aunty|mama|mami|chacha|chachi|tau|tai|bua|phupha|nana|nani))*[.!?]?\\s*$', 'i');
 
 /** True when the text could be an instant command (open-surface
  * intents are checked separately by surface_actions). */
