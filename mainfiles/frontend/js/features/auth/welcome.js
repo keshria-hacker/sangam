@@ -28,7 +28,7 @@
  * "Back to welcome" returns. Greeting off = plain sign-in directly.
  * A live session never sees either step (auth.js goes straight home).
  */
-import { t, setLang, getLang } from '../../shared/i18n.js';
+import { t, setLang, getLang, ensureLang } from '../../shared/i18n.js';
 import { artworkSrcset, artworkUrl } from '../../shared/artwork.js';
 // FIX18-SPEED: storage helpers live in the tiny eager welcome_store.js
 // so this panel can lazy-load; re-exported for existing importers.
@@ -285,6 +285,23 @@ export function initWelcomePanel(root, { registering, startAtSignin = false } = 
   let code = applyWelcomeLang(storedWelcomeLang());
   langSelect.value = code;
   render(code);
+  // P51B97-C: a non-English pack loads on demand, so the first
+  // render above (and auth.js painting its title on the event
+  // below) still reads English. When the pack lands, repaint the
+  // welcome words and tell auth.js again — otherwise picking
+  // Hindi on the pure-welcome screen changed nothing visible
+  // until a reload. A stale arrival never repaints over a newer
+  // choice.
+  const repaintWhenPackArrives = (picked) => {
+    void ensureLang(picked).then((ok) => {
+      if (!ok || code !== picked) return;
+      render(code);
+      root.dispatchEvent(new CustomEvent('sangam:welcome-lang', {
+        bubbles: true, detail: { lang: code },
+      }));
+    });
+  };
+  repaintWhenPackArrives(code);
 
   langSelect.addEventListener('change', () => {
     code = applyWelcomeLang(langSelect.value);
@@ -292,6 +309,7 @@ export function initWelcomePanel(root, { registering, startAtSignin = false } = 
     root.dispatchEvent(new CustomEvent('sangam:welcome-lang', {
       bubbles: true, detail: { lang: code },
     }));
+    repaintWhenPackArrives(code);
   });
 
   // --- P9-FLOW: welcome -> click -> sign-in, and back. ---
@@ -308,6 +326,23 @@ export function initWelcomePanel(root, { registering, startAtSignin = false } = 
     stage = next;
     root.dataset.stage = next;
     const welcome = next === 'welcome';
+    if (welcome) {
+      // P51B97-C: going back to the pure welcome ends the failed
+      // attempt — its error must not greet the person again when
+      // they press Begin, before they have tried anything new.
+      const errorEl = root.querySelector('#authError');
+      if (errorEl) {
+        errorEl.textContent = '';
+        errorEl.classList.add('hidden');
+      }
+      for (const field of signinStage?.querySelectorAll('[aria-invalid]') || []) {
+        field.removeAttribute('aria-invalid');
+        const rest = (field.getAttribute('aria-describedby') || '')
+          .split(/\s+/).filter((id) => id && id !== 'authError');
+        if (rest.length) field.setAttribute('aria-describedby', rest.join(' '));
+        else field.removeAttribute('aria-describedby');
+      }
+    }
     welcomeStage?.classList.toggle('hidden', !welcome);
     signinStage?.classList.toggle('hidden', welcome);
     // Empty chalk scene behind the pure-welcome step only; the plain
