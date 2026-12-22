@@ -73,14 +73,24 @@ _TASK_STATUS_WORDS = {"in progress": "in_progress",
                       "finished": "done", "canceled": "cancelled"}
 
 
+# P51B113-F: choices in words, never an echo of the typed
+# value or stored codes like in_progress / in_review.
+_STATUS_WORDS = {"planned": "planned", "active": "being worked on",
+                 "backlog": "waiting to start", "todo": "to do",
+                 "in_progress": "in progress",
+                 "in_review": "being checked",
+                 "blocked": "blocked", "done": "done",
+                 "cancelled": "cancelled"}
+
+
 def _clean_status(value: str, allowed, words, label: str) -> str:
     status = " ".join(value.strip().lower().split())
     status = words.get(status, status)
     if status not in allowed:
+        choices = ", ".join(_STATUS_WORDS[s] for s in allowed)
         raise HTTPException(
             status_code=422,
-            detail=f"Unknown {label} status: {value}. "
-                   f"Use one of: {', '.join(allowed)}.")
+            detail=f"Choose where this {label} stands: {choices}.")
     return status
 
 
@@ -90,7 +100,8 @@ def _clean_priority(value: str | None) -> str:
     if priority not in TASK_PRIORITIES:
         raise HTTPException(
             status_code=422,
-            detail="Task priority must be low, medium or high.")
+            detail="Choose how important the task is: "
+                   "low, medium or high.")
     return priority
 
 __all__ = [
@@ -114,14 +125,20 @@ def _new_task_id() -> str:
 async def _get_goal(db: AsyncSession, user_id: str, goal_id: str) -> Goal:
     row = await db.get(Goal, goal_id)
     if row is None or row.user_id != user_id:
-        raise HTTPException(status_code=404, detail="Goal not found")
+        raise HTTPException(
+            status_code=404,
+            detail="That goal could not be found. "
+                   "It may have been deleted.")
     return row
 
 
 async def _get_task(db: AsyncSession, user_id: str, task_id: str) -> Task:
     row = await db.get(Task, task_id)
     if row is None or row.user_id != user_id:
-        raise HTTPException(status_code=404, detail="Task not found")
+        raise HTTPException(
+            status_code=404,
+            detail="That task could not be found. "
+                   "It may have been deleted.")
     return row
 
 
@@ -167,8 +184,10 @@ def _page(limit: int, offset: int) -> tuple[int, int]:
     FIX30-BACKEND: also clamps a huge offset (SQLite INTEGER
     overflow 500'd the list; PaginationParams clamps at 100M)."""
     if offset < 0:
-        raise HTTPException(status_code=422,
-                            detail="offset must not be negative")
+        raise HTTPException(
+            status_code=422,
+            detail="That page of the list does not exist. "
+                   "Start from the beginning of the list.")
     return max(1, min(limit, 200)), min(offset, 100_000_000)
 
 
@@ -224,7 +243,10 @@ async def get_goal(
 ):
     tree = await goal_tree(db, user.id, goal_id)
     if tree is None:
-        raise HTTPException(status_code=404, detail="Goal not found")
+        raise HTTPException(
+            status_code=404,
+            detail="That goal could not be found. "
+                   "It may have been deleted.")
     return tree
 
 
@@ -270,7 +292,10 @@ class TaskUpdateIn(BaseModel):
 def _check_work_ref(payload_work_ref_type: str | None) -> None:
     if payload_work_ref_type is not None and payload_work_ref_type not in WORK_REF_TYPES:
         raise HTTPException(
-            status_code=422, detail=f"Unknown work_ref_type: {payload_work_ref_type}")
+            status_code=422,
+            detail="Choose what this task is linked to: "
+                   "a team run, a workflow, a notebook, "
+                   "a run, or something else.")
 
 
 @router.post("/goals/{goal_id}/tasks", status_code=201)
@@ -283,7 +308,11 @@ async def create_task(
     if payload.parent_id is not None:
         parent = await _get_task(db, user.id, payload.parent_id)
         if parent.goal_id != goal.id:
-            raise HTTPException(status_code=422, detail="Subtask parent belongs to another goal")
+            raise HTTPException(
+                status_code=422,
+                detail="That larger task belongs to a different "
+                       "goal. Choose a task from this goal, or "
+                       "add this task on its own.")
     row = Task(id=_new_task_id(), user_id=user.id, goal_id=goal.id,
                parent_id=payload.parent_id,
                title=_clean_title(payload.title, "task"),

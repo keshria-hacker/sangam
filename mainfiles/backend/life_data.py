@@ -22,6 +22,11 @@ from .life_models import (  # noqa: F401,E402
 )
 
 KINDS = ("reminder", "expense", "income", "shopping", "place", "health")
+# P51B113-F: choices in words a person uses, never the stored
+# codes or the field name (was "kind must be one of ...").
+KIND_CHOICES = ("a reminder, money spent, money received, "
+                "a shopping item, a place or a health note")
+KIND_PLAIN_ERROR = f"Choose what to record: {KIND_CHOICES}."
 MONEY_KINDS = ("expense", "income")
 MAX_TITLE = 200
 MAX_NOTE = 2000
@@ -59,7 +64,7 @@ def validate_entry(kind: object, title: object, amount: object,
     """Normalise or raise ValueError with a plain message."""
     kind_s = str(kind or "").strip().lower()
     if kind_s not in KINDS:
-        raise ValueError(f"kind must be one of {', '.join(KINDS)}")
+        raise ValueError(KIND_PLAIN_ERROR)
     title_s = " ".join(str(title or "").split())[:MAX_TITLE]
     if not title_s:
         raise ValueError("Write a title first.")
@@ -67,16 +72,19 @@ def validate_entry(kind: object, title: object, amount: object,
     currency_s = str(currency or "").strip().upper()[:8]
     if kind_s in MONEY_KINDS:
         if isinstance(amount, bool):
-            raise ValueError("money entries need an amount")
+            raise ValueError("Add an amount for this money entry.")
         try:
             amount_f = round(float(amount), 2)  # type: ignore[arg-type]
         except (TypeError, ValueError) as exc:
-            raise ValueError("money entries need an amount") from exc
+            raise ValueError(
+                "Add an amount for this money entry.") from exc
         # FIX17-BACKEND: NaN comparisons are all False, so a NaN
         # amount slipped past the range check and SQLite stored
         # it as NULL — a money entry with no amount, silently.
         if not math.isfinite(amount_f) or amount_f < 0 or amount_f > 1e12:
-            raise ValueError("amount is out of range")
+            raise ValueError(
+                "That amount is below zero or too large. "
+                "Check the amount and try again.")
         if not currency_s:
             currency_s = "INR"
     return kind_s, title_s, amount_f, currency_s

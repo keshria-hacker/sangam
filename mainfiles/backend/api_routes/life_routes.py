@@ -17,7 +17,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
 from ..database import get_db
-from ..life_data import KINDS, LifeEntry, convert_unit, entry_out, summarise, validate_entry
+from ..life_data import (  # noqa: TID252
+    KIND_CHOICES,
+    KINDS,
+    LifeEntry,
+    convert_unit,
+    entry_out,
+    summarise,
+    validate_entry,
+)
 from ..models import Notification
 from .common import router
 
@@ -67,7 +75,10 @@ def _parse_due(raw: str | None) -> datetime | None:
 async def _owned(db: AsyncSession, entry_id: str, user_id: str) -> LifeEntry:
     entry = await db.get(LifeEntry, entry_id)
     if entry is None or entry.user_id != user_id:
-        raise HTTPException(status_code=404, detail="Entry not found")
+        raise HTTPException(
+            status_code=404,
+            detail="That entry could not be found. "
+                   "It may have been deleted.")
     return entry
 
 
@@ -87,19 +98,27 @@ async def list_life_entries(  # noqa: PLR0913, PLR0917 — FastAPI route: query 
     to reach or even count older entries. Filtering happens in SQL
     before the cap, and id breaks ties so pages never repeat/skip."""
     if kind is not None and kind not in KINDS:
-        raise HTTPException(status_code=422, detail="That kind of life entry is not supported. "
-                            "Choose what to record.")  # P51B65-B
+        raise HTTPException(
+            status_code=422,
+            detail="That kind of life entry is not supported. "
+                   f"Choose {KIND_CHOICES}.")  # P51B65-B, P51B113-F
     if sort not in _LIFE_SORTS:
         raise HTTPException(status_code=422,
                             detail="That order is not supported. "
-                            "Choose how to order the list.")  # P51B65-B
+                            "Choose newest first, oldest first, "
+                            "soonest due first or title order."
+                            )  # P51B65-B, P51B113-F
     if offset < 0:
-        raise HTTPException(status_code=422, detail="offset must not be negative")
+        raise HTTPException(
+            status_code=422,
+            detail="That page of the list does not exist. "
+                   "Start from the beginning of the list.")
     offset = min(offset, 100_000_000)  # FIX30-BACKEND: SQLite overflow
     needle = q.strip()
     if len(needle) > 200:
         raise HTTPException(status_code=422,
-                            detail="Search text is too long (200 max)")
+                            detail="That search is too long. "
+                                   "Use at most 200 characters.")
     query = select(LifeEntry).where(LifeEntry.user_id == user.id)
     if kind:
         query = query.where(LifeEntry.kind == kind)
@@ -260,20 +279,24 @@ async def life_import(request: Request, db: AsyncSession = Depends(get_db),
         payload = await request.json()
     except Exception as exc:  # noqa: BLE001 — plain refusal below
         raise HTTPException(status_code=422,
-                            detail="That file is not a life-data export") from exc
+                            detail="That file is not a Sangam "
+                                   "life-data file. Export your life "
+                                   "data from Sangam first, then "
+                                   "import that file.") from exc
     if not isinstance(payload, dict) \
             or payload.get("format") != "sangam-life-data" \
             or not isinstance(payload.get("entries"), list):
         raise HTTPException(
             status_code=422,
-            detail="That file is not a Sangam life-data export "
-                   "(use Export my life data first)")
+            detail="That file is not a Sangam life-data file. "
+                   "Export your life data from Sangam first, "
+                   "then import that file.")
     entries = payload["entries"]
     if len(entries) > 5000:
         raise HTTPException(
             status_code=422,
-            detail="That file has more than 5,000 entries — "
-                   "split it and import in parts")
+            detail="That file has more than 5,000 entries. "
+                   "Split it and import it in parts.")
     existing = (await db.execute(select(LifeEntry).where(
         LifeEntry.user_id == user.id))).scalars().all()
     seen = {_life_dedup_key(e.kind, e.title, e.note, e.category, e.amount,
@@ -367,7 +390,10 @@ async def life_calculate(payload: CalcIn, user=Depends(get_current_user)):
     except (WorkflowError, ZeroDivisionError, OverflowError, ValueError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     if isinstance(result, bool) or not isinstance(result, (int, float)):
-        raise HTTPException(status_code=422, detail="expression must give a number")
+        raise HTTPException(
+            status_code=422,
+            detail="That calculation does not give a number. "
+                   "Check it and try again.")
     return {"expression": payload.expression, "result": result}
 
 
