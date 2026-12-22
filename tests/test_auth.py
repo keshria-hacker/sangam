@@ -453,10 +453,12 @@ class AuthEndpointTests(unittest.IsolatedAsyncioTestCase):
         })
         self.assertEqual(resp.status_code, 422)
         body = resp.json()
-        # Stab7 (D-STAB7-2b): validation `detail` is the string
-        # "Request validation failed"; the field message lives in
+        # P51B111-A: validation `detail` is the plain field
+        # sentence; the {loc,msg,type} list stays in
         # `error.details.errors`.
-        self.assertEqual(body["detail"], "Request validation failed")
+        self.assertEqual(
+            body["detail"],
+            "Password is too short — use at least 10 characters.")
         errors = body["error"]["details"]["errors"]
         self.assertTrue(
             any("at least 10 characters" in e["msg"] for e in errors),

@@ -120,7 +120,10 @@ def test_422_validation_carries_envelope_without_echoing_input(tmp_path, monkeyp
     assert r.status_code == 422, r.text
     body = r.json()
     _assert_envelope(body, "validation_error")
-    assert body["error"]["message"] == "Request validation failed"
+    # P51B111-A: plain field sentence, not the jargon phrase.
+    assert body["error"]["message"] == (
+        "Username is required. "
+        "(1 more field also needs fixing.)")
     assert "SecretValue123!" not in r.text
     for err in body["error"]["details"]["errors"]:
         assert set(err) == {"loc", "msg", "type"}, err

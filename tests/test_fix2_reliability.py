@@ -132,7 +132,9 @@ async def test_handler_validation_error_is_plain_422(alice):
                            "path": "/x", "headers": []})
         resp = await handler(request, exc)
     assert resp.status_code == 422
-    assert _json.loads(resp.body)["detail"] == "Request validation failed"
+    # P51B111-A: plain field sentence in the envelope.
+    assert _json.loads(resp.body)["detail"] == (
+        "Count must be at least 10.")
 
 
 # ---------------------------------------------------------- secret scrub

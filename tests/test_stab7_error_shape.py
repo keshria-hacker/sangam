@@ -6,9 +6,9 @@ instead of the old shape:
 * request failures carry the exact envelope — ``detail`` is a string,
   ``request_id`` == ``correlation_id``, ``error`` is
   ``{code, message, details}`` — with a proper non-2xx status;
-* validation 422s carry the string ``"Request validation failed"`` as
-  ``detail`` and the ``{loc, msg, type}`` list only in
-  ``error.details.errors``;
+* validation 422s carry a plain field-specific sentence as
+  ``detail`` (P51B111-A; formerly "Request validation failed") and
+  the ``{loc, msg, type}`` list only in ``error.details.errors``;
 * per-leg / per-item failures stay 200 inside their item, while
   whole-response failures are HTTP errors (502 for a failed synthesis
   or repair transport, 400/404/422 at the code-graph route boundary);
@@ -188,7 +188,11 @@ def test_http_error_body_dict_detail_reads_code_and_message():
     # An explicit details argument overrides the dict-derived details.
     body = http_error_body(422, "Request validation failed", correlation_id="c4",
                            details={"errors": [{"loc": ["body"], "msg": "x", "type": "y"}]})
-    assert body["detail"] == "Request validation failed"
+    # P51B111-A: an unknown body-level error answers the plain
+    # generic sentence, never the jargon phrase.
+    assert body["detail"] == (
+        "Some of that could not be accepted. "
+        "Check the fields and try again.")
     assert body["error"]["details"] == {"errors": [{"loc": ["body"], "msg": "x", "type": "y"}]}
 
 
@@ -206,8 +210,11 @@ def test_validation_422_detail_is_string_errors_stay_in_details(client):
     assert r.status_code == 422, r.text
     body = r.json()
     _assert_envelope(body, "validation_error")
-    assert body["detail"] == "Request validation failed"
-    assert body["error"]["message"] == "Request validation failed"
+    # P51B111-A: plain field sentence in detail + envelope.
+    assert body["detail"] == (
+        "Username is required. "
+        "(1 more field also needs fixing.)")
+    assert body["error"]["message"] == body["detail"]
     assert body["error"]["details"]["errors"], body
     for err in body["error"]["details"]["errors"]:
         assert set(err) == {"loc", "msg", "type"}, err

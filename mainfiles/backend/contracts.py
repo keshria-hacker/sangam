@@ -50,6 +50,7 @@ __all__ = [
     "correlation_id_for",
     "http_error_code",
     "http_error_body",
+    "plain_validation_message",
     "validation_error_details",
     "RunState",
     "RunRecord",
@@ -1419,6 +1420,133 @@ def _redact_detail(value: Any, _depth: int = 0) -> Any:
     return value
 
 
+# P51B111-A: the validation handlers' detail was the bare jargon
+# "Request validation failed" in both ``detail`` and
+# ``error.message``. The web UI's main path mapped a few field
+# errors to plain words (http.js plainFieldMessage: too long/short,
+# required, valid number), but callers passing only ``detail`` got
+# the generic "Check the fields" with no field named, and every
+# non-UI reader (CLI, agents, phone, direct fetch) got the jargon
+# phrase itself. Derive the plain, field-specific sentence here
+# from the first bounded error instead; ``error.details.errors``
+# keeps loc/msg/type unchanged for developer depth, and submitted
+# values still never echo (only the field name and the rule).
+_VALIDATION_LOC_ROOTS = frozenset(
+    {"body", "query", "path", "header", "cookie"})
+
+
+def _validation_label(loc: Any) -> str:
+    parts = loc if isinstance(loc, (list, tuple)) else ()
+    label = ""
+    item = None
+    for part in parts:
+        if isinstance(part, int):
+            item = part
+        elif isinstance(part, str) and part not in _VALIDATION_LOC_ROOTS:
+            label, item = part, None
+    if not label:
+        return "That"
+    text = label.replace("_", " ").strip()[:60] or "That"
+    text = text[0].upper() + text[1:]
+    if item is not None and item >= 0:
+        text += f" item {item + 1}"
+    return text
+
+
+# (pydantic msg pattern, plain template); {n} is the captured
+# number/bound, {s} its plural suffix. Order matters: the
+# "or equal to" bounds before the strict ones.
+_PLAIN_VALIDATION_PATTERNS = (
+    (r"at least (\d+) characters?",
+     "{label} is too short — use at least {n} character{s}."),
+    (r"at most (\d+) characters?",
+     "{label} is too long — use at most {n} characters."),
+    (r"at least (\d+) items?",
+     "{label} needs at least {n} item{s}."),
+    (r"at most (\d+) items?",
+     "{label} can have at most {n} item{s}."),
+    (r"field required", "{label} is required."),
+    (r"extra inputs are not permitted",
+     "That field is not accepted here."),
+    (r"not a valid email",
+     "{label} must be a valid email address."),
+    (r"valid url", "{label} must be a valid web address (URL)."),
+    (r"match pattern|string should match",
+     "{label} is not in the right format."),
+    (r"greater than or equal to ([-\d.]+)",
+     "{label} must be at least {n}."),
+    (r"greater than ([-\d.]+)", "{label} must be more than {n}."),
+    (r"less than or equal to ([-\d.]+)",
+     "{label} must be at most {n}."),
+    (r"less than ([-\d.]+)", "{label} must be less than {n}."),
+    (r"input should be ('|\"|a valid literal)",
+     "{label} must be one of the allowed choices."),
+    (r"valid (integer|number|float)", "{label} must be a number."),
+    (r"valid boolean", "{label} must be true or false."),
+    (r"valid string", "{label} must be text."),
+    (r"valid list", "{label} must be a list."),
+    (r"valid dictionary",
+     "{label} must be a set of named fields."),
+    (r"valid date", "{label} must be a valid date."),
+    (r"uuid", "{label} must be a valid ID."),
+)
+
+
+def plain_validation_message(details: Any) -> str:
+    """Plain sentence for a 422's first field error.
+
+    Mirrors http.js plainFieldMessage's wording for the cases it
+    knew, and covers the rest of pydantic's common messages
+    (bounds, list size, format, choices, extra field, authored
+    ``Value error, …`` validators) so the envelope itself — not
+    only one frontend path — says what to fix."""
+    errors, total = [], 0
+    if isinstance(details, dict):
+        raw = details.get("errors")
+        if isinstance(raw, (list, tuple)):
+            errors = [e for e in raw if isinstance(e, dict)]
+        count = details.get("error_count")
+        total = count if isinstance(count, int) and count > 0 \
+            else len(errors)
+    if not errors:
+        return plain_http_message(422)
+    first = errors[0]
+    label = _validation_label(first.get("loc"))
+    text = first.get("msg").strip() \
+        if isinstance(first.get("msg"), str) else ""
+    lowered = text.lower()
+    sentence = None
+    if first.get("type") == "literal_error":
+        sentence = f"{label} must be one of the allowed choices."
+    for pattern, template in _PLAIN_VALIDATION_PATTERNS:
+        if sentence:
+            break
+        match = re.search(pattern, lowered)
+        if match:
+            n = match.group(1) if match.groups() else ""
+            sentence = template.format(
+                label=label, n=n,
+                s="" if n == "1" else "s")
+    if sentence is None and lowered.startswith("value error,"):
+        # An authored validator sentence ("Password must contain
+        # an uppercase letter") — plain already once the pydantic
+        # prefix goes; scrubbed/bounded below like any detail.
+        sentence = text[len("Value error,"):].strip() \
+            or plain_http_message(422)
+        if sentence[-1] not in ".!?":
+            sentence += "."
+    if sentence is None:
+        sentence = (
+            f"{label} could not be accepted. "
+            "Check it and try again."
+            if label != "That" else plain_http_message(422))
+    if total > 1:
+        rest = total - 1
+        sentence += (f" ({rest} more field"
+                     f"{'' if rest == 1 else 's'} also "
+                     f"{'needs' if rest == 1 else 'need'} fixing.)")
+    return _bounded_error_text(sentence)
+
 def http_error_body(status_code: int, detail: Any,
                     correlation_id: str | None = None,
                     details: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -1454,7 +1582,10 @@ def http_error_body(status_code: int, detail: Any,
     carries that specific state and ``error.message`` the plain
     sentence (P51B107-A; both used to repeat/flatten the code).
     An explicit ``details`` argument (the validation handler's
-    ``{"errors": [...]}``) overrides the dict-derived details.
+    ``{"errors": [...]}``) overrides the dict-derived details; a
+    validation 422's ``"Request validation failed"`` detail becomes
+    the plain field-specific sentence from those errors
+    (P51B111-A), while the errors list itself stays unchanged.
 
     FIX5-SEC: ``detail`` is redacted with the same secret scrub
     as the envelope message. It used to ride verbatim while only
@@ -1502,6 +1633,15 @@ def http_error_body(status_code: int, detail: Any,
         # in both ``detail`` (what the web UI shows) and the
         # envelope message; authored sentences are preserved.
         bounded = plain_not_found_message(bounded) or bounded
+        # P51B111-A: a validation 422's jargon detail (or the
+        # generic plain fallback) becomes the plain field-specific
+        # sentence derived from error.details.errors, in both
+        # ``detail`` and the envelope message. A specific authored
+        # 422 message is preserved; details stay unchanged.
+        if status_code == 422 and bounded in (
+                "Request validation failed",
+                plain_http_message(422)):
+            bounded = plain_validation_message(details)
         detail = bounded
         # P51B107-A: exact known auth/session code — detail stays
         # the pinned code, envelope gets the specific code + plain

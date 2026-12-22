@@ -1375,9 +1375,10 @@ async def test_chat_regeneration_keeps_omitted_tool_selection(auth_client, monke
     }
     invalid = await auth_client.post("/api/chat/stream", json={**request, "tool_names": ["unavailable"]})
     assert invalid.status_code == 422
-    # D-STAB7-2: the field-error list lives in error.details.errors;
-    # `detail` is the string "Request validation failed".
-    assert invalid.json()["detail"] == "Request validation failed"
+    # D-STAB7-2/P51B111-A: the field-error list lives in
+    # error.details.errors; `detail` is the plain sentence.
+    assert invalid.json()["detail"] == (
+        "Tool names item 1 must be one of the allowed choices.")
     assert invalid.json()["error"]["details"]["errors"][0]["loc"] == ["body", "tool_names", 0]
     selected = ["calculate_arithmetic"]
     for selection, enabled in ((selected, True), ([], False)):
