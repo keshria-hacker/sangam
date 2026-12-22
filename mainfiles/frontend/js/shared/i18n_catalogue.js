@@ -154,7 +154,7 @@ export const EN = {
   "cat_appearance": "Appearance",
   "cat_chat": "Chat & Composer",
   "cat_writing": "Writing",
-  "cat_models": "Providers & routing",
+  "cat_models": "Models & providers",
   "cat_usage": "Usage",
   "cat_agents": "Agents & Safety",
   "cat_knowledge": "Knowledge & Memory",

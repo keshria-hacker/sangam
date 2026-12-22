@@ -1338,7 +1338,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       ? 'Ctrl+Enter or Command+Enter to send. Enter makes a new line.'
       : pref === 'enter' || !narrow
         ? 'Enter to send. Shift+Enter makes a new line.'
-        : 'Shift+Enter to send. Enter makes a new line.';
+        : 'Enter makes a new line. Tap Send to send your message.'; // P51B120-H: phones have no Shift+Enter
     input.title = hint;
     input.setAttribute('enterkeyhint',
       pref === 'modifier' || (pref === 'auto' && narrow) ? 'enter' : 'send');

@@ -129,6 +129,10 @@ function showAuthError(errorEl, fields, message) {
  *  Authored 4xx messages still win; everything else speaks plainly
  *  (the same rule http.js applies to the rest of Sangam). */
 function plainAuthMessage(err, status, detail) {
+  // P51B120-H usability: beginners read "Invalid" as jargon; say it plain.
+  if (detail === 'Invalid username or password') {
+    return 'That username or password is not right. Check both and try again.';
+  }
   if (typeof detail === 'string' && detail.trim()
       && status >= 400 && status < 500
       && !['totp_required', 'device_revoked', 'device_expired',
@@ -727,7 +731,9 @@ async function submitAuthForm(event) {
       && !elements.authTotpWrap?.classList.contains('hidden')
       ? [elements.authTotp]
       : /username or password/i.test(msg)
-      ? [elements.authUsername, elements.authPassword]
+      // P51B120-H: both marked, but focus the password — the username
+      // is visible to check, the password is the one to retype.
+      ? [elements.authPassword, elements.authUsername]
       : /password/i.test(msg) ? [elements.authPassword]
       : /username/i.test(msg) ? [elements.authUsername]
       : [elements.authUsername, elements.authPassword];
