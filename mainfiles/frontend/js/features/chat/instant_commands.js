@@ -1082,7 +1082,13 @@ const CANDIDATE_RE = new RegExp(
   + '|.+ ka .+\\s*(?:percent|%) kitna hota hai|.+ ka (?:vargmool kitna hai|varg kitna hota hai|ghan kitna hota hai) batao'
   + '|kal date kya hogi|aaj tarikh kya hai batao|parso din kya hoga batao|abhi samay kitna hai'
   + '|sikka uchhalo batao|tumhara naam kya hai batao|(?:awaz kam|mic band) karo jaldi|theme badlo dark karo jaldi|bolna shuru karo jaldi|chup ho jao jaldi|ruk jao abhi'
-  + ')(?:\\s+(?:please|now))*[.!?]?\\s*$', 'i');
+  // P51B114-B fresh twins, compact generic shapes.
+  + '|(?:broadband|tuition fees|dance class|swimming fees|cable tv|maid|maali|bai|fruit wala|chaat wala|kulfi wala|nai|darzi|mistri|plumber|samosa|idli|dosa|chhata|bag|bottle|notebook|diary|charger|earphone|kurta|jeans|topi|moje|tauliya|kela|aam|amrood|papita|tarbooj|ghee|sarso tel) .+ kul kitna(?: dena| hua)?'
+  + '|(?:rd|bachat) .+ mahina saal kul kitna|(?:rickshaw|metro) bhada .+ aana jaana kul kitna|(?:birthday|trip) kharcha .+ dost barabar hissa kitna'
+  + '|kurti .+ discount .+\\s*(?:percent|%) dena kitna|ghadi .+ par .+\\s*(?:percent|%) chhoot ke baad kitna|fridge .+ mahine kist har mahina kitna'
+  + '|scooter .+ mahine emi mahina kitna padega|karz .+ byaaj .+\\s*(?:percent|%) saal byaaj kitna|scooter petrol .+ mileage kitna|library fees .+ saal mahina hisaab kitna'
+  + '|theme badlo light karo jaldi'
+  + ')(?:\\s+(?:please|now|bhai|yaar))*[.!?]?\\s*$', 'i');
 
 /** True when the text could be an instant command (open-surface
  * intents are checked separately by surface_actions). */
