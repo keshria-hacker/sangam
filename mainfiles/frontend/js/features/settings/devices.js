@@ -117,6 +117,7 @@ function showDevicesConfirm({ title, message, confirmLabel, onConfirm }) {
 }
 
 const fetchEtags = new Map();
+const fetchDataCache = new Map();
 async function fetchJson(path) {
   // Returns { ok, status, data } without throwing on HTTP errors.
   // Network failures still throw (caller maps them to the unreachable panel).
@@ -127,11 +128,21 @@ async function fetchJson(path) {
     method: 'GET',
     headers: etag ? { 'X-Sangam-If-None-Match': etag } : {},
   }, false);
-  if (resp.status === 304) return { ok: true, status: 304, data: null, unchanged: true };
+  // P51B123-D: a 304 must hand back the data it validates. The
+  // etag cache outlives one render of this section, so reopening
+  // Devices answered 304 with data:null and the first render
+  // said "No pairings waiting" / "No devices paired yet" — the
+  // Approve button for a waiting phone never appeared until
+  // something changed. Unchanged still lets pollers skip work.
+  if (resp.status === 304) {
+    return { ok: true, status: 304, data: fetchDataCache.get(path) ?? null, unchanged: true };
+  }
   const nextEtag = resp.headers.get('etag');
   if (nextEtag) fetchEtags.set(path, nextEtag); else fetchEtags.delete(path);
   let data = null;
   try { data = await resp.json(); } catch { data = null; }
+  if (resp.ok && data !== null) fetchDataCache.set(path, data);
+  else if (!resp.ok) { fetchEtags.delete(path); fetchDataCache.delete(path); }
   return { ok: resp.ok, status: resp.status, data };
 }
 
