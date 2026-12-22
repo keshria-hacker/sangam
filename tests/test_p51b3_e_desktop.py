@@ -181,7 +181,10 @@ def test_titlebar_js_depth_guards():
     assert "hasAttribute('download')" not in js
     assert "ev.stopPropagation()" in js          # Escape/F11/keys
     assert "ev.button !== 0" in js               # right-click resize
-    assert ".catch(function () {})" in js or "swallow(" in js
+    # P51B118-D: resize failures are said plainly once per grab,
+    # no longer swallowed.
+    assert "could not resize the window" in js
+    assert "swallow(" not in js
     assert "__sangamSplashSetMaximized" in SPLASH_HTML
 
 

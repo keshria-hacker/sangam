@@ -156,7 +156,9 @@ TITLEBAR_JS = r"""
        says so here instead of dying silently (the desktop capture
        handler also suppresses the app's own toast for these keys). */
     '#sg-titlebar-status{position:fixed;top:calc(var(--sangam-titlebar-h) + 8px);right:8px;',
-    'z-index:2147483001;max-width:min(420px,calc(100vw - 16px));padding:10px 12px;',
+    /* Above the window menu (3001): a failed menu toggle keeps the
+       menu open, and its plain failure must not hide behind it. */
+    'z-index:2147483002;max-width:min(420px,calc(100vw - 16px));padding:10px 12px;',
     'border-radius:10px;background:var(--bg-elevated,var(--bg-surface,#F8F3E8));',
     'color:var(--text-primary,#262019);border:1px solid var(--border,#DFD3BC);',
     'box-shadow:0 12px 32px rgba(38,32,25,.18);font-size:13px;line-height:1.45;cursor:pointer;',
@@ -220,6 +222,22 @@ TITLEBAR_JS = r"""
     if (authOverlay) {
       tabObserver.observe(authOverlay, {attributes: true, attributeFilter: ['class']});
     }
+    /* Chrome: the wheel over the tab row scrolls the tabs when
+       they overflow (the row's scrollbar is hidden, so the wheel
+       is the mouse user's way along it). Vertical wheel only,
+       never Ctrl+wheel zoom, never when everything fits. */
+    tabStrip.addEventListener('wheel', function (ev) {
+      if (ev.ctrlKey || ev.metaKey) return;
+      var list = tabStrip.querySelector('.tab-list');
+      if (!list || list.scrollWidth <= list.clientWidth + 1) return;
+      var delta = Math.abs(ev.deltaY) >= Math.abs(ev.deltaX || 0)
+        ? ev.deltaY : 0;
+      if (!delta) return;
+      if (ev.deltaMode === 1) delta *= 33;
+      else if (ev.deltaMode === 2) delta *= list.clientWidth;
+      list.scrollLeft += delta;
+      ev.preventDefault();
+    }, {passive: false});
   }
 
   var maxBtn = bar.querySelector('#sg-max');
@@ -280,35 +298,100 @@ TITLEBAR_JS = r"""
   var FAIL_FS = 'Sangam could not change full screen. Try again in a moment.';
   var FAIL_LINK = 'That link could not be opened in your browser. ' +
     'Sangam stayed in this window.';
-  var callBridge = function (method, args, onOk, failText, falseIsFail) {
+  var callBridge = function (method, args, onOk, failText, falseIsFail, onFail) {
+    var fail = function () {
+      showStatus(failText);
+      if (onFail) onFail();
+    };
     var tries = 0;
     var attempt = function () {
       var a = api();
       if (a && typeof a[method] === 'function') {
         var result;
         try { result = a[method].apply(a, args || []); }
-        catch (e) { showStatus(failText); return; }
+        catch (e) { fail(); return; }
         Promise.resolve(result).then(function (value) {
-          if (falseIsFail && value === false) { showStatus(failText); return; }
+          if (falseIsFail && value === false) { fail(); return; }
           if (onOk) onOk(value);
-        }).catch(function () { showStatus(failText); });
+        }).catch(function () { fail(); });
         return;
       }
       if (++tries < 20) { setTimeout(attempt, 100); return; }
-      showStatus(failText);
+      fail();
     };
     attempt();
   };
-  var swallow = function (promise) {
-    if (promise && promise.catch) promise.catch(function () {});
-    return promise;
+  /* P51B118-D: toggle_maximize / toggle_fullscreen return the new
+     STATE, and the shell returns the unchanged state when the
+     toggle could not happen (no window, backend without it, a
+     raise it caught) — so P51B109-D's reject-only failure word
+     never fired for the real failures, and the button looked dead.
+     An unchanged (or non-boolean) state is the failure, said
+     plainly. The maximize button in full screen exits full
+     screen in the shell, but nothing resynced the JS flag: the
+     label kept saying "Exit full screen", resize handles stayed
+     hidden, and Escape would have re-entered full screen. Probe
+     the bridge's fullscreen truth after every maximize toggle.
+     One toggle at a time: a second click while the bridge is
+     still answering captured the same "before" state and could
+     toggle straight back. */
+  var probeFullscreen = function () {
+    var a = api();
+    if (!a || typeof a.is_fullscreen !== 'function') {
+      return Promise.resolve(null);
+    }
+    return Promise.resolve()
+      .then(function () { return a.is_fullscreen(); })
+      .then(function (fs) { return typeof fs === 'boolean' ? fs : null; })
+      .catch(function () { return null; });
+  };
+  var maxBusy = false;
+  var toggleMax = function () {
+    if (maxBusy) return;
+    maxBusy = true;
+    var wasFs = !!window.__sgFullscreen;
+    var wasMax = sgMaximized;
+    var done = function () { maxBusy = false; };
+    callBridge('toggle_maximize', [], function (maximized) {
+      probeFullscreen().then(function (fs) {
+        done();
+        if (typeof maximized !== 'boolean') { showStatus(FAIL_MAX); return; }
+        window.__sangamSetMaximized(maximized);
+        if (fs !== null) window.__sangamSetFullscreen(fs);
+        if (wasFs) {
+          if (fs === true) { showStatus(FAIL_FS); return; }
+          if (fs === null) window.__sangamSetFullscreen(false);
+          return;
+        }
+        if (maximized === wasMax) showStatus(FAIL_MAX);
+      });
+    }, FAIL_MAX, false, done);
+  };
+  var fsBusy = false;
+  var toggleFullscreen = function (onDone) {
+    if (fsBusy) return;
+    fsBusy = true;
+    var done = function () { fsBusy = false; };
+    /* The JS flag resets on page reload while the window stays
+       full screen, so judge "unchanged" against the bridge's
+       truth when it can be read, not the stale flag. */
+    probeFullscreen().then(function (truth) {
+      var wasFs = truth !== null ? truth : !!window.__sgFullscreen;
+      if (truth !== null) window.__sangamSetFullscreen(truth);
+      callBridge('toggle_fullscreen', [], function (fs) {
+        done();
+        if (typeof fs !== 'boolean' || fs === wasFs) {
+          showStatus(FAIL_FS);
+          return;
+        }
+        window.__sangamSetFullscreen(fs);
+        if (onDone) onDone(fs);
+      }, FAIL_FS, false, done);
+    });
   };
   bar.querySelector('#sg-min').addEventListener('click', function () {
     callBridge('minimize_window', [], null, FAIL_MIN, true);
   });
-  var toggleMax = function () {
-    callBridge('toggle_maximize', [], window.__sangamSetMaximized, FAIL_MAX);
-  };
   maxBtn.addEventListener('click', toggleMax);
   bar.querySelector('#sg-close').addEventListener('click', function () {
     callBridge('close_window', [], null, FAIL_CLOSE, true);
@@ -401,9 +484,9 @@ TITLEBAR_JS = r"""
         if (item[2]) btn.children[2].textContent = item[2];
         btn.addEventListener('click', function () {
           if (item[0] === 'fullscreen') {
-            callBridge('toggle_fullscreen', [], function (fs) {
-              window.__sangamSetFullscreen(!!fs); closeMenu();
-            }, FAIL_FS);
+            /* Failure keeps the menu open with its check truthful
+               and the plain word above it (P51B118-D). */
+            toggleFullscreen(function () { closeMenu(); });
           } else if (item[0] === 'minimize') {
             closeMenu();
             callBridge('minimize_window', [], null, FAIL_MIN, true);
@@ -415,9 +498,16 @@ TITLEBAR_JS = r"""
                threw keyboard focus back to the first item after
                every toggle. A failed/refused save keeps the old
                check and says so — never a check that lies. */
+            /* One save at a time per item: a fast double-click
+               read the same old prefs twice and sent the same
+               wanted value twice, so the second click did not
+               toggle back (P51B118-D). */
+            if (btn.dataset.sgBusy) return;
+            btn.dataset.sgBusy = '1';
             var wanted = !prefs[item[0]];
             callBridge('set_desktop_pref', [item[0], wanted],
               function (next) {
+                delete btn.dataset.sgBusy;
                 if (!next || typeof next !== 'object' ||
                     !!next[item[0]] !== wanted) {
                   showStatus('That desktop setting could not be saved. ' +
@@ -429,7 +519,9 @@ TITLEBAR_JS = r"""
                 btn.querySelector('.sg-check').textContent =
                   wanted ? '\u2713' : '';
               },
-              'That desktop setting could not be saved. It stayed as it was.');
+              'That desktop setting could not be saved. It stayed as it was.',
+              false,
+              function () { delete btn.dataset.sgBusy; });
           }
         });
         menu.appendChild(btn);
@@ -482,16 +574,23 @@ TITLEBAR_JS = r"""
     }
     if (ev.key === 'F11') {
       ev.preventDefault(); ev.stopPropagation();
-      callBridge('toggle_fullscreen', [],
-        window.__sangamSetFullscreen, FAIL_FS);
+      toggleFullscreen();
       return;
     }
     if (ev.key === 'Escape' && window.__sgFullscreen) {
-      /* Capture-phase: without stopPropagation the app ALSO closed
-         its modal on the same Escape that exited full screen. */
+      /* Layered Escape (P51B118-D): an open dialog/menu/listbox
+         or an IME composition owns this Escape — exiting full
+         screen instead left the dialog open and ate the key.
+         Only a bare Escape exits full screen, and then
+         stopPropagation keeps the app from ALSO acting on it. */
+      if (ev.isComposing || ev.keyCode === 229) return;
+      if (document.querySelector('dialog[open]')) return;
+      if (ev.target && ev.target.closest &&
+          ev.target.closest('[role="dialog"], [role="menu"], [role="listbox"]')) {
+        return;
+      }
       ev.preventDefault(); ev.stopPropagation();
-      callBridge('toggle_fullscreen', [],
-        window.__sangamSetFullscreen, FAIL_FS);
+      toggleFullscreen();
       return;
     }
     var mod = ev.ctrlKey || ev.metaKey;
@@ -524,6 +623,19 @@ TITLEBAR_JS = r"""
        so the no-op tab keys must say it here or they read as dead
        keys. Same words as the browser app where they exist. */
     var tabsHiddenMsg = 'Tabs open after you sign in.';
+    /* P51B118-D: in split view BOTH panes carry
+       aria-selected="true" (the beside tab too), so the first
+       selected tab is not always the active one — Ctrl+W said
+       "Chat stays open." while a closable tool tab was active
+       beside Chat, and Ctrl+Tab stepped from the wrong tab.
+       .tab-active is the one active tab; aria-selected without
+       data-beside is the fallback. */
+    var activeTab = tabs.filter(function (t) {
+      return t.classList && t.classList.contains('tab-active');
+    })[0] || tabs.filter(function (t) {
+      return t.getAttribute('aria-selected') === 'true' &&
+        !t.hasAttribute('data-beside');
+    })[0] || null;
     if (key === 't' && !ev.shiftKey) {
       /* Always swallow Ctrl+T in the desktop window: on welcome /
          login there is no tab to open, and letting it fall through
@@ -539,32 +651,38 @@ TITLEBAR_JS = r"""
          whole app to one keystroke. Swallow it either way, and
          say why nothing closed. */
       ev.preventDefault(); ev.stopPropagation();
-      var active = bar.querySelector('#tabStrip [role="tab"][aria-selected="true"]');
-      var closeBtn = active && active.querySelector('.tab-close');
+      var closeBtn = activeTab && activeTab.querySelector('.tab-close');
       if (!tabsVisible) showStatus(tabsHiddenMsg);
       else if (closeBtn) closeBtn.click();
-      else showStatus('Chat stays open.');
-    } else if ((ev.key === 'PageDown' || ev.key === 'PageUp') && tabs.length && !tabsVisible) {
+      else if (activeTab &&
+          (activeTab.id === 'mainTab' ||
+           activeTab.getAttribute('data-tab-id') === 'main')) {
+        showStatus('Chat stays open.');
+      } else if (activeTab) {
+        /* A pinned tool tab has no close button either — it used
+           to be blamed on Chat (P51B118-D). */
+        showStatus('This tab is pinned, so it stays open. ' +
+          'Right-click the tab to unpin it.');
+      } else {
+        showStatus('No tab is open to close.');
+      }
+    } else if ((ev.key === 'PageDown' || ev.key === 'PageUp' ||
+        ev.key === 'Tab') && tabs.length && !tabsVisible) {
       ev.preventDefault(); ev.stopPropagation();
       showStatus(tabsHiddenMsg);
-    } else if ((ev.key === 'PageDown' || ev.key === 'PageUp') && tabs.length && tabsVisible) {
+    } else if ((ev.key === 'PageDown' || ev.key === 'PageUp' ||
+        ev.key === 'Tab') && tabs.length && tabsVisible) {
       ev.preventDefault(); ev.stopPropagation();
-      var cur = tabs.findIndex(function (t) {
-        return t.getAttribute('aria-selected') === 'true';
-      });
-      var step = ev.key === 'PageDown' ? 1 : -1;
-      var targetTab = tabs[(cur + step + tabs.length) % tabs.length];
+      var step = (ev.key === 'PageDown' ||
+        (ev.key === 'Tab' && !ev.shiftKey)) ? 1 : -1;
+      var cur = activeTab ? tabs.indexOf(activeTab) : -1;
+      /* No active tab: next lands on the first, previous on the
+         LAST — the wrap arithmetic landed previous on the
+         second-last (P51B118-D). */
+      var targetTab = cur < 0
+        ? tabs[step > 0 ? 0 : tabs.length - 1]
+        : tabs[(cur + step + tabs.length) % tabs.length];
       if (targetTab) targetTab.click();
-    } else if (ev.key === 'Tab' && tabs.length && !tabsVisible) {
-      ev.preventDefault(); ev.stopPropagation();
-      showStatus(tabsHiddenMsg);
-    } else if (ev.key === 'Tab' && tabs.length && tabsVisible) {
-      ev.preventDefault(); ev.stopPropagation();
-      var i = tabs.findIndex(function (t) {
-        return t.getAttribute('aria-selected') === 'true';
-      });
-      var next = tabs[(i + (ev.shiftKey ? -1 : 1) + tabs.length) % tabs.length];
-      if (next) next.click();
     } else if (!tabs.length &&
         (ev.key === 'PageDown' || ev.key === 'PageUp' ||
          ev.key === 'Tab' || /^[1-9]$/.test(ev.key))) {
@@ -611,21 +729,57 @@ TITLEBAR_JS = r"""
     handle.setAttribute('aria-hidden', 'true');
     document.body.appendChild(handle);
     handle.addEventListener('pointerdown', function (ev) {
-      if (!api() || document.documentElement.classList.contains('sangam-maximized')) return;
       if (ev.button !== undefined && ev.button !== 0) return;
+      if (document.documentElement.classList.contains('sangam-maximized')) return;
       if (document.documentElement.classList.contains('sangam-fullscreen')) return;
       ev.preventDefault();
+      /* P51B118-D: a resize grab that cannot work — bridge not
+         there yet, geometry unreadable, the shell refusing the
+         resize — died silently and the edge felt dead. Say so
+         ONCE per grab (never per drag frame). */
+      var FAIL_RESIZE = 'Sangam could not resize the window. ' +
+        'Try again in a moment.';
+      if (!api() || typeof api().window_geometry !== 'function') {
+        showStatus(FAIL_RESIZE);
+        return;
+      }
       var pointerId = ev.pointerId;
       var startX = ev.screenX, startY = ev.screenY;
-      swallow(api().window_geometry().then(function (geo) {
-        if (!geo) return;
+      var geoPromise;
+      try { geoPromise = api().window_geometry(); }
+      catch (e) { showStatus(FAIL_RESIZE); return; }
+      Promise.resolve(geoPromise).then(function (geo) {
+        if (!geo || !isFinite(geo.width) || !isFinite(geo.height) ||
+            !isFinite(geo.x) || !isFinite(geo.y)) {
+          showStatus(FAIL_RESIZE);
+          return;
+        }
         var pending = null;
         var latest = null;
+        var resizeFailed = false;
         var flush = function () {
           pending = null;
-          if (latest && api()) {
-            swallow(api().resize_to(latest[0], latest[1], latest[2], latest[3], dir));
+          if (!latest) return;
+          var a = api();
+          if (!a || typeof a.resize_to !== 'function') {
+            if (!resizeFailed) { resizeFailed = true; showStatus(FAIL_RESIZE); }
+            return;
           }
+          var result;
+          try {
+            result = a.resize_to(latest[0], latest[1], latest[2], latest[3], dir);
+          } catch (e) {
+            if (!resizeFailed) { resizeFailed = true; showStatus(FAIL_RESIZE); }
+            return;
+          }
+          Promise.resolve(result).then(function (ok) {
+            if (ok === false && !resizeFailed) {
+              resizeFailed = true;
+              showStatus(FAIL_RESIZE);
+            }
+          }).catch(function () {
+            if (!resizeFailed) { resizeFailed = true; showStatus(FAIL_RESIZE); }
+          });
         };
         var move = function (e) {
           if (e.pointerId !== undefined && pointerId !== undefined &&
@@ -653,7 +807,7 @@ TITLEBAR_JS = r"""
         window.addEventListener('pointermove', move, true);
         window.addEventListener('pointerup', up, true);
         window.addEventListener('pointercancel', up, true);
-      }));
+      }).catch(function () { showStatus(FAIL_RESIZE); });
     });
   });
 
@@ -849,14 +1003,28 @@ _SPLASH_TEMPLATE = r"""<!DOCTYPE html>
   var sgMax = document.getElementById('sg-max');
   var sgIconMax = sgMax.innerHTML;
   var sgIconRestore = '<svg viewBox="0 0 10 10" aria-hidden="true"><rect x="2.5" y="0.5" width="7" height="7" fill="none" stroke="currentColor"/><path d="M0.5 2.5v7h7" fill="none" stroke="currentColor"/></svg>';
+  var sgMaximized = false;
   window.__sangamSplashSetMaximized = function (maximized) {
-    sgMax.innerHTML = maximized ? sgIconRestore : sgIconMax;
-    sgMax.setAttribute('aria-label', maximized ? 'Restore' : 'Maximize');
-    sgMax.title = maximized ? 'Restore' : 'Maximize';
+    sgMaximized = !!maximized;
+    sgMax.innerHTML = sgMaximized ? sgIconRestore : sgIconMax;
+    sgMax.setAttribute('aria-label', sgMaximized ? 'Restore' : 'Maximize');
+    sgMax.title = sgMaximized ? 'Restore' : 'Maximize';
   };
   sgMax.addEventListener('click', function(){
-    sgCall('toggle_maximize', window.__sangamSplashSetMaximized,
-      'Sangam could not change the window size yet. Wait a moment and try again.');
+    /* toggle_maximize returns the new state; unchanged (or not a
+       boolean) is the shell saying it could not — say so plainly
+       instead of a dead button (P51B118-D, same rule as the
+       in-app bar). */
+    var wasMax = sgMaximized;
+    var failText = 'Sangam could not change the window size yet. ' +
+      'Wait a moment and try again.';
+    sgCall('toggle_maximize', function (maximized) {
+      if (typeof maximized !== 'boolean' || maximized === wasMax) {
+        sgFail(failText);
+        return;
+      }
+      window.__sangamSplashSetMaximized(maximized);
+    }, failText);
   });
   document.querySelector('.sg-drag').addEventListener('dblclick', function(){
     sgMax.click();
@@ -873,10 +1041,20 @@ _SPLASH_TEMPLATE = r"""<!DOCTYPE html>
      close/new-window/tab keys must still not reach the webview
      default or die silently during a slow start. */
   document.addEventListener('keydown', function (ev) {
+    /* P51B118-D: F11 and the rest of the Chrome tab keys
+       (Ctrl+Tab / PgUp / PgDn / 1-9 / Shift+T) also died
+       silently or reached the webview default on the splash. */
+    if (ev.key === 'F11') {
+      ev.preventDefault(); ev.stopPropagation();
+      sgFail('Sangam is still starting. Full screen opens after Sangam loads.');
+      return;
+    }
     var mod = ev.ctrlKey || ev.metaKey;
     if (!mod || ev.altKey) return;
     var k = (ev.key || '').toLowerCase();
-    if (k === 'w' || k === 'n' || (k === 't' && !ev.shiftKey)) {
+    if (k === 'w' || k === 'n' || k === 't' ||
+        ev.key === 'Tab' || ev.key === 'PageDown' ||
+        ev.key === 'PageUp' || /^[1-9]$/.test(ev.key || '')) {
       ev.preventDefault(); ev.stopPropagation();
       sgFail('Sangam is still starting. Tabs open after you sign in.');
     }

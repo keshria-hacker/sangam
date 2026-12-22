@@ -178,8 +178,9 @@ def test_titlebar_external_download_and_logo_and_keys():
     assert "onerror=" in TITLEBAR_JS and "/assets/icon-512.png" in TITLEBAR_JS
     # Chrome close-window / new-window keys swallowed in desktop;
     # Ctrl+Shift+T (app theme toggle) is NOT swallowed here.
-    assert "ev.key.toLowerCase() === 'w' && ev.shiftKey" in TITLEBAR_JS
-    assert "ev.key.toLowerCase() === 'n'" in TITLEBAR_JS
+    # (key0 spelling since P51B112-D; pin updated P51B118-D.)
+    assert "key0 === 'w' && ev.shiftKey" in TITLEBAR_JS
+    assert "key0 === 'n'" in TITLEBAR_JS
     # Menu opens at the cursor, clamped.
     assert "openMenu(ev.clientX)" in TITLEBAR_JS
     assert "window.innerWidth - 264" in TITLEBAR_JS
