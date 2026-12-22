@@ -6,7 +6,6 @@
  * localStorage 'sangam-settings' blob. Re-applies on 'sangam:settings-changed'.
  */
 import { getSetting, setSetting, startSettingsSync } from '../../shared/settings_store.js';
-import { applyThemeTokens } from '../../shared/theme_tokens.js';
 import { CODE_THEME_URLS, STORAGE_KEYS } from '../../shared/constants.js';
 import { showToast } from '../../shared/toast.js';
 import { apiFetch } from '../../shared/http.js';
@@ -16,6 +15,49 @@ import { artworkById, backgroundVariant } from '../../shared/artwork_core.js';
 
 
 let wired = false;
+
+// P51B101-A: theme_tokens.js (validation + accent derivation) is
+// only needed when the user actually saved custom tokens — the
+// default is '{}', so it no longer rides first load. The index.html
+// pre-paint already paints saved raw tokens before boot; this lazy
+// apply then validates/derives exactly as the eager call did, and
+// re-reads the setting on resolve so a change during the fetch
+// wins. Empty tokens still load it once if stale inline vars from
+// the pre-paint cache need clearing (server value emptied since).
+let themeTokensModule = null;
+let themeTokensPromise = null;
+function applyThemeTokensLazy() {
+  const stored = getSetting('customThemeTokens');
+  if (themeTokensModule) {
+    themeTokensModule.applyThemeTokens(stored);
+    return;
+  }
+  const hasTokens = typeof stored === 'string'
+    ? !['', '{}'].includes(stored.trim())
+    : Boolean(stored && typeof stored === 'object'
+      && Object.keys(stored).length);
+  if (!hasTokens) {
+    const style = document.documentElement.style;
+    let stale = false;
+    for (let i = 0; i < style.length; i += 1) {
+      const name = style[i];
+      if (name.startsWith('--')
+          && name !== '--ui-scale' && name !== '--chrome-bottom') {
+        stale = true;
+        break;
+      }
+    }
+    if (!stale) return;
+  }
+  if (!themeTokensPromise) {
+    themeTokensPromise = import('../../shared/theme_tokens.js')
+      .then((m) => {
+        themeTokensModule = m;
+        m.applyThemeTokens(getSetting('customThemeTokens'));
+      })
+      .catch(() => { themeTokensPromise = null; });
+  }
+}
 
 /** Apply current appearance settings to the document. */
 export function applyAppearance() {
@@ -58,7 +100,7 @@ export function applyAppearance() {
 
   // SG-0175 (D-EXT-7): user theme-token overrides apply as inline custom
   // properties on the document root, after the theme values above.
-  applyThemeTokens(getSetting('customThemeTokens'));
+  applyThemeTokensLazy();
 }
 
 // P51B21-C: corner/line-height presets are CSS keyed by data-pref.
