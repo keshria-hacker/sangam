@@ -52,6 +52,7 @@ __all__ = [
     "http_error_body",
     "plain_validation_message",
     "plain_failure_message",
+    "plain_raw_detail_message",
     "validation_error_details",
     "RunState",
     "RunRecord",
@@ -1734,6 +1735,173 @@ def plain_validation_message(details: Any) -> str:
                      f"{'needs' if rest == 1 else 'need'} fixing.)")
     return _bounded_error_text(sentence)
 
+# P51B122-A: route-level ``detail=str(exc)`` (262 raise sites in
+# backend at base: 196x422, 27x503, 15x409, rest 400/404/502/429;
+# ValueError 114, the rest authored domain errors) plus 32
+# ``detail=f"Unknown/Invalid …: {typed}"`` echoes all pass through
+# this envelope. Measured sweep of the authored message pool
+# (3,001 literal raise messages, 883 distinct literal details):
+# authored guidance is often a fragment ("key must be 1-128
+# characters…", 1,263/3,001 with no full stop), names a field in
+# code shape (120 snake_case), or shows an example shape (34
+# braces/brackets, scheme-only https://, a localhost example
+# address) — a blanket sentence-or-fallback rewrite (the
+# P51B121-A stored-job rule) would destroy that guidance and its
+# pins. So the root rewrite is narrow: only shapes authored
+# literals essentially never have (0/3,001 for errno, exception
+# class, private path, repr, python-builtin wording, newline;
+# 1 redacted marker, 2 dotted module paths) become the plain
+# status sentence, an "Unknown/Invalid/Unsupported <thing>:
+# <typed echo>" becomes a plain sentence naming the thing (any
+# authored Valid/Allowed/known list after it is kept), and a
+# pydantic "Value error, …" keeps its authored sentence. Every
+# other authored detail — fragment, field name, example,
+# MASTER_KEY/Fernet guidance, "Invalid username or password",
+# a person's own combo name — is preserved exactly.
+_RAW_DETAIL_MARKERS = (
+    "[errno", "traceback", "object at 0x", "nonetype",
+    "has no attribute", "unexpected keyword argument",
+    "required positional argument", "positional arguments but",
+    "unhashable type", "not json serializable",
+    "invalid literal for", "could not convert string to",
+    "string indices must be", "list index out of range",
+    "tuple index out of range", "codec can't decode",
+    "codec can't encode", "expecting value: line",
+    "expecting ',' delimiter", "extra data: line",
+    "unterminated string starting at", "does not match format",
+    "unconverted data remains", "validation error for",
+    "errors.pydantic", "no module named", "modulenotfound",
+    "certificate_verify", "psycopg", "sqlalchemy", "sqlite",
+    "httpx.", "urllib.", "requests.exceptions", "aiohttp",
+    "[redacted]", "/home/", "/users/", "/tmp/", "/private/",
+    "/var/folders", "/usr/lib/", "/etc/",
+)
+_RAW_DETAIL_RE = re.compile(
+    r"\b\w*(?:Error|Exception)\s*:"
+    r"|\b[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*){2,}\b"
+    r"|<[^>]*\bobject\b[^>]*>"
+    r"|[A-Za-z]:\\"
+    r"|://(?!127\.0\.0\.1|localhost|example\.)"
+    r"[A-Za-z0-9][^\s]*[?#]")
+_ECHO_DETAIL_RE = re.compile(
+    r"^(Unknown|Invalid|Unsupported|Unrecognised|Unrecognized)"
+    r"\s+([A-Za-z][A-Za-z0-9_ -]*?)(?:\(s\))?\s*:\s*(\S.*)$")
+_ECHO_THING_WORDS = {"op": "action", "auth": "sign-in",
+                     "kind": "type", "id": "", "spec": "description"}
+
+
+def _echo_thing(raw: str) -> str:
+    words = [_ECHO_THING_WORDS.get(word, word)
+             for word in raw.lower().replace("_", " ").split()]
+    words = [word for word in words if word]
+    if words[:1] == ["or"] and len(words) > 2:
+        # "Unknown or forbidden name …" names the name.
+        words = words[2:]
+    if words and words[-1] == "format" and len(words) > 1:
+        words = words[:-1]
+    return " ".join(words) or "choice"
+
+
+def _plain_echo_detail(echo: re.Match) -> str | None:
+    kind = echo.group(1)
+    thing, rest = _echo_thing(echo.group(2)), echo.group(3)
+    # An authored problem list ("Invalid citation: a; b") is
+    # guidance, not a typed echo; a quoted/single-token/
+    # comma-list echo is the typed value coming back.
+    head = rest.split(". ", 1)[0].rstrip(".")
+    guidance = ""
+    known = re.search(r"\((?:known|valid|allowed):\s*([^)]+)\)",
+                      rest, re.I)
+    tail = re.search(
+        r"\.\s+((?:Valid|Allowed|Known|Choose|Use|Pick|"
+        r"Check|Create|Open)\b.*)$", rest)
+    if known:
+        guidance = f" Choose one of: {known.group(1).strip()}."
+        head = rest[:known.start()].strip()
+    elif "nothing was saved" in rest:
+        return ("Some settings could not be accepted, so "
+                "nothing was saved. Pick a value from the "
+                "list in Settings and try again.")
+    elif tail and "'" not in tail.group(1) \
+            and '"' not in tail.group(1):
+        guidance = " " + tail.group(1).strip()
+        if guidance[-1] not in ".!?":
+            guidance += "."
+    if "; " in head or not (
+            head[:1] in "'\"[({" or " " not in head.strip("'\".")
+            or all(" " not in item.strip("'\"")
+                   for item in head.split(","))):
+        return None
+    plural = thing.endswith("s") and not thing.endswith(
+        ("ss", "status"))
+    that = "Those" if plural else "That"
+    if kind == "Invalid":
+        sentence = (f"{that} {thing} could not be "
+                    "accepted. Check it and try again.")
+    elif kind == "Unsupported":
+        sentence = (f"{that} {thing} is not supported "
+                    "here. Choose another option, then "
+                    "try again.")
+    else:
+        sentence = (f"{that} {thing} could not be "
+                    "recognised. Choose it again, then "
+                    "try once more.")
+    return sentence + guidance
+
+
+def plain_raw_detail_message(status_code: int, text: str) -> str | None:
+    """Plain sentence for a raw/jargon/echo detail, else None.
+
+    ``None`` means the detail is authored guidance and must be
+    preserved exactly (see the measured sweep above)."""
+    stripped = text.strip()
+    if not stripped:
+        return None
+    # Pydantic's authored-validator prefix: keep the sentence.
+    if stripped.lower().startswith("value error,"):
+        authored = stripped[len("Value error,"):].strip()
+        if authored and not re.search(
+                r"\b[a-z][a-z0-9]*_[a-z0-9_]+\b|:\s*['\"]",
+                authored):
+            sentence = authored[0].upper() + authored[1:]
+            return sentence if sentence[-1] in ".!?" \
+                else sentence + "."
+        return plain_http_message(status_code)
+    echo = _ECHO_DETAIL_RE.match(stripped)
+    plain_echo = _plain_echo_detail(echo) if echo else None
+    if plain_echo is not None:
+        return plain_echo
+    # An example address in authored guidance is not an echo.
+    checked = re.sub(r"\b[\w.-]*example\.(?:com|org|net)\b",
+                     "", stripped)
+    lowered = checked.lower()
+    if ("\n" in stripped
+            or re.match(r"[\{\[\(]\s*['\"]", stripped)
+            or re.fullmatch(r"'[^']+'", stripped)
+            or any(marker in lowered
+                   for marker in _RAW_DETAIL_MARKERS)
+            or _RAW_DETAIL_RE.search(checked)):
+        return plain_http_message(status_code)
+    return None
+
+
+def _plain_dict_message(status_code: int, detail: dict,
+                        message: Any) -> Any:
+    """P51B122-A: a raw/jargon/echo dict message goes plain in
+    both the envelope and the structured copy, so neither
+    leaks what the other rewrote; authored guidance is kept."""
+    if not isinstance(message, str):
+        return message
+    message = plain_not_found_message(message) or message
+    plain_raw = plain_raw_detail_message(status_code, message)
+    if plain_raw is None:
+        return message
+    for key in ("message", "error"):
+        if isinstance(detail.get(key), str):
+            detail[key] = plain_raw
+    return plain_raw
+
+
 def http_error_body(status_code: int, detail: Any,
                     correlation_id: str | None = None,
                     details: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -1792,10 +1960,9 @@ def http_error_body(status_code: int, detail: Any,
                    and raw_message.strip().lower()
                    not in _GENERIC_HTTP_PHRASES
                    else plain_http_message(status_code))
-        # P51B110-A: a bare "<thing> not found" dict message goes
-        # plain in the envelope; the structured detail is kept.
-        if isinstance(message, str):
-            message = plain_not_found_message(message) or message
+        # P51B110-A bare not-found + P51B122-A raw/echo dict
+        # messages go plain (see _plain_dict_message).
+        message = _plain_dict_message(status_code, detail, message)
         code = detail.get("code")
         code = code if isinstance(code, str) and code else http_error_code(status_code)
         derived_details: dict[str, Any] = detail
@@ -1829,6 +1996,12 @@ def http_error_body(status_code: int, detail: Any,
                 "Request validation failed",
                 plain_http_message(422)):
             bounded = plain_validation_message(details)
+        # P51B122-A: a raw/jargon/echo detail (the
+        # ``detail=str(exc)`` shapes) goes plain in both
+        # ``detail`` and the envelope message; authored plain
+        # guidance, fragments included, is preserved exactly.
+        bounded = plain_raw_detail_message(status_code, bounded) \
+            or bounded
         detail = bounded
         # P51B107-A: exact known auth/session code — detail stays
         # the pinned code, envelope gets the specific code + plain

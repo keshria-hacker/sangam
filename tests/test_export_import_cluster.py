@@ -806,7 +806,8 @@ def test_settings_put_rejects_invalid_config(tmp_path, monkeypatch):
                 {"voiceAutoSpeak": "yes"}, {"fontSize": True}, {"webSearchMaxResults": 0}):
         rejected = client.put("/api/user/settings", json={"settings": bad}, headers=h)
         assert rejected.status_code == 422, (bad, rejected.text)
-        assert "Invalid settings for" in rejected.json()["detail"]
+        # P51B122-A: plain sentence, typed keys not echoed.
+        assert "Some settings could not be accepted" in rejected.json()["detail"]
     kept = client.get("/api/user/settings", headers=h).json()["settings"]
     assert kept["theme"] == "light" and kept["fontSize"] == 16
 

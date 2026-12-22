@@ -253,7 +253,9 @@ def test_synthesize_provider_failure_is_502_envelope(client, monkeypatch):
     assert resp.status_code == 502, resp.text
     body = resp.json()
     _assert_envelope(body, "bad_gateway")
-    assert "Fixture provider failure" in body["detail"]
+    # P51B120/121-A plain provider sentence; fixture raw not shown.
+    assert "could not answer" in body["detail"]
+    assert "Fixture provider failure" not in body["detail"]
     assert "synthesis" not in body  # no 200-shaped body on failure
 
 
@@ -312,7 +314,8 @@ def test_compare_leg_failure_stays_200_inside_its_result(client, monkeypatch):
     assert results["mock::good"]["output"] == "leg reply"
     assert results["mock::good"]["error"] is None
     assert results["mock::bad"]["output"] == ""
-    assert "Fixture provider failure" in results["mock::bad"]["error"]
+    assert "Fixture provider failure" not in results["mock::bad"]["error"]
+    assert results["mock::bad"]["error"].endswith(".")
 
 
 def test_eval_run_leg_failure_stays_200_inside_its_result(client, monkeypatch):
@@ -332,7 +335,8 @@ def test_eval_run_leg_failure_stays_200_inside_its_result(client, monkeypatch):
     assert resp.status_code == 200, resp.text
     result = resp.json()["results"][0]
     assert result["passed"] is False
-    assert "Fixture provider failure" in result["error"]
+    assert "Fixture provider failure" not in result["error"]
+    assert result["error"].endswith(".")
 
 
 def test_repair_provider_failure_is_502_envelope(client, monkeypatch):

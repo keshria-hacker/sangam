@@ -246,7 +246,9 @@ def test_routing_select_unknown_task_is_422(client):
     r = client.post("/api/routing/select",
                     json={"task": "no-such-task", "candidates": []}, headers=h)
     assert r.status_code == 422, r.text
-    assert "Unknown preset task" in r.text
+    # P51B122-A: plain sentence, typed task not echoed.
+    assert "That preset task could not be recognised" in r.text
+    assert "no-such-task" not in r.text
 
 
 # ------------------------------------------------------------- P2-10: live recall contract
