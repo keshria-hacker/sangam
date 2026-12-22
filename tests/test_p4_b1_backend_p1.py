@@ -223,7 +223,7 @@ def test_knowledge_graph_relations_failure_returns_502(tmp_path, monkeypatch):
     h = _auth_headers(client)
     r = client.get("/api/knowledge/graph", headers=h)
     assert r.status_code == 502, r.text
-    assert "graph_unavailable" in r.text
+    assert "Your memory graph could not be loaded." in r.text
 
 
 def test_knowledge_graph_code_build_failure_returns_502(tmp_path, monkeypatch):
@@ -239,7 +239,7 @@ def test_knowledge_graph_code_build_failure_returns_502(tmp_path, monkeypatch):
     h = _auth_headers(client)
     r = client.get("/api/knowledge/graph?include_code=true", headers=h)
     assert r.status_code == 502, r.text
-    assert "code_graph_unavailable" in r.text
+    assert "The code graph could not be loaded." in r.text
     # Without include_code the code path is untouched: still 200.
     r = client.get("/api/knowledge/graph", headers=h)
     assert r.status_code == 200, r.text
@@ -273,7 +273,8 @@ def test_enrich_entity_related_failure_reports_errors_not_empty(tmp_path, monkey
     body = r.json()
     assert body["nodes"] == [] and body["edges"] == []
     assert body["errors"], "failure must be reported, not swallowed"
-    assert "relations query failed" in body["errors"][0]["error"]
+    assert body["errors"][0]["error"] == (
+        "Related items could not be loaded. Try again in a moment.")
 
 
 # ---------------------------------------------------------------- P1-5

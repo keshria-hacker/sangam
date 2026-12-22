@@ -237,12 +237,20 @@ async def _execute_run(run_id: str) -> None:
                 await asyncio.sleep(0.02)
             run.status = "done"
         except DataAnalysisError as exc:
+            from ..contracts import plain_failure_message  # noqa: PLC0415
+
             run.status = "failed"
-            run.error = str(exc)[:500]
+            run.error = plain_failure_message(
+                exc, "That analysis could not finish. Your data was "
+                "kept — check the setup and try again.")
             run.steps_json = json.dumps(steps)
         except Exception as exc:  # noqa: BLE001 — a run must never hang
+            from ..contracts import plain_failure_message  # noqa: PLC0415
+
             run.status = "failed"
-            run.error = f"Run failed: {exc}"[:500]
+            run.error = plain_failure_message(
+                exc, "That analysis could not finish. Your data was "
+                "kept — check the setup and try again.")
             run.steps_json = json.dumps(steps)
         run.updated_at = datetime.now(UTC)
         await db.commit()

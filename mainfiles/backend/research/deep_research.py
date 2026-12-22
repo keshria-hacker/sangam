@@ -83,6 +83,7 @@ from urllib.parse import urlparse
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..contracts import plain_failure_message
 from ..jsonutil import loads_or
 from ..pixel_rag import DEFAULT_MAX_PIXEL_PAGES, THIN_TEXT_CHARS, pixel_metadata  # noqa: E402 — P3-27: pixel-read trigger + metadata
 from ..skills.checklist import checklist_items_for_skill
@@ -1886,7 +1887,10 @@ async def run_job(  # noqa: PLR0912, PLR0913, PLR0915 — state machine: planner
         return job
     except Exception as exc:  # noqa: BLE001 — job failure is a state
         job.status = "failed"
-        job.error = str(exc)[:500]
+        job.error = plain_failure_message(
+            exc, "That research could not finish. Your question was "
+            "kept — check your connection and try again, or pick "
+            "another model.")
         job.updated_at = _now()
         await db.commit()
         await db.refresh(job)

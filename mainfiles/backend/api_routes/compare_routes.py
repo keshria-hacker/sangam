@@ -434,9 +434,11 @@ async def compare_models(
             out = {"results": list(results)}
     except Exception as exc:  # legs record their own errors; this
         # is the gather/record shell failing — recorded, then plain.
-        from ..contracts import redact_error_message
+        from ..contracts import plain_failure_message  # noqa: PLC0415
 
-        status, error = "error", redact_error_message(str(exc))
+        status, error = "error", plain_failure_message(
+            exc, "That comparison could not finish. Your prompt was "
+            "kept — try again, or pick another model.")
         raise HTTPException(status_code=502, detail=error) from exc
     finally:
         await _finish_compare(

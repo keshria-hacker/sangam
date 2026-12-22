@@ -95,7 +95,9 @@ def test_media_jobs_tts_and_image_and_failure(tmp_path, monkeypatch):
         with patch("backend.voice.synthesize", side_effect=RuntimeError("no engine")):
             r = client.post("/api/media-jobs", json={"kind": "dub", "text": "Hi"}, headers=h)
             job = _poll(client, r.json()["id"], h)
-            assert job["status"] == "failed" and "no engine" in (job["error"] or "")
+            assert job["status"] == "failed" and job["error"] == (
+                "That media job could not finish. Your files were kept — "
+                "try again, or choose a different file or model.")
 
     r = client.get("/api/media-jobs", headers=h)
     assert r.status_code == 200 and len(r.json()["jobs"]) == 3
@@ -193,7 +195,9 @@ def test_media_uploads_and_generated_outputs_stay_private(tmp_path, monkeypatch)
         restricted = reader.post("/api/media-jobs", json=job_body, headers=reader_headers)
         assert restricted.status_code == 202, restricted.text
         rejected = _poll(reader, restricted.json()["id"], reader_headers)
-        assert rejected["status"] == "failed" and rejected["error"] == "Audio media not found"
+        assert rejected["status"] == "failed" and rejected["error"] == (
+            "That media job could not finish. Your files were kept — "
+            "try again, or choose a different file or model.")
     assert read_calls == [(samples, "voice.wav"), (samples, "voice.wav")]
 
     # Phase 5 legacy-allowance: the owner's own transcribe job can

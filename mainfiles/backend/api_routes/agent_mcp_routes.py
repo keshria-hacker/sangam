@@ -161,12 +161,18 @@ async def analytics_mcp_endpoint(request: Request,
         args = params.get("arguments") or {}
         if name not in {t["name"] for t in _ANALYTICS_TOOLS}:
             return JSONResponse({"jsonrpc": "2.0", "id": msg_id, "error": {
-                "code": -32602, "message": f"Unknown tool {name!r}"}})
+                "code": -32602, "message": "That tool could not be "
+                "found. Choose one of the listed tools."}})
         try:
             data = await _analytics_tool(db, current_user.id, name, args)
         except Exception as exc:  # noqa: BLE001 — tool error shape
+            from ..contracts import plain_failure_message  # noqa: PLC0415
+
             result = {"content": [{"type": "text",
-                                   "text": f"Error: {str(exc)[:300]}"}],
+                                   "text": plain_failure_message(
+                                       exc, "That tool could not finish. "
+                                       "Try again, or ask in a "
+                                       "different way.")}],
                       "isError": True}
         else:
             result = {"content": [{"type": "text",
@@ -176,5 +182,6 @@ async def analytics_mcp_endpoint(request: Request,
         result = {}
     else:
         return JSONResponse({"jsonrpc": "2.0", "id": msg_id, "error": {
-            "code": -32601, "message": f"Method not found: {method}"}})
+            "code": -32601, "message": "That action is not "
+            "available here."}})
     return JSONResponse({"jsonrpc": "2.0", "id": msg_id, "result": result})

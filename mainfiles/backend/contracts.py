@@ -51,6 +51,7 @@ __all__ = [
     "http_error_code",
     "http_error_body",
     "plain_validation_message",
+    "plain_failure_message",
     "validation_error_details",
     "RunState",
     "RunRecord",
@@ -1847,6 +1848,40 @@ def http_error_body(status_code: int, detail: Any,
                          details=(_redact_detail(details) if details is not None
                                   else derived_details)),
     }
+
+
+# P51B121-A: stored/polled job and tool-call failures (media jobs,
+# deep research, web crawl, MCP tool calls, delegated/background
+# runs) recorded ``str(exc)`` verbatim, so a raw exception — errno,
+# a private absolute path, database/provider jargon, an empty
+# string — was what the person later read on poll, in Runs, or in
+# a notification. One plain sentence per surface: an authored
+# plain sentence (the wording a handler meant the person to read)
+# passes scrubbed; anything else becomes the caller's fallback,
+# which names what was kept and the next step. Raw text stays in
+# server logs at the call site, never in the stored error.
+_FAILURE_JARGON = (
+    "traceback", "exception", "psycopg", "sqlalchemy", "sqlite",
+    "errno", "operationalerror", "keyerror", "typeerror",
+    "valueerror", "attributeerror", "runtimeerror", "httpx",
+    "urllib", "certificate_verify", "jsondecode", "codec",
+    "no module named", "modulenotfound", "importerror",
+    ".env", "secretxyz", "token=", "api_key", "bearer ",
+    "://", "/home/", "/tmp/", "/var/", "[redacted]",
+    "cannot identify image", "bytesio", "object at 0x",
+)
+
+
+def plain_failure_message(value: Any, fallback: str) -> str:
+    """Plain stored/shown sentence for a job or tool failure."""
+    text = " ".join(str(value or "").split())
+    low = text.lower()
+    if (8 <= len(text) <= 400 and text[-1:] in ".!"
+            and not any(word in low for word in _FAILURE_JARGON)
+            and not re.search(r"[A-Za-z]:\\|/[a-z]+/[a-z]+/", text)
+            and not re.search(r"[{}\[\]<>]|\b\w+_\w+\b", text)):
+        return redact_error_message(text)
+    return fallback
 
 
 # ------------------------------------------------------------ pagination

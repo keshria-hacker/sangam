@@ -45,7 +45,7 @@ from backend.conditional_json import (
     light_fingerprint_etag,
     not_modified,
 )
-from ..contracts import RunState, run_store
+from ..contracts import RunState, plain_failure_message, run_store
 from ..database import AsyncSessionLocal, get_db
 from ..jsonutil import loads_or
 from ..models import MediaJob
@@ -854,7 +854,8 @@ async def _execute_media_job(job_id: str, user_id: str,
                     partial["recipients"] = list(stage_recipients)
                 await _finish_cancelled(db, job, record, partial)
                 return
-            failure_error = str(exc)[:500]
+            failure_error = plain_failure_message(exc, "That media job could not finish. Your files were kept — "
+                "try again, or choose a different file or model.")
             # SG-0139 (D-SN-14): a failed job still records its
             # recipient — ``result`` still carries the pre-work merge
             # (the branches reassign only on success), plus any stage

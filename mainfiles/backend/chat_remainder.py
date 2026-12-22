@@ -165,9 +165,18 @@ async def _execute_job(job: dict, *, resume_model: str | None) -> None:
                     job["resumed"] = True
         job["status"] = "failed" if result.get("error") else "done"
         if result.get("error"):
-            job["error"] = str(result["error"])[:300]
+            from .contracts import plain_failure_message  # noqa: PLC0415
+
+            job["error"] = plain_failure_message(
+                result["error"],
+                "That background command could not finish. Your "
+                "chat was kept — run it again when ready.")
     except Exception as exc:  # noqa: BLE001 — job records its failure
-        job.update(status="failed", error=str(exc)[:300])
+        from .contracts import plain_failure_message  # noqa: PLC0415
+
+        job.update(status="failed", error=plain_failure_message(
+            exc, "That background command could not finish. Your "
+            "chat was kept — run it again when ready."))
     finally:
         job["finished_at"] = datetime.now(UTC).isoformat()
 

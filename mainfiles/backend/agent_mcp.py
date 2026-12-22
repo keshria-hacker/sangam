@@ -201,7 +201,11 @@ async def execute_mcp_tool(db: Any, agent: Any, user_id: str,  # noqa: PLR0913,P
     try:
         result = await default_registry.execute(tool_name, dict(arguments))
     except Exception as exc:  # noqa: BLE001 — a throwing executor still closes the run
-        result = {"error": str(exc)}
+        from .contracts import plain_failure_message  # noqa: PLC0415
+
+        result = {"error": plain_failure_message(
+            exc, "That tool could not finish. Try again, or ask "
+            "in a different way.")}
     failed = isinstance(result, dict) and bool(result.get("error"))
     if journal_entry_key is not None and db is not None:
         try:

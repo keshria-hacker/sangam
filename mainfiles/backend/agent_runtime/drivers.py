@@ -76,7 +76,8 @@ class LocalCommandDriver:
 
     def start(self, command: list[str]) -> dict:
         if self._proc is not None and self._proc.poll() is None:
-            return {"ok": False, "error": "driver already running"}
+            return {"ok": False, "error": "That service is already "
+                    "running."}
         if not command:
             raise ValueError("driver command must not be empty")
         try:
@@ -84,7 +85,11 @@ class LocalCommandDriver:
                 list(command), stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT, text=True, **no_window_kwargs())
         except OSError as exc:
-            return {"ok": False, "error": str(exc)}
+            from ..contracts import plain_failure_message  # noqa: PLC0415
+
+            return {"ok": False, "error": plain_failure_message(
+                exc, "That service could not be started. Check it "
+                "is installed, then try again.")}
         self._started_at = time.time()
         self._command = list(command)
         return {"ok": True, "name": self.name, "pid": self._proc.pid,

@@ -53,7 +53,7 @@ from pydantic import BaseModel, Field, StrictBool, StringConstraints, field_vali
 from starlette.concurrency import run_in_threadpool
 
 from ..auth import get_current_user
-from ..contracts import redact_error_message
+from ..contracts import plain_failure_message
 from ..database import get_db
 from ..feature_flags import is_enabled
 
@@ -437,7 +437,9 @@ async def council_deliberate(payload: DeliberateIn, db: Any = Depends(get_db), u
         out["review_date"] = review_date
         out["recipient"] = recipient_for_model(model_id)
     except Exception as exc:  # recorded, then plain refusal
-        status, error = "error", redact_error_message(str(exc))
+        status, error = "error", plain_failure_message(
+            exc, "That council run could not finish. Your question "
+            "was kept — try again, or pick another model.")
         raise HTTPException(502, error) from exc
     finally:
         await close_run(
@@ -618,7 +620,9 @@ async def _run_debate_job(job_id: str, payload: DebateRunIn, stop: threading.Eve
         status = "error"
         # Secret-scrubbed: a provider error can carry a labelled
         # credential and the job error is served back on poll.
-        error = redact_error_message(str(exc))
+        error = plain_failure_message(
+            exc, "That debate could not finish. Your topic was "
+            "kept — try again, or pick another model.")
         job["status"] = "failed"
         job["error"] = error
     finally:

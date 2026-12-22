@@ -418,16 +418,26 @@ async def call_artifact_mcp(artifact_id: str, payload: McpCallIn,
             detail="This tool is not bound to the artifact. Bind it first "
                    "in the artifact's live-data settings.")
     if len(json.dumps(payload.arguments)) > 16_384:
-        raise HTTPException(status_code=422, detail="Arguments too large")
+        raise HTTPException(
+            status_code=422,
+            detail="Those details are too large to send. Shorten "
+                   "them, then try again.")
     client = _mcp_clients().get(payload.server)
     if client is None:
-        raise HTTPException(status_code=502,
-                            detail=f"MCP server {payload.server!r} is not connected")
+        raise HTTPException(
+            status_code=502,
+            detail="That tool service is not connected. Connect it "
+                   "in Settings, then try again.")
     try:
         result = await client.call_tool(payload.tool, payload.arguments)
     except Exception as exc:  # noqa: BLE001 — surfaced, not a 500
-        raise HTTPException(status_code=502,
-                            detail=f"MCP call failed: {exc}") from None
+        from ..contracts import plain_failure_message  # noqa: PLC0415
+
+        raise HTTPException(
+            status_code=502,
+            detail=plain_failure_message(
+                exc, "That tool could not finish. Check the tool "
+                "service is connected, then try again.")) from None
     return {"server": payload.server, "tool": payload.tool,
             "is_error": bool(result.is_error),
             "text": (result.text or "")[:_MAX_MCP_RESULT]}

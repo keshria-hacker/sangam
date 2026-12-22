@@ -313,8 +313,9 @@ async def _load_knowledge_graph(  # noqa: PLR0913 — same 6-arg shape as get_kn
         # empty graph — the user would believe they have no relations
         # when the query actually errored.
         raise HTTPException(
-            status_code=502, detail="graph_unavailable: the memory-graph "
-            "relations query failed") from exc
+            status_code=502,
+            detail="Your memory graph could not be loaded. "
+            "Try again in a moment.") from exc
 
     # Code graph (optional, expensive)
     code_g = None
@@ -341,15 +342,15 @@ async def _load_knowledge_graph(  # noqa: PLR0913 — same 6-arg shape as get_kn
                 code_g, _warning = await asyncio.to_thread(ensure_fresh_graph)
             except Exception as exc:
                 raise HTTPException(
-                    status_code=502, detail="code_graph_unavailable: the code-graph "
-                    "build failed") from exc
+                    status_code=502, detail="The code graph could not be loaded. "
+                    "Try again in a moment.") from exc
         if code_g is None:
             # ensure_fresh_graph returns (None, warning) on build
             # failure instead of raising; the caller asked for code
             # nodes, so silent omission is the same defect class.
             raise HTTPException(
-                status_code=502, detail="code_graph_unavailable: the code-graph "
-                "build failed")
+                status_code=502, detail="The code graph could not be loaded. "
+                    "Try again in a moment.")
 
     # P3-25: document structures for the belongs_to hierarchy —
     # recomputed from stored text, only when asked for.
@@ -473,7 +474,9 @@ async def enrich_graph_node(
             code_g = None
         if code_g is None:
             raise HTTPException(
-                status_code=503, detail="code graph unavailable")
+                status_code=503,
+                detail="The code graph could not be loaded. "
+                "Try again in a moment.")
     elif enricher_id == "entity_related":
         try:
             rows = await query_as_of(db, user.id, datetime.now(UTC))
@@ -487,8 +490,10 @@ async def enrich_graph_node(
             return {"enricher": enricher_id, "node_id": node_id,
                     "nodes": [], "edges": [], "added_nodes": 0, "added_edges": 0,
                     "errors": [{"enricher": enricher_id,
-                                "error": f"relations query failed: {exc}"}],
-                    "note": f"entity_related failed: relations query failed: {exc}"}
+                                "error": "Related items could not be "
+                                         "loaded. Try again in a moment."}],
+                    "note": "Related items could not be loaded. "
+                            "Try again in a moment."}
     try:
         return await graph_enrichers.run_enricher(
             enricher_id, node_id, code_graph=code_g, relations=relations)
@@ -1340,19 +1345,25 @@ async def _run_claimed_crawl(db, user, job, *, seed_url, max_depth,  # noqa: PLR
             extract_schema=extract_schema,
         )
     except Exception as exc:  # noqa: BLE001 — crawl failure mirrors failed
+        from ..contracts import plain_failure_message  # noqa: PLC0415
+
+        plain_error = plain_failure_message(
+            exc, "That web crawl could not finish. Pages already "
+            "saved were kept — check the address and your "
+            "connection, then try again.")
         await db.execute(
             update(CrawlJob)
             .where(CrawlJob.id == job.id, CrawlJob.status == "running")
-            .values(status="failed", error=str(exc)[:500])
+            .values(status="failed", error=plain_error)
             .execution_options(synchronize_session=False))
         job.status = "failed"
-        job.error = str(exc)[:500]
+        job.error = plain_error
         await db.commit()
         try:
             run_store.transition(run_record.run_id, RunState.FAILED)
         except Exception:  # noqa: BLE001
             pass
-        raise HTTPException(status_code=502, detail=f"Crawl failed: {exc}") from exc
+        raise HTTPException(status_code=502, detail=plain_error) from exc
     finally:
         clear_crawl_cancel(job.id)
 

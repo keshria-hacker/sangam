@@ -2129,7 +2129,11 @@ async def _run_delegated(*, agent_id: str, user_id: str, task: str,  # noqa: PLR
         # run was stopped before it finished; say only that.
         status, error = "cancelled", "Delegated run stopped before it finished."
     except Exception as exc:  # noqa: BLE001 — terminal record must still land
-        status, error = "error", str(exc)
+        from ..contracts import plain_failure_message  # noqa: PLC0415
+
+        status, error = "error", plain_failure_message(
+            exc, "That delegated run stopped before it finished. "
+            "Your task was kept — try again, or pick another model.")
     finally:
         # FIX4-JARVIS: each terminal step is isolated — one failing
         # (egress/close/diary/settle/claim) must not skip the rest
@@ -2346,13 +2350,16 @@ async def delegate_task(agent_id: str, payload: DelegateIn,  # noqa: PLR0912, PL
                 # The run row exists but no runner started: close it
                 # honestly instead of leaving it "running" forever,
                 # and complete the claim so a replay says so.
+                from ..contracts import plain_failure_message  # noqa: PLC0415
+
+                plain_error = plain_failure_message(
+                    exc, "That delegated run could not start. Your "
+                    "task was kept — try again in a moment.")
                 await close_run(run_id, current_user.id, RunOutcome(
-                    status="error",
-                    error=f"Delegated run could not start: {exc}",
-                    steps=[]))
+                    status="error", error=plain_error, steps=[]))
                 await complete_run_idempotency(
                     claim_id, "failed", resource_id=run_id,
-                    outcome="error", detail=str(exc))
+                    outcome="error", detail=plain_error)
             raise
     except Exception:
         # FIX4-JARVIS: an unexpected failure after the claim (reserve,
