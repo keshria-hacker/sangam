@@ -30,11 +30,15 @@ function plainToastText(value) {
   return text;
 }
 
-export function showToast({ type = 'info', title = '', message = '', duration }) {
+export function showToast({ type = 'info', title = '', message = '', duration, action }) {
   title = plainToastText(title);
   message = plainToastText(message);
+  // P51B121-H: one optional plain action (Undo after a delete).
+  // It never steals focus; it stays long enough to reach.
+  const hasAction = action && typeof action.label === 'string'
+    && action.label.trim() && typeof action.run === 'function';
   // FIX18-CONTENT: a long error vanished in the same 4.2s as "Saved".
-  duration ??= Math.min(12000, Math.max(4200,
+  duration ??= Math.min(12000, Math.max(hasAction ? 10000 : 4200,
     2500 + (title.length + message.length) * 45));
   if (!Number.isFinite(duration)) duration = 4200;
   // P51B110-C: settings draft tracking listens for a Save outcome;
@@ -48,13 +52,20 @@ export function showToast({ type = 'info', title = '', message = '', duration })
     return;
   }
 
-  // Deduplication key
+  // Deduplication key. An action toast is never deduped into an
+  // older one — its Undo must point at the latest delete.
   const dedupKey = `${type}:${title}:${message}`;
-  if (VISIBLE_TOASTS.has(dedupKey)) {
+  if (!hasAction && VISIBLE_TOASTS.has(dedupKey)) {
     // Refresh existing toast timer
     const existing = VISIBLE_TOASTS.get(dedupKey);
     resetToastTimer(existing, duration);
     return;
+  }
+  if (hasAction && VISIBLE_TOASTS.has(dedupKey)) {
+    const stale = VISIBLE_TOASTS.get(dedupKey);
+    clearTimeout(stale._dismissTimer);
+    stale.remove();
+    VISIBLE_TOASTS.delete(dedupKey);
   }
 
   const toast = createEl('div', {
@@ -73,6 +84,7 @@ export function showToast({ type = 'info', title = '', message = '', duration })
       ${title ? `<strong>${escapeHtml(title)}</strong>` : ''}
       ${message ? `<span>${escapeHtml(message)}</span>` : ''}
     </div>
+    ${hasAction ? `<button class="toast-action" type="button">${escapeHtml(action.label.trim())}</button>` : ''}
     <button class="toast-close" type="button" title="Dismiss notification" aria-label="Dismiss notification"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
     <div class="toast-bar"></div>
   `);
@@ -127,6 +139,14 @@ export function showToast({ type = 'info', title = '', message = '', duration })
 
   // Click to dismiss
   toast.querySelector('.toast-close').addEventListener('click', remove);
+  if (hasAction) {
+    const actionBtn = toast.querySelector('.toast-action');
+    actionBtn.addEventListener('click', async () => {
+      if (actionBtn.disabled) return;
+      actionBtn.disabled = true;
+      try { await action.run(); } finally { remove(); }
+    });
+  }
   // Store the dismiss timer on the element so dedup resets can re-arm it.
   toast._dismissTimer = setTimeout(remove, duration);
   // P18-UI11: a long error must not vanish while it is being read.

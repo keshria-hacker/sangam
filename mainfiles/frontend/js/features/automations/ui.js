@@ -918,7 +918,7 @@ async function openForm(bodyEl, auto) {
         <small class="settings-hint">Refused before spending if the worst-case estimate is above this.</small></label>
       <label>Max model runs per day (optional)<input type="number" name="max_model_runs_per_day" min="1" max="10000" value="${escapeHtml(String(cfg.max_model_runs_per_day || ''))}" class="provider-key-input" placeholder="No cap"></label>
       <label>Max model runs (optional)<input type="number" name="max_model_runs" min="1" max="10000" value="${escapeHtml(String(cfg.max_model_runs || ''))}" class="provider-key-input" placeholder="No cap"></label>
-      <label class="popover-check"><input type="checkbox" name="enabled"${auto?.enabled ?? true ? ' checked' : ''}> <span><strong>Enabled</strong><small>Run on schedule</small></span></label>
+      <label class="popover-check"><input type="checkbox" name="enabled"${auto?.enabled ? ' checked' : ''}> <span><strong>Switched on</strong><small>Off means saved but not running — switch it on when you are ready. A new automation starts off.</small></span></label>
       <div class="hub-form-actions">
         <button type="submit" class="btn-primary btn-sm">${isEdit ? 'Save' : 'Create'}</button>
         <button type="button" class="btn-secondary btn-sm" id="autoFormCancel">Cancel</button>
@@ -1128,7 +1128,13 @@ async function openForm(bodyEl, auto) {
       savedAction = actionVal;
       savedConfig = config;
       baseline = submitted;
-      showToast({ type: 'success', title: updating ? 'Automation updated' : 'Automation created' });
+      // P51B121-H: say plainly whether it will run — a new
+      // automation is saved switched off, never auto-activated.
+      showToast({ type: 'success',
+        title: updating ? 'Automation updated' : 'Automation created',
+        message: payload.enabled
+          ? 'It is switched on and will run on its schedule.'
+          : 'It is switched off, so it will not run. Switch it on in the list when you are ready.' });
       await loadAutomations(bodyEl);
       if (!form.isConnected) return;
       if (fingerprint() === submitted) {

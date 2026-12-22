@@ -1287,11 +1287,17 @@ export async function deleteChat(chatId) {
       message: 'Press Stop first, then delete this chat.' });
     return;
   }
+  const chatTitle = [...historySearch.chats, ...getChats()]
+    .find((entry) => entry.id === chatId)?.title || '';
   const approved = await showConfirmDialog({
     title: 'Delete chat?',
     // FIX23-E2E: delete is journaled now — say so plainly.
-    message: 'You can undo this from the undo list, '
-      + 'unless the chat is very large.',
+    // P51B121-H: name where undo is. The undo list hides under
+    // Notifications (no bell on desktop), so the toast right after
+    // deleting carries the Undo button itself.
+    message: 'You can undo this from the undo list in Notifications, '
+      + 'or with Undo straight after deleting, unless the chat is '
+      + 'very large.',
     confirmLabel: 'Delete',
   });
   if (!approved) return;
@@ -1307,7 +1313,30 @@ export async function deleteChat(chatId) {
     await callChatModule('discardComposerDraft', chatId);
     renderChatHistory(elements.searchChats ? elements.searchChats.value : '');
     void loadChatList();
-    showToast({ type: 'success', message: 'Chat deleted.' });
+    // P51B121-H: offer Undo where the user already is. The newest
+    // undo entry naming this chat is this delete; a very large chat
+    // has no entry, and then the toast honestly offers nothing.
+    let undoEntry = null;
+    try {
+      const data = await (await apiFetch('/undo?limit=5')).json();
+      undoEntry = (Array.isArray(data?.entries) ? data.entries : [])
+        .find((entry) => entry?.id
+          && entry.label === `Deleted chat '${chatTitle}'`) || null;
+    } catch { undoEntry = null; }
+    showToast({ type: 'success', message: 'Chat deleted.',
+      ...(undoEntry ? { action: { label: 'Undo', run: async () => {
+        try {
+          await apiFetch(`/undo/${encodeURIComponent(undoEntry.id)}`,
+            { method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: '{}' });
+          showToast({ type: 'success', message: 'Chat is back.' });
+          if (elements.searchChats?.value.trim()) searchHistory();
+          else { renderChatHistory(''); void loadChatList(); }
+        } catch (err) {
+          showToast({ type: 'error', title: 'Could not undo',
+            message: err.message });
+        }
+      } } } : {}) });
   } catch (err) {
     showToast({ type: 'error', title: 'Could not delete chat', message: err.message });
   }
