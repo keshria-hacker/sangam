@@ -74,8 +74,8 @@ def test_touch_targets_44_on_coarse_pointers():
     assert ".tool-tab-body .approval-option{min-height:44px;}" in SURF
     assert '.tool-tab-body input[type="range"]{min-height:44px;}' in SURF
     assert ".sp-search-clear{width:40px;height:44px;right:2px;}" in SURF
-    # desktop clear button 36px, input padding clears it
-    assert "width:36px;height:36px;border:none;background:transparent" in SURF
+    # desktop clear button 40px (P51B95-C raised 36 -> 40), padding clears it
+    assert "width:40px;height:40px;border:none;background:transparent" in SURF
     assert ".sp-search input{padding-right:var(--space-24);}" in SURF
 
 

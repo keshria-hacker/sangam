@@ -357,7 +357,10 @@ def test_auth_session_lookup_hydrates_user_only():
             db.add(AuthSession(
                 id="sess1", user_id="u1",
                 token_hash=hashlib.sha256(b"tok").hexdigest(),
-                expires_at=NOW + timedelta(days=1)))
+                # Wall-clock expiry: get_current_user compares to
+                # real now, so fixed NOW was a time bomb (expired
+                # 2026-12-20, failed every run after).
+                expires_at=datetime.now(UTC) + timedelta(days=1)))
             await db.commit()
         _reset(seen)
         async with maker() as db:

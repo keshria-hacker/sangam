@@ -138,9 +138,13 @@ def test_system_file_write_spellings_block():
     for command in blocked:
         verdict = classify_shell_command(command)
         assert verdict.tier == "block", (command, verdict)
-    # Scoped forms stay allowed.
+    # Scoped forms stay allowed — except truncate -s 0, which
+    # FIX44-B deliberately made ask-tier anywhere (rm/shred twin:
+    # destroying data is hard to undo); system paths still block
+    # above, so the stronger tier is pinned, not weakened.
+    verdict = classify_shell_command("truncate -s 0 ./build/log.txt")
+    assert verdict.tier == "ask", verdict
     for command in ("dd if=input.img of=./output.img",
-                    "truncate -s 0 ./build/log.txt",
                     "ln -sf ./build/app ./app-link",
                     "base64 -d payload.b64 > payload.bin",
                     "curl https://example.com/x.py -o x.py"):

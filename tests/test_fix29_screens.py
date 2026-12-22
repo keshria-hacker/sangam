@@ -76,7 +76,7 @@ def test_poster_artwork_labels_two_lines():
 
 def test_status_pills_sentence_case_readable():
     assert ".doc-pill { font-size: var(--text-xs);" in CSS
-    assert ".provider-health{font-size:var(--text-xs);" in CSS
+    assert ".provider-health{font-size:var(--text-xs);" in SURF  # moved style.css -> surfaces.css, same size
     models = _read("js/features/models/models.js")
     for plain in ("Checking connection", "Status unavailable", "Sangam picks for you"):  # P51B89-C: health pill retired, statusLabel plain
         assert plain in models
