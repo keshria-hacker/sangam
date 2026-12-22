@@ -490,4 +490,6 @@ def test_hunt_learn_advance_without_approach_or_outcome_is_422(hunt_env):
     for payload in ({}, {"approach": "scan then PoC then gate"}, {"outcome": "done"}):
         r = _advance(client, headers, cid, "learn", payload)
         assert r.status_code == 422, r.text
-        assert r.json()["detail"] == ("learn needs payload.approach and payload.outcome")
+        assert r.json()["detail"] == (
+            "Add what you tried and what happened first — "
+            "both are needed to finish learning")
