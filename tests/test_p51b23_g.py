@@ -161,7 +161,9 @@ def test_install_log_refuses_link_or_folder_and_unrooted_temp():
     assert save_log.index("ReparsePoint") < \
         save_log.index("Set-Content -LiteralPath $LogPath")
     assert "continue" in save_log
-    assert "[System.IO.Path]::IsPathRooted($env:TEMP)" in INSTALL_PS1
+    # P51B101-D: the candidate is GetTempPath(), still only
+    # accepted when rooted, never raw $env:TEMP.
+    assert "[System.IO.Path]::IsPathRooted($TempCandidate)" in INSTALL_PS1
 
 
 def test_uninstall_log_refuses_link_or_folder():

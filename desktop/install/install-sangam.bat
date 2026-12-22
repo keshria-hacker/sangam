@@ -46,7 +46,8 @@ set "RC=%ERRORLEVEL%"
 echo.
 if "%RC%"=="0" (
   echo Done. Press the Windows key and type Sangam to open it,
-  echo or use the new Desktop / Start menu shortcut.
+  echo or use the Start menu shortcut. The message above says
+  echo whether a Desktop shortcut was made too.
 ) else (
   echo INSTALL FAILED. Read the message above: it says
   echo exactly what happened to your data, and whether

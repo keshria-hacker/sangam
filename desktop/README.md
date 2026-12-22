@@ -96,9 +96,11 @@ desktop\install\install-sangam.bat
    data. Reinstalling later picks the kept data up again.
 
 Both windows stay open at the end so the result can be read.
-Logs: `install.log` in the install folder (or `%TEMP%` if the
-install never started), `sangam-uninstall.log` in your `%TEMP%`
-folder — send the log if anything fails. PowerShell users can
+Logs: `install.log` in the install folder (or your temp folder
+if the install never started), `sangam-uninstall.log` in your
+temp folder — send the log if anything fails. A missing or
+broken `TEMP` setting does not block installing or
+uninstalling; the standard per-user temp folder is used. PowerShell users can
 run the `.ps1` files beside the `.bat` files instead — same
 install/uninstall. For automation, `-Quiet` asks no questions
 and does not pause; a quiet uninstall still keeps your data
@@ -116,9 +118,15 @@ time (a second one is refused plainly), links/junctions in the
 build or install folder are never followed into their target,
 paths too long for Windows are refused before anything
 changes, the copied program, shortcuts and Settings
-registration are verified by reading them back, and the
-installed app's own start check runs before the installer
-says Done (its output is in `install.log`). Everything in
+registration are verified by reading them back exactly
+(including clearing stale shortcut arguments and registry
+values that would hide Sangam from Settings → Apps), an
+incomplete first copy of portable data is removed so
+re-running the installer copies it again instead of keeping
+the partial copy, uninstalling deletes your data only after
+the program files are gone (and only when you chose that),
+and the installed app's own start check runs before the
+installer says Done (its output is in `install.log`). Everything in
 the install folder except `SangamData` and `.env` is replaced
 on update and removed on uninstall — do not keep other files
 there.

@@ -45,6 +45,15 @@
 # installer with a raw access-denied error before anything is
 # changed, and a link sitting where a shortcut belongs is
 # removed link-only instead of being written through.
+# P51B101-D audit added: a reused shortcut's old Arguments/
+# Hotkey/WindowStyle are cleared (Search must open plain
+# Sangam, not a stale command), stale registry values that
+# hide the Settings entry (SystemComponent and friends) are
+# removed and the registration is read back exactly, an
+# incomplete first copy of portable data is removed so a
+# re-run copies it again instead of keeping the partial copy
+# as "your data", and the Done message only promises a
+# Desktop shortcut when one was really made.
 # Batch 23 audit added: the log never writes through a link or
 # folder sitting at the log path, a folder/empty/link
 # uninstaller beside this installer is refused before anything
@@ -137,8 +146,17 @@ function Save-Log {
     # this script (which may be read-only).
     $Candidates = @()
     if (Test-Path -LiteralPath $InstallDir) { $Candidates += $InstallDir }
-    if (-not [string]::IsNullOrWhiteSpace($env:TEMP) -and
-        [System.IO.Path]::IsPathRooted($env:TEMP)) { $Candidates += $env:TEMP }
+    # GetTempPath, not $env:TEMP: it falls back by itself when
+    # TEMP is missing or relative (same lesson as the start
+    # check below), so the log still lands somewhere findable.
+    try {
+        $TempCandidate = [System.IO.Path]::GetTempPath()
+        if (-not [string]::IsNullOrWhiteSpace($TempCandidate) -and
+            [System.IO.Path]::IsPathRooted($TempCandidate)) {
+            $Candidates += $TempCandidate
+        }
+    } catch { }
+    $Candidates += (Join-Path $env:LOCALAPPDATA "Temp")
     $Candidates += $PSScriptRoot
     foreach ($Target in $Candidates) {
         try {
@@ -440,6 +458,21 @@ try {
     # The install folder and the set-aside folder must be real
     # folders. If either is a file or a link/junction, clearing
     # or restoring through it would touch whatever it points at.
+    # The parent Programs folder itself must be a real folder:
+    # a file there made the copy stage fail with a raw error
+    # and "run again to repair" advice that could never work,
+    # and a link there would install into whatever it points
+    # at while every message named the Programs path.
+    $ProgramsDir = Join-Path $env:LOCALAPPDATA "Programs"
+    if (Test-Path -LiteralPath $ProgramsDir) {
+        $ProgramsItem = Get-Item -LiteralPath $ProgramsDir -Force
+        if (-not $ProgramsItem.PSIsContainer) {
+            Fail "The Programs folder path $ProgramsDir is a file, not a folder. Move that file away yourself, then run this installer again."
+        }
+        if ($ProgramsItem.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+            Fail "The Programs folder $ProgramsDir is a link or junction, so the installer will not install through it. Replace it with a real folder yourself, then run this installer again."
+        }
+    }
     foreach ($Pair in @(@($InstallDir, "install"),
                         @($PreserveDir, "set-aside data"))) {
         if (Test-Path -LiteralPath $Pair[0]) {
@@ -687,9 +720,15 @@ try {
         Get-ChildItem -LiteralPath $SourceDir -Force | ForEach-Object {
             if ($DataItems -contains $_.Name) {
                 if ($MovedAside -notcontains $_.Name) {
+                    # Recorded BEFORE the copy: if Copy-Item
+                    # dies halfway, the partial copy in the
+                    # install folder must be removed (see the
+                    # catch below), or a re-run would keep that
+                    # partial copy as "your data" and never copy
+                    # the complete original from here again.
+                    $script:CopiedDataItems += $_.Name
                     Copy-Item -LiteralPath $_.FullName `
                         -Destination (Join-Path $InstallDir $_.Name) -Recurse -Force
-                    $script:CopiedDataItems += $_.Name
                     Write-Log "Copied your existing $($_.Name) from the built-app folder."
                 } else {
                     # P51B95-D: both places had data and the
@@ -704,6 +743,23 @@ try {
         }
     } catch {
         $CopyError = $_.Exception.Message
+        # Remove any data copied in from the built-app folder
+        # during THIS run: it may be a partial copy, the
+        # complete original is still in the built-app folder,
+        # and leaving the partial copy would make a re-run
+        # keep it as your data instead of copying again.
+        # Data moved aside from the install folder is not in
+        # this list and is restored just below, untouched.
+        foreach ($Item in @($script:CopiedDataItems)) {
+            $Partial = Join-Path $InstallDir $Item
+            if (Test-Path -LiteralPath $Partial) {
+                try {
+                    Remove-TreeItem $Partial
+                } catch {
+                    Write-Log "WARNING: the incomplete copy of $Item in $InstallDir could not be removed. Delete that $Item yourself before running this installer again, or the incomplete copy will be kept as your data. Your complete original is still in $SourceDir."
+                }
+            }
+        }
         # Put the data back before reporting failure.
         foreach ($Item in $MovedAside) {
             $Saved = Join-Path $PreserveDir $Item
@@ -756,7 +812,20 @@ try {
             $ToBytes = [long](Get-Item -LiteralPath $ToPath -Force).Length
         }
         if ($FromBytes -ne $ToBytes) {
-            Fail "copying your $Item from the built-app folder was incomplete ($ToBytes of $FromBytes bytes). Your original is still in $SourceDir."
+            # Same partial-copy trap as the copy catch: remove
+            # the incomplete copy so a re-run copies the
+            # complete original again instead of keeping this.
+            $IncompleteRemoved = $true
+            try {
+                Remove-TreeItem $ToPath
+            } catch {
+                $IncompleteRemoved = $false
+            }
+            if ($IncompleteRemoved) {
+                Fail "copying your $Item from the built-app folder was incomplete ($ToBytes of $FromBytes bytes), so the incomplete copy was removed. Your complete original is still in $SourceDir. Run this installer again to copy it."
+            } else {
+                Fail "copying your $Item from the built-app folder was incomplete ($ToBytes of $FromBytes bytes) and the incomplete copy in $InstallDir could not be removed. Delete that $Item yourself, then run this installer again. Your complete original is still in $SourceDir."
+            }
         }
     }
 
@@ -869,20 +938,40 @@ try {
                     (-bnot [System.IO.FileAttributes]::ReadOnly)
             }
         }
-        $Shortcut = $Shell.CreateShortcut($ShortcutPath)
-        $Shortcut.TargetPath = $InstalledExe
-        $Shortcut.WorkingDirectory = $InstallDir
-        $Shortcut.IconLocation = "$InstalledExe,0"
-        $Shortcut.Description = "Sangam - your all-in-one AI workspace"
-        $Shortcut.Save()
+        try {
+            $Shortcut = $Shell.CreateShortcut($ShortcutPath)
+            $Shortcut.TargetPath = $InstalledExe
+            # CreateShortcut loads an existing shortcut, so
+            # fields not set here survive an update: stale
+            # Arguments would make Search/Desktop open Sangam
+            # with an old command (or a foreign one), a stale
+            # Hotkey would keep grabbing that key combination,
+            # and a minimized WindowStyle would open Sangam
+            # hidden in the taskbar.
+            $Shortcut.Arguments = ""
+            $Shortcut.Hotkey = ""
+            $Shortcut.WindowStyle = 1
+            $Shortcut.WorkingDirectory = $InstallDir
+            $Shortcut.IconLocation = "$InstalledExe,0"
+            $Shortcut.Description = "Sangam - your all-in-one AI workspace"
+            $Shortcut.Save()
+        } catch {
+            Fail "the shortcut $ShortcutPath could not be saved: $($_.Exception.Message) Your data was kept. Close any program using that shortcut, then run this installer again - it repairs a partly finished install."
+        }
         if (-not (Test-Path -LiteralPath $ShortcutPath)) {
             Fail "the shortcut $ShortcutPath could not be created."
         }
         # Read it back: an old shortcut left pointing somewhere
         # else must not pass as a successful install.
         $Check = $Shell.CreateShortcut($ShortcutPath)
+        # IconLocation StartsWith, not exact: a comma in the
+        # user path makes the ",0" suffix ambiguous to read back.
         if ($Check.TargetPath -ne $InstalledExe -or
+            $Check.Arguments -or
+            $Check.WindowStyle -ne 1 -or
             $Check.WorkingDirectory -ne $InstallDir -or
+            -not $Check.IconLocation.StartsWith($InstalledExe,
+                [StringComparison]::OrdinalIgnoreCase) -or
             $Check.IconLocation -notmatch "Sangam\.exe") {
             Fail "the shortcut $ShortcutPath does not point at the installed Sangam ($InstalledExe)."
         }
@@ -890,7 +979,25 @@ try {
     }
 
     # --- Register in Settings -> Apps (this user only, HKCU) ----------
-    New-Item -Path $UninstallKey -Force | Out-Null
+    try {
+        New-Item -Path $UninstallKey -Force | Out-Null
+        # Stale values from an older or foreign registration
+        # under this key survive the writes below unless they
+        # are removed: SystemComponent=1 (or ParentKeyName /
+        # ReleaseType) hides Sangam from Settings -> Apps
+        # entirely, so the entry the Done message promises
+        # would never be seen and could not be uninstalled
+        # from there. Modify/Repair paths are stale too
+        # (NoModify/NoRepair are set below).
+        foreach ($StaleName in @("SystemComponent", "ParentKeyName",
+                "ReleaseType", "WindowsInstaller", "ModifyPath",
+                "RepairPath")) {
+            Remove-ItemProperty -Path $UninstallKey -Name $StaleName `
+                -ErrorAction SilentlyContinue
+        }
+    } catch {
+        Fail "Sangam could not be registered in Windows Settings -> Apps: $($_.Exception.Message) Your data was kept. Run this installer again - it repairs a partly finished install."
+    }
     # Program size only: files (not folders, which have no
     # Length), and not your SangamData/.env.
     try {
@@ -917,27 +1024,43 @@ try {
         QuietUninstallString = "`"$PowerShellExe`" -NoProfile -ExecutionPolicy Bypass -File `"$Uninstaller`" -Quiet"
         Comments             = "Sangam - your all-in-one AI workspace. Your data (SangamData and .env) is kept when you uninstall, unless you choose to delete it."
     }
-    foreach ($Name in $Values.Keys) {
-        New-ItemProperty -Path $UninstallKey -Name $Name -Value $Values[$Name] `
-            -PropertyType String -Force | Out-Null
-    }
-    foreach ($Name in @("NoModify", "NoRepair")) {
-        New-ItemProperty -Path $UninstallKey -Name $Name -Value 1 `
+    try {
+        foreach ($Name in $Values.Keys) {
+            New-ItemProperty -Path $UninstallKey -Name $Name -Value $Values[$Name] `
+                -PropertyType String -Force | Out-Null
+        }
+        foreach ($Name in @("NoModify", "NoRepair")) {
+            New-ItemProperty -Path $UninstallKey -Name $Name -Value 1 `
+                -PropertyType DWord -Force | Out-Null
+        }
+        New-ItemProperty -Path $UninstallKey -Name "EstimatedSize" -Value $SizeKb `
             -PropertyType DWord -Force | Out-Null
+    } catch {
+        Fail "Sangam could not be registered in Windows Settings -> Apps: $($_.Exception.Message) Your data was kept. Run this installer again - it repairs a partly finished install."
     }
-    New-ItemProperty -Path $UninstallKey -Name "EstimatedSize" -Value $SizeKb `
-        -PropertyType DWord -Force | Out-Null
 
     # Read the registration back: success is what Windows will
     # actually show, not what we meant to write.
     $Registered = Get-ItemProperty -Path $UninstallKey
+    # Exact, not just present: an UninstallString pointing at
+    # some other script, a Quiet string without -Quiet, or a
+    # leftover SystemComponent hiding the entry must not pass
+    # as a successful registration.
     if ($Registered.DisplayName -ne "Sangam" -or
         $Registered.DisplayVersion -ne $Version -or
+        $Registered.Publisher -ne "Sangam" -or
         $Registered.InstallLocation -ne $InstallDir -or
+        $Registered.InstallDate -ne $Values.InstallDate -or
+        $Registered.DisplayIcon -ne $Values.DisplayIcon -or
         $Registered.DisplayIcon -notmatch "Sangam\.exe" -or
-        -not $Registered.UninstallString -or
-        -not $Registered.QuietUninstallString -or
-        $Registered.EstimatedSize -le 0) {
+        $Registered.UninstallString -ne $Values.UninstallString -or
+        $Registered.QuietUninstallString -ne $Values.QuietUninstallString -or
+        $Registered.NoModify -ne 1 -or
+        $Registered.NoRepair -ne 1 -or
+        $Registered.EstimatedSize -ne $SizeKb -or
+        $Registered.EstimatedSize -le 0 -or
+        ($Registered.PSObject.Properties.Name -contains "SystemComponent") -or
+        ($Registered.PSObject.Properties.Name -contains "ParentKeyName")) {
         Fail "Sangam could not be registered in Windows Settings -> Apps correctly."
     }
     Write-Log "Registered in Windows Settings -> Apps as Sangam $Version."
@@ -945,8 +1068,15 @@ try {
     Write-Log ""
     Write-Log "Done. Sangam is installed for your user:"
     Write-Log "  $InstalledExe"
-    Write-Log "Open it from the Desktop shortcut, the Start menu, or"
-    Write-Log "press the Windows key and type: Sangam"
+    if ($DesktopDir) {
+        Write-Log "Open it from the Desktop shortcut, the Start menu, or"
+        Write-Log "press the Windows key and type: Sangam"
+    } else {
+        # No Desktop shortcut was made (warned above): do not
+        # promise one in the Done message.
+        Write-Log "Open it from the Start menu, or press the Windows"
+        Write-Log "key and type: Sangam"
+    }
     Write-Log "Your data lives in $InstallDir\SangamData (with .env beside it)."
     Save-Log
     Exit-InstallerLock
