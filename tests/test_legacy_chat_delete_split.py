@@ -379,7 +379,7 @@ def test_chat_directly_owned_by_another_account_in_own_project_404(client):
         _seed_message("777777777777", chat_id)
         r = client.delete(f"/api/chats/{chat_id}", headers=h_alice)
         assert r.status_code == 404, r.text
-        assert r.json()["detail"] == "Chat not found"
+        assert r.json()["detail"] == "That chat could not be found. It may have been deleted."
         assert _chat_exists(chat_id) is True
         assert _message_count(chat_id) == 1
         assert _delete_audit_rows(chat_id) == []
@@ -401,7 +401,7 @@ def test_claimed_chat_delete_404_for_non_claimer_204_for_claimer(client):
         assert r.status_code == 200, r.text
         r = bob_client.delete(f"/api/chats/{chat_id}", headers=h_bob)
         assert r.status_code == 404, r.text
-        assert r.json()["detail"] == "Chat not found"
+        assert r.json()["detail"] == "That chat could not be found. It may have been deleted."
         assert _chat_exists(chat_id) is True
         assert _delete_audit_rows(chat_id) == []
         r = client.delete(f"/api/chats/{chat_id}", headers=h_alice)
@@ -425,7 +425,7 @@ def test_ownerless_chat_in_another_accounts_project_delete_404(client):
         # project); her delete is refused and the row survives.
         r = client.delete(f"/api/chats/{chat_id}", headers=h_alice)
         assert r.status_code == 404, r.text
-        assert r.json()["detail"] == "Chat not found"
+        assert r.json()["detail"] == "That chat could not be found. It may have been deleted."
         assert _chat_exists(chat_id) is True
         assert _delete_audit_rows(chat_id) == []
         # Bob, the effective owner via his project, can delete it.

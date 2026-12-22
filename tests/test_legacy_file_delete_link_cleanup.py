@@ -396,7 +396,7 @@ def test_pre_existing_dangling_file_id_still_degrades_gracefully(client):
         r = client.get(f"/api/chats/chat00000001/messages/111111111111"
                        f"/attachments/{GHOST_ID}", headers=h_alice)
         assert r.status_code == 404, r.text
-        assert r.json()["detail"] == "Uploaded file not found"
+        assert r.json()["detail"] == "That uploaded file could not be found. It may have been deleted."
 
 
 # ------------------------------------------------------------ quarantine remove

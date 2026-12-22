@@ -197,8 +197,8 @@ def test_404_carries_envelope_with_string_detail(client):
     r = client.get("/api/projects/does-not-exist", headers=h)
     assert r.status_code == 404, r.text
     _assert_envelope(r.json(), "not_found")
-    assert r.json()["detail"] == "Project not found"
-    assert r.json()["error"]["message"] == "Project not found"
+    assert r.json()["detail"] == "That project could not be found. It may have been deleted."
+    assert r.json()["error"]["message"] == "That project could not be found. It may have been deleted."
 
 
 def test_validation_422_detail_is_string_errors_stay_in_details(client):
@@ -567,8 +567,8 @@ def test_file_claim_wrong_owner_is_404_indistinguishable(client):
         r = client.post(f"/api/files/{file_id}/claim", headers=h_alice)
         assert r.status_code == 404, r.text
         assert _strip_ids(r.json()) == {
-            "detail": "Uploaded file not found",
-            "error": {"code": "not_found", "message": "Uploaded file not found",
+            "detail": "That uploaded file could not be found. It may have been deleted.",
+            "error": {"code": "not_found", "message": "That uploaded file could not be found. It may have been deleted.",
                       "details": {}},
         }
         missing = client.post("/api/files/000000000000/claim", headers=h_alice)
@@ -589,7 +589,7 @@ def test_chat_claim_wrong_owner_is_404_indistinguishable(client):
         _seed_chat(chat_id, owner_id=bob_id)
         r = client.post(f"/api/chats/{chat_id}/claim", headers=h_alice)
         assert r.status_code == 404, r.text
-        assert r.json()["detail"] == "Chat not found"
+        assert r.json()["detail"] == "That chat could not be found. It may have been deleted."
         _assert_envelope(r.json(), "not_found")
         missing = client.post("/api/chats/000000000000/claim", headers=h_alice)
         assert _strip_ids(missing.json()) == _strip_ids(r.json())
@@ -607,7 +607,7 @@ def test_chat_delete_wrong_owner_is_404_and_row_survives(client):
         _seed_chat(chat_id, owner_id=bob_id)
         r = client.delete(f"/api/chats/{chat_id}", headers=h_alice)
         assert r.status_code == 404, r.text
-        assert r.json()["detail"] == "Chat not found"
+        assert r.json()["detail"] == "That chat could not be found. It may have been deleted."
         _assert_envelope(r.json(), "not_found")
         assert "another account" not in r.text
         assert _chat_exists(chat_id) is True
@@ -663,7 +663,7 @@ def test_generated_media_claim_wrong_owner_is_404(client):
         asyncio.run(_seed())
         r = client.post(f"/api/chat-generated-media/{media_id}/claim", headers=h_alice)
         assert r.status_code == 404, r.text
-        assert r.json()["detail"] == "Chat-generated media not found"
+        assert r.json()["detail"] == "That chat-generated media could not be found. It may have been deleted."
         _assert_envelope(r.json(), "not_found")
         assert "another account" not in r.text
         assert _claim_audit_rows(media_id, "generated_media.claim") == []
@@ -710,7 +710,7 @@ def test_memory_claim_wrong_owner_is_404_and_memory_unchanged(client):
                                          kind="semantic"))
         r = client.post(f"/api/memory/{record.id}/claim", headers=h_alice)
         assert r.status_code == 404, r.text
-        assert r.json()["detail"] == "Memory not found"
+        assert r.json()["detail"] == "That memory could not be found. It may have been deleted."
         _assert_envelope(r.json(), "not_found")
         assert "another account" not in r.text
         assert bob_id not in r.text
@@ -736,7 +736,7 @@ def test_design_claim_and_serve_wrong_owner_are_404(client, tmp_path, monkeypatc
         # Wrong-owner claim: 404 with the missing-project message.
         r = bob_client.post(f"/api/designs/{project_id}/claim", headers=h_bob)
         assert r.status_code == 404, r.text
-        assert r.json()["detail"] == "Design project not found"
+        assert r.json()["detail"] == "That design project could not be found. It may have been deleted."
         _assert_envelope(r.json(), "not_found")
         missing = bob_client.post("/api/designs/no-such-project/claim", headers=h_bob)
         assert _strip_ids(missing.json()) == _strip_ids(r.json())

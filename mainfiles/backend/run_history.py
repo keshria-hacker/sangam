@@ -517,7 +517,18 @@ def scrub_replay_value(value: Any, key: str = "") -> Any:
     lowered = key.lower()
     # P41: a boolean carries no secret material — secret_set /
     # webhook_token_set must stay booleans in winner/replay answers.
-    if isinstance(value, bool):
+    # P51B110-A: a numeric generation seed is not secret
+    # material either — the "seed" segment below is for a
+    # crypto seed phrase (words, still scrubbed as a string).
+    # The bare segment redacted every image recipe's seed in
+    # rerun/vary answers (``'***REDACTED***' == 42``,
+    # test_p3_36 failing at base), so the recipe the user saw
+    # could not reproduce the image. Only an int under the
+    # exact generation-seed keys stays; a numeric pin/cvv
+    # still scrubs.
+    if isinstance(value, bool) or (
+            lowered in {"seed", "wildcard_seed"}
+            and isinstance(value, int)):
         return value
     segments = {part for part in re.split(r"[^a-z0-9]+", lowered) if part}
     joined = re.sub(r"[^a-z0-9]", "", lowered)

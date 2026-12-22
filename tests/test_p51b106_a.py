@@ -53,7 +53,9 @@ def test_bare_framework_phrases_get_plain_message():
 def test_specific_route_message_preserved_exactly():
     from backend.contracts import http_error_body
 
-    for detail in ("Project not found", "Name is required.",
+    # P51B110-A: a bare "<thing> not found" now goes plain
+    # (see test_p51b110_a); authored sentences stay exact.
+    for detail in ("Name is required.",
                    "Request validation failed"):
         body = http_error_body(404, detail, correlation_id="c")
         assert body["detail"] == detail

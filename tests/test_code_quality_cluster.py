@@ -100,8 +100,8 @@ def test_404_carries_envelope_and_keeps_detail(tmp_path, monkeypatch):
     assert r.status_code == 404, r.text
     body = r.json()
     _assert_envelope(body, "not_found")
-    assert body["detail"] == "Project not found"
-    assert body["error"]["message"] == "Project not found"
+    assert body["detail"] == "That project could not be found. It may have been deleted."
+    assert body["error"]["message"] == "That project could not be found. It may have been deleted."
 
 
 def test_401_carries_envelope(tmp_path, monkeypatch):
@@ -190,10 +190,10 @@ def test_http_error_code_map_covers_statuses():
     assert http_error_code(502) == "bad_gateway"
     assert http_error_code(503) == "service_unavailable"
     assert http_error_code(418) == "http_error"
-    body = http_error_body(404, "Project not found", correlation_id="cid123")
-    assert body["detail"] == "Project not found"
+    body = http_error_body(404, "Project not found", correlation_id="cid123")  # P51B110-A: bare not-found goes plain
+    assert body["detail"] == "That project could not be found. It may have been deleted."
     assert body["request_id"] == "cid123"
-    assert body["error"] == {"code": "not_found", "message": "Project not found",
+    assert body["error"] == {"code": "not_found", "message": "That project could not be found. It may have been deleted.",
                              "details": {}}
     # A dict detail lands in details verbatim (and is redacted as a message).
     body = http_error_body(400, {"code": "x", "hint": "y"}, correlation_id="c")

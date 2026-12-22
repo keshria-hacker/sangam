@@ -447,7 +447,7 @@ def test_refused_delete_leaves_chat_source_in_place(client):
         # nothing changes.
         r = client.delete(f"/api/chats/{chat_id}", headers=h_alice)
         assert r.status_code == 404, r.text
-        assert r.json()["detail"] == "Chat not found"
+        assert r.json()["detail"] == "That chat could not be found. It may have been deleted."
         assert _chat_exists(chat_id) is True
         assert _chat_source_rows(ref=chat_id) == [
             (src_bob["id"], "chat", chat_id, bob_id)]

@@ -1231,6 +1231,59 @@ def plain_http_message(status_code: int) -> str:
         status_code, "Something went wrong in Sangam. Try again.")
 
 
+# P51B110-A: bare "<thing> not found" route details (310 raise
+# sites, 142 distinct wordings at base — "Chat not found",
+# "Run not found", "Project not found", …; artifact routes went
+# plain at their raise sites in P51B109-A, every other resource
+# still answered the bare phrase). The web UI shows the raw
+# ``detail`` (plainApiMessage only replaces bare status
+# phrases), so the user got no hint the thing may have been
+# deleted and no next step. One central transform in
+# ``http_error_body`` covers every site at once instead of
+# editing 310 raises; status codes and the
+# another-account's-is-the-same-404 sameness are unchanged,
+# and an already-authored sentence ("That media item was not
+# found — …") never matches the bare pattern. Wording mirrors
+# P51B109-A's artifact sentence.
+_BARE_NOT_FOUND_RE = re.compile(
+    r"^([A-Za-z][A-Za-z'&/-]*(?: [A-Za-z][A-Za-z'&/-]*){0,3})"
+    r" not found\.?$")
+_NOT_FOUND_THING_WORDS = {
+    # Grammar/jargon the generic "That <thing>" would get wrong.
+    "image bytes": "image",
+    "learning": "saved learning",
+    "telling": "saved telling",
+    "user": "account",
+}
+
+
+def plain_not_found_message(text: str) -> str | None:
+    """Plain sentence for a bare "<thing> not found", else None."""
+    match = _BARE_NOT_FOUND_RE.match(text.strip())
+    if not match:
+        return None
+    thing = match.group(1)
+    lowered = thing.lower()
+    if lowered.split()[0] in {"that", "this", "it"}:
+        return None
+    if lowered in {"ffmpeg binary", "ffprobe binary"}:
+        tool = lowered.split()[0]
+        return (f"The {tool} tool Sangam needs for this is not "
+                "installed, so this cannot be done yet.")
+    if lowered.startswith("one or more "):
+        rest = thing[len("one or more "):]
+        return (f"One or more of those {rest} could not be "
+                "found. They may have been deleted.")
+    thing = _NOT_FOUND_THING_WORDS.get(lowered, thing)
+    # "Chat" -> "chat", but keep acronyms ("CalDAV account",
+    # "PBL session") as the UI spells them.
+    first = thing.split()[0]
+    if not any(ch.isupper() for ch in first[1:]):
+        thing = thing[0].lower() + thing[1:]
+    return (f"That {thing} could not be found. "
+            "It may have been deleted.")
+
+
 # P51B107-A: auth/session states whose ``detail`` is a pinned
 # machine code (the web/phone UI and tests read it exactly, so it
 # must not change). Measured at base: the envelope repeated the
@@ -1421,6 +1474,10 @@ def http_error_body(status_code: int, detail: Any,
                    and raw_message.strip().lower()
                    not in _GENERIC_HTTP_PHRASES
                    else plain_http_message(status_code))
+        # P51B110-A: a bare "<thing> not found" dict message goes
+        # plain in the envelope; the structured detail is kept.
+        if isinstance(message, str):
+            message = plain_not_found_message(message) or message
         code = detail.get("code")
         code = code if isinstance(code, str) and code else http_error_code(status_code)
         derived_details: dict[str, Any] = detail
@@ -1441,6 +1498,10 @@ def http_error_body(status_code: int, detail: Any,
         if not bounded.strip() \
                 or bounded.strip().lower() in _GENERIC_HTTP_PHRASES:
             bounded = plain_http_message(status_code)
+        # P51B110-A: a bare "<thing> not found" detail goes plain
+        # in both ``detail`` (what the web UI shows) and the
+        # envelope message; authored sentences are preserved.
+        bounded = plain_not_found_message(bounded) or bounded
         detail = bounded
         # P51B107-A: exact known auth/session code — detail stays
         # the pinned code, envelope gets the specific code + plain

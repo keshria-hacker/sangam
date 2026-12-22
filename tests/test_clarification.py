@@ -3731,7 +3731,7 @@ async def test_project_upload_cleans_uncommitted_data_if_project_disappears(auth
     upload = await auth_client.post("/api/files", params={"project_id": project_id}, files={
         "file": ("uncommitted-fixture.txt", b"Fixture content", "text/plain"),
     })
-    assert upload.status_code == 404 and upload.json()["detail"] == "Project not found"
+    assert upload.status_code == 404 and upload.json()["detail"] == "That project could not be found. It may have been deleted."
     assert len(indexed) == 1 and cleaned == indexed
     assert not list(settings.UPLOAD_DIR.iterdir())
     assert (await auth_client.get("/api/files", params={"q": "uncommitted-fixture.txt"})).json()["files"] == []
@@ -4202,7 +4202,7 @@ async def test_project_chat_access_is_scoped_across_workspaces(auth_client):
 
     response = await auth_client.request("DELETE", chat_path)
     assert response.status_code == 404, ("DELETE", chat_path, response.text)
-    assert response.json()["detail"] == "Chat not found"
+    assert response.json()["detail"] == "That chat could not be found. It may have been deleted."
 
     async with AsyncSessionLocal() as db:
         saved = await db.get(Chat, private)
