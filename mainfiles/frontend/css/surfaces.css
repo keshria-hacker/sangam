@@ -1975,3 +1975,24 @@ body[data-reduce-motion] .icon-btn.recording{animation:none;}
 /* P51B120-I: Page/Margins selects sized to their words so both
    labels fit one phone row without overlap. */
 .create-ed-tools select{width:6rem;min-width:0}
+
+/* P51B121-I cosmetic round 2 (measured 1280+390): flex-column
+   form labels made the required "*" its own row under the label
+   word (calendar Title/Starts/Ends, label 84/88px tall). Row-wrap
+   keeps word + mark on one line, control on the next; checkbox
+   and colour keep their natural size beside their word. */
+.calendar-editor label,.email-editor label,.spec-form label,
+.lib-form label{flex-direction:row;flex-wrap:wrap;align-items:center;}
+.calendar-editor label>:is(input,select,textarea):not([type="checkbox"]):not([type="color"]),
+.email-editor label>:is(input,select,textarea):not([type="checkbox"]):not([type="color"]),
+.spec-form label>:is(input,select,textarea):not([type="checkbox"]):not([type="color"]),
+.lib-form label>:is(input,select,textarea):not([type="checkbox"]):not([type="color"]){flex:1 1 100%;min-width:0;}
+/* Sheet: "More tools" summary label wrapped word-by-word beside
+   its hint (anonymous flex item squeezed); plain block text wraps
+   as one phrase. Phone Undo wrapped alone to the far right. */
+.sheet-more-tools > summary{display:block;}
+.sheet-more-tools > summary .settings-hint{margin-left:var(--space-3);}
+@media (max-width:760px){.sheet-undo{margin-left:0;}}
+/* Workflow node heading: description hint jammed against the
+   node name ("startHow it begins"). */
+.wf-canvas-editor h4 .settings-hint{margin-left:var(--space-3);}
