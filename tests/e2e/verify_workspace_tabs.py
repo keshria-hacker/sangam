@@ -14485,6 +14485,17 @@ def verify_theme_tokens(page, url):
     page.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
     puts = []
 
+    def apply_saved(locator):
+        # P51B121-F: batch 120-C made saved-theme apply ask first
+        # when hand-set colours differ; confirm the ask like a user.
+        locator.click()
+        ok = page.locator('[data-confirm-ok]')
+        try:
+            ok.wait_for(state='visible', timeout=2000)
+        except Exception:
+            return
+        ok.click()
+
     def route_settings(route):
         path = route.request.url.split('/api', 1)[1]
         method = route.request.method
@@ -14615,7 +14626,7 @@ def verify_theme_tokens(page, url):
         accent.dispatch_event('change')
         page.wait_for_function(
             "document.documentElement.style.getPropertyValue('--accent') === '#111111'")
-        root.locator('[data-saved-apply]').click()
+        apply_saved(root.locator('[data-saved-apply]'))
         page.wait_for_function(
             "document.documentElement.style.getPropertyValue('--accent') === '#7FB069'")
         print('PASS: applying the saved theme restores its accent')
@@ -14648,7 +14659,7 @@ def verify_theme_tokens(page, url):
         root.locator('[data-accent-swatch="teal"]').click()
         page.wait_for_function(
             "getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() === '#006B62'")
-        root.locator('[data-saved-apply]').nth(1).click()
+        apply_saved(root.locator('[data-saved-apply]').nth(1))
         page.wait_for_function(
             "getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() === '#255C9E'")
         print('PASS: saved theme captures the accent preset; applying it restores Blue after a Teal switch')
@@ -14692,7 +14703,7 @@ def verify_theme_tokens(page, url):
             return (Math.max(l1,l2)+0.05)/(Math.min(l1,l2)+0.05);
         }""")
         assert guard_yellow >= 4.5, f'pure-yellow on-accent contrast {guard_yellow:.2f} < 4.5 (AA)'
-        expect(root.locator('[data-accent-derived]')).to_contain_text('WCAG AA')
+        expect(root.locator('[data-accent-derived]')).to_contain_text('(readable)')  # P51B121-F plain words (batch 120-C)
         print(f'PASS: free picker applies pure yellow, derives #000000 on-accent (contrast {guard_yellow:.2f}:1, AA)')
 
         # Hex/rgb text input: rgb() applies and the picker shows its
@@ -14732,19 +14743,19 @@ def verify_theme_tokens(page, url):
         root.locator('[data-accent-swatch="teal"]').click()
         page.wait_for_function(
             "getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() === '#006B62'")
-        root.locator('[data-saved-apply]').nth(2).click()
+        apply_saved(root.locator('[data-saved-apply]').nth(2))
         page.wait_for_function(
             "getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() === '#72DEC8'")
         print('PASS: legacy saved theme (no accent) applies and the Teal preset survives the dark-mode switch')
         # Restore the Probe theme so the checks below see their state.
-        root.locator('[data-saved-apply]').nth(0).click()
+        apply_saved(root.locator('[data-saved-apply]').nth(0))
         page.wait_for_function(
             "document.documentElement.style.getPropertyValue('--accent') === '#7FB069'")
 
         # Duplicate name is refused with a named error (D-FIN-2-2).
         root.locator('[data-saved-name]').fill('probe theme')
         root.locator('[data-saved-create]').click()
-        expect(root.locator('[data-saved-error]')).to_contain_text('Duplicate saved theme name: probe theme.')
+        expect(root.locator('[data-saved-error]')).to_contain_text('A saved theme already uses that name. Pick another name.')  # P51B121-F plain words
         print('PASS: duplicate saved-theme name refused with a named error')
 
         # Import: unknown extra field refused with a named error (D-FIN-2-5).
@@ -14752,7 +14763,7 @@ def verify_theme_tokens(page, url):
             'kind': 'sangam-theme', 'version': 1, 'name': 'Bad import',
             'theme': 'dark', 'tokens': {}, 'surprise': True}))
         root.locator('[data-import-paste-btn]').click()
-        expect(root.locator('[data-import-status]')).to_contain_text('Unknown theme field: surprise.')
+        expect(root.locator('[data-import-status]')).to_contain_text('That theme has a part Sangam does not understand, so nothing was imported.')  # P51B121-F plain words
         # ... and a valid import lands as a second saved theme.
         root.locator('[data-import-paste]').fill(json.dumps({
             'kind': 'sangam-theme', 'version': 1, 'name': 'Imported theme',
@@ -14770,7 +14781,7 @@ def verify_theme_tokens(page, url):
         on_accent = root.locator('[data-token-input="--on-accent"]')
         on_accent.fill('#2F6FB3')
         on_accent.dispatch_event('change')
-        expect(root.locator('[data-contrast-warnings]')).to_contain_text('below the 4.5:1 WCAG AA minimum')
+        expect(root.locator('[data-contrast-warnings]')).to_contain_text('below the readable minimum of 4.5:1')  # P51B121-F plain words
         print('PASS: explicit low-contrast accent pair warns live (gate item 8)')
 
         # Group reset clears one group's overrides and leaves the rest.

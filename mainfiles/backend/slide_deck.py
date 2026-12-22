@@ -54,15 +54,16 @@ class SlideDeckError(ValueError):
 
 
 def is_deck_content(content: str) -> bool:
-    """True when artifact content claims to be a deck (JSON + marker)."""
+    """True when artifact content claims to be a deck (JSON + marker).
+
+    P51B121-F: a damaged deck (marker present, JSON unreadable)
+    still claims to be a deck, mirroring the sheet workbook check.
+    Before, it fell back to markdown slides and exported the raw
+    damaged JSON as slide words with success; now parse_deck
+    refuses it plainly on save and on export.
+    """
     text = (content or "").lstrip()
-    if not text.startswith("{"):
-        return False
-    try:
-        data = json.loads(text)
-    except (ValueError, RecursionError):
-        return False
-    return isinstance(data, dict) and DECK_MARKER in data
+    return text.startswith("{") and f'"{DECK_MARKER}"' in text[:200]
 
 
 def _num(value, lo, hi, default):
