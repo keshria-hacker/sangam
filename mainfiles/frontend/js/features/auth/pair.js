@@ -84,10 +84,27 @@ export function renderPairPage() {
   const errorEl = overlay.querySelector('[data-pair-error]');
   const connectBtn = overlay.querySelector('[data-pair-connect]');
   let polling = false;
+  // P51B127-H: keyboard users land on the first field they must
+  // fill; a phone tap summons no keyboard unasked.
+  if (window.matchMedia?.('(pointer: fine)').matches) {
+    (overlay.querySelector('#pairCode') || nameInput).focus();
+  }
 
-  function showError(message) {
+  function showError(message, field = null) {
     errorEl.textContent = message;
     errorEl.classList.remove('hidden');
+    // P51B127-H: an error must land focus on the field to fix (or
+    // back on Request pairing, whose disabling dropped focus to
+    // <body> — measured both widths), never strand the user.
+    if (field) {
+      field.setAttribute('aria-invalid', 'true');
+      field.addEventListener('input',
+        () => field.removeAttribute('aria-invalid'), { once: true });
+      field.focus();
+    } else if (document.activeElement === document.body
+        && connectBtn.isConnected && !connectBtn.disabled) {
+      connectBtn.focus();
+    }
   }
 
   function showUnreachable(resume = null) {
@@ -308,7 +325,8 @@ export function renderPairPage() {
     errorEl.classList.add('hidden');
     const code = overlay.querySelector('#pairCode')?.value.trim() || '';
     if (!secret && !/^\d{6}$/.test(code)) {
-      showError('Type the 6-digit code shown on your laptop.');
+      showError('Type the 6-digit code shown on your laptop.',
+        overlay.querySelector('#pairCode'));
       return;
     }
     const credential = secret ? { secret } : { code };
@@ -343,7 +361,8 @@ export function renderPairPage() {
       } else if (result.data?.detail === 'pairing_denied') {
         showError('Pairing was denied on the laptop. Start a new pairing there.');
       } else {
-        showError('That code is not valid or has expired. Check the laptop for a fresh code.');
+        showError('That code is not valid or has expired. Check the laptop for a fresh code.',
+          overlay.querySelector('#pairCode'));
       }
       return;
     }
