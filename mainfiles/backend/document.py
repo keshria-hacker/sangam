@@ -1038,7 +1038,24 @@ def odf_formula_to_excel(formula: str) -> str:
             part = raw_part.strip().lstrip(".")
             if "." in part:
                 sheet, cell = part.rsplit(".", 1)
-                sheet = sheet.strip("$'\"")
+                # P51B95-F: LibreOffice quotes sheet names that
+                # need it ([$'My Sheet'.A1], [$'O''Brien'.A1],
+                # [$'2024'.A1]); stripping the quotes left
+                # =My Sheet!A1, which reads #NAME?. Unescape
+                # the ODF name ('' doubling; \' was Sangam's
+                # own older export spelling), then spell it
+                # the Excel way, quoted only when it needs it.
+                sheet = sheet.strip().lstrip("$")
+                if len(sheet) >= 2 and sheet[0] == sheet[-1] \
+                        and sheet[0] in "'\"":
+                    sheet = sheet[1:-1].replace(
+                        "''", "'").replace("\\'", "'")
+                if sheet and not (
+                        re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*",
+                                     sheet)
+                        and not re.fullmatch(
+                            r"[A-Za-z]{1,3}\d{1,7}", sheet)):
+                    sheet = "'" + sheet.replace("'", "''") + "'"
                 parts.append(f"{sheet}!{cell}" if sheet else cell)
             else:
                 parts.append(part)
