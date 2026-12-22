@@ -75,8 +75,11 @@ def test_needed_sources_exist_nonempty():
 
 def test_linux_build_refuses_zero_byte_pieces():
     src = _read("desktop/build-desktop.sh")
-    assert '[ ! -s "$needed" ]' in src
-    assert '[ ! -f "$needed" ]' not in src
+    # P51B114-D: -f AND -s. -s alone passed a folder sitting
+    # where app.js belongs (non-zero size); -f still passes a
+    # symlink to a real file, so packaged links are unaffected.
+    assert '[ ! -f "$needed" ] || [ ! -s "$needed" ]' in src
+    assert "[ ! -f dist/Sangam/Sangam ]" in src
     assert "[ ! -s dist/Sangam/Sangam ]" in src
 
 

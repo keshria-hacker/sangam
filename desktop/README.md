@@ -38,10 +38,17 @@ itself says so at first open instead of hanging — Microsoft's free
 "Microsoft Edge WebView2 Runtime" installer is the one extra step.)
 
 PowerShell users can run `.\desktop\build-desktop.ps1` instead — same
-build. Either way the window **stays open** at the end (success or
-failure) so the result can be read, and the full log is saved as
-`desktop-build.log` in the Sangam folder — send that file if a build
-fails. The build needs Python 3.11 or 3.12 and about 4 GB free disk;
+build. The build takes no options: a misspelled option or a stray word
+after the one line is refused in plain words before anything is built
+or changed, so just run the line exactly as shown. Either way the
+window **stays open** at the end (success or failure) so the result
+can be read, and the full log is saved as `desktop-build.log` in the
+Sangam folder — send that file if a build fails. (A build refused
+before it started, like that misspelled option, writes no new log;
+the message in the window is the whole story.) If this copy of Sangam
+is incomplete — a file the build needs is missing — the build names
+that file plainly and stops before changing anything; unzip a fresh
+copy into a new folder and build there. The build needs Python 3.11 or 3.12 and about 4 GB free disk;
 it says so plainly and stops if either is missing. It looks for
 Python through the `py` launcher first, so the Microsoft Store
 `python` stub (which only opens the Store) never blocks a build
@@ -196,9 +203,15 @@ ZIP manifest plan in `docs/planning/HANDOVER.md` §5).
 desktop/build-desktop.sh
 ```
 
-Produces `dist/Sangam/Sangam`. Linux also needs a webview backend for
-the window: GTK/WebKit (`python3-gi` + `gir1.2-webkit2-4.1` on
-Debian/Ubuntu) or PyQt6 + PyQt6-WebEngine. Windows needs none of this.
+Produces `dist/Sangam/Sangam`. Like the Windows build it takes no
+options — a misspelled option is refused in plain words before
+anything is built or changed — and a missing build file, missing
+Python/venv support, a package download failure or a packaging
+failure each stop with a plain `BUILD FAILED` sentence and the next
+step, never a raw error and silence. Linux also needs a webview
+backend for the window: GTK/WebKit (`python3-gi` +
+`gir1.2-webkit2-4.1` on Debian/Ubuntu) or PyQt6 + PyQt6-WebEngine.
+Windows needs none of this.
 
 ## Run from source (no packaging)
 

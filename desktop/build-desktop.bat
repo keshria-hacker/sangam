@@ -9,6 +9,17 @@ setlocal
 cd /d "%~dp0.."
 set "CALLER_NO_PAUSE=%SANGAM_BUILD_NO_PAUSE%"
 
+rem P51B114-D: this build takes no options. A typo'd option or
+rem stray word used to be silently ignored and the whole build
+rem ran anyway; refuse it plainly before anything starts.
+if not "%~1"=="" (
+  echo BUILD FAILED: the build does not understand that option.
+  echo Nothing was built or changed. This build takes no options -
+  echo run the one line exactly:  desktop\build-desktop.bat
+  if not "%CALLER_NO_PAUSE%"=="1" pause
+  exit /b 1
+)
+
 rem Full path, not whatever PATH resolves to (same as the
 rem install/uninstall .bat files): a stray powershell earlier
 rem on PATH must not run the build.
@@ -16,6 +27,19 @@ set "PS_EXE=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
 if not exist "%PS_EXE%" (
   echo BUILD FAILED: PowerShell was not found on this Windows.
   echo Nothing was built. Send a photo of this window if you need help.
+  if not "%CALLER_NO_PAUSE%"=="1" pause
+  exit /b 1
+)
+
+rem A missing build script (incomplete copy) used to die with a
+rem raw PowerShell error, and the failure text below then sent
+rem the owner to a desktop-build.log that was never written
+rem (or was stale from an older build). Say it plainly here.
+if not exist "%~dp0build-desktop.ps1" (
+  echo BUILD FAILED: desktop\build-desktop.ps1 is missing from this
+  echo Sangam folder, so this copy is incomplete and cannot build.
+  echo Nothing was built or changed. Unzip a fresh copy of Sangam
+  echo into a new folder, then run desktop\build-desktop.bat there.
   if not "%CALLER_NO_PAUSE%"=="1" pause
   exit /b 1
 )
@@ -33,9 +57,11 @@ if "%RC%"=="0" (
   echo   dist\Sangam\Sangam.exe
   echo Double-click it - Sangam opens in its own window, no browser.
 ) else (
-  echo BUILD FAILED. Nothing was finished - dist may be empty.
-  echo The exact error is in desktop-build.log in the Sangam folder.
-  echo Send that log file if you need help.
+  echo BUILD FAILED. The message above says exactly what happened
+  echo and what to do next - follow that first.
+  echo If desktop-build.log was saved in the Sangam folder, send
+  echo that log file if you need help; a build refused before it
+  echo started ^(for example a misspelled option^) writes no new log.
 )
 echo.
 if not "%CALLER_NO_PAUSE%"=="1" pause

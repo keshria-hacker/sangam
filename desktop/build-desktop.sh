@@ -2,6 +2,15 @@
 # Build the Sangam desktop app on Linux — see desktop/README.md.
 # (Sangam.exe for Windows is built on Windows: desktop/build-desktop.bat)
 set -euo pipefail
+# P51B114-D: this build takes no options. A typo'd option or a
+# stray word used to be silently ignored and the whole build
+# ran anyway (venv created, packages installed); refuse it in
+# plain words first, before the lock, the trap or any change.
+if [ "$#" -ne 0 ]; then
+  echo "BUILD FAILED: the build does not understand: $*"
+  echo "Nothing was built or changed. This build takes no options - run the one line exactly: desktop/build-desktop.sh"
+  exit 1
+fi
 cd "$(dirname "$0")/.."
 
 # PyInstaller's COLLECT stage deletes dist/Sangam wholesale before
@@ -20,8 +29,19 @@ cd "$(dirname "$0")/.."
 # EXIT trap could restore data under the first. flock is
 # released by the kernel when this process ends, even if killed.
 if command -v flock >/dev/null 2>&1; then
-  LOCK_FILE="${TMPDIR:-/tmp}/sangam-desktop-build-$(printf %s "$PWD" | cksum | awk '{print $1}').lock"
-  exec 9>"$LOCK_FILE"
+  # A missing/relative TMPDIR made the lock open die raw under
+  # set -e before any plain sentence; fall back to /tmp, and
+  # say plainly if even that cannot be opened.
+  LOCK_DIR="${TMPDIR:-/tmp}"
+  case "$LOCK_DIR" in /*) ;; *) LOCK_DIR="/tmp" ;; esac
+  [ -d "$LOCK_DIR" ] || LOCK_DIR="/tmp"
+  LOCK_FILE="$LOCK_DIR/sangam-desktop-build-$(printf %s "$PWD" | cksum | awk '{print $1}').lock"
+  shopt -s execfail
+  if ! exec 9>"$LOCK_FILE"; then
+    echo "BUILD FAILED: the build lock file could not be opened in $LOCK_DIR."
+    echo "Nothing was built or changed. Check that folder is writable, then run this again."
+    exit 1
+  fi
   if ! flock -n 9; then
     echo "BUILD STOPPED: Sangam is already being built from this folder in another window."
     echo "Nothing was built or changed by this window. Wait for the other build to say Done or BUILD FAILED, then run this again if you still need to."
@@ -79,16 +99,41 @@ if command -v pgrep >/dev/null 2>&1; then
     fi
   done
 fi
+# A file where the dist folder (or the app folder, or the
+# set-aside folder) belongs used to die raw in mkdir/mv under
+# set -e; name it plainly before anything moves. (Windows
+# parity: the .ps1 restore/preserve now say this plainly too.)
+for shape_path in dist dist/Sangam "$PRESERVE_DIR"; do
+  if [ -e "$shape_path" ] && [ ! -d "$shape_path" ]; then
+    echo "BUILD FAILED: $shape_path is a file, not the folder a build expects, so packaging was stopped before anything was deleted. Move that file away yourself, then run this again."
+    exit 1
+  fi
+done
+# A partial unzip/copy used to die deep inside pip or
+# PyInstaller with a raw "No such file" the owner could not
+# act on. Name the missing piece plainly, before data moves.
+for source_file in requirements.txt desktop/requirements-desktop.txt desktop/Sangam.spec; do
+  if [ ! -f "$source_file" ] || [ ! -s "$source_file" ]; then
+    echo "BUILD FAILED: $source_file is missing from this Sangam folder, so this copy is incomplete and cannot build. Unzip a fresh copy of Sangam into a new folder, then run desktop/build-desktop.sh there. Nothing was built or changed."
+    exit 1
+  fi
+done
 if [ -e dist/Sangam/SangamData ] || [ -e dist/Sangam/.env ]; then
   echo "Keeping your SangamData and .env safe during the rebuild..."
-  mkdir -p "$PRESERVE_DIR"
+  if ! mkdir -p "$PRESERVE_DIR"; then
+    echo "BUILD FAILED: your SangamData/.env could not be set aside safely, so the build stopped before anything was deleted. Close Sangam and any program using the dist folder, check the folder is writable, then run this again."
+    exit 1
+  fi
   for item in SangamData .env; do
     if [ -e "dist/Sangam/$item" ]; then
       if [ -e "$PRESERVE_DIR/$item" ]; then
         echo "BUILD FAILED: $PRESERVE_DIR/$item already exists from an interrupted build. Move it somewhere safe, then run this again."
         exit 1
       fi
-      mv "dist/Sangam/$item" "$PRESERVE_DIR/$item"
+      if ! mv "dist/Sangam/$item" "$PRESERVE_DIR/$item"; then
+        echo "BUILD FAILED: $item could not be moved out of dist/Sangam before rebuilding. Close Sangam, then run this again - nothing was deleted."
+        exit 1
+      fi
     fi
   done
 fi
@@ -112,7 +157,13 @@ esac
 
 if [ ! -x venv-desktop/bin/python ]; then
   echo "Creating the build environment (first build only)..."
-  python3 -m venv venv-desktop
+  # A missing venv support package (python3-venv on
+  # Debian/Ubuntu) used to die raw under set -e with no plain
+  # sentence and no next step.
+  if ! python3 -m venv venv-desktop; then
+    echo "BUILD FAILED: could not create the build environment (venv-desktop). On Debian/Ubuntu install it with: sudo apt install python3-venv - then delete any half-made venv-desktop folder and run this again."
+    exit 1
+  fi
 fi
 
 # An existing venv from an older attempt can carry a Python the
@@ -140,21 +191,45 @@ if [ -n "$FREE_KB" ]; then
   fi
 fi
 
+# A venv whose Python runs but whose pip is missing (half-made
+# or stripped environment) used to die raw in the first pip
+# call; say "damaged" plainly with the one fix.
+if ! venv-desktop/bin/python -m pip --version >/dev/null 2>&1; then
+  echo "BUILD FAILED: the existing venv-desktop folder is damaged - its package installer (pip) does not run. Delete the venv-desktop folder, then run this again."
+  exit 1
+fi
+
 echo "Installing Sangam + desktop packages (first build takes a while)..."
 # Optional self-upgrade: an offline rebuild with packages
 # already present must not die here (Windows build, P51B85-D).
 venv-desktop/bin/python -m pip install --upgrade pip || \
   echo "WARNING: pip self-upgrade failed - continuing with the bundled pip."
-venv-desktop/bin/python -m pip install -r requirements.txt
-venv-desktop/bin/python -m pip install -r desktop/requirements-desktop.txt
+# Package failures (no internet on first build is the usual
+# one) used to exit raw under set -e: pip's error, then
+# silence - no BUILD FAILED, no next step, exit code pip's.
+if ! venv-desktop/bin/python -m pip install -r requirements.txt; then
+  echo "BUILD FAILED: Sangam packages could not be installed. The first build needs internet to download packages - check your internet, then run this again; packages already downloaded are kept."
+  exit 1
+fi
+if ! venv-desktop/bin/python -m pip install -r desktop/requirements-desktop.txt; then
+  echo "BUILD FAILED: desktop packages could not be installed. The first build needs internet to download packages - check your internet, then run this again; packages already downloaded are kept."
+  exit 1
+fi
+if ! venv-desktop/bin/python -c "import PyInstaller, webview; print('PyInstaller', PyInstaller.__version__)"; then
+  echo "BUILD FAILED: the desktop packages are not complete. Check your internet, then run this again."
+  exit 1
+fi
 
 echo "Building Sangam..."
 BUILD_STARTED="$(date +%s)"
-venv-desktop/bin/python -m PyInstaller --noconfirm --clean desktop/Sangam.spec
+if ! venv-desktop/bin/python -m PyInstaller --noconfirm --clean desktop/Sangam.spec; then
+  echo "BUILD FAILED: packaging did not finish. Close Sangam and any program using the dist folder, then run this again. Your SangamData and .env were kept safe."
+  exit 1
+fi
 
 # PyInstaller saying "done" is not proof (same rule as the Windows
 # build): the app must really be in dist, freshly built, complete.
-if [ ! -x dist/Sangam/Sangam ] || [ ! -s dist/Sangam/Sangam ]; then
+if [ ! -f dist/Sangam/Sangam ] || [ ! -x dist/Sangam/Sangam ] || [ ! -s dist/Sangam/Sangam ]; then
   echo "BUILD FAILED: dist/Sangam/Sangam was not created. The log above shows where packaging stopped."
   exit 1
 fi
@@ -191,10 +266,13 @@ for needed in dist/Sangam/_internal/frontend/index.html \
               dist/Sangam/_internal/backend/skills/packs/engineering/pack.yaml \
               dist/Sangam/_internal/backend/skills/template-skill/SKILL.md \
               dist/Sangam/_internal/backend/response_quality/common_words.txt; do
-  # -s, not -f (Windows parity): a zero-byte piece means
+  # -f AND -s (Windows parity): a zero-byte piece means
   # packaging stopped while writing it, and --check (which
   # never loads the page) can still pass over an empty app.js.
-  if [ ! -s "$needed" ]; then
+  # -s alone also passed a FOLDER sitting where app.js belongs
+  # (a folder's size is non-zero) - a broken first open that
+  # still said Done.
+  if [ ! -f "$needed" ] || [ ! -s "$needed" ]; then
     echo "BUILD FAILED: dist/Sangam is incomplete (missing or empty $needed)."
     exit 1
   fi
