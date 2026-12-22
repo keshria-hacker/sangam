@@ -305,9 +305,14 @@ def test_ics_cancelled_windows_zone_and_unsupported_parts():
     assert event["timezone"] == "Asia/Kolkata"
     assert event["starts_at"] == "2026-12-20T04:30:00Z"
     assert parsed["skipped"] == 1
-    assert "STATUS:CANCELLED" in parsed["unsupported"]
-    assert "RDATE" in parsed["unsupported"]
-    assert "RECURRENCE-ID" in parsed["unsupported"]
+    # P51B112-F: import notes are plain words, never raw codes.
+    assert parsed["unsupported"] == [
+        "a cancelled event",
+        "a change to one date of a repeating event",
+        "extra dates for a repeating event",
+    ]
+    assert not any(code in note for note in parsed["unsupported"]
+                   for code in ("STATUS", "RDATE", "RECURRENCE-ID"))
 
 
 def test_reminder_minutes_must_be_real_integers():
