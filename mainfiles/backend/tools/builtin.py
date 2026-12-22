@@ -871,15 +871,19 @@ async def calendar_list_events_handler(start: str | None = None,
     """List the signed-in account's calendar occurrences in a window."""
     owner_id = _calendar_owner()
     if not owner_id:
-        return {"error": "Calendar requires a signed-in account."}
+        return {"error": "Sign in first, then ask for your calendar again."}
     from datetime import UTC, datetime, timedelta
 
     from ..calendar_events import CalendarError, list_occurrences, parse_instant
     try:
         window_start = parse_instant(start) if start else datetime.now(UTC)
         window_end = parse_instant(end) if end else window_start + timedelta(days=7)
-        if window_end <= window_start or window_end - window_start > timedelta(days=400):
-            return {"error": "end must be after start, window capped at 400 days"}
+        if window_end <= window_start:
+            return {"error": "Choose an end date and time that is "
+                             "after the start, then try again."}
+        if window_end - window_start > timedelta(days=400):
+            return {"error": "Choose a shorter time range — up to "
+                             "400 days at a time — then try again."}
     except CalendarError as exc:
         return {"error": str(exc)}
     async with AsyncSessionLocal() as db:
@@ -922,7 +926,7 @@ async def calendar_create_event_handler(
     """Create a calendar event for the signed-in account (approval-gated)."""
     owner_id = _calendar_owner()
     if not owner_id:
-        return {"error": "Calendar requires a signed-in account."}
+        return {"error": "Sign in first, then ask for your calendar again."}
     from ..calendar_events import CalendarError, CalendarEvent, event_out, normalise_event_payload
     payload: dict[str, Any] = {
         "title": title, "starts_at": starts_at, "timezone": timezone,
@@ -995,7 +999,7 @@ async def calendar_update_event_handler(
     """Update one of the signed-in account's events (approval-gated)."""
     owner_id = _calendar_owner()
     if not owner_id:
-        return {"error": "Calendar requires a signed-in account."}
+        return {"error": "Sign in first, then ask for your calendar again."}
     from ..calendar_events import CalendarError, CalendarEvent, event_out, normalise_event_payload
     payload = {k: v for k, v in {
         "title": title, "starts_at": starts_at, "ends_at": ends_at,
@@ -1004,7 +1008,7 @@ async def calendar_update_event_handler(
     async with AsyncSessionLocal() as db:
         ev = await db.get(CalendarEvent, event_id)
         if ev is None or ev.user_id != owner_id:
-            return {"error": "Event not found"}
+            return {"error": "That event could not be found. It may have been deleted — list the events again to choose one."}
         try:
             values = normalise_event_payload(payload, existing=ev)
         except CalendarError as exc:
@@ -1066,12 +1070,12 @@ async def calendar_delete_event_handler(event_id: str) -> dict[str, Any]:
     """Delete one of the signed-in account's events (approval-gated)."""
     owner_id = _calendar_owner()
     if not owner_id:
-        return {"error": "Calendar requires a signed-in account."}
+        return {"error": "Sign in first, then ask for your calendar again."}
     from ..calendar_events import CalendarEvent
     async with AsyncSessionLocal() as db:
         ev = await db.get(CalendarEvent, event_id)
         if ev is None or ev.user_id != owner_id:
-            return {"error": "Event not found"}
+            return {"error": "That event could not be found. It may have been deleted — list the events again to choose one."}
         # P49-UNDO: soft-delete snapshot, same transaction.
         from ..undo_journal import calendar_snapshot, journal_add
         entry = await journal_add(

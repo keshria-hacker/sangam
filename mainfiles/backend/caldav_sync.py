@@ -23,7 +23,8 @@ from urllib.parse import urljoin, urlparse
 
 from sqlalchemy import select
 
-from .calendar_events import CalendarEvent, export_ics, normalise_event_payload, parse_ics
+from .calendar_events import (CalendarError, CalendarEvent, export_ics,
+                              normalise_event_payload, parse_ics)
 
 # P40-PERF: tables live in the light caldav_models module (startup
 # registration must not compile this module); re-exported
@@ -46,8 +47,42 @@ REPORT_BODY = ('<?xml version="1.0" encoding="utf-8"?>'
 
 
 class CalDavError(ValueError):
+    """Authored plain sentence, safe to show the person as-is."""
     pass
 
+
+_STATUS_WORDS = {
+    401: ("The calendar server did not accept the username "
+          "or password. Check them and try syncing again."),
+    403: ("The calendar server refused access to this "
+          "calendar. Check that this account is allowed to "
+          "use it, then try syncing again."),
+    404: ("That calendar could not be found on the server. "
+          "Check the calendar address and try syncing again."),
+    410: ("That calendar could not be found on the server. "
+          "Check the calendar address and try syncing again."),
+    429: ("The calendar server asked Sangam to wait before "
+          "syncing again. Try again in a little while."),
+}
+
+
+def _plain_status(status: int) -> str:
+    """P51B113-A: a server refusal in plain words, with the next
+    step — never the raw status code or method name."""
+    if status in _STATUS_WORDS:
+        words = _STATUS_WORDS[status]
+    elif 300 <= status < 400:
+        words = ("The calendar server sent Sangam to a different "
+                 "address, so syncing stopped for safety. Check "
+                 "the calendar address and try again.")
+    elif status >= 500:
+        words = ("The calendar server had a problem, so syncing "
+                 "did not finish. Try again later.")
+    else:
+        words = ("The calendar server would not complete the "
+                 "sync. Check the calendar address, username "
+                 "and password, then try again.")
+    return words + " Your saved events were kept."
 
 def _new_id() -> str:
     return uuid.uuid4().hex[:12]
@@ -59,18 +94,43 @@ def _now() -> datetime:
 
 def validate_collection_url(url: str) -> str:
     url = (url or "").strip()
-    parsed = urlparse(url)
-    if parsed.username or parsed.password:
-        raise CalDavError("Put the username/password in their own fields, not the URL.")
-    if parsed.scheme == "http" and parsed.hostname in ("localhost", "127.0.0.1", "::1"):
+    if not url:
+        raise CalDavError(
+            "Paste the calendar address first — it usually starts "
+            "with https:// — then choose Connect again.")
+    try:
+        parsed = urlparse(url)
+        hostname = parsed.hostname
+        has_login = bool(parsed.username or parsed.password)
+    except ValueError:
+        # P51B113-A: a malformed address used to escape as a bare
+        # ValueError (a 500 at the route), not a plain refusal.
+        raise CalDavError(
+            "That calendar address could not be read. Paste the "
+            "full address your calendar service gave you, then "
+            "choose Connect again.") from None
+    if has_login:
+        raise CalDavError(
+            "Keep the username and password out of the calendar "
+            "address — type them in their own boxes instead, "
+            "then choose Connect again.")
+    if parsed.scheme == "http" and hostname in ("localhost", "127.0.0.1", "::1"):
         return url if url.endswith("/") else url + "/"
-    if parsed.scheme != "https" or not parsed.hostname:
-        raise CalDavError("CalDAV collection URL must be https:// (http only for localhost).")
+    if parsed.scheme != "https" or not hostname:
+        raise CalDavError(
+            "Paste a calendar address that starts with https://. "
+            "A plain http:// address only works for a calendar "
+            "server running on this same computer.")
     from .ingest_url import IngestUrlError, validate_url  # noqa: PLC0415
     try:
         validate_url(url)
-    except IngestUrlError as exc:
-        raise CalDavError(str(exc)) from None
+    except IngestUrlError:
+        # The guard's own wording speaks of ingestion; never
+        # echo it (or the typed address) to the person.
+        raise CalDavError(
+            "That calendar address cannot be used safely from "
+            "Sangam. Check the address, or use the public "
+            "https:// address your calendar service gave you.") from None
     return url if url.endswith("/") else url + "/"
 
 
@@ -119,17 +179,23 @@ def parse_report(xml_text: str, base_url: str) -> list[dict]:
     are returned flagged so the caller reports them honestly.
     """
     if len(xml_text.encode("utf-8", "ignore")) > MAX_REPORT_BYTES:
-        raise CalDavError("CalDAV server returned an oversized reply "
-                          "(5 MB limit); nothing was synced.")
+        raise CalDavError("The calendar server sent more than "
+                          "Sangam can read at once, so nothing was "
+                          "synced. Try a smaller calendar, or sync "
+                          "again later.")
     # FIX7-SEC: a CalDAV reply never needs ENTITY declarations.
     if "<!ENTITY" in xml_text.upper():
         raise CalDavError(
-            "CalDAV server returned XML with entity declarations; "
-            "nothing was synced.")
+            "The calendar server sent a reply Sangam cannot "
+            "safely read, so nothing was synced. Try syncing "
+            "again later.")
     try:
         root = ET.fromstring(xml_text)
-    except ET.ParseError as exc:
-        raise CalDavError(f"CalDAV server returned unreadable XML: {exc}") from None
+    except ET.ParseError:
+        raise CalDavError(
+            "The calendar server sent a reply Sangam could not "
+            "read, so nothing was synced. Try syncing again "
+            "later.") from None
     out = []
     for resp in root.iter(f"{{{NS['d']}}}response"):
         href = resp.findtext(f"{{{NS['d']}}}href") or ""
@@ -142,8 +208,9 @@ def parse_report(xml_text: str, base_url: str) -> list[dict]:
                         "cross_origin": not _same_origin(absolute, base_url)})
             if len(out) > MAX_REPORT_OBJECTS:
                 raise CalDavError(
-                    "CalDAV server returned too many objects "
-                    f"({MAX_REPORT_OBJECTS} limit); nothing was synced.")
+                    "The calendar server sent too many events at "
+                    "once, so nothing was synced. Try a smaller "
+                    "calendar, or sync again later.")
     return out
 
 
@@ -152,7 +219,19 @@ async def sync_account(db, account: CalDavAccount, *, transport=None) -> dict:
     remote failures — recorded on the account and returned."""
     result = {"pulled": 0, "pushed": 0, "deleted_remote": 0,
               "deleted_local": 0, "conflicts": [], "errors": []}
-    auth = (account.username, account.password())
+    try:
+        auth = (account.username, account.password())
+    except Exception:  # noqa: BLE001 — recorded, not raised
+        # P51B113-A: an unreadable saved password used to raise
+        # out of sync (a raw 500); say it plainly instead.
+        message = ("The saved password for this calendar could "
+                   "not be read. Remove this calendar connection "
+                   "and add it again with its username and "
+                   "password. Your saved events were kept.")
+        account.last_error = message
+        result.update({"ok": False, "error": message})
+        await db.flush()
+        return result
 
     class _Client:
         """P15-STRESS: every request re-validates + pins the server
@@ -189,7 +268,7 @@ async def sync_account(db, account: CalDavAccount, *, transport=None) -> dict:
                 "REPORT", account.collection_url, content=REPORT_BODY,
                 headers={"Depth": "1", "Content-Type": "application/xml"})
             if resp.status_code not in (200, 207):
-                raise CalDavError(f"CalDAV REPORT failed with HTTP {resp.status_code}")
+                raise CalDavError(_plain_status(resp.status_code))
             remote = parse_report(resp.text, account.collection_url)
             usable = []
             cross_origin_hrefs = set()
@@ -197,8 +276,9 @@ async def sync_account(db, account: CalDavAccount, *, transport=None) -> dict:
                 if obj.get("cross_origin"):
                     cross_origin_hrefs.add(obj["href"])
                     result["errors"].append(
-                        f"{obj['href']}: skipped — not on the CalDAV "
-                        "server's own host, so credentials were not sent")
+                        "One event was skipped because it pointed "
+                        "to a different server, so your username "
+                        "and password were not sent there.")
                 else:
                     usable.append(obj)
             remote = usable
@@ -225,12 +305,15 @@ async def sync_account(db, account: CalDavAccount, *, transport=None) -> dict:
                 link = links.get(obj["href"])
                 try:
                     parsed = parse_ics(obj["ics"])
-                except Exception as exc:  # noqa: BLE001 — one bad object
+                except Exception:  # noqa: BLE001 — one bad object
                     result["errors"].append(
-                        f"{obj['href']}: unreadable event ({exc})")
+                        "One event from the server could not be "
+                        "read, so it was skipped.")
                     continue
                 if not parsed["events"]:
-                    result["errors"].append(f"{obj['href']}: no readable event")
+                    result["errors"].append(
+                        "One item from the server held no readable "
+                        "event, so it was skipped.")
                     continue
                 payload = parsed["events"][0]
                 try:
@@ -238,8 +321,13 @@ async def sync_account(db, account: CalDavAccount, *, transport=None) -> dict:
                         {k: v for k, v in payload.items()
                          if k != "external_uid"})
                 except Exception as exc:  # noqa: BLE001 — one bad object
+                    # CalendarError sentences are authored plain
+                    # (P51B112-F); anything else stays unshown.
+                    reason = (str(exc) if isinstance(exc, CalendarError)
+                              else "it could not be used as saved.")
                     result["errors"].append(
-                        f"{obj['href']}: invalid event ({exc})")
+                        "One event from the server was skipped: "
+                        + reason)
                     continue
                 if link is not None and link.etag == obj["etag"]:
                     continue  # unchanged remotely
@@ -283,9 +371,10 @@ async def sync_account(db, account: CalDavAccount, *, transport=None) -> dict:
             # keep local events and say so instead of mass-deleting.
             if not remote and any(l.event_id for l in links.values()):
                 result["errors"].append(
-                    "CalDAV server returned no events but this account "
-                    "has synced events; keeping local copies and "
-                    "skipping remote-deletion sync this time.")
+                    "The calendar server returned no events, but "
+                    "this calendar has synced events before, so "
+                    "your saved copies were kept and nothing was "
+                    "deleted this time.")
                 remote_hrefs = set(links)  # nothing counts as deleted
             for href, link in list(links.items()):
                 if href in remote_hrefs or not link.event_id:
@@ -329,8 +418,10 @@ async def sync_account(db, account: CalDavAccount, *, transport=None) -> dict:
                         {"Content-Type": "text/calendar"}
                 if not _same_origin(href, account.collection_url):
                     result["errors"].append(
-                        f"push {ev.title}: stored link is not on the "
-                        "CalDAV server's host; not sending credentials")
+                        "One event was not sent because its saved "
+                        "link points to a different server, so "
+                        "your username and password were not sent "
+                        "there.")
                     continue
                 put = await client.put(href, content=ics, headers=headers)
                 if put.status_code == 412:
@@ -339,8 +430,8 @@ async def sync_account(db, account: CalDavAccount, *, transport=None) -> dict:
                          "reason": "server copy changed since last sync"})
                     continue
                 if put.status_code not in (200, 201, 204):
-                    result["errors"].append(
-                        f"push {ev.title}: HTTP {put.status_code}")
+                    result["errors"].append(_plain_status(
+                        put.status_code))
                     continue
                 if link is None:
                     link = CalDavLink(account_id=account.id,
@@ -362,8 +453,11 @@ async def sync_account(db, account: CalDavAccount, *, transport=None) -> dict:
                     continue
                 if not _same_origin(href, account.collection_url):
                     result["errors"].append(
-                        f"delete {href}: stored link is not on the "
-                        "CalDAV server's host; not sending credentials")
+                        "One removed event could not be removed "
+                        "on the server because its saved link "
+                        "points to a different server, so your "
+                        "username and password were not sent "
+                        "there.")
                     continue
                 headers = {"If-Match": link.etag} if link.etag else {}
                 dele = await client.request("DELETE", href, headers=headers)
@@ -375,13 +469,22 @@ async def sync_account(db, account: CalDavAccount, *, transport=None) -> dict:
                         {"href": href, "title": "",
                          "reason": "deleted here but changed on the server"})
                 else:
-                    result["errors"].append(
-                        f"delete {href}: HTTP {dele.status_code}")
+                    result["errors"].append(_plain_status(
+                        dele.status_code))
         account.last_synced_at = _now()
         account.last_error = None
         result["ok"] = True
     except Exception as exc:  # noqa: BLE001 — recorded, not raised
-        message = str(exc)[:500] or exc.__class__.__name__
+        # P51B113-A: last_error is shown to the person. Only
+        # authored CalDavError sentences pass; a raw exception
+        # can carry the address, username or password.
+        if isinstance(exc, CalDavError):
+            message = str(exc)
+        else:
+            message = ("That calendar could not be synced just "
+                       "now. Check your internet connection and "
+                       "the calendar address, then try again. "
+                       "Your saved events were kept.")
         account.last_error = message
         result.update({"ok": False, "error": message})
     await db.flush()

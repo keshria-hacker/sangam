@@ -381,7 +381,9 @@ async def create_caldav(payload: CalDavIn, db: AsyncSession = Depends(get_db),
         raise HTTPException(status_code=422, detail=str(exc)) from None
     if not payload.username.strip() or not payload.password:
         raise HTTPException(status_code=422,
-                            detail="Username and password are required.")
+                            detail="Enter both the username and "
+                            "password for this calendar, then "
+                            "choose Connect again.")
     acct = CalDavAccount(user_id=user.id, name=payload.name[:120] or "CalDAV",
                          collection_url=url,
                          username=payload.username.strip()[:200],
