@@ -1,5 +1,6 @@
 # Sangam changelog
 
+- P51B125: health/startup plain, chat/voice tau/tai, Settings save-draft kept 52/52, build/install plain next steps frozen code42; F/G/H/I blocked awaiting owner yes.
 - P51B124: import/backup validate-first, chat/voice chacha/chachi, welcome truth 30/30, installer guards, media damaged refused, fix chunk7 255/0, usability 46/46, cosmetic 42/42; all 8 lanes done.
 - P51B123: auth plain waits, chat/voice mama/mami, chat focus hand-off 40/40, QR identity/wifi/cert truth, cosmetic accent icons 42/42; F/G/H blocked awaiting owner yes.
 - P51B122: route errors plain root, sheet damaged refused + formula plain titles, cosmetic accent words readable 96/96; B/C/D/G/H blocked awaiting owner yes.

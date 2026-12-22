@@ -1,3 +1,6 @@
+## Phase 51 batch 125 (2026-12-22, perfect existing + usability/cosmetic, deadline today after 21:00 IST, no push/ZIP)
+A/B/C/D merged; F/G/H/I BLOCKED execution-risk awaiting owner yes (zero edits, asked plainly, retry batch126). A health/ready/version/startup plain no leak. B chat/voice fresh120 96 tau/tai root. C Settings probe52/52 edit-during-save kept, search customize/mic/appearance. D build/install plain next steps frozen register/login/code42/restart old-login. Seam tests passed first-load452,342/455,000 unchanged headroom2,658. Counts729/4/0. Records P51B125-A/B/C/D.md.
+
 ## Phase 51 batch 124 (2026-12-22, perfect existing + usability/cosmetic, deadline today after 21:00 IST, no push/ZIP)
 All 8 lanes done zero blocked. A import/export/backup validate-first plain. B chat/voice fresh120 96 chacha/chachi. C welcome click-anywhere truth/forgot-username/sidebar focus probe30/30x2. D installer other-copy guards/needed-files frozen old-login. F media damaged/empty refused plain docs MD1110->1111 tabs368 journeys14/14. G fix chunk7 255/0 129/269 remain next test_fix36_backend. H usability probe46/46 setup/export/notifications focus+filename. I cosmetic probe42/42 clean worst text6.18. Seam46: 45 passed + repin452,342/455,000 headroom2,658. Counts729/4/0. Records P51B124-A/B/C/D/F/G/H/I.md.
 
