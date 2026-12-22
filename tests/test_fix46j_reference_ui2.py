@@ -41,7 +41,9 @@ def test_suggestion_chips_read_in_full():
 def test_keyboard_and_caret_states():
     assert ".tool-call summary:focus-visible{" in SECTION
     assert ".file-chip-remove:focus-visible{" in SECTION
-    assert ".composer-textarea{caret-color:var(--accent);}" in SECTION
+    # P51B123-I: caret is a foreground mark, takes --accent-text so a
+    # pale/black custom accent never hides the typing caret.
+    assert ".composer-textarea{caret-color:var(--accent-text);}" in SECTION
     assert "background:rgba(var(--accent-rgb),.28);" in SECTION
 
 
