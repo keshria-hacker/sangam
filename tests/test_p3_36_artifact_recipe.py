@@ -337,3 +337,23 @@ def test_transcript_export_carries_recipe():
         "media_json": json.dumps([{k: v for k, v in att.items() if k != "recipe"}]),
     })
     assert "recipe" not in entry2["media"][0]
+
+
+def test_scrub_keeps_integer_generation_seed_only():
+    """P51B110-G: replay/single-call scrubbing redacted the recipe
+    seed (42 -> ***REDACTED***) because "seed" is a wallet-phrase
+    segment, hiding the reproducibility parameter from the owner.
+    Integer generation seeds stay; seed phrases/values scrub."""
+    from backend.run_history import scrub_replay_value
+
+    assert scrub_replay_value({"recipe": {"seed": 42}}) == {
+        "recipe": {"seed": 42}}
+    assert scrub_replay_value({"wildcard_seed": 7}) == {"wildcard_seed": 7}
+    assert scrub_replay_value({"seed_phrase": "alpha bravo"}) == {
+        "seed_phrase": "***REDACTED***"}
+    assert scrub_replay_value({"seed_value": "Zx9Qw8Er7Ty6"}) == {
+        "seed_value": "***REDACTED***"}
+    assert scrub_replay_value({"wallet_seed": 123456}) == {
+        "wallet_seed": "***REDACTED***"}
+    assert scrub_replay_value({"seed": "not-a-generation-seed"}) == {
+        "seed": "***REDACTED***"}
