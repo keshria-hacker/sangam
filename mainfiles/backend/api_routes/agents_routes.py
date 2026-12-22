@@ -1381,7 +1381,7 @@ async def import_agent(payload: ImportIn, request: Request,
     clean, report = validate_bundle(payload.bundle, set(ALL_TOOLS))
     if clean is None:
         raise HTTPException(status_code=422,
-                            detail="; ".join(report["errors"]) or "Invalid bundle")
+                            detail=" ".join(report["errors"]) or "That agent file could not be read. Nothing was imported.")
     _pat_agent_guard(request, approval_policy=clean["approval_policy"])
     shown_once: dict = {}
 
@@ -1579,10 +1579,10 @@ async def _restore_agent_version_locked(agent_id, version, db, current_user,
     try:
         snap = json.loads(row.snapshot_json)
     except (ValueError, TypeError, RecursionError):
-        raise HTTPException(status_code=422, detail="Version snapshot is unreadable") from None
+        raise HTTPException(status_code=422, detail="That saved version could not be read, so nothing was restored. Choose another version.") from None
     clean, _report = validate_bundle({"agent": snap}, set(ALL_TOOLS))
     if clean is None:
-        raise HTTPException(status_code=422, detail="Version snapshot is invalid")
+        raise HTTPException(status_code=422, detail="That saved version could not be read, so nothing was restored. Choose another version.")
     if request is not None:
         _pat_agent_guard(request,
                          approval_policy=clean["approval_policy"])

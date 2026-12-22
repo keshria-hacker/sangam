@@ -692,23 +692,40 @@ async def import_jsonl(suite_id: str, payload: ImportIn,
     suite = await _owned_suite(db, suite_id, user.id)
     existing = await _suite_cases(db, suite.id)
     lines = [ln for ln in payload.jsonl.splitlines() if ln.strip()]
+    if not lines:
+        raise HTTPException(
+            status_code=422,
+            detail="That file is empty, so there is nothing "
+                   "to import. Choose a file with one case "
+                   "per line.")
     if len(existing) + len(lines) > MAX_CASES_PER_SUITE:
-        raise HTTPException(status_code=422,
-                            detail=f"Import would exceed {MAX_CASES_PER_SUITE} cases.")
-    added = 0
+        raise HTTPException(
+            status_code=422,
+            detail=f"That import would go over the "
+                   f"{MAX_CASES_PER_SUITE}-case limit for one "
+                   "suite. Split the file and import it in "
+                   "parts. Nothing was imported.")
+    # P51B124-A: validate every line before adding any — a
+    # bad later line used to roll back after earlier rows
+    # were staged, and its raw parser text (echo included)
+    # was the refusal. Now: plain, line named, nothing added.
+    cleaned_cases = []
     for number, line in enumerate(lines, 1):
         try:
             raw = json.loads(line)
-            cleaned = _clean_case(CaseIn(**raw))
-        except (ValueError, TypeError, RecursionError) as exc:
-            # P16-STRESS: a deeply nested line is a 422 naming the
-            # line, not a RecursionError 500.
-            await db.rollback()
-            detail = exc.detail if isinstance(exc, HTTPException) else (
-                "JSON is nested too deeply"
-                if isinstance(exc, RecursionError) else str(exc))
-            raise HTTPException(status_code=422,
-                                detail=f"Line {number}: {detail}") from exc
+            if not isinstance(raw, dict):
+                raise ValueError("not an object")
+            cleaned_cases.append(_clean_case(CaseIn(**raw)))
+        except (ValueError, TypeError, RecursionError,
+                HTTPException) as exc:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Line {number} of that file could "
+                       "not be read, so nothing was imported. "
+                       "Fix that line, then import the file "
+                       "again.") from exc
+    added = 0
+    for cleaned in cleaned_cases:
         db.add(EvalSuiteCase(
             suite_id=suite.id, user_id=user.id, prompt=cleaned["prompt"],
             system=cleaned["system"], expected=cleaned["expected"],

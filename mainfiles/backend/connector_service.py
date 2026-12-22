@@ -206,7 +206,7 @@ async def _load_connection(db: Any, user_id: str, name: str):
 
     definition = get_registry().get(name)
     if definition is None:
-        raise ConnectorNotFound(f"Connector {name} not found")
+        raise ConnectorNotFound("That connection could not be found. It may have been removed. Nothing was imported.")
     row = await get_owned_provider_key_row(db, f"oauth:{name}", user_id)
     if row is None:
         raise ConnectorNotConnected(f"Connector {name} not connected")
@@ -299,7 +299,7 @@ async def connector_read(db: Any, user_id: str, name: str,
     try:
         item = backend.read(item_id)
     except KeyError as exc:
-        raise ConnectorItemNotFound(f"Item {item_id} not found in {name}") from exc
+        raise ConnectorItemNotFound("That item could not be found there. It may have been removed. Nothing was imported.") from exc
     except (ConnectorBackendError, _LiveBackendError) as exc:
         raise ConnectorBackendUnavailable(str(exc)) from exc
     await _audit(db, user_id, name, "connector.read",
@@ -318,7 +318,7 @@ async def connector_action(db: Any, user_id: str, name: str,
     except ValueError as exc:
         raise ConnectorActionUnknown(str(exc)) from exc
     except KeyError as exc:
-        raise ConnectorItemNotFound(f"Item {item_id} not found in {name}") from exc
+        raise ConnectorItemNotFound("That item could not be found there. It may have been removed. Nothing was imported.") from exc
     except (ConnectorBackendError, _LiveBackendError) as exc:
         raise ConnectorBackendUnavailable(str(exc)) from exc
     await _audit(db, user_id, name, "connector.action",
@@ -418,7 +418,7 @@ async def connector_health(db: Any, user_id: str, name: str) -> dict[str, Any]:
     ping when one is registered, else null (not probed)."""
     definition = get_registry().get(name)
     if definition is None:
-        raise ConnectorNotFound(f"Connector {name} not found")
+        raise ConnectorNotFound("That connection could not be found. It may have been removed. Nothing was imported.")
     from .provider_keys import get_owned_provider_key_row
 
     row = await get_owned_provider_key_row(db, f"oauth:{name}", user_id)
@@ -461,7 +461,7 @@ async def connector_audit(db: Any, user_id: str, name: str,
     another account's rows are never returned.
     """
     if get_registry().get(name) is None:
-        raise ConnectorNotFound(f"Connector {name} not found")
+        raise ConnectorNotFound("That connection could not be found. It may have been removed. Nothing was imported.")
     rows = (await db.execute(
         select(SecurityAudit)
         .where(SecurityAudit.user_id == user_id,
@@ -495,7 +495,7 @@ def connector_tool_definitions(name: str, user_id: str,
 
     definition = get_registry().get(name)
     if definition is None:
-        raise ConnectorNotFound(f"Connector {name} not found")
+        raise ConnectorNotFound("That connection could not be found. It may have been removed. Nothing was imported.")
 
     async def _run(capability: str, arguments: dict[str, Any]) -> dict[str, Any]:
         try:

@@ -151,6 +151,26 @@ def validate_backup_destination(destination: Any,
         return ("That destination is a file, not a folder. Choose a "
                 "folder for backups and try again — nothing was "
                 "backed up.")
+    # P51B124-A: backing up inside an existing backup folder
+    # nested the new backup inside the old one, so the old
+    # backup's folder changed while its restore check still
+    # passed. Refuse before anything is written.
+    for ancestor in (resolved, *resolved.parents):
+        if not ancestor.name.startswith(BACKUP_PREFIX):
+            continue
+        manifest = ancestor / "manifest.json"
+        try:
+            if manifest.is_file() and \
+                    manifest.stat().st_size <= 10_000_000:
+                parsed = json.loads(
+                    manifest.read_text(encoding="utf-8"))
+                if isinstance(parsed, dict) and \
+                        parsed.get(MANIFEST_MARKER) == 1:
+                    return ("That folder is inside an existing "
+                            "backup. Choose a folder outside "
+                            "it — nothing was backed up.")
+        except (ValueError, OSError, RecursionError):
+            continue
     return None
 
 
@@ -254,6 +274,7 @@ def verify_backup_folder(folder: Path) -> tuple[bool, str]:  # noqa: PLR0912 —
         return False, ("This backup's record is damaged or "
                        "incomplete. Run a new backup.")
     folder_resolved = folder.resolve()
+    seen_paths: set[str] = set()
     for entry in files:
         if not isinstance(entry, dict):
             problems.append("this backup's record is damaged")
@@ -262,19 +283,26 @@ def verify_backup_folder(folder: Path) -> tuple[bool, str]:  # noqa: PLR0912 —
         # P12-STRESS: a hand-edited manifest must not point verify at
         # files outside the backup folder (hash/copy of arbitrary paths).
         target = (folder / rel).resolve() if isinstance(rel, str) else folder
-        # Plain problem words; the saved file's own name is shown
-        # bounded and without control characters (it comes from
-        # the backup record, which a hand edit could poison).
-        shown = "".join(ch for ch in str(rel)
-                        if ord(ch) >= 32 and ord(ch) != 127)[:80]
+        # P51B124-A: the saved file's name never echoes — it
+        # comes from the backup record, which a hand edit
+        # could poison with anything. Duplicate entries and
+        # size/checksum-shape damage are named plainly too.
+        if not isinstance(rel, str) or not rel or rel in seen_paths:
+            problems.append("this backup's record is damaged")
+            continue
+        seen_paths.add(rel)
         if folder_resolved not in target.parents:
             problems.append("the backup record points outside the "
                             "backup folder")
         elif not target.is_file():
-            problems.append(f"a saved file is missing ({shown})")
-        elif _sha256(target) != entry.get("sha256"):
+            problems.append("a saved file is missing")
+        elif not isinstance(entry.get("sha256"), str) \
+                or len(entry["sha256"]) != 64 \
+                or _sha256(target) != entry.get("sha256") \
+                or (isinstance(entry.get("size"), int)
+                    and entry["size"] != target.stat().st_size):
             problems.append("a saved file has changed since the "
-                            f"backup ({shown})")
+                            "backup")
     database = manifest.get("database")
     if not isinstance(database, dict):
         database = {}
@@ -441,6 +469,33 @@ def create_backup(*, destination: Path, retention: int = DEFAULT_RETENTION,
     if destination_error is not None:
         raise ValueError(destination_error)
     destination = Path(destination).expanduser().resolve()
+    # P51B124-A: direct/scheduled callers bypass the route
+    # check — a retention of 0/negative would prune every
+    # marked backup except the new one. Validate first,
+    # before any folder is made.
+    if not isinstance(retention, int) \
+            or isinstance(retention, bool) \
+            or not 1 <= retention <= MAX_RETENTION:
+        raise ValueError(
+            f"Keep between 1 and {MAX_RETENTION} backups — "
+            "enter a whole number in that range. Nothing was "
+            "backed up.")
+    if not isinstance(verify, bool):
+        raise ValueError(
+            "Choose yes or no for checking the backup after "
+            "it is made. Nothing was backed up.")
+    if source_chroma.is_dir():
+        # A link inside the search index used to copy its
+        # target — a file outside Sangam — into the backup.
+        # Refuse before writing anything; the owner removes
+        # the link or backs up without it.
+        for path in source_chroma.rglob("*"):
+            if path.is_symlink() or not (
+                    path.is_file() or path.is_dir()):
+                raise ValueError(
+                    "Sangam's search index contains a link or "
+                    "special file, so the backup was not "
+                    "made. Nothing was backed up.")
     if source_db is None:
         # P51B15-B: plain state — this error reaches the
         # customer, and named a raw environment variable.
@@ -525,8 +580,22 @@ def plain_backup_error(exc: Exception) -> str:
     File exists: ..." for the common mistake of picking a file as
     the destination folder."""
     if isinstance(exc, ValueError):
-        # create_backup's own refusals are already plain sentences.
-        return str(exc)[:1000]
+        # create_backup's own refusals are plain sentences and
+        # pass through; any other ValueError (a codec error, a
+        # raw library message with a path/echo) must not.
+        text = " ".join(str(exc).split())
+        lowered = text.lower()
+        if (8 <= len(text) <= 400 and text[-1:] in ".!"
+                and not any(word in lowered for word in (
+                    "errno", "traceback", "codec", "surrogate",
+                    "exception", "sqlite", "://", "/home/",
+                    "/tmp/", "/var/", "[redacted]"))
+                and "\\" not in text):
+            return text
+        return ("Sangam could not write the backup there. "
+                "Check the folder exists, has free space, and "
+                "can be written to, then try again — nothing "
+                "was backed up.")
     if isinstance(exc, (FileExistsError, NotADirectoryError)):
         return ("That destination is a file, not a folder. Choose a "
                 "folder for backups and try again — nothing was backed up.")
@@ -552,15 +621,34 @@ async def run_backup(db: Any, *, user_id: str, automation_id: str | None = None,
     (manual route: backup_completed/failed; automation: event override).
     Flushes/commits the BackupRun row itself so a failure is durable."""
 
-    config = config or {}
-    destination = str(config.get("destination") or "").strip() or str(default_destination())
-    retention = int(config.get("retention") or DEFAULT_RETENTION)
-    verify = bool(config.get("verify", True))
+    config = config if isinstance(config, dict) else {}
+    raw_destination = config.get("destination")
+    destination = (raw_destination.strip()
+                   if isinstance(raw_destination, str)
+                   and raw_destination.strip()
+                   else str(default_destination()))
+    # P51B124-A: a damaged scheduled config (retention as
+    # text, verify as "false", destination as an object)
+    # used to crash before any row existed or coerce into
+    # the opposite choice. Record one plain failed run.
+    config_error = validate_backup_config(config)
+    retention = config.get("retention", DEFAULT_RETENTION)
+    verify = config.get("verify", True)
     row = BackupRun(id=f"bkp-{uuid.uuid4().hex[:12]}", user_id=user_id,
                     automation_id=automation_id, status="running",
                     destination=destination)
     db.add(row)
     await db.commit()
+    if config_error is not None:
+        row.status = "failed"
+        row.error = config_error
+        row.finished_at = datetime.now(UTC)
+        await db.commit()
+        return {"ok": False, "path": None,
+                "destination": destination, "verified": False,
+                "verify_detail": None, "size_bytes": 0,
+                "pruned_count": 0, "error": config_error,
+                "id": row.id, "status": row.status}
     try:
         result = await asyncio.to_thread(
             create_backup, destination=Path(destination),

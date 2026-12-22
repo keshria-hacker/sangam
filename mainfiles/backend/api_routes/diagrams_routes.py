@@ -237,8 +237,9 @@ async def import_diagram_ir_endpoint(payload: ImportIrIn, user=Depends(get_curre
     if fmt not in SUPPORTED_FORMATS:
         raise HTTPException(
             status_code=422,
-            detail=f"Unsupported import format: {payload.format!r} "
-            f"(expected {', '.join(SUPPORTED_FORMATS)})",
+            detail="That file kind is not supported here. "
+                   f"Choose one of: {', '.join(SUPPORTED_FORMATS)}. "
+                   "Nothing was imported.",
         )
     return import_diagram_ir(fmt, payload.content)
 

@@ -1418,30 +1418,36 @@ def validate_roster(payload) -> tuple[dict | None, list[str]]:
     """Return (roster, errors). Roster is the normalised payload."""
     errors: list[str] = []
     if not isinstance(payload, dict):
-        return None, ["Roster must be a JSON object"]
+        return None, ["That file could not be read as a team. "
+                      "Choose a team file exported from "
+                      "Sangam. Nothing was imported."]
     if payload.get("format") != ROSTER_FORMAT:
-        errors.append(f"format must be {ROSTER_FORMAT!r}")
+        errors.append("That file is not a Sangam team file.")
     if payload.get("version") != ROSTER_VERSION:
-        errors.append(f"version must be {ROSTER_VERSION}")
+        errors.append("That team file was made by a "
+                      "different version of Sangam.")
     name = payload.get("name")
     if not isinstance(name, str) or not name.strip():
-        errors.append("name is required")
+        errors.append("That team file has no team name in it.")
     agents = payload.get("agents")
     if not isinstance(agents, list) or not agents:
-        errors.append("agents must be a non-empty list")
+        errors.append("That team file has no agents in it.")
         return None, errors
     entries: list[dict] = []
     for entry in agents:
         if not isinstance(entry, dict):
-            errors.append("each agent entry must be an object")
+            errors.append("One agent in that team file could "
+                          "not be read.")
             continue
         entry_name = entry.get("name")
         if not isinstance(entry_name, str) or not entry_name.strip():
-            errors.append("each agent entry needs a name")
+            errors.append("One agent in that team file has "
+                          "no name.")
             continue
         slug = entry.get("slug")
         if slug is not None and not isinstance(slug, str):
-            errors.append("agent slug must be a string")
+            errors.append("One agent in that team file could "
+                          "not be read.")
             continue
         entries.append({"slug": (slug or "").strip() or None, "name": entry_name.strip()})
     if errors:

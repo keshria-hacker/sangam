@@ -187,20 +187,49 @@ def validate_bundle(payload, known_tools: set[str]) -> tuple[dict | None, dict]:
     report: dict = {"errors": [], "dropped_tools": [], "missing_skills": [],
                     "warnings": []}
     if not isinstance(payload, dict):
-        report["errors"].append("Bundle must be a JSON object")
+        report["errors"].append(
+            "That file could not be read as an agent. Choose "
+            "an agent file exported from Sangam. Nothing was "
+            "imported.")
         return None, report
     if payload.get("format") not in (None, BUNDLE_FORMAT):
-        report["errors"].append(f"Unknown bundle format: {payload.get('format')!r}")
+        report["errors"].append(
+            "That file is not a Sangam agent file. Choose an "
+            "agent file exported from Sangam. Nothing was "
+            "imported.")
         return None, report
     raw = payload.get("agent") if isinstance(payload.get("agent"), dict) else payload
     name = str(raw.get("name") or "").strip()[:100]
     if not name:
-        report["errors"].append("Agent name is required")
+        report["errors"].append(
+            "That agent file has no name in it. Choose an "
+            "agent file exported from Sangam. Nothing was "
+            "imported.")
         return None, report
     tools_in = clean_str_list(raw.get("tool_names"), cap=50, max_len=64)
     tools = [t for t in tools_in if t in known_tools]
-    report["dropped_tools"] = [t for t in tools_in if t not in known_tools]
+    # P51B124-A: dropped names that are not plain tool ids
+    # never echo back (a hand-edited file could carry
+    # anything); the count still tells the owner.
+    dropped = [t for t in tools_in if t not in known_tools]
+    report["dropped_tools"] = [
+        t for t in dropped
+        if re.fullmatch(r"[a-z][a-z0-9_.-]{0,63}", t)]
+    if len(report["dropped_tools"]) != len(dropped):
+        count = len(dropped) - len(report["dropped_tools"])
+        report["warnings"].append(
+            f"{count} tool name{'' if count == 1 else 's'} "
+            "in that file could not be recognised and "
+            f"{'was' if count == 1 else 'were'} left out.")
     skills = clean_skill_names(raw.get("skill_names"))
+    raw_skills = clean_str_list(raw.get("skill_names"),
+                                cap=50, max_len=64)
+    if len(raw_skills) != len(skills):
+        count = len(raw_skills) - len(skills)
+        report["warnings"].append(
+            f"{count} skill name{'' if count == 1 else 's'} "
+            "in that file could not be recognised and "
+            f"{'was' if count == 1 else 'were'} left out.")
     refs = {r["id"]: r for r in skill_refs(skills)}
     report["missing_skills"] = [s for s in skills if not refs[s]["installed"]]
     if report["missing_skills"]:
@@ -211,7 +240,9 @@ def validate_bundle(payload, known_tools: set[str]) -> tuple[dict | None, dict]:
     policy = str(raw.get("approval_policy") or "default").strip().lower()
     if policy not in APPROVAL_POLICIES:
         report["warnings"].append(
-            f"Unknown approval policy {policy!r}; using 'default'")
+            "That file's approval choice could not be "
+            "recognised, so the usual approval choice will "
+            "be used.")
         policy = "default"
     try:
         # P12-STRESS: int(inf) raises OverflowError; NaN cost would be
@@ -247,8 +278,9 @@ def validate_bundle(payload, known_tools: set[str]) -> tuple[dict | None, dict]:
                               raw.get("avatar_color"), raw.get("background"),
                               raw.get("voice_id")))
     if raw.get("mcp_enabled"):
-        report["warnings"].append("MCP exposure was on in the bundle; "
-                                   "it stays off after import.")
+        report["warnings"].append(
+            "Outside access was on in that file; it stays "
+            "off after import until you turn it on.")
     return clean, report
 
 

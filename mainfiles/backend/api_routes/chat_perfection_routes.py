@@ -211,6 +211,12 @@ async def restore_message_version(chat_id: str, message_id: str,
     if payload.version_index >= len(versions):
         raise HTTPException(status_code=422, detail="That version no longer exists. Reload the chat.")
     chosen = versions[payload.version_index]
+    if not isinstance(chosen, dict) \
+            or not isinstance(chosen.get("content"), str):
+        raise HTTPException(
+            status_code=422,
+            detail="That saved version could not be read, so "
+                   "nothing was restored. Reload the chat.")
     generation = push_version(generation, content=message.content or "",
                               model=message.model, reason="restored")
     generation.pop("edited_at", None)

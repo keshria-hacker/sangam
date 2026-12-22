@@ -190,7 +190,7 @@ def package_checksum(items: list[dict]) -> str:
         canonical = json.dumps(items, sort_keys=True, separators=(",", ":"),
                                ensure_ascii=False)
     except (ValueError, RecursionError) as exc:  # P12-STRESS: deep nesting
-        raise ValueError("Package contents are nested too deeply.") from exc
+        raise ValueError("That package is nested too deeply to import safely. Nothing was imported.") from exc
     return hashlib.sha256(canonical.encode()).hexdigest()
 
 
@@ -207,23 +207,23 @@ def build_package(items: list[dict], *, exported_at: str) -> dict:
 def validate_package(raw: Any) -> tuple[list[dict], bool]:
     """Return (items, checksum_verified) or raise ValueError."""
     if not isinstance(raw, dict):
-        raise ValueError("Package must be a JSON object.")
+        raise ValueError("That file could not be read as a Sangam package. Choose a package file exported from Sangam. Nothing was imported.")
     if raw.get("format") != PACKAGE_FORMAT:
-        raise ValueError(f"Not a {PACKAGE_FORMAT} file.")
+        raise ValueError("That file is not a Sangam package. Choose a package file exported from Sangam. Nothing was imported.")
     if raw.get("version") != PACKAGE_VERSION:
-        raise ValueError(f"Unsupported package version: {raw.get('version')!r}.")
+        raise ValueError("That package was made by a different version of Sangam. Update Sangam first, then import it. Nothing was imported.")
     items = raw.get("items")
     if not isinstance(items, list) or not items:
-        raise ValueError("Package has no items.")
+        raise ValueError("That package is empty, so there is nothing to import. Choose a package file exported from Sangam.")
     if len(items) > MAX_PACKAGE_ITEMS:
-        raise ValueError(f"Package has more than {MAX_PACKAGE_ITEMS} items.")
+        raise ValueError(f"That package has more than {MAX_PACKAGE_ITEMS} items. Split it and import it in parts. Nothing was imported.")
     if not all(isinstance(item, dict) for item in items):
-        raise ValueError("Package items must be objects.")
+        raise ValueError("That package is damaged. Export it again, then import the new file. Nothing was imported.")
     checksum = raw.get("checksum")
     verified = False
     if checksum is not None:
         if not isinstance(checksum, str) or checksum != package_checksum(items):
-            raise ValueError("Package checksum mismatch — the file was altered or corrupted.")
+            raise ValueError("That package looks changed or damaged since it was exported, so it was not imported. Export it again, then import the new file.")
         verified = True
     return items, verified
 

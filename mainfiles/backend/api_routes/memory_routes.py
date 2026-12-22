@@ -421,8 +421,18 @@ async def import_memories(payload: list[MemoryImportRow],
 
     from ..security_guardrails import audit_row
 
+    if not payload:
+        raise HTTPException(
+            status_code=422,
+            detail="That memories file is empty, so there is "
+                   "nothing to import. Export your memories "
+                   "from Sangam first, then import that file.")
     if len(payload) > 1000:
-        raise HTTPException(status_code=413, detail="Memory import supports up to 1000 rows.")
+        raise HTTPException(
+            status_code=413,
+            detail="That file has more than 1,000 memories. "
+                   "Split it and import it in parts. Nothing "
+                   "was imported.")
     # FIX16: validate every row before saving any — a blank,
     # secret-shaped or bad-window row mid-list used to 500 after
     # the earlier rows were already imported (partial import
@@ -443,7 +453,8 @@ async def import_memories(payload: list[MemoryImportRow],
     if foreign:
         raise HTTPException(
             status_code=422,
-            detail="Imported memories owned by another account cannot be restored here.",
+            detail="Some memories in that file belong to "
+                   "another account, so nothing was imported.",
         )
     # FIX9-SPEED: project ownership for the whole import in one
     # query (was one query per project-scoped row, up to 1,000).

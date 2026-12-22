@@ -293,7 +293,22 @@ async def life_import(request: Request, db: AsyncSession = Depends(get_db),
             detail="That file is not a Sangam life-data file. "
                    "Export your life data from Sangam first, "
                    "then import that file.")
+    if payload.get("version") is not None \
+            and payload.get("version") != 1:
+        raise HTTPException(
+            status_code=422,
+            detail="That life-data file was made by a "
+                   "different version of Sangam. Update "
+                   "Sangam first, then import it. Nothing "
+                   "was imported.")
     entries = payload["entries"]
+    if not entries:
+        raise HTTPException(
+            status_code=422,
+            detail="That life-data file is empty, so there "
+                   "is nothing to import. Export your life "
+                   "data from Sangam first, then import "
+                   "that file.")
     if len(entries) > 5000:
         raise HTTPException(
             status_code=422,
@@ -336,6 +351,13 @@ async def life_import(request: Request, db: AsyncSession = Depends(get_db),
             entry.updated_at = created_at
         db.add(entry)
         imported += 1
+    if not imported and not duplicates:
+        raise HTTPException(
+            status_code=422,
+            detail="None of the entries in that file could "
+                   "be read, so nothing was imported. Export "
+                   "your life data from Sangam first, then "
+                   "import that file.")
     if imported:
         await db.commit()
     return {"imported": imported, "skipped_duplicates": duplicates,

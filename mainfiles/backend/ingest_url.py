@@ -198,9 +198,9 @@ def resolve_url(url: str, *, allow_private: bool = False) -> PinnedTarget:  # no
     if port is not None and not 1 <= port <= 65535:
         raise IngestUrlError("URL port is invalid")
     if parsed.scheme not in ("http", "https"):
-        raise IngestUrlError("Only http:// and https:// URLs can be ingested")
+        raise IngestUrlError("Paste a web address that starts with http:// or https://. Nothing was imported.")
     if parsed.username or parsed.password:
-        raise IngestUrlError("URLs with credentials cannot be ingested")
+        raise IngestUrlError("That web address has a password inside it. Paste the address without a password. Nothing was imported.")
     host = parsed.hostname
     if not host:
         raise IngestUrlError("URL must have a hostname")
@@ -233,7 +233,7 @@ def resolve_url(url: str, *, allow_private: bool = False) -> PinnedTarget:  # no
                     "URLs pointing at link-local or reserved addresses "
                     "cannot be fetched")
     elif not all(_is_public_ip(a) for a in addresses):
-        raise IngestUrlError("URLs pointing at private or local addresses cannot be ingested")
+        raise IngestUrlError("That address points inside this computer or home network, so Sangam will not fetch it. Paste a public web address. Nothing was imported.")
     return PinnedTarget(url=url.strip(), scheme=parsed.scheme, host=host,
                         port=port, addresses=addresses)
 

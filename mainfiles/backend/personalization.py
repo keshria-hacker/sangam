@@ -7,6 +7,7 @@ reference checklist; Sangam-native code, credit in THIRD_PARTY_NOTICES.
 from __future__ import annotations
 
 import json
+import math
 import re
 from datetime import date
 from urllib.parse import urlparse
@@ -280,6 +281,42 @@ def validate_imported_setting(key: str, value):
     read. Anything the parsers would silently drop or truncate
     is refused here instead, so the whole import can be refused
     plainly before anything changes."""
+    # P51B124-A: a lone surrogate / control character in any
+    # imported string used to be stored, then the next
+    # my-data export streamed an empty body (the UTF-8 encode
+    # died after the headers) — the settings were poisoned by
+    # an import that claimed success. Refuse before anything
+    # applies; ordinary newlines/tabs in prompts and CSS stay.
+    def _clean_text(value, *, single_line=False):
+        if not isinstance(value, str):
+            return True
+        for ch in value:
+            code = ord(ch)
+            if 0xD800 <= code <= 0xDFFF or code == 127:
+                return False
+            if code < 32 and ch not in "\n\r\t":
+                return False
+            if single_line and ch in "\n\r":
+                return False
+        return True
+
+    def _deep_clean(value, depth=0):
+        if depth > 8:
+            return False
+        if isinstance(value, str):
+            return _clean_text(value)
+        if isinstance(value, dict):
+            return all(_clean_text(str(k), single_line=True)
+                       and _deep_clean(v, depth + 1)
+                       for k, v in value.items())
+        if isinstance(value, (list, tuple)):
+            return all(_deep_clean(v, depth + 1) for v in value)
+        if isinstance(value, float):
+            return math.isfinite(value)
+        return True
+
+    if not _deep_clean(value):
+        return False, None
     if key in ("pinnedModels", "userVariables", "labelOverrides",
                "folderDefaults"):
         if isinstance(value, (list, dict)):
@@ -295,15 +332,21 @@ def validate_imported_setting(key: str, value):
             return False, None
         if key == "pinnedModels":
             if not isinstance(parsed, list) or len(parsed) > 100 or any(
-                    not isinstance(item, str) or len(item) > 200
+                    not isinstance(item, str)
+                    or not item.strip() or len(item.strip()) > 200
+                    or not _clean_text(item.strip(), single_line=True)
                     for item in parsed):
                 return False, None
-            return True, json.dumps(parsed)
+            pinned = [item.strip() for item in parsed]
+            if len(set(pinned)) != len(pinned):
+                return False, None
+            return True, json.dumps(pinned)
         if not isinstance(parsed, dict):
             return False, None
         if key == "userVariables":
             if len(parsed) > MAX_VARIABLES or any(
-                    not _VAR_NAME.match(str(name).strip().lower())
+                    not isinstance(name, str)
+                    or not _VAR_NAME.match(name)
                     or not isinstance(item, (str, int, float))
                     or isinstance(item, bool)
                     or len(str(item)) > 500
@@ -315,15 +358,36 @@ def validate_imported_setting(key: str, value):
                    or not item.strip() or len(item) > 40
                    for name, item in parsed.items()):
                 return False, None
-        elif len(parsed) > MAX_FOLDERS or any(
-                not isinstance(entry, dict)
-                or any(field not in ("model", "instructions",
-                                     "knowledge_notebook_id")
-                       or not isinstance(item, str)
-                       or len(item) > 4000
-                       for field, item in entry.items())
-                for entry in parsed.values()):
-            return False, None
+            parsed = {name: " ".join(item.split())
+                      for name, item in parsed.items()}
+        else:
+            # Folder defaults: the reader truncates folder
+            # names at 80, models at 200 and notebook ids at
+            # 64 and drops empty/duplicate-after-spacing
+            # folders — an import that "applied" those lost
+            # data silently. Refuse what cannot be kept whole;
+            # store the spacing-normalised form the reader
+            # would use, so nothing changes on read-back.
+            if len(parsed) > MAX_FOLDERS:
+                return False, None
+            folders: dict = {}
+            for name, entry in parsed.items():
+                folder = " ".join(str(name).split())
+                if (not folder or len(folder) > 80
+                        or folder in folders
+                        or not isinstance(entry, dict)
+                        or not entry
+                        or any(field not in (
+                            "model", "instructions",
+                            "knowledge_notebook_id")
+                            or not isinstance(item, str)
+                            or len(item) > {"model": 200,
+                                            "instructions": 4000,
+                                            "knowledge_notebook_id": 64}[field]
+                            for field, item in entry.items())):
+                    return False, None
+                folders[folder] = entry
+            parsed = folders
         return True, json.dumps(parsed)
     if key == "voiceEngineBaseUrl":
         if not isinstance(value, str):
@@ -331,11 +395,22 @@ def validate_imported_setting(key: str, value):
         text = value.strip()
         if not text:
             return True, ""
-        parsed_url = urlparse(text)
+        try:
+            parsed_url = urlparse(text)
+            # .port raises on a non-numeric / out-of-range port;
+            # urlparse itself raises on a broken IPv6 literal.
+            # Both used to escape or be stored broken (500 /
+            # voice silently dead after a "successful" import).
+            port = parsed_url.port
+            hostname = parsed_url.hostname
+        except ValueError:
+            return False, None
         if (any(ord(ch) <= 32 or ord(ch) == 127 for ch in text)
                 or parsed_url.scheme not in ("http", "https")
-                or not parsed_url.hostname
-                or parsed_url.username or parsed_url.password):
+                or not hostname
+                or parsed_url.username or parsed_url.password
+                or parsed_url.query or parsed_url.fragment
+                or (port is not None and not 1 <= port <= 65535)):
             return False, None
         return True, text.rstrip("/")
     if key == "profileAvatar" and isinstance(value, str):
@@ -346,6 +421,12 @@ def validate_imported_setting(key: str, value):
             return True, ""
         if len(value) > 32:
             return False, None
+    if key in ("displayName", "homeLocation", "defaultModel",
+               "systemModel", "defaultImageModel", "profileAvatar",
+               "language", "replyLanguage", "theme", "density",
+               "webSearchProvider") and isinstance(value, str) \
+            and not _clean_text(value, single_line=True):
+        return False, None
     if key in ("displayName", "profileBio", "homeLocation",
                "defaultModel", "systemModel", "defaultImageModel") \
             and isinstance(value, str):

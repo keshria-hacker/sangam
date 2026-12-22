@@ -128,7 +128,7 @@ async def export_findings(payload: ExportIn, user=Depends(get_current_user)):
     if fmt == "owasp":
         return {"format": "owasp", "coverage": owasp_coverage(payload.findings)}
     raise HTTPException(
-        status_code=422, detail="format must be sarif, github or owasp")
+        status_code=422, detail="Choose one of these kinds: sarif, github or owasp. Nothing was downloaded.")
 
 
 class ScopeIn(BaseModel):

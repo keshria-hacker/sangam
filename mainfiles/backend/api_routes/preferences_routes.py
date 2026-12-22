@@ -12,6 +12,7 @@ Owner-scoped throughout; another account's chat is a plain 404.
 from __future__ import annotations
 
 import json
+from typing import Any
 
 from fastapi import Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
@@ -498,6 +499,12 @@ async def export_my_data(db: AsyncSession = Depends(get_db),
 
 class DataImportIn(BaseModel):
     settings: dict
+    # P51B124-A: the whole exported file may be posted back;
+    # its format/version are checked here too, not only in
+    # the browser — a newer-version or wrong-kind file used
+    # to apply its settings anyway through the API.
+    format: Any = None
+    version: Any = None
 
 
 @router.post("/user/data-import")
@@ -518,6 +525,22 @@ async def import_my_data(payload: DataImportIn,
         javascript: speech-engine address overwrote a working
         one, and size refusals echoed the raw setting name. A
         refused import now changes nothing and says so plainly."""
+        if payload.format is not None \
+                and payload.format != "sangam-my-data":
+            raise HTTPException(
+                status_code=422,
+                detail="That file is not a Sangam my-data file. "
+                       "Choose the sangam-my-data.json file you "
+                       "downloaded here. Nothing was changed.")
+        if payload.version is not None and (
+                isinstance(payload.version, bool)
+                or not isinstance(payload.version, int)
+                or payload.version != 1):
+            raise HTTPException(
+                status_code=422,
+                detail="That file was made by a different "
+                       "version of Sangam. Update Sangam first, "
+                       "then import it. Nothing was changed.")
         # P12-STRESS: importable non-schema keys (accountSystemPrompt,
         # userVariables, pinnedModels...) bypass validate_settings, so
         # an imported file could park megabytes in the settings blob
@@ -546,8 +569,12 @@ async def import_my_data(payload: DataImportIn,
                            "downloaded here. Nothing was changed.")
         candidates = {key: value for key, value in payload.settings.items()
                       if key in IMPORTABLE_SETTING_KEYS}
-        skipped = sorted(key for key in payload.settings
-                         if key not in IMPORTABLE_SETTING_KEYS)
+        # P51B124-A: skipped names never echo back — an unknown
+        # key in a hand-edited file could be anything, and the
+        # UI only ever showed the count. One plain entry per
+        # skipped setting keeps that count honest.
+        skipped = ["unknown setting" for key in payload.settings
+                   if key not in IMPORTABLE_SETTING_KEYS]
         if not candidates:
             raise HTTPException(
                 status_code=422,
@@ -557,13 +584,24 @@ async def import_my_data(payload: DataImportIn,
         normalized: dict = {}
         bad_labels: list[str] = []
         for key, value in candidates.items():
-            if key == "customCss" and isinstance(value, str):
-                value, _ = sanitize_custom_css(value)
             ok, clean = validate_imported_setting(key, value)
             if not ok:
                 bad_labels.append(IMPORTABLE_SETTING_LABELS.get(key, key))
-            else:
-                normalized[key] = clean
+                continue
+            if key == "customCss" and isinstance(clean, str):
+                # P51B124-A: CSS that sanitising would change
+                # (a loading/running rule, or over the size
+                # cap) is not "applied" as an empty/different
+                # stylesheet over the owner's good one — it is
+                # skipped, the current CSS is kept, and the
+                # count says so.
+                sanitized, removed = sanitize_custom_css(clean)
+                if removed or sanitized != clean.strip():
+                    skipped.append(
+                        IMPORTABLE_SETTING_LABELS["customCss"])
+                    continue
+                clean = sanitized
+            normalized[key] = clean
         # Schema checks run on the normalized values (a pinned
         # model list in a hand-made file is stored in Sangam's
         # own text form, not refused for its shape alone).
@@ -576,7 +614,16 @@ async def import_my_data(payload: DataImportIn,
                         f"restored ({', '.join(sorted(bad_labels))}) "
                         "— the file may be damaged or edited. "
                         "Nothing was changed."))
+        if not normalized:
+            raise HTTPException(
+                status_code=422,
+                detail="That file has no settings Sangam can "
+                       "restore here. Choose the "
+                       "sangam-my-data.json file you downloaded "
+                       "here. Nothing was changed.")
         blob = await _settings(db, current_user.id, for_write=True)
         blob.update(normalized)
         await _save_settings(db, current_user.id, blob)
-        return {"applied": sorted(normalized), "skipped": skipped}
+        return {"applied": sorted(normalized), "skipped": skipped,
+                "applied_count": len(normalized),
+                "skipped_count": len(skipped)}

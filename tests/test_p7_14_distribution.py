@@ -163,7 +163,9 @@ def test_pure_helpers():
         validate_package(package)
         raise AssertionError("tampered package accepted")
     except ValueError as exc:
-        assert "checksum" in str(exc)
+        # P51B124-A: plain words, no checksum jargon.
+        assert "changed or damaged" in str(exc)
+        assert "checksum" not in str(exc)
 
     good = score_annotation_case(
         "Red blue yellow are primary colours.", rating=-1,

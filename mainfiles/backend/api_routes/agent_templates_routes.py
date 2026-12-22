@@ -160,7 +160,7 @@ async def dry_run_team_import(
     preview token the real import must present."""
     roster, errors = validate_roster(payload.roster)
     if errors:
-        raise HTTPException(status_code=422, detail="; ".join(errors))
+        raise HTTPException(status_code=422, detail=" ".join(errors))
     classification = classify_roster(roster, await _existing_names(db, current_user.id))
     return {
         "roster": roster,
@@ -178,7 +178,7 @@ async def import_team_roster(
     422), and refuses when the roster still contains unknown entries."""
     roster, errors = validate_roster(payload.roster)
     if errors:
-        raise HTTPException(status_code=422, detail="; ".join(errors))
+        raise HTTPException(status_code=422, detail=" ".join(errors))
     if not payload.preview_token or payload.preview_token != preview_token(roster, current_user.id):
         raise HTTPException(
             status_code=422, detail="Preview this team first, then import — the "
@@ -186,10 +186,14 @@ async def import_team_roster(
         )
     classification = classify_roster(roster, await _existing_names(db, current_user.id))
     if classification["unknown"]:
+        count = len(classification["unknown"])
         raise HTTPException(
             status_code=422,
-            detail="Roster has unknown entries: "
-            + ", ".join(e["name"] for e in classification["unknown"]),
+            detail=f"{count} agent{'' if count == 1 else 's'} "
+                   "in that team file could not be recognised, "
+                   "so nothing was imported. Preview the team "
+                   "again to see which ones, then choose a "
+                   "team file exported from Sangam.",
         )
     created: list[dict] = []
     already_existed: list[dict] = []

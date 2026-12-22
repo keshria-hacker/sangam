@@ -274,16 +274,16 @@ def parse_external_corpus(fmt: str, content: str) -> dict[str, Any]:
     caller creates an UNAPPROVED suite. No score is computed here.
     """
     if fmt not in CORPUS_FORMATS:
-        raise ValueError(f"format must be one of {CORPUS_FORMATS}.")
+        raise ValueError("Choose one of these file kinds: " + ", ".join(CORPUS_FORMATS) + ". Nothing was imported.")
     text = (content or "").strip()
     if not text:
-        raise ValueError("Corpus content is empty.")
+        raise ValueError("That file is empty, so there is nothing to import. Choose the file again.")
     rows: list[Any] = []
     try:
         parsed = json.loads(text)
         rows = parsed if isinstance(parsed, list) else [parsed]
     except RecursionError:
-        raise ValueError("Corpus JSON is nested too deeply.") from None
+        raise ValueError("That file is nested too deeply to import safely. Nothing was imported.") from None
     except ValueError:
         for line in text.splitlines():
             line = line.strip()
@@ -343,8 +343,10 @@ def parse_external_corpus(fmt: str, content: str) -> dict[str, Any]:
                      ["generic"] + [str(t)[:40] for t in row.get("tags") or []])
     if not cases:
         raise ValueError(
-            f"No usable {fmt} cases found ({skipped} row(s) skipped). "
-            "Check the file shape; Sangam does not bundle this corpus.")
+            f"No usable cases were found in that file "
+            f"({skipped} row{'' if skipped == 1 else 's'} could "
+            "not be read). Choose the file again, or export "
+            "it again first. Nothing was imported.")
     return {"format": fmt, "cases": cases, "skipped": skipped,
             "note": ("Imported from your file only. The suite starts "
                      "unapproved and no benchmark score is claimed until "

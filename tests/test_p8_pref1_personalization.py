@@ -164,7 +164,9 @@ def test_my_data_export_import_no_secrets(tmp_path, monkeypatch):
         "homeLocation": "Goa", "apiKey": "sk-leak", "customCss": ".x{background:url(evil)}"}})
     assert imp.status_code == 200, imp.text
     assert "homeLocation" in imp.json()["applied"]
-    assert imp.json()["skipped"] == ["apiKey"]
+    # P51B124-A: skipped names never echo; count stays honest.
+    assert imp.json()["skipped"] == ["unknown setting", "custom CSS"]
+    assert "apiKey" not in imp.text
     assert client.get("/api/user/personalization", headers=a).json()["home_location"] == "Goa"
 
 

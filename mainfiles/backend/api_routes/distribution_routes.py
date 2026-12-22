@@ -1135,7 +1135,7 @@ async def import_package(payload: PackageImportIn,
                 if kind == "agent":
                     name = str(item.get("name") or "").strip()[:100]
                     if not name:
-                        raise ValueError("agent item has no name")
+                        raise ValueError("That agent has no name, so it was skipped.")
                     tools = [t for t in (item.get("tool_names") or [])
                              if isinstance(t, str) and t in ALL_TOOLS]
                     agent = CustomAgent(
@@ -1162,7 +1162,7 @@ async def import_package(payload: PackageImportIn,
                     title = str(item.get("title") or "").strip()[:200]
                     body = str(item.get("body") or "")
                     if not title or not body.strip() or len(body) > 100_000:
-                        raise ValueError("prompt item needs a title and a body under 100k chars")
+                        raise ValueError("That prompt needs a title and a shorter body, so it was skipped.")
                     tags = [str(t)[:32] for t in (item.get("tags") or [])
                             if isinstance(t, str) and str(t).strip()][:20]
                     prompt = SavedPrompt(
@@ -1182,7 +1182,7 @@ async def import_package(payload: PackageImportIn,
                         title = str(item.get("title") or "").strip()[:200]
                         content = str(item.get("content") or "")
                         if not title or len(content) > 500_000:
-                            raise ValueError("note item needs a title and content under 500k chars")
+                            raise ValueError("That note needs a title and shorter content, so it was skipped.")
                         if imported_notes_notebook is None:
                             imported_notes_notebook = Notebook(
                                 id=f"nb-{uuid.uuid4().hex[:12]}",
@@ -1202,7 +1202,7 @@ async def import_package(payload: PackageImportIn,
                     else:
                         name = str(item.get("name") or "").strip()[:200]
                         if not name:
-                            raise ValueError("notebook item has no name")
+                            raise ValueError("That notebook has no name, so it was skipped.")
                         notebook = Notebook(
                             id=f"nb-{uuid.uuid4().hex[:12]}", user_id=user.id,
                             name=name,
@@ -1233,9 +1233,11 @@ async def import_package(payload: PackageImportIn,
                         if dropped_notes:
                             skipped.append({
                                 "index": index, "kind": "notebook-notes",
-                                "reason": f"{dropped_notes} note(s) were not "
-                                          "imported (over the 200-note cap, "
-                                          "untitled, or over 500k chars)"})
+                                "reason": f"{dropped_notes} "
+                                          f"note{'' if dropped_notes == 1 else 's'} "
+                                          "could not be imported "
+                                          "(too many, no title, or "
+                                          "too long)."})
                         source_count = 0
                         raw_sources = item.get("sources") or []
                         if not isinstance(raw_sources, list):
@@ -1269,20 +1271,29 @@ async def import_package(payload: PackageImportIn,
                         if dropped_sources:
                             skipped.append({
                                 "index": index, "kind": "notebook-sources",
-                                "reason": f"{dropped_sources} source(s) were "
-                                          "not imported (over the 200-source "
-                                          "cap or not an http(s) URL)"})
+                                "reason": f"{dropped_sources} "
+                                          f"source{'' if dropped_sources == 1 else 's'} "
+                                          "could not be imported "
+                                          "(too many, or not a web "
+                                          "address)."})
                         created.append({"kind": "notebook", "id": notebook.id,
                                         "name": name, "notes": note_count,
                                         "sources": source_count})
                 else:
-                    raise ValueError(f"unknown item kind: {kind!r}")
+                    raise ValueError("That item kind could not be recognised, so it was skipped.")
             except (ValueError, TypeError, OverflowError) as exc:
-                skipped.append({"index": index, "kind": kind, "reason": str(exc)})
+                # P51B124-A: an unknown kind never echoes back.
+                skipped.append({
+                    "index": index,
+                    "kind": kind if kind in (
+                        "agent", "prompt", "notebook", "note")
+                    else "unknown",
+                    "reason": str(exc)})
         if not created:
             await db.rollback()
             raise PreEffectRefusal(422,
-                "Nothing in this package could be imported.")
+                "Nothing in that package could be imported. "
+                "Choose a package file exported from Sangam.")
         await db.commit()
         return {"created": created, "skipped": skipped,
                 "checksum_verified": verified}

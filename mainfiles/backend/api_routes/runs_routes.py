@@ -637,7 +637,9 @@ async def restore_run_endpoint(run_id: str, payload: dict | None = None,
     if run.status == "running":
         raise HTTPException(
             status_code=409,
-            detail="Run is still running; restore only after it finishes")
+            detail="That run is still going, so it cannot be "
+                   "restored yet. Wait for it to finish, then "
+                   "try again.")
     scope = str((payload or {}).get("scope") or "code").strip().lower()
     if scope in ("hunk_accept", "hunk_reject"):
         return await _hunk_decision(run, payload or {}, scope, db, user)

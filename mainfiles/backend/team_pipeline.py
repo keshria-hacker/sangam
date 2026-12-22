@@ -331,7 +331,7 @@ def validate_goal_artifact(payload: Any) -> dict[str, Any]:
         raise ValueError("goal artifact must be an object")  # noqa: TRY004
     goal = str(payload.get("goal") or "").strip()
     if not goal:
-        raise ValueError("goal artifact needs a non-empty goal")
+        raise ValueError("That goal file has no goal in it. Choose a goal file exported from Sangam. Nothing was imported.")
     evidence_in = payload.get("evidence")
     if evidence_in is None:
         evidence_in = []

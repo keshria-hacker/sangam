@@ -350,4 +350,4 @@ def import_diagram(fmt: str, content: str) -> dict:
         return import_drawio(content)
     if fmt == "excalidraw":
         return import_excalidraw(content)
-    raise ValueError(f"Unsupported import format: {fmt} (expected mermaid, drawio, or excalidraw)")
+    raise ValueError("That file kind is not supported here. Choose one of: mermaid, drawio, or excalidraw. Nothing was imported.")

@@ -164,7 +164,24 @@ async def import_notes(request: Request, db: AsyncSession = Depends(get_db),
             detail="That file is not a Sangam notes file. "
                    "Export your notes from Sangam first, then "
                    "import that file.")  # P51B114-F
+    # P51B124-A: a newer-version file, an empty file, and a
+    # file where every note is unusable used to return 201
+    # success importing nothing. Refuse plainly instead;
+    # a file of only duplicates still succeeds honestly.
+    if payload.get("version") is not None \
+            and payload.get("version") != 1:
+        raise HTTPException(
+            status_code=422,
+            detail="That notes file was made by a different "
+                   "version of Sangam. Update Sangam first, "
+                   "then import it. Nothing was imported.")
     notes = payload["notes"]
+    if not notes:
+        raise HTTPException(
+            status_code=422,
+            detail="That notes file is empty, so there is "
+                   "nothing to import. Export your notes from "
+                   "Sangam first, then import that file.")
     if len(notes) > 500:
         raise HTTPException(
             status_code=422,
@@ -199,6 +216,13 @@ async def import_notes(request: Request, db: AsyncSession = Depends(get_db),
             note.updated_at = updated
         db.add(note)
         imported += 1
+    if not imported and not duplicates:
+        raise HTTPException(
+            status_code=422,
+            detail="None of the notes in that file could be "
+                   "read, so nothing was imported. Export "
+                   "your notes from Sangam first, then import "
+                   "that file.")
     if imported:
         await db.commit()
     return {"imported": imported, "skipped_duplicates": duplicates,

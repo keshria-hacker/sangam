@@ -1957,6 +1957,84 @@ def _plain_echo_detail(echo: re.Match) -> str | None:
     return sentence + guidance
 
 
+# P51B124-A: import/export/backup/restore shapes that still read
+# as jargon or echoed the typed value verbatim ("Unsupported
+# import format: <typed> (expected …)", "format must be one of
+# ('a', 'b')", "Connector <typed> not found", "… can be
+# ingested"). One central plain sentence per shape; the choices
+# Sangam offers are kept, the typed value never rides.
+_PLAIN_IMPORT_DETAIL_MESSAGES: dict[str, str] = {
+    "Only http:// and https:// URLs can be ingested":
+        "Paste a web address that starts with http:// or "
+        "https://. Nothing was imported.",
+    "URLs with credentials cannot be ingested":
+        "That web address has a password inside it. Paste the "
+        "address without a password. Nothing was imported.",
+    "URLs pointing at private or local addresses cannot be ingested":
+        "That address points inside this computer or home "
+        "network, so Sangam will not fetch it. Paste a public "
+        "web address. Nothing was imported.",
+    "goal artifact needs a non-empty goal":
+        "That goal file has no goal in it. Choose a goal file "
+        "exported from Sangam. Nothing was imported.",
+    "Version snapshot is unreadable":
+        "That saved version could not be read, so nothing was "
+        "restored. Choose another version.",
+    "Version snapshot is invalid":
+        "That saved version could not be read, so nothing was "
+        "restored. Choose another version.",
+    "Run is still running; restore only after it finishes":
+        "That run is still going, so it cannot be restored "
+        "yet. Wait for it to finish, then try again.",
+    "Could not import memories":
+        "Sangam could not finish importing those memories. "
+        "Try importing the file again.",
+}
+
+
+def plain_import_detail_message(text: str) -> str | None:
+    """Plain sentence for a known import/export shape, else None."""
+    stripped = text.strip()
+    plain = _PLAIN_IMPORT_DETAIL_MESSAGES.get(stripped)
+    if plain is not None:
+        return plain
+    match = re.match(
+        r"^Unsupported import format: .* \(expected (.+)\)\.?$",
+        stripped)
+    if match:
+        return ("That file kind is not supported here. "
+                f"Choose one of: {match.group(1).strip()}. "
+                "Nothing was imported.")
+    match = re.match(r"^format must be one of \((.+)\)\.?$",
+                     stripped)
+    if match:
+        choices = ", ".join(
+            part.strip().strip("'\"")
+            for part in match.group(1).split(","))
+        return (f"Choose one of these file kinds: {choices}. "
+                "Nothing was imported.")
+    match = re.match(r"^format must be (.+?)\.?$", stripped)
+    if match:
+        return (f"Choose one of these kinds: "
+                f"{match.group(1).strip()}. Nothing was changed.")
+    match = re.match(
+        r"^No usable \S+ cases found \((\d+) rows?\(s\) "
+        r"skipped\)\..*$", stripped)
+    if match:
+        count = int(match.group(1))
+        return ("No usable cases were found in that file "
+                f"({count} row{'' if count == 1 else 's'} could "
+                "not be read). Choose the file again, or export "
+                "it again first. Nothing was imported.")
+    if re.match(r"^Connector \S.* not found\.?$", stripped):
+        return ("That connection could not be found. It may "
+                "have been removed. Nothing was imported.")
+    if re.match(r"^Item \S.* not found in \S.*$", stripped):
+        return ("That item could not be found there. It may "
+                "have been removed. Nothing was imported.")
+    return None
+
+
 def plain_raw_detail_message(status_code: int, text: str) -> str | None:
     """Plain sentence for a raw/jargon/echo detail, else None.
 
@@ -1965,6 +2043,9 @@ def plain_raw_detail_message(status_code: int, text: str) -> str | None:
     stripped = text.strip()
     if not stripped:
         return None
+    plain_import = plain_import_detail_message(stripped)
+    if plain_import is not None:
+        return plain_import
     # Pydantic's authored-validator prefix: keep the sentence.
     if stripped.lower().startswith("value error,"):
         authored = stripped[len("Value error,"):].strip()
@@ -2003,6 +2084,7 @@ def _plain_dict_message(status_code: int, detail: dict,
     original = message
     message = plain_not_found_message(message) or message
     message = plain_auth_detail_message(message) or message
+    message = plain_import_detail_message(message) or message
     plain_raw = plain_raw_detail_message(status_code, message)
     if plain_raw is not None:
         message = plain_raw

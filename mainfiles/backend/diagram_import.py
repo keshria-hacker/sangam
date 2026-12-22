@@ -1502,7 +1502,9 @@ def import_diagram_ir(fmt: str, content: str) -> dict:
     fmt = (fmt or "").lower()
     if fmt not in _PARSERS:
         raise ValueError(
-            f"Unsupported import format: {fmt} (expected {', '.join(SUPPORTED_FORMATS)})"
+            "That file kind is not supported here. Choose "
+            f"one of: {', '.join(SUPPORTED_FORMATS)}. "
+            "Nothing was imported."
         )
     if len(content or "") > MAX_IMPORT_CHARS:
         return {

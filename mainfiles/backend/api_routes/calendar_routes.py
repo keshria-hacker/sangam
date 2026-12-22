@@ -318,6 +318,13 @@ async def import_calendar(request: Request,
         # FIX15-SPEED: up to 5 MB / 2,000 events of pure parsing
         # (~107 ms measured) off the event loop.
         parsed = await asyncio.to_thread(parse_ics, text)
+        if not parsed["events"]:
+            raise HTTPException(
+                status_code=422,
+                detail="No usable events were found in that "
+                       "calendar file, so nothing was "
+                       "imported. Choose the .ics file again, "
+                       "or export it again first.")
         result = await upsert_imported_events(
             db, user.id, parsed["events"], source="import")
     except CalendarError as exc:
