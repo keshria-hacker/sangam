@@ -2918,6 +2918,360 @@ def _parse_fresh_twins(  # noqa: PLR0911, PLR0912, PLR0915
     return None
 
 
+def _parse_b100_twins(low: str) -> dict[str, Any] | None:  # noqa: PLR0911, PLR0912, PLR0915
+    """P51B100-B: P51B99-B remainders (ratio/area/age/words/
+    chain-add) + fresh sweep twins. Strict whole-message
+    shapes; operands must be numbers; prose routes onward.
+    Day-part reminders live with the reminder grammar below
+    (English day-part hours already existed: 9/15/18/20)."""
+
+    def _num(part: str) -> float | None:
+        value = _number_value(part.strip())
+        if value is None or abs(float(value)) > 10**9:
+            return None
+        return float(value)
+
+    # Ratio: "500 aur 300 ka ratio kitna", "500:300 ratio
+    # simplify karo", "4 aur 6 ka anupaat saral karo".
+    match = re.fullmatch(
+        r"(.+?)\s+(?:aur|and)\s+(.+?)\s+ka\s+"
+        r"(?:ratio|anupaat|anupat)"
+        r"(?:\s+(?:kitna(?:\s+(?:hoga|hai))?|saral\s+karo|"
+        r"simplify(?:\s+karo)?))?", low) or re.fullmatch(
+        r"(\d{1,9})\s*:\s*(\d{1,9})"
+        r"(?:\s+(?:ka\s+)?(?:ratio|anupaat|anupat))?"
+        r"(?:\s+(?:simplify|saral)(?:\s+karo)?)?"
+        r"(?:\s+kitna)?", low)
+    if match:
+        first, second = _num(match.group(1)), _num(match.group(2))
+        if first is not None and second is not None \
+                and first > 0 and second > 0 \
+                and float(first).is_integer() \
+                and float(second).is_integer():
+            return {"command": "ratio_calc",
+                    "a": int(first), "b": int(second)}
+        return None
+    # Area/geometry Hinglish + label-first twins of geometry.
+    _area = r"(?:area|kshetrafal|kshetrphal)"
+    _perim = r"(?:perimeter|parimaap|parimap)"
+    geo2 = (
+        (re.fullmatch(r"(.+?)\s+(?:by|x|×)\s+(.+?)"
+                      r"(?:\s+(?:kamre|kamra|room|rectangle|"
+                      r"aayat|plot|khet))?\s+ka\s+("
+                      + _area + r"|" + _perim + r")"
+                      r"(?:\s+kitna(?:\s+(?:hoga|hai))?)?", low),
+         None),
+        (re.fullmatch(r"(?:rectangle\s+)?(?:length|lambai)\s+"
+                      r"(.+?)\s+(?:breadth|width|chaudai)\s+(.+?)"
+                      r"\s+(?:ka\s+)?(" + _area + r"|" + _perim
+                      + r")(?:\s+kitna)?", low), None),
+        (re.fullmatch(r"(?:triangle|tribhuj)\s+"
+                      r"(?:base|aadhar|adhar)\s+(.+?)\s+"
+                      r"(?:height|unchai|oonchai)\s+(.+?)"
+                      r"(?:\s+ka)?\s+" + _area
+                      + r"(?:\s+kitna)?", low), "area_triangle"),
+    )
+    for match, fixed in geo2:
+        if match:
+            first, second = (_num(match.group(1)),
+                             _num(match.group(2)))
+            if first is None or second is None \
+                    or not 0 < first <= 10**6 \
+                    or not 0 < second <= 10**6:
+                return None
+            kind = fixed or (
+                "perimeter_rectangle"
+                if match.group(3) in ("perimeter", "parimaap",
+                                      "parimap")
+                else "area_rectangle")
+            return {"command": "geometry", "kind": kind,
+                    "a": first, "b": second}
+    geo1 = (
+        (re.fullmatch(r"(?:circle|vritt|vrit)(?:\s+ki)?\s+"
+                      r"(?:radius|trijya)\s+(.+?)\s+(?:ka\s+)?"
+                      r"(?:area|kshetrafal|circumference|"
+                      r"paridhi)(?:\s+kitna(?:\s+(?:hoga|hai))?)?",
+                      low), None),
+        (re.fullmatch(r"(?:circle|vritt|vrit)\s+"
+                      r"(?:circumference|paridhi|area|"
+                      r"kshetrafal)\s+(?:radius|trijya)\s+(.+)",
+                      low), None),
+        (re.fullmatch(r"(?:circumference|paridhi)\s+"
+                      r"(?:of\s+)?(?:circle\s+)?(?:radius|"
+                      r"trijya)\s+(.+)", low), "circumference"),
+        (re.fullmatch(r"(?:square|varg)\s+(?:side|bhuja)\s+"
+                      r"(.+?)(?:\s+ka)?\s+(area|kshetrafal|"
+                      r"perimeter|parimaap|parimap)"
+                      r"(?:\s+kitna)?", low), None),
+        (re.fullmatch(r"(?:varg|square)\s+ki\s+bhuja\s+(.+?)"
+                      r"(?:\s+ka)?\s+(area|kshetrafal|"
+                      r"perimeter|parimaap|parimap)"
+                      r"(?:\s+kitna)?", low), None),
+        (re.fullmatch(r"(?:ghan|cube)\s+ka\s+"
+                      r"(?:aayatan|ayatan|volume)\s+"
+                      r"(?:bhuja|side)\s+(.+)", low),
+         "volume_cube"),
+    )
+    for match, fixed in geo1:
+        if match:
+            value = _num(match.group(1))
+            if value is None or not 0 < value <= 10**6:
+                return None
+            if fixed:
+                kind = fixed
+            elif match.lastindex and match.lastindex >= 2 \
+                    and match.group(2):
+                kind = ("perimeter_square" if match.group(2)
+                        in ("perimeter", "parimaap", "parimap")
+                        else "area_square")
+            else:
+                kind = ("circumference" if any(
+                    word in low for word in
+                    ("circumference", "paridhi"))
+                    else "area_circle")
+            return {"command": "geometry", "kind": kind,
+                    "a": value, "b": None}
+    # Age: "meri umar 20 hai 5 saal baad kitni hogi" and twins.
+    match = re.fullmatch(
+        r"(?:meri\s+)?umar\s+(.+?)(?:\s+saal)?\s+hai\s+(.+?)"
+        r"\s+saal\s+(baad|pehle|pahle)\s+"
+        r"(?:umar\s+)?kitni\s+(?:hogi|thi|hoga|tha)", low) \
+        or re.fullmatch(
+            r"(.+?)\s+saal\s+ka\s+(?:hun|hoon|hu)\s+(.+?)"
+            r"\s+saal\s+(baad|pehle|pahle)\s+"
+            r"(?:umar\s+)?kitni\s+(?:hogi|thi|hoga|tha)", low) \
+        or re.fullmatch(
+            r"(?:my\s+)?age\s+is\s+(.+?)\s+"
+            r"(?:after|in)\s+(.+?)\s+years?\s+"
+            r"(?:how\s+old(?:\s+will\s+i\s+be)?|age\s+kitni)",
+            low)
+    if match:
+        age, span = _num(match.group(1)), _num(match.group(2))
+        past = match.lastindex >= 3 and match.group(3) \
+            in ("pehle", "pahle")
+        if age is not None and span is not None \
+                and 0 <= age <= 150 and 0 <= span <= 150:
+            return {"command": "age_calc", "age": age,
+                    "span": span, "past": bool(past)}
+        return None
+    # Number words Hinglish: "500 ko shabdon me likho",
+    # "shabdon me 1000", "paanch sau ko shabdon me"; reverse
+    # "do sau number me likho".
+    match = re.fullmatch(
+        r"(.+?)(?:\s+ko)?\s+(?:shabdon|shabdo|words?)\s+"
+        r"me(?:in)?(?:\s+(?:likho|batao|kya\s+hoga|"
+        r"kitna\s+hoga))?", low) or re.fullmatch(
+        r"(?:shabdon|shabdo|words?)\s+me(?:in)?\s+(.+)", low)
+    if match:
+        value = _num(match.group(1))
+        if value is not None and float(value).is_integer() \
+                and 0 <= value <= 999_999_999:
+            return {"command": "number_words",
+                    "value": int(value)}
+        return None
+    match = re.fullmatch(
+        r"(.+?)(?:\s+ko)?\s+(?:number|ankon|anko|digits?)\s+"
+        r"me(?:in)?(?:\s+(?:likho|batao))?", low)
+    if match:
+        value = _num(match.group(1))
+        if value is not None and float(value).is_integer() \
+                and 0 <= value <= 999_999_999:
+            return {"command": "words_number",
+                    "value": int(value)}
+        return None
+    # Chain add: "10 aur 20 aur 30 jodo" (word operands too),
+    # "10, 20, 30 jodo", "10 20 30 jodo", fraction chain.
+    match = re.fullmatch(
+        r"(.+?)\s+(?:jodo|jod\s+do|jodna\s+hai)", low)
+    if match:
+        body = match.group(1).strip()
+        parts = re.split(r"\s+(?:aur|and)\s+", body)
+        if len(parts) == 1:
+            parts = [p for p in re.split(r"[,\s]+", body) if p]
+        values = []
+        for part in parts:
+            frac = re.fullmatch(r"(\d{1,9})/(\d{1,9})", part)
+            if frac and int(frac.group(2)) != 0:
+                values.append(f"({frac.group(1)}/"
+                              f"{frac.group(2)})")
+                continue
+            value = _num(part)
+            if value is None:
+                values = []
+                break
+            values.append(f"({_fmt_num(value)})")
+        if 2 <= len(values) <= 50:
+            return {"command": "calculate",
+                    "expression": "+".join(values)}
+        return None
+    match = re.fullmatch(
+        r"(.+?)\s+me(?:in)?\s+se\s+(.+?)\s+"
+        r"(?:ghatao|ghata\s+do|kam\s+karo)", low)
+    if match:
+        base = _num(match.group(1))
+        parts = re.split(r"\s+(?:aur|and)\s+", match.group(2))
+        values = [_num(part) for part in parts]
+        if base is not None and 1 <= len(values) <= 50 \
+                and all(v is not None for v in values):
+            expr = f"({_fmt_num(base)})" + "".join(
+                f"-({_fmt_num(v)})" for v in values)
+            return {"command": "calculate", "expression": expr}
+        return None
+    # Fresh sweep: table/chhoot/gst-order/duration/date/prime/
+    # power/zero/sdt/byaj/reverse-profit twins.
+    match = re.fullmatch(
+        r"(.+?)\s+ka\s+(?:table|pahada|paahada)"
+        r"(?:\s+(?:sunao|batao|likho))?", low)
+    if match:
+        value = _num(match.group(1))
+        if value is not None and float(value).is_integer() \
+                and 1 <= value <= 1000:
+            return {"command": "times_table",
+                    "value": int(value)}
+        return None
+    match = re.fullmatch(
+        r"(.+?)\s+(?:rupaye|rupees)?\s*me(?:in)?\s+(.+?)"
+        r"\s*(?:%|percent|pratishat)\s+"
+        r"(?:chhoot|chhut|discount)"
+        r"(?:\s+kitna\s+(?:dena|padega|hoga))?", low) \
+        or re.fullmatch(
+            r"(.+?)\s+par\s+(.+?)\s*(?:%|percent|pratishat)"
+            r"\s+(?:chhoot|chhut|discount)"
+            r"(?:\s+kitna(?:\s+(?:dena|padega|hoga))?)?", low)
+    if match:
+        amount, pct = _num(match.group(1)), _num(match.group(2))
+        if amount is not None and pct is not None \
+                and amount > 0 and 0 <= pct <= 100:
+            return {"command": "calculate",
+                    "expression": f"({_fmt_num(amount)})-"
+                    f"(({_fmt_num(pct)}/100)*"
+                    f"({_fmt_num(amount)}))"}
+        return None
+    match = re.fullmatch(
+        r"gst\s+(.+?)\s*(?:%|percent)\s+on\s+(.+?)"
+        r"(?:\s+(?:total|kitna))?", low)
+    if match:
+        rate, amount = _num(match.group(1)), _num(match.group(2))
+        if rate is not None and amount is not None \
+                and 0 <= rate <= 100 and amount > 0:
+            return {"command": "gst_calc", "rate": rate,
+                    "amount": amount}
+        return None
+    match = re.fullmatch(
+        r"(.+?)\s+(?:ghanta|ghante|hour|hours)\s+(.+?)"
+        r"\s+(?:minute|minutes|min)\s+kitne\s+"
+        r"(?:second|seconds|sec)", low)
+    if match:
+        hours = _num(match.group(1))
+        minutes = _num(match.group(2))
+        if hours is not None and minutes is not None \
+                and 0 <= hours <= 10000 and 0 <= minutes < 60:
+            return {"command": "calculate",
+                    "expression": f"({_fmt_num(hours)}*3600)+"
+                    f"({_fmt_num(minutes)}*60)"}
+        return None
+    match = re.fullmatch(
+        r"(?:aaj\s+se\s+)?(.+?)\s+din\s+(baad|pehle|pahle)"
+        r"(?:\s+ki)?\s+(?:date|tareekh|taarikh)"
+        r"(?:\s+kya\s+(?:hogi|thi|hai))?", low) or re.fullmatch(
+        r"kal\s+ki\s+date\s+kya\s+hai", low)
+    if match:
+        if match.lastindex is None or match.lastindex < 2:
+            return {"command": "date", "offset_days": 1}
+        count = _num(match.group(1))
+        if count is not None and float(count).is_integer() \
+                and 1 <= count <= 3660:
+            days = int(count) * (-1 if match.group(2)
+                                 in ("pehle", "pahle") else 1)
+            return {"command": "relative_date", "days": days}
+        return None
+    match = re.fullmatch(
+        r"prime\s+(?:number\s+)?hai\s+kya\s+(.+)", low) \
+        or re.fullmatch(
+            r"(.+?)\s+prime(?:\s+number)?\s+hai\s+ya\s+nahi",
+            low)
+    if match:
+        value = _num(match.group(1))
+        if value is not None and float(value).is_integer() \
+                and 0 <= value <= 10**9:
+            return {"command": "prime_check",
+                    "value": int(value)}
+        return None
+    match = re.fullmatch(
+        r"(.+?)\s+tak\s+prime\s+numbers?", low)
+    if match:
+        value = _num(match.group(1))
+        if value is not None and float(value).is_integer() \
+                and 2 <= value <= 1000:
+            return {"command": "prime_list", "value": int(value)}
+        return None
+    match = re.fullmatch(
+        r"(\d+(?:\.\d+)?)\s*\^\s*(\d{1,3})"
+        r"(?:\s+kitna(?:\s+(?:hoga|hai))?)?", low)
+    if match and float(match.group(1)) <= 10**6:
+        return {"command": "calculate",
+                "expression": f"({match.group(1)})**"
+                              f"({match.group(2)})"}
+    match = re.fullmatch(
+        r"(.+?)\s+me(?:in)?\s+kitne\s+(?:zero|shunya)", low)
+    if match:
+        value = _num(match.group(1))
+        if value is not None and value >= 10 \
+                and float(value).is_integer() \
+                and re.fullmatch(r"10+", str(int(value))):
+            return {"command": "zeros_calc",
+                    "value": int(value)}
+        return None
+    match = re.fullmatch(
+        r"speed\s+(.+?)\s+time\s+(.+?)\s+distance"
+        r"(?:\s+kitna)?", low) or re.fullmatch(
+        r"distance\s+(.+?)\s+speed\s+(.+?)\s+time"
+        r"(?:\s+kitna)?", low) or re.fullmatch(
+        r"distance\s+(.+?)\s+time\s+(.+?)\s+speed"
+        r"(?:\s+kitni)?", low)
+    if match:
+        first, second = _num(match.group(1)), _num(match.group(2))
+        if first is not None and second is not None \
+                and first > 0 and second > 0:
+            kind = ("distance" if low.startswith("speed")
+                    else "time" if " speed" in low
+                    and low.index(" speed")
+                    < low.rindex("time") else "speed")
+            return {"command": "sdt_calc", "kind": kind,
+                    "a": first, "b": second}
+        return None
+    match = re.fullmatch(
+        r"(?:byaj|byaaj|interest)\s+(.+?)\s+"
+        r"(?:dar|rate)\s+(.+?)\s+(?:samay|time)\s+(.+?)"
+        r"(?:\s+(?:saal|years?))?", low)
+    if match:
+        principal = _num(match.group(1))
+        rate, years = _num(match.group(2)), _num(match.group(3))
+        if principal is not None and rate is not None \
+                and years is not None and principal > 0 \
+                and 0 <= rate <= 100 and 0 < years <= 100:
+            return {"command": "interest_calc", "kind": "simple",
+                    "principal": principal, "rate": rate,
+                    "years": years}
+        return None
+    match = re.fullmatch(
+        r"(.+?)\s+me(?:in)?\s+becha\s+(.+?)\s+me(?:in)?\s+"
+        r"kharida\s+(munafa|ghata|nuksan|profit|loss)"
+        r"(?:\s+(?:percent|percentage))?"
+        r"(?:\s+kitna(?:\s+(?:hua|hoga|hai))?)?", low)
+    if match:
+        selling, cost = _num(match.group(1)), _num(match.group(2))
+        if cost is not None and selling is not None \
+                and cost > 0 and selling >= 0:
+            return {"command": "profit_calc",
+                    "kind": ("loss" if match.group(3) in
+                             ("ghata", "nuksan", "loss")
+                             else "profit"),
+                    "cost": cost, "selling": selling}
+        return None
+    return None
+
+
 def _parse_convert(low: str) -> dict[str, Any] | None:  # noqa: PLR0911, PLR0912, PLR0915
     """FIX15-E2E: 'convert 5 km to miles' / 'five km to miles' —
     the everyday unit converter exists, but voice/no-model chat
@@ -7026,6 +7380,9 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     fresh_twins = _parse_fresh_twins(low)
     if fresh_twins:
         return fresh_twins
+    b100_twins = _parse_b100_twins(low)
+    if b100_twins:
+        return b100_twins
     convert = _parse_convert(low)
     if convert:
         return convert
@@ -7422,6 +7779,45 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
                     "due": {"kind": "in_minutes",
                             "minutes": 2 * 1440}}
         return _parse_reminder(f"{_title96} tomorrow")
+    # P51B100-B: day-part with no clock ("kal subah yaad
+    # dilana dawai", b99 remainder) — the English twin already
+    # maps a day part to its plain hour (morning 9, afternoon
+    # 3, evening 6, night 8; _parse_reminder), so translate to
+    # that same grammar instead of routing onward. The reply
+    # states the hour; no new convention is invented.
+    _part100 = {"subah": "morning", "dopahar": "afternoon",
+                "shaam": "evening", "sham": "evening",
+                "raat": "night"}
+    _day100 = {"kal": "tomorrow", "aaj": "today",
+               "parso": None}
+    daypart_rem = re.match(
+        r"(?:mujhe\s+)?(kal|aaj|parso)\s+"
+        r"(subah|shaam|sham|raat|dopahar)(?:\s+ko)?\s+"
+        r"(?:mujhe\s+)?yaad\s+"
+        r"(?:dilana|dilao|dila\s+dena|dila\s+do)[:\s]+(.+)$",
+        raw, flags=re.IGNORECASE) or re.match(
+        r"(?:mujhe\s+)?yaad\s+"
+        r"(?:dilana|dilao|dila\s+dena|dila\s+do)[:\s]+"
+        r"(kal|aaj|parso)\s+"
+        r"(subah|shaam|sham|raat|dopahar)(?:\s+ko)?[:\s]+(.+)$",
+        raw, flags=re.IGNORECASE) or re.match(
+        r"(?:mujhe\s+)?(kal|aaj|parso)\s+"
+        r"(subah|shaam|sham|raat|dopahar)(?:\s+ko)?\s+"
+        r"(.+?)\s+yaad\s+"
+        r"(?:dilana|dilao|dila\s+dena|dila\s+do)$",
+        raw, flags=re.IGNORECASE)
+    if daypart_rem and daypart_rem.group(3).strip(" ."):
+        _day_word = daypart_rem.group(1).lower()
+        _part_word = _part100[daypart_rem.group(2).lower()]
+        _title100 = daypart_rem.group(3).strip()
+        _hour100 = {"morning": 9, "afternoon": 15,
+                    "evening": 18, "night": 20}[_part_word]
+        if _day_word == "parso":
+            return {"command": "reminder", "title": _title100,
+                    "due": {"kind": "in_days_at", "days": 2,
+                            "hour": _hour100, "minute": 0}}
+        return _parse_reminder(
+            f"{_title100} {_day100[_day_word]} {_part_word}")
     # P51B96-B: "mujhe kal 5 baje yaad dilana call karna
     # hai" and "kal 5 baje mujhe yaad dilana call" fell
     # through while the mujhe-less twin answered — mujhe is
@@ -7622,6 +8018,33 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
                 return _parse_reminder(
                     f"{_title96} {_day_txt}at {_clock96}")
             return None
+        # P51B100-B: "remind me kal subah dawai" saved 09:00
+        # titled "subah dawai" — the day part is grammar.
+        _kal_part100 = re.match(
+            r"(kal|aaj|parso)\s+"
+            r"(subah|shaam|sham|raat|dopahar)(?:\s+ko)?"
+            r"[:\s]+(?:to\s+)?(.+)$", _rest96,
+            flags=re.IGNORECASE)
+        if _kal_part100 and _kal_part100.group(3).strip(" ."):
+            _part_en = {"subah": "morning",
+                        "dopahar": "afternoon",
+                        "shaam": "evening", "sham": "evening",
+                        "raat": "night"}[
+                            _kal_part100.group(2).lower()]
+            _title_part = _kal_part100.group(3).strip()
+            if _kal_part100.group(1).lower() == "parso":
+                return {"command": "reminder",
+                        "title": _title_part,
+                        "due": {"kind": "in_days_at", "days": 2,
+                                "hour": {"morning": 9,
+                                         "afternoon": 15,
+                                         "evening": 18,
+                                         "night": 20}[_part_en],
+                                "minute": 0}}
+            _day_en = ("tomorrow" if _kal_part100.group(1)
+                       .lower() == "kal" else "today")
+            return _parse_reminder(
+                f"{_title_part} {_day_en} {_part_en}")
         _kal_day96 = re.match(
             r"(kal|parso)\s+(?:to\s+)?(.+)$", _rest96,
             flags=re.IGNORECASE)
@@ -9935,6 +10358,7 @@ async def run_instant_command(  # noqa: PLR0911, PLR0912, PLR0915 — one branch
                    "age_born", "relative_date",
                    # FIX39-E2E execution for the tools above.
                    "marks_percent", "ratio_calc", "salary_calc",
+                   "age_calc", "zeros_calc",
                    "fuel_calc", "time_diff", "divided_among",
                    # FIX40-E2E execution for the tools above.
                    "discount_calc", "price_inverse", "pct_by",
@@ -10089,6 +10513,29 @@ async def run_instant_command(  # noqa: PLR0911, PLR0912, PLR0915 — one branch
                 f"The ratio of {plan['a']} and {plan['b']} "
                 f"simplified is {plan['a'] // divisor}:"
                 f"{plan['b'] // divisor}.")
+        if command == "age_calc":
+            age, span = plan["age"], plan["span"]
+            if plan["past"] and span > age:
+                return _result(
+                    command,
+                    f"Age {_money(age)} minus {_money(span)} "
+                    "years goes before birth, so there is no "
+                    "age then.")
+            result_age = age - span if plan["past"] \
+                else age + span
+            when = (f"{_money(span)} years ago"
+                    if plan["past"]
+                    else f"in {_money(span)} years")
+            return _result(
+                command,
+                f"Age {_money(age)} {when} "
+                f"{'was' if plan['past'] else 'will be'} "
+                f"{_money(result_age)} years.")
+        if command == "zeros_calc":
+            zeros = len(str(plan["value"])) - 1
+            return _result(
+                command,
+                f"{plan['value']:,} has {zeros} zeros.")
         if command == "salary_calc":
             if plan["to_monthly"]:
                 return _result(
