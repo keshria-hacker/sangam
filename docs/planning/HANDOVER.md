@@ -1,12 +1,17 @@
 # Sangam — complete handover
 
 Written 2026-12-20 (Phase 51 batch 18, agent F); updated batches
-19–22 (agent F), swarm H, batches 26–107 (agent F)
-at base HEAD `2224be789` (branch `integration/full-program`,
-3,862 commits, batches 1–106 merged, 5 lanes (A/B/D/F/G)
-incl. API plain-error envelope, split-swallow root +
-fresh twins, relative store overrides in SangamData,
-document export plain states and verification chunk 13;
+19–22 (agent F), swarm H, batches 26–108 (agent F)
+at base HEAD `d3372a47f` (branch `integration/full-program`,
+3,872 commits, batches 1–107 merged, 5 lanes (A/B/D/F/G)
+incl. auth codes plain errors, chat/voice hijack roots,
+build needed-files gate, skills document generate/edit
+plain states and verification chunk 14;
+batch 106 seam was `2224be789`, 3,862 commits, batches
+1–106 merged, 5 lanes (A/B/D/F/G) incl. API plain-error
+envelope, split-swallow root + fresh twins, relative
+store overrides in SangamData, document export plain
+states and verification chunk 13;
 batch 105 seam was `f4a91e535`, 3,852 commits, batches
 1–105 merged, 4 lanes (A/B/D/F) incl. REQ-D…L recheck +
 CLI plain errors, reminder-clock twins,
@@ -98,6 +103,11 @@ ZIP delivered 2026-12-21 ~21:51 IST; owner testing until
 from 18:00 IST; the earlier gate was NO ZIP until near deadline
 after proof — that gate is superseded by the delivery, not
 deleted from history). No push without his fresh word.
+Batch 107: 5 lanes (A/B/D/F/G) merged; auth
+codes plain errors, chat/voice hijack roots, build
+needed-files gate, skills document plain states,
+chunk 14 (226 passed); docs 1,024 MD (batch 108-F
+re-audit at base HEAD `d3372a47f`), 1,513 test files.
 Batch 106: 5 lanes (A/B/D/F/G) merged; API
 plain-error envelope, split-swallow root + fresh
 twins, relative store overrides in SangamData,
@@ -276,7 +286,7 @@ Consequences that shape every decision:
   at writing). The 4 Partials stay Partial honestly (§7).
 - Phases 15–50 complete; fix-and-perfect rounds 1–50 complete;
   after-round-50 docs/cleanup/ZIP delivered; **Phase 51 in progress**
-  (batches 1–106 merged at `2224be789`; batches 1–105 merged at `f4a91e535`; batches 1–104 merged at `43819186e`; batches 1–103 merged at `44af66385`; batches 1–102 merged at `5d4e4e79c`; batches 1–101 merged at `80409d213`; batches 1–100 merged at `dca1e77e6`; batches 1–99 merged at `24bbb36f0`; batches 1–98 merged at `bec27168b`; batches 1–97 merged at `756aa264e`; batches 1–96 merged at `643df4018`; batches 1–95 merged at `94b454ebd`; batches 1–94 merged at `682ce6525`; batches 1–93 merged at `bf549b207`; batches 1–92 merged at `2375ee9b1`; batches 1–91 merged at `b1324c4f4`; batches 1–90 merged at `5d52a232d`; batches 1–89 merged at `393004369`; batches 1–88 merged at `ebcfc118a`; batches 1–87 merged at `ea9e06d54`; batches 1–86 merged at `281b83d12`; batches 1–85 merged at `37adf5bd9`; batches 1–84 merged at `fcf347155`; batches 1–83 merged at `51935757c`; batches 1–82 merged at `63fd6ed5e`; batches 1–81 merged at `9cde139c5`; batches 1–80 merged at `435923be9`; batches 1–79 merged at `b7c8160eb`; batches 1–78 merged at `650770afb`; batches 1–77 merged at `3c5d73002`; batches 1–76 merged at `c1747cf43`; batches 1–75 merged at
+  (batches 1–107 merged at `d3372a47f`; batches 1–106 merged at `2224be789`; batches 1–105 merged at `f4a91e535`; batches 1–104 merged at `43819186e`; batches 1–103 merged at `44af66385`; batches 1–102 merged at `5d4e4e79c`; batches 1–101 merged at `80409d213`; batches 1–100 merged at `dca1e77e6`; batches 1–99 merged at `24bbb36f0`; batches 1–98 merged at `bec27168b`; batches 1–97 merged at `756aa264e`; batches 1–96 merged at `643df4018`; batches 1–95 merged at `94b454ebd`; batches 1–94 merged at `682ce6525`; batches 1–93 merged at `bf549b207`; batches 1–92 merged at `2375ee9b1`; batches 1–91 merged at `b1324c4f4`; batches 1–90 merged at `5d52a232d`; batches 1–89 merged at `393004369`; batches 1–88 merged at `ebcfc118a`; batches 1–87 merged at `ea9e06d54`; batches 1–86 merged at `281b83d12`; batches 1–85 merged at `37adf5bd9`; batches 1–84 merged at `fcf347155`; batches 1–83 merged at `51935757c`; batches 1–82 merged at `63fd6ed5e`; batches 1–81 merged at `9cde139c5`; batches 1–80 merged at `435923be9`; batches 1–79 merged at `b7c8160eb`; batches 1–78 merged at `650770afb`; batches 1–77 merged at `3c5d73002`; batches 1–76 merged at `c1747cf43`; batches 1–75 merged at
   `f3e50793a` was the delivered ZIP head; batch 23 seam `d16ddb54`,
   hang fix `7e9753a6`, batch 25 `d058663a` tiny-model anti-loop
   snake fix + auth-first shortcut gate, batches 26–76 A–G depth

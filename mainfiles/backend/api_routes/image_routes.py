@@ -58,7 +58,7 @@ from ..media_store import load_media_attachment, save_media_file
 
 def _require_image_gen() -> None:
     if not is_enabled("image_gen"):
-        raise HTTPException(status_code=404, detail="Image generation is not enabled")
+        raise HTTPException(status_code=404, detail="Image making is turned off in this Sangam. Turn on Image generation in Settings, then try again. Nothing was made.")
 
 
 class LoRAIn(BaseModel):
@@ -581,9 +581,11 @@ async def build_mask_endpoint(payload: MaskIn):
         # the re-encode of the feathered PNG joins them in the
         # worker — it stayed on the loop (8 MiB measured ~52 ms).
         try:
-            raw = base64.b64decode(payload.mask_b64, validate=False)
+            raw = base64.b64decode("".join(payload.mask_b64.split()), validate=True)
         except Exception as exc:  # noqa: BLE001
-            raise HTTPException(status_code=422, detail="mask_b64 is not valid base64") from exc
+            raise HTTPException(status_code=422, detail="That mask picture could not be read. Paint the mask again, then try once more. Nothing was made.") from exc
+        if not raw:
+            raise HTTPException(status_code=422, detail="Choose a mask picture first. Nothing was made.")
         from ..image_ops import feather_mask
 
         feathered = feather_mask(raw, radius=payload.feather_radius)
@@ -599,13 +601,31 @@ async def build_mask_endpoint(payload: MaskIn):
 
 # ------------------------------------------------------------ Batch 7 ops
 
+_IMAGE_FIELD_WORDS = {
+    "image_b64": "an image",
+    "mask_b64": "a mask picture",
+    "other_b64": "a second image",
+    "references_b64": "each reference image",
+}
+
+
 def _decode_b64(value: str | None, field: str) -> bytes:
-    if not value:
-        raise HTTPException(status_code=422, detail=f"{field} (base64 image) is required")
+    # P51B108-F: validate=False silently dropped every bad
+    # character, so "!!!" decoded to empty bytes and the op then
+    # failed later (or described nothing) instead of saying the
+    # picture could not be read. Whitespace stays tolerated
+    # (wrapped encodings); anything else unreadable is plain.
+    words = _IMAGE_FIELD_WORDS.get(field, "an image")
+    cleaned = "".join(value.split()) if value else ""
+    if not cleaned:
+        raise HTTPException(status_code=422, detail=f"Choose {words} first. Nothing was made.")
     try:
-        return base64.b64decode(value, validate=False)
+        data = base64.b64decode(cleaned, validate=True)
     except Exception as exc:  # noqa: BLE001
-        raise HTTPException(status_code=422, detail=f"{field} is not valid base64") from exc
+        raise HTTPException(status_code=422, detail=f"That picture could not be read. Choose {words} again, then try once more. Nothing was made.") from exc
+    if not data:
+        raise HTTPException(status_code=422, detail=f"Choose {words} first. Nothing was made.")
+    return data
 
 
 async def _decode_b64_async(value: str | None, field: str) -> bytes:
@@ -747,7 +767,7 @@ async def inpaint_image_endpoint(payload: ImageOpIn, current_user=Depends(get_cu
     img = await _decode_b64_async(payload.image_b64, "image_b64")
     mask = (await _decode_b64_async(payload.mask_b64, "mask_b64")
             if payload.mask_b64 else None)
-    if not payload.prompt:
+    if not (payload.prompt or "").strip():
         raise HTTPException(status_code=422, detail="Describe what to fill in first.")
     if mask is None:
         raise HTTPException(status_code=422, detail=(
@@ -768,7 +788,7 @@ async def outpaint_image_endpoint(payload: ImageOpIn, current_user=Depends(get_c
     img = await _decode_b64_async(payload.image_b64, "image_b64")
     mask = (await _decode_b64_async(payload.mask_b64, "mask_b64")
             if payload.mask_b64 else None)
-    if not payload.prompt:
+    if not (payload.prompt or "").strip():
         raise HTTPException(status_code=422, detail="Describe what to add around it first.")
     spend = _engine_spend_or_422("Outpaint", "edits", "edit", "outpaint")
     return await _op_once(
@@ -783,7 +803,7 @@ async def outpaint_image_endpoint(payload: ImageOpIn, current_user=Depends(get_c
 async def image_prompt_endpoint(payload: ImageOpIn, current_user=Depends(get_current_user)):
     _require_image_gen()
     img = await _decode_b64_async(payload.image_b64, "image_b64")
-    if not payload.prompt:
+    if not (payload.prompt or "").strip():
         raise HTTPException(status_code=422, detail="Describe the image first.")
     refs = [await _decode_b64_async(r, "references_b64")
             for r in payload.references_b64]
