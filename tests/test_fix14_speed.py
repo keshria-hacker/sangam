@@ -246,10 +246,12 @@ def test_pixel_slice_and_profile_cleanup_off_event_loop(
     import backend.ingest_url as iu
     monkeypatch.setattr(ba, "run_browser_actions",
                         lambda *a, **k: fake_driver(*a, **k))
-    monkeypatch.setattr(
-        iu, "resolve_url",
-        lambda url: SimpleNamespace(host="example.com",
-                                    addresses=["93.184.216.34"]))
+    def fake_resolve(url, *, allow_private=False):
+        # Pixel render is public-only: never opt into LAN targets.
+        assert allow_private is False
+        return SimpleNamespace(host="example.com",
+                               addresses=["93.184.216.34"])
+    monkeypatch.setattr(iu, "resolve_url", fake_resolve)
     main_thread = threading.get_ident()
     out = asyncio.run(pr.render_page_tiles("https://example.com/"))
     assert out["tiles"] and out["page_height"] == 2000
