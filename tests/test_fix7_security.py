@@ -232,8 +232,11 @@ def test_benchmark_list_shows_only_own_runs(tmp_path, monkeypatch):
     asyncio.run(_seed())
     r = client.get("/api/models/benchmarks", headers=_headers(auth))
     assert r.status_code == 200, r.text
-    prompts = [b["prompt"] for b in r.json()["benchmarks"]]
-    assert prompts == ["my words"]
+    # FIX41-C: the light list omits prompt entirely; owner scope
+    # is pinned by id — only my run is listed.
+    rows = r.json()["benchmarks"]
+    assert [b["id"] for b in rows] == ["b-mine"]
+    assert all("prompt" not in b for b in rows)
 
 
 # ------------------------------------------------ attachment cache headers

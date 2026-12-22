@@ -460,7 +460,9 @@ def test_stt_custom_words_validated_before_transcription():
         encoding="utf-8")
     block = src[src.index("async def speech_to_text"):]
     block = block[:block.index("async def create_voice_note")]
-    assert block.index("parse_custom_words") < block.index("transcribe("), block
+    # STT now goes through transcribe_dictation (English-translate
+    # capable); your-words still parse before any transcription.
+    assert block.index("parse_custom_words") < block.index("transcribe_dictation("), block
 
 
 def test_sensitive_tool_name_normalised():
