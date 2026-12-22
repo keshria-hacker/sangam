@@ -230,8 +230,10 @@ export function initNotifications() {
     if (hadFocus) restoreFocus();
   };
   const restoreFocus = () => {
-    const bell = bells.find((b) => b.offsetParent !== null) || bells[0];
-    bell?.focus();
+    // P51B124-H: on desktop the bell is hidden; focusing it (or
+    // nothing) stranded keyboard focus. Land on the Chat tab.
+    const bell = bells.find((b) => b.checkVisibility());
+    (bell || document.getElementById('mainTab'))?.focus();
   };
   const toggle = () => {
     const willOpen = panel.hidden;
@@ -295,5 +297,8 @@ export function openNotificationsPanel() {
   if (!panel) return;
   panel.hidden = false;
   setExpanded(true);
+  // P51B124-H: opened from Ctrl+P, focus stayed on the Chat tab
+  // behind the panel; move it to the panel's Close button.
+  panel.querySelector('[data-notifications-close]')?.focus();
   void loadNotifications(panel);
 }
