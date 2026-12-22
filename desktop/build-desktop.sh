@@ -14,6 +14,20 @@ cd "$(dirname "$0")/.."
 # after pip install, so an early failure (wrong Python, pip error)
 # left an interrupted build's preserved data hidden in
 # dist/.sangam-preserved with no message and no restore.
+# P51B107-D parity with the Windows build (P51B98-D): one build
+# of this folder at a time. Two Linux builds raced over dist,
+# venv-desktop and the set-aside data, and the second build's
+# EXIT trap could restore data under the first. flock is
+# released by the kernel when this process ends, even if killed.
+if command -v flock >/dev/null 2>&1; then
+  LOCK_FILE="${TMPDIR:-/tmp}/sangam-desktop-build-$(printf %s "$PWD" | cksum | awk '{print $1}').lock"
+  exec 9>"$LOCK_FILE"
+  if ! flock -n 9; then
+    echo "BUILD STOPPED: Sangam is already being built from this folder in another window."
+    echo "Nothing was built or changed by this window. Wait for the other build to say Done or BUILD FAILED, then run this again if you still need to."
+    exit 1
+  fi
+fi
 PRESERVE_DIR="dist/.sangam-preserved"
 restore_user_data() {
   local failed=0
@@ -140,7 +154,7 @@ venv-desktop/bin/python -m PyInstaller --noconfirm --clean desktop/Sangam.spec
 
 # PyInstaller saying "done" is not proof (same rule as the Windows
 # build): the app must really be in dist, freshly built, complete.
-if [ ! -x dist/Sangam/Sangam ]; then
+if [ ! -x dist/Sangam/Sangam ] || [ ! -s dist/Sangam/Sangam ]; then
   echo "BUILD FAILED: dist/Sangam/Sangam was not created. The log above shows where packaging stopped."
   exit 1
 fi
@@ -153,15 +167,35 @@ fi
 # "built" fine and broke on first open.
 for needed in dist/Sangam/_internal/frontend/index.html \
               dist/Sangam/_internal/frontend/assets/logo.png \
+              dist/Sangam/_internal/frontend/assets/logo-dark.png \
+              dist/Sangam/_internal/frontend/assets/icon-192.png \
               dist/Sangam/_internal/frontend/assets/icon-512.png \
+              dist/Sangam/_internal/frontend/manifest.json \
+              dist/Sangam/_internal/frontend/css/style.css \
+              dist/Sangam/_internal/frontend/css/surfaces.css \
+              dist/Sangam/_internal/frontend/assets/fonts/fonts.css \
+              dist/Sangam/_internal/frontend/assets/fonts/Inter-400-latin.woff2 \
+              dist/Sangam/_internal/frontend/assets/fonts/Sora-400-latin.woff2 \
+              dist/Sangam/_internal/frontend/assets/fontawesome/css-subset.min.css \
+              dist/Sangam/_internal/frontend/assets/fontawesome/webfonts/fa-solid-900-subset.woff2 \
+              dist/Sangam/_internal/frontend/js/app.js \
+              dist/Sangam/_internal/frontend/js/vendor/marked.min.js \
+              dist/Sangam/_internal/frontend/js/vendor/purify.min.js \
+              dist/Sangam/_internal/frontend/js/vendor/highlight/github-dark.min.css \
+              dist/Sangam/_internal/config/providers.yaml \
               dist/Sangam/_internal/Sangam.ico \
+              dist/Sangam/_internal/backend/browser_driver.mjs \
+              dist/Sangam/_internal/backend/render_snapshot.js \
               dist/Sangam/_internal/backend/teams/personas/divisions.json \
               dist/Sangam/_internal/backend/setup_presets/coder.json \
               dist/Sangam/_internal/backend/skills/packs/engineering/pack.yaml \
               dist/Sangam/_internal/backend/skills/template-skill/SKILL.md \
               dist/Sangam/_internal/backend/response_quality/common_words.txt; do
-  if [ ! -f "$needed" ]; then
-    echo "BUILD FAILED: dist/Sangam is incomplete (missing $needed)."
+  # -s, not -f (Windows parity): a zero-byte piece means
+  # packaging stopped while writing it, and --check (which
+  # never loads the page) can still pass over an empty app.js.
+  if [ ! -s "$needed" ]; then
+    echo "BUILD FAILED: dist/Sangam is incomplete (missing or empty $needed)."
     exit 1
   fi
 done

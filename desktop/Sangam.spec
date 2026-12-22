@@ -32,6 +32,12 @@ IS_WINDOWS = sys.platform.startswith("win")
 # Fail at the start, in plain words, if the folders the app needs
 # are missing — not halfway through packaging with a traceback.
 for _needed in (MAINFILES / "frontend", MAINFILES / "config",
+                MAINFILES / "frontend" / "index.html",
+                MAINFILES / "frontend" / "js" / "app.js",
+                MAINFILES / "frontend" / "css" / "style.css",
+                MAINFILES / "config" / "providers.yaml",
+                MAINFILES / "backend" / "browser_driver.mjs",
+                MAINFILES / "backend" / "render_snapshot.js",
                 ROOT / "desktop" / "sangam_desktop.py"):
     if not _needed.exists():
         raise SystemExit(
@@ -319,8 +325,16 @@ datas += _tree_datas(_BACKEND / "response_quality",
                      "backend/response_quality", allowed_exts={"txt"})
 for _single in ("browser_driver.mjs", "render_snapshot.js"):
     _path = _BACKEND / _single
-    if _path.is_file() and not _path.is_symlink():
-        datas.append((str(_path), "backend"))
+    # P51B107-D: missing/empty/linked driver used to be skipped
+    # silently, so the build said Done and the frozen browser/
+    # render features were dead. The pre-check above already
+    # refuses a missing file; empty/linked is refused here.
+    if not _path.is_file() or _path.is_symlink() or _path.stat().st_size == 0:
+        raise SystemExit(
+            f"Sangam build stopped: {_path} is missing, empty, or a "
+            "link. Unzip the full Sangam folder again, then rebuild."
+        )
+    datas.append((str(_path), "backend"))
 
 # Dynamic-import heavy libraries Sangam uses. collect_submodules is
 # used where providers/plugins load by name at runtime; missing one
