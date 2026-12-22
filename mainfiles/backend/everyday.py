@@ -1794,8 +1794,9 @@ def _units(text: str) -> dict:  # noqa: PLR0912 — unit-kind table
     if src_raw in _TEMP_ALIASES or dst_raw in _TEMP_ALIASES:
         if src_raw not in _TEMP_ALIASES or dst_raw not in _TEMP_ALIASES:
             raise EverydayError(
-                "Temperature only converts to temperature "
-                "(c, f or k).")
+                "Temperature only converts to another "
+                "temperature. Choose Celsius, Fahrenheit or "
+                "kelvin for both units.")
         src, dst = _TEMP_ALIASES[src_raw], _TEMP_ALIASES[dst_raw]
         celsius = {"c": value, "f": (value - 32) * 5 / 9,
                    "k": value - 273.15}[src]
@@ -1816,17 +1817,18 @@ def _units(text: str) -> dict:  # noqa: PLR0912 — unit-kind table
         src = _UNIT_ALIASES.get(src_raw)
         dst = _UNIT_ALIASES.get(dst_raw)
         if src is None or dst is None:
-            unknown = src_raw if src is None else dst_raw
+            # P51B114-A: never echo the typed unit back.
             raise EverydayError(
-                f"Sangam does not know the unit \"{unknown}\" yet. "
-                "It knows length, weight, temperature, volume, "
-                "area, data, speed and time units — like km, "
-                "miles, kg, quintal, litres, acres, cent, gb, "
-                "gib, mph, hours.")
+                "Sangam does not know that unit yet. It knows "
+                "length, weight, temperature, volume, area, "
+                "data, speed and time units — like kilometres, "
+                "miles, kilograms, quintals, litres, acres, "
+                "gigabytes, miles per hour and hours.")
         if src[0] != dst[0]:
             raise EverydayError(
-                f"{src[1]} is {src[0]} and {dst[1]} is {dst[0]} — "
-                "those cannot convert into each other.")
+                "Those units measure different things — one is "
+                f"{src[0]} and the other is {dst[0]}. Choose "
+                "two units that measure the same thing.")
         kind = src[0]
         result = value * src[2] / dst[2]
         src, dst = src[1], dst[1]

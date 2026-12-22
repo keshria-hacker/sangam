@@ -37,22 +37,38 @@ def _calculate(node: ast.AST, source: str) -> Fraction:
     if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Pow):
         exponent = _calculate(node.right, source)
         if exponent.denominator != 1 or abs(exponent.numerator) > _MAX_EXPONENT:
-            raise ValueError("Use an integer exponent between -100 and 100.")
+            raise ValueError(
+                "Powers need a whole number between -100 and "
+                "100, like 2 ** 10.")
         return _calculate(node.left, source) ** exponent.numerator
-    raise ValueError("Use decimal numbers, parentheses, and +, -, *, /, **, or %.")
+    raise ValueError(
+        "Use numbers, brackets, and +, -, *, /, ** or % "
+        "in the calculation.")
 
 
 def calculate_arithmetic(expression: str) -> dict[str, str]:
-    source = expression.strip()
-    if len(source) > 160 or not re.fullmatch(r"[0-9.+*/() \t%\-]+", source):
-        raise ValueError("Enter at most 160 characters of ordinary arithmetic.")
+    source = expression.strip() if isinstance(expression, str) else ""
+    # P51B114-A: plain sentences; empty/letters and too-long
+    # are different problems and now say so, with no echo.
+    if len(source) > 160:
+        raise ValueError(
+            "That calculation is too long. Keep it to at most "
+            "160 characters.")
+    if not source or not re.fullmatch(r"[0-9.+*/() \t%\-]+", source):
+        raise ValueError(
+            "Write a calculation with numbers and +, -, *, / "
+            "or brackets, like 2 + 3.")
     try:
         parsed = ast.parse(source, mode="eval")
         value = _calculate(parsed.body, source)
     except SyntaxError as error:
-        raise ValueError("Enter a valid arithmetic expression.") from error
+        raise ValueError(
+            "That calculation could not be read. Check it "
+            "and try again, like 2 + 3.") from error
     except ZeroDivisionError as error:
-        raise ValueError("Division by zero is undefined.") from error
+        raise ValueError(
+            "You cannot divide by zero. Check the "
+            "calculation and try again.") from error
     return {"expression": source, "exact_result": str(value)}
 
 

@@ -216,38 +216,53 @@ def convert_unit(value: float, from_unit: str, to_unit: str) -> float:
     # FIX22-BACKEND: Infinity/NaN in (or an overflowing result
     # like 1e308 km -> mm) reached JSON rendering and 500'd;
     # -500 C converted to a negative Kelvin. Plain refusals.
-    if isinstance(value, bool) or not math.isfinite(value):
-        raise ValueError("enter a number to convert")
+    # P51B114-A: plain sentences, no echo of the typed unit,
+    # no field names or stored kind codes ("mass").
+    if isinstance(value, bool) or not isinstance(value, (int, float)) \
+            or not math.isfinite(value):
+        raise ValueError("Enter a number to convert.")
     def _unit(raw: str) -> str:
         text = " ".join(str(raw or "").strip().lower()
                         .replace("-", " ").split()).rstrip(".")
         return _UNIT_ALIASES.get(text, text)
 
     src, dst = _unit(from_unit), _unit(to_unit)
+    if not src or not dst:
+        raise ValueError(
+            "Choose both units first — for example, kilometres "
+            "to miles or kilograms to pounds.")
     if src in _TEMP_UNITS or dst in _TEMP_UNITS:
         if src not in _TEMP_UNITS or dst not in _TEMP_UNITS:
-            raise ValueError("temperature only converts to temperature")
+            raise ValueError(
+                "Temperature only converts to another "
+                "temperature. Choose Celsius, Fahrenheit or "
+                "kelvin for both units.")
         celsius = {"c": value, "f": (value - 32) * 5 / 9,
                    "k": value - 273.15}[src]
         if celsius < -273.15:
             raise ValueError(
-                "that is below absolute zero (-273.15 C) — "
-                "check the temperature")
+                "That temperature is colder than absolute zero, "
+                "the coldest possible. Check the number and "
+                "try again.")
         result = {"c": celsius, "f": celsius * 9 / 5 + 32,
                   "k": celsius + 273.15}[dst]
     else:
         if src not in _UNITS or dst not in _UNITS:
-            bad = from_unit if src not in _UNITS else to_unit
             raise ValueError(
-                f"“{str(bad).strip()[:32]}” is not a unit Sangam "
-                "knows — try km, mile, kg, pound, litre or "
-                "celsius.")
+                "Sangam does not know that unit yet. Try a unit "
+                "like kilometres, miles, kilograms, pounds, "
+                "litres or degrees Celsius.")
         if _UNITS[src][0] != _UNITS[dst][0]:
+            kind_words = {"mass": "weight"}
+            first = kind_words.get(_UNITS[src][0], _UNITS[src][0])
+            second = kind_words.get(_UNITS[dst][0], _UNITS[dst][0])
             raise ValueError(
-                f"Those measure different things ({_UNITS[src][0]} "
-                f"and {_UNITS[dst][0]}) — pick two units of the "
-                "same kind.")
+                "Those units measure different things — one is "
+                f"{first} and the other is {second}. Choose two "
+                "units that measure the same thing.")
         result = value * _UNITS[src][1] / _UNITS[dst][1]
     if not math.isfinite(result):
-        raise ValueError("that conversion is too large to show")
+        raise ValueError(
+            "That conversion gives a number too large to show. "
+            "Try a smaller number.")
     return result

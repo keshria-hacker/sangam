@@ -7,8 +7,10 @@ connected accounts, no live feeds, no purchases.
 """
 from __future__ import annotations
 
+import math
 from datetime import UTC, datetime
 from types import SimpleNamespace
+from typing import Any
 
 from fastapi import Depends, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -377,7 +379,10 @@ async def notify_due_reminders(db: AsyncSession = Depends(get_db),
 
 
 class CalcIn(BaseModel):
-    expression: str = Field(min_length=1, max_length=200)
+    # P51B114-A: loose on purpose — the handler refuses in
+    # plain sentences, never field-name validation words
+    # ("Expression is too short...").
+    expression: Any = None
 
 
 @router.post("/life/calculate")
@@ -385,6 +390,16 @@ async def life_calculate(payload: CalcIn, user=Depends(get_current_user)):
     """Safe calculator: the workflow restricted-expression evaluator."""
     from ..workflows import WorkflowError, eval_code_expression
 
+    if not isinstance(payload.expression, str) \
+            or not payload.expression.strip():
+        raise HTTPException(
+            status_code=422,
+            detail="Write a calculation first, like 2 + 3.")
+    if len(payload.expression) > 200:
+        raise HTTPException(
+            status_code=422,
+            detail="That calculation is too long. "
+                   "Keep it to at most 200 characters.")
     try:
         result = eval_code_expression(payload.expression, {})
     except (WorkflowError, ZeroDivisionError, OverflowError, ValueError) as exc:
@@ -398,18 +413,46 @@ async def life_calculate(payload: CalcIn, user=Depends(get_current_user)):
 
 
 class ConvertIn(BaseModel):
-    value: float
-    # P51B20-B: full unit names ("kilometre", "fahrenheit")
-    # are longer than the old 8-char abbreviation cap.
-    from_unit: str = Field(min_length=1, max_length=32)
-    to_unit: str = Field(min_length=1, max_length=32)
+    # P51B114-A: loose on purpose (see CalcIn) — plain
+    # sentences from the handler, no field names, no echo;
+    # true/false is not a number to convert (it used to
+    # slip through as 1). Full unit names ("kilometre",
+    # "fahrenheit", P51B20-B) stay welcome up to 32 letters.
+    value: Any = None
+    from_unit: Any = None
+    to_unit: Any = None
 
 
 @router.post("/life/convert")
 async def life_convert(payload: ConvertIn, user=Depends(get_current_user)):
+    value = payload.value
+    if isinstance(value, str):
+        try:
+            value = float(value.strip())
+        except ValueError:
+            value = None
+    if isinstance(value, bool) or not isinstance(value, (int, float)) \
+            or not math.isfinite(value):
+        raise HTTPException(status_code=422,
+                            detail="Enter a number to convert.")
+    for unit in (payload.from_unit, payload.to_unit):
+        if not isinstance(unit, str) or not unit.strip():
+            raise HTTPException(
+                status_code=422,
+                detail="Choose both units first — for example, "
+                       "kilometres to miles or kilograms to "
+                       "pounds.")
+        if len(unit.strip()) > 32:
+            raise HTTPException(
+                status_code=422,
+                detail="That unit name is too long. Use a short "
+                       "unit name like kilometres, miles or "
+                       "kilograms.")
     try:
-        result = convert_unit(payload.value, payload.from_unit, payload.to_unit)
+        result = convert_unit(float(value), payload.from_unit,
+                              payload.to_unit)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    return {"value": payload.value, "from_unit": payload.from_unit.lower(),
+    return {"value": float(value),
+            "from_unit": payload.from_unit.lower(),
             "to_unit": payload.to_unit.lower(), "result": result}

@@ -39,7 +39,7 @@ async def test_registered_calculator_returns_result_and_reports_errors():
         ))
         assert result.is_error is error
         if error:
-            assert "Division by zero" in result.content
+            assert "cannot divide by zero" in result.content
         else:
             assert result.data == {"expression": expression, "exact_result": "3"}
 

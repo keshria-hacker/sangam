@@ -97,7 +97,8 @@ def test_natural_dates_units_colours_plainly():
     assert out["transfers"] == [
         {"from": "Ravi", "to": "Asha", "amount": 50.0}]
 
-    # Full unit names; unknown units named plainly.
+    # Full unit names; unknown units refused plainly with
+    # no echo of the typed unit (P51B114-A).
     assert abs(convert_unit(1, "mile", "kilometre")
                - 1.609344) < 1e-9
     assert convert_unit(100, "celsius", "fahrenheit") == 212
@@ -106,7 +107,7 @@ def test_natural_dates_units_colours_plainly():
     try:
         convert_unit(1, "blork", "km")
     except ValueError as exc:
-        assert "blork" in str(exc) and "known:" not in str(exc)
+        assert "blork" not in str(exc) and "known:" not in str(exc)
     else:
         raise AssertionError("blork")
 
