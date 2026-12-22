@@ -1,9 +1,19 @@
 # Sangam — complete handover
 
 Written 2026-12-20 (Phase 51 batch 18, agent F); updated batches
-19–22 (agent F), swarm H, batches 26–119 (agent F)
-at base HEAD `c5b8ae14f` (branch `integration/full-program`,
-3,990 commits, batches 1–118 merged, all 6 lanes
+19–22 (agent F), swarm H, batches 26–121 (agent F)
+at base HEAD `4faeaf439` (branch `integration/full-program`,
+4,012 commits, batches 1–120 merged, 6 lanes
+(A/B/C/D/H/I, F/G blocked awaiting owner yes) incl.
+provider-error plain, usability/cosmetic measured
+probes and first-load pin 450,547/455,000
+(4,453 headroom);
+batch 119 seam was `d797f086e`, 4,000 commits,
+batches 1–119 merged, 5 lanes (A/C/D/F/G, B blocked)
+incl. sheet garbage-CSV refusal and fix-series
+chunk 5, first-load 450,245/455,000 (4,755 headroom);
+batch 118 seam was `c5b8ae14f`, 3,990 commits,
+batches 1–118 merged, all 6 lanes
 (A/B/C/D/F/G) incl. first-load reclaim,
 chat/voice twins, Thinking/streaming probe,
 titlebar plain truth, media/image/audio plain
@@ -154,6 +164,21 @@ ZIP delivered 2026-12-21 ~21:51 IST; owner testing until
 from 18:00 IST; the earlier gate was NO ZIP until near deadline
 after proof — that gate is superseded by the delivery, not
 deleted from history). No push without his fresh word.
+Batch 120: 6 lanes (A/B/C/D/H/I) merged, F/G
+blocked awaiting owner yes (zero edits); provider
+error plain, chat/voice twins (96 answered),
+Design probe 29/29, backup/export/import
+validate-first, usability probe 25/25, cosmetic
+probe 42/42; docs 1,094 MD 0 duplicates (batch
+121-F re-audit at base HEAD `4faeaf439`; 1,095
+after batch 121-F record), 1,572 test files,
+first-load 450,547/455,000 (4,453 headroom).
+Batch 119: 5 lanes (A/C/D/F/G) merged, B blocked;
+continuation join parity, code/Run/Analyze probe
+30/30, installer truth, sheet garbage CSV refused,
+fix-series chunk 5 (163 passed, 169/269 remain),
+tabs 368, journeys 14/14, first-load
+450,245/455,000 (4,755 headroom).
 Batch 118: all 6 lanes (A/B/C/D/F/G) merged;
 first-load reclaim 454,405 → 450,245 (4,875
 headroom), chat/voice twins (120 probed, 96

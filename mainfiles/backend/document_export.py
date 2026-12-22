@@ -43,6 +43,41 @@ class DocumentExportError(ValueError):
     """Caller-actionable export failure (routes map to 422)."""
 
 
+_DAMAGED = ("This document could not be read for export. It holds "
+            "damaged characters. Fix it in the document, then "
+            "export again.")
+_SURROGATE_RE = re.compile(r"[\ud800-\udfff]")
+_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
+
+
+def _check_text(value, what: str) -> str:
+    """P51B121-F: wrong-type / damaged text refused plainly, no echo.
+
+    The API already answers "Content must be text." for a wrong
+    JSON type and refuses lone surrogates before storage, but the
+    exporter itself crashed raw (AttributeError /
+    UnicodeEncodeError) on both. A title is bounded like a stored
+    artifact title (200) with control characters removed, so a
+    huge inline title cannot bloat the exported file.
+    """
+    if value is None:
+        return ""
+    if not isinstance(value, str):
+        raise DocumentExportError(f"{what} must be text.")
+    if _SURROGATE_RE.search(value):
+        raise DocumentExportError(_DAMAGED)
+    return value
+
+
+def _clean_title(title) -> str:
+    cleaned = _CONTROL_RE.sub("", _check_text(title, "Title"))
+    return cleaned.strip()[:200].strip() or "Untitled"
+
+
+def _visible(text: str) -> bool:
+    return bool(_CONTROL_RE.sub("", text or "").strip())
+
+
 @dataclass
 class ExportResult:
     data: bytes
@@ -464,10 +499,10 @@ def _sheet_has_content(wb: dict) -> bool:
                     return True
                 continue
             value = cell.get("v")
-            if value is not None and str(value).strip():
+            if value is not None and _visible(str(value)):
                 return True
-            if str(cell.get("note") or "").strip() \
-                    or str(cell.get("link") or "").strip():
+            if _visible(str(cell.get("note") or "")) \
+                    or _visible(str(cell.get("link") or "")):
                 return True
     return False
 
@@ -476,11 +511,11 @@ def _deck_has_content(deck: dict) -> bool:
     """True when a deck holds words, a picture, a shape, a filled
     table or speaker notes on any slide (P51B106-F)."""
     for slide in deck.get("slides") or []:
-        if str(slide.get("notes") or "").strip():
+        if _visible(str(slide.get("notes") or "")):
             return True
         for block in slide.get("blocks") or []:
             kind = block.get("kind")
-            if kind == "text" and str(block.get("text") or "").strip():
+            if kind == "text" and _visible(str(block.get("text") or "")):
                 return True
             if kind == "image" and str(block.get("src") or "").strip():
                 return True
@@ -712,7 +747,7 @@ def _tracked_line(line: str) -> tuple[str | None, str]:
     return None, _clean_inline(stripped.lstrip("> "))
 
 
-def export_tracked_docx(title: str, old: str, new: str) -> ExportResult:  # noqa: PLR0912,PLR0915 — one branch per change kind
+def _export_tracked_docx(title: str, old: str, new: str) -> ExportResult:  # noqa: PLR0912,PLR0915 — one branch per change kind
     """Word file with real tracked changes (P15-OFFICE): added text in
     w:ins, removed text in w:del/w:delText, so Word's own Accept/Reject
     works on it. Line-based like the in-app review; tables and code are
@@ -731,8 +766,10 @@ def export_tracked_docx(title: str, old: str, new: str) -> ExportResult:  # noqa
         word_segments,
     )
 
-    title = (title or "Untitled").strip() or "Untitled"
-    if not (old or "").strip() and not (new or "").strip():
+    title = _clean_title(title)
+    old = _check_text(old, "Content")
+    new = _check_text(new, "Content")
+    if not _visible(old) and not _visible(new):
         raise DocumentExportError(
             "There is nothing to export yet — write something first.")
     try:
@@ -2734,9 +2771,10 @@ def _deck_to_odp(title: str, deck: dict) -> tuple[bytes, str]:
     return builder.finish(xml_safe(title), pages, bg), _odp_note(builder)
 
 
-def export_document(title: str, content: str, artifact_type: str,  # noqa: PLR0912,PLR0915 — one branch per format
+def _export_document(title: str, content: str, artifact_type: str,  # noqa: PLR0912,PLR0915 — one branch per format
                     fmt: str) -> ExportResult:
-    fmt = (fmt or "").strip().lower().lstrip(".")
+    fmt = _check_text(fmt, "Format").strip().lower().lstrip(".")
+    content = _check_text(content, "Content")
     if fmt not in FORMATS:
         # P51B106-F: plain words, and never echo the asked-for
         # format back unbounded into the user's toast.
@@ -2769,10 +2807,14 @@ def export_document(title: str, content: str, artifact_type: str,  # noqa: PLR09
             raise DocumentExportError(
                 "There is nothing to export yet — type something in "
                 "a cell first.")
-    if deck is None and artifact_type in ("doc", "spec", "slides") \
-            and not re.sub(r"[\s#>*\-_|`~=+]+", "", content):
+    if deck is None and artifact_type != "sheet" \
+            and not re.sub(r"[\s#>*\-_|`~=+\x00-\x1f\x7f]+", "", content):
         # Separators/headings alone ("---", "# ") exported a blank
         # page, or slides inventing a placeholder "Title".
+        # P51B121-F: the same blank success held for code/html/
+        # diagram/chart/design/react/figure (0-byte text file) and
+        # for control-character-only content; a sheet cell holding
+        # "---" is a real cell value and still exports.
         raise DocumentExportError(
             "There is nothing to export yet — add words or a picture "
             "to a slide first."
@@ -2781,7 +2823,7 @@ def export_document(title: str, content: str, artifact_type: str,  # noqa: PLR09
     cap = MAX_DECK_EXPORT_CHARS if deck else MAX_EXPORT_CHARS
     if len(content) > cap:
         raise DocumentExportError("This document is too large to export in one file.")
-    title = (title or "Untitled").strip() or "Untitled"
+    title = _clean_title(title)
     note = ""
     if fmt == "handout":
         if artifact_type != "slides":
@@ -2908,3 +2950,25 @@ def export_document(title: str, content: str, artifact_type: str,  # noqa: PLR09
                         "everything.")
     return ExportResult(data=data, filename=_safe_name(title, fmt),
                         media_type=_MEDIA[fmt], note=note)
+
+
+def export_document(title: str, content: str, artifact_type: str,
+                    fmt: str) -> ExportResult:
+    """Export, with damaged structured text refused plainly.
+
+    P51B121-F: a lone surrogate hiding inside sheet/deck JSON
+    (escaped in the stored text, real after parsing) crashed the
+    text/CSV/HTML/Word writers raw; it is the same plain damaged
+    refusal as a surrogate in plain content, never an echo.
+    """
+    try:
+        return _export_document(title, content, artifact_type, fmt)
+    except UnicodeEncodeError as exc:
+        raise DocumentExportError(_DAMAGED) from exc
+
+
+def export_tracked_docx(title: str, old: str, new: str) -> ExportResult:
+    try:
+        return _export_tracked_docx(title, old, new)
+    except UnicodeEncodeError as exc:
+        raise DocumentExportError(_DAMAGED) from exc
