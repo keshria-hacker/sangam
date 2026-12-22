@@ -27,20 +27,27 @@ async def test_budget_stop():
     # Mock _llm_with_tools to simulate token usage
     steps = []
     with patch('backend.code_agent._llm_with_tools', new_callable=AsyncMock) as mock_llm:
-        # Simulate high token usage
-        mock_response = AsyncMock()
-        mock_response.usage = {"total_tokens": 100000}  # High usage
-        mock_llm.return_value = mock_response
+        # Simulate high token usage. The response must be a plain
+        # dict, not an AsyncMock: run_agent reads fields via
+        # _field(), which calls .get() — on an AsyncMock that
+        # creates a coroutine that is never awaited (RuntimeWarning).
+        mock_llm.return_value = {
+            "choices": [],
+            "usage": {"total_tokens": 100000},  # High usage
+        }
 
         # With max_cost_usd=0.01 and high tokens, should stop quickly
         # Note: actual token tracking may vary; this verifies the parameter is accepted
-        try:
-            async for step in run_agent("test", "test-model", None, max_iterations=2, max_cost_usd=0.01):
-                steps.append(step)
-                if len(steps) > 5:
-                    break
-        except Exception:
-            pass  # DB may not be available in unit test
+        async for step in run_agent("test", "test-model", None, max_iterations=2, max_cost_usd=0.01):
+            steps.append(step)
+            if len(steps) > 5:
+                break
+
+    # The empty-choices response stops the run with an honest error
+    # instead of guessing, and the budget parameter was accepted.
+    assert steps, "run_agent yielded no steps"
+    assert steps[-1].kind == "error"
+    assert "empty response" in steps[-1].content
 
     # Verify budget parameter is in the function signature
     import inspect
