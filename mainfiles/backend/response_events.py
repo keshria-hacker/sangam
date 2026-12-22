@@ -6,6 +6,7 @@ should consume these events instead of raw provider payloads.
 """
 from __future__ import annotations
 
+import logging
 import re
 import uuid
 from datetime import UTC, datetime
@@ -16,6 +17,8 @@ from typing import Any
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field
+
+logger = logging.getLogger(__name__)
 
 
 class ResponseEventType(StrEnum):
@@ -1775,6 +1778,99 @@ def _retry_after_seconds(response: httpx.Response | None, provider_error: dict) 
     return None
 
 
+#: P51B120-A: the plain sentence for a provider failure no known
+#: shape matched. The raw provider/internal text is logged
+#: server-side (redacted) and never streamed to the main chat —
+#: a wholly unknown message used to reach the person verbatim
+#: (P51B117-A remaining), paths, ids and all.
+_PLAIN_UNKNOWN_ERROR = (
+    "The model could not answer. Your message is kept — try "
+    "again, or pick another model.")
+
+#: Sangam's own authored sentences that reach ``normalize_error``
+#: as plain ValueError/RuntimeError (chat stream, key pool,
+#: breaker, tool loop, model-id and output-cap guards). Each is
+#: matched by its opening words and rebuilt as the constant on
+#: the right, so nothing after the opening — typed or provider
+#: text — can ride through. Category/retryable are untouched:
+#: these stay UNKNOWN exactly as before, only the words change.
+_PLAIN_AUTHORED_ERRORS = (
+    ("the model stopped sending and did not answer",
+     "The model stopped sending and did not answer. Your "
+     "message is kept — send it again, or pick another model."),
+    ("the provider connection ended before any reply arrived",
+     "The provider connection ended before any reply arrived. "
+     "Your message is kept — send it again."),
+    ("the provider did not return the requested media",
+     "The model did not return the media you asked for. Send "
+     "again, or pick another model."),
+    ("the reply did not contain a supported image or audio",
+     "The reply did not include a picture or sound Sangam can "
+     "show. Send again, or pick another model."),
+    ("the provider returned no continuation text",
+     "The model did not continue the reply. Send again to "
+     "continue, or pick another model."),
+    ("the provider returned no replacement reply",
+     "The model did not write a replacement reply. Try again, "
+     "or pick another model."),
+    ("circuit breaker open",
+     "That model kept failing, so Sangam is pausing it for a "
+     "short while. Wait a moment, or pick another model and "
+     "send again."),
+    ("keys are unavailable for this account",
+     "None of the saved keys for that model can be used right "
+     "now. Re-enable or replace a key in Settings → Models, "
+     "or pick another model."),
+    ("unavailable tool",
+     "The model tried to use something Sangam could not run, "
+     "so this reply stopped. Send again, or pick another model."),
+    ("valid tool continuation",
+     "The model tried to use something Sangam could not run, "
+     "so this reply stopped. Send again, or pick another model."),
+    ("requested a tool that was not offered",
+     "The model tried to use something Sangam could not run, "
+     "so this reply stopped. Send again, or pick another model."),
+    ("unknown provider",
+     "That model could not be found. Pick another model in "
+     "the model box, then send again."),
+    ("invalid model id format",
+     "That model could not be found. Pick another model in "
+     "the model box, then send again."),
+    ("static provider config missing",
+     "That model could not be found. Pick another model in "
+     "the model box, then send again."),
+)
+
+#: Error types whose message Sangam authored for the person
+#: (virtual-model guidance naming their own alias/combo, the
+#: budget refusal, the privacy-filter stop). Matched by type
+#: name + module so this low-level module imports none of them;
+#: classification above still decides category/retryable, only
+#: the authored words are restored over the generic shape text.
+_AUTHORED_ERROR_TYPES = frozenset({
+    ("VirtualModelError", "backend.auto_routing"),
+    ("BudgetExceededError", "backend.budgets"),
+    ("FilterBlockedError", "backend.declarative_ext"),
+})
+
+
+def _plain_unknown_message(msg: str) -> str:
+    """Plain words for an unmatched provider/internal failure."""
+    low = msg.lower()
+    for opening, sentence in _PLAIN_AUTHORED_ERRORS:
+        if opening in low:
+            return sentence
+    cap = re.search(r"supports at most ([\d,]{1,12}) output tokens", low)
+    if cap:
+        return (f"That model can write at most {cap.group(1)} "
+                "tokens in one reply. Lower the reply limit in "
+                "Tune, or pick another model.")
+    if msg.strip():
+        logger.debug("Provider error shown plainly in chat: %s",
+                     msg[:500])
+    return _PLAIN_UNKNOWN_ERROR
+
+
 def normalize_error(  # noqa: PLR0912
     exc: BaseException, provider: str | None = None, model: str | None = None
 ) -> NormalizedError:
@@ -1908,6 +2004,13 @@ def normalize_error(  # noqa: PLR0912
         category = Errteamstegory.INVALID_REQUEST
         msg = ("The provider refused this request as invalid. "
                "Check the model and settings, then try again.")
+    else:
+        # P51B120-A: no known shape matched — the raw provider
+        # or internal text never reaches the main chat (or any
+        # other surface reading this event). Sangam's authored
+        # sentences are rebuilt plainly; the rest is one calm
+        # generic, with the redacted raw text in the server log.
+        msg = _plain_unknown_message(msg)
     if transient_code and category not in {
         Errteamstegory.AUTHENTICATION_ERROR, Errteamstegory.QUOTA_EXCEEDED,
         Errteamstegory.MODEL_NOT_FOUND, Errteamstegory.CONTEXT_LENGTH,
@@ -1925,9 +2028,13 @@ def normalize_error(  # noqa: PLR0912
             msg = ("The provider is having trouble right now. Your "
                    "message is kept — wait a moment and try again, "
                    "or pick another model.")
+    if (type(exc).__name__, type(exc).__module__) in _AUTHORED_ERROR_TYPES:
+        authored = redact_secrets(str(exc)).strip()
+        if authored:
+            msg = authored[:500]
     return NormalizedError(
         category=category,
-        message=msg or "Provider request failed",
+        message=msg or _PLAIN_UNKNOWN_ERROR,
         retryable=retryable,
         provider=provider,
         model=model,

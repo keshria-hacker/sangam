@@ -397,7 +397,7 @@ export function createResponseController(handlers = {}, options = {}) {
       terminalKind = "error";
       if (Number.isInteger(event.sequence)) lastSequence = event.sequence;
       flushBuffers();
-      emit("error", event.error || { category: "unknown", message: "Provider request failed" }, event);
+      emit("error", event.error || { category: "unknown", message: "The model could not answer. Try again." }, event);
       return;
     }
     if (!started && event.type !== RESPONSE_EVENT_TYPES.MESSAGE_START) {
@@ -678,7 +678,7 @@ export function createResponseController(handlers = {}, options = {}) {
         terminal = true;
         terminalKind = "error";
         flushBuffers();
-        emit("error", event.error || { category: "unknown", message: "Provider request failed" }, event);
+        emit("error", event.error || { category: "unknown", message: "The model could not answer. Try again." }, event);
         break;
       default:
         // Forward compatibility: future non-rendered event types are safe no-ops.
@@ -698,7 +698,7 @@ export function createResponseController(handlers = {}, options = {}) {
     if (event === "error") {
       terminal = true;
       flushBuffers();
-      emit("error", { category: "unknown", message: typeof data === "string" && data ? data : "Provider request failed" });
+      emit("error", { category: "unknown", message: typeof data === "string" && data ? data : "The model could not answer. Try again." });
       return;
     }
     if (data === "[DONE]") {

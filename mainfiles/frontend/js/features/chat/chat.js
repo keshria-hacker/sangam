@@ -4941,7 +4941,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         },
         error: (err) => {
           if (streamError?.code === 'missing_response_event') return;
-          streamError = err || { category: 'unknown', message: 'Provider request failed' };
+          streamError = err || { category: 'unknown', message: 'The model could not answer. Try again.' };
         },
         // Unsupported response events are ignored quietly (Q2: no
         // console noise; genuine warnings still go through `warning`).

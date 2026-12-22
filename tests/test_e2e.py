@@ -345,7 +345,9 @@ class TestToolExecutionE2E(unittest.IsolatedAsyncioTestCase):
 
             self.assertFalse(any(e.type in (ResponseEventType.TOOL_START, ResponseEventType.TOOL_RESULT) for e in events))
             self.assertEqual(events[-1].type, ResponseEventType.ERROR)
-            self.assertIn("unavailable tool", events[-1].error.message)
+            # P51B120-A: plain words, no tool jargon in main chat.
+            self.assertIn("could not run", events[-1].error.message)
+            self.assertNotIn("unavailable tool", events[-1].error.message)
         finally:
             provider_registry.get_provider_class = original_get
 
