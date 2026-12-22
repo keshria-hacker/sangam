@@ -1,5 +1,6 @@
 # Sangam changelog
 
+- P51B120: provider errors plain, chat/voice sir/madam root, Design Current honesty, backup/import validate-first, usability probe 25/25, cosmetic probe 42/42; F/G blocked awaiting owner yes.
 - P51B119: join parity display==saved, code Copy/Run plain, installer preserved/pin truth, sheet garbage refused, fix chunk5; B blocked awaiting owner yes.
 - P51B118: first-load reclaim 450,125, chat/voice didi root, Thinking Continue in place, titlebar truth, media garbage refused, fix chunk4; all lanes done.
 - P51B117: run-stream plain errors, welcome reset re-arm, QR approval/cert truth, workflow runtime plain, fix chunk3; B blocked awaiting owner yes.
