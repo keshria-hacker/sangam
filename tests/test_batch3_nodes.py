@@ -100,7 +100,7 @@ async def test_llm_node_without_db_errors_cleanly():
         {"id": "m", "type": "llm", "config": {"prompt": "hi"}},
     ]), {})
     assert results["m"]["status"] == "failed"
-    assert "database session" in results["m"]["error"]
+    assert "signed in" in results["m"]["error"]
 
 
 @pytest.mark.asyncio

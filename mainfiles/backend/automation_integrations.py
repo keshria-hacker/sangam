@@ -82,6 +82,21 @@ _GITHUB_TARGET_RE = re.compile(
 # Validation + payload
 # ---------------------------------------------------------------------------
 
+def normalize_integration_type(integration_type: str) -> str:
+    """Canonical type for a plain-word kind (P51B117-F).
+
+    The page sends ``slack`` / ``github`` / ``webhook_out``; an
+    agent or a person typing the words the page shows ("Slack",
+    "webhook", "webhook out") gets the same connection instead
+    of a refusal echoing what they typed.
+    """
+    kind = str(integration_type or "").strip().lower()
+    kind = kind.replace("-", "_").replace(" ", "_")
+    if kind in ("webhook", "webhookout"):
+        kind = "webhook_out"
+    return kind
+
+
 def validate_integration(integration_type: str, target: str,
                          secret: str | None,
                          trigger_id: str | None = None,
@@ -93,33 +108,39 @@ def validate_integration(integration_type: str, target: str,
     "keep the stored secret" (``secret_required`` False) and the
     secret checks are skipped.
     """
+    integration_type = normalize_integration_type(integration_type)
     if integration_type not in INTEGRATION_TYPES:
-        return (f"Invalid integration type: {integration_type}. Use: "
-                f"{', '.join(INTEGRATION_TYPES)}.")
+        return ("Choose where results should be posted: Slack, "
+                "GitHub, or a webhook address of your own.")
     target = (target or "").strip()
     if integration_type == "slack":
         if secret is None and not secret_required:
             pass
         elif not secret:
-            return ("Slack integrations need the incoming-webhook URL "
-                    "as the secret (it is the credential).")
+            return ("Paste the Slack webhook address Slack gave "
+                    "you. It is kept private and never shown again.")
         elif not secret.strip().startswith("https://hooks.slack.com/"):
-            return ("Slack secret must be an incoming-webhook URL "
-                    "(https://hooks.slack.com/...).")
+            return ("That is not a Slack webhook address. Paste "
+                    "the address Slack gave you, starting with "
+                    "https://hooks.slack.com/.")
     elif integration_type == "github":
         if not _GITHUB_TARGET_RE.match(target):
-            return ("GitHub target must be owner/repo, e.g. acme/sangam.")
+            return ("Write the GitHub project as owner/name, "
+                    "like acme/sangam.")
         if secret is None and not secret_required:
             pass
         elif not (secret or "").strip():
-            return ("GitHub integrations need a personal access token "
-                    "as the secret.")
+            return ("Paste your GitHub token. It is kept private "
+                    "and never shown again.")
     elif integration_type == "webhook_out":
         if not (target.startswith("http://")
                 or target.startswith("https://")):
-            return "Webhook target must be an http(s) URL."
+            return ("Write the full web address results should "
+                    "be posted to, starting with http:// or "
+                    "https://.")
     if trigger_id is not None and not str(trigger_id).strip():
-        return "trigger_id must be a trigger id or omitted."
+        return ("Choose a trigger from the list, or leave it "
+                "empty so every triggered run posts here.")
     return None
 
 
@@ -150,6 +171,25 @@ def _sanitise_error(text: str | None) -> str | None:
     if not text:
         return None
     return _URL_RE.sub("[redacted-url]", text)[:MAX_ERROR_CHARS] or None
+
+
+def _plain_post_error(exc: BaseException) -> str:
+    """Plain words for a failed post (P51B117-F).
+
+    Sangam's own plain refusal above passes through; anything
+    else (a transport error naming the address, a library
+    traceback) becomes one plain sentence, so the attempt
+    history and the Test answer never carry raw internals or
+    echo the saved address/token back.
+    """
+    text = str(exc).strip()
+    if (isinstance(exc, RuntimeError) and text
+            and "\n" not in text and len(text) <= 500
+            and "http" not in text.lower()):
+        return text
+    return ("The result could not be posted. Check the "
+            "connection and that the other service is "
+            "reachable, then try again.")
 
 
 def _sign_hmac(secret: str, body: bytes) -> str:
@@ -195,7 +235,10 @@ async def _send_to_integration(integration: AutomationIntegration,
     secret = integration.get_secret()
     if integration.type == "slack":
         if not secret:
-            raise RuntimeError("Slack integration has no webhook URL set.")
+            raise RuntimeError(
+                "This Slack connection has no webhook address "
+                "saved, so nothing was posted. Edit the "
+                "connection and paste the address Slack gave you.")
         # The Slack text is a one-liner built from the bounded payload
         # — no message text ever travels to Slack.
         text = (f"Sangam run {payload.get('run_id') or 'test'} "
@@ -204,11 +247,16 @@ async def _send_to_integration(integration: AutomationIntegration,
                           {"Content-Type": "application/json"})
     if integration.type == "github":
         if not secret:
-            raise RuntimeError("GitHub integration has no token set.")
+            raise RuntimeError(
+                "This GitHub connection has no token saved, so "
+                "nothing was posted. Edit the connection and "
+                "paste your GitHub token.")
         owner_repo = (integration.target or "").strip()
         if not _GITHUB_TARGET_RE.match(owner_repo):
             raise RuntimeError(
-                "GitHub target must be owner/repo, e.g. acme/sangam.")
+                "This GitHub connection does not name a project "
+                "as owner/name, so nothing was posted. Edit the "
+                "connection and write it like acme/sangam.")
         body = (
             f"Run {payload.get('run_id') or 'test'} finished with "
             f"status {payload.get('status')}.\n"
@@ -302,7 +350,8 @@ async def _post_once(db: Any, integration: AutomationIntegration,
         if existing is not None:
             return {**base, "posted": existing.status == "posted",
                     "skipped": True,
-                    "reason": "already attempted for this run"}
+                    "reason": "This run was already posted here, "
+                              "so it was not posted again."}
     attempts = 0
     last_http: int | None = None
     error: str | None = None
@@ -317,9 +366,11 @@ async def _post_once(db: Any, integration: AutomationIntegration,
                 posted = True
                 error = None
                 break
-            error = f"HTTP {http_status}"
+            error = ("The other service refused the post (it "
+                     f"answered {http_status}). Check the "
+                     "connection, then try again.")
         except Exception as exc:  # noqa: BLE001 — retry, then record
-            error = _sanitise_error(f"{type(exc).__name__}: {exc}")
+            error = _plain_post_error(exc)
             last_http = None
         if attempt < max_attempts:
             await asyncio.sleep(0.2 * (2 ** (attempt - 1)))

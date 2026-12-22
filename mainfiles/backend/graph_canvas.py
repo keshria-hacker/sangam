@@ -681,11 +681,14 @@ def expand_definition(definition: dict, _depth: int = 0,  # noqa: PLR0912,PLR091
         return definition
     if _depth > MAX_SUBGRAPH_DEPTH:
         raise GraphCanvasError(
-            f"subgraphs nest deeper than {MAX_SUBGRAPH_DEPTH} levels")
+            "Grouped steps inside grouped steps can go at "
+            f"most {MAX_SUBGRAPH_DEPTH} levels deep.")
     library = definition.get("subgraphs")
     if not isinstance(library, dict) or not library:
         raise GraphCanvasError(
-            "subgraph node used but definition.subgraphs is missing")
+            "A grouped step is used here, but its group "
+            "could not be found. Open the workflow in the "
+            "builder and save it again.")
     out_nodes: list[dict] = []
     out_edges: list[dict] = []
     # instance id -> (entry ids, exit ids) in flattened space
@@ -698,17 +701,25 @@ def expand_definition(definition: dict, _depth: int = 0,  # noqa: PLR0912,PLR091
         name = config.get("subgraph")
         if not isinstance(name, str) or name not in library:
             raise GraphCanvasError(
-                f"node {node.get('id')}: unknown subgraph {name!r}")
+                f"Step '{node.get('id')}' uses a group of "
+                "steps Sangam does not know. Replace it "
+                "with a group from the list.")
         if name in _seen:
             raise GraphCanvasError(
-                f"subgraph {name!r} contains itself (recursion refused)")
+                "That group of steps contains itself, so "
+                "it would never finish. Remove the step "
+                "that loops back.")
         params = config.get("params") or {}
         if not isinstance(params, dict):
             raise GraphCanvasError(
-                f"node {node.get('id')}: subgraph params must be an object")
+                f"The settings for step '{node.get('id')}' "
+                "could not be read. Open that step and "
+                "save it again.")
         inner = library[name]
         if not isinstance(inner, dict) or not inner.get("nodes"):
-            raise GraphCanvasError(f"subgraph {name!r} has no nodes")
+            raise GraphCanvasError(
+                "That group has no steps in it. Add a "
+                "step, or remove the group.")
         # Expand nested instances inside this subgraph first, with the
         # same library visible, then prefix everything by instance id.
         merged = {"nodes": copy.deepcopy(inner.get("nodes") or []),

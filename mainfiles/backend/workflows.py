@@ -872,8 +872,24 @@ def _error_text(exc: BaseException, *, node_id: str | None = None,
         limit = f" after {timeout:g}s" if timeout else ""
         text = f"{where}timed out{limit}."
     else:
-        text = str(exc).strip() or f"{type(exc).__name__} (no message)"
+        text = str(exc).strip() or (
+            "This step could not finish. Check the step "
+            "and try again.")
     return _scrub_secret_text(text)[0][:500]
+
+
+def _plain_failure_text(exc: BaseException) -> str:
+    """Plain words for a run that failed before starting.
+
+    Sangam's own workflow refusals are already plain; a raw
+    database/library failure becomes one plain sentence
+    instead of leaking internals into run history and the
+    notification (P51B117-F, the automation precedent).
+    """
+    if isinstance(exc, WorkflowError) and str(exc).strip():
+        return _scrub_secret_text(str(exc).strip())[0][:500]
+    return ("Open the workflow, check its settings, and "
+            "try again. If it keeps failing, restart Sangam.")
 
 
 def _control_error_kind(error: Any, results: Any) -> str | None:
@@ -1623,18 +1639,17 @@ def _workspace_path(raw: str, *, for_write: bool = False):
         # than that by itself works on Linux and fails on Windows.
         # Refuse plainly like the other name traps.
         raise WorkflowError(
-            f"file step path {raw!r} is over 260 characters — "
-            "Windows cannot store a path that long. Use shorter "
-            "folder and file names so the flow works on every "
-            "computer")
+            "That file name is too long for Windows to store. "
+            "Use shorter folder and file names so the flow "
+            "works on every computer.")
     if for_write:
         if normalised.strip() in ("", ".", "./"):
             # P27-AUTO-AGENT: a template that rendered empty (or
             # ".") targeted the workspace folder itself and crashed
             # with a raw OS error naming an absolute server path.
             raise WorkflowError(
-                "file step path is empty — give the step a file "
-                "name inside your Sangam workspace folder")
+                "This file step has no file name. Give it a "
+                "file inside your Sangam workspace folder.")
         for part in normalised.split("/"):
             if part in ("", ".", ".."):
                 continue
@@ -1654,16 +1669,16 @@ def _workspace_path(raw: str, *, for_write: bool = False):
                            for ch in part)
                     or any(ch in part for ch in '<>:"|?*')):
                 raise WorkflowError(
-                    f"file step path {raw!r} uses a name Windows "
-                    "cannot store as written (reserved name, "
-                    "trailing dot/space, invalid character, or a "
-                    "name part over 255 characters) — "
-                    "rename it so the flow works on every computer")
+                    "That file name cannot be stored on Windows "
+                    "as written. Rename it with ordinary letters "
+                    "and numbers so the flow works on every "
+                    "computer.")
     root = Path(settings.WORKSPACE_ROOT).resolve()
     target = (root / normalised).resolve()
     if target != root and root not in target.parents:
         raise WorkflowError(
-            "file steps stay inside your Sangam workspace folder")
+            "File steps stay inside your Sangam workspace "
+            "folder. Choose a file in there.")
     # FIX13-SEC: the workspace root defaults to the Sangam install
     # folder, so a file step could read .env / key files into a run
     # record (and onward to an http step) or write .git/hooks —
@@ -1681,8 +1696,9 @@ def _workspace_path(raw: str, *, for_write: bool = False):
             not name.endswith((".example", ".sample", ".template"))
             and is_secret_name(target.name)):
         raise WorkflowError(
-            "file steps cannot read or write secret-like files "
-            "(.env, keys, credentials) or .git internals")
+            "File steps cannot read or write private files "
+            "like keys and passwords. Choose an ordinary "
+            "file instead.")
     return target
 
 
@@ -1694,16 +1710,24 @@ async def _integration_secret(db: Any, user_id: str | None,
     if not integration_id:
         return ""
     if db is None or not user_id:
-        raise WorkflowError("this step's saved credential needs your account")
+        raise WorkflowError(
+            "This step uses a saved connection, so it needs "
+            "you signed in to run.")
     from .automation_integrations import AutomationIntegration
 
     row = await db.get(AutomationIntegration, str(integration_id))
     if row is None or row.user_id != user_id:
-        raise WorkflowError("saved credential not found for this account")
+        raise WorkflowError(
+            "The saved connection this step uses could not be "
+            "found. It may have been deleted — choose another "
+            "connection in the step.")
     try:
         return row.get_secret()
     except Exception as exc:  # noqa: BLE001 — never leak the value
-        raise WorkflowError("saved credential could not be decrypted") from exc
+        raise WorkflowError(
+            "The saved connection this step uses could not be "
+            "opened. Save it again in Automations, then run "
+            "the flow again.") from exc
 
 
 def _source_items(config: dict, run_input: dict,
@@ -1792,17 +1816,19 @@ async def _run_node(
         # the child's earlier side effects on resume.
         if db is None or not user_id:
             raise WorkflowError(
-                "workflow step needs a database session and owner")
+                "This step runs another workflow, so it needs "
+                "you signed in to run.")
         child_id = str(config.get("workflow_id") or "").strip()
         if child_id in subworkflow_chain:
             raise WorkflowError(
-                "workflow step would run itself in a cycle "
-                f"({' -> '.join([*subworkflow_chain, child_id])}); "
-                "refused")
+                "This workflow would run itself in a cycle, "
+                "so it was stopped. Remove the step that "
+                "loops back.")
         if len(subworkflow_chain) > MAX_SUBWORKFLOW_DEPTH:
             raise WorkflowError(
-                f"workflow steps nest at most {MAX_SUBWORKFLOW_DEPTH} "
-                "levels deep; refused")
+                "Workflows inside workflows can go at most "
+                f"{MAX_SUBWORKFLOW_DEPTH} levels deep, so this "
+                "step was stopped.")
         from sqlalchemy import select
 
         from .models import Workflow
@@ -1812,17 +1838,20 @@ async def _run_node(
             Workflow.user_id == user_id))).scalars().first()
         if child is None:
             raise WorkflowError(
-                f"workflow step: saved workflow {child_id!r} not found")
+                "The workflow this step should run could not "
+                "be found. It may have been deleted — choose "
+                "another workflow in the step.")
         if not child.enabled:
             raise WorkflowError(
-                f"workflow step: '{child.name}' is disabled, so it "
-                "did not run. Enable it first if this step should "
-                "run it.")
+                f"'{child.name}' is switched off, so it did "
+                "not run. Switch it on first if this step "
+                "should run it.")
         child_definition = loads_or(child.definition_json, None)
         if not isinstance(child_definition, dict):
             raise WorkflowError(
-                f"workflow step: '{child.name}' has a corrupt "
-                "definition and cannot run")
+                f"'{child.name}' could not be read, so it "
+                "cannot run. Open it in the builder and save "
+                "it again.")
         mapping = config.get("input")
         if isinstance(mapping, dict):
             child_input = {
@@ -1878,12 +1907,12 @@ async def _run_node(
         if error:
             if _control_error_kind(error, results) == "awaiting_input":
                 raise WorkflowError(
-                    f"workflow step: '{child_name}' needs human "
-                    f"input at step {error.split(':', 1)[1]}, so it "
-                    "cannot finish inside another flow. Run it "
-                    "directly instead.")
+                    f"'{child_name}' needs a person to answer "
+                    "before it can finish, so it cannot run "
+                    "inside another flow. Run it directly "
+                    "instead.")
             raise WorkflowError(
-                f"workflow step: '{child_name}' failed: {error}")
+                f"'{child_name}' did not finish: {error}")
         return {"workflow": child_name, "workflow_id": child_id,
                 "run_id": child_run.id,
                 "outputs": outputs,
@@ -1925,7 +1954,10 @@ async def _run_node(
             return text.strip()
         if op == "title":
             return text.title()
-        raise WorkflowError(f"unknown transform op: {op}")
+        raise WorkflowError(
+            "This text step can make text upper case, lower "
+            "case, reversed, trimmed, or title case. Choose "
+            "one of those in the step.")
     if ntype == "retrieve":
 
         from .rag import retrieve_hybrid_chunks
@@ -1936,7 +1968,9 @@ async def _run_node(
         if not file_ids:
             return []
         if db is None:
-            raise WorkflowError("retrieve node needs a database session")
+            raise WorkflowError(
+                "This step searches your files, so it needs "
+                "you signed in to run.")
         # Stale-pointers decision (SG-0094/SG-0147, 2026-12-04): a
         # file id in a workflow definition that no longer exists is
         # left in the definition, not stripped on file delete —
@@ -1960,17 +1994,23 @@ async def _run_node(
             # P27-AUTO-AGENT: an empty rendered content recorded
             # {"memory_id": None} as a succeeded step.
             raise WorkflowError(
-                "memory step content is empty, so nothing was saved")
+                "This memory step has nothing to remember, "
+                "so nothing was saved.")
         kind = config.get("kind", "semantic")
         if kind not in ("episodic", "semantic", "procedural"):
-            raise WorkflowError(f"unknown memory kind: {kind}")
+            raise WorkflowError(
+                "This memory step saves a kind of memory "
+                "Sangam does not know. Choose one from the "
+                "list in the step.")
         key = _intent_key(node, {"user_id": user_id or "",
                                  "content": content, "kind": kind})
         record = await save_memory(
             content, kind=MemoryKind(kind), user_id=user_id or "",
             record_id=key[:12] if key else None)
         if record is None:
-            raise WorkflowError("memory step could not save the memory")
+            raise WorkflowError(
+                "This memory could not be saved. Try running "
+                "the flow again.")
         return {"memory_id": record.id}
     if ntype == "http_fetch":
 
@@ -1992,9 +2032,14 @@ async def _run_node(
                 url, max_bytes=MAX_BODY_BYTES,
                 headers={"User-Agent": "Sangam/1.0 (+local-first)"})
         except BodyTooLarge:
-            raise WorkflowError("http_fetch page exceeds 2 MB limit") from None
+            raise WorkflowError(
+                "That page is too large for this step to "
+                "read (over 2 MB).") from None
         if status != 200:
-            raise WorkflowError(f"http_fetch returned HTTP {status}")
+            raise WorkflowError(
+                "That page could not be read (the site "
+                f"answered {status}). Check the address in "
+                "the step.")
         decoded = decode_body(
             body, charset_from_content_type(
                 headers.get("content-type") or ""))
@@ -2029,23 +2074,30 @@ async def _run_node(
             # P27-AUTO-AGENT: a template that rendered empty still
             # called (and paid) the model with no question.
             raise WorkflowError(
-                "llm step prompt is empty, so the model was not called")
+                "This model step has no prompt, so the model "
+                "was not called.")
         if db is None:
-            raise WorkflowError("llm node needs a database session (provider keys)")
+            raise WorkflowError(
+                "This model step needs you signed in, so "
+                "your saved model connection can be used.")
         from .llm import default_model_id, stream_completion
 
         system = render_template(config.get("system", ""), run_input, node_outputs)
         model = config.get("model") or await default_model_id(db, user_id=user_id)
         if not model:
-            raise WorkflowError("llm node: no model configured")
+            raise WorkflowError(
+                "No model is connected yet, so this step "
+                "could not run. Connect a model (or a free "
+                "local one) in Settings.")
         messages = ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": prompt}]
         temperature = config.get("temperature", 0.7)
         if not isinstance(temperature, (int, float)) \
                 or isinstance(temperature, bool) \
                 or not math.isfinite(float(temperature)):
             raise WorkflowError(
-                "llm step temperature is not a valid number, so the "
-                "model was not called")
+                "This model step's creativity setting is "
+                "not a usable number, so the model was "
+                "not called.")
         parts: list[str] = []
         async for chunk in stream_completion(model, messages, db,
                                              temperature=float(temperature),
@@ -2061,32 +2113,40 @@ async def _run_node(
                 parsed = json.loads(cleaned)
             except ValueError as exc:
                 raise WorkflowError(
-                    "model did not return JSON for this step") from exc
+                    "The model did not give the structured "
+                    "answer this step asked for. Try running "
+                    "the flow again.") from exc
             fields = config.get("output_fields") or []
             if fields and not isinstance(parsed, dict):
                 raise WorkflowError(
-                    "model JSON is not an object, so it cannot carry "
-                    f"field(s): {', '.join(str(f) for f in fields)}")
+                    "The model's structured answer was in the "
+                    "wrong shape for this step. Try running "
+                    "the flow again.")
             if fields and isinstance(parsed, dict):
                 missing = [f for f in fields if f not in parsed]
                 if missing:
                     raise WorkflowError(
-                        f"model JSON is missing field(s): {', '.join(missing)}")
+                        "The model's structured answer left "
+                        "out some of what this step asked for. "
+                        "Try running the flow again.")
             return parsed
         if not text.strip():
             # P26-AUTO-AGENT: an empty reply is not a result —
             # recording it "succeeded" fed "" downstream and hid a
             # provider/model failure from retries and history.
             raise WorkflowError(
-                "model returned an empty reply for this step")
+                "The model gave an empty reply for this "
+                "step. Try running the flow again.")
         return text
     if ntype == "agent":
         task = render_template(config.get("task", ""), run_input, node_outputs)
         if not task.strip():
             raise WorkflowError(
-                "agent step task is empty, so no team was run")
+                "This agent step has no task, so no team "
+                "was run.")
         if db is None:
-            raise WorkflowError("agent node needs a database session")
+            raise WorkflowError(
+                "This agent step needs you signed in to run.")
         from .llm import default_model_id
         from .teams.runner import run_team
 
@@ -2097,7 +2157,8 @@ async def _run_node(
             # P26-AUTO-AGENT: empty team output is a failure, not a
             # succeeded step handing "" downstream.
             raise WorkflowError(
-                "agent team returned an empty output for this step")
+                "The agent team gave an empty answer for "
+                "this step. Try running the flow again.")
         return {"team": config["team"], "output": output}
     if ntype == "tool":
         from .tools.builtin import code_map_handler, web_search_handler
@@ -2151,7 +2212,10 @@ async def _run_node(
                 value = {"<": left_v < right_v, ">": left_v > right_v,
                          "<=": left_v <= right_v, ">=": left_v >= right_v}[op]
             except TypeError as exc:
-                raise WorkflowError(f"condition: cannot compare: {exc}") from exc
+                raise WorkflowError(
+                    "These two things cannot be compared in "
+                    "that way. Check the comparison in the "
+                    "step.") from exc
         return {"branch": "true" if value else "false", "value": value}
     if ntype == "loop":
         raw_items = render_template(config.get("items", ""), run_input, node_outputs)
@@ -2164,8 +2228,9 @@ async def _run_node(
         max_items = int(config.get("max_items", 2_000_000))
         if len(items) > max_items:
             raise WorkflowError(
-                f"loop has {len(items)} items, over its max_items "
-                f"({max_items}) — raise max_items or split the list first")
+                f"This loop has {len(items)} items, more "
+                f"than the {max_items} it allows. Raise the "
+                "limit in the step or split the list first.")
         out = []
         output_chars = 0
         for i, item in enumerate(items):
@@ -2175,9 +2240,10 @@ async def _run_node(
             output_chars += len(rendered)
             if output_chars > MAX_LOOP_OUTPUT_CHARS:
                 raise WorkflowError(
-                    f"loop output is too large (over "
-                    f"{MAX_LOOP_OUTPUT_CHARS:,} characters) — split "
-                    "the list or shorten the item template")
+                    "This loop would make too much text (over "
+                    f"{MAX_LOOP_OUTPUT_CHARS:,} characters). "
+                    "Split the list or shorten what each item "
+                    "makes.")
             out.append(rendered)
             if i % 1000 == 999:
                 # D-OPT6-9: yield to the event loop so control endpoints
@@ -2252,8 +2318,9 @@ async def _run_node(
             # downstream read "the site has no pages" for "the
             # crawl never happened".
             raise WorkflowError(
-                f"crawl could not fetch any page from {host or start!r} "
-                "(unreachable or refused) — check the address")
+                "This crawl step could not read any page "
+                "from that address. Check the address in "
+                "the step.")
         return pages
     if ntype == "extract":
         source = config.get("source")
@@ -2272,13 +2339,19 @@ async def _run_node(
                 matches = await asyncio.to_thread(
                     user_regex_find_all, str(config["pattern"]), text)
             except UserRegexError as exc:
-                raise WorkflowError(f"extract pattern: {exc}") from exc
+                raise WorkflowError(
+                    "The pattern this step uses to pull text "
+                    "out could not be used. Check the pattern "
+                    "in the step.") from exc
             return matches if config.get("mode", "all") == "all" else (matches[0] if matches else {})
         path = config["json_path"]
         try:
             data = json.loads(text)
         except (ValueError, TypeError) as exc:
-            raise WorkflowError(f"extract: source is not JSON: {exc}") from exc
+            raise WorkflowError(
+                "What this step was given is not structured "
+                "data it can pull from. Check the step "
+                "before it.") from exc
         return _lookup(path, data if isinstance(data, dict) else {"value": data})
     if ntype == "prompt_transform":
         out = {}
@@ -2309,9 +2382,13 @@ async def _run_node(
                            if isinstance(value, str) else value)
         result = await get_router().execute(config["skill"], params)
         if result.error:
-            raise WorkflowError(f"skill node {node['id']}: {result.error}")
+            raise WorkflowError(
+                f"Step '{node['id']}' could not finish: "
+                f"{result.error}")
         if result.result is None:
-            raise WorkflowError(f"skill node {node['id']}: skill returned no result")
+            raise WorkflowError(
+                f"Step '{node['id']}' gave no result. Try "
+                "running the flow again.")
         return _coerce_skill_output(
             node["id"], result.result, config.get("output_type", "string"))
     # --- P9-AUTO builder library ---
@@ -2356,13 +2433,15 @@ async def _run_node(
             until = _parse_wait_until(until_text)
             if until is None:
                 raise WorkflowError(
-                    f"wait until {until_text!r} is not an ISO time")
+                    "This wait step's time could not be read. "
+                    "Write it like 2030-01-01 09:00.")
             seconds = (until - datetime.now(UTC)).total_seconds()
             if seconds > MAX_WAIT_SECONDS:
                 raise WorkflowError(
-                    f"wait until is {seconds:.0f}s away; a Wait step "
-                    f"pauses at most {MAX_WAIT_SECONDS}s — use a "
-                    "schedule trigger for longer waits")
+                    "That wait is too long for a wait step "
+                    f"(at most {MAX_WAIT_SECONDS} seconds). "
+                    "Use a schedule to start the flow later "
+                    "instead.")
             seconds = max(0.0, seconds)
             if seconds:
                 await asyncio.sleep(seconds)
@@ -2410,7 +2489,10 @@ async def _run_node(
         except ValueError:
             parsed = None
         if status >= 400 and config.get("fail_on_error", True):
-            raise WorkflowError(f"http_request returned HTTP {status}")
+            raise WorkflowError(
+                "That web address refused the request (it "
+                f"answered {status}). Check the address in "
+                "the step.")
         return {"status": status, "json": parsed, "text": text[:4000]}
     if ntype == "notify":
         channel = config.get("channel", "inbox")
@@ -2420,11 +2502,13 @@ async def _run_node(
                                   run_input, node_outputs)
         if not title.strip() and not message.strip():
             raise WorkflowError(
-                "notify step title and message are both empty, so "
-                "nothing was sent")
+                "This message step has no title or message, "
+                "so nothing was sent.")
         if channel == "inbox":
             if db is None or not user_id:
-                raise WorkflowError("notify (inbox) needs your account")
+                raise WorkflowError(
+                    "This message step needs you signed in "
+                    "to run.")
             from .models import Notification
             from .notifications import record_notification
 
@@ -2447,7 +2531,8 @@ async def _run_node(
                 # is a failed delivery, not a succeeded step with
                 # delivered: False buried in its output.
                 raise WorkflowError(
-                    "inbox notification could not be recorded")
+                    "That message could not be saved to your "
+                    "inbox. Try running the flow again.")
             out = {"channel": "inbox", "delivered": True,
                    "title": title}
             if existing is not None:
@@ -2455,7 +2540,9 @@ async def _run_node(
             return out
         if channel == "gotify":
             if db is None or not user_id:
-                raise WorkflowError("notify (push) needs your account")
+                raise WorkflowError(
+                    "This message step needs you signed in "
+                    "to run.")
             from .gotify import deliver_event
 
             attempt = await deliver_event(
@@ -2464,16 +2551,17 @@ async def _run_node(
             await db.commit()
             if attempt is None:
                 raise WorkflowError(
-                    "push notifications are not set up or are turned off "
-                    "for this account")
+                    "Push messages are not set up or are "
+                    "switched off for your account, so "
+                    "nothing was sent.")
             if attempt.get("status") != "sent":
                 # P26-AUTO-AGENT: a failed push attempt returned as a
                 # succeeded step, so retries never fired and history
                 # claimed the notification went out.
-                detail = str(attempt.get("error_summary") or "").strip()
                 raise WorkflowError(
-                    "push notification failed"
-                    + (f": {detail}" if detail else ""))
+                    "That push message could not be sent. "
+                    "Check push messages in Settings, then "
+                    "run the flow again.")
             return {"channel": "gotify", "status": attempt.get("status"),
                     "title": title}
         # ntfy / generic webhook: user-supplied URL, SSRF-guarded + pinned.
@@ -2498,7 +2586,10 @@ async def _run_node(
             target, "POST", headers=headers, content=payload,
             timeout=15, max_bytes=MAX_BODY_BYTES)
         if resp.status_code >= 400:
-            raise WorkflowError(f"notify returned HTTP {resp.status_code}")
+            raise WorkflowError(
+                "That message address refused the message "
+                f"(it answered {resp.status_code}). Check "
+                "the address in the step.")
         return {"channel": channel, "status": resp.status_code, "title": title}
     if ntype == "calendar_create":
         if not render_template(config["title"], run_input,
@@ -2506,10 +2597,11 @@ async def _run_node(
                 or not render_template(str(config["starts_at"]),
                                        run_input, node_outputs).strip():
             raise WorkflowError(
-                "calendar step title or start time is empty, so no "
-                "event was created")
+                "This calendar step has no title or start "
+                "time, so no event was created.")
         if db is None or not user_id:
-            raise WorkflowError("calendar step needs your account")
+            raise WorkflowError(
+                "This calendar step needs you signed in to run.")
         from .calendar_events import CalendarEvent, normalise_event_payload
 
         payload = {
@@ -2528,7 +2620,10 @@ async def _run_node(
         try:
             fields = normalise_event_payload(payload)
         except ValueError as exc:
-            raise WorkflowError(f"calendar step: {exc}") from exc
+            raise WorkflowError(
+                "This calendar step's event could not be "
+                "read. Check the title, time and time zone "
+                "in the step.") from exc
         # P15-AUTO-AGENT: the intent key rides the existing
         # (user_id, external_uid) unique constraint — a retry/resume
         # finds the event it already created instead of adding one.
@@ -2565,10 +2660,11 @@ async def _run_node(
                 and not render_template(config.get("body", ""),
                                         run_input, node_outputs).strip():
             raise WorkflowError(
-                "note step title and body are both empty, so no "
-                "note was created")
+                "This note step has no title or text, so no "
+                "note was created.")
         if db is None or not user_id:
-            raise WorkflowError("note step needs your account")
+            raise WorkflowError(
+                "This note step needs you signed in to run.")
         from .quick_notes import QuickNote, note_out, validate_note
 
         title, body = validate_note(
@@ -2606,10 +2702,11 @@ async def _run_node(
             # P27-AUTO-AGENT: a rendered-empty recipient/subject
             # saved a draft addressed to nobody as success.
             raise WorkflowError(
-                "email step recipient or subject is empty, so no "
-                "draft was created")
+                "This email step has no one to send to or "
+                "no subject, so no draft was created.")
         if db is None or not user_id:
-            raise WorkflowError("email step needs your account")
+            raise WorkflowError(
+                "This email step needs you signed in to run.")
         mode = config.get("mode", "draft")
         draft, deduplicated, account = await _draft_for_intent(
             db, node, user_id,
@@ -2629,7 +2726,9 @@ async def _run_node(
                         "deduplicated": True}
             if account is None:
                 raise WorkflowError(
-                    "no email account is set up, so the draft cannot be sent")
+                    "No email account is set up, so this "
+                    "draft cannot be sent. Set one up in "
+                    "Settings, or keep the step as a draft.")
             from .email_inbox import send_draft
 
             sent = await send_draft(db, account, draft)
@@ -2649,7 +2748,10 @@ async def _run_node(
         path = _workspace_path(
             render_template(config["path"], run_input, node_outputs))
         if not path.is_file():
-            raise WorkflowError(f"file not found in workspace: {config['path']}")
+            raise WorkflowError(
+                "That file could not be found in your "
+                "Sangam workspace folder. Check the file "
+                "name in the step.")
         # P13-STRESS: read only the cap (+1 to report truncation) —
         # read_bytes()[:cap] loaded a huge file whole first.
         # FIX10-PERF: off the event loop (a workflow run must not
@@ -2723,10 +2825,13 @@ async def _run_node(
         query = render_template(config["query"], run_input, node_outputs)
         if not query.strip():
             raise WorkflowError(
-                "knowledge search query is empty, so nothing was searched")
+                "This search step has nothing to search "
+                "for, so nothing was searched.")
         if config.get("file_ids"):
             if db is None:
-                raise WorkflowError("knowledge search over files needs your account")
+                raise WorkflowError(
+                    "This search step needs you signed in "
+                    "to run.")
             from .rag import retrieve_hybrid_chunks
             from .rag_visibility import rag_visible_file_ids
 
@@ -2745,7 +2850,8 @@ async def _run_node(
         prompt = render_template(config["prompt"], run_input, node_outputs)
         if not prompt.strip():
             raise WorkflowError(
-                "image step prompt is empty, so no image was generated")
+                "This image step has no description, so no "
+                "image was made.")
         try:
             from .image_gen.service import generate_images
 
@@ -2753,17 +2859,20 @@ async def _run_node(
                 generate_images, prompt, owner_id=user_id)
         except Exception as exc:  # noqa: BLE001 — honest unavailable
             raise WorkflowError(
-                f"image generation is not available: {exc}") from exc
+                "Images cannot be made just now. Check the "
+                "image settings, then run the flow again.") from exc
         if not images:
             raise WorkflowError(
-                "image generation returned no image for this step")
+                "No image was made for this step. Try "
+                "running the flow again.")
         return {"images": [getattr(i, "id", str(i)) for i in images],
                 "prompt": prompt}
     if ntype == "voice_speak":
         text = render_template(config["text"], run_input, node_outputs)
         if not text.strip():
             raise WorkflowError(
-                "voice step text is empty, so nothing was spoken")
+                "This voice step has no words, so nothing "
+                "was spoken.")
         try:
             from .voice_engine import LocalSpeechEngine
 
@@ -2772,18 +2881,20 @@ async def _run_node(
                 engine.synthesize, text, config.get("voice") or None)
         except Exception as exc:  # noqa: BLE001 — honest unavailable
             raise WorkflowError(
-                f"voice is not available: {exc}") from exc
+                "Voice cannot be made just now. Check the "
+                "voice settings, then run the flow again.") from exc
         if not audio:
             raise WorkflowError(
-                "voice synthesis returned empty audio for this step")
+                "No voice was made for this step. Try "
+                "running the flow again.")
         return {"mime": mime, "bytes": len(audio), "text": text[:200]}
     # --- P10-AUTO depth steps ---
     if ntype == "data_transform":
         items = _source_items(config, run_input, node_outputs)
         if len(items) > 100_000:
             raise WorkflowError(
-                "data_transform works on at most 100,000 items — "
-                "filter or split the list first")
+                "This list step works on at most 100,000 "
+                "items. Filter or split the list first.")
         op = config["op"]
         field = str(config.get("field") or "") or None
         if op == "aggregate":
@@ -2857,8 +2968,8 @@ async def _run_node(
                     raw.replace("Z", "+00:00"))
             except ValueError as exc:
                 raise WorkflowError(
-                    f"date_time could not read {raw[:60]!r} as a date "
-                    "(use e.g. 2030-01-01T09:00:00Z)") from exc
+                    "This date step's date could not be "
+                    "read. Write it like 2030-01-01 09:00.") from exc
             if moment.tzinfo is None:
                 moment = moment.replace(tzinfo=UTC)
         if op == "add":
@@ -2885,8 +2996,8 @@ async def _run_node(
             # the workspace root and listed everything as success.
             # An absent path still means the root, as before.
             raise WorkflowError(
-                "file list step path is empty — give the step a "
-                "folder inside your Sangam workspace")
+                "This file-list step has no folder. Give "
+                "it a folder inside your Sangam workspace.")
         folder = _workspace_path(rendered_folder)
         pattern = str(config.get("pattern") or "*")
         recursive = bool(config.get("recursive"))
@@ -2898,7 +3009,9 @@ async def _run_node(
         def _scan() -> dict:
             if not folder.is_dir():
                 raise WorkflowError(
-                    f"folder not found in workspace: {config.get('path')}")
+                    "That folder could not be found in your "
+                    "Sangam workspace. Check the folder name "
+                    "in the step.")
             found = (folder.rglob(pattern) if recursive
                      else folder.glob(pattern))
             files = []
@@ -2940,7 +3053,8 @@ async def _run_node(
         return _append_once(path, content, key, config["path"])
     if ntype == "calendar_list":
         if db is None or not user_id:
-            raise WorkflowError("calendar step needs your account")
+            raise WorkflowError(
+                "This calendar step needs you signed in to run.")
         from datetime import timedelta
 
         from sqlalchemy import select as _select
@@ -2964,7 +3078,8 @@ async def _run_node(
         return {"events": events, "count": len(events)}
     if ntype == "note_search":
         if db is None or not user_id:
-            raise WorkflowError("note step needs your account")
+            raise WorkflowError(
+                "This note step needs you signed in to run.")
         from sqlalchemy import desc as _desc
         from sqlalchemy import or_ as _or
         from sqlalchemy import select as _select
@@ -2989,7 +3104,8 @@ async def _run_node(
         return {"notes": notes, "count": len(notes)}
     if ntype == "email_list":
         if db is None or not user_id:
-            raise WorkflowError("email step needs your account")
+            raise WorkflowError(
+                "This email step needs you signed in to run.")
         from sqlalchemy import or_ as _or
         from sqlalchemy import select as _select
 
@@ -3025,10 +3141,11 @@ async def _run_node(
                 or not render_template(config["subject"], run_input,
                                        node_outputs).strip():
             raise WorkflowError(
-                "email step recipient or subject is empty, so no "
-                "draft was created")
+                "This email step has no one to send to or "
+                "no subject, so no draft was created.")
         if db is None or not user_id:
-            raise WorkflowError("email step needs your account")
+            raise WorkflowError(
+                "This email step needs you signed in to run.")
         draft, deduplicated, _account = await _draft_for_intent(
             db, node, user_id,
             [a.strip() for a in to.split(",") if a.strip()],
@@ -3047,9 +3164,11 @@ async def _run_node(
                                 node_outputs)[:200]
         if not title.strip():
             raise WorkflowError(
-                "task step title is empty, so no task was created")
+                "This task step has no title, so no task "
+                "was created.")
         if db is None or not user_id:
-            raise WorkflowError("task step needs your account")
+            raise WorkflowError(
+                "This task step needs you signed in to run.")
         from .goal_models import Task
 
         description = render_template(config.get("description", ""),
@@ -3084,7 +3203,8 @@ async def _run_node(
         return out
     if ntype == "task_list":
         if db is None or not user_id:
-            raise WorkflowError("task step needs your account")
+            raise WorkflowError(
+                "This task step needs you signed in to run.")
         from sqlalchemy import desc as _desc
         from sqlalchemy import select as _select
 
@@ -3095,7 +3215,9 @@ async def _run_node(
         if status:
             if status not in TASK_STATUSES:
                 raise WorkflowError(
-                    f"task_list status must be one of {list(TASK_STATUSES)}")
+                    "This task step asks for tasks in a "
+                    "state Sangam does not know. Choose a "
+                    "state from the list in the step.")
             stmt = stmt.where(Task.status == status)
         rows = (await db.execute(
             stmt.order_by(_desc(Task.updated_at))
@@ -3103,7 +3225,9 @@ async def _run_node(
         tasks = [{"id": r.id, "title": r.title, "status": r.status,
                   "priority": r.priority} for r in rows]
         return {"tasks": tasks, "count": len(tasks)}
-    raise WorkflowError(f"unknown node type: {ntype}")
+    raise WorkflowError(
+        "This step is a kind Sangam does not know. "
+        "Replace it with a step from the list.")
 
 
 
@@ -3238,7 +3362,9 @@ def plan_rerun_from_step(definition: dict, old_results: dict,
     definition = _expanded(definition)
     order = validate_definition(definition)
     if from_node not in order:
-        raise WorkflowError(f"no step named {from_node!r} in this automation")
+        raise WorkflowError(
+            "There is no step with that name in this "
+            "workflow. Choose a step that is in it.")
     upstream = _upstream_map(definition, order)
     if not isinstance(old_results, dict):
         old_results = {}  # corrupt stored history: re-run, never crash
@@ -3755,7 +3881,9 @@ async def playground_step(definition: dict, run_input: dict,
     canvas can colour nodes and offer Step / Run-to-end / Reset.
     """
     if not isinstance(steps, int) or not 1 <= steps <= 50:
-        raise WorkflowError("steps must be 1..50")
+        raise WorkflowError(
+            "Choose between 1 and 50 steps to run at a "
+            "time.")
     expanded = _expanded(definition)
     order = validate_definition(expanded)
     seen = {"count": 0}
@@ -3794,7 +3922,9 @@ async def test_single_node(node: dict, run_input: dict,
     next to the step.
     """
     if not isinstance(node, dict):
-        raise WorkflowError("node must be an object")
+        raise WorkflowError(
+            "That step could not be read. Open it in the "
+            "builder and save it again.")
     validate_definition({"nodes": [node], "edges": []})
     if "pinned_output" in node:
         return {"status": "succeeded", "output": node["pinned_output"],
@@ -3983,9 +4113,14 @@ async def ai_assist(mode: str, description: str,
     NoModelAvailable; hand-building is unaffected.
     """
     if mode not in ("draft", "edit", "explain", "debug"):
-        raise WorkflowError("mode must be draft, edit, explain, or debug")
+        raise WorkflowError(
+            "Choose what the AI should do: draft, edit, "
+            "explain, or help fix the workflow.")
     if db is None:
-        raise NoModelAvailable("AI drafting needs a connected model")
+        raise NoModelAvailable(
+            "No model is connected yet. Connect any model "
+            "(or a free local one) to draft with AI — "
+            "building by hand works without one.")
     from .llm import default_model_id, stream_completion
 
     model = await default_model_id(db, user_id=user_id)
@@ -4224,7 +4359,10 @@ async def event_trigger_fingerprint(  # noqa: PLR0912 — one branch per trigger
         # Same walk, same fingerprint, in a thread.
         return await asyncio.to_thread(
             _file_trigger_fingerprint, path, str(config.get("path") or ""))
-    raise WorkflowError(f"unknown event trigger kind: {kind}")
+    raise WorkflowError(
+        "This workflow starts on something Sangam does "
+        "not know. Choose how it should start in the "
+        "builder.")
 
 
 def _file_trigger_fingerprint(path, raw_path: str) -> tuple[str, dict]:
@@ -4833,7 +4971,8 @@ async def run_workflow_row(wf: Any, db: Any, run_input: dict,
     definition = loads_or(wf.definition_json, None)
     if not isinstance(definition, dict):
         raise WorkflowError(
-            f"Workflow {wf.id}: stored definition is corrupt and cannot run")
+            f"'{wf.name}' could not be read, so it cannot "
+            "run. Open it in the builder and save it again.")
     # P27-AUTO-AGENT: the daily run cap was enforced only on the
     # manual run route — scheduler, event-trigger and webhook runs
     # bypassed it and kept spending. Enforce it here, the one path
@@ -4989,8 +5128,9 @@ async def create_resumed_run_row(wf: Any, db: Any, old_run: Any, *,
     when the old run is not resumable.
     """
     if old_run.status not in ("paused", "awaiting_input", "failed", "interrupted"):
-        raise WorkflowError(f"run is {old_run.status}, not resumable")
-    old_run_id = old_run.id  # scalar: a rollback below expires the row
+        raise WorkflowError(
+            "This run cannot be continued from where it "
+            "stopped. Start the workflow again instead.")
     from sqlalchemy import select  # noqa: PLC0415 — lazy: models import cycle
     from sqlalchemy.exc import IntegrityError  # noqa: PLC0415 — lazy: models import cycle
 
@@ -5013,9 +5153,9 @@ async def create_resumed_run_row(wf: Any, db: Any, old_run: Any, *,
     )).scalars().first()
     if live_resume is not None:
         raise WorkflowError(
-            f"run {old_run.id} is already being resumed "
-            f"(run {live_resume.id} is {live_resume.status}); "
-            "wait for it or resume that run instead")
+            "This run is already being continued. Wait "
+            "for that to finish, or continue that run "
+            "instead.")
 
     # D-STAB6-3: corrupt old input/results degrade to {} — the resume
     # replays with no checkpoint reuse; nodes re-execute.
@@ -5060,8 +5200,9 @@ async def create_resumed_run_row(wf: Any, db: Any, old_run: Any, *,
         # P19-AUTO-AGENT: a concurrent resume inserted first.
         await db.rollback()
         raise WorkflowError(
-            f"run {old_run_id} is already being resumed; "
-            "wait for that resume or resume it instead") from exc
+            "This run is already being continued. Wait "
+            "for that to finish, or continue that run "
+            "instead.") from exc
     # P14-AUTO-AGENT: the event must not claim reuse for checkpoint
     # steps that were edited since the old run — those (and anything
     # downstream) run again in execute_definition.
@@ -5138,8 +5279,9 @@ async def execute_workflow_run_background(run_id: str, user_id: str) -> None:
             definition = loads_or(wf.definition_json, None)
             if not isinstance(definition, dict):
                 await _fail_honestly(
-                    f"Workflow {wf.id}: stored definition is corrupt "
-                    "and cannot run")
+                    f"'{wf.name}' could not be read, so it "
+                    "cannot run. Open it in the builder and "
+                    "save it again.")
                 return
             run_input = loads_or(run.input_json or "{}", None)
             # Resume-from-checkpoint runs carry their checkpoint in the
@@ -5152,9 +5294,9 @@ async def execute_workflow_run_background(run_id: str, user_id: str) -> None:
                                    ("checkpoint outputs", resume_outputs)):
                 if not isinstance(_value, dict):
                     await _fail_honestly(
-                        f"This run's stored {_label} is corrupt and "
-                        "cannot be resumed or run. Start a fresh run "
-                        "instead.")
+                        "This run's saved progress could not "
+                        "be read, so it cannot be continued. "
+                        "Start a fresh run instead.")
                     return
             checkpoint_results: dict = dict(resume_results)
             checkpoint_outputs: dict = dict(resume_outputs)
@@ -5412,7 +5554,7 @@ async def run_due_workflows_once(db: Any,
                     # row — the notification then records the failure.
                     stuck.status = "failed"
                     stuck.error = (missed_runs_note(missed)
-                                   + str(exc))[:500]
+                                   + _plain_failure_text(exc))[:500]
                     stuck.finished_at = datetime.now(UTC)
                     run_id = stuck.id
                     await _record_workflow_event(
@@ -5425,8 +5567,9 @@ async def run_due_workflows_once(db: Any,
                         kind="workflow_failed",
                         title=f"Workflow {wf.name} failed",
                         body=(missed_runs_note(missed)
-                              + "The scheduled workflow run failed "
-                                f"before starting: {str(exc)[:500]}"),
+                              + "The scheduled workflow run "
+                                "failed before starting. "
+                                + _plain_failure_text(exc)),
                         source_type="workflow", source_id=wf.id)
             except Exception:  # noqa: BLE001 — the tick never dies
                 pass

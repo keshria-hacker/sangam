@@ -97,7 +97,7 @@ def test_subgraph_unknown_and_recursive_refused():
     unknown = {"subgraphs": {"other": {"nodes": [{"id": "a", "type": "text", "config": {}}], "edges": []}}, "nodes": [
         {"id": "x", "type": "subgraph", "config": {"subgraph": "nope"}}],
         "edges": []}
-    with pytest.raises(WorkflowError, match="unknown subgraph"):
+    with pytest.raises(WorkflowError, match="does not know"):
         validate_definition(unknown)
     recursive = {
         "subgraphs": {"loop": {"nodes": [
@@ -149,7 +149,7 @@ def test_playground_rejects_bad_steps_and_cycles():
     cyclic = {"nodes": GREET["nodes"],
               "edges": [{"from": "greet", "to": "shout"},
                         {"from": "shout", "to": "greet"}]}
-    with pytest.raises(WorkflowError, match="cycle"):
+    with pytest.raises(WorkflowError, match="loop back"):
         asyncio.run(playground_step(cyclic, {}))
 
 

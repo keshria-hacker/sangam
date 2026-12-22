@@ -129,7 +129,7 @@ def test_loop_is_capped_honestly():
             "max_items": 2}},
     ], "edges": []}
     _o, _r, error = run_def(definition, {"items": [1, 2, 3]})
-    assert error and "max_items" in error
+    assert error and "more than the 2 it allows" in error
 
 
 # ------------------------------------------------------- error handling
