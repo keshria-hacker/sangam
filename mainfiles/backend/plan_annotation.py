@@ -36,9 +36,14 @@ _NUMBERED_RE = re.compile(
     r"^\s{0,3}(?:step\s+)?\d{1,2}\s*[.)\]:]\s+(.+?)\s*$", re.IGNORECASE)
 _BULLET_RE = re.compile(r"^\s{0,3}[-*•]\s+(.+?)\s*$")
 _BOLD_RE = re.compile(r"\*\*(.+?)\*\*")
+# Whole-word only: "Explanation" contains "plan" but is not a plan
+# heading, and picking its list annotates the wrong steps (B98).
+_PLAN_WORD_RE = re.compile(r"\bplans?\b|\bplanning\b", re.IGNORECASE)
+_CHECKBOX_RE = re.compile(r"^\[[ xX]\]\s+")
 
 
 def _clean(text: str) -> str:
+    text = _CHECKBOX_RE.sub("", text.strip())
     text = _BOLD_RE.sub(r"\1", text).strip().strip("`").strip()
     return text[:MAX_STEP_CHARS]
 
@@ -55,13 +60,14 @@ def parse_plan_steps(text: str) -> list[dict]:
     start = 0
     for i, line in enumerate(lines):
         heading = _HEADING_RE.match(line)
-        if (heading and "plan" in heading.group(1).lower()) \
+        if (heading and _PLAN_WORD_RE.search(heading.group(1))) \
                 or _PLAN_LABEL_RE.match(line):
             start = i + 1
             break
     steps: list[str] = []
     in_list = False
-    for line in lines[start:]:
+    body = lines[start:]
+    for idx, line in enumerate(body):
         match = _NUMBERED_RE.match(line) or _BULLET_RE.match(line)
         if match:
             in_list = True
@@ -74,6 +80,13 @@ def parse_plan_steps(text: str) -> list[dict]:
                 # Continuation of the step above.
                 steps[-1] = _clean(f"{steps[-1]} {line.strip()}")
                 continue
+            if not line.strip() and steps:
+                # Loose list: blank lines between items are normal
+                # Markdown; the list ends only when prose follows.
+                nxt = next((ln for ln in body[idx + 1:] if ln.strip()),
+                           "")
+                if _NUMBERED_RE.match(nxt) or _BULLET_RE.match(nxt):
+                    continue
             if steps:
                 break  # first list ended; later lists are not the plan
     return [{"id": f"step-{i + 1}", "text": t}
