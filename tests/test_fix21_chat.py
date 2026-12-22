@@ -16,7 +16,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 FE = ROOT / "mainfiles" / "frontend"
 CSS = (FE / "css" / "style.css").read_text(encoding="utf-8")
-BLOCK = CSS[CSS.index("FIX21-CHAT: composer premium"):]
+# Bounded to this section: later batches append after it, so an
+# EOF slice would pin their rules as if they were FIX21's.
+BLOCK = CSS[CSS.index("FIX21-CHAT: composer premium"):
+            CSS.index("/* FIX23-UI")]
 POP = (FE / "js/features/composer/popovers.js").read_text(
     encoding="utf-8")
 
@@ -38,8 +41,10 @@ def test_block_brace_balanced_and_phone_safe():
 
 
 def test_composer_on_message_grid():
-    assert ".composer-wrap{padding-inline:calc(var(--space-8) - 1px)" \
-        in BLOCK
+    # --space-px is the 1px token; the grid offset is unchanged.
+    assert "--space-px:1px;" in CSS
+    assert ".composer-wrap{padding-inline:calc(var(--space-8) - " \
+        "var(--space-px))" in BLOCK
     assert ".composer{width:min(calc(var(--chat-max-w)" in BLOCK
     assert "calc(100% - 2px));}" in BLOCK
 
@@ -51,8 +56,13 @@ def test_subpopovers_drill_in_not_expand():
     assert "border:none;border-radius:var(--radius-md);" \
         "box-shadow:none;}" in BLOCK
     assert ":is(#modePopover,#tunePopover){" in BLOCK
-    assert "mask-image:linear-gradient(180deg,#000 " \
-        "calc(100% - 24px),transparent);}" in BLOCK
+    # FIX28-A: no fade at rest; it appears only while more sits
+    # beyond the edge (.menu-more-below), never unconditionally.
+    assert ".composer-more :is(#modePopover,#tunePopover)" \
+        "{mask-image:none;}" in BLOCK
+    assert ".composer-more :is(#modePopover,#tunePopover)" \
+        ".menu-more-below{mask-image:linear-gradient(180deg,black " \
+        "calc(100% - 24px),transparent);}" in CSS
     # Back row in all three sheets; delegated click closes the
     # sheet and refocuses its trigger (Escape already did).
     assert POP.count("popoverBackRow('") == 3

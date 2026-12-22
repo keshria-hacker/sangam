@@ -268,13 +268,18 @@ def weekly_recap(*, runs: list[dict], approvals: list[dict],
                  if (_dt(r.get("created_at")) or since) >= since]
     week_approvals = [a for a in approvals or []
                       if (_dt(a.get("created_at")) or since) >= since]
+    # Ties break by earliest recorded run, matching the SQL
+    # route (FIX22-SPEED); input order must not change the
+    # answer (a newest-first list picked the latest tied day).
+    ordered = sorted(week_runs,
+                     key=lambda r: _dt(r.get("created_at")) or since)
     by_day: Counter[str] = Counter()
-    for run in week_runs:
+    for run in ordered:
         when = _dt(run.get("created_at"))
         if when:
             by_day[when.date().isoformat()] += 1
-    models = Counter(str(r.get("model")) for r in week_runs if r.get("model"))
-    longest = max(week_runs, key=lambda r: int(r.get("steps") or 0),
+    models = Counter(str(r.get("model")) for r in ordered if r.get("model"))
+    longest = max(ordered, key=lambda r: int(r.get("steps") or 0),
                   default=None)
     return {
         "window_days": 7,

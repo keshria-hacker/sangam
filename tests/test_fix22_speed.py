@@ -322,6 +322,30 @@ def test_weekly_recap_sql_aggregates(tmp_path, monkeypatch):
         assert recap[field] == reference[field], field
 
 
+def test_weekly_recap_ties_earliest_regardless_of_input_order():
+    # P51B97-G: the pure fold broke busiest-day/top-model/
+    # longest ties by list order while the SQL route breaks
+    # them by earliest run, so the same rows disagreed (and
+    # the SQL comparison above flaked by time of day).
+    from backend.ambient_ops import weekly_recap
+
+    now = datetime(2026, 12, 22, 12, tzinfo=UTC)
+    runs = [
+        {"status": "done", "kind": "agent", "model": "m1",
+         "title": "early", "tokens": 1, "cost_usd": 0.0,
+         "steps": 2, "created_at": now - timedelta(days=2)},
+        {"status": "done", "kind": "agent", "model": "m2",
+         "title": "late", "tokens": 1, "cost_usd": 0.0,
+         "steps": 2, "created_at": now - timedelta(days=1)},
+    ]
+    for ordered in (runs, list(reversed(runs))):
+        recap = weekly_recap(runs=ordered, approvals=[],
+                             chats=0, messages=0, now=now)
+        assert recap["busiest_day"] == {"date": "2026-12-20",
+                                        "runs": 1}
+        assert recap["top_model"] == {"model": "m1", "runs": 1}
+        assert recap["longest_run"]["title"] == "early"
+
 def test_kb_status_single_pass(tmp_path, monkeypatch):
     _setup_db(tmp_path, monkeypatch)
     from backend import rag

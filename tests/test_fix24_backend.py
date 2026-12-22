@@ -69,7 +69,7 @@ def test_age_never_negative_days_and_year_9999_span():
     # overflow the working-day loop.
     got = date_tool("between", "9999-12-01", "9999-12-31")
     assert got["days"] == 30 and got["working_days"] == 23
-    with pytest.raises(EverydayError, match="must look like"):
+    with pytest.raises(EverydayError, match="was not understood"):
         date_tool("add", "2026-12-14garbage", days=1)
     # A full ISO datetime still names a clear day.
     assert date_tool("add", "2026-12-14T10:00:00",
@@ -147,13 +147,20 @@ def test_parse_csv_bom_empty_rows_and_id_columns():
 def test_normalize_rupee_and_no_caller_mutation():
     from backend.data_analysis import apply_ops, parse_csv
 
+    # Rupee amounts are unambiguous numbers at parse time now.
     ds = parse_csv("amt,note\n₹5,x\n₹7,y")
-    out, _ = apply_ops(ds, [{"op": "normalize_numbers"}])
-    assert out.rows[0]["amt"] == 5.0
-    assert out.columns[0].kind == "numeric"
-    # The caller's dataset is untouched.
+    assert ds.rows[0]["amt"] == 5.0
+    assert ds.columns[0].kind == "numeric"
+    # '%' stays text until the explicit op (its /100 choice must
+    # not be silent), so this is the re-typing path: the result
+    # is numeric and the caller's dataset is untouched.
+    ds = parse_csv("amt,note\n50%,x\n70%,y")
     assert ds.columns[0].kind == "text"
-    assert ds.rows[0]["amt"] == "₹5"
+    out, _ = apply_ops(ds, [{"op": "normalize_numbers"}])
+    assert out.rows[0]["amt"] == 0.5
+    assert out.columns[0].kind == "numeric"
+    assert ds.columns[0].kind == "text"
+    assert ds.rows[0]["amt"] == "50%"
 
 
 def test_fill_constant_type_checked_and_kind_matched():

@@ -102,6 +102,9 @@ def test_pat_blocked_from_mcp_delegate_steer_retry_grant():
         ("POST", "/api/agents/a1/delegate"),
         ("POST", "/api/background-turns/t1/steer"),
         ("POST", "/api/teams/retry-agent"),
+        # FIX37-D: debate run is multi-persona model spend.
+        ("POST", "/api/teams/debate/run"),
+        ("POST", "/api/v1/teams/debate/run"),
         ("POST", "/api/projects/p1/members"),
         ("DELETE", "/api/projects/p1/members/u2"),
         # The /api/v1 alias mount is the same door.
@@ -120,7 +123,8 @@ def test_pat_blocked_from_mcp_delegate_steer_retry_grant():
         ("POST", "/api/engineering/p1/advance"),
         ("POST", "/api/engineering/p1/chain/advance"),
         ("POST", "/api/artifacts"),
-        ("POST", "/api/teams/debate/run"),
+        # Estimate spends nothing; FIX37-D left it unchanged.
+        ("POST", "/api/teams/debate/estimate"),
     ]
     for method, path in allowed:
         assert pat_allows(["admin-lite"], method, path) is True, path
