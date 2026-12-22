@@ -374,6 +374,13 @@ of dropping to the page; chat keyboard focus (P51B123-C) — code
 Run restores focus after disabling itself, and phone keyboard/
 switch activation of a follow-up chip or suggestion card hands
 focus to the message box (a plain tap summons no keyboard);
+chat/composer final pass (P51B127-C, measured clean 54/54 both
+widths) — Send names its state (type something first / Send /
+Queue beside Stop, queued words auto-send), a draft survives
+reload and a failed send with the plain kept-below message, the
+newline-key hint is spoken and width-true, and message actions,
+More menu, Edit and Regenerate are full keyboard journeys with
+44px phone targets;
 verify in a real browser at desktop and mobile widths, empty and
 data-filled.
 
