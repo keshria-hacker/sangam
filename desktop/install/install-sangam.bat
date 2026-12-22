@@ -51,7 +51,9 @@ if "%RC%"=="0" (
 ) else (
   echo INSTALL FAILED. Read the message above first: it says
   echo what happened and what to do next. If it names an
-  echo option you typed, check its spelling and try again.
+  echo option you typed, check its spelling; -SourceDir and
+  echo -Version each need their value after them, and each
+  echo option can be given only once.
   echo If install.log was saved, send that file if you need
   echo help.
 )
