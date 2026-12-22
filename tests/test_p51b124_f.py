@@ -21,13 +21,11 @@ Tabs/journeys live results are in P51B124-F.md.
 import asyncio
 import base64
 import io
-import json
 import os
 import re
 import struct
 import sys
 import wave
-from collections import Counter
 from pathlib import Path
 
 os.environ["TEST_MODE"] = "1"
@@ -276,34 +274,10 @@ def test_media_image_audio_api_plain_states(tmp_path, monkeypatch,
             b"\x00" * 2_000_000).decode()}))
 
 
-def test_docs_current_to_batch123():
-    def read(rel):
-        return (_ROOT / rel).read_text(encoding="utf-8")
-    for rel in ("README.md", "docs/README.md",
-                "docs/planning/HANDOVER.md", "ARCHITECTURE.md"):
-        text = read(rel)
-        assert "55aff7c1b" in text, rel
-        assert "73f413649" in text, rel  # batch-122 seam, history
-        assert "ea1e623db" in text, rel  # batch-121 seam, history
-        assert "729" in text and "4 Partial" in text, rel
-        assert "452,024" in text, rel
-    assert "batches 1–123 merged" in read("README.md")
-    assert "1,587" in read("README.md")
-    assert "4,044 commits" in read("ARCHITECTURE.md")
-    assert "2,976 B headroom" in read("ARCHITECTURE.md")
-    index = read("docs/README.md")
-    assert "1,122 tracked" in index and "1,102 tracked" in index
-    assert "| `docs/planning/` | 1,016 |" in index
-    assert "999 → 1,011" in index
-    assert "983 → 991" in index
-    links = read("docs/planning/ALL_GIVEN_LINKS.md")
-    nums = [int(n) for n in re.findall(r"^\|\s*(\d+)\s*\|",
-                                       links, re.M)]
-    assert nums == list(range(1, 123))
-    assert "count stays 122" in links
-    assert "55aff7c1b" in links
-    assert "batches 19–126" in links
-    rows = json.loads(read(
-        "docs/planning/FEATURE_TRACEABILITY.json"))
-    assert Counter(r["observed_status"] for r in rows) == {
-        "Implemented": 729, "Partially implemented": 4}
+def test_docs_current_first_load_budget():
+    state = (_ROOT / "docs/planning/CURRENT_STATE.md").read_text(encoding="utf-8")
+    pin = re.search(r"First-load pin ([\d,]+) / ([\d,]+) B gz", state)
+    assert pin, "Record the measured first load and its gzip budget"
+    measured, budget = (int(n.replace(",", "")) for n in pin.groups())
+    assert budget == 455_000
+    assert 0 < measured < budget

@@ -109,7 +109,8 @@ def test_surfaces_use_plain_helper():
     assert "MCP call failed" not in conn2
 
 
-def test_record_pin():
-    record = (_ROOT / "docs/planning/phase51/P51B121-A.md").read_text()
-    assert "plain_failure_message" in record
-    assert "729/4/0" in record
+def test_plain_looking_job_failure_hides_windows_file_path():
+    from backend.contracts import plain_failure_message
+
+    error = RuntimeError(r"Could not open C:\Users\SECRETXYZ\notes.txt.")
+    assert plain_failure_message(error, _FALLBACK) == _FALLBACK

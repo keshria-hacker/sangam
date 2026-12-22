@@ -199,8 +199,12 @@ def test_bypass_shapes_are_plain_at_source():
     assert share.count("shared-chat link is not right") == 3
 
 
-def test_record_pin():
-    record = (_ROOT / "docs/planning/phase51/"
-              "P51B123-A.md").read_text()
-    assert "plain_auth_detail_message" in record
-    assert "729/4/0" in record
+def test_pairing_lockout_wait_preserved_in_structured_error():
+    raw = "Too many incorrect pairing codes. Try again later."
+    expected = _plain(429, raw)
+    body = _body(429, {"code": "pairing_limit", "message": raw})
+    assert "15 minutes" in expected
+    assert body["detail"]["code"] == "pairing_limit"
+    assert body["detail"]["message"] == expected
+    assert body["error"]["message"] == expected
+    assert body["error"]["details"]["message"] == expected

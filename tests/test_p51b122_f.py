@@ -20,7 +20,6 @@ import json
 import os
 import re
 import sys
-from collections import Counter
 from pathlib import Path
 
 os.environ["TEST_MODE"] = "1"
@@ -234,34 +233,14 @@ def test_sheet_api_plain_states(tmp_path, monkeypatch):
     assert kept.status_code == 200 and kept.content == b"2,6\r\n"
 
 
-def test_docs_current_to_batch121():
-    def read(rel):
-        return (_ROOT / rel).read_text(encoding="utf-8")
-    for rel in ("README.md", "docs/README.md",
-                "docs/planning/HANDOVER.md", "ARCHITECTURE.md"):
-        text = read(rel)
-        assert "ea1e623db" in text, rel
-        assert "4faeaf439" in text, rel  # batch-120 seam, history
-        assert "d797f086e" in text, rel  # batch-119 seam, history
-        assert "729" in text and "4 Partial" in text, rel
-        assert "451,444" in text, rel
-    assert "batches 1–121 merged" in read("README.md")
-    assert "1,579" in read("README.md")
-    assert "4,028 commits" in read("ARCHITECTURE.md")
-    assert "3,556 B headroom" in read("ARCHITECTURE.md")
-    index = read("docs/README.md")
-    assert "1,102 tracked" in index and "1,094 tracked" in index
-    assert "| `docs/planning/` | 1,016 |" in index
-    assert "983 → 991" in index
-    assert "972 → 983" in index
-    links = read("docs/planning/ALL_GIVEN_LINKS.md")
-    nums = [int(n) for n in re.findall(r"^\|\s*(\d+)\s*\|",
-                                       links, re.M)]
-    assert nums == list(range(1, 123))
-    assert "count stays 122" in links
-    assert "ea1e623db" in links
-    assert "batches 19–126" in links
-    rows = json.loads(read(
-        "docs/planning/FEATURE_TRACEABILITY.json"))
-    assert Counter(r["observed_status"] for r in rows) == {
-        "Implemented": 729, "Partially implemented": 4}
+def test_docs_current_branch_and_counts():
+    # Only the live summaries describe this branch. Older milestones retain
+    # their own measurements in the architecture history.
+    for rel in ("README.md", "docs/README.md", "ARCHITECTURE.md",
+                "docs/planning/CURRENT_STATE.md"):
+        text = (_ROOT / rel).read_text(encoding="utf-8")
+        summary = text.split("## Table of Contents")[0]
+        assert "`development-one`" in summary, rel
+        plain = " ".join(summary.replace("*", "").split())
+        assert re.search(r"729 Implemented / 4 Partially(?: implemented)? / "
+                         r"0 Not implemented of 733", plain), rel

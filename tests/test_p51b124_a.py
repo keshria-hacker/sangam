@@ -398,8 +398,17 @@ def test_central_import_shapes_plain():
     assert http_error_body(422, authored)["detail"] == authored
 
 
-def test_record_pin():
-    record = (_ROOT / "docs/planning/phase51/P51B124-A.md").read_text(
-        encoding="utf-8")
-    assert "729/4/0" in record
-    assert "55aff7c1b" in record
+def test_duplicate_pinned_models_reject_entire_settings_import(client):
+    headers = _headers(client)
+    original = {"displayName": "Before", "pinnedModels": ["one", "two"]}
+    saved = client.post("/api/user/data-import", headers=headers,
+                        json={"settings": original})
+    assert saved.status_code == 200, saved.text
+    rejected = client.post("/api/user/data-import", headers=headers, json={
+        "settings": {"displayName": "After", "pinnedModels": [MARKER, MARKER]}})
+    _plain_refusal(rejected, "Nothing was changed")
+    exported = client.get("/api/user/data-export", headers=headers)
+    assert exported.status_code == 200
+    settings = exported.json()["settings"]
+    assert settings["displayName"] == original["displayName"]
+    assert json.loads(settings["pinnedModels"]) == original["pinnedModels"]

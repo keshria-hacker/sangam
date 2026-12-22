@@ -170,8 +170,10 @@ def test_dict_detail_raw_message_plain_everywhere():
     assert body["error"]["message"] == kept
 
 
-def test_record_pin():
-    record = (_ROOT / "docs/planning/phase51/"
-              "P51B122-A.md").read_text()
-    assert "plain_raw_detail_message" in record
-    assert "729/4/0" in record
+def test_validation_prefix_keeps_guidance_but_removes_quoted_input():
+    from backend.contracts import plain_http_message
+
+    assert _detail(422, "Value error, choose a smaller file") == (
+        "Choose a smaller file.")
+    echoed = "Value error, unexpected name: 'SECRETXYZ'"
+    assert _plain(_detail(422, echoed)) == plain_http_message(422)
