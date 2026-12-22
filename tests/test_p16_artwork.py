@@ -8,7 +8,7 @@ theme, Devotional stays secondary, and nothing new enters the
 first-load path. These pins keep the four id lists (manifest,
 prepare script, frontend + backend chatBackground options, poster
 allowlist) in sync, exactly like tests/test_p11_artwork.py did for
-the Devotional additions. Artwork total: 20 images / 68 variants.
+the Devotional additions. Artwork total: 24 images / 84 variants (4 scenes added 2026-12-22).
 """
 import re
 from pathlib import Path
@@ -22,7 +22,9 @@ ART_ID = "scene-tulsi-sandhya"
 LABEL = "Tulsi at sandhya"
 ALL_SCENES = ["scene-lotus-dawn", "scene-diya", "scene-peacock-feather",
               "scene-temple-himalaya", "scene-ganga-ghat", "scene-banyan",
-              "scene-marigold-bells", "scene-yamuna-flute", ART_ID]
+              "scene-marigold-bells", "scene-yamuna-flute", ART_ID,
+              "scene-monsoon-courtyard", "scene-river-sunrise",
+              "scene-moon-temple", "scene-rangoli-morning"]
 
 
 def _read(path):
@@ -38,7 +40,7 @@ def _manifest_entries():
 
 def test_tulsi_scene_entry_in_manifest():
     entries = {e[0]: e for e in _manifest_entries()}
-    assert len(entries) == 20
+    assert len(entries) == 24
     _id, group, label, fx, fy, widths = entries[ART_ID]
     assert group == "scene"
     assert label == LABEL
@@ -83,12 +85,12 @@ def test_responsive_variants_on_disk():
         assert got_w == width
         # Native 1920x1280 landscape aspect kept, never distorted.
         assert abs(got_h / got_w - 1280 / 1920) < 0.01
-    # 64 Phase 9/10/11 variants + 4 new = 68, no orphans, none missing.
+    # 68 earlier variants + 16 new scenes = 84, no orphans, none missing.
     on_disk = {p.name for p in ASSETS.glob("*.webp")}
     expected = {f"{e[0]}-{w.strip()}.webp"
                 for e in _manifest_entries() for w in e[5].split(",")}
     assert on_disk == expected
-    assert len(on_disk) == 68
+    assert len(on_disk) == 84
 
 
 def test_id_lists_stay_in_sync():
