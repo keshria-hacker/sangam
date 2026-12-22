@@ -5367,14 +5367,27 @@ class _Evaluator:
         (P51B98-F, LibreOffice-verified): the 4th argument
         picks the area (default 1, truncated; below 1 is
         #VALUE! — LO Err:502 — past the last area #REF!),
-        a multi-area reference needs row and column (the
-        2-argument form is #VALUE!), and an omitted row,
-        column or area reads as 0 like an explicit 0."""
+        and an omitted row, column or area reads as 0 like
+        an explicit 0. P51B100-F: the 2-argument form over
+        a multi-area reference reads the first area as a
+        vector when that area is one row or one column
+        (LibreOffice-verified: INDEX(A1~B2,1) = 1, ,2)
+        #REF!, INDEX(A1:B1~D1:E1,2) = 2,
+        INDEX(A1:A2~D1:D2,2) = 3); a two-dimensional
+        first area still needs row and column (#VALUE!,
+        as LibreOffice)."""
         if len(args) not in (2, 3, 4):
             raise _CellError("#VALUE!")
         areas = self._area_nodes(args[0], sheet_idx)
         if len(args) == 2 and len(areas) > 1:
-            raise _CellError("#VALUE!")
+            try:
+                _idx, r1, c1, r2, c2 = self._ref_bounds(
+                    areas[0][0], areas[0][1])
+            except _CellError:
+                pass  # value/ref form surfaces the error
+            else:
+                if r2 > r1 and c2 > c1:
+                    raise _CellError("#VALUE!")
         area = int(_to_number(
             self.scalar(args[3], sheet_idx))) \
             if len(args) == 4 else 1
@@ -18290,6 +18303,18 @@ def _xlsx_x14_rules(data: bytes) -> tuple[dict, dict]:  # noqa: PLR0912,PLR0915 
     return found, bars_found
 
 
+def _xlsx_union(text: str) -> str:
+    """P51B100-F: LibreOffice writes a union in XLSX with
+    ``~`` and no parentheses (``=SUM(A1~B2)``, verified by
+    recalculation); Excel's spelling is ``=SUM((A1,B2))``.
+    Canonicalise on import so the cell, defined name or
+    rule means the same in Sangam as it did there."""
+    if "~" not in text:
+        return text
+    from .document import wrap_bare_union  # noqa: PLC0415
+    return wrap_bare_union(text)
+
+
 def _conditional_from_xlsx(ws, theme=None, palette=None,  # noqa: PLR0912,PLR0915 — one branch per rule kind
                            x14_rules=None,
                            x14_bars=None) -> list[dict]:
@@ -18336,10 +18361,12 @@ def _conditional_from_xlsx(ws, theme=None, palette=None,  # noqa: PLR0912,PLR091
                     rule["operator"] = _OPERATORS_FROM_XLSX.get(
                         getattr(xl_rule, "operator", None) or "",
                         "equal")
-                    rule["values"] = [str(f) for f in
+                    rule["values"] = [_xlsx_union(str(f))
+                                      for f in
                                       (xl_rule.formula or [])[:2]]
                 elif kind == "formula":
-                    rule["values"] = [str(f) for f in
+                    rule["values"] = [_xlsx_union(str(f))
+                                      for f in
                                       (xl_rule.formula or [])[:1]]
                 elif kind == "text":
                     rule["operator"] = {
@@ -18538,6 +18565,8 @@ def import_xlsx(data: bytes) -> dict:  # noqa: PLR0912,PLR0915 — one branch pe
                     raw = str(int(value)) if float(value).is_integer() else repr(value)
                 else:
                     raw = str(value)
+                if raw.startswith("="):
+                    raw = _xlsx_union(raw)
                 entry = {"v": raw}
                 if fmt:
                     entry["fmt"] = fmt
@@ -18617,7 +18646,8 @@ def import_xlsx(data: bytes) -> dict:  # noqa: PLR0912,PLR0915 — one branch pe
             if not name or not ref \
                     or name.lower().startswith("_xlnm."):
                 continue
-            cleaned = {"name": name, "ref": ref}
+            cleaned = {"name": name,
+                       "ref": _xlsx_union(ref)}
             if sheet_name:
                 cleaned["sheet"] = sheet_name
             if getattr(entry, "hidden", None):

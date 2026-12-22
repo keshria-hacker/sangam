@@ -1017,6 +1017,246 @@ def _odf_number(raw: str) -> str:
         and abs(value) < 1e15 else repr(value)
 
 
+_UNION_TOKEN_RE = re.compile(
+    r'"(?:[^"]|"")*"'                      # string literal
+    r"|'(?:[^']|'')+'!?"                   # quoted sheet/name
+    r"|\[[^\]]*\]"                         # external book [1]
+    r"|\s+"                                # space (intersection)
+    r"|\$?[A-Za-z_\\][A-Za-z0-9_.]*\$?\d*"  # ref / name / call
+    r"|\$?\d+(?:\.\d+)?"                   # number / row ref
+    r"|<=|>=|<>"                           # comparisons
+    r"|.", re.DOTALL)
+
+
+def wrap_bare_union(text: str) -> str:  # noqa: PLR0915 — one branch per operand shape
+    """LibreOffice union spelling -> Excel union spelling.
+
+    P51B100-F: LibreOffice writes a union with ``~`` and no
+    parentheses inside a call — ODS ``SUM([.A1]~[.B2])`` and,
+    in the XLSX it writes, ``=SUM(A1~B2)`` (verified by
+    recalculation: SUM 5, INDEX(A1~B2,1,1,2) 4,
+    LARGE(A1~B2,1) 4, AREAS 2, ISREF TRUE, ROWS Err:504).
+    Excel spells a union with a comma inside parentheses,
+    ``SUM((A1,B2))``; a bare ``~`` -> ``,`` rewrite turned
+    the union into extra arguments (INDEX/LARGE/AREAS/
+    ROWS/ISREF all read wrong) and a top-level
+    ``=[.A1]~[.B2]`` into ``=A1,B2`` (#VALUE!). Wrap each
+    ``~`` chain's reference operands in parentheses unless
+    a grouping pair already holds exactly that chain, so
+    the spelling every exporter writes is unchanged.
+    String literals and quoted sheet names are untouched.
+    """
+    if "~" not in text:
+        return text
+    tokens = [(m.group(0), m.start(), m.end())
+              for m in _UNION_TOKEN_RE.finditer(text)]
+    if "".join(t[0] for t in tokens) != text:
+        return text.replace("~", ",")
+
+    def word(i):
+        return tokens[i][0] if 0 <= i < len(tokens) else ""
+
+    def skip(i, step):
+        while 0 <= i < len(tokens) and word(i).isspace():
+            i += step
+        return i
+
+    def match_paren(i, step):
+        depth = 0
+        while 0 <= i < len(tokens):
+            if word(i) == "(":
+                depth += step
+            elif word(i) == ")":
+                depth -= step
+            if depth == 0:
+                return i
+            i += step
+        return None
+
+    def primary_fwd(i):
+        """Token index past one reference primary, or None."""
+        i = skip(i, 1)
+        tok = word(i)
+        if tok == "(":
+            close = match_paren(i, 1)
+            return None if close is None else close + 1
+        if tok.startswith('"') or tok.upper() in (
+                "TRUE", "FALSE"):
+            return None
+        if tok.startswith("["):  # [1]Sheet!A1
+            nxt = skip(i + 1, 1)
+            return primary_fwd(nxt) if word(nxt) else None
+        if not re.fullmatch(
+                r"'(?:[^']|'')+'!?|\$?[A-Za-z_\\]"
+                r"[A-Za-z0-9_.]*\$?\d*|\$?\d+(?:\.\d+)?",
+                tok):
+            return None
+        if tok[0].isdigit() or tok.startswith("$") \
+                and tok[1:2].isdigit():
+            # A number is a union operand only as a row
+            # reference (1:1); a scalar keeps the old
+            # bare-comma reading rather than a new union.
+            return i + 1 if ":" in (
+                word(skip(i + 1, 1)),
+                word(skip(i - 1, -1))) else None
+        nxt = skip(i + 1, 1)
+        if word(nxt) == "(":  # function call returning a ref
+            close = match_paren(nxt, 1)
+            return None if close is None else close + 1
+        if word(nxt) == "!" or tok.endswith("!"):
+            after = skip(nxt + 1, 1) if word(nxt) == "!" \
+                else nxt
+            if not re.fullmatch(
+                    r"\$?[A-Za-z_\\][A-Za-z0-9_.]*\$?\d*"
+                    r"|\$?\d+(?:\.\d+)?", word(after)):
+                return None
+            return after + 1
+        return i + 1
+
+    def operand_fwd(i):
+        """Past a range/intersection operand, or None."""
+        end = primary_fwd(i)
+        if end is None:
+            return None
+        while True:
+            nxt = skip(end, 1)
+            if word(nxt) == ":":  # A1:B2, Jan:Mar!A1
+                end2 = primary_fwd(nxt + 1)
+                if end2 is None:
+                    return end
+                end = end2
+                continue
+            # Intersection: a space between two references
+            # binds tighter than union (A1:B2 B1:B2~D1).
+            if end < len(tokens) and word(end).isspace():
+                end2 = primary_fwd(end)
+                if end2 is not None:
+                    end = end2
+                    continue
+            return end
+
+    def primary_bwd(i):
+        """Token index starting one reference primary."""
+        i = skip(i, -1)
+        tok = word(i)
+        if tok == ")":
+            open_i = match_paren(i, -1)
+            if open_i is None:
+                return None
+            before = skip(open_i - 1, -1)
+            if re.fullmatch(
+                    r"\$?[A-Za-z_\\][A-Za-z0-9_.]*",
+                    word(before)):
+                return before  # function call
+            return open_i
+        if tok.startswith('"') or tok.upper() in (
+                "TRUE", "FALSE"):
+            return None
+        if not re.fullmatch(
+                r"'(?:[^']|'')+'!?|\$?[A-Za-z_\\]"
+                r"[A-Za-z0-9_.]*\$?\d*|\$?\d+(?:\.\d+)?",
+                tok):
+            return None
+        if (tok[0].isdigit() or tok.startswith("$")
+                and tok[1:2].isdigit()) and ":" not in (
+                word(skip(i - 1, -1)),
+                word(skip(i + 1, 1))):
+            return None  # scalar, not a row reference
+        before = skip(i - 1, -1)
+        if word(before) == "!" or word(before).endswith("!") \
+                and word(before).startswith("'"):
+            sheet = before if word(before).endswith("!") \
+                and word(before) != "!" \
+                else skip(before - 1, -1)
+            if word(sheet).startswith("["):
+                return sheet
+            book = skip(sheet - 1, -1)
+            return book if word(book).startswith("[") \
+                else sheet
+        return i
+
+    def operand_bwd(i):
+        start = primary_bwd(i)
+        if start is None:
+            return None
+        while True:
+            before = skip(start - 1, -1)
+            if word(before) == ":":  # range start
+                start2 = primary_bwd(before - 1)
+                if start2 is None:
+                    return start
+                start = start2
+                continue
+            # Intersection partner before a space, when
+            # what precedes it can end a reference (not an
+            # operator, comma or opening paren).
+            if start > 0 and word(start - 1).isspace():
+                partner = primary_bwd(start - 2)
+                if partner is not None:
+                    # The partner must itself be a whole
+                    # operand: walk its range/intersection.
+                    start = partner
+                    while word(skip(start - 1, -1)) == ":":
+                        start2 = primary_bwd(
+                            skip(start - 1, -1) - 1)
+                        if start2 is None:
+                            break
+                        start = start2
+                    continue
+            return start
+
+    inserts = {}  # char offset -> text to insert before it
+    replaced = set()  # token indexes: ~ -> ,
+    i = 0
+    while i < len(tokens):
+        if word(i) != "~":
+            i += 1
+            continue
+        start = operand_bwd(i - 1)
+        end = operand_fwd(i + 1)
+        if start is None or end is None:
+            replaced.add(i)
+            i += 1
+            continue
+        chain = [i]
+        while word(skip(end, 1)) == "~":
+            tilde = skip(end, 1)
+            end2 = operand_fwd(tilde + 1)
+            if end2 is None:
+                break
+            chain.append(tilde)
+            end = end2
+        replaced.update(chain)
+        prev = skip(start - 1, -1)
+        nxt = skip(end, 1)
+        grouped = word(prev) == "(" and word(nxt) == ")" \
+            and not re.fullmatch(
+                r"\$?[A-Za-z_\\][A-Za-z0-9_.]*\$?\d*"
+                r"|\$?\d+(?:\.\d+)?|\)",
+                word(skip(prev - 1, -1)))
+        if not grouped:
+            inserts.setdefault(tokens[start][1], "(")
+            inserts.setdefault(tokens[end - 1][2], ")")
+        i = end
+    # Every ~ outside a string/quoted name is now a union
+    # comma; the ones inside literals were never tokens
+    # of their own, so rebuild from tokens to be exact.
+    pieces, last, applied = [], 0, set()
+    for idx, (tok, begin, finish) in enumerate(tokens):
+        pieces.append(text[last:begin])
+        if begin in inserts and begin not in applied:
+            pieces.append(inserts[begin])
+            applied.add(begin)
+        pieces.append("," if idx in replaced else tok)
+        if finish in inserts and finish not in applied:
+            pieces.append(inserts[finish])
+            applied.add(finish)
+        last = finish
+    pieces.append(text[last:])
+    return "".join(pieces)
+
+
+
 def odf_formula_to_excel(formula: str) -> str:
     """``of:=SUM([.B2:.B2])*2`` -> ``=SUM(B2:B2)*2``.
 
@@ -1101,7 +1341,7 @@ def odf_formula_to_excel(formula: str) -> str:
             converted)
         parts[i] = re.sub(r"(?i)\bLEGACY\.", "",
                           converted)
-    text = "".join(parts)
+    text = wrap_bare_union("".join(parts))
     # Argument separator ';' -> ',', outside string literals.
     # P51B92-F: inside an array constant {…} ODF spells
     # columns ';' and rows '|' where Excel spells ',' and
@@ -1115,7 +1355,7 @@ def odf_formula_to_excel(formula: str) -> str:
         elif not in_string and char == "}":
             array_depth = max(0, array_depth - 1)
         if char == "~" and not in_string:
-            out.append(",")  # P51B94-F ODS union -> (A1,B2)
+            out.append(",")  # fallback; wrap_bare_union ran first
         elif char == ";" and not in_string:
             out.append(",")
         elif char == "|" and array_depth and not in_string:
