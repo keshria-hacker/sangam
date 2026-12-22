@@ -67,8 +67,17 @@ async def test_hive_mailbox_bad_agent_id_is_404_not_500(client):
         for box in ("inbox", "outbox"):
             resp = await client.get(f"/api/teams/hive/agents/{agent_id}/{box}")
             assert resp.status_code == 404, (agent_id[:20], box, resp.status_code)
-    # a plain unknown agent still reads as an empty mailbox
-    resp = await client.get("/api/teams/hive/agents/nobody-fix6/inbox")
+    # FIX19-BACKEND: a plain unknown agent is not readable either
+    # (404, same as another account's agent) — never an empty mailbox
+    # that would confirm nothing / leak existence distinctions.
+    for box in ("inbox", "outbox"):
+        resp = await client.get(f"/api/teams/hive/agents/nobody-fix6/{box}")
+        assert resp.status_code == 404, (box, resp.status_code)
+    # a known own agent still reads as an empty mailbox
+    resp = await client.post("/api/teams/hive/agents", json={
+        "agent_id": "somebody-fix6", "role": "worker"})
+    assert resp.status_code == 201, resp.text[:200]
+    resp = await client.get("/api/teams/hive/agents/somebody-fix6/inbox")
     assert resp.status_code == 200 and resp.json() == {"messages": []}
     # send with a junk sender is a plain 422, not a filesystem 500
     resp = await client.post("/api/teams/hive/messages", json={

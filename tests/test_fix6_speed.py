@@ -214,7 +214,10 @@ def test_warm_triggers_earlier_and_rewarm_pins():
     js = (_FRONTEND / "js/features/models/models.js").read_text(encoding="utf-8")
     assert "REWARM_AFTER_MS" in js
     picker = js.index("export function openModelDropdown()")
-    assert "warmLocalModel(getSelectedModel())" in js[picker:picker + 400]
+    # warm fires as the picker opens (before it is shown), however
+    # long the explanatory comments above the call grow.
+    opening = js[picker:js.index("elements.modelSelector.classList.add('open')", picker)]
+    assert "warmLocalModel(getSelectedModel())" in opening
     strip = (_FRONTEND / "js/features/telling/strip.js").read_text(encoding="utf-8")
     assert "if (!document.hidden) void refresh(false)" in strip
 

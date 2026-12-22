@@ -122,7 +122,12 @@ def test_readme_quick_start_is_evaluator_honest():
     assert "Python 3.11–3.14" in readme
     assert "docs/planning/fix7/FIX7-SUBMIT.md" in readme
     assert "Phase 45–51" not in readme  # stale push state
-    assert ".venv-linux" not in readme  # path an evaluator does not have
+    # .venv-linux is a path an evaluator does not have: it must not
+    # appear in the run-from-code steps (a later git-ignored-runtime
+    # mention in "How it is built" is not an instruction to use it).
+    run_section = readme[readme.index("## Run Sangam from code"):
+                         readme.index("## Desktop app")]
+    assert ".venv-linux" not in run_section
 
 
 def test_port_conflict_foreign_app_left_alone(monkeypatch):
