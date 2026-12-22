@@ -1,3 +1,6 @@
+## Phase 51 batch 108 (2026-12-22, perfect existing, deadline today after 21:00 IST, no push/ZIP)
+B 152 chat/voice hijacks 142/152 answered 102 passed. C welcome/auth probe27/27x2 forgot/reset/focus/plain 8 groups. D start.bat args/typo/exit plain states. F media/image plain states damaged import docs1025 tabs368 journeys14/14. G chunk15 split ENOSPC 177/0, 101 lane files remain. A BLOCKED awaiting owner yes. Seam32+14 first-load repin449,833/455,000. Counts729/4/0. Records P51B108-B/C/D/F/G.md.
+
 ## Phase 51 batch 107 (2026-12-22, perfect existing, deadline today after 21:00 IST, no push/ZIP)
 A auth codes plain error.message/code. B 147 chat/voice 4 hijack roots 106 passed. D build/install needed-files gate all index refs+drivers, Linux lock. F skills doc generate/edit plain errors blank refusal docs1020 tabs368 journeys14/14. G chunk14 220/6 stale rerun226/0, 121 lane files remain. C BLOCKED awaiting owner yes. Seam27 first-load449,081. Counts729/4/0. Records P51B107-A/B/D/F/G.md.
 
