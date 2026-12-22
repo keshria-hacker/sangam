@@ -1,5 +1,7 @@
 # Sangam changelog
 
+- Reduced repeated work in Settings search and separated simultaneous test logs. Replaced archived report checks with current documentation and behavior tests.
+
 - Development branch fixes. Changing Thinking visibility updates existing replies.
   Fixed Settings searches that crashed or showed unrelated controls, stale voice
   approvals after mic failure, and WebView2 discovery under bracketed paths.

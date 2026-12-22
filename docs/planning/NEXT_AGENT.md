@@ -34,7 +34,7 @@ defects; owner retest is the real proof.
 
 ## Future work (in order)
 1. Continue end-to-end testing on the existing development branch.
-2. Perfect existing Sangam first; no hardcore new features.
+2. Refine existing Sangam only. No new features.
    Requirements first, then reproduce, implement, unit +
    white-box + black-box + usability + cosmetic + end-to-end
    testing; frozen first-open before any ZIP claim.
@@ -49,8 +49,7 @@ defects; owner retest is the real proof.
    merged tab + minimize/maximize/close row, no written
    "Sangam" in top row, current logo enlarged/sharp in taskbar,
    Windows install so Search finds Sangam like Claude/Muse.
-6. Full customization within current identity, premium, clean,
-   minimal, no AI slop, must not look AI-generated.
+6. Polish existing customization controls within the current identity.
 7. Close the 4 Partials honestly only with live proof:
    SG-0095 (by re-decision), SG-0184/SG-0189 (live providers),
    SG-0676 (live real-time voice). Wake word not shipped.

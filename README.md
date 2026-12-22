@@ -17,6 +17,9 @@ your own provider keys, or no model at all.
 
 ---
 
+Current development focuses on speed, reliability and polish across existing tools.
+See [verification and outstanding checks](docs/planning/CURRENT_STATE.md).
+
 ## What you get
 
 | Area | In plain words |

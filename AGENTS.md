@@ -64,8 +64,8 @@ working surface — start from the documents below.
 
 1. Extract/confirm the requirement first (REQ docs + traceability).
 2. Reproduce the defect before fixing; never fix on assumption.
-3. Implement in the existing identity — no full redesign, no
-   hardcore new features unless the owner orders them.
+3. Refine existing behavior only. No new features. Preserve Sangam's
+   identity and measure performance before and after optimizations.
 4. Test: unit tests written alongside the program, plus white-box,
    black-box, usability, cosmetic and customer end-to-end journeys.
    Backend tests via

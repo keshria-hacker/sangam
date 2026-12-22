@@ -20,8 +20,7 @@ batch history.
   JS, 1,608 tracked `tests/test_*.py` files, 122 given projects/links recorded
   in `ALL_GIVEN_LINKS.md` (93/122 partially or fully inside Sangam,
   18 fully have; heavy professional tools still separate).
-- **Current owner order:** perfect existing Sangam, no hardcore
-  new features; proper engineering (requirements first, fixing +
+- **Current owner order:** refine existing Sangam only, no new features; proper engineering (requirements first, fixing +
   research/ideas in parallel); usability + cosmetic testing
   included; delivery after 21:00 IST 2026-12-22, ZIP only after
   proper white-box/black-box/unit/end-to-end testing.
@@ -46,6 +45,14 @@ batch history.
   message. No multi-turn, tool or stock Ollama proof. A separate mock chat
   API walkthrough passed 31 checks with isolated storage. Refresh returned
   HTTP 200 with success false, so live providers remain unverified.
+- **Refinement pass.** Settings search compiled 4 patterns for “dark mode”
+  instead of 893. The same 691 queries returned identical ordered keys.
+  Median time for 420 schema searches fell from 112 to 41 ms in Node 24
+  (seven measured rounds after warm-up, excluding rendering). The prior
+  13 archive-based failures were replaced with current behavior and docs
+  checks. Historical browser journeys remain outside those checks. A new
+  isolated section passed 168 checks and exposed 3 Windows QA failures.
+  Default test logs now have separate suffixes for parallel runs.
 - **Next step.** Reconcile archive-dependent tests against live behavior. Run
   remaining sections and verify the frozen Windows build, installer, real
   microphone and phone pairing on hardware before any delivery claim.

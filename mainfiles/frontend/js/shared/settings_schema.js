@@ -666,7 +666,8 @@ export function searchSettings(query) {
   // "font-size"/"dark-mode"/"api-key" are two words here too, and
   // a plural typed word also tries its singular stem and that
   // stem's synonyms ("sounds" -> sound -> notification).
-  const words = query.trim().toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
+  const q = query.trim().toLowerCase();
+  const words = q.split(/[^a-z0-9]+/).filter(Boolean)
     .filter((w) => !SEARCH_FILLER.has(w));
   if (!words.length) return [];
   const expanded = words.map((w) => {
@@ -674,6 +675,10 @@ export function searchSettings(query) {
     return [w, ...(stem === w ? [] : [stem]),
       ...(SEARCH_SYNONYMS[w] || []), ...(SEARCH_SYNONYMS[stem] || [])];
   });
+  // Compile once per query. Only the typed word can match a prefix.
+  // Exact synonyms keep "wifi" → "lan" from matching "language".
+  const patterns = expanded.map((alts) => [...new Set(alts)].map((a, i) =>
+    new RegExp(`(^|[^a-z0-9])${a.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}${i ? '([^a-z0-9]|$)' : ''}`)));
   const hits = SETTINGS_SCHEMA.filter((s) => {
     // P51B104-C: the category label and the camelCase key are not
     // search words — every Chat row matched 'composer', every
@@ -682,28 +687,22 @@ export function searchSettings(query) {
     // Sections still match their category, so category words land
     // on the category's sections; an exact key name still finds
     // its row for developer depth.
-    if (query.trim().toLowerCase() === s.key.toLowerCase()) return true;
+    if (q === s.key.toLowerCase()) return true;
     const hay = [s.label, s.description,
       ...(s.options || []).map((option) => option.l)].join(' ').toLowerCase();
-    // Word-boundary match: substring made "wifi"->"lan" hit
-    // "language". Boundaries keep synonyms honest.
-    // P51B86-C: the typed word may be a prefix ("notif" finds
-    // Notification sound); synonyms stay exact so "wifi"->"lan"
-    // still cannot hit "language".
-    return expanded.every((alts) => alts.some((a, i) =>
-      new RegExp(`(^|[^a-z0-9])${a.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}${i ? '([^a-z0-9]|$)' : ''}`).test(hay)));
+    return patterns.every((group) => group.some((pattern) => pattern.test(hay)));
   });
   // Ranked, not schema order: exact label, then label start, then
   // label contains, then everything else — the setting named what
   // you typed is first, never buried under description matches.
-  const q = query.trim().toLowerCase();
+  const terms = expanded.flat();
   const score = (s) => {
     const label = s.label.toLowerCase();
     if (label === q) return 0;
     if (label.startsWith(q)) return 1;
     if (label.includes(q)) return 2;
     if (words.every((w) => label.includes(w))) return 3;
-    if (expanded.flat().some((a) => label.includes(a))) return 4;
+    if (terms.some((a) => label.includes(a))) return 4;
     return 5;
   };
   return hits.sort((a, b) => score(a) - score(b));

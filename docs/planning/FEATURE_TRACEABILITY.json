@@ -715,6 +715,7 @@
   "observed_status": "Implemented",
   "evidence": [
    "tests/test_p51b94_c_settings.py",
+   "mainfiles/frontend/js/shared/settings_schema.js",
    "mainfiles/frontend/js/features/settings/settings_page.js",
    "mainfiles/frontend/js/features/settings/sections.js",
    "mainfiles/frontend/js/features/presets/presets.js",

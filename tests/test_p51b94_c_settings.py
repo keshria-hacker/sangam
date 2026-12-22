@@ -85,3 +85,20 @@ def test_unmatched_queries_do_not_crash_or_offer_unrelated_controls():
         assert.equal(matchesSettingsQuery('mic?', ['Microphone']), true);
         assert.equal(searchSettings('sounds')[0].key, 'notificationSound');
     """)
+
+
+def test_search_patterns_are_bounded_by_query_size():
+    _node("""
+        import assert from 'node:assert/strict';
+        import {searchSettings}
+          from './mainfiles/frontend/js/shared/settings_schema.js';
+        let compiled = 0;
+        globalThis.RegExp = new Proxy(RegExp, {
+          construct(target, args) {
+            compiled++;
+            return Reflect.construct(target, args);
+          }
+        });
+        assert.ok(searchSettings('dark mode').length);
+        assert.ok(compiled <= 10, 'compiled ' + compiled + ' patterns');
+    """)

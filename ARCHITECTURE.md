@@ -4341,6 +4341,12 @@ skills / lazy 102/1,303 / first-load 454,510 B gz. Counts
 pending; wake word honestly not shipped. See RESUME Phase 50
 COMPLETE section.
 
+## Settings search
+
+The lazy Settings schema compiles prefix and exact synonym patterns once
+per query and reuses them across rows. Ranking shares the expanded terms.
+Keeping that work local to each query avoids a persistent cache of user input.
+
 ## Chat and desktop reliability
 
 The shared thinking-display event updates mounted panels, including finished

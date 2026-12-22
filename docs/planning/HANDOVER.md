@@ -1,6 +1,7 @@
 # Sangam — complete handover
 
 For the latest Linux checks and open failures see [CURRENT_STATE.md](CURRENT_STATE.md).
+Refinement only. Improve existing speed, reliability and usability without adding features.
 Do not reinitialize Git or push without a fresh instruction.
 
 Written 2026-12-20 (Phase 51 batch 18, agent F); updated batches
