@@ -470,6 +470,31 @@ def _hindi_maths(cleaned: str) -> str:
     hi, en = "|".join(_HI_NUMS), "|".join(_EN_NUMS)
     ops = {"jod": "+", "ghata": "-", "guna": "\u00d7",
            "bhaag": "\u00f7", "upon": "/"}
+    # P51B96-B: a sau compound was half-converted, losing
+    # the multiplier — "paanch sau ka dugna" dictated
+    # "Paanch 2x100" (200, not 1000), likewise ka aadha/
+    # varg, factorial, square root, pratishat, guna zyada,
+    # ki power and "log paanch sau" -> "Log 5 sau". Join
+    # X sau to its value beside a maths anchor first; the
+    # digit form then reads whole in chat. No anchor, no
+    # join ("paanch sau rupaye" stays words).
+    _sau_anchor = (
+        r"(?=\s+(?:ka\s+(?:dugna|tiguna|chauguna|panchguna|"
+        r"paanchguna|chhahguna|saatguna|aathguna|nauguna|"
+        r"dasguna|aadha|tihai|chauthai|varg|ghan|vargmool|"
+        r"ghanmool|square|cube|factorial)\b"
+        r"|ki\s+(?:power|ghaat)\b|factorial\b"
+        r"|pratishat\b|feesadi\b|feesdi\b"
+        r"|guna\s+(?:zyada|kam)\b|varg\b|ghan\b))")
+    cleaned = _sub(
+        rf"\b({hi})\s+sau\b" + _sau_anchor,
+        lambda m: str(_HI_NUMS[m.group(1).lower()] * 100),
+        cleaned, flags=re.IGNORECASE)
+    cleaned = _sub(
+        rf"\b(log|ln|vargmool|ghanmool)\s+({hi})\s+sau\b",
+        lambda m: f"{m.group(1).lower()} "
+        f"{_HI_NUMS[m.group(2).lower()] * 100}",
+        cleaned, flags=re.IGNORECASE)
     cleaned = _sub(
         rf"\b({hi})\s+(jod|ghata|guna|bhaag|upon)\s+({hi})\b",
         lambda m: f"{_HI_NUMS[m.group(1).lower()]}"

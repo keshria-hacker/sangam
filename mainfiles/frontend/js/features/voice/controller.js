@@ -582,6 +582,10 @@ function cleanBrowserDictation(raw) {
   const enN = {}; 'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty'.split(' ').forEach((w, i) => { enN[w] = i; });
   const hiRe = Object.keys(hiN).join('|'), enRe = Object.keys(enN).join('|');
   const hiOps = { jod:'+', ghata:'-', guna:'×', bhaag:'÷', upon:'/' };
+  // P51B96-B mirror: join X sau beside a maths anchor so
+  // "paanch sau ka dugna" never half-converts to Paanch 2x100.
+  s = s.replace(new RegExp(`\\b(${hiRe})\\s+sau\\b(?=\\s+(?:ka\\s+(?:dugna|tiguna|chauguna|panchguna|paanchguna|chhahguna|saatguna|aathguna|nauguna|dasguna|aadha|tihai|chauthai|varg|ghan|vargmool|ghanmool|square|cube|factorial)\\b|ki\\s+(?:power|ghaat)\\b|factorial\\b|pratishat\\b|feesadi\\b|feesdi\\b|guna\\s+(?:zyada|kam)\\b|varg\\b|ghan\\b))`, 'gi'), (m,a)=>`${hiN[a.toLowerCase()]*100}`)
+    .replace(new RegExp(`\\b(log|ln|vargmool|ghanmool)\\s+(${hiRe})\\s+sau\\b`, 'gi'), (m,f,a)=>`${f.toLowerCase()} ${hiN[a.toLowerCase()]*100}`);
   s = s.replace(new RegExp(`\\b(${hiRe})\\s+(jod|ghata|guna|bhaag|upon)\\s+(${hiRe})\\b`, 'gi'), (m, a, o, b) => `${hiN[a.toLowerCase()]}${hiOps[o.toLowerCase()]}${hiN[b.toLowerCase()]}`)
     .replace(new RegExp(`\\b(${hiRe})\\s+barabar\\s+(${hiRe})\\b`, 'gi'), (m, a, b) => `${hiN[a.toLowerCase()]} = ${hiN[b.toLowerCase()]}`)
     .replace(new RegExp(`\\b(${hiRe})\\s+(?=(?:plus|minus|equals|barabar)\\b)`, 'gi'), (m, a) => `${hiN[a.toLowerCase()]} `)

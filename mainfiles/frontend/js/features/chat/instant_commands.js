@@ -667,6 +667,21 @@ const CANDIDATE_RE = new RegExp(
   + '|parso konsa din (?:hoga|hai)|table (?:sunao|batao|likho) [0-9]{1,3}'
   + '|bill baant do .+|random number batao -?[0-9]+ -?[0-9]+'
   + '|(?:meri umr nikalo|umr nikalo|kitne saal ka hun) [0-9]{1,2}[-/][0-9]{1,2}[-/][0-9]{4}'
+  // P51B96-B: Hinglish me-jodo/kam, percent badhao, ka-guna,
+  // baant-do/ways/bill-hai split, mujhe/baad/kal reminders,
+  // saal-din convert were never sent by the candidate check.
+  + '|.+ me(?:in)? .+ (?:jodo|jod do|kam karo|kam kar do|ghatao|ghata do)'
+  + '|.+ (?:me(?:in)?(?: se)?|ko) .+\\s*(?:%|percent|pratishat) (?:jodo|jod do|badhao|badha do|kam karo|kam kar do|ghatao|ghata do)'
+  + '|.+ me(?:in)? .+\\s*(?:%|percent|pratishat) ki (?:chhoot|discount)'
+  + '|.+ ka .+ guna(?: karo)?|.+ ka (?:dugna|tiguna|chauguna|panchguna|paanchguna|chhahguna|saatguna|aathguna|nauguna|dasguna)(?: karo)?|.+ ko (?:double|triple)(?: karo)?'
+  + '|.+ (?:logo|logon|log|people|persons?) me(?:in)? (?:barabar )?(?:baanto|baant do)(?: har ek ko kitna(?: dena hoga| milega)?)?'
+  + '|(?:split|divide) .+ [0-9]{1,3} ways|.+ (?:bill )?split [0-9]{1,3} ways'
+  + '|bill .+ hai .+ log hain har ek ko kitna(?: dena hoga)?'
+  + '|(?:mujhe )?(?:kal|aaj|parso) (?:(?:subah|shaam|sham|raat|dopahar) )?[0-9]{1,2}(?::[0-9]{2})? baje (?:mujhe )?yaad (?:dilana|dilao|dila dena|dila do) .+'
+  + '|(?:mujhe )?.+ (?:minute|minutes|min|ghante|ghanta|hours?|din|days?) baad (?:mujhe )?yaad (?:dilana|dilao|dila dena|dila do) .+'
+  + '|(?:mujhe )?yaad (?:dilana|dilao|dila dena|dila do) .+ (?:minute|minutes|min|ghante|ghanta|hours?|din|days?) baad .+'
+  + '|(?:mujhe )?(?:kal|parso) (?:mujhe )?yaad (?:dilana|dilao|dila dena|dila do) .+'
+  + '|ek (?:saal|hafte|hafta) me(?:in)? kitne din(?: hote hain| hota hai| honge| hai)?|[0-9]+ saal me(?:in)? kitne din(?: hote hain| hai)?'
   + ')(?:\\s+(?:please|now))*[.!?]?\\s*$', 'i');
 
 /** True when the text could be an instant command (open-surface

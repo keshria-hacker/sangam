@@ -1726,6 +1726,11 @@ _UNIT_TABLE = {
         "hour": (3600.0, ["hr", "h"]),
         "day": (86400.0, []),
         "week": (604800.0, []),
+        # P51B96-B: "convert 1 year to days" / "ek saal me
+        # kitne din" said Sangam does not know "year" while
+        # the unit-span ask answered 365. A plain year is
+        # 365 days, as that answer already states.
+        "year": (365 * 86400.0, []),
     },
 }
 _UNIT_ALIASES = {}
