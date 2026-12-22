@@ -27,7 +27,9 @@ def test_artwork_ground_text_clears_aa():
     # accent variant; user-bubble accent mix 7% (was 16%).
     assert CSS.count("color-mix(in srgb,var(--bg-base) 78%,transparent)") == 4
     assert "color-mix(in srgb,var(--bg-base) 72%,transparent)" not in CSS
-    assert "a{color:var(--accent-soft);}" in CSS
+    # P51B122-I: accent-soft still failed for custom accents
+    # (yellow soft ~1.9:1); links now take the guarded accent-text.
+    assert "a{color:var(--accent-text);}" in CSS
     assert ("background:color-mix(in srgb,var(--accent) 7%,"
             "var(--user-bubble));") in CSS
 

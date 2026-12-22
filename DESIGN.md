@@ -41,7 +41,11 @@ grey-on-white body text.
   Focus uses the visible `--focus-ring`, never colour alone.
 
 Contrast is WCAG AA in both themes, measured from computed styles.
-A custom accent is derived/guarded so text on it stays readable.
+A custom accent is derived/guarded so text on it stays readable,
+and accent-coloured words (links, toggles, active tabs) take
+`--accent-text` — the accent mixed toward the ink — so a pale or
+black custom accent never makes its own words unreadable
+(P51B122-I, measured 1.09–3.3:1 before).
 
 ## Typography
 
