@@ -373,15 +373,32 @@ async def _present_or_fail(payload: PairingPresentIn, request: Request,
     return pairing
 
 
+def _expires_in_seconds(pairing: Pairing) -> int:
+    """Seconds left on the code, by the LAPTOP's clock (P51B123-D).
+
+    The phone counted down to the server's ``expires_at`` using
+    the phone's own clock: a phone clock minutes fast said
+    "expired" while the code was live (and slow hid the real
+    expiry). A duration needs no clock agreement."""
+    left = (pairing.expires_at - datetime.now(UTC)).total_seconds()
+    return max(0, int(left))
+
+
 def _mark_requested(pairing: Pairing, payload: PairingPresentIn, request: Request) -> None:
     # P51B117-D: approval binds to the device the host saw. A
     # re-presentation after approval used to overwrite the name /
     # address / browser, so the token was minted for a different
     # identity than the one approved. Approved identity is frozen.
-    if pairing.status == "approved":
+    # P51B123-D: freeze at the FIRST request, not at approval —
+    # the host reads the waiting row and clicks Approve seconds
+    # later; a re-presentation in between (a photographed QR, a
+    # second phone) renamed the row under the host's eyes, so
+    # the click approved a different device than the one read.
+    # The phone's own waiting polls likewise cannot rewrite the
+    # address/browser the host is looking at.
+    if pairing.status != "pending":
         return
-    if pairing.status == "pending":
-        pairing.status = "requested"
+    pairing.status = "requested"
     if payload.device_name and payload.device_name.strip():
         pairing.device_name = payload.device_name.strip()[:200]
     pairing.requested_ip = _client_ip(request)
@@ -440,12 +457,27 @@ async def start_pairing(payload: PairingStartIn, request: Request,
                            "browser will warn or refuse. Regenerate the certificate "
                            "below (every device must pair again), restart Sangam, "
                            "then scan a fresh QR.")
-        elif state in ("damaged", "unreadable") or not fingerprint:
+        elif state in ("damaged", "unreadable", "missing") or not fingerprint:
             tls_warning = ("Sangam is serving encrypted LAN but its certificate "
                            "fingerprint could not be read here, so the phone warning "
                            "cannot be checked against this page. Do not proceed on "
                            "the phone until the certificate below loads cleanly.")
-        elif cert.get("addresses") and ips and ips[0] not in cert["addresses"]:
+        elif state in ("not_yet_valid", "key_missing", "key_mismatch",
+                       "key_damaged"):
+            # P51B123-D: these states fell through with no warning
+            # at all, yet the certificate on disk is not the one
+            # being served (or not yet valid) — the fingerprint
+            # beside the QR cannot match the phone's warning.
+            tls_warning = ("The encrypted-LAN certificate on this laptop is not "
+                           "valid as it stands (not yet valid, or its key is "
+                           "missing, damaged or does not match), so the phone "
+                           "warning may not match the fingerprint below. "
+                           "Regenerate the certificate below (every device must "
+                           "pair again), restart Sangam, then scan a fresh QR.")
+        elif ips and ips[0] not in (cert.get("addresses") or []):
+            # P51B123-D: an empty address list (no IP names in the
+            # certificate) also mismatches the QR address; the old
+            # truthiness check skipped the warning exactly then.
             tls_warning = ("The laptop Wi-Fi address changed since this certificate "
                            "was made, so the phone will warn the name does not match. "
                            "Compare the fingerprint below before proceeding, or "
@@ -555,7 +587,8 @@ async def request_pairing(payload: PairingPresentIn, request: Request,
     # P51B117-D: the phone waiting screen can now count down to
     # the real expiry instead of implying a fresh 5 minutes.
     return {"pairing_id": pairing.pairing_id, "status": pairing.status,
-            "expires_at": pairing.expires_at.isoformat()}
+            "expires_at": pairing.expires_at.isoformat(),
+            "expires_in_seconds": _expires_in_seconds(pairing)}
 
 
 @public_router.post("/devices/pairing/claim")
@@ -577,7 +610,9 @@ async def claim_pairing(payload: PairingPresentIn, request: Request,
         return JSONResponse(status_code=202,
                             content={"status": "waiting",
                                      "pairing_id": pairing.pairing_id,
-                                     "expires_at": pairing.expires_at.isoformat()})
+                                     "expires_at": pairing.expires_at.isoformat(),
+                                     "expires_in_seconds":
+                                         _expires_in_seconds(pairing)})
     if pairing.status != "approved":
         if pairing.status == "expired":
             await _persist_pairing(db, pairing)

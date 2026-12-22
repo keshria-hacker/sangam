@@ -306,7 +306,7 @@ def test_splash_buttons_fail_plainly():
     assert "could not close the window yet" in SPLASH_HTML
     assert "could not minimize the window yet" in SPLASH_HTML
     assert "could not change the window size yet" in SPLASH_HTML
-    assert "else sgFail(failText)" in SPLASH_HTML  # queue exhausted
+    assert "else { done(); sgFail(failText); }" in SPLASH_HTML  # queue exhausted (P51B123-D busy reset)
 
 
 def test_merged_row_geometry_held():

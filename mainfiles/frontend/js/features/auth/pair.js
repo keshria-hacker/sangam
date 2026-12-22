@@ -126,7 +126,7 @@ export function renderPairPage() {
     if (window.location.hash) history.replaceState(null, '', '/pair');
   }
 
-  function showWaiting(deviceName, note = '', expiresAt = '') {
+  function showWaiting(deviceName, note = '', expiresAt = '', expiresInSeconds = null) {
     // FIX20-SEC: the device name is typed by hand on this pre-auth
     // page — it must land as text, never as markup.
     body.innerHTML = `
@@ -143,7 +143,14 @@ export function renderPairPage() {
     stripSecret();
     clearInterval(expiryTimer);
     const expiryEl = body.querySelector('[data-pair-expiry]');
-    const deadline = expiresAt ? new Date(expiresAt).getTime() : NaN;
+    // P51B123-D: count down a DURATION from the laptop, not the
+    // laptop's timestamp on the phone's clock — a phone clock
+    // minutes fast declared a live code expired (and a slow one
+    // hid the real expiry). expires_at is the fallback only.
+    const deadline = Number.isFinite(expiresInSeconds)
+      ? Date.now() + Math.max(0, expiresInSeconds) * 1000
+      : (expiresAt ? new Date(expiresAt).getTime() : NaN);
+    showWaiting.deadline = Number.isFinite(deadline) ? deadline : null;
     if (expiryEl && Number.isFinite(deadline)) {
       const tick = () => {
         if (!expiryEl.isConnected) { clearInterval(expiryTimer); return; }
@@ -203,8 +210,17 @@ export function renderPairPage() {
     });
   }
 
-  async function pollClaim(pairingId, credential, delayMs, deviceName, failures = 0, expiresAt = '') {
+  async function pollClaim(pairingId, credential, delayMs, deviceName, failures = 0, deadlineMs = null) {
     if (!polling) return;
+    // P51B123-D: once the code's time is up, a Wi-Fi drop or a
+    // restarting laptop must not keep "retrying" a dead code or
+    // offer a Retry that resumes it — say it expired, plainly.
+    if (deadlineMs && Date.now() >= deadlineMs) {
+      showPairingFinished('This pairing code is no longer valid.',
+        'It expired (codes last 5 minutes) or was already used. '
+        + 'Start a new pairing on the laptop and scan the fresh code.');
+      return;
+    }
     let result;
     try {
       result = await postJson('/devices/pairing/claim', { pairing_id: pairingId, ...credential });
@@ -215,12 +231,13 @@ export function renderPairPage() {
       if (failures < 4) {
         const note = body.querySelector('[data-pair-wait-note]');
         if (note) note.textContent = 'Connection to the laptop dropped — retrying…';
-        setTimeout(() => pollClaim(pairingId, credential, delayMs, deviceName, failures + 1, expiresAt), 3000);
+        setTimeout(() => pollClaim(pairingId, credential, delayMs, deviceName, failures + 1, deadlineMs), 3000);
       } else {
         showUnreachable(() => {
-          showWaiting(deviceName, 'Checking again…', expiresAt);
+          showWaiting(deviceName, 'Checking again…', '',
+            deadlineMs ? Math.max(0, (deadlineMs - Date.now()) / 1000) : null);
           polling = true;
-          pollClaim(pairingId, credential, 2000, deviceName, 0, expiresAt);
+          pollClaim(pairingId, credential, 2000, deviceName, 0, deadlineMs);
         });
       }
       return;
@@ -233,12 +250,13 @@ export function renderPairPage() {
       if (failures < 4) {
         const note = body.querySelector('[data-pair-wait-note]');
         if (note) note.textContent = 'The laptop is not answering properly yet — retrying…';
-        setTimeout(() => pollClaim(pairingId, credential, delayMs, deviceName, failures + 1, expiresAt), 3000);
+        setTimeout(() => pollClaim(pairingId, credential, delayMs, deviceName, failures + 1, deadlineMs), 3000);
       } else {
         showUnreachable(() => {
-          showWaiting(deviceName, 'Checking again…', expiresAt);
+          showWaiting(deviceName, 'Checking again…', '',
+            deadlineMs ? Math.max(0, (deadlineMs - Date.now()) / 1000) : null);
           polling = true;
-          pollClaim(pairingId, credential, 2000, deviceName, 0, expiresAt);
+          pollClaim(pairingId, credential, 2000, deviceName, 0, deadlineMs);
         });
       }
       return;
@@ -256,7 +274,10 @@ export function renderPairPage() {
     if (result.status === 202) {
       const note = body.querySelector('[data-pair-wait-note]');
       if (note && failures) note.textContent = '';
-      setTimeout(() => pollClaim(pairingId, credential, Math.min(delayMs * 1.5, 5000), deviceName, 0, result.data?.expires_at || expiresAt), delayMs);
+      const nextDeadline = Number.isFinite(result.data?.expires_in_seconds)
+        ? Date.now() + Math.max(0, result.data.expires_in_seconds) * 1000
+        : deadlineMs;
+      setTimeout(() => pollClaim(pairingId, credential, Math.min(delayMs * 1.5, 5000), deviceName, 0, nextDeadline), delayMs);
       return;
     }
     if (result.ok) { polling = false; showPaired(); return; }
@@ -270,7 +291,7 @@ export function renderPairPage() {
       // the pairing — wait, then keep waiting for approval.
       const note = body.querySelector('[data-pair-wait-note]');
       if (note) note.textContent = 'Checking too often — waiting a few seconds, then continuing…';
-      setTimeout(() => pollClaim(pairingId, credential, 5000, deviceName, failures, expiresAt), 10000);
+      setTimeout(() => pollClaim(pairingId, credential, 5000, deviceName, failures, deadlineMs), 10000);
       return;
     }
     if (result.status === 429) {
@@ -327,8 +348,9 @@ export function renderPairPage() {
       return;
     }
     const deviceName = nameInput.value.trim() || guessDeviceName();
-    showWaiting(deviceName, '', result.data.expires_at || '');
+    showWaiting(deviceName, '', result.data.expires_at || '',
+      Number.isFinite(result.data.expires_in_seconds) ? result.data.expires_in_seconds : null);
     polling = true;
-    pollClaim(result.data.pairing_id, credential, 2000, deviceName, 0, result.data.expires_at || '');
+    pollClaim(result.data.pairing_id, credential, 2000, deviceName, 0, showWaiting.deadline);
   });
 }

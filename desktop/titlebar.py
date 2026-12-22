@@ -389,13 +389,28 @@ TITLEBAR_JS = r"""
       }, FAIL_FS, false, done);
     });
   };
-  bar.querySelector('#sg-min').addEventListener('click', function () {
-    callBridge('minimize_window', [], null, FAIL_MIN, true);
-  });
+  /* P51B123-D: minimize/close are one-at-a-time like the
+     toggles. callBridge queues for a late bridge, so a double-
+     click (or a held Enter) queued the action twice — close
+     destroyed an already-destroying window and its failure
+     word could land on a window that was closing fine. */
+  var minBusy = false;
+  var minimizeWindow = function () {
+    if (minBusy) return;
+    minBusy = true;
+    callBridge('minimize_window', [], function () { minBusy = false; },
+      FAIL_MIN, true, function () { minBusy = false; });
+  };
+  var closeBusy = false;
+  var closeWindow = function () {
+    if (closeBusy) return;
+    closeBusy = true;
+    callBridge('close_window', [], function () { closeBusy = false; },
+      FAIL_CLOSE, true, function () { closeBusy = false; });
+  };
+  bar.querySelector('#sg-min').addEventListener('click', minimizeWindow);
   maxBtn.addEventListener('click', toggleMax);
-  bar.querySelector('#sg-close').addEventListener('click', function () {
-    callBridge('close_window', [], null, FAIL_CLOSE, true);
-  });
+  bar.querySelector('#sg-close').addEventListener('click', closeWindow);
   bar.querySelector('.sg-drag').addEventListener('dblclick', toggleMax);
   var spacerEl = bar.querySelector('.sg-spacer');
   if (spacerEl) spacerEl.addEventListener('dblclick', toggleMax);
@@ -489,10 +504,10 @@ TITLEBAR_JS = r"""
             toggleFullscreen(function () { closeMenu(); });
           } else if (item[0] === 'minimize') {
             closeMenu();
-            callBridge('minimize_window', [], null, FAIL_MIN, true);
+            minimizeWindow();
           } else if (item[0] === 'close') {
             closeMenu();
-            callBridge('close_window', [], null, FAIL_CLOSE, true);
+            closeWindow();
           } else {
             /* Update in place: reopening the menu rebuilt it and
                threw keyboard focus back to the first item after
@@ -562,8 +577,18 @@ TITLEBAR_JS = r"""
   bar.addEventListener('contextmenu', function (ev) {
     if (ev.target.closest('[role="tab"], .tab-add')) return;  // tabs keep their menu
     ev.preventDefault();
+    /* P51B123-D: right-clicking Minimize/Maximize/Close opened
+       the settings menu — those buttons are actions, not menu
+       ground (Chrome/Windows keep their controls menu-free). */
+    if (ev.target.closest('#sg-min, #sg-max, #sg-close')) return;
     openMenu(ev.clientX);
   });
+  /* P51B123-D: the menu used to survive the window losing
+     focus or resizing (maximize/full-screen under it), left
+     floating with a stale Full-screen check. It closes like
+     every native menu. */
+  window.addEventListener('blur', function () { if (menu) closeMenu(); });
+  window.addEventListener('resize', function () { if (menu) closeMenu(); });
 
   // Desktop-only keys (the browser owns these in web mode, so they
   // live here, never in the rebindable web shortcut set): Chrome tab
@@ -574,6 +599,12 @@ TITLEBAR_JS = r"""
     }
     if (ev.key === 'F11') {
       ev.preventDefault(); ev.stopPropagation();
+      /* P51B123-D: holding F11 auto-repeats — each repeat
+         flipped full screen again, so where it landed was
+         luck. One press, one toggle. An open menu closes
+         first: its Full-screen check would go stale. */
+      if (ev.repeat) return;
+      if (menu) closeMenu();
       toggleFullscreen();
       return;
     }
@@ -976,22 +1007,30 @@ _SPLASH_TEMPLATE = r"""<!DOCTYPE html>
     var el = document.getElementById('sg-status');
     if (el) el.textContent = text;
   }
+  var sgBusy = {};
   function sgCall(method, cb, failText, falseIsFail){
+    /* P51B123-D: one minimize/close at a time — the queue
+       below turned a double-click into two destroys. */
+    if ((method === 'minimize_window' || method === 'close_window') &&
+        sgBusy[method]) return;
+    sgBusy[method] = true;
+    var done = function(){ sgBusy[method] = false; };
     var tries = 0;
     var attempt = function(){
       var a = sgApi();
       if (a && a[method]) {
         var r;
         try { r = a[method](); }
-        catch (e) { sgFail(failText); return; }
+        catch (e) { done(); sgFail(failText); return; }
         Promise.resolve(r).then(function(v){
+          done();
           if (falseIsFail && v === false) { sgFail(failText); return; }
           if (cb) cb(v);
-        }).catch(function(){ sgFail(failText); });
+        }).catch(function(){ done(); sgFail(failText); });
         return;
       }
       if (++tries < 50) setTimeout(attempt, 100);
-      else sgFail(failText);
+      else { done(); sgFail(failText); }
     };
     attempt();
   }
@@ -1046,7 +1085,9 @@ _SPLASH_TEMPLATE = r"""<!DOCTYPE html>
        silently or reached the webview default on the splash. */
     if (ev.key === 'F11') {
       ev.preventDefault(); ev.stopPropagation();
-      sgFail('Sangam is still starting. Full screen opens after Sangam loads.');
+      if (!ev.repeat) {
+        sgFail('Sangam is still starting. Full screen opens after Sangam loads.');
+      }
       return;
     }
     var mod = ev.ctrlKey || ev.metaKey;

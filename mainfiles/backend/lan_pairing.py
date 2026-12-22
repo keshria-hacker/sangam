@@ -540,7 +540,20 @@ def only_virtual_lan_addresses(candidates=None) -> bool:
         if addr in ipaddress.IPv4Network("198.18.0.0/15"):
             return True
         seen = kinds.get(ip, set())
-        return bool(seen) and seen == {"virtual"}
+        if bool(seen) and seen == {"virtual"}:
+            return True
+        # P51B123-D: the other host-only ranges (VirtualBox
+        # 192.168.56.x, Docker 172.17.x) counted only when an
+        # adapter NAME said virtual. Reported unnamed (hostname
+        # resolution alone), the laptop was declared reachable
+        # and the QR encoded an address no phone can open. A
+        # real-named adapter on such a subnet (a genuine LAN
+        # numbered that way) still counts reachable.
+        if "real" not in seen and any(
+                addr in ipaddress.IPv4Network(net)
+                for net in _HOST_ONLY_NETWORKS):
+            return True
+        return False
 
     return all(_virtual(ip) for ip in usable)
 
