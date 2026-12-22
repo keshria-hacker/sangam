@@ -1,5 +1,6 @@
 # Sangam changelog
 
+- P51B107: auth plain errors, chat/voice hijacks, build needed-files gate, skills doc plain errors, verification chunk14; C blocked.
 - P51B106: API plain errors, chat/voice forms, frozen data anchoring, document export plain states, verification chunk13; C blocked.
 - P51B105: REQ-D-L recheck, chat/voice forms, backup/export/import plain states, sheet union/3D; C/G blocked.
 - P51B104: REQ-C recount, chat/voice forms, settings search order, sheet table refs, verification chunk12; D blocked.
