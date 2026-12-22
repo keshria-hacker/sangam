@@ -7160,6 +7160,9 @@ body[data-pref-show-message-times="true"] .msg.user .msg-meta{display:flex;}
   .code-more-btn{width:44px;min-width:44px;}
   .code-block-controls .run-code-btn{min-width:56px;}
 }
+/* P51B119-C: Copy carries its word; the fixed icon width clipped it. */
+.code-block-controls > .copy-code-btn.copy-code-word-btn{width:auto;min-width:64px;
+  padding-inline:var(--space-4);}
 @media (min-width:401px) and (max-width:640px){
   .composer-controls .composer-meta{order:6;margin-inline-start:auto;}
   .composer-controls>[data-format-toggle]{order:7;}

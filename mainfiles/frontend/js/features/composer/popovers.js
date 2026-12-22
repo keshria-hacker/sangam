@@ -28,7 +28,7 @@ export const MODES = [
   { id: 'think',    label: 'Think',    icon: 'fa-brain',              desc: 'Enable the model’s adjustable reasoning' },
   { id: 'agent',    label: 'Agent',    icon: 'fa-robot',              desc: 'Uses tools to get things done' },
   { id: 'research', label: 'Research', icon: 'fa-magnifying-glass',   desc: 'Web research with citations' },
-  { id: 'analyze',  label: 'Analyze',  icon: 'fa-chart-simple',      desc: 'Examine evidence, assumptions and uncertainty' },
+  { id: 'analyze',  label: 'Analyze',  icon: 'fa-chart-simple',      desc: 'Look closely at the facts, the reasons, and what is still unsure' },
   { id: 'code',     label: 'Code',     icon: 'fa-code',               desc: 'Opens the Code workspace (Work › Code) to run a coding task and review the result', tool: 'work.code' },
   { id: 'write',    label: 'Write',    icon: 'fa-file-lines',         desc: 'Opens Documents (Create › Documents) for drafting and revision', tool: 'create.documents' },
   { id: 'create',   label: 'Create',   icon: 'fa-palette',            desc: 'Opens the Create hub — documents, diagrams, images, voice, design, media and data', tool: 'create' },
