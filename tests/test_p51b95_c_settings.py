@@ -44,7 +44,7 @@ def test_preset_current_excludes_uncleared_words():
 
 
 def test_reset_colours_focus_lands():
-    tail = TOKENS.split("Theme tokens reset to preset")[1][:400]
+    tail = TOKENS.split("Your own colours reset")[1][:400]
     assert "wrap.querySelector('[data-appearance-reset-all]')?.focus()" in tail
 
 
