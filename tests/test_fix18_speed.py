@@ -173,7 +173,7 @@ def _seed_approvals():
             db.add(AgentRun(id="run2", user_id="u2", kind="agent",
                             title="Theirs", steps_json=big, error=big))
             db.add(AgentApproval(id="ap1", run_id="run1", tool="shell",
-                                 args_json='{"cmd": "ls"}',
+                                 args_json='{"cmd": "ls", "reason": "because"}',
                                  status="pending"))
             db.add(AgentApproval(id="ap2", run_id="run2", tool="shell",
                                  args_json="{}", status="pending"))
@@ -207,10 +207,14 @@ def test_approval_strip_and_inbox_light_join(tmp_path, monkeypatch):
     assert strip["count"] == 1
     item = strip["pending"][0]
     assert item["id"] == "ap1" and item["run_title"] == "Mine"
-    assert item["summary"] == {"cmd": "ls"} and item["source"] == "inbox"
+    # FIX31-C: strip summary carries only rendered fields
+    # (reason/stage); raw tool args (cmd) are not shipped.
+    assert item["summary"] == {"reason": "because"}
+    assert "cmd" not in item["summary"] and item["source"] == "inbox"
     assert [a["id"] for a in inbox["approvals"]] == ["ap1"]
     assert inbox["approvals"][0]["run_title"] == "Mine"
-    assert inbox["approvals"][0]["args_summary"] == '{"cmd": "ls"}'
+    assert inbox["approvals"][0]["args_summary"] == \
+        '{"cmd": "ls", "reason": "because"}'
 
 
 def test_runs_list_and_weekly_recap_light_columns(tmp_path, monkeypatch):

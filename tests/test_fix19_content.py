@@ -96,7 +96,7 @@ def test_slash_menu_explains_unavailable_modes():
     assert 'aria-disabled="true"' in slash
     assert "Enter or Tab select" in slash
     # Lands on the first command that can actually run.
-    assert "findIndex((c) => !c.unavailable?.())" in slash
+    assert "items.findIndex((c) => selectable(c) && !c.unavailable?.())" in slash
 
 
 def test_trigger_hint_rows_do_not_insert_nonsense():

@@ -100,7 +100,7 @@ def test_vague_verbs_name_the_job():
 def test_image_ops_plain_words():
     image = _read("js/features/image/image.js")
     for label in ("Vary — make a similar version of this photo",
-                  "Make this photo bigger",  # P51B89-C: jargon dropped
+                  "Make bigger: this photo",  # P51B89-C jargon dropped; P51B96-G label-in-name
                   "Inpaint — repaint the masked area",
                   "Outpaint — extend the photo edges",
                   "Image prompt — write a prompt from this photo",

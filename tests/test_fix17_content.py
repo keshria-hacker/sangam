@@ -140,8 +140,11 @@ def test_status_text_is_announced():
 
 def test_corners_and_poster_state_and_action():
     theme = read("js/features/settings/theme_tokens.js")
-    assert "const currentCorners = QUICK_CORNERS.find" in theme
-    assert 'aria-pressed="${currentCorners === c.id}"' in theme
+    # P51B96-G: QUICK_CORNERS quick row replaced by the
+    # DESIGN_GROUPS segmented control; pin its durable form:
+    # corner options + pressed state bound to the live setting.
+    assert "['cornerStyle', 'Corners', [['sharp', 'Sharp'], ['soft', 'Soft'], ['round', 'Round']]]" in theme
+    assert 'aria-pressed="${getSetting(key) === v}"' in theme
     poster = read("js/features/design/poster-canvas.js")
     assert "— add this picture to the poster" in poster
     assert "— add this artwork to the poster" in poster
