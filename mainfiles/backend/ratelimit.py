@@ -66,7 +66,8 @@ ENDPOINT_LIMITS = {
 
 # Paths that bypass rate limiting entirely
 EXEMPT_PATHS = {
-    "/health", "/docs", "/openapi.json", "/",
+    "/health", "/healthz", "/ready", "/readyz",
+    "/docs", "/openapi.json", "/",
     "/api/health", "/api/models/inaccessible/clear",
 }
 

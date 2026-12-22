@@ -1403,15 +1403,6 @@ def _ensure_sqlite_parent_dir(url: str | None = None) -> None:
         parent.mkdir(parents=True, exist_ok=True)
 
 
-def _safe_db_label() -> str:
-    """DB location for error messages, credentials stripped."""
-    url = str(settings.DATABASE_URL)
-    if "://" in url and "@" in url:
-        scheme, rest = url.split("://", 1)
-        return f"{scheme}://{rest.rsplit('@', 1)[-1]}"
-    return url
-
-
 def plain_db_error(exc: BaseException) -> tuple[int, str] | None:
     """Plain recovery wording for storage failures (FIX4-REL).
 
@@ -1446,7 +1437,7 @@ def plain_db_error(exc: BaseException) -> tuple[int, str] | None:
         return 503, (
             "Sangam's database file is damaged, so this could not be "
             "saved. Restore it from a backup in Settings, or restart "
-            "Sangam — it will name the file and the safe recovery.")
+            "Sangam and follow the recovery it describes.")
     if "unable to open database file" in text:
         return 503, (
             "Sangam could not open its database file, so this was "
@@ -1485,18 +1476,23 @@ async def init_db() -> None:
             await ensure_perf_indexes(conn)
     except Exception as exc:
         # FIX3-REL: a corrupt/non-database file at the DB path used
-        # to surface as a raw sqlite traceback at startup. Name the
-        # file and the safe recovery in plain words; never move or
-        # overwrite the user's data automatically.
+        # to surface as a raw sqlite traceback at startup. Plain
+        # words and the safe recovery; never move or overwrite
+        # the user's data automatically.
+        # P51B125-A (probed): the message named the full database
+        # address — path, and any query-string secret survived the
+        # old label scrub — and ``from exc`` chained the raw
+        # traceback (paths/SQL) under the plain sentence. No
+        # address, no chain, and an unrecognised startup failure
+        # is plain too instead of re-raised raw.
         if "not a database" in str(exc) or "file is encrypted" in str(exc) \
                 or "database disk image is malformed" in str(exc):
             raise RuntimeError(
                 "Sangam's database file is damaged or is not a "
-                f"database: {_safe_db_label()}. Nothing was "
-                "changed. Restore it from a backup, or move the "
-                "file aside and start Sangam again to create a "
-                "fresh one (the moved file keeps your old data "
-                "for recovery).") from exc
+                "database. Nothing was changed. Restore it from "
+                "a backup, or move the file aside and start "
+                "Sangam again to create a fresh one (the moved "
+                "file keeps your old data for recovery).") from None
         # FIX4-REL: the other storage classes at startup (disk full,
         # read-only, locked, missing folder) also get plain named
         # recovery instead of a raw sqlite traceback. The file is
@@ -1504,10 +1500,15 @@ async def init_db() -> None:
         plain = plain_db_error(exc)
         if plain is not None:
             raise RuntimeError(
-                f"Sangam could not start its database "
-                f"({_safe_db_label()}). {plain[1]} Nothing was "
-                "changed automatically.") from exc
-        raise
+                "Sangam could not start its database. "
+                f"{plain[1]} Nothing was changed "
+                "automatically.") from None
+        raise RuntimeError(
+            "Sangam could not start its database. Nothing was "
+            "changed automatically. Check the disk is not full "
+            "and the folder Sangam saves to is writable, then "
+            "start Sangam again; if it keeps happening, restore "
+            "from a backup.") from None
 
 
 async def reset_db() -> None:

@@ -131,20 +131,42 @@ _ollama_status_cache: dict[str, object] = {"value": "unknown", "probed_at": 0.0}
 
 # D-OPT9-7 (P2-6): extension registrations that fail at startup used
 # to vanish into a log line, leaving a silently-missing feature with
-# no user-visible signal. Each failure is recorded here (name +
-# truncated exception class/message only — no paths or secrets) and
-# surfaced in /health under ``extensions.skipped``. Cleared at the
-# start of lifespan, so the list describes THIS startup; a skipped
-# extension never flips /health to degraded — startup never failing
-# on a broken extension is deliberate, visibility is the fix.
+# no user-visible signal. Each failure is recorded here and surfaced
+# in /health under ``extensions.skipped``. Cleared at the start of
+# lifespan, so the list describes THIS startup; a skipped extension
+# never flips /health to degraded — startup never failing on a
+# broken extension is deliberate, visibility is the fix.
+# P51B125-A (probed): the recorded error was the raw exception text,
+# so a startup failure naming a key file or carrying a token rode
+# verbatim in /health despite the old "no paths or secrets" claim.
+# Only the plain sentence is recorded now; the detail stays in the
+# redacted server log (see _startup_warning).
 EXTENSION_REGISTRATION_SKIPPED: list[dict[str, str]] = []
+
+_SKIPPED_EXTENSION_ERROR = (
+    "This optional part could not start. "
+    "Sangam still runs without it.")
+_KNOWN_SKIPPED_EXTENSIONS = frozenset({
+    "extensions", "memory", "voice", "image-gen", "skill packs",
+    "teams", "learn", "response-quality", "analytics"})
+
+
+def _plain_health_name(name: object) -> str:
+    """A health-list name only when it is a known internal label.
+
+    A shape check is not enough: an arbitrary token can be a
+    perfectly plain-looking word, so only the names startup
+    itself records are ever shown.
+    """
+    text = name.strip().lower() if isinstance(name, str) else ""
+    return text if text in _KNOWN_SKIPPED_EXTENSIONS else "optional part"
 
 
 def _record_skipped_extension(name: str, exc: BaseException) -> None:
     """Remember a failed extension registration for /health."""
     EXTENSION_REGISTRATION_SKIPPED.append({
-        "name": name,
-        "error": f"{type(exc).__name__}: {exc}"[:200],
+        "name": _plain_health_name(name),
+        "error": _SKIPPED_EXTENSION_ERROR,
     })
 
 
@@ -163,20 +185,47 @@ def startup_banner(env: dict | None = None) -> str:
     import os as _os
 
     values = _os.environ if env is None else env
-    open_url = (values.get("SANGAM_OPEN_URL") or "").strip()
-    if not open_url:
-        host = (values.get("SANGAM_BOUND_HOST") or "127.0.0.1").strip()
-        if host in ("0.0.0.0", "::", "[::]", ""):
-            host = "127.0.0.1"
-        elif ":" in host and not host.startswith("["):
-            host = f"[{host}]"  # bare IPv6 literal
-        port = (values.get("SANGAM_BOUND_PORT") or "8001").strip() or "8001"
-        scheme = "https" if values.get("SANGAM_TLS") == "1" else "http"
-        open_url = f"{scheme}://{host}:{port}"
     if values.get("SANGAM_DESKTOP") == "1":
         # Desktop shell (desktop/shell.py): Sangam is already in its
         # own window — never tell the user to open a browser.
         return "Sangam is running in its desktop window."
+    # P51B125-A (probed): a damaged launcher environment rode into
+    # the console verbatim — a query token, a newline forging a
+    # second banner line, a nonsense host/port the user then tried
+    # to open. Only a bare http(s) origin is shown; anything else
+    # falls back to the validated bound address (loopback:8001).
+    def _env_text(key: str) -> str:
+        value = values.get(key)
+        return value.strip() if isinstance(value, str) else ""
+
+    open_url = _env_text("SANGAM_OPEN_URL")
+    _url_match = re.fullmatch(
+        r"https?://(?:[a-zA-Z0-9.-]+|\[[a-fA-F0-9:]+\])"
+        r"(?::([0-9]{1,5}))?/?", open_url)
+    if not _url_match or (_url_match.group(1) and not
+                          1 <= int(_url_match.group(1)) <= 65535):
+        open_url = ""
+    if not open_url:
+        host = _env_text("SANGAM_BOUND_HOST") or "127.0.0.1"
+        if host in ("0.0.0.0", "::", "[::]", ""):
+            host = "127.0.0.1"
+        elif re.fullmatch(r"[a-fA-F0-9:]+", host) and ":" in host:
+            host = f"[{host}]"  # bare IPv6 literal
+        elif host != "localhost" and not (
+                re.fullmatch(r"\[[a-fA-F0-9:]+\]", host) or (
+                    re.fullmatch(r"[0-9]{1,3}(?:\.[0-9]{1,3}){3}",
+                                 host)
+                    and all(int(part) <= 255
+                            for part in host.split(".")))):
+            # The bound address is an IP the launcher picked;
+            # anything else is damaged config, not an address
+            # to send the user to.
+            host = "127.0.0.1"
+        raw_port = _env_text("SANGAM_BOUND_PORT") or "8001"
+        port = raw_port if raw_port.isdigit() and \
+            1 <= int(raw_port) <= 65535 else "8001"
+        scheme = "https" if values.get("SANGAM_TLS") == "1" else "http"
+        open_url = f"{scheme}://{host}:{port}"
     return (f"Sangam is running — open {open_url} in your browser. "
             "Keep this window open while you use Sangam; "
             "press Ctrl+C here to stop it.")
@@ -640,8 +689,20 @@ def create_app() -> FastAPI:
         EXTENSION_REGISTRATION_SKIPPED.clear()
         _lifespan_t0 = time.perf_counter()
         app.state.startup_timings = {"extensions_ready": False}
-        # Ensure required directories exist
-        settings.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+        # Ensure required directories exist. P51B125-A (probed):
+        # this one mkdir was unguarded, so a read-only/full uploads
+        # folder killed startup with a raw path traceback while its
+        # sibling folders below were best-effort. Plain words, no
+        # path, and the recovery named.
+        try:
+            settings.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+        except Exception:
+            raise RuntimeError(
+                "Sangam could not start because its uploads folder "
+                "could not be created or opened. Check that the "
+                "folder Sangam saves to is writable and the disk "
+                "is not full, then start Sangam again. Nothing "
+                "was changed.") from None
         # Best effort: frozen, BASE_DIR is the program folder and may
         # be read-only; user stores live in SangamData via env, so a
         # failed mkdir here must not stop Sangam opening.
@@ -1197,6 +1258,27 @@ def create_app() -> FastAPI:
     async def gemini_error_handler(request: Request, exc: GeminiError):
         return JSONResponse(status_code=exc.status, content=exc.body())
 
+    # P51B125-A (probed): routing itself raises Starlette's
+    # HTTPException (405 on POST /health, bare "Method Not
+    # Allowed" with no envelope), which the FastAPI-class handler
+    # below never saw. Same plain envelope for both classes; the
+    # exact-class registration keeps FastAPI raises on theirs.
+    from starlette.exceptions import (
+        HTTPException as _StarletteHTTPException)
+
+    @app.exception_handler(_StarletteHTTPException)
+    async def starlette_http_exception_handler(
+            request: Request, exc: _StarletteHTTPException):
+        from .contracts import correlation_id_for, http_error_body
+
+        return JSONResponse(
+            status_code=exc.status_code,
+            content=http_error_body(
+                exc.status_code, exc.detail,
+                correlation_id=correlation_id_for(request)),
+            headers=dict(exc.headers) if exc.headers else None,
+        )
+
     @app.exception_handler(HTTPException)
     async def http_exception_handler(request: Request, exc: HTTPException):
         from .contracts import correlation_id_for, http_error_body
@@ -1410,7 +1492,64 @@ def create_app() -> FastAPI:
     # (and materialising) any included router — the probe stays
     # fast while the router warm-up runs in the background.
     # --- Enhanced Health Endpoint ---
-    @app.get("/health")
+    # P51B125-A (probed): /ready, /readyz and /healthz answered
+    # 200 with the web page (SPA fallback), so a machine probe
+    # read "ready" from HTML; HEAD /health was a bare 405. The
+    # machine spellings now answer plain JSON, HEAD included.
+    _ready_cache: dict[str, object] = {"at": 0.0, "ok": False}
+
+    async def _database_answering() -> bool:
+        from sqlalchemy import text
+
+        from .database import engine
+
+        try:
+            async with engine.connect() as conn:
+                await conn.execute(text("SELECT 1"))
+            return True
+        except Exception as exc:  # noqa: BLE001 — plain state only
+            logger.warning("Health database check failed: {}", exc)
+            return False
+
+    @app.api_route("/healthz", methods=["GET", "HEAD"],
+                   include_in_schema=False)
+    async def healthz():
+        """Plain liveness: Sangam itself is answering."""
+        return JSONResponse(
+            content={"status": "ok", "app": settings.APP_NAME,
+                     "message": "Sangam is running."},
+            status_code=200)
+
+    @app.api_route("/ready", methods=["GET", "HEAD"],
+                   include_in_schema=False)
+    @app.api_route("/readyz", methods=["GET", "HEAD"],
+                   include_in_schema=False)
+    async def readiness():
+        """Plain readiness: Sangam and its database are answering.
+
+        Minimal body for every caller (no dependency detail to
+        read from the LAN); the database answer is cached for
+        two seconds so a probe cannot hammer it.
+        """
+        now = time.monotonic()
+        if now - float(_ready_cache["at"]) >= 2.0:
+            _ready_cache["ok"] = await _database_answering()
+            _ready_cache["at"] = now
+        if _ready_cache["ok"]:
+            return JSONResponse(
+                content={"status": "ready", "app": settings.APP_NAME,
+                         "message": "Sangam is ready to use."},
+                status_code=200)
+        return JSONResponse(
+            content={"status": "not_ready", "app": settings.APP_NAME,
+                     "message": "Sangam is running, but its "
+                                "database is not answering yet. "
+                                "Wait a moment and try again; if "
+                                "it keeps happening, restart "
+                                "Sangam."},
+            status_code=503)
+
+    @app.api_route("/health", methods=["GET", "HEAD"])
     async def health_check(request: Request = None):
         """Comprehensive health check with dependency status.
 
@@ -1432,10 +1571,6 @@ def create_app() -> FastAPI:
             return JSONResponse(
                 content={"status": "ok", "app": settings.APP_NAME},
                 status_code=200)
-        from sqlalchemy import text
-
-        from .database import engine
-
         checks = {
             "status": "healthy",
             "app": settings.APP_NAME,
@@ -1447,33 +1582,39 @@ def create_app() -> FastAPI:
         # a test double (MagicMock), degrade to JSON-safe defaults instead of
         # leaking mock objects into the response body.
         api_version = getattr(settings, "API_VERSION", "v1")
-        checks["api_version"] = api_version if isinstance(api_version, str) else "v1"
+        checks["api_version"] = (
+            api_version if isinstance(api_version, str) and
+            re.fullmatch(r"v[0-9]{1,3}", api_version) else "v1")
         try:
             flags = settings.feature_flags() if hasattr(settings, "feature_flags") else {}
+            # P51B125-A: only plain internal flag names ride; a
+            # damaged settings double cannot echo arbitrary text.
             checks["features"] = (
-                {str(k): bool(v) for k, v in flags.items()}
+                {k: bool(v) for k, v in flags.items()
+                 if isinstance(k, str) and
+                 re.fullmatch(r"[a-z][a-z0-9_]{0,63}", k)}
                 if isinstance(flags, dict) else {}
             )
         except Exception:  # noqa: BLE001 — health must never 500 on flags
             checks["features"] = {}
 
-        # Check database
-        try:
-            async with engine.connect() as conn:
-                await conn.execute(text("SELECT 1"))
+        # Check database. FIX4-REL: /health is unauthenticated;
+        # the raw exception can carry the database path/URL.
+        # Plain state here, the detail stays in server logs.
+        if await _database_answering():
             checks["database"] = "connected"
-        except Exception as exc:
-            # FIX4-REL: /health is unauthenticated; the raw exception
-            # can carry the database path/URL. Plain state here, the
-            # detail stays in server logs.
-            logger.warning("Health database check failed: {}", exc)
+        else:
             checks["database"] = "error"
             checks["status"] = "degraded"
 
         # Check Ollama (if configured) — OPT-3 (D-OPT3-3): serve the
         # last-known status from the background refresher; /health never
         # blocks on the probe. "unknown" until the first probe completes.
-        checks["ollama"] = _ollama_status_cache["value"]
+        _ollama_value = _ollama_status_cache["value"]
+        checks["ollama"] = (
+            _ollama_value if isinstance(_ollama_value, str) and
+            re.fullmatch(r"unknown|connected|unreachable|http_[0-9]{3}",
+                         _ollama_value) else "unknown")
 
         # Foundation: extension registry status
         try:
@@ -1486,33 +1627,66 @@ def create_app() -> FastAPI:
                 # extension is visible instead of a silent log line.
                 # A skipped extension does NOT flip /health to
                 # degraded — startup never failing on them is deliberate.
-                "skipped": [dict(entry) for entry in EXTENSION_REGISTRATION_SKIPPED],
+                # P51B125-A: re-sanitised on read too, so even a
+                # directly-poisoned list cannot echo raw text.
+                "skipped": [
+                    {"name": _plain_health_name(
+                        entry.get("name") if isinstance(entry, dict)
+                        else None),
+                     "error": _SKIPPED_EXTENSION_ERROR}
+                    for entry in EXTENSION_REGISTRATION_SKIPPED],
             }
         except Exception:
             checks["extensions"] = "unavailable"
 
-        # Foundation: MCP servers
+        # Foundation: MCP servers (plain names only, P51B125-A)
         try:
             from .mcp.bridge import _clients as _mcp_clients
-            checks["mcp_servers"] = sorted(_mcp_clients.keys())
+            checks["mcp_servers"] = sorted(
+                name for name in _mcp_clients
+                if isinstance(name, str) and re.fullmatch(
+                    r"[A-Za-z0-9][A-Za-z0-9 _.-]{0,63}", name))
         except Exception:
             checks["mcp_servers"] = "unavailable"
 
-        # Foundation: provider circuit breakers
+        # Foundation: provider circuit breakers (plain ids/states)
         try:
             from .providers.resilience import breakers as _breakers
-            checks["circuit_breakers"] = _breakers.states()
+            _states = _breakers.states()
+            checks["circuit_breakers"] = (
+                {k: v for k, v in _states.items()
+                 if isinstance(k, str) and isinstance(v, str) and
+                 re.fullmatch(r"[a-z][a-z0-9_.-]{0,63}", k) and
+                 re.fullmatch(r"[a-z][a-z0-9_]{0,31}", v)}
+                if isinstance(_states, dict) else "unavailable")
         except Exception:
             checks["circuit_breakers"] = "unavailable"
 
         # SWARM-B: honest startup phase/timings for readiness
         # diagnosis (extensions may still be registering in the
         # background; that never flips status to degraded).
+        # P51B125-A (probed): the timings dict rode verbatim, so
+        # any text placed in it echoed in /health. Known keys
+        # with number/yes-no values only.
         try:
-            checks["startup"] = dict(
-                request.app.state.startup_timings)
+            _timings = request.app.state.startup_timings
+            checks["startup"] = {
+                k: v for k, v in _timings.items()
+                if k in ("extensions_ready", "db_ready_ms",
+                         "extensions_ms", "ready_ms")
+                and isinstance(v, (bool, int, float))
+                and v == v and abs(v) != float("inf")
+            } if isinstance(_timings, dict) else {}
         except Exception:  # noqa: BLE001 — health must never 500
             checks["startup"] = {}
+        # One plain sentence a person can act on, beside the
+        # machine fields the probes already read.
+        checks["message"] = (
+            "Sangam is running and its database is answering."
+            if checks["status"] == "healthy" else
+            "Sangam is running, but its database is not "
+            "answering. Wait a moment and try again; if it "
+            "keeps happening, restart Sangam.")
         status_code = 200 if checks["status"] == "healthy" else 503
         return JSONResponse(content=checks, status_code=status_code)
 
@@ -1587,6 +1761,12 @@ def create_app() -> FastAPI:
     async def frontend_fallback(full_path: str, request: Request):
         if full_path.startswith(("api/", "api")) and (
                 full_path == "api" or full_path.startswith("api/")):
+            raise HTTPException(status_code=404, detail="Not found")
+        # P51B125-A (probed): the machine spelling /version
+        # answered 200 with the web page. The version lives at
+        # /api/version (sign-in required, by design); the bare
+        # spelling is an honest plain 404, never HTML-as-success.
+        if full_path == "version":
             raise HTTPException(status_code=404, detail="Not found")
         return _frontend_file_response(full_path, request)
 

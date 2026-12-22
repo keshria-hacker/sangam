@@ -1269,7 +1269,9 @@ class LanGateMiddleware:
 
 
 _FRONTEND_DIR = BASE_DIR / "frontend"
-_STATIC_PASSTHROUGH = ("/api", "/v1", "/docs", "/redoc", "/openapi.json", "/health", "/mcp")
+# P51B125-A: /ready(/readyz) and /version are machine spellings
+# answered by the app (plain JSON), never the static web page.
+_STATIC_PASSTHROUGH = ("/api", "/v1", "/docs", "/redoc", "/openapi.json", "/health", "/ready", "/version", "/mcp")
 
 _ORIGIN_RE = re.compile(
     r"https?://(?:[a-zA-Z0-9.-]+|\[[a-fA-F0-9:]+\])(?::[0-9]{1,5})?\Z")

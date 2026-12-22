@@ -465,8 +465,40 @@ class Settings(BaseSettings):
 
 @lru_cache
 def get_settings() -> Settings:
-    """Cached so the .env file is only parsed once per process."""
-    return Settings()
+    """Cached so the .env file is only parsed once per process.
+
+    P51B125-A (probed): one wrong setting killed startup with a
+    raw traceback — file paths, library jargon, and the typed
+    value echoed back (a secret pasted into the wrong setting
+    printed in the console). Startup now stops with one plain
+    sentence naming only the setting(s) to fix; the value and
+    the paths never ride. Direct ``Settings(...)`` construction
+    still raises the detailed validation error for tests/tools.
+    """
+    from pydantic import ValidationError
+
+    try:
+        return Settings()
+    except ValidationError as exc:
+        names = []
+        for error in exc.errors():
+            loc = error.get("loc") or ()
+            name = str(loc[0]) if loc else ""
+            if name and all(c.isalnum() or c == "_" for c in name) \
+                    and name not in names:
+                names.append(name)
+        named = ", ".join(names) if names else "one of its settings"
+        raise SystemExit(
+            "Sangam could not start because a setting is wrong: "
+            f"{named}. Check that setting in the .env file or "
+            "the environment, fix it, and start Sangam again. "
+            "Nothing was changed.") from None
+    except (UnicodeDecodeError, OSError):
+        raise SystemExit(
+            "Sangam could not start because its settings file "
+            "could not be read. Check the .env file is a plain "
+            "text file Sangam can open, then start Sangam "
+            "again. Nothing was changed.") from None
 
 
 def http_fetch_timeout() -> "httpx.Timeout":

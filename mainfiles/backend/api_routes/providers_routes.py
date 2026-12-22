@@ -670,9 +670,24 @@ async def app_version():
 
 
 def _version_payload() -> dict:
+    # P51B125-A (probed): a damaged operator value ("v2.0.0",
+    # "2.0.0-beta", a non-text value assigned past validation)
+    # 500'd /api/version and /api/about, and a spaced value rode
+    # back verbatim. Only the exact shape config accepts
+    # (three number groups) is reported; anything else reads
+    # honestly as "no newer version known", never an echo.
+    import re as _re
+
     latest = settings.DEPLOYMENT_UPDATE_VERSION
-    available = bool(latest and tuple(map(int, latest.split("."))) > tuple(map(int, APP_VERSION.split("."))))
-    return {"version": APP_VERSION, "latest_version": latest, "update_available": available}
+    if not isinstance(latest, str) or not _re.fullmatch(
+            r"[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}", latest):
+        latest = None
+    available = bool(
+        latest and tuple(map(int, latest.split(".")))
+        > tuple(map(int, APP_VERSION.split("."))))
+    # Exact keys are pinned (SG-0602 backward compatibility).
+    return {"version": APP_VERSION, "latest_version": latest,
+            "update_available": available}
 
 
 # ------------------------------------------------------------- About (SG-0173)
