@@ -83,6 +83,8 @@ export function initElements() {
     newChatBtn: $('#newChatBtn'),
     mobileNewChat: $('#mobileNewChat'),
     searchChats: $('#searchChats'),
+    searchClear: $('#searchChatsClear'),
+    historyStatus: $('#chatHistoryStatus'),
     chatHistory: $('#chatHistory'),
     // D-SB-4/5: the Archived pill is gone (its view lives as a checkbox
     // in the Filters dialog); Filters is the docked icon-button inside
@@ -264,6 +266,12 @@ export async function loadChatList() {
       historyListStatus = 'idle';
       historyListCursor = null;
       historySearch = { query: '', status: 'idle', chats: [] };
+      // P51B111-C: the old account's search words, filters and
+      // archived view do not carry into the next account.
+      archivedView = false;
+      historyFilters = {};
+      if (elements.searchChats) elements.searchChats.value = '';
+      syncSearchClear();
       historyListEtag = null;
       setChats([]);
       elements.chatHistory?.replaceChildren();
@@ -554,6 +562,11 @@ function startInlineRename(chatId) {
     if (renameFinished) return;
     renameFinished = true;
     var val = input.value.trim();
+    // P51B111-C: clearing the name silently restored the old one.
+    if (save && !val && currentTitle) {
+      showToast({ type: 'info', title: 'Chat name cannot be empty',
+        message: 'The old name is kept.' });
+    }
     if (save && val && val !== currentTitle) {
       renameChat(chatId, val);
     }
@@ -659,8 +672,35 @@ export function renderChatHistory(filter) {
 
   const matchingSearch = historySearch.query === q && historySearch.archived === archivedView
     && !historySearch.accountSignal?.aborted;
-  const status = useSearchResults ? (matchingSearch ? historySearch.status : 'loading') : historyListStatus;
-  const allChats = useSearchResults ? (matchingSearch ? historySearch.chats : []) : getChats();
+  // P51B111-C: a 1-character query said "Searching…" until the
+  // debounce settled it into the minimum-length prompt; and each
+  // new query blanked the previous results while it loaded. The
+  // prompt is immediate now, and previous results stay under the
+  // Searching note until the new ones land.
+  const shortQuery = Boolean(q && q.length < SEARCH_MIN_LENGTH);
+  const status = shortQuery ? 'short'
+    : useSearchResults ? (matchingSearch ? historySearch.status : 'loading') : historyListStatus;
+  const allChats = shortQuery ? []
+    : useSearchResults
+      ? (historySearch.accountSignal?.aborted ? [] : historySearch.chats)
+      : getChats();
+  syncSearchClear();
+  // P51B111-C: results, no-results and the archived view are
+  // announced — the visual list alone told screen readers nothing.
+  if (elements.historyStatus && status !== 'loading' && status !== 'error') {
+    let announcement = '';
+    if (status === 'short') announcement = SEARCH_MIN_LENGTH_PROMPT;
+    else if (useSearchResults && status === 'ready') {
+      announcement = allChats.length
+        ? `${allChats.length} conversation${allChats.length === 1 ? '' : 's'} shown${archivedView ? ' in archived chats' : ''}.`
+        : q ? searchNoResults(q)
+        : Object.keys(historyFilters).length ? 'No conversations match the filters.'
+        : 'No archived chats.';
+    }
+    if (elements.historyStatus.textContent !== announcement) {
+      elements.historyStatus.textContent = announcement;
+    }
+  }
   // FIX47-D: callers re-render on every turn end / title update /
   // list reload; rebuilding hundreds of rows (and their listeners)
   // for an identical list churned DOM and focus. Fingerprint
@@ -686,6 +726,14 @@ export function renderChatHistory(filter) {
   const focused = document.activeElement;
   const focusedChat = container.contains(focused) && focused.closest('[data-chat-id]');
   container.innerHTML = '';
+  // P51B111-C: the archived view had no visible sign once the
+  // Filters dialog closed — normal chats simply vanished.
+  if (archivedView) {
+    const archivedLabel = document.createElement('div');
+    archivedLabel.className = 'chat-history-label';
+    archivedLabel.textContent = 'Archived chats';
+    container.appendChild(archivedLabel);
+  }
   if (status === 'error') {
     appendHistoryStatus(container, 'Your chat history could not load. Your chats are safe on this computer.', useSearchResults ? searchHistory : loadChatList);
   } else if (status === 'loading') {
@@ -814,11 +862,17 @@ export function renderChatHistory(filter) {
 function syncFilterButton() {
   const button = elements.filterButton;
   if (!button) return;
+  // P51B111-C: archived is part of the count, and the button is
+  // never disabled while archived/filters are on — with every chat
+  // archived the normal list is empty, and disabling Filters there
+  // trapped the user in the archived view with no way back.
   const knownEmpty = historyListStatus === 'ready' && !getChats().length
-    && !Object.keys(historyFilters).length;
+    && !Object.keys(historyFilters).length && !archivedView;
   button.disabled = knownEmpty;
-  button.title = knownEmpty ? 'No conversations to filter yet' : 'Filter chat history';
-  const count = Object.keys(historyFilters).length;
+  button.title = knownEmpty ? 'No conversations to filter yet'
+    : archivedView ? 'Showing archived chats — filter chat history'
+    : 'Filter chat history';
+  const count = Object.keys(historyFilters).length + (archivedView ? 1 : 0);
   // FIX8-UIUX: disabled reason goes in the name (title unreachable).
   button.setAttribute('aria-label', knownEmpty
     ? 'Filters (no conversations to filter yet)'
@@ -829,6 +883,35 @@ function syncFilterButton() {
     badge.textContent = String(count);
   }
   button.classList.toggle('has-filters', Boolean(count));
+}
+
+// P51B111-C: one clear path for Escape, the clear button and
+// opening a chat from search. Clearing the words while filters or
+// the archived view stay on must re-run the search — the old
+// Escape path only re-rendered, stranding "Searching chat
+// history…" forever with nothing scheduled to finish it.
+function syncSearchClear() {
+  elements.searchClear?.classList.toggle(
+    'hidden', !elements.searchChats?.value);
+}
+
+function clearSearchQuery() {
+  if (elements.searchChats) elements.searchChats.value = '';
+  syncSearchClear();
+  clearTimeout(historySearchTimer);
+  historySearchRequest?.abort();
+  historySearch = { query: '', status: 'idle', chats: [] };
+  if (archivedView || Object.keys(historyFilters).length) searchHistory();
+  else renderChatHistory('');
+}
+
+// P51B111-C: New chat starts fresh — the sidebar returns to the
+// full list instead of staying on the old search/filter/archived
+// view with the new chat nowhere in it.
+function resetHistoryView() {
+  archivedView = false;
+  historyFilters = {};
+  clearSearchQuery();
 }
 
 async function searchHistory() {
@@ -856,7 +939,10 @@ async function searchHistory() {
   }
   const params = new URLSearchParams({ q: query, archived: String(archived), ...historyFilters });
   const key = params.toString();
-  const previous = historySearch.key === key && historySearch.accountSignal === accountSignal
+  // P51B111-C: previous results stay visible while loading, but
+  // never across the archived boundary or an account switch.
+  const previous = historySearch.archived === archived
+    && historySearch.accountSignal === accountSignal
     ? historySearch.chats : [];
   historySearch = { query, archived, key, accountSignal, status: 'loading', chats: previous };
   renderChatHistory(query);
@@ -881,7 +967,8 @@ function openHistoryFilters(trigger) {
   // FIN-5 (M-P43): backstop for the button gate — a zero-chat account gets
   // an honest empty state instead of power-user filters for chats that do
   // not exist.
-  if (historyListStatus === 'ready' && !getChats().length && !Object.keys(historyFilters).length) {
+  if (historyListStatus === 'ready' && !getChats().length
+      && !Object.keys(historyFilters).length && !archivedView) {
     dialog.innerHTML = `
     <h2 id="chatHistoryFiltersTitle">Chat history filters</h2>
     <p>No conversations yet. Filters apply to your chat history — start a chat first, then filter it.</p>
@@ -905,8 +992,8 @@ function openHistoryFilters(trigger) {
            checkbox driving the existing archivedView state. It is a
            history-list mode, not a filter — so it is read separately on
            submit and never lands in historyFilters / the /chats query. -->
-      <label class="chat-history-filter-archived"><input type="checkbox" data-archived-toggle> Show archived</label>
-      <label>Model name or ID <input name="model" maxlength="200" autofocus></label>
+      <label class="chat-history-filter-archived"><input type="checkbox" data-archived-toggle autofocus> Show archived</label>
+      <label>Model name or ID <input name="model" maxlength="200"></label>
       <label>Group name <input name="group_name" maxlength="80"></label>
       <label>Project <select name="project_id"><option value="">All projects</option></select></label>
       <p class="settings-hint" aria-live="polite" data-project-list-status></p>
@@ -978,7 +1065,12 @@ function openHistoryFilters(trigger) {
     dialog.close();
     searchHistory();
   };
-  dialog.querySelector('[data-clear]').addEventListener('click', () => apply({}));
+  // P51B111-C: "Clear filters" left the archived view on — the
+  // list stayed archived-only with a zero count and no sign why.
+  dialog.querySelector('[data-clear]').addEventListener('click', () => {
+    archivedView = false;
+    apply({});
+  });
   dialog.querySelector('[data-cancel]').addEventListener('click', () => dialog.close());
   dialog.addEventListener('close', () => {
     trigger.setAttribute('aria-expanded', 'false');
@@ -1029,6 +1121,12 @@ function moveHistoryFocus(item, key) {
     : key === 'Home' ? items[0]
     : key === 'End' ? items.at(-1)
     : null;
+  // P51B111-C: ArrowUp on the first row steps back into the
+  // search box, the way ArrowDown stepped out of it.
+  if (!target && key === 'ArrowUp' && index === 0) {
+    elements.searchChats?.focus();
+    return;
+  }
   if (!target) return;
   items.forEach((entry) => { entry.tabIndex = entry === target ? 0 : -1; });
   target.focus();
@@ -1045,7 +1143,12 @@ function buildChatItem(chat, isPinned) {
   item.setAttribute('title', chat.title);
   // FIX41-D: rename was double-click or menu only; F2 is the
   // keyboard twin (same as spreadsheet sheets), named in the label.
-  item.setAttribute('aria-label', 'Open chat: ' + chat.title + '. Press F2 to rename.');
+  // P51B111-C: active/pinned/archived were visual-only.
+  if (chat.id === getActiveChatId()) item.setAttribute('aria-current', 'true');
+  const rowState = [isPinned ? 'Pinned.' : '',
+    archivedView ? 'Archived chat.' : ''].filter(Boolean).join(' ');
+  item.setAttribute('aria-label',
+    (rowState ? rowState + ' ' : '') + 'Open chat: ' + chat.title + '. Press F2 to rename.');
 
   var iconClass = isPinned ? 'fa-solid fa-thumbtack' : 'fa-regular fa-message';
   // Phase 5: show the rolling summary as a subtitle when available.
@@ -1069,8 +1172,9 @@ function buildChatItem(chat, isPinned) {
     // row — Space/Enter "opened" the chat (and Space never landed
     // in the title). The rename input owns its keys.
     if (e.target.closest?.('.chat-rename-input')) return;
-    if (e.type === 'keydown' && ['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)
-        && !e.target.closest('.chat-item-menu-btn')) {
+    // P51B111-C: arrows from the row's menu button move between
+    // rows too — they used to do nothing there.
+    if (e.type === 'keydown' && ['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) {
       e.preventDefault();
       moveHistoryFocus(item, e.key);
       return;
@@ -1114,11 +1218,7 @@ function buildChatItem(chat, isPinned) {
       // filter and focus exactly where they were.
       if (opened === false) return;
       if (wasSearching && elements.searchChats?.value.trim()) {
-        elements.searchChats.value = '';
-        clearTimeout(historySearchTimer);
-        historySearchRequest?.abort();
-        historySearch = { query: '', status: 'idle', chats: [] };
-        renderChatHistory('');
+        clearSearchQuery();
       }
       var active = document.activeElement;
       if (window.innerWidth > 900
@@ -1217,6 +1317,7 @@ export function initSidebar() {
   var newChatGuarded = async function() {
     closeProfilePopup();
     const started = await callChatModule('startNewChat');
+    if (started !== false) resetHistoryView();
     return started !== false;
   };
   elements.newChatBtn?.addEventListener('click', function() { void newChatGuarded(); });
@@ -1236,13 +1337,25 @@ export function initSidebar() {
     // to restore; land on the menu button like every other close.
     elements.mobileSidebarToggle?.focus();
   });
-  elements.searchChats?.addEventListener('input', () => {
+  // P51B111-C: composing (IME) words are not a search yet —
+  // searching mid-composition churned the list under the IME, and
+  // Escape-to-cancel-composition cleared the whole search.
+  const scheduleSearch = (event) => {
+    syncSearchClear();
+    if (event?.isComposing) return;
     clearTimeout(historySearchTimer);
     historySearchRequest?.abort();
-    historySearch = { query: '', status: 'idle', chats: [] };
+    historySearch = { ...historySearch, query: '', status: 'idle' };
     renderChatHistory(elements.searchChats.value);
     historySearchTimer = setTimeout(searchHistory, 180);
+  };
+  elements.searchChats?.addEventListener('input', scheduleSearch);
+  elements.searchChats?.addEventListener('compositionend', scheduleSearch);
+  elements.searchClear?.addEventListener('click', () => {
+    clearSearchQuery();
+    elements.searchChats?.focus();
   });
+  syncSearchClear();
   elements.searchChats?.addEventListener('keydown', (event) => {
     if (event.key === 'Enter' && !event.isComposing && !event.repeat) searchHistory();
     // FIX30-D: ArrowDown steps from the search box into the first
@@ -1256,13 +1369,10 @@ export function initSidebar() {
         first.focus();
       }
     }
-    if (event.key === 'Escape' && elements.searchChats.value) {
+    if (event.key === 'Escape' && !event.isComposing && event.keyCode !== 229
+        && elements.searchChats.value) {
       event.preventDefault();
-      elements.searchChats.value = '';
-      clearTimeout(historySearchTimer);
-      historySearchRequest?.abort();
-      historySearch = { query: '', status: 'idle', chats: [] };
-      renderChatHistory('');
+      clearSearchQuery();
     }
   });
   elements.filterButton?.addEventListener('click', (event) => openHistoryFilters(event.currentTarget));
@@ -1271,6 +1381,9 @@ export function initSidebar() {
   // confirms through the shared overlay now, which handles its own
   // Escape / backdrop / focus behaviour.
   document.addEventListener('keydown', function(e) {
+    // P51B111-C: IME Escape cancels composition, not the drawer —
+    // it bubbled here and closed the phone drawer mid-search.
+    if (e.isComposing || e.keyCode === 229) return;
     // P51B100-C: judge by the event target, not activeElement — an
     // overlay's Escape handler (profile popup, shortcuts help) runs
     // first and restores focus into the sidebar, and re-reading focus

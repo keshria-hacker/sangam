@@ -7447,3 +7447,9 @@ body .composer-controls:has(>[data-format-toggle]){flex-wrap:wrap}
 .composer-controls .model-selector-btn{height:36px}
 .composer-controls .pill-control{min-height:36px}
 body .composer-controls>[data-format-toggle].pill-control{min-height:36px}}
+
+/* P51B111-C: sidebar search clear — docked in the field like
+   Filters, 32px mouse rhythm, 44px coarse floor. */
+.sidebar-search-clear{flex:none;align-self:center;min-width:32px;min-height:32px;
+  display:inline-flex;align-items:center;justify-content:center;padding:0;}
+@media (pointer:coarse){.sidebar-search-clear{min-width:44px;min-height:44px;}}

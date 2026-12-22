@@ -200,6 +200,12 @@ if (location.protocol === 'file:') {
       <div class="sidebar-search">
         <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
         <input type="search" id="searchChats" enterkeyhint="search" placeholder="Search chats…" data-i18n-placeholder="search_chats" maxlength="200" autocomplete="off" aria-label="Search chats…" data-i18n-aria="search_chats">
+        <!-- P51B111-C: explicit clear, same pattern as model search —
+             Escape is not reachable on a phone keyboard. Part of
+             Search, not a new sidebar destination. -->
+        <button type="button" id="searchChatsClear" class="search-clear sidebar-search-clear hidden" aria-label="Clear search" title="Clear search">
+          <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+        </button>
         <!-- D-SB-5: Filters is a single funnel icon-button docked in the
              search field (was a full-width pill row shared with Archived).
              The (n) count rides in the badge + aria-label; the FIN-5
@@ -216,6 +222,9 @@ if (location.protocol === 'file:') {
            command palette (Ctrl+P) and the top-bar workspace tabs. -->
       <nav class="chat-history" id="chatHistory" tabindex="0" aria-label="Chat history" data-i18n-aria="chat_history">
               </nav>
+      <!-- P51B111-C: search/filter/archived results are announced;
+           the visual list alone told screen readers nothing. -->
+      <p id="chatHistoryStatus" class="sr-only" role="status"></p>
 
       <div class="sidebar-footer">
         <!-- D-SB-13/14: footer Settings and Notifications are gone —

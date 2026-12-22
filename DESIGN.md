@@ -58,7 +58,17 @@ tabular figures where the surface supports them.
   user profile. Destinations live in the top tabs, command palette,
   and profile menu — never re-added to the sidebar. One toggle outside
   the sidebar opens/closes it (Phase 23: remembered on desktop, drawer
-  on phones); the toggle is chrome, not a destination.
+  on phones); the toggle is chrome, not a destination. Search state
+  tells the truth (P51B111-C): the archived view is labelled in the
+  history and counted on Filters, Clear filters clears archived
+  too, Filters never disables while a view is on (no trap), search
+  has a visible clear button (Escape is unreachable on phones),
+  clearing words re-runs any remaining filter/archived search
+  instead of stranding "Searching…", New chat returns the list to
+  the full history, results/no-results are announced, the active
+  row carries `aria-current` and pinned/archived are in row names,
+  ArrowUp from the first row returns to search, and IME composing
+  words are not a search yet.
 - One primary action per screen or form. Secondary actions stay
   visibly secondary; destructive actions are separated and named.
 - Spacing follows the 2px token grid (`--space-N`). Comfortable hit

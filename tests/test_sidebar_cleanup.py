@@ -150,7 +150,11 @@ def test_sidebar_keeps_only_three_things():
     assert 'id="chatHistoryFilters"' in sidebar
     assert 'id="profileSection"' in sidebar
     buttons = re.findall(r'<button[^>]*id="([^"]+)"', sidebar)
-    assert buttons == ['sidebarDrawerClose', 'newChatBtn', 'chatHistoryFilters',
+    # P51B111-C: #searchChatsClear is part of Search (like Filters
+    # docked in the field), not a destination — Escape is not
+    # reachable on a phone keyboard.
+    assert buttons == ['sidebarDrawerClose', 'newChatBtn', 'searchChatsClear',
+                       'chatHistoryFilters',
                        'profileSection'], f"sidebar buttons: {buttons}"
     css = _read("css/style.css")
     assert ".sidebar-drawer-close{display:none;}" in css
