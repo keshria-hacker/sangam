@@ -6232,7 +6232,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
   /**
    * Start a new chat.
    */
-  async function startNewChat({ preserveDraft = false, restoreDraft = true } = {}) {
+  async function startNewChat({ preserveDraft = false, restoreDraft = true, resetSidebar = true } = {}) {
     // FIX34-A: New chat mid-reply aborted silently and the turn
     // was never saved — no sidebar row, no reply, the sent prompt
     // resurfaced as a draft in the new chat. Refuse plainly (the
@@ -6329,9 +6329,12 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     autoscroll?.resetFollow();
     if (isPinned) {
       const history = getChatHistoryLoad();
-      const { renderChatHistory } = await import('../sidebar/sidebar.js');
+      const { renderChatHistory, resetHistoryView } = await import('../sidebar/sidebar.js');
       if (getChatHistoryLoad() === history) {
-        renderChatHistory(document.getElementById('searchChats')?.value || '');
+        // P51B112-C: every explicit New chat resets the sidebar
+        // view; delete/archive (resetSidebar:false) and boot keep it.
+        if (resetSidebar && !preserveDraft) resetHistoryView();
+        else renderChatHistory(document.getElementById('searchChats')?.value || '');
       }
     }
   }

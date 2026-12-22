@@ -46,7 +46,7 @@ import { initPopovers } from './features/composer/popovers.js';
 // first loads (the owner's laptop + phone-over-https paths) no
 // longer ship it. The guard below is a superset of the module's
 // own shouldShowHttpBanner() check, which still decides exactly.
-import { initElements as initSidebarElements, initSidebar, openMobileSidebar, closeMobileSidebar, loadChatList as sidebarLoadChatList, renderChatHistory as sidebarRenderChatHistory, openChat as sidebarOpenChat, deleteChat as sidebarDeleteChat } from './features/sidebar/sidebar.js';
+import { initElements as initSidebarElements, initSidebar, openMobileSidebar, closeMobileSidebar, loadChatList as sidebarLoadChatList, renderChatHistory as sidebarRenderChatHistory, resetHistoryView as sidebarResetHistoryView, openChat as sidebarOpenChat, deleteChat as sidebarDeleteChat } from './features/sidebar/sidebar.js';
 import { showToast, initToasts } from './shared/toast.js';
 import { readRecoverableDraftChatId } from './features/chat/draft_recovery.js';
 import { getApiBaseUrl } from './shared/http.js';
@@ -149,6 +149,16 @@ function refreshShortcutsModal() {
     }
   });
 }
+// P51B112-C: welcome hints name the effective binding.
+function refreshShortcutHints() {
+  if (!shortcutsModule) { loadShortcuts().then((m) => { if (m) refreshShortcutHints(); }); return; }
+  const effective = shortcutsModule.getEffectiveShortcuts(getSetting('customShortcuts'));
+  document.querySelectorAll('[data-shortcut-hint]').forEach((el) => {
+    const parts = shortcutsModule.bindingDisplayParts(effective[el.dataset.shortcutHint]);
+    const kbd = el.querySelector('kbd');
+    if (parts.length && kbd) kbd.textContent = parts.join('+');
+  });
+}
 function openShortcutsModal() {
   if (releaseShortcutsTrap) return;
   refreshShortcutsModal();
@@ -165,7 +175,10 @@ function initGlobalListeners() {
   // SG-0150: shell-wide offline indicator (see shared/offline.js),
   // lazy-loaded with the shortcut matcher (P51B6-E, first-load budget).
   import('./shared/offline.js').then((m) => m.initOfflineBanner()).catch(() => {});
-  loadShortcuts();
+  loadShortcuts().then(() => refreshShortcutHints());
+  document.addEventListener('sangam:settings-changed', (e) => {
+    if (e.detail?.key === 'customShortcuts' || e.detail?.key === '*') refreshShortcutHints();
+  });
   // Keyboard shortcuts (SG-0175, D-EXT-5): the bindings are rebindable
   // actions — `matchShortcutEvent` resolves the pressed keys against the
   // effective map (`customShortcuts` setting over the defaults in
@@ -186,11 +199,14 @@ function initGlobalListeners() {
       if (workspace) {
         if (!workspace.getActiveChatId() && workspace.getMessages().length === 0) {
           showToast({ type: 'info', title: "You're already on a new chat." });
+          // P51B112-C: already-new still resets the sidebar view.
+          sidebarResetHistoryView();
           workspace.focusComposer();
         } else openChatWorkspace();
       } else if (getActiveTabId() === 'main' && !getActiveChatId() && getMessages().length === 0
           && !elements.messageInput?.value) {
         showToast({ type: 'info', title: "You're already on a new chat." });
+        sidebarResetHistoryView();
         elements.messageInput?.focus();
       } else chatStartNewChat();
     }
@@ -490,6 +506,8 @@ export async function startApplication() {
   try {
     const { loadSettings, getSetting } = await import('./shared/settings_store.js');
     await loadSettings();
+    // P51B112-C: initial merge emits no event; refresh hints now.
+    refreshShortcutHints();
     // Phase 8 C: apply defaultTemperature/defaultMaxTokens to composer signals.
     const { setTemperature, setMaxTokens } = await import('./core/state.js');
     const defTemp = getSetting('defaultTemperature');
@@ -646,6 +664,9 @@ export async function startApplication() {
           : e.key?.toLowerCase() === 'f' && e.shiftKey ? 'search-content' : null)
         : null);
       if (action !== 'open-palette' && action !== 'search-content') return;
+      // P51B112-C: never open under a modal dialog / login.
+      if (document.querySelector('dialog[open]')
+          || !document.getElementById('authOverlay')?.classList.contains('hidden')) return;
       e.preventDefault();
       import('./features/palette/palette.js').then((m) => {
         paletteReady = true;

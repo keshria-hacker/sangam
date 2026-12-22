@@ -3137,7 +3137,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 /* ---------- Command palette ---------- */
 .palette-modal{max-width:520px; padding:0; overflow:hidden;}
 .palette-modes{display:flex; gap:var(--space-4); padding:var(--space-5) var(--space-8) 0;}
-.palette-modes button{min-height:40px;}
+.palette-modes button.btn-sm{min-height:40px;} /* P51B112-C: beat .btn-sm 36px */
 .palette-modes button[aria-pressed="true"]{background:var(--accent); border-color:var(--accent); color:var(--on-accent);}
 .palette-input-wrap{display:flex; align-items:center; gap:var(--space-5); padding:var(--space-7) var(--space-8); border-bottom:1px solid var(--border-soft);}
 .palette-input-wrap i{color:var(--text-tertiary);}
@@ -3154,6 +3154,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 }
 .palette-item.selected{background:rgba(var(--accent-rgb),.12); color:var(--text-primary);}
 .palette-item:hover{background:rgba(var(--accent-rgb),.12); color:var(--text-primary);}
+.palette-item>span{min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;} /* P51B112-C: long titles never push the hint out */
 .palette-item kbd{
   font-size:var(--text-label); color:var(--text-tertiary); background:var(--bg-hover);
   padding:var(--space-1) var(--space-4); border-radius:var(--radius-xs); border:1px solid var(--border-soft); flex:none;
@@ -3167,6 +3168,13 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .palette-hint kbd{
   font-size:var(--text-label); background:var(--bg-hover); padding:var(--space-px) var(--space-3); border-radius:var(--radius-xs);
   border:1px solid var(--border-soft);
+}
+@media (max-width:640px){
+  /* P51B112-C: the palette sheet is full-height on phones; the
+     list fills it instead of stopping at 320px over empty space. */
+  .palette-list{flex:1; max-height:none;}
+  .palette-hint{flex-wrap:wrap;}
+  .palette-modes button.btn-sm{min-height:44px;}
 }
 .chat-budget-dialog ul{padding-inline-start:1.5em; margin-block:var(--space-6);}
 .chat-budget-dialog li+li{margin-top:var(--space-3);}

@@ -369,7 +369,7 @@ async function archiveChat(chatId, archived) {
     showToast({ type: 'success', title: archived ? 'Conversation archived' : 'Conversation restored' });
     // P51B81-A: archived open chat stayed open but invisible.
     if (archived && getActiveChatId() === chatId) {
-      await callChatModule('startNewChat');
+      await callChatModule('startNewChat', { resetSidebar: false });
     }
     await loadChatList();
   } catch (error) {
@@ -907,8 +907,9 @@ function clearSearchQuery() {
 
 // P51B111-C: New chat starts fresh — the sidebar returns to the
 // full list instead of staying on the old search/filter/archived
-// view with the new chat nowhere in it.
-function resetHistoryView() {
+// view with the new chat nowhere in it. P51B112-C: exported for
+// chat.js central reset (Ctrl+K/palette/Home, not only buttons).
+export function resetHistoryView() {
   archivedView = false;
   historyFilters = {};
   clearSearchQuery();
@@ -1298,7 +1299,7 @@ export async function deleteChat(chatId) {
     historySearch.chats = historySearch.chats.filter((chat) => chat.id !== chatId);
     historySearchRequest?.abort();
     historyListRequest?.abort();
-    if (getActiveChatId() === chatId) await callChatModule('startNewChat');
+    if (getActiveChatId() === chatId) await callChatModule('startNewChat', { resetSidebar: false });
     await callChatModule('discardComposerDraft', chatId);
     renderChatHistory(elements.searchChats ? elements.searchChats.value : '');
     void loadChatList();
