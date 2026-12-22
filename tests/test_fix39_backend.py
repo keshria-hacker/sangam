@@ -259,6 +259,9 @@ def test_fix39_destructive_bash_tiers():
             "git push origin --delete main",
             "git push origin --delete refs/heads/master",
             "git push origin :main",
+            # P51B101-G: FIX43 moved --mirror to block (it
+            # force-pushes every ref); pinned there too.
+            "git push --mirror origin",
             "kubectl delete all --all", "kubectl delete pv data",
             "pulumi destroy",
             "cryptsetup luksErase /dev/sda"):
@@ -267,8 +270,7 @@ def test_fix39_destructive_bash_tiers():
     for cmd in (
             "git checkout -- .", "git restore .",
             "git stash clear", "git stash drop",
-            "git push origin --delete feature",
-            "git push --mirror origin"):
+            "git push origin --delete feature"):
         verdict = classify(cmd)
         assert verdict.tier == "ask", (cmd, verdict)
     for cmd in (

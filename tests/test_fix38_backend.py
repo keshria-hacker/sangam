@@ -73,8 +73,13 @@ def test_fix38_scrub_parity_labels():
     # Undo bookkeeping: after_fingerprint must stay readable or
     # undo conflict checks compare against a redaction marker.
     assert not _is_secret_key("after_fingerprint")
-    assert scrub_payload({"after_fingerprint": "abc123"}) == {
-        "after_fingerprint": "abc123"}
+    # P51B101-G: P51-C exempts only Sangam's own 64-hex state
+    # hash; a short non-hash value stays redacted.
+    _fp = "a" * 64
+    assert scrub_payload({"after_fingerprint": _fp}) == {
+        "after_fingerprint": _fp}
+    assert scrub_payload({"after_fingerprint": "abc123"})[
+        "after_fingerprint"] != "abc123"
     for label in ("sort_key", "cache_key", "status_code",
                   "account_id", "public_key"):
         assert not _is_secret_key(label), label

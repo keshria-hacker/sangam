@@ -218,7 +218,8 @@ def test_scrub_new_shapes_both_lists(value):
     "token_count=12345",
     "promo_code=ABC12345",
     "seed_count=12345",
-    "mac_address=aa:bb:cc:dd:ee:ff",
+    # P51B101-G: mac_address left this list — FIX41 made it a
+    # scrubbed device label (pinned in test_fix41_backend).
 ])
 def test_scrub_ordinary_bookkeeping_survives(value):
     from backend.contracts import redact_error_message
