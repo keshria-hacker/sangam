@@ -845,6 +845,9 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
             exportBtn.disabled = false;
             exportBtn.removeAttribute('aria-busy');
             exportBtn.innerHTML = exportBtnHtml;
+            // P51B127-H: disabling Export dropped focus to <body>
+            // (measured both widths); give it back to Export.
+            if (document.activeElement === document.body) exportBtn.focus();
           }
         }
       });
@@ -922,6 +925,10 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
       root.querySelector('.create-hub-header')?.classList.remove('hidden');
       root.closest('.create-page')?.querySelector('#createSubviewJob')
         ?.classList.remove('hidden');
+      // P51B127-H: Back removed the focused button and focus fell
+      // to <body> (measured both widths); land on New blank, the
+      // list's primary action.
+      root.querySelector('#createNewBtn')?.focus();
     });
 
     wrap.querySelector('#ceTitle').addEventListener('input', (e) => {
