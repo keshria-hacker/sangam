@@ -2002,7 +2002,15 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
 .code-block pre{max-height:22rem;}
 .code-block.code-expanded pre{max-height:none;}
 .code-block.code-wrapped pre code{white-space:pre-wrap; overflow-wrap:anywhere;}
-.code-block pre code{display:block; padding:var(--space-7) var(--space-8); font-size:var(--text-sm); line-height:1.6;}
+/* P51B98-C: code sized to its longest line so the pre (the labelled,
+   focusable scroller) owns both scrollbars. Before, the hljs sheet
+   made code itself scroll sideways, but its scrollbar sat at the
+   bottom of the full code height — hidden below the pre's fold on
+   any tall block, and keyboard focus on the pre could not move it. */
+.code-block pre code{display:block; width:max-content; min-width:100%;
+  padding:var(--space-7) var(--space-8); font-size:var(--text-sm); line-height:1.6;}
+.code-block.code-wrapped pre code,
+body[data-pref-code-lines-wrap="true"] .code-block pre code{width:auto;}
 .code-block code{font-family:var(--font-mono);}
 .code-block .code-line{display:block;position:relative;min-height:1.6em;padding-inline-start:var(--code-gutter);}
 .code-block .code-line-number{position:absolute;inset-inline-start:0;width:calc(var(--code-gutter) - 1ch);
@@ -7006,6 +7014,13 @@ input[type="range"]{accent-color:var(--accent);}
 .chat-suggestion-btn{border-color:transparent;
   color:var(--text-secondary);}
 .chat-suggestion-btn:hover{color:var(--text-primary);}
+/* P51B98-C: the 36px rule above lands after the FIX41 coarse block
+   and silently shrank the phone Continue back to 36px; the
+   suggestion sits outside .msg-actions so it missed 44px too. */
+@media (pointer:coarse){
+  .msg-code-incomplete-notice .continue-reply-btn,
+  .chat-suggestion-btn{min-height:44px;}
+}
 /* 2. Code header: language left, actions right, one slim strip. */
 .code-block-controls{justify-content:flex-end;
   border-bottom:1px solid var(--code-block-header-border);}
