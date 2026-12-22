@@ -19,6 +19,15 @@
 > C–J (43 rows) not yet re-audited row-by-row. Record:
 > `docs/planning/phase51/P51B100-A.md`.
 >
+> **B102 chunk re-audit addendum (2026-12-22):** rows E1–G6
+> (voice, image/video, code agent; 14 rows) re-checked against
+> code at base `80409d213`. Result: **have 0, partial 14,
+> missing 0** — F3/G2/G5 better than dated text, E1 still
+> SG-0676 Partial, all stay Partial honestly (code existence is
+> not big-app parity; owner retest is proof). Rows H–J (18 rows)
+> still owe row-by-row re-audit. Record:
+> `docs/planning/phase51/P51B102-A.md`.
+>
 > **Phase 51 status addendum (2026-12-17):** 94 tools / 1,352 routes / 30 feature tabs; counts 729/4/0; owner retest pending; phases stopped for now — fix-and-perfect only.
 
 > **Phase 50 status addendum (2026-12-17, P51-DOCS):** Phase 50 landed in code: UI43 chat parity (collapsed Thinking defers render, message-action honesty, `messageActionLabels`) and Jarvis telling/night tools — none claimed fixed for the owner until his retest. Desktop app stays gated; realtime voice (SG-0676) and live-provider legs (SG-0184/SG-0189) stay Partial/open. Measured Phase 50 close shape: 90 tools / 1,352 routes / 30 feature tabs / 37 surfaces / 180 settings; counts 729/4/0; owner laptop/phone retest pending, Phase 44 pushed `805c5ee4`, Phase 45–50 local only. Current landed status is the build order in `README.md` in this folder; the audit and Phase 49 addendum below are kept as dated history, not rewritten.
@@ -183,28 +192,28 @@ Status: ✅ Have (proven) · 🟡 Partial (exists, worse/unproven) · ❌ Missin
 ### E. Voice (P1)
 | # | Requirement | Seen in | Sangam | Pri |
 |---|---|---|---|---|
-| E1 | Real-time voice conversation: talk, interrupt, natural turn-taking, transcript saved. | ChatGPT, Gemini Live, Grok, Copilot | 🟡 **Partial honestly:** SG-0676 needs a live real-time voice engine. Currently worse than all four. | P1 |
-| E2 | Show camera/screen while talking; it sees and answers, highlights where to click. | Gemini Live, ChatGPT, Copilot Vision | ❌/🟡 Vision routes exist; live screen/camera voice not proven. | P2 |
-| E3 | Read answers aloud; many languages incl. Indian languages. | DeepSeek, Copilot (64 langs) | 🟡 TTS exists in voice stack; language breadth held by customer decision (i18n expansion parked). | P2 |
-| E4 | Meeting record → transcript + summary + action items. | ChatGPT record, Copilot, Muse | 🟡 Media/voice pipelines exist; one-tap meeting flow unproven. | P2 |
+| E1 | Real-time voice conversation: talk, interrupt, natural turn-taking, transcript saved. | ChatGPT, Gemini Live, Grok, Copilot | 🟡 **Partial honestly:** SG-0676 needs a live real-time voice engine. Currently worse than all four. Re-audited 2026-12-22 (B102): partial stands: turn-based voice session + spoken approvals (`voice/session.py`), `live_speech_to_speech: False` honest, SG-0676 still Partial; worse than live-voice apps. | P1 |
+| E2 | Show camera/screen while talking; it sees and answers, highlights where to click. | Gemini Live, ChatGPT, Copilot Vision | ❌/🟡 Vision routes exist; live screen/camera voice not proven. Re-audited 2026-12-22 (B102): partial stands: camera/screen capture in voice frontend + vision routes exist; live screen/camera voice with highlight-where-to-click unproven. | P2 |
+| E3 | Read answers aloud; many languages incl. Indian languages. | DeepSeek, Copilot (64 langs) | 🟡 TTS exists in voice stack; language breadth held by customer decision (i18n expansion parked). Re-audited 2026-12-22 (B102): partial stands: `/voice/tts` + `speakText` read-aloud exist; Indian-language breadth still held by owner i18n decision. | P2 |
+| E4 | Meeting record → transcript + summary + action items. | ChatGPT record, Copilot, Muse | 🟡 Media/voice pipelines exist; one-tap meeting flow unproven. Re-audited 2026-12-22 (B102): partial stands: `/voice/notes` + `/voice/summarize` + STT exist; one-tap meeting record→actions flow unproven. | P2 |
 
 ### F. Image & video (P1)
 | # | Requirement | Seen in | Sangam | Pri |
 |---|---|---|---|---|
-| F1 | Generate + edit images in chat (incl. edit a region, keep character consistent, good text in image). | ChatGPT, Gemini, Grok, Copilot (not Claude/DeepSeek) | 🟡 Image tab/routes exist; quality depends on connected model/engine — live proof thin. Beats Claude/DeepSeek on breadth. | P1 |
-| F2 | Understand images/screenshots/charts I upload. | All | 🟡 Vision exists; accuracy vs frontier unproven. | P1 |
-| F3 | Short video generation + image-to-video + extend clip. | Grok Imagine, Gemini Veo/Omni | 🟡 Media pipeline exists; no proven frontier video engine. Worse than Grok/Gemini today. | P2 |
-| F4 | Library of everything generated/uploaded, grid+table, preview, bulk download. | Grok Library, Muse Library | ✅/🟡 Library/Files exist (UI round 38 honesty fixes Phase 45). | P2 |
+| F1 | Generate + edit images in chat (incl. edit a region, keep character consistent, good text in image). | ChatGPT, Gemini, Grok, Copilot (not Claude/DeepSeek) | 🟡 Image tab/routes exist; quality depends on connected model/engine — live proof thin. Beats Claude/DeepSeek on breadth. Re-audited 2026-12-22 (B102): partial stands: generate/edit/mask/inpaint/outpaint/vary/upscale routes + local edit vocabulary (`image_ops.py`, B102 natural-form fix); region/character/text quality vs frontier unproven, engine-dependent. | P1 |
+| F2 | Understand images/screenshots/charts I upload. | All | 🟡 Vision exists; accuracy vs frontier unproven. Re-audited 2026-12-22 (B102): partial stands: `/image/describe|analyze|caption|compare` + vision modules exist; accuracy vs frontier unproven. | P1 |
+| F3 | Short video generation + image-to-video + extend clip. | Grok Imagine, Gemini Veo/Omni | 🟡 Media pipeline exists; no proven frontier video engine. Worse than Grok/Gemini today. Re-audited 2026-12-22 (B102): partial stands, better than dated text: video provider adapter incl. image-to-video (`media_gen.py`) + media jobs; no bundled/frontier video engine, worse than Grok/Gemini today. | P2 |
+| F4 | Library of everything generated/uploaded, grid+table, preview, bulk download. | Grok Library, Muse Library | ✅/🟡 Library/Files exist (UI round 38 honesty fixes Phase 45). Re-audited 2026-12-22 (B102): partial stands: Library/Files + media upload/export/import routes exist; grid+table/bulk-download parity unproven. | P2 |
 
 ### G. Code agent (P1)
 | # | Requirement | Seen in | Sangam | Pri |
 |---|---|---|---|---|
-| G1 | "Describe it; it plans, edits real files, runs tests, fixes failures, shows diff for my approval." | Codex, Claude Code, Grok Build | 🟡 Code-agent tab/routes exist; repo-scale reliability vs Codex/Claude Code unproven with live frontier model. | P1 |
-| G2 | Parallel agents in isolated git worktrees; merge after review; subagents for big jobs. | Codex, Muse Code, Grok Build | 🟡 Agents/crew exist; worktree isolation parity unproven. | P1 |
-| G3 | Sandbox + approval levels (ask / auto-edit / full-auto); secrets never leaked in logs. | Codex, Claude Code | 🟡 Approvals/security surfaces exist; OS-sandbox strength unproven. | P1 |
-| G4 | Same agent in terminal (CLI), editor (IDE extension), and app; shared config/instructions file (`AGENTS.md`-style). | Codex (best), Claude Code | 🟡 Sangam has `cli.py`/ACP/LSP server files; IDE extension + shared-config parity unproven. | P2 |
-| G5 | Cloud/background tasks → PR; trigger from GitHub/chat; scheduled code tasks. | Codex Cloud | ❌/🟡 No proven cloud-task→PR loop (single-user local by design — decide deliberately, don't fake). | P2 |
-| G6 | Human coding inside Sangam too: editor, terminal, run/preview without leaving. | Codex app, Cursor-class | 🟡 Editor extension folder exists; full IDE feel unproven. Sangam goal explicitly wants this. | P1 |
+| G1 | "Describe it; it plans, edits real files, runs tests, fixes failures, shows diff for my approval." | Codex, Claude Code, Grok Build | 🟡 Code-agent tab/routes exist; repo-scale reliability vs Codex/Claude Code unproven with live frontier model. Re-audited 2026-12-22 (B102): partial stands: `/code-agent/run` + plan/decide + git diff/review/commit routes exist; repo-scale reliability with a live frontier model unproven. | P1 |
+| G2 | Parallel agents in isolated git worktrees; merge after review; subagents for big jobs. | Codex, Muse Code, Grok Build | 🟡 Agents/crew exist; worktree isolation parity unproven. Re-audited 2026-12-22 (B102): partial stands, better than dated text: worktree tool-root isolation in `code_agent.py` + agents/subagents exist; parallel merge-after-review parity unproven. | P1 |
+| G3 | Sandbox + approval levels (ask / auto-edit / full-auto); secrets never leaked in logs. | Codex, Claude Code | 🟡 Approvals/security surfaces exist; OS-sandbox strength unproven. Re-audited 2026-12-22 (B102): partial stands: approval gate (ask/automatic, blacklist denies even automatic) in `code_agent.py`; OS-sandbox strength + secret-leak proof unproven. | P1 |
+| G4 | Same agent in terminal (CLI), editor (IDE extension), and app; shared config/instructions file (`AGENTS.md`-style). | Codex (best), Claude Code | 🟡 Sangam has `cli.py`/ACP/LSP server files; IDE extension + shared-config parity unproven. Re-audited 2026-12-22 (B102): partial stands: `mainfiles/cli.py` + `acp_server.py` + LSP/ghost-text/next-edit routes + editor extension exist; shared-config/IDE parity unproven. | P2 |
+| G5 | Cloud/background tasks → PR; trigger from GitHub/chat; scheduled code tasks. | Codex Cloud | ❌/🟡 No proven cloud-task→PR loop (single-user local by design — decide deliberately, don't fake). Re-audited 2026-12-22 (B102): partial stands, better than dated text: `/code-agent/git/pr-draft` + `/pr` exist; cloud/background task→PR loop unproven, single-user local by design. | P2 |
+| G6 | Human coding inside Sangam too: editor, terminal, run/preview without leaving. | Codex app, Cursor-class | 🟡 Editor extension folder exists; full IDE feel unproven. Sangam goal explicitly wants this. Re-audited 2026-12-22 (B102): partial stands: code-agent workspace tree/file/run/preview + terminal viewer in frontend exist; full IDE feel unproven. | P1 |
 
 ### H. Search & research (P1)
 | # | Requirement | Seen in | Sangam | Pri |

@@ -988,9 +988,14 @@ def watermark_local(image_bytes: bytes,
         f'local add text "{label}" (bottom-right watermark)'
 
 
+# P51B102-A: "rotate it/the photo 90 degrees", "rotate by 90",
+# "turn it 90 degrees right", "rotate -90 degrees" and the Indian-
+# English "anticlockwise" were provider-sent while "rotate 90"
+# worked locally (same class as SWARM-E below).
 _ROTATE_RE = _re.compile(
-    r"^\s*rotate\s+(?P<deg>\d+(?:\.\d+)?)\s*(?:°|deg(?:rees?)?)?\s*"
-    r"(?P<dir>clockwise|counter-?clockwise|counter|left|right)?\s*$")
+    r"^\s*(?:rotate|turn)(?:\s+(?:it|the\s+(?:photo|image|picture)))?"
+    r"(?:\s+by)?\s+(?P<deg>[+-]?\d+(?:\.\d+)?)\s*(?:°|deg(?:rees?)?)?\s*"
+    r"(?P<dir>clockwise|counter-?clockwise|anti-?clockwise|counter|left|right)?\s*$")
 # SWARM-E: "rotate left/right", "turn it upside down" and the
 # Hinglish/Devanagari "photo ko ulta karo" / "फोटो उल्टा करो"
 # were sent to a generation provider while "rotate 90" worked
@@ -1002,7 +1007,9 @@ _ROTATE_WORD_RE = _re.compile(
     r"(?:ulta|उल्टा)\s+(?:karo|करो)\s*$"
     r"|^\s*(?:फोटो|तस्वीर)\s+उल्टा\s+करो\s*$")
 _FLIP_RE = _re.compile(
-    r"^\s*flip\s+(?P<dir>horizontally|horizontal|vertically|vertical)\s*$"
+    r"^\s*(?:flip|mirror)(?:\s+(?:it|the\s+(?:photo|image|picture)))?"
+    r"\s+(?P<dir>horizontally|horizontal|vertically|vertical)"
+    r"(?:\s+please)?\s*$"
     # SWARM-E: "flip it" / "mirror it" (the selfie fix) likewise.
     r"|^\s*(?:flip|mirror)\s+(?:it|the\s+(?:photo|image|picture)"
     r"|photo|image|picture)\s*$")
@@ -1010,10 +1017,14 @@ _GRAY_RE = _re.compile(
     r"^\s*(?:make\s+(?:it\s+)?)?(?:black\s+(?:and|&|-)\s*white"
     r"|b\s*&\s*w|grayscale|greyscale)\s*$"
     r"|^\s*(?:photo\s+)?(?:kala\s+safed|काला\s+सफेद)\s+(?:karo|करो)\s*$")
+# P51B102-A: "crop it/the photo to 800x600", "resize to 800 by 600"
+# likewise provider-sent; the local ops already existed.
 _CROP_RE = _re.compile(
-    r"^\s*crop(?:\s+to)?\s+(?P<w>\d+)\s*[x×]\s*(?P<h>\d+)\s*$")
+    r"^\s*crop(?:\s+(?:it|the\s+(?:photo|image|picture)))?(?:\s+to)?"
+    r"\s+(?P<w>\d+)\s*(?:[x×]|by)\s*(?P<h>\d+)\s*$")
 _RESIZE_RE = _re.compile(
-    r"^\s*resize(?:\s+to)?\s+(?P<w>\d+)\s*[x×]\s*(?P<h>\d+)\s*$")
+    r"^\s*resize(?:\s+(?:it|the\s+(?:photo|image|picture)))?(?:\s+to)?"
+    r"\s+(?P<w>\d+)\s*(?:[x×]|by)\s*(?P<h>\d+)\s*$")
 # P15-CREATIVE local finishing vocabulary. Signed percent adjustments,
 # plain presets ("brighter", "more contrast", "sharpen"), blur, aspect
 # crop and format conversion — all deterministic Pillow, no provider.
@@ -1166,8 +1177,11 @@ def parse_edit_instruction(  # noqa: PLR0911, PLR0912, PLR0915 — vocabulary ta
     if match:
         degrees = float(match.group("deg"))
         direction = (match.group("dir") or "clockwise").replace("-", "")
-        if direction in ("counterclockwise", "counter", "left"):
+        if direction in ("counterclockwise", "anticlockwise",
+                         "counter", "left"):
             degrees = -degrees % 360
+        elif degrees < 0:
+            degrees %= 360
         return "rotate", {"degrees": degrees}
     match = _ROTATE_WORD_RE.match(text)
     if match:
