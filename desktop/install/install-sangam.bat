@@ -49,11 +49,11 @@ if "%RC%"=="0" (
   echo or use the Start menu shortcut. The message above says
   echo whether a Desktop shortcut was made too.
 ) else (
-  echo INSTALL FAILED. Read the message above: it says
-  echo exactly what happened to your data, and whether
-  echo running this installer again will repair it.
-  echo The exact error is in install.log - send that file if
-  echo you need help.
+  echo INSTALL FAILED. Read the message above first: it says
+  echo what happened and what to do next. If it names an
+  echo option you typed, check its spelling and try again.
+  echo If install.log was saved, send that file if you need
+  echo help.
 )
 echo.
 if not "%NO_PAUSE%"=="1" pause

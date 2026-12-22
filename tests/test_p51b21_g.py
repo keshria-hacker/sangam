@@ -181,7 +181,10 @@ def test_uninstall_removes_program_before_registration():
 
 def test_post_install_verification_reads_back_reality():
     assert "did not arrive in $InstallDir" in INSTALL_PS1
-    assert "could not be created" in INSTALL_PS1  # shortcut check
+    # P51B113-D: a missing shortcut now fails the same read-back
+    # proof as a wrong one (Desktop: warning, Start menu: Fail).
+    assert "$ShortcutOk = Test-Path -LiteralPath $ShortcutPath" in INSTALL_PS1
+    assert "does not point at the installed Sangam" in INSTALL_PS1
     assert "Get-ItemProperty -Path $UninstallKey" in INSTALL_PS1
     assert "$Registered.DisplayVersion -ne $Version" in INSTALL_PS1
     assert "InstallDate" in INSTALL_PS1

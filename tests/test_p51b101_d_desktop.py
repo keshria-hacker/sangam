@@ -72,7 +72,9 @@ def test_registry_hiding_values_removed_and_read_back_exact():
     # Removal happens before the values are written/read back.
     assert src.index("Remove-ItemProperty") < src.index(
         "$Registered = Get-ItemProperty")
-    readback = src.split("$Registered = Get-ItemProperty", 1)[1][:1200]
+    # P51B113-D: window widened - Comments + stale-absence
+    # checks joined the read-back condition.
+    readback = src.split("$Registered = Get-ItemProperty", 1)[1][:1700]
     assert "$Registered.UninstallString -ne $Values.UninstallString" in readback
     assert ("$Registered.QuietUninstallString -ne "
             "$Values.QuietUninstallString") in readback

@@ -72,7 +72,11 @@ desktop\install\install-sangam.bat
    nothing installed for other users, current Sangam logo as icon.
    If you used the portable `dist\Sangam` folder before, your
    existing data there is copied in on the first install.
-2. Shortcuts appear on the **Desktop** and in the **Start menu**.
+2. Shortcuts appear in the **Start menu** and, when Windows
+   provides a usable Desktop folder, on the **Desktop** too —
+   the installer's final message says whether a Desktop
+   shortcut was really made; a Desktop shortcut that cannot
+   be made is a warning, never a failed install.
 3. Press the Windows key, type **Sangam**, and Sangam appears in
    Windows Search (the Start menu shortcut is what Search finds) —
    press Enter and it opens in its own window. The browser does
@@ -104,7 +108,13 @@ uninstalling; the standard per-user temp folder is used. PowerShell users can
 run the `.ps1` files beside the `.bat` files instead — same
 install/uninstall. For automation, `-Quiet` asks no questions
 and does not pause; a quiet uninstall still keeps your data
-unless `-RemoveData` is given too.
+unless `-RemoveData` is given too. A misspelled option or a
+stray word is refused in plain words before anything is
+installed or removed, naming the options that do exist.
+Opening Sangam again while it is already open reuses the
+running copy (no second background service on your data);
+the new window says it is waiting for the first window if
+that one is still starting.
 
 If an install stops halfway (for example a file is locked by
 antivirus), it says so plainly — the install may be

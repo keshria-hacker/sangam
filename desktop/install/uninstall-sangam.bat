@@ -87,9 +87,11 @@ if "%RC%"=="0" (
   echo Done. The message above says exactly what was removed
   echo and what data was kept.
 ) else (
-  echo UNINSTALL FAILED. The exact error is in
-  echo sangam-uninstall.log in your %%TEMP%% folder - send that
-  echo file if you need help.
+  echo UNINSTALL FAILED. Read the message above first: it
+  echo says what happened and what to do next. If it names
+  echo an option you typed, check its spelling.
+  echo If sangam-uninstall.log was saved in your %%TEMP%%
+  echo folder, send that file if you need help.
 )
 echo.
 if not "%NO_PAUSE%"=="1" pause

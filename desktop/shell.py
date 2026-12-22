@@ -265,6 +265,7 @@ def wait_for_backend(  # noqa: PLR0913,PLR0917 - injectable seams for tests
     sleep_fn: Callable[[float], None] = time.sleep,
     clock: Callable[[], float] = time.monotonic,
     progress_fn: Callable[[str], None] | None = None,
+    attached: bool = False,
 ) -> str:
     """'ready' | 'backend_exited' | 'timeout' — patient like start.py,
     with plain progress so a slow first start never looks like a hang."""
@@ -323,9 +324,19 @@ def wait_for_backend(  # noqa: PLR0913,PLR0917 - injectable seams for tests
         if progress_fn is not None and _now() - last_progress >= 10:
             last_progress = _now()
             try:
+                # P51B113-D: a second launch reusing the running
+                # backend is not a first start; saying so sent
+                # the owner hunting for a slow-start cause in
+                # the wrong window.
                 progress_fn(
-                    f"Still starting… ({int(elapsed)}s) Sangam can take a "
-                    "minute on the first start. Keep this window open."
+                    f"Waiting for the other Sangam window to finish "
+                    f"starting… ({int(elapsed)}s) Keep this window "
+                    "open; it will show Sangam as soon as the first "
+                    "window is ready."
+                    if attached else
+                    f"Still starting… ({int(elapsed)}s) Sangam can "
+                    "take a minute on the first start. Keep this "
+                    "window open."
                 )
             except Exception:
                 progress_fn = None
@@ -4766,6 +4777,10 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
         # Second launch: same backend, second window. Closing this
         # window must not stop the backend the first window owns.
         port = attached_port
+        _startup_log(
+            state_dir,
+            f"second launch attached to already-running backend "
+            f"port={port} (no second backend started)")
     else:
         # Probe the interface the backend will actually bind: with
         # LAN on (0.0.0.0), a foreign app on the LAN address only
@@ -4802,6 +4817,10 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
                 )
                 return 1
             port = attached_port
+            _startup_log(
+                state_dir,
+                f"second launch attached to the starting window's "
+                f"backend port={port} (no second backend started)")
 
     try:
         # Window creation is a real first-open failure point (missing
@@ -5216,6 +5235,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0915,PLR0912,PLR0911
                     # death) is noticed promptly, not 180s later.
                     timeout_s=30.0 if escalated else READY_TIMEOUT_SECONDS,
                     progress_fn=progress,
+                    attached=backend_proc is None,
                 )
                 if status == "ready":
                     _startup_log(state_dir, "backend ready, loading page")
