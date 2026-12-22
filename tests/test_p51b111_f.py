@@ -187,7 +187,7 @@ def test_docs_current_to_batch110():
     assert "batches 1–110 merged" in read("README.md")
     assert "1,526" in read("README.md")
     assert "3,904 commits" in read("ARCHITECTURE.md")
-    assert "452,158" in read("ARCHITECTURE.md")
+    assert "452,762" in read("ARCHITECTURE.md")
     index = read("docs/README.md")
     assert "1,040 tracked" in index and "1,035 tracked" in index
     assert "| `docs/planning/` | 934 |" in index

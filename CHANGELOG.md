@@ -1,5 +1,6 @@
 # Sangam changelog
 
+- P51B112: agent-tool plain errors, chat/voice hijack roots, palette/sidebar reset truth, desktop exact-origin/prefs truth + frozen proof, calendar plain states, verification chunk19; all lanes done.
 - P51B111: validation plain sentences, chat/voice forms, sidebar/search states, workflow plain states, verification chunk18; D blocked.
 - P51B110: plain not-founds + seed scrub, chat/voice forms, settings draft/save, automation plain states, verification chunk17; D blocked.
 - P51B109: artifact plain 404, chat/voice forms, chat/mic plain states, titlebar plain failures, audio/video import check, verification chunk16.

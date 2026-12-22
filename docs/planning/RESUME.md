@@ -1,3 +1,6 @@
+## Phase 51 batch 112 (2026-12-22, perfect existing, deadline today after 21:00 IST, no push/ZIP)
+All 6 lanes done. A agent-tool errors plain (no raw KeyError/path/secret/repr, unknown-tool bounded). B 127 chat/voice 110 answered, 4 hijacks + reminder-title + geometry missing-side roots. C Ctrl+K/palette New chat resets sidebar, palette hints/IME/keys/mode-words probe32/32x2. D desktop exact-origin injection gate, plain dead keys, prefs-save truth, frozen fresh+restart proof. F calendar plain states docs1045->1046 tabs368 journeys14/14. G chunk19 404/0/0, 21 lane files remain next test_p3_7_skill_routing_benchmark. Seam32 first-load repin452,762/455,000 headroom2,238. Counts729/4/0. Records P51B112-A/B/C/D/F/G.md.
+
 ## Phase 51 batch 111 (2026-12-22, perfect existing, deadline today after 21:00 IST, no push/ZIP)
 A validation plain field sentences. B 138 chat/voice 123 answered 103 passed. C sidebar/search probe41/41x2 archived trap/clear/IME/announce. F workflow plain states +110-C devices marker regression fix docs1041 tabs368 journeys14/14. G chunk18 426/4skip/0, 41 lane files remain. D BLOCKED awaiting owner yes. Seam19+7 first-load repin452,158/455,000. Counts729/4/0. Records P51B111-A/B/C/F/G.md.
 
