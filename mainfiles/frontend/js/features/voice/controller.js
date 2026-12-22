@@ -529,6 +529,20 @@ function deliverTranscript(text) {
 }
 
 
+// P51B109-C: the composer dictation caption. Interim words used
+// to show only inside a voice conversation (session.js), so a
+// plain mic dictation showed a timer and a red dot and nothing
+// being heard until stop. A voice session keeps its own caption
+// bar; never show both.
+function setDictCaption(text) {
+  const el = document.getElementById('dictCaption');
+  if (!el) return;
+  const show = !!text && !window.__sangamVoiceSession;
+  el.hidden = !show;
+  el.textContent = show ? text : '';
+  if (show) el.scrollTop = el.scrollHeight;
+}
+
 function setDictState(s) {
   dictState = s;
   // P51B85-B: chat's send guard reads this (same window-flag
@@ -558,7 +572,14 @@ function setDictState(s) {
     icon.classList.toggle('fa-circle', s === 'recording');
   }
   const timerEl = document.getElementById('dictTimer');
-  if (timerEl) timerEl.classList.toggle('hidden', s !== 'recording');
+  if (timerEl) {
+    timerEl.classList.toggle('hidden', s !== 'recording');
+    // P51B109-C: a new take briefly showed the last take's time.
+    if (s === 'recording') timerEl.textContent = '0s';
+  }
+  setDictCaption(s === 'recording'
+    ? 'Listening… speak now. Tap the microphone again to keep your words.'
+    : s === 'transcribing' ? 'Writing your words…' : '');
 }
 
 /* P51B8-A: browser dictation tidy mirror. */
@@ -956,8 +977,13 @@ function startBrowserDictation() {
       if (result.isFinal) finalText = joinSeg(finalText, result[0].transcript);
       else interim = joinSeg(interim, result[0].transcript);
     }
+    const heard = joinSeg(finalText, interim).trim();
     document.dispatchEvent(new CustomEvent('sangam:dictation-interim',
-      { detail: { text: joinSeg(finalText, interim).trim() } }));
+      { detail: { text: heard } }));
+    if (heard) {
+      setDictCaption(`Hearing: ${heard.length > 240
+        ? `…${heard.slice(-240)}` : heard}`);
+    }
   };
   rec.onerror = (e) => {
     // FIX7-CHAT: a stale recognition's error (aborted, then a new
@@ -982,8 +1008,20 @@ function startBrowserDictation() {
     dictCallback = null;
     dictTarget = null;
     if (e.error !== 'aborted' && e.error !== 'no-speech') {
-      showToast({ type: 'error', title: 'Voice typing stopped',
-        message: 'Nothing was sent. Tap the microphone to try again.' });
+      // P51B109-C: every browser error said "tap to try again" —
+      // a refused microphone permission then failed the same way
+      // forever with no hint. Name the fix, like the server lane.
+      const message = e.error === 'not-allowed'
+        || e.error === 'service-not-allowed'
+        ? 'Microphone permission was refused. Allow the microphone in your browser, then tap again. Nothing was sent.'
+        : e.error === 'audio-capture'
+          ? 'No microphone was found, or it is busy in another app. Check it, then tap again. Nothing was sent.'
+          : e.error === 'network'
+            ? 'Voice typing needs a connection and it dropped. Check your connection, then tap again. Nothing was sent.'
+            : e.error === 'language-not-supported'
+              ? 'Voice typing does not support this language in this browser. Nothing was sent.'
+              : 'Nothing was sent. Tap the microphone to try again.';
+      showToast({ type: 'error', title: 'Voice typing stopped', message });
     }
   };
   rec.onend = () => {

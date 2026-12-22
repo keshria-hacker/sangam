@@ -88,6 +88,9 @@ function wireDictCancel() {
     cancelBtn.addEventListener('click', async () => {
       const { stopRecording } = await import('./controller.js');
       stopRecording(true);
+      // P51B109-C: cancelling hid this button and dropped focus
+      // to <body> at both widths; hand it back to the mic toggle.
+      document.getElementById('micBtn')?.focus({ preventScroll: true });
     });
   }
   // Show/hide cancel button with dictation state

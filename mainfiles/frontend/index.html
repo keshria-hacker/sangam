@@ -493,6 +493,11 @@ if (location.protocol === 'file:') {
           </span>
         </div>
 
+        <!-- P51B109-C: plain dictation caption. The interim words
+             only showed in a voice conversation; a composer
+             dictation showed a timer and nothing being heard. -->
+        <p class="dict-caption" id="dictCaption" role="status" aria-live="polite" hidden></p>
+
         <div class="composer-controls">
           <div class="model-selector" id="modelSelector">
             <button type="button" class="model-selector-btn" id="modelSelectorBtn" aria-expanded="false" aria-controls="modelDropdown" title="Model — the AI that answers your next message. Click to switch models or providers.">
@@ -537,7 +542,7 @@ if (location.protocol === 'file:') {
             <span class="pill-label">More</span><span class="composer-more-dot" aria-hidden="true" hidden></span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
           </button>
           <!-- P51-B: mic always visible beside Send (desktop too); dictation lands as an editable English prompt, never auto-sent. -->
-          <button type="button" class="icon-btn" id="micBtn" title="Dictate — speak in Hindi, Hinglish or English; Sangam writes a clean English prompt you can edit before sending" aria-label="Dictate message" data-i18n-aria="dictate">
+          <button type="button" class="icon-btn" id="micBtn" title="Dictate — speak in Hindi, Hinglish or English; Sangam writes a clean English prompt you can edit before sending" aria-label="Dictate message" aria-pressed="false" data-i18n-aria="dictate">
             <i class="fa-solid fa-microphone" aria-hidden="true"></i>
           </button>
           <span class="dict-timer hidden" id="dictTimer" role="timer" aria-label="Recording time">0s</span>
