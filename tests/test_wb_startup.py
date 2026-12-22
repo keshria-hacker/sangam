@@ -146,7 +146,12 @@ def test_free_port_clears_stale_sangam():
     port = _free_test_port()
     # Command line carries the Sangam backend marker, like a stale
     # uvicorn from a previous run.
-    proc = _spawn_listener(port, marker="backend.main:app")
+    # P51B116-D: only THIS copy's server may be cleared, so the
+    # marker carries this folder's venv interpreter like a real
+    # stale backend command line does.
+    proc = _spawn_listener(
+        port, marker=f"{ROOT}/venv/bin/python -m uvicorn "
+                     "backend.main:app")
     try:
         foreign = launcher.free_port(port)
         proc.wait(timeout=10)

@@ -413,7 +413,13 @@ python start.py
 dependencies, starts the backend and frontend, and your browser opens by itself
 when Sangam is ready. The first start takes longer; keep that window open
 while you use Sangam. On Windows you can instead double-click `start.bat`;
-on Linux/macOS `./start.sh` does the same.
+on Linux/macOS `./start.sh` does the same. Starting Sangam a second time
+does not restart it or end a chat: it opens the Sangam that is already
+running. To restart, update, or start with different options
+(`--lan`/`--no-lan`, `--tls`/`--no-tls`), close the first start window
+first. A misspelled option is refused in plain words and starts nothing;
+asking for `--tls` without a usable certificate also stops plainly
+instead of quietly serving without encryption.
 
 | Service | Address |
 |---|---|

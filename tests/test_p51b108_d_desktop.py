@@ -79,10 +79,11 @@ def test_start_bat_forwards_args_and_checks_start_py():
                  "py -3 start.py %*",
                  'call "%PYTHON_EXE%" start.py %*'):
         assert line in src, line
-    assert "if exist start.py goto :have_start" in src
-    assert "start.py is missing from this folder" in src
+    # P51B116-D: folder/empty start.py refused too, not just missing.
+    assert 'if exist "start.py\\" goto :bad_start' in src
+    assert "start.py is missing or empty" in src
     # The existence check comes before any Python hunting.
-    assert src.index("if exist start.py") < src.index("where py")
+    assert src.index("if exist") < src.index("where py")
 
 
 def test_missing_start_files_named_before_venv():
@@ -176,7 +177,7 @@ def _run_main(status, browser_ok=True, spawn_error_at=None,
         "validate_args", "check_python_version", "check_start_files",
         "ensure_virtualenv", "install_requirements", "ensure_env_file",
         "free_port", "lan_requested", "tls_requested", "wait_for_ready",
-        "_open_browser")}
+        "_open_browser", "_classify_listeners", "_backend_ready")}
     saved_modules = (launcher.subprocess, launcher.time,
                      launcher.signal)
     launcher.validate_args = lambda: []
@@ -186,8 +187,11 @@ def _run_main(status, browser_ok=True, spawn_error_at=None,
     launcher.install_requirements = lambda exe: None
     launcher.ensure_env_file = lambda: None
     launcher.free_port = lambda port: []
-    launcher.lan_requested = lambda: False
-    launcher.tls_requested = lambda lan=False: False
+    launcher.lan_requested = lambda argv=None: False
+    launcher.tls_requested = lambda argv=None, lan=False: False
+    # P51B116-D: no second launch / foreign port in these cases.
+    launcher._classify_listeners = lambda port: ([], [])
+    launcher._backend_ready = lambda tls, timeout=2.0: False
     launcher.wait_for_ready = lambda b, f, tls=False: status
     launcher._open_browser = lambda url: browser_ok
     launcher.time = types.SimpleNamespace(sleep=lambda seconds: None)
