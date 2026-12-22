@@ -105,6 +105,27 @@ def _clean_field(value: str) -> str:
     return " ".join(str(value).split()).strip()
 
 
+# Characters BibTeX/LaTeX treat specially inside a field value: an
+# unescaped % comments out the rest of the line, &/$/#/_ error or
+# misrender, and a stray } closes the field early (P51B97-A).
+_BIBTEX_ESCAPES = {
+    "\\": r"\textbackslash{}",
+    "&": r"\&",
+    "%": r"\%",
+    "$": r"\$",
+    "#": r"\#",
+    "_": r"\_",
+    "{": r"\{",
+    "}": r"\}",
+    "~": r"\textasciitilde{}",
+    "^": r"\textasciicircum{}",
+}
+
+
+def _escape_bibtex(value: str) -> str:
+    return "".join(_BIBTEX_ESCAPES.get(ch, ch) for ch in value)
+
+
 def validate_citation(
     title: str | None,
     authors: list[str] | None,
@@ -144,13 +165,13 @@ def build_bibtex(
     clean_authors = [_clean_field(a) for a in authors if str(a).strip()]
     key = build_citation_key(_clean_field(title), clean_authors, year)
     fields: list[tuple[str, str]] = [
-        ("author", " and ".join(clean_authors)),
-        ("title", _clean_field(title)),
+        ("author", " and ".join(_escape_bibtex(a) for a in clean_authors)),
+        ("title", _escape_bibtex(_clean_field(title))),
         ("year", str(year)),
     ]
     venue = _clean_field(venue)
     if venue:
-        fields.append((_VENUE_FIELD[entry_type], venue))
+        fields.append((_VENUE_FIELD[entry_type], _escape_bibtex(venue)))
     lines = [f"@{entry_type}{{{key},"]
     for name, value in fields:
         lines.append(f"  {name} = {{{value}}},")

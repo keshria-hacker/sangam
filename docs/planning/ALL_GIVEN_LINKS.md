@@ -199,7 +199,7 @@ honestly, not reconstructed.
 |---:|---|---|---|
 | 94 | getdesign.md | https://getdesign.md | REQ-A 2026-12-17: have; evidence register A123, A130. |
 | 95 | pixie.haus | https://pixie.haus | REQ-A refreshed 2026-12-21 (B85+B86 upstream extraction): partial; evidence ADAPTED_CODE_REGISTER.md A124; backend/image_ops.py pixel_art_local. |
-| 96 | loading.io | https://loading.io | REQ-A 2026-12-17: have; evidence register A125. |
+| 96 | loading.io | https://loading.io | REQ-A re-audited 2026-12-22 (B97): partial (have downgraded, one fixed calm loader, no customisable catalogue); evidence register A125. |
 ### PART 4: Instagram lists + icon design (2026-12-14)
 
 | # | Name | Link | Note / used & credited |
