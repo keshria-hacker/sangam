@@ -31,6 +31,27 @@ import {
 } from './spreadsheet_core.js';
 
 
+const ERROR_WORDS = {
+  '#DIV/0!': 'This formula divides by zero — check the '
+    + 'number it divides by',
+  '#VALUE!': 'This formula could not use one of its '
+    + 'values — check the cells it reads',
+  '#NAME?': 'This formula uses a name Sangam does not '
+    + 'know — check its spelling',
+  '#REF!': 'This formula points at a cell that no '
+    + 'longer exists',
+  '#NUM!': 'This formula made a number that cannot '
+    + 'exist — check its values',
+  '#N/A': 'This formula found no matching value',
+  '#NULL!': 'This formula asks for cells that do not '
+    + 'overlap',
+  '#CIRC!': 'This formula reads itself, directly or '
+    + 'through other cells',
+  '#SPILL!': 'This formula makes more values than fit '
+    + 'here — clear the cells below or beside it so '
+    + 'they can spill',
+};
+
 const RENDER_ROW_CAP = 300;
 const FORMAT_OPTIONS = [
   ['general', 'General'], ['number', 'Number'], ['currency', 'Currency (₹)'],
@@ -1276,7 +1297,12 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
         const text = cell || spilled
           ? formatValue(value, cell?.fmt || 'general') : '';
         const numeric = typeof value === 'number';
-        const isError = typeof value === 'string' && value.startsWith('#');
+        // P51B122-F: only a real formula error code is styled
+        // as an error — a typed "#hashtag" is just text — and
+        // the cell title says in plain words what the code
+        // means (the code itself stays Excel-true in the cell).
+        const errorWords = ERROR_WORDS[value];
+        const isError = Boolean(errorWords);
         const selected = cellRow >= r1 && cellRow <= r2
           && cellCol >= c1 && cellCol <= c2;
         const active = cellRow === sel.row && cellCol === sel.col;
@@ -1308,9 +1334,7 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
           merge ? `Merged cells ${merge.area}` : '',
           spilled ? `Spilled from ${spillFrom[ref]} — edit `
             + `${spillFrom[ref]} to change these values` : '',
-          value === '#SPILL!' ? 'This formula makes more values '
-            + 'than fit here — clear the cells below or beside '
-            + 'it so they can spill' : '',
+          errorWords || '',
           cell?.note ? `Note: ${cell.note}` : '',
           cell?.link || '',
         ].filter(Boolean).join(' · ');
