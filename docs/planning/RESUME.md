@@ -1,3 +1,6 @@
+## Phase 51 batch 101 (2026-12-22, perfect existing, deadline today after 21:00 IST, no push/ZIP)
+A first-load reclaim 454,222->449,082 (5,140B, headroom 5,918) theme_tokens lazy + REQ-B C1-D6 partial11 (E-J 32 owe); B birth-year honest range/daypart-no-day/fraction chain 147 regression; C settings probe30/30 Current honesty live writes/typed words/search keys/roving 300->216 stops; D installer stale shortcut/registry hiding/partial data copy/TEMP/data-delete order 173 passed; G chunk9 188/6 (2 product defects word-count colon/divided-among) rerun193/0, 221 lane files remain. F sheet/docs BLOCKED awaiting owner yes. Seam 35 passed. Counts 729/4/0. Records P51B101-A/B/C/D/G.md.
+
 ## Phase 51 batch 100 (2026-12-22, perfect existing, deadline today after 21:00 IST, no push/ZIP)
 ALL 6 lanes done. A REQ-B A1-B6 recheck have1/partial15 (C-J 43 owe) + code-fence replace defect; B ratio/area/age/words/chain/daypart remainders all fixed 142 regression; C nav probe 38/38 x2 focus-trap/Escape/touch/picker defects; D merged-row clipping/splash watchdog/max truth/log plain frozen proof; F bare union import LO-verified docs 987 MD tabs368 journeys14/14; G chunk8 250/2 time-bomb rerun252/0, 241 lane files remain. Seam 47 passed + first-load repin 454,222/455,000 (778B headroom, reclaim owed) 7 passed. Counts 729/4/0. Records P51B100-A..G.md.
 

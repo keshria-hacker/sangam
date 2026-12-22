@@ -1,5 +1,6 @@
 # Sangam changelog
 
+- P51B101: first-load reclaim 449,082, age/daypart chat, settings honesty/keyboard, installer hardening, verification chunk9; F blocked.
 - P51B100: REQ-B recheck, ratio/area/age chat, nav focus traps, splash watchdog, bare union import, verification chunk8; all lanes done.
 - P51B99: #98 audited, log/ln chat, frozen port hang fix, ROWS/COLUMNS union, verification chunk7; C blocked.
 - P51B98: #97 names audited, chat/voice twins, chat UI probe, build-script hardening, multi-area INDEX, verification chunk6; all lanes done.
