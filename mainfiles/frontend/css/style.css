@@ -6192,6 +6192,9 @@ input[type="range"]{accent-color:var(--accent);}
 .chat-context-menu button{min-height:36px;font-size:var(--text-sm);
   border-radius:var(--radius-sm);}
 .tool-picker-menu button{min-height:36px;border-radius:var(--radius-sm);}
+/* P51B100-C: menu rows keep the 44px coarse floor (this block's
+   36px rhythm above otherwise wins over the earlier coarse rule). */
+@media (pointer:coarse){.chat-context-menu button,.tab-context-menu button{min-height:44px;}}
 /* Artifact panel close: quiet chip on the panel's inset axis. */
 .tool-split-close{top:var(--space-5);right:auto;inset-inline-end:var(--space-5);
   min-height:36px;border-radius:var(--radius-10);box-shadow:var(--shadow-1);}

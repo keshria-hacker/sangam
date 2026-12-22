@@ -569,7 +569,12 @@ async function openTabPicker(fromEnd = false) {
     } else if (event.target === searchInput) {
       if (event.key === 'ArrowDown') {
         event.preventDefault();
-        visibleButtons()[0]?.focus();
+        // P51B100-C: land on the first match, not the All/Hide toggle
+        // that precedes later groups — Down+Enter after searching
+        // "Calendar" hid the results instead of opening Calendar.
+        // (Enter below already skipped the toggle.)
+        (visibleButtons().find((b) => b !== allBtn)
+          || visibleButtons()[0])?.focus();
       } else if (event.key === 'Enter') {
         event.preventDefault();
         visibleButtons().find((b) => b !== allBtn)?.click();

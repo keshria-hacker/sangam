@@ -30,6 +30,7 @@ async function getChatModule() {
 let elements = {};
 let _contextMenuEl = null;
 let contextMenuLifetime;
+let releaseContextMenuTrap;
 let historyListStatus = 'idle';
 let historyListRequest;
 let historyListOwner;
@@ -447,6 +448,12 @@ function showContextMenu(chatId, x, y, trigger) {
   _contextMenuEl.style.left = Math.max(8, Math.min(x - _contextMenuEl.offsetWidth, window.innerWidth - _contextMenuEl.offsetWidth - 8)) + 'px';
   _contextMenuEl.style.top = Math.max(8, Math.min(y, window.innerHeight - _contextMenuEl.offsetHeight - 8)) + 'px';
   const buttons = [..._contextMenuEl.querySelectorAll('button')];
+  // P51B100-C: register with the shared trap stack so Tab cycles the
+  // menu; unregistered, Tab fell out (desktop: to the skip link;
+  // phone: the drawer trap yanked it to "Close menu" and the menu
+  // closed on focusout, losing the user's place).
+  releaseContextMenuTrap = trapFocus(_contextMenuEl,
+    { focusOnOpen: false, restoreFocus: false });
   buttons[0]?.focus({ preventScroll: true });
   _contextMenuEl.onkeydown = (event) => {
     if (event.key === 'Escape') {
@@ -493,7 +500,14 @@ function showContextMenu(chatId, x, y, trigger) {
           .catch(() => showToast({ type: 'warning', title: 'Some parts of Sangam could not load', message: 'Reload Sangam; if it keeps happening, the app files may be out of date.' }));
       }
       else if (action === 'archive') archiveChat(chatId, archive);
-      else if (action === 'pin') togglePin(chatId);
+      else if (action === 'pin') {
+        togglePin(chatId);
+        // P51B100-C: the re-render removed the focused menu row and
+        // dropped focus to <body>; land back on the chat's menu
+        // button, as the group dialog already does.
+        elements.chatHistory.querySelector(
+          `[data-chat-id="${CSS.escape(chatId)}"] .chat-item-menu-btn`)?.focus();
+      }
       else if (action === 'delete') deleteChat(chatId);
     });
   });
@@ -509,6 +523,8 @@ function showContextMenu(chatId, x, y, trigger) {
 }
 
 function closeContextMenu() {
+  releaseContextMenuTrap?.();
+  releaseContextMenuTrap = undefined;
   contextMenuLifetime?.abort();
   contextMenuLifetime = undefined;
   if (_contextMenuEl) _contextMenuEl.classList.remove('show');
@@ -1213,7 +1229,13 @@ export function initSidebar() {
   // D-SB-21: drawer-close closes the drawer; topbar toggle toggles it.
   elements.drawerClose?.addEventListener('click', closeMobileSidebar);
   document.addEventListener('sangam:tab-changed', closeMobileSidebar);
-  elements.sidebarScrim?.addEventListener('click', closeMobileSidebar);
+  elements.sidebarScrim?.addEventListener('click', () => {
+    closeMobileSidebar();
+    // P51B100-C: the scrim tap itself moved focus to <body> before
+    // this ran, so closeMobileSidebar saw no focus inside the drawer
+    // to restore; land on the menu button like every other close.
+    elements.mobileSidebarToggle?.focus();
+  });
   elements.searchChats?.addEventListener('input', () => {
     clearTimeout(historySearchTimer);
     historySearchRequest?.abort();
@@ -1249,8 +1271,12 @@ export function initSidebar() {
   // confirms through the shared overlay now, which handles its own
   // Escape / backdrop / focus behaviour.
   document.addEventListener('keydown', function(e) {
+    // P51B100-C: judge by the event target, not activeElement — an
+    // overlay's Escape handler (profile popup, shortcuts help) runs
+    // first and restores focus into the sidebar, and re-reading focus
+    // here then closed the drawer on the same Escape.
     if (e.key === 'Escape' && !e.defaultPrevented && elements.sidebar?.classList.contains('mobile-open')
-        && elements.sidebar.contains(document.activeElement)) {
+        && elements.sidebar.contains(e.target)) {
       closeMobileSidebar();
       elements.mobileSidebarToggle?.focus();
     }

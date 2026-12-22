@@ -9,7 +9,7 @@ import { initElements as initModelsElements, loadProvidersAndModels, renderModel
 import { openSettings } from './features/settings/open.js';
 import { applyAppearance, initAppearance } from './features/settings/appearance.js';
 import { initElements as initAuthElements, initializeAuth, setStartApplicationCallback, initAuth } from './features/auth/auth.js';
-import { initTabs, openToolTab, showToolSub, registerTabRenderer, takeRememberedChatId, getChatWorkspaceActions, getActiveTabId, openChatWorkspace } from './features/tabs/tabs.js';
+import { initTabs, openToolTab, showTool, showToolSub, registerTabRenderer, takeRememberedChatId, getChatWorkspaceActions, getActiveTabId, openChatWorkspace } from './features/tabs/tabs.js';
 import { trapFocus } from './shared/focus_trap.js';
 import { ensureLang, resolveInitialLang, setLang } from './shared/i18n.js';
 import { getSetting } from './shared/settings_store.js';
@@ -102,7 +102,11 @@ function initNavHandlers() {
     document.getElementById('mainTab')?.click();
   });
   registerNavHandler('settings', () => {
-    openToolTab('settings');
+    // P51B100-C: showTool, not openToolTab — Settings was the one
+    // navigation that changed the main panel without moving focus
+    // (profile -> Settings left focus on the profile row; Privacy
+    // and Usage in the same menu land on the page title).
+    showTool('settings');
   });
 }
 

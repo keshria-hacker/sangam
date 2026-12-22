@@ -14,6 +14,12 @@ export function trapFocus(container, { focusOnOpen = true, restoreFocus = true }
       && !el.closest('[inert]'));
   function onKey(e) {
     if (e.key !== 'Tab' || stack.at(-1) !== token) return;
+    // P51B100-C: a native modal <dialog> (filters/group/share opened
+    // from the phone drawer) is topmost and traps Tab itself; the
+    // drawer's trap preventDefaulted and tried to focus an inert
+    // drawer, so Tab did nothing at all inside the dialog.
+    const modal = document.querySelector('dialog[open]');
+    if (modal && !container.contains(modal)) return;
     const focusable = controls();
     if (!focusable.length) return;
     const first = focusable[0];
