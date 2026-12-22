@@ -1,5 +1,6 @@
 # Sangam changelog
 
+- P51B109: artifact plain 404, chat/voice forms, chat/mic plain states, titlebar plain failures, audio/video import check, verification chunk16.
 - P51B108: chat/voice hijacks, welcome/auth plain states, start plain states, media plain states, verification chunk15; A blocked.
 - P51B107: auth plain errors, chat/voice hijacks, build needed-files gate, skills doc plain errors, verification chunk14; C blocked.
 - P51B106: API plain errors, chat/voice forms, frozen data anchoring, document export plain states, verification chunk13; C blocked.

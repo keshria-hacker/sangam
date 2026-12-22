@@ -115,7 +115,7 @@ local model, your own provider keys, or no model at all.
   test files at base HEAD.
   Batch 101 evidence, stated plainly: 5 lanes
   (A/B/C/D/G) merged (F sheet/docs blocked), first-load
-  reclaim 454,222 → 449,833 B gz, REQ-B C1–D6 re-audit,
+  reclaim 454,222 → 450,296 B gz, REQ-B C1–D6 re-audit,
   birth-year/daypart/fraction twins, settings probe
   30/30, installer honesty fixes, verification chunk 9
   (193 passed), docs 997 MD 0 duplicates (batch 102-F
