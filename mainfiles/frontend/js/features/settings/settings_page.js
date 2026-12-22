@@ -225,6 +225,23 @@ const ROW_GROUPS = {
     ['Banner & feedback', ['announcementBanner', 'announcementBannerType', 'hapticFeedback']],
   ],
 };
+// P51B115-C: schema rows floated headingless above the named
+// sections in nine categories/groups (measured both widths) —
+// the owner complaint in miniature: controls with no named place.
+// Every row block now sits under one plain heading, like Chat and
+// Appearance already did. Keyed by category, or category/group.
+const ROW_HEADINGS = {
+  'general/notifications': 'Notification switches',
+  'general/basics': 'Opening choices',
+  'models/catalog': 'Other model choices',
+  writing: 'How replies are written',
+  voice_output: 'Speaking & listening',
+  knowledge: 'Memory & uploads',
+  research: 'Web search choices',
+  agents: 'Agent limits & approvals',
+  privacy: 'Data choices',
+  devices: 'LAN access switches',
+};
 // P51B84-SETTINGS: no "Most used" shortcut list — it repeated seven
 // sections that already live in the categories below, so the nav read
 // as duplicates (owner 2026-12-21). One list; search at the top and
@@ -405,17 +422,17 @@ function isChanged(def) {
 // here (and where the neighbouring thing lives), so the list
 // explains itself instead of making the user guess.
 const CATEGORY_HINTS = {
-  general: 'You, language, notifications, presets and backups.',
+  general: 'You, language, notifications, presets, backups, and opening & about.',
   appearance: 'Design your Sangam is the one place for how Sangam looks.',
   chat: 'How chat behaves. How it looks is in Appearance.',
-  writing: 'How replies are written.',
+  writing: 'How replies are written, and writing cleanup.',
   voice_output: 'Speaking to Sangam and Sangam speaking back. Writing style is in Writing.',
-  models: 'Provider keys, your models, and which model answers.',
+  models: 'Provider keys, your models, local models, and which model answers.',
   knowledge: 'What Sangam remembers and how it finds passages in your files.',
   research: 'Web search for research and chat.',
   agents: 'What agents may do, and optional features.',
   usage: 'Requests, tokens, cost and spending limits.',
-  devices: 'Pair a phone on your Wi-Fi.',
+  devices: 'Pair a phone on your Wi-Fi, and LAN access.',
   privacy: 'Your data, security and sharing.',
 };
 
@@ -716,6 +733,12 @@ function settingRow(def, opts = {}) {
   const refreshDot = () => {
     dot.classList.toggle('hidden', !isChanged(def));
     changedNote.classList.toggle('hidden', !isChanged(def));
+    // P51B115-C: an unchanged row's Reset was a Tab stop on every
+    // row (Chat: 28 controls + 28 Resets) and claimed "restored"
+    // for a value already at default. It is a Tab stop only when
+    // there is something to reset; hover/click still reach it.
+    const btn = row.querySelector('.sp-reset-btn');
+    if (btn) btn.tabIndex = isChanged(def) ? 0 : -1;
   };
   right.appendChild(describedControl(def, refreshDot));
   const resetBtn = document.createElement('button');
@@ -728,7 +751,13 @@ function settingRow(def, opts = {}) {
   resetBtn.title = `Reset "${def.label}" to default`;
   resetBtn.setAttribute('aria-label', resetBtn.title);
   resetBtn.innerHTML = '<i class="fa-solid fa-rotate-left" aria-hidden="true"></i> Reset';
+  resetBtn.tabIndex = isChanged(def) ? 0 : -1;
   resetBtn.addEventListener('click', () => {
+    if (!isChanged(def)) {
+      showToast({ type: 'info', title: 'Already at default',
+        message: `"${def.label}" is already at its default.` });
+      return;
+    }
     resetSetting(def.key);
     refreshRowControl(row, def);
     refreshDot();
@@ -748,6 +777,8 @@ function refreshRowControl(row, def) {
     row.querySelector('.sp-changed-dot')?.classList.toggle('hidden', !isChanged(def));
     row.querySelector('.sp-setting-label .sr-only')
       ?.classList.toggle('hidden', !isChanged(def));
+    const btn = row.querySelector('.sp-reset-btn');
+    if (btn) btn.tabIndex = isChanged(def) ? 0 : -1;
   });
   right.insertBefore(ctrl, resetBtn);
   oldControl?.remove();
@@ -798,6 +829,7 @@ export function renderSettingsPage(bodyEl) {
   let activeSection = null;
   const activeGroup = {}; // category -> group id (P7-UI-2 sub-nav)
   let query = '';
+  let backQuery = ''; // P51B115-C: search words a result landing came from
   let connectorSearch;
   const sectionReady = new WeakMap();
   let listRevision = 0;
@@ -823,6 +855,7 @@ export function renderSettingsPage(bodyEl) {
           </div>
         </div>
         <p class="sp-cat-hint" id="spCatHint"></p>
+        <div id="spBackRow" hidden></div>
         <div class="sp-save-row">
           <p id="spSaveStatus" role="status" tabindex="-1"></p>
           <button type="button" class="btn-secondary btn-sm" id="spRetrySave" hidden>Try saving again</button>
@@ -842,9 +875,10 @@ export function renderSettingsPage(bodyEl) {
   });
   renderSaveStatus();
   const searchStatus = bodyEl.querySelector('#spSearchStatus');
+  const navEl = document.createElement('div');
   const rowsEl = document.createElement('div');
   const customEl = document.createElement('div');
-  listEl.append(rowsEl, customEl);
+  listEl.append(navEl, rowsEl, customEl);
 
   function countChanged(catId) {
     return SETTINGS_SCHEMA.filter((s) => s.category === catId && isChanged(s)).length;
@@ -877,7 +911,7 @@ export function renderSettingsPage(bodyEl) {
       b.innerHTML = `<i class="fa-solid ${escapeHtml(c.icon)}" aria-hidden="true"></i><span>${escapeHtml(catLabel(c.id))}</span>`
         + (n ? `<span class="sp-cat-count" title="${n} setting${n === 1 ? '' : 's'} changed from default">${n}</span>` : '');
       if (n) b.setAttribute('aria-label', `${c.label} — ${n} setting${n === 1 ? '' : 's'} changed from default`);
-      b.addEventListener('click', () => showCategory(c.id));
+      b.addEventListener('click', () => { backQuery = ''; showCategory(c.id); });
       catsEl.appendChild(b);
       if (focusedCategory === c.id) b.focus({ preventScroll: true });
     }
@@ -983,7 +1017,7 @@ export function renderSettingsPage(bodyEl) {
     title.type = 'button';
     title.className = 'btn-secondary btn-sm';
     title.textContent = control?.[0] || section.label;
-    title.addEventListener('click', () => showCategory(section.category, section.id, control?.[2]));
+    title.addEventListener('click', () => { backQuery = query; showCategory(section.category, section.id, control?.[2]); });
     const description = document.createElement('p');
     description.className = 'sp-setting-desc';
     description.textContent = control?.[1] || section.description;
@@ -1022,6 +1056,29 @@ export function renderSettingsPage(bodyEl) {
 
   function renderList(targetSectionId) {
     listRevision++;
+    navEl.replaceChildren();
+    // P51B115-C: landing on a search result wiped the search
+    // words — a wrong result meant retyping to get back. The way
+    // back stays named until the person navigates elsewhere.
+    const backRow = bodyEl.querySelector('#spBackRow');
+    if (backRow) {
+      backRow.hidden = !backQuery || Boolean(query);
+      backRow.replaceChildren();
+      if (!backRow.hidden) {
+        const back = document.createElement('button');
+        back.type = 'button';
+        back.className = 'btn-secondary btn-sm';
+        back.textContent = `Back to search results for \u201c${backQuery}\u201d`;
+        back.addEventListener('click', () => {
+          query = backQuery; backQuery = '';
+          searchInput.value = query;
+          const clearBtn = bodyEl.querySelector('#spSearchClear');
+          if (clearBtn) clearBtn.hidden = false;
+          renderCats(); renderList(); searchInput.focus();
+        });
+        backRow.append(back);
+      }
+    }
     listEl.dataset.category = query ? 'search' : activeCategory;
     rowsEl.replaceChildren();
     for (const host of [...customEl.children]) {
@@ -1091,27 +1148,37 @@ export function renderSettingsPage(bodyEl) {
         return qwords.every((w) => ws.some((x) => exact
           ? (x === w || x === stem(w) || stem(x) === w)
           : (x.startsWith(w) || x.startsWith(stem(w))))); };
-      const score = (label, terms, desc) =>
+      const score = (label, terms, desc, category) =>
         (hit(label, true) ? 7 : hit(label) ? 6
         : hit(terms, true) ? 5 : hit(desc, true) ? 4
         : hit(terms) ? 3 : hit(desc) ? 1 : 0)
         // The result named with what you typed first: 'chat' led
         // with Recent chats ahead of Chat width.
-        + ((label || '').toLowerCase().startsWith(qwords[0] || '') ? 0.5 : 0);
+        + ((label || '').toLowerCase().startsWith(qwords[0] || '') ? 0.5 : 0)
+        // P51B115-C: the exact name beats a longer name starting
+        // with it ('Web search' led with 'Web search test query'),
+        // and a category word lands on that category's own places
+        // first ('general' led with Technical depth, 'privacy'
+        // with Your actions & filters).
+        + ((label || '').toLowerCase() === query.toLowerCase() ? 2 : 0)
+        + (qwords.length === 1 && category
+          && catLabel(category).toLowerCase().split(/[^a-z0-9]+/)
+            .includes(qwords[0]) ? 5 : 0);
       const ranked = [
         ...headerActions.map((action) => ({
           el: headerResult(action),
           s: score(action[0], action[3], action[1]) })),
         ...controls.map(({ section, control }) => ({
           el: sectionResult(section, control),
-          s: score(control[0], control[3], control[1]) })),
+          s: score(control[0], control[3], control[1], section.category) })),
         ...sections.map((section) => ({ el: sectionResult(section),
-          s: score(section.label, section.terms, section.description) })),
+          s: score(section.label, section.terms, section.description,
+            section.category) })),
         ...defs.map((def) => ({
           el: settingRow(def, { showCategory: true }),
           s: score(def.label,
             (def.options || []).map((o) => o.l).join(' '),
-            def.description) })),
+            def.description, def.category) })),
       ].sort((a, b) => b.s - a.s);
       for (const { el, s } of ranked) el.dataset.searchScore = s;
       rowsEl.append(...ranked.map(({ el }) => el), connectedResults, empty);
@@ -1133,7 +1200,8 @@ export function renderSettingsPage(bodyEl) {
             `[data-connector="${CSS.escape(name)}"]`,
           ]);
           const s = score(label, 'connect disconnect authorization service',
-            'View the connection status or manage access to this service.');
+            'View the connection status or manage access to this service.',
+            section.category);
           el.dataset.searchScore = s;
           const before = [...rowsEl.children].find((child) =>
             child !== connectedResults && child !== empty
@@ -1177,6 +1245,7 @@ export function renderSettingsPage(bodyEl) {
           chip.setAttribute('aria-label', `${catLabel(activeCategory)}: ${g.label}`);
           if (g.id === group.id) chip.setAttribute('aria-current', 'page');
           chip.addEventListener('click', () => {
+            backQuery = '';
             activeGroup[activeCategory] = g.id;
             activeSection = null;
             renderList();
@@ -1185,7 +1254,7 @@ export function renderSettingsPage(bodyEl) {
           });
           nav.append(chip);
         }
-        rowsEl.append(nav);
+        navEl.append(nav);
         // P51B101-C: section chips are one Tab stop with arrows,
         // like the category nav beside them.
         syncRovingTabStops(nav, '.sp-subnav-chip',
@@ -1215,6 +1284,15 @@ export function renderSettingsPage(bodyEl) {
         for (const def of rest) rowsEl.appendChild(settingRow(def));
       }
     } else {
+      const heading = !query && defs.length && (ROW_HEADINGS[
+        `${activeCategory}/${activeGroup[activeCategory]}`]
+        || ROW_HEADINGS[activeCategory]);
+      if (heading) {
+        const h = document.createElement('h3');
+        h.className = 'sp-row-group';
+        h.textContent = heading;
+        rowsEl.appendChild(h);
+      }
       for (const def of defs) {
         rowsEl.appendChild(settingRow(def));
       }
@@ -1230,10 +1308,15 @@ export function renderSettingsPage(bodyEl) {
     // and Usage rows come first — the memory switches sat below
     // Search tuning (developer depth) and 'Usage screen opens on'
     // below the whole Budgets ledger.
-    if (['appearance', 'voice_output'].includes(activeCategory)) {
-      listEl.append(customEl, rowsEl);
+    // P51B115-C: All models opened with Default image model /
+    // System model above Default & pinned models — the model new
+    // chats start with was not first in its own group.
+    if (['appearance', 'voice_output'].includes(activeCategory)
+      || (activeCategory === 'models'
+        && activeGroup[activeCategory] === 'catalog')) {
+      listEl.append(navEl, customEl, rowsEl);
     } else {
-      listEl.append(rowsEl, customEl);
+      listEl.append(navEl, rowsEl, customEl);
     }
     renderCustomSections(customEl, activeCategory, targetSectionId, allowed);
     // D-STAB14-13: no version line here — the About section
@@ -1364,6 +1447,7 @@ export function renderSettingsPage(bodyEl) {
     searchInput.focus();
   });
   searchInput.addEventListener('input', () => {
+    backQuery = '';
     query = searchInput.value.trim();
     searchClear.hidden = !query;
     renderCats();
@@ -1390,6 +1474,33 @@ export function renderSettingsPage(bodyEl) {
     event.preventDefault();
     first.focus();
     first.scrollIntoView({ block: 'nearest' });
+  });
+
+  // P51B115-C: ArrowDown from search lands on the first result,
+  // but ArrowUp there edited it instead of going back — measured
+  // Chat width 0 -> 20, saved, from one ArrowUp. ArrowUp on the
+  // first result returns to the search words; Escape anywhere in
+  // the results clears the search and returns focus to it
+  // (blurring first, so typed words commit or refuse out loud).
+  listEl.addEventListener('keydown', (event) => {
+    if (!query || event.isComposing) return;
+    if (event.key === 'Escape') {
+      event.preventDefault(); event.stopPropagation();
+      document.activeElement?.blur?.();
+      backQuery = '';
+      showCategory(activeCategory);
+      searchInput.focus();
+      return;
+    }
+    if (event.key !== 'ArrowUp') return;
+    const first = [...rowsEl.querySelectorAll(
+      'button, input, select, textarea, a[href]')]
+      .find((el) => !el.disabled && el.getClientRects().length);
+    if (!first || document.activeElement !== first) return;
+    event.preventDefault();
+    searchInput.focus();
+    searchInput.setSelectionRange?.(searchInput.value.length,
+      searchInput.value.length);
   });
 
   // --- Reset all (with confirm) ---

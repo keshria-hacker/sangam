@@ -194,7 +194,14 @@ pairs disable together, unparsed goal lines block instead of
 vanishing; Settings P51B110-C — typed-but-unsaved words in any Settings form
 survive a category switch and warn before leaving, a row's name is
 a real label for its control, and changed-from-default is spoken,
-not only a dot;
+not only a dot; Settings P51B115-C — every row block sits under one
+plain heading (no headingless rows above named sections, Default &
+pinned models first in All models), search ranks the exact name and
+the named category's own places first, ArrowUp from the first result
+returns to the search words without editing the setting and Escape
+in results clears the search, landing on a result keeps a named way
+back to those results, and a row's Reset is a Tab stop only when the
+value is changed (unchanged says already at default);
 workflows describe/templates/graph-server/app-form/runs,
 library developer tools, privacy overview UI26 — a reload or live
 refresh never wipes typed words, a partial load shows what loaded
