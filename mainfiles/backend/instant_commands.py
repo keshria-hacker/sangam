@@ -5096,8 +5096,14 @@ def _parse_b106_twins(low: str) -> dict[str, Any] | None:  # noqa: PLR0911, PLR0
             return {"command": "word_count",
                     "text": match.group(1).strip()}
         if match.group(2) is not None:
+            # P51B108-B: "ulta likho namaste shabd ko" reversed
+            # the filler too — shabd ko/ke/ka names the word.
+            reversed_text = re.sub(
+                r"\s+shabd\s+(?:ko|ke|ka)$", "",
+                match.group(2).strip()).strip()
             return {"command": "reverse_text",
-                    "text": match.group(2).strip()}
+                    "text": reversed_text
+                    or match.group(2).strip()}
         lo, hi = _num(match.group(3)), _num(match.group(4))
         if lo is not None and hi is not None \
                 and float(lo).is_integer() \
@@ -5672,8 +5678,13 @@ def _parse_b107_twins(low: str) -> dict[str, Any] | None:  # noqa: PLR0911, PLR0
         r"|(.+?)\s+se\s+(.+?)\s+random\s+number\s+chuno", low)
     if match:
         if match.group(1) is not None:
+            # P51B108-B: "akshar ginno sangam shabd ke" counted
+            # the filler too — shabd ke/ka/ko names the word.
+            counted = re.sub(
+                r"\s+shabd\s+(?:ke|ka|ko)$", "",
+                match.group(1).strip()).strip()
             return {"command": "char_count",
-                    "text": match.group(1).strip()}
+                    "text": counted or match.group(1).strip()}
         if match.group(2) is not None:
             return {"command": "case_text", "kind": "uppercase",
                     "text": match.group(2).strip()}
@@ -5743,6 +5754,642 @@ def _parse_b107_twins(low: str) -> dict[str, Any] | None:  # noqa: PLR0911, PLR0
             return {"command": "reminder",
                     "title": title[:200], "due": due}
         return None
+    return None
+
+
+def _parse_b108_twins(low: str) -> dict[str, Any] | None:  # noqa: PLR0911, PLR0912, PLR0915
+    """P51B108-B: fresh sweep twins (everyday money, study,
+    date/time, units, text/voice orders) plus dictated-symbol
+    parity (kg/L/%/^/fraction forms cleanup writes). Strict
+    whole-message shapes; prose and ambiguous forms (live
+    price/weather, vessel size, month-days unstated, timer
+    remaining/alarm cancel with no live state) stay
+    unanswered here."""
+
+    def _num(part: str) -> float | None:
+        value = _number_value(part.strip())
+        if value is None or abs(float(value)) > 10**9:
+            return None
+        return float(value)
+
+    def _fnum(part: str) -> float | None:
+        value = _fraction_phrase_value(part.strip())
+        if value is not None:
+            return value
+        people = {"ek": 1, "do": 2, "teen": 3, "chaar": 4,
+                  "paanch": 5, "chhe": 6, "saat": 7,
+                  "aath": 8, "nau": 9, "das": 10,
+                  "dono": 2, "teeno": 3, "chaaro": 4,
+                  "chaaron": 4}
+        if part.strip() in people:
+            return float(people[part.strip()])
+        return _num(part)
+
+    def _calc(expr: str) -> dict[str, Any]:
+        return {"command": "calculate", "expression": expr}
+
+    def _pair(first: str | None, second: str | None,
+              template: str) -> dict[str, Any] | None:
+        a, b = _fnum(first or ""), _fnum(second or "")
+        if a is None or b is None or a < 0 or b < 0:
+            return None
+        return _calc(template.format(a=f"{a:g}", b=f"{b:g}"))
+
+    def _groups(match: re.Match) -> list[str]:
+        return [g for g in match.groups() if g is not None]
+
+    # Money: monthly/weekly/daily totals, fuel and milk
+    # orders, percent chhoot/off/tip, delivery/auto totals,
+    # sikke count, kharch remainder, hissa splits, kilo
+    # price with dhai/aadha (dictated 2.5/0.5 too), item
+    # unit price, note-ginno count (was saved as a note),
+    # recharge daily cost, two-item price-first kilo bill.
+    match = re.fullmatch(
+        r"(?:hostel\s+fees|gym\s+fees|data\s+pack)\s+(.+?)\s+"
+        r"mahina\s+(.+?)\s+mahine\s+kul\s+kitna"
+        r"|canteen\s+kharcha\s+roz\s+(.+?)\s+(.+?)\s+din\s+"
+        r"kul\s+kitna"
+        r"|sabzi\s+(.+?)\s+hafte\s+me(?:in)?\s+(.+?)\s+hafte\s+"
+        r"kul\s+kitna"
+        r"|rickshaw\s+(.+?)\s+roz\s+college\s+(.+?)\s+din\s+"
+        r"kul\s+kitna", low)
+    if match:
+        groups = _groups(match)
+        return _pair(groups[0], groups[1], "({a})*({b})")
+    match = re.fullmatch(
+        r"bike\s+petrol\s+(.+?)\s+(?:litre|l)\s+(.+?)\s+"
+        r"(?:litre|l)\s+kul\s+paisa"
+        r"|doodh\s+(.+?)\s+(?:litre|l)\s+roz\s+(.+?)\s+"
+        r"(?:litre|l)\s+(.+?)\s+din\s+kul\s+kitna"
+        r"|ghar\s+kharcha\s+(.+?)\s+mahina\s+saal\s+ka\s+"
+        r"budget\s+kitna"
+        r"|library\s+fees\s+(.+?)\s+saal\s+mahina\s+average\s+"
+        r"kitna"
+        r"|mobile\s+(.+?)\s+(.+?)\s+mahine\s+emi\s+har\s+"
+        r"mahina\s+kitna", low)
+    if match:
+        if match.group(1) is not None:
+            return _pair(match.group(2), match.group(1),
+                         "({a})*({b})")
+        if match.group(3) is not None:
+            values = [_fnum(match.group(i)) for i in (3, 4, 5)]
+            if all(v is not None and v >= 0 for v in values):
+                price, qty, days = values
+                return _calc(f"({price:g})*({qty:g})*({days:g})")
+            return None
+        if match.group(6) is not None:
+            amount = _num(match.group(6))
+            return (_calc(f"({amount:g})*12")
+                    if amount is not None and amount >= 0
+                    else None)
+        if match.group(7) is not None:
+            amount = _num(match.group(7))
+            return (_calc(f"({amount:g})/12")
+                    if amount is not None and amount >= 0
+                    else None)
+        a, b = _num(match.group(8)), _fnum(match.group(9))
+        if a is not None and b and a >= 0 and b > 0:
+            return _calc(f"({a:g})/({b:g})")
+        return None
+    match = re.fullmatch(
+        r"[a-z]+\s+(.+?)\s+par\s+(.+?)\s*(?:percent|%)\s+"
+        r"(?:chhoot\s+ke\s+baad\s+daam|off\s+final\s+daam\s+"
+        r"kitna)"
+        r"|khana\s+bill\s+(.+?)\s+tip\s+(.+?)\s*"
+        r"(?:percent|%)\s+kul\s+dena\s+kitna"
+        r"|delivery\s+charge\s+(.+?)\s+khana\s+(.+?)\s+kul\s+"
+        r"kitna\s+hua"
+        r"|auto\s+bhada\s+(.+?)\s+aana\s+jaana\s+dono\s+kul\s+"
+        r"kitna"
+        r"|sikkon\s+me(?:in)?\s+(.+?)\s+ke\s+(.+?)\s+wale\s+"
+        r"kitne\s+sikke\s+honge"
+        r"|(.+?)\s+me(?:in)?\s+(.+?)\s+kharch\s+baki\s+paisa\s+"
+        r"kitna", low)
+    if match:
+        if match.group(1) is not None:
+            return _pair(match.group(1), match.group(2),
+                         "({a})-(({b}/100)*({a}))")
+        if match.group(3) is not None:
+            return _pair(match.group(3), match.group(4),
+                         "({a})+(({b}/100)*({a}))")
+        if match.group(5) is not None:
+            return _pair(match.group(5), match.group(6),
+                         "({a})+({b})")
+        if match.group(7) is not None:
+            amount = _num(match.group(7))
+            return (_calc(f"({amount:g})*2")
+                    if amount is not None and amount >= 0
+                    else None)
+        if match.group(8) is not None:
+            a, b = _num(match.group(8)), _num(match.group(9))
+            if a is not None and b and a >= 0 and b > 0:
+                return _calc(f"({a:g})/({b:g})")
+            return None
+        a, b = _num(match.group(10)), _num(match.group(11))
+        if a is not None and b is not None and a >= b >= 0:
+            return _calc(f"({a:g})-({b:g})")
+        return None
+    match = re.fullmatch(
+        r"party\s+kharcha\s+(.+?)\s+(.+?)\s+dost\s+har\s+ek\s+"
+        r"hissa\s+kitna"
+        r"|bijli\s+bill\s+(.+?)\s+(.+?)\s+bhai\s+barabar\s+"
+        r"hissa\s+kitna"
+        r"|kiraya\s+(.+?)\s+(.+?)\s+dost\s+hissa\s+kitna\s+"
+        r"kitna"
+        r"|(.+?)\s+dost\s+khana\s+(.+?)\s+barabar\s+baanto\s+"
+        r"har\s+ek\s+kitna", low)
+    if match:
+        if match.group(7) is not None:
+            amount = _num(match.group(8))
+            people = _fnum(match.group(7))
+        else:
+            groups = _groups(match)
+            amount, people = _num(groups[0]), _fnum(groups[1])
+        if amount is not None and people and amount >= 0 \
+                and float(people).is_integer() and people > 0:
+            return {"command": "divided_among",
+                    "amount": amount, "people": int(people)}
+        return None
+    match = re.fullmatch(
+        r"[a-z]+\s+(.+?)\s+(?:kilo|kg)\s+(.+?)\s+(?:kilo|kg)\s+"
+        r"(?:kitne\s+ke\s+honge|kitna\s+paisa)"
+        r"|ande\s+(.+?)\s+rupaye\s+ek\s+(.+?)\s+ande\s+kitna\s+"
+        r"paisa"
+        r"|copy\s+(.+?)\s+ki\s+(.+?)\s+copy\s+kul\s+kitna"
+        r"|pen\s+(.+?)\s+ka\s+(.+?)\s+pen\s+kitna\s+paisa\s+hua"
+        r"|note\s+ginno\s+(.+?)\s+ke\s+(.+?)\s+note\s+kul\s+"
+        r"kitna"
+        r"|recharge\s+(.+?)\s+(.+?)\s+din\s+roz\s+ka\s+kharcha\s+"
+        r"kitna", low)
+    if match:
+        groups = _groups(match)
+        if "recharge" in low:
+            a, b = _num(groups[0]), _fnum(groups[1])
+            if a is not None and b and a >= 0 and b > 0:
+                return _calc(f"({a:g})/({b:g})")
+            return None
+        return _pair(groups[0], groups[1], "({a})*({b})")
+    match = re.fullmatch(
+        r"[a-z]+\s+(.+?)\s+(?:kilo|kg)\s+(.+?)\s+(?:kilo|kg)\s+"
+        r"aur\s+[a-z]+\s+(.+?)\s+(?:kilo|kg)\s+(.+?)\s+"
+        r"(?:kilo|kg)\s+kul\s+bill", low)
+    if match:
+        values = [_fnum(match.group(i)) for i in (1, 2, 3, 4)]
+        if all(v is not None and v >= 0 for v in values):
+            p1, q1, p2, q2 = values
+            return _calc(f"(({p1:g})*({q1:g}))+"
+                         f"(({p2:g})*({q2:g}))")
+        return None
+
+    # Study: ghanmul order, power (dictated ^ too), marks
+    # percentage orders, sabse bada/chhota, even batao,
+    # bhajya (composite, stated as such), gunankhand,
+    # lcm/hcf nikalo prefix, bhinn jodo and fraction
+    # plus/minus (dictated symbols already calculate),
+    # dasamlav, roman ank and roman reverse, trig maan/
+    # value, kshetraphal/paridhi, x equations.
+    match = re.fullmatch(r"(.+?)\s+ka\s+ghanmul\s+nikalo", low)
+    if match:
+        value = _num(match.group(1))
+        if value is not None:
+            return {"command": "cube_root",
+                    "value": f"{value:g}"}
+        return None
+    match = re.fullmatch(
+        r"(.+?)\s+ki\s+(?:power|\^)\s+(.+?)\s+kitna\s+hoga"
+        r"|(.+?)\s+(?:power|\^)\s+(.+?)\s+kitna\s+hota\s+hai",
+        low)
+    if match:
+        groups = _groups(match)
+        a, b = _num(groups[0]), _num(groups[1])
+        if a is not None and b is not None and abs(a) <= 10**6 \
+                and 0 <= b <= 100:
+            return _calc(f"({a:g})**({b:g})")
+        return None
+    match = re.fullmatch(
+        r"marks\s+(.+?)\s+me(?:in)?\s+se\s+(.+?)\s+percentage\s+"
+        r"nikalo"
+        r"|percentage\s+nikalo\s+(.+?)\s+(.+?)\s+me(?:in)?\s+se",
+        low)
+    if match:
+        if match.group(1) is not None:
+            total, got = _num(match.group(1)), _num(match.group(2))
+        else:
+            got, total = _num(match.group(3)), _num(match.group(4))
+        if got is not None and total and total > 0 \
+                and 0 <= got <= total:
+            return {"command": "marks_percent",
+                    "got": got, "total": total}
+        return None
+    match = re.fullmatch(
+        r"sabse\s+(bada|chhota)\s+number\s+([\d\s.]+?)\s+konsa"
+        r"(?:\s+hai)?", low)
+    if match:
+        values = [_num(v) for v in match.group(2).split()]
+        if len(values) >= 2 and all(v is not None for v in values):
+            return {"command": "extreme",
+                    "kind": "largest" if match.group(1) == "bada"
+                    else "smallest",
+                    "values": values}
+        return None
+    match = re.fullmatch(
+        r"(.+?)\s+even\s+hai\s+ya\s+odd\s+batao"
+        r"|bhajya\s+sankhya\s+hai\s+kya\s+(.+?)"
+        r"|gunankhand\s+nikalo\s+(.+?)\s+ke"
+        r"|(lcm|hcf)\s+nikalo\s+(.+?)\s+aur\s+(.+?)\s+ka", low)
+    if match:
+        if match.group(1) is not None:
+            value = _num(match.group(1))
+            if value is not None and float(value).is_integer():
+                return {"command": "even_odd",
+                        "value": int(value)}
+            return None
+        if match.group(2) is not None:
+            value = _num(match.group(2))
+            if value is not None and float(value).is_integer() \
+                    and 0 <= value <= 10**7:
+                return {"command": "prime_check",
+                        "kind": "composite",
+                        "value": int(value)}
+            return None
+        if match.group(3) is not None:
+            value = _num(match.group(3))
+            if value is not None and float(value).is_integer() \
+                    and 1 <= value <= 10**7:
+                return {"command": "factors",
+                        "value": int(value)}
+            return None
+        a, b = _num(match.group(5)), _num(match.group(6))
+        if a is not None and b is not None \
+                and float(a).is_integer() \
+                and float(b).is_integer() and a > 0 and b > 0:
+            return {"command": "gcd_lcm",
+                    "kind": "lcm" if match.group(4) == "lcm"
+                    else "gcd",
+                    "a": int(a), "b": int(b)}
+        return None
+    match = re.fullmatch(
+        r"bhinn\s+jodo\s+(\d+)\s*/\s*(\d+)\s+aur\s+(\d+)\s*/\s*"
+        r"(\d+)"
+        r"|(\d+)\s*/\s*(\d+)\s+(plus|minus)\s+(\d+)\s*/\s*(\d+)"
+        r"\s+kitna\s+hoga"
+        r"|dasamlav\s+me(?:in)?\s+badlo\s+(\d+)\s*/\s*(\d+)\s+ko",
+        low)
+    if match:
+        if match.group(10) is not None:
+            if int(match.group(11)) == 0:
+                return None
+            return _calc(
+                f"({match.group(10)})/({match.group(11)})")
+        if match.group(1) is not None:
+            nums = [int(match.group(i)) for i in (1, 2, 3, 4)]
+            op = "+"
+        else:
+            nums = [int(match.group(i)) for i in (5, 6, 8, 9)]
+            op = "+" if match.group(7) == "plus" else "-"
+        if nums[1] == 0 or nums[3] == 0:
+            return None
+        return _calc(f"({nums[0]}/{nums[1]}){op}"
+                     f"({nums[2]}/{nums[3]})")
+    match = re.fullmatch(
+        r"roman\s+ank\s+me(?:in)?\s+(.+?)\s+likho"
+        r"|([ivxlcdm]+)\s+roman\s+kitna\s+hota\s+hai"
+        r"|(sin|cos|tan)\s+(.+?)\s+degree\s+"
+        r"(?:ka\s+maan\s+kitna|value\s+kitni\s+hai)", low)
+    if match:
+        if match.group(1) is not None:
+            value = _num(match.group(1))
+            if value is not None and float(value).is_integer() \
+                    and 1 <= value <= 3999:
+                return {"command": "roman", "value": int(value)}
+            return None
+        if match.group(2) is not None:
+            return {"command": "roman_value",
+                    "text": match.group(2).upper()}
+        value = _num(match.group(4))
+        if value is not None and -3600 <= value <= 3600:
+            return {"command": "trig", "kind": match.group(3),
+                    "degrees": value}
+        return None
+    match = re.fullmatch(
+        r"trikon\s+kshetraphal\s+aadhar\s+(.+?)\s+unchai\s+"
+        r"(.+?)\s+kitna"
+        r"|varg\s+kshetraphal\s+bhuja\s+(.+?)\s+kitna\s+hoga"
+        r"|ayat\s+kshetraphal\s+lambai\s+(.+?)\s+chaudai\s+"
+        r"(.+?)\s+kitna"
+        r"|vrit\s+paridhi\s+trijya\s+(.+?)\s+kitni\s+hogi", low)
+    if match:
+        if match.group(1) is not None:
+            kind = "area_triangle"
+            a, b = _num(match.group(1)), _num(match.group(2))
+        elif match.group(3) is not None:
+            kind, a, b = "area_square", _num(match.group(3)), None
+        elif match.group(4) is not None:
+            kind = "area_rectangle"
+            a, b = _num(match.group(4)), _num(match.group(5))
+        else:
+            kind, a, b = "circumference", _num(match.group(6)), None
+        if a is not None and a > 0 and (b is None or b > 0):
+            return {"command": "geometry", "kind": kind,
+                    "a": a, "b": b}
+        return None
+    match = re.fullmatch(
+        r"x\s*(?:plus|\+)\s*(.+?)\s+barabar\s+(.+?)\s+x\s+kitna"
+        r"\s+hoga"
+        r"|(.+?)x\s*(?:minus|-)\s*(.+?)\s+barabar\s+(.+?)\s+x\s+"
+        r"kitna", low)
+    if match:
+        if match.group(1) is not None:
+            a, b = _num(match.group(1)), _num(match.group(2))
+            if a is not None and b is not None:
+                return _calc(f"({b:g})-({a:g})")
+            return None
+        n = _num(match.group(3))
+        a, b = _num(match.group(4)), _num(match.group(5))
+        if n and a is not None and b is not None:
+            return _calc(f"(({b:g})+({a:g}))/({n:g})")
+        return None
+
+    # Date/time: din/tarikh padta-padegi orders, calendar
+    # facts stated honestly (52 weeks + 1 day, not 52.14),
+    # ghante-minute totals and splits, kaam span, janm
+    # saal umar, mahina/din cycle konsa orders, february
+    # saal din, leap year batao order.
+    _dates = {"aaj konsa din padta hai": 0,
+              "din batao aaj ka": 0,
+              "kal konsi tarikh padegi": 1,
+              "date batao kal ki": 1,
+              "parso kya din hoga batao": 2}
+    if low in _dates:
+        return {"command": "date",
+                "offset_days": _dates[low]}
+    _facts = {"hafte me kitne din hote hai": "week_days",
+              "saal me kitne hafte hote hai": "year_weeks",
+              "saal me kitne mahine hote hai": "year_months",
+              "ek ghante me kitne second hote hai":
+                  "hour_seconds",
+              "ek din me kitne ghante hote hai": "day_hours"}
+    if low in _facts:
+        return {"command": "calendar_fact",
+                "kind": _facts[low]}
+    match = re.fullmatch(
+        r"(.+?)\s+ghante\s+(.+?)\s+minute\s+kul\s+minute\s+kitne"
+        r"|(.+?)\s+minute\s+kitne\s+ghante\s+minute\s+honge"
+        r"|(.+?)\s+second\s+kitne\s+minute\s+second\s+honge",
+        low)
+    if match:
+        if match.group(1) is not None:
+            a, b = _num(match.group(1)), _num(match.group(2))
+            if a is not None and b is not None \
+                    and a >= 0 and b >= 0:
+                return _calc(f"({a:g})*60+({b:g})")
+            return None
+        value = _num(match.group(3) or match.group(4))
+        if value is not None and float(value).is_integer() \
+                and value >= 0:
+            return {"command": "duration_split",
+                    "kind": "minute" if match.group(3)
+                    else "second",
+                    "value": int(value)}
+        return None
+    match = re.fullmatch(
+        r"(subah|dopahar|shaam|sham|raat)\s+(\d{1,2})\s+se\s+"
+        r"(subah|dopahar|shaam|sham|raat)\s+(\d{1,2})\s+kitne\s+"
+        r"ghante\s+kaam\s+hua"
+        r"|meri\s+janm\s+tarikh\s+(\d{4})\s+umar\s+kitni\s+hogi"
+        r"|february\s+(\d{4})\s+me(?:in)?\s+kitne\s+din\s+the"
+        r"|(\d{4})\s+leap\s+year\s+hai\s+kya\s+batao", low)
+    if match:
+        if match.group(1) is not None:
+            part = {"subah": 0, "dopahar": 12, "shaam": 12,
+                    "sham": 12, "raat": 12}
+            start_h, end_h = int(match.group(2)), int(match.group(4))
+            if 1 <= start_h <= 12 and 1 <= end_h <= 12:
+                return {"command": "time_diff",
+                        "start": (start_h % 12
+                                  + part[match.group(1)]) * 60,
+                        "end": (end_h % 12
+                                + part[match.group(3)]) * 60}
+            return None
+        if match.group(5) is not None:
+            return {"command": "age_year",
+                    "year": int(match.group(5))}
+        if match.group(6) is not None:
+            return {"command": "month_days",
+                    "month": "february",
+                    "year": int(match.group(6))}
+        return {"command": "leap_year",
+                "year": int(match.group(7))}
+    match = re.fullmatch(
+        r"([a-z]+)\s+(ke\s+baad|se\s+pehle)\s+konsa\s+"
+        r"(mahina|din)(?:\s+aata\s+hai|\s+hota\s+hai)?", low)
+    if match:
+        months = ("january", "february", "march", "april",
+                  "may", "june", "july", "august", "september",
+                  "october", "november", "december")
+        days = {"somvaar": "Monday", "somvar": "Monday",
+                "monday": "Monday", "mangalvaar": "Tuesday",
+                "budhvaar": "Wednesday", "guruvaar": "Thursday",
+                "shukravar": "Friday", "shukravaar": "Friday",
+                "shanivaar": "Saturday", "ravivaar": "Sunday",
+                "tuesday": "Tuesday", "wednesday": "Wednesday",
+                "thursday": "Thursday", "friday": "Friday",
+                "saturday": "Saturday", "sunday": "Sunday"}
+        direction = 1 if match.group(2) == "ke baad" else -1
+        if match.group(3) == "mahina" \
+                and match.group(1) in months:
+            return {"command": "cycle_next", "kind": "month",
+                    "value": match.group(1),
+                    "direction": direction}
+        if match.group(3) == "din" and match.group(1) in days:
+            return {"command": "cycle_next", "kind": "weekday",
+                    "value": days[match.group(1)],
+                    "direction": direction}
+        return None
+
+    # Units: feet-inch cm and cm feet-inch hote/hoga
+    # orders, kilo-pound, km-mile, litre-ml, kilo-gram,
+    # speed doori and km-ghante speed, kamra/plot
+    # kshetraphal, acre-hectare both orders.
+    match = re.fullmatch(
+        r"(.+?)\s+(?:feet|ft)\s+(.+?)\s+(?:inch|in)\s+kitne\s+"
+        r"cm\s+hote\s+hai"
+        r"|(.+?)\s+cm\s+kitne\s+feet\s+inch\s+hoga", low)
+    if match:
+        if match.group(1) is not None:
+            feet, inches = _num(match.group(1)), _num(match.group(2))
+            if feet is not None and inches is not None \
+                    and feet >= 0 and 0 <= inches < 12:
+                return _calc(
+                    f"(({feet:g})*12+({inches:g}))*2.54")
+            return None
+        value = _num(match.group(3))
+        if value is not None and value > 0:
+            return {"command": "feet_inch", "cm": value}
+        return None
+    match = re.fullmatch(
+        r"(.+?)\s+(?:kilo|kg)\s+kitne\s+pound\s+hote\s+hai"
+        r"|(.+?)\s+pound\s+kitne\s+(?:kilo|kg)\s+hoga"
+        r"|(.+?)\s+km\s+kitne\s+mile\s+hote\s+hai"
+        r"|(.+?)\s+mile\s+kitne\s+km\s+hote\s+hai"
+        r"|(.+?)\s+(?:litre|l)\s+kitne\s+ml\s+hote\s+hai"
+        r"|(.+?)\s+ml\s+kitne\s+(?:litre|l)\s+hoga"
+        r"|(.+?)\s+(?:kilo|kg)\s+kitne\s+gram\s+hote\s+hai"
+        r"|(.+?)\s+gram\s+kitne\s+(?:kilo|kg)\s+hoga"
+        r"|hectare\s+me(?:in)?\s+(.+?)\s+acre\s+kitna\s+hoga"
+        r"|(.+?)\s+acre\s+hectare\s+me(?:in)?\s+kitna\s+hoga",
+        low)
+    if match:
+        groups = match.groups()
+        index = next(i for i, g in enumerate(groups)
+                     if g is not None)
+        value = _num(groups[index])
+        if value is None or value < 0:
+            return None
+        if index in (4, 6):
+            return _calc(f"({value:g})*1000")
+        if index in (5, 7):
+            return _calc(f"({value:g})/1000")
+        text = {
+            0: f"{value:g} kg to pound",
+            1: f"{value:g} pound to kg",
+            2: f"{value:g} km to mile",
+            3: f"{value:g} mile to km",
+            8: f"{value:g} acre to hectare",
+            9: f"{value:g} acre to hectare",
+        }[index]
+        return {"command": "convert", "explicit": True,
+                "text": text}
+    match = re.fullmatch(
+        r"speed\s+(.+?)\s+km\s+per\s+ghanta\s+(.+?)\s+ghante\s+"
+        r"doori\s+kitni"
+        r"|(.+?)\s+km\s+(.+?)\s+ghante\s+speed\s+kitni\s+hogi"
+        r"|kamra\s+(.+?)\s+(?:feet|ft)\s+(.+?)\s+(?:feet|ft)\s+"
+        r"kshetraphal\s+kitna"
+        r"|plot\s+(.+?)\s+by\s+(.+?)\s+(?:feet|ft)\s+square\s+"
+        r"feet\s+kitna\s+hoga", low)
+    if match:
+        if match.group(1) is not None:
+            speed, hours = _num(match.group(1)), _num(match.group(2))
+            if speed and hours and speed > 0 and hours > 0:
+                return {"command": "sdt_calc",
+                        "kind": "distance",
+                        "a": speed, "b": hours}
+            return None
+        if match.group(3) is not None:
+            dist, hours = _num(match.group(3)), _num(match.group(4))
+            if dist is not None and hours and dist >= 0 \
+                    and hours > 0:
+                return {"command": "sdt_calc", "kind": "speed",
+                        "a": dist, "b": hours}
+            return None
+        groups = _groups(match)
+        a, b = _num(groups[0]), _num(groups[1])
+        if a is not None and b is not None and a > 0 and b > 0:
+            return {"command": "geometry",
+                    "kind": "area_rectangle", "a": a, "b": b}
+        return None
+
+    # Text/voice: chhote-akshar badlo, sikka/coin/pasa,
+    # random do/chuno orders, greeting sangam orders,
+    # timer ke-liye title, alarm lagao title, awaz/volume
+    # badhao (honest os_unavailable), dark/light sangam
+    # orders, bolna-band/chup stop, mic status, bol-kar
+    # jawab spoken replies.
+    match = re.fullmatch(
+        r"chhote\s+akshar\s+me(?:in)?\s+badlo\s+(.+)"
+        r"|random\s+number\s+do\s+(.+?)\s+se\s+(.+?)\s+tak"
+        r"|koi\s+number\s+chuno\s+(.+?)\s+se\s+(.+?)\s+ke\s+"
+        r"beech", low)
+    if match:
+        if match.group(1) is not None:
+            return {"command": "case_text", "kind": "lowercase",
+                    "text": match.group(1).strip()}
+        groups = _groups(match)
+        lo, hi = _num(groups[0]), _num(groups[1])
+        if lo is not None and hi is not None \
+                and float(lo).is_integer() \
+                and float(hi).is_integer() and lo <= hi:
+            return {"command": "random_number",
+                    "lo": int(lo), "hi": int(hi)}
+        return None
+    if low in ("sikka uchhalo heads ya tails",
+               "coin toss karo ek baar"):
+        return {"command": "coin_flip"}
+    if low == "pasa phenko ek baar sangam":
+        return {"command": "dice_roll"}
+    if low == "namaste sangam kaise ho tum":
+        return {"command": "greeting", "kind": "status"}
+    if low in ("shubh prabhat sangam", "good evening sangam"):
+        return {"command": "greeting", "kind": "hello"}
+    if low == "dhanyavaad tumhara sangam":
+        return {"command": "greeting", "kind": "thanks"}
+    if low == "alvida sangam phir milenge":
+        return {"command": "greeting", "kind": "bye"}
+    match = re.fullmatch(
+        r"timer\s+lagao\s+(.+?)\s+(minute|minutes|min|ghante|"
+        r"ghanta|second|seconds)\s+ka\s+(.+?)\s+ke\s+liye"
+        r"|(.+?)\s+(minute|minutes|min|ghante|ghanta|second|"
+        r"seconds)\s+ka\s+timer\s+lagao\s+(.+?)\s+ke\s+liye",
+        low)
+    if match:
+        groups = _groups(match)
+        amount = _fnum(groups[0])
+        unit, title = groups[1], groups[2].strip()
+        mult = (60 if unit.startswith(("minute", "min"))
+                else 3600 if unit.startswith("ghant") else 1)
+        if amount is not None and amount > 0 and title:
+            seconds = int(round(amount * mult))
+            if 1 <= seconds <= 60 * 60 * 24:
+                return {"command": "reminder",
+                        "title": title[:200],
+                        "due": {"kind": "in_seconds",
+                                "seconds": seconds},
+                        "timer_seconds": seconds}
+        return None
+    match = re.fullmatch(
+        r"alarm\s+(kal|aaj|parso)\s+(subah|dopahar|shaam|sham|"
+        r"raat)\s+(\d{1,2})(?::(\d{2}))?\s+baje\s+lagao\s+(.+)",
+        low)
+    if match:
+        hour = int(match.group(3))
+        minute = match.group(4)
+        title = match.group(5).strip()
+        if title.endswith(" hai") and len(title.split()) > 1:
+            title = title[:-4].strip()
+        if 1 <= hour <= 12 and (minute is None
+                                or int(minute) <= 59) and title:
+            part = match.group(2)
+            hour24 = hour % 12 + (
+                12 if part in ("dopahar", "shaam", "sham",
+                               "raat") else 0)
+            if match.group(1) == "parso":
+                due = {"kind": "in_days_at", "days": 2,
+                       "hour": hour24,
+                       "minute": int(minute or 0)}
+            else:
+                due = {"kind": "day_at",
+                       "day": "tomorrow"
+                       if match.group(1) == "kal" else "today",
+                       "hour": hour24,
+                       "minute": int(minute or 0)}
+            return {"command": "reminder",
+                    "title": title[:200], "due": due}
+        return None
+    if low in ("awaz badhao thodi si sangam",
+               "volume badha do sangam"):
+        return {"command": "os_unavailable"}
+    if low == "dark mode lagao abhi sangam":
+        return {"command": "theme", "value": "dark"}
+    if low == "light mode kar do sangam":
+        return {"command": "theme", "value": "light"}
+    if low in ("bolna band karo sangam", "chup ho jao sangam"):
+        return {"command": "stop"}
+    if low == "mic on hai kya sangam":
+        return {"command": "listening_status"}
+    if low in ("jawab bol kar sunao sangam",
+               "bol kar jawab do sangam"):
+        return {"command": "spoken_replies", "value": True}
     return None
 
 
@@ -6477,9 +7124,16 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
         r"(.{1,300})",
         raw, flags=re.IGNORECASE)
     if case_tool:
+        case_text = case_tool.group(2).strip()
+        # P51B108-B: "uppercase sangam likho" uppercased the
+        # trailing verb too ("SANGAM LIKHO") — in Hinglish
+        # order the verb at the end is the instruction.
+        case_text = re.sub(
+            r"\s+(?:likho|karo|kar do)$", "", case_text,
+            flags=re.IGNORECASE).strip() or case_text
         return {"command": "case_text",
                 "kind": case_tool.group(1).lower(),
-                "text": case_tool.group(2).strip()}
+                "text": case_text}
     word_count = re.fullmatch(
         r"(?:count words in|how many words in)[:\s]+(.{1,500})",
         raw, flags=re.IGNORECASE)
@@ -6938,7 +7592,12 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
         return {"command": "reverse_text",
                 "text": reverse_word.group(1).strip()}
     capitalise = re.fullmatch(
-        r"(?:capitalise|capitalize|title case)[:\s]+(.{1,300})",
+        # P51B108-B: "title case me likho mera naam" title-cased
+        # the filler ("Me Likho Mera Naam") — me likho/badlo is
+        # grammar here too, as in the uppercase root (b107).
+        r"(?:capitalise|capitalize|title case)"
+        r"(?: karo| kar do| me(?:in)? (?:likho|badlo))?"
+        r"[:\s]+(.{1,300})",
         raw, flags=re.IGNORECASE)
     if capitalise:
         return {"command": "case_text", "kind": "capitalise",
@@ -9908,6 +10567,9 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     b107_twins = _parse_b107_twins(low)
     if b107_twins:
         return b107_twins
+    b108_twins = _parse_b108_twins(low)
+    if b108_twins:
+        return b108_twins
     convert = _parse_convert(low)
     if convert:
         return convert
@@ -10196,6 +10858,16 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     if match and match.group(1).strip(" ."):
         rest = match.group(1).strip()
         if rest.lower().split()[0] in ("app", "is", "are", "was"):
+            return None
+        # P51B108-B: "reminder kitne baje hai mera" created a
+        # due-less reminder titled with the question — a
+        # question about a reminder is not a create order;
+        # it routes onward (which reminder is unstated).
+        if re.fullmatch(
+                r"(?:kitne baje|kab|kya|kaun sa|konsa)"
+                r"(?: hai| hoga)?(?: mera| meri)?"
+                r"|mera(?: kitne baje| kab)(?: hai)?",
+                rest.lower()):
             return None
         clock = re.match(
             r"at\s+(\d{1,2}(?::\d{2})?\s*(?:am|pm))\s+(.+)$",
@@ -10858,8 +11530,15 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     if reverse50 and not re.search(
             r"\b(?:story|essay|life|code|program|kahani)\b",
             reverse50.group(1), flags=re.IGNORECASE):
+        # P51B108-B: "ulta likho namaste shabd ko" reversed
+        # the filler too — shabd ko/ke/ka names the word.
+        reversed_text = re.sub(
+            r"\s+shabd\s+(?:ko|ke|ka)$", "",
+            reverse50.group(1).strip(),
+            flags=re.IGNORECASE).strip()
         return {"command": "reverse_text",
-                "text": reverse50.group(1).strip()}
+                "text": reversed_text
+                or reverse50.group(1).strip()}
     word50 = re.fullmatch(
         r"(?:shabd ginna hai|words gin do|shabd gin do|"
         r"words gino)[:\s]+(.{1,500})",
@@ -12368,6 +13047,18 @@ async def run_instant_command(  # noqa: PLR0911, PLR0912, PLR0915 — one branch
         n = int(plan["value"])
         is_prime = n >= 2 and all(
             n % d for d in range(2, int(n ** 0.5) + 1))
+        # P51B108-B: bhajya (composite) ask must answer the
+        # question asked, not only "not prime" (1 is neither).
+        if plan.get("kind") == "composite":
+            if n > 1 and not is_prime:
+                return _result(
+                    command,
+                    f"Yes, {n} is a composite (bhajya) number.")
+            return _result(
+                command,
+                f"No, {n} is not a composite (bhajya) number"
+                + (" — it is prime." if is_prime
+                   else " — it is neither prime nor composite."))
         return _result(command, f"Yes, {n} is a prime number."
                        if is_prime else f"No, {n} is not a prime number.")
     if command == "parity_check":
@@ -12954,7 +13645,10 @@ async def run_instant_command(  # noqa: PLR0911, PLR0912, PLR0915 — one branch
                    "birthday_countdown",
                    "angle_kind", "year_days",
                    "month_days_current", "cycle_next",
-                   "angle_def", "feet_inch"):
+                   "angle_def", "feet_inch",
+                   # P51B108-B execution for the twins above.
+                   "calendar_fact", "duration_split",
+                   "roman_value"):
         def _money(v):
             return (str(int(v)) if v == int(v)
                     else f"{v:.2f}".rstrip("0").rstrip("."))
@@ -13528,6 +14222,48 @@ async def run_instant_command(  # noqa: PLR0911, PLR0912, PLR0915 — one branch
                 command,
                 f"{plan['cm']:g} cm is about {feet} feet "
                 f"{shown} inches.")
+        if command == "calendar_fact":
+            return _result(command, {
+                "week_days": "A week has 7 days.",
+                "year_weeks": "A year has 52 weeks and 1 day "
+                              "(2 days in a leap year).",
+                "year_months": "A year has 12 months.",
+                "hour_seconds": "An hour has 3600 seconds.",
+                "day_hours": "A day has 24 hours.",
+            }[plan["kind"]])
+        if command == "duration_split":
+            big, small = divmod(int(plan["value"]), 60)
+            if plan["kind"] == "minute":
+                return _result(
+                    command,
+                    f"{plan['value']} minutes is {big} hour"
+                    f"{'s' if big != 1 else ''} and {small} "
+                    f"minute{'s' if small != 1 else ''}.")
+            return _result(
+                command,
+                f"{plan['value']} seconds is {big} minute"
+                f"{'s' if big != 1 else ''} and {small} "
+                f"second{'s' if small != 1 else ''}.")
+        if command == "roman_value":
+            text = plan["text"]
+            if not re.fullmatch(
+                    r"M{0,3}(CM|CD|D?C{0,3})"
+                    r"(XC|XL|L?X{0,3})(IX|IV|V?I{0,3})", text) \
+                    or not text:
+                return _result(
+                    command,
+                    f"{text} is not a standard Roman numeral — "
+                    "please check it.")
+            values = {"I": 1, "V": 5, "X": 10, "L": 50,
+                      "C": 100, "D": 500, "M": 1000}
+            total = 0
+            for i, ch in enumerate(text):
+                nxt = values[text[i + 1]] if i + 1 < len(text) \
+                    else 0
+                total += -values[ch] if values[ch] < nxt \
+                    else values[ch]
+            return _result(
+                command, f"{text} in numbers is {total}.")
         if command == "words_number":
             return _result(
                 command,
