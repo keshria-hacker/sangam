@@ -386,17 +386,23 @@ export function initWelcomePanel(root, { registering, startAtSignin = false } = 
 
   beginBtn?.addEventListener('click', advance);
   backBtn?.addEventListener('click', back);
-  // Tap anywhere sensible on the welcome step continues; the language
+  // Tap anywhere continues — the hint says "anywhere", so the empty
+  // chalk scene outside the card counts too (P51B124-C: a corner
+  // click did nothing and dropped focus to <body>). The language
   // picker (and its label) stays a picker, never a trap door.
-  welcomeStage?.addEventListener('click', (e) => {
+  overlay?.addEventListener('click', (e) => {
+    if (stage !== 'welcome') return;
     if (e.target.closest('select, label, button, a, input')) return;
     advance();
   });
   // Enter continues from anywhere on the welcome step except while
   // choosing a language (the select keeps its own Enter behaviour).
-  root.addEventListener('keydown', (e) => {
+  // On document, not the form: focus can sit on <body> (P51B124-C),
+  // where a form listener never hears the key the hint promises.
+  document.addEventListener('keydown', (e) => {
     if (stage !== 'welcome' || e.key !== 'Enter') return;
-    if (e.target.closest?.('select, button, a')) return;
+    if (!overlay || overlay.classList.contains('hidden')) return;
+    if (e.target.closest?.('select, button, a, input, textarea')) return;
     e.preventDefault();
     advance();
   });

@@ -354,7 +354,7 @@ async function renameChat(chatId, newTitle) {
   }
 }
 
-async function archiveChat(chatId, archived) {
+async function archiveChat(chatId, archived, keyboard = false) {
   // P51B81-A: archive mid-reply hid the chat being written to.
   if (archived && getIsGenerating() && chatId === getActiveChatId()) {
     showToast({ type: 'info', title: 'Wait for this reply to finish',
@@ -367,6 +367,11 @@ async function archiveChat(chatId, archived) {
       body: JSON.stringify({ archived }),
     });
     historySearchRequest?.abort();
+    // P51B124-C: keyboard Archive/Restore removed the row under the
+    // menu and dropped focus to <body> (Pin was fixed in P51B100-C,
+    // this was not). Remember the row's place to land beside it.
+    const rowIndex = [...elements.chatHistory.querySelectorAll('.chat-item')]
+      .findIndex((row) => row.dataset.chatId === chatId);
     if (archived) setChats(getChats().filter((chat) => chat.id !== chatId));
     historySearch.chats = historySearch.chats.filter((chat) => chat.id !== chatId);
     renderChatHistory(elements.searchChats?.value || '');
@@ -376,6 +381,12 @@ async function archiveChat(chatId, archived) {
       await callChatModule('startNewChat', { resetSidebar: false });
     }
     await loadChatList();
+    if (keyboard && document.activeElement === document.body) {
+      const rows = [...elements.chatHistory.querySelectorAll('.chat-item')];
+      const next = rows[Math.min(Math.max(rowIndex, 0), rows.length - 1)];
+      (next?.querySelector('.chat-item-menu-btn') || elements.searchChats)
+        ?.focus({ preventScroll: true });
+    }
   } catch (error) {
     showToast({ type: 'error', title: 'Could not update the archive', message: error.message });
   }
@@ -511,7 +522,9 @@ function showContextMenu(chatId, x, y, trigger) {
           .then((m) => m.openShareDialog(chatId, trigger))
           .catch(() => showToast({ type: 'warning', title: 'Some parts of Sangam could not load', message: 'Reload Sangam; if it keeps happening, the app files may be out of date.' }));
       }
-      else if (action === 'archive') archiveChat(chatId, archive);
+      else if (action === 'archive') {
+        archiveChat(chatId, archive, btn.matches(':focus-visible'));
+      }
       else if (action === 'pin') {
         togglePin(chatId);
         // P51B100-C: the re-render removed the focused menu row and
