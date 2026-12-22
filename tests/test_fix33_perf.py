@@ -364,12 +364,18 @@ def _seed_auth(maker, *, lan=True, pat_revoked=False, device_revoked=False):
                 id="pat1", user_id="u1", name="t",
                 token_hash=hash_token("sg_pat_test123"),
                 prefix="sg_pat_test", scopes_json='["admin-lite"]',
-                created_at=NOW, last_used_at=NOW,
+                # Wall-clock last_used/expires below: auth compares
+                # to real now, so fixed NOW was a time bomb — the
+                # >60s-stale touch added an UPDATE to the PAT query
+                # count and the device read device_expired instead
+                # of lan_disabled (both failed from 2026-12-20).
+                created_at=NOW, last_used_at=datetime.now(UTC),
                 revoked_at=NOW if pat_revoked else None))
             db.add(PairedDevice(
                 id="dev1", user_id="u1", device_name="phone",
                 token_hash=hash_token("devtoken123"), created_at=NOW,
-                expires_at=NOW + timedelta(days=1), last_used_at=NOW,
+                expires_at=datetime.now(UTC) + timedelta(days=1),
+                last_used_at=datetime.now(UTC),
                 revoked_at=NOW if device_revoked else None))
             await db.commit()
 
