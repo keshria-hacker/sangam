@@ -3264,6 +3264,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           // focus to <body>; hand it to the composer (fine pointer
           // only, so a phone tap does not summon the keyboard).
           const chipHadFocus = box.contains(document.activeElement);
+          // P51B123-C: phone keyboard/switch activation too —
+          // capture before disabling drops focus to <body>.
+          const chipKbd = document.activeElement?.matches(':focus-visible');
           box.querySelectorAll('button').forEach((b) => { b.disabled = true; });
           chip.disabled = true;
           if (getSetting('keepFollowUpPrompts') !== true) box.hidden = true;
@@ -3273,7 +3276,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
             elements.messageInput.focus();
             return;
           }
-          if (chipHadFocus && window.matchMedia('(pointer: fine)').matches) {
+          if (chipHadFocus && (window.matchMedia('(pointer: fine)').matches || chipKbd)) {
             elements.messageInput.focus({ preventScroll: true });
           }
           if (getIsGenerating()) {
@@ -6762,8 +6765,10 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         autoResizeTextarea();
         // FIX33-A: sending hides the welcome (and this card), which
         // dropped focus to <body>; land in the composer instead
-        // (fine pointer only — no keyboard summon on phones).
-        if (window.matchMedia('(pointer: fine)').matches) {
+        // (fine pointer, or P51B123-C phone keyboard/switch —
+        // a plain tap still summons no keyboard).
+        if (window.matchMedia('(pointer: fine)').matches
+            || card.matches(':focus-visible')) {
           elements.messageInput?.focus({ preventScroll: true });
         }
         handleSend();
