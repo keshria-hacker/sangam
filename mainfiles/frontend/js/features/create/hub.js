@@ -914,6 +914,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
 
     wrap.querySelector('#ceTitle').addEventListener('input', (e) => {
       editing.title = e.target.value;
+      e.target.removeAttribute('aria-invalid');
       markDirty();
     });
 
@@ -1092,6 +1093,18 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
 
     saveBtn.addEventListener('click', async () => {
       if (pendingSaves.has(a.id) || a.conflict) return;
+      // P51B103-C: a blank title used to travel to the server and
+      // come back as a 422 toast naming an "artifact", focus lost
+      // to the body. Mark and focus the exact field instead; the
+      // typed words stay, nothing is sent.
+      if (!String(a.title || '').trim()) {
+        const titleEl = wrap.querySelector('#ceTitle');
+        showToast({ type: 'info', title: 'Add a title first',
+          message: 'Your words are kept — give it a title, then Save.' });
+        titleEl?.setAttribute('aria-invalid', 'true');
+        titleEl?.focus();
+        return;
+      }
       const savedRevision = revision;
       // Disabling the focused Save button drops focus to the body;
       // remember it was here so the re-render can give it back.
@@ -1140,6 +1153,14 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
         if (editing === a && root.isConnected) {
           root.querySelector('#ceSave').disabled = !a.dirty || Boolean(viewVersion) || Boolean(a.conflict);
           if (undoRestore?.isConnected) undoRestore.disabled = false;
+          // P51B103-C: the success path hands focus back, but a
+          // failed save left it on the body (Save was disabled
+          // under the keyboard). Return it to Save, or the text.
+          if (hadFocus && document.activeElement === document.body) {
+            const nextSave = root.querySelector('#ceSave');
+            (nextSave && !nextSave.disabled ? nextSave
+              : root.querySelector('#ceContent'))?.focus();
+          }
         }
       }
     });

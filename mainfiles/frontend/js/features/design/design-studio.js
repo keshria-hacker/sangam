@@ -195,6 +195,18 @@ export function renderDesignTab(bodyEl) {
   function announceRunOutcome(text) {
     if (runStatusEl) runStatusEl.textContent = text;
   }
+  // P51B103-C: stopping left a blank log and no words at all —
+  // the run just vanished. Say it plainly, keep the brief named.
+  function showStopped() {
+    if (!bodyEl.isConnected) return;
+    const words = 'Stopped. Your brief is kept — press Generate to try again.';
+    if (logEl.querySelector('.rl-step')) {
+      appendStep(logEl, { kind: 'thought', content: words });
+    } else {
+      logEl.innerHTML = `<div class="no-results">${words}</div>`;
+    }
+    announceRunOutcome('Design stopped');
+  }
   const frame = bodyEl.querySelector('#dsFrame');
   const previewViewport = bodyEl.querySelector('.ds-preview-viewport');
   const previewWidth = bodyEl.querySelector('.ds-preview-width select');
@@ -475,10 +487,17 @@ export function renderDesignTab(bodyEl) {
     }
     if (!refining) clearLog(logEl);
     const focusWasAction = [genBtn, refineBtn, stopBtn].includes(document.activeElement);
+    // P51B103-C: Generate hides and the neighbours disable, so a
+    // keyboard press dropped focus to the body and Stop — the one
+    // control that matters while running — sat unfocused. Hand
+    // focus to Stop when the pressed control goes away.
+    const focusGoesAway = [genBtn, refineBtn, newBtn, ...exampleBtns]
+      .includes(document.activeElement);
     genBtn.classList.add('hidden');
     refineBtn.disabled = newBtn.disabled = true;
     exampleBtns.forEach((b) => { b.disabled = true; });
     stopBtn.classList.remove('hidden');
+    if (focusGoesAway) stopBtn.focus();
     const controller = new AbortController();
     abort = controller;
     const jobId = startJob({
@@ -511,6 +530,7 @@ export function renderDesignTab(bodyEl) {
       }
       if (controller.signal.aborted || !bodyEl.isConnected) {
         runAgent.intent = null;
+        if (controller.signal.aborted) showStopped();
         finishJob(jobId, 'stopped');
         return;
       }
@@ -525,7 +545,11 @@ export function renderDesignTab(bodyEl) {
       finishJob(jobId, 'done');
     } catch (err) {
       if (err?.status && err.status !== 0) runAgent.intent = null;
-      if (controller.signal.aborted) { runAgent.intent = null; finishJob(jobId, 'stopped'); }
+      if (controller.signal.aborted) {
+        runAgent.intent = null;
+        showStopped();
+        finishJob(jobId, 'stopped');
+      }
       else if (bodyEl.isConnected) {
         if (frame.hasAttribute('srcdoc') || (frame.src && !frame.src.endsWith('about:blank'))) {
           showPreviewStatus('This run did not finish, so the preview still shows the previous design.');
@@ -542,7 +566,7 @@ export function renderDesignTab(bodyEl) {
       exampleBtns.forEach((b) => { b.disabled = false; });
       stopBtn.classList.add('hidden');
       abort = null;
-      if (focusWasAction && bodyEl.isConnected
+      if ((focusWasAction || focusGoesAway) && bodyEl.isConnected
         && [document.body, stopBtn].includes(document.activeElement)) genBtn.focus();
     }
   }

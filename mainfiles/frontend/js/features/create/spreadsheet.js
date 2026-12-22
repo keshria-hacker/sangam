@@ -128,7 +128,7 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
         <button type="button" class="btn-secondary btn-sm" data-sheet-act="delete-col">Delete column</button>
         <button type="button" class="btn-secondary btn-sm" data-sheet-act="fill-down" title="Copy the top cell down (Ctrl+D)">Fill down</button>
         <button type="button" class="btn-secondary btn-sm" data-sheet-act="fill-right" title="Copy the left cell right (Ctrl+R)">Fill right</button>
-        <button type="button" class="btn-secondary btn-sm sheet-undo" data-sheet-act="undo" title="Undo (Ctrl+Z)">Undo</button>
+        <button type="button" class="btn-secondary btn-sm sheet-undo" data-sheet-act="undo" disabled title="Undo — available after you make a change">Undo</button>
       </div>
       <details class="sheet-more-tools">
         <summary>More tools <span class="settings-hint">import, charts, sort, filter, print, rules, find</span></summary>
@@ -220,7 +220,7 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
         <select class="provider-key-input sheet-valid-list"
           aria-label="Choose a value for this cell" hidden></select>
       </div>
-      <p class="settings-hint sheet-hint">Arrow keys move, Enter confirms, Ctrl+D fills down, Ctrl+F finds text. For a chart, select the labels and numbers (heading row included), then Add chart — bar and line charts can compare every number column, or only the columns you name in Only columns; a pie chart uses the last number column. The filter is saved with the sheet: filter one column, then another, and rows must match every filter. Print areas can be added one selection at a time. Merged cells, hidden rows and checking/highlight rules from Excel or ODS files are kept — the status line names anything hidden, and Show hidden rows/columns brings it back. Select cells, then Highlight rules or Checking rules, to add your own.</p>
+      <p class="settings-hint sheet-hint">Arrow keys move, Tab moves across, Escape leaves the grid, Enter confirms, Ctrl+D fills down, Ctrl+F finds text. For a chart, select the labels and numbers (heading row included), then Add chart — bar and line charts can compare every number column, or only the columns you name in Only columns; a pie chart uses the last number column. The filter is saved with the sheet: filter one column, then another, and rows must match every filter. Print areas can be added one selection at a time. Merged cells, hidden rows and checking/highlight rules from Excel or ODS files are kept — the status line names anything hidden, and Show hidden rows/columns brings it back. Select cells, then Highlight rules or Checking rules, to add your own.</p>
       <div class="sheet-toolbar sheet-rules-panel" hidden role="region" aria-label="Highlight rules">
         <label class="settings-hint">Cells
           <input class="provider-key-input sheet-rule-range" type="text" size="10"
@@ -1328,6 +1328,16 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
     }
     grid.innerHTML = `${html}</tbody>`;
     container.querySelector('.sheet-more').hidden = current.rows <= rowsShown;
+    // P51B103-C: Undo sat enabled on a fresh sheet and clicking
+    // it silently did nothing. It tells the truth now — disabled
+    // with the reason until the first change, and again once the
+    // last change is undone.
+    const undoBtn = container.querySelector('.sheet-undo');
+    if (undoBtn) {
+      undoBtn.disabled = readOnly || !history.length;
+      undoBtn.title = undoBtn.disabled
+        ? 'Undo — available after you make a change' : 'Undo (Ctrl+Z)';
+    }
 
     refLabel.textContent = makeRef(sel.row, sel.col);
     if (document.activeElement !== formulaInput) {
@@ -1640,6 +1650,18 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
 
   grid.addEventListener('keydown', (event) => {
     if (editing) return;
+    // P51B103-C: keys act on the focused cell. Focus and the
+    // selection can drift apart (a re-render, a Tab landing), and
+    // then Tab-at-the-edge judged the wrong column.
+    const focusedCell = event.target.closest?.('td.sheet-cell');
+    if (focusedCell) {
+      const row = Number(focusedCell.dataset.row);
+      const col = Number(focusedCell.dataset.col);
+      if (row !== sel.row || col !== sel.col) {
+        sel = { row, col };
+        anchor = { ...sel };
+      }
+    }
     const key = event.key;
     const mod = event.ctrlKey || event.metaKey;
     if (mod && key.toLowerCase() === 'f') {
@@ -1663,8 +1685,17 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
       move(sel.row, sel.col + (key === 'ArrowRight' ? rtl : -rtl), event.shiftKey);
     }
     else if (key === 'Tab') {
+      // P51B103-C: Tab moves across cells, but at the first/last
+      // column it used to stay put forever — the keyboard could
+      // never leave the grid. At the edge, Tab leaves naturally.
+      if (event.shiftKey ? sel.col <= 1 : sel.col >= sheet().cols) return;
       event.preventDefault();
       move(sel.row, sel.col + (event.shiftKey ? -1 : 1));
+    } else if (key === 'Escape') {
+      // The other way out, from any cell: back to the formula bar
+      // (Escape there returns to the cell).
+      event.preventDefault();
+      formulaInput.focus();
     } else if (key === 'Enter' || key === 'F2') {
       event.preventDefault();
       startEdit(sel.row, sel.col);
