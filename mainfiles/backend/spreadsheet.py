@@ -1257,7 +1257,7 @@ _TOKEN_RE = re.compile(r"""
     | (?P<number>\d+\.?\d*(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?)
     | (?P<ref>\$?[A-Za-z]{1,3}\$?\d{1,7}(?![\w.\u0300-\u036f\u0483-\u0489\u0591-\u05c7\u064b-\u065f\u0670\u06d6-\u06ed\u0900-\u0fff\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]))
     | (?P<ident>(?:[^\W\d_]|_)(?:[\w.]|[\u0300-\u036f\u0483-\u0489\u0591-\u05c7\u064b-\u065f\u0670\u06d6-\u06ed\u0900-\u0fff\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f])*)
-    | (?P<op><=|>=|<>|[-+*/^&%(),:<>=\#!\[\]?{};|@])
+    | (?P<op><=|>=|<>|[-+*/^&%(),:<>=\#!\[\]?{};|@~])
     )""", re.VERBOSE)
 
 
@@ -1437,15 +1437,32 @@ class _Parser:
         # reference primary too — A1#:A3 is the rectangle
         # from the spill to A3 (it read #VALUE!), as are
         # INDEX(A1:A3,1):A3 and (A1):A3.
-        while self.peek() in (("op", " "), ("op", ":")):
+        while self.peek() in (("op", " "), ("op", ":"),
+                              ("op", "~")):
             op = self.next()[1]
             self._enter()
             try:
                 right = self.primary()
+                if op == "~":
+                    # P51B105-F: typing LibreOffice's union
+                    # spelling SUM(A1~B2) read #VALUE!; only
+                    # import canonicalised it. ~ is a
+                    # reference operator here, same union
+                    # node as Excel's (A1,B2); a ~ inside a
+                    # string literal never reaches the parser.
+                    right = self._reference_operators(right)
             finally:
                 self._leave()
-            node = ("isect" if op == " " else "rangeof",
-                    node, right)
+            if op == "~":
+                parts = list(node[1]) if node[0] == "union" \
+                    else [node]
+                parts.extend(right[1]
+                             if right[0] == "union"
+                             else [right])
+                node = ("union", parts)
+            else:
+                node = ("isect" if op == " " else "rangeof",
+                        node, right)
         return node
 
     def _implicit_operand(self):
@@ -1495,6 +1512,52 @@ class _Parser:
             raise _CellError("#REF!")
         return ("range", sheet, f"A{rows[0]}",
                 f"{col_to_letters(MAX_COLS)}{rows[1]}")
+
+    def _range3d_tail(self, first, second):
+        """The rectangle after Jan:Mar! (P51B105-F): a cell
+        range A1:B2, a whole column A:A / $A:$B or a whole
+        row 1:1 / $1:$2. Whole-column/row 3D read #REF!
+        before (LibreOffice 24.2 reads #NAME? there and
+        mangles the sheet name; Excel calculates it, and
+        Excel's spelling is what XLSX carries)."""
+        kind, value = self.next()
+        if kind == "ref":
+            end = value
+            if self.peek() == ("op", ":"):
+                self.next()
+                k2, end = self.next()
+                if k2 != "ref":
+                    raise _CellError("#REF!")
+            return ("range3d", first, second, value, end)
+        if kind in ("ident", "colref") and re.fullmatch(
+                r"\$?[A-Za-z]{1,3}", value) \
+                and self.peek() == ("op", ":"):
+            self.next()
+            k2, v2 = self.next()
+            if k2 not in ("ident", "colref") or not re.fullmatch(
+                    r"\$?[A-Za-z]{1,3}", v2):
+                raise _CellError("#REF!")
+            cols = [letters_to_col(t.strip("$"))
+                    for t in (value, v2)]
+            if not all(1 <= c <= MAX_COLS for c in cols):
+                raise _CellError("#REF!")
+            return ("range3d", first, second,
+                    f"{col_to_letters(cols[0])}1",
+                    f"{col_to_letters(cols[1])}{MAX_ROWS}")
+        if kind in ("number", "rowref") and re.fullmatch(
+                r"\$?\d+", value) \
+                and self.peek() == ("op", ":"):
+            self.next()
+            k2, v2 = self.next()
+            if k2 not in ("number", "rowref") \
+                    or not re.fullmatch(r"\$?\d+", v2):
+                raise _CellError("#REF!")
+            rows = [int(t.strip("$")) for t in (value, v2)]
+            if not all(1 <= r <= MAX_ROWS for r in rows):
+                raise _CellError("#REF!")
+            return ("range3d", first, second, f"A{rows[0]}",
+                    f"{col_to_letters(MAX_COLS)}{rows[1]}")
+        raise _CellError("#REF!")
 
     def primary(self):  # noqa: PLR0912,PLR0911,PLR0915 — one branch per primary form in the grammar
         kind, value = self.next()
@@ -1614,16 +1677,9 @@ class _Parser:
                 # #REF! before; LibreOffice calculates the
                 # unquoted Jan:Mar!A1 form (1101 verified).
                 first, _, second = sheet.partition(":")
-                k2, v2 = self.next()
-                if k2 != "ref" or not first or not second:
+                if not first or not second:
                     raise _CellError("#REF!")
-                end = v2
-                if self.peek() == ("op", ":"):
-                    self.next()
-                    k2, end = self.next()
-                    if k2 != "ref":
-                        raise _CellError("#REF!")
-                return ("range3d", first, second, v2, end)
+                return self._range3d_tail(first, second)
             kind, value = self.next()
             if kind == "op" and value == "#":
                 # Data!#REF! — a defined name whose cells were
@@ -1641,19 +1697,14 @@ class _Parser:
             ahead = self.tokens[self.i:self.i + 3]
             if len(ahead) == 3 and ahead[0] == ("op", ":") \
                     and ahead[1][0] == "sheet" \
-                    and ahead[2][0] == "ref":
+                    and ahead[2][0] in ("ref", "ident",
+                                        "colref", "number",
+                                        "rowref"):
                 self.next()
                 second = self.next()[1][:-1]
                 if second.startswith("'"):
                     second = second[1:-1].replace("''", "'")
-                start = self.next()[1]
-                end = start
-                if self.peek() == ("op", ":"):
-                    self.next()
-                    k2, end = self.next()
-                    if k2 != "ref":
-                        raise _CellError("#REF!")
-                return ("range3d", value, second, start, end)
+                return self._range3d_tail(value, second)
         whole = self._whole_kind(kind, value)
         if whole is not None:
             return self._whole_range(sheet, value, whole)
@@ -1668,19 +1719,15 @@ class _Parser:
                 if sheet is None and len(ahead) == 3 \
                         and ahead[0] == ("op", ":") \
                         and ahead[1][0] == "sheet" \
-                        and ahead[2][0] == "ref":
+                        and ahead[2][0] in ("ref", "ident",
+                                            "colref",
+                                            "number",
+                                            "rowref"):
                     self.next()
                     second = self.next()[1][:-1]
                     if second.startswith("'"):
                         second = second[1:-1].replace("''", "'")
-                    start = self.next()[1]
-                    end = start
-                    if self.peek() == ("op", ":"):
-                        self.next()
-                        k2, end = self.next()
-                        if k2 != "ref":
-                            raise _CellError("#REF!")
-                    return ("range3d", value, second, start, end)
+                    return self._range3d_tail(value, second)
                 self.next()
                 k2, v2 = self.next()
                 sheet2 = None
@@ -1813,6 +1860,47 @@ def _parse_formula(formula: str):
         return _Parser(_tokenize(formula[1:])).parse()
     except RecursionError:
         raise _CellError("#VALUE!") from None  # nested past any real formula
+
+def _name_ref_formula(ref: str) -> str:
+    """A defined name's expression as a formula
+    (P51B105-F): Excel stores a union name
+    unparenthesised (``Jan!$A$1,Jan!$B$2``; LibreOffice
+    SUM(Prices2) is 5, verified), which read #VALUE!
+    here because a top-level comma is not a formula. A
+    comma at depth zero outside strings/quoted sheets
+    is the union operator, so parenthesise exactly that
+    shape; commas inside calls/array constants are
+    untouched. Export validation uses the same text, so
+    the name is no longer dropped from XLSX/ODS."""
+    depth, in_string, in_quote = 0, False, False
+    i = 0
+    while i < len(ref):
+        char = ref[i]
+        if in_string:
+            if char == '"':
+                if ref[i + 1:i + 2] == '"':
+                    i += 1
+                else:
+                    in_string = False
+        elif in_quote:
+            if char == "'":
+                if ref[i + 1:i + 2] == "'":
+                    i += 1
+                else:
+                    in_quote = False
+        elif char == '"':
+            in_string = True
+        elif char == "'":
+            in_quote = True
+        elif char in "({[":
+            depth += 1
+        elif char in ")}]":
+            depth -= 1
+        elif char == "," and depth == 0:
+            return "=(" + ref + ")"
+        i += 1
+    return "=" + ref
+
 
 
 # ---------------------------------------------------------------- evaluator
@@ -3276,16 +3364,21 @@ class _Array(list):
     grid has no visual spill yet, and AA1# reads the whole array
     where a formula asks for it."""
 
-    __slots__ = ("rows", "cols", "const")
+    __slots__ = ("rows", "cols", "const", "multi")
 
     def __init__(self, values, rows: int, cols: int,
-                 const: bool = False):
+                 const: bool = False, multi: bool = False):
         super().__init__(values)
         self.rows, self.cols = rows, cols
         # P51B92-F: an array constant's logicals count in
         # aggregates (SUM({1,TRUE}) is 2, LO-verified) where
         # a range's are ignored; its text is still ignored.
         self.const = const
+        # P51B105-F: a union / 3D reference flattened for a
+        # reference-consuming aggregate. It is not a value
+        # array: bare, arithmetic and spill uses read
+        # #VALUE! (LibreOffice-verified), never a spill.
+        self.multi = multi
 
     def grid(self) -> list[list]:
         return [list(self[r * self.cols:(r + 1) * self.cols])
@@ -3783,6 +3876,9 @@ class _Evaluator:
         entry = self._names.get((None, lower))
         return (None, entry) if entry is not None else (None, None)
 
+    def _parse_name_ref(self, ref: str):
+        return self._parse(_name_ref_formula(ref))
+
     def _name_value(self, sheet, name: str, sheet_idx: int):
         if sheet is None:
             # Excel stores LET/LAMBDA variables as _xlpm.x;
@@ -3808,7 +3904,7 @@ class _Evaluator:
         outer_env, self._let_env = self._let_env, []
         try:
             return self.node(
-                self._parse("=" + entry["ref"]), context)
+                self._parse_name_ref(entry["ref"]), context)
         finally:
             self._let_env = outer_env
             self._visiting_names.discard(key)
@@ -4201,6 +4297,10 @@ class _Evaluator:
             value = _Array(value, len(value), 1)
         if isinstance(value, _Lambda):
             return None  # uncalled lambda: #CALC! in the cell
+        if isinstance(value, _Array) and value.multi:
+            # P51B105-F: a union/3D reference never spills;
+            # the anchor cell itself reads #VALUE!.
+            return None
         if not isinstance(value, _Array) \
                 or value.rows * value.cols <= 1:
             return None
@@ -4334,6 +4434,11 @@ class _Evaluator:
             if isinstance(value, _CellError):
                 raise value
             if isinstance(value, list):
+                if isinstance(value, _Array) and value.multi:
+                    # P51B105-F: bare union/3D/name-to-union
+                    # is #VALUE!, as LibreOffice, even when
+                    # it holds one cell.
+                    raise _CellError("#VALUE!")  # noqa: TRY301
                 if len(value) == 1:
                     value = 0 if value[0] is _MISSING else value[0]
                 else:
@@ -4594,6 +4699,10 @@ class _Evaluator:
             self._tolerant -= 1
             self.visiting.discard(key)
             self.current = outer
+        if isinstance(value, _Array) and value.multi:
+            # P51B105-F: a union/3D anchor has no spill
+            # range, so its A1# reader reads #REF!.
+            raise _CellError("#REF!")
         if isinstance(value, _Array):
             return _Array(value, value.rows, value.cols)
         if isinstance(value, list):
@@ -4743,15 +4852,22 @@ class _Evaluator:
                     values.extend(got)
                 else:
                     values.append(got)
-            return _Array(values, len(values), 1)
+            # P51B105-F: multi=True — a reference for
+            # aggregates, not a spilling value array.
+            return _Array(values, len(values), 1, multi=True)
         if kind == "range3d":
             # P51B96-F: every sheet from the first to the
             # second inclusive (either order, as
             # LibreOffice), each sheet's rectangle in
-            # row order, flattened like a union. A bare
-            # =Jan:Mar!A1 then reads #VALUE! through
-            # scalar(), as LibreOffice; aggregates walk
-            # all of it. Unknown sheet is #REF!.
+            # row order, flattened like a union.
+            # P51B105-F: multi=True, so a bare
+            # =Jan:Mar!A1 reads #VALUE! (LibreOffice)
+            # instead of spilling 1/100/1000, and union/3D
+            # arithmetic reads #VALUE! instead of
+            # flattening; aggregates still walk all of
+            # it. A one-sheet span Jan:Jan!A1:B2 is just
+            # that range (LibreOffice: =Jan:Jan!A1 is 1).
+            # Unknown sheet is #REF!.
             lo = self.sheet_index(node[1], sheet_idx)
             hi = self.sheet_index(node[2], sheet_idx)
             lo, hi = sorted((lo, hi))
@@ -4759,6 +4875,11 @@ class _Evaluator:
             r2, c2 = parse_ref(node[4])
             r1, r2 = sorted((r1, r2))
             c1, c2 = sorted((c1, c2))
+            if lo == hi:
+                return self.node(
+                    ("range", self.wb["sheets"][lo]["name"],
+                     make_ref(r1, c1), make_ref(r2, c2)),
+                    sheet_idx)
             if (hi - lo + 1) * (r2 - r1 + 1) \
                     * (c2 - c1 + 1) > MAX_RANGE_CELLS:
                 raise _CellError("#VALUE!")
@@ -4772,7 +4893,7 @@ class _Evaluator:
                         else:
                             values.append(self.cell_value(
                                 idx, make_ref(r, c)))
-            return _Array(values, len(values), 1)
+            return _Array(values, len(values), 1, multi=True)
         if kind == "range":
             idx, r1, c1, r2, c2 = self._range_bounds(node, sheet_idx)
             if self._tolerant:
@@ -4826,6 +4947,10 @@ class _Evaluator:
                  make_ref(r1, c1), make_ref(r2, c2)), sheet_idx)
         if kind == "unary":
             raw = self.node(node[2], sheet_idx)
+            if isinstance(raw, _Array) and raw.multi:
+                # P51B105-F: -(A1,B2) / SUM(-(A1,B2)) is
+                # #VALUE! in LibreOffice, not flattened.
+                raise _CellError("#VALUE!")
             if isinstance(raw, list):
                 def unary_value(v):
                     try:
@@ -4871,6 +4996,8 @@ class _Evaluator:
         if value is _OMITTED:
             raise _CellError("#VALUE!")
         if isinstance(value, list):
+            if isinstance(value, _Array) and value.multi:
+                raise _CellError("#VALUE!")
             if len(value) == 1:
                 return value[0]
             raise _CellError("#VALUE!")
@@ -4879,6 +5006,12 @@ class _Evaluator:
     def binary(self, op, left_node, right_node, sheet_idx):
         left = self.node(left_node, sheet_idx)
         right = self.node(right_node, sheet_idx)
+        if (isinstance(left, _Array) and left.multi) or \
+                (isinstance(right, _Array) and right.multi):
+            # P51B105-F: union/3D arithmetic and concat
+            # ((A1,B2)+1, SUM((A1,B2)+1)) read #VALUE! in
+            # LibreOffice; they flattened/spilled here.
+            raise _CellError("#VALUE!")
         if isinstance(left, list) or isinstance(right, list):
             # Array arithmetic (P31-OFFICE): B1:B4>50 is the
             # mask FILTER asks for. Shapes broadcast (a row
@@ -5361,16 +5494,24 @@ class _Evaluator:
             if len(args) not in (2, 3):
                 raise _CellError("#VALUE!")
             cond = _to_bool(self.scalar(args[0], sheet_idx))
+            # P51B105-F: the chosen branch keeps its shape,
+            # as IFS/SWITCH/CHOOSE already did here:
+            # SUM(IF(TRUE,A1:B2)) is 10 and
+            # SUM(IF(TRUE,(A1,B2))) / SUM(IF(TRUE,
+            # Jan:Mar!A1)) aggregate the multi-area
+            # reference (LibreOffice-verified), and
+            # =IF(TRUE,SEQUENCE(3)) spills. Scalar
+            # contexts still scalarise through scalar().
             if cond:
-                return self.scalar(args[1], sheet_idx)
-            return self.scalar(args[2], sheet_idx) if len(args) == 3 else False
+                return self.node(args[1], sheet_idx)
+            return self.node(args[2], sheet_idx) if len(args) == 3 else False
         if name == "IFERROR":
             if len(args) != 2:
                 raise _CellError("#VALUE!")
             try:
-                return self.scalar(args[0], sheet_idx)
+                return self.node(args[0], sheet_idx)
             except _CellError:
-                return self.scalar(args[1], sheet_idx)
+                return self.node(args[1], sheet_idx)
         if name == "ISERROR":
             if len(args) != 1:
                 raise _CellError("#VALUE!")
@@ -5385,11 +5526,11 @@ class _Evaluator:
             if len(args) != 2:
                 raise _CellError("#VALUE!")
             try:
-                return self.scalar(args[0], sheet_idx)
+                return self.node(args[0], sheet_idx)
             except _CellError as exc:
                 if exc.code != "#N/A":
                     raise
-                return self.scalar(args[1], sheet_idx)
+                return self.node(args[1], sheet_idx)
         if name == "ISNA":
             if len(args) != 1:
                 raise _CellError("#VALUE!")
@@ -5480,6 +5621,9 @@ class _Evaluator:
                                         or self._is_table_name(args[0], sheet_idx)):
             return self._range_aggregate(name, args[0], sheet_idx)
         if name in ("SUM", "AVERAGE", "MIN", "MAX", "COUNT", "COUNTA"):
+            large = self._large_aggregate(name, args, sheet_idx)
+            if large is not None:
+                return large
             if name == "COUNTA":
                 # P51B86-F: COUNTA("") is 1 in Excel — an
                 # empty string written in the formula is a
@@ -5728,10 +5872,151 @@ class _Evaluator:
                 self._visiting_names.add(key)
                 try:
                     return self._area_nodes(
-                        self._parse("=" + entry["ref"]), context)
+                        self._parse_name_ref(entry["ref"]), context)
                 finally:
                     self._visiting_names.discard(key)
         return [(node, sheet_idx)]
+
+    def _area_bounds_list(self, node, sheet_idx):
+        """[(sheet, r1, c1, r2, c2)] a reference resolves
+        to, or None (P51B105-F): union parts, every sheet
+        of a 3D reference, a defined name, a lazy branch,
+        INDIRECT 3D, or one ordinary rectangle."""
+        if node[0] == "union":
+            areas = []
+            for part in node[1]:
+                got = self._area_bounds_list(part, sheet_idx)
+                if got is None:
+                    return None
+                areas.extend(got)
+            return areas
+        if node[0] == "range3d":
+            lo, hi, r1, c1, r2, c2 = self._range3d_bounds(
+                node, sheet_idx)
+            return [(idx, r1, c1, r2, c2)
+                    for idx in range(lo, hi + 1)]
+        if node[0] == "call" and node[1] in (
+                "IF", "IFS", "SWITCH", "CHOOSE"):
+            return self._area_bounds_list(
+                self._ref_branch(node, sheet_idx), sheet_idx)
+        if node[0] == "call" and node[1] == "INDIRECT":
+            node3d = self._indirect_3d_node(
+                node[2], sheet_idx)
+            if node3d is not None:
+                return self._area_bounds_list(
+                    node3d, sheet_idx)
+            return [self._indirect_bounds(node[2], sheet_idx)]
+        if node[0] == "name" and not (
+                node[1] is None and any(
+                    node[2].lower() in frame
+                    for frame in self._let_env)):
+            scope, entry = self._name_entry(
+                node[1], node[2], sheet_idx)
+            if entry is None:
+                if self._is_table_name(node, sheet_idx):
+                    return [self._table_bounds(
+                        node[2], None, sheet_idx)]
+                return None
+            key = (scope, node[2].lower())
+            if key in self._visiting_names:
+                raise _CellError("#CIRC!")
+            context = scope if scope is not None else sheet_idx
+            self._visiting_names.add(key)
+            try:
+                return self._area_bounds_list(
+                    self._parse_name_ref(entry["ref"]), context)
+            finally:
+                self._visiting_names.discard(key)
+        try:
+            return [self._ref_bounds(node, sheet_idx)]
+        except _CellError as exc:
+            if exc.code == "#VALUE!":
+                return None
+            raise
+
+    def _large_aggregate(self, name, args, sheet_idx):
+        """SUM/AVERAGE/MIN/MAX/COUNT/COUNTA over a
+        reference too large to flatten (P51B105-F):
+        SUM(Jan:Mar!A:A) is 4404 and SUM(Jan:Mar!1:1)
+        3303 in Excel; the flattened 3D array broke the
+        range cap and read #VALUE! here (LibreOffice
+        reads #NAME? for whole-column/row 3D, verified).
+        Per-sheet/per-column prefix aggregates combine,
+        so error/empty semantics match a plain range.
+        None when no argument is large (normal path)."""
+        per_arg = []
+        large = False
+        for arg in args:
+            try:
+                areas = self._area_bounds_list(arg, sheet_idx)
+            except _CellError:
+                return None
+            if areas is not None and sum(
+                    (r2 - r1 + 1) * (c2 - c1 + 1)
+                    for _i, r1, c1, r2, c2 in areas) \
+                    > MAX_RANGE_CELLS:
+                large = True
+                per_arg.append(areas)
+            else:
+                per_arg.append(None)
+        if not large:
+            return None
+        total, count, counta = 0, 0, 0
+        extremes = []
+        for arg, areas in zip(args, per_arg):
+            if areas is None:
+                if name == "COUNTA":
+                    value = self.node(arg, sheet_idx)
+                    counta += sum(
+                        1 for v in value if v is not None) \
+                        if isinstance(value, list) else 1
+                    continue
+                nums = self.agg_numbers(
+                    [arg], sheet_idx, strict=name != "COUNT")
+                total += sum(nums)
+                count += len(nums)
+                extremes.extend(nums)
+                continue
+            for idx, r1, c1, r2, c2 in areas:
+                # Split a wide area into single columns so
+                # each piece rides the line-prefix path.
+                for col in range(c1, c2 + 1):
+                    node = ("range",
+                            self.wb["sheets"][idx]["name"],
+                            make_ref(r1, col),
+                            make_ref(r2, col))
+                    if name == "COUNTA":
+                        counta += self._range_aggregate(
+                            "COUNTA", node, sheet_idx)
+                        continue
+                    if name in ("SUM", "AVERAGE"):
+                        total += self._range_aggregate(
+                            "SUM", node, sheet_idx)
+                    if name in ("COUNT", "AVERAGE"):
+                        count += self._range_aggregate(
+                            "COUNT", node, sheet_idx)
+                    if name in ("MIN", "MAX"):
+                        try:
+                            extremes.append(
+                                self._range_aggregate(
+                                    name, node, sheet_idx))
+                        except _CellError as exc:
+                            if exc.code != "#VALUE!":
+                                raise
+        if name == "SUM":
+            return _guard(total)
+        if name == "COUNT":
+            return count
+        if name == "COUNTA":
+            return counta
+        if name == "AVERAGE":
+            if not count:
+                raise _CellError("#DIV/0!")
+            return _guard(total / count)
+        if not extremes:
+            raise _CellError("#VALUE!")
+        return min(extremes) if name == "MIN" \
+            else max(extremes)
 
     def _index_area(self, args, sheet_idx):
         """(area node, context, row, col|None) for INDEX
@@ -5767,6 +6052,12 @@ class _Evaluator:
         if area > len(areas):
             raise _CellError("#REF!")
         node, context = areas[area - 1]
+        bounds3d = self._resolve_range3d(node, context)
+        if bounds3d is not None and bounds3d[1] > bounds3d[0]:
+            # P51B105-F: INDEX over a 3D reference is
+            # #REF! in LibreOffice (also with an area
+            # argument); it read the first sheet here.
+            raise _CellError("#REF!")
         row = int(_to_number(self.scalar(args[1], sheet_idx)))
         col = int(_to_number(
             self.scalar(args[2], sheet_idx))) \
@@ -5908,7 +6199,7 @@ class _Evaluator:
             self._visiting_names.add(key)
             try:
                 return self._implicit_multi(
-                    self._parse("=" + entry["ref"]), context)
+                    self._parse_name_ref(entry["ref"]), context)
             except _CellError:
                 return False
             finally:
@@ -5963,6 +6254,62 @@ class _Evaluator:
                 else value
         return value
 
+    def _range3d_bounds(self, node, sheet_idx):
+        """(lo, hi, r1, c1, r2, c2) for a range3d node."""
+        lo = self.sheet_index(node[1], sheet_idx)
+        hi = self.sheet_index(node[2], sheet_idx)
+        lo, hi = sorted((lo, hi))
+        r1, c1 = parse_ref(node[3])
+        r2, c2 = parse_ref(node[4])
+        r1, r2 = sorted((r1, r2))
+        c1, c2 = sorted((c1, c2))
+        if r1 < 1 or r2 > MAX_ROWS or c1 < 1 or c2 > MAX_COLS:
+            raise _CellError("#REF!")
+        return lo, hi, r1, c1, r2, c2
+
+    def _resolve_range3d(self, node, sheet_idx):
+        """The range3d bounds a node resolves to — direct,
+        through a defined name, or through a lazy branch —
+        or None when it is not a 3D reference."""
+        if node[0] == "range3d":
+            return self._range3d_bounds(node, sheet_idx)
+        if node[0] == "call" and node[1] == "INDIRECT":
+            try:
+                node3d = self._indirect_3d_node(
+                    node[2], sheet_idx)
+            except _CellError:
+                return None
+            return self._range3d_bounds(node3d, sheet_idx) \
+                if node3d is not None else None
+        if node[0] == "call" and node[1] in (
+                "IF", "IFS", "SWITCH", "CHOOSE"):
+            try:
+                branch = self._ref_branch(node, sheet_idx)
+            except _CellError:
+                return None
+            return self._resolve_range3d(branch, sheet_idx)
+        if node[0] == "name" and not (
+                node[1] is None and any(
+                    node[2].lower() in frame
+                    for frame in self._let_env)):
+            scope, entry = self._name_entry(
+                node[1], node[2], sheet_idx)
+            if entry is None:
+                return None
+            key = (scope, node[2].lower())
+            if key in self._visiting_names:
+                return None
+            context = scope if scope is not None else sheet_idx
+            self._visiting_names.add(key)
+            try:
+                return self._resolve_range3d(
+                    self._parse_name_ref(entry["ref"]), context)
+            except _CellError:
+                return None
+            finally:
+                self._visiting_names.discard(key)
+        return None
+
     def _ref_bounds(self, node, sheet_idx):  # noqa: PLR0911,PLR0912,PLR0915 — one branch per reference shape
         """(sheet, r1, c1, r2, c2) for a reference-shaped node —
         a ref/range, or OFFSET/INDIRECT/INDEX producing one —
@@ -5977,6 +6324,16 @@ class _Evaluator:
             return idx, row, col, row, col
         if node[0] == "range":
             return self._range_bounds(node, sheet_idx)
+        if node[0] == "range3d":
+            # P51B105-F: a 3D reference is a reference
+            # (LibreOffice ISREF(Jan:Mar!A1) TRUE,
+            # AREAS 1, ROW/COLUMN/CELL("address") read the
+            # first sheet's rectangle); it read
+            # FALSE/#VALUE!/#REF! here. INDEX/OFFSET over
+            # it stay refused in their own paths below.
+            lo, _hi, r1, c1, r2, c2 = self._range3d_bounds(
+                node, sheet_idx)
+            return lo, r1, c1, r2, c2
         if node[0] == "table":
             return self._table_bounds(node[1], node[2], sheet_idx)
         if node[0] == "spill":
@@ -6038,7 +6395,7 @@ class _Evaluator:
             self._visiting_names.add(key)
             try:
                 return self._ref_bounds(
-                    self._parse("=" + entry["ref"]), context)
+                    self._parse_name_ref(entry["ref"]), context)
             finally:
                 self._visiting_names.discard(key)
         if node[0] == "call" and node[1] == "OFFSET":
@@ -6088,6 +6445,15 @@ class _Evaluator:
     def _offset_bounds(self, args, sheet_idx):
         if not 3 <= len(args) <= 5:
             raise _CellError("#VALUE!")
+        bounds3d = self._resolve_range3d(args[0], sheet_idx)
+        if (bounds3d is not None
+                and bounds3d[1] > bounds3d[0]) or \
+                len(self._area_nodes(args[0], sheet_idx)) > 1:
+            # P51B105-F: OFFSET over a union/3D reference
+            # is #VALUE! in LibreOffice; a 3D base read
+            # the first sheet here once _ref_bounds
+            # learned range3d.
+            raise _CellError("#VALUE!")
         idx, r1, c1, r2, c2 = self._ref_bounds(args[0], sheet_idx)
         num = lambda i: int(_to_number(  # noqa: E731
             self.scalar(args[i], sheet_idx)))
@@ -6103,9 +6469,67 @@ class _Evaluator:
             raise _CellError("#REF!")
         return idx, top, left, top + height - 1, left + width - 1
 
+    def _indirect_3d_node(self, args, sheet_idx):
+        """The range3d node INDIRECT("Jan:Mar!A1") names
+        (P51B105-F), or None. SUM(INDIRECT("Jan:Mar!A1"))
+        is 1101 in LibreOffice; it read #REF! here
+        because a colon in the sheet part was refused.
+        Whole-column/row tails ride the same node."""
+        if len(args) not in (1, 2):
+            return None
+        try:
+            text = _to_text(
+                self.scalar(args[0], sheet_idx)).strip()
+            a1 = _to_bool(self.scalar(args[1], sheet_idx)) \
+                if len(args) == 2 else True
+        except _CellError:
+            return None
+        if not a1 or any(mark in text
+                         for mark in ("[", "]", "://", "\\")):
+            return None
+        quoted = re.fullmatch(
+            r"'((?:[^']|'')+):((?:[^']|'')+)'!(.+)",
+            text, re.DOTALL)
+        plain = re.fullmatch(
+            r"([^\s!:'\"]+):([^\s!:'\"]+)!(.+)", text,
+            re.DOTALL)
+        match = quoted or plain
+        if not match:
+            return None
+        first = match.group(1).replace("''", "'")
+        second = match.group(2).replace("''", "'")
+        rest = match.group(3).strip()
+        whole = re.fullmatch(
+            r"\$?([A-Za-z]{1,3}):\$?([A-Za-z]{1,3})", rest)
+        if whole:
+            cols = [letters_to_col(whole.group(i))
+                    for i in (1, 2)]
+            if not all(1 <= c <= MAX_COLS for c in cols):
+                raise _CellError("#REF!")
+            return ("range3d", first, second,
+                    f"{col_to_letters(cols[0])}1",
+                    f"{col_to_letters(cols[1])}{MAX_ROWS}")
+        whole = re.fullmatch(r"\$?(\d{1,7}):\$?(\d{1,7})", rest)
+        if whole:
+            rows = [int(whole.group(i)) for i in (1, 2)]
+            if not all(1 <= r <= MAX_ROWS for r in rows):
+                raise _CellError("#REF!")
+            return ("range3d", first, second, f"A{rows[0]}",
+                    f"{col_to_letters(MAX_COLS)}{rows[1]}")
+        cell = re.fullmatch(
+            r"\$?[A-Za-z]{1,3}\$?\d{1,7}"
+            r"(?::\$?[A-Za-z]{1,3}\$?\d{1,7})?", rest)
+        if not cell:
+            return None
+        start, _, end = rest.partition(":")
+        return ("range3d", first, second, start, end or start)
+
     def _indirect_bounds(self, args, sheet_idx):  # noqa: PLR0912 — one branch per address shape
         if len(args) not in (1, 2):
             raise _CellError("#VALUE!")
+        node3d = self._indirect_3d_node(args, sheet_idx)
+        if node3d is not None:
+            return self._ref_bounds(node3d, sheet_idx)
         text = _to_text(self.scalar(args[0], sheet_idx)).strip()
         a1 = _to_bool(self.scalar(args[1], sheet_idx)) \
             if len(args) == 2 else True
@@ -6253,6 +6677,9 @@ class _Evaluator:
             return self._ref_value(
                 self._offset_bounds(args, sheet_idx))
         if name == "INDIRECT":
+            node3d = self._indirect_3d_node(args, sheet_idx)
+            if node3d is not None:
+                return self.node(node3d, sheet_idx)
             return self._ref_value(
                 self._indirect_bounds(args, sheet_idx))
         if name == "ISREF":
@@ -6291,6 +6718,17 @@ class _Evaluator:
             # never 1; an array value keeps its shape.
             if len(self._area_nodes(args[0], sheet_idx)) > 1:
                 raise _CellError("#VALUE!")
+            bounds3d = self._resolve_range3d(args[0], sheet_idx)
+            if bounds3d is not None:
+                # P51B105-F (LibreOffice-verified):
+                # ROWS(Jan:Mar!A1:B2) is 6 and COLUMNS is
+                # 6 — each dimension times the sheet
+                # count; ROWS(Jan:Mar!A1:A2) 6, COLUMNS 3.
+                # It read the flattened 12x1 here.
+                lo, hi, r1, c1, r2, c2 = bounds3d
+                sheets = hi - lo + 1
+                return (r2 - r1 + 1) * sheets \
+                    if name == "ROWS" else (c2 - c1 + 1) * sheets
             try:
                 _idx, r1, c1, r2, c2 = self._ref_bounds(
                     args[0], sheet_idx)
@@ -16684,7 +17122,7 @@ def defined_name_from_spec(  # noqa: PLR0911,PLR0912 — one plain refusal per b
         return {"error": "That refers-to formula is too long — "
                 "shorten it and try again."}
     try:
-        _parse_formula("=" + ref)
+        _parse_formula(_name_ref_formula(ref))
     except _CellError:
         if "#REF!" not in ref and "]!" not in ref \
                 and not ref.startswith("["):
@@ -17373,7 +17811,7 @@ def export_notes(wb: dict, fmt: str) -> list[str]:  # noqa: PLR0912,PLR0915 — 
             if not entry.get("hidden"):
                 continue
             try:
-                node = _parse_formula("=" + entry["ref"])
+                node = _parse_formula(_name_ref_formula(entry["ref"]))
             except _CellError:
                 continue
             if node[0] not in ("ref", "range"):
@@ -17899,7 +18337,7 @@ def _name_exportable(ref: str) -> bool:
     stores (#REF!, [Book.xlsx]Sheet!A1). Anything else is
     named in the export note instead of breaking the file."""
     try:
-        _parse_formula("=" + ref)
+        _parse_formula(_name_ref_formula(ref))
     except _CellError:
         return "#REF!" in ref or "]!" in ref or ref.startswith("[")
     return True
@@ -18004,6 +18442,12 @@ def _xlsx_formula(raw: str) -> str:  # noqa: PLR0915 — binder, value and body 
     never touched; a formula already in Excel's spelling
     comes back unchanged (never ``_xlpm._xlpm.``).
     """
+    if "~" in raw:
+        # P51B105-F: a typed LibreOffice union SUM(A1~B2)
+        # rides Excel's comma spelling in XLSX, never the
+        # ~ Excel cannot read.
+        from .document import wrap_bare_union  # noqa: PLC0415
+        raw = wrap_bare_union(raw)
     try:
         tokens = [t for t in _tokenize(raw[1:]) if t[0] != "end"]
     except _CellError:
@@ -20773,27 +21217,52 @@ def excel_formula_to_odf(formula: str) -> str | None:  # noqa: PLR0912,PLR0915 �
         if kind in ("ident", "ref") and i + 3 < len(tokens) \
                 and tokens[i + 1] == ("op", ":") \
                 and tokens[i + 2][0] == "sheet" \
-                and tokens[i + 3][0] == "ref":
+                and tokens[i + 3][0] in ("ref", "ident",
+                                         "colref", "number",
+                                         "rowref"):
             second = tokens[i + 2][1][:-1]
             if second.startswith("'"):
                 second = second[1:-1].replace("''", "'")
-            span = (text, second, tokens[i + 3][1], i + 4)
+            span = (text, second, tokens[i + 3], i + 4)
         elif kind == "sheet" and ":" in text \
                 and i + 1 < len(tokens) \
-                and tokens[i + 1][0] == "ref":
+                and tokens[i + 1][0] in ("ref", "ident",
+                                         "colref", "number",
+                                         "rowref"):
             name = text[:-1]
             if name.startswith("'"):
                 name = name[1:-1].replace("''", "'")
             first, _, second = name.partition(":")
             if first and second:
-                span = (first, second, tokens[i + 1][1], i + 2)
+                span = (first, second, tokens[i + 1], i + 2)
         if span is not None:
-            first, second, start, nxt = span
-            end = start
-            if nxt + 1 < len(tokens) \
+            first, second, (tail_kind, tail), nxt = span
+            if tail_kind == "ref":
+                start = end = tail
+                if nxt + 1 < len(tokens) \
+                        and tokens[nxt] == ("op", ":") \
+                        and tokens[nxt + 1][0] == "ref":
+                    end, nxt = tokens[nxt + 1][1], nxt + 2
+            elif nxt + 1 < len(tokens) \
                     and tokens[nxt] == ("op", ":") \
-                    and tokens[nxt + 1][0] == "ref":
-                end, nxt = tokens[nxt + 1][1], nxt + 2
+                    and tokens[nxt + 1][0] in (
+                        "ident", "colref", "number", "rowref"):
+                # P51B105-F whole-column/row 3D in ODS:
+                # the bounded rectangle Sangam's grid
+                # holds ([$Jan.A1:$Mar.A5000]), never the
+                # broken Jan:[$Mar.A:.A] shape.
+                far = tokens[nxt + 1][1]
+                nxt += 2
+                if re.fullmatch(r"\$?[A-Za-z]{1,3}", tail):
+                    start = f"{tail.strip('$')}1"
+                    end = f"{far.strip('$')}{MAX_ROWS}"
+                else:
+                    start = f"A{tail.strip('$')}"
+                    end = (f"{col_to_letters(MAX_COLS)}"
+                           f"{far.strip('$')}")
+            else:
+                span = None
+        if span is not None:
             out.append(
                 f"[{odf_named_ref(first, start)}:"
                 f"{odf_named_ref(second, end)}]")
@@ -21610,7 +22079,7 @@ def _ods_name_xml(entry: dict, wb: dict, esc_attr) -> str | None:
     if not _name_exportable(entry["ref"]):
         return None
     try:
-        node = _parse_formula("=" + entry["ref"])
+        node = _parse_formula(_name_ref_formula(entry["ref"]))
     except _CellError:
         return None
     first_sheet = wb["sheets"][0]["name"]
@@ -21631,7 +22100,7 @@ def _ods_name_xml(entry: dict, wb: dict, esc_attr) -> str | None:
                 f'table:cell-range-address="{esc_attr(address)}"'
                 f'{hidden}/>')
     plain = _structured_to_plain(
-        "=" + entry["ref"], wb,
+        _name_ref_formula(entry["ref"]), wb,
         next((i for i, sh in enumerate(wb["sheets"])
               if sh["name"] == entry.get("sheet")), 0))
     converted = excel_formula_to_odf(plain)
@@ -22226,7 +22695,7 @@ def export_ods(wb: dict, title: str = "") -> tuple[bytes, str]:  # noqa: PLR0912
         if not entry.get("hidden"):
             continue
         try:
-            node = _parse_formula("=" + entry["ref"])
+            node = _parse_formula(_name_ref_formula(entry["ref"]))
         except _CellError:
             continue
         if node[0] not in ("ref", "range"):
