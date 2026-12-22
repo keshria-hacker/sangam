@@ -53,7 +53,16 @@ if ($UseUv) {
     $RunnerPrefix = @("run")
 } else {
     # python -m <tool>: works when the venv is not activated
-    # and the tool scripts are not on PATH.
+    # and the tool scripts are not on PATH. But the bare
+    # 'python' can be the Microsoft Store stub, which opens
+    # the Store and exits 0 - every step then "passed" without
+    # running anything. Refuse it plainly, like the build does.
+    $PythonCommand = Get-Command python -ErrorAction SilentlyContinue
+    if (-not $PythonCommand -or
+        $PythonCommand.Source -like "*\WindowsApps\*") {
+        Write-Host "FAILED: Python was not found (or only the Microsoft Store stub is present), so no quality checks were run. Install Python 3.12 from python.org, tick 'Add python.exe to PATH', then run this again." -ForegroundColor Red
+        exit 1
+    }
     $RunnerFile = "python"
     $RunnerPrefix = @("-m")
 }

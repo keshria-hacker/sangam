@@ -814,8 +814,13 @@ try {
     # in place and is not touched by the check beyond the
     # startup-log line a first open would write anyway.
     Write-Log "Checking the installed app really starts (Sangam.exe --check)..."
-    $CheckOut = Join-Path $env:TEMP ("sangam-check-" + [Guid]::NewGuid().ToString("N") + ".out")
-    $CheckErr = Join-Path $env:TEMP ("sangam-check-" + [Guid]::NewGuid().ToString("N") + ".err")
+    # GetTempPath, not $env:TEMP (never validated here): a
+    # missing or relative TEMP made Join-Path throw under
+    # ErrorActionPreference Stop and a healthy install was
+    # reported failed after the copy, every retry the same.
+    $CheckDir = [System.IO.Path]::GetTempPath()
+    $CheckOut = Join-Path $CheckDir ("sangam-check-" + [Guid]::NewGuid().ToString("N") + ".out")
+    $CheckErr = Join-Path $CheckDir ("sangam-check-" + [Guid]::NewGuid().ToString("N") + ".err")
     $CheckFailure = $null
     try {
         $Check = Start-Process -FilePath $InstalledExe -ArgumentList "--check" `
@@ -825,7 +830,7 @@ try {
         # WaitForExit in Windows PowerShell 5.1 (build lesson).
         $null = $Check.Handle
         if (-not $Check.WaitForExit(60000)) {
-            try { $Check.Kill() } catch { }
+            try { $Check.Kill(); [void]$Check.WaitForExit(5000) } catch { }
             $CheckFailure = "the installed Sangam.exe did not finish its start check within 60 seconds, so the install is not finished. Your data was kept. Run this installer again; if it keeps happening, send install.log for help"
         } elseif ($Check.ExitCode -ne 0) {
             $CheckFailure = "the installed Sangam.exe failed its start check (exit code $($Check.ExitCode)), so the install is not finished. Your data was kept. Run this installer again; if it keeps happening, send install.log for help"
