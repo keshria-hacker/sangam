@@ -4,6 +4,18 @@ REM if missing, then runs the FastAPI backend AND serves the frontend.
 setlocal
 cd /d "%~dp0"
 
+rem An incomplete copy (no start.py) used to hunt for Python and
+rem then show a Python error that blamed the wrong thing.
+if exist start.py goto :have_start
+echo.
+echo Sangam could not start: start.py is missing from this folder.
+echo This Sangam folder is incomplete. Copy or download Sangam
+echo again, keeping your .env and data, then double-click
+echo start.bat again.
+pause
+exit /b 1
+:have_start
+
 REM FIX7-SUBMIT: prefer the py launcher (real python.org install); the
 REM bare python command can be the Microsoft Store stub that only
 REM opens the Store and Sangam never starts.
@@ -17,7 +29,7 @@ rem launcher truly has nothing to run - a real start.py
 rem failure is shown, never retried under another Python.
 py -3.12 -c "pass" >nul 2>nul
 if errorlevel 1 goto :py_311
-py -3.12 start.py
+py -3.12 start.py %*
 goto :started
 :py_311
 rem 3.11 is supported too: without this probe, a machine with
@@ -25,12 +37,12 @@ rem only 3.11 plus a too-new default went straight to the
 rem too-new one and Sangam refused to start (P51B91-D).
 py -3.11 -c "pass" >nul 2>nul
 if errorlevel 1 goto :py_any
-py -3.11 start.py
+py -3.11 start.py %*
 goto :started
 :py_any
 py -3 -c "pass" >nul 2>nul
 if errorlevel 1 goto :try_python
-py -3 start.py
+py -3 start.py %*
 goto :started
 :try_python
 rem The bare python command can be the Microsoft Store stub,
@@ -42,7 +54,7 @@ rem folder with spaces works too.
 set "PYTHON_EXE="
 for /f "delims=" %%P in ('where python 2^>nul') do if not defined PYTHON_EXE call :pick_python "%%P"
 if not defined PYTHON_EXE goto :no_python
-call "%PYTHON_EXE%" start.py
+call "%PYTHON_EXE%" start.py %*
 goto :started
 :no_python
 echo.

@@ -323,11 +323,41 @@ def _decode_env_bytes(raw: bytes) -> tuple[str, bool]:
 
 
 def ensure_env_file() -> None:
+    # P51B108-D: a .env that is a folder, unreadable, or in a
+    # read-only folder used to die with a bare traceback before
+    # Sangam started. Say what is wrong in plain words instead.
+    try:
+        _ensure_env_file()
+    except OSError as exc:
+        _print_error(
+            "Sangam's settings file (.env) could not be read or written.",
+            f"{exc}\nCheck that .env is a file (not a folder) and that "
+            "this Sangam folder can be written to, then run start "
+            "again. Do not delete .env if it holds your keys.")
+        raise SystemExit(1) from exc
+
+
+def _ensure_env_file() -> None:
     if not ENV_FILE.exists() and ENV_EXAMPLE.exists():
         shutil.copy2(ENV_EXAMPLE, ENV_FILE)
         print(f"Created {ENV_FILE.name} from {ENV_EXAMPLE.name} - edit it to add your API keys.")
 
     if not ENV_FILE.exists():
+        # P51B108-D: .env.example missing too (incomplete copy)
+        # used to return silently with no MASTER_KEY at all, so
+        # provider-key encryption was broken with no message.
+        if os.environ.get("MASTER_KEY", "").strip():
+            print("No .env file found; using the MASTER_KEY from "
+                  "the environment.")
+            return
+        new_key = base64.urlsafe_b64encode(os.urandom(32)).decode()
+        _atomic_write_text(
+            ENV_FILE,
+            "# Created by start.py because .env.example was missing.\n"
+            f"MASTER_KEY={new_key}\n")
+        print("Created a basic .env with a new MASTER_KEY "
+              "(.env.example was missing, so other settings use "
+              "their defaults).")
         return
 
     # Ensure MASTER_KEY has an actual value (not just a present-but-empty line —
@@ -427,6 +457,55 @@ KEY_FILE = ROOT / "mainfiles" / "config" / "lan-cert" / "key.pem"
 LAN_MARKER_FILE = ROOT / "mainfiles" / "config" / "lan-enabled"
 
 
+USAGE = """Usage: python start.py [--lan | --no-lan] [--tls | --no-tls]
+
+Starts Sangam and opens it in your browser. Keep the window open
+while you use Sangam; press Ctrl+C there to stop it.
+
+  --lan      let a phone on the same Wi-Fi link to Sangam
+  --no-lan   this computer only (overrides the Settings toggle)
+  --tls      serve with encryption (needs a LAN certificate)
+  --no-tls   serve without encryption
+  -h, --help show this help and start nothing
+
+If both --lan and --no-lan (or --tls and --no-tls) are given,
+the last one wins."""
+
+KNOWN_ARGS = ("--lan", "--no-lan", "--tls", "--no-tls",
+              "-h", "--help")
+
+
+def validate_args(argv=None) -> list:
+    """Plain stop on an unknown option, before any side effect.
+
+    P51B108-D (probed): ``start.py --help`` and a typo like
+    ``--tlss`` were silently ignored — Sangam created the venv,
+    installed packages and started serving (a ``--tlss`` typo
+    meant unencrypted LAN with no warning)."""
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if "-h" in argv or "--help" in argv:
+        print(USAGE)
+        raise SystemExit(0)
+    unknown = [arg for arg in argv if arg not in KNOWN_ARGS]
+    if unknown:
+        _print_error(
+            f"Unknown start option: {' '.join(unknown)}",
+            "Nothing was started.\n" + USAGE)
+        raise SystemExit(2)
+    return argv
+
+
+def _last_flag(argv, on: str, off: str):
+    """True/False from the last of on/off in argv, else None."""
+    result = None
+    for arg in argv:
+        if arg == on:
+            result = True
+        elif arg == off:
+            result = False
+    return result
+
+
 def lan_requested(argv=None) -> bool:
     """LAN binding: --lan, SANGAM_LAN=1, or LAN mode turned on in
     Settings (the backend writes LAN_MARKER_FILE; P23-LINK-DEVICE —
@@ -435,9 +514,10 @@ def lan_requested(argv=None) -> bool:
     per-request by LanGateMiddleware, so binding alone exposes
     nothing while LAN mode is off."""
     argv = sys.argv[1:] if argv is None else argv
-    if "--no-lan" in argv:
-        return False
-    return ("--lan" in argv or os.environ.get("SANGAM_LAN") == "1"
+    flag = _last_flag(argv, "--lan", "--no-lan")
+    if flag is not None:
+        return flag
+    return (os.environ.get("SANGAM_LAN") == "1"
             or LAN_MARKER_FILE.exists())
 
 
@@ -445,10 +525,9 @@ def tls_requested(argv=None, lan: bool = False) -> bool:
     """--tls forces TLS; --no-tls forces HTTP; otherwise TLS is
     auto-detected: LAN on + a generated certificate exists."""
     argv = sys.argv[1:] if argv is None else argv
-    if "--no-tls" in argv:
-        return False
-    if "--tls" in argv:
-        return True
+    flag = _last_flag(argv, "--tls", "--no-tls")
+    if flag is not None:
+        return flag
     return bool(lan and CERT_FILE.exists() and KEY_FILE.exists())
 
 
@@ -610,8 +689,72 @@ def check_python_version(version=None) -> None:
         raise SystemExit(1)
 
 
+# Files browser mode cannot open without. Checked before the venv
+# is created, so an incomplete copy says so at once instead of
+# after a package install, as a dead page or a generic crash.
+START_FILES = (
+    "requirements.txt",
+    "scripts/serve_frontend.py",
+    "mainfiles/backend/main.py",
+    "mainfiles/frontend/index.html",
+    "mainfiles/frontend/js/app.js",
+    "mainfiles/frontend/css/style.css",
+)
+
+
+def missing_start_files(root: Path = ROOT) -> list:
+    missing = []
+    for rel in START_FILES:
+        try:
+            path = root / rel
+            if not path.is_file() or path.stat().st_size == 0:
+                missing.append(rel)
+        except OSError:
+            missing.append(rel)
+    return missing
+
+
+def check_start_files(root: Path = ROOT) -> None:
+    missing = missing_start_files(root)
+    if missing:
+        _print_error(
+            "This Sangam folder is incomplete, so Sangam cannot start.",
+            "Missing or empty: " + ", ".join(missing) + "\n"
+            "Copy or download Sangam again, keeping your .env and "
+            "data, then run start again. Nothing was changed.")
+        raise SystemExit(1)
+
+
+def _stop_processes(procs) -> None:
+    alive = [proc for proc in procs
+             if proc is not None and proc.poll() is None]
+    for proc in alive:
+        try:
+            proc.terminate()
+        except Exception:
+            pass
+    for proc in alive:
+        try:
+            proc.wait(timeout=5)
+        except Exception:
+            try:
+                proc.kill()
+            except Exception:
+                pass
+
+
+def _open_browser(url: str) -> bool:
+    """True only when a browser was actually handed the address."""
+    try:
+        return bool(webbrowser.open(url))
+    except Exception:
+        return False
+
+
 def main() -> None:
+    validate_args()
     check_python_version()
+    check_start_files()
     python_exe = ensure_virtualenv()
     install_requirements(python_exe)
     ensure_env_file()
@@ -667,17 +810,32 @@ def main() -> None:
     # If backend starts first with stdout=PIPE, the frontend inherits the pipe and
     # http.server closes connections prematurely.
     child_env = backend_env(lan=lan, tls=tls)
-    frontend_proc = subprocess.Popen(frontend_cmd, cwd=FRONTEND_DIR,
-                                     env=child_env)
-    # Small delay to ensure frontend process is fully initialized before
-    # backend creates its stdout pipe (which would be inherited otherwise).
-    time.sleep(0.5)
-    backend_proc = subprocess.Popen(
-        backend_cmd, cwd=ROOT,
-        env=child_env,
-        stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-        text=True, encoding="utf-8", errors="replace", bufsize=1,
-    )
+    frontend_proc = None
+    backend_proc = None
+    try:
+        frontend_proc = subprocess.Popen(frontend_cmd, cwd=FRONTEND_DIR,
+                                         env=child_env)
+        # Small delay to ensure frontend process is fully initialized
+        # before backend creates its stdout pipe (which would be
+        # inherited otherwise).
+        time.sleep(0.5)
+        backend_proc = subprocess.Popen(
+            backend_cmd, cwd=ROOT,
+            env=child_env,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            text=True, encoding="utf-8", errors="replace", bufsize=1,
+        )
+    except OSError as exc:
+        # P51B108-D: a damaged venv interpreter died here with a
+        # bare traceback and left the frontend orphaned on 5500.
+        _stop_processes([frontend_proc, backend_proc])
+        _print_error(
+            "Sangam's servers could not be started.",
+            f"{exc}\nSangam's Python environment (the venv folder) "
+            "may be damaged. Delete the venv folder in this Sangam "
+            "folder, then run start again — it is recreated, and "
+            "your .env and data are not touched.")
+        raise SystemExit(1) from exc
 
     # Thread to tee backend output to console in real time
     import threading
@@ -697,13 +855,21 @@ def main() -> None:
     try:
         status = wait_for_ready(backend_proc, frontend_proc, tls=tls)
         if status == "ready":
-            webbrowser.open(open_url(tls=tls))
+            if not _open_browser(open_url(tls=tls)):
+                # P51B108-D: the open result was ignored, so with
+                # no working default browser Sangam looked dead.
+                print("Sangam is running, but your browser could "
+                      "not be opened automatically. Open "
+                      f"{open_url(tls=tls)} yourself, and keep "
+                      "this window open while you use Sangam.")
         elif status == "frontend_exited":
             _print_error(
                 "Sangam's page server stopped while starting.",
                 "Port 5500 may have been taken by another application "
                 "just now. Close it, then run start again. The "
                 "backend output above may say more.")
+            _stop_processes([backend_proc, frontend_proc])
+            raise SystemExit(1)
         elif status == "timeout":
             _print_error(
                 "Sangam is taking unusually long to start.",
@@ -719,11 +885,20 @@ def main() -> None:
                 "  - Port 8001 is already in use - close the other application\n"
                 "  - A damaged .env file - check MASTER_KEY and other settings\n"
                 "\nAfter fixing, run start again.")
+            # P51B108-D: this used to fall through and exit 0, so
+            # a double-clicked start.bat closed with no pause and
+            # a caller was told Sangam had started.
+            _stop_processes([backend_proc, frontend_proc])
+            raise SystemExit(1)
+    except SystemExit:
+        raise
+    except KeyboardInterrupt:
+        print("\nStopping Sangam...")
+        _stop_processes([backend_proc, frontend_proc])
+        return
     except BaseException as exc:
         _print_error(f"Startup interrupted or failed: {exc}")
-        for proc in (backend_proc, frontend_proc):
-            if proc.poll() is None:
-                proc.terminate()
+        _stop_processes([backend_proc, frontend_proc])
         raise
 
     def stop_all(_signum, _frame):
@@ -735,21 +910,30 @@ def main() -> None:
     signal.signal(signal.SIGINT, stop_all)
     signal.signal(signal.SIGTERM, stop_all)
 
+    stopped = None
     try:
         while True:
-            if backend_proc.poll() is not None or frontend_proc.poll() is not None:
+            if backend_proc.poll() is not None:
+                stopped = "backend"
+                break
+            # With TLS the page is served by the backend itself;
+            # the unused page server dying must not kill Sangam.
+            if not tls and frontend_proc.poll() is not None:
+                stopped = "page server"
                 break
             time.sleep(1)
     except KeyboardInterrupt:
         print("\nStopping servers...")
     finally:
-        for proc in (backend_proc, frontend_proc):
-            if proc.poll() is None:
-                proc.terminate()
-                try:
-                    proc.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    proc.kill()
+        _stop_processes([backend_proc, frontend_proc])
+    if stopped is not None:
+        # P51B108-D: a server dying mid-session exited 0 and the
+        # start window vanished with no reason shown.
+        _print_error(
+            f"Sangam stopped: its {stopped} stopped while running.",
+            "The output above may say why. Run start again to "
+            "restart Sangam; your data is kept.")
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":
