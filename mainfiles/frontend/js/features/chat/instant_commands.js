@@ -1124,7 +1124,12 @@ const CANDIDATE_RE = new RegExp(
   + '|(?:buzurg bhatta|kisan bhatta) .+ mahina saal kul kitna|(?:bailgadi|thela|naav) bhada .+ aana jaana kul kitna|(?:sagai|godbharai|mundan) kharcha .+ dost barabar hissa kitna'
   + '|(?:sherwani|saree|ghagra) .+ discount .+\\s*(?:percent|%) dena kitna|(?:pajama|muffler) .+ par .+\\s*(?:percent|%) chhoot ke baad kitna|(?:washingmachine|refrigerator) .+ mahine kist har mahina kitna'
   + '|(?:sofa set|dining table) .+ mahine emi mahina kitna padega|(?:jeep|suv) petrol .+ mileage kitna|(?:sports fees|hostel fees) .+ saal mahina hisaab kitna'
-  + ')(?:\\s+(?:please|now|bhai|yaar|dost|bhaiya|didi|sir|madam|uncle|aunty|mama|mami|chacha|chachi))*[.!?]?\\s*$', 'i');
+  // P51B125-B fresh twins, compact generic shapes.
+  + '|(?:astrology class|numerology class|vastu class|knitting class|weaving class|sculpture class|theatre class|kathak class|tehri wala|pulao wala|khaman wala|fafda wala|thepla wala|handvo wala|appam wala|blacksmith|goldsmith|cobbler|barber|needle|thread|zipper|ribbon|elastic|velcro|buckle|hairpin|cheeku|kharbuja|singhada|suran|cholai|kankoda|gilki|bhatua|kulfa|mausambi ras|tarbuj ras|ganna ras|bel ras) .+ kul kitna(?: dena| hua)?'
+  + '|(?:vidhwa bhatta|divyang bhatta) .+ mahina saal kul kitna|(?:tonga|steamer|cycle rickshaw) bhada .+ aana jaana kul kitna|(?:janamdin|grihapravesh|vidaai) kharcha .+ dost barabar hissa kitna'
+  + '|(?:achkan|bandhgala|pathani) .+ discount .+\\s*(?:percent|%) dena kitna|(?:dastane|rumal) .+ par .+\\s*(?:percent|%) chhoot ke baad kitna|(?:waterpurifier|airpurifier|vacuumcleaner) .+ mahine kist har mahina kitna'
+  + '|(?:almirah|shoerack) .+ mahine emi mahina kitna padega|(?:minibus|pickup) petrol .+ mileage kitna|(?:development fees|computer fees) .+ saal mahina hisaab kitna'
+  + ')(?:\\s+(?:please|now|bhai|yaar|dost|bhaiya|didi|sir|madam|uncle|aunty|mama|mami|chacha|chachi|tau|tai))*[.!?]?\\s*$', 'i');
 
 /** True when the text could be an instant command (open-surface
  * intents are checked separately by surface_actions). */
