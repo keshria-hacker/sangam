@@ -1118,7 +1118,15 @@ class LanGateMiddleware:
         path = scope.get("path", "")
         if path.startswith("/api"):
             detail = "tls_required" if tls_block else "lan_disabled"
-            body = json.dumps({"detail": detail}).encode()
+            # P51B107-A: same central envelope as every other API
+            # error (detail stays the pinned code; error.code is
+            # the specific state, error.message plain) — this
+            # hand-rolled body was the one auth state with no
+            # envelope or human message at all. Lazy import:
+            # rejection path only, mirrors main.py.
+            from .contracts import http_error_body
+
+            body = json.dumps(http_error_body(403, detail)).encode()
             ctype = b"application/json"
         elif tls_block:
             body = (b"<!doctype html><title>Sangam - TLS required</title>"

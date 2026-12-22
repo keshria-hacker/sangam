@@ -1231,6 +1231,46 @@ def plain_http_message(status_code: int) -> str:
         status_code, "Something went wrong in Sangam. Try again.")
 
 
+# P51B107-A: auth/session states whose ``detail`` is a pinned
+# machine code (the web/phone UI and tests read it exactly, so it
+# must not change). Measured at base: the envelope repeated the
+# code as the human ``error.message`` ("device_revoked") and
+# flattened ``error.code`` to the generic status slug
+# ("unauthorized"), so every non-UI reader (CLI, agents, direct
+# fetch) got a snake_case token with no next step, and envelope
+# readers could not tell revoked from expired. Wording mirrors
+# the UI/gateway sentences for the same states (auth.js, pair.js,
+# gateway_v1_routes); ``detail`` stays the code, ``error.code``
+# becomes the specific state, ``error.message`` becomes plain.
+_PLAIN_AUTH_STATE_MESSAGES: dict[str, str] = {
+    "totp_required":
+        "Enter the 6-digit code from your authenticator app "
+        "(or a recovery code).",
+    "token_revoked":
+        "This Sangam key has been revoked. Create a new one in "
+        "Settings → Security → Your Sangam key.",
+    "token_expired":
+        "This Sangam key has expired. Create a new one in "
+        "Settings → Security → Your Sangam key.",
+    "device_revoked":
+        "This device was revoked on the laptop — pair again from "
+        "Settings → Devices there.",
+    "device_expired":
+        "This device's access expired — pair again from "
+        "Settings → Devices on the laptop.",
+    "lan_disabled":
+        "LAN access is off on your laptop — turn it on in "
+        "Settings → Devices.",
+    "pairing_denied":
+        "Pairing was denied on the laptop. Start a new pairing "
+        "in Settings → Devices and scan the fresh code.",
+    "tls_required":
+        "This Sangam requires an encrypted LAN connection (TLS). "
+        "Open the https:// address from Settings → Devices on "
+        "the laptop.",
+}
+
+
 # P51B4-C: a validation error list is caller-sized — a large
 # list payload with many invalid items amplified into an
 # equally large 422 body. The plain envelope stays; only the
@@ -1355,7 +1395,11 @@ def http_error_body(status_code: int, detail: Any,
     or a bare framework phrase (``"Not Found"``) becomes the plain
     status message in both ``detail`` and ``error.message``, and a
     list detail joins its items instead of repr-ing them. A specific
-    route message is preserved exactly.
+    route message is preserved exactly. A known auth/session machine
+    code (``device_revoked``, ``totp_required``, …) keeps its exact
+    ``detail`` for the UI/tests that read it, while ``error.code``
+    carries that specific state and ``error.message`` the plain
+    sentence (P51B107-A; both used to repeat/flatten the code).
     An explicit ``details`` argument (the validation handler's
     ``{"errors": [...]}``) overrides the dict-derived details.
 
@@ -1397,7 +1441,16 @@ def http_error_body(status_code: int, detail: Any,
         if not bounded.strip() \
                 or bounded.strip().lower() in _GENERIC_HTTP_PHRASES:
             bounded = plain_http_message(status_code)
-        detail = message = bounded
+        detail = bounded
+        # P51B107-A: exact known auth/session code — detail stays
+        # the pinned code, envelope gets the specific code + plain
+        # message instead of repeating/flattening it.
+        plain_state = _PLAIN_AUTH_STATE_MESSAGES.get(bounded)
+        if plain_state is not None:
+            code = bounded
+            message = plain_state
+        else:
+            message = bounded
         derived_details = {}
     return {
         "detail": detail,

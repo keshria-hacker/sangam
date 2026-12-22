@@ -54,10 +54,16 @@ def test_specific_route_message_preserved_exactly():
     from backend.contracts import http_error_body
 
     for detail in ("Project not found", "Name is required.",
-                   "device_revoked", "Request validation failed"):
+                   "Request validation failed"):
         body = http_error_body(404, detail, correlation_id="c")
         assert body["detail"] == detail
         assert body["error"]["message"] == detail
+    # P51B107-A: a known auth-state code keeps its exact detail;
+    # the envelope message is now the plain sentence, not the code.
+    body = http_error_body(401, "device_revoked", correlation_id="c")
+    assert body["detail"] == "device_revoked"
+    assert body["error"]["code"] == "device_revoked"
+    assert "revoked on the laptop" in body["error"]["message"]
 
 
 def test_list_detail_joins_plainly_not_repr():
