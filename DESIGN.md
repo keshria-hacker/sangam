@@ -213,6 +213,13 @@ Settings P51B121-C — a category is called by one name everywhere
 (Models & providers in the list, the title, and every note pointing
 to it), and typing a category's full name in search finds that
 category's own places, its sections first;
+Settings/Design P51B125-C — typing a one-word category name in full
+(Appearance, Writing) finds that category's places too, everyday
+words reach their one place (customize/customise → Design your
+Sangam, speaker/mic → Voice, never a prefix lookalike first), words
+typed while a Save is in flight stay an unsaved draft until their
+own Save, and a saved profile shows the trimmed words actually
+stored without overwriting newer typing;
 workflows describe/templates/graph-server/app-form/runs,
 library developer tools, privacy overview UI26 — a reload or live
 refresh never wipes typed words, a partial load shows what loaded

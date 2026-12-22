@@ -67,8 +67,10 @@ def test_schema_search_no_category_or_key_flood():
 def test_exact_word_outranks_prefix_of_other_word():
     body = PAGE.split("const hit = (text, exact)")[1][:900]
     assert "x === w || x === stem(w) || stem(x) === w" in body
-    assert "hit(label, true) ? 7 : hit(label) ? 6" in PAGE
-    assert "hit(terms, true) ? 5 : hit(desc, true) ? 4" in PAGE
+    # P51B125-C: exact terms word also outranks a label prefix
+    # ('mic' led with Microsoft 365 ahead of Voice).
+    assert "hit(label, true) ? 7 : hit(terms, true) ? 6" in PAGE
+    assert "hit(label) ? 5 : hit(desc, true) ? 4" in PAGE
     assert "hit(terms) ? 3 : hit(desc) ? 1 : 0" in PAGE
     # Connected services insert by the same score, not appended.
     assert "el.dataset.searchScore = s;" in PAGE
