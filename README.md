@@ -36,7 +36,7 @@ local model, your own provider keys, or no model at all.
   **Phase 51 is now in progress** (features working perfect first,
   then fuller customization — see
   [`docs/planning/PHASE51-PLAN.md`](docs/planning/PHASE51-PLAN.md);
-  batches 1–95 merged at `94b454ebd` (batches 1–94 merged at `682ce6525`; batches 1–93 merged at `bf549b207`; batches 1–92 merged at `2375ee9b1`; batches 1–91 merged at `b1324c4f4`; batches 1–90 merged at `5d52a232d`; batches 1–89 merged at `393004369`; batches 1–88 merged at `ebcfc118a`; batches 1–87 merged at `ea9e06d54`; batches 1–86 merged at `281b83d12`; batches 1–85 merged at `37adf5bd9`; batches 1–84 merged at `fcf347155`; batches 1–83 merged at `51935757c`,
+  batches 1–97 merged at `756aa264e` (batches 1–96 merged at `643df4018`; batches 1–95 merged at `94b454ebd`; batches 1–94 merged at `682ce6525`; batches 1–93 merged at `bf549b207`; batches 1–92 merged at `2375ee9b1`; batches 1–91 merged at `b1324c4f4`; batches 1–90 merged at `5d52a232d`; batches 1–89 merged at `393004369`; batches 1–88 merged at `ebcfc118a`; batches 1–87 merged at `ea9e06d54`; batches 1–86 merged at `281b83d12`; batches 1–85 merged at `37adf5bd9`; batches 1–84 merged at `fcf347155`; batches 1–83 merged at `51935757c`,
   the final tested ZIP head sent 2026-12-21 ~21:51 IST; batches 1–82 merged at `63fd6ed5e`; batches 1–81 merged at `9cde139c5`; batches 1–80 merged at `435923be9`; batches 1–79 merged at `b7c8160eb`; batches 1–78 merged at `650770afb`; batches 1–77 merged at `3c5d73002`; batches 1–76 merged at `c1747cf43`; batches 1–75 merged at
   `f3e50793a`, the delivered ZIP head), including the desktop hang
   fix at `7e9753a6` after the owner's Windows white-screen /
@@ -59,6 +59,19 @@ local model, your own provider keys, or no model at all.
   budget, tabs verifier 368 PASS. Customer journeys with a small local
   model were 12/14 on the final run; the 2 failures passed on a second run
   and are recorded as small-model variance, not hidden.
+- Batch 97 evidence, stated plainly: A/C/G merged
+  (B/D/F blocked), REQ-A re-audit complete (final 35
+  rows) + BibTeX escaping fix, first-open probe 33/33
+  twice, verification chunk 5 (141 passed), docs 975 MD
+  0 duplicates (batch 98-F re-audit at `756aa264e`;
+  972 at batch 96 seam), 1,473 test files at base HEAD.
+  Batch 96 evidence, stated plainly: A/B/F/G merged
+  (C/D blocked), REQ-A re-audit 26 rows, Hinglish
+  money/split/reminder/convert fixes, sheet 3D
+  references, verification chunk 4, tabs 368, journeys
+  14/14, docs 972 MD 0 duplicates (batch 96 seam
+  `643df4018`; 968 at batch 96-F re-audit), 1,471 test
+  files at that seam.
 - Batch 95 evidence, stated plainly: A/C/D/F/G merged
   (B chat blocked), REQ-A re-audit + robots.txt fix,
   saved/preset Current honesty, old-.env upgrade

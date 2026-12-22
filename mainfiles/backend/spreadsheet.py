@@ -5330,6 +5330,65 @@ class _Evaluator:
         return self._call_defined_name(None, name, args, sheet_idx)
 
     # ---- P31-OFFICE reference family ----
+    def _area_nodes(self, node, sheet_idx):
+        """[(node, context sheet)] for a possibly multi-area
+        reference (P51B98-F): a union's parts are its areas
+        (nested unions flatten), a defined name pointing at
+        a union resolves to its areas, anything else is one
+        area. INDEX(...,area) and AREAS share this; before,
+        INDEX((A1:B2,D1:E2),1,1,2) read #VALUE! and AREAS of
+        a union read #VALUE! (LibreOffice: 10 and 2)."""
+        if node[0] == "union":
+            areas = []
+            for part in node[1]:
+                areas.extend(self._area_nodes(part, sheet_idx))
+            return areas
+        if node[0] == "name" and not (
+                node[1] is None and any(
+                    node[2].lower() in frame
+                    for frame in self._let_env)):
+            scope, entry = self._name_entry(
+                node[1], node[2], sheet_idx)
+            if entry is not None:
+                key = (scope, node[2].lower())
+                if key in self._visiting_names:
+                    raise _CellError("#CIRC!")
+                context = scope if scope is not None else sheet_idx
+                self._visiting_names.add(key)
+                try:
+                    return self._area_nodes(
+                        self._parse("=" + entry["ref"]), context)
+                finally:
+                    self._visiting_names.discard(key)
+        return [(node, sheet_idx)]
+
+    def _index_area(self, args, sheet_idx):
+        """(area node, context, row, col|None) for INDEX
+        (P51B98-F, LibreOffice-verified): the 4th argument
+        picks the area (default 1, truncated; below 1 is
+        #VALUE! — LO Err:502 — past the last area #REF!),
+        a multi-area reference needs row and column (the
+        2-argument form is #VALUE!), and an omitted row,
+        column or area reads as 0 like an explicit 0."""
+        if len(args) not in (2, 3, 4):
+            raise _CellError("#VALUE!")
+        areas = self._area_nodes(args[0], sheet_idx)
+        if len(args) == 2 and len(areas) > 1:
+            raise _CellError("#VALUE!")
+        area = int(_to_number(
+            self.scalar(args[3], sheet_idx))) \
+            if len(args) == 4 else 1
+        if area < 1:
+            raise _CellError("#VALUE!")
+        if area > len(areas):
+            raise _CellError("#REF!")
+        node, context = areas[area - 1]
+        row = int(_to_number(self.scalar(args[1], sheet_idx)))
+        col = int(_to_number(
+            self.scalar(args[2], sheet_idx))) \
+            if len(args) >= 3 else None
+        return node, context, row, col
+
     def _ref_bounds(self, node, sheet_idx):  # noqa: PLR0912 — one branch per reference shape
         """(sheet, r1, c1, r2, c2) for a reference-shaped node —
         a ref/range, or OFFSET/INDIRECT/INDEX producing one —
@@ -5382,16 +5441,15 @@ class _Evaluator:
             return self._offset_bounds(node[2], sheet_idx)
         if node[0] == "call" and node[1] == "INDIRECT":
             return self._indirect_bounds(node[2], sheet_idx)
-        if node[0] == "call" and node[1] == "INDEX" \
-                and len(node[2]) in (2, 3):
+        if node[0] == "call" and node[1] == "INDEX":
+            # P51B98-F: the area argument picks the union
+            # part, so ROW/COLUMN/CELL of a multi-area
+            # INDEX point at the picked area's cells.
+            area_node, context, row, col = self._index_area(
+                node[2], sheet_idx)
             idx, r1, c1, r2, c2 = self._ref_bounds(
-                node[2][0], sheet_idx)
+                area_node, context)
             rows, cols = r2 - r1 + 1, c2 - c1 + 1
-            row = int(_to_number(
-                self.scalar(node[2][1], sheet_idx)))
-            col = int(_to_number(
-                self.scalar(node[2][2], sheet_idx))) \
-                if len(node[2]) == 3 else None
             if col is None:
                 if rows == 1 and cols > 1:
                     row, col = 1, row
@@ -5399,7 +5457,11 @@ class _Evaluator:
                     col = 1
                 else:
                     col = 0
-            if row < 0 or col < 0 or row > rows or col > cols:
+            if row < 0 or col < 0:
+                # LibreOffice Err:502 (verified), as the
+                # value form; past the area stays #REF!.
+                raise _CellError("#VALUE!")
+            if row > rows or col > cols:
                 raise _CellError("#REF!")
             return (idx,
                     r1 if row == 0 else r1 + row - 1,
@@ -6421,12 +6483,17 @@ class _Evaluator:
                 raise value
             return 0 if value is None else value
         if name == "INDEX":
-            if len(args) not in (2, 3):
-                raise _CellError("#VALUE!")
-            grid = self._grid(args[0], sheet_idx, tolerant=True)
+            # P51B98-F multi-area INDEX (LibreOffice-
+            # verified): INDEX((A1:B2,D1:E2),1,1,2) = 10,
+            # no area argument picks area 1, row/column 0
+            # or omitted reads the whole column/row, both
+            # 0 the whole area (SUM = 100), a negative
+            # row/column is #VALUE! (LO Err:502).
+            area_node, context, row, col = self._index_area(
+                args, sheet_idx)
+            grid = self._grid(
+                area_node, context, tolerant=True)
             rows, cols = len(grid), len(grid[0])
-            row = int(num(1))
-            col = int(num(2)) if len(args) == 3 else None
             if col is None:
                 if rows == 1 and cols > 1:
                     row, col = 1, row
@@ -6434,10 +6501,14 @@ class _Evaluator:
                     col = 1
                 else:
                     col = 0
-            if row < 0 or col < 0 or row > rows or col > cols:
+            if row < 0 or col < 0:
+                raise _CellError("#VALUE!")
+            if row > rows or col > cols:
                 raise _CellError("#REF!")
             if row == 0 and col == 0:
-                raise _CellError("#VALUE!")
+                return _Array(
+                    [value for line in grid for value in line],
+                    rows, cols)
             if row == 0:
                 return _Array([grid[r][col - 1]
                                for r in range(rows)], rows, 1)
@@ -10308,11 +10379,22 @@ class _Evaluator:
 
         # ---- AREAS ----
         arity(1)
+        # P51B98-F: a union reference counts its areas
+        # (AREAS((A1:B2,D1:E2)) = 2, LibreOffice-verified;
+        # it read #VALUE!). Every part must still be a
+        # reference, as a plain value is #VALUE!.
+        areas = self._area_nodes(args[0], sheet_idx)
+        if len(areas) > 1:
+            for area_node, context in areas:
+                try:
+                    self._ref_bounds(area_node, context)
+                except _CellError as exc:
+                    if exc.code in ("#VALUE!", "#NAME?"):
+                        raise _CellError("#VALUE!") from None
+                    raise
+            return len(areas)
         if bounds() is None:
             raise _CellError("#VALUE!")
-        # One reference, one area: union references
-        # (A1:B2,D1:E2) do not parse yet, so AREAS
-        # cannot count more until they do.
         return 1
 
     def _p49_call(self, name, args, sheet_idx):  # noqa: PLR0911,PLR0912,PLR0915 — one branch per function shape
