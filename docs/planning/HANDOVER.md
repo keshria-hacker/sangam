@@ -1,5 +1,8 @@
 # Sangam — complete handover
 
+For the latest Linux checks and open failures see [CURRENT_STATE.md](CURRENT_STATE.md).
+Do not reinitialize Git or push without a fresh instruction.
+
 Written 2026-12-20 (Phase 51 batch 18, agent F); updated batches
 19–22 (agent F), swarm H, batches 26–127 (agent F)
 at base HEAD `16f541900` (branch `integration/full-program`,

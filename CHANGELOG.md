@@ -1,5 +1,9 @@
 # Sangam changelog
 
+- Development branch fixes. Changing Thinking visibility updates existing replies.
+  Fixed Settings searches that crashed or showed unrelated controls, stale voice
+  approvals after mic failure, and WebView2 discovery under bracketed paths.
+  Chat and artifact tests now exercise Chromium directly.
 - P51B127: notifications plain delivery errors, chat/voice nana/nani, chat probe 54/54, desktop port/TLS truth frozen, docs re-based 122 links, fix chunk9 176/0, usability 56/56, cosmetic 58/58 clean; all 8 lanes done.
 - P51B126: chat/voice bua/phupha, artifacts drag/keyboard truth 35/35, docs re-based 122 links, fix chunk8 183/0, usability journey 46/46 phone drawer + Settings search intent; A/D/I blocked awaiting owner yes.
 - P51B125: health/startup plain, chat/voice tau/tai, Settings save-draft kept 52/52, build/install plain next steps frozen code42; F/G/H/I blocked awaiting owner yes.

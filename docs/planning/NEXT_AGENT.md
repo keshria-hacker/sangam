@@ -1,5 +1,8 @@
 # Sangam — next agent handover (development-one)
 
+The branch is already checked out. Start with [CURRENT_STATE.md](CURRENT_STATE.md).
+Do not reinitialize Git or push without a fresh instruction.
+
 Owner Abhishek is switching agents (to Codex). This clean branch
 contains only what is needed to develop, run, test and understand
 Sangam. Historical batch records/probes were removed from this
@@ -30,8 +33,7 @@ proof is the owner's laptop only. Never claim perfect/zero
 defects; owner retest is the real proof.
 
 ## Future work (in order)
-1. Push this clean tree as branch `development-one`, then
-   end-to-end test the app (owner sequence).
+1. Continue end-to-end testing on the existing development branch.
 2. Perfect existing Sangam first; no hardcore new features.
    Requirements first, then reproduce, implement, unit +
    white-box + black-box + usability + cosmetic + end-to-end
@@ -67,11 +69,3 @@ automations never auto-activate; delete/publish/spend need
 approval. API keys never in chat; owner pastes into Settings.
 If a part is blocked needing his approval, tell him at once in
 plain words and keep unblocked work running.
-
-## Git init / push (owner, one line at a time)
-Unzip fresh, open terminal inside the `sangam` folder, then:
-1. `git init -b development-one`
-2. `git add -A`
-3. `git commit -m "Sangam development-one clean"`
-4. `git remote add origin <your-github-repo-url>`
-5. `git push -u origin development-one`

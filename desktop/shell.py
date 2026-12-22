@@ -4755,14 +4755,15 @@ def _webview2_runtime_present(env=None, *, platform: str | None = None,
     roots = [r for r in roots if r]
     if not roots:
         return None  # stripped env: cannot judge, proceed
-    if glob_fn is None:
-        import glob as _glob  # noqa: PLC0415 - probe-only
+    import glob as _glob  # noqa: PLC0415 - probe-only
 
+    if glob_fn is None:
         glob_fn = _glob.glob
     probed = False
     for root in roots:
-        pattern = str(Path(root) / "Microsoft" / "EdgeWebView"
-                      / "Application" / "*" / "msedgewebview2.exe")
+        # Match only the version wildcard. Profile names can contain brackets.
+        base = Path(root) / "Microsoft" / "EdgeWebView" / "Application"
+        pattern = os.path.join(_glob.escape(str(base)), "*", "msedgewebview2.exe")
         try:
             if glob_fn(pattern):
                 return True

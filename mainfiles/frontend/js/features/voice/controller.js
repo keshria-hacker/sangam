@@ -1070,6 +1070,13 @@ function startBrowserDictation() {
   return true;
 }
 
+// A failed or cancelled start must not route the next chat dictation
+// into an old approval callback or a previously focused field.
+function clearDictDestination() {
+  dictCallback = null;
+  dictTarget = null;
+}
+
 export async function toggleRecording() {
   if (dictState === 'recording') { stopRecording(false); return; }
   if (dictState !== 'idle' || dictStarting) return;
@@ -1094,11 +1101,13 @@ export async function toggleRecording() {
   }
   if (window.__sangamServerStt === false
       && !(window.SpeechRecognition || window.webkitSpeechRecognition)) {
+    clearDictDestination();
     showToast({ type: 'error', title: 'Dictation needs a speech engine',
       message: 'No local speech engine is installed and this app window has no browser voice typing. Install faster-whisper (Voice settings) for offline Hindi/Hinglish-to-English dictation. Nothing was recorded or sent.' });
     return;
   }
   if (!navigator.mediaDevices || !window.MediaRecorder) {
+    clearDictDestination();
     showToast({ type: 'error', title: 'Recording not supported in this browser' });
     return;
   }
@@ -1175,6 +1184,7 @@ export async function toggleRecording() {
     if (recordStream === stream) recordStream = null;
     recorder = null;
     if (startToken === dictStartToken) {
+      clearDictDestination();
       // FIX5-CHAT-VOICE: plain words, not the browser's raw
       // DOMException text.
       const message = err?.name === 'NotAllowedError'
@@ -1193,7 +1203,11 @@ export async function toggleRecording() {
 
 /** Stop recording. discard=true throws the audio away. */
 export function stopRecording(discard = false) {
-  if (dictStarting) { dictStartToken++; dictStarting = false; }
+  if (dictStarting) {
+    dictStartToken++;
+    dictStarting = false;
+    clearDictDestination();
+  }
   if (browserRec) {
     browserStopWanted = true;
     const rec = browserRec;

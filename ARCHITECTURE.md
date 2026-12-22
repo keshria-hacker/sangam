@@ -4340,3 +4340,12 @@ skills / lazy 102/1,303 / first-load 454,510 B gz. Counts
 45–50 local only, push offer pending his answer. Owner retest
 pending; wake word honestly not shipped. See RESUME Phase 50
 COMPLETE section.
+
+## Chat and desktop reliability
+
+The shared thinking-display event updates mounted panels, including finished
+messages that receive no more tokens. Visibility is applied before the text
+cache check, so showing unchanged content works. Activity rows remain visible
+when expanded. A cancelled or failed recording releases its one-shot response
+handler to keep later dictation in the composer. WebView2 discovery escapes
+installation roots before applying a wildcard only to the version directory.

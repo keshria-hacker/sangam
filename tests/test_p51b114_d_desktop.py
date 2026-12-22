@@ -151,6 +151,11 @@ def _run(base, *args):
     df.write_text("#!/bin/sh\necho 'Filesystem 1024-blocks Used Available Capacity Mounted'\n"
                   "echo '/dev/x 999999999 1 99999999 1% /'\n")
     df.chmod(0o755)
+    # The build checks python3 before the venv. Use the same 3.12 fixture
+    # for both so a different system Python cannot mask the tested failure.
+    stub = base / "venv-desktop/bin/python"
+    if stub.is_file():
+        (shim / "python3").symlink_to(stub)
     env = dict(os.environ, PATH=f"{shim}:/usr/bin:/bin")
     return subprocess.run(
         ["bash", "desktop/build-desktop.sh", *args],

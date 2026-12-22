@@ -324,6 +324,16 @@ function thinkingRememberedOpen() {
 // thinking setting dead. Changing the setting clears the memory,
 // so Expand/Collapse in Settings is live again from the next reply.
 if (typeof document !== 'undefined') {
+  // A completed reply gets no more stream updates. Apply the same
+  // preference to its retained panel and to any pending frame.
+  document.addEventListener('sangam:thinking-display-changed', ({ detail }) => {
+    for (const section of document.querySelectorAll('.msg-thinking')) {
+      section.dataset.thinkingDisplay = detail.value;
+      if (detail.value === 'hide' || section.querySelector('details')?.open) {
+        renderPendingReasoning(section);
+      }
+    }
+  });
   document.addEventListener('sangam:settings-changed', (event) => {
     if (event.detail?.key !== 'showThinking') return;
     try { localStorage.removeItem(THINKING_OPEN_KEY); } catch { /* private mode */ }
@@ -548,9 +558,10 @@ function renderPendingReasoning(section) {
   // P51-UI44: Hide means reasoning never paints, even on expand.
   if (section.dataset.thinkingDisplay === 'hide') { if (contentEl) contentEl.hidden = true; return; }
   const text = section.pendingReasoning || '';
-  if (!contentEl || section.renderedReasoning === text) return;
-  section.renderedReasoning = text;
+  if (!contentEl) return;
   contentEl.hidden = !text;
+  if (section.renderedReasoning === text) return;
+  section.renderedReasoning = text;
   contentEl.innerHTML = renderMarkdown(text);
   if (text.includes('```')) {
     import('../../shared/markdown.js').then((mod) => {

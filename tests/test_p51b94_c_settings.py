@@ -71,3 +71,17 @@ def test_friendly_design_controls_searchable():
     assert "text to speech read aloud" in PAGE
     assert "forgot password reset password" in PAGE
     assert "translate translation" in PAGE
+
+
+def test_unmatched_queries_do_not_crash_or_offer_unrelated_controls():
+    _node("""
+        import assert from 'node:assert/strict';
+        import {searchSettings, matchesSettingsQuery}
+          from './mainfiles/frontend/js/shared/settings_schema.js';
+        for (const query of ['constructor', 'constructors', '???', '🎤', 'हिन्दी']) {
+          assert.deepEqual(searchSettings(query), [], query);
+          assert.equal(matchesSettingsQuery(query, ['Reset settings']), false, query);
+        }
+        assert.equal(matchesSettingsQuery('mic?', ['Microphone']), true);
+        assert.equal(searchSettings('sounds')[0].key, 'notificationSound');
+    """)

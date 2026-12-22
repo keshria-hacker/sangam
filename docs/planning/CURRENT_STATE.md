@@ -15,9 +15,9 @@ batch history.
   733 (`FEATURE_TRACEABILITY.json`). Partials: SG-0095 (by
   re-decision), SG-0184 + SG-0189 (live-provider runs owed),
   SG-0676 (live real-time voice engine owed). Wake word not shipped.
-- **Version:** 1.0.0. First-load pin 452,667 / 455,000 B gz.
+- **Version:** 1.0.0. First-load pin 452,953 / 455,000 B gz.
 - **Shape:** 1,354 `/api` routes, 111 route modules, 199 frontend
-  JS, 1,609 `test_*.py` files, 122 given projects/links recorded
+  JS, 1,608 tracked `tests/test_*.py` files, 122 given projects/links recorded
   in `ALL_GIVEN_LINKS.md` (93/122 partially or fully inside Sangam,
   18 fully have; heavy professional tools still separate).
 - **Current owner order:** perfect existing Sangam, no hardcore
@@ -30,8 +30,25 @@ batch history.
   duplicates removed / self-organized (batch 84 onward, retest
   owed). Windows GUI/installer/Search/taskbar proof is the
   owner's laptop only — never claimed from Linux.
-- **Next step:** owner initializes new git from clean ZIP, pushes `development-one`, then end-to-end test;
-  owner retest decides what is fixed. Never claim perfect.
+- **Cloud verification on development-one** (base `858e015`). 14,247 tests collected
+  after moving five historical probe reads to the tests that use them and
+  replacing two missing probe checks with Chromium journeys. The five files
+  are still absent and those checks remain unresolved. A section covering
+  batches 120–127, desktop and selected chat checks had 755 passes, 13 failures
+  (7 absent records or probes, 6 obsolete doc assertions), 1 skip before the
+  final focus fix. The final focused run passed 69 checks including touch
+  sizing, keyboard, draft recovery, Thinking and simulated microphone failure.
+  Counts overlap. Full execution remains open.
+- **Local chat proof.** Chromium signed in, reloaded a draft and showed a reply
+  from SmolLM2-135M-Instruct via a temporary local Ollama-compatible adapter.
+  The 64-token test truncated. At 192 tokens the 390 × 844 touch run finished
+  with a scientifically inaccurate answer. The adapter used only the last
+  message. No multi-turn, tool or stock Ollama proof. A separate mock chat
+  API walkthrough passed 31 checks with isolated storage. Refresh returned
+  HTTP 200 with success false, so live providers remain unverified.
+- **Next step.** Reconcile archive-dependent tests against live behavior. Run
+  remaining sections and verify the frozen Windows build, installer, real
+  microphone and phone pairing on hardware before any delivery claim.
 - **Read next:** `AGENTS.md` (flow/rules), `HANDOVER.md`,
   `NEXT_AGENT.md`, `ARCHITECTURE.md`, `DESIGN.md`,
   `requirements/README.md`, `EPICS.md`.

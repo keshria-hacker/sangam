@@ -602,14 +602,16 @@ export function matchesSettingsQuery(query, fields) {
   // every "preset" (p-reset) and led search with six presets.
   // Prefix still works ("notif" finds notifications).
   const words = fields.join(' ').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
-  return query.trim().toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
-    .every((word) => words.some((w) => w.startsWith(word)
+  const terms = query.trim().toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  // An empty token list must not match every control via [].every().
+  return terms.length > 0 && terms.every((word) => words.some((w) => w.startsWith(word)
       || w === settingsWordStem(word)));
 }
 
 // FIX13-UISET: plain words people actually type, mapped to the words
 // the schema uses — "dark mode" must find Theme, "wifi" the LAN rows.
 const SEARCH_SYNONYMS = {
+  __proto__: null, // Typed words like "constructor" are not inherited synonyms.
   dark: ['theme', 'ink'], light: ['theme', 'paper'], night: ['theme', 'ink'],
   bigger: ['font', 'size', 'scale'], smaller: ['font', 'size', 'scale'],
   wifi: ['lan', 'wi-fi'], phone: ['pairing', 'lan'],
